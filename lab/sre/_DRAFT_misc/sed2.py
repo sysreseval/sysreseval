@@ -49,7 +49,7 @@ from program_check import CheckEntry, ProgramCase, cases_passed, check_cmd, chec
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("sed 2: substitutions and in-place editing")
+title = tr("sed 2: substitutions and in-place editing", fr="sed 2 : substitutions et modification sur place")
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -975,10 +975,11 @@ connection must stop before it.
             + info_subtitle(tr("Portability"), tag="portability")
             + tr("""
 
-- `-E` is POSIX since 2024 and known by every current sed (older BSD seds called it `-r`).
+- `-E` is POSIX since 2024 and known by every current sed (older GNU seds documented only `-r`, which
+  current seds still accept).
 - **macOS and the BSDs**: `-i` takes its suffix as a separate argument, so editing without backup is
-  `sed -i '' 's/a/b/' file` there (GNU would take `''` as the script); `\\b`, `\\<`, `\\U`, `\\n` in a
-  replacement and the flag `I` are GNU extensions they lack.
+  `sed -i '' 's/a/b/' file` there (GNU would take `''` as the script); `\\b`, `\\<`, `\\>` (they write `[[:<:]]` and
+  `[[:>:]]`) and `\\U`, `\\L`, `\\u`, `\\l` are GNU extensions they lack.
 - `sed --posix` (GNU) refuses or ignores the extensions: test a script meant for other systems with it.
 - `sed -i` is not POSIX at all: a portable script writes to a temporary file and moves it.
 """)
@@ -1038,23 +1039,28 @@ connection must stop before it.
             if p.part == part:
                 self.file(p.machine, p.path, solution(p.name, self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the three scripts of app)."))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the three scripts of app).",
+                                                  fr="Partie 1 : solution (les trois scripts sur app)."))
     def solve_part1(self):
         self._solve_programs("part1")
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (the three scripts of web)."))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (the three scripts of web).",
+                                                  fr="Partie 2 : solution (les trois scripts sur web)."))
     def solve_part2(self):
         self._solve_programs("part2")
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (the three scripts of gateway)."))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the three scripts of gateway).",
+                                                  fr="Partie 3 : solution (les trois scripts sur gateway)."))
     def solve_part3(self):
         self._solve_programs("part3")
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the two scripts of the bonus on gateway)."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the two scripts of the bonus on gateway).",
+                                                  fr="Bonus : solution (les deux scripts du bonus sur gateway)."))
     def solve_bonus(self):
         self._solve_programs("bonus")
 
-    @sre_state(user_allowed=False, description=tr("Reference solution: every script of every part and of the bonus."))
+    @sre_state(user_allowed=False, description=tr("Reference solution: every script of every part and of the bonus.",
+                                                  fr="Solution de référence : tous les scripts de toutes les parties et du bonus."))
     def final(self):
         for part in ("part1", "part2", "part3", "bonus"):
             self._solve_programs(part)
@@ -1472,4 +1478,1015 @@ Section @@ref:case@@. Two scripts for the titles of the pages of the site, one t
         element("title-case", bonus, tr("title-case.sed: \\L\\u on each word"))
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "sed 2: substitutions and in-place editing": "sed 2 : substitutions et modification sur place",
+    "**Contents**\n": """**Sommaire**
+""",
+    "The s command": "La commande s",
+    """
+
+`s` (substitute) is the command sed is used for most: in the pattern space, it replaces what a regular
+expression matches.
+
+```
+s/REGEX/REPLACEMENT/FLAGS
+```
+
+Without flag, only the **first** match of each line is replaced. Like every command, `s` takes an
+address (sed 1): `/^#/!s/foo/bar/` changes the lines that are not comments.
+
+**The delimiter** is the character after `s`; any character but a newline and a backslash works. Choose
+one that is not in the text: `s|/usr/local|/opt|` is more readable than `s/\\/usr\\/local/\\/opt/`. Inside
+the regex and the replacement, the delimiter itself is written `\\/` (or `\\|`...).
+
+**The replacement** is text, with a few special sequences:
+
+| in the replacement | gives |
+|--------------------|-------|
+| `&` | the whole text matched |
+| `\\1` ... `\\9` | the text matched by the group 1 ... 9 of the regex (`\\10` is group 1 then a `0`) |
+| `\\n` | **GNU**: a newline |
+| `\\&`, `\\\\`, `\\/` | a literal `&`, backslash, delimiter |
+| `\\U`, `\\L`, `\\u`, `\\l`, `\\E` | **GNU**: change of case (section @@ref:case@@) |
+
+**The flags**:
+
+| flag | effect |
+|------|--------|
+| `g` | replace every match of the line, not only the first one |
+| `3` | replace only the 3rd match |
+| `3g` | **GNU**: replace the 3rd match and every one after it |
+| `p` | print the pattern space when a replacement was made (with `-n`: print only the changed lines) |
+| `I` | **GNU**: ignore the case in the regex |
+| `w FILE` | write the pattern space to FILE when a replacement was made |
+
+```
+sed 's/colour/color/g' notes.txt                     # every occurrence
+sed 's/,/;/2' table.csv                              # only the 2nd comma of each line
+sed -n 's/^Version: //p' control                     # what follows "Version: " on the lines that have it
+sed 's/[0-9]\\{1,\\}/<&>/g' <<< 'a1 b22'             # a<1> b<22>
+sed 's|^/home/|/srv/home/|' /etc/passwd              # another delimiter
+```
+
+An empty regex reuses the last regex sed used: `/Firefox/s//Gecko/` replaces in the lines that hold
+`Firefox`, without writing it twice.
+""": """
+
+`s` (*substitute*, substituer) est la commande pour laquelle on se sert le plus de sed : dans l'espace de
+travail (« pattern space »), elle remplace le texte qui correspond à une expression régulière.
+
+```
+s/REGEX/REMPLACEMENT/DRAPEAUX
+```
+
+Sans drapeau, seule la **première** correspondance de chaque ligne est remplacée. Comme toute commande, `s`
+accepte une adresse (TP sed 1) : `/^#/!s/foo/bar/` modifie les lignes qui ne sont pas des commentaires.
+
+**Le délimiteur** est le caractère qui suit `s` ; tout caractère convient, sauf le saut de ligne et la barre
+oblique inverse. Choisissez-en un qui n'apparaît pas dans le texte : `s|/usr/local|/opt|` est plus lisible que
+`s/\\/usr\\/local/\\/opt/`. Dans l'expression régulière et dans le remplacement, le délimiteur lui-même s'écrit
+`\\/` (ou `\\|`...).
+
+**Le remplacement** est du texte, avec quelques séquences spéciales :
+
+| dans le remplacement | donne |
+|--------------------|-------|
+| `&` | tout le texte qui correspond |
+| `\\1` ... `\\9` | le texte qui correspond au groupe 1 ... 9 de l'expression régulière (`\\10` est le groupe 1 suivi d'un `0`) |
+| `\\n` | **GNU** : un saut de ligne |
+| `\\&`, `\\\\`, `\\/` | le caractère `&`, la barre oblique inverse, le délimiteur, pris littéralement |
+| `\\U`, `\\L`, `\\u`, `\\l`, `\\E` | **GNU** : changement de casse (section @@ref:case@@) |
+
+**Les drapeaux** :
+
+| drapeau | effet |
+|------|--------|
+| `g` | remplace toutes les correspondances de la ligne, pas seulement la première |
+| `3` | remplace seulement la 3e correspondance |
+| `3g` | **GNU** : remplace la 3e correspondance et toutes celles qui la suivent |
+| `p` | affiche l'espace de travail quand un remplacement a eu lieu (avec `-n` : n'affiche que les lignes modifiées) |
+| `I` | **GNU** : ignore la casse dans l'expression régulière |
+| `w FICHIER` | écrit l'espace de travail dans FICHIER quand un remplacement a eu lieu |
+
+```
+sed 's/colour/color/g' notes.txt                     # toutes les occurrences
+sed 's/,/;/2' table.csv                              # seulement la 2e virgule de chaque ligne
+sed -n 's/^Version: //p' control                     # ce qui suit "Version: " sur les lignes qui le contiennent
+sed 's/[0-9]\\{1,\\}/<&>/g' <<< 'a1 b22'             # a<1> b<22>
+sed 's|^/home/|/srv/home/|' /etc/passwd              # un autre délimiteur
+```
+
+Une expression régulière vide reprend la dernière expression régulière qu'a utilisée sed : `/Firefox/s//Gecko/`
+fait le remplacement dans les lignes qui contiennent `Firefox`, sans l'écrire deux fois.
+""",
+    "Groups, greed and words": "Groupes, gourmandise et mots",
+    """
+
+sed 1 used **basic** regular expressions (BRE). `sed -E` switches to **extended** ones (ERE), where the
+operators need no backslash:
+
+| BRE (`sed`) | ERE (`sed -E`) | meaning |
+|-------------|----------------|---------|
+| `\\(ab\\)` | `(ab)` | a group |
+| `\\{2,4\\}` | `{2,4}` | 2 to 4 times |
+| `\\+`, `\\?` | `+`, `?` | 1 or more times, 0 or 1 time (BRE: **GNU**) |
+| `a\\|b` | `a|b` | an alternative (BRE: **GNU**) |
+| `(`, `)`, `{`, `+`, `?`, `|` | `\\(`, `\\)`, `\\{`, `\\+`, `\\?`, `\\|` | the literal characters |
+
+In both, `\\1` ... `\\9` in the **regex** itself means "the same text as group 1 again":
+`/\\([a-z]\\)\\1/` matches a doubled letter, and `-E '([-:])[0-9]+\\1'` a number between two identical
+separators.
+
+**Leftmost, then longest.** A regex matches at the first position where it can, and there it takes as
+much as it can: in `aXbXc`, `a.*X` matches `aXbX`, not `aX`. This is why `.*` is dangerous in a
+substitution:
+
+```
+echo 'key = a=b' | sed -E 's/(.*) *= *(.*)/\\2/'     # b: the first group took "key = a"
+echo 'key = a=b' | sed -E 's/([^ =]*) *= *(.*)/\\2/' # a=b: the first group cannot cross a blank or a =
+```
+
+Write what a part may hold with a negated class (`[^,]*` for a field of a CSV, `[^"]*` inside quotes)
+rather than `.*`.
+
+**Counting fields.** `s/[^,]*/X/3` replaces the 3rd run of non-commas, that is the 3rd field of a CSV
+line, **empty fields included**: GNU sed counts the empty match between two commas, so `a,,c` with
+`s/[^,]*/X/2` gives `a,X,c`.
+
+**Whole words** (**GNU**): `\\b` is a word boundary, `\\B` its opposite, `\\<` the start and `\\>` the end
+of a word; `\\w` is a letter, a digit or `_`, `\\W` anything else; `\\s` a blank, `\\S` anything else. A
+"word" is made of letters, digits and `_`, so in `my-site.example.net`, `site` is a whole word (between `-`
+and `.`), but in `old_site` it is not:
+
+```
+sed 's/\\bcat\\b/dog/g' <<< 'cat concat cat.txt catalog'   # dog concat dog.txt catalog
+```
+
+Remember that `.` matches any character: a host name in a regex needs its dots escaped (`web\\.example`),
+or `webxexample` matches too.
+""": """
+
+Le TP sed 1 utilisait les expressions régulières **basiques** (BRE). `sed -E` passe aux expressions
+**étendues** (ERE), où les opérateurs n'ont pas besoin de barre oblique inverse :
+
+| BRE (`sed`) | ERE (`sed -E`) | signification |
+|-------------|----------------|---------|
+| `\\(ab\\)` | `(ab)` | un groupe |
+| `\\{2,4\\}` | `{2,4}` | de 2 à 4 fois |
+| `\\+`, `\\?` | `+`, `?` | 1 fois ou plus, 0 ou 1 fois (BRE : **GNU**) |
+| `a\\|b` | `a|b` | une alternative (BRE : **GNU**) |
+| `(`, `)`, `{`, `+`, `?`, `|` | `\\(`, `\\)`, `\\{`, `\\+`, `\\?`, `\\|` | les caractères littéraux |
+
+Dans les deux, `\\1` ... `\\9` dans l'**expression régulière** elle-même signifie « de nouveau le même texte que
+le groupe 1 » : `/\\([a-z]\\)\\1/` correspond à une lettre doublée, et `-E '([-:])[0-9]+\\1'` à un nombre placé
+entre deux séparateurs identiques.
+
+**Le plus à gauche, puis le plus long.** Une expression régulière trouve sa correspondance à la première
+position où elle le peut, et là elle prend autant de texte qu'elle le peut : dans `aXbXc`, `a.*X` correspond à
+`aXbX`, pas à `aX`. Voilà pourquoi `.*` est dangereux dans une substitution :
+
+```
+echo 'key = a=b' | sed -E 's/(.*) *= *(.*)/\\2/'     # b : le premier groupe a pris "key = a"
+echo 'key = a=b' | sed -E 's/([^ =]*) *= *(.*)/\\2/' # a=b : le premier groupe ne peut franchir ni un blanc ni un =
+```
+
+Décrivez ce qu'une partie peut contenir avec une classe de caractères niée (`[^,]*` pour un champ d'un CSV,
+`[^"]*` entre guillemets) plutôt qu'avec `.*`.
+
+**Compter les champs.** `s/[^,]*/X/3` remplace la 3e suite de caractères autres que la virgule, c'est-à-dire
+le 3e champ d'une ligne CSV, **champs vides compris** : GNU sed compte la correspondance vide entre deux
+virgules, si bien que `a,,c` avec `s/[^,]*/X/2` donne `a,X,c`.
+
+**Mots entiers** (**GNU**) : `\\b` est une limite de mot, `\\B` son contraire, `\\<` le début et `\\>` la fin
+d'un mot ; `\\w` est une lettre, un chiffre ou `_`, `\\W` tout autre caractère ; `\\s` un blanc, `\\S` tout autre
+caractère. Un « mot » est fait de lettres, de chiffres et de `_` : dans `my-site.example.net`, `site` est donc
+un mot entier (entre `-` et `.`), mais pas dans `old_site` :
+
+```
+sed 's/\\bcat\\b/dog/g' <<< 'cat concat cat.txt catalog'   # dog concat dog.txt catalog
+```
+
+N'oubliez pas que `.` correspond à n'importe quel caractère : dans une expression régulière, les points d'un
+nom d'hôte doivent être échappés (`web\\.example`), sinon `webxexample` correspond aussi.
+""",
+    "Changing the case": "Changer la casse",
+    """
+
+**GNU** sed changes the case of the replacement text that follows these sequences:
+
+| sequence | effect |
+|----------|--------|
+| `\\U` | upper case until `\\E` or `\\L` |
+| `\\L` | lower case until `\\E` or `\\U` |
+| `\\u` | the next character in upper case |
+| `\\l` | the next character in lower case |
+| `\\E` | stop `\\U` or `\\L` |
+
+```
+sed -E 's/^([a-z]+):/\\U\\1\\E:/' <<< 'warning: disk'   # WARNING: disk
+sed -E 's/.*/\\L&/' <<< 'MiXeD'                        # mixed
+sed -E 's/[a-z]+/\\L\\u&/g' <<< 'hELLO wORLD'          # Hello World
+```
+
+The order matters: `\\L\\u&` puts the whole match in lower case, then the first character in upper case;
+`\\u\\L&` does not (the `\\L` cancels the `\\u`). Without `\\E`, a `\\U` goes on until the end of the
+replacement. These sequences are GNU only: `sed --posix` writes a plain `U`.
+""": """
+
+**GNU** sed change la casse du texte de remplacement qui suit ces séquences :
+
+| séquence | effet |
+|----------|--------|
+| `\\U` | en majuscules jusqu'à `\\E` ou `\\L` |
+| `\\L` | en minuscules jusqu'à `\\E` ou `\\U` |
+| `\\u` | le caractère suivant en majuscule |
+| `\\l` | le caractère suivant en minuscule |
+| `\\E` | arrête `\\U` ou `\\L` |
+
+```
+sed -E 's/^([a-z]+):/\\U\\1\\E:/' <<< 'warning: disk'   # WARNING: disk
+sed -E 's/.*/\\L&/' <<< 'MiXeD'                        # mixed
+sed -E 's/[a-z]+/\\L\\u&/g' <<< 'hELLO wORLD'          # Hello World
+```
+
+L'ordre compte : `\\L\\u&` met toute la correspondance en minuscules, puis le premier caractère en majuscule ;
+`\\u\\L&` non (le `\\L` annule le `\\u`). Sans `\\E`, un `\\U` s'applique jusqu'à la fin du remplacement. Ces
+séquences n'existent que dans GNU sed : `sed --posix` écrit un simple `U`.
+""",
+    "Several substitutions": "Plusieurs substitutions",
+    """
+
+A script runs its commands in order on the same pattern space: each `s` sees the result of the previous
+one.
+
+```
+sed -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' -e '/^$/d' list.txt   # blanks trimmed, empty lines removed
+```
+
+- Put the substitutions that must not see each other's result in the right order (or make them unable to
+  match each other's output).
+- `-n` with the `p` flag prints only the lines that a substitution changed: the way to **extract** a
+  part of the lines that have one, and to drop the others.
+- `s` returns nothing to test in sed 2; sed 3 shows the `t` command, which branches when a substitution
+  was made.
+""": """
+
+Un script exécute ses commandes dans l'ordre sur le même espace de travail : chaque `s` voit le résultat de
+la précédente.
+
+```
+sed -e 's/[[:space:]]*$//' -e 's/^[[:space:]]*//' -e '/^$/d' list.txt   # blancs retirés aux deux bouts, lignes vides supprimées
+```
+
+- Placez dans le bon ordre les substitutions qui ne doivent pas voir le résultat l'une de l'autre (ou faites
+  en sorte qu'aucune ne puisse correspondre à ce qu'écrit l'autre).
+- `-n` avec le drapeau `p` n'affiche que les lignes qu'une substitution a modifiées : c'est la façon
+  d'**extraire** un morceau des lignes qui en contiennent un, et d'écarter les autres.
+- Dans ce TP sed 2, `s` ne renvoie rien que l'on puisse tester ; le TP sed 3 présente la commande `t`, qui
+  fait un branchement quand une substitution a eu lieu.
+""",
+    "Editing files in place": "Modifier des fichiers sur place",
+    """
+
+`sed -i` writes the result **into the file** instead of the standard output:
+
+```
+sed -i 's/^#\\?MaxSessions.*/MaxSessions 4/' /etc/ssh/sshd_config
+sed -i.bak '/^$/d' list.txt                # list.txt.bak keeps the original
+sed -i -e '1i\\# managed' -e '$a\\# end' a.conf b.conf
+```
+
+What `-i` really does (GNU sed):
+
+- sed writes the new text into a **new file** in the same directory, then renames it over the old one. The
+  inode changes: a **hard link** to the file keeps the old text; a **symbolic link** is replaced by a
+  regular file holding the new text (the file it pointed to does not change), unless
+  `--follow-symlinks` is given. The owner and the mode of the file are kept.
+- `-iSUFFIX` (glued) keeps the original under the name FILE + SUFFIX: `-i.bak`. Beware of options
+  glued after `-i`: `sed -in ...` means "suffix `n`" (a backup `filen`), not `-i -n`.
+- With `-i`, each file is a separate stream, as with `-s`: `$` is the last line **of each file**, and
+  the line numbers start again with each file. Without `-i` or `-s`, `sed '$a\\end' a b` adds one line,
+  after the last line of `b`.
+- A missing file is an error (exit status 2); the other files are still edited.
+
+A configuration script must be **idempotent**: run twice, it must leave the file as after one run.
+`s/^#*Setting .*/Setting 4/` is (the line it writes matches again and gets the same text); `$a\\line`
+is not (a second line at each run). To make sure that a line is there exactly once, **delete it, then
+add it**, and put the `$a` **before** the `d`: `a` queues its text when it runs, and the text is printed
+at the end of the cycle even if a later `d` deletes the line; but a `d` that runs first ends the cycle
+before the `a` is reached, so the text would be lost when the deleted line is the last one.
+
+```
+$a\\
+nameserver 192.0.2.53
+/^nameserver[[:blank:]]\\{1,\\}192\\.0\\.2\\.53$/d
+```
+
+Work safely: try the script without `-i` and compare (`diff -u FILE <(sed -f s.sed FILE)`), keep a
+backup (`-i.bak`), and test the second run.
+""": """
+
+`sed -i` écrit le résultat **dans le fichier** au lieu de la sortie standard :
+
+```
+sed -i 's/^#\\?MaxSessions.*/MaxSessions 4/' /etc/ssh/sshd_config
+sed -i.bak '/^$/d' list.txt                # list.txt.bak garde l'original
+sed -i -e '1i\\# managed' -e '$a\\# end' a.conf b.conf
+```
+
+Ce que fait réellement `-i` (GNU sed) :
+
+- sed écrit le nouveau texte dans un **nouveau fichier** du même répertoire, puis le renomme à la place de
+  l'ancien. L'inode change : un **lien physique** vers le fichier garde l'ancien texte ; un **lien
+  symbolique** est remplacé par un fichier ordinaire qui contient le nouveau texte (le fichier vers lequel il
+  pointait ne change pas), sauf si `--follow-symlinks` est donné. Le propriétaire et le mode du fichier sont
+  conservés.
+- `-iSUFFIXE` (collé) garde l'original sous le nom FICHIER + SUFFIXE : `-i.bak`. Attention aux options
+  collées après `-i` : `sed -in ...` signifie « suffixe `n` » (une sauvegarde `fichiern`), pas `-i -n`.
+- Avec `-i`, chaque fichier est un flux séparé, comme avec `-s` : `$` est la dernière ligne **de chaque
+  fichier**, et la numérotation des lignes recommence à chaque fichier. Sans `-i` ni `-s`, `sed '$a\\end' a b`
+  ajoute une seule ligne, après la dernière ligne de `b`.
+- Un fichier absent est une erreur (code de retour 2) ; les autres fichiers sont tout de même modifiés.
+
+Un script de configuration doit être **idempotent** : lancé deux fois, il doit laisser le fichier tel qu'après
+une seule exécution. `s/^#*Setting .*/Setting 4/` l'est (la ligne qu'il écrit correspond de nouveau et reçoit
+le même texte) ; `$a\\line` ne l'est pas (une ligne de plus à chaque exécution). Pour qu'une ligne soit présente
+exactement une fois, **supprimez-la, puis ajoutez-la**, et placez le `$a` **avant** le `d` : `a` met son texte
+en attente quand il s'exécute, et ce texte est affiché à la fin du cycle même si un `d` exécuté ensuite
+supprime la ligne ; mais un `d` exécuté d'abord termine le cycle avant que le `a` ne soit atteint, et le texte
+serait perdu quand la ligne supprimée est la dernière.
+
+```
+$a\\
+nameserver 192.0.2.53
+/^nameserver[[:blank:]]\\{1,\\}192\\.0\\.2\\.53$/d
+```
+
+Travaillez prudemment : essayez le script sans `-i` et comparez (`diff -u FICHIER <(sed -f s.sed FICHIER)`),
+gardez une sauvegarde (`-i.bak`) et testez la deuxième exécution.
+""",
+    "Configuration files": "Fichiers de configuration",
+    """
+
+The changes most often made to configuration files, here on `/etc/sysctl.conf` and
+`/etc/default/grub`:
+
+| change | sed |
+|--------|-----|
+| set a setting, whether it is commented out or not | `s/^[#[:space:]]*net\\.ipv4\\.ip_forward[[:space:]]*=.*/net.ipv4.ip_forward = 1/` |
+| comment a line out | `s/^GRUB_HIDDEN/#&/` |
+| uncomment | `s/^#[[:space:]]*\\(GRUB_TERMINAL=console\\)/\\1/` |
+| change only the value | `s/^\\(GRUB_TIMEOUT=\\).*/\\15/` |
+| only in a part of the file | an address range before the `s`, or its opposite with `!` |
+| a keyword in any case | the flag `I` of `s` and of the addresses (**GNU**) |
+
+The pattern of the first line, `^[#[:space:]]*NAME[[:space:]]`, finds the setting active, commented
+out (`#NAME`, `# NAME`) or indented; ending the name with a blank (or `=`) keeps out the settings whose
+name only starts with it (`NAME2`). Some files are read up to a point only: the settings of
+`sshd_config` after a `Match` line belong to that `Match` block, and a change meant for every
+connection must stop before it.
+""": """
+
+Les modifications les plus fréquentes des fichiers de configuration, ici sur `/etc/sysctl.conf` et
+`/etc/default/grub` :
+
+| modification | sed |
+|--------|-----|
+| fixer un paramètre, qu'il soit commenté ou non | `s/^[#[:space:]]*net\\.ipv4\\.ip_forward[[:space:]]*=.*/net.ipv4.ip_forward = 1/` |
+| commenter une ligne | `s/^GRUB_HIDDEN/#&/` |
+| décommenter | `s/^#[[:space:]]*\\(GRUB_TERMINAL=console\\)/\\1/` |
+| changer seulement la valeur | `s/^\\(GRUB_TIMEOUT=\\).*/\\15/` |
+| seulement dans une partie du fichier | une plage d'adresses avant le `s`, ou son contraire avec `!` |
+| un mot-clé dans n'importe quelle casse | le drapeau `I` de `s` et des adresses (**GNU**) |
+
+Le motif de la première ligne, `^[#[:space:]]*NOM[[:space:]]`, trouve le paramètre actif, commenté (`#NOM`,
+`# NOM`) ou indenté ; terminer le nom par un blanc (ou par `=`) écarte les paramètres dont le nom ne fait que
+commencer par lui (`NOM2`). Certains fichiers ne sont lus que jusqu'à un certain point : les paramètres de
+`sshd_config` placés après une ligne `Match` appartiennent à ce bloc `Match`, et une modification destinée à
+toutes les connexions doit s'arrêter avant.
+""",
+    "Portability": "Portabilité",
+    """
+
+- `-E` is POSIX since 2024 and known by every current sed (older GNU seds documented only `-r`, which
+  current seds still accept).
+- **macOS and the BSDs**: `-i` takes its suffix as a separate argument, so editing without backup is
+  `sed -i '' 's/a/b/' file` there (GNU would take `''` as the script); `\\b`, `\\<`, `\\>` (they write `[[:<:]]` and
+  `[[:>:]]`) and `\\U`, `\\L`, `\\u`, `\\l` are GNU extensions they lack.
+- `sed --posix` (GNU) refuses or ignores the extensions: test a script meant for other systems with it.
+- `sed -i` is not POSIX at all: a portable script writes to a temporary file and moves it.
+""": """
+
+- `-E` est POSIX depuis 2024 et reconnu par tous les sed actuels (les anciens sed GNU ne documentaient que `-r`, que
+  les sed actuels acceptent encore).
+- **macOS et les BSD** : `-i` y prend son suffixe comme un argument séparé, si bien qu'une modification sans
+  sauvegarde s'y écrit `sed -i '' 's/a/b/' fichier` (GNU prendrait `''` pour le script) ; `\\b`, `\\<`, `\\>` (ils écrivent
+  `[[:<:]]` et `[[:>:]]`) et `\\U`, `\\L`, `\\u`, `\\l` sont des extensions GNU qui leur manquent.
+- `sed --posix` (GNU) refuse ou ignore les extensions : testez avec lui un script destiné à d'autres systèmes.
+- `sed -i` n'est pas du tout POSIX : un script portable écrit dans un fichier temporaire, puis le déplace.
+""",
+    "Working method": "Méthode de travail",
+    """
+
+- Build a regex step by step on one line: `echo 'sample line' | sed -E 's/(...)/[\\1]/'` shows what the
+  group took.
+- `sed -n 's/.../.../p' file` shows only the lines a substitution changes: check that they are the right
+  ones before running it with `-i`.
+- `sed --debug` prints, for each `s`, the text matched by the regex and by each group
+  (`MATCHED REGEX REGISTERS`).
+- Test the cases that break substitutions: two matches on a line, a match at the start or at the end, a
+  name inside a longer name, a value holding the delimiter or `&`.
+- On the machines of this lab, `sed-check` runs your scripts on the data of the machine (the in-place ones
+  on a copy) and compares what they print with the expected output; `sed-check NAME` checks one script.
+""": """
+
+- Construisez une expression régulière pas à pas sur une seule ligne :
+  `echo 'sample line' | sed -E 's/(...)/[\\1]/'` montre ce qu'a pris le groupe.
+- `sed -n 's/.../.../p' fichier` ne montre que les lignes que modifie une substitution : vérifiez que ce sont
+  les bonnes avant de la lancer avec `-i`.
+- `sed --debug` affiche, pour chaque `s`, le texte qui correspond à l'expression régulière et à chaque groupe
+  (`MATCHED REGEX REGISTERS`).
+- Testez les cas qui cassent les substitutions : deux correspondances sur une ligne, une correspondance au
+  début ou à la fin, un nom à l'intérieur d'un nom plus long, une valeur qui contient le délimiteur ou `&`.
+- Sur les machines de ce TP, `sed-check` lance vos scripts sur les données de la machine (ceux qui modifient
+  sur place, sur une copie) et compare ce qu'ils affichent avec la sortie attendue ; `sed-check NOM` vérifie un
+  seul script.
+""",
+    "Quick reference": "Aide-mémoire",
+    """
+
+| goal | sed |
+|------|-----|
+| replace the first, every, the 2nd match | `s/a/b/`, `s/a/b/g`, `s/a/b/2` |
+| another delimiter | `s|/old|/new|` |
+| reuse the match, a group | `&`, `\\1` (`\\(...\\)` or `-E (...)`) |
+| a whole word | `\\bword\\b`, `\\<word\\>` (**GNU**) |
+| a literal dot | `\\.` |
+| upper / lower case | `\\U...\\E`, `\\L...\\E`, `\\u`, `\\l` (**GNU**) |
+| print only the changed lines | `sed -n 's/a/b/p'` |
+| edit in place, with a backup | `sed -i`, `sed -i.bak` |
+| set a setting, commented or not | `s/^[#[:space:]]*NAME[[:space:]].*/NAME value/` |
+| a line exactly once at the end | `$a\\ LINE` then `/^LINE$/d` |
+""": """
+
+| but | sed |
+|------|-----|
+| remplacer la première correspondance, toutes, la 2e | `s/a/b/`, `s/a/b/g`, `s/a/b/2` |
+| un autre délimiteur | `s|/old|/new|` |
+| réutiliser la correspondance, un groupe | `&`, `\\1` (`\\(...\\)` ou `-E (...)`) |
+| un mot entier | `\\bmot\\b`, `\\<mot\\>` (**GNU**) |
+| un point littéral | `\\.` |
+| majuscules / minuscules | `\\U...\\E`, `\\L...\\E`, `\\u`, `\\l` (**GNU**) |
+| n'afficher que les lignes modifiées | `sed -n 's/a/b/p'` |
+| modifier sur place, avec une sauvegarde | `sed -i`, `sed -i.bak` |
+| fixer un paramètre, commenté ou non | `s/^[#[:space:]]*NOM[[:space:]].*/NOM valeur/` |
+| une ligne exactement une fois à la fin | `$a\\ LIGNE` puis `/^LIGNE$/d` |
+""",
+    "Part 1: solution (the three scripts of app).": "Partie 1 : solution (les trois scripts sur app).",
+    "Part 2: solution (the three scripts of web).": "Partie 2 : solution (les trois scripts sur web).",
+    "Part 3: solution (the three scripts of gateway).": "Partie 3 : solution (les trois scripts sur gateway).",
+    "Bonus: solution (the two scripts of the bonus on gateway).": "Bonus : solution (les deux scripts du bonus sur gateway).",
+    "Reference solution: every script of every part and of the bonus.": "Solution de référence : tous les scripts de toutes les parties et du bonus.",
+    "Organisation of the lab": "Organisation du TP",
+    """
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
+work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
+part:
+
+| machine | address | data | scripts |
+|---------|---------|------|---------|
+| `app` | {app} | `/var/log/app/billing.log`, `/var/log/app/auth.log`, `/srv/export/customers.csv` | part 1: `iso-dates.sed`, `mask.sed`, `nth.sed` |
+| `web` | {web} | `/srv/www/intranet/index.html`, `/etc/app/settings.conf`, `/var/log/nginx/access.log` | part 2: `domain.sed`, `env.sed`, `requests.sed` |
+| `gateway` | {gateway} | `/srv/config/sshd_config`, `/srv/config/hosts`, `/srv/config/sites/*.conf`, `/srv/www/titles.txt` | part 3: `sshd.sed`, `hosts.sed`, `sites.sed`; bonus: `slug.sed`, `title-case.sed` |
+
+Each question gives the command line that runs the script (`sed -f`, `sed -E -f`, `sed -i -f`...), what it
+must print or do and the cases it must handle. On each machine, `sed-check` runs your scripts on the data
+of the machine (the scripts of part 3 on a copy: the files of `/srv/config` do not change) and compares
+what they print with the expected output (in `/root/sed/expected`); `sed-check mask` checks one script.
+
+The evaluation does not use these data: it runs each script on **two other files of the same format**,
+written for the evaluation and removed afterwards, which contain the cases the question names. The
+output is compared **exactly**, line by line: empty lines and blanks count. A script gets its points
+when both outputs are right, half of them when one is.
+
+The values of your session: `nth.sed` redacts field **{field}**; `domain.sed` renames `{old}` to `{new}`;
+`sshd.sed` sets the port **{port}**; `hosts.sed` gives the host `{host}` the address {address};
+`sites.sed` moves the sites to the port **{listen}**.
+""": """
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine ;
+vous travaillez en **root**. Dans chaque partie, vous écrivez des **scripts sed**, dans des fichiers de
+`/root/sed` sur la machine de la partie :
+
+| machine | adresse | données | scripts |
+|---------|---------|------|---------|
+| `app` | {app} | `/var/log/app/billing.log`, `/var/log/app/auth.log`, `/srv/export/customers.csv` | partie 1 : `iso-dates.sed`, `mask.sed`, `nth.sed` |
+| `web` | {web} | `/srv/www/intranet/index.html`, `/etc/app/settings.conf`, `/var/log/nginx/access.log` | partie 2 : `domain.sed`, `env.sed`, `requests.sed` |
+| `gateway` | {gateway} | `/srv/config/sshd_config`, `/srv/config/hosts`, `/srv/config/sites/*.conf`, `/srv/www/titles.txt` | partie 3 : `sshd.sed`, `hosts.sed`, `sites.sed` ; bonus : `slug.sed`, `title-case.sed` |
+
+Chaque question donne la ligne de commande qui lance le script (`sed -f`, `sed -E -f`, `sed -i -f`...), ce
+qu'il doit afficher ou faire et les cas qu'il doit traiter. Sur chaque machine, `sed-check` lance vos scripts
+sur les données de la machine (les scripts de la partie 3 sur une copie : les fichiers de `/srv/config` ne
+changent pas) et compare ce qu'ils affichent avec la sortie attendue (dans `/root/sed/expected`) ;
+`sed-check mask` vérifie un seul script.
+
+L'évaluation n'utilise pas ces données : elle lance chaque script sur **deux autres fichiers du même format**,
+écrits pour l'évaluation et supprimés ensuite, qui contiennent les cas que cite la question. La sortie est
+comparée **exactement**, ligne par ligne : les lignes vides et les blancs comptent. Un script obtient ses
+points quand les deux sorties sont justes, la moitié quand une seule l'est.
+
+Les valeurs de votre instance : `nth.sed` caviarde le champ **{field}** ; `domain.sed` renomme `{old}` en
+`{new}` ; `sshd.sed` fixe le port **{port}** ; `hosts.sed` donne à l'hôte `{host}` l'adresse {address} ;
+`sites.sed` déplace les sites vers le port **{listen}**.
+""",
+    """
+**For the instructor.** Each question ends with its reference script, written for the values of this
+project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the scripts of one part into
+`/root/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+hidden inputs per script into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases
+each question names), runs every script on both with `timeout 5` and the command line of its question,
+compares the output exactly with the Python reference of the lab and removes the directory. The scripts of
+part 3 run with `sed -i` and the file is printed afterwards; `sshd.sed` and `hosts.sed` run twice in a row
+on their second input; `sites.sed` runs with `-i.bak` on a directory, whose every file is printed (the
+backups too).
+""": """
+**Pour l'enseignant.** Chaque question se termine par son script de référence, écrit pour les valeurs de ce
+projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent les scripts d'une partie dans
+`/root/sed` de sa machine, `final` tous les scripts. Chaque évaluation lance un test par machine : il écrit,
+pour chaque script, deux fichiers cachés de l'évaluation dans `/tmp/sre-check.XXXXXX` (tirés des données du
+projet, avec les cas que cite chaque question), lance chaque script sur les deux avec `timeout 5` et la ligne
+de commande de sa question, compare exactement la sortie avec la référence Python du TP et supprime le
+répertoire. Les scripts de la partie 3 sont lancés avec `sed -i`, et le fichier est affiché ensuite ;
+`sshd.sed` et `hosts.sed` sont lancés deux fois de suite sur leur deuxième fichier ; `sites.sed` est lancé
+avec `-i.bak` sur un répertoire, dont chaque fichier est affiché (les sauvegardes aussi).
+""",
+    "Part 1 - The s command": "Partie 1 - La commande s",
+    "The s command (on app)": "La commande s (sur app)",
+    """
+Sections @@ref:subst@@ and @@ref:regex@@ of the Informations tab. On `app`, write the three scripts below in
+`/root/sed`, then check them with `sed-check`.
+""": """
+Sections @@ref:subst@@ et @@ref:regex@@ de l'onglet Informations. Sur `app`, écrivez les trois scripts
+ci-dessous dans `/root/sed`, puis vérifiez-les avec `sed-check`.
+""",
+    """
+**For the instructor.** The hidden inputs of `app`: two billing logs (`iso-dates`), two authentication logs
+(`mask`), two CSV exports (`nth`: the field {field} empty in one record, the fields before it empty in
+another).
+""": """
+**Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `app` : deux journaux de facturation
+(`iso-dates`), deux journaux d'authentification (`mask`), deux exports CSV (`nth` : le champ {field} vide dans
+un enregistrement, les champs qui le précèdent vides dans un autre).
+""",
+    "iso-dates.sed: dates in the ISO 8601 form": "iso-dates.sed : des dates sous la forme ISO 8601",
+    """
+Command: `sed -E -f /root/sed/iso-dates.sed FILE`, `FILE` a log such as `/var/log/app/billing.log`.
+
+Write every date `DD/MM/YYYY` (two digits, `/`, two digits, `/`, four digits) in the ISO form
+`YYYY-MM-DD`: `invoice 1042 due 05/03/2026` becomes `invoice 1042 due 2026-03-05`. A date counts only
+when it is not glued to a letter, a digit or `_` on either side. Every other character stays.
+
+The files of the evaluation have several dates on a line, dates at the start and at the end of a line,
+**two dates separated by a comma only** (`01/02/2026,28/02/2026`), and things that are no date: a longer
+number (`123/45/67890`, `12/03/20261`), a date glued to a letter (`x12/03/2026`), a date of one-digit day
+and month (`1/2/2026`).
+""": """
+Commande : `sed -E -f /root/sed/iso-dates.sed FICHIER`, `FICHIER` étant un journal comme
+`/var/log/app/billing.log`.
+
+Réécrivez chaque date `DD/MM/YYYY` (deux chiffres, `/`, deux chiffres, `/`, quatre chiffres) sous la forme ISO
+`YYYY-MM-DD` : `invoice 1042 due 05/03/2026` devient `invoice 1042 due 2026-03-05`. Une date ne compte que si
+elle n'est collée ni à une lettre, ni à un chiffre, ni à `_`, d'un côté comme de l'autre. Tous les autres
+caractères restent.
+
+Les fichiers de l'évaluation contiennent plusieurs dates sur une ligne, des dates au début et à la fin d'une
+ligne, **deux dates séparées seulement par une virgule** (`01/02/2026,28/02/2026`), et des choses qui ne sont
+pas des dates : un nombre plus long (`123/45/67890`, `12/03/20261`), une date collée à une lettre
+(`x12/03/2026`), une date dont le jour et le mois n'ont qu'un chiffre (`1/2/2026`).
+""",
+    """
+**Solution.** Three groups, swapped in the replacement, `g` for every date, `#` as delimiter so that the
+slashes need no backslash. The word boundaries `\\b` do not take a character: a guard such as
+`(^|[^0-9])` would eat the comma between two adjacent dates, and the second date would not be replaced:
+
+```
+{program}```
+""": """
+**Solution.** Trois groupes, permutés dans le remplacement, `g` pour toutes les dates, `#` comme délimiteur
+pour que les barres obliques n'aient pas besoin de barre oblique inverse. Les limites de mot `\\b` ne prennent
+aucun caractère : une garde telle que `(^|[^0-9])` mangerait la virgule entre deux dates voisines, et la
+seconde date ne serait pas remplacée :
+
+```
+{program}```
+""",
+    "iso-dates.sed: groups, swapped, every match": "iso-dates.sed : groupes permutés, toutes les correspondances",
+    "mask.sed: hide the secrets of a log": "mask.sed : cacher les secrets d'un journal",
+    """
+Command: `sed -E -f /root/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app/auth.log`.
+
+1. Replace the value of each `password=` (the characters after `=` up to the next blank or the end of
+   the line, maybe none) by eight stars: `password=********`. Only the key `password` itself: not a key
+   that ends with it (`mypassword=`, `old_password=`), which stays as it is.
+2. In each **card number** (four groups of four digits, separated by the **same** character, a dash or a
+   space: `4970-1234-5678-9012` or `4970 1234 5678 9012`), replace the first three groups by `XXXX`, the
+   separators and the last group kept: `XXXX-XXXX-XXXX-9012`. A number whose separators differ
+   (`4970-1234 5678-9012`) or which is glued to more digits is no card number.
+
+The files of the evaluation have two passwords on a line, an empty value, a value holding `&` and `=`,
+two card numbers on a line, and numbers that are no card number.
+""": """
+Commande : `sed -E -f /root/sed/mask.sed FICHIER`, `FICHIER` étant un journal comme `/var/log/app/auth.log`.
+
+1. Remplacez la valeur de chaque `password=` (les caractères qui suivent le `=` jusqu'au blanc suivant ou
+   jusqu'à la fin de la ligne, éventuellement aucun) par huit astérisques : `password=********`. Seulement la
+   clé `password` elle-même : pas une clé qui se termine par ce mot (`mypassword=`, `old_password=`), qui
+   reste telle quelle.
+2. Dans chaque **numéro de carte** (quatre groupes de quatre chiffres, séparés par le **même** caractère, un
+   tiret ou un espace : `4970-1234-5678-9012` ou `4970 1234 5678 9012`), remplacez les trois premiers groupes
+   par `XXXX`, en gardant les séparateurs et le dernier groupe : `XXXX-XXXX-XXXX-9012`. Un nombre dont les
+   séparateurs diffèrent (`4970-1234 5678-9012`) ou qui est collé à d'autres chiffres n'est pas un numéro de
+   carte.
+
+Les fichiers de l'évaluation contiennent deux mots de passe sur une ligne, une valeur vide, une valeur qui
+contient `&` et `=`, deux numéros de carte sur une ligne, et des nombres qui ne sont pas des numéros de carte.
+""",
+    """
+**Solution.** Two substitutions with `g`. The `\\b` before `password` keeps `mypassword` and
+`old_password` out (`_` is a word character); in the second regex, `\\1` repeats the first separator, so
+that both other separators must be the same:
+
+```
+{program}```
+""": """
+**Solution.** Deux substitutions avec `g`. Le `\\b` placé avant `password` écarte `mypassword` et
+`old_password` (`_` est un caractère de mot) ; dans la seconde expression régulière, `\\1` répète le premier
+séparateur, de sorte que les deux autres séparateurs doivent être identiques à lui :
+
+```
+{program}```
+""",
+    "mask.sed: passwords and card numbers masked": "mask.sed : mots de passe et numéros de carte masqués",
+    "nth.sed: redact one column of a CSV export": "nth.sed : caviarder une colonne d'un export CSV",
+    """
+Command: `sed -f /root/sed/nth.sed FILE`, `FILE` a CSV export without quotes such as
+`/srv/export/customers.csv`: a header line, then one record per line, fields separated by commas.
+
+Replace the **field {field}** of every record by `REDACTED`; the header line stays. Some fields are empty,
+the field {field} itself in one record of each file of the evaluation, and the fields before it in
+another one: an empty field is a field all the same.
+""": """
+Commande : `sed -f /root/sed/nth.sed FICHIER`, `FICHIER` étant un export CSV sans guillemets comme
+`/srv/export/customers.csv` : une ligne d'en-tête, puis un enregistrement par ligne, les champs séparés par
+des virgules.
+
+Remplacez le **champ {field}** de chaque enregistrement par `REDACTED` ; la ligne d'en-tête reste. Certains
+champs sont vides, le champ {field} lui-même dans un enregistrement de chaque fichier de l'évaluation, et les
+champs qui le précèdent dans un autre : un champ vide n'en est pas moins un champ.
+""",
+    """
+**Solution.** `[^,]*` is one field, and the number flag chooses the {field}th; GNU sed counts the empty
+fields (an empty match between two commas). `1!` keeps the header:
+
+```
+{program}```
+""": """
+**Solution.** `[^,]*` est un champ, et le drapeau numérique choisit le {field}e ; GNU sed compte les champs
+vides (une correspondance vide entre deux virgules). `1!` épargne la ligne d'en-tête :
+
+```
+{program}```
+""",
+    "nth.sed: the N-th field of each record": "nth.sed : le N-ième champ de chaque enregistrement",
+    "Part 2 - Regular expressions": "Partie 2 - Expressions régulières",
+    "Regular expressions (on web)": "Expressions régulières (sur web)",
+    """
+Sections @@ref:regex@@ to @@ref:several@@. On `web`, write the three scripts below in `/root/sed`.
+""": """
+Sections @@ref:regex@@ à @@ref:several@@. Sur `web`, écrivez les trois scripts ci-dessous dans `/root/sed`.
+""",
+    """
+**For the instructor.** The hidden inputs of `web`: two pages (`domain`: the domain in host names, mail
+addresses and URLs, and the look-alikes the question names), two configurations (`env`), two access logs
+(`requests`: three kinds of malformed requests).
+""": """
+**Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `web` : deux pages (`domain` : le domaine dans
+des noms d'hôte, des adresses de courriel et des URL, et les noms ressemblants que cite la question), deux
+configurations (`env`), deux journaux d'accès (`requests` : trois sortes de requêtes mal formées).
+""",
+    "domain.sed: rename a domain": "domain.sed : renommer un domaine",
+    """
+Command: `sed -f /root/sed/domain.sed FILE` (basic regular expressions), `FILE` a page such as
+`/srv/www/intranet/index.html`.
+
+The company renames its domain `{old}` to `{new}`. Replace every occurrence of `{old}` by `{new}`, as a
+whole name: when it is not glued to a letter, a digit or `_` before or after it. So `www.{old}`,
+`mail@{old}` and `https://{old}/` change, but not `my{old}` (another name ending with it), nor a name that
+continues after it (`{old}munity.net`).
+
+The files of the evaluation also have a name that only looks like it, with other characters where
+`{old}` has its dots, and `{old_upper}` in capitals, which stays.
+""": """
+Commande : `sed -f /root/sed/domain.sed FICHIER` (expressions régulières basiques), `FICHIER` étant une page
+comme `/srv/www/intranet/index.html`.
+
+L'entreprise renomme son domaine `{old}` en `{new}`. Remplacez chaque occurrence de `{old}` par `{new}`, comme
+nom entier : quand il n'est collé ni à une lettre, ni à un chiffre, ni à `_`, avant ou après lui. Ainsi
+`www.{old}`, `mail@{old}` et `https://{old}/` changent, mais pas `my{old}` (un autre nom, qui se termine par
+lui), ni un nom qui se prolonge après lui (`{old}munity.net`).
+
+Les fichiers de l'évaluation contiennent aussi un nom qui ne fait que lui ressembler, avec d'autres caractères
+à la place des points de `{old}`, et `{old_upper}` en majuscules, qui reste.
+""",
+    """
+**Solution.** The dots escaped (else they match any character), `\\b` at both ends, `g`:
+
+```
+{program}```
+""": """
+**Solution.** Les points échappés (sinon ils correspondent à n'importe quel caractère), `\\b` aux deux bouts,
+`g` :
+
+```
+{program}```
+""",
+    "domain.sed: a domain renamed as a whole name": "domain.sed : un domaine renommé comme nom entier",
+    "env.sed: settings as shell variables": "env.sed : des paramètres en variables du shell",
+    """
+Command: `sed -E -f /root/sed/env.sed FILE`, `FILE` a configuration such as `/etc/app/settings.conf`:
+lines `name = value` (the name: lower case letters, digits and `_`, starting with a letter; blanks around
+`=` or not), comment lines starting with `#` or `;`, empty lines and lines of blanks.
+
+Print each setting as a variable of the shell: the name in **capitals**, `=`, the value between double
+quotes (`db_host = db1.example.net` becomes `DB_HOST="db1.example.net"`). The value is everything after
+the `=` and the blanks that follow it, kept as it is: it may hold spaces and `=` signs
+(`api_query = https://api.example.net/v1?key=1&mode=full`). The comments and the empty lines are not
+printed.
+""": """
+Commande : `sed -E -f /root/sed/env.sed FICHIER`, `FICHIER` étant une configuration comme
+`/etc/app/settings.conf` : des lignes `nom = valeur` (le nom : lettres minuscules, chiffres et `_`, en
+commençant par une lettre ; des blancs autour du `=` ou non), des lignes de commentaire qui commencent par `#`
+ou `;`, des lignes vides et des lignes de blancs.
+
+Affichez chaque paramètre comme une variable du shell : le nom en **majuscules**, `=`, la valeur entre guillemets
+doubles (`db_host = db1.example.net` devient `DB_HOST="db1.example.net"`). La valeur est tout ce qui suit le
+`=` et les blancs qui le suivent, gardé tel quel : elle peut contenir des espaces et des signes `=`
+(`api_query = https://api.example.net/v1?key=1&mode=full`). Les commentaires et les lignes vides ne sont pas
+affichés.
+""",
+    """
+**Solution.** The comments and empty lines deleted first; then two groups, the first one made of the
+characters of a name (with `(.*)` it would take everything up to the **last** `=`), `\\U...\\E` around the
+name only:
+
+```
+{program}```
+""": """
+**Solution.** D'abord, les commentaires et les lignes vides supprimés ; puis deux groupes, le premier fait des
+caractères d'un nom (avec `(.*)`, il prendrait tout jusqu'au **dernier** `=`), et `\\U...\\E` autour du nom
+seulement :
+
+```
+{program}```
+""",
+    "env.sed: NAME=\"value\", the name in capitals": "env.sed : NAME=\"value\", le nom en majuscules",
+    "requests.sed: what was asked": "requests.sed : ce qui a été demandé",
+    """
+Command: `sed -E -n -f /root/sed/requests.sed FILE`, `FILE` an access log of nginx such as
+`/var/log/nginx/access.log` (the *combined* format):
+
+```
+198.51.100.23 - - [14/Mar/2026:06:15:02 +0000] "GET /index.html HTTP/1.1" 200 5120 "-" "curl/8.14.1"
+```
+
+For each line whose request (between the first double quotes) has the form `METHOD PATH HTTP/VERSION`,
+print the method, the path and the status code, separated by a space: `GET /index.html 200`. The other
+lines (a request `-`, a request without version, binary garbage) are not printed.
+""": """
+Commande : `sed -E -n -f /root/sed/requests.sed FICHIER`, `FICHIER` étant un journal d'accès de nginx comme
+`/var/log/nginx/access.log` (le format *combined*) :
+
+```
+198.51.100.23 - - [14/Mar/2026:06:15:02 +0000] "GET /index.html HTTP/1.1" 200 5120 "-" "curl/8.14.1"
+```
+
+Pour chaque ligne dont la requête (entre les premiers guillemets doubles) a la forme
+`MÉTHODE CHEMIN HTTP/VERSION`, affichez la méthode, le chemin et le code de statut, séparés par un espace :
+`GET /index.html 200`. Les autres lignes (une requête `-`, une requête sans version, des octets binaires sans
+signification) ne sont pas affichées.
+""",
+    """
+**Solution.** One substitution that rewrites the whole line from three groups, printed by the flag `p`
+only when it matched (and `-n` silences the others):
+
+```
+{program}```
+""": """
+**Solution.** Une seule substitution, qui réécrit toute la ligne à partir de trois groupes ; le drapeau `p`
+n'affiche la ligne que si la substitution a trouvé une correspondance (et `-n` fait taire les autres) :
+
+```
+{program}```
+""",
+    "requests.sed: extraction with the p flag": "requests.sed : extraction avec le drapeau p",
+    "Part 3 - Editing files in place": "Partie 3 - Modifier des fichiers sur place",
+    "Editing files in place (on gateway)": "Modifier des fichiers sur place (sur gateway)",
+    """
+Sections @@ref:inplace@@ and @@ref:config@@. `gateway` keeps in `/srv/config` the configuration it deploys
+to the other machines. Write the three scripts below in `/root/sed`. They are run with `sed -i`: the
+evaluation then prints the file. Try them on copies (`sed-check` does): `cp /srv/config/hosts /tmp/h;
+sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
+""": """
+Sections @@ref:inplace@@ et @@ref:config@@. `gateway` conserve dans `/srv/config` la configuration qu'il
+déploie sur les autres machines. Écrivez les trois scripts ci-dessous dans `/root/sed`. Ils sont lancés avec
+`sed -i` : l'évaluation affiche ensuite le fichier. Essayez-les sur des copies (c'est ce que fait
+`sed-check`) : `cp /srv/config/hosts /tmp/h; sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
+""",
+    """
+**For the instructor.** The hidden inputs of `gateway`: two sshd_config (the Debian defaults, then a file
+with active settings and two Match blocks, edited twice), two hosts files (the host on the last line, then
+as an alias, edited twice), two directories of site files (three and four files).
+""": """
+**Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `gateway` : deux sshd_config (les valeurs par
+défaut de Debian, puis un fichier avec des paramètres actifs et deux blocs Match, modifié deux fois), deux
+fichiers hosts (l'hôte sur la dernière ligne, puis comme alias, modifié deux fois), deux répertoires de
+fichiers de sites (de trois et de quatre fichiers).
+""",
+    "sshd.sed: harden the SSH server": "sshd.sed : durcir le serveur SSH",
+    """
+Command: `sed -i -f /root/sed/sshd.sed FILE`, `FILE` a configuration of the SSH server such as
+`/srv/config/sshd_config`.
+
+In the lines **before the first line that starts with `Match`** (in any case), make the server listen on
+port **{port}**, refuse root logins and password logins:
+
+- each line that sets `Port` becomes `Port {port}`;
+- each line that sets `PermitRootLogin` becomes `PermitRootLogin no`;
+- each line that sets `PasswordAuthentication` becomes `PasswordAuthentication no`.
+
+A line "sets" a keyword when it is the keyword followed by a blank and a value, maybe commented out (`#`
+and blanks before the keyword: `#Port 22`, `# PermitRootLogin yes`) or indented. The keywords of
+sshd may be written in any case (`permitrootlogin yes`); other keywords that hold these words
+(`#GatewayPorts no`, `#PermitEmptyPasswords no`) stay. The lines from the first `Match` on do not
+change (a `#Match` comment is no `Match` line). Run twice, the script changes nothing more: the evaluation
+runs it twice in a row on its second file.
+""": """
+Commande : `sed -i -f /root/sed/sshd.sed FICHIER`, `FICHIER` étant une configuration du serveur SSH comme
+`/srv/config/sshd_config`.
+
+Dans les lignes **qui précèdent la première ligne commençant par `Match`** (dans n'importe quelle casse),
+faites en sorte que le serveur écoute sur le port **{port}** et refuse les connexions de root et les
+connexions par mot de passe :
+
+- chaque ligne qui fixe `Port` devient `Port {port}` ;
+- chaque ligne qui fixe `PermitRootLogin` devient `PermitRootLogin no` ;
+- chaque ligne qui fixe `PasswordAuthentication` devient `PasswordAuthentication no`.
+
+Une ligne « fixe » un mot-clé quand elle est faite de ce mot-clé suivi d'un blanc et d'une valeur,
+éventuellement commentée (`#` et des blancs avant le mot-clé : `#Port 22`, `# PermitRootLogin yes`) ou
+indentée. Les mots-clés de sshd peuvent s'écrire dans n'importe quelle casse (`permitrootlogin yes`) ; les
+autres mots-clés qui contiennent ces mots (`#GatewayPorts no`, `#PermitEmptyPasswords no`) restent. Les lignes
+à partir du premier `Match` ne changent pas (un commentaire `#Match` n'est pas une ligne `Match`). Lancé deux
+fois, le script ne change plus rien : l'évaluation le lance deux fois de suite sur son deuxième fichier.
+""",
+    """
+**Solution.** A block for every line out of the range from the first `Match` to the end; in it, one
+substitution per keyword, which writes the whole line (so a second run writes the same line):
+
+```
+{program}```
+""": """
+**Solution.** Un bloc pour chaque ligne hors de la plage qui va du premier `Match` à la fin ; dans ce bloc,
+une substitution par mot-clé, qui écrit la ligne entière (une deuxième exécution écrit donc la même ligne) :
+
+```
+{program}```
+""",
+    "sshd.sed: three settings, before Match, idempotent": "sshd.sed : trois paramètres, avant Match, idempotent",
+    "hosts.sed: move a host": "hosts.sed : déplacer un hôte",
+    """
+Command: `sed -i -f /root/sed/hosts.sed FILE`, `FILE` a hosts file such as `/srv/config/hosts`: an
+address, then the names of the machine, separated by blanks; comments start with `#`, also at the end of
+an entry.
+
+The host `{host}` moves to the address {address}:
+
+- delete every entry line that names `{host}` (as one of its names, a field between blanks or at the end
+  of the line; a comment that names it does not count);
+- add the line `{address}`, a **tab**, `{host}` at the end of the file.
+
+Names that start with `{host}` (`{host}0`, `{host}-old`) are other hosts. In the first file of the
+evaluation, the last line is an entry of `{host}`. Run twice, the script gives the same file: the
+evaluation runs it twice in a row on its second file.
+""": """
+Commande : `sed -i -f /root/sed/hosts.sed FICHIER`, `FICHIER` étant un fichier hosts comme
+`/srv/config/hosts` : une adresse, puis les noms de la machine, séparés par des blancs ; les commentaires
+commencent par `#`, y compris à la fin d'une entrée.
+
+L'hôte `{host}` passe à l'adresse {address} :
+
+- supprimez chaque ligne d'entrée qui nomme `{host}` (comme l'un de ses noms, un champ entre des blancs ou en
+  fin de ligne ; un commentaire qui le nomme ne compte pas) ;
+- ajoutez à la fin du fichier la ligne `{address}`, une **tabulation**, `{host}`.
+
+Les noms qui commencent par `{host}` (`{host}0`, `{host}-old`) sont d'autres hôtes. Dans le premier fichier de
+l'évaluation, la dernière ligne est une entrée de `{host}`. Lancé deux fois, le script donne le même fichier :
+l'évaluation le lance deux fois de suite sur son deuxième fichier.
+""",
+    """
+**Solution.** Delete, then add, with the `$a` **first**: when the last line is deleted, a `d` that ran
+before would end the cycle and the `a` would never run. The address allows no `#` before the name, which
+must be followed by a blank or the end of the line; `\\t` in the text of `a` is a tab (GNU):
+
+```
+{program}```
+""": """
+**Solution.** Supprimer, puis ajouter, avec le `$a` **en premier** : quand la dernière ligne est supprimée, un
+`d` exécuté avant lui terminerait le cycle, et le `a` ne s'exécuterait jamais. L'adresse n'admet pas de `#`
+avant le nom, qui doit être suivi d'un blanc ou de la fin de la ligne ; `\\t` dans le texte de `a` est une
+tabulation (GNU) :
+
+```
+{program}```
+""",
+    "hosts.sed: delete then append, $a first": "hosts.sed : supprimer puis ajouter, $a en premier",
+    "sites.sed: move the sites to another port": "sites.sed : déplacer les sites vers un autre port",
+    """
+Command: `sed -E -i.bak -f /root/sed/sites.sed DIR/*.conf`: the script edits **several files** of sites
+of nginx at once (such as `/srv/config/sites/*.conf`), each one keeping its original as `NAME.bak`.
+
+- Every `listen` directive on port 80 (`listen 80;`, `listen 80 default_server;`, `listen [::]:80;`)
+  moves to port **{listen}**; other ports (`listen 8080;`, `listen 443 ssl;`) and other directives stay.
+- Each file ends with the line `{mark}`.
+
+The evaluation prints every file of the directory afterwards, the backups too.
+""": """
+Commande : `sed -E -i.bak -f /root/sed/sites.sed RÉP/*.conf` : le script modifie **plusieurs fichiers** de
+sites de nginx d'un coup (comme `/srv/config/sites/*.conf`), chacun gardant son original sous le nom
+`NOM.bak`.
+
+- Chaque directive `listen` sur le port 80 (`listen 80;`, `listen 80 default_server;`, `listen [::]:80;`)
+  passe au port **{listen}** ; les autres ports (`listen 8080;`, `listen 443 ssl;`) et les autres directives
+  restent.
+- Chaque fichier se termine par la ligne `{mark}`.
+
+L'évaluation affiche ensuite chaque fichier du répertoire, les sauvegardes aussi.
+""",
+    """
+**Solution.** The `80` must be followed by `;` or a blank (else `8080` would match); with `-i`, each file
+is a stream of its own, so `$a` adds the mark to each file:
+
+```
+{program}```
+""": """
+**Solution.** Le `80` doit être suivi de `;` ou d'un blanc (sinon `8080` correspondrait) ; avec `-i`, chaque
+fichier est un flux à part, donc `$a` ajoute la marque à chaque fichier :
+
+```
+{program}```
+""",
+    "sites.sed: several files, -i.bak, $ of each file": "sites.sed : plusieurs fichiers, -i.bak, $ de chaque fichier",
+    "Bonus - Changing the case": "Bonus - Changer la casse",
+    "Bonus: changing the case (on gateway)": "Bonus : changer la casse (sur gateway)",
+    """
+Section @@ref:case@@. Two scripts for the titles of the pages of the site, one title per line (such as
+`/srv/www/titles.txt`), run with `sed -E -f /root/sed/NAME.sed FILE`:
+
+1. `slug.sed`: the **slug** of each title, the form used in URLs: in lower case, every run of
+   characters that are not ASCII letters or digits replaced by one `-`, without `-` at the start or at
+   the end: `  Quick start: sed & awk!` becomes `quick-start-sed-awk`.
+2. `title-case.sed`: each **word** (a run of letters) with its first letter in capitals and the others in
+   lower case: `hELLO o'neil, e-mail` becomes `Hello O'Neil, E-Mail`. Everything else stays.
+""": """
+Section @@ref:case@@. Deux scripts pour les titres des pages du site, un titre par ligne (comme
+`/srv/www/titles.txt`), lancés par `sed -E -f /root/sed/NOM.sed FICHIER` :
+
+1. `slug.sed` : le **slug** de chaque titre, la forme utilisée dans les URL : en minuscules, chaque suite de
+   caractères qui ne sont ni des lettres ASCII ni des chiffres remplacée par un seul `-`, sans `-` au début ni
+   à la fin : `  Quick start: sed & awk!` devient `quick-start-sed-awk`.
+2. `title-case.sed` : chaque **mot** (une suite de lettres) avec sa première lettre en majuscule et les autres
+   en minuscules : `hELLO o'neil, e-mail` devient `Hello O'Neil, E-Mail`. Tout le reste ne change pas.
+""",
+    """
+**Solution.** `slug.sed`: the runs replaced, the ends trimmed, then everything in lower case:
+
+```
+{slug}```
+
+`title-case.sed`: `\\L` then `\\u` (in the other order, `\\L` cancels `\\u`):
+
+```
+{title_case}```
+""": """
+**Solution.** `slug.sed` : les suites remplacées, les bouts retirés, puis tout en minuscules :
+
+```
+{slug}```
+
+`title-case.sed` : `\\L` puis `\\u` (dans l'autre ordre, `\\L` annule `\\u`) :
+
+```
+{title_case}```
+""",
+    "slug.sed: \\L and runs of other characters": "slug.sed : \\L et suites d'autres caractères",
+    "title-case.sed: \\L\\u on each word": "title-case.sed : \\L\\u sur chaque mot",
+}}

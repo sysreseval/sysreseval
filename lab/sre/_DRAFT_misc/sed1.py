@@ -46,7 +46,7 @@ from program_check import CheckEntry, ProgramCase, cases_passed, check_cmd, chec
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("sed 1: addresses and commands")
+title = tr("sed 1: addresses and commands", fr="sed 1 : adresses et commandes")
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -1009,8 +1009,8 @@ BRE. Everything marked **GNU** in this course is an extension:
   command) and treats others as plain characters (`\\+` is a `+`, `\\U` a `U`): test a portable script
   with it.
 - **macOS and the BSDs** have another sed: `-i` needs a suffix argument (`sed -i '' ...`), `a`, `i`
-  and `c` need the POSIX form with the text on the next line, and `\\t`, `\\+`, `I` are not known. GNU
-  sed is `gsed` there (Homebrew).
+  and `c` need the POSIX form with the text on the next line, and `0,/x/`, `FIRST~STEP` and `Q` are not
+  known (recent versions accept `\\t`, `\\+` and `I`). GNU sed is `gsed` there (Homebrew).
 - **busybox sed** (Alpine containers, embedded systems) knows most GNU extensions, not all of them.
 
 A script for one machine may use GNU sed freely; a script shipped to many systems keeps to POSIX or says
@@ -1074,23 +1074,28 @@ that it needs GNU sed.
             if p.part == part:
                 self.file(p.machine, p.path, solution(p.name, self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the four scripts of server)."))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the four scripts of server).",
+                                                  fr="Partie 1 : solution (les quatre scripts de la machine server)."))
     def solve_part1(self):
         self._solve_programs("part1")
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (the three scripts of mail)."))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (the three scripts of mail).",
+                                                  fr="Partie 2 : solution (les trois scripts de la machine mail)."))
     def solve_part2(self):
         self._solve_programs("part2")
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (the three scripts of config)."))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the three scripts of config).",
+                                                  fr="Partie 3 : solution (les trois scripts de la machine config)."))
     def solve_part3(self):
         self._solve_programs("part3")
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the two scripts of the bonus on config)."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the two scripts of the bonus on config).",
+                                                  fr="Bonus : solution (les deux scripts du bonus sur la machine config)."))
     def solve_bonus(self):
         self._solve_programs("bonus")
 
-    @sre_state(user_allowed=False, description=tr("Reference solution: every script of every part and of the bonus."))
+    @sre_state(user_allowed=False, description=tr("Reference solution: every script of every part and of the bonus.",
+                                                  fr="Solution de référence : tous les scripts de toutes les parties et du bonus."))
     def final(self):
         for part in ("part1", "part2", "part3", "bonus"):
             self._solve_programs(part)
@@ -1401,9 +1406,9 @@ Section @@ref:text@@. On `config`, write the three scripts below in `/root/sed`;
 """)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `config`: for `banner`, a file of one line, then a file with
-the banner on its line 3, run twice in a row; for `setting`, two configurations with the setting
-commented out, named in a comment, followed by `{key}_extra`, and active (indented without spaces in the
-first one); for `macs`, two lists with comments in capitals, MAC addresses in both forms and lines that
+the banner on its line 3, run twice in a row; for `setting`, two configurations where the setting is
+commented out with its default, named in a comment and active (indented and without blanks around `=` in the
+first one), with a setting whose name starts with it (`{key}_extra`); for `macs`, two lists with comments in capitals, MAC addresses in both forms and lines that
 look like one.
 """).format(key=d.key)),
         )
@@ -1508,4 +1513,1019 @@ Two more scripts on `config`, run with `sed -n -f /root/sed/NAME.sed FILE`.
         element("invisible", bonus, tr("invisible.sed: l 0 on the lines with tabs or trailing blanks"))
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "sed 1: addresses and commands": "sed 1 : adresses et commandes",
+    "**Contents**\n": """**Sommaire**
+""",
+    "sed, the stream editor": "sed, l'éditeur de flux",
+    """
+
+sed reads text **one line at a time**, applies to it the commands of its **script**, and writes the result
+on its standard output. It never asks anything: it is the editor of scripts and pipelines, made for the
+changes that are the same on every file (comment a line out, change a value, keep a part of a log).
+
+```
+sed 'SCRIPT' file1 file2        # the files are read one after the other, as one stream
+command | sed 'SCRIPT'          # without a file: the standard input
+sed -f script.sed file          # the script in a file
+```
+
+The files themselves do not change: sed writes the new text on its output (redirect it to another file;
+editing a file **in place** with `-i` is the subject of sed 2).
+
+**The cycle.** For each line of input, sed:
+
+1. reads the line into the **pattern space** (without its newline);
+2. runs the commands of the script on it, in order; a command runs only on the lines its **address**
+   selects;
+3. at the end of the script, **prints the pattern space** (and a newline), unless sed runs with `-n`;
+4. starts again with the next line.
+
+So `sed ''` (an empty script) prints its input unchanged, `sed 'd'` prints nothing, and with `-n` only
+what the commands print explicitly is written: `sed -n 'p'` prints every line once, `sed 'p'` twice.
+
+There are several seds. Debian has **GNU sed** (4.9 in Debian 13: `sed --version`), whose extensions
+this course marks **GNU**; section @@ref:portability@@ tells what changes elsewhere.
+""": """
+
+sed lit du texte **une ligne à la fois**, lui applique les commandes de son **script** et écrit le résultat sur
+sa sortie standard. Il ne demande jamais rien : c'est l'éditeur des scripts et des tubes, fait pour les
+modifications qui sont les mêmes sur chaque fichier (commenter une ligne, changer une valeur, garder une partie
+d'un journal).
+
+```
+sed 'SCRIPT' fichier1 fichier2   # les fichiers sont lus l'un après l'autre, comme un seul flux
+commande | sed 'SCRIPT'          # sans fichier : l'entrée standard
+sed -f script.sed fichier        # le script dans un fichier
+```
+
+Les fichiers eux-mêmes ne changent pas : sed écrit le nouveau texte sur sa sortie (redirigez-la vers un autre
+fichier ; modifier un fichier **sur place** avec `-i` est le sujet du TP sed 2).
+
+**Le cycle.** Pour chaque ligne de l'entrée, sed :
+
+1. lit la ligne, sans son saut de ligne, dans l'**espace de travail** (« pattern space ») ;
+2. exécute sur elle les commandes du script, dans l'ordre ; une commande ne s'exécute que sur les lignes que son
+   **adresse** sélectionne ;
+3. à la fin du script, **affiche l'espace de travail** (et un saut de ligne), sauf si sed est lancé avec `-n` ;
+4. recommence avec la ligne suivante.
+
+Ainsi `sed ''` (un script vide) affiche son entrée inchangée, `sed 'd'` n'affiche rien, et avec `-n` seul ce que
+les commandes affichent explicitement est écrit : `sed -n 'p'` affiche chaque ligne une fois, `sed 'p'` deux fois.
+
+Il existe plusieurs sed. Debian a **GNU sed** (4.9 dans Debian 13 : `sed --version`), dont ce cours signale les
+extensions par **GNU** ; la section @@ref:portability@@ indique ce qui change ailleurs.
+""",
+    "Command line and scripts": "Ligne de commande et scripts",
+    """
+
+| option | meaning |
+|--------|---------|
+| `-n` | no automatic print: only `p`, `=`, `l`, `a`, `i`, `c`... write |
+| `-e SCRIPT` | a piece of script; several `-e` are joined, one per line |
+| `-f FILE` | the script is in FILE (`-f -`: on the standard input) |
+| `-E` | extended regular expressions (sed 2) |
+| `-s` | the files are separate streams (`$` and line numbers restart with each file) |
+| `-i` | edit the files in place (sed 2) |
+| `--debug` | **GNU**: print the script, then each command run and the pattern space |
+| `--posix` | **GNU**: refuse the GNU extensions |
+
+In a script, commands are separated by newlines or by `;`, blanks before a command are allowed, and `#`
+starts a comment. A **script file** is the most readable form, one command per line, run with `sed -f`:
+
+```
+# clean.sed: no trailing blanks, no empty line
+s/[[:blank:]]*$//
+/^$/d
+```
+
+`sed -n -f prog.sed file` (or `sed -nf prog.sed file`) runs it without the automatic print; a script
+whose first line is exactly `#n` behaves as with `-n`. On the command line, put the script between
+**single quotes**: the shell then leaves its `$`, `*`, `!` and `\\` alone.
+""": """
+
+| option | signification |
+|--------|---------|
+| `-n` | pas d'affichage automatique : seuls `p`, `=`, `l`, `a`, `i`, `c`... écrivent |
+| `-e SCRIPT` | un morceau de script ; plusieurs `-e` sont joints, un par ligne |
+| `-f FICHIER` | le script est dans FICHIER (`-f -` : sur l'entrée standard) |
+| `-E` | expressions régulières étendues (TP sed 2) |
+| `-s` | les fichiers sont des flux séparés (`$` et les numéros de ligne repartent à chaque fichier) |
+| `-i` | modifie les fichiers sur place (TP sed 2) |
+| `--debug` | **GNU** : affiche le script, puis chaque commande exécutée et l'espace de travail |
+| `--posix` | **GNU** : refuse les extensions GNU |
+
+Dans un script, les commandes sont séparées par des sauts de ligne ou par `;`, les blancs avant une commande sont
+permis, et `#` commence un commentaire. Un **fichier de script** est la forme la plus lisible, une commande par
+ligne, lancée avec `sed -f` :
+
+```
+# clean.sed : pas de blancs en fin de ligne, pas de ligne vide
+s/[[:blank:]]*$//
+/^$/d
+```
+
+`sed -n -f prog.sed fichier` (ou `sed -nf prog.sed fichier`) le lance sans l'affichage automatique ; un script
+dont la première ligne est exactement `#n` se comporte comme avec `-n`. Sur la ligne de commande, mettez le script
+entre **apostrophes** : le shell laisse alors tranquilles ses `$`, `*`, `!` et `\\`.
+""",
+    "Addresses": "Adresses",
+    """
+
+An **address** before a command chooses the lines it runs on; without one it runs on every line.
+
+| address | selects |
+|---------|---------|
+| `5` | line 5 (counted over all the input, unless `-s`) |
+| `$` | the last line |
+| `/regex/` | the lines that match the regular expression |
+| `\\%regex%` | the same, with `%` (or another character) as delimiter: handy when the regex holds `/` |
+| `/regex/I` | **GNU**: the same, upper and lower case alike |
+| `A1,A2` | a **range**: from a line A1 selects to the next line A2 selects, both included |
+| `A1,+N` | **GNU**: A1 and the N lines after it |
+| `A1,~N` | **GNU**: from A1 to the next line whose number is a multiple of N |
+| `0,/regex/` | **GNU**: like `1,/regex/`, but the regex may already match line 1 |
+| `FIRST~STEP` | **GNU**: lines FIRST, FIRST+STEP, FIRST+2×STEP... (`0~2`: the even lines) |
+| `A!` | after an address: the lines it does **not** select |
+
+```
+sed -n '3,5p' /etc/passwd                     # lines 3 to 5
+sed '1d' report.csv                           # all but the header
+sed -n '$p' /var/log/syslog                   # the last line
+sed -n '/^-----BEGIN/,/^-----END/p' bundle.pem   # every certificate of a bundle
+sed -n '\\%^/dev/sd%p' /etc/fstab               # the lines that start with /dev/sd
+sed '/^#/!s/^/    /' notes.txt                # indent the lines that are not comments
+```
+
+How a **range** works, line after line:
+
+- when A1 selects a line, the range starts on it; **A2 is tested from the next line on** (so
+  `/x/,/x/` goes from one `x` line to the next one);
+- the range ends on the line A2 selects, included; then sed looks for A1 again: a range **restarts** as
+  many times as A1 matches;
+- when A2 never matches, the range goes to the end of the input; when A2 is a line number not after
+  A1's line, the range is that one line.
+
+So `1,/^$/` is the first block of a file up to its first empty line, but `1,/x/` does not stop at line 1
+even when it matches `x`: `0,/x/` does.
+
+**Blocks.** `{ ... }` groups commands under one address, and the commands inside may have their own
+address: they run when both select the line.
+
+```
+/^\\[global\\]$/,/^\\[/{          # in the [global] section of smb.conf...
+    /^[[:space:]]*;/d           # ...delete the comments
+}
+```
+""": """
+
+Une **adresse** placée avant une commande choisit les lignes sur lesquelles elle s'exécute ; sans adresse, elle
+s'exécute sur chaque ligne.
+
+| adresse | sélectionne |
+|---------|---------|
+| `5` | la ligne 5 (comptée sur toute l'entrée, sauf avec `-s`) |
+| `$` | la dernière ligne |
+| `/regex/` | les lignes qui correspondent à l'expression régulière |
+| `\\%regex%` | la même chose, avec `%` (ou un autre caractère) comme délimiteur : pratique quand la regex contient `/` |
+| `/regex/I` | **GNU** : la même chose, majuscules et minuscules confondues |
+| `A1,A2` | une **plage** : d'une ligne que A1 sélectionne jusqu'à la ligne suivante que A2 sélectionne, toutes deux incluses |
+| `A1,+N` | **GNU** : A1 et les N lignes suivantes |
+| `A1,~N` | **GNU** : de A1 jusqu'à la ligne suivante dont le numéro est un multiple de N |
+| `0,/regex/` | **GNU** : comme `1,/regex/`, mais la regex peut déjà correspondre à la ligne 1 |
+| `PREMIER~PAS` | **GNU** : les lignes PREMIER, PREMIER+PAS, PREMIER+2×PAS... (`0~2` : les lignes paires) |
+| `A!` | après une adresse : les lignes qu'elle ne sélectionne **pas** |
+
+```
+sed -n '3,5p' /etc/passwd                     # les lignes 3 à 5
+sed '1d' report.csv                           # tout sauf l'en-tête
+sed -n '$p' /var/log/syslog                   # la dernière ligne
+sed -n '/^-----BEGIN/,/^-----END/p' bundle.pem   # chaque certificat d'un bundle
+sed -n '\\%^/dev/sd%p' /etc/fstab               # les lignes qui commencent par /dev/sd
+sed '/^#/!s/^/    /' notes.txt                # indenter les lignes qui ne sont pas des commentaires
+```
+
+Comment fonctionne une **plage**, ligne après ligne :
+
+- quand A1 sélectionne une ligne, la plage commence sur elle ; **A2 est testée à partir de la ligne suivante**
+  (ainsi `/x/,/x/` va d'une ligne `x` à la suivante) ;
+- la plage se termine sur la ligne que A2 sélectionne, incluse ; puis sed cherche de nouveau A1 : une plage
+  **recommence** autant de fois que A1 correspond ;
+- quand A2 ne correspond jamais, la plage va jusqu'à la fin de l'entrée ; quand A2 est un numéro de ligne qui
+  n'est pas après la ligne de A1, la plage se réduit à cette seule ligne.
+
+Ainsi `1,/^$/` est le premier bloc d'un fichier jusqu'à sa première ligne vide, mais `1,/x/` ne s'arrête pas à la
+ligne 1 même quand elle correspond à `x` : `0,/x/`, lui, s'y arrête.
+
+**Blocs.** `{ ... }` regroupe des commandes sous une seule adresse, et les commandes à l'intérieur peuvent avoir
+leur propre adresse : elles s'exécutent quand les deux sélectionnent la ligne.
+
+```
+/^\\[global\\]$/,/^\\[/{          # dans la section [global] de smb.conf...
+    /^[[:space:]]*;/d           # ...supprimer les commentaires
+}
+```
+""",
+    "Regular expressions": "Expressions régulières",
+    """
+
+sed uses **basic regular expressions** (BRE) by default:
+
+| BRE | matches |
+|-----|---------|
+| `.` | any character |
+| `*` | the previous item, 0 or more times |
+| `^`, `$` | the start, the end of the line |
+| `[abc]`, `[a-z]`, `[^,]` | a character of the set, of the range, out of the set |
+| `[[:space:]]`, `[[:blank:]]`, `[[:digit:]]`, `[[:alpha:]]`, `[[:upper:]]` | a blank or newline, a space or tab, a digit, a letter, a capital |
+| `\\{3\\}`, `\\{2,5\\}`, `\\{2,\\}` | the previous item 3 times, 2 to 5 times, at least twice |
+| `\\(...\\)` | a group (for `\\{\\}`, `*`, and the back-references of sed 2) |
+| `\\+`, `\\?`, `\\|` | **GNU**: 1 or more, 0 or 1, an alternative |
+| `\\t`, `\\n` | **GNU**: a tab, a newline |
+
+- A regex matches **anywhere** in the line: `/root/` selects `chroot` too. Anchor it (`/^root:/`) or
+  write the whole field.
+- A special character is made literal with `\\`: `\\.` a dot, `\\[` a bracket, `\\/` a slash inside
+  `/.../`, `\\$` a dollar. In BRE, `+ ? | ( ) { }` are literal **unless** preceded by `\\`.
+- `sed -E` (sed 2) switches to the extended form, where `+ ? | ( ) { }` are special without backslash.
+- `/regex/I` (**GNU**) ignores the case.
+""": """
+
+sed utilise par défaut les **expressions régulières basiques** (BRE) :
+
+| BRE | correspond à |
+|-----|---------|
+| `.` | n'importe quel caractère |
+| `*` | l'élément précédent, 0 fois ou plus |
+| `^`, `$` | le début, la fin de la ligne |
+| `[abc]`, `[a-z]`, `[^,]` | un caractère de l'ensemble, de l'intervalle, hors de l'ensemble |
+| `[[:space:]]`, `[[:blank:]]`, `[[:digit:]]`, `[[:alpha:]]`, `[[:upper:]]` | un blanc ou un saut de ligne, une espace ou une tabulation, un chiffre, une lettre, une majuscule |
+| `\\{3\\}`, `\\{2,5\\}`, `\\{2,\\}` | l'élément précédent 3 fois, de 2 à 5 fois, au moins deux fois |
+| `\\(...\\)` | un groupe (pour `\\{\\}`, `*`, et les références arrière du TP sed 2) |
+| `\\+`, `\\?`, `\\|` | **GNU** : 1 fois ou plus, 0 ou 1 fois, une alternative |
+| `\\t`, `\\n` | **GNU** : une tabulation, un saut de ligne |
+
+- Une regex correspond **n'importe où** dans la ligne : `/root/` sélectionne aussi `chroot`. Ancrez-la
+  (`/^root:/`) ou écrivez le champ entier.
+- Un caractère spécial devient littéral avec `\\` : `\\.` un point, `\\[` un crochet, `\\/` une barre oblique à
+  l'intérieur de `/.../`, `\\$` un dollar. En BRE, `+ ? | ( ) { }` sont littéraux **sauf** s'ils sont précédés de
+  `\\`.
+- `sed -E` (TP sed 2) passe à la forme étendue, où `+ ? | ( ) { }` sont spéciaux sans barre oblique inverse.
+- `/regex/I` (**GNU**) ignore la casse.
+""",
+    "Commands": "Commandes",
+    """
+
+| command | effect |
+|---------|--------|
+| `p` | print the pattern space now |
+| `d` | delete the pattern space and start the next cycle (the rest of the script does not run on this line) |
+| `q [CODE]` | print the pattern space (unless `-n`), then stop; CODE is the exit status of sed |
+| `Q [CODE]` | **GNU**: stop without printing |
+| `=` | print the number of the line, on its own line |
+| `l [N]` | print the pattern space unambiguously: `\\t` for a tab, `\\\\` for a backslash, octal for other bytes, `$` at the end; the lines are cut at 70 characters (`l 0`: never cut) |
+| `{ ... }` | a block of commands |
+
+```
+sed -n '/ssh/{=;p}' /etc/services       # the number and the text of each line that holds ssh
+sed '/^$/q' message.eml                 # the headers of a mail and the empty line after them
+sed '/^$/Q' message.eml                 # the headers only
+sed -n '$=' /etc/passwd                 # the number of lines (as wc -l)
+sed 10q big.log                         # the first 10 lines, without reading the rest (as head)
+printf 'a\\tb \\n' | sed -n l          # a\\tb $
+```
+
+`q` makes sed stop reading: on a big file, `sed -n '/x/{p;q}'` gives the first match at once, where
+`sed -n '/x/p'` reads everything and prints every match.
+""": """
+
+| commande | effet |
+|---------|--------|
+| `p` | affiche l'espace de travail tout de suite |
+| `d` | supprime l'espace de travail et commence le cycle suivant (le reste du script ne s'exécute pas sur cette ligne) |
+| `q [CODE]` | affiche l'espace de travail (sauf avec `-n`), puis s'arrête ; CODE est le code de retour de sed |
+| `Q [CODE]` | **GNU** : s'arrête sans afficher |
+| `=` | affiche le numéro de la ligne, sur une ligne à part |
+| `l [N]` | affiche l'espace de travail sans ambiguïté : `\\t` pour une tabulation, `\\\\` pour une barre oblique inverse, de l'octal pour les autres octets, `$` à la fin ; les lignes sont coupées à 70 caractères (`l 0` : jamais coupées) |
+| `{ ... }` | un bloc de commandes |
+
+```
+sed -n '/ssh/{=;p}' /etc/services       # le numéro et le texte de chaque ligne qui contient ssh
+sed '/^$/q' message.eml                 # les en-têtes d'un mail et la ligne vide qui les suit
+sed '/^$/Q' message.eml                 # les en-têtes seulement
+sed -n '$=' /etc/passwd                 # le nombre de lignes (comme wc -l)
+sed 10q big.log                         # les 10 premières lignes, sans lire la suite (comme head)
+printf 'a\\tb \\n' | sed -n l          # a\\tb $
+```
+
+`q` fait cesser la lecture : sur un gros fichier, `sed -n '/x/{p;q}'` donne la première correspondance tout de
+suite, là où `sed -n '/x/p'` lit tout et affiche chaque correspondance.
+""",
+    "Adding, changing and translating lines": "Ajouter, modifier et translittérer des lignes",
+    """
+
+| command | effect |
+|---------|--------|
+| `i\\` TEXT | print TEXT before the line (**i**nsert) |
+| `a\\` TEXT | print TEXT after the line (**a**ppend), at the end of the cycle |
+| `c\\` TEXT | delete the line and print TEXT instead (**c**hange) |
+| `y/abc/xyz/` | replace each character of the first list by the one at the same place in the second one |
+
+The POSIX form puts the text on the next line, and each line of a text of several lines but the last
+ends with `\\`:
+
+```
+/^\\[mysqld\\]$/a\\
+bind-address = 127.0.0.1\\
+skip-name-resolve
+```
+
+**GNU** also accepts the text on the same line: `sed '1i # generated file'`, `sed '$a exit 0'`. Then
+the blanks at the start of the text are removed; `a\\   text` keeps them. The text goes to the end of
+the line: `sed '1a X; 2d'` appends `X; 2d`.
+
+- `i\\` and `a\\` print their text even under `-n`; `a` prints it when the cycle ends, even when a later
+  `d` deletes the line (but a `d` that runs **before** the `a` ends the cycle first: the `a` never runs).
+- `c` on a **range** prints its text once, at the end of the range (`2,4c\\` replaces three lines by
+  one); inside a block, `2,4{c\\ ...}` replaces each line. With `!`, `2,4!c\\` replaces each line
+  out of the range.
+- `y` needs two lists of the same length and knows no range: `y/a-f/A-F/` changes `a`, `-` and `f`
+  only. It changes the whole pattern space; give it an address to choose the lines.
+- To insert an empty line: `sed '3i\\\\'` on the command line, or `3i\\` followed by an empty line in a
+  script file.
+
+A change that must be made **once** (a header line, a last line) is guarded by an address with `!`:
+`1{/^#!/!i\\ ...}` inserts a line before line 1 only when line 1 is not a `#!` line. Run twice, such a
+script changes nothing the second time: it is **idempotent**, which is what a configuration script
+must be.
+""": """
+
+| commande | effet |
+|---------|--------|
+| `i\\` TEXTE | affiche TEXTE avant la ligne (**i**nsert, insérer) |
+| `a\\` TEXTE | affiche TEXTE après la ligne (**a**ppend, ajouter), à la fin du cycle |
+| `c\\` TEXTE | supprime la ligne et affiche TEXTE à sa place (**c**hange, remplacer) |
+| `y/abc/xyz/` | remplace chaque caractère de la première liste par celui qui est à la même place dans la seconde |
+
+La forme POSIX met le texte sur la ligne suivante, et chaque ligne d'un texte de plusieurs lignes, sauf la
+dernière, se termine par `\\` :
+
+```
+/^\\[mysqld\\]$/a\\
+bind-address = 127.0.0.1\\
+skip-name-resolve
+```
+
+**GNU** accepte aussi le texte sur la même ligne : `sed '1i # generated file'`, `sed '$a exit 0'`. Les blancs du
+début du texte sont alors supprimés ; `a\\   texte` les garde. Le texte va jusqu'à la fin de la ligne :
+`sed '1a X; 2d'` ajoute `X; 2d`.
+
+- `i\\` et `a\\` affichent leur texte même avec `-n` ; `a` l'affiche à la fin du cycle, même quand un `d` placé plus
+  loin supprime la ligne (mais un `d` exécuté **avant** le `a` termine d'abord le cycle : le `a` ne s'exécute
+  jamais).
+- `c` sur une **plage** affiche son texte une seule fois, à la fin de la plage (`2,4c\\` remplace trois lignes par
+  une seule) ; dans un bloc, `2,4{c\\ ...}` remplace chaque ligne. Avec `!`, `2,4!c\\` remplace chaque ligne hors
+  de la plage.
+- `y` demande deux listes de même longueur et ne connaît pas les intervalles : `y/a-f/A-F/` ne change que `a`,
+  `-` et `f`. Il change tout l'espace de travail ; donnez-lui une adresse pour choisir les lignes.
+- Pour insérer une ligne vide : `sed '3i\\\\'` sur la ligne de commande, ou `3i\\` suivi d'une ligne vide dans un
+  fichier de script.
+
+Une modification qui doit être faite **une seule fois** (une ligne d'en-tête, une dernière ligne) est protégée par
+une adresse avec `!` : `1{/^#!/!i\\ ...}` insère une ligne avant la ligne 1 seulement quand la ligne 1 n'est pas
+une ligne `#!`. Lancé deux fois, un tel script ne change rien la seconde fois : il est **idempotent**, ce que doit
+être un script de configuration.
+""",
+    "Portability": "Portabilité",
+    """
+
+POSIX defines `p d q = l a i c y`, the line and regex addresses, ranges, `!`, blocks, `-n -e -f`, and
+BRE. Everything marked **GNU** in this course is an extension:
+
+- `sed --posix` refuses some of them (`0,/x/` is "invalid usage of line address 0", `/x/I` an unknown
+  command) and treats others as plain characters (`\\+` is a `+`, `\\U` a `U`): test a portable script
+  with it.
+- **macOS and the BSDs** have another sed: `-i` needs a suffix argument (`sed -i '' ...`), `a`, `i`
+  and `c` need the POSIX form with the text on the next line, and `0,/x/`, `FIRST~STEP` and `Q` are not
+  known (recent versions accept `\\t`, `\\+` and `I`). GNU sed is `gsed` there (Homebrew).
+- **busybox sed** (Alpine containers, embedded systems) knows most GNU extensions, not all of them.
+
+A script for one machine may use GNU sed freely; a script shipped to many systems keeps to POSIX or says
+that it needs GNU sed.
+""": """
+
+POSIX définit `p d q = l a i c y`, les adresses de ligne et de regex, les plages, `!`, les blocs, `-n -e -f` et
+les BRE. Tout ce que ce cours marque **GNU** est une extension :
+
+- `sed --posix` refuse certaines d'entre elles (`0,/x/` par « invalid usage of line address 0 », `/x/I` comme une
+  commande inconnue) et traite les autres comme de simples caractères (`\\+` est un `+`, `\\U` un `U`) : testez un
+  script portable avec cette option.
+- **macOS et les BSD** ont un autre sed : `-i` demande un argument de suffixe (`sed -i '' ...`), `a`, `i` et `c`
+  demandent la forme POSIX avec le texte sur la ligne suivante, et `0,/x/`, `PREMIER~PAS` et `Q` n'y sont
+  pas connus (les versions récentes acceptent `\\t`, `\\+` et `I`). GNU sed s'y appelle `gsed` (Homebrew).
+- **busybox sed** (conteneurs Alpine, systèmes embarqués) connaît la plupart des extensions GNU, pas toutes.
+
+Un script destiné à une seule machine peut utiliser GNU sed librement ; un script distribué sur de nombreux
+systèmes s'en tient à POSIX ou indique qu'il a besoin de GNU sed.
+""",
+    "Working method": "Méthode de travail",
+    """
+
+- Look at the lines an address selects before acting on them: `sed -n '/start/,/end/p' file`, then
+  replace `p` by the real command.
+- Keep scripts in files (`sed -f`): no quoting problem, room for comments.
+- Try the cases that break scripts: a match on the first or the last line, a range that never ends,
+  a name that is the start of another name (`web` and `web2`), a regex that matches in a comment.
+- `sed --debug` shows each command run and the pattern space after it.
+- On the machines of this lab, `sed-check` runs your scripts on the data of the machine and compares what
+  they print with the expected output; `sed-check NAME` checks one script. By hand:
+  `sed -f prog.sed data > mine.out; diff expected.out mine.out`.
+- A sed that seems to wait is reading its standard input: the name of the file is missing.
+""": """
+
+- Regardez les lignes qu'une adresse sélectionne avant d'agir sur elles : `sed -n '/start/,/end/p' fichier`, puis
+  remplacez `p` par la vraie commande.
+- Gardez les scripts dans des fichiers (`sed -f`) : pas de problème de guillemets, et de la place pour des
+  commentaires.
+- Essayez les cas qui cassent les scripts : une correspondance sur la première ou la dernière ligne, une plage qui
+  ne se termine jamais, un nom qui est le début d'un autre nom (`web` et `web2`), une regex qui correspond dans un
+  commentaire.
+- `sed --debug` montre chaque commande exécutée et l'espace de travail après elle.
+- Sur les machines de ce TP, `sed-check` lance vos scripts sur les données de la machine et compare ce qu'ils
+  affichent avec la sortie attendue ; `sed-check NOM` vérifie un seul script. À la main :
+  `sed -f prog.sed data > mine.out; diff expected.out mine.out`.
+- Un sed qui semble attendre lit son entrée standard : il manque le nom du fichier.
+""",
+    "Quick reference": "Aide-mémoire",
+    """
+
+| goal | sed |
+|------|-----|
+| some lines | `sed -n '10,20p'`, `sed -n '/re/p'` |
+| all but some lines | `sed '/^#/d'`, `sed '1d'` |
+| from a match to the end | `sed -n '/re/,$p'` |
+| between two marks | `sed -n '/^BEGIN$/,/^END$/p'` |
+| stop at the first match | `sed -n '/re/{p;q}'` |
+| line numbers | `sed -n '/re/='` |
+| every N-th line | `sed -n '0~N p'` (**GNU**) |
+| ignore the case | `/re/I` (**GNU**) |
+| add a line | `sed '1i\\ TEXT'`, `sed '$a\\ TEXT'` |
+| replace a whole line | `sed '/re/c\\ TEXT'` |
+| translate characters | `sed 'y/abc/ABC/'` |
+| see tabs and trailing blanks | `sed -n 'l 0'` |
+""": """
+
+| but | sed |
+|------|-----|
+| certaines lignes | `sed -n '10,20p'`, `sed -n '/re/p'` |
+| toutes les lignes sauf certaines | `sed '/^#/d'`, `sed '1d'` |
+| d'une correspondance jusqu'à la fin | `sed -n '/re/,$p'` |
+| entre deux marques | `sed -n '/^BEGIN$/,/^END$/p'` |
+| s'arrêter à la première correspondance | `sed -n '/re/{p;q}'` |
+| les numéros de ligne | `sed -n '/re/='` |
+| une ligne sur N | `sed -n '0~N p'` (**GNU**) |
+| ignorer la casse | `/re/I` (**GNU**) |
+| ajouter une ligne | `sed '1i\\ TEXTE'`, `sed '$a\\ TEXTE'` |
+| remplacer une ligne entière | `sed '/re/c\\ TEXTE'` |
+| translittérer des caractères | `sed 'y/abc/ABC/'` |
+| voir les tabulations et les blancs en fin de ligne | `sed -n 'l 0'` |
+""",
+    "Part 1: solution (the four scripts of server).": "Partie 1 : solution (les quatre scripts de la machine server).",
+    "Part 2: solution (the three scripts of mail).": "Partie 2 : solution (les trois scripts de la machine mail).",
+    "Part 3: solution (the three scripts of config).": "Partie 3 : solution (les trois scripts de la machine config).",
+    "Bonus: solution (the two scripts of the bonus on config).": "Bonus : solution (les deux scripts du bonus sur la machine config).",
+    "Reference solution: every script of every part and of the bonus.": "Solution de référence : tous les scripts de toutes les parties et du bonus.",
+    "Organisation of the lab": "Organisation du TP",
+    """
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
+work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
+part:
+
+| machine | address | data | scripts |
+|---------|---------|------|---------|
+| `server` | {server} | `/etc/backup/agent.conf`, `/etc/backup/backup.ini`, `/var/log/backup.log` | part 1: `active.sed`, `section.sed`, `since.sed`, `first-error.sed` |
+| `mail` | {mail} | `/var/mail/root`, `/srv/export/orders.csv`, `/etc/postfix/main.cf` | part 2: `subjects.sed`, `sample.sed`, `block-delete.sed` |
+| `config` | {config} | `/etc/app/app.conf`, `/etc/app/allowed-macs`, `/var/log/app/worker.log`, `/etc/app/clients.tsv` | part 3: `banner.sed`, `setting.sed`, `macs.sed`; bonus: `tracebacks.sed`, `invisible.sed` |
+
+Each question gives the command line that runs the script (`sed -f` or `sed -n -f`), what it must print
+and the cases it must handle. On each machine, `sed-check` runs your scripts on the data of the machine
+and compares what they print with the expected output (in `/root/sed/expected`); `sed-check section`
+checks one script.
+
+The evaluation does not use these data: it runs each script on **two other files of the same format**,
+written for the evaluation and removed afterwards, which contain the cases the question names. The
+output is compared **exactly**, line by line: empty lines and blanks count. A script gets its points
+when both outputs are right, half of them when one is. Write what the question describes, not a script
+that only fits the data of the machine.
+
+The values of your session: the section of `section.sed` is `[{section}]`; the day of `since.sed` is
+{day}; `sample.sed` keeps every **{step}th** record; the managed block of `block-delete.sed` is `{block}`;
+`setting.sed` sets `{key}` to `{value}`; `tracebacks.sed` prints **{tb}** lines after each traceback.
+""": """
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine ; vous
+travaillez en **root**. Dans chaque partie, vous écrivez des **scripts sed**, dans des fichiers de `/root/sed` sur
+la machine de la partie :
+
+| machine | adresse | données | scripts |
+|---------|---------|------|---------|
+| `server` | {server} | `/etc/backup/agent.conf`, `/etc/backup/backup.ini`, `/var/log/backup.log` | partie 1 : `active.sed`, `section.sed`, `since.sed`, `first-error.sed` |
+| `mail` | {mail} | `/var/mail/root`, `/srv/export/orders.csv`, `/etc/postfix/main.cf` | partie 2 : `subjects.sed`, `sample.sed`, `block-delete.sed` |
+| `config` | {config} | `/etc/app/app.conf`, `/etc/app/allowed-macs`, `/var/log/app/worker.log`, `/etc/app/clients.tsv` | partie 3 : `banner.sed`, `setting.sed`, `macs.sed` ; bonus : `tracebacks.sed`, `invisible.sed` |
+
+Chaque question donne la ligne de commande qui lance le script (`sed -f` ou `sed -n -f`), ce qu'il doit afficher
+et les cas qu'il doit traiter. Sur chaque machine, `sed-check` lance vos scripts sur les données de la machine et
+compare ce qu'ils affichent avec la sortie attendue (dans `/root/sed/expected`) ; `sed-check section` vérifie un
+seul script.
+
+L'évaluation n'utilise pas ces données : elle lance chaque script sur **deux autres fichiers du même format**,
+écrits pour l'évaluation et supprimés ensuite, qui contiennent les cas que nomme la question. La sortie est
+comparée **exactement**, ligne par ligne : les lignes vides et les blancs comptent. Un script obtient ses points
+quand les deux sorties sont justes, la moitié quand une seule l'est. Écrivez ce que décrit la question, pas un
+script qui ne convient qu'aux données de la machine.
+
+Les valeurs de votre instance : la section de `section.sed` est `[{section}]` ; le jour de `since.sed` est le
+{day} ; `sample.sed` garde un enregistrement sur **{step}** ; le bloc géré de `block-delete.sed` est `{block}` ;
+`setting.sed` donne à `{key}` la valeur `{value}` ; `tracebacks.sed` affiche **{tb}** lignes après chaque
+traceback.
+""",
+    """
+**For the instructor.** Each question ends with its reference script, written for the values of this
+project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the scripts of one part into
+`/root/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+hidden inputs per script into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases
+each question names), runs every script on both with `timeout 5` and the command line of its question
+(`banner.sed` twice in a row on its second input), compares the output exactly with the Python reference
+of the lab and removes the directory.
+""": """
+**Pour l'enseignant.** Chaque question se termine par son script de référence, écrit pour les valeurs de ce
+projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent les scripts d'une partie dans
+`/root/sed` de sa machine, `final` les écrit tous. Chaque évaluation lance un test par machine : il écrit deux
+fichiers cachés par script dans `/tmp/sre-check.XXXXXX` (tirés des données du projet, avec les cas que nomme
+chaque question), lance chaque script sur les deux avec `timeout 5` et la ligne de commande de sa question
+(`banner.sed` deux fois de suite sur son second fichier), compare exactement la sortie avec la référence Python du
+TP et supprime le répertoire.
+""",
+    "Part 1 - Selecting lines": "Partie 1 - Sélectionner des lignes",
+    "Selecting lines (on server)": "Sélectionner des lignes (sur server)",
+    """
+Sections @@ref:sed@@ to @@ref:commands@@ of the Informations tab. On `server`, write the four scripts
+below in `/root/sed`, then check them with `sed-check`. The backup service of `server` keeps its
+configuration in `/etc/backup/agent.conf` and `/etc/backup/backup.ini`, and its log in
+`/var/log/backup.log`.
+""": """
+Sections @@ref:sed@@ à @@ref:commands@@ de l'onglet Informations. Sur `server`, écrivez les quatre scripts
+ci-dessous dans `/root/sed`, puis vérifiez-les avec `sed-check`. Le service de sauvegarde de `server` garde sa
+configuration dans `/etc/backup/agent.conf` et `/etc/backup/backup.ini`, et son journal dans
+`/var/log/backup.log`.
+""",
+    """
+**For the instructor.** The hidden inputs of `server`: two configurations (`active`), two INI files
+(`section`: the section in the middle, then last), two logs shared by `since` and `first-error` (the
+first one starts with an ERROR line; in the second one an INFO message holds the word ERROR before the
+first ERROR line).
+""": """
+**Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `server` : deux configurations (`active`), deux
+fichiers INI (`section` : la section au milieu, puis en dernier), deux journaux partagés par `since` et
+`first-error` (le premier commence par une ligne ERROR ; dans le second, un message INFO contient le mot ERROR
+avant la première ligne ERROR).
+""",
+    "active.sed: the active lines of a configuration": "active.sed : les lignes actives d'une configuration",
+    """
+Command: `sed -f /root/sed/active.sed FILE`, where `FILE` is a configuration file such as
+`/etc/backup/agent.conf`.
+
+Print the file without its **comment lines** (lines whose first character that is not a blank is `#`)
+and without its **empty lines** and **lines made only of blanks** (spaces and tabs). Every other line
+is printed unchanged, its blanks included.
+
+The files of the evaluation have comment lines indented by spaces or by a tab, a line holding only `#`,
+lines of blanks, indented settings, and settings with a `#` inside their value
+(`status_url = https://host/#/status`), which stay.
+""": """
+Commande : `sed -f /root/sed/active.sed FICHIER`, où `FICHIER` est un fichier de configuration comme
+`/etc/backup/agent.conf`.
+
+Affichez le fichier sans ses **lignes de commentaire** (les lignes dont le premier caractère qui n'est pas un
+blanc est `#`), sans ses **lignes vides** et sans ses **lignes faites uniquement de blancs** (espaces et
+tabulations).
+Toutes les autres lignes sont affichées inchangées, blancs compris.
+
+Les fichiers de l'évaluation ont des lignes de commentaire indentées par des espaces ou par une tabulation, une
+ligne qui ne contient que `#`, des lignes de blancs, des paramètres indentés, et des paramètres avec un `#` dans
+leur valeur (`status_url = https://host/#/status`), qui restent.
+""",
+    """
+**Solution.** Two deletions; `[[:space:]]*` covers the indentation and the lines of blanks, and the `^`
+keeps the settings with a `#` inside (`/#/d` would delete them):
+
+```
+{program}```
+""": """
+**Solution.** Deux suppressions ; `[[:space:]]*` couvre l'indentation et les lignes de blancs, et le `^` garde
+les paramètres qui ont un `#` à l'intérieur (`/#/d` les supprimerait) :
+
+```
+{program}```
+""",
+    "active.sed: comments and blank lines removed": "active.sed : commentaires et lignes vides ou de blancs supprimés",
+    "section.sed: one section of an INI file": "section.sed : une section d'un fichier INI",
+    """
+Command: `sed -n -f /root/sed/section.sed FILE`, `FILE` an INI file such as `/etc/backup/backup.ini`:
+settings, then sections that start with a header line `[name]`.
+
+Print the section **`[{section}]`**: its header line, then every line after it up to the next line that
+starts with `[`, which is **not** printed, or up to the end of the file. The lines of the section are
+printed as they are (comments and empty lines included).
+
+The files of the evaluation have a section `[{section}-backup]` before `[{section}]`, a comment that
+quotes `[{section}]` in another section, and in one of them `[{section}]` is the last section of the
+file.
+""": """
+Commande : `sed -n -f /root/sed/section.sed FICHIER`, `FICHIER` étant un fichier INI comme
+`/etc/backup/backup.ini` : des paramètres, puis des sections qui commencent par une ligne d'en-tête `[nom]`.
+
+Affichez la section **`[{section}]`** : sa ligne d'en-tête, puis chaque ligne qui la suit jusqu'à la prochaine
+ligne qui commence par `[`, laquelle n'est **pas** affichée, ou jusqu'à la fin du fichier. Les lignes de la
+section sont affichées telles quelles (commentaires et lignes vides compris).
+
+Les fichiers de l'évaluation ont une section `[{section}-backup]` avant `[{section}]`, un commentaire qui cite
+`[{section}]` dans une autre section, et dans l'un d'eux `[{section}]` est la dernière section du fichier.
+""",
+    """
+**Solution.** A range from the header to the next header; inside it, the header is printed, and every
+line but a header. The anchors keep `[{section}-backup]` and the comment out (`/\\[{section}/` would start
+at both):
+
+```
+{program}```
+""": """
+**Solution.** Une plage de l'en-tête jusqu'à l'en-tête suivant ; à l'intérieur, l'en-tête est affiché, ainsi que
+chaque ligne qui n'est pas un en-tête. Les ancres tiennent à l'écart `[{section}-backup]` et le commentaire
+(`/\\[{section}/` commencerait sur les deux) :
+
+```
+{program}```
+""",
+    "since.sed: a log from a given day": "since.sed : un journal à partir d'un jour donné",
+    """
+Command: `sed -n -f /root/sed/since.sed FILE`, `FILE` in the format of `/var/log/backup.log`: lines
+`YYYY-MM-DD HH:MM:SS LEVEL message`.
+
+Print the log from the **first line of {day}** to the **end of the file**.
+
+The files of the evaluation cover several days; in one of them {day} is the last day. A message of the
+day before quotes the date {day}.
+""": """
+Commande : `sed -n -f /root/sed/since.sed FICHIER`, `FICHIER` au format de `/var/log/backup.log` : des lignes
+`YYYY-MM-DD HH:MM:SS LEVEL message`.
+
+Affichez le journal depuis la **première ligne du {day}** jusqu'à la **fin du fichier**.
+
+Les fichiers de l'évaluation couvrent plusieurs jours ; dans l'un d'eux, le {day} est le dernier jour. Un message
+de la veille cite la date {day}.
+""",
+    """
+**Solution.** A range to `$`, its start anchored at the beginning of the line (the date in a message
+must not start it):
+
+```
+{program}```
+""": """
+**Solution.** Une plage jusqu'à `$`, dont le début est ancré au début de la ligne (la date citée dans un message
+ne doit pas la faire commencer) :
+
+```
+{program}```
+""",
+    "since.sed: a log from a given day to its end": "since.sed : un journal d'un jour donné jusqu'à sa fin",
+    "first-error.sed: the first error": "first-error.sed : la première erreur",
+    """
+Command: `sed -n -f /root/sed/first-error.sed FILE`, `FILE` in the format of `/var/log/backup.log`.
+
+Print the **number** of the first line whose level (the third field) is `ERROR`, on a line of its own,
+then that line, and **stop reading** the file:
+
+```
+42
+2026-02-27 03:12:51 ERROR disk full on /srv/heron
+```
+
+The files of the evaluation have several ERROR lines; in one the first line of the file is an ERROR
+line, in the other a message of an INFO line holds the word `ERROR` before the first ERROR line.
+""": """
+Commande : `sed -n -f /root/sed/first-error.sed FICHIER`, `FICHIER` au format de `/var/log/backup.log`.
+
+Affichez le **numéro** de la première ligne dont le niveau (le troisième champ) est `ERROR`, sur une ligne à part,
+puis cette ligne, et **arrêtez de lire** le fichier :
+
+```
+42
+2026-02-27 03:12:51 ERROR disk full on /srv/heron
+```
+
+Les fichiers de l'évaluation ont plusieurs lignes ERROR ; dans l'un, la première ligne du fichier est une ligne
+ERROR, dans l'autre un message d'une ligne INFO contient le mot `ERROR` avant la première ligne ERROR.
+""",
+    """
+**Solution.** The level is the third field: the address writes the two fields before it; `=` prints the
+number, `p` the line, `q` stops at once (without `q` every ERROR line would be printed):
+
+```
+{program}```
+""": """
+**Solution.** Le niveau est le troisième champ : l'adresse écrit les deux champs qui le précèdent ; `=` affiche le
+numéro, `p` la ligne, `q` s'arrête aussitôt (sans `q`, chaque ligne ERROR serait affichée) :
+
+```
+{program}```
+""",
+    "first-error.sed: the first ERROR line and its number": "first-error.sed : la première ligne ERROR et son numéro",
+    "Part 2 - Ranges and blocks": "Partie 2 - Plages et blocs",
+    "Ranges and blocks (on mail)": "Plages et blocs (sur mail)",
+    """
+Sections @@ref:addresses@@ and @@ref:regex@@. On `mail`, write the three scripts below in `/root/sed`.
+""": """
+Sections @@ref:addresses@@ et @@ref:regex@@. Sur `mail`, écrivez les trois scripts ci-dessous dans `/root/sed`.
+""",
+    """
+**For the instructor.** The hidden inputs of `mail`: two mboxes (`subjects`: the three spellings of the
+header, a message without Subject, an X-Original-Subject header, forwarded messages quoted in the
+bodies), two CSV files (`sample`: a number of records that is a multiple of the step, then one that is
+not), two main.cf files (`block-delete`: blocks `{block}-relay` and `{block}2` around the block, then
+the block at the end).
+""": """
+**Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `mail` : deux mbox (`subjects` : les trois graphies
+de l'en-tête, un message sans Subject, un en-tête X-Original-Subject, des messages transférés cités dans les
+corps), deux fichiers CSV (`sample` : un nombre d'enregistrements multiple du pas, puis un qui ne l'est pas), deux
+fichiers main.cf (`block-delete` : des blocs `{block}-relay` et `{block}2` autour du bloc, puis le bloc à la fin).
+""",
+    "subjects.sed: the subjects of a mailbox": "subjects.sed : les sujets d'une boîte aux lettres",
+    """
+Command: `sed -n -f /root/sed/subjects.sed FILE`, `FILE` an **mbox** such as `/var/mail/root`: each
+message starts with a line `From ADDRESS DATE`, then its **header block** (one header per line, such as
+`Subject: weekly statistics`), an empty line, and its body.
+
+Print the `Subject:` header line of each message, as it is, in the order of the file. Only the lines of
+the **header blocks** count: a body may quote a forwarded message whose lines start with `Subject:` too.
+A header name may be written in any case (`subject:`, `SUBJECT:`), and other headers end with
+`Subject:` (`X-Original-Subject:`), which are not printed. A message may have no Subject.
+""": """
+Commande : `sed -n -f /root/sed/subjects.sed FICHIER`, `FICHIER` étant une **mbox** comme `/var/mail/root` :
+chaque message commence par une ligne `From ADRESSE DATE`, puis son **bloc d'en-têtes** (un en-tête par ligne,
+comme `Subject: weekly statistics`), une ligne vide et son corps.
+
+Affichez la ligne d'en-tête `Subject:` de chaque message, telle quelle, dans l'ordre du fichier. Seules les lignes
+des **blocs d'en-têtes** comptent : un corps peut citer un message transféré dont des lignes commencent aussi par
+`Subject:`. Un nom d'en-tête peut être écrit avec n'importe quelle casse (`subject:`, `SUBJECT:`), et d'autres
+en-têtes se terminent par `Subject:` (`X-Original-Subject:`) : ceux-là ne sont pas affichés. Un message peut
+n'avoir aucun Subject.
+""",
+    """
+**Solution.** A range per message, from its `From ` line to the first empty line (the end of its
+headers); inside it, the Subject lines, case ignored:
+
+```
+{program}```
+""": """
+**Solution.** Une plage par message, de sa ligne `From ` à la première ligne vide (la fin de ses en-têtes) ; à
+l'intérieur, les lignes Subject, sans tenir compte de la casse :
+
+```
+{program}```
+""",
+    "subjects.sed: the Subject headers of a mailbox": "subjects.sed : les en-têtes Subject d'une boîte aux lettres",
+    "sample.sed: a sample of a table": "sample.sed : un échantillon d'une table",
+    """
+Command: `sed -n -f /root/sed/sample.sed FILE`, `FILE` a CSV export such as `/srv/export/orders.csv`: a
+header line, then one record per line.
+
+Print the header line, then records number {step}, {step2}, {step3}... (the line after the header is
+record 1): every {step}th record, to keep a sample of the table.
+""": """
+Commande : `sed -n -f /root/sed/sample.sed FICHIER`, `FICHIER` étant un export CSV comme
+`/srv/export/orders.csv` : une ligne d'en-tête, puis un enregistrement par ligne.
+
+Affichez la ligne d'en-tête, puis les enregistrements numéro {step}, {step2}, {step3}... (la ligne qui suit
+l'en-tête est l'enregistrement 1) : un enregistrement sur {step}, pour garder un échantillon de la table.
+""",
+    """
+**Solution.** Record k is line k + 1: the lines to print are 1, {step1}, {step2}..., a step address of
+GNU sed:
+
+```
+{program}```
+""": """
+**Solution.** L'enregistrement k est la ligne k + 1 : les lignes à afficher sont 1, {step1}, {step2}..., une
+adresse à pas de GNU sed :
+
+```
+{program}```
+""",
+    "sample.sed: the header and every N-th record": "sample.sed : l'en-tête et un enregistrement sur N",
+    "block-delete.sed: remove a managed block": "block-delete.sed : supprimer un bloc géré",
+    """
+Command: `sed -f /root/sed/block-delete.sed FILE`, `FILE` a configuration such as
+`/etc/postfix/main.cf`, where a configuration tool wrote **managed blocks** between two marks:
+
+```
+# BEGIN MANAGED BLOCK name
+...
+# END MANAGED BLOCK name
+```
+
+Print the file without the block **`{block}`**, its two marks included; everything else stays, the
+other blocks too. Other blocks have names that start with `{block}` (`{block}-relay`, `{block}2`), and
+in one file of the evaluation the block `{block}` ends the file.
+""": """
+Commande : `sed -f /root/sed/block-delete.sed FICHIER`, `FICHIER` étant une configuration comme
+`/etc/postfix/main.cf`, où un outil de configuration a écrit des **blocs gérés** entre deux marques :
+
+```
+# BEGIN MANAGED BLOCK name
+...
+# END MANAGED BLOCK name
+```
+
+Affichez le fichier sans le bloc **`{block}`**, ses deux marques comprises ; tout le reste demeure, les autres
+blocs aussi. D'autres blocs ont des noms qui commencent par `{block}` (`{block}-relay`, `{block}2`), et dans un
+fichier de l'évaluation le bloc `{block}` termine le fichier.
+""",
+    """
+**Solution.** A range between the two marks, each anchored at both ends (without the `$`, the marks of
+`{block}-relay` and `{block}2` would match too):
+
+```
+{program}```
+""": """
+**Solution.** Une plage entre les deux marques, chacune ancrée à ses deux bouts (sans le `$`, les marques de
+`{block}-relay` et de `{block}2` correspondraient aussi) :
+
+```
+{program}```
+""",
+    "block-delete.sed: a managed block removed": "block-delete.sed : un bloc géré supprimé",
+    "Part 3 - Adding and changing lines": "Partie 3 - Ajouter et modifier des lignes",
+    "Adding and changing lines (on config)": "Ajouter et modifier des lignes (sur config)",
+    """
+Section @@ref:text@@. On `config`, write the three scripts below in `/root/sed`; each is run as
+`sed -f /root/sed/NAME.sed FILE`.
+""": """
+Section @@ref:text@@. Sur `config`, écrivez les trois scripts ci-dessous dans `/root/sed` ; chacun est lancé par
+`sed -f /root/sed/NOM.sed FICHIER`.
+""",
+    """
+**For the instructor.** The hidden inputs of `config`: for `banner`, a file of one line, then a file with
+the banner on its line 3, run twice in a row; for `setting`, two configurations where the setting is
+commented out with its default, named in a comment and active (indented and without blanks around `=` in the
+first one), with a setting whose name starts with it (`{key}_extra`); for `macs`, two lists with comments in capitals, MAC addresses in both forms and lines that
+look like one.
+""": """
+**Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `config` : pour `banner`, un fichier d'une ligne,
+puis un fichier avec la bannière sur sa ligne 3, lancé deux fois de suite ; pour `setting`, deux configurations
+où le paramètre est commenté avec sa valeur par défaut, nommé dans un commentaire et actif (indenté et sans
+blancs autour de `=` dans la première), avec un paramètre dont le nom commence par le sien (`{key}_extra`) ; pour `macs`, deux listes avec des commentaires en majuscules, des
+adresses MAC sous les deux formes et des lignes qui ressemblent à une adresse.
+""",
+    "banner.sed: a managed file": "banner.sed : un fichier géré",
+    """
+`FILE` is a configuration such as `/etc/app/app.conf`. Print the file with:
+
+- the line `{banner}` **before** its first line, unless its first line is already exactly that line;
+- the line `{end}` **after** its last line, unless its last line is already exactly that line.
+
+Nothing else changes. Run on its own output, the script must change nothing: the evaluation runs it on
+a file of **one line**, and **twice in a row** (`sed -f banner.sed FILE | sed -f banner.sed`) on a file
+whose line 3 is a copy of the banner.
+""": """
+`FICHIER` est une configuration comme `/etc/app/app.conf`. Affichez le fichier avec :
+
+- la ligne `{banner}` **avant** sa première ligne, sauf si sa première ligne est déjà exactement cette ligne ;
+- la ligne `{end}` **après** sa dernière ligne, sauf si sa dernière ligne est déjà exactement cette ligne.
+
+Rien d'autre ne change. Lancé sur sa propre sortie, le script ne doit rien changer : l'évaluation le lance sur un
+fichier d'**une ligne**, et **deux fois de suite** (`sed -f banner.sed FICHIER | sed -f banner.sed`) sur un
+fichier dont la ligne 3 est une copie de la bannière.
+""",
+    """
+**Solution.** A block on line 1 and a block on the last line; inside each, `!` runs `i` or `a` only when
+the line is not already the mark. On a file of one line both blocks run:
+
+```
+{program}```
+""": """
+**Solution.** Un bloc sur la ligne 1 et un bloc sur la dernière ligne ; dans chacun, `!` n'exécute `i` ou `a` que
+lorsque la ligne n'est pas déjà la marque. Sur un fichier d'une ligne, les deux blocs s'exécutent :
+
+```
+{program}```
+""",
+    "banner.sed: a banner and an end mark, added once": "banner.sed : une bannière et une marque de fin, ajoutées une seule fois",
+    "setting.sed: change a setting": "setting.sed : changer un paramètre",
+    """
+`FILE` is a configuration of lines `name = value`, such as `/etc/app/app.conf`. Replace the **active**
+line of the setting `{key}` (the line whose first word is `{key}`, maybe after blanks, followed by `=`,
+with or without blanks around it) by the line `{key} = {value}`. Every other line stays, among them the
+commented-out line `#{key} = ...`, a comment that names `{key}`, and the setting `{key}_extra`.
+""": """
+`FICHIER` est une configuration de lignes `nom = valeur`, comme `/etc/app/app.conf`. Remplacez la ligne
+**active** du paramètre `{key}` (la ligne dont le premier mot est `{key}`, éventuellement précédé de blancs, et
+suivi de `=`, avec ou sans blancs autour) par la ligne `{key} = {value}`. Toutes les autres lignes restent, dont
+la ligne commentée `#{key} = ...`, un commentaire qui nomme `{key}`, et le paramètre `{key}_extra`.
+""",
+    """
+**Solution.** `c` replaces the whole line; the address allows blanks before the name and around `=`, and
+the `=` right after the name (blanks apart) keeps `{key}_extra` out:
+
+```
+{program}```
+""": """
+**Solution.** `c` remplace la ligne entière ; l'adresse permet des blancs avant le nom et autour de `=`, et le `=`
+juste après le nom (aux blancs près) tient `{key}_extra` à l'écart :
+
+```
+{program}```
+""",
+    "setting.sed: the active line of a setting replaced": "setting.sed : la ligne active d'un paramètre remplacée",
+    "macs.sed: MAC addresses in the Linux form": "macs.sed : des adresses MAC sous la forme Linux",
+    """
+`FILE` is a list of MAC addresses such as `/etc/app/allowed-macs`, copied from Windows machines: an
+address per line, in the form `52-54-00-AB-CD-EF`, with comments and empty lines.
+
+Write each line that is **exactly a MAC address in the Windows form** (six pairs of hexadecimal digits in
+capitals, separated by `-`) in the Linux form: the letters in lower case, `:` instead of `-`
+(`52:54:00:ab:cd:ef`). Every other line stays as it is: the comments (which hold capitals and dashes),
+the addresses already in the Linux form, and lines that only start like an address.
+""": """
+`FICHIER` est une liste d'adresses MAC comme `/etc/app/allowed-macs`, copiées depuis des machines Windows : une
+adresse par ligne, sous la forme `52-54-00-AB-CD-EF`, avec des commentaires et des lignes vides.
+
+Écrivez sous la forme Linux chaque ligne qui est **exactement une adresse MAC sous la forme Windows** (six paires
+de chiffres hexadécimaux en majuscules, séparées par `-`) : les lettres en minuscules, `:` au lieu de `-`
+(`52:54:00:ab:cd:ef`). Toutes les autres lignes restent telles quelles : les commentaires (qui contiennent des
+majuscules et des tirets), les adresses déjà sous la forme Linux, et les lignes qui commencent seulement comme une
+adresse.
+""",
+    """
+**Solution.** `y` translates the characters; its address selects the whole lines that are an address,
+since `y` changes the whole pattern space:
+
+```
+{program}```
+""": """
+**Solution.** `y` translittère les caractères ; son adresse sélectionne les lignes entières qui sont une adresse,
+puisque `y` change tout l'espace de travail :
+
+```
+{program}```
+""",
+    "macs.sed: y on the lines that are MAC addresses": "macs.sed : y sur les lignes qui sont des adresses MAC",
+    "Bonus - Ranges of N lines and invisible characters": "Bonus - Plages de N lignes et caractères invisibles",
+    "Bonus: ranges of N lines and invisible characters (on config)": "Bonus : plages de N lignes et caractères invisibles (sur config)",
+    """
+Two more scripts on `config`, run with `sed -n -f /root/sed/NAME.sed FILE`.
+
+1. `tracebacks.sed`, on a log such as `/var/log/app/worker.log`: print each line that **starts** with
+   `Traceback`, and the **{tb}** lines after it (a traceback is never closer than that to the next one;
+   a line that names Traceback elsewhere does not start one).
+2. `invisible.sed`, on a file such as `/etc/app/clients.tsv`: for each line that holds a **tab** or ends
+   with a **blank** (a space or a tab), print it as the command `l` shows it, **on one line of output
+   whatever its length**: `\\t` for a tab, `\\\\` for a backslash, `$` at the end. The files of the
+   evaluation have a backslash in a path and a long line.
+""": """
+Deux scripts de plus sur `config`, lancés par `sed -n -f /root/sed/NOM.sed FICHIER`.
+
+1. `tracebacks.sed`, sur un journal comme `/var/log/app/worker.log` : affichez chaque ligne qui **commence** par
+   `Traceback`, et les **{tb}** lignes qui la suivent (un traceback n'est jamais plus proche que cela du suivant ;
+   une ligne qui nomme Traceback ailleurs qu'au début n'en commence pas un).
+2. `invisible.sed`, sur un fichier comme `/etc/app/clients.tsv` : pour chaque ligne qui contient une
+   **tabulation** ou se termine par un **blanc** (une espace ou une tabulation), affichez-la comme la commande `l`
+   la montre, **sur une seule ligne de sortie quelle que soit sa longueur** : `\\t` pour une tabulation, `\\\\` pour
+   une barre oblique inverse, `$` à la fin. Les fichiers de l'évaluation ont une barre oblique inverse dans un
+   chemin et une longue ligne.
+""",
+    """
+**Solution.** `tracebacks.sed` is a range of N lines (GNU):
+
+```
+{tracebacks}```
+
+`invisible.sed` selects the lines with a tab anywhere or a blank at the end, and `l 0` never cuts a line
+(`l` alone cuts it at 70 characters):
+
+```
+{invisible}```
+""": """
+**Solution.** `tracebacks.sed` est une plage de N lignes (GNU) :
+
+```
+{tracebacks}```
+
+`invisible.sed` sélectionne les lignes qui ont une tabulation n'importe où ou un blanc à la fin, et `l 0` ne coupe
+jamais une ligne (`l` seul la coupe à 70 caractères) :
+
+```
+{invisible}```
+""",
+    "tracebacks.sed: each traceback and the N lines after it": "tracebacks.sed : chaque traceback et les N lignes qui le suivent",
+    "invisible.sed: l 0 on the lines with tabs or trailing blanks": "invisible.sed : l 0 sur les lignes avec des tabulations ou des blancs en fin de ligne",
+}}

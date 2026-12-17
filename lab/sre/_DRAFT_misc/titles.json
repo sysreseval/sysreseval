@@ -304,13 +304,16 @@
       "en"
     ],
     "sed1.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "sed2.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "sed3.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "snmp.py": [
       "fr",
@@ -391,13 +394,16 @@
     "fr": "awk 2 : chaînes, plusieurs fichiers et scripts"
   },
   "sed1.py": {
-    "en": "sed 1: addresses and commands"
+    "en": "sed 1: addresses and commands",
+    "fr": "sed 1 : adresses et commandes"
   },
   "sed2.py": {
-    "en": "sed 2: substitutions and in-place editing"
+    "en": "sed 2: substitutions and in-place editing",
+    "fr": "sed 2 : substitutions et modification sur place"
   },
   "sed3.py": {
-    "en": "sed 3: hold space, multi-line and scripts"
+    "en": "sed 3: hold space, multi-line and scripts",
+    "fr": "sed 3 : espace de réserve, plusieurs lignes et scripts"
   },
   "linux-users.py": {
     "en": "Linux accounts: users, groups, sudo and permissions",

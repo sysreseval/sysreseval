@@ -418,6 +418,7 @@ class TestTexts:
         from strip_instructor import strip_source
         result = strip_source((h.LAB_DIR / FILE).read_bytes())
         assert b'instructor(' not in result.data and result.calls
+        assert result.translations == result.calls  # the French of each solution goes with it
         assert all('_solve_programs' in w for w in result.warnings), result.warnings
         stripped = tmp_path / 'sed3_stripped.py'
         stripped.write_bytes(result.data)
