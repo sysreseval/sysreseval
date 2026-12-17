@@ -3545,7 +3545,8 @@ globalThis.document = {documentElement: {lang: input.lang}};
 globalThis.fetch = async () => ({ok: true, json: async () => input.catalog});
 const {init} = await import('./i18n.js');
 await init();
-const {clockTime, runningFrom, runningSeconds, nextTick, runningText} = await import('./evaluation_model.js');
+const {clockTime, runningFrom, runningSeconds, nextTick, runningText, selfEvalsFrom, startText} =
+  await import('./evaluation_model.js');
 
 // times of the clock of the runtime, whatever its time zone
 const at = (h, m, s, ms = 0) => new Date(2026, 11, 11, h, m, s, ms).getTime();
@@ -3571,6 +3572,9 @@ process.stdout.write(JSON.stringify({
   ],
   from: [from({elapsed: 8, by: alice}), from({elapsed: 0.4, by: {login: 'bob'}}), from({elapsed: 'x', by: 5}),
          from({elapsed: -3}), from({}), from(null), from(undefined), from('running'), from(7)],
+  left: [{max: 3, used: 1, left: 2}, {max: 3, used: 4, left: -1}, null, undefined, 'x', {}, {max: '3', left: 1}]
+    .map(selfEvalsFrom),
+  button: [null, {max: 3, left: 2}].map(startText),
 }));
 """
 
@@ -3581,7 +3585,8 @@ class TestRunningEvaluation:
     rely on in each other."""
 
     MESSAGES = ('Evaluation started at {time}, running for {n} s',
-                'Evaluation started at {time} by {name}, running for {n} s')
+                'Evaluation started at {time} by {name}, running for {n} s',
+                'Start evaluation', 'Start evaluation ({left} of {max} left)')
 
     def catalog(self, lang: str) -> dict:
         if lang == 'en':
@@ -3616,15 +3621,30 @@ class TestRunningEvaluation:
                                ['14:03:30', None], ['14:03:30', None], ['14:03:30', None],
                                None, None, None, None]
 
-    @pytest.mark.parametrize('lang, alone, by', [
+        # the self-evaluations of an exam; anything else is no exam
+        assert out['left'] == [{'max': 3, 'left': 2}, {'max': 3, 'left': 0}, None, None, None, None, None]
+        assert out['button'] == ['Start evaluation', 'Start evaluation (2 of 3 left)']
+
+    @pytest.mark.parametrize('lang, alone, by, button', [
         ('fr', 'Évaluation lancée à 14:03:22, en cours depuis 12 s',
-         'Évaluation lancée à 14:03:22 par Alice A, en cours depuis 61 s'),
+         'Évaluation lancée à 14:03:22 par Alice A, en cours depuis 61 s',
+         ["Lancer l'évaluation", "Lancer l'évaluation (reste 2 sur 3)"]),
         ('de', 'Bewertung gestartet um 14:03:22, läuft seit 12 s',
-         'Bewertung gestartet um 14:03:22 von Alice A, läuft seit 61 s'),
+         'Bewertung gestartet um 14:03:22 von Alice A, läuft seit 61 s',
+         ['Bewertung starten', 'Bewertung starten (noch 2 von 3)']),
     ])
-    def test_model_in_the_language_of_the_page(self, tmp_path, js, lang, alone, by):
-        texts = self.run(tmp_path, js, lang)['texts']
-        assert texts[1] == alone and texts[4] == by
+    def test_model_in_the_language_of_the_page(self, tmp_path, js, lang, alone, by, button):
+        out = self.run(tmp_path, js, lang)
+        assert out['texts'][1] == alone and out['texts'][4] == by and out['button'] == button
+
+    @pytest.mark.parametrize('lang', ['fr', 'de'])
+    def test_the_words_of_the_exam_are_those_of_the_qt_gui(self, lang):
+        import gettext
+        translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+        ts = (ROOT / 'translations' / f'sysreseval_{lang}.ts').read_text(encoding='utf-8')
+        for msgid in ('Start evaluation ({left} of {max} left)', 'No evaluation left in this exam'):
+            text = translation.gettext(msgid)
+            assert text != msgid and f'<translation>{text.replace(chr(39), "&apos;")}</translation>' in ts
 
     def test_wiring(self):
         project = (JS / 'project.js').read_text(encoding='utf-8')
@@ -3643,7 +3663,8 @@ class TestRunningEvaluation:
         apply = apply[:apply.index('\n}\n')]
         assert "tab('evaluation').setRunning(evaluation || null);" in apply
         evaluation = (JS / 'tabs' / 'evaluation.js').read_text(encoding='utf-8')
-        assert "import {runningFrom, runningText, nextTick} from '../evaluation_model.js';" in evaluation
+        assert ("import {runningFrom, runningText, nextTick, selfEvalsFrom, startText} from "
+                "'../evaluation_model.js';") in evaluation
         # hidden, as in the Qt GUI: the button is never greyed any more
         assert 'button.disabled' not in evaluation and 'button.hidden = spectator;' in evaluation
         # one definition of the message: the tab words nothing of it by itself

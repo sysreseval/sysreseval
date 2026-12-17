@@ -33,6 +33,7 @@ from SRE.common import TranslatedText
 from SRE.engine import missing_on_this_host
 from SRE.evaluation_table import build_evaluation_rows, header_labels, rows_to_json
 from SRE.form_spec import parse_form_description, chunks_to_json
+from SRE.exam_self_evals import KEY_LEFT
 from SRE.instructor_text import markdown_to_html
 from SRE.utils import canonical_lab_name
 
@@ -41,7 +42,7 @@ from .access import AccessError
 from .answers import AnswersStore
 from .display import DisplayManager, DisplayError, WS_DISPLAY_FAILED, WS_DISPLAY_GONE
 from .exam import (parse_exam, check_flavor_preset, view as exam_view, end_epoch, is_over as exam_is_over,
-                   is_recorded as exam_is_recorded, KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
+                   is_recorded as exam_is_recorded, check_self_eval, KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
 from .links import LinkWatcher, links_frame
 from .localdrain import LocalDrain
 from .network import NetworkCheck
@@ -397,13 +398,20 @@ class Agent:
 
     def _view(self, project: Project, identity: Identity) -> dict:
         """The sanitised view: the owner of an exam project (``exam.py``) gets the exam-mode
-        tabs of the Qt GUI (no Evaluation, no Apply Config), an instructor on it keeps them."""
+        tabs of the Qt GUI (no Apply Config, and no Evaluation unless the lab allows a number of
+        self-evaluations during an exam), an instructor on it keeps them."""
         privileged = access.is_privileged_caller(project.rln, identity)
         return sanitise(project.info, identity,
                         exam_mode=self.exam_mode() or (project.exam is not None and not privileged),
                         display_enabled=self.displays.offered(project), privileged=privileged,
-                        exam=exam_view(project.exam),
+                        exam=exam_view(project.exam), exam_self_evals=self._exam_self_evals(project, identity),
                         can_save=self._can_save(project, privileged, access.is_participant(project.rln, identity)))
+
+    @staticmethod
+    def _exam_self_evals(project: Project, identity: Identity) -> dict | None:
+        """``Project.exam_self_evals()`` for the owner, whom it is about; ``None`` for anybody
+        else (the evaluations of an instructor are not counted)."""
+        return project.exam_self_evals() if identity.login == project.owner and not identity.spectator else None
 
     def _can_save(self, project: Project, privileged: bool, participant: bool = False) -> bool:
         """Whether the page of the project shows its Save button: what ``project_save`` checks
@@ -1520,17 +1528,27 @@ class Agent:
         its result is pushed to the pages of the owner and of the other participants
         (``_self_evaluation_event``): everybody sees the grades and the wait that follows.
 
+        The owner of an exam project runs those the lab allows during an exam
+        (``max_self_grades_in_exam``, whatever ``allow_self_grade`` says) and no other: the
+        count cannot change between the check and the evaluation, nothing is awaited before the
+        lock is taken.  None left is an answer without grades, like a refusal of the cooldown.
+
         While it runs the open pages of the project are told (``_tell_evaluation``: who started
         it and since when; an instructor's evaluation to the instructors alone), and told its
         end last, after its result: a page never shows its button between the two."""
         project = self._project(request, participants=True)
         identity = request[IDENTITY_KEY]
         privileged = access.is_privileged_caller(project.rln, identity)
-        if not privileged:
+        of_exam = project.exam is not None and not privileged
+        if not privileged and not of_exam:
             access.check_self_grade(project.info)
         access.check_not_exam(self.pub_dir)
-        access.check_exam_action(project.exam, privileged=privileged, during=True)
+        self_evals = project.exam_self_evals() if of_exam else None
+        if of_exam:
+            check_self_eval(project.exam, self_evals)
         self._acted(project, identity)
+        if self_evals is not None and self_evals[KEY_LEFT] == 0:
+            return web.json_response(self._evaluation_answer(project, {'grades': None}, identity, privileged=False))
         if project.lock.locked():
             raise AccessError(409, "the project is busy")
         running = None
@@ -1567,9 +1585,11 @@ class Agent:
     async def _tell_evaluation(self, project: Project, running: RunningEvaluation):
         """The ``evaluation_running`` event, at the start and at the end of *running*: the
         pages that are told of that evaluation learn what runs on the project now, each as it
-        is told (``Project.evaluation_for``: the evaluation, or ``None`` once it is over)."""
+        is told (``Project.evaluation_for``: the evaluation, or ``None`` once it is over), and the
+        owner during an exam how many self-evaluations are left."""
         await self.registry.broadcast(
-            project, lambda other, p=project: {'t': EVENT_EVALUATION_RUNNING, 'evaluation': p.evaluation_for(other)},
+            project, lambda other, p=project: {'t': EVENT_EVALUATION_RUNNING, 'evaluation': p.evaluation_for(other),
+                                               params.exam_self_evals_keyword: self._exam_self_evals(p, other)},
             only=lambda other, r=running: access.told_of_evaluation(other, privileged=r.privileged))
 
     def _evaluation_answer(self, project: Project, data: dict, identity: Identity, *, privileged: bool) -> dict:
@@ -1584,6 +1604,7 @@ class Agent:
                 lang_priority=lang_priority(identity, project.info), translate=translate))
             header = header_labels(debug=debug, translate=translate)
         return {'result': data, 'rows': rows, 'header': header,
+                params.exam_self_evals_keyword: self._exam_self_evals(project, identity),
                 'delay_before_self_grade': 0 if privileged else data.get('delay_before_self_grade', 0)}
 
     @staticmethod

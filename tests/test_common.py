@@ -583,6 +583,19 @@ class TestDisplayHelpers:
         tabs = visible_tabs(_info(), exam_mode=True, instructor_shown=True)
         assert TAB_APPLY_CONFIG in tabs and TAB_LOG in tabs and TAB_EVALUATION not in tabs
 
+    @pytest.mark.parametrize("number, shown", [(3, True), (0, False), (None, False), (-1, False), ("3", False)])
+    def test_visible_tabs_a_number_of_self_evaluations_in_an_exam(self, number, shown):
+        """During an exam the number of the lab decides alone, outside one allow_self_grade does."""
+        for allow in (True, False):
+            info = _info(allow_self_grade=allow)
+            info["max_self_grades_in_exam"] = number
+            exam = visible_tabs(info, exam_mode=True, instructor_shown=False)
+            assert (TAB_EVALUATION in exam) is shown and TAB_APPLY_CONFIG not in exam
+            assert (TAB_EVALUATION in visible_tabs(info, exam_mode=False, instructor_shown=False)) is allow
+            # forced off before the exam starts (the GUI); never forced on in exam mode
+            assert TAB_EVALUATION not in visible_tabs(info, exam_mode=True, instructor_shown=False, evaluation=False)
+            assert TAB_EVALUATION not in visible_tabs(info, exam_mode=True, instructor_shown=False, evaluation=True)
+
     def test_visible_tabs_no_states_no_questions_no_self_grade(self):
         info = _info(user_allowed_states={"fault": ""}, questions=[], allow_self_grade=False)
         tabs = visible_tabs(info, exam_mode=False, instructor_shown=False)

@@ -128,6 +128,7 @@ A method of the Kathara engine runs with the privileges its caller set up: the c
 │   ├── eval_in_progress    lock file (PID) during active eval
 │   └── auto_eval.log       one ISO timestamp per student self-evaluation
 ├── info.json               public machine/switch/question metadata (InfoLab; `switches`: the visible networks with their type)
+├── exam_self_evals.json    during an exam whose lab allows self-evaluations: the number used, `{"started_at", "used"}`, for the GUI to show (`sre eval` counts in `auto_eval.log`), mode 0o644
 ├── operations.log          debug projects only: operations of every state / evaluation (GUI Log tab), mode 0o644
 ├── answers/
 │   ├── answers.json        student answers (updated by GUI)

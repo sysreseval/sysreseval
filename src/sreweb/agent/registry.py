@@ -29,12 +29,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from SRE import params
+from SRE import exam_self_evals, params
 from SRE.origin import engine_of_record, origin_of_record
 from SRE.utils import canonical_lab_name
 
 from .access import AccessError, device_shown, engine_of_info, told_of_evaluation
-from .exam import load_exam, view as exam_view, is_over as exam_is_over
+from .exam import load_exam, view as exam_view, is_over as exam_is_over, start_epoch
 from .projectfiles import ProjectFiles, project_names, AUTO_EVAL_LOG_LIMIT, INFO_LIMIT, ORIGIN_LIMIT
 from ..config import MAX_DISPLAY
 from ..identity import Identity
@@ -171,9 +171,10 @@ class Project:
     exam_ending: bool = False
     exam_retry_at: float | None = None
     _state_written: float = 0.0
-    #: ``(mtime_ns, size)`` of ``.private/auto_eval.log`` when its lines were last counted, and
-    #: that count (:meth:`self_eval_count`): the file is read again only when it changed.
+    #: ``(mtime_ns, size)`` of ``.private/auto_eval.log`` when it was last read, its text and the
+    #: count of its lines (:meth:`self_eval_count`): the file is read again only when it changed.
     _self_eval_sig: tuple | None = None
+    _self_eval_log: str = ''
     _self_eval_count: int = 0
 
     @property
@@ -225,17 +226,47 @@ class Project:
         ``auto_eval_count`` of an archive, the count *before* that evaluation.  One ``stat`` per
         call, the lines counted again only when the file changed; 0 without the file (and for
         one that is not a regular file, or beyond ``AUTO_EVAL_LOG_LIMIT``)."""
+        with contextlib.suppress(OSError):
+            self._read_self_evals()
+        return self._self_eval_count
+
+    def _read_self_evals(self):
+        """The log of the self-evaluations as it is now; ``OSError`` (``FileNotFoundError``:
+        none was run) when it cannot be read, and nothing is counted then."""
         files, name = self.files, (params.private_dir_name, params.auto_eval_log_name)
         try:
             st = files.stat(*name)
             if (st.st_mtime_ns, st.st_size) != self._self_eval_sig:
                 content, st = files.read(*name, limit=AUTO_EVAL_LOG_LIMIT)
                 self._self_eval_count = len(content.splitlines())
+                self._self_eval_log = content.decode('utf-8', 'replace')
                 self._self_eval_sig = (st.st_mtime_ns, st.st_size)
         except OSError:
             self._self_eval_sig = None
+            self._self_eval_log = ''
             self._self_eval_count = 0
-        return self._self_eval_count
+            raise
+
+    def exam_self_evals(self) -> dict | None:
+        """The self-evaluations of the owner of an exam project, ``{max, used, left}``: what the
+        lab allows during an exam (``max_self_grades_in_exam``) and those run since the clock of
+        the student started (the rule of ``sre eval`` for an exam of the host,
+        ``SRE.exam_self_evals``).  ``None`` for a plain project and for a lab that allows none.
+        None is left when the log is there and cannot be read."""
+        maximum = exam_self_evals.allowed_number((self.info or {}).get(params.max_self_grades_in_exam_attribute))
+        if self.exam is None or maximum == 0:
+            return None
+        started = start_epoch(self.exam)
+        used = 0
+        if started is not None:
+            try:
+                self._read_self_evals()
+                used = exam_self_evals.used_since(self._self_eval_log, started)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                used = maximum
+        return exam_self_evals.count(maximum, used)
 
     def read_markers(self):
         files, private = self.files, params.private_dir_name

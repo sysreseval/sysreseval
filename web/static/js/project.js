@@ -789,6 +789,9 @@ function onEvent(ev) {
     case 'evaluation_running':
       // an evaluation started from a page of the project begins or ends
       applyRunningEvaluation(ev.evaluation);
+      if (tabs.evaluation) {
+        tabs.evaluation.setSelfEvals(ev.exam_self_evals);
+      }
       break;
     case 'self_evaluation':
       // a shared project: the self-evaluation somebody else on it just ran, and the wait that

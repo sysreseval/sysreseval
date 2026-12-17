@@ -4,7 +4,8 @@ on the real pages of ``web/`` served by the portal of test_web_portal.py (proxy 
 identity proxy, a real agent on the fake ``sre``, the fake database of test_web_exams.py),
 the instructor acting through the API: the countdown and the hidden projects before the start,
 the automatic start of the exam project and the opening of its page, the page during the exam
-(no Close button, no Evaluation tab), time added then taken, the end banner and Continue, time
+(no Close button, no Evaluation tab; with a lab that allows a number of self-evaluations, the
+tab with what is left of them), time added then taken, the end banner and Continue, time
 added after the end (the page of the still running project comes back; a closed project is
 started again), a lab added then one removed during the exam.  Real clock: short exams, every
 wait bounded."""
@@ -82,11 +83,12 @@ def same_time(iso: str | None, at: float | None) -> bool:
 
 
 @contextlib.asynccontextmanager
-async def student_browser(tmp_path, identity=ALICE):
+async def student_browser(tmp_path, identity=ALICE, mock_env=None):
     """The harness (proxy mode, the fake database, the real web directory), the identity proxy
-    making the browser *identity*, and the browser: ``(h, browser, url)``."""
+    making the browser *identity*, and the browser: ``(h, browser, url)``; *mock_env*: the
+    settings of the fake sre."""
     server = X.FakeExamsServer()
-    h = X.harness(tmp_path, server, host_over={'max_projects': 6})
+    h = X.harness(tmp_path, server, host_over={'max_projects': 6}, mock_env=mock_env)
     h.web_dir = WEB
     async with h:
         proxy = IdentityProxy(f'http://127.0.0.1:{h.client.port}', identity)
@@ -257,6 +259,64 @@ async def _agent_records(h, rln, recorded):
 async def _resumed(h, rln):
     view = await agent_exam(h, rln)
     return view if view and not view['ended'] else None
+
+
+# the bar of the Evaluation tab: the text of the button, or of what stands in its place
+EVALUATION_TAB = '#tabbar [role=tab][data-tab=evaluation]'
+EVAL_BUTTON = '.evaluation-bar button.primary'
+EVAL_BAR = ("(() => { const bar = document.querySelector('.evaluation-bar'); if (!bar) { return null; } "
+            "const button = bar.querySelector('button'); "
+            "return button.hidden ? bar.querySelector('.evaluation-status').textContent : '[' + button.textContent + ']'; })()")
+GRADES = "document.querySelectorAll('table.evaluation tbody tr').length"
+
+
+def self_evaluations(tmp_path) -> int:
+    """How many times the agent ran `sre --user eval --auto-eval`."""
+    calls = [json.loads(line)['argv'] for line in (tmp_path / 'sre.log').read_text().splitlines()]
+    return sum('--auto-eval' in argv for argv in calls)
+
+
+class TestSelfEvaluations:
+    def test_a_limited_number(self, tmp_path):
+        """The lab allows two self-evaluations during an exam: the button says how many are left
+        on every page of the student, is gone with the last one, and the table stays; a page
+        loaded again knows it; nothing is asked of sre once none is left."""
+        async def go():
+            env = {'MOCK_MAX_SELF_GRADES_IN_EXAM': '2', 'MOCK_EVAL_DELAY': '1'}
+            async with student_browser(tmp_path, mock_env=env) as (h, browser, url):
+                h.portal.cfg.limits.eval_interval = 0
+                await create_exam(h, duration=10, eval_interval=600)
+                page = await browser.page(url + '/projects')
+                await page.wait_for(ON_PROJECT_PAGE, START_WAIT, what="the project page")
+                await page.wait_for(f"{PHASE} === 'active' && {TABBAR_SHOWN}", what="the active exam")
+                tabs = await page.evaluate(TABS)
+                assert 'evaluation' in tabs and 'apply_config' not in tabs
+                rln = await page.evaluate(RLN)
+                state = await exam_state(h)
+                await until(lambda: _agent_end(h, rln, state['end_at']), SYNC_WAIT, "the agent told of the clock")
+                await page.click(EVALUATION_TAB)
+                await page.wait_for(f"{EVAL_BAR} === '[Start evaluation (2 of 2 left)]'", what="the two evaluations")
+                second = await browser.page(await page.evaluate('window.location.href'))
+                await second.wait_for(TABBAR_SHOWN, what="the second page")
+                await second.click(EVALUATION_TAB)
+                for left in ('[Start evaluation (1 of 2 left)]', 'No evaluation left in this exam'):
+                    await page.click(EVAL_BUTTON)
+                    await page.wait_for(f"{EVAL_BAR}.startsWith('Evaluation started at')", what="the evaluation running")
+                    for which in (page, second):
+                        await which.wait_for(f"{EVAL_BAR} === {json.dumps(left)}", what=left)
+                assert await page.evaluate(GRADES) > 0              # the grades of the last one
+                # behind the back of the page: refused, without a run of sre
+                runs = self_evaluations(tmp_path)
+                status, answer = await api(h, 'POST', f'/api/projects/a01/{rln}/eval', ALICE)
+                assert status == 200 and answer['result'] == {'grades': None} and answer['exam_self_evals']['left'] == 0
+                assert runs == 2 and self_evaluations(tmp_path) == 2
+                # the page loaded again
+                await page.evaluate('window.location.reload()')
+                await page.wait_for(TABBAR_SHOWN, what="the page loaded again")
+                await page.click(EVALUATION_TAB)
+                await page.wait_for(f"{EVAL_BAR} === 'No evaluation left in this exam'", what="none left")
+                assert js_errors(page) == [] and js_errors(second) == [], (page.errors, second.errors)
+        run(go())
 
 
 class TestTimeChanges:

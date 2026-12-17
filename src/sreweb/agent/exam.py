@@ -6,8 +6,9 @@ per project, that it is an exam project (``POST /v1/projects`` with an ``exam`` 
 ``PUT /v1/projects/{rln}/exam`` when the student's clock starts or the instructor moves the end).
 The agent then does for that project what the GUI does in exam mode: a periodic evaluation at
 the exam's interval, the final evaluation at the end, the exam fields of the answers metadata,
-no self-evaluation nor state for the owner, the Evaluation / Apply Config tabs hidden, the owner
-cut off at the end.  The object::
+no state for the owner and no self-evaluation but those the lab allows during an exam
+(``max_self_grades_in_exam``: :func:`check_self_eval`), the Evaluation / Apply Config tabs hidden
+accordingly, the owner cut off at the end.  The object::
 
     {"id": "12", "title": "Partiel", "started_at": "2026-11-04T09:00:00+00:00",
      "end_at": "2026-11-04T10:30:00+00:00", "eval_interval": 60, "record_sessions": true,
@@ -180,6 +181,22 @@ def remaining(exam: dict, now: float | None = None) -> int | None:
     if end is None:
         return None
     return max(0, int(math.ceil(end - (time.time() if now is None else now))))
+
+
+def check_self_eval(exam: dict, self_evals: dict | None, now: float | None = None):
+    """A self-evaluation of the owner of an exam project, where the lab allows *self_evals*
+    (``Project.exam_self_evals``): ``AccessError`` 409 when it allows none, and unless the exam
+    runs: the clock of the student started, on the clock of this host (which writes the times
+    the evaluations are counted by), and the end not reached.  Whether one is left is for the
+    caller to see."""
+    now = time.time() if now is None else now
+    start = start_epoch(exam)
+    if is_over(exam) or remaining(exam, now) == 0:
+        raise AccessError(409, "the exam is over")
+    if self_evals is None:
+        raise AccessError(409, "exam in progress")
+    if start is None or start > now:
+        raise AccessError(409, "the exam has not started")
 
 
 def exam_json_data(exam: dict) -> dict:

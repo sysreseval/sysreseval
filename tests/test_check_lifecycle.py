@@ -378,6 +378,31 @@ class TestALabStartedFromTheWebSiteOnly:
         assert "All checks passed." not in captured.out
 
 
+class TestSelfEvaluationsInAnExam:
+    """`sre check` on the number of self-evaluations a lab allows during an exam."""
+
+    def test_a_lab_that_sets_it(self, check_env, capsys):
+        check_env('some.py', lambda t: t + '\nmax_self_grades_in_exam = 3\n')
+        action_check()
+        out = capsys.readouterr().out
+        assert "ok  max_self_grades_in_exam: 3 self-evaluation(s) during an exam" in out and "All checks passed." in out
+
+    @pytest.mark.parametrize('line', ['', 'max_self_grades_in_exam = 0'])
+    def test_nothing_is_said_of_a_lab_that_does_not(self, check_env, capsys, line):
+        check_env('none.py', lambda t: t + f'\n{line}\n')
+        action_check()
+        assert "max_self_grades_in_exam" not in capsys.readouterr().out
+
+    @pytest.mark.parametrize('value', ['-1', '"3"', 'True', '2.5', 'None'])
+    def test_a_value_that_is_no_number(self, check_env, capsys, value):
+        check_env('odd_number.py', lambda t: t + f'\nmax_self_grades_in_exam = {value}\n')
+        with pytest.raises(SystemExit) as failure:
+            action_check()
+        assert failure.value.code != 0
+        captured = capsys.readouterr()
+        assert f"FAIL  max_self_grades_in_exam = {eval(value)!r}: a number (0: none) is expected" in captured.out
+
+
 class TestShowLinkStates:
     """`sre check` on the attribute of a lab that does not tell the students the states."""
 

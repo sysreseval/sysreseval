@@ -975,6 +975,8 @@ save_records_now = "now"         # or whatever its age
 use_asciinema_for_records = True  # True: prefer asciinema (fall back to script if missing). False: always record with script(1).
 eval_in_progress_name = "eval_in_progress"
 auto_eval_log_name = "auto_eval.log"
+exam_self_evals_name = "exam_self_evals.json"  # public: the self-evaluations used in the exam, for the GUI to show
+exam_self_evals_keyword = "exam_self_evals"    # {max, used, left} in what `sre eval` prints and in the web project
 debug_project_marker_name = "debug_project"
 instructor_mode_marker_name = "instructor_mode"
 # Origin file (.private/origin.json), written once when the project is created (`sre start`,
@@ -1144,6 +1146,9 @@ cables_required_attribute = "cables_required"
 # Lab attribute (True when the lab does not set it; the field of InfoLab too): False = the state of the links of
 # the machines is not told to the students in the Networks tab, nor by `sre links`
 show_link_states_attribute = "show_link_states"
+# Lab attribute (0 when the lab does not set it; the field of InfoLab too): how many self-evaluations a student may
+# run during an exam, whatever allow_self_grade says (exam_self_evals.py)
+max_self_grades_in_exam_attribute = "max_self_grades_in_exam"
 
 self_grade_timestamp_dir = sre_pub_dir + "/last_self_grades"
 
@@ -1306,6 +1311,10 @@ def private_lab_dir(running_lab_name: str) -> str:
 
 def auto_eval_log_filename(running_lab_name: str) -> str:
     return f"{private_lab_dir(running_lab_name)}/{auto_eval_log_name}"
+
+
+def exam_self_evals_filename(running_lab_name: str) -> str:
+    return f"{public_lab_dir(running_lab_name)}/{exam_self_evals_name}"
 
 
 def debug_project_marker_filename(running_lab_name: str) -> str:

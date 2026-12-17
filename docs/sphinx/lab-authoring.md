@@ -2843,6 +2843,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 |-----------|------|---------|-------------|
 | `allow_self_grade` | `bool` | `False` | If `True`, students may trigger their own evaluation from the GUI |
 | `delay_between_self_grade` | `int` | `0` | Cooldown in seconds between two student self-evaluations (only enforced for `sre --user eval --auto-eval`, i.e. when the student presses **Start evaluation** in the GUI; periodic background evals do not count). The remaining delay is stored under `params.self_grade_timestamp_dir` (`/var/lib/sre/last_self_grades/{lab_name}`) |
+| `max_self_grades_in_exam` | `int` | `0` | How many self-evaluations a student may run **during an exam**, for example `3`; `0`: none. During an exam this number decides alone, whatever `allow_self_grade` says; outside an exam it changes nothing. `delay_between_self_grade` applies between them. See [Self-evaluations during an exam](exam.md#self-evaluations-during-an-exam) |
 | `no_mark_on_self_grade` | `bool` | `False` | During a student-triggered evaluation, hide numeric grades and show only the `OK` / `MEH` / `FAIL` letters |
 | `hide_potential_penalty_grades_in_self_grade` | `bool` | `False` | During a student-triggered evaluation, drop grade-list entries whose `grade` and `max_grade` are both `0` (i.e. penalty rubrics that have not yet fired). Has no effect on instructor-triggered evals |
 

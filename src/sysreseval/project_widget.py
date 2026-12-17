@@ -24,7 +24,7 @@ from sysreseval.find_bar import FindBar
 from sysreseval.util import load_info
 from sysreseval import settings, util
 
-from SRE import params
+from SRE import exam_self_evals, params
 from SRE.common import (terminal_devices, visible_tabs, TAB_EVALUATION, TAB_APPLY_CONFIG,
                         TAB_LOG)
 from SRE.answers import consume_cheat_file
@@ -117,6 +117,7 @@ class ProjectWidget(QWidget):
         tabs.currentChanged.connect(self._on_tab_changed)
 
         self._exam_mode = False
+        self._exam_started_at: str | None = None    # as exam.json says it; None until the exam starts
         self._info_mtime = self._mtime(project_dir / params.info_json_name)
         self._update_eval_visibility()
         self._update_apply_config_visibility()
@@ -273,8 +274,9 @@ class ProjectWidget(QWidget):
 
     def _visible_tabs(self) -> list:
         """The tabs shown for this project (``common.visible_tabs``, shared with the web
-        front-end)."""
-        return visible_tabs(self.info, exam_mode=self._exam_mode, instructor_shown=self._instructor_shown())
+        front-end): no Evaluation tab before the exam starts, whatever the lab allows during it."""
+        return visible_tabs(self.info, exam_mode=self._exam_mode, instructor_shown=self._instructor_shown(),
+                            evaluation=False if self._exam_mode and not self._exam_started_at else None)
 
     def _update_eval_visibility(self):
         self._tabs.setTabVisible(self._tabs.indexOf(self._eval_view), TAB_EVALUATION in self._visible_tabs())
@@ -286,11 +288,27 @@ class ProjectWidget(QWidget):
     def _update_log_visibility(self):
         self._tabs.setTabVisible(self._tabs.indexOf(self._log_view), TAB_LOG in self._visible_tabs())
 
-    def set_exam_mode(self, active: bool):
+    def _update_exam_self_evals(self):
+        """Tell the Evaluation tab how many self-evaluations the exam leaves: the number the lab
+        allows, and the one `sre eval` left in the project (there too after a restart of the GUI).
+        Only what is shown: `sre eval` decides."""
+        count = None
+        if self._exam_mode and self._exam_started_at:
+            maximum = exam_self_evals.allowed_number(self.info.get(params.max_self_grades_in_exam_attribute))
+            used = exam_self_evals.read_used(str(self.project_dir / params.exam_self_evals_name),
+                                             self._exam_started_at) if maximum else 0
+            count = exam_self_evals.count(maximum, used)
+        self._eval_view.set_exam_self_evals(count)
+
+    def set_exam_mode(self, active: bool, started_at: str | None = None):
+        """Called every second: *active* during an exam, *started_at* once it has started (the
+        value of exam.json)."""
         self._exam_mode = active
+        self._exam_started_at = started_at if active else None
         if active:
             self._bg_eval_next = None
             self._bg_eval_proc = None
+        self._update_exam_self_evals()
         self._update_eval_visibility()
         self._update_apply_config_visibility()
         self._update_log_visibility()

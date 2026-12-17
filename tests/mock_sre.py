@@ -75,6 +75,10 @@ Environment variables (all optional but the first):
                       to .private/auto_eval.log like sre (the self-evaluation count of the agent)
   MOCK_EVAL_INTERVAL  seconds (int): the `eval_interval_without_exam_mode` of the info.json `start`
                       writes (default 0: no periodic evaluation by the agent)
+  MOCK_MAX_SELF_GRADES_IN_EXAM
+                      the `max_self_grades_in_exam` of the info.json `start` writes (default 0); the
+                      agent counts and refuses for an exam of the web site.  This fake still
+                      refuses every user command while the host has an exam.json
   MOCK_COOLDOWN       seconds (int): `eval --auto-eval` answers {"grades": null,
                       "delay_before_self_grade": N} when the previous auto-eval of the same lab
                       and owner is younger than that (timestamp file of
@@ -169,6 +173,7 @@ ENV_START_DELAY = 'MOCK_START_DELAY'
 ENV_EVAL_DELAY = 'MOCK_EVAL_DELAY'
 ENV_EVAL_ERRORS = 'MOCK_EVAL_ERRORS'
 ENV_EVAL_INTERVAL = 'MOCK_EVAL_INTERVAL'
+ENV_MAX_SELF_GRADES_IN_EXAM = 'MOCK_MAX_SELF_GRADES_IN_EXAM'
 ENV_COOLDOWN = 'MOCK_COOLDOWN'
 ENV_NO_MARK = 'MOCK_NO_MARK'       # set: letters and no mark on a self-evaluation (no_mark_on_self_grade)
 ENV_PRELOAD_IMAGES = 'MOCK_PRELOAD_IMAGES'
@@ -297,7 +302,8 @@ def stub_machines(include_hidden: bool, x11_host: bool = False) -> list:
 
 
 def stub_info(running_lab_name: str, title, *, debug_project: bool, instructor_mode: bool,
-              x11_host: bool = False, eval_interval: int = 0, allow_save_restore: bool = True) -> InfoLab:
+              x11_host: bool = False, eval_interval: int = 0, allow_save_restore: bool = True,
+              max_self_grades_in_exam: int = 0) -> InfoLab:
     """The ``info.json`` of a project of the stub lab, as ``Grade0.save_lab_info()`` would write
     it: the hidden machine and every state only in a debug project; an ``instructor()`` fragment
     (the solution) at the top of the informations of an instructor-mode or debug project, as a
@@ -322,6 +328,7 @@ def stub_info(running_lab_name: str, title, *, debug_project: bool, instructor_m
         machines=stub_machines(include_hidden=debug_project, x11_host=x11_host),
         questions=stub_questions(),
         delay_between_self_grade=5,
+        max_self_grades_in_exam=max_self_grades_in_exam,
         eval_interval_without_exam_mode=eval_interval,
         eval_before_exit=False,
         user_allowed_states={FINAL_STATE: _tr("Solution", "Solution")},
@@ -594,7 +601,8 @@ class Mock:
         info = stub_info(running_lab_name, self.lab_title(lab_cli_arg) or lab_name.removesuffix('.py'),
                          debug_project=debug_project, instructor_mode=instructor_mode, x11_host=bool(self.env.get(ENV_X11)),
                          eval_interval=int(self.env.get(ENV_EVAL_INTERVAL) or 0),
-                         allow_save_restore=not self.env.get(ENV_NO_SAVE_RESTORE))
+                         allow_save_restore=not self.env.get(ENV_NO_SAVE_RESTORE),
+                         max_self_grades_in_exam=int(self.env.get(ENV_MAX_SELF_GRADES_IN_EXAM) or 0))
         # as the real CLI: info.json tells the engine of a debug project only
         info.container_engine = (engine or '') if debug_project else ''
         Path(params.info_filename(running_lab_name)).write_text(info.to_json())

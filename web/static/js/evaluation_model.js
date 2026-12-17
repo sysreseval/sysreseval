@@ -49,3 +49,18 @@ export function runningText(running, now, login) {
   }
   return format(_('Evaluation started at {time}, running for {n} s'), values);
 }
+
+// The self-evaluations the lab allows during an exam ({max, used, left}, the `exam_self_evals` of
+// the project, of the `evaluation_running` event and of the answer of POST eval), null outside an
+// exam and for anything else.  Only what is shown: the agent decides.
+export function selfEvalsFrom(count) {
+  if (!count || typeof count !== 'object' || !Number.isInteger(count.max) || !Number.isInteger(count.left)) {
+    return null;
+  }
+  return {max: count.max, left: Math.max(0, count.left)};
+}
+
+// The text of the button: with what is left during an exam.
+export function startText(selfEvals) {
+  return selfEvals ? format(_('Start evaluation ({left} of {max} left)'), selfEvals) : _('Start evaluation');
+}

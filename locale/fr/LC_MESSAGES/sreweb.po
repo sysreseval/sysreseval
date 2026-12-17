@@ -351,6 +351,12 @@ msgstr "Sans titre"
 msgid "Start evaluation"
 msgstr "Lancer l'évaluation"
 
+msgid "Start evaluation ({left} of {max} left)"
+msgstr "Lancer l'évaluation (reste {left} sur {max})"
+
+msgid "No evaluation left in this exam"
+msgstr "Plus aucune évaluation disponible pour cet examen"
+
 msgid "Next evaluation allowed in {n} s"
 msgstr "Prochaine évaluation autorisée dans {n} s"
 

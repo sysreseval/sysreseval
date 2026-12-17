@@ -33,7 +33,8 @@ The model is **declarative**: the instructor writes a single file, `/var/lib/sre
      │                              sre start-exam (stamps started_at)
      │                            • shows remaining-time countdown
      │                            • fires sre eval-exam every 60 s
-     │                            • student works, may self-grade
+     │                            • student works (and may run the self-evaluations
+     │                              the lab allows, none by default)
      │                                        │
      ├── 11:00 (or started_at + 120 min) ────►│
      │                            Phase: ENDED
@@ -105,6 +106,38 @@ The option of the web agent that closes the local projects of a user who logged 
 (`close_local_projects_on_logout` of `agent.toml`) does nothing while `exam.json` exists, whoever
 wrote it and whatever the phase of the exam, and never closes afterwards a project that was running
 then: the projects of an exam are closed by `sre del-exam`, by the web site, or by hand.
+
+### Self-evaluations during an exam
+
+By default a student cannot run an evaluation during an exam: the Evaluation tab is hidden. A lab
+file allows a limited number of them with one line:
+
+```python
+max_self_grades_in_exam = 3
+```
+
+The Evaluation tab is then shown once the exam has started, and its button says what is left:
+*Start evaluation (2 of 3 left)*. After the last one the button is replaced by *No evaluation left
+in this exam*; the last table of grades stays on screen.
+
+- **The number decides alone**: `allow_self_grade` rules outside an exam only, so an exam lab may
+  keep `allow_self_grade = False`.
+- **What counts**: the self-evaluations of the project since the exam started. Those run before it,
+  the periodic evaluations and the instructors' do not count; an evaluation that fails, or that is
+  refused during the delay of the lab, is not used up. Minutes added to the exam give none back. A
+  project closed and started again starts from the full number.
+- **What the student sees** is what the other attributes of the lab say, as outside an exam:
+  `no_mark_on_self_grade` for letters instead of grades, the scope of each grade element
+  (`SELF_EVAL_SCOPE`, `EXO_EVAL_SCOPE`, `BOTH_EVAL_SCOPE`), `delay_between_self_grade` for a wait
+  between two evaluations. Check them before allowing any: a self-evaluation tells the student which
+  answers are right.
+- **Who refuses**: `sre eval` itself, so a student gains nothing by running it from a terminal, and
+  the web agent for an exam of the [web portal](web.md), where the number is counted from the start
+  of the student's own clock.
+- The number can be changed while the exam runs, by editing the lab file: it is read again at the
+  next evaluation of the project, the periodic ones included.
+
+`sre check` refuses a value that is not a number, and prints the number allowed.
 
 ## Monitoring an exam
 

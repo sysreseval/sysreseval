@@ -362,6 +362,67 @@ class TestRunningEvaluation:
         assert _status(same_lab) == 'Next evaluation allowed in 30 s'
         assert _button_shown(other_lab)
 
+    def test_the_number_an_exam_leaves(self, wrapper):
+        """The button says how many are left, the answer of `sre eval` moves the number at once,
+        and nothing can be started once none is left (the result stays on screen)."""
+        view = EvaluationView([], RUNNING, 'test')
+        assert view.start_button.text() == 'Start evaluation'
+        view.set_exam_self_evals({'max': 2, 'used': 0, 'left': 2})
+        assert view.start_button.text() == 'Start evaluation (2 of 2 left)' and _button_shown(view)
+        for used, calls in ((1, 1), (2, 2)):
+            wrapper.answers(dict(RESULT, delay_before_self_grade=30,
+                                 exam_self_evals={'max': 2, 'used': used, 'left': 2 - used}))
+            wrapper.release()
+            view.start_button.click()
+            assert _pump(lambda: len(wrapper.call_lines()) == calls)
+            _wait_ended(view)
+            if used == 1:       # the cooldown first, then the button
+                assert _status(view) == 'Next evaluation allowed in 30 s'
+                evaluations_view._delay_registry.clear()
+                view._sync_display()
+                assert view.start_button.text() == 'Start evaluation (1 of 2 left)' and _button_shown(view)
+        assert _status(view) == 'No evaluation left in this exam'       # never a countdown to nothing
+        assert _row(view, 'Plain element') == ['Plain element', '3', '4']
+        view.set_exam_self_evals({'max': 3, 'used': 2, 'left': 1})       # the number raised during the exam
+        evaluations_view._delay_registry.clear()
+        view._sync_display()
+        assert view.start_button.text() == 'Start evaluation (1 of 3 left)' and _button_shown(view)
+        view.set_exam_self_evals(None)
+        assert view.start_button.text() == 'Start evaluation'
+
+    def test_a_refusal_because_none_is_left(self, wrapper):
+        """Another window of the same student used the last one."""
+        wrapper.runs('echo \'{"grades": null, "delay_before_self_grade": 0, '
+                     '"exam_self_evals": {"max": 1, "used": 1, "left": 0}}\'')
+        view = EvaluationView([], RUNNING, 'test')
+        view._populate_table(ELEMENTS, grade_parts=PARTS)
+        view.set_exam_self_evals({'max': 1, 'used': 0, 'left': 1})
+        view.start_button.click()
+        assert _pump(lambda: bool(wrapper.call_lines()))
+        _wait_ended(view)
+        assert _status(view) == 'No evaluation left in this exam'
+        assert _row(view, 'Plain element') == ['Plain element', '3', '4']
+
+    @pytest.mark.parametrize('qm, button, none_left', [
+        ('sysreseval_fr.qm', "Lancer l'évaluation (reste 2 sur 3)",
+         "Plus aucune évaluation disponible pour cet examen"),
+        ('sysreseval_de.qm', 'Bewertung starten (noch 2 von 3)',
+         'Keine Bewertung mehr in dieser Prüfung verfügbar'),
+    ])
+    def test_the_number_in_the_language_of_the_interface(self, qm, button, none_left):
+        translator = QTranslator()
+        assert translator.load(str(FR_QM.parent / qm))
+        view = EvaluationView([], RUNNING, 'test')
+        view.set_exam_self_evals({'max': 3, 'used': 1, 'left': 2})
+        _app.installTranslator(translator)
+        try:
+            _app.sendEvent(view, QEvent(QEvent.Type.LanguageChange))
+            assert view.start_button.text() == button
+            view.set_exam_self_evals({'max': 3, 'used': 3, 'left': 0})
+            assert _status(view) == none_left
+        finally:
+            _app.removeTranslator(translator)
+
     def test_an_error_brings_the_button_back(self, wrapper):
         wrapper.runs('echo "sre: no such project" >&2\nexit 1')
         view = EvaluationView([], RUNNING, 'test')

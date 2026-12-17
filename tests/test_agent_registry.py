@@ -6,7 +6,7 @@ import logging
 import os
 import stat
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 from pathlib import Path
@@ -358,6 +358,31 @@ class TestRegistry:
         assert p.self_eval_count() == 0
         log.write_text('2026-11-09T10:20:00\n')
         assert p.self_eval_count() == 1
+
+    def test_exam_self_evals(self, tmp_pub_dir):
+        """The self-evaluations of the owner during an exam: those since its start, and none left
+        when the log cannot be read."""
+        path = make_project(tmp_pub_dir, max_self_grades_in_exam=2)
+        reg = registry()
+        run(reg.tick())
+        p = reg.get(RLN)
+        log = path / params.private_dir_name / params.auto_eval_log_name
+        assert p.exam_self_evals() is None                              # not an exam project
+        p.exam = {'id': 'e', 'started_at': None, 'end_at': None}
+        log.write_text('2026-11-09T10:00:00\n')
+        assert p.exam_self_evals() == {'max': 2, 'used': 0, 'left': 2}  # its clock has not started
+        started = datetime(2026, 11, 9, 10, 5).astimezone(timezone.utc)
+        p.exam['started_at'] = started.isoformat()
+        assert p.exam_self_evals() == {'max': 2, 'used': 0, 'left': 2}
+        with open(log, 'a') as f:
+            f.write('2026-11-09T10:05:00\n2026-11-09T10:06:00\n2026-11-09T10:07:00\n')
+        assert p.exam_self_evals() == {'max': 2, 'used': 3, 'left': 0} and p.self_eval_count() == 4
+        log.unlink()
+        assert p.exam_self_evals() == {'max': 2, 'used': 0, 'left': 2}  # none was run
+        log.mkdir()
+        assert p.exam_self_evals() == {'max': 2, 'used': 2, 'left': 0} and p.self_eval_count() == 0
+        p.info['max_self_grades_in_exam'] = 0
+        assert p.exam_self_evals() is None
 
     def test_foreign_project_is_listed_but_not_managed(self, tmp_pub_dir):
         """A project started by the Qt GUI on the same host: visible to its owner, never scheduled."""

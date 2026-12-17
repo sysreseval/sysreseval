@@ -117,6 +117,26 @@ class TestExamModule:
                 X.parse_exam(bad)
             assert e.value.status == 400, bad
 
+    def test_when_a_self_evaluation_is_allowed(self):
+        now = datetime(2026, 11, 4, 10, tzinfo=timezone.utc).timestamp()
+        count = {'max': 2, 'used': 0, 'left': 2}
+
+        def refusal(exam, self_evals=count):
+            try:
+                X.check_self_eval(exam, self_evals, now)
+            except AccessError as e:
+                assert e.status == 409
+                return e.message
+        running = {'started_at': '2026-11-04T09:00:00+00:00', 'end_at': '2026-11-04T10:30:00+00:00'}
+        assert refusal(running) is None
+        assert refusal(running, None) == "exam in progress"            # the lab allows none
+        assert refusal({**running, 'ended_at': '2026-11-04T09:30:00+00:00'}) == "the exam is over"
+        # the end is reached, the scheduler has not cut the owner off yet
+        assert refusal({**running, 'end_at': '2026-11-04T10:00:00+00:00'}) == "the exam is over"
+        assert refusal({'started_at': None, 'end_at': None}) == "the exam has not started"
+        # the portal's clock ahead of the host's: what is run now would be counted as before the exam
+        assert refusal({**running, 'started_at': '2026-11-04T10:00:05+00:00'}) == "the exam has not started"
+
     def test_exam_json_data_matches_the_cli(self):
         """The exam fields of the answers (SRE.answers.exam_fields on an exam.json-shaped dict)
         give the remaining time of the exam to the second, whatever the length of the exam."""
@@ -568,6 +588,84 @@ class TestExamApi:
                 # (not the last line of the log: the `connect` of the terminal above may come after it)
                 A.privileged_call(h.entries(terminals=False)[-1], ['eval', '--', rln], 'prof')
                 assert (await h.client.post(f'/v1/projects/{rln}/states/final', headers=headers(PROF))).status == 200
+        run(go())
+
+    def test_a_limited_number_of_self_evaluations(self, tmp_path):
+        """`max_self_grades_in_exam` of the lab: the owner runs that many while the exam runs, and
+        the agent tells the pages how many are left; nothing else opens to them."""
+        async def go():
+            async with Harness(tmp_path, {'MOCK_MAX_SELF_GRADES_IN_EXAM': '2'}) as h:
+                rln = await h.started(ALICE, exam=exam_body(eval_interval=0))
+                log = h.pub / 'projects' / rln / params.private_dir_name / params.auto_eval_log_name
+                log.write_text(datetime.fromtimestamp(time.time() - 3600).isoformat() + '\n')   # before the exam
+                view = (await (await h.client.get(f'/v1/projects/{rln}', headers=headers())).json())['project']
+                assert 'evaluation' in view['tabs'] and 'apply_config' not in view['tabs']
+                assert view['exam_self_evals'] == {'max': 2, 'used': 0, 'left': 2}
+                ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers())
+                for used in (1, 2):
+                    resp = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())
+                    answer = await resp.json()
+                    assert resp.status == 200 and answer['result']['grades']
+                    assert answer['exam_self_evals'] == {'max': 2, 'used': used, 'left': 2 - used}
+                    # the other pages of the student: told at the start and at the end
+                    for count in (used - 1, used):
+                        event = await receive_event(ws, 'evaluation_running')
+                        assert event['exam_self_evals']['used'] == count and bool(event['evaluation']) is (count < used)
+                calls = [c for c in h.calls() if 'eval' in c]
+                assert calls == [['--user', 'eval', '--auto-eval', '--', rln]] * 2
+                # an instructor's evaluation is not counted, nor is the count told to them
+                resp = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers(PROF))
+                assert resp.status == 200 and (await resp.json())['exam_self_evals'] is None
+                view = (await (await h.client.get(f'/v1/projects/{rln}', headers=headers(PROF))).json())['project']
+                assert view['exam_self_evals'] is None and 'evaluation' in view['tabs']
+                # none left: an answer without grades, and sre is not run
+                resp = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())
+                answer = await resp.json()
+                assert resp.status == 200 and answer['result'] == {'grades': None} and answer['rows'] == []
+                assert answer['exam_self_evals'] == {'max': 2, 'used': 2, 'left': 0}
+                assert answer['delay_before_self_grade'] == 0
+                assert len([c for c in h.calls() if 'eval' in c]) == 3 and len(log.read_text().splitlines()) == 3
+                # more time gives none back
+                resp = await h.client.put(f'/v1/projects/{rln}/exam', headers=headers(PROF),
+                                          json=exam_body(end=7200, eval_interval=0))
+                assert resp.status == 200, await resp.text()
+                assert (await (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).json()
+                        )['result'] == {'grades': None}
+                # the states and the close stay refused
+                assert (await h.client.post(f'/v1/projects/{rln}/states/final', headers=headers())).status == 409
+                assert (await h.client.delete(f'/v1/projects/{rln}', headers=headers())).status == 409
+                await ws.close()
+        run(go())
+
+    def test_two_at_once_for_the_last_self_evaluation(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, {'MOCK_MAX_SELF_GRADES_IN_EXAM': '1', 'MOCK_EVAL_DELAY': '0.5'}) as h:
+                rln = await h.started(ALICE, exam=exam_body(eval_interval=0))
+                answers = await asyncio.gather(*(h.client.post(f'/v1/projects/{rln}/eval', headers=headers())
+                                                 for _ in range(4)))
+                assert sorted(resp.status for resp in answers) == [200, 409, 409, 409]      # busy
+                assert len([c for c in h.calls() if 'eval' in c]) == 1
+                resp = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())
+                assert (await resp.json())['result'] == {'grades': None}
+        run(go())
+
+    def test_self_evaluations_only_while_the_exam_runs(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, {'MOCK_MAX_SELF_GRADES_IN_EXAM': '2'}) as h:
+                # pre-started: the clock of the student has not started
+                rln = await h.started(ALICE, exam=exam_body(start=None, end=None))
+                resp = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())
+                assert resp.status == 409 and (await resp.json())['error'] == "the exam has not started"
+                assert not [c for c in h.calls() if 'eval' in c]
+        run(go())
+
+    def test_a_failed_self_evaluation_is_not_used(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, {'MOCK_MAX_SELF_GRADES_IN_EXAM': '1', 'MOCK_FAIL': 'eval'}) as h:
+                rln = await h.started(ALICE, exam=exam_body(eval_interval=0))
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status >= 500
+                view = (await (await h.client.get(f'/v1/projects/{rln}', headers=headers())).json())['project']
+                assert view['exam_self_evals'] == {'max': 1, 'used': 0, 'left': 1}
         run(go())
 
     def test_periodic_evaluation_every_exam_interval(self, tmp_path):

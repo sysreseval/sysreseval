@@ -455,7 +455,7 @@ class MainWindow(QMainWindow):
         self.tabs.insertTab(plus_index, widget, title)
 
         if self._exam_data is not None:
-            widget.set_exam_mode(True)
+            widget.set_exam_mode(True, self._exam_data.get(params.exam_started_at))
         if self._word_wrap:
             widget.set_word_wrap(True)
         widget.set_instructor_view(self._instructor_view)
@@ -984,7 +984,7 @@ class MainWindow(QMainWindow):
         # In exam mode
         self._set_exam_ui(True)
         for pw in self._project_widgets():
-            pw.set_exam_mode(True)
+            pw.set_exam_mode(True, exam_data.get(params.exam_started_at))
 
         phase = self._compute_exam_phase(exam_data)
         self._dbg_exam_state(exam_data, phase)

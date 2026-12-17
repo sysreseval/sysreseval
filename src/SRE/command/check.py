@@ -206,6 +206,15 @@ def action_check():
         if not link_states_shown(module):
             _ok(f"{params.show_link_states_attribute}: the students are not told the state of the links")
 
+    if hasattr(module, params.max_self_grades_in_exam_attribute):
+        value = getattr(module, params.max_self_grades_in_exam_attribute)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            _fail(f"{params.max_self_grades_in_exam_attribute} = {value!r}: a number (0: none) is expected")
+            error_quit(f"the {params.max_self_grades_in_exam_attribute} attribute of the lab is not a number "
+                       f"of self-evaluations")
+        if value:
+            _ok(f"{params.max_self_grades_in_exam_attribute}: {value} self-evaluation(s) during an exam")
+
     # ── Step 2: generate Data ─────────────────────────────────────────
     print(f"\n[ 2/{total_steps} ] Calling Data.generate() …")
     try:

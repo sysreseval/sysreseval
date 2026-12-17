@@ -39,7 +39,7 @@ from .form_spec import FIELD_RE as _FORM_SPEC_FIELD_RE, form_fields as _form_fie
 from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoMachine, InfoLab, InfoInterface,
                      InfoSwitch, TranslatedText, _tt_hash_str)
 from .utils import log_error, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \
-    link_states_shown
+    link_states_shown, max_self_grades_in_exam
 from .instructor_text import instructor, set_instructor_context, strip_instructor
 from .informations import resolve_informations, resolve_text, info_subtitle, info_tag, info_ref, info_toc  # noqa: F401 (the info_* functions are re-exported for the labs)
 from .operations_log import OperationsLog, format_grade, format_total
@@ -2531,7 +2531,8 @@ class Grade0:
                        schema_overlap=schema_overlap,
                        switches=info_switches,
                        cable_networks=cable_networks,
-                       show_link_states=link_states_shown(module_rvlab))
+                       show_link_states=link_states_shown(module_rvlab),
+                       max_self_grades_in_exam=max_self_grades_in_exam(module_rvlab))
 
         info_json = info.to_json()
         info_filename = params.info_filename(self.net_scheme.running_lab_name)

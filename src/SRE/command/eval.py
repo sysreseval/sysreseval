@@ -1,3 +1,4 @@
+import contextlib
 import datetime
 import fcntl
 import json
@@ -12,12 +13,14 @@ from pathlib import Path
 
 from ..utils import error_quit, set_all_variables_for_action, user_not_allowed_in_exam_mode, exam_mode_is_on, \
     resolve_running_lab_name, dedup_preserve_order, log_error, project_of_an_engine_given_up, \
-    PROJECT_OF_ANOTHER_TIME, called_by_web_agent
+    PROJECT_OF_ANOTHER_TIME, called_by_web_agent, exam_is_running, max_self_grades_in_exam, \
+    NOT_IN_EXAM_MODE
 from ..utils_privileges import before_lab_code, drop_privileges_permanently_if_not_needed, \
     drop_privileges_permanently, drop_privileges_temporarily, gain_privileges_if_needed, gain_privileges, root_needed, \
     root_only_at_entry, set_sudo_uid_for_username
 from ..files_transfert import copy_state_files
-from .. import params, project_files
+from ..answers import read_exam_json
+from .. import exam_self_evals, params, project_files
 from ..engine import EngineError, engine_of_project
 from ..params import SRE
 from .save_records import save_exam_records_for_project
@@ -26,14 +29,31 @@ from .save_records import save_exam_records_for_project
 def _acquire_eval_lock(lock_path: Path) -> int:
     """Acquire an exclusive lock on lock_path, blocking until available.
 
-    Returns the open file descriptor; the caller must close it to release the lock.
-    Uses fcntl.flock so the kernel guarantees mutual exclusion with no TOCTOU window.
+    Returns the open file descriptor, for _release_eval_lock().  Uses fcntl.flock so the kernel
+    guarantees mutual exclusion with no TOCTOU window.  The file is removed at the end of each
+    evaluation: who waited for a file that is not there any more starts again with the new one,
+    else it would run beside who made that one.
     """
-    fd = os.open(str(lock_path), os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-    fcntl.flock(fd, fcntl.LOCK_EX)
-    os.ftruncate(fd, 0)
-    os.write(fd, str(os.getpid()).encode())
-    return fd
+    while True:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            with contextlib.suppress(FileNotFoundError):
+                if os.path.samestat(os.fstat(fd), os.lstat(lock_path)):
+                    os.ftruncate(fd, 0)
+                    os.write(fd, str(os.getpid()).encode())
+                    return fd
+        except BaseException:
+            os.close(fd)
+            raise
+        os.close(fd)
+
+
+def _release_eval_lock(fd: int, lock_path: Path) -> None:
+    """Remove the file, then release the lock: in this order, else the next one to get the lock
+    would hold that of a file about to be removed."""
+    lock_path.unlink(missing_ok=True)
+    os.close(fd)
 
 
 def _read_auto_eval_count(log_path: Path) -> int:
@@ -54,8 +74,55 @@ def _append_auto_eval_timestamp(log_path: Path) -> None:
         f.write(datetime.datetime.now().isoformat() + '\n')
 
 
+def _read_log(log_path: Path) -> str:
+    """The log of the self-evaluations; empty when there was none yet."""
+    try:
+        return log_path.read_text()
+    except FileNotFoundError:
+        return ''
+
+
+def _refuse_in_exam_mode():
+    """Every evaluation a student asks for in exam mode, but a self-evaluation while the exam
+    runs: the lab, which is not loaded yet, says whether it allows some (`_self_evals_in_exam`)."""
+    if not (SRE.args.user and getattr(SRE.args, 'auto_eval', False)
+            and exam_is_running(read_exam_json(params.sre_pub_dir))):
+        user_not_allowed_in_exam_mode()
+
+
+def _self_evals_in_exam(module_rvlab, running_lab_name: str) -> tuple[str, dict] | None:
+    """The self-evaluations of the student in the exam of this host, before one more: when it
+    started (as ``exam.json`` says it) and ``{max, used, left}``; ``None`` without an exam.
+    Ends the command when one more is not allowed: the lab allows none, the exam does not run
+    (any more), or none is left, which is an answer, like a refusal of the cooldown.  Asked before
+    anything is done, and again under the evaluation lock, where the number cannot change any
+    more: of two calls for the last one, one is refused."""
+    if not exam_mode_is_on():
+        return None
+    exam_data = read_exam_json(params.sre_pub_dir)
+    maximum = max_self_grades_in_exam(module_rvlab)
+    if maximum == 0 or not exam_is_running(exam_data):
+        error_quit(NOT_IN_EXAM_MODE)
+    started_at = exam_data[params.exam_started_at]
+    used = exam_self_evals.used_since(_read_log(Path(params.auto_eval_log_filename(running_lab_name))),
+                                      exam_self_evals.epoch_of(started_at))
+    count = exam_self_evals.count(maximum, used)
+    if count[exam_self_evals.KEY_LEFT] == 0:
+        _publish_used(running_lab_name, started_at, used)
+        print(json.dumps({'grades': None, 'delay_before_self_grade': 0,
+                          params.exam_self_evals_keyword: count}, indent=2))
+        sys.exit(0)
+    return started_at, count
+
+
+def _publish_used(running_lab_name: str, started_at: str, used: int):
+    """Leave the number the GUI shows; an evaluation does not fail for it."""
+    with contextlib.suppress(OSError):
+        exam_self_evals.write_used(params.exam_self_evals_filename(running_lab_name), started_at, used)
+
+
 def action_eval():
-    user_not_allowed_in_exam_mode()
+    _refuse_in_exam_mode()
     save_records = getattr(SRE.args, 'save_records', None)
     if save_records is not None and SRE.args.user and not called_by_web_agent():
         error_quit("--save-records is not allowed in user mode")
@@ -171,7 +238,8 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
         delay_between_self_grade = 0
 
     auto_eval = getattr(SRE.args, 'auto_eval', False)
-    if SRE.args.user and auto_eval and delay_between_self_grade > 0 and not exam_mode_is_on():
+    in_exam = _self_evals_in_exam(module_rvlab, running_lab_name) if SRE.args.user and auto_eval else None
+    if SRE.args.user and auto_eval and delay_between_self_grade > 0:
         ts_file = params.self_grade_timestamp_file(
             lab_name=net_scheme.lab_name,
             username=params.get_username_from_running_lab_name(running_lab_name))
@@ -183,6 +251,8 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
                     'grades': None,
                     'delay_before_self_grade': delay_before_self_grade
                 }
+                if in_exam is not None:
+                    result[params.exam_self_evals_keyword] = in_exam[1]
                 print(json.dumps(result, indent=2))
                 sys.exit(0)
         else:
@@ -204,6 +274,10 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
     try:
         log_path = Path(params.auto_eval_log_filename(net_scheme.running_lab_name))
         auto_eval_count = _read_auto_eval_count(log_path)
+        if in_exam is not None:
+            # again: another call may have used one, or the time of the exam run out, while this
+            # one was waiting for the lock
+            in_exam = _self_evals_in_exam(module_rvlab, running_lab_name)
 
         if drop_before_the_grade:
             drop_privileges_permanently_if_not_needed(net_scheme)
@@ -227,6 +301,11 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
         drop_privileges_temporarily()
         if SRE.args.user and auto_eval:
             _append_auto_eval_timestamp(log_path)
+            if in_exam is not None:
+                started_at, count = in_exam
+                count = exam_self_evals.count(count[exam_self_evals.KEY_MAX], count[exam_self_evals.KEY_USED] + 1)
+                _publish_used(running_lab_name, started_at, count[exam_self_evals.KEY_USED])
+                in_exam = started_at, count
         grade._answers[params.auto_eval_count_keyword] = grade.auto_eval_count
         grade.save_tests()
         try:
@@ -269,8 +348,9 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
             'maximum_mark': grade._maximum_mark if show_mark else None,
             'delay_before_self_grade': delay_before_self_grade
         }
+        if in_exam is not None:
+            result[params.exam_self_evals_keyword] = in_exam[1]
         if print_result and (not SRE.args.user or auto_eval):
             print(json.dumps(result, indent=2))
     finally:
-        os.close(lock_fd)
-        lock_path.unlink(missing_ok=True)
+        _release_eval_lock(lock_fd, lock_path)

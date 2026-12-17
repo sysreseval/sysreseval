@@ -60,7 +60,7 @@ Both items are disabled in exam mode.
 
 `answers/answers.json` also carries metadata (`hostname`, `login`, `fullname`, `email`, `language`, `answers_updated_at`, `client` — `local` when the GUI wrote the file, `web` when the web front-end did —, plus `exam_*` fields in exam mode, and `group` for the projects of the web front-end); see [Archive format](internals.md#archive-format) for the full schema.
 
-*Start evaluation* runs `sre eval --auto-eval` in a background process, one at a time per project tab: the tab can be left and come back to while it runs, the result is shown when it arrives. An evaluation that has not answered after two minutes is given up and reported as an error in the table. The periodic background eval (`eval_interval_without_exam_mode`) and `eval_before_exit` run plain `sre eval` (no cooldown, no log line, no stdout).
+*Start evaluation* runs `sre eval --auto-eval` in a background process, one at a time per project tab: the tab can be left and come back to while it runs, the result is shown when it arrives. An evaluation that has not answered after two minutes is given up and reported as an error in the table. During an exam the tab is shown only when the lab allows a number of self-evaluations (`max_self_grades_in_exam`), and the button says how many are left. The periodic background eval (`eval_interval_without_exam_mode`) and `eval_before_exit` run plain `sre eval` (no cooldown, no log line, no stdout).
 
 ## Searching the texts
 

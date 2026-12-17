@@ -18,13 +18,15 @@
 // publishes getTable()).  The spectators follow the presenter's scroll (scroll.js), applied
 // again once the table arrives.  On a shared project a self-evaluation spends the cooldown of
 // everybody: the agent pushes the one somebody else ran (the `self_evaluation` event) and the tab
-// shows it as its own, naming who ran it (pushed).
+// shows it as its own, naming who ran it (pushed).  During an exam whose lab allows a number of
+// self-evaluations, the button says how many are left and is gone with the last one
+// (setSelfEvals: what the agent says with the project, with each evaluation and in its answer).
 
 import * as api from '../api.js';
 import {el, clear, toast} from '../ui.js';
 import {_, format} from '../i18n.js';
 import {renderEvaluationTable} from '../evaluation_table.js';
-import {runningFrom, runningText, nextTick} from '../evaluation_model.js';
+import {runningFrom, runningText, nextTick, selfEvalsFrom, startText} from '../evaluation_model.js';
 import {paneScroll} from '../scroll.js';
 
 export function createEvaluationTab(ctx) {
@@ -39,6 +41,7 @@ export function createEvaluationTab(ctx) {
   let deadline = null;   // ms timestamp of the end of the cooldown
   let running = null;    // {since, by}: the evaluation that runs, as this page shows it
   let told = null;       // the same as the agent last said it (setRunning), null: none runs
+  let selfEvals = null;  // {max, left}: the self-evaluations of the exam, null outside one
   let own = false;       // this page started an evaluation and waits for its answer
   let timer = null;
   let lastLoaded = false;
@@ -77,9 +80,10 @@ export function createEvaluationTab(ctx) {
     render();
   }
 
-  // The button, or in its place the evaluation that runs with the seconds it has run for, or the
-  // countdown of the cooldown: decided from the state alone (running, deadline), and again at
-  // each second while one of the two counts.  A spectator has no button, and reads the rest.
+  // The button, or in its place the evaluation that runs with the seconds it has run for, the end
+  // of those the exam allows, or the countdown of the cooldown: decided from the state alone
+  // (running, selfEvals, deadline), and again at each second while one of them counts.  A
+  // spectator has no button, and reads the rest.
   function render() {
     if (timer) {
       window.clearTimeout(timer);
@@ -91,6 +95,10 @@ export function createEvaluationTab(ctx) {
       timer = window.setTimeout(render, nextTick(running, now) + 5);
       return;
     }
+    if (selfEvals && selfEvals.left === 0) {
+      showStatus(_('No evaluation left in this exam'));
+      return;
+    }
     const remaining = deadline === null ? 0 : Math.ceil((deadline - now) / 1000);
     if (remaining > 0) {
       showStatus(format(_('Next evaluation allowed in {n} s'), {n: remaining}));
@@ -99,6 +107,7 @@ export function createEvaluationTab(ctx) {
     }
     deadline = null;
     status.hidden = true;
+    button.textContent = startText(selfEvals);
     button.hidden = spectator;
   }
 
@@ -116,6 +125,15 @@ export function createEvaluationTab(ctx) {
     told = runningFrom(evaluation, Date.now());
     if (!own) {
       running = told;
+      render();
+    }
+  }
+
+  // The self-evaluations of the exam as the agent says them; undefined (an answer of an older
+  // agent, or one that does not tell them) changes nothing.
+  function setSelfEvals(count) {
+    if (count !== undefined) {
+      selfEvals = selfEvalsFrom(count);
       render();
     }
   }
@@ -175,6 +193,7 @@ export function createEvaluationTab(ctx) {
       render();
       return;
     }
+    setSelfEvals(data.exam_self_evals);
     const result = data.result || {};
     if (result.grades !== null && result.grades !== undefined) {
       showTable(data.header || [], data.rows || []);
@@ -205,7 +224,9 @@ export function createEvaluationTab(ctx) {
     hide() {
       shown = false;
     },
-    update() {},
+    update(project) {
+      setSelfEvals(project.exam_self_evals);
+    },
     // the last archived evaluation again: a helper's page on the `evaluated` event (a periodic
     // evaluation, the student's, another instructor's); never the owner's page (project.js),
     // whose own table stays, nor a spectator's, which shows the presenter's table (setTable)
@@ -232,6 +253,7 @@ export function createEvaluationTab(ctx) {
       }
     },
     setRunning,
+    setSelfEvals,
     // the presenter's page: the table shown, or null before any (published by present.js)
     getTable() {
       return current;

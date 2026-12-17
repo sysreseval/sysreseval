@@ -13,6 +13,7 @@ from SRE import params, theme_colors
 from SRE.evaluation_table import (
     KIND_SEPARATOR, SEPARATOR_HEIGHT, build_evaluation_rows, header_labels,
 )
+from SRE.exam_self_evals import KEY_LEFT, KEY_MAX
 from sysreseval import settings, theme, util
 
 
@@ -31,7 +32,8 @@ CELL_ROLE = Qt.ItemDataRole.UserRole
 class EvaluationView(QWidget):
     """The Evaluation tab: the button that starts a self-evaluation, what stands in its place
     while one runs (its start time and the seconds it has run for) and during the cooldown of
-    the lab (a countdown), and the table of the last result.
+    the lab (a countdown), and the table of the last result.  During an exam that allows a number
+    of self-evaluations (``set_exam_self_evals()``), the button says how many are left.
 
     The evaluation is a ``QProcess`` of this view (``sre-wrapper eval --auto-eval``), never a
     thread.  What is shown is decided from the state kept here (``_process``) and from the
@@ -48,6 +50,7 @@ class EvaluationView(QWidget):
         self._started_at: datetime | None = None    # when it was started
         self._started_clock = 0.0                   # the same on the monotonic clock: its count of seconds
         self._timed_out = False
+        self._exam_self_evals: dict | None = None   # {max, used, left} during an exam
         self._lang_priority = settings.get_language_priority()
         self._last_elements: list = []
         self._last_grade_parts: list = []
@@ -187,6 +190,8 @@ class EvaluationView(QWidget):
             delay = int(data.get("delay_before_self_grade", 0) or 0)
             mark = data.get("mark")
             maximum_mark = data.get("maximum_mark")
+            # (at once; the project widget reads the same number in the project every second)
+            self._exam_self_evals = data.get(params.exam_self_evals_keyword) or self._exam_self_evals
         else:
             grades = data or []
             grade_parts = []
@@ -214,9 +219,15 @@ class EvaluationView(QWidget):
     # The button, or what stands in its place (called every second by _poll_timer too)
     # ------------------------------------------------------------------
 
+    def set_exam_self_evals(self, count: dict | None):
+        """The self-evaluations of the exam, ``{max, used, left}``; ``None`` outside an exam."""
+        if count != self._exam_self_evals:
+            self._exam_self_evals = count
+            self._sync_display()
+
     def _sync_display(self):
         """Show the button, or in its place the start time of the evaluation that runs and the
-        seconds it has run for, or the countdown of the cooldown.
+        seconds it has run for, the end of those an exam allows, or the countdown of the cooldown.
 
         Decided from the state alone (this view's process, the shared registry), never from
         ``isVisible()``: that is false too whenever the tab is not on screen (another tab,
@@ -227,6 +238,10 @@ class EvaluationView(QWidget):
             self._show_status(self.tr("Evaluation started at {time}, running for {n} s").format(
                 time=self._started_at.strftime("%H:%M:%S"), n=seconds))
             return
+        count = self._exam_self_evals
+        if count is not None and count[KEY_LEFT] == 0:
+            self._show_status(self.tr("No evaluation left in this exam"))
+            return
         entry = _delay_registry.get(self._canonical_lab_name)
         if entry:
             start, total = entry
@@ -236,6 +251,9 @@ class EvaluationView(QWidget):
                 return
             _delay_registry.pop(self._canonical_lab_name, None)
         self._status_label.hide()
+        self.start_button.setText(self.tr("Start evaluation") if count is None else
+                                  self.tr("Start evaluation ({left} of {max} left)").format(
+                                      left=count[KEY_LEFT], max=count[KEY_MAX]))
         self.start_button.show()
 
     def _show_status(self, text: str):
@@ -282,7 +300,6 @@ class EvaluationView(QWidget):
 
     def changeEvent(self, event):
         if event.type() == QEvent.Type.LanguageChange:
-            self.start_button.setText(self.tr("Start evaluation"))
             self._table.setHorizontalHeaderLabels(self._header_labels())
             self._populate_table(self._last_elements, grade_parts=self._last_grade_parts)
             self._sync_display()

@@ -8,7 +8,7 @@ runs one, *display_enabled*, and a visible machine is an ``x11_host``).  Texts a
 here, once, with the instructor fragments stripped unless the instructor view applies; the
 question descriptions of the forms are split into chunks the browser renders as inputs.
 """
-from SRE import common
+from SRE import common, params
 from SRE.form_spec import parse_form_description, placeholder_label, chunks_to_json
 from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
@@ -30,13 +30,17 @@ def lang_priority(identity: Identity, info: dict) -> list:
 
 
 def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display_enabled: bool = False,
-             privileged: bool = False, exam: dict | None = None, can_save: bool = False) -> dict:
+             privileged: bool = False, exam: dict | None = None, exam_self_evals: dict | None = None,
+             can_save: bool = False) -> dict:
     """*privileged*: an instructor on somebody else's project (``access.is_privileged_caller``):
     every device opens, as in a debug project, and the Evaluation tab is shown whatever the lab
     says (the last archived evaluation).  The owner, instructor or not, gets the student's view.
     *exam_mode*: the host-wide ``exam.json``, or an exam project (``agent/exam.py``) seen by its
-    owner: no Evaluation nor Apply Config tab, as in the Qt GUI; *exam* is the view of that exam
-    (``exam.view``), given back as ``exam`` (null for a plain project).  *can_save*: the
+    owner: no Apply Config tab, as in the Qt GUI, and the Evaluation tab only with
+    *exam_self_evals*, the ``{max, used, left}`` self-evaluations the lab allows the owner during
+    that exam (given back under the same name, null otherwise: never on a host whose own exam.json
+    refuses them); *exam* is the view of that exam (``exam.view``), given back as ``exam`` (null
+    for a plain project).  *can_save*: the
     project may be saved now (the lab allows it, the host has the saved projects, no exam): the
     Save button of the page."""
     priority = lang_priority(identity, info)
@@ -45,7 +49,7 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
     open_all = bool(info.get('debug_project', False)) or bool(privileged)
     # an instructor gets the Evaluation tab of every project of somebody else (the last archived
     # evaluation); on their own project, allow_self_grade rules as for a student
-    evaluation = True if privileged else None
+    evaluation = True if privileged else False if exam_mode and exam_self_evals is None else None
 
     def text(value) -> str:
         return common.resolve_text(value, priority, show_instructor=show_instructor)
@@ -127,6 +131,7 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
         'tabs': tabs,
         'display': {'available': display},
         'exam': exam,
+        params.exam_self_evals_keyword: exam_self_evals,
         'allow_self_grade': bool(info.get('allow_self_grade', True)),
         'export_schema_pdf': bool(info.get('export_schema_pdf', True)),
         'can_save': bool(can_save),

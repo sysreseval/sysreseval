@@ -1306,8 +1306,10 @@ What a student sees, in order:
   started; the clock of the student starts when every lab of theirs has a running project.
 - **active**: the countdown to their end; the Projects page lists the exam projects alone (a
   single one is opened by itself at the start); the project page has no Close button, no
-  Evaluation tab nor Apply Configuration tab (as in the Qt GUI); the agent evaluates the project
-  every `eval_interval` of the exam. Each student has an individual clock: their end is
+  Evaluation tab nor Apply Configuration tab (as in the Qt GUI; a lab that sets
+  `max_self_grades_in_exam` keeps the Evaluation tab, with that number of evaluations counted on
+  its button: *Self-evaluations during an exam* of the [exam page](exam.md)); the agent evaluates
+  the project every `eval_interval` of the exam. Each student has an individual clock: their end is
   `min(started + duration, end_before)` plus the minutes an instructor adds to them; an *End
   now* ends everybody's exam, or a selection's, at once.
 - **ended**: the end banner (*That's all folks*) until the student presses *Continue*; the agent
@@ -1492,8 +1494,10 @@ evaluation interval, `record_sessions`) and a privileged `sre start` run under t
 login (`LOGNAME`), which accepts the exam-only labs and the flavor presets
 (`--set-flavor-name`); the agent keeps the object in the project's state file and in the rows of
 its listings (`exam`), evaluates the project at the interval of the exam once its clock runs,
-never reaps it before the end, refuses the owner's self-evaluation, states and close during the
-exam and every change after the end, and at the end cuts the terminals and the display, runs the
+never reaps it before the end, refuses the owner's states, close and self-evaluations during the
+exam (but the number the lab allows, `max_self_grades_in_exam`: `exam_self_evals`, `{max, used,
+left}`, in the project, in the answer of `POST …/eval` and in the `evaluation_running` event, for
+the owner alone) and every change after the end, and at the end cuts the terminals and the display, runs the
 final evaluation (`sre --user eval`: the exo-eval scope, like `sre end-exam`; with
 `--save-records` when the terminals are recorded) and tells the open pages (`{"t": "exam",
 "ended": true}` on the events socket). The portal updates the object with `PUT

@@ -14,6 +14,7 @@ from . import access, params
 from .origin import project_origin
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
+from .exam_self_evals import allowed_number, epoch_of
 
 
 def error_quit(error):
@@ -92,6 +93,12 @@ def link_states_shown(module_rvlab) -> bool:
     return bool(getattr(module_rvlab, params.show_link_states_attribute, True))
 
 
+def max_self_grades_in_exam(module_rvlab) -> int:
+    """How many self-evaluations a student may run during an exam (``max_self_grades_in_exam``,
+    0 unless the lab says otherwise, and 0 for a value that is no number of evaluations)."""
+    return allowed_number(getattr(module_rvlab, params.max_self_grades_in_exam_attribute, 0))
+
+
 def student_at_the_host() -> bool:
     """This command runs for a student at the host itself (the Qt GUI through ``sre-wrapper``):
     in user mode, not for the web agent (a browser user: `called_by_web_agent`), and not for one
@@ -145,6 +152,20 @@ def exam_remaining_seconds(exam_data: dict, now: datetime | None = None) -> int 
     return max(0, int((end_time - now).total_seconds()))
 
 
+def exam_is_running(exam_data: dict | None, now: datetime | None = None) -> bool:
+    """Whether the exam of *exam_data* (the content of exam.json) has started and its time is not
+    over: the times decide, as in the Qt GUI (``MainWindow._compute_exam_phase``, with its
+    duration when the file has none)."""
+    if not isinstance(exam_data, dict):
+        return False
+    now = now or datetime.now()
+    started = epoch_of(exam_data.get(params.exam_started_at))
+    if started is None or started > now.timestamp():
+        return False
+    remaining = exam_remaining_seconds({params.exam_duration: params.default_exam_duration, **exam_data}, now)
+    return remaining is not None and remaining > 0
+
+
 def should_record_sessions(module_rvlab):
     """Return whether sessions should be recorded.
     In exam mode, uses exam.json's record_sessions field exclusively.
@@ -160,10 +181,13 @@ def should_record_sessions(module_rvlab):
     return getattr(module_rvlab, 'record_sessions', False)
 
 
+NOT_IN_EXAM_MODE = "you're not allowed to run this command in exam mode"
+
+
 def user_not_allowed_in_exam_mode():
     if hasattr(SRE.args, "user") and SRE.args.user:
         if exam_mode_is_on():
-            error_quit("you're not allowed to run this command in exam mode")
+            error_quit(NOT_IN_EXAM_MODE)
 
 
 #: what the commands answer for a project of an engine the host gave up (nothing names the engine)

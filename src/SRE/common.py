@@ -9,6 +9,7 @@ import msgpack
 from enum import Enum
 
 from . import access, params
+from .exam_self_evals import allowed_number
 from .instructor_text import strip_instructor, unwrap_instructor
 
 # graphviz node sizes (inches) of the icons of the schema (GUI and export PDF)
@@ -478,6 +479,8 @@ class InfoLab:
     cable_networks: List[str] = field(default_factory=list)
     # the Networks tab tells the students the state of the link of each machine (link_states.py)
     show_link_states: bool = True
+    # how many self-evaluations the student may run during an exam (exam_self_evals.py)
+    max_self_grades_in_exam: int = 0
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=4)
@@ -523,6 +526,7 @@ class InfoLab:
             switches=[InfoSwitch(**item) for item in d.get("switches", []) or []],
             cable_networks=list(d.get(params.info_cable_networks_keyword, []) or []),
             show_link_states=d.get(params.show_link_states_attribute, True),
+            max_self_grades_in_exam=d.get(params.max_self_grades_in_exam_attribute, 0),
             questions=[
                 QuestionDummy(**_wrap_q(item)) if item.get("question_type") == QuestionType.DUMMY.value
                 else QuestionForm(**_wrap_q(item)) if item.get("question_type") == QuestionType.FORM.value
@@ -682,23 +686,29 @@ def visible_tabs(info: dict, *, exam_mode: bool, instructor_shown: bool, display
 
     *instructor_shown*: the project has instructor texts (instructor mode or debug project) and
     the "Instructor mode" button is on.  A debug project always gets the Full Schema, every state
-    and the Log; the Evaluation tab is hidden in exam mode and when the lab does not allow
-    self-evaluation (*evaluation* forces it on or off whatever the lab says: the web shows an
-    instructor the last archived evaluation of any project); the Apply Configuration tab needs
-    listed states (and not an exam, unless the instructor view is on).  *display*: the web only,
-    the Display tab of the virtual X desktop (after the Terminals); the Qt GUI never asks for it.
+    and the Log; the Evaluation tab is hidden when the lab does not allow self-evaluation, in exam
+    mode when it allows no number of them during an exam (``max_self_grades_in_exam``, which
+    decides alone then); *evaluation* forces it on or off whatever the lab says, and never on in
+    exam mode: the web shows an instructor the last archived evaluation of any project; the Apply
+    Configuration tab needs listed states (and not an exam, unless the instructor view is on).
+    *display*: the web only, the Display tab of the virtual X desktop (after the Terminals); the
+    Qt GUI never asks for it.
     *data*: the web only, the Data tab of a debug project (the last one): asked for by who decided
     that the user may read the Data of the lab, and never given for another project."""
     debug = bool(info.get("debug_project", False))
-    if evaluation is None:
+    if evaluation is None and exam_mode:
+        evaluation = allowed_number(info.get(params.max_self_grades_in_exam_attribute)) > 0
+    elif evaluation is None:
         evaluation = bool(info.get("allow_self_grade", True))
+    elif exam_mode:
+        evaluation = False
     tabs = [TAB_SCHEMA]
     if debug:
         tabs.append(TAB_FULL_SCHEMA)
     tabs += [TAB_INFORMATIONS, TAB_MACHINES, TAB_NETWORKS]
     if info.get("questions"):
         tabs.append(TAB_QUESTIONS)
-    if not exam_mode and evaluation:
+    if evaluation:
         tabs.append(TAB_EVALUATION)
     tabs.append(TAB_TERMINALS)
     if display:
