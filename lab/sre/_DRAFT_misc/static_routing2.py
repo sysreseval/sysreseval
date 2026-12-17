@@ -555,8 +555,8 @@ the packets. It works, but it hides the error, makes every ARP table lie and sto
 routed back through the same interface: a patch, not a design.
 
 `sysctl -w` changes the running kernel only. A setting survives a restart when it is written in a file
-of `/etc/sysctl.d/` ending in `.conf` (or in `/etc/sysctl.conf`), one `name = value` per line; `sysctl
--p <file>` or `sysctl --system` applies it at once.
+of `/etc/sysctl.d/` ending in `.conf`, one `name = value` per line (Debian 13 no longer reads
+`/etc/sysctl.conf` at boot); `sysctl -p <file>` or `sysctl --system` applies it at once.
 """)
             + info_subtitle(tr("The source address of a router's own packets"), tag="src")
             + tr("""
