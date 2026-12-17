@@ -86,6 +86,13 @@ NAMES = ("alice", "bob", "carol", "dave", "erin", "frank", "grace", "heidi", "iv
          "peggy", "trent", "victor", "walter", "wendy", "yann")
 # part 1: the word of before.sed (never in the other lines of the kernel log)
 WATCH_WORDS = ("segfault", "oom-kill", "hung_task", "throttled", "link is down")
+# the months of a log: English whatever the locale of the process is (%b follows LC_TIME)
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _stamp(t: datetime) -> str:
+    """The date of a line of syslog: Jan 05 14:03:27."""
+    return f"{MONTHS[t.month - 1]} {t:%d %H:%M:%S}"
 
 
 def _rnd(d, salt: str) -> random.Random:
@@ -166,8 +173,7 @@ def kern_text(rnd, word: str, count: int, first: bool, last: bool) -> str:
     lines = []
     for message in messages:
         t += timedelta(seconds=rnd.randint(1, 600))
-        lines.append(f"{t:%b %d %H:%M:%S} {host} kernel: [{rnd.randint(10, 99999)}.{rnd.randint(0, 999999):06d}] "
-                     f"{message}")
+        lines.append(f"{_stamp(t)} {host} kernel: [{rnd.randint(10, 99999)}.{rnd.randint(0, 999999):06d}] {message}")
     return _join(lines)
 
 
@@ -239,7 +245,7 @@ def auth_text(rnd, user: str, last: bool) -> str:
     def line(text: str) -> str:
         nonlocal t
         t += timedelta(seconds=rnd.randint(10, 3000))
-        return f"{t:%b %d %H:%M:%S} {rnd.choice(WORDS)} sshd[{rnd.randint(1000, 99999)}]: {text}"
+        return f"{_stamp(t)} {rnd.choice(WORDS)} sshd[{rnd.randint(1000, 99999)}]: {text}"
 
     def accepted(who: str) -> str:
         return (f"Accepted {rnd.choice(('publickey', 'password'))} for {who} from 198.51.100.{rnd.randint(2, 254)} "

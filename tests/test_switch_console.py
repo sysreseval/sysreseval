@@ -273,15 +273,15 @@ class TestSessionEndsWithTheProject:
     def test_open_project_does_not_disturb_the_session(self, monkeypatch, capsys):
         ran = _session(monkeypatch, ['vlan/print', KeyboardInterrupt, 'vlan/create 10', 'exit'], restricted=True)
         assert ran == ['vlan/print', 'vlan/create 10']
-        threads = threading.active_count()
         feed = iter(['vlan/print', 'exit'])
         monkeypatch.setattr(builtins, 'input', lambda prompt: next(feed))
         polls = []
         interactive('lan', lambda command: (time.sleep(0.1), ('', 0))[1], True,
-                    still_open=lambda: polls.append(1) or True)
+                    still_open=lambda: polls.append(threading.current_thread()) or True)
         assert polls, "the project is polled while the session lasts"
         assert "The project was closed" not in capsys.readouterr().out
-        assert threading.active_count() == threads, "the watcher ends with the session"
+        assert polls[0] is not threading.current_thread() and not polls[0].is_alive(), \
+            "the watcher ends with the session"
 
     def test_a_failing_check_does_not_end_the_session(self, monkeypatch, capsys):
         feed = iter(['vlan/print', 'exit'])

@@ -4,6 +4,7 @@ the probe actions against a stand-in of their HTTP requests, the renderers of th
 series, the parsers and the command builders.  The facts they rest on were measured live (observability13 1.43,
 2026-12-15: Loki 3.7.11, Alloy 1.23.0, Grafana 13.4.0, otelcol 0.167.0, Jaeger 2.23.0, Prometheus 2.53.3)."""
 import base64
+import contextlib
 import json
 import random
 import sys
@@ -330,8 +331,35 @@ class TestStore:
         assert set(obs_app.SLOW_SETTINGS) == set(o.SLOW_SETTINGS)
 
 
+class _End(Exception):
+    """Raised in target_loop() to end it."""
+
+
 class TestLoad:
-    def test_the_rate_does_not_wait_for_the_answers(self):
+    @pytest.fixture
+    def started(self):
+        """started(load, target) runs load.target_loop(target) in a thread.  The loop is made to run for ever:
+        left alone it would send its requests, a thread each, during the tests that follow."""
+        running = []
+
+        def start(load, target):
+            def loop():
+                with contextlib.suppress(_End):
+                    load.target_loop(target)
+            thread = threading.Thread(target=loop, daemon=True)
+            running.append((load, thread))
+            thread.start()
+
+        def end(rate):
+            raise _End
+
+        yield start
+        for load, thread in running:
+            load.rng.expovariate = end      # asked before each request
+            thread.join(5)
+            assert not thread.is_alive()
+
+    def test_the_rate_does_not_wait_for_the_answers(self, started):
         """A target whose answers take 0.2 s still gets its rate (each request in a thread of its own)."""
         load = obs_app.Load({}, rng=random.Random(6))
         seen = []
@@ -341,15 +369,15 @@ class TestLoad:
             time.sleep(0.2)
             return 200, 0.2, "/", "GET"
         load.request = slow
-        threading.Thread(target=load.target_loop, args=({"name": "t", "rate": 40},), daemon=True).start()
+        started(load, {"name": "t", "rate": 40})
         time.sleep(1.0)
         assert len(seen) >= 20          # about 40; one request after the other would give 5
 
-    def test_requests_in_flight_are_bounded(self):
+    def test_requests_in_flight_are_bounded(self, started):
         load = obs_app.Load({"max_in_flight": 2}, rng=random.Random(7))
         release = threading.Event()
         load.request = lambda target: (release.wait(2), (200, 0.0, "/", "GET"))[1]
-        threading.Thread(target=load.target_loop, args=({"name": "t", "rate": 50},), daemon=True).start()
+        started(load, {"name": "t", "rate": 50})
         time.sleep(0.5)
         release.set()
         assert any("request skipped" in line for _, line in load.lines)

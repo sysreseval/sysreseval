@@ -7,14 +7,13 @@ classic mistakes run for real.
 import random
 import re
 from collections import Counter
-from datetime import datetime
 
 import pytest
 
 import linux_admin_helpers as h
 import program_check as pc
-from sed_helpers import (GNU_SED, SKIP_REASON, failing_cases, gnu_env, machine_cases, program_of, responder,
-                         right_when, run_sed_check)
+from sed_helpers import (GNU_SED, SKIP_REASON, check_files_in_french, failing_cases, gnu_env, machine_cases,
+                         program_of, responder, right_when, run_sed_check)
 
 FILE = 'sed3.py'
 PARTS = {'part1': 10, 'part2': 10, 'part3': 8, 'bonus': 4}
@@ -62,6 +61,10 @@ class TestData:
 
     def test_json_round_trip(self, data):
         assert type(data).from_json(data.to_json()).to_json() == data.to_json()
+
+    def test_files_do_not_follow_the_locale(self, lab):
+        for seed in range(12):
+            check_files_in_french(lab, draw(lab, seed))
 
     def test_deterministic(self, lab, data):
         assert lab.samples(data) == lab.samples(data)
@@ -140,7 +143,7 @@ class TestHiddenInputs:
                 assert (0 in holding) == (i == 1) and (len(lines) - 1 in holding) == (i == 2)
                 assert any(b == a + 1 for a, b in zip(holding, holding[1:]))
                 assert len(holding) >= 4
-                stamps = [datetime.strptime('2026 ' + line[:15], '%Y %b %d %H:%M:%S') for line in lines]
+                stamps = [(lab.MONTHS.index(line[:3]), line[4:15]) for line in lines]
                 assert stamps == sorted(stamps)
 
     def test_ini(self, lab):

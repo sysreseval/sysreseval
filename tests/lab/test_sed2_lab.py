@@ -11,8 +11,8 @@ import pytest
 
 import linux_admin_helpers as h
 import program_check as pc
-from sed_helpers import (GNU_SED, SKIP_REASON, failing_cases, gnu_env, machine_cases, program_of, responder,
-                         right_when, run_sed_check)
+from sed_helpers import (GNU_SED, SKIP_REASON, check_files_in_french, failing_cases, gnu_env, machine_cases,
+                         program_of, responder, right_when, run_sed_check)
 
 FILE = 'sed2.py'
 PARTS = {'part1': 10, 'part2': 10, 'part3': 10, 'bonus': 4}
@@ -57,6 +57,10 @@ class TestData:
 
     def test_json_round_trip(self, data):
         assert type(data).from_json(data.to_json()).to_json() == data.to_json()
+
+    def test_files_do_not_follow_the_locale(self, lab):
+        for seed in range(12):
+            check_files_in_french(lab, draw(lab, seed))
 
     def test_deterministic(self, lab, data):
         assert lab.samples(data) == lab.samples(data)

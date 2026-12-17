@@ -1,11 +1,14 @@
 """What the tests of the three sed labs (lab/sre/_DRAFT_misc/sed1.py, sed2.py, sed3.py) share: the cases of a
 machine, the output of a check as a machine prints it, and the runs with the real GNU sed (the check command
 of the evaluation, the scripts on the samples, sed-check on a machine laid out in a temporary directory)."""
+import locale
 import os
 import re
 import shutil
 import stat
 import subprocess
+
+import pytest
 
 import program_check as pc
 
@@ -42,6 +45,24 @@ def machine_cases(lab, d, machine):
 def program_of(key):
     """The script of a case key ('first-error.2' -> 'first-error'; 'render.name' -> 'render')."""
     return key.rsplit('.', 1)[0]
+
+
+def check_files_in_french(lab, d):
+    """The files of a lab and the outputs expected of the scripts are the same when the dates of the process
+    are French (the Qt GUI sets its locale from the environment): %b would write `juil.` for `Jul`."""
+    def files():
+        return lab.samples(d), [machine_cases(lab, d, m) for m in lab.MACHINES]
+    previous = locale.setlocale(locale.LC_TIME)
+    try:
+        locale.setlocale(locale.LC_TIME, 'C')
+        expected = files()
+        try:
+            locale.setlocale(locale.LC_TIME, 'fr_FR.UTF-8')
+        except locale.Error:
+            pytest.skip('fr_FR.UTF-8 locale not installed')
+        assert files() == expected
+    finally:
+        locale.setlocale(locale.LC_TIME, previous)
 
 
 def fake_output(cases, answer):

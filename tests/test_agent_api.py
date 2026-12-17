@@ -364,7 +364,7 @@ class TestOccupancyAndPower:
         program of Podman; asked on the sockets the usage is measured on, never by the status
         handler itself."""
         from fake_docker import FakeDocker, FakeVirtualMachine
-        from fake_plugins import plugin_entry
+        from fake_plugins import first_check_over, plugin_entry
         from SRE.engine.network_plugin import plugin_name
         name, version = plugin_name(), params.network_plugin_version
         engines = {'MOCK_ENGINES': json.dumps(['podman', 'kathara', 'kathara-kvm'])}
@@ -389,6 +389,7 @@ class TestOccupancyAndPower:
             vm.plugins = [plugin_entry(name, version=None)]
             async with docker, Harness(tmp_path, mock_env=engines, usage={'docker_socket': docker.socket,
                                                                           **vm.config(interval=0)}) as h:
+                await first_check_over(h.agent.network)
                 h.agent.network.cable_program = str(program)
                 found = await network(h)
                 assert list(found) == ['podman', 'kathara', 'kathara-kvm']

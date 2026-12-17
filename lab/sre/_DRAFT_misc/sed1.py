@@ -290,7 +290,7 @@ def _message_lines(rnd, t: datetime, subject_header: str, quoted: bool, x_origin
     sender = f"{rnd.choice(NAMES)}@{rnd.choice(WORDS)}.example.org"
     stamp = f"{WEEKDAYS[t.weekday()]} {MONTHS[t.month - 1]} {t.day:2d} {t:%H:%M:%S} {t.year}"
     headers = [f"Return-Path: <{sender}>", f"From: {sender.split('@')[0].title()} <{sender}>",
-               "To: root@mail.example.net", f"Date: {t:%d %b %Y %H:%M:%S} +0000",
+               "To: root@mail.example.net", f"Date: {t:%d} {MONTHS[t.month - 1]} {t:%Y %H:%M:%S} +0000",
                f"Message-ID: <{rnd.randint(10 ** 8, 10 ** 9)}@{rnd.choice(WORDS)}.example.org>"]
     if subject_header:
         headers.insert(rnd.randint(1, len(headers)), subject_header)

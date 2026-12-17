@@ -924,7 +924,7 @@ class TestNetwork:
 
     def test_what_the_cables_need_on_a_host(self, tmp_path, short_dir):
         from fake_docker import FakeDocker, FakeVirtualMachine
-        from fake_plugins import plugin_entry
+        from fake_plugins import first_check_over, plugin_entry
         from SRE import params
         from SRE.engine.network_plugin import plugin_name
         name, v = plugin_name(), params.network_plugin_version
@@ -944,6 +944,7 @@ class TestNetwork:
             usage = {'docker_socket': docker.socket, 'kvm_socket': vm.socket, 'interval': '0s'}
             async with docker, browser_of(tmp_path, tmp_path / 'state' / 'pool.json', host_over={}, mock_env=env,
                                           agent_over={'usage': usage}) as (h, browser, url):
+                await first_check_over(h.agent.network)
                 h.agent.network.cable_program = str(program)
                 await poll(h)
                 page = await browser.page(f'{url}/pool')

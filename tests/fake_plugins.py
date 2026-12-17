@@ -2,12 +2,14 @@
 what the cables of a lab need on a host (``SRE/engine/network_plugin.py``, the agent's
 ``network.py``): an entry of the answer, and a daemon in a thread for the code that asks without
 an event loop.  Standard library only: the tests of the command run without aiohttp."""
+import asyncio
 import json
 import os
 import shutil
 import socket
 import tempfile
 import threading
+import time
 
 
 def plugin_entry(name: str, *, version: str | None = None, modes: str | None = 'hub,switch,managed,cable',
@@ -21,6 +23,15 @@ def plugin_entry(name: str, *, version: str | None = None, modes: str | None = '
     return {'Id': 'f' * 64, 'Name': name, 'Enabled': enabled, 'PluginReference': reference,
             'Settings': {'Env': env, 'Mounts': [], 'Args': [], 'Devices': []},
             'Config': {'Description': 'Kathara Network Plugin (VDE Switch)'}}
+
+
+async def first_check_over(network, seconds: float = 10.0):
+    """Wait for the round an agent (its ``NetworkCheck``) makes by itself when it starts, in a thread: one
+    still on its way would ask the daemons, and replace the entries, after the round a test asks for."""
+    end = time.monotonic() + seconds
+    while not network.status():
+        assert time.monotonic() < end, "the agent did not check the network at its start"
+        await asyncio.sleep(0.01)
 
 
 class PluginDaemon:
