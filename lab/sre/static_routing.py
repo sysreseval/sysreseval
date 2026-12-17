@@ -1225,6 +1225,35 @@ If a `ping` fails:
    `/etc/network/interfaces`.
 """,
         """
+
+**Solution.** Sur chaque routeur ({routers}) :
+
+```
+sysctl -w net.ipv4.ip_forward=1
+```
+
+- Équivalent : `echo 1 > /proc/sys/net/ipv4/ip_forward`.
+- Rien à faire sur les autres machines ({non_routers}) : `ip_forward` y vaut déjà 0 et doit le rester
+  (1 point de pénalité par machine où il est activé, {forwarding_maximum_penalty} au plus).
+- Vérification : `sysctl net.ipv4.ip_forward` affiche 1 sur les routeurs, 0 ailleurs.
+- Seule la valeur courante est évaluée : la rendre persistante (`net.ipv4.ip_forward=1` dans
+  un fichier de `/etc/sysctl.d/`) n'est pas noté.
+""": """
+
+**Solution.** On each router ({routers}):
+
+```
+sysctl -w net.ipv4.ip_forward=1
+```
+
+- Equivalent: `echo 1 > /proc/sys/net/ipv4/ip_forward`.
+- Nothing to do on the other machines ({non_routers}): `ip_forward` is already 0 there and must stay so
+  (1 penalty point per machine where it is enabled, {forwarding_maximum_penalty} at most).
+- Check: `sysctl net.ipv4.ip_forward` prints 1 on the routers, 0 elsewhere.
+- Only the current value is graded: making it persistent (`net.ipv4.ip_forward=1` in
+  a file of `/etc/sysctl.d/`) is not graded.
+""",
+        """
     
 De plus, pour les machines **{_arg0}** (en vert sur le schéma), la configuration sera
 *persistante* 
@@ -1235,6 +1264,31 @@ seront configurées.
 In addition, for the **{_arg0}** machines (shown in green on the diagram),
 the configuration will be *persistent*, i.e. the `/etc/network/interfaces`
 file (or files in `/etc/network/interfaces.d/`) will be configured.
+""",
+        """
+Configuration persistante (machines en vert) : fichier `/etc/network/interfaces`, avec les mêmes routes
+et la route par défaut dans `gateway`.
+
+{files}
+
+- `up` convient comme `post-up` ; `ip route add default via …` y est en revanche compté comme une erreur
+  de syntaxe : utiliser `gateway` (ou `0.0.0.0/0`).
+- Un fichier de `/etc/network/interfaces.d/` n'est lu que si `/etc/network/interfaces` contient la ligne
+  `source /etc/network/interfaces.d/*`.
+- Seul le contenu des fichiers est évalué, pas son application : les commandes ci-dessus restent
+  nécessaires.
+""": """
+Persistent configuration (green machines): file `/etc/network/interfaces`, with the same routes
+and the default route in `gateway`.
+
+{files}
+
+- `up` works as well as `post-up`; `ip route add default via …` there is counted as a syntax error,
+  however: use `gateway` (or `0.0.0.0/0`).
+- A file of `/etc/network/interfaces.d/` is read only if `/etc/network/interfaces` holds the line
+  `source /etc/network/interfaces.d/*`.
+- Only the content of the files is graded, not whether it is applied: the commands above are still
+  needed.
 """,
         """
 Configurer le routage statique de toutes les machines afin que :
@@ -1249,6 +1303,46 @@ Configure static routing on all machines so that:
 - the default route is configured on all machines (toward the router
   marked *Internet* on the diagram);
 - packets always follow the ***shortest path*** from one machine to another.
+""",
+        """
+**Solution.** Sur chaque machine :
+
+- une route par défaut vers le voisin situé sur le plus court chemin vers `gw` (rien à ajouter sur `gw` :
+  sa route par défaut vers l'hôte existe déjà et n'est pas évaluée) ;
+- une route pour chaque réseau distant dont le plus court chemin ne passe pas par ce voisin. Les autres
+  réseaux sont couverts par la route par défaut : une route en trop, même redondante, est comptée comme
+  fausse.
+
+Configuration volatile (en commentaire, la même route écrite avec les noms) :
+
+```
+{commands}
+```
+
+Vérification : `ip route` sur chaque machine, puis `ping` et `traceroute` entre machines éloignées.
+""": """
+**Solution.** On each machine:
+
+- a default route to the neighbor on the shortest path to `gw` (nothing to add on `gw`: its default
+  route to the host already exists and is not graded);
+- a route for each remote network whose shortest path does not go through that neighbor. The other
+  networks are covered by the default route: one route too many, even a redundant one, counts as
+  wrong.
+
+Volatile configuration (as a comment, the same route written with the names):
+
+```
+{commands}
+```
+
+Check: `ip route` on each machine, then `ping` and `traceroute` between distant machines.
+""",
+        """
+L'état `final` (onglet *Appliquer une configuration*) applique toute cette solution, routage des paquets
+compris.
+""": """
+The state `final` (tab *Apply Configuration*) applies this whole solution, packet forwarding
+included.
 """,
         """**Adresses IP :**
 """: """**IP addresses:**
