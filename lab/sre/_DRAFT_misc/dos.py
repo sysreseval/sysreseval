@@ -332,7 +332,8 @@ back, the half-open entries pile up, the backlog fills and legitimate SYNs are d
 **SYN cookies** (`net.ipv4.tcp_syncookies`) remove the need for a backlog entry: the server encodes
 the connection state in the sequence number of the SYN-ACK and allocates nothing until a valid ACK
 comes back. With cookies on, a SYN flood no longer blocks new connections. Read and set them with
-`sysctl net.ipv4.tcp_syncookies` (the value survives in `/etc/sysctl.conf`).
+`sysctl net.ipv4.tcp_syncookies`. `sysctl -w` changes the running kernel only: a file of `/etc/sysctl.d/`
+keeps the value after a reboot (Debian 13 no longer reads `/etc/sysctl.conf` at boot).
 """)
         + info_subtitle(tr("Validating SYNs at the firewall: synproxy"), tag="synproxy")
         + tr("""
@@ -409,7 +410,7 @@ the large answer **to the victim**: a small packet becomes a flood. The **amplif
 the response size divided by the query size.
 
 Two things make a resolver dangerous: it is an **open recursive resolver** (it answers recursive
-queries for anyone, section @@ref:intro@@), and it serves large records. Mitigations:
+queries for anyone), and it serves large records. Mitigations:
 
 - **close recursion** to outsiders (`recursion no;`, or `allow-recursion` to the local network): an
   authoritative server should not recurse for strangers;
@@ -574,8 +575,8 @@ and watch it recover.
 Section @@ref:syn@@.
 """).format(ip=d.ips.target1.ip, port=SERVICE_PORT)
             + instructor(tr("""
-**Solution.** On `target1`: `sysctl -w net.ipv4.tcp_syncookies=1` (persist it in
-`/etc/sysctl.conf`). The grader floods `target1` with spoofed SYNs and checks that a legitimate
+**Solution.** On `target1`: `sysctl -w net.ipv4.tcp_syncookies=1` (persist it in a file of
+`/etc/sysctl.d/`). The grader floods `target1` with spoofed SYNs and checks that a legitimate
 connect still completes: it does once cookies are on.
 """)),
         )
@@ -629,7 +630,7 @@ of connections starves it. Add an nftables rule that lets each source hold **at 
 connections at once, dropping the rest (section @@ref:conn@@).
 
 The limit must be **per source** (keyed by `ip saddr`): one abusive address is capped while another
-keeps serving.
+is still served.
 """).format(ip=d.ips.target3.ip, port=SERVICE_PORT, limit=CONN_LIMIT)
             + instructor(tr("""
 **Solution.** On `target3`, load the per-source `ct count` ruleset of section @@ref:conn@@
@@ -747,7 +748,7 @@ longer reachable (`nc -z {victim} {port}`).
 """).format(victim=d.ips.victim.ip, port=SERVICE_PORT)
             + instructor(tr("""
 **Solution.** On `provider`: `ip route add blackhole {victim}/32`. The grader checks the blackhole
-route is present on `provider` and that `victim` can no longer be reached from the lan. In a real
+route is present on `provider` and that `victim` can no longer be reached from the `lan` network. In a real
 network this is triggered by a BGP announcement with a blackhole community (RTBH).
 """).format(victim=d.ips.victim.ip)),
         )
@@ -881,7 +882,8 @@ back, the half-open entries pile up, the backlog fills and legitimate SYNs are d
 **SYN cookies** (`net.ipv4.tcp_syncookies`) remove the need for a backlog entry: the server encodes
 the connection state in the sequence number of the SYN-ACK and allocates nothing until a valid ACK
 comes back. With cookies on, a SYN flood no longer blocks new connections. Read and set them with
-`sysctl net.ipv4.tcp_syncookies` (the value survives in `/etc/sysctl.conf`).
+`sysctl net.ipv4.tcp_syncookies`. `sysctl -w` changes the running kernel only: a file of `/etc/sysctl.d/`
+keeps the value after a reboot (Debian 13 no longer reads `/etc/sysctl.conf` at boot).
 """: """
 La poignée de main TCP enchaîne SYN → SYN-ACK → ACK. Entre le SYN-ACK et l'ACK, la connexion est
 **semi-ouverte** et attend dans le **backlog SYN** du noyau (`net.ipv4.tcp_max_syn_backlog`). Une
@@ -892,8 +894,9 @@ backlog se remplit et les SYN légitimes sont détruits.
 Les **SYN cookies** (`net.ipv4.tcp_syncookies`) rendent inutile l'entrée dans le backlog : le serveur
 code l'état de la connexion dans le numéro de séquence du SYN-ACK et n'alloue rien tant qu'un ACK
 valide n'est pas revenu. Avec les cookies activés, une inondation SYN ne bloque plus les nouvelles
-connexions. Lisez-les et réglez-les avec `sysctl net.ipv4.tcp_syncookies` (la valeur est conservée si elle
-est écrite dans `/etc/sysctl.conf`).
+connexions. Lisez-les et réglez-les avec `sysctl net.ipv4.tcp_syncookies`. `sysctl -w` ne change que le noyau en
+cours : un fichier de `/etc/sysctl.d/` conserve la valeur après un redémarrage (Debian 13 ne lit plus
+`/etc/sysctl.conf` au démarrage).
 """,
     "Validating SYNs at the firewall: synproxy": "Valider les SYN au pare-feu : synproxy",
     """
@@ -1032,7 +1035,7 @@ the large answer **to the victim**: a small packet becomes a flood. The **amplif
 the response size divided by the query size.
 
 Two things make a resolver dangerous: it is an **open recursive resolver** (it answers recursive
-queries for anyone, section @@ref:intro@@), and it serves large records. Mitigations:
+queries for anyone), and it serves large records. Mitigations:
 
 - **close recursion** to outsiders (`recursion no;`, or `allow-recursion` to the local network): an
   authoritative server should not recurse for strangers;
@@ -1053,7 +1056,7 @@ inondation. Le **facteur d'amplification** est la taille de la réponse divisée
 requête.
 
 Deux choses rendent un résolveur dangereux : c'est un **résolveur récursif ouvert** (il répond aux
-requêtes récursives de n'importe qui, section @@ref:intro@@), et il sert de gros enregistrements.
+requêtes récursives de n'importe qui), et il sert de gros enregistrements.
 Parades :
 
 - **fermer la récursion** aux clients extérieurs (`recursion no;`, ou `allow-recursion` limité au
@@ -1201,12 +1204,12 @@ activez les SYN cookies sur `target1` et regardez-le se rétablir.
 Section @@ref:syn@@.
 """,
     """
-**Solution.** On `target1`: `sysctl -w net.ipv4.tcp_syncookies=1` (persist it in
-`/etc/sysctl.conf`). The grader floods `target1` with spoofed SYNs and checks that a legitimate
+**Solution.** On `target1`: `sysctl -w net.ipv4.tcp_syncookies=1` (persist it in a file of
+`/etc/sysctl.d/`). The grader floods `target1` with spoofed SYNs and checks that a legitimate
 connect still completes: it does once cookies are on.
 """: """
-**Solution.** Sur `target1` : `sysctl -w net.ipv4.tcp_syncookies=1` (à rendre permanent dans
-`/etc/sysctl.conf`). L'évaluation inonde `target1` de SYN usurpés et vérifie qu'une connexion
+**Solution.** Sur `target1` : `sysctl -w net.ipv4.tcp_syncookies=1` (à rendre permanent dans un fichier
+de `/etc/sysctl.d/`). L'évaluation inonde `target1` de SYN usurpés et vérifie qu'une connexion
 légitime aboutit encore : c'est le cas une fois les cookies activés.
 """,
     "SYN cookies enabled on target1": "SYN cookies activés sur target1",
@@ -1253,7 +1256,7 @@ of connections starves it. Add an nftables rule that lets each source hold **at 
 connections at once, dropping the rest (section @@ref:conn@@).
 
 The limit must be **per source** (keyed by `ip saddr`): one abusive address is capped while another
-keeps serving.
+is still served.
 """: """
 `target3` ({ip}) accepte et maintient des connexions TCP sur le port {port}. Une source qui ouvre des
 centaines de connexions l'affame. Ajoutez une règle nftables qui laisse chaque source tenir **au plus
@@ -1376,11 +1379,11 @@ plus joignable (`nc -z {victim} {port}`).
 """,
     """
 **Solution.** On `provider`: `ip route add blackhole {victim}/32`. The grader checks the blackhole
-route is present on `provider` and that `victim` can no longer be reached from the lan. In a real
+route is present on `provider` and that `victim` can no longer be reached from the `lan` network. In a real
 network this is triggered by a BGP announcement with a blackhole community (RTBH).
 """: """
 **Solution.** Sur `provider` : `ip route add blackhole {victim}/32`. L'évaluation vérifie que la
-route blackhole est présente sur `provider` et que `victim` n'est plus joignable depuis le LAN. Dans
+route blackhole est présente sur `provider` et que `victim` n'est plus joignable depuis le réseau `lan`. Dans
 un vrai réseau, la mise en trou noir est déclenchée par une annonce BGP portant une communauté blackhole (RTBH).
 """,
     "a blackhole route for the victim on the provider": "une route blackhole vers la victime sur le fournisseur",

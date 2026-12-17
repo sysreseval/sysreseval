@@ -344,8 +344,8 @@ loki.write "central" {
   same name); `stage.labels` turns extracted values into labels; `stage.static_labels` adds fixed ones;
   `stage.timestamp { source = "…" format = "RFC3339Nano" }` gives the line the time it holds instead of the time
   it was read; `stage.drop { source = "…" value = "…" }` (or `expression = "regex"`) drops lines;
-  `stage.metrics { metric.counter { name = "…" source = "…" value = "…" action = "inc" } }` counts lines,
-  exposed by Alloy at `/metrics` with the prefix `loki_process_custom_`; `stage.structured_metadata` attaches
+  `stage.metrics { metric.counter { name = "…" source = "…" value = "…" action = "inc" } }` counts lines into
+  a counter that Alloy exposes at `/metrics`, prefixed `loki_process_custom_`; `stage.structured_metadata` attaches
   values to a line without making them labels.
 - `loki.write` sends to Loki; `external_labels` adds labels to every line it sends.
 
@@ -496,7 +496,7 @@ inhibit_rules:
     equal: [service]
 ```
 
-The first route whose `matchers` fit the alert chooses the receiver (the top one when none does);
+The first route whose `matchers` fit the alert chooses the receiver (that of the root route when none does);
 `group_wait` is how long a new group waits for more alerts before its first notification. An **inhibition rule**
 mutes the alerts matching `target_matchers` while an alert matching `source_matchers` fires with the same values
 of the `equal` labels. On Debian Alertmanager runs as the unit `prometheus-alertmanager` (`--cluster.listen-address=`
@@ -1329,10 +1329,10 @@ burn, a slow burn, a one-minute spike…) on your file, and reads the rules load
 
 and `rule_files: [/etc/prometheus/rules/orders-slo.yml]` in `/etc/prometheus/prometheus.yml`, then
 `systemctl reload prometheus`. What the scenarios prove: *quiet* (0.05 % of errors for 3 days: nothing),
-*outage* (5 % for 30 min after 7 h of health: the page fires before the end), *outage_early* (not 8 min after
-its start: the long window), *outage_over* (no more 15 min after its end: the short window), *medium* (1 % for
-6 h: only the 6 h / 30 min pair pages), *slow* (0.4 % for a day and a half: a ticket, never a page), *spike*
-(1 minute at 30 %: no page).
+*outage* (5 % for 30 min after 7 h of health: the page fires before the end), *outage_early* (no page yet
+8 min after its start: the long window), *outage_over* (no page any more 15 min after its end: the short
+window), *medium* (1 % for 6 h: only the 6 h / 30 min pair pages), *slow* (0.4 % for a day and a half: a
+ticket, never a page), *spike* (1 minute at 30 %: no page).
 """).format(rules=o.burn_rules("obs"))),
         )
         alert_rules = [r for g in alert_groups or () for r in getattr(g, "rules", ())
@@ -1707,8 +1707,8 @@ loki.write "central" {
   same name); `stage.labels` turns extracted values into labels; `stage.static_labels` adds fixed ones;
   `stage.timestamp { source = "…" format = "RFC3339Nano" }` gives the line the time it holds instead of the time
   it was read; `stage.drop { source = "…" value = "…" }` (or `expression = "regex"`) drops lines;
-  `stage.metrics { metric.counter { name = "…" source = "…" value = "…" action = "inc" } }` counts lines,
-  exposed by Alloy at `/metrics` with the prefix `loki_process_custom_`; `stage.structured_metadata` attaches
+  `stage.metrics { metric.counter { name = "…" source = "…" value = "…" action = "inc" } }` counts lines into
+  a counter that Alloy exposes at `/metrics`, prefixed `loki_process_custom_`; `stage.structured_metadata` attaches
   values to a line without making them labels.
 - `loki.write` sends to Loki; `external_labels` adds labels to every line it sends.
 
@@ -2032,7 +2032,7 @@ inhibit_rules:
     equal: [service]
 ```
 
-The first route whose `matchers` fit the alert chooses the receiver (the top one when none does);
+The first route whose `matchers` fit the alert chooses the receiver (that of the root route when none does);
 `group_wait` is how long a new group waits for more alerts before its first notification. An **inhibition rule**
 mutes the alerts matching `target_matchers` while an alert matching `source_matchers` fires with the same values
 of the `equal` labels. On Debian Alertmanager runs as the unit `prometheus-alertmanager` (`--cluster.listen-address=`
@@ -2756,10 +2756,10 @@ minute…), et lit les règles chargées.
 
 and `rule_files: [/etc/prometheus/rules/orders-slo.yml]` in `/etc/prometheus/prometheus.yml`, then
 `systemctl reload prometheus`. What the scenarios prove: *quiet* (0.05 % of errors for 3 days: nothing),
-*outage* (5 % for 30 min after 7 h of health: the page fires before the end), *outage_early* (not 8 min after
-its start: the long window), *outage_over* (no more 15 min after its end: the short window), *medium* (1 % for
-6 h: only the 6 h / 30 min pair pages), *slow* (0.4 % for a day and a half: a ticket, never a page), *spike*
-(1 minute at 30 %: no page).
+*outage* (5 % for 30 min after 7 h of health: the page fires before the end), *outage_early* (no page yet
+8 min after its start: the long window), *outage_over* (no page any more 15 min after its end: the short
+window), *medium* (1 % for 6 h: only the 6 h / 30 min pair pages), *slow* (0.4 % for a day and a half: a
+ticket, never a page), *spike* (1 minute at 30 %: no page).
 """: """
 **Solution.** `/etc/prometheus/rules/orders-slo.yml` sur `alerting` :
 

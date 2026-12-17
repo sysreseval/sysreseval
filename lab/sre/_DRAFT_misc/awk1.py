@@ -807,7 +807,7 @@ echo 'a b c' | awk '{ $5 = "e"; print; print NF }'               # a b c  e (the
 awk 'BEGIN { FS = ":"; OFS = " | " } { $1 = $1; print }' /etc/group   # root | x | 0 |
 ```
 
-The records are lines because the record separator `RS` is a newline (awk 2 changes it); `print` ends
+The records are lines because the record separator `RS` is a newline (the lab awk 2 changes it); `print` ends
 what it writes with `ORS`, a newline too.
 """)
             + info_subtitle(tr("Patterns and actions"), tag="patterns")
@@ -906,7 +906,7 @@ The rules of the records build the results, the `END` rule prints them:
 awk -F, 'NR > 1 { n++; sum += $3 } END { if (n > 0) printf "%d measures, average %.2f\\n", n, sum / n }' load.csv
 ```
 
-- The **header** of a file is its record 1: `NR > 1` skips it (`FNR > 1` for each file of several).
+- The **header** of a file is its record 1: `NR > 1` skips it, `FNR > 1` the header of every file.
   Forgotten, it is one more value: its text counts as 0.
 - An average divides by a count: make sure it is not 0.
 - A **minimum** or a **maximum** starts from the **first value**, not from 0: started at 0, the maximum of
@@ -939,7 +939,7 @@ ps -eo comm=,rss= | awk '{ kb[$1] += $2 } END { for (c in kb) printf "%s %.1f\\n
 - `a[k]++`, `a[k] += x`: an element that does not exist yet starts at 0 (or `""`);
 - `for (k in a)` gives every index once, **in no defined order** (with gawk the order looks random): sort
   the output when the order matters (section @@ref:sorting@@);
-- `(k in a)` tests an index without creating it; only reading `a[k]` creates the element, empty;
+- `(k in a)` tests an index without creating it; merely reading `a[k]` creates the element, empty;
 - `delete a[k]` removes an element, `delete a` all of them; `length(a)` is their number (gawk, mawk);
 - an index may be **a pair**: `a[x, y]` is the element of index `x SUBSEP y` (`SUBSEP` is a character that
   never appears in text, `"\\034"`); `split(k, part, SUBSEP)` cuts such an index back into `part[1]` and
@@ -974,7 +974,7 @@ END {
 }
 ```
 
-- a counted loop gives the order of known indexes, and the missing ones too: for the months of a year,
+- when the indexes are known, a counted loop walks them in order, missing ones included: for the months of a year,
   `for (m = 1; m <= 12; m++) print m, total[m] + 0` (`+ 0` prints 0 for a month without value);
 - **gawk**: `PROCINFO["sorted_in"] = "@val_num_desc"` before a `for (k in a)` makes it walk the elements by
   decreasing values (`"@ind_str_asc"`: by index, as text; `"@ind_num_asc"`: by index, as numbers).
@@ -1300,7 +1300,7 @@ a relative humidity in %). Write the three programs below in `/root/awk`; each i
 """)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `sensors`: one file of every sensor with the limit values
-and 9.5 / 4.0, one file whose temperatures are all below zero (the maximum started at 0).
+and 9.5 / 4.0, one file whose temperatures are all below zero (it catches a maximum started at 0).
 """)),
         )
         self.question_dummy(
@@ -1399,7 +1399,7 @@ lines of their output may come **in any order**, except for `top-page.awk`, whic
 """)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `web`: two access logs of two and three days (about 60
-requests each), one path clearly in the lead, `304 -` responses, no request at 03 and 04 o'clock, the
+requests each), one path clearly in the lead, `304 -` responses, no request in the hours 03 and 04, the
 most active clients without tie (the bonus).
 """)),
         )
@@ -1632,7 +1632,7 @@ echo 'a b c' | awk '{ $5 = "e"; print; print NF }'               # a b c  e (the
 awk 'BEGIN { FS = ":"; OFS = " | " } { $1 = $1; print }' /etc/group   # root | x | 0 |
 ```
 
-The records are lines because the record separator `RS` is a newline (awk 2 changes it); `print` ends
+The records are lines because the record separator `RS` is a newline (the lab awk 2 changes it); `print` ends
 what it writes with `ORS`, a newline too.
 """: """
 
@@ -1851,7 +1851,7 @@ The rules of the records build the results, the `END` rule prints them:
 awk -F, 'NR > 1 { n++; sum += $3 } END { if (n > 0) printf "%d measures, average %.2f\\n", n, sum / n }' load.csv
 ```
 
-- The **header** of a file is its record 1: `NR > 1` skips it (`FNR > 1` for each file of several).
+- The **header** of a file is its record 1: `NR > 1` skips it, `FNR > 1` the header of every file.
   Forgotten, it is one more value: its text counts as 0.
 - An average divides by a count: make sure it is not 0.
 - A **minimum** or a **maximum** starts from the **first value**, not from 0: started at 0, the maximum of
@@ -1876,8 +1876,8 @@ Les règles des enregistrements construisent les résultats, la règle `END` les
 awk -F, 'NR > 1 { n++; sum += $3 } END { if (n > 0) printf "%d measures, average %.2f\\n", n, sum / n }' load.csv
 ```
 
-- L'**en-tête** d'un fichier est son enregistrement 1 : `NR > 1` le saute (`FNR > 1` pour chaque fichier quand il
-  y en a plusieurs). Oublié, il fait une valeur de plus : son texte compte comme 0.
+- L'**en-tête** d'un fichier est son enregistrement 1 : `NR > 1` le saute, `FNR > 1` saute celui de
+  chaque fichier. Oublié, il fait une valeur de plus : son texte compte comme 0.
 - Une moyenne divise par un nombre de valeurs : assurez-vous qu'il n'est pas nul.
 - Un **minimum** ou un **maximum** part de la **première valeur**, pas de 0 : parti de 0, le maximum de valeurs
   toutes inférieures à zéro reste 0, et le minimum de valeurs positives vaut 0. Comptez les valeurs et prenez la
@@ -1909,7 +1909,7 @@ ps -eo comm=,rss= | awk '{ kb[$1] += $2 } END { for (c in kb) printf "%s %.1f\\n
 - `a[k]++`, `a[k] += x`: an element that does not exist yet starts at 0 (or `""`);
 - `for (k in a)` gives every index once, **in no defined order** (with gawk the order looks random): sort
   the output when the order matters (section @@ref:sorting@@);
-- `(k in a)` tests an index without creating it; only reading `a[k]` creates the element, empty;
+- `(k in a)` tests an index without creating it; merely reading `a[k]` creates the element, empty;
 - `delete a[k]` removes an element, `delete a` all of them; `length(a)` is their number (gawk, mawk);
 - an index may be **a pair**: `a[x, y]` is the element of index `x SUBSEP y` (`SUBSEP` is a character that
   never appears in text, `"\\034"`); `split(k, part, SUBSEP)` cuts such an index back into `part[1]` and
@@ -1975,7 +1975,7 @@ END {
 }
 ```
 
-- a counted loop gives the order of known indexes, and the missing ones too: for the months of a year,
+- when the indexes are known, a counted loop walks them in order, missing ones included: for the months of a year,
   `for (m = 1; m <= 12; m++) print m, total[m] + 0` (`+ 0` prints 0 for a month without value);
 - **gawk**: `PROCINFO["sorted_in"] = "@val_num_desc"` before a `for (k in a)` makes it walk the elements by
   decreasing values (`"@ind_str_asc"`: by index, as text; `"@ind_num_asc"`: by index, as numbers).
@@ -2339,7 +2339,7 @@ humidité relative en %). Écrivez les trois programmes ci-dessous dans `/root/a
 """,
     """
 **For the instructor.** The hidden inputs of `sensors`: one file of every sensor with the limit values
-and 9.5 / 4.0, one file whose temperatures are all below zero (the maximum started at 0).
+and 9.5 / 4.0, one file whose temperatures are all below zero (it catches a maximum started at 0).
 """: """
 **Pour l'enseignant.** Les entrées cachées de `sensors` : un fichier avec tous les capteurs, les valeurs limites
 et 9.5 / 4.0, un fichier dont les températures sont toutes inférieures à zéro (le piège du maximum parti de 0).
@@ -2483,7 +2483,7 @@ ligne.
 """,
     """
 **For the instructor.** The hidden inputs of `web`: two access logs of two and three days (about 60
-requests each), one path clearly in the lead, `304 -` responses, no request at 03 and 04 o'clock, the
+requests each), one path clearly in the lead, `304 -` responses, no request in the hours 03 and 04, the
 most active clients without tie (the bonus).
 """: """
 **Pour l'enseignant.** Les entrées cachées de `web` : deux journaux d'accès de deux et trois jours (environ 60

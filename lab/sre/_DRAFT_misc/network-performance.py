@@ -566,7 +566,7 @@ the buffer is full:
 
 An AQM only acts where the queue forms, that is in front of the bottleneck: usually the modem of the
 provider, out of reach. **SQM** moves the bottleneck into a device you control: shape the traffic slightly
-**below** the rate of the line (85 to 95 %), with an AQM, on the router in front of it. The queue then forms
+**below** the rate of the line (85 to 95 %), with an AQM, on your router in front of the modem. The queue then forms
 in that router, under the AQM, and the buffer of the modem stays empty.
 
 - **Upload** (what leaves through the WAN interface of the router): a root qdisc on that interface,
@@ -1202,12 +1202,12 @@ the access line `dsl` ({U} Mbit/s up, {Dn} Mbit/s down). The modem of the provid
    measure the **RTT under load** (`ping -c 20 -i 0.5 speedtest`, read the average). Deduce the size of
    the buffer that fills during the upload (queueing delay × rate).
 3. On `cpe`, set up **smart queue management** for the upload: a shaper on `{dev}` slightly below the
-   upload rate, with an AQM (`cake`, or `htb` + `fq_codel`). The RTT under upload load must stay within
-   **{lat} ms** of the idle RTT, and the upload must keep at least **{gp_min} %** of the goodput of the line
+   upload rate, with an AQM (`cake`, or `htb` + `fq_codel`). The RTT under upload load must stay at most
+   **{lat} ms** above the idle RTT, and the upload must keep at least **{gp_min} %** of the goodput of the line
    (about {GU} Mbit/s).
 4. **Bonus.** The same for the download (`iperf3 -c speedtest -R`): the traffic coming in on `{dev}`
-   redirected to an `ifb` device, shaped below {Dn} Mbit/s with an AQM; the RTT under download load within
-   {lat_d} ms of the idle RTT, at least {gpd_min} % of the goodput (about {GD} Mbit/s).
+   redirected to an `ifb` device, shaped below {Dn} Mbit/s with an AQM; the RTT under download load at most
+   {lat_d} ms above the idle RTT, at least {gpd_min} % of the goodput (about {GD} Mbit/s).
 """), **v)
             + instructor(_by_language(tr("""
 **Solution.** Idle RTT ≈ **{dsl_rtt} ms** (2 × {ds} ms). Under upload load the modem's buffer fills: RTT ≈
@@ -1750,7 +1750,7 @@ the buffer is full:
 
 An AQM only acts where the queue forms, that is in front of the bottleneck: usually the modem of the
 provider, out of reach. **SQM** moves the bottleneck into a device you control: shape the traffic slightly
-**below** the rate of the line (85 to 95 %), with an AQM, on the router in front of it. The queue then forms
+**below** the rate of the line (85 to 95 %), with an AQM, on your router in front of the modem. The queue then forms
 in that router, under the AQM, and the buffer of the modem stays empty.
 
 - **Upload** (what leaves through the WAN interface of the router): a root qdisc on that interface,
@@ -1802,7 +1802,7 @@ tôt, pour que TCP ralentisse avant que le tampon soit plein :
 Une AQM n'agit que là où la file se forme, c'est-à-dire devant le goulot : en général le modem de
 l'opérateur, hors de portée. Le **SQM** (*smart queue management*) déplace le goulot dans un équipement
 que vous maîtrisez : régulez le trafic un peu **en dessous** du débit de la ligne (85 à 95 %), avec une
-AQM, sur le routeur situé devant elle. La file se forme alors dans ce routeur, sous le contrôle de l'AQM,
+AQM, sur votre routeur, devant le modem. La file se forme alors dans ce routeur, sous le contrôle de l'AQM,
 et le tampon du modem reste vide.
 
 - **Sens montant** (ce qui sort par l'interface WAN du routeur) : une qdisc racine sur cette interface,
@@ -2284,12 +2284,12 @@ the access line `dsl` ({U} Mbit/s up, {Dn} Mbit/s down). The modem of the provid
    measure the **RTT under load** (`ping -c 20 -i 0.5 speedtest`, read the average). Deduce the size of
    the buffer that fills during the upload (queueing delay × rate).
 3. On `cpe`, set up **smart queue management** for the upload: a shaper on `{dev}` slightly below the
-   upload rate, with an AQM (`cake`, or `htb` + `fq_codel`). The RTT under upload load must stay within
-   **{lat} ms** of the idle RTT, and the upload must keep at least **{gp_min} %** of the goodput of the line
+   upload rate, with an AQM (`cake`, or `htb` + `fq_codel`). The RTT under upload load must stay at most
+   **{lat} ms** above the idle RTT, and the upload must keep at least **{gp_min} %** of the goodput of the line
    (about {GU} Mbit/s).
 4. **Bonus.** The same for the download (`iperf3 -c speedtest -R`): the traffic coming in on `{dev}`
-   redirected to an `ifb` device, shaped below {Dn} Mbit/s with an AQM; the RTT under download load within
-   {lat_d} ms of the idle RTT, at least {gpd_min} % of the goodput (about {GD} Mbit/s).
+   redirected to an `ifb` device, shaped below {Dn} Mbit/s with an AQM; the RTT under download load at most
+   {lat_d} ms above the idle RTT, at least {gpd_min} % of the goodput (about {GD} Mbit/s).
 """: """
 Section @@ref:bufferbloat@@. Depuis le domicile, `laptop` accède à Internet par `cpe`, le routeur
 domestique (la box), et la ligne d'accès `dsl` ({U} Mbit/s en montant, {Dn} Mbit/s en descendant). Le
