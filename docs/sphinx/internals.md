@@ -332,6 +332,8 @@ archive = {
     "running_lab_name": "{timestamp}@@@{lab_name}@@@{username}",
     "eval_date":        "20260615110042",
     "container_engine": "podman",               # the engine that ran the evaluated project; no key in an older archive
+    "sre_version":      "0.27.0",               # the version of sre that ran the evaluation; no key in an older archive
+    "re_eval_sre_version": ["0.27.1", "0.28.0"], # sre re-eval only: the version of each successive re-evaluation, oldest first
     "data_json":        "<JSON string>",        # serialized Data
     "tests": {
         ("router", 1): {("ping -c1 8.8.8.8", 5): ("64 bytes ...\n", 0), ...},
@@ -367,6 +369,8 @@ archive = {
 Archives are written by `sre eval`, `eval-all`, `eval-exam`, `end-exam`, `re-eval`, and consumed by `sre cat`, `sheet`, `outline`, `check-eval`, `watch` — see [CLI Reference](cli.md).
 
 `container_engine` is the engine of the project at the time of the evaluation. `sre re-eval` runs no machine: the archive it writes keeps the engine of the archive it re-grades, and none when that one had none.
+
+`sre_version` is the version of sre (`params.sre_version`) that ran the evaluation. `sre re-eval` keeps it, and none when the archive it re-grades had none, and writes its own version at the end of `re_eval_sre_version`: the list of the archive it re-grades, or a new one. Re-grading the output of an earlier re-evaluation thus adds one entry per re-evaluation, while `re_eval_date` is the date of the last one alone.
 
 The `answers` section is the content of `answers/answers.json` at the time of the evaluation. `client` names the program that wrote that file: `"local"` for the Qt GUI on the student's workstation, `"web"` for the agent of the web front-end (`sre-agent`). When a student used both on the same project, it is the last one that wrote; an instructor helping from the web site does not change it (a student working in the GUI stays `"local"`). The key is missing from the archives of older versions and from those of a project no client opened (`sre start` then `sre eval` from the command line: no answers file).
 

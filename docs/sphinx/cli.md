@@ -445,7 +445,7 @@ Prints archive contents. Without a field option, all fields are shown.
 | `--tests` | Raw test results per machine |
 | `--errors` | Evaluation errors |
 | `--answers` | Student answers |
-| `--grades` | Grade list, total grade, total max, and the container engine that ran the evaluated project (`container_engine`; `None` for an archive written before it was recorded) |
+| `--grades` | Grade list, total grade, total max, the container engine that ran the evaluated project (`container_engine`) and the version of sre that evaluated it (`sre_version`; each `None` for an archive written before it was recorded) |
 | `--files` | Files saved in the archive |
 | `--extract-files` | Extract saved files to the current directory |
 | `--json` | Emit a single JSON dict per file on stdout |

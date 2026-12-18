@@ -60,6 +60,18 @@ class TestCat:
             assert list(grades)[:3] == [params.running_lab_name_keyword, params.eval_date_keyword,
                                         params.archive_engine_keyword]
 
+    def test_the_version_of_the_evaluation(self, tmp_path, monkeypatch, capsys):
+        """Among the grades, after the engine; null for an archive written before the version
+        was recorded."""
+        with_version = write_archive(tmp_path / 'a.zst', **{params.archive_sre_version_keyword: '0.26.2'})
+        older = write_archive(tmp_path / 'b.zst')
+        for path, version in ((with_version, '0.26.2'), (older, None)):
+            monkeypatch.setattr(params.SRE, 'args', args_for([path], json=True, grades=True))
+            cat.action_cat()
+            grades = json.loads(capsys.readouterr().out)['grades']
+            assert grades[params.archive_sre_version_keyword] == version
+            assert list(grades)[3] == params.archive_sre_version_keyword
+
     def test_extract_files(self, tmp_path, monkeypatch, capsys):
         """--extract-files writes the saved files of the archive into the current directory
         (it raised a NameError: `os` was not imported)."""

@@ -253,6 +253,13 @@ class TestWhatIsToldOfTheEngine:
         assert _eval(_start())[params.archive_engine_keyword] == PODMAN
         assert _eval(_start(engine=KATHARA))[params.archive_engine_keyword] == KATHARA
 
+    def test_the_archive_says_which_sre_evaluated(self, engines, monkeypatch):
+        """The version of the sre that ran the evaluation; nothing of a re-evaluation."""
+        monkeypatch.setattr(params, 'sre_version', '9.9.9')
+        archive = _eval(_start())
+        assert archive[params.archive_sre_version_keyword] == '9.9.9'
+        assert params.archive_re_eval_sre_version_keyword not in archive
+
     def test_info_json_does_not_tell_a_student(self, engines):
         """info.json is what the interface of the student reads."""
         project = _start(engine=KATHARA)

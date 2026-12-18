@@ -66,7 +66,7 @@ def _read_archive(path):
 
 def _make_archive(path, module, *, archived_count, stored_grade,
                   include_keyword=True, current_srelab_file=None,
-                  exam_json=None, container_engine=None):
+                  exam_json=None, container_engine=None, sre_version=None):
     """Build an archive whose grade_list element is locked at ``stored_grade``
     and whose answers section carries ``archived_count`` under
     ``params.auto_eval_count_keyword`` (unless ``include_keyword`` is False).
@@ -89,6 +89,7 @@ def _make_archive(path, module, *, archived_count, stored_grade,
     if exam_json is not None:
         grade._exam_json = exam_json
     grade._container_engine = container_engine      # what an evaluation notes of its project
+    grade._sre_version = sre_version                # and of the sre that evaluated it
     grade.save_tests_on_file(str(path))
 
 
@@ -461,6 +462,52 @@ class TestReEvalExamJson:
         assert params.archive_engine_keyword not in _read_archive(in_archive)
         archive = _read_archive(self._run_re_eval(mock_sre_args, tmp_path, srelab, in_archive))
         assert params.archive_engine_keyword not in archive
+
+    def test_the_version_of_the_evaluation_is_kept(self, mock_sre_args, tmp_path, tmp_pub_dir, module, srelab,
+                                                   monkeypatch):
+        """sre_version stays the version that ran the tests; the version that re-grades goes to
+        re_eval_sre_version."""
+        monkeypatch.setattr(params, 'sre_version', '9.9.9')
+        in_archive = tmp_path / f'{_ARCHIVE_STEM}.zst'
+        _make_archive(in_archive, module, archived_count=0, stored_grade=0, current_srelab_file=str(srelab),
+                      sre_version='0.1.0')
+        before = _read_archive(in_archive)
+        assert before[params.archive_sre_version_keyword] == '0.1.0'
+        assert params.archive_re_eval_sre_version_keyword not in before
+        archive = _read_archive(self._run_re_eval(mock_sre_args, tmp_path, srelab, in_archive))
+        assert archive[params.archive_sre_version_keyword] == '0.1.0'
+        assert archive[params.archive_re_eval_sre_version_keyword] == ('9.9.9',)
+
+    def test_each_successive_re_evaluation_adds_its_version(self, mock_sre_args, tmp_path, tmp_pub_dir, module,
+                                                            srelab, monkeypatch):
+        """The output of a re-eval graded again: one more version at the end of the list, the
+        version and the engine of the evaluation unchanged."""
+        in_archive = tmp_path / f'{_ARCHIVE_STEM}.zst'
+        _make_archive(in_archive, module, archived_count=0, stored_grade=0, current_srelab_file=str(srelab),
+                      sre_version='0.1.0', container_engine='podman')
+        monkeypatch.setattr(params, 'sre_version', '0.2.0')
+        first = self._run_re_eval(mock_sre_args, tmp_path, srelab, in_archive)
+        monkeypatch.setattr(params, 'sre_version', '0.3.0')
+        second_dir = tmp_path / 'second'
+        second_dir.mkdir()
+        mock_sre_args.files = [str(first)]
+        mock_sre_args.output_dir = str(second_dir)
+        action_re_eval()
+        archive = _read_archive(second_dir / f'reeval_{first.name}')
+        assert archive[params.archive_re_eval_sre_version_keyword] == ('0.2.0', '0.3.0')
+        assert archive[params.archive_sre_version_keyword] == '0.1.0'
+        assert archive[params.archive_engine_keyword] == 'podman'
+
+    def test_no_version_of_the_evaluation_when_the_archive_lacks_it(self, mock_sre_args, tmp_path, tmp_pub_dir,
+                                                                    module, srelab):
+        """An archive written before the version was recorded: the re-evaluation does not make
+        one up, and still says which version re-graded it."""
+        in_archive = tmp_path / f'{_ARCHIVE_STEM}.zst'
+        _make_archive(in_archive, module, archived_count=0, stored_grade=0, current_srelab_file=str(srelab))
+        assert params.archive_sre_version_keyword not in _read_archive(in_archive)
+        archive = _read_archive(self._run_re_eval(mock_sre_args, tmp_path, srelab, in_archive))
+        assert params.archive_sre_version_keyword not in archive
+        assert archive[params.archive_re_eval_sre_version_keyword] == (params.sre_version,)
 
     def test_no_exam_json_when_archive_lacks_it(self, mock_sre_args, tmp_path,
                                                  tmp_pub_dir, module, srelab):

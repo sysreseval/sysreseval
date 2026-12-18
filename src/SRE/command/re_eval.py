@@ -133,6 +133,7 @@ def action_re_eval():
         grade.auto_eval_count = grade._answers.get(params.auto_eval_count_keyword, 0)
         grade._exam_json = archive.get(params.exam_json_keyword)
         grade._container_engine = archive.get(params.archive_engine_keyword)    # the engine of the evaluation itself
+        grade._sre_version = archive.get(params.archive_sre_version_keyword)    # the version of the evaluation itself
 
         # Load test results from archive
         cached_tests = archive.get('tests', {})
@@ -153,6 +154,11 @@ def action_re_eval():
         grade._mark_exo_eval = grade.mark_exo_eval()
         grade._eval_date = archive.get(params.eval_date_keyword)
         grade._re_eval_date = datetime.datetime.now().isoformat()
+        # one more entry for each successive re-evaluation (the archive given may itself be the
+        # output of a re-eval; read_archive gives a stored list as a tuple)
+        previous = archive.get(params.archive_re_eval_sre_version_keyword)
+        grade._re_eval_sre_versions = [*(previous if isinstance(previous, (list, tuple)) else ()),
+                                       params.sre_version]
 
         out_name = args.prefix + Path(archive_path).name
         output_path = str(output_dir / out_name)

@@ -1852,6 +1852,11 @@ class Grade0:
         # the container engine of the evaluated project, for the archive: set by an evaluation,
         # copied from the archive by a re-evaluation (None: an archive that did not record it)
         self._container_engine = None
+        # the sre version of the evaluation, for the archive: set by an evaluation, copied from the
+        # archive by a re-evaluation (None: an archive that did not record it)
+        self._sre_version = None
+        # the sre versions of the successive re-evaluations, oldest first (None in an evaluation)
+        self._re_eval_sre_versions = None
         # the files saved in the archive being graded again ({name: bytes}); None in an evaluation
         self._archived_files = None
         self._default_language = 'en'
@@ -2603,6 +2608,7 @@ class Grade0:
         self.load_answers()
         self._eval_date = datetime.datetime.now().isoformat()
         self._container_engine = self.net_scheme.get_engine_name()
+        self._sre_version = params.sre_version
         ops_log = self._ops_log()
         ops_log.begin("evaluation")
         switch_console = SwitchConsole(self.net_scheme)
@@ -2811,6 +2817,10 @@ class Grade0:
             archive[params.exam_json_keyword] = self._exam_json
         if self._container_engine is not None:
             archive[params.archive_engine_keyword] = self._container_engine
+        if self._sre_version is not None:
+            archive[params.archive_sre_version_keyword] = self._sre_version
+        if self._re_eval_sre_versions is not None:
+            archive[params.archive_re_eval_sre_version_keyword] = list(self._re_eval_sre_versions)
         cctx = zstd.ZstdCompressor(level=6)
         with tempfile.NamedTemporaryFile(
                 mode="wb",

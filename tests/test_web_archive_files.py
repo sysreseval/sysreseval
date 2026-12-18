@@ -45,6 +45,7 @@ def archive(**over) -> dict:
     """An archive as ``Grade0.save_tests_on_file`` writes it (the keys ``sre cat`` reads)."""
     raw = {
         'running_lab_name': RLN, 'eval_date': '2026-11-22T14:30:15.123456', 're_eval_date': None,
+        'container_engine': 'podman', 'sre_version': '0.26.2',
         'data_json': json.dumps({'__type__': 'Data', 'data': {'secret': 'x7', 'ips': {'r1': '10.0.1.1/24'}}}),
         'tests': {('r1', 1): {('ip -br addr show eth0', 10): ('eth0 UP 10.0.1.1/24\n', 0),
                               ('systemctl is-active isc-dhcp-server', 10): ('inactive\n', 3)},
