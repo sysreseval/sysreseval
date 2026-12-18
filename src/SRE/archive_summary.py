@@ -28,6 +28,7 @@ from SRE import params
 from SRE.common import TranslatedText, _tt_hash_str
 
 ARCHIVE_NAME_RE = re.compile(params.archive_name_match_pattern)
+DAY_DIR_RE = re.compile(params.archive_day_match_pattern)
 WARNING_CATEGORY = "WARNING"
 
 
@@ -167,18 +168,52 @@ def summarize(raw: dict, path: str) -> ArchiveSummary:
     )
 
 
-def scan_archive_dirs(dirs) -> list:
-    """The paths of the archives found directly in *dirs* (a missing or unreadable directory is
-    skipped; no recursion: ``sre eval`` writes flat directories)."""
-    paths = []
-    for d in dirs or []:
-        try:
-            with os.scandir(d) as it:
-                for entry in it:
-                    if ARCHIVE_NAME_RE.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+def _list_directory(directory, paths: list | None = None) -> list:
+    """One listing of *directory*: the paths of its archives are appended to *paths* (when
+    given), and the names of its day subdirectories are returned, sorted (real directories named
+    as ``params.archive_day`` names them: a link is not followed).  A missing or unreadable
+    directory gives nothing."""
+    days = []
+    try:
+        with os.scandir(directory) as it:
+            for entry in it:
+                if ARCHIVE_NAME_RE.fullmatch(entry.name):
+                    if paths is not None and entry.is_file(follow_symlinks=False):
                         paths.append(entry.path)
-        except OSError:
+                elif DAY_DIR_RE.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False):
+                    days.append(entry.name)
+    except OSError:
+        return []
+    return sorted(days)
+
+
+def day_directories(directory, since: str | None = None) -> list:
+    """The paths of the day subdirectories of *directory* (the directory of an entry of
+    ``archive_dirs`` that is by day: ``params.split_archive_dir``), in the order of the days;
+    with *since* (a day as ``params.archive_day`` names it), that day and the later ones."""
+    return [os.path.join(directory, day) for day in _list_directory(directory)
+            if since is None or day >= since]
+
+
+def scan_archive_dirs(dirs, since: str | None = None) -> list:
+    """The paths of the archives of *dirs*, the entries of ``archive_dirs`` (a missing or
+    unreadable directory is skipped).  A plain entry: the archives found directly in it, no
+    recursion.  An entry that is by day (``params.split_archive_dir``): the archives found
+    directly in its directory (those written before it was by day) and those of its day
+    subdirectories, nothing deeper.  With *since* (a day as ``params.archive_day`` names it)
+    the earlier day subdirectories are not listed: ``sre eval`` writes an archive in the
+    directory of the day its name starts with, so a caller that wants the archives named from
+    some date on gives the day of that date.  *since* leaves out nothing of a plain entry nor of
+    the archives directly in a by-day directory."""
+    paths = []
+    for entry in dirs or []:
+        directory, by_day = params.split_archive_dir(entry)
+        days = _list_directory(directory, paths)
+        if not by_day:
             continue
+        for day in days:
+            if since is None or day >= since:
+                _list_directory(os.path.join(directory, day), paths)
     return paths
 
 

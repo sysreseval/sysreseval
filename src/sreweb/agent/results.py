@@ -11,6 +11,11 @@ file: a new evaluation is a new file, and an archive written again at the same p
 evaluations in the same second, ``sre re-eval -p ''``) is read again.  An unreadable archive is
 logged once and left alone until its file changes.  ``invalidate()`` forces the next scan (after
 an evaluation the agent ran).
+
+A directory that is by day (an entry of ``archive_dirs`` ending with
+``params.archive_dir_by_day_suffix``) keeps the archives of each day in a subdirectory.  The index
+is then told from which day on archives are wanted (*since*: the agent gives the day its oldest
+project started, less one), and the earlier subdirectories are not listed at all.
 """
 import asyncio
 import logging
@@ -28,10 +33,16 @@ Key = tuple[str, Stamp]        # (path, stamp): the identity of an archive's con
 
 
 class ArchiveIndex:
-    def __init__(self, dirs=None, *, ttl: float = 5.0):
-        """*dirs*: the archive directories (``params.archive_dirs`` when ``None``)."""
+    def __init__(self, dirs=None, *, ttl: float = 5.0, since=None):
+        """*dirs*: the archive directories (``params.archive_dirs`` when ``None``).  *since*: a
+        function without argument giving the first day whose archives are wanted, as
+        ``params.archive_day`` names it, or ``None`` for every day (without the function:
+        every day); asked at each refresh, it only spares listings in the directories that are
+        by day."""
         self.dirs = list(dirs) if dirs is not None else None
         self.ttl = ttl
+        self.since = since
+        self._scanned_since: str | None = None       # the *since* of the last scan (None: every day)
         self._newest: dict[str, Key] = {}            # running lab name -> its newest archive
         self._summaries: dict[Key, ArchiveSummary] = {}
         self._raw: dict[Key, dict] = {}              # the archives read in full (the Evaluation tab)
@@ -44,8 +55,12 @@ class ArchiveIndex:
         """The archive directories scanned (those given, else ``params.archive_dirs``)."""
         return self.dirs if self.dirs is not None else list(params.archive_dirs)
 
-    def _fresh(self) -> bool:
-        return self._scanned_at is not None and time.monotonic() - self._scanned_at < self.ttl
+    def _fresh(self, since: str | None = None) -> bool:
+        """Whether the last scan is young enough and listed the days from *since* on (a scan
+        from a later day says nothing of the days before it)."""
+        if self._scanned_at is None or time.monotonic() - self._scanned_at >= self.ttl:
+            return False
+        return self._scanned_since is None or (since is not None and self._scanned_since <= since)
 
     def invalidate(self):
         self._scanned_at = None
@@ -58,8 +73,10 @@ class ArchiveIndex:
         summarise the newest archive of the projects of *rlns* (every one when ``None``) that
         has no summary yet (a fresh scan may hold archives summarised for nobody so far)."""
         async with self._lock:
-            if force or not self._fresh():
-                self._newest = await asyncio.to_thread(self._scan)
+            since = self.since() if self.since is not None else None
+            if force or not self._fresh(since):
+                self._newest = await asyncio.to_thread(self._scan, since)
+                self._scanned_since = since
                 keep = set(self._newest.values())
                 self._summaries = {k: s for k, s in self._summaries.items() if k in keep}
                 self._raw = {k: r for k, r in self._raw.items() if k in keep}
@@ -74,9 +91,10 @@ class ArchiveIndex:
                 self._summaries.update(summaries)
                 self._failed.update(failed)
 
-    def _scan(self) -> dict:
+    def _scan(self, since: str | None = None) -> dict:
         newest = {}
-        for rln, path in newest_by_running_lab_name(scan_archive_dirs(self.directories())).items():
+        paths = scan_archive_dirs(self.directories(), since=since)
+        for rln, path in newest_by_running_lab_name(paths).items():
             try:
                 st = os.stat(path)
             except OSError:

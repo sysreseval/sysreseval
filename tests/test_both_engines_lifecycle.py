@@ -48,6 +48,7 @@ for _name in (params.container_engine_kathara, params.container_engine_podman):
     if _missing := missing_on_this_host(_name):
         pytest.skip(f"the {_name} engine is not set up on this host: {_missing} is missing", allow_module_level=True)
 
+from SRE import archive_summary  # noqa: E402
 from SRE.archive_summary import read_archive  # noqa: E402
 from SRE.origin import recorded_engine  # noqa: E402
 from SRE.engine.podman_engine import PodmanEngine, qualified_image  # noqa: E402
@@ -124,13 +125,14 @@ def _start(projects, lab_path, *options):
 def _archives_of(running_lab_name) -> list:
     """The evaluation archives of a project, one per evaluation, the newest last.  An evaluation
     writes its archive in every directory of `params.archive_dirs` under the same name (a site
-    may have two, as the production tree does): the copy of the first directory is kept."""
+    may have two, as the production tree does): the copy of the first directory is kept.  A
+    directory with one subdirectory per day (an entry ending with `@@@day`) is read as the web
+    agent reads it: the days since the project started."""
     found = {}
-    for directory in params.archive_dirs:
-        if os.path.isdir(directory):
-            for path in Path(directory).iterdir():
-                if path.name.endswith(f'_{running_lab_name}.zst'):
-                    found.setdefault(path.name, path)
+    since = params.archive_day_of_name(running_lab_name)
+    for path in map(Path, archive_summary.scan_archive_dirs(params.archive_dirs, since=since)):
+        if path.name.endswith(f'_{running_lab_name}.zst'):
+            found.setdefault(path.name, path)
     return sorted(found.values(), key=lambda path: path.stat().st_mtime)
 
 

@@ -225,6 +225,13 @@ def _everything():
     return (sorted(_containers()), _units(), sorted(p.name for p in directory.iterdir()) if directory.is_dir() else [])
 
 
+def _archive_directories() -> list:
+    """The archive directories of the host that exist; one whose entry ends with `@@@day` has
+    its archives one level down, which the callers read with ``rglob``."""
+    directories = [params.split_archive_dir(entry)[0] for entry in params.archive_dirs]
+    return [d for d in directories if os.path.isdir(d)]
+
+
 def _run(running_lab_name, machine, command):
     """`sre exec` of a shell command: ``(exit status, stdout)``."""
     r = _sre('exec', running_lab_name, machine, 'sh', '-c', command)
@@ -682,7 +689,7 @@ class TestCommands:
         r = _sre('eval-all', '--no-display-grades')
         assert r.returncode == 0, r.stderr
         assert 'Traceback' not in r.stderr, r.stderr
-        archives = [p for d in params.archive_dirs if os.path.isdir(d) for p in Path(d).rglob(f'*{running_lab_name}*')]
+        archives = [p for d in _archive_directories() for p in Path(d).rglob(f'*{running_lab_name}*')]
         assert archives, f"no archive of the evaluation in {params.archive_dirs}:\n{r.stderr[-2000:]}"
 
 
@@ -1167,7 +1174,7 @@ class TestPrivilegedMachines:
             assert r.returncode == 0 and 'Traceback' not in r.stderr and 'cannot run' not in r.stderr, r.stderr[-3000:]
             time.sleep(1.1)     # an archive is named after the second of its evaluation
         for running_lab_name in (first, second):
-            archives = [p for d in params.archive_dirs if os.path.isdir(d) for p in Path(d).rglob(f'*{running_lab_name}*')]
+            archives = [p for d in _archive_directories() for p in Path(d).rglob(f'*{running_lab_name}*')]
             assert len(archives) >= 3, (running_lab_name, archives)
 
 

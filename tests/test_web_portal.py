@@ -14,6 +14,7 @@ aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the w
 pytest.importorskip('aiohttp_jinja2', reason="aiohttp_jinja2 is not installed: the web front-end needs it: run `make venv` (or pip install aiohttp jinja2 aiohttp-jinja2 ldap3 in the venv)")
 from aiohttp.test_utils import TestServer, TestClient  # noqa: E402
 
+from SRE import params
 from sreweb import identity as ident
 from sreweb.agent.app import Agent, TERMINAL_SUBPROTOCOL, DISPLAY_SUBPROTOCOL
 from sreweb.config import agent_config_from_dict, web_config_from_dict
@@ -89,7 +90,10 @@ def real_agent(directory, pub, mock_env, agent_over) -> Agent:
                                  sre_exe=str(exe), state_dir='')   # never: the sessions of the test host
     # the engines of the agent are those of its fake sre (MOCK_ENGINES; Kathara alone by default)
     agent = Agent(cfg, pub_dir=str(pub), projects_dir=str(pub / 'projects'), localedirs=[],
-                  hostname='pool1', extra_env=env, archive_dirs=[str(pub / 'archives')],
+                  hostname='pool1', extra_env=env,
+                  # by day when the fake sre is told so, as the agent of a host reads its params.py
+                  archive_dirs=[str(pub / 'archives') + (params.archive_dir_by_day_suffix
+                                                         if env.get('MOCK_ARCHIVES_BY_DAY') else '')],
                   engines=json.loads(env['MOCK_ENGINES']) if 'MOCK_ENGINES' in env else ['kathara'])
     # never the unit the test process may run in (a CI runner): a restart needs restart_command here
     agent.cgroup_file = str(directory / 'no-cgroup')
@@ -2060,6 +2064,77 @@ class TestArchives:
             assert any(l['login'] == 'bob' and l['status'] == '403' for l in files)
             assert any(l.get('archive') == '../../etc/passwd' and l['status'] == '404' for l in files)
             assert not any(l['path'].startswith('/api/archives') for l in lines if l['event'] == 'denied')
+        run(go())
+
+    def test_archive_files_of_a_directory_by_day(self, tmp_path):
+        """The hosts keep their archives with one subdirectory per day (an entry of archive_dirs
+        ending with `@@@day`): the collector takes them from the agent as before, and the
+        Archive file view finds each file in the directory of its day.  ``directory`` of web.toml
+        may be that entry as it is written in params.py."""
+        from test_web_accessdb import FakeServer, Down
+        from sreweb.portal.archives import COLUMNS
+        server = FakeServer(table_exists=True)
+        pub = tmp_path / 'pub'
+        entry = str(pub / 'archives') + params.archive_dir_by_day_suffix
+        over = {**PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': self.DB},
+                'archives': {'poll_interval': '1h', 'directory': entry}, 'limits': {'eval_interval': 0}}
+        full = ['id', *COLUMNS]
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(server.connect, (Down,)),
+                               mock_env={'MOCK_ARCHIVES_BY_DAY': '1'}) as h:
+                store = h.portal.archives
+                assert h.portal.archive_files is not None and h.portal.archive_files.files.root == str(pub / 'archives')
+                prof, bob = who('prof', 'Prof Essor', groups=TEACHERS), who('bob', 'Bob Test', group='INFO2')
+                resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'}, headers={**bob, **CSRF})
+                rln = [json.loads(l) for l in (await resp.text()).splitlines()][-1]['running_lab_name']
+
+                async def evaluated() -> Path:
+                    """One more evaluation of the project: its archive, the newest by its name."""
+                    assert (await h.client.post(f'/api/projects/a01/{rln}/eval', headers={**bob, **CSRF})).status == 200
+                    path = sorted((pub / 'archives').glob('*/*.zst'), key=lambda p: p.name)[-1]
+                    assert path.parent.name == params.archive_day_of_name(path.name)
+                    return path
+
+                first = await evaluated()
+                assert not list((pub / 'archives').glob('*.zst'))
+                # the collector: the cursors from the (empty) table, then the archive of the agent
+                server.select_names, server.select_rows = ['host', 'archive'], []
+                await store.tick()
+                assert store.sink.flush(5)
+                rows = [r for r in server.committed if len(r) == len(COLUMNS)]
+                assert len(rows) == 1 and rows[0][COLUMNS.index('archive')] == first.name
+                assert store.collector.cursors['a01'] == first.name
+                # the file of that row, in the directory of its day
+                server.select_names, server.select_rows = full, [(5, *rows[0])]
+                resp = await h.client.get('/api/archives/5/file', headers=prof)
+                view = await resp.json()
+                assert resp.status == 200 and (view['archive'], view['directory']) == (first.name, first.parent.name)
+                assert view['answers']['login'] == 'bob' and view['grades']['running_lab_name'] == rln
+                resp = await h.client.get('/api/archives/5/file/raw', headers=prof)
+                assert resp.status == 200 and await resp.read() == first.read_bytes()
+                # a later evaluation: one more row from the cursor, its file found as well
+                await asyncio.sleep(1.1)                       # another archive name (a name per second)
+                second = await evaluated()
+                assert second != first
+                server.select_names, server.select_rows = ['host', 'archive'], []
+                await store.tick()
+                assert store.sink.flush(5)
+                rows = [r for r in server.committed if len(r) == len(COLUMNS)]
+                assert [r[COLUMNS.index('archive')] for r in rows] == [first.name, second.name]
+                server.select_names, server.select_rows = full, [(6, *rows[1])]
+                view = await (await h.client.get('/api/archives/6/file', headers=prof)).json()
+                assert (view['archive'], view['directory']) == (second.name, second.parent.name)
+                # and the first archive of a day the portal has not seen yet (a day directory made
+                # after its last reading of the tree)
+                tomorrow = pub / 'archives' / '2099-12-31' / ('20991231120000' + second.name[14:])
+                tomorrow.parent.mkdir()
+                tomorrow.write_bytes(second.read_bytes())
+                server.select_rows = [(7, *rows[1][:COLUMNS.index('archive')], tomorrow.name,
+                                       *rows[1][COLUMNS.index('archive') + 1:])]
+                resp = await h.client.get('/api/archives/7/file', headers=prof)
+                view = await resp.json()
+                assert resp.status == 200 and (view['archive'], view['directory']) == (tomorrow.name, '2099-12-31')
         run(go())
 
     def test_collected_from_the_agent_and_queried(self, tmp_path):

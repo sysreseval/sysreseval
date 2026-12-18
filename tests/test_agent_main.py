@@ -208,3 +208,25 @@ def test_a_development_agent_keeps_its_state_in_its_own_directory(tmp_path, monk
     assert agent_main.main(['--config', f, '--pub-dir', str(pub)]) == 0
     assert no_agent[0][0].state_dir == (state if kept else str(pub / 'web-agent'))
     assert no_agent[0][1]['projects_dir'] == str(pub / 'projects')
+
+
+@pytest.mark.parametrize('entries, given', [
+    (['/var/lib/sre/archives'], ['{pub}/archives']),
+    (['/var/lib/sre/archives@@@day'], ['{pub}/archives@@@day']),
+    (['/var/lib/sre/archives@@@day/'], ['{pub}/archives@@@day']),
+    (['/var/lib/sre/archives@@@day', '/net/site/archives@@@day', '/net/site/flat'],
+     ['{pub}/archives@@@day', '/net/site/archives@@@day', '/net/site/flat']),
+    (['/var/lib/sre/archives', '/var/lib/sre/more'], ['{pub}/archives']),
+    (['/var/lib/sre/archives', '/var/lib/sre/archives@@@day'], ['{pub}/archives', '{pub}/archives@@@day']),
+], ids=['plain', 'by day', 'by day with a slash', 'a site directory elsewhere', 'two of the host', 'both forms'])
+def test_a_development_agent_reads_the_archives_of_its_own_directory(tmp_path, monkeypatch, no_agent, entries, given):
+    """With --pub-dir an archive directory of the host's sre is the one of the sre the agent is
+    given, by day when the entry is (the suffix of params.py kept); a directory elsewhere stays."""
+    monkeypatch.setattr(params, 'sre_pub_dir', '/var/lib/sre')
+    monkeypatch.setattr(params, 'agent_state_dir', '/var/lib/sre-agent')
+    monkeypatch.setattr(params, 'archive_dirs', entries)
+    monkeypatch.setattr(agent_main, 'state_directory', lambda configured, log: pytest.fail("the directory of the host"))
+    f = _config(tmp_path, f'token = "{TOKEN}"\nlisten = "127.0.0.1:8451"\n')
+    pub = tmp_path / 'pub'
+    assert agent_main.main(['--config', f, '--pub-dir', str(pub)]) == 0
+    assert no_agent[0][1]['archive_dirs'] == [d.format(pub=pub) for d in given]

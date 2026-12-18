@@ -721,6 +721,35 @@ class TestEval:
         last, = saved()
         assert last != earlier
 
+    def test_archives_by_day(self, pub, project):
+        """MOCK_ARCHIVES_BY_DAY: the archive directory has one subdirectory per day, as an entry
+        of archive_dirs ending with `@@@day` gives the real one; the recordings go there too."""
+        env = {'MOCK_ARCHIVES_BY_DAY': '1', params.sre_origin_env_variable: params.origin_web}
+        days = {params.archive_day(datetime.datetime.now())}
+        assert run_mock(pub, 'eval', '--auto-eval', project, extra_env=env).returncode == 0
+        days.add(params.archive_day(datetime.datetime.now()))      # a run across midnight
+        day, = (p for p in (pub / 'archives').iterdir())
+        assert day.is_dir() and day.name in days
+        first, = day.iterdir()
+        assert params.archive_day_of_name(first.name) == day.name
+        assert read_archive(str(first))['answers'][params.auto_eval_count_keyword] == 1
+        # the archives of before are counted in the day directories too
+        earlier = day.with_name('2020-01-01')
+        earlier.mkdir()
+        first.rename(earlier / ('20200101000000' + first.name[14:]))
+        assert run_mock(pub, 'eval', '--auto-eval', project, extra_env=env).returncode == 0
+        second, = day.iterdir()
+        assert read_archive(str(second))['answers'][params.auto_eval_count_keyword] == 2
+        records = project_dir(pub, project) / params.private_dir_name / 'records'
+        records.mkdir()
+        (records / 'm1_20261217090000.cast').write_text('{"version": 2}\n')
+        assert run_mock(pub, 'eval', '--save-records', 'now', project, extra_env=env).returncode == 0
+        assert not list((pub / 'archives').glob('*__records.tar.gz'))
+        assert len(list((pub / 'archives').glob('*/*__records.tar.gz'))) == 1
+        # without the variable: the directory itself, as before
+        assert run_mock(pub, 'eval', project).returncode == 0
+        assert len([p for p in (pub / 'archives').iterdir() if p.is_file()]) == 1
+
     def test_no_mark_prints_letters_in_user_mode(self, pub, project):
         """MOCK_NO_MARK (the lab's no_mark_on_self_grade): letters and no mark for
         `--user eval --auto-eval`, numbers for a privileged eval and in every archive."""

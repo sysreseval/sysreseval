@@ -2762,7 +2762,9 @@ class Grade0:
             except Exception as e:
                 log_error(f"can't read {exam_path}: {e}")
         for d1 in self.archive_dirs:
-            d = Path(d1).expanduser().resolve()
+            # an entry ending with params.archive_dir_by_day_suffix: one subdirectory per day
+            directory, by_day = params.split_archive_dir(d1)
+            d = Path(directory).expanduser().resolve()
             try:
                 if not d.exists():
                     try:
@@ -2774,6 +2776,14 @@ class Grade0:
                     permissions = os.stat(d).st_mode
                     if permissions != 0o700:
                         os.chmod(d, 0o700)
+                if by_day:
+                    # the day of `now`, which the name of the archive starts with: a reader finds
+                    # an archive in the directory of the day of its name
+                    d = d / params.archive_day(now)
+                    try:
+                        os.mkdir(d, 0o700)
+                    except FileExistsError:
+                        pass  # the day already has an archive
                 filename = d / params.get_archive_name(self.net_scheme.running_lab_name, now)
                 self.save_tests_on_file(str(filename))
             except Exception as e:

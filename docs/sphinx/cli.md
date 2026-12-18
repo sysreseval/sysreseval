@@ -157,7 +157,7 @@ Evaluates a running lab. The atomic lock file `.private/eval_in_progress` preven
 
 In exam mode `--user` is refused, but for the self-evaluations a lab allows while the exam runs (`max_self_grades_in_exam`, see [Self-evaluations during an exam](exam.md#self-evaluations-during-an-exam)). The result JSON then has the key `exam_self_evals`, `{"max": 3, "used": 1, "left": 2}`; once none is left the answer is `{"grades": null, "delay_before_self_grade": 0, "exam_self_evals": {…}}`, with exit status 0, and nothing is run.
 
-`--save-records` then saves the recordings of the terminals of the project (`.private/records/`) in the archive directories, as `sre eval-exam` (`if-due`: when the last save is older than the `save_record_interval_during_exams` of the lab) and `sre end-exam` (`now`) do, even when the evaluation failed. A lab whose interval is `0` saves nothing. It is what the web agent adds to the evaluations of an exam whose terminals are recorded; a student cannot ask for it (refused with `--user`, the web agent's calls excepted).
+`--save-records` then saves the recordings of the terminals of the project (`.private/records/`) in the archive directories (in the subdirectory of the day for [a directory that has one per day](installation.md#4-sharing-evaluation-archives-for-sre-watch)), as `sre eval-exam` (`if-due`: when the last save is older than the `save_record_interval_during_exams` of the lab) and `sre end-exam` (`now`) do, even when the evaluation failed. A lab whose interval is `0` saves nothing. It is what the web agent adds to the evaluations of an exam whose terminals are recorded; a student cannot ask for it (refused with `--user`, the web agent's calls excepted).
 
 ### `sre state <running_lab> <state_name>`
 
@@ -427,7 +427,7 @@ Removes `exam.json` and wipes all running projects.
 
 ### `sre save-records -d <dir> [--only-last-record]`
 
-Archives the `records/` directories of running projects as `.tar.gz` files in `<dir>`. `--only-last-record` deletes prior archives for the same project so only the latest remains.
+Archives the `records/` directories of running projects as `.tar.gz` files in `<dir>`. `--only-last-record` deletes prior archives for the same project so only the latest remains. `<dir>` is the directory as it is named: the suffix `@@@day` of an `archive_dirs` entry means nothing here.
 
 ---
 

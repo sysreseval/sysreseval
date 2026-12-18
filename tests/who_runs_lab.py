@@ -394,8 +394,11 @@ def _the_recordings_saved(trace: Trace, running_lab_name: str):
     web = {params.sre_origin_env_variable: params.origin_web}
 
     def saved() -> set:
-        return {path for directory in params.archive_dirs
-                for path in Path(directory).glob(f'*__{running_lab_name}__records.tar.gz')}
+        found = set()
+        for entry in params.archive_dirs:
+            directory, by_day = params.split_archive_dir(entry)       # by day: one level down
+            found.update(Path(directory).glob(('*/' if by_day else '') + f'*__{running_lab_name}__records.tar.gz'))
+        return found
 
     try:
         r = _sre_user('eval', '--save-records', 'now', running_lab_name)

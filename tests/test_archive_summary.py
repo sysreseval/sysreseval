@@ -1,5 +1,6 @@
 """Tests of SRE.archive_summary: the pure reader of the evaluation archives (Watch page, sre watch)."""
 import json
+import os
 from datetime import datetime, timedelta
 
 import msgpack
@@ -127,6 +128,95 @@ class TestScan:
         assert newest == {RLN: str(tmp_path / names[1]), other: str(tmp_path / names[2])}
         assert A.newest_by_running_lab_name(paths, only={other}) == {other: str(tmp_path / names[2])}
         assert A.newest_by_running_lab_name([]) == {}
+
+    def by_day_tree(self, tmp_path):
+        """A directory that is by day: two archives left flat from before, three days of archives,
+        and what is no day of it.  ``(entry of archive_dirs, {name: its place under the directory})``."""
+        base = tmp_path / 'archives'
+        other = '20261025090000@@@sre@dhcp.py@@@bob'
+        places = {f'20261020100000_{RLN}.zst': '', f'20261021100000_{other}.zst': '',
+                  f'20261025100102_{RLN}.zst': '2026-10-25', f'20261025090100_{other}.zst': '2026-10-25',
+                  f'20261026080000_{RLN}.zst': '2026-10-26', f'20261027235959_{other}.zst': '2026-10-27'}
+        for name, place in places.items():
+            (base / place).mkdir(parents=True, exist_ok=True)
+            (base / place / name).write_bytes(b'')
+        for junk in ('2026-10-25/notes.txt', '2026-10-26/junk.zst', 'keep.zst'):
+            (base / junk).write_bytes(b'')
+        # none of these is the directory of a day: not listed, whatever they hold
+        for place in ('before', '2026-10', '2026-10-25/2026-10-25', '2026-10-28x', 'x2026-10-28'):
+            (base / place).mkdir(parents=True)
+            (base / place / f'20261028100000_{RLN}.zst').write_bytes(b'')
+        (base / '2026-10-29').write_bytes(b'')                    # a file named like a day
+        elsewhere = tmp_path / 'elsewhere'
+        elsewhere.mkdir()
+        (elsewhere / f'20261030100000_{RLN}.zst').write_bytes(b'')
+        os.symlink(elsewhere, base / '2026-10-30')                # a link named like a day is not followed
+        return str(base) + params.archive_dir_by_day_suffix, places
+
+    @staticmethod
+    def found(paths, base) -> dict:
+        """``{name: place}`` of the paths of a scan, as ``by_day_tree`` gives them."""
+        places = {}
+        for path in paths:
+            place = os.path.relpath(os.path.dirname(path), base)
+            places[os.path.basename(path)] = '' if place == '.' else place
+        return places
+
+    def test_a_directory_by_day(self, tmp_path):
+        """One subdirectory per day, the archives of before still flat in the directory: all of
+        them, and nothing of what is no day."""
+        entry, places = self.by_day_tree(tmp_path)
+        base = params.split_archive_dir(entry)[0]
+        paths = A.scan_archive_dirs([entry])
+        assert len(paths) == len(places) and self.found(paths, base) == places
+        newest = A.newest_by_running_lab_name(paths)
+        assert os.path.relpath(newest[RLN], base) == f'2026-10-26/20261026080000_{RLN}.zst'
+        # the same directory without the suffix is a plain one: what is directly in it, no more
+        assert self.found(A.scan_archive_dirs([base]), base) == {n: p for n, p in places.items() if p == ''}
+        assert A.day_directories(base) == [f'{base}/2026-10-25', f'{base}/2026-10-26', f'{base}/2026-10-27']
+        assert A.day_directories(base, '2026-10-26') == [f'{base}/2026-10-26', f'{base}/2026-10-27']
+        assert A.day_directories(base, '2026-10-28') == [] and A.day_directories(str(tmp_path / 'missing')) == []
+
+    @pytest.mark.parametrize('since, days', [
+        (None, ['2026-10-25', '2026-10-26', '2026-10-27']), ('2026-10-01', ['2026-10-25', '2026-10-26', '2026-10-27']),
+        ('2026-10-25', ['2026-10-25', '2026-10-26', '2026-10-27']), ('2026-10-26', ['2026-10-26', '2026-10-27']),
+        ('2026-10-27', ['2026-10-27']), ('2026-10-28', []), ('2027-01-01', []),
+    ])
+    def test_the_days_before_are_not_listed(self, tmp_path, monkeypatch, since, days):
+        """*since*: the earlier days are not even opened; the archives left flat in the directory
+        are listed all the same, they are in no day."""
+        entry, places = self.by_day_tree(tmp_path)
+        base = params.split_archive_dir(entry)[0]
+        listed, scandir = [], os.scandir
+        monkeypatch.setattr(A.os, 'scandir', lambda d: (listed.append(os.path.relpath(d, base)), scandir(d))[1])
+        paths = A.scan_archive_dirs([entry], since=since)
+        assert listed == ['.'] + days
+        assert self.found(paths, base) == {n: p for n, p in places.items() if p == '' or p in days}
+
+    def test_since_leaves_a_plain_directory_whole(self, tmp_path):
+        """A plain entry beside one that is by day: *since* is about the day directories only."""
+        entry, places = self.by_day_tree(tmp_path)
+        plain = tmp_path / 'plain'
+        plain.mkdir()
+        old = f'20200101000000_{RLN}.zst'
+        (plain / old).write_bytes(b'')
+        (plain / '2026-10-27').mkdir()                      # a plain directory has no day
+        (plain / '2026-10-27' / f'20261027000000_{RLN}.zst').write_bytes(b'')
+        paths = A.scan_archive_dirs([str(plain), entry, str(tmp_path / 'missing') + params.archive_dir_by_day_suffix],
+                                    since='2026-10-27')
+        assert sorted(os.path.basename(p) for p in paths) == sorted(
+            [old] + [n for n, p in places.items() if p in ('', '2026-10-27')])
+
+    def test_the_collector_walks_a_directory_by_day(self, tmp_path):
+        """``archives_after`` with the day of its cursor as *since* gives what the whole scan
+        gives: an archive named after the cursor is in the directory of that day or a later one."""
+        entry, places = self.by_day_tree(tmp_path)
+        names = sorted(places)
+        for after in [''] + names + ['20261026', '20261025235959', '20261231000000']:
+            whole = A.archives_after(A.scan_archive_dirs([entry]), after)
+            spared = A.archives_after(A.scan_archive_dirs([entry], since=params.archive_day_of_name(after)), after)
+            assert spared == whole, after
+            assert [os.path.basename(p) for p in whole[0]] == [n for n in names if n > after]
 
     @pytest.mark.parametrize('errors, expected', [
         ([], (0, 0)), ([('WARNING', 'a'), ('WARNING', 'b')], (0, 2)), (['x', ('ERROR', 'y')], (2, 0)), (None, (0, 0)),

@@ -456,14 +456,90 @@ class TestArchiveDirCreation:
         archives_dir = Path(params.archive_dirs[0])
         assert stat.S_IMODE(archives_dir.stat().st_mode) == 0o700
 
-    def test_missing_parent_is_an_error(self, started_lab, tmp_path, monkeypatch, capsys):
+    @pytest.mark.parametrize('suffix', ['', params.archive_dir_by_day_suffix])
+    def test_missing_parent_is_an_error(self, started_lab, tmp_path, monkeypatch, capsys, suffix):
         """Only the archive directory itself is created: a wrong or unmounted path is reported,
         not silently created (its parents would get a mode that depends on the umask)."""
-        monkeypatch.setattr(params, 'archive_dirs', [str(tmp_path / 'missing' / 'archives')])
+        monkeypatch.setattr(params, 'archive_dirs', [str(tmp_path / 'missing' / 'archives') + suffix])
         with patch.object(Grade0, 'run_tests_on_machine', side_effect=_fake_run_tests_on_machine):
             do_eval(running_lab_name=started_lab, print_result=False)
         assert not (tmp_path / 'missing').exists()
         assert "can't save archive" in capsys.readouterr().err
+
+
+class TestArchiveDirByDay:
+    """An entry of archive_dirs ending with `@@@day`: one subdirectory per day."""
+
+    @staticmethod
+    def evaluated(rln):
+        with patch.object(Grade0, 'run_tests_on_machine', side_effect=_fake_run_tests_on_machine):
+            do_eval(running_lab_name=rln, print_result=False)
+
+    def test_the_archive_is_in_the_directory_of_its_day(self, started_lab, tmp_path, monkeypatch, capsys):
+        """The archive goes to the directory of the day its name starts with, both made private;
+        an entry without the suffix, beside it, gets the same file as before."""
+        by_day, plain = tmp_path / 'by-day', tmp_path / 'plain'
+        monkeypatch.setattr(params, 'archive_dirs', [str(by_day) + params.archive_dir_by_day_suffix, str(plain)])
+        self.evaluated(started_lab)
+        day, = by_day.iterdir()
+        archive, = day.iterdir()
+        assert day.is_dir() and day.name == params.archive_day_of_name(archive.name)
+        assert archive.name == params.get_archive_name(started_lab, params.get_date_from_archive_name(archive.name))
+        assert stat.S_IMODE(by_day.stat().st_mode) == 0o700 and stat.S_IMODE(day.stat().st_mode) == 0o700
+        assert [p.name for p in plain.iterdir()] == [archive.name]
+        assert (plain / archive.name).read_bytes() == archive.read_bytes()
+        assert _read_archive(archive)[params.running_lab_name_keyword] == started_lab
+        assert "can't save archive" not in capsys.readouterr().err
+
+    def test_a_day_that_has_its_directory(self, started_lab, tmp_path, monkeypatch, capsys):
+        """The second evaluation of a day, or two at once (`sre eval-all`): the directory of the
+        day is there, the archive is written in it and what it holds is left."""
+        from datetime import datetime, timedelta
+        by_day = tmp_path / 'by-day'
+        monkeypatch.setattr(params, 'archive_dirs', [str(by_day) + params.archive_dir_by_day_suffix])
+        by_day.mkdir(mode=0o700)
+        now = datetime.now()
+        for date in (now, now + timedelta(minutes=5)):          # a run across midnight
+            (by_day / params.archive_day(date)).mkdir(exist_ok=True)
+            (by_day / params.archive_day(date) / 'earlier.zst').write_bytes(b'kept')
+        self.evaluated(started_lab)
+        archive, = by_day.glob(f'*/*_{started_lab}.zst')
+        assert archive.parent.name == params.archive_day_of_name(archive.name)
+        assert (archive.parent / 'earlier.zst').read_bytes() == b'kept'
+        assert list(by_day.glob('*.zst')) == [] and "can't save archive" not in capsys.readouterr().err
+
+    def test_a_day_directory_that_cannot_be_used(self, started_lab, tmp_path, monkeypatch, capsys):
+        """Something that is no directory under the name of the day: said with the directory
+        of the day, and the other entries still get their archive."""
+        from datetime import datetime, timedelta
+        by_day, plain = tmp_path / 'by-day', tmp_path / 'plain'
+        monkeypatch.setattr(params, 'archive_dirs', [str(by_day) + params.archive_dir_by_day_suffix, str(plain)])
+        by_day.mkdir(mode=0o700)
+        now = datetime.now()
+        days = {params.archive_day(date) for date in (now, now + timedelta(minutes=5))}
+        for day in days:
+            (by_day / day).write_text('a file')
+        self.evaluated(started_lab)
+        err = capsys.readouterr().err
+        assert any(f"can't save archive to {by_day.resolve() / day}" in err for day in days)
+        assert len(list(plain.iterdir())) == 1 and sorted(p.name for p in by_day.iterdir()) == sorted(days)
+
+    def test_the_directories_of_a_lab(self, started_lab, tmp_path, monkeypatch):
+        """`archive_dirs` of the lab file follows the same rule."""
+        import SRE.command.eval as eval_cmd
+        own = tmp_path / 'of-the-lab'
+        real = eval_cmd.set_all_variables_for_action
+
+        def with_its_directory(**kwargs):
+            module, net_scheme = real(**kwargs)
+            monkeypatch.setattr(module, 'archive_dirs', [str(own) + params.archive_dir_by_day_suffix], raising=False)
+            return module, net_scheme
+        monkeypatch.setattr(eval_cmd, 'set_all_variables_for_action', with_its_directory)
+        self.evaluated(started_lab)
+        flat, = Path(params.archive_dirs[0]).iterdir()             # the one of params.py, as before
+        archive, = own.glob('*/*.zst')
+        assert flat.is_file() and archive.name == flat.name
+        assert archive.parent.name == params.archive_day_of_name(archive.name)
 
 
 class TestStop:

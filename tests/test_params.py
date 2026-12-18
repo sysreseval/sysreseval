@@ -176,6 +176,54 @@ class TestArchiveName:
         assert params.get_date_from_archive_name('20261399000000_x@@@lab@@@u.zst') is None
 
 
+class TestArchiveDirByDay:
+    """An entry of archive_dirs ending with `@@@day`: a directory with one subdirectory per day."""
+
+    @pytest.mark.parametrize('entry, expected', [
+        ('/var/lib/sre/archives', ('/var/lib/sre/archives', False)),
+        ('/var/lib/sre/archives@@@day', ('/var/lib/sre/archives', True)),
+        ('/var/lib/sre/archives@@@day/', ('/var/lib/sre/archives', True)),
+        ('~/archives@@@day', ('~/archives', True)),
+        ('/srv/a@@@day/archives', ('/srv/a@@@day/archives', False)),        # not at the end
+        ('/srv/archives@@@days', ('/srv/archives@@@days', False)),
+        ('/srv/archives@@@DAY', ('/srv/archives@@@DAY', False)),
+        ('/srv/archives/', ('/srv/archives/', False)),                      # a plain entry as it is written
+        ('@@@day', ('@@@day', False)),                                      # it names no directory
+        ('/', ('/', False)),
+    ])
+    def test_split(self, entry, expected):
+        assert params.split_archive_dir(entry) == expected
+        assert params.split_archive_dir(Path(entry))[1] is expected[1]
+
+    def test_the_directory_of_an_evaluation(self):
+        """The day is the one the name of the archive starts with: both come from the same date."""
+        date = datetime(2026, 12, 30, 23, 59, 59)
+        assert params.archive_day(date) == '2026-12-30' and params.archive_day(date.date()) == '2026-12-30'
+        assert params.archive_write_dir('/srv/archives@@@day', date) == '/srv/archives/2026-12-30'
+        assert params.archive_write_dir('/srv/archives', date) == '/srv/archives'
+        name = params.get_archive_name('20261229100000@@@sre@dhcp.py@@@alice', date)
+        assert params.archive_day_of_name(name) == params.archive_day(date)
+        assert re.fullmatch(params.archive_day_match_pattern, params.archive_day(date))
+        assert params.archive_day(datetime(2027, 1, 2)) == '2027-01-02'      # two digits, in every locale
+
+    @pytest.mark.parametrize('name, day', [
+        ('20261230235959_20261229100000@@@sre@dhcp.py@@@alice.zst', '2026-12-30'),
+        ('20261229100000@@@sre@dhcp.py@@@alice', '2026-12-29'),             # a running lab name
+        ('20261230235959', '2026-12-30'), ('20261230', '2026-12-30'),
+        ('', None), (None, None), ('2026123', None), ('notes.txt', None), ('2026-12-30', None),
+        ('２０２６１２３０', None),                                           # digits, but not these
+    ])
+    def test_the_day_of_a_name(self, name, day):
+        assert params.archive_day_of_name(name) == day
+
+    def test_the_days_sort_as_the_dates(self):
+        """A reader compares the names of the day directories: their order is the one of the dates."""
+        dates = [datetime(2026, 1, 9), datetime(2026, 1, 10), datetime(2026, 9, 30), datetime(2026, 10, 1),
+                 datetime(2026, 12, 31), datetime(2027, 1, 1)]
+        days = [params.archive_day(d) for d in dates]
+        assert days == sorted(days) and len(set(days)) == len(days)
+
+
 class TestSelfGradeTimestampFile:
     """The cooldown file of the self-evaluations: per lab and owner (what `sre eval` uses), the
     old per-lab file without a username."""

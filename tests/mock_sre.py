@@ -73,6 +73,10 @@ Environment variables (all optional but the first):
                       (real archives: zstandard + msgpack, the keys of Grade0.save_tests_on_file,
                       `tests` keyed by tuples); a `--user eval --auto-eval` also appends one line
                       to .private/auto_eval.log like sre (the self-evaluation count of the agent)
+  MOCK_ARCHIVES_BY_DAY
+                      when set, the archive directory is by day (the entry of archive_dirs ends
+                      with params.archive_dir_by_day_suffix): `eval` writes its archive, and the
+                      recordings of `--save-records`, in the subdirectory of the day
   MOCK_EVAL_INTERVAL  seconds (int): the `eval_interval_without_exam_mode` of the info.json `start`
                       writes (default 0: no periodic evaluation by the agent)
   MOCK_MAX_SELF_GRADES_IN_EXAM
@@ -146,7 +150,7 @@ if __name__ == '__main__':
 import msgpack  # noqa: E402
 import zstandard as zstd  # noqa: E402
 
-from SRE import access, link_states, params  # noqa: E402
+from SRE import access, archive_summary, link_states, params  # noqa: E402
 from SRE.answers import load_answers  # noqa: E402
 from SRE.origin import project_origin, write_origin  # noqa: E402
 from SRE.engine.choice import EngineChoiceError, choose_engine  # noqa: E402
@@ -172,6 +176,7 @@ ENV_FLAVOR_PRESETS = 'MOCK_FLAVOR_PRESETS'
 ENV_START_DELAY = 'MOCK_START_DELAY'
 ENV_EVAL_DELAY = 'MOCK_EVAL_DELAY'
 ENV_EVAL_ERRORS = 'MOCK_EVAL_ERRORS'
+ENV_ARCHIVES_BY_DAY = 'MOCK_ARCHIVES_BY_DAY'
 ENV_EVAL_INTERVAL = 'MOCK_EVAL_INTERVAL'
 ENV_MAX_SELF_GRADES_IN_EXAM = 'MOCK_MAX_SELF_GRADES_IN_EXAM'
 ENV_COOLDOWN = 'MOCK_COOLDOWN'
@@ -817,12 +822,13 @@ class Mock:
         """The archive of an evaluation, as ``Grade0.save_tests_on_file()`` writes it (zstandard +
         msgpack, same keys): the answers of the project with the metadata ``sre eval`` adds, the
         errors of MOCK_EVAL_ERRORS, the grade list, the same totals for both scopes."""
-        archive_dir = Path(params.archive_dirs[0])
+        # the directory of the day of `now` when the entry is by day, as Grade0.save_tests() does
+        archive_dir = Path(params.archive_write_dir(params.archive_dirs[0], now))
         archive_dir.mkdir(parents=True, exist_ok=True)
         answers = dict(load_answers(params.answers_filename(running_lab_name)))
         answers.setdefault(params.login_keyword, params.get_username_from_running_lab_name(running_lab_name))
         answers.setdefault(params.hostname_keyword, socket.gethostname())
-        previous = [p for p in archive_dir.iterdir()
+        previous = [p for p in map(Path, archive_summary.scan_archive_dirs(params.archive_dirs[:1]))
                     if (m := re.fullmatch(params.archive_name_match_pattern, p.name)) and m.group(2) == running_lab_name]
         answers[params.auto_eval_count_keyword] = len(previous) + 1 if auto_eval and self.user_mode else len(previous)
         errors = [tuple(e) if isinstance(e, list) else e for e in json.loads(self.env.get(ENV_EVAL_ERRORS) or '[]')]
@@ -1393,7 +1399,8 @@ def run(argv: list, env: dict):
     params.sre_pub_dir = pub_dir
     params.sre_projects_dir = f"{pub_dir}/projects"
     params.self_grade_timestamp_dir = f"{pub_dir}/last_self_grades"
-    params.archive_dirs = [f"{pub_dir}/archives"]
+    params.archive_dirs = [f"{pub_dir}/archives" + (params.archive_dir_by_day_suffix
+                                                    if env.get(ENV_ARCHIVES_BY_DAY) else '')]
     params.sre_user_public_dir = f"{pub_dir}/home"
     params.save_tmp_dir = f"{pub_dir}/tmp"
     try:

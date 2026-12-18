@@ -21,6 +21,16 @@ def _is_under(path: str, base: str) -> bool:
     return path == base or path.startswith(base.rstrip('/') + '/')
 
 
+def archive_dir_under(entry: str, pub_dir: str) -> str:
+    """An entry of ``params.archive_dirs`` for an agent given its own public directory: the
+    archives of that sre are under its directory too (a site directory elsewhere stays), and an
+    entry that is by day stays by day."""
+    directory, by_day = params.split_archive_dir(entry)
+    if not directory.startswith(params.sre_pub_dir):
+        return entry
+    return os.path.join(pub_dir, 'archives') + (params.archive_dir_by_day_suffix if by_day else '')
+
+
 def state_directory(configured: str, log) -> str:
     """The state directory of the agent of the host (``''``: none can be used, no state is
     kept), with the state files an agent of before left in the directory of the account taken
@@ -95,8 +105,7 @@ def main(argv=None) -> int:
                 or _is_under(cfg.state_dir, params.agent_state_dir):
             cfg.state_dir = os.path.join(pub_dir, params.agent_former_state_dir_name)
         # the archives of that sre are under its SRE_PUB_DIR too (a site directory elsewhere stays)
-        archive_dirs = list(dict.fromkeys(os.path.join(pub_dir, 'archives') if d.startswith(params.sre_pub_dir) else d
-                                          for d in params.archive_dirs))
+        archive_dirs = list(dict.fromkeys(archive_dir_under(d, pub_dir) for d in params.archive_dirs))
         agent = Agent(cfg, pub_dir=pub_dir, projects_dir=os.path.join(pub_dir, 'projects'),
                       extra_env={'SRE_PUB_DIR': pub_dir}, archive_dirs=archive_dirs)
     else:

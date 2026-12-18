@@ -325,6 +325,8 @@ The course of a lab and its question texts may hold the plain-text markers of `S
 
 Every evaluation writes a `zstandard`-compressed `msgpack` file with a `.zst` extension to `params.archive_dirs` (default `['/var/lib/sre/archives']`; labs may extend the list via a module-level `archive_dirs` attribute).
 
+An entry that ends with `@@@day` (`params.archive_dir_by_day_suffix`) names a directory with one subdirectory per day: the file is then `<directory>/<YYYY-MM-DD>/<name>`, the day and the name coming from the same instant, so an archive is always in the directory of the day its name starts with (`params.split_archive_dir()`, `archive_write_dir()`, `archive_day_of_name()`). `Grade0.save_tests()` makes the directory of the day (0700) when it is missing. The readers by path go through `archive_summary.scan_archive_dirs(dirs, since=None)`: the archives directly in the directory (those of before it was by day) and those of its day subdirectories, the days before *since* not being listed. See [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch).
+
 Filename: `{eval_date}_{running_lab_name}.zst` — `eval_date` is `YYYYmmddHHMMSS`, `running_lab_name` is `{timestamp}@@@{lab_name}@@@{username}`. The leading timestamp sorts chronologically with `ls`.
 
 ```

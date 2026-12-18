@@ -591,6 +591,15 @@ it, *The archive files* below: nothing of a file is ever written to the table). 
 the full name an archive lacks (the projects of the Qt GUI) are completed from the directory
 when the portal reads one (`attr_group`, `ldap_roles` / `ldap_groups`), as on the Watch page.
 
+**A host that keeps its archives by day** (an `archive_dirs` entry ending with `@@@day`:
+[One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch)) is read the same way, and
+its agent lists less. An archive is in the directory of the day its name starts with, so for
+the Watch page the agent lists the days since the day before its oldest running project
+started (today alone on a host without project), and for the collector the day of the last
+archive taken and the later ones; the first collection of a host lists every day once. The
+archives left directly in the directory, from before it was by day, are still listed each time:
+move them into their days, or elsewhere, if there are many. Nothing is to be set on the portal.
+
 The **reports** an instructor downloads from the page (the spreadsheet of `sre sheet`, the PDF
 reports of `sre outline` or their summary spreadsheet alone: *Instructors* below) are built from
 these rows, not from the archive
@@ -705,7 +714,10 @@ directory = "/srv/sre-archives"
 - **What the directory is.** Any directory of the portal host where the `*.zst` files of the
   pool end up: a mount of the shared directory the hosts write them to (an `archive_dirs` entry
   of `params.py`: [Installation](installation.md#4-sharing-evaluation-archives-for-sre-watch)), or a copy made by a job of the
-  site. The Archives page itself still needs `[access_log.database]`: the rows come from the
+  site. The hosts may write that directory with one subdirectory per day (`@@@day`): `directory`
+  is the directory itself (an entry copied from `params.py` with its suffix is accepted, the
+  suffix dropped), and a file is found in the directory of its day like anywhere else. The
+  Archives page itself still needs `[access_log.database]`: the rows come from the
   table, the directory only adds their files. The portal needs `python3-zstandard` and
   `python3-msgpack` to read them (suggested by `sysreseval-web`; already in the venv of a
   checkout) and refuses to start without them when `directory` is set.
@@ -728,7 +740,8 @@ directory = "/srv/sre-archives"
   tree over and over: a file asked meanwhile and not found is answered *not found so far* with
   the delay, never *not there*, and the dialog has a **Retry** button.
 - **The rights.** The portal reads the files as `sre-web`. The evaluations write them mode 0600
-  in a directory they keep at 0700, both owned by `sre`: as they are, `sre-web` reads nothing.
+  in a directory they keep at 0700 (the directories of the days are made 0700 too), all owned by
+  `sre`: as they are, `sre-web` reads nothing.
   The usual grants are an NFS export of the directory to the portal host, read-only, with
   `all_squash,anonuid=<uid of sre>,anongid=<gid of sre>` (every access from that host is then
   made as `sre`), or a job that copies the files and gives the copies to `sre-web`. A POSIX ACL
@@ -770,6 +783,9 @@ not follow by itself; **`sre re-eval --update-web`** makes it follow:
 # as root, on the pool host whose /var/lib/sre/archives holds the archives
 sudo sre re-eval -s /opt/sre/lab/s3/r306/dns1.py -p corrected -d /root/regraded \
                  --update-web /var/lib/sre/archives/*@@@s3@r306@dns1.py@@@*
+# the same in a directory with one subdirectory per day: every day, or one
+#                --update-web /var/lib/sre/archives/*/*@@@s3@r306@dns1.py@@@*
+#                --update-web /var/lib/sre/archives/2026-12-30/*@@@s3@r306@dns1.py@@@*
 ```
 
 The command writes the re-graded archives as usual (`-p`, `-d`) and, for each of them, queues the
@@ -1354,7 +1370,8 @@ the web site as with the Qt GUI. The files are the same ones: while the exam run
 writes each terminal of an exam project into `.private/records/<device>_<YYYYmmddHHMMSS>.cast` of
 the project, and the evaluations of the exam save that directory as
 `<YYYYmmddHHMMSS>__<running_lab_name>__records.tar.gz` beside the archives of the evaluations
-(`/var/lib/sre/archives` and the `archive_dirs` of the lab), **on the host that ran the project**;
+(`/var/lib/sre/archives` and the `archive_dirs` of the lab; in the subdirectory of the day for a
+directory that has one per day), **on the host that ran the project**;
 only the last file of a project is kept. A recording is read again with `asciinema play
 <file>.cast`; the pages of the site do not show them.
 

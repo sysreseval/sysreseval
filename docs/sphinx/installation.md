@@ -314,6 +314,25 @@ Edit the `MACHINES`, `BASE_DIR`, and `EXPORTS_FILE` constants at the top of the 
 
 **Read-only cross-mount for the instructor.** In addition to either of the above, you can re-export the shared directory read-only to the instructor's workstation. The instructor can then run `sre watch` from their own machine without logging into the server.
 
+#### One subdirectory per day
+
+Nothing ever leaves an archive directory: it gets one file per evaluation (those the students ask for, the periodic ones of the web agent, one a minute for each project of an exam), and a directory of some hundred thousand files is slow to list, over NFS above all. An entry of `archive_dirs` that ends with `@@@day` names a directory in which each day has its own subdirectory:
+
+```python
+archive_dirs = ["/var/lib/sre/archives@@@day"]
+# an evaluation of 2026-12-30 at 14:30:15 writes
+#   /var/lib/sre/archives/2026-12-30/20261230143015_<project>.zst
+```
+
+- The directory is `/var/lib/sre/archives`: the suffix is not part of its name. The subdirectory of a day (`YYYY-MM-DD`, on the clock of the host that evaluates) is made by the first evaluation of that day, mode 0700 like the directory itself. An archive is always in the directory of the day its file name starts with.
+- It is chosen entry by entry, in `params.py` (`/etc/sysreseval/params.py` on a packaged host) and in the `archive_dirs` of a lab file. An entry without the suffix is written as before, and a list may hold both kinds.
+- The recordings of the terminals of an exam (`…__records.tar.gz`) go to the directory of the day too. The one file kept per project is looked for in the days since the project started, so a project still running after midnight keeps one recording.
+- **The files already there stay where they are** and are still read by the web agent (the Watch page, the Archives page of the portal). They may be moved by hand into the directory of the day their name starts with (`20261122143015_….zst` into `2026-11-22/`); nothing asks for it. Taking the suffix away later is another matter: the web agent then reads the directory alone, not its subdirectories, so keep the suffix on a directory that has day subdirectories.
+- `sre watch <directory>` enters the subdirectories as it always did; give it the directory of a day to watch that day alone. `sre sheet`, `sre outline` and `sre re-eval` take `-r` to enter them, or the directory of a day.
+- The web site needs nothing more (see [Web front-end](web.md)): the agent of each host reads its directories by day and lists only the days it needs, and `[archives] directory` of the portal finds a file in the directory of its day as anywhere else.
+
+This is about the size of the directories, not about who reads them: every day stays under the directory the workstation writes in. Where the point is that a workstation no longer reaches the archives of the days before, keep the rotation above.
+
 ### 5. Pre-loading Docker images
 
 When an exam starts, every workstation pulls the same images at the same time — without precaution this can saturate the network and cause a meltdown. The fix is to pre-pull the images on each host ahead of time.

@@ -59,7 +59,7 @@ graphicdir = None            # None: main_sre_dir/graphics (checkout), /usr/shar
 fontdir = None               # None: graphicdir/fonts (checkout), /usr/share/fonts/truetype/dejavu (fhs)
 translations_dirs = None     # None: [<root>/translations, main_sre_dir/translations] (checkout), [/usr/share/sysreseval/translations] (fhs)
 locale_dirs = None           # None: [<root>/locale, main_sre_dir/locale] (checkout), [/usr/share/locale] (fhs)
-archive_dirs = None          # None: [sre_pub_dir/archives]
+archive_dirs = None          # None: [sre_pub_dir/archives]; an entry ending with @@@day: one subdirectory per day there
 sre_wrapper = None           # None: main_sre_dir/bin/sre-wrapper (checkout), /usr/bin/sre-wrapper (fhs)
 sysreseval_exe = None        # None: main_sre_dir/bin/sysreseval (checkout), /usr/bin/sysreseval (fhs)
 sre_exe = None               # None: main_sre_dir/sbin/sre (checkout), /usr/sbin/sre (fhs)
@@ -1305,6 +1305,49 @@ def get_date_from_archive_name(filename: str) -> datetime | None:
         return string_to_datetime(match.group(1))
     except ValueError:
         return None
+
+
+# An entry of archive_dirs (the one of this file, the one of a lab) that ends with this suffix names a
+# directory with one subdirectory per day: the archive of an evaluation goes to <directory>/<day>, the
+# day being the one its file name starts with (the clock of the host that evaluates).  So an archive
+# is always in the directory of the day of its name, and a reader may leave the earlier days alone.
+archive_dir_by_day_suffix = "@@@day"
+archive_day_format = "%Y-%m-%d"                     # the name of the subdirectory of a day
+archive_day_match_pattern = r'\d{4}-\d{2}-\d{2}'    # use with re.fullmatch
+
+
+def split_archive_dir(entry) -> tuple[str, bool]:
+    """``(directory, by_day)`` of an entry of archive_dirs: the directory it names, and whether the
+    archives go to one subdirectory per day there (the entry ends with archive_dir_by_day_suffix).
+    A suffix that names no directory is no suffix."""
+    entry = str(entry)
+    stripped = entry.rstrip('/') or entry
+    if stripped.endswith(archive_dir_by_day_suffix):
+        directory = stripped[:-len(archive_dir_by_day_suffix)]
+        if directory:
+            return directory, True
+    return entry, False
+
+
+def archive_day(date) -> str:
+    """The name of the subdirectory of the day of *date* (a date or a datetime)."""
+    return date.strftime(archive_day_format)
+
+
+def archive_day_of_name(name) -> str | None:
+    """The day (as archive_day) that *name* starts with: an archive name, a running lab name or a
+    14-digit date, all of which begin with YYYYmmdd.  None when it does not begin so."""
+    digits = str(name or '')[:8]
+    if len(digits) != 8 or not (digits.isascii() and digits.isdigit()):
+        return None
+    return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+
+
+def archive_write_dir(entry, date) -> str:
+    """Where the archive of an evaluation made at *date* is written for an entry of archive_dirs:
+    the directory itself, or its subdirectory of that day."""
+    directory, by_day = split_archive_dir(entry)
+    return os.path.join(directory, archive_day(date)) if by_day else directory
 
 
 def private_lab_dir(running_lab_name: str) -> str:

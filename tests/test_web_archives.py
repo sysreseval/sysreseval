@@ -1010,6 +1010,23 @@ class TestConfig:
             cfg = web_config_from_dict({**self.BASE, 'archives': {'directory': given}})
             assert cfg.archives.directory == kept, given
 
+    @pytest.mark.parametrize('given, kept', [
+        ('/var/lib/sre/archives@@@day', '/var/lib/sre/archives'), ('/var/lib/sre/archives@@@day/', '/var/lib/sre/archives'),
+        ('/srv/./x/../archives@@@day', '/srv/archives'), ('/srv/archives@@@days', '/srv/archives@@@days'),
+        ('/srv/@@@day/archives', '/srv/@@@day/archives'), ('/@@@day', '/'),
+    ])
+    def test_directory_by_day(self, given, kept):
+        """``directory`` written as the entry of archive_dirs of the hosts, with the suffix of
+        a directory that has one subdirectory per day: the directory itself is what is read (a
+        file is looked up by its name in the whole tree)."""
+        assert web_config_from_dict({**self.BASE, 'archives': {'directory': given}}).archives.directory == kept
+
+    def test_the_suffix_is_the_one_of_sre(self):
+        """The portal imports nothing of SRE: its copy of the suffix is kept equal here."""
+        from SRE import params
+        from sreweb import config
+        assert config.ARCHIVE_DIR_BY_DAY_SUFFIX == params.archive_dir_by_day_suffix
+
     @pytest.mark.parametrize('value', ['archives', './archives', '~/archives', 3, True, ['/srv/a'], '/srv/a\0b'])
     def test_directory_refused(self, value):
         with pytest.raises(ConfigError, match='archives.directory must be the absolute path'):

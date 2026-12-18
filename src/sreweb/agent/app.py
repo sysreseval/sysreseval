@@ -21,6 +21,7 @@ import shlex
 import socket
 import subprocess
 import time
+from datetime import datetime, timedelta
 
 from aiohttp import web, WSMsgType, WSCloseCode
 
@@ -305,7 +306,7 @@ class Agent:
         self.registry.log_allowed = lambda project, identity: access.log_allowed(
             project.info, identity, debug=project.debug)
         self.links = LinkWatcher(self.registry, self.runner)
-        self.results = ArchiveIndex(archive_dirs)
+        self.results = ArchiveIndex(archive_dirs, since=self._archives_since)
         # the re-evaluations `sre re-eval --update-web` queued on this host for the portal
         self.updates_dir = os.path.join(self.pub_dir, params.web_updates_dir_name)
         self.displays = DisplayManager(cfg.display, registry=self.registry)
@@ -389,6 +390,26 @@ class Agent:
 
     def _info_event(self, project: Project, identity: Identity) -> dict:
         return {'t': EVENT_INFO, 'project': self._view(project, identity)}
+
+    def _archives_since(self) -> str | None:
+        """The first day whose archives the index of the last evaluations is asked for (what it
+        spares in an archive directory that is by day): the day before the oldest project of
+        the host started.  An archive of a project is not older than the project; the spare day
+        is for a project started under another time zone than its evaluations.  Today when the
+        host has no project; ``None``, every day, when the name of a project does not tell
+        when it started.  The same day for every caller: the Watch page and the Evaluation tab
+        then share one scan."""
+        oldest = None
+        for rln in self.registry.projects:
+            try:
+                started = params.string_to_datetime(params.get_start_date_string_from_running_lab_name(rln))
+            except ValueError:
+                return None
+            if oldest is None or started < oldest:
+                oldest = started
+        if oldest is None:
+            return params.archive_day(datetime.now())
+        return params.archive_day(oldest - timedelta(days=1))
 
     async def _evaluated(self, project: Project):
         """After an evaluation the agent ran (periodic, the student's, an instructor's): the
@@ -1983,8 +2004,12 @@ class Agent:
         return web.json_response({'removed': removed})
 
     def _archive_records(self, after: str, limit: int) -> tuple:
-        """``(records, more, last name)`` of the archives after *after* (a thread)."""
-        paths, more = archives_after(scan_archive_dirs(self.results.directories()), after, limit)
+        """``(records, more, last name)`` of the archives after *after* (a thread).  In a
+        directory that is by day an archive is in the subdirectory of the day its name starts
+        with: the days before the one of *after* hold nothing named after it and are not
+        listed (every day for ``''`` and for a name that starts with no date)."""
+        since = params.archive_day_of_name(after)
+        paths, more = archives_after(scan_archive_dirs(self.results.directories(), since=since), after, limit)
         records = []
         for path in paths:
             try:

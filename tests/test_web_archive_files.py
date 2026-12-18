@@ -127,7 +127,8 @@ class TestNames:
 
 
 class TestLookup:
-    @pytest.mark.parametrize('layout', ['', 'current/a12', '2026/11/22', 'labs/dhcp/2026-11/a12'])
+    @pytest.mark.parametrize('layout', ['', 'current/a12', '2026/11/22', 'labs/dhcp/2026-11/a12', '2026-11-22',
+                                        'a12/2026-11-22'])
     def test_found_in_every_layout(self, tmp_path, layout):
         path = write(tmp_path / layout / NAME)
         write(tmp_path / 'elsewhere' / OTHER)
@@ -138,6 +139,37 @@ class TestLookup:
             assert os.read(fd, 4) == path.read_bytes()[:4] and location.mtime == pytest.approx(path.stat().st_mtime)
         finally:
             os.close(fd)
+
+    def test_a_directory_with_one_subdirectory_per_day(self, tmp_path):
+        """What an entry of archive_dirs ending with `@@@day` gives on the hosts: each archive in
+        the directory of the day its name starts with, the files of before left in the directory
+        itself.  The first archive of a new day, written after the tree was read, is found by one
+        new listing of the directory; the later ones of that day by a probe."""
+        days = {'2026-11-22': (NAME, OTHER), '2025-03-01': (OLD,)}
+        for day, names in days.items():
+            for name in names:
+                write(tmp_path / day / name)
+        write(tmp_path / GONE)                                         # from before the directory was by day
+        files, _clock = lookup(tmp_path)
+        assert files.refresh()['directories'] == 3
+        for day, names in days.items():
+            for name in names:
+                assert files.locate(name).directory == day, name
+        assert files.locate(GONE).directory == ''
+        # the next day: its directory is made by the first evaluation of the day
+        first = '20261123080000_20261123075500@@@sre@dhcp.py@@@bob.zst'
+        second = '20261123090000_20261123075500@@@sre@dhcp.py@@@bob.zst'
+        before = dict(files.stats)
+        write(tmp_path / '2026-11-23' / first)
+        location = files.locate(first)
+        assert (location.status, location.directory) == (F.FOUND, '2026-11-23')
+        assert delta(files, before)['refreshes'] == 1 and sorted(files._dirs) == ['', '2025-03-01', '2026-11-22', '2026-11-23']
+        before = dict(files.stats)
+        write(tmp_path / '2026-11-23' / second)
+        location = files.locate(second)
+        assert (location.status, location.directory) == (F.FOUND, '2026-11-23')
+        spent = delta(files, before)
+        assert (spent['listings'], spent['refreshes']) == (0, 0) and 1 <= spent['probes'] <= 4
 
     def test_summary_of_a_directory(self, tmp_path):
         for name in (NAME, OTHER):

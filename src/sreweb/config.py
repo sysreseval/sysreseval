@@ -560,6 +560,11 @@ class AccessLogConfig:
     database: AccessDatabaseConfig = field(default_factory=AccessDatabaseConfig)
 
 
+# the end of an archive_dirs entry of params.py whose directory has one subdirectory per day
+# (params.archive_dir_by_day_suffix: this package imports nothing of SRE, a test keeps them equal)
+ARCHIVE_DIR_BY_DAY_SUFFIX = '@@@day'
+
+
 @dataclass
 class ArchivesConfig:
     """``[archives]``: the evaluation archives of the pool hosts collected into the database of
@@ -567,7 +572,10 @@ class ArchivesConfig:
     the answers) for the Archives page of the instructors; on iff ``[access_log.database]`` is
     configured.  ``directory``: where the portal finds the archive files themselves
     (``sreweb/portal/archivefiles.py``), looked up by name at any depth since they may be moved
-    (a nightly rotation), for the *Archive file* view of that page: what ``sre cat`` shows."""
+    (a nightly rotation), for the *Archive file* view of that page: what ``sre cat`` shows.
+    The hosts may write that directory with one subdirectory per day (an ``archive_dirs`` entry
+    of their ``params.py`` ending with ``ARCHIVE_DIR_BY_DAY_SUFFIX``): the entry may be copied
+    here as it is, the suffix is dropped."""
     table: str = 'archives'
     keep: int = 0                       # days of rows kept (purged daily); 0 = forever
     poll_interval: float = 30.0         # seconds between two collections from the agents
@@ -914,7 +922,9 @@ def _check_archives(cfg: ArchivesConfig, path: str):
             or (cfg.directory and not os.path.isabs(cfg.directory)):
         raise ConfigError(f"{where}directory must be the absolute path of the directory of the archive files")
     if cfg.directory:
-        cfg.directory = os.path.normpath(cfg.directory)
+        # the entry of params.py copied as it is: the files are found by name at any depth
+        without_suffix = cfg.directory.rstrip('/').removesuffix(ARCHIVE_DIR_BY_DAY_SUFFIX)
+        cfg.directory = os.path.normpath(without_suffix or cfg.directory)
 
 
 def _check_groups(cfg: GroupsConfig, path: str):
