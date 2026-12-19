@@ -1,3 +1,15 @@
+sysreseval (0.27.0-1) unstable; urgency=medium
+
+  * Archives record the sre version that ran the evaluation, can be sorted into
+    one subdirectory per day (@@@day), and can go to different directories on
+    some hosts (archive_dirs_by_host).
+  * Web: the copy and paste keys now work on Windows and Linux, in the terminals
+    and in the rest of the project page.
+  * Labs: dns2 split into dns2 / dns3 / dns4 (old dns2 answers are lost). The
+    Linux administration labs were reviewed, and podman1-3 are now in French.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Sat, 19 Dec 2026 23:03:48 +0100
+
 sysreseval (0.26.2-1) unstable; urgency=medium
 
   * 1. New network type cable: a link between two machines that carries the link
