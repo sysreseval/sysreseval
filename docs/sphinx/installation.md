@@ -299,6 +299,23 @@ Both helpers use `setfacl` on the Docker socket, so the change is immediate and 
 To use it during an exercise session or an exam, every workstation must drop its archives into a directory the instructor can read from one place. 
 Set the `archive_dirs` attribute in `params.py` (or on some lab's `srelab.py`) so evaluations are written into the shared location in addition to the local one.
 
+`archive_dirs` is the same for every host that shares the `params.py`. The hosts that must differ are named in `archive_dirs_by_host`, a table like the ones that give a host its engines (host name → value):
+
+```python
+archive_dirs = [sre_pub_dir + "/archives", "/home/sre-archives"]     # every host
+archive_dirs_by_host = {                                             # the hosts that differ
+    "s17": [sre_pub_dir + "/archives@@@day"],
+    "srv1.example.org": "/srv/archives",
+}
+```
+
+- A host named there uses its own list **in place of** `archive_dirs`, not in addition: repeat in its entry the directories of `archive_dirs` it must keep. The other hosts use `archive_dirs`.
+- A host is looked up by the name it gives itself (`hostname`), then by that name cut at its first dot: `"s17"` names `s17.example.org`.
+- In an entry, `None` is the default (`[sre_pub_dir + "/archives"]`), `[]` no directory at all, and one directory may be written without a list (in `archive_dirs` too).
+- The `archive_dirs` of a lab file is added on every host, as before.
+- An entry of the host that is no list of directory names ends every `sre` command there with one line that names it (`sre: archive_dirs_by_host['s17'] = 5 in params.py: a list of directories is expected`); the entries of the other hosts are not looked at.
+- `sre status` shows what the host uses: `archive directories (archive_dirs_by_host['s17']): /var/lib/sre/archives (by day)`.
+
 There are several ways to set up the shared hierarchy:
 
 **Single NFS share, server-side watch.** Export one NFS directory, restrict read-write access to the `sre` user (e.g. `rw,no_root_squash` for the workstations, mounted only as `sre`), and run `sre watch` directly on the NFS server. This is the simplest setup and works well when the instructor's session is on the server itself.
@@ -325,7 +342,7 @@ archive_dirs = ["/var/lib/sre/archives@@@day"]
 ```
 
 - The directory is `/var/lib/sre/archives`: the suffix is not part of its name. The subdirectory of a day (`YYYY-MM-DD`, on the clock of the host that evaluates) is made by the first evaluation of that day, mode 0700 like the directory itself. An archive is always in the directory of the day its file name starts with.
-- It is chosen entry by entry, in `params.py` (`/etc/sysreseval/params.py` on a packaged host) and in the `archive_dirs` of a lab file. An entry without the suffix is written as before, and a list may hold both kinds.
+- It is chosen entry by entry, in `params.py` (`/etc/sysreseval/params.py` on a packaged host) and in the `archive_dirs` of a lab file. An entry without the suffix is written as before, and a list may hold both kinds. For some hosts only, give them the entry in `archive_dirs_by_host` (above): `{"s17": ["/var/lib/sre/archives@@@day"]}`.
 - The recordings of the terminals of an exam (`…__records.tar.gz`) go to the directory of the day too. The one file kept per project is looked for in the days since the project started, so a project still running after midnight keeps one recording.
 - **The files already there stay where they are** and are still read by the web agent (the Watch page, the Archives page of the portal). They may be moved by hand into the directory of the day their name starts with (`20261122143015_….zst` into `2026-11-22/`); nothing asks for it. Taking the suffix away later is another matter: the web agent then reads the directory alone, not its subdirectories, so keep the suffix on a directory that has day subdirectories.
 - `sre watch <directory>` enters the subdirectories as it always did; give it the directory of a day to watch that day alone. `sre sheet`, `sre outline` and `sre re-eval` take `-r` to enter them, or the directory of a day.

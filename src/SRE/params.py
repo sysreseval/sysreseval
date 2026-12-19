@@ -60,6 +60,7 @@ fontdir = None               # None: graphicdir/fonts (checkout), /usr/share/fon
 translations_dirs = None     # None: [<root>/translations, main_sre_dir/translations] (checkout), [/usr/share/sysreseval/translations] (fhs)
 locale_dirs = None           # None: [<root>/locale, main_sre_dir/locale] (checkout), [/usr/share/locale] (fhs)
 archive_dirs = None          # None: [sre_pub_dir/archives]; an entry ending with @@@day: one subdirectory per day there
+archive_dirs_by_host = {}    # host name -> the archive directories of that host, for the hosts that differ from archive_dirs (theirs replace it): {"s17": ["/var/lib/sre/archives@@@day"]}; None there: [sre_pub_dir/archives]
 sre_wrapper = None           # None: main_sre_dir/bin/sre-wrapper (checkout), /usr/bin/sre-wrapper (fhs)
 sysreseval_exe = None        # None: main_sre_dir/bin/sysreseval (checkout), /usr/bin/sysreseval (fhs)
 sre_exe = None               # None: main_sre_dir/sbin/sre (checkout), /usr/sbin/sre (fhs)
@@ -379,6 +380,24 @@ if locale_dirs is None:
     locale_dirs = ["/usr/share/locale"] if _fhs else [str(_root / "locale"), main_sre_dir + "/locale"]
 if archive_dirs is None:
     archive_dirs = [sre_pub_dir + '/archives']
+# From here on archive_dirs is what THIS host uses: its entry of archive_dirs_by_host when it has
+# one (looked up like its engines: the name the machine gives itself, then that name cut at its
+# first dot), in place of the value of the site.  One directory may be named without a list.
+if not isinstance(archive_dirs_by_host, dict):
+    raise SystemExit(f"sre: archive_dirs_by_host = {archive_dirs_by_host!r} in params.py: a dictionary is expected "
+                     f"(host name -> archive directories)")
+_entry = _of_this_host(archive_dirs_by_host, None)
+if _entry is not None:
+    archive_dirs = [sre_pub_dir + '/archives'] if _entry[1] is None else _entry[1]
+if isinstance(archive_dirs, (str, os.PathLike)):
+    archive_dirs = [archive_dirs]
+if _entry is not None:
+    if not (isinstance(archive_dirs, (list, tuple)) and all(
+            isinstance(_d, (str, os.PathLike)) and os.fspath(_d) for _d in archive_dirs)):
+        raise SystemExit(f"sre: archive_dirs_by_host[{_entry[0]!r}] = {_entry[1]!r} in params.py: a list of "
+                         f"directories is expected")
+    archive_dirs = list(archive_dirs)
+del _entry
 if sre_wrapper is None:
     sre_wrapper = "/usr/bin/sre-wrapper" if _fhs else main_sre_dir + "/bin/sre-wrapper"
 if sysreseval_exe is None:
@@ -1002,6 +1021,9 @@ status_lab_name_keyword = "lab_name"
 status_engines_keyword = "engines"                  # the engines the host allows, its default one first
 status_default_engine_keyword = "default_engine"    # host_container_engine()
 status_engines_not_set_up_keyword = "engines_not_set_up"  # engine -> the path it needs and that is missing ({} when none)
+# ... where this host writes the archives of its evaluations
+status_archive_dirs_keyword = "archive_dirs"        # archive_dirs as this host uses it (an entry ending with archive_dir_by_day_suffix: by day)
+status_archive_dirs_host_keyword = "archive_dirs_host"  # the name of its entry of archive_dirs_by_host; null: it uses the archive_dirs of the site
 # ... on a host where root is given up before the code of a lab (host_gives_root_up()): whether
 # what runs as sre_user can ask the Docker daemon of the host, which is root for whoever asks.
 # null on the other hosts, where the account reaches that daemon by design
@@ -1348,6 +1370,15 @@ def archive_write_dir(entry, date) -> str:
     the directory itself, or its subdirectory of that day."""
     directory, by_day = split_archive_dir(entry)
     return os.path.join(directory, archive_day(date)) if by_day else directory
+
+
+def archive_dirs_entry_of_host(hostname: str | None = None) -> str | None:
+    """The name of the entry of archive_dirs_by_host that gives this host (*hostname*) its archive
+    directories, looked up like its engines (the name the machine gives itself, then that name cut
+    at its first dot); None: it has no entry and uses the archive_dirs of the site.  archive_dirs
+    itself is already what this host uses (see the derived parameters)."""
+    entry = _of_this_host(archive_dirs_by_host, hostname)
+    return None if entry is None else entry[0]
 
 
 def private_lab_dir(running_lab_name: str) -> str:

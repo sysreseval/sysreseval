@@ -5,6 +5,7 @@ import grp
 import os
 import pwd
 import re
+import socket
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,6 +35,8 @@ SHIPPED_SITE_LINES = {
     'debug_mode': 'False', 'sre_uid': '1100', 'sre_gid': '1100', 'docker_gid': '988', 'admin_uids': '[]',
     'admin_gids': '[2000]', 'sre_pub_dir': '"/var/lib/sre"', 'sre_user_public_dir': 'None', 'lab_dir': 'None',
     'authorized_src_dir': 'None', 'archive_dirs': 'None', 'install_layout': '"checkout"', 'site_params_file': 'None',
+    # the archive directories of the hosts that differ (a site names some of its hosts there)
+    'archive_dirs_by_host': '{}',
     # the engines of the hosts (the installer asks for them; a site lists them per host)
     'container_engine': '"kathara"', 'container_engine_by_host': '{}',
     'container_engines_allowed': 'None', 'container_engines_allowed_by_host': '{}',
@@ -535,6 +538,120 @@ class TestFhsLayout:
         assert p.site_params_file == '/nonexistent/sysreseval/params.py'
         p = _run(_set(fhs, site_params_file='None'), file=FHS_FILE)
         assert p.site_params_file == '/etc/sysreseval/params.py'
+
+    def test_the_archive_directories_of_a_host(self, fhs, monkeypatch):
+        monkeypatch.setattr(socket, 'gethostname', lambda: 'pc12.example.org')
+        by_host = '{"pc12": ["/var/lib/sre/archives@@@day"], "pc13": None}'
+        p = _run(_set(fhs, archive_dirs_by_host=by_host), file=FHS_FILE)
+        assert p.archive_dirs == ['/var/lib/sre/archives@@@day'] and p.archive_dirs_entry_of_host() == 'pc12'
+        monkeypatch.setattr(socket, 'gethostname', lambda: 'pc13')
+        assert _run(_set(fhs, archive_dirs='["/srv/all"]', archive_dirs_by_host=by_host),
+                    file=FHS_FILE).archive_dirs == ['/var/lib/sre/archives']
+
+
+class TestArchiveDirsByHost:
+    """archive_dirs_by_host: the archive directories of the hosts that differ from archive_dirs.
+    Their entry replaces it, and once params.py is imported archive_dirs is what THIS host uses."""
+
+    @pytest.fixture(autouse=True)
+    def host(self, monkeypatch):
+        monkeypatch.setattr(socket, 'gethostname', lambda: 's17.example.org')
+
+    @staticmethod
+    def dirs(**values):
+        return _run(_checkout(**values)).archive_dirs
+
+    def test_no_table_by_default(self):
+        p = _run(_checkout())
+        assert p.archive_dirs_by_host == {} and p.archive_dirs == ['/var/lib/sre/archives']
+        assert p.archive_dirs_entry_of_host() is None
+
+    @pytest.mark.parametrize('name', ['s17.example.org', 's17'])
+    def test_the_entry_of_the_host_replaces_the_directories_of_the_site(self, name):
+        """Found by the name the machine gives itself, then by that name cut at its first dot."""
+        p = _run(_checkout(archive_dirs='["/srv/all", "/srv/more"]',
+                           archive_dirs_by_host=f'{{"{name}": ["/srv/s17@@@day"], "s16": ["/srv/s16"]}}'))
+        assert p.archive_dirs == ['/srv/s17@@@day']                 # not added to those of the site
+        assert p.split_archive_dir(p.archive_dirs[0]) == ('/srv/s17', True)
+        assert p.archive_dirs_entry_of_host() == name
+        assert not hasattr(p, '_entry') and not hasattr(p, '_d')    # (nothing left for `sre update` to merge)
+
+    def test_the_whole_name_first(self):
+        p = _run(_checkout(archive_dirs_by_host='{"s17": ["/srv/short"], "s17.example.org": ["/srv/whole"]}'))
+        assert p.archive_dirs == ['/srv/whole'] and p.archive_dirs_entry_of_host() == 's17.example.org'
+
+    def test_a_host_the_table_does_not_name(self):
+        by_host = '{"s16": ["/srv/s16"], "s170": ["/srv/s170"], "example.org": ["/srv/domain"]}'
+        p = _run(_checkout(archive_dirs='["/srv/all"]', archive_dirs_by_host=by_host))
+        assert p.archive_dirs == ['/srv/all'] and p.archive_dirs_entry_of_host() is None
+        assert self.dirs(archive_dirs_by_host=by_host) == ['/var/lib/sre/archives']     # the default of the layout
+
+    def test_none_in_an_entry_is_the_default(self):
+        """What None means in archive_dirs: the archives directory of sre_pub_dir."""
+        p = _run(_checkout(archive_dirs='["/srv/all"]', archive_dirs_by_host='{"s17": None}'))
+        assert p.archive_dirs == ['/var/lib/sre/archives'] and p.archive_dirs_entry_of_host() == 's17'
+
+    def test_one_directory_without_a_list(self):
+        assert self.dirs(archive_dirs_by_host='{"s17": "/srv/s17@@@day"}') == ['/srv/s17@@@day']
+        assert self.dirs(archive_dirs_by_host='{"s17": Path("/srv/s17")}') == [Path('/srv/s17')]
+        assert self.dirs(archive_dirs='"/srv/all"') == ['/srv/all']         # the parameter of the site too
+        assert self.dirs(archive_dirs='Path("/srv/all")') == [Path('/srv/all')]
+
+    def test_a_tuple_and_an_empty_list(self):
+        assert self.dirs(archive_dirs_by_host='{"s17": ("/srv/a", Path("/srv/b"))}') == ['/srv/a', Path('/srv/b')]
+        # a host that writes no archive (but those a lab asks for itself)
+        assert self.dirs(archive_dirs='["/srv/all"]', archive_dirs_by_host='{"s17": []}') == []
+
+    def test_the_parameter_of_the_site_is_left_as_it_is_written(self):
+        """Only the entry of a host is made a list: a site that wrote a tuple keeps it."""
+        assert self.dirs(archive_dirs='("/srv/a", "/srv/b")') == ('/srv/a', '/srv/b')
+
+    def test_in_the_site_parameters_file(self, tmp_path):
+        """The table of a Debian host is there; its default follows the sre_pub_dir of the file."""
+        site = tmp_path / 'params.py'
+        site.write_text('sre_pub_dir = "/srv/sre"\n'
+                        'archive_dirs_by_host = {"s17": [sre_pub_dir + "/archives@@@day", "/home/a"], "s16": None}\n')
+        p = _run(_checkout(site_params_file=f'"{site}"'))
+        assert p.archive_dirs == ['/srv/sre/archives@@@day', '/home/a'] and p.archive_dirs_entry_of_host() == 's17'
+        site.write_text('sre_pub_dir = "/srv/sre"\narchive_dirs = ["/srv/all"]\narchive_dirs_by_host = {"s17": None}\n')
+        assert _run(_checkout(site_params_file=f'"{site}"')).archive_dirs == ['/srv/sre/archives']
+        site.write_text('archive_dirs = ["/srv/all"]\narchive_dirs_by_host = {"s16": ["/srv/s16"]}\n')
+        assert _run(_checkout(site_params_file=f'"{site}"')).archive_dirs == ['/srv/all']
+
+    @pytest.mark.parametrize('table', ['[("s17", ["/srv/s17"])]', '"s17"', '5', 'None'])
+    def test_a_table_that_is_no_dictionary(self, table):
+        with pytest.raises(SystemExit) as e:
+            self.dirs(archive_dirs_by_host=table)
+        assert str(e.value) == (f"sre: archive_dirs_by_host = {eval(table)!r} in params.py: a dictionary is expected "
+                                f"(host name -> archive directories)")
+
+    @pytest.mark.parametrize('entry', ['5', '[5]', '["/srv/a", ""]', '[None]', '{"/srv/a": 1}', '""', '[["/srv/a"]]',
+                                       'True', '{"/srv/a"}'])
+    def test_an_entry_of_this_host_that_is_no_list_of_directories(self, entry):
+        with pytest.raises(SystemExit) as e:
+            self.dirs(archive_dirs_by_host=f'{{"s17": {entry}}}')
+        assert str(e.value) == (f"sre: archive_dirs_by_host['s17'] = {eval(entry)!r} in params.py: a list of "
+                                f"directories is expected")
+
+    def test_the_message_names_the_key_of_the_table(self):
+        with pytest.raises(SystemExit) as e:
+            self.dirs(archive_dirs_by_host='{"s17.example.org": 5}')
+        assert str(e.value).startswith("sre: archive_dirs_by_host['s17.example.org'] = 5 in params.py")
+
+    def test_a_wrong_entry_of_another_host_is_not_looked_at(self):
+        assert self.dirs(archive_dirs='["/srv/all"]', archive_dirs_by_host='{"s16": 5, "x": [""]}') == ['/srv/all']
+
+    def test_the_entry_of_any_host(self, monkeypatch):
+        """archive_dirs_entry_of_host(): the question for a host name (this host without one)."""
+        monkeypatch.setattr(params, 'archive_dirs_by_host', {'s17': ['/srv/s17'], 'x01.example.org': None})
+        assert params.archive_dirs_entry_of_host('s17') == 's17'
+        assert params.archive_dirs_entry_of_host('s17.example.org') == 's17'
+        assert params.archive_dirs_entry_of_host('x01.example.org') == 'x01.example.org'
+        assert params.archive_dirs_entry_of_host('x01') is None         # a short name finds no whole one
+        assert params.archive_dirs_entry_of_host('s170') is None
+        assert params.archive_dirs_entry_of_host() == 's17'
+        monkeypatch.setattr(params, 'archive_dirs_by_host', {})
+        assert params.archive_dirs_entry_of_host() is None
 
 
 class TestSiteParams:

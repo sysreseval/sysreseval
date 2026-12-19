@@ -85,6 +85,19 @@ and the document of ``--json`` has ``network``: ``{engine: {"verdict": "current"
 "expected": 3, "modes": [...], "reference": "...", "enabled": true}}`` (``params.network_check_*``;
 ``{"verdict": "cable", "path": ...}`` for Podman), ``null`` when the engine parameters are wrong.
 
+After these lines, one tells where this host writes the archives of its evaluations
+(:func:`host_archives`: ``params.archive_dirs``, which is already the value of this host, and the
+entry of ``archive_dirs_by_host`` it comes from when the host has one)::
+
+    archive directories: /var/lib/sre/archives (by day), /home/sre-archives
+    archive directories (archive_dirs_by_host['s17']): /var/lib/sre/archives (by day)
+    archive directories: none
+
+``(by day)``: the entry ends with ``params.archive_dir_by_day_suffix``, one subdirectory per day
+there.  The document of ``--json`` has ``archive_dirs`` (the entries as ``params.py`` gives
+them, the suffix included; ``null`` when the parameter is no list) and ``archive_dirs_host`` (the
+name of the entry of ``archive_dirs_by_host``, ``null`` when the host uses ``archive_dirs``).
+
 That question is the one thing the command does as root: ``sre.py`` lowers root for it instead
 of giving it up, :func:`action_status` raises it around :func:`docker_reach` alone and gives
 it up for good before anything is read in the directories of the account.
@@ -170,6 +183,37 @@ def engines_line(engines: HostEngines) -> str:
             notes.append(f"not set up: {engines.missing[name]} is missing")
         shown.append(f"{name} ({', '.join(notes)})" if notes else name)
     return f"container engines: {', '.join(shown)}"
+
+
+class HostArchives(NamedTuple):
+    """Where this host writes the archives of its evaluations, as :func:`host_archives` finds it."""
+    dirs: tuple | None  # the entries of params.archive_dirs, as text; None when the parameter is no list
+    entry: str | None   # the name of the entry of archive_dirs_by_host they come from; None: the archive_dirs of the site
+    problem: str        # what is wrong with the parameter, '' when nothing
+
+
+def host_archives() -> HostArchives:
+    """The archive directories of this host (``params.archive_dirs``: ``params.py`` has already
+    put the entry of the host in ``archive_dirs_by_host`` there) and the name of that entry
+    (``params.archive_dirs_entry_of_host()``), from ``params.py`` alone."""
+    try:
+        entry = params.archive_dirs_entry_of_host()
+        dirs = tuple(str(directory) for directory in params.archive_dirs)
+    except TypeError:
+        return HostArchives(None, None, f"archive_dirs = {params.archive_dirs!r} in params.py")
+    return HostArchives(dirs, entry, '')
+
+
+def archives_line(archives: HostArchives) -> str:
+    """The ``archive directories:`` line for the *archives* of :func:`host_archives`."""
+    if archives.dirs is None:
+        return f"archive directories: unknown ({archives.problem})"
+    shown = []
+    for entry in archives.dirs:
+        directory, by_day = params.split_archive_dir(entry)
+        shown.append(f"{directory} (by day)" if by_day else directory)
+    source = '' if archives.entry is None else f" (archive_dirs_by_host[{archives.entry!r}])"
+    return f"archive directories{source}: {', '.join(shown) or 'none'}"
 
 
 def _engine_of(running_lab_name: str) -> str:
@@ -395,13 +439,16 @@ def docker_line(reach: dict) -> str:
 
 def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str, str, str, str]],
                  drain: dict | None = None, docker: dict | None = None,
-                 engines: HostEngines | None = None, network: dict | None = None) -> list[str]:
+                 engines: HostEngines | None = None, network: dict | None = None,
+                 archives: HostArchives | None = None) -> list[str]:
     """*drain*: ``local_drain.summary()``, ``None`` when the agent of the host says nothing about
     the local drains (no line then).  *docker*: :func:`docker_reach`, ``None`` on a host where
     it tells nothing (no line then).  *engines*: :func:`host_engines` (no line without it).
-    *network*: :func:`network_checks` (one line per engine it tells)."""
+    *network*: :func:`network_checks` (one line per engine it tells).  *archives*:
+    :func:`host_archives` (no line without it)."""
     lines = [f"sre {params.sre_version}", *([engines_line(engines)] if engines is not None else []),
              *(network_line(engine, entry) for engine, entry in (network or {}).items()),
+             *([archives_line(archives)] if archives is not None else []),
              agent_line(pids, configured),
              *([local_drain_line(drain)] if drain is not None else []),
              *([docker_line(docker)] if docker is not None else []),
@@ -415,12 +462,13 @@ def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str,
 
 def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, str, str, str]],
                 drain: dict | None = None, docker: dict | None = None,
-                engines: HostEngines | None = None, network: dict | None = None) -> dict:
+                engines: HostEngines | None = None, network: dict | None = None,
+                archives: HostArchives | None = None) -> dict:
     """The document of ``sre status --json``: the inputs of :func:`status_lines`, without the
     display placeholders (``None`` for an unknown origin, without ``/proc``, for the local
     drain of a host whose agent says nothing about it, for the Docker daemon of a host the
-    account reaches it on by design, or for the engines of a host whose parameters name none
-    properly)."""
+    account reaches it on by design, for the engines of a host whose parameters name none
+    properly, or for the archive directories when they are not given or no list)."""
     known = engines is not None and bool(engines.names)
     return {
         params.status_sre_version_keyword: params.sre_version,
@@ -428,6 +476,9 @@ def status_dict(pids: list[int] | None, configured: bool, rows: list[tuple[str, 
         params.status_default_engine_keyword: engines.names[0] if known else None,
         params.status_engines_not_set_up_keyword: dict(engines.missing) if known else None,
         params.status_network_keyword: network,
+        params.status_archive_dirs_keyword:
+            None if archives is None or archives.dirs is None else list(archives.dirs),
+        params.status_archive_dirs_host_keyword: None if archives is None else archives.entry,
         params.status_agent_keyword: {
             params.status_agent_running_keyword: None if pids is None else bool(pids),
             params.status_agent_pids_keyword: pids,
@@ -459,8 +510,9 @@ def action_status(as_json: bool = False):
     finally:
         drop_privileges_permanently()
     pids, configured, rows = agent_pids(), os.path.exists(params.agent_config_file), project_rows()
-    drain, engines = local_drain.summary(), host_engines()
+    drain, engines, archives = local_drain.summary(), host_engines(), host_archives()
     if as_json:
-        print(json.dumps(status_dict(pids, configured, rows, drain, docker, engines, network), ensure_ascii=False))
+        print(json.dumps(status_dict(pids, configured, rows, drain, docker, engines, network, archives),
+                         ensure_ascii=False))
     else:
-        print('\n'.join(status_lines(pids, configured, rows, drain, docker, engines, network)))
+        print('\n'.join(status_lines(pids, configured, rows, drain, docker, engines, network, archives)))

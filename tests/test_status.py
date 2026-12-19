@@ -21,6 +21,17 @@ CAROL = '20261118100111@@@sre@static_routing.py@@@carol'
 
 PYTHON = '/opt/sre/venv/bin/python3'
 
+#: The line of the archive directories of the fixture below.
+ARCHIVES_LINE = 'archive directories: /var/lib/sre/archives'
+
+
+@pytest.fixture(autouse=True)
+def archives_of_the_shipped_parameters(monkeypatch):
+    """The archive directories of the shipped ``params.py``, whatever the tree says (a test host
+    has its own, a site may give some hosts theirs): the command prints them."""
+    monkeypatch.setattr(params, 'archive_dirs', ['/var/lib/sre/archives'])
+    monkeypatch.setattr(params, 'archive_dirs_by_host', {})
+
 
 def make_project(name: str, origin_value: str | None = None, user: str | None = None, info: bool = True,
                  engine: str | None = None):
@@ -245,9 +256,10 @@ class TestTheEnginesOfTheHost:
         monkeypatch.setattr(status, 'network_checks', lambda: {})      # TestTheCablesOfTheHost
         stores['kathara-kvm'].unlink()
         status.action_status()
-        assert capsys.readouterr().out.splitlines()[:3] == [
+        assert capsys.readouterr().out.splitlines()[:4] == [
             'sre 0.17.0',
             f"container engines: podman (default), kathara-kvm (not set up: {stores['kathara-kvm']} is missing)",
+            ARCHIVES_LINE,
             f"sre-agent: not running (no {params.agent_config_file})"]
         status.action_status(as_json=True)
         document = json.loads(capsys.readouterr().out)
@@ -357,12 +369,124 @@ class TestTheCablesOfTheHost:
         assert lines[1].startswith('container engines: kathara (default), podman, kathara-kvm')
         assert [line.split(':')[0] for line in lines[2:5]] == [
             'network plugin (kathara)', 'cable program (podman)', 'network plugin (kathara-kvm)']
-        assert lines[5].startswith('sre-agent: ')
+        assert lines[5] == ARCHIVES_LINE and lines[6].startswith('sre-agent: ')
         status.action_status(as_json=True)
         document = json.loads(capsys.readouterr().out)
         assert list(document)[:5] == ['sre_version', 'engines', 'default_engine', 'engines_not_set_up', 'network']
         assert {engine: entry['verdict'] for engine, entry in document['network'].items()} == {
             'kathara': 'current', 'podman': 'cable', 'kathara-kvm': 'unknown'}
+
+
+class TestTheArchiveDirectoriesOfTheHost:
+    """The ``archive directories:`` line and the two keys of the document: where this host writes
+    the archives of its evaluations (``params.archive_dirs``, which ``params.py`` has already made
+    the value of this host) and the entry of ``archive_dirs_by_host`` it comes from, when the host
+    has one."""
+
+    @staticmethod
+    def document(archives) -> dict:
+        return {key: value for key, value in status.status_dict([], False, [], archives=archives).items()
+                if key in ('archive_dirs', 'archive_dirs_host')}
+
+    def test_the_directories_of_the_site(self):
+        archives = status.host_archives()
+        assert archives == status.HostArchives(('/var/lib/sre/archives',), None, '')
+        assert status.archives_line(archives) == ARCHIVES_LINE
+        assert self.document(archives) == {'archive_dirs': ['/var/lib/sre/archives'], 'archive_dirs_host': None}
+
+    def test_a_directory_by_day(self, monkeypatch):
+        """The line says it in words; the document has the entry as ``params.py`` gives it."""
+        monkeypatch.setattr(params, 'archive_dirs', ['/var/lib/sre/archives@@@day', '/home/sre-archives'])
+        archives = status.host_archives()
+        assert status.archives_line(archives) == (
+            'archive directories: /var/lib/sre/archives (by day), /home/sre-archives')
+        assert self.document(archives) == {
+            'archive_dirs': ['/var/lib/sre/archives@@@day', '/home/sre-archives'], 'archive_dirs_host': None}
+
+    @pytest.mark.parametrize('name', ['s17.example.org', 's17'])
+    def test_the_entry_of_the_host(self, monkeypatch, name):
+        """Named in the label by the key of the table: the whole name of the host or its short one."""
+        monkeypatch.setattr(params.socket, 'gethostname', lambda: 's17.example.org')
+        monkeypatch.setattr(params, 'archive_dirs', ['/srv/archives@@@day'])    # (what params.py made of the entry)
+        monkeypatch.setattr(params, 'archive_dirs_by_host', {name: ['/srv/archives@@@day'], 's16': ['/srv/s16']})
+        archives = status.host_archives()
+        assert archives == status.HostArchives(('/srv/archives@@@day',), name, '')
+        assert status.archives_line(archives) == (
+            f"archive directories (archive_dirs_by_host['{name}']): /srv/archives (by day)")
+        assert self.document(archives) == {'archive_dirs': ['/srv/archives@@@day'], 'archive_dirs_host': name}
+
+    def test_a_table_that_names_other_hosts(self, monkeypatch):
+        monkeypatch.setattr(params.socket, 'gethostname', lambda: 's17.example.org')
+        monkeypatch.setattr(params, 'archive_dirs_by_host', {'s16': ['/srv/s16'], 's170': ['/srv/s170']})
+        archives = status.host_archives()
+        assert archives.entry is None and status.archives_line(archives) == ARCHIVES_LINE
+        assert self.document(archives)['archive_dirs_host'] is None
+
+    def test_no_directory(self, monkeypatch):
+        """A host that writes no archive (but those a lab asks for itself)."""
+        monkeypatch.setattr(params.socket, 'gethostname', lambda: 's17')
+        monkeypatch.setattr(params, 'archive_dirs', [])
+        assert status.archives_line(status.host_archives()) == 'archive directories: none'
+        assert self.document(status.host_archives()) == {'archive_dirs': [], 'archive_dirs_host': None}
+        monkeypatch.setattr(params, 'archive_dirs_by_host', {'s17': []})
+        assert status.archives_line(status.host_archives()) == "archive directories (archive_dirs_by_host['s17']): none"
+
+    def test_directories_given_as_paths(self, monkeypatch):
+        monkeypatch.setattr(params, 'archive_dirs', (Path('/srv/a'), Path('/srv/b@@@day')))
+        archives = status.host_archives()
+        assert status.archives_line(archives) == 'archive directories: /srv/a, /srv/b (by day)'
+        assert self.document(archives)['archive_dirs'] == ['/srv/a', '/srv/b@@@day']
+        json.dumps(status.status_dict([], False, [], archives=archives))        # (a document that can be written)
+
+    def test_a_parameter_that_is_no_list(self, monkeypatch):
+        """``params.py`` checks the entry of the host, not the parameter of the site: the command
+        still tells the rest."""
+        monkeypatch.setattr(params, 'archive_dirs', 5)
+        archives = status.host_archives()
+        assert archives == status.HostArchives(None, None, 'archive_dirs = 5 in params.py')
+        assert status.archives_line(archives) == 'archive directories: unknown (archive_dirs = 5 in params.py)'
+        assert self.document(archives) == {'archive_dirs': None, 'archive_dirs_host': None}
+
+    def test_no_line_and_no_directory_without_them(self):
+        assert not [line for line in status.status_lines([812], True, []) if line.startswith('archive')]
+        assert self.document(None) == {'archive_dirs': None, 'archive_dirs_host': None}
+
+    def test_the_line_comes_after_the_engines_and_before_the_agent(self):
+        engines = status.HostEngines(('kathara', 'podman'), {}, '')
+        network = {'podman': {'verdict': 'cable', 'path': '/opt/sre/bin/sre-cable'}}
+        lines = status.status_lines([812], True, [], None, None, engines, network, status.host_archives())
+        assert lines[1:] == ['container engines: kathara (default), podman',
+                             'cable program (podman): /opt/sre/bin/sre-cable',
+                             ARCHIVES_LINE, 'sre-agent: running (pid 812)', 'running projects: none']
+        document = status.status_dict([812], True, [], None, None, engines, network, status.host_archives())
+        assert list(document) == ['sre_version', 'engines', 'default_engine', 'engines_not_set_up', 'network',
+                                  'archive_dirs', 'archive_dirs_host', 'agent', 'docker_daemon', 'projects']
+
+    def test_the_command(self, tmp_pub_dir, tmp_path, monkeypatch, capsys):
+        """The command itself, on a host that has its own entry."""
+        monkeypatch.setattr(params, 'sre_version', '0.17.0')
+        monkeypatch.setattr(params, 'agent_config_file', str(tmp_path / 'agent.toml'))
+        docker = tmp_path / 'docker.sock'       # (the engine of the tests is set up, whatever the host)
+        docker.write_text('')
+        monkeypatch.setattr(params, 'docker_socket_path', str(docker))
+        monkeypatch.setattr(status, 'agent_pids', lambda: [])
+        monkeypatch.setattr(status, 'docker_reach', lambda: None)
+        monkeypatch.setattr(status, 'network_checks', lambda: {})
+        monkeypatch.setattr(params.socket, 'gethostname', lambda: 's17.example.org')
+        monkeypatch.setattr(params, 'archive_dirs', ['/srv/archives@@@day', '/home/sre-archives'])
+        monkeypatch.setattr(params, 'archive_dirs_by_host', {'s17': ['/srv/archives@@@day', '/home/sre-archives']})
+        status.action_status()
+        assert capsys.readouterr().out.splitlines() == [
+            'sre 0.17.0',
+            'container engines: kathara (default)',
+            "archive directories (archive_dirs_by_host['s17']): /srv/archives (by day), /home/sre-archives",
+            f"sre-agent: not running (no {params.agent_config_file})",
+            'running projects: none']
+        status.action_status(as_json=True)
+        document = json.loads(capsys.readouterr().out)
+        assert list(document)[4:7] == ['network', 'archive_dirs', 'archive_dirs_host']
+        assert document['archive_dirs'] == ['/srv/archives@@@day', '/home/sre-archives']
+        assert document['archive_dirs_host'] == 's17'
 
 
 class TestStatusDict:
@@ -377,6 +501,7 @@ class TestStatusDict:
         assert status.status_dict([812], True, self.ROWS) == {
             'sre_version': '0.17.0',
             'engines': None, 'default_engine': None, 'engines_not_set_up': None, 'network': None,
+            'archive_dirs': None, 'archive_dirs_host': None,
             'agent': {'running': True, 'pids': [812], 'configured': True, 'config_file': '/etc/sreweb/agent.toml',
                       'local_drain': None},
             'docker_daemon': None,
@@ -763,6 +888,8 @@ class TestTheQuestionIsAskedAsRoot:
         monkeypatch.setattr(status, 'project_rows', noted('projects', []))
         monkeypatch.setattr(local_drain, 'summary', noted('drain', None))
         monkeypatch.setattr(status, 'host_engines', noted('engines', status.HostEngines(('kathara',), {}, '')))
+        monkeypatch.setattr(status, 'host_archives',
+                            noted('archives', status.HostArchives(('/var/lib/sre/archives',), None, '')))
         seen.append(euid)
         return seen
 
@@ -771,7 +898,8 @@ class TestTheQuestionIsAskedAsRoot:
         euid, steps = who[0], who[1:]
         # the sockets of the Docker daemons are asked as root too
         assert steps[:2] == [('docker', 0), ('network', 0)] and euid.get('given_up') is True
-        assert sorted(steps[2:]) == [('agent', 1100), ('drain', 1100), ('engines', 1100), ('projects', 1100)]
+        assert sorted(steps[2:]) == [('agent', 1100), ('archives', 1100), ('drain', 1100), ('engines', 1100),
+                                     ('projects', 1100)]
         assert capsys.readouterr().out.splitlines()[-1] == 'running projects: none'
 
     def test_root_is_given_up_when_the_question_fails(self, who, monkeypatch):
@@ -842,6 +970,7 @@ class TestAction:
         assert capsys.readouterr().out == (
             "sre 0.17.0\n"
             "container engines: kathara (default)\n"
+            "archive directories: /var/lib/sre/archives\n"
             "sre-agent: running (pid 812)\n"
             "running projects: 3\n"
             "ORIGIN  USER   ENGINE   PROJECT\n"
@@ -852,7 +981,7 @@ class TestAction:
     def test_columns_follow_the_longest_user(self, host, capsys):
         make_project(ALICE, params.origin_web, user='guest-0123abcd')
         status.action_status()
-        assert capsys.readouterr().out.splitlines()[4:] == ["ORIGIN  USER            ENGINE   PROJECT",
+        assert capsys.readouterr().out.splitlines()[5:] == ["ORIGIN  USER            ENGINE   PROJECT",
                                                             f"web     guest-0123abcd  kathara  {ALICE}"]
 
     def test_no_project(self, host, capsys, monkeypatch):
@@ -861,6 +990,7 @@ class TestAction:
         status.action_status()
         assert capsys.readouterr().out == ("sre 0.17.0\n"
                                            "container engines: kathara (default)\n"
+                                           "archive directories: /var/lib/sre/archives\n"
                                            f"sre-agent: not running (no {host})\n"
                                            "running projects: none\n")
 
@@ -874,6 +1004,7 @@ class TestAction:
         assert json.loads(out) == {
             'sre_version': '0.17.0',
             'engines': ['kathara'], 'default_engine': 'kathara', 'engines_not_set_up': {}, 'network': {},
+            'archive_dirs': ['/var/lib/sre/archives'], 'archive_dirs_host': None,
             'agent': {'running': True, 'pids': [812], 'configured': True, 'config_file': str(host),
                       'local_drain': None},
             'docker_daemon': None,
@@ -899,15 +1030,15 @@ class TestAction:
         boot = local_drain.boot_id()
         local_drain.write_agent_state(local_drain.agent_state_path(), boot, allowed=True, default=True)
         status.action_status()
-        assert capsys.readouterr().out.splitlines()[:4] == [
-            'sre 0.17.0', 'container engines: kathara (default)', 'sre-agent: running (pid 812)',
+        assert capsys.readouterr().out.splitlines()[:5] == [
+            'sre 0.17.0', 'container engines: kathara (default)', ARCHIVES_LINE, 'sre-agent: running (pid 812)',
             'local drain: allowed, not asked']
         local_drain.write_request(local_drain.request_path(), boot, now=1795104130.0)
         status.action_status(as_json=True)
         assert json.loads(capsys.readouterr().out)['agent']['local_drain'] == {
             'allowed': True, 'asked': True, 'asked_at': 1795104130.0}
         status.action_status()
-        assert capsys.readouterr().out.splitlines()[3].startswith('local drain: allowed, asked on ')
+        assert capsys.readouterr().out.splitlines()[4].startswith('local drain: allowed, asked on ')
 
     @pytest.mark.parametrize('as_json', [False, True])
     def test_privileged_only(self, host, capsys, mock_sre_args, as_json):

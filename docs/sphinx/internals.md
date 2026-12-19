@@ -147,6 +147,8 @@ A method of the Kathara engine runs with the privileges its caller set up: the c
 | `check_project_owner` | `True` | User mode: a caller only sees and drives their own projects and those started by root or the `sre` user (`False`: every project of the host) |
 | `max_docker_concurrency` | `16` | Max parallel Docker API calls during eval |
 | `link_states_interval` | `2.0` | Seconds between two readings of the state of the links shown in the Networks tab (while the tab is on the screen only); `0` removes the column |
+| `archive_dirs` | `None` (`[sre_pub_dir/archives]`) | Where the archive of each evaluation is written; an entry ending with `@@@day` has one subdirectory per day. Once `params.py` is imported, it is what **this host** uses |
+| `archive_dirs_by_host` | `{}` | Host name → archive directories, for the hosts that differ from `archive_dirs`: theirs replace it (`None`: the default; one directory may be given without a list). Resolved when `params.py` is imported; `archive_dirs_entry_of_host()` names the entry a host takes |
 | `container_engine` | `"kathara"` | Container engine of the site: `"kathara"` (Docker through Kathara) or `"podman"` |
 | `container_engine_by_host` | `{}` | Host name → default engine, for the hosts that differ from `container_engine` |
 | `container_engines_allowed` | `None` | The engines a host may run projects with, e.g. `("podman", "kathara")`; `None`: its default engine alone |
@@ -323,7 +325,7 @@ The course of a lab and its question texts may hold the plain-text markers of `S
 
 ## Archive format
 
-Every evaluation writes a `zstandard`-compressed `msgpack` file with a `.zst` extension to `params.archive_dirs` (default `['/var/lib/sre/archives']`; labs may extend the list via a module-level `archive_dirs` attribute).
+Every evaluation writes a `zstandard`-compressed `msgpack` file with a `.zst` extension to `params.archive_dirs` (default `['/var/lib/sre/archives']`; labs may extend the list via a module-level `archive_dirs` attribute). A host named in `params.archive_dirs_by_host` has its own list there: `params.py` puts the entry of the host it runs on in `archive_dirs` when it is imported, so every reader of `params.archive_dirs` gets the directories of its host and none looks at the table.
 
 An entry that ends with `@@@day` (`params.archive_dir_by_day_suffix`) names a directory with one subdirectory per day: the file is then `<directory>/<YYYY-MM-DD>/<name>`, the day and the name coming from the same instant, so an archive is always in the directory of the day its name starts with (`params.split_archive_dir()`, `archive_write_dir()`, `archive_day_of_name()`). `Grade0.save_tests()` makes the directory of the day (0700) when it is missing. The readers by path go through `archive_summary.scan_archive_dirs(dirs, since=None)`: the archives directly in the directory (those of before it was by day) and those of its day subdirectories, the days before *since* not being listed. See [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch).
 

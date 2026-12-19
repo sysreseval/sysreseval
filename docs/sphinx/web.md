@@ -591,7 +591,8 @@ it, *The archive files* below: nothing of a file is ever written to the table). 
 the full name an archive lacks (the projects of the Qt GUI) are completed from the directory
 when the portal reads one (`attr_group`, `ldap_roles` / `ldap_groups`), as on the Watch page.
 
-**A host that keeps its archives by day** (an `archive_dirs` entry ending with `@@@day`:
+**A host that keeps its archives by day** (an `archive_dirs` entry ending with `@@@day`, for
+every host or for those named in `archive_dirs_by_host`:
 [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch)) is read the same way, and
 its agent lists less. An archive is in the directory of the day its name starts with, so for
 the Watch page the agent lists the days since the day before its oldest running project

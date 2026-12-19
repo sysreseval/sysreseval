@@ -14,6 +14,8 @@
 # authorized_src_dir = ["/var/lib/sre/lab", "/usr/share/sysreseval/lab", "/home"]   # where a lab file may be
 # archive_dirs = ["/var/lib/sre/archives"]    # where the evaluation archives are written
 #                                             # ("/var/lib/sre/archives@@@day": one subdirectory per day there)
+# archive_dirs_by_host = {}                   # the hosts that differ, theirs in place of archive_dirs:
+#                                             # {"pc12": ["/var/lib/sre/archives@@@day"]}
 # admin_uids = []                             # users allowed to run the archive tools (cat, sheet, outline, watch...)
 # admin_gids = [2000]                         # groups allowed to run them
 # allow_privileged_machines = True
