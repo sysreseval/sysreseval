@@ -15,8 +15,9 @@ multi-line and scripts). The students write sed scripts on three machines on the
   ``banner.sed``, ``setting.sed``, ``macs.sed``; bonus ``tracebacks.sed``, ``invisible.sed``.
 
 The scripts go in ``/root/sed`` of their machine. ``sed-check`` (``/usr/local/bin``, written by ``initial``)
-runs them on the data of the machine and compares their output with the expected one, written in
-``/root/sed/expected``.
+runs them on the data of the machine (``banner.sed`` twice in a row, as the grader does) and compares their
+output with the expected one, written in ``/root/sed/expected``; the data hold the cases of the questions, so
+that it shows the classic mistakes.
 
 Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
 inputs** of the same formats (two per program, drawn from ``Data.seed``, with the edge cases each question
@@ -157,10 +158,18 @@ def _section(rnd, name: str, keys: int, comment: str = "") -> List[str]:
     return lines + [""]
 
 
-def ini_text(rnd, section: str, last: bool) -> str:
+def _with_gap(rnd, lines: List[str]) -> List[str]:
+    """*lines* (a section) with an empty line between two of its settings."""
+    settings = [k for k, line in enumerate(lines) if " = " in line]
+    k = rnd.choice(settings[:-1])
+    return lines[:k + 1] + [""] + lines[k + 1:]
+
+
+def ini_text(rnd, section: str, last: bool, gap: bool = False) -> str:
     """An INI file: settings before the first section, then sections separated by an empty line. Before
     [section]: a section [section-backup] (the name of the section followed by more), and a comment quoting
-    "[section]"; [section] is the last section when *last*."""
+    "[section]"; [section] is the last section when *last*; an empty line between two of its settings when
+    *gap* (a range that ends at the first empty line stops there)."""
     others = [s for s in SECTIONS if s != section]
     names = rnd.sample(others, 4)
     lines = [f"; backup jobs of {rnd.choice(WORDS)}.example.net", f"version = {rnd.randint(2, 9)}", ""]
@@ -169,16 +178,19 @@ def ini_text(rnd, section: str, last: bool) -> str:
     lines += _section(rnd, names[1], 2, comment=f"# the [{section}] section is read after this one")
     if last:
         lines += _section(rnd, names[2], 3)
-        lines += _section(rnd, section, 4)[:-1]
+        own = _section(rnd, section, 4)[:-1]
     else:
-        lines += _section(rnd, section, 4)
+        own = _section(rnd, section, 4)
+    lines += _with_gap(rnd, own) if gap else own
+    if not last:
         lines += _section(rnd, names[2], 3)
         lines += _section(rnd, names[3], 2)[:-1]
     return "\n".join(lines) + "\n"
 
 
 def hidden_ini(d, i: int) -> str:
-    return ini_text(_rnd(d, f"hidden:ini:{i}"), d.section, last=(i == 2))
+    """INI 1: [section] in the middle, an empty line between two of its settings. INI 2: [section] last."""
+    return ini_text(_rnd(d, f"hidden:ini:{i}"), d.section, last=(i == 2), gap=(i == 1))
 
 
 def ref_section(text: str, d) -> str:
@@ -226,7 +238,7 @@ def log_text(rnd, day: date, before: int, after: int, error_first: bool) -> str:
                 break
             level, template = rnd.choice(LOG_MESSAGES)
             if k == -1 and n == 1:
-                level, template = "INFO", f"purge of the snapshots planned for {day.isoformat()}"
+                level, template = "INFO", f"purge of the snapshots planned for {day.isoformat()} at 02:00"
             elif rnd.random() < 0.15:
                 level, template = "ERROR", rnd.choice(ERROR_MESSAGES)
             lines.append(f"{t:%Y-%m-%d %H:%M:%S} {level} {_message(rnd, template)}")
@@ -238,7 +250,7 @@ def log_text(rnd, day: date, before: int, after: int, error_first: bool) -> str:
                          + _message(rnd, rnd.choice(ERROR_MESSAGES)))
     else:
         lines = [line for line in lines if " ERROR " not in line]
-        lines.insert(0, f"{first} INFO previous run ended without ERROR")
+        lines.insert(0, f"{first} INFO no ERROR in the previous run")
         position = rnd.randint(4, max(5, len(lines) // 2))
         stamp = lines[position - 1].split()
         lines.insert(position, f"{stamp[0]} {stamp[1]} ERROR {_message(rnd, rnd.choice(ERROR_MESSAGES))}")
@@ -410,15 +422,15 @@ def ref_block_delete(text: str, d) -> str:
 # ---------------------------------------------------------------------------
 
 
-def app_conf_text(rnd, d, count: int, indented: bool, banner_inside: bool) -> str:
-    """A configuration of the application: the setting of setting.sed active once (indented and without spaces
-    around = when *indented*), commented out with its default, named in a comment, and a setting whose name
-    starts with it (<key>_extra); the banner copied on line 3 when *banner_inside*."""
+def app_conf_text(rnd, d, count: int, indent: str, banner_inside: bool) -> str:
+    """A configuration of the application: the setting of setting.sed active once (after *indent* and without
+    spaces around = when *indent* is not empty), commented out with its default, named in a comment, and a
+    setting whose name starts with it (<key>_extra); the banner copied on line 3 when *banner_inside*."""
     keys = rnd.sample(OTHER_KEYS, count)
     lines = [f"# configuration of {rnd.choice(WORDS)}", ""]
     for key in keys:
         lines.append(f"{key} = {_value(rnd)}")
-    active = f"   {d.key}={rnd.randint(1, 9)}" if indented else f"{d.key} = {rnd.randint(1, 9)}"
+    active = f"{indent}{d.key}={rnd.randint(1, 9)}" if indent else f"{d.key} = {rnd.randint(1, 9)}"
     specials = [f"#{d.key} = {rnd.randint(1, 9)}", f"# {d.key} is read at start", f"{d.key}_extra = {rnd.randint(1, 9)}"]
     for line in specials:
         lines.insert(rnd.randint(2, len(lines)), line)
@@ -433,7 +445,7 @@ def hidden_banner(d, i: int) -> str:
     rnd = _rnd(d, f"hidden:banner:{i}")
     if i == 1:
         return f"{rnd.choice(OTHER_KEYS)} = {_value(rnd)}\n"
-    return app_conf_text(rnd, d, 5, indented=False, banner_inside=True)
+    return app_conf_text(rnd, d, 5, indent="", banner_inside=True)
 
 
 def ref_banner(text: str, d=None) -> str:
@@ -446,7 +458,10 @@ def ref_banner(text: str, d=None) -> str:
 
 
 def hidden_app(d, i: int) -> str:
-    return app_conf_text(_rnd(d, f"hidden:app:{i}"), d, 6 if i == 1 else 8, indented=(i == 1), banner_inside=False)
+    """Configuration 1: the active line indented by a tab, without blanks around =. Configuration 2: not
+    indented, with blanks around =."""
+    return app_conf_text(_rnd(d, f"hidden:app:{i}"), d, 6 if i == 1 else 8, indent="\t" if i == 1 else "",
+                         banner_inside=False)
 
 
 def _is_active_setting(line: str, key: str) -> bool:
@@ -709,14 +724,17 @@ def hidden_files(d, machine: str) -> Dict[str, str]:
     return {f"{kind}.{i}": HIDDEN[kind](d, i) for kind in kinds for i in (1, 2)}
 
 
+def twice_cmd(program: Program, file: str) -> str:
+    """The script run on *file*, then on its own output (banner.sed must change nothing the second time)."""
+    return f"sh -c '{program.command(chr(34) + '$1' + chr(34))} | sed -f {program.path}' sh {file}"
+
+
 def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
     """The two runs of a script (banner: the second one twice in a row, its output the same as once)."""
     cases = []
     for i in (1, 2):
         name = f"{program.kind}.{i}"
-        command = program.command(name)
-        if program.name == "banner" and i == 2:
-            command = f"sh -c '{program.command(chr(34) + '$1' + chr(34))} | sed -f {program.path}' sh {name}"
+        command = twice_cmd(program, name) if program.name == "banner" and i == 2 else program.command(name)
         cases.append(ProgramCase(key=f"{program.name}.{i}", command=command,
                                  expected=program.reference(files[name], d), exact=True))
     return cases
@@ -732,8 +750,14 @@ def sample_expected(p: Program, files: Dict[str, str], d) -> str:
     return p.reference(files[p.sample], d)
 
 
+def check_command(p: Program) -> str:
+    """What sed-check runs: the script on the sample of its machine (banner.sed twice in a row, as the
+    evaluation runs it on its second input)."""
+    return twice_cmd(p, p.sample) if p.name == "banner" else p.command(p.sample)
+
+
 def check_entries(machine: str) -> List[CheckEntry]:
-    return [CheckEntry(name=p.name, program=p.path, command=p.command(p.sample),
+    return [CheckEntry(name=p.name, program=p.path, command=check_command(p),
                        expected=f"{EXPECTED_DIR}/{p.name}.out", exact=True)
             for p in PROGRAMS if p.machine == machine]
 
@@ -741,15 +765,17 @@ def check_entries(machine: str) -> List[CheckEntry]:
 # the samples of the machines
 
 def samples(d) -> Dict[str, str]:
-    """The data files written by initial."""
+    """The data files written by initial. Each holds the cases the evaluation uses for its scripts, so that
+    sed-check shows the classic mistakes: an empty line inside [section], the date and ERROR inside messages,
+    the active setting indented by a tab, the banner copied on line 3 of app.conf."""
     return {
         AGENT_CONF: conf_text(_rnd(d, "sample:conf"), 12),
-        BACKUP_INI: ini_text(_rnd(d, "sample:ini"), d.section, last=False),
+        BACKUP_INI: ini_text(_rnd(d, "sample:ini"), d.section, last=False, gap=True),
         BACKUP_LOG: log_text(_rnd(d, "sample:log"), _day(d), 3, 2, error_first=False),
         MBOX: mbox_text(_rnd(d, "sample:mbox"), 7, datetime.fromisoformat(d.day + "T06:00:00") - timedelta(days=4)),
         ORDERS: orders_text(_rnd(d, "sample:orders"), d.step * 8 + 2, _day(d) - timedelta(days=12)),
         MAIN_CF: main_cf_text(_rnd(d, "sample:maincf"), d.block, at_end=False),
-        APP_CONF: app_conf_text(_rnd(d, "sample:app"), d, 9, indented=True, banner_inside=False),
+        APP_CONF: app_conf_text(_rnd(d, "sample:app"), d, 9, indent="\t", banner_inside=True),
         MACS: macs_text(_rnd(d, "sample:macs"), 10),
         WORKER_LOG: worker_text(_rnd(d, "sample:worker"), d.tb_lines, 4),
         CLIENTS: clients_text(_rnd(d, "sample:clients"), 6),
@@ -999,7 +1025,7 @@ A change that must be made **once** (a header line, a last line) is guarded by a
 script changes nothing the second time: it is **idempotent**, which is what a configuration script
 must be.
 """)
-            + info_subtitle(tr("Portability"), tag="portability")
+            + info_subtitle(tr("Portability (going further)"), tag="portability")
             + tr("""
 
 POSIX defines `p d q = l a i c y`, the line and regex addresses, ranges, `!`, blocks, `-n -e -f`, and
@@ -1011,7 +1037,10 @@ BRE. Everything marked **GNU** in this course is an extension:
 - **macOS and the BSDs** have another sed: `-i` needs a suffix argument (`sed -i '' ...`), `a`, `i`
   and `c` need the POSIX form with the text on the next line, and `0,/x/`, `FIRST~STEP` and `Q` are not
   known (recent versions accept `\\t`, `\\+` and `I`). GNU sed is `gsed` there (Homebrew).
-- **busybox sed** (Alpine containers, embedded systems) knows most GNU extensions, not all of them.
+- **busybox sed** (Alpine containers, embedded systems; `busybox sed` on the machines of this lab) has
+  some GNU extensions (`-E`, the flag `I` of `s`, `\\+ \\? \\|`, `\\t`, `A1,+N`, the text of `a`, `i`, `c`
+  on the same line) and lacks others: `/x/I`, `FIRST~STEP`, `A1,~N`, `Q`, `-s`, `--debug`, `--posix`;
+  `0,/x/` selects no line and `l` prints nothing.
 
 A script for one machine may use GNU sed freely; a script shipped to many systems keeps to POSIX or says
 that it needs GNU sed.
@@ -1043,8 +1072,8 @@ that it needs GNU sed.
 | line numbers | `sed -n '/re/='` |
 | every N-th line | `sed -n '0~N p'` (**GNU**) |
 | ignore the case | `/re/I` (**GNU**) |
-| add a line | `sed '1i\\ TEXT'`, `sed '$a\\ TEXT'` |
-| replace a whole line | `sed '/re/c\\ TEXT'` |
+| add a line | `sed '1i TEXT'`, `sed '$a TEXT'` (**GNU**) |
+| replace a whole line | `sed '/re/c TEXT'` (**GNU**) |
 | translate characters | `sed 'y/abc/ABC/'` |
 | see tabs and trailing blanks | `sed -n 'l 0'` |
 """)
@@ -1155,8 +1184,8 @@ part:
 
 Each question gives the command line that runs the script (`sed -f` or `sed -n -f`), what it must print
 and the cases it must handle. On each machine, `sed-check` runs your scripts on the data of the machine
-and compares what they print with the expected output (in `/root/sed/expected`); `sed-check section`
-checks one script.
+and compares what they print with the expected output (in `/root/sed/expected`), `banner.sed` twice in
+a row as the evaluation does; `sed-check section` checks one script.
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
 written for the evaluation and removed afterwards, which contain the cases the question names. The
@@ -1196,9 +1225,9 @@ configuration in `/etc/backup/agent.conf` and `/etc/backup/backup.ini`, and its 
 """)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `server`: two configurations (`active`), two INI files
-(`section`: the section in the middle, then last), two logs shared by `since` and `first-error` (the
-first one starts with an ERROR line; in the second one an INFO message holds the word ERROR before the
-first ERROR line).
+(`section`: the section in the middle with an empty line between two of its settings, then last), two
+logs shared by `since` and `first-error` (the first one starts with an ERROR line; in the second one an
+INFO message holds the word ERROR before the first ERROR line).
 """)),
         )
         self.question_dummy(
@@ -1239,8 +1268,8 @@ starts with `[`, which is **not** printed, or up to the end of the file. The lin
 printed as they are (comments and empty lines included).
 
 The files of the evaluation have a section `[{section}-backup]` before `[{section}]`, a comment that
-quotes `[{section}]` in another section, and in one of them `[{section}]` is the last section of the
-file.
+quotes `[{section}]` in another section; in one of them `[{section}]` has an empty line between two of
+its settings, in the other one it is the last section of the file.
 """).format(section=d.section)
             + instructor(tr("""
 **Solution.** A range from the header to the next header; inside it, the header is printed, and every
@@ -1407,8 +1436,8 @@ Section @@ref:text@@. On `config`, write the three scripts below in `/root/sed`;
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `config`: for `banner`, a file of one line, then a file with
 the banner on its line 3, run twice in a row; for `setting`, two configurations where the setting is
-commented out with its default, named in a comment and active (indented and without blanks around `=` in the
-first one), with a setting whose name starts with it (`{key}_extra`); for `macs`, two lists with comments in capitals, MAC addresses in both forms and lines that
+commented out with its default, named in a comment and active (indented by a tab and without blanks around `=`
+in the first one), with a setting whose name starts with it (`{key}_extra`); for `macs`, two lists with comments in capitals, MAC addresses in both forms and lines that
 look like one.
 """).format(key=d.key)),
         )
@@ -1486,7 +1515,8 @@ since `y` changes the whole pattern space:
             title=tr("Bonus: ranges of N lines and invisible characters (on config)"),
             hash="d07f5e3b81a6c924",
             description=tr("""
-Two more scripts on `config`, run with `sed -n -f /root/sed/NAME.sed FILE`.
+Sections @@ref:addresses@@ and @@ref:commands@@. Two more scripts on `config`, run with
+`sed -n -f /root/sed/NAME.sed FILE`.
 
 1. `tracebacks.sed`, on a log such as `/var/log/app/worker.log`: print each line that **starts** with
    `Traceback`, and the **{tb}** lines after it (a traceback is never closer than that to the next one;
@@ -1896,7 +1926,7 @@ une adresse avec `!` : `1{/^#!/!i\\ ...}` insère une ligne avant la ligne 1 seu
 une ligne `#!`. Lancé deux fois, un tel script ne change rien la seconde fois : il est **idempotent**, ce que doit
 être un script de configuration.
 """,
-    "Portability": "Portabilité",
+    "Portability (going further)": "Portabilité (pour aller plus loin)",
     """
 
 POSIX defines `p d q = l a i c y`, the line and regex addresses, ranges, `!`, blocks, `-n -e -f`, and
@@ -1908,7 +1938,10 @@ BRE. Everything marked **GNU** in this course is an extension:
 - **macOS and the BSDs** have another sed: `-i` needs a suffix argument (`sed -i '' ...`), `a`, `i`
   and `c` need the POSIX form with the text on the next line, and `0,/x/`, `FIRST~STEP` and `Q` are not
   known (recent versions accept `\\t`, `\\+` and `I`). GNU sed is `gsed` there (Homebrew).
-- **busybox sed** (Alpine containers, embedded systems) knows most GNU extensions, not all of them.
+- **busybox sed** (Alpine containers, embedded systems; `busybox sed` on the machines of this lab) has
+  some GNU extensions (`-E`, the flag `I` of `s`, `\\+ \\? \\|`, `\\t`, `A1,+N`, the text of `a`, `i`, `c`
+  on the same line) and lacks others: `/x/I`, `FIRST~STEP`, `A1,~N`, `Q`, `-s`, `--debug`, `--posix`;
+  `0,/x/` selects no line and `l` prints nothing.
 
 A script for one machine may use GNU sed freely; a script shipped to many systems keeps to POSIX or says
 that it needs GNU sed.
@@ -1923,7 +1956,10 @@ les BRE. Tout ce que ce cours marque **GNU** est une extension :
 - **macOS et les BSD** ont un autre sed : `-i` demande un argument de suffixe (`sed -i '' ...`), `a`, `i` et `c`
   demandent la forme POSIX avec le texte sur la ligne suivante, et `0,/x/`, `PREMIER~PAS` et `Q` n'y sont
   pas connus (les versions récentes acceptent `\\t`, `\\+` et `I`). GNU sed s'y appelle `gsed` (Homebrew).
-- **busybox sed** (conteneurs Alpine, systèmes embarqués) connaît la plupart des extensions GNU, pas toutes.
+- **busybox sed** (conteneurs Alpine, systèmes embarqués ; `busybox sed` sur les machines de ce TP) a
+  certaines extensions GNU (`-E`, le drapeau `I` de `s`, `\\+ \\? \\|`, `\\t`, `A1,+N`, le texte de `a`, `i`,
+  `c` sur la même ligne) et pas d'autres : `/x/I`, `PREMIER~PAS`, `A1,~N`, `Q`, `-s`, `--debug`, `--posix` ;
+  `0,/x/` ne sélectionne aucune ligne et `l` n'affiche rien.
 
 Un script destiné à une seule machine peut utiliser GNU sed librement ; un script distribué sur de nombreux
 systèmes s'en tient à POSIX ou indique qu'il a besoin de GNU sed.
@@ -1969,8 +2005,8 @@ systèmes s'en tient à POSIX ou indique qu'il a besoin de GNU sed.
 | line numbers | `sed -n '/re/='` |
 | every N-th line | `sed -n '0~N p'` (**GNU**) |
 | ignore the case | `/re/I` (**GNU**) |
-| add a line | `sed '1i\\ TEXT'`, `sed '$a\\ TEXT'` |
-| replace a whole line | `sed '/re/c\\ TEXT'` |
+| add a line | `sed '1i TEXT'`, `sed '$a TEXT'` (**GNU**) |
+| replace a whole line | `sed '/re/c TEXT'` (**GNU**) |
 | translate characters | `sed 'y/abc/ABC/'` |
 | see tabs and trailing blanks | `sed -n 'l 0'` |
 """: """
@@ -1985,8 +2021,8 @@ systèmes s'en tient à POSIX ou indique qu'il a besoin de GNU sed.
 | les numéros de ligne | `sed -n '/re/='` |
 | une ligne sur N | `sed -n '0~N p'` (**GNU**) |
 | ignorer la casse | `/re/I` (**GNU**) |
-| ajouter une ligne | `sed '1i\\ TEXTE'`, `sed '$a\\ TEXTE'` |
-| remplacer une ligne entière | `sed '/re/c\\ TEXTE'` |
+| ajouter une ligne | `sed '1i TEXTE'`, `sed '$a TEXTE'` (**GNU**) |
+| remplacer une ligne entière | `sed '/re/c TEXTE'` (**GNU**) |
 | translittérer des caractères | `sed 'y/abc/ABC/'` |
 | voir les tabulations et les blancs en fin de ligne | `sed -n 'l 0'` |
 """,
@@ -2009,8 +2045,8 @@ part:
 
 Each question gives the command line that runs the script (`sed -f` or `sed -n -f`), what it must print
 and the cases it must handle. On each machine, `sed-check` runs your scripts on the data of the machine
-and compares what they print with the expected output (in `/root/sed/expected`); `sed-check section`
-checks one script.
+and compares what they print with the expected output (in `/root/sed/expected`), `banner.sed` twice in
+a row as the evaluation does; `sed-check section` checks one script.
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
 written for the evaluation and removed afterwards, which contain the cases the question names. The
@@ -2034,8 +2070,8 @@ la machine de la partie :
 
 Chaque question donne la ligne de commande qui lance le script (`sed -f` ou `sed -n -f`), ce qu'il doit afficher
 et les cas qu'il doit traiter. Sur chaque machine, `sed-check` lance vos scripts sur les données de la machine et
-compare ce qu'ils affichent avec la sortie attendue (dans `/root/sed/expected`) ; `sed-check section` vérifie un
-seul script.
+compare ce qu'ils affichent avec la sortie attendue (dans `/root/sed/expected`), `banner.sed` deux fois de suite
+comme le fait l'évaluation ; `sed-check section` vérifie un seul script.
 
 L'évaluation n'utilise pas ces données : elle lance chaque script sur **deux autres fichiers du même format**,
 écrits pour l'évaluation et supprimés ensuite, qui contiennent les cas que nomme la question. La sortie est
@@ -2080,12 +2116,13 @@ configuration dans `/etc/backup/agent.conf` et `/etc/backup/backup.ini`, et son 
 """,
     """
 **For the instructor.** The hidden inputs of `server`: two configurations (`active`), two INI files
-(`section`: the section in the middle, then last), two logs shared by `since` and `first-error` (the
-first one starts with an ERROR line; in the second one an INFO message holds the word ERROR before the
-first ERROR line).
+(`section`: the section in the middle with an empty line between two of its settings, then last), two
+logs shared by `since` and `first-error` (the first one starts with an ERROR line; in the second one an
+INFO message holds the word ERROR before the first ERROR line).
 """: """
 **Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `server` : deux configurations (`active`), deux
-fichiers INI (`section` : la section au milieu, puis en dernier), deux journaux partagés par `since` et
+fichiers INI (`section` : la section au milieu avec une ligne vide entre deux de ses paramètres, puis en
+dernier), deux journaux partagés par `since` et
 `first-error` (le premier commence par une ligne ERROR ; dans le second, un message INFO contient le mot ERROR
 avant la première ligne ERROR).
 """,
@@ -2138,8 +2175,8 @@ starts with `[`, which is **not** printed, or up to the end of the file. The lin
 printed as they are (comments and empty lines included).
 
 The files of the evaluation have a section `[{section}-backup]` before `[{section}]`, a comment that
-quotes `[{section}]` in another section, and in one of them `[{section}]` is the last section of the
-file.
+quotes `[{section}]` in another section; in one of them `[{section}]` has an empty line between two of
+its settings, in the other one it is the last section of the file.
 """: """
 Commande : `sed -n -f /root/sed/section.sed FICHIER`, `FICHIER` étant un fichier INI comme
 `/etc/backup/backup.ini` : des paramètres, puis des sections qui commencent par une ligne d'en-tête `[nom]`.
@@ -2149,7 +2186,8 @@ ligne qui commence par `[`, laquelle n'est **pas** affichée, ou jusqu'à la fin
 section sont affichées telles quelles (commentaires et lignes vides compris).
 
 Les fichiers de l'évaluation ont une section `[{section}-backup]` avant `[{section}]`, un commentaire qui cite
-`[{section}]` dans une autre section, et dans l'un d'eux `[{section}]` est la dernière section du fichier.
+`[{section}]` dans une autre section ; dans l'un d'eux, `[{section}]` a une ligne vide entre deux de ses
+paramètres, dans l'autre c'est la dernière section du fichier.
 """,
     """
 **Solution.** A range from the header to the next header; inside it, the header is printed, and every
@@ -2376,14 +2414,14 @@ Section @@ref:text@@. Sur `config`, écrivez les trois scripts ci-dessous dans `
     """
 **For the instructor.** The hidden inputs of `config`: for `banner`, a file of one line, then a file with
 the banner on its line 3, run twice in a row; for `setting`, two configurations where the setting is
-commented out with its default, named in a comment and active (indented and without blanks around `=` in the
-first one), with a setting whose name starts with it (`{key}_extra`); for `macs`, two lists with comments in capitals, MAC addresses in both forms and lines that
+commented out with its default, named in a comment and active (indented by a tab and without blanks around `=`
+in the first one), with a setting whose name starts with it (`{key}_extra`); for `macs`, two lists with comments in capitals, MAC addresses in both forms and lines that
 look like one.
 """: """
 **Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `config` : pour `banner`, un fichier d'une ligne,
 puis un fichier avec la bannière sur sa ligne 3, lancé deux fois de suite ; pour `setting`, deux configurations
-où le paramètre est commenté avec sa valeur par défaut, nommé dans un commentaire et actif (indenté et sans
-blancs autour de `=` dans la première), avec un paramètre dont le nom commence par le sien (`{key}_extra`) ; pour `macs`, deux listes avec des commentaires en majuscules, des
+où le paramètre est commenté avec sa valeur par défaut, nommé dans un commentaire et actif (indenté par une
+tabulation et sans blancs autour de `=` dans la première), avec un paramètre dont le nom commence par le sien (`{key}_extra`) ; pour `macs`, deux listes avec des commentaires en majuscules, des
 adresses MAC sous les deux formes et des lignes qui ressemblent à une adresse.
 """,
     "banner.sed: a managed file": "banner.sed : un fichier géré",
@@ -2482,7 +2520,8 @@ puisque `y` change tout l'espace de travail :
     "Bonus - Ranges of N lines and invisible characters": "Bonus - Plages de N lignes et caractères invisibles",
     "Bonus: ranges of N lines and invisible characters (on config)": "Bonus : plages de N lignes et caractères invisibles (sur config)",
     """
-Two more scripts on `config`, run with `sed -n -f /root/sed/NAME.sed FILE`.
+Sections @@ref:addresses@@ and @@ref:commands@@. Two more scripts on `config`, run with
+`sed -n -f /root/sed/NAME.sed FILE`.
 
 1. `tracebacks.sed`, on a log such as `/var/log/app/worker.log`: print each line that **starts** with
    `Traceback`, and the **{tb}** lines after it (a traceback is never closer than that to the next one;
@@ -2492,7 +2531,8 @@ Two more scripts on `config`, run with `sed -n -f /root/sed/NAME.sed FILE`.
    whatever its length**: `\\t` for a tab, `\\\\` for a backslash, `$` at the end. The files of the
    evaluation have a backslash in a path and a long line.
 """: """
-Deux scripts de plus sur `config`, lancés par `sed -n -f /root/sed/NOM.sed FICHIER`.
+Sections @@ref:addresses@@ et @@ref:commands@@. Deux scripts de plus sur `config`, lancés par
+`sed -n -f /root/sed/NOM.sed FICHIER`.
 
 1. `tracebacks.sed`, sur un journal comme `/var/log/app/worker.log` : affichez chaque ligne qui **commence** par
    `Traceback`, et les **{tb}** lignes qui la suivent (un traceback n'est jamais plus proche que cela du suivant ;

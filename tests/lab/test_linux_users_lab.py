@@ -6,8 +6,10 @@ The archives of tests/mock_data/linux-users/lab/ were recorded on s12 (2026-11-2
 images): an untouched project, each part alone (``solve_part1`` to ``solve_part6``, ``solve_bonus``),
 and the reference solution.  An alternative solution (adduser, passwd -l, gpasswd, symbolic chmod,
 umask in .bashrc, setfacl ...:rx) was checked live the same day: every machine-graded element.
-The live captures untouched.json / final.json of the same directory were recorded on x02 on 2026-12-12,
-after the review of that day (TestReplay).
+Those archives are older than the configurations of 2026-12-19 (a password hashed with SHA-512, a directory
+the others enter but cannot list: NEW) and than the test of that directory, which replay_old() leaves at its
+placeholder, as sre re-eval does. The live captures untouched.json / final.json of the same directory were
+recorded on x05 on 2026-12-19, after the second review (TestReplay).
 """
 import json
 import random
@@ -21,12 +23,51 @@ FILE = 'linux-users.py'
 PARTS = {'part1': 11, 'part2': 11, 'part3': 9, 'part4': 12, 'part5': 10, 'part6': 6, 'bonus': 4}
 TOTAL, BONUS = 59, 4
 ZERO = {k: 0 for k in PARTS}
-FORMS = {'answer_orphan': 1, 'answer_scheme': 1, 'answer_octal': 1, 'answer_xdir': 1, 'answer_suid': 1}
+FORMS = {'answer_orphan': 1, 'answer_octal': 1, 'answer_suid': 1}
+# the configurations that replaced the two dropdowns (answer_scheme, answer_xdir) on 2026-12-19: the
+# archives of s12 never did them
+NEW = {'sha512_hash', 'handouts_traverse'}
 
 
 @pytest.fixture(scope='module')
 def lab():
     return h.load_lab(FILE)
+
+
+def replay_old(lab, tag, answers=True, mutate=None):
+    """h.replay() of an archive of s12, recorded before the access test of /srv/handouts: that one command is
+    left at its placeholder (what sre re-eval does), every other one must be in the archive."""
+    raw = h.archive(FILE[:-3], tag)
+    data = h.archive_data(lab, raw)
+    recorded = {(m, cmd): tuple(result) for (m, _s), cmds in raw['tests'].items()
+                for (cmd, _t), result in cmds.items()}
+
+    def respond(machine, command):
+        result = recorded.get((machine, command))
+        if result is None:
+            assert machine == 'fileserver' and f' {lab.HANDOUTS} ' in command, command
+            return None
+        return mutate(machine, command, result) if mutate else result
+
+    return h.run(lab, FILE, data, (raw.get('answers') or {}) if answers else {}, respond), data
+
+
+def with_values(data, **values):
+    """A copy of *data* with some fields changed (through JSON: the dataclass has slots)."""
+    stored = json.loads(data.to_json())
+    stored['data'].update(values)
+    return type(data).from_json(json.dumps(stored))
+
+
+def course(lab, data, lang):
+    ns = h.net_scheme(lab, FILE, data)
+    return h.text(h.resolve_informations(ns.informations)[0], lang)
+
+
+def question(lab, data, title, instructor_mode=True):
+    """The question whose title ends with *title* (the titles start with their section number)."""
+    grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=instructor_mode)
+    return next(q for q in grade.get_questions_ordered() if h.text(q.title).endswith(title))
 
 
 @pytest.fixture(scope='module')
@@ -49,6 +90,44 @@ class TestData:
             assert all(2000 < u < 3000 for u in d.p1_uids) and all(3000 < g < 4000 for g in d.p1_gids)
             assert d.p1_groups[0] != d.p1_groups[1] and d.pw_password != d.leaver_password
             assert d.expire_date > lab.date.today().isoformat()
+            assert d.webops_service in lab.WEBOPS_SERVICES and d.archiver_program in lab.ARCHIVER_PROGRAMS
+            assert d.umask in lab.UMASKS
+
+    def test_the_draws(self, lab, tmp_pub_dir):
+        seen = {'service': set(), 'program': set(), 'umask': set()}
+        for _ in range(300):
+            d = lab.Data.generate()
+            seen['service'].add(d.webops_service)
+            seen['program'].add(d.archiver_program)
+            seen['umask'].add(d.umask)
+        assert seen == {'service': set(lab.WEBOPS_SERVICES), 'program': set(lab.ARCHIVER_PROGRAMS),
+                        'umask': set(lab.UMASKS)}
+        # never a value of the course (its examples: apache2, tar, 022, 077)
+        assert 'apache2' not in lab.WEBOPS_SERVICES and '/usr/bin/tar' not in lab.ARCHIVER_PROGRAMS
+        assert not {'022', '077', '002'} & set(lab.UMASKS)
+
+    def test_the_course_holds_no_drawn_value(self, lab, data, tmp_pub_dir):
+        for lang in ('en', 'fr'):
+            text = course(lab, data, lang)
+            assert text == course(lab, with_values(data, webops_service='cron', archiver_program='/usr/bin/zstd',
+                                                   umask='037'), lang)
+            assert not any(f'restart {s}' in text for s in lab.WEBOPS_SERVICES)
+            assert not any(p in text for p in lab.ARCHIVER_PROGRAMS)
+            assert not any(f'umask {u}' in text or f'`{u}`' in text for u in lab.UMASKS)
+
+    def test_a_project_of_before_keeps_its_values(self, lab, data):
+        stored = json.loads(data.to_json())
+        for name in ('webops_service', 'archiver_program', 'umask'):
+            del stored['data'][name]
+        old = type(data).from_json(json.dumps(stored))
+        assert (old.webops_service, old.archiver_program, old.umask) == ('nginx', '/usr/bin/rsync', '027')
+        assert lab.webops_command(old) == '/usr/bin/systemctl restart nginx'
+
+    @pytest.mark.parametrize('umask, modes', [('027', ('rw-r-----', 'rwxr-x---')), ('007', ('rw-rw----', 'rwxrwx---')),
+                                              ('037', ('rw-r-----', 'rwxr-----'))])
+    def test_the_modes_of_the_umask(self, lab, data, umask, modes):
+        # measured on x05 (2026-12-19): su - u, then touch f and mkdir d, with umask N in ~/.profile
+        assert lab.umask_modes(with_values(data, umask=umask)) == modes
 
     def test_json_round_trip(self, lab, data):
         assert type(data).from_json(data.to_json()).to_json() == data.to_json()
@@ -64,6 +143,8 @@ class TestData:
         assert fs[lab.REPORTS]['mode'] == 0o755 and fs[lab.KEY]['mode'] == 0o644
         # the web tree starts with modes to fix
         assert any(e['mode'] not in (0o755, 0o644) for p, e in fs.items() if p.startswith(lab.PUBLIC))
+        # everybody lists the directory of part 4 at start
+        assert fs[lab.HANDOUTS]['mode'] == 0o755 and fs[lab.HANDOUT]['mode'] == 0o644
 
 
 class TestStates:
@@ -83,6 +164,17 @@ class TestStates:
         assert any(f'chmod 4755 {data.suid_binary}' in c for c in h.commands(ops, 2, 'fileserver'))
         # the trees are built once their owners exist
         assert any('sre_tree_builder.py' in c for c in h.commands(ops, 2, 'fileserver'))
+
+    def test_the_states_follow_the_draws(self, lab, data, tmp_pub_dir):
+        d = with_values(data, webops_service='cron', archiver_program='/usr/bin/zstd', umask='037')
+        ns = h.net_scheme(lab, FILE, d)
+        rules = h.files(h.state_ops(ns, 'solve_part3'), 1, 'gateway')
+        assert rules[f'/etc/sudoers.d/{lab.WEBOPS}'] == '%webops ALL=(root) /usr/bin/systemctl restart cron\n'
+        assert rules[f'/etc/sudoers.d/{lab.ARCHIVER}'] == 'archiver ALL=(root) NOPASSWD: /usr/bin/zstd\n'
+        assert any(c.startswith("echo 'umask 037' >> ") for c in h.commands(h.state_ops(ns, 'solve_part5')))
+        assert f"echo '{lab.CONTRACTOR}:{lab.contractor_password(d)}' | chpasswd -c SHA512" in h.commands(
+            h.state_ops(ns, 'solve_part2'))
+        assert f'chmod o=x {lab.HANDOUTS}' in h.commands(h.state_ops(ns, 'solve_part4'))
 
     def test_sudoers_files_of_the_solution(self, lab, data, tmp_pub_dir):
         ns = h.net_scheme(lab, FILE, data)
@@ -108,11 +200,27 @@ class TestGrading:
         for state in ('solve_part2', 'solve_part4', 'solve_part5'):
             assert set(grade.get_cheat_answers(state)) < set(cheat)
 
-    def test_choices_for_the_instructor_only(self, lab, data, tmp_pub_dir):
+    def test_no_dropdown_left(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None)
-        scopes = {str(e.title): e.scope for e in grade.get_grade_list()}
-        assert scopes['answer_scheme'] == scopes['answer_xdir'] == h.params.EXO_EVAL_SCOPE
-        assert scopes['answer_orphan'] == h.params.BOTH_EVAL_SCOPE
+        for q in grade.get_questions_ordered():
+            for lang in ('en', 'fr'):
+                assert not re.search(r'@@\{\w+~?\d*:>', h.text(q.description, lang))
+        assert {e.scope for e in grade.get_grade_list()} == {h.params.BOTH_EVAL_SCOPE}
+        assert not {'answer_scheme', 'answer_xdir'} & {str(e.title) for e in grade.get_grade_list()}
+
+    def test_the_texts_follow_the_draws(self, lab, data, tmp_pub_dir):
+        d = with_values(data, webops_service='cron', archiver_program='/usr/bin/zstd', umask='007')
+        sudo_q, special_q, bonus_q = (question(lab, d, t) for t in (
+            'Giving rights with sudo', 'Special bits and umask', 'Bonus: a default ACL, sudoedit'))
+        for lang in ('en', 'fr'):
+            sudo = h.text(sudo_q.description, lang)
+            assert '`/usr/bin/systemctl restart cron`' in sudo and '`/usr/bin/zstd`' in sudo
+            assert f'`sudo -l -U {d.webops_members[0]} /usr/bin/systemctl restart cron`' in sudo
+            assert 'nginx' not in sudo and 'rsync' not in sudo
+            special = h.text(special_q.description, lang)
+            assert '`rw-rw----`' in special and '`rwxrwx---`' in special and "umask 007" in special
+            bonus = h.text(bonus_q.description, lang)
+            assert f'`/etc/sudoers.d/{lab.DOCWRITER}`' in bonus.split('**Solution.**')[0]
 
     def test_texts(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
@@ -153,26 +261,27 @@ class TestRealEvaluations:
     """What running projects really answered (s12, 2026-11-29)."""
 
     def test_untouched(self, lab, tmp_pub_dir):
-        assert h.totals(h.replay(lab, FILE, 'initial')[0]) == (0, TOTAL, 0)
+        assert h.totals(replay_old(lab, 'initial')[0]) == (0, TOTAL, 0)
 
     def test_final(self, lab, tmp_pub_dir):
-        grade, _ = h.replay(lab, FILE, 'final')
-        assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+        grade, _ = replay_old(lab, 'final')
+        assert set(h.missing(grade)) == NEW and h.by_part(grade) == dict(PARTS, part2=10, part4=11)
 
     @pytest.mark.parametrize('part', ['part1', 'part2', 'part3', 'part4', 'part5', 'part6'])
     def test_each_part_alone(self, lab, tmp_pub_dir, part):
-        grade, _ = h.replay(lab, FILE, f'solve_{part}')
-        assert h.by_part(grade) == dict(ZERO, **{part: PARTS[part]})
+        grade, _ = replay_old(lab, f'solve_{part}')
+        # recorded before the configurations of 2026-12-19, one point each in parts 2 and 4
+        assert h.by_part(grade) == dict(ZERO, **{part: PARTS[part] - (part in ('part2', 'part4'))})
 
     def test_bonus_alone(self, lab, tmp_pub_dir):
         # the bonus applies the ACL of part 6 first (its default ACL builds on it); its sudoers file is not
         # one of part 3 (sudoers_files is gated on part 3's own rules since the review of 2026-12-12)
-        grade, _ = h.replay(lab, FILE, 'solve_bonus')
+        grade, _ = replay_old(lab, 'solve_bonus')
         assert h.by_part(grade) == dict(ZERO, part6=6, bonus=4)
 
     def test_typed_answers_count(self, lab, tmp_pub_dir):
-        grade, _ = h.replay(lab, FILE, 'final', answers=False)
-        assert set(h.missing(grade)) == set(FORMS)
+        grade, _ = replay_old(lab, 'final', answers=False)
+        assert set(h.missing(grade)) == set(FORMS) | NEW
 
     @pytest.mark.parametrize('machine, needle, change, lost', [
         ('accounts', '--as student su ', lambda r: (r[0].replace('"ok": true', '"ok": false'), r[1]),
@@ -189,14 +298,14 @@ class TestRealEvaluations:
         ('fileserver', 'stat -c', lambda r: (r[0].replace('readable=yes', 'readable=no'), r[1]), {'default_acl'}),
     ])
     def test_each_element_on_its_output(self, lab, tmp_pub_dir, machine, needle, change, lost):
-        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on(machine, needle), change))
-        assert set(h.missing(grade)) == lost
+        grade, _ = replay_old(lab, 'final', mutate=h.mutate_when(h.on(machine, needle), change))
+        assert set(h.missing(grade)) == lost | NEW
 
     def test_full_admin_through_the_group_sudo(self, lab, tmp_pub_dir):
         # a direct rule "opslead ALL=(ALL:ALL) ALL": sudo -l is the same, id -nG lists the private group only
-        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(
+        grade, _ = replay_old(lab, 'final', mutate=h.mutate_when(
             h.on('gateway', 'sudo -l -U'), lambda r: (r[0].replace('opslead sudo\n', 'opslead\n'), r[1])))
-        assert h.missing(grade) == ['full_admin']
+        assert set(h.missing(grade)) == {'full_admin'} | NEW
 
     @staticmethod
     def _bad_mode(name):
@@ -209,53 +318,51 @@ class TestRealEvaluations:
         return change
 
     def test_a_bonus_file_in_0640_takes_nothing_from_part3(self, lab, tmp_pub_dir):
-        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('gateway', 'sudo -l -U'),
-                                                                     self._bad_mode('docwriter')))
-        assert h.missing(grade) == []
+        grade, _ = replay_old(lab, 'final', mutate=h.mutate_when(h.on('gateway', 'sudo -l -U'),
+                                                                 self._bad_mode('docwriter')))
+        assert set(h.missing(grade)) == NEW
 
     def test_a_part3_file_in_0640(self, lab, tmp_pub_dir):
-        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('gateway', 'sudo -l -U'),
-                                                                     self._bad_mode('webops')))
-        assert h.missing(grade) == ['sudoers_files']
+        grade, _ = replay_old(lab, 'final', mutate=h.mutate_when(h.on('gateway', 'sudo -l -U'),
+                                                                 self._bad_mode('webops')))
+        assert set(h.missing(grade)) == {'sudoers_files'} | NEW
 
     def test_auditor_in_finance_instead_of_an_acl(self, lab, tmp_pub_dir):
         # the auditor reads through the group finance (forbidden): no ACL entry of the auditor
-        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(
+        grade, _ = replay_old(lab, 'final', mutate=h.mutate_when(
             h.on('fileserver', 'stat -c'), lambda r: (re.sub(r'(?m)^user:auditor:.*\n', '', r[0]), r[1])))
-        assert h.missing(grade) == ['acl_entries', 'auditor_reads', 'owner_kept']
+        assert set(h.missing(grade)) == {'acl_entries', 'auditor_reads', 'owner_kept'} | NEW
 
     @pytest.mark.parametrize('typed, lost', [('750', []), ('0750', []), (' 0750 ', []), ('755', ['answer_octal'])])
     def test_octal_answer(self, lab, tmp_pub_dir, typed, lost):
         raw = h.archive('linux-users', 'final')
-        grade, data = h.replay(lab, FILE, 'final')
+        grade, data = replay_old(lab, 'final')
         key = next(k for k, v in raw['answers'].items() if isinstance(v, str) and '"octal"' in v)
         answers = dict(raw['answers'], **{key: json.dumps(dict(json.loads(raw['answers'][key]), octal=typed))})
         recorded = {(m, c): tuple(r) for (m, _s), cmds in raw['tests'].items() for (c, _t), r in cmds.items()}
-        grade = h.run(lab, FILE, data, answers, lambda m, c: recorded[(m, c)])
-        assert h.missing(grade) == lost
+        grade = h.run(lab, FILE, data, answers, lambda m, c: recorded.get((m, c)))
+        assert set(h.missing(grade)) == set(lost) | NEW
 
     def test_access_of_the_outsider(self, lab, tmp_pub_dir):
-        grade, data = h.replay(lab, FILE, 'final')
+        grade, data = replay_old(lab, 'final')
         report = f'{lab.REPORTS}/{data.report_names[0]}'
         line = f'{data.outsider} r {report} no'
-        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(
+        grade, _ = replay_old(lab, 'final', mutate=h.mutate_when(
             h.on('fileserver', 'test -r'), lambda r: (r[0].replace(line, line[:-2] + 'yes'), r[1])))
-        assert h.missing(grade) == ['reports_access']
+        assert set(h.missing(grade)) == {'reports_access'} | NEW
 
-    def test_scheme_answer(self, lab, tmp_pub_dir):
+    def test_the_answers_of_the_dropdowns_count_no_more(self, lab, tmp_pub_dir):
+        # the archive's answers still hold scheme and xdir: nothing reads them
         raw = h.archive('linux-users', 'final')
-        grade, data = h.replay(lab, FILE, 'final')
-        key = next(k for k, v in raw['answers'].items() if isinstance(v, str) and '"scheme"' in v)
-        answers = dict(raw['answers'], **{key: json.dumps({'orphan': data.orphan_file, 'scheme': 'sha512'})})
-        recorded = {(m, c): tuple(r) for (m, _s), cmds in raw['tests'].items() for (c, _t), r in cmds.items()}
-        grade = h.run(lab, FILE, data, answers, lambda m, c: recorded[(m, c)])
-        assert h.missing(grade) == ['answer_scheme']
+        assert any(isinstance(v, str) and '"scheme"' in v for v in raw['answers'].values())
+        grade, _ = replay_old(lab, 'final')
+        assert not {'answer_scheme', 'answer_xdir'} & {str(e.title) for e in grade.get_grade_list()}
 
 
 class TestReplay:
-    """The live captures of x02 (2026-12-12, sysreseval/base13:1.38, Kathara on Docker), recorded by the
-    review's live_review.py --mock-dir after its changes: tests/mock_data/linux-users/untouched.json and
-    final.json (the project's data, the outputs the grader read, the answers by question hash, the total)."""
+    """The live captures of x05 (2026-12-19, sysreseval/base13:1.38, Podman), recorded by the second review's
+    live_review.py --mock-dir after its changes: tests/mock_data/linux-users/untouched.json and final.json (the
+    project's data, the outputs the grader read, the answers by question hash, the total)."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched', answers=False)
@@ -270,3 +377,24 @@ class TestReplay:
         grade, _, _ = h.replay_capture(lab, FILE, 'final', answers=False)
         assert set(h.missing(grade)) == set(FORMS)
         assert h.totals(grade) == (TOTAL - sum(FORMS.values()), TOTAL, BONUS)
+
+    def test_the_password_of_contractor_hashed_with_yescrypt(self, lab, tmp_pub_dir):
+        grade, data, captured = h.replay_capture(lab, FILE, 'final', mutate=h.mutate_when(
+            h.on('accounts', 'getent shadow'), lambda r: (r[0].replace(f'{lab.CONTRACTOR}:$6$', f'{lab.CONTRACTOR}:$y$'),
+                                                          r[1])))
+        assert h.missing(grade) == ['sha512_hash']
+
+    @pytest.mark.parametrize('probe, answer', [('x', 'no'), ('r', 'yes')])
+    def test_the_directory_of_part_4(self, lab, tmp_pub_dir, probe, answer):
+        _, data, _ = h.replay_capture(lab, FILE, 'final')
+        line = f'{data.outsider} {probe} {lab.HANDOUTS} '
+        grade, _, _ = h.replay_capture(lab, FILE, 'final', mutate=h.mutate_when(
+            h.on('fileserver', f' {lab.HANDOUTS} '),
+            lambda r: (re.sub(rf'(?m)^{re.escape(line)}(yes|no)$', line + answer, r[0]), r[1])))
+        assert h.missing(grade) == ['handouts_traverse']
+
+    def test_the_drawn_umask(self, lab, tmp_pub_dir):
+        _, data, _ = h.replay_capture(lab, FILE, 'final')
+        grade, _, _ = h.replay_capture(lab, FILE, 'final', mutate=h.mutate_when(
+            h.on('fileserver', 'stat -c'), lambda r: (r[0].replace(f'0{data.umask}', '0022'), r[1])))
+        assert h.missing(grade) == ['umask']

@@ -107,6 +107,8 @@ class TestPrograms:
         entries = {e.name: e.command for e in lab.check_entries('gateway')}
         for name in ('sshd', 'hosts', 'sites'):
             assert 'mktemp' in entries[name] and f'-f /root/sed/{name}.sed {lab.PROGRAM[name].sample}' not in entries[name]
+            # sshd.sed and hosts.sed twice in a row, as the evaluation runs them on their second input
+            assert entries[name].count(f'-f /root/sed/{name}.sed') == (1 if name == 'sites' else 2)
         assert entries['slug'] == f'sed -E -f /root/sed/slug.sed {lab.TITLES}'
 
     def test_each_machine_check_is_small(self, lab):
@@ -165,6 +167,7 @@ class TestHiddenInputs:
                 assert any(line.endswith(' kept') and 'reference' in line and 'XXXX' not in line for line in masked)
                 assert any(line.endswith(' kept') and 'ticket' in line and 'XXXX' not in line for line in masked)
                 assert any('password=a&b=' in line for line in lines)
+                assert any('password=********\tfrom ' in line for line in masked)  # a tab after a value
                 assert [line[:19] for line in lines] == sorted(line[:19] for line in lines)
 
     def test_customers(self, lab):
@@ -217,8 +220,12 @@ class TestHiddenInputs:
             for i in (1, 2):
                 text = lab.hidden_sshd(d, i)
                 lines = text.splitlines()
-                first_match = next(k for k, line in enumerate(lines) if line.startswith('Match '))
+                first_match = next(k for k, line in enumerate(lines) if line.lower().startswith('match '))
                 assert '#Match User anoncvs' in lines[:first_match] and '#GatewayPorts no' in lines
+                assert lines[first_match].startswith('match ' if i == 1 else 'Match ')
+                comment = lines.index('#Match User anoncvs')
+                between = lab.ref_sshd('\n'.join(lines[comment:first_match]) + '\n', d).splitlines()
+                assert (between != lines[comment:first_match]) == (i == 2)  # a setting after #Match
                 after = lab.ref_sshd(text, d).splitlines()
                 assert after[first_match:] == lines[first_match:]
                 assert f'Port {d.ssh_port}' in after and 'PermitRootLogin no' in after
@@ -229,7 +236,7 @@ class TestHiddenInputs:
                     assert any(line.startswith('permitrootlogin ') for line in lines)
                 else:
                     assert '# PermitRootLogin yes' in lines and '\tPermitRootLogin yes' in lines
-                    assert sum(line.startswith('Match ') for line in lines) == 2
+                    assert sum(line.lower().startswith('match ') for line in lines) == 2
 
     def test_hosts(self, lab):
         for seed in SEEDS:
@@ -258,6 +265,23 @@ class TestHiddenInputs:
                 assert shown.count('== ') == 2 * len(files) and shown.count(lab.SITES_MARK) == len(files)
                 assert 'listen 8080;' in shown and f'listen {d.listen_port};' in shown
 
+    def test_samples_hold_the_cases(self, lab):
+        # sed-check runs the scripts on the samples: sshd_config and hosts hold the cases of both hidden inputs
+        for seed in SEEDS:
+            d = draw(lab, seed)
+            s = lab.samples(d)
+            lines = s[lab.SSHD_CONFIG].splitlines()
+            matches = [k for k, line in enumerate(lines) if line.lower().startswith('match ')]
+            assert len(matches) == 2 and lines[matches[0]].startswith('match ')
+            assert any(line.startswith('permitrootlogin ') for line in lines)
+            assert '# PermitRootLogin yes' in lines and '\tPermitRootLogin yes' in lines[:matches[0]]
+            assert lines[matches[0] - 1].startswith('PermitRootLogin ')  # after the #Match comment
+            hosts = s[lab.CONFIG_HOSTS].splitlines()
+            # the second hidden case: run twice, a d before the $a deletes the line the first run appended
+            assert not lab._names_host(hosts[-1], d.host) and sum(lab._names_host(x, d.host) for x in hosts) == 1
+            assert any(f'password=' in line and '\t' in line for line in s[lab.AUTH_LOG].splitlines())
+            assert '   ' in s[lab.SETTINGS].splitlines()
+
     def test_titles(self, lab):
         for seed in SEEDS:
             d = draw(lab, seed)
@@ -266,6 +290,7 @@ class TestHiddenInputs:
                 assert lines[0].startswith('  ') and lines[0].endswith('!') and lines[1].startswith('(draft)')
                 assert all(lab.ref_slug(line + '\n').strip('\n') for line in lines)
                 assert any(c.isdigit() for c in ''.join(lines))
+                assert any(c.isupper() for c in lines[2])  # a word with a capital, which [a-z]+ misses
 
 
 class TestReferences:
@@ -429,6 +454,7 @@ MISTAKES = [
     ('mask', lambda s: s.replace('s/\\bpassword=', 's/password='), {1, 2}),
     ('mask', lambda s: s.replace('password=[^[:blank:]]*', 'password=.*'), {1, 2}),
     ('mask', lambda s: s.replace('\\1[0-9]{4}\\1', '[- ][0-9]{4}[- ]'), {1, 2}),
+    ('mask', lambda s: s.replace('password=[^[:blank:]]*', 'password=[^ ]*'), {1, 2}),  # a tab after a value
     ('nth', lambda s: s.replace('[^,]*', '[^,]\\{1,\\}'), {1, 2}),
     ('nth', lambda s: s.replace('1!s/', 's/'), {1, 2}),
     ('domain', lambda s: s.replace('s/\\b@OLD@\\b/', 's/\\b@OLD_TEXT@\\b/'), {1, 2}),  # the dots not escaped
@@ -436,10 +462,14 @@ MISTAKES = [
     ('env', lambda s: s.replace('^([a-z][a-z0-9_]*)', '^(.*)'), {1, 2}),
     ('env', lambda s: s.replace('\\E', ''), {1, 2}),
     ('env', lambda s: s.replace('/^[[:space:]]*([#;]|$)/d\n', ''), {1, 2}),
+    ('env', lambda s: s.replace('/^[[:space:]]*([#;]|$)/d\n', '/^[#;]/d\n/^$/d\n'), {1, 2}),  # lines of blanks
     ('requests', lambda s: s.replace(' HTTP\\/[0-9.]+"', '[^"]*"'), {1, 2}),
     ('sshd', lambda s: s.replace('/^Match/I,$!{', '{'), {1, 2}),
     ('sshd', lambda s: s.replace('/I\n', '/\n'), {1}),
     ('sshd', lambda s: s.replace('s/^[#[:space:]]*PermitRootLogin', 's/^#*PermitRootLogin'), {2}),
+    # a range from an unanchored /Match/ starts at the #Match comment: the setting after it stays
+    ('sshd', lambda s: s.replace('/^Match/I,$!{', '/Match/,$!{'), {2}),
+    ('sshd', lambda s: s.replace('/^Match/I,$!{', '/^Match/,$!{'), {1}),  # the first block written match
     # the d before the $a: the last line of the first file lost, and the second run of the second file deletes
     # the line the first run appended
     ('hosts', lambda s: '\n'.join([s.split('\n')[0], s.split('\n')[3], s.split('\n')[1], s.split('\n')[2], '']),
@@ -451,6 +481,7 @@ MISTAKES = [
     ('sites', lambda s: s.replace('$a\\\n# port changed by sed\n', ''), {1, 2}),
     ('slug', lambda s: s.replace('s/^-//\n', ''), {1, 2}),
     ('title-case', lambda s: s.replace('\\L\\u&', '\\u\\L&'), {1, 2}),
+    ('title-case', lambda s: s.replace('[[:alpha:]]+', '[a-z]+'), {1, 2}),  # the capitals are not in [a-z]
 ]
 
 
@@ -491,6 +522,17 @@ class TestWithGnuSed:
                     f'{n}: missing (write {tmp_path}/machine{lab.PROGRAM[n].path})' for n in names]
 
     @pytest.mark.parametrize('name, change, failing', MISTAKES)
+    def test_sed_check_shows_the_mistake(self, lab, tmp_path, name, change, failing):
+        # the samples hold the cases of the evaluation, and sshd.sed / hosts.sed run twice: sed-check is not OK
+        env = gnu_env(tmp_path)
+        p = lab.PROGRAM[name]
+        for seed in range(3):
+            d = draw(lab, seed)
+            out, code = run_sed_check(lab, d, p.machine, tmp_path, env,
+                                      {name: _instance_text(change(lab.SOLUTIONS[name]), d)})
+            assert code == 1 and any(line.startswith(f'{name}: DIFFERENT') for line in out.splitlines()), (seed, out)
+
+    @pytest.mark.parametrize('name, change, failing', MISTAKES)
     def test_mistakes(self, lab, tmp_path, name, change, failing):
         env = gnu_env(tmp_path)
         p = lab.PROGRAM[name]
@@ -503,9 +545,12 @@ class TestWithGnuSed:
 
 
 class TestReplay:
-    """Live captures of live_review.py --solve-states (2026-12-16, sysreseval/base13:1.38 under the Podman engine;
-    the same results with Kathara on Docker): tests/mock_data/sed2/<kind>.json. variants.json: a project whose
-    scripts were written by hand, some in other correct ways, some with the classic mistakes of the questions."""
+    """Live captures of live_review.py --solve-states (2026-12-19, after the review: sysreseval/base13:1.38 under
+    the Podman engine): tests/mock_data/sed2/<kind>.json. variants.json: a project whose scripts were written by
+    hand, some in other correct ways (iso-dates and domain with \\< \\>, requests, sites with 80\\b, slug), some
+    with the classic mistakes of the questions: mask's value up to a space (the tab), nth without the empty
+    fields, env printing the lines of blanks, sshd from an unanchored /Match/, hosts with the d before the $a,
+    title-case with [a-z]+. sed-check showed DIFFERENT for each mistake and OK for the others."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
@@ -523,9 +568,10 @@ class TestReplay:
 
     def test_variants(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'variants')
-        assert {e.title: e.grade for e in grade.get_grade_list() if e.grade != e.max_grade} == {'iso_dates': 0, 'nth': 0, 'env': 0, 'sshd': 0, 'hosts': 0, 'title_case': 0}
-        assert h.totals(grade) == (12, TOTAL, 2)
-        assert tuple(captured['total']) == (12, 2)
+        assert {e.title: e.grade for e in grade.get_grade_list() if e.grade != e.max_grade} == {
+            'mask': 0, 'nth': 0, 'env': 0, 'sshd': 2, 'hosts': 0, 'title_case': 0}
+        assert h.totals(grade) == (14, TOTAL, 2)
+        assert tuple(captured['total']) == (14, 2)
 
     def test_one_output_changed(self, lab, tmp_pub_dir):
         # a line more in the output of hosts.2 on its machine: that element alone loses half of its points

@@ -4,13 +4,20 @@ built from it, the state operations, the grading contract, the texts, and the re
 The archives of tests/mock_data/linux-packages/lab/ were recorded on s12 (2026-11-29, base13 1.38 test
 image): an untouched project, each part alone (``solve_part1`` to ``solve_part5``, ``solve_bonus``) and
 the reference solution.  tests/mock_data/linux-packages/untouched.json and final.json are live captures of
-live_review.py on x05 (2026-12-12, the real base13 1.38), replayed by TestReplay.  The form answers were checked against dpkg on the live machines, and an
+live_review.py on x07 (2026-12-19, base13 1.38, the Podman engine), made with the values drawn since the
+second review (rule 16), replayed by TestReplay; the archives of s12 hold the values fixed before, which
+are the defaults of ``Data``.  The form answers were checked against dpkg on the live machines, and an
 alternative solution (a one-line source with a dearmored key, ``dpkg -i`` in the wrong order then
 ``dpkg --configure -a``, ``--only-upgrade``, ``dpkg -r`` / ``dpkg -P``, ``autoremove --purge``) got
 every machine-graded element.
+
+The second review (2026-12-19) drew per instance the standard command of part 1, the library of part 2, the
+roles and versions of part 4, the two packages of part 5 and the pin priority (TestDraws), and made
+``repo_declared`` need the signed index (a Signed-By naming another key leaves none).
 """
 import json
 import random
+import re
 
 import pytest
 
@@ -50,8 +57,11 @@ class TestData:
 
     def test_mirror_versions(self, lab, data):
         names = {(p.name, p.version) for p in lab.mirror_packages(data)}
-        assert ('corp-agent', lab.AGENT_START) in names and ('corp-db', lab.DB_TARGET) in names
-        assert lab.CLI_START != lab.CLI_VERSIONS[-1] and lab.DB_START == lab.DB_VERSIONS[-1] != lab.DB_TARGET
+        roles = data.role_versions()
+        assert {(n, v) for n, (versions, _) in roles.items() for v in versions} <= names
+        assert (data.held_pkg, data.held_versions[0]) in names and (data.downgraded_pkg, data.downgrade_target) in names
+        assert roles[data.upgraded_pkg][1] != data.upgraded_versions[-1]
+        assert roles[data.downgraded_pkg][1] == data.downgraded_versions[-1] != data.downgrade_target
         tools = next(p for p in lab.mirror_packages(data) if p.name == lab.TOOLS)
         assert tools.depends == (f'{lab.COMMON} (>= 1.0)',)
 
@@ -59,6 +69,93 @@ class TestData:
         sources = debpkg.parse_sources(lab.corp_sources())
         assert sources[0].options['signed-by'] == '/etc/apt/keyrings/corp.asc' and sources[0].suites == ('./',)
         assert "\\n" in lab.configure_repo_cmd() and '\n' not in lab.configure_repo_cmd()
+
+
+class TestDraws:
+    """The values drawn per instance since the second review (rule 16), and the defaults that keep the projects
+    started before (their data.json has none of these fields) on the values fixed then."""
+
+    COURSE_VERSIONS = {'1.0', '3.5', '4.2', '4.7'}
+
+    def test_defaults_are_the_values_fixed_before(self, lab):
+        d = lab.Data()
+        assert (d.std_command, d.std_package, d.lib_name) == ('/usr/bin/ssh', 'openssh-client', 'corp-libgreet')
+        assert (d.held_pkg, d.upgraded_pkg, d.downgraded_pkg) == ('corp-agent', 'corp-cli', 'corp-db')
+        assert d.role_versions() == {'corp-agent': (('2.0', '2.1'), '2.0'), 'corp-cli': (('1.0', '1.1', '1.2'), '1.0'),
+                                     'corp-db': (('3.0', '3.1', '3.2'), '3.2')}
+        assert (d.downgrade_target, d.removed_pkg, d.purged_pkg, d.priority) == ('3.1', 'corp-legacy', 'corp-old', 900)
+
+    def test_many_instances(self, lab):
+        seen = {k: set() for k in ('std', 'lib', 'roles', 'removed', 'purged', 'priority', 'target_index')}
+        for _ in range(400):
+            d = lab.Data.generate()
+            assert d.std_command in lab.STD_COMMANDS and d.std_command != '/usr/bin/ssh'
+            assert d.lib_name in lab.LIB_POOL
+            assert sorted((d.held_pkg, d.upgraded_pkg, d.downgraded_pkg)) == sorted(lab.ROLE_PACKAGES)
+            lists = (d.held_versions, d.upgraded_versions, d.downgraded_versions)
+            assert [len(v) for v in lists] == [2, 3, 3]
+            for versions in lists:   # increasing (one digit each side of the dot), one major per package
+                assert versions == sorted(versions) and len(set(versions)) == len(versions)
+                assert len({v.split('.')[0] for v in versions}) == 1
+            assert len({v[0].split('.')[0] for v in lists}) == 3
+            assert not self.COURSE_VERSIONS & {v for versions in lists for v in versions}
+            assert d.downgrade_target in d.downgraded_versions[:-1]
+            assert d.removed_pkg != d.purged_pkg and {d.removed_pkg, d.purged_pkg} <= set(lab.CONF_POOL)
+            assert d.priority % 10 == 0 and 600 <= d.priority <= 980 and d.priority not in (500, 700, 990, 1000)
+            for key, value in (('std', d.std_command), ('lib', d.lib_name), ('removed', d.removed_pkg),
+                               ('purged', d.purged_pkg), ('priority', d.priority),
+                               ('roles', (d.held_pkg, d.upgraded_pkg, d.downgraded_pkg)),
+                               ('target_index', d.downgraded_versions.index(d.downgrade_target))):
+                seen[key].add(value)
+        assert len(seen['std']) == len(lab.STD_COMMANDS) - 1 and len(seen['roles']) == 6
+        assert len(seen['lib']) == len(lab.LIB_POOL) and seen['target_index'] == {0, 1}
+        assert len(seen['priority']) > 20 and len(seen['removed']) == len(seen['purged']) == len(lab.CONF_POOL)
+
+    def test_the_packages_follow_the_draws(self, lab):
+        random.seed(7)
+        d = lab.Data.generate()
+        lib, greet = lab.local_packages(d)
+        assert lib.name == d.lib_name and greet.depends == (f'{d.lib_name} (>= {d.libgreet_version})',)
+        assert f'/usr/share/{d.lib_name}/greeting.txt' in lib.files
+        assert f'cat /usr/share/{d.lib_name}/greeting.txt' in greet.files['/usr/bin/corp-greet']
+        conf = [p for p in lab.cleanup_packages(d) if p.conffiles]
+        assert [p.name for p in conf] == [d.removed_pkg, d.purged_pkg]
+
+    def test_the_course_is_the_same_for_every_instance(self, lab, tmp_pub_dir):
+        random.seed(11)
+        a, b = lab.Data.generate(), lab.Data.generate()
+        texts = [h.text(h.resolve_informations(h.net_scheme(lab, FILE, d).informations)[0]) for d in (a, b)]
+        assert texts[0] == texts[1]
+        for d in (a, b):
+            drawn = [d.std_command, d.lib_name, d.removed_pkg, d.purged_pkg, str(d.priority)]
+            drawn += d.held_versions + d.upgraded_versions + d.downgraded_versions
+            for value in drawn:
+                assert not re.search(r'(?<![\w.-])' + re.escape(value) + r'(?![\w.-])', texts[0]), value
+
+    def test_the_questions_use_the_draws(self, lab, tmp_pub_dir):
+        random.seed(13)
+        d = lab.Data.generate()
+        grade = h.run(lab, FILE, d, {}, lambda m, c: None, instructor_mode=True)
+        shown = '\n'.join(h.text(q.description) for q in grade.get_questions_ordered())
+        for value in (d.std_command, f'`{d.held_pkg}` must stay', f'`{d.upgraded_pkg}` must be upgraded',
+                      f'version {d.downgraded_versions[-1]} of `{d.downgraded_pkg}`', f'**{d.downgrade_target}**',
+                      f'remove `{d.removed_pkg}`, but keep', f'remove `{d.purged_pkg}` and every trace',
+                      f'**{d.priority}**', f'Pin-Priority: {d.priority}', f'apt install {d.downgraded_pkg}={d.downgrade_target}'):
+            assert value in shown, value
+        cheat = {k: json.loads(v) for k, v in grade.get_cheat_answers('final').items()}
+        assert next(v for v in cheat.values() if 'ssh' in v)['ssh'] == lab.STD_COMMANDS[d.std_command]
+        assert next(v for v in cheat.values() if 'needs' in v)['needs'] == d.lib_name
+
+    def test_the_states_follow_the_draws(self, lab, tmp_pub_dir):
+        random.seed(17)
+        d = lab.Data.generate()
+        ops = h.state_ops(h.net_scheme(lab, FILE, d), 'final')
+        upgrade = ' '.join(h.commands(ops, None, 'upgrade'))
+        assert f'apt-mark hold {d.held_pkg} ' in upgrade
+        assert f'--allow-downgrades {d.downgraded_pkg}={d.downgrade_target} ' in upgrade
+        cleanup = ' '.join(h.commands(ops, None, 'cleanup'))
+        assert f'apt-get remove -y -qq {d.removed_pkg} ' in cleanup and f'apt-get purge -y -qq {d.purged_pkg} ' in cleanup
+        assert h.files(ops, None, 'client')['/etc/apt/preferences.d/corp'].endswith(f'Pin-Priority: {d.priority}\n')
 
 
 class TestStates:
@@ -75,7 +172,8 @@ class TestStates:
         assert any(c == 'rm -rf /var/tmp/sre-debs; nginx' for c in h.commands(ops, 3, 'mirror'))
         # the upgrade machine waits for the repository (step 3) before fetching its key
         assert any('curl -sf http://mirror/repo-key.asc' in c for c in h.commands(ops, 4, 'upgrade'))
-        assert any(f'corp-db={lab.DB_START}' in c for c in h.commands(ops, 5, 'upgrade'))
+        start = 'apt-get install -y -qq ' + ' '.join(f'{n}={v}' for n, (_, v) in sorted(data.role_versions().items()))
+        assert any(c.startswith(start) for c in h.commands(ops, 5, 'upgrade'))
         assert any(f'apt-mark auto {lab.LIBVIEW}' in c for c in h.commands(ops, 3, 'cleanup'))
         assert not any('client' == m for (s, m) in ops if s > 1)  # nothing prepared on the client
 
@@ -96,7 +194,7 @@ class TestGrading:
         q1 = next(k for k, v in cheat.items() if 'owner' in v)
         cheat[q1]['owner'] = f"{data.query_names[0]}: /usr/bin/{data.query_commands[0]}"   # dpkg -S pasted
         q2 = next(k for k, v in cheat.items() if 'needs' in v)
-        cheat[q2]['needs'] = f"corp-libgreet (>= {data.libgreet_version})"                 # the Depends line
+        cheat[q2]['needs'] = f"{data.lib_name} (>= {data.libgreet_version})"               # the Depends line
         grade = h.run(lab, FILE, data, {k: json.dumps(v) for k, v in cheat.items()}, lambda m, c: None)
         assert {k: v for k, v in h.by_part(grade).items() if v} == {'part1': 6, 'part2': 1}
 
@@ -106,9 +204,9 @@ class TestGrading:
         cheat = {k: json.loads(v) for k, v in grade.get_cheat_answers('final').items()}
         q1 = next(k for k, v in cheat.items() if 'owner' in v)
         cheat[q1]['dependency'] = f"Depends: {data.query_names[1]}"
-        cheat[q1]['ssh'] = "openssh-client: /usr/bin/ssh"
+        cheat[q1]['ssh'] = f"{data.std_package}: {data.std_command}"                      # dpkg -S pasted
         q2 = next(k for k, v in cheat.items() if 'needs' in v)
-        cheat[q2]['needs'] = f"Depends: corp-libgreet (>= {data.libgreet_version})"
+        cheat[q2]['needs'] = f"Depends: {data.lib_name} (>= {data.libgreet_version})"
         grade = h.run(lab, FILE, data, {k: json.dumps(v) for k, v in cheat.items()}, lambda m, c: None)
         assert {k: v for k, v in h.by_part(grade).items() if v} == {'part1': 6, 'part2': 1}
 
@@ -190,6 +288,9 @@ class TestRealEvaluations:
                                                                 'Signed-By: /etc/apt/keyrings/corp.asc\nTrusted: yes'),
                                                    r[1]), {'repo_declared', 'repo_fetched', 'tools_installed',
                                                            'dependency_auto'}),
+        # a Signed-By naming another key: apt 3.0.4 refuses the signature and keeps no InRelease in its lists
+        ('client', 'apt-mark showauto', lambda r: (r[0].replace('mirror_debian_._InRelease\n', ''), r[1]),
+         {'repo_declared', 'repo_fetched'}),
         # trusted=yes instead of the key (apt 3.0 then keeps Release, not InRelease, in its lists)
         ('client', 'apt-mark showauto', lambda r: (r[0].replace('Signed-By: /etc/apt/keyrings/corp.asc', 'Trusted: yes')
                                                    .replace('mirror_debian_._InRelease', 'mirror_debian_._Release'),
@@ -219,8 +320,9 @@ class TestRealEvaluations:
 
 
 class TestReplay:
-    """The live captures of live_review.py (x05, 2026-12-12, sysreseval/base13:1.38, Kathara on Docker):
-    tests/mock_data/linux-packages/untouched.json and final.json, graded again by the current lab."""
+    """The live captures of live_review.py (x07, 2026-12-19, sysreseval/base13:1.38, the Podman engine), made with
+    the values drawn since the second review: tests/mock_data/linux-packages/untouched.json and final.json, graded
+    again by the current lab."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
@@ -236,3 +338,40 @@ class TestReplay:
         assert set(h.missing(grade)) == {'answer_owner', 'answer_version', 'answer_conffile', 'answer_dependency',
                                          'answer_ssh', 'answer_needs'}
         assert h.totals(grade) == (TOTAL - 7, TOTAL, BONUS)   # part 1 (6) and the answer of part 2 (1)
+
+    def test_the_capture_holds_drawn_values(self, lab, tmp_pub_dir):
+        _, data, _ = h.replay_capture(lab, FILE, 'final')
+        default = lab.Data()
+        assert data.std_command != default.std_command and data.priority != default.priority
+        assert data.role_versions() != default.role_versions() and data.downgrade_target != default.downgrade_target
+        assert (data.removed_pkg, data.purged_pkg) != (default.removed_pkg, default.purged_pkg)
+
+    @pytest.mark.parametrize('machine, needle, change, lost', [
+        # the package to put back left at its newest version (the downgrade done before apt upgrade)
+        ('upgrade', 'apt-mark showhold', lambda d, r: (r[0].replace(f'{d.downgraded_pkg}\t{d.downgrade_target}\t',
+                                                                    f'{d.downgraded_pkg}\t{d.downgraded_versions[-1]}\t'),
+                                                       r[1]), {'db_downgraded'}),
+        # another package held than the one asked
+        ('upgrade', 'apt-mark showhold', lambda d, r: (r[0].replace(f'===SRE-CMD hold\n{d.held_pkg}\n',
+                                                                    f'===SRE-CMD hold\n{d.upgraded_pkg}\n'), r[1]),
+         {'agent_held'}),
+        # the package to upgrade left at its first version
+        ('upgrade', 'apt-mark showhold', lambda d, r: (r[0].replace(f'{d.upgraded_pkg}\t{d.upgraded_versions[-1]}\t',
+                                                                    f'{d.upgraded_pkg}\t{d.upgraded_versions[0]}\t'),
+                                                       r[1]), {'cli_upgraded'}),
+        # the priority of the course (700) instead of the one asked
+        ('client', 'apt-mark showauto', lambda d, r: (r[0].replace(f' {d.priority} http://mirror', ' 700 http://mirror'),
+                                                      r[1]), {'pin_priority'}),
+        # the two packages of part 5 the other way round: the purged one kept as rc, the removed one purged
+        ('cleanup', 'dpkg-query', lambda d, r: (r[0].replace(f'{d.removed_pkg}\t1.0\trc', f'{d.purged_pkg}\t1.0\trc')
+                                                .replace(f'/etc/{d.removed_pkg}.conf', f'/etc/{d.purged_pkg}.conf'), r[1]),
+         {'removed_kept', 'purged'}),
+        # no signed index in the lists (a Signed-By naming another key)
+        ('client', 'apt-mark showauto', lambda d, r: (r[0].replace('mirror_debian_._InRelease\n', ''), r[1]),
+         {'repo_declared', 'repo_fetched'}),
+    ])
+    def test_each_drawn_element_on_its_output(self, lab, tmp_pub_dir, machine, needle, change, lost):
+        _, data, _ = h.replay_capture(lab, FILE, 'final')
+        grade, _, _ = h.replay_capture(lab, FILE, 'final',
+                                       mutate=h.mutate_when(h.on(machine, needle), lambda r: change(data, r)))
+        assert set(h.missing(grade)) == lost

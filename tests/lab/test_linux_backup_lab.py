@@ -12,8 +12,16 @@ The review of 2026-12-12 added the live captures of tests/mock_data/linux-backup
 base13 1.38: TestReplay) and the tests of its grading changes: the nightly line checks the month and the day of
 the week, a key restricted to a forced command is proved by the probe, the xz archive holds /etc/app only, the
 archive of the invoice may be typed without .tar.gz.
+
+The second review (2026-12-19) drew per instance the extension and the directory part 3 leaves out, the account
+of ``vault`` and the names of the two snapshots of part 5 (TestDraws; the archives of s12 hold the values fixed
+before, the defaults of ``Data``), and said in part 4 where the files land: a script that copies the directory
+itself, or the visible files only, missed the probe (measured on x07).  The live captures of
+tests/mock_data/linux-backup/{untouched,final}.json were made again then (x07, base13 1.38, the Podman engine).
 """
+import datetime
 import random
+import re
 
 import pytest
 
@@ -73,6 +81,75 @@ class TestData:
                 assert entry['content'] == src[path]['content'] and entry['mtime'] == src[path]['mtime']
 
 
+class TestDraws:
+    """The values drawn per instance since the second review (rule 16), and the defaults that keep the projects
+    started before (their data.json has none of these fields) on the values fixed then."""
+
+    def test_defaults_are_the_values_fixed_before(self, lab):
+        d = lab.Data()
+        assert (d.scratch_ext, d.cache_dir, d.store_account, d.snap_old, d.snap_new) == \
+            ('tmp', 'cache', 'store', 'monday', 'tuesday')
+        assert lab.backup_script(d).endswith('rsync -a --delete /var/www/site/ store@vault:/srv/backups/web/\n')
+
+    def test_many_instances(self, lab):
+        seen = {k: set() for k in ('ext', 'dir', 'account', 'days')}
+        for _ in range(300):
+            d = lab.Data.generate()
+            assert d.scratch_ext in lab.SCRATCH_EXTS and d.cache_dir in lab.CACHE_DIRS
+            assert d.scratch_ext != 'log' and d.cache_dir != 'build'          # the examples of the course
+            assert d.store_account in lab.ACCOUNTS and d.store_account not in ('backup', *lab.MACHINES)
+            # two days in a row, listed by the shell in the order of time (du gives the shared files to the
+            # first name it meets: the old snapshot), never a date of the course or of the archive of part 2
+            old, new = (datetime.date.fromisoformat(x) for x in (d.snap_old, d.snap_new))
+            assert new - old == datetime.timedelta(days=1) and sorted([d.snap_new, d.snap_old])[0] == d.snap_old
+            assert not {d.snap_old, d.snap_new} & {'2026-11-30', '2026-12-01', '2026-11-01'}
+            source = lab.sync_source(d)
+            left = [p for p in source if lab.left_out(d, p)]
+            assert sorted(p.split('/')[0] for p in left if '/' in p) == [d.cache_dir, d.cache_dir]
+            assert len([p for p in left if p.endswith('.' + d.scratch_ext)]) == 2
+            assert set(lab.sync_wanted(d)) == set(source) - set(left) and d.outdated in lab.sync_wanted(d)
+            for key, value in (('ext', d.scratch_ext), ('dir', d.cache_dir), ('account', d.store_account),
+                               ('days', d.snap_old)):
+                seen[key].add(value)
+        assert len(seen.pop('days')) > 15
+        assert seen == {'ext': set(lab.SCRATCH_EXTS), 'dir': set(lab.CACHE_DIRS), 'account': set(lab.ACCOUNTS)}
+
+    def test_the_course_is_the_same_for_every_instance(self, lab, tmp_pub_dir):
+        random.seed(11)
+        a, b = lab.Data.generate(), lab.Data.generate()
+        texts = [h.text(h.resolve_informations(h.net_scheme(lab, FILE, d).informations)[0]) for d in (a, b)]
+        assert texts[0] == texts[1]
+        for d in (a, b):
+            for value in (f'*.{d.scratch_ext}', f'{d.cache_dir}/', f'{d.store_account}@', d.snap_old, d.snap_new):
+                assert not re.search(r'(?<![\w.-])' + re.escape(value), texts[0]), value
+
+    def test_the_questions_and_states_use_the_draws(self, lab, tmp_pub_dir):
+        random.seed(13)
+        d = lab.Data.generate()
+        grade = h.run(lab, FILE, d, {}, lambda m, c: None, instructor_mode=True)
+        shown = '\n'.join(h.text(q.description) for q in grade.get_questions_ordered())
+        for value in (f"--exclude '*.{d.scratch_ext}' --exclude '{d.cache_dir}/'", f'(`*.{d.scratch_ext}`)',
+                      f'`{d.cache_dir}/`', f'the account `{d.store_account}` of `vault`', f'ssh-copy-id {d.store_account}@vault',
+                      f'{d.store_account}@vault:{lab.VAULT_DIR}/', f'`{lab.SNAP_ROOT}/{d.snap_old}`',
+                      f'--link-dest={lab.SNAP_ROOT}/{d.snap_old} {lab.DOCS}/ {lab.SNAP_ROOT}/{d.snap_new}/'):
+            assert value in shown, value
+        tests = {c for (m, _s), cmds in grade.get_tests().items() for c, _t in cmds}
+        assert any(f'{d.store_account}@vault true' in c for c in tests)
+        assert any(f'{lab.SNAP_ROOT}/{d.snap_new}' in c for c in tests)
+        ops = h.state_ops(h.net_scheme(lab, FILE, d), 'final')
+        assert f"--exclude '*.{d.scratch_ext}' --exclude '{d.cache_dir}/'" in ' '.join(h.commands(ops, None, 'sync'))
+        assert h.files(ops, None, 'web')[lab.BACKUP_SCRIPT] == lab.backup_script(d)
+        snap = [e['path'] for e in lab.snap_entries(d)]
+        assert all(not p.startswith(lab.SNAP_ROOT + '/') or p.startswith(f'{lab.SNAP_ROOT}/{d.snap_old}/') for p in snap)
+
+    def test_part4_says_where_the_files_land(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
+        for lang in ('en', 'fr'):
+            text = next(h.text(q.description, lang) for q in grade.get_questions_ordered()
+                        if lab.BACKUP_SCRIPT in h.text(q.description, lang) and 'ssh-keygen' in h.text(q.description, lang))
+            assert f'`{lab.VAULT_DIR}/<' in text and f'`{lab.PROBE}`' in text and f'`{lab.VAULT_DIR}/site/`' in text
+
+
 class TestStates:
     @pytest.mark.parametrize('state', ['initial', 'final', 'solve_part1', 'solve_part2', 'solve_part3', 'solve_part4',
                                        'solve_part5', 'solve_bonus'])
@@ -85,7 +162,8 @@ class TestStates:
         build = h.commands(ops, 2, 'recover')
         assert any(c.startswith(f'tar -czpf {lab.SITE_ARCHIVE} ') and c.endswith('rm -rf /var/tmp/sre-site')
                    for c in build)
-        assert any(f"echo '{lab.STORE}:{data.store_password}' | chpasswd" in c for c in h.commands(ops, 1, 'vault'))
+        assert any(f"echo '{data.store_account}:{data.store_password}' | chpasswd" in c
+                   for c in h.commands(ops, 1, 'vault'))
 
     def test_password_not_left_on_web(self, lab, data, tmp_pub_dir):
         ops = h.state_ops(h.net_scheme(lab, FILE, data), 'solve_part4')
@@ -239,8 +317,8 @@ class TestRealEvaluations:
 
 
 class TestReplay:
-    """The live captures of live_review.py (x06, 2026-12-12, sysreseval/base13:1.38, Kathara on Docker), made with
-    the lab as reviewed: tests/mock_data/linux-backup/{untouched,final}.json."""
+    """The live captures of live_review.py (x07, 2026-12-19, sysreseval/base13:1.38, the Podman engine), made with
+    the values drawn since the second review: tests/mock_data/linux-backup/{untouched,final}.json."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
@@ -254,3 +332,30 @@ class TestReplay:
     def test_final_without_the_forms(self, lab, tmp_pub_dir):
         grade, _, _ = h.replay_capture(lab, FILE, 'final', answers=False)
         assert set(h.missing(grade)) == {'answer_invoice', 'answer_corrupted', 'answer_date'}
+
+    def test_the_capture_holds_drawn_values(self, lab, tmp_pub_dir):
+        _, data, _ = h.replay_capture(lab, FILE, 'final')
+        default = lab.Data()
+        for name in ('scratch_ext', 'cache_dir', 'store_account', 'snap_old', 'snap_new'):
+            assert getattr(data, name) != getattr(default, name), name
+
+    @staticmethod
+    def _in_the_mirror(line):
+        """A find line added to the snapshot of the mirror on sync."""
+        def change(result):
+            out = result[0].replace('===SRE-CMD mirror\n', '===SRE-CMD mirror\n' + line + '\n', 1)
+            return out, result[1]
+        return change
+
+    @pytest.mark.parametrize('what', ['extension', 'directory', 'another extension'])
+    def test_what_the_mirror_leaves_out(self, lab, tmp_pub_dir, what):
+        _, data, _ = h.replay_capture(lab, FILE, 'final')
+        name = {'extension': f'./tmp-amber.{data.scratch_ext}', 'directory': f'./{data.cache_dir}',
+                'another extension': './tmp-amber.' + next(e for e in lab.SCRATCH_EXTS if e != data.scratch_ext)}[what]
+        kind = 'd' if what == 'directory' else 'f'
+        line = f'{kind}\t644\troot\troot\t8\t1795867833.0\t1\t1\t\t{name}'
+        grade, _, _ = h.replay_capture(lab, FILE, 'final',
+                                       mutate=h.mutate_when(h.on('sync', 'SRE-CMD mirror'), self._in_the_mirror(line)))
+        # a file of the drawn extension or the drawn directory copied: the element is lost; any other name is
+        # a file the mirror should not have either, but only the exclusions are this element's
+        assert set(h.missing(grade)) == ({'mirror_excludes'} if what != 'another extension' else set())

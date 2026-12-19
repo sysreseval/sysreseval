@@ -4,8 +4,9 @@ replay of real evaluations.
 
 The archives of tests/mock_data/linux-processes/lab/ were recorded on x03 (2026-12-12, Kathara on Docker,
 sysreseval/init13:1.38, after the review of that day): an untouched project, each part alone
-(``solve_part1`` to ``solve_part5``, ``solve_bonus``) and the reference solution; untouched.json and
-final.json are the captures of live_review.py --mock-dir of the same run.  The first archives (s12,
+(``solve_part1`` to ``solve_part5``, ``solve_bonus``) and the reference solution, graded with the nice value
+of that time (10, the default of ``Data.nice_value``); untouched.json and final.json are the captures of
+live_review.py --mock-dir of the second review (x06, 2026-12-19, Podman).  The first archives (s12,
 2026-11-29, a test image) were replaced because the evaluation got a fourth step (the service a kill -9
 left dead is started again).  Facts measured on s12: ``systemctl mask`` refuses a unit whose file is in
 /etc/systemd/system (the telemetry unit is written in /usr/lib/systemd/system), NoNewPrivileges /
@@ -47,14 +48,25 @@ class TestData:
         assert all(len(n) <= 15 for n in names)
 
     def test_draws(self, lab):
-        for _ in range(30):
+        seen = set()
+        for _ in range(300):
             d = lab.Data.generate()
             assert 20000 <= d.listener_port <= 29999 and 18000 <= d.inventory_port <= 18999
             assert 2 <= d.confd_level <= 9  # never the level of the file at start (1)
             assert (d.listener, d.listener_user) in lab.LISTENERS
+            # raised from 0, never one of the course's example values (nice 5, renice 15)
+            assert 6 <= d.nice_value <= 14
+            seen.add(d.nice_value)
+        assert seen == set(range(6, 15))
 
     def test_json_round_trip(self, lab, data):
         assert type(data).from_json(data.to_json()).to_json() == data.to_json()
+
+    def test_nice_value_of_a_project_started_before(self, lab, data):
+        # a data.json written before the value was drawn: the 10 of that time
+        stored = h.json.loads(data.to_json())
+        del stored['data']['nice_value']
+        assert type(data).from_json(h.json.dumps(stored)).nice_value == 10
 
     def test_units(self, lab, data):
         unit = lab.inventory_unit(data, hardened=True)
@@ -74,6 +86,9 @@ class TestStates:
         ops = h.state_ops(h.net_scheme(lab, FILE, data), 'initial')
         web = h.files(ops, None, 'web')
         assert f'/usr/lib/systemd/system/{lab.TELEMETRY}.service' in web  # so that it can be masked
+        # a page that Apache at start and nginx after part 3 both answer with 200 (nginx refuses the index.php
+        # of the image with 403)
+        assert web[lab.SITE_PAGE_FILE] == lab.SITE_PAGE and lab.SITE_PAGE_FILE.endswith('/index.html')
         assert lab.REPORT_UNIT in h.files(ops, None, 'legacy')
         assert lab.INVENTORY_UNIT not in h.files(ops, None, 'app')  # the students write it
         assert any(f'API_KEY={data.env_token}' in c for c in h.commands(ops, 2, 'proc'))
@@ -86,6 +101,11 @@ class TestStates:
             assert any('systemctl mask isc-dhcp-server' in c and 'systemctl reset-failed isc-dhcp-server' in c
                        for c in step3)
             assert not any(re.search(r'reset-failed(;| *$)', c) for c in step3)
+
+    def test_the_nice_value_of_the_instance(self, lab, data, tmp_pub_dir):
+        for state in ('solve_part2', 'final'):
+            proc = h.commands(h.state_ops(h.net_scheme(lab, FILE, data), state), None, 'proc')
+            assert any(f'renice -n {data.nice_value} -p $(pgrep -x {lab.RENICE})' in c for c in proc)
 
     def test_final_uses_the_dropin(self, lab, data, tmp_pub_dir):
         ops = h.state_ops(h.net_scheme(lab, FILE, data), 'final')
@@ -141,8 +161,44 @@ class TestGrading:
         course = h.text(h.resolve_informations(ns.informations)[0])
         for block in re.findall(r'```\n(\[(?:Unit|Service)\].*?)```', course, flags=re.S):
             assert not [line for line in block.splitlines() if '#' in line and not line.startswith('#')]
-        for answer in ('inventory', 'report-gen', 'StateDirectory=report', 'PORT=', 'renice -n 10'):
+        for answer in ('inventory', 'report-gen', 'StateDirectory=report', 'PORT=', f'renice -n {data.nice_value}'):
             assert answer not in course
+
+    def test_course_priorities_raise_the_value(self, lab, data, tmp_pub_dir):
+        # lowering a nice value needs CAP_SYS_NICE, which root lacks in some containers: the example raises it
+        ns = h.net_scheme(lab, FILE, data)
+        for lang in ('en', 'fr'):
+            course = h.text(h.resolve_informations(ns.informations)[0], lang)
+            assert 'nice -n 5 ./long-job' in course and 'renice -n 15 -p 1234' in course
+            assert 'CAP_SYS_NICE' in course and 'Permission denied' in course
+            assert 'renice -n 5 ' not in course and not re.search(r'(?<![a-z])nice -n 15', course)
+            # a drop-in written without an editor
+            assert "| systemctl edit\n--stdin myapp" in course and '--drop-in=' in course
+
+    def test_reniced_reads_the_drawn_value(self, lab, data, tmp_pub_dir):
+        def ps(value):
+            line = f'  300     1 root   {value} S    {lab.RENICE}  /bin/bash /usr/local/bin/{lab.RENICE}\n'
+            return lambda m, c: (line, 0) if m == 'proc' and c.startswith('ps -eo') else None
+        other = 10 if data.nice_value != 10 else 11
+        for value, points in ((data.nice_value, 2), (other, 0), (19, 0)):
+            grade = h.run(lab, FILE, data, {}, ps(value))
+            assert next(e.grade for e in grade.get_grade_list() if str(e.title) == 'reniced') == points
+            reniced = next(e for e in grade.get_grade_list() if str(e.title) == 'reniced')
+            assert h.text(reniced.description) == f'the batch job runs with nice {data.nice_value}'
+
+    def test_question_texts(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        ns = h.net_scheme(lab, FILE, data)
+        numbering = h.resolve_informations(ns.informations)[1]
+        shown = {str(q.question_hash): {lang: h.text(h.resolve_text(h.TranslatedText.from_value(q.description, lang),
+                                                                    numbering), lang) for lang in ('en', 'fr')}
+                 for q in grade.get_questions_ordered()}
+        signals = shown['4da1366e9ac925ff']
+        assert f'give it the nice value **{data.nice_value}**' in signals['en'] and 'raise it\n   straight' in signals['en']
+        assert f'donnez-lui la valeur nice **{data.nice_value}**' in signals['fr']
+        # the drop-in section before the troubleshooting one, in the order of the course
+        assert shown['39ff8dd9e2a1a961']['en'].lstrip().startswith('Sections 6 and 7.')
+        assert shown['39ff8dd9e2a1a961']['fr'].lstrip().startswith('Sections 6 et 7.')
 
     def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None)
@@ -227,7 +283,17 @@ class TestRealEvaluations:
 
 
 class TestReplay:
-    """The captures of live_review.py --mock-dir of the same run (tests/mock_data/linux-processes/<kind>.json)."""
+    """The captures of live_review.py --mock-dir (tests/mock_data/linux-processes/<kind>.json), recorded again on
+    x06 on 2026-12-19 (Podman, sysreseval/init13:1.38) with the lab as the second review left it: the nice value
+    of part 2 drawn (14 in the final capture), the page of web answered with 200."""
+
+    def test_final_reniced_with_the_drawn_value(self, lab, tmp_pub_dir):
+        grade, data, _ = h.replay_capture(lab, FILE, 'final')
+        assert data.nice_value != 10 and h.missing(grade) == []
+        line = f' {data.nice_value} SNs  {lab.RENICE} '
+        ten = h.mutate_when(h.on('proc', 'ps -eo'), lambda r: (r[0].replace(line, line.replace(
+            f' {data.nice_value} ', ' 10 ', 1)), r[1]))
+        assert h.missing(h.replay_capture(lab, FILE, 'final', mutate=ten)[0]) == ['reniced']
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')

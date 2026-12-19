@@ -12,8 +12,9 @@ was once not run in the next minute (the solution installs the tables first).  A
 copytruncate, ``systemctl kill -s HUP``) got every machine-graded element.
 
 The review of 2026-12-12 changed the grading only (no command): TestReviewedGrading proves each change on the
-outputs of the final archive, and TestReplay replays the live captures of x04 (tests/mock_data/linux-scheduling/
-untouched.json, final.json) made with the lab as it left it.
+outputs of the final archive, and TestReplay replays live captures (tests/mock_data/linux-scheduling/
+untouched.json, final.json), recorded again on x06 (2026-12-19, Podman) after the second review (texts, and
+isc-dhcp-server masked at start: no failed unit; no grader command changed).
 """
 import random
 import re
@@ -87,6 +88,14 @@ class TestStates:
         logs = h.commands(ops, None, 'logs')
         assert any(c.count('systemctl start sync-job') == data.sync_runs for c in logs)
         assert any(data.decoy_code in c and data.disk_tag in c for c in logs)
+        for m in lab.MACHINES:
+            # isc-dhcp-server, failed again by the race of its sysv start, masked once systemd has booted and
+            # its failure cleared: no failed unit, no degraded machine (as in linux-processes)
+            step3 = h.commands(ops, 3, m)
+            assert step3.index(lab.WAIT_FOR_SYSTEMD_CMD) < next(i for i, c in enumerate(step3) if 'mask' in c)
+            assert any('systemctl mask isc-dhcp-server' in c and 'systemctl reset-failed isc-dhcp-server' in c
+                       for c in step3)
+            assert not any(re.search(r'reset-failed(;| *$)', c) for c in step3)
 
     def test_cron_tables_before_the_daemon(self, lab, data, tmp_pub_dir):
         cmds = h.commands(h.state_ops(h.net_scheme(lab, FILE, data), 'solve_part1'), 1, 'cron')
@@ -114,6 +123,19 @@ class TestGrading:
         assert h.questions_without_solution(grade) == []
         sections = [s.tag for s in h.resolve_informations(ns.informations)[1].sections('en')]
         assert sections == ['scheduling', 'cron', 'at', 'timers', 'journal', 'logrotate', 'ref']
+
+    def test_question_texts(self, lab, data, tmp_pub_dir):
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
+        shown = {str(q.question_hash): {lang: h.text(q.description, lang) for lang in ('en', 'fr')}
+                 for q in grade.get_questions_ordered()}
+        # the timers may run up to a minute late (AccuracySec=, measured on x06)
+        for lang in ('en', 'fr'):
+            assert '(`AccuracySec=`, 1 minute' in shown['975f29d97c777bff'][lang]
+        # logrotate -d on a machine where it never ran shows no rotation: -d -f does, in the question and its
+        # solution
+        rotate = shown['ea236acf0db3833d']
+        assert rotate['en'].count(f'`logrotate -d -f {lab.LOGROTATE_SHOP}`') == 2
+        assert rotate['fr'].count(f'`logrotate -d -f {lab.LOGROTATE_SHOP}`') == 2
 
     def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None)
@@ -252,6 +274,14 @@ class TestReviewedGrading:
                                            r'\1ActiveState=inactive', out))
         assert _on_final(lab, 'cron', 'systemctl show cron.service', stopped) == {'atd_running', 'unwanted_removed'}
 
+    def test_the_timers_are_shown_before_the_cleaning_is_read(self, lab, data, tmp_pub_dir):
+        # cleanup_ran allows N min + 30 s although a timer may run a minute late: the `systemctl show` of the
+        # first test on timers makes PID 1 start an overdue timer before the stamp is read (x06, 2026-12-19)
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        timers = [c for c, _ in grade.get_tests()[('timers', 1)]]
+        assert "systemctl show 'report.timer'" in timers[0] or 'systemctl show report.timer' in timers[0]
+        assert timers.index(next(c for c in timers if lab.CLEANUP_STAMP in c)) > 0
+
     def test_cleanup_timer_after_each_end(self, lab, tmp_pub_dir):
         inactive = _text(lambda out: out.replace('OnUnitActiveUSec=', 'OnUnitInactiveUSec='))
         assert _on_final(lab, 'timers', 'systemctl show report.timer', inactive) == set()
@@ -281,9 +311,9 @@ FORM_ELEMENTS = {'answer_code', 'answer_tag', 'answer_runs'}
 
 
 class TestReplay:
-    """The live captures of the lab as the review of 2026-12-12 left it (x04, Kathara on Docker, init13
-    1.38; live_review.py --mock-dir): tests/mock_data/linux-scheduling/<kind>.json, an untouched project
-    and the state final."""
+    """The live captures of the lab as the second review left it (x06, 2026-12-19, Podman, init13 1.38;
+    live_review.py --mock-dir): tests/mock_data/linux-scheduling/<kind>.json, an untouched project and the
+    state final."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')

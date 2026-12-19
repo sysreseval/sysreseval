@@ -65,6 +65,8 @@ CMDLINE_AGENTS = ("backup-agent", "sync-agent", "push-agent")
 ENV_AGENTS = ("metrics-agent", "stats-agent", "probe-agent")
 ROGUES = ("kworker-upd", "sys-cache", "dbus-helper", "netsvc-upd")
 RENICE = "batch-report"
+# the nice value of part 2: never 5 nor 15, the values of the course's example
+NICE_VALUES = tuple(range(6, 15))
 CONFD = "confd"
 CONFD_CONF = "/etc/confd.conf"
 CONFD_STATUS = "/run/confd.status"
@@ -79,6 +81,9 @@ REPORT_BIN = "/usr/local/bin/report-gen"
 REPORT_WRONG_BIN = "/usr/local/bin/report-generator"
 HEARTBEAT = "/var/lib/report/heartbeat"
 SSH_UNIT_FILES = ("/usr/lib/systemd/system/ssh.service", "/lib/systemd/system/ssh.service")
+# the page of web: /var/www/html of the image holds only an index.php, which nginx answers with 403
+SITE_PAGE_FILE = "/var/www/html/index.html"
+SITE_PAGE = "<!DOCTYPE html>\n<title>web</title>\n<p>The site of web.</p>\n"
 SHOW_PROPS = ("ActiveState", "SubState", "UnitFileState", "LoadState", "MainPID", "User", "Restart", "Environment",
               "NoNewPrivileges", "ProtectSystem", "PrivateTmp", "NRestarts", "FragmentPath", "DropInPaths")
 
@@ -235,6 +240,7 @@ class Data(Data0):
     failing: str = ""
     inventory_port: int = 0
     inventory_build: str = ""
+    nice_value: int = 10           # the value of the projects started before it was drawn
 
     @classmethod
     def generate(cls):
@@ -254,6 +260,8 @@ class Data(Data0):
         d.nets.lan = random_ipv4networks(masks=24, from_private_network=True,
                                          exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
         d.ips.proc, d.ips.web, d.ips.app, d.ips.legacy = random_ipv4s(d.nets.lan, 4)
+        # drawn last: the other values of a seed stay those of before
+        d.nice_value = random.choice(NICE_VALUES)
         return d
 
 
@@ -335,11 +343,13 @@ leaves its children to PID 1 (their PPID becomes 1).
             + tr("""
 
 The scheduler shares the processors according to the **nice** value of each process, from `-20`
-(greedy) to `19` (nice to the others); the default is 0. Only root may lower it.
+(greedy) to `19` (nice to the others); the default is 0. Anybody may raise the value of their own
+processes; lowering it needs the privilege `CAP_SYS_NICE`, which root has on an ordinary system but
+lacks in some containers: there `renice` answers `Permission denied`, and a value raised too far stays.
 
 ```
-nice -n 15 ./long-job          # start with nice 15
-renice -n 5 -p 1234            # change a running process (renice +5 1234 works too)
+nice -n 5 ./long-job           # start with nice 5
+renice -n 15 -p 1234           # change a running process (renice +15 1234 works too)
 ps -o pid,ni,comm -p 1234      # check
 ```
 
@@ -425,7 +435,10 @@ options reduce what a compromised service could do: `NoNewPrivileges=yes` (no se
 To change a unit installed by a package, add a **drop-in**: a file
 `/etc/systemd/system/NAME.service.d/override.conf` holding only the lines that change. The package can
 then update its unit without losing your change. `systemctl edit myapp` creates it for you (and
-reloads); `systemctl cat myapp` shows the vendor file followed by the drop-ins.
+reloads); `systemctl cat myapp` shows the vendor file followed by the drop-ins. Without an editor (in a
+script), `systemctl edit --stdin myapp` reads the drop-in on its standard input (`--drop-in=NAME` writes
+`NAME.conf` instead of `override.conf`): `printf '[Service]\\nEnvironment=MODE=debug\\n' | systemctl edit
+--stdin myapp`.
 
 ```
 [Service]
@@ -536,7 +549,9 @@ shows those that do not exist; `strace -p PID` follows a running process.
             self.cmd(m, WAIT_FOR_SYSTEMD_CMD, timeout=45, step=3)
             self.cmd(m, "systemctl stop isc-dhcp-server >/dev/null 2>&1; systemctl mask isc-dhcp-server >/dev/null "
                         "2>&1; systemctl reset-failed isc-dhcp-server >/dev/null 2>&1; true", step=3)
-        # web, part 3: apache2 on port 80, nginx stopped, telemetry running, a unit that fails
+        # web, part 3: apache2 on port 80, nginx stopped, telemetry running, a unit that fails; a page that both
+        # servers answer with 200
+        self.file("web", SITE_PAGE_FILE, SITE_PAGE)
         self.file("web", f"/usr/local/bin/{TELEMETRY}", SLEEPER, permissions=0o755)
         # installed like a package's unit: a unit file of /etc/systemd/system itself cannot be masked
         self._unit("web", TELEMETRY, simple_unit("Usage telemetry sent to the vendor", f"/usr/local/bin/{TELEMETRY}"),
@@ -559,7 +574,7 @@ shows those that do not exist; `strace -p PID` follows a running process.
 
     def _solve_part2(self):
         d = self.data
-        self.cmd("proc", f"pkill -9 -x {d.rogue}; renice -n 10 -p $(pgrep -x {RENICE}) >/dev/null")
+        self.cmd("proc", f"pkill -9 -x {d.rogue}; renice -n {d.nice_value} -p $(pgrep -x {RENICE}) >/dev/null")
         self.cmd("proc", f"sed -i 's/^level *=.*/level = {d.confd_level}/' {CONFD_CONF} && "
                          f"kill -HUP $(pgrep -o -x {CONFD})")
 
@@ -785,30 +800,33 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 Sections @@ref:signals@@ and @@ref:priority@@. On `proc`:
 
 1. the process `{rogue}` is not wanted: make it end (kill it). It does not react to the usual signal;
-2. `{renice}` is a long batch job: give it the nice value **10**, without restarting it;
+2. `{renice}` is a long batch job: give it the nice value **{nice}**, without restarting it; raise it
+   straight to that value (a nice value raised too far cannot always be lowered again);
 3. `{confd}` reads its configuration `{conf}` at start and when it receives the signal **HUP**. Set
    its level to **{level}**, then make it reread the file **without restarting it** (its PID must
    stay the same). Its status is in `{status}`.
-""").format(rogue=d.rogue, renice=RENICE, confd=CONFD, conf=CONFD_CONF, level=d.confd_level, status=CONFD_STATUS)
+""").format(rogue=d.rogue, renice=RENICE, nice=d.nice_value, confd=CONFD, conf=CONFD_CONF, level=d.confd_level,
+            status=CONFD_STATUS)
             + instructor(tr("""
 **Solution.**
 
 ```
 pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignored
 kill -9 $(pgrep -x {rogue})
-renice -n 10 -p $(pgrep -x {renice})
+renice -n {nice} -p $(pgrep -x {renice})
 sed -i 's/^level.*/level = {level}/' {conf}      # or an editor
 kill -HUP $(pgrep -x {confd})
 cat {status}                                     # a moment later: the new level, the same PID
 ```
-""").format(rogue=d.rogue, renice=RENICE, level=d.confd_level, conf=CONFD_CONF, confd=CONFD, status=CONFD_STATUS)),
+""").format(rogue=d.rogue, renice=RENICE, nice=d.nice_value, level=d.confd_level, conf=CONFD_CONF, confd=CONFD,
+            status=CONFD_STATUS)),
         )
         rogue_alive = any(p.comm == d.rogue for p in procs)
         self._element("rogue_killed", 2, part2, bool(procs) and not rogue_alive,
                       tr("the rogue process is gone"))
         reniced = [p for p in procs if p.comm == RENICE]
-        self._element("reniced", 2, part2, bool(reniced) and all(p.nice == "10" for p in reniced),
-                      tr("the batch job runs with nice 10"))
+        self._element("reniced", 2, part2, bool(reniced) and all(p.nice == str(d.nice_value) for p in reniced),
+                      tr("the batch job runs with nice {n}").format(n=d.nice_value))
         status, _ = confd.get("status", ("", 1))
         first_pid, _ = confd.get("pid", ("", 1))
         alive = [p.pid for p in procs if p.comm == CONFD]
@@ -936,7 +954,7 @@ The build number printed by the program at start: @@{build:.+}@@
             title=tr("A service that fails"),
             hash="39ff8dd9e2a1a961",
             description=tr("""
-Sections @@ref:debug@@ and @@ref:dropin@@. On `legacy`, the package of the report generator installed
+Sections @@ref:dropin@@ and @@ref:debug@@. On `legacy`, the package of the report generator installed
 `report.service` (`{vendor}`), but the service fails. Find why with `systemctl status` and
 `journalctl`, and repair it: `report.service` must run, start at boot, and its program `{bin}` must
 write its heartbeat into `{heartbeat}`.
@@ -1112,11 +1130,13 @@ Un processus tué laisse ses enfants au PID 1 (leur PPID devient 1).
     """
 
 The scheduler shares the processors according to the **nice** value of each process, from `-20`
-(greedy) to `19` (nice to the others); the default is 0. Only root may lower it.
+(greedy) to `19` (nice to the others); the default is 0. Anybody may raise the value of their own
+processes; lowering it needs the privilege `CAP_SYS_NICE`, which root has on an ordinary system but
+lacks in some containers: there `renice` answers `Permission denied`, and a value raised too far stays.
 
 ```
-nice -n 15 ./long-job          # start with nice 15
-renice -n 5 -p 1234            # change a running process (renice +5 1234 works too)
+nice -n 5 ./long-job           # start with nice 5
+renice -n 15 -p 1234           # change a running process (renice +15 1234 works too)
 ps -o pid,ni,comm -p 1234      # check
 ```
 
@@ -1125,11 +1145,13 @@ a shell: systemd runs them (section @@ref:systemd@@).
 """: """
 
 L'ordonnanceur partage les processeurs selon la valeur **nice** de chaque processus, de `-20` (gourmand) à
-`19` (gentil avec les autres) ; le défaut est 0. Seul root peut la baisser.
+`19` (gentil avec les autres) ; le défaut est 0. Chacun peut monter la valeur de ses propres processus ; la
+baisser demande le privilège `CAP_SYS_NICE`, que root a sur un système ordinaire mais pas dans certains
+conteneurs : là, `renice` répond `Permission denied`, et une valeur montée trop haut y reste.
 
 ```
-nice -n 15 ./long-job          # démarrer avec nice 15
-renice -n 5 -p 1234            # changer un processus en cours (renice +5 1234 fonctionne aussi)
+nice -n 5 ./long-job           # démarrer avec nice 5
+renice -n 15 -p 1234           # changer un processus en cours (renice +15 1234 fonctionne aussi)
 ps -o pid,ni,comm -p 1234      # vérifier
 ```
 
@@ -1285,7 +1307,10 @@ par setuid), `ProtectSystem=strict` (le système en lecture seule pour lui), `Pr
 To change a unit installed by a package, add a **drop-in**: a file
 `/etc/systemd/system/NAME.service.d/override.conf` holding only the lines that change. The package can
 then update its unit without losing your change. `systemctl edit myapp` creates it for you (and
-reloads); `systemctl cat myapp` shows the vendor file followed by the drop-ins.
+reloads); `systemctl cat myapp` shows the vendor file followed by the drop-ins. Without an editor (in a
+script), `systemctl edit --stdin myapp` reads the drop-in on its standard input (`--drop-in=NAME` writes
+`NAME.conf` instead of `override.conf`): `printf '[Service]\\nEnvironment=MODE=debug\\n' | systemctl edit
+--stdin myapp`.
 
 ```
 [Service]
@@ -1301,7 +1326,10 @@ Environment=MODE=debug
 Pour modifier une unité installée par un paquet, ajoutez un **drop-in** : un fichier
 `/etc/systemd/system/NOM.service.d/override.conf` qui ne contient que les lignes qui changent. Le paquet
 peut alors mettre à jour son unité sans perdre votre modification. `systemctl edit myapp` le crée pour vous
-(et recharge) ; `systemctl cat myapp` montre le fichier de l'éditeur suivi des drop-ins.
+(et recharge) ; `systemctl cat myapp` montre le fichier de l'éditeur suivi des drop-ins. Sans éditeur (dans un
+script), `systemctl edit --stdin myapp` lit le drop-in sur son entrée standard (`--drop-in=NOM` écrit
+`NOM.conf` au lieu d'`override.conf`) : `printf '[Service]\\nEnvironment=MODE=debug\\n' | systemctl edit
+--stdin myapp`.
 
 ```
 [Service]
@@ -1546,7 +1574,8 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 Sections @@ref:signals@@ and @@ref:priority@@. On `proc`:
 
 1. the process `{rogue}` is not wanted: make it end (kill it). It does not react to the usual signal;
-2. `{renice}` is a long batch job: give it the nice value **10**, without restarting it;
+2. `{renice}` is a long batch job: give it the nice value **{nice}**, without restarting it; raise it
+   straight to that value (a nice value raised too far cannot always be lowered again);
 3. `{confd}` reads its configuration `{conf}` at start and when it receives the signal **HUP**. Set
    its level to **{level}**, then make it reread the file **without restarting it** (its PID must
    stay the same). Its status is in `{status}`.
@@ -1555,7 +1584,9 @@ Sections @@ref:signals@@ et @@ref:priority@@. Sur `proc` :
 
 1. le processus `{rogue}` n'est pas voulu : faites-le se terminer (tuez-le). Il ne réagit pas au signal
    habituel ;
-2. `{renice}` est un long traitement par lots : donnez-lui la valeur nice **10**, sans le redémarrer ;
+2. `{renice}` est un long traitement par lots : donnez-lui la valeur nice **{nice}**, sans le redémarrer ;
+   montez-la directement à cette valeur (une valeur nice montée trop haut ne peut pas toujours être
+   redescendue) ;
 3. `{confd}` lit sa configuration `{conf}` au démarrage et quand il reçoit le signal **HUP**. Mettez son
    niveau à **{level}**, puis faites-lui relire le fichier **sans le redémarrer** (son PID doit rester le
    même). Son état est dans `{status}`.
@@ -1566,7 +1597,7 @@ Sections @@ref:signals@@ et @@ref:priority@@. Sur `proc` :
 ```
 pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignored
 kill -9 $(pgrep -x {rogue})
-renice -n 10 -p $(pgrep -x {renice})
+renice -n {nice} -p $(pgrep -x {renice})
 sed -i 's/^level.*/level = {level}/' {conf}      # or an editor
 kill -HUP $(pgrep -x {confd})
 cat {status}                                     # a moment later: the new level, the same PID
@@ -1577,14 +1608,14 @@ cat {status}                                     # a moment later: the new level
 ```
 pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignoré
 kill -9 $(pgrep -x {rogue})
-renice -n 10 -p $(pgrep -x {renice})
+renice -n {nice} -p $(pgrep -x {renice})
 sed -i 's/^level.*/level = {level}/' {conf}      # ou un éditeur
 kill -HUP $(pgrep -x {confd})
 cat {status}                                     # un instant après : le nouveau niveau, le même PID
 ```
 """,
     "the rogue process is gone": "le processus indésirable a disparu",
-    "the batch job runs with nice 10": "le traitement par lots tourne avec nice 10",
+    "the batch job runs with nice {n}": "le traitement par lots tourne avec nice {n}",
     "confd reloaded its level without restarting": "confd a rechargé son niveau sans redémarrer",
     "Part 3 - Managing services": "Partie 3 - Gérer des services",
     "Managing services": "Gérer des services",
@@ -1710,12 +1741,12 @@ Le numéro de build affiché par le programme au démarrage : @@{build:.+}@@
     "Part 5 - Repairing a service": "Partie 5 - Réparer un service",
     "A service that fails": "Un service qui échoue",
     """
-Sections @@ref:debug@@ and @@ref:dropin@@. On `legacy`, the package of the report generator installed
+Sections @@ref:dropin@@ and @@ref:debug@@. On `legacy`, the package of the report generator installed
 `report.service` (`{vendor}`), but the service fails. Find why with `systemctl status` and
 `journalctl`, and repair it: `report.service` must run, start at boot, and its program `{bin}` must
 write its heartbeat into `{heartbeat}`.
 """: """
-Sections @@ref:debug@@ et @@ref:dropin@@. Sur `legacy`, le paquet du générateur de rapports a installé
+Sections @@ref:dropin@@ et @@ref:debug@@. Sur `legacy`, le paquet du générateur de rapports a installé
 `report.service` (`{vendor}`), mais le service échoue. Trouvez pourquoi avec `systemctl status` et
 `journalctl`, et réparez-le : `report.service` doit tourner, démarrer au boot, et son programme `{bin}` doit
 écrire son battement de cœur (heartbeat) dans `{heartbeat}`.

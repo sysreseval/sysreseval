@@ -107,7 +107,21 @@ class TestPrograms:
         assert all(c.exact for m in lab.MACHINES for c in machine_cases(lab, data, m)[1])
         assert all(e.exact for m in lab.MACHINES for e in lab.check_entries(m))
         entries = {e.name: e.command for e in lab.check_entries('ops')}
-        assert entries['render'] == f'render {lab.VARS} {lab.TEMPLATE}' and 'mktemp -d' in entries['split']
+        assert entries['render'] == f'timeout 5 render {lab.VARS} {lab.TEMPLATE}' and 'mktemp -d' in entries['split']
+
+    def test_sed_check_commands(self, lab):
+        # every run of sed-check under timeout (a loop is an exit status, not a hang); tac and last on two files
+        entries = {e.name: e.command for m in lab.MACHINES for e in lab.check_entries(m)}
+        for name, command in entries.items():
+            p = lab.PROGRAM[name]
+            assert command.count('timeout 5 ') == (2 if name in ('tac', 'last') else 1), name
+            if not p.executable:
+                assert f'timeout 5 sed {p.options}-f {p.path} ' in command, name
+        assert entries['tac'] == ("sh -c 'echo \"== deploy.log\" && timeout 5 sed -f /root/sed/tac.sed /var/log/deploy.log"
+                                  " && echo \"== deploy.log.1\" && timeout 5 sed -f /root/sed/tac.sed "
+                                  "/var/log/deploy.log.1'")
+        assert '/var/log/auth.log ' in entries['last'] and entries['last'].endswith("/var/log/auth.log.1'")
+        assert entries['thousands'] == f'timeout 5 sed -f /root/sed/thousands.sed {lab.STATS}'
 
     def test_each_machine_check_is_small(self, lab):
         for seed in range(30):
@@ -153,7 +167,8 @@ class TestHiddenInputs:
                 lines = lab.hidden_ini(d, i).splitlines()
                 assert (not lines[0].startswith('[')) == (i == 1)
                 assert any(line.startswith('[web.') for line in lines)
-                assert any(line.startswith(';') for line in lines) or any(line.startswith('#') for line in lines)
+                # both kinds of comment in every file: a script deleting one kind only fails both runs
+                assert any(line.startswith(';') for line in lines) and any(line.startswith('#') for line in lines)
                 assert any('=' in line.split('=', 1)[1] and ']' in line for line in lines if '=' in line)
                 if i == 2:
                     assert any(a.startswith('[') and b == '' and c.startswith('[')
@@ -256,6 +271,60 @@ class TestHiddenInputs:
                 assert out == ''.join('\n' + ''.join(line + '\n' for line in paragraphs[k]) for k in holding)
                 gaps = [len(gap) for gap in re.findall(r'\n(\n+)(?=.)', text)]  # empty lines between paragraphs
                 assert 1 in gaps and max(gaps) >= 2
+
+
+class TestSamples:
+    """The data of the machines (what sed-check runs the scripts on) hold the edge cases of the hidden inputs, so
+    that sed-check shows the classic mistakes: both edges in one file where they fit, else a second file."""
+
+    def test_edges(self, lab):
+        for seed in SEEDS:
+            d = draw(lab, seed)
+            s = lab.samples(d)
+            lines = {path: text.splitlines() for path, text in s.items()}
+            assert '' in lines[lab.DEPLOY_LOG] and len(lines[lab.DEPLOY_LOG_OLD]) == 1
+            kern = lines[lab.KERN_LOG]
+            holding = [k for k, line in enumerate(kern) if d.word in line]
+            assert holding[0] == 0 and holding[-1] == len(kern) - 1
+            assert any(b == a + 1 for a, b in zip(holding, holding[1:]))
+            ini = lines[lab.APP_INI]
+            assert not ini[0].startswith('[') and any(line.startswith('[web.') for line in ini)
+            assert any(line.startswith(';') for line in ini) and any(line.startswith('#') for line in ini)
+            assert any(a.startswith('[') and b == '' and c.startswith('[') for a, b, c in zip(ini, ini[1:], ini[2:]))
+            for path, last in ((lab.AUTH_LOG, False), (lab.AUTH_LOG_OLD, True)):
+                text = s[path]
+                login = lab.ref_last(text, d).rstrip('\n')
+                assert (lines[path][-1] == login) == last
+                longer = [k for k, line in enumerate(lines[path]) if 'Accepted' in line and f' for {d.user}' in line
+                          and f' for {d.user} ' not in line]
+                assert len(longer) == 1 and (longer[0] > lines[path].index(login)) == (not last)
+            docker = lines[lab.DOCKERFILE]
+            assert docker[-1].endswith('\\') and any(line.startswith('\t') for line in docker)
+            readme = lines[lab.README]
+            assert readme[:2] == ['', ''] and readme[-2:] == ['', ''] and '   ' in readme
+            ldif = lines[lab.LDIF]
+            assert ldif[-1].startswith(' ') and any(line.startswith('  ') for line in ldif)
+            notes = s[lab.NOTES]
+            assert notes.startswith('\n\n') and not notes.endswith('\n\n')
+            paragraphs = [p.split('\n') for p in notes.strip('\n').split('\n\n') if p.strip('\n')]
+            held = [k for k, p in enumerate(paragraphs) if any(d.topic in line for line in p)]
+            assert held == [0, len(paragraphs) - 1]
+
+    def test_two_files_for_tac_and_last(self, lab, data):
+        s = lab.samples(data)
+        assert lab.machine_of(lab.DEPLOY_LOG_OLD) == 'logs' and lab.machine_of(lab.AUTH_LOG_OLD) == 'logs'
+        tac = lab.sample_expected(lab.PROGRAM['tac'], s, data)
+        assert tac == ('== deploy.log\n' + lab.ref_tac(s[lab.DEPLOY_LOG]) + '== deploy.log.1\n'
+                       + s[lab.DEPLOY_LOG_OLD])
+        last = lab.sample_expected(lab.PROGRAM['last'], s, data)
+        assert last == ('== auth.log\n' + lab.ref_last(s[lab.AUTH_LOG], data) + '== auth.log.1\n'
+                        + s[lab.AUTH_LOG_OLD].splitlines(keepends=True)[-1])
+
+    def test_hidden_inputs_unchanged_by_the_samples(self, lab):
+        # the samples of variant 3 (paragraphs) do not move the hidden inputs of ops, so its test command
+        d = draw(lab, 7)
+        notes = [lab.hidden_notes(d, i) for i in (1, 2)]
+        assert notes[0].endswith('\n\n') and notes[1].startswith('\n\n') and not notes[1].endswith('\n\n')
 
 
 class TestReferences:
@@ -439,10 +508,13 @@ MISTAKES = [
     ('before', lambda s: s.replace('    p\n}\nh\n', '    p\n    d\n}\nh\n'), {'1', '2'}),
     ('prefix', lambda s: s.replace('\\1./', '\\1/').replace('\\2\\1/', '\\2.\\1/'), {'1'}),
     ('prefix', lambda s: s.replace('/^$/d\n', ''), {'1', '2'}),
+    ('prefix', lambda s: s.replace('/^[;#]/d', '/^;/d'), {'1', '2'}),  # one kind of comment only
+    ('prefix', lambda s: s.replace('/^[;#]/d', '/^#/d'), {'1', '2'}),
     ('last', lambda s: s.replace('/Accepted .* for @U@ from /h', '/@U@/h'), {'1'}),
     ('last', lambda s: s.replace(' for @U@ from /h', ' for @U@/h'), {'1'}),
     ('join', lambda s: s.replace('    ta\n', ''), {'1', '2'}),
     ('join', lambda s: s.replace('[[:blank:]]*/ /', '/ /'), {'1', '2'}),
+    ('join', lambda s: s.replace('    ta\n', '    ba\n'), {'2'}),  # $!N with b: no end on a last backslash (124)
     ('squeeze', lambda s: s.replace('/^$/N\n/\\n$/D\n', '/^$/d\n'), {'1', '2'}),
     ('squeeze', lambda s: s.replace('/^$/N\n/\\n$/D\n', '/^[[:space:]]*$/N\n/\\n[[:space:]]*$/D\n'), {'1', '2'}),
     ('unfold', lambda s: s.replace('s/\\n //', 's/\\n *//'), {'1', '2'}),
@@ -504,11 +576,28 @@ class TestWithGnuSed:
             failed = failing_cases(lab, d, p.machine, {name: wrong}, tmp_path, env)
             assert {k.rsplit('.', 1)[1] for k in failed if program_of(k) == name} == failing, (seed, name)
 
+    @pytest.mark.parametrize('name, change, failing', MISTAKES)
+    def test_sed_check_shows_the_mistakes(self, lab, tmp_path, name, change, failing):
+        # the data of the machines hold the edges of the hidden inputs: sed-check is not OK for a classic
+        # mistake, also for one that fails a single hidden run (a loop: exit status 124 after 5 s)
+        env = gnu_env(tmp_path)
+        p = lab.PROGRAM[name]
+        for seed in range(2):
+            d = draw(lab, seed)
+            wrong = change(lab.SOLUTIONS[name]).replace('@W@', d.word).replace('@U@', d.user).replace('@Q@', d.topic)
+            out, code = run_sed_check(lab, d, p.machine, tmp_path, env, {name: wrong})
+            line = next(x for x in out.splitlines() if x.startswith(f'{name}: '))
+            assert code == 1 and line.startswith((f'{name}: DIFFERENT', f'{name}: exit status')), (seed, out)
+
 
 class TestReplay:
-    """Live captures of live_review.py --solve-states (2026-12-16, sysreseval/base13:1.38 under the Podman engine;
-    the same results with Kathara on Docker): tests/mock_data/sed3/<kind>.json. variants.json: a project whose
-    scripts were written by hand, some in other correct ways, some with the classic mistakes of the questions."""
+    """Live captures of live_review.py --solve-states (recorded again on 2026-12-19, after the hidden INI files
+    got both kinds of comment, sysreseval/base13:1.38 under the Podman engine; the first ones of 2026-12-16 gave the
+    same results with Kathara on Docker): tests/mock_data/sed3/<kind>.json. variants.json: a project whose
+    scripts were written by hand, some in other correct ways (tac with #n, prefix by /^\\[/, join with N and b,
+    squeeze as cat -s, split with \\S, uniq with N), some with the classic mistakes of the questions (before
+    without 1!, last on any line of the user, unfold removing every blank, thousands with \\B…\\>, render not
+    executable, paragraphs with d for $!d)."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')

@@ -18,6 +18,12 @@ Six machines on ``lan``, on the Debian 13 base image (no systemd), one theme per
 Points: part 1 = 8, part 2 = 9, part 3 = 5, part 4 = 7, part 5 = 5 (34), bonus 4 (the encrypted archive,
 the nightly crontab line).
 
+Each instance draws (rule 16) the contents of the trees and the answers of part 2, the extension and the
+directory part 3 leaves out of the mirror, the account of ``vault`` (with its password), the names of the two
+snapshots of part 5, the passphrase and the hour of the bonus.  A project started before these draws keeps
+the values that were fixed then (the defaults of ``Data``: ``*.tmp`` and ``cache/``, ``store``, ``monday`` and
+``tuesday``).
+
 Every tree is written at start by ``lib/sysadmin.py`` (``install_tree``) from ``Data``.  The state
 ``final`` (and one ``solve_<part>`` state per part) applies the reference solution; every question ends
 with its solution, shown to the instructor only.
@@ -82,11 +88,14 @@ EXTRA_CONF = "/etc/shop/extra.conf"
 UPLOADS = "/var/www/shop/uploads"
 DAILY = "/backup/daily"
 CHECKED = "/srv/data"
-# part 3
+# part 3: what the mirror leaves out (the course's examples, *.log and build/, are never drawn)
 SOURCE = "/srv/data"
 MIRROR = "/mnt/mirror/data"
+SCRATCH_EXTS = ("tmp", "swp", "bak", "part", "temp")
+CACHE_DIRS = ("cache", "spool", "scratch", "thumbs", "work")
 # part 4
-STORE = "store"
+STORE = "store"                  # the account of the projects started before the draw
+ACCOUNTS = ("store", "keeper", "depot", "saver", "stash", "copies")   # none exists in base13 1.38 (backup does)
 SITE = "/var/www/site"
 VAULT_DIR = "/srv/backups/web"
 BACKUP_SCRIPT = "/usr/local/sbin/backup-web"
@@ -94,8 +103,13 @@ PROBE = ".sre-backup-probe"
 # part 5
 DOCS = "/srv/docs"
 SNAP_ROOT = "/backup/snap"
-SNAP_OLD, SNAP_NEW = "monday", "tuesday"
-CHOICE_SCOPE = params.EXO_EVAL_SCOPE
+SNAP_OLD, SNAP_NEW = "monday", "tuesday"   # the snapshots of the projects started before the draw
+# the drawn snapshots are named by their date, two days in a row, so that the shell lists them in the order of
+# time: du counts a file with several names once, under the first name it meets (measured on x07, base13 1.38:
+# du -sh of thursday and friday gave the shared files to friday), and `du -sh SNAP_ROOT/*` must show the new
+# snapshot small, as the course says; never the dates of the course (2026-11-30, 2026-12-01) nor the 2026-11-01
+# of the archive of part 2
+SNAP_FIRST_DAYS = range(3, 28)
 
 
 def _rnd(d, salt: str) -> random.Random:
@@ -180,13 +194,18 @@ def sync_source(d) -> Dict[str, str]:
     for sub in ("", "reports/", "reports/2025/", "img/"):
         for w in rnd.sample(WORDS, 3):
             files[f"{sub}{w}.dat"] = f"{_words(rnd, 6)}\n"
-    files.update({f"tmp-{w}.tmp": "scratch\n" for w in rnd.sample(WORDS, 2)})
-    files.update({f"cache/{w}.bin": "cached\n" for w in rnd.sample(WORDS, 2)})
+    files.update({f"tmp-{w}.{d.scratch_ext}": "scratch\n" for w in rnd.sample(WORDS, 2)})
+    files.update({f"{d.cache_dir}/{w}.bin": "cached\n" for w in rnd.sample(WORDS, 2)})
     return files
 
 
+def left_out(d, path: str) -> bool:
+    """Whether part 3 leaves *path* (relative to the source) out of the mirror."""
+    return path.endswith(f".{d.scratch_ext}") or path == d.cache_dir or path.startswith(f"{d.cache_dir}/")
+
+
 def sync_wanted(d) -> Dict[str, str]:
-    return {p: c for p, c in sync_source(d).items() if not p.endswith(".tmp") and not p.startswith("cache/")}
+    return {p: c for p, c in sync_source(d).items() if not left_out(d, p)}
 
 
 def site_files(d) -> Dict[str, str]:
@@ -224,12 +243,20 @@ class Data(Data0):
     cron_hour: int = 0
     log_start: str = ""
     log_end: str = ""
+    # the draws of rule 16 (2026-12-19); the defaults are the values fixed before, kept by running projects
+    scratch_ext: str = "tmp"
+    cache_dir: str = "cache"
+    store_account: str = STORE
+    snap_old: str = SNAP_OLD
+    snap_new: str = SNAP_NEW
 
     @classmethod
     def generate(cls):
         d = cls()
         d.seed = random.randint(1, 10 ** 9)
         rnd = random.Random(d.seed)
+        d.scratch_ext = random.choice(SCRATCH_EXTS)
+        d.cache_dir = random.choice(CACHE_DIRS)
         d.www_secret = secrets.token_hex(6)
         d.shop_secret = secrets.token_hex(6)
         d.member_day = f"2026-10-{rnd.randint(10, 28):02d}"
@@ -251,6 +278,9 @@ class Data(Data0):
                                          exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
         (d.ips.archive, d.ips.recover, d.ips.sync, d.ips.web, d.ips.vault,
          d.ips.snap) = random_ipv4s(d.nets.lan, 6)
+        d.store_account = random.choice(ACCOUNTS)
+        day = random.choice(SNAP_FIRST_DAYS)
+        d.snap_old, d.snap_new = f"2026-11-{day:02d}", f"2026-11-{day + 1:02d}"
         return d
 
 
@@ -327,11 +357,11 @@ def snap_entries(d) -> list:
     for path, content in docs_files(d).items():
         if path == d.changed_doc:
             entries.append(tree_entry(f"{DOCS}/{path}", content=content + "a change of today\n", age_days=0.2))
-            entries.append(tree_entry(f"{SNAP_ROOT}/{SNAP_OLD}/{path}", content=content, mtime=_epoch("2026-11-02")))
+            entries.append(tree_entry(f"{SNAP_ROOT}/{d.snap_old}/{path}", content=content, mtime=_epoch("2026-11-02")))
         elif path == d.new_doc:
             entries.append(tree_entry(f"{DOCS}/{path}", content=content, age_days=0.3))
         else:
-            for root in (DOCS, f"{SNAP_ROOT}/{SNAP_OLD}"):
+            for root in (DOCS, f"{SNAP_ROOT}/{d.snap_old}"):
                 entries.append(tree_entry(f"{root}/{path}", content=content, mtime=_epoch("2026-11-02")))
     return entries
 
@@ -340,8 +370,9 @@ def snap_expected(d) -> Dict[str, str]:
     return {p: (c + "a change of today\n" if p == d.changed_doc else c) for p, c in docs_files(d).items()}
 
 
-def backup_script() -> str:
-    return f"#!/bin/sh\n# backup-web: the site to the vault\nrsync -a --delete {SITE}/ {STORE}@vault:{VAULT_DIR}/\n"
+def backup_script(d) -> str:
+    return (f"#!/bin/sh\n# backup-web: the site to the vault\n"
+            f"rsync -a --delete {SITE}/ {d.store_account}@vault:{VAULT_DIR}/\n")
 
 
 # ---------------------------------------------------------------------------
@@ -562,8 +593,9 @@ A file is linked only when its content, mode, owner and date are the same: copy 
         install_tree(self, "web", web_entries(d), name="web")
         install_tree(self, "snap", snap_entries(d), name="snap")
         # vault: sshd, the account store with its password and its directory
-        self.cmd("vault", f"useradd -m -s /bin/bash {STORE} && echo '{STORE}:{d.store_password}' | chpasswd && "
-                          f"install -d -o {STORE} -g {STORE} -m 750 {VAULT_DIR}")
+        account = d.store_account
+        self.cmd("vault", f"useradd -m -s /bin/bash {account} && echo '{account}:{d.store_password}' | chpasswd && "
+                          f"install -d -o {account} -g {account} -m 750 {VAULT_DIR}")
         self.cmd("vault", "mkdir -p /run/systemd/system && rm -f /etc/ssh/ssh_host_* && ssh-keygen -A >/dev/null && "
                           "systemctl start ssh >/dev/null 2>&1; true")
 
@@ -577,7 +609,9 @@ A file is linked only when its content, mode, owner and date are the same: copy 
         self.cmd("recover", f"tar -xpzf {SITE_ARCHIVE} -C / etc/shop/shop.conf var/www/shop/uploads")
 
     def _solve_part3(self):
-        self.cmd("sync", f"rsync -a --delete --exclude '*.tmp' --exclude 'cache/' {SOURCE}/ {MIRROR}/")
+        d = self.data
+        self.cmd("sync", f"rsync -a --delete --exclude '*.{d.scratch_ext}' --exclude '{d.cache_dir}/' {SOURCE}/ "
+                         f"{MIRROR}/")
 
     def _solve_part4(self):
         d = self.data
@@ -586,12 +620,14 @@ A file is linked only when its content, mode, owner and date are the same: copy 
                         "ssh-keyscan -t ed25519 vault > /root/.ssh/known_hosts 2>/dev/null")
         self.file("web", "/tmp/.sre-askpass", f"#!/bin/sh\necho '{d.store_password}'\n", permissions=0o700)
         self.cmd("web", f"SSH_ASKPASS=/tmp/.sre-askpass SSH_ASKPASS_REQUIRE=force setsid ssh-copy-id -i "
-                        f"/root/.ssh/id_ed25519.pub {STORE}@vault >/dev/null 2>&1; rm -f /tmp/.sre-askpass", step=2)
-        self.file("web", BACKUP_SCRIPT, backup_script(), permissions=0o755, step=2)
+                        f"/root/.ssh/id_ed25519.pub {d.store_account}@vault >/dev/null 2>&1; rm -f /tmp/.sre-askpass",
+                 step=2)
+        self.file("web", BACKUP_SCRIPT, backup_script(d), permissions=0o755, step=2)
         self.cmd("web", BACKUP_SCRIPT, step=3)
 
     def _solve_part5(self):
-        self.cmd("snap", f"rsync -a --link-dest={SNAP_ROOT}/{SNAP_OLD} {DOCS}/ {SNAP_ROOT}/{SNAP_NEW}/")
+        d = self.data
+        self.cmd("snap", f"rsync -a --link-dest={SNAP_ROOT}/{d.snap_old} {DOCS}/ {SNAP_ROOT}/{d.snap_new}/")
 
     def _solve_bonus(self):
         d = self.data
@@ -680,7 +716,8 @@ class Grade(Grade0):
                                  f"timeout 30 {BACKUP_SCRIPT} </dev/null >/dev/null 2>&1; echo rc=$?; "
                                  f"rm -f {SITE}/{PROBE}", timeout=45, allow_error=True)[0]
         web = parse_marked(self.test("web", marked_cmd({
-            "login": f"timeout 15 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new {STORE}@vault true",
+            "login": f"timeout 15 ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "
+                     f"{d.store_account}@vault true",
             "crontab": "crontab -l",
         }), timeout=30, allow_error=True)[0])
         vault = parse_marked(self.test("vault", marked_cmd({
@@ -688,8 +725,8 @@ class Grade(Grade0):
             "tree": tree_cmd(VAULT_DIR, hashes=True),
         }), step=2, allow_error=True)[0])
         snap = parse_marked(self.test("snap", marked_cmd({
-            "new": tree_cmd(f"{SNAP_ROOT}/{SNAP_NEW}", hashes=True),
-            "old": tree_cmd(f"{SNAP_ROOT}/{SNAP_OLD}", hashes=False),
+            "new": tree_cmd(f"{SNAP_ROOT}/{d.snap_new}", hashes=True),
+            "old": tree_cmd(f"{SNAP_ROOT}/{d.snap_old}", hashes=False),
         }), allow_error=True)[0])
 
         # ---------------------------------------------------------------------
@@ -713,14 +750,19 @@ The parts can be done in any order. To check part 4, each evaluation adds a file
 `{site}` on `web`, runs your backup script, and looks for the file on `vault` (then removes it from
 `web`). Use the evaluation button to see your progress.
 """).format(archive=d.ips.archive.ip, www=WWW, app=APP_CONF, recover=d.ips.recover.ip, sync=d.ips.sync.ip,
-            source=SOURCE, mirror=MIRROR, web=d.ips.web.ip, site=SITE, vault=d.ips.vault.ip, store=STORE,
-            password=d.store_password, snap=d.ips.snap.ip, docs=DOCS, snaps=SNAP_ROOT, old=SNAP_OLD, probe=PROBE)
+            source=SOURCE, mirror=MIRROR, web=d.ips.web.ip, site=SITE, vault=d.ips.vault.ip, store=d.store_account,
+            password=d.store_password, snap=d.ips.snap.ip, docs=DOCS, snaps=SNAP_ROOT, old=d.snap_old, probe=PROBE)
             + instructor(tr("""
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` applies every part and the bonus and fills the form; `solve_part1` to
 `solve_part5` and `solve_bonus` do it one part at a time (the key of part 4 is installed with
-`ssh-copy-id` and an askpass script holding the password of `{store}`).
-""").format(store=STORE)),
+`ssh-copy-id` and an askpass script holding the password of `{store}`). The grading reads, on `archive`,
+the listings `tar -tv` of the two archives (after `gzip -t` / `xz -t`), the checksums of the log and of
+its `.gz`, and the encrypted archive opened with the passphrase; on `recover`, the checksums, owners and
+modes of the restored files; on `sync`, both trees (contents, modes, dates); on `web`, the probe file it
+adds to `{site}` before running `{script}`, `ssh {store}@vault true` and the crontab of root; on
+`vault`, that probe and the tree of `{vault_dir}`; on `snap`, both snapshots (contents and inode numbers).
+""").format(store=d.store_account, site=SITE, script=BACKUP_SCRIPT, vault_dir=VAULT_DIR)),
         )
 
         # =====================================================================
@@ -844,13 +886,13 @@ cd {checked} && sha256sum -c SHA256SUMS
             description=tr("""
 Section @@ref:rsync@@. On `sync`, `{mirror}` is an old copy of `{source}`. Make it an exact mirror of
 it, in one `rsync` command: the same files and contents, the same modes and dates, nothing more (a
-file deleted from the source disappears from the mirror), except the temporary files (`*.tmp`) and
-the directory `cache/`, which must not be copied.
-""").format(mirror=MIRROR, source=SOURCE)
+file deleted from the source disappears from the mirror), except the temporary files (`*.{ext}`) and
+the directory `{cache}/`, which must not be copied.
+""").format(mirror=MIRROR, source=SOURCE, ext=d.scratch_ext, cache=d.cache_dir)
             + instructor(tr("""
-**Solution.** `rsync -a --delete --exclude '*.tmp' --exclude 'cache/' {source}/ {mirror}/` (test it
+**Solution.** `rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (test it
 first with `-n --itemize-changes`).
-""").format(source=SOURCE, mirror=MIRROR)),
+""").format(source=SOURCE, mirror=MIRROR, ext=d.scratch_ext, cache=d.cache_dir)),
         )
         mirror = parse_snapshot(sync.get("mirror", ("", 1))[0])
         source = parse_snapshot(sync.get("source", ("", 1))[0])
@@ -861,8 +903,7 @@ first with `-n --itemize-changes`).
         self._element("mirror_content", 2, part3, same_content, tr("every file of the source, up to date"))
         self._element("mirror_deleted", 1, part3, same_content and d.obsolete not in mirror,
                       tr("the file deleted from the source is gone"))
-        self._element("mirror_excludes", 1, part3, same_content and not any(p.endswith(".tmp") or p.startswith("cache")
-                                                                            for p in mirror),
+        self._element("mirror_excludes", 1, part3, same_content and not any(left_out(d, p) for p in mirror),
                       tr("no temporary file, no cache"))
         meta = same_content and all(source.get(p) is not None and mirror_files[p].mode == source[p].mode
                                     and abs(mirror_files[p].mtime - source[p].mtime) < 1 for p in wanted)
@@ -881,9 +922,12 @@ Section @@ref:remote@@. On `web`:
 
 1. root must be able to log in to the account `{store}` of `vault` with an **ssh key**, without
    password (the password of `{store}` is `{password}`: you need it once);
-2. write the script `{script}` that copies the site `{site}` into `{vault_dir}` on `vault`. It must
-   work with no human in front of it.
-""").format(store=STORE, password=d.store_password, script=BACKUP_SCRIPT, site=SITE, vault_dir=VAULT_DIR)
+2. write the script `{script}` that copies the site `{site}` into `{vault_dir}` on `vault`: every file
+   of the site, hidden files included, at the same place under `{vault_dir}` (`{site}/<file>` becomes
+   `{vault_dir}/<file>`; each evaluation adds the hidden file `{probe}` to the site and looks for it
+   there). It must work with no human in front of it.
+""").format(store=d.store_account, password=d.store_password, script=BACKUP_SCRIPT, site=SITE,
+            vault_dir=VAULT_DIR, probe=PROBE)
             + instructor(tr("""
 **Solution.**
 
@@ -897,7 +941,12 @@ ssh {store}@vault true                    # no password any more
 
 ```
 {content}```
-""").format(store=STORE, script=BACKUP_SCRIPT, content=backup_script())),
+
+The `/` at the end of `{site}/` copies the content of the site, hidden files included, straight into
+`{vault_dir}`: without it the files would land in `{vault_dir}/site/`, and `scp -r {site}/*` would leave
+the hidden files out (the probe among them).
+""").format(store=d.store_account, script=BACKUP_SCRIPT, content=backup_script(d), site=SITE,
+            vault_dir=VAULT_DIR)),
         )
         login_rc = web.get("login", ("", 1))[1]
         lines = probe.splitlines()
@@ -928,10 +977,10 @@ ssh {store}@vault true                    # no password any more
 Section @@ref:snapshots@@. On `snap`, `{snaps}/{old}` is yesterday's snapshot of `{docs}`. Create today's
 snapshot `{snaps}/{new}`: a complete copy of `{docs}` in which every file unchanged since yesterday is
 a hard link to the file of `{old}` (it takes no space). Check with `ls -li` and `du -sh {snaps}/*`.
-""").format(snaps=SNAP_ROOT, old=SNAP_OLD, docs=DOCS, new=SNAP_NEW)
+""").format(snaps=SNAP_ROOT, old=d.snap_old, docs=DOCS, new=d.snap_new)
             + instructor(tr("""
 **Solution.** `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/`.
-""").format(snaps=SNAP_ROOT, old=SNAP_OLD, docs=DOCS, new=SNAP_NEW)),
+""").format(snaps=SNAP_ROOT, old=d.snap_old, docs=DOCS, new=d.snap_new)),
         )
         new = parse_snapshot(snap.get("new", ("", 1))[0])
         old = parse_snapshot(snap.get("old", ("", 1))[0])
@@ -1368,12 +1417,23 @@ ajoute un fichier `{probe}` à `{site}` sur `web`, lance votre script de sauvega
 **For the instructor.** Each question ends with its solution, computed for the values of this
 project. The state `final` applies every part and the bonus and fills the form; `solve_part1` to
 `solve_part5` and `solve_bonus` do it one part at a time (the key of part 4 is installed with
-`ssh-copy-id` and an askpass script holding the password of `{store}`).
+`ssh-copy-id` and an askpass script holding the password of `{store}`). The grading reads, on `archive`,
+the listings `tar -tv` of the two archives (after `gzip -t` / `xz -t`), the checksums of the log and of
+its `.gz`, and the encrypted archive opened with the passphrase; on `recover`, the checksums, owners and
+modes of the restored files; on `sync`, both trees (contents, modes, dates); on `web`, the probe file it
+adds to `{site}` before running `{script}`, `ssh {store}@vault true` and the crontab of root; on
+`vault`, that probe and the tree of `{vault_dir}`; on `snap`, both snapshots (contents and inode numbers).
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les valeurs de ce projet.
 L'état `final` applique toutes les parties et le bonus et remplit le formulaire ; `solve_part1` à
 `solve_part5` et `solve_bonus` le font une partie à la fois (la clé de la partie 4 est installée avec
-`ssh-copy-id` et un script askpass qui contient le mot de passe de `{store}`).
+`ssh-copy-id` et un script askpass qui contient le mot de passe de `{store}`). L'évaluation lit, sur
+`archive`, les listes `tar -tv` des deux archives (après `gzip -t` / `xz -t`), les empreintes du journal et
+de son `.gz`, et l'archive chiffrée ouverte avec la phrase de passe ; sur `recover`, les empreintes, les
+propriétaires et les modes des fichiers restaurés ; sur `sync`, les deux arborescences (contenus, modes,
+dates) ; sur `web`, le fichier sonde qu'elle ajoute à `{site}` avant de lancer `{script}`,
+`ssh {store}@vault true` et la crontab de root ; sur `vault`, cette sonde et l'arborescence de
+`{vault_dir}` ; sur `snap`, les deux instantanés (contenus et numéros d'inode).
 """,
     "Part 1 - Archives and compression": "Partie 1 - Archives et compression",
     "Creating archives": "Créer des archives",
@@ -1492,19 +1552,19 @@ cd {checked} && sha256sum -c SHA256SUMS
     """
 Section @@ref:rsync@@. On `sync`, `{mirror}` is an old copy of `{source}`. Make it an exact mirror of
 it, in one `rsync` command: the same files and contents, the same modes and dates, nothing more (a
-file deleted from the source disappears from the mirror), except the temporary files (`*.tmp`) and
-the directory `cache/`, which must not be copied.
+file deleted from the source disappears from the mirror), except the temporary files (`*.{ext}`) and
+the directory `{cache}/`, which must not be copied.
 """: """
 Section @@ref:rsync@@. Sur `sync`, `{mirror}` est une ancienne copie de `{source}`. Faites-en un miroir exact,
 en une seule commande `rsync` : les mêmes fichiers et contenus, les mêmes modes et dates, rien de plus (un
-fichier supprimé de la source disparaît du miroir), sauf les fichiers temporaires (`*.tmp`) et le
-répertoire `cache/`, qui ne doivent pas être copiés.
+fichier supprimé de la source disparaît du miroir), sauf les fichiers temporaires (`*.{ext}`) et le
+répertoire `{cache}/`, qui ne doivent pas être copiés.
 """,
     """
-**Solution.** `rsync -a --delete --exclude '*.tmp' --exclude 'cache/' {source}/ {mirror}/` (test it
+**Solution.** `rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (test it
 first with `-n --itemize-changes`).
 """: """
-**Solution.** `rsync -a --delete --exclude '*.tmp' --exclude 'cache/' {source}/ {mirror}/` (testez-le
+**Solution.** `rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (testez-le
 d'abord avec `-n --itemize-changes`).
 """,
     "every file of the source, up to date": "chaque fichier de la source, à jour",
@@ -1518,15 +1578,19 @@ Section @@ref:remote@@. On `web`:
 
 1. root must be able to log in to the account `{store}` of `vault` with an **ssh key**, without
    password (the password of `{store}` is `{password}`: you need it once);
-2. write the script `{script}` that copies the site `{site}` into `{vault_dir}` on `vault`. It must
-   work with no human in front of it.
+2. write the script `{script}` that copies the site `{site}` into `{vault_dir}` on `vault`: every file
+   of the site, hidden files included, at the same place under `{vault_dir}` (`{site}/<file>` becomes
+   `{vault_dir}/<file>`; each evaluation adds the hidden file `{probe}` to the site and looks for it
+   there). It must work with no human in front of it.
 """: """
 Section @@ref:remote@@. Sur `web` :
 
 1. root doit pouvoir se connecter au compte `{store}` de `vault` avec une **clé ssh**, sans mot de passe (le
    mot de passe de `{store}` est `{password}` : vous en aurez besoin une fois) ;
-2. écrivez le script `{script}` qui copie le site `{site}` dans `{vault_dir}` sur `vault`. Il doit
-   fonctionner sans personne devant.
+2. écrivez le script `{script}` qui copie le site `{site}` dans `{vault_dir}` sur `vault` : chaque
+   fichier du site, fichiers cachés compris, à la même place sous `{vault_dir}` (`{site}/<fichier>` devient
+   `{vault_dir}/<fichier>` ; chaque évaluation ajoute au site le fichier caché `{probe}` et l'y cherche).
+   Il doit fonctionner sans personne devant.
 """,
     """
 **Solution.**
@@ -1541,6 +1605,10 @@ ssh {store}@vault true                    # no password any more
 
 ```
 {content}```
+
+The `/` at the end of `{site}/` copies the content of the site, hidden files included, straight into
+`{vault_dir}`: without it the files would land in `{vault_dir}/site/`, and `scp -r {site}/*` would leave
+the hidden files out (the probe among them).
 """: """
 **Solution.**
 
@@ -1554,6 +1622,10 @@ ssh {store}@vault true                    # plus de mot de passe
 
 ```
 {content}```
+
+Le `/` à la fin de `{site}/` copie le contenu du site, fichiers cachés compris, directement dans
+`{vault_dir}` : sans lui les fichiers arriveraient dans `{vault_dir}/site/`, et `scp -r {site}/*` laisserait
+de côté les fichiers cachés (la sonde parmi eux).
 """,
     "a key login to the vault": "une connexion par clé vers le coffre",
     "the backup script sends a new file to the vault": "le script de sauvegarde envoie un nouveau fichier vers le coffre",

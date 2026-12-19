@@ -11,9 +11,10 @@ one part where they would live on real servers:
   inventory of addresses and a firewall log, the ``df -P`` outputs of several servers, an LDIF export of the
   directory, a CSV of assets with quoted fields: ``drops-by-name.awk``, ``over.awk`` (``-v limit=N``),
   ``ldif.awk``; bonus ``assets.awk`` (FPAT);
-- ``bastion`` (part 3, a complete awk script; the other program of the bonus): ``/var/log/auth.log`` (OpenSSH 10),
-  ``/var/log/vpn/sessions.log``: the executable awk script ``/usr/local/bin/ssh-report`` (a report and an exit
-  status); bonus ``sessions.awk`` (mktime, sorted traversal).
+- ``bastion`` (part 3, a complete awk script; the other program of the bonus): ``/var/log/auth.log`` (OpenSSH 10;
+  ``auth.log.1``, an older log without accepted login and with the status 0, which awk-check gives ``ssh-report``
+  as ``ssh-report-rotated``), ``/var/log/vpn/sessions.log``: the executable awk script
+  ``/usr/local/bin/ssh-report`` (a report and an exit status); bonus ``sessions.awk`` (mktime, sorted traversal).
 
 The programs go in ``/root/awk`` of their machine (``ssh-report`` in ``/usr/local/bin``). ``awk-check``
 (``/usr/local/bin``, written by ``initial``) runs them on the data of the machine and compares their output with
@@ -24,7 +25,8 @@ inputs** of the same formats (drawn from ``Data.seed``, with the edge cases each
 directory (``lib/program_check.py``), runs every program with a timeout and compares the output with a Python
 reference of the lab. A program gets its points when both of its runs are right, half when one is. ``over.awk``
 runs on three ``df`` files in a sub-directory, with two limits. ``ssh-report``: the report on two logs (run with
-``awk -f``), the exit status on each, and one run by its name (shebang and execute bit). Values drawn per
+``awk -f``; the second one has no accepted login), the exit status on each (counted where the report is right),
+and one run by its name (shebang and execute bit). Values drawn per
 instance: the two keys ``mask.awk`` hides, the failure limit of ``ssh-report``.
 
 Points: part 1 = 10, part 2 = 12, part 3 = 10, bonus 4 (32 + 4). The states ``solve_part1`` to ``solve_part3``,
@@ -72,6 +74,7 @@ DF_DIR = "/srv/inventory/df"
 LDIF = "/var/backups/ldap/people.ldif"
 ASSETS = "/srv/inventory/assets.csv"
 AUTH_LOG = "/var/log/auth.log"
+AUTH_LOG_OLD = "/var/log/auth.log.1"
 SESSIONS_LOG = "/var/log/vpn/sessions.log"
 SAMPLE_LIMIT = 80   # the limit awk-check gives over.awk
 CHECK_TIMEOUT = 120
@@ -443,11 +446,11 @@ def _syslog(t: datetime, rnd, process: str, message: str) -> str:
     return f"{t:%Y-%m-%dT%H:%M:%S}.{rnd.randint(0, 999999):06d}+00:00 bastion {process}: {message}\n"
 
 
-def auth_text(rnd, limit: int, top: int, addresses: int) -> str:
+def auth_text(rnd, limit: int, top: int, addresses: int, accepted: bool = True) -> str:
     """An auth.log of OpenSSH 10 (sshd-session): failed logins per address all different (the first has *top*),
     some for invalid users (with their 'Invalid user' line; every name drawn used, one of them twice), accepted
-    logins (publickey with the key after, and password), and lines of pam, cron, sudo, logind that must not
-    count."""
+    logins (publickey with the key after, and password; none when not *accepted*), and lines of pam, cron, sudo,
+    logind that must not count."""
     counts = [top] + sorted(rnd.sample(range(1, top), min(addresses - 1, top - 1)), reverse=True)
     sources = _addresses(rnd, len(counts))
     events = []
@@ -480,7 +483,8 @@ def auth_text(rnd, limit: int, top: int, addresses: int) -> str:
                                f"Failed password for {who} from {address} port {port} ssh2"))
             events.append((t + timedelta(seconds=3), process,
                            f"Connection closed by authenticating user {who} {address} port {port} [preauth]"))
-    for k in range(rnd.randint(2, 6)):
+    logins = rnd.randint(2, 6)
+    for k in range(logins if accepted else 0):
         pid, user, t = rnd.randint(1000, 60000), rnd.choice(("alice", "bob", "deploy")), when()
         client = f"10.{rnd.randint(0, 9)}.{rnd.randint(0, 9)}.{rnd.randint(2, 250)}"
         process = f"sshd-session[{pid}]"
@@ -502,9 +506,11 @@ def auth_text(rnd, limit: int, top: int, addresses: int) -> str:
 
 
 def hidden_auth(d, i: int) -> str:
-    """Log 1: an address with exactly LIMIT failures (exit status 1); log 2: the most failures LIMIT - 1 (0)."""
+    """Log 1: an address with exactly LIMIT failures (exit status 1); log 2: the most failures LIMIT - 1 (0) and
+    no accepted login (a count printed without + 0 is empty there)."""
     rnd = _rnd(d, f"hidden:auth:{i}")
-    return auth_text(rnd, d.fail_limit, d.fail_limit if i == 1 else d.fail_limit - 1, rnd.randint(3, 5))
+    return auth_text(rnd, d.fail_limit, d.fail_limit if i == 1 else d.fail_limit - 1, rnd.randint(3, 5),
+                     accepted=(i == 1))
 
 
 def report_of(text: str, d) -> Tuple[str, int]:
@@ -621,6 +627,9 @@ PROGRAMS = (
             lambda d, s: ref_sessions(s[SESSIONS_LOG])),
 )
 PROGRAM = {p.name: p for p in PROGRAMS}
+# awk-check runs these programs on a second sample of their machine, by name: (its name in awk-check, program,
+# sample); ssh-report only, on an older auth.log whose report is the other case (no accepted login, status 0)
+EXTRA_CHECKS = (("ssh-report-rotated", "ssh-report", AUTH_LOG_OLD),)
 
 
 def hidden_files(d, machine: str) -> Dict[str, str]:
@@ -859,6 +868,7 @@ def samples(d) -> Dict[str, str]:
         LDIF: ldif_text(_rnd(d, "sample:ldif"), 9),
         ASSETS: assets_text(_rnd(d, "sample:assets"), 24),
         AUTH_LOG: auth_text(_rnd(d, "sample:auth"), d.fail_limit, d.fail_limit + 31, 9),
+        AUTH_LOG_OLD: auth_text(_rnd(d, "sample:auth-old"), d.fail_limit, d.fail_limit - 1, 5, accepted=False),
         SESSIONS_LOG: sessions_text(_rnd(d, "sample:sessions"), 5, 30),
     }
     files.update(sample_df(d))
@@ -868,16 +878,26 @@ def samples(d) -> Dict[str, str]:
 def machine_of(path: str) -> str:
     if path in (SHOP_ACCESS, SHOP_INI, APP_LOG):
         return "app"
-    if path in (AUTH_LOG, SESSIONS_LOG):
+    if path in (AUTH_LOG, AUTH_LOG_OLD, SESSIONS_LOG):
         return "bastion"
     return "admin"
 
 
 def check_entries(d, machine: str) -> List[CheckEntry]:
-    status = report_of(samples(d)[AUTH_LOG], d)[1]
-    return [CheckEntry(name=p.name, program=p.path, command=p.sample_command, expected=f"{EXPECTED_DIR}/{p.name}.out",
-                       ordered=p.ordered, status=status if p.name == "ssh-report" else 0)
-            for p in PROGRAMS if p.machine == machine]
+    """The programs of *machine* in awk-check, ssh-report followed by its run on the older log (EXTRA_CHECKS)."""
+    data = samples(d)
+    entries = []
+    for p in PROGRAMS:
+        if p.machine != machine:
+            continue
+        entries.append(CheckEntry(name=p.name, program=p.path, command=p.sample_command,
+                                  expected=f"{EXPECTED_DIR}/{p.name}.out", ordered=p.ordered,
+                                  status=report_of(data[AUTH_LOG], d)[1] if p.name == "ssh-report" else 0))
+        entries += [CheckEntry(name=name, program=p.path, command=f"ssh-report {sample}",
+                               expected=f"{EXPECTED_DIR}/{name}.out", ordered=p.ordered,
+                               status=report_of(data[sample], d)[1])
+                    for name, program, sample in EXTRA_CHECKS if program == p.name]
+    return entries
 
 
 @dataclass(slots=True)
@@ -934,7 +954,7 @@ This lab follows *awk 1* (fields, patterns, computing, arrays). In short:
 | numbers and strings | a field that looks like a number compares as one; `"85%" + 0` is 85 |
 | output | `print a, b`, `printf "%-10s %5.1f\\n", a, b` |
 | arrays | `count[$1]++`, `for (k in count)` (no order), `(k in a)`, `!seen[k]++` |
-| sorted output | `print ... \\| "sort -k2,2nr"` then `close("sort -k2,2nr")` |
+| sorted output | `print ... | "sort -k2,2nr"` then `close("sort -k2,2nr")` |
 
 This lab adds what real files need: cutting and changing text inside a field, reading several files
 together, parameters, records of several lines, and programs that run as commands.
@@ -986,7 +1006,7 @@ awk uses extended regular expressions (ERE), as `grep -E`:
 - A match is the **leftmost and longest**: `/a.*b/` takes the text from the first `a` to the last `b`.
 - A regex may be a **string** (`$0 ~ "^" prefix`, `split(s, a, ":+")`): it is read twice, as a string then
   as a regex, so a backslash is written twice: `"a\\\\.b"` is the regex `a\\.b`. With one backslash gawk warns
-  (`escape sequence '\\.' treated as plain '.'`) and the dot matches any character.
+  (`` escape sequence `\\.' treated as plain `.' ``) and the dot matches any character.
 - `sub()` and `gsub()` have no back-references (`\\1`): keep a part with `match()` and `substr()`, or use
   `gensub()` of gawk (section @@ref:gawk@@).
 """)
@@ -1059,9 +1079,9 @@ df -P | awk -v limit="$limit" 'NR > 1 && $5 + 0 >= limit { print $6, $5 }'
             + tr("""
 
 `RS` decides what a record is. `RS = ""` is the **paragraph mode**: records are separated by one or more
-**empty** lines (a line of blanks is not empty), the empty lines at the start of the file are skipped, and
-a newline separates the fields whatever `FS` is; with `FS = "\\n"` each line is a field and nothing else
-is:
+**empty** lines (a line of blanks is not empty), the empty lines at the start of the file are skipped, and,
+with the default `FS` or a single character, a newline separates the fields too (not with a regex of several
+characters, such as `FS = ",+"`); with `FS = "\\n"` each line is a field and nothing else is:
 
 ```
 # /proc/cpuinfo has one block per processor, its lines "name<TAB>: value"
@@ -1085,8 +1105,9 @@ END { print n, "users" }
 ```
 
 `chmod +x count-users` then `./count-users /etc/passwd`: the kernel runs `/usr/bin/awk -f ./count-users
-/etc/passwd`. The arguments are files (or assignments); `-v` cannot be given on the command line of such a
-script, so parameters come as `name=value` arguments or from `ENVIRON`.
+/etc/passwd`. The options awk reads before the first file still work after the name of the script:
+`./count-users -v min=1000 /etc/passwd` sets `min` before `BEGIN`. A parameter may also come as a
+`name=value` argument (set when awk reaches it, after `BEGIN`) or from `ENVIRON`.
 
 - **Functions**: `function name(a, b,    i, tmp) { ... return x }`. Only arrays are passed by reference.
   Variables are global, except the parameters: the custom is to declare the local variables as extra
@@ -1136,7 +1157,7 @@ gawk 5.3 reads CSV itself with `--csv`; Debian 13 has gawk 5.2.1, which refuses 
 |------|-----|
 | a part of a field | `substr($4, 2, 11)`, `split($4, t, /[\\/:]/)` |
 | the value after `=` | `substr($0, index($0, "=") + 1)` |
-| replace, remove | `gsub(/re/, "new")`, `gsub(/^[ \\t]+\\|[ \\t]+$/, "", v)` |
+| replace, remove | `gsub(/re/, "new")`, `gsub(/^[ \\t]+|[ \\t]+$/, "", v)` |
 | a table of names | `split("a b c", t, " ")` in `BEGIN`, then a loop |
 | a table from a first file | `NR == FNR { t[$1] = $2; next }` |
 | the file being read | `FILENAME`, `FNR == 1` |
@@ -1165,6 +1186,8 @@ gawk 5.3 reads CSV itself with `--csv`; Debian 13 has gawk 5.2.1, which refuses 
             self.file(machine_of(path), path, text)
         for p in PROGRAMS:
             self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", p.sample_reference(d, data))
+        for name, program, sample in EXTRA_CHECKS:
+            self.file(PROGRAM[program].machine, f"{EXPECTED_DIR}/{name}.out", report_of(data[sample], d)[0])
 
     def _solve_programs(self, part: str):
         for p in PROGRAMS:
@@ -1244,7 +1267,7 @@ terminal on each machine; you work as **root**. In each part you write **awk pro
 |---------|---------|------|----------|
 | `app` | {app} | `/var/log/shop/access.log`, `/etc/shop/shop.ini`, `/var/log/shop/app.log` | part 1: `iso-dates.awk`, `ini.awk`, `mask.awk` |
 | `admin` | {admin} | `/srv/inventory/hosts.txt`, `/var/log/firewall/drops.log`, `/srv/inventory/df/*.txt`, `/var/backups/ldap/people.ldif`, `/srv/inventory/assets.csv` | part 2: `drops-by-name.awk`, `over.awk`, `ldif.awk`; bonus: `assets.awk` |
-| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/vpn/sessions.log` | part 3: `/usr/local/bin/ssh-report`; bonus: `sessions.awk` |
+| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/auth.log.1`, `/var/log/vpn/sessions.log` | part 3: `/usr/local/bin/ssh-report`; bonus: `sessions.awk` |
 
 Each question gives the command line of the program, the exact output it must print and the cases it
 must handle. On each machine, `awk-check` runs your programs on the data of the machine and compares
@@ -1267,7 +1290,7 @@ all of them. Each evaluation runs one test per machine: it writes the hidden inp
 every program twice with `timeout 5`, compares the output with the Python reference of the lab (in any
 order for `drops-by-name`) and removes the directory. `over.awk` is run on three `df` files of a
 sub-directory `df/`, once with each of two limits; `ssh-report` twice with `awk -f` (the report, then the
-status) and once by its name.
+status; the second log has no accepted login and the status 0) and once by its name.
 """)),
         )
 
@@ -1532,7 +1555,10 @@ invalid users 2
 
 The script ends with the exit status **1** when an address has {limit} failed logins **or more**, else
 **0**. The evaluation runs it on two logs with `awk -f /usr/local/bin/ssh-report LOG` (the report: 6 points;
-its exit status: 2 points), then once as `ssh-report LOG` (2 points).
+its exit status: 2 points, counted for a log whose report is right), then once as `ssh-report LOG` (2
+points). One of the two logs has no accepted login and no address at the limit. `awk-check` runs it by its
+name on `/var/log/auth.log` (`ssh-report`) and on the older log `/var/log/auth.log.1` (`ssh-report-rotated`:
+no accepted login, no address at the limit).
 """).format(limit=d.fail_limit)
             + instructor(tr("""
 **Solution.** The address is the fourth field from the end in both forms of failure, the invalid name the
@@ -1616,7 +1642,7 @@ This lab follows *awk 1* (fields, patterns, computing, arrays). In short:
 | numbers and strings | a field that looks like a number compares as one; `"85%" + 0` is 85 |
 | output | `print a, b`, `printf "%-10s %5.1f\\n", a, b` |
 | arrays | `count[$1]++`, `for (k in count)` (no order), `(k in a)`, `!seen[k]++` |
-| sorted output | `print ... \\| "sort -k2,2nr"` then `close("sort -k2,2nr")` |
+| sorted output | `print ... | "sort -k2,2nr"` then `close("sort -k2,2nr")` |
 
 This lab adds what real files need: cutting and changing text inside a field, reading several files
 together, parameters, records of several lines, and programs that run as commands.
@@ -1633,7 +1659,7 @@ Ce TP fait suite à *awk 1* (champs, motifs, calculs, tableaux). En bref :
 | nombres et chaînes | un champ qui ressemble à un nombre se compare comme un nombre ; `"85%" + 0` vaut 85 |
 | affichage | `print a, b`, `printf "%-10s %5.1f\\n", a, b` |
 | tableaux | `count[$1]++`, `for (k in count)` (sans ordre), `(k in a)`, `!seen[k]++` |
-| sortie triée | `print ... \\| "sort -k2,2nr"` puis `close("sort -k2,2nr")` |
+| sortie triée | `print ... | "sort -k2,2nr"` puis `close("sort -k2,2nr")` |
 
 Ce TP ajoute ce dont les vrais fichiers ont besoin : découper et modifier du texte à l'intérieur d'un champ,
 lire plusieurs fichiers ensemble, des paramètres, des enregistrements de plusieurs lignes, et des programmes
@@ -1711,7 +1737,7 @@ awk uses extended regular expressions (ERE), as `grep -E`:
 - A match is the **leftmost and longest**: `/a.*b/` takes the text from the first `a` to the last `b`.
 - A regex may be a **string** (`$0 ~ "^" prefix`, `split(s, a, ":+")`): it is read twice, as a string then
   as a regex, so a backslash is written twice: `"a\\\\.b"` is the regex `a\\.b`. With one backslash gawk warns
-  (`escape sequence '\\.' treated as plain '.'`) and the dot matches any character.
+  (`` escape sequence `\\.' treated as plain `.' ``) and the dot matches any character.
 - `sub()` and `gsub()` have no back-references (`\\1`): keep a part with `match()` and `substr()`, or use
   `gensub()` of gawk (section @@ref:gawk@@).
 """: """
@@ -1736,7 +1762,7 @@ awk utilise les expressions régulières étendues (ERE), comme `grep -E` :
 - Une expression régulière peut être une **chaîne** (`$0 ~ "^" prefix`, `split(s, a, ":+")`) : elle est lue
   deux fois, comme chaîne puis comme expression régulière, donc une barre oblique inverse s'écrit deux fois :
   `"a\\\\.b"` est l'expression régulière `a\\.b`. Avec une seule barre oblique inverse, gawk avertit
-  (`escape sequence '\\.' treated as plain '.'`) et le point correspond à n'importe quel caractère.
+  (`` escape sequence `\\.' treated as plain `.' ``) et le point correspond à n'importe quel caractère.
 - `sub()` et `gsub()` n'ont pas de références arrière (`\\1`) : gardez une partie avec `match()` et
   `substr()`, ou utilisez `gensub()` de gawk (section @@ref:gawk@@).
 """,
@@ -1877,9 +1903,9 @@ df -P | awk -v limit="$limit" 'NR > 1 && $5 + 0 >= limit { print $6, $5 }'
     """
 
 `RS` decides what a record is. `RS = ""` is the **paragraph mode**: records are separated by one or more
-**empty** lines (a line of blanks is not empty), the empty lines at the start of the file are skipped, and
-a newline separates the fields whatever `FS` is; with `FS = "\\n"` each line is a field and nothing else
-is:
+**empty** lines (a line of blanks is not empty), the empty lines at the start of the file are skipped, and,
+with the default `FS` or a single character, a newline separates the fields too (not with a regex of several
+characters, such as `FS = ",+"`); with `FS = "\\n"` each line is a field and nothing else is:
 
 ```
 # /proc/cpuinfo has one block per processor, its lines "name<TAB>: value"
@@ -1892,7 +1918,8 @@ the record is then in `RT`). `ORS` is what `print` writes after a record.
 
 `RS` décide de ce qu'est un enregistrement. `RS = ""` est le **mode paragraphe** : les enregistrements sont
 séparés par une ou plusieurs lignes **vides** (une ligne de blancs n'est pas vide), les lignes vides du
-début du fichier sont sautées, et un saut de ligne sépare les champs quel que soit `FS` ; avec
+début du fichier sont sautées, et, avec le `FS` par défaut ou un seul caractère, un saut de ligne sépare
+aussi les champs (pas avec une expression régulière de plusieurs caractères, comme `FS = ",+"`) ; avec
 `FS = "\\n"`, chaque ligne est un champ, et rien d'autre n'en est un :
 
 ```
@@ -1918,8 +1945,9 @@ END { print n, "users" }
 ```
 
 `chmod +x count-users` then `./count-users /etc/passwd`: the kernel runs `/usr/bin/awk -f ./count-users
-/etc/passwd`. The arguments are files (or assignments); `-v` cannot be given on the command line of such a
-script, so parameters come as `name=value` arguments or from `ENVIRON`.
+/etc/passwd`. The options awk reads before the first file still work after the name of the script:
+`./count-users -v min=1000 /etc/passwd` sets `min` before `BEGIN`. A parameter may also come as a
+`name=value` argument (set when awk reaches it, after `BEGIN`) or from `ENVIRON`.
 
 - **Functions**: `function name(a, b,    i, tmp) { ... return x }`. Only arrays are passed by reference.
   Variables are global, except the parameters: the custom is to declare the local variables as extra
@@ -1947,9 +1975,9 @@ END { print n, "users" }
 ```
 
 `chmod +x count-users` puis `./count-users /etc/passwd` : le noyau lance `/usr/bin/awk -f ./count-users
-/etc/passwd`. Les arguments sont des fichiers (ou des affectations) ; `-v` ne peut pas être donné sur la
-ligne de commande d'un tel script, donc les paramètres arrivent comme arguments `nom=valeur` ou par
-`ENVIRON`.
+/etc/passwd`. Les options qu'awk lit avant le premier fichier marchent encore après le nom du script :
+`./count-users -v min=1000 /etc/passwd` fixe `min` avant `BEGIN`. Un paramètre peut aussi arriver comme
+argument `nom=valeur` (affecté quand awk l'atteint, après `BEGIN`) ou par `ENVIRON`.
 
 - **Fonctions** : `function name(a, b,    i, tmp) { ... return x }`. Seuls les tableaux sont passés par
   référence. Les variables sont globales, sauf les paramètres : l'usage est de déclarer les variables
@@ -2026,7 +2054,7 @@ gawk 5.3 lit le CSV lui-même avec `--csv` ; Debian 13 a gawk 5.2.1, qui refuse 
 |------|-----|
 | a part of a field | `substr($4, 2, 11)`, `split($4, t, /[\\/:]/)` |
 | the value after `=` | `substr($0, index($0, "=") + 1)` |
-| replace, remove | `gsub(/re/, "new")`, `gsub(/^[ \\t]+\\|[ \\t]+$/, "", v)` |
+| replace, remove | `gsub(/re/, "new")`, `gsub(/^[ \\t]+|[ \\t]+$/, "", v)` |
 | a table of names | `split("a b c", t, " ")` in `BEGIN`, then a loop |
 | a table from a first file | `NR == FNR { t[$1] = $2; next }` |
 | the file being read | `FILENAME`, `FNR == 1` |
@@ -2041,7 +2069,7 @@ gawk 5.3 lit le CSV lui-même avec `--csv` ; Debian 13 a gawk 5.2.1, qui refuse 
 |------|-----|
 | une partie d'un champ | `substr($4, 2, 11)`, `split($4, t, /[\\/:]/)` |
 | la valeur après `=` | `substr($0, index($0, "=") + 1)` |
-| remplacer, supprimer | `gsub(/re/, "new")`, `gsub(/^[ \\t]+\\|[ \\t]+$/, "", v)` |
+| remplacer, supprimer | `gsub(/re/, "new")`, `gsub(/^[ \\t]+|[ \\t]+$/, "", v)` |
 | une table de noms | `split("a b c", t, " ")` dans `BEGIN`, puis une boucle |
 | une table depuis un premier fichier | `NR == FNR { t[$1] = $2; next }` |
 | le fichier en cours de lecture | `FILENAME`, `FNR == 1` |
@@ -2066,7 +2094,7 @@ terminal on each machine; you work as **root**. In each part you write **awk pro
 |---------|---------|------|----------|
 | `app` | {app} | `/var/log/shop/access.log`, `/etc/shop/shop.ini`, `/var/log/shop/app.log` | part 1: `iso-dates.awk`, `ini.awk`, `mask.awk` |
 | `admin` | {admin} | `/srv/inventory/hosts.txt`, `/var/log/firewall/drops.log`, `/srv/inventory/df/*.txt`, `/var/backups/ldap/people.ldif`, `/srv/inventory/assets.csv` | part 2: `drops-by-name.awk`, `over.awk`, `ldif.awk`; bonus: `assets.awk` |
-| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/vpn/sessions.log` | part 3: `/usr/local/bin/ssh-report`; bonus: `sessions.awk` |
+| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/auth.log.1`, `/var/log/vpn/sessions.log` | part 3: `/usr/local/bin/ssh-report`; bonus: `sessions.awk` |
 
 Each question gives the command line of the program, the exact output it must print and the cases it
 must handle. On each machine, `awk-check` runs your programs on the data of the machine and compares
@@ -2089,7 +2117,7 @@ dans `/usr/local/bin`) :
 |---------|---------|------|----------|
 | `app` | {app} | `/var/log/shop/access.log`, `/etc/shop/shop.ini`, `/var/log/shop/app.log` | partie 1 : `iso-dates.awk`, `ini.awk`, `mask.awk` |
 | `admin` | {admin} | `/srv/inventory/hosts.txt`, `/var/log/firewall/drops.log`, `/srv/inventory/df/*.txt`, `/var/backups/ldap/people.ldif`, `/srv/inventory/assets.csv` | partie 2 : `drops-by-name.awk`, `over.awk`, `ldif.awk` ; bonus : `assets.awk` |
-| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/vpn/sessions.log` | partie 3 : `/usr/local/bin/ssh-report` ; bonus : `sessions.awk` |
+| `bastion` | {bastion} | `/var/log/auth.log`, `/var/log/auth.log.1`, `/var/log/vpn/sessions.log` | partie 3 : `/usr/local/bin/ssh-report` ; bonus : `sessions.awk` |
 
 Chaque question donne la ligne de commande du programme, la sortie exacte qu'il doit afficher et les cas
 qu'il doit traiter. Sur chaque machine, `awk-check` lance vos programmes sur les données de la machine et
@@ -2111,7 +2139,7 @@ all of them. Each evaluation runs one test per machine: it writes the hidden inp
 every program twice with `timeout 5`, compares the output with the Python reference of the lab (in any
 order for `drops-by-name`) and removes the directory. `over.awk` is run on three `df` files of a
 sub-directory `df/`, once with each of two limits; `ssh-report` twice with `awk -f` (the report, then the
-status) and once by its name.
+status; the second log has no accepted login and the status 0) and once by its name.
 """: """
 **Pour l'enseignant.** Chaque question se termine par son programme de référence, écrit pour les valeurs de
 ce projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent les programmes d'une partie,
@@ -2120,7 +2148,8 @@ ce projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent 
 programme deux fois avec `timeout 5`, compare la sortie avec la référence Python du TP (dans n'importe quel
 ordre pour `drops-by-name`) et supprime le répertoire. `over.awk` est lancé sur trois fichiers `df` d'un
 sous-répertoire `df/`, une fois avec chacun de deux seuils ; `ssh-report` deux fois avec `awk -f` (le
-rapport, puis le code de retour) et une fois par son nom.
+rapport, puis le code de retour ; le deuxième journal n'a aucune connexion acceptée et le code de retour 0) et
+une fois par son nom.
 """,
     "Part 1 - Strings and regular expressions": "Partie 1 - Chaînes et expressions régulières",
     "Strings and regular expressions (on app)": "Chaînes et expressions régulières (sur app)",
@@ -2495,7 +2524,10 @@ invalid users 2
 
 The script ends with the exit status **1** when an address has {limit} failed logins **or more**, else
 **0**. The evaluation runs it on two logs with `awk -f /usr/local/bin/ssh-report LOG` (the report: 6 points;
-its exit status: 2 points), then once as `ssh-report LOG` (2 points).
+its exit status: 2 points, counted for a log whose report is right), then once as `ssh-report LOG` (2
+points). One of the two logs has no accepted login and no address at the limit. `awk-check` runs it by its
+name on `/var/log/auth.log` (`ssh-report`) and on the older log `/var/log/auth.log.1` (`ssh-report-rotated`:
+no accepted login, no address at the limit).
 """: """
 Section @@ref:scripts@@. Sur `bastion`, le serveur SSH écrit `/var/log/auth.log`. Écrivez le script awk
 `/usr/local/bin/ssh-report`, une **commande** : `ssh-report FICHIER` (shebang, droit d'exécution).
@@ -2526,7 +2558,11 @@ invalid users 2
 
 Le script se termine avec le code de retour **1** quand une adresse a {limit} connexions échouées **ou
 plus**, sinon **0**. L'évaluation le lance sur deux journaux par `awk -f /usr/local/bin/ssh-report JOURNAL`
-(le rapport : 6 points ; son code de retour : 2 points), puis une fois par `ssh-report JOURNAL` (2 points).
+(le rapport : 6 points ; son code de retour : 2 points, comptés pour un journal dont le rapport est juste),
+puis une fois par `ssh-report JOURNAL` (2 points). L'un des deux journaux n'a aucune connexion acceptée et
+aucune adresse à la limite. `awk-check` le lance par son nom sur `/var/log/auth.log` (`ssh-report`) et sur
+l'ancien journal `/var/log/auth.log.1` (`ssh-report-rotated` : aucune connexion acceptée, aucune adresse à la
+limite).
 """,
     """
 **Solution.** The address is the fourth field from the end in both forms of failure, the invalid name the

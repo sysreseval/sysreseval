@@ -21,6 +21,12 @@ Points: part 1 = 6 (a form), part 2 = 5, part 3 = 6, part 4 = 6, part 5 = 6, tot
 built, a pin priority).  The pin of the bonus applies to the repository of part 3, so ``solve_bonus``
 configures part 3 too and fills its points.
 
+Each instance draws (rule 16): the four packages of ``query`` with their versions, the standard command of
+part 1 (``STD_COMMANDS``, the paths ``dpkg -S`` knows in base13 1.38), the library of part 2, the roles of
+the three packages of part 4 (held, upgraded, put back) with their versions and the target, the two
+packages of part 5 that are removed and purged, the pin priority of the bonus.  A project started before
+these draws keeps the values that were fixed then (the defaults of ``Data``).
+
 The state ``final`` (and one ``solve_<part>`` state per part) applies the reference solution;
 every question ends with its solution, shown to the instructor only.
 """
@@ -30,7 +36,7 @@ import random
 import secrets
 from dataclasses import dataclass, field
 from ipaddress import IPv4Network
-from typing import List
+from typing import Dict, List
 
 from SRE import params
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
@@ -72,17 +78,34 @@ REPO_URL = "http://mirror/debian/"
 KEY_URL = "http://mirror/repo-key.asc"
 DISABLED_SOURCES = "/etc/apt/sources-disabled"
 SSH_PACKAGE = "openssh-client"
+# part 1: a command of a Debian package of the image, its path as dpkg -S knows it (measured on base13 1.38);
+# /usr/bin/ssh, the example of the course, is only the default of the projects started before the draw
+STD_COMMANDS = {"/usr/bin/ssh": SSH_PACKAGE, "/usr/bin/xz": "xz-utils", "/usr/bin/getfacl": "acl",
+                "/usr/bin/sha256sum": "coreutils", "/usr/bin/dig": "bind9-dnsutils", "/usr/sbin/nft": "nftables",
+                "/usr/bin/ping": "iputils-ping", "/usr/bin/host": "bind9-host", "/usr/sbin/sshd": "openssh-server",
+                "/usr/sbin/ip": "iproute2"}
+STD_DRAWN = tuple(p for p in STD_COMMANDS if p != "/usr/bin/ssh")
+# part 2: the library the local package needs
+LIB_DEFAULT = "corp-libgreet"
+LIB_POOL = ("corp-libgreet", "corp-libtext", "corp-libmsg", "corp-libwords", "corp-libphrase", "corp-libvoice")
 QUERY_POOL = (("corp-backup", "bkctl"), ("corp-monitor", "monctl"), ("corp-inventory", "invctl"),
               ("corp-ticket", "tktctl"), ("corp-wiki", "wikictl"), ("corp-vpn", "vpnctl"))
 # part 3: the client
 TOOLS, COMMON = "corp-tools", "corp-common"
-# part 4: the versions on the mirror; the upgrade machine starts with the first ones
+# part 4: three packages on the mirror, each with a role drawn: held at the version it starts with, upgraded
+# to its newest version, put back from its newest to an older one; the defaults (the roles and versions of the
+# projects started before the draw) are corp-agent 2.0 held, corp-cli 1.0 upgraded, corp-db 3.2 back to 3.1
+ROLE_PACKAGES = ("corp-agent", "corp-cli", "corp-db")
 AGENT_VERSIONS = ("2.0", "2.1")
 CLI_VERSIONS = ("1.0", "1.1", "1.2")
 DB_VERSIONS = ("3.0", "3.1", "3.2")
-AGENT_START, CLI_START, DB_START, DB_TARGET = "2.0", "1.0", "3.2", "3.1"
-# part 5: the cleanup machine
+DB_TARGET = "3.1"
+VERSION_MAJORS = range(5, 10)   # the drawn versions: 5.x to 9.x, never a version of the course (1.0, 3.5, 4.2, 4.7)
+# part 5: the cleanup machine; the two packages with a conffile are drawn, the first removed, the second purged
 LEGACY, OLD, VIEWER, LIBVIEW, KEEP = "corp-legacy", "corp-old", "corp-viewer", "corp-libview", "corp-keep"
+CONF_POOL = ("corp-legacy", "corp-old", "corp-report", "corp-print", "corp-fax", "corp-scan")
+# the bonus: the pin priority, never 500 (a repository), 990 (a target release), 1000 nor the 700 of the course
+PRIORITIES = tuple(p for p in range(600, 990, 10) if p != 700)
 HELLO = "corp-hello"
 HELLO_BIN = "/usr/local/bin/corp-hello"
 REPO_ORIGIN = "http://mirror/debian"   # how apt-cache policy names the repository (no trailing slash)
@@ -117,6 +140,19 @@ class Data(Data0):
     greet_build: str = ""
     tools_version: str = ""
     hello_version: str = ""
+    # the draws of rule 16 (2026-12-19); the defaults are the values fixed before, kept by running projects
+    std_command: str = "/usr/bin/ssh"
+    lib_name: str = LIB_DEFAULT
+    held_pkg: str = "corp-agent"
+    upgraded_pkg: str = "corp-cli"
+    downgraded_pkg: str = "corp-db"
+    held_versions: List[str] = field(default_factory=lambda: list(AGENT_VERSIONS))
+    upgraded_versions: List[str] = field(default_factory=lambda: list(CLI_VERSIONS))
+    downgraded_versions: List[str] = field(default_factory=lambda: list(DB_VERSIONS))
+    downgrade_target: str = DB_TARGET
+    removed_pkg: str = LEGACY
+    purged_pkg: str = OLD
+    priority: int = 900
 
     @classmethod
     def generate(cls):
@@ -134,7 +170,28 @@ class Data(Data0):
                                          exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
         (d.ips.query, d.ips.localdeb, d.ips.mirror, d.ips.client, d.ips.upgrade,
          d.ips.cleanup) = random_ipv4s(d.nets.lan, 6)
+        d.std_command = random.choice(STD_DRAWN)
+        d.lib_name = random.choice(LIB_POOL)
+        d.held_pkg, d.upgraded_pkg, d.downgraded_pkg = random.sample(ROLE_PACKAGES, 3)
+        majors = random.sample(VERSION_MAJORS, 3)
+        d.held_versions, d.upgraded_versions, d.downgraded_versions = (
+            [f"{major}.{minor}" for minor in sorted(random.sample(range(10), n))]
+            for major, n in zip(majors, (2, 3, 3)))
+        d.downgrade_target = random.choice(d.downgraded_versions[:-1])
+        d.removed_pkg, d.purged_pkg = random.sample(CONF_POOL, 2)
+        d.priority = random.choice(PRIORITIES)
         return d
+
+    @property
+    def std_package(self) -> str:
+        """The package that installed the standard command of part 1."""
+        return STD_COMMANDS.get(self.std_command, SSH_PACKAGE)
+
+    def role_versions(self) -> Dict[str, tuple]:
+        """``{package: (its versions on the mirror, the version the upgrade machine starts with)}`` of part 4."""
+        return {self.held_pkg: (tuple(self.held_versions), self.held_versions[0]),
+                self.upgraded_pkg: (tuple(self.upgraded_versions), self.upgraded_versions[0]),
+                self.downgraded_pkg: (tuple(self.downgraded_versions), self.downgraded_versions[-1])}
 
     def conf_path(self, i: int) -> str:
         return f"/etc/{self.query_names[i]}/{self.query_names[i].removeprefix('corp-')}.conf"
@@ -153,13 +210,13 @@ def query_packages(d) -> List[DebPackage]:
 
 
 def local_packages(d) -> List[DebPackage]:
-    lib = DebPackage("corp-libgreet", d.libgreet_version,
-                     {"/usr/share/corp-libgreet/greeting.txt": "Hello from the company"},
+    lib = DebPackage(d.lib_name, d.libgreet_version,
+                     {f"/usr/share/{d.lib_name}/greeting.txt": "Hello from the company"},
                      description="greetings data of the company")
     greet = DebPackage("corp-greet", d.greet_version,
-                       {"/usr/bin/corp-greet": _script(f'echo "$(cat /usr/share/corp-libgreet/greeting.txt), '
+                       {"/usr/bin/corp-greet": _script(f'echo "$(cat /usr/share/{d.lib_name}/greeting.txt), '
                                                        f'build {d.greet_build}"')},
-                       depends=(f"corp-libgreet (>= {d.libgreet_version})",), executables=("/usr/bin/corp-greet",),
+                       depends=(f"{d.lib_name} (>= {d.libgreet_version})",), executables=("/usr/bin/corp-greet",),
                        description="says hello")
     return [lib, greet]
 
@@ -169,17 +226,16 @@ def mirror_packages(d) -> List[DebPackage]:
         return DebPackage(name, version, {f"/usr/share/{name}/VERSION": version + "\n"}, depends=depends,
                           description=f"{name.removeprefix('corp-')} of the company")
     pkgs = [simple(COMMON, "1.0"), simple(TOOLS, d.tools_version, depends=(f"{COMMON} (>= 1.0)",))]
-    pkgs += [simple("corp-agent", v) for v in AGENT_VERSIONS]
-    pkgs += [simple("corp-cli", v) for v in CLI_VERSIONS]
-    pkgs += [simple("corp-db", v) for v in DB_VERSIONS]
+    roles = d.role_versions()
+    pkgs += [simple(name, v) for name in ROLE_PACKAGES for v in roles[name][0]]
     return pkgs
 
 
-def cleanup_packages() -> List[DebPackage]:
+def cleanup_packages(d) -> List[DebPackage]:
     def with_conf(name):
         return DebPackage(name, "1.0", {f"/etc/{name}.conf": f"# {name}\n", f"/usr/share/{name}/README": name + "\n"},
                           conffiles=(f"/etc/{name}.conf",))
-    return [with_conf(LEGACY), with_conf(OLD),
+    return [with_conf(d.removed_pkg), with_conf(d.purged_pkg),
             DebPackage(LIBVIEW, "1.0", {f"/usr/share/{LIBVIEW}/README": "lib\n"}),
             DebPackage(VIEWER, "1.0", {f"/usr/share/{VIEWER}/README": "viewer\n"}, depends=(LIBVIEW,)),
             DebPackage(KEEP, "1.0", {f"/usr/share/{KEEP}/README": "keep\n"})]
@@ -263,6 +319,13 @@ when you changed it (dpkg asks), and removing the package keeps it.
 """)
             + info_subtitle(tr("Installing a .deb file"), tag="local")
             + tr("""
+
+```
+dpkg -i FILE.deb...                       # installs local files: dpkg never fetches a missing dependency
+apt install ./FILE.deb...                 # the same with APT, which fetches the dependencies from the repositories
+```
+
+For example:
 
 ```
 dpkg -i example-tool_3.5_all.deb          # fails if a dependency is missing: the package stays unconfigured (iU)
@@ -382,6 +445,13 @@ them all.
 A package can be built from a directory holding the future file tree and a `DEBIAN/` directory:
 
 ```
+dpkg-deb --build --root-owner-group DIR FILE.deb
+```
+
+`DIR/DEBIAN/control` holds the metadata; every other file of `DIR` is installed at the same place on the
+machine (`DIR/usr/local/bin/hello` becomes `/usr/local/bin/hello`). For example:
+
+```
 mkdir -p hello/DEBIAN hello/usr/local/bin
 printf '#!/bin/sh\\necho hello\\n' > hello/usr/local/bin/hello && chmod 755 hello/usr/local/bin/hello
 cat > hello/DEBIAN/control <<EOF
@@ -470,10 +540,11 @@ installation and removal. Real packages are built from a source package (`dpkg-b
         self.cmd("mirror", f"rm -rf {BUILD_ROOT}; nginx", step=3)
         # upgrade: the repository configured, three packages at their first versions
         self.cmd("upgrade", configure_repo_cmd(), step=4)
-        self.cmd("upgrade", f"apt-get install -y -qq corp-agent={AGENT_START} corp-cli={CLI_START} corp-db={DB_START} "
-                            f">/dev/null 2>&1", step=5)
+        roles = d.role_versions()
+        self.cmd("upgrade", "apt-get install -y -qq " + " ".join(f"{n}={roles[n][1]}" for n in ROLE_PACKAGES)
+                 + " >/dev/null 2>&1", step=5)
         # cleanup: five packages installed, the library marked automatic
-        pkgs = cleanup_packages()
+        pkgs = cleanup_packages(d)
         install_tree(self, "cleanup", sum((package_entries(p, BUILD_ROOT) for p in pkgs), []), name="cleanup")
         for p in pkgs:
             self.cmd("cleanup", build_cmd(p, BUILD_ROOT, f"{BUILD_ROOT}/out"), step=2)
@@ -492,13 +563,16 @@ installation and removal. Real packages are built from a source package (`dpkg-b
         self.cmd("client", f"apt-get install -y -qq {TOOLS} >/dev/null 2>&1")
 
     def _solve_part4(self):
-        self.cmd("upgrade", "apt-mark hold corp-agent >/dev/null && apt-get upgrade -y -qq >/dev/null 2>&1 && "
-                            f"apt-get install -y -qq --allow-downgrades corp-db={DB_TARGET} >/dev/null 2>&1")
+        d = self.data
+        self.cmd("upgrade", f"apt-mark hold {d.held_pkg} >/dev/null && apt-get upgrade -y -qq >/dev/null 2>&1 && "
+                            f"apt-get install -y -qq --allow-downgrades {d.downgraded_pkg}={d.downgrade_target} "
+                            f">/dev/null 2>&1")
 
     def _solve_part5(self):
-        self.cmd("cleanup", f"apt-get remove -y -qq {LEGACY} >/dev/null 2>&1 && apt-get purge -y -qq {OLD} >/dev/null "
-                            f"2>&1 && apt-get remove -y -qq {VIEWER} >/dev/null 2>&1 && apt-get autoremove -y -qq "
-                            f">/dev/null 2>&1")
+        d = self.data
+        self.cmd("cleanup", f"apt-get remove -y -qq {d.removed_pkg} >/dev/null 2>&1 && apt-get purge -y -qq "
+                            f"{d.purged_pkg} >/dev/null 2>&1 && apt-get remove -y -qq {VIEWER} >/dev/null 2>&1 && "
+                            f"apt-get autoremove -y -qq >/dev/null 2>&1")
 
     def _solve_bonus(self):
         d = self.data
@@ -507,7 +581,8 @@ installation and removal. Real packages are built from a source package (`dpkg-b
         self.cmd("localdeb", build_cmd(pkg, "/root/build", "/root") + f" && dpkg -i /root/{pkg.filename} >/dev/null",
                  step=2)
         self._solve_part3()
-        self.file("client", "/etc/apt/preferences.d/corp", "Package: *\nPin: origin mirror\nPin-Priority: 900\n")
+        self.file("client", "/etc/apt/preferences.d/corp",
+                  f"Package: *\nPin: origin mirror\nPin-Priority: {d.priority}\n")
 
     @sre_state(user_allowed=False, description=tr("Part 1: nothing to do on the machines (form filled).",
                                                   fr="Partie 1 : rien à faire sur les machines (formulaire rempli)."))
@@ -591,8 +666,8 @@ class Grade(Grade0):
             "hold": "apt-mark showhold",
         }), allow_error=True)[0])
         cleanup = parse_marked(self.test("cleanup", marked_cmd({
-            "dpkg": dpkg_query_cmd([LEGACY, OLD, VIEWER, LIBVIEW, KEEP]),
-            "confs": f"ls /etc/{LEGACY}.conf /etc/{OLD}.conf",
+            "dpkg": dpkg_query_cmd([d.removed_pkg, d.purged_pkg, VIEWER, LIBVIEW, KEEP]),
+            "confs": f"ls /etc/{d.removed_pkg}.conf /etc/{d.purged_pkg}.conf",
         }), allow_error=True)[0])
 
         # ---------------------------------------------------------------------
@@ -638,7 +713,7 @@ time. The bonus builds on part 3 (its priority applies to the repository configu
         part1 = self.add_grade_part(no_tr("part1"), tr("Part 1 - Querying the installed packages"))
         names, cmds = d.query_names, d.query_commands
         q1_answers = {"owner": names[0], "version": d.query_versions[1], "conffile": d.conf_path(2),
-                      "dependency": names[1], "ssh": SSH_PACKAGE}
+                      "dependency": names[1], "ssh": d.std_package}
         q1 = self.question_form(
             section=self.section(0),
             title=tr("Querying the installed packages"),
@@ -650,22 +725,22 @@ Section @@ref:dpkg@@. On `query`, find with `dpkg`:
 - the installed version of `{version_pkg}`;
 - the configuration file installed by `{conf_pkg}`;
 - the package that `{dep_pkg}` depends on;
-- the package that installed `/usr/bin/ssh`.
+- the package that installed `{std}`.
 
 Answer below.
-""").format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3])
+""").format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3], std=d.std_command)
             + instructor(tr("""
 **Solution.** `dpkg -S /usr/bin/{cmd}`; `dpkg -s {version_pkg}` (or `dpkg -l {version_pkg}`);
 `dpkg -L {conf_pkg}` (or the Conffiles of `dpkg -s`); `dpkg -s {dep_pkg} | grep Depends`;
-`dpkg -S /usr/bin/ssh`.
-""").format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3]))
+`dpkg -S {std}`.
+""").format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3], std=d.std_command))
             + tr("""
 - the package of `/usr/bin/{cmd}`: @@{{owner:.+}}@@
 - the version of `{version_pkg}`: @@{{version:.+}}@@
 - the configuration file of `{conf_pkg}` (absolute path): @@{{conffile:/.+}}@@
 - the dependency of `{dep_pkg}`: @@{{dependency:.+}}@@
-- the package of `/usr/bin/ssh`: @@{{ssh:.+}}@@
-""").format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3])
+- the package of `{std}`: @@{{ssh:.+}}@@
+""").format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3], std=d.std_command)
             + instructor(tr("""
 **Answers.** `{owner}`; `{version}`; `{conffile}`; `{dependency}`; `{ssh}`.
 """).format(**q1_answers)),
@@ -758,10 +833,14 @@ apt install {tools}
         sources = parse_sources(client.get("sources", ("", 1))[0])
         corp = [s for s in sources if any("mirror" in u for u in s.uris)]
         unchecked = any(is_trusted_without_check(s) for s in sources)
-        self._element("repo_declared", 2, part3, bool(corp) and all(s.options.get("signed-by") for s in corp)
-                      and not unchecked, tr("the repository declared with its key, the signature checked"))
         lists_out, _ = client.get("lists", ("", 1))
-        self._element("repo_fetched", 1, part3, "mirror_debian_._InRelease" in lists_out and bool(corp)
+        # APT keeps InRelease in its lists only once the signature is checked: a Signed-By naming another key
+        # leaves none ("Missing key ..., which is needed to verify signature", measured with apt 3.0.4)
+        signed_index = "mirror_debian_._InRelease" in lists_out
+        self._element("repo_declared", 2, part3, bool(corp) and all(s.options.get("signed-by") for s in corp)
+                      and not unchecked and signed_index,
+                      tr("the repository declared with its key, the signature checked"))
+        self._element("repo_fetched", 1, part3, signed_index and bool(corp)
                       and not unchecked, tr("the signed index fetched"))
         cstates = parse_dpkg_query(client.get("dpkg", ("", 1))[0])
         tools_ok = cstates.get(TOOLS) is not None and cstates[TOOLS].status == "ii"
@@ -786,38 +865,42 @@ apt install {tools}
 Section @@ref:versions@@. On `upgrade` (the repository is configured), `corp-agent`, `corp-cli` and
 `corp-db` are installed:
 
-1. `corp-agent` must stay at its current version, even when somebody runs `apt upgrade`: put it on
+1. `{held}` must stay at its current version, even when somebody runs `apt upgrade`: put it on
    **hold**;
-2. `corp-cli` must be upgraded to the newest version of the repository;
-3. version {db_start} of `corp-db` has a bug: go back to version **{db_target}**. Do it last, or hold
-   `corp-db` too: an `apt upgrade` run afterwards would bring version {db_start} back.
+2. `{upgraded}` must be upgraded to the newest version of the repository;
+3. version {start} of `{downgraded}` has a bug: go back to version **{target}**. Do it last, or hold
+   `{downgraded}` too: an `apt upgrade` run afterwards would bring version {start} back.
 
 Use `apt-cache policy` to see the versions.
-""").format(db_start=DB_START, db_target=DB_TARGET)
+""").format(held=d.held_pkg, upgraded=d.upgraded_pkg, downgraded=d.downgraded_pkg, start=d.downgraded_versions[-1],
+            target=d.downgrade_target)
             + instructor(tr("""
 **Solution.**
 
 ```
 apt update
-apt-mark hold corp-agent
-apt upgrade                         # corp-cli {cli}, corp-agent kept
-apt install corp-db={db_target}            # a downgrade, last: confirm (or -y --allow-downgrades)
+apt-mark hold {held}
+apt upgrade                         # {upgraded} {newest}, {held} kept
+apt install {downgraded}={target}            # a downgrade, last: confirm (or -y --allow-downgrades)
 apt-mark showhold
 ```
 
-(`apt-mark hold corp-db` as well keeps {db_target} through a later `apt upgrade`.)
-""").format(cli=CLI_VERSIONS[-1], db_target=DB_TARGET)),
+(`apt-mark hold {downgraded}` as well keeps {target} through a later `apt upgrade`.)
+""").format(held=d.held_pkg, upgraded=d.upgraded_pkg, newest=d.upgraded_versions[-1], downgraded=d.downgraded_pkg,
+            target=d.downgrade_target)),
         )
         ustates = parse_dpkg_query(upgrade.get("dpkg", ("", 1))[0])
         held = parse_apt_marks(upgrade.get("hold", ("", 1))[0])
 
         def version(name):
             return ustates[name].version if ustates.get(name) is not None and ustates[name].installed else None
-        self._element("agent_held", 2, part4, "corp-agent" in held and version("corp-agent") == AGENT_START,
-                      tr("corp-agent held at its version"))
-        self._element("cli_upgraded", 2, part4, version("corp-cli") == CLI_VERSIONS[-1], tr("corp-cli upgraded"))
-        self._element("db_downgraded", 2, part4, version("corp-db") == DB_TARGET,
-                      tr("corp-db back to {v}").format(v=DB_TARGET))
+        # the element titles name the roles of the projects started before the draw (archive keys, kept)
+        self._element("agent_held", 2, part4, d.held_pkg in held and version(d.held_pkg) == d.held_versions[0],
+                      tr("{p} held at its version").format(p=d.held_pkg))
+        self._element("cli_upgraded", 2, part4, version(d.upgraded_pkg) == d.upgraded_versions[-1],
+                      tr("{p} upgraded").format(p=d.upgraded_pkg))
+        self._element("db_downgraded", 2, part4, version(d.downgraded_pkg) == d.downgrade_target,
+                      tr("{p} back to {v}").format(p=d.downgraded_pkg, v=d.downgrade_target))
 
         # =====================================================================
         # Part 5: removing
@@ -834,19 +917,21 @@ Section @@ref:remove@@. On `cleanup`:
 2. remove `{old}` and every trace of it, configuration included;
 3. remove `{viewer}`, and then the packages that were installed only for it (and nothing else:
    `{keep}` stays).
-""").format(legacy=LEGACY, old=OLD, viewer=VIEWER, keep=KEEP)
+""").format(legacy=d.removed_pkg, old=d.purged_pkg, viewer=VIEWER, keep=KEEP)
             + instructor(tr("""
 **Solution.** `apt remove {legacy}`; `apt purge {old}`; `apt remove {viewer}` then `apt autoremove`
 (it removes `{libview}`, marked automatic). Check with `dpkg -l 'corp-*'`.
-""").format(legacy=LEGACY, old=OLD, viewer=VIEWER, libview=LIBVIEW)),
+""").format(legacy=d.removed_pkg, old=d.purged_pkg, viewer=VIEWER, libview=LIBVIEW)),
         )
         cl = parse_dpkg_query(cleanup.get("dpkg", ("", 1))[0])
         confs_out, _ = cleanup.get("confs", ("", 1))
         conf_lines = {line.strip() for line in confs_out.splitlines()}
-        self._element("removed_kept", 2, part5, cl.get(LEGACY) is not None and cl[LEGACY].status == "rc"
-                      and f"/etc/{LEGACY}.conf" in conf_lines, tr("{p} removed, its configuration kept").format(p=LEGACY))
-        self._element("purged", 2, part5, bool(cl) and OLD not in cl and f"/etc/{OLD}.conf" not in conf_lines,
-                      tr("{p} purged").format(p=OLD))
+        removed, purged = d.removed_pkg, d.purged_pkg
+        self._element("removed_kept", 2, part5, cl.get(removed) is not None and cl[removed].status == "rc"
+                      and f"/etc/{removed}.conf" in conf_lines,
+                      tr("{p} removed, its configuration kept").format(p=removed))
+        self._element("purged", 2, part5, bool(cl) and purged not in cl and f"/etc/{purged}.conf" not in conf_lines,
+                      tr("{p} purged").format(p=purged))
         gone = all(cl.get(p) is None or not cl[p].installed for p in (VIEWER, LIBVIEW))
         self._element("autoremoved", 2, part5, gone and cl.get(KEEP) is not None and cl[KEEP].status == "ii",
                       tr("the viewer and its orphaned library removed, the rest kept"))
@@ -865,8 +950,8 @@ Sections @@ref:build@@ and @@ref:versions@@.
 1. On `localdeb`, build a package `{hello}`, version **{version}**, that installs the script `{bin}`
    (it prints `hello`), and install it.
 2. On `client`, once part 3 is done: give every package of the company repository the priority
-   **900** (check with `apt-cache policy {tools}`).
-""").format(hello=HELLO, version=d.hello_version, bin=HELLO_BIN, tools=TOOLS)
+   **{priority}** (check with `apt-cache policy {tools}`).
+""").format(hello=HELLO, version=d.hello_version, bin=HELLO_BIN, tools=TOOLS, priority=d.priority)
             + instructor(tr("""
 **Solution.** On `localdeb`:
 
@@ -890,12 +975,12 @@ On `client`, part 3 done, the file `/etc/apt/preferences.d/corp`:
 ```
 Package: *
 Pin: origin mirror
-Pin-Priority: 900
+Pin-Priority: {priority}
 ```
 
-then `apt-cache policy {tools}`: the versions of `mirror` at 900.
+then `apt-cache policy {tools}`: the versions of `mirror` at {priority}.
 """).format(hello=HELLO, version=d.hello_version, bin=HELLO_BIN, bindir=posixpath.dirname(HELLO_BIN),
-            tools=TOOLS)),
+            tools=TOOLS, priority=d.priority)),
         )
         hstate = states.get(HELLO)
         owner_out, _ = local.get("owner", ("", 1))
@@ -903,8 +988,8 @@ then `apt-cache policy {tools}`: the versions of `mirror` at 900.
         self._element("own_package", 2, bonus, hstate is not None and hstate.status == "ii"
                       and hstate.version == hello.version and owner_out.startswith(f"{HELLO}:")
                       and hello_rc == 0 and "hello" in hello_out, tr("a package built and installed"), bonus=True)
-        self._element("pin_priority", 2, bonus, tools_ok and f" 900 {REPO_ORIGIN}" in policy,
-                      tr("the company repository at priority 900"), bonus=True)
+        self._element("pin_priority", 2, bonus, tools_ok and f" {d.priority} {REPO_ORIGIN}" in policy,
+                      tr("the company repository at priority {p}").format(p=d.priority), bonus=True)
 
 
 _TRANSLATIONS = {'fr': {
@@ -988,6 +1073,13 @@ en silence quand vous l'avez modifié (dpkg demande), et la suppression du paque
     """
 
 ```
+dpkg -i FILE.deb...                       # installs local files: dpkg never fetches a missing dependency
+apt install ./FILE.deb...                 # the same with APT, which fetches the dependencies from the repositories
+```
+
+For example:
+
+```
 dpkg -i example-tool_3.5_all.deb          # fails if a dependency is missing: the package stays unconfigured (iU)
 dpkg -i libexample_4.2_all.deb example-tool_3.5_all.deb   # both at once: dpkg orders them
 apt install ./libexample_4.2_all.deb ./example-tool_3.5_all.deb   # APT resolves (the ./ is needed: a path, not a name)
@@ -999,6 +1091,13 @@ When `dpkg -i` complains about a dependency, install the dependency, then `dpkg 
 Check the result with `dpkg -l` and `dpkg --audit`. Beware of `apt -f install` when no repository holds
 the missing dependency: APT cannot install it, so it **removes** the package that needs it.
 """: """
+
+```
+dpkg -i FICHIER.deb...                    # installe des fichiers locaux : dpkg ne télécharge jamais une dépendance manquante
+apt install ./FICHIER.deb...              # la même chose avec APT, qui télécharge les dépendances depuis les dépôts
+```
+
+Par exemple :
 
 ```
 dpkg -i example-tool_3.5_all.deb          # échoue s'il manque une dépendance : le paquet reste non configuré (iU)
@@ -1211,6 +1310,13 @@ them all.
 A package can be built from a directory holding the future file tree and a `DEBIAN/` directory:
 
 ```
+dpkg-deb --build --root-owner-group DIR FILE.deb
+```
+
+`DIR/DEBIAN/control` holds the metadata; every other file of `DIR` is installed at the same place on the
+machine (`DIR/usr/local/bin/hello` becomes `/usr/local/bin/hello`). For example:
+
+```
 mkdir -p hello/DEBIAN hello/usr/local/bin
 printf '#!/bin/sh\\necho hello\\n' > hello/usr/local/bin/hello && chmod 755 hello/usr/local/bin/hello
 cat > hello/DEBIAN/control <<EOF
@@ -1231,6 +1337,13 @@ installation and removal. Real packages are built from a source package (`dpkg-b
 
 Un paquet peut être construit à partir d'un répertoire qui contient la future arborescence de fichiers et
 un répertoire `DEBIAN/` :
+
+```
+dpkg-deb --build --root-owner-group REP FICHIER.deb
+```
+
+`REP/DEBIAN/control` contient les métadonnées ; chaque autre fichier de `REP` est installé au même endroit sur
+la machine (`REP/usr/local/bin/hello` devient `/usr/local/bin/hello`). Par exemple :
 
 ```
 mkdir -p hello/DEBIAN hello/usr/local/bin
@@ -1382,7 +1495,7 @@ Section @@ref:dpkg@@. On `query`, find with `dpkg`:
 - the installed version of `{version_pkg}`;
 - the configuration file installed by `{conf_pkg}`;
 - the package that `{dep_pkg}` depends on;
-- the package that installed `/usr/bin/ssh`.
+- the package that installed `{std}`.
 
 Answer below.
 """: """
@@ -1392,31 +1505,31 @@ Section @@ref:dpkg@@. Sur `query`, trouvez avec `dpkg` :
 - la version installée de `{version_pkg}` ;
 - le fichier de configuration installé par `{conf_pkg}` ;
 - le paquet dont dépend `{dep_pkg}` ;
-- le paquet qui a installé `/usr/bin/ssh`.
+- le paquet qui a installé `{std}`.
 
 Répondez ci-dessous.
 """,
     """
 **Solution.** `dpkg -S /usr/bin/{cmd}`; `dpkg -s {version_pkg}` (or `dpkg -l {version_pkg}`);
 `dpkg -L {conf_pkg}` (or the Conffiles of `dpkg -s`); `dpkg -s {dep_pkg} | grep Depends`;
-`dpkg -S /usr/bin/ssh`.
+`dpkg -S {std}`.
 """: """
 **Solution.** `dpkg -S /usr/bin/{cmd}` ; `dpkg -s {version_pkg}` (ou `dpkg -l {version_pkg}`) ;
 `dpkg -L {conf_pkg}` (ou les Conffiles de `dpkg -s`) ; `dpkg -s {dep_pkg} | grep Depends` ;
-`dpkg -S /usr/bin/ssh`.
+`dpkg -S {std}`.
 """,
     """
 - the package of `/usr/bin/{cmd}`: @@{{owner:.+}}@@
 - the version of `{version_pkg}`: @@{{version:.+}}@@
 - the configuration file of `{conf_pkg}` (absolute path): @@{{conffile:/.+}}@@
 - the dependency of `{dep_pkg}`: @@{{dependency:.+}}@@
-- the package of `/usr/bin/ssh`: @@{{ssh:.+}}@@
+- the package of `{std}`: @@{{ssh:.+}}@@
 """: """
 - le paquet de `/usr/bin/{cmd}` : @@{{owner:.+}}@@
 - la version de `{version_pkg}` : @@{{version:.+}}@@
 - le fichier de configuration de `{conf_pkg}` (chemin absolu) : @@{{conffile:/.+}}@@
 - la dépendance de `{dep_pkg}` : @@{{dependency:.+}}@@
-- le paquet de `/usr/bin/ssh` : @@{{ssh:.+}}@@
+- le paquet de `{std}` : @@{{ssh:.+}}@@
 """,
     """
 **Answers.** `{owner}`; `{version}`; `{conffile}`; `{dependency}`; `{ssh}`.
@@ -1525,22 +1638,22 @@ apt install {tools}
 Section @@ref:versions@@. On `upgrade` (the repository is configured), `corp-agent`, `corp-cli` and
 `corp-db` are installed:
 
-1. `corp-agent` must stay at its current version, even when somebody runs `apt upgrade`: put it on
+1. `{held}` must stay at its current version, even when somebody runs `apt upgrade`: put it on
    **hold**;
-2. `corp-cli` must be upgraded to the newest version of the repository;
-3. version {db_start} of `corp-db` has a bug: go back to version **{db_target}**. Do it last, or hold
-   `corp-db` too: an `apt upgrade` run afterwards would bring version {db_start} back.
+2. `{upgraded}` must be upgraded to the newest version of the repository;
+3. version {start} of `{downgraded}` has a bug: go back to version **{target}**. Do it last, or hold
+   `{downgraded}` too: an `apt upgrade` run afterwards would bring version {start} back.
 
 Use `apt-cache policy` to see the versions.
 """: """
 Section @@ref:versions@@. Sur `upgrade` (le dépôt est configuré), `corp-agent`, `corp-cli` et `corp-db` sont
 installés :
 
-1. `corp-agent` doit rester à sa version actuelle, même quand quelqu'un lance `apt upgrade` : **gelez-le**
+1. `{held}` doit rester à sa version actuelle, même quand quelqu'un lance `apt upgrade` : **gelez-le**
    (hold) ;
-2. `corp-cli` doit être mis à jour vers la version la plus récente du dépôt ;
-3. la version {db_start} de `corp-db` a un bogue : revenez à la version **{db_target}**. Faites-le en dernier,
-   ou gelez aussi `corp-db` : un `apt upgrade` lancé ensuite remettrait la version {db_start}.
+2. `{upgraded}` doit être mis à jour vers la version la plus récente du dépôt ;
+3. la version {start} de `{downgraded}` a un bogue : revenez à la version **{target}**. Faites-le en dernier,
+   ou gelez aussi `{downgraded}` : un `apt upgrade` lancé ensuite remettrait la version {start}.
 
 Utilisez `apt-cache policy` pour voir les versions.
 """,
@@ -1549,29 +1662,29 @@ Utilisez `apt-cache policy` pour voir les versions.
 
 ```
 apt update
-apt-mark hold corp-agent
-apt upgrade                         # corp-cli {cli}, corp-agent kept
-apt install corp-db={db_target}            # a downgrade, last: confirm (or -y --allow-downgrades)
+apt-mark hold {held}
+apt upgrade                         # {upgraded} {newest}, {held} kept
+apt install {downgraded}={target}            # a downgrade, last: confirm (or -y --allow-downgrades)
 apt-mark showhold
 ```
 
-(`apt-mark hold corp-db` as well keeps {db_target} through a later `apt upgrade`.)
+(`apt-mark hold {downgraded}` as well keeps {target} through a later `apt upgrade`.)
 """: """
 **Solution.**
 
 ```
 apt update
-apt-mark hold corp-agent
-apt upgrade                         # corp-cli {cli}, corp-agent gardé
-apt install corp-db={db_target}            # un retour en arrière, en dernier : confirmez (ou -y --allow-downgrades)
+apt-mark hold {held}
+apt upgrade                         # {upgraded} {newest}, {held} gardé
+apt install {downgraded}={target}            # un retour en arrière, en dernier : confirmez (ou -y --allow-downgrades)
 apt-mark showhold
 ```
 
-(`apt-mark hold corp-db` en plus garde la {db_target} lors d'un `apt upgrade` ultérieur.)
+(`apt-mark hold {downgraded}` en plus garde la {target} lors d'un `apt upgrade` ultérieur.)
 """,
-    "corp-agent held at its version": "corp-agent gelé à sa version",
-    "corp-cli upgraded": "corp-cli mis à jour",
-    "corp-db back to {v}": "corp-db revenu à {v}",
+    "{p} held at its version": "{p} gelé à sa version",
+    "{p} upgraded": "{p} mis à jour",
+    "{p} back to {v}": "{p} revenu à {v}",
     "Part 5 - Removing packages": "Partie 5 - Supprimer des paquets",
     "Removing packages": "Supprimer des paquets",
     """
@@ -1607,14 +1720,14 @@ Sections @@ref:build@@ and @@ref:versions@@.
 1. On `localdeb`, build a package `{hello}`, version **{version}**, that installs the script `{bin}`
    (it prints `hello`), and install it.
 2. On `client`, once part 3 is done: give every package of the company repository the priority
-   **900** (check with `apt-cache policy {tools}`).
+   **{priority}** (check with `apt-cache policy {tools}`).
 """: """
 Sections @@ref:build@@ et @@ref:versions@@.
 
 1. Sur `localdeb`, construisez un paquet `{hello}`, version **{version}**, qui installe le script `{bin}`
    (il affiche `hello`), et installez-le.
 2. Sur `client`, une fois la partie 3 faite : donnez à chaque paquet du dépôt de l'entreprise la priorité
-   **900** (vérifiez avec `apt-cache policy {tools}`).
+   **{priority}** (vérifiez avec `apt-cache policy {tools}`).
 """,
     """
 **Solution.** On `localdeb`:
@@ -1639,10 +1752,10 @@ On `client`, part 3 done, the file `/etc/apt/preferences.d/corp`:
 ```
 Package: *
 Pin: origin mirror
-Pin-Priority: 900
+Pin-Priority: {priority}
 ```
 
-then `apt-cache policy {tools}`: the versions of `mirror` at 900.
+then `apt-cache policy {tools}`: the versions of `mirror` at {priority}.
 """: """
 **Solution.** Sur `localdeb` :
 
@@ -1666,11 +1779,11 @@ Sur `client`, la partie 3 faite, le fichier `/etc/apt/preferences.d/corp` :
 ```
 Package: *
 Pin: origin mirror
-Pin-Priority: 900
+Pin-Priority: {priority}
 ```
 
-puis `apt-cache policy {tools}` : les versions de `mirror` à 900.
+puis `apt-cache policy {tools}` : les versions de `mirror` à {priority}.
 """,
     "a package built and installed": "un paquet construit et installé",
-    "the company repository at priority 900": "le dépôt de l'entreprise à la priorité 900",
+    "the company repository at priority {p}": "le dépôt de l'entreprise à la priorité {p}",
 }}

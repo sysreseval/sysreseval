@@ -5,15 +5,17 @@ files that the other parts do not touch, the accounts a part needs being created
 
 - ``accounts``: creating groups, users and a system account (part 1); passwords and account
   policies on other accounts: a password, a change forced at the next login, an expiry date, a
-  maximum age, a locked account, an account deleted with its home (part 2).  Password logins are
-  tested for real (``lib/login_probe.py``: ``su - user`` run as an unprivileged user in a
-  pseudo-terminal).
-- ``gateway``: sudo rights: a group allowed one command, a full administrator, a NOPASSWD rule
+  maximum age, a password hashed with SHA-512, a locked account, an account deleted with its home
+  (part 2).  Password logins are tested for real (``lib/login_probe.py``: ``su - user`` run as an
+  unprivileged user in a pseudo-terminal).
+- ``gateway``: sudo rights: a group allowed one command (``systemctl restart`` of a service drawn
+  per instance), a full administrator, a NOPASSWD rule (a backup program drawn per instance)
   (part 3), a sudoedit-only rule (bonus).  Graded with ``sudo -l -U``, ``sudo -n`` run as the user
   and ``visudo -c``.
-- ``fileserver``: owners and modes, tested by reading and writing as the users (part 4); a setgid
-  shared directory, a sticky drop directory, a user's umask, a planted setuid binary (part 5);
-  ACLs (part 6) and a default ACL (bonus).
+- ``fileserver``: owners and modes, tested by reading and writing as the users, and a directory the
+  others may enter but not list (part 4); a setgid shared directory, a sticky drop directory, a
+  user's umask (drawn per instance), a planted setuid binary (part 5); ACLs (part 6) and a default
+  ACL (bonus).
 
 Points: part 1 = 11, part 2 = 11, part 3 = 9, part 4 = 12, part 5 = 10, part 6 = 6 (59), bonus 4 (the
 default ACL builds on the ACL of part 6, so ``solve_bonus`` applies part 6 too).
@@ -80,14 +82,20 @@ NEWHIRE, CONTRACTOR, LEAVER, OLDUSER = "newhire", "contractor", "leaver", "oldus
 ORPHAN_DIR = "/srv/projects"
 # part 3
 WEBOPS, OPSLEAD, ARCHIVER, DOCWRITER = "webops", "opslead", "archiver", "docwriter"
-WEBOPS_COMMAND = "/usr/bin/systemctl restart nginx"
-ARCHIVER_COMMAND = "/usr/bin/rsync"
+# the service the group webops may restart: services with a unit in base13 (apache2 is the course's example)
+WEBOPS_SERVICES = ("nginx", "ssh", "cron", "exim4", "dnsmasq", "unbound")
+# the program of the backup script: each answers --version (tar is the course's example)
+ARCHIVER_PROGRAMS = ("/usr/bin/rsync", "/usr/bin/zstd", "/usr/bin/xz", "/usr/bin/cpio")
 MOTD = "/etc/motd"
 # parts 4 to 6
 FINANCE, WEBDEV, AUDITOR = "finance", "webdev", "auditor"
 REPORTS = "/srv/reports"
 DEPLOY = "/srv/scripts/deploy.sh"
 KEY = "/srv/keys/server.key"
+HANDOUTS = "/srv/handouts"          # part 4: the others may enter it, not list it
+HANDOUT = f"{HANDOUTS}/notice.txt"
+# part 5: the umask of the outsider (022, the default, and 077 are the course's examples)
+UMASKS = ("007", "027", "037")
 PUBLIC = "/srv/public"
 SHARED = "/srv/shared/web"
 DROPBOX = "/srv/dropbox"
@@ -105,6 +113,26 @@ def _password(rnd: random.Random) -> str:
 
 def _days(day: str) -> int:
     return (date.fromisoformat(day) - date(1970, 1, 1)).days
+
+
+def _rwx(mode: int) -> str:
+    """``0o640`` → ``rw-r-----``."""
+    return "".join(c if mode & (1 << (8 - i)) else "-" for i, c in enumerate("rwxrwxrwx"))
+
+
+def webops_command(d) -> str:
+    return f"/usr/bin/systemctl restart {d.webops_service}"
+
+
+def contractor_password(d) -> str:
+    """The new password of contractor in the solution and the solve state (part 2): any password does."""
+    return _password(_rnd(d, "contractor"))
+
+
+def umask_modes(d):
+    """The modes of the files and of the directories that the umask of part 5 gives (rwx strings)."""
+    mask = int(d.umask, 8)
+    return _rwx(0o666 & ~mask), _rwx(0o777 & ~mask)
 
 
 # ---------------------------------------------------------------------------
@@ -138,6 +166,10 @@ class Data(Data0):
     outsider: str = ""     # in webdev only
     suid_binary: str = ""
     report_names: List[str] = field(default_factory=list)
+    # drawn since 2026-12-19; the defaults are the fixed values of before, for the projects already running
+    webops_service: str = "nginx"
+    archiver_program: str = "/usr/bin/rsync"
+    umask: str = "027"
 
     @classmethod
     def generate(cls):
@@ -162,6 +194,9 @@ class Data(Data0):
         d.owner, d.member, d.outsider = names[5:8]
         d.suid_binary = f"/usr/local/bin/{rnd.choice(SUID_NAMES)}"
         d.report_names = [f"{w.lower()}-q{rnd.randint(1, 4)}.txt" for w in rnd.sample(WORDS, 4)]
+        d.webops_service = rnd.choice(WEBOPS_SERVICES)
+        d.archiver_program = rnd.choice(ARCHIVER_PROGRAMS)
+        d.umask = rnd.choice(UMASKS)
         d.nets.lan = random_ipv4networks(masks=24, from_private_network=True,
                                          exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
         d.ips.accounts, d.ips.gateway, d.ips.fileserver = random_ipv4s(d.nets.lan, 3)
@@ -205,6 +240,9 @@ def fileserver_entries(d) -> list:
                                   group=FINANCE))
     entries.append(tree_entry(f"{LEDGER}/README", content="ledgers of the company\n", mode=0o640, owner=d.owner,
                               group=FINANCE))
+    # part 4: everybody lists it at start
+    entries.append(tree_entry(HANDOUTS, "dir", mode=0o755))
+    entries.append(tree_entry(HANDOUT, content="handed out by name\n", mode=0o644))
     return entries
 
 
@@ -295,6 +333,7 @@ Debian 13), `$6$` SHA-512, `$5$` SHA-256, `$1$` MD5 (obsolete). A hash starting 
 |---------|--------------|
 | `passwd omar` | sets the password (asked twice) |
 | `echo 'omar:S3cret!' | chpasswd` | sets it without question (scripts) |
+| `echo 'omar:S3cret!' | chpasswd -c SHA512` | the same, hashed with SHA-512 (`-c`: the method, `SHA512`, `YESCRYPT`...) |
 | `passwd -l omar` or `usermod -L omar` | **locks**: a `!` before the hash, password logins refused (the account and its files stay; an ssh key still works) |
 | `passwd -u omar` / `usermod -U omar` | unlocks |
 | `chage -l omar` | shows the policy of the account |
@@ -311,7 +350,7 @@ Locking concerns the password, expiry the whole account. To check a password, lo
 
 `sudo command` runs a command as another user (root by default) if the rules allow it; the user types
 **their own** password (remembered a few minutes). Every use is logged (`/var/log/auth.log` or the
-journal). The rules are in `/etc/sudoers` and in the files of `/etc/sudoers.d/` (names without dot
+journal; not in these machines, where no logging daemon runs). The rules are in `/etc/sudoers` and in the files of `/etc/sudoers.d/` (names without dot
 nor `~`, mode **0440**). Edit them with **`visudo`** (`visudo -f /etc/sudoers.d/web`): it checks the
 syntax before saving, and a broken file locks everybody out of sudo. A file that `visudo -f` creates
 gets the mode 0640 (sudo 1.9.16): set the mode yourself, `chmod 440 /etc/sudoers.d/web`. `visudo -c`
@@ -327,6 +366,10 @@ webmaster ALL   = (root)           sudoedit /etc/issue                 # edit on
 
 - Commands are written with their **absolute path**; arguments written after a command must be given
   exactly; a command without arguments allows every argument.
+- A command typed without its path is looked up in sudo's own `secure_path` (`/usr/local/sbin` and
+  `/usr/local/bin` first). In these machines `systemctl` is a stand-in in `/usr/local/bin`:
+  `sudo systemctl ...` runs `/usr/local/bin/systemctl`, which a rule for `/usr/bin/systemctl` does not
+  allow. Test a rule with the absolute path: `sudo -l -U lina /usr/bin/systemctl restart apache2`.
 - Debian gives every right to the members of the group `sudo` (`%sudo ALL=(ALL:ALL) ALL` in
   `/etc/sudoers`): `usermod -aG sudo omar` makes an administrator.
 - `sudoedit file` lets the user edit a copy of the file with their own editor, as themselves; sudo
@@ -399,11 +442,11 @@ intrusion. A capital `S` or `T` in `ls -l` means the bit is set without the `x` 
             + tr("""
 
 A program creates its files with the mode `666` (files) or `777` (directories), minus the bits of
-the **umask** of the process: with a umask `022`, files get `644` and directories `755`; with `027`,
-`640` and `750` (nothing for the others); with `077`, private files.
+the **umask** of the process: with a umask `022`, files get `644` and directories `755`; with `077`,
+`600` and `700` (private files: nothing for the group nor the others).
 
-- `umask` prints the current value, `umask 027` sets it for the shell and its children;
-- for one user, put `umask 027` in their `~/.profile` (login shells: `su - user`, ssh, the console)
+- `umask` prints the current value, `umask 077` sets it for the shell and its children;
+- for one user, put `umask 077` in their `~/.profile` (login shells: `su - user`, ssh, the console)
   and/or `~/.bashrc` (interactive shells);
 - for everybody: `pam_umask` (in `/etc/pam.d/common-session`) sets it at each login, from a `UMASK`
   line of `/etc/login.defs` when there is one. Debian 13's `login.defs` has none: the default is `022`,
@@ -472,7 +515,7 @@ namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory 
 | sudo rules | `visudo -f /etc/sudoers.d/name`, `chmod 440 /etc/sudoers.d/name`, `visudo -c`, `sudo -l -U user` |
 | owner and mode | `chown user:group path`, `chmod 640 path`, `chmod g+s,o-rwx dir` |
 | setuid programs | `find / -xdev -perm -4000 -type f` |
-| umask | `umask 027` in `~/.profile` |
+| umask | `umask 077` in `~/.profile` |
 | ACL | `setfacl -m u:user:rX path`, `setfacl -d -m ...`, `getfacl path` |
 """)
         )
@@ -524,12 +567,14 @@ namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory 
         d = self.data
         self.cmd("accounts", f"echo '{d.pw_user}:{d.pw_password}' | chpasswd && chage -M {d.max_days} {d.pw_user}")
         self.cmd("accounts", f"chage -d 0 {NEWHIRE} && chage -E {d.expire_date} {CONTRACTOR}")
+        self.cmd("accounts", f"echo '{CONTRACTOR}:{contractor_password(d)}' | chpasswd -c SHA512")
         self.cmd("accounts", f"usermod -L {LEAVER} && userdel -r {OLDUSER}")
 
     def _solve_part3(self):
-        self.file("gateway", f"/etc/sudoers.d/{WEBOPS}", f"%{WEBOPS} ALL=(root) {WEBOPS_COMMAND}\n",
+        d = self.data
+        self.file("gateway", f"/etc/sudoers.d/{WEBOPS}", f"%{WEBOPS} ALL=(root) {webops_command(d)}\n",
                   permissions=0o440)
-        self.file("gateway", f"/etc/sudoers.d/{ARCHIVER}", f"{ARCHIVER} ALL=(root) NOPASSWD: {ARCHIVER_COMMAND}\n",
+        self.file("gateway", f"/etc/sudoers.d/{ARCHIVER}", f"{ARCHIVER} ALL=(root) NOPASSWD: {d.archiver_program}\n",
                   permissions=0o440)
         self.cmd("gateway", f"usermod -aG sudo {OPSLEAD}")
 
@@ -540,11 +585,12 @@ namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory 
         self.cmd("fileserver", f"chown {d.owner}:{FINANCE} {DEPLOY} && chmod 750 {DEPLOY} && chmod 600 {KEY}")
         self.cmd("fileserver", f"find {PUBLIC} -type d -exec chmod 755 {{}} + && "
                                f"find {PUBLIC} -type f -exec chmod 644 {{}} +")
+        self.cmd("fileserver", f"chmod o=x {HANDOUTS}")
 
     def _solve_part5(self):
         d = self.data
         self.cmd("fileserver", f"chgrp {WEBDEV} {SHARED} && chmod 2770 {SHARED} && chmod 1777 {DROPBOX}")
-        self.cmd("fileserver", f"echo 'umask 027' >> /home/{d.outsider}/.profile && chmod u-s {d.suid_binary}")
+        self.cmd("fileserver", f"echo 'umask {d.umask}' >> /home/{d.outsider}/.profile && chmod u-s {d.suid_binary}")
 
     def _solve_part6(self):
         self.cmd("fileserver", f"setfacl -R -m u:{AUDITOR}:rX {LEDGER}")
@@ -607,9 +653,6 @@ namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory 
 # ---------------------------------------------------------------------------
 
 
-CHOICE_SCOPE = params.EXO_EVAL_SCOPE  # a dropdown answer: shown in a self-evaluation, it could be guessed
-
-
 class Grade(Grade0):
     def __init__(self, net_scheme):
         super().__init__(net_scheme=net_scheme)
@@ -642,9 +685,9 @@ class Grade(Grade0):
         users3 = list(d.webops_members) + [OPSLEAD, ARCHIVER, DOCWRITER]
         gateway = parse_marked(self.test("gateway", marked_cmd({
             **sudo_list_cmd(users3),
-            "allowed": f"sudo -l -U {d.webops_members[0]} {WEBOPS_COMMAND}",
+            "allowed": f"sudo -l -U {d.webops_members[0]} {webops_command(d)}",
             "denied": f"sudo -l -U {d.webops_members[0]} /usr/bin/cat /etc/shadow",
-            "nopasswd": f"runuser -u {ARCHIVER} -- sudo -n {ARCHIVER_COMMAND} --version >/dev/null",
+            "nopasswd": f"runuser -u {ARCHIVER} -- sudo -n {d.archiver_program} --version >/dev/null",
             "visudo": "visudo -c",
             "files": "find /etc/sudoers.d -type f -printf '%m %f\\n'",
             "opslead": f"id -nG {OPSLEAD}",
@@ -659,6 +702,10 @@ class Grade(Grade0):
             (d.member, "x", DEPLOY), (d.outsider, "x", DEPLOY), (d.member, "r", KEY),
             (d.owner, "x", SHARED), (AUDITOR, "r", ledger_file), (AUDITOR, "x", f"{LEDGER}/2025"),
             (d.outsider, "r", ledger_file),
+        ]), allow_error=True)[0])
+        # part 4: a directory the others may enter, not list (a test of its own: the one above is unchanged)
+        handouts = parse_access(self.test("fileserver", access_cmd([
+            (d.outsider, "x", HANDOUTS), (d.outsider, "r", HANDOUTS), (d.outsider, "r", HANDOUT),
         ]), allow_error=True)[0])
         functional = parse_marked(self.test("fileserver", marked_cmd({
             "setgid": f"rm -f {SHARED}/.sre-probe-*; runuser -u {d.member} -- touch {SHARED}/.sre-probe-m "
@@ -778,7 +825,7 @@ useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
         # Part 2: passwords and policies
         # =====================================================================
         part2 = self.add_grade_part(no_tr("part2"), tr("Part 2 - Passwords and account policies"))
-        q2_answers = {"orphan": d.orphan_file, "scheme": "yescrypt"}
+        q2_answers = {"orphan": d.orphan_file}
         q2 = self.question_form(
             section=self.section(0),
             title=tr("Passwords and account policies"),
@@ -792,7 +839,9 @@ Section @@ref:passwords@@. On `accounts`, with the existing accounts:
 3. the account `{contractor}` must expire on **{expire}**;
 4. `{leaver}` has left: their password logins must be refused, but the account and its home stay
    (for the files);
-5. `{olduser}` left long ago: delete the account **and** its home directory.
+5. `{olduser}` left long ago: delete the account **and** its home directory;
+6. the password of `{contractor}` must be stored with **SHA-512** (`$6$`), not with the default method:
+   give it a new password of your choice, hashed that way.
 
 Check the logins with `su - user` **from an ordinary user** (for example `su - student`, then
 `su - {pw_user}`): root is never asked a password.
@@ -806,21 +855,23 @@ echo '{pw_user}:{password}' | chpasswd      # or: passwd {pw_user}
 chage -M {max_days} {pw_user}
 chage -d 0 {newhire}                        # or: passwd -e {newhire}
 chage -E {expire} {contractor}
+echo '{contractor}:{contractor_password}' | chpasswd -c SHA512
 usermod -L {leaver}                         # or: passwd -l {leaver}
 userdel -r {olduser}
 find {orphan_dir} -nouser
 ```
+
+`getent shadow {contractor}` then starts with `{contractor}:$6$`.
 """).format(pw_user=d.pw_user, password=d.pw_password, max_days=d.max_days, newhire=NEWHIRE,
-            contractor=CONTRACTOR, expire=d.expire_date, leaver=LEAVER, olduser=OLDUSER, orphan_dir=ORPHAN_DIR))
+            contractor=CONTRACTOR, expire=d.expire_date, leaver=LEAVER, olduser=OLDUSER, orphan_dir=ORPHAN_DIR,
+            contractor_password=contractor_password(d)))
             + tr("""
-Questions:
+Question:
 
 - one file of `{orphan_dir}` belongs to a user that no longer exists: its path @@{{orphan:/.+}}@@
-- the algorithm of the hashes in `/etc/shadow`:
-  @@{{scheme:>MD5 ($1$)>>>md5|SHA-256 ($5$)>>>sha256|SHA-512 ($6$)>>>sha512|yescrypt ($y$)>>>yescrypt|bcrypt ($2b$)>>>bcrypt}}@@
 """).format(orphan_dir=ORPHAN_DIR)
             + instructor(tr("""
-**Answers.** `{orphan}`; yescrypt.
+**Answer.** `{orphan}`.
 """).format(orphan=d.orphan_file)),
             cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
@@ -849,8 +900,9 @@ Questions:
         self._element("deleted", 2, part2, deleted, tr("the old account deleted with its home"))
         self._element("answer_orphan", 1, part2, same(q2.get("orphan"), d.orphan_file, path=True),
                       tr("a file without owner"))
-        self._element("answer_scheme", 1, part2, q2.get("scheme") == "yescrypt", tr("the hash algorithm"),
-                      scope=CHOICE_SCOPE)
+        # the dropdown of the hash algorithm (answer_scheme) became this configuration on 2026-12-19
+        self._element("sha512_hash", 1, part2, ct is not None and ct.scheme == "6",
+                      tr("a password hashed with SHA-512"))
 
         # =====================================================================
         # Part 3: sudo
@@ -866,11 +918,14 @@ Section @@ref:sudo@@. On `gateway`:
 
 1. the members of the group `{webops}` may run `{cmd}` as root, and nothing else;
 2. `{opslead}` becomes a full administrator, through the group that Debian provides for that;
-3. `{archiver}` (a backup script) may run `{rsync}` as root **without password**, and nothing else.
+3. `{archiver}` (a backup script) may run `{program}` as root **without password**, and nothing else.
 
 Write your rules in files of `/etc/sudoers.d/` with `visudo -f` (in mode 0440), and check everything
-with `visudo -c` and `sudo -l -U user`.
-""").format(webops=WEBOPS, cmd=WEBOPS_COMMAND, opslead=OPSLEAD, archiver=ARCHIVER, rsync=ARCHIVER_COMMAND)
+with `visudo -c` and `sudo -l -U user`. Test a rule with the absolute path of its command,
+`sudo -l -U {m1} {cmd}`: typed without its path, `systemctl` is `/usr/local/bin/systemctl`, the
+stand-in of these machines, which the rule does not allow.
+""").format(webops=WEBOPS, cmd=webops_command(d), opslead=OPSLEAD, archiver=ARCHIVER,
+            program=d.archiver_program, m1=m1)
             + instructor(tr("""
 **Solution.** `visudo -f /etc/sudoers.d/{webops}`:
 
@@ -881,12 +936,13 @@ with `visudo -c` and `sudo -l -U user`.
 `visudo -f /etc/sudoers.d/{archiver}`:
 
 ```
-{archiver} ALL=(root) NOPASSWD: {rsync}
+{archiver} ALL=(root) NOPASSWD: {program}
 ```
 
 then `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (a new file made by `visudo -f` is
 0640), `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
-""").format(webops=WEBOPS, cmd=WEBOPS_COMMAND, archiver=ARCHIVER, rsync=ARCHIVER_COMMAND, opslead=OPSLEAD, m1=m1)),
+""").format(webops=WEBOPS, cmd=webops_command(d), archiver=ARCHIVER, program=d.archiver_program,
+            opslead=OPSLEAD, m1=m1)),
         )
 
         def rules(user):
@@ -897,14 +953,15 @@ then `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (a new file m
             return (bool(found) and all(r.command == command and r.runas in ("root", "root : root") for r in found)
                     and (tag is None or all(tag in r.tags for r in found)))
 
-        webops_ok = (only(m1, WEBOPS_COMMAND) and only(m2, WEBOPS_COMMAND) and gateway.get("allowed", ("", 1))[1] == 0
+        cmd = webops_command(d)
+        webops_ok = (only(m1, cmd) and only(m2, cmd) and gateway.get("allowed", ("", 1))[1] == 0
                      and gateway.get("denied", ("", 0))[1] not in (0, None))
-        self._element("webops_rule", 3, part3, webops_ok, tr("the group may restart nginx, and only that"))
+        self._element("webops_rule", 3, part3, webops_ok, tr("the group may restart its service, and only that"))
         lead_ok = ("sudo" in gateway.get("opslead", ("", 1))[0].split()
                    and any(r.command == "ALL" and r.runas.startswith("ALL") for r in rules(OPSLEAD)))
         self._element("full_admin", 2, part3, lead_ok, tr("a full administrator through the group sudo"))
-        archiver_ok = only(ARCHIVER, ARCHIVER_COMMAND, "NOPASSWD") and gateway.get("nopasswd", ("", 1))[1] == 0
-        self._element("nopasswd_rule", 2, part3, archiver_ok, tr("rsync without password, and only that"))
+        archiver_ok = only(ARCHIVER, d.archiver_program, "NOPASSWD") and gateway.get("nopasswd", ("", 1))[1] == 0
+        self._element("nopasswd_rule", 2, part3, archiver_ok, tr("the backup program without password, and only that"))
         files_out, _ = gateway.get("files", ("", 1))
         files = [line.split(" ", 1) for line in files_out.splitlines() if " " in line]
         # the files of part 3: neither the image's (README, admin) nor the bonus's
@@ -920,7 +977,7 @@ then `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (a new file m
         # Part 4: ownership and modes
         # =====================================================================
         part4 = self.add_grade_part(no_tr("part4"), tr("Part 4 - Ownership and permissions"))
-        q4_answers = {"octal": "750", "xdir": "enter"}
+        q4_answers = {"octal": "750"}
         q4 = self.question_form(
             section=self.section(0),
             title=tr("Ownership and permissions"),
@@ -935,11 +992,13 @@ is not in it):
 2. `{deploy}` belongs to `{owner}` and `{finance}`, and may be run by its owner and its group only
    (the owner may also change it), with no right at all for the others;
 3. the private key `{key}` must be readable and writable by root only;
-4. in the web tree `{public}`, every directory must be `rwxr-xr-x` and every file `rw-r--r--`.
+4. in the web tree `{public}`, every directory must be `rwxr-xr-x` and every file `rw-r--r--`;
+5. `{handouts}` holds files handed out by name: whoever knows the name of a file may open it
+   (`{handout}`), but the others must no longer be able to list the directory (`ls {handouts}`).
 
 Check from the point of view of the users: `su - {member} -c 'cat {report}'`.
 """).format(finance=FINANCE, owner=d.owner, member=d.member, outsider=d.outsider, reports=REPORTS, deploy=DEPLOY,
-            key=KEY, public=PUBLIC, report=report)
+            key=KEY, public=PUBLIC, report=report, handouts=HANDOUTS, handout=HANDOUT)
             + instructor(tr("""
 **Solution.**
 
@@ -952,17 +1011,20 @@ chmod 750 {deploy}
 chmod 600 {key}
 find {public} -type d -exec chmod 755 {{}} +
 find {public} -type f -exec chmod 644 {{}} +
+chmod o=x {handouts}
 ```
-""").format(owner=d.owner, finance=FINANCE, reports=REPORTS, deploy=DEPLOY, key=KEY, public=PUBLIC))
+
+The others keep `x` on `{handouts}` and lose `r`: they open `{handout}` by its name, and `ls {handouts}`
+answers `Permission denied`.
+""").format(owner=d.owner, finance=FINANCE, reports=REPORTS, deploy=DEPLOY, key=KEY, public=PUBLIC,
+            handouts=HANDOUTS, handout=HANDOUT))
             + tr("""
-Questions:
+Question:
 
 - the octal form of `rwxr-x---`: @@{octal:[0-7]+}@@
-- the right `x` on a directory allows to:
-  @@{xdir:>read the names of its entries>>>list|create and delete entries>>>write|enter it and reach the files inside>>>enter|run the programs it holds>>>run}@@
 """)
             + instructor(tr("""
-**Answers.** 750; enter it and reach the files inside.
+**Answer.** 750.
 """)),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
@@ -990,8 +1052,10 @@ Questions:
         self._element("public_tree", 2, part4, public_ok, tr("the web tree: directories 755, files 644"))
         self._element("answer_octal", 1, part4, any(same(q4.get("octal"), x) for x in ("750", "0750")),
                       tr("a mode in octal"))
-        self._element("answer_xdir", 1, part4, q4.get("xdir") == "enter", tr("x on a directory"),
-                      scope=CHOICE_SCOPE)
+        # the dropdown of x on a directory (answer_xdir) became this configuration on 2026-12-19
+        traverse = (handouts.get((d.outsider, "x", HANDOUTS)) is True and handouts.get((d.outsider, "r", HANDOUTS)) is False
+                    and handouts.get((d.outsider, "r", HANDOUT)) is True)
+        self._element("handouts_traverse", 1, part4, traverse, tr("a directory the others enter but cannot list"))
 
         # =====================================================================
         # Part 5: special bits and umask
@@ -1009,11 +1073,12 @@ Sections @@ref:special@@ and @@ref:umask@@. On `fileserver` (the group `{webdev}
 1. `{shared}` is the shared directory of `{webdev}`: its members, and only them, may work in it, and
    every file created inside must belong to the group `{webdev}` whoever creates it;
 2. in `{dropbox}` everybody may drop files, but nobody may delete or rename the files of others;
-3. the files that `{outsider}` creates must be `rw-r-----` and its directories `rwxr-x---` (a umask),
+3. the files that `{outsider}` creates must be `{file_mode}` and its directories `{dir_mode}` (a umask),
    in every login of `{outsider}`;
 4. an intruder left a **setuid root** program in a directory of programs: find it, and remove its
    setuid bit (keep the file, for the investigation).
-""").format(webdev=WEBDEV, member=d.member, outsider=d.outsider, shared=SHARED, dropbox=DROPBOX)
+""").format(webdev=WEBDEV, member=d.member, outsider=d.outsider, shared=SHARED, dropbox=DROPBOX,
+            file_mode=umask_modes(d)[0], dir_mode=umask_modes(d)[1])
             + instructor(tr("""
 **Solution.**
 
@@ -1021,11 +1086,12 @@ Sections @@ref:special@@ and @@ref:umask@@. On `fileserver` (the group `{webdev}
 chgrp {webdev} {shared}
 chmod 2770 {shared}
 chmod 1777 {dropbox}
-echo 'umask 027' >> /home/{outsider}/.profile    # su - {outsider} -c umask: 0027
+echo 'umask {umask}' >> /home/{outsider}/.profile    # su - {outsider} -c umask: 0{umask}
 find / -xdev -perm -4000 -type f 2>/dev/null     # {suid} is not from a package
 chmod u-s {suid}
 ```
-""").format(webdev=WEBDEV, shared=SHARED, dropbox=DROPBOX, outsider=d.outsider, suid=d.suid_binary))
+""").format(webdev=WEBDEV, shared=SHARED, dropbox=DROPBOX, outsider=d.outsider, suid=d.suid_binary,
+            umask=d.umask))
             + tr("""
 The path of the setuid program you found: @@{suid:/.+}@@
 """)
@@ -1049,7 +1115,7 @@ The path of the setuid program you found: @@{suid:/.+}@@
                       tr("everybody drops files, nobody deletes the files of others"))
         umasks = (functional.get("umask_login", ("", 1))[0] + "\n"
                   + functional.get("umask_interactive", ("", 1))[0]).split()
-        self._element("umask", 2, part5, "0027" in umasks, tr("the umask of {u}").format(u=d.outsider))
+        self._element("umask", 2, part5, "0" + d.umask in umasks, tr("the umask of {u}").format(u=d.outsider))
         sb = fs.get(d.suid_binary)
         self._element("suid_removed", 1, part5, sb is not None and sb.is_file and sb.mode & 0o4000 == 0,
                       tr("the setuid bit removed, the file kept"))
@@ -1105,7 +1171,7 @@ or the permissions of the others. `{outsider}` must still be kept out.
 1. On `fileserver`, once part 6 is done: the files that `{owner}` will create in `{ledger}` later
    must be readable by `{auditor}` too, without anybody running `setfacl` again.
 2. On `gateway`, `{docwriter}` may edit `{motd}` through sudo, with their own editor, and do nothing
-   else as root.
+   else as root: write the rule in the file `/etc/sudoers.d/{docwriter}`.
 """).format(owner=d.owner, ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD)
             + instructor(tr("""
 **Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on
@@ -1226,6 +1292,7 @@ Debian 13), `$6$` SHA-512, `$5$` SHA-256, `$1$` MD5 (obsolete). A hash starting 
 |---------|--------------|
 | `passwd omar` | sets the password (asked twice) |
 | `echo 'omar:S3cret!' | chpasswd` | sets it without question (scripts) |
+| `echo 'omar:S3cret!' | chpasswd -c SHA512` | the same, hashed with SHA-512 (`-c`: the method, `SHA512`, `YESCRYPT`...) |
 | `passwd -l omar` or `usermod -L omar` | **locks**: a `!` before the hash, password logins refused (the account and its files stay; an ssh key still works) |
 | `passwd -u omar` / `usermod -U omar` | unlocks |
 | `chage -l omar` | shows the policy of the account |
@@ -1246,6 +1313,7 @@ Locking concerns the password, expiry the whole account. To check a password, lo
 |---------|--------------|
 | `passwd omar` | définit le mot de passe (demandé deux fois) |
 | `echo 'omar:S3cret!' | chpasswd` | le définit sans question (scripts) |
+| `echo 'omar:S3cret!' | chpasswd -c SHA512` | la même chose, avec une empreinte SHA-512 (`-c` : la méthode, `SHA512`, `YESCRYPT`...) |
 | `passwd -l omar` ou `usermod -L omar` | **verrouille** : un `!` devant l'empreinte, connexions par mot de passe refusées (le compte et ses fichiers restent ; une clé ssh fonctionne encore) |
 | `passwd -u omar` / `usermod -U omar` | déverrouille |
 | `chage -l omar` | montre la politique du compte |
@@ -1263,7 +1331,7 @@ jamais de mot de passe à root).
 
 `sudo command` runs a command as another user (root by default) if the rules allow it; the user types
 **their own** password (remembered a few minutes). Every use is logged (`/var/log/auth.log` or the
-journal). The rules are in `/etc/sudoers` and in the files of `/etc/sudoers.d/` (names without dot
+journal; not in these machines, where no logging daemon runs). The rules are in `/etc/sudoers` and in the files of `/etc/sudoers.d/` (names without dot
 nor `~`, mode **0440**). Edit them with **`visudo`** (`visudo -f /etc/sudoers.d/web`): it checks the
 syntax before saving, and a broken file locks everybody out of sudo. A file that `visudo -f` creates
 gets the mode 0640 (sudo 1.9.16): set the mode yourself, `chmod 440 /etc/sudoers.d/web`. `visudo -c`
@@ -1279,6 +1347,10 @@ webmaster ALL   = (root)           sudoedit /etc/issue                 # edit on
 
 - Commands are written with their **absolute path**; arguments written after a command must be given
   exactly; a command without arguments allows every argument.
+- A command typed without its path is looked up in sudo's own `secure_path` (`/usr/local/sbin` and
+  `/usr/local/bin` first). In these machines `systemctl` is a stand-in in `/usr/local/bin`:
+  `sudo systemctl ...` runs `/usr/local/bin/systemctl`, which a rule for `/usr/bin/systemctl` does not
+  allow. Test a rule with the absolute path: `sudo -l -U lina /usr/bin/systemctl restart apache2`.
 - Debian gives every right to the members of the group `sudo` (`%sudo ALL=(ALL:ALL) ALL` in
   `/etc/sudoers`): `usermod -aG sudo omar` makes an administrator.
 - `sudoedit file` lets the user edit a copy of the file with their own editor, as themselves; sudo
@@ -1291,7 +1363,8 @@ webmaster ALL   = (root)           sudoedit /etc/issue                 # edit on
 
 `sudo commande` exécute une commande en tant qu'un autre utilisateur (root par défaut) si les règles le
 permettent ; l'utilisateur tape **son propre** mot de passe (retenu quelques minutes). Chaque utilisation est
-journalisée (`/var/log/auth.log` ou le journal). Les règles sont dans `/etc/sudoers` et dans les fichiers de
+journalisée (`/var/log/auth.log` ou le journal ; pas dans ces machines, où aucun démon de journalisation ne
+tourne). Les règles sont dans `/etc/sudoers` et dans les fichiers de
 `/etc/sudoers.d/` (noms sans point ni `~`, mode **0440**). Modifiez-les avec **`visudo`**
 (`visudo -f /etc/sudoers.d/web`) : il vérifie la syntaxe avant d'enregistrer, et un fichier cassé prive tout
 le monde de sudo. Un fichier que crée `visudo -f` reçoit le mode 0640 (sudo 1.9.16) : réglez le mode
@@ -1308,6 +1381,10 @@ webmaster ALL   = (root)           sudoedit /etc/issue                 # modifie
 
 - Les commandes s'écrivent avec leur **chemin absolu** ; les arguments écrits après une commande doivent être
   donnés exactement ; une commande sans arguments autorise tous les arguments.
+- Une commande tapée sans son chemin est cherchée dans le `secure_path` de sudo (`/usr/local/sbin` et
+  `/usr/local/bin` d'abord). Dans ces machines, `systemctl` est un remplaçant installé dans `/usr/local/bin` :
+  `sudo systemctl ...` lance `/usr/local/bin/systemctl`, qu'une règle pour `/usr/bin/systemctl` n'autorise pas.
+  Testez une règle avec le chemin absolu : `sudo -l -U lina /usr/bin/systemctl restart apache2`.
 - Debian donne tous les droits aux membres du groupe `sudo` (`%sudo ALL=(ALL:ALL) ALL` dans
   `/etc/sudoers`) : `usermod -aG sudo omar` fait un administrateur.
 - `sudoedit fichier` laisse l'utilisateur modifier une copie du fichier avec son propre éditeur, sous sa
@@ -1438,11 +1515,11 @@ positionné sans le `x` en dessous.
     """
 
 A program creates its files with the mode `666` (files) or `777` (directories), minus the bits of
-the **umask** of the process: with a umask `022`, files get `644` and directories `755`; with `027`,
-`640` and `750` (nothing for the others); with `077`, private files.
+the **umask** of the process: with a umask `022`, files get `644` and directories `755`; with `077`,
+`600` and `700` (private files: nothing for the group nor the others).
 
-- `umask` prints the current value, `umask 027` sets it for the shell and its children;
-- for one user, put `umask 027` in their `~/.profile` (login shells: `su - user`, ssh, the console)
+- `umask` prints the current value, `umask 077` sets it for the shell and its children;
+- for one user, put `umask 077` in their `~/.profile` (login shells: `su - user`, ssh, the console)
   and/or `~/.bashrc` (interactive shells);
 - for everybody: `pam_umask` (in `/etc/pam.d/common-session`) sets it at each login, from a `UMASK`
   line of `/etc/login.defs` when there is one. Debian 13's `login.defs` has none: the default is `022`,
@@ -1452,10 +1529,10 @@ the **umask** of the process: with a umask `022`, files get `644` and directorie
 
 Un programme crée ses fichiers avec le mode `666` (fichiers) ou `777` (répertoires), moins les bits du
 **umask** du processus : avec un umask `022`, les fichiers reçoivent `644` et les répertoires `755` ; avec
-`027`, `640` et `750` (rien pour les autres) ; avec `077`, des fichiers privés.
+`077`, `600` et `700` (des fichiers privés : rien pour le groupe ni pour les autres).
 
-- `umask` affiche la valeur courante, `umask 027` la fixe pour le shell et ses enfants ;
-- pour un utilisateur, mettez `umask 027` dans son `~/.profile` (shells de connexion : `su - user`, ssh, la
+- `umask` affiche la valeur courante, `umask 077` la fixe pour le shell et ses enfants ;
+- pour un utilisateur, mettez `umask 077` dans son `~/.profile` (shells de connexion : `su - user`, ssh, la
   console) et/ou son `~/.bashrc` (shells interactifs) ;
 - pour tout le monde : `pam_umask` (dans `/etc/pam.d/common-session`) le fixe à chaque connexion, à partir
   d'une ligne `UMASK` de `/etc/login.defs` s'il y en a une. Le `login.defs` de Debian 13 n'en a pas : le
@@ -1569,7 +1646,7 @@ namei -l /srv/ledger/2025/ledger.csv            # les droits de chaque répertoi
 | sudo rules | `visudo -f /etc/sudoers.d/name`, `chmod 440 /etc/sudoers.d/name`, `visudo -c`, `sudo -l -U user` |
 | owner and mode | `chown user:group path`, `chmod 640 path`, `chmod g+s,o-rwx dir` |
 | setuid programs | `find / -xdev -perm -4000 -type f` |
-| umask | `umask 027` in `~/.profile` |
+| umask | `umask 077` in `~/.profile` |
 | ACL | `setfacl -m u:user:rX path`, `setfacl -d -m ...`, `getfacl path` |
 """: """
 
@@ -1584,7 +1661,7 @@ namei -l /srv/ledger/2025/ledger.csv            # les droits de chaque répertoi
 | règles sudo | `visudo -f /etc/sudoers.d/nom`, `chmod 440 /etc/sudoers.d/nom`, `visudo -c`, `sudo -l -U user` |
 | propriétaire et mode | `chown user:groupe chemin`, `chmod 640 chemin`, `chmod g+s,o-rwx rep` |
 | programmes setuid | `find / -xdev -perm -4000 -type f` |
-| umask | `umask 027` dans `~/.profile` |
+| umask | `umask 077` dans `~/.profile` |
 | ACL | `setfacl -m u:user:rX chemin`, `setfacl -d -m ...`, `getfacl chemin` |
 """,
     "Part 1: solution (groups, users, system account).": "Partie 1 : solution (groupes, utilisateurs, compte système).",
@@ -1717,7 +1794,9 @@ Section @@ref:passwords@@. On `accounts`, with the existing accounts:
 3. the account `{contractor}` must expire on **{expire}**;
 4. `{leaver}` has left: their password logins must be refused, but the account and its home stay
    (for the files);
-5. `{olduser}` left long ago: delete the account **and** its home directory.
+5. `{olduser}` left long ago: delete the account **and** its home directory;
+6. the password of `{contractor}` must be stored with **SHA-512** (`$6$`), not with the default method:
+   give it a new password of your choice, hashed that way.
 
 Check the logins with `su - user` **from an ordinary user** (for example `su - student`, then
 `su - {pw_user}`): root is never asked a password.
@@ -1730,7 +1809,9 @@ Section @@ref:passwords@@. Sur `accounts`, avec les comptes existants :
 3. le compte `{contractor}` doit expirer le **{expire}** ;
 4. `{leaver}` est parti : ses connexions par mot de passe doivent être refusées, mais le compte et son
    répertoire personnel restent (pour les fichiers) ;
-5. `{olduser}` est parti il y a longtemps : supprimez le compte **et** son répertoire personnel.
+5. `{olduser}` est parti il y a longtemps : supprimez le compte **et** son répertoire personnel ;
+6. le mot de passe de `{contractor}` doit être stocké avec une empreinte **SHA-512** (`$6$`), pas avec la
+   méthode par défaut : donnez-lui un nouveau mot de passe de votre choix, avec cette empreinte.
 
 Vérifiez les connexions avec `su - user` **depuis un utilisateur ordinaire** (par exemple `su - student`,
 puis `su - {pw_user}`) : on ne demande jamais de mot de passe à root.
@@ -1743,10 +1824,13 @@ echo '{pw_user}:{password}' | chpasswd      # or: passwd {pw_user}
 chage -M {max_days} {pw_user}
 chage -d 0 {newhire}                        # or: passwd -e {newhire}
 chage -E {expire} {contractor}
+echo '{contractor}:{contractor_password}' | chpasswd -c SHA512
 usermod -L {leaver}                         # or: passwd -l {leaver}
 userdel -r {olduser}
 find {orphan_dir} -nouser
 ```
+
+`getent shadow {contractor}` then starts with `{contractor}:$6$`.
 """: """
 **Solution.** Sur `accounts` :
 
@@ -1755,28 +1839,27 @@ echo '{pw_user}:{password}' | chpasswd      # ou : passwd {pw_user}
 chage -M {max_days} {pw_user}
 chage -d 0 {newhire}                        # ou : passwd -e {newhire}
 chage -E {expire} {contractor}
+echo '{contractor}:{contractor_password}' | chpasswd -c SHA512
 usermod -L {leaver}                         # ou : passwd -l {leaver}
 userdel -r {olduser}
 find {orphan_dir} -nouser
 ```
+
+`getent shadow {contractor}` commence alors par `{contractor}:$6$`.
 """,
     """
-Questions:
+Question:
 
 - one file of `{orphan_dir}` belongs to a user that no longer exists: its path @@{{orphan:/.+}}@@
-- the algorithm of the hashes in `/etc/shadow`:
-  @@{{scheme:>MD5 ($1$)>>>md5|SHA-256 ($5$)>>>sha256|SHA-512 ($6$)>>>sha512|yescrypt ($y$)>>>yescrypt|bcrypt ($2b$)>>>bcrypt}}@@
 """: """
-Questions :
+Question :
 
 - un fichier de `{orphan_dir}` appartient à un utilisateur qui n'existe plus : son chemin @@{{orphan:/.+}}@@
-- l'algorithme des empreintes de `/etc/shadow` :
-  @@{{scheme:>MD5 ($1$)>>>md5|SHA-256 ($5$)>>>sha256|SHA-512 ($6$)>>>sha512|yescrypt ($y$)>>>yescrypt|bcrypt ($2b$)>>>bcrypt}}@@
 """,
     """
-**Answers.** `{orphan}`; yescrypt.
+**Answer.** `{orphan}`.
 """: """
-**Réponses.** `{orphan}` ; yescrypt.
+**Réponse.** `{orphan}`.
 """,
     "{u} logs in with the password": "{u} se connecte avec le mot de passe",
     "the maximum age of the password": "l'âge maximal du mot de passe",
@@ -1785,7 +1868,7 @@ Questions :
     "the login refused, the account and its home kept": "la connexion refusée, le compte et son répertoire gardés",
     "the old account deleted with its home": "l'ancien compte supprimé avec son répertoire",
     "a file without owner": "un fichier sans propriétaire",
-    "the hash algorithm": "l'algorithme d'empreinte",
+    "a password hashed with SHA-512": "un mot de passe avec une empreinte SHA-512",
     "Part 3 - sudo": "Partie 3 - sudo",
     "Giving rights with sudo": "Donner des droits avec sudo",
     """
@@ -1793,20 +1876,24 @@ Section @@ref:sudo@@. On `gateway`:
 
 1. the members of the group `{webops}` may run `{cmd}` as root, and nothing else;
 2. `{opslead}` becomes a full administrator, through the group that Debian provides for that;
-3. `{archiver}` (a backup script) may run `{rsync}` as root **without password**, and nothing else.
+3. `{archiver}` (a backup script) may run `{program}` as root **without password**, and nothing else.
 
 Write your rules in files of `/etc/sudoers.d/` with `visudo -f` (in mode 0440), and check everything
-with `visudo -c` and `sudo -l -U user`.
+with `visudo -c` and `sudo -l -U user`. Test a rule with the absolute path of its command,
+`sudo -l -U {m1} {cmd}`: typed without its path, `systemctl` is `/usr/local/bin/systemctl`, the
+stand-in of these machines, which the rule does not allow.
 """: """
 Section @@ref:sudo@@. Sur `gateway` :
 
 1. les membres du groupe `{webops}` peuvent lancer `{cmd}` en root, et rien d'autre ;
 2. `{opslead}` devient administrateur complet, par le groupe que Debian prévoit pour cela ;
-3. `{archiver}` (un script de sauvegarde) peut lancer `{rsync}` en root **sans mot de passe**, et rien
+3. `{archiver}` (un script de sauvegarde) peut lancer `{program}` en root **sans mot de passe**, et rien
    d'autre.
 
 Écrivez vos règles dans des fichiers de `/etc/sudoers.d/` avec `visudo -f` (en mode 0440), et vérifiez le
-tout avec `visudo -c` et `sudo -l -U user`.
+tout avec `visudo -c` et `sudo -l -U user`. Testez une règle avec le chemin absolu de sa commande,
+`sudo -l -U {m1} {cmd}` : tapé sans son chemin, `systemctl` est `/usr/local/bin/systemctl`, le remplaçant
+installé dans ces machines, que la règle n'autorise pas.
 """,
     """
 **Solution.** `visudo -f /etc/sudoers.d/{webops}`:
@@ -1818,7 +1905,7 @@ tout avec `visudo -c` et `sudo -l -U user`.
 `visudo -f /etc/sudoers.d/{archiver}`:
 
 ```
-{archiver} ALL=(root) NOPASSWD: {rsync}
+{archiver} ALL=(root) NOPASSWD: {program}
 ```
 
 then `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (a new file made by `visudo -f` is
@@ -1833,15 +1920,15 @@ then `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (a new file m
 `visudo -f /etc/sudoers.d/{archiver}` :
 
 ```
-{archiver} ALL=(root) NOPASSWD: {rsync}
+{archiver} ALL=(root) NOPASSWD: {program}
 ```
 
 puis `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (un nouveau fichier créé par
 `visudo -f` est en 0640), `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
 """,
-    "the group may restart nginx, and only that": "le groupe peut redémarrer nginx, et seulement cela",
+    "the group may restart its service, and only that": "le groupe peut redémarrer son service, et seulement cela",
     "a full administrator through the group sudo": "un administrateur complet par le groupe sudo",
-    "rsync without password, and only that": "rsync sans mot de passe, et seulement cela",
+    "the backup program without password, and only that": "le programme de sauvegarde sans mot de passe, et seulement cela",
     "rule files in mode 0440, visudo -c without error": "fichiers de règles en mode 0440, visudo -c sans erreur",
     "Part 4 - Ownership and permissions": "Partie 4 - Propriétaires et permissions",
     """
@@ -1854,7 +1941,9 @@ is not in it):
 2. `{deploy}` belongs to `{owner}` and `{finance}`, and may be run by its owner and its group only
    (the owner may also change it), with no right at all for the others;
 3. the private key `{key}` must be readable and writable by root only;
-4. in the web tree `{public}`, every directory must be `rwxr-xr-x` and every file `rw-r--r--`.
+4. in the web tree `{public}`, every directory must be `rwxr-xr-x` and every file `rw-r--r--`;
+5. `{handouts}` holds files handed out by name: whoever knows the name of a file may open it
+   (`{handout}`), but the others must no longer be able to list the directory (`ls {handouts}`).
 
 Check from the point of view of the users: `su - {member} -c 'cat {report}'`.
 """: """
@@ -1869,7 +1958,9 @@ Section @@ref:perms@@. Sur `fileserver` (le groupe `{finance}` contient `{owner}
    groupe seulement (le propriétaire peut aussi le modifier), sans aucun droit pour les autres ;
 3. la clé privée `{key}` doit pouvoir être lue et modifiée par root seulement ;
 4. dans l'arborescence web `{public}`, chaque répertoire doit être `rwxr-xr-x` et chaque fichier
-   `rw-r--r--`.
+   `rw-r--r--` ;
+5. `{handouts}` contient des fichiers donnés par leur nom : quiconque connaît le nom d'un fichier peut
+   l'ouvrir (`{handout}`), mais les autres ne doivent plus pouvoir lister le répertoire (`ls {handouts}`).
 
 Vérifiez du point de vue des utilisateurs : `su - {member} -c 'cat {report}'`.
 """,
@@ -1885,7 +1976,11 @@ chmod 750 {deploy}
 chmod 600 {key}
 find {public} -type d -exec chmod 755 {{}} +
 find {public} -type f -exec chmod 644 {{}} +
+chmod o=x {handouts}
 ```
+
+The others keep `x` on `{handouts}` and lose `r`: they open `{handout}` by its name, and `ls {handouts}`
+answers `Permission denied`.
 """: """
 **Solution.** Sur `fileserver` :
 
@@ -1898,25 +1993,25 @@ chmod 750 {deploy}
 chmod 600 {key}
 find {public} -type d -exec chmod 755 {{}} +
 find {public} -type f -exec chmod 644 {{}} +
+chmod o=x {handouts}
 ```
+
+Les autres gardent `x` sur `{handouts}` et perdent `r` : ils ouvrent `{handout}` par son nom, et
+`ls {handouts}` répond `Permission denied`.
 """,
     """
-Questions:
+Question:
 
 - the octal form of `rwxr-x---`: @@{octal:[0-7]+}@@
-- the right `x` on a directory allows to:
-  @@{xdir:>read the names of its entries>>>list|create and delete entries>>>write|enter it and reach the files inside>>>enter|run the programs it holds>>>run}@@
 """: """
-Questions :
+Question :
 
 - la forme octale de `rwxr-x---` : @@{octal:[0-7]+}@@
-- le droit `x` sur un répertoire permet de :
-  @@{xdir:>lire les noms de ses entrées>>>list|créer et supprimer des entrées>>>write|y entrer et atteindre les fichiers qu'il contient>>>enter|exécuter les programmes qu'il contient>>>run}@@
 """,
     """
-**Answers.** 750; enter it and reach the files inside.
+**Answer.** 750.
 """: """
-**Réponses.** 750 ; y entrer et atteindre les fichiers qu'il contient.
+**Réponse.** 750.
 """,
     "the directory of the reports": "le répertoire des rapports",
     "the reports themselves": "les rapports eux-mêmes",
@@ -1925,7 +2020,7 @@ Questions :
     "the private key": "la clé privée",
     "the web tree: directories 755, files 644": "l'arborescence web : répertoires 755, fichiers 644",
     "a mode in octal": "un mode en octal",
-    "x on a directory": "x sur un répertoire",
+    "a directory the others enter but cannot list": "un répertoire où les autres entrent sans pouvoir le lister",
     "Part 5 - Special bits and umask": "Partie 5 - Bits spéciaux et umask",
     "Special bits and umask": "Bits spéciaux et umask",
     """
@@ -1935,7 +2030,7 @@ Sections @@ref:special@@ and @@ref:umask@@. On `fileserver` (the group `{webdev}
 1. `{shared}` is the shared directory of `{webdev}`: its members, and only them, may work in it, and
    every file created inside must belong to the group `{webdev}` whoever creates it;
 2. in `{dropbox}` everybody may drop files, but nobody may delete or rename the files of others;
-3. the files that `{outsider}` creates must be `rw-r-----` and its directories `rwxr-x---` (a umask),
+3. the files that `{outsider}` creates must be `{file_mode}` and its directories `{dir_mode}` (a umask),
    in every login of `{outsider}`;
 4. an intruder left a **setuid root** program in a directory of programs: find it, and remove its
    setuid bit (keep the file, for the investigation).
@@ -1947,7 +2042,7 @@ Sections @@ref:special@@ et @@ref:umask@@. Sur `fileserver` (le groupe `{webdev}
    chaque fichier créé dedans doit appartenir au groupe `{webdev}`, quel que soit son créateur ;
 2. dans `{dropbox}`, tout le monde peut déposer des fichiers, mais personne ne peut supprimer ni renommer les
    fichiers des autres ;
-3. les fichiers que crée `{outsider}` doivent être en `rw-r-----` et ses répertoires en `rwxr-x---` (un
+3. les fichiers que crée `{outsider}` doivent être en `{file_mode}` et ses répertoires en `{dir_mode}` (un
    umask), dans toutes les connexions de `{outsider}` ;
 4. un intrus a laissé un programme **setuid root** dans un répertoire de programmes : trouvez-le, et retirez
    son bit setuid (gardez le fichier, pour l'enquête).
@@ -1959,7 +2054,7 @@ Sections @@ref:special@@ et @@ref:umask@@. Sur `fileserver` (le groupe `{webdev}
 chgrp {webdev} {shared}
 chmod 2770 {shared}
 chmod 1777 {dropbox}
-echo 'umask 027' >> /home/{outsider}/.profile    # su - {outsider} -c umask: 0027
+echo 'umask {umask}' >> /home/{outsider}/.profile    # su - {outsider} -c umask: 0{umask}
 find / -xdev -perm -4000 -type f 2>/dev/null     # {suid} is not from a package
 chmod u-s {suid}
 ```
@@ -1970,7 +2065,7 @@ chmod u-s {suid}
 chgrp {webdev} {shared}
 chmod 2770 {shared}
 chmod 1777 {dropbox}
-echo 'umask 027' >> /home/{outsider}/.profile    # su - {outsider} -c umask : 0027
+echo 'umask {umask}' >> /home/{outsider}/.profile    # su - {outsider} -c umask : 0{umask}
 find / -xdev -perm -4000 -type f 2>/dev/null     # {suid} ne vient pas d'un paquet
 chmod u-s {suid}
 ```
@@ -2021,12 +2116,12 @@ permissions des autres. `{outsider}` doit toujours rester dehors.
 1. On `fileserver`, once part 6 is done: the files that `{owner}` will create in `{ledger}` later
    must be readable by `{auditor}` too, without anybody running `setfacl` again.
 2. On `gateway`, `{docwriter}` may edit `{motd}` through sudo, with their own editor, and do nothing
-   else as root.
+   else as root: write the rule in the file `/etc/sudoers.d/{docwriter}`.
 """: """
 1. Sur `fileserver`, une fois la partie 6 faite : les fichiers que `{owner}` créera plus tard dans
    `{ledger}` doivent eux aussi pouvoir être lus par `{auditor}`, sans que personne ne relance `setfacl`.
 2. Sur `gateway`, `{docwriter}` peut modifier `{motd}` par sudo, avec son propre éditeur, et ne rien faire
-   d'autre en root.
+   d'autre en root : écrivez la règle dans le fichier `/etc/sudoers.d/{docwriter}`.
 """,
     """
 **Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on

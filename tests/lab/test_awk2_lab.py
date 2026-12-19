@@ -227,7 +227,10 @@ class TestHiddenInputs:
                 counts = [int(x.split()[1]) for x in output.splitlines()[1:-2]]
                 assert counts[0] == (d.fail_limit if i == 1 else d.fail_limit - 1) and status == (i == 1)
                 assert len(set(counts)) == len(counts) and counts == sorted(counts, reverse=True)
-                assert ' Accepted password for ' in text and re.search(r' Accepted publickey for .* ssh2: ', text)
+                if i == 1:
+                    assert ' Accepted password for ' in text and re.search(r' Accepted publickey for .* ssh2: ', text)
+                else:  # no accepted login: a count printed without + 0 is empty
+                    assert ' Accepted ' not in text and output.splitlines()[-2] == 'accepted logins 0'
                 names = re.findall(r'Failed password for invalid user (\S+)', text)
                 assert len(names) > len(set(names)) >= 2 and ' Invalid user ' in text
                 assert output.splitlines()[-1] == f'invalid users {len(set(names))}'
@@ -275,6 +278,11 @@ class TestStates:
         status = lab.report_of(samples[lab.AUTH_LOG], data)[1]
         assert status == 1 and f"check ssh-report /usr/local/bin/ssh-report /root/awk/expected/ssh-report.out no 1 " \
                                f"ssh-report {lab.AUTH_LOG}" in check
+        assert ("check ssh-report-rotated /usr/local/bin/ssh-report /root/awk/expected/ssh-report-rotated.out no 0 "
+                f"ssh-report {lab.AUTH_LOG_OLD}") in check
+        assert h.files(ops, 1, 'bastion')['/root/awk/expected/ssh-report-rotated.out'] == lab.ref_report(
+            samples[lab.AUTH_LOG_OLD], data)
+        assert [e.name for e in lab.check_entries(data, 'bastion')] == ['ssh-report', 'ssh-report-rotated', 'sessions']
 
     def test_solve_states(self, lab, data, tmp_pub_dir):
         ns = h.net_scheme(lab, FILE, data)
@@ -420,8 +428,9 @@ MISTAKES = [
     ('over', lambda s: s.replace('$5 + 0 >= limit', '$5 >= limit'), {1, 2}),
     ('over', lambda s: s.replace('    sub(/.*\\//, "", server)\n', ''), {1, 2}),
     ('ldif', lambda s: s.replace('/^uid: /', '/^uid/'), {1, 2}),
-    ('ssh-report', lambda s: s.replace('(password|publickey)', 'publickey'), {1, 2}),
+    ('ssh-report', lambda s: s.replace('(password|publickey)', 'publickey'), {1}),  # the second log: no login
     ('ssh-report', lambda s: s.replace('invalid[$(NF - 5)] = 1', 'invalid[n_invalid++] = 1'), {1, 2}),
+    ('ssh-report', lambda s: s.replace('accepted + 0', 'accepted'), {2}),
     ('assets', lambda s: s.replace('BEGIN { FPAT = "([^,]*)|(\\"[^\\"]*\\")" }', 'BEGIN { FS = "," }'), {1, 2}),
     ('sessions', lambda s: s.replace('$3 == "disconnect" && ($4 in since)', '$3 == "disconnect"'), {1, 2}),
 ]
@@ -489,13 +498,27 @@ class TestSamples:
             uses = [int(x.split()[4][:-1]) for t in lab.sample_df(d).values() for x in t.splitlines()[1:]]
             assert {lab.SAMPLE_LIMIT, 9, 100} <= set(uses)
 
+    def test_auth_samples_hold_both_cases(self, lab):
+        # awk-check runs ssh-report on both: a status 1 with accepted logins, a status 0 without any
+        for seed in SEEDS:
+            d = draw(lab, seed)
+            samples = lab.samples(d)
+            output, status = lab.report_of(samples[lab.AUTH_LOG], d)
+            assert status == 1 and ' Accepted password for ' in samples[lab.AUTH_LOG]
+            assert re.search(r' Accepted publickey for .* ssh2: ', samples[lab.AUTH_LOG])
+            output, status = lab.report_of(samples[lab.AUTH_LOG_OLD], d)
+            assert status == 0 and output.splitlines()[-2] == 'accepted logins 0'
+            assert ' Accepted ' not in samples[lab.AUTH_LOG_OLD] and 'invalid users 0' not in output
+
 
 class TestReplay:
-    """Live captures of live_review.py (x27, 2026-12-15, sysreseval/base13:1.38 under the Podman engine; the same
-    results on x28 with Kathara on Docker): tests/mock_data/awk2/<kind>.json. variants.json: programs written another
-    way (index() for the month, sub() for the INI, match() for SRC=, split() of a record, PROCINFO and a function in
+    """Live captures of live_review.py (x08, 2026-12-19, sysreseval/base13:1.38 under the Podman engine, recorded
+    again when the second hidden auth.log lost its accepted logins; those of 2026-12-15 on x27 / x28 gave the same
+    verdicts with Kathara too): tests/mock_data/awk2/<kind>.json. variants.json: programs written another way
+    (index() for the month, sub() for the INI, match() for SRC=, split() of a record, PROCINFO and a function in
     ssh-report, FPAT with "[^"]+"), mask.awk with sub() for one key, over.awk comparing strings, ssh-report without
-    its execute bit, sessions.awk without the (user in since) test."""
+    its execute bit and printing the accepted logins without + 0 (the report of the second log and its status
+    lost), sessions.awk without the (user in since) test."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
@@ -514,8 +537,8 @@ class TestReplay:
     def test_variants(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'variants')
         assert {e.title: e.grade for e in grade.get_grade_list() if e.grade != e.max_grade} == {
-            'mask': 0, 'over': 0, 'run_by_name': 0, 'sessions': 0}
-        assert h.totals(grade) == (24, TOTAL, 2) and tuple(captured['total']) == (24, 2)
+            'mask': 0, 'over': 0, 'report': 3, 'exit_status': 1, 'run_by_name': 0, 'sessions': 0}
+        assert h.totals(grade) == (20, TOTAL, 2) and tuple(captured['total']) == (20, 2)
 
     def test_the_status_of_the_report(self, lab, tmp_pub_dir):
         # the report of the first log printed right but with the status 0: only that status is lost

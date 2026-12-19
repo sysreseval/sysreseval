@@ -15,8 +15,9 @@ machine holding the data of one part where it would live on a real server:
   ``sshd.sed``, ``hosts.sed``, ``sites.sed``; bonus ``slug.sed``, ``title-case.sed``.
 
 The scripts go in ``/root/sed`` of their machine. ``sed-check`` (``/usr/local/bin``, written by ``initial``)
-runs them on the data of the machine (the scripts of part 3 on copies) and compares their output with the
-expected one, written in ``/root/sed/expected``.
+runs them on the data of the machine (the scripts of part 3 on copies, ``sshd.sed`` and ``hosts.sed`` twice in a
+row as the grader does) and compares their output with the expected one, written in ``/root/sed/expected``;
+the data hold the cases of the questions, so that it shows the classic mistakes.
 
 Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
 inputs** of the same formats (two per script, drawn from ``Data.seed``, with the edge cases each question
@@ -150,8 +151,8 @@ def _card(rnd, sep: str) -> str:
 
 
 def auth_text(rnd, count: int) -> str:
-    """An application log with secrets: password=VALUE (two on a line, an empty value, a value with & and =),
-    keys that only end with password (mypassword=, old_password=), card numbers in groups of four separated
+    """An application log with secrets: password=VALUE (two on a line, an empty value, a value with & and =, a
+    value followed by a tab), keys that only end with password (mypassword=, old_password=), card numbers in groups of four separated
     by dashes or by spaces (two on a line), and numbers that are no card number (mixed separators, a group of
     five digits)."""
     t = datetime(2026, 1, 1) + timedelta(days=rnd.randint(0, 330))
@@ -177,6 +178,7 @@ def auth_text(rnd, count: int) -> str:
         f"{rnd.randint(1000, 9999)} kept",
         f"{stamp()} ticket {rnd.randint(10000, 99999)}-{_card(rnd, '-')[5:]} kept",
         f"{stamp()} api key reset password=a&b={rnd.randint(1, 9)}x",
+        f"{stamp()} login user={rnd.choice(NAMES)} password={_secret(rnd)}\tfrom 203.0.113.{rnd.randint(2, 254)}",
     ]
     for line in specials:
         lines.insert(rnd.randint(0, len(lines)), line)
@@ -374,26 +376,31 @@ SSHD_COMMENTED = ("#AddressFamily any", "#ListenAddress 0.0.0.0", "#SyslogFacili
 
 
 def sshd_text(rnd, d, variant: int) -> str:
-    """An sshd_config. Variant 1: the Debian defaults, commented (#Port 22, #PermitRootLogin
-    prohibit-password, #PasswordAuthentication yes), an active permitrootlogin in lower case, then a Match block
-    that sets PasswordAuthentication yes. Variant 2: Port 22 active after its commented default, "# Port"
-    with a blank after #, PasswordAuthentication yes active, two Match blocks, a commented #Match line."""
+    """An sshd_config, the commented example #Match User anoncvs before its Match blocks. Variant 1: the Debian
+    defaults, commented (#Port 22, #PermitRootLogin prohibit-password, #PasswordAuthentication yes), an active
+    permitrootlogin in lower case, then one block written "match" in lower case that sets PasswordAuthentication
+    yes. Variant 2: Port 22 active after its commented default, "# PermitRootLogin" with a blank after #, a
+    PermitRootLogin indented by a tab, PasswordAuthentication yes active, a PermitRootLogin line after the
+    #Match comment (a range from an unanchored /Match/ leaves it), two Match blocks. Variant 3 (the sample of
+    sed-check): the settings of both, the line after #Match, the first block in lower case, two blocks."""
     lines = list(SSHD_HEAD)
     body = list(SSHD_COMMENTED)
+    lower = f"permitrootlogin {rnd.choice(('yes', 'without-password'))}"
     if variant == 1:
-        settings = ["#Port 22", "#PermitRootLogin prohibit-password", "#PasswordAuthentication yes",
-                    f"permitrootlogin {rnd.choice(('yes', 'without-password'))}"]
+        settings = ["#Port 22", "#PermitRootLogin prohibit-password", "#PasswordAuthentication yes", lower]
     else:
         settings = ["#Port 22", "Port 22", "# PermitRootLogin yes", "\tPermitRootLogin yes",
-                    "PasswordAuthentication yes", "#PasswordAuthentication no"]
+                    "PasswordAuthentication yes", "#PasswordAuthentication no"] + ([lower] if variant == 3 else [])
     positions = sorted(rnd.sample(range(len(body)), len(settings)))
     for offset, (pos, line) in enumerate(zip(positions, settings)):
         body.insert(pos + offset, line)
     lines += body + ["", "# Example of overriding settings on a per-user basis", "#Match User anoncvs",
                      "#\tX11Forwarding no", ""]
-    lines += [f"Match User {rnd.choice(NAMES)}", "\tPasswordAuthentication yes", "\tPermitRootLogin yes",
-              f"\tForceCommand /usr/local/bin/{rnd.choice(WORDS)}"]
-    if variant == 2:
+    if variant != 1:
+        lines += [f"PermitRootLogin {rnd.choice(('yes', 'prohibit-password'))}"]
+    lines += [f"{'Match' if variant == 2 else 'match'} User {rnd.choice(NAMES)}", "\tPasswordAuthentication yes",
+              "\tPermitRootLogin yes", f"\tForceCommand /usr/local/bin/{rnd.choice(WORDS)}"]
+    if variant != 1:
         lines += ["Match Address 198.51.100.0/24", "    PasswordAuthentication yes", "    Port 22"]
     return "\n".join(lines) + "\n"
 
@@ -422,7 +429,8 @@ def ref_sshd(text: str, d) -> str:
 
 def hosts_text(rnd, d, variant: int) -> str:
     """A hosts file. The host H is the name of the last line (variant 1: a d run before the $a would lose the new
-    entry) or an alias in the middle (variant 2); a comment names it; names that start with it (H0, H-old); an
+    entry) or an alias in the middle (variant 2, also the sample of sed-check: run twice, a d before the $a
+    deletes the line the first run appended); a comment names it; names that start with it (H0, H-old); an
     entry with an inline comment that names it."""
     h = d.host
     lines = ["127.0.0.1\tlocalhost", "::1\tlocalhost ip6-localhost ip6-loopback", "",
@@ -500,11 +508,13 @@ TITLE_WORDS = ("the", "of", "a", "and", "new", "backup", "server", "network", "g
 
 
 def titles_text(rnd, count: int) -> str:
-    """Titles: words in any case, an apostrophe and a dash inside words, numbers, punctuation at the start
-    and at the end, runs of blanks."""
+    """Titles: words in any case (the third title has one with capitals: a range [a-z] misses them), an
+    apostrophe and a dash inside words, numbers, punctuation at the start and at the end, runs of blanks."""
     lines = []
     for n in range(count):
         words = [rnd.choice(TITLE_WORDS) for _ in range(rnd.randint(3, 6))]
+        if n == 2:
+            words[rnd.randrange(len(words))] = rnd.choice(("SED", "DNS", "Awk"))
         if n % 2:
             words.insert(rnd.randint(0, len(words)), str(rnd.randint(1, 2030)))
         text = rnd.choice((" ", "  ", ", ", ": ", " - ")).join(words)
@@ -684,13 +694,15 @@ def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCas
 
 
 def check_command(program: Program) -> str:
-    """What sed-check runs: the script on the sample of the machine; for part 3, on a copy of it."""
+    """What sed-check runs: the script on the sample of the machine; for part 3, on a copy of it, sshd.sed and
+    hosts.sed twice in a row (as the evaluation runs them on their second input)."""
     if program.name == "sites":
         return (f"sh -c 'd=$(mktemp -d) && cp {program.sample}/*.conf \"$d\" && "
                 f"sed {program.options}-f {program.path} \"$d\"/*.conf && "
                 f"for f in \"$d\"/*; do echo \"== ${{f##*/}}\"; cat \"$f\"; done; s=$?; rm -rf \"$d\"; exit $s'")
     if program.in_place:
-        return (f"sh -c 't=$(mktemp) && cp {program.sample} \"$t\" && sed {program.options}-f {program.path} \"$t\" "
+        edit = f"sed {program.options}-f {program.path} \"$t\""
+        return (f"sh -c 't=$(mktemp) && cp {program.sample} \"$t\" && {edit} && {edit} "
                 f"&& cat \"$t\"; s=$?; rm -f \"$t\"; exit $s'")
     return program.command(program.sample)
 
@@ -704,7 +716,9 @@ def check_entries(machine: str) -> List[CheckEntry]:
 # the samples of the machines
 
 def samples(d) -> Dict[str, str]:
-    """The data files written by initial (the sites: one file each)."""
+    """The data files written by initial (the sites: one file each). Each holds the cases the evaluation uses
+    for its scripts (sshd_config: the cases of both hidden inputs; hosts: those of the second one, which
+    sed-check runs twice too), so that sed-check shows the classic mistakes."""
     files = {
         BILLING_LOG: billing_text(_rnd(d, "sample:billing"), 12),
         AUTH_LOG: auth_text(_rnd(d, "sample:auth"), 12),
@@ -712,8 +726,8 @@ def samples(d) -> Dict[str, str]:
         INDEX: index_text(_rnd(d, "sample:index"), d, 10),
         SETTINGS: settings_text(_rnd(d, "sample:settings"), 9),
         ACCESS_LOG: access_text(_rnd(d, "sample:access"), 20),
-        SSHD_CONFIG: sshd_text(_rnd(d, "sample:sshd"), d, 1),
-        CONFIG_HOSTS: hosts_text(_rnd(d, "sample:hosts"), d, 1),
+        SSHD_CONFIG: sshd_text(_rnd(d, "sample:sshd"), d, 3),
+        CONFIG_HOSTS: hosts_text(_rnd(d, "sample:hosts"), d, 2),
         TITLES: titles_text(_rnd(d, "sample:titles"), 9),
     }
     files.update(sites_files(_rnd(d, "sample:sites"), SITES_DIR, 4))
@@ -887,7 +901,7 @@ or `webxexample` matches too.
 ```
 sed -E 's/^([a-z]+):/\\U\\1\\E:/' <<< 'warning: disk'   # WARNING: disk
 sed -E 's/.*/\\L&/' <<< 'MiXeD'                        # mixed
-sed -E 's/[a-z]+/\\L\\u&/g' <<< 'hELLO wORLD'          # Hello World
+sed -E 's/[[:alpha:]]+/\\L\\u&/g' <<< 'hELLO wORLD'    # Hello World
 ```
 
 The order matters: `\\L\\u&` puts the whole match in lower case, then the first character in upper case;
@@ -972,7 +986,7 @@ name only starts with it (`NAME2`). Some files are read up to a point only: the 
 `sshd_config` after a `Match` line belong to that `Match` block, and a change meant for every
 connection must stop before it.
 """)
-            + info_subtitle(tr("Portability"), tag="portability")
+            + info_subtitle(tr("Portability (going further)"), tag="portability")
             + tr("""
 
 - `-E` is POSIX since 2024 and known by every current sed (older GNU seds documented only `-r`, which
@@ -1011,7 +1025,7 @@ connection must stop before it.
 | print only the changed lines | `sed -n 's/a/b/p'` |
 | edit in place, with a backup | `sed -i`, `sed -i.bak` |
 | set a setting, commented or not | `s/^[#[:space:]]*NAME[[:space:]].*/NAME value/` |
-| a line exactly once at the end | `$a\\ LINE` then `/^LINE$/d` |
+| a line exactly once at the end | `$a\\LINE` then `/^LINE$/d` |
 """)
         )
 
@@ -1128,8 +1142,9 @@ part:
 
 Each question gives the command line that runs the script (`sed -f`, `sed -E -f`, `sed -i -f`...), what it
 must print or do and the cases it must handle. On each machine, `sed-check` runs your scripts on the data
-of the machine (the scripts of part 3 on a copy: the files of `/srv/config` do not change) and compares
-what they print with the expected output (in `/root/sed/expected`); `sed-check mask` checks one script.
+of the machine (the scripts of part 3 on a copy: the files of `/srv/config` do not change; `sshd.sed` and
+`hosts.sed` twice in a row, as the evaluation does) and compares what they print with the expected output
+(in `/root/sed/expected`); `sed-check mask` checks one script.
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
 written for the evaluation and removed afterwards, which contain the cases the question names. The
@@ -1168,8 +1183,8 @@ Sections @@ref:subst@@ and @@ref:regex@@ of the Informations tab. On `app`, writ
 """)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `app`: two billing logs (`iso-dates`), two authentication logs
-(`mask`), two CSV exports (`nth`: the field {field} empty in one record, the fields before it empty in
-another).
+(`mask`: a tab after a password value), two CSV exports (`nth`: the field {field} empty in one record, the
+fields before it empty in another).
 """).format(field=d.field)),
         )
         self.question_dummy(
@@ -1214,7 +1229,7 @@ Command: `sed -E -f /root/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app
    (`4970-1234 5678-9012`) or which is glued to more digits is no card number.
 
 The files of the evaluation have two passwords on a line, an empty value, a value holding `&` and `=`,
-two card numbers on a line, and numbers that are no card number.
+a value followed by a tab, two card numbers on a line, and numbers that are no card number.
 """)
             + instructor(tr("""
 **Solution.** Two substitutions with `g`. The `\\b` before `password` keeps `mypassword` and
@@ -1301,8 +1316,8 @@ lines `name = value` (the name: lower case letters, digits and `_`, starting wit
 Print each setting as a variable of the shell: the name in **capitals**, `=`, the value between double
 quotes (`db_host = db1.example.net` becomes `DB_HOST="db1.example.net"`). The value is everything after
 the `=` and the blanks that follow it, kept as it is: it may hold spaces and `=` signs
-(`api_query = https://api.example.net/v1?key=1&mode=full`). The comments and the empty lines are not
-printed.
+(`api_query = https://api.example.net/v1?key=1&mode=full`). The comments, the empty lines and the lines
+of blanks are not printed.
 """)
             + instructor(tr("""
 **Solution.** The comments and empty lines deleted first; then two groups, the first one made of the
@@ -1355,8 +1370,9 @@ evaluation then prints the file. Try them on copies (`sed-check` does): `cp /srv
 sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
 """)
             + instructor(tr("""
-**For the instructor.** The hidden inputs of `gateway`: two sshd_config (the Debian defaults, then a file
-with active settings and two Match blocks, edited twice), two hosts files (the host on the last line, then
+**For the instructor.** The hidden inputs of `gateway`: two sshd_config (the Debian defaults with a first
+`match` line in lower case, then a file with active settings, a setting after the `#Match` comment and two
+Match blocks, edited twice), two hosts files (the host on the last line, then
 as an alias, edited twice), two directories of site files (three and four files).
 """)),
         )
@@ -1379,8 +1395,8 @@ A line "sets" a keyword when it is the keyword followed by a blank and a value, 
 and blanks before the keyword: `#Port 22`, `# PermitRootLogin yes`) or indented. The keywords of
 sshd may be written in any case (`permitrootlogin yes`); other keywords that hold these words
 (`#GatewayPorts no`, `#PermitEmptyPasswords no`) stay. The lines from the first `Match` on do not
-change (a `#Match` comment is no `Match` line). Run twice, the script changes nothing more: the evaluation
-runs it twice in a row on its second file.
+change (a `#Match` comment is no `Match` line, even when settings follow it). Run twice, the script
+changes nothing more: the evaluation runs it twice in a row on its second file.
 """).format(port=d.ssh_port)
             + instructor(tr("""
 **Solution.** A block for every line out of the range from the first `Match` to the end; in it, one
@@ -1685,7 +1701,7 @@ nom d'hôte doivent être échappés (`web\\.example`), sinon `webxexample` corr
 ```
 sed -E 's/^([a-z]+):/\\U\\1\\E:/' <<< 'warning: disk'   # WARNING: disk
 sed -E 's/.*/\\L&/' <<< 'MiXeD'                        # mixed
-sed -E 's/[a-z]+/\\L\\u&/g' <<< 'hELLO wORLD'          # Hello World
+sed -E 's/[[:alpha:]]+/\\L\\u&/g' <<< 'hELLO wORLD'    # Hello World
 ```
 
 The order matters: `\\L\\u&` puts the whole match in lower case, then the first character in upper case;
@@ -1706,7 +1722,7 @@ replacement. These sequences are GNU only: `sed --posix` writes a plain `U`.
 ```
 sed -E 's/^([a-z]+):/\\U\\1\\E:/' <<< 'warning: disk'   # WARNING: disk
 sed -E 's/.*/\\L&/' <<< 'MiXeD'                        # mixed
-sed -E 's/[a-z]+/\\L\\u&/g' <<< 'hELLO wORLD'          # Hello World
+sed -E 's/[[:alpha:]]+/\\L\\u&/g' <<< 'hELLO wORLD'    # Hello World
 ```
 
 L'ordre compte : `\\L\\u&` met toute la correspondance en minuscules, puis le premier caractère en majuscule ;
@@ -1865,7 +1881,7 @@ commencer par lui (`NOM2`). Certains fichiers ne sont lus que jusqu'à un certai
 `sshd_config` placés après une ligne `Match` appartiennent à ce bloc `Match`, et une modification destinée à
 toutes les connexions doit s'arrêter avant.
 """,
-    "Portability": "Portabilité",
+    "Portability (going further)": "Portabilité (pour aller plus loin)",
     """
 
 - `-E` is POSIX since 2024 and known by every current sed (older GNU seds documented only `-r`, which
@@ -1926,7 +1942,7 @@ toutes les connexions doit s'arrêter avant.
 | print only the changed lines | `sed -n 's/a/b/p'` |
 | edit in place, with a backup | `sed -i`, `sed -i.bak` |
 | set a setting, commented or not | `s/^[#[:space:]]*NAME[[:space:]].*/NAME value/` |
-| a line exactly once at the end | `$a\\ LINE` then `/^LINE$/d` |
+| a line exactly once at the end | `$a\\LINE` then `/^LINE$/d` |
 """: """
 
 | but | sed |
@@ -1940,7 +1956,7 @@ toutes les connexions doit s'arrêter avant.
 | n'afficher que les lignes modifiées | `sed -n 's/a/b/p'` |
 | modifier sur place, avec une sauvegarde | `sed -i`, `sed -i.bak` |
 | fixer un paramètre, commenté ou non | `s/^[#[:space:]]*NOM[[:space:]].*/NOM valeur/` |
-| une ligne exactement une fois à la fin | `$a\\ LIGNE` puis `/^LIGNE$/d` |
+| une ligne exactement une fois à la fin | `$a\\LIGNE` puis `/^LIGNE$/d` |
 """,
     "Part 1: solution (the three scripts of app).": "Partie 1 : solution (les trois scripts sur app).",
     "Part 2: solution (the three scripts of web).": "Partie 2 : solution (les trois scripts sur web).",
@@ -1961,8 +1977,9 @@ part:
 
 Each question gives the command line that runs the script (`sed -f`, `sed -E -f`, `sed -i -f`...), what it
 must print or do and the cases it must handle. On each machine, `sed-check` runs your scripts on the data
-of the machine (the scripts of part 3 on a copy: the files of `/srv/config` do not change) and compares
-what they print with the expected output (in `/root/sed/expected`); `sed-check mask` checks one script.
+of the machine (the scripts of part 3 on a copy: the files of `/srv/config` do not change; `sshd.sed` and
+`hosts.sed` twice in a row, as the evaluation does) and compares what they print with the expected output
+(in `/root/sed/expected`); `sed-check mask` checks one script.
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
 written for the evaluation and removed afterwards, which contain the cases the question names. The
@@ -1986,8 +2003,8 @@ vous travaillez en **root**. Dans chaque partie, vous écrivez des **scripts sed
 Chaque question donne la ligne de commande qui lance le script (`sed -f`, `sed -E -f`, `sed -i -f`...), ce
 qu'il doit afficher ou faire et les cas qu'il doit traiter. Sur chaque machine, `sed-check` lance vos scripts
 sur les données de la machine (les scripts de la partie 3 sur une copie : les fichiers de `/srv/config` ne
-changent pas) et compare ce qu'ils affichent avec la sortie attendue (dans `/root/sed/expected`) ;
-`sed-check mask` vérifie un seul script.
+changent pas ; `sshd.sed` et `hosts.sed` deux fois de suite, comme le fait l'évaluation) et compare ce qu'ils
+affichent avec la sortie attendue (dans `/root/sed/expected`) ; `sed-check mask` vérifie un seul script.
 
 L'évaluation n'utilise pas ces données : elle lance chaque script sur **deux autres fichiers du même format**,
 écrits pour l'évaluation et supprimés ensuite, qui contiennent les cas que cite la question. La sortie est
@@ -2030,12 +2047,13 @@ ci-dessous dans `/root/sed`, puis vérifiez-les avec `sed-check`.
 """,
     """
 **For the instructor.** The hidden inputs of `app`: two billing logs (`iso-dates`), two authentication logs
-(`mask`), two CSV exports (`nth`: the field {field} empty in one record, the fields before it empty in
-another).
+(`mask`: a tab after a password value), two CSV exports (`nth`: the field {field} empty in one record, the
+fields before it empty in another).
 """: """
 **Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `app` : deux journaux de facturation
-(`iso-dates`), deux journaux d'authentification (`mask`), deux exports CSV (`nth` : le champ {field} vide dans
-un enregistrement, les champs qui le précèdent vides dans un autre).
+(`iso-dates`), deux journaux d'authentification (`mask` : une tabulation après une valeur de mot de passe),
+deux exports CSV (`nth` : le champ {field} vide dans un enregistrement, les champs qui le précèdent vides dans
+un autre).
 """,
     "iso-dates.sed: dates in the ISO 8601 form": "iso-dates.sed : des dates sous la forme ISO 8601",
     """
@@ -2093,7 +2111,7 @@ Command: `sed -E -f /root/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app
    (`4970-1234 5678-9012`) or which is glued to more digits is no card number.
 
 The files of the evaluation have two passwords on a line, an empty value, a value holding `&` and `=`,
-two card numbers on a line, and numbers that are no card number.
+a value followed by a tab, two card numbers on a line, and numbers that are no card number.
 """: """
 Commande : `sed -E -f /root/sed/mask.sed FICHIER`, `FICHIER` étant un journal comme `/var/log/app/auth.log`.
 
@@ -2108,7 +2126,8 @@ Commande : `sed -E -f /root/sed/mask.sed FICHIER`, `FICHIER` étant un journal c
    carte.
 
 Les fichiers de l'évaluation contiennent deux mots de passe sur une ligne, une valeur vide, une valeur qui
-contient `&` et `=`, deux numéros de carte sur une ligne, et des nombres qui ne sont pas des numéros de carte.
+contient `&` et `=`, une valeur suivie d'une tabulation, deux numéros de carte sur une ligne, et des nombres qui
+ne sont pas des numéros de carte.
 """,
     """
 **Solution.** Two substitutions with `g`. The `\\b` before `password` keeps `mypassword` and
@@ -2219,8 +2238,8 @@ lines `name = value` (the name: lower case letters, digits and `_`, starting wit
 Print each setting as a variable of the shell: the name in **capitals**, `=`, the value between double
 quotes (`db_host = db1.example.net` becomes `DB_HOST="db1.example.net"`). The value is everything after
 the `=` and the blanks that follow it, kept as it is: it may hold spaces and `=` signs
-(`api_query = https://api.example.net/v1?key=1&mode=full`). The comments and the empty lines are not
-printed.
+(`api_query = https://api.example.net/v1?key=1&mode=full`). The comments, the empty lines and the lines
+of blanks are not printed.
 """: """
 Commande : `sed -E -f /root/sed/env.sed FICHIER`, `FICHIER` étant une configuration comme
 `/etc/app/settings.conf` : des lignes `nom = valeur` (le nom : lettres minuscules, chiffres et `_`, en
@@ -2230,8 +2249,8 @@ ou `;`, des lignes vides et des lignes de blancs.
 Affichez chaque paramètre comme une variable du shell : le nom en **majuscules**, `=`, la valeur entre guillemets
 doubles (`db_host = db1.example.net` devient `DB_HOST="db1.example.net"`). La valeur est tout ce qui suit le
 `=` et les blancs qui le suivent, gardé tel quel : elle peut contenir des espaces et des signes `=`
-(`api_query = https://api.example.net/v1?key=1&mode=full`). Les commentaires et les lignes vides ne sont pas
-affichés.
+(`api_query = https://api.example.net/v1?key=1&mode=full`). Les commentaires, les lignes vides et les lignes
+de blancs ne sont pas affichés.
 """,
     """
 **Solution.** The comments and empty lines deleted first; then two groups, the first one made of the
@@ -2302,12 +2321,14 @@ déploie sur les autres machines. Écrivez les trois scripts ci-dessous dans `/r
 `sed-check`) : `cp /srv/config/hosts /tmp/h; sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
 """,
     """
-**For the instructor.** The hidden inputs of `gateway`: two sshd_config (the Debian defaults, then a file
-with active settings and two Match blocks, edited twice), two hosts files (the host on the last line, then
+**For the instructor.** The hidden inputs of `gateway`: two sshd_config (the Debian defaults with a first
+`match` line in lower case, then a file with active settings, a setting after the `#Match` comment and two
+Match blocks, edited twice), two hosts files (the host on the last line, then
 as an alias, edited twice), two directories of site files (three and four files).
 """: """
 **Pour l'enseignant.** Les fichiers cachés de l'évaluation sur `gateway` : deux sshd_config (les valeurs par
-défaut de Debian, puis un fichier avec des paramètres actifs et deux blocs Match, modifié deux fois), deux
+défaut de Debian avec une première ligne `match` en minuscules, puis un fichier avec des paramètres actifs, un
+paramètre après le commentaire `#Match` et deux blocs Match, modifié deux fois), deux
 fichiers hosts (l'hôte sur la dernière ligne, puis comme alias, modifié deux fois), deux répertoires de
 fichiers de sites (de trois et de quatre fichiers).
 """,
@@ -2327,8 +2348,8 @@ A line "sets" a keyword when it is the keyword followed by a blank and a value, 
 and blanks before the keyword: `#Port 22`, `# PermitRootLogin yes`) or indented. The keywords of
 sshd may be written in any case (`permitrootlogin yes`); other keywords that hold these words
 (`#GatewayPorts no`, `#PermitEmptyPasswords no`) stay. The lines from the first `Match` on do not
-change (a `#Match` comment is no `Match` line). Run twice, the script changes nothing more: the evaluation
-runs it twice in a row on its second file.
+change (a `#Match` comment is no `Match` line, even when settings follow it). Run twice, the script
+changes nothing more: the evaluation runs it twice in a row on its second file.
 """: """
 Commande : `sed -i -f /root/sed/sshd.sed FICHIER`, `FICHIER` étant une configuration du serveur SSH comme
 `/srv/config/sshd_config`.
@@ -2345,8 +2366,9 @@ Une ligne « fixe » un mot-clé quand elle est faite de ce mot-clé suivi d'un 
 éventuellement commentée (`#` et des blancs avant le mot-clé : `#Port 22`, `# PermitRootLogin yes`) ou
 indentée. Les mots-clés de sshd peuvent s'écrire dans n'importe quelle casse (`permitrootlogin yes`) ; les
 autres mots-clés qui contiennent ces mots (`#GatewayPorts no`, `#PermitEmptyPasswords no`) restent. Les lignes
-à partir du premier `Match` ne changent pas (un commentaire `#Match` n'est pas une ligne `Match`). Lancé deux
-fois, le script ne change plus rien : l'évaluation le lance deux fois de suite sur son deuxième fichier.
+à partir du premier `Match` ne changent pas (un commentaire `#Match` n'est pas une ligne `Match`, même quand
+des paramètres le suivent). Lancé deux fois, le script ne change plus rien : l'évaluation le lance deux fois de
+suite sur son deuxième fichier.
 """,
     """
 **Solution.** A block for every line out of the range from the first `Match` to the end; in it, one

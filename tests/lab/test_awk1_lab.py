@@ -177,14 +177,17 @@ class TestHiddenInputs:
             rows1 = list(lab._readings(lab.hidden_readings(d, 1)))
             celsius = [c for _, _, c, _ in rows1]
             assert {f'{d.hot}.0', '9.5', '4.0'} <= set(celsius)
-            assert any(float(c) > d.hot for c in celsius) and any(float(c) < 0 for c in celsius)
+            assert any(float(c) > d.hot for c in celsius)
+            assert all(float(c) > 0 for c in celsius)          # a minimum started at 0 is wrong here
             humidity = [int(h_) for _, _, _, h_ in rows1]
-            assert d.dry in humidity and any(x < d.dry for x in humidity)
+            assert d.dry in humidity and any(10 <= x < d.dry for x in humidity)
             rows2 = list(lab._readings(lab.hidden_readings(d, 2)))
-            assert all(float(c) < 0 for _, _, c, _ in rows2)
+            assert all(float(c) < 0 for _, _, c, _ in rows2)   # a maximum started at 0 is wrong here
             assert any(int(h_) < d.dry for _, _, _, h_ in rows2) and any(int(h_) == d.dry for *_, h_ in rows2)
             for rows in (rows1, rows2):
                 assert all(c != '-0.0' and len(s) <= 10 for _, s, c, _ in rows)
+                # a humidity of one digit, an alert by its humidity alone: a string comparison with DRY misses it
+                assert any(int(h_) < 10 and float(c) <= d.hot for _, _, c, h_ in rows)
 
     def test_access(self, lab):
         for seed in SEEDS:
@@ -197,10 +200,42 @@ class TestHiddenInputs:
                 assert paths[0][1] > paths[1][1]
                 clients = sorted(Counter(f[0] for f in fields).values(), reverse=True)
                 assert len(set(clients[:d.top_n + 1])) == d.top_n + 1
+                assert clients[0] >= 10 and clients[d.top_n - 1] <= 9   # sort -r puts the first one last
                 hours = {f[3][13:15] for f in fields}
                 assert not hours & {'03', '04'}
                 assert len({f[3][1:12] for f in fields}) == (2 if i == 1 else 3)
                 assert len(text) < 14000 and len(fields) <= 70
+
+
+class TestSamples:
+    """The data of the machines (what awk-check runs the programs on) hold the cases the questions name, so that
+    awk-check shows the classic mistakes."""
+
+    def test_readings(self, lab):
+        for seed in SEEDS:
+            d = draw(lab, seed)
+            rows = list(lab._readings(lab.sample_readings(d)))
+            assert all(float(c) > 0 for _, _, c, _ in rows)                       # a minimum started at 0
+            assert any(c == f'{d.hot}.0' and int(h_) > d.dry for _, _, c, h_ in rows)
+            assert any(c == '9.5' for _, _, c, _ in rows) and any(c == '4.0' for _, _, c, _ in rows)
+            assert any(int(h_) == d.dry and float(c) <= d.hot for _, _, c, h_ in rows)
+            assert any(int(h_) < 10 and float(c) <= d.hot for _, _, c, h_ in rows)
+            assert all(float(c) < 0 for _, _, c, _ in lab._readings(lab.sample_freezer(d)))  # a maximum at 0
+
+    def test_access(self, lab):
+        for seed in SEEDS:
+            d = draw(lab, seed)
+            clients = sorted(Counter(line.split()[0] for line in lab.sample_access(d).splitlines()).values(),
+                             reverse=True)
+            assert len(set(clients[:d.top_n + 1])) == d.top_n + 1
+            assert clients[0] >= 100 and clients[d.top_n - 1] <= 99
+
+    def test_server_accounts(self, lab, data, tmp_pub_dir):
+        # UID 999 and 1000, 65534, /bin/false and /bin/sync are those of the image (base13 1.38)
+        server1 = h.commands(h.state_ops(h.net_scheme(lab, FILE, data), 'initial'), 1, 'server')
+        uids = {uid for _, uid, _ in lab.server_accounts(data)}
+        assert {60000, 60001} <= uids and '' in {shell for *_, shell in lab.server_accounts(data)}
+        assert any(c.startswith('useradd -r ') and ' -s /sbin/nologin ' in c for c in server1)
 
 
 class TestStates:
@@ -221,7 +256,7 @@ class TestStates:
             f"useradd -m -u {uid} -s {shell or '/bin/sh'} {login}" for login, uid, shell in accounts]
         assert [c for c in server1 if c.startswith('usermod')] == [
             f"usermod -s '' {login}" for login, _, shell in accounts if not shell]
-        assert 'useradd -r -M -s /usr/sbin/nologin scanner' in server1
+        assert 'useradd -r -M -s /sbin/nologin scanner' in server1
         assert h.commands(ops, 2, 'server') == ['cat /etc/passwd']
         assert set(h.files(ops, 3, 'server')) == {'/root/awk/expected/humans.out', '/root/awk/expected/logins.out'}
         samples = lab.samples(data)
@@ -231,6 +266,10 @@ class TestStates:
             if p.sample != lab.PASSWD:
                 assert files[p.sample] == samples[p.sample]
                 assert files[f'/root/awk/expected/{p.name}.out'] == p.reference(samples[p.sample], data)
+        sensors = h.files(ops, 1, 'sensors')
+        assert sensors[lab.FREEZER] == samples[lab.FREEZER]
+        assert sensors['/root/awk/expected/stats-freezer.out'] == lab.ref_stats(samples[lab.FREEZER])
+        assert sensors[lab.CHECK].count('check stats-freezer /root/awk/stats.awk ') == 1
         assert h.files(ops, 1, 'web')[lab.HOSTS] != samples[lab.HOSTS]  # the sample is server's alone
 
     def test_initial_reads_passwd_back(self, lab, data, tmp_pub_dir):
@@ -268,6 +307,8 @@ class TestStates:
             for p in lab.PROGRAMS:
                 assert (f'check {p.name} {p.path} ' in script) == (p.machine == m)
             assert f'awk -f /root/awk/per-client.awk {lab.ACCESS_LOG}' in pc.check_script(lab.check_entries('web'))
+        assert [e.name for e in lab.check_entries('sensors')] == ['stats', 'stats-freezer', 'alerts', 'fahrenheit']
+        assert lab.check_entries('sensors')[1].command == f'awk -f /root/awk/stats.awk {lab.FREEZER}'
 
 
 class TestGrading:
@@ -391,13 +432,17 @@ MISTAKES = [
     ('job', lambda s: s.split('\n')[0] + '\n/job @JOB@ started/, /job @JOB@ finished/ { print; if ($4 == "@JOB@" && $5 == "finished") exit }\n',
      {2}),  # only the first run
     ('stats', lambda s: s.replace('n == 1 || $3 > max', '$3 > max'), {2}),
+    ('stats', lambda s: s.replace('n == 1 || $3 < min', '$3 < min'), {1}),
     ('stats', lambda s: s.replace('NR > 1 {', '{'), {1, 2}),
     ('alerts', lambda s: s.replace('$3 > @HOT@', '$3 > "@HOT@"'), {1}),
     ('alerts', lambda s: s.replace('$3 > @HOT@', '$3 >= @HOT@'), {1}),
+    ('alerts', lambda s: s.replace('$4 < @DRY@', '$4 < "@DRY@"'), {1, 2}),
+    ('alerts', lambda s: s.replace('$4 < @DRY@', '$4 <= @DRY@'), {1, 2}),
     ('fahrenheit', lambda s: s.replace('BEGIN { FS = OFS = "," }', 'BEGIN { FS = "," }'), {1, 2}),
     ('bytes-per-status', lambda s: s.replace('{ bytes[$9] += $10 }', '$10 != "-" { bytes[$9] += $10 }'), {1, 2}),
     ('daily-visitors', lambda s: s.replace('!seen[day, $1]++ ', ''), {1, 2}),
     ('hourly', lambda s: s.replace('requests[hour] + 0', 'requests[hour]'), {1, 2}),
+    ('top-clients', lambda s: s.replace('sort -k1,1nr', 'sort -r'), {1, 2}),
 ]
 
 
@@ -443,7 +488,8 @@ class TestWithGawk:
             d = draw(lab, seed)
             template = change(lab.SOLUTIONS[name])
             assert template != lab.SOLUTIONS[name]
-            wrong = template.replace('@JOB@', d.job).replace('@HOT@', str(d.hot)).replace('@DRY@', str(d.dry))
+            wrong = (template.replace('@JOB@', d.job).replace('@HOT@', str(d.hot)).replace('@DRY@', str(d.dry))
+                     .replace('@N@', str(d.top_n)))
             failed = set()
             for i in (1, 2):
                 text = lab.HIDDEN[p.kind](d, i)
@@ -454,10 +500,14 @@ class TestWithGawk:
 
 
 class TestReplay:
-    """Live captures of live_review.py (x27, 2026-12-15, sysreseval/base13:1.38 under the Podman engine; the same
-    results on x28 with Kathara on Docker): tests/mock_data/awk1/<kind>.json. variants.json: a project whose
-    programs were written another way (split(), sort pipes, PROCINFO, printf, 1.8...), job.awk with a lazy range,
-    stats.awk with a maximum started at 0, alerts.awk comparing strings."""
+    """Live captures of live_review.py (x08, 2026-12-19, sysreseval/base13:1.38 under the Podman engine, recorded
+    again when the hidden readings and access logs changed; those of 2026-12-15 on x27 / x28 gave the same
+    verdicts with Kathara too): tests/mock_data/awk1/<kind>.json. variants.json: a project whose programs were
+    written another way (the UID as a number, one regex for the refused shells or for the comments, split() of a
+    line or of the date, a sort pipe for top-page, printf, 1.8 for fahrenheit, the (in) test), and four classic
+    mistakes: job.awk with a lazy range, stats.awk with the minimum and the maximum started at 0 (the first file
+    is all above zero, the second all below), alerts.awk comparing strings, top-clients.awk sorted as text
+    (sort -r)."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
@@ -476,8 +526,8 @@ class TestReplay:
     def test_variants(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'variants')
         assert {e.title: e.grade for e in grade.get_grade_list() if e.grade != e.max_grade} == {
-            'job': 0, 'stats': 2, 'alerts': 0}
-        assert h.totals(grade) == (20, TOTAL, BONUS) and tuple(captured['total']) == (20, BONUS)
+            'job': 0, 'stats': 0, 'alerts': 0, 'top_clients': 0}
+        assert h.totals(grade) == (18, TOTAL, 2) and tuple(captured['total']) == (18, 2)
 
     def test_one_program_broken(self, lab, tmp_pub_dir):
         # the output of top-page.awk on the second hidden log changed: that element alone loses half

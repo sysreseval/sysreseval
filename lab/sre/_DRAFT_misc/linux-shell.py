@@ -10,9 +10,10 @@ Two machines on ``lan``, both on the Debian 13 base image (no systemd):
   whose sub-directories have different disk usages.  Parts 1 to 4 are forms whose answers come from
   the data drawn at start.
 - ``workbench``: the students build things there: a directory tree, copies, moves, links, deletions
-  (part 5), redirections and a first shell script (part 6), compressing old logs with ``find -exec``
-  (bonus).  Graded on the files themselves; the script is run by the grader on directories it
-  creates at each evaluation.
+  (part 5), redirections and a first shell script (part 6), compressing with ``find -exec`` the logs
+  older than a number of days drawn per instance (bonus).  Graded on the files themselves; the
+  script is run by the grader on directories it creates at each evaluation, and on a regular file
+  (the bonus: it must refuse it).
 
 Points: part 1 = 6, part 2 = 8, part 3 = 8, part 4 = 5 (forms), part 5 = 12, part 6 = 12, bonus 4
 (51 + 4).  The bonus builds on part 6: its first item extends the script ``count-files``.
@@ -97,6 +98,13 @@ NOWHERE = "/srv/nowhere"
 SCRIPT = "/usr/local/bin/count-files"
 OLDLOGS = f"{WORK}/oldlogs"
 CF_ROOT = "/tmp/sre-count-files"  # where the grader builds the directories it gives the script
+CF_FILE = "/tmp/sre-count-files-file"  # the outputs of the script given a regular file (the bonus)
+NOT_A_DIRECTORY = "/etc/passwd"  # the regular file the grader gives the script (the bonus)
+# the age, in days, of the logs the bonus compresses: never 7 nor 30, the examples of the course
+OLD_LOG_DAYS = (5, 6, 8, 9, 10, 12, 14)
+# what the grader reads when the script refused the regular file; also the placeholder of that test,
+# so that an archive recorded before the test existed keeps its grade
+REFUSED_FILE_OUTPUT = "status=1\nout=0 err=1\n"
 
 
 def _rnd(d, salt: str) -> random.Random:
@@ -377,8 +385,9 @@ def workbench_entries(d) -> list:
     for path in data_files(d):
         entries.append(tree_entry(path, content="id,value\n1,42\n"))
     logs = oldlogs(d)
-    for name in logs["old"]:
-        entries.append(tree_entry(f"{OLDLOGS}/{name}", content=oldlog_content(d, name), age_days=rnd.randint(10, 60)))
+    for name in logs["old"]:  # at least 3 days beyond the threshold, the recent ones below 3.2 days
+        entries.append(tree_entry(f"{OLDLOGS}/{name}", content=oldlog_content(d, name),
+                                  age_days=rnd.randint(d.old_log_days + 3, d.old_log_days + 53)))
     for name in logs["recent"]:
         entries.append(tree_entry(f"{OLDLOGS}/{name}", content=oldlog_content(d, name),
                                   age_days=rnd.randint(0, 3) + 0.2))
@@ -460,6 +469,8 @@ class Data(Data0):
     logo_text: str = ""
     tmp_count: int = 0
     cf_counts: Dict[str, int] = field(default_factory=dict)
+    # drawn since 2026-12-19; the default is the fixed value of before, for the projects already running
+    old_log_days: int = 7
 
     @classmethod
     def generate(cls):
@@ -518,6 +529,7 @@ class Data(Data0):
         d.logo_text = secrets.token_hex(16)
         d.tmp_count = rnd.randint(4, 8)
         d.cf_counts = {"a": rnd.randint(6, 14), "b": rnd.randint(17, 29)}
+        d.old_log_days = rnd.choice(OLD_LOG_DAYS)
         d.nets.lan = random_ipv4networks(masks=24, from_private_network=True,
                                          exclude=[IPv4Network("10.0.0.0/16"), IPv4Network("172.17.0.0/16")])[0]
         d.ips.explore, d.ips.workbench = random_ipv4s(d.nets.lan, 2)
@@ -827,7 +839,8 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin is in the PATH
 
     def _solve_bonus(self):
         self.file("workbench", SCRIPT, SCRIPT_SOLUTION, permissions=0o755)
-        self.cmd("workbench", f"find {OLDLOGS} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;")
+        self.cmd("workbench", f"find {OLDLOGS} -type f -name '*.log' -mtime +{self.data.old_log_days} "
+                              f"-exec gzip {{}} \\;")
 
     @sre_state(user_allowed=False, description=tr("Part 1: nothing to do on the machines (form filled).",
                                                   fr="Partie 1 : rien à faire sur les machines (formulaire rempli)."))
@@ -928,6 +941,10 @@ class Grade(Grade0):
             "clean": f"rm -rf {CF_ROOT}",
         }), allow_error=True)
         script_runs = parse_marked(script_runs)
+        refused_file, _ = self.test("workbench", f"{SCRIPT} {NOT_A_DIRECTORY} > {CF_FILE}.out 2> {CF_FILE}.err; "
+                                    f"echo status=$?; echo out=$(wc -c < {CF_FILE}.out) err=$(wc -c < {CF_FILE}.err); "
+                                    f"rm -f {CF_FILE}.out {CF_FILE}.err",
+                                    default_value=REFUSED_FILE_OUTPUT, allow_error=True)
         old = tree_snapshot(self, "workbench", OLDLOGS, hashes=True, max_depth=1)
         old_gz, _ = self.test("workbench", "; ".join(
             f"echo {n}: $(zcat {OLDLOGS}/{n}.gz 2>/dev/null | sha256sum | cut -c1-64)" for n in logs["old"]),
@@ -1072,7 +1089,8 @@ Sections @@ref:grep@@ and @@ref:pipes@@. On `explore`:
 
 - `{access}` is the access log of a web server: one line per request, the client address first, the
   status code after the request (`"GET /index.html HTTP/1.1" 200 ...`);
-- `{auth}` holds the ssh logins (`Accepted password for ...`, `Failed password for ...`);
+- `{auth}` holds the ssh logins (`Accepted password for ...`, `Failed password for ...`; a login name
+  that does not exist on the machine is written `Failed password for invalid user ...`);
 - `{app}` is the log of an application, one level per line (`[INFO]`, `[ERROR]`...);
 - somewhere below `{archive}` one file mentions the code `{word}`.
 
@@ -1286,8 +1304,8 @@ find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
    on its standard output, a **usage message** on its error output, and end with a **non-zero** exit
    status.
 2. On `workbench`, `{oldlogs}` holds logs of various ages: compress with `gzip`, in **one** `find`
-   command, every `.log` file modified more than 7 days ago; the recent ones stay as they are.
-""").format(oldlogs=OLDLOGS)
+   command, every `.log` file modified more than {days} days ago; the recent ones stay as they are.
+""").format(oldlogs=OLDLOGS, days=d.old_log_days)
             + instructor(tr("""
 **Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, still
 executable):
@@ -1295,15 +1313,13 @@ executable):
 ```
 {solution}```
 
-Then `find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (check first with
-`find {oldlogs} -type f -name '*.log' -mtime +7`).
-""").format(oldlogs=OLDLOGS, script=SCRIPT, solution=SCRIPT_SOLUTION)),
+Then `find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;` (check first with
+`find {oldlogs} -type f -name '*.log' -mtime +{days}`).
+""").format(oldlogs=OLDLOGS, script=SCRIPT, solution=SCRIPT_SOLUTION, days=d.old_log_days)),
         )
-        noarg_out = norm(script_runs.get("noarg", ("", 1))[0])
-        m = re.search(r"status=(\d+) out=\s*(\d+) err=\s*(\d+)", noarg_out)
-        careful = bool(m) and m.group(1) != "0" and m.group(2) == "0" and m.group(3) != "0" and counts_ok
+        careful = _refused(script_runs.get("noarg", ("", 1))[0]) and _refused(refused_file) and counts_ok
         self.add_grade_element(title=no_tr("script_usage"), max_grade=2, grade_part=bonus, grade=2 * int(careful),
-                               bonus=True, description=tr("the script refuses a missing argument properly"))
+                               bonus=True, description=tr("the script refuses a missing argument or a file properly"))
         expected_sha = {n: _sha(oldlog_content(d, n)) for n in logs["old"] + logs["recent"]}
         gz_sha = dict(line.split(": ", 1) for line in (old_gz or "").splitlines() if ": " in line)
         old_ok = all(f"{n}.gz" in old and n not in old and gz_sha.get(n) == expected_sha[n] for n in logs["old"])
@@ -1315,6 +1331,13 @@ Then `find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (check
 
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _refused(output) -> bool:
+    """Whether a run of the script measured as "status=N out=BYTES err=BYTES" refused properly: a non-zero
+    status, nothing on the standard output, something on the error output."""
+    m = re.search(r"status=(\d+) out=\s*(\d+) err=\s*(\d+)", norm(output))
+    return bool(m) and m.group(1) != "0" and m.group(2) == "0" and m.group(3) != "0"
 
 
 _TRANSLATIONS = {'fr': {
@@ -1962,7 +1985,8 @@ Sections @@ref:grep@@ and @@ref:pipes@@. On `explore`:
 
 - `{access}` is the access log of a web server: one line per request, the client address first, the
   status code after the request (`"GET /index.html HTTP/1.1" 200 ...`);
-- `{auth}` holds the ssh logins (`Accepted password for ...`, `Failed password for ...`);
+- `{auth}` holds the ssh logins (`Accepted password for ...`, `Failed password for ...`; a login name
+  that does not exist on the machine is written `Failed password for invalid user ...`);
 - `{app}` is the log of an application, one level per line (`[INFO]`, `[ERROR]`...);
 - somewhere below `{archive}` one file mentions the code `{word}`.
 
@@ -1972,7 +1996,8 @@ Sections @@ref:grep@@ et @@ref:pipes@@. Sur `explore` :
 
 - `{access}` est le journal d'accès d'un serveur web : une ligne par requête, l'adresse du client d'abord, le
   code d'état après la requête (`"GET /index.html HTTP/1.1" 200 ...`) ;
-- `{auth}` contient les connexions ssh (`Accepted password for ...`, `Failed password for ...`) ;
+- `{auth}` contient les connexions ssh (`Accepted password for ...`, `Failed password for ...` ; un
+  identifiant qui n'existe pas sur la machine est écrit `Failed password for invalid user ...`) ;
 - `{app}` est le journal d'une application, un niveau par ligne (`[INFO]`, `[ERROR]`...) ;
 - quelque part sous `{archive}`, un fichier mentionne le code `{word}`.
 
@@ -2195,14 +2220,14 @@ find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
    on its standard output, a **usage message** on its error output, and end with a **non-zero** exit
    status.
 2. On `workbench`, `{oldlogs}` holds logs of various ages: compress with `gzip`, in **one** `find`
-   command, every `.log` file modified more than 7 days ago; the recent ones stay as they are.
+   command, every `.log` file modified more than {days} days ago; the recent ones stay as they are.
 """: """
 1. Lancé sans argument (ou avec quelque chose qui n'est pas un répertoire), `count-files` ne doit **rien**
    afficher sur sa sortie standard, afficher un **message d'usage** sur sa sortie d'erreur, et se terminer
    avec un code de retour **non nul**.
 2. Sur `workbench`, `{oldlogs}` contient des journaux de différents âges : compressez avec `gzip`, en **une
-   seule** commande `find`, tous les fichiers `.log` modifiés il y a plus de 7 jours ; les récents restent
-   tels quels.
+   seule** commande `find`, tous les fichiers `.log` modifiés il y a plus de {days} jours ; les récents
+   restent tels quels.
 """,
     """
 **Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, still
@@ -2211,8 +2236,8 @@ executable):
 ```
 {solution}```
 
-Then `find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (check first with
-`find {oldlogs} -type f -name '*.log' -mtime +7`).
+Then `find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;` (check first with
+`find {oldlogs} -type f -name '*.log' -mtime +{days}`).
 """: """
 **Solution.** Le script de la partie 6 reçoit un test de son argument avant `find` (`{script}`, toujours
 exécutable) :
@@ -2220,9 +2245,9 @@ exécutable) :
 ```
 {solution}```
 
-Ensuite `find {oldlogs} -type f -name '*.log' -mtime +7 -exec gzip {{}} \\;` (vérifiez d'abord avec
-`find {oldlogs} -type f -name '*.log' -mtime +7`).
+Ensuite `find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;` (vérifiez d'abord avec
+`find {oldlogs} -type f -name '*.log' -mtime +{days}`).
 """,
-    "the script refuses a missing argument properly": "le script refuse proprement un argument manquant",
+    "the script refuses a missing argument or a file properly": "le script refuse proprement un argument manquant ou un fichier",
     "the old logs compressed, the recent ones untouched": "les anciens journaux compressés, les récents intacts",
 }}

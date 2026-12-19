@@ -35,6 +35,7 @@ from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry
 from rsyslog import block_for, logrotate_debug_cmd, logrotate_sandbox_cmd, parse_logrotate_conf, \
     parse_logrotate_debug
+from state_helpers import WAIT_FOR_SYSTEMD_CMD
 from sysadmin import (
     at_jobs_cmd,
     marked_cmd,
@@ -529,6 +530,12 @@ a rotation; the dates of the last rotations are in `/var/lib/logrotate/status`.
         self.file("logs", SHOPD, SHOPD_PROGRAM, permissions=0o755)
         self.file("logs", "/etc/systemd/system/shopd.service", SHOPD_UNIT)
         self.cmd("logs", "systemctl daemon-reload && systemctl enable --now shopd 2>/dev/null", step=3)
+        for m in MACHINES:
+            # the sysv start of isc-dhcp-server can fail after the reset of step 1 (as in linux-processes): once
+            # systemd has finished booting, it is stopped, masked and its failure cleared
+            self.cmd(m, WAIT_FOR_SYSTEMD_CMD, timeout=45, step=3)
+            self.cmd(m, "systemctl stop isc-dhcp-server >/dev/null 2>&1; systemctl mask isc-dhcp-server >/dev/null "
+                        "2>&1; systemctl reset-failed isc-dhcp-server >/dev/null 2>&1; true", step=3)
 
     # the reference solution, one state per part (final applies all of them)
 
@@ -868,7 +875,8 @@ Section @@ref:timers@@. On `timers`:
 2. `cleanup.service` exists already: write `cleanup.timer`, which starts it **{minutes} minutes after
    each of its runs** (and a first time a few seconds after the timer starts); enable it.
 
-Check with `systemctl list-timers` and `journalctl -u cleanup.service`.
+Check with `systemctl list-timers` and `journalctl -u cleanup.service`. systemd may start a timer up to
+a minute after its time (`AccuracySec=`, 1 minute by default): do not expect the runs to the second.
 """).format(make_report=MAKE_REPORT, time=d.report_time, minutes=d.cleanup_minutes)
             + instructor(tr("""
 **Solution.** `/etc/systemd/system/report.service`:
@@ -907,6 +915,10 @@ then `systemctl daemon-reload` and `systemctl enable --now report.timer cleanup.
                       and any(f"{key}={d.cleanup_minutes}min" in monotonic
                               for key in ("OnUnitActiveUSec", "OnUnitInactiveUSec")),
                       tr("cleanup.timer every {m} minutes after each run").format(m=d.cleanup_minutes))
+        # N min + 30 s is enough although a timer starts up to AccuracySec= (1 min) late (runs every N min + 0 to
+        # 50 s measured on x06, 2026-12-19): the first test on timers, `systemctl show`, is a call into PID 1, and
+        # PID 1 starts an overdue timer at that call (the stamp written 60 ms later), before the `stat` of report_run.
+        # Keep that test first on timers.
         cleanup_age = report_run.get("cleanup_age", ("", 1))[0].strip()
         self._element("cleanup_ran", 2, part3, cleanup_age.isdigit() and int(cleanup_age) < 60 * d.cleanup_minutes + 30,
                       tr("the cleaning ran recently"))
@@ -980,13 +992,16 @@ Section @@ref:logrotate@@. On `logs`, the daemon `shopd` writes its logs in `{di
 **{count}** old files are kept, the old files are compressed (except the most recent one), a missing
 or empty log is no problem, and the new log is created with the mode `0640`, the owner `{user}` and
 the group `adm` (without `dateext`: the old files are numbered `.1`, `.2.gz`...). Check it with
-`logrotate -d`.
+`logrotate -d`; on a machine where logrotate never ran, it counts every log as just rotated:
+`logrotate -d -f {conf}` shows the rotation it would do (`-d`: nothing is done).
 """).format(dir=SHOP_DIR, conf=LOGROTATE_SHOP, frequency=d.frequency, count=d.rotate_count, user=SHOP_USER)
             + instructor(tr("""
 **Solution.** `{conf}`:
 
 ```
 {content}```
+
+then `logrotate -d -f {conf}` (the rotation it would do).
 """).format(conf=LOGROTATE_SHOP, content=logrotate_conf(d))),
         )
         blocks = parse_logrotate_conf(rotate_text)
@@ -1615,7 +1630,8 @@ Section @@ref:timers@@. On `timers`:
 2. `cleanup.service` exists already: write `cleanup.timer`, which starts it **{minutes} minutes after
    each of its runs** (and a first time a few seconds after the timer starts); enable it.
 
-Check with `systemctl list-timers` and `journalctl -u cleanup.service`.
+Check with `systemctl list-timers` and `journalctl -u cleanup.service`. systemd may start a timer up to
+a minute after its time (`AccuracySec=`, 1 minute by default): do not expect the runs to the second.
 """: """
 Section @@ref:timers@@. Sur `timers` :
 
@@ -1625,7 +1641,9 @@ Section @@ref:timers@@. Sur `timers` :
 2. `cleanup.service` existe déjà : écrivez `cleanup.timer`, qui le démarre **{minutes} minutes après chacune
    de ses exécutions** (et une première fois quelques secondes après le démarrage du timer) ; activez-le.
 
-Vérifiez avec `systemctl list-timers` et `journalctl -u cleanup.service`.
+Vérifiez avec `systemctl list-timers` et `journalctl -u cleanup.service`. systemd peut démarrer un timer
+jusqu'à une minute après son heure (`AccuracySec=`, 1 minute par défaut) : n'attendez pas les exécutions à la
+seconde près.
 """,
     """
 **Solution.** `/etc/systemd/system/report.service`:
@@ -1744,25 +1762,32 @@ Section @@ref:logrotate@@. On `logs`, the daemon `shopd` writes its logs in `{di
 **{count}** old files are kept, the old files are compressed (except the most recent one), a missing
 or empty log is no problem, and the new log is created with the mode `0640`, the owner `{user}` and
 the group `adm` (without `dateext`: the old files are numbered `.1`, `.2.gz`...). Check it with
-`logrotate -d`.
+`logrotate -d`; on a machine where logrotate never ran, it counts every log as just rotated:
+`logrotate -d -f {conf}` shows the rotation it would do (`-d`: nothing is done).
 """: """
 Section @@ref:logrotate@@. Sur `logs`, le démon `shopd` écrit ses journaux dans `{dir}` (`shop.log`,
 `error.log`). Écrivez `{conf}` pour que chaque fichier `.log` de ce répertoire tourne avec la fréquence
 **{frequency}**, que **{count}** anciens fichiers soient gardés, que les anciens fichiers soient compressés
 (sauf le plus récent), qu'un journal manquant ou vide ne pose pas de problème, et que le nouveau journal
 soit créé avec le mode `0640`, le propriétaire `{user}` et le groupe `adm` (sans `dateext` : les anciens
-fichiers sont numérotés `.1`, `.2.gz`...). Vérifiez-le avec `logrotate -d`.
+fichiers sont numérotés `.1`, `.2.gz`...). Vérifiez-le avec `logrotate -d` ; sur une machine où logrotate n'a
+jamais tourné, il compte chaque journal comme tout juste tourné : `logrotate -d -f {conf}` montre la rotation
+qu'il ferait (`-d` : rien n'est fait).
 """,
     """
 **Solution.** `{conf}`:
 
 ```
 {content}```
+
+then `logrotate -d -f {conf}` (the rotation it would do).
 """: """
 **Solution.** Sur `logs`, `{conf}` :
 
 ```
 {content}```
+
+puis `logrotate -d -f {conf}` (la rotation qu'il ferait).
 """,
     "a valid logrotate file for the shop logs": "un fichier logrotate valide pour les journaux de la boutique",
     "{f}, {n} old files": "{f}, {n} anciens fichiers",

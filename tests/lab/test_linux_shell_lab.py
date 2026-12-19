@@ -4,6 +4,8 @@ operations, the grading contract, the texts, and the replay of real evaluations.
 
 The archives of tests/mock_data/linux-shell/lab/ were recorded on s12 (2026-11-29, base13 1.38 test
 images): an untouched project, part 6 alone, parts 5 and 6, the bonus alone, and the reference solution.
+They hold no run of the script on a regular file (a test of the bonus since 2026-12-19): replay_old() leaves
+it at its placeholder, which passes, as sre re-eval does, so that those evaluations keep their grade.
 """
 import json
 import random
@@ -22,6 +24,31 @@ FORMS = {'part1': 6, 'part2': 8, 'part3': 8, 'part4': 5}
 @pytest.fixture(scope='module')
 def lab():
     return h.load_lab(FILE)
+
+
+def replay_old(lab, tag, answers=True, mutate=None):
+    """h.replay() of an archive of s12, recorded before the bonus ran the script on a regular file: that one
+    command is left at its placeholder (what sre re-eval does), every other one must be in the archive."""
+    raw = h.archive(FILE[:-3], tag)
+    data = h.archive_data(lab, raw)
+    recorded = {(m, cmd): tuple(result) for (m, _s), cmds in raw['tests'].items()
+                for (cmd, _t), result in cmds.items()}
+
+    def respond(machine, command):
+        result = recorded.get((machine, command))
+        if result is None:
+            assert machine == 'workbench' and command.startswith(f'{lab.SCRIPT} {lab.NOT_A_DIRECTORY} '), command
+            return None
+        return mutate(machine, command, result) if mutate else result
+
+    return h.run(lab, FILE, data, (raw.get('answers') or {}) if answers else {}, respond), data
+
+
+def with_values(lab, data, **values):
+    """A copy of *data* with some fields changed (through JSON: the dataclass has slots)."""
+    stored = json.loads(data.to_json())
+    stored['data'].update(values)
+    return type(data).from_json(json.dumps(stored))
 
 
 @pytest.fixture(scope='module')
@@ -47,6 +74,25 @@ class TestData:
 
     def test_json_round_trip(self, lab, data):
         assert type(data).from_json(data.to_json()).to_json() == data.to_json()
+
+    def test_the_age_of_the_old_logs_is_drawn(self, lab):
+        seen = set()
+        for _ in range(300):
+            d = lab.Data.generate()
+            seen.add(d.old_log_days)
+            assert d.old_log_days not in (7, 30)  # the examples of the course
+            ages = {e['path'].rsplit('/', 1)[1]: e['age_days'] for e in lab.workbench_entries(d)
+                    if e['path'].startswith(lab.OLDLOGS + '/')}
+            logs = lab.oldlogs(d)
+            # no log between N - 1 and N + 1 days old: -mtime +N and -mtime +(N-1) take the same files
+            assert all(ages[n] >= d.old_log_days + 3 for n in logs['old'])
+            assert all(ages[n] <= 3.2 < d.old_log_days - 1 for n in logs['recent'])
+        assert seen == set(lab.OLD_LOG_DAYS)
+
+    def test_a_project_of_before_keeps_7_days(self, lab, data):
+        stored = json.loads(data.to_json())
+        del stored['data']['old_log_days']
+        assert type(data).from_json(json.dumps(stored)).old_log_days == 7 == lab.Data().old_log_days
 
     def test_files_are_deterministic(self, lab, data):
         assert lab.explore_entries(data) == lab.explore_entries(data)
@@ -137,6 +183,16 @@ class TestTopologyAndStates:
         ops = h.state_ops(h.net_scheme(lab, FILE, data), state)
         assert h.commands(ops) == ['true'] and h.files(ops) == {}
 
+    def test_the_bonus_follows_the_drawn_age(self, lab, data, tmp_pub_dir):
+        d = with_values(lab, data, old_log_days=12)
+        bonus = h.commands(h.state_ops(h.net_scheme(lab, FILE, d), 'solve_bonus'))
+        assert [c for c in bonus if '-mtime' in c] == [
+            f"find {lab.OLDLOGS} -type f -name '*.log' -mtime +12 -exec gzip {{}} \\;"]
+        grade = h.run(lab, FILE, d, {}, lambda m, c: None, instructor_mode=True)
+        text = next(h.text(q.description) for q in grade.get_questions_ordered()
+                    if h.text(q.title).endswith('Bonus: a careful script, old logs compressed'))
+        assert 'modified more than 12 days ago' in text and '-mtime +12 ' in text and '+7' not in text
+
     def test_part6_script_without_the_checks_of_the_bonus(self, lab, data, tmp_pub_dir):
         ns = h.net_scheme(lab, FILE, data)
         part6 = h.files(h.state_ops(ns, 'solve_part6'))[lab.SCRIPT]
@@ -196,6 +252,10 @@ class TestGrading:
         assert h.questions_without_solution(grade) == []
         sections = [s.tag for s in h.resolve_informations(ns.informations)[1].sections('en')]
         assert sections == ['shell', 'tree', 'read', 'handle', 'find', 'grep', 'pipes', 'system', 'script', 'ref']
+        # part 3 quotes the form of a login that does not exist ("invalid" would lead an awk '{print $9}')
+        logs = next(q for q in grade.get_questions_ordered() if h.text(q.title).endswith('Searching inside files'))
+        for lang in ('en', 'fr'):
+            assert '`Failed password for invalid user ...`' in h.text(logs.description, lang)
 
     def test_no_solution_for_students(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=False)
@@ -229,29 +289,31 @@ class TestRealEvaluations:
     """What running projects really answered (s12, 2026-11-29)."""
 
     def test_untouched(self, lab, tmp_pub_dir):
-        grade, _ = h.replay(lab, FILE, 'initial')
+        grade, _ = replay_old(lab, 'initial')
         assert h.totals(grade) == (0, TOTAL, 0)
 
     def test_final(self, lab, tmp_pub_dir):
-        grade, _ = h.replay(lab, FILE, 'final')
+        # recorded before the bonus ran the script on a regular file: the placeholder of that test passes
+        grade, _ = replay_old(lab, 'final')
         assert h.missing(grade) == [] and h.by_part(grade) == PARTS
+        assert lab._refused(lab.REFUSED_FILE_OUTPUT)
 
     def test_parts_alone(self, lab, tmp_pub_dir):
         # recorded when the part-6 solution script already refused a missing argument (bonus 1); since the
         # review of 2026-12-12 it does not (TestReplay.test_part6_alone_gives_no_bonus)
-        grade, _ = h.replay(lab, FILE, 'part6')
+        grade, _ = replay_old(lab, 'part6')
         assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 0, 'part6': 12,
                                     'bonus': 2}
-        grade, _ = h.replay(lab, FILE, 'parts_5_6')
+        grade, _ = replay_old(lab, 'parts_5_6')
         assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 12, 'part6': 12,
                                     'bonus': 2}
         # the bonus writes the script too: its two script elements of part 6
-        grade, _ = h.replay(lab, FILE, 'bonus')
+        grade, _ = replay_old(lab, 'bonus')
         assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 0, 'part6': 6,
                                     'bonus': 4}
 
     def test_typed_answers_count(self, lab, tmp_pub_dir):
-        grade, _ = h.replay(lab, FILE, 'final', answers=False)
+        grade, _ = replay_old(lab, 'final', answers=False)
         assert h.totals(grade) == (TOTAL - sum(FORMS.values()), TOTAL, BONUS)
 
     @pytest.mark.parametrize('needle, change, lost', [
@@ -260,30 +322,30 @@ class TestRealEvaluations:
         ('readlink -f', lambda r: (r[0].replace('/srv/work/site\n', '/srv/work/inbox\n', 1), r[1]), {'symlink'}),
     ])
     def test_each_element_on_its_output(self, lab, tmp_pub_dir, needle, change, lost):
-        grade, data = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('workbench', needle), change))
+        grade, data = replay_old(lab, 'final', mutate=h.mutate_when(h.on('workbench', needle), change))
         assert set(h.missing(grade)) == lost
 
     def test_errors_file_with_the_results(self, lab, tmp_pub_dir):
-        grade, data = h.replay(lab, FILE, 'final')
+        grade, data = replay_old(lab, 'final')
         path = lab.data_files(data)[0]
-        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(
+        grade, _ = replay_old(lab, 'final', mutate=h.mutate_when(
             h.on('workbench', 'cat /srv/work/lists/errors.txt'),
             lambda r: (r[0].replace('===SRE-CMD errors\n', f'===SRE-CMD errors\n{path}\n'), r[1])))
         assert h.missing(grade) == ['error_output']
 
     def test_tmp_kept(self, lab, tmp_pub_dir):
-        grade, data = h.replay(lab, FILE, 'final')
+        grade, data = replay_old(lab, 'final')
         tmp = lab.inbox_names(data)['tmp'][0]
 
         def add_tmp(result):
             line = f"f\t644\troot\troot\t10\t1795975016.0\t1\t1\t\t./inbox/{tmp}"
             return (line + "\n" + result[0], result[1])
-        grade, _ = h.replay(lab, FILE, 'final', mutate=h.mutate_when(h.on('workbench', 'cd /srv/work '), add_tmp))
+        grade, _ = replay_old(lab, 'final', mutate=h.mutate_when(h.on('workbench', 'cd /srv/work '), add_tmp))
         assert h.missing(grade) == ['tmp_removed']
 
 
 class TestReplay:
-    """Live captures of live_review.py (x01, 2026-12-12, sysreseval/base13:1.38, Kathara on Docker), after the
+    """Live captures of live_review.py (x05, 2026-12-19, sysreseval/base13:1.38, Podman), after the second
     review: tests/mock_data/linux-shell/<kind>.json (untouched, final, solve_part6)."""
 
     def test_untouched(self, lab, tmp_pub_dir):
@@ -306,3 +368,17 @@ class TestReplay:
         assert h.by_part(grade) == {'part1': 0, 'part2': 0, 'part3': 0, 'part4': 0, 'part5': 0, 'part6': 12,
                                     'bonus': 0}
         assert tuple(captured['total']) == (12, 0)
+
+    @pytest.mark.parametrize('measured', ['status=0\nout=2 err=0\n', 'status=1\nout=2 err=0\n',
+                                          'status=1\nout=0 err=0\n', ''])
+    def test_a_regular_file_not_refused(self, lab, tmp_pub_dir, measured):
+        # e.g. a script that refuses a missing argument and prints 1 for /etc/passwd (status 0, x05 2026-12-19)
+        grade, _, captured = h.replay_capture(lab, FILE, 'final', mutate=h.mutate_when(
+            h.on('workbench', f'{lab.SCRIPT} {lab.NOT_A_DIRECTORY} '), lambda r: (measured, r[1])))
+        assert h.missing(grade) == ['script_usage']
+
+    def test_the_file_refused(self, lab, tmp_pub_dir):
+        grade, _, captured = h.replay_capture(lab, FILE, 'final')
+        out = next(r[0] for k, cmds in captured['outputs'].items() for c, r in cmds.items()
+                   if c.startswith(f'{lab.SCRIPT} {lab.NOT_A_DIRECTORY} '))
+        assert lab._refused(out) and 'script_usage' not in h.missing(grade)

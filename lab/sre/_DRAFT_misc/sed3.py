@@ -15,8 +15,11 @@ machine holding the data of one part where it would live on a real server:
   ``uniq.sed``, ``paragraphs.sed``.
 
 The scripts go in ``/root/sed`` of their machine (``render`` in ``/usr/local/bin``). ``sed-check``
-(``/usr/local/bin``, written by ``initial``) runs them on the data of the machine and compares their output
-with the expected one, written in ``/root/sed/expected``.
+(``/usr/local/bin``, written by ``initial``) runs them on the data of the machine (``timeout 5`` each) and
+compares their output with the expected one, written in ``/root/sed/expected``. The data of the machines hold
+the edge cases of the hidden inputs, so that ``sed-check`` shows the classic mistakes: ``tac`` and ``last`` are
+checked on two files each (``deploy.log`` and the one-line ``deploy.log.1``; ``auth.log`` and ``auth.log.1``,
+whose last line is the last login), the other samples hold every edge of both hidden inputs in one file.
 
 Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
 inputs** of the same formats (two per script, drawn from ``Data.seed``, with the edge cases each question
@@ -43,7 +46,7 @@ from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, in
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
-from program_check import CheckEntry, ProgramCase, cases_passed, check_cmd, check_script, parse_runs
+from program_check import DEFAULT_TIMEOUT, CheckEntry, ProgramCase, cases_passed, check_cmd, check_script, parse_runs
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -63,9 +66,11 @@ CHECK = "/usr/local/bin/sed-check"
 RENDER = "/usr/local/bin/render"
 HOSTS = "/etc/hosts"
 DEPLOY_LOG = "/var/log/deploy.log"
+DEPLOY_LOG_OLD = "/var/log/deploy.log.1"  # a second sample for sed-check: one line
 KERN_LOG = "/var/log/kern.log"
 APP_INI = "/etc/app/app.ini"
 AUTH_LOG = "/var/log/auth.log"
+AUTH_LOG_OLD = "/var/log/auth.log.1"      # a second sample for sed-check: the last login on the last line
 DOCKERFILE = "/srv/build/Dockerfile"
 README = "/srv/build/README.txt"
 LDIF = "/srv/build/people.ldif"
@@ -196,8 +201,10 @@ INI_KEYS = ("host", "port", "user", "timeout", "pool_size", "log_file", "cache",
 
 
 def ini_text(rnd, before: bool, empty_section: bool) -> str:
-    """An INI file: settings before the first section when *before*, comments (; and #) and empty lines, a
-    value holding = and ], a section whose name holds a dot, an empty section when *empty_section*."""
+    """An INI file: settings before the first section when *before*, comments (one per section, both kinds
+    ; and # in every file) and empty lines, a value holding = and ], a section whose name holds a dot, an
+    empty section when *empty_section*."""
+    kinds = rnd.sample(("; ", "# "), 2)  # the comment of the first section drawn, then the two kinds in turn
     lines = []
     if before:
         lines += [f"{key}={rnd.randint(1, 99)}" for key in rnd.sample(INI_KEYS, 2)] + [""]
@@ -213,7 +220,7 @@ def ini_text(rnd, before: bool, empty_section: bool) -> str:
             lines.append(f"{key}={rnd.choice(WORDS)}{rnd.randint(1, 9)}")
         if n == 0:
             lines.append(f"url=https://{rnd.choice(WORDS)}.example.net/?a=1&b=[2]")
-        lines.insert(len(lines) - rnd.randint(0, 1), rnd.choice(("; ", "# ")) + f"{rnd.choice(WORDS)} settings")
+        lines.insert(len(lines) - rnd.randint(0, 1), kinds[n % 2] + f"{rnd.choice(WORDS)} settings")
         lines.append("")
     return _join(lines[:-1])
 
@@ -533,18 +540,20 @@ def ref_uniq(text: str, d=None) -> str:
 
 
 def notes_text(rnd, word: str, variant: int) -> str:
-    """Paragraphs separated by one to three empty lines; the word in the first and the fourth paragraphs
-    (variant 1), or in the second and the last one, which ends the file without an empty line after it, the
-    file starting with empty lines (variant 2)."""
+    """Paragraphs separated by one to three empty lines; the word in the first and the fourth paragraphs, the
+    file ending with empty lines (variant 1), or in the second and the last one, which ends the file without
+    an empty line after it, the file starting with empty lines (variant 2); variant 3 (the sample of sed-check)
+    has the edges of both: empty lines first, the word in the first and the last paragraphs, which ends the
+    file."""
     paragraphs = []
     for n in range(5):
         lines = [" ".join(rnd.choice([w for w in WORDS if w != word]) for _ in range(rnd.randint(3, 7)))
                  for _ in range(rnd.randint(1, 3))]
         paragraphs.append(lines)
-    holding = (0, 3) if variant == 1 else (1, 4)
+    holding = {1: (0, 3), 2: (1, 4), 3: (0, 4)}[variant]
     for k in holding:
         paragraphs[k].insert(len(paragraphs[k]) // 2 + (k == 3), f"see {word} for the details")
-    lines = ["", ""] if variant == 2 else []
+    lines = ["", ""] if variant != 1 else []
     for n, paragraph in enumerate(paragraphs):
         lines += paragraph
         if variant == 1 or n < len(paragraphs) - 1:
@@ -769,16 +778,31 @@ def machine_cases(d, machine: str):
     return files, cases, [c for cs in cases.values() for c in cs] + extra
 
 
+# tac and last are checked by sed-check on two files of their machine: edges that one file cannot hold together
+SECOND_SAMPLES = {"tac": DEPLOY_LOG_OLD, "last": AUTH_LOG_OLD}
+
+
+def _label(path: str) -> str:
+    """The name of a sample in the output of sed-check (never a path: the tests move the paths)."""
+    return path.rsplit("/", 1)[1]
+
+
 def check_command(program: Program) -> str:
-    """What sed-check runs on the sample of the machine (render by its name; split in a temporary
-    directory)."""
+    """What sed-check runs on the sample(s) of the machine, each sed run under timeout (a loop that never ends
+    is an exit status 124, not a check that hangs): render by its name; split in a temporary directory; tac and
+    last on two files, each output after a line == NAME."""
+    run = f"timeout {DEFAULT_TIMEOUT} sed {program.options}-f {program.path}"
     if program.name == "render":
-        return f"render {VARS} {TEMPLATE}"
+        return f"timeout {DEFAULT_TIMEOUT} render {VARS} {TEMPLATE}"
     if program.name == "split":
         shown = " && ".join(f'echo "== {f}" && cat {f}' for f in SPLIT_FILES)
-        return (f"sh -c 'd=$(mktemp -d) && cd \"$d\" && sed {program.options}-f {program.path} {program.sample} && "
+        return (f"sh -c 'd=$(mktemp -d) && cd \"$d\" && {run} {program.sample} && "
                 f"{shown}; s=$?; cd / && rm -rf \"$d\"; exit $s'")
-    return program.command(program.sample)
+    if program.name in SECOND_SAMPLES:
+        both = " && ".join(f'echo "== {_label(f)}" && {run} {f}'
+                           for f in (program.sample, SECOND_SAMPLES[program.name]))
+        return f"sh -c '{both}'"
+    return f"{run} {program.sample}"
 
 
 def check_entries(machine: str) -> List[CheckEntry]:
@@ -790,21 +814,24 @@ def check_entries(machine: str) -> List[CheckEntry]:
 # the samples of the machines
 
 def samples(d) -> Dict[str, str]:
-    """The data files written by initial."""
+    """The data files written by initial. They hold the edge cases of the hidden inputs (both edges in one
+    file where they fit, else a second file: tac and last), so that sed-check shows the classic mistakes."""
     return {
         DEPLOY_LOG: deploy_text(_rnd(d, "sample:deploy"), 5),
-        KERN_LOG: kern_text(_rnd(d, "sample:kern"), d.word, 14, first=False, last=False),
-        APP_INI: ini_text(_rnd(d, "sample:ini"), before=True, empty_section=False),
+        DEPLOY_LOG_OLD: deploy_text(_rnd(d, "sample:deploy-old"), 0),
+        KERN_LOG: kern_text(_rnd(d, "sample:kern"), d.word, 14, first=True, last=True),
+        APP_INI: ini_text(_rnd(d, "sample:ini"), before=True, empty_section=True),
         AUTH_LOG: auth_text(_rnd(d, "sample:auth"), d.user, last=False),
-        DOCKERFILE: dockerfile_text(_rnd(d, "sample:dockerfile"), backslash_at_end=False),
-        README: readme_text(_rnd(d, "sample:readme"), leading=False, trailing=False),
-        LDIF: ldif_text(_rnd(d, "sample:ldif"), 5, folded_last=False),
+        AUTH_LOG_OLD: auth_text(_rnd(d, "sample:auth-old"), d.user, last=True),
+        DOCKERFILE: dockerfile_text(_rnd(d, "sample:dockerfile"), backslash_at_end=True),
+        README: readme_text(_rnd(d, "sample:readme"), leading=True, trailing=True),
+        LDIF: ldif_text(_rnd(d, "sample:ldif"), 5, folded_last=True),
         STATS: stats_text(_rnd(d, "sample:stats"), 10),
         VARS: vars_text(_rnd(d, "sample:vars")),
         TEMPLATE: template_text(_rnd(d, "sample:template")),
         APP_LOG: applog_text(_rnd(d, "sample:applog"), 20, warnings=True),
         INVENTORY: inventory_text(_rnd(d, "sample:inventory"), 10),
-        NOTES: notes_text(_rnd(d, "sample:notes"), d.topic, 1),
+        NOTES: notes_text(_rnd(d, "sample:notes"), d.topic, 3),
     }
 
 
@@ -812,13 +839,18 @@ def machine_of(path: str) -> str:
     """The machine that holds a sample file."""
     if path == TEMPLATE:
         return PROGRAM["render"].machine
+    second = [name for name, f in SECOND_SAMPLES.items() if f == path]
+    if second:
+        return PROGRAM[second[0]].machine
     return next(p.machine for p in PROGRAMS if p.sample == path)
 
 
 def sample_expected(p: Program, files: Dict[str, str], d) -> str:
-    """What sed-check expects of a script on the sample of its machine."""
+    """What sed-check expects of a script on the sample(s) of its machine."""
     if p.name == "render":
         return ref_render(files[VARS], files[TEMPLATE])
+    if p.name in SECOND_SAMPLES:
+        return "".join(f"== {_label(f)}\n" + p.reference(files[f], d) for f in (p.sample, SECOND_SAMPLES[p.name]))
     return p.reference(files[p.sample], d)
 
 
@@ -930,7 +962,7 @@ Once `N` has joined lines, the pattern space holds newlines, and:
 |---------|--------|
 | `\\n` in a regex | matches a newline |
 | `P` | print the pattern space up to its first newline |
-| `D` | delete the pattern space up to its first newline, then start the next cycle **without reading a new line** (if nothing is left, as `d`) |
+| `D` | delete the pattern space up to its first newline, then start the next cycle **without reading a new line** (no newline in the pattern space: as `d`) |
 | `s/^x/y/M` | **GNU**: `^` and `$` match at each line of the pattern space |
 
 `$!N`, a test, then `P;D` is a **sliding window** of two lines: each cycle looks at a line and the next
@@ -942,7 +974,8 @@ sed '$!N;s/^\\(# .*\\)\\n\\(.*\\)$/\\2  \\1/;P;D'   # a comment line moved to th
 ```
 
 **GNU** `-z` reads records separated by NUL bytes instead of lines: a text file without NUL is then one
-record, newlines included (`sed -z 's/\\n/,/g'` joins all the lines).
+record, newlines included. `sed -z 's/\\n/,/g'` joins all the lines, the last newline too (`a,b,c,` with no
+final newline); `sed -z 's/\\n/,/g;s/,$/\\n/'` puts the final newline back (`a,b,c`).
 """)
             + info_subtitle(tr("Branches and loops"), tag="branch")
             + tr("""
@@ -976,8 +1009,10 @@ gathers lines as long as a condition holds:
 }
 ```
 
-joins each line that ends with a comma to the next one. Write the `N` as `$!N` when the condition may
-hold on the last line. A loop whose substitution always matches never ends: run the first tries with
+joins each line that ends with a comma to the next one. When the condition may hold on the last line,
+write the `N` as `$!N` **and loop with `t`, not `b`**: on the last line `$!N` reads nothing, the `s` fails
+and `t` leaves the loop; with `b` the loop never ends (GNU's plain `N`, as above, prints the pattern space
+and stops there). A loop whose substitution always matches never ends: run the first tries with
 `timeout 5 sed ...`.
 
 GNU sed accepts `:a;N;$!ba` on one line; POSIX seds want a newline after a label and after a `b` or `t`
@@ -1036,14 +1071,16 @@ The text that goes into the generated commands must be **escaped**:
 
 Check a generated script by printing it (`sed -n '...' vars | cat -A`) before running it.
 """)
-            + info_subtitle(tr("Portability"), tag="portability")
+            + info_subtitle(tr("Portability (going further)"), tag="portability")
             + tr("""
 
 - **GNU** only: `T`, `R`, `W`, `F`, `e`, the flag `M`, `-z`, `-f -` on some systems, labels followed by `;`
   on the same line, and the printing `N` at the end of the input.
 - macOS and BSD sed want each label, and each `b` / `t` with a label, at the end of a line (`-e ':a' -e
   'N' -e 'ba'`), and the text of `a`, `i`, `c` on the next line.
-- busybox sed has `N P D h H g G x b t` and most of the GNU extensions.
+- busybox sed (BusyBox 1.37, run as `busybox sed` on the machines of this lab) has `N P D h H g G x b t`,
+  `T`, `-E`, the flag `I` and the printing `N` at the end of the input; it has neither `R`, `W`, `F`, `e`,
+  `Q`, the flag `M`, `-z` nor `--debug`, and `0,/re/` changes nothing there.
 """)
             + info_subtitle(tr("Working method"), tag="method")
             + tr("""
@@ -1063,13 +1100,13 @@ Check a generated script by printing it (`sed -n '...' vars | cat -A`) before ru
 
 | goal | sed |
 |------|-----|
-| reverse the lines (as `tac`) | `1!G;h;$!d` |
-| the last line matching | `/re/h;${x;/./p}` (with `-n`) |
-| the line before a match | `/re/{x;1!p;x;p};h` (with `-n`) |
-| join all the lines | `:a;$!N;s/\\n/ /;ta` or `sed -z 's/\\n/ /g'` (**GNU**) |
-| join a line to the next one while it ends with X | `:a;/X$/{$!N;s/X\\n//;ta}` |
+| the line after each match | `/re/{n;p}` (with `-n`) |
+| the first line matching, then stop | `/re/{p;q}` (with `-n`) |
+| the number of each matching line | `/re/=` (with `-n`) |
+| the last two lines (as `tail -n 2`) | `$!N;$!D` |
+| join the lines two by two | `$!N;s/\\n/ /` |
+| join all the lines | `:a;$!N;s/\\n/ /;ta`, or **GNU** `sed -z 's/\\n/ /g;s/ $/\\n/'` |
 | a window of two lines | `$!N; ...; P;D` |
-| delete repeated lines (as `uniq`) | `$!N;/^\\(.*\\)\\n\\1$/!P;D` |
 | repeat until nothing changes | `:a;s/.../.../;ta` |
 | write lines to a file | `/re/w FILE` |
 | a script run as a command | `#!/usr/bin/sed -f` and `chmod +x` |
@@ -1173,13 +1210,16 @@ part (and one shell script, `/usr/local/bin/render`):
 
 | machine | address | data | scripts |
 |---------|---------|------|---------|
-| `logs` | {logs} | `/var/log/deploy.log`, `/var/log/kern.log`, `/etc/app/app.ini`, `/var/log/auth.log` | part 1: `tac.sed`, `before.sed`, `prefix.sed`, `last.sed` |
+| `logs` | {logs} | `/var/log/deploy.log` and `deploy.log.1`, `/var/log/kern.log`, `/etc/app/app.ini`, `/var/log/auth.log` and `auth.log.1` | part 1: `tac.sed`, `before.sed`, `prefix.sed`, `last.sed` |
 | `build` | {build} | `/srv/build/Dockerfile`, `/srv/build/README.txt`, `/srv/build/people.ldif`, `/srv/build/stats.txt` | part 2: `join.sed`, `squeeze.sed`, `unfold.sed`, `thousands.sed` |
 | `ops` | {ops} | `/srv/deploy/vars.env`, `/srv/deploy/site.conf.tmpl`, `/var/log/app/app.log`, `/srv/deploy/inventory.txt`, `/srv/deploy/NOTES.txt` | part 3: `/usr/local/bin/render`, `split.sed`; bonus: `uniq.sed`, `paragraphs.sed` |
 
 Each question gives the command line that runs the script, what it must print and the cases it must
-handle. On each machine, `sed-check` runs your scripts on the data of the machine and compares what they
-print with the expected output (in `/root/sed/expected`); `sed-check tac` checks one script.
+handle. On each machine, `sed-check` runs your scripts on the data of the machine, which hold these
+cases, and compares what they print with the expected output (in `/root/sed/expected`); `sed-check tac`
+checks one script. It runs `tac.sed` and `last.sed` on two files each (`deploy.log` and `deploy.log.1`,
+`auth.log` and `auth.log.1`), and stops a script after 5 seconds (exit status 124: a loop that never
+ends).
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
 written for the evaluation and removed afterwards, which contain the cases the question names. The
@@ -1658,7 +1698,7 @@ Once `N` has joined lines, the pattern space holds newlines, and:
 |---------|--------|
 | `\\n` in a regex | matches a newline |
 | `P` | print the pattern space up to its first newline |
-| `D` | delete the pattern space up to its first newline, then start the next cycle **without reading a new line** (if nothing is left, as `d`) |
+| `D` | delete the pattern space up to its first newline, then start the next cycle **without reading a new line** (no newline in the pattern space: as `d`) |
 | `s/^x/y/M` | **GNU**: `^` and `$` match at each line of the pattern space |
 
 `$!N`, a test, then `P;D` is a **sliding window** of two lines: each cycle looks at a line and the next
@@ -1670,7 +1710,8 @@ sed '$!N;s/^\\(# .*\\)\\n\\(.*\\)$/\\2  \\1/;P;D'   # a comment line moved to th
 ```
 
 **GNU** `-z` reads records separated by NUL bytes instead of lines: a text file without NUL is then one
-record, newlines included (`sed -z 's/\\n/,/g'` joins all the lines).
+record, newlines included. `sed -z 's/\\n/,/g'` joins all the lines, the last newline too (`a,b,c,` with no
+final newline); `sed -z 's/\\n/,/g;s/,$/\\n/'` puts the final newline back (`a,b,c`).
 """: """
 
 Une fois que `N` a réuni des lignes, l'espace de travail contient des sauts de ligne, et :
@@ -1679,7 +1720,7 @@ Une fois que `N` a réuni des lignes, l'espace de travail contient des sauts de 
 |---------|--------|
 | `\\n` dans une expression régulière | correspond à un saut de ligne |
 | `P` | afficher l'espace de travail jusqu'à son premier saut de ligne |
-| `D` | supprimer l'espace de travail jusqu'à son premier saut de ligne, puis commencer le cycle suivant **sans lire de nouvelle ligne** (s'il ne reste rien, comme `d`) |
+| `D` | supprimer l'espace de travail jusqu'à son premier saut de ligne, puis commencer le cycle suivant **sans lire de nouvelle ligne** (sans saut de ligne dans l'espace de travail : comme `d`) |
 | `s/^x/y/M` | **GNU** : `^` et `$` correspondent au début et à la fin de chaque ligne de l'espace de travail |
 
 `$!N`, un test, puis `P;D` forment une **fenêtre glissante** de deux lignes : chaque cycle examine une ligne et
@@ -1691,8 +1732,9 @@ sed '$!N;s/^\\(# .*\\)\\n\\(.*\\)$/\\2  \\1/;P;D'   # une ligne de commentaire d
 ```
 
 L'option `-z` de **GNU** lit des enregistrements séparés par des octets NUL au lieu de lignes : un fichier texte
-sans NUL forme alors un seul enregistrement, sauts de ligne compris (`sed -z 's/\\n/,/g'` réunit toutes les
-lignes).
+sans NUL forme alors un seul enregistrement, sauts de ligne compris. `sed -z 's/\\n/,/g'` réunit toutes les
+lignes, le dernier saut de ligne aussi (`a,b,c,` sans saut de ligne final) ; `sed -z 's/\\n/,/g;s/,$/\\n/'`
+remet le saut de ligne final (`a,b,c`).
 """,
     "Branches and loops": "Branchements et boucles",
     """
@@ -1726,8 +1768,10 @@ gathers lines as long as a condition holds:
 }
 ```
 
-joins each line that ends with a comma to the next one. Write the `N` as `$!N` when the condition may
-hold on the last line. A loop whose substitution always matches never ends: run the first tries with
+joins each line that ends with a comma to the next one. When the condition may hold on the last line,
+write the `N` as `$!N` **and loop with `t`, not `b`**: on the last line `$!N` reads nothing, the `s` fails
+and `t` leaves the loop; with `b` the loop never ends (GNU's plain `N`, as above, prints the pattern space
+and stops there). A loop whose substitution always matches never ends: run the first tries with
 `timeout 5 sed ...`.
 
 GNU sed accepts `:a;N;$!ba` on one line; POSIX seds want a newline after a label and after a `b` or `t`
@@ -1763,9 +1807,11 @@ des lignes tant qu'une condition est vraie :
 }
 ```
 
-joint chaque ligne qui se termine par une virgule à la suivante. Écrivez le `N` sous la forme `$!N` quand la
-condition peut être vraie sur la dernière ligne. Une boucle dont la substitution réussit toujours ne s'arrête
-jamais : lancez les premiers essais avec `timeout 5 sed ...`.
+joint chaque ligne qui se termine par une virgule à la suivante. Quand la condition peut être vraie sur la
+dernière ligne, écrivez le `N` sous la forme `$!N` **et bouclez avec `t`, pas avec `b`** : sur la dernière ligne,
+`$!N` ne lit rien, le `s` échoue et `t` sort de la boucle ; avec `b`, la boucle ne s'arrête jamais (le `N` seul
+de GNU, comme ci-dessus, affiche l'espace de travail et s'arrête là). Une boucle dont la substitution réussit
+toujours ne s'arrête jamais : lancez les premiers essais avec `timeout 5 sed ...`.
 
 GNU sed accepte `:a;N;$!ba` sur une seule ligne ; les sed POSIX veulent un saut de ligne après une étiquette, et
 après un `b` ou un `t` suivi d'une étiquette.
@@ -1873,21 +1919,25 @@ Le texte qui entre dans les commandes générées doit être **échappé** :
 
 Vérifiez un script généré en l'affichant (`sed -n '...' vars | cat -A`) avant de l'exécuter.
 """,
-    "Portability": "Portabilité",
+    "Portability (going further)": "Portabilité (pour aller plus loin)",
     """
 
 - **GNU** only: `T`, `R`, `W`, `F`, `e`, the flag `M`, `-z`, `-f -` on some systems, labels followed by `;`
   on the same line, and the printing `N` at the end of the input.
 - macOS and BSD sed want each label, and each `b` / `t` with a label, at the end of a line (`-e ':a' -e
   'N' -e 'ba'`), and the text of `a`, `i`, `c` on the next line.
-- busybox sed has `N P D h H g G x b t` and most of the GNU extensions.
+- busybox sed (BusyBox 1.37, run as `busybox sed` on the machines of this lab) has `N P D h H g G x b t`,
+  `T`, `-E`, the flag `I` and the printing `N` at the end of the input; it has neither `R`, `W`, `F`, `e`,
+  `Q`, the flag `M`, `-z` nor `--debug`, and `0,/re/` changes nothing there.
 """: """
 
 - **GNU** seulement : `T`, `R`, `W`, `F`, `e`, le drapeau `M`, `-z`, `-f -` sur certains systèmes, les
   étiquettes suivies de `;` sur la même ligne, et le `N` qui affiche l'espace de travail à la fin de l'entrée.
 - Le sed de macOS et des BSD veut chaque étiquette, et chaque `b` / `t` suivi d'une étiquette, en fin de ligne
   (`-e ':a' -e 'N' -e 'ba'`), et le texte de `a`, `i`, `c` sur la ligne suivante.
-- Le sed de busybox a `N P D h H g G x b t` et la plupart des extensions GNU.
+- Le sed de busybox (BusyBox 1.37, lancé par `busybox sed` sur les machines de ce TP) a `N P D h H g G x b t`,
+  `T`, `-E`, le drapeau `I` et le `N` qui affiche l'espace de travail à la fin de l'entrée ; il n'a ni `R`, `W`,
+  `F`, `e`, `Q`, ni le drapeau `M`, ni `-z`, ni `--debug`, et `0,/re/` n'y change rien.
 """,
     "Working method": "Méthode de travail",
     """
@@ -1918,13 +1968,13 @@ Vérifiez un script généré en l'affichant (`sed -n '...' vars | cat -A`) avan
 
 | goal | sed |
 |------|-----|
-| reverse the lines (as `tac`) | `1!G;h;$!d` |
-| the last line matching | `/re/h;${x;/./p}` (with `-n`) |
-| the line before a match | `/re/{x;1!p;x;p};h` (with `-n`) |
-| join all the lines | `:a;$!N;s/\\n/ /;ta` or `sed -z 's/\\n/ /g'` (**GNU**) |
-| join a line to the next one while it ends with X | `:a;/X$/{$!N;s/X\\n//;ta}` |
+| the line after each match | `/re/{n;p}` (with `-n`) |
+| the first line matching, then stop | `/re/{p;q}` (with `-n`) |
+| the number of each matching line | `/re/=` (with `-n`) |
+| the last two lines (as `tail -n 2`) | `$!N;$!D` |
+| join the lines two by two | `$!N;s/\\n/ /` |
+| join all the lines | `:a;$!N;s/\\n/ /;ta`, or **GNU** `sed -z 's/\\n/ /g;s/ $/\\n/'` |
 | a window of two lines | `$!N; ...; P;D` |
-| delete repeated lines (as `uniq`) | `$!N;/^\\(.*\\)\\n\\1$/!P;D` |
 | repeat until nothing changes | `:a;s/.../.../;ta` |
 | write lines to a file | `/re/w FILE` |
 | a script run as a command | `#!/usr/bin/sed -f` and `chmod +x` |
@@ -1932,13 +1982,13 @@ Vérifiez un script généré en l'affichant (`sed -n '...' vars | cat -A`) avan
 
 | objectif | sed |
 |------|-----|
-| inverser les lignes (comme `tac`) | `1!G;h;$!d` |
-| la dernière ligne qui correspond | `/re/h;${x;/./p}` (avec `-n`) |
-| la ligne avant une correspondance | `/re/{x;1!p;x;p};h` (avec `-n`) |
-| réunir toutes les lignes | `:a;$!N;s/\\n/ /;ta` ou `sed -z 's/\\n/ /g'` (**GNU**) |
-| joindre une ligne à la suivante tant qu'elle se termine par X | `:a;/X$/{$!N;s/X\\n//;ta}` |
+| la ligne qui suit chaque correspondance | `/re/{n;p}` (avec `-n`) |
+| la première ligne qui correspond, puis l'arrêt | `/re/{p;q}` (avec `-n`) |
+| le numéro de chaque ligne qui correspond | `/re/=` (avec `-n`) |
+| les deux dernières lignes (comme `tail -n 2`) | `$!N;$!D` |
+| joindre les lignes deux par deux | `$!N;s/\\n/ /` |
+| réunir toutes les lignes | `:a;$!N;s/\\n/ /;ta`, ou avec **GNU** `sed -z 's/\\n/ /g;s/ $/\\n/'` |
 | une fenêtre de deux lignes | `$!N; ...; P;D` |
-| supprimer les lignes répétées (comme `uniq`) | `$!N;/^\\(.*\\)\\n\\1$/!P;D` |
 | répéter jusqu'à ce que rien ne change | `:a;s/.../.../;ta` |
 | écrire des lignes dans un fichier | `/re/w FICHIER` |
 | un script lancé comme une commande | `#!/usr/bin/sed -f` et `chmod +x` |
@@ -1956,13 +2006,16 @@ part (and one shell script, `/usr/local/bin/render`):
 
 | machine | address | data | scripts |
 |---------|---------|------|---------|
-| `logs` | {logs} | `/var/log/deploy.log`, `/var/log/kern.log`, `/etc/app/app.ini`, `/var/log/auth.log` | part 1: `tac.sed`, `before.sed`, `prefix.sed`, `last.sed` |
+| `logs` | {logs} | `/var/log/deploy.log` and `deploy.log.1`, `/var/log/kern.log`, `/etc/app/app.ini`, `/var/log/auth.log` and `auth.log.1` | part 1: `tac.sed`, `before.sed`, `prefix.sed`, `last.sed` |
 | `build` | {build} | `/srv/build/Dockerfile`, `/srv/build/README.txt`, `/srv/build/people.ldif`, `/srv/build/stats.txt` | part 2: `join.sed`, `squeeze.sed`, `unfold.sed`, `thousands.sed` |
 | `ops` | {ops} | `/srv/deploy/vars.env`, `/srv/deploy/site.conf.tmpl`, `/var/log/app/app.log`, `/srv/deploy/inventory.txt`, `/srv/deploy/NOTES.txt` | part 3: `/usr/local/bin/render`, `split.sed`; bonus: `uniq.sed`, `paragraphs.sed` |
 
 Each question gives the command line that runs the script, what it must print and the cases it must
-handle. On each machine, `sed-check` runs your scripts on the data of the machine and compares what they
-print with the expected output (in `/root/sed/expected`); `sed-check tac` checks one script.
+handle. On each machine, `sed-check` runs your scripts on the data of the machine, which hold these
+cases, and compares what they print with the expected output (in `/root/sed/expected`); `sed-check tac`
+checks one script. It runs `tac.sed` and `last.sed` on two files each (`deploy.log` and `deploy.log.1`,
+`auth.log` and `auth.log.1`), and stops a script after 5 seconds (exit status 124: a loop that never
+ends).
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
 written for the evaluation and removed afterwards, which contain the cases the question names. The
@@ -1978,13 +2031,16 @@ sur la machine de la partie (et un script shell, `/usr/local/bin/render`) :
 
 | machine | adresse | données | scripts |
 |---------|---------|------|---------|
-| `logs` | {logs} | `/var/log/deploy.log`, `/var/log/kern.log`, `/etc/app/app.ini`, `/var/log/auth.log` | partie 1 : `tac.sed`, `before.sed`, `prefix.sed`, `last.sed` |
+| `logs` | {logs} | `/var/log/deploy.log` et `deploy.log.1`, `/var/log/kern.log`, `/etc/app/app.ini`, `/var/log/auth.log` et `auth.log.1` | partie 1 : `tac.sed`, `before.sed`, `prefix.sed`, `last.sed` |
 | `build` | {build} | `/srv/build/Dockerfile`, `/srv/build/README.txt`, `/srv/build/people.ldif`, `/srv/build/stats.txt` | partie 2 : `join.sed`, `squeeze.sed`, `unfold.sed`, `thousands.sed` |
 | `ops` | {ops} | `/srv/deploy/vars.env`, `/srv/deploy/site.conf.tmpl`, `/var/log/app/app.log`, `/srv/deploy/inventory.txt`, `/srv/deploy/NOTES.txt` | partie 3 : `/usr/local/bin/render`, `split.sed` ; bonus : `uniq.sed`, `paragraphs.sed` |
 
 Chaque question donne la ligne de commande qui lance le script, ce qu'il doit afficher et les cas qu'il doit
-traiter. Sur chaque machine, `sed-check` lance vos scripts sur les données de la machine et compare ce qu'ils
-affichent avec la sortie attendue (dans `/root/sed/expected`) ; `sed-check tac` vérifie un seul script.
+traiter. Sur chaque machine, `sed-check` lance vos scripts sur les données de la machine, qui contiennent ces
+cas, et compare ce qu'ils affichent avec la sortie attendue (dans `/root/sed/expected`) ; `sed-check tac`
+vérifie un seul script. Il lance `tac.sed` et `last.sed` sur deux fichiers chacun (`deploy.log` et
+`deploy.log.1`, `auth.log` et `auth.log.1`), et arrête un script au bout de 5 secondes (code de retour 124 :
+une boucle qui ne se termine jamais).
 
 L'évaluation n'utilise pas ces données : elle lance chaque script sur **deux autres fichiers du même format**,
 écrits pour l'évaluation et supprimés ensuite, qui contiennent les cas que la question cite. La sortie est

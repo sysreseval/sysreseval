@@ -100,6 +100,10 @@ class TestPrograms:
         assert by_key['banner.2'] == ("sh -c 'sed -f /root/sed/banner.sed \"$1\" | sed -f /root/sed/banner.sed' "
                                       "sh banner.2")
         assert by_key['tracebacks.1'] == 'sed -n -f /root/sed/tracebacks.sed worker.1'
+        checks = {e.name: e.command for e in lab.check_entries('config')}
+        assert checks['banner'] == ("sh -c 'sed -f /root/sed/banner.sed \"$1\" | sed -f /root/sed/banner.sed' "
+                                    "sh /etc/app/app.conf")
+        assert checks['setting'] == 'sed -f /root/sed/setting.sed /etc/app/app.conf'
 
     def test_each_machine_check_is_small(self, lab):
         # one environment string carries every test of a machine: far below the 128 KiB of Linux
@@ -142,6 +146,8 @@ class TestHiddenInputs:
                 assert any(header in line and line.startswith('#') for line in lines[:lines.index(header)])
                 after = [line for line in lines[lines.index(header) + 1:] if line.startswith('[')]
                 assert (after == []) == (i == 2)
+                own = lab.ref_section('\n'.join(lines) + '\n', d).splitlines()
+                assert ('' in own[:-1]) == (i == 1)  # an empty line before the end of the section
 
     def test_logs(self, lab):
         for seed in SEEDS:
@@ -152,9 +158,9 @@ class TestHiddenInputs:
                 assert levels.count('ERROR') >= 2
                 assert (levels[0] == 'ERROR') == (i == 1)
                 if i == 2:
-                    assert 'ERROR' in lines[0] and levels.index('ERROR') > 1
+                    assert ' ERROR ' in lines[0] and levels.index('ERROR') > 1  # not at the end of the line
                 first_of_day = next(k for k, line in enumerate(lines) if line.startswith(d.day + ' '))
-                assert any(d.day in line for line in lines[:first_of_day])
+                assert any(f' {d.day} ' in line for line in lines[:first_of_day])  # a blank after the date
                 assert (lines[-1].startswith(d.day)) == (i == 2)
                 assert [line[:19] for line in lines] == sorted(line[:19] for line in lines)  # the times go on
 
@@ -199,7 +205,7 @@ class TestHiddenInputs:
             for i in (1, 2):
                 lines = lab.hidden_app(d, i).splitlines()
                 active = [line for line in lines if lab._is_active_setting(line, d.key)]
-                assert len(active) == 1 and active[0].startswith('   ') == (i == 1)
+                assert len(active) == 1 and active[0].startswith('\t') == (i == 1)
                 assert any(line.startswith(f'#{d.key} = ') for line in lines)
                 assert any(line.startswith('# ') and d.key in line for line in lines)
                 assert any(line.startswith(f'{d.key}_extra = ') for line in lines)
@@ -235,6 +241,21 @@ class TestHiddenInputs:
                 assert any(line.endswith(' ') and '\t' not in line for line in lines)
                 assert any(line.endswith('\t') for line in lines)
                 assert any(line and '\t' not in line and not line.endswith(' ') for line in lines)
+
+    def test_samples_hold_the_cases(self, lab):
+        # sed-check runs the scripts on the samples: they hold the cases that show the classic mistakes
+        for seed in SEEDS:
+            d = draw(lab, seed)
+            s = lab.samples(d)
+            own = lab.ref_section(s[lab.BACKUP_INI], d).splitlines()
+            assert '' in own[:-1]
+            log = s[lab.BACKUP_LOG].splitlines()
+            assert log[0].split(' ')[2] == 'INFO' and ' ERROR ' in log[0]
+            first_of_day = next(k for k, line in enumerate(log) if line.startswith(d.day + ' '))
+            assert any(f' {d.day} ' in line for line in log[:first_of_day])
+            app = s[lab.APP_CONF].splitlines()
+            assert app[0] != lab.BANNER and app[2] == lab.BANNER and app[-1] != lab.END_MARK
+            assert [line for line in app if lab._is_active_setting(line, d.key)][0].startswith('\t')
 
     def test_sed_l(self, lab):
         assert lab.sed_l('a\tb \\c') == 'a\\tb \\\\c$'
@@ -420,9 +441,13 @@ MISTAKES = [
     ('active', lambda s: s.replace('/^[[:space:]]*$/d', '/^$/d'), {1, 2}),
     ('section', lambda s: s.replace('/^\\[@S@\\]$/', '/\\[@S@/'), {1, 2}),
     ('section', lambda s: s.split('\n')[0] + '\n/^\\[@S@\\]$/,/^\\[/p\n', {1}),
+    # a section that ends at its first empty line: the first file has one between two settings
+    ('section', lambda s: s.split('\n')[0] + '\n/^\\[@S@\\]$/,/^$/p\n', {1}),
     ('since', lambda s: s.replace('/^@D@ /', '/@D@/'), {1, 2}),
+    ('since', lambda s: s.replace('/^@D@ /', '/@D@ /'), {1, 2}),  # the date of the message has a blank after it
     ('first-error', lambda s: s.replace('    q\n', ''), {1, 2}),
     ('first-error', lambda s: s.replace('/^[^ ]* [^ ]* ERROR /', '/ERROR/'), {2}),
+    ('first-error', lambda s: s.replace('/^[^ ]* [^ ]* ERROR /', '/ ERROR /'), {2}),  # ERROR inside the message
     ('subjects', lambda s: s.replace('/^subject:/Ip', '/^Subject:/p'), {1, 2}),
     ('subjects', lambda s: s.split('\n')[0] + '\n/^subject:/Ip\n', {1, 2}),
     ('sample', lambda s: s.replace('1~@N@p', '0~@N@p'), {1, 2}),
@@ -431,6 +456,7 @@ MISTAKES = [
     ('banner', lambda s: s.replace('    /^# end of managed file$/!a\\\n', '    a\\\n'), {2}),
     ('setting', lambda s: s.replace('/^[[:space:]]*@K@[[:space:]]*=/', '/@K@/'), {1, 2}),
     ('setting', lambda s: s.replace('/^[[:space:]]*@K@[[:space:]]*=/', '/^@K@ *=/'), {1}),
+    ('setting', lambda s: s.replace('/^[[:space:]]*@K@[[:space:]]*=/', '/^ *@K@ *=/'), {1}),  # the tab
     ('macs', lambda s: s.replace('/^[0-9A-F]\\{2\\}\\(-[0-9A-F]\\{2\\}\\)\\{5\\}$/', ''), {1, 2}),
     ('macs', lambda s: s.replace('\\(-[0-9A-F]\\{2\\}\\)\\{5\\}$/', '-/'), {1, 2}),
     ('tracebacks', lambda s: s.replace('/^Traceback/', '/Traceback/'), {1, 2}),
@@ -471,6 +497,17 @@ class TestWithGnuSed:
                     f'{n}: missing (write {tmp_path}/machine{lab.PROGRAM[n].path})' for n in names]
 
     @pytest.mark.parametrize('name, change, failing', MISTAKES)
+    def test_sed_check_shows_the_mistake(self, lab, tmp_path, name, change, failing):
+        # the samples hold the cases of the evaluation, and banner.sed runs twice: sed-check is not OK
+        env = gnu_env(tmp_path)
+        p = lab.PROGRAM[name]
+        for seed in range(3):
+            d = draw(lab, seed)
+            out, code = run_sed_check(lab, d, p.machine, tmp_path, env,
+                                      {name: _instance_text(change(lab.SOLUTIONS[name]), d)})
+            assert code == 1 and any(line.startswith(f'{name}: DIFFERENT') for line in out.splitlines()), (seed, out)
+
+    @pytest.mark.parametrize('name, change, failing', MISTAKES)
     def test_mistakes(self, lab, tmp_path, name, change, failing):
         env = gnu_env(tmp_path)
         p = lab.PROGRAM[name]
@@ -483,9 +520,13 @@ class TestWithGnuSed:
 
 
 class TestReplay:
-    """Live captures of live_review.py --solve-states (2026-12-16, sysreseval/base13:1.38 under the Podman engine;
-    the same results with Kathara on Docker): tests/mock_data/sed1/<kind>.json. variants.json: a project whose
-    scripts were written by hand, some in other correct ways, some with the classic mistakes of the questions."""
+    """Live captures of live_review.py --solve-states (2026-12-19, after the review: sysreseval/base13:1.38 under
+    the Podman engine): tests/mock_data/sed1/<kind>.json. variants.json: a project whose scripts were written by
+    hand, some in other correct ways (active, subjects, sample, macs, tracebacks), some with the classic mistakes
+    of the questions: section ends at the first empty line, since and first-error unanchored (the date and ERROR
+    inside messages), block-delete's marks not anchored at their end, banner not guarded (run twice), setting
+    with spaces only before the name (the tab), invisible with l (the long line). sed-check showed DIFFERENT for
+    each mistake and OK for the others."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
@@ -503,9 +544,10 @@ class TestReplay:
 
     def test_variants(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'variants')
-        assert {e.title: e.grade for e in grade.get_grade_list() if e.grade != e.max_grade} == {'since': 0, 'first_error': 1, 'block_delete': 0, 'banner': 2, 'invisible': 0}
-        assert h.totals(grade) == (19, TOTAL, 2)
-        assert tuple(captured['total']) == (19, 2)
+        assert {e.title: e.grade for e in grade.get_grade_list() if e.grade != e.max_grade} == {
+            'section': 2, 'since': 0, 'first_error': 1, 'block_delete': 0, 'banner': 2, 'setting': 1, 'invisible': 0}
+        assert h.totals(grade) == (16, TOTAL, 2)
+        assert tuple(captured['total']) == (16, 2)
 
     def test_one_output_changed(self, lab, tmp_pub_dir):
         # a line more in the output of section.2 on its machine: that element alone loses half of its points

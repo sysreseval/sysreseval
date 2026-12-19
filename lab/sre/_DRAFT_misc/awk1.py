@@ -7,8 +7,9 @@ the data of one part where it would live on a real server:
 - ``server`` (part 1, records, fields and patterns): ``/etc/passwd`` (accounts created at start around the
   limits of the UIDs of people), ``/etc/hosts`` (comments, blank lines, tabs, aliases, IPv6) and
   ``/var/log/jobs.log`` (a scheduler log): ``humans.awk``, ``logins.awk``, ``hosts.awk``, ``job.awk``;
-- ``sensors`` (part 2, computing and printf): ``/var/lib/sensors/readings.csv``: ``stats.awk``,
-  ``alerts.awk``, ``fahrenheit.awk``;
+- ``sensors`` (part 2, computing and printf): ``/var/lib/sensors/readings.csv`` (and ``freezer.csv``, a cold
+  store, which awk-check gives ``stats.awk`` as ``stats-freezer``): ``stats.awk``, ``alerts.awk``,
+  ``fahrenheit.awk``;
 - ``web`` (part 3, associative arrays, and the bonus, sorting): ``/var/log/nginx/access.log``:
   ``per-client.awk``, ``bytes-per-status.awk``, ``top-page.awk``, ``daily-visitors.awk``; bonus
   ``top-clients.awk``, ``hourly.awk``.
@@ -16,12 +17,15 @@ the data of one part where it would live on a real server:
 The programs go in ``/root/awk`` of their machine. ``awk-check`` (``/usr/local/bin``, written by ``initial``)
 runs them on the data of the machine and compares their output with the expected one, written in
 ``/root/awk/expected`` (for ``server``, computed from its real ``/etc/passwd``, read back by the multi-pass
-``initial``).
+``initial``). The samples hold the cases the questions name, so that awk-check shows the classic mistakes (a
+reading of exactly HOT, a DRY humidity, a humidity of one digit, every temperature above zero in
+``readings.csv`` and below zero in ``freezer.csv``, counts of three and two digits among the most active clients,
+the shells ``/sbin/nologin`` and ``/bin/false``, UIDs 999 and 1000).
 
 Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
 inputs** of the same formats (two per kind of data, drawn from ``Data.seed``, with the edge cases each question
-names) into a temporary directory (``lib/program_check.py``), runs every program on both with ``awk -f`` and a
-timeout, and compares the output with a Python reference of the lab. A program gets its points when both
+names, by construction) into a temporary directory (``lib/program_check.py``), runs every program on both with
+``awk -f`` and a timeout, and compares the output with a Python reference of the lab. A program gets its points when both
 outputs are right, half when one is. Values drawn per instance: the job of part 1, the two thresholds of part
 2, the number of clients of the bonus.
 
@@ -61,6 +65,7 @@ PASSWD = "/etc/passwd"
 HOSTS = "/etc/hosts"
 JOBS_LOG = "/var/log/jobs.log"
 READINGS = "/var/lib/sensors/readings.csv"
+FREEZER = "/var/lib/sensors/freezer.csv"
 ACCESS_LOG = "/var/log/nginx/access.log"
 CHECK_TIMEOUT = 120  # one test per machine: every program twice, 5 s at most each
 
@@ -295,36 +300,58 @@ def readings_text(rows) -> str:
 
 
 def sample_readings(d) -> str:
+    """The readings of the sensors (awk-check): a spring day, every temperature above zero, with the cases of the
+    questions: a temperature of exactly HOT, 9.5 and 4.0, a humidity of exactly DRY and one of a single digit
+    (both with a temperature below HOT)."""
     rnd = _rnd(d, "sample:readings")
     start = _nights(rnd, 1)[0] + timedelta(hours=6)
     rows = []
     for k in range(48):
         t = start + timedelta(minutes=15 * k)
         for sensor, (low, high) in SENSORS.items():
-            rows.append((t, sensor, _celsius(rnd.randint(low, high)), rnd.randint(12, 85)))
+            rows.append([t, sensor, _celsius(rnd.randint(max(low, 5), high)), rnd.randint(12, 85)])
+    cases = [("rack-a1", f"{d.hot}.0", 50), ("cold-room", "9.5", 60), ("cold-room", "4.0", 55),
+             ("ups-room", _celsius(rnd.randint(180, 260)), d.dry), ("roof", _celsius(rnd.randint(5, 160)),
+                                                                    rnd.randint(3, 9))]
+    names = list(SENSORS)
+    for slot, (sensor, celsius, humidity) in zip(rnd.sample(range(48), len(cases)), cases):
+        rows[slot * len(names) + names.index(sensor)][2:] = [celsius, humidity]
     return readings_text(rows)
 
 
+def sample_freezer(d) -> str:
+    """The readings of a cold store (awk-check stats-freezer): every temperature below zero."""
+    rnd = _rnd(d, "sample:freezer")
+    start = _nights(rnd, 1)[0] + timedelta(hours=6)
+    return readings_text([(start + timedelta(minutes=30 * k), "freezer", _celsius(-rnd.randint(150, 250)),
+                           rnd.randint(30, 60)) for k in range(24)])
+
+
 def hidden_readings(d, i: int) -> str:
-    """Reading 1: every sensor, a temperature of exactly HOT, a humidity of exactly DRY, 9.5 and 4.0 (a string
-    comparison with HOT gets them wrong), values above HOT and below DRY.  Reading 2: a cold store and the roof
-    in winter, every temperature below zero, some humidities below DRY."""
+    """Reading 1: every temperature above zero (a minimum started at 0 gets it wrong), every sensor, a temperature
+    of exactly HOT, a humidity of exactly DRY and one of a single digit, 9.5 and 4.0 (a string comparison with HOT
+    or DRY gets them wrong), values above HOT and below DRY.  Reading 2: a cold store and the roof in winter, every
+    temperature below zero (a maximum started at 0 gets it wrong), some humidities below DRY, one of them of a
+    single digit, and one of exactly DRY."""
     rnd = _rnd(d, f"hidden:readings:{i}")
     start = _nights(rnd, 1)[0] + timedelta(hours=rnd.randint(0, 12))
     rows = []
     if i == 1:
-        values = [(_celsius(rnd.randint(low, high)), rnd.randint(d.dry + 1, 85))
+        values = [(_celsius(rnd.randint(max(low, 5), high)), rnd.randint(d.dry + 1, 85))
                   for low, high in rnd.choices(list(SENSORS.values()), k=14)]
         values += [(f"{d.hot}.0", 50), ("9.5", 60), ("4.0", 55), (_celsius(10 * d.hot + rnd.randint(1, 30)), 40),
                    (_celsius(rnd.randint(150, 250)), d.dry), (_celsius(rnd.randint(150, 250)), d.dry - 3),
-                   (_celsius(-rnd.randint(5, 80)), 70)]
+                   (_celsius(rnd.randint(150, 250)), rnd.randint(3, 9))]
         rnd.shuffle(values)
         sensors = list(SENSORS)
         for k, (c, h) in enumerate(values):
             rows.append((start + timedelta(minutes=5 * k), rnd.choice(sensors), c, h))
     else:
         for k in range(16):
-            humidity = rnd.randint(d.dry + 1, 90) if k % 4 else rnd.randint(5, d.dry - 1)
+            if k % 4:
+                humidity = rnd.randint(d.dry + 1, 90)
+            else:
+                humidity = rnd.randint(3, 9) if k == 0 else rnd.randint(5, d.dry - 1)
             rows.append((start + timedelta(minutes=10 * k), rnd.choice(("freezer", "roof")),
                          _celsius(-rnd.randint(5, 250)), humidity))
         rows.append((start + timedelta(minutes=170), "roof", _celsius(-rnd.randint(5, 60)), d.dry))
@@ -391,13 +418,20 @@ def _response(rnd, path: str):
     return (404, str(rnd.randint(150, 200))) if rnd.random() < 0.05 else (200, str(rnd.randint(2000, 30000)))
 
 
-def access_text(rnd, top_n: int, top_range: range, others: int, days: int) -> str:
-    """A combined access log: the top_n + 1 most active clients have different numbers of requests (no tie
-    for the bonus), one path leads, at least one ``304 -`` per log, every day has requests, and the hours 03
-    and 04 have none."""
-    addresses = _client_addresses(rnd, top_n + 1 + others)
+def top_counts(rnd, top_n: int, low: int) -> List[int]:
+    """The requests of the top_n + 1 most active clients, decreasing and all different (no tie for the bonus):
+    the first has one digit more than the others (*low*, a power of 10, to 1.4 times it; the others from 3 tenths
+    of it to *low* - 1), so that a sort of the text (sort -r) puts it after them."""
+    return [rnd.randint(low, low * 14 // 10)] + sorted(rnd.sample(range(max(3, low * 3 // 10), low), top_n),
+                                                       reverse=True)
+
+
+def access_text(rnd, tops: List[int], others: int, days: int) -> str:
+    """A combined access log: the clients of *tops* (decreasing) have these numbers of requests, *others* clients
+    fewer, one path leads, at least one ``304 -`` per log, every day has requests, and the hours 03 and 04 have
+    none."""
+    addresses = _client_addresses(rnd, len(tops) + others)
     rnd.shuffle(addresses)
-    tops = sorted(rnd.sample(top_range, top_n + 1), reverse=True)
     counts = tops + [rnd.randint(1, tops[-1] - 1) for _ in range(others)]
     clients = [a for a, n in zip(addresses, counts) for _ in range(n)]
     total = len(clients)
@@ -434,12 +468,13 @@ def access_text(rnd, top_n: int, top_range: range, others: int, days: int) -> st
 
 
 def sample_access(d) -> str:
-    return access_text(_rnd(d, "sample:access"), d.top_n, range(40, 140), 25, 3)
+    rnd = _rnd(d, "sample:access")
+    return access_text(rnd, top_counts(rnd, d.top_n, 100), 25, 3)
 
 
 def hidden_access(d, i: int) -> str:
     rnd = _rnd(d, f"hidden:access:{i}")
-    return access_text(rnd, d.top_n, range(3, 11), rnd.randint(3, 5), 2 if i == 1 else 3)
+    return access_text(rnd, top_counts(rnd, d.top_n, 10), rnd.randint(3, 5), 2 if i == 1 else 3)
 
 
 def _requests(text: str):
@@ -523,6 +558,8 @@ PROGRAMS = (
     Program("hourly", "web", "bonus", 2, "access", ACCESS_LOG, ref_hourly),
 )
 PROGRAM = {p.name: p for p in PROGRAMS}
+# awk-check runs these programs on a second sample of their machine: (its name in awk-check, program, sample)
+EXTRA_CHECKS = (("stats-freezer", "stats", FREEZER),)
 HIDDEN = {"passwd": hidden_passwd, "hosts": hidden_hosts, "jobs": hidden_jobs, "readings": hidden_readings,
           "access": hidden_access}
 
@@ -653,16 +690,24 @@ def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCas
 
 
 def check_entries(machine: str) -> List[CheckEntry]:
-    return [CheckEntry(name=p.name, program=p.path, command=f"awk -f {p.path} {p.sample}",
-                       expected=f"{EXPECTED_DIR}/{p.name}.out", ordered=p.ordered)
-            for p in PROGRAMS if p.machine == machine]
+    """The programs of *machine* in awk-check, each followed by its runs on a second sample (EXTRA_CHECKS)."""
+    entries = []
+    for p in PROGRAMS:
+        if p.machine == machine:
+            runs = [(p.name, p.sample)] + [(name, sample) for name, program, sample in EXTRA_CHECKS
+                                           if program == p.name]
+            entries += [CheckEntry(name=name, program=p.path, command=f"awk -f {p.path} {sample}",
+                                   expected=f"{EXPECTED_DIR}/{name}.out", ordered=p.ordered) for name, sample in runs]
+    return entries
 
 
 # the samples of the machines (server: /etc/passwd is the real one, read back by initial)
 
 def server_accounts(d):
     """(login, uid, shell) of the accounts created on server: people around the limits of the UIDs, one of them
-    without a shell field, one with a refused shell; useradd -r gives the system account its UID."""
+    without a shell field, one with a refused shell; useradd -r gives the system account its UID.  The image
+    (base13 1.38) has UID 999 (dnsmasq), 1000 (etudiant), 65534 and the shells /bin/false and /bin/sync already;
+    the system account gets /sbin/nologin."""
     return [(login, uid, shell) for login, uid, shell in zip(d.users, d.uids, d.shells)] + [
         ("mirror", 60000, "/bin/sh"), ("archive", 60001, "/bin/sh")]
 
@@ -681,7 +726,7 @@ def sample_jobs(d) -> str:
 def samples(d) -> Dict[str, str]:
     """The data files written by initial (all but /etc/passwd)."""
     return {HOSTS: sample_hosts(d), JOBS_LOG: sample_jobs(d), READINGS: sample_readings(d),
-            ACCESS_LOG: sample_access(d)}
+            FREEZER: sample_freezer(d), ACCESS_LOG: sample_access(d)}
 
 
 @dataclass(slots=True)
@@ -838,6 +883,29 @@ In an action, `next` ends the work on the current record and goes to the next on
 first in a program skips the comments for every later rule); `exit` stops reading: the `END` rules still
 run, and `exit 3` makes 3 the exit status of awk.
 
+An action is a list of **statements**, one per line or separated by `;`; braces group several statements
+where one is expected:
+
+| statement | runs |
+|-----------|------|
+| `if (condition) s1 else s2` | `s1` when the condition is true, else `s2` (the `else` part may be left out) |
+| `while (condition) s` | `s` again and again, as long as the condition is true |
+| `for (i = 1; i <= NF; i++) s` | `s` once per value of a counter: a start, a test before each turn, a step after it (here every field) |
+| `for (k in a) s` | `s` for each index of an array (section @@ref:arrays@@) |
+
+```
+{
+    if ($3 > 100) {             # two statements: braces
+        big++
+        print "big:", $1
+    } else
+        small++
+    for (i = 1; i <= NF; i++)   # every field of the record
+        if ($i ~ /^[0-9]+$/)
+            numbers++
+}
+```
+
 The **regular expressions** are extended ones (as `grep -E`): `.` any character, `*` `+` `?` the
 previous item repeated, `^` and `$` the start and the end of the text tested, `[0-9]` a character of a
 set, `[^,]` a character out of it, `(ab|cd)` an alternative, `\\.` a literal dot, `\\/` a slash inside
@@ -856,6 +924,16 @@ another record ends the range too early, or another one starts it too soon.
   the power.
 - **Concatenation** is writing things side by side: `$1 "-" $2`. So `print $1 $2` glues the two fields,
   while `print $1, $2` puts `OFS` between them.
+- Three functions take a string apart: `length(s)` is its number of characters; `substr(s, i, n)` is the
+  `n` characters of `s` from position `i` (the first character is at position 1), `substr(s, i)` everything
+  from `i` on; `split(s, a, sep)` cuts `s` at each `sep` into `a[1]`, `a[2]`... and returns the number of
+  pieces:
+
+```
+echo 'Mar 14 06:15:02 web1' | awk '{ print substr($3, 1, 2), length($4) }'    # 06 4
+echo '2025-03-14' | awk '{ n = split($1, d, "-"); print n, d[2] }'           # 3 03
+```
+
 - A string used as a number gives the number it starts with: `"85%" + 0` is 85, `"12abc" + 0` is 12,
   and `"abc" + 0` or `"-" + 0` is 0.
 - A **comparison** is numeric when both sides are numbers, and a field that looks like a number (a
@@ -1005,6 +1083,8 @@ END {
 | skip a header, empty lines, comments | `NR > 1`, `NF == 0 { next }`, `/^#/ { next }` |
 | lines between two marks | `/start/, /end/` |
 | a condition on a field | `$3 > 100`, `$7 == "/bin/sh"`, `$2 ~ /^web/` |
+| tests and loops | `if (...) ... else ...`, `while (...)`, `for (i = 1; i <= NF; i++)` |
+| a part of a string | `substr($3, 1, 2)`, `split($1, d, "-")`, `length($1)` |
 | count, sum, average | `n++`, `s += $3`, `END { print s / n }` |
 | a minimum, a maximum | `if (n == 1 || $3 > max) max = $3` |
 | formatted output | `printf "%-10s %6.1f\\n", $1, $2` |
@@ -1033,14 +1113,17 @@ END {
             self.cmd("server", f"useradd -m -u {uid} -s {shell or '/bin/sh'} {login}")
             if not shell:
                 self.cmd("server", f"usermod -s '' {login}")
-        self.cmd("server", "useradd -r -M -s /usr/sbin/nologin scanner")
+        self.cmd("server", "useradd -r -M -s /sbin/nologin scanner")
         data = samples(d)
-        machine_of = {p.sample: p.machine for p in PROGRAMS}
+        machine_of = {p.sample: p.machine for p in PROGRAMS} | {s: PROGRAM[p].machine for _, p, s in EXTRA_CHECKS}
         for path, text in data.items():
             self.file(machine_of[path], path, text)
         for p in PROGRAMS:
             if p.sample != PASSWD:
                 self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", p.reference(data[p.sample], d))
+        for name, program, sample in EXTRA_CHECKS:
+            p = PROGRAM[program]
+            self.file(p.machine, f"{EXPECTED_DIR}/{name}.out", p.reference(data[sample], d))
         passwd, _ = self.cmd("server", f"cat {PASSWD}", step=2)
         for p in PROGRAMS:
             if p.sample == PASSWD:
@@ -1127,7 +1210,7 @@ part:
 | machine | address | data | programs |
 |---------|---------|------|----------|
 | `server` | {server} | `/etc/passwd`, `/etc/hosts`, `/var/log/jobs.log` | part 1: `humans.awk`, `logins.awk`, `hosts.awk`, `job.awk` |
-| `sensors` | {sensors} | `/var/lib/sensors/readings.csv` | part 2: `stats.awk`, `alerts.awk`, `fahrenheit.awk` |
+| `sensors` | {sensors} | `/var/lib/sensors/readings.csv`, `/var/lib/sensors/freezer.csv` | part 2: `stats.awk`, `alerts.awk`, `fahrenheit.awk` |
 | `web` | {web} | `/var/log/nginx/access.log` | part 3: `per-client.awk`, `bytes-per-status.awk`, `top-page.awk`, `daily-visitors.awk`; bonus: `top-clients.awk`, `hourly.awk` |
 
 Each question gives the command line of the program, the exact output it must print and the cases it
@@ -1295,12 +1378,14 @@ at `{job}-check`, and `/finished/` would end at the end of the other job):
 Sections @@ref:values@@ to @@ref:computing@@. On `sensors`, the collector of the sensors of a data centre
 writes `/var/lib/sensors/readings.csv`: a header line `time,sensor,celsius,humidity`, then one reading per
 line, such as `2025-03-14T06:15:00,rack-a1,24.5,41` (a temperature in degrees Celsius with one decimal,
-a relative humidity in %). Write the three programs below in `/root/awk`; each is run as
-`awk -f /root/awk/NAME.awk FILE`.
+a relative humidity in %). A cold store writes `/var/lib/sensors/freezer.csv` in the same format. Write the
+three programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
 """)
             + instructor(tr("""
-**For the instructor.** The hidden inputs of `sensors`: one file of every sensor with the limit values
-and 9.5 / 4.0, one file whose temperatures are all below zero (it catches a maximum started at 0).
+**For the instructor.** The hidden inputs of `sensors`: one file of every sensor whose temperatures are
+all above zero (it catches a minimum started at 0), with the limit values, 9.5 / 4.0 and a humidity of one
+digit; one file whose temperatures are all below zero (it catches a maximum started at 0), with a humidity of
+one digit too.
 """)),
         )
         self.question_dummy(
@@ -1318,7 +1403,9 @@ max 31.2
 average 18.4
 ```
 
-The header line is not a reading. One file of the evaluation has every temperature below zero.
+The header line is not a reading. One file of the evaluation has every temperature above zero, the other
+every temperature below zero. `awk-check` runs the program on both files of `sensors`: `readings.csv`
+(`stats`) and `freezer.csv` (`stats-freezer`).
 """)
             + instructor(tr("""
 **Solution.** The first reading starts the minimum and the maximum; `printf` rounds the three values:
@@ -1342,8 +1429,8 @@ the humidity right-aligned in 3 characters followed by `%`, one space between th
 2025-03-14T06:15:00 roof        -12.5  14%
 ```
 
-The files of the evaluation have temperatures of exactly {hot}.0, humidities of exactly {dry}, and
-temperatures such as 9.5 and 4.0 (compare numbers, not strings).
+The files of the evaluation have temperatures of exactly {hot}.0, humidities of exactly {dry} and of one
+digit, and temperatures such as 9.5 and 4.0 (compare numbers, not strings).
 """).format(hot=d.hot, dry=d.dry)
             + instructor(tr("""
 **Solution.** The constants of the test are not quoted, so the comparisons are numeric; `%-10s`, `%6.1f`
@@ -1386,7 +1473,8 @@ time,sensor,celsius,humidity,fahrenheit
             title=tr("Associative arrays (on web)"),
             hash="c3f19a6e0d7b2845",
             description=tr("""
-Section @@ref:arrays@@. On `web`, nginx writes `/var/log/nginx/access.log` in the *combined* format:
+Section @@ref:arrays@@ (and `substr()`, section @@ref:values@@). On `web`, nginx writes
+`/var/log/nginx/access.log` in the *combined* format:
 
 ```
 198.51.100.23 - - [14/Mar/2025:06:15:02 +0000] "GET /index.html HTTP/1.1" 200 5120 "-" "curl/8.14.1"
@@ -1502,7 +1590,8 @@ Section @@ref:sorting@@. Two more programs on the access log of `web`, run as
 `awk -f /root/awk/NAME.awk FILE`; here the order of the lines counts.
 
 1. `top-clients.awk`: the **{n}** most active clients, most active first: the number of requests, then
-   the address, separated by a space (there is no tie among them): `42 192.0.2.7`.
+   the address, separated by a space (there is no tie among them; their numbers of requests have one or
+   two digits: sort them as numbers): `42 192.0.2.7`.
 2. `hourly.awk`: for each hour of the day from `00` to `23`, in this order, the hour on two digits and
    the number of requests made during that hour, all days together; an hour without request is printed
    with 0: `07 12`.
@@ -1702,6 +1791,29 @@ In an action, `next` ends the work on the current record and goes to the next on
 first in a program skips the comments for every later rule); `exit` stops reading: the `END` rules still
 run, and `exit 3` makes 3 the exit status of awk.
 
+An action is a list of **statements**, one per line or separated by `;`; braces group several statements
+where one is expected:
+
+| statement | runs |
+|-----------|------|
+| `if (condition) s1 else s2` | `s1` when the condition is true, else `s2` (the `else` part may be left out) |
+| `while (condition) s` | `s` again and again, as long as the condition is true |
+| `for (i = 1; i <= NF; i++) s` | `s` once per value of a counter: a start, a test before each turn, a step after it (here every field) |
+| `for (k in a) s` | `s` for each index of an array (section @@ref:arrays@@) |
+
+```
+{
+    if ($3 > 100) {             # two statements: braces
+        big++
+        print "big:", $1
+    } else
+        small++
+    for (i = 1; i <= NF; i++)   # every field of the record
+        if ($i ~ /^[0-9]+$/)
+            numbers++
+}
+```
+
 The **regular expressions** are extended ones (as `grep -E`): `.` any character, `*` `+` `?` the
 previous item repeated, `^` and `$` the start and the end of the text tested, `[0-9]` a character of a
 set, `[^,]` a character out of it, `(ab|cd)` an alternative, `\\.` a literal dot, `\\/` a slash inside
@@ -1737,6 +1849,29 @@ Dans une action, `next` termine le travail sur l'enregistrement courant et passe
 tête d'un programme saute les commentaires pour toutes les règles suivantes) ; `exit` arrête la lecture : les
 règles `END` s'exécutent quand même, et `exit 3` fait de 3 le code de retour d'awk.
 
+Une action est une liste d'**instructions**, une par ligne ou séparées par `;` ; des accolades regroupent
+plusieurs instructions là où une seule est attendue :
+
+| instruction | exécute |
+|-------------|---------|
+| `if (condition) s1 else s2` | `s1` quand la condition est vraie, sinon `s2` (la partie `else` peut manquer) |
+| `while (condition) s` | `s` encore et encore, tant que la condition est vraie |
+| `for (i = 1; i <= NF; i++) s` | `s` une fois par valeur d'un compteur : un départ, un test avant chaque tour, un pas après lui (ici, chaque champ) |
+| `for (k in a) s` | `s` pour chaque indice d'un tableau (section @@ref:arrays@@) |
+
+```
+{
+    if ($3 > 100) {             # deux instructions : des accolades
+        big++
+        print "big:", $1
+    } else
+        small++
+    for (i = 1; i <= NF; i++)   # chaque champ de l'enregistrement
+        if ($i ~ /^[0-9]+$/)
+            numbers++
+}
+```
+
 Les **expressions régulières** sont étendues (comme avec `grep -E`) : `.` n'importe quel caractère, `*` `+` `?`
 l'élément précédent répété, `^` et `$` le début et la fin du texte testé, `[0-9]` un caractère d'un ensemble,
 `[^,]` un caractère hors de l'ensemble, `(ab|cd)` une alternative, `\\.` un point littéral, `\\/` une barre oblique
@@ -1755,6 +1890,16 @@ un autre enregistrement termine l'intervalle trop tôt, ou un autre encore le fa
   the power.
 - **Concatenation** is writing things side by side: `$1 "-" $2`. So `print $1 $2` glues the two fields,
   while `print $1, $2` puts `OFS` between them.
+- Three functions take a string apart: `length(s)` is its number of characters; `substr(s, i, n)` is the
+  `n` characters of `s` from position `i` (the first character is at position 1), `substr(s, i)` everything
+  from `i` on; `split(s, a, sep)` cuts `s` at each `sep` into `a[1]`, `a[2]`... and returns the number of
+  pieces:
+
+```
+echo 'Mar 14 06:15:02 web1' | awk '{ print substr($3, 1, 2), length($4) }'    # 06 4
+echo '2025-03-14' | awk '{ n = split($1, d, "-"); print n, d[2] }'           # 3 03
+```
+
 - A string used as a number gives the number it starts with: `"85%" + 0` is 85, `"12abc" + 0` is 12,
   and `"abc" + 0` or `"-" + 0` is 0.
 - A **comparison** is numeric when both sides are numbers, and a field that looks like a number (a
@@ -1775,6 +1920,16 @@ echo '9.5 10' | awk '{ print ($1 < $2), ($1 < "10") }'      # 1 0
   `^` la puissance.
 - La **concaténation** consiste à écrire des éléments côte à côte : `$1 "-" $2`. Ainsi `print $1 $2` colle les
   deux champs, alors que `print $1, $2` met `OFS` entre eux.
+- Trois fonctions découpent une chaîne : `length(s)` donne son nombre de caractères ; `substr(s, i, n)` les `n`
+  caractères de `s` à partir de la position `i` (le premier caractère est en position 1), `substr(s, i)` tout ce
+  qui suit à partir de `i` ; `split(s, a, sep)` coupe `s` à chaque `sep` dans `a[1]`, `a[2]`... et renvoie le
+  nombre de morceaux :
+
+```
+echo 'Mar 14 06:15:02 web1' | awk '{ print substr($3, 1, 2), length($4) }'    # 06 4
+echo '2025-03-14' | awk '{ n = split($1, d, "-"); print n, d[2] }'           # 3 03
+```
+
 - Une chaîne utilisée comme nombre donne le nombre par lequel elle commence : `"85%" + 0` vaut 85, `"12abc" + 0`
   vaut 12, et `"abc" + 0` ou `"-" + 0` vaut 0.
 - Une **comparaison** est numérique quand les deux côtés sont des nombres, et un champ qui ressemble à un nombre
@@ -2043,6 +2198,8 @@ END {
 | skip a header, empty lines, comments | `NR > 1`, `NF == 0 { next }`, `/^#/ { next }` |
 | lines between two marks | `/start/, /end/` |
 | a condition on a field | `$3 > 100`, `$7 == "/bin/sh"`, `$2 ~ /^web/` |
+| tests and loops | `if (...) ... else ...`, `while (...)`, `for (i = 1; i <= NF; i++)` |
+| a part of a string | `substr($3, 1, 2)`, `split($1, d, "-")`, `length($1)` |
 | count, sum, average | `n++`, `s += $3`, `END { print s / n }` |
 | a minimum, a maximum | `if (n == 1 || $3 > max) max = $3` |
 | formatted output | `printf "%-10s %6.1f\\n", $1, $2` |
@@ -2059,6 +2216,8 @@ END {
 | sauter un en-tête, les lignes vides, les commentaires | `NR > 1`, `NF == 0 { next }`, `/^#/ { next }` |
 | les lignes entre deux marques | `/start/, /end/` |
 | une condition sur un champ | `$3 > 100`, `$7 == "/bin/sh"`, `$2 ~ /^web/` |
+| des tests et des boucles | `if (...) ... else ...`, `while (...)`, `for (i = 1; i <= NF; i++)` |
+| une partie d'une chaîne | `substr($3, 1, 2)`, `split($1, d, "-")`, `length($1)` |
 | compter, additionner, faire une moyenne | `n++`, `s += $3`, `END { print s / n }` |
 | un minimum, un maximum | `if (n == 1 || $3 > max) max = $3` |
 | une sortie formatée | `printf "%-10s %6.1f\\n", $1, $2` |
@@ -2080,7 +2239,7 @@ part:
 | machine | address | data | programs |
 |---------|---------|------|----------|
 | `server` | {server} | `/etc/passwd`, `/etc/hosts`, `/var/log/jobs.log` | part 1: `humans.awk`, `logins.awk`, `hosts.awk`, `job.awk` |
-| `sensors` | {sensors} | `/var/lib/sensors/readings.csv` | part 2: `stats.awk`, `alerts.awk`, `fahrenheit.awk` |
+| `sensors` | {sensors} | `/var/lib/sensors/readings.csv`, `/var/lib/sensors/freezer.csv` | part 2: `stats.awk`, `alerts.awk`, `fahrenheit.awk` |
 | `web` | {web} | `/var/log/nginx/access.log` | part 3: `per-client.awk`, `bytes-per-status.awk`, `top-page.awk`, `daily-visitors.awk`; bonus: `top-clients.awk`, `hourly.awk` |
 
 Each question gives the command line of the program, the exact output it must print and the cases it
@@ -2103,7 +2262,7 @@ sur la machine de la partie :
 | machine | adresse | données | programmes |
 |---------|---------|------|----------|
 | `server` | {server} | `/etc/passwd`, `/etc/hosts`, `/var/log/jobs.log` | partie 1 : `humans.awk`, `logins.awk`, `hosts.awk`, `job.awk` |
-| `sensors` | {sensors} | `/var/lib/sensors/readings.csv` | partie 2 : `stats.awk`, `alerts.awk`, `fahrenheit.awk` |
+| `sensors` | {sensors} | `/var/lib/sensors/readings.csv`, `/var/lib/sensors/freezer.csv` | partie 2 : `stats.awk`, `alerts.awk`, `fahrenheit.awk` |
 | `web` | {web} | `/var/log/nginx/access.log` | partie 3 : `per-client.awk`, `bytes-per-status.awk`, `top-page.awk`, `daily-visitors.awk` ; bonus : `top-clients.awk`, `hourly.awk` |
 
 Chaque question donne la ligne de commande du programme, la sortie exacte qu'il doit afficher et les cas qu'il
@@ -2328,21 +2487,25 @@ démarrerait aussi à `{job}-check`, et `/finished/` s'arrêterait à la fin de 
 Sections @@ref:values@@ to @@ref:computing@@. On `sensors`, the collector of the sensors of a data centre
 writes `/var/lib/sensors/readings.csv`: a header line `time,sensor,celsius,humidity`, then one reading per
 line, such as `2025-03-14T06:15:00,rack-a1,24.5,41` (a temperature in degrees Celsius with one decimal,
-a relative humidity in %). Write the three programs below in `/root/awk`; each is run as
-`awk -f /root/awk/NAME.awk FILE`.
+a relative humidity in %). A cold store writes `/var/lib/sensors/freezer.csv` in the same format. Write the
+three programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
 """: """
 Sections @@ref:values@@ à @@ref:computing@@. Sur `sensors`, le collecteur des capteurs d'un centre de données
 écrit `/var/lib/sensors/readings.csv` : une ligne d'en-tête `time,sensor,celsius,humidity`, puis un relevé par
 ligne, comme `2025-03-14T06:15:00,rack-a1,24.5,41` (une température en degrés Celsius avec une décimale, une
-humidité relative en %). Écrivez les trois programmes ci-dessous dans `/root/awk` ; chacun est lancé par
-`awk -f /root/awk/NOM.awk FICHIER`.
+humidité relative en %). Une chambre froide écrit `/var/lib/sensors/freezer.csv` au même format. Écrivez les
+trois programmes ci-dessous dans `/root/awk` ; chacun est lancé par `awk -f /root/awk/NOM.awk FICHIER`.
 """,
     """
-**For the instructor.** The hidden inputs of `sensors`: one file of every sensor with the limit values
-and 9.5 / 4.0, one file whose temperatures are all below zero (it catches a maximum started at 0).
+**For the instructor.** The hidden inputs of `sensors`: one file of every sensor whose temperatures are
+all above zero (it catches a minimum started at 0), with the limit values, 9.5 / 4.0 and a humidity of one
+digit; one file whose temperatures are all below zero (it catches a maximum started at 0), with a humidity of
+one digit too.
 """: """
-**Pour l'enseignant.** Les entrées cachées de `sensors` : un fichier avec tous les capteurs, les valeurs limites
-et 9.5 / 4.0, un fichier dont les températures sont toutes inférieures à zéro (le piège du maximum parti de 0).
+**Pour l'enseignant.** Les entrées cachées de `sensors` : un fichier avec tous les capteurs, dont les
+températures sont toutes supérieures à zéro (le piège du minimum parti de 0), avec les valeurs limites, 9.5 / 4.0
+et une humidité d'un seul chiffre ; un fichier dont les températures sont toutes inférieures à zéro (le piège du
+maximum parti de 0), avec lui aussi une humidité d'un seul chiffre.
 """,
     "stats.awk: the statistics of the readings": "stats.awk : les statistiques des relevés",
     """
@@ -2356,7 +2519,9 @@ max 31.2
 average 18.4
 ```
 
-The header line is not a reading. One file of the evaluation has every temperature below zero.
+The header line is not a reading. One file of the evaluation has every temperature above zero, the other
+every temperature below zero. `awk-check` runs the program on both files of `sensors`: `readings.csv`
+(`stats`) and `freezer.csv` (`stats-freezer`).
 """: """
 Affichez le nombre de relevés, la température la plus basse et la plus haute, et la température moyenne (une
 décimale pour les trois températures), exactement sous cette forme :
@@ -2368,7 +2533,9 @@ max 31.2
 average 18.4
 ```
 
-La ligne d'en-tête n'est pas un relevé. Un fichier de l'évaluation a toutes ses températures inférieures à zéro.
+La ligne d'en-tête n'est pas un relevé. Un fichier de l'évaluation a toutes ses températures supérieures à zéro,
+l'autre toutes ses températures inférieures à zéro. `awk-check` lance le programme sur les deux fichiers de
+`sensors` : `readings.csv` (`stats`) et `freezer.csv` (`stats-freezer`).
 """,
     """
 **Solution.** The first reading starts the minimum and the maximum; `printf` rounds the three values:
@@ -2393,8 +2560,8 @@ the humidity right-aligned in 3 characters followed by `%`, one space between th
 2025-03-14T06:15:00 roof        -12.5  14%
 ```
 
-The files of the evaluation have temperatures of exactly {hot}.0, humidities of exactly {dry}, and
-temperatures such as 9.5 and 4.0 (compare numbers, not strings).
+The files of the evaluation have temperatures of exactly {hot}.0, humidities of exactly {dry} and of one
+digit, and temperatures such as 9.5 and 4.0 (compare numbers, not strings).
 """: """
 Affichez les relevés dont la température est **supérieure à {hot}** °C ou dont l'humidité est **inférieure à
 {dry}** % (strictement : {hot}.0 °C ou {dry} % ne donne pas d'alerte), dans l'ordre du fichier, en colonnes
@@ -2406,8 +2573,8 @@ colonnes :
 2025-03-14T06:15:00 roof        -12.5  14%
 ```
 
-Les fichiers de l'évaluation ont des températures d'exactement {hot}.0, des humidités d'exactement {dry}, et des
-températures comme 9.5 et 4.0 (comparez des nombres, pas des chaînes).
+Les fichiers de l'évaluation ont des températures d'exactement {hot}.0, des humidités d'exactement {dry} et d'un
+seul chiffre, et des températures comme 9.5 et 4.0 (comparez des nombres, pas des chaînes).
 """,
     """
 **Solution.** The constants of the test are not quoted, so the comparisons are numeric; `%-10s`, `%6.1f`
@@ -2458,7 +2625,8 @@ time,sensor,celsius,humidity,fahrenheit
     "Part 3 - Associative arrays": "Partie 3 - Tableaux associatifs",
     "Associative arrays (on web)": "Tableaux associatifs (sur web)",
     """
-Section @@ref:arrays@@. On `web`, nginx writes `/var/log/nginx/access.log` in the *combined* format:
+Section @@ref:arrays@@ (and `substr()`, section @@ref:values@@). On `web`, nginx writes
+`/var/log/nginx/access.log` in the *combined* format:
 
 ```
 198.51.100.23 - - [14/Mar/2025:06:15:02 +0000] "GET /index.html HTTP/1.1" 200 5120 "-" "curl/8.14.1"
@@ -2469,7 +2637,8 @@ With the default separator, `$1` is the address of the client, `$4` the date (`[
 sent). Write the four programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`. The
 lines of their output may come **in any order**, except for `top-page.awk`, which prints one line.
 """: """
-Section @@ref:arrays@@. Sur `web`, nginx écrit `/var/log/nginx/access.log` au format *combined* :
+Section @@ref:arrays@@ (et `substr()`, section @@ref:values@@). Sur `web`, nginx écrit
+`/var/log/nginx/access.log` au format *combined* :
 
 ```
 198.51.100.23 - - [14/Mar/2025:06:15:02 +0000] "GET /index.html HTTP/1.1" 200 5120 "-" "curl/8.14.1"
@@ -2618,7 +2787,8 @@ Section @@ref:sorting@@. Two more programs on the access log of `web`, run as
 `awk -f /root/awk/NAME.awk FILE`; here the order of the lines counts.
 
 1. `top-clients.awk`: the **{n}** most active clients, most active first: the number of requests, then
-   the address, separated by a space (there is no tie among them): `42 192.0.2.7`.
+   the address, separated by a space (there is no tie among them; their numbers of requests have one or
+   two digits: sort them as numbers): `42 192.0.2.7`.
 2. `hourly.awk`: for each hour of the day from `00` to `23`, in this order, the hour on two digits and
    the number of requests made during that hour, all days together; an hour without request is printed
    with 0: `07 12`.
@@ -2627,7 +2797,8 @@ Section @@ref:sorting@@. Deux programmes de plus sur le journal d'accès de `web
 `awk -f /root/awk/NOM.awk FICHIER` ; ici, l'ordre des lignes compte.
 
 1. `top-clients.awk` : les **{n}** clients les plus actifs, le plus actif en premier : le nombre de requêtes, puis
-   l'adresse, séparés par une espace (il n'y a pas d'ex aequo entre eux) : `42 192.0.2.7`.
+   l'adresse, séparés par une espace (il n'y a pas d'ex aequo entre eux ; leurs nombres de requêtes ont un ou
+   deux chiffres : triez-les comme des nombres) : `42 192.0.2.7`.
 2. `hourly.awk` : pour chaque heure de la journée de `00` à `23`, dans cet ordre, l'heure sur deux chiffres et le
    nombre de requêtes faites pendant cette heure, tous jours confondus ; une heure sans requête est affichée avec
    0 : `07 12`.
