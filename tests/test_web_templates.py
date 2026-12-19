@@ -3711,7 +3711,17 @@ settings.set('terminal_copy_on_select', !settings.get('terminal_copy_on_select')
 out.stored = JSON.parse(store['sreweb.settings']);
 process.stdout.write(JSON.stringify(out));
 """
-KEY_C, KEY_V = 67, 86
+PAGE_KEYS_RUNNER = """\
+// argv: the cases [[event, options or null], ...]
+const {pageClipboardKey, clipboardKey, COPY, CUT} = await import('./terminal_keys.js');
+const cases = JSON.parse(process.argv[2]);
+process.stdout.write(JSON.stringify({
+  words: {COPY, CUT},
+  results: cases.map(([ev, options]) => (options === null ? pageClipboardKey(ev) : pageClipboardKey(ev, options))),
+  nothing: [pageClipboardKey(null), pageClipboardKey(undefined, {})],
+}));
+"""
+KEY_C, KEY_V, KEY_X = 67, 86, 88
 
 
 def key_event(code: int, *, shift=False, ctrl=True, alt=False, meta=False, kind='keydown', place=None) -> dict:
@@ -3817,9 +3827,12 @@ class TestTerminalClipboardKeys:
 
     def test_what_the_terminal_does_with_each_decision(self):
         terminal = (JS / 'terminal.js').read_text(encoding='utf-8')
-        assert ("import {clipboardKey, isApple, COPY, COPY_CLEAR, PASTE, PASTE_READ} from './terminal_keys.js';"
+        clipboard = (JS / 'clipboard.js').read_text(encoding='utf-8')
+        assert "import {clipboardKey, COPY, COPY_CLEAR, PASTE, PASTE_READ} from './terminal_keys.js';" in terminal
+        # what the terminals share with the rest of the page (page_clipboard.js)
+        assert ("import {APPLE, copyByCommand, lateForACopy, tellNotCopied, tellRefused} from './clipboard.js';"
                 in terminal)
-        assert 'const APPLE = isApple(window.navigator.platform);' in terminal
+        assert 'export const APPLE = isApple(window.navigator.platform);' in clipboard
         # one handler of the keys, and nothing of the clipboard decided outside it
         assert terminal.count('attachCustomKeyEventHandler(') == 1
         assert 'this.term.attachCustomKeyEventHandler((ev) => this.handleClipboardKey(ev));' in terminal
@@ -3847,16 +3860,20 @@ class TestTerminalClipboardKeys:
         # the copy: the clipboard of the page, or the copy command on a field of the text; both
         # ways say whether the browser took it, and a refusal is told to the user
         assert 'return navigator.clipboard.writeText(text).then(() => true, () => false);' in terminal
-        assert terminal.count("document.execCommand('copy')") == 1
-        assert "copied = document.execCommand('copy') !== false;" in terminal
+        assert 'const copied = copyByCommand(text);' in terminal and 'execCommand' not in terminal
+        assert clipboard.count("document.execCommand('copy')") == 1
+        assert "copied = document.execCommand('copy') !== false;" in clipboard
         assert terminal.count('this.copySelection()') == 2 and terminal.count('if (!copied) {') == 2
-        assert "toast(_('The browser refused to copy the selection.'), {error: true});" in copy
-        assert "return APPLE ? '⌘C' : _('Ctrl+Shift+C');" in terminal
+        assert 'tellRefused();' in copy and 'toast(' not in terminal
+        told = clipboard[clipboard.index('export function tellRefused() {'):]
+        assert "toast(_('The browser refused to copy the selection.'), {error: true});" in told
+        assert "return APPLE ? '⌘C' : _('Ctrl+Shift+C');" in clipboard
 
     def test_nothing_copied_by_itself_from_a_read_only_terminal(self):
         """Copy on selection is for the mouse of the user: the selection of a spectator's
         terminal is the presenter's (pointer.js), never written into the clipboard of the page."""
         terminal = (JS / 'terminal.js').read_text(encoding='utf-8')
+        clipboard = (JS / 'clipboard.js').read_text(encoding='utf-8')
         start = terminal.index("this.term.attachCustomKeyEventHandler(")
         listeners = terminal[start:terminal.index('this.observer = new ResizeObserver(', start)]
         guard = listeners.index('if (!readonly) {')
@@ -3867,7 +3884,13 @@ class TestTerminalClipboardKeys:
         # too late for the browser, the write is not tried (Chrome would ask the user to let the
         # site see the clipboard): the user is told, as for a write the browser refuses
         assert '(lateForACopy() ? Promise.resolve(false) : this.copySelection()).then((copied) => {' in listeners
-        late = terminal[terminal.index('function lateForACopy() {'):terminal.index('// A page served without TLS')]
+        assert listeners.index('if (!copied) {') < listeners.index('tellNotCopied();')
+        not_copied = clipboard[clipboard.index('export function tellNotCopied() {'):
+                               clipboard.index('// A copy key, or a cut key')]
+        assert ("toast(format(_('Selection not copied (the mouse button was held too long for the browser): "
+                "press {key}.'),") in not_copied and '{key: copyKeyName()}));' in not_copied
+        late = clipboard[clipboard.index('export function lateForACopy() {'):
+                         clipboard.index('// A page served without TLS')]
         assert 'const activation = window.navigator.userActivation;' in late
         assert 'return !!activation && activation.isActive === false;' in late
         assert 'onSelectionChange' not in terminal            # a selection set by the page would copy too
@@ -3893,6 +3916,116 @@ class TestTerminalClipboardKeys:
                 "copyOnSelectBox.checked));") in terminals
         assert 'copyKeys, copyOnSelect, schemeSelect, smaller, larger);' in terminals
         assert 'copyOnSelect.hidden = spectator;' in terminals
+
+
+class TestPageClipboardKeys:
+    """The keys of the terminals in the rest of the project page (page_clipboard.js), as the Edit
+    menu of the Qt GUI has them for every view: Ctrl+Shift+C copies, Ctrl+Shift+X cuts in a text
+    field, Ctrl+Shift+V is the browser's own paste; and the copy of a selection of the lab's
+    text when the user chose it."""
+
+    def results(self, tmp_path, js, cases):
+        runner = js_project(tmp_path, PAGE_KEYS_RUNNER, 'terminal_keys.js')
+        return json.loads(js.run(tmp_path, runner, json.dumps(cases)))
+
+    def test_the_keys_outside_a_terminal(self, tmp_path, js):
+        cases, expected = [], []
+        for editable in (False, True):
+            options = {'editable': editable}
+            cases += [[key_event(KEY_C, shift=True), options], [key_event(KEY_X, shift=True), options],
+                      [key_event(KEY_V, shift=True), options],
+                      # without Shift the keys are the browser's own copy, cut and paste
+                      [key_event(KEY_C), options], [key_event(KEY_X), options], [key_event(KEY_V), options]]
+            # Ctrl+Shift+C always (the browser would open its developer tools), Ctrl+Shift+X
+            # where there is something to cut, Ctrl+Shift+V never: the browser pastes by itself
+            expected += ['copy', 'cut' if editable else None, None, None, None, None]
+        out = self.results(tmp_path, js, cases)
+        assert out['words'] == {'COPY': 'copy', 'CUT': 'cut'}
+        assert out['results'] == expected and len(cases) == 12
+        assert out['nothing'] == [None, None]
+
+    def test_every_other_key_is_left_alone(self, tmp_path, js):
+        field = {'editable': True}
+        events = []
+        for code in (KEY_C, KEY_X):
+            events += [key_event(code, shift=True, kind='keyup'), key_event(code, shift=True, kind='keypress'),
+                       key_event(code, shift=True, alt=True),        # AltGr is Ctrl+Alt on Windows
+                       key_event(code, shift=True, meta=True),
+                       key_event(code, shift=True, ctrl=False)]      # a capital letter typed in the field
+        events += [key_event(code, shift=True) for code in (65, 70, 73, 45, 13)]      # A, F, I, Insert, Enter
+        out = self.results(tmp_path, js, [[event, field] for event in events])
+        assert out['results'] == [None] * len(events) and len(events) == 15
+
+    def test_the_letter_and_the_defaults(self, tmp_path, js):
+        cases = [[key_event(KEY_C, shift=True, place='KeyH'), None],      # the letter, not the place of the key
+                 [key_event(74, shift=True, place='KeyC'), None],
+                 [key_event(KEY_X, shift=True), None],                    # no field unless told
+                 [key_event(KEY_X, shift=True, place='KeyB'), {'editable': True}]]
+        assert self.results(tmp_path, js, cases)['results'] == ['copy', None, None, 'cut']
+
+    def test_what_the_page_does_with_each_decision(self):
+        page = (JS / 'page_clipboard.js').read_text(encoding='utf-8')
+        assert "import {pageClipboardKey, COPY, CUT} from './terminal_keys.js';" in page
+        assert "import {tellNotCopied, tellRefused, tellCutRefused} from './clipboard.js';" in page
+        install = page[page.index('export function installPageClipboard('):]
+        keys = install[install.index("document.addEventListener('keydown', (ev) => {"):install.index('if (spectator) {')]
+        # the keys of the Display tab are the remote desktop's; a terminal handled its own keys
+        # (a copy made here too would be a second one) and has nothing to cut: its cut key only
+        # loses the browser's own action (Firefox switches the direction of the hidden field)
+        elsewhere = "if (ev.defaultPrevented || inside(ev.target, '.display-screen')) {\n      return;\n    }\n"
+        terminal = ("    if (inside(ev.target, '.xterm')) {\n"
+                    "      if (pageClipboardKey(ev, {editable: true}) === CUT) {\n"
+                    "        ev.preventDefault();\n      }\n      return;\n    }\n")
+        code = '\n'.join(line for line in keys.split('\n') if not line.lstrip().startswith('//'))
+        assert elsewhere + terminal + '    const field = textField();\n' in code
+        assert code.index(terminal) < code.index('pageClipboardKey(ev, {editable: Boolean(field)') \
+            < code.index("run('copy')") < code.index("run('cut')")
+        assert 'return target instanceof Element && Boolean(target.closest(selector));' in page
+        assert 'pageClipboardKey(ev, {editable: Boolean(field) && !field.readOnly && !field.disabled});' in keys
+        # nothing but a copy or a cut is cancelled: Ctrl+Shift+V stays the browser's paste
+        after = code[code.index('const field = textField();'):]
+        assert after.index('if (action !== COPY && action !== CUT) {') < after.index('ev.preventDefault();')
+        assert after.count('preventDefault') == 1 and code.count('preventDefault') == 2
+        assert 'readText' not in page and 'clipboard.write' not in page
+        # the browser's own commands, and a refusal told only when something was selected
+        assert "if (!run('copy') && wanted) {" in keys and "} else if (!run('cut') && wanted) {" in keys
+        assert keys.index("if (!run('copy') && wanted) {") < keys.index('tellRefused();') \
+            < keys.index("} else if (!run('cut') && wanted) {") < keys.index('tellCutRefused();')
+        assert 'return document.execCommand(command) !== false;' in page
+        assert page.count('execCommand(') == 1
+
+    def test_copy_on_selection_in_the_text_of_the_lab(self):
+        """Not on a spectator's page (its selection may be the presenter's), not in a field (a
+        text selected there to be replaced by a paste), and only when the user chose it."""
+        page = (JS / 'page_clipboard.js').read_text(encoding='utf-8')
+        install = page[page.index('export function installPageClipboard('):]
+        guard = install.index('if (spectator) {\n    return;\n  }')
+        assert guard < install.index("document.addEventListener('mousedown', (ev) => {")
+        assert guard < install.index("document.addEventListener('mouseup', (ev) => {")
+        assert install.count('addEventListener(') == 3
+        assert 'down = ev.button === 0 && inLabText(ev.target) ? {x: ev.clientX, y: ev.clientY} : null;' in install
+        assert ("return inside(target, '#panes .content') && "
+                "!inside(target, 'input, textarea, select, button, label');") in page
+        release = install[install.index("document.addEventListener('mouseup', (ev) => {"):]
+        # a plain click selects nothing new (on selected text, the selection is still there when
+        # the button is released): a drag, a double or triple click, a click with Shift do
+        made = "if (!from || !(ev.detail > 1 || ev.shiftKey || ev.clientX !== from.x || ev.clientY !== from.y)) {"
+        chosen = "if (!copyOnSelect() || !selection || selection.isCollapsed || selection.toString() === '') {"
+        assert release.index('down = null;') < release.index(made) < release.index(chosen)
+        assert release.index("if (!run('copy')) {") < release.index('tellNotCopied();')
+        assert 'onSelectionChange' not in page and 'selectionchange' not in page
+
+    def test_the_project_page_installs_it(self):
+        project = (JS / 'project.js').read_text(encoding='utf-8')
+        assert "import {installPageClipboard} from './page_clipboard.js';" in project
+        assert project.count('installPageClipboard(') == 1
+        controls = project[project.index('function setupControls() {'):]
+        assert ("installPageClipboard({spectator, copyOnSelect: () => settings.get('terminal_copy_on_select')});"
+                in controls)
+        # the tooltip of the checkbox of the Terminals tab says where it acts
+        terminals = (JS / 'tabs' / 'terminals.js').read_text(encoding='utf-8')
+        assert ("title: _('Copy the text selected with the mouse at once: in a terminal, in the course text "
+                "and in the questions (never in an answer field)')},") in terminals
 
 
 # ---------------------------------------------------------------------------------------------

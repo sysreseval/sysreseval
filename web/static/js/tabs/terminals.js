@@ -89,7 +89,7 @@ export function createTerminalsTab(ctx) {
   copyOnSelectBox.checked = settings.get('terminal_copy_on_select');
   copyOnSelectBox.addEventListener('change', () => settings.set('terminal_copy_on_select', copyOnSelectBox.checked));
   const copyOnSelect = el('label', {class: 'copy-on-select',
-                                    title: _('Copy the text selected with the mouse in a terminal at once')},
+                                    title: _('Copy the text selected with the mouse at once: in a terminal, in the course text and in the questions (never in an answer field)')},
     copyOnSelectBox, _('Copy on selection'));
   const smaller = el('button', {type: 'button', title: _('Smaller terminal font')}, 'A−');
   const larger = el('button', {type: 'button', title: _('Larger terminal font')}, 'A+');

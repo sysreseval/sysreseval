@@ -7,7 +7,8 @@ a window over the page (the tab kept), what is typed in it reaches the shell, th
 dragged by its title bar, docked into the Terminals tab and popped out again with the same shell
 (the xterm survives its move in the DOM); the windows of a presenter float on the spectator's
 page, read-only, at the same relative place, and follow a drag.  The keys that copy and paste in a
-terminal (``TestCopyAndPaste``), on a page given the platform of a Linux browser or of a Mac."""
+terminal (``TestCopyAndPaste``), on a page given the platform of a Linux browser or of a Mac, and
+the same keys in the other tabs of the page (``TestCopyCutAndPasteOutsideTheTerminals``)."""
 import asyncio
 import contextlib
 import json
@@ -585,17 +586,24 @@ def row_of(word: str) -> str:
             f"const r = row.getBoundingClientRect(); return {{x: r.left + 12, y: r.top + r.height / 2}}; }})()")
 
 
-async def clipboard_page(browser, url, rln, platform: str, script: str = FAKE_CLIPBOARD):
-    """The project page as a browser of *platform* loads it (navigator.platform), with *script*
-    run before its modules, on its Terminals tab with the first terminal connected."""
+async def scripted_page(browser, address: str, platform: str, script: str):
+    """The page at *address* as a browser of *platform* loads it (navigator.platform), with
+    *script* run in each of its documents before their modules."""
     page = await browser.page()
     agent = await page.evaluate('navigator.userAgent')
     await browser.send('Emulation.setUserAgentOverride', {'userAgent': agent, 'platform': platform},
                        session_id=page.session_id)
     await browser.send('Page.addScriptToEvaluateOnNewDocument', {'source': script}, session_id=page.session_id)
-    await page.goto(f'{url}/projects/a01/{quote(rln, safe="")}')
-    await page.wait_for(TABBAR_SHOWN, what="the tab bar of the project page")
+    await page.goto(address)
     assert await page.evaluate('navigator.platform') == platform
+    return page
+
+
+async def clipboard_page(browser, url, rln, platform: str, script: str = FAKE_CLIPBOARD):
+    """The project page as a browser of *platform* loads it, with *script* run before its
+    modules, on its Terminals tab with the first terminal connected."""
+    page = await scripted_page(browser, f'{url}/projects/a01/{quote(rln, safe="")}', platform, script)
+    await page.wait_for(TABBAR_SHOWN, what="the tab bar of the project page")
     await page.click('#tabbar [data-tab="terminals"]')            # the first terminal opens by itself
     await page.wait_for(f'{SUBTABS} === 1', what="one sub-tab")
     await page.wait_for(f"{HOST_STATUS} === 'Connected.'", timeout=SHELL_WAIT, what="the terminal connected")
@@ -611,9 +619,10 @@ async def press_ctrl(page, letter: str, *, shift: bool = False):
         await page.browser.send('Input.dispatchKeyEvent', {'type': kind, **params}, session_id=page.session_id)
 
 
-async def mouse_button(page, kind: str, x: float, y: float, count: int = 1):
+async def mouse_button(page, kind: str, x: float, y: float, count: int = 1, *, shift: bool = False):
     await page.browser.send('Input.dispatchMouseEvent', {'type': kind, 'x': x, 'y': y, 'button': 'left',
-                                                         'clickCount': count}, session_id=page.session_id)
+                                                         'clickCount': count, 'modifiers': 8 if shift else 0},
+                            session_id=page.session_id)
 
 
 async def select_word(page, word: str):
@@ -919,6 +928,360 @@ class TestCopyAndPaste:
                 await page.wait_for(f'{CLIP}.writes.length === 3', what="the selection copied by itself")
                 assert await page.evaluate(f'[{CLIP}.text, {TOASTS}.length]') == ['se12lect', 2]
                 no_errors(page)
+        run(scenario())
+
+
+# ---------------------------------------------------------------------------------------------
+# the same keys in the rest of the project page
+# ---------------------------------------------------------------------------------------------
+
+# The browser's own copy and cut commands, which the page runs outside its terminals: noted with
+# what they would take (the selection of the focused text field, else the one of the page) and
+# answered as a browser answers them: true, the cut text taken out of its field with an input
+# event; false once __refuseCommand.  The real commands would write the clipboard of the
+# machine, which no test touches.  With the clipboard of the page that the terminals use.
+PAGE_COMMANDS = """(() => { window.__commands = [];
+  document.execCommand = (command) => { const a = document.activeElement;
+    const field = Boolean(a) && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && typeof a.selectionStart === 'number';
+    const selected = field ? a.value.slice(a.selectionStart, a.selectionEnd) : String(document.getSelection());
+    window.__commands.push({command, selected, field: field ? a.tagName : null});
+    if (window.__refuseCommand) { return false; }
+    if (command === 'cut' && field) { a.setRangeText('', a.selectionStart, a.selectionEnd, 'end');
+                                      a.dispatchEvent(new Event('input', {bubbles: true})); }
+    return true; }; })();
+""" + FAKE_CLIPBOARD
+COMMANDS = "window.__commands"
+SELECTED = "String(document.getSelection())"
+CUT_REFUSED = 'The browser refused to cut the selection.'
+ANSWER = 'textarea.answer'
+COPY_ON_SELECT = '.ctrl-bar label.copy-on-select input'
+# the overlay of a presentation on the page of a spectator: the project page of the presenter in
+# a frame that covers the page (its coordinates are those of the page)
+SPECTATOR = "document.querySelector('#presentation-overlay iframe')"
+
+
+def word_at(word: str, document: str = 'document') -> str:
+    """A point in the middle of *word*, where the text of the lab (the course text, a question,
+    the text of a form) shows it in the pane on screen."""
+    return (f"(() => {{ const d = {document}; if (!d) {{ return null; }} "
+            f"for (const root of d.querySelectorAll('#panes .content')) {{ "
+            f"const walker = d.createTreeWalker(root, NodeFilter.SHOW_TEXT); let node; "
+            f"while ((node = walker.nextNode())) {{ const i = node.data.indexOf({word!r}); if (i < 0) {{ continue; }} "
+            f"const range = d.createRange(); range.setStart(node, i); range.setEnd(node, i + {len(word)}); "
+            f"const r = range.getBoundingClientRect(); "
+            f"if (r.width) {{ return {{x: r.left + r.width / 2, y: r.top + r.height / 2}}; }} }} }} return null; }})()")
+
+
+def select_in(selector: str, start: int, end: int) -> str:
+    """The characters *start* to *end* of the field at *selector* selected, the keyboard in it:
+    what is selected."""
+    return (f"(() => {{ const a = document.querySelector({selector!r}); a.focus(); a.setSelectionRange({start}, {end}); "
+            f"return a.value.slice(a.selectionStart, a.selectionEnd); }})()")
+
+
+def text_start_of(selector: str) -> str:
+    """A point in the first word of the text of the field at *selector*."""
+    return (f"(() => {{ const r = document.querySelector({selector!r}).getBoundingClientRect(); "
+            f"return {{x: r.left + 24, y: r.top + Math.min(18, r.height / 2)}}; }})()")
+
+
+async def double_click(page, at: dict, clicks: int = 2):
+    """A double click at a point: the browser selects the word there (three clicks: its block)."""
+    for count in range(1, clicks + 1):
+        await mouse_button(page, 'mousePressed', at['x'], at['y'], count)
+        await mouse_button(page, 'mouseReleased', at['x'], at['y'], count)
+
+
+async def keys_page(browser, url, rln, tab: str):
+    """The project page as a Linux browser loads it, on its *tab*, the browser's copy and cut
+    commands noted."""
+    page = await scripted_page(browser, f'{url}/projects/a01/{quote(rln, safe="")}', LINUX, PAGE_COMMANDS)
+    await page.wait_for(TABBAR_SHOWN, what="the tab bar of the project page")
+    await page.click(f'#tabbar [data-tab="{tab}"]')
+    return page
+
+
+async def answers_held(h, rln) -> dict:
+    """The answers of the project as the agent holds them."""
+    resp = await h.client.get(f'/api/projects/a01/{quote(rln, safe="")}', headers=ALICE)
+    return (await resp.json()).get('answers') or {}
+
+
+class TestCopyCutAndPasteOutsideTheTerminals:
+    """The keys of the terminals in the other tabs of the project page, as the Edit menu of the
+    Qt GUI has them for every view: Ctrl+Shift+C copies what is selected and no longer opens the
+    developer tools of the browser, Ctrl+Shift+X cuts in an answer field (a text field of
+    Firefox took the key to switch the direction of its text), Ctrl+Shift+V stays the browser's
+    own paste.  The copy and the cut are the browser's own commands (noted here in place of
+    being run).  And the copy of a selection of the lab's text when the user chose it.  What
+    the real browsers do with these keys was checked by hand, with real windows and keys (the
+    notes of the web front-end say on which)."""
+
+    def test_ctrl_shift_c_copies_the_text_of_the_page(self, tmp_path):
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await keys_page(browser, urls['alice'], rln, 'informations')
+                word = await page.wait_for(word_at('machines'), what="the word in the course text")
+                await double_click(page, word)
+                assert await page.evaluate(SELECTED) == 'machines'
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(COMMANDS) == []                      # a selection copies nothing as the page comes
+                await press_ctrl(page, 'c', shift=True)
+                assert await page.evaluate(COMMANDS) == [{'command': 'copy', 'selected': 'machines', 'field': None}]
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True          # the developer tools stay closed
+                assert await page.evaluate(f'[{CLIP}.writes, {CLIP}.reads]') == [[], 0]
+                # nothing to cut in the text of the page, and the paste key is the browser's: left alone
+                for letter in 'xv':
+                    await press_ctrl(page, letter, shift=True)
+                    assert await page.evaluate(LAST_KEY_CANCELLED) is False, letter
+                assert await page.evaluate(f'[{COMMANDS}.length, {CLIP}.reads]') == [1, 0]
+                # nothing selected: the key is taken from the browser all the same, and a browser
+                # that answers false to a copy of nothing is not reported
+                await page.evaluate("(() => { document.getSelection().removeAllRanges(); "
+                                    "window.__refuseCommand = true; return true; })()")
+                await press_ctrl(page, 'c', shift=True)
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                assert (await page.evaluate(COMMANDS))[1:] == [{'command': 'copy', 'selected': '', 'field': None}]
+                assert await page.evaluate(TOASTS) == []
+                # a selection the browser refuses to copy: told
+                await double_click(page, word)
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{TOASTS}.length === 1', what="the refused copy told")
+                assert await page.evaluate(TOASTS) == [{'text': REFUSED, 'error': True}]
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                # the screen of the Display tab: its keys go to the remote desktop, the page takes none
+                assert await page.evaluate(
+                    "(() => { const e = document.createElement('div'); e.className = 'display-screen'; e.tabIndex = 0; "
+                    "document.body.append(e); e.focus(); return document.activeElement === e; })()") is True
+                await press_ctrl(page, 'c', shift=True)
+                assert await page.evaluate(LAST_KEY_CANCELLED) is False
+                assert await page.evaluate(f'[{COMMANDS}.length, {TOASTS}.length]') == [3, 1]
+                no_errors(page)
+        run(scenario())
+
+    def test_the_three_keys_in_an_answer_field(self, tmp_path):
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await keys_page(browser, urls['alice'], rln, 'questions')
+                await press(page, ANSWER)
+                await page.wait_for(f'document.activeElement === document.querySelector({ANSWER!r})',
+                                    what="the keyboard in the answer field")
+                await page.insert_text('alpha beta gamma')
+
+                async def held(text):
+                    return (await answers_held(h, rln)).get(P.TEXT_HASH) == text
+                await until(lambda: held('alpha beta gamma'), 5.0, "the typed answer held by the agent")
+                value = f'document.querySelector({ANSWER!r}).value'
+                # Ctrl+Shift+C: the selection of the field copied, the field as it was
+                assert await page.evaluate(select_in(ANSWER, 6, 10)) == 'beta'
+                await press_ctrl(page, 'c', shift=True)
+                assert await page.evaluate(COMMANDS) == [{'command': 'copy', 'selected': 'beta', 'field': 'TEXTAREA'}]
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                assert await page.evaluate(value) == 'alpha beta gamma'
+                # Ctrl+Shift+X: cut, and the answer saved as a typed change is
+                await press_ctrl(page, 'x', shift=True)
+                assert (await page.evaluate(COMMANDS))[1:] == [{'command': 'cut', 'selected': 'beta', 'field': 'TEXTAREA'}]
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True          # Firefox's text direction stays
+                assert await page.evaluate(value) == 'alpha  gamma'
+                await until(lambda: held('alpha  gamma'), 5.0, "the cut answer held by the agent")
+                # Ctrl+Shift+V: the browser's own paste, the page reads nothing and runs nothing
+                await press_ctrl(page, 'v', shift=True)
+                assert await page.evaluate(LAST_KEY_CANCELLED) is False
+                assert await page.evaluate(f'[{COMMANDS}.length, {CLIP}.reads]') == [2, 0]
+                # nothing selected: both keys still taken from the browser, and nothing said of
+                # a browser that answers false
+                await page.evaluate('window.__refuseCommand = true')
+                assert await page.evaluate(select_in(ANSWER, 0, 0)) == ''
+                for letter in 'xc':
+                    await press_ctrl(page, letter, shift=True)
+                    assert await page.evaluate(LAST_KEY_CANCELLED) is True, letter
+                assert [c['command'] for c in (await page.evaluate(COMMANDS))[2:]] == ['cut', 'copy']
+                assert await page.evaluate(TOASTS) == []
+                # a selection the browser refuses to cut, then to copy: told, the field as it was
+                assert await page.evaluate(select_in(ANSWER, 0, 5)) == 'alpha'
+                await press_ctrl(page, 'x', shift=True)
+                await page.wait_for(f'{TOASTS}.length === 1', what="the refused cut told")
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{TOASTS}.length === 2', what="the refused copy told")
+                assert await page.evaluate(TOASTS) == [{'text': CUT_REFUSED, 'error': True}, {'text': REFUSED, 'error': True}]
+                assert await page.evaluate(value) == 'alpha  gamma'
+                # a field the user may not change: its text is copied, never cut
+                await page.evaluate(f"(() => {{ window.__refuseCommand = false; "
+                                    f"document.querySelector({ANSWER!r}).readOnly = true; return true; }})()")
+                assert await page.evaluate(select_in(ANSWER, 0, 5)) == 'alpha'
+                await press_ctrl(page, 'x', shift=True)
+                assert await page.evaluate(LAST_KEY_CANCELLED) is False
+                await press_ctrl(page, 'c', shift=True)
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                assert (await page.evaluate(COMMANDS))[6:] == [{'command': 'copy', 'selected': 'alpha', 'field': 'TEXTAREA'}]
+                assert await page.evaluate(value) == 'alpha  gamma'
+                # Ctrl+C, Ctrl+X and Ctrl+V are the browser's own: the page takes none of them
+                # (events of the page: real keys would run the browser's commands)
+                await page.evaluate(f"document.querySelector({ANSWER!r}).readOnly = false")
+                assert await page.evaluate(select_in(ANSWER, 0, 5)) == 'alpha'
+                assert await page.evaluate(
+                    "[67, 88, 86].map((keyCode) => { const ev = new KeyboardEvent('keydown', {keyCode, ctrlKey: true, "
+                    "bubbles: true, cancelable: true}); document.activeElement.dispatchEvent(ev); "
+                    "return [ev.keyCode, ev.defaultPrevented]; })") == [[67, False], [88, False], [86, False]]
+                assert await page.evaluate(f'[{COMMANDS}.length, {CLIP}.reads, {CLIP}.writes, {TOASTS}.length]') == [
+                    7, 0, [], 2]
+                no_errors(page)
+        run(scenario())
+
+    def test_a_terminal_keeps_its_own_keys(self, tmp_path):
+        """The terminal copies its selection itself: the page does not copy a second time.  A
+        terminal has nothing to cut: the cut key only loses the browser's own action there
+        (Firefox switched the direction of the terminal's hidden input field)."""
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await clipboard_page(browser, urls['alice'], rln, LINUX, PAGE_COMMANDS)
+                typed = Typed(h)
+                await type_command(page, DOCKED, HOST_TEXT, 'echo se$((6+6))lect', 'se12lect')
+                await select_word(page, 'se12lect')
+                typed.mark()
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{CLIP}.writes.length === 1', what="the selection copied by the terminal")
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                await press_ctrl(page, 'x', shift=True)
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                assert await typed.settled() == []                              # nothing for the shell
+                assert await page.evaluate(f'[{CLIP}.writes, {CLIP}.reads, {COMMANDS}]') == [['se12lect'], 0, []]
+                # the paste key is left to the browser there too
+                await press_ctrl(page, 'v', shift=True)
+                assert await page.evaluate(LAST_KEY_CANCELLED) is False
+                assert await page.evaluate(f'[{CLIP}.reads, {COMMANDS}]') == [0, []]
+                await type_command(page, DOCKED, HOST_TEXT, 'echo st$((8+8))ill', 'st16ill')      # the keyboard is the shell's
+                no_errors(page)
+        run(scenario())
+
+    def test_copy_on_selection_in_the_text_of_the_lab(self, tmp_path):
+        """The setting of the Terminals tab also copies what the mouse selects in the course
+        text, in a question and in the text of a form.  Never in an answer field (a text
+        selected there to be replaced by a paste would take the place of what is to be pasted),
+        nor in the rest of the page."""
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await keys_page(browser, urls['alice'], rln, 'terminals')
+                await page.wait_for(f"{HOST_STATUS} === 'Connected.'", timeout=SHELL_WAIT, what="the terminal connected")
+                await page.click(COPY_ON_SELECT)
+                assert (await page.evaluate(STORED_SETTINGS))['terminal_copy_on_select'] is True
+                # the course text: a double click, then a drag
+                await page.click('#tabbar [data-tab="informations"]')
+                word = await page.wait_for(word_at('machines'), what="the word in the course text")
+                await double_click(page, word)
+                await page.wait_for(f'{COMMANDS}.length === 1', what="the selection copied by itself")
+                assert await page.evaluate(COMMANDS) == [{'command': 'copy', 'selected': 'machines', 'field': None}]
+                await page.drag(word['x'] - 60, word['y'], word['x'] + 40, word['y'], steps=5)
+                await page.wait_for(f'{COMMANDS}.length === 2', what="the dragged selection copied")
+                dragged = (await page.evaluate(COMMANDS))[1]
+                assert dragged['command'] == 'copy' and 'machines' in dragged['selected'] != 'machines', dragged
+                # a click on the text just selected: the browser keeps the selection until the
+                # button is released, and it is not copied a second time; nor is a click elsewhere
+                assert 'machines' in await page.evaluate(SELECTED)
+                await page.click_at(word['x'], word['y'])
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(f'[{SELECTED}, {COMMANDS}.length]') == ['', 2]
+                await page.click_at(word['x'], word['y'])
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(f'[{SELECTED}, {COMMANDS}.length]') == ['', 2]
+                # a click with Shift extends the selection from there
+                await mouse_button(page, 'mousePressed', word['x'] + 40, word['y'], shift=True)
+                await mouse_button(page, 'mouseReleased', word['x'] + 40, word['y'], shift=True)
+                await page.wait_for(f'{COMMANDS}.length === 3', what="the selection extended with Shift copied")
+                assert (await page.evaluate(COMMANDS))[2]['selected'].strip()
+                # three clicks: the word at the second, its paragraph at the third
+                await page.click_at(word['x'], word['y'] + 300)
+                await double_click(page, word, clicks=3)
+                await page.wait_for(f'{COMMANDS}.length === 5', what="the word, then the paragraph copied")
+                copied = [c['selected'] for c in (await page.evaluate(COMMANDS))[3:]]
+                assert copied[0] == 'machines' and copied[1].startswith('A stub project of') and len(copied[1]) > 40, copied
+                await page.evaluate(f'{COMMANDS}.splice(2)')
+                # a question, and not its answer field
+                await page.click('#tabbar [data-tab="questions"]')
+                await double_click(page, await page.wait_for(word_at('address'), what="the word in the question"))
+                await page.wait_for(f'{COMMANDS}.length === 3', what="the selection of the question copied")
+                assert (await page.evaluate(COMMANDS))[2] == {'command': 'copy', 'selected': 'address', 'field': None}
+                await press(page, ANSWER)
+                await page.insert_text('alpha beta gamma')
+                await double_click(page, await page.evaluate(text_start_of(ANSWER)))
+                assert await page.wait_for(
+                    f"(() => {{ const a = document.querySelector({ANSWER!r}); "
+                    f"return a.value.slice(a.selectionStart, a.selectionEnd); }})()", what="a word selected in the answer")
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(f'{COMMANDS}.length') == 3
+                # the text of a form, and not its fields
+                await page.evaluate("document.querySelectorAll('.question-list button')[1].click() || true")
+                await double_click(page, await page.wait_for(word_at('Address'), what="the word in the form"))
+                await page.wait_for(f'{COMMANDS}.length === 4', what="the selection of the form's text copied")
+                assert (await page.evaluate(COMMANDS))[3] == {'command': 'copy', 'selected': 'Address', 'field': None}
+                field = '.question-panel input[type="text"]'
+                await press(page, field)
+                await page.insert_text('alpha beta gamma')
+                await double_click(page, await page.evaluate(text_start_of(field)))
+                assert await page.wait_for(
+                    f"(() => {{ const a = document.querySelector({field!r}); "
+                    f"return a.value.slice(a.selectionStart, a.selectionEnd); }})()", what="a word selected in the field")
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(f'{COMMANDS}.length') == 4
+                # the rest of the page: the title of the project
+                title = await page.evaluate("(() => { const r = document.getElementById('project-title')"
+                                            ".getBoundingClientRect(); return {x: r.left + 12, y: r.top + r.height / 2}; })()")
+                await double_click(page, title)
+                assert await page.wait_for(SELECTED, what="a word of the title selected")
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(f'[{COMMANDS}.length, {TOASTS}]') == [4, []]
+                # a selection the browser refuses to copy (it took too long, measured in the
+                # real ones): said, with the key that copies
+                await page.evaluate('window.__refuseCommand = true')
+                await double_click(page, await page.wait_for(word_at('Address'), what="the word in the form"))
+                await page.wait_for(f'{TOASTS}.length === 1', what="the selection not copied, told")
+                assert await page.evaluate(TOASTS) == [{'text': NOT_COPIED.format(key='Ctrl+Shift+C'), 'error': False}]
+                # the setting taken back: nothing is copied by itself any more
+                await page.evaluate('window.__refuseCommand = false')
+                await page.click('#tabbar [data-tab="terminals"]')
+                await page.click(COPY_ON_SELECT)
+                await page.click('#tabbar [data-tab="informations"]')
+                await double_click(page, await page.wait_for(word_at('machines'), what="the word in the course text"))
+                assert await page.wait_for(f"{SELECTED} === 'machines'", what="the word selected")
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(f'[{COMMANDS}.length, {TOASTS}.length]') == [5, 1]
+                no_errors(page)
+        run(scenario())
+
+    def test_a_spectator_copies_with_the_key_only(self, tmp_path):
+        """On the page of a spectator of a presentation the selection may be the presenter's:
+        nothing is copied by itself there, whatever the spectator chose for their own pages.
+        The copy key works as everywhere."""
+        async def scenario():
+            async with browsing(tmp_path, PROF, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, PROF)
+                await T.present(h, PROF, rln, ['alice'])              # before the pages load
+                prof = await project_page(browser, urls['prof'], rln)
+                chosen = ("window.localStorage.setItem('sreweb.settings', JSON.stringify({terminal_copy_on_select: true}));"
+                          + PAGE_COMMANDS)
+                alice = await scripted_page(browser, f"{urls['alice']}/projects", LINUX, chosen)
+                await alice.wait_for(f'{SPECTATOR} !== null', timeout=15.0, what="the presentation overlay")
+                await prof.click('#tabbar [data-tab="informations"]')
+                frame = f'({SPECTATOR}.contentWindow)'
+                word = await alice.wait_for(word_at('machines', f'{SPECTATOR}.contentDocument'), timeout=15.0,
+                                            what="the course text on the spectator's page")
+                assert await alice.evaluate(f"[{frame}.document.body.dataset.presentation !== '', "
+                                            f"JSON.parse({frame}.localStorage.getItem('sreweb.settings'))"
+                                            f".terminal_copy_on_select]") == [True, True]
+                await double_click(alice, word)
+                assert await alice.wait_for(f"String({frame}.getSelection()) === 'machines'", what="the word selected")
+                await asyncio.sleep(0.4)
+                assert await alice.evaluate(f'{frame}.__commands') == []
+                await press_ctrl(alice, 'c', shift=True)
+                assert await alice.evaluate(f'{frame}.__commands') == [
+                    {'command': 'copy', 'selected': 'machines', 'field': None}]
+                assert await alice.evaluate(f'{frame}.__keydowns[{frame}.__keydowns.length - 1].defaultPrevented') is True
+                no_errors(alice)
+                no_errors(prof)
         run(scenario())
 
 

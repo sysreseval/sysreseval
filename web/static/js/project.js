@@ -42,6 +42,7 @@ import {createPresenter} from './present.js';
 import {createFocus} from './focus.js';
 import {createTalk} from './talk.js';
 import {createPointerTracker, createPointerView} from './pointer.js';
+import {installPageClipboard} from './page_clipboard.js';
 import {currentExam, isBound, labOfRunningLabName, refreshExam} from './exam.js';
 import {createSchemaTab} from './tabs/schema.js';
 import {createInformationsTab} from './tabs/informations.js';
@@ -952,6 +953,9 @@ function setupControls() {
       adjustFontSize(-1);
     }
   });
+  // Ctrl+Shift+C / X / V outside the terminals, and the copy of a selection of the lab's text
+  // when the user chose it in the Terminals tab (page_clipboard.js)
+  installPageClipboard({spectator, copyOnSelect: () => settings.get('terminal_copy_on_select')});
   if (saveButton) {
     saveButton.addEventListener('click', () => openSaveDialog({url: ctx.url('/save')}));
   }

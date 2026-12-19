@@ -1,5 +1,6 @@
-// The keys that copy and paste in a terminal of the page (terminal.js): what a key press does
-// with the clipboard, decided here without the page (no import, no DOM: run by the tests).
+// The keys that cut, copy and paste on the project page, in a terminal (terminal.js) and in the
+// rest of the page (page_clipboard.js): what a key press does with the clipboard, decided here
+// without the page (no import, no DOM: run by the tests).
 //
 // A terminal cannot use the keys of a text field: Ctrl+C interrupts and Ctrl+V is a key of the
 // programs (nano, vim, the shell).  On a Mac the browser copies and pastes with ⌘C / ⌘V, which
@@ -13,6 +14,10 @@
 //                  and asks for no permission to read the clipboard.
 // The setting terminal_copy_keys = 'plain' adds the keys of Windows: Ctrl+C copies when text is
 // selected (and interrupts otherwise), Ctrl+V pastes and no longer reaches the programs.
+//
+// Outside a terminal Ctrl+C / Ctrl+X / Ctrl+V are the browser's and stay so.  The keys of the
+// terminals work there too, as the Edit menu of the Qt GUI has them for every view
+// (Shift+Ctrl+X / C / V): pageClipboardKey().
 
 export const COPY_KEYS = ['shift', 'plain'];
 
@@ -21,9 +26,11 @@ export const COPY = 'copy';                // the selection copied; the browser'
 export const COPY_CLEAR = 'copy-clear';    // the same, then the selection cleared: the next Ctrl+C interrupts
 export const PASTE = 'paste';              // left to the browser: its paste event does it, nothing cancelled
 export const PASTE_READ = 'paste-read';    // the clipboard read by the page: the browser has no such key (a Mac)
+export const CUT = 'cut';                  // the selection of a text field cut; the browser's own action cancelled
 
 const KEY_C = 67;
 const KEY_V = 86;
+const KEY_X = 88;
 
 // A browser of Apple (navigator.platform, what xterm.js itself reads): ⌘C / ⌘V copy and paste.
 export function isApple(platform) {
@@ -62,6 +69,27 @@ export function clipboardKey(ev, {apple = false, keys = 'shift', selection = fal
       return apple ? PASTE_READ : PASTE;
     }
     return plain ? PASTE : null;
+  }
+  return null;
+}
+
+// What the keyboard event `ev` does with the clipboard outside a terminal: COPY, CUT, or null
+// when the key is the browser's or the page's.
+//   editable   the keyboard is in a text field the user may change
+//   Ctrl+Shift+C   COPY, with or without a selection: the developer tools stay closed
+//   Ctrl+Shift+X   CUT in such a field (in a text field of Firefox the key is "switch text
+//                  direction"); nothing to cut elsewhere, and the key is left alone
+//   Ctrl+Shift+V   null: the browser's "paste as plain text" pastes into the field by itself
+// Without Shift the keys are the browser's own copy, cut and paste.
+export function pageClipboardKey(ev, {editable = false} = {}) {
+  if (!ev || ev.type !== 'keydown' || !ev.ctrlKey || !ev.shiftKey || ev.altKey || ev.metaKey) {
+    return null;
+  }
+  if (ev.keyCode === KEY_C) {
+    return COPY;
+  }
+  if (ev.keyCode === KEY_X) {
+    return editable ? CUT : null;
   }
   return null;
 }

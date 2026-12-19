@@ -17,15 +17,16 @@
 // answers), Ctrl+Shift+C / Ctrl+Shift+V elsewhere, and Ctrl+C / Ctrl+V when the user chose
 // them (terminal_keys.js decides, handleClipboardKey() applies).  Ctrl+Insert / Shift+Insert
 // and the Copy / Paste entries of the browser's right-click menu work without the page: xterm.js
-// leaves those keys to the browser and answers its events.
+// leaves those keys to the browser and answers its events.  The same keys outside the terminals:
+// page_clipboard.js; what both share: clipboard.js.
 
 import {wsUrl, withQuery} from './api.js';
-import {el, toast} from './ui.js';
+import {el} from './ui.js';
 import {_, format} from './i18n.js';
-import {clipboardKey, isApple, COPY, COPY_CLEAR, PASTE, PASTE_READ} from './terminal_keys.js';
+import {clipboardKey, COPY, COPY_CLEAR, PASTE, PASTE_READ} from './terminal_keys.js';
+import {APPLE, copyByCommand, lateForACopy, tellNotCopied, tellRefused} from './clipboard.js';
 
 const SUBPROTOCOL = 'sre-term.v1';
-const APPLE = isApple(window.navigator.platform);
 const MIN_FONT_SIZE = 6;     // px: below that a read-only grid is clipped rather than shrunk
 
 // The two colour schemes of the terminals of the Qt GUI.  The user's setting (settings.js
@@ -57,44 +58,6 @@ function closeMessage(code) {
     case 4502: return _('The host does not answer.');
     default: return '';
   }
-}
-
-// The key that copies the selection whatever the user's choices, as a message names it.
-function copyKeyName() {
-  return APPLE ? '⌘C' : _('Ctrl+Shift+C');
-}
-
-// Whether the browser no longer counts the page as just used (no key nor mouse button pressed
-// in the last seconds): a write of the clipboard would then be refused, or asked to the user as
-// a permission of the site.  A browser that does not tell (no navigator.userActivation) is asked
-// to copy: it answers by itself.
-function lateForACopy() {
-  const activation = window.navigator.userActivation;
-  return !!activation && activation.isActive === false;
-}
-
-// A page served without TLS has no navigator.clipboard: the text is put in a field of its own,
-// selected, and the browser's copy command copies it.  (The command alone would not do: with
-// nothing selected in the focused field, the textarea of xterm.js, a browser may refuse it
-// without sending the copy event that xterm.js answers.)  The field takes the keyboard focus:
-// the caller gives it back.  Whether the browser ran the command.
-function copyByCommand(text) {
-  const field = document.createElement('textarea');
-  field.value = text;
-  field.setAttribute('aria-hidden', 'true');
-  field.style.position = 'fixed';
-  field.style.left = '-9999px';
-  field.style.top = '0';
-  document.body.append(field);
-  field.select();
-  let copied = false;
-  try {
-    copied = document.execCommand('copy') !== false;
-  } catch (e) {
-    // refused: nothing more to try
-  }
-  field.remove();
-  return copied;
 }
 
 export class TerminalSession {
@@ -211,8 +174,7 @@ export class TerminalSession {
         if (this.copyOnSelect() && this.term.hasSelection()) {
           (lateForACopy() ? Promise.resolve(false) : this.copySelection()).then((copied) => {
             if (!copied) {
-              toast(format(_('Selection not copied (the mouse button was held too long for the browser): press {key}.'),
-                           {key: copyKeyName()}));
+              tellNotCopied();
             }
           });
         }
@@ -235,7 +197,7 @@ export class TerminalSession {
       if (this.term.hasSelection()) {
         this.copySelection().then((copied) => {
           if (!copied) {
-            toast(_('The browser refused to copy the selection.'), {error: true});
+            tellRefused();
           }
         });
         if (action === COPY_CLEAR) {

@@ -2729,7 +2729,20 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   in Firefox); in a program that uses the mouse (vim with `mouse=a`, mc) the text is selected
   with `Shift` held, on Windows and Linux; a terminal has nothing to cut. With a Firefox whose
   user took the permission *Override keyboard shortcuts* away from the site, `Ctrl+Shift+C`
-  still opens the developer tools: `Ctrl+Insert` copies there. The
+  still opens the developer tools: `Ctrl+Insert` copies there. **In the rest of the project
+  page** (the course text, the questions and their answer fields, the evaluation, the dialogs)
+  the same keys work on Windows and Linux beside the browser's own `Ctrl+C` / `Ctrl+X` /
+  `Ctrl+V`, as the Edit menu of the Qt GUI has them for every view: `Ctrl+Shift+C` copies what
+  is selected, in the text of the page or in an answer field, and does not open the developer
+  tools; `Ctrl+Shift+X` cuts what is selected in an answer field, and the answer is saved as
+  after a typed change (Firefox took that key to switch the direction of the text of the field:
+  the page keeps it from doing so, also in a terminal); `Ctrl+Shift+V` pastes into an answer
+  field (the browser's own paste as plain text). On a Mac `⌘C` / `⌘X` / `⌘V` do all this
+  already. *Copy on selection* also copies the text selected with the mouse in the course text
+  and in the texts of the questions; never in an answer field (a word selected there to be
+  replaced would take the place of what was to be pasted over it), nor in the rest of the page,
+  nor on the page of a spectator of a presentation; the five seconds of the browsers hold there
+  too. The screen of the Display tab keeps every key for the remote desktop. The
   Log tab appears for debug projects, and the Data
   tab for an instructor on one. *Export
   Schema to PDF* downloads the drawing of the Schema tab with its current options (never the

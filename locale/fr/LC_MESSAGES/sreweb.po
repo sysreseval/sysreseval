@@ -410,8 +410,8 @@ msgstr "Copier / coller : Ctrl+C / V"
 msgid "Copy on selection"
 msgstr "Copier à la sélection"
 
-msgid "Copy the text selected with the mouse in a terminal at once"
-msgstr "Copier aussitôt le texte sélectionné à la souris dans un terminal"
+msgid "Copy the text selected with the mouse at once: in a terminal, in the course text and in the questions (never in an answer field)"
+msgstr "Copier aussitôt le texte sélectionné à la souris : dans un terminal, dans le texte du cours et dans les questions (jamais dans un champ de réponse)"
 
 msgid "Selection not copied (the mouse button was held too long for the browser): press {key}."
 msgstr "Sélection non copiée (le bouton de la souris a été tenu trop longtemps pour le navigateur) : appuyez sur {key}."
@@ -421,6 +421,9 @@ msgstr "Ctrl+Maj+C"
 
 msgid "The browser refused to copy the selection."
 msgstr "Le navigateur a refusé de copier la sélection."
+
+msgid "The browser refused to cut the selection."
+msgstr "Le navigateur a refusé de couper la sélection."
 
 msgid "Reconnect"
 msgstr "Reconnecter"

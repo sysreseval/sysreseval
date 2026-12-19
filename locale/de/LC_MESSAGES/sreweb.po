@@ -409,8 +409,8 @@ msgstr "Kopieren / Einfügen: Strg+C / V"
 msgid "Copy on selection"
 msgstr "Beim Markieren kopieren"
 
-msgid "Copy the text selected with the mouse in a terminal at once"
-msgstr "Den mit der Maus in einem Terminal markierten Text sofort kopieren"
+msgid "Copy the text selected with the mouse at once: in a terminal, in the course text and in the questions (never in an answer field)"
+msgstr "Mit der Maus markierten Text sofort kopieren: in einem Terminal, im Kurstext und in den Fragen (nie in einem Antwortfeld)"
 
 msgid "Selection not copied (the mouse button was held too long for the browser): press {key}."
 msgstr "Markierung nicht kopiert (die Maustaste wurde für den Browser zu lange gehalten): {key} drücken."
@@ -420,6 +420,9 @@ msgstr "Strg+Umschalt+C"
 
 msgid "The browser refused to copy the selection."
 msgstr "Der Browser hat das Kopieren der Markierung abgelehnt."
+
+msgid "The browser refused to cut the selection."
+msgstr "Der Browser hat das Ausschneiden der Markierung abgelehnt."
 
 msgid "Reconnect"
 msgstr "Neu verbinden"
