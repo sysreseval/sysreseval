@@ -531,7 +531,7 @@ podman push --sign-by-sigstore-private-key /etc/containers/keys/acme.private reg
 
 The signature is stored in the registry next to the image, as a tag `sha256-<digest>.sig`, when the
 configuration of the registry in `/etc/containers/registries.d/*.yaml` says so (needed to sign **and** to
-verify; Debian ships the directory empty: create it):
+verify; Debian does not ship the directory: create it):
 
 ```yaml
 docker:
@@ -1478,7 +1478,7 @@ podman push --sign-by-sigstore-private-key /etc/containers/keys/acme.private reg
 
 The signature is stored in the registry next to the image, as a tag `sha256-<digest>.sig`, when the
 configuration of the registry in `/etc/containers/registries.d/*.yaml` says so (needed to sign **and** to
-verify; Debian ships the directory empty: create it):
+verify; Debian does not ship the directory: create it):
 
 ```yaml
 docker:
