@@ -2713,7 +2713,24 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   it, `terminals_per_device` caps them; the sub-tab shown is tinted with a line of the accent
   colour under it, and the window of the terminal last used (chosen, clicked or typed in) has a
   border and a title bar of the same colours (the spectators of a presentation see the
-  presenter's); the Log tab appears for debug projects, and the Data
+  presenter's). **Copy and paste in a terminal**: `⌘C` / `⌘V` on a Mac, `Ctrl+Shift+C` /
+  `Ctrl+Shift+V` on Windows and Linux (the keys of the Qt GUI; `Ctrl+C` interrupts and `Ctrl+V`
+  is a key of the programs, as in any terminal). The bar of the Terminals tab names the keys of
+  the browser and, on Windows and Linux, offers `Ctrl+C` / `Ctrl+V` as well: `Ctrl+C` then
+  copies when text is selected (the selection is cleared, so pressing it again interrupts) and
+  `Ctrl+V` pastes instead of reaching the programs (the next page of nano, the block selection
+  of vim). *Copy on selection* copies the text as soon as the mouse button is released; a
+  browser accepts a copy from a page only for about five seconds after the press of a key or
+  of a mouse button, so after a selection that took longer to drag the page says that nothing
+  was copied, and the copy key copies it. Both choices are kept per browser. `Ctrl+Insert` /
+  `Shift+Insert` and the Copy and Paste entries of the browser's right-click menu work whatever
+  the choices, and so does the middle click on Linux, which pastes the primary selection of the
+  desktop (the text selected in a terminal becomes that selection in Chrome and Chromium, not
+  in Firefox); in a program that uses the mouse (vim with `mouse=a`, mc) the text is selected
+  with `Shift` held, on Windows and Linux; a terminal has nothing to cut. With a Firefox whose
+  user took the permission *Override keyboard shortcuts* away from the site, `Ctrl+Shift+C`
+  still opens the developer tools: `Ctrl+Insert` copies there. The
+  Log tab appears for debug projects, and the Data
   tab for an instructor on one. *Export
   Schema to PDF* downloads the drawing of the Schema tab with its current options (never the
   hidden machines), rendered by the agent as the GUI's File → Export Schema to PDF does, unless

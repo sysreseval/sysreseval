@@ -850,6 +850,8 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
 .terminal-tabs [role="tab"] .close { margin-left: 8px; color: var(--icon-muted); font-weight: normal; }
 .terminal-tabs [role="tab"] .close:hover { color: var(--danger); }
 .ctrl-bar select.new-terminal { margin-left: 6px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 3px; background: var(--terminal-tab-bg); }
+/* the keys that copy and paste in the terminals: a select, or their names alone on a Mac */
+.ctrl-bar span.copy-keys { color: var(--muted); font-size: 12px; }
 .terminal-tabs [role="tab"] .viewers { margin-left: 6px; font-size: 11px; color: var(--muted); font-weight: normal; }
 .live-sessions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12px; background: var(--bar-bg); border-bottom: 1px solid var(--border-light); }
 .live-sessions:empty { display: none; }

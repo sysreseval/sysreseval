@@ -392,6 +392,36 @@ msgstr "Police du terminal plus petite"
 msgid "Larger terminal font"
 msgstr "Police du terminal plus grande"
 
+msgid "Keys that copy and paste in the terminals"
+msgstr "Touches qui copient et collent dans les terminaux"
+
+msgid "Keys that copy and paste in the terminals. Ctrl+Insert / Shift+Insert and the right-click menu work too. With Ctrl+C / V, Ctrl+C copies the selected text (it interrupts when nothing is selected) and Ctrl+V no longer reaches the programs of the terminal."
+msgstr "Touches qui copient et collent dans les terminaux. Ctrl+Inser / Maj+Inser et le menu du clic droit fonctionnent aussi. Avec Ctrl+C / V, Ctrl+C copie le texte sélectionné (il interrompt quand rien n'est sélectionné) et Ctrl+V n'atteint plus les programmes du terminal."
+
+msgid "Copy / paste: ⌘C / ⌘V"
+msgstr "Copier / coller : ⌘C / ⌘V"
+
+msgid "Copy / paste: Ctrl+Shift+C / V"
+msgstr "Copier / coller : Ctrl+Maj+C / V"
+
+msgid "Copy / paste: Ctrl+C / V"
+msgstr "Copier / coller : Ctrl+C / V"
+
+msgid "Copy on selection"
+msgstr "Copier à la sélection"
+
+msgid "Copy the text selected with the mouse in a terminal at once"
+msgstr "Copier aussitôt le texte sélectionné à la souris dans un terminal"
+
+msgid "Selection not copied (the mouse button was held too long for the browser): press {key}."
+msgstr "Sélection non copiée (le bouton de la souris a été tenu trop longtemps pour le navigateur) : appuyez sur {key}."
+
+msgid "Ctrl+Shift+C"
+msgstr "Ctrl+Maj+C"
+
+msgid "The browser refused to copy the selection."
+msgstr "Le navigateur a refusé de copier la sélection."
+
 msgid "Reconnect"
 msgstr "Reconnecter"
 

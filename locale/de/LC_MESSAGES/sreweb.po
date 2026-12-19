@@ -391,6 +391,36 @@ msgstr "Kleinere Terminalschrift"
 msgid "Larger terminal font"
 msgstr "Größere Terminalschrift"
 
+msgid "Keys that copy and paste in the terminals"
+msgstr "Tasten zum Kopieren und Einfügen in den Terminals"
+
+msgid "Keys that copy and paste in the terminals. Ctrl+Insert / Shift+Insert and the right-click menu work too. With Ctrl+C / V, Ctrl+C copies the selected text (it interrupts when nothing is selected) and Ctrl+V no longer reaches the programs of the terminal."
+msgstr "Tasten zum Kopieren und Einfügen in den Terminals. Strg+Einfg / Umschalt+Einfg und das Rechtsklick-Menü funktionieren ebenfalls. Mit Strg+C / V kopiert Strg+C den markierten Text (ohne Markierung unterbricht es) und Strg+V erreicht die Programme des Terminals nicht mehr."
+
+msgid "Copy / paste: ⌘C / ⌘V"
+msgstr "Kopieren / Einfügen: ⌘C / ⌘V"
+
+msgid "Copy / paste: Ctrl+Shift+C / V"
+msgstr "Kopieren / Einfügen: Strg+Umschalt+C / V"
+
+msgid "Copy / paste: Ctrl+C / V"
+msgstr "Kopieren / Einfügen: Strg+C / V"
+
+msgid "Copy on selection"
+msgstr "Beim Markieren kopieren"
+
+msgid "Copy the text selected with the mouse in a terminal at once"
+msgstr "Den mit der Maus in einem Terminal markierten Text sofort kopieren"
+
+msgid "Selection not copied (the mouse button was held too long for the browser): press {key}."
+msgstr "Markierung nicht kopiert (die Maustaste wurde für den Browser zu lange gehalten): {key} drücken."
+
+msgid "Ctrl+Shift+C"
+msgstr "Strg+Umschalt+C"
+
+msgid "The browser refused to copy the selection."
+msgstr "Der Browser hat das Kopieren der Markierung abgelehnt."
+
 msgid "Reconnect"
 msgstr "Neu verbinden"
 

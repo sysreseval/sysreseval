@@ -3674,6 +3674,228 @@ class TestRunningEvaluation:
 
 
 # ---------------------------------------------------------------------------------------------
+# the keys that copy and paste in a terminal
+# ---------------------------------------------------------------------------------------------
+
+TERMINAL_KEYS_RUNNER = """\
+// argv: the cases [[event, options or null], ...], the platforms
+const {clipboardKey, isApple, COPY_KEYS, COPY, COPY_CLEAR, PASTE, PASTE_READ} = await import('./terminal_keys.js');
+const cases = JSON.parse(process.argv[2]);
+process.stdout.write(JSON.stringify({
+  words: {COPY_KEYS, COPY, COPY_CLEAR, PASTE, PASTE_READ},
+  results: cases.map(([ev, options]) => (options === null ? clipboardKey(ev) : clipboardKey(ev, options))),
+  nothing: [clipboardKey(null), clipboardKey(undefined, {})],
+  apple: JSON.parse(process.argv[3]).map((platform) => isApple(platform)),
+  none: [isApple(), isApple(null), isApple(5)],
+}));
+"""
+CLIPBOARD_SETTINGS_RUNNER = """\
+// argv: what localStorage holds ('' = nothing), the values then given to set('terminal_copy_keys')
+const store = {};
+if (process.argv[2]) {
+  store['sreweb.settings'] = process.argv[2];
+}
+globalThis.window = {localStorage: {getItem: (key) => (key in store ? store[key] : null),
+                                    setItem: (key, value) => { store[key] = value; }}};
+globalThis.document = {documentElement: {lang: 'en', style: {setProperty() {}}}};
+const settings = await import('./settings.js');
+const state = () => [settings.get('terminal_copy_keys'), settings.get('terminal_copy_on_select')];
+const out = {loaded: state(), heard: [], after: []};
+settings.onChange('terminal_copy_keys', (value) => out.heard.push(value));
+settings.onChange('terminal_copy_on_select', (value) => out.heard.push(value));
+for (const value of JSON.parse(process.argv[3])) {
+  settings.set('terminal_copy_keys', value);
+  out.after.push(state());
+}
+settings.set('terminal_copy_on_select', !settings.get('terminal_copy_on_select'));
+out.stored = JSON.parse(store['sreweb.settings']);
+process.stdout.write(JSON.stringify(out));
+"""
+KEY_C, KEY_V = 67, 86
+
+
+def key_event(code: int, *, shift=False, ctrl=True, alt=False, meta=False, kind='keydown', place=None) -> dict:
+    """A keyboard event as a terminal gets it: *code* is its ``keyCode``, *place* its ``code``
+    (the place of the key on the keyboard; the one of a US keyboard when not given)."""
+    return {'type': kind, 'keyCode': code, 'code': place or f'Key{chr(code)}', 'ctrlKey': ctrl, 'shiftKey': shift,
+            'altKey': alt, 'metaKey': meta}
+
+
+class TestTerminalClipboardKeys:
+    """What a key press does with the clipboard in a terminal of the page: the decisions of
+    terminal_keys.js under the ``js`` runtime, the two settings, and what terminal.js does with
+    each decision (the browser's own action for the key is cancelled, or left to the browser)."""
+
+    SITUATIONS = [{'apple': apple, 'keys': keys, 'selection': selection, 'readonly': readonly}
+                  for apple in (False, True) for keys in ('shift', 'plain')
+                  for selection in (False, True) for readonly in (False, True)]
+
+    def results(self, tmp_path, js, cases, platforms=()):
+        runner = js_project(tmp_path, TERMINAL_KEYS_RUNNER, 'terminal_keys.js')
+        return json.loads(js.run(tmp_path, runner, json.dumps(cases), json.dumps(list(platforms))))
+
+    def test_the_keys_that_copy_and_paste(self, tmp_path, js):
+        cases, expected = [], []
+
+        def expect(event, situation, result):
+            cases.append([event, situation])
+            expected.append(result)
+
+        for situation in self.SITUATIONS:
+            apple, plain = situation['apple'], situation['keys'] == 'plain' and not situation['apple']
+            selection, readonly = situation['selection'], situation['readonly']
+            # Ctrl+Shift+C: always the page's, with nothing selected too (the browser would
+            # open its developer tools)
+            expect(key_event(KEY_C, shift=True), situation, 'copy')
+            # Ctrl+Shift+V: the browser's own paste, but on a Mac, where it is no key of the browser
+            expect(key_event(KEY_V, shift=True), situation,
+                   None if readonly else 'paste-read' if apple else 'paste')
+            # Ctrl+C: the terminal's (it interrupts) unless the user chose the plain keys and
+            # text is selected; the selection of a read-only terminal is not the page's to clear
+            expect(key_event(KEY_C), situation,
+                   ('copy' if readonly else 'copy-clear') if plain and selection else None)
+            # Ctrl+V: a key of the programs unless the user chose the plain keys
+            expect(key_event(KEY_V), situation, 'paste' if plain and not readonly else None)
+        out = self.results(tmp_path, js, cases)
+        assert out['words'] == {'COPY_KEYS': ['shift', 'plain'], 'COPY': 'copy', 'COPY_CLEAR': 'copy-clear',
+                                'PASTE': 'paste', 'PASTE_READ': 'paste-read'}
+        wrong = [(case, got, want) for case, got, want in zip(cases, out['results'], expected) if got != want]
+        assert not wrong and len(cases) == 64
+        assert out['nothing'] == [None, None]
+
+    def test_every_other_key_is_the_terminals(self, tmp_path, js):
+        most = {'apple': False, 'keys': 'plain', 'selection': True, 'readonly': False}     # where most is taken
+        events = []
+        for code in (KEY_C, KEY_V):
+            for shift in (False, True):
+                events += [key_event(code, shift=shift, kind='keyup'), key_event(code, shift=shift, kind='keypress'),
+                           key_event(code, shift=shift, alt=True),        # AltGr is Ctrl+Alt on Windows
+                           key_event(code, shift=shift, meta=True),       # the browser's own on a Mac
+                           key_event(code, shift=shift, ctrl=False)]      # a letter
+        events += [key_event(code, shift=shift) for code in (88, 65, 45, 13) for shift in (False, True)]
+        out = self.results(tmp_path, js, [[event, most] for event in events])
+        assert out['results'] == [None] * len(events) and len(events) == 28
+
+    def test_the_letter_is_the_one_the_keyboard_gives(self, tmp_path, js):
+        """Not the place of the key: on a bépo keyboard C is where a US keyboard has H, and the
+        place of the US C gives another letter on a Dvorak one.  xterm.js and the browser both
+        go by the letter."""
+        most = {'apple': False, 'keys': 'plain', 'selection': True, 'readonly': False}
+        cases = [[key_event(KEY_C, shift=True, place='KeyH'), most], [key_event(74, shift=True, place='KeyC'), most],
+                 [key_event(KEY_V, place='KeyU'), most], [key_event(75, place='KeyV'), most]]
+        assert self.results(tmp_path, js, cases)['results'] == ['copy', None, 'paste', None]
+
+    def test_without_options_and_with_an_unknown_setting(self, tmp_path, js):
+        cases = [[key_event(KEY_C, shift=True), None], [key_event(KEY_V, shift=True), None],
+                 [key_event(KEY_C), None], [key_event(KEY_V), None],
+                 [key_event(KEY_C), {'keys': 'bogus', 'selection': True}], [key_event(KEY_V), {'keys': 'bogus'}],
+                 [key_event(KEY_V), {'keys': 'plain'}]]
+        assert self.results(tmp_path, js, cases)['results'] == ['copy', 'paste', None, None, None, None, 'paste']
+
+    def test_a_browser_of_apple(self, tmp_path, js):
+        platforms = ['MacIntel', 'Macintosh', 'MacPPC', 'iPhone', 'iPad', 'iPod', 'Linux x86_64', 'Win32',
+                     'Linux armv8l', 'FreeBSD amd64', '', 'X11; Mac']
+        out = self.results(tmp_path, js, [], platforms)
+        assert out['apple'] == [True] * 6 + [False] * 6 and out['none'] == [False, False, False]
+
+    @pytest.mark.parametrize('stored, loaded', [
+        ('', ['shift', False]),
+        ('{"terminal_copy_keys": "plain", "terminal_copy_on_select": true}', ['plain', True]),
+        ('{"terminal_copy_keys": "ctrl"}', ['shift', False]),
+        ('{"terminal_copy_keys": true, "terminal_copy_on_select": "yes"}', ['shift', False]),
+        ('{"terminal_colors": "white_on_black"}', ['shift', False]),       # the settings of an older page
+        ('not json', ['shift', False])])
+    def test_the_two_settings(self, tmp_path, js, stored, loaded):
+        runner = js_project(tmp_path, CLIPBOARD_SETTINGS_RUNNER, 'settings.js', 'terminal_keys.js')
+        out = json.loads(js.run(tmp_path, runner, stored, json.dumps(['plain', 'bogus', 'shift', 'plain'])))
+        assert out['loaded'] == loaded
+        on = loaded[1]
+        assert out['after'] == [['plain', on], ['shift', on], ['shift', on], ['plain', on]]
+        heard = ['plain', 'shift', 'plain', not on]          # a value set again is not told again
+        assert out['heard'] == (heard[1:] if loaded[0] == 'plain' else heard)
+        assert out['stored']['terminal_copy_keys'] == 'plain' and out['stored']['terminal_copy_on_select'] is not on
+
+    def test_what_the_terminal_does_with_each_decision(self):
+        terminal = (JS / 'terminal.js').read_text(encoding='utf-8')
+        assert ("import {clipboardKey, isApple, COPY, COPY_CLEAR, PASTE, PASTE_READ} from './terminal_keys.js';"
+                in terminal)
+        assert 'const APPLE = isApple(window.navigator.platform);' in terminal
+        # one handler of the keys, and nothing of the clipboard decided outside it
+        assert terminal.count('attachCustomKeyEventHandler(') == 1
+        assert 'this.term.attachCustomKeyEventHandler((ev) => this.handleClipboardKey(ev));' in terminal
+        handler = terminal[terminal.index('  handleClipboardKey(ev) {'):terminal.index('  // The selection of the terminal')]
+        assert ("clipboardKey(ev, {apple: APPLE, keys: this.copyKeys(), selection: this.term.hasSelection(),\n"
+                "                                     readonly: this.readonly});") in handler
+        copy = handler[handler.index('if (action === COPY || action === COPY_CLEAR) {'):handler.index('if (action === PASTE) {')]
+        paste = handler[handler.index('if (action === PASTE) {'):handler.index('if (action === PASTE_READ) {')]
+        read = handler[handler.index('if (action === PASTE_READ) {'):]
+        # a copy: the browser's action cancelled first, whatever is selected (its developer
+        # tools), and the key kept from xterm.js; the selection cleared for the plain Ctrl+C alone
+        assert copy.index('ev.preventDefault();') < copy.index('if (this.term.hasSelection()) {')
+        assert copy.index('this.copySelection().then((copied) => {') < copy.index('if (action === COPY_CLEAR) {') \
+            < copy.index('this.term.clearSelection();') < copy.index('return false;')
+        # a paste left to the browser: nothing cancelled, nothing read, nothing pasted by the
+        # page (the paste event of the browser is the one paste)
+        code = '\n'.join(line for line in paste.splitlines() if not line.strip().startswith('//'))
+        assert 'return false;' in code
+        assert 'preventDefault' not in code and 'readText' not in code and '.paste(' not in code
+        # a paste read by the page (a Mac): the only reader of the clipboard
+        assert read.index('ev.preventDefault();') < read.index('navigator.clipboard.readText().then(') \
+            < read.index('return false;')
+        assert terminal.count('readText(') == 1 and terminal.count('.paste(') == 1
+        assert handler.rstrip().endswith('return true;\n  }')
+        # the copy: the clipboard of the page, or the copy command on a field of the text; both
+        # ways say whether the browser took it, and a refusal is told to the user
+        assert 'return navigator.clipboard.writeText(text).then(() => true, () => false);' in terminal
+        assert terminal.count("document.execCommand('copy')") == 1
+        assert "copied = document.execCommand('copy') !== false;" in terminal
+        assert terminal.count('this.copySelection()') == 2 and terminal.count('if (!copied) {') == 2
+        assert "toast(_('The browser refused to copy the selection.'), {error: true});" in copy
+        assert "return APPLE ? '⌘C' : _('Ctrl+Shift+C');" in terminal
+
+    def test_nothing_copied_by_itself_from_a_read_only_terminal(self):
+        """Copy on selection is for the mouse of the user: the selection of a spectator's
+        terminal is the presenter's (pointer.js), never written into the clipboard of the page."""
+        terminal = (JS / 'terminal.js').read_text(encoding='utf-8')
+        start = terminal.index("this.term.attachCustomKeyEventHandler(")
+        listeners = terminal[start:terminal.index('this.observer = new ResizeObserver(', start)]
+        guard = listeners.index('if (!readonly) {')
+        assert guard < listeners.index("this.wrap.addEventListener('mousedown', () => {")
+        assert guard < listeners.index("document.addEventListener('mouseup', this.onMouseUp);")
+        assert listeners.count('addEventListener(') == 2
+        assert 'if (this.copyOnSelect() && this.term.hasSelection()) {' in listeners
+        # too late for the browser, the write is not tried (Chrome would ask the user to let the
+        # site see the clipboard): the user is told, as for a write the browser refuses
+        assert '(lateForACopy() ? Promise.resolve(false) : this.copySelection()).then((copied) => {' in listeners
+        late = terminal[terminal.index('function lateForACopy() {'):terminal.index('// A page served without TLS')]
+        assert 'const activation = window.navigator.userActivation;' in late
+        assert 'return !!activation && activation.isActive === false;' in late
+        assert 'onSelectionChange' not in terminal            # a selection set by the page would copy too
+        close = terminal[terminal.index('  close({end = false} = {}) {'):]
+        assert "document.removeEventListener('mouseup', this.onMouseUp);" in close
+
+    def test_the_bar_of_the_terminals_tab(self):
+        terminals = (JS / 'tabs' / 'terminals.js').read_text(encoding='utf-8')
+        assert "import {isApple} from '../terminal_keys.js';" in terminals
+        # the settings asked at each use: a change reaches the terminals already open
+        session = terminals[terminals.index('new TerminalSession('):]
+        session = session[:session.index('onConnect:')]
+        assert "copyKeys: () => settings.get('terminal_copy_keys')," in session
+        assert "copyOnSelect: () => settings.get('terminal_copy_on_select')," in session
+        assert terminals.count('new TerminalSession(') == 1
+        # a select that names the keys in force, or their names alone on a Mac
+        assert "const copyKeys = isApple(window.navigator.platform)" in terminals
+        assert "el('option', {value: 'shift'}, _('Copy / paste: Ctrl+Shift+C / V'))," in terminals
+        assert "el('option', {value: 'plain'}, _('Copy / paste: Ctrl+C / V')));" in terminals
+        assert "_('Copy / paste: ⌘C / ⌘V'))" in terminals
+        assert "copyKeys.addEventListener('change', () => settings.set('terminal_copy_keys', copyKeys.value));" in terminals
+        assert ("copyOnSelectBox.addEventListener('change', () => settings.set('terminal_copy_on_select', "
+                "copyOnSelectBox.checked));") in terminals
+        assert 'copyKeys, copyOnSelect, schemeSelect, smaller, larger);' in terminals
+        assert 'copyOnSelect.hidden = spectator;' in terminals
+
+
+# ---------------------------------------------------------------------------------------------
 # the theme of the pages
 # ---------------------------------------------------------------------------------------------
 
@@ -3881,7 +4103,7 @@ class TestTheme:
         ('{"terminal_color_scheme": "pink"}', ['theme', 'black_on_white', 'white_on_black']),
         ('not json', ['theme', 'black_on_white', 'white_on_black'])])
     def test_colours_of_the_terminals(self, tmp_path, js, stored, loaded):
-        runner = js_project(tmp_path, THEME_SETTINGS_RUNNER, 'settings.js')
+        runner = js_project(tmp_path, THEME_SETTINGS_RUNNER, 'settings.js', 'terminal_keys.js')
         out = json.loads(js.run(tmp_path, runner, stored, json.dumps(['white_on_black', 'bogus', 'black_on_white'])))
         assert out['loaded'] == loaded
         assert out['after'] == [['white_on_black'] * 3, ['theme', 'black_on_white', 'white_on_black'],
@@ -3892,7 +4114,7 @@ class TestTheme:
         assert out['stored']['terminal_colors'] == 'black_on_white' and 'terminal_color_scheme' not in out['stored']
 
     def test_a_carried_over_choice_is_stored_with_the_next_change(self, tmp_path, js):
-        runner = js_project(tmp_path, THEME_SETTINGS_RUNNER, 'settings.js')
+        runner = js_project(tmp_path, THEME_SETTINGS_RUNNER, 'settings.js', 'terminal_keys.js')
         out = json.loads(js.run(tmp_path, runner, '{"terminal_color_scheme": "white_on_black"}', '[]'))
         assert out['loaded'] == ['white_on_black'] * 3 and out['heard'] == []
         assert out['stored']['terminal_colors'] == 'white_on_black' and 'terminal_color_scheme' not in out['stored']

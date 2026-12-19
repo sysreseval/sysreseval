@@ -9,7 +9,10 @@
 // WebSocket of its device (terminal.js).  A device closed to the students is disabled (orange; a
 // debug project opens it all the same, as `sre connect` lets a debug project in), a hidden
 // machine of a debug project is red, like the Qt view.  The font size and colour scheme controls
-// are on the right and apply to every terminal, docked or floating.  The sub-tab shown is tinted
+// are on the right and apply to every terminal, docked or floating; so do the two controls of
+// the clipboard before them: the keys that copy and paste (a select that shows the keys in
+// force and offers Ctrl+C / Ctrl+V as well; on a Mac, where the keys are the browser's ⌘C / ⌘V,
+// their names alone) and the copy on selection.  The sub-tab shown is tinted
 // with an accent line (sre.css), and the window of the terminal last gone to (lastFocused: a
 // sub-tab or a window chosen, a press or the keyboard focus in a terminal) is marked `active`
 // (markActive()); a spectator's mark follows the presenter's view, never its own clicks.
@@ -43,6 +46,7 @@ import * as theme from '../theme.js';
 import {el, clear} from '../ui.js';
 import {_, format} from '../i18n.js';
 import {TerminalSession} from '../terminal.js';
+import {isApple} from '../terminal_keys.js';
 import {createTerminalWindows, parseFloating} from '../terminal_windows.js';
 import {withoutRows} from '../pointer_model.js';
 
@@ -67,16 +71,37 @@ export function createTerminalsTab(ctx) {
       session.setScheme(scheme());
     }
   };
+  // The keys that copy and paste in the terminals.  The select shows the keys in force, so it
+  // tells them as well as it sets them; a Mac has no choice to make (⌘C / ⌘V).
+  // (one literal per string, however long: the catalogs are checked against the literals)
+  const copyKeysHelp = _('Keys that copy and paste in the terminals. Ctrl+Insert / Shift+Insert and the right-click menu work too. With Ctrl+C / V, Ctrl+C copies the selected text (it interrupts when nothing is selected) and Ctrl+V no longer reaches the programs of the terminal.');
+  const copyKeys = isApple(window.navigator.platform)
+    ? el('span', {class: 'copy-keys', title: _('Keys that copy and paste in the terminals')},
+        _('Copy / paste: ⌘C / ⌘V'))
+    : el('select', {class: 'copy-keys', title: copyKeysHelp},
+        el('option', {value: 'shift'}, _('Copy / paste: Ctrl+Shift+C / V')),
+        el('option', {value: 'plain'}, _('Copy / paste: Ctrl+C / V')));
+  if (copyKeys.tagName === 'SELECT') {
+    copyKeys.value = settings.get('terminal_copy_keys');
+    copyKeys.addEventListener('change', () => settings.set('terminal_copy_keys', copyKeys.value));
+  }
+  const copyOnSelectBox = el('input', {type: 'checkbox'});
+  copyOnSelectBox.checked = settings.get('terminal_copy_on_select');
+  copyOnSelectBox.addEventListener('change', () => settings.set('terminal_copy_on_select', copyOnSelectBox.checked));
+  const copyOnSelect = el('label', {class: 'copy-on-select',
+                                    title: _('Copy the text selected with the mouse in a terminal at once')},
+    copyOnSelectBox, _('Copy on selection'));
   const smaller = el('button', {type: 'button', title: _('Smaller terminal font')}, 'A−');
   const larger = el('button', {type: 'button', title: _('Larger terminal font')}, 'A+');
   smaller.addEventListener('click', () => settings.set('terminal_font_size', settings.get('terminal_font_size') - 1));
   larger.addEventListener('click', () => settings.set('terminal_font_size', settings.get('terminal_font_size') + 1));
   const bar = el('div', {class: 'ctrl-bar'}, tabs, newSelect, newWindowSelect, el('span', {class: 'spacer'}),
-    schemeSelect, smaller, larger);
+    copyKeys, copyOnSelect, schemeSelect, smaller, larger);
   const pane = el('div', {class: 'pane no-scroll'}, el('div', {class: 'terminals'}, bar, live, host));
   newSelect.hidden = spectator;
   newWindowSelect.hidden = spectator;
   live.hidden = spectator;
+  copyOnSelect.hidden = spectator;      // nothing is copied by itself from a read-only terminal
   // the layer of the floating windows, appended to #panes by project.js (tab.overlay): a
   // spectator's windows are read-only and placed by the presenter's fractions
   const windows = createTerminalWindows({readonly: spectator, onChange: notify});
@@ -488,6 +513,9 @@ export function createTerminalsTab(ctx) {
       private: priv,
       readonly: spectator,
       links: Boolean(ctx.isOwner) && !spectator,     // the hyperlinks of the output open on the owner's page only
+      // asked at each key and each selection: the settings as they are then
+      copyKeys: () => settings.get('terminal_copy_keys'),
+      copyOnSelect: () => settings.get('terminal_copy_on_select'),
       onConnect: () => {
         // a new session: the sessions listed now are not it (see openingIds)
         entry.known = entry.remoteId ? null : new Set(remote.map((r) => r.id));

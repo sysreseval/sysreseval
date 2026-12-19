@@ -6,7 +6,8 @@ portal of test_web_portal.py (proxy mode behind an identity proxy, a real agent 
 a window over the page (the tab kept), what is typed in it reaches the shell, the window is
 dragged by its title bar, docked into the Terminals tab and popped out again with the same shell
 (the xterm survives its move in the DOM); the windows of a presenter float on the spectator's
-page, read-only, at the same relative place, and follow a drag."""
+page, read-only, at the same relative place, and follow a drag.  The keys that copy and paste in a
+terminal (``TestCopyAndPaste``), on a page given the platform of a Linux browser or of a Mac."""
 import asyncio
 import contextlib
 import json
@@ -147,9 +148,11 @@ async def browsing(tmp_path, *identities, hold_terminals: float = 0.0):
     """The harness (proxy mode, the real web directory), one identity proxy per identity and the
     browser: ``(h, browser, {login: url})``.  *hold_terminals*: the seconds the proxies hold what
     the agent sends on a terminal's socket (its ``ready`` frame first), so that the ``terminals``
-    event of the project's events socket reaches the page before it."""
+    event of the project's events socket reaches the page before it.  ``h.proxies[login]`` is the
+    proxy of an identity (``frames``: what its browser sent on its WebSockets)."""
     h = P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER, host_over={'max_projects': 6})
     h.web_dir = WEB
+    h.proxies = {}
     async with h:
         proxies = []
         try:
@@ -160,6 +163,7 @@ async def browsing(tmp_path, *identities, hold_terminals: float = 0.0):
                 await proxy.start()
                 proxies.append(proxy)
                 urls[headers['X-Remote-User']] = proxy.url
+                h.proxies[headers['X-Remote-User']] = proxy
             async with Browser(CHROME) as browser:
                 yield h, browser, urls
         finally:
@@ -517,6 +521,404 @@ class TestFloatingTerminals:
                 await spectator_marked(False, "the spectator's window no longer marked after the press")
                 no_errors(prof)
                 no_errors(alice)
+        run(scenario())
+
+
+# -- copy and paste in a terminal ---------------------------------------------------------------
+# Two things are not the page's and are put in place of the real ones, by a script run before the
+# page's own:
+#   - the clipboard: an object of the page in place of navigator.clipboard, so that no test
+#     touches the clipboard of the machine (a headless Chrome shares the user's on macOS);
+#   - the browser's own action for a key (BROWSER_PASTES): on Windows and Linux, Ctrl+Shift+V and
+#     Ctrl+V paste, i.e. the browser sends a paste event to the focused element unless the page
+#     cancelled the keydown.  The key events themselves are real ones (Input.dispatchKeyEvent).
+# What a real browser does with these keys is checked by hand, with a window (the notes of the
+# web front-end say on which browsers).
+LINUX, MAC = 'Linux x86_64', 'MacIntel'
+RECORD_KEYDOWNS = """window.__keydowns = [];
+  window.addEventListener('keydown', (ev) => window.__keydowns.push(ev), true);"""
+FAKE_CLIPBOARD = """(() => { window.__clip = {text: 'of before', writes: [], reads: 0, refuses: false, refused: []};
+  Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {
+    writeText: (text) => {
+      if (window.__clip.refuses) { window.__clip.refused.push(text);
+                                   return Promise.reject(new DOMException('refused', 'NotAllowedError')); }
+      window.__clip.writes.push(text); window.__clip.text = text; return Promise.resolve(); },
+    readText: () => { window.__clip.reads += 1; return Promise.resolve(window.__clip.text); }}});
+  """ + RECORD_KEYDOWNS + " })()"
+# a page served without TLS: no navigator.clipboard, and the copy command of the browser noted
+# with the field it would copy from (refused, as the browser answers it, once __refuseCommand)
+NO_CLIPBOARD = """(() => { Object.defineProperty(navigator, 'clipboard', {configurable: true, value: undefined});
+  window.__commands = [];
+  document.execCommand = (command) => { const a = document.activeElement;
+    window.__commands.push({command, field: a.tagName, inBody: a.parentElement === document.body,
+                            selected: (a.value || '').slice(a.selectionStart, a.selectionEnd)});
+    return !window.__refuseCommand; };
+  """ + RECORD_KEYDOWNS + " })()"
+LAST_KEY_CANCELLED = "window.__keydowns[window.__keydowns.length - 1].defaultPrevented"
+BROWSER_PASTES = """(() => { const ev = window.__keydowns[window.__keydowns.length - 1];
+  if (ev.defaultPrevented) { return false; }
+  const data = new DataTransfer(); data.setData('text/plain', window.__clip.text);
+  document.activeElement.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+  return true; })()"""
+CLIP = "window.__clip"
+# the messages shown in the corner of the page
+TOASTS = ("[...document.querySelectorAll('#toasts .toast')]"
+          ".map((t) => ({text: t.textContent, error: t.classList.contains('error')}))")
+NOT_COPIED = 'Selection not copied (the mouse button was held too long for the browser): press {key}.'
+REFUSED = 'The browser refused to copy the selection.'
+DOCKED = '.terminal-host .terminal-box:not([hidden]) .xterm-screen'
+COPY_KEYS_CONTROL = ("(() => { const e = document.querySelector('.ctrl-bar .copy-keys'); "
+                     "return e ? {tag: e.tagName, text: e.tagName === 'SELECT' ? e.options[e.selectedIndex].text "
+                     ": e.textContent, value: e.value || null} : null; })()")
+STORED_SETTINGS = "JSON.parse(window.localStorage.getItem('sreweb.settings') || '{}')"
+
+
+def choose_copy_keys(value: str) -> str:
+    return (f"(() => {{ const s = document.querySelector('select.copy-keys'); s.value = {value!r}; "
+            f"s.dispatchEvent(new Event('change')); return true; }})()")
+
+
+def row_of(word: str) -> str:
+    """A point in the second character of the row of the docked terminal that shows *word* alone."""
+    return (f"(() => {{ const row = [...document.querySelectorAll('.terminal-host .terminal-box:not([hidden]) "
+            f".xterm-rows > div')].find((r) => r.textContent.trim() === {word!r}); if (!row) {{ return null; }} "
+            f"const r = row.getBoundingClientRect(); return {{x: r.left + 12, y: r.top + r.height / 2}}; }})()")
+
+
+async def clipboard_page(browser, url, rln, platform: str, script: str = FAKE_CLIPBOARD):
+    """The project page as a browser of *platform* loads it (navigator.platform), with *script*
+    run before its modules, on its Terminals tab with the first terminal connected."""
+    page = await browser.page()
+    agent = await page.evaluate('navigator.userAgent')
+    await browser.send('Emulation.setUserAgentOverride', {'userAgent': agent, 'platform': platform},
+                       session_id=page.session_id)
+    await browser.send('Page.addScriptToEvaluateOnNewDocument', {'source': script}, session_id=page.session_id)
+    await page.goto(f'{url}/projects/a01/{quote(rln, safe="")}')
+    await page.wait_for(TABBAR_SHOWN, what="the tab bar of the project page")
+    assert await page.evaluate('navigator.platform') == platform
+    await page.click('#tabbar [data-tab="terminals"]')            # the first terminal opens by itself
+    await page.wait_for(f'{SUBTABS} === 1', what="one sub-tab")
+    await page.wait_for(f"{HOST_STATUS} === 'Connected.'", timeout=SHELL_WAIT, what="the terminal connected")
+    return page
+
+
+async def press_ctrl(page, letter: str, *, shift: bool = False):
+    """Ctrl + *letter* (with Shift) pressed and released in the focused element."""
+    code = ord(letter.upper())
+    params = {'modifiers': 2 | (8 if shift else 0), 'key': letter.upper() if shift else letter.lower(),
+              'code': f'Key{letter.upper()}', 'windowsVirtualKeyCode': code, 'nativeVirtualKeyCode': code}
+    for kind in ('rawKeyDown', 'keyUp'):
+        await page.browser.send('Input.dispatchKeyEvent', {'type': kind, **params}, session_id=page.session_id)
+
+
+async def mouse_button(page, kind: str, x: float, y: float, count: int = 1):
+    await page.browser.send('Input.dispatchMouseEvent', {'type': kind, 'x': x, 'y': y, 'button': 'left',
+                                                         'clickCount': count}, session_id=page.session_id)
+
+
+async def select_word(page, word: str):
+    """A double click on *word*, alone on its row of the docked terminal: xterm.js selects it."""
+    at = await page.wait_for(row_of(word), what=f"the row {word!r} of the terminal")
+    for count in (1, 2):
+        await mouse_button(page, 'mousePressed', at['x'], at['y'], count)
+        await mouse_button(page, 'mouseReleased', at['x'], at['y'], count)
+    return at
+
+
+class Typed:
+    """What the browser of *login* sent to the shells (the binary frames of its terminal
+    sockets, as the proxy saw them), from a mark on."""
+
+    def __init__(self, h, login: str = 'alice'):
+        self.proxy = h.proxies[login]
+        self.start = 0
+
+    def all(self) -> list:
+        return [frame for frame in self.proxy.frames if isinstance(frame, bytes)]
+
+    def mark(self):
+        self.start = len(self.all())
+
+    def since(self) -> list:
+        return self.all()[self.start:]
+
+    async def settled(self, wait: float = 0.4) -> list:
+        """What was sent since the mark, once nothing more comes."""
+        await asyncio.sleep(wait)
+        return self.since()
+
+    async def some(self, what: str) -> list:
+        await until(lambda: _now(bool(self.since())), 5.0, what)
+        return await self.settled()
+
+
+async def _now(value):
+    return value
+
+
+def pasted(frames: list) -> bytes:
+    """The bytes of *frames* without the marks of a bracketed paste (a shell may ask for them)."""
+    return b''.join(frames).replace(b'\x1b[200~', b'').replace(b'\x1b[201~', b'')
+
+
+class TestCopyAndPaste:
+    """The keys that copy and paste in a terminal, on Windows and Linux (the page told it runs
+    on Linux) and on a Mac.  Before: Ctrl+Shift+C copied and left the browser its own action for
+    the key, which is to open its developer tools; Ctrl+Shift+V pasted twice, once by the
+    browser's paste event and once by the page reading the clipboard."""
+
+    def test_ctrl_shift_c_copies_and_takes_the_key_from_the_browser(self, tmp_path):
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await clipboard_page(browser, urls['alice'], rln, LINUX)
+                typed = Typed(h)
+                assert await page.evaluate(COPY_KEYS_CONTROL) == {'tag': 'SELECT', 'value': 'shift',
+                                                                  'text': 'Copy / paste: Ctrl+Shift+C / V'}
+                await type_command(page, DOCKED, HOST_TEXT, 'echo se$((6+6))lect', 'se12lect')
+                await select_word(page, 'se12lect')
+                typed.mark()
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{CLIP}.writes.length === 1', what="the selection copied")
+                assert await page.evaluate(f'[{CLIP}.text, {CLIP}.writes, {CLIP}.reads]') == [
+                    'se12lect', ['se12lect'], 0]
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True         # the developer tools stay closed
+                assert await typed.settled() == []                             # and the shell got nothing
+                # nothing selected (a click in the terminal): nothing copied, the key still the page's
+                await press(page, DOCKED)
+                await press_ctrl(page, 'c', shift=True)
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                assert await typed.settled() == []
+                assert await page.evaluate(f'{CLIP}.writes') == ['se12lect']
+                assert await page.evaluate("window.__keydowns.filter((ev) => ev.keyCode === 67)"
+                                           ".map((ev) => ev.defaultPrevented)") == [True, True]
+                no_errors(page)
+        run(scenario())
+
+    @pytest.mark.parametrize('platform, by_the_browser', [(LINUX, True), (MAC, False)])
+    def test_ctrl_shift_v_pastes_once(self, tmp_path, platform, by_the_browser):
+        """On Windows and Linux the key is the browser's "paste as plain text": the page leaves
+        it to the browser and reads nothing.  On a Mac it is no key of the browser: the page
+        takes it and reads the clipboard."""
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await clipboard_page(browser, urls['alice'], rln, platform)
+                typed = Typed(h)
+                control = await page.evaluate(COPY_KEYS_CONTROL)
+                if platform == MAC:               # the keys of the browser there, nothing to choose
+                    assert control == {'tag': 'SPAN', 'text': 'Copy / paste: ⌘C / ⌘V', 'value': None}
+                else:
+                    assert control['tag'] == 'SELECT'
+                await type_command(page, DOCKED, HOST_TEXT, 'echo re$((1+1))ady', 're2ady')
+                await page.evaluate(f"{CLIP}.text = 'echo pa$((5+5))ste'")
+                typed.mark()
+                await press_ctrl(page, 'v', shift=True)
+                assert await page.evaluate(BROWSER_PASTES) is by_the_browser
+                frames = await typed.some("the text pasted")
+                assert pasted(frames) == b'echo pa$((5+5))ste', frames          # once
+                assert await page.evaluate(f'{CLIP}.reads') == (0 if by_the_browser else 1)
+                await page.press_enter()
+                await page.wait_for(f"({HOST_TEXT}).includes('pa10ste')", timeout=SHELL_WAIT, what="the pasted command run")
+                assert 'pa10steecho' not in await page.evaluate(HOST_TEXT)
+                no_errors(page)
+        run(scenario())
+
+    def test_ctrl_c_and_ctrl_v_when_the_user_chose_them(self, tmp_path):
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await clipboard_page(browser, urls['alice'], rln, LINUX)
+                typed = Typed(h)
+                await type_command(page, DOCKED, HOST_TEXT, 'echo se$((6+6))lect', 'se12lect')
+                # as the page comes: Ctrl+C is the terminal's, text selected or not
+                await select_word(page, 'se12lect')
+                typed.mark()
+                await press_ctrl(page, 'c')
+                assert await typed.some("the interrupt") == [b'\x03']
+                assert await page.evaluate(f'{CLIP}.writes') == []
+                # chosen in the bar: kept for the next pages of this browser
+                await page.evaluate(choose_copy_keys('plain'))
+                assert (await page.evaluate(STORED_SETTINGS))['terminal_copy_keys'] == 'plain'
+                assert (await page.evaluate(COPY_KEYS_CONTROL))['text'] == 'Copy / paste: Ctrl+C / V'
+                # Ctrl+C with text selected copies it and sends nothing; the selection is gone,
+                # so the next one interrupts
+                await select_word(page, 'se12lect')
+                typed.mark()
+                await press_ctrl(page, 'c')
+                await page.wait_for(f'{CLIP}.writes.length === 1', what="the selection copied")
+                assert await page.evaluate(f'{CLIP}.writes') == ['se12lect']
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                assert await typed.settled() == []
+                await press_ctrl(page, 'c')
+                assert await typed.some("the interrupt") == [b'\x03']
+                assert await page.evaluate(f'{CLIP}.writes') == ['se12lect']
+                # Ctrl+V pastes, once, by the browser's own paste
+                await page.evaluate(f"{CLIP}.text = 'echo pl$((7+7))ain'")
+                typed.mark()
+                await press_ctrl(page, 'v')
+                assert await page.evaluate(BROWSER_PASTES) is True
+                assert pasted(await typed.some("the text pasted")) == b'echo pl$((7+7))ain'
+                assert await page.evaluate(f'{CLIP}.reads') == 0
+                await page.press_enter()
+                await page.wait_for(f"({HOST_TEXT}).includes('pl14ain')", timeout=SHELL_WAIT, what="the pasted command run")
+                # Ctrl+Shift+C / Ctrl+Shift+V go on working beside them
+                await select_word(page, 'pl14ain')
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{CLIP}.writes.length === 2', what="the selection copied")
+                assert await page.evaluate(f'{CLIP}.text') == 'pl14ain'
+                # back to the keys of before: Ctrl+V is a key of the programs again
+                await page.evaluate(choose_copy_keys('shift'))
+                typed.mark()
+                await press_ctrl(page, 'v')
+                assert await page.evaluate(BROWSER_PASTES) is False        # xterm.js took the key
+                assert await typed.some("the key sent") == [b'\x16']
+                no_errors(page)
+        run(scenario())
+
+    def test_copy_on_selection(self, tmp_path):
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await clipboard_page(browser, urls['alice'], rln, LINUX)
+                await type_command(page, DOCKED, HOST_TEXT, 'echo se$((6+6))lect', 'se12lect')
+                # as the page comes: a selection copies nothing
+                await select_word(page, 'se12lect')
+                await asyncio.sleep(0.4)
+                assert await page.evaluate(f'{CLIP}.writes') == []
+                await page.click('.ctrl-bar label.copy-on-select input')
+                assert (await page.evaluate(STORED_SETTINGS))['terminal_copy_on_select'] is True
+                at = await select_word(page, 'se12lect')
+                await page.wait_for(f'{CLIP}.writes.length === 1', what="the selection copied by itself")
+                assert await page.evaluate(f'{CLIP}.writes') == ['se12lect']       # once for the double click
+                # a selection dragged and released outside the terminal, over the bar of the tab
+                bar = await page.evaluate("(() => { const r = document.querySelector('.terminals .ctrl-bar')"
+                                          ".getBoundingClientRect(); return {x: r.left + 40, y: r.top + r.height / 2}; })()")
+                await page.drag(at['x'] - 10, at['y'], bar['x'], bar['y'], steps=6)
+                await page.wait_for(f'{CLIP}.writes.length === 2', what="the dragged selection copied")
+                assert (await page.evaluate(f'{CLIP}.text')).strip()
+                # a press alone selects nothing and copies nothing
+                await press(page, DOCKED)
+                await asyncio.sleep(0.4)
+                assert await page.evaluate(f'{CLIP}.writes.length') == 2
+                no_errors(page)
+        run(scenario())
+
+    def test_copy_without_the_clipboard_of_the_page(self, tmp_path):
+        """A site served without TLS: the page has no navigator.clipboard.  The text goes
+        through a field of its own and the browser's copy command, and the keyboard is given
+        back to the terminal."""
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await clipboard_page(browser, urls['alice'], rln, LINUX, NO_CLIPBOARD)
+                assert await page.evaluate('navigator.clipboard === undefined') is True
+                await type_command(page, DOCKED, HOST_TEXT, 'echo se$((6+6))lect', 'se12lect')
+                await select_word(page, 'se12lect')
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for('window.__commands.length === 1', what="the copy command")
+                assert await page.evaluate('window.__commands') == [
+                    {'command': 'copy', 'field': 'TEXTAREA', 'inBody': True, 'selected': 'se12lect'}]
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                assert await page.evaluate("document.querySelectorAll('body > textarea').length") == 0
+                assert await page.evaluate(focused_in(DOCKED)) is True
+                await type_command(page, DOCKED, HOST_TEXT, 'echo st$((8+8))ill', 'st16ill')      # the keyboard is the shell's
+                assert await page.evaluate(TOASTS) == []
+                # the command refused by the browser: said, and the keyboard still the terminal's
+                await page.evaluate('window.__refuseCommand = true')
+                await select_word(page, 'st16ill')
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{TOASTS}.length === 1', what="the refusal told")
+                assert await page.evaluate(TOASTS) == [{'text': REFUSED, 'error': True}]
+                assert await page.evaluate("document.querySelectorAll('body > textarea').length") == 0
+                assert await page.evaluate(focused_in(DOCKED)) is True
+                no_errors(page)
+        run(scenario())
+
+    def test_a_selection_that_took_too_long_is_not_copied_by_itself(self, tmp_path):
+        """A browser lets a page write the clipboard only for a few seconds after the press of
+        a key or of a mouse button (5 s, measured with real Chromium and Firefox windows for
+        Linux), and the release of the button does not count.  When a selection took longer,
+        Firefox refuses the write and Chrome asks the user to let the site see the clipboard:
+        the page does not try (nothing asked, nothing pending), says that nothing was copied
+        and names the key, which copies.  The mouse button is really held here, past the
+        browser's own delay."""
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await clipboard_page(browser, urls['alice'], rln, LINUX)
+                await type_command(page, DOCKED, HOST_TEXT, 'echo se$((6+6))lect', 'se12lect')
+                await page.click('.ctrl-bar label.copy-on-select input')
+                at = await page.wait_for(row_of('se12lect'), what="the row of the word")
+                # held for a second: copied when the button is released
+                await page.mouse('mousePressed', at['x'] - 10, at['y'])
+                await page.mouse('mouseMoved', at['x'] + 200, at['y'])
+                await asyncio.sleep(1)
+                assert await page.evaluate('navigator.userActivation.isActive') is True
+                await page.mouse('mouseReleased', at['x'] + 200, at['y'])
+                await page.wait_for(f'{CLIP}.writes.length === 1', what="the selection copied by itself")
+                assert (await page.evaluate(f'{CLIP}.text')).strip() == 'se12lect'
+                assert await page.evaluate(TOASTS) == []
+                # held past the delay of the browser
+                await page.mouse('mousePressed', at['x'] - 10, at['y'])
+                await page.mouse('mouseMoved', at['x'] + 200, at['y'])
+                await asyncio.sleep(5.6)
+                assert await page.evaluate('navigator.userActivation.isActive') is False
+                await page.mouse('mouseReleased', at['x'] + 200, at['y'])
+                await page.wait_for(f'{TOASTS}.length === 1', what="the selection not copied, told")
+                assert await page.evaluate(TOASTS) == [
+                    {'text': NOT_COPIED.format(key='Ctrl+Shift+C'), 'error': False}]
+                assert await page.evaluate(f'[{CLIP}.writes.length, {CLIP}.refused]') == [1, []]      # not even tried
+                # the key copies it
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{CLIP}.writes.length === 2', what="the key copying")
+                assert await page.evaluate(f'{TOASTS}.length') == 1
+                no_errors(page)
+        run(scenario())
+
+    @pytest.mark.parametrize('platform, key', [(LINUX, 'Ctrl+Shift+C'), (MAC, '⌘C')])
+    def test_a_copy_the_browser_refuses_is_told(self, tmp_path, platform, key):
+        """A write of the clipboard that the browser refuses (a browser that does not say
+        whether the page was just used answers so to a selection that took too long, and a
+        browser's settings may refuse any write): the page says that the selection was not
+        copied and names the key that copies; a copy key the browser refuses is told too.
+        Nothing is said of a copy that was taken."""
+        async def scenario():
+            async with browsing(tmp_path, ALICE) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await clipboard_page(browser, urls['alice'], rln, platform)
+                await type_command(page, DOCKED, HOST_TEXT, 'echo se$((6+6))lect', 'se12lect')
+                await type_command(page, DOCKED, HOST_TEXT, 'echo st$((8+8))ill', 'st16ill')
+                await page.click('.ctrl-bar label.copy-on-select input')
+                await select_word(page, 'se12lect')
+                await page.wait_for(f'{CLIP}.writes.length === 1', what="the selection copied by itself")
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(TOASTS) == []
+                # the browser refuses from now on
+                await page.evaluate(f'{CLIP}.refuses = true')
+                await select_word(page, 'st16ill')
+                await page.wait_for(f'{TOASTS}.length === 1', what="the selection not copied, told")
+                assert await page.evaluate(TOASTS) == [{'text': NOT_COPIED.format(key=key), 'error': False}]
+                assert await page.evaluate(f'[{CLIP}.text, {CLIP}.writes, {CLIP}.refused]') == [
+                    'se12lect', ['se12lect'], ['st16ill']]
+                # the key, refused too
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{TOASTS}.length === 2', what="the refused key told")
+                assert (await page.evaluate(TOASTS))[1] == {'text': REFUSED, 'error': True}
+                assert await page.evaluate(LAST_KEY_CANCELLED) is True
+                # and taken again: the key copies, nothing more is said
+                await page.evaluate(f'{CLIP}.refuses = false')
+                await press_ctrl(page, 'c', shift=True)
+                await page.wait_for(f'{CLIP}.writes.length === 2', what="the key copying")
+                await asyncio.sleep(0.3)
+                assert await page.evaluate(f'[{CLIP}.text, {TOASTS}.length]') == ['st16ill', 2]
+                # a browser that does not say whether the page was just used is asked to copy
+                await page.evaluate("Object.defineProperty(navigator, 'userActivation', {configurable: true, "
+                                    "value: undefined}) && true")
+                await select_word(page, 'se12lect')
+                await page.wait_for(f'{CLIP}.writes.length === 3', what="the selection copied by itself")
+                assert await page.evaluate(f'[{CLIP}.text, {TOASTS}.length]') == ['se12lect', 2]
+                no_errors(page)
         run(scenario())
 
 

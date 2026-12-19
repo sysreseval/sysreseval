@@ -12,12 +12,20 @@
 // a presentation) only watches: nothing is sent, the terminal renders the grid of the pty as the
 // `ready` and `size` frames give it, with the largest font that fits the box.  `links` lets the
 // OSC 8 hyperlinks of the output be opened (the owner's page only, see linkHandler()).
+//
+// Copy and paste: ⌘C / ⌘V on a Mac (the browser's copy and paste events, which xterm.js
+// answers), Ctrl+Shift+C / Ctrl+Shift+V elsewhere, and Ctrl+C / Ctrl+V when the user chose
+// them (terminal_keys.js decides, handleClipboardKey() applies).  Ctrl+Insert / Shift+Insert
+// and the Copy / Paste entries of the browser's right-click menu work without the page: xterm.js
+// leaves those keys to the browser and answers its events.
 
 import {wsUrl, withQuery} from './api.js';
-import {el} from './ui.js';
+import {el, toast} from './ui.js';
 import {_, format} from './i18n.js';
+import {clipboardKey, isApple, COPY, COPY_CLEAR, PASTE, PASTE_READ} from './terminal_keys.js';
 
 const SUBPROTOCOL = 'sre-term.v1';
+const APPLE = isApple(window.navigator.platform);
 const MIN_FONT_SIZE = 6;     // px: below that a read-only grid is clipped rather than shrunk
 
 // The two colour schemes of the terminals of the Qt GUI.  The user's setting (settings.js
@@ -49,6 +57,44 @@ function closeMessage(code) {
     case 4502: return _('The host does not answer.');
     default: return '';
   }
+}
+
+// The key that copies the selection whatever the user's choices, as a message names it.
+function copyKeyName() {
+  return APPLE ? '⌘C' : _('Ctrl+Shift+C');
+}
+
+// Whether the browser no longer counts the page as just used (no key nor mouse button pressed
+// in the last seconds): a write of the clipboard would then be refused, or asked to the user as
+// a permission of the site.  A browser that does not tell (no navigator.userActivation) is asked
+// to copy: it answers by itself.
+function lateForACopy() {
+  const activation = window.navigator.userActivation;
+  return !!activation && activation.isActive === false;
+}
+
+// A page served without TLS has no navigator.clipboard: the text is put in a field of its own,
+// selected, and the browser's copy command copies it.  (The command alone would not do: with
+// nothing selected in the focused field, the textarea of xterm.js, a browser may refuse it
+// without sending the copy event that xterm.js answers.)  The field takes the keyboard focus:
+// the caller gives it back.  Whether the browser ran the command.
+function copyByCommand(text) {
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.setAttribute('aria-hidden', 'true');
+  field.style.position = 'fixed';
+  field.style.left = '-9999px';
+  field.style.top = '0';
+  document.body.append(field);
+  field.select();
+  let copied = false;
+  try {
+    copied = document.execCommand('copy') !== false;
+  } catch (e) {
+    // refused: nothing more to try
+  }
+  field.remove();
+  return copied;
 }
 
 export class TerminalSession {
@@ -83,13 +129,19 @@ export class TerminalSession {
   // onReady(info): the ready frame (the session id, the number of viewers); onConnect(): a
   // connection starts (the first one, a Reconnect); readonly: a spectator (join required):
   // nothing sent, the grid of the pty rendered; links: the OSC 8 hyperlinks of the output open
-  // on a click (the owner's page), see linkHandler()
+  // on a click (the owner's page), see linkHandler(); copyKeys(): the keys that copy and paste
+  // ('shift' or 'plain', terminal_keys.js) and copyOnSelect(): whether a selection made with
+  // the mouse is copied at once, both asked at each use so that a change of the user's
+  // settings reaches the terminals already open
   constructor(container, path, {fontSize, scheme, join = null, private: priv = false, onReady = null,
-                                onConnect = null, readonly = false, links = false}) {
+                                onConnect = null, readonly = false, links = false,
+                                copyKeys = () => 'shift', copyOnSelect = () => false}) {
     this.path = path;
     this.join = join;
     this.private = priv;
     this.readonly = readonly;
+    this.copyKeys = copyKeys;
+    this.copyOnSelect = copyOnSelect;
     this.maxFontSize = fontSize;
     this.onReady = onReady;
     this.onConnect = onConnect;
@@ -135,23 +187,90 @@ export class TerminalSession {
         this.send(bytes);
       });
     }
-    // Ctrl+Shift+C / Ctrl+Shift+V: copy the selection / paste, like the xterm of the Qt GUI
-    this.term.attachCustomKeyEventHandler((ev) => {
-      if (ev.type !== 'keydown' || !ev.ctrlKey || !ev.shiftKey) {
-        return true;
-      }
-      if (ev.code === 'KeyC' && this.term.hasSelection()) {
-        navigator.clipboard.writeText(this.term.getSelection()).catch(() => {});
-        return false;
-      }
-      if (ev.code === 'KeyV' && !readonly) {
-        navigator.clipboard.readText().then((text) => this.term.paste(text)).catch(() => {});
-        return false;
-      }
-      return true;
-    });
+    this.term.attachCustomKeyEventHandler((ev) => this.handleClipboardKey(ev));
+    // Copy on selection (the user's setting): the text selected with the mouse is copied when
+    // the button is released, wherever that is (hence the document).  Never in a read-only
+    // terminal: its selection is the presenter's, set by pointer.js, and what a presenter
+    // selects is not put into the clipboard of the audience.  A browser lets a page write the
+    // clipboard only for a few seconds after the press of a key or of a mouse button (5 s in
+    // Chrome and in Firefox, and the release of the button does not count).  For a selection
+    // that took longer Firefox refuses the write and Chrome asks the user to let the site see
+    // the clipboard: the write is not tried then (lateForACopy()), and the user is told which
+    // key copies the selection.
+    this.pressed = false;
+    this.onMouseUp = null;
+    if (!readonly) {
+      this.wrap.addEventListener('mousedown', () => {
+        this.pressed = true;
+      }, true);
+      this.onMouseUp = () => {
+        if (!this.pressed) {
+          return;
+        }
+        this.pressed = false;
+        if (this.copyOnSelect() && this.term.hasSelection()) {
+          (lateForACopy() ? Promise.resolve(false) : this.copySelection()).then((copied) => {
+            if (!copied) {
+              toast(format(_('Selection not copied (the mouse button was held too long for the browser): press {key}.'),
+                           {key: copyKeyName()}));
+            }
+          });
+        }
+      };
+      document.addEventListener('mouseup', this.onMouseUp);
+    }
     this.observer = new ResizeObserver(() => this.refit());
     this.observer.observe(this.wrap);
+  }
+
+  // A key of the terminal that copies or pastes (terminal_keys.js): false when it is taken, so
+  // that xterm.js sends nothing to the pty for it.  xterm.js does not cancel the event then:
+  // the browser's own action for the key runs unless it is cancelled here.
+  handleClipboardKey(ev) {
+    const action = clipboardKey(ev, {apple: APPLE, keys: this.copyKeys(), selection: this.term.hasSelection(),
+                                     readonly: this.readonly});
+    if (action === COPY || action === COPY_CLEAR) {
+      // cancelled even with nothing selected: Ctrl+Shift+C is "inspect element" in the browser
+      ev.preventDefault();
+      if (this.term.hasSelection()) {
+        this.copySelection().then((copied) => {
+          if (!copied) {
+            toast(_('The browser refused to copy the selection.'), {error: true});
+          }
+        });
+        if (action === COPY_CLEAR) {
+          this.term.clearSelection();     // the next Ctrl+C interrupts
+        }
+      }
+      return false;
+    }
+    if (action === PASTE) {
+      // not cancelled: the browser's own paste for this key sends the paste event xterm.js
+      // handles (once, and with no permission asked to read the clipboard)
+      return false;
+    }
+    if (action === PASTE_READ) {
+      ev.preventDefault();
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        navigator.clipboard.readText().then((text) => this.term.paste(text)).catch(() => {});
+      }
+      return false;
+    }
+    return true;
+  }
+
+  // The selection of the terminal into the clipboard: a promise of whether the browser took it.
+  copySelection() {
+    const text = this.term.getSelection();
+    if (!text) {
+      return Promise.resolve(true);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => true, () => false);
+    }
+    const copied = copyByCommand(text);
+    this.term.focus();
+    return Promise.resolve(copied);
   }
 
   // Fit the terminal to its box and tell the pty when the size changed (read-only: the grid is
@@ -380,6 +499,10 @@ export class TerminalSession {
   // browser to come back to it (a page left, reloaded or cut).
   close({end = false} = {}) {
     this.observer.disconnect();
+    if (this.onMouseUp) {
+      document.removeEventListener('mouseup', this.onMouseUp);
+      this.onMouseUp = null;
+    }
     if (this.socket) {
       const socket = this.socket;
       this.socket = null;
