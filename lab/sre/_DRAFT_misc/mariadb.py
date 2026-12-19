@@ -1078,7 +1078,7 @@ that disables TLS (`--skip-ssl`) is then refused. In a session: `\\s`, or `SHOW 
 |---|---|
 | `mariadb -e 'SHOW DATABASES'` | one query from the shell (`-N -B`: raw output) |
 | `mariadb-admin status` / `processlist` | uptime and load / the running queries |
-| `mariadb-dump ... \\| gzip > x.sql.gz`, `zcat x.sql.gz \\| mariadb` | logical backup and restore |
+| `mariadb-dump ... | gzip > x.sql.gz`, `zcat x.sql.gz | mariadb` | logical backup and restore |
 | `mariadb-binlog file` | read a binary log |
 | `mariadb-dumpslow -s t file` | summarize a slow query log |
 | `mariadb-backup --backup / --prepare / --copy-back` | physical backup |
@@ -3829,7 +3829,7 @@ qui désactive TLS (`--skip-ssl`) est alors refusé. Dans une session : `\\s`, o
 |---|---|
 | `mariadb -e 'SHOW DATABASES'` | one query from the shell (`-N -B`: raw output) |
 | `mariadb-admin status` / `processlist` | uptime and load / the running queries |
-| `mariadb-dump ... \\| gzip > x.sql.gz`, `zcat x.sql.gz \\| mariadb` | logical backup and restore |
+| `mariadb-dump ... | gzip > x.sql.gz`, `zcat x.sql.gz | mariadb` | logical backup and restore |
 | `mariadb-binlog file` | read a binary log |
 | `mariadb-dumpslow -s t file` | summarize a slow query log |
 | `mariadb-backup --backup / --prepare / --copy-back` | physical backup |
@@ -3847,7 +3847,7 @@ qui désactive TLS (`--skip-ssl`) est alors refusé. Dans une session : `\\s`, o
 |---|---|
 | `mariadb -e 'SHOW DATABASES'` | une requête depuis le shell (`-N -B` : sortie brute) |
 | `mariadb-admin status` / `processlist` | temps de fonctionnement et charge / les requêtes en cours |
-| `mariadb-dump ... \\| gzip > x.sql.gz`, `zcat x.sql.gz \\| mariadb` | sauvegarde logique et restauration |
+| `mariadb-dump ... | gzip > x.sql.gz`, `zcat x.sql.gz | mariadb` | sauvegarde logique et restauration |
 | `mariadb-binlog fichier` | lire un journal binaire |
 | `mariadb-dumpslow -s t fichier` | résumer un journal des requêtes lentes |
 | `mariadb-backup --backup / --prepare / --copy-back` | sauvegarde physique |

@@ -2268,7 +2268,7 @@ line of the file (there is no next line), which is the case in one file of the e
 `\\` se poursuit sur la ligne suivante.
 
 Joignez chaque ligne qui se termine par `\\` à la suivante : la barre oblique inverse, le saut de ligne et les
-blancs (espaces et tabulations) au début de la ligne suivante deviennent **un seul espace** ; une commande
+blancs (espaces et tabulations) au début de la ligne suivante deviennent **une seule espace** ; une commande
 poursuivie sur plusieurs lignes devient une seule ligne. `RUN a && \\` puis `    b` donne `RUN a &&  b`
 (l'espace avant la barre oblique inverse reste).
 
@@ -2285,7 +2285,7 @@ after the last line), replace the backslash, the newline and the blanks by a spa
 """: """
 **Solution.** Une boucle : tant que l'espace de travail se termine par une barre oblique inverse, ajoutez la
 ligne suivante (`$!N` : pas après la dernière ligne), remplacez la barre oblique inverse, le saut de ligne et les
-blancs par un espace, et recommencez :
+blancs par une espace, et recommencez :
 
 ```
 {program}```
@@ -2328,9 +2328,9 @@ The files of the evaluation have lines folded twice, and in one of them the last
 continuation line.
 """: """
 `FICHIER` est un fichier LDIF comme `/srv/build/people.ldif`. LDIF **plie** les lignes longues : une ligne qui
-commence par **un espace** est la continuation de la ligne précédente. Dépliez-les : supprimez le saut de ligne et
-cet unique espace, pour que chaque attribut soit de nouveau sur une seule ligne. Un seul espace est supprimé :
-une ligne de continuation qui commence par deux espaces en garde un (`description: a long` puis `  text` donne
+commence par **une espace** est la continuation de la ligne précédente. Dépliez-les : supprimez le saut de ligne et
+cette unique espace, pour que chaque attribut soit de nouveau sur une seule ligne. Une seule espace est supprimée :
+une ligne de continuation qui commence par deux espaces en garde une (`description: a long` puis `  text` donne
 `description: a long text`).
 
 Les fichiers de l'évaluation ont des lignes pliées deux fois, et dans l'un d'eux la dernière ligne du fichier

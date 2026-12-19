@@ -2192,7 +2192,7 @@ The files of the evaluation cover the twelve months of a year.
 198.51.100.23 - - [14/Mar/2025:06:15:02 +0000] "GET /cart HTTP/1.1" 200 5120 "-" "curl/8.14.1"
 ```
 
-Pour chaque ligne, affichez sa date sous la forme ISO 8601 `YYYY-MM-DD HH:MM:SS`, un espace, puis le chemin
+Pour chaque ligne, affichez sa date sous la forme ISO 8601 `YYYY-MM-DD HH:MM:SS`, une espace, puis le chemin
 demandé, dans l'ordre du fichier :
 
 ```
@@ -2290,7 +2290,7 @@ mots `nom=valeur` :
 ```
 
 Affichez chaque ligne, avec la valeur de chaque mot `{key1}=...` et `{key2}=...` remplacée par `***` (la
-valeur se termine à l'espace suivant ou à la fin de la ligne), et la partie avant `@` de chaque adresse
+valeur se termine à l'espace suivante ou à la fin de la ligne), et la partie avant `@` de chaque adresse
 e-mail (lettres, chiffres et `. _ % + -`) remplacée par `***` :
 
 ```
@@ -2412,7 +2412,7 @@ le point de montage).
 
 Affichez, fichier après fichier, les systèmes de fichiers occupés à `N` % **ou plus** : le nom du serveur
 (le nom du fichier sans son répertoire et sans `.txt`), le point de montage et le taux d'occupation, séparés
-par un espace :
+par une espace :
 
 ```
 web1 /var 93%
@@ -2472,7 +2472,7 @@ mail: zoe.roux@example.org
 ```
 
 Pour chaque entrée qui a la ligne `objectClass: posixAccount`, affichez son `uid` et son `mail`, séparés par
-un espace, ou `-` pour une entrée sans `mail` : `zoe zoe.roux@example.org`. Dans l'ordre du fichier.
+une espace, ou `-` pour une entrée sans `mail` : `zoe zoe.roux@example.org`. Dans l'ordre du fichier.
 
 Les attributs viennent dans n'importe quel ordre, `uidNumber` peut précéder `uid`, certaines entrées n'ont
 pas de `mail`, certaines ne sont pas des comptes (des groupes avec des lignes `memberUid`, des contacts sans
@@ -2603,7 +2603,7 @@ Section @@ref:gawk@@. Deux programmes qui ont besoin de gawk, lancés par `awk -
 1. Sur `admin`, `assets.awk` : `FICHIER` est un CSV comme `/srv/inventory/assets.csv`, avec une ligne
    d'en-tête `tag,vendor,model,location,purchased`, puis un équipement par ligne ; un champ qui contient une
    virgule est entre guillemets doubles (`"Room 3, rack 2"`), et un champ peut être vide. Affichez
-   l'étiquette (`tag`) et l'emplacement (`location`) de chaque équipement, séparés par un espace,
+   l'étiquette (`tag`) et l'emplacement (`location`) de chaque équipement, séparés par une espace,
    l'emplacement sans ses guillemets : `A-1042 Room 3, rack 2`.
 2. Sur `bastion`, `sessions.awk` : `FICHIER` est un journal de sessions VPN comme
    `/var/log/vpn/sessions.log`, avec des lignes `DATE HEURE connect UTILISATEUR ADRESSE` et

@@ -2120,7 +2120,7 @@ Commande : `sed -E -f /root/sed/mask.sed FICHIER`, `FICHIER` étant un journal c
    clé `password` elle-même : pas une clé qui se termine par ce mot (`mypassword=`, `old_password=`), qui
    reste telle quelle.
 2. Dans chaque **numéro de carte** (quatre groupes de quatre chiffres, séparés par le **même** caractère, un
-   tiret ou un espace : `4970-1234-5678-9012` ou `4970 1234 5678 9012`), remplacez les trois premiers groupes
+   tiret ou une espace : `4970-1234-5678-9012` ou `4970 1234 5678 9012`), remplacez les trois premiers groupes
    par `XXXX`, en gardant les séparateurs et le dernier groupe : `XXXX-XXXX-XXXX-9012`. Un nombre dont les
    séparateurs diffèrent (`4970-1234 5678-9012`) ou qui est collé à d'autres chiffres n'est pas un numéro de
    carte.
@@ -2289,7 +2289,7 @@ Commande : `sed -E -n -f /root/sed/requests.sed FICHIER`, `FICHIER` étant un jo
 ```
 
 Pour chaque ligne dont la requête (entre les premiers guillemets doubles) a la forme
-`MÉTHODE CHEMIN HTTP/VERSION`, affichez la méthode, le chemin et le code de statut, séparés par un espace :
+`MÉTHODE CHEMIN HTTP/VERSION`, affichez la méthode, le chemin et le code de statut, séparés par une espace :
 `GET /index.html 200`. Les autres lignes (une requête `-`, une requête sans version, des octets binaires sans
 signification) ne sont pas affichées.
 """,

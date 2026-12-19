@@ -1133,7 +1133,7 @@ jq -c 'select(."id.orig_h" == "203.0.113.7" and ."id.orig_p" == 51234)' conn.log
 | vérifier une empreinte | `sha256sum -c fichier.sha256`, `sha256sum fichier` |
 | extraire les fichiers HTTP d'une capture | `tshark -r f.pcap --export-objects http,/tmp/objets` |
 | redémarrer Cowrie | `systemctl restart cowrie` |
-| les événements de Cowrie | `tail -f /opt/cowrie/var/log/cowrie/cowrie.json \\| jq -c .` |
+| les événements de Cowrie | `tail -f /opt/cowrie/var/log/cowrie/cowrie.json | jq -c .` |
 | les règles nftables | `nft list ruleset` |
 | les ports en écoute | `ss -ltnp` |
 """)
@@ -3240,7 +3240,7 @@ jq -c 'select(."id.orig_h" == "203.0.113.7" and ."id.orig_p" == 51234)' conn.log
 | vérifier une empreinte | `sha256sum -c fichier.sha256`, `sha256sum fichier` |
 | extraire les fichiers HTTP d'une capture | `tshark -r f.pcap --export-objects http,/tmp/objets` |
 | redémarrer Cowrie | `systemctl restart cowrie` |
-| les événements de Cowrie | `tail -f /opt/cowrie/var/log/cowrie/cowrie.json \\| jq -c .` |
+| les événements de Cowrie | `tail -f /opt/cowrie/var/log/cowrie/cowrie.json | jq -c .` |
 | les règles nftables | `nft list ruleset` |
 | les ports en écoute | `ss -ltnp` |
 """: """
@@ -3255,7 +3255,7 @@ jq -c 'select(."id.orig_h" == "203.0.113.7" and ."id.orig_p" == 51234)' conn.log
 | check a hash | `sha256sum -c file.sha256`, `sha256sum file` |
 | extract the HTTP files of a capture | `tshark -r f.pcap --export-objects http,/tmp/objets` |
 | restart Cowrie | `systemctl restart cowrie` |
-| the Cowrie events | `tail -f /opt/cowrie/var/log/cowrie/cowrie.json \\| jq -c .` |
+| the Cowrie events | `tail -f /opt/cowrie/var/log/cowrie/cowrie.json | jq -c .` |
 | the nftables rules | `nft list ruleset` |
 | the listening ports | `ss -ltnp` |
 """,
