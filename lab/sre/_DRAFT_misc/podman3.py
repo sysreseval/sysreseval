@@ -35,7 +35,7 @@ Grading: on host1 a snapshot of root's store and of dev's (``podman_helpers.snap
 of the units (root's and dev's), the linger, the secret probe; on registry what it holds; on host2 its
 connections; from client the published services.
 
-Written in English first (``default_language = "en"``, ``_TRANSLATIONS = {}``). Checked live with Podman 5.4.2
+Written in English first, its French in ``_TRANSLATIONS['fr']`` (2026-12-19). Checked live with Podman 5.4.2
 (Debian 13, Kathara, 2026-12-17).
 """
 import base64
@@ -63,7 +63,8 @@ from podman_helpers import (
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("Podman and systemd: Quadlet, automatic updates and the API")
+title = tr("Podman and systemd: Quadlet, automatic updates and the API",
+           fr="Podman et systemd : Quadlet, mises à jour automatiques et l'API")
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -659,7 +660,8 @@ Secret=db-password,type=env,target=DB_PASSWORD
 
     @sre_state(user_allowed=True, description=tr(
         "Loads the lab's images again into the stores of host1 (root's and the given user's), and starts the "
-        "registry (after a `podman system prune -a`, for example)."))
+        "registry (after a `podman system prune -a`, for example).",
+        fr="Recharge les images du TP dans les stockages de host1 (celui de root et celui de l'utilisateur donné), et démarre le registre (après un `podman system prune -a`, par exemple)."))
     def restore_images(self):
         self.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
         self.cmd("host1", as_user(self.data.dev, f"{LOAD_CMD} nginx >/dev/null"), timeout=180)
@@ -710,39 +712,47 @@ Secret=db-password,type=env,target=DB_PASSWORD
         self.file("host1", f"{QUADLET_DIR}/{self.data.secret_unit}.container", secret_container(self.data))
         self._run("host1", sol_bonus(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the Quadlet container)"))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the Quadlet container)",
+                                                  fr="Partie 1 : solution (le conteneur Quadlet)"))
     def solve_part1(self):
         self._solve_part1()
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (network, volume, cache and web)"))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (network, volume, cache and web)",
+                                                  fr="Partie 2 : solution (réseau, volume, cache et web)"))
     def solve_part2(self):
         self._solve_part2()
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (the user's linger and unit)"))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the user's linger and unit)",
+                                                  fr="Partie 3 : solution (le linger et l'unité de l'utilisateur)"))
     def solve_part3(self):
         self._solve_part3()
 
-    @sre_state(user_allowed=False, description=tr("Part 4: solution (the unit with its health check)"))
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (the unit with its health check)",
+                                                  fr="Partie 4 : solution (l'unité avec son healthcheck)"))
     def solve_part4(self):
         self._solve_part4()
 
-    @sre_state(user_allowed=False, description=tr("Part 5: solution (the unit, version 2, the update, the timer)"))
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (the unit, version 2, the update, the timer)",
+                                                  fr="Partie 5 : solution (l'unité, la version 2, la mise à jour, le timer)"))
     def solve_part5(self):
         self._solve_part5()
 
-    @sre_state(user_allowed=False, description=tr("Part 6: solution (the YAML and its .kube unit)"))
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (the YAML and its .kube unit)",
+                                                  fr="Partie 6 : solution (le YAML et son unité .kube)"))
     def solve_part6(self):
         self._solve_part6()
 
-    @sre_state(user_allowed=False, description=tr("Part 7: solution (the socket, Compose, the remote container)"))
+    @sre_state(user_allowed=False, description=tr("Part 7: solution (the socket, Compose, the remote container)",
+                                                  fr="Partie 7 : solution (le socket, Compose, le conteneur distant)"))
     def solve_part7(self):
         self._solve_part7()
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the secret and its unit)"))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the secret and its unit)",
+                                                  fr="Bonus : solution (le secret et son unité)"))
     def solve_bonus(self):
         self._solve_bonus()
 
-    @sre_state(user_allowed=False, description=tr("Every part and the bonus."))
+    @sre_state(user_allowed=False, description=tr("Every part and the bonus.", fr="Toutes les parties et le bonus."))
     def final(self):
         """Every grade element at its maximum, bonus included."""
         self._solve_part1()
@@ -1228,4 +1238,838 @@ password appears nowhere in `podman inspect`.
                                description=tr("the password nowhere in the container's configuration"))
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "Podman and systemd: Quadlet, automatic updates and the API": "Podman et systemd : Quadlet, mises à jour automatiques et l'API",
+    "**Contents**\n": """**Sommaire**
+""",
+    "Containers as services: Quadlet": "Des conteneurs comme services : Quadlet",
+    """
+Podman has no daemon to start containers at boot, restart them, order them: **systemd** does it. Quadlet
+describes a container in a small file; at each `systemctl daemon-reload` (and at boot) its **generator**
+turns the file into a unit of systemd whose `ExecStart` is the right `podman run`:
+
+| file | directory (root) | gives |
+|---|---|---|
+| `web.container` | `/etc/containers/systemd/` | `web.service` running the container `systemd-web` |
+| `net.network`, `data.volume` | same | `net-network.service`, `data-volume.service`, which create the network `systemd-net` and the volume `systemd-data` |
+| `app.kube` | same | `app.service` playing Kubernetes YAML (@@ref:kube@@) |
+| `app.pod`, `x.image`, `x.build` | same | a pod, an image pulled, an image built |
+
+A user's files go to `~/.config/containers/systemd/` (@@ref:user@@).
+
+```ini
+# /etc/containers/systemd/web.container
+[Unit]
+Description=The web site
+
+[Container]
+Image=docker.io/library/nginx:alpine
+ContainerName=web
+PublishPort=8080:80
+Volume=/srv/web:/usr/share/nginx/html:ro
+Environment=TZ=UTC
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```
+systemctl daemon-reload            # runs the generator
+systemctl start web.service        # podman run ... (systemctl status web: the container)
+journalctl -u web.service          # its logs
+/usr/lib/systemd/system-generators/podman-system-generator --dryrun    # what Quadlet generates
+```
+
+- `[Container]` keys: `Image`, `ContainerName` (default `systemd-<name>`), `PublishPort`, `Volume`, `Network`,
+  `Environment`, `Exec` (the command), `Secret`, `HealthCmd`..., `PodmanArgs` (any other option).
+- `[Unit]` and `[Service]` are those of systemd: `Requires=` / `After=` order the units, `Restart=` restarts.
+- A generated unit cannot be `systemctl enable`d: its **`[Install]` section** is applied by the generator
+  (`WantedBy=multi-user.target`: started at boot); `systemctl is-enabled` says `generated`.
+- The units are `Type=notify`: `systemctl start` returns once the container runs.
+- `systemctl stop web` stops **and removes** the container; the unit recreates it at each start: the file
+  is the truth, not the container.
+""": """
+Podman n'a pas de démon pour démarrer les conteneurs avec la machine, les redémarrer, les ordonner : c'est
+**systemd** qui le fait. Quadlet décrit un conteneur dans un petit fichier ; à chaque `systemctl daemon-reload` (et
+au démarrage), son **générateur** transforme le fichier en une unité systemd dont l'`ExecStart` est le bon
+`podman run` :
+
+| fichier | répertoire (root) | donne |
+|---|---|---|
+| `web.container` | `/etc/containers/systemd/` | `web.service`, qui exécute le conteneur `systemd-web` |
+| `net.network`, `data.volume` | idem | `net-network.service`, `data-volume.service`, qui créent le réseau `systemd-net` et le volume `systemd-data` |
+| `app.kube` | idem | `app.service`, qui joue du YAML Kubernetes (@@ref:kube@@) |
+| `app.pod`, `x.image`, `x.build` | idem | un pod, une image récupérée, une image construite |
+
+Les fichiers d'un utilisateur vont dans `~/.config/containers/systemd/` (@@ref:user@@).
+
+```ini
+# /etc/containers/systemd/web.container
+[Unit]
+Description=The web site
+
+[Container]
+Image=docker.io/library/nginx:alpine
+ContainerName=web
+PublishPort=8080:80
+Volume=/srv/web:/usr/share/nginx/html:ro
+Environment=TZ=UTC
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```
+systemctl daemon-reload            # lance le générateur
+systemctl start web.service        # podman run ... (systemctl status web : le conteneur)
+journalctl -u web.service          # ses journaux
+/usr/lib/systemd/system-generators/podman-system-generator --dryrun    # ce que Quadlet génère
+```
+
+- Clés de `[Container]` : `Image`, `ContainerName` (par défaut `systemd-<nom>`), `PublishPort`, `Volume`,
+  `Network`, `Environment`, `Exec` (la commande), `Secret`, `HealthCmd`..., `PodmanArgs` (toute autre option).
+- `[Unit]` et `[Service]` sont celles de systemd : `Requires=` / `After=` ordonnent les unités, `Restart=`
+  redémarre.
+- Une unité générée ne peut pas être activée par `systemctl enable` : sa **section `[Install]`** est appliquée par
+  le générateur (`WantedBy=multi-user.target` : lancée au démarrage) ; `systemctl is-enabled` répond `generated`.
+- Les unités sont de `Type=notify` : `systemctl start` rend la main une fois le conteneur en marche.
+- `systemctl stop web` arrête **et supprime** le conteneur ; l'unité le recrée à chaque démarrage : c'est le
+  fichier qui fait foi, pas le conteneur.
+""",
+    "Several units: networks, volumes, dependencies": "Plusieurs unités : réseaux, volumes, dépendances",
+    """
+An application of several containers is several files that name each other:
+
+```ini
+# shop.network                 # gives the network systemd-shop
+[Network]
+Subnet=10.66.0.0/24
+
+# shop-db.volume               # gives the volume systemd-shop-db
+[Volume]
+
+# shop-db.container
+[Container]
+Image=docker.io/library/redis:alpine
+ContainerName=shop-db
+Network=shop.network
+Volume=shop-db.volume:/data
+
+# shop-app.container
+[Unit]
+Requires=shop-db.service
+After=shop-db.service
+
+[Container]
+...
+Network=shop.network
+Environment=REDIS_HOST=shop-db
+```
+
+`Network=shop.network` / `Volume=shop-db.volume:` name the Quadlet files, which also makes the container's
+unit require theirs. On the network the containers reach each other by **container name** (aardvark-dns,
+lab *Podman 2*): set `ContainerName=` to choose it. `systemctl start shop-app` starts the database first.
+""": """
+Une application de plusieurs conteneurs, ce sont plusieurs fichiers qui se désignent les uns les autres :
+
+```ini
+# shop.network                 # donne le réseau systemd-shop
+[Network]
+Subnet=10.66.0.0/24
+
+# shop-db.volume               # donne le volume systemd-shop-db
+[Volume]
+
+# shop-db.container
+[Container]
+Image=docker.io/library/redis:alpine
+ContainerName=shop-db
+Network=shop.network
+Volume=shop-db.volume:/data
+
+# shop-app.container
+[Unit]
+Requires=shop-db.service
+After=shop-db.service
+
+[Container]
+...
+Network=shop.network
+Environment=REDIS_HOST=shop-db
+```
+
+`Network=shop.network` / `Volume=shop-db.volume:` désignent les fichiers Quadlet, ce qui fait aussi dépendre
+l'unité du conteneur des leurs. Sur le réseau, les conteneurs se joignent par leur **nom de conteneur**
+(aardvark-dns, TP *Podman 2*) : fixez `ContainerName=` pour le choisir. `systemctl start shop-app` démarre d'abord
+la base de données.
+""",
+    "A user's units": "Les unités d'un utilisateur",
+    """
+A user writes its own Quadlet files in `~/.config/containers/systemd/` (rootless containers, lab *Podman 2*)
+and drives them with `systemctl --user` in a session of the user (`su - carol`, `machinectl shell carol@`):
+
+```
+systemctl --user daemon-reload
+systemctl --user start blog.service
+systemctl --user status blog.service
+```
+
+`%h` in a unit is the user's home. `[Install]` of a user's unit is `WantedBy=default.target`. The user's
+manager runs only while the user has a session, unless **linger** is enabled (`loginctl enable-linger
+carol`, as root): then it starts at boot, and the user's units with it.
+""": """
+Un utilisateur écrit ses propres fichiers Quadlet dans `~/.config/containers/systemd/` (conteneurs rootless, TP
+*Podman 2*) et les pilote avec `systemctl --user` dans une session de l'utilisateur (`su - carol`,
+`machinectl shell carol@`) :
+
+```
+systemctl --user daemon-reload
+systemctl --user start blog.service
+systemctl --user status blog.service
+```
+
+`%h` dans une unité est le répertoire personnel de l'utilisateur. La section `[Install]` d'une unité d'utilisateur
+est `WantedBy=default.target`. Le gestionnaire de l'utilisateur ne tourne que tant que l'utilisateur a une
+session, sauf si son **linger** est activé (`loginctl enable-linger carol`, en root) : il démarre alors avec la
+machine, et les unités de l'utilisateur avec lui.
+""",
+    "Health checks": "Healthchecks",
+    """
+A **health check** is a command run in the container at intervals: exit 0 is healthy, anything else a
+failure; after `HealthRetries` failures in a row the container is `unhealthy` (`podman ps`,
+`podman inspect -f '{{.State.Health.Status}}'`, `podman healthcheck run <name>` runs it once). Podman runs it
+from a timer of systemd. In Quadlet:
+
+```ini
+[Container]
+HealthCmd=curl -fs http://127.0.0.1:8080/health
+HealthInterval=30s
+HealthRetries=3
+HealthStartPeriod=5s
+HealthOnFailure=kill        # none (default), kill, restart, stop
+Notify=healthy
+
+[Service]
+Restart=on-failure
+```
+
+- `HealthOnFailure=kill` kills an unhealthy container; with `Restart=on-failure`, systemd starts it again:
+  the service repairs itself.
+- `Notify=healthy` (`--sdnotify=healthy`): the unit becomes `active` when the container is **healthy**, not
+  as soon as it runs; a unit that needs it (`After=`) waits for a service that really answers.
+- An image may carry its own `HEALTHCHECK` (Docker format); `HealthCmd=` replaces it.
+""": """
+Un **healthcheck** est une commande exécutée dans le conteneur à intervalles réguliers : le code de sortie 0
+signifie en bonne santé, tout autre code un échec ; après `HealthRetries` échecs consécutifs, le conteneur est
+`unhealthy` (`podman ps`, `podman inspect -f '{{.State.Health.Status}}'`, `podman healthcheck run <nom>` l'exécute
+une fois). Podman l'exécute à partir d'un timer de systemd. Dans Quadlet :
+
+```ini
+[Container]
+HealthCmd=curl -fs http://127.0.0.1:8080/health
+HealthInterval=30s
+HealthRetries=3
+HealthStartPeriod=5s
+HealthOnFailure=kill        # none (par défaut), kill, restart, stop
+Notify=healthy
+
+[Service]
+Restart=on-failure
+```
+
+- `HealthOnFailure=kill` tue un conteneur en mauvaise santé ; avec `Restart=on-failure`, systemd le redémarre :
+  le service se répare de lui-même.
+- `Notify=healthy` (`--sdnotify=healthy`) : l'unité devient `active` quand le conteneur est **en bonne santé**,
+  pas dès qu'il tourne ; une unité qui en a besoin (`After=`) attend un service qui répond vraiment.
+- Une image peut porter son propre `HEALTHCHECK` (format Docker) ; `HealthCmd=` le remplace.
+""",
+    "Automatic updates": "Mises à jour automatiques",
+    """
+`podman auto-update` updates the containers that ask for it: for each running container with the label
+`io.containers.autoupdate=registry` (`AutoUpdate=registry` in Quadlet), it compares the digest of its image
+with the digest the registry gives for the same name; when they differ, it pulls the new image and
+restarts the systemd unit of the container, which recreates it from the new image (if the new one does not
+start, it rolls back to the previous image). `AutoUpdate=local` compares with an image of the local store.
+
+```
+podman auto-update --dry-run         # what would be updated
+podman auto-update                   # do it
+systemctl enable --now podman-auto-update.timer    # every day (shipped, not enabled)
+```
+
+Only containers run by a systemd unit can be updated (a container started by hand has no unit to restart),
+and the image must be named fully (`registry/namespace/repo:tag`). The tag is a **channel** (`prod`,
+`stable`): a new image pushed under it is deployed by the next auto-update.
+""": """
+`podman auto-update` met à jour les conteneurs qui le demandent : pour chaque conteneur en marche qui porte le
+label `io.containers.autoupdate=registry` (`AutoUpdate=registry` dans Quadlet), il compare le digest de son image
+au digest que le registre donne pour le même nom ; s'ils diffèrent, il récupère la nouvelle image et redémarre
+l'unité systemd du conteneur, qui le recrée à partir de la nouvelle image (si la nouvelle ne démarre pas, il
+revient à l'image précédente). `AutoUpdate=local` compare avec une image du stockage local.
+
+```
+podman auto-update --dry-run         # ce qui serait mis à jour
+podman auto-update                   # le faire
+systemctl enable --now podman-auto-update.timer    # tous les jours (fourni, non activé)
+```
+
+Seuls les conteneurs exécutés par une unité systemd peuvent être mis à jour (un conteneur lancé à la main n'a pas
+d'unité à redémarrer), et l'image doit être nommée en entier (`registre/espace-de-noms/dépôt:tag`). Le tag est un
+**canal** (`prod`, `stable`) : une nouvelle image poussée sous ce tag est déployée par la mise à jour automatique
+suivante.
+""",
+    "Kubernetes YAML": "YAML Kubernetes",
+    """
+Podman runs Kubernetes YAML: `Pod`, `Deployment` (one replica), `ConfigMap`, `Secret`,
+`PersistentVolumeClaim` (a volume). `podman kube play app.yaml` creates the pod and its containers,
+`podman kube down app.yaml` removes them, `podman kube generate <pod>` writes the YAML of an existing pod.
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+data:
+  GREETING: hello
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web
+spec:
+  containers:
+  - name: app
+    image: docker.io/library/nginx:alpine
+    envFrom:
+    - configMapRef:
+        name: web-config          # every key becomes a variable of the container
+    ports:
+    - containerPort: 80
+      hostPort: 8080              # published on the host
+```
+
+The pod is named after `metadata.name`, its containers `<pod>-<container>`. A **`.kube`** Quadlet file runs
+it as a service: `[Kube]` `Yaml=web.yaml` (a path relative to the `.kube` file), with `[Install]` as for a
+container.
+""": """
+Podman exécute du YAML Kubernetes : `Pod`, `Deployment` (une réplique), `ConfigMap`, `Secret`,
+`PersistentVolumeClaim` (un volume). `podman kube play app.yaml` crée le pod et ses conteneurs,
+`podman kube down app.yaml` les supprime, `podman kube generate <pod>` écrit le YAML d'un pod existant.
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+data:
+  GREETING: hello
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web
+spec:
+  containers:
+  - name: app
+    image: docker.io/library/nginx:alpine
+    envFrom:
+    - configMapRef:
+        name: web-config          # chaque clé devient une variable du conteneur
+    ports:
+    - containerPort: 80
+      hostPort: 8080              # publié sur l'hôte
+```
+
+Le pod est nommé d'après `metadata.name`, ses conteneurs `<pod>-<conteneur>`. Un fichier Quadlet **`.kube`**
+l'exécute comme un service : `[Kube]` `Yaml=web.yaml` (un chemin relatif au fichier `.kube`), avec `[Install]`
+comme pour un conteneur.
+""",
+    "The Docker-compatible API": "L'API compatible avec Docker",
+    """
+Podman serves a REST API compatible with Docker's on a socket, started on demand by systemd:
+
+```
+systemctl enable --now podman.socket           # root: /run/podman/podman.sock
+systemctl --user enable --now podman.socket    # a user: $XDG_RUNTIME_DIR/podman/podman.sock
+```
+
+Docker's tools work against it: `DOCKER_HOST=unix:///run/podman/podman.sock docker ps`, `docker compose up -d`
+(Compose talks to the API), and so do the tools written for Docker. `podman compose` runs the Compose
+provider installed (here Docker's `docker compose`) with that variable set. The containers they create are
+Podman's: `podman ps` shows them, with Compose's labels (`com.docker.compose.project`).
+
+**Remote Podman.** `podman --remote` (or `podman --connection <name>`) sends every command to the API of
+another host, through SSH:
+
+```
+podman system connection add --identity ~/.ssh/id_ed25519 web2 ssh://root@web2/run/podman/podman.sock
+podman system connection list
+podman --connection web2 ps
+```
+
+The remote host needs its `podman.socket`; the containers are created there (the local images do not
+count). `podman inspect` of such a container on the remote host shows the command that created it.
+""": """
+Podman sert une API REST compatible avec celle de Docker sur un socket, démarré à la demande par systemd :
+
+```
+systemctl enable --now podman.socket           # root : /run/podman/podman.sock
+systemctl --user enable --now podman.socket    # un utilisateur : $XDG_RUNTIME_DIR/podman/podman.sock
+```
+
+Les outils de Docker fonctionnent avec elle : `DOCKER_HOST=unix:///run/podman/podman.sock docker ps`,
+`docker compose up -d` (Compose parle à l'API), de même que les outils écrits pour Docker. `podman compose` exécute
+le fournisseur Compose installé (ici le `docker compose` de Docker) avec cette variable positionnée. Les conteneurs
+qu'ils créent sont ceux de Podman : `podman ps` les montre, avec les labels de Compose
+(`com.docker.compose.project`).
+
+**Podman distant.** `podman --remote` (ou `podman --connection <nom>`) envoie chaque commande à l'API d'un autre
+hôte, par SSH :
+
+```
+podman system connection add --identity ~/.ssh/id_ed25519 web2 ssh://root@web2/run/podman/podman.sock
+podman system connection list
+podman --connection web2 ps
+```
+
+L'hôte distant a besoin de son `podman.socket` ; les conteneurs sont créés là-bas (les images locales ne comptent
+pas). `podman inspect` d'un tel conteneur sur l'hôte distant montre la commande qui l'a créé.
+""",
+    "Secrets": "Secrets",
+    """
+A **secret** is stored by Podman and given to a container at its start, as a file (`/run/secrets/<name>`,
+the default) or as an environment variable, never in its configuration: `podman inspect` does not show the
+value.
+
+```
+printf %s 'S3cret' | podman secret create db-password -     # from standard input (or a file)
+podman secret ls
+```
+
+```ini
+[Container]
+Secret=db-password,type=env,target=DB_PASSWORD
+```
+
+`Environment=DB_PASSWORD=S3cret` would put the password in the unit file and in `podman inspect`.
+""": """
+Un **secret** est stocké par Podman et donné à un conteneur à son démarrage, sous forme de fichier
+(`/run/secrets/<nom>`, par défaut) ou de variable d'environnement, jamais dans sa configuration : `podman inspect`
+n'en montre pas la valeur.
+
+```
+printf %s 'S3cret' | podman secret create db-password -     # depuis l'entrée standard (ou un fichier)
+podman secret ls
+```
+
+```ini
+[Container]
+Secret=db-password,type=env,target=DB_PASSWORD
+```
+
+`Environment=DB_PASSWORD=S3cret` mettrait le mot de passe dans le fichier de l'unité et dans `podman inspect`.
+""",
+    "Loads the lab's images again into the stores of host1 (root's and the given user's), and starts the "
+        "registry (after a `podman system prune -a`, for example).": "Recharge les images du TP dans les stockages de host1 (celui de root et celui de l'utilisateur donné), et démarre le registre (après un `podman system prune -a`, par exemple).",
+    "Part 1: solution (the Quadlet container)": "Partie 1 : solution (le conteneur Quadlet)",
+    "Part 2: solution (network, volume, cache and web)": "Partie 2 : solution (réseau, volume, cache et web)",
+    "Part 3: solution (the user's linger and unit)": "Partie 3 : solution (le linger et l'unité de l'utilisateur)",
+    "Part 4: solution (the unit with its health check)": "Partie 4 : solution (l'unité avec son healthcheck)",
+    "Part 5: solution (the unit, version 2, the update, the timer)": "Partie 5 : solution (l'unité, la version 2, la mise à jour, le timer)",
+    "Part 6: solution (the YAML and its .kube unit)": "Partie 6 : solution (le YAML et son unité .kube)",
+    "Part 7: solution (the socket, Compose, the remote container)": "Partie 7 : solution (le socket, Compose, le conteneur distant)",
+    "Bonus: solution (the secret and its unit)": "Bonus : solution (le secret et son unité)",
+    "Every part and the bonus.": "Toutes les parties et le bonus.",
+    "Podman 3: this session": "Podman 3 : cette séance",
+    """
+Four machines on the network `{net}`:
+
+| machine | address | role |
+|---|---|---|
+| `host1` | {host1} | your Podman host: every part is done there, as root unless the text says otherwise |
+| `host2` | {host2} | a second Podman host (part 7) |
+| `registry` | {registry_ip} | the lab registry `{registry}` (plain HTTP, already declared on host1); given |
+| `client` | {client} | a client of the network, to test what host1 publishes |
+
+The values of your session (the unit names are the names of the Quadlet files, without their suffix):
+
+| part | what | value |
+|---|---|---|
+| 1 | unit / port / page | `{web_unit}` / {web_port} / `{web_token}` |
+| 2 | application / its subnet / port | `{stack}` / `{subnet}` / {stack_port} |
+| 3 | user / unit / port / page | `{dev}` / `{dev_unit}` / {dev_port} / `{dev_token}` |
+| 4 | unit / port / interval / retries | `{health_unit}` / {health_port} / {interval} s / {retries} |
+| 5 | unit / port / image / new version | `{auto_unit}` / {auto_port} / `{image}` / `{version2}` |
+| 6 | pod / port / colour | `{kube}` / {kube_port} / `{color}` |
+| 7 | Compose project / port / connection / container | `{project}` / {project_port} / `{connection}` / `{remote}` |
+| bonus | unit / secret / password | `{secret_unit}` / `{secret_name}` / `{secret}` |
+
+**Given on host1**: the Docker Hub images of the lab in root's store (`docker.io/library/nginx:alpine`,
+`python:alpine`, `redis:alpine`, `alpine:latest`, `busybox:latest`), the application `{app_dir}/` (`app.py`, a
+small web service on port {app_port} answering `GET /health`, and the `Containerfile` of its version
+{version1}), the Compose project `/root/{project}/compose.yaml`, the user `{dev}` (its subordinate ids, the
+image nginx in its store, no linger). root of host2 has a key root of host1 accepts.
+
+**How to work.** The parts are independent: do them in any order; a part done gives all its points. The
+machines have no Internet access. If you remove the images, the state *restore_images* loads them again.
+
+**What the evaluation does.** It reads root's and {dev}'s containers and units on host1 (`podman inspect`,
+`systemctl show`), the registry, the connections of host2, asks the published services from `client`, and
+pings the Redis of the bonus with and without its password.
+""": """
+Quatre machines sur le réseau `{net}` :
+
+| machine | adresse | rôle |
+|---|---|---|
+| `host1` | {host1} | votre hôte Podman : toutes les parties s'y font, en root sauf si le texte dit autre chose |
+| `host2` | {host2} | un second hôte Podman (partie 7) |
+| `registry` | {registry_ip} | le registre du TP `{registry}` (HTTP simple, déjà déclaré sur host1) ; fourni |
+| `client` | {client} | un client du réseau, pour tester ce que host1 publie |
+
+Les valeurs de votre séance (les noms des unités sont les noms des fichiers Quadlet, sans leur suffixe) :
+
+| partie | quoi | valeur |
+|---|---|---|
+| 1 | unité / port / page | `{web_unit}` / {web_port} / `{web_token}` |
+| 2 | application / son sous-réseau / port | `{stack}` / `{subnet}` / {stack_port} |
+| 3 | utilisateur / unité / port / page | `{dev}` / `{dev_unit}` / {dev_port} / `{dev_token}` |
+| 4 | unité / port / intervalle / tentatives | `{health_unit}` / {health_port} / {interval} s / {retries} |
+| 5 | unité / port / image / nouvelle version | `{auto_unit}` / {auto_port} / `{image}` / `{version2}` |
+| 6 | pod / port / couleur | `{kube}` / {kube_port} / `{color}` |
+| 7 | projet Compose / port / connexion / conteneur | `{project}` / {project_port} / `{connection}` / `{remote}` |
+| bonus | unité / secret / mot de passe | `{secret_unit}` / `{secret_name}` / `{secret}` |
+
+**Fourni sur host1** : les images Docker Hub du TP dans le stockage de root (`docker.io/library/nginx:alpine`,
+`python:alpine`, `redis:alpine`, `alpine:latest`, `busybox:latest`), l'application `{app_dir}/` (`app.py`, un
+petit service web sur le port {app_port} qui répond à `GET /health`, et le `Containerfile` de sa version
+{version1}), le projet Compose `/root/{project}/compose.yaml`, l'utilisateur `{dev}` (ses identifiants
+subordonnés, l'image nginx dans son stockage, pas de linger). root de host2 a une clé que root de host1 accepte.
+
+**Comment travailler.** Les parties sont indépendantes : faites-les dans l'ordre que vous voulez ; une partie faite
+rapporte tous ses points. Les machines n'ont pas accès à Internet. Si vous supprimez les images, l'état
+*restore_images* les charge de nouveau.
+
+**Ce que fait l'évaluation.** Elle lit les conteneurs et les unités de root et de {dev} sur host1
+(`podman inspect`, `systemctl show`), le registre, les connexions de host2, interroge les services publiés depuis
+`client`, et envoie un ping au Redis du bonus avec et sans son mot de passe.
+""",
+    """
+**For the instructor.** Every question ends with its solution. `final` applies every part and the bonus
+(100 + 6); `solve_part1` to `solve_part7` and `solve_bonus` apply one part each. The registry holds version
+{version1} of the application under `{image}`.
+""": """
+**Pour l'enseignant.** Chaque question se termine par sa solution. `final` applique toutes les parties et le
+bonus (100 + 6) ; `solve_part1` à `solve_part7` et `solve_bonus` appliquent chacun une partie. Le registre
+contient la version {version1} de l'application sous `{image}`.
+""",
+    "Part 1 — A Quadlet container": "Partie 1 — Un conteneur Quadlet",
+    "A Quadlet container": "Un conteneur Quadlet",
+    """
+Section @@ref:quadlet@@. On `host1`, write the Quadlet file of the unit `{unit}` so that systemd runs
+`docker.io/library/nginx:alpine`:
+
+- publishing port **{port}** of host1 (nginx listens on 80);
+- serving the directory `/srv/{unit}` (read-only), whose `index.html` holds the word `{token}`;
+- started again whenever it stops, and started at boot.
+
+Start it; check from `client`, then stop the container with `podman stop` and watch systemd start it again.
+""": """
+Section @@ref:quadlet@@. Sur `host1`, écrivez le fichier Quadlet de l'unité `{unit}` pour que systemd exécute
+`docker.io/library/nginx:alpine` :
+
+- en publiant le port **{port}** de host1 (nginx écoute sur le port 80) ;
+- en servant le répertoire `/srv/{unit}` (en lecture seule), dont le fichier `index.html` contient le mot `{token}` ;
+- relancé chaque fois qu'il s'arrête, et lancé au démarrage de la machine.
+
+Démarrez l'unité ; vérifiez depuis `client`, puis arrêtez le conteneur avec `podman stop` et regardez systemd le
+redémarrer.
+""",
+    """
+**Solution.** `{dir}/{unit}.container`:
+
+```ini
+{file}
+```
+{code}
+""": """
+**Solution.** `{dir}/{unit}.container` :
+
+```ini
+{file}
+```
+{code}
+""",
+    "the unit is active, generated by Quadlet": "l'unité est active, générée par Quadlet",
+    "its container publishes the port asked": "son conteneur publie le port demandé",
+    "client gets the page": "client obtient la page",
+    "restarted by systemd": "redémarré par systemd",
+    "started at boot": "lancé au démarrage de la machine",
+    "Part 2 — An application of several units": "Partie 2 — Une application de plusieurs unités",
+    "An application of several units": "Une application de plusieurs unités",
+    """
+Section @@ref:stack@@. On `host1`, write the Quadlet files of the application `{stack}`:
+
+1. `{stack}.network`, of subnet `{subnet}`, and `{stack}-data.volume`;
+2. `{stack}-cache.container`: `docker.io/library/redis:alpine` on that network, its `/data` on that volume;
+3. `{stack}-web.container`: `docker.io/library/python:alpine` running `python3 /app/app.py` with `{app_dir}`
+   mounted on `/app` (read-only), on the same network, finding redis by its name (`REDIS_HOST`), published on
+   port **{port}** of host1 (the application listens on {app_port}); it **requires** the cache and starts after
+   it.
+
+`systemctl start {stack}-web` must start the whole application. From `client`, the JSON of the page says
+`"store": "redis"`.
+""": """
+Section @@ref:stack@@. Sur `host1`, écrivez les fichiers Quadlet de l'application `{stack}` :
+
+1. `{stack}.network`, de sous-réseau `{subnet}`, et `{stack}-data.volume` ;
+2. `{stack}-cache.container` : `docker.io/library/redis:alpine` sur ce réseau, son `/data` sur ce volume ;
+3. `{stack}-web.container` : `docker.io/library/python:alpine` qui exécute `python3 /app/app.py` avec `{app_dir}`
+   monté sur `/app` (en lecture seule), sur le même réseau, qui trouve redis par son nom (`REDIS_HOST`), publié sur
+   le port **{port}** de host1 (l'application écoute sur le port {app_port}) ; il **requiert** le cache et démarre
+   après lui.
+
+`systemctl start {stack}-web` doit démarrer toute l'application. Depuis `client`, le JSON de la page indique
+`"store": "redis"`.
+""",
+    """
+**Solution.** In `{dir}/`:
+{files}
+{code}
+""": """
+**Solution.** Dans `{dir}/` :
+{files}
+{code}
+""",
+    "the network of the subnet asked, used by web": "le réseau du sous-réseau demandé, utilisé par web",
+    "the volume of the cache": "le volume du cache",
+    "cache and web are active units of Quadlet": "cache et web sont des unités actives de Quadlet",
+    "web requires the cache and starts after it": "web requiert le cache et démarre après lui",
+    "client reaches web, which uses the cache": "client joint web, qui utilise le cache",
+    "Part 3 — A user's service": "Partie 3 — Le service d'un utilisateur",
+    "A user's service": "Le service d'un utilisateur",
+    """
+Section @@ref:user@@. The user `{dev}` runs a small site as a service of its own, rootless:
+
+1. As `{dev}` (`su - {dev}`), write the Quadlet file of its unit `{unit}`: `docker.io/library/nginx:alpine`
+   serving `~/site` (read-only; its `index.html` holds the word `{token}`), published on port **{port}** of
+   host1, started with {dev}'s manager.
+2. Start it with `systemctl --user`.
+3. The service must keep running when `{dev}` is not logged in, and start at boot: do what root must do for
+   that.
+""": """
+Section @@ref:user@@. L'utilisateur `{dev}` fait tourner un petit site comme un service à lui, en rootless :
+
+1. En tant que `{dev}` (`su - {dev}`), écrivez le fichier Quadlet de son unité `{unit}` : `docker.io/library/nginx:alpine`
+   qui sert `~/site` (en lecture seule ; son fichier `index.html` contient le mot `{token}`), publié sur le port
+   **{port}** de host1, démarré avec le gestionnaire de {dev}.
+2. Démarrez-la avec `systemctl --user`.
+3. Le service doit continuer de tourner quand `{dev}` n'est pas connecté, et démarrer avec la machine : faites ce
+   que root doit faire pour cela.
+""",
+    """
+**Solution.** As root: {root}
+As {dev}, `~/{user_dir}/{unit}.container`:
+
+```ini
+{file}
+```
+{code}
+""": """
+**Solution.** En root : {root}
+En tant que {dev}, `~/{user_dir}/{unit}.container` :
+
+```ini
+{file}
+```
+{code}
+""",
+    "the user's linger": "le linger de l'utilisateur",
+    "the user's unit, active, generated from its Quadlet file": "l'unité de l'utilisateur, active, générée à partir de son fichier Quadlet",
+    "started with the user's manager": "démarrée avec le gestionnaire de l'utilisateur",
+    "a rootless container of dev": "un conteneur rootless de dev",
+    "client gets the user's page": "client obtient la page de l'utilisateur",
+    "Part 4 — Health checks": "Partie 4 — Healthchecks",
+    """
+Section @@ref:health@@. On `host1`, the unit `{unit}` runs `docker.io/library/python:alpine` with
+`python3 /app/app.py` (`{app_dir}` mounted on `/app`, read-only), published on port **{port}**. Give it a health
+check that fetches `http://127.0.0.1:{app_port}/health` (`wget -q -O /dev/null <url>` exists in the image),
+every **{interval} s**, unhealthy after **{retries}** failures in a row; an unhealthy container is killed and
+systemd starts it again; the unit is active only once the container is healthy.
+""": """
+Section @@ref:health@@. Sur `host1`, l'unité `{unit}` exécute `docker.io/library/python:alpine` avec
+`python3 /app/app.py` (`{app_dir}` monté sur `/app`, en lecture seule), publié sur le port **{port}**. Donnez-lui un
+healthcheck qui récupère `http://127.0.0.1:{app_port}/health` (`wget -q -O /dev/null <url>` existe dans l'image),
+toutes les **{interval} s**, en mauvaise santé après **{retries}** échecs consécutifs ; un conteneur en mauvaise
+santé est tué et systemd le redémarre ; l'unité n'est active qu'une fois le conteneur en bonne santé.
+""",
+    """
+**Solution.** `{dir}/{unit}.container`:
+
+```ini
+{file}
+```
+{code}
+`podman inspect -f '{{{{.State.Health.Status}}}}' systemd-{unit}`: `healthy`.
+""": """
+**Solution.** `{dir}/{unit}.container` :
+
+```ini
+{file}
+```
+{code}
+`podman inspect -f '{{{{.State.Health.Status}}}}' systemd-{unit}` : `healthy`.
+""",
+    "the unit runs and answers": "l'unité tourne et répond",
+    "a health check of /health, healthy": "un healthcheck de /health, en bonne santé",
+    "its interval and retries": "son intervalle et ses tentatives",
+    "an unhealthy container killed": "un conteneur en mauvaise santé tué",
+    "the unit active once healthy": "l'unité active une fois en bonne santé",
+    "started again by systemd": "redémarré par systemd",
+    "Part 5 — Automatic updates": "Partie 5 — Mises à jour automatiques",
+    """
+Section @@ref:autoupdate@@. The registry holds version {version1} of the application as `{image}` (the channel
+`{channel}`). On `host1`:
+
+1. Run it as the unit `{unit}`, published on port **{port}** (the application listens on {app_port}), updated
+   automatically from the registry.
+2. Build version **{version2}**: the `Containerfile` of `{app_dir}` with `APP_VERSION={version2}`, under the same
+   name, and push it.
+3. Deploy it with Podman's update command (no `systemctl restart`, no `podman run` by hand); check from
+   `client` that the page says `"version": "{version2}"`.
+4. Make the updates run every day.
+""": """
+Section @@ref:autoupdate@@. Le registre contient la version {version1} de l'application sous `{image}` (le canal
+`{channel}`). Sur `host1` :
+
+1. Exécutez-la comme l'unité `{unit}`, publiée sur le port **{port}** (l'application écoute sur le port
+   {app_port}), mise à jour automatiquement à partir du registre.
+2. Construisez la version **{version2}** : le `Containerfile` de `{app_dir}` avec `APP_VERSION={version2}`, sous
+   le même nom, et poussez-la.
+3. Déployez-la avec la commande de mise à jour de Podman (pas de `systemctl restart`, pas de `podman run` à la
+   main) ; vérifiez depuis `client` que la page indique `"version": "{version2}"`.
+4. Faites en sorte que les mises à jour aient lieu tous les jours.
+""",
+    """
+**Solution.** `{dir}/{unit}.container`:
+
+```ini
+{file}
+```
+{code}
+`podman auto-update` prints the unit with `UPDATED` `true`.
+""": """
+**Solution.** `{dir}/{unit}.container` :
+
+```ini
+{file}
+```
+{code}
+`podman auto-update` affiche l'unité avec `UPDATED` à `true`.
+""",
+    "the unit runs the image, updated from the registry": "l'unité exécute l'image, mise à jour à partir du registre",
+    "version 2 pushed under the channel": "la version 2 poussée sous le canal",
+    "the container runs the image of the registry": "le conteneur exécute l'image du registre",
+    "client gets version 2": "client obtient la version 2",
+    "the updates every day": "les mises à jour tous les jours",
+    "Part 6 — Kubernetes YAML as a service": "Partie 6 — Du YAML Kubernetes comme service",
+    "Kubernetes YAML as a service": "Du YAML Kubernetes comme service",
+    """
+Section @@ref:kube@@. On `host1`, write `{dir}/{kube}.yaml`: a ConfigMap whose key `APP_COLOR` is `{color}`, and a
+Pod named `{kube}` with one container `app` of the image `{image}`, which takes its environment from the
+ConfigMap and publishes its port {app_port} on port **{port}** of host1. Run it as the service `{kube}` of a
+`.kube` Quadlet file, started at boot. From `client`, the page says `"color": "{color}"`.
+""": """
+Section @@ref:kube@@. Sur `host1`, écrivez `{dir}/{kube}.yaml` : un ConfigMap dont la clé `APP_COLOR` vaut
+`{color}`, et un Pod nommé `{kube}` avec un seul conteneur `app` de l'image `{image}`, qui prend son environnement
+dans le ConfigMap et publie son port {app_port} sur le port **{port}** de host1. Exécutez-le comme le service
+`{kube}` d'un fichier Quadlet `.kube`, lancé au démarrage de la machine. Depuis `client`, la page indique
+`"color": "{color}"`.
+""",
+    """
+**Solution.** `{dir}/{kube}.yaml`:
+
+```yaml
+{yaml}
+```
+`{dir}/{kube}.kube`:
+
+```ini
+{unit}
+```
+{code}
+""": """
+**Solution.** `{dir}/{kube}.yaml` :
+
+```yaml
+{yaml}
+```
+`{dir}/{kube}.kube` :
+
+```ini
+{unit}
+```
+{code}
+""",
+    "the .kube unit is active": "l'unité .kube est active",
+    "the pod runs": "le pod tourne",
+    "client gets the colour of the ConfigMap": "client obtient la couleur du ConfigMap",
+    "Part 7 — The Docker-compatible API": "Partie 7 — L'API compatible avec Docker",
+    """
+Section @@ref:api@@.
+
+1. On `host1`, start Podman's API socket of root, also at boot.
+2. Start the Compose project `/root/{project}/compose.yaml` as the project `{project}` with Docker's `docker
+   compose`, through that socket; from `client`, port {port} answers.
+3. On `host2`, add a connection named `{connection}` to root's Podman of host1 (root's key `{key}`), then
+   create through it, on host1, a container `{remote}` from `docker.io/library/alpine:latest` running `sleep
+   infinity`.
+""": """
+Section @@ref:api@@.
+
+1. Sur `host1`, démarrez le socket de l'API Podman de root, et aussi au démarrage de la machine.
+2. Démarrez le projet Compose `/root/{project}/compose.yaml` comme projet `{project}` avec le `docker
+   compose` de Docker, à travers ce socket ; depuis `client`, le port {port} répond.
+3. Sur `host2`, ajoutez une connexion nommée `{connection}` vers le Podman de root de host1 (la clé de root
+   `{key}`), puis créez par elle, sur host1, un conteneur `{remote}` à partir de `docker.io/library/alpine:latest`
+   qui exécute `sleep
+   infinity`.
+""",
+    """
+**Solution.** On host1:
+{host1}
+On host2:
+{host2}
+""": """
+**Solution.** Sur host1 :
+{host1}
+Sur host2 :
+{host2}
+""",
+    "the socket active and enabled": "le socket actif et activé",
+    "the Compose project runs on Podman": "le projet Compose tourne sur Podman",
+    "client reaches it": "client le joint",
+    "the connection of host2 to host1": "la connexion de host2 vers host1",
+    "the container created on host1 from host2": "le conteneur créé sur host1 depuis host2",
+    "Bonus — A secret": "Bonus — Un secret",
+    "Bonus: a secret": "Bonus : un secret",
+    """
+Section @@ref:secrets@@. On `host1`, store the password `{secret}` as the secret `{name}`, then run the unit
+`{unit}`: `docker.io/library/redis:alpine` started as `redis-server --requirepass <the password>`, the password
+given as the variable `REDIS_PASSWORD` from the secret. Redis refuses a client without the password, and the
+password appears nowhere in `podman inspect`.
+""": """
+Section @@ref:secrets@@. Sur `host1`, stockez le mot de passe `{secret}` comme secret `{name}`, puis exécutez
+l'unité `{unit}` : `docker.io/library/redis:alpine` lancé par `redis-server --requirepass <le mot de passe>`, le
+mot de passe étant donné par la variable `REDIS_PASSWORD` à partir du secret. Redis refuse un client sans le mot
+de passe, et le mot de passe n'apparaît nulle part dans `podman inspect`.
+""",
+    "the secret": "le secret",
+    "redis wants the password": "redis exige le mot de passe",
+    "the password nowhere in the container's configuration": "le mot de passe nulle part dans la configuration du conteneur",
+}}

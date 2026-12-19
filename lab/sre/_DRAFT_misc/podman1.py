@@ -36,7 +36,7 @@ docker.io through the student's ``registries.conf``, with an open policy; the si
 student's ``policy.json``); on registry what the registry holds (``registry_cmd``) and root's store (bonus);
 from client the page of ``web``.
 
-Written in English first (``default_language = "en"``, ``_TRANSLATIONS = {}``). Checked live with Podman 5.4.2
+Written in English first, its French in ``_TRANSLATIONS['fr']`` (2026-12-19). Checked live with Podman 5.4.2
 (Debian 13, Kathara, 2026-12-17).
 """
 import json
@@ -63,7 +63,8 @@ from podman_helpers import (
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("Podman: containers without a daemon, registries and images")
+title = tr("Podman: containers without a daemon, registries and images",
+           fr="Podman : conteneurs sans démon, registres et images")
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -674,7 +675,8 @@ remote Podman (`podman --connection web2 ps`, lab *Podman 3*).
 
     @sre_state(user_allowed=True, description=tr(
         "Loads the lab's images again into root's store of host1 and starts the registry (after a "
-        "`podman system prune -a`, for example)."))
+        "`podman system prune -a`, for example).",
+        fr="Recharge les images du TP dans le stockage de root sur host1 et démarre le registre (après un `podman system prune -a`, par exemple)."))
     def restore_images(self):
         self.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
         self.start_registry()
@@ -715,35 +717,43 @@ remote Podman (`podman --connection web2 ps`, lab *Podman 3*).
         for command in sol_bonus(self.data):
             self.cmd("host1", command, allow_error=True, timeout=60)
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the container web, restarted at boot)"))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the container web, restarted at boot)",
+                                                  fr="Partie 1 : solution (le conteneur web, relancé au démarrage)"))
     def solve_part1(self):
         self._solve_part1()
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (registries.conf and the container tool)"))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (registries.conf and the container tool)",
+                                                  fr="Partie 2 : solution (registries.conf et le conteneur tool)"))
     def solve_part2(self):
         self._solve_part2()
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (the copy to stable; the answers)"))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the copy to stable; the answers)",
+                                                  fr="Partie 3 : solution (la copie vers stable ; les réponses)"))
     def solve_part3(self):
         self._solve_part3()
 
-    @sre_state(user_allowed=False, description=tr("Part 4: solution (the application built and pushed)"))
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (the application built and pushed)",
+                                                  fr="Partie 4 : solution (l'application construite et poussée)"))
     def solve_part4(self):
         self._solve_part4()
 
-    @sre_state(user_allowed=False, description=tr("Part 5: solution (the key, the signed image, the policy)"))
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (the key, the signed image, the policy)",
+                                                  fr="Partie 5 : solution (la clé, l'image signée, la politique)"))
     def solve_part5(self):
         self._solve_part5()
 
-    @sre_state(user_allowed=False, description=tr("Part 6: solution (the range of containers, sandbox)"))
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (the range of containers, sandbox)",
+                                                  fr="Partie 6 : solution (la plage de containers, sandbox)"))
     def solve_part6(self):
         self._solve_part6()
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the image copied to registry)"))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the image copied to registry)",
+                                                  fr="Bonus : solution (l'image copiée vers registry)"))
     def solve_bonus(self):
         self._solve_bonus()
 
-    @sre_state(user_allowed=False, description=tr("Every part and the bonus, the answers filled."))
+    @sre_state(user_allowed=False, description=tr("Every part and the bonus, the answers filled.",
+                                                  fr="Toutes les parties et le bonus, les réponses remplies."))
     def final(self):
         """Every grade element at its maximum, bonus included (the answers through cheat_answers)."""
         self._solve_part1()
@@ -1171,4 +1181,850 @@ Without `--identity`, `podman image scp root@registry::` fails (`ssh: handshake 
                                description=tr("a connection of host1 to registry"))
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "Podman: containers without a daemon, registries and images": "Podman : conteneurs sans démon, registres et images",
+    "**Contents**\n": """**Sommaire**
+""",
+    "Podman: containers without a daemon": "Podman : des conteneurs sans démon",
+    """
+**Podman** runs OCI containers, as Docker does, and its command line is Docker's (`podman run`, `ps`,
+`logs`, `exec`, `build`, `push`...): `alias docker=podman` works for most uses. The difference is the
+architecture: **there is no daemon**. Each `podman` command is a program that does its work and exits:
+
+- the images and containers are files of a **store** (`containers/storage`): `/var/lib/containers/storage`
+  for root, `~/.local/share/containers/storage` for a user (Podman runs **rootless** too: lab *Podman 2*);
+- to start a container, `podman` prepares it and calls an **OCI runtime** (`crun` or `runc`), which makes
+  the namespaces and cgroups and starts the process; a small monitor, **`conmon`**, stays behind as the
+  parent of the container: it keeps its terminal and logs, waits for it and records its exit code;
+- nothing else runs: no socket to protect, nothing that all containers die with. `podman ps` reads the
+  store; `ps -ef` shows each `conmon` with the process of its container below it.
+
+The settings are in `/etc/containers/` (system) and `~/.config/containers/` (a user): `containers.conf`
+(engine), `storage.conf` (store), `registries.conf` (registries, @@ref:registries@@), `policy.json`
+(trust, @@ref:trust@@).
+""": """
+**Podman** exécute des conteneurs OCI, comme Docker, et sa ligne de commande est celle de Docker (`podman run`, `ps`,
+`logs`, `exec`, `build`, `push`...) : `alias docker=podman` suffit pour la plupart des usages. La différence est
+l'architecture : **il n'y a pas de démon**. Chaque commande `podman` est un programme qui fait son travail et se
+termine :
+
+- les images et les conteneurs sont des fichiers d'un **stockage** (`containers/storage`) : `/var/lib/containers/storage`
+  pour root, `~/.local/share/containers/storage` pour un utilisateur (Podman fonctionne aussi en **rootless** : TP *Podman 2*) ;
+- pour démarrer un conteneur, `podman` le prépare et appelle un **runtime OCI** (`crun` ou `runc`), qui crée
+  les espaces de noms et les cgroups et lance le processus ; un petit moniteur, **`conmon`**, reste derrière comme
+  parent du conteneur : il garde son terminal et ses journaux, l'attend et enregistre son code de sortie ;
+- rien d'autre ne tourne : pas de socket à protéger, aucun processus dont la mort emporterait tous les conteneurs.
+  `podman ps` lit le stockage ; `ps -ef` montre chaque `conmon` avec, en dessous, le processus de son conteneur.
+
+Les réglages sont dans `/etc/containers/` (système) et `~/.config/containers/` (un utilisateur) : `containers.conf`
+(moteur), `storage.conf` (stockage), `registries.conf` (registres, @@ref:registries@@), `policy.json`
+(confiance, @@ref:trust@@).
+""",
+    "Running containers": "Exécuter des conteneurs",
+    """
+```
+podman run -d --name web -p 8080:80 -v /srv/site:/usr/share/nginx/html:ro docker.io/library/nginx:alpine
+podman ps -a                          # the containers (-a: the stopped ones too)
+podman logs web; podman exec -it web sh
+podman inspect web                    # everything, in JSON (--format '{{.State.Pid}}')
+podman stop web; podman rm web        # podman rm -f: both
+```
+
+- `-p host:container` publishes a port: Podman (its network tool, **netavark**) writes the NAT rules,
+  in nftables here (`nft list ruleset`);
+- `-v source:destination[:options]` bind-mounts a directory of the host; `ro` makes it read-only
+  (`:Z` / `:z`, SELinux labels, mean nothing on Debian);
+- the process of a container is an ordinary process of the host: `ps` shows it with its uid **as the
+  host names it** (the nginx workers of Alpine run as uid 101, which a Debian host calls `tcpdump`).
+""": """
+```
+podman run -d --name web -p 8080:80 -v /srv/site:/usr/share/nginx/html:ro docker.io/library/nginx:alpine
+podman ps -a                          # les conteneurs (-a : aussi ceux qui sont arrêtés)
+podman logs web; podman exec -it web sh
+podman inspect web                    # tout, en JSON (--format '{{.State.Pid}}')
+podman stop web; podman rm web        # podman rm -f : les deux
+```
+
+- `-p hôte:conteneur` publie un port : Podman (son outil réseau, **netavark**) écrit les règles de NAT,
+  ici en nftables (`nft list ruleset`) ;
+- `-v source:destination[:options]` monte un répertoire de l'hôte (*bind mount*) ; `ro` le met en lecture seule
+  (`:Z` / `:z`, les étiquettes SELinux, ne signifient rien sous Debian) ;
+- le processus d'un conteneur est un processus ordinaire de l'hôte : `ps` l'affiche avec son uid **tel que
+  l'hôte le nomme** (les workers nginx d'Alpine tournent sous l'uid 101, qu'un hôte Debian appelle `tcpdump`).
+""",
+    "No daemon: who restarts the containers?": "Pas de démon : qui redémarre les conteneurs ?",
+    """
+With Docker, the daemon restarts the containers of policy `always` when it starts again. Podman has no
+daemon: the policy (`--restart=always`, `on-failure[:N]`, `unless-stopped`, `no`) is applied by the
+cleanup that `conmon` runs when the container exits, as long as the host runs. **At boot**, nothing
+would start them: the unit **`podman-restart.service`** (shipped, not enabled) starts every container of
+policy `always`:
+
+```
+systemctl enable podman-restart.service
+```
+
+The better way to run a service is to let **systemd** manage it (Quadlet: lab *Podman 3*); the restart
+policy is the simple way, for a container started by hand.
+""": """
+Avec Docker, le démon redémarre les conteneurs de politique `always` quand il redémarre lui-même. Podman n'a pas
+de démon : la politique (`--restart=always`, `on-failure[:N]`, `unless-stopped`, `no`) est appliquée par le
+nettoyage que `conmon` lance quand le conteneur se termine, tant que l'hôte tourne. **Au démarrage de l'hôte**,
+rien ne les relancerait : l'unité **`podman-restart.service`** (fournie, non activée) démarre tous les conteneurs
+de politique `always` :
+
+```
+systemctl enable podman-restart.service
+```
+
+La meilleure façon de faire tourner un service est de le confier à **systemd** (Quadlet : TP *Podman 3*) ; la
+politique de redémarrage est la façon simple, pour un conteneur lancé à la main.
+""",
+    "Image names": "Noms d'images",
+    """
+A **fully qualified** name says where the image lives: `registry/namespace/repository:tag`, or
+`@sha256:<digest>` instead of the tag for an exact content. `docker.io/library/nginx:alpine` is the
+official nginx image of Docker Hub; `localhost/name` is an image built or tagged locally without a
+registry. A **short name** (`nginx`, `nginx:alpine`, `acme/tool`) leaves the registry out: Docker always
+completes it with `docker.io`; Podman refuses to guess. An image of the store whose name matches is used
+as it is; otherwise a short name is pulled only if `registries.conf` says how (an **alias**, or a list of
+registries to search). Debian ships aliases for well-known images in
+`/etc/containers/registries.conf.d/shortnames.conf` (`alpine`, `busybox`, `python`, `registry`... name
+images of `docker.io`, `hello-world` one of `quay.io`; `nginx` and `redis` are not there). Otherwise:
+
+```
+Error: short-name "acme/tool" did not resolve to an alias and no unqualified-search registries are defined
+```
+
+The **digest** is the SHA-256 of the image's manifest (what a registry serves for a tag); the **id** of an
+image in a store is the digest of its configuration (the JSON of its user, environment, labels...): a
+manifest pushed again in another compression gets another digest, the configuration and the id stay.
+""": """
+Un nom **complet** (*fully qualified*) dit où se trouve l'image : `registre/espace-de-noms/dépôt:tag`, ou
+`@sha256:<digest>` à la place du tag pour un contenu exact. `docker.io/library/nginx:alpine` est l'image
+officielle de nginx sur Docker Hub ; `localhost/nom` est une image construite ou taguée localement, sans
+registre. Un **nom court** (`nginx`, `nginx:alpine`, `acme/tool`) omet le registre : Docker le complète toujours
+par `docker.io` ; Podman refuse de deviner. Une image du stockage dont le nom correspond est utilisée telle
+quelle ; sinon, un nom court n'est récupéré que si `registries.conf` dit comment (un **alias**, ou une liste de
+registres où chercher). Debian fournit des alias pour des images connues dans
+`/etc/containers/registries.conf.d/shortnames.conf` (`alpine`, `busybox`, `python`, `registry`... désignent des
+images de `docker.io`, `hello-world` une image de `quay.io` ; `nginx` et `redis` n'y sont pas). Sinon :
+
+```
+Error: short-name "acme/tool" did not resolve to an alias and no unqualified-search registries are defined
+```
+
+Le **digest** est l'empreinte SHA-256 du manifeste de l'image (ce qu'un registre sert pour un tag) ; l'**id**
+d'une image dans un stockage est le digest de sa configuration (le JSON de son utilisateur, de son environnement,
+de ses labels...) : un manifeste poussé de nouveau avec une autre compression a un autre digest, la configuration
+et l'id ne changent pas.
+""",
+    "registries.conf: registries, aliases, mirrors": "registries.conf : registres, alias, miroirs",
+    """
+`/etc/containers/registries.conf`, completed by the files of `/etc/containers/registries.conf.d/*.conf`
+read in alphabetical order (a drop-in of your own leaves the packaged file alone), in TOML:
+
+```toml
+# a registry without TLS (plain HTTP): what --tls-verify=false does for one command
+[[registry]]
+location = "registry.example.com:5000"
+insecure = true
+
+# a mirror: the images of docker.io are first asked to another registry, under a namespace
+[[registry]]
+prefix = "docker.io"
+location = "docker.io"
+
+[[registry.mirror]]
+location = "registry.example.com:5000/cache"
+insecure = true
+
+# short names
+unqualified-search-registries = ["registry.example.com:5000"]   # searched in order (risky: see below)
+
+[aliases]
+"tool" = "registry.example.com:5000/acme/tool"                   # tool:1.2 = that repository, tag 1.2
+```
+
+- The files of `registries.conf.d` are read in alphabetical order, each one over the previous ones: an
+  alias defined again in a later file replaces the first.
+- A `[[registry]]` entry matches the references that begin with its `prefix` (its `location` when there
+  is no prefix); `blocked = true` refuses them.
+- The **mirrors** are tried first, in order, then the `location`: a pull of
+  `docker.io/library/alpine:latest` above asks `registry.example.com:5000/cache/library/alpine:latest`
+  first. A site uses one to save bandwidth, or because its machines cannot reach Docker Hub.
+- **Searching** registries for a short name is a security risk (*name squatting*: the first registry
+  that has an image of that name wins). **Aliases** name one image exactly: prefer them.
+- `podman info` shows the result (section `registries`); `--tls-verify=false` on one command
+  (`podman pull`, `push`, `login`, `skopeo`...) talks HTTP without the file.
+""": """
+`/etc/containers/registries.conf`, complété par les fichiers `/etc/containers/registries.conf.d/*.conf`
+lus dans l'ordre alphabétique (un drop-in à vous laisse intact le fichier du paquet), en TOML :
+
+```toml
+# un registre sans TLS (HTTP simple) : ce que fait --tls-verify=false pour une seule commande
+[[registry]]
+location = "registry.example.com:5000"
+insecure = true
+
+# un miroir : les images de docker.io sont d'abord demandées à un autre registre, sous un espace de noms
+[[registry]]
+prefix = "docker.io"
+location = "docker.io"
+
+[[registry.mirror]]
+location = "registry.example.com:5000/cache"
+insecure = true
+
+# noms courts
+unqualified-search-registries = ["registry.example.com:5000"]   # cherchés dans l'ordre (risqué : voir plus bas)
+
+[aliases]
+"tool" = "registry.example.com:5000/acme/tool"                   # tool:1.2 = ce dépôt, tag 1.2
+```
+
+- Les fichiers de `registries.conf.d` sont lus dans l'ordre alphabétique, chacun par-dessus les précédents : un
+  alias défini de nouveau dans un fichier suivant remplace le premier.
+- Une entrée `[[registry]]` s'applique aux références qui commencent par son `prefix` (par son `location` s'il
+  n'y a pas de préfixe) ; `blocked = true` les refuse.
+- Les **miroirs** sont essayés d'abord, dans l'ordre, puis le `location` : avec le fichier ci-dessus, un pull de
+  `docker.io/library/alpine:latest` demande d'abord `registry.example.com:5000/cache/library/alpine:latest`. Un
+  site s'en sert pour économiser de la bande passante, ou parce que ses machines ne peuvent pas joindre Docker Hub.
+- **Chercher** un nom court dans des registres est un risque de sécurité (*name squatting* : le premier registre
+  qui a une image de ce nom l'emporte). Les **alias** désignent exactement une image : préférez-les.
+- `podman info` montre le résultat (section `registries`) ; `--tls-verify=false` sur une commande
+  (`podman pull`, `push`, `login`, `skopeo`...) parle en HTTP sans passer par le fichier.
+""",
+    "skopeo: images without pulling them": "skopeo : des images sans les récupérer",
+    """
+**skopeo** works on images where they are, with no store and no container:
+
+```
+skopeo list-tags docker://registry.example.com:5000/acme/tool          # the tags of a repository
+skopeo inspect docker://registry.example.com:5000/acme/tool:1.2        # digest, labels, layers, date...
+skopeo inspect --config docker://...        # the configuration (converted to the OCI form)
+skopeo inspect --raw docker://...           # the manifest as the registry serves it
+skopeo copy docker://src/repo:tag docker://dst/repo:tag    # registry to registry, digest kept
+skopeo copy docker://... oci-archive:/tmp/image.tar        # or dir:, docker-archive:, containers-storage:
+```
+
+The *transports* name where an image is: `docker://` (a registry), `containers-storage:` (a local store),
+`oci-archive:` / `docker-archive:` (a tar file), `dir:` (a directory). `--tls-verify=false` (or
+`--src-tls-verify` / `--dest-tls-verify` for a copy) allows plain HTTP. A `skopeo copy` from tag to tag
+in the same registry only writes the manifest under the new tag: that is how an image is **promoted**
+(`:stable`) without being rebuilt.
+""": """
+**skopeo** travaille sur les images là où elles sont, sans stockage ni conteneur :
+
+```
+skopeo list-tags docker://registry.example.com:5000/acme/tool          # les tags d'un dépôt
+skopeo inspect docker://registry.example.com:5000/acme/tool:1.2        # digest, labels, couches, date...
+skopeo inspect --config docker://...        # la configuration (convertie au format OCI)
+skopeo inspect --raw docker://...           # le manifeste tel que le registre le sert
+skopeo copy docker://src/repo:tag docker://dst/repo:tag    # de registre à registre, digest conservé
+skopeo copy docker://... oci-archive:/tmp/image.tar        # ou dir:, docker-archive:, containers-storage:
+```
+
+Les *transports* disent où se trouve une image : `docker://` (un registre), `containers-storage:` (un stockage
+local), `oci-archive:` / `docker-archive:` (un fichier tar), `dir:` (un répertoire). `--tls-verify=false` (ou
+`--src-tls-verify` / `--dest-tls-verify` pour une copie) autorise le HTTP simple. Un `skopeo copy` d'un tag à un
+autre dans le même registre n'écrit que le manifeste sous le nouveau tag : c'est ainsi qu'une image est
+**promue** (`:stable`) sans être reconstruite.
+""",
+    "Building and pushing images": "Construire et pousser des images",
+    """
+`podman build` reads a `Containerfile` (or a `Dockerfile`: same syntax), with no daemon either (the build
+library of Buildah is inside Podman):
+
+```
+podman build -t registry.example.com:5000/acme/app:0.9.0 /path/to/context
+podman push registry.example.com:5000/acme/app:0.9.0
+```
+
+- `USER` sets the user of the process (a service should not run as root), `LABEL` adds metadata (keys
+  of the form `org.opencontainers.image.version`), `EXPOSE` documents a port, `ENV` sets a variable;
+- **two image formats**: Podman writes the **OCI** format by default, which has no `HEALTHCHECK` (a
+  warning says it is ignored: `HEALTHCHECK is not supported for OCI image format and will be ignored.
+  Must use docker format`); `--format docker` keeps it. The configuration of the pushed image shows it:
+  `skopeo inspect --raw --config docker://...` (the raw form; `--config` alone converts to OCI and drops
+  it).
+""": """
+`podman build` lit un `Containerfile` (ou un `Dockerfile` : même syntaxe), sans démon lui non plus (la
+bibliothèque de construction de Buildah est intégrée à Podman) :
+
+```
+podman build -t registry.example.com:5000/acme/app:0.9.0 /chemin/du/contexte
+podman push registry.example.com:5000/acme/app:0.9.0
+```
+
+- `USER` fixe l'utilisateur du processus (un service ne devrait pas tourner en root), `LABEL` ajoute des
+  métadonnées (des clés de la forme `org.opencontainers.image.version`), `EXPOSE` documente un port, `ENV`
+  définit une variable ;
+- **deux formats d'image** : Podman écrit par défaut le format **OCI**, qui n'a pas de `HEALTHCHECK` (un
+  avertissement dit qu'il est ignoré : `HEALTHCHECK is not supported for OCI image format and will be ignored.
+  Must use docker format`) ; `--format docker` le conserve. La configuration de l'image poussée le montre :
+  `skopeo inspect --raw --config docker://...` (la forme brute ; `--config` seul convertit en OCI et le perd).
+""",
+    "Trust: signed images and policy.json": "Confiance : images signées et policy.json",
+    """
+Who made the image you run? A registry only stores what was pushed to it. A **signature** binds an image
+(its manifest digest) to a key: the policy of the machine decides which images need which signatures.
+Podman and skopeo sign with **sigstore** keys:
+
+```
+skopeo generate-sigstore-key --output-prefix /etc/containers/keys/acme   # acme.private, acme.pub
+podman push --sign-by-sigstore-private-key /etc/containers/keys/acme.private registry.example.com:5000/acme/app:0.9.0
+```
+
+The signature is stored in the registry next to the image, as a tag `sha256-<digest>.sig`, when the
+configuration of the registry in `/etc/containers/registries.d/*.yaml` says so (needed to sign **and** to
+verify; Debian ships the directory empty: create it):
+
+```yaml
+docker:
+  registry.example.com:5000:
+    use-sigstore-attachments: true
+```
+
+**`/etc/containers/policy.json`** says what may be pulled: a `default` requirement and, per transport,
+per registry or namespace (the longest match wins), others:
+
+```json
+{
+  "default": [{"type": "insecureAcceptAnything"}],
+  "transports": {
+    "docker": {
+      "registry.example.com:5000/acme": [{
+        "type": "sigstoreSigned",
+        "keyPath": "/etc/containers/keys/acme.pub",
+        "signedIdentity": {"type": "matchRepository"}
+      }]
+    }
+  }
+}
+```
+
+Types: `insecureAcceptAnything`, `reject`, `sigstoreSigned` (sigstore key), `signedBy` (GPG key).
+`podman image trust show` sums it up. An image without a valid signature where one is required is
+refused: `Source image rejected: A signature was required, but no signature exists`. A real key has a
+passphrase (asked by both commands, or `--passphrase-file` / `--sign-passphrase-file`).
+""": """
+Qui a fait l'image que vous exécutez ? Un registre ne fait que stocker ce qu'on y a poussé. Une **signature**
+lie une image (le digest de son manifeste) à une clé : la politique de la machine décide quelles images exigent
+quelles signatures. Podman et skopeo signent avec des clés **sigstore** :
+
+```
+skopeo generate-sigstore-key --output-prefix /etc/containers/keys/acme   # acme.private, acme.pub
+podman push --sign-by-sigstore-private-key /etc/containers/keys/acme.private registry.example.com:5000/acme/app:0.9.0
+```
+
+La signature est stockée dans le registre à côté de l'image, sous la forme d'un tag `sha256-<digest>.sig`,
+quand la configuration du registre dans `/etc/containers/registries.d/*.yaml` le demande (nécessaire pour
+signer **et** pour vérifier ; Debian ne fournit pas ce répertoire : créez-le) :
+
+```yaml
+docker:
+  registry.example.com:5000:
+    use-sigstore-attachments: true
+```
+
+**`/etc/containers/policy.json`** dit ce qui peut être récupéré : une exigence `default` et d'autres, par
+transport, par registre ou par espace de noms (la correspondance la plus longue l'emporte) :
+
+```json
+{
+  "default": [{"type": "insecureAcceptAnything"}],
+  "transports": {
+    "docker": {
+      "registry.example.com:5000/acme": [{
+        "type": "sigstoreSigned",
+        "keyPath": "/etc/containers/keys/acme.pub",
+        "signedIdentity": {"type": "matchRepository"}
+      }]
+    }
+  }
+}
+```
+
+Types : `insecureAcceptAnything`, `reject`, `sigstoreSigned` (clé sigstore), `signedBy` (clé GPG).
+`podman image trust show` la résume. Une image sans signature valide, là où une signature est exigée, est
+refusée : `Source image rejected: A signature was required, but no signature exists`. Une vraie clé a une
+phrase de passe (demandée par les deux commandes, ou `--passphrase-file` / `--sign-passphrase-file`).
+""",
+    "Root's containers in user namespaces of their own": "Les conteneurs de root dans leurs propres espaces de noms utilisateur",
+    """
+By default, root in a rootful container **is** root of the host (uid 0), with the capabilities Podman
+keeps (11 of the 41): an escape from the container is an escape as root. A **user namespace** gives the
+container its own uids, mapped to unprivileged ids of the host: `0` inside is, say, `2000000` outside.
+
+- `--userns=auto` gives each container a range of its own, taken from the ids that `/etc/subuid` and
+  `/etc/subgid` give the user **`containers`** (a name, not an account), for example
+  `containers:2147483647:2147483648`; `--userns=auto:size=3000` asks for 3000 ids. Without that entry:
+  `not enough unused IDs in user namespace`.
+- `/proc/<pid>/uid_map` of the process shows the mapping: `0 2000000 3000` = ids 0 to 2999 of the
+  container are 2000000 to 2002999 of the host; `ps` shows the host's uid.
+
+Hardening and limits (cgroups v2: the files `memory.max`, `pids.max`, `cpu.max` of the container's cgroup,
+whose path is in `/proc/<pid>/cgroup`):
+
+```
+podman run -d --name job --userns=auto --cap-drop all --read-only \\
+    --pids-limit 100 --memory 256m --cpus 0.5 alpine sleep infinity
+```
+
+`--cap-drop all` leaves no capability (`CapEff: 0000000000000000` in `/proc/<pid>/status`), `--read-only`
+mounts the image read-only (`/tmp`, `/run` stay writable tmpfs).
+""": """
+Par défaut, root dans un conteneur rootful **est** root de l'hôte (uid 0), avec les capacités que Podman
+conserve (11 sur 41) : s'évader du conteneur, c'est s'évader en root. Un **espace de noms utilisateur** (*user
+namespace*) donne au conteneur ses propres uid, associés à des identifiants non privilégiés de l'hôte : `0` à
+l'intérieur est, par exemple, `2000000` à l'extérieur.
+
+- `--userns=auto` donne à chaque conteneur une plage à lui, prise parmi les identifiants que `/etc/subuid` et
+  `/etc/subgid` donnent à l'utilisateur **`containers`** (un nom, pas un compte), par exemple
+  `containers:2147483647:2147483648` ; `--userns=auto:size=3000` demande 3 000 identifiants. Sans cette entrée :
+  `not enough unused IDs in user namespace`.
+- `/proc/<pid>/uid_map` du processus montre la correspondance : `0 2000000 3000` = les identifiants 0 à 2999 du
+  conteneur sont les identifiants 2000000 à 2002999 de l'hôte ; `ps` affiche l'uid de l'hôte.
+
+Durcissement et limites (cgroups v2 : les fichiers `memory.max`, `pids.max`, `cpu.max` du cgroup du conteneur,
+dont le chemin est dans `/proc/<pid>/cgroup`) :
+
+```
+podman run -d --name job --userns=auto --cap-drop all --read-only \\
+    --pids-limit 100 --memory 256m --cpus 0.5 alpine sleep infinity
+```
+
+`--cap-drop all` ne laisse aucune capacité (`CapEff: 0000000000000000` dans `/proc/<pid>/status`), `--read-only`
+monte l'image en lecture seule (`/tmp`, `/run` restent des tmpfs accessibles en écriture).
+""",
+    "Moving images between hosts": "Déplacer des images entre hôtes",
+    """
+Without a registry: `podman save -o image.tar <image>` then `podman load -i image.tar` on the other host,
+or in one step **`podman image scp`**, over SSH:
+
+```
+podman system connection add --identity /root/.ssh/id_ed25519 web2 ssh://root@web2/run/podman/podman.sock
+podman image scp localhost/app:1.0 web2::          # to root's store on web2
+podman system connection list
+```
+
+A **connection** names a remote Podman (user, host, socket, key); stored in
+`~/.config/containers/podman-connections.json`. `podman image scp` needs the key of the connection
+(`--identity`): Podman's own SSH client does not read `~/.ssh/config`. The same connections drive a
+remote Podman (`podman --connection web2 ps`, lab *Podman 3*).
+""": """
+Sans registre : `podman save -o image.tar <image>` puis `podman load -i image.tar` sur l'autre hôte, ou en une
+seule étape **`podman image scp`**, par SSH :
+
+```
+podman system connection add --identity /root/.ssh/id_ed25519 web2 ssh://root@web2/run/podman/podman.sock
+podman image scp localhost/app:1.0 web2::          # vers le stockage de root sur web2
+podman system connection list
+```
+
+Une **connexion** désigne un Podman distant (utilisateur, hôte, socket, clé) ; les connexions sont enregistrées
+dans `~/.config/containers/podman-connections.json`. `podman image scp` a besoin de la clé de la connexion
+(`--identity`) : le client SSH propre à Podman ne lit pas `~/.ssh/config`. Les mêmes connexions pilotent un
+Podman distant (`podman --connection web2 ps`, TP *Podman 3*).
+""",
+    "Loads the lab's images again into root's store of host1 and starts the registry (after a "
+        "`podman system prune -a`, for example).": "Recharge les images du TP dans le stockage de root sur host1 et démarre le registre (après un `podman system prune -a`, par exemple).",
+    "Part 1: solution (the container web, restarted at boot)": "Partie 1 : solution (le conteneur web, relancé au démarrage)",
+    "Part 2: solution (registries.conf and the container tool)": "Partie 2 : solution (registries.conf et le conteneur tool)",
+    "Part 3: solution (the copy to stable; the answers)": "Partie 3 : solution (la copie vers stable ; les réponses)",
+    "Part 4: solution (the application built and pushed)": "Partie 4 : solution (l'application construite et poussée)",
+    "Part 5: solution (the key, the signed image, the policy)": "Partie 5 : solution (la clé, l'image signée, la politique)",
+    "Part 6: solution (the range of containers, sandbox)": "Partie 6 : solution (la plage de containers, sandbox)",
+    "Bonus: solution (the image copied to registry)": "Bonus : solution (l'image copiée vers registry)",
+    "Every part and the bonus, the answers filled.": "Toutes les parties et le bonus, les réponses remplies.",
+    "Podman 1: this session": "Podman 1 : cette séance",
+    """
+Three machines on the network `{net}`:
+
+| machine | address | role |
+|---|---|---|
+| `host1` | {host1} | your Podman host: every part is done there, as root |
+| `registry` | {registry_ip} | the lab registry, `{registry}` (plain HTTP, no TLS); given |
+| `client` | {client} | a client of the network, to test what host1 publishes |
+
+The values of your session:
+
+| what | value | part |
+|---|---|---|
+| port of `web` / page | {web_port} / `{token}` | 1 |
+| short name / image it names | `{alias}` / `{registry}/{tool}` (tag `{tool_tag}`) | 2 |
+| namespace of the mirror of docker.io | `{registry}/{mirror_ns}` | 2 |
+| repository of part 3 | `{registry}/{catalog}` | 3 |
+| image to build | `{registry}/{app}:{app_tag}` | 4 |
+| namespace to sign / signed image | `{registry}/{secure_ns}` / `{signed}:{signed_tag}` | 5 |
+| ids of `containers` / size of the namespace | `{start}`, `{count}` ids / `{size}` | 6 |
+| limits of `sandbox` | {pids} processes, {memory} MiB | 6 |
+| image to copy to registry | `{bonus}` | bonus |
+
+**How to work.** The machines have no Internet access: the Docker Hub images of the lab are already in
+root's store on host1 (`podman images`; `docker.io/library/nginx:alpine`, `python:alpine`, `alpine:latest`,
+`busybox:latest`, `redis:alpine`); the others come from the lab registry. Until you have done part 2, give
+`--tls-verify=false` to every command that talks to the registry. The parts are independent: do them in
+any order; a part done gives all its points. If you remove the images, the state *restore_images* loads
+them again.
+
+**What the evaluation does.** It reads root's store of host1 (`podman inspect` of everything), its
+configuration files and units, and **pulls into empty, temporary stores** (your short name, an image of
+docker.io, the signed and unsigned images): what your configuration makes of them, without touching your
+store. It reads what the registry holds with skopeo, and asks the page of `web` from `client`.
+""": """
+Trois machines sur le réseau `{net}` :
+
+| machine | adresse | rôle |
+|---|---|---|
+| `host1` | {host1} | votre hôte Podman : toutes les parties s'y font, en root |
+| `registry` | {registry_ip} | le registre du TP, `{registry}` (HTTP simple, sans TLS) ; fourni |
+| `client` | {client} | un client du réseau, pour tester ce que host1 publie |
+
+Les valeurs de votre séance :
+
+| quoi | valeur | partie |
+|---|---|---|
+| port de `web` / page | {web_port} / `{token}` | 1 |
+| nom court / image qu'il désigne | `{alias}` / `{registry}/{tool}` (tag `{tool_tag}`) | 2 |
+| espace de noms du miroir de docker.io | `{registry}/{mirror_ns}` | 2 |
+| dépôt de la partie 3 | `{registry}/{catalog}` | 3 |
+| image à construire | `{registry}/{app}:{app_tag}` | 4 |
+| espace de noms à signer / image signée | `{registry}/{secure_ns}` / `{signed}:{signed_tag}` | 5 |
+| identifiants de `containers` / taille de l'espace de noms | `{start}`, `{count}` identifiants / `{size}` | 6 |
+| limites de `sandbox` | {pids} processus, {memory} Mio | 6 |
+| image à copier vers registry | `{bonus}` | bonus |
+
+**Comment travailler.** Les machines n'ont pas accès à Internet : les images Docker Hub du TP sont déjà dans le
+stockage de root sur host1 (`podman images` ; `docker.io/library/nginx:alpine`, `python:alpine`, `alpine:latest`,
+`busybox:latest`, `redis:alpine`) ; les autres viennent du registre du TP. Tant que vous n'avez pas fait la
+partie 2, donnez `--tls-verify=false` à toute commande qui parle au registre. Les parties sont indépendantes :
+faites-les dans l'ordre que vous voulez ; une partie faite rapporte tous ses points. Si vous supprimez les images,
+l'état *restore_images* les charge de nouveau.
+
+**Ce que fait l'évaluation.** Elle lit le stockage de root sur host1 (`podman inspect` de tout), ses fichiers de
+configuration et ses unités, et **récupère des images dans des stockages vides et temporaires** (votre nom court,
+une image de docker.io, les images signée et non signée) : elle voit ce que votre configuration en fait, sans
+toucher à votre stockage. Elle lit avec skopeo ce que contient le registre, et demande la page de `web` depuis
+`client`.
+""",
+    """
+**For the instructor.** Every question ends with its solution. `final` applies every part and the bonus
+(90 + 6, the typed answers through the cheat answers); `solve_part1` to `solve_part6` and `solve_bonus`
+apply one part each. `initial` pushed to the registry: `{tool}:{tool_tag}`, the mirror copies
+`{mirror_ns}/library/alpine:latest` and `busybox:latest`, the catalog `{catalog}` ({ntags} tags), the
+unsigned `{rogue}:1`.
+""": """
+**Pour l'enseignant.** Chaque question se termine par sa solution. `final` applique toutes les parties et le
+bonus (90 + 6, les réponses saisies par les réponses de triche) ; `solve_part1` à `solve_part6` et `solve_bonus`
+appliquent chacun une partie. `initial` a poussé dans le registre : `{tool}:{tool_tag}`, les copies du miroir
+`{mirror_ns}/library/alpine:latest` et `busybox:latest`, le catalogue `{catalog}` ({ntags} tags), l'image non
+signée `{rogue}:1`.
+""",
+    "Part 1 — A container without a daemon": "Partie 1 — Un conteneur sans démon",
+    "A container without a daemon": "Un conteneur sans démon",
+    """
+Sections @@ref:podman@@, @@ref:run@@ and @@ref:restart@@. On `host1`:
+
+1. Write a page `{site}/index.html` whose content is the word `{token}`.
+2. Start a container `web` from `docker.io/library/nginx:alpine` that publishes port **{port}** of
+   host1 (nginx listens on port 80) and serves `{site}` as `{root}`, **read-only**.
+3. It must come back by itself: restart policy `always`, and started again at boot. Check from
+   `client`: `curl http://host1:{port}/`.
+
+Then look at the processes: who is the parent of nginx's main process, and the parent of that one?
+""": """
+Sections @@ref:podman@@, @@ref:run@@ et @@ref:restart@@. Sur `host1` :
+
+1. Écrivez une page `{site}/index.html` dont le contenu est le mot `{token}`.
+2. Démarrez un conteneur `web` à partir de `docker.io/library/nginx:alpine` qui publie le port **{port}** de
+   host1 (nginx écoute sur le port 80) et sert `{site}` comme `{root}`, **en lecture seule**.
+3. Il doit revenir de lui-même : politique de redémarrage `always`, et relancé au démarrage de l'hôte. Vérifiez
+   depuis `client` : `curl http://host1:{port}/`.
+
+Regardez ensuite les processus : qui est le parent du processus principal de nginx, et qui est le parent de
+celui-ci ?
+""",
+    """
+**Solution.**
+{code}
+`ps -ef --forest` shows `conmon` (parent: pid 1) above nginx: no daemon.
+""": """
+**Solution.**
+{code}
+`ps -ef --forest` montre `conmon` (parent : pid 1) au-dessus de nginx : pas de démon.
+""",
+    "the container web runs": "le conteneur web tourne",
+    "web publishes its port 80 on the port asked": "web publie son port 80 sur le port demandé",
+    "the site directory mounted read-only": "le répertoire du site monté en lecture seule",
+    "client gets the page of web": "client obtient la page de web",
+    "restart policy always": "politique de redémarrage always",
+    "podman-restart.service enabled": "podman-restart.service activé",
+    "Part 2 — registries.conf: a registry, an alias, a mirror": "Partie 2 — registries.conf : un registre, un alias, un miroir",
+    "registries.conf: a registry, an alias, a mirror": "registries.conf : un registre, un alias, un miroir",
+    """
+Sections @@ref:names@@ and @@ref:registries@@. In a file of your own in
+`/etc/containers/registries.conf.d/` on `host1`:
+
+1. The registry `{registry}` talks plain HTTP: no `--tls-verify=false` should be needed any more.
+2. The short name `{alias}` must name the repository `{registry}/{tool}`: `podman pull {alias}:{tag}`
+   works.
+3. The images of `docker.io` come from the mirror `{registry}/{mirror_ns}` (the lab has no Internet
+   access): `podman pull docker.io/library/alpine:latest` works through it.
+
+Then start a container named `tool` from the short name `{alias}:{tag}` (it may stop at once: run
+`cat /etc/os-release` in it, for example). `podman info` shows your registries.
+""": """
+Sections @@ref:names@@ et @@ref:registries@@. Dans un fichier à vous de
+`/etc/containers/registries.conf.d/` sur `host1` :
+
+1. Le registre `{registry}` parle en HTTP simple : `--tls-verify=false` ne doit plus être nécessaire.
+2. Le nom court `{alias}` doit désigner le dépôt `{registry}/{tool}` : `podman pull {alias}:{tag}`
+   fonctionne.
+3. Les images de `docker.io` viennent du miroir `{registry}/{mirror_ns}` (le TP n'a pas accès à
+   Internet) : `podman pull docker.io/library/alpine:latest` fonctionne grâce à lui.
+
+Démarrez ensuite un conteneur nommé `tool` à partir du nom court `{alias}:{tag}` (il peut s'arrêter aussitôt :
+exécutez-y `cat /etc/os-release`, par exemple). `podman info` montre vos registres.
+""",
+    """
+**Solution.** `{dropin}`:
+
+```toml
+{conf}
+```
+then
+{code}
+""": """
+**Solution.** `{dropin}` :
+
+```toml
+{conf}
+```
+puis
+{code}
+""",
+    "the lab registry marked insecure (plain HTTP)": "le registre du TP déclaré non sécurisé (HTTP simple)",
+    "the short name pulls the image of the lab registry": "le nom court récupère l'image du registre du TP",
+    "an image of docker.io comes from the mirror": "une image de docker.io vient du miroir",
+    "the container tool, from the short name": "le conteneur tool, à partir du nom court",
+    "Part 3 — skopeo: images where they are": "Partie 3 — skopeo : les images là où elles sont",
+    "skopeo: images where they are": "skopeo : les images là où elles sont",
+    """
+Section @@ref:skopeo@@. The repository `{registry}/{catalog}` holds several versions of an image. With
+skopeo, from `host1` (no `podman pull`):
+
+1. Count its tags.
+2. Read the label `{label}` of the tag `{tag}`.
+3. Promote that tag: the tag `stable` of the same repository must name exactly the same image (the same
+   manifest digest), copied registry to registry.
+""": """
+Section @@ref:skopeo@@. Le dépôt `{registry}/{catalog}` contient plusieurs versions d'une image. Avec
+skopeo, depuis `host1` (pas de `podman pull`) :
+
+1. Comptez ses tags.
+2. Lisez le label `{label}` du tag `{tag}`.
+3. Promouvez ce tag : le tag `stable` du même dépôt doit désigner exactement la même image (le même digest de
+   manifeste), copiée de registre à registre.
+""",
+    """
+**Solution.**
+{code}
+The repository holds {count} tags before the copy ({tags}); the revision of `{tag}` is `{revision}`.
+""": """
+**Solution.**
+{code}
+Le dépôt contient {count} tags avant la copie ({tags}) ; la révision de `{tag}` est `{revision}`.
+""",
+    """
+**Questions.**
+
+- the number of tags of the repository, not counting `stable`: @@{tag_count:[0-9]*}@@
+- the value of the label: @@{revision:[0-9A-Za-z._-]*}@@
+""": """
+**Questions.**
+
+- le nombre de tags du dépôt, sans compter `stable` : @@{tag_count:[0-9]*}@@
+- la valeur du label : @@{revision:[0-9A-Za-z._-]*}@@
+""",
+    "the number of tags": "le nombre de tags",
+    "the revision label": "le label de révision",
+    "the tag stable exists": "le tag stable existe",
+    "stable names the same manifest as the tag promoted": "stable désigne le même manifeste que le tag promu",
+    "Part 4 — Building and pushing an image": "Partie 4 — Construire et pousser une image",
+    "Building and pushing an image": "Construire et pousser une image",
+    """
+Section @@ref:build@@. `{app_dir}/app.py` on `host1` is a small web application (Python 3, standard library
+only, listens on port {port}, answers `GET /health` with 200 when it works). Write
+`{app_dir}/Containerfile` and build the image `{image}`:
+
+- from `docker.io/library/python:alpine`, the application in `/app/app.py`, started by
+  `python3 /app/app.py`;
+- run by a user that is **not root**;
+- the environment variable `APP_VERSION={tag}` (the application shows it) and the label
+  `{label}` = `{tag}`;
+- port {port} declared; a **health check** that asks `http://127.0.0.1:{port}/health`, kept in the
+  image.
+
+Push it to the lab registry, then check its configuration there with skopeo.
+""": """
+Section @@ref:build@@. `{app_dir}/app.py` sur `host1` est une petite application web (Python 3, bibliothèque
+standard seulement, écoute sur le port {port}, répond 200 à `GET /health` quand elle fonctionne). Écrivez
+`{app_dir}/Containerfile` et construisez l'image `{image}` :
+
+- à partir de `docker.io/library/python:alpine`, l'application dans `/app/app.py`, lancée par
+  `python3 /app/app.py` ;
+- exécutée par un utilisateur qui n'est **pas root** ;
+- la variable d'environnement `APP_VERSION={tag}` (l'application l'affiche) et le label
+  `{label}` = `{tag}` ;
+- le port {port} déclaré ; un **healthcheck** qui interroge `http://127.0.0.1:{port}/health`, conservé dans
+  l'image.
+
+Poussez-la dans le registre du TP, puis vérifiez-y sa configuration avec skopeo.
+""",
+    """
+**Solution.** `{app_dir}/Containerfile`:
+
+```dockerfile
+{containerfile}
+```
+{code}
+Without `--format docker` the health check is dropped (OCI format: a warning at the build).
+""": """
+**Solution.** `{app_dir}/Containerfile` :
+
+```dockerfile
+{containerfile}
+```
+{code}
+Sans `--format docker`, le healthcheck est perdu (format OCI : un avertissement à la construction).
+""",
+    "the image is in the registry": "l'image est dans le registre",
+    "the version label": "le label de version",
+    "a user that is not root": "un utilisateur qui n'est pas root",
+    "the variable APP_VERSION": "la variable APP_VERSION",
+    "the port declared": "le port déclaré",
+    "the health check kept in the image": "le healthcheck conservé dans l'image",
+    "Part 5 — Signed images": "Partie 5 — Images signées",
+    "Signed images": "Images signées",
+    """
+Section @@ref:trust@@. Your team wants `host1` to run only signed images from the namespace
+`{registry}/{ns}` of the lab registry; the other images stay accepted. On `host1`:
+
+1. Make a sigstore key pair in `{keys}/` (an empty passphrase will do for the lab).
+2. Make the signatures of `{registry}` stored in the registry, as tags.
+3. Push `docker.io/library/alpine:latest` as `{signed}`, **signed** with your key.
+4. Require a valid signature by your key for `{registry}/{ns}` in `{policy}`.
+
+The image `{rogue}` of the registry is not signed: it must now be refused.
+""": """
+Section @@ref:trust@@. Votre équipe veut que `host1` n'exécute, de l'espace de noms `{registry}/{ns}` du
+registre du TP, que des images signées ; les autres images restent acceptées. Sur `host1` :
+
+1. Créez une paire de clés sigstore dans `{keys}/` (une phrase de passe vide suffira pour le TP).
+2. Faites en sorte que les signatures de `{registry}` soient stockées dans le registre, sous forme de tags.
+3. Poussez `docker.io/library/alpine:latest` sous le nom `{signed}`, **signée** avec votre clé.
+4. Exigez dans `{policy}` une signature valide de votre clé pour `{registry}/{ns}`.
+
+L'image `{rogue}` du registre n'est pas signée : elle doit désormais être refusée.
+""",
+    """
+**Solution.**
+{keys}
+`{registries_d}/lab.yaml`:
+
+```yaml
+{registries_d_file}
+```
+{push}
+`{policy}`:
+
+```json
+{policy_text}
+```
+`podman pull --tls-verify=false {rogue}` now fails: `Source image rejected: A signature was required,
+but no signature exists`.
+""": """
+**Solution.**
+{keys}
+`{registries_d}/lab.yaml` :
+
+```yaml
+{registries_d_file}
+```
+{push}
+`{policy}` :
+
+```json
+{policy_text}
+```
+`podman pull --tls-verify=false {rogue}` échoue désormais : `Source image rejected: A signature was required,
+but no signature exists`.
+""",
+    "the image is signed, the signature in the registry": "l'image est signée, la signature dans le registre",
+    "the unsigned image is refused": "l'image non signée est refusée",
+    "the signed image is accepted": "l'image signée est acceptée",
+    "the images of other namespaces are still accepted": "les images des autres espaces de noms sont toujours acceptées",
+    "Part 6 — Root's containers in user namespaces": "Partie 6 — Les conteneurs de root dans des espaces de noms utilisateur",
+    "Root's containers in user namespaces": "Les conteneurs de root dans des espaces de noms utilisateur",
+    """
+Section @@ref:userns@@. On `host1`:
+
+1. Give the user `containers` the {count} subordinate uids and gids starting at {start}.
+2. Start a container `sandbox` (`docker.io/library/alpine:latest`, command `sleep infinity`) in a user
+   namespace of its own of **{size}** ids taken from them, with no capability, its image read-only, at
+   most **{pids}** processes and **{memory} MiB** of memory.
+
+Look at `/proc/<pid>/uid_map` of its process (`podman inspect -f '{{{{.State.Pid}}}}' sandbox`) and at
+`ps`: which uid of host1 runs `sleep`?
+""": """
+Section @@ref:userns@@. Sur `host1` :
+
+1. Donnez à l'utilisateur `containers` les {count} uid et gid subordonnés qui commencent à {start}.
+2. Démarrez un conteneur `sandbox` (`docker.io/library/alpine:latest`, commande `sleep infinity`) dans son propre
+   espace de noms utilisateur de **{size}** identifiants pris parmi eux, sans aucune capacité, son image en lecture
+   seule, avec au plus **{pids}** processus et **{memory} Mio** de mémoire.
+
+Regardez `/proc/<pid>/uid_map` de son processus (`podman inspect -f '{{{{.State.Pid}}}}' sandbox`) et
+`ps` : quel uid de host1 exécute `sleep` ?
+""",
+    """
+**Solution.**
+{code}
+`uid_map` reads `0 <first id> {size}`, the first id taken in the range of `containers`; `ps` shows it.
+""": """
+**Solution.**
+{code}
+`uid_map` indique `0 <premier identifiant> {size}`, le premier identifiant étant pris dans la plage de
+`containers` ; `ps` le montre.
+""",
+    "the ids of containers in subuid and subgid": "les identifiants de containers dans subuid et subgid",
+    "sandbox in a user namespace of its own, of the size asked": "sandbox dans son propre espace de noms utilisateur, de la taille demandée",
+    "no capability": "aucune capacité",
+    "the image read-only": "l'image en lecture seule",
+    "the limit of processes": "la limite de processus",
+    "the limit of memory": "la limite de mémoire",
+    "Bonus — An image moved to another host": "Bonus — Une image déplacée vers un autre hôte",
+    "Bonus: an image moved to another host": "Bonus : une image déplacée vers un autre hôte",
+    """
+Section @@ref:scp@@. Tag `docker.io/library/alpine:latest` as `{image}` on `host1`, then copy it into
+root's store on `registry` **over SSH, without the registry**. root of host1 has a key (`{key}`) that root
+of registry accepts.
+""": """
+Section @@ref:scp@@. Taguez `docker.io/library/alpine:latest` en `{image}` sur `host1`, puis copiez-la dans le
+stockage de root sur `registry` **par SSH, sans passer par le registre**. root de host1 a une clé (`{key}`) que
+root de registry accepte.
+""",
+    """
+**Solution.**
+{code}
+Without `--identity`, `podman image scp root@registry::` fails (`ssh: handshake failed`).
+""": """
+**Solution.**
+{code}
+Sans `--identity`, `podman image scp root@registry::` échoue (`ssh: handshake failed`).
+""",
+    "the image is in root's store on registry": "l'image est dans le stockage de root sur registry",
+    "a connection of host1 to registry": "une connexion de host1 vers registry",
+}}

@@ -282,13 +282,16 @@
       "en"
     ],
     "podman1.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "podman2.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "podman3.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "prometheus.py": [
       "fr",
@@ -731,9 +734,18 @@
     "en": "Docker Compose: multi-container applications",
     "fr": "Docker Compose : applications multi-conteneurs"
   },
-  "podman1.py": "Podman: containers without a daemon, registries and images",
-  "podman2.py": "Rootless Podman: user namespaces, networks and pods",
-  "podman3.py": "Podman and systemd: Quadlet, automatic updates and the API",
+  "podman1.py": {
+    "en": "Podman: containers without a daemon, registries and images",
+    "fr": "Podman : conteneurs sans démon, registres et images"
+  },
+  "podman2.py": {
+    "en": "Rootless Podman: user namespaces, networks and pods",
+    "fr": "Podman rootless : espaces de noms utilisateur, réseaux et pods"
+  },
+  "podman3.py": {
+    "en": "Podman and systemd: Quadlet, automatic updates and the API",
+    "fr": "Podman et systemd : Quadlet, mises à jour automatiques et l'API"
+  },
   "kubernetes.py": {
     "en": "Kubernetes: deployments, services and the network of a cluster",
     "fr": "Kubernetes : déploiements, services et réseau d'un cluster"
