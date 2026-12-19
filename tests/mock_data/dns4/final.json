@@ -1,0 +1,246 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"serial\": 2026121901, \"ca_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIC8DCCAdigAwIBAgIUcwvYRmhe53b+ujU26L40PMhcu7AwDQYJKoZIhvcNAQEL\\nBQAwEDEOMAwGA1UEAwwFY2EudHAwHhcNMjYxMjE4MTYwNjAwWhcNMzYxMjE1MTYw\\nNjAwWjAQMQ4wDAYDVQQDDAVjYS50cDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCC\\nAQoCggEBANTHx+TmeTrjhvUmpSDSAWy22de6r9mnmKpdluLikFPTdBa2xmPqCM5x\\nkQ1mm76+vDLqoAyMgYPWFfReym9c+/UXF3z+PPR2zTiwMau15R8uZltM8grgwnsU\\nRC/bztth8Pmg8FS/LJuIJzg2RB4hbAI9/+0E91s3BxAhKS6jo5tDbe7WsteKZg2B\\nKrCqmjMEOyg44tVLlBhrfTzB3xzsbgU5MJBS7uuharKtyHlMy42etGmFvEye6guL\\nUTOIBiXDTERmpPF8nLiG0adkwAMXqi5DQ/31w9qNjnLVfqh7hSnHjfSj2SGKD8+G\\nTAAPDOM3yBB+ySGlHnX5qtbyhXiqoRUCAwEAAaNCMEAwDwYDVR0TAQH/BAUwAwEB\\n/zAOBgNVHQ8BAf8EBAMCAYYwHQYDVR0OBBYEFLl68/bsLWUHOk2krq2gISfoOlZJ\\nMA0GCSqGSIb3DQEBCwUAA4IBAQCnBO5Dpwd8FtAfEU9JSS0/V1gyaEIHOSx49ung\\ndLCPJTdi3iBUoXWNlEh304JJxvKOWxITWXcaL0tqGck5c5Z7jom2ybcO0IldBDac\\nGvgsB45KJRTjYA+o1g6WK3bAmTure8enmSouZaAf7xCnT7fMbOAsFuWL8VBuiOvi\\nvpXHs+2CRrxjsrTsI9Lp/jqR3BhON6WG9c8topoTSYW0YJSKiJ722ReazIFCAjHn\\nub6bJWotl0/2xSucuWJEylzoIj9U4FFql7LbL8FmqBh7BI3NZQ+rTcv/M2+7hzfp\\njuWoSUy6JcVnXdL+ucEbB+Be1QkvUuSTh+NmEwUBctoDAkUb\\n-----END CERTIFICATE-----\\n\", \"ca_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEogIBAAKCAQEA1MfH5OZ5OuOG9SalINIBbLbZ17qv2aeYql2W4uKQU9N0FrbG\\nY+oIznGRDWabvr68MuqgDIyBg9YV9F7Kb1z79RcXfP489HbNOLAxq7XlHy5mW0zy\\nCuDCexREL9vO22Hw+aDwVL8sm4gnODZEHiFsAj3/7QT3WzcHECEpLqOjm0Nt7tay\\n14pmDYEqsKqaMwQ7KDji1UuUGGt9PMHfHOxuBTkwkFLu66Fqsq3IeUzLjZ60aYW8\\nTJ7qC4tRM4gGJcNMRGak8XycuIbRp2TAAxeqLkND/fXD2o2OctV+qHuFKceN9KPZ\\nIYoPz4ZMAA8M4zfIEH7JIaUedfmq1vKFeKqhFQIDAQABAoIBACRNNUhTHcmzObon\\nbrKrwXx3sbDBc/DxS/V85BovRypWAA9D/ZLcQcZez712jQm85sTVDJs3eX0xkCtR\\n5L2dIotM9j/n7CRVBGwwezjtXnq0Ytgex4idkfCHo556pM7+5arhDz+WIhki4HYR\\npAtz7kZvp3MbjsvsFnNlBO6lEmuRhLRNi6UCXQjJFEi+J9OLi0MB0xN1dZuqhbao\\nO1pozxf2OcvOOs/27HEccW4AZuxsGifOTJA+tnBkufVYMb8VaPrZq3bo8D4TwpZr\\nTeFiL9WlEppxvKKHHXfWIs2p2zzP3CtOAvps/hg/xIv0qQn4GQnv2vSoInzVUl2Z\\nimdoLh0CgYEA9rfqzYj/RJ7YU3N9PbW/BR6XsMsme0x7yY1bYIvpg2BlhPMkEnq4\\nD8uY31em8u3ZBJbDwyzqO1ecKmTcUlXTsC8diD2UwIClbK+ircX4r6qOigverTwd\\nX9B+y9OYnAdChv7+lqI8yqExQeAR4lTy4CUODmUhGH2mAR36BNUHGAcCgYEA3MkD\\n2JwXjPimqgAmOkRGFebk/RMhek7Ira6rQDS8oyUbEMpm61GqIUXOFLz0hLy8K/en\\n1yI9rSS9KV66j09HpK+irIuCCc3HyA65qVwBkzwLLQgtUYwO90XTNxVYqsA5ldmA\\nkuu85i4VXtivo/tL9Sz4mL88/yXTU5EWirzPnwMCgYBy2XLocxnBq+AwGNb4Xx6p\\nF3Ct0CP9ycDmNnOPIhJ2Ie2gUj88ivwb/j8P2RHSjH418Kj4tnPjZAlCguk9Os7s\\neUJaJbCVXE2lpq0oD7yQqejowlXKdu2FqN0drUahe4+woAuLu8Jo4Vi4vcIVhk35\\nocZFVTZu3C7m3jmA/lnrCQKBgES6anEWfhpLGQ6Yh03iDPMqciP5vZUmS0ANvI97\\nGzGqDlfWud0NCenbogBApdlgKy+Ao4XLyelJI31qWKbd5g51Ai22K9/DaCp1swPu\\neSsNKOl2vyzAbbQ5zzs5cOWOex6Tm3ug2KfKtqpUx7BDPOzwd96MwX8nljZQVvUP\\nO45jAoGAI+e3nYNiiJ4tu0tHbONVh4vx5xIKHY+qTyt5IzTbXAyLnnI0T06ks7q9\\nVdZLQGfiNZXy7H7t8YH5wd92Uz1IBc1TSzmzrW0+gb0JbZ0ATgGmQ4Q5ClHmnTd+\\nOmzokarXhx5IZIaOwcVkMguYpzoZwGoqh4PHfudZO+13hqxVKIQ=\\n-----END RSA PRIVATE KEY-----\\n\", \"partner_www\": \"198.51.100.71\", \"resolver_label\": \"dns56\", \"isp_label\": \"zenith79\", \"doh_path\": \"/safe-query\", \"isp_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIDUTCCAjmgAwIBAgIUX1bLDx8a6o38VjpcFHeRYUFm3JcwDQYJKoZIhvcNAQEL\\nBQAwEDEOMAwGA1UEAwwFY2EudHAwHhcNMjYxMjE4MTYwNjAwWhcNMjcxMjE4MTYw\\nNjAwWjAaMRgwFgYDVQQDDA96ZW5pdGg3OS5pc3AudHAwggEiMA0GCSqGSIb3DQEB\\nAQUAA4IBDwAwggEKAoIBAQDgR+Cy0awjPsm4zsGtD/UsZOJqynKu7JN5FAz2bfs/\\nkDUQX7y41VN2lc/LdjcDW2/h4WW7Y8Wz3i+TI3Yq1utx3VLmmJ7iynr4Nulyf6Jk\\nQh/564lCZEP/GtWm4EQcvnaHcRjY3H4LWho9YeUOrro2jte30JAo/catcrhPuM+3\\n03LA43B9QeAfVr6txhnD6iv5Zs25/DH5fkeXR00+b1JrxxR7AhRL207/tndHJ3wJ\\ntG8t9LsjQICUHKKkrq0cFNB4I3tc9rCRYiO25WZKfGM/QNxaCjrdaXL3IPu+OyAq\\nPtJepZKj27RhWytji44PPlZuFYv6s2nfeUcxNcdhD+QHAgMBAAGjgZgwgZUwDAYD\\nVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCBaAwEwYDVR0lBAwwCgYIKwYBBQUHAwEw\\nIAYDVR0RBBkwF4IPemVuaXRoNzkuaXNwLnRwhwTAqLJmMB0GA1UdDgQWBBSofCDC\\nX6TwSPGzjnnZ9nLI1wLs3zAfBgNVHSMEGDAWgBS5evP27C1lBzpNpK6toCEn6DpW\\nSTANBgkqhkiG9w0BAQsFAAOCAQEAX1+LHs2kUX5+7gsaf1WcsJZMbndR1wimfjJQ\\nNSMp6I4oBp3Q4ygP7JPlW8CsfwSW/mId6nLKCvGC+attgjmg6LkfFxFXbQg8UO4x\\nZ6UT577LuV2NvrgMB+QnvjblMnw5amq75d5d1HfyR4dCdncyNnoKXXqPyKbxXGRW\\nvtQzaKqoXyzVdSlvKLN6V69i5m9GNdD9iVq28W5hCUItfGcJaw3b8bxWo8/VUb0G\\nCk6wkD+pG6XQLTDYmXsfGUywMUsMD9otvkqjgf8LmDMXNbkJvlsAriLyPJa/TkjJ\\nKF1RsE9eHqLoaV7kqkiCjhY3nui/FqWul2AZMXSLZRAxl3+SOg==\\n-----END CERTIFICATE-----\\n\", \"isp_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEogIBAAKCAQEA4EfgstGsIz7JuM7BrQ/1LGTiaspyruyTeRQM9m37P5A1EF+8\\nuNVTdpXPy3Y3A1tv4eFlu2PFs94vkyN2Ktbrcd1S5pie4sp6+Dbpcn+iZEIf+euJ\\nQmRD/xrVpuBEHL52h3EY2Nx+C1oaPWHlDq66No7Xt9CQKP3GrXK4T7jPt9NywONw\\nfUHgH1a+rcYZw+or+WbNufwx+X5Hl0dNPm9Sa8cUewIUS9tO/7Z3Ryd8CbRvLfS7\\nI0CAlByipK6tHBTQeCN7XPawkWIjtuVmSnxjP0DcWgo63Wly9yD7vjsgKj7SXqWS\\no9u0YVsrY4uODz5WbhWL+rNp33lHMTXHYQ/kBwIDAQABAoIBACrNLNGTeBFl2yNc\\nudNoNzbYrekJZ6eAWIiDzhF9XbR8tdPBIYf4liwMXRKMJeWLHqfx1vNTEBjKbzPa\\nUaPNTjN1tGtzdub7E0qpWBXUy83sXKPaUmCMN/nISjvFktoVcxNX/xDry1YpRNaw\\nBwGtULY2vm5C7DAWdkMFoKz+LQ38febxTutzA5UzVKegBLLM3eJqL0QBEZ6kGjtW\\nnNkKO3LGS0Q/ZuOELQdMbEiLk9Jl+opI2UZYPi1RramMWfrPA64ZKGMJeLQxa19n\\nMOGizUtRQ92BT16rv/CN4i0oS8v0VSd9Ps0JPd/4A+tPZ2kPH8NRyaEWmJFuAYk9\\nZc7uOuECgYEA+EjZ+pEB88lZyD6iMmjvrgPhjV8JXivnHGYh4UJAicmzwDQUN8qP\\n6J7/JscSEXd0yqGU4TxDgmmtokvx700sb6kE/1WYIrvguwy/LDeTUSRixL5bEtOf\\ntDAlUs7TbLpjtiGaRvvcMuyItLwaAWEOyZaIT4OEHeufCnuZjQ7bgHcCgYEA50AS\\nWMfWaD9+tzUuFycztUJg4qV89O1Xx78uOC+zTrjsdWeQElwFHsoj6JpJRquCx+Rh\\nlF3hH92t9oRgO7o20vW0obpUJA85aM/CSyssENAgHrcmPrKB/ZGLFqVMnzq3iKS6\\nxDCQMxk1CtG0WBZW1TrqSYbron41Qu1D/KnErPECgYAt3Pc3C9Y6fDUzgi5f9XZg\\nxKLDhIyscpusaUlU3PIjAblMhdI+RBK1O7mSJi+2PkS6sYJY4NLvoinK0xCLzcup\\njKU5rUv/DomCw+YEevehg4EjKq6UGbdkh4g9daskaIHGwQpIlnmkhoDyMdTz8EPV\\nBROE7JxZEo88VnyUy+vMHQKBgDx0XpeBHsdAGjNxHqyE3hq70LJPyxwI1FLu4vlj\\nVv/0jjSfL2XtUpVbCQotE4z7F4SEaxIrfMgk3u68aqASrXR3MZK6MHcA1+RTtBqM\\nnceDcXI2NTRc3Gja3L691gsmgYaicgUKIRiKtXgvnHMO3AKAlXFFaWKglfH6LzTl\\nePoxAoGAQwZrhpUrG5CihPQEjXa3KWNF8e+D7j/qJMy1sPif+2HYjA/3ThJUu0vO\\nuPH9pR2vuoyvrFpzf7QgM8qp6Hwfda2hu8PJtdpGS+CYHdspgzkVNU5aJ4RlWdW7\\n95SCnmqXV8/SC8SmDhWf0bRfYCQdputdbQSvJVozP9SojehGBRI=\\n-----END RSA PRIVATE KEY-----\\n\", \"transfer_secret\": \"LRpsX5jePR8hHp7ALxI1wkUmJuzJDcWhi4c2jcqP4kE=\", \"shop_www\": \"203.0.113.153\", \"xot_label\": \"catalog15\", \"xot_ip\": \"203.0.113.74\", \"site_word\": \"harbor\", \"faults\": [\"wrong_san\", \"tls_port\"], \"oldres_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIDTTCCAjWgAwIBAgIUBSZDq4tBip9Qn/XLw0BkFeK0oS4wDQYJKoZIhvcNAQEL\\nBQAwEDEOMAwGA1UEAwwFY2EudHAwHhcNMjYxMjE4MTYwNjAwWhcNMjcxMjE4MTYw\\nNjAwWjAYMRYwFAYDVQQDDA1kbnMuY2FtcHVzLnRwMIIBIjANBgkqhkiG9w0BAQEF\\nAAOCAQ8AMIIBCgKCAQEAwwz4w9ghiF8B9gec1fovh5ZIxYYOBPFfOBVtHftSZJfj\\nqxiBVbUqdnIPhLf2eePZPrJCBkM0k5F8S3ptEn7CdW6IYeE7niy9HvwVwj7h4oUr\\nGBdJk1f1yaX1dTUNnVFIMT0HUYMpof1uuD09pHr1SW9dmalkGxjtrJTpSchpoVyf\\nlbAz1iLIiujHyjN6E00au7lnbfY0fLn0kmL1hbBkOVHHTNkIUlalx9Tf4GABYG1S\\npTSwZF6AUu3HQ92qj+8BBOeel7Gja0sIg2eIxYaq2u0UUnNBJWFll/97mrtRZDwW\\n0q4a4E86O5f7+ccbrldljYae8464sU+nH3H7e4LZWQIDAQABo4GWMIGTMAwGA1Ud\\nEwEB/wQCMAAwDgYDVR0PAQH/BAQDAgWgMBMGA1UdJQQMMAoGCCsGAQUFBwMBMB4G\\nA1UdEQQXMBWCDWRucy5jYW1wdXMudHCHBMCospQwHQYDVR0OBBYEFILcGD/6Q7z7\\n5pGmOqW272+kiWMrMB8GA1UdIwQYMBaAFLl68/bsLWUHOk2krq2gISfoOlZJMA0G\\nCSqGSIb3DQEBCwUAA4IBAQB+RG68DFTgOiRKL9X7WfnItVnmm6jcgEdVu8xmq7ed\\noTWeDS6tlru3fEL+9Hb3UH9Sxk5N92b0AllHtXMP+Nj+cZGFBBaRHxyZuvNErLIw\\nQGx5MaEAbbyBJd4NC2z/V+zp/J6bWM4Evmx7TJDQIhAiEH9STsjm6/l1Y3riAHit\\nA+GGz1CuAhwwZM7msArLS1CIeCW5lHHXU358uy+oiPTbdrnQzzSc6l7vzUfv7xDf\\ndgJNMo9EC+0f0M90QLQceWULUEtIo+vKQ3OZ4hzj4RlvwPpHUk05ZyTquzbZeXxB\\nO7tasazgS7ZMdXv1jBK2TybhH7hyx64YmI88PHcxZ7Kz\\n-----END CERTIFICATE-----\\n\", \"oldres_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEpAIBAAKCAQEAwwz4w9ghiF8B9gec1fovh5ZIxYYOBPFfOBVtHftSZJfjqxiB\\nVbUqdnIPhLf2eePZPrJCBkM0k5F8S3ptEn7CdW6IYeE7niy9HvwVwj7h4oUrGBdJ\\nk1f1yaX1dTUNnVFIMT0HUYMpof1uuD09pHr1SW9dmalkGxjtrJTpSchpoVyflbAz\\n1iLIiujHyjN6E00au7lnbfY0fLn0kmL1hbBkOVHHTNkIUlalx9Tf4GABYG1SpTSw\\nZF6AUu3HQ92qj+8BBOeel7Gja0sIg2eIxYaq2u0UUnNBJWFll/97mrtRZDwW0q4a\\n4E86O5f7+ccbrldljYae8464sU+nH3H7e4LZWQIDAQABAoIBAArKSWrAJp6+LsQX\\nCLiXphB4ol72+wiP98YI/WfWsuiotGoPKXx90LMLvUsIyERW8/oxb1CcYCi3uCoO\\nxEDtLUHE0xujE6K889tmc6eyxdk7p7Yl96aEi67TlQAeZrnouLcsmp6KRH/XHsxn\\nauUR/kbJN+LbyZNsLh3JgRxZT2qjNcjKGjxVcUCDTFnXcpWH7JBzRN5qyf74kGsp\\niYsmD1XLKsTRvJSAguPWRznmWijW8tfHN7c6j/UFHWHjL7M6wRs+eV+ji9GnP0XU\\n2FMEK0LfCP7yc3NLc1zw3Ere87GF54L+zq33nGte+YhmZIU3GYfGwewyP0TPVGcp\\nlTWTIfcCgYEA9CPZPh+SBrcPGkMYr2diDuYgTTeUpx1k1/RPAe5Hb0+IfATX2+pz\\nzDKKNSE81It0t5tHpr7EWepwZGiRn/uuJoxg17hYs3mqmO7yci7y+Eb5lkRW330T\\ntQF5jK6j9F0lbsD2pqt3KVXoBmRbSWoqpATYyE61AwXxfF5cg+lxUVMCgYEAzIak\\ngasmMvwYUcJKdZY9cUafZkhXJKxdYY2X6Ks+jlNrjbollJxX90Afe+I5uyuIUkIX\\nuPE9/VeSycWdV/mDPUFxufpcnK3xAheS1vo+qZJ7ka+sJxF8SCl77OS6/+3NiVNB\\noJDmcX6IP1h9O4okTPbGyQ36Z6zzGxRDue8J+SMCgYEAt0Qh08yHJZtNLv2nDiSh\\nK2X8YXqTkE80YBf5Jw3jed9OKSrJj0AT5PkbXn6w1yxIVXuu8bDKXGTsMbN9fYbE\\nWBOQrt6nVzLBqUPVo3ky0sUUnoR2YhXWMU4GHGEMmmdBrj4T6VFVhiYCoqm7DQUx\\nNSaeRN8wajCP8jgzYqJeehkCgYAA66474zBV1Gqrm4tIQjfelanMBRFXWetFsCR5\\n6KNscpWuWqMmqxl+RGyf2yHVZNnFPQTsUTGtPUKs49XUeowLr4q6gpT+I45NKxv/\\nGbtEeiNSQY8t0ddUX9Nt+o2Y71IYhyZpeZ1/70jfuB9AMFv/eLDmYMi6xL2HZqzz\\nXk8WLwKBgQDGHqyD6Ke18Iy0H4lArnwXBj/IP5GwmQT+eY+okkEnfPQJPGdeFKm7\\n4Mu5nvluTRIlyhyyvqwW6TNI2oD40+Q9C3fToK1MG5+ZKiF9bUMmY1AtuXNRW7UI\\nBa87jYbsEXnmjHiSu9ioIrBxa4VlYBgxM8na7sjebf72z6Jtd1nrhg==\\n-----END RSA PRIVATE KEY-----\\n\", \"oldres_extra\": \"\", \"ips\": {\"m1\": \"192.168.67.230/24\", \"m3\": \"192.168.67.212/24\", \"resolver\": \"192.168.67.181/24\", \"ns3\": \"192.168.67.149/24\", \"h1\": \"192.168.67.34/24\", \"r1_net1\": \"192.168.67.85/24\", \"r1_net2\": \"192.168.178.167/24\", \"root\": \"192.168.178.130/24\", \"tld\": \"192.168.178.119/24\", \"isp\": \"192.168.178.102/24\", \"branch\": \"192.168.178.81/24\", \"ns4\": \"192.168.178.200/24\", \"oldres\": \"192.168.178.148/24\", \"m2\": \"192.168.178.239/24\", \"h2\": \"192.168.178.228/24\"}, \"nets\": {\"net1\": \"192.168.67.0/24\", \"net2\": \"192.168.178.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-dns4/lab/sre/_DRAFT_misc/dns4.py\"}}",
+ "outputs": {
+  "branch 1": {
+   "cat /etc/unbound/unbound.conf /etc/unbound/unbound.conf.d/*.conf 2>/dev/null": [
+    "# Unbound configuration file for Debian.\n#\n# See the unbound.conf(5) man page.\n#\n# See /usr/share/doc/unbound/examples/unbound.conf for a commented\n# reference config file.\n#\n# The following line includes additional configuration files from the\n# /etc/unbound/unbound.conf.d directory.\ninclude-toplevel: \"/etc/unbound/unbound.conf.d/*.conf\"\nserver:\n    interface: 0.0.0.0\n    access-control: 127.0.0.0/8 allow\n    access-control: 192.168.67.0/24 allow\n    access-control: 192.168.178.0/24 allow\n    tls-cert-bundle: \"/etc/ssl/certs/ca-certificates.crt\"\nforward-zone:\n    name: \".\"\n    forward-addr: 192.168.178.102@853#zenith79.isp.tp\n    forward-tls-upstream: yes\nremote-control:\n  control-enable: yes\n  # by default the control interface is 127.0.0.1 and ::1 and port 8953\n  # it is possible to use a unix socket too\n  control-interface: /run/unbound.ctl\n",
+    0
+   ],
+   "cat /etc/unbound/unbound.conf.d/branch.conf 2>&1": [
+    "server:\n    interface: 0.0.0.0\n    access-control: 127.0.0.0/8 allow\n    access-control: 192.168.67.0/24 allow\n    access-control: 192.168.178.0/24 allow\n    tls-cert-bundle: \"/etc/ssl/certs/ca-certificates.crt\"\nforward-zone:\n    name: \".\"\n    forward-addr: 192.168.178.102@853#zenith79.isp.tp\n    forward-tls-upstream: yes\n",
+    0
+   ],
+   "journalctl -u unbound --no-pager -n 20 2>&1": [
+    "Dec 19 16:06:05 branch systemd[1]: Starting unbound.service - Unbound DNS server...\nDec 19 16:06:05 branch unbound[1285]: [1797696365] unbound[1285:0] warning: so-sndbuf 4194304 was not granted. Got 425984. To fix: start with root permissions(linux) or sysctl bigger net.core.wmem_max(linux) or kern.ipc.maxsockbuf(bsd) values. or set so-sndbuf: 0 (use system value).\nDec 19 16:06:05 branch unbound[1285]: [1285:0] notice: init module 0: validator\nDec 19 16:06:05 branch unbound[1285]: [1285:0] notice: init module 1: iterator\nDec 19 16:06:05 branch unbound[1285]: [1285:0] info: start of service (unbound 1.26.2).\nDec 19 16:06:05 branch systemd[1]: Started unbound.service - Unbound DNS server.\nDec 19 16:06:10 branch unbound[1285]: [1285:0] info: service stopped (unbound 1.26.2).\nDec 19 16:06:10 branch unbound[1285]: [1285:0] info: server stats for thread 0: 0 queries, 0 answers from cache, 0 recursions, 0 prefetch, 0 rejected by ip ratelimiting\nDec 19 16:06:10 branch unbound[1285]: [1285:0] info: server stats for thread 0: requestlist max 0 avg 0 exceeded 0 jostled 0\nDec 19 16:06:10 branch systemd[1]: Stopping unbound.service - Unbound DNS server...\nDec 19 16:06:10 branch systemd[1]: unbound.service: Deactivated successfully.\nDec 19 16:06:10 branch systemd[1]: Stopped unbound.service - Unbound DNS server.\nDec 19 16:06:10 branch systemd[1]: Starting unbound.service - Unbound DNS server...\nDec 19 16:06:10 branch unbound[1311]: [1797696370] unbound[1311:0] warning: so-sndbuf 4194304 was not granted. Got 425984. To fix: start with root permissions(linux) or sysctl bigger net.core.wmem_max(linux) or kern.ipc.maxsockbuf(bsd) values. or set so-sndbuf: 0 (use system value).\nDec 19 16:06:10 branch unbound[1311]: [1311:0] notice: init module 0: validator\nDec 19 16:06:10 branch unbound[1311]: [1311:0] notice: init module 1: iterator\nDec 19 16:06:10 branch unbound[1311]: [1311:0] info: start of service (unbound 1.26.2).\nDec 19 16:06:10 branch systemd[1]: Started unbound.service - Unbound DNS server.\n",
+    0
+   ],
+   "ls -l /etc/unbound": [
+    "total 4\n-rw-r--r-- 1 root root 341 Oct  4  2024 unbound.conf\ndrwxr-xr-x 1 root root  86 Dec 19 16:06 unbound.conf.d\n",
+    0
+   ],
+   "systemctl is-active unbound": [
+    "active\n",
+    0
+   ],
+   "unbound-checkconf 2>&1": [
+    "unbound-checkconf: no errors in /etc/unbound/unbound.conf\n",
+    0
+   ]
+  },
+  "h1 1": {
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ],
+   "kdig @192.168.67.181 +timeout=3 +retry=0 +https +tls-ca=/root/ca.tp.pem +tls-hostname=dns56.example.tp www.partner.tp A 2>&1": [
+    ";; TLS session (TLS1.3)-(ECDHE-X25519)-(RSA-PSS-RSAE-SHA256)-(AES-256-GCM)\n;; HTTP session (HTTP/2-POST)-(dns56.example.tp/dns-query)-(status: 200)\n;; ->>HEADER<<- opcode: QUERY; status: NOERROR; id: 0\n;; Flags: qr rd ra; QUERY: 1; ANSWER: 1; AUTHORITY: 0; ADDITIONAL: 1\n\n;; EDNS PSEUDOSECTION:\n;; Version: 0; flags: ; UDP size: 1232 B; ext-rcode: NOERROR\n;; PADDING: 405 B\n\n;; QUESTION SECTION:\n;; www.partner.tp.     \t\tIN\tA\n\n;; ANSWER SECTION:\nwww.partner.tp.     \t3600\tIN\tA\t198.51.100.71\n\n;; Received 468 B\n;; Time 2026-12-19 16:06:18 UTC\n;; From 192.168.67.181@443(HTTPS) in 2.5 ms\n",
+    0
+   ],
+   "kdig @192.168.67.181 +timeout=3 +retry=0 +tls-ca=/root/ca.tp.pem +tls-hostname=dns56.example.tp www.partner.tp A 2>&1": [
+    ";; TLS session (TLS1.3)-(ECDHE-X25519)-(RSA-PSS-RSAE-SHA256)-(AES-256-GCM)\n;; ->>HEADER<<- opcode: QUERY; status: NOERROR; id: 29023\n;; Flags: qr rd ra; QUERY: 1; ANSWER: 1; AUTHORITY: 0; ADDITIONAL: 1\n\n;; EDNS PSEUDOSECTION:\n;; Version: 0; flags: ; UDP size: 1232 B; ext-rcode: NOERROR\n;; PADDING: 405 B\n\n;; QUESTION SECTION:\n;; www.partner.tp.     \t\tIN\tA\n\n;; ANSWER SECTION:\nwww.partner.tp.     \t3600\tIN\tA\t198.51.100.71\n\n;; Received 468 B\n;; Time 2026-12-19 16:06:18 UTC\n;; From 192.168.67.181@853(TLS) in 10.7 ms\n",
+    0
+   ]
+  },
+  "h2 1": {
+   "dig +time=1 +tries=1 @192.168.178.200 catalog15.shop.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.178.200 catalog15.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 11283\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 7b10f63a9df8702d010000006b26ab7ab486b396cb056f91 (good)\n;; QUESTION SECTION:\n;catalog15.shop.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\ncatalog15.shop.tp.\t3600\tIN\tA\t203.0.113.74\n\n;; Query time: 0 msec\n;; SERVER: 192.168.178.200#53(192.168.178.200) (UDP)\n;; WHEN: Sat Dec 19 16:06:18 UTC 2026\n;; MSG SIZE  rcvd: 90\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 -y hmac-sha256:transfer-shop-tp:LRpsX5jePR8hHp7ALxI1wkUmJuzJDcWhi4c2jcqP4kE= @192.168.67.149 shop.tp AXFR 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 -y hmac-sha256:transfer-shop-tp:LRpsX5jePR8hHp7ALxI1wkUmJuzJDcWhi4c2jcqP4kE= @192.168.67.149 shop.tp AXFR\n; (1 server found)\n;; global options: +cmd\ntransfer-shop-tp.\t0\tANY\tTSIG\thmac-sha256. 1797696378 300 32 G7J/TFP+bG+gdo/6kPoiZb0TKq7jhApu2s3ylzL4XEk= 58537 NOERROR 0 \n; Transfer failed.\n",
+    0
+   ],
+   "dig +time=4 +tries=1 @192.168.178.81 www.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=4 +tries=1 @192.168.178.81 www.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 19609\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.partner.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.partner.tp.\t\t3599\tIN\tA\t198.51.100.71\n\n;; Query time: 3 msec\n;; SERVER: 192.168.178.81#53(192.168.178.81) (UDP)\n;; WHEN: Sat Dec 19 16:06:18 UTC 2026\n;; MSG SIZE  rcvd: 59\n\n",
+    0
+   ],
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ],
+   "kdig @192.168.178.148 +timeout=3 +retry=0 +https +tls-ca=/root/ca.tp.pem +tls-hostname=dns.harbor.tp www.partner.tp A 2>&1": [
+    ";; TLS session (TLS1.3)-(ECDHE-X25519)-(RSA-PSS-RSAE-SHA256)-(AES-256-GCM)\n;; HTTP session (HTTP/2-POST)-(dns.harbor.tp/dns-query)-(status: 200)\n;; ->>HEADER<<- opcode: QUERY; status: NOERROR; id: 0\n;; Flags: qr rd ra; QUERY: 1; ANSWER: 1; AUTHORITY: 0; ADDITIONAL: 1\n\n;; EDNS PSEUDOSECTION:\n;; Version: 0; flags: ; UDP size: 1232 B; ext-rcode: NOERROR\n;; PADDING: 405 B\n\n;; QUESTION SECTION:\n;; www.partner.tp.     \t\tIN\tA\n\n;; ANSWER SECTION:\nwww.partner.tp.     \t3600\tIN\tA\t198.51.100.71\n\n;; Received 468 B\n;; Time 2026-12-19 16:06:18 UTC\n;; From 192.168.178.148@443(HTTPS) in 3.5 ms\n",
+    0
+   ],
+   "kdig @192.168.178.148 +timeout=3 +retry=0 +tls-ca=/root/ca.tp.pem +tls-hostname=dns.harbor.tp www.partner.tp A 2>&1": [
+    ";; TLS session (TLS1.3)-(ECDHE-X25519)-(RSA-PSS-RSAE-SHA256)-(AES-256-GCM)\n;; ->>HEADER<<- opcode: QUERY; status: NOERROR; id: 54818\n;; Flags: qr rd ra; QUERY: 1; ANSWER: 1; AUTHORITY: 0; ADDITIONAL: 1\n\n;; EDNS PSEUDOSECTION:\n;; Version: 0; flags: ; UDP size: 1232 B; ext-rcode: NOERROR\n;; PADDING: 405 B\n\n;; QUESTION SECTION:\n;; www.partner.tp.     \t\tIN\tA\n\n;; ANSWER SECTION:\nwww.partner.tp.     \t3600\tIN\tA\t198.51.100.71\n\n;; Received 468 B\n;; Time 2026-12-19 16:06:18 UTC\n;; From 192.168.178.148@853(TLS) in 6.5 ms\n",
+    0
+   ],
+   "kdig @192.168.67.149 +timeout=3 +retry=0 +tls-ca=/root/ca.tp.pem +tls-hostname=ns1.shop.tp -y hmac-sha256:transfer-shop-tp:LRpsX5jePR8hHp7ALxI1wkUmJuzJDcWhi4c2jcqP4kE= -t AXFR shop.tp. 2>&1": [
+    ";; AXFR for shop.tp.\nshop.tp.            \t3600\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121902 3600 900 604800 300\nshop.tp.            \t3600\tIN\tNS\tns1.shop.tp.\nshop.tp.            \t3600\tIN\tNS\tns2.shop.tp.\ncatalog15.shop.tp.  \t3600\tIN\tA\t203.0.113.74\nns1.shop.tp.        \t3600\tIN\tA\t192.168.67.149\nns2.shop.tp.        \t3600\tIN\tA\t192.168.178.200\nwww.shop.tp.        \t3600\tIN\tA\t203.0.113.153\nshop.tp.            \t3600\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121902 3600 900 604800 300\ntransfer-shop-tp.   \t0\tANY\tTSIG\thmac-sha256. 1797696378 300 32 9AI6gb5LaO4R0LchH6zjnIAlNnGENjZh5XMyQ0e4kcE= 1177 NOERROR 0\n;; Received 322 B (1 messages, 8 records)\n;; Time 2026-12-19 16:06:18 UTC\n;; From 192.168.67.149@853(TLS) in 1.2 ms\n",
+    0
+   ]
+  },
+  "m1 1": {
+   "cat /etc/firefox-esr/policies/policies.json /usr/lib/firefox-esr/distribution/policies.json 2>/dev/null": [
+    "{\n  \"policies\": {\n    \"Certificates\": {\n      \"Install\": [\n        \"/root/ca.tp.pem\"\n      ]\n    },\n    \"DNSOverHTTPS\": {\n      \"Enabled\": true,\n      \"ProviderURL\": \"https://zenith79.isp.tp/safe-query\",\n      \"Locked\": false\n    }\n  }\n}\n{\n  \"policies\": {\n    \"Certificates\": {\n      \"Install\": [\n        \"/root/ca.tp.pem\"\n      ]\n    },\n    \"DNSOverHTTPS\": {\n      \"Enabled\": true,\n      \"ProviderURL\": \"https://zenith79.isp.tp/safe-query\",\n      \"Locked\": false\n    }\n  }\n}\n",
+    0
+   ],
+   "cat /etc/firefox-esr/policies/policies.json 2>&1": [
+    "{\n  \"policies\": {\n    \"Certificates\": {\n      \"Install\": [\n        \"/root/ca.tp.pem\"\n      ]\n    },\n    \"DNSOverHTTPS\": {\n      \"Enabled\": true,\n      \"ProviderURL\": \"https://zenith79.isp.tp/safe-query\",\n      \"Locked\": false\n    }\n  }\n}\n",
+    0
+   ],
+   "cat /etc/resolv.conf": [
+    "nameserver 127.0.0.1\n",
+    0
+   ],
+   "cat /etc/stubby/stubby.yml 2>/dev/null": [
+    "resolution_type: GETDNS_RESOLUTION_STUB\ndns_transport_list:\n  - GETDNS_TRANSPORT_TLS\ntls_authentication: GETDNS_AUTHENTICATION_REQUIRED\ntls_query_padding_blocksize: 128\nedns_client_subnet_private: 1\nround_robin_upstreams: 1\nidle_timeout: 10000\ntls_ca_file: \"/root/ca.tp.pem\"\nlisten_addresses:\n  - 127.0.0.1\nupstream_recursive_servers:\n  - address_data: 192.168.178.102\n    tls_port: 853\n    tls_auth_name: \"zenith79.isp.tp\"\n    tls_pubkey_pinset:\n      - digest: \"sha256\"\n        value: bLog7ELf9b+btlW+WLrhcXyz3DlGWqVRSl555ACsETc=\n",
+    0
+   ],
+   "cat /root/.mozilla/firefox/*/user.js /root/.mozilla/firefox/*/prefs.js /root/.config/mozilla/firefox/*/user.js /root/.config/mozilla/firefox/*/prefs.js 2>/dev/null | grep network.trr": [
+    "",
+    1
+   ],
+   "pgrep -a stubby": [
+    "1107 stubby -g -C /etc/stubby/stubby.yml\n",
+    0
+   ],
+   "ss -tulnp": [
+    "Netid State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nudp   UNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"stubby\",pid=1107,fd=3))\ntcp   LISTEN 0      16         127.0.0.1:53        0.0.0.0:*    users:((\"stubby\",pid=1107,fd=4))\n",
+    0
+   ],
+   "timeout 5 getent hosts www.partner.tp": [
+    "198.51.100.71   www.partner.tp\n",
+    0
+   ]
+  },
+  "m3 1": {
+   "cat /etc/resolv.conf": [
+    "nameserver 127.0.0.53\noptions edns0 trust-ad\n",
+    0
+   ],
+   "cat /etc/systemd/resolved.conf.d/dot.conf 2>&1": [
+    "[Resolve]\nDNS=192.168.178.102#zenith79.isp.tp\nDNSOverTLS=yes\nDomains=~.\n",
+    0
+   ],
+   "ss -tnp": [
+    "State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\n",
+    0
+   ],
+   "systemctl is-active systemd-resolved": [
+    "active\n",
+    0
+   ],
+   "timeout 5 getent hosts www.partner.tp": [
+    "198.51.100.71   www.partner.tp\n",
+    0
+   ],
+   "timeout 5 resolvectl status 2>&1": [
+    "Global\n         Protocols: +LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported\n  resolv.conf mode: foreign\n       DNS Servers: 192.168.178.102#zenith79.isp.tp\n        DNS Domain: ~.\n\nLink 2 (eth0)\n    Current Scopes: LLMNR/IPv4\n         Protocols: -DefaultRoute +LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported\n     Default Route: no\n",
+    0
+   ],
+   "timeout 8 resolvectl query www.partner.tp 2>&1": [
+    "www.partner.tp: 198.51.100.71                               -- link: eth0\n\n-- Information acquired via protocol DNS in 6.5ms.\n-- Data is authenticated: no; Data was acquired via local or encrypted transport: yes\n-- Data from: network\n",
+    0
+   ]
+  },
+  "ns3 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "key \"transfer-shop-tp\" {\n\talgorithm hmac-sha256;\n\tsecret \"LRpsX5jePR8hHp7ALxI1wkUmJuzJDcWhi4c2jcqP4kE=\";\n};\ntls \"xot\" {\n    cert-file \"/etc/bind/tls/ns1.shop.tp.crt\";\n    key-file \"/etc/bind/tls/ns1.shop.tp.key\";\n};\nzone \"shop.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.shop.tp\";\n    allow-transfer port 853 transport tls { key transfer-shop-tp; };\n};\n",
+    0
+   ],
+   "ls -l /etc/bind/tls /var/lib/bind": [
+    "/etc/bind/tls:\ntotal 8\n-rw-r--r-- 1 bind bind 1155 Dec 19 16:06 ns1.shop.tp.crt\n-rw-r----- 1 bind bind 1704 Dec 19 16:06 ns1.shop.tp.key\n\n/var/lib/bind:\ntotal 4\n-rw-r--r-- 1 bind bind 246 Dec 19 16:06 db.shop.tp\n",
+    0
+   ],
+   "named-checkconf 2>&1 | head -n 20": [
+    "",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns4 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "key \"transfer-shop-tp\" {\n\talgorithm hmac-sha256;\n\tsecret \"LRpsX5jePR8hHp7ALxI1wkUmJuzJDcWhi4c2jcqP4kE=\";\n};\ntls \"to-ns3\" {\n    ca-file \"/etc/bind/tls/ca.tp.pem\";\n    remote-hostname \"ns1.shop.tp\";\n};\nzone \"shop.tp\" {\n    type secondary;\n    file \"/var/lib/bind/db.shop.tp\";\n    primaries { 192.168.67.149 port 853 key transfer-shop-tp tls to-ns3; };\n    allow-transfer { none; };\n};\n",
+    0
+   ],
+   "journalctl -u named --no-pager -n 300 2>&1": [
+    "Dec 19 16:06:06 ns4 systemd[1]: Starting named.service - BIND Domain Name Server...\nDec 19 16:06:07 ns4 named[215]: starting BIND 9.20.30-1~deb13u1-Debian (Stable Release) <id:>\nDec 19 16:06:07 ns4 named[215]: running on Linux x86_64 6.12.122+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.122-1 (2026-12-15) (Debian GNU/Linux 13 (trixie))\nDec 19 16:06:07 ns4 named[215]: built with  '--build=x86_64-linux-gnu' '--prefix=/usr' '--includedir=${prefix}/include' '--mandir=${prefix}/share/man' '--infodir=${prefix}/share/info' '--sysconfdir=/etc' '--localstatedir=/var' '--disable-option-checking' '--disable-silent-rules' '--libdir=${prefix}/lib/x86_64-linux-gnu' '--runstatedir=/run' '--disable-maintainer-mode' '--disable-dependency-tracking' '--libdir=/usr/lib/x86_64-linux-gnu' '--sysconfdir=/etc/bind' '--with-python=python3' '--localstatedir=/' '--enable-threads' '--enable-largefile' '--with-libtool' '--enable-shared' '--disable-static' '--with-gost=no' '--with-openssl=/usr' '--with-gssapi=yes' '--with-libidn2' '--with-json-c' '--with-lmdb=/usr' '--with-gnu-ld' '--with-maxminddb' '--with-atf=no' '--enable-ipv6' '--enable-rrl' '--enable-filter-aaaa' '--disable-native-pkcs11' '--enable-dnstap' 'build_alias=x86_64-linux-gnu' 'CFLAGS=-g -O2 -Werror=implicit-function-declaration -ffile-prefix-map=/build/reproducible-path/bind9-9.20.30=. -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -fcf-protection -fno-strict-aliasing -fno-delete-null-pointer-checks -DNO_VERSION_DATE -DDIG_SIGCHASE' 'LDFLAGS=-Wl,-z,relro -Wl,-z,now' 'CPPFLAGS=-Wdate-time -D_FORTIFY_SOURCE=2'\nDec 19 16:06:07 ns4 named[215]: running as: named -f -u bind\nDec 19 16:06:07 ns4 named[215]: compiled by GCC 14.2.0\nDec 19 16:06:07 ns4 named[215]: compiled with OpenSSL version: OpenSSL 3.5.7 9 Jun 2026\nDec 19 16:06:07 ns4 named[215]: linked to OpenSSL version: OpenSSL 3.5.9 29 Sep 2026\nDec 19 16:06:07 ns4 named[215]: compiled with libuv version: 1.50.0\nDec 19 16:06:07 ns4 named[215]: linked to libuv version: 1.50.0\nDec 19 16:06:07 ns4 named[215]: compiled with liburcu version: 0.15.2\nDec 19 16:06:07 ns4 named[215]: compiled with jemalloc version: 5.3.0\nDec 19 16:06:07 ns4 named[215]: compiled with libnghttp2 version: 1.64.0\nDec 19 16:06:07 ns4 named[215]: linked to libnghttp2 version: 1.64.0\nDec 19 16:06:07 ns4 named[215]: compiled with libxml2 version: 2.9.14\nDec 19 16:06:07 ns4 named[215]: linked to libxml2 version: 20914\nDec 19 16:06:07 ns4 named[215]: compiled with json-c version: 0.18\nDec 19 16:06:07 ns4 named[215]: linked to json-c version: 0.18\nDec 19 16:06:07 ns4 named[215]: compiled with zlib version: 1.3.1\nDec 19 16:06:07 ns4 named[215]: linked to zlib version: 1.3.1\nDec 19 16:06:07 ns4 named[215]: linked to maxminddb version: 1.12.2\nDec 19 16:06:07 ns4 named[215]: compiled with protobuf-c version: 1.5.1\nDec 19 16:06:07 ns4 named[215]: linked to protobuf-c version: 1.5.1\nDec 19 16:06:07 ns4 named[215]: ----------------------------------------------------\nDec 19 16:06:07 ns4 named[215]: BIND 9 is maintained by Internet Systems Consortium,\nDec 19 16:06:07 ns4 named[215]: Inc. (ISC), a non-profit 501(c)(3) public-benefit\nDec 19 16:06:07 ns4 named[215]: corporation.  Support and training for BIND 9 are\nDec 19 16:06:07 ns4 named[215]: available at https://www.isc.org/support\nDec 19 16:06:07 ns4 named[215]: ----------------------------------------------------\nDec 19 16:06:07 ns4 named[215]: adjusted limit on open files from 1024 to 524288\nDec 19 16:06:07 ns4 named[215]: found 14 CPUs, using 14 worker threads\nDec 19 16:06:07 ns4 named[215]: DNSSEC algorithms: RSASHA1 NSEC3RSASHA1 RSASHA256 RSASHA512 ECDSAP256SHA256 ECDSAP384SHA384 ED25519 ED448\nDec 19 16:06:07 ns4 named[215]: DS algorithms: SHA-1 SHA-256 SHA-384\nDec 19 16:06:07 ns4 named[215]: HMAC algorithms: HMAC-MD5 HMAC-SHA1 HMAC-SHA224 HMAC-SHA256 HMAC-SHA384 HMAC-SHA512\nDec 19 16:06:07 ns4 named[215]: TKEY mode 2 support (Diffie-Hellman): no\nDec 19 16:06:07 ns4 named[215]: TKEY mode 3 support (GSS-API): yes\nDec 19 16:06:07 ns4 named[215]: the initial working directory is '/'\nDec 19 16:06:07 ns4 named[215]: loading configuration from '/etc/bind/named.conf'\nDec 19 16:06:07 ns4 named[215]: the working directory is now '/var/cache/bind'\nDec 19 16:06:07 ns4 named[215]: looking for GeoIP2 databases in '/usr/share/GeoIP'\nDec 19 16:06:07 ns4 named[215]: using default UDP/IPv4 port range: [32768, 60999]\nDec 19 16:06:07 ns4 named[215]: using default UDP/IPv6 port range: [32768, 60999]\nDec 19 16:06:07 ns4 named[215]: listening on IPv4 interface lo, 127.0.0.1#53\nDec 19 16:06:07 ns4 named[215]: listening on IPv4 interface eth0, 192.168.178.200#53\nDec 19 16:06:07 ns4 named[215]: Disabling periodic interface re-scans timer\nDec 19 16:06:07 ns4 named[215]: generating session key for dynamic DNS\nDec 19 16:06:07 ns4 named[215]: configuring command channel from '/etc/bind/rndc.key'\nDec 19 16:06:07 ns4 named[215]: command channel listening on 127.0.0.1#953\nDec 19 16:06:07 ns4 named[215]: configuring command channel from '/etc/bind/rndc.key'\nDec 19 16:06:07 ns4 named[215]: command channel listening on ::1#953\nDec 19 16:06:07 ns4 named[215]: all zones loaded\nDec 19 16:06:07 ns4 named[215]: FIPS mode is disabled\nDec 19 16:06:07 ns4 named[215]: running\nDec 19 16:06:07 ns4 systemd[1]: Started named.service - BIND Domain Name Server.\nDec 19 16:06:07 ns4 named[215]: zone shop.tp/IN: Transfer started.\nDec 19 16:06:07 ns4 named[215]: 0x7fd04ac3a000: transfer of 'shop.tp/IN' from 192.168.67.149#53: connected using 192.168.67.149#53 TSIG transfer-shop-tp\nDec 19 16:06:07 ns4 named[215]: zone shop.tp/IN: transferred serial 2026121901: TSIG 'transfer-shop-tp'\nDec 19 16:06:07 ns4 named[215]: 0x7fd04ac3a000: transfer of 'shop.tp/IN' from 192.168.67.149#53: Transfer status: success\nDec 19 16:06:07 ns4 named[215]: 0x7fd04ac3a000: transfer of 'shop.tp/IN' from 192.168.67.149#53: Transfer completed: 1 messages, 7 records, 296 bytes, 0.001 secs (296000 bytes/sec) (serial 2026121901)\nDec 19 16:06:07 ns4 named[215]: zone shop.tp/IN: sending notifies (serial 2026121901)\nDec 19 16:06:10 ns4 systemd[1]: Stopping named.service - BIND Domain Name Server...\nDec 19 16:06:10 ns4 named[215]: received control channel command 'stop'\nDec 19 16:06:10 ns4 named[215]: no longer listening on 127.0.0.1#53\nDec 19 16:06:10 ns4 systemd[1]: named.service: Deactivated successfully.\nDec 19 16:06:10 ns4 systemd[1]: Stopped named.service - BIND Domain Name Server.\nDec 19 16:06:10 ns4 systemd[1]: named.service: Consumed 65ms CPU time, 193.7M memory peak.\nDec 19 16:06:12 ns4 systemd[1]: Starting named.service - BIND Domain Name Server...\nDec 19 16:06:12 ns4 named[275]: starting BIND 9.20.30-1~deb13u1-Debian (Stable Release) <id:>\nDec 19 16:06:12 ns4 named[275]: running on Linux x86_64 6.12.122+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.122-1 (2026-12-15) (Debian GNU/Linux 13 (trixie))\nDec 19 16:06:12 ns4 named[275]: built with  '--build=x86_64-linux-gnu' '--prefix=/usr' '--includedir=${prefix}/include' '--mandir=${prefix}/share/man' '--infodir=${prefix}/share/info' '--sysconfdir=/etc' '--localstatedir=/var' '--disable-option-checking' '--disable-silent-rules' '--libdir=${prefix}/lib/x86_64-linux-gnu' '--runstatedir=/run' '--disable-maintainer-mode' '--disable-dependency-tracking' '--libdir=/usr/lib/x86_64-linux-gnu' '--sysconfdir=/etc/bind' '--with-python=python3' '--localstatedir=/' '--enable-threads' '--enable-largefile' '--with-libtool' '--enable-shared' '--disable-static' '--with-gost=no' '--with-openssl=/usr' '--with-gssapi=yes' '--with-libidn2' '--with-json-c' '--with-lmdb=/usr' '--with-gnu-ld' '--with-maxminddb' '--with-atf=no' '--enable-ipv6' '--enable-rrl' '--enable-filter-aaaa' '--disable-native-pkcs11' '--enable-dnstap' 'build_alias=x86_64-linux-gnu' 'CFLAGS=-g -O2 -Werror=implicit-function-declaration -ffile-prefix-map=/build/reproducible-path/bind9-9.20.30=. -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -fcf-protection -fno-strict-aliasing -fno-delete-null-pointer-checks -DNO_VERSION_DATE -DDIG_SIGCHASE' 'LDFLAGS=-Wl,-z,relro -Wl,-z,now' 'CPPFLAGS=-Wdate-time -D_FORTIFY_SOURCE=2'\nDec 19 16:06:12 ns4 named[275]: running as: named -f -u bind\nDec 19 16:06:12 ns4 named[275]: compiled by GCC 14.2.0\nDec 19 16:06:12 ns4 named[275]: compiled with OpenSSL version: OpenSSL 3.5.7 9 Jun 2026\nDec 19 16:06:12 ns4 named[275]: linked to OpenSSL version: OpenSSL 3.5.9 29 Sep 2026\nDec 19 16:06:12 ns4 named[275]: compiled with libuv version: 1.50.0\nDec 19 16:06:12 ns4 named[275]: linked to libuv version: 1.50.0\nDec 19 16:06:12 ns4 named[275]: compiled with liburcu version: 0.15.2\nDec 19 16:06:12 ns4 named[275]: compiled with jemalloc version: 5.3.0\nDec 19 16:06:12 ns4 named[275]: compiled with libnghttp2 version: 1.64.0\nDec 19 16:06:12 ns4 named[275]: linked to libnghttp2 version: 1.64.0\nDec 19 16:06:12 ns4 named[275]: compiled with libxml2 version: 2.9.14\nDec 19 16:06:12 ns4 named[275]: linked to libxml2 version: 20914\nDec 19 16:06:12 ns4 named[275]: compiled with json-c version: 0.18\nDec 19 16:06:12 ns4 named[275]: linked to json-c version: 0.18\nDec 19 16:06:12 ns4 named[275]: compiled with zlib version: 1.3.1\nDec 19 16:06:12 ns4 named[275]: linked to zlib version: 1.3.1\nDec 19 16:06:12 ns4 named[275]: linked to maxminddb version: 1.12.2\nDec 19 16:06:12 ns4 named[275]: compiled with protobuf-c version: 1.5.1\nDec 19 16:06:12 ns4 named[275]: linked to protobuf-c version: 1.5.1\nDec 19 16:06:12 ns4 named[275]: ----------------------------------------------------\nDec 19 16:06:12 ns4 named[275]: BIND 9 is maintained by Internet Systems Consortium,\nDec 19 16:06:12 ns4 named[275]: Inc. (ISC), a non-profit 501(c)(3) public-benefit\nDec 19 16:06:12 ns4 named[275]: corporation.  Support and training for BIND 9 are\nDec 19 16:06:12 ns4 named[275]: available at https://www.isc.org/support\nDec 19 16:06:12 ns4 named[275]: ----------------------------------------------------\nDec 19 16:06:12 ns4 named[275]: adjusted limit on open files from 1024 to 524288\nDec 19 16:06:12 ns4 named[275]: found 14 CPUs, using 14 worker threads\nDec 19 16:06:12 ns4 named[275]: DNSSEC algorithms: RSASHA1 NSEC3RSASHA1 RSASHA256 RSASHA512 ECDSAP256SHA256 ECDSAP384SHA384 ED25519 ED448\nDec 19 16:06:12 ns4 named[275]: DS algorithms: SHA-1 SHA-256 SHA-384\nDec 19 16:06:12 ns4 named[275]: HMAC algorithms: HMAC-MD5 HMAC-SHA1 HMAC-SHA224 HMAC-SHA256 HMAC-SHA384 HMAC-SHA512\nDec 19 16:06:12 ns4 named[275]: TKEY mode 2 support (Diffie-Hellman): no\nDec 19 16:06:12 ns4 named[275]: TKEY mode 3 support (GSS-API): yes\nDec 19 16:06:12 ns4 named[275]: the initial working directory is '/'\nDec 19 16:06:12 ns4 named[275]: loading configuration from '/etc/bind/named.conf'\nDec 19 16:06:12 ns4 named[275]: the working directory is now '/var/cache/bind'\nDec 19 16:06:12 ns4 named[275]: looking for GeoIP2 databases in '/usr/share/GeoIP'\nDec 19 16:06:12 ns4 named[275]: using default UDP/IPv4 port range: [32768, 60999]\nDec 19 16:06:12 ns4 named[275]: using default UDP/IPv6 port range: [32768, 60999]\nDec 19 16:06:12 ns4 named[275]: listening on IPv4 interface lo, 127.0.0.1#53\nDec 19 16:06:12 ns4 named[275]: listening on IPv4 interface eth0, 192.168.178.200#53\nDec 19 16:06:12 ns4 named[275]: Disabling periodic interface re-scans timer\nDec 19 16:06:12 ns4 named[275]: generating session key for dynamic DNS\nDec 19 16:06:12 ns4 named[275]: configuring command channel from '/etc/bind/rndc.key'\nDec 19 16:06:12 ns4 named[275]: command channel listening on 127.0.0.1#953\nDec 19 16:06:12 ns4 named[275]: configuring command channel from '/etc/bind/rndc.key'\nDec 19 16:06:12 ns4 named[275]: command channel listening on ::1#953\nDec 19 16:06:12 ns4 named[275]: all zones loaded\nDec 19 16:06:12 ns4 named[275]: FIPS mode is disabled\nDec 19 16:06:12 ns4 named[275]: running\nDec 19 16:06:12 ns4 named[275]: zone shop.tp/IN: Transfer started.\nDec 19 16:06:12 ns4 systemd[1]: Started named.service - BIND Domain Name Server.\nDec 19 16:06:12 ns4 named[275]: 0x7f47bea2e000: transfer of 'shop.tp/IN' from 192.168.67.149#853: connected using 192.168.67.149#853 TSIG transfer-shop-tp\nDec 19 16:06:12 ns4 named[275]: zone shop.tp/IN: transferred serial 2026121902: TSIG 'transfer-shop-tp'\nDec 19 16:06:12 ns4 named[275]: 0x7f47bea2e000: transfer of 'shop.tp/IN' from 192.168.67.149#853: Transfer status: success\nDec 19 16:06:12 ns4 named[275]: 0x7f47bea2e000: transfer of 'shop.tp/IN' from 192.168.67.149#853: Transfer completed: 1 messages, 8 records, 322 bytes, 0.001 secs (322000 bytes/sec) (serial 2026121902)\nDec 19 16:06:12 ns4 named[275]: zone shop.tp/IN: sending notifies (serial 2026121902)\n",
+    0
+   ],
+   "ls -l /etc/bind/tls /var/lib/bind": [
+    "/etc/bind/tls:\ntotal 4\n-rw-r--r-- 1 bind bind 1078 Dec 19 16:06 ca.tp.pem\n\n/var/lib/bind:\ntotal 4\n-rw-r--r-- 1 bind bind 329 Dec 19 16:06 db.shop.tp\n",
+    0
+   ],
+   "named-checkconf -p 2>&1": [
+    "options {\n\tdirectory \"/var/cache/bind\";\n\tlisten-on  {\n\t\t\"any\";\n\t};\n\tlisten-on-v6  {\n\t\t\"none\";\n\t};\n\tdnssec-validation no;\n\trecursion no;\n\tallow-query {\n\t\t\"any\";\n\t};\n};\ntls \"to-ns3\" {\n\tca-file \"/etc/bind/tls/ca.tp.pem\";\n\tremote-hostname \"ns1.shop.tp\";\n};\nkey \"transfer-shop-tp\" {\n\talgorithm \"hmac-sha256\";\n\tsecret \"LRpsX5jePR8hHp7ALxI1wkUmJuzJDcWhi4c2jcqP4kE=\";\n};\nzone \"shop.tp\" {\n\ttype secondary;\n\tfile \"/var/lib/bind/db.shop.tp\";\n\tprimaries {\n\t\t192.168.67.149 port 853 key \"transfer-shop-tp\" tls \"to-ns3\";\n\t};\n\tallow-transfer  {\n\t\t\"none\";\n\t};\n};\nzone \".\" {\n\ttype hint;\n\tfile \"/usr/share/dns/root.hints\";\n};\n",
+    0
+   ],
+   "named-checkconf 2>&1 | head -n 20": [
+    "",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "oldres 1": {
+   "cat /etc/unbound/unbound.conf.d/oldres.conf 2>&1": [
+    "server:\n    interface: 0.0.0.0\n    interface: 0.0.0.0@853\n    interface: 0.0.0.0@443\n    tls-port: 853\n    https-port: 443\n    http-endpoint: \"/dns-query\"\n    tls-service-key: \"/etc/unbound/oldres.key\"\n    tls-service-pem: \"/etc/unbound/oldres.crt\"\n    access-control: 127.0.0.0/8 allow\n    access-control: 192.168.67.0/24 allow\n    access-control: 192.168.178.0/24 allow\n    root-hints: \"/etc/unbound/root.hints\"\n",
+    0
+   ],
+   "journalctl -u unbound --no-pager -n 20 2>&1": [
+    "Dec 19 16:06:04 oldres systemd[1]: Starting unbound.service - Unbound DNS server...\nDec 19 16:06:04 oldres unbound[226]: [1797696364] unbound[226:0] warning: so-sndbuf 4194304 was not granted. Got 425984. To fix: start with root permissions(linux) or sysctl bigger net.core.wmem_max(linux) or kern.ipc.maxsockbuf(bsd) values. or set so-sndbuf: 0 (use system value).\nDec 19 16:06:04 oldres unbound[226]: [1797696364] unbound[226:0] warning: so-sndbuf 4194304 was not granted. Got 425984. To fix: start with root permissions(linux) or sysctl bigger net.core.wmem_max(linux) or kern.ipc.maxsockbuf(bsd) values. or set so-sndbuf: 0 (use system value).\nDec 19 16:06:04 oldres unbound[226]: [226:0] notice: init module 0: validator\nDec 19 16:06:04 oldres unbound[226]: [226:0] notice: init module 1: iterator\nDec 19 16:06:04 oldres unbound[226]: [226:0] info: start of service (unbound 1.26.2).\nDec 19 16:06:04 oldres systemd[1]: Started unbound.service - Unbound DNS server.\nDec 19 16:06:10 oldres unbound[226]: [226:0] info: service stopped (unbound 1.26.2).\nDec 19 16:06:10 oldres systemd[1]: Stopping unbound.service - Unbound DNS server...\nDec 19 16:06:10 oldres unbound[226]: [226:0] info: server stats for thread 0: 0 queries, 0 answers from cache, 0 recursions, 0 prefetch, 0 rejected by ip ratelimiting\nDec 19 16:06:10 oldres unbound[226]: [226:0] info: server stats for thread 0: requestlist max 0 avg 0 exceeded 0 jostled 0\nDec 19 16:06:10 oldres systemd[1]: unbound.service: Deactivated successfully.\nDec 19 16:06:10 oldres systemd[1]: Stopped unbound.service - Unbound DNS server.\nDec 19 16:06:10 oldres systemd[1]: Starting unbound.service - Unbound DNS server...\nDec 19 16:06:10 oldres unbound[257]: [1797696370] unbound[257:0] warning: so-sndbuf 4194304 was not granted. Got 425984. To fix: start with root permissions(linux) or sysctl bigger net.core.wmem_max(linux) or kern.ipc.maxsockbuf(bsd) values. or set so-sndbuf: 0 (use system value).\nDec 19 16:06:10 oldres unbound[257]: [257:0] notice: init module 0: validator\nDec 19 16:06:10 oldres unbound[257]: [257:0] notice: init module 1: iterator\nDec 19 16:06:10 oldres unbound[257]: [257:0] info: start of service (unbound 1.26.2).\nDec 19 16:06:10 oldres systemd[1]: Started unbound.service - Unbound DNS server.\n",
+    0
+   ],
+   "ls -l /etc/unbound": [
+    "total 16\n-rw-r--r-- 1 root root 1164 Dec 19 16:06 oldres.crt\n-rw------- 1 root root 1679 Dec 19 16:06 oldres.key\n-rw-r--r-- 1 root root   63 Dec 19 16:06 root.hints\n-rw-r--r-- 1 root root  341 Oct  4  2024 unbound.conf\ndrwxr-xr-x 1 root root   86 Dec 19 16:06 unbound.conf.d\n",
+    0
+   ],
+   "systemctl is-active unbound": [
+    "active\n",
+    0
+   ],
+   "unbound-checkconf 2>&1": [
+    "unbound-checkconf: no errors in /etc/unbound/unbound.conf\n",
+    0
+   ]
+  },
+  "resolver 1": {
+   "cat /etc/unbound/unbound.conf.d/resolver.conf 2>&1": [
+    "server:\n    interface: 0.0.0.0\n    interface: 0.0.0.0@853\n    interface: 0.0.0.0@443\n    access-control: 127.0.0.0/8 allow\n    access-control: 192.168.67.0/24 allow\n    root-hints: \"/etc/unbound/root.hints\"\n    tls-port: 853\n    https-port: 443\n    tls-service-key: \"/etc/unbound/server.key\"\n    tls-service-pem: \"/etc/unbound/server.crt\"\n",
+    0
+   ],
+   "journalctl -u unbound --no-pager -n 20 2>&1": [
+    "Dec 19 16:06:04 resolver systemd[1]: Starting unbound.service - Unbound DNS server...\nDec 19 16:06:04 resolver unbound[222]: [1797696364] unbound[222:0] warning: so-sndbuf 4194304 was not granted. Got 425984. To fix: start with root permissions(linux) or sysctl bigger net.core.wmem_max(linux) or kern.ipc.maxsockbuf(bsd) values. or set so-sndbuf: 0 (use system value).\nDec 19 16:06:04 resolver unbound[222]: [222:0] notice: init module 0: validator\nDec 19 16:06:04 resolver unbound[222]: [222:0] notice: init module 1: iterator\nDec 19 16:06:04 resolver unbound[222]: [222:0] info: start of service (unbound 1.26.2).\nDec 19 16:06:04 resolver systemd[1]: Started unbound.service - Unbound DNS server.\nDec 19 16:06:10 resolver unbound[222]: [222:0] info: service stopped (unbound 1.26.2).\nDec 19 16:06:10 resolver systemd[1]: Stopping unbound.service - Unbound DNS server...\nDec 19 16:06:10 resolver unbound[222]: [222:0] info: server stats for thread 0: 0 queries, 0 answers from cache, 0 recursions, 0 prefetch, 0 rejected by ip ratelimiting\nDec 19 16:06:10 resolver unbound[222]: [222:0] info: server stats for thread 0: requestlist max 0 avg 0 exceeded 0 jostled 0\nDec 19 16:06:10 resolver systemd[1]: unbound.service: Deactivated successfully.\nDec 19 16:06:10 resolver systemd[1]: Stopped unbound.service - Unbound DNS server.\nDec 19 16:06:10 resolver systemd[1]: Starting unbound.service - Unbound DNS server...\nDec 19 16:06:10 resolver unbound[252]: [1797696370] unbound[252:0] warning: so-sndbuf 4194304 was not granted. Got 425984. To fix: start with root permissions(linux) or sysctl bigger net.core.wmem_max(linux) or kern.ipc.maxsockbuf(bsd) values. or set so-sndbuf: 0 (use system value).\nDec 19 16:06:10 resolver unbound[252]: [252:0] notice: init module 0: validator\nDec 19 16:06:10 resolver unbound[252]: [252:0] notice: init module 1: iterator\nDec 19 16:06:10 resolver unbound[252]: [252:0] info: start of service (unbound 1.26.2).\nDec 19 16:06:10 resolver systemd[1]: Started unbound.service - Unbound DNS server.\n",
+    0
+   ],
+   "ls -l /etc/unbound": [
+    "total 16\n-rw-r--r-- 1 root root   63 Dec 19 16:06 root.hints\n-rw-r--r-- 1 root root 1172 Dec 19 16:06 server.crt\n-rw------- 1 root root 1704 Dec 19 16:06 server.key\n-rw-r--r-- 1 root root  341 Oct  4  2024 unbound.conf\ndrwxr-xr-x 1 root root   90 Dec 19 16:06 unbound.conf.d\n",
+    0
+   ],
+   "openssl verify -CAfile /root/ca/ca.tp.pem /etc/unbound/server.crt": [
+    "/etc/unbound/server.crt: OK\n",
+    0
+   ],
+   "openssl x509 -in /etc/unbound/server.crt -noout -ext subjectAltName": [
+    "X509v3 Subject Alternative Name: \n    DNS:dns56.example.tp, IP Address:192.168.67.181\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      256          0.0.0.0:443       0.0.0.0:*    users:((\"unbound\",pid=252,fd=6))\nLISTEN 0      256          0.0.0.0:53        0.0.0.0:*    users:((\"unbound\",pid=252,fd=4))\nLISTEN 0      256          0.0.0.0:853       0.0.0.0:*    users:((\"unbound\",pid=252,fd=5))\n",
+    0
+   ],
+   "systemctl is-active unbound": [
+    "active\n",
+    0
+   ],
+   "unbound-checkconf 2>&1": [
+    "unbound-checkconf: no errors in /etc/unbound/unbound.conf\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  52.0,
+  4.0
+ ]
+}

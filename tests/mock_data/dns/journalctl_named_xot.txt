@@ -1,0 +1,20 @@
+Dec 19 15:21:21 tld named[227]: zone xot.tp/IN: Transfer started.
+Dec 19 15:21:21 tld named[227]: 0x7f1b384d8800: transfer of 'xot.tp/IN' from 10.108.83.153#853: connected using 10.108.83.153#853 TSIG xfr
+Dec 19 15:21:21 tld named[227]: 0x7f1b384d8800: transfer of 'xot.tp/IN' from 10.108.83.153#853: Transfer status: up to date
+Dec 19 15:21:21 tld named[227]: 0x7f1b384d8800: transfer of 'xot.tp/IN' from 10.108.83.153#853: Transfer completed: 0 messages, 1 records, 0 bytes, 0.003 secs (0 bytes/sec) (serial 7)
+Dec 19 15:25:26 tld named[227]: zone xot.tp/IN: Transfer started.
+Dec 19 15:25:26 tld named[227]: 0x7f1b384d9c00: transfer of 'xot.tp/IN' from 10.108.83.153#853: connected using 10.108.83.153#853 TSIG xfr
+Dec 19 15:25:26 tld named[227]: 0x7f1b384d9c00: transfer of 'xot.tp/IN' from 10.108.83.153#853: Transfer status: up to date
+Dec 19 15:25:26 tld named[227]: 0x7f1b384d9c00: transfer of 'xot.tp/IN' from 10.108.83.153#853: Transfer completed: 0 messages, 1 records, 0 bytes, 0.003 secs (0 bytes/sec) (serial 7)
+Dec 19 15:29:50 tld named[227]: zone xot.tp/IN: Transfer started.
+Dec 19 15:29:50 tld named[227]: 0x7f1b384d9200: transfer of 'xot.tp/IN' from 10.108.83.153#853: connected using 10.108.83.153#853 TSIG xfr
+Dec 19 15:29:50 tld named[227]: 0x7f1b384d9200: transfer of 'xot.tp/IN' from 10.108.83.153#853: Transfer status: up to date
+Dec 19 15:29:50 tld named[227]: 0x7f1b384d9200: transfer of 'xot.tp/IN' from 10.108.83.153#853: Transfer completed: 0 messages, 1 records, 0 bytes, 0.001 secs (0 bytes/sec) (serial 7)
+Dec 19 15:31:14 tld named[227]: zone xotbad.tp/IN: Transfer started.
+Dec 19 15:31:14 tld named[227]: 0x7f1b22518400: transfer of 'xotbad.tp/IN' from 10.108.83.153#853: failed to connect: TLS peer certificate verification failed
+Dec 19 15:31:14 tld named[227]: 0x7f1b22518400: transfer of 'xotbad.tp/IN' from 10.108.83.153#853: Transfer status: TLS peer certificate verification failed
+Dec 19 15:31:14 tld named[227]: 0x7f1b22518400: transfer of 'xotbad.tp/IN' from 10.108.83.153#853: Transfer completed: 0 messages, 0 records, 0 bytes, 0.003 secs (0 bytes/sec) (serial 0)
+Dec 19 15:33:45 tld named[227]: zone xot.tp/IN: Transfer started.
+Dec 19 15:33:45 tld named[227]: 0x7f1b384d6a00: transfer of 'xot.tp/IN' from 10.108.83.153#853: connected using 10.108.83.153#853 TSIG xfr
+Dec 19 15:33:45 tld named[227]: 0x7f1b384d6a00: transfer of 'xot.tp/IN' from 10.108.83.153#853: Transfer status: up to date
+Dec 19 15:33:45 tld named[227]: 0x7f1b384d6a00: transfer of 'xot.tp/IN' from 10.108.83.153#853: Transfer completed: 0 messages, 1 records, 0 bytes, 0.003 secs (0 bytes/sec) (serial 7)

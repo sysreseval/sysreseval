@@ -1,0 +1,4 @@
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      256          0.0.0.0:53        0.0.0.0:*    users:(("unbound",pid=826,fd=4))
+LISTEN 0      256          0.0.0.0:443       0.0.0.0:*    users:(("unbound",pid=826,fd=6))
+LISTEN 0      256          0.0.0.0:853       0.0.0.0:*    users:(("unbound",pid=826,fd=5))

@@ -1,0 +1,6 @@
+m2host.example.tp. IN SSHFP 4 1 b0622497d2403bb76ce99e0c8b8b3f540b190e08
+m2host.example.tp. IN SSHFP 4 2 841e00bc7a8b1ef8921db8679c885d025c8016847ad7af3a83fe15bc7962bace
+m2host.example.tp. IN SSHFP 3 1 68727d9ac59f9212d83311abafecf5a2ad12dad4
+m2host.example.tp. IN SSHFP 3 2 17a1a3ecfd6920b71c293119a73eec5f14a9fdc7130519e7a0a3c18023be33f8
+m2host.example.tp. IN SSHFP 1 1 e62cd255813494270b596950fbe15f478c3c6b07
+m2host.example.tp. IN SSHFP 1 2 6ce26276a925c48d86795970886d2b4e7c2351d55028da5dcfc832f290ebb5dd

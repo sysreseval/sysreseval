@@ -1,0 +1,236 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"serial\": 2026121901, \"probe_token\": \"091066c6\", \"admin_secret\": \"sZvD+rueCfwrE4ohskf6MwbfSIZIjgAuj+fFxLJsxmc=\", \"registry_secret\": \"KmzYWtMvomBBEEKiUjgKV3t+KNz50kb0VZbyyjXuNpk=\", \"dane_secret\": \"zEnO6ICHAwXpTnsKjs8TP92zt0fwui6kaionZOaal3I=\", \"oldsite_secret\": \"H+oMCwzU0HlTrs/TUFuqvMQ3f6KZz35BWPHmUwjcz5g=\", \"roll_secret\": \"YL5tG2h3aPDkg1cy0n0QQOdJ9+zL13p+JSRz1+I22XE=\", \"keys\": {\"root\": {\"private\": \"gSF8Vc4or+YbdPvj6FljqR9OQiCvfo7TKcCfBKAaAXU=\", \"public\": \"Yq9rhMJ/c/ahOsmr9eOFuJV0rcbyQbZ42uHgkZXaVXVnJXLOAxPJwv5SGw0LqrG/VWkHPkdKT3vV1/aqSwRaTA==\"}, \"tld\": {\"private\": \"Id+6v4jQcVLferY0QgseqiBMalCSzDR+w/CJXO++/aE=\", \"public\": \"ytb92gOXdbQFhdHT/myp69B/uSB0ksGze8tAHQNn9xu4lms1Zj+T1EwVogTWgRboOh/PWpfqVyfSYJuvPbb6uA==\"}, \"partner\": {\"private\": \"Yc6rm17h7OsJP7rM/8NvED/2b/RlpkL2LCi4aijSNDQ=\", \"public\": \"JL3ggdaLaKj9rMeSiGVhGC8d4sjqZC+XOUWkdc+FItO3EcngNYcta1ZvxN2LoKEz3qTLrI+fbTLoVx+OZHN3XQ==\"}, \"srv\": {\"private\": \"oy1MhNgrm5WuGtE5pzNJRljeIR5hBxIjr8cPJeKU7fc=\", \"public\": \"FzlG7cyZ7Y2UPpzwNbFaTfo4O4dOwhIWpAyU7CuuOBy9gTUAo5eYXAgOB5OP+LvWRketLNq4ARjH0q/wSgUUvw==\"}, \"oldsite\": {\"private\": \"LpXyUK9qHZf2kul2LCNiLdUtmauR89sbQL3W7dGh1fA=\", \"public\": \"R3FC+h9udCLnwJtjbBGn4yhDocIInnqovc7VGQlJDv2XrWgjEtx8j3RN14oOIkRCnLqCEJrWx+7t+m+T1eKu+w==\"}, \"other\": {\"private\": \"PdHUjy7e1AcFF5OUktQVA2+ML/5fPMs2vl8YZ+pJ0Sk=\", \"public\": \"DKcLwYFy41MSA+PQx7J9B6KdGmoMOnVQV+r6eNqc52iM6RfjlECHVeC4J44pFEJXRM7t2XEahDlqZF/B49YrZQ==\"}, \"stale\": {\"private\": \"3SHPuI2qdNeOkXF/6ZUXp6Jv3xdtsvBqNbiQbJLUUz8=\", \"public\": \"EGcsleVPTkwyV1P+N4zSNeZGyThR3+ApphtXHsw3D1loycr/hT0+SljwnkRM1/SvTbxmdTSWwivpZAFPNt0Hgg==\"}, \"roll\": {\"private\": \"rqFuODuMk0mr5YN/89PpCs//gsrg3IruIUx4HsGKuFg=\", \"public\": \"vjfnNS1SEz1RqjmRDKYyX+A/HTWo8nn4EI0hf6fNvMMlpHXWWnUg2oHU7EX5FL2SFiQfrNWzjcWedYUeXpGPjQ==\"}}, \"bogus_ds\": \"48994 13 2 6C6F71D85B50D4CF63E483E9E45417AC0E52F17A14862F68521D3A9A3C64D8A7\", \"partner_www\": \"198.51.100.71\", \"partner_mail\": \"198.51.100.243\", \"bogus_www\": \"198.51.100.157\", \"plain_www\": \"198.51.100.105\", \"example_www\": \"203.0.113.45\", \"example_mail\": \"203.0.113.251\", \"example_txt\": \"f24c7f3cd06b\", \"decoys\": [\"blog\", \"sso\", \"docs\", \"crm\", \"monitor\", \"smtp\"], \"decoy_ips\": [\"198.51.100.57\", \"198.51.100.12\", \"198.51.100.221\", \"198.51.100.218\", \"198.51.100.8\", \"198.51.100.212\"], \"hidden_label\": \"dycyilqvaz\", \"code_word\": \"quartz-3f7d90\", \"web_cert_pem\": \"-----BEGIN CERTIFICATE-----\\nMIIDRzCCAi+gAwIBAgIUHJ8b4bB16AJSWh9qQuEe8swpypswDQYJKoZIhvcNAQEL\\nBQAwEDEOMAwGA1UEAwwFY2EudHAwHhcNMjYxMjE4MTYxMjU4WhcNMjcxMjE4MTYx\\nMjU4WjAVMRMwEQYDVQQDDAp3d3cuc3J2LnRwMIIBIjANBgkqhkiG9w0BAQEFAAOC\\nAQ8AMIIBCgKCAQEAr1oxLoBSVke5WpeYTb//EFNzyILxzQqJvSoPwFPJO5i3iUbD\\nlbhd13ZnqmgRhyfqNuJANC+8CtNGi8ZUW97vvXPtKT7unNB8SD6rlQacKtA8vpzW\\neEP7ScMYwp5t+q3jqx0PkdT0IcmA8q5BDAYeAzmiqtlsd6W1PoGqOPuIkm1EboFL\\nR+vsk/jEFMGMUZMAVtWNEBGgnEoTtMpjJGLxN/qjdUZB4I4NnFuxfy6ampA6cEMA\\nT7nhDxTbMyNMG09EvRaCxWssEO7Q25UT136iEBI9Kc4MG0gEiolSFeHBNz/lzsda\\nfSpkmLXyQc+RrQapl1BPSLMxVqjHFcko38saFQIDAQABo4GTMIGQMAwGA1UdEwEB\\n/wQCMAAwDgYDVR0PAQH/BAQDAgWgMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBsGA1Ud\\nEQQUMBKCCnd3dy5zcnYudHCHBKwcYxIwHQYDVR0OBBYEFDr33dYa1s2Ad98p9p0D\\n7UWVdHxoMB8GA1UdIwQYMBaAFGWUevRi+0qPN4TjfRcRFWVy4X5oMA0GCSqGSIb3\\nDQEBCwUAA4IBAQC4seXfO9wu1CPVTgy1TxORGfMrEv8H19rMJENEVdXyZazHGojU\\nV/Qhk6eCIV+1Tr9/qa/22fM+O8KqOGTwM3sjSWhaHWAcisOhKzwCY3ZJTOh2yjSX\\ngShEndQMFztOrfpGvqUZ1EzaF3h8D/ZzjoKVLy9ThLpS2fwNM8HMrdCVxl8u/Ogk\\nGctzaV6fzTNiF31pHnqqSP+DX+2CqFHmPSPmM2OwLBpkjzlH6SATd67vNPNlZnJl\\nss3pEpHxnX/2T5N97EzsfQEp4vNqrwefohC+qTje51biIAAhOjFYWkNUjQmuGniK\\nO9YnQzm9eeC78XDynZ0cgnY6R/i23AIhxn62\\n-----END CERTIFICATE-----\\n\", \"web_key_pem\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEogIBAAKCAQEAr1oxLoBSVke5WpeYTb//EFNzyILxzQqJvSoPwFPJO5i3iUbD\\nlbhd13ZnqmgRhyfqNuJANC+8CtNGi8ZUW97vvXPtKT7unNB8SD6rlQacKtA8vpzW\\neEP7ScMYwp5t+q3jqx0PkdT0IcmA8q5BDAYeAzmiqtlsd6W1PoGqOPuIkm1EboFL\\nR+vsk/jEFMGMUZMAVtWNEBGgnEoTtMpjJGLxN/qjdUZB4I4NnFuxfy6ampA6cEMA\\nT7nhDxTbMyNMG09EvRaCxWssEO7Q25UT136iEBI9Kc4MG0gEiolSFeHBNz/lzsda\\nfSpkmLXyQc+RrQapl1BPSLMxVqjHFcko38saFQIDAQABAoIBABKqRxHsFteYSuKZ\\nwFyGU2ApgemWBqcMuByqnYKbaJAvcVnrbmZBebu1ntNEwJjiZsvwyWTEr/92/ctj\\nERe2Y06HSHdbe4q1poUKJrl2OqlUASNJDos+sUDow3nz40ELwXA1Z7LeOB5glJlA\\ncywUep1dRTNqcWFLAj/lDXmDTMZJLiRG8GChvfe0Xvhghu+mXTnXWQ2axBv1MpJN\\nMpTj7pltpN2U2guhnHMj2EsTzO4BFyZGDXBtPs8c3Pc8OkwmNNnrxA3DErx+I/bT\\nJFEhy1Dr23Qk74CHLRDoOH7wfxFR7rd+pqp7Uhkg3cUGNNO93thIrSdG5hic80bE\\nm8f2gAECgYEA1TJCvi4MCyqyvGuCosHZrkqOHWEYhNM4tgjmxuLGE/onrTpOpafD\\nfjepwMMZ7A01/W88wYJKbc3NW7S/Uy8NkT1Rzoq2L1tWB78Z++ORFmD/2x78cWso\\nGEBCkiMNr+dAsUhaAyMRld1Cd0tkv6w95fGN3qKF7cpKbNXFwfl1V4ECgYEA0o7Y\\nzWkQFCWqMEtRuf7LoxFlRmac3LaGQ4+2zqzSwSemZo1mTYZ0ie9AyW9OhDXwXHCv\\nzBG9keu2nUnL17wXY6QmPwkf1Mx2troqPoxdPFFzZZCtERfOZYjodbRChq1RZ9lQ\\nDQj/GSNE14Rc9Ee7KiyHhmAoE2tgQ806gEX1LJUCgYAAtLbl3E8r5ktLNmvrUAsB\\nebu4uy6SmgRxDdx9whh3znc9KplCESkjjNmiCsNWNcD9AtZHqb/HV0wbxqBvjRNV\\nbMeNkIYD6CCDzA0w+VLsqQuP1S1uzrUGR4gw5a7Q60oajCvIIOCZB2+F55kAzXgy\\n/7bBivY4kFfovlh2SPYrgQKBgFBuxvz4tG6t0KxwKUEexxV80K4rBqL9ip6GaLPc\\nqwmkJtmoDDtzMFN8tMf+IAU7QZ1eYplW8Y6rd2/wP9EiheDHVODhkGpOzM6SoQ6R\\nuhAPoUBcGvCbonmA6iQEfyFJVf6Qsha4qBInOeYGJygduq6qof6//q8kZnqgDEfx\\n8W1dAoGAPhN0ALUG9kJLyrvSgzGsF/Olyj/HCiox+109LKQnougr0ekhH1OE2GKv\\n3oWER2b3p9FHSDPtVG0MnBe8FzsI5uUdxAvJaghaChZ/pDbGo6uJDW2fi6nBWYH8\\ncrF04nC7SnuSaRFcALukyl6nnlW8PxHnda46X3vePAdUTJKUPKc=\\n-----END RSA PRIVATE KEY-----\\n\", \"oldsite_www\": \"203.0.113.8\", \"oldsite_mail\": \"203.0.113.47\", \"faults\": [\"ds_mismatch\", \"domain_insecure\"], \"roll_www\": \"203.0.113.139\", \"ips\": {\"m1\": \"172.29.170.221/24\", \"resolver\": \"172.29.170.124/24\", \"ns1\": \"172.29.170.91/24\", \"h1\": \"172.29.170.198/24\", \"r1_net1\": \"172.29.170.53/24\", \"r1_net2\": \"172.28.99.253/24\", \"root\": \"172.28.99.196/24\", \"tld\": \"172.28.99.201/24\", \"isp\": \"172.28.99.116/24\", \"web\": \"172.28.99.18/24\", \"legacy\": \"172.28.99.132/24\", \"oldres\": \"172.28.99.15/24\", \"ns6\": \"172.28.99.42/24\", \"m2\": \"172.28.99.96/24\", \"h2\": \"172.28.99.124/24\"}, \"nets\": {\"net1\": \"172.29.170.0/24\", \"net2\": \"172.28.99.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-dns3/lab/sre/_DRAFT_misc/dns3.py\"}}",
+ "outputs": {
+  "h1 1": {
+   "dig +time=1 +tries=1 +dnssec +norecurse @172.29.170.91 example.tp DNSKEY 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +dnssec +norecurse @172.29.170.91 example.tp DNSKEY\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 60126\n;; flags: qr aa; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags: do; udp: 1232\n; COOKIE: e5c66ee954e290a7010000006b26ad1dbbf6b5a84b61683e (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tDNSKEY\n\n;; AUTHORITY SECTION:\nexample.tp.\t\t300\tIN\tSOA\tns1.example.tp. hostmaster.example.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.29.170.91#53(172.29.170.91) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 118\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +dnssec +norecurse @172.29.170.91 nx-091066c6.example.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +dnssec +norecurse @172.29.170.91 nx-091066c6.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 17837\n;; flags: qr aa; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags: do; udp: 1232\n; COOKIE: 3bfa27fd6e68343a010000006b26ad1deada9c7ac72071f2 (good)\n;; QUESTION SECTION:\n;nx-091066c6.example.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\nexample.tp.\t\t300\tIN\tSOA\tns1.example.tp. hostmaster.example.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.29.170.91#53(172.29.170.91) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 130\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +dnssec +norecurse @172.29.170.91 www.example.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +dnssec +norecurse @172.29.170.91 www.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 34240\n;; flags: qr aa; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 2\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags: do; udp: 1232\n; COOKIE: 45564753b0876712010000006b26ad1db8d0b95e48ef5635 (good)\n;; QUESTION SECTION:\n;www.example.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.example.tp.\t\t3600\tIN\tA\t203.0.113.45\n\n;; AUTHORITY SECTION:\nexample.tp.\t\t3600\tIN\tNS\tns1.example.tp.\n\n;; ADDITIONAL SECTION:\nns1.example.tp.\t\t3600\tIN\tA\t172.29.170.91\n\n;; Query time: 0 msec\n;; SERVER: 172.29.170.91#53(172.29.170.91) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 121\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @172.29.170.91 example.tp NSEC3PARAM 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @172.29.170.91 example.tp NSEC3PARAM\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 2997\n;; flags: qr aa; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: f35c8b20d92b355b010000006b26ad1d128731308e07c155 (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tNSEC3PARAM\n\n;; AUTHORITY SECTION:\nexample.tp.\t\t300\tIN\tSOA\tns1.example.tp. hostmaster.example.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.29.170.91#53(172.29.170.91) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 118\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 +cd @172.29.170.124 www.bogus.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 +cd @172.29.170.124 www.bogus.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 50114\n;; flags: qr rd ra cd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.bogus.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.bogus.tp.\t\t3600\tIN\tA\t198.51.100.157\n\n;; Query time: 0 msec\n;; SERVER: 172.29.170.124#53(172.29.170.124) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 57\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 +dnssec @172.29.170.124 www.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 +dnssec @172.29.170.124 www.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 8124\n;; flags: qr rd ra; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags: do; udp: 1232\n;; QUESTION SECTION:\n;www.partner.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.partner.tp.\t\t3600\tIN\tA\t198.51.100.71\nwww.partner.tp.\t\t3600\tIN\tRRSIG\tA 13 3 3600 20270102051332 20261219151304 43541 partner.tp. Do+UfgdSl29HczRajoJmduD3ZwqykWimot/VKnlBxC6vFScq1S4GLLZ6 mlAVY88WOCOugrV++sAiUyVAPjjoRg==\n\n;; Query time: 3 msec\n;; SERVER: 172.29.170.124#53(172.29.170.124) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 165\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.29.170.124 nx-091066c6.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.29.170.124 nx-091066c6.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 65514\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;nx-091066c6.partner.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\npartner.tp.\t\t300\tIN\tSOA\tns.partner.tp. hostmaster.partner.tp. 2026121905 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.29.170.124#53(172.29.170.124) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 101\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.29.170.124 www.bogus.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.29.170.124 www.bogus.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 9973\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.bogus.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.bogus.tp.\t\t3600\tIN\tA\t198.51.100.157\n\n;; Query time: 0 msec\n;; SERVER: 172.29.170.124#53(172.29.170.124) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 57\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.29.170.124 www.plain.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.29.170.124 www.plain.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1160\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.plain.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.plain.tp.\t\t3600\tIN\tA\t198.51.100.105\n\n;; Query time: 0 msec\n;; SERVER: 172.29.170.124#53(172.29.170.124) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 57\n\n",
+    0
+   ],
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ],
+   "set --; for r in $(dig +short +split=0 +time=2 +tries=1 @127.0.0.1 _443._tcp.www.srv.tp TLSA | grep -E '^[0-9]+ [0-9]+ [0-9]+ ' | tr ' ' '_'); do set -- \"$@\" -dane_tlsa_rrdata \"$(echo \"$r\" | tr '_' ' ')\"; done; if [ $# -eq 0 ]; then echo 'no TLSA record'; else timeout 8 openssl s_client -connect 172.28.99.18:443 -servername www.srv.tp -dane_tlsa_domain www.srv.tp \"$@\" -verify_return_error </dev/null 2>&1; fi": [
+    "Connecting to 172.28.99.18\ndepth=0 CN=www.srv.tp\nverify return:1\nCONNECTED(00000003)\n---\nCertificate chain\n 0 s:CN=www.srv.tp\n   i:CN=ca.tp\n   a:PKEY: RSA, 2048 (bit); sigalg: sha256WithRSAEncryption\n   v:NotBefore: Dec 18 16:12:58 2026 GMT; NotAfter: Dec 18 16:12:58 2027 GMT\n---\nServer certificate\n-----BEGIN CERTIFICATE-----\nMIIDRzCCAi+gAwIBAgIUHJ8b4bB16AJSWh9qQuEe8swpypswDQYJKoZIhvcNAQEL\nBQAwEDEOMAwGA1UEAwwFY2EudHAwHhcNMjYxMjE4MTYxMjU4WhcNMjcxMjE4MTYx\nMjU4WjAVMRMwEQYDVQQDDAp3d3cuc3J2LnRwMIIBIjANBgkqhkiG9w0BAQEFAAOC\nAQ8AMIIBCgKCAQEAr1oxLoBSVke5WpeYTb//EFNzyILxzQqJvSoPwFPJO5i3iUbD\nlbhd13ZnqmgRhyfqNuJANC+8CtNGi8ZUW97vvXPtKT7unNB8SD6rlQacKtA8vpzW\neEP7ScMYwp5t+q3jqx0PkdT0IcmA8q5BDAYeAzmiqtlsd6W1PoGqOPuIkm1EboFL\nR+vsk/jEFMGMUZMAVtWNEBGgnEoTtMpjJGLxN/qjdUZB4I4NnFuxfy6ampA6cEMA\nT7nhDxTbMyNMG09EvRaCxWssEO7Q25UT136iEBI9Kc4MG0gEiolSFeHBNz/lzsda\nfSpkmLXyQc+RrQapl1BPSLMxVqjHFcko38saFQIDAQABo4GTMIGQMAwGA1UdEwEB\n/wQCMAAwDgYDVR0PAQH/BAQDAgWgMBMGA1UdJQQMMAoGCCsGAQUFBwMBMBsGA1Ud\nEQQUMBKCCnd3dy5zcnYudHCHBKwcYxIwHQYDVR0OBBYEFDr33dYa1s2Ad98p9p0D\n7UWVdHxoMB8GA1UdIwQYMBaAFGWUevRi+0qPN4TjfRcRFWVy4X5oMA0GCSqGSIb3\nDQEBCwUAA4IBAQC4seXfO9wu1CPVTgy1TxORGfMrEv8H19rMJENEVdXyZazHGojU\nV/Qhk6eCIV+1Tr9/qa/22fM+O8KqOGTwM3sjSWhaHWAcisOhKzwCY3ZJTOh2yjSX\ngShEndQMFztOrfpGvqUZ1EzaF3h8D/ZzjoKVLy9ThLpS2fwNM8HMrdCVxl8u/Ogk\nGctzaV6fzTNiF31pHnqqSP+DX+2CqFHmPSPmM2OwLBpkjzlH6SATd67vNPNlZnJl\nss3pEpHxnX/2T5N97EzsfQEp4vNqrwefohC+qTje51biIAAhOjFYWkNUjQmuGniK\nO9YnQzm9eeC78XDynZ0cgnY6R/i23AIhxn62\n-----END CERTIFICATE-----\nsubject=CN=www.srv.tp\nissuer=CN=ca.tp\n---\nNo client certificate CA names sent\nPeer signing digest: SHA256\nPeer signature type: rsa_pss_rsae_sha256\nNegotiated TLS1.3 group: X25519MLKEM768\n---\nSSL handshake has read 2491 bytes and written 1632 bytes\nVerification: OK\nVerified peername: www.srv.tp\nDANE TLSA 3 1 1 ...1c310c54093f435bb75b60dc matched the EE certificate at depth 0\n---\nNew, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\nProtocol: TLSv1.3\nServer public key is 2048 bit\nThis TLS version forbids renegotiation.\nCompression: NONE\nExpansion: NONE\nNo ALPN negotiated\nEarly data was not sent\nVerify return code: 0 (ok)\n---\nDONE\n",
+    0
+   ],
+   "timeout 15 ssh -v -o VerifyHostKeyDNS=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null www.srv.tp true 2>&1": [
+    "debug1: OpenSSH_10.0p2 Debian-7+deb13u4, OpenSSL 3.5.9 29 Sep 2026\r\ndebug1: Reading configuration data /etc/ssh/ssh_config\r\ndebug1: Reading configuration data /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf\r\ndebug1: /etc/ssh/ssh_config line 21: Applying options for *\r\ndebug1: Connecting to www.srv.tp [172.28.99.18] port 22.\r\ndebug1: fd 3 clearing O_NONBLOCK\r\ndebug1: Connection established.\r\ndebug1: identity file /root/.ssh/id_rsa type -1\r\ndebug1: identity file /root/.ssh/id_rsa-cert type -1\r\ndebug1: identity file /root/.ssh/id_ecdsa type -1\r\ndebug1: identity file /root/.ssh/id_ecdsa-cert type -1\r\ndebug1: identity file /root/.ssh/id_ecdsa_sk type -1\r\ndebug1: identity file /root/.ssh/id_ecdsa_sk-cert type -1\r\ndebug1: identity file /root/.ssh/id_ed25519 type -1\r\ndebug1: identity file /root/.ssh/id_ed25519-cert type -1\r\ndebug1: identity file /root/.ssh/id_ed25519_sk type -1\r\ndebug1: identity file /root/.ssh/id_ed25519_sk-cert type -1\r\ndebug1: identity file /root/.ssh/id_xmss type -1\r\ndebug1: identity file /root/.ssh/id_xmss-cert type -1\r\ndebug1: Local version string SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4\r\ndebug1: Remote protocol version 2.0, remote software version OpenSSH_10.0p2 Debian-7+deb13u4\r\ndebug1: compat_banner: match: OpenSSH_10.0p2 Debian-7+deb13u4 pat OpenSSH* compat 0x04000000\r\ndebug1: Authenticating to www.srv.tp:22 as 'root'\r\ndebug1: SSH2_MSG_KEXINIT sent\r\ndebug1: SSH2_MSG_KEXINIT received\r\ndebug1: kex: algorithm: mlkem768x25519-sha256\r\ndebug1: kex: host key algorithm: ssh-ed25519\r\ndebug1: kex: server->client cipher: chacha20-poly1305@openssh.com MAC: <implicit> compression: none\r\ndebug1: kex: client->server cipher: chacha20-poly1305@openssh.com MAC: <implicit> compression: none\r\ndebug1: expecting SSH2_MSG_KEX_ECDH_REPLY\r\ndebug1: SSH2_MSG_KEX_ECDH_REPLY received\r\ndebug1: Server host key: ssh-ed25519 SHA256:cik/b6HtxGTTFcGlmyNxYpPkiYnUbcaaR+fnN+8Oi98\r\ndebug1: found 2 secure fingerprints in DNS\r\ndebug1: verify_host_key_dns: matched SSHFP type 4 fptype 2\r\ndebug1: verify_host_key_dns: matched SSHFP type 4 fptype 1\r\ndebug1: matching host key fingerprint found in DNS\r\ndebug1: ssh_packet_send2_wrapped: resetting send seqnr 3\r\ndebug1: rekey out after 134217728 blocks\r\ndebug1: SSH2_MSG_NEWKEYS sent\r\ndebug1: Sending SSH2_MSG_EXT_INFO\r\ndebug1: expecting SSH2_MSG_NEWKEYS\r\ndebug1: ssh_packet_read_poll2: resetting read seqnr 3\r\ndebug1: SSH2_MSG_NEWKEYS received\r\ndebug1: rekey in after 134217728 blocks\r\ndebug1: SSH2_MSG_EXT_INFO received\r\ndebug1: kex_ext_info_client_parse: server-sig-algs=<ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256>\r\ndebug1: kex_ext_info_check_ver: publickey-hostbound@openssh.com=<0>\r\ndebug1: kex_ext_info_check_ver: ping@openssh.com=<0>\r\ndebug1: SSH2_MSG_SERVICE_ACCEPT received\r\ndebug1: SSH2_MSG_EXT_INFO received\r\ndebug1: kex_ext_info_client_parse: server-sig-algs=<ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256>\r\ndebug1: Authentications that can continue: publickey,password\r\ndebug1: Next authentication method: publickey\r\ndebug1: Will attempt key: /root/.ssh/id_rsa \r\ndebug1: Will attempt key: /root/.ssh/id_ecdsa \r\ndebug1: Will attempt key: /root/.ssh/id_ecdsa_sk \r\ndebug1: Will attempt key: /root/.ssh/id_ed25519 \r\ndebug1: Will attempt key: /root/.ssh/id_ed25519_sk \r\ndebug1: Will attempt key: /root/.ssh/id_xmss \r\ndebug1: Trying private key: /root/.ssh/id_rsa\r\ndebug1: Trying private key: /root/.ssh/id_ecdsa\r\ndebug1: Trying private key: /root/.ssh/id_ecdsa_sk\r\ndebug1: Trying private key: /root/.ssh/id_ed25519\r\ndebug1: Trying private key: /root/.ssh/id_ed25519_sk\r\ndebug1: Trying private key: /root/.ssh/id_xmss\r\ndebug1: No more authentication methods to try.\r\nroot@www.srv.tp: Permission denied (publickey,password).\r\n",
+    255
+   ]
+  },
+  "h2 1": {
+   "dig +time=1 +tries=1 +dnssec +norecurse @172.28.99.42 roll.tp DNSKEY 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +dnssec +norecurse @172.28.99.42 roll.tp DNSKEY\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 21292\n;; flags: qr aa; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags: do; udp: 1232\n; COOKIE: 2068238241cbd3f4010000006b26ad1d7e55ff693789e6ca (good)\n;; QUESTION SECTION:\n;roll.tp.\t\t\tIN\tDNSKEY\n\n;; ANSWER SECTION:\nroll.tp.\t\t60\tIN\tDNSKEY\t257 3 13 vjfnNS1SEz1RqjmRDKYyX+A/HTWo8nn4EI0hf6fNvMMlpHXWWnUg2oHU 7EX5FL2SFiQfrNWzjcWedYUeXpGPjQ==\nroll.tp.\t\t60\tIN\tRRSIG\tDNSKEY 13 2 60 20270102161302 20261219151302 20946 roll.tp. iFOs4i4T8Uj5M/cGcUGkOdtG/wf9GKFzhzZfMK9tusmr9YdjUPGLizU/ E+60p67T5gyBAEgUmbLHA3dyP/GDPg==\n\n;; Query time: 0 msec\n;; SERVER: 172.28.99.42#53(172.28.99.42) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 247\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @172.28.99.201 example.tp DS 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @172.28.99.201 example.tp DS\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 40997\n;; flags: qr aa; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 47a78f9498256679010000006b26ad1c92bab138c2e8ec1c (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tDS\n\n;; AUTHORITY SECTION:\ntp.\t\t\t300\tIN\tSOA\tns.nic.tp. hostmaster.tp. 2026121904 3600 900 604800 300\n\n;; Query time: 3 msec\n;; SERVER: 172.28.99.201#53(172.28.99.201) (UDP)\n;; WHEN: Sat Dec 19 16:13:16 UTC 2026\n;; MSG SIZE  rcvd: 121\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @172.28.99.201 roll.tp DS 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @172.28.99.201 roll.tp DS\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 2081\n;; flags: qr aa; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 8b58cbd8b0143c01010000006b26ad1d7f8d623d7b697432 (good)\n;; QUESTION SECTION:\n;roll.tp.\t\t\tIN\tDS\n\n;; ANSWER SECTION:\nroll.tp.\t\t300\tIN\tDS\t20946 13 2 1C3D52DB462F09A319590EADEE4EE4013B44CEFBC109D3A70E680AA8 B41EF70B\n\n;; Query time: 0 msec\n;; SERVER: 172.28.99.201#53(172.28.99.201) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 112\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 _443._tcp.www.srv.tp TLSA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 _443._tcp.www.srv.tp TLSA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 28983\n;; flags: qr rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;_443._tcp.www.srv.tp.\t\tIN\tTLSA\n\n;; ANSWER SECTION:\n_443._tcp.www.srv.tp.\t300\tIN\tTLSA\t3 1 1 8D7AF9E5F042725E9EB7353E5418C742EBD25B2D1C310C54093F435B B75B60DC\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 96\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 nx-091066c6.example.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 nx-091066c6.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 17272\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;nx-091066c6.example.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\nexample.tp.\t\t60\tIN\tSOA\tns1.example.tp. hostmaster.example.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 16:13:16 UTC 2026\n;; MSG SIZE  rcvd: 102\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.example.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 46264\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.example.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.example.tp.\t\t3600\tIN\tA\t203.0.113.45\n\n;; Query time: 7 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 16:13:16 UTC 2026\n;; MSG SIZE  rcvd: 59\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.oldsite.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.oldsite.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 43140\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.oldsite.tp.\t\t\tIN\tA\n\n;; Query time: 3 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 43\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.roll.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.roll.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 29321\n;; flags: qr rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.roll.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.roll.tp.\t\t60\tIN\tA\t203.0.113.139\n\n;; Query time: 3 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 56\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.srv.tp SSHFP 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.srv.tp SSHFP\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 32634\n;; flags: qr rd ra ad; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.srv.tp.\t\t\tIN\tSSHFP\n\n;; ANSWER SECTION:\nwww.srv.tp.\t\t300\tIN\tSSHFP\t4 2 72293F6FA1EDC464D315C1A59B23716293E48989D46DC69A47E7E737 EF0E8BDF\nwww.srv.tp.\t\t300\tIN\tSSHFP\t4 1 6B319C7D30B1EFC3B610AC36972C7A37A4677620\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 16:13:16 UTC 2026\n;; MSG SIZE  rcvd: 119\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.28.99.15 www.bogus.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.28.99.15 www.bogus.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 30593\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.bogus.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.bogus.tp.\t\t3600\tIN\tA\t198.51.100.157\n\n;; Query time: 0 msec\n;; SERVER: 172.28.99.15#53(172.28.99.15) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 57\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.28.99.15 www.oldsite.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.28.99.15 www.oldsite.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 14399\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.oldsite.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.oldsite.tp.\t\t3600\tIN\tA\t203.0.113.8\n\n;; Query time: 0 msec\n;; SERVER: 172.28.99.15#53(172.28.99.15) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 59\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.28.99.15 www.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.28.99.15 www.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 33329\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.partner.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.partner.tp.\t\t3600\tIN\tA\t198.51.100.71\n\n;; Query time: 3 msec\n;; SERVER: 172.28.99.15#53(172.28.99.15) (UDP)\n;; WHEN: Sat Dec 19 16:13:17 UTC 2026\n;; MSG SIZE  rcvd: 59\n\n",
+    0
+   ],
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ]
+  },
+  "isp 1": {
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ]
+  },
+  "legacy 1": {
+   "dig +dnssec +norecurse +time=1 +tries=1 @127.0.0.1 oldsite.tp SOA 2>&1 | grep -E 'status|RRSIG'": [
+    ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 17056\noldsite.tp.\t\t3600\tIN\tRRSIG\tSOA 13 2 3600 20270118151302 20261219151302 17173 oldsite.tp. ruL9CbpnFdf4osv9MikEqyxBXYPMtYrt9EVEsuazDogvbTgmskwBjVlx StB2t5UwSyBGSYRYHhjDPv7H1U+bww==\noldsite.tp.\t\t3600\tIN\tRRSIG\tNS 13 2 3600 20270118151302 20261219151302 17173 oldsite.tp. 2ewr7vEyMOgMcg16FVjCQDJ5oSnyPoMC4h6gxYMTD7KILDPTOH4ZG+BS pO8S9p/bU1+/wk15BAKvGuV1Py39dQ==\nns.oldsite.tp.\t\t3600\tIN\tRRSIG\tA 13 3 3600 20270118151302 20261219151302 17173 oldsite.tp. mLfShFm1owMRguH4M0JHGkOuOllAPOx0o+ys6DjBeSfXvAWSWrdR2NG1 rCMBLT9BMm1ArwaKnj6vYVk18zjP0Q==\n",
+    0
+   ],
+   "ls -l /var/lib/bind /var/lib/bind/keys": [
+    "/var/lib/bind:\ntotal 12\n-rw-r--r-- 1 bind bind  229 Dec 19 16:13 db.oldsite.tp\n-rw-r--r-- 1 bind bind 3180 Dec 19 16:13 db.oldsite.tp.signed\n-rw-r--r-- 1 root root   96 Dec 19 16:13 dsset-oldsite.tp.\ndrwxr-xr-x 1 bind bind  112 Dec 19 16:13 keys\n\n/var/lib/bind/keys:\ntotal 8\n-rw-r--r-- 1 bind bind 338 Dec 19 16:13 Koldsite.tp.+013+17173.key\n-rw------- 1 bind bind 187 Dec 19 16:13 Koldsite.tp.+013+17173.private\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone oldsite.tp/IN: loaded serial 2026121901 (DNSSEC signed)\n",
+    0
+   ]
+  },
+  "m1 1": {
+   "cat /etc/resolv.conf": [
+    "nameserver 172.28.99.116\noptions trust-ad\n",
+    0
+   ],
+   "cat /etc/ssh/ssh_config.d/dns.conf 2>&1": [
+    "VerifyHostKeyDNS yes\n",
+    0
+   ]
+  },
+  "m1 2": {
+   "timeout 15 ssh -v -o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null www.srv.tp true 2>&1": [
+    "debug1: OpenSSH_10.0p2 Debian-7+deb13u4, OpenSSL 3.5.9 29 Sep 2026\r\ndebug1: Reading configuration data /etc/ssh/ssh_config\r\ndebug1: Reading configuration data /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf\r\ndebug1: Reading configuration data /etc/ssh/ssh_config.d/dns.conf\r\ndebug1: /etc/ssh/ssh_config line 21: Applying options for *\r\ndebug1: Connecting to www.srv.tp [172.28.99.18] port 22.\r\ndebug1: fd 3 clearing O_NONBLOCK\r\ndebug1: Connection established.\r\ndebug1: identity file /root/.ssh/id_rsa type -1\r\ndebug1: identity file /root/.ssh/id_rsa-cert type -1\r\ndebug1: identity file /root/.ssh/id_ecdsa type -1\r\ndebug1: identity file /root/.ssh/id_ecdsa-cert type -1\r\ndebug1: identity file /root/.ssh/id_ecdsa_sk type -1\r\ndebug1: identity file /root/.ssh/id_ecdsa_sk-cert type -1\r\ndebug1: identity file /root/.ssh/id_ed25519 type -1\r\ndebug1: identity file /root/.ssh/id_ed25519-cert type -1\r\ndebug1: identity file /root/.ssh/id_ed25519_sk type -1\r\ndebug1: identity file /root/.ssh/id_ed25519_sk-cert type -1\r\ndebug1: identity file /root/.ssh/id_xmss type -1\r\ndebug1: identity file /root/.ssh/id_xmss-cert type -1\r\ndebug1: Local version string SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4\r\ndebug1: Remote protocol version 2.0, remote software version OpenSSH_10.0p2 Debian-7+deb13u4\r\ndebug1: compat_banner: match: OpenSSH_10.0p2 Debian-7+deb13u4 pat OpenSSH* compat 0x04000000\r\ndebug1: Authenticating to www.srv.tp:22 as 'root'\r\ndebug1: SSH2_MSG_KEXINIT sent\r\ndebug1: SSH2_MSG_KEXINIT received\r\ndebug1: kex: algorithm: mlkem768x25519-sha256\r\ndebug1: kex: host key algorithm: ssh-ed25519\r\ndebug1: kex: server->client cipher: chacha20-poly1305@openssh.com MAC: <implicit> compression: none\r\ndebug1: kex: client->server cipher: chacha20-poly1305@openssh.com MAC: <implicit> compression: none\r\ndebug1: expecting SSH2_MSG_KEX_ECDH_REPLY\r\ndebug1: SSH2_MSG_KEX_ECDH_REPLY received\r\ndebug1: Server host key: ssh-ed25519 SHA256:cik/b6HtxGTTFcGlmyNxYpPkiYnUbcaaR+fnN+8Oi98\r\ndebug1: found 2 secure fingerprints in DNS\r\ndebug1: verify_host_key_dns: matched SSHFP type 4 fptype 1\r\ndebug1: verify_host_key_dns: matched SSHFP type 4 fptype 2\r\ndebug1: matching host key fingerprint found in DNS\r\ndebug1: ssh_packet_send2_wrapped: resetting send seqnr 3\r\ndebug1: rekey out after 134217728 blocks\r\ndebug1: SSH2_MSG_NEWKEYS sent\r\ndebug1: Sending SSH2_MSG_EXT_INFO\r\ndebug1: expecting SSH2_MSG_NEWKEYS\r\ndebug1: ssh_packet_read_poll2: resetting read seqnr 3\r\ndebug1: SSH2_MSG_NEWKEYS received\r\ndebug1: rekey in after 134217728 blocks\r\ndebug1: SSH2_MSG_EXT_INFO received\r\ndebug1: kex_ext_info_client_parse: server-sig-algs=<ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256>\r\ndebug1: kex_ext_info_check_ver: publickey-hostbound@openssh.com=<0>\r\ndebug1: kex_ext_info_check_ver: ping@openssh.com=<0>\r\ndebug1: SSH2_MSG_SERVICE_ACCEPT received\r\ndebug1: SSH2_MSG_EXT_INFO received\r\ndebug1: kex_ext_info_client_parse: server-sig-algs=<ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256>\r\ndebug1: Authentications that can continue: publickey,password\r\ndebug1: Next authentication method: publickey\r\ndebug1: Will attempt key: /root/.ssh/id_rsa \r\ndebug1: Will attempt key: /root/.ssh/id_ecdsa \r\ndebug1: Will attempt key: /root/.ssh/id_ecdsa_sk \r\ndebug1: Will attempt key: /root/.ssh/id_ed25519 \r\ndebug1: Will attempt key: /root/.ssh/id_ed25519_sk \r\ndebug1: Will attempt key: /root/.ssh/id_xmss \r\ndebug1: Trying private key: /root/.ssh/id_rsa\r\ndebug1: Trying private key: /root/.ssh/id_ecdsa\r\ndebug1: Trying private key: /root/.ssh/id_ecdsa_sk\r\ndebug1: Trying private key: /root/.ssh/id_ed25519\r\ndebug1: Trying private key: /root/.ssh/id_ed25519_sk\r\ndebug1: Trying private key: /root/.ssh/id_xmss\r\ndebug1: No more authentication methods to try.\r\nroot@www.srv.tp: Permission denied (publickey,password).\r\n",
+    255
+   ]
+  },
+  "ns1 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"example.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.example.tp\";\n};\n",
+    0
+   ],
+   "grep -l '^DSPublish:' /var/cache/bind/Kexample.tp.+*.state /var/lib/bind/Kexample.tp.+*.state 2>/dev/null; true": [
+    "",
+    0
+   ],
+   "ls -l /var/lib/bind /var/cache/bind": [
+    "/var/cache/bind:\ntotal 0\n\n/var/lib/bind:\ntotal 4\n-rw-r--r-- 1 bind bind 258 Dec 19 16:13 db.example.tp\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone example.tp/IN: loaded serial 2026121901\n",
+    0
+   ],
+   "rndc dnssec -status example.tp 2>&1": [
+    "Zone does not have dnssec-policy\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns6 1": {
+   "rndc dnssec -status roll.tp 2>&1": [
+    "dnssec-policy: fast\ncurrent time:  Sat Dec 19 16:13:16 2026\n\nkey: 20946 (ECDSAP256SHA256), CSK\n  published:      yes - since Sat Dec 19 16:13:00 2026\n  key signing:    yes - since Sat Dec 19 16:13:00 2026\n  zone signing:   yes - since Sat Dec 19 16:13:00 2026\n\n  No rollover scheduled\n  - goal:           omnipresent\n  - dnskey:         omnipresent\n  - ds:             omnipresent\n  - zone rrsig:     omnipresent\n  - key rrsig:      omnipresent\n\n",
+    0
+   ]
+  },
+  "oldres 1": {
+   "cat /etc/unbound/root-anchor.key 2>&1": [
+    ". 3600 IN DNSKEY 257 3 13 Yq9rhMJ/c/ahOsmr9eOFuJV0rcbyQbZ42uHgkZXaVXVnJXLOAxPJwv5SGw0LqrG/VWkHPkdKT3vV1/aqSwRaTA==\n",
+    0
+   ],
+   "cat /etc/unbound/unbound.conf.d/*.conf 2>&1": [
+    "server:\n    interface: 0.0.0.0\n    access-control: 127.0.0.0/8 allow\n    access-control: 172.29.170.0/24 allow\n    access-control: 172.28.99.0/24 allow\n    root-hints: \"/etc/unbound/root.hints\"\n    trust-anchor-file: \"/etc/unbound/root-anchor.key\"\n    val-log-level: 2\nremote-control:\n  control-enable: yes\n  # by default the control interface is 127.0.0.1 and ::1 and port 8953\n  # it is possible to use a unix socket too\n  control-interface: /run/unbound.ctl\n# settings kept from the old branch office\nserver:\n    cache-max-ttl: 86400\n    domain-insecure: \"tp\"\n",
+    0
+   ],
+   "systemctl is-active unbound": [
+    "active\n",
+    0
+   ],
+   "unbound-checkconf 2>&1": [
+    "unbound-checkconf: no errors in /etc/unbound/unbound.conf\n",
+    0
+   ]
+  },
+  "resolver 1": {
+   "cat /etc/unbound/unbound.conf.d/resolver.conf 2>&1": [
+    "server:\n    interface: 0.0.0.0\n    access-control: 127.0.0.0/8 allow\n    access-control: 172.29.170.0/24 allow\n    root-hints: \"/etc/unbound/root.hints\"\n",
+    0
+   ],
+   "ls -l /etc/unbound /etc/unbound/unbound.conf.d": [
+    "/etc/unbound:\ntotal 8\n-rw-r--r-- 1 root root  61 Dec 19 16:13 root.hints\n-rw-r--r-- 1 root root 341 Oct  4  2024 unbound.conf\ndrwxr-xr-x 1 root root  90 Dec 19 16:13 unbound.conf.d\n\n/etc/unbound/unbound.conf.d:\ntotal 8\n-rw-r--r-- 1 root root 192 Jul 23 09:44 remote-control.conf\n-rw-r--r-- 1 root root 153 Dec 19 16:13 resolver.conf\n",
+    0
+   ],
+   "systemctl is-active unbound": [
+    "active\n",
+    0
+   ],
+   "unbound-checkconf 2>&1": [
+    "unbound-checkconf: no errors in /etc/unbound/unbound.conf\n",
+    0
+   ]
+  },
+  "resolver 2": {
+   "journalctl -u unbound --no-pager -n 500 2>&1 | grep -i 'validation failure' | tail -n 20": [
+    "",
+    0
+   ]
+  },
+  "web 1": {
+   "cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null": [
+    "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBF+2/Y6ZVfaNbaxS7GwB3vO/x1GRvWHfRtSVuA+7kym384uAYhqiFrm/cBcCwq495nnButi/L6Zd2Oox3zj7yjs= root@web\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINJfTb91TV3UN0pvfnjyM+tenSMcjEeV9kwqZGrZqjs0 root@web\nssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCoLCbb/3SWchGTWsKmcQWExi7AwA4y155FkVcB/VSDKDQUGEtv/3jWlckUcGVuSkWmenjqUfp2zghvsBceeluOcjpO0MDO+bVBkXUDQ8/NzqgGMV/X+DxOFJZ/ygd1G2jSainSmA2snLx7NhILPsEWHPJd8zvpOvHBWK0KXtPtdiv1+EIf6RNgA0ZsauxLMLQO+WY0UkOxFSmGJiTfypVoCrBP4bKQfnLz6+LsxKiberBBozAiFtwqM9RGrSElFozNeCIRDUcj+UCOOYjgI8z17IvaPYirKTpBlor5hRIH/7bNmVsE8GRV8PUTM9c+Z4A8LSFQSwPmMh/STbhFZIYh18J/E8Nmb+k9LxfG5FWj6inG7ECgi1HqrRbkdoSZ+N9pQULDHXvn96OCiuXMJijzw6w6mBS/Scgz63dvHxMP/MT1/r5uBwxvZMltAAtUaAhUj5wffTwyxI/mMKhw1Ni8B3LQMkvp6W8uTbIWEuMPCU+Xv7PQIWWhVLJHUtycMlU= root@web\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      128          0.0.0.0:22        0.0.0.0:*    users:((\"sshd\",pid=30,fd=6))\nLISTEN 0      511          0.0.0.0:80        0.0.0.0:*    users:((\"nginx\",pid=39,fd=7))\nLISTEN 0      511          0.0.0.0:443       0.0.0.0:*    users:((\"nginx\",pid=39,fd=6))\nLISTEN 0      128             [::]:22           [::]:*    users:((\"sshd\",pid=30,fd=7))\nLISTEN 0      511             [::]:80           [::]:*    users:((\"nginx\",pid=39,fd=8))\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  16.0,
+  0.0
+ ]
+}

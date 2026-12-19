@@ -1,0 +1,56 @@
+Connecting to 172.18.226.187
+depth=0 CN=dns.example.tp
+verify return:1
+CONNECTED(00000003)
+---
+Certificate chain
+ 0 s:CN=dns.example.tp
+   i:CN=ca.tp
+   a:PKEY: RSA, 2048 (bit); sigalg: sha256WithRSAEncryption
+   v:NotBefore: Dec 19 14:59:59 2026 GMT; NotAfter: Dec 19 14:59:59 2027 GMT
+---
+Server certificate
+-----BEGIN CERTIFICATE-----
+MIIDLzCCAhegAwIBAgIUDrKqF9MzFHfLi3MmjO5WnvuPVUcwDQYJKoZIhvcNAQEL
+BQAwEDEOMAwGA1UEAwwFY2EudHAwHhcNMjYxMjE5MTQ1OTU5WhcNMjcxMjE5MTQ1
+OTU5WjAZMRcwFQYDVQQDDA5kbnMuZXhhbXBsZS50cDCCASIwDQYJKoZIhvcNAQEB
+BQADggEPADCCAQoCggEBAJtou1QHUpkhOUR9JQNct3ip8F1Y+BpwZ84GsflqdkXS
+1VFPl88j1ynmXr2k9nOc2wpiJp05Y4YFhu2735rz09MqCI87QRj0gt7Y4HxWPpxz
+/v0W3upH8e0z+c2yxgKNLhjRelieFc5rti/J17ASshuAsi9KMs5t32BwQRc2Lz5F
+uBH6vHx0zbDariag/C1a/6xlTkcTIJeQwLKWn+/GvEOX0TVR9g6OoNB8m64OUHGH
+2RYUKqWgNP1CN97UC/EfUp1jUJLq3NhqXEp5Tyh3MZAltBKKxTjPMT7IDkMWtACs
+WriBV4YzpQIJowmPTz2aBgw6bTNqiKFzddJt8csKResCAwEAAaN4MHYwHwYDVR0R
+BBgwFoIOZG5zLmV4YW1wbGUudHCHBKwS4rswEwYDVR0lBAwwCgYIKwYBBQUHAwEw
+HQYDVR0OBBYEFMtJhONDydZw7NhQdWCoPF0vzjYYMB8GA1UdIwQYMBaAFPSH6wWU
+GgFvYJzlhMoNDAPCpHO2MA0GCSqGSIb3DQEBCwUAA4IBAQCCATr39sYqrmvI4TxK
+7f+VncEcaUs3jKmmtAVa5aIs4GxLz3ZASBKTPj+/K1gF+Xp9il28vUBl3S6ybiwa
+hGHOFCiUTExhs811z7sVqLCNODnhZYZGAPGH9lpDFkwQ8gbS+6WDfuYIDJuoX+u7
+8ilEZhd2jGsV+DB/BA6uzc+LwUnFukZa43uYIFZTFpBOIcoRFMXGvqsm1lYKBEEB
+9pgQUrLq47pRYmmsUz/b1mLlWq3+Y2miNYfnR85BouMZ2V+cX7daZYlSM+InfqcH
+kMhPttm3ToGbCDr0NI0poe/t8SE1L3tMKb7+xWmeV07ME7JV2Px8xMI/YWaJJuAL
+g6XY
+-----END CERTIFICATE-----
+subject=CN=dns.example.tp
+issuer=CN=ca.tp
+---
+No client certificate CA names sent
+Peer signing digest: SHA256
+Peer signature type: rsa_pss_rsae_sha256
+Negotiated TLS1.3 group: X25519MLKEM768
+---
+SSL handshake has read 2463 bytes and written 1636 bytes
+Verification: OK
+Verified peername: dns.example.tp
+DANE TLSA 3 1 1 ...f5273b34f494aed9a768466e matched the EE certificate at depth 0
+---
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Server public key is 2048 bit
+This TLS version forbids renegotiation.
+Compression: NONE
+Expansion: NONE
+No ALPN negotiated
+Early data was not sent
+Verify return code: 0 (ok)
+---
+DONE

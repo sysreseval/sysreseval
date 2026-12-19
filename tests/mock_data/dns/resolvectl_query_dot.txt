@@ -1,0 +1,5 @@
+www.partner.tp: 198.51.100.169                              -- link: eth0
+
+-- Information acquired via protocol DNS in 307us.
+-- Data is authenticated: no; Data was acquired via local or encrypted transport: yes
+-- Data from: cache

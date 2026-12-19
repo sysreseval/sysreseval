@@ -1,0 +1,6 @@
+
+; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> -y hmac-sha256:xfr:+c7f6trGaaa7orc+ump/ixEqSvJ6HTUE4zCLHae9/gY= @10.108.83.153 xot.tp AXFR
+; (1 server found)
+;; global options: +cmd
+xfr.			0	ANY	TSIG	hmac-sha256. 1797694429 300 32 N0V00p3HgeYl1cw7gOu6OzppvW9O2N6w+e6+ZSwFxBk= 17559 NOERROR 0 
+; Transfer failed.

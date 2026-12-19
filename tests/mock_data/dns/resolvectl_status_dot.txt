@@ -1,0 +1,11 @@
+Global
+         Protocols: +LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported
+  resolv.conf mode: foreign
+Current DNS Server: 172.18.226.187#dns.example.tp
+       DNS Servers: 172.18.226.187#dns.example.tp
+        DNS Domain: ~.
+
+Link 2 (eth0)
+    Current Scopes: LLMNR/IPv4
+         Protocols: -DefaultRoute +LLMNR -mDNS +DNSOverTLS DNSSEC=no/unsupported
+     Default Route: no

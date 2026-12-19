@@ -1,0 +1,420 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"serial\": 2026121901, \"probe_token\": \"2b63f0496b772a81\", \"registry_secret\": \"oiSC6btsGbnNfjEm1wjLfJV8Jbn+tuqOmpvfGvLl8Ac=\", \"transfer_secret\": \"Mu+xZu+sZUxOXjK2oBpnYZmXYeyyvRGIgq1ukkWHLJM=\", \"ddns_secret\": \"FluCK7vVGZsbwbivF6SeZ1DTpg+gqUky0W7w5TiZ2mg=\", \"oldsite_secret\": \"xGmSlI5uSbCBtdiW9k0HwjDxqzEuuhySFjp24Os6XNU=\", \"admin_secret\": \"VBE6aOBKZDH7akt/E+4N1lfP1piENIkDsNFV/KwEZC0=\", \"partner_www\": \"198.51.100.139\", \"partner_mail\": \"198.51.100.52\", \"negative_ttl\": 720, \"blocked_label\": \"beacon42\", \"blocked_ip\": \"198.51.100.153\", \"file_label\": \"backup\", \"internal_word\": \"office\", \"internal_label\": \"tickets\", \"www_ip\": \"203.0.113.70\", \"mail_ip\": \"203.0.113.90\", \"txt_code\": \"b98008f5b2b2\", \"alias_label\": \"blog\", \"srv_service\": \"_submission._tcp\", \"srv_port\": 587, \"shop_www\": \"203.0.113.129\", \"hand_label\": \"promo16\", \"hand_ip\": \"203.0.113.87\", \"host_label\": \"label84\", \"host_ip\": \"203.0.113.123\", \"portal_www_ext\": \"203.0.113.247\", \"intra_only_label\": \"intranet\", \"oldsite_www\": \"203.0.113.205\", \"oldsite_mail\": \"203.0.113.212\", \"faults\": [\"ns_no_address\", \"listen_local\", \"missing_dot\"], \"child_label\": \"eng\", \"child_www\": \"203.0.113.246\", \"branch_www\": \"203.0.113.74\", \"ips\": {\"m1\": \"172.18.118.96/24\", \"resolver\": \"172.18.118.170/24\", \"ns1\": \"172.18.118.103/24\", \"intra\": \"172.18.118.54/24\", \"ns3\": \"172.18.118.104/24\", \"split\": \"172.18.118.21/24\", \"h1\": \"172.18.118.224/24\", \"r1_net1\": \"172.18.118.97/24\", \"r1_net2\": \"10.227.141.191/24\", \"root\": \"10.227.141.146/24\", \"tld\": \"10.227.141.225/24\", \"ns4\": \"10.227.141.40/24\", \"legacy\": \"10.227.141.108/24\", \"ns6\": \"10.227.141.230/24\", \"ns7\": \"10.227.141.204/24\", \"m2\": \"10.227.141.102/24\", \"h2\": \"10.227.141.117/24\", \"partner_host\": \"192.168.237.172/24\", \"internal_host\": \"172.18.118.198/24\", \"portal_www_int\": \"172.18.118.68/24\", \"portal_only\": \"172.18.118.169/24\"}, \"nets\": {\"net1\": \"172.18.118.0/24\", \"net2\": \"10.227.141.0/24\", \"partner\": \"192.168.237.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-dns2/lab/sre/_DRAFT_misc/dns2.py\"}}",
+ "outputs": {
+  "h1 1": {
+   "dig +time=1 +tries=1 @172.18.118.103 118.18.172.in-addr.arpa SOA 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 118.18.172.in-addr.arpa SOA\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.103 _submission._tcp.example.tp SRV 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 _submission._tcp.example.tp SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.103 blog.example.tp CNAME 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 blog.example.tp CNAME\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.103 example.tp MX 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 example.tp MX\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.103 example.tp NS 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 example.tp NS\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.103 example.tp SOA 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 example.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.103 example.tp TXT 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 example.tp TXT\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.103 mail.example.tp A 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 mail.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.103 www.example.tp A 2>&1": [
+    ";; communications error to 172.18.118.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.103 www.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.21 intranet.portal.tp A 2>&1": [
+    ";; communications error to 172.18.118.21#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.21 intranet.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.21 www.portal.tp A 2>&1": [
+    ";; communications error to 172.18.118.21#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.21 www.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 +noall +answer @172.18.118.170 mail.partner.tp A 2>&1; sleep 1; dig +time=3 +tries=1 +noall +answer @172.18.118.170 mail.partner.tp A 2>&1": [
+    ";; communications error to 172.18.118.170#53: connection refused\n;; no servers could be reached\n;; communications error to 172.18.118.170#53: connection refused\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 -x 172.18.118.103 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 -x 172.18.118.103\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 35683\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;103.118.18.172.in-addr.arpa.\tIN\tPTR\n\n;; Query time: 7 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:48:03 UTC 2026\n;; MSG SIZE  rcvd: 56\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 -x 172.18.118.170 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 -x 172.18.118.170\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 22019\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;170.118.18.172.in-addr.arpa.\tIN\tPTR\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:48:03 UTC 2026\n;; MSG SIZE  rcvd: 56\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 -x 172.18.118.96 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 -x 172.18.118.96\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 18451\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;96.118.18.172.in-addr.arpa.\tIN\tPTR\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:48:03 UTC 2026\n;; MSG SIZE  rcvd: 55\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.portal.tp A 2>&1": [
+    ";; communications error to 127.0.0.1#53: timed out\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @172.18.118.170 -x 192.168.237.172 2>&1": [
+    ";; communications error to 172.18.118.170#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.18.118.170 -x 192.168.237.172\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @172.18.118.170 beacon42.partner.tp A 2>&1": [
+    ";; communications error to 172.18.118.170#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.18.118.170 beacon42.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @172.18.118.170 nx-2b63f0.partner.tp A 2>&1": [
+    ";; communications error to 172.18.118.170#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.18.118.170 nx-2b63f0.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @172.18.118.170 tickets.office.internal A 2>&1": [
+    ";; communications error to 172.18.118.170#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.18.118.170 tickets.office.internal A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @172.18.118.170 www.partner.tp A 2>&1": [
+    ";; communications error to 172.18.118.170#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.18.118.170 www.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ]
+  },
+  "h2 1": {
+   "dig +time=1 +tries=1 +norecurse @10.227.141.225 beacon42.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @10.227.141.225 beacon42.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 17163\n;; flags: qr aa; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 2\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 522e993c8d15e89d010000006b26a732577a06f11a5322d3 (good)\n;; QUESTION SECTION:\n;beacon42.partner.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\nbeacon42.partner.tp.\t3600\tIN\tA\t198.51.100.153\n\n;; AUTHORITY SECTION:\npartner.tp.\t\t3600\tIN\tNS\tns.partner.tp.\n\n;; ADDITIONAL SECTION:\nns.partner.tp.\t\t3600\tIN\tA\t10.227.141.225\n\n;; Query time: 0 msec\n;; SERVER: 10.227.141.225#53(10.227.141.225) (UDP)\n;; WHEN: Sat Dec 19 15:48:02 UTC 2026\n;; MSG SIZE  rcvd: 125\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @10.227.141.225 example.tp NS 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @10.227.141.225 example.tp NS\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 14229\n;; flags: qr aa; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: c5bca1602f498b56010000006b26a7323bc1a5f045d0f381 (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tNS\n\n;; AUTHORITY SECTION:\ntp.\t\t\t300\tIN\tSOA\tns.nic.tp. hostmaster.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 10.227.141.225#53(10.227.141.225) (UDP)\n;; WHEN: Sat Dec 19 15:48:02 UTC 2026\n;; MSG SIZE  rcvd: 121\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @10.227.141.225 oldsite.tp NS 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @10.227.141.225 oldsite.tp NS\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 64514\n;; flags: qr; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 2\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: d6fdd4b929f92af8010000006b26a73f18c076d975d72882 (good)\n;; QUESTION SECTION:\n;oldsite.tp.\t\t\tIN\tNS\n\n;; AUTHORITY SECTION:\noldsite.tp.\t\t300\tIN\tNS\tns.oldsite.tp.\n\n;; ADDITIONAL SECTION:\nns.oldsite.tp.\t\t300\tIN\tA\t10.227.141.108\n\n;; Query time: 3 msec\n;; SERVER: 10.227.141.225#53(10.227.141.225) (UDP)\n;; WHEN: Sat Dec 19 15:48:15 UTC 2026\n;; MSG SIZE  rcvd: 100\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @10.227.141.230 www.eng.branch.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @10.227.141.230 www.eng.branch.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 14438\n;; flags: qr; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 2\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 74cbabbdb5e74837010000006b26a73f40d71719c8113d50 (good)\n;; QUESTION SECTION:\n;www.eng.branch.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\neng.branch.tp.\t\t3600\tIN\tNS\tns.eng.branch.tp.\n\n;; ADDITIONAL SECTION:\nns.eng.branch.tp.\t3600\tIN\tA\t10.227.141.204\n\n;; Query time: 0 msec\n;; SERVER: 10.227.141.230#53(10.227.141.230) (UDP)\n;; WHEN: Sat Dec 19 15:48:15 UTC 2026\n;; MSG SIZE  rcvd: 107\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @10.227.141.108 oldsite.tp SOA 2>&1": [
+    ";; communications error to 10.227.141.108#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @10.227.141.108 oldsite.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @10.227.141.204 eng.branch.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @10.227.141.204 eng.branch.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 3552\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 4acf81d622d81b68010000006b26a73f457d67093dce4ee1 (good)\n;; QUESTION SECTION:\n;eng.branch.tp.\t\t\tIN\tSOA\n\n;; ANSWER SECTION:\neng.branch.tp.\t\t3600\tIN\tSOA\tns.eng.branch.tp. hostmaster.eng.branch.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 10.227.141.204#53(10.227.141.204) (UDP)\n;; WHEN: Sat Dec 19 15:48:15 UTC 2026\n;; MSG SIZE  rcvd: 120\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @10.227.141.40 label84.shop.tp A 2>&1": [
+    ";; communications error to 10.227.141.40#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @10.227.141.40 label84.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @10.227.141.40 promo16.shop.tp A 2>&1": [
+    ";; communications error to 10.227.141.40#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @10.227.141.40 promo16.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.104 label84.shop.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.104 label84.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 10841\n;; flags: qr aa rd; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: df5a5d6fb6066202010000006b26a732b44a919938b6859c (good)\n;; QUESTION SECTION:\n;label84.shop.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\nshop.tp.\t\t300\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.18.118.104#53(172.18.118.104) (UDP)\n;; WHEN: Sat Dec 19 15:48:02 UTC 2026\n;; MSG SIZE  rcvd: 123\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.18.118.104 promo16.shop.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.104 promo16.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 8047\n;; flags: qr aa rd; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: c642436630b5d0fb010000006b26a7328f9e245692da1beb (good)\n;; QUESTION SECTION:\n;promo16.shop.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\nshop.tp.\t\t300\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.18.118.104#53(172.18.118.104) (UDP)\n;; WHEN: Sat Dec 19 15:48:02 UTC 2026\n;; MSG SIZE  rcvd: 123\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.18.118.21 intranet.portal.tp A 2>&1": [
+    ";; communications error to 172.18.118.21#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.21 intranet.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.21 www.portal.tp A 2>&1": [
+    ";; communications error to 172.18.118.21#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.21 www.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 -y hmac-sha256:transfer-shop-tp:Mu+xZu+sZUxOXjK2oBpnYZmXYeyyvRGIgq1ukkWHLJM= @172.18.118.104 shop.tp AXFR 2>&1": [
+    ";; Couldn't verify signature: tsig indicates error\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 -y hmac-sha256:transfer-shop-tp:Mu+xZu+sZUxOXjK2oBpnYZmXYeyyvRGIgq1ukkWHLJM= @172.18.118.104 shop.tp AXFR\n; (1 server found)\n;; global options: +cmd\ntransfer-shop-tp.\t0\tANY\tTSIG\thmac-sha256. 1797695282 300 0 56924 BADKEY 0 \n; Transfer failed.\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 mail.oldsite.tp A 2>&1": [
+    ";; communications error to 127.0.0.1#53: timed out\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 mail.oldsite.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 oldsite.tp MX 2>&1": [
+    ";; communications error to 127.0.0.1#53: timed out\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 oldsite.tp MX\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.eng.branch.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.eng.branch.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 55634\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.eng.branch.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.eng.branch.tp.\t3600\tIN\tA\t203.0.113.246\n\n;; Query time: 3 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:48:15 UTC 2026\n;; MSG SIZE  rcvd: 62\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.example.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 17073\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.example.tp.\t\t\tIN\tA\n\n;; AUTHORITY SECTION:\ntp.\t\t\t60\tIN\tSOA\tns.nic.tp. hostmaster.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 3 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:48:02 UTC 2026\n;; MSG SIZE  rcvd: 97\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.oldsite.tp A 2>&1": [
+    ";; communications error to 127.0.0.1#53: timed out\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.oldsite.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.portal.tp A 2>&1": [
+    ";; communications error to 127.0.0.1#53: timed out\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @172.18.118.104 shop.tp AXFR 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.18.118.104 shop.tp AXFR\n; (1 server found)\n;; global options: +cmd\n; Transfer failed.\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.18.118.170 www.partner.tp A 2>&1": [
+    ";; communications error to 172.18.118.170#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.18.118.170 www.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ],
+   "printf '%s\\n' 'server 172.18.118.104' 'zone shop.tp.' 'update add intruder-2b63f0.shop.tp. 60 TXT \"x\"' send | nsupdate -t 5 2>&1": [
+    "update failed: REFUSED\n",
+    2
+   ],
+   "printf '%s\\n' 'server 172.18.118.104' 'zone shop.tp.' 'update delete probe.shop.tp. TXT' 'update add probe.shop.tp. 60 TXT \"2b63f0496b772a81\"' send | nsupdate -t 5 -y hmac-sha256:ddns-shop-tp:FluCK7vVGZsbwbivF6SeZ1DTpg+gqUky0W7w5TiZ2mg= 2>&1": [
+    "; TSIG error with server: tsig indicates error\nupdate failed: NOTAUTH(BADKEY)\n",
+    2
+   ]
+  },
+  "h2 2": {
+   "dig +time=1 +tries=1 @10.227.141.40 probe.shop.tp TXT 2>&1": [
+    ";; communications error to 10.227.141.40#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @10.227.141.40 probe.shop.tp TXT\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @10.227.141.40 shop.tp SOA 2>&1": [
+    ";; communications error to 10.227.141.40#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @10.227.141.40 shop.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @172.18.118.104 probe.shop.tp TXT 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.104 probe.shop.tp TXT\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 1660\n;; flags: qr aa rd; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 6b92a79eb261467c010000006b26a741fafa353200da6dec (good)\n;; QUESTION SECTION:\n;probe.shop.tp.\t\t\tIN\tTXT\n\n;; AUTHORITY SECTION:\nshop.tp.\t\t300\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 3 msec\n;; SERVER: 172.18.118.104#53(172.18.118.104) (UDP)\n;; WHEN: Sat Dec 19 15:48:17 UTC 2026\n;; MSG SIZE  rcvd: 121\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.18.118.104 shop.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.18.118.104 shop.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 23704\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 439f736cf610f189010000006b26a7413a50a8cd1bde579b (good)\n;; QUESTION SECTION:\n;shop.tp.\t\t\tIN\tSOA\n\n;; ANSWER SECTION:\nshop.tp.\t\t3600\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.18.118.104#53(172.18.118.104) (UDP)\n;; WHEN: Sat Dec 19 15:48:17 UTC 2026\n;; MSG SIZE  rcvd: 115\n\n",
+    0
+   ],
+   "sleep 2; echo waited": [
+    "waited\n",
+    0
+   ]
+  },
+  "h2 3": {
+   "printf '%s\\n' 'server 172.18.118.104' 'zone shop.tp.' 'update delete probe.shop.tp. TXT' send | nsupdate -t 5 -y hmac-sha256:ddns-shop-tp:FluCK7vVGZsbwbivF6SeZ1DTpg+gqUky0W7w5TiZ2mg= 2>&1": [
+    "; TSIG error with server: tsig indicates error\nupdate failed: NOTAUTH(BADKEY)\n",
+    2
+   ]
+  },
+  "legacy 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"oldsite.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.oldsite.tp\";\n};\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @127.0.0.1 oldsite.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @127.0.0.1 oldsite.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 19833\n;; flags: qr rd; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: ce4d746b5ae62af9010000006b26a73233c484aabf72e3a0 (good)\n;; QUESTION SECTION:\n;oldsite.tp.\t\t\tIN\tSOA\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:48:02 UTC 2026\n;; MSG SIZE  rcvd: 67\n\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 4\n-rw-r--r-- 1 bind bind 256 Dec 19 15:47 db.oldsite.tp\n",
+    0
+   ],
+   "ls -l /var/lib/bind/db.oldsite.tp; ss -ulnp | grep ':53 '": [
+    "-rw-r--r-- 1 bind bind 256 Dec 19 15:47 /var/lib/bind/db.oldsite.tp\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=65))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=77))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=76))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=75))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=74))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=73))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=72))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=71))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=70))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=69))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=68))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=67))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=66))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=215,fd=64))\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone oldsite.tp/IN: NS 'ns2.oldsite.tp' has no address records (A or AAAA)\nzone oldsite.tp/IN: not loaded due to errors.\n_default/oldsite.tp/IN: bad zone\n",
+    0
+   ],
+   "named-checkzone oldsite.tp /var/lib/bind/db.oldsite.tp 2>&1": [
+    "zone oldsite.tp/IN: NS 'ns2.oldsite.tp' has no address records (A or AAAA)\nzone oldsite.tp/IN: not loaded due to errors.\n",
+    1
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns1 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "// zones of this server\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 0\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "",
+    0
+   ],
+   "ss -tlnp": [
+    "State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "inactive\n",
+    3
+   ]
+  },
+  "ns3 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"shop.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.shop.tp\";\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 4\n-rw-r--r-- 1 bind bind 240 Dec 19 15:47 db.shop.tp\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone shop.tp/IN: loaded serial 2026121901\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns4 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "// zones of this server\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 0\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "",
+    0
+   ],
+   "ss -tlnp": [
+    "State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "inactive\n",
+    3
+   ]
+  },
+  "ns4 2": {
+   "journalctl -u named --no-pager -n 300 2>&1": [
+    "-- No entries --\n",
+    0
+   ]
+  },
+  "ns6 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"branch.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.branch.tp\";\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 4\n-rw-r--r-- 1 bind bind 231 Dec 19 15:48 db.branch.tp\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone branch.tp/IN: loaded serial 2026121902\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns7 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"eng.branch.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.eng.branch.tp\";\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 4\n-rw-r--r-- 1 bind bind 193 Dec 19 15:48 db.eng.branch.tp\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone eng.branch.tp/IN: loaded serial 2026121901\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "resolver 1": {
+   "cat /etc/unbound/unbound.conf.d/resolver.conf 2>&1": [
+    "cat: /etc/unbound/unbound.conf.d/resolver.conf: No such file or directory\n",
+    1
+   ],
+   "ls -l /etc/unbound /etc/unbound/unbound.conf.d": [
+    "/etc/unbound:\ntotal 4\n-rw-r--r-- 1 root root 341 Oct  4  2024 unbound.conf\ndrwxr-xr-x 1 root root  64 Dec 19 15:47 unbound.conf.d\n\n/etc/unbound/unbound.conf.d:\ntotal 4\n-rw-r--r-- 1 root root 192 Jul 23 09:44 remote-control.conf\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\n",
+    0
+   ],
+   "systemctl is-active unbound": [
+    "inactive\n",
+    3
+   ],
+   "unbound-checkconf 2>&1": [
+    "unbound-checkconf: no errors in /etc/unbound/unbound.conf\n",
+    0
+   ],
+   "unbound-control list_local_zones 2>&1 | grep -v ' static$' | head -n 20": [
+    "[1797695282] unbound-control[219:0] error: connect: No such file or directory for /run/unbound.ctl\n",
+    0
+   ],
+   "unbound-control list_stubs 2>&1": [
+    "[1797695282] unbound-control[217:0] error: connect: No such file or directory for /run/unbound.ctl\n",
+    1
+   ]
+  },
+  "resolver 2": {
+   "journalctl -u unbound --no-pager -n 300 2>&1": [
+    "-- No entries --\n",
+    0
+   ]
+  },
+  "split 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "// zones of this server\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 0\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "",
+    0
+   ],
+   "ss -tlnp": [
+    "State Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "inactive\n",
+    3
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  6.0
+ ]
+}

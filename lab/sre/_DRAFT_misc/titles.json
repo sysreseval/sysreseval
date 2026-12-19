@@ -9,7 +9,9 @@
     "bgp-scaling.py": 115,
     "bgp-security.py": 116,
     "cicd.py": 236,
-    "dns2.py": 65,
+    "dns2.py": 137,
+    "dns3.py": 91,
+    "dns4.py": 113,
     "docker-compose.py": 177,
     "docker.py": 147,
     "dos.py": 9,
@@ -135,6 +137,14 @@
       "fr"
     ],
     "dns2.py": [
+      "fr",
+      "en"
+    ],
+    "dns3.py": [
+      "fr",
+      "en"
+    ],
+    "dns4.py": [
       "fr",
       "en"
     ],
@@ -639,8 +649,16 @@
     "fr": "Services réseau"
   },
   "dns2.py": {
-    "en": "DNS 2: private root, resolver, delegation, secondaries, DNSSEC, DoT/DoH, views and faults",
-    "fr": "DNS 2 : racine privée, résolveur, délégation, secondaires, DNSSEC, DoT/DoH, vues et pannes"
+    "en": "DNS 2: private root, resolver, zones, delegation, secondaries, dynamic updates, views and troubleshooting",
+    "fr": "DNS 2 : racine privée, résolveur, zones, délégation, secondaires, mises à jour dynamiques, vues et dépannage"
+  },
+  "dns3.py": {
+    "en": "DNS 3: DNSSEC — validation, signing, NSEC3, DANE and SSHFP",
+    "fr": "DNS 3 : DNSSEC — validation, signature, NSEC3, DANE et SSHFP"
+  },
+  "dns4.py": {
+    "en": "DNS 4: encrypted DNS — DoT, DoH, stubby, systemd-resolved and XoT",
+    "fr": "DNS 4 : DNS chiffré — DoT, DoH, stubby, systemd-resolved et XoT"
   },
   "ntp.py": {
     "en": "NTP and chrony: time synchronisation",

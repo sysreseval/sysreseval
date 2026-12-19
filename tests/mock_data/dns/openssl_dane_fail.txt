@@ -1,0 +1,29 @@
+Connecting to 172.18.226.187
+depth=0 CN=dns.example.tp
+verify error:num=65:no matching DANE TLSA records
+40A708C2D07F0000:error:0A000086:SSL routines:tls_post_process_server_certificate:certificate verify failed:../ssl/statem/statem_clnt.c:2124:
+CONNECTED(00000003)
+---
+Certificate chain
+ 0 s:CN=dns.example.tp
+   i:CN=ca.tp
+   a:PKEY: RSA, 2048 (bit); sigalg: sha256WithRSAEncryption
+   v:NotBefore: Dec 19 14:59:59 2026 GMT; NotAfter: Dec 19 14:59:59 2027 GMT
+---
+no peer certificate available
+---
+No client certificate CA names sent
+Negotiated TLS1.3 group: X25519MLKEM768
+---
+SSL handshake has read 2103 bytes and written 1563 bytes
+Verification error: no matching DANE TLSA records
+---
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+This TLS version forbids renegotiation.
+Compression: NONE
+Expansion: NONE
+No ALPN negotiated
+Early data was not sent
+Verify return code: 65 (no matching DANE TLSA records)
+---

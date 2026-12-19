@@ -1320,9 +1320,22 @@ from tls import eval_rsa_private_key, set_rsa_private_key, eval_self_signed_cert
 
 ### DNS helpers (from `/opt/sre/lib/dns.py`)
 
-Used by `lab/sre/_DRAFT_misc/dns2.py` (private root, resolver, delegation, TSIG transfers,
-dynamic updates, DNSSEC, DoT/DoH, views, RPZ). Pure functions first, then `(grade, machine, …)`
-wrappers; fixtures in `tests/mock_data/dns/`.
+Used by three labs of `lab/sre/_DRAFT_misc/`: `dns2.py` (private root, resolver, private zones and
+RPZ, delegation, reverse zone, TSIG transfers, dynamic updates, views, troubleshooting,
+sub-delegation), `dns3.py` (DNSSEC: validation, signing, NSEC3 and zone walking, DANE and SSHFP, key
+rollover) and `dns4.py` (encrypted DNS: DoT, DoH, stubby, systemd-resolved, forwarding over TLS, XoT).
+Pure functions first, then `(grade, machine, …)` wrappers; fixtures in `tests/mock_data/dns/`.
+
+- **The lab's own servers.** `render_named_options(listen_on=, extra=)` (an authoritative-only
+  `named.conf.options`), `render_zone_block(name, file=, kind=, primaries=, allow_transfer=,
+  update_policy=, allow_query=, dnssec_policy=, inline_signing=, indent=)`, `render_dnssec_policy(name,
+  nsec3=, timings=)`; `NO_HINT_ZONE` empties Debian's `named.conf.root-hints` (a server primary for
+  `.`, or with views). The hidden probes of the three labs run their own resolver,
+  `render_reference_unbound(listen=, access=, anchor_file=, nodefault=, stubs=)` started by `unbound
+  -c` (no systemd), and register `reference_unbound_cmd()` as their first test at each evaluation (it
+  starts it, or empties its cache): an end-to-end resolution of the grader never goes through a
+  student's resolver, so the parts stay independent. `listening_sockets(ss_out, process)` +
+  `listens_on()` read one `ss -tlnp` (a test that never fails, unlike `pgrep`).
 
 - **Queries.** `dig_query(grade, m, server, "www.example.tp A", step=1, dnssec=True, cd=True,
   norecurse=True, tcp=True, key=(name, secret))` returns a `DigResult`: `status`, `flags`
@@ -1339,6 +1352,29 @@ wrappers; fixtures in `tests/mock_data/dns/`.
   with `dnssec-policy`); `ds_rdata(owner, dnskey_rdata)`, `keytag_of()`, `ds_covers_keys(ds_rdatas,
   dnskey_rdatas, owner)` check a published DS against the keys a server serves;
   `trust_anchor_line()` (unbound) and `render_bind_trust_anchors()` (`delv -a`) write the anchor.
+  `nsec_next()` / `nsec_types()` read an NSEC rdata (zone walking). `new_ecdsa_key(avoid_tags)` draws
+  keys whose tags differ; `rrsig_tags(result, 'DNSKEY')` gives the keys that sign an RRset (after a
+  rollover), `ds_published_tags()` the keys whose `.state` file has `DSPublish:` (`rndc dnssec
+  -checkds published` was run), `unbound_validation_failures(journal, zone)` the `validation failure`
+  lines of unbound for a zone.
+- **DANE and SSHFP.** `sshfp_rdatas(pubkey_line)` gives the SSHFP rdata `ssh-keygen -r` prints for a
+  host key, `tlsa_rdata(cert_pem, 3, 1, 1)` the TLSA of a certificate, `tlsa_owner(host, 443)` its
+  owner name, `normalize_hex_rdata()` the form to compare with what dig prints;
+  `parse_ssh_dns_verify(out)` reads `ssh -v -o VerifyHostKeyDNS=yes` (secure / insecure
+  fingerprints: OpenSSH trusts the AD bit only with `options trust-ad` in `resolv.conf`),
+  `dane_check_cmd(address, port, host)` + `parse_openssl_dane()` check a server with `openssl
+  s_client -dane_tlsa_*` against the TLSA records found in the DNS; `ssh_dns_verify_cmd(host,
+  verify)` is the `ssh -v` to run (the DNS check forced, or the machine's own configuration).
+- **Encrypted transports.** `parse_resolvectl_status()` / `parse_resolvectl_query()`
+  (systemd-resolved: DNSOverTLS, servers `ip#name`, *encrypted transport: yes*),
+  `kdig_axfr_cmd(server, zone, key=, tls=, ca_file=, hostname=)` + `parse_kdig_axfr()` (a zone
+  transfer over TLS, XoT, and its transport), the `port` of a `transfer` event of
+  `parse_named_journal()` (853 for XoT), the `tls` blocks and every `listen-on` of
+  `parse_named_conf()`, `primaries_tls(zone, address)` (the port and `tls` block of a
+  `primaries` entry), `forward_target("IP@853#name")` (an unbound TLS upstream; `parse_unbound_conf()`
+  starts a comment only at a `#` that begins a word, as unbound does, so the `#name` stays). `tls.generate_server_cert_pem(..., ip_addresses=, not_valid_before=,
+  not_valid_after=)` and `tls.generate_intermediate_ca_pem()` build the certificates a lab gives
+  (an expired one, a chain with an intermediate).
 - **Configurations.** `get_named_conf(grade, m)` parses `named-checkconf -p` (keys, options, zones,
   views); `get_unbound_conf(grade, m)` the concatenated `unbound.conf.d/*.conf`
   (`unbound_values(conf, 'server', 'access-control')`, `unbound_clauses(conf, 'rpz')`);

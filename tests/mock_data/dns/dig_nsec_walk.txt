@@ -1,0 +1,5 @@
+partner.tp -> mail.partner.tp. NS SOA MX TXT RRSIG NSEC DNSKEY CDS CDNSKEY TYPE65534
+mail.partner.tp. -> ns.partner.tp. A RRSIG NSEC
+ns.partner.tp. -> pub.partner.tp. A RRSIG NSEC
+pub.partner.tp. -> www.partner.tp. A RRSIG NSEC
+www.partner.tp. -> partner.tp. A RRSIG NSEC

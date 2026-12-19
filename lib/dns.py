@@ -1,4 +1,5 @@
-"""DNS grading helpers of the DNS labs (``lab/sre/dns1.py``, ``lab/sre/_DRAFT_misc/dns2.py``).
+"""DNS grading helpers of the DNS labs (``lab/sre/dns1.py``, ``lab/sre/_DRAFT_misc/dns2.py``,
+``dns3.py`` (DNSSEC) and ``dns4.py`` (encrypted DNS)).
 
 Pure functions first (command builders, output parsers, DNSSEC maths, renderers of zone files
 and configurations), then the ``(grade, machine, ...)`` wrappers that register one command in
@@ -816,6 +817,8 @@ def _zone_dict(name: str, body, view: str | None) -> dict:
             zone['primaries'] = _body_items(sub)
         elif key == 'allow-transfer':
             zone['allow_transfer'] = _body_items(sub)
+            # BIND 9.18+: `allow-transfer port 853 transport tls { key xfr; };` (XoT only)
+            zone['allow_transfer_options'] = rest
         elif key == 'allow-update':
             zone['allow_update'] = _body_items(sub)
         elif key == 'update-policy':
@@ -838,10 +841,12 @@ def parse_named_conf(text: str) -> dict:
     """Structure of a named.conf (raw file or ``named-checkconf -p`` output): ``keys``
     (``{name: {'algorithm', 'secret'}}``), ``options`` (``{statement: value or [items]}``),
     ``zones`` (top level, ``{name: zone}``), ``views`` (``{name: {'match_clients': [...],
-    'zones': {name: zone}, 'statements': {...}}}``), ``dnssec_policies``, ``acls`` and the
+    'zones': {name: zone}, 'statements': {...}}}``), ``dnssec_policies``, ``acls``, ``tls``
+    (``{name: {'cert-file', 'key-file', 'ca-file', 'remote-hostname', ...}}``), ``listen_on`` (every
+    ``listen-on`` statement of ``options``: ``[('port 853 tls xot', ['any'])]``) and the
     ``messages`` printed before the configuration (warnings / errors of named-checkconf)."""
-    conf = {'keys': {}, 'options': {}, 'zones': {}, 'views': {}, 'dnssec_policies': {}, 'acls': {},
-            'messages': [], 'statements': {}}
+    conf = {'keys': {}, 'options': {}, 'zones': {}, 'views': {}, 'dnssec_policies': {}, 'acls': {}, 'tls': {},
+            'listen_on': [], 'messages': [], 'statements': {}}
     lines = []
     for line in (text or '').splitlines():
         if _NAMED_MESSAGE_RE.match(line.strip()) and not line.strip().endswith(('{', ';', '}')):
@@ -863,6 +868,9 @@ def parse_named_conf(text: str) -> dict:
             for w, s in body or []:
                 if w:
                     conf['options'][w[0].lower()] = _body_items(s) if s is not None else ' '.join(w[1:])
+                    if w[0].lower() == 'listen-on':
+                        # every listen-on statement: ('port 853 tls xot', ['any'])
+                        conf['listen_on'].append((' '.join(w[1:]), _body_items(s)))
         elif key == 'zone' and len(words) > 1:
             conf['zones'][owner_key(words[1])] = _zone_dict(words[1], body, None)
         elif key == 'view' and len(words) > 1:
@@ -883,6 +891,9 @@ def parse_named_conf(text: str) -> dict:
                                                  for w, s in body or [] if w}
         elif key == 'acl' and len(words) > 1:
             conf['acls'][words[1]] = _body_items(body)
+        elif key == 'tls' and len(words) > 1 and body is not None:
+            # tls "name" { cert-file "…"; key-file "…"; ca-file "…"; remote-hostname "…"; }; (XoT, DoT)
+            conf['tls'][words[1]] = {w[0].lower(): ' '.join(w[1:]) for w, s in body if w}
         else:
             conf['statements'][key] = _body_items(body) if body is not None else ' '.join(words[1:])
     return conf
@@ -957,13 +968,29 @@ def _unquote(value: str) -> str:
     return ' '.join(words)
 
 
+def _strip_unbound_comment(line: str) -> str:
+    """*line* without its comment: unbound starts a comment at a ``#`` that begins a word (the start
+    of the line or after a blank), outside quotes; ``forward-addr: 10.0.0.53@853#dns.isp.tp`` keeps
+    its ``#name`` (the name a TLS upstream is checked against)."""
+    quote = None
+    for i, c in enumerate(line):
+        if quote:
+            if c == quote:
+                quote = None
+        elif c in '"\'':
+            quote = c
+        elif c == '#' and (i == 0 or line[i - 1].isspace()):
+            return line[:i]
+    return line
+
+
 def parse_unbound_conf(text: str) -> list[tuple[str, list[tuple[str, str]]]]:
     """``[(clause, [(option, value), ...]), ...]`` of an unbound configuration text (several
     files concatenated are fine; comments stripped; ``include*:`` lines kept under ``_include``)."""
     clauses: list = []
     current = None
     for raw in (text or '').splitlines():
-        line = raw.split('#', 1)[0].rstrip()
+        line = _strip_unbound_comment(raw).rstrip()
         if not line.strip():
             continue
         m = _UNBOUND_CLAUSE_RE.match(line.strip()) if not raw[:1].isspace() else None
@@ -1021,6 +1048,27 @@ def unbound_interfaces(conf) -> list[tuple[str, int]]:
         else:
             out.append((value, 53))
     return out
+
+
+def forward_target(value: str) -> tuple[str, int | None, str | None]:
+    """``(address, port or None, name or None)`` of an unbound ``forward-addr`` / ``stub-addr``
+    (``IP@PORT#NAME``: the name a TLS upstream's certificate is checked against, lower case, no dot)."""
+    address, _, name = (value or '').partition('#')
+    address, _, port = address.partition('@')
+    return address.strip(), (int(port) if port.strip().isdigit() else None), (owner_key(name) or None)
+
+
+def primaries_tls(zone: dict | None, address: str) -> tuple[int | None, str | None]:
+    """``(port, tls block name)`` of the ``primaries`` entry of *zone* that names *address*
+    (``IP [port P] [key K] [tls T]``: a transfer over TLS, XoT); ``(None, None)`` when there is none."""
+    for item in (zone or {}).get('primaries', []) or []:
+        words = item.split()
+        if not words or words[0].split('#')[0] != str(address):
+            continue
+        options = dict(zip(words[1::2], words[2::2]))
+        port = options.get('port', '')
+        return (int(port) if port.isdigit() else None), options.get('tls')
+    return None, None
 
 
 #: the reverse zones unbound answers itself (NXDOMAIN, ``local-zone ... static``) by default:
@@ -1279,7 +1327,7 @@ def firefox_doh(policies: dict, prefs: dict) -> dict:
 # ("(unsigned)" for the raw zone); BIND 9.18 (Debian 12) wrote "zone example.tp/IN/internal: ...".
 _ZONE_VERSION = r"(?: \((?:un)?signed\))?"
 _JOURNAL_RES = [
-    ('transfer', re.compile(r"transfer of '([^/']+)/IN(?:/([^']+))?' from ([\d.]+)#\d+: Transfer (status|completed): (.*)")),
+    ('transfer', re.compile(r"transfer of '([^/']+)/IN(?:/([^']+))?' from ([\d.]+)#(\d+): Transfer (status|completed): (.*)")),
     ('transferred', re.compile(r"zone ([^/\s]+)/IN(?:/(\S+))?" + _ZONE_VERSION + r": transferred serial (\d+)")),
     ('notify_sent', re.compile(r"zone ([^/\s]+)/IN(?:/(\S+))?" + _ZONE_VERSION + r": sending notifies \(serial (\d+)\)")),
     ('notify_received', re.compile(r"zone ([^/\s]+)/IN(?:/(\S+))?" + _ZONE_VERSION + r": notify from ([\d.]+)#\d+: (.*)")),
@@ -1305,8 +1353,10 @@ def parse_named_journal(text: str) -> list[dict]:
             g = m.groups()
             ev = {'kind': kind, 'zone': None, 'view': None, 'peer': None, 'serial': None, 'status': None, 'text': line}
             if kind == 'transfer':
-                ev.update(zone=owner_key(g[0]), view=g[1], peer=g[2], status=g[4].strip())
-                ev['completed'] = g[3] == 'completed'
+                # the port of the primary: 853 for a transfer over TLS (XoT, RFC 9103)
+                ev.update(zone=owner_key(g[0]), view=g[1], peer=g[2], status=g[5].strip())
+                ev['port'] = int(g[3])
+                ev['completed'] = g[4] == 'completed'
             elif kind in ('transferred', 'notify_sent', 'loaded'):
                 ev.update(zone=owner_key(g[0]), view=g[1], serial=int(g[2]))
             elif kind == 'notify_received':
@@ -1387,6 +1437,467 @@ def parse_rndc_dnssec_status(text: str) -> dict:
         if m:
             current['states'][m.group(1).replace(' ', '_')] = m.group(2)
     return result
+
+
+# ---------------------------------------------------------------------------
+# the lab's own servers (dns2, dns3, dns4): authoritative named, reference unbound
+# ---------------------------------------------------------------------------
+
+NAMED_OPTIONS = "/etc/bind/named.conf.options"
+NAMED_LOCAL = "/etc/bind/named.conf.local"
+#: The one zone the bind9 package of Debian 13 declares outside named.conf.local: the hint zone "."
+#: (Debian 12 had named.conf.default-zones, with the localhost zones too; BIND 9.20 serves those by
+#: itself, `empty-zones`).  A top-level statement, which named refuses next to views (*when using
+#: 'view' statements, all zones must be in views*), and which a server primary for "." cannot keep.
+NAMED_ROOT_HINTS = "/etc/bind/named.conf.root-hints"
+NO_HINT_ZONE = "// No hint zone: this server is authoritative only, its zones are in named.conf.local.\n"
+#: The unbound of the hidden probes (and of the ISP of a lab): a file of its own, not Debian's
+#: unbound.conf (which loads the IANA trust anchor), run without systemd on base13.
+REFERENCE_UNBOUND_CONF = "/etc/unbound/reference.conf"
+REFERENCE_ROOT_HINTS = "/etc/unbound/reference.hints"
+#: /etc/default/unbound of a lab: no `unbound-anchor` run at start (without the Internet it waits
+#: more than a minute before the service starts)
+UNBOUND_DEFAULTS = "ROOT_TRUST_ANCHOR_UPDATE=false\n"
+#: Debian's include loading the IANA trust anchor: useless with a private root (an unsigned private
+#: root is then bogus, every answer SERVFAIL), removed by the labs
+UNBOUND_IANA_ANCHOR = "/etc/unbound/unbound.conf.d/root-auto-trust-anchor-file.conf"
+
+
+def render_named_options(*, listen_on=('any',), recursion: bool = False, validation: bool = False,
+                         extra=()) -> str:
+    """``named.conf.options`` of an authoritative-only server (no recursion, no validation, every
+    address of the machine, IPv4 only); *extra* are more ``options`` statements (without ``;``)."""
+    lines = ['options {', '    directory "/var/cache/bind";',
+             f"    listen-on {{ {' '.join(a + ';' for a in listen_on)} }};", '    listen-on-v6 { none; };',
+             '    allow-query { any; };', f"    recursion {'yes' if recursion else 'no'};",
+             f"    dnssec-validation {'auto' if validation else 'no'};"]
+    lines += [f"    {s.rstrip(';')};" for s in extra]
+    return '\n'.join(lines) + '\n};\n'
+
+
+def render_zone_block(name: str, *, file: str, kind: str = 'primary', primaries=(), allow_transfer=None,
+                      update_policy=(), allow_query=None, dnssec_policy: str | None = None,
+                      inline_signing: bool | None = None, extra=(), indent: str = '') -> str:
+    """``zone "name" { ... };`` for named.conf: *primaries* are the items of ``primaries`` (``"10.0.0.2 key
+    xfr"``), *allow_transfer* / *allow_query* the items of those ACLs (``None``: no statement),
+    *update_policy* the rules of ``update-policy`` (``"grant ddns zonesub ANY"``), *extra* more
+    statements (without ``;``)."""
+    pad = indent + '    '
+    lines = [f'{indent}zone "{owner_key(name) or "."}" {{', f"{pad}type {kind};", f'{pad}file "{file}";']
+    if primaries:
+        lines.append(f"{pad}primaries {{ {' '.join(str(p) + ';' for p in primaries)} }};")
+    if allow_transfer is not None:
+        lines.append(f"{pad}allow-transfer {{ {' '.join(str(a) + ';' for a in allow_transfer)} }};")
+    if allow_query is not None:
+        lines.append(f"{pad}allow-query {{ {' '.join(str(a) + ';' for a in allow_query)} }};")
+    if update_policy:
+        lines.append(f"{pad}update-policy {{ {' '.join(str(r) + ';' for r in update_policy)} }};")
+    if dnssec_policy:
+        lines.append(f'{pad}dnssec-policy "{dnssec_policy}";' if dnssec_policy != 'default'
+                     else f"{pad}dnssec-policy default;")
+    if inline_signing is not None:
+        lines.append(f"{pad}inline-signing {'yes' if inline_signing else 'no'};")
+    lines += [f"{pad}{s.rstrip(';')};" for s in extra]
+    return '\n'.join(lines) + f'\n{indent}}};\n'
+
+
+def render_dnssec_policy(name: str, *, nsec3: bool = False, timings: dict | None = None,
+                         lifetime: str = 'unlimited', algorithm: str = 'ecdsa256') -> str:
+    """``dnssec-policy "name" { ... };`` with one CSK (*algorithm*, *lifetime*); *nsec3* adds
+    ``nsec3param iterations 0 optout no salt-length 0;`` (the values of RFC 9276); *timings* are
+    more statements (``{'dnskey-ttl': 60, 'parent-ds-ttl': 60, ...}``, values as named reads them)."""
+    lines = [f'dnssec-policy "{name}" {{', f"    keys {{ csk key-directory lifetime {lifetime} algorithm {algorithm}; }};"]
+    if nsec3:
+        lines.append("    nsec3param iterations 0 optout no salt-length 0;")
+    for key, value in (timings or {}).items():
+        lines.append(f"    {key} {value};")
+    return '\n'.join(lines) + '\n};\n'
+
+
+def render_reference_unbound(*, listen=('127.0.0.1',), access=('127.0.0.0/8',), root_hints: str = REFERENCE_ROOT_HINTS,
+                             anchor_file: str | None = None, nodefault=(), stubs=(),
+                             pidfile: str = "/run/unbound-reference.pid",
+                             control_socket: str = "/run/unbound-reference.ctl") -> str:
+    """A standalone unbound configuration (``unbound -c FILE``, no systemd): a recursive resolver
+    on the lab's private root (*root_hints*), validating with *anchor_file* when given (else the
+    iterator alone), with the default local zones *nodefault* lifted (``"10.in-addr.arpa"``),
+    *stubs* as ``(zone, address)`` pairs, and a control socket so that ``unbound-control -c FILE
+    reload`` empties its cache at each evaluation."""
+    lines = ['server:', '    verbosity: 1', '    do-daemonize: yes', '    username: "unbound"', '    chroot: ""',
+             '    directory: "/etc/unbound"', f'    pidfile: "{pidfile}"', '    do-ip6: no',
+             '    use-syslog: no', '    logfile: ""']
+    lines += [f"    interface: {addr}" for addr in listen]
+    lines += [f"    access-control: {net} allow" for net in access]
+    lines.append(f'    root-hints: "{root_hints}"')
+    if anchor_file:
+        lines += ['    module-config: "validator iterator"', f'    trust-anchor-file: "{anchor_file}"',
+                  '    val-log-level: 2']
+    else:
+        lines.append('    module-config: "iterator"')
+    lines += [f'    local-zone: "{fqdn(zone)}" nodefault' for zone in nodefault]
+    # the lab's records are short-lived on purpose: no serving of stale data, no prefetch surprises
+    lines += ['    serve-expired: no', '    prefetch: no', '    cache-max-negative-ttl: 60']
+    for zone, address in stubs:
+        lines += ['stub-zone:', f'    name: "{fqdn(zone)}"', f"    stub-addr: {_plain_ip(address)}"]
+    lines += ['remote-control:', '    control-enable: yes', f'    control-interface: "{control_socket}"']
+    return '\n'.join(lines) + '\n'
+
+
+def listening_sockets(ss_output: str, process: str) -> set[tuple[str, int]]:
+    """``{(address, port)}`` that *process* listens on, from ``ss -tlnp`` / ``ss -ulnp`` (the
+    ``users:(("named",pid=…))`` field; ``0.0.0.0`` / ``*`` / ``[::]`` for every address)."""
+    sockets = set()
+    for line in (ss_output or '').splitlines():
+        if f'(("{process}",' not in line:
+            continue
+        fields = line.split()
+        local = next((f for f in fields if re.match(r'^(\[[^\]]*\]|[\d.*]+|\*)(%\S+)?:\d+$', f)), None)
+        if local is None:
+            continue
+        address, _, port = local.rpartition(':')
+        sockets.add((address.split('%')[0].strip('[]'), int(port)))
+    return sockets
+
+
+def listens_on(sockets: set, port: int, address: str | None = None) -> bool:
+    """*sockets* (:func:`listening_sockets`) hold *port* on *address* (or on every address); with
+    *address* ``None``, on any address."""
+    for addr, p in sockets:
+        if p != int(port):
+            continue
+        if address is None or addr in (str(address), '0.0.0.0', '*', '::'):
+            return True
+    return False
+
+
+def reference_unbound_cmd(conf: str = REFERENCE_UNBOUND_CONF) -> str:
+    """Start the reference unbound of *conf* when it does not run, else empty its cache (a reload):
+    the first command of a probe at each evaluation, so that an answer cached at the last
+    evaluation never hides a change.  ``pgrep -x``: the name of the process, never a command line."""
+    # the daemon must not keep the output pipe of the command open (the evaluation would wait for it)
+    return (f"if pgrep -x unbound >/dev/null; then unbound-control -c {conf} reload >/dev/null 2>&1; "
+            f"else unbound -c {conf} </dev/null >/dev/null 2>&1; fi; sleep 0.5; "
+            f"pgrep -x unbound >/dev/null && echo reference-up")
+
+
+# ---------------------------------------------------------------------------
+# DNSSEC applications: SSHFP (RFC 4255, 6594, 7479), TLSA (RFC 6698), NSEC walking
+# ---------------------------------------------------------------------------
+
+#: SSHFP algorithm numbers of the OpenSSH key types (RFC 4255, 6594, 7479)
+SSHFP_ALGORITHMS = {'ssh-rsa': 1, 'ssh-dss': 2, 'ecdsa-sha2-nistp256': 3, 'ecdsa-sha2-nistp384': 3,
+                    'ecdsa-sha2-nistp521': 3, 'ssh-ed25519': 4, 'ssh-ed448': 6}
+
+
+def sshfp_rdatas(pubkey_line: str) -> list[str]:
+    """The SSHFP rdata of an OpenSSH public key line (``ssh-ed25519 AAAA... comment``): fingerprint
+    type 1 (SHA-1) and 2 (SHA-256) of the key blob, in the lower-case hex ``ssh-keygen -r`` prints
+    (``['4 1 b062...', '4 2 841e...']``); ``[]`` for an unknown key type."""
+    parts = (pubkey_line or '').split()
+    if len(parts) < 2 or parts[0] not in SSHFP_ALGORITHMS:
+        return []
+    blob = base64.b64decode(parts[1])
+    alg = SSHFP_ALGORITHMS[parts[0]]
+    return [f"{alg} 1 {hashlib.sha1(blob).hexdigest()}", f"{alg} 2 {hashlib.sha256(blob).hexdigest()}"]
+
+
+def normalize_hex_rdata(rdata: str) -> str:
+    """An SSHFP / TLSA rdata compared as dig prints it: the numbers, then the hex in lower case and in
+    one piece (dig cuts long hex fields with spaces and writes them in upper case)."""
+    parts = (rdata or '').split()
+    numbers = []
+    while parts and parts[0].isdigit() and len(numbers) < 3:
+        numbers.append(parts.pop(0))
+    return ' '.join(numbers + [''.join(parts).lower()]) if parts else ' '.join(numbers)
+
+
+def tlsa_rdata(cert_pem: str, usage: int = 3, selector: int = 1, mtype: int = 1) -> str:
+    """The TLSA rdata of a PEM certificate: *selector* 0 = the whole certificate, 1 = its
+    SubjectPublicKeyInfo; *mtype* 0 = full, 1 = SHA-256, 2 = SHA-512 (``3 1 1 <hex>``: DANE-EE, the
+    public key, SHA-256: what ``openssl x509 -pubkey | openssl pkey -pubin -outform DER | openssl dgst
+    -sha256`` gives)."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    cert = x509.load_pem_x509_certificate(cert_pem.encode() if isinstance(cert_pem, str) else cert_pem)
+    if int(selector) == 0:
+        der = cert.public_bytes(serialization.Encoding.DER)
+    else:
+        der = cert.public_key().public_bytes(serialization.Encoding.DER,
+                                             serialization.PublicFormat.SubjectPublicKeyInfo)
+    if int(mtype) == 1:
+        digest = hashlib.sha256(der).hexdigest()
+    elif int(mtype) == 2:
+        digest = hashlib.sha512(der).hexdigest()
+    else:
+        digest = der.hex()
+    return f"{int(usage)} {int(selector)} {int(mtype)} {digest}"
+
+
+def tlsa_owner(host: str, port: int = 443, proto: str = 'tcp') -> str:
+    """``_443._tcp.www.example.tp``: the owner name of the TLSA record of a service."""
+    return f"_{int(port)}._{proto}.{owner_key(host)}"
+
+
+def nsec_next(rdata: str) -> str:
+    """The next owner name of an NSEC rdata (``mail.partner.tp. A RRSIG NSEC`` → ``mail.partner.tp``)."""
+    parts = (rdata or '').split()
+    return owner_key(parts[0]) if parts else ''
+
+
+def nsec_types(rdata: str) -> set[str]:
+    """The types an NSEC rdata lists at its owner name."""
+    return set((rdata or '').split()[1:])
+
+
+def new_ecdsa_key(avoid_tags: set) -> dict:
+    """A fresh ECDSA P-256 key ``{'private': b64, 'public': b64}`` whose key tag is not in *avoid_tags* (the tag
+    is added to the set): the keys of one instance are then told apart by their tags."""
+    while True:
+        private, public = ecdsa_p256_keypair()
+        tag = keytag_of(dnskey_rdata_from_public(public))
+        if tag not in avoid_tags:
+            avoid_tags.add(tag)
+            return {'private': private, 'public': public}
+
+
+def rrsig_tags(result, covered: str) -> set[int]:
+    """The key tags of the RRSIG records of the answer of a :class:`DigResult` that cover the type *covered*
+    (``rrsig_tags(dnskey_answer, 'DNSKEY')``: the keys that sign the DNSKEY RRset, after a rollover)."""
+    tags = set()
+    for rdata in result.rdata('RRSIG'):
+        parts = rdata.split()
+        if len(parts) > 6 and parts[0].upper() == covered.upper() and parts[6].isdigit():
+            tags.add(int(parts[6]))
+    return tags
+
+
+def ds_published_tags(output: str) -> set[int]:
+    """The key tags of the ``K<zone>.+<alg>+<tag>.state`` files that ``grep -l '^DSPublish:'`` lists: the keys
+    whose DS BIND was told is published (``rndc dnssec -checkds published`` writes that line)."""
+    tags = set()
+    for line in (output or '').splitlines():
+        name = line.strip().rsplit('/', 1)[-1]
+        if name.startswith('K') and name.endswith('.state'):
+            tail = name[:-len('.state')].rsplit('+', 1)[-1]
+            if tail.isdigit():
+                tags.add(int(tail))
+    return tags
+
+
+def unbound_validation_failures(output: str, zone: str) -> list[str]:
+    """The ``validation failure <name. A IN>: …`` lines of an unbound journal (``val-log-level`` 1 or 2) that
+    name *zone*."""
+    zone = owner_key(zone)
+    return [line for line in (output or '').splitlines()
+            if 'validation failure' in line.lower() and f"{zone}." in line.lower()]
+
+
+def ssh_dns_verify_cmd(host: str, verify: bool) -> str:
+    """``ssh -v`` to *host* that stops at the authentication (``BatchMode``), with no known_hosts file: with
+    *verify* the DNS check is forced (``VerifyHostKeyDNS=yes``, ``StrictHostKeyChecking=yes``), without it the
+    configuration of the machine decides; read with :func:`parse_ssh_dns_verify`."""
+    opts = "-o VerifyHostKeyDNS=yes -o StrictHostKeyChecking=yes " if verify else ""
+    return (f"timeout 15 ssh -v {opts}-o BatchMode=yes -o ConnectTimeout=5 -o UserKnownHostsFile=/dev/null "
+            f"-o GlobalKnownHostsFile=/dev/null {host} true 2>&1")
+
+
+def parse_ssh_dns_verify(output: str) -> dict:
+    """What ``ssh -v -o VerifyHostKeyDNS=yes …`` says about the SSHFP records of the host:
+    ``{'secure': n, 'insecure': n, 'matched': bool, 'failed': bool, 'trusted': bool}``.
+
+    OpenSSH 10 prints ``found N secure fingerprints in DNS`` when the resolver set the AD bit **and**
+    ``/etc/resolv.conf`` has ``options trust-ad`` (glibc drops the bit otherwise), ``found N insecure
+    fingerprints in DNS`` without it, ``matching host key fingerprint found in DNS`` when one matches
+    the key the server showed, and ``Host key verification failed.`` when, with
+    ``StrictHostKeyChecking=yes`` and no known_hosts entry, nothing trusted the key; *trusted*: secure
+    fingerprints matched and the connection went on to authentication."""
+    out = output or ''
+    secure = re.search(r'found (\d+) secure fingerprints in DNS', out)
+    insecure = re.search(r'found (\d+) insecure fingerprints in DNS', out)
+    matched = 'matching host key fingerprint found in DNS' in out
+    failed = 'Host key verification failed' in out
+    return {'secure': int(secure.group(1)) if secure else 0, 'insecure': int(insecure.group(1)) if insecure else 0,
+            'matched': matched, 'failed': failed, 'trusted': bool(secure) and matched and not failed}
+
+
+def parse_openssl_dane(output: str) -> dict:
+    """``openssl s_client -dane_tlsa_domain … -dane_tlsa_rrdata …`` → ``{'verified': bool,
+    'matched': the 'DANE TLSA ... matched ...' line or None, 'error': the verification error or
+    None}`` (OpenSSL 3.5: ``Verification: OK`` then ``DANE TLSA 3 1 1 ...f5273b34 matched the EE
+    certificate at depth 0``)."""
+    out = output or ''
+    matched = re.search(r'^DANE TLSA .* matched .*$', out, re.M)
+    error = re.search(r'^Verification error: (.*)$', out, re.M)
+    return {'verified': bool(re.search(r'^Verification: OK', out, re.M)) and matched is not None,
+            'matched': matched.group(0) if matched else None, 'error': error.group(1).strip() if error else None}
+
+
+def dane_check_cmd(address, port: int, host: str, resolver='127.0.0.1') -> str:
+    """``openssl s_client`` checking the TLS server at *address*:*port* against the TLSA records of
+    ``_<port>._tcp.<host>`` that *resolver* gives (``dig +short +split=0``: one record per line, the hex
+    in one piece; one ``-dane_tlsa_rrdata`` per record); ``no TLSA record`` when there is none."""
+    owner = tlsa_owner(host, port)
+    return (f"set --; for r in $(dig +short +split=0 +time=2 +tries=1 @{_plain_ip(resolver)} {owner} TLSA "
+            f"| grep -E '^[0-9]+ [0-9]+ [0-9]+ ' | tr ' ' '_'); do "
+            f"set -- \"$@\" -dane_tlsa_rrdata \"$(echo \"$r\" | tr '_' ' ')\"; done; "
+            f"if [ $# -eq 0 ]; then echo 'no TLSA record'; else "
+            f"timeout 8 openssl s_client -connect {_plain_ip(address)}:{int(port)} -servername {owner_key(host)} "
+            f"-dane_tlsa_domain {owner_key(host)} \"$@\" -verify_return_error </dev/null 2>&1; fi")
+
+
+# ---------------------------------------------------------------------------
+# encrypted transports: systemd-resolved, kdig AXFR over TLS (XoT)
+# ---------------------------------------------------------------------------
+
+
+_RESOLVECTL_KEY_RE = re.compile(r'^\s*([A-Za-z][A-Za-z. ]*?):(?:\s+(.*)|\s*)$')
+
+
+def parse_resolvectl_status(text: str) -> dict:
+    """``resolvectl status`` (systemd 257) → ``{'protocols': set of '+DNSOverTLS' / '-mDNS' …,
+    'dns_over_tls': True / False / 'opportunistic' / None, 'servers': ['10.0.0.1#dns.example.tp'],
+    'current_server': str or None, 'domains': [...], 'resolv_conf_mode': str or None}`` of the
+    Global section (the per-link sections are ignored)."""
+    result = {'protocols': set(), 'dns_over_tls': None, 'servers': [], 'current_server': None, 'domains': [],
+              'resolv_conf_mode': None, 'dnssec': None}
+    section = None
+    last_key = None
+    for raw in (text or '').splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            continue
+        if not raw.startswith(' ') and ':' not in line:
+            # a section: "Global", "Link 2 (eth0)" (the keys are right-aligned: "Current DNS Server:"
+            # starts at the first column too)
+            section = line.strip()
+            last_key = None
+            continue
+        if section != 'Global':
+            continue
+        m = _RESOLVECTL_KEY_RE.match(line)
+        if m:
+            key, value = m.group(1), m.group(2).strip()
+            last_key = key
+        else:
+            # a continuation line: another value of the key above (a second DNS server)
+            key, value = last_key, line.strip()
+        if key == 'Protocols':
+            for word in value.split():
+                if word.startswith('DNSSEC='):
+                    result['dnssec'] = word.split('=', 1)[1]
+                else:
+                    result['protocols'].add(word)
+        elif key == 'resolv.conf mode':
+            result['resolv_conf_mode'] = value
+        elif key == 'DNS Servers':
+            result['servers'].extend(value.split())
+        elif key == 'Current DNS Server':
+            result['current_server'] = value
+        elif key == 'DNS Domain':
+            result['domains'].extend(value.split())
+    if '+DNSOverTLS' in result['protocols']:
+        result['dns_over_tls'] = True
+    elif 'DNSOverTLS=opportunistic' in result['protocols'] or '+DNSOverTLS=opportunistic' in result['protocols']:
+        result['dns_over_tls'] = 'opportunistic'
+    elif '-DNSOverTLS' in result['protocols']:
+        result['dns_over_tls'] = False
+    return result
+
+
+def parse_resolvectl_query(text: str) -> dict:
+    """``resolvectl query NAME`` → ``{'addresses': [...], 'encrypted': bool or None, 'authenticated':
+    bool or None, 'error': str or None}`` (``Data was acquired via local or encrypted transport: yes``)."""
+    out = text or ''
+    addresses = []
+    error = None
+    for line in out.splitlines():
+        m = re.match(r'^\s*\S+:\s+([0-9a-fA-F.:]+)\s+-- link:', line)
+        if m:
+            addresses.append(m.group(1))
+            continue
+        m = re.match(r'^\s*\S+:\s+([0-9.]+)\s*$', line)
+        if m:
+            addresses.append(m.group(1))
+            continue
+        m = re.match(r'^\s*\S+: resolve call failed: (.*)$', line)
+        if m:
+            error = m.group(1).strip()
+    enc = re.search(r'Data was acquired via local or encrypted transport: (yes|no)', out)
+    auth = re.search(r'Data is authenticated: (yes|no)', out)
+    return {'addresses': addresses, 'encrypted': (enc.group(1) == 'yes') if enc else None,
+            'authenticated': (auth.group(1) == 'yes') if auth else None, 'error': error}
+
+
+@dataclass
+class XfrResult:
+    """A zone transfer by ``kdig`` (``-t AXFR``): the records, the transport of the ``;; From
+    IP@853(TLS)`` line (``'TLS'``, ``'TCP'``), whether it ended with a TSIG record."""
+    records: list = field(default_factory=list)
+    transport: str | None = None
+    port: int | None = None
+    tsig: bool = False
+    error: str | None = None
+    exit_code: int | None = None
+    raw: str = ''
+
+    @property
+    def ok(self) -> bool:
+        return bool(self.records) and any(r.rtype == 'SOA' for r in self.records) and self.error is None
+
+    def rdata(self, rtype: str | None = None, name: str | None = None) -> list[str]:
+        return [r.rdata for r in self.records
+                if (rtype is None or r.rtype == rtype.upper()) and (name is None or same_name(r.name, name))]
+
+
+_KDIG_FROM_RE = re.compile(r'^;; From [^@\s]+@(\d+)\((\w+)\)')
+
+
+def parse_kdig_axfr(output: str) -> XfrResult:
+    """Parse ``kdig -t AXFR`` (with ``+tls`` for XoT): the records between ``;; AXFR for zone.`` and
+    ``;; Received ...``; ``;; From 10.0.0.2@853(TLS) in 1.2 ms`` gives the transport; a refused
+    transfer prints ``;; Received 0 B`` and no record, a TLS failure a ``;; WARNING`` / ``;; ERROR``."""
+    result = XfrResult(raw=output or '')
+    for line in (output or '').splitlines():
+        line = line.rstrip()
+        if not line:
+            continue
+        if line.startswith(';'):
+            m = _KDIG_FROM_RE.match(line)
+            if m:
+                result.port, result.transport = int(m.group(1)), m.group(2)
+                continue
+            if line.startswith(';; WARNING:') or line.startswith(';; ERROR:'):
+                if result.error is None:
+                    result.error = line.split(':', 1)[1].strip()
+            continue
+        rr = _parse_rr_line(line)
+        if rr is None:
+            continue
+        if rr.rtype == 'TSIG':
+            result.tsig = True
+        else:
+            result.records.append(rr)
+    return result
+
+
+def kdig_axfr_cmd(server, zone: str, *, key: tuple | None = None, tls: bool = False, ca_file: str | None = None,
+                  hostname: str | None = None, port: int | None = None, timeout: int = 3) -> str:
+    """``kdig -t AXFR`` of *zone* from *server*, signed with *key* ``(name, secret[, algorithm])``, over
+    TLS with *tls* (strict with *ca_file* + *hostname*, else opportunistic ``+tls``)."""
+    opts = [f"+timeout={int(timeout)}", "+retry=0"]
+    if tls:
+        if ca_file:
+            opts.append(f"+tls-ca={shlex.quote(ca_file)}")
+        else:
+            opts.append("+tls")
+        if hostname:
+            opts.append(f"+tls-hostname={hostname}")
+    if port:
+        opts.append(f"-p {int(port)}")
+    if key:
+        alg = key[2] if len(key) > 2 else HMAC_SHA256
+        opts.append(f"-y {alg}:{key[0]}:{key[1]}")
+    return f"kdig @{_plain_ip(server)} {' '.join(opts)} -t AXFR {fqdn(zone)} 2>&1"
 
 
 # ---------------------------------------------------------------------------

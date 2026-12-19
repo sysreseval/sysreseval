@@ -924,6 +924,42 @@ def test_generate_ca_pem():
     assert cert_pem.startswith("-----BEGIN CERTIFICATE-----") and key_pem.startswith("-----BEGIN RSA PRIVATE KEY-----")
 
 
+def test_generate_server_cert_pem_with_an_address_and_dates():
+    from datetime import timezone, timedelta
+    from ipaddress import ip_address
+    from cryptography import x509
+    from tls import generate_ca_pem, generate_server_cert_pem
+    ca_pem, ca_key_pem = generate_ca_pem("ca.tp", days=30)
+    cert_pem, _ = generate_server_cert_pem(ca_pem, ca_key_pem, "dns.example.tp", ip_addresses=("10.0.0.53/24",))
+    san = x509.load_pem_x509_certificate(cert_pem.encode()).extensions.get_extension_for_class(
+        x509.SubjectAlternativeName).value
+    assert san.get_values_for_type(x509.DNSName) == ["dns.example.tp"]
+    assert san.get_values_for_type(x509.IPAddress) == [ip_address("10.0.0.53")]
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    expired_pem, _ = generate_server_cert_pem(ca_pem, ca_key_pem, "old.example.tp", not_valid_before=start,
+                                              not_valid_after=start + timedelta(days=31))
+    expired = x509.load_pem_x509_certificate(expired_pem.encode())
+    assert expired.not_valid_after_utc == start + timedelta(days=31) and expired.not_valid_before_utc == start
+    # without dates: from yesterday, for `days`
+    fresh = x509.load_pem_x509_certificate(generate_server_cert_pem(ca_pem, ca_key_pem, "a.tp", days=10)[0].encode())
+    assert (fresh.not_valid_after_utc - fresh.not_valid_before_utc).days == 10
+
+
+def test_generate_intermediate_ca_pem():
+    from cryptography import x509
+    from tls import generate_ca_pem, generate_intermediate_ca_pem, generate_server_cert_pem
+    ca_pem, ca_key_pem = generate_ca_pem("ca.tp", days=30)
+    inter_pem, inter_key_pem = generate_intermediate_ca_pem(ca_pem, ca_key_pem, "intermediate.tp")
+    ca, inter = (x509.load_pem_x509_certificate(p.encode()) for p in (ca_pem, inter_pem))
+    constraints = inter.extensions.get_extension_for_class(x509.BasicConstraints).value
+    assert constraints.ca is True and constraints.path_length == 0
+    inter.verify_directly_issued_by(ca)
+    leaf_pem, _ = generate_server_cert_pem(inter_pem, inter_key_pem, "dns.old.tp")
+    leaf = x509.load_pem_x509_certificate(leaf_pem.encode())
+    assert leaf.issuer == inter.subject
+    leaf.verify_directly_issued_by(inter)
+
+
 def test_generate_client_cert_pem():
     from cryptography import x509
     from cryptography.hazmat.primitives import serialization

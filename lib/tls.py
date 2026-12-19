@@ -762,12 +762,18 @@ def generate_ca_pem(common_name: str, days: int = 3650, key_size: int = 2048) ->
 
 
 def generate_server_cert_pem(ca_cert_pem: str, ca_key_pem: str, hostname: str, days: int = 365,
-                             key_size: int = 2048, extra_names: tuple[str, ...] = ()) -> tuple[str, str]:
+                             key_size: int = 2048, extra_names: tuple[str, ...] = (),
+                             ip_addresses: tuple = (), not_valid_before=None,
+                             not_valid_after=None) -> tuple[str, str]:
     """``(certificate_pem, private_key_pem)`` of a fresh RSA server certificate for *hostname*
-    (CN and ``subjectAltName`` dNSName, plus *extra_names*), signed by the CA of
-    :func:`generate_ca_pem`: what a reference solution installs on a TLS server (the LDAP lab's
-    ``ldap1.corp.lan``) without running ``openssl`` in the container."""
+    (CN and ``subjectAltName`` dNSName, plus *extra_names* and the iPAddress entries of
+    *ip_addresses*), signed by the CA of :func:`generate_ca_pem` (or an intermediate of
+    :func:`generate_intermediate_ca_pem`): what a reference solution installs on a TLS server (the
+    LDAP lab's ``ldap1.corp.lan``) without running ``openssl`` in the container.  *not_valid_before*
+    / *not_valid_after* (aware datetimes) replace the period of *days* from yesterday: an expired
+    certificate for a troubleshooting exercise."""
     from datetime import datetime, timedelta, timezone
+    from ipaddress import ip_address as _ip_address
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
@@ -776,18 +782,54 @@ def generate_server_cert_pem(ca_cert_pem: str, ca_key_pem: str, hostname: str, d
     ca_key = serialization.load_pem_private_key(ca_key_pem.encode(), password=None)
     key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
     now = datetime.now(timezone.utc) - timedelta(days=1)
-    names = [x509.DNSName(hostname)] + [x509.DNSName(n) for n in extra_names]
+    start = not_valid_before or now
+    end = not_valid_after or (start + timedelta(days=days))
+    names = ([x509.DNSName(hostname)] + [x509.DNSName(n) for n in extra_names]
+             + [x509.IPAddress(_ip_address(str(a).split('/')[0])) for a in ip_addresses])
     cert = (x509.CertificateBuilder()
             .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)]))
             .issuer_name(ca_cert.subject).public_key(key.public_key())
-            .serial_number(x509.random_serial_number()).not_valid_before(now)
-            .not_valid_after(now + timedelta(days=days))
+            .serial_number(x509.random_serial_number()).not_valid_before(start)
+            .not_valid_after(end)
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False, key_encipherment=True,
                                          data_encipherment=False, key_agreement=False, key_cert_sign=False,
                                          crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
             .add_extension(x509.SubjectAlternativeName(names), critical=False)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    cert_pem = cert.public_bytes(serialization.Encoding.PEM).decode()
+    key_pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                serialization.NoEncryption()).decode()
+    return cert_pem, key_pem
+
+
+def generate_intermediate_ca_pem(ca_cert_pem: str, ca_key_pem: str, common_name: str, days: int = 1825,
+                                 key_size: int = 2048) -> tuple[str, str]:
+    """``(certificate_pem, private_key_pem)`` of an intermediate certification authority signed by the
+    CA of :func:`generate_ca_pem` (``CA:TRUE``, ``pathlen:0``): a server certificate it signs is
+    trusted by a client knowing the root CA only when the server sends the intermediate with it
+    (the chain in the certificate file of the server)."""
+    from datetime import datetime, timedelta, timezone
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+    ca_cert = x509.load_pem_x509_certificate(ca_cert_pem.encode())
+    ca_key = serialization.load_pem_private_key(ca_key_pem.encode(), password=None)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
+    now = datetime.now(timezone.utc) - timedelta(days=1)
+    cert = (x509.CertificateBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)]))
+            .issuer_name(ca_cert.subject).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now)
+            .not_valid_after(now + timedelta(days=days))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False, key_encipherment=False,
+                                         data_encipherment=False, key_agreement=False, key_cert_sign=True,
+                                         crl_sign=True, encipher_only=False, decipher_only=False), critical=True)
             .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
             .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
             .sign(ca_key, hashes.SHA256()))

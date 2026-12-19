@@ -1,0 +1,28 @@
+
+; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +norecurse @10.108.83.153 n3.tp NSEC3PARAM
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 10495
+;; flags: qr aa; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 2
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+; COOKIE: b787a419dba1d6b8010000006b26a3dc35b4d1063f187ba3 (good)
+;; QUESTION SECTION:
+;n3.tp.				IN	NSEC3PARAM
+
+;; ANSWER SECTION:
+n3.tp.			60	IN	NSEC3PARAM 1 0 0 -
+
+;; AUTHORITY SECTION:
+n3.tp.			60	IN	NS	ns.n3.tp.
+
+;; ADDITIONAL SECTION:
+ns.n3.tp.		60	IN	A	192.0.2.1
+
+;; Query time: 3 msec
+;; SERVER: 10.108.83.153#53(10.108.83.153) (UDP)
+;; WHEN: Sat Dec 19 15:33:48 UTC 2026
+;; MSG SIZE  rcvd: 112
+

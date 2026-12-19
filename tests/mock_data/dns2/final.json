@@ -1,0 +1,421 @@
+{
+ "answers": {
+  "378668b10b57f377": "{\"negative_ttl\": \"540\"}",
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"serial\": 2026121901, \"probe_token\": \"809b56ee8a144032\", \"registry_secret\": \"QXQ3Sux5Ofo7M/ArEALtjYSkVqAwU4ftxasqlB4t+O0=\", \"transfer_secret\": \"cJ3XFvsleFB2xDAwrMOwsJy77J/XcgQaMK58QbDooIw=\", \"ddns_secret\": \"fb7QHnLyzjQjGmv91x47FNz9DK2V56A4QPYNfBA3mrI=\", \"oldsite_secret\": \"7kNES+wSjQGoYMQ8cjKYU6w8e2gdh26aLuJwr6Pmfy4=\", \"admin_secret\": \"vNW7MJQMBMFcnChFm8g4Os6UAL5Qh/zmFWLsPZqLKGs=\", \"partner_www\": \"198.51.100.236\", \"partner_mail\": \"198.51.100.92\", \"negative_ttl\": 540, \"blocked_label\": \"metrics69\", \"blocked_ip\": \"198.51.100.224\", \"file_label\": \"backup\", \"internal_word\": \"team\", \"internal_label\": \"planning\", \"www_ip\": \"203.0.113.124\", \"mail_ip\": \"203.0.113.223\", \"txt_code\": \"0c1f1f8d56d9\", \"alias_label\": \"docs\", \"srv_service\": \"_submission._tcp\", \"srv_port\": 587, \"shop_www\": \"203.0.113.10\", \"hand_label\": \"sale55\", \"hand_ip\": \"203.0.113.250\", \"host_label\": \"kiosk14\", \"host_ip\": \"203.0.113.138\", \"portal_www_ext\": \"203.0.113.137\", \"intra_only_label\": \"payroll\", \"oldsite_www\": \"203.0.113.20\", \"oldsite_mail\": \"203.0.113.143\", \"faults\": [\"cname_conflict\", \"listen_local\", \"wrong_glue\"], \"child_label\": \"dev\", \"child_www\": \"203.0.113.224\", \"branch_www\": \"203.0.113.72\", \"ips\": {\"m1\": \"172.25.226.121/24\", \"resolver\": \"172.25.226.41/24\", \"ns1\": \"172.25.226.33/24\", \"intra\": \"172.25.226.75/24\", \"ns3\": \"172.25.226.235/24\", \"split\": \"172.25.226.123/24\", \"h1\": \"172.25.226.51/24\", \"r1_net1\": \"172.25.226.42/24\", \"r1_net2\": \"192.168.123.9/24\", \"root\": \"192.168.123.254/24\", \"tld\": \"192.168.123.160/24\", \"ns4\": \"192.168.123.187/24\", \"legacy\": \"192.168.123.2/24\", \"ns6\": \"192.168.123.56/24\", \"ns7\": \"192.168.123.157/24\", \"m2\": \"192.168.123.145/24\", \"h2\": \"192.168.123.100/24\", \"partner_host\": \"172.29.101.56/24\", \"internal_host\": \"172.25.226.138/24\", \"portal_www_int\": \"172.25.226.39/24\", \"portal_only\": \"172.25.226.203/24\"}, \"nets\": {\"net1\": \"172.25.226.0/24\", \"net2\": \"192.168.123.0/24\", \"partner\": \"172.29.101.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-dns2/lab/sre/_DRAFT_misc/dns2.py\"}}",
+ "outputs": {
+  "h1 1": {
+   "dig +time=1 +tries=1 @172.25.226.123 payroll.portal.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.123 payroll.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 28222\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 2060a2748d1da0e0010000006b26a67e849150455be31176 (good)\n;; QUESTION SECTION:\n;payroll.portal.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\npayroll.portal.tp.\t3600\tIN\tA\t172.25.226.203\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.123#53(172.25.226.123) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 90\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.123 www.portal.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.123 www.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 27411\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: c7da03abd1b00516010000006b26a67ef65ec754af59ed14 (good)\n;; QUESTION SECTION:\n;www.portal.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.portal.tp.\t\t3600\tIN\tA\t172.25.226.39\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.123#53(172.25.226.123) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 86\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 226.25.172.in-addr.arpa SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 226.25.172.in-addr.arpa SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 21461\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 5c0438730b010efb010000006b26a67ecb2c729f3c4452a5 (good)\n;; QUESTION SECTION:\n;226.25.172.in-addr.arpa.\tIN\tSOA\n\n;; ANSWER SECTION:\n226.25.172.in-addr.arpa. 3600\tIN\tSOA\tns1.example.tp. hostmaster.226.25.172.in-addr.arpa. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 141\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 _submission._tcp.example.tp SRV 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 _submission._tcp.example.tp SRV\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 22786\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 2\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: cb51a6653fb56b22010000006b26a67e9e6e1c99346d9d3d (good)\n;; QUESTION SECTION:\n;_submission._tcp.example.tp.\tIN\tSRV\n\n;; ANSWER SECTION:\n_submission._tcp.example.tp. 3600 IN\tSRV\t10 0 587 mail.example.tp.\n\n;; ADDITIONAL SECTION:\nmail.example.tp.\t3600\tIN\tA\t203.0.113.223\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 135\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 docs.example.tp CNAME 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 docs.example.tp CNAME\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 55852\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 16d7a648ddcaf01f010000006b26a67edbb051a12050478b (good)\n;; QUESTION SECTION:\n;docs.example.tp.\t\tIN\tCNAME\n\n;; ANSWER SECTION:\ndocs.example.tp.\t3600\tIN\tCNAME\twww.example.tp.\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 90\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 example.tp MX 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 example.tp MX\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 25441\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 2\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 8d75b5449ff01e0b010000006b26a67ea2396cb306812fb6 (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tMX\n\n;; ANSWER SECTION:\nexample.tp.\t\t3600\tIN\tMX\t10 mail.example.tp.\n\n;; ADDITIONAL SECTION:\nmail.example.tp.\t3600\tIN\tA\t203.0.113.223\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 104\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 example.tp NS 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 example.tp NS\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 44075\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 2\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 8ca25ccda7d84b87010000006b26a67e05294cb302a9c00b (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tNS\n\n;; ANSWER SECTION:\nexample.tp.\t\t3600\tIN\tNS\tns1.example.tp.\n\n;; ADDITIONAL SECTION:\nns1.example.tp.\t\t3600\tIN\tA\t172.25.226.33\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 101\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 example.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 example.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 22578\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 45e7f375fb0e8052010000006b26a67efccc88310f1b9911 (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tSOA\n\n;; ANSWER SECTION:\nexample.tp.\t\t3600\tIN\tSOA\tns1.example.tp. hostmaster.example.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 118\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 example.tp TXT 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 example.tp TXT\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 42172\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 8e45e3976d7a76d8010000006b26a67e3f5aa929a781205a (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tTXT\n\n;; ANSWER SECTION:\nexample.tp.\t\t3600\tIN\tTXT\t\"0c1f1f8d56d9\"\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 92\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 mail.example.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 mail.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 44170\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 189e14d5b6b51642010000006b26a67e97aadc492317f9dc (good)\n;; QUESTION SECTION:\n;mail.example.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\nmail.example.tp.\t3600\tIN\tA\t203.0.113.223\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 88\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.33 www.example.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.33 www.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 13592\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 3cb261e6b5497664010000006b26a67e5ad2145131fc5ffb (good)\n;; QUESTION SECTION:\n;www.example.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.example.tp.\t\t3600\tIN\tA\t203.0.113.124\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.33#53(172.25.226.33) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 87\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 +noall +answer @172.25.226.41 mail.partner.tp A 2>&1; sleep 1; dig +time=3 +tries=1 +noall +answer @172.25.226.41 mail.partner.tp A 2>&1": [
+    "mail.partner.tp.\t3565\tIN\tA\t198.51.100.92\nmail.partner.tp.\t3564\tIN\tA\t198.51.100.92\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 -x 172.25.226.121 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 -x 172.25.226.121\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 24682\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;121.226.25.172.in-addr.arpa.\tIN\tPTR\n\n;; ANSWER SECTION:\n121.226.25.172.in-addr.arpa. 3600 IN\tPTR\tm1.example.tp.\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 83\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 -x 172.25.226.33 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 -x 172.25.226.33\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 18151\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;33.226.25.172.in-addr.arpa.\tIN\tPTR\n\n;; ANSWER SECTION:\n33.226.25.172.in-addr.arpa. 3600 IN\tPTR\tns1.example.tp.\n\n;; Query time: 7 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 83\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 -x 172.25.226.41 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 -x 172.25.226.41\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 49359\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;41.226.25.172.in-addr.arpa.\tIN\tPTR\n\n;; ANSWER SECTION:\n41.226.25.172.in-addr.arpa. 3600 IN\tPTR\tdns.example.tp.\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 83\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.portal.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 37669\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.portal.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.portal.tp.\t\t3600\tIN\tA\t172.25.226.39\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 58\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.226.41 -x 172.29.101.56 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.226.41 -x 172.29.101.56\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 44425\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;56.101.29.172.in-addr.arpa.\tIN\tPTR\n\n;; ANSWER SECTION:\n56.101.29.172.in-addr.arpa. 3565 IN\tPTR\tbackup.partner.tp.\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.41#53(172.25.226.41) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 86\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.226.41 metrics69.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.226.41 metrics69.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 43469\n;; flags: qr aa rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;metrics69.partner.tp.\t\tIN\tA\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.41#53(172.25.226.41) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 49\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.226.41 nx-809b56.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.226.41 nx-809b56.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 56959\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;nx-809b56.partner.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\npartner.tp.\t\t504\tIN\tSOA\tns.partner.tp. hostmaster.partner.tp. 2026121901 3600 900 604800 540\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.41#53(172.25.226.41) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 99\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.226.41 planning.team.internal A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.226.41 planning.team.internal A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 39331\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;planning.team.internal.\t\tIN\tA\n\n;; ANSWER SECTION:\nplanning.team.internal.\t3565\tIN\tA\t172.25.226.138\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.41#53(172.25.226.41) (UDP)\n;; WHEN: Sat Dec 19 15:45:02 UTC 2026\n;; MSG SIZE  rcvd: 67\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.226.41 www.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.226.41 www.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 51150\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.partner.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.partner.tp.\t\t3565\tIN\tA\t198.51.100.236\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.41#53(172.25.226.41) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 59\n\n",
+    0
+   ],
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ]
+  },
+  "h2 1": {
+   "dig +time=1 +tries=1 +norecurse @192.168.123.160 example.tp NS 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @192.168.123.160 example.tp NS\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 18917\n;; flags: qr; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 2\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 4751c02d0334c6ca010000006b26a67d852a4773165fce5b (good)\n;; QUESTION SECTION:\n;example.tp.\t\t\tIN\tNS\n\n;; AUTHORITY SECTION:\nexample.tp.\t\t300\tIN\tNS\tns1.example.tp.\n\n;; ADDITIONAL SECTION:\nns1.example.tp.\t\t300\tIN\tA\t172.25.226.33\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.160#53(192.168.123.160) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 101\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @192.168.123.160 metrics69.partner.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @192.168.123.160 metrics69.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 64406\n;; flags: qr aa; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 2\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 4cc4fb19472c8d8b010000006b26a67d70144d0807078cbc (good)\n;; QUESTION SECTION:\n;metrics69.partner.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\nmetrics69.partner.tp.\t3600\tIN\tA\t198.51.100.224\n\n;; AUTHORITY SECTION:\npartner.tp.\t\t3600\tIN\tNS\tns.partner.tp.\n\n;; ADDITIONAL SECTION:\nns.partner.tp.\t\t3600\tIN\tA\t192.168.123.160\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.160#53(192.168.123.160) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 126\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @192.168.123.160 oldsite.tp NS 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @192.168.123.160 oldsite.tp NS\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 53897\n;; flags: qr; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 2\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: d78512b706d522f8010000006b26a67d38534d1ccca00670 (good)\n;; QUESTION SECTION:\n;oldsite.tp.\t\t\tIN\tNS\n\n;; AUTHORITY SECTION:\noldsite.tp.\t\t300\tIN\tNS\tns.oldsite.tp.\n\n;; ADDITIONAL SECTION:\nns.oldsite.tp.\t\t300\tIN\tA\t192.168.123.2\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.160#53(192.168.123.160) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 100\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 +norecurse @192.168.123.56 www.dev.branch.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 +norecurse @192.168.123.56 www.dev.branch.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 61409\n;; flags: qr; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 2\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 6a712cc9e2d05ae0010000006b26a67d6d144054070d2ab6 (good)\n;; QUESTION SECTION:\n;www.dev.branch.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\ndev.branch.tp.\t\t3600\tIN\tNS\tns.dev.branch.tp.\n\n;; ADDITIONAL SECTION:\nns.dev.branch.tp.\t3600\tIN\tA\t192.168.123.157\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.56#53(192.168.123.56) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 107\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.123 payroll.portal.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.123 payroll.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 29375\n;; flags: qr aa rd; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: d7d0009587b24b09010000006b26a67d75d8db6a752f8370 (good)\n;; QUESTION SECTION:\n;payroll.portal.tp.\t\tIN\tA\n\n;; AUTHORITY SECTION:\nportal.tp.\t\t300\tIN\tSOA\tns.portal.tp. hostmaster.portal.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.123#53(172.25.226.123) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 124\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.123 www.portal.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.123 www.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 645\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 2ea9c9cb8831052a010000006b26a67d474e5943965a87f2 (good)\n;; QUESTION SECTION:\n;www.portal.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.portal.tp.\t\t3600\tIN\tA\t203.0.113.137\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.123#53(172.25.226.123) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 86\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.235 kiosk14.shop.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.235 kiosk14.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 23323\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 1802aaf9ee1cca18010000006b26a67da1a5061c9b3656bb (good)\n;; QUESTION SECTION:\n;kiosk14.shop.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\nkiosk14.shop.tp.\t300\tIN\tA\t203.0.113.138\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.235#53(172.25.226.235) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 88\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.235 sale55.shop.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.235 sale55.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 36033\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 3e41ffadf4cfe4e8010000006b26a67deb748c346b28507c (good)\n;; QUESTION SECTION:\n;sale55.shop.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nsale55.shop.tp.\t\t3600\tIN\tA\t203.0.113.250\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.235#53(172.25.226.235) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 87\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @192.168.123.157 dev.branch.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.123.157 dev.branch.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 74\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 51cd25363f02947e010000006b26a67dd3a8b7674aadc977 (good)\n;; QUESTION SECTION:\n;dev.branch.tp.\t\t\tIN\tSOA\n\n;; ANSWER SECTION:\ndev.branch.tp.\t\t3600\tIN\tSOA\tns.dev.branch.tp. hostmaster.dev.branch.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.157#53(192.168.123.157) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 120\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @192.168.123.187 kiosk14.shop.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.123.187 kiosk14.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 30487\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 96a2cdd58b0feea6010000006b26a67d3b87cf0a720b0980 (good)\n;; QUESTION SECTION:\n;kiosk14.shop.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\nkiosk14.shop.tp.\t300\tIN\tA\t203.0.113.138\n\n;; Query time: 3 msec\n;; SERVER: 192.168.123.187#53(192.168.123.187) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 88\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @192.168.123.187 sale55.shop.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.123.187 sale55.shop.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 43034\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 8c630b05a791d20b010000006b26a67d4baa32dc2453629c (good)\n;; QUESTION SECTION:\n;sale55.shop.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nsale55.shop.tp.\t\t3600\tIN\tA\t203.0.113.250\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.187#53(192.168.123.187) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 87\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @192.168.123.2 oldsite.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.123.2 oldsite.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 11857\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: e8c07830ddda0190010000006b26a67da8d37241be7e6b56 (good)\n;; QUESTION SECTION:\n;oldsite.tp.\t\t\tIN\tSOA\n\n;; ANSWER SECTION:\noldsite.tp.\t\t3600\tIN\tSOA\tns.oldsite.tp. hostmaster.oldsite.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.2#53(192.168.123.2) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 117\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 -y hmac-sha256:transfer-shop-tp:cJ3XFvsleFB2xDAwrMOwsJy77J/XcgQaMK58QbDooIw= @172.25.226.235 shop.tp AXFR 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 -y hmac-sha256:transfer-shop-tp:cJ3XFvsleFB2xDAwrMOwsJy77J/XcgQaMK58QbDooIw= @172.25.226.235 shop.tp AXFR\n; (1 server found)\n;; global options: +cmd\nshop.tp.\t\t3600\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121905 3600 900 604800 300\nshop.tp.\t\t3600\tIN\tMX\t10 www.shop.tp.\nshop.tp.\t\t3600\tIN\tNS\tns1.shop.tp.\nshop.tp.\t\t3600\tIN\tNS\tns2.shop.tp.\nkiosk14.shop.tp.\t300\tIN\tA\t203.0.113.138\nns1.shop.tp.\t\t3600\tIN\tA\t172.25.226.235\nns2.shop.tp.\t\t3600\tIN\tA\t192.168.123.187\nsale55.shop.tp.\t\t3600\tIN\tA\t203.0.113.250\nwww.shop.tp.\t\t3600\tIN\tA\t203.0.113.10\nshop.tp.\t\t3600\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121905 3600 900 604800 300\ntransfer-shop-tp.\t0\tANY\tTSIG\thmac-sha256. 1797695101 300 32 aFB8dLC+h3fW+LRKJ4zzEFQAKtEG15VpH1UHtX/Zk6U= 793 NOERROR 0 \n;; Query time: 0 msec\n;; SERVER: 172.25.226.235#53(172.25.226.235) (TCP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; XFR size: 10 records (messages 1, bytes 387)\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 mail.oldsite.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 mail.oldsite.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 43481\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;mail.oldsite.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\nmail.oldsite.tp.\t3600\tIN\tA\t203.0.113.143\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 60\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 oldsite.tp MX 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 oldsite.tp MX\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 6456\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;oldsite.tp.\t\t\tIN\tMX\n\n;; ANSWER SECTION:\noldsite.tp.\t\t3600\tIN\tMX\t10 mail.oldsite.tp.\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 60\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.dev.branch.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.dev.branch.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 28982\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.dev.branch.tp.\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.dev.branch.tp.\t3600\tIN\tA\t203.0.113.224\n\n;; Query time: 3 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 62\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.example.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.example.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 62973\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.example.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.example.tp.\t\t3600\tIN\tA\t203.0.113.124\n\n;; Query time: 3 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 59\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.oldsite.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.oldsite.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 53621\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.oldsite.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.oldsite.tp.\t\t3600\tIN\tA\t203.0.113.20\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 59\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @127.0.0.1 www.portal.tp A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @127.0.0.1 www.portal.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 7925\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.portal.tp.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.portal.tp.\t\t3600\tIN\tA\t203.0.113.137\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 58\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.226.235 shop.tp AXFR 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.226.235 shop.tp AXFR\n; (1 server found)\n;; global options: +cmd\n; Transfer failed.\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.226.41 www.partner.tp A 2>&1": [
+    ";; missing question section\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.226.41 www.partner.tp A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: REFUSED, id: 51088\n;; flags: qr rd; QUERY: 0, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 0\n;; WARNING: recursion requested but not available\n\n;; Query time: 3 msec\n;; SERVER: 172.25.226.41#53(172.25.226.41) (UDP)\n;; WHEN: Sat Dec 19 15:45:01 UTC 2026\n;; MSG SIZE  rcvd: 12\n\n",
+    0
+   ],
+   "if pgrep -x unbound >/dev/null; then unbound-control -c /etc/unbound/reference.conf reload >/dev/null 2>&1; else unbound -c /etc/unbound/reference.conf </dev/null >/dev/null 2>&1; fi; sleep 0.5; pgrep -x unbound >/dev/null && echo reference-up": [
+    "reference-up\n",
+    0
+   ],
+   "printf '%s\\n' 'server 172.25.226.235' 'zone shop.tp.' 'update add intruder-809b56.shop.tp. 60 TXT \"x\"' send | nsupdate -t 5 2>&1": [
+    "update failed: REFUSED\n",
+    2
+   ],
+   "printf '%s\\n' 'server 172.25.226.235' 'zone shop.tp.' 'update delete probe.shop.tp. TXT' 'update add probe.shop.tp. 60 TXT \"809b56ee8a144032\"' send | nsupdate -t 5 -y hmac-sha256:ddns-shop-tp:fb7QHnLyzjQjGmv91x47FNz9DK2V56A4QPYNfBA3mrI= 2>&1": [
+    "",
+    0
+   ]
+  },
+  "h2 2": {
+   "dig +time=1 +tries=1 @172.25.226.235 probe.shop.tp TXT 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.235 probe.shop.tp TXT\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 45099\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: e746e8bfe9c11c0b010000006b26a681485fd032eed6a514 (good)\n;; QUESTION SECTION:\n;probe.shop.tp.\t\t\tIN\tTXT\n\n;; ANSWER SECTION:\nprobe.shop.tp.\t\t60\tIN\tTXT\t\"809b56ee8a144032\"\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.235#53(172.25.226.235) (UDP)\n;; WHEN: Sat Dec 19 15:45:05 UTC 2026\n;; MSG SIZE  rcvd: 99\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.226.235 shop.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.226.235 shop.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 46324\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 31c74f11e12581fd010000006b26a681c61312a126d38c1f (good)\n;; QUESTION SECTION:\n;shop.tp.\t\t\tIN\tSOA\n\n;; ANSWER SECTION:\nshop.tp.\t\t3600\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121906 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 172.25.226.235#53(172.25.226.235) (UDP)\n;; WHEN: Sat Dec 19 15:45:05 UTC 2026\n;; MSG SIZE  rcvd: 115\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @192.168.123.187 probe.shop.tp TXT 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.123.187 probe.shop.tp TXT\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1925\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: e9ac82e104e919e1010000006b26a6816afb6893fa602604 (good)\n;; QUESTION SECTION:\n;probe.shop.tp.\t\t\tIN\tTXT\n\n;; ANSWER SECTION:\nprobe.shop.tp.\t\t60\tIN\tTXT\t\"809b56ee8a144032\"\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.187#53(192.168.123.187) (UDP)\n;; WHEN: Sat Dec 19 15:45:05 UTC 2026\n;; MSG SIZE  rcvd: 99\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @192.168.123.187 shop.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.123.187 shop.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 51361\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 3679296fc9b61a9b010000006b26a6812cd438d5a8d7089d (good)\n;; QUESTION SECTION:\n;shop.tp.\t\t\tIN\tSOA\n\n;; ANSWER SECTION:\nshop.tp.\t\t3600\tIN\tSOA\tns1.shop.tp. hostmaster.shop.tp. 2026121906 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 192.168.123.187#53(192.168.123.187) (UDP)\n;; WHEN: Sat Dec 19 15:45:05 UTC 2026\n;; MSG SIZE  rcvd: 115\n\n",
+    0
+   ],
+   "sleep 2; echo waited": [
+    "waited\n",
+    0
+   ]
+  },
+  "h2 3": {
+   "printf '%s\\n' 'server 172.25.226.235' 'zone shop.tp.' 'update delete probe.shop.tp. TXT' send | nsupdate -t 5 -y hmac-sha256:ddns-shop-tp:fb7QHnLyzjQjGmv91x47FNz9DK2V56A4QPYNfBA3mrI= 2>&1": [
+    "",
+    0
+   ]
+  },
+  "legacy 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"oldsite.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.oldsite.tp\";\n};\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @127.0.0.1 oldsite.tp SOA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @127.0.0.1 oldsite.tp SOA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 54152\n;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n;; WARNING: recursion requested but not available\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 5da1b685ce0d4a4d010000006b26a67cdb051a1da458989f (good)\n;; QUESTION SECTION:\n;oldsite.tp.\t\t\tIN\tSOA\n\n;; ANSWER SECTION:\noldsite.tp.\t\t3600\tIN\tSOA\tns.oldsite.tp. hostmaster.oldsite.tp. 2026121901 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 127.0.0.1#53(127.0.0.1) (UDP)\n;; WHEN: Sat Dec 19 15:45:00 UTC 2026\n;; MSG SIZE  rcvd: 117\n\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 4\n-rw-r--r-- 1 bind bind 231 Dec 19 15:44 db.oldsite.tp\n",
+    0
+   ],
+   "ls -l /var/lib/bind/db.oldsite.tp; ss -ulnp | grep ':53 '": [
+    "-rw-r--r-- 1 bind bind 231 Dec 19 15:44 /var/lib/bind/db.oldsite.tp\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=109))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=119))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=118))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=117))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=116))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=115))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=114))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=113))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=112))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=111))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=110))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=108))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=107))\nUNCONN 0      0      192.168.123.2:53        0.0.0.0:*    users:((\"named\",pid=278,fd=106))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=76))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=75))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=77))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=74))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=73))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=71))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=72))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=70))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=69))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=68))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=67))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=66))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=65))\nUNCONN 0      0          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=278,fd=64))\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone oldsite.tp/IN: loaded serial 2026121901\n",
+    0
+   ],
+   "named-checkzone oldsite.tp /var/lib/bind/db.oldsite.tp 2>&1": [
+    "zone oldsite.tp/IN: loaded serial 2026121901\nOK\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns1 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"example.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.example.tp\";\n};\nzone \"226.25.172.in-addr.arpa\" {\n    type primary;\n    file \"/var/lib/bind/db.226.25.172.in-addr.arpa\";\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 8\n-rw-r--r-- 1 bind bind 241 Dec 19 15:44 db.226.25.172.in-addr.arpa\n-rw-r--r-- 1 bind bind 339 Dec 19 15:44 db.example.tp\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone example.tp/IN: loaded serial 2026121901\nzone 226.25.172.in-addr.arpa/IN: loaded serial 2026121901\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=102))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=100))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=99))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=98))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=93))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=94))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=90))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=88))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=89))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=85))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=82))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=81))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=80))\nLISTEN 0      10         127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=78))\nLISTEN 0      5          127.0.0.1:953       0.0.0.0:*    users:((\"named\",pid=223,fd=135))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=128))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=130))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=132))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=129))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=133))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=131))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=127))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=126))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=125))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=124))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=123))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=122))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=121))\nLISTEN 0      10     172.25.226.33:53        0.0.0.0:*    users:((\"named\",pid=223,fd=120))\nLISTEN 0      5              [::1]:953          [::]:*    users:((\"named\",pid=223,fd=136))\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns3 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "key \"transfer-shop-tp\" {\n\talgorithm hmac-sha256;\n\tsecret \"cJ3XFvsleFB2xDAwrMOwsJy77J/XcgQaMK58QbDooIw=\";\n};\nkey \"ddns-shop-tp\" {\n\talgorithm hmac-sha256;\n\tsecret \"fb7QHnLyzjQjGmv91x47FNz9DK2V56A4QPYNfBA3mrI=\";\n};\nzone \"shop.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.shop.tp\";\n    allow-transfer { key transfer-shop-tp; };\n    update-policy { grant ddns-shop-tp zonesub ANY; };\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 8\n-rw-r--r-- 1 bind bind  267 Dec 19 15:44 db.shop.tp\n-rw-r--r-- 1 bind bind 1143 Dec 19 15:44 db.shop.tp.jnl\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone shop.tp/IN: loaded serial 2026121902\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns4 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "key \"transfer-shop-tp\" {\n\talgorithm hmac-sha256;\n\tsecret \"cJ3XFvsleFB2xDAwrMOwsJy77J/XcgQaMK58QbDooIw=\";\n};\nzone \"shop.tp\" {\n    type secondary;\n    file \"/var/lib/bind/db.shop.tp\";\n    primaries { 172.25.226.235 key transfer-shop-tp; };\n    allow-transfer { none; };\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 8\n-rw-r--r-- 1 bind bind 469 Dec 19 15:44 db.shop.tp\n-rw-r--r-- 1 bind bind 726 Dec 19 15:44 db.shop.tp.jnl\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q   Local Address:Port Peer Address:PortProcess\nLISTEN 0      5            127.0.0.1:953       0.0.0.0:*    users:((\"named\",pid=220,fd=135))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=81))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=101))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=97))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=96))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=93))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=98))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=90))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=92))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=87))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=85))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=84))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=83))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=80))\nLISTEN 0      10           127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=220,fd=78))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=131))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=132))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=129))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=130))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=133))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=128))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=125))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=127))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=126))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=122))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=124))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=123))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=121))\nLISTEN 0      10     192.168.123.187:53        0.0.0.0:*    users:((\"named\",pid=220,fd=120))\nLISTEN 0      5                [::1]:953          [::]:*    users:((\"named\",pid=220,fd=136))\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns4 2": {
+   "journalctl -u named --no-pager -n 300 2>&1": [
+    "Dec 19 15:44:24 ns4 systemd[1]: Starting named.service - BIND Domain Name Server...\nDec 19 15:44:24 ns4 named[220]: starting BIND 9.20.30-1~deb13u1-Debian (Stable Release) <id:>\nDec 19 15:44:24 ns4 named[220]: running on Linux x86_64 6.12.122+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.122-1 (2026-12-15) (Debian GNU/Linux 13 (trixie))\nDec 19 15:44:24 ns4 named[220]: built with  '--build=x86_64-linux-gnu' '--prefix=/usr' '--includedir=${prefix}/include' '--mandir=${prefix}/share/man' '--infodir=${prefix}/share/info' '--sysconfdir=/etc' '--localstatedir=/var' '--disable-option-checking' '--disable-silent-rules' '--libdir=${prefix}/lib/x86_64-linux-gnu' '--runstatedir=/run' '--disable-maintainer-mode' '--disable-dependency-tracking' '--libdir=/usr/lib/x86_64-linux-gnu' '--sysconfdir=/etc/bind' '--with-python=python3' '--localstatedir=/' '--enable-threads' '--enable-largefile' '--with-libtool' '--enable-shared' '--disable-static' '--with-gost=no' '--with-openssl=/usr' '--with-gssapi=yes' '--with-libidn2' '--with-json-c' '--with-lmdb=/usr' '--with-gnu-ld' '--with-maxminddb' '--with-atf=no' '--enable-ipv6' '--enable-rrl' '--enable-filter-aaaa' '--disable-native-pkcs11' '--enable-dnstap' 'build_alias=x86_64-linux-gnu' 'CFLAGS=-g -O2 -Werror=implicit-function-declaration -ffile-prefix-map=/build/reproducible-path/bind9-9.20.30=. -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -fcf-protection -fno-strict-aliasing -fno-delete-null-pointer-checks -DNO_VERSION_DATE -DDIG_SIGCHASE' 'LDFLAGS=-Wl,-z,relro -Wl,-z,now' 'CPPFLAGS=-Wdate-time -D_FORTIFY_SOURCE=2'\nDec 19 15:44:24 ns4 named[220]: running as: named -f -u bind\nDec 19 15:44:24 ns4 named[220]: compiled by GCC 14.2.0\nDec 19 15:44:24 ns4 named[220]: compiled with OpenSSL version: OpenSSL 3.5.7 9 Jun 2026\nDec 19 15:44:24 ns4 named[220]: linked to OpenSSL version: OpenSSL 3.5.9 29 Sep 2026\nDec 19 15:44:24 ns4 named[220]: compiled with libuv version: 1.50.0\nDec 19 15:44:24 ns4 named[220]: linked to libuv version: 1.50.0\nDec 19 15:44:24 ns4 named[220]: compiled with liburcu version: 0.15.2\nDec 19 15:44:24 ns4 named[220]: compiled with jemalloc version: 5.3.0\nDec 19 15:44:24 ns4 named[220]: compiled with libnghttp2 version: 1.64.0\nDec 19 15:44:24 ns4 named[220]: linked to libnghttp2 version: 1.64.0\nDec 19 15:44:24 ns4 named[220]: compiled with libxml2 version: 2.9.14\nDec 19 15:44:24 ns4 named[220]: linked to libxml2 version: 20914\nDec 19 15:44:24 ns4 named[220]: compiled with json-c version: 0.18\nDec 19 15:44:24 ns4 named[220]: linked to json-c version: 0.18\nDec 19 15:44:24 ns4 named[220]: compiled with zlib version: 1.3.1\nDec 19 15:44:24 ns4 named[220]: linked to zlib version: 1.3.1\nDec 19 15:44:24 ns4 named[220]: linked to maxminddb version: 1.12.2\nDec 19 15:44:24 ns4 named[220]: compiled with protobuf-c version: 1.5.1\nDec 19 15:44:24 ns4 named[220]: linked to protobuf-c version: 1.5.1\nDec 19 15:44:24 ns4 named[220]: ----------------------------------------------------\nDec 19 15:44:24 ns4 named[220]: BIND 9 is maintained by Internet Systems Consortium,\nDec 19 15:44:24 ns4 named[220]: Inc. (ISC), a non-profit 501(c)(3) public-benefit\nDec 19 15:44:24 ns4 named[220]: corporation.  Support and training for BIND 9 are\nDec 19 15:44:24 ns4 named[220]: available at https://www.isc.org/support\nDec 19 15:44:24 ns4 named[220]: ----------------------------------------------------\nDec 19 15:44:24 ns4 named[220]: adjusted limit on open files from 1024 to 524288\nDec 19 15:44:24 ns4 named[220]: found 14 CPUs, using 14 worker threads\nDec 19 15:44:24 ns4 named[220]: DNSSEC algorithms: RSASHA1 NSEC3RSASHA1 RSASHA256 RSASHA512 ECDSAP256SHA256 ECDSAP384SHA384 ED25519 ED448\nDec 19 15:44:24 ns4 named[220]: DS algorithms: SHA-1 SHA-256 SHA-384\nDec 19 15:44:24 ns4 named[220]: HMAC algorithms: HMAC-MD5 HMAC-SHA1 HMAC-SHA224 HMAC-SHA256 HMAC-SHA384 HMAC-SHA512\nDec 19 15:44:24 ns4 named[220]: TKEY mode 2 support (Diffie-Hellman): no\nDec 19 15:44:24 ns4 named[220]: TKEY mode 3 support (GSS-API): yes\nDec 19 15:44:24 ns4 named[220]: the initial working directory is '/'\nDec 19 15:44:24 ns4 named[220]: loading configuration from '/etc/bind/named.conf'\nDec 19 15:44:24 ns4 named[220]: the working directory is now '/var/cache/bind'\nDec 19 15:44:24 ns4 named[220]: looking for GeoIP2 databases in '/usr/share/GeoIP'\nDec 19 15:44:24 ns4 named[220]: using default UDP/IPv4 port range: [32768, 60999]\nDec 19 15:44:24 ns4 named[220]: using default UDP/IPv6 port range: [32768, 60999]\nDec 19 15:44:24 ns4 named[220]: listening on IPv4 interface lo, 127.0.0.1#53\nDec 19 15:44:24 ns4 named[220]: listening on IPv4 interface eth0, 192.168.123.187#53\nDec 19 15:44:24 ns4 named[220]: Disabling periodic interface re-scans timer\nDec 19 15:44:24 ns4 named[220]: generating session key for dynamic DNS\nDec 19 15:44:24 ns4 named[220]: configuring command channel from '/etc/bind/rndc.key'\nDec 19 15:44:24 ns4 named[220]: command channel listening on 127.0.0.1#953\nDec 19 15:44:24 ns4 named[220]: configuring command channel from '/etc/bind/rndc.key'\nDec 19 15:44:24 ns4 named[220]: command channel listening on ::1#953\nDec 19 15:44:24 ns4 named[220]: all zones loaded\nDec 19 15:44:24 ns4 named[220]: FIPS mode is disabled\nDec 19 15:44:24 ns4 named[220]: running\nDec 19 15:44:24 ns4 systemd[1]: Started named.service - BIND Domain Name Server.\nDec 19 15:44:24 ns4 named[220]: zone shop.tp/IN: Transfer started.\nDec 19 15:44:24 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: connected using 172.25.226.235#53 TSIG transfer-shop-tp\nDec 19 15:44:24 ns4 named[220]: zone shop.tp/IN: transferred serial 2026121902: TSIG 'transfer-shop-tp'\nDec 19 15:44:24 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: Transfer status: success\nDec 19 15:44:24 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: Transfer completed: 1 messages, 9 records, 335 bytes, 0.001 secs (335000 bytes/sec) (serial 2026121902)\nDec 19 15:44:24 ns4 named[220]: zone shop.tp/IN: sending notifies (serial 2026121902)\nDec 19 15:44:28 ns4 named[220]: client @0x7fe57781a000 172.25.226.235#60724: received notify for zone 'shop.tp'\nDec 19 15:44:28 ns4 named[220]: zone shop.tp/IN: notify from 172.25.226.235#60724: serial 2026121904\nDec 19 15:44:28 ns4 named[220]: zone shop.tp/IN: Transfer started.\nDec 19 15:44:28 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: connected using 172.25.226.235#53 TSIG transfer-shop-tp\nDec 19 15:44:28 ns4 named[220]: zone shop.tp/IN: transferred serial 2026121904: TSIG 'transfer-shop-tp'\nDec 19 15:44:28 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: Transfer status: success\nDec 19 15:44:28 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: Transfer completed: 1 messages, 11 records, 394 bytes, 0.003 secs (131333 bytes/sec) (serial 2026121904)\nDec 19 15:44:29 ns4 named[220]: zone shop.tp/IN: sending notifies (serial 2026121904)\nDec 19 15:44:33 ns4 named[220]: client @0x7fe56be50000 172.25.226.235#37969: received notify for zone 'shop.tp'\nDec 19 15:44:33 ns4 named[220]: zone shop.tp/IN: notify from 172.25.226.235#37969: serial 2026121905\nDec 19 15:44:33 ns4 named[220]: zone shop.tp/IN: Transfer started.\nDec 19 15:44:33 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: connected using 172.25.226.235#53 TSIG transfer-shop-tp\nDec 19 15:44:33 ns4 named[220]: zone shop.tp/IN: transferred serial 2026121905: TSIG 'transfer-shop-tp'\nDec 19 15:44:33 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: Transfer status: success\nDec 19 15:44:33 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: Transfer completed: 1 messages, 5 records, 319 bytes, 0.027 secs (11814 bytes/sec) (serial 2026121905)\nDec 19 15:44:34 ns4 named[220]: zone shop.tp/IN: sending notifies (serial 2026121905)\nDec 19 15:45:01 ns4 named[220]: client @0x7fe56a820000 172.25.226.235#42140: received notify for zone 'shop.tp'\nDec 19 15:45:01 ns4 named[220]: zone shop.tp/IN: notify from 172.25.226.235#42140: serial 2026121906\nDec 19 15:45:01 ns4 named[220]: zone shop.tp/IN: Transfer started.\nDec 19 15:45:01 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: connected using 172.25.226.235#53 TSIG transfer-shop-tp\nDec 19 15:45:01 ns4 named[220]: zone shop.tp/IN: transferred serial 2026121906: TSIG 'transfer-shop-tp'\nDec 19 15:45:01 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: Transfer status: success\nDec 19 15:45:01 ns4 named[220]: 0x7fe56be3a000: transfer of 'shop.tp/IN' from 172.25.226.235#53: Transfer completed: 1 messages, 5 records, 319 bytes, 0.003 secs (106333 bytes/sec) (serial 2026121906)\nDec 19 15:45:01 ns4 named[220]: zone shop.tp/IN: sending notifies (serial 2026121906)\n",
+    0
+   ]
+  },
+  "ns6 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"branch.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.branch.tp\";\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 4\n-rw-r--r-- 1 bind bind 232 Dec 19 15:44 db.branch.tp\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone branch.tp/IN: loaded serial 2026121902\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "ns7 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "zone \"dev.branch.tp\" {\n    type primary;\n    file \"/var/lib/bind/db.dev.branch.tp\";\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 4\n-rw-r--r-- 1 bind bind 194 Dec 19 15:44 db.dev.branch.tp\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone dev.branch.tp/IN: loaded serial 2026121901\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  },
+  "resolver 1": {
+   "cat /etc/unbound/unbound.conf.d/resolver.conf 2>&1": [
+    "server:\n    interface: 0.0.0.0\n    access-control: 127.0.0.0/8 allow\n    access-control: 172.25.226.0/24 allow\n    root-hints: \"/etc/unbound/root.hints\"\n    local-zone: \"29.172.in-addr.arpa.\" nodefault\n    module-config: \"respip validator iterator\"\nstub-zone:\n    name: \"team.internal\"\n    stub-addr: 172.25.226.75\nrpz:\n    name: \"rpz.example.tp\"\n    zonefile: \"/etc/unbound/rpz.zone\"\n    rpz-log: yes\n    rpz-log-name: \"site-rpz\"\n",
+    0
+   ],
+   "ls -l /etc/unbound /etc/unbound/unbound.conf.d": [
+    "/etc/unbound:\ntotal 12\n-rw-r--r-- 1 root root  63 Dec 19 15:44 root.hints\n-rw-r--r-- 1 root root 180 Dec 19 15:44 rpz.zone\n-rw-r--r-- 1 root root 341 Oct  4  2024 unbound.conf\ndrwxr-xr-x 1 root root  90 Dec 19 15:44 unbound.conf.d\n\n/etc/unbound/unbound.conf.d:\ntotal 8\n-rw-r--r-- 1 root root 192 Jul 23 09:44 remote-control.conf\n-rw-r--r-- 1 root root 431 Dec 19 15:44 resolver.conf\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess\nLISTEN 0      256          0.0.0.0:53        0.0.0.0:*    users:((\"unbound\",pid=224,fd=4))\n",
+    0
+   ],
+   "systemctl is-active unbound": [
+    "active\n",
+    0
+   ],
+   "unbound-checkconf 2>&1": [
+    "unbound-checkconf: no errors in /etc/unbound/unbound.conf\n",
+    0
+   ],
+   "unbound-control list_local_zones 2>&1 | grep -v ' static$' | head -n 20": [
+    "localhost. redirect\n",
+    0
+   ],
+   "unbound-control list_stubs 2>&1": [
+    ". IN stub prime ns.root. 192.168.123.254\nteam.internal. IN stub noprime 172.25.226.75\n",
+    0
+   ]
+  },
+  "resolver 2": {
+   "journalctl -u unbound --no-pager -n 300 2>&1": [
+    "Dec 19 15:44:23 resolver systemd[1]: Starting unbound.service - Unbound DNS server...\nDec 19 15:44:23 resolver unbound[224]: [1797695063] unbound[224:0] warning: so-sndbuf 4194304 was not granted. Got 425984. To fix: start with root permissions(linux) or sysctl bigger net.core.wmem_max(linux) or kern.ipc.maxsockbuf(bsd) values. or set so-sndbuf: 0 (use system value).\nDec 19 15:44:23 resolver unbound[224]: [224:0] notice: init module 0: respip\nDec 19 15:44:23 resolver unbound[224]: [224:0] notice: init module 1: validator\nDec 19 15:44:23 resolver unbound[224]: [224:0] notice: init module 2: iterator\nDec 19 15:44:23 resolver unbound[224]: [224:0] info: start of service (unbound 1.26.2).\nDec 19 15:44:23 resolver systemd[1]: Started unbound.service - Unbound DNS server.\nDec 19 15:44:27 resolver unbound[224]: [224:0] info: rpz: applied [site-rpz] metrics69.partner.tp. rpz-nxdomain 172.25.226.51@56892 metrics69.partner.tp. A IN\nDec 19 15:45:02 resolver unbound[224]: [224:0] info: rpz: applied [site-rpz] metrics69.partner.tp. rpz-nxdomain 172.25.226.51@43709 metrics69.partner.tp. A IN\n",
+    0
+   ]
+  },
+  "split 1": {
+   "cat /etc/bind/named.conf.local 2>&1": [
+    "view \"internal\" {\n    match-clients { 172.25.226.0/24; localhost; };\n    zone \"portal.tp\" {\n        type primary;\n        file \"/var/lib/bind/db.portal.tp.internal\";\n    };\n};\nview \"external\" {\n    match-clients { any; };\n    zone \"portal.tp\" {\n        type primary;\n        file \"/var/lib/bind/db.portal.tp.external\";\n    };\n};\n",
+    0
+   ],
+   "ls -l /var/lib/bind": [
+    "total 8\n-rw-r--r-- 1 bind bind 177 Dec 19 15:44 db.portal.tp.external\n-rw-r--r-- 1 bind bind 205 Dec 19 15:44 db.portal.tp.internal\n",
+    0
+   ],
+   "named-checkconf -z 2>&1 | head -n 30": [
+    "zone portal.tp/IN: loaded serial 2026121901\nzone portal.tp/IN: loaded serial 2026121901\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q  Local Address:Port Peer Address:PortProcess\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=104))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=97))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=101))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=91))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=89))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=96))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=93))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=92))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=87))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=85))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=83))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=81))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=80))\nLISTEN 0      10          127.0.0.1:53        0.0.0.0:*    users:((\"named\",pid=223,fd=78))\nLISTEN 0      5           127.0.0.1:953       0.0.0.0:*    users:((\"named\",pid=223,fd=135))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=133))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=132))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=130))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=131))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=129))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=128))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=127))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=126))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=125))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=124))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=123))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=122))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=121))\nLISTEN 0      10     172.25.226.123:53        0.0.0.0:*    users:((\"named\",pid=223,fd=120))\nLISTEN 0      5               [::1]:953          [::]:*    users:((\"named\",pid=223,fd=136))\n",
+    0
+   ],
+   "systemctl is-active named": [
+    "active\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  80.0,
+  6.0
+ ]
+}

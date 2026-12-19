@@ -1,0 +1,28 @@
+
+; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +norecurse @10.108.83.245 partner.tp NSEC
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 31926
+;; flags: qr aa; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 2
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+; COOKIE: 9b2040eaf664b2d0010000006b26a3dc3c42fc8f0e529a5a (good)
+;; QUESTION SECTION:
+;partner.tp.			IN	NSEC
+
+;; ANSWER SECTION:
+partner.tp.		300	IN	NSEC	mail.partner.tp. NS SOA MX TXT RRSIG NSEC DNSKEY CDS CDNSKEY TYPE65534
+
+;; AUTHORITY SECTION:
+partner.tp.		3600	IN	NS	ns.partner.tp.
+
+;; ADDITIONAL SECTION:
+ns.partner.tp.		3600	IN	A	10.108.83.245
+
+;; Query time: 3 msec
+;; SERVER: 10.108.83.245#53(10.108.83.245) (UDP)
+;; WHEN: Sat Dec 19 15:33:48 UTC 2026
+;; MSG SIZE  rcvd: 173
+

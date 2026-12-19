@@ -1,0 +1,6 @@
+;; ERROR: server replied with error 'REFUSED'
+;; ERROR: failed to query server 10.108.83.153@853(TCP)
+;; AXFR for xot.tp.
+;; Received 0 B
+;; Time 2026-12-19 15:33:49 UTC
+;; From 10.108.83.153@853(TLS) in 1.1 ms

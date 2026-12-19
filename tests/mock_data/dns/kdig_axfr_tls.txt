@@ -1,0 +1,10 @@
+;; AXFR for xot.tp.
+xot.tp.             	60	IN	SOA	ns.xot.tp. hostmaster.xot.tp. 7 60 60 600 60
+xot.tp.             	60	IN	NS	ns.xot.tp.
+ns.xot.tp.          	60	IN	A	10.108.83.153
+www.xot.tp.         	60	IN	A	192.0.2.7
+xot.tp.             	60	IN	SOA	ns.xot.tp. hostmaster.xot.tp. 7 60 60 600 60
+xfr.                	0	ANY	TSIG	hmac-sha256. 1797694429 300 32 viR/rJALgdEnsTDeczZ0eSoAnDcTZ8GgpXYlEz9Btec= 8020 NOERROR 0
+;; Received 247 B (1 messages, 5 records)
+;; Time 2026-12-19 15:33:49 UTC
+;; From 10.108.83.153@853(TLS) in 1.0 ms

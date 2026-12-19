@@ -1,0 +1,27 @@
+dnssec-policy: fast
+current time:  Sat Dec 19 15:33:52 2026
+
+key: 18109 (ECDSAP256SHA256), CSK
+  published:      yes - since Sat Dec 19 15:05:06 2026
+  key signing:    yes - since Sat Dec 19 15:05:06 2026
+  zone signing:   yes - since Sat Dec 19 15:06:26 2026
+
+  No rollover scheduled
+  - goal:           omnipresent
+  - dnskey:         omnipresent
+  - ds:             omnipresent
+  - zone rrsig:     rumoured
+  - key rrsig:      omnipresent
+
+key: 64677 (ECDSAP256SHA256), CSK
+  published:      yes - since Sat Dec 19 15:02:29 2026
+  key signing:    no
+  zone signing:   no
+
+  Key is retired, will be removed on Sun Dec 20 03:07:46 2026
+  - goal:           hidden
+  - dnskey:         omnipresent
+  - ds:             hidden
+  - zone rrsig:     unretentive
+  - key rrsig:      hidden
+

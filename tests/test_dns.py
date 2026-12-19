@@ -1,7 +1,10 @@
 """Unit tests of lib/dns.py on fixtures captured on BIND 9.18.49, unbound 1.17.1, kdig 3.2.6 and
 stubby 0.3.0 (tests/mock_data/dns/): dig / kdig / nsupdate parsers, DNSSEC maths (key tags and DS
 digests checked against dnssec-dsfromkey), BIND key files, configuration parsers (named.conf,
-unbound.conf, stubby.yml, Firefox), logs, rndc outputs and the renderers."""
+unbound.conf, stubby.yml, Firefox), logs, rndc outputs and the renderers; and, for dns2 / dns3 / dns4,
+on fixtures of the Debian 13 images (BIND 9.20.30, unbound 1.26.2, kdig 3.4.6, OpenSSH 10.0, OpenSSL 3.5,
+systemd 257, captured 2026-12-19): ss, SSHFP and TLSA, ssh -v and openssl -dane outputs, NSEC / NSEC3,
+resolvectl, kdig AXFR over TLS and the XoT journal, rndc dnssec -status during a rollover."""
 import base64
 import locale
 import re
@@ -660,3 +663,276 @@ def test_get_dns_identity_and_identities():
     grade.test.return_value = (fixture('dig_id_server_series.txt'), 0)
     assert dns.get_dns_identities(grade, 'c1', '172.25.172.53', count=6) == [
         'ecmp_dns1', 'ecmp_dns1', 'ecmp_dns2', 'ecmp_dns2', 'ecmp_dns1', 'ecmp_dns2']
+
+
+# ---------------------------------------------------------------------------
+# the lab's own servers (dns2, dns3, dns4): renderers of named / unbound
+# ---------------------------------------------------------------------------
+
+
+def test_render_named_options():
+    text = dns.render_named_options()
+    conf = dns.parse_named_conf(text)
+    assert conf['options']['recursion'] == 'no' and conf['options']['dnssec-validation'] == 'no'
+    assert conf['listen_on'] == [('', ['any'])]
+    local = dns.render_named_options(listen_on=('127.0.0.1',), extra=('listen-on port 853 tls xot { any; }',))
+    conf = dns.parse_named_conf(local)
+    assert conf['listen_on'] == [('', ['127.0.0.1']), ('port 853 tls xot', ['any'])]
+
+
+def test_render_zone_block():
+    text = (dns.render_tsig_key('xfr', 'S3cr3t=')
+            + dns.render_zone_block('shop.tp', file='/var/lib/bind/db.shop.tp', allow_transfer=('key xfr',),
+                                    update_policy=('grant ddns zonesub ANY',), allow_query=('localhost',),
+                                    dnssec_policy='lab', inline_signing=True)
+            + dns.render_zone_block('shop.tp', kind='secondary', file='/var/lib/bind/db.copy',
+                                    primaries=('10.0.0.2 key xfr',), indent='    '))
+    assert 'zone "shop.tp" {\n    type primary;' in text
+    assert '        type secondary;' in text            # the indent of a zone inside a view
+    conf = dns.parse_named_conf(text.replace('db.copy";\n    };', 'db.copy";\n    };', 1))
+    zone = conf['zones']['shop.tp']                      # the second declaration replaces the first
+    assert dns.zone_is_secondary(zone) and dns.primaries_addresses(zone) == ['10.0.0.2']
+    first = dns.parse_named_conf(dns.render_zone_block('shop.tp', file='/f', allow_transfer=('key xfr',),
+                                                       update_policy=('grant ddns zonesub ANY',),
+                                                       allow_query=('localhost',), dnssec_policy='lab',
+                                                       inline_signing=True))['zones']['shop.tp']
+    assert dns.acl_mentions_key(first['allow_transfer'], 'xfr') and first['update_policy'] == ['grant ddns zonesub ANY']
+    assert first['dnssec_policy'] == 'lab' and first['inline_signing'] is True
+    assert first['statements']['allow-query'] == ['localhost']
+    assert 'dnssec-policy default;' in dns.render_zone_block('a.tp', file='/f', dnssec_policy='default')
+
+
+def test_allow_transfer_over_tls_and_tls_blocks():
+    text = ('tls "xot" { cert-file "/etc/bind/tls/ns.pem"; key-file "/etc/bind/tls/ns.key"; };\n'
+            'tls "to-xot" { ca-file "/etc/bind/tls/ca.pem"; remote-hostname "ns.xot.tp"; };\n'
+            'options { listen-on { any; }; listen-on port 853 tls xot { any; }; };\n'
+            'zone "xot.tp" { type primary; file "/f"; allow-transfer port 853 transport tls { key "xfr"; }; };\n')
+    conf = dns.parse_named_conf(text)
+    assert conf['tls']['xot'] == {'cert-file': '/etc/bind/tls/ns.pem', 'key-file': '/etc/bind/tls/ns.key'}
+    assert conf['tls']['to-xot']['remote-hostname'] == 'ns.xot.tp'
+    assert ('port 853 tls xot', ['any']) in conf['listen_on']
+    zone = conf['zones']['xot.tp']
+    assert zone['allow_transfer_options'] == 'port 853 transport tls' and dns.acl_mentions_key(zone['allow_transfer'], 'xfr')
+
+
+def test_render_dnssec_policy():
+    text = dns.render_dnssec_policy('site', nsec3=True, timings={'dnskey-ttl': 60, 'parent-ds-ttl': 60})
+    policy = dns.parse_named_conf(text)['dnssec_policies']['site']
+    assert policy['nsec3param'] == 'iterations 0 optout no salt-length 0'
+    assert policy['dnskey-ttl'] == '60' and policy['keys'] == ['csk key-directory lifetime unlimited algorithm ecdsa256']
+    assert 'nsec3param' not in dns.render_dnssec_policy('plain')
+
+
+def test_render_reference_unbound():
+    text = dns.render_reference_unbound(listen=('127.0.0.1', '10.0.0.9'), access=('127.0.0.0/8', '10.0.0.0/24'),
+                                        nodefault=('10.in-addr.arpa',), stubs=(('acme.internal', '10.0.0.3'),))
+    conf = dns.parse_unbound_conf(text)
+    assert dns.unbound_interfaces(conf) == [('127.0.0.1', 53), ('10.0.0.9', 53)]
+    assert dns.unbound_values(conf, 'server', 'module-config') == ['iterator']
+    assert dns.unbound_values(conf, 'server', 'local-zone') == ['10.in-addr.arpa. nodefault']
+    assert dns.unbound_zone_clause(conf, 'stub-zone', 'acme.internal')['stub-addr'] == ['10.0.0.3']
+    assert dns.unbound_values(conf, 'remote-control', 'control-interface') == ['/run/unbound-reference.ctl']
+    validating = dns.parse_unbound_conf(dns.render_reference_unbound(anchor_file='/etc/unbound/anchor.key'))
+    assert dns.unbound_values(validating, 'server', 'module-config') == ['validator iterator']
+    assert dns.unbound_values(validating, 'server', 'trust-anchor-file') == ['/etc/unbound/anchor.key']
+
+
+def test_unbound_comments_and_tls_upstreams():
+    """unbound starts a comment at a # that begins a word only: the #name of a TLS upstream stays."""
+    conf = dns.parse_unbound_conf('forward-zone:\n    name: "."   # everything\n'
+                                  '    forward-addr: 10.0.0.53@853#dns.isp.tp\n    forward-tls-upstream: yes\n'
+                                  '# a whole comment line\nserver:\n    local-zone: "a#b." static # end\n')
+    zone = dns.unbound_zone_clause(conf, 'forward-zone', '.')
+    assert zone['forward-addr'] == ['10.0.0.53@853#dns.isp.tp'] and zone['forward-tls-upstream'] == ['yes']
+    assert dns.unbound_values(conf, 'server', 'local-zone') == ['a#b. static']
+
+
+def test_forward_target_and_primaries_tls():
+    assert [dns.forward_target(v) for v in ('192.0.2.53@853#DNS.example.org.', '192.0.2.53', '192.0.2.5@53')] == [
+        ('192.0.2.53', 853, 'dns.example.org'), ('192.0.2.53', None, None), ('192.0.2.5', 53, None)]
+    zone = {'primaries': ['192.0.2.9 key k', '192.0.2.53 port 853 key k tls to-primary']}
+    assert dns.primaries_tls(zone, '192.0.2.53') == (853, 'to-primary')
+    assert dns.primaries_tls(zone, '192.0.2.9') == (None, None)
+    assert dns.primaries_tls(None, '192.0.2.9') == (None, None)
+    parsed = dns.parse_named_conf('zone "s.tp" { type secondary; file "/f"; '
+                                  'primaries { 192.0.2.53 port 853 key "k" tls "t"; }; };')
+    assert dns.primaries_tls(dns.named_zone(parsed, 's.tp'), '192.0.2.53') == (853, 't')
+
+
+def test_reference_unbound_cmd():
+    cmd = dns.reference_unbound_cmd()
+    assert cmd.startswith('if pgrep -x unbound') and 'pgrep -f' not in cmd
+    assert f"unbound -c {dns.REFERENCE_UNBOUND_CONF} </dev/null >/dev/null 2>&1" in cmd
+    assert f"unbound-control -c {dns.REFERENCE_UNBOUND_CONF} reload" in cmd
+
+
+def test_listening_sockets_of_real_ss_outputs():
+    unbound = dns.listening_sockets(fixture('ss_tlnp_unbound.txt'), 'unbound')
+    assert unbound == {('0.0.0.0', 53), ('0.0.0.0', 443), ('0.0.0.0', 853)}
+    assert dns.listens_on(unbound, 853) and dns.listens_on(unbound, 53, '10.1.2.3')
+    named = dns.listening_sockets(fixture('ss_tlnp_named.txt'), 'named')
+    assert ('172.18.226.6', 53) in named and ('127.0.0.1', 53) in named
+    assert dns.listens_on(named, 53, '172.18.226.6') and not dns.listens_on(named, 53, '10.9.9.9')
+    assert dns.listening_sockets(fixture('ss_tlnp_named.txt'), 'unbound') == set()
+    assert dns.listening_sockets(fixture('ss_ulnp_named.txt'), 'named')
+    assert dns.listening_sockets('LISTEN 0 4096 [::]:53 [::]:* users:(("named",pid=1,fd=3))', 'named') == {('::', 53)}
+
+
+# ---------------------------------------------------------------------------
+# DNSSEC applications: SSHFP, TLSA, NSEC, ssh and openssl outputs (OpenSSH 10.0, OpenSSL 3.5)
+# ---------------------------------------------------------------------------
+
+
+def test_sshfp_rdatas_match_ssh_keygen():
+    keygen = [' '.join(line.split()[3:]) for line in fixture('sshfp_keygen.txt').splitlines() if 'SSHFP' in line]
+    ours = [r for line in fixture('ssh_host_keys.pub').splitlines() for r in dns.sshfp_rdatas(line)]
+    assert sorted(ours) == sorted(keygen) and len(ours) == 6
+    assert dns.sshfp_rdatas('ssh-unknown AAAA') == [] and dns.sshfp_rdatas('') == []
+
+
+def test_normalize_hex_rdata():
+    assert dns.normalize_hex_rdata('3 1 1 FCE97BE927AEB7880DA26D040D0BC5C6E75B3316F5273B34 F494AED9A768466E') == \
+        fixture('dane_tlsa_311.txt').strip()
+    assert dns.normalize_hex_rdata('4 2 841E00BC') == '4 2 841e00bc'
+
+
+def test_tlsa_rdata_matches_openssl():
+    assert dns.tlsa_rdata(fixture('dane_cert.pem')) == fixture('dane_tlsa_311.txt').strip()
+    full = dns.tlsa_rdata(fixture('dane_cert.pem'), usage=3, selector=0, mtype=1)
+    assert full.startswith('3 0 1 ') and len(full.split()[3]) == 64
+    assert dns.tlsa_owner('www.srv.tp.') == '_443._tcp.www.srv.tp'
+    assert dns.tlsa_owner('mail.srv.tp', 25) == '_25._tcp.mail.srv.tp'
+
+
+def test_nsec_walk_fixture():
+    lines = fixture('dig_nsec_walk.txt').splitlines()
+    chain = [dns.nsec_next(line.split(' -> ')[1]) for line in lines]
+    assert chain == ['mail.partner.tp', 'ns.partner.tp', 'pub.partner.tp', 'www.partner.tp', 'partner.tp']
+    assert {'CDS', 'CDNSKEY', 'TYPE65534', 'DNSKEY'} <= dns.nsec_types(lines[0].split(' -> ')[1])
+    apex = dns.parse_dig(fixture('dig_nsec_apex.txt'))
+    assert apex.rdata('NSEC') and dns.nsec_next(apex.rdata('NSEC')[0]) == 'mail.partner.tp'
+
+
+def test_nsec3_fixtures():
+    nx = dns.parse_dig(fixture('dig_nsec3_nxdomain.txt'))
+    assert nx.status == 'NXDOMAIN' and nx.rrs('NSEC3', 'authority')
+    assert all(r.split()[:4] == ['1', '0', '0', '-'] for r in nx.rdata('NSEC3', 'authority'))
+    assert dns.parse_dig(fixture('dig_nsec3param.txt')).rdata('NSEC3PARAM') == ['1 0 0 -']
+
+
+def test_key_id_of_dig_multi():
+    out = fixture('dig_multi_root_dnskey.txt')
+    assert re.search(r'; KSK; alg = ECDSAP256SHA256 ; key id = (\d+)', out).group(1) == '27180'
+
+
+def test_new_ecdsa_key_avoids_tags():
+    tags = set()
+    keys = [dns.new_ecdsa_key(tags) for _ in range(5)]
+    found = {dns.keytag_of(dns.dnskey_rdata_from_public(k['public'])) for k in keys}
+    assert found == tags and len(tags) == 5
+
+
+def test_rrsig_tags_and_ds_published_tags():
+    out = ("roll.tp.\t60\tIN\tDNSKEY\t257 3 13 AAAA\n"
+           "roll.tp.\t60\tIN\tRRSIG\tDNSKEY 13 2 60 20270102093134 20261219135952 18109 roll.tp. AAAA\n"
+           "roll.tp.\t60\tIN\tRRSIG\tSOA 13 2 60 20270102093134 20261219135952 64677 roll.tp. AAAA\n")
+    assert dns.rrsig_tags(dns.parse_dig(out), 'DNSKEY') == {18109}
+    states = "/var/cache/bind/Kexample.tp.+013+04242.state\nKexample.tp.+013+61000.state\nnoise\n"
+    assert dns.ds_published_tags(states) == {4242, 61000} and dns.ds_published_tags('') == set()
+
+
+def test_unbound_validation_failures():
+    log = ("Dec 19 16:11:29 resolver unbound[246]: [246:0] info: validation failure <www.bogus.tp. A IN>: "
+           "No DNSKEY record [misc failure] from 172.24.230.164 for key bogus.\n"
+           "Dec 19 16:11:30 resolver unbound[246]: [246:0] info: start of service\n")
+    assert len(dns.unbound_validation_failures(log, 'bogus.tp')) == 1
+    assert dns.unbound_validation_failures(log, 'partner.tp') == []
+
+
+def test_ssh_dns_verify_cmd():
+    forced, own = dns.ssh_dns_verify_cmd('www.srv.tp', True), dns.ssh_dns_verify_cmd('www.srv.tp', False)
+    assert 'VerifyHostKeyDNS=yes' in forced and 'StrictHostKeyChecking=yes' in forced
+    assert 'VerifyHostKeyDNS' not in own and 'BatchMode=yes' in own and 'UserKnownHostsFile=/dev/null' in own
+
+
+def test_parse_ssh_dns_verify():
+    insecure = dns.parse_ssh_dns_verify(fixture('ssh_verify_insecure.txt'))
+    assert insecure == {'secure': 0, 'insecure': 2, 'matched': True, 'failed': True, 'trusted': False}
+    secure = dns.parse_ssh_dns_verify(fixture('ssh_verify_secure.txt'))
+    assert secure == {'secure': 2, 'insecure': 0, 'matched': True, 'failed': False, 'trusted': True}
+    assert dns.parse_ssh_dns_verify('')['trusted'] is False
+
+
+def test_parse_openssl_dane():
+    ok = dns.parse_openssl_dane(fixture('openssl_dane_ok.txt'))
+    assert ok['verified'] and ok['matched'].startswith('DANE TLSA 3 1 1 ') and ok['error'] is None
+    bad = dns.parse_openssl_dane(fixture('openssl_dane_fail.txt'))
+    assert not bad['verified'] and bad['error'] == 'no matching DANE TLSA records'
+    assert dns.parse_openssl_dane('no TLSA record')['verified'] is False
+
+
+def test_dane_check_cmd():
+    cmd = dns.dane_check_cmd('10.0.0.5', 443, 'www.srv.tp.', resolver='127.0.0.1')
+    assert 'dig +short +split=0' in cmd and '_443._tcp.www.srv.tp TLSA' in cmd
+    assert '-connect 10.0.0.5:443 -servername www.srv.tp -dane_tlsa_domain www.srv.tp' in cmd
+    assert "echo 'no TLSA record'" in cmd
+
+
+# ---------------------------------------------------------------------------
+# encrypted transports: systemd-resolved, kdig AXFR over TLS, XoT journal (systemd 257, kdig 3.4, BIND 9.20)
+# ---------------------------------------------------------------------------
+
+
+def test_parse_resolvectl_status():
+    status = dns.parse_resolvectl_status(fixture('resolvectl_status_dot.txt'))
+    assert status['dns_over_tls'] is True and status['dnssec'] == 'no/unsupported'
+    assert status['servers'] == ['172.18.226.187#dns.example.tp']
+    assert status['current_server'] == '172.18.226.187#dns.example.tp'
+    assert status['domains'] == ['~.'] and status['resolv_conf_mode'] == 'foreign'
+    two = 'Global\n       DNS Servers: 10.0.0.1#a.tp\n                    10.0.0.2#b.tp\n   Protocols: -DNSOverTLS\n'
+    status = dns.parse_resolvectl_status(two)
+    assert status['servers'] == ['10.0.0.1#a.tp', '10.0.0.2#b.tp'] and status['dns_over_tls'] is False
+    assert dns.parse_resolvectl_status('')['dns_over_tls'] is None
+
+
+def test_parse_resolvectl_query():
+    query = dns.parse_resolvectl_query(fixture('resolvectl_query_dot.txt'))
+    assert query == {'addresses': ['198.51.100.169'], 'encrypted': True, 'authenticated': False, 'error': None}
+    failed = dns.parse_resolvectl_query('www.partner.tp: resolve call failed: Received invalid reply\n')
+    assert failed['addresses'] == [] and failed['error'] == 'Received invalid reply'
+
+
+def test_parse_kdig_axfr_over_tls():
+    xfr = dns.parse_kdig_axfr(fixture('kdig_axfr_tls.txt'))
+    assert xfr.ok and xfr.transport == 'TLS' and xfr.port == 853 and xfr.tsig
+    assert xfr.rdata('A', 'www.xot.tp') == ['192.0.2.7'] and len(xfr.records) == 5
+    refused = dns.parse_kdig_axfr(fixture('kdig_axfr_tls_nokey.txt'))
+    assert not refused.ok and refused.records == [] and "REFUSED" in refused.error
+    plain = dns.parse_dig(fixture('dig_axfr_plain_refused_xot.txt'))
+    assert plain.error == 'transfer failed' and not plain.rrs('SOA')
+
+
+def test_kdig_axfr_cmd():
+    cmd = dns.kdig_axfr_cmd('10.0.0.2/24', 'shop.tp', key=('xfr', 'S3cr3t='), tls=True, ca_file='/root/ca.pem',
+                            hostname='ns1.shop.tp')
+    assert cmd == ("kdig @10.0.0.2 +timeout=3 +retry=0 +tls-ca=/root/ca.pem +tls-hostname=ns1.shop.tp "
+                   "-y hmac-sha256:xfr:S3cr3t= -t AXFR shop.tp. 2>&1")
+    assert '+tls ' in dns.kdig_axfr_cmd('10.0.0.2', 'shop.tp', tls=True)
+    assert 'tls' not in dns.kdig_axfr_cmd('10.0.0.2', 'shop.tp')
+
+
+def test_xot_journal_gives_the_port():
+    events = dns.journal_events(dns.parse_named_journal(fixture('journalctl_named_xot.txt')), 'transfer', 'xot.tp')
+    assert events and all(e['port'] == 853 and e['peer'] == '10.108.83.153' for e in events)
+    failed = dns.journal_events(dns.parse_named_journal(fixture('journalctl_named_xot.txt')), 'transfer', 'xotbad.tp')
+    assert any(e['status'] == 'TLS peer certificate verification failed' for e in failed)
+    plain = dns.journal_events(dns.parse_named_journal(fixture('journalctl_named_ns2_bind920.txt')), 'transfer')
+    assert plain and all(e['port'] == 53 for e in plain)
+
+
+def test_rndc_dnssec_status_during_a_rollover():
+    status = dns.parse_rndc_dnssec_status(fixture('rndc_dnssec_status_rollover.txt'))
+    assert status['policy'] == 'fast' and len(status['keys']) == 2
+    new, old = status['keys']
+    assert new['states']['ds'] == 'omnipresent' and new['key_signing'] is True
+    assert old['states']['ds'] == 'hidden' and old['key_signing'] is False
