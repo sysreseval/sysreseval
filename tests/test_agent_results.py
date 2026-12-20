@@ -3,6 +3,8 @@ Watch page and the Evaluation tab of the instructors) on hand-written archives, 
 import asyncio
 import logging
 import os
+from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -171,4 +173,130 @@ class TestADirectoryByDay:
         async def go():
             await idx.refresh()
             assert idx.summary(self.OLD).running_lab_name == self.OLD
+        run(go())
+
+
+class TestADirectoryPerProject:
+    """An archive directory with one subdirectory per project (an entry with
+    ``params.archive_dir_by_project_suffix``, alone or under a day): the index lists the
+    directories of the projects it is given."""
+
+    OTHER = '20261025090000@@@sre@dhcp.py@@@bob'
+    GONE = '20261025080000@@@sre@dhcp.py@@@carol'       # closed: no longer among the projects of the host
+
+    def tree(self, tmp_path, suffix: str, flat: bool = False) -> str:
+        """An archive of each project where an entry with *suffix* writes it (directly in the
+        directory with *flat*)."""
+        base = tmp_path / 'archives'
+        for rln in (RLN, self.OTHER, self.GONE):
+            where = base if flat else Path(params.archive_write_dir(str(base) + suffix, datetime(2026, 10, 26, 8), rln))
+            where.mkdir(parents=True, exist_ok=True)
+            write_archive(where, f'20261026080000_{rln}.zst', archive_dict(**{params.running_lab_name_keyword: rln}))
+        return str(base) + suffix
+
+    @pytest.fixture
+    def listed(self, monkeypatch, tmp_path):
+        """The directories the scans list, under the archive directory (``.``: itself)."""
+        from SRE import archive_summary
+        listed, scandir = [], os.scandir
+        base = tmp_path / 'archives'
+        monkeypatch.setattr(archive_summary.os, 'scandir',
+                            lambda d: (listed.append(os.path.relpath(d, base)), scandir(d))[1])
+        return listed
+
+    @pytest.mark.parametrize('suffix, day', [('@@@start', ''), ('@@@day@@@start', '2026-10-26/'),
+                                             ('@@@daystart@@@start', '2026-10-25/'), ('@@@start@@@day', '2026-10-26/')])
+    def test_the_projects_asked_for_alone_are_listed(self, tmp_path, listed, suffix, day):
+        projects = [{RLN}]
+        idx = ArchiveIndex([self.tree(tmp_path, suffix)], ttl=60, projects=lambda: projects[0])
+        above = ['.', day.rstrip('/')] if day else ['.']
+
+        async def go():
+            await idx.refresh()
+            assert idx.summary(RLN).running_lab_name == RLN
+            assert idx.summary(self.OTHER) is None and idx.summary(self.GONE) is None
+            assert listed == [*above, day + RLN] and idx.scans == 1
+            summary, raw = await idx.archive(RLN)
+            assert summary.grade == 1.0 and raw['tests'] and idx.scans == 1
+            # the same projects, or fewer (one was closed), within the ttl: the scan is kept
+            await idx.refresh({RLN})
+            projects[0] = set()
+            await idx.refresh()
+            assert idx.scans == 1
+            # one more (a project started): that scan says nothing of its directory
+            projects[0] = {RLN, self.OTHER}
+            del listed[:]
+            await idx.refresh()
+            assert idx.scans == 2 and sorted(listed) == sorted([*above, day + RLN, day + self.OTHER])
+            assert idx.summary(self.OTHER).running_lab_name == self.OTHER and idx.summary(RLN) is not None
+            assert idx.summary(self.GONE) is None
+            # and back to one of them: kept again
+            projects[0] = [self.OTHER]
+            await idx.refresh()
+            assert idx.scans == 2
+        run(go())
+
+    def test_every_project_without_the_function_or_when_it_says_so(self, tmp_path, listed):
+        entry = self.tree(tmp_path, '@@@start')
+        everything = sorted(['.', RLN, self.OTHER, self.GONE])
+        idx = ArchiveIndex([entry], ttl=60)
+
+        async def go():
+            await idx.refresh()
+            assert sorted(listed) == everything and idx.summary(self.GONE) is not None
+            # ``None`` from the function is every project: a scan of every project is fresh for any
+            projects = [None]
+            told = ArchiveIndex([entry], ttl=60, projects=lambda: projects[0])
+            del listed[:]
+            await told.refresh()
+            assert sorted(listed) == everything and told.scans == 1
+            projects[0] = {RLN, 'a project that has no archive yet'}
+            await told.refresh()
+            assert told.scans == 1 and told.summary(self.GONE) is not None
+            # and a scan of some projects is not one of every project
+            told.invalidate()
+            await told.refresh()
+            projects[0] = None
+            await told.refresh()
+            assert told.scans == 3 and told.summary(self.GONE) is not None
+        run(go())
+
+    def test_with_the_first_day(self, tmp_path, listed):
+        """Both at once: the days from the first one on, the projects asked for in them."""
+        entry = self.tree(tmp_path, '@@@day@@@start')
+        old = tmp_path / 'archives' / '2026-10-01' / RLN
+        old.mkdir(parents=True)
+        write_archive(old, f'20261001080000_{RLN}.zst', archive_dict())
+        idx = ArchiveIndex([entry], ttl=60, since=lambda: '2026-10-24', projects=lambda: {RLN, self.OTHER})
+
+        async def go():
+            await idx.refresh()
+            assert sorted(listed) == sorted(['.', '2026-10-26', f'2026-10-26/{RLN}', f'2026-10-26/{self.OTHER}'])
+            assert os.path.basename(idx.summary(RLN).path) == f'20261026080000_{RLN}.zst'
+            assert idx.summary(self.GONE) is None
+        run(go())
+
+    def test_plain_directories_keep_their_scan_whatever_the_projects(self, tmp_path):
+        """The projects spare listings in the directories that have subdirectories only: with
+        plain ones alone the function is not asked, and a project that starts costs no scan."""
+        asked = []
+        plain = self.tree(tmp_path, '', flat=True)
+        idx = ArchiveIndex([plain, str(tmp_path / 'other')], ttl=60, projects=lambda: asked.append(1) or {RLN})
+
+        async def go():
+            await idx.refresh()
+            await idx.refresh({self.OTHER})
+            assert idx.scans == 1 and asked == []
+            assert idx.summary(self.OTHER) is not None and idx.summary(self.GONE) is not None
+        run(go())
+
+    def test_a_directory_by_day_reads_the_projects_found_in_it(self, tmp_path, listed):
+        """What `@@@day@@@start` wrote is read by `@@@day` too (the suffix of the entry changed)."""
+        self.tree(tmp_path, '@@@day@@@start')
+        idx = ArchiveIndex([str(tmp_path / 'archives') + '@@@day'], ttl=60, projects=lambda: {self.OTHER})
+
+        async def go():
+            await idx.refresh()
+            assert listed == ['.', '2026-10-26', f'2026-10-26/{self.OTHER}']
+            assert idx.summary(self.OTHER) is not None and idx.summary(RLN) is None
         run(go())

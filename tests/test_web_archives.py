@@ -1014,18 +1014,36 @@ class TestConfig:
         ('/var/lib/sre/archives@@@day', '/var/lib/sre/archives'), ('/var/lib/sre/archives@@@day/', '/var/lib/sre/archives'),
         ('/srv/./x/../archives@@@day', '/srv/archives'), ('/srv/archives@@@days', '/srv/archives@@@days'),
         ('/srv/@@@day/archives', '/srv/@@@day/archives'), ('/@@@day', '/'),
+        ('/var/lib/sre/archives@@@start', '/var/lib/sre/archives'), ('/var/lib/sre/archives@@@daystart', '/var/lib/sre/archives'),
+        ('/srv/archives@@@day@@@start', '/srv/archives'), ('/srv/archives@@@daystart@@@start/', '/srv/archives'),
+        ('/srv/archives@@@start@@@daystart', '/srv/archives'), ('/srv/x/../archives@@@start@@@day', '/srv/archives'),
+        ('/srv/archives@@@started', '/srv/archives@@@started'), ('/srv/@@@start/archives', '/srv/@@@start/archives'),
+        ('/srv/archives@@@start@@@x', '/srv/archives@@@start@@@x'),
     ])
     def test_directory_by_day(self, given, kept):
-        """``directory`` written as the entry of archive_dirs of the hosts, with the suffix of
-        a directory that has one subdirectory per day: the directory itself is what is read (a
-        file is looked up by its name in the whole tree)."""
+        """``directory`` written as the entry of archive_dirs of the hosts, with the suffixes of
+        a directory that has subdirectories (per day, per project): the directory itself is
+        what is read (a file is looked up by its name in the whole tree)."""
         assert web_config_from_dict({**self.BASE, 'archives': {'directory': given}}).archives.directory == kept
 
     def test_the_suffix_is_the_one_of_sre(self):
-        """The portal imports nothing of SRE: its copy of the suffix is kept equal here."""
+        """The portal imports nothing of SRE: its copy of the suffixes is kept equal here, and it
+        drops them as SRE reads them (the same directory for every entry)."""
         from SRE import params
         from sreweb import config
-        assert config.ARCHIVE_DIR_BY_DAY_SUFFIX == params.archive_dir_by_day_suffix
+        assert config.ARCHIVE_DIR_SUFFIXES == params.archive_dir_suffixes
+        suffixes = ('',) + params.archive_dir_suffixes
+        ends = [a + b + c for a in suffixes for b in suffixes for c in suffixes]
+        # '': an entry that is nothing but suffixes, the first of which is then the name
+        for directory in ('/srv/archives', '/srv/a@@@day/b', '/@@@start', '/srv/@@@daystart', '/srv/x@@@days', ''):
+            for end in ends:
+                for slash in ('', '/'):
+                    entry = directory + end + slash
+                    if not entry.strip('/'):
+                        continue
+                    where = params.split_archive_dir(entry)
+                    expected = where.directory if where.structured else entry.rstrip('/')
+                    assert config.without_archive_dir_suffixes(entry) == expected, entry
 
     @pytest.mark.parametrize('value', ['archives', './archives', '~/archives', 3, True, ['/srv/a'], '/srv/a\0b'])
     def test_directory_refused(self, value):

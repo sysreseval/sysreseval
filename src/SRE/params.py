@@ -5,7 +5,7 @@ import re
 import socket
 import stat
 from datetime import datetime
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pathlib import Path
 
@@ -59,7 +59,7 @@ graphicdir = None            # None: main_sre_dir/graphics (checkout), /usr/shar
 fontdir = None               # None: graphicdir/fonts (checkout), /usr/share/fonts/truetype/dejavu (fhs)
 translations_dirs = None     # None: [<root>/translations, main_sre_dir/translations] (checkout), [/usr/share/sysreseval/translations] (fhs)
 locale_dirs = None           # None: [<root>/locale, main_sre_dir/locale] (checkout), [/usr/share/locale] (fhs)
-archive_dirs = None          # None: [sre_pub_dir/archives]; an entry ending with @@@day: one subdirectory per day there
+archive_dirs = None          # None: [sre_pub_dir/archives]; an entry ending with @@@day: one subdirectory per day there, with @@@daystart: per day a project started, with @@@start: per running project (@@@day@@@start, @@@daystart@@@start: both)
 archive_dirs_by_host = {}    # host name -> the archive directories of that host, for the hosts that differ from archive_dirs (theirs replace it): {"s17": ["/var/lib/sre/archives@@@day"]}; None there: [sre_pub_dir/archives]
 sre_wrapper = None           # None: main_sre_dir/bin/sre-wrapper (checkout), /usr/bin/sre-wrapper (fhs)
 sysreseval_exe = None        # None: main_sre_dir/bin/sysreseval (checkout), /usr/bin/sysreseval (fhs)
@@ -1022,7 +1022,7 @@ status_engines_keyword = "engines"                  # the engines the host allow
 status_default_engine_keyword = "default_engine"    # host_container_engine()
 status_engines_not_set_up_keyword = "engines_not_set_up"  # engine -> the path it needs and that is missing ({} when none)
 # ... where this host writes the archives of its evaluations
-status_archive_dirs_keyword = "archive_dirs"        # archive_dirs as this host uses it (an entry ending with archive_dir_by_day_suffix: by day)
+status_archive_dirs_keyword = "archive_dirs"        # archive_dirs as this host uses it (the entries as given, their suffixes included: archive_dir_suffixes)
 status_archive_dirs_host_keyword = "archive_dirs_host"  # the name of its entry of archive_dirs_by_host; null: it uses the archive_dirs of the site
 # ... on a host where root is given up before the code of a lab (host_gives_root_up()): whether
 # what runs as sre_user can ask the Docker daemon of the host, which is root for whoever asks.
@@ -1329,26 +1329,69 @@ def get_date_from_archive_name(filename: str) -> datetime | None:
         return None
 
 
-# An entry of archive_dirs (the one of this file, the one of a lab) that ends with this suffix names a
-# directory with one subdirectory per day: the archive of an evaluation goes to <directory>/<day>, the
-# day being the one its file name starts with (the clock of the host that evaluates).  So an archive
-# is always in the directory of the day of its name, and a reader may leave the earlier days alone.
+# An entry of archive_dirs (the one of this file, the one of a lab) may end with suffixes that give its
+# directory subdirectories, where the archives (and the exam recordings) of an evaluation are written:
+#   @@@day       one per day, the day of the evaluation (the clock of the host that evaluates):
+#                <directory>/<day>/<archive>.  An archive is then in the directory of the day its name
+#                starts with.
+#   @@@daystart  one per day too, the day the project started (the day its running lab name starts
+#                with), in place of @@@day: every archive of a project is in one day directory, also
+#                when the project runs past midnight.
+#   @@@start     one per running project, named as the project: <directory>/<running lab name>/<archive>.
+# A day suffix and @@@start combine, in any order, the day above the project:
+# <directory>/<day>/<running lab name>/<archive>.  With both day suffixes @@@daystart wins.
 archive_dir_by_day_suffix = "@@@day"
+archive_dir_by_start_day_suffix = "@@@daystart"
+archive_dir_by_project_suffix = "@@@start"
+archive_dir_suffixes = (archive_dir_by_day_suffix, archive_dir_by_start_day_suffix, archive_dir_by_project_suffix)
 archive_day_format = "%Y-%m-%d"                     # the name of the subdirectory of a day
 archive_day_match_pattern = r'\d{4}-\d{2}-\d{2}'    # use with re.fullmatch
+# the name of the subdirectory of a project: a running lab name (digits, the separator, the rest;
+# one path component).  Use with re.fullmatch: what the writers make and what the readers take
+archive_project_dir_match_pattern = r'[0-9]+@@@[^/\x00]+'
 
 
-def split_archive_dir(entry) -> tuple[str, bool]:
-    """``(directory, by_day)`` of an entry of archive_dirs: the directory it names, and whether the
-    archives go to one subdirectory per day there (the entry ends with archive_dir_by_day_suffix).
-    A suffix that names no directory is no suffix."""
+class ArchiveDir(NamedTuple):
+    """An entry of archive_dirs, as split_archive_dir() reads it."""
+    directory: str      # the directory it names
+    by_day: bool        # one subdirectory per day there
+    start_day: bool     # ... the day the project started, not the day of the evaluation (never without by_day)
+    by_project: bool    # one subdirectory per running project (under the one of the day, with by_day)
+
+    @property
+    def structured(self) -> bool:
+        """Whether the archives are in subdirectories."""
+        return self.by_day or self.by_project
+
+    @property
+    def suffix(self) -> str:
+        """The suffixes that give another directory this layout ('' for a plain directory)."""
+        day = archive_dir_by_start_day_suffix if self.start_day else archive_dir_by_day_suffix if self.by_day else ''
+        return day + (archive_dir_by_project_suffix if self.by_project else '')
+
+
+def split_archive_dir(entry) -> ArchiveDir:
+    """An entry of archive_dirs: the directory it names and the subdirectories its suffixes ask for
+    (archive_dir_suffixes, read from the end of the entry, in any order; a trailing ``/`` dropped
+    first).  A suffix that would leave no directory name is part of the name; an entry without
+    suffix is given back as it is."""
     entry = str(entry)
-    stripped = entry.rstrip('/') or entry
-    if stripped.endswith(archive_dir_by_day_suffix):
-        directory = stripped[:-len(archive_dir_by_day_suffix)]
-        if directory:
-            return directory, True
-    return entry, False
+    directory = entry.rstrip('/') or entry
+    found = set()
+    stripped = True
+    while stripped:
+        stripped = False
+        for suffix in archive_dir_suffixes:
+            if directory.endswith(suffix) and len(directory) > len(suffix):
+                directory = directory[:-len(suffix)]
+                found.add(suffix)
+                stripped = True
+                break
+    if not found:
+        return ArchiveDir(entry, False, False, False)
+    start_day = archive_dir_by_start_day_suffix in found
+    return ArchiveDir(directory, start_day or archive_dir_by_day_suffix in found, start_day,
+                      archive_dir_by_project_suffix in found)
 
 
 def archive_day(date) -> str:
@@ -1365,11 +1408,37 @@ def archive_day_of_name(name) -> str | None:
     return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
 
 
-def archive_write_dir(entry, date) -> str:
-    """Where the archive of an evaluation made at *date* is written for an entry of archive_dirs:
-    the directory itself, or its subdirectory of that day."""
-    directory, by_day = split_archive_dir(entry)
-    return os.path.join(directory, archive_day(date)) if by_day else directory
+def archive_project_dir(running_lab_name) -> str:
+    """The name of the subdirectory of a project (an entry of archive_dirs with
+    archive_dir_by_project_suffix): its running lab name.  ValueError for a name that is no
+    running lab name in one path component (the readers would not take its directory)."""
+    name = str(running_lab_name or '')
+    if not re.fullmatch(archive_project_dir_match_pattern, name):
+        raise ValueError(f"{name!r} is not a running lab name: no archive directory of that name")
+    return name
+
+
+def archive_write_levels(entry, date, running_lab_name) -> tuple[str, list]:
+    """``(directory, names)`` for an entry of archive_dirs: its directory and the subdirectories,
+    each inside the one before, where the archive of an evaluation of *running_lab_name* made at
+    *date* is written (none for a plain entry; the day, then the project).  The day is the one
+    of *date*; with archive_dir_by_start_day_suffix, the one the running lab name starts with
+    (the day of *date* for a name that begins with no date)."""
+    where = split_archive_dir(entry)
+    names = []
+    if where.by_day:
+        started = archive_day_of_name(running_lab_name) if where.start_day else None
+        names.append(started or archive_day(date))
+    if where.by_project:
+        names.append(archive_project_dir(running_lab_name))
+    return where.directory, names
+
+
+def archive_write_dir(entry, date, running_lab_name) -> str:
+    """Where the archive of an evaluation of *running_lab_name* made at *date* is written for an
+    entry of archive_dirs: the directory itself, or its subdirectory (archive_write_levels)."""
+    directory, names = archive_write_levels(entry, date, running_lab_name)
+    return os.path.join(directory, *names)
 
 
 def archive_dirs_entry_of_host(hostname: str | None = None) -> str | None:

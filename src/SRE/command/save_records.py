@@ -17,39 +17,45 @@ def _archive_pattern(running_lab_name: str) -> str:
     return f"__{running_lab_name}{_archive_suffix}"
 
 
-def _record_dirs(dest, running_lab_name, day, by_day=True) -> tuple[Path, list[Path], bool]:
-    """``(directory, earlier, per_day)`` for one destination of the records of a project: the
-    directory its archive is written in, the directories that may hold its earlier archives
-    (the first one included), and whether that directory is the subdirectory of a day.
+def _record_dirs(dest, running_lab_name, date, suffixes=True) -> tuple[Path, list, list[Path]]:
+    """``(base, names, earlier)`` for one destination of the records of a project: its directory,
+    the subdirectories (each inside the one before) its archive is written in, and the
+    directories that may hold its earlier archives (the one it is written in included).
 
-    A plain directory is both.  An entry of archive_dirs that is by day
-    (params.split_archive_dir; never with by_day=False, a directory named on the command line):
-    the subdirectory of *day* (as params.archive_day names it), and the day subdirectories
-    since the project started (the day its running lab name starts with), so that a project
-    still running after midnight keeps one archive and its save interval."""
-    directory, per_day = params.split_archive_dir(dest) if by_day else (str(dest), False)
-    if not per_day:
-        return Path(dest), [Path(dest)], False
-    write_dir = Path(directory) / day
-    started = params.archive_day_of_name(running_lab_name)
-    since = min(started, day) if started else day
-    earlier = [Path(p) for p in day_directories(directory, since)]
+    A plain directory: itself, no subdirectory.  An entry of archive_dirs with suffixes
+    (params.split_archive_dir; never with suffixes=False, a directory named on the command
+    line): the subdirectories the archive of an evaluation made at *date* gets
+    (params.archive_write_levels: the day, the project), and, when there is one per day, those
+    of the days since the project started (the day its running lab name starts with), so that
+    a project still running after midnight keeps one archive and its save interval."""
+    where = params.split_archive_dir(dest) if suffixes else None
+    if where is None or not where.structured:
+        return Path(dest), [], [Path(dest)]
+    base = Path(where.directory)
+    names = params.archive_write_levels(dest, date, running_lab_name)[1]
+    write_dir = base.joinpath(*names)
+    earlier = []
+    if where.by_day:
+        day = names[0]
+        started = params.archive_day_of_name(running_lab_name)
+        since = min(started, day) if started else day
+        earlier = [Path(p).joinpath(*names[1:]) for p in day_directories(str(base), since)]
     if write_dir not in earlier:
         earlier.append(write_dir)
-    return write_dir, earlier, True
+    return base, names, earlier
 
 
 def save_records_for_project(running_lab_name, dest_dirs, only_last_record=True, ts=None,
-                              strict=False, by_day=True) -> bool:
+                              strict=False, suffixes=True) -> bool:
     """Archive the records/ dir of one running project into each of `dest_dirs`.
 
     With strict=False (default), per-dir failures (mkdir, write) are caught and
     logged so the remaining dirs are still attempted — this is what exam-mode
     auto-saving wants. With strict=True the first OSError raises, preserving
     the original `sre save-records` CLI behavior.
-    A destination that is an entry of archive_dirs by day gets the archive in the
-    subdirectory of the day of `ts` (see _record_dirs); by_day=False takes every
-    destination as the directory it names.
+    A destination that is an entry of archive_dirs with suffixes gets the archive in the
+    subdirectory the evaluation made at `ts` gets (the day, the project: see _record_dirs);
+    suffixes=False takes every destination as the directory it names.
     Returns True if at least one archive was written.
     """
     records_path = Path(params.records_dir(running_lab_name))
@@ -58,16 +64,26 @@ def save_records_for_project(running_lab_name, dest_dirs, only_last_record=True,
 
     if ts is None:
         ts = params.datetime_to_string(datetime.now())
-    day = params.archive_day_of_name(ts) or params.archive_day(datetime.now())
+    try:
+        date = params.string_to_datetime(ts)
+    except (TypeError, ValueError):
+        date = datetime.now()
 
     archive_basename = f"{ts}__{running_lab_name}{_archive_suffix}"
     written_any = False
 
     for dest in dest_dirs:
-        dest_dir, earlier, per_day = _record_dirs(dest, running_lab_name, day, by_day)
         try:
-            (dest_dir.parent if per_day else dest_dir).mkdir(parents=True, exist_ok=True)
-            if per_day:
+            dest_dir, names, earlier = _record_dirs(dest, running_lab_name, date, suffixes)
+        except ValueError as e:     # a running lab name that names no directory
+            if strict:
+                raise
+            print(f"warning: cannot save the records in {dest}: {e}", file=sys.stderr)
+            continue
+        try:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            for name in names:
+                dest_dir = dest_dir / name
                 try:
                     os.mkdir(dest_dir, 0o700)   # as Grade0.save_tests() makes it
                 except FileExistsError:
@@ -97,6 +113,8 @@ def save_records_for_project(running_lab_name, dest_dirs, only_last_record=True,
                     for old in directory.iterdir():
                         if old.name.endswith(suffix) and old != archive_path:
                             old.unlink(missing_ok=True)
+                except FileNotFoundError:
+                    continue    # a day that has no directory of this project: nothing of it there
                 except OSError as e:
                     if strict:
                         raise
@@ -107,13 +125,13 @@ def save_records_for_project(running_lab_name, dest_dirs, only_last_record=True,
 
 def _latest_archive_age_seconds(running_lab_name, dest_dirs) -> float | None:
     """Return the age (seconds) of the most recent archive for `running_lab_name`
-    across all `dest_dirs` (for an entry of archive_dirs by day: its day
-    subdirectories since the project started, see _record_dirs), or None if none
-    exist. Filenames whose timestamp prefix can't be parsed are skipped."""
+    across all `dest_dirs` (for an entry of archive_dirs with suffixes: the
+    subdirectories of the project, of the days since it started, see _record_dirs),
+    or None if none exist. Filenames whose timestamp prefix can't be parsed are skipped."""
     suffix = _archive_pattern(running_lab_name)
     most_recent = None
-    today = params.archive_day(datetime.now())
-    for dest_dir in (d for dest in dest_dirs for d in _record_dirs(dest, running_lab_name, today)[1]):
+    now = datetime.now()
+    for dest_dir in (d for dest in dest_dirs for d in _record_dirs(dest, running_lab_name, now)[2]):
         if not dest_dir.is_dir():
             continue
         try:
@@ -195,7 +213,7 @@ def action_save_records():
                 only_last_record=SRE.args.only_last_record,
                 ts=ts,
                 strict=True,
-                by_day=False,    # the directory named on the command line, as it is named
+                suffixes=False,  # the directory named on the command line, as it is named
             )
         except OSError as e:
             error_quit(f"cannot write archive for {running_lab_name}: {e.strerror}")

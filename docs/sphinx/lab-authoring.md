@@ -123,7 +123,7 @@ sre connect alice router      # disambiguate by username
 | `.private/auto_eval.log` | One line per student-triggered self-eval; drives the `self.auto_eval_count` counter exposed to `Grade.grade()`. |
 | `.private/origin.json` | Written once when the project is created: `local` (the GUI, or `sre start` run by root) or `web` (the web agent), and the user who created it. Read by `sre status`. |
 
-Evaluation archives are **not** stored under the project directory — they go to `/var/lib/sre/archives/` (plus any extra `archive_dirs` declared at module level), named `{YYYYmmddHHMMSS}_{running_lab_name}.zst` (in the subdirectory of the day, `2026-12-30/`, for a directory the site or the lab declares with the suffix `@@@day`).
+Evaluation archives are **not** stored under the project directory — they go to `/var/lib/sre/archives/` (plus any extra `archive_dirs` declared at module level), named `{YYYYmmddHHMMSS}_{running_lab_name}.zst` (in the subdirectory of the day, `2026-12-30/`, for a directory the site or the lab declares with the suffix `@@@day`; in a subdirectory of the project with `@@@start`).
 
 ## The four classes at a glance
 
@@ -2908,7 +2908,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs`. An entry ending with `@@@day` (`"/net/archives/r306@@@day"`) gets one subdirectory per day, as in `params.py`: see [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch) |
+| `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs`. An entry ending with `@@@day` (`"/net/archives/r306@@@day"`) gets one subdirectory per day, as in `params.py`; `@@@daystart` takes the day the project started, `@@@start` adds one subdirectory per running project (`"/net/archives/r306@@@daystart@@@start"`): see [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch) and the section after it |
 | `files_to_save_in_archives` | `list[str]` | `[]` | Name patterns (`"*"`, `"*.pcap"`) of the files copied into each evaluation archive (under the `files` key), among the files the project keeps on the host (`.private/files/`). A file of a machine or of the shared directory is not there by itself: a state copies it with `cp_to_host()`. See [Files a re-evaluation needs](#files-a-re-evaluation-needs) |
 | `record_sessions` | `bool` \| `None` | `None` | Override whether terminal sessions opened from the GUI are recorded (asciinema). `None` defers to the global / exam setting |
 | `save_records_dir` | `list[str]` | `[]` | Extra directories to write session-record archives (`.tar.gz`) to during an exam, in addition to `params.save_records_dir` (`/var/lib/sre/archives`). Read by `sre save-records` and by the automatic save loop during `eval-exam` |

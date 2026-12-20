@@ -225,6 +225,330 @@ class TestScan:
         assert A.error_counts(errors) == expected
 
 
+SUFFIXES = ('@@@day', '@@@daystart', '@@@start', '@@@day@@@start', '@@@daystart@@@start', '@@@start@@@daystart')
+ALICE, BOB, CAROL = RLN, '20261025090000@@@sre@dhcp.py@@@bob', '20261020080000@@@sre@dhcp.py@@@carol'
+
+
+class TestScanWithProjectDirectories:
+    """An entry of archive_dirs with suffixes (`@@@day`, `@@@daystart`, `@@@start`): the archives
+    are in the directory, in its day subdirectories, and in the project subdirectories of both.
+    Every suffix reads all of it, so what another suffix wrote there before is found too."""
+
+    def tree(self, tmp_path):
+        """``(base, {archive name: its place under the base})``: every place a suffix writes in,
+        and what is none."""
+        base = tmp_path / 'archives'
+        places = {
+            f'20261020100000_{ALICE}.zst': '',                                      # flat: no suffix then
+            f'20261025100102_{ALICE}.zst': ALICE, f'20261025090100_{BOB}.zst': BOB,     # @@@start
+            f'20261025110000_{ALICE}.zst': '2026-10-25',                            # @@@day, @@@daystart
+            f'20261025120000_{ALICE}.zst': f'2026-10-25/{ALICE}',                   # with @@@start
+            f'20261025121500_{BOB}.zst': f'2026-10-25/{BOB}',
+            f'20261026080000_{ALICE}.zst': f'2026-10-26/{ALICE}',
+            f'20261027235959_{CAROL}.zst': f'2026-10-20/{CAROL}',                   # @@@daystart: started the 20th
+        }
+        for name, place in places.items():
+            (base / place).mkdir(parents=True, exist_ok=True)
+            (base / place / name).write_bytes(b'')
+        archive = f'20261028100000_{ALICE}.zst'
+        # nothing deeper, and nothing that is neither a day nor a project
+        for place in (f'{ALICE}/{BOB}', f'{ALICE}/2026-10-25', f'2026-10-25/{ALICE}/{ALICE}', '2026-10-25/2026-10-26',
+                      f'2026-10-25/{BOB}/2026-10-25', 'notes@@@sre@@@alice', '2026@@sre@@alice', 'x20261025@@@sre@@@a',
+                      '@@@sre@dhcp.py@@@alice', '2026-10-25/sub'):
+            (base / place).mkdir(parents=True)
+            (base / place / archive).write_bytes(b'')
+        for junk in ('keep.zst', f'{ALICE}/notes.txt', f'2026-10-25/{ALICE}/junk.zst'):
+            (base / junk).write_bytes(b'')
+        dave = '20261025100000@@@sre@dhcp.py@@@dave'
+        (base / dave).write_bytes(b'')                                  # a file named like a project
+        elsewhere = tmp_path / 'elsewhere'
+        elsewhere.mkdir()
+        (elsewhere / archive).write_bytes(b'')
+        os.symlink(elsewhere, base / '20261025100000@@@sre@dhcp.py@@@erin')        # a link is not followed
+        os.symlink(elsewhere, base / '2026-10-25' / '20261025100000@@@sre@dhcp.py@@@erin')
+        return base, places
+
+    found = staticmethod(TestScan.found)
+
+    @pytest.fixture
+    def listed(self, monkeypatch):
+        """The directories a scan lists, by their path under the base (``.``: the base)."""
+        class Listed(list):
+            def under(self, base) -> list:
+                return sorted(os.path.relpath(d, base) for d in self)
+        listed, scandir = Listed(), os.scandir
+
+        def spy(directory):
+            listed.append(directory)
+            return scandir(directory)
+        monkeypatch.setattr(A.os, 'scandir', spy)
+        return listed
+
+    @pytest.mark.parametrize('suffix', SUFFIXES)
+    def test_every_level_whatever_the_suffix(self, tmp_path, suffix):
+        base, places = self.tree(tmp_path)
+        for entry in (str(base) + suffix, str(base) + suffix + '/'):
+            paths = A.scan_archive_dirs([entry])
+            assert len(paths) == len(places) and self.found(paths, base) == places
+        newest = A.newest_by_running_lab_name(paths)
+        assert os.path.relpath(newest[ALICE], base) == f'2026-10-26/{ALICE}/20261026080000_{ALICE}.zst'
+        assert os.path.relpath(newest[CAROL], base) == f'2026-10-20/{CAROL}/20261027235959_{CAROL}.zst'
+
+    def test_a_plain_entry_reads_no_subdirectory(self, tmp_path, listed):
+        base, places = self.tree(tmp_path)
+        assert self.found(A.scan_archive_dirs([str(base)]), base) == {n: p for n, p in places.items() if p == ''}
+        assert A.scan_archive_dirs([str(base)], modified_since=0.0, projects={ALICE}, since='2026-10-01') == \
+            A.scan_archive_dirs([str(base)])
+        assert listed.under(base) == ['.', '.', '.']
+
+    @pytest.mark.parametrize('projects, wanted', [
+        (None, {ALICE, BOB, CAROL}), ({ALICE}, {ALICE}), (frozenset({BOB, CAROL}), {BOB, CAROL}), ([CAROL], {CAROL}),
+        (set(), set()), ({'20261025100000@@@sre@dhcp.py@@@nobody'}, set()),
+    ])
+    def test_the_projects_asked_for(self, tmp_path, listed, projects, wanted):
+        """*projects*: the directories of the other projects are not opened; an archive directly
+        in the directory or in a day is listed whatever its project."""
+        base, places = self.tree(tmp_path)
+        paths = A.scan_archive_dirs([str(base) + '@@@day@@@start'], projects=projects)
+        kept = {n: p for n, p in places.items() if '@@@' not in p or os.path.basename(p) in wanted}
+        assert self.found(paths, base) == kept
+        days = ['2026-10-20', '2026-10-25', '2026-10-26']
+        assert listed.under(base) == sorted(['.', *days, *{p for p in places.values() if os.path.basename(p) in wanted}])
+
+    @pytest.mark.parametrize('since, days', [
+        (None, ['2026-10-20', '2026-10-25', '2026-10-26']), ('2026-10-20', ['2026-10-20', '2026-10-25', '2026-10-26']),
+        ('2026-10-21', ['2026-10-25', '2026-10-26']), ('2026-10-26', ['2026-10-26']), ('2026-10-27', []),
+    ])
+    def test_the_days_before_are_not_listed_nor_their_projects(self, tmp_path, listed, since, days):
+        """*since* is about the days: the directories of the projects that are directly in the
+        directory are listed whatever it says."""
+        base, places = self.tree(tmp_path)
+        paths = A.scan_archive_dirs([str(base) + '@@@daystart@@@start'], since=since)
+        kept = {n: p for n, p in places.items() if p.split('/')[0] in ('', ALICE, BOB, *days)}
+        assert self.found(paths, base) == kept
+        assert listed.under(base) == sorted({'.', *days, *(p for p in kept.values() if p)})
+        # with the projects asked for
+        del listed[:]
+        paths = A.scan_archive_dirs([str(base) + '@@@daystart@@@start'], since=since, projects={ALICE})
+        assert self.found(paths, base) == {n: p for n, p in kept.items() if '@@@' not in p or p.endswith(ALICE)}
+        assert not any(BOB in d or CAROL in d for d in listed)
+
+    def test_what_was_written_since(self, tmp_path, listed):
+        """*modified_since*: the directory of a project is opened when its time says something
+        was written in it since; a day named before *since* is opened all the same when its time
+        says so (the archives of a project all go to the day it started with `@@@daystart`)."""
+        base, places = self.tree(tmp_path)
+        entry = str(base) + '@@@daystart@@@start'
+        then = datetime(2026, 10, 27, 12, 0, 0).timestamp()
+
+        def written(place, when):
+            os.utime(base / place, (when, when))
+        for place in {p for p in places.values() if p} | {'2026-10-20', '2026-10-25', '2026-10-26'}:
+            written(place, then - 3600)                                         # everything before
+        # nothing since: the days from *since* on are listed (their names say so), no project
+        paths = A.scan_archive_dirs([entry], since='2026-10-26', modified_since=then)
+        assert self.found(paths, base) == {n: p for n, p in places.items() if p == ''}
+        assert listed.under(base) == ['.', '2026-10-26']
+        # an archive written in a project of a day long past (it started then), the day given
+        # the time of the archive: the day is opened, that project in it, and no other
+        del listed[:]
+        written(f'2026-10-20/{CAROL}', then + 60)
+        written('2026-10-20', then + 60)
+        paths = A.scan_archive_dirs([entry], since='2026-10-26', modified_since=then)
+        assert self.found(paths, base) == {n: p for n, p in places.items() if p in ('', f'2026-10-20/{CAROL}')}
+        assert listed.under(base) == ['.', '2026-10-20', f'2026-10-20/{CAROL}', '2026-10-26']
+        # the time of the project alone is not looked at under a day that is not opened
+        del listed[:]
+        written('2026-10-20', then - 3600)
+        assert A.scan_archive_dirs([entry], since='2026-10-26', modified_since=then) == \
+            [str(base / f'20261020100000_{ALICE}.zst')]
+        assert listed.under(base) == ['.', '2026-10-26']
+        # a project directly in the directory, and one in a day that is listed by its name
+        del listed[:]
+        written(BOB, then)                                                      # at that very time: since then
+        written(f'2026-10-26/{ALICE}', then + 1)
+        paths = A.scan_archive_dirs([entry], since='2026-10-26', modified_since=then)
+        assert self.found(paths, base) == {n: p for n, p in places.items() if p in ('', BOB, f'2026-10-26/{ALICE}')}
+        assert listed.under(base) == ['.', '2026-10-26', f'2026-10-26/{ALICE}', BOB]
+        # with the projects asked for too: both conditions
+        paths = A.scan_archive_dirs([entry], since='2026-10-26', modified_since=then, projects={ALICE})
+        assert self.found(paths, base) == {n: p for n, p in places.items() if p in ('', f'2026-10-26/{ALICE}')}
+        # without *since* every day is listed, the projects by their time (the one of the 20th
+        # was written in since)
+        del listed[:]
+        paths = A.scan_archive_dirs([entry], modified_since=then)
+        since_then = ('', '2026-10-25', BOB, f'2026-10-26/{ALICE}', f'2026-10-20/{CAROL}')
+        assert self.found(paths, base) == {n: p for n, p in places.items() if p in since_then}
+        assert listed.under(base) == ['.', '2026-10-20', f'2026-10-20/{CAROL}', '2026-10-25', '2026-10-26',
+                                      f'2026-10-26/{ALICE}', BOB]
+
+    def test_a_directory_whose_time_cannot_be_read_is_listed(self, tmp_path, monkeypatch):
+        """Never skipped for that: an archive may be in it."""
+        base, places = self.tree(tmp_path)
+        scandir = os.scandir
+
+        class NoTime:
+            def __init__(self, entry):
+                self._entry = entry
+
+            def __getattr__(self, name):
+                return getattr(self._entry, name)
+
+            def stat(self, **kwargs):
+                raise PermissionError(13, 'Permission denied')
+
+        class Listing:
+            def __init__(self, directory):
+                self._it = scandir(directory)
+
+            def __enter__(self):
+                self._it.__enter__()
+                return (NoTime(entry) for entry in self._it)
+
+            def __exit__(self, *exc):
+                return self._it.__exit__(*exc)
+        monkeypatch.setattr(A.os, 'scandir', Listing)
+        future = datetime(2099, 1, 1).timestamp()
+        paths = A.scan_archive_dirs([str(base) + '@@@start'], since='2099-01-01', modified_since=future)
+        assert self.found(paths, base) == places
+
+    @pytest.mark.parametrize('after, expected', [
+        ('20261025100102_x.zst', datetime(2026, 10, 25, 10, 1, 2)), ('20261025100102', datetime(2026, 10, 25, 10, 1, 2)),
+        ('20261025', datetime(2026, 10, 25)), ('2026102510', datetime(2026, 10, 25, 10)),
+        ('20261025100102999_x.zst', datetime(2026, 10, 25, 10, 1, 2)),
+        ('', None), (None, None), ('2026102', None), ('junk', None), ('20269999000000_x.zst', None),
+        ('2026102599', None), ('00000000000000', None), ('２０２６１０２５１００１０２', None),
+    ])
+    def test_the_time_since_which_the_archives_after_a_name_were_written(self, after, expected):
+        """The date of the name on the clock of this host, less a day (another clock, another
+        time zone); nothing for a name that tells no date."""
+        since = A.archives_written_since(after)
+        assert since == (None if expected is None else expected.timestamp() - 86400.0)
+        assert A.WRITTEN_SINCE_MARGIN == 86400.0
+
+
+class TestTheCollectorOverEveryLayout:
+    """The walk of the collector (``archives_after`` from a cursor) on directories written as
+    ``Grade0.save_tests`` writes them: the scan it asks for, with the day of its cursor and the
+    time since which the archives after it were written, gives what the whole scan gives."""
+
+    # (project, the dates of its evaluations): one that lasts a week, two of one evening across
+    # midnight, one of a single day, one evaluated long after it started
+    EVALUATIONS = [
+        ('20261019080000@@@sre@dhcp.py@@@carol', ['20261019090000', '20261022100000', '20261026110000', '20261026235959']),
+        ('20261025230000@@@sre@dhcp.py@@@alice', ['20261025233000', '20261026000500', '20261026001000']),
+        ('20261025231500@@@sre@nfs.py@@@bob', ['20261025235959', '20261026000000']),
+        ('20261024100000@@@sre@dhcp.py@@@dave', ['20261024100100', '20261024110000']),
+        ('20260901100000@@@sre@dhcp.py@@@erin', ['20260901110000', '20261026120000']),
+    ]
+
+    @staticmethod
+    def write(base, suffix, rln, stamp, *, touch=True):
+        """One archive written where the entry *suffix* puts it, with the times a real writer
+        leaves on the directories: those of the creations, and the one ``Grade0.save_tests``
+        gives the day above the directory of a project (*touch*)."""
+        when = params.string_to_datetime(stamp)
+        at = when.timestamp()
+        where = params.split_archive_dir(str(base) + suffix)
+        directory, changed = base, []
+        for name in params.archive_write_levels(str(base) + suffix, when, rln)[1]:
+            if not (directory / name).is_dir():
+                (directory / name).mkdir(parents=True)
+                changed += [directory, directory / name]             # a creation changes the time of both
+            directory = directory / name
+        name = params.get_archive_name(rln, when)
+        (directory / name).write_bytes(b'')
+        changed.append(directory)
+        if touch and where.by_day and where.by_project:
+            changed.append(directory.parent)
+        times = {d: d.stat().st_mtime for d in base.rglob('*') if d.is_dir()} | {base: base.stat().st_mtime}
+        for d in changed:
+            times[d] = at
+        return name, times
+
+    def build(self, base, suffix, *, touch=True) -> list:
+        """Every evaluation in the order of the dates; the names of the archives."""
+        base.mkdir(parents=True, exist_ok=True)
+        names, kept = [], {}
+        for stamp, rln in sorted((stamp, rln) for rln, stamps in self.EVALUATIONS for stamp in stamps):
+            name, times = self.write(base, suffix, rln, stamp, touch=touch)
+            kept.update({d: t for d, t in times.items() if d not in kept or t == params.string_to_datetime(stamp).timestamp()})
+            names.append(name)
+            for d, t in kept.items():           # writing in a directory changed its time: put the dates back
+                os.utime(d, (t, t))
+        return names
+
+    @staticmethod
+    def walk(entry, after, limit=None):
+        since = params.archive_day_of_name(after)
+        written = A.archives_written_since(after) if since is not None else None
+        return A.archives_after(A.scan_archive_dirs([entry], since=since if written is not None else None,
+                                                    modified_since=written), after, limit)
+
+    @pytest.mark.parametrize('suffix', ('',) + SUFFIXES)
+    def test_nothing_named_after_the_cursor_is_left_out(self, tmp_path, suffix):
+        base = tmp_path / 'archives'
+        names = sorted(self.build(base, suffix))
+        assert len(names) == 13 == len(set(names))
+        entry = str(base) + suffix
+        for after in [''] + names + ['20261026', '20261025235959', '20261231000000', '2026', 'zzz']:
+            whole = A.archives_after(A.scan_archive_dirs([entry]), after)
+            assert self.walk(entry, after) == whole, after
+            assert [os.path.basename(p) for p in whole[0]] == [n for n in names if n > after]
+        # a page at a time, from nothing, as the collector does
+        seen, after = [], ''
+        while True:
+            paths, more = self.walk(entry, after, 3)
+            seen += [os.path.basename(p) for p in paths]
+            if not more:
+                break
+            after = seen[-1]
+        assert seen == names
+
+    @pytest.mark.parametrize('suffix, opened', [
+        ('@@@day', ['.', '2026-10-26']),
+        # the days of the projects evaluated since the cursor, whenever they started
+        ('@@@daystart', ['.', '2026-09-01', '2026-10-19']),
+        ('@@@day@@@start', ['.', '2026-10-26', '2026-10-26/carol', '2026-10-26/erin']),
+        ('@@@daystart@@@start', ['.', '2026-09-01', '2026-09-01/erin', '2026-10-19', '2026-10-19/carol']),
+        ('@@@start', ['.', 'carol', 'erin']),
+    ])
+    def test_what_a_late_cursor_spares(self, tmp_path, monkeypatch, suffix, opened):
+        """From a cursor of the 27th in the morning (less its day of margin: the 26th at 09:00):
+        the days and the projects nothing was written in since are not opened."""
+        base = tmp_path / 'archives'
+        names = self.build(base, suffix)
+        listed, scandir = [], os.scandir
+        monkeypatch.setattr(A.os, 'scandir', lambda d: (listed.append(d), scandir(d))[1])
+        after = '20261027090000'
+        paths, more = self.walk(str(base) + suffix, after)
+        assert paths == [] and more is False                                    # nothing after it
+        short = {rln: rln.rsplit('@@@', 1)[1] for rln, _ in self.EVALUATIONS}
+        shown = []
+        for d in listed:
+            rel = os.path.relpath(d, base)
+            for rln, user in short.items():
+                rel = rel.replace(rln, user)
+            shown.append(rel)
+        assert sorted(shown) == opened
+        assert len(names) == 13
+
+    def test_the_time_of_the_day_is_what_the_walk_goes_by(self, tmp_path):
+        """Without the time `Grade0.save_tests` gives the day above the directory of a project,
+        an archive written in a project that started on an earlier day would not be seen."""
+        suffix = '@@@daystart@@@start'
+        after = '20261026115959'                    # then erin, started in September, was evaluated at 12:00
+        erin, = (name for name in self.build(tmp_path / 'with', suffix) if 'erin' in name and name > after)
+        found, _ = self.walk(str(tmp_path / 'with') + suffix, after)
+        assert erin in map(os.path.basename, found)
+        # the same archives, the day left with the time of the last project made in it (in September)
+        self.build(tmp_path / 'without', suffix, touch=False)
+        found, _ = self.walk(str(tmp_path / 'without') + suffix, after)
+        assert erin not in map(os.path.basename, found)
+        whole, _ = A.archives_after(A.scan_archive_dirs([str(tmp_path / 'without') + suffix]), after)
+        assert erin in map(os.path.basename, whole)
+
+
 class TestScopes:
     def test_exo_grade_list(self):
         raw = archive_dict()

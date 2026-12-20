@@ -396,8 +396,9 @@ def _the_recordings_saved(trace: Trace, running_lab_name: str):
     def saved() -> set:
         found = set()
         for entry in params.archive_dirs:
-            directory, by_day = params.split_archive_dir(entry)       # by day: one level down
-            found.update(Path(directory).glob(('*/' if by_day else '') + f'*__{running_lab_name}__records.tar.gz'))
+            where = params.split_archive_dir(entry)       # one level down per suffix (a day, the project)
+            levels = '*/' * (where.by_day + where.by_project)
+            found.update(Path(where.directory).glob(levels + f'*__{running_lab_name}__records.tar.gz'))
         return found
 
     try:

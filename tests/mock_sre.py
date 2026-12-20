@@ -77,6 +77,12 @@ Environment variables (all optional but the first):
                       when set, the archive directory is by day (the entry of archive_dirs ends
                       with params.archive_dir_by_day_suffix): `eval` writes its archive, and the
                       recordings of `--save-records`, in the subdirectory of the day
+  MOCK_ARCHIVES_SUFFIX
+                      the suffixes of the entry of archive_dirs, as a site writes them
+                      (`@@@start`, `@@@daystart`, `@@@day@@@start`…: params.archive_dir_suffixes);
+                      it wins over MOCK_ARCHIVES_BY_DAY, which is `@@@day`.  `eval` then writes
+                      where Grade0.save_tests() does: the directory of the day of the evaluation
+                      or of the start of the project, the directory of the project, or both
   MOCK_EVAL_INTERVAL  seconds (int): the `eval_interval_without_exam_mode` of the info.json `start`
                       writes (default 0: no periodic evaluation by the agent)
   MOCK_MAX_SELF_GRADES_IN_EXAM
@@ -177,6 +183,7 @@ ENV_START_DELAY = 'MOCK_START_DELAY'
 ENV_EVAL_DELAY = 'MOCK_EVAL_DELAY'
 ENV_EVAL_ERRORS = 'MOCK_EVAL_ERRORS'
 ENV_ARCHIVES_BY_DAY = 'MOCK_ARCHIVES_BY_DAY'
+ENV_ARCHIVES_SUFFIX = 'MOCK_ARCHIVES_SUFFIX'
 ENV_EVAL_INTERVAL = 'MOCK_EVAL_INTERVAL'
 ENV_MAX_SELF_GRADES_IN_EXAM = 'MOCK_MAX_SELF_GRADES_IN_EXAM'
 ENV_COOLDOWN = 'MOCK_COOLDOWN'
@@ -243,6 +250,13 @@ HOST_FULL_MESSAGE = "this host has no room for this lab at the moment: close a p
 # the attributes of params that follow SRE_PUB_DIR (what the tmp_pub_dir fixture of conftest patches)
 _PATCHED_PARAMS = ('sre_pub_dir', 'sre_projects_dir', 'self_grade_timestamp_dir', 'archive_dirs',
                    'sre_user_public_dir', 'save_tmp_dir')
+
+
+def archives_suffix(env) -> str:
+    """The suffixes of the archive directory of the fake sre (what follows the directory in its
+    entry of archive_dirs): MOCK_ARCHIVES_SUFFIX, else `@@@day` with MOCK_ARCHIVES_BY_DAY, else
+    none.  The harnesses give their agent the same entry."""
+    return env.get(ENV_ARCHIVES_SUFFIX) or (params.archive_dir_by_day_suffix if env.get(ENV_ARCHIVES_BY_DAY) else '')
 
 
 class _Quit(SystemExit):
@@ -822,8 +836,10 @@ class Mock:
         """The archive of an evaluation, as ``Grade0.save_tests_on_file()`` writes it (zstandard +
         msgpack, same keys): the answers of the project with the metadata ``sre eval`` adds, the
         errors of MOCK_EVAL_ERRORS, the grade list, the same totals for both scopes."""
-        # the directory of the day of `now` when the entry is by day, as Grade0.save_tests() does
-        archive_dir = Path(params.archive_write_dir(params.archive_dirs[0], now))
+        # the directory the suffixes of the entry ask for (of the day, of the project), made as
+        # Grade0.save_tests() makes it
+        base, levels = params.archive_write_levels(params.archive_dirs[0], now, running_lab_name)
+        archive_dir = Path(base, *levels)
         archive_dir.mkdir(parents=True, exist_ok=True)
         answers = dict(load_answers(params.answers_filename(running_lab_name)))
         answers.setdefault(params.login_keyword, params.get_username_from_running_lab_name(running_lab_name))
@@ -852,6 +868,10 @@ class Mock:
         packed = msgpack.packb(archive, use_bin_type=True)
         (archive_dir / params.get_archive_name(running_lab_name, now)).write_bytes(
             zstd.ZstdCompressor(level=6).compress(packed))
+        if len(levels) == 2:
+            # the directory of a project in the directory of a day: the day is given the time of
+            # its last archive, as Grade0.save_tests() does (what the collector of the agent reads)
+            os.utime(Path(base, levels[0]))
 
     def action_state(self):
         self.not_allowed_in_exam_mode()
@@ -1399,8 +1419,7 @@ def run(argv: list, env: dict):
     params.sre_pub_dir = pub_dir
     params.sre_projects_dir = f"{pub_dir}/projects"
     params.self_grade_timestamp_dir = f"{pub_dir}/last_self_grades"
-    params.archive_dirs = [f"{pub_dir}/archives" + (params.archive_dir_by_day_suffix
-                                                    if env.get(ENV_ARCHIVES_BY_DAY) else '')]
+    params.archive_dirs = [f"{pub_dir}/archives" + archives_suffix(env)]
     params.sre_user_public_dir = f"{pub_dir}/home"
     params.save_tmp_dir = f"{pub_dir}/tmp"
     try:

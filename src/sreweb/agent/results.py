@@ -12,10 +12,12 @@ evaluations in the same second, ``sre re-eval -p ''``) is read again.  An unread
 logged once and left alone until its file changes.  ``invalidate()`` forces the next scan (after
 an evaluation the agent ran).
 
-A directory that is by day (an entry of ``archive_dirs`` ending with
-``params.archive_dir_by_day_suffix``) keeps the archives of each day in a subdirectory.  The index
-is then told from which day on archives are wanted (*since*: the agent gives the day its oldest
-project started, less one), and the earlier subdirectories are not listed at all.
+A directory with suffixes (an entry of ``archive_dirs`` ending with some of
+``params.archive_dir_suffixes``) keeps the archives in subdirectories: one per day, one per
+project, or both.  The index is then told from which day on archives are wanted (*since*: the
+agent gives the day its oldest project started, less one), and the earlier day subdirectories are
+not listed at all; and it is told the projects whose archives are wanted (*projects*: the agent
+gives those of its registry), the subdirectories of the others not being listed either.
 """
 import asyncio
 import logging
@@ -33,16 +35,21 @@ Key = tuple[str, Stamp]        # (path, stamp): the identity of an archive's con
 
 
 class ArchiveIndex:
-    def __init__(self, dirs=None, *, ttl: float = 5.0, since=None):
+    def __init__(self, dirs=None, *, ttl: float = 5.0, since=None, projects=None):
         """*dirs*: the archive directories (``params.archive_dirs`` when ``None``).  *since*: a
         function without argument giving the first day whose archives are wanted, as
         ``params.archive_day`` names it, or ``None`` for every day (without the function:
         every day); asked at each refresh, it only spares listings in the directories that are
-        by day."""
+        by day.  *projects*: a function without argument giving the running lab names of the
+        projects whose archives are wanted, or ``None`` for every project (without the
+        function: every project); asked at each refresh, it only spares listings in the
+        directories that have one subdirectory per project."""
         self.dirs = list(dirs) if dirs is not None else None
         self.ttl = ttl
         self.since = since
+        self.projects = projects
         self._scanned_since: str | None = None       # the *since* of the last scan (None: every day)
+        self._scanned_projects: frozenset | None = None   # its *projects* (None: every project)
         self._newest: dict[str, Key] = {}            # running lab name -> its newest archive
         self._summaries: dict[Key, ArchiveSummary] = {}
         self._raw: dict[Key, dict] = {}              # the archives read in full (the Evaluation tab)
@@ -55,10 +62,18 @@ class ArchiveIndex:
         """The archive directories scanned (those given, else ``params.archive_dirs``)."""
         return self.dirs if self.dirs is not None else list(params.archive_dirs)
 
-    def _fresh(self, since: str | None = None) -> bool:
-        """Whether the last scan is young enough and listed the days from *since* on (a scan
-        from a later day says nothing of the days before it)."""
+    def _subdirectories(self) -> bool:
+        """Whether a directory scanned keeps its archives in subdirectories (an entry with
+        suffixes)."""
+        return any(params.split_archive_dir(entry).structured for entry in self.directories())
+
+    def _fresh(self, since: str | None = None, projects: frozenset | None = None) -> bool:
+        """Whether the last scan is young enough, listed the days from *since* on (a scan
+        from a later day says nothing of the days before it) and the directories of *projects*
+        (a scan made for other projects says nothing of one that was not among them)."""
         if self._scanned_at is None or time.monotonic() - self._scanned_at >= self.ttl:
+            return False
+        if self._scanned_projects is not None and (projects is None or not projects <= self._scanned_projects):
             return False
         return self._scanned_since is None or (since is not None and self._scanned_since <= since)
 
@@ -74,9 +89,14 @@ class ArchiveIndex:
         has no summary yet (a fresh scan may hold archives summarised for nobody so far)."""
         async with self._lock:
             since = self.since() if self.since is not None else None
-            if force or not self._fresh(since):
-                self._newest = await asyncio.to_thread(self._scan, since)
+            # asked only where it spares something: with plain directories alone a kept scan
+            # holds every archive, whatever the projects of the moment
+            projects = self.projects() if self.projects is not None and self._subdirectories() else None
+            projects = frozenset(projects) if projects is not None else None
+            if force or not self._fresh(since, projects):
+                self._newest = await asyncio.to_thread(self._scan, since, projects)
                 self._scanned_since = since
+                self._scanned_projects = projects
                 keep = set(self._newest.values())
                 self._summaries = {k: s for k, s in self._summaries.items() if k in keep}
                 self._raw = {k: r for k, r in self._raw.items() if k in keep}
@@ -91,9 +111,9 @@ class ArchiveIndex:
                 self._summaries.update(summaries)
                 self._failed.update(failed)
 
-    def _scan(self, since: str | None = None) -> dict:
+    def _scan(self, since: str | None = None, projects: frozenset | None = None) -> dict:
         newest = {}
-        paths = scan_archive_dirs(self.directories(), since=since)
+        paths = scan_archive_dirs(self.directories(), since=since, projects=projects)
         for rln, path in newest_by_running_lab_name(paths).items():
             try:
                 st = os.stat(path)

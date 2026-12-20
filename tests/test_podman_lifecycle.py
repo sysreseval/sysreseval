@@ -226,9 +226,10 @@ def _everything():
 
 
 def _archive_directories() -> list:
-    """The archive directories of the host that exist; one whose entry ends with `@@@day` has
-    its archives one level down, which the callers read with ``rglob``."""
-    directories = [params.split_archive_dir(entry)[0] for entry in params.archive_dirs]
+    """The archive directories of the host that exist; one whose entry has a suffix (`@@@day`,
+    `@@@daystart`, `@@@start`) has its archives one or two levels down, which the callers read
+    with ``rglob``."""
+    directories = [params.split_archive_dir(entry).directory for entry in params.archive_dirs]
     return [d for d in directories if os.path.isdir(d)]
 
 

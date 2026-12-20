@@ -94,9 +94,13 @@ entry of ``archive_dirs_by_host`` it comes from when the host has one)::
     archive directories: none
 
 ``(by day)``: the entry ends with ``params.archive_dir_by_day_suffix``, one subdirectory per day
-there.  The document of ``--json`` has ``archive_dirs`` (the entries as ``params.py`` gives
-them, the suffix included; ``null`` when the parameter is no list) and ``archive_dirs_host`` (the
-name of the entry of ``archive_dirs_by_host``, ``null`` when the host uses ``archive_dirs``).
+there; ``(by start day)``: with ``params.archive_dir_by_start_day_suffix``, the day being the one
+each project started; ``(by project)``: with ``params.archive_dir_by_project_suffix``, one
+subdirectory per running project; ``(by day and project)`` and ``(by start day and project)``:
+both, the projects in the days (:func:`archive_layout`).  The document of ``--json`` has
+``archive_dirs`` (the entries as ``params.py`` gives them, the suffixes included; ``null`` when
+the parameter is no list) and ``archive_dirs_host`` (the name of the entry of
+``archive_dirs_by_host``, ``null`` when the host uses ``archive_dirs``).
 
 That question is the one thing the command does as root: ``sre.py`` lowers root for it instead
 of giving it up, :func:`action_status` raises it around :func:`docker_reach` alone and gives
@@ -204,14 +208,27 @@ def host_archives() -> HostArchives:
     return HostArchives(dirs, entry, '')
 
 
+def archive_layout(entry) -> tuple[str, str]:
+    """``(directory, layout)`` of an entry of ``archive_dirs``: the directory it names and what
+    its suffixes give it, in words (``''`` for a plain directory, ``by day``, ``by start day``,
+    ``by project``, ``by day and project``, ``by start day and project``)."""
+    where = params.split_archive_dir(entry)
+    levels = []
+    if where.by_day:
+        levels.append('start day' if where.start_day else 'day')
+    if where.by_project:
+        levels.append('project')
+    return where.directory, f"by {' and '.join(levels)}" if levels else ''
+
+
 def archives_line(archives: HostArchives) -> str:
     """The ``archive directories:`` line for the *archives* of :func:`host_archives`."""
     if archives.dirs is None:
         return f"archive directories: unknown ({archives.problem})"
     shown = []
     for entry in archives.dirs:
-        directory, by_day = params.split_archive_dir(entry)
-        shown.append(f"{directory} (by day)" if by_day else directory)
+        directory, layout = archive_layout(entry)
+        shown.append(f"{directory} ({layout})" if layout else directory)
     source = '' if archives.entry is None else f" (archive_dirs_by_host[{archives.entry!r}])"
     return f"archive directories{source}: {', '.join(shown) or 'none'}"
 

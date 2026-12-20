@@ -277,3 +277,185 @@ class TestAProjectOverTwoDays:
         assert sorted(p.name.split('__', 1)[1] for p in named.iterdir()) == \
             sorted(f'{rln}__records.tar.gz' for rln in (self.RLN, self.OTHER))
         assert all(p.is_file() for p in named.iterdir()) and not (tmp_path / 'out').exists()
+
+
+LAYOUTS = ('@@@day', '@@@daystart', '@@@start', '@@@day@@@start', '@@@daystart@@@start')
+
+
+def place(suffix, stamp, rln) -> str:
+    """Where the recording of *rln* saved at *stamp* is, under the directory of an entry with
+    *suffix*: the day of the save or the day the project started, the project, or both."""
+    day, started = params.archive_day_of_name(stamp), params.archive_day_of_name(rln)
+    levels = {'': [], '@@@day': [day], '@@@daystart': [started], '@@@start': [rln], '@@@day@@@start': [day, rln],
+              '@@@daystart@@@start': [started, rln]}[suffix]
+    return '/'.join([*levels, f'{stamp}__{rln}__records.tar.gz'])
+
+
+class TestADirectoryWithSuffixes:
+    """An entry of archive_dirs with any of its suffixes (the day of the evaluation or of the
+    start of the project, the project, both): the recordings go where the archives of the
+    evaluations go."""
+
+    @pytest.fixture(params=LAYOUTS)
+    def suffix(self, request):
+        return request.param
+
+    @pytest.fixture
+    def base(self, suffix, project, monkeypatch):
+        base = Path(params.archive_dirs[0])
+        monkeypatch.setattr(params, 'archive_dirs', [str(base) + suffix])
+        return base
+
+    @staticmethod
+    def saved(base, rln) -> list:
+        return sorted(base.rglob(f'*__{rln}__records.tar.gz'))
+
+    def test_beside_the_evaluation(self, project, base, suffix, capsys):
+        evaluate(project, NOW)
+        archive, = self.saved(base, project)
+        evaluation, = base.rglob(f'*_{project}.zst')
+        assert archive.parent == evaluation.parent != base
+        stamp = archive.name.split('__', 1)[0]
+        assert str(archive.relative_to(base)) == place(suffix, stamp, project)
+        made = [p for p in base.rglob('*') if p.is_dir()]
+        assert made and all(stat.S_IMODE(p.stat().st_mode) == 0o700 for p in made)
+        assert all(p.is_dir() for p in base.iterdir())              # nothing in the directory itself
+        with tarfile.open(archive) as tar:
+            assert tar.getnames() == ['records', 'records/m1_20261216103000.cast']
+        assert 'warning' not in capsys.readouterr().err
+
+    def test_when_the_last_save_is_old_enough_or_now(self, project, base, capsys):
+        """The same rule as in a plain directory, read where the recordings of the project are."""
+        evaluate(project, IF_DUE)
+        first, = self.saved(base, project)
+        recent = aged(first, 30)
+        evaluate(project, IF_DUE)
+        assert self.saved(base, project) == [recent]
+        old = aged(recent, params.default_save_record_interval_during_exams)
+        evaluate(project, IF_DUE)
+        newer, = self.saved(base, project)                          # the last one alone is kept
+        assert newer != old
+        evaluate(project, NOW)
+        assert len(self.saved(base, project)) == 1
+        assert 'warning' not in capsys.readouterr().err
+
+
+class TestAProjectOverTwoDaysInEachLayout:
+    """A project that runs past midnight, with the dates fixed, in each layout: one recording
+    kept, the save interval counted, whatever directory the layout gives each day."""
+    RLN = '20261216230000@@@lab.py@@@alice'           # started on the 16th at 23:00
+    OTHER = '20261216230500@@@lab.py@@@bob'
+    LATE = '20261217000200@@@lab.py@@@carol'          # started on the 17th
+
+    @pytest.fixture
+    def base(self, tmp_pub_dir, tmp_path):
+        for rln in (self.RLN, self.OTHER, self.LATE):
+            records = Path(params.records_dir(rln))
+            records.mkdir(parents=True)
+            (records / 'm1.cast').write_text('{"version": 2}\n')
+        return tmp_path / 'archives'
+
+    at = staticmethod(TestAProjectOverTwoDays.at)
+    names = staticmethod(TestAProjectOverTwoDays.names)
+
+    @pytest.mark.parametrize('suffix', LAYOUTS)
+    def test_one_recording_kept_over_the_days(self, base, capsys, suffix):
+        entry = [str(base) + suffix]
+        save = save_records.save_records_for_project
+        assert save(self.RLN, entry, ts='20261216235000')
+        assert save(self.OTHER, entry, ts='20261216235500')
+        other = place(suffix, '20261216235500', self.OTHER)
+        assert self.names(base) == sorted([other, place(suffix, '20261216235000', self.RLN)])
+        # after midnight, another project started (its day has no directory of the first one)
+        assert save(self.LATE, entry, ts='20261217000500')
+        late = place(suffix, '20261217000500', self.LATE)
+        # the recording of the day before is the one replaced, wherever the layout put it
+        assert save(self.RLN, entry, ts='20261217001000')
+        assert self.names(base) == sorted([other, late, place(suffix, '20261217001000', self.RLN)])
+        assert save(self.RLN, entry, ts='20261217001500')
+        assert self.names(base) == sorted([other, late, place(suffix, '20261217001500', self.RLN)])
+        made = [p for p in base.rglob('*') if p.is_dir()]
+        assert all(stat.S_IMODE(p.stat().st_mode) == 0o700 for p in made)
+        # every recording kept when asked so
+        assert save(self.RLN, entry, ts='20261217002000', only_last_record=False)
+        assert self.names(base) == sorted([other, late, place(suffix, '20261217001500', self.RLN),
+                                           place(suffix, '20261217002000', self.RLN)])
+        assert capsys.readouterr().err == ''
+        # the day the project started holds them all with that suffix, the project's own directory too
+        days = {name.split('/')[0] for name in self.names(base) if self.RLN in name}
+        assert days == {'@@@day': {'2026-12-17'}, '@@@day@@@start': {'2026-12-17'}, '@@@daystart': {'2026-12-16'},
+                        '@@@daystart@@@start': {'2026-12-16'}, '@@@start': {self.RLN}}[suffix]
+
+    @pytest.mark.parametrize('suffix', LAYOUTS)
+    def test_the_interval_is_counted_over_the_days(self, base, monkeypatch, suffix):
+        entry = [str(base) + suffix]
+        age = save_records._latest_archive_age_seconds
+        self.at(monkeypatch, 2026, 12, 17, 0, 0, 40)
+        assert age(self.RLN, entry) is None                                             # no directory yet
+        assert save_records.save_records_for_project(self.RLN, entry, ts='20261216235950')
+        assert age(self.RLN, entry) == 50.0                                             # saved on the 16th
+        assert age(self.OTHER, entry) is None and age(self.LATE, entry) is None
+        assert save_records.save_records_for_project(self.RLN, entry, ts='20261217000010', only_last_record=False)
+        assert age(self.RLN, entry) == 30.0
+        assert age(self.OTHER, entry) is None
+
+    @pytest.mark.parametrize('suffix', LAYOUTS)
+    def test_the_command_through_the_interval(self, base, monkeypatch, suffix):
+        """`save_exam_records_for_project`, what an evaluation of an exam calls: nothing saved
+        ten seconds after midnight when the last save was just before it."""
+        monkeypatch.setattr(params, 'archive_dirs', [str(base) + suffix])
+        monkeypatch.setattr(save_records, 'set_lab_dir_and_import_module',
+                            lambda running_lab_name: (SimpleNamespace(), 'lab.py', running_lab_name, '/x'))
+        self.at(monkeypatch, 2026, 12, 16, 23, 59, 50)
+        save_records.save_exam_records_for_project(self.RLN)
+        assert self.names(base) == [place(suffix, '20261216235950', self.RLN)]
+        self.at(monkeypatch, 2026, 12, 17, 0, 0, 10)
+        save_records.save_exam_records_for_project(self.RLN)                 # 20 s later: not due
+        assert self.names(base) == [place(suffix, '20261216235950', self.RLN)]
+        self.at(monkeypatch, 2026, 12, 17, 0, 1, 0)
+        save_records.save_exam_records_for_project(self.RLN)                 # 70 s later: due, one kept
+        assert self.names(base) == [place(suffix, '20261217000100', self.RLN)]
+        save_records.save_exam_records_for_project(self.RLN, force=True)
+        assert self.names(base) == [place(suffix, '20261217000100', self.RLN)]
+
+    def test_a_plain_directory_beside_each_layout(self, base, tmp_path):
+        """Each destination by its own entry: the plain one keeps its one flat recording."""
+        plain = tmp_path / 'plain'
+        entries = [str(plain)] + [str(base / f'e{i}') + suffix for i, suffix in enumerate(LAYOUTS)]
+        for ts in ('20261216235000', '20261217001000'):
+            assert save_records.save_records_for_project(self.RLN, entries, ts=ts)
+        assert self.names(plain) == [place('', '20261217001000', self.RLN)]
+        assert self.names(base) == sorted(f'e{i}/' + place(suffix, '20261217001000', self.RLN)
+                                          for i, suffix in enumerate(LAYOUTS))
+
+    def test_a_project_whose_name_names_no_directory(self, base, tmp_path, capsys):
+        """A project directory made by hand under another kind of name has no directory of its
+        own in the archives: said, the other destinations still get the recording."""
+        odd = 'by-hand'
+        records = Path(params.records_dir(odd))
+        records.mkdir(parents=True)
+        (records / 'm1.cast').write_text('{"version": 2}\n')
+        plain = tmp_path / 'plain'
+        entries = [str(base) + '@@@start', str(plain), str(base) + '@@@daystart@@@start']
+        assert save_records.save_records_for_project(odd, entries, ts='20261217001000')
+        assert self.names(plain) == [place('', '20261217001000', odd)] and not base.exists()
+        err = capsys.readouterr().err
+        assert err.count('warning: cannot save the records in') == 2 and 'is not a running lab name' in err
+        with pytest.raises(ValueError, match='is not a running lab name'):
+            save_records.save_records_for_project(odd, entries, ts='20261217001000', strict=True)
+        # by day alone the name of the project is not looked at
+        assert save_records.save_records_for_project(odd, [str(base) + '@@@daystart'], ts='20261217001000')
+        assert self.names(base) == [f'2026-12-17/20261217001000__{odd}__records.tar.gz']
+
+    @pytest.mark.parametrize('suffix', LAYOUTS[1:])
+    def test_a_directory_named_on_the_command_line_is_literal(self, base, tmp_path, monkeypatch, suffix):
+        """`sre save-records <dir>`: the directory as it is named, whatever its name ends with."""
+        named = tmp_path / ('out' + suffix)
+        monkeypatch.setattr(save_records, 'user_not_allowed', lambda: None)
+        for rln in (self.RLN, self.OTHER):
+            (Path(params.sre_projects_dir) / rln / params.info_json_name).write_text('{}')
+        SRE.args = SimpleNamespace(directory=str(named), only_last_record=True)
+        save_records.action_save_records()
+        assert sorted(p.name.split('__', 1)[1] for p in named.iterdir()) == \
+            sorted(f'{rln}__records.tar.gz' for rln in (self.RLN, self.OTHER))
+        assert all(p.is_file() for p in named.iterdir()) and not (tmp_path / 'out').exists()

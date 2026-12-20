@@ -126,11 +126,13 @@ def _archives_of(running_lab_name) -> list:
     """The evaluation archives of a project, one per evaluation, the newest last.  An evaluation
     writes its archive in every directory of `params.archive_dirs` under the same name (a site
     may have two, as the production tree does): the copy of the first directory is kept.  A
-    directory with one subdirectory per day (an entry ending with `@@@day`) is read as the web
-    agent reads it: the days since the project started."""
+    directory with subdirectories (an entry ending with `@@@day`, `@@@daystart`, `@@@start`) is
+    read as the web agent reads it: the days since the project started, the directory of this
+    project."""
     found = {}
     since = params.archive_day_of_name(running_lab_name)
-    for path in map(Path, archive_summary.scan_archive_dirs(params.archive_dirs, since=since)):
+    for path in map(Path, archive_summary.scan_archive_dirs(params.archive_dirs, since=since,
+                                                            projects={running_lab_name})):
         if path.name.endswith(f'_{running_lab_name}.zst'):
             found.setdefault(path.name, path)
     return sorted(found.values(), key=lambda path: path.stat().st_mtime)

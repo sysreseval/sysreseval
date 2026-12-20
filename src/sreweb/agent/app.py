@@ -29,7 +29,7 @@ from SRE import params
 from SRE import common
 from SRE import web_updates
 from SRE.archive_summary import (error_entries, exo_grade_list, lab_elements, archive_record, archives_after,
-                                 read_archive, scan_archive_dirs, lab_name_of_rln)
+                                 read_archive, scan_archive_dirs, lab_name_of_rln, archives_written_since)
 from SRE.common import TranslatedText
 from SRE.engine import missing_on_this_host
 from SRE.evaluation_table import build_evaluation_rows, header_labels, rows_to_json
@@ -306,7 +306,7 @@ class Agent:
         self.registry.log_allowed = lambda project, identity: access.log_allowed(
             project.info, identity, debug=project.debug)
         self.links = LinkWatcher(self.registry, self.runner)
-        self.results = ArchiveIndex(archive_dirs, since=self._archives_since)
+        self.results = ArchiveIndex(archive_dirs, since=self._archives_since, projects=self._archives_projects)
         # the re-evaluations `sre re-eval --update-web` queued on this host for the portal
         self.updates_dir = os.path.join(self.pub_dir, params.web_updates_dir_name)
         self.displays = DisplayManager(cfg.display, registry=self.registry)
@@ -410,6 +410,12 @@ class Agent:
         if oldest is None:
             return params.archive_day(datetime.now())
         return params.archive_day(oldest - timedelta(days=1))
+
+    def _archives_projects(self) -> frozenset:
+        """The projects whose archives the index of the last evaluations is asked for (what it
+        spares in an archive directory that has one subdirectory per project): those of the
+        host.  The same ones for every caller, like the day of ``_archives_since``."""
+        return frozenset(self.registry.projects)
 
     async def _evaluated(self, project: Project):
         """After an evaluation the agent ran (periodic, the student's, an instructor's): the
@@ -2005,11 +2011,16 @@ class Agent:
 
     def _archive_records(self, after: str, limit: int) -> tuple:
         """``(records, more, last name)`` of the archives after *after* (a thread).  In a
-        directory that is by day an archive is in the subdirectory of the day its name starts
-        with: the days before the one of *after* hold nothing named after it and are not
-        listed (every day for ``''`` and for a name that starts with no date)."""
+        directory with subdirectories (``params.archive_dir_suffixes``) the ones that hold
+        nothing named after *after* are not listed: a day before the one of *after*, unless
+        something was written under it since (the archives of a project may all go to the day
+        it started), and a project nothing was written in since (``archives_written_since``).
+        Every one for ``''`` and for a name that starts with no date."""
         since = params.archive_day_of_name(after)
-        paths, more = archives_after(scan_archive_dirs(self.results.directories(), since=since), after, limit)
+        written = archives_written_since(after) if since is not None else None
+        paths = scan_archive_dirs(self.results.directories(), since=since if written is not None else None,
+                                  modified_since=written)
+        paths, more = archives_after(paths, after, limit)
         records = []
         for path in paths:
             try:

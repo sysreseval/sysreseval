@@ -402,6 +402,36 @@ class TestTheArchiveDirectoriesOfTheHost:
             'archive directories: /var/lib/sre/archives (by day), /home/sre-archives')
         assert self.document(archives) == {
             'archive_dirs': ['/var/lib/sre/archives@@@day', '/home/sre-archives'], 'archive_dirs_host': None}
+    @pytest.mark.parametrize('suffix, shown', [
+        ('', '/srv/archives'), ('/', '/srv/archives/'), ('@@@day', '/srv/archives (by day)'),
+        ('@@@daystart', '/srv/archives (by start day)'), ('@@@start', '/srv/archives (by project)'),
+        ('@@@day@@@start', '/srv/archives (by day and project)'), ('@@@start@@@day', '/srv/archives (by day and project)'),
+        ('@@@daystart@@@start', '/srv/archives (by start day and project)'),
+        ('@@@start@@@daystart/', '/srv/archives (by start day and project)'),
+        ('@@@day@@@daystart', '/srv/archives (by start day)'),
+        ('@@@daystart@@@day@@@start', '/srv/archives (by start day and project)'),
+        ('@@@days', '/srv/archives@@@days'), ('@@@started', '/srv/archives@@@started'),
+    ])
+    def test_the_layout_of_a_directory(self, monkeypatch, suffix, shown):
+        """What the suffixes of an entry give, in words (the day of the evaluation or the day the
+        project started, the project, both); the document has the entry as ``params.py`` gives it."""
+        entries = ['/srv/archives' + suffix, '/home/sre-archives']
+        monkeypatch.setattr(params, 'archive_dirs', entries)
+        archives = status.host_archives()
+        assert status.archives_line(archives) == f'archive directories: {shown}, /home/sre-archives'
+        assert self.document(archives) == {'archive_dirs': entries, 'archive_dirs_host': None}
+        assert status.archive_layout(entries[1]) == ('/home/sre-archives', '')
+
+    def test_the_layouts_of_the_entry_of_a_host(self, monkeypatch):
+        monkeypatch.setattr(params.socket, 'gethostname', lambda: 's17')
+        entries = ['/srv/a@@@daystart@@@start', '/srv/b@@@start', '/srv/c']
+        monkeypatch.setattr(params, 'archive_dirs', entries)
+        monkeypatch.setattr(params, 'archive_dirs_by_host', {'s17': entries})
+        archives = status.host_archives()
+        assert status.archives_line(archives) == ("archive directories (archive_dirs_by_host['s17']): "
+                                                  "/srv/a (by start day and project), /srv/b (by project), /srv/c")
+        assert self.document(archives) == {'archive_dirs': entries, 'archive_dirs_host': 's17'}
+
 
     @pytest.mark.parametrize('name', ['s17.example.org', 's17'])
     def test_the_entry_of_the_host(self, monkeypatch, name):

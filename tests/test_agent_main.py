@@ -218,10 +218,21 @@ def test_a_development_agent_keeps_its_state_in_its_own_directory(tmp_path, monk
      ['{pub}/archives@@@day', '/net/site/archives@@@day', '/net/site/flat']),
     (['/var/lib/sre/archives', '/var/lib/sre/more'], ['{pub}/archives']),
     (['/var/lib/sre/archives', '/var/lib/sre/archives@@@day'], ['{pub}/archives', '{pub}/archives@@@day']),
-], ids=['plain', 'by day', 'by day with a slash', 'a site directory elsewhere', 'two of the host', 'both forms'])
+    (['/var/lib/sre/archives@@@start'], ['{pub}/archives@@@start']),
+    (['/var/lib/sre/archives@@@daystart'], ['{pub}/archives@@@daystart']),
+    (['/var/lib/sre/archives@@@day@@@start/'], ['{pub}/archives@@@day@@@start']),
+    (['/var/lib/sre/archives@@@daystart@@@start', '/net/site/archives@@@daystart@@@start'],
+     ['{pub}/archives@@@daystart@@@start', '/net/site/archives@@@daystart@@@start']),
+    (['/var/lib/sre/archives@@@start@@@day'], ['{pub}/archives@@@day@@@start']),
+    (['/var/lib/sre/archives@@@day@@@daystart'], ['{pub}/archives@@@daystart']),
+    (['/var/lib/sre/x@@@days', '/var/lib/sre/y@@@start'], ['{pub}/archives', '{pub}/archives@@@start']),
+], ids=['plain', 'by day', 'by day with a slash', 'a site directory elsewhere', 'two of the host', 'both forms',
+        'by project', 'by start day', 'by day and project', 'by start day and project', 'the suffixes in the other order',
+        'both days', 'no suffix and one'])
 def test_a_development_agent_reads_the_archives_of_its_own_directory(tmp_path, monkeypatch, no_agent, entries, given):
     """With --pub-dir an archive directory of the host's sre is the one of the sre the agent is
-    given, by day when the entry is (the suffix of params.py kept); a directory elsewhere stays."""
+    given, with the subdirectories the entry has (the suffixes of params.py kept, as
+    params.split_archive_dir reads them); a directory elsewhere stays."""
     monkeypatch.setattr(params, 'sre_pub_dir', '/var/lib/sre')
     monkeypatch.setattr(params, 'agent_state_dir', '/var/lib/sre-agent')
     monkeypatch.setattr(params, 'archive_dirs', entries)

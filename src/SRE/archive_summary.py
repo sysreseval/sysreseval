@@ -29,6 +29,7 @@ from SRE.common import TranslatedText, _tt_hash_str
 
 ARCHIVE_NAME_RE = re.compile(params.archive_name_match_pattern)
 DAY_DIR_RE = re.compile(params.archive_day_match_pattern)
+PROJECT_DIR_RE = re.compile(params.archive_project_dir_match_pattern)
 WARNING_CATEGORY = "WARNING"
 
 
@@ -168,52 +169,89 @@ def summarize(raw: dict, path: str) -> ArchiveSummary:
     )
 
 
-def _list_directory(directory, paths: list | None = None) -> list:
+def _list_directory(directory, paths: list | None = None, *, times: bool = False) -> tuple[list, list]:
     """One listing of *directory*: the paths of its archives are appended to *paths* (when
-    given), and the names of its day subdirectories are returned, sorted (real directories named
-    as ``params.archive_day`` names them: a link is not followed).  A missing or unreadable
-    directory gives nothing."""
-    days = []
+    given), and its subdirectories are returned as ``(days, projects)``: those of a day (named as
+    ``params.archive_day`` names them) and those of a project (named as a running lab name:
+    ``params.archive_project_dir_match_pattern``), each a sorted list of ``(name, mtime)``.  Real
+    directories only: a link is not followed.  The time of a subdirectory is read with *times*
+    alone (one more system call each; ``None`` otherwise; one that cannot be read counts as
+    the newest: the directory is then listed, not skipped).  A missing or unreadable directory
+    gives nothing."""
+    days, projects = [], []
     try:
         with os.scandir(directory) as it:
             for entry in it:
                 if ARCHIVE_NAME_RE.fullmatch(entry.name):
                     if paths is not None and entry.is_file(follow_symlinks=False):
                         paths.append(entry.path)
-                elif DAY_DIR_RE.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False):
-                    days.append(entry.name)
+                    continue
+                found = days if DAY_DIR_RE.fullmatch(entry.name) else \
+                    projects if PROJECT_DIR_RE.fullmatch(entry.name) else None
+                if found is None or not entry.is_dir(follow_symlinks=False):
+                    continue
+                mtime = None
+                if times:
+                    try:
+                        mtime = entry.stat(follow_symlinks=False).st_mtime
+                    except OSError:
+                        mtime = float('inf')
+                found.append((entry.name, mtime))
     except OSError:
-        return []
-    return sorted(days)
+        return [], []
+    return sorted(days), sorted(projects)
 
 
 def day_directories(directory, since: str | None = None) -> list:
     """The paths of the day subdirectories of *directory* (the directory of an entry of
     ``archive_dirs`` that is by day: ``params.split_archive_dir``), in the order of the days;
     with *since* (a day as ``params.archive_day`` names it), that day and the later ones."""
-    return [os.path.join(directory, day) for day in _list_directory(directory)
+    return [os.path.join(directory, day) for day, _ in _list_directory(directory)[0]
             if since is None or day >= since]
 
 
-def scan_archive_dirs(dirs, since: str | None = None) -> list:
+def scan_archive_dirs(dirs, since: str | None = None, *, modified_since: float | None = None,
+                      projects=None) -> list:
     """The paths of the archives of *dirs*, the entries of ``archive_dirs`` (a missing or
     unreadable directory is skipped).  A plain entry: the archives found directly in it, no
-    recursion.  An entry that is by day (``params.split_archive_dir``): the archives found
-    directly in its directory (those written before it was by day) and those of its day
-    subdirectories, nothing deeper.  With *since* (a day as ``params.archive_day`` names it)
-    the earlier day subdirectories are not listed: ``sre eval`` writes an archive in the
-    directory of the day its name starts with, so a caller that wants the archives named from
-    some date on gives the day of that date.  *since* leaves out nothing of a plain entry nor of
-    the archives directly in a by-day directory."""
+    recursion.  An entry with suffixes (``params.split_archive_dir``) is read through every
+    level a suffix can give, whatever its own suffixes are (so the archives written under
+    another suffix of the same directory, or before it had one, are found too): the archives
+    directly in its directory, those of its day subdirectories, and those of the project
+    subdirectories found in its directory and in each day; nothing deeper.
+
+    Three filters spare listings, each alone or together; none leaves out an archive that is
+    directly in a directory that is listed, nor anything of a plain entry:
+
+    - *since* (a day as ``params.archive_day`` names it): the day subdirectories named earlier
+      are not listed.  With the suffix of the day of the evaluation an archive is in the
+      directory of the day its name starts with; with the one of the day the project started,
+      in the directory of that day: in both, the archives of the projects started on *since* or
+      later are in the days from *since* on.
+    - *modified_since* (a time, in seconds since the epoch): for a caller that wants the archives
+      written since then.  A project subdirectory is listed only when its time is that or later
+      (writing an archive in a directory changes its time), and a day subdirectory named before
+      *since* is listed all the same when its time is (``Grade0.save_tests`` gives the directory
+      of the day the time of the last archive written in a project under it).
+    - *projects* (running lab names): only the subdirectories of these projects are listed."""
     paths = []
+    times = modified_since is not None
+
+    def of_projects(directory, found):
+        for name, mtime in found:
+            if (projects is None or name in projects) and (not times or mtime >= modified_since):
+                _list_directory(os.path.join(directory, name), paths)
+
     for entry in dirs or []:
-        directory, by_day = params.split_archive_dir(entry)
-        days = _list_directory(directory, paths)
-        if not by_day:
+        where = params.split_archive_dir(entry)
+        days, found = _list_directory(where.directory, paths, times=times and where.structured)
+        if not where.structured:
             continue
-        for day in days:
-            if since is None or day >= since:
-                _list_directory(os.path.join(directory, day), paths)
+        of_projects(where.directory, found)
+        for day, mtime in days:
+            if since is None or day >= since or (times and mtime >= modified_since):
+                directory = os.path.join(where.directory, day)
+                of_projects(directory, _list_directory(directory, paths, times=times)[1])
     return paths
 
 
@@ -279,6 +317,27 @@ def archives_after(paths, after: str = '', limit: int | None = None) -> tuple[li
     if limit is not None:
         names = names[:limit]
     return [by_name[n] for n in names], more
+
+
+# what is taken off the time an archive name tells before it is compared with the time of a
+# directory: the name has the clock of the host that evaluated, in its time zone, the directory
+# the clock of the file system (a file server), and the two are compared on this host
+WRITTEN_SINCE_MARGIN = 86400.0
+
+
+def archives_written_since(after: str) -> float | None:
+    """The time (seconds since the epoch) since which an archive named after *after* (an archive
+    name, or its 14-digit prefix) was written, less ``WRITTEN_SINCE_MARGIN``: the
+    *modified_since* of ``scan_archive_dirs`` for the collector's walk.  A shorter prefix (its
+    day at least) stands for the first instant that begins so.  ``None`` when *after* does not
+    begin with a date (then nothing can be left out)."""
+    digits = re.match(r'[0-9]{8,14}', str(after or ''), re.ASCII)
+    if digits is None:
+        return None
+    try:
+        return params.string_to_datetime(digits.group().ljust(14, '0')).timestamp() - WRITTEN_SINCE_MARGIN
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def _raw_text(value) -> dict | str:

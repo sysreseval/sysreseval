@@ -749,6 +749,50 @@ class TestEval:
         # without the variable: the directory itself, as before
         assert run_mock(pub, 'eval', project).returncode == 0
         assert len([p for p in (pub / 'archives').iterdir() if p.is_file()]) == 1
+    @pytest.mark.parametrize('suffix', ['@@@day', '@@@daystart', '@@@start', '@@@day@@@start', '@@@daystart@@@start'])
+    def test_archives_with_suffixes(self, pub, project, suffix):
+        """MOCK_ARCHIVES_SUFFIX: the archive directory has the subdirectories an entry of
+        archive_dirs with these suffixes gives the real one (the day of the evaluation or of the
+        start of the project, the project, both); the recordings go there too, the evaluations
+        of before are counted wherever they are, and the day above the directory of a project
+        gets the time of each archive, as Grade0.save_tests() gives it.  It wins over
+        MOCK_ARCHIVES_BY_DAY."""
+        env = {'MOCK_ARCHIVES_SUFFIX': suffix, 'MOCK_ARCHIVES_BY_DAY': '1',
+               params.sre_origin_env_variable: params.origin_web}
+        base = pub / 'archives'
+        entry = str(base) + suffix
+
+        def where(path) -> tuple:
+            """The subdirectories the real sre gives the file *path* (its name says when)."""
+            return tuple(params.archive_write_levels(entry, params.string_to_datetime(path.name[:14]), project)[1])
+
+        from mock_sre import archives_suffix
+        assert archives_suffix(env) == suffix and archives_suffix({'MOCK_ARCHIVES_BY_DAY': '1'}) == '@@@day'
+        assert archives_suffix({}) == '' and archives_suffix({'MOCK_ARCHIVES_SUFFIX': ''}) == ''
+        assert run_mock(pub, 'eval', '--auto-eval', project, extra_env=env).returncode == 0
+        first, = base.rglob('*.zst')
+        assert first.parent.relative_to(base).parts == where(first) != ()
+        assert read_archive(str(first))['answers'][params.auto_eval_count_keyword] == 1
+        # an evaluation of before left directly in the directory (the entry had no suffix then) is counted
+        earlier = base / ('20200101000000' + first.name[14:])
+        first.rename(earlier)
+        levels = where(first)
+        if len(levels) == 2:
+            os.utime(base / levels[0], (1e9, 1e9))                  # the day, as if nothing was written since
+        assert run_mock(pub, 'eval', '--auto-eval', project, extra_env=env).returncode == 0
+        second, = (p for p in base.rglob('*.zst') if p != earlier)
+        assert second.parent.relative_to(base).parts == where(second)
+        assert read_archive(str(second))['answers'][params.auto_eval_count_keyword] == 2
+        if len(levels) == 2 and where(second) == levels:
+            assert (base / levels[0]).stat().st_mtime > 1e9 + 1     # written in the project: the day is told
+        records = project_dir(pub, project) / params.private_dir_name / 'records'
+        records.mkdir()
+        (records / 'm1_20261217090000.cast').write_text('{"version": 2}\n')
+        assert run_mock(pub, 'eval', '--save-records', 'now', project, extra_env=env).returncode == 0
+        saved, = base.rglob('*__records.tar.gz')
+        assert saved.parent.relative_to(base).parts == where(saved)
+        assert sorted(p.name for p in base.iterdir() if p.is_file()) == [earlier.name]
+
 
     def test_no_mark_prints_letters_in_user_mode(self, pub, project):
         """MOCK_NO_MARK (the lab's no_mark_on_self_grade): letters and no mark for

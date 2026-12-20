@@ -26,7 +26,7 @@ from sreweb.portal.app import Portal
 from sreweb.portal.pool import Pool, PoolError, HostStatus, NO_ROOM_FRESH
 from sreweb.config import HostConfig
 from test_agent_api import display_user                      # noqa: E402  (the [display] user as root)
-from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET   # noqa: E402
+from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET, archives_suffix   # noqa: E402
 from web_server import ServerAsRun                              # noqa: E402
 
 MOCK = Path(__file__).parent / 'mock_sre.py'
@@ -91,9 +91,8 @@ def real_agent(directory, pub, mock_env, agent_over) -> Agent:
     # the engines of the agent are those of its fake sre (MOCK_ENGINES; Kathara alone by default)
     agent = Agent(cfg, pub_dir=str(pub), projects_dir=str(pub / 'projects'), localedirs=[],
                   hostname='pool1', extra_env=env,
-                  # by day when the fake sre is told so, as the agent of a host reads its params.py
-                  archive_dirs=[str(pub / 'archives') + (params.archive_dir_by_day_suffix
-                                                         if env.get('MOCK_ARCHIVES_BY_DAY') else '')],
+                  # with the suffixes the fake sre is told, as the agent of a host reads its params.py
+                  archive_dirs=[str(pub / 'archives') + archives_suffix(env)],
                   engines=json.loads(env['MOCK_ENGINES']) if 'MOCK_ENGINES' in env else ['kathara'])
     # never the unit the test process may run in (a CI runner): a restart needs restart_command here
     agent.cgroup_file = str(directory / 'no-cgroup')
@@ -2136,6 +2135,93 @@ class TestArchives:
                 view = await resp.json()
                 assert resp.status == 200 and (view['archive'], view['directory']) == (tomorrow.name, '2099-12-31')
         run(go())
+    @pytest.mark.parametrize('suffix', ['@@@daystart', '@@@start', '@@@day@@@start', '@@@daystart@@@start'])
+    def test_archive_files_of_a_directory_with_suffixes(self, tmp_path, suffix):
+        """The hosts keep their archives in subdirectories (an entry of archive_dirs with the
+        suffixes of params.archive_dir_suffixes: a day, a project, or a project in a day): the
+        collector takes them from the agent as before, and the Archive file view finds each
+        file where its evaluation wrote it, also the one of a project started after the portal
+        read the tree.  ``directory`` of web.toml may be that entry as params.py writes it."""
+        from test_web_accessdb import FakeServer, Down
+        from sreweb.portal.archives import COLUMNS
+        server = FakeServer(table_exists=True)
+        pub = tmp_path / 'pub'
+        base = pub / 'archives'
+        entry = str(base) + suffix
+        over = {**PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': self.DB},
+                'archives': {'poll_interval': '1h', 'directory': entry}, 'limits': {'eval_interval': 0}}
+        full = ['id', *COLUMNS]
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(server.connect, (Down,)),
+                               mock_env={'MOCK_ARCHIVES_SUFFIX': suffix}, host_over={'max_projects': 6}) as h:
+                store = h.portal.archives
+                assert h.portal.archive_files is not None and h.portal.archive_files.files.root == str(base)
+                prof = who('prof', 'Prof Essor', groups=TEACHERS)
+
+                async def started(user) -> str:
+                    resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'}, headers={**user, **CSRF})
+                    return [json.loads(l) for l in (await resp.text()).splitlines()][-1]['running_lab_name']
+
+                async def evaluated(user, rln) -> Path:
+                    """One more evaluation of the project: its archive, the newest by its name."""
+                    assert (await h.client.post(f'/api/projects/a01/{rln}/eval', headers={**user, **CSRF})).status == 200
+                    path = sorted(base.rglob(f'*_{rln}.zst'), key=lambda p: p.name)[-1]
+                    when = params.string_to_datetime(path.name[:14])
+                    assert str(path.parent) == params.archive_write_dir(entry, when, rln) != str(base)
+                    return path
+
+                async def collected() -> list:
+                    """A tick of the collector: the rows of the table so far."""
+                    server.select_names, server.select_rows = ['host', 'archive'], []
+                    await store.tick()
+                    assert store.sink.flush(5)
+                    return [r for r in server.committed if len(r) == len(COLUMNS)]
+
+                async def shown(row_id, row, path, rln):
+                    """The Archive file view of a row finds the file where it is."""
+                    server.select_names, server.select_rows = full, [(row_id, *row)]
+                    resp = await h.client.get(f'/api/archives/{row_id}/file', headers=prof)
+                    view = await resp.json()
+                    assert resp.status == 200, view
+                    assert (view['archive'], view['directory']) == (path.name, str(path.parent.relative_to(base)))
+                    assert view['grades']['running_lab_name'] == rln
+                    resp = await h.client.get(f'/api/archives/{row_id}/file/raw', headers=prof)
+                    assert resp.status == 200 and await resp.read() == path.read_bytes()
+
+                bob = who('bob', 'Bob Test', group='INFO2')
+                rln = await started(bob)
+                first = await evaluated(bob, rln)
+                assert not list(base.glob('*.zst'))
+                rows = await collected()
+                assert [r[COLUMNS.index('archive')] for r in rows] == [first.name]
+                assert store.collector.cursors['a01'] == first.name
+                await shown(5, rows[0], first, rln)
+                files = h.portal.archive_files.files
+                before = dict(files.stats)
+                # a later evaluation of the project: one more row from the cursor, its file beside the first
+                await asyncio.sleep(1.1)                       # another archive name (a name per second)
+                second = await evaluated(bob, rln)
+                assert second.name > first.name
+                rows = await collected()
+                assert [r[COLUMNS.index('archive')] for r in rows] == [first.name, second.name]
+                await shown(6, rows[1], second, rln)
+                # a project started since the portal read the tree: its own directory, or one more file of the day
+                alice = who('alice', 'Alice A', group='INFO1')
+                alice_rln = await started(alice)
+                await asyncio.sleep(1.1)
+                third = await evaluated(alice, alice_rln)
+                rows = await collected()
+                assert [r[COLUMNS.index('archive')] for r in rows] == [first.name, second.name, third.name]
+                await shown(7, rows[2], third, alice_rln)
+                # the tree was not read again for either: the directory of a project is reached by
+                # its name (unless midnight passed and the new project is in the directory of another day)
+                beside = third.parent.parent == first.parent.parent if '@@@start' in suffix else third.parent == first.parent
+                spent = {key: files.stats[key] - before[key] for key in ('listings', 'refreshes')}
+                assert spent == {'listings': 0, 'refreshes': 0} or not beside
+                assert files.status()['projects'] == (1 if '@@@start' in suffix else 0) or not beside
+        run(go())
+
 
     def test_collected_from_the_agent_and_queried(self, tmp_path):
         from test_web_accessdb import FakeServer, Down

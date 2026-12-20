@@ -601,6 +601,25 @@ archive taken and the later ones; the first collection of a host lists every day
 archives left directly in the directory, from before it was by day, are still listed each time:
 move them into their days, or elsewhere, if there are many. Nothing is to be set on the portal.
 
+**The other subdirectories a host may have** (an entry with `@@@start`: one subdirectory per
+running project; with `@@@daystart`: the day a project started instead of the day of the
+evaluation; both together:
+[One subdirectory per project, and the day a project started](installation.md#4-sharing-evaluation-archives-for-sre-watch))
+are read the same way too. An archive is then no longer in the directory of the day its name
+starts with, so the agent goes by more than the names. For the Watch page it opens, in the days
+listed as above, the directories of the projects that run on the host and no other (a project
+that starts is looked for at once). For the collector it opens a directory in which something
+was written since the archive it took last: a day named before that archive when its
+modification time says so (`sre` gives the day the time of each archive written in a project
+under it), and among the directories of projects those whose time says so; the others are not
+opened. It allows one day between the date in a name and the time of a directory (another
+clock, another time zone): the clocks of the hosts and of the file server of a shared directory
+must agree within that. With `@@@start` alone the collector asks the time of every project
+directory found directly in the archive directory at each pass: on a large shared directory put
+a day above (`@@@daystart@@@start`). A directory that has any of the suffixes is read through
+all these levels, so the suffixes of an entry may change and the archives written before are
+still found. Nothing is to be set on the portal.
+
 The **reports** an instructor downloads from the page (the spreadsheet of `sre sheet`, the PDF
 reports of `sre outline` or their summary spreadsheet alone: *Instructors* below) are built from
 these rows, not from the archive
@@ -715,9 +734,14 @@ directory = "/srv/sre-archives"
 - **What the directory is.** Any directory of the portal host where the `*.zst` files of the
   pool end up: a mount of the shared directory the hosts write them to (an `archive_dirs` entry
   of `params.py`: [Installation](installation.md#4-sharing-evaluation-archives-for-sre-watch)), or a copy made by a job of the
-  site. The hosts may write that directory with one subdirectory per day (`@@@day`): `directory`
-  is the directory itself (an entry copied from `params.py` with its suffix is accepted, the
-  suffix dropped), and a file is found in the directory of its day like anywhere else. The
+  site. The hosts may write that directory with one subdirectory per day (`@@@day`,
+  `@@@daystart`) or per project (`@@@start`): `directory` is the directory itself (an entry
+  copied from `params.py` with its suffixes is accepted, the suffixes dropped), and a file is
+  found in the directory of its day like anywhere else. A directory named as a project
+  (`20261230221500@@@sre@dhcp.py@@@alice`) is neither kept in the index of the portal nor
+  listed, however many there are: the name of an archive holds the name of its project, and the
+  file is looked for at `<directory>/<project>/<archive>` in the directories the portal knows
+  (so only the archives of that project are found in it, whatever else is put there). The
   Archives page itself still needs `[access_log.database]`: the rows come from the
   table, the directory only adds their files. The portal needs `python3-zstandard` and
   `python3-msgpack` to read them (suggested by `sysreseval-web`; already in the venv of a
@@ -787,6 +811,8 @@ sudo sre re-eval -s /opt/sre/lab/s3/r306/dns1.py -p corrected -d /root/regraded 
 # the same in a directory with one subdirectory per day: every day, or one
 #                --update-web /var/lib/sre/archives/*/*@@@s3@r306@dns1.py@@@*
 #                --update-web /var/lib/sre/archives/2026-12-30/*@@@s3@r306@dns1.py@@@*
+# and with one subdirectory per project: the same lines then name the directories of the
+# projects of the lab, whose archives are all taken
 ```
 
 The command writes the re-graded archives as usual (`-p`, `-d`) and, for each of them, queues the
@@ -1371,8 +1397,8 @@ the web site as with the Qt GUI. The files are the same ones: while the exam run
 writes each terminal of an exam project into `.private/records/<device>_<YYYYmmddHHMMSS>.cast` of
 the project, and the evaluations of the exam save that directory as
 `<YYYYmmddHHMMSS>__<running_lab_name>__records.tar.gz` beside the archives of the evaluations
-(`/var/lib/sre/archives` and the `archive_dirs` of the lab; in the subdirectory of the day for a
-directory that has one per day), **on the host that ran the project**;
+(`/var/lib/sre/archives` and the `archive_dirs` of the lab; in the subdirectory of the day or of
+the project for a directory that has such subdirectories), **on the host that ran the project**;
 only the last file of a project is kept. A recording is read again with `asciinema play
 <file>.cast`; the pages of the site do not show them.
 

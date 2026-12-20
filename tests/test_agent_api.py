@@ -9,7 +9,7 @@ import stat
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -30,7 +30,7 @@ from sreweb.identity import Identity
 from sreweb import projectview
 
 import drain_owner
-from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET  # noqa: E402
+from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET, archives_suffix  # noqa: E402
 from web_server import ServerAsRun  # noqa: E402
 
 MOCK = Path(__file__).parent / 'mock_sre.py'
@@ -79,9 +79,9 @@ class Harness:
         self.client = None
 
     def archive_dir(self, env) -> str:
-        """The archive directory of the fake sre, as an entry of archive_dirs: by day when it is
-        told so (MOCK_ARCHIVES_BY_DAY)."""
-        return str(self.pub / 'archives') + (params.archive_dir_by_day_suffix if env.get('MOCK_ARCHIVES_BY_DAY') else '')
+        """The archive directory of the fake sre, as an entry of archive_dirs: with the suffixes
+        it is told (MOCK_ARCHIVES_BY_DAY, MOCK_ARCHIVES_SUFFIX)."""
+        return str(self.pub / 'archives') + archives_suffix(env)
 
     async def __aenter__(self):
         self.client = TestClient(self.server_class(self.agent.make_app()))
@@ -2360,6 +2360,9 @@ class TestInstructor:
                     place = archives / params.archive_day_of_name(name)
                     place.mkdir()
                     (place / name).write_bytes(archive.read_bytes())
+                    # written that day: the collector lists an old day that changed since its cursor
+                    written = params.string_to_datetime(name[:14]).timestamp()
+                    os.utime(place, (written, written))
                 monkeypatch.setattr(os, 'scandir', spy)
                 # the Watch page: the last evaluation of the project, the days of 2020 not opened
                 h.agent.results.invalidate()
@@ -2395,6 +2398,152 @@ class TestInstructor:
                                                  params={'after': archive.name})).json()
                 assert [r['archive'] for r in page['archives']] == [late]
         run(go())
+    @pytest.mark.parametrize('suffix', ['@@@daystart', '@@@start', '@@@day@@@start', '@@@daystart@@@start'])
+    def test_archives_of_a_directory_with_subdirectories(self, tmp_path, monkeypatch, suffix):
+        """An archive directory whose entry has suffixes (params.archive_dir_suffixes: a
+        subdirectory per day of the evaluation or of the start of the project, per project, or
+        both): the last evaluation of the Watch page, the Evaluation tab and the collector find
+        an archive where the evaluation wrote it, and none opens the directory of a project or
+        of a day it does not need."""
+        base = tmp_path / 'pub' / 'archives'
+        entry = str(base) + suffix
+        listed, scandir = [], os.scandir
+
+        def spy(directory):
+            if str(directory).startswith(str(base)):
+                listed.append(os.path.relpath(str(directory), base))
+            return scandir(directory)
+
+        def above(*archives) -> set:
+            """The directories to list to find these archives: every level down to each."""
+            found = {'.'}
+            for archive in archives:
+                parts = archive.parent.relative_to(base).parts
+                found |= {'/'.join(parts[:n]) for n in range(1, len(parts) + 1)}
+            return found
+
+        async def last_evaluations(h) -> dict:
+            rows = await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json()
+            return {r['running_lab_name']: (r['last_eval'] or {}).get('archive') for r in rows}
+
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_ARCHIVES_SUFFIX': suffix}) as h:
+                rln, bob_rln = await h.started(), await h.started(BOB)
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                assert (await h.client.post(f'/v1/projects/{bob_rln}/eval', headers=headers(BOB))).status == 200
+                archive, = base.rglob(f'*_{rln}.zst')
+                bob_archive, = base.rglob(f'*_{bob_rln}.zst')
+                for path, name in ((archive, rln), (bob_archive, bob_rln)):
+                    when = params.string_to_datetime(path.name[:14])
+                    assert str(path.parent) == params.archive_write_dir(entry, when, name) != str(base)
+                # a project of 2020 (another host of a shared directory), with the times of then
+                gone = '20200301090000@@@sre@dhcp.py@@@dave'
+                old = Path(params.archive_write_dir(entry, datetime(2020, 3, 1, 10), gone))
+                old.mkdir(parents=True)
+                old_archive = old / f'20200301100000_{gone}.zst'
+                old_archive.write_bytes(archive.read_bytes())
+                written = datetime(2020, 3, 1, 10).timestamp()
+                for place in [old, *old.parents][:len(old.relative_to(base).parts)]:
+                    os.utime(place, (written, written))
+                monkeypatch.setattr(os, 'scandir', spy)
+                # the Watch page: the last evaluation of each project of the host
+                h.agent.results.invalidate()
+                last = await last_evaluations(h)
+                assert (last[rln], last[bob_rln]) == (archive.name, bob_archive.name)
+                assert sorted(listed) == sorted(above(archive, bob_archive))        # each once, nothing of 2020
+                # the Evaluation tab of an instructor: the same scan
+                resp = await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))
+                assert resp.status == 200 and (await resp.json())['archive'] == archive.name
+                assert len(listed) == len(above(archive, bob_archive))
+                # a project started since that scan is looked for at once
+                carol_rln = await h.started(Identity(login='carol'))
+                when = datetime.now()
+                place = Path(params.archive_write_dir(entry, when, carol_rln))
+                place.mkdir(parents=True, exist_ok=True)
+                by_hand = place / params.get_archive_name(carol_rln, when)
+                by_hand.write_bytes(archive.read_bytes())
+                last = await last_evaluations(h)
+                assert (last[rln], last[bob_rln], last[carol_rln]) == (archive.name, bob_archive.name, by_hand.name)
+                assert not any('2020' in d for d in listed)
+                # the collector, from nothing: every archive, in the order of the names
+                del listed[:]
+                names = sorted([old_archive.name, archive.name, bob_archive.name, by_hand.name])
+                data = await (await h.client.get('/v1/archives', headers=headers(identity=None))).json()
+                assert [r['archive'] for r in data['archives']] == names
+                assert data['more'] is False and data['last'] == names[-1]
+                assert sorted(listed) == sorted(above(old_archive, archive, bob_archive, by_hand))
+                # a page at a time
+                seen, after = [], ''
+                while True:
+                    page = await (await h.client.get('/v1/archives', headers=headers(identity=None),
+                                                     params={'after': after, 'limit': '1'})).json()
+                    seen += [r['archive'] for r in page['archives']]
+                    after = page['last']
+                    if not page['more']:
+                        break
+                assert seen == names
+                # then from a cursor of today: nothing of the project of 2020 is opened
+                del listed[:]
+                page = await (await h.client.get('/v1/archives', headers=headers(identity=None),
+                                                 params={'after': names[1]})).json()
+                assert [r['archive'] for r in page['archives']] == names[2:] and page['more'] is False
+                assert sorted(listed) == sorted(above(archive, bob_archive, by_hand))
+        run(go())
+
+    @pytest.mark.parametrize('suffix', ['@@@daystart', '@@@daystart@@@start'])
+    def test_the_collector_finds_an_evaluation_in_the_day_its_project_started(self, tmp_path, monkeypatch, suffix):
+        """With `@@@daystart` the archive of an evaluation of today is in the directory of the day
+        its project started, perhaps long ago.  The collector, from a cursor of today, opens that
+        day because something was written under it since its cursor, and no other day of before."""
+        base = tmp_path / 'pub' / 'archives'
+        entry = str(base) + suffix
+        listed, scandir = [], os.scandir
+
+        def spy(directory):
+            if str(directory).startswith(str(base)):
+                listed.append(os.path.relpath(str(directory), base))
+            return scandir(directory)
+
+        def aged(directory, when):
+            """The directories from *directory* up to the base, with the time *when*."""
+            for place in [directory, *directory.parents][:len(directory.relative_to(base).parts)]:
+                os.utime(place, (when.timestamp(), when.timestamp()))
+
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_ARCHIVES_SUFFIX': suffix}) as h:
+                rln = await h.started()
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                archive, = base.rglob(f'*_{rln}.zst')
+                # two projects of 2020, each with an evaluation of the day it started
+                long_running, closed = '20200301090000@@@sre@dhcp.py@@@carol', '20200601090000@@@sre@dhcp.py@@@dave'
+                first = {}
+                for name, when in ((long_running, datetime(2020, 3, 1, 10)), (closed, datetime(2020, 6, 1, 10))):
+                    place = Path(params.archive_write_dir(entry, when, name))
+                    place.mkdir(parents=True)
+                    first[name] = place / params.get_archive_name(name, when)
+                    first[name].write_bytes(archive.read_bytes())
+                    aged(place, when)
+                # the first one is still running: evaluated now, its archive beside the one of 2020
+                now = params.string_to_datetime(archive.name[:14]) + timedelta(seconds=30)
+                place = Path(params.archive_write_dir(entry, now, long_running))
+                assert place == first[long_running].parent and place.relative_to(base).parts[0] == '2020-03-01'
+                late = place / params.get_archive_name(long_running, now)
+                late.write_bytes(archive.read_bytes())
+                if place.parent != base:
+                    os.utime(place.parent)          # as Grade0.save_tests does for the day of a project directory
+                monkeypatch.setattr(os, 'scandir', spy)
+                page = await (await h.client.get('/v1/archives', headers=headers(identity=None),
+                                                 params={'after': archive.name})).json()
+                assert [r['archive'] for r in page['archives']] == [late.name] and page['more'] is False
+                assert '2020-03-01' in listed and str(late.parent.relative_to(base)) in listed
+                assert not any(d.startswith('2020-06-01') for d in listed)
+                assert len(listed) == len(set(listed))
+                # from nothing: every archive
+                data = await (await h.client.get('/v1/archives', headers=headers(identity=None))).json()
+                assert [r['archive'] for r in data['archives']] == \
+                    [first[long_running].name, first[closed].name, archive.name, late.name]
+        run(go())
+
 
     def test_the_first_day_the_index_is_asked_for(self, tmp_path):
         """The day before the oldest project of the host started; today without a project;

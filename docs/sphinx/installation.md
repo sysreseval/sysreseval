@@ -315,6 +315,7 @@ archive_dirs_by_host = {                                             # the hosts
 - The `archive_dirs` of a lab file is added on every host, as before.
 - An entry of the host that is no list of directory names ends every `sre` command there with one line that names it (`sre: archive_dirs_by_host['s17'] = 5 in params.py: a list of directories is expected`); the entries of the other hosts are not looked at.
 - `sre status` shows what the host uses: `archive directories (archive_dirs_by_host['s17']): /var/lib/sre/archives (by day)`.
+- An entry may end with suffixes that give its directory subdirectories (`@@@day`, `@@@daystart`, `@@@start`): the two sections below.
 
 There are several ways to set up the shared hierarchy:
 
@@ -344,11 +345,50 @@ archive_dirs = ["/var/lib/sre/archives@@@day"]
 - The directory is `/var/lib/sre/archives`: the suffix is not part of its name. The subdirectory of a day (`YYYY-MM-DD`, on the clock of the host that evaluates) is made by the first evaluation of that day, mode 0700 like the directory itself. An archive is always in the directory of the day its file name starts with.
 - It is chosen entry by entry, in `params.py` (`/etc/sysreseval/params.py` on a packaged host) and in the `archive_dirs` of a lab file. An entry without the suffix is written as before, and a list may hold both kinds. For some hosts only, give them the entry in `archive_dirs_by_host` (above): `{"s17": ["/var/lib/sre/archives@@@day"]}`.
 - The recordings of the terminals of an exam (`…__records.tar.gz`) go to the directory of the day too. The one file kept per project is looked for in the days since the project started, so a project still running after midnight keeps one recording.
+- A project that is still running after midnight has its later archives in the directory of the new day. To keep all the archives of a project in the directory of the day it started, write `@@@daystart` instead (next section).
 - **The files already there stay where they are** and are still read by the web agent (the Watch page, the Archives page of the portal). They may be moved by hand into the directory of the day their name starts with (`20261122143015_….zst` into `2026-11-22/`); nothing asks for it. Taking the suffix away later is another matter: the web agent then reads the directory alone, not its subdirectories, so keep the suffix on a directory that has day subdirectories.
 - `sre watch <directory>` enters the subdirectories as it always did; give it the directory of a day to watch that day alone. `sre sheet`, `sre outline` and `sre re-eval` take `-r` to enter them, or the directory of a day.
 - The web site needs nothing more (see [Web front-end](web.md)): the agent of each host reads its directories by day and lists only the days it needs, and `[archives] directory` of the portal finds a file in the directory of its day as anywhere else.
 
 This is about the size of the directories, not about who reads them: every day stays under the directory the workstation writes in. Where the point is that a workstation no longer reaches the archives of the days before, keep the rotation above.
+
+#### One subdirectory per project, and the day a project started
+
+With `@@@day` the archives of a project that is still running after midnight are spread over two day directories, and nothing puts the archives of one project together. Two more suffixes choose the subdirectories of an entry, alone or combined:
+
+| Entry of `archive_dirs` | Where the archive of an evaluation is written |
+|---|---|
+| `/x` | `/x/<archive>` |
+| `/x@@@day` | `/x/<day of the evaluation>/<archive>` |
+| `/x@@@daystart` | `/x/<day the project started>/<archive>` |
+| `/x@@@start` | `/x/<project>/<archive>` |
+| `/x@@@day@@@start` | `/x/<day of the evaluation>/<project>/<archive>` |
+| `/x@@@daystart@@@start` | `/x/<day the project started>/<project>/<archive>` |
+
+```python
+archive_dirs = ["/var/lib/sre/archives@@@daystart@@@start"]
+# the project 20261230221500@@@sre@dhcp.py@@@alice, started on 2026-12-30 at 22:15 and
+# evaluated the next day at 00:40:10, writes
+#   /var/lib/sre/archives/2026-12-30/20261230221500@@@sre@dhcp.py@@@alice/20261231004010_20261230221500@@@sre@dhcp.py@@@alice.zst
+```
+
+- **`@@@start`**: one subdirectory per running project, named as the project (`<start>@@@<lab>@@@<user>`, what its archives are named after), made by its first evaluation: every evaluation of the project goes there.
+- **`@@@daystart`**, in place of `@@@day`: the day is the one the project **started** (the date its name begins with), not the day of the evaluation. All the evaluations of a project are then under one day, however long it runs.
+- The two kinds combine, the day above the project. With `@@@day@@@start` a project still running after midnight gets a second directory, under the new day; with `@@@daystart@@@start` it has one directory for its whole life. The suffixes may be written in either order (`@@@start@@@day` is `@@@day@@@start`), and `@@@day` with `@@@daystart` is `@@@daystart`.
+- Everything said of `@@@day` above holds: the suffixes are not part of the name of the directory, they are chosen entry by entry (`params.py`, `archive_dirs_by_host`, the `archive_dirs` of a lab file), the subdirectories are made with mode 0700, and the recordings of the terminals of an exam go where the archives go (one kept per project, looked for wherever the suffixes put the earlier ones).
+- **The suffixes of an entry may change later.** A directory that has any of them is read by the web agent through all these levels (the directory itself, its days, the directories of projects in both), so the archives written before, flat or under other suffixes, are still found; nothing moves them. Taking every suffix away is the one change that hides them: the agent then reads the directory alone.
+- `sre watch <directory>` enters every subdirectory. `sre sheet`, `sre outline` and `sre re-eval` take `-r` to enter them, or the directory of a day, or the directory of one project (all its evaluations and nothing else). `sre status` names the layout of each entry: `(by day)`, `(by start day)`, `(by project)`, `(by day and project)`, `(by start day and project)`.
+- The web site needs nothing more. The agent of a host opens, for the Watch page, the directories of the projects that run on it and no other; for the Archives page of the portal it opens the days and the projects in which something was written since its last pass (it goes by the modification time of the directories: `sre` gives the day above the directory of a project the time of each archive written there). `[archives] directory` of the portal finds a file in the directory of its project from the name of the file, without ever listing those directories.
+
+Which one to take:
+
+- `@@@day`: the archives in the order they were written, one directory a day. The day of a file is in its name, so a day directory is complete once the day is over: the simplest to archive or purge by date.
+- `@@@daystart`: the same number of directories, and a session of work that crosses midnight (an evening exam) stays in one of them. A day directory may still get files on later days, as long as a project started that day runs.
+- `@@@daystart@@@start`: the same, with one directory per project in each day. The form for a directory several hosts share, or one that is kept for years.
+- `@@@day@@@start`: one directory per project and per day it was evaluated on.
+- `@@@start` alone: one directory per project directly in the archive directory, which then grows by one name per project and is never emptied. Fine for the directory of one host; on a large shared directory prefer a day above (at each pass for the Archives page, every 30 seconds, the agent asks the modification time of every project directory found directly in the archive directory).
+
+Limits: the clock of the host and the one of the file server that holds a shared directory must agree to within a day (the agent compares the date in the name of an archive with the modification time of a directory, and allows one day between them); no script moves the archives of a directory from one layout to another.
 
 ### 5. Pre-loading Docker images
 

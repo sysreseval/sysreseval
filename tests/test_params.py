@@ -195,16 +195,21 @@ class TestArchiveDirByDay:
         ('/', ('/', False)),
     ])
     def test_split(self, entry, expected):
-        assert params.split_archive_dir(entry) == expected
+        """The directory and whether it is by day; neither of the two other suffixes here."""
+        where = params.split_archive_dir(entry)
+        assert (where.directory, where.by_day) == expected and where[:2] == expected
+        assert (where.start_day, where.by_project) == (False, False)
+        assert where.structured is expected[1] and where.suffix == ('@@@day' if expected[1] else '')
         assert params.split_archive_dir(Path(entry))[1] is expected[1]
 
     def test_the_directory_of_an_evaluation(self):
         """The day is the one the name of the archive starts with: both come from the same date."""
         date = datetime(2026, 12, 30, 23, 59, 59)
+        project = '20261229100000@@@sre@dhcp.py@@@alice'
         assert params.archive_day(date) == '2026-12-30' and params.archive_day(date.date()) == '2026-12-30'
-        assert params.archive_write_dir('/srv/archives@@@day', date) == '/srv/archives/2026-12-30'
-        assert params.archive_write_dir('/srv/archives', date) == '/srv/archives'
-        name = params.get_archive_name('20261229100000@@@sre@dhcp.py@@@alice', date)
+        assert params.archive_write_dir('/srv/archives@@@day', date, project) == '/srv/archives/2026-12-30'
+        assert params.archive_write_dir('/srv/archives', date, project) == '/srv/archives'
+        name = params.get_archive_name(project, date)
         assert params.archive_day_of_name(name) == params.archive_day(date)
         assert re.fullmatch(params.archive_day_match_pattern, params.archive_day(date))
         assert params.archive_day(datetime(2027, 1, 2)) == '2027-01-02'      # two digits, in every locale
@@ -225,6 +230,133 @@ class TestArchiveDirByDay:
                  datetime(2026, 12, 31), datetime(2027, 1, 1)]
         days = [params.archive_day(d) for d in dates]
         assert days == sorted(days) and len(set(days)) == len(days)
+
+
+class TestArchiveDirSuffixes:
+    """The three suffixes of an entry of archive_dirs: `@@@day` (one subdirectory per day of
+    evaluation), `@@@daystart` (per day a project started, in its place) and `@@@start` (one per
+    running project), alone or combined."""
+
+    PROJECT = '20261220140512@@@sre@dhcp.py@@@alice'        # started on the 20th
+    LATER = datetime(2026, 12, 21, 0, 10, 0)                # evaluated the day after
+
+    def test_the_suffixes(self):
+        """What the sites write, and what the portal and the docs name."""
+        assert params.archive_dir_by_day_suffix == '@@@day'
+        assert params.archive_dir_by_start_day_suffix == '@@@daystart'
+        assert params.archive_dir_by_project_suffix == '@@@start'
+        assert params.archive_dir_suffixes == ('@@@day', '@@@daystart', '@@@start')
+        # read from the end of an entry: none is the end of another
+        for one in params.archive_dir_suffixes:
+            assert not any(other != one and other.endswith(one) for other in params.archive_dir_suffixes)
+
+    @pytest.mark.parametrize('end, by_day, start_day, by_project, suffix', [
+        ('', False, False, False, ''),
+        ('@@@day', True, False, False, '@@@day'),
+        ('@@@daystart', True, True, False, '@@@daystart'),
+        ('@@@start', False, False, True, '@@@start'),
+        ('@@@day@@@start', True, False, True, '@@@day@@@start'),
+        ('@@@start@@@day', True, False, True, '@@@day@@@start'),                # any order
+        ('@@@daystart@@@start', True, True, True, '@@@daystart@@@start'),
+        ('@@@start@@@daystart', True, True, True, '@@@daystart@@@start'),
+        ('@@@day@@@daystart', True, True, False, '@@@daystart'),                # both days: the start day
+        ('@@@daystart@@@day', True, True, False, '@@@daystart'),
+        ('@@@day@@@daystart@@@start', True, True, True, '@@@daystart@@@start'),
+        ('@@@start@@@day@@@daystart', True, True, True, '@@@daystart@@@start'),
+        ('@@@day@@@day', True, False, False, '@@@day'),                         # one twice
+        ('@@@start@@@start', False, False, True, '@@@start'),
+    ])
+    def test_every_combination(self, end, by_day, start_day, by_project, suffix):
+        for directory in ('/var/lib/sre/archives', '~/archives', '/srv/a@@@start/b', 'x'):
+            for slash in ('', '/'):
+                where = params.split_archive_dir(directory + end + slash)
+                if not end:
+                    assert where == (directory + slash, False, False, False)        # as it is written
+                    continue
+                assert where == (directory, by_day, start_day, by_project)
+                assert where == params.ArchiveDir(directory, by_day, start_day, by_project)
+                assert where.suffix == suffix and where.structured is True
+                # the suffixes put back on another directory give the same layout
+                assert params.split_archive_dir('/elsewhere' + where.suffix)[1:] == where[1:]
+                assert params.split_archive_dir(Path(directory + end)) == where
+        assert params.split_archive_dir('/srv/plain').structured is False
+
+    @pytest.mark.parametrize('entry, expected', [
+        ('@@@start', ('@@@start', False, False, False)),                # a suffix alone names no directory
+        ('@@@daystart', ('@@@daystart', False, False, False)),
+        ('@@@day@@@start', ('@@@day', False, False, True)),             # the first one is then the name
+        ('@@@start@@@day', ('@@@start', True, False, False)),
+        ('@@@start@@@start', ('@@@start', False, False, True)),
+        ('/@@@start', ('/', False, False, True)),
+        ('/srv/archives@@@startday', ('/srv/archives@@@startday', False, False, False)),    # no such suffix
+        ('/srv/archives@@@START', ('/srv/archives@@@START', False, False, False)),
+        ('/srv/archives@@@starts', ('/srv/archives@@@starts', False, False, False)),
+        ('/srv/archives@@start', ('/srv/archives@@start', False, False, False)),
+        ('/srv/archives@@@start/2026', ('/srv/archives@@@start/2026', False, False, False)),    # not at the end
+        ('/srv/archives@@@day @@@start', ('/srv/archives@@@day ', False, False, True)),
+    ])
+    def test_the_edges(self, entry, expected):
+        assert params.split_archive_dir(entry) == expected
+
+    @pytest.mark.parametrize('end, levels', [
+        ('', []),
+        ('@@@day', ['2026-12-21']),                                             # the day of the evaluation
+        ('@@@daystart', ['2026-12-20']),                                        # the day the project started
+        ('@@@start', [PROJECT]),
+        ('@@@day@@@start', ['2026-12-21', PROJECT]),                            # the day above the project
+        ('@@@start@@@day', ['2026-12-21', PROJECT]),
+        ('@@@daystart@@@start', ['2026-12-20', PROJECT]),
+        ('@@@start@@@daystart', ['2026-12-20', PROJECT]),
+        ('@@@day@@@daystart', ['2026-12-20']),
+    ])
+    def test_where_an_evaluation_is_written(self, end, levels):
+        entry = '/srv/archives' + end
+        assert params.archive_write_levels(entry, self.LATER, self.PROJECT) == ('/srv/archives', levels)
+        assert params.archive_write_dir(entry, self.LATER, self.PROJECT) == os.path.join('/srv/archives', *levels)
+        assert params.archive_write_levels(Path(entry), self.LATER, self.PROJECT) == ('/srv/archives', levels)
+        # the same day for both: an evaluation of the day the project started
+        same = datetime(2026, 12, 20, 23, 59, 59)
+        by_day = ['2026-12-20'] if 'day' in end else []
+        by_project = [self.PROJECT] if '@@@start' in end else []
+        assert params.archive_write_levels(entry, same, self.PROJECT) == ('/srv/archives', by_day + by_project)
+
+    def test_a_plain_entry_is_written_as_it_is_given(self):
+        assert params.archive_write_levels('/srv/archives/', self.LATER, self.PROJECT) == ('/srv/archives/', [])
+        assert params.archive_write_dir('/srv/archives/', self.LATER, 'anything') == '/srv/archives/'
+
+    def test_the_day_of_a_project_whose_name_tells_none(self):
+        """The day of the evaluation: the archive is still written."""
+        for name in ('1234@@@lab@@@alice', '2026122@@@lab@@@alice'):
+            assert params.archive_write_levels('/a@@@daystart', self.LATER, name) == ('/a', ['2026-12-21'])
+            assert params.archive_write_levels('/a@@@daystart@@@start', self.LATER, name) == ('/a', ['2026-12-21', name])
+
+    def test_the_directory_of_a_project(self):
+        """Named as the project.  What the readers take as the directory of a project is what
+        the writers make: one pattern, which the name of a real project matches and the name
+        of the directory of a day does not."""
+        name = params.get_running_lab_name('sre@dhcp.py', datetime(2026, 12, 20, 14, 5, 12), 'alice')
+        assert name == self.PROJECT and params.archive_project_dir(name) == name
+        assert re.fullmatch(params.archive_project_dir_match_pattern, name)
+        assert params.archive_project_dir('20261220140512@@@sre@dhcp.py@@@') == '20261220140512@@@sre@dhcp.py@@@'
+        day = params.archive_day(self.LATER)
+        assert not re.fullmatch(params.archive_project_dir_match_pattern, day)
+        assert not re.fullmatch(params.archive_day_match_pattern, name)
+        assert not re.fullmatch(params.archive_name_match_pattern, name)        # nor an archive
+
+    @pytest.mark.parametrize('name', ['', None, '.', '..', 'a/b', 'nodate@@@lab@@@alice', '2026@@@a/b@@@alice',
+                                      '../20261220140512@@@lab@@@alice', '20261220140512@@@', '@@@lab@@@alice',
+                                      '20261220140512@@@lab\0@@@alice', '20261220140512'])
+    def test_a_name_that_is_no_project(self, name):
+        """Never a directory for it: not above the archive directory, not a name a reader skips."""
+        with pytest.raises(ValueError, match='is not a running lab name'):
+            params.archive_project_dir(name)
+        with pytest.raises(ValueError):
+            params.archive_write_levels('/a@@@start', self.LATER, name)
+        with pytest.raises(ValueError):
+            params.archive_write_dir('/a@@@day@@@start', self.LATER, name)
+        # a plain entry, or one by day alone, does not look at the name
+        assert params.archive_write_levels('/a@@@day', self.LATER, name) == ('/a', ['2026-12-21'])
+        assert params.archive_write_levels('/a', self.LATER, name) == ('/a', [])
 
 
 class TestSelfGradeTimestampFile:
@@ -572,7 +704,7 @@ class TestArchiveDirsByHost:
         p = _run(_checkout(archive_dirs='["/srv/all", "/srv/more"]',
                            archive_dirs_by_host=f'{{"{name}": ["/srv/s17@@@day"], "s16": ["/srv/s16"]}}'))
         assert p.archive_dirs == ['/srv/s17@@@day']                 # not added to those of the site
-        assert p.split_archive_dir(p.archive_dirs[0]) == ('/srv/s17', True)
+        assert p.split_archive_dir(p.archive_dirs[0]) == ('/srv/s17', True, False, False)
         assert p.archive_dirs_entry_of_host() == name
         assert not hasattr(p, '_entry') and not hasattr(p, '_d')    # (nothing left for `sre update` to merge)
 

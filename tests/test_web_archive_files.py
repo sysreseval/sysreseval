@@ -179,8 +179,8 @@ class TestLookup:
         for directory in ('sub', '.snapshot', 'lost+found'):
             (tmp_path / directory).mkdir()
         files, _clock = lookup(tmp_path)
-        assert files.refresh() == {'root': str(tmp_path), 'directories': 2, 'files': 2, 'unread': 0, 'capped': False,
-                                   'error': '', 'read': True, 'duration': 0.0}
+        assert files.refresh() == {'root': str(tmp_path), 'directories': 2, 'files': 2, 'projects': 0, 'unread': 0,
+                                   'capped': False, 'error': '', 'read': True, 'duration': 0.0}
         root = files._dirs['']
         assert (root.lo, root.hi, root.files, root.subdirs, root.error) == (OTHER, NAME, 2, ('sub',), '')
         assert sorted(files._dirs) == ['', 'sub']
@@ -338,6 +338,244 @@ class TestLookup:
         location = files.locate(NAME)
         assert location.status == F.UNSURE and 'more than 2 directories' in location.detail
         assert files.status()['capped'] is True and len(files._dirs) == 2
+def project(name: str) -> str:
+    """The running lab name in the name of an archive: what the directory of its project is named."""
+    return name[15:-4]
+
+
+class TestDirectoriesOfProjects:
+    """What an entry of archive_dirs with `@@@start` gives on the hosts: the archives of a project
+    in a directory named as the project, directly in the archive directory or in the one of a day
+    (of the evaluation with `@@@day`, of the start of the project with `@@@daystart`).  Such a
+    directory is reached by its name: it is neither kept in the index nor read."""
+
+    @pytest.mark.parametrize('above', ['', '2026-11-22', '2026-11-20', 'a12', 'a12/2026-11-22', 'current/a12'])
+    def test_found_in_the_directory_of_its_project(self, tmp_path, above):
+        path = write(tmp_path / above / RLN / NAME)
+        write(tmp_path / 'elsewhere' / project(OTHER) / OTHER)
+        files, _clock = lookup(tmp_path)
+        location, fd = files.open(NAME)
+        try:
+            assert (location.status, location.directory, location.size) == \
+                (F.FOUND, f'{above}/{RLN}'.lstrip('/'), path.stat().st_size)
+            assert os.read(fd, 4) == path.read_bytes()[:4] and location.mtime == pytest.approx(path.stat().st_mtime)
+        finally:
+            os.close(fd)
+        assert files.locate(OTHER).directory == f'elsewhere/{project(OTHER)}'
+        assert files.locate(GONE).status == F.MISSING
+
+    def test_they_are_counted_and_never_read(self, tmp_path):
+        """Several hundred new ones a day on a site: the index keeps one entry for the day,
+        whatever the number of projects, and one listing reads it."""
+        names = [f'20261122{hour:02d}{minute:02d}30_20261122{hour:02d}{minute:02d}00@@@sre@dhcp.py@@@u{hour}x{minute}.zst'
+                 for hour in range(8, 18) for minute in range(0, 60, 2)]
+        for name in names:
+            write(tmp_path / '2026-11-22' / project(name) / name)
+        write(tmp_path / '2026-11-22' / OLD)                            # an archive beside them
+        files, _clock = lookup(tmp_path)
+        before = dict(files.stats)
+        assert len(names) == 300
+        assert files.refresh() == {'root': str(tmp_path), 'directories': 2, 'files': 1, 'projects': 300, 'unread': 0,
+                                   'capped': False, 'error': '', 'read': True, 'duration': 0.0}
+        assert sorted(files._dirs) == ['', '2026-11-22'] and delta(files, before)['listings'] == 2
+        day, projects = files._dirs['2026-11-22'], sorted(project(name) for name in names)
+        assert (day.plo, day.phi, day.projects, day.subdirs, day.files) == (projects[0], projects[-1], 300, (), 1)
+        assert (day.lo, day.hi) == (OLD, OLD)
+        root = files._dirs['']
+        assert (root.plo, root.phi, root.projects, root.subdirs) == ('', '', 0, ('2026-11-22',))
+        # each archive with one probe, nothing read
+        before = dict(files.stats)
+        for name in names[::7]:
+            location = files.locate(name)
+            assert (location.status, location.directory) == (F.FOUND, f'2026-11-22/{project(name)}'), name
+        assert delta(files, before) == {'probes': len(names[::7]), 'checks': 0, 'listings': 0, 'refreshes': 0}
+        assert files.locate(OLD).directory == '2026-11-22'
+
+    def test_a_tree_of_them_alone_is_no_empty_mount_point(self, tmp_path):
+        write(tmp_path / 'full' / RLN / NAME)
+        files, _clock = lookup(tmp_path / 'full')
+        location = files.locate(GONE)
+        assert (location.status, location.detail) == (F.MISSING, '')
+        (tmp_path / 'empty' / 'sub').mkdir(parents=True)
+        files, _clock = lookup(tmp_path / 'empty')
+        location = files.locate(GONE)
+        assert location.status == F.UNAVAILABLE and 'no archive file' in location.detail
+
+    def test_a_new_archive_of_a_known_project_costs_one_probe(self, tmp_path):
+        write(tmp_path / '2026-11-22' / RLN / NAME)
+        write(tmp_path / '2026-11-22' / project(OTHER) / OTHER)
+        files, _clock = lookup(tmp_path)
+        files.refresh()
+        before = dict(files.stats)
+        write(tmp_path / '2026-11-22' / RLN / LATER)
+        location = files.locate(LATER)
+        assert (location.status, location.directory) == (F.FOUND, f'2026-11-22/{RLN}')
+        assert delta(files, before) == {'probes': 1, 'checks': 0, 'listings': 0, 'refreshes': 0}
+
+    def test_a_project_started_after_the_reading(self, tmp_path):
+        """Its name is above the projects the listing saw: its archive is looked for in the
+        directory of the project inside the most recently modified directories that have such
+        directories, and nothing is read.  The first one of a directory that had none (a new
+        day) is found by one reading of the tree."""
+        write(tmp_path / '2026-11-22' / project(OTHER) / OTHER)
+        write(tmp_path / '2026-11-22' / project(GONE) / GONE)
+        write(tmp_path / '2025-03-01' / project(OLD) / OLD)
+        files, _clock = lookup(tmp_path)
+        files.refresh()
+        assert files._dirs['2026-11-22'].phi < RLN
+        before = dict(files.stats)
+        write(tmp_path / '2026-11-22' / RLN / NAME)
+        location = files.locate(NAME)
+        assert (location.status, location.directory) == (F.FOUND, f'2026-11-22/{RLN}')
+        spent = delta(files, before)
+        assert (spent['checks'], spent['listings'], spent['refreshes']) == (0, 0, 0) and 1 <= spent['probes'] <= 6
+        # the next day
+        first = '20261123080000_20261123075500@@@sre@dhcp.py@@@bob.zst'
+        write(tmp_path / '2026-11-23' / project(first) / first)
+        before = dict(files.stats)
+        location = files.locate(first)
+        assert (location.status, location.directory) == (F.FOUND, f'2026-11-23/{project(first)}')
+        assert delta(files, before)['refreshes'] == 1
+        assert (files._dirs['2026-11-23'].projects, files._dirs['2026-11-22'].projects) == (1, 3)
+        assert sorted(files._dirs) == ['', '2025-03-01', '2026-11-22', '2026-11-23']
+
+    def test_a_directory_that_gets_its_first_project(self, tmp_path):
+        """A directory of flat archives whose host now writes one directory per project."""
+        write(tmp_path / 'a12' / OTHER)
+        files, _clock = lookup(tmp_path)
+        files.refresh()
+        before = dict(files.stats)
+        write(tmp_path / 'a12' / RLN / NAME)
+        location = files.locate(NAME)
+        assert (location.status, location.directory) == (F.FOUND, f'a12/{RLN}')
+        assert delta(files, before)['refreshes'] == 1 and files._dirs['a12'].projects == 1
+        assert files.locate(OTHER).directory == 'a12'
+
+    def test_a_project_over_several_days(self, tmp_path):
+        """With `@@@day@@@start` a project has a directory in each day it was evaluated on: an
+        archive is looked for first under the day its name tells.  With `@@@daystart@@@start`
+        they are all under the day the project started, the first place looked at too.  The
+        times of the directories of the days do not decide: they are given here, each time
+        against the right answer (left alone they are equal or not, as the file system has it)."""
+        days = {'2026-11-22': NAME, '2026-11-23': f'20261123093000_{RLN}.zst', '2026-11-24': f'20261124093000_{RLN}.zst'}
+        for day, name in days.items():
+            write(tmp_path / day / RLN / name)
+            write(tmp_path / day / project(OTHER) / f'{day.replace("-", "")}120000_{project(OTHER)}.zst')
+
+        def modified(*newest_last):
+            for age, day in enumerate(reversed(newest_last)):
+                when = time.time() - 100 * (age + 1)
+                os.utime(tmp_path / day, (when, when))
+
+        modified('2026-11-24', '2026-11-23', '2026-11-22')      # the day the project started: the newest
+        files, _clock = lookup(tmp_path)
+        files.refresh()
+        for day, name in days.items():
+            before = dict(files.stats)
+            assert files.locate(name).directory == f'{day}/{RLN}'
+            assert delta(files, before) == {'probes': 1, 'checks': 0, 'listings': 0, 'refreshes': 0}, day
+        # an archive of the 25th in the directory of the day the project started, now the oldest
+        late = f'20261125093000_{RLN}.zst'
+        write(tmp_path / '2026-11-22' / RLN / late)
+        modified('2026-11-22', '2026-11-23', '2026-11-24')
+        files.refresh()
+        before = dict(files.stats)
+        assert files.locate(late).directory == f'2026-11-22/{RLN}'
+        assert delta(files, before) == {'probes': 1, 'checks': 0, 'listings': 0, 'refreshes': 0}
+
+    def test_the_directory_above_is_renamed(self, tmp_path):
+        """The nightly rotation of a site: the directories of the projects move with it."""
+        write(tmp_path / 'current' / RLN / NAME)
+        write(tmp_path / 'current' / project(OTHER) / OTHER)
+        files, _clock = lookup(tmp_path)
+        assert files.locate(NAME).directory == f'current/{RLN}'
+        (tmp_path / 'current').rename(tmp_path / '2026-11-22')
+        write(tmp_path / 'current' / RLN / LATER)
+        assert files.locate(NAME).directory == f'2026-11-22/{RLN}'
+        assert files.locate(OTHER).directory == f'2026-11-22/{project(OTHER)}'
+        assert files.locate(LATER).directory == f'current/{RLN}'
+        assert sorted(files._dirs) == ['', '2026-11-22', 'current']
+
+    def test_only_the_archives_of_the_project_are_looked_for_in_its_directory(self, tmp_path):
+        """Nothing lists such a directory: an archive of another project, a subdirectory, the
+        directory of another project put inside by hand are not found."""
+        write(tmp_path / RLN / NAME)
+        write(tmp_path / RLN / OTHER)
+        write(tmp_path / RLN / 'sub' / LATER)
+        write(tmp_path / RLN / project(GONE) / GONE)
+        files, _clock = lookup(tmp_path)
+        assert files.locate(NAME).status == F.FOUND
+        for name in (OTHER, LATER, GONE):
+            assert files.locate(name).status == F.MISSING, name
+        assert sorted(files._dirs) == [''] and files.status()['projects'] == 1
+
+    def test_a_link_named_as_a_project_is_not_followed(self, tmp_path):
+        """Between two real directories of projects, so that its name is looked for: the probe
+        goes by path, the file is then opened component by component without following a link."""
+        write(tmp_path / 'outside' / NAME)
+        root = tmp_path / 'root'
+        write(root / project(OTHER) / OTHER)
+        after = '20261122150000@@@sre@dhcp.py@@@zed'
+        write(root / after / f'20261122151000_{after}.zst')
+        (root / RLN).symlink_to(tmp_path / 'outside')
+        files, _clock = lookup(root)
+        assert files.refresh()['projects'] == 2
+        assert files._dirs[''].plo < RLN < files._dirs[''].phi and (root / RLN / NAME).is_file()
+        before = dict(files.stats)
+        location, fd = files.open(NAME)
+        assert fd is None and location.status == F.MISSING and delta(files, before)['probes'] >= 1
+        assert files.locate(OTHER).status == F.FOUND
+
+    def test_what_is_no_directory_of_a_project(self, tmp_path):
+        """A file named as a project; a directory whose name is no running lab name is read as
+        any other."""
+        write(tmp_path / OTHER)
+        (tmp_path / RLN).write_bytes(b'')
+        write(tmp_path / 'notes@@@sre@dhcp.py@@@bob' / LATER)
+        files, _clock = lookup(tmp_path)
+        assert files.refresh()['projects'] == 0 and sorted(files._dirs) == ['', 'notes@@@sre@dhcp.py@@@bob']
+        assert files.locate(NAME).status == F.MISSING
+        assert files.locate(LATER).directory == 'notes@@@sre@dhcp.py@@@bob'
+
+    @not_root
+    def test_an_unreadable_directory_of_project(self, tmp_path):
+        """Written 0700 for its owner: an archive that may be in it is not "not there"."""
+        write(tmp_path / RLN / NAME)
+        write(tmp_path / project(OTHER) / OTHER)
+        (tmp_path / RLN).chmod(0)
+        try:
+            files, _clock = lookup(tmp_path)
+            location = files.locate(NAME)
+            assert location.status == F.UNSURE
+            assert location.detail == f"1 directory cannot be read (e.g. {RLN}: {reason(errno.EACCES)})"
+            assert files.locate(OTHER).status == F.FOUND and files.status()['unread'] == 0
+        finally:
+            (tmp_path / RLN).chmod(0o700)
+        assert files.locate(NAME).status == F.FOUND
+
+    @pytest.mark.parametrize('name, expected', [
+        (NAME, RLN), (OTHER, '20261122110000@@@sre@dns.py@@@eve'), ('20261122143015_7@@@x.zst', '7@@@x'),
+        ('20261122143015_x.zst', ''), ('20261122143015_notes@@@sre@@@bob.zst', ''), ('20261122143015_@@@a@@@b.zst', ''),
+        ('20261122143015_2026@@@.zst', ''), ('20261122143015_٢٠٢٦@@@a@@@b.zst', ''),
+    ])
+    def test_the_project_in_the_name_of_an_archive(self, name, expected):
+        assert F.valid_name(name) and F.project_of(name) == expected
+
+    def test_the_names_are_those_of_sre(self):
+        """The portal imports nothing of SRE: what it knows of the names is kept equal here."""
+        from SRE import params
+        assert F.PROJECT_DIR_RE.pattern == params.archive_project_dir_match_pattern
+        when = params.string_to_datetime('20261122143015')
+        assert params.get_archive_name(RLN, when) == NAME and F.project_of(NAME) == RLN
+        assert F.ARCHIVE_PREFIX == len(params.datetime_to_string(when)) + 1 and NAME.endswith(F.ARCHIVE_SUFFIX)
+        assert F._day_of(NAME) == params.archive_day_of_name(NAME) == params.archive_day(when)
+        for running_lab_name in (RLN, '7@@@x', '20261122140000@@@sre@dhcp.py@@@bob et al'):
+            assert params.archive_project_dir(running_lab_name) == running_lab_name
+            assert F.project_of(params.get_archive_name(running_lab_name, when)) == running_lab_name
+        for no_project in ('x', 'notes@@@sre@@@bob', '@@@a@@@b', '2026@@@'):
+            with pytest.raises(ValueError):
+                params.archive_project_dir(no_project)
+            assert F.project_of(params.get_archive_name(no_project, when)) == ''
 
 
 class TestUnavailable:

@@ -2761,10 +2761,12 @@ class Grade0:
                 pass
             except Exception as e:
                 log_error(f"can't read {exam_path}: {e}")
+        running_lab_name = self.net_scheme.running_lab_name
         for d1 in self.archive_dirs:
-            # an entry ending with params.archive_dir_by_day_suffix: one subdirectory per day
-            directory, by_day = params.split_archive_dir(d1)
-            d = Path(directory).expanduser().resolve()
+            # an entry with suffixes (params.archive_dir_suffixes): the archive goes to a
+            # subdirectory of the day and / or of the project
+            where = params.split_archive_dir(d1)
+            d = Path(where.directory).expanduser().resolve()
             try:
                 if not d.exists():
                     try:
@@ -2776,18 +2778,32 @@ class Grade0:
                     permissions = os.stat(d).st_mode
                     if permissions != 0o700:
                         os.chmod(d, 0o700)
-                if by_day:
-                    # the day of `now`, which the name of the archive starts with: a reader finds
-                    # an archive in the directory of the day of its name
-                    d = d / params.archive_day(now)
+                # the day (of `now`, which the name of the archive starts with, or the one the
+                # project started), then the project: each made when it is not there yet
+                above = []
+                for name in params.archive_write_levels(d1, now, running_lab_name)[1]:
+                    above.append(d)
+                    d = d / name
                     try:
                         os.mkdir(d, 0o700)
                     except FileExistsError:
-                        pass  # the day already has an archive
-                filename = d / params.get_archive_name(self.net_scheme.running_lab_name, now)
+                        pass  # the day, or the project, already has an archive
+                filename = d / params.get_archive_name(running_lab_name, now)
                 self.save_tests_on_file(str(filename))
             except Exception as e:
                 log_error(f"can't save archive to {d}: {e}")
+                continue
+            if where.by_day and where.by_project:
+                # an archive written in the directory of a project changes the time of that
+                # directory alone: the directory of the day is given the time of this archive,
+                # so that a reader that wants the archives written since some time
+                # (archive_summary.scan_archive_dirs(modified_since=)) may leave alone the days
+                # nothing was written in since, whatever the day the project started
+                try:
+                    os.utime(above[-1])
+                except OSError as e:
+                    log_error(f"can't set the time of {above[-1]} (the archive {filename.name} is saved "
+                              f"there; the web site may not list it): {e}")
 
     def save_tests_on_file(self, filename: str):
         files_content = {}

@@ -14,6 +14,14 @@ seconds ago is found without reading any directory.  On a miss the tree is read 
 known directory checked with one ``fstat`` and listed only when it changed, and the probe runs
 again: that is what finds a renamed directory or a file moved alone.
 
+A host may keep the archives of each project in a directory of its own, named as the project
+(an ``archive_dirs`` entry of its ``params.py`` ending with ``@@@start``; several hundred new
+ones a day on a site).  Such a directory is **neither kept nor read**: its name is in the name of
+each of its archives (``project_of``), so the file is probed at ``<directory>/<project>/<name>``
+in the known directories whose range of project names holds the project, and in the most
+recently modified ones (a project started after their listing).  A directory named as a
+project is therefore never looked into for anything else than the archives of that project.
+
 Nothing here comes from ``SRE`` (the portal installs alone): the reader and the fields of ``sre
 cat`` are written again, ``tests/test_web_archive_files.py`` compares them with the command's.
 ``zstandard`` and ``msgpack`` are imported when first needed (``import_codecs``)."""
@@ -41,6 +49,11 @@ log = logging.getLogger('sreweb.portal')
 # what the agents sent: checked before any system call
 NAME_RE = re.compile(r'[0-9]{14}_[^/\x00-\x1f\x7f]+\.zst', re.ASCII)
 MAX_NAME_BYTES = 255
+ARCHIVE_PREFIX = 15             # the 14 digits and the ``_`` before the running lab name
+ARCHIVE_SUFFIX = '.zst'
+# the name of the directory of a project: a running lab name
+# (params.archive_project_dir_match_pattern of SRE: a test keeps them equal)
+PROJECT_DIR_RE = re.compile(r'[0-9]+@@@[^/\x00]+')
 
 MAX_DEPTH = 6                   # sub-directory levels read under the root
 MAX_DIRS = 200_000              # directories kept (about 400 bytes each)
@@ -119,6 +132,19 @@ def valid_name(name) -> bool:
             and len(name.encode('utf-8', 'surrogatepass')) <= MAX_NAME_BYTES)
 
 
+def project_of(name: str) -> str:
+    """The running lab name in the name of an archive (what the directory of its project is
+    named), ``''`` when what follows the date is no running lab name."""
+    project = name[ARCHIVE_PREFIX:-len(ARCHIVE_SUFFIX)]
+    return project if PROJECT_DIR_RE.fullmatch(project) else ''
+
+
+def _day_of(name: str) -> str:
+    """The day the digits at the start of *name* tell, as the hosts name the directory of a day
+    (params.archive_day_format of SRE: ``YYYY-MM-DD``)."""
+    return f"{name[:4]}-{name[4:6]}-{name[6:8]}"
+
+
 def _reason(error: OSError) -> str:
     return error.strerror or errno.errorcode.get(error.errno, str(error))
 
@@ -132,7 +158,10 @@ class DirInfo:
     lo: str = ''                # smallest / greatest archive name directly inside ('' = none)
     hi: str = ''
     files: int = 0              # archive names directly inside
-    subdirs: tuple = ()
+    subdirs: tuple = ()         # the sub-directories read in their turn (not those of projects)
+    plo: str = ''               # smallest / greatest name of a directory of project directly inside ('' = none)
+    phi: str = ''
+    projects: int = 0           # directories of projects directly inside: counted, never read
     seen: float = 0.0           # monotonic clock: this stamp first seen
     settled: bool = False       # the listing was taken while the stamp was known to be stable
     error: str = ''             # why it could not be opened or listed ('' = read)
@@ -268,11 +297,11 @@ class ArchiveFiles:
             # already old, on this clock or on the wall
             settled = now - seen >= self.settle or self._wall() - st.st_mtime >= OLD_MTIME
             try:
-                lo, hi, files, subdirs = self._list(fd)
+                lo, hi, files, subdirs, plo, phi, projects = self._list(fd)
             except OSError as e:
                 info = DirInfo(rel, stamp, seen=seen, error=_reason(e))
             else:
-                info = DirInfo(rel, stamp, lo, hi, files, subdirs, seen, settled)
+                info = DirInfo(rel, stamp, lo, hi, files, subdirs, plo, phi, projects, seen, settled)
         new[rel] = info
         if info.error:
             unread.append((rel, info.error))
@@ -304,8 +333,8 @@ class ArchiveFiles:
 
     def _list(self, fd: int) -> tuple:
         self.stats['listings'] += 1
-        lo = hi = ''
-        files = 0
+        lo = hi = plo = phi = ''
+        files = projects = 0
         subdirs = []
         with os.scandir(fd) as entries:
             for entry in entries:
@@ -319,19 +348,47 @@ class ArchiveFiles:
                     if name > hi:
                         hi = name
                 elif name != 'lost+found' and entry.is_dir(follow_symlinks=False):
-                    subdirs.append(name)
-        return lo, hi, files, tuple(sorted(subdirs))
+                    if PROJECT_DIR_RE.fullmatch(name):
+                        # the directory of a project: found by its name, never read
+                        projects += 1
+                        if not plo or name < plo:
+                            plo = name
+                        if name > phi:
+                            phi = name
+                    else:
+                        subdirs.append(name)
+        return lo, hi, files, tuple(sorted(subdirs)), plo, phi, projects
 
     # -- looking a name up -------------------------------------------------------------------
 
     def _candidates(self, dirs: dict, name: str) -> list:
-        """Where *name* may be: the directories whose range holds it, then the most recently
-        modified ones (a file written after their listing is above their range)."""
+        """Where *name* may be, as directories relative to the root: the directory of its
+        project in the directories whose range of projects holds it (first in the one named as
+        the day of the archive, then in the one named as the day its project started: where the
+        hosts write it; the others by their times, which may be equal and decide nothing),
+        the directories whose range of archives holds the name, then the most recently modified
+        ones (a file written after their listing is above their range), each with the directory
+        of the project in it when it has such directories (a project started after its
+        listing)."""
         infos = [d for d in dirs.values() if not d.error]
+        project = project_of(name)
+        day, started = _day_of(name), _day_of(project)
+
+        def by_day(d):
+            named = os.path.basename(d.path)
+            return 0 if named == day else 1 if named == started else 2, -d.stamp[2]
+
+        of_project = sorted((d for d in infos if project and d.plo and d.plo <= project <= d.phi), key=by_day)
         in_range = sorted((d for d in infos if d.lo and d.lo <= name <= d.hi), key=lambda d: -d.stamp[2])
         hot = heapq.nlargest(self.hot_dirs, infos, key=lambda d: d.stamp[2])
+        inside = lambda d: f"{d.path}/{project}" if d.path else project     # noqa: E731
+        places = [inside(d) for d in of_project] + [d.path for d in in_range]
+        for d in hot:
+            places.append(d.path)
+            if project and d.projects:
+                places.append(inside(d))
         seen = set()
-        return [d for d in in_range + hot if not (d.path in seen or seen.add(d.path))]
+        return [place for place in places if not (place in seen or seen.add(place))]
 
     def _open_checked(self, rel: str, name: str) -> tuple:
         """``(fd, stat)`` of the regular file *name* of the directory *rel*, every component
@@ -362,27 +419,27 @@ class ArchiveFiles:
                 self._dirs, self._root_error, self._unread, self._capped, self._ended
         troubles = []               # (path, reason): where the name could not be looked for
         denied = None
-        for info in self._candidates(dirs, name):
-            path = os.path.join(self.root, info.path, name)
+        for place in self._candidates(dirs, name):
+            path = os.path.join(self.root, place, name)
             self.stats['probes'] += 1
             try:
                 found = os.lstat(path)
             except OSError as e:
                 if e.errno not in _NOT_THERE:
-                    troubles.append((info.path, _reason(e)))
+                    troubles.append((place, _reason(e)))
                 continue
             if not stat.S_ISREG(found.st_mode):
                 continue            # a symbolic link, a directory, a FIFO named like an archive
             try:
-                fd, st = self._open_checked(info.path, name)
+                fd, st = self._open_checked(place, name)
             except OSError as e:
                 if e.errno in (errno.EACCES, errno.EPERM):
-                    denied = denied or Location(DENIED, name, info.path, found.st_size, found.st_mtime,
+                    denied = denied or Location(DENIED, name, place, found.st_size, found.st_mtime,
                                                 detail=_reason(e))
                 elif e.errno not in _NOT_THERE:     # else moved meanwhile
-                    troubles.append((info.path, _reason(e)))
+                    troubles.append((place, _reason(e)))
                 continue
-            return Location(FOUND, name, info.path, st.st_size, st.st_mtime), fd
+            return Location(FOUND, name, place, st.st_size, st.st_mtime), fd
         if denied is not None:
             return denied, None
         if root_error:
@@ -396,7 +453,7 @@ class ArchiveFiles:
             return Location(UNSURE, name, detail=f"{count} cannot be read (e.g. {path or '.'}: {reason})"), None
         if capped:
             return Location(UNSURE, name, detail=capped), None
-        if not any(d.files for d in dirs.values()):
+        if not any(d.files or d.projects for d in dirs.values()):
             return Location(UNAVAILABLE, name, detail=f"{self.root}: no archive file in it (not mounted?)"), None
         return Location(MISSING, name, checked_age=max(0.0, self._clock() - ended)), None
 
@@ -429,6 +486,7 @@ class ArchiveFiles:
         with self._lock:
             dirs = self._dirs
             return {'root': self.root, 'directories': len(dirs), 'files': sum(d.files for d in dirs.values()),
+                    'projects': sum(d.projects for d in dirs.values()),
                     'unread': len(self._unread), 'capped': bool(self._capped), 'error': self._root_error,
                     'read': self._ended is not None, 'duration': self._duration}
 
@@ -623,8 +681,10 @@ class ArchiveFileStore:
         if status['error']:
             log.warning("archive files: %s (looked for again at each request)", status['error'])
         else:
-            log.info("archive files: %d archive(s) in %d directories of %s, read in %.1f s%s",
-                     status['files'], status['directories'], self.root, status['duration'],
+            log.info("archive files: %d archive(s) in %d directories of %s%s, read in %.1f s%s",
+                     status['files'], status['directories'], self.root,
+                     f" and {status['projects']} directories of projects (not read: their archives are "
+                     f"found by name)" if status['projects'] else '', status['duration'],
                      f"; {status['unread']} directories cannot be read" if status['unread'] else '')
 
     async def stop(self):

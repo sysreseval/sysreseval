@@ -24,11 +24,11 @@ def _is_under(path: str, base: str) -> bool:
 def archive_dir_under(entry: str, pub_dir: str) -> str:
     """An entry of ``params.archive_dirs`` for an agent given its own public directory: the
     archives of that sre are under its directory too (a site directory elsewhere stays), and an
-    entry that is by day stays by day."""
-    directory, by_day = params.split_archive_dir(entry)
-    if not directory.startswith(params.sre_pub_dir):
+    entry keeps its suffixes (one subdirectory per day, per project)."""
+    where = params.split_archive_dir(entry)
+    if not where.directory.startswith(params.sre_pub_dir):
         return entry
-    return os.path.join(pub_dir, 'archives') + (params.archive_dir_by_day_suffix if by_day else '')
+    return os.path.join(pub_dir, 'archives') + where.suffix
 
 
 def state_directory(configured: str, log) -> str:

@@ -560,9 +560,25 @@ class AccessLogConfig:
     database: AccessDatabaseConfig = field(default_factory=AccessDatabaseConfig)
 
 
-# the end of an archive_dirs entry of params.py whose directory has one subdirectory per day
-# (params.archive_dir_by_day_suffix: this package imports nothing of SRE, a test keeps them equal)
-ARCHIVE_DIR_BY_DAY_SUFFIX = '@@@day'
+# the ends of an archive_dirs entry of params.py whose directory has subdirectories: one per day
+# (of the evaluation, or of the start of the project), one per project
+# (params.archive_dir_suffixes: this package imports nothing of SRE, a test keeps them equal)
+ARCHIVE_DIR_SUFFIXES = ('@@@day', '@@@daystart', '@@@start')
+
+
+def without_archive_dir_suffixes(directory: str) -> str:
+    """*directory* without the suffixes of an archive_dirs entry at its end (any of them, in any
+    order, a trailing ``/`` dropped first; one that would leave nothing is part of the name)."""
+    directory = directory.rstrip('/') or directory
+    dropped = True
+    while dropped:
+        dropped = False
+        for suffix in ARCHIVE_DIR_SUFFIXES:
+            if directory.endswith(suffix) and len(directory) > len(suffix):
+                directory = directory[:-len(suffix)]
+                dropped = True
+                break
+    return directory
 
 
 @dataclass
@@ -573,9 +589,9 @@ class ArchivesConfig:
     configured.  ``directory``: where the portal finds the archive files themselves
     (``sreweb/portal/archivefiles.py``), looked up by name at any depth since they may be moved
     (a nightly rotation), for the *Archive file* view of that page: what ``sre cat`` shows.
-    The hosts may write that directory with one subdirectory per day (an ``archive_dirs`` entry
-    of their ``params.py`` ending with ``ARCHIVE_DIR_BY_DAY_SUFFIX``): the entry may be copied
-    here as it is, the suffix is dropped."""
+    The hosts may write that directory with one subdirectory per day, per project or both (an
+    ``archive_dirs`` entry of their ``params.py`` ending with some of ``ARCHIVE_DIR_SUFFIXES``):
+    the entry may be copied here as it is, the suffixes are dropped."""
     table: str = 'archives'
     keep: int = 0                       # days of rows kept (purged daily); 0 = forever
     poll_interval: float = 30.0         # seconds between two collections from the agents
@@ -923,8 +939,7 @@ def _check_archives(cfg: ArchivesConfig, path: str):
         raise ConfigError(f"{where}directory must be the absolute path of the directory of the archive files")
     if cfg.directory:
         # the entry of params.py copied as it is: the files are found by name at any depth
-        without_suffix = cfg.directory.rstrip('/').removesuffix(ARCHIVE_DIR_BY_DAY_SUFFIX)
-        cfg.directory = os.path.normpath(without_suffix or cfg.directory)
+        cfg.directory = os.path.normpath(without_archive_dir_suffixes(cfg.directory))
 
 
 def _check_groups(cfg: GroupsConfig, path: str):

@@ -542,6 +542,172 @@ class TestArchiveDirByDay:
         assert archive.parent.name == params.archive_day_of_name(archive.name)
 
 
+class TestArchiveDirSuffixes:
+    """The suffixes of an entry of archive_dirs: `@@@day`, `@@@daystart` (the day the project
+    started, in its place), `@@@start` (one subdirectory per running project), and both levels.
+    A real evaluation, dated the day after the project started."""
+
+    LAYOUTS = ('@@@day', '@@@daystart', '@@@start', '@@@day@@@start', '@@@daystart@@@start', '@@@start@@@daystart')
+
+    @pytest.fixture
+    def tomorrow(self, started_lab):
+        """Noon of the day after the project started (read once: the tests add to it)."""
+        from datetime import datetime, timedelta
+        return (datetime.now() + timedelta(days=1)).replace(hour=12, minute=0, second=0, microsecond=0)
+
+    @staticmethod
+    def evaluated(rln, monkeypatch, when):
+        """An evaluation of *rln* made at *when*: the date it is saved with."""
+        from datetime import datetime
+        from types import SimpleNamespace
+        from SRE import lib_sre
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return when
+        monkeypatch.setattr(lib_sre, 'datetime', SimpleNamespace(datetime=Clock))
+        with patch.object(Grade0, 'run_tests_on_machine', side_effect=_fake_run_tests_on_machine):
+            do_eval(running_lab_name=rln, print_result=False)
+        return when
+
+    @staticmethod
+    def expected(rln, when, suffix) -> str:
+        """Where the archive of the evaluation is, under the directory of an entry."""
+        name = params.get_archive_name(rln, when)
+        started, evaluated = params.archive_day_of_name(rln), params.archive_day(when)
+        assert started != evaluated
+        return {'': name, '@@@day': f'{evaluated}/{name}', '@@@daystart': f'{started}/{name}',
+                '@@@start': f'{rln}/{name}', '@@@day@@@start': f'{evaluated}/{rln}/{name}',
+                '@@@daystart@@@start': f'{started}/{rln}/{name}',
+                '@@@start@@@daystart': f'{started}/{rln}/{name}'}[suffix]
+
+    @staticmethod
+    def files(directory) -> list:
+        return sorted(str(p.relative_to(directory)) for p in directory.rglob('*') if p.is_file())
+
+    def test_each_entry_gets_the_archive_where_its_suffixes_say(self, started_lab, tmp_path, monkeypatch, capsys,
+                                                                tomorrow):
+        """One evaluation, an entry per layout and a plain one: the same archive in each, in the
+        directory of the day of the evaluation or of the start of the project, of the project,
+        or of both, every directory made private."""
+        suffixes = ('',) + self.LAYOUTS
+        where = {suffix: tmp_path / f'entry{i}' for i, suffix in enumerate(suffixes)}
+        monkeypatch.setattr(params, 'archive_dirs', [str(d) + suffix for suffix, d in where.items()])
+        when = self.evaluated(started_lab, monkeypatch, tomorrow)
+        content = None
+        for suffix, directory in where.items():
+            archive = self.expected(started_lab, when, suffix)
+            assert self.files(directory) == [archive], suffix
+            content = content or (directory / archive).read_bytes()
+            assert (directory / archive).read_bytes() == content
+            for made in (directory, *(directory / archive).parents[:archive.count('/')]):
+                assert made.is_dir() and stat.S_IMODE(made.stat().st_mode) == 0o700, (suffix, made)
+        assert _read_archive(where[''] / self.expected(started_lab, when, ''))[params.running_lab_name_keyword] == started_lab
+        assert "can't" not in capsys.readouterr().err
+
+    @pytest.mark.parametrize('suffix', LAYOUTS)
+    def test_the_next_evaluations_of_the_project(self, started_lab, tmp_path, monkeypatch, capsys, tomorrow, suffix):
+        """Directories that are there: used as they are, what they hold is left.  With the day the
+        project started, or the directory of the project alone, every evaluation of the project
+        is in one directory, whatever the day."""
+        base = tmp_path / 'archives'
+        monkeypatch.setattr(params, 'archive_dirs', [str(base) + suffix])
+        from datetime import timedelta
+        first = self.evaluated(started_lab, monkeypatch, tomorrow)
+        one = self.expected(started_lab, first, suffix)
+        kept = (base / one).parent / 'earlier.zst'
+        kept.write_bytes(b'kept')
+        os.chmod(kept.parent, 0o750)                                    # the administrator's: left
+        second = self.evaluated(started_lab, monkeypatch, tomorrow + timedelta(minutes=5))   # the same day
+        third = self.evaluated(started_lab, monkeypatch, tomorrow + timedelta(days=1))       # another one
+        names = [self.expected(started_lab, when, suffix) for when in (first, second, third)]
+        assert self.files(base) == sorted([*names, str(kept.relative_to(base))])
+        assert stat.S_IMODE(kept.parent.stat().st_mode) == 0o750 and kept.read_bytes() == b'kept'
+        together = len({os.path.dirname(name) for name in names})
+        assert together == (2 if suffix in ('@@@day', '@@@day@@@start') else 1)      # two days of evaluation
+        assert "can't" not in capsys.readouterr().err
+
+    def test_the_time_of_the_day_of_a_project_directory(self, started_lab, tmp_path, monkeypatch, capsys, tomorrow):
+        """An archive written in the directory of a project changes the time of that directory
+        alone: the directory of the day above it is given the time of the archive (what a reader
+        of the archives written since some time goes by).  No other directory is touched."""
+        suffixes = ('',) + self.LAYOUTS[:5]
+        where = {suffix: tmp_path / f'entry{i}' for i, suffix in enumerate(suffixes)}
+        monkeypatch.setattr(params, 'archive_dirs', [str(d) + suffix for suffix, d in where.items()])
+        from datetime import timedelta
+        self.evaluated(started_lab, monkeypatch, tomorrow)
+        long_ago = time.time() - 30 * 86400
+        directories = [p for d in where.values() for p in (d, *d.rglob('*')) if p.is_dir()]
+        for directory in directories:
+            os.utime(directory, (long_ago, long_ago))
+        touched, utime = [], os.utime
+        monkeypatch.setattr(os, 'utime', lambda path, *a, **kw: (touched.append(Path(path)), utime(path, *a, **kw))[1])
+        before = time.time()
+        second = self.evaluated(started_lab, monkeypatch, tomorrow + timedelta(minutes=5))
+        monkeypatch.setattr(os, 'utime', utime)
+        days = {suffix: (where[suffix] / self.expected(started_lab, second, suffix)).parents[1]
+                for suffix in ('@@@day@@@start', '@@@daystart@@@start')}
+        assert [p for p in touched if tmp_path in p.parents] == [days['@@@day@@@start'], days['@@@daystart@@@start']]
+        assert all(d.name != started_lab for d in days.values())
+        for day in days.values():
+            assert day.stat().st_mtime >= before - 2                    # (the clock of a file system is coarse)
+        # the directories nothing was made in keep their time: the base of the two entries
+        for suffix in days:
+            assert where[suffix].stat().st_mtime == pytest.approx(long_ago, abs=2)
+        assert "can't" not in capsys.readouterr().err
+
+    def test_a_time_that_cannot_be_set(self, started_lab, tmp_path, monkeypatch, capsys, tomorrow):
+        """The archive is saved all the same, and the directory is named."""
+        base, utime = tmp_path / 'archives', os.utime
+
+        def refused(path, *args, **kwargs):
+            if tmp_path in Path(path).parents:
+                raise PermissionError(1, 'Operation not permitted', str(path))
+            return utime(path, *args, **kwargs)
+        monkeypatch.setattr(params, 'archive_dirs', [str(base) + '@@@daystart@@@start', str(tmp_path / 'plain')])
+        monkeypatch.setattr(os, 'utime', refused)
+        when = self.evaluated(started_lab, monkeypatch, tomorrow)
+        monkeypatch.setattr(os, 'utime', utime)
+        archive = self.expected(started_lab, when, '@@@daystart@@@start')
+        assert self.files(base) == [archive] and len(self.files(tmp_path / 'plain')) == 1
+        err = capsys.readouterr().err
+        day = (base / archive).parents[1]
+        assert f"can't set the time of {day.resolve()} (the archive {os.path.basename(archive)} is saved there" in err
+        assert "can't save archive" not in err
+
+    @pytest.mark.parametrize('suffix, level', [('@@@start', 0), ('@@@daystart@@@start', 0), ('@@@daystart@@@start', 1),
+                                               ('@@@day@@@start', 1), ('@@@daystart', 0)])
+    def test_a_directory_that_cannot_be_used(self, started_lab, tmp_path, monkeypatch, capsys, tomorrow, suffix, level):
+        """Something that is no directory under the name of the day or of the project: said with
+        the directory that could not be used, and the other entries still get their archive."""
+        base, plain = tmp_path / 'archives', tmp_path / 'plain'
+        monkeypatch.setattr(params, 'archive_dirs', [str(base) + suffix, str(plain)])
+        wanted = base / self.expected(started_lab, tomorrow, suffix)
+        blocked = wanted.parents[::-1][len(base.parents) + 1 + level]       # the day, or the project
+        blocked.parent.mkdir(parents=True, mode=0o700)
+        blocked.write_text('a file')
+        self.evaluated(started_lab, monkeypatch, tomorrow)
+        err = capsys.readouterr().err
+        assert f"can't save archive to {blocked.resolve()}" in err and "can't set the time" not in err
+        assert self.files(base) == [str(blocked.relative_to(base))] and len(self.files(plain)) == 1
+
+    def test_the_directories_of_a_lab_with_suffixes(self, started_lab, tmp_path, monkeypatch, tomorrow):
+        """`archive_dirs` of the lab file follows the same rule."""
+        import SRE.command.eval as eval_cmd
+        own = tmp_path / 'of-the-lab'
+        real = eval_cmd.set_all_variables_for_action
+
+        def with_its_directory(**kwargs):
+            module, net_scheme = real(**kwargs)
+            monkeypatch.setattr(module, 'archive_dirs', [str(own) + '@@@start@@@daystart'], raising=False)
+            return module, net_scheme
+        monkeypatch.setattr(eval_cmd, 'set_all_variables_for_action', with_its_directory)
+        when = self.evaluated(started_lab, monkeypatch, tomorrow)
+        flat, = Path(params.archive_dirs[0]).iterdir()             # the one of params.py, as before
+        assert flat.is_file() and self.files(own) == [self.expected(started_lab, when, '@@@daystart@@@start')]
+
+
 class TestStop:
 
     def test_stop_removes_project_directory(self, started_lab, mock_sre_args):
