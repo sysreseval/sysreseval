@@ -13,6 +13,7 @@ from SRE.lib_sre import (
     Flavor0, no_tr,
     instructor,
 )
+from SRE import params
 from SRE.utils import error_quit
 from ips import random_ipv4networks, random_ipv4s, random_ips_from_topology
 from net_config import (
@@ -96,8 +97,11 @@ class Flavor(Flavor0):
     shell: Literal["standard", "login"] = "standard"
     hosts: bool = True
     persistent: bool = True
+    # "basic": the self-evaluation shows one line per machine (an error in its configuration or
+    # not) in place of the graded items, which stay in the instructor's evaluation alone.
+    self_evaluation: Literal["detailed", "basic"] = "detailed"
 
-    form_size = (800, 600)  # width, height in pixels
+    form_size = (800, 680)  # width, height in pixels
     flavor_form = (
         "# "
         + title
@@ -150,6 +154,17 @@ class Flavor(Flavor0):
             "@@{hosts:>Générer le fichier /etc/hosts>>>True|Ne pas générer le fichier /etc/hosts>>>False}@@\n\n",
             en="@@{hosts:>Populate /etc/hosts>>>True|Don't populate /etc/hosts>>>False}@@\n\n",
             de="""@@{hosts:>Datei /etc/hosts erzeugen>>>True|Datei /etc/hosts nicht erzeugen>>>False}@@
+
+""",
+        )
+        + tr("**Auto-évaluation :**\n", en="**Self-evaluation:**\n", de="""**Selbstbewertung:**
+""")
+        + tr(
+            "@@{self_evaluation:>Détaillée (une ligne par élément noté)>>>detailed|"
+            "Simple (une ligne par machine : erreur ou non)>>>basic}@@\n\n",
+            en="@@{self_evaluation:>Detailed (one line per graded item)>>>detailed|"
+            "Basic (one line per machine: error or not)>>>basic}@@\n\n",
+            de="""@@{self_evaluation:>Ausführlich (eine Zeile pro bewertetem Punkt)>>>detailed|Einfach (eine Zeile pro Maschine: Fehler oder nicht)>>>basic}@@
 
 """,
         )
@@ -737,6 +752,20 @@ compris.
 """)),
         )
 
+        # The "basic" self-evaluation (Flavor.self_evaluation): the graded items below go to the
+        # instructor's evaluation alone, and the self-evaluation gets one line per machine instead,
+        # OK when every item of that machine's own configuration has its maximum.  The pings are left
+        # out: a ping from a machine also fails for a fault of a router on its way.
+        basic = getattr(self.get_data().flavor, "self_evaluation", "detailed") == "basic"
+        detail_scope = params.EXO_EVAL_SCOPE if basic else params.BOTH_EVAL_SCOPE
+        machine_ok = {m: True for m in self.net_scheme.get_accessible_machine_names()}
+
+        def add_config_element(m, **element):
+            """A graded item of the configuration of *m*: below its maximum, *m* has an error."""
+            self.add_grade_element(scope=detail_scope, **element)
+            if element["grade"] < element["max_grade"]:
+                machine_ok[m] = False
+
         forward_penalty = 0
         for m in self.net_scheme.get_accessible_machine_names():
             f = get_ip_forward(self, machine_name=m)
@@ -745,7 +774,8 @@ compris.
             if m in self.get_data().routers:
                 max_grade = 1
                 grade = int(f) * max_grade
-                self.add_grade_element(
+                add_config_element(
+                    m,
                     title=no_tr("ip_forward_{m}").format(m=m),
                     grade=grade,
                     max_grade=max_grade,
@@ -762,7 +792,10 @@ compris.
                     max_grade=max_grade,
                     description=tr(
                         "pénalité pour routage des paquets sur {m}").format(m=m),
+                    scope=detail_scope,
                 )
+                if f:  # an error even beyond the maximum penalty, where the item above is 0 / 0
+                    machine_ok[m] = False
 
         pings = {}
         for m in self.net_scheme.get_accessible_machine_names():
@@ -774,14 +807,16 @@ compris.
             #     description=f"Config volatile de {m} - adresse(s) IP",
             #     grade=res.ips)
             if res.default_route_expected > 0 and m != "gw":
-                self.add_grade_element(
+                add_config_element(
+                    m,
                     title=tr("config_volatile_de_{m}_route_par_defaut").format(m=m),
                     max_grade=1,
                     description=tr("Config volatile de {m} - route par défaut").format(m=m),
                     grade=res.default_route,
                 )
             if res.other_routes_expected > 0:
-                self.add_grade_element(
+                add_config_element(
+                    m,
                     title=tr("config_volatile_de_{m}_ip_autres_routes_statiques").format(m=m),
                     max_grade=res.other_routes_expected,
                     description=tr("Config volatile de {m} - autres routes statiques").format(m=m),
@@ -807,6 +842,7 @@ compris.
                         max_grade=1,
                         description=tr("DEBUG: ping depuis {m} vers {m_dest}").format(m=m, m_dest=m_dest),
                         grade=int(pings[m, m_dest]),
+                        scope=detail_scope,
                     )
 
                 nb_pings += int(pings[m, m_dest])
@@ -817,6 +853,7 @@ compris.
                     max_grade=1,
                     description=tr("ping depuis {m}").format(m=m),
                     grade=nb_pings / len(routed),
+                    scope=detail_scope,
                 )
 
             if m in self.get_data().persistent_machines:
@@ -843,25 +880,40 @@ compris.
                 #     description=f"Config pérenne de {m} - adresse(s) IP",
                 #     grade=res_statique.ips)
                 if res_statique.default_route_expected > 0:
-                    self.add_grade_element(
+                    add_config_element(
+                        m,
                         title=tr("config_perenne_de_{m}_route_par_defaut").format(m=m),
                         max_grade=res_statique.default_route_expected,
                         description=tr("Config pérenne de {m} - route par défaut").format(m=m),
                         grade=res_statique.default_route,
                     )
                 if res_statique.other_routes_expected > 0:
-                    self.add_grade_element(
+                    add_config_element(
+                        m,
                         title=tr("config_perenne_de_{m}_autres_routes_statiques").format(m=m),
                         max_grade=res_statique.other_routes_expected,
                         description=tr("Config pérenne de {m} - autres routes statiques").format(m=m),
                         grade=note_statique_autres_routes,
                     )
-                self.add_grade_element(
+                add_config_element(
+                    m,
                     title=tr("config_perenne_de_{m}_erreurs").format(m=m),
                     max_grade=0,
                     description=tr("Config pérenne de {m} - malus des erreurs de syntaxe").format(m=m),
                     grade=-min(erreurs, note_totale_config_statique),
                 )
+
+        if basic:
+            for m in self.net_scheme.get_accessible_machine_names():
+                self.add_grade_element(
+                    title=no_tr("configuration_{m}").format(m=m),
+                    max_grade=1,
+                    description=tr("Configuration de {m}").format(m=m),
+                    grade=int(machine_ok[m]),
+                    scope=params.SELF_EVAL_SCOPE,
+                )
+
+
 _TRANSLATIONS = {
     'en': {
         """
@@ -1347,6 +1399,9 @@ included.
         """**Adresses IP :**
 """: """**IP addresses:**
 """,
+        """**Auto-évaluation :**
+""": """**Self-evaluation:**
+""",
         """**Démarrage des terminaux :**
 """: """**Start of terminals:**
 """,
@@ -1380,6 +1435,11 @@ included.
 """: """@@{persistent:Ask for persistent routing configuration on some machines>>>True|Don't ask for persistent routing configuration>>>False}@@
 
 """,
+        """@@{self_evaluation:>Détaillée (une ligne par élément noté)>>>detailed|Simple (une ligne par machine : erreur ou non)>>>basic}@@
+
+""": """@@{self_evaluation:>Detailed (one line per graded item)>>>detailed|Basic (one line per machine: error or not)>>>basic}@@
+
+""",
         """@@{shell:>Shell (/bin/bash)>>>shell|Login>>>login}@@
 
 """: """@@{shell:>Shell (/bin/bash)>>>shell|Login>>>login}@@
@@ -1391,6 +1451,7 @@ included.
         'Config pérenne de {m} - route par défaut': 'Persistent config of {m} - default route',
         'Config volatile de {m} - autres routes statiques': 'Volatile config of {m} - other static routes',
         'Config volatile de {m} - route par défaut': 'Volatile config of {m} - default route',
+        'Configuration de {m}': 'Configuration of {m}',
         'Configuration des routes indirectes': 'Indirect route configuration',
         'DEBUG: ping depuis {m} vers {m_dest}': 'DEBUG: ping from {m} to {m_dest}',
         'Routage des paquets': 'Packet routing',
@@ -1788,6 +1849,9 @@ Konfigurieren Sie das statische Routing aller Maschinen so, dass:
         """**Adresses IP :**
 """: """**IP-Adressen:**
 """,
+        """**Auto-évaluation :**
+""": """**Selbstbewertung:**
+""",
         """**Démarrage des terminaux :**
 """: """**Start der Terminals:**
 """,
@@ -1821,6 +1885,11 @@ Konfigurieren Sie das statische Routing aller Maschinen so, dass:
 """: """@@{persistent:Persistente Netzwerkkonfiguration auf einigen Maschinen verlangen>>>True|Keine persistente Konfiguration der Maschinen verlangen>>>False}@@
 
 """,
+        """@@{self_evaluation:>Détaillée (une ligne par élément noté)>>>detailed|Simple (une ligne par machine : erreur ou non)>>>basic}@@
+
+""": """@@{self_evaluation:>Ausführlich (eine Zeile pro bewertetem Punkt)>>>detailed|Einfach (eine Zeile pro Maschine: Fehler oder nicht)>>>basic}@@
+
+""",
         """@@{shell:>Shell (/bin/bash)>>>shell|Login>>>login}@@
 
 """: """@@{shell:>Shell (/bin/bash)>>>shell|Anmeldung (Login)>>>login}@@
@@ -1832,6 +1901,7 @@ Konfigurieren Sie das statische Routing aller Maschinen so, dass:
         'Config pérenne de {m} - route par défaut': "Persistente Konfiguration von {m} - Default-Route",
         'Config volatile de {m} - autres routes statiques': "Flüchtige Konfiguration von {m} - weitere statische Routen",
         'Config volatile de {m} - route par défaut': "Flüchtige Konfiguration von {m} - Default-Route",
+        'Configuration de {m}': "Konfiguration von {m}",
         'Configuration des routes indirectes': "Konfiguration der indirekten Routen",
         'DEBUG: ping depuis {m} vers {m_dest}': "DEBUG: Ping von {m} nach {m_dest}",
         'Routage des paquets': "Paketweiterleitung",
