@@ -3,7 +3,7 @@ from ipaddress import IPv4Network, IPv4Interface
 from typing import Dict
 
 import utils
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_toc
 from SRE.params import sre_docker_image
 from grade_helpers import eval_tcp_server, test_dig
 from ips import random_ipv4networks, random_ipv4s
@@ -173,8 +173,9 @@ class NetScheme(NetScheme0):
                 no_tr("##")
                 + title
                 + no_tr("##\n")
+                + tr("\n**Sommaire**\n") + info_toc()
                 + tr("""
-## 1. Introduction
+## @@sec:intro@@ Introduction
 
 Le **DNS** (*Domain Name System*) est le service qui traduit les **noms de
 domaine** lisibles par un humain (par exemple `www.example.com`) en
@@ -238,7 +239,7 @@ client et son résolveur**, mais **ne sécurisent pas le contenu des
 enregistrements** eux-mêmes (c'est le rôle de DNSSEC).
 
 """)
-                + tr("""## 2. Espace de noms hiérarchique
+                + tr("""## @@sec:namespace@@ Espace de noms hiérarchique
 
 Les noms DNS forment un arbre lu **de droite à gauche**, séparé par des
 points :
@@ -298,7 +299,7 @@ parfois la forme Punycode lorsque le mélange de scripts est jugé
 suspect.
 
 """)
-                + tr("""## 3. Résolution récursive et itérative
+                + tr("""## @@sec:resolution@@ Résolution récursive et itérative
 
 Deux modes de requête coexistent dans le DNS, et il est important de
 bien les distinguer.
@@ -331,7 +332,7 @@ Pour résoudre `www.example.com` depuis un cache vide :
    `example.com`.
 4. Il interroge le serveur de `example.com` → reçoit la **réponse
    finale** : `www.example.com` ↔ `93.184.216.34`.
-5. Il **met en cache** la réponse (selon le **TTL** — voir §5) et la
+5. Il **met en cache** la réponse (selon le **TTL** — voir section @@ref:delegation@@) et la
    renvoie au client (qui n'a vu, lui, qu'une seule requête et une
    seule réponse).
 
@@ -360,7 +361,7 @@ On distingue ainsi deux rôles de serveur :
   puis met en cache (ex. `unbound`).
 
 """)
-                + tr("""## 4. Délégation et TTL
+                + tr("""## @@sec:delegation@@ Délégation et TTL
 
 ### Délégation
 
@@ -466,7 +467,7 @@ c'est-à-dire combien de temps le résolveur a le droit de garder en
 cache le fait qu'un nom **n'existe pas**.
 
 """)
-                + tr("""## 5. DNS inverse (résolution inverse)
+                + tr("""## @@sec:reverse@@ DNS inverse (résolution inverse)
 
 Jusqu'ici nous avons traduit un **nom** en **adresse IP** (résolution
 *directe*). L'opération opposée — retrouver le **nom** associé à une
@@ -566,7 +567,223 @@ dig -x 2001:db8::1                         # résolution inverse IPv6 (PTR)
 ```
 
 """)
-                + tr("""## 6. Le fichier de zone (bind9)
+                + tr("""## @@sec:unbound@@ Le résolveur cache `unbound`
+
+**Unbound** (NLnet Labs) est un serveur DNS **récursif** et **cache**
+(section @@ref:resolution@@) : il résout les noms pour le compte de ses
+clients, garde les réponses en cache le temps de leur TTL (section
+@@ref:delegation@@) et **valide DNSSEC** par défaut (section
+@@ref:dnssec@@). Il ne fait autorité sur aucune zone : pour publier une
+zone, on utilise un serveur autoritatif comme `bind9` (section
+@@ref:zonefile@@) ; unbound sait tout au plus servir quelques
+enregistrements locaux. Sous Debian : paquet `unbound`, service systemd
+`unbound`.
+
+### Les fichiers de configuration (Debian)
+
+- `/etc/unbound/unbound.conf` : le fichier principal ; sous Debian il ne
+  contient qu'une ligne utile,
+  `include-toplevel: "/etc/unbound/unbound.conf.d/*.conf"` ;
+- `/etc/unbound/unbound.conf.d/*.conf` : tous ces fichiers sont lus. Le
+  paquet y place `root-auto-trust-anchor-file.conf` (l'ancre de confiance
+  DNSSEC de la racine, `/var/lib/unbound/root.key`) et
+  `remote-control.conf` (qui active `unbound-control`, voir plus bas).
+  On écrit **sa** configuration dans un fichier à soi (par exemple
+  `lab.conf`), sans toucher aux fichiers du paquet.
+
+Le fichier `/var/lib/unbound/root.key` n'est créé que lorsque le service
+démarre (même si ce démarrage échoue) : sur une machine où unbound n'a
+jamais été lancé, `unbound-checkconf` s'arrête sur
+`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`,
+sans que votre configuration soit en cause.
+
+### Syntaxe
+
+La configuration est découpée en **clauses** — `server:`,
+`forward-zone:`, `stub-zone:`, `remote-control:` — suivies de lignes
+`option: valeur` qui appartiennent à la dernière clause ouverte.
+L'indentation n'est qu'une convention ; `#` commence un commentaire ;
+beaucoup d'options se répètent (plusieurs `interface:`,
+`access-control:`, `forward-addr:`…) et une clause `server:` peut figurer
+dans plusieurs fichiers.
+
+### Les options principales de `server:`
+
+| option (exemple)                    | rôle                                                       | par défaut                              |
+|-------------------------------------|------------------------------------------------------------|-----------------------------------------|
+| `interface: 0.0.0.0`                | adresse d'écoute, une ligne par adresse (`0.0.0.0` : toutes les adresses IPv4) | `127.0.0.1` et `::1` seulement |
+| `port: 53`                          | port d'écoute, en UDP et en TCP                            | `53`                                    |
+| `access-control: 192.0.2.0/24 allow`| qui a le droit d'interroger le serveur                     | `127.0.0.0/8` et `::1` seulement        |
+| `domain-insecure: "example.lan"`    | pas de validation DNSSEC pour ce nom et ses sous-domaines  | —                                       |
+| `do-ip6: no`                        | ne pas utiliser IPv6 (ni pour écouter, ni pour interroger) | `yes`                                   |
+| `cache-max-ttl: 86400`              | TTL maximal d'une réponse gardée en cache (`cache-min-ttl` : minimal) | `86400` (`0`)                |
+| `verbosity: 1`                      | niveau de détail du journal (0 à 5)                        | `1`                                     |
+| `log-queries: yes`                  | une ligne par requête reçue dans le journal (`info: 192.0.2.20 www.example.com. A IN`) | `no` |
+
+⚠️ Les machines du TP n'ont pas d'IPv6 : avec la configuration par défaut,
+unbound ne peut pas écouter sur `::1` et **ne démarre pas**
+(`can't bind socket: Cannot assign requested address for ::1 port 53`,
+puis `fatal error: could not open ports`). Une ligne `interface:` (ou
+`do-ip6: no`) règle le problème.
+
+Les actions d'`access-control` :
+
+- `allow` : répond aux requêtes **récursives** ; une requête sans le bit
+  `RD` (`dig +norecurse`) reçoit `REFUSED` ;
+- `allow_snoop` : accepte aussi les requêtes non récursives (on peut alors
+  lire le contenu du cache) ;
+- `refuse` : répond `REFUSED` — c'est le sort de toute adresse non
+  listée ;
+- `deny` : ne répond rien du tout (le client attend, puis `timed out`).
+
+Le réseau le plus précis l'emporte, et la machine elle-même
+(`127.0.0.0/8`) reste autorisée même si on ne la cite pas.
+
+### Résoudre soi-même ou transmettre : `forward-zone`, `stub-zone`
+
+Sans autre indication, unbound résout **lui-même** chaque nom en partant
+des serveurs racine, dont il connaît les adresses (requêtes itératives,
+section @@ref:resolution@@). Deux clauses changent cela pour une partie
+de l'arbre.
+
+Avec **`forward-zone`**, les requêtes pour les noms sous `name` sont
+**transmises** à un autre **résolveur** (celui du FAI, de l'entreprise…),
+avec le bit `RD` : ce résolveur fait tout le travail et renvoie la réponse
+finale, qu'unbound garde en cache. `name: "."` couvre tout l'arbre :
+
+```
+forward-zone:
+    name: "."                    # tous les noms
+    forward-addr: 192.0.2.53     # un ou plusieurs résolveurs amont
+```
+
+Avec **`stub-zone`**, unbound interroge directement les **serveurs
+autoritatifs** d'une zone que la racine ne lui ferait pas trouver (une
+zone interne), comme si une délégation les lui avait indiqués :
+
+```
+stub-zone:
+    name: "example.lan"
+    stub-addr: 192.0.2.10        # serveur autoritatif de example.lan
+```
+
+La zone la plus précise l'emporte : avec les deux clauses ci-dessus, les
+noms sous `example.lan` vont à `192.0.2.10`, tous les autres à
+`192.0.2.53`. Une zone interne n'existe pas dans la racine publique : la
+validation DNSSEC échoue (`SERVFAIL`) tant qu'on ne la déclare pas avec
+`domain-insecure` (section @@ref:dnssec@@).
+
+### Données locales : `local-zone`, `local-data`
+
+unbound peut répondre lui-même pour quelques noms, sans serveur
+autoritatif — c'est ainsi que `gw` sert la zone de la partie 1 :
+
+```
+server:
+    local-zone: "example.lan." static
+    local-data: "www.example.lan.  IN A 192.0.2.10"
+    local-data: "mail.example.lan. IN A 192.0.2.25"
+    local-data: "example.lan.      IN MX 10 mail.example.lan."
+    local-data: 'example.lan.      IN TXT "v=spf1 -all"'
+    local-data-ptr: "192.0.2.10 www.example.lan."
+```
+
+- `static` : un nom de la zone sans `local-data` reçoit `NXDOMAIN` ;
+  `transparent` : il est résolu normalement ;
+- ces réponses portent le flag `aa` ; leur TTL est de 3600 s, sauf s'il
+  est écrit dans la ligne (`"www.example.lan. 300 IN A 192.0.2.10"`) ;
+- `local-data-ptr` crée le `PTR` de la résolution inverse (section
+  @@ref:reverse@@).
+
+unbound a aussi une centaine de zones locales à lui, auxquelles il répond
+`NXDOMAIN` sans rien demander à personne : `test.`, `invalid.`,
+`onion.`, `home.arpa.`, et les zones inverses des réseaux privés
+(RFC 1918 : `10.in-addr.arpa.`, `168.192.in-addr.arpa.`…) et des réseaux
+de documentation ; `localhost` y donne `127.0.0.1`.
+`unbound-control list_local_zones` les liste toutes. Un `dig -x` d'une
+adresse privée, comme celles de ce TP, reçoit donc `NXDOMAIN` d'unbound
+lui-même ; pour qu'il transmette quand même une de ces zones, on la
+déclare `nodefault` (`local-zone: "10.in-addr.arpa." nodefault`).
+
+### Un exemple complet
+
+`/etc/unbound/unbound.conf.d/lab.conf` d'un résolveur qui sert le réseau
+`192.0.2.0/24` et transmet toutes les requêtes au résolveur
+`198.51.100.53` ; la zone interne `example.lan` n'est pas validée :
+
+```
+server:
+    interface: 0.0.0.0                   # toutes les adresses IPv4 de la machine
+    access-control: 192.0.2.0/24 allow   # le réseau local (127.0.0.0/8 l'est déjà)
+    domain-insecure: "example.lan"       # zone interne : pas de validation DNSSEC
+
+forward-zone:
+    name: "."
+    forward-addr: 198.51.100.53
+```
+
+### Démarrer, vérifier, dépanner
+
+```
+unbound-checkconf                  # « no errors in /etc/unbound/unbound.conf »
+systemctl restart unbound          # (re)démarre avec la nouvelle configuration
+systemctl enable unbound           # démarrage automatique au boot
+systemctl status unbound           # état et dernières lignes du journal
+journalctl -u unbound              # tout le journal du service
+ss -tulnp | grep :53               # écoute-t-il, en UDP et en TCP, et sur quelles adresses ?
+dig @127.0.0.1 www.example.com     # une requête depuis la machine elle-même
+```
+
+`unbound-checkconf` donne le fichier et la ligne de chaque erreur :
+
+```
+/etc/unbound/unbound.conf.d/lab.conf:3: error: unknown keyword 'acces-control'
+```
+
+Avec une erreur, `systemctl restart unbound` échoue et le serveur ne
+répond plus. systemd relance alors le service tout seul ; après cinq
+échecs en dix secondes, il refuse de le démarrer
+(`Start request repeated too quickly`), même une fois la configuration
+corrigée : attendez une dizaine de secondes, ou tapez
+`systemctl reset-failed unbound`, puis `systemctl restart unbound`.
+
+Côté client, `dig` dit où chercher :
+
+- `communications error … connection refused` : rien n'écoute sur cette
+  adresse (unbound arrêté, ou il n'écoute que sur `127.0.0.1`) ;
+- `timed out` : la requête n'a pas eu de réponse (`deny`, machine
+  injoignable) ;
+- `status: REFUSED` : unbound a reçu la requête mais `access-control` ne
+  l'autorise pas ;
+- `status: SERVFAIL` : la résolution a échoué (serveur amont injoignable,
+  validation DNSSEC en échec…).
+
+### `unbound-control` et le cache
+
+`unbound-control` pilote le serveur en marche, par la socket
+`/run/unbound.ctl` que déclare `remote-control.conf` :
+
+```
+unbound-control status                   # version, durée de fonctionnement…
+unbound-control reload                   # relit la configuration (et vide le cache)
+unbound-control list_forwards            # les forward-zone en place
+unbound-control list_stubs               # les stub-zone (et la racine)
+unbound-control list_local_zones         # les zones locales
+unbound-control lookup www.example.com   # les serveurs qu'il interrogerait pour ce nom
+unbound-control dump_cache               # le contenu du cache
+unbound-control flush www.example.com    # oublie ce nom
+unbound-control flush_zone example.com   # oublie toute une zone
+```
+
+Le cache s'observe avec `dig` : la même requête, répétée quelques secondes
+plus tard, renvoie un TTL diminué du temps écoulé (`3600`, puis `3594`) ;
+la réponse vient du cache, sans nouvelle question au serveur amont. Ces
+réponses portent les flags `rd ra` mais pas `aa` : elles viennent d'un
+cache, pas d'un serveur qui fait autorité (seules les données locales
+d'unbound portent `aa`).
+
+""")
+                + tr("""## @@sec:zonefile@@ Le fichier de zone (bind9)
 
 Exemple minimal pour la zone `example.lan` :
 
@@ -590,7 +807,7 @@ www  IN  A    192.0.2.10
 rafraîchissent pas la zone.
 
 """)
-                + tr("""## 7. Le client `dig`
+                + tr("""## @@sec:dig@@ Le client `dig`
 
 `dig` (*Domain Information Groper*) interroge un serveur DNS et affiche
 la réponse en détail. Syntaxe :
@@ -620,7 +837,7 @@ Lecture d'une sortie `dig` :
 - Section `ANSWER` : la réponse à la question posée.
 
 """)
-                + tr("""## 8. DNSSEC, en deux mots
+                + tr("""## @@sec:dnssec@@ DNSSEC, en deux mots
 
 **DNSSEC** (*DNS Security Extensions*, RFC 4033–4035) ajoute au DNS une
 **signature cryptographique** des réponses. Chaque zone signe ses
@@ -632,7 +849,7 @@ formant une **chaîne de confiance** qui remonte jusqu'à la racine `.`
 DNSSEC garantit l'**authenticité** et l'**intégrité** des réponses
 (« cette réponse vient bien du serveur autoritatif et n'a pas été
 modifiée en chemin »). Il **ne chiffre rien** : pour la
-confidentialité, voir DoT/DoH/DoQ (§1).
+confidentialité, voir DoT/DoH/DoQ (section @@ref:intro@@).
 
 Un résolveur validant (comme `unbound` par défaut) **refuse**
 (`SERVFAIL`) toute réponse pour une zone publique dont la signature est
@@ -1042,11 +1259,16 @@ section `server:` :
 domain-insecure: "{LAB_ZONE}"
 ```
 
-Démarrez le service avec `systemctl start unbound`. Vérifiez avec
+Démarrez le service avec `systemctl start unbound` une fois la configuration
+écrite : les machines du TP n'ont pas d'IPv6, et avec sa configuration par
+défaut `unbound` ne démarre pas (il veut écouter sur `::1`). Après plusieurs
+échecs, systemd refuse de le relancer pendant une dizaine de secondes
+(`systemctl reset-failed unbound` lève ce blocage ; voir la section
+@@ref:unbound@@ des Informations). Vérifiez avec
 `ss -tulnp | grep :53` qu'il écoute bien.
 
 Testez ensuite le serveur en effectuant des requêtes avec `dig` depuis `m1` (qui est dans `net1`, donc autorisé)  et
-depuis `m2` (qui doit donné un statut `REFUSED`).
+depuis `m2` (qui doit donner un statut `REFUSED`).
 """).format(ns1_ip=ns1_ip, _arg0=d.nets.net1, gw_ip=gw_ip, LAB_ZONE=LAB_ZONE)
             + instructor(tr("""
 **Solution.** `/etc/unbound/unbound.conf.d/lab.conf` sur `ns1` :
@@ -1063,9 +1285,13 @@ forward-zone:
     forward-addr: {gw_ip}
 ```
 
-puis `unbound-checkconf` et `systemctl restart unbound` (`ss -tulnp | grep :53` montre `unbound` en UDP et
-en TCP). Par défaut `unbound` n'écoute que sur `127.0.0.1` et refuse (`REFUSED`) toute adresse absente de
-`access-control`, ce qui couvre `net2`. Vérification :
+puis `systemctl restart unbound` et `unbound-checkconf` (`ss -tulnp | grep :53` montre `unbound` en UDP et
+en TCP). Dans cet ordre : sur un `ns1` neuf, `unbound-checkconf` échoue tant que le service n'a pas démarré
+une fois (`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`), car c'est ce
+démarrage qui crée le fichier ; et si un `systemctl start unbound` a échoué avant la configuration, il faut
+d'abord `systemctl reset-failed unbound` (ou attendre une dizaine de secondes). Par défaut `unbound` n'écoute
+que sur `127.0.0.1` et `::1` (sans IPv6, il ne démarre donc pas sans la ligne `interface:`) et refuse
+(`REFUSED`) toute adresse absente de `access-control`, ce qui couvre `net2`. Vérification :
 
 ```
 dig @{ns1_ip} host1.{LAB_ZONE}     # depuis m1 : NOERROR, {host1_ip}
@@ -1325,7 +1551,12 @@ L'évaluation interroge `ns2` depuis `h1` : `SOA` avec le drapeau `aa`, les troi
 _TRANSLATIONS = {
     'en': {
         """
-## 1. Introduction
+**Sommaire**
+""": """
+**Contents**
+""",
+        """
+## @@sec:intro@@ Introduction
 
 Le **DNS** (*Domain Name System*) est le service qui traduit les **noms de
 domaine** lisibles par un humain (par exemple `www.example.com`) en
@@ -1389,7 +1620,7 @@ client et son résolveur**, mais **ne sécurisent pas le contenu des
 enregistrements** eux-mêmes (c'est le rôle de DNSSEC).
 
 """: """
-## 1. Introduction
+## @@sec:intro@@ Introduction
 
 **DNS** (*Domain Name System*) is the service that translates human-readable
 **domain names** (e.g. `www.example.com`) into **IP addresses** usable by
@@ -1482,11 +1713,16 @@ section `server:` :
 domain-insecure: "{LAB_ZONE}"
 ```
 
-Démarrez le service avec `systemctl start unbound`. Vérifiez avec
+Démarrez le service avec `systemctl start unbound` une fois la configuration
+écrite : les machines du TP n'ont pas d'IPv6, et avec sa configuration par
+défaut `unbound` ne démarre pas (il veut écouter sur `::1`). Après plusieurs
+échecs, systemd refuse de le relancer pendant une dizaine de secondes
+(`systemctl reset-failed unbound` lève ce blocage ; voir la section
+@@ref:unbound@@ des Informations). Vérifiez avec
 `ss -tulnp | grep :53` qu'il écoute bien.
 
 Testez ensuite le serveur en effectuant des requêtes avec `dig` depuis `m1` (qui est dans `net1`, donc autorisé)  et
-depuis `m2` (qui doit donné un statut `REFUSED`).
+depuis `m2` (qui doit donner un statut `REFUSED`).
 """: """
 On machine **`ns1`** (IP `{ns1_ip}`), install and configure an
 `unbound` server that:
@@ -1518,7 +1754,12 @@ section:
 domain-insecure: "{LAB_ZONE}"
 ```
 
-Start the service with `systemctl start unbound`. Confirm it is listening
+Start the service with `systemctl start unbound` once the configuration is
+written: the machines of this lab have no IPv6, and with its default
+configuration `unbound` does not start (it wants to listen on `::1`). After
+several failures, systemd refuses to start it again for about ten seconds
+(`systemctl reset-failed unbound` lifts that block; see section
+@@ref:unbound@@ of the Informations tab). Confirm it is listening
 with `ss -tulnp | grep :53`.
 
 Then test the server with `dig` from `m1` (which is in `net1` and therefore
@@ -1624,7 +1865,7 @@ Use `dig` to query this server and answer the questions below:
 - value of the TXT record for domain `{LAB_ZONE}` (without quotes): @@{{txt:.+}}@@
 - name (PTR) associated with address `{_arg0}` (FQDN, without the trailing dot): @@{{ptr:[A-Za-z0-9._-]+}}@@
 """,
-        """## 2. Espace de noms hiérarchique
+        """## @@sec:namespace@@ Espace de noms hiérarchique
 
 Les noms DNS forment un arbre lu **de droite à gauche**, séparé par des
 points :
@@ -1683,7 +1924,7 @@ cyrillique ressemble à `paypal.com`) — les navigateurs affichent donc
 parfois la forme Punycode lorsque le mélange de scripts est jugé
 suspect.
 
-""": """## 2. Hierarchical namespace
+""": """## @@sec:namespace@@ Hierarchical namespace
 
 DNS names form a tree read **right to left**, separated by dots:
 
@@ -1740,7 +1981,7 @@ mail client, …) that converts back and forth. This opens the door to
 suspicious mix of scripts is detected.
 
 """,
-        """## 3. Résolution récursive et itérative
+        """## @@sec:resolution@@ Résolution récursive et itérative
 
 Deux modes de requête coexistent dans le DNS, et il est important de
 bien les distinguer.
@@ -1773,7 +2014,7 @@ Pour résoudre `www.example.com` depuis un cache vide :
    `example.com`.
 4. Il interroge le serveur de `example.com` → reçoit la **réponse
    finale** : `www.example.com` ↔ `93.184.216.34`.
-5. Il **met en cache** la réponse (selon le **TTL** — voir §5) et la
+5. Il **met en cache** la réponse (selon le **TTL** — voir section @@ref:delegation@@) et la
    renvoie au client (qui n'a vu, lui, qu'une seule requête et une
    seule réponse).
 
@@ -1801,7 +2042,7 @@ On distingue ainsi deux rôles de serveur :
   le compte d'un client en faisant les requêtes itératives à sa place,
   puis met en cache (ex. `unbound`).
 
-""": """## 3. Recursive and iterative resolution
+""": """## @@sec:resolution@@ Recursive and iterative resolution
 
 Two query modes coexist in DNS, and it's important to tell them apart.
 
@@ -1831,7 +2072,7 @@ To resolve `www.example.com` from an empty cache:
 3. It asks `.com` → receives a referral to the servers for `example.com`.
 4. It asks an `example.com` server → receives the **final answer**:
    `www.example.com` ↔ `93.184.216.34`.
-5. It **caches** the reply (according to its **TTL** — see §5) and returns
+5. It **caches** the reply (according to its **TTL** — see section @@ref:delegation@@) and returns
    it to the client (which has only seen one query and one reply).
 
 Root servers and TLDs are **iterative only**: they will never resolve a
@@ -1858,7 +2099,7 @@ Two server roles emerge from this:
   results (e.g. `unbound`).
 
 """,
-        """## 4. Délégation et TTL
+        """## @@sec:delegation@@ Délégation et TTL
 
 ### Délégation
 
@@ -1963,7 +2204,7 @@ celui-ci sert de TTL pour les **réponses négatives** (`NXDOMAIN`),
 c'est-à-dire combien de temps le résolveur a le droit de garder en
 cache le fait qu'un nom **n'existe pas**.
 
-""": """## 4. Delegation and TTL
+""": """## @@sec:delegation@@ Delegation and TTL
 
 ### Delegation
 
@@ -2055,7 +2296,7 @@ used as the TTL for **negative responses** (`NXDOMAIN`) — i.e. how long a
 resolver may cache the fact that a name **does not exist**.
 
 """,
-        """## 5. DNS inverse (résolution inverse)
+        """## @@sec:reverse@@ DNS inverse (résolution inverse)
 
 Jusqu'ici nous avons traduit un **nom** en **adresse IP** (résolution
 *directe*). L'opération opposée — retrouver le **nom** associé à une
@@ -2154,7 +2395,7 @@ le nom `ip6.arpa` correspondant :
 dig -x 2001:db8::1                         # résolution inverse IPv6 (PTR)
 ```
 
-""": """## 5. Reverse DNS (reverse resolution)
+""": """## @@sec:reverse@@ Reverse DNS (reverse resolution)
 
 So far we have been translating a **name** into an **IP address** (*forward*
 resolution). The opposite operation — finding the **name** associated with
@@ -2247,7 +2488,435 @@ dig -x 2001:db8::1                         # IPv6 reverse resolution (PTR)
 ```
 
 """,
-        """## 6. Le fichier de zone (bind9)
+        """## @@sec:unbound@@ Le résolveur cache `unbound`
+
+**Unbound** (NLnet Labs) est un serveur DNS **récursif** et **cache**
+(section @@ref:resolution@@) : il résout les noms pour le compte de ses
+clients, garde les réponses en cache le temps de leur TTL (section
+@@ref:delegation@@) et **valide DNSSEC** par défaut (section
+@@ref:dnssec@@). Il ne fait autorité sur aucune zone : pour publier une
+zone, on utilise un serveur autoritatif comme `bind9` (section
+@@ref:zonefile@@) ; unbound sait tout au plus servir quelques
+enregistrements locaux. Sous Debian : paquet `unbound`, service systemd
+`unbound`.
+
+### Les fichiers de configuration (Debian)
+
+- `/etc/unbound/unbound.conf` : le fichier principal ; sous Debian il ne
+  contient qu'une ligne utile,
+  `include-toplevel: "/etc/unbound/unbound.conf.d/*.conf"` ;
+- `/etc/unbound/unbound.conf.d/*.conf` : tous ces fichiers sont lus. Le
+  paquet y place `root-auto-trust-anchor-file.conf` (l'ancre de confiance
+  DNSSEC de la racine, `/var/lib/unbound/root.key`) et
+  `remote-control.conf` (qui active `unbound-control`, voir plus bas).
+  On écrit **sa** configuration dans un fichier à soi (par exemple
+  `lab.conf`), sans toucher aux fichiers du paquet.
+
+Le fichier `/var/lib/unbound/root.key` n'est créé que lorsque le service
+démarre (même si ce démarrage échoue) : sur une machine où unbound n'a
+jamais été lancé, `unbound-checkconf` s'arrête sur
+`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`,
+sans que votre configuration soit en cause.
+
+### Syntaxe
+
+La configuration est découpée en **clauses** — `server:`,
+`forward-zone:`, `stub-zone:`, `remote-control:` — suivies de lignes
+`option: valeur` qui appartiennent à la dernière clause ouverte.
+L'indentation n'est qu'une convention ; `#` commence un commentaire ;
+beaucoup d'options se répètent (plusieurs `interface:`,
+`access-control:`, `forward-addr:`…) et une clause `server:` peut figurer
+dans plusieurs fichiers.
+
+### Les options principales de `server:`
+
+| option (exemple)                    | rôle                                                       | par défaut                              |
+|-------------------------------------|------------------------------------------------------------|-----------------------------------------|
+| `interface: 0.0.0.0`                | adresse d'écoute, une ligne par adresse (`0.0.0.0` : toutes les adresses IPv4) | `127.0.0.1` et `::1` seulement |
+| `port: 53`                          | port d'écoute, en UDP et en TCP                            | `53`                                    |
+| `access-control: 192.0.2.0/24 allow`| qui a le droit d'interroger le serveur                     | `127.0.0.0/8` et `::1` seulement        |
+| `domain-insecure: "example.lan"`    | pas de validation DNSSEC pour ce nom et ses sous-domaines  | —                                       |
+| `do-ip6: no`                        | ne pas utiliser IPv6 (ni pour écouter, ni pour interroger) | `yes`                                   |
+| `cache-max-ttl: 86400`              | TTL maximal d'une réponse gardée en cache (`cache-min-ttl` : minimal) | `86400` (`0`)                |
+| `verbosity: 1`                      | niveau de détail du journal (0 à 5)                        | `1`                                     |
+| `log-queries: yes`                  | une ligne par requête reçue dans le journal (`info: 192.0.2.20 www.example.com. A IN`) | `no` |
+
+⚠️ Les machines du TP n'ont pas d'IPv6 : avec la configuration par défaut,
+unbound ne peut pas écouter sur `::1` et **ne démarre pas**
+(`can't bind socket: Cannot assign requested address for ::1 port 53`,
+puis `fatal error: could not open ports`). Une ligne `interface:` (ou
+`do-ip6: no`) règle le problème.
+
+Les actions d'`access-control` :
+
+- `allow` : répond aux requêtes **récursives** ; une requête sans le bit
+  `RD` (`dig +norecurse`) reçoit `REFUSED` ;
+- `allow_snoop` : accepte aussi les requêtes non récursives (on peut alors
+  lire le contenu du cache) ;
+- `refuse` : répond `REFUSED` — c'est le sort de toute adresse non
+  listée ;
+- `deny` : ne répond rien du tout (le client attend, puis `timed out`).
+
+Le réseau le plus précis l'emporte, et la machine elle-même
+(`127.0.0.0/8`) reste autorisée même si on ne la cite pas.
+
+### Résoudre soi-même ou transmettre : `forward-zone`, `stub-zone`
+
+Sans autre indication, unbound résout **lui-même** chaque nom en partant
+des serveurs racine, dont il connaît les adresses (requêtes itératives,
+section @@ref:resolution@@). Deux clauses changent cela pour une partie
+de l'arbre.
+
+Avec **`forward-zone`**, les requêtes pour les noms sous `name` sont
+**transmises** à un autre **résolveur** (celui du FAI, de l'entreprise…),
+avec le bit `RD` : ce résolveur fait tout le travail et renvoie la réponse
+finale, qu'unbound garde en cache. `name: "."` couvre tout l'arbre :
+
+```
+forward-zone:
+    name: "."                    # tous les noms
+    forward-addr: 192.0.2.53     # un ou plusieurs résolveurs amont
+```
+
+Avec **`stub-zone`**, unbound interroge directement les **serveurs
+autoritatifs** d'une zone que la racine ne lui ferait pas trouver (une
+zone interne), comme si une délégation les lui avait indiqués :
+
+```
+stub-zone:
+    name: "example.lan"
+    stub-addr: 192.0.2.10        # serveur autoritatif de example.lan
+```
+
+La zone la plus précise l'emporte : avec les deux clauses ci-dessus, les
+noms sous `example.lan` vont à `192.0.2.10`, tous les autres à
+`192.0.2.53`. Une zone interne n'existe pas dans la racine publique : la
+validation DNSSEC échoue (`SERVFAIL`) tant qu'on ne la déclare pas avec
+`domain-insecure` (section @@ref:dnssec@@).
+
+### Données locales : `local-zone`, `local-data`
+
+unbound peut répondre lui-même pour quelques noms, sans serveur
+autoritatif — c'est ainsi que `gw` sert la zone de la partie 1 :
+
+```
+server:
+    local-zone: "example.lan." static
+    local-data: "www.example.lan.  IN A 192.0.2.10"
+    local-data: "mail.example.lan. IN A 192.0.2.25"
+    local-data: "example.lan.      IN MX 10 mail.example.lan."
+    local-data: 'example.lan.      IN TXT "v=spf1 -all"'
+    local-data-ptr: "192.0.2.10 www.example.lan."
+```
+
+- `static` : un nom de la zone sans `local-data` reçoit `NXDOMAIN` ;
+  `transparent` : il est résolu normalement ;
+- ces réponses portent le flag `aa` ; leur TTL est de 3600 s, sauf s'il
+  est écrit dans la ligne (`"www.example.lan. 300 IN A 192.0.2.10"`) ;
+- `local-data-ptr` crée le `PTR` de la résolution inverse (section
+  @@ref:reverse@@).
+
+unbound a aussi une centaine de zones locales à lui, auxquelles il répond
+`NXDOMAIN` sans rien demander à personne : `test.`, `invalid.`,
+`onion.`, `home.arpa.`, et les zones inverses des réseaux privés
+(RFC 1918 : `10.in-addr.arpa.`, `168.192.in-addr.arpa.`…) et des réseaux
+de documentation ; `localhost` y donne `127.0.0.1`.
+`unbound-control list_local_zones` les liste toutes. Un `dig -x` d'une
+adresse privée, comme celles de ce TP, reçoit donc `NXDOMAIN` d'unbound
+lui-même ; pour qu'il transmette quand même une de ces zones, on la
+déclare `nodefault` (`local-zone: "10.in-addr.arpa." nodefault`).
+
+### Un exemple complet
+
+`/etc/unbound/unbound.conf.d/lab.conf` d'un résolveur qui sert le réseau
+`192.0.2.0/24` et transmet toutes les requêtes au résolveur
+`198.51.100.53` ; la zone interne `example.lan` n'est pas validée :
+
+```
+server:
+    interface: 0.0.0.0                   # toutes les adresses IPv4 de la machine
+    access-control: 192.0.2.0/24 allow   # le réseau local (127.0.0.0/8 l'est déjà)
+    domain-insecure: "example.lan"       # zone interne : pas de validation DNSSEC
+
+forward-zone:
+    name: "."
+    forward-addr: 198.51.100.53
+```
+
+### Démarrer, vérifier, dépanner
+
+```
+unbound-checkconf                  # « no errors in /etc/unbound/unbound.conf »
+systemctl restart unbound          # (re)démarre avec la nouvelle configuration
+systemctl enable unbound           # démarrage automatique au boot
+systemctl status unbound           # état et dernières lignes du journal
+journalctl -u unbound              # tout le journal du service
+ss -tulnp | grep :53               # écoute-t-il, en UDP et en TCP, et sur quelles adresses ?
+dig @127.0.0.1 www.example.com     # une requête depuis la machine elle-même
+```
+
+`unbound-checkconf` donne le fichier et la ligne de chaque erreur :
+
+```
+/etc/unbound/unbound.conf.d/lab.conf:3: error: unknown keyword 'acces-control'
+```
+
+Avec une erreur, `systemctl restart unbound` échoue et le serveur ne
+répond plus. systemd relance alors le service tout seul ; après cinq
+échecs en dix secondes, il refuse de le démarrer
+(`Start request repeated too quickly`), même une fois la configuration
+corrigée : attendez une dizaine de secondes, ou tapez
+`systemctl reset-failed unbound`, puis `systemctl restart unbound`.
+
+Côté client, `dig` dit où chercher :
+
+- `communications error … connection refused` : rien n'écoute sur cette
+  adresse (unbound arrêté, ou il n'écoute que sur `127.0.0.1`) ;
+- `timed out` : la requête n'a pas eu de réponse (`deny`, machine
+  injoignable) ;
+- `status: REFUSED` : unbound a reçu la requête mais `access-control` ne
+  l'autorise pas ;
+- `status: SERVFAIL` : la résolution a échoué (serveur amont injoignable,
+  validation DNSSEC en échec…).
+
+### `unbound-control` et le cache
+
+`unbound-control` pilote le serveur en marche, par la socket
+`/run/unbound.ctl` que déclare `remote-control.conf` :
+
+```
+unbound-control status                   # version, durée de fonctionnement…
+unbound-control reload                   # relit la configuration (et vide le cache)
+unbound-control list_forwards            # les forward-zone en place
+unbound-control list_stubs               # les stub-zone (et la racine)
+unbound-control list_local_zones         # les zones locales
+unbound-control lookup www.example.com   # les serveurs qu'il interrogerait pour ce nom
+unbound-control dump_cache               # le contenu du cache
+unbound-control flush www.example.com    # oublie ce nom
+unbound-control flush_zone example.com   # oublie toute une zone
+```
+
+Le cache s'observe avec `dig` : la même requête, répétée quelques secondes
+plus tard, renvoie un TTL diminué du temps écoulé (`3600`, puis `3594`) ;
+la réponse vient du cache, sans nouvelle question au serveur amont. Ces
+réponses portent les flags `rd ra` mais pas `aa` : elles viennent d'un
+cache, pas d'un serveur qui fait autorité (seules les données locales
+d'unbound portent `aa`).
+
+""": """## @@sec:unbound@@ The `unbound` caching resolver
+
+**Unbound** (NLnet Labs) is a **recursive**, **caching** DNS server
+(section @@ref:resolution@@): it resolves names on behalf of its clients,
+keeps the answers in its cache for as long as their TTL allows (section
+@@ref:delegation@@) and **validates DNSSEC** by default (section
+@@ref:dnssec@@). It is authoritative for no zone: to publish a zone, you
+use an authoritative server such as `bind9` (section @@ref:zonefile@@);
+at most, unbound can serve a few local records. On Debian: package
+`unbound`, systemd service `unbound`.
+
+### Configuration files (Debian)
+
+- `/etc/unbound/unbound.conf`: the main file; on Debian its only useful
+  line is
+  `include-toplevel: "/etc/unbound/unbound.conf.d/*.conf"`;
+- `/etc/unbound/unbound.conf.d/*.conf`: every one of these files is read.
+  The package puts `root-auto-trust-anchor-file.conf` there (the DNSSEC
+  trust anchor of the root, `/var/lib/unbound/root.key`) and
+  `remote-control.conf` (which enables `unbound-control`, see below).
+  You write **your** configuration in a file of your own (for example
+  `lab.conf`), without touching the package's files.
+
+The file `/var/lib/unbound/root.key` is only created when the service
+starts (even if that start fails): on a machine where unbound has never
+been started, `unbound-checkconf` stops on
+`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`,
+through no fault of your configuration.
+
+### Syntax
+
+The configuration is split into **clauses** — `server:`,
+`forward-zone:`, `stub-zone:`, `remote-control:` — followed by
+`option: value` lines that belong to the last clause opened. Indentation
+is only a convention; `#` starts a comment; many options can be repeated
+(several `interface:`, `access-control:`, `forward-addr:`…) and a
+`server:` clause may appear in several files.
+
+### The main options of `server:`
+
+| option (example)                    | purpose                                                    | default                                 |
+|-------------------------------------|------------------------------------------------------------|-----------------------------------------|
+| `interface: 0.0.0.0`                | address to listen on, one line per address (`0.0.0.0`: every IPv4 address) | `127.0.0.1` and `::1` only |
+| `port: 53`                          | port to listen on, over UDP and TCP                        | `53`                                    |
+| `access-control: 192.0.2.0/24 allow`| who may query the server                                   | `127.0.0.0/8` and `::1` only            |
+| `domain-insecure: "example.lan"`    | no DNSSEC validation for this name and its subdomains      | —                                       |
+| `do-ip6: no`                        | do not use IPv6 (neither to listen nor to send queries)    | `yes`                                   |
+| `cache-max-ttl: 86400`              | highest TTL of an answer kept in the cache (`cache-min-ttl`: lowest) | `86400` (`0`)                 |
+| `verbosity: 1`                      | level of detail of the log (0 to 5)                        | `1`                                     |
+| `log-queries: yes`                  | one line per query received in the log (`info: 192.0.2.20 www.example.com. A IN`) | `no` |
+
+⚠️ The machines of this lab have no IPv6: with the default configuration,
+unbound cannot listen on `::1` and **does not start**
+(`can't bind socket: Cannot assign requested address for ::1 port 53`,
+then `fatal error: could not open ports`). An `interface:` line (or
+`do-ip6: no`) solves the problem.
+
+The actions of `access-control`:
+
+- `allow`: answers **recursive** queries; a query without the `RD` bit
+  (`dig +norecurse`) gets `REFUSED`;
+- `allow_snoop`: also accepts non-recursive queries (which then lets one
+  read the contents of the cache);
+- `refuse`: answers `REFUSED` — what every address not listed gets;
+- `deny`: answers nothing at all (the client waits, then `timed out`).
+
+The most specific network wins, and the machine itself (`127.0.0.0/8`)
+stays allowed even when it is not listed.
+
+### Resolving or forwarding: `forward-zone`, `stub-zone`
+
+Unless told otherwise, unbound resolves every name **itself**, starting
+from the root servers, whose addresses it knows (iterative queries,
+section @@ref:resolution@@). Two clauses change that for a part of the
+tree.
+
+With **`forward-zone`**, the queries for the names under `name` are
+**forwarded** to another **resolver** (the ISP's, the company's…), with
+the `RD` bit: that resolver does all the work and returns the final
+answer, which unbound keeps in its cache. `name: "."` covers the whole
+tree:
+
+```
+forward-zone:
+    name: "."                    # every name
+    forward-addr: 192.0.2.53     # one or more upstream resolvers
+```
+
+With **`stub-zone`**, unbound queries the **authoritative servers** of a
+zone directly, a zone the root would not lead it to (an internal zone),
+as if a delegation had pointed it to them:
+
+```
+stub-zone:
+    name: "example.lan"
+    stub-addr: 192.0.2.10        # authoritative server of example.lan
+```
+
+The most specific zone wins: with both clauses above, the names under
+`example.lan` go to `192.0.2.10`, every other name to `192.0.2.53`. An
+internal zone does not exist in the public root: DNSSEC validation fails
+(`SERVFAIL`) until the zone is declared with `domain-insecure` (section
+@@ref:dnssec@@).
+
+### Local data: `local-zone`, `local-data`
+
+unbound can answer for a few names itself, without an authoritative
+server — this is how `gw` serves the zone of part 1:
+
+```
+server:
+    local-zone: "example.lan." static
+    local-data: "www.example.lan.  IN A 192.0.2.10"
+    local-data: "mail.example.lan. IN A 192.0.2.25"
+    local-data: "example.lan.      IN MX 10 mail.example.lan."
+    local-data: 'example.lan.      IN TXT "v=spf1 -all"'
+    local-data-ptr: "192.0.2.10 www.example.lan."
+```
+
+- `static`: a name of the zone without `local-data` gets `NXDOMAIN`;
+  `transparent`: it is resolved as usual;
+- these answers carry the `aa` flag; their TTL is 3600 s, unless the
+  line gives one (`"www.example.lan. 300 IN A 192.0.2.10"`);
+- `local-data-ptr` creates the `PTR` record of reverse resolution
+  (section @@ref:reverse@@).
+
+unbound also has about a hundred local zones of its own, for which it
+answers `NXDOMAIN` without asking anybody: `test.`, `invalid.`, `onion.`,
+`home.arpa.`, and the reverse zones of the private networks (RFC 1918:
+`10.in-addr.arpa.`, `168.192.in-addr.arpa.`…) and of the documentation
+networks; `localhost` gives `127.0.0.1` there.
+`unbound-control list_local_zones` lists them all. A `dig -x` of a
+private address, such as those of this lab, therefore gets `NXDOMAIN`
+from unbound itself; to have one of these zones forwarded anyway, declare
+it `nodefault` (`local-zone: "10.in-addr.arpa." nodefault`).
+
+### A complete example
+
+`/etc/unbound/unbound.conf.d/lab.conf` of a resolver that serves the
+network `192.0.2.0/24` and forwards every query to the resolver
+`198.51.100.53`; the internal zone `example.lan` is not validated:
+
+```
+server:
+    interface: 0.0.0.0                   # every IPv4 address of the machine
+    access-control: 192.0.2.0/24 allow   # the local network (127.0.0.0/8 already is)
+    domain-insecure: "example.lan"       # internal zone: no DNSSEC validation
+
+forward-zone:
+    name: "."
+    forward-addr: 198.51.100.53
+```
+
+### Starting, checking, troubleshooting
+
+```
+unbound-checkconf                  # "no errors in /etc/unbound/unbound.conf"
+systemctl restart unbound          # (re)starts with the new configuration
+systemctl enable unbound           # start at boot
+systemctl status unbound           # state and last lines of the log
+journalctl -u unbound              # the whole log of the service
+ss -tulnp | grep :53               # is it listening, over UDP and TCP, and on which addresses?
+dig @127.0.0.1 www.example.com     # a query from the machine itself
+```
+
+`unbound-checkconf` gives the file and the line of each error:
+
+```
+/etc/unbound/unbound.conf.d/lab.conf:3: error: unknown keyword 'acces-control'
+```
+
+With an error, `systemctl restart unbound` fails and the server no longer
+answers. systemd then restarts the service by itself; after five
+failures within ten seconds, it refuses to start it
+(`Start request repeated too quickly`), even once the configuration is
+fixed: wait about ten seconds, or type
+`systemctl reset-failed unbound`, then `systemctl restart unbound`.
+
+On the client side, `dig` tells where to look:
+
+- `communications error … connection refused`: nothing listens on that
+  address (unbound stopped, or listening on `127.0.0.1` only);
+- `timed out`: the query got no answer (`deny`, machine unreachable);
+- `status: REFUSED`: unbound received the query but `access-control`
+  does not allow it;
+- `status: SERVFAIL`: resolution failed (upstream server unreachable,
+  DNSSEC validation failed…).
+
+### `unbound-control` and the cache
+
+`unbound-control` drives the running server, through the socket
+`/run/unbound.ctl` that `remote-control.conf` declares:
+
+```
+unbound-control status                   # version, uptime…
+unbound-control reload                   # reads the configuration again (and empties the cache)
+unbound-control list_forwards            # the forward-zones in place
+unbound-control list_stubs               # the stub-zones (and the root)
+unbound-control list_local_zones         # the local zones
+unbound-control lookup www.example.com   # the servers it would query for this name
+unbound-control dump_cache               # the contents of the cache
+unbound-control flush www.example.com    # forgets this name
+unbound-control flush_zone example.com   # forgets a whole zone
+```
+
+The cache can be watched with `dig`: the same query, repeated a few
+seconds later, returns a TTL lowered by the time elapsed (`3600`, then
+`3594`); the answer comes from the cache, without a new question to the
+upstream server. These answers carry the `rd ra` flags but not `aa`:
+they come from a cache, not from a server that is authoritative (only
+unbound's local data carry `aa`).
+
+""",
+        """## @@sec:zonefile@@ Le fichier de zone (bind9)
 
 Exemple minimal pour la zone `example.lan` :
 
@@ -2270,7 +2939,7 @@ www  IN  A    192.0.2.10
 **incrémenté** à chaque modification, sinon les secondaires ne
 rafraîchissent pas la zone.
 
-""": """## 6. The zone file (bind9)
+""": """## @@sec:zonefile@@ The zone file (bind9)
 
 A minimal example for the zone `example.lan`:
 
@@ -2294,7 +2963,7 @@ www  IN  A    192.0.2.10
 refresh the zone.
 
 """,
-        """## 7. Le client `dig`
+        """## @@sec:dig@@ Le client `dig`
 
 `dig` (*Domain Information Groper*) interroge un serveur DNS et affiche
 la réponse en détail. Syntaxe :
@@ -2323,7 +2992,7 @@ Lecture d'une sortie `dig` :
 - `flags: qr aa rd ra` → `aa` signifie *authoritative answer*.
 - Section `ANSWER` : la réponse à la question posée.
 
-""": """## 7. The `dig` client
+""": """## @@sec:dig@@ The `dig` client
 
 `dig` (*Domain Information Groper*) queries a DNS server and prints the
 reply in detail. Syntax:
@@ -2353,7 +3022,7 @@ Reading `dig` output:
 - The `ANSWER` section contains the reply to the query.
 
 """,
-        """## 8. DNSSEC, en deux mots
+        """## @@sec:dnssec@@ DNSSEC, en deux mots
 
 **DNSSEC** (*DNS Security Extensions*, RFC 4033–4035) ajoute au DNS une
 **signature cryptographique** des réponses. Chaque zone signe ses
@@ -2365,7 +3034,7 @@ formant une **chaîne de confiance** qui remonte jusqu'à la racine `.`
 DNSSEC garantit l'**authenticité** et l'**intégrité** des réponses
 (« cette réponse vient bien du serveur autoritatif et n'a pas été
 modifiée en chemin »). Il **ne chiffre rien** : pour la
-confidentialité, voir DoT/DoH/DoQ (§1).
+confidentialité, voir DoT/DoH/DoQ (section @@ref:intro@@).
 
 Un résolveur validant (comme `unbound` par défaut) **refuse**
 (`SERVFAIL`) toute réponse pour une zone publique dont la signature est
@@ -2388,7 +3057,7 @@ Nouveaux types d'enregistrements introduits par DNSSEC :
 - **`NSEC`** / **`NSEC3`** : preuve **signée** de non-existence d'un
   nom (sinon un attaquant pourrait forger un `NXDOMAIN`).
 
-""": """## 8. DNSSEC in a nutshell
+""": """## @@sec:dnssec@@ DNSSEC in a nutshell
 
 **DNSSEC** (*DNS Security Extensions*, RFC 4033–4035) adds a
 **cryptographic signature** to DNS responses. Each zone signs its records
@@ -2400,7 +3069,7 @@ resolver).
 DNSSEC guarantees the **authenticity** and **integrity** of responses
 ("this reply really comes from the authoritative server and was not
 modified in transit"). It **does not encrypt anything**: for
-confidentiality, see DoT/DoH/DoQ (§1).
+confidentiality, see DoT/DoH/DoQ (section @@ref:intro@@).
 
 A validating resolver (such as `unbound` by default) **refuses**
 (`SERVFAIL`) any response for a public zone whose signature is invalid or
@@ -2523,9 +3192,13 @@ forward-zone:
     forward-addr: {gw_ip}
 ```
 
-puis `unbound-checkconf` et `systemctl restart unbound` (`ss -tulnp | grep :53` montre `unbound` en UDP et
-en TCP). Par défaut `unbound` n'écoute que sur `127.0.0.1` et refuse (`REFUSED`) toute adresse absente de
-`access-control`, ce qui couvre `net2`. Vérification :
+puis `systemctl restart unbound` et `unbound-checkconf` (`ss -tulnp | grep :53` montre `unbound` en UDP et
+en TCP). Dans cet ordre : sur un `ns1` neuf, `unbound-checkconf` échoue tant que le service n'a pas démarré
+une fois (`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`), car c'est ce
+démarrage qui crée le fichier ; et si un `systemctl start unbound` a échoué avant la configuration, il faut
+d'abord `systemctl reset-failed unbound` (ou attendre une dizaine de secondes). Par défaut `unbound` n'écoute
+que sur `127.0.0.1` et `::1` (sans IPv6, il ne démarre donc pas sans la ligne `interface:`) et refuse
+(`REFUSED`) toute adresse absente de `access-control`, ce qui couvre `net2`. Vérification :
 
 ```
 dig @{ns1_ip} host1.{LAB_ZONE}     # depuis m1 : NOERROR, {host1_ip}
@@ -2550,9 +3223,13 @@ forward-zone:
     forward-addr: {gw_ip}
 ```
 
-then `unbound-checkconf` and `systemctl restart unbound` (`ss -tulnp | grep :53` shows `unbound` on UDP
-and TCP). By default `unbound` listens on `127.0.0.1` only and refuses (`REFUSED`) every address missing
-from `access-control`, which covers `net2`. Check:
+then `systemctl restart unbound` and `unbound-checkconf` (`ss -tulnp | grep :53` shows `unbound` on UDP
+and TCP). In that order: on a fresh `ns1`, `unbound-checkconf` fails until the service has started once
+(`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`), since that start
+creates the file; and if a `systemctl start unbound` failed before the configuration, run
+`systemctl reset-failed unbound` first (or wait about ten seconds). By default `unbound` listens on
+`127.0.0.1` and `::1` only (without IPv6 it therefore does not start without the `interface:` line) and
+refuses (`REFUSED`) every address missing from `access-control`, which covers `net2`. Check:
 
 ```
 dig @{ns1_ip} host1.{LAB_ZONE}     # from m1: NOERROR, {host1_ip}
@@ -2656,7 +3333,12 @@ The evaluation queries `ns2` from `h1`: `SOA` with the `aa` flag, the three `A`,
     },
     'de': {
         """
-## 1. Introduction
+**Sommaire**
+""": """
+**Inhalt**
+""",
+        """
+## @@sec:intro@@ Introduction
 
 Le **DNS** (*Domain Name System*) est le service qui traduit les **noms de
 domaine** lisibles par un humain (par exemple `www.example.com`) en
@@ -2720,7 +3402,7 @@ client et son résolveur**, mais **ne sécurisent pas le contenu des
 enregistrements** eux-mêmes (c'est le rôle de DNSSEC).
 
 """: """
-## 1. Einführung
+## @@sec:intro@@ Einführung
 
 Das **DNS** (*Domain Name System*) ist der Dienst, der für Menschen lesbare
 **Domainnamen** (zum Beispiel `www.example.com`) in von Maschinen
@@ -2817,11 +3499,16 @@ section `server:` :
 domain-insecure: "{LAB_ZONE}"
 ```
 
-Démarrez le service avec `systemctl start unbound`. Vérifiez avec
+Démarrez le service avec `systemctl start unbound` une fois la configuration
+écrite : les machines du TP n'ont pas d'IPv6, et avec sa configuration par
+défaut `unbound` ne démarre pas (il veut écouter sur `::1`). Après plusieurs
+échecs, systemd refuse de le relancer pendant une dizaine de secondes
+(`systemctl reset-failed unbound` lève ce blocage ; voir la section
+@@ref:unbound@@ des Informations). Vérifiez avec
 `ss -tulnp | grep :53` qu'il écoute bien.
 
 Testez ensuite le serveur en effectuant des requêtes avec `dig` depuis `m1` (qui est dans `net1`, donc autorisé)  et
-depuis `m2` (qui doit donné un statut `REFUSED`).
+depuis `m2` (qui doit donner un statut `REFUSED`).
 """: """
 Installieren und konfigurieren Sie auf der Maschine **`ns1`** (IP `{ns1_ip}`)
 einen `unbound`-Server, der:
@@ -2856,8 +3543,13 @@ Sie die DNSSEC-Validierung für diese Zone, indem Sie im Abschnitt
 domain-insecure: "{LAB_ZONE}"
 ```
 
-Starten Sie den Dienst mit `systemctl start unbound`. Prüfen Sie mit
-`ss -tulnp | grep :53`, dass er tatsächlich lauscht.
+Starten Sie den Dienst mit `systemctl start unbound`, sobald die
+Konfiguration geschrieben ist: Die Maschinen dieses Praktikums haben kein
+IPv6, und mit seiner Standardkonfiguration startet `unbound` nicht (er will
+auf `::1` lauschen). Nach mehreren Fehlschlägen verweigert systemd etwa zehn
+Sekunden lang einen neuen Start (`systemctl reset-failed unbound` hebt diese
+Sperre auf; siehe Abschnitt @@ref:unbound@@ im Reiter Informationen). Prüfen
+Sie mit `ss -tulnp | grep :53`, dass er tatsächlich lauscht.
 
 Testen Sie den Server anschließend mit `dig`-Anfragen von `m1` aus (das in
 `net1` liegt und daher zugelassen ist) und von `m2` aus (das einen Status
@@ -2963,7 +3655,7 @@ Fragen Sie diesen Server mit `dig` ab und beantworten Sie die folgenden Fragen:
 - Wert des TXT-Eintrags der Domain `{LAB_ZONE}` (ohne Anführungszeichen): @@{{txt:.+}}@@
 - Name (PTR) zur Adresse `{_arg0}` (FQDN, ohne abschließenden Punkt): @@{{ptr:[A-Za-z0-9._-]+}}@@
 """,
-        """## 2. Espace de noms hiérarchique
+        """## @@sec:namespace@@ Espace de noms hiérarchique
 
 Les noms DNS forment un arbre lu **de droite à gauche**, séparé par des
 points :
@@ -3022,7 +3714,7 @@ cyrillique ressemble à `paypal.com`) — les navigateurs affichent donc
 parfois la forme Punycode lorsque le mélange de scripts est jugé
 suspect.
 
-""": """## 2. Hierarchischer Namensraum
+""": """## @@sec:namespace@@ Hierarchischer Namensraum
 
 DNS-Namen bilden einen Baum, der **von rechts nach links** gelesen wird,
 getrennt durch Punkte:
@@ -3082,7 +3774,7 @@ wie `paypal.com`) — Browser zeigen daher manchmal die Punycode-Form an,
 wenn die Mischung von Schriftsystemen als verdächtig eingestuft wird.
 
 """,
-        """## 3. Résolution récursive et itérative
+        """## @@sec:resolution@@ Résolution récursive et itérative
 
 Deux modes de requête coexistent dans le DNS, et il est important de
 bien les distinguer.
@@ -3115,7 +3807,7 @@ Pour résoudre `www.example.com` depuis un cache vide :
    `example.com`.
 4. Il interroge le serveur de `example.com` → reçoit la **réponse
    finale** : `www.example.com` ↔ `93.184.216.34`.
-5. Il **met en cache** la réponse (selon le **TTL** — voir §5) et la
+5. Il **met en cache** la réponse (selon le **TTL** — voir section @@ref:delegation@@) et la
    renvoie au client (qui n'a vu, lui, qu'une seule requête et une
    seule réponse).
 
@@ -3143,7 +3835,7 @@ On distingue ainsi deux rôles de serveur :
   le compte d'un client en faisant les requêtes itératives à sa place,
   puis met en cache (ex. `unbound`).
 
-""": """## 3. Rekursive und iterative Auflösung
+""": """## @@sec:resolution@@ Rekursive und iterative Auflösung
 
 Im DNS existieren zwei Anfragemodi nebeneinander, und es ist wichtig, sie
 klar zu unterscheiden.
@@ -3176,7 +3868,7 @@ Um `www.example.com` mit leerem Cache aufzulösen:
    `example.com`.
 4. Er fragt den Server von `example.com` → erhält die **endgültige
    Antwort**: `www.example.com` ↔ `93.184.216.34`.
-5. Er legt die Antwort **im Cache** ab (gemäß dem **TTL** — siehe §5) und
+5. Er legt die Antwort **im Cache** ab (gemäß dem **TTL** — siehe Abschnitt @@ref:delegation@@) und
    gibt sie an den Client zurück (der seinerseits nur eine einzige Anfrage
    und eine einzige Antwort gesehen hat).
 
@@ -3205,7 +3897,7 @@ So unterscheidet man zwei Server-Rollen:
   stellt, und legt die Ergebnisse dann im Cache ab (z. B. `unbound`).
 
 """,
-        """## 4. Délégation et TTL
+        """## @@sec:delegation@@ Délégation et TTL
 
 ### Délégation
 
@@ -3310,7 +4002,7 @@ celui-ci sert de TTL pour les **réponses négatives** (`NXDOMAIN`),
 c'est-à-dire combien de temps le résolveur a le droit de garder en
 cache le fait qu'un nom **n'existe pas**.
 
-""": """## 4. Delegation und TTL
+""": """## @@sec:delegation@@ Delegation und TTL
 
 ### Delegation
 
@@ -3413,7 +4105,7 @@ lange der Resolver die Tatsache im Cache behalten darf, dass ein Name
 **nicht existiert**.
 
 """,
-        """## 5. DNS inverse (résolution inverse)
+        """## @@sec:reverse@@ DNS inverse (résolution inverse)
 
 Jusqu'ici nous avons traduit un **nom** en **adresse IP** (résolution
 *directe*). L'opération opposée — retrouver le **nom** associé à une
@@ -3512,7 +4204,7 @@ le nom `ip6.arpa` correspondant :
 dig -x 2001:db8::1                         # résolution inverse IPv6 (PTR)
 ```
 
-""": """## 5. Reverse-DNS (Rückwärtsauflösung)
+""": """## @@sec:reverse@@ Reverse-DNS (Rückwärtsauflösung)
 
 Bisher haben wir einen **Namen** in eine **IP-Adresse** übersetzt
 (*Vorwärtsauflösung*). Die umgekehrte Operation — den zu einer
@@ -3611,7 +4303,443 @@ dig -x 2001:db8::1                         # IPv6-Rückwärtsauflösung (PTR)
 ```
 
 """,
-        """## 6. Le fichier de zone (bind9)
+        """## @@sec:unbound@@ Le résolveur cache `unbound`
+
+**Unbound** (NLnet Labs) est un serveur DNS **récursif** et **cache**
+(section @@ref:resolution@@) : il résout les noms pour le compte de ses
+clients, garde les réponses en cache le temps de leur TTL (section
+@@ref:delegation@@) et **valide DNSSEC** par défaut (section
+@@ref:dnssec@@). Il ne fait autorité sur aucune zone : pour publier une
+zone, on utilise un serveur autoritatif comme `bind9` (section
+@@ref:zonefile@@) ; unbound sait tout au plus servir quelques
+enregistrements locaux. Sous Debian : paquet `unbound`, service systemd
+`unbound`.
+
+### Les fichiers de configuration (Debian)
+
+- `/etc/unbound/unbound.conf` : le fichier principal ; sous Debian il ne
+  contient qu'une ligne utile,
+  `include-toplevel: "/etc/unbound/unbound.conf.d/*.conf"` ;
+- `/etc/unbound/unbound.conf.d/*.conf` : tous ces fichiers sont lus. Le
+  paquet y place `root-auto-trust-anchor-file.conf` (l'ancre de confiance
+  DNSSEC de la racine, `/var/lib/unbound/root.key`) et
+  `remote-control.conf` (qui active `unbound-control`, voir plus bas).
+  On écrit **sa** configuration dans un fichier à soi (par exemple
+  `lab.conf`), sans toucher aux fichiers du paquet.
+
+Le fichier `/var/lib/unbound/root.key` n'est créé que lorsque le service
+démarre (même si ce démarrage échoue) : sur une machine où unbound n'a
+jamais été lancé, `unbound-checkconf` s'arrête sur
+`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`,
+sans que votre configuration soit en cause.
+
+### Syntaxe
+
+La configuration est découpée en **clauses** — `server:`,
+`forward-zone:`, `stub-zone:`, `remote-control:` — suivies de lignes
+`option: valeur` qui appartiennent à la dernière clause ouverte.
+L'indentation n'est qu'une convention ; `#` commence un commentaire ;
+beaucoup d'options se répètent (plusieurs `interface:`,
+`access-control:`, `forward-addr:`…) et une clause `server:` peut figurer
+dans plusieurs fichiers.
+
+### Les options principales de `server:`
+
+| option (exemple)                    | rôle                                                       | par défaut                              |
+|-------------------------------------|------------------------------------------------------------|-----------------------------------------|
+| `interface: 0.0.0.0`                | adresse d'écoute, une ligne par adresse (`0.0.0.0` : toutes les adresses IPv4) | `127.0.0.1` et `::1` seulement |
+| `port: 53`                          | port d'écoute, en UDP et en TCP                            | `53`                                    |
+| `access-control: 192.0.2.0/24 allow`| qui a le droit d'interroger le serveur                     | `127.0.0.0/8` et `::1` seulement        |
+| `domain-insecure: "example.lan"`    | pas de validation DNSSEC pour ce nom et ses sous-domaines  | —                                       |
+| `do-ip6: no`                        | ne pas utiliser IPv6 (ni pour écouter, ni pour interroger) | `yes`                                   |
+| `cache-max-ttl: 86400`              | TTL maximal d'une réponse gardée en cache (`cache-min-ttl` : minimal) | `86400` (`0`)                |
+| `verbosity: 1`                      | niveau de détail du journal (0 à 5)                        | `1`                                     |
+| `log-queries: yes`                  | une ligne par requête reçue dans le journal (`info: 192.0.2.20 www.example.com. A IN`) | `no` |
+
+⚠️ Les machines du TP n'ont pas d'IPv6 : avec la configuration par défaut,
+unbound ne peut pas écouter sur `::1` et **ne démarre pas**
+(`can't bind socket: Cannot assign requested address for ::1 port 53`,
+puis `fatal error: could not open ports`). Une ligne `interface:` (ou
+`do-ip6: no`) règle le problème.
+
+Les actions d'`access-control` :
+
+- `allow` : répond aux requêtes **récursives** ; une requête sans le bit
+  `RD` (`dig +norecurse`) reçoit `REFUSED` ;
+- `allow_snoop` : accepte aussi les requêtes non récursives (on peut alors
+  lire le contenu du cache) ;
+- `refuse` : répond `REFUSED` — c'est le sort de toute adresse non
+  listée ;
+- `deny` : ne répond rien du tout (le client attend, puis `timed out`).
+
+Le réseau le plus précis l'emporte, et la machine elle-même
+(`127.0.0.0/8`) reste autorisée même si on ne la cite pas.
+
+### Résoudre soi-même ou transmettre : `forward-zone`, `stub-zone`
+
+Sans autre indication, unbound résout **lui-même** chaque nom en partant
+des serveurs racine, dont il connaît les adresses (requêtes itératives,
+section @@ref:resolution@@). Deux clauses changent cela pour une partie
+de l'arbre.
+
+Avec **`forward-zone`**, les requêtes pour les noms sous `name` sont
+**transmises** à un autre **résolveur** (celui du FAI, de l'entreprise…),
+avec le bit `RD` : ce résolveur fait tout le travail et renvoie la réponse
+finale, qu'unbound garde en cache. `name: "."` couvre tout l'arbre :
+
+```
+forward-zone:
+    name: "."                    # tous les noms
+    forward-addr: 192.0.2.53     # un ou plusieurs résolveurs amont
+```
+
+Avec **`stub-zone`**, unbound interroge directement les **serveurs
+autoritatifs** d'une zone que la racine ne lui ferait pas trouver (une
+zone interne), comme si une délégation les lui avait indiqués :
+
+```
+stub-zone:
+    name: "example.lan"
+    stub-addr: 192.0.2.10        # serveur autoritatif de example.lan
+```
+
+La zone la plus précise l'emporte : avec les deux clauses ci-dessus, les
+noms sous `example.lan` vont à `192.0.2.10`, tous les autres à
+`192.0.2.53`. Une zone interne n'existe pas dans la racine publique : la
+validation DNSSEC échoue (`SERVFAIL`) tant qu'on ne la déclare pas avec
+`domain-insecure` (section @@ref:dnssec@@).
+
+### Données locales : `local-zone`, `local-data`
+
+unbound peut répondre lui-même pour quelques noms, sans serveur
+autoritatif — c'est ainsi que `gw` sert la zone de la partie 1 :
+
+```
+server:
+    local-zone: "example.lan." static
+    local-data: "www.example.lan.  IN A 192.0.2.10"
+    local-data: "mail.example.lan. IN A 192.0.2.25"
+    local-data: "example.lan.      IN MX 10 mail.example.lan."
+    local-data: 'example.lan.      IN TXT "v=spf1 -all"'
+    local-data-ptr: "192.0.2.10 www.example.lan."
+```
+
+- `static` : un nom de la zone sans `local-data` reçoit `NXDOMAIN` ;
+  `transparent` : il est résolu normalement ;
+- ces réponses portent le flag `aa` ; leur TTL est de 3600 s, sauf s'il
+  est écrit dans la ligne (`"www.example.lan. 300 IN A 192.0.2.10"`) ;
+- `local-data-ptr` crée le `PTR` de la résolution inverse (section
+  @@ref:reverse@@).
+
+unbound a aussi une centaine de zones locales à lui, auxquelles il répond
+`NXDOMAIN` sans rien demander à personne : `test.`, `invalid.`,
+`onion.`, `home.arpa.`, et les zones inverses des réseaux privés
+(RFC 1918 : `10.in-addr.arpa.`, `168.192.in-addr.arpa.`…) et des réseaux
+de documentation ; `localhost` y donne `127.0.0.1`.
+`unbound-control list_local_zones` les liste toutes. Un `dig -x` d'une
+adresse privée, comme celles de ce TP, reçoit donc `NXDOMAIN` d'unbound
+lui-même ; pour qu'il transmette quand même une de ces zones, on la
+déclare `nodefault` (`local-zone: "10.in-addr.arpa." nodefault`).
+
+### Un exemple complet
+
+`/etc/unbound/unbound.conf.d/lab.conf` d'un résolveur qui sert le réseau
+`192.0.2.0/24` et transmet toutes les requêtes au résolveur
+`198.51.100.53` ; la zone interne `example.lan` n'est pas validée :
+
+```
+server:
+    interface: 0.0.0.0                   # toutes les adresses IPv4 de la machine
+    access-control: 192.0.2.0/24 allow   # le réseau local (127.0.0.0/8 l'est déjà)
+    domain-insecure: "example.lan"       # zone interne : pas de validation DNSSEC
+
+forward-zone:
+    name: "."
+    forward-addr: 198.51.100.53
+```
+
+### Démarrer, vérifier, dépanner
+
+```
+unbound-checkconf                  # « no errors in /etc/unbound/unbound.conf »
+systemctl restart unbound          # (re)démarre avec la nouvelle configuration
+systemctl enable unbound           # démarrage automatique au boot
+systemctl status unbound           # état et dernières lignes du journal
+journalctl -u unbound              # tout le journal du service
+ss -tulnp | grep :53               # écoute-t-il, en UDP et en TCP, et sur quelles adresses ?
+dig @127.0.0.1 www.example.com     # une requête depuis la machine elle-même
+```
+
+`unbound-checkconf` donne le fichier et la ligne de chaque erreur :
+
+```
+/etc/unbound/unbound.conf.d/lab.conf:3: error: unknown keyword 'acces-control'
+```
+
+Avec une erreur, `systemctl restart unbound` échoue et le serveur ne
+répond plus. systemd relance alors le service tout seul ; après cinq
+échecs en dix secondes, il refuse de le démarrer
+(`Start request repeated too quickly`), même une fois la configuration
+corrigée : attendez une dizaine de secondes, ou tapez
+`systemctl reset-failed unbound`, puis `systemctl restart unbound`.
+
+Côté client, `dig` dit où chercher :
+
+- `communications error … connection refused` : rien n'écoute sur cette
+  adresse (unbound arrêté, ou il n'écoute que sur `127.0.0.1`) ;
+- `timed out` : la requête n'a pas eu de réponse (`deny`, machine
+  injoignable) ;
+- `status: REFUSED` : unbound a reçu la requête mais `access-control` ne
+  l'autorise pas ;
+- `status: SERVFAIL` : la résolution a échoué (serveur amont injoignable,
+  validation DNSSEC en échec…).
+
+### `unbound-control` et le cache
+
+`unbound-control` pilote le serveur en marche, par la socket
+`/run/unbound.ctl` que déclare `remote-control.conf` :
+
+```
+unbound-control status                   # version, durée de fonctionnement…
+unbound-control reload                   # relit la configuration (et vide le cache)
+unbound-control list_forwards            # les forward-zone en place
+unbound-control list_stubs               # les stub-zone (et la racine)
+unbound-control list_local_zones         # les zones locales
+unbound-control lookup www.example.com   # les serveurs qu'il interrogerait pour ce nom
+unbound-control dump_cache               # le contenu du cache
+unbound-control flush www.example.com    # oublie ce nom
+unbound-control flush_zone example.com   # oublie toute une zone
+```
+
+Le cache s'observe avec `dig` : la même requête, répétée quelques secondes
+plus tard, renvoie un TTL diminué du temps écoulé (`3600`, puis `3594`) ;
+la réponse vient du cache, sans nouvelle question au serveur amont. Ces
+réponses portent les flags `rd ra` mais pas `aa` : elles viennent d'un
+cache, pas d'un serveur qui fait autorité (seules les données locales
+d'unbound portent `aa`).
+
+""": """## @@sec:unbound@@ Der Caching-Resolver `unbound`
+
+**Unbound** (NLnet Labs) ist ein **rekursiver** DNS-Server mit **Cache**
+(Abschnitt @@ref:resolution@@): Er löst Namen im Auftrag seiner Clients
+auf, hält die Antworten so lange im Cache, wie ihr TTL es erlaubt
+(Abschnitt @@ref:delegation@@), und **validiert DNSSEC** in der
+Standardeinstellung (Abschnitt @@ref:dnssec@@). Er ist für keine Zone
+autoritativ: Um eine Zone zu veröffentlichen, verwendet man einen
+autoritativen Server wie `bind9` (Abschnitt @@ref:zonefile@@); unbound
+kann höchstens einige lokale Einträge ausliefern. Unter Debian: Paket
+`unbound`, systemd-Dienst `unbound`.
+
+### Die Konfigurationsdateien (Debian)
+
+- `/etc/unbound/unbound.conf`: die Hauptdatei; unter Debian enthält sie
+  nur eine wirksame Zeile,
+  `include-toplevel: "/etc/unbound/unbound.conf.d/*.conf"`;
+- `/etc/unbound/unbound.conf.d/*.conf`: Alle diese Dateien werden
+  gelesen. Das Paket legt dort `root-auto-trust-anchor-file.conf` ab (den
+  DNSSEC-Vertrauensanker der Wurzel, `/var/lib/unbound/root.key`) und
+  `remote-control.conf` (das `unbound-control` aktiviert, siehe unten).
+  Die **eigene** Konfiguration schreibt man in eine eigene Datei (zum
+  Beispiel `lab.conf`), ohne die Dateien des Pakets anzufassen.
+
+Die Datei `/var/lib/unbound/root.key` wird erst beim Start des Dienstes
+angelegt (auch wenn dieser Start scheitert): Auf einer Maschine, auf der
+unbound noch nie gestartet wurde, bricht `unbound-checkconf` mit
+`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`
+ab, ohne dass Ihre Konfiguration daran schuld ist.
+
+### Syntax
+
+Die Konfiguration ist in **Klauseln** gegliedert — `server:`,
+`forward-zone:`, `stub-zone:`, `remote-control:` —, gefolgt von Zeilen
+`Option: Wert`, die zur zuletzt geöffneten Klausel gehören. Die
+Einrückung ist nur eine Konvention; `#` leitet einen Kommentar ein; viele
+Optionen dürfen mehrfach vorkommen (mehrere `interface:`,
+`access-control:`, `forward-addr:`…), und eine Klausel `server:` darf in
+mehreren Dateien stehen.
+
+### Die wichtigsten Optionen von `server:`
+
+| Option (Beispiel)                   | Zweck                                                      | Standardwert                            |
+|-------------------------------------|------------------------------------------------------------|-----------------------------------------|
+| `interface: 0.0.0.0`                | Adresse, auf der gelauscht wird, eine Zeile pro Adresse (`0.0.0.0`: alle IPv4-Adressen) | nur `127.0.0.1` und `::1` |
+| `port: 53`                          | Port, auf dem gelauscht wird, über UDP und TCP             | `53`                                    |
+| `access-control: 192.0.2.0/24 allow`| wer den Server befragen darf                               | nur `127.0.0.0/8` und `::1`             |
+| `domain-insecure: "example.lan"`    | keine DNSSEC-Validierung für diesen Namen und seine Subdomains | —                                   |
+| `do-ip6: no`                        | kein IPv6 verwenden (weder zum Lauschen noch zum Anfragen) | `yes`                                   |
+| `cache-max-ttl: 86400`              | höchster TTL einer Antwort im Cache (`cache-min-ttl`: niedrigster) | `86400` (`0`)                   |
+| `verbosity: 1`                      | Detailgrad des Protokolls (0 bis 5)                        | `1`                                     |
+| `log-queries: yes`                  | eine Zeile pro empfangener Anfrage im Protokoll (`info: 192.0.2.20 www.example.com. A IN`) | `no` |
+
+⚠️ Die Maschinen dieses Praktikums haben kein IPv6: Mit der
+Standardkonfiguration kann unbound nicht auf `::1` lauschen und **startet
+nicht** (`can't bind socket: Cannot assign requested address for ::1 port 53`,
+dann `fatal error: could not open ports`). Eine Zeile `interface:` (oder
+`do-ip6: no`) behebt das Problem.
+
+Die Aktionen von `access-control`:
+
+- `allow`: beantwortet **rekursive** Anfragen; eine Anfrage ohne das
+  Bit `RD` (`dig +norecurse`) erhält `REFUSED`;
+- `allow_snoop`: nimmt auch nicht rekursive Anfragen an (womit sich der
+  Inhalt des Caches auslesen lässt);
+- `refuse`: antwortet `REFUSED` — das erhält jede nicht aufgeführte
+  Adresse;
+- `deny`: antwortet überhaupt nicht (der Client wartet, dann
+  `timed out`).
+
+Das genaueste Netz hat Vorrang, und die Maschine selbst (`127.0.0.0/8`)
+bleibt zugelassen, auch wenn sie nicht aufgeführt ist.
+
+### Selbst auflösen oder weiterleiten: `forward-zone`, `stub-zone`
+
+Ohne weitere Angabe löst unbound jeden Namen **selbst** auf, ausgehend
+von den Root-Servern, deren Adressen er kennt (iterative Anfragen,
+Abschnitt @@ref:resolution@@). Zwei Klauseln ändern das für einen Teil
+des Baums.
+
+Mit **`forward-zone`** werden die Anfragen für die Namen unter `name` an
+einen anderen **Resolver** **weitergeleitet** (den des Internetanbieters,
+des Unternehmens…), mit dem Bit `RD`: Dieser Resolver erledigt die ganze
+Arbeit und liefert die endgültige Antwort, die unbound im Cache behält.
+`name: "."` deckt den ganzen Baum ab:
+
+```
+forward-zone:
+    name: "."                    # alle Namen
+    forward-addr: 192.0.2.53     # ein oder mehrere vorgelagerte Resolver
+```
+
+Mit **`stub-zone`** fragt unbound direkt die **autoritativen Server**
+einer Zone, zu der ihn die Wurzel nicht führen würde (eine interne Zone),
+so als hätte eine Delegation sie ihm genannt:
+
+```
+stub-zone:
+    name: "example.lan"
+    stub-addr: 192.0.2.10        # autoritativer Server von example.lan
+```
+
+Die genaueste Zone hat Vorrang: Mit den beiden Klauseln oben gehen die
+Namen unter `example.lan` an `192.0.2.10`, alle anderen an
+`192.0.2.53`. Eine interne Zone existiert in der öffentlichen Wurzel
+nicht: Die DNSSEC-Validierung scheitert (`SERVFAIL`), solange man die
+Zone nicht mit `domain-insecure` angibt (Abschnitt @@ref:dnssec@@).
+
+### Lokale Daten: `local-zone`, `local-data`
+
+unbound kann für einige Namen selbst antworten, ohne autoritativen
+Server — so stellt `gw` die Zone von Teil 1 bereit:
+
+```
+server:
+    local-zone: "example.lan." static
+    local-data: "www.example.lan.  IN A 192.0.2.10"
+    local-data: "mail.example.lan. IN A 192.0.2.25"
+    local-data: "example.lan.      IN MX 10 mail.example.lan."
+    local-data: 'example.lan.      IN TXT "v=spf1 -all"'
+    local-data-ptr: "192.0.2.10 www.example.lan."
+```
+
+- `static`: Ein Name der Zone ohne `local-data` erhält `NXDOMAIN`;
+  `transparent`: Er wird normal aufgelöst;
+- diese Antworten tragen das Flag `aa`; ihr TTL beträgt 3600 s, außer
+  er steht in der Zeile (`"www.example.lan. 300 IN A 192.0.2.10"`);
+- `local-data-ptr` legt den `PTR`-Eintrag der Rückwärtsauflösung an
+  (Abschnitt @@ref:reverse@@).
+
+unbound hat außerdem rund hundert eigene lokale Zonen, für die er selbst
+`NXDOMAIN` antwortet, ohne jemanden zu fragen: `test.`, `invalid.`,
+`onion.`, `home.arpa.` sowie die Rückwärtszonen der privaten Netze
+(RFC 1918: `10.in-addr.arpa.`, `168.192.in-addr.arpa.`…) und der
+Dokumentationsnetze; `localhost` ergibt dort `127.0.0.1`.
+`unbound-control list_local_zones` listet sie alle auf. Ein `dig -x` auf
+eine private Adresse, wie die dieses Praktikums, erhält also `NXDOMAIN`
+von unbound selbst; damit er eine dieser Zonen trotzdem weiterleitet,
+erklärt man sie als `nodefault`
+(`local-zone: "10.in-addr.arpa." nodefault`).
+
+### Ein vollständiges Beispiel
+
+`/etc/unbound/unbound.conf.d/lab.conf` eines Resolvers, der das Netz
+`192.0.2.0/24` bedient und alle Anfragen an den Resolver
+`198.51.100.53` weiterleitet; die interne Zone `example.lan` wird nicht
+validiert:
+
+```
+server:
+    interface: 0.0.0.0                   # alle IPv4-Adressen der Maschine
+    access-control: 192.0.2.0/24 allow   # das lokale Netz (127.0.0.0/8 ist es schon)
+    domain-insecure: "example.lan"       # interne Zone: keine DNSSEC-Validierung
+
+forward-zone:
+    name: "."
+    forward-addr: 198.51.100.53
+```
+
+### Starten, prüfen, Fehler suchen
+
+```
+unbound-checkconf                  # „no errors in /etc/unbound/unbound.conf“
+systemctl restart unbound          # (neu) starten mit der neuen Konfiguration
+systemctl enable unbound           # beim Booten automatisch starten
+systemctl status unbound           # Zustand und letzte Zeilen des Protokolls
+journalctl -u unbound              # das ganze Protokoll des Dienstes
+ss -tulnp | grep :53               # lauscht er, über UDP und TCP, und auf welchen Adressen?
+dig @127.0.0.1 www.example.com     # eine Anfrage von der Maschine selbst
+```
+
+`unbound-checkconf` nennt Datei und Zeile jedes Fehlers:
+
+```
+/etc/unbound/unbound.conf.d/lab.conf:3: error: unknown keyword 'acces-control'
+```
+
+Bei einem Fehler scheitert `systemctl restart unbound`, und der Server
+antwortet nicht mehr. systemd startet den Dienst dann von selbst neu;
+nach fünf Fehlschlägen innerhalb von zehn Sekunden verweigert es den
+Start (`Start request repeated too quickly`), selbst wenn die
+Konfiguration inzwischen korrigiert ist: Warten Sie etwa zehn Sekunden
+oder geben Sie `systemctl reset-failed unbound` ein, dann
+`systemctl restart unbound`.
+
+Auf der Client-Seite zeigt `dig`, wo man suchen muss:
+
+- `communications error … connection refused`: Auf dieser Adresse lauscht
+  nichts (unbound gestoppt, oder er lauscht nur auf `127.0.0.1`);
+- `timed out`: Die Anfrage blieb ohne Antwort (`deny`, Maschine nicht
+  erreichbar);
+- `status: REFUSED`: unbound hat die Anfrage erhalten, aber
+  `access-control` erlaubt sie nicht;
+- `status: SERVFAIL`: Die Auflösung ist gescheitert (vorgelagerter Server
+  nicht erreichbar, DNSSEC-Validierung fehlgeschlagen…).
+
+### `unbound-control` und der Cache
+
+`unbound-control` steuert den laufenden Server über den Socket
+`/run/unbound.ctl`, den `remote-control.conf` festlegt:
+
+```
+unbound-control status                   # Version, Laufzeit…
+unbound-control reload                   # liest die Konfiguration neu ein (und leert den Cache)
+unbound-control list_forwards            # die aktiven forward-zones
+unbound-control list_stubs               # die stub-zones (und die Wurzel)
+unbound-control list_local_zones         # die lokalen Zonen
+unbound-control lookup www.example.com   # die Server, die er für diesen Namen fragen würde
+unbound-control dump_cache               # der Inhalt des Caches
+unbound-control flush www.example.com    # vergisst diesen Namen
+unbound-control flush_zone example.com   # vergisst eine ganze Zone
+```
+
+Den Cache beobachtet man mit `dig`: Dieselbe Anfrage, einige Sekunden
+später wiederholt, liefert einen um die verstrichene Zeit verringerten TTL
+(`3600`, dann `3594`); die Antwort stammt aus dem Cache, ohne neue Frage
+an den vorgelagerten Server. Diese Antworten tragen die Flags `rd ra`,
+aber nicht `aa`: Sie stammen aus einem Cache, nicht von einem Server, der
+autoritativ ist (nur die lokalen Daten von unbound tragen `aa`).
+
+""",
+        """## @@sec:zonefile@@ Le fichier de zone (bind9)
 
 Exemple minimal pour la zone `example.lan` :
 
@@ -3634,7 +4762,7 @@ www  IN  A    192.0.2.10
 **incrémenté** à chaque modification, sinon les secondaires ne
 rafraîchissent pas la zone.
 
-""": """## 6. Die Zonendatei (bind9)
+""": """## @@sec:zonefile@@ Die Zonendatei (bind9)
 
 Minimales Beispiel für die Zone `example.lan`:
 
@@ -3658,7 +4786,7 @@ muss bei jeder Änderung **erhöht** werden, sonst aktualisieren die
 sekundären Server die Zone nicht.
 
 """,
-        """## 7. Le client `dig`
+        """## @@sec:dig@@ Le client `dig`
 
 `dig` (*Domain Information Groper*) interroge un serveur DNS et affiche
 la réponse en détail. Syntaxe :
@@ -3687,7 +4815,7 @@ Lecture d'une sortie `dig` :
 - `flags: qr aa rd ra` → `aa` signifie *authoritative answer*.
 - Section `ANSWER` : la réponse à la question posée.
 
-""": """## 7. Der Client `dig`
+""": """## @@sec:dig@@ Der Client `dig`
 
 `dig` (*Domain Information Groper*) fragt einen DNS-Server ab und zeigt
 die Antwort im Detail an. Syntax:
@@ -3717,7 +4845,7 @@ Eine `dig`-Ausgabe lesen:
 - Abschnitt `ANSWER`: die Antwort auf die gestellte Frage.
 
 """,
-        """## 8. DNSSEC, en deux mots
+        """## @@sec:dnssec@@ DNSSEC, en deux mots
 
 **DNSSEC** (*DNS Security Extensions*, RFC 4033–4035) ajoute au DNS une
 **signature cryptographique** des réponses. Chaque zone signe ses
@@ -3729,7 +4857,7 @@ formant une **chaîne de confiance** qui remonte jusqu'à la racine `.`
 DNSSEC garantit l'**authenticité** et l'**intégrité** des réponses
 (« cette réponse vient bien du serveur autoritatif et n'a pas été
 modifiée en chemin »). Il **ne chiffre rien** : pour la
-confidentialité, voir DoT/DoH/DoQ (§1).
+confidentialité, voir DoT/DoH/DoQ (section @@ref:intro@@).
 
 Un résolveur validant (comme `unbound` par défaut) **refuse**
 (`SERVFAIL`) toute réponse pour une zone publique dont la signature est
@@ -3752,7 +4880,7 @@ Nouveaux types d'enregistrements introduits par DNSSEC :
 - **`NSEC`** / **`NSEC3`** : preuve **signée** de non-existence d'un
   nom (sinon un attaquant pourrait forger un `NXDOMAIN`).
 
-""": """## 8. DNSSEC in Kürze
+""": """## @@sec:dnssec@@ DNSSEC in Kürze
 
 **DNSSEC** (*DNS Security Extensions*, RFC 4033–4035) ergänzt das DNS um
 eine **kryptografische Signatur** der Antworten. Jede Zone signiert ihre
@@ -3765,7 +4893,7 @@ Resolvern bekannt ist).
 DNSSEC garantiert die **Authentizität** und die **Integrität** der
 Antworten („diese Antwort stammt wirklich vom autoritativen Server und
 wurde unterwegs nicht verändert“). Es **verschlüsselt nichts**: Für die
-Vertraulichkeit siehe DoT/DoH/DoQ (§1).
+Vertraulichkeit siehe DoT/DoH/DoQ (Abschnitt @@ref:intro@@).
 
 Ein validierender Resolver (wie `unbound` in der Standardeinstellung)
 **verwirft** (`SERVFAIL`) jede Antwort für eine öffentliche Zone, deren
@@ -3893,9 +5021,13 @@ forward-zone:
     forward-addr: {gw_ip}
 ```
 
-puis `unbound-checkconf` et `systemctl restart unbound` (`ss -tulnp | grep :53` montre `unbound` en UDP et
-en TCP). Par défaut `unbound` n'écoute que sur `127.0.0.1` et refuse (`REFUSED`) toute adresse absente de
-`access-control`, ce qui couvre `net2`. Vérification :
+puis `systemctl restart unbound` et `unbound-checkconf` (`ss -tulnp | grep :53` montre `unbound` en UDP et
+en TCP). Dans cet ordre : sur un `ns1` neuf, `unbound-checkconf` échoue tant que le service n'a pas démarré
+une fois (`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`), car c'est ce
+démarrage qui crée le fichier ; et si un `systemctl start unbound` a échoué avant la configuration, il faut
+d'abord `systemctl reset-failed unbound` (ou attendre une dizaine de secondes). Par défaut `unbound` n'écoute
+que sur `127.0.0.1` et `::1` (sans IPv6, il ne démarre donc pas sans la ligne `interface:`) et refuse
+(`REFUSED`) toute adresse absente de `access-control`, ce qui couvre `net2`. Vérification :
 
 ```
 dig @{ns1_ip} host1.{LAB_ZONE}     # depuis m1 : NOERROR, {host1_ip}
@@ -3920,9 +5052,13 @@ forward-zone:
     forward-addr: {gw_ip}
 ```
 
-dann `unbound-checkconf` und `systemctl restart unbound` (`ss -tulnp | grep :53` zeigt `unbound` auf UDP und
-auf TCP). Standardmäßig lauscht `unbound` nur auf `127.0.0.1` und verweigert (`REFUSED`) jede Adresse, die in
-`access-control` fehlt, was `net2` abdeckt. Prüfung:
+dann `systemctl restart unbound` und `unbound-checkconf` (`ss -tulnp | grep :53` zeigt `unbound` auf UDP und
+auf TCP). In dieser Reihenfolge: Auf einem frischen `ns1` scheitert `unbound-checkconf`, bis der Dienst einmal
+gestartet ist (`fatal error: auto-trust-anchor-file: "/var/lib/unbound/root.key" does not exist`), denn erst
+dieser Start legt die Datei an; und ist ein `systemctl start unbound` vor der Konfiguration gescheitert, kommt
+zuerst `systemctl reset-failed unbound` (oder etwa zehn Sekunden warten). Standardmäßig lauscht `unbound` nur
+auf `127.0.0.1` und `::1` (ohne IPv6 startet er daher nicht ohne die Zeile `interface:`) und verweigert
+(`REFUSED`) jede Adresse, die in `access-control` fehlt, was `net2` abdeckt. Prüfung:
 
 ```
 dig @{ns1_ip} host1.{LAB_ZONE}     # von m1: NOERROR, {host1_ip}
