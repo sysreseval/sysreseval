@@ -21,6 +21,7 @@ from SRE.form_spec import chunks_to_json, parse_form_description
 from SRE.instructor_text import (HINT_CLASS, has_instructor, hint, hint_levels, instructor, keep_fragments,
                                  markdown_to_html, set_instructor_context, strip_instructor, unwrap_instructor)
 from SRE.lib_sre import Grade0, make_tr
+from SRE.utils import hints_ignored
 from SRE import lib_sre
 
 tr = make_tr('en')
@@ -502,13 +503,15 @@ class Lab(Grade0):
 
 @pytest.fixture
 def graded(tmp_pub_dir):
-    """`graded(entries)`: the grade of a project whose log holds *entries*, after one grade()."""
-    def make(entries=(), load=True):
+    """`graded(entries)`: the grade of a project whose log holds *entries*, after one grade();
+    *no_hints*: of a lab that ignores its hints, as the command that grades tells the grade."""
+    def make(entries=(), load=True, no_hints=False):
         rln = '20261220100000@@@lab@@@alice'
         os.makedirs(params.private_lab_dir(rln), exist_ok=True)
         log = Path(params.hints_log_filename(rln))
         log.write_text(''.join(json.dumps(e) + '\n' for e in entries))
         grade = Lab(net_scheme=SimpleNamespace(running_lab_name=rln, instructor_texts=False))
+        grade._no_hints = no_hints
         if load:
             grade.load_hints()
         grade.reset_before_grade()
@@ -577,6 +580,52 @@ class TestGrade:
         assert grade._hints_for_archive() is not grade._archive_hints
 
 
+class TestALabThatIgnoresItsHints:
+    """`no_hints = True` in a lab file: no question has a level to take, no level taken counts.
+    The grade is told by the command that grades (`Grade0._no_hints`), like its language."""
+
+    TAKEN = [hints_log.entry('gateway', 1, 'T1'), hints_log.entry('gone', 1, 'T2'), hints_log.entry('gateway', 2, 'T3')]
+
+    def test_the_attribute(self):
+        assert params.no_hints_attribute == 'no_hints'
+        assert hints_ignored(SimpleNamespace(no_hints=True)) is True
+        assert hints_ignored(SimpleNamespace(no_hints=False)) is False
+        assert hints_ignored(SimpleNamespace()) is False        # a lab that does not say
+        assert hints_ignored(None) is False                     # no lab loaded
+
+    def test_a_grade_ignores_nothing_by_itself(self):
+        assert Grade0(net_scheme=SimpleNamespace(running_lab_name='x', instructor_texts=False))._no_hints is False
+
+    def test_nothing_counts(self, graded):
+        grade = graded(self.TAKEN, no_hints=True)
+        assert (grade.seen_gateway, grade.seen_last, grade.seen_plain, grade.seen_all) == (0, 0, 0, 0)
+        assert (grade.hints_used('gateway'), grade.hints_used('gone'), grade.hints_used()) == (0, 0, 0)
+        assert grade.hints == [] and grade._hints_text == 'Hints taken: 0'
+        # the same log in the lab that does not ignore them: the zeros above are the attribute's
+        grade = graded(self.TAKEN)
+        assert (grade.seen_gateway, grade.hints_used('gone'), grade.seen_all, len(grade.hints)) == (2, 1, 3, 3)
+
+    def test_no_question_has_a_level(self, graded):
+        grade = graded(self.TAKEN, no_hints=True)
+        assert [grade._hint_levels_of(q) for q in grade.get_questions_ordered()] == [0, 0, 0]
+        grade = graded(self.TAKEN)
+        assert [grade._hint_levels_of(q) for q in grade.get_questions_ordered()] == [3, 1, 0]
+
+    def test_no_list_for_the_archive(self, graded):
+        assert graded(self.TAKEN, no_hints=True)._hints_for_archive() is None
+        assert graded(no_hints=True)._hints_for_archive() is None
+        assert len(graded(self.TAKEN)._hints_for_archive()) == 3
+
+    def test_graded_again_the_list_of_the_archive_is_written_back(self, graded):
+        """What the student took then is no choice of the lab: the list stays, and counts for
+        nothing."""
+        grade = graded(no_hints=True)
+        recorded = [{'question': 'gateway', 'level': 1, 'at': 'T', 'title': 'Old title', 'levels': 2}]
+        grade._hints, grade._archive_hints = list(recorded), list(recorded)        # as `sre re-eval` does
+        assert grade._hints_for_archive() == recorded
+        assert grade.hints_used('gateway') == 0 and grade.hints_used() == 0
+
+
 # -- sre check -----------------------------------------------------------------------------------
 
 def question(title, description):
@@ -600,7 +649,9 @@ class TestFindings:
     def test_a_hint_nobody_sees(self):
         _failures, notes, count = hint_findings([question('A' + hint('x'), 'a')], informations='I' + hint('y'))
         assert count == (0, 0) and len(notes) == 2
-        assert "a hint() in a title is shown to nobody" in notes[0] and notes[1].startswith('informations:')
+        # the question is named by its title without the hint
+        assert notes[0] == "question 'A': a hint() in a title is shown to nobody (put it in the description)"
+        assert notes[1].startswith('informations:')
 
     def test_languages_that_disagree(self):
         description = {'en': 'a' + hint('x') + hint('y', 2), 'fr': 'b' + hint('x')}
@@ -651,3 +702,44 @@ class TestCheckCommand:
                            + "\n\ndef drop(text, level=1):\n    return ''\n")
         assert code == 0 and 'hints:' not in said.out and 'hint()' not in said.out
         assert 'allow_save_restore = True:' not in said.out
+
+
+    NO_HINTS = "\nno_hints = True\n"
+
+    def test_a_lab_that_ignores_its_hints(self, check):
+        code, said = check(lambda text: text + self.NO_HINTS)
+        assert code == 0 and "All checks passed." in said.out
+        assert ("ok  no_hints: the hints of this lab are ignored (3 question(s) with hints, 5 level(s) in all): "
+                "none is offered to the students and none counts in the grading") in said.out
+        # neither the line of a lab that offers them nor the remark on its restored projects
+        assert "ok  hints:" not in said.out and "allow_save_restore = True:" not in said.out
+
+    def test_a_gap_in_hints_that_are_ignored_is_a_remark(self, check):
+        code, said = check(lambda text: text.replace('level=3)', 'level=4)') + self.NO_HINTS)
+        assert code == 0 and "All checks passed." in said.out and "FAIL" not in said.out
+        assert "--  question 'Gateway': its hints have the level(s) 1, 2, 4; missing: 3" in said.out
+        assert "(3 question(s) with hints, 6 level(s) in all)" in said.out
+
+    def test_the_other_remarks_stay(self, check):
+        code, said = check(lambda text: text.replace('title=tr("Remark", fr="Remarque")',
+                                                     'title=tr("Remark", fr="Remarque") + hint(" T")') + self.NO_HINTS)
+        assert code == 0 and "--  question 'Remark': a hint() in a title is shown to nobody" in said.out
+
+    @pytest.mark.parametrize('written, shown', [('"False"', "'False'"), ('1', '1'), ('None', 'None')])
+    def test_the_attribute_is_true_or_false(self, check, written, shown):
+        code, said = check(lambda text: text + f"\nno_hints = {written}\n")
+        assert code == 1 and "All checks passed." not in said.out
+        assert f"FAIL  no_hints = {shown}: True or False is expected" in said.out
+        assert "the no_hints attribute of the lab is not a boolean" in said.err
+
+    def test_false_is_the_lab_as_it_was(self, check):
+        code, said = check(lambda text: text + "\nno_hints = False\n")
+        assert code == 0 and "ok  hints: 3 question(s) with hints, 5 level(s) in all" in said.out
+        assert "no_hints" not in said.out and "--  hints with allow_save_restore = True" in said.out
+
+    def test_nothing_to_ignore(self, check):
+        code, said = check(lambda text: text.replace('hint(tr(', 'drop(tr(').replace('self.set_hints_text', 'drop')
+                           + "\n\ndef drop(text, level=1):\n    return ''\n" + self.NO_HINTS)
+        assert code == 0 and "All checks passed." in said.out
+        assert "--  no_hints = True in a lab without hint(): there is nothing to ignore" in said.out
+        assert "ok  no_hints" not in said.out

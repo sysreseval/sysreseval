@@ -131,6 +131,13 @@ def pump(predicate, timeout=5.0):
     return predicate()
 
 
+def ignored() -> list:
+    """The questions of the info.json of an instructor's project of a lab that ignores its hints
+    (`no_hints = True`): the texts are in the descriptions, and no question tells a count."""
+    return [{key: value for key, value in q.items() if key not in ('hints', 'hints_used')}
+            for q in questions(every_level=True)]
+
+
 def title(text: str) -> str:
     """The title a message box keeps: macOS gives its message boxes none."""
     return '' if sys.platform == 'darwin' else text
@@ -247,6 +254,24 @@ class TestTheButton:
     def test_a_lab_without_hints(self):
         plain = [{'question_hash': 'a', 'question_type': 1, 'title': 'A', 'description': 'a', 'order': 1}]
         assert button(view_on(plain)) is None and button(QuestionsView([], RLN)) is None
+
+    def test_a_lab_that_ignores_its_hints(self):
+        """Nothing to take on any question; the instructor view still draws the texts."""
+        view = view_on(ignored())
+        for row in range(4):
+            view.list_widget.setCurrentRow(row)
+            assert button(view) is None, row
+            assert not any(word in drawn(view) for word in ('-HINT',)), row
+        view.set_instructor_view(True)
+        view.list_widget.setCurrentRow(0)
+        assert all(word in drawn(view) for word in ('FIRST-HINT', 'SECOND-HINT', 'THIRD-HINT'))
+        assert button(view) is None
+        view.list_widget.setCurrentRow(1)
+        assert 'FORM-HINT' in drawn(view) and button(view) is None
+        view.list_widget.setCurrentRow(3)
+        assert 'DUMMY-HINT' in drawn(view) and button(view) is None
+        view.set_instructor_view(False)
+        assert 'DUMMY-HINT' not in drawn(view) and button(view) is None
 
     def test_a_new_info_json(self):
         view = view_on(questions())
@@ -586,6 +611,10 @@ class TestEvaluationView:
         view.set_hints(None)
         assert hints_of(view) is None
 
+    def test_nothing_for_a_lab_that_ignores_its_hints(self, view):
+        view.set_hints(ignored(), None)
+        assert hints_of(view) is None
+
     def test_the_number_taken(self, view):
         view.set_hints(questions(), None)
         assert hints_of(view) == 'Hints taken: 0 of 5'
@@ -672,6 +701,19 @@ class TestProjectWidget:
         assert button(view) == 'Show hint 2 of 3' and 'FIRST-HINT' in drawn(view)
         assert 'One hint taken.' in hints_of(widget._eval_view)
         assert view._hints_text == {'en': 'One hint taken.'}
+
+    def test_a_lab_that_ignores_its_hints(self, project):
+        """The project of an instructor: the button of the main window shows the texts, and
+        nothing is offered."""
+        from sysreseval.project_widget import ProjectWidget
+        write_info(project, ignored(), instructor_mode=True)
+        widget = ProjectWidget(project)
+        view = widget._questions_view
+        view.list_widget.setCurrentRow(0)
+        assert button(view) is None and 'FIRST-HINT' not in drawn(view)
+        assert hints_of(widget._eval_view) is None and view._hints_text is None
+        widget.set_instructor_view(True)
+        assert 'THIRD-HINT' in drawn(view) and button(view) is None and hints_of(widget._eval_view) is None
 
     def test_a_lab_without_hints(self, project):
         from sysreseval.project_widget import ProjectWidget

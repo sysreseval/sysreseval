@@ -93,6 +93,12 @@ def link_states_shown(module_rvlab) -> bool:
     return bool(getattr(module_rvlab, params.show_link_states_attribute, True))
 
 
+def hints_ignored(module_rvlab) -> bool:
+    """The lab ignores its hints (``no_hints``, false unless the lab says otherwise): its
+    ``hint()`` texts are offered to no student and count for nothing in the grading."""
+    return bool(getattr(module_rvlab, params.no_hints_attribute, False))
+
+
 def max_self_grades_in_exam(module_rvlab) -> int:
     """How many self-evaluations a student may run during an exam (``max_self_grades_in_exam``,
     0 unless the lab says otherwise, and 0 for a value that is no number of evaluations)."""

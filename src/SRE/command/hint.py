@@ -13,15 +13,15 @@ one level); a later one is refused.  The command prints one JSON object::
      "revealed": <true when this call took a level>}
 
 Allowed in user mode, on a project of the caller, and during an exam: whether a lab used in an
-exam offers hints is the choice of its file.
+exam offers hints is the choice of its file.  A lab that says ``no_hints = True`` offers none:
+every question is then one without hint.
 """
 import json
 
 from .. import hints as hints_log
 from .. import params
-from ..instructor_text import hint_levels
 from ..params import SRE
-from ..utils import error_quit, resolve_running_lab_name, set_all_variables_for_action
+from ..utils import error_quit, hints_ignored, resolve_running_lab_name, set_all_variables_for_action
 from ..utils_privileges import drop_privileges_permanently_if_not_needed, set_sudo_uid_for_username
 
 RESULT_QUESTION = params.hint_question_keyword
@@ -42,7 +42,7 @@ def take_hint(grade, running_lab_name: str, question_hash: str, level: int) -> d
     question = grade._questions.get(question_hash)
     if question is None:
         raise HintError(f"no question '{question_hash}' in this project")
-    levels = max(hint_levels(question.description), default=0)
+    levels = grade._hint_levels_of(question)     # none in a lab that ignores its hints (no_hints)
     if levels == 0:
         raise HintError("this question has no hint")
     if isinstance(level, bool) or not isinstance(level, int) or level < 1:
@@ -75,6 +75,7 @@ def action_hint():
     grade = module_rvlab.Grade(net_scheme=net_scheme)
     # the language of the question hashes: those of info.json
     grade._default_language = getattr(module_rvlab, 'default_language', 'en')
+    grade._no_hints = hints_ignored(module_rvlab)
     grade.reset_before_grade()
     grade.load_hints()
     grade.grade()

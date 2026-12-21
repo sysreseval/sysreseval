@@ -6,7 +6,7 @@ from .. import hints as hints_log
 from ..common import GradeElement
 from ..lib_sre import Data0
 from ..params import SRE
-from ..utils import user_not_allowed
+from ..utils import user_not_allowed, hints_ignored
 from .re_eval import _load_srelab, _read_archive, _running_lab_name_from_filename
 
 
@@ -96,6 +96,7 @@ def action_check_eval():
             net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)
             grade = module_rvlab.Grade(net_scheme=net_scheme)
             grade._default_language = getattr(module_rvlab, 'default_language', 'en')
+            grade._no_hints = hints_ignored(module_rvlab)
         except Exception as e:
             print(f"error: cannot instantiate lab objects for {archive_path}: {e}", file=sys.stderr)
             continue

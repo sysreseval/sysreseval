@@ -171,7 +171,7 @@ Takes one more level of the hints of a question (the `hint()` texts of its descr
 
 - the **next** level of the question (the number taken so far plus one) is taken: one line is added to the log of the project (`.private/hints.log`: the question, the level, the time) and `info.json` is written again, with the text of that level in the description of the question;
 - a level **already taken** changes nothing and is a success: the same request sent twice takes one level;
-- a later level, a level the question does not have, a question without hints or an unknown hash end the command with status 1 and one line that says why.
+- a later level, a level the question does not have, a question without hints or an unknown hash end the command with status 1 and one line that says why. In a lab that ignores its hints (`no_hints = True` in its file) every question is one without hints.
 
 The command prints one JSON object: `{"question": "<hash>", "level": <levels taken now>, "levels": <levels of the question>, "revealed": <true when this call took a level>}`.
 

@@ -80,6 +80,7 @@ A question of a lab may have hints ([Hints](lab-authoring.md#hints--hint)). Unde
 - A hint taken stays shown: when the project is opened again, and on the web site, where the student sees the same project. A hint taken on the web site appears in the GUI within a second.
 - The Evaluation tab shows above its table, on a green band, what the lab says of its hints, or without such a text *Hints taken: 1 of 3*. Nothing is shown for a lab without hints.
 - **Edit → Find…** searches the hints that are drawn, like the rest of the text of a question.
+- A lab whose file says `no_hints = True` offers no hint: no button, nothing in the Evaluation tab. In a debug project or a project in instructor mode of such a lab, the *Instructor mode* button still shows the texts of its hints.
 
 ## Instructor mode
 

@@ -446,6 +446,29 @@ class TestTheInstructorView:
         info['debug_project'] = False
         assert 'SECOND-LEVEL' not in sanitise(info, PROF)['questions'][0]['description_html']
 
+    def test_a_lab_that_ignores_its_hints(self):
+        """`no_hints = True`: the info.json of an instructor's project keeps the texts in the
+        descriptions and tells no count.  Nothing is offered and nothing can be asked; the texts
+        are rendered for the instructor view alone."""
+        from SRE.instructor_text import hint
+        info = {'debug_project': True, 'questions': [{
+            'question_hash': 'q', 'title': 't', 'question_type': 1,
+            'description': 'Statement.' + hint('\n\nFIRST-LEVEL') + hint('\n\nSECOND-LEVEL', level=2)}]}
+        shown = sanitise(info, PROF)
+        assert 'FIRST-LEVEL' in shown['questions'][0]['description_html']
+        assert 'SECOND-LEVEL' in shown['questions'][0]['description_html']
+        for identity in (PROF, PROF_NOVIEW, PROF.as_spectator(), PROF_NOVIEW.as_spectator()):
+            view = sanitise(info, identity)
+            assert params.info_hints_keyword not in view['questions'][0], identity
+            assert params.info_hints_used_keyword not in view['questions'][0], identity
+            assert view['hints_text_html'] == '', identity
+        for identity in (PROF_NOVIEW, PROF_NOVIEW.as_spectator()):
+            html = sanitise(info, identity)['questions'][0]['description_html']
+            assert 'Statement.' in html and 'FIRST-LEVEL' not in html and 'SECOND-LEVEL' not in html, identity
+        with pytest.raises(AccessError) as refused:
+            access.check_hint(info, 'q', 1)
+        assert refused.value.status == 404
+
 
 class TestWhatTheInstructorsAreTold:
     def test_the_rows_of_the_watch_page(self, tmp_path):

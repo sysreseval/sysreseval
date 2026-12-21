@@ -42,6 +42,8 @@ THIRD = ('THIRD-HINT', 'TROISIEME-INDICE')
 OTHERS = ('FORM-HINT', 'DUMMY-HINT')
 SOLUTION = ('SOLUTION',)
 EVERY_SECRET = FIRST + SECOND + THIRD + OTHERS + SOLUTION
+# the line of a lab file that ignores its hints
+NO_HINTS = "\nno_hints = True\n"
 
 
 @pytest.fixture
@@ -568,6 +570,133 @@ class TestArchiveCommands:
         assert after[params.archive_hints_keyword] == before[params.archive_hints_keyword]
         assert [e['title']['en'] for e in after[params.archive_hints_keyword]] == ['Gateway', 'Gateway']
         assert grades(after) == {'gateway': 2, 'all': 8}
+
+    def test_re_eval_by_a_lab_that_ignores_its_hints_now(self, evaluated, mock_sre_args, tmp_path):
+        """`no_hints = True` added since: none of the hints of the archive counts, and the list
+        of what the student took stays in the archive."""
+        lab = tmp_path / 'ignoring.py'
+        lab.write_text(LAB.read_text() + NO_HINTS)
+        out = tmp_path / 'out'
+        out.mkdir()
+        mock_sre_args.srelab = str(lab)
+        mock_sre_args.files = [str(evaluated)]
+        mock_sre_args.output_dir = str(out)
+        mock_sre_args.prefix = 're_'
+        mock_sre_args.recursive = False
+        mock_sre_args.update_web = False
+        action_re_eval()
+        before, after = _read_archive(evaluated), _read_archive(out / f're_{evaluated.name}')
+        assert grades(before) == {'gateway': 2, 'all': 8} and grades(after) == {'gateway': 4, 'all': 10}
+        assert after[params.archive_hints_keyword] == before[params.archive_hints_keyword]
+        assert [(e['question'], e['level']) for e in after[params.archive_hints_keyword]] == [
+            ('gateway', 1), ('gateway', 2)]
+
+    def test_check_eval_by_a_lab_that_ignores_its_hints_now(self, evaluated, mock_sre_args, tmp_path, capsys):
+        lab = tmp_path / 'ignoring.py'
+        lab.write_text(LAB.read_text() + NO_HINTS)
+        capsys.readouterr()
+        mock_sre_args.srelab = str(lab)
+        mock_sre_args.files = [str(evaluated)]
+        action_check_eval()
+        out = capsys.readouterr().out
+        assert 'DIFFERS' in out and "'gateway': grade 2 → 4" in out and "'all': grade 8 → 10" in out
+
+
+# -- a lab that ignores its hints ----------------------------------------------------------------
+
+class TestALabThatIgnoresItsHints:
+    """`no_hints = True` in the lab file: for its students and for the grading the lab has no
+    hint.  An instructor still reads them in a project of theirs, and takes none."""
+
+    SHOWN_TO_AN_INSTRUCTOR = ('FIRST-HINT', 'SECOND-HINT:', 'SECOND-HINT-AGAIN', 'THIRD-HINT', 'FORM-HINT',
+                              'DUMMY-HINT', 'SOLUTION')
+
+    @pytest.fixture
+    def lab(self, env, tmp_path, monkeypatch):
+        """The lab of these tests in a file of its own (`lab.path`), which says `no_hints = True`;
+        `lab.say(ignored)` writes it again with or without the line, newer than what any project
+        made of it holds (a command then reads the new file and writes info.json again)."""
+        monkeypatch.setattr(params, 'authorized_src_dir', params.authorized_src_dir + [str(tmp_path)])
+        lab = SimpleNamespace(path=tmp_path / 'ignoring.py', written=0)
+
+        def say(ignored: bool):
+            lab.path.write_text(LAB.read_text() + (NO_HINTS if ignored else ''))
+            lab.written += 1
+            later = os.stat(lab.path).st_mtime + 10 * lab.written
+            os.utime(lab.path, (later, later))
+        lab.say = say
+        say(True)
+        return lab
+
+    def test_the_project_of_a_student_holds_no_hint(self, lab, capsys):
+        rln = start(lab=lab.path)
+        raw = raw_info(rln)
+        assert keys_about_hints(rln) == []
+        assert not any(secret in raw for secret in EVERY_SECRET)
+        assert all(hint_levels(q['description']) == [] for q in info(rln)['questions'])
+        # the same project of the lab that offers them, so that the checks above say something
+        assert keys_about_hints(start()) == ['hints'] * 3 + ['hints_text'] + ['hints_used'] * 3
+
+    @pytest.mark.parametrize('question', ['gateway', 'mask', 'reading', 'remark'])
+    def test_no_hint_can_be_taken(self, lab, capsys, question):
+        rln = start(lab=lab.path)
+        assert 'this question has no hint' in refused(rln, question, 1, capsys)
+        assert not log_of(rln).exists()
+
+    @pytest.mark.parametrize('mode', ['instructor', 'debug'])
+    def test_an_instructor_reads_them_and_takes_none(self, lab, mock_sre_args, capsys, mode):
+        mock_sre_args.debug_project = mode == 'debug'
+        rln = start(lab=lab.path, instructor_mode=mode == 'instructor')
+        raw, found = raw_info(rln), questions(rln)
+        assert all(text in raw for text in self.SHOWN_TO_AN_INSTRUCTOR)
+        assert hint_levels(found['gateway']['description']) == [1, 2, 3]
+        assert hint_levels(found['mask']['description']) == hint_levels(found['reading']['description']) == [1]
+        # no count and no text of the lab: the interfaces offer nothing to take
+        assert keys_about_hints(rln) == []
+        assert 'this question has no hint' in refused(rln, 'gateway', 1, capsys)
+        assert not log_of(rln).exists()
+
+    def test_out_of_the_instructor_mode_no_hint_is_left(self, lab):
+        from SRE.command.instructor_mode import action_remove_instructor_mode, action_set_instructor_mode
+        rln = start(lab=lab.path)
+        SRE.args.running_lab = rln
+        action_set_instructor_mode()
+        assert all(text in raw_info(rln) for text in self.SHOWN_TO_AN_INSTRUCTOR)
+        action_remove_instructor_mode()
+        assert not any(secret in raw_info(rln) for secret in EVERY_SECRET) and keys_about_hints(rln) == []
+
+    def test_the_evaluation_writes_no_list(self, lab):
+        archive = evaluate(start(lab=lab.path))
+        assert params.archive_hints_keyword not in archive
+        assert grades(archive) == {'gateway': 4, 'all': 10}
+
+    def test_the_attribute_added_to_a_running_project_and_taken_away(self, lab, capsys):
+        """The lab file is read by each command: hints taken before the line was written are
+        shown no more and count no more; the log is left, and they are back with the line gone."""
+        lab.say(False)
+        rln = start(lab=lab.path)
+        take(rln, 'gateway', 1)
+        take(rln, 'reading', 1)
+        take(rln, 'gateway', 2)
+        assert grades(evaluate(rln)) == {'gateway': 2, 'all': 7}
+        taken = log_of(rln).read_bytes()
+
+        lab.say(True)
+        archive = evaluate(rln)
+        assert grades(archive) == {'gateway': 4, 'all': 10} and params.archive_hints_keyword not in archive
+        assert keys_about_hints(rln) == [] and not any(secret in raw_info(rln) for secret in EVERY_SECRET)
+        assert 'this question has no hint' in refused(rln, 'gateway', 3, capsys)
+        assert log_of(rln).read_bytes() == taken
+
+        lab.say(False)
+        archive = evaluate(rln)
+        assert grades(archive) == {'gateway': 2, 'all': 7}
+        assert [(e['question'], e['level']) for e in archive[params.archive_hints_keyword]] == [
+            ('gateway', 1), ('reading', 1), ('gateway', 2)]
+        raw = raw_info(rln)
+        assert all(text in raw for text in FIRST + SECOND) and not any(text in raw for text in THIRD)
+        assert (questions(rln)['gateway']['hints'], questions(rln)['gateway']['hints_used']) == (3, 2)
+        assert take(rln, 'gateway', 3)['revealed'] is True
 
 
 # -- save and restore ----------------------------------------------------------------------------

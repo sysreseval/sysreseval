@@ -39,7 +39,7 @@ from .form_spec import FIELD_RE as _FORM_SPEC_FIELD_RE, form_fields as _form_fie
 from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoMachine, InfoLab, InfoInterface,
                      InfoSwitch, TranslatedText, _tt_hash_str)
 from .utils import log_error, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \
-    link_states_shown, max_self_grades_in_exam
+    link_states_shown, max_self_grades_in_exam, hints_ignored
 from . import hints as hints_log
 from .instructor_text import (hint, hint_levels, instructor, keep_fragments, set_instructor_context,
                               strip_instructor)
@@ -1871,6 +1871,9 @@ class Grade0:
         # evaluation, and for an archive without the key
         self._archive_hints = None
         self._hints_text = None      # set_hints_text(): what the lab says of its hints
+        # the lab ignores its hints (its attribute no_hints; set, like _default_language, by the
+        # command that grades): no question has a level to take and no level taken counts
+        self._no_hints = False
         self._last_question = None   # the question registered last
         self.full_reset()
 
@@ -2097,8 +2100,8 @@ class Grade0:
     def hints(self) -> list:
         """The hints the student took, oldest first: one dict per level taken, with the hash of
         its question (``"question"``), the level (``"level"``) and the local time
-        (``"at"``, ISO 8601)."""
-        return [dict(e) for e in self._hints]
+        (``"at"``, ISO 8601).  Empty in a lab that ignores its hints (``no_hints = True``)."""
+        return [] if self._no_hints else [dict(e) for e in self._hints]
 
     @property
     def last_question_hash(self) -> str | None:
@@ -2112,7 +2115,10 @@ class Grade0:
 
         The number is the one of the start of the evaluation, the same at every pass of
         :meth:`grade`; an evaluation graded again (``sre re-eval``) gets the one of its archive.
-        For one question it never exceeds the levels its description has now."""
+        For one question it never exceeds the levels its description has now.  In a lab that
+        ignores its hints (``no_hints = True``) it is 0, whatever was taken before."""
+        if self._no_hints:
+            return 0
         if hash is None:
             return sum(hints_log.used_levels(self._hints).values())
         q = self._questions.get(hash)
@@ -2120,10 +2126,16 @@ class Grade0:
             return hints_log.used(self._hints, hash)
         return self._hints_used_of(q)
 
+    def _hint_levels_of(self, q) -> int:
+        """How many levels of hints the question *q* has for its student: the highest level of
+        the ``hint()`` texts of its description, and none in a lab that ignores its hints."""
+        if self._no_hints:
+            return 0
+        return max(hint_levels(q.description), default=0)
+
     def _hints_used_of(self, q) -> int:
         """The levels taken of the question *q*: at most the levels of its description."""
-        levels = max(hint_levels(q.description), default=0)
-        return min(hints_log.used(self._hints, q.question_hash), levels)
+        return min(hints_log.used(self._hints, q.question_hash), self._hint_levels_of(q))
 
     def set_hints_text(self, text):
         """Say what taking hints does to the grading: *text* (a ``str`` or a ``tr()`` text,
@@ -2135,14 +2147,17 @@ class Grade0:
     def _hints_for_archive(self) -> list | None:
         """The ``hints`` list of the archive: the hints taken, each with the title of its question
         and the number of levels that question has when it is one of the lab.  ``None`` (no key)
-        for a lab without hints in which none was taken.  Graded again: the list of the
-        archive, as it was."""
+        for a lab without hints in which none was taken, and for a lab that ignores its hints
+        (``no_hints = True``).  Graded again: the list of the archive, as it was, also by a lab
+        that ignores its hints now (what the student took then is no choice of the lab)."""
         if self._archive_hints is not None:
             return [dict(e) for e in self._archive_hints]
+        if self._no_hints:
+            return None
         known = {}
         has_hints = False
         for q in self._questions.values():
-            levels = max(hint_levels(q.description), default=0)
+            levels = self._hint_levels_of(q)
             has_hints = has_hints or levels > 0
             known[q.question_hash] = (q, levels)
         if not has_hints and not self._hints:
@@ -2509,6 +2524,8 @@ class Grade0:
         module_rvlab = sys.modules[params.srelab_py_name.removesuffix(".py")]
         default_language = getattr(module_rvlab, 'default_language', 'en')
         self._default_language = default_language
+        # before grade(): a lab that ignores its hints counts none in the texts it builds there
+        self._no_hints = hints_ignored(module_rvlab)
         show_nat_network = getattr(module_rvlab, 'show_nat_network', params.default_show_nat_network)
         nat_network_name = getattr(module_rvlab, 'host_network_name', params.default_host_network_name)
         nat_network_color = getattr(module_rvlab, 'host_network_color', params.default_host_network_color)
@@ -2594,9 +2611,11 @@ class Grade0:
             for state, desc in user_allowed_states_raw.items()
         }
 
-        # the hints: how many levels each question has, and how many its student took
+        # the hints: how many levels each question has, and how many its student took (none and
+        # none in a lab that ignores its hints: no key about them is written, and below no text
+        # of a hint is left in the project of a student)
         for q in questions:
-            q.hints = max(hint_levels(q.description), default=0)
+            q.hints = self._hint_levels_of(q)
             q.hints_used = min(hints_log.used(self._hints, q.question_hash), q.hints)
         hints_text = None
         if self._hints_text is not None and any(q.hints for q in questions):
@@ -2616,7 +2635,8 @@ class Grade0:
             hints_text = strip_instructor(hints_text)
         else:
             # every level of the hints stays in the description of its question, like the
-            # instructor texts; a hint() anywhere else is shown to nobody
+            # instructor texts (also in a lab that ignores its hints: the instructor view still
+            # draws them, and nobody can take one); a hint() anywhere else is shown to nobody
             title = keep_fragments(title, instructor=True, hints=0)
             informations = keep_fragments(informations, instructor=True, hints=0)
             for q in questions:

@@ -6,11 +6,11 @@ from .. import params
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
                      normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
-                     cables_required, link_states_shown)
+                     cables_required, link_states_shown, hints_ignored)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
-from ..instructor_text import hint_levels
+from ..instructor_text import hint_levels, strip_instructor
 
 
 def _resolve_srelab_path(lab_cli_arg: str) -> tuple[str, str]:
@@ -63,7 +63,9 @@ def hint_findings(questions, *, informations='', hints_text=None, default_langua
     with_hints = levels_in_all = 0
 
     def name(q):
-        return repr(TranslatedText.from_value(q.title, default_language).resolve(default_language))
+        # by its text: a title that holds a hint() or an instructor text is named without it
+        return repr(TranslatedText.from_value(strip_instructor(q.title), default_language)
+                    .resolve(default_language))
 
     for q in questions:
         levels = hint_levels(q.description)
@@ -247,6 +249,13 @@ def action_check():
         if not link_states_shown(module):
             _ok(f"{params.show_link_states_attribute}: the students are not told the state of the links")
 
+    if hasattr(module, params.no_hints_attribute):
+        # read by its truth, like the attributes above: "False" would turn the hints off
+        if not isinstance(getattr(module, params.no_hints_attribute), bool):
+            _fail(f"{params.no_hints_attribute} = "
+                  f"{getattr(module, params.no_hints_attribute)!r}: True or False is expected")
+            error_quit(f"the {params.no_hints_attribute} attribute of the lab is not a boolean")
+
     if hasattr(module, params.max_self_grades_in_exam_attribute):
         value = getattr(module, params.max_self_grades_in_exam_attribute)
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
@@ -380,16 +389,30 @@ def action_check():
                 raise
     _ok(f"{len(grade.get_questions_ordered())} question(s): references to the course resolved")
     # the hints of the questions (hint()): levels 1, 2, ... without a gap, in descriptions only
+    no_hints = hints_ignored(module)
     failures, notes, (with_hints, levels_in_all) = hint_findings(
         grade.get_questions_ordered(), informations=net_scheme.informations, hints_text=grade._hints_text,
-        default_language=default_language, allow_save_restore=getattr(module, 'allow_save_restore', False) is True)
+        default_language=default_language,
+        # nobody takes the hints of a lab that ignores them: nothing to say of a restored project
+        allow_save_restore=getattr(module, 'allow_save_restore', False) is True and not no_hints)
+    if no_hints:
+        # the lab ignores its hints: a level nobody could take is no failure, only a remark for
+        # the day the attribute goes
+        notes, failures = failures + notes, []
     for note in notes:
         print(f"  --  {note}")
-    if failures:
+    if no_hints:
+        if with_hints:
+            _ok(f"{params.no_hints_attribute}: the hints of this lab are ignored ({with_hints} question(s) with "
+                f"hints, {levels_in_all} level(s) in all): none is offered to the students and none counts "
+                f"in the grading")
+        else:
+            print(f"  --  {params.no_hints_attribute} = True in a lab without hint(): there is nothing to ignore")
+    elif failures:
         for failure in failures:
             _fail(failure)
         error_quit("the hints of a question must have the levels 1, 2, ... without a gap")
-    if with_hints:
+    elif with_hints:
         _ok(f"hints: {with_hints} question(s) with hints, {levels_in_all} level(s) in all"
             + ("" if grade._hints_text is None else ", with the text of the lab (set_hints_text())"))
 

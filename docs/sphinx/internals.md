@@ -341,6 +341,8 @@ Where the text of a hint is:
 
 The grading reads the log once, at the start of the evaluation (`Grade0.load_hints()`; `hints_used()`), and the archive records it (below).
 
+A lab file that says `no_hints = True` ignores its hints (`utils.hints_ignored()`). Each command that grades tells its `Grade` object (`Grade0._no_hints`, set beside the language of the lab: `eval`, `hint`, `re-eval`, `check-eval`, and `save_lab_info()` for every command that writes `info.json`). No question then has a level (`Grade0._hint_levels_of()`), so the `info.json` of a student's project holds no text of a hint and none of the three keys, `sre hint` finds no hint to take, `hints_used()` is 0, and the archive has no `hints` key. The `info.json` of a debug project or of a project in instructor mode keeps the texts in the descriptions, without the keys: the instructor view draws them and no interface offers one. The log is never changed by the attribute. Nothing else reads it: the GUI, the web agent and the portal go by `info.json`.
+
 ## Archive format
 
 Every evaluation writes a `zstandard`-compressed `msgpack` file with a `.zst` extension to `params.archive_dirs` (default `['/var/lib/sre/archives']`; labs may extend the list via a module-level `archive_dirs` attribute). A host named in `params.archive_dirs_by_host` has its own list there: `params.py` puts the entry of the host it runs on in `archive_dirs` when it is imported, so every reader of `params.archive_dirs` gets the directories of its host and none looks at the table.
@@ -402,7 +404,7 @@ archive = {
 }
 ```
 
-`hints` is written for a lab one of whose questions has hints (`[]` when none was taken) and is absent otherwise, so the archives of the other labs are what they were. Each entry is a line of the log of the project with the title of its question, as the lab gives it (a string, or a dict of translations), and the number of levels that question has: a report needs no lab file. `sre re-eval` and `sre check-eval` give `Grade0.hints_used()` the hints of the archive, and `re-eval` writes the list back as it was.
+`hints` is written for a lab one of whose questions has hints (`[]` when none was taken) and is absent otherwise, so the archives of the other labs are what they were. Each entry is a line of the log of the project with the title of its question, as the lab gives it (a string, or a dict of translations), and the number of levels that question has: a report needs no lab file. `sre re-eval` and `sre check-eval` give `Grade0.hints_used()` the hints of the archive, and `re-eval` writes the list back as it was. With a lab that ignores its hints (`no_hints = True`) an evaluation writes no `hints` key, and an archive graded again counts none of its hints while its list is still written back as it was.
 
 Archives are written by `sre eval`, `eval-all`, `eval-exam`, `end-exam`, `re-eval`, and consumed by `sre cat`, `sheet`, `outline`, `check-eval`, `watch` — see [CLI Reference](cli.md).
 

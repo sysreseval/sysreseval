@@ -11,7 +11,7 @@ from .. import archive_summary, params, web_updates
 from .. import hints as hints_log
 from ..lib_sre import Data0
 from ..params import SRE
-from ..utils import user_not_allowed, error_quit
+from ..utils import user_not_allowed, error_quit, hints_ignored
 
 
 def _load_srelab(srelab_arg: str):
@@ -121,6 +121,8 @@ def action_re_eval():
             )
             grade = module_rvlab.Grade(net_scheme=net_scheme)
             grade._default_language = getattr(module_rvlab, 'default_language', 'en')
+            # a lab that ignores its hints now counts none of those the archive recorded
+            grade._no_hints = hints_ignored(module_rvlab)
             grade._use_numerical_marks = getattr(module_rvlab, 'use_numerical_marks', params.use_numerical_marks_by_default)
             grade._maximum_mark = getattr(module_rvlab, 'maximum_mark', params.default_maximum_mark)
         except Exception as e:

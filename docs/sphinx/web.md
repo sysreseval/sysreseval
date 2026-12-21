@@ -2801,7 +2801,8 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   appears at once on every open page of the project, and in the Qt GUI, without a reload; the
   answer being typed keeps the keyboard and its caret. The students of a shared project take
   its hints together. The text of a level is sent to the browser once it is taken, not before
-  (*Security* below).
+  (*Security* below). A lab whose file says `no_hints = True` offers no hint: no button,
+  nothing in the Evaluation tab.
 - **Saved projects** (the link of every page, when the site has them: *Saved projects* above):
   the projects the user saved, each with its lab, its comment, its date, its size and the groups
   it is shared with. **Restore** starts a new project from a save, with the progress of a
@@ -3206,7 +3207,9 @@ What an instructor gets:
   sheet` and `sre outline`. On a debug project or a project in instructor mode of their own,
   an instructor sees every level while the *Instructor mode* button is on (and the audience
   of a presentation of it then does too), the levels taken while it is off, and takes the
-  hints with the button like a student.
+  hints with the button like a student. In such a project of a lab that ignores its hints
+  (`no_hints = True`), the *Instructor mode* button still shows their texts, and there is no
+  button to take one; the projects of that lab count for nothing in the Hints column.
 - **Focus student on project**: the toggle button of a student's project page (off by default)
   brings the student to what the instructor is looking at. While it is on, every page of the
   student that does not show the project goes to it (now, and any page they open later: the
@@ -3565,7 +3568,9 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   against the project, and takes the levels in order, one request at a time per project. The
   portal checks who asks before it reads what is asked, and relays the hash of the question
   (128 characters at most) and the level (99 at most), nothing else of the request. After the
-  end of an exam no hint is taken.
+  end of an exam no hint is taken. For a lab that ignores its hints (`no_hints = True`) no
+  text of a hint is in the `info.json` of a student's project, so none can be sent, and the
+  agent answers 404 to a request for one.
 - **The saved projects.** A save is written by `sre save` and read by `sre restore` only; no
   file of a user ever reaches the directory, and the directory is closed to the local users of
   the hosts. Who may see, restore, share or delete a save is decided by the portal (it knows the

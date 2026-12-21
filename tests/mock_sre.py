@@ -718,9 +718,12 @@ class Mock:
         from SRE.command.hint import HintError, take_hint   # the real rules and messages
         running_lab_name = self.require_project(self.args.running_lab)
         questions = {q.question_hash: q for q in stub_questions(hints=self.has_hints())}
+        # what take_hint() asks of a grade: the questions, and the levels of one (the stub lab
+        # never ignores its hints: a lab that does is, for the pages, a lab without hints)
+        grade = type('Grade', (), {'_questions': questions, '_hint_levels_of': staticmethod(
+            lambda q: max(hint_levels(q.description), default=0))})()
         try:
-            result = take_hint(type('Grade', (), {'_questions': questions})(), running_lab_name,
-                               self.args.question, self.args.level)
+            result = take_hint(grade, running_lab_name, self.args.question, self.args.level)
         except HintError as e:
             error_quit(str(e))
         with hints_log.locked(params.hints_lock_filename(running_lab_name)):

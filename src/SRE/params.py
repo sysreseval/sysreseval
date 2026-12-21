@@ -1197,6 +1197,10 @@ show_link_states_attribute = "show_link_states"
 # Lab attribute (0 when the lab does not set it; the field of InfoLab too): how many self-evaluations a student may
 # run during an exam, whatever allow_self_grade says (exam_self_evals.py)
 max_self_grades_in_exam_attribute = "max_self_grades_in_exam"
+# Lab attribute (False when the lab does not set it): True = the hints of the lab (its hint() texts) are ignored:
+# none is offered to a student nor written in the info.json of their project, `sre hint` takes none, and the
+# grading counts none (Grade0.hints_used() is 0).  An instructor still reads them in the instructor view.
+no_hints_attribute = "no_hints"
 
 self_grade_timestamp_dir = sre_pub_dir + "/last_self_grades"
 

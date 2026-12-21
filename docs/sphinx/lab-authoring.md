@@ -1189,7 +1189,24 @@ Rules:
 
 In a **debug project** and in a project in **instructor mode**, the page of the instructor shows every level while its *Instructor mode* button is on, beside the instructor texts, and what the student took while it is off; the button of the hints still takes them one by one, for the project itself.
 
-Who takes a hint: the student of the project, in the GUI or on the web site (the students of a [shared project](web.md) take them together); an instructor who opens a student's project reads the hints the student took and takes none. During an exam the hints work as outside one: whether a lab used in an exam offers hints, and what they cost, is the choice of its file.
+Who takes a hint: the student of the project, in the GUI or on the web site (the students of a [shared project](web.md) take them together); an instructor who opens a student's project reads the hints the student took and takes none. During an exam the hints work as outside one: whether a lab used in an exam offers hints, and what they cost, is the choice of its file (`no_hints = True`, below, turns them off without removing them).
+
+**Turning the hints off.** `no_hints = True` at the top level of the lab file makes the lab ignore its hints, without removing any `hint()` call: for an exam built on a lab that has hints, or for a variant of such a lab.
+
+```python
+no_hints = True
+```
+
+For its students and for the grading the lab then has no hint:
+
+- no question has a button, and nothing of a hint is written in the `info.json` of a student's project, not even a level taken before;
+- `sre hint` refuses every question (*this question has no hint*);
+- in `grade()`, `self.hints_used(...)` is 0 and `self.hints` is empty, whatever was taken; the text of `set_hints_text()` is shown nowhere;
+- the archive of an evaluation has no `hints` key, as for a lab without hints: the reports get no hints column from it.
+
+An instructor still reads the hints: in a debug project and in a project in instructor mode, every level is drawn while the *Instructor mode* button is on, beside the instructor texts, and nobody can take one. `sre check` says how many questions and levels are ignored; a gap in the levels is then a remark, not a failure, and a value that is neither `True` nor `False` fails the check.
+
+The lab file is read by every command, so the attribute also applies to a project that is already running: its `info.json` is written again, without the hints, at its next evaluation or state. The log of the hints taken is left as it is: once the attribute is gone, they are shown and counted again. An archive graded again (`sre re-eval`, `sre check-eval`) by a lab that ignores its hints now is graded with none, and keeps the list of the hints its student had taken.
 
 Limits: the hints belong to a running project. A student who closes the project and starts the lab again has taken none; a project restored from a save has those taken before that save (`sre check` notes it for a lab with `allow_save_restore = True`). A grade that depends on the hints should therefore not be the only reason to keep a project.
 
@@ -1253,7 +1270,7 @@ Override `mark_exo_eval()` (and/or `mark_self_eval()`) on the `Grade` subclass w
 | `self.question_text(title, section='', description='', hash=None, order=None, default_answer='', cheat_answers=None)` | Register a free-text question; returns the student's answer (or `default_answer`). See [Questions](#questions). |
 | `self.question_form(title, section='', description='', hash=None, order=None, cheat_answers=None)` | Register a form question: one input per `@@{field:spec}@@` marker of the description — single-line text with a regex, multi-line text, dropdown, checkbox, a field named `name~N` being drawn on the row of its label; the grammar is in [Questions](#questions). Returns the student's answers as `{field: value}`, `{}` before the first answer. |
 | `self.question_dummy(title, section='', description='', hash=None, order=None)` | Display-only block (no input shown to the student). See [Questions](#questions). |
-| `self.hints_used(hash=None)`, `self.hints`, `self.last_question_hash`, `self.set_hints_text(text)` | The hints the student took (`hint()` texts in the descriptions of the questions) and the text of the lab about them. See [Hints](#hints--hint). |
+| `self.hints_used(hash=None)`, `self.hints`, `self.last_question_hash`, `self.set_hints_text(text)` | The hints the student took (`hint()` texts in the descriptions of the questions) and the text of the lab about them; none in a lab that says `no_hints = True`. See [Hints](#hints--hint). |
 | `self.add_grade_part(title, description='')` | Register a named group of grade elements and return the resulting `GradePart`. Pass it to `add_grade_element(..., grade_part=...)` to associate elements with this group; parts render in registration order with a subtotal row per part in the GUI Evaluations view and in `sre outline` PDFs. |
 | `self.add_grade_element(title, max_grade, description='', grade=0, scope=params.BOTH_EVAL_SCOPE, grade_part=None, bonus=False)` | Add a graded rubric item. `scope` is a bitmask: `SELF_EVAL_SCOPE` (1) restricts the element to student self-eval, `EXO_EVAL_SCOPE` (2) restricts it to instructor/auto eval / `sre outline` / `sre sheet`, `BOTH_EVAL_SCOPE` (3, default) shows it everywhere. `grade_part` is a `GradePart` returned by `add_grade_part()`. `bonus=True` makes a bonus element: its grade counts, its `max_grade` is shown (with "Bonus") but not counted, and the mark is capped at the maximum (see [Bonus elements](#bonus-elements)). |
 | `self.set_grade(title, grade)` | Set the score of a previously registered element. |
@@ -2955,6 +2972,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 | `delay_between_self_grade` | `int` | `0` | Cooldown in seconds between two student self-evaluations (only enforced for `sre --user eval --auto-eval`, i.e. when the student presses **Start evaluation** in the GUI; periodic background evals do not count). The remaining delay is stored under `params.self_grade_timestamp_dir` (`/var/lib/sre/last_self_grades/{lab_name}`) |
 | `max_self_grades_in_exam` | `int` | `0` | How many self-evaluations a student may run **during an exam**, for example `3`; `0`: none. During an exam this number decides alone, whatever `allow_self_grade` says; outside an exam it changes nothing. `delay_between_self_grade` applies between them. See [Self-evaluations during an exam](exam.md#self-evaluations-during-an-exam) |
 | `no_mark_on_self_grade` | `bool` | `False` | During a student-triggered evaluation, hide numeric grades and show only the `OK` / `MEH` / `FAIL` letters |
+| `no_hints` | `bool` | `False` | If `True`, the [hints](#hints--hint) of the lab (its `hint()` texts) are ignored: no student is offered one, none is written in the `info.json` of a student's project, `sre hint` takes none, and `self.hints_used()` is 0 in `grade()`. An instructor still reads them with the *Instructor mode* button of a debug project or of a project in instructor mode. `sre check` refuses a value that is not a `bool` |
 | `hide_potential_penalty_grades_in_self_grade` | `bool` | `False` | During a student-triggered evaluation, drop grade-list entries whose `grade` and `max_grade` are both `0` (i.e. penalty rubrics that have not yet fired). Has no effect on instructor-triggered evals |
 
 ### Automatic evaluation
