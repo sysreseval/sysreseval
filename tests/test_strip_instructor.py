@@ -151,6 +151,16 @@ class TestOtherPositions:
     def test_attribute_call(self):
         assert strip('import SRE.lib_sre as lib\nx = lib.instructor("a") + "b"\n') == 'import SRE.lib_sre as lib\nx = "b"\n'
 
+    def test_the_hints_of_a_question_stay(self):
+        """`hint()` texts are for the students: a stripped lab keeps them, beside a solution too;
+        a hint written inside an instructor text was instructor text, and goes with it."""
+        source = ('from SRE.lib_sre import hint, instructor, tr\n'
+                  'd = tr("q") + hint(tr("h1")) + instructor(tr("s")) + hint(tr("h2"), level=2)\n'
+                  'e = instructor(tr("s") + hint(tr("h3")))\n')
+        assert strip(source) == ('from SRE.lib_sre import hint, tr\n'
+                                 'd = tr("q") + hint(tr("h1")) + hint(tr("h2"), level=2)\n'
+                                 "e = ''\n")
+
     def test_other_functions_are_left_alone(self):
         source = 'x = instructors("a") + tr("b") + self.instructor_mode\n'
         result = strip_source(source.encode())

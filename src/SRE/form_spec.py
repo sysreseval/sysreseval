@@ -50,7 +50,7 @@ from typing import Callable, Literal
 
 from . import params
 from .common import TranslatedText, form_field_lines
-from .instructor_text import markdown_to_html, rebalance_fragments, strip_instructor, unwrap_instructor
+from .instructor_text import keep_fragments, markdown_to_html, rebalance_fragments, unwrap_instructor
 
 # the one regex of the grammar: group 1 = field name, group 2 = spec
 FIELD_RE = re.compile(r'@@\{([^:}]+):([^}]*)\}@@')
@@ -71,14 +71,15 @@ class TextChunk:
     """A run of markdown between two fields (or before the first / after the last one)."""
     text: str
 
-    def visible_text(self, show_instructor: bool = False) -> str:
-        """The text without the instructor marks: the fragments kept with *show_instructor*,
-        removed otherwise (what a student sees)."""
-        return unwrap_instructor(self.text) if show_instructor else strip_instructor(self.text)
+    def visible_text(self, show_instructor: bool = False, hints: int | None = 0) -> str:
+        """The text without the marks of its fragments: the instructor fragments kept with
+        *show_instructor*, removed otherwise (what a student sees), and the hints kept up to
+        the level *hints* (``None``: all of them)."""
+        return unwrap_instructor(keep_fragments(self.text, instructor=show_instructor, hints=hints))
 
-    def has_text(self, show_instructor: bool = False) -> bool:
-        """True when something remains to draw once the instructor marks are handled."""
-        return bool(self.visible_text(show_instructor).strip())
+    def has_text(self, show_instructor: bool = False, hints: int | None = 0) -> bool:
+        """True when something remains to draw once the fragments are handled."""
+        return bool(self.visible_text(show_instructor, hints).strip())
 
 
 @dataclass
@@ -378,23 +379,25 @@ def field_to_json(chunk: FieldChunk) -> dict:
     return item
 
 
-def chunks_to_json(chunks, *, show_instructor: bool, markdown: Callable | None = None) -> list:
+def chunks_to_json(chunks, *, show_instructor: bool, hints: int | None = 0,
+                   markdown: Callable | None = None) -> list:
     """The chunks as JSON objects, in the order of :func:`layout_rows`: ``{"type": "text",
     "html": ...}`` for a text with something to draw (the instructor fragments shown with
-    *show_instructor*, left out otherwise, like the GUI), rendered by *markdown*
-    (``instructor_text.markdown_to_html`` with *show_instructor* by default), and
+    *show_instructor*, left out otherwise, like the GUI; the hints shown up to the level
+    *hints*, ``None`` for all of them), rendered by *markdown*
+    (``instructor_text.markdown_to_html`` with *show_instructor* and *hints* by default), and
     :func:`field_to_json` for a field.  A checkbox whose previous item is a text goes on its
     row, as in the GUI.  The items of an inline row all carry the same ``"row"`` number, which
     no other item has: the list stays flat, a reader that ignores the key draws the form with
     one field per row."""
     if markdown is None:
         def markdown(text):
-            return markdown_to_html(text, show_instructor=show_instructor)
+            return markdown_to_html(text, show_instructor=show_instructor, hints=hints)
     result = []
     for index, row in enumerate(layout_rows(chunks)):
         for chunk in row.items:
             if isinstance(chunk, TextChunk):
-                if not chunk.has_text(show_instructor):
+                if not chunk.has_text(show_instructor, hints):
                     continue
                 item = {"type": "text", "html": markdown(chunk.text)}
             else:

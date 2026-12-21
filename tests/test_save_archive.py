@@ -211,6 +211,46 @@ class TestPayload:
         assert not (dest / 'files' / 'passwd').exists()
         assert not (dest / 'files' / 'passwd').is_symlink()
 
+    @pytest.mark.parametrize('kind', ['file', 'link', 'hard link', 'directory', 'below'])
+    def test_the_log_of_the_hints_is_one_regular_file(self, tmp_path, kind):
+        """The log of the hints a student took (`hints.log`) comes out of a save file as one
+        regular file or not at all: the restore reads its entries from that name."""
+        name = sa.params.hints_log_name
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode='w') as tar:
+            for member, content in (('data.json', b'{}'), ('kathara.tar', b'x')):
+                info = tarfile.TarInfo(member)
+                info.size = len(content)
+                tar.addfile(info, io.BytesIO(content))
+            if kind == 'file':
+                info = tarfile.TarInfo(name)
+                info.size = 2
+                tar.addfile(info, io.BytesIO(b'{}'))
+            elif kind in ('link', 'hard link'):
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.SYMTYPE if kind == 'link' else tarfile.LNKTYPE
+                info.linkname = 'data.json'             # inside the destination: the data filter lets it in
+                tar.addfile(info)
+            else:
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.DIRTYPE
+                info.mode = 0o755
+                if kind == 'directory':
+                    tar.addfile(info)
+                else:
+                    info = tarfile.TarInfo(f'{name}/inner')
+                    info.size = 1
+                    tar.addfile(info, io.BytesIO(b'x'))
+        buf.seek(0)
+        dest = tmp_path / 'dest'
+        dest.mkdir()
+        sa.extract_payload(buf, str(dest))
+        assert (dest / 'data.json').exists()
+        if kind == 'file':
+            assert (dest / name).read_bytes() == b'{}' and not (dest / name).is_symlink()
+        else:
+            assert not os.path.lexists(dest / name)
+
     def test_missing_required_member(self, tmp_path):
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode='w') as tar:

@@ -165,6 +165,11 @@ const ctx = {
       tabs.questions.setAnswers(state.answers);
     }
   },
+  // the project as an answer of the agent just described it (a hint taken: its text is in the
+  // description): applied at once, as the `info` event that follows it is
+  projectChanged(project) {
+    applyProject(project);
+  },
   // a new terminal every time, in a floating window over the page whatever the tab shown, like
   // the external xterm the Connect buttons of the Qt GUI open
   openTerminal(device) {

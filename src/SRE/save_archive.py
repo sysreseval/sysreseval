@@ -141,6 +141,7 @@ def _read_exact(fileobj, n: int) -> bytes:
 _PAYLOAD_TOP_LEVEL = frozenset({
     params.data_json_name, params.save_kathara_name, params.answer_dir_name,
     params.files_dir_name, params.save_user_public_member, params.private_mount_dir_name,
+    params.hints_log_name,
 })
 
 
@@ -261,16 +262,20 @@ def _add_file(tar: tarfile.TarFile, source, arcname: str):
 
 def write_payload(fileobj, data_json_path, kathara_tar_path,
                   answers_dir, files_dir, user_public_dir, mnt_dir, machine_owner=None,
-                  links_protected: bool | None = None):
+                  links_protected: bool | None = None, hints_log=None):
     """Write the payload tar stream to *fileobj* (a plain stream or an :class:`EncryptingWriter`).
     The two files are paths or binary file objects already open (:func:`_add_file`); each of
     the four directories is a path, a descriptor of the directory (what a command that reads a
     project as root gives: ``project_files``), or ``None``.
     *machine_owner*, *links_protected*: see :func:`_add_tree`; the first is asked for the
-    members of ``user_public/`` and ``mnt/``."""
+    members of ``user_public/`` and ``mnt/``.
+    *hints_log*: the log of the hints the student took (``SRE/hints.py``), a path or a binary
+    file object already open; ``None`` for a project without one."""
     with tarfile.open(fileobj=fileobj, mode='w|', format=tarfile.PAX_FORMAT) as tar:
         _add_file(tar, data_json_path, params.data_json_name)
         _add_file(tar, kathara_tar_path, params.save_kathara_name)
+        if hints_log is not None:
+            _add_file(tar, hints_log, params.hints_log_name)
         for src, member in ((answers_dir, params.answer_dir_name),
                             (files_dir, params.files_dir_name),
                             (user_public_dir, params.save_user_public_member),
@@ -313,6 +318,11 @@ def _restore_filter(member: tarfile.TarInfo, dest_path: str):
         return None
     if top in _NO_LINK_TOP_LEVEL and (member.issym() or member.islnk()):
         log_error(f"restore: skipping '{member.name}': no link in {top}/")
+        return None
+    # - the log of the hints is one regular file (its entries are read again one by one by the
+    #   restore, which writes the log of the new project itself).
+    if top == params.hints_log_name and (len(parts) != 1 or not member.isreg()):
+        log_error(f"restore: skipping '{member.name}': {top} is one regular file")
         return None
     try:
         return tarfile.data_filter(member, dest_path)

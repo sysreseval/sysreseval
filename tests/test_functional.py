@@ -1770,9 +1770,12 @@ class TestInstructorMode:
         mock_sre_args.running_lab = rln
         chowned = []
         monkeypatch.setattr(os, 'geteuid', lambda: 0)
-        monkeypatch.setattr(os, 'fchown', lambda fd, uid, gid: chowned.append((uid, gid)))
+        monkeypatch.setattr(os, 'fchown', lambda fd, uid, gid: chowned.append((os.fstat(fd).st_ino, uid, gid)))
         action_set_instructor_mode()
-        assert chowned == [(params.sre_uid, -1)]
+        # info.json, and the lock of the hints log that is held while it is written
+        info_file = Path(params.info_filename(rln)).stat().st_ino
+        lock_file = Path(params.hints_lock_filename(rln)).stat().st_ino
+        assert sorted(chowned) == sorted([(info_file, params.sre_uid, -1), (lock_file, params.sre_uid, -1)])
         assert _info(rln)['instructor_mode'] is True
 
     # -- sbin/strip-instructor

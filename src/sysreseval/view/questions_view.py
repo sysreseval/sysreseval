@@ -1,14 +1,14 @@
 import json
 import sys
 
-from PySide6.QtCore import QEvent, Signal
+from PySide6.QtCore import QEvent, QProcess, QTimer, Signal
 from PySide6.QtGui import Qt, QFont
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QSplitter, QListWidget, QTextEdit,
-    QTextBrowser, QStackedWidget,
+    QTextBrowser, QStackedWidget, QHBoxLayout, QLabel, QMessageBox, QPushButton,
 )
 
-from SRE import params, theme_colors
+from SRE import hints as hints_log, params, theme_colors
 from SRE.answers import (
     answers_lock, file_signature, load_answers, merge_cheat, read_exam_json, save_answers,
     session_identity, with_metadata,
@@ -30,6 +30,9 @@ _SESSION_IDENTITY = session_identity()
 # (the temporary file of an atomic write is created 0600)
 ANSWERS_FILE_MODE = 0o644
 
+# How long the command that takes a hint (`sre hint`) may run: its process is ended after that
+HINT_TIMEOUT_MS = 60_000
+
 # Edit → Find: a match is (row of its question, segment, start, end); the segment 0 of a question
 # is its title in the list, the next ones are the texts drawn for it (one for a text question,
 # one per text browser of a form), where start and end are positions (find.find_spans)
@@ -38,6 +41,7 @@ _TITLE = 0
 
 class QuestionsView(QWidget):
     find_changed = Signal()     # the matches of the search, or the current one, changed by themselves
+    hint_taken = Signal()       # a hint was taken: info.json was written again with its text
 
     def __init__(self, questions: list, running_lab_name: str, parent=None):
         super().__init__(parent)
@@ -53,6 +57,12 @@ class QuestionsView(QWidget):
         self._current_form_widget: FormQuestionWidget | None = None
         self._lang_priority = settings.get_language_priority()
         self._show_instructor = False  # instructor fragments drawn (instructor mode, button on)
+        self._hints_text = None                      # what the lab says of its hints (info.json), None: nothing
+        self._hint_process: QProcess | None = None   # the `sre hint` this view started, while it runs
+        self._hint_timed_out = False
+        self._hint_question = None                   # the hash of the question it is about
+        self._hint_error_text = ""                   # what went wrong with the last hint asked,
+        self._hint_error_question = None             # and the question that was about
         # Edit → Find: the text searched, the plain texts of every question as drawn (built at the
         # first search, dropped when the questions are listed again), the matches in the order
         # of the tab and the index of the current one, which is always in the question displayed
@@ -93,8 +103,33 @@ class QuestionsView(QWidget):
 
         self._right_panel.addWidget(right_splitter)   # index 0
 
+        # Under the question displayed, when it has hints: the button that shows the next level
+        # (and what went wrong with the last one asked)
+        self._hint_bar = QWidget()
+        hint_layout = QHBoxLayout(self._hint_bar)
+        hint_layout.setContentsMargins(4, 4, 4, 4)
+        self.hint_button = QPushButton()
+        self.hint_button.clicked.connect(self._take_hint)
+        hint_layout.addWidget(self.hint_button)
+        self.hint_error = QLabel()
+        self.hint_error.setWordWrap(True)
+        self.hint_error.hide()
+        hint_layout.addWidget(self.hint_error, 4)
+        hint_layout.addStretch(1)
+        self._hint_bar.hide()
+        self._hint_timer = QTimer(self)
+        self._hint_timer.setSingleShot(True)
+        self._hint_timer.timeout.connect(self._on_hint_timeout)
+
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(0)
+        right_layout.addWidget(self._right_panel, 1)
+        right_layout.addWidget(self._hint_bar)
+
         splitter.addWidget(self.list_widget)
-        splitter.addWidget(self._right_panel)
+        splitter.addWidget(right)
         outer.addWidget(splitter)
 
         self.question_text.installEventFilter(self)
@@ -118,6 +153,152 @@ class QuestionsView(QWidget):
         if self._right_panel.currentIndex() != 1 and 0 <= row < len(self._questions):
             self.question_text.setHtml(self._description_html(self._questions[row]))
         self._draw_find()
+        self._show_hint_error(self._hint_error_text)
+
+    # ------------------------------------------------------------------
+    # Hints
+    # ------------------------------------------------------------------
+    # For a question that has hints, info.json tells how many levels it has and how many its
+    # student took; in the project of a student its text holds the levels taken and no other.
+    # The next level is asked from `sre hint`, which writes info.json again: the new text comes
+    # through update_data().  The command is a QProcess of this view, as the evaluation of the
+    # Evaluation tab (signals to bound methods only).
+
+    def set_hints_text(self, text):
+        """What the lab says of its hints (``hints_text`` of info.json; ``None``: nothing): shown
+        in the question asked before a hint is taken.  Without it a hint is shown at once."""
+        self._hints_text = text or None
+
+    @staticmethod
+    def _hints_of(q: dict) -> tuple:
+        """``(levels, taken)`` of the hints of the question *q*; ``(0, 0)`` without hints."""
+        return hints_log.of_question(q)
+
+    def _hints_shown(self, q: dict) -> int | None:
+        """The level of the hints drawn in the text of *q*: those its student took; every one in
+        the instructor view (the project of an instructor holds them all)."""
+        return None if self._show_instructor else self._hints_of(q)[1]
+
+    def _displayed_question(self) -> dict | None:
+        row = self.list_widget.currentRow()
+        return self._questions[row] if 0 <= row < len(self._questions) else None
+
+    def _sync_hint_bar(self):
+        """Show the button of the question displayed, hide it for a question without hints."""
+        q = self._displayed_question()
+        levels, taken = self._hints_of(q) if q is not None else (0, 0)
+        if self._hint_error_text and q is not None and q.get("question_hash") != self._hint_error_question:
+            # the error of another question (no question at all: the list is being drawn again)
+            self._show_hint_error("")
+        if not levels:
+            self._hint_bar.hide()
+            return
+        if taken >= levels:
+            self.hint_button.setText(self.tr("All hints shown"))
+        else:
+            self.hint_button.setText(self.tr("Show hint {level} of {total}").format(level=taken + 1, total=levels))
+        self.hint_button.setEnabled(taken < levels and self._hint_process is None)
+        self._hint_bar.show()
+
+    def _show_hint_error(self, text: str):
+        self._hint_error_text = text
+        self.hint_error.setText(text)
+        self.hint_error.setStyleSheet(f"color: {theme.color_name(theme_colors.ERROR)};")
+        self.hint_error.setHidden(not text)
+
+    def _hint_confirmation(self, level: int, levels: int) -> QMessageBox:
+        """The question asked before a hint is taken, with what the lab says of its hints."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(self.tr("Hint"))
+        box.setText(self.tr("Show hint {level} of {total}?").format(level=level, total=levels))
+        box.setInformativeText(theme.content_html(self._resolve(self._hints_text)))
+        box.addButton(self.tr("Show the hint"), QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton(self.tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        return box
+
+    def _confirm_hint(self, level: int, levels: int) -> bool:
+        box = self._hint_confirmation(level, levels)
+        box.exec()
+        confirmed = box.buttonRole(box.clickedButton()) == QMessageBox.ButtonRole.AcceptRole
+        box.deleteLater()
+        return confirmed
+
+    def _take_hint(self):
+        q = self._displayed_question()
+        if q is None or self._hint_process is not None:
+            return      # one hint at a time, whatever the button shows
+        levels, taken = self._hints_of(q)
+        q_hash = q.get("question_hash")
+        if taken >= levels or not isinstance(q_hash, str) or not q_hash:
+            return
+        self._show_hint_error("")
+        # a lab that says what its hints do to the grade: the student confirms each of them
+        if self._hints_text and not self._confirm_hint(taken + 1, levels):
+            return
+        # "--": the hash of a question is any text its lab chose
+        args = ["hint", "--", self._running_lab_name, q_hash, str(taken + 1)]
+        util.log_wrapper_cmd([params.sre_wrapper] + args)
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+        process.setStandardInputFile(QProcess.nullDevice())
+        process.finished.connect(self._on_hint_finished)
+        process.errorOccurred.connect(self._on_hint_error)
+        self._hint_process = process
+        self._hint_question = q_hash
+        self._hint_timed_out = False
+        self._hint_timer.start(HINT_TIMEOUT_MS)
+        self._sync_hint_bar()
+        # last: a program that cannot be started is told from inside start()
+        process.start(params.sre_wrapper, args)
+
+    def _end_hint_process(self):
+        process, self._hint_process = self._hint_process, None
+        self._hint_timer.stop()
+        self._hint_timed_out = False
+        if process is not None:
+            process.deleteLater()
+
+    def _on_hint_timeout(self):
+        if self._hint_process is not None:
+            self._hint_timed_out = True
+            self._hint_process.kill()    # finished() follows
+
+    def _signalling_hint_process(self) -> QProcess | None:
+        """The command that runs, when the signal being handled is its own."""
+        if self._hint_process is None or self.sender() is not self._hint_process:
+            return None
+        return self._hint_process
+
+    def _on_hint_error(self, error):
+        process = self._signalling_hint_process()
+        if process is None or error != QProcess.ProcessError.FailedToStart:
+            return      # every other error is followed by finished()
+        detail = process.errorString()
+        self._end_hint_process()
+        self._hint_failed(detail)
+
+    def _on_hint_finished(self, exit_code: int, exit_status):
+        process = self._signalling_hint_process()
+        if process is None:
+            return
+        stderr = process.readAllStandardError().data().decode(errors="replace").strip()
+        timed_out = self._hint_timed_out
+        self._end_hint_process()
+        if timed_out:
+            self._hint_failed(f"timed out after {HINT_TIMEOUT_MS // 1000} seconds")
+        elif exit_status != QProcess.ExitStatus.NormalExit or exit_code != 0:
+            self._hint_failed(stderr or f"exit {exit_code}")
+        else:
+            self._sync_hint_bar()
+            self.hint_taken.emit()      # info.json is read again: update_data() draws the hint
+
+    def _hint_failed(self, detail: str):
+        self._hint_error_question = self._hint_question
+        self._show_hint_error(self.tr("The hint could not be shown: {error}").format(error=detail))
+        self._sync_hint_bar()
 
     # ------------------------------------------------------------------
     # Edit → Find (the interface ProjectWidget drives; the same in InformationsView)
@@ -168,10 +349,11 @@ class QuestionsView(QWidget):
 
     def _drawn_html(self, q: dict) -> list:
         """The HTML of each text the tab draws for the question *q*, in order."""
+        hints = self._hints_shown(q)
         if q.get("question_type") == _FORM_TYPE:
             texts = shown_texts(self._resolve(q.get("description", "")), self._show_instructor,
-                                placeholder_label(q.get("description", ""), self._lang_priority))
-            return [theme.content_html(text, show_instructor=self._show_instructor) for text in texts]
+                                placeholder_label(q.get("description", ""), self._lang_priority), hints)
+            return [theme.content_html(text, show_instructor=self._show_instructor, hints=hints) for text in texts]
         return [self._description_html(q)]
 
     def _find_all(self) -> list:
@@ -258,7 +440,7 @@ class QuestionsView(QWidget):
 
     def _description_html(self, q: dict) -> str:
         return theme.content_html(self._resolve(q.get("description", "")),
-                                  show_instructor=self._show_instructor)
+                                  show_instructor=self._show_instructor, hints=self._hints_shown(q))
 
     def _title_text(self, q: dict) -> str:
         """Title of the question list (plain text): instructor fragments kept or removed."""
@@ -457,6 +639,7 @@ class QuestionsView(QWidget):
                                       here[0] if here else None)
             self._draw_find()
             self.find_changed.emit()
+        self._sync_hint_bar()
 
     def set_language_priority(self, priority: list):
         self._lang_priority = priority
@@ -498,6 +681,7 @@ class QuestionsView(QWidget):
             show_instructor=self._show_instructor,
             # an untouched dropdown is saved on this option of value '', not on its first answer
             placeholder=placeholder_label(q.get("description", ""), self._lang_priority),
+            hints=self._hints_shown(q),
         )
         fw.answer_changed.connect(lambda s, h=q_hash: self._on_form_answer_changed(h, s))
         self._current_form_widget = fw
@@ -508,6 +692,7 @@ class QuestionsView(QWidget):
     def _display_current_question(self, index):
         self._show_question(index)
         self._find_question_drawn()
+        self._sync_hint_bar()
 
     def _show_question(self, index):
         if index < 0 or index >= len(self._questions):

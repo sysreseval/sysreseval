@@ -97,6 +97,7 @@ SRE_VERSION = 'sre_version'                # the version of sre that evaluated i
 LOGIN = 'login'
 HOSTNAME = 'hostname'
 EXAM_JSON = 'exam_json'
+HINTS = 'hints'                            # the hints the student had taken; missing for a lab without hints
 
 
 class ArchiveFileError(Exception):
@@ -591,10 +592,10 @@ def _file_size(content) -> int:
 
 def archive_view(raw: dict, *, max_output: int = MAX_OUTPUT_CHARS, max_outputs: int = MAX_OUTPUTS_CHARS) -> dict:
     """What ``sre cat --json`` prints of an archive (its ``data``, ``tests``, ``errors``,
-    ``answers`` and ``grades`` sections, key for key), with ``files`` as ``[{name, size}]``
-    (the contents are downloaded one by one), the long outputs cut, and the text of an error
-    that has translations left as its dict (the page resolves it in its language; ``sre cat``
-    prints the dict as a string)."""
+    ``answers`` and ``grades`` sections, key for key, and ``hints`` for an archive that has the
+    key), with ``files`` as ``[{name, size}]`` (the contents are downloaded one by one), the long
+    outputs cut, and the text of an error that has translations left as its dict (the page
+    resolves it in its language; ``sre cat`` prints the dict as a string)."""
     answers = raw.get('answers')
     answers = answers if isinstance(answers, dict) else {}
     try:
@@ -605,6 +606,11 @@ def archive_view(raw: dict, *, max_output: int = MAX_OUTPUT_CHARS, max_outputs: 
     files = raw.get('files')
     files = files if isinstance(files, dict) else {}
     total = raw.get('total_grade', 0)
+    hints = {}
+    if HINTS in raw:
+        taken = raw[HINTS]
+        hints = {'hints': _plain([dict(e) for e in taken if isinstance(e, dict)])
+                 if isinstance(taken, (list, tuple)) else None}
     return {
         'data': _plain(data),
         'tests': _tests(raw.get('tests', {}), [max_outputs], max_output),
@@ -628,6 +634,7 @@ def archive_view(raw: dict, *, max_output: int = MAX_OUTPUT_CHARS, max_outputs: 
             'maximum_mark': _plain(raw.get('maximum_mark')),
             EXAM_JSON: _plain(raw.get(EXAM_JSON)),
         },
+        **hints,
         'files': [{'name': str(name), 'size': _file_size(content)} for name, content in files.items()],
     }
 

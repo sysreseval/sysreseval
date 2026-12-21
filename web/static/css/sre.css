@@ -56,6 +56,8 @@
   --grade-separator: #000000;       /* the line between two parts */
   --instructor-text: #b00020;       /* the instructor() fragments that name no colour (params.instructor_*_color) */
   --instructor-text-bg: #ffe3e3;
+  --hint-text: #0b5d1e;             /* the hint() fragments that name no colour (params.hint_*_color) */
+  --hint-text-bg: #e2f4e5;
   --schema-bg: #ffffff;
   --terminal-tab-bg: #ececec;
   --icon-muted: #777777;            /* the close and pop-out marks of a terminal tab */
@@ -618,6 +620,14 @@ html[data-theme="dark"] span.instructor { color: var(--instructor-text) !importa
 @media (prefers-color-scheme: dark) {
   html[data-theme="system"] span.instructor { color: var(--instructor-text) !important; background-color: var(--instructor-text-bg) !important; }
 }
+/* a hint() fragment the student took (the class of SRE/instructor_text.py; not `hint`, the
+   class of the small notes of the pages): the same scheme, the inline pair of the host
+   (params.hint_text_color / hint_background_color) on a light page, the pair of the theme on a
+   dark one */
+html[data-theme="dark"] span.lab-hint { color: var(--hint-text) !important; background-color: var(--hint-text-bg) !important; }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] span.lab-hint { color: var(--hint-text) !important; background-color: var(--hint-text-bg) !important; }
+}
 .instructor-option { display: block; margin: 8px; }
 /* the project mode of the Open page (instructors): three radios, one per line */
 fieldset.start-mode { border: 0; padding: 0; }
@@ -804,6 +814,37 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
   font-size: var(--content-font-size);
 }
 .question-panel textarea.answer.nowrap { white-space: pre; overflow-x: auto; }
+/* the hints of a question: under the question, the button that takes the next level and the
+   refusal of the last one asked */
+.question-panel .hint-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+}
+.question-panel .hint-bar .hint-error { font-size: 12px; }
+/* what the lab says of its hints, in the colours of a hint: above the evaluation table, and in
+   the question asked before a hint is taken */
+.evaluation-hints, dialog.hint-dialog .hints-text {
+  flex: none;
+  margin: 0 8px 8px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  color: var(--hint-text);
+  background: var(--hint-text-bg);
+}
+.evaluation-hints > :first-child, dialog.hint-dialog .hints-text > :first-child { margin-top: 0; }
+.evaluation-hints > :last-child, dialog.hint-dialog .hints-text > :last-child { margin-bottom: 0; }
+dialog.hint-dialog { width: 480px; }
+dialog.hint-dialog h2 { margin: 0 0 8px; font-size: 1.2em; }
+dialog.hint-dialog .hints-text { margin: 0; }
+/* the hints a student had taken, in the dialogs of an evaluation */
+.hints-taken h3 { margin: 10px 0 4px; font-size: 1em; }
+/* (under the table of the evaluation, as wide: the margin of a grid would push it aside) */
+.hints-taken table.grid { width: 100%; margin: 0 0 8px; }
+.hints-taken table.grid td.num { text-align: center; white-space: nowrap; }
 
 /* forms (form questions and the flavor form) */
 .form { padding: 4px 8px; font-size: var(--content-font-size); }

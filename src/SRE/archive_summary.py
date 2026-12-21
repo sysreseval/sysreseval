@@ -24,6 +24,7 @@ from datetime import datetime
 import msgpack
 import zstandard as zstd
 
+from SRE import hints as hints_log
 from SRE import params
 from SRE.common import TranslatedText, _tt_hash_str
 
@@ -365,7 +366,9 @@ def archive_record(raw: dict, path: str) -> dict:
     ``maximum_mark``, the errors (``[{'category', 'text'}]`` with their counts) and every
     element of the grade list (``key`` as :func:`lab_elements`, the ``title`` / ``description``
     **raw**, dict or string, the grade, maximum, letter, part, bonus flag and scope) with the
-    parts.  No answer of the student."""
+    parts.  For the archive of a lab that has hints, ``hints``: the hints the student had taken
+    (``[{'question', 'level', 'at', 'title', 'levels'}]``, the entries of ``SRE.hints``); the key
+    is absent for every other archive.  No answer of the student."""
     summary = summarize(raw, path)
     answers = raw.get('answers') or {}
     if not isinstance(answers, dict):
@@ -393,7 +396,9 @@ def archive_record(raw: dict, path: str) -> dict:
     parts = [{'title': str(p.get('title', '')), 'description': _raw_text(p.get('description', ''))}
              for p in (raw.get('grade_parts') or []) if isinstance(p, dict)]
     re_eval = raw.get(params.re_eval_date_keyword)
+    hints = hints_log.of_archive(raw)
     return {
+        **({} if hints is None else {params.archive_hints_keyword: hints}),
         params.archive_keyword: os.path.basename(path),
         params.running_lab_name_keyword: summary.running_lab_name,
         'lab': lab_name_of_rln(summary.running_lab_name),
@@ -449,8 +454,9 @@ def raw_from_record(record: dict) -> dict:
     take their default), ``errors`` (the entries, else one placeholder per counted error and
     warning), ``grade_list`` (``part`` back to ``grade_part``) and ``grade_parts``, the exo-eval
     totals and mark, ``maximum_mark``, the self-eval totals; the numbers whole again
-    (:func:`_whole`).  What ``sre report`` feeds the builders of the two commands with.  Neither
-    the tests nor the answers of the student: the record never had them."""
+    (:func:`_whole`), and the ``hints`` list of a record that has one.  What ``sre report``
+    feeds the builders of the two commands with.  Neither the tests nor the answers of the
+    student: the record never had them."""
     eval_date = ''
     value = record.get('eval_date')
     if isinstance(value, str) and value:
@@ -494,7 +500,9 @@ def raw_from_record(record: dict) -> dict:
         })
     grade_parts = [{'title': str(p.get('title', '')), 'description': p.get('description', '')}
                    for p in (record.get('parts') or []) if isinstance(p, dict)]
+    hints = hints_log.of_archive(record)
     return {
+        **({} if hints is None else {params.archive_hints_keyword: hints}),
         params.running_lab_name_keyword: str(record.get('running_lab_name') or ''),
         params.eval_date_keyword: eval_date,
         params.re_eval_date_keyword: record.get('re_eval_date'),

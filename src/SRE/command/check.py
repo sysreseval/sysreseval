@@ -10,6 +10,7 @@ from ..utils import (user_not_allowed, error_quit, generate_default_data, offlin
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
+from ..instructor_text import hint_levels
 
 
 def _resolve_srelab_path(lab_cli_arg: str) -> tuple[str, str]:
@@ -49,6 +50,46 @@ def _ok(msg: str):
 
 def _fail(msg: str):
     print(f"  FAIL  {msg}")
+
+
+def hint_findings(questions, *, informations='', hints_text=None, default_language: str = 'en',
+                  allow_save_restore: bool = False) -> tuple[list, list, tuple]:
+    """What ``sre check`` says of the hints of a lab (``hint()`` texts): ``(failures, notes,
+    (questions with hints, levels in all))``.  A failure: a question whose levels are not 1, 2,
+    ... without a gap (a level nobody could take).  Notes: a hint outside the description of a
+    question (shown to nobody), a description whose languages do not have the same levels, a
+    text about the hints in a lab without hints, hints in a lab whose projects can be saved."""
+    failures, notes = [], []
+    with_hints = levels_in_all = 0
+
+    def name(q):
+        return repr(TranslatedText.from_value(q.title, default_language).resolve(default_language))
+
+    for q in questions:
+        levels = hint_levels(q.description)
+        if hint_levels(q.title):
+            notes.append(f"question {name(q)}: a hint() in a title is shown to nobody (put it in the description)")
+        if not levels:
+            continue
+        with_hints += 1
+        levels_in_all += levels[-1]
+        missing = [level for level in range(1, levels[-1] + 1) if level not in levels]
+        if missing:
+            failures.append(f"question {name(q)}: its hints have the level(s) {', '.join(map(str, levels))}; "
+                            f"missing: {', '.join(map(str, missing))}")
+        if isinstance(q.description, dict):
+            per_language = {lang: hint_levels(text) for lang, text in q.description.items()}
+            if len({tuple(found) for found in per_language.values()}) > 1:
+                notes.append(f"question {name(q)}: its hints do not have the same levels in every language ("
+                             + ', '.join(f"{lang}: {found or 'none'}" for lang, found in per_language.items()) + ")")
+    if hint_levels(informations):
+        notes.append("informations: a hint() outside the description of a question is shown to nobody")
+    if hints_text is not None and not with_hints:
+        notes.append("set_hints_text() in a lab without hint(): the text is shown nowhere")
+    if with_hints and allow_save_restore:
+        notes.append("hints with allow_save_restore = True: a project restored from an earlier save has only the "
+                     "hints taken before that save")
+    return failures, notes, (with_hints, levels_in_all)
 
 
 def _run_state_method(net_scheme, state_name: str) -> dict:
@@ -338,6 +379,19 @@ def action_check():
                       f"{field}: {exc}")
                 raise
     _ok(f"{len(grade.get_questions_ordered())} question(s): references to the course resolved")
+    # the hints of the questions (hint()): levels 1, 2, ... without a gap, in descriptions only
+    failures, notes, (with_hints, levels_in_all) = hint_findings(
+        grade.get_questions_ordered(), informations=net_scheme.informations, hints_text=grade._hints_text,
+        default_language=default_language, allow_save_restore=getattr(module, 'allow_save_restore', False) is True)
+    for note in notes:
+        print(f"  --  {note}")
+    if failures:
+        for failure in failures:
+            _fail(failure)
+        error_quit("the hints of a question must have the levels 1, 2, ... without a gap")
+    if with_hints:
+        _ok(f"hints: {with_hints} question(s) with hints, {levels_in_all} level(s) in all"
+            + ("" if grade._hints_text is None else ", with the text of the lab (set_hints_text())"))
 
     # ── Save files and the host ───────────────────────────────────────
     # Without save_key a save file is the student's to write: the Data and the host files

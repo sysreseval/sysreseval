@@ -27,6 +27,7 @@ from aiohttp import web, WSMsgType, WSCloseCode
 
 from SRE import params
 from SRE import common
+from SRE import hints as hints_log
 from SRE import web_updates
 from SRE.archive_summary import (error_entries, exo_grade_list, lab_elements, archive_record, archives_after,
                                  read_archive, scan_archive_dirs, lab_name_of_rln, archives_written_since)
@@ -564,6 +565,7 @@ class Agent:
         app.router.add_post(f'{p}/projects/{{rln}}/eval', self.eval_post)
         app.router.add_get(f'{p}/projects/{{rln}}/evaluation', self.evaluation_get)
         app.router.add_post(f'{p}/projects/{{rln}}/states/{{state}}', self.state_post)
+        app.router.add_post(f'{p}/projects/{{rln}}/hints', self.hints_post)
         app.router.add_get(f'{p}/projects/{{rln}}/terminals/{{device}}', self.terminal_ws)
         app.router.add_get(f'{p}/projects/{{rln}}/display', self.display_get)
         app.router.add_post(f'{p}/projects/{{rln}}/display', self.display_post)
@@ -978,7 +980,9 @@ class Agent:
         last archived evaluation, the number of self-evaluations the student has run (the
         lines of ``.private/auto_eval.log``, live) and the last action of its owner
         (``Project.last_action()``, null when none was seen) and ``engine``, the container engine
-        that runs it (its origin file, ``''`` for a project older than the record): the Watch
+        that runs it (its origin file, ``''`` for a project older than the record), and ``hints``,
+        the hints its student took of those the lab has (``{used, levels}`` from info.json, live;
+        null for a lab without hints): the Watch
         page; ``inactive_s`` and ``owner_instructor`` (true, false or null when not known): what
         ``sre-web-tool close-inactive-labs`` selects on.  A student's own list never names the
         engine: only ``container_engine``, which info.json fills for a debug project alone."""
@@ -999,12 +1003,33 @@ class Agent:
                 row['group'] = str(answers.get(params.group_keyword, '') or '')
                 row['last_eval'] = summary.to_json() if summary is not None else None
                 row[params.auto_eval_count_keyword] = p.self_eval_count()
+                row['hints'] = self._hints_taken(p)
                 row['last_action'] = p.last_action()
                 row['engine'] = p.engine
                 row['inactive_s'] = p.inactive_seconds()
                 row['owner_instructor'] = p.owner_is_instructor()
             rows.append(row)
         return web.json_response(rows)
+
+    @staticmethod
+    def _hints_taken(project: Project) -> dict | None:
+        """The hints of a project for the Watch page: how many levels its student took of those
+        its lab has (info.json); ``None`` for a lab without hints."""
+        levels, taken = hints_log.of_info(project.info)
+        return {'used': taken, 'levels': levels} if levels else None
+
+    @staticmethod
+    def _hint_events(raw: dict, priority: list) -> list | None:
+        """The hints an archive records, for a page: ``[{question, title, level, levels, at}]``
+        in the order they were taken, the title of each question in the first language of
+        *priority* it has (``''`` when the archive gives none); ``None`` for an archive without
+        the key (a lab without hints, an older sre)."""
+        entries = hints_log.of_archive(raw)
+        if entries is None:
+            return None
+        return [{'question': e[hints_log.QUESTION], 'title': common.resolve_text(e.get(hints_log.TITLE, ''), priority),
+                 'level': e[hints_log.LEVEL], 'levels': e.get(hints_log.LEVELS), 'at': e[hints_log.AT]}
+                for e in entries]
 
     async def _read_json(self, request) -> dict:
         try:
@@ -1664,6 +1689,49 @@ class Agent:
             answers = self.answers.read(project)
         return web.json_response({'ok': True, 'answers': AnswersStore.public(answers, project)})
 
+    async def hints_post(self, request):
+        """A level of the hints of a question taken by the student of the project: its owner, or
+        a participant of the shared project (``sre --user hint`` as the owner).  ``sre`` writes
+        the level in the private log of the project and its text in info.json; until then no
+        answer of the agent holds that text, since info.json does not.  Body ``{question: <hash>,
+        level: <n>}``; the answer says whether the level was taken now (``revealed``; false for
+        one taken before: a second click) and carries the view of the project with its text.
+
+        Never for an instructor on somebody else's project (what a hint costs is the student's
+        to decide, and it is written in their archives), nor for a student watching a
+        presentation.  The levels of a question are taken in order: 409 for a level beyond the
+        next one.  During an exam as outside one (the lab decides what a hint costs); not once
+        the exam of the project is over.  One at a time per project, whatever evaluation runs."""
+        project = self._project(request, participants=True)
+        identity = request[IDENTITY_KEY]
+        if identity.spectator or access.is_privileged_caller(project.rln, identity):
+            raise AccessError(403, "the hints of a project are taken by its student")
+        access.check_exam_action(project.exam, privileged=False)
+        body = await self._read_json(request)
+        question, level = access.check_hint(project.info, body.get('question'), body.get('level'))
+        self._acted(project, identity)
+        async with project.hints_lock:
+            # what the project holds now (a level taken a moment ago, from another page or
+            # from the local GUI)
+            await self.registry.reload_info(project)
+            question, level = access.check_hint(project.info, question, level)
+            taken = next(hints_log.of_question(q)[1] for q in project.info.get('questions', [])
+                         if isinstance(q, dict) and q.get('question_hash') == question)
+            if level > taken + 1:
+                raise AccessError(409, "the hints of a question are taken in order")
+            result = await self.runner.run(project.owner, sre_args('hint', project.rln, question, level),
+                                           lang=identity.language)
+            await self.registry.reload_info(project)
+        try:
+            said = json.loads(result.stdout.decode('utf-8', 'replace'))
+        except ValueError:
+            said = None
+        if not isinstance(said, dict):
+            raise CommandError(0, "sre hint gave no JSON", result.stderr)
+        return web.json_response({'ok': True, 'question': question, 'level': level,
+                                  'levels': said.get('levels'), 'revealed': said.get('revealed') is True,
+                                  'project': self._view(project, identity)})
+
     # -- the exam of a project -------------------------------------------------------------------
 
     async def _exam_changed(self, project: Project):
@@ -1886,7 +1954,8 @@ class Agent:
 
     async def evaluation_get(self, request):
         """Instructors: the last archived evaluation of the project (exo-eval scope), as rows of
-        the evaluation table, with the errors of the run.  Open to every instructor, the owner
+        the evaluation table, with the errors of the run and the hints the student had taken
+        (``hints``, null for a lab without hints).  Open to every instructor, the owner
         included: the spectators of a presentation carry the presenter's identity, who may be an
         instructor presenting their own project.  The owner's page itself never asks for it: it
         keeps the table of its own self-evaluation (letters when the lab hides the marks, which
@@ -1908,7 +1977,9 @@ class Agent:
         body = summary.to_json()
         body.update({'rows': rows, 'header': header_labels(debug=debug, translate=translate),
                      'error_count': summary.errors, 'warning_count': summary.warnings,
-                     'errors': error_entries(raw.get('errors'))})
+                     'errors': error_entries(raw.get('errors')),
+                     # the hints the student had taken at that evaluation (null: a lab without hints)
+                     'hints': self._hint_events(raw, lang_priority(identity, project.info))})
         return web.json_response(body)
 
     async def evaluations_list(self, request):

@@ -45,6 +45,7 @@ import {_, format, resolveText} from './i18n.js';
 import {el, clear, toast, formatTimestamp, formatNumber} from './ui.js';
 import {projectUrl} from './creation.js';
 import {createDetailDialog} from './watch_detail.js';
+import {watchHintsRank, watchHintsText} from './hints_model.js';
 import {createSummaryDialog} from './watch_summary.js';
 import {createClientsView} from './watch_clients.js';
 import {labKey} from './lab_key.js';
@@ -89,6 +90,9 @@ const state = {rows: [], shown: [], sortKey: 'started_at', sortAsc: false, filte
 // the page is then the projects table alone, as before.
 const hasViews = Boolean(titleElement && sections.projects && sections.clients);
 const clientsColumn = Boolean(table.querySelector('th[data-sort="clients"]'));
+// The Hints column: shown while a project of the pool is of a lab that has hints, so that the
+// table of a site whose labs have none is the one of before.  null under a template without it.
+const hintsHeader = table.querySelector('th[data-sort="hints"]');
 const clients = hasViews
   ? createClientsView(sections.clients, {groupsEnabled})
   : {render: () => ({shown: 0, total: 0}), setData: () => {}, showError: () => {}, rows: () => []};
@@ -163,6 +167,7 @@ function sortValue(row, key) {
     case 'mark': return last && last.mark !== null && last.mark !== undefined ? last.mark : -Infinity;
     case 'errors': return last ? last.errors * 1000 + last.warnings : -1;
     case 'auto_eval_count': return typeof row.auto_eval_count === 'number' ? row.auto_eval_count : -1;
+    case 'hints': return watchHintsRank(row.hints);
     case 'terminals': return Number(row.terminals) || 0;
     case 'clients': return typeof row.clients === 'number' ? row.clients : -1;
     case 'sharing': return watchSharingRank(row.sharing);
@@ -375,6 +380,9 @@ function render() {
   }
   const rows = state.rows.filter(matches).sort(compare);
   state.shown = rows;
+  if (hintsHeader) {
+    hintsHeader.hidden = !state.rows.some((row) => watchHintsText(row.hints));
+  }
   countElement.textContent = state.rows.length === rows.length
     ? format(_('{n} project(s)'), {n: rows.length})
     : format(_('{n} of {total} project(s)'), {n: rows.length, total: state.rows.length});
@@ -558,6 +566,12 @@ function renderRow(row) {
     el('td', {class: 'num'}, errorsText),
     // blank for the row of an agent older than the count
     el('td', {class: 'num'}, typeof row.auto_eval_count === 'number' ? String(row.auto_eval_count) : ''),
+    // the levels of hints taken of those of the lab; blank for a lab without hints
+    hintsHeader
+      ? el('td', {class: 'num hints', hidden: hintsHeader.hidden,
+                  title: watchHintsText(row.hints) ? _('Levels of hints taken, of those the lab offers') : null},
+           watchHintsText(row.hints))
+      : null,
     el('td', {class: 'num'}, String(row.terminals || 0)),
     // blank for the row of a portal older than the count; no cell under a template without the column
     clientsColumn
@@ -638,7 +652,7 @@ function setupControls() {
         state.sortAsc = !state.sortAsc;
       } else {
         state.sortKey = key;
-        state.sortAsc = !['last_action', 'last_eval', 'grade', 'mark', 'errors', 'auto_eval_count', 'terminals',
+        state.sortAsc = !['last_action', 'last_eval', 'grade', 'mark', 'errors', 'auto_eval_count', 'hints', 'terminals',
                           'clients', 'sharing', 'started_at'].includes(key);
       }
       render();

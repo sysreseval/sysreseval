@@ -3841,3 +3841,48 @@ msgstr "deaktiviert: Kathara aktiviert es beim ersten Projekt"
 
 msgid "seen in the virtual machine on {date}: it does not run now"
 msgstr "in der virtuellen Maschine gesehen am {date}: sie läuft gerade nicht"
+
+msgid "Show hint {level} of {total}"
+msgstr "Hinweis {level} von {total} anzeigen"
+
+msgid "All hints shown"
+msgstr "Alle Hinweise angezeigt"
+
+msgid "Hints taken: {taken} of {total}"
+msgstr "Genutzte Hinweise: {taken} von {total}"
+
+msgid "Show hint {level} of {total}?"
+msgstr "Hinweis {level} von {total} anzeigen?"
+
+msgid "Show the hint"
+msgstr "Hinweis anzeigen"
+
+msgid "The hint could not be shown: {error}"
+msgstr "Der Hinweis konnte nicht angezeigt werden: {error}"
+
+msgid "The hints of a project are taken by its student."
+msgstr "Die Hinweise eines Projekts nimmt die oder der Studierende des Projekts."
+
+msgid "Hints taken"
+msgstr "Genutzte Hinweise"
+
+msgid "No hint taken."
+msgstr "Kein Hinweis genutzt."
+
+msgid "Question"
+msgstr "Frage"
+
+msgid "Level"
+msgstr "Stufe"
+
+msgid "Hints ({count})"
+msgstr "Hinweise ({count})"
+
+msgid "Hints"
+msgstr "Hinweise"
+
+msgid "Levels of hints taken, of those the lab offers"
+msgstr "Genutzte Hinweisstufen, von denen, die das Labor bietet"
+
+msgid "The levels of hints the student has taken, of those the lab offers"
+msgstr "Die Hinweisstufen, die die oder der Studierende genutzt hat, von denen, die das Labor bietet"

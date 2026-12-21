@@ -43,6 +43,7 @@ OF_ANY_COMMAND = {'import', 'scheme'}       # of a project: `exec`, `connect`
 OF_A_START = {'import', 'generate', 'scheme', 'initial'}
 OF_A_STATE = {'import', 'scheme', 'broken'}
 OF_AN_EVALUATION = {'import', 'scheme', 'grade'}
+OF_A_HINT = {'import', 'scheme', 'grade'}   # `hint` runs grade() to know the questions of the lab
 OF_A_SAVE = {'import', 'scheme', 'save'}
 OF_A_RESTORE = {'import', 'scheme', 'restore'}
 
@@ -431,6 +432,11 @@ def the_commands_of_a_project(host: Host, trace: Trace, tmp_path: Path):
         r = sre('state', running_lab_name, 'broken')
         assert r.returncode == 0, r.stderr[-3000:]
         _told(trace, OF_A_STATE, f'state ({who})')
+        # a hint: this lab has no question, the command says so once the code of the lab has
+        # told it its questions
+        r = sre('hint', running_lab_name, 'no-such-question', '1')
+        assert r.returncode == 1 and "no question 'no-such-question' in this project" in r.stderr, r.stderr[-3000:]
+        _told(trace, OF_A_HINT, f'hint ({who})')
 
     r = _sre('eval', running_lab_name)
     assert r.returncode == 0, r.stderr[-3000:]

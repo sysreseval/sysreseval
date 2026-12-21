@@ -115,6 +115,19 @@ Environment variables (all optional but the first):
   MOCK_SAVE_SIZE      bytes (int) of the payload `save` writes after its header (default 1024)
   MOCK_SAVE_BREAK     set: `save` writes its header and half its payload, then exits 1 with
                       `sre: mock failure` (a save that dies while it streams)
+  MOCK_HINTS          set: the stub lab has hints (`hint()` in the descriptions of its questions):
+                      two levels on the text question, the second being HINT_SECRET, and one on
+                      the form.  info.json then tells them as the real one does (the counts per
+                      question, the text of the levels taken and of no other; every level in a
+                      debug or instructor-mode project), `hint <project> <question> <level>`
+                      takes a level like the real command (.private/hints.log, info.json written
+                      again, the same JSON on stdout, the same refusals: `take_hint()` of
+                      SRE/command/hint.py itself) and the archives of `eval` have the `hints`
+                      list.  Without it the lab has no hint: nothing of the above is written,
+                      and `hint` refuses
+  MOCK_HINTS_TEXT     set (with MOCK_HINTS): the lab says what its hints cost
+                      (`Grade0.set_hints_text()`): the `hints_text` of info.json, which tells
+                      the number taken
 
 `main(argv, env)` runs one invocation and returns its exit code (the script itself runs
 `main(sys.argv[1:], os.environ)`); `connect` replaces the process by a shell, so never call it
@@ -157,10 +170,12 @@ import msgpack  # noqa: E402
 import zstandard as zstd  # noqa: E402
 
 from SRE import access, archive_summary, link_states, params  # noqa: E402
+from SRE import hints as hints_log  # noqa: E402
 from SRE.answers import load_answers  # noqa: E402
 from SRE.origin import project_origin, write_origin  # noqa: E402
 from SRE.engine.choice import EngineChoiceError, choose_engine  # noqa: E402
-from SRE.instructor_text import instructor, set_instructor_context  # noqa: E402
+from SRE.instructor_text import (hint, hint_levels, instructor, keep_fragments,  # noqa: E402
+                                 set_instructor_context, strip_instructor)
 from SRE.common import (GradeElement, GradePart, InfoInterface, InfoLab, InfoMachine, InfoSwitch,  # noqa: E402
                         project_accessible,
                         QuestionForm, QuestionText, TranslatedText)
@@ -196,6 +211,8 @@ ENV_X11 = 'MOCK_X11'               # set: the open machine of the stub lab is an
 ENV_NO_SAVE_RESTORE = 'MOCK_NO_SAVE_RESTORE'   # set: the stub lab does not allow save / restore
 ENV_SAVE_SIZE = 'MOCK_SAVE_SIZE'   # bytes of the payload of a save
 ENV_SAVE_BREAK = 'MOCK_SAVE_BREAK'  # set: a save fails half-way through its stream
+ENV_HINTS = 'MOCK_HINTS'            # set: the stub lab has hints
+ENV_HINTS_TEXT = 'MOCK_HINTS_TEXT'  # set: and says what they cost
 SAVE_PAYLOAD_SIZE = 1024
 NO_SAVE_RESTORE_MESSAGE = "save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)"
 NO_LOCAL_RUN_MESSAGE = "this lab can only be started from the web site"
@@ -224,6 +241,12 @@ SWITCH_PLAIN = 'dmz'
 FINAL_STATE = 'final'
 #: the cheat answers of the final state (the form answer is JSON-encoded, like Grade0.question_form)
 CHEAT_TEXT_ANSWER = "42"
+# the hints of the stub lab (MOCK_HINTS): two levels on the text question, one on the form
+HINT_FIRST = "Look at the routing table of m1."
+HINT_FIRST_FR = "Regardez la table de routage de m1."
+HINT_SECRET = "the-second-hint-nobody-reads-before-taking-it"
+HINT_FORM = "The address of m2 is in its interfaces file."
+HINT_FORM_FR = "L'adresse de m2 est dans son fichier interfaces."
 CHEAT_FORM_ANSWER = {"ip": "10.0.0.1", "ok": True}
 FLAVOR_FILE_NAME = 'flavor.json'   # .private/flavor.json: the --flavor-json value of the start
 #: the Data of a project of the stub lab (.private/data.json, the envelope and the markers of
@@ -280,17 +303,25 @@ def _tr(en: str, fr: str) -> TranslatedText:
     return TranslatedText({'en': en, 'fr': fr})
 
 
-def stub_questions() -> list:
+def stub_questions(hints: bool = False) -> list:
     """The two questions of the stub lab: a free-text one and a form with a regex field and a
     checkbox.  Their hashes are those of the real classes (title, or title + description, in
-    the default language of the lab)."""
+    the default language of the lab).  With *hints* their descriptions end with hints, as a lab
+    writes them (two levels for the text question, one for the form); the hashes are the same,
+    a hash leaving the hints out."""
+    text_hints = form_hints = ''
+    if hints:
+        text_hints = (hint(_tr("\n\n" + HINT_FIRST, "\n\n" + HINT_FIRST_FR))
+                      + hint(_tr("\n\n" + HINT_SECRET, "\n\n" + HINT_SECRET), level=2))
+        form_hints = hint(_tr("\n\n" + HINT_FORM, "\n\n" + HINT_FORM_FR))
     text = QuestionText(_tr("Gateway of m1", "Passerelle de m1"),
                         _tr("Give the IPv4 address of the default gateway of `m1`.",
-                            "Donnez l'adresse IPv4 de la passerelle par défaut de `m1`."),
+                            "Donnez l'adresse IPv4 de la passerelle par défaut de `m1`.") + text_hints,
                         order=100, default_language=DEFAULT_LANGUAGE)
     form = QuestionForm(_tr("Addressing plan", "Plan d'adressage"),
                         _tr("Address of m2: @@{ip:[0-9.]+}@@\n\nConfiguration done: @@{ok:?}@@",
-                            "Adresse de m2 : @@{ip:[0-9.]+}@@\n\nConfiguration terminée : @@{ok:?}@@"),
+                            "Adresse de m2 : @@{ip:[0-9.]+}@@\n\nConfiguration terminée : @@{ok:?}@@")
+                        + form_hints,
                         order=200,
                         fields=[{"name": "ip", "regex": "[0-9.]+"}, {"name": "ok", "checkbox": False}],
                         default_language=DEFAULT_LANGUAGE)
@@ -301,6 +332,27 @@ def question_hashes() -> tuple:
     """``(text_hash, form_hash)`` of the stub questions."""
     text, form = stub_questions()
     return text.question_hash, form.question_hash
+
+
+def questions_with_hints(taken: list, *, every_level: bool) -> list:
+    """The questions of the stub lab with hints, as ``Grade0.save_lab_info()`` writes them for
+    a project whose log of hints holds the entries *taken*: the number of levels of each and of
+    those taken, and in its description the levels taken and no other (*every_level*: all of
+    them, what a debug or instructor-mode project keeps)."""
+    questions = stub_questions(hints=True)
+    for q in questions:
+        q.hints = max(hint_levels(q.description), default=0)
+        q.hints_used = min(hints_log.used(taken, q.question_hash), q.hints)
+        if not every_level:
+            q.description = keep_fragments(q.description, instructor=False, hints=q.hints_used)
+    return questions
+
+
+def stub_hints_text(taken: list):
+    """What the stub lab says of its hints (MOCK_HINTS_TEXT), with the number taken."""
+    count = sum(hints_log.used_levels(taken).values())
+    return _tr(f"Hints taken: **{count}**. Each hint costs half a point of its question.",
+               f"Indices pris : **{count}**. Chaque indice coûte un demi-point de sa question.")
 
 
 def stub_machines(include_hidden: bool, x11_host: bool = False) -> list:
@@ -322,11 +374,15 @@ def stub_machines(include_hidden: bool, x11_host: bool = False) -> list:
 
 def stub_info(running_lab_name: str, title, *, debug_project: bool, instructor_mode: bool,
               x11_host: bool = False, eval_interval: int = 0, allow_save_restore: bool = True,
-              max_self_grades_in_exam: int = 0) -> InfoLab:
+              max_self_grades_in_exam: int = 0, hints: bool = False, hints_text: bool = False,
+              hints_taken=()) -> InfoLab:
     """The ``info.json`` of a project of the stub lab, as ``Grade0.save_lab_info()`` would write
     it: the hidden machine and every state only in a debug project; an ``instructor()`` fragment
     (the solution) at the top of the informations of an instructor-mode or debug project, as a
-    real lab keeps it there (stripped everywhere else)."""
+    real lab keeps it there (stripped everywhere else).  *hints*: the lab has hints, of which
+    the entries *hints_taken* were taken (the log of the project); *hints_text*: and it says
+    what they cost."""
+    taken = list(hints_taken)
     set_instructor_context(debug_project or instructor_mode)
     try:
         solution = instructor(_tr("**Solution:** the gateway of m1 is 10.0.0.254.\n\n",
@@ -345,7 +401,9 @@ def stub_info(running_lab_name: str, title, *, debug_project: bool, instructor_m
         export_kathara_project=True,
         allow_self_grade=True,
         machines=stub_machines(include_hidden=debug_project, x11_host=x11_host),
-        questions=stub_questions(),
+        questions=(questions_with_hints(taken, every_level=debug_project or instructor_mode) if hints
+                   else stub_questions()),
+        hints_text=stub_hints_text(taken) if hints and hints_text else None,
         delay_between_self_grade=5,
         max_self_grades_in_exam=max_self_grades_in_exam,
         eval_interval_without_exam_mode=eval_interval,
@@ -621,12 +679,70 @@ class Mock:
                          debug_project=debug_project, instructor_mode=instructor_mode, x11_host=bool(self.env.get(ENV_X11)),
                          eval_interval=int(self.env.get(ENV_EVAL_INTERVAL) or 0),
                          allow_save_restore=not self.env.get(ENV_NO_SAVE_RESTORE),
-                         max_self_grades_in_exam=int(self.env.get(ENV_MAX_SELF_GRADES_IN_EXAM) or 0))
+                         max_self_grades_in_exam=int(self.env.get(ENV_MAX_SELF_GRADES_IN_EXAM) or 0),
+                         hints=self.has_hints(), hints_text=bool(self.env.get(ENV_HINTS_TEXT)))
         # as the real CLI: info.json tells the engine of a debug project only
         info.container_engine = (engine or '') if debug_project else ''
         Path(params.info_filename(running_lab_name)).write_text(info.to_json())
         emit({"phase": "project", "status": "created", "running_lab_name": running_lab_name})
         return running_lab_name
+
+    # --- hints ---
+
+    def has_hints(self) -> bool:
+        return bool(self.env.get(ENV_HINTS))
+
+    def hints_taken(self, running_lab_name: str) -> list:
+        return hints_log.read_log(params.hints_log_filename(running_lab_name))
+
+    def write_hints_in_info(self, running_lab_name: str):
+        """info.json written again after a hint was taken, as ``Grade0.save_lab_info()`` does:
+        the questions and the text of the lab about its hints, everything else as it was; the
+        file is replaced, never changed in place."""
+        path = Path(params.info_filename(running_lab_name))
+        info = json.loads(path.read_text())
+        taken = self.hints_taken(running_lab_name)
+        every_level = bool(info.get('debug_project') or info.get('instructor_mode'))
+        fresh = stub_info(running_lab_name, '', debug_project=every_level, instructor_mode=False, hints=True,
+                          hints_text=bool(self.env.get(ENV_HINTS_TEXT)), hints_taken=taken).to_dict()
+        info['questions'] = fresh['questions']
+        if params.info_hints_text_keyword in fresh:
+            info[params.info_hints_text_keyword] = fresh[params.info_hints_text_keyword]
+        temporary = path.with_name(path.name + '.tmp')
+        temporary.write_text(json.dumps(info, indent=4))
+        os.replace(temporary, path)
+
+    def action_hint(self):
+        """``sre hint``: the real ``take_hint()`` on the questions of the stub lab (no exam
+        rule, as the real command: whether a lab of an exam has hints is the lab's choice)."""
+        from SRE.command.hint import HintError, take_hint   # the real rules and messages
+        running_lab_name = self.require_project(self.args.running_lab)
+        questions = {q.question_hash: q for q in stub_questions(hints=self.has_hints())}
+        try:
+            result = take_hint(type('Grade', (), {'_questions': questions})(), running_lab_name,
+                               self.args.question, self.args.level)
+        except HintError as e:
+            error_quit(str(e))
+        with hints_log.locked(params.hints_lock_filename(running_lab_name)):
+            self.write_hints_in_info(running_lab_name)
+        print(json.dumps(result))
+
+    def hints_for_archive(self, running_lab_name: str) -> list | None:
+        """The ``hints`` list of an archive (``Grade0._hints_for_archive()``): the entries of
+        the log with the title of their question and its number of levels; ``None`` for the
+        lab without hints."""
+        if not self.has_hints():
+            return None
+        questions = {q.question_hash: q for q in stub_questions(hints=True)}
+        entries = []
+        for e in self.hints_taken(running_lab_name):
+            e = dict(e)
+            q = questions.get(e[hints_log.QUESTION])
+            if q is not None:
+                e[hints_log.TITLE] = dict(strip_instructor(q.title))
+                e[hints_log.LEVELS] = max(hint_levels(q.description), default=0)
+            entries.append(e)
+        return entries
 
     def emit_deployment(self):
         """The pull and deploy events of ``SRE/progress.py`` (``machine`` only in privileged mode)."""
@@ -865,6 +981,9 @@ class Mock:
             'maximum_mark': params.default_maximum_mark,
             'files': {},
         }
+        hints = self.hints_for_archive(running_lab_name)
+        if hints is not None:
+            archive[params.archive_hints_keyword] = hints
         packed = msgpack.packb(archive, use_bin_type=True)
         (archive_dir / params.get_archive_name(running_lab_name, now)).write_bytes(
             zstd.ZstdCompressor(level=6).compress(packed))
@@ -1349,6 +1468,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser_state = subparsers.add_parser('state')
     parser_state.add_argument('running_lab', metavar='running_lab')
     parser_state.add_argument('state')
+
+    parser_hint = subparsers.add_parser('hint')
+    parser_hint.add_argument('running_lab', metavar='running_lab')
+    parser_hint.add_argument('question')
+    parser_hint.add_argument('level', type=int)
 
     parser_list = subparsers.add_parser('list')
     parser_list.add_argument('--with-titles', action='store_true')

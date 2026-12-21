@@ -40,7 +40,9 @@ from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoM
                      InfoSwitch, TranslatedText, _tt_hash_str)
 from .utils import log_error, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \
     link_states_shown, max_self_grades_in_exam
-from .instructor_text import instructor, set_instructor_context, strip_instructor
+from . import hints as hints_log
+from .instructor_text import (hint, hint_levels, instructor, keep_fragments, set_instructor_context,
+                              strip_instructor)
 from .informations import resolve_informations, resolve_text, info_subtitle, info_tag, info_ref, info_toc  # noqa: F401 (the info_* functions are re-exported for the labs)
 from .operations_log import OperationsLog, format_grade, format_total
 from .switch_console import SwitchConsole
@@ -1862,6 +1864,14 @@ class Grade0:
         self._default_language = 'en'
         self.auto_eval_count = 0
         self._exam_json = None
+        # the hints the student took (entries of SRE.hints): read from the log of the project by an
+        # evaluation, taken from the archive by a re-evaluation
+        self._hints = []
+        # the `hints` list of the archive being graded again, written back as it is; None in an
+        # evaluation, and for an archive without the key
+        self._archive_hints = None
+        self._hints_text = None      # set_hints_text(): what the lab says of its hints
+        self._last_question = None   # the question registered last
         self.full_reset()
 
     def full_reset(self):
@@ -1874,6 +1884,7 @@ class Grade0:
         self._host_tests = {}  # step -> {(command, timeout): (result, code)}
         self._allow_errors_in_host_tests = {}  # (step, command, timeout) -> True
         self._answers = {}  # hash -> answer
+        self._hints = []
         self._eval_date = None
         self.reset_before_grade()
 
@@ -1889,6 +1900,8 @@ class Grade0:
         self._grades = dict()  # title -> GradeElement
         self._grade_parts = []
         self._section_counter = []
+        self._hints_text = None
+        self._last_question = None
 
     def grade(self):
         """Override to register tests, questions, and grade elements.
@@ -2075,6 +2088,76 @@ class Grade0:
         except (OSError, json.JSONDecodeError):
             self._answers = {}
 
+    def load_hints(self):
+        """Load the hints the student took in the project (its ``.private/hints.log``, written by
+        ``sre hint``) for :meth:`hints_used`."""
+        self._hints = hints_log.read_log(params.hints_log_filename(self.get_running_lab_name()))
+
+    @property
+    def hints(self) -> list:
+        """The hints the student took, oldest first: one dict per level taken, with the hash of
+        its question (``"question"``), the level (``"level"``) and the local time
+        (``"at"``, ISO 8601)."""
+        return [dict(e) for e in self._hints]
+
+    @property
+    def last_question_hash(self) -> str | None:
+        """The hash of the question registered last (``None`` before the first one): what
+        :meth:`hints_used` takes for a question registered without ``hash=``."""
+        return self._last_question.question_hash if self._last_question is not None else None
+
+    def hints_used(self, hash=None) -> int:
+        """How many levels of hints (``hint()`` texts of the descriptions) the student took: for
+        the question registered with ``hash=``*hash*, or in the whole lab without argument.
+
+        The number is the one of the start of the evaluation, the same at every pass of
+        :meth:`grade`; an evaluation graded again (``sre re-eval``) gets the one of its archive.
+        For one question it never exceeds the levels its description has now."""
+        if hash is None:
+            return sum(hints_log.used_levels(self._hints).values())
+        q = self._questions.get(hash)
+        if q is None:
+            return hints_log.used(self._hints, hash)
+        return self._hints_used_of(q)
+
+    def _hints_used_of(self, q) -> int:
+        """The levels taken of the question *q*: at most the levels of its description."""
+        levels = max(hint_levels(q.description), default=0)
+        return min(hints_log.used(self._hints, q.question_hash), levels)
+
+    def set_hints_text(self, text):
+        """Say what taking hints does to the grading: *text* (a ``str`` or a ``tr()`` text,
+        markdown) is shown with the evaluations, and before the student confirms each hint.
+        Call it from :meth:`grade`; it may tell the number taken (:meth:`hints_used`).  Without
+        it a hint is shown as soon as it is asked for, and only the count is displayed."""
+        self._hints_text = text
+
+    def _hints_for_archive(self) -> list | None:
+        """The ``hints`` list of the archive: the hints taken, each with the title of its question
+        and the number of levels that question has when it is one of the lab.  ``None`` (no key)
+        for a lab without hints in which none was taken.  Graded again: the list of the
+        archive, as it was."""
+        if self._archive_hints is not None:
+            return [dict(e) for e in self._archive_hints]
+        known = {}
+        has_hints = False
+        for q in self._questions.values():
+            levels = max(hint_levels(q.description), default=0)
+            has_hints = has_hints or levels > 0
+            known[q.question_hash] = (q, levels)
+        if not has_hints and not self._hints:
+            return None
+        entries = []
+        for e in self._hints:
+            e = dict(e)
+            if e[hints_log.QUESTION] in known:
+                q, levels = known[e[hints_log.QUESTION]]
+                title = strip_instructor(q.title)
+                e[hints_log.TITLE] = dict(title) if isinstance(title, dict) else str(title)
+                e[hints_log.LEVELS] = levels
+            entries.append(e)
+        return entries
+
     def get_questions_ordered(self):
         q = []
         for _, v in sorted(self._questions_order.items()):
@@ -2205,6 +2288,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
+        self._last_question = q
 
         if cheat_answers is not None:
             for state, answer in cheat_answers.items():
@@ -2260,6 +2344,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
+        self._last_question = q
 
         if cheat_answers is not None:
             for state, field_answers in cheat_answers.items():
@@ -2294,6 +2379,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
+        self._last_question = q
 
     def add_grade_part(self, title, description=''):
         """Register a new :class:`GradePart` group and return it.
@@ -2351,6 +2437,15 @@ class Grade0:
         self._grades[_tt_hash_str(title)].grade = grade
 
     def save_lab_info(self):
+        """Write ``info.json`` of the project, what its student reads: the lab, its machines,
+        its questions.  Of the hints of a question (``hint()``) it holds the levels the student
+        took and no other, so the log of the hints is read here, under its lock until the file
+        is written: a hint taken meanwhile is in the file, or in the one written next."""
+        with hints_log.locked(params.hints_lock_filename(self.net_scheme.running_lab_name)):
+            self.load_hints()
+            self._save_lab_info()
+
+    def _save_lab_info(self):
         debug_project = os.path.exists(
             params.debug_project_marker_filename(self.net_scheme.running_lab_name)
         )
@@ -2499,17 +2594,36 @@ class Grade0:
             for state, desc in user_allowed_states_raw.items()
         }
 
+        # the hints: how many levels each question has, and how many its student took
+        for q in questions:
+            q.hints = max(hint_levels(q.description), default=0)
+            q.hints_used = min(hints_log.used(self._hints, q.question_hash), q.hints)
+        hints_text = None
+        if self._hints_text is not None and any(q.hints for q in questions):
+            hints_text = TranslatedText.from_value(self._hints_text, default_language)
+
         if not (instructor_mode or debug_project):
             # info.json is readable by the students: whatever the instructor() calls returned,
             # no instructor fragment leaves a project that is neither in instructor mode nor a
-            # debug project
+            # debug project, and of the hints of a question only the levels its student took
             title = strip_instructor(title)
             informations = strip_instructor(informations)
             for q in questions:
                 q.title = strip_instructor(q.title)
-                q.description = strip_instructor(q.description)
+                q.description = keep_fragments(q.description, instructor=False, hints=q.hints_used)
             user_allowed_states = {state: strip_instructor(desc)
                                    for state, desc in user_allowed_states.items()}
+            hints_text = strip_instructor(hints_text)
+        else:
+            # every level of the hints stays in the description of its question, like the
+            # instructor texts; a hint() anywhere else is shown to nobody
+            title = keep_fragments(title, instructor=True, hints=0)
+            informations = keep_fragments(informations, instructor=True, hints=0)
+            for q in questions:
+                q.title = keep_fragments(q.title, instructor=True, hints=0)
+            user_allowed_states = {state: keep_fragments(desc, instructor=True, hints=0)
+                                   for state, desc in user_allowed_states.items()}
+            hints_text = keep_fragments(hints_text, instructor=True, hints=0)
 
         if all_states_allowed:
             module_allows_user_states = getattr(module_rvlab, 'allow_user_states', False)
@@ -2550,7 +2664,8 @@ class Grade0:
                        switches=info_switches,
                        cable_networks=cable_networks,
                        show_link_states=link_states_shown(module_rvlab),
-                       max_self_grades_in_exam=max_self_grades_in_exam(module_rvlab))
+                       max_self_grades_in_exam=max_self_grades_in_exam(module_rvlab),
+                       hints_text=hints_text)
 
         info_json = info.to_json()
         info_filename = params.info_filename(self.net_scheme.running_lab_name)
@@ -2606,6 +2721,7 @@ class Grade0:
         lab = self.net_scheme.get_lab_from_kathara()
         self._errors = []
         self.load_answers()
+        self.load_hints()
         self._eval_date = datetime.datetime.now().isoformat()
         self._container_engine = self.net_scheme.get_engine_name()
         self._sre_version = params.sre_version
@@ -2847,6 +2963,9 @@ class Grade0:
             archive[params.archive_sre_version_keyword] = self._sre_version
         if self._re_eval_sre_versions is not None:
             archive[params.archive_re_eval_sre_version_keyword] = list(self._re_eval_sre_versions)
+        hints = self._hints_for_archive()
+        if hints is not None:
+            archive[params.archive_hints_keyword] = hints
         cctx = zstd.ZstdCompressor(level=6)
         with tempfile.NamedTemporaryFile(
                 mode="wb",

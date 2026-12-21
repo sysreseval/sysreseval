@@ -76,6 +76,9 @@ class ProjectWidget(QWidget):
         tabs.addTab(self._switches_view, self.tr("Networks"))
 
         self._questions_view = QuestionsView(self.info.get("questions", []), project_dir.name)
+        self._questions_view.set_hints_text(self.info.get(params.info_hints_text_keyword))
+        # a hint taken: info.json was written again, read now rather than at the next tick
+        self._questions_view.hint_taken.connect(self.refresh)
         tabs.addTab(self._questions_view, self.tr("Questions"))
         tabs.setTabVisible(tabs.indexOf(self._questions_view),
                            bool(self.info.get("questions")))
@@ -86,6 +89,7 @@ class ProjectWidget(QWidget):
             canonical_lab_name=self.info.get("lab_name", project_dir.name),
             debug_project=debug_project,
         )
+        self._eval_view.set_hints(self.info.get("questions", []), self.info.get(params.info_hints_text_keyword))
         tabs.addTab(self._eval_view, self.tr("Evaluation"))
 
         self._terminals_view = TerminalsView(project_dir.name, self._terminal_devices(),
@@ -389,7 +393,10 @@ class ProjectWidget(QWidget):
         self._machines_view.update_data(machines)
         self._switches_view.update_data(self.info.get("switches", []), machines)
         questions = self.info.get("questions", [])
+        hints_text = self.info.get(params.info_hints_text_keyword)
+        self._questions_view.set_hints_text(hints_text)
         self._questions_view.update_data(questions)
+        self._eval_view.set_hints(questions, hints_text)
         self._tabs.setTabVisible(self._tabs.indexOf(self._questions_view), bool(questions))
         self._terminals_view.update_data(self._terminal_devices())
         self._apply_config_view.update_data(self.info.get("user_allowed_states", {}),

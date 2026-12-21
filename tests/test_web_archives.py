@@ -43,6 +43,11 @@ def record(**over) -> dict:
     return r
 
 
+#: The hints a student had taken, as an archive (and so a record of the agent) lists them.
+HINTS_TAKEN = [{'question': 'q1', 'level': 1, 'at': '2026-10-25T09:40:00+02:00', 'title': {'en': 'Gateway'}, 'levels': 2},
+               {'question': 'q1', 'level': 2, 'at': '2026-10-25T09:55:00+02:00', 'title': {'en': 'Gateway'}, 'levels': 2}]
+
+
 class TestRows:
     def test_row_of_record(self):
         row = R.row_of_record('a01', record())
@@ -51,7 +56,9 @@ class TestRows:
         assert row[1:10] == ('a01', NAME, RLN, 'sre/dhcp.py', 'sre/dhcp.py', 'alice', 'Alice A', 'INFO1', 'pool1')
         assert row[10:18] == (1.0, 3.0, 6.7, 20.0, 1, 1, 0, 3)
         details = json.loads(row[18])
-        assert set(details) == set(R.DETAIL_KEYS) and details['elements'][0]['title'] == {'en': 'both', 'fr': 'les deux'}
+        # (no `hints` key: the record of a lab without hints has none)
+        assert set(details) == set(R.DETAIL_KEYS) - {'hints'}
+        assert details['elements'][0]['title'] == {'en': 'both', 'fr': 'les deux'}
         assert details['self_mark'] == 13.3 and details['managed'] is True and details['errors'][1]['category'] == 'WARNING'
         # the lab file really run next to the path started (an agent older than the key sends
         # none: the path itself, so the column is never empty)
@@ -195,6 +202,24 @@ class TestReports:
         assert back['truncated'] is True and 'elements' not in back and back['error_count'] == 1
         # the rows of the page (without details) give a record too
         assert R.record_of_row(R.row_to_dict(['id', *R.COLUMNS[:-1]], (9, *R.row_of_record('a01', rec)[:-1])))['login'] == 'alice'
+
+    def test_the_hints_of_a_record(self):
+        """The hints the student had taken are a detail of the row (no column): kept as the agent
+        gives them, given back to ``sre report``, and still there when the elements were too
+        large to keep; ``[]`` (a lab with hints, none taken) is not the absence of the key."""
+        names = ['id', *R.COLUMNS]
+        for taken in (HINTS_TAKEN, []):
+            rec = record(hints=taken)
+            row = R.row_of_record('a01', rec)
+            assert len(row) == len(R.COLUMNS)                              # a detail, not a column
+            details = json.loads(row[18])
+            assert set(details) == set(R.DETAIL_KEYS) and details['hints'] == taken
+            back = R.record_of_row(R.row_to_dict(names, (7, *row)))
+            assert back['hints'] == taken
+        assert 'hints' not in R.record_of_row(R.row_to_dict(names, (7, *R.row_of_record('a01', record()))))
+        big = record(hints=HINTS_TAKEN, elements=[dict(record()['elements'][0], description='x' * (R.MAX_DETAILS + 1))])
+        back = R.record_of_row(R.row_to_dict(names, (8, *R.row_of_record('a01', big))))
+        assert back['truncated'] is True and 'elements' not in back and back['hints'] == HINTS_TAKEN
 
     def test_parse_report_request(self):
         kind, ids, options = R.parse_report_request({'kind': 'sheet', 'ids': [3, 1, 3], 'options': {'no_parts': True}})
@@ -553,7 +578,11 @@ class TestUpdates:
                        'errors': 0, 'warnings': 0, 'exam': 0, 'auto_eval_count': 3}
         assert details['managed'] is True and details['re_eval_date'] == '2026-11-10T09:00:00'
         assert details['elements'] == [{'key': 'new', 'grade': 3.0}] and details['errors'] == []
-        assert set(details) == set(R.DETAIL_KEYS)
+        assert set(details) == set(R.DETAIL_KEYS) - {'hints'}
+        # the hints are those of the archive the re-evaluation read, as its record gives them
+        again = dict(zip(('id',) + R.COLUMNS, R.updated_row(dict(zip(R._STORED_COLUMNS, stored())),
+                                                            re_evaluation(hints=HINTS_TAKEN))))
+        assert json.loads(again['details'])['hints'] == HINTS_TAKEN
 
     def test_updated_row_of_a_row_without_the_detail(self):
         """A row whose details say nothing of `managed` (or cannot be read) gets none from the

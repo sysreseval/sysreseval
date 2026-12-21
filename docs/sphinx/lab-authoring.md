@@ -485,7 +485,7 @@ See `lab/sre/_DRAFT_dummy/switch_example.py` for a complete lab: the three types
 
 ### Instructor-only texts — `instructor()`
 
-`instructor(text, color=None, background=None)` marks a text as meant for the instructor: notes, hints, the solution. It takes a plain string or a `tr()` text and combines with `+` like any other text:
+`instructor(text, color=None, background=None)` marks a text as meant for the instructor: notes, remarks, the solution. It takes a plain string or a `tr()` text and combines with `+` like any other text:
 
 ```python
 from SRE.lib_sre import NetScheme0, Grade0, instructor, make_tr
@@ -514,7 +514,7 @@ class Grade(Grade0):
 
 - In a normal project the function ignores its argument: it returns an empty text, and nothing of it is written to `info.json` (which students can read).
 - In a project in **instructor mode** (`sre start --instructor-mode <lab>`, `sre restore --instructor-mode <file>`, or `sre set-instructor-mode <running_lab>` on a running project — privileged only) the text is kept, and the GUI displays it in red on a light red background while its *Instructor mode* button is on. `color` / `background` (`'#rrggbb'` or a colour name) change the colours of one text; `params.instructor_text_color` / `params.instructor_background_color` are the defaults.
-- A **debug project** (`sre start --debug-project`) keeps the text as well: the same button displays or hides it, so the hints can be checked while the lab is being written.
+- A **debug project** (`sre start --debug-project`) keeps the text as well: the same button displays or hides it, so the texts can be checked while the lab is being written.
 - In the **dark theme** of the GUI and of the web site the texts that name no colour take the pair of that theme (a light red on a dark red). A `color` / `background` pair given to a call is drawn as written in both themes: choose a pair that reads on its own, the text colour on its background.
 - A question hash does not depend on the instructor texts (nor on the translations, see [Questions](#questions)): the answers stay attached when the mode is switched on a running project.
 
@@ -525,6 +525,8 @@ Rules:
 - a fragment is either inline text or one or several whole markdown blocks (paragraphs, lists, code blocks, tables). It is dedented on its own, so an indented triple-quoted block works whatever the indentation of the public text; it cannot be nested inside a list item of the public text;
 - no `@@{field:regex}@@` form field inside a fragment (a student would not get the field);
 - use `+` or `TranslatedText.format()` to combine texts, as with `tr()`: `%` and f-strings do not work on translated texts.
+
+A text the **student** may ask for, one level at a time, is a hint: see [Hints](#hints--hint).
 
 #### A lab file without the instructor texts — `sbin/strip-instructor`
 
@@ -1131,6 +1133,66 @@ self.add_grade_element(tr("Protocol"), max_grade=1,
                        grade=1 if q.get('proto') == 'static' and q.get('installed') else 0)
 ```
 
+### Hints — `hint()`
+
+A question may come with **hints**, which its student asks for one level at a time. `hint(text, level=1, color=None, background=None)` (imported from `SRE.lib_sre`) marks a text of the **description** of a question as a hint. It takes a plain string or a `tr()` text and combines with `+`, as `instructor()` does:
+
+```python
+from SRE.lib_sre import Grade0, hint, make_tr
+
+class Grade(Grade0):
+    def grade(self):
+        super().grade()
+        answer = self.question_text(
+            title=tr("Gateway"),
+            description=tr("Which gateway does the client use?")
+                        + hint(tr("\n\nLook at the routing table of the client."))           # level 1
+                        + hint(tr("\n\nRun `ip route` and read the line `default`."), level=2),
+            hash="gateway")
+        found = answer.strip() == str(self.data.ips.router.ip)
+        self.add_grade_element('gateway', max_grade=2,
+                               grade=max(0, 2 - 0.5 * self.hints_used("gateway")) if found else 0)
+        self.set_hints_text(tr("Hints taken: {n}. Each hint of a question costs half a point of that question.")
+                            .format(n=self.hints_used()))
+```
+
+**What the student sees.** Under a question that has hints, the Questions tab of the GUI and of the web site has a button *Show hint 1 of 2*. Each press shows one more level, at the place of the description where the lab wrote it, in green on a light green background (a light green on a dark green in the dark theme); once every level is shown the button reads *All hints shown*. A hint that was taken stays shown: in every page and window of the project, after a reload, and in a project restored from a save made afterwards.
+
+**Levels.** `level=1` (the default) is what the first press shows, `level=2` what the second one adds, up to 99. Several texts may have the same level: they are shown together, each at its place. The levels of a question are 1, 2, … without a gap; `sre check` fails on a question with a level nobody could take. The levels are taken in order, and a level that was taken cannot be given back.
+
+**The grading.** The lab decides what a hint costs, if anything:
+
+| | |
+|---|---|
+| `self.hints_used(hash)` | the number of levels the student took of the question registered with `hash=hash`; never more than its description has |
+| `self.hints_used()` | the same over the whole lab |
+| `self.last_question_hash` | the hash of the question registered last: `self.hints_used(self.last_question_hash)` right after a question written without `hash=` |
+| `self.hints` | the hints taken, oldest first: `[{"question": <hash>, "level": <n>, "at": <local time, ISO 8601>}]` |
+| `self.set_hints_text(text)` | what the lab says of its hints and of their effect on the grade (markdown, a string or a `tr()` text; it may hold the numbers above) |
+
+The numbers are those of the start of the evaluation and are the same at every pass of `grade()`. A re-evaluation (`sre re-eval`, `sre check-eval`) takes them from the archive.
+
+**The text of the lab.** With `set_hints_text()`, the text is shown above the table of the Evaluation tab, and before each hint: the student is asked *Show hint 2 of 3?* with that text and must confirm. Without it, a press shows the hint at once and the Evaluation tab says only *Hints taken: 1 of 3*. For a lab without hints nothing is displayed, with or without the call.
+
+**What is recorded.** Each archive of a lab that has hints lists the hints taken when the evaluation ran, with the title of each question: the question, the level and the time (see the [archive format](internals.md)). `sre cat --hints` prints them; `sre sheet` and `sre outline` add a `hints` column and the PDF reports a table of them, the Watch and Archives pages of the web site show them. The reports of a lab without hints are unchanged.
+
+**A hint that is not taken is not on the student's side.** `info.json`, which a student can read and which the web site serves, holds the levels taken and no other. A press of the button runs `sre hint` (see the [CLI reference](cli.md)), which writes the level in the private log of the project and then the text in `info.json`. So a hint may hold a real part of the solution.
+
+Rules:
+
+- call `hint()` from `Grade.grade()`, in the description of a `question_text`, `question_form` or `question_dummy`. A hint anywhere else (a title, `self.informations`) is shown to nobody, and `sre check` says so. Unlike `instructor()` it keeps its text in every project, so it may depend on `self.data`;
+- a hint is inline text or one or several whole markdown blocks, like an instructor text, and holds no `@@{field:spec}@@` form field;
+- `hint()` and `instructor()` do not nest: an instructor text inside a hint is left out of the hint (in every mode, so that the instructor reads the hint the student gets), and a hint given to `instructor()` becomes instructor text. Written side by side they are independent: `hint(a) + instructor(b)`;
+- the hash of a question ignores its hints, as it ignores the instructor texts: adding, rewording or removing hints detaches no stored answer;
+- write the same levels in every language of a translated description (`sre check` notes a difference);
+- `color` / `background` (`'#rrggbb'` or a colour name) replace the green pair for one text, in both themes; `params.hint_text_color` / `params.hint_background_color` are the defaults.
+
+In a **debug project** and in a project in **instructor mode**, the page of the instructor shows every level while its *Instructor mode* button is on, beside the instructor texts, and what the student took while it is off; the button of the hints still takes them one by one, for the project itself.
+
+Who takes a hint: the student of the project, in the GUI or on the web site (the students of a [shared project](web.md) take them together); an instructor who opens a student's project reads the hints the student took and takes none. During an exam the hints work as outside one: whether a lab used in an exam offers hints, and what they cost, is the choice of its file.
+
+Limits: the hints belong to a running project. A student who closes the project and starts the lab again has taken none; a project restored from a save has those taken before that save (`sre check` notes it for a lab with `allow_save_restore = True`). A grade that depends on the hints should therefore not be the only reason to keep a project.
+
 ### Cheat answers
 
 `cheat_answers` on `question_text` / `question_form` maps a state name (e.g. `'final'`) to an answer: a string for a `question_text`, a `{field: value}` dict for a `question_form` (the values typed as the form returns them: `str`, `bool` for a checkbox, the value of a dropdown). When the student has applied that state, the cheat answer is used instead of the student's actual input. Useful when the instructor's `final` state should produce a fully-passing evaluation.
@@ -1191,6 +1253,7 @@ Override `mark_exo_eval()` (and/or `mark_self_eval()`) on the `Grade` subclass w
 | `self.question_text(title, section='', description='', hash=None, order=None, default_answer='', cheat_answers=None)` | Register a free-text question; returns the student's answer (or `default_answer`). See [Questions](#questions). |
 | `self.question_form(title, section='', description='', hash=None, order=None, cheat_answers=None)` | Register a form question: one input per `@@{field:spec}@@` marker of the description — single-line text with a regex, multi-line text, dropdown, checkbox, a field named `name~N` being drawn on the row of its label; the grammar is in [Questions](#questions). Returns the student's answers as `{field: value}`, `{}` before the first answer. |
 | `self.question_dummy(title, section='', description='', hash=None, order=None)` | Display-only block (no input shown to the student). See [Questions](#questions). |
+| `self.hints_used(hash=None)`, `self.hints`, `self.last_question_hash`, `self.set_hints_text(text)` | The hints the student took (`hint()` texts in the descriptions of the questions) and the text of the lab about them. See [Hints](#hints--hint). |
 | `self.add_grade_part(title, description='')` | Register a named group of grade elements and return the resulting `GradePart`. Pass it to `add_grade_element(..., grade_part=...)` to associate elements with this group; parts render in registration order with a subtotal row per part in the GUI Evaluations view and in `sre outline` PDFs. |
 | `self.add_grade_element(title, max_grade, description='', grade=0, scope=params.BOTH_EVAL_SCOPE, grade_part=None, bonus=False)` | Add a graded rubric item. `scope` is a bitmask: `SELF_EVAL_SCOPE` (1) restricts the element to student self-eval, `EXO_EVAL_SCOPE` (2) restricts it to instructor/auto eval / `sre outline` / `sre sheet`, `BOTH_EVAL_SCOPE` (3, default) shows it everywhere. `grade_part` is a `GradePart` returned by `add_grade_part()`. `bonus=True` makes a bonus element: its grade counts, its `max_grade` is shown (with "Bonus") but not counted, and the mark is capped at the maximum (see [Bonus elements](#bonus-elements)). |
 | `self.set_grade(title, grade)` | Set the score of a previously registered element. |

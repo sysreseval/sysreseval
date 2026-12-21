@@ -60,6 +60,8 @@ GRADE_ZEBRA = _GRADE + ROLE_ZEBRA
 GRADE_SEPARATOR = _GRADE + ROLE_SEPARATOR
 INSTRUCTOR_TEXT = "instructor_text"     # the instructor() fragments that name no colour
 INSTRUCTOR_BG = "instructor_bg"
+HINT_TEXT = "hint_text"                 # the hint() fragments that name no colour
+HINT_BG = "hint_bg"
 ICON_STROKE = "icon_stroke"             # the corner buttons of the main window
 SCHEMA_LINE = "schema_line"             # the schema: links, outlines, labels drawn on the page
 SCHEMA_HIDDEN = "schema_hidden"         # the schema: hidden machines of the Full Schema
@@ -84,6 +86,8 @@ COLORS = {
     GRADE_SEPARATOR: ThemeColor(SEPARATOR_COLOR, "#c8c8c8", css="--grade-separator"),
     INSTRUCTOR_TEXT: ThemeColor(params.instructor_text_color, "#ffb4bc", css="--instructor-text"),
     INSTRUCTOR_BG: ThemeColor(params.instructor_background_color, "#4d2027", css="--instructor-text-bg"),
+    HINT_TEXT: ThemeColor(params.hint_text_color, "#a6e3b0", css="--hint-text"),
+    HINT_BG: ThemeColor(params.hint_background_color, "#173d22", css="--hint-text-bg"),
     ICON_STROKE: ThemeColor("#555", "#c8c8c8"),
     SCHEMA_LINE: ThemeColor("black", "#c8c8c8"),
     SCHEMA_HIDDEN: ThemeColor("red", "#ff7b72"),

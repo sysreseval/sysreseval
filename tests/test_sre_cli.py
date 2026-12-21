@@ -578,9 +578,27 @@ class TestPrivilegeList:
                                       ['start', '--instructor-mode', 'mylab'],
                                       ['restore', '--instructor-mode', '-'],
                                       ['eval', 'PROJECT'], ['state', 'PROJECT', 'final'], ['stop-all'],
-                                      ['wipe-local']])
+                                      ['wipe-local'], ['hint', 'PROJECT', 'HASH', '1']])
     def test_temporary_drop(self, sre_cli, argv):
         assert sre_cli(argv).events[0] == 'temporary drop'
+
+    def test_hint(self, sre_cli, capsys, monkeypatch):
+        """`sre hint <project> <question> <level>`: the level is a number; a student runs it too
+        (`sre --user hint`, through sre-wrapper or the web agent)."""
+        monkeypatch.setenv('SUDO_USER', 'etudiant')
+        monkeypatch.setenv('USER_USERNAME', 'etudiant')
+        for argv in (['hint', 'PROJECT', 'HASH', '2'], ['--user', 'hint', 'PROJECT', 'HASH', '2']):
+            result = sre_cli(argv)
+            assert result.code == 0 and result.events == ['temporary drop', 'action_hint']
+            assert (result.args.running_lab, result.args.question, result.args.level) == ('PROJECT', 'HASH', 2)
+        for argv in (['hint', 'PROJECT', 'HASH'], ['hint', 'PROJECT', 'HASH', 'two'], ['hint', 'PROJECT']):
+            result = sre_cli(argv)
+            assert result.code == 2 and 'action_hint' not in result.events
+        capsys.readouterr()
+
+    def test_cat_and_its_hints(self, sre_cli):
+        assert sre_cli(['cat', 'a.zst']).args.hints is False
+        assert sre_cli(['cat', '--hints', 'a.zst']).args.hints is True
 
     def test_stop_all_drops_for_good_without_privileged_machines(self, sre_cli, monkeypatch):
         monkeypatch.setattr(params, 'allow_privileged_machines', False)

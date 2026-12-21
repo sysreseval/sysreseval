@@ -129,6 +129,9 @@ class Project:
     log_decoder: codecs.IncrementalDecoder = field(default_factory=lambda: codecs.getincrementaldecoder('utf-8')('replace'))
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     answers_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: One ``sre hint`` at a time on the project (not :attr:`lock`: a hint is taken while an
+    #: evaluation runs).
+    hints_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     last_activity: float = field(default_factory=time.monotonic)
     #: The wall-clock time of the last action of the owner on the project (:meth:`acted`), kept
     #: in the state file; ``None``: none seen.  Not the idle clock above, which every open page
@@ -580,6 +583,19 @@ class Registry:
         project.read_markers()
         return True
 
+    async def reload_info(self, project: Project) -> bool:
+        """:meth:`refresh_info`, and for an ``info.json`` that changed what follows from it: the
+        ``on_info_changed`` hooks and the ``info`` event of the open pages.  At each tick, and
+        right after a command of the agent that writes the file (a hint taken), so that the
+        pages are told without waiting for the tick."""
+        if not self.refresh_info(project):
+            return False
+        for cb in self.on_info_changed:
+            cb(project)
+        if self.info_event is not None:
+            await self.broadcast(project, lambda identity, p=project: self.info_event(p, identity))
+        return True
+
     def read_log(self, project: Project) -> tuple[str, bool]:
         """What ``operations.log`` gained since the last tick: ``(text, reset)``, *reset* when
         the file shrank (the tail starts again from the beginning).  Its text goes to browsers
@@ -661,11 +677,7 @@ class Registry:
         added, removed = self.scan_once()
         await self._apply_scan(added, removed)
         for project in list(self.projects.values()):
-            if self.refresh_info(project):
-                for cb in self.on_info_changed:
-                    cb(project)
-                if self.info_event is not None:
-                    await self.broadcast(project, lambda identity, p=project: self.info_event(p, identity))
+            await self.reload_info(project)
             if project.holds_instructor_texts and project.subscribers:
                 allowed = (lambda identity: True) if self.log_allowed is None \
                     else (lambda identity, p=project: self.log_allowed(p, identity))

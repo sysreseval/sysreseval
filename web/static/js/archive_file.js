@@ -1,7 +1,8 @@
 // The dialog of an archive file of the Archives page: the whole content of the file of one row
 // (GET /api/archives/{id}/file, read by the portal in `[archives] directory` of web.toml), as
 // `sre cat` shows it, one tab per section: the commands run on each machine with their outputs,
-// the answers, the data of the lab, the errors, the grades, the saved files.  The file itself
+// the answers, the hints taken (an archive of a lab with hints), the data of the lab, the
+// errors, the grades, the saved files.  The file itself
 // and each saved file can be downloaded.  The file is looked up by its name at each request: an
 // error (not found, not readable, the directory being read) is shown with a Retry button.
 
@@ -10,8 +11,15 @@ import {el, clear} from './ui.js';
 import {_, format, resolveText} from './i18n.js';
 import {saveBlob} from './download.js';
 import {codeKind, commandCount, formatSize, pretty, splitAnswers, testGroups} from './archive_file_view.js';
+import {hintsTaken} from './hints_list.js';
 
 const TABS = ['tests', 'answers', 'data', 'errors', 'grades', 'files'];
+const HINTS_TAB = 'hints';        // after the answers, for an archive that lists the hints taken
+
+// the tabs of the view of a file: the Hints tab only for the archive of a lab with hints
+function tabsOf(view) {
+  return Array.isArray(view.hints) ? [...TABS.slice(0, 2), HINTS_TAB, ...TABS.slice(2)] : TABS;
+}
 const WARNING = 'WARNING';
 const OPEN_GROUPS_UP_TO = 20;     // commands: with more, the machines start folded
 
@@ -24,6 +32,9 @@ export function createArchiveFileDialog() {
     }
     if (id === 'answers') {
       return _('Answers');
+    }
+    if (id === HINTS_TAB) {
+      return format(_('Hints ({count})'), {count: view.hints.length});
     }
     if (id === 'data') {
       return _('Data');
@@ -101,7 +112,10 @@ export function createArchiveFileDialog() {
       ? _('This file is not of the project of the row: another file of the same name was found.') : '';
     c.save.disabled = false;
     clear(c.tabs);
-    for (const id of TABS) {
+    if (!tabsOf(view).includes(c.tab)) {
+      c.tab = TABS[0];
+    }
+    for (const id of tabsOf(view)) {
       c.tabs.append(el('button', {type: 'button', role: 'tab', dataset: {tab: id},
                                   'aria-selected': id === c.tab ? 'true' : 'false',
                                   onclick: () => select(c, id)}, tabLabel(id, view)));
@@ -233,6 +247,8 @@ export function createArchiveFileDialog() {
       parts = renderTests(c);
     } else if (c.tab === 'answers') {
       parts = renderAnswers(c);
+    } else if (c.tab === HINTS_TAB) {
+      parts = [hintsTaken(c.view.hints, (c.view.answers || {}).language)];
     } else if (c.tab === 'errors') {
       parts = renderErrors(c);
     } else if (c.tab === 'files') {

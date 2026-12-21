@@ -1,0 +1,506 @@
+"""The hints of a lab on the agent (``sreweb.agent``): the view of a project tells how many levels
+of hints each question has and how many its student took, and holds the text of the levels taken
+and of no other; ``POST /v1/projects/{rln}/hints`` takes the next level (``sre --user hint`` as
+the owner), for the students of the project alone; the Watch rows and the last archived
+evaluation tell the instructors what was taken.  The fake sre of tests/mock_sre.py behind the
+API, its stub lab given hints by ``MOCK_HINTS`` (two levels on the text question, the second
+being ``HINT_SECRET``, one on the form)."""
+import asyncio
+import json
+import subprocess
+import sys
+
+import pytest
+
+aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv` (or pip install aiohttp jinja2 aiohttp-jinja2 ldap3 in the venv)")
+
+import mock_sre                                                     # noqa: E402
+from SRE import hints as hints_log, params                          # noqa: E402
+from SRE.instructor_text import HINT_CLASS                          # noqa: E402
+from sreweb.agent import access                                     # noqa: E402
+from sreweb.agent.access import AccessError                         # noqa: E402
+from sreweb.agent.registry import EVENT_INFO, EVENT_EXAM            # noqa: E402
+from sreweb.config import DEFAULT_TIMEOUTS                          # noqa: E402
+from sreweb.projectview import sanitise                             # noqa: E402
+
+from test_agent_api import (Harness, headers, ALICE, BOB, PROF, PROF_NOVIEW, TEXT_HASH, FORM_HASH,   # noqa: E402
+                            receive_event, run, command_of, recently_active, MOCK)
+from test_agent_exam import exam_body                               # noqa: E402
+
+HINTS = {'MOCK_HINTS': '1'}
+HINTS_AND_TEXT = {'MOCK_HINTS': '1', 'MOCK_HINTS_TEXT': '1'}
+PARTNER = BOB.as_participant()
+# alice reads French: the first hint of the text question in her language; the second is the
+# same word in both
+FIRST = mock_sre.HINT_FIRST_FR
+SECRET = mock_sre.HINT_SECRET
+EVERY_HINT = (mock_sre.HINT_FIRST, mock_sre.HINT_FIRST_FR, mock_sre.HINT_SECRET, mock_sre.HINT_FORM,
+              mock_sre.HINT_FORM_FR)
+
+
+async def answer_of(h, rln, identity=ALICE) -> str:
+    """The whole answer of ``GET /v1/projects/{rln}``, as text."""
+    resp = await h.client.get(f'/v1/projects/{rln}', headers=headers(identity))
+    assert resp.status == 200, await resp.text()
+    return await resp.text()
+
+
+async def view_of(h, rln, identity=ALICE) -> dict:
+    return json.loads(await answer_of(h, rln, identity))['project']
+
+
+def question(view: dict, question_hash: str = TEXT_HASH) -> dict:
+    return next(q for q in view['questions'] if q['question_hash'] == question_hash)
+
+
+def counts(view: dict) -> dict:
+    """``{question hash: (levels, taken)}`` of the questions of a view that tell their hints."""
+    return {q['question_hash']: (q['hints'], q['hints_used']) for q in view['questions'] if 'hints' in q}
+
+
+async def take(h, rln, level=1, question_hash=TEXT_HASH, identity=ALICE) -> tuple:
+    """``POST …/hints``: ``(status, answer)``."""
+    resp = await h.client.post(f'/v1/projects/{rln}/hints', json={'question': question_hash, 'level': level},
+                               headers=headers(identity))
+    return resp.status, await resp.json()
+
+
+def hint_calls(h) -> list:
+    """The ``hint`` calls of the fake sre: ``(argv, username, user mode)``."""
+    return [(e['argv'], e['username'], e['user_mode']) for e in h.entries() if command_of(e['argv']) == 'hint']
+
+
+def taken_outside_the_agent(h, rln, level=1, question_hash=TEXT_HASH, login='alice'):
+    """A level taken by the student in the Qt GUI of the host, which runs the same ``sre``."""
+    env = {'PATH': '/usr/bin:/bin', 'SRE_PUB_DIR': str(h.pub), 'LOGNAME': 'root', 'SUDO_USER': login,
+           'USER_USERNAME': login, **HINTS}
+    done = subprocess.run([sys.executable, '-W', 'ignore', str(MOCK), '--user', 'hint', '--', rln, question_hash,
+                           str(level)], capture_output=True, env=env, timeout=60)
+    assert done.returncode == 0, done.stderr.decode()
+    assert json.loads(done.stdout)['revealed'] is True
+
+
+def log_of(h, rln) -> list:
+    return hints_log.read_log(str(h.pub / 'projects' / rln / '.private' / params.hints_log_name))
+
+
+class TestTheRule:
+    INFO = {'questions': [{'question_hash': 'q1', params.info_hints_keyword: 2, params.info_hints_used_keyword: 1},
+                          {'question_hash': 'q2'}, 'junk']}
+
+    def test_a_hint_of_the_project(self):
+        assert access.check_hint(self.INFO, 'q1', 1) == ('q1', 1)
+        assert access.check_hint(self.INFO, 'q1', 2) == ('q1', 2)
+
+    @pytest.mark.parametrize('question_hash, level, status', [
+        (None, 1, 400), ('', 1, 400), (12, 1, 400), (['q1'], 1, 400),
+        ('q1', '1', 400), ('q1', None, 400), ('q1', 1.0, 400), ('q1', True, 400),
+        ('q1', 0, 404), ('q1', -1, 404), ('q1', 3, 404),          # not a level of the question
+        ('q2', 1, 404),                                           # a question without hint
+        ('q3', 1, 404), ('junk', 1, 404),                         # no such question
+    ])
+    def test_refusals(self, question_hash, level, status):
+        with pytest.raises(AccessError) as refused:
+            access.check_hint(self.INFO, question_hash, level)
+        assert refused.value.status == status
+
+    def test_an_info_without_questions(self):
+        for info in ({}, {'questions': None}, {'questions': []}):
+            with pytest.raises(AccessError) as refused:
+                access.check_hint(info, 'q1', 1)
+            assert refused.value.status == 404
+
+    def test_the_timeout_of_the_command(self):
+        assert DEFAULT_TIMEOUTS['hint'] == 60.0
+
+
+class TestTheView:
+    def test_a_lab_without_hints_says_nothing(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path) as h:
+                rln = await h.started()
+                view = await view_of(h, rln)
+                assert counts(view) == {} and view['hints_text_html'] == ''
+                assert not any('hints' in q or 'hints_used' in q for q in view['questions'])
+                status, answer = await take(h, rln)
+                assert status == 404 and answer['error'] == "this question has no such hint"
+                assert hint_calls(h) == []
+                rows = await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json()
+                assert rows[0]['hints'] is None
+        run(go())
+
+    def test_the_levels_are_counted_and_their_text_is_not_sent(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers())
+                text = await answer_of(h, rln)
+                view = json.loads(text)['project']
+                assert counts(view) == {TEXT_HASH: (2, 0), FORM_HASH: (1, 0)}
+                assert view['hints_text_html'] == ''          # this lab says nothing of its hints
+                # no hint in the answer, in any language, nor the class of one
+                assert not any(hint in text for hint in EVERY_HINT) and HINT_CLASS not in text
+                # nor in what the students read on the disk, nor in the list of the projects
+                info = (h.pub / 'projects' / rln / params.info_json_name).read_text()
+                assert not any(hint in info for hint in EVERY_HINT)
+                listed = await (await h.client.get('/v1/projects', headers=headers())).text()
+                assert not any(hint in listed for hint in EVERY_HINT)
+                await ws.close()
+        run(go())
+
+    def test_the_text_of_the_lab_about_its_hints(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS_AND_TEXT) as h:
+                rln = await h.started()
+                view = await view_of(h, rln)
+                assert 'Indices pris : <strong>0</strong>' in view['hints_text_html']
+                assert (await take(h, rln))[0] == 200
+                assert 'Indices pris : <strong>1</strong>' in (await view_of(h, rln))['hints_text_html']
+                # in the language of who reads
+                assert 'Hints taken: <strong>1</strong>' in (await view_of(h, rln, PROF))['hints_text_html']
+        run(go())
+
+    def test_the_text_of_a_lab_whose_questions_have_no_hint_is_not_shown(self):
+        info = {'questions': [{'question_hash': 'q', 'title': 't', 'description': 'd'}],
+                params.info_hints_text_keyword: 'Each hint costs a point.'}
+        assert sanitise(info, ALICE)['hints_text_html'] == ''
+        info['questions'][0][params.info_hints_keyword] = 1
+        assert 'Each hint costs a point.' in sanitise(info, ALICE)['hints_text_html']
+
+    def test_counts_that_are_no_counts(self):
+        """info.json is read as it is: a number of hints that is none gives a question without
+        hints, and never more levels taken than the question has."""
+        def told(hints, used):
+            info = {'questions': [{'question_hash': 'q', 'title': 't', 'description': 'd',
+                                   params.info_hints_keyword: hints, params.info_hints_used_keyword: used}]}
+            return counts(sanitise(info, ALICE))
+        assert told(2, 1) == {'q': (2, 1)}
+        assert told(2, 7) == {'q': (2, 2)}
+        assert told(2, -1) == told(2, None) == told(2, 'x') == told(2, True) == {'q': (2, 0)}
+        assert told(0, 1) == told(None, 1) == told('2', 1) == told(True, 1) == told(-2, 1) == {}
+
+
+class TestTakingAHint:
+    def test_the_levels_in_order(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                # the second level before the first: refused by the agent, sre is not run
+                status, answer = await take(h, rln, level=2)
+                assert status == 409 and answer['error'] == "the hints of a question are taken in order"
+                assert hint_calls(h) == [] and log_of(h, rln) == []
+                # the first
+                status, answer = await take(h, rln, level=1)
+                assert status == 200, answer
+                assert {k: answer[k] for k in ('ok', 'question', 'level', 'levels', 'revealed')} == {
+                    'ok': True, 'question': TEXT_HASH, 'level': 1, 'levels': 2, 'revealed': True}
+                assert hint_calls(h) == [(['--user', 'hint', '--', rln, TEXT_HASH, '1'], 'alice', True)]
+                # the project of the answer has its text, in the colours of a hint, and not the next one
+                asked = question(answer['project'])
+                assert (asked['hints'], asked['hints_used']) == (2, 1)
+                assert f'class="{HINT_CLASS}"' in asked['description_html'] and FIRST in asked['description_html']
+                assert SECRET not in json.dumps(answer)
+                assert counts(answer['project'])[FORM_HASH] == (1, 0)
+                # and so has every later answer
+                text = await answer_of(h, rln)
+                assert FIRST in text and SECRET not in text
+                # the same level again: nothing is taken (a second click)
+                status, answer = await take(h, rln, level=1)
+                assert status == 200 and answer['revealed'] is False and answer['level'] == 1
+                assert [e[hints_log.LEVEL] for e in log_of(h, rln)] == [1]
+                # the second
+                status, answer = await take(h, rln, level=2)
+                assert status == 200 and answer['revealed'] is True
+                assert SECRET in question(answer['project'])['description_html']
+                assert counts(await view_of(h, rln)) == {TEXT_HASH: (2, 2), FORM_HASH: (1, 0)}
+                assert [(e[hints_log.QUESTION], e[hints_log.LEVEL]) for e in log_of(h, rln)] == [
+                    (TEXT_HASH, 1), (TEXT_HASH, 2)]
+                # there is no third
+                status, answer = await take(h, rln, level=3)
+                assert status == 404 and len(hint_calls(h)) == 3
+        run(go())
+
+    def test_the_hint_of_a_form(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                before = json.dumps(question(await view_of(h, rln), FORM_HASH))
+                assert mock_sre.HINT_FORM_FR not in before
+                status, answer = await take(h, rln, question_hash=FORM_HASH)
+                assert status == 200 and answer['levels'] == 1
+                form = question(answer['project'], FORM_HASH)
+                texts = ''.join(chunk.get('html', '') for chunk in form['chunks'])
+                assert mock_sre.HINT_FORM_FR in texts and HINT_CLASS in texts
+                assert [chunk['name'] for chunk in form['chunks'] if chunk['type'] == 'field'] == ['ip', 'ok']
+                assert counts(answer['project']) == {TEXT_HASH: (2, 0), FORM_HASH: (1, 1)}
+        run(go())
+
+    @pytest.mark.parametrize('body, status', [
+        (None, 400), ([], 400), ({}, 400), ({'question': TEXT_HASH}, 400), ({'level': 1}, 400),
+        ({'question': TEXT_HASH, 'level': '1'}, 400), ({'question': TEXT_HASH, 'level': True}, 400),
+        ({'question': 7, 'level': 1}, 400), ({'question': TEXT_HASH, 'level': 0}, 404),
+        ({'question': 'x' * 64, 'level': 1}, 404),
+    ])
+    def test_requests_that_name_no_hint(self, tmp_path, body, status):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                kwargs = {'data': b'not json'} if body is None else {'json': body}
+                resp = await h.client.post(f'/v1/projects/{rln}/hints', headers=headers(), **kwargs)
+                assert resp.status == status, await resp.text()
+                assert hint_calls(h) == [] and log_of(h, rln) == []
+        run(go())
+
+    def test_the_pages_of_the_project_are_told_at_once(self, tmp_path):
+        async def go():
+            # a tick every 30 s: the event of the hint is not the one of a tick
+            async with Harness(tmp_path, mock_env=HINTS, poll_interval=30) as h:
+                rln = await h.started()
+                ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers())
+                other = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers(PROF_NOVIEW))
+                assert (await take(h, rln))[0] == 200
+                event = await receive_event(ws, EVENT_INFO, timeout=5)
+                assert counts(event['project'])[TEXT_HASH] == (2, 1)
+                assert FIRST in question(event['project'])['description_html']
+                # the instructor looking at the project reads it in their language
+                told = await receive_event(other, EVENT_INFO, timeout=5)
+                assert mock_sre.HINT_FIRST in question(told['project'])['description_html']
+                assert SECRET not in json.dumps(event) + json.dumps(told)
+                await ws.close()
+                await other.close()
+        run(go())
+
+    def test_two_requests_at_once_take_one_level(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                answers = await asyncio.gather(take(h, rln), take(h, rln))
+                assert [status for status, _ in answers] == [200, 200]
+                assert sorted(answer['revealed'] for _, answer in answers) == [False, True]
+                assert [e[hints_log.LEVEL] for e in log_of(h, rln)] == [1]
+                # two levels asked at once: the second waits for the first, then is the next one
+                answers = await asyncio.gather(take(h, rln, question_hash=FORM_HASH), take(h, rln, level=2))
+                assert [status for status, _ in answers] == [200, 200]
+                assert counts(await view_of(h, rln)) == {TEXT_HASH: (2, 2), FORM_HASH: (1, 1)}
+        run(go())
+
+    def test_the_next_level_asked_while_a_level_is_being_taken(self, tmp_path):
+        """Two pages of the project, a click in each: the second request waits for the first one,
+        then takes the level after it.  Looked at before the first one ended it would be a level
+        beyond the next one, which is refused."""
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS, poll_interval=30) as h:
+                rln = await h.started()
+                project = h.agent.registry.require(rln)
+                first = asyncio.ensure_future(take(h, rln))
+                for _ in range(1000):                   # until the first one runs its `sre hint`
+                    if project.hints_lock.locked():
+                        break
+                    await asyncio.sleep(0.005)
+                assert project.hints_lock.locked() and not first.done()
+                status, answer = await take(h, rln, level=2)
+                assert (await first)[0] == 200
+                assert status == 200 and answer['revealed'] is True, answer
+                assert [e[hints_log.LEVEL] for e in log_of(h, rln)] == [1, 2]
+        run(go())
+
+    def test_a_level_taken_outside_the_agent_a_moment_ago(self, tmp_path):
+        """The student took the first level in the Qt GUI of the host; their page of the web site
+        asks for the second one before the agent has looked at the project again (a tick every
+        30 s here): what the project holds is read when the hint is asked for."""
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS, poll_interval=30) as h:
+                rln = await h.started()
+                project = h.agent.registry.require(rln)
+                taken_outside_the_agent(h, rln)
+                assert hints_log.of_info(project.info) == (3, 0)        # what the agent knew
+                status, answer = await take(h, rln, level=2)
+                assert status == 200 and answer['revealed'] is True, answer
+                assert SECRET in question(answer['project'])['description_html']
+                status, answer = await take(h, rln, level=1)
+                assert status == 200 and answer['revealed'] is False
+                assert [e[hints_log.LEVEL] for e in log_of(h, rln)] == [1, 2]
+        run(go())
+
+    def test_a_command_that_fails(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env={**HINTS, 'MOCK_FAIL': 'hint'}) as h:
+                rln = await h.started()
+                status, answer = await take(h, rln)
+                assert status == 502 and mock_sre.MOCK_FAILURE_MESSAGE in answer['error']
+                assert counts(await view_of(h, rln))[TEXT_HASH] == (2, 0) and log_of(h, rln) == []
+        run(go())
+
+    def test_a_hint_is_an_action_of_the_student(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                project = h.agent.registry.require(rln)
+                project.last_action_at = None
+                # an instructor who tries is not the student acting
+                assert (await take(h, rln, identity=PROF))[0] == 403 and project.last_action_at is None
+                assert (await take(h, rln))[0] == 200
+                assert project.last_action_at is not None
+        run(go())
+
+
+class TestWhoTakesAHint:
+    def test_the_students_of_the_project(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                # another student
+                status, answer = await take(h, rln, identity=BOB)
+                assert status == 403
+                # an instructor looking at the project of a student, whatever their view
+                for prof in (PROF, PROF_NOVIEW):
+                    status, answer = await take(h, rln, identity=prof)
+                    assert status == 403 and answer['error'] == "the hints of a project are taken by its student"
+                # who watches a presentation of it (relayed under the presenter's identity)
+                status, answer = await take(h, rln, identity=ALICE.as_spectator())
+                assert status == 403 and answer['error'] == "the hints of a project are taken by its student"
+                assert hint_calls(h) == [] and log_of(h, rln) == []
+                # a student the owner shares the project with: as the owner would
+                status, answer = await take(h, rln, identity=PARTNER)
+                assert status == 200 and answer['revealed'] is True
+                assert hint_calls(h) == [(['--user', 'hint', '--', rln, TEXT_HASH, '1'], 'alice', True)]
+                # the partner reads it, and the owner too
+                assert mock_sre.HINT_FIRST in question(answer['project'])['description_html']
+                assert counts(await view_of(h, rln))[TEXT_HASH] == (2, 1)
+        run(go())
+
+    def test_an_instructor_in_a_project_of_their_own(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started(PROF_NOVIEW)
+                status, answer = await take(h, rln, identity=PROF_NOVIEW)
+                assert status == 200 and answer['revealed'] is True
+                assert hint_calls(h) == [(['--user', 'hint', '--', rln, TEXT_HASH, '1'], 'prof', True)]
+        run(go())
+
+    def test_during_an_exam_and_not_after_it(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started(ALICE, exam=exam_body(start=-10, end=3, eval_interval=0))
+                ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers())
+                # while the exam runs: whether its lab has hints is the choice of the lab
+                status, answer = await take(h, rln)
+                assert status == 200 and answer['revealed'] is True
+                event = await receive_event(ws, EVENT_EXAM, timeout=10)
+                assert event['ended'] is True
+                status, answer = await take(h, rln, level=2)
+                assert status == 409 and answer['error'] == "the exam is over"
+                assert [e[hints_log.LEVEL] for e in log_of(h, rln)] == [1]
+                await ws.close()
+        run(go())
+
+
+class TestTheInstructorView:
+    """A debug or instructor-mode project holds every level in its info.json, as it holds the
+    instructor texts: they are drawn for who is shown the instructor texts, and for nobody else."""
+
+    @pytest.mark.parametrize('mode', ['debug_project', 'instructor_mode'])
+    def test_every_level_with_the_view_and_none_without(self, tmp_path, mode):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started(PROF_NOVIEW, **{mode: True})
+                shown = await answer_of(h, rln, PROF)
+                assert mock_sre.HINT_FIRST in shown and SECRET in shown and mock_sre.HINT_FORM in shown
+                # the counts are still those of the project: nothing was taken
+                assert counts(json.loads(shown)['project']) == {TEXT_HASH: (2, 0), FORM_HASH: (1, 0)}
+                hidden = await answer_of(h, rln, PROF_NOVIEW)
+                assert not any(hint in hidden for hint in EVERY_HINT)
+                # the audience of a presentation reads what the presenter's page shows
+                assert SECRET in await answer_of(h, rln, PROF.as_spectator())
+                watched = await answer_of(h, rln, PROF_NOVIEW.as_spectator())
+                assert not any(hint in watched for hint in EVERY_HINT)
+                # the owner takes a level: the page without the view shows that one
+                assert (await take(h, rln, identity=PROF_NOVIEW))[0] == 200
+                hidden = await answer_of(h, rln, PROF_NOVIEW)
+                assert mock_sre.HINT_FIRST in hidden and SECRET not in hidden
+        run(go())
+
+    def test_the_view_shows_nothing_more_of_a_student_project(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                # (a student with the instructor view is no identity: Identity refuses it)
+                for identity in (PROF, PROF_NOVIEW, ALICE.as_spectator()):
+                    text = await answer_of(h, rln, identity)
+                    assert not any(hint in text for hint in EVERY_HINT), identity
+        run(go())
+
+    def test_a_student_is_never_shown_the_levels_a_file_holds(self):
+        """Whatever info.json holds: the text of a level above those taken is rendered for the
+        instructor view alone."""
+        from SRE.instructor_text import hint
+        info = {'debug_project': True, 'questions': [{
+            'question_hash': 'q', 'title': 't', 'question_type': 1,
+            'description': 'Statement.' + hint('\n\nFIRST-LEVEL') + hint('\n\nSECOND-LEVEL', level=2),
+            params.info_hints_keyword: 2, params.info_hints_used_keyword: 1}]}
+        for identity in (ALICE, BOB.as_participant(), PROF_NOVIEW, PROF_NOVIEW.as_spectator()):
+            html = sanitise(info, identity)['questions'][0]['description_html']
+            assert 'FIRST-LEVEL' in html and 'SECOND-LEVEL' not in html, identity
+        assert 'SECOND-LEVEL' in sanitise(info, PROF)['questions'][0]['description_html']
+        # a file that is no debug project gives its levels to nobody
+        info['debug_project'] = False
+        assert 'SECOND-LEVEL' not in sanitise(info, PROF)['questions'][0]['description_html']
+
+
+class TestWhatTheInstructorsAreTold:
+    def test_the_rows_of_the_watch_page(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+
+                async def row() -> dict:
+                    rows = await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json()
+                    return next(r for r in rows if r['running_lab_name'] == rln)
+                assert (await row())['hints'] == {'used': 0, 'levels': 3}
+                project = h.agent.registry.require(rln)
+                project.last_activity = stamp = recently_active()
+                for level, question_hash in ((1, TEXT_HASH), (2, TEXT_HASH), (1, FORM_HASH)):
+                    assert (await take(h, rln, level=level, question_hash=question_hash))[0] == 200
+                assert (await row())['hints'] == {'used': 3, 'levels': 3}
+                assert project.last_activity > stamp
+                # the student's own list does not carry the key
+                own = await (await h.client.get('/v1/projects', headers=headers())).json()
+                assert own and 'hints' not in own[0]
+        run(go())
+
+    def test_the_last_archived_evaluation(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                assert (await take(h, rln))[0] == 200
+                assert (await take(h, rln, question_hash=FORM_HASH))[0] == 200
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).json()
+                taken = data['hints']
+                assert [(e['question'], e['title'], e['level'], e['levels']) for e in taken] == [
+                    (TEXT_HASH, 'Gateway of m1', 1, 2), (FORM_HASH, 'Addressing plan', 1, 1)]
+                assert all(e['at'] for e in taken)
+                # the titles in the language of who asks
+                french = PROF.__class__(login='prof', role='instructor', language='fr')
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(french))).json()
+                assert [e['title'] for e in data['hints']] == ['Passerelle de m1', "Plan d'adressage"]
+                # the records the portal collects carry the list of the archive
+                records = (await (await h.client.get('/v1/archives', headers=headers(None))).json())['archives']
+                assert [(e['question'], e['level']) for e in records[-1]['hints']] == [(TEXT_HASH, 1), (FORM_HASH, 1)]
+        run(go())
+
+    def test_an_evaluation_without_hint_taken_and_a_lab_without_hints(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).json()
+                assert data['hints'] == []
+            async with Harness(tmp_path / 'plain') as h:
+                rln = await h.started()
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).json()
+                assert data['hints'] is None
+                records = (await (await h.client.get('/v1/archives', headers=headers(None))).json())['archives']
+                assert 'hints' not in records[-1]
+        run(go())

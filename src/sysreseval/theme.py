@@ -159,12 +159,16 @@ def terminal_colors() -> tuple[str, str]:
     return ("white", "black") if scheme == theme_colors.TERMINAL_WHITE_ON_BLACK else ("black", "white")
 
 
-def content_html(text: str, show_instructor: bool = False) -> str:
-    """The HTML of a lab text (``markdown_to_html``) for a view: the instructor fragments that
-    name no colour in the pair of the dark theme when the interface is dark, in the pair of the
-    host (``params.instructor_*_color``) otherwise."""
+def content_html(text: str, show_instructor: bool = False, hints: int | None = 0) -> str:
+    """The HTML of a lab text (``markdown_to_html``) for a view, with the hints of a level up to
+    *hints* (``None``: every one; 0: none): the instructor fragments and the hints that name no
+    colour in the pairs of the dark theme when the interface is dark, in the pairs of the host
+    (``params.instructor_*_color``, ``params.hint_*_color``) otherwise."""
     if is_dark():
         return markdown_to_html(text, show_instructor=show_instructor,
                                 color=theme_colors.color(theme_colors.INSTRUCTOR_TEXT, True),
-                                background=theme_colors.color(theme_colors.INSTRUCTOR_BG, True))
-    return markdown_to_html(text, show_instructor=show_instructor)
+                                background=theme_colors.color(theme_colors.INSTRUCTOR_BG, True),
+                                hints=hints,
+                                hint_color=theme_colors.color(theme_colors.HINT_TEXT, True),
+                                hint_background=theme_colors.color(theme_colors.HINT_BG, True))
+    return markdown_to_html(text, show_instructor=show_instructor, hints=hints)

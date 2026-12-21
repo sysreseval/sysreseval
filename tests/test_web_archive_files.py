@@ -694,11 +694,16 @@ class TestReading:
     @pytest.mark.parametrize('raw', [
         archive(),
         archive(exam_json={'labs': ['sre/dhcp.py'], 'duration': 60}, files={}),
+        # the hints the student had taken, none taken in a lab that has hints, a key that is no list
+        archive(hints=[{'question': 'cfc14058', 'level': 1, 'at': '2026-11-22T14:01:02',
+                        'title': {'en': 'VLAN', 'fr': 'VLAN'}, 'levels': 2}, 'not an entry']),
+        archive(hints=[]),
+        archive(hints='broken'),
         # an archive of before the two totals, a data_json that is no JSON, no answers
         {'running_lab_name': RLN, 'eval_date': '20240101120000', 'data_json': 'not json', 'tests': {},
          'errors': [], 'answers': {}, 'grade_list': [], 'total_grade': 3, 'total_max': 5, 'mark': 12.0},
         {'running_lab_name': RLN},
-    ], ids=['full', 'exam', 'old', 'bare'])
+    ], ids=['full', 'exam', 'hints', 'no hint taken', 'broken hints', 'old', 'bare'])
     def test_the_view_is_what_sre_cat_prints(self, tmp_path, raw):
         """The sections of ``sre cat --json`` key for key (the portal cannot import the command:
         the fields are written again in archivefiles.py), the files with their size."""
@@ -718,6 +723,8 @@ class TestReading:
         errors = [{'category': e['category'], 'text': str(e['text'])} for e in view.pop('errors')]
         assert errors == expected.pop('errors')
         assert view == expected
+        from SRE import params
+        assert ('hints' in view) is ('hints' in raw) and F.HINTS == params.archive_hints_keyword
 
     def test_tests_and_files_of_the_view(self):
         view = F.archive_view(archive())

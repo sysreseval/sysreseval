@@ -1,6 +1,8 @@
 """Tests for SRE.operations_log: the per-project operations log of debug projects (what `sre state`
 and `sre eval` executed), written to <project dir>/operations.log and tailed by the GUI Log tab."""
+import gc
 import os
+import sys
 import threading
 from dataclasses import dataclass
 from datetime import datetime
@@ -125,6 +127,80 @@ step1 - on m1 : ip -j addr
     [{"ifindex":1,...}]
     exit code 0
 """
+
+
+class TestTheFileOfALogThatIsGone:
+    """The log keeps its file open from its first line on, by a descriptor of its own.  A log
+    nothing holds any more closes it: a process that makes many logs (one run of the tests left
+    more than 200 files open, and the tests that need descriptors below 256 failed) keeps none."""
+
+    @pytest.fixture
+    def closed(self, monkeypatch):
+        """The descriptors closed while the test runs.  A number is given again once it is
+        closed: a test empties the list when the log has its file."""
+        closed = []
+        close = os.close
+
+        def noting(fd):
+            closed.append(fd)
+            close(fd)
+        monkeypatch.setattr(operations_log.os, 'close', noting)
+        return closed
+
+    def test_closed_when_the_log_is_gone(self, tmp_pub_dir, closed):
+        log_path = make_debug_project()
+        log = OperationsLog(RUNNING, enabled=True)
+        log.begin("state x")
+        fd = log._fd
+        assert os.fstat(fd).st_ino == log_path.stat().st_ino
+        closed.clear()
+        del log
+        gc.collect()
+        assert closed.count(fd) == 1
+        assert "state x" in log_path.read_text()
+
+    def test_closed_when_its_scheme_is_gone(self, tmp_pub_dir, closed):
+        make_debug_project()
+        scheme = Scheme(MockData())
+        scheme.ops_log.begin("state x")
+        fd = scheme.ops_log._fd
+        assert fd is not None
+        closed.clear()
+        del scheme
+        gc.collect()
+        assert closed.count(fd) == 1
+
+    def test_a_log_closed_before_is_not_closed_again(self, tmp_pub_dir, closed):
+        """Its number may be the one of another file by then."""
+        make_debug_project()
+        log = OperationsLog(RUNNING, enabled=True)
+        log.begin("state x")
+        fd = log._fd
+        closed.clear()
+        log.close()
+        assert closed == [fd]
+        del log
+        gc.collect()
+        assert closed.count(fd) == 1
+
+    def test_a_log_that_wrote_nothing_closes_nothing(self, tmp_pub_dir, closed):
+        make_debug_project()
+        log = OperationsLog(RUNNING, enabled=True)
+        closed.clear()
+        del log
+        assert closed == []
+
+    def test_a_log_that_could_not_be_made(self, tmp_pub_dir, monkeypatch):
+        """No error of its own when the object goes."""
+        def no_name(running_lab_name):
+            raise RuntimeError("no name")
+        told = []
+        monkeypatch.setattr(sys, 'unraisablehook', told.append)
+        monkeypatch.setattr(params, 'operations_log_filename', no_name)
+        with pytest.raises(RuntimeError):
+            OperationsLog(RUNNING, enabled=True)
+        gc.collect()
+        assert told == []
 
 
 class TestContent:

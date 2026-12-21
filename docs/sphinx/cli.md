@@ -163,6 +163,20 @@ In exam mode `--user` is refused, but for the self-evaluations a lab allows whil
 
 Applies `NetScheme.<state_name>()` to a running lab. In user mode only the states declared `@sre_state(user_allowed=True)` of a lab setting `allow_user_states = True` are accepted, except on a debug project or a project in instructor mode, where every state is. File operations registered via `file()` / `append_to_file()` are injected via in-memory tar archives sent to `container.put_archive("/")`.
 
+### `sre hint <running_lab> <question_hash> <level>`
+
+Takes one more level of the hints of a question (the `hint()` texts of its description, see [Hints](lab-authoring.md#hints--hint)). This is what the button of the Questions tab runs, in the GUI and on the web site; it is rarely typed.
+
+`<question_hash>` is the hash of the question as `info.json` gives it, `<level>` the level asked for:
+
+- the **next** level of the question (the number taken so far plus one) is taken: one line is added to the log of the project (`.private/hints.log`: the question, the level, the time) and `info.json` is written again, with the text of that level in the description of the question;
+- a level **already taken** changes nothing and is a success: the same request sent twice takes one level;
+- a later level, a level the question does not have, a question without hints or an unknown hash end the command with status 1 and one line that says why.
+
+The command prints one JSON object: `{"question": "<hash>", "level": <levels taken now>, "levels": <levels of the question>, "revealed": <true when this call took a level>}`.
+
+In user mode it works on a project of the caller, like `sre state`. It is allowed during an exam: whether a lab used in an exam offers hints is the choice of its file. It loads the lab to know its questions, runs nothing in the machines, and may run while an evaluation does: an evaluation counts the hints taken when it started.
+
 ---
 
 ## Admin-only commands
@@ -450,6 +464,7 @@ Prints archive contents. Without a field option, all fields are shown.
 | `--errors` | Evaluation errors |
 | `--answers` | Student answers |
 | `--grades` | Grade list, total grade, total max, the container engine that ran the evaluated project (`container_engine`) and the version of sre that evaluated it (`sre_version`; each `None` for an archive written before it was recorded) |
+| `--hints` | The hints the student had taken when the evaluation ran (`hints`: question, level, time, with the title of the question and the number of levels it has); `None` for the archive of a lab without hints. Without any field option the field is printed for the archives of a lab that has hints, and for no other |
 | `--files` | Files saved in the archive |
 | `--extract-files` | Extract saved files to the current directory |
 | `--json` | Emit a single JSON dict per file on stdout |
@@ -507,6 +522,8 @@ Exports archives to a LibreOffice ODS spreadsheet. Per distinct lab name, three 
 
 `fullname` and `email` come from the archive's `answers` (empty if absent).
 
+A lab that has [hints](lab-authoring.md#hints--hint) gets a `hints` column after `errors` in its first sheet: the number of levels the student had taken when that evaluation ran. The sheets of a lab without hints are unchanged.
+
 ### `sre outline [-o <summary.ods>] [-d <pdf_dir>] [-r] [-S <time>] [-F <time>] [--lang <lang>] [--no-timeline] [--remaining-time] [--separate-instances] [--users-file <file>] <file_or_dir…>`
 
 Generates per-student PDF reports plus a summary ODS — best-graded archive per student (`login` + `hostname` + lab). At least one of `-o` / `-d` is required.
@@ -529,6 +546,8 @@ The hostname is part of what a student is here (the workstation: the users of a 
 | `--users-file <file>` | User list `LOGIN NAME EMAIL` (whitespace/CSV; `#` comments; <3-field lines skipped). |
 
 Name / email resolution: `--users-file` (if provided) → `fullname` / `email` from archive answers. Columns appear only when at least one student has a non-empty value.
+
+For a lab that has [hints](lab-authoring.md#hints--hint), the PDF has a *Hints taken* table (question, level, time) with the hints of the best evaluation, its evaluation history a *Hints* column (two evaluations with the same grade and another number of hints are two rows), and the summary ODS a `hints` column. The reports of a lab without hints are unchanged.
 
 ---
 

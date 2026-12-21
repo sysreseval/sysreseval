@@ -61,8 +61,13 @@ def _print_field(label: str, value):
 
 
 def _collect_fields(archive: dict, args) -> dict:
-    """Collect the requested fields from an archive into a dict."""
-    show_all = not any([args.data, args.tests, args.errors, args.answers, args.grades, args.show_files, args.extract_files])
+    """Collect the requested fields from an archive into a dict.  The hints the student had taken
+    (``hints``) are a field of the archives of a lab that has hints: without ``--hints`` they
+    are shown for those archives only, so that the output for every other archive is unchanged."""
+    # `is True`: the flag of a caller that knows nothing of it (a namespace without it) is off
+    hints = getattr(args, 'hints', False) is True
+    show_all = not any([args.data, args.tests, args.errors, args.answers, args.grades, args.show_files,
+                        args.extract_files, hints])
 
     result = {}
 
@@ -105,6 +110,10 @@ def _collect_fields(archive: dict, args) -> dict:
             "maximum_mark": archive.get('maximum_mark'),
             params.exam_json_keyword: archive.get(params.exam_json_keyword),
         }
+
+    if hints or (show_all and params.archive_hints_keyword in archive):
+        taken = archive.get(params.archive_hints_keyword)
+        result['hints'] = [dict(e) for e in taken if isinstance(e, dict)] if isinstance(taken, (list, tuple)) else None
 
     if show_all or args.show_files:
         raw = archive.get('files', {})

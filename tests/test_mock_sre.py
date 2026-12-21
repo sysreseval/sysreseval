@@ -1408,3 +1408,120 @@ class TestEngines:
                                    extra_env=BOTH_ENGINES)
         debug = start_project(pub, '--debug-web-project', FIRST_LAB, user=False, extra_env=BOTH_ENGINES)
         assert [info_of(pub, project)['container_engine'] for project in (plain, instructor, debug)] == ['', '', 'podman']
+
+
+# ---------------------------------------------------------------------------------------------
+# hints (MOCK_HINTS, MOCK_HINTS_TEXT)
+# ---------------------------------------------------------------------------------------------
+
+HINTS = {'MOCK_HINTS': '1'}
+HINTS_AND_TEXT = {'MOCK_HINTS': '1', 'MOCK_HINTS_TEXT': '1'}
+TEXT_QUESTION = 'f7fd58354131624a690845418e983a8dbd470b2140ae8565a094ae322bf11b45'
+FORM_QUESTION = '55b1262912b314011ea8ac3a19be3c22cc35f03de72fe53790ceed8a1c36d775'
+HINT_SECRET = 'the-second-hint-nobody-reads-before-taking-it'
+
+
+def hint(pub, running_lab_name, question, level, user=True, env=HINTS):
+    return run_mock(pub, 'hint', running_lab_name, question, str(level), user=user, extra_env=env)
+
+
+def hint_counts(pub, running_lab_name) -> dict:
+    return {q['question_hash']: (q.get(params.info_hints_keyword), q.get(params.info_hints_used_keyword))
+            for q in info_of(pub, running_lab_name)['questions']}
+
+
+class TestHints:
+    """The stub lab with hints: what the real ``sre`` does, since the fake runs the real
+    ``take_hint()`` and writes info.json by the same rule (the text of a level only once taken)."""
+
+    def test_no_hint_without_the_variable(self, pub, project):
+        info = info_of(pub, project)
+        assert params.info_hints_text_keyword not in info
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (None, None), FORM_QUESTION: (None, None)}
+        completed = hint(pub, project, TEXT_QUESTION, 1, env=None)
+        assert completed.returncode == 1 and b'this question has no hint' in completed.stderr
+        assert not (project_dir(pub, project) / params.private_dir_name / params.hints_log_name).exists()
+
+    def test_the_questions_keep_their_hashes(self, pub):
+        with_hints = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        assert sorted(question_hashes(pub, with_hints).values()) == sorted([TEXT_QUESTION, FORM_QUESTION])
+        assert question_hashes(pub, with_hints) == question_hashes(pub, start_project(pub, FIRST_LAB))
+
+    def test_the_text_of_a_level_is_written_once_it_is_taken(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        info_file = project_dir(pub, project) / params.info_json_name
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 0), FORM_QUESTION: (1, 0)}
+        assert 'routing table' not in info_file.read_text() and HINT_SECRET not in info_file.read_text()
+        first = hint(pub, project, TEXT_QUESTION, 1)
+        assert first.returncode == 0, first.stderr
+        assert json.loads(first.stdout) == {'question': TEXT_QUESTION, 'level': 1, 'levels': 2, 'revealed': True}
+        assert 'routing table' in info_file.read_text() and HINT_SECRET not in info_file.read_text()
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 1), FORM_QUESTION: (1, 0)}
+        second = hint(pub, project, TEXT_QUESTION, 2)
+        assert json.loads(second.stdout)['revealed'] is True and HINT_SECRET in info_file.read_text()
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 2), FORM_QUESTION: (1, 0)}
+        assert stat.S_IMODE(info_file.stat().st_mode) == 0o644
+
+    def test_the_rules_of_the_real_command(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        log = project_dir(pub, project) / params.private_dir_name / params.hints_log_name
+        out_of_order = hint(pub, project, TEXT_QUESTION, 2)
+        assert out_of_order.returncode == 1
+        assert b'take the level 1 of the hints of this question first' in out_of_order.stderr
+        assert not log.exists() or log.read_text() == ''
+        assert hint(pub, project, TEXT_QUESTION, 1).returncode == 0
+        again = hint(pub, project, TEXT_QUESTION, 1)
+        assert again.returncode == 0 and json.loads(again.stdout)['revealed'] is False
+        too_far = hint(pub, project, FORM_QUESTION, 2)
+        assert too_far.returncode == 1 and b'this question has 1 level(s) of hints' in too_far.stderr
+        unknown = hint(pub, project, 'nosuch', 1)
+        assert unknown.returncode == 1 and b"no question 'nosuch' in this project" in unknown.stderr
+        lines = [json.loads(line) for line in log.read_text().splitlines()]
+        assert [(e['question'], e['level']) for e in lines] == [(TEXT_QUESTION, 1)]
+        assert stat.S_IMODE(log.stat().st_mode) == 0o600
+
+    def test_the_text_of_the_lab_about_its_hints(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS_AND_TEXT)
+        assert '**0**' in info_of(pub, project)[params.info_hints_text_keyword]['en']
+        assert hint(pub, project, FORM_QUESTION, 1, env=HINTS_AND_TEXT).returncode == 0
+        text = info_of(pub, project)[params.info_hints_text_keyword]
+        assert '**1**' in text['en'] and '**1**' in text['fr']
+        # the lab says nothing without the second variable
+        assert params.info_hints_text_keyword not in info_of(pub, start_project(pub, FIRST_LAB, extra_env=HINTS))
+
+    @pytest.mark.parametrize('option', ['--debug-web-project', '--instructor-mode'])
+    def test_a_project_for_instructors_holds_every_level(self, pub, option):
+        """As the real ``save_lab_info()``: where the instructor texts are kept, so are the
+        levels nobody took; the counts are still those of the project."""
+        project = start_project(pub, option, FIRST_LAB, user=False, extra_env=HINTS)
+        info_file = project_dir(pub, project) / params.info_json_name
+        assert HINT_SECRET in info_file.read_text()
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 0), FORM_QUESTION: (1, 0)}
+        taken = run_mock(pub, 'hint', project, TEXT_QUESTION, '1', user=False, extra_env=HINTS)
+        assert taken.returncode == 0, taken.stderr
+        assert HINT_SECRET in info_file.read_text()
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 1), FORM_QUESTION: (1, 0)}
+
+    def test_the_archive_lists_the_hints_taken(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        assert run_mock(pub, 'eval', '--auto-eval', project, extra_env=HINTS).returncode == 0
+        archive = next((pub / 'archives').iterdir())
+        # a lab with hints, none taken (an archive is read with tuples for its lists, as sre cat does)
+        assert list(read_archive(str(archive))[params.archive_hints_keyword]) == []
+        archive.unlink()
+        assert hint(pub, project, TEXT_QUESTION, 1).returncode == 0
+        assert hint(pub, project, FORM_QUESTION, 1).returncode == 0
+        assert run_mock(pub, 'eval', project, user=False, extra_env=HINTS).returncode == 0
+        taken = read_archive(str(next((pub / 'archives').iterdir())))[params.archive_hints_keyword]
+        assert [(e['question'], e['level'], e['levels']) for e in taken] == [(TEXT_QUESTION, 1, 2), (FORM_QUESTION, 1, 1)]
+        assert all(e['at'] and e['title'] for e in taken)
+
+    def test_no_key_in_the_archive_of_a_lab_without_hints(self, pub, project):
+        assert run_mock(pub, 'eval', '--auto-eval', project).returncode == 0
+        assert params.archive_hints_keyword not in read_archive(str(next((pub / 'archives').iterdir())))
+
+    def test_the_command_may_be_told_to_fail(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        completed = hint(pub, project, TEXT_QUESTION, 1, env={**HINTS, 'MOCK_FAIL': 'hint'})
+        assert completed.returncode == 1 and b'mock failure' in completed.stderr
+        assert hint_counts(pub, project)[TEXT_QUESTION] == (2, 0)

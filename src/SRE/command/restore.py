@@ -18,6 +18,7 @@ from .saves import labs_of_the_caller, owner_of_the_call, the_store, why_not_res
 from .start import ProjectSetup, check_grade_class, create_project_directories, engine_of_new_project, \
     finalize_project, images_from_other_stores, quit_if_no_switch_modes, requested_engine, reserve_room, \
     rollback_project, set_cables, user_public_dir_of_lab
+from .. import hints as hints_log
 from .. import params, project_files, save_store
 from ..engine import ENGINES_THAT_NEED_ROOT, allowed_engine_names, docker_store, get_engine
 from ..engine.base import MachineIds
@@ -461,6 +462,12 @@ def _copy_saved_project_files(tmp: str, setup: ProjectSetup):
     for closed in (params.answers_dir(running_lab_name), setup.shared_dir):
         if closed and os.path.isdir(closed):
             os.chmod(closed, 0o700)
+    # The hints the student took in the saved project: the new one shows them, and counts them.
+    # A save file is the student's to write: its entries are read one by one and the log of the
+    # new project is written from them, never copied.
+    hints_taken = hints_log.read_log(os.path.join(tmp, params.hints_log_name))
+    if hints_taken:
+        hints_log.write_log(params.hints_log_filename(running_lab_name), hints_taken)
 
 
 def _hand_over_restored_files(project: int, public: int | None, saved: dict, machine_ids,

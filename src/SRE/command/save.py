@@ -226,6 +226,10 @@ def do_action_save(running_lab_name: str, output: str | None = None, full_images
                 # the project and the temp dir are directories of the account.
                 data_json = files.enter_context(_open_file_of_the_project(params.data_filename(running_lab_name)))
                 saved_machines = files.enter_context(_open_file_of_the_project(kathara_tar))
+                # the hints the student took: a restored project keeps them (shown, and counted)
+                hints_taken = _open_file_of_the_project(params.hints_log_filename(running_lab_name), missing_ok=True)
+                if hints_taken is not None:
+                    files.enter_context(hints_taken)
                 if not root_throughout:
                     gain_privileges()
                 trees = _open_trees_of_the_project(running_lab_name, files)
@@ -236,7 +240,7 @@ def do_action_save(running_lab_name: str, output: str | None = None, full_images
                     key = derive_key(save_key, bytes.fromhex(meta.kdf_salt), meta.kdf_iterations)
                     writer = EncryptingWriter(out, key, header_aad(header_json))
                 write_payload(writer, data_json_path=data_json, kathara_tar_path=saved_machines,
-                              machine_owner=machine_owner, **trees)
+                              machine_owner=machine_owner, hints_log=hints_taken, **trees)
                 if writer is not out:
                     writer.close()
                 out.flush()
@@ -246,12 +250,17 @@ def do_action_save(running_lab_name: str, output: str | None = None, full_images
             drop_privileges_temporarily()
 
 
-def _open_file_of_the_project(path: str):
+def _open_file_of_the_project(path: str, missing_ok: bool = False):
     """The regular file *path* of a directory of the account, open for reading: its directory
-    reached by descriptors, the file never a link nor a fifo put in its place."""
+    reached by descriptors, the file never a link nor a fifo put in its place.  With
+    *missing_ok*, ``None`` for a file that does not exist."""
     try:
         with project_files.directory(os.path.dirname(path)) as parent:
             return os.fdopen(project_files.open_file(os.path.basename(path), parent), 'rb')
+    except FileNotFoundError as e:
+        if missing_ok:
+            return None
+        error_quit(f"cannot save: cannot read '{path}': {e.strerror or e}")
     except OSError as e:
         error_quit(f"cannot save: cannot read '{path}': {e.strerror or e}")
 

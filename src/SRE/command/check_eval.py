@@ -2,6 +2,7 @@ import json
 import sys
 
 from .. import params
+from .. import hints as hints_log
 from ..common import GradeElement
 from ..lib_sre import Data0
 from ..params import SRE
@@ -103,6 +104,7 @@ def action_check_eval():
         grade._errors = list(archive.get('errors', []))
         grade._archived_files = dict(archive.get('files') or {})
         grade.auto_eval_count = grade._answers.get(params.auto_eval_count_keyword, 0)
+        grade._hints = hints_log.clean_entries(archive.get(params.archive_hints_keyword))
 
         cached_tests = archive.get('tests', {})
         grade.reset_before_grade()

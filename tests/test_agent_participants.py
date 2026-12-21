@@ -34,6 +34,7 @@ OPEN = {
     ('PUT', '/v1/projects/{rln}/answers'),
     ('POST', '/v1/projects/{rln}/eval'),
     ('POST', '/v1/projects/{rln}/states/{state}'),
+    ('POST', '/v1/projects/{rln}/hints'),
     ('GET', '/v1/projects/{rln}/terminals/{device}'),
     ('GET', '/v1/projects/{rln}/display'),
     ('POST', '/v1/projects/{rln}/display'),

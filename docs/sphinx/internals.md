@@ -126,7 +126,9 @@ A method of the Kathara engine runs with the privileges its caller set up: the c
 │   ├── origin.json         {"origin": "local"|"web", "user": <login>, "engine": "kathara"|"podman"}: where the project was started from, by whom, and the container engine every command asks for it (`sre status`); no "engine" key in a project started before it was recorded (the default engine of the host); mode 0o600
 │   ├── srelab              symlink to the lab's srelab.py
 │   ├── eval_in_progress    lock file (PID) during active eval
-│   └── auto_eval.log       one ISO timestamp per student self-evaluation
+│   ├── auto_eval.log       one ISO timestamp per student self-evaluation
+│   ├── hints.log           the hints the student took, one JSON line each: {"question": <hash>, "level": <n>, "at": <ISO time>}; written by `sre hint`, mode 0o600; absent until the first one
+│   └── hints.lock          the lock `sre hint` and the writer of info.json hold around the log
 ├── info.json               public machine/switch/question metadata (InfoLab; `switches`: the visible networks with their type)
 ├── exam_self_evals.json    during an exam whose lab allows self-evaluations: the number used, `{"started_at", "used"}`, for the GUI to show (`sre eval` counts in `auto_eval.log`), mode 0o644
 ├── operations.log          debug projects only: operations of every state / evaluation (GUI Log tab), mode 0o644
@@ -323,6 +325,22 @@ The course of a lab and its question texts may hold the plain-text markers of `S
 | State access control | `@sre_state(user_allowed=False)` blocks students from re-applying protected states |
 | Switch console | In user mode only the commands of `params.switch_user_commands` are sent to a managed switch (no port creation / removal, plugin loading, shutdown); `allow_connection` closes a console; the management socket itself is not readable by students |
 
+## Hints
+
+A lab marks the hints of a question with `hint(text, level)` in its description ([Hints](lab-authoring.md#hints--hint)). A hint is a fragment of the text written with the marks of the instructor texts (`src/SRE/instructor_text.py`), its level being a third argument of the opening mark; `keep_fragments(text, instructor=, hints=)` keeps the fragments a reader is shown, and `markdown_to_html(..., hints=N)` draws the levels up to `N` (none by default, so the PDFs, the Kathara export and every reader written before the hints leave them out, as they leave the instructor texts out).
+
+Where the text of a hint is:
+
+| | |
+|---|---|
+| `.private/hints.log` | what the student took: the hash of the question, the level, the time. Mode 0600, the account's: a student cannot write it |
+| `info.json` (0644, read by the GUI, served by the web agent) | per question that has hints, `hints` (its number of levels) and `hints_used` (those taken), and in its description **the levels taken and no other**; `hints_text`, what the lab says of its hints (`Grade0.set_hints_text()`). None of these keys for a lab without hints |
+| `info.json` of a debug project or of a project in instructor mode | every level, as it holds the instructor texts: what is drawn is decided by who reads (the *Instructor mode* button of the GUI, the instructor view of the web agent: `projectview.sanitise()` draws the levels taken for everybody else) |
+
+`sre hint` (`src/SRE/command/hint.py`) is the one writer of the log. It loads the lab and runs `grade()` to know the questions, takes the lock (`hints.lock`, an exclusive `flock`), appends the line when the level asked for is the next one, then writes `info.json` again through `Grade0.save_lab_info()`, which reads the log under the same lock until the file is in place: a hint taken while an evaluation writes `info.json` is in that file or in the next one. The log is read without following a link, as a regular file, up to `params.hints_log_max_size`.
+
+The grading reads the log once, at the start of the evaluation (`Grade0.load_hints()`; `hints_used()`), and the archive records it (below).
+
 ## Archive format
 
 Every evaluation writes a `zstandard`-compressed `msgpack` file with a `.zst` extension to `params.archive_dirs` (default `['/var/lib/sre/archives']`; labs may extend the list via a module-level `archive_dirs` attribute). A host named in `params.archive_dirs_by_host` has its own list there: `params.py` puts the entry of the host it runs on in `archive_dirs` when it is imported, so every reader of `params.archive_dirs` gets the directories of its host and none looks at the table.
@@ -376,8 +394,15 @@ archive = {
     ],
     "total_grade":  14.0,
     "total_max":    20.0,
+    "hints": [                                  # a lab with hints only: those taken when the evaluation ran, oldest first
+        {"question": "<question_hash>", "level": 1, "at": "2026-06-15T10:41:07",
+         "title": {"en": "Gateway", "fr": "Passerelle"}, "levels": 3},
+        ...
+    ],
 }
 ```
+
+`hints` is written for a lab one of whose questions has hints (`[]` when none was taken) and is absent otherwise, so the archives of the other labs are what they were. Each entry is a line of the log of the project with the title of its question, as the lab gives it (a string, or a dict of translations), and the number of levels that question has: a report needs no lab file. `sre re-eval` and `sre check-eval` give `Grade0.hints_used()` the hints of the archive, and `re-eval` writes the list back as it was.
 
 Archives are written by `sre eval`, `eval-all`, `eval-exam`, `end-exam`, `re-eval`, and consumed by `sre cat`, `sheet`, `outline`, `check-eval`, `watch` — see [CLI Reference](cli.md).
 
@@ -411,6 +436,7 @@ Payload members:
 | `files/` | `.private/files` (host-side files of `cp_to_host()` / `host_cmd()`) |
 | `user_public/` | Contents of the user public dir (`/home/sre/<lab>[_N]/`): `shared/` and the relative-path volume directories |
 | `mnt/` | `.private/mnt` (private volumes), when present |
+| `hints.log` | `.private/hints.log`, when the student took hints: one regular file. The restore reads its entries one by one (the question, the level, the time; nothing else of a line) and writes the log of the new project from them |
 
 In `user_public/` and `mnt/` a file or a directory that a machine of the project owns carries two extended header records of the tar format, `SRE.machine_uid` and `SRE.machine_gid` (`params.save_machine_uid_record`, `save_machine_gid_record`): its owner as the machines see it, which the engine translates from the owner on the host (`Engine.machine_ids(lab_hash)`: the same ids with Docker, the ids of the uid range of the project with Podman). The files of the student and of the `sre` account have none. A save file means the same with any engine, an older `sre` ignores the records, and a file without them restores as before.
 

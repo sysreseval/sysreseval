@@ -50,11 +50,14 @@ CARDS = ("[...document.querySelectorAll('#projects .card')]"
          ".map((c) => ({shared: c.classList.contains('shared'), title: c.querySelector('h2').textContent, "
          "by: (c.querySelector('.shared-by') || {textContent: ''}).textContent, "
          "buttons: [...c.querySelectorAll('.actions a, .actions button')].map((b) => b.textContent)}))")
-# the Watch page: per row, its owner, its Sharing cell and whether it is ticked
-WATCH_ROWS = ("[...document.querySelectorAll('#watch tbody tr[data-rln]')].map((tr) => ({"
-              "owner: tr.children[2].textContent, sharing: tr.children[15].textContent, "
-              "policy: tr.children[15].dataset.policy, ticked: tr.querySelector('td.select input').checked, "
-              "closing: tr.classList.contains('row-closing')}))")
+# the Watch page: per row, its owner, its Sharing cell (the cell under the Sharing header) and whether
+# it is ticked
+WATCH_ROWS = ("(() => { const at = [...document.querySelectorAll('#watch thead th')]"
+              ".findIndex((th) => th.dataset.sort === 'sharing'); "
+              "return [...document.querySelectorAll('#watch tbody tr[data-rln]')].map((tr) => ({"
+              "owner: tr.children[2].textContent, sharing: tr.children[at].textContent, "
+              "policy: tr.children[at].dataset.policy, ticked: tr.querySelector('td.select input').checked, "
+              "closing: tr.classList.contains('row-closing')})); })()")
 SELECTED_TEXT = "document.getElementById('watch-selected').textContent"
 BULK = ("Object.fromEntries([...document.querySelectorAll('#watch-selection button[data-action]')]"
         ".map((b) => [b.dataset.action, !b.disabled]))")

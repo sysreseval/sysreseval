@@ -109,6 +109,11 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode('UTF-8')).hexdigest()
 
 
+def _count(value) -> int:
+    """*value* as a count: a non-negative integer, 0 for anything else."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
 QUESTION_HASH_SEPARATOR = '--'      # between the texts of a question in the input of its hash
 
 
@@ -128,6 +133,17 @@ class Question:
         self.legacy_hash = None
         self.order = order
         self.question_type = question_type
+        # the hints of the question: how many levels its description has, how many the student
+        # took.  Like legacy_hash they are no fields; InfoLab writes them into info.json for a
+        # question that has hints, and for no other
+        self.hints = 0
+        self.hints_used = 0
+
+    def _set_hints(self, values: dict):
+        """Take the hint counts of a question read back from ``info.json`` (*values*: what its
+        constructor was given beyond its fields)."""
+        self.hints = _count(values.get(params.info_hints_keyword))
+        self.hints_used = _count(values.get(params.info_hints_used_keyword))
 
     def _set_hashes(self, parts, question_hash, default_language):
         """Set ``question_hash`` and ``legacy_hash`` of a question identified by the texts
@@ -167,6 +183,7 @@ class QuestionText(Question):
                  **kwargs):
         super().__init__(title, description, question_hash, order, question_type=QuestionType.TEXT)
         self._set_hashes((title,), question_hash, default_language)
+        self._set_hints(kwargs)
         self.question_type = QuestionType.TEXT.value
 
     def to_json(self) -> str:
@@ -197,6 +214,7 @@ class QuestionDummy(Question):
                  **kwargs):
         super().__init__(title, description, question_hash, order, question_type=QuestionType.DUMMY)
         self._set_hashes((title, description), question_hash, default_language)
+        self._set_hints(kwargs)
         self.question_type = QuestionType.DUMMY.value
 
     def to_json(self) -> str:
@@ -233,6 +251,7 @@ class QuestionForm(Question):
                  default_language=None, **kwargs):
         super().__init__(title, description, question_hash, order, question_type=QuestionType.FORM)
         self._set_hashes((title, description), question_hash, default_language)
+        self._set_hints(kwargs)
         self.fields = fields or []
         self.question_type = QuestionType.FORM.value
 
@@ -481,9 +500,26 @@ class InfoLab:
     show_link_states: bool = True
     # how many self-evaluations the student may run during an exam (exam_self_evals.py)
     max_self_grades_in_exam: int = 0
+    # what the lab says of its hints and of their effect on the grading (Grade0.set_hints_text()),
+    # shown with the evaluations and before a hint is taken; None: the lab says nothing
+    hints_text: TranslatedText | str | None = None
+
+    def to_dict(self) -> dict:
+        """The content of ``info.json``.  The keys about the hints are there only for a lab that
+        has hints: per question that has some, how many levels it has and how many were taken
+        (``params.info_hints_keyword`` / ``info_hints_used_keyword``), and the text of the lab
+        (``params.info_hints_text_keyword``) when it gives one."""
+        d = asdict(self)
+        if d[params.info_hints_text_keyword] is None:
+            del d[params.info_hints_text_keyword]
+        for question, item in zip(self.questions, d['questions']):
+            if getattr(question, 'hints', 0):
+                item[params.info_hints_keyword] = question.hints
+                item[params.info_hints_used_keyword] = getattr(question, 'hints_used', 0)
+        return d
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self), indent=4)
+        return json.dumps(self.to_dict(), indent=4)
 
     @classmethod
     def from_json(cls, s: str) -> "InfoLab":
@@ -527,6 +563,8 @@ class InfoLab:
             cable_networks=list(d.get(params.info_cable_networks_keyword, []) or []),
             show_link_states=d.get(params.show_link_states_attribute, True),
             max_self_grades_in_exam=d.get(params.max_self_grades_in_exam_attribute, 0),
+            hints_text=(TranslatedText.from_value(d[params.info_hints_text_keyword])
+                        if d.get(params.info_hints_text_keyword) is not None else None),
             questions=[
                 QuestionDummy(**_wrap_q(item)) if item.get("question_type") == QuestionType.DUMMY.value
                 else QuestionForm(**_wrap_q(item)) if item.get("question_type") == QuestionType.FORM.value

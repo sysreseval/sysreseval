@@ -88,7 +88,10 @@ MAX_DETAILS = 1 << 20          # bytes of JSON (MEDIUMTEXT holds 16 MB; a lab ha
 #: The keys of a record kept in ``details`` (the others have a column).
 DETAIL_KEYS = ('elements', 'parts', 'errors', 'self_grade', 'self_max_grade', 'self_mark', 'email', 'language',
                'answers_updated_at', 're_eval_date', 'exam_started_at', 'exam_duration', 'exam_time_remaining',
-               'managed')
+               'managed',
+               # the hints the student had taken (``[{question, level, at, title, levels}]``; absent for a
+               # lab without hints): the detail dialog of the Archives page and the reports
+               'hints')
 #: The lab summary (the matrix of the students): the rows with their details, at most.
 MAX_SUMMARY_ROWS = 500
 #: ``GET /v1/archives``: archives asked per call, and calls per host and tick.

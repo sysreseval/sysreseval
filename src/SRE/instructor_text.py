@@ -19,6 +19,16 @@ the student's view) or draws them in colour (:func:`markdown_to_html`).
 The mode of the project being handled is a thread-local flag (``sre eval-all`` evaluates several
 projects in one process, one thread each), set by ``NetScheme0.__init__`` and ``Grade0``.
 
+**Hints** (:func:`hint`) are fragments of the same kind with a third argument, their level::
+
+    <begin><color>;<background>;<level><args end><content><end>
+
+They are kept in every project, whatever its mode: what decides whether a student reads one is
+how many levels of the question they have taken (``Grade0.save_lab_info()`` writes into
+``info.json`` the levels taken and no other, :func:`keep_fragments`).  Everything that removes
+the instructor fragments (:func:`strip_instructor`: the hashes of the questions, the PDFs)
+removes the hints too.
+
 This module imports nothing from SRE but ``params``: ``common``, ``utils``, ``lib_sre``, ``pdf``
 and the GUI views all use it.
 """
@@ -33,17 +43,22 @@ _ARGS_END = params.instructor_args_end_mark
 _END = params.instructor_end_mark
 _MARKS = _BEGIN + _ARGS_END + _END
 
-# the opening mark of a fragment (group 1: "<color>;<background>") or its closing mark
+# the opening mark of a fragment (group 1: "<color>;<background>", with ";<level>" for a hint) or
+# its closing mark
 _MARK_RE = re.compile(f"{_BEGIN}([^{_MARKS}\n]*){_ARGS_END}|{_END}")
-# a whole fragment; an unclosed one runs to the end of the text
-_FRAGMENT_RE = re.compile(f"{_BEGIN}[^{_MARKS}\n]*{_ARGS_END}.*?(?:{_END}|\\Z)", re.DOTALL)
+# a whole fragment (group 1: its arguments); an unclosed one runs to the end of the text
+_FRAGMENT_RE = re.compile(f"{_BEGIN}([^{_MARKS}\n]*){_ARGS_END}.*?(?:{_END}|\\Z)", re.DOTALL)
 _EMPTY_FRAGMENT_RE = re.compile(f"{_BEGIN}[^{_MARKS}\n]*{_ARGS_END}(\\s*){_END}")
 _STRAY_MARK_RE = re.compile(f"[{_MARKS}]")
 _COLOR_RE = re.compile(r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+")
+MAX_HINT_LEVEL = 99
+_LEVEL_RE = re.compile(r"[1-9][0-9]?")          # the level of a hint in its opening mark: 1 to MAX_HINT_LEVEL
 
 # the class of the <span> of a fragment drawn in the default colours (not one whose instructor()
 # call names a colour): the hook of the style sheets of the web front-end
 INSTRUCTOR_CLASS = "instructor"
+# the same for a hint() fragment
+HINT_CLASS = "lab-hint"
 
 _MARKDOWN_EXTENSIONS = ["fenced_code", "tables"]
 # what the marks become while markdown runs: plain words it leaves alone
@@ -64,11 +79,11 @@ def instructor_context() -> bool:
     return getattr(_context, 'active', False)
 
 
-def _check_color(value, name: str) -> str:
+def _check_color(value, name: str, function: str = 'instructor') -> str:
     if value is None:
         return ''
     if not isinstance(value, str) or not _COLOR_RE.fullmatch(value):
-        raise ValueError(f"instructor(): invalid {name} {value!r} (expected '#rrggbb' or a colour name)")
+        raise ValueError(f"{function}(): invalid {name} {value!r} (expected '#rrggbb' or a colour name)")
     return value
 
 
@@ -101,13 +116,92 @@ def _wrap(text, args: str) -> str:
     return f"{_BEGIN}{args}{_ARGS_END}{text}{_END}"
 
 
+def hint(text, level: int = 1, color: str | None = None, background: str | None = None):
+    """Mark *text* (a ``str`` or a ``tr()`` text) as a hint of the question whose description it
+    is part of: the student reads it only once they have asked for the hints of that question up
+    to *level* (1 for the first one they get, 2 for the next...; several texts may have the same
+    level, and the levels of a question are 1, 2, ... without a gap).
+
+    A taken hint is drawn in ``params.hint_text_color`` on ``params.hint_background_color``;
+    *color* and *background* (``'#rrggbb'`` or a colour name) override them for this text.
+
+    Unlike :func:`instructor`, the text is kept in every project: call it from
+    ``Grade.grade()``, in the description of a question (``question_text``, ``question_form``,
+    ``question_dummy``).  Anywhere else (a title, ``self.informations``) nobody is ever shown
+    it.  ``Grade0.hints_used()`` tells the grading how many levels were taken.  A fragment holds
+    inline text or whole markdown blocks, and no ``@@{...}@@`` form field.
+
+    The two kinds do not nest: an ``instructor()`` text inside *text* is left out of the hint
+    (in every mode, so that a student is shown the same hint as the instructor), and a hint
+    given to ``instructor()`` becomes instructor text.
+    """
+    if isinstance(level, bool) or not isinstance(level, int) or not 1 <= level <= MAX_HINT_LEVEL:
+        raise ValueError(f"hint(): invalid level {level!r} (expected 1, 2, 3... up to {MAX_HINT_LEVEL})")
+    args = f"{_check_color(color, 'color', 'hint')};{_check_color(background, 'background', 'hint')};{level}"
+    if isinstance(text, dict):
+        return type(text)({lang: _wrap_hint(value, args) for lang, value in text.items()})
+    return _wrap_hint(text, args)
+
+
+def _wrap_hint(text, args: str) -> str:
+    # no instructor text in a hint, and a nested hint gives one fragment
+    text = unwrap_instructor(keep_fragments(str(text), instructor=False, hints=None))
+    if not text:
+        return ''
+    return f"{_BEGIN}{args}{_ARGS_END}{text}{_END}"
+
+
+def _hint_level(args: str) -> int:
+    """The level of the hint whose opening mark holds *args*; 0 for an instructor fragment, and
+    for arguments that are not those of a hint (``<color>;<background>;<level>``, the level a
+    number from 1 as :func:`hint` writes it): what cannot be read is never shown to a student."""
+    fields = args.split(';')
+    if len(fields) == 3 and _LEVEL_RE.fullmatch(fields[2]):
+        return int(fields[2])
+    return 0
+
+
+def hint_levels(text) -> list:
+    """The levels of the hints of *text* (``str`` or dict of strings: those of any language),
+    sorted, each one once."""
+    if isinstance(text, dict):
+        return sorted({level for value in text.values() for level in hint_levels(value)})
+    if not isinstance(text, str):
+        return []
+    levels = {_hint_level(fragment.group(1)) for fragment in _FRAGMENT_RE.finditer(text)}
+    return sorted(levels - {0})
+
+
+def keep_fragments(text, *, instructor: bool, hints: int | None):
+    """*text* (``str`` or dict of strings) with the fragments a reader is shown, their marks
+    kept, and without the others: the instructor fragments when *instructor*, the hints of a
+    level up to *hints* (``None``: every hint, 0: none).  A mark that belongs to no fragment is
+    removed.  ``keep_fragments(text, instructor=False, hints=0)`` is :func:`strip_instructor`."""
+    if isinstance(text, dict):
+        return type(text)({lang: keep_fragments(value, instructor=instructor, hints=hints)
+                           for lang, value in text.items()})
+    if not isinstance(text, str) or _STRAY_MARK_RE.search(text) is None:
+        return text
+    result = []
+    position = 0
+    for fragment in _FRAGMENT_RE.finditer(text):
+        result.append(_STRAY_MARK_RE.sub('', text[position:fragment.start()]))
+        level = _hint_level(fragment.group(1))
+        if (instructor if level == 0 else hints is None or level <= hints):
+            result.append(fragment.group())
+        position = fragment.end()
+    result.append(_STRAY_MARK_RE.sub('', text[position:]))
+    return ''.join(result)
+
+
 def fragment_spans(text: str) -> list:
     """``(start, end)`` of every instructor fragment of *text*, marks included, in text order."""
     return [match.span() for match in _FRAGMENT_RE.finditer(text)]
 
 
 def has_instructor(text) -> bool:
-    """True when *text* (``str`` or dict of strings) holds an instructor mark."""
+    """True when *text* (``str`` or dict of strings) holds the mark of a fragment: an
+    ``instructor()`` text or a ``hint()``, which are written with the same marks."""
     if isinstance(text, dict):
         return any(has_instructor(value) for value in text.values())
     return isinstance(text, str) and _STRAY_MARK_RE.search(text) is not None
@@ -122,12 +216,14 @@ def _map(text, convert):
 
 
 def strip_instructor(text):
-    """*text* (``str`` or dict of strings) without its instructor fragments: what a student sees."""
+    """*text* (``str`` or dict of strings) without its instructor fragments nor its hints: what
+    a student who took no hint sees."""
     return _map(text, lambda value: _FRAGMENT_RE.sub('', value))
 
 
 def unwrap_instructor(text):
-    """*text* (``str`` or dict of strings) without the marks, the instructor content kept."""
+    """*text* (``str`` or dict of strings) without the marks, the content of the fragments
+    (instructor texts and hints) kept."""
     return _map(text, lambda value: _MARK_RE.sub('', value))
 
 
@@ -149,23 +245,29 @@ def rebalance_fragments(chunks) -> list:
 
 
 def markdown_to_html(text: str, show_instructor: bool = False,
-                     color: str | None = None, background: str | None = None) -> str:
+                     color: str | None = None, background: str | None = None, *,
+                     hints: int | None = 0,
+                     hint_color: str | None = None, hint_background: str | None = None) -> str:
     """Convert lab markdown to HTML (the one conversion of the GUI views and of the PDFs).
 
     The instructor fragments are removed unless *show_instructor*; they are then drawn in
     *color* on *background* (``params.instructor_*_color`` by default, or the colours given to
     :func:`instructor`): every run of text of a fragment in a ``<span>`` with the two colours as
     its inline style, and the class ``INSTRUCTOR_CLASS`` unless the fragment names a colour of
-    its own."""
+    its own.
+
+    The hints of a level up to *hints* are kept (0, the default: none; ``None``: all of them)
+    and drawn the same way in *hint_color* on *hint_background* (``params.hint_*_color`` by
+    default), with the class ``HINT_CLASS``."""
     import markdown
 
     if not has_instructor(text):
         return markdown.markdown(textwrap.dedent(text).strip(), extensions=_MARKDOWN_EXTENSIONS)
-    if not show_instructor:
-        return markdown.markdown(textwrap.dedent(strip_instructor(text)).strip(),
-                                 extensions=_MARKDOWN_EXTENSIONS)
+    text = keep_fragments(text, instructor=show_instructor, hints=hints)
+    if not has_instructor(text):
+        return markdown.markdown(textwrap.dedent(text).strip(), extensions=_MARKDOWN_EXTENSIONS)
 
-    styles = []  # "<color>;<background>" of each fragment, in text order
+    styles = []  # the arguments of each fragment, in text order
 
     def token(mark):
         if mark.group() == _END:
@@ -177,7 +279,9 @@ def markdown_to_html(text: str, show_instructor: bool = False,
     html = markdown.markdown(_STRAY_MARK_RE.sub('', source).strip(), extensions=_MARKDOWN_EXTENSIONS)
     return _style_fragments(html, styles,
                             _valid_color(color, params.instructor_text_color),
-                            _valid_color(background, params.instructor_background_color))
+                            _valid_color(background, params.instructor_background_color),
+                            _valid_color(hint_color, params.hint_text_color),
+                            _valid_color(hint_background, params.hint_background_color))
 
 
 def _valid_color(value, default: str) -> str:
@@ -321,9 +425,12 @@ def _hoist_marks(lines: list) -> list:
     return result
 
 
-def _style_fragments(html: str, styles: list, color: str, background: str) -> str:
+def _style_fragments(html: str, styles: list, color: str, background: str,
+                     hint_color: str, hint_background: str) -> str:
     """Replace the tokens left in *html* by the styling of the text between them: every run of
-    text of a fragment gets its own ``<span>``, so a fragment may cover several blocks."""
+    text of a fragment gets its own ``<span>``, so a fragment may cover several blocks.  An
+    instructor fragment is drawn in *color* on *background*, a hint in *hint_color* on
+    *hint_background*."""
     result = []
     style = None  # attributes of the <span> of the fragment being walked through
 
@@ -334,14 +441,16 @@ def _style_fragments(html: str, styles: list, color: str, background: str) -> st
             emit(piece[position:token.start()], is_text)
             if token.group(1) == 'B':
                 number = int(token.group(2))
-                fragment_color, _, fragment_background = (
-                    styles[number] if number < len(styles) else '').partition(';')
+                args = styles[number] if number < len(styles) else ''
+                fragment_color, fragment_background = (args.split(';') + [''])[:2]
                 own = _COLOR_RE.fullmatch(fragment_color) or _COLOR_RE.fullmatch(fragment_background)
+                is_hint = _hint_level(args) > 0
                 # a fragment that names no colour of its own says so: a style sheet may then
                 # give it the colours of its theme (the dark pages of the web front-end)
-                style = ('' if own else f'class="{INSTRUCTOR_CLASS}" ') + (
-                    f'style="color:{_valid_color(fragment_color, color)};'
-                    f'background-color:{_valid_color(fragment_background, background)}"')
+                style = ('' if own else f'class="{HINT_CLASS if is_hint else INSTRUCTOR_CLASS}" ') + (
+                    f'style="color:{_valid_color(fragment_color, hint_color if is_hint else color)};'
+                    f'background-color:'
+                    f'{_valid_color(fragment_background, hint_background if is_hint else background)}"')
             else:
                 style = None
             position = token.end()

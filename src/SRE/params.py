@@ -859,6 +859,11 @@ instructor_background_color = "#ffe3e3"
 instructor_begin_mark = "\ue000"
 instructor_args_end_mark = "\ue001"
 instructor_end_mark = "\ue002"
+# Hints of the questions (hint() of a lab file): default colours of a hint the student has taken; a call
+# may override them (hint(text, color=, background=)).  A hint is a fragment like an instructor one, with
+# its level after the colours: <begin><color>;<background>;<level><args end><content><end>
+hint_text_color = "#0b5d1e"
+hint_background_color = "#e2f4e5"
 
 thats_all_folks_svg = graphicdir + "/Thats_all_folks.svg"
 sysreseval_logo_svg = graphicdir + "/sysreseval.svg"
@@ -994,6 +999,11 @@ save_records_now = "now"         # or whatever its age
 use_asciinema_for_records = True  # True: prefer asciinema (fall back to script if missing). False: always record with script(1).
 eval_in_progress_name = "eval_in_progress"
 auto_eval_log_name = "auto_eval.log"
+# the hints the student took in the project, one JSON line each ({question, level, at}: SRE/hints.py); private:
+# only `sre hint` adds a line, and info.json holds the text of the levels listed there and of no other
+hints_log_name = "hints.log"
+hints_lock_name = "hints.lock"   # held while that log is read or grows and while info.json is written from it
+hints_log_max_size = 1 << 20     # bytes of the log read at most
 exam_self_evals_name = "exam_self_evals.json"  # public: the self-evaluations used in the exam, for the GUI to show
 exam_self_evals_keyword = "exam_self_evals"    # {max, used, left} in what `sre eval` prints and in the web project
 debug_project_marker_name = "debug_project"
@@ -1046,6 +1056,20 @@ operations_log_name = "operations.log"
 operations_log_max_output_chars = 16384  # per command output written to operations.log
 operations_log_view_max_lines = 100000   # block cap of the GUI Log tab
 auto_eval_count_keyword = "auto_eval_count"
+# Hints: the keys of one hint taken (a line of hints.log, an entry of the `hints` list of an archive, which
+# adds the title of the question and how many levels it has), the key of that list in an archive (missing
+# when the lab has no hint, empty when none was taken), and the keys of info.json: per question how many
+# levels it has and how many were taken, and the text of the lab about the hints (Grade0.set_hints_text());
+# all three only in the info.json of a lab that has hints
+hint_question_keyword = "question"
+hint_level_keyword = "level"
+hint_at_keyword = "at"
+hint_title_keyword = "title"
+hint_levels_keyword = "levels"
+archive_hints_keyword = "hints"
+info_hints_keyword = "hints"
+info_hints_used_keyword = "hints_used"
+info_hints_text_keyword = "hints_text"
 info_json_name = "info.json"
 
 answer_dir_name = "answers"
@@ -1456,6 +1480,14 @@ def private_lab_dir(running_lab_name: str) -> str:
 
 def auto_eval_log_filename(running_lab_name: str) -> str:
     return f"{private_lab_dir(running_lab_name)}/{auto_eval_log_name}"
+
+
+def hints_log_filename(running_lab_name: str) -> str:
+    return f"{private_lab_dir(running_lab_name)}/{hints_log_name}"
+
+
+def hints_lock_filename(running_lab_name: str) -> str:
+    return f"{private_lab_dir(running_lab_name)}/{hints_lock_name}"
 
 
 def exam_self_evals_filename(running_lab_name: str) -> str:

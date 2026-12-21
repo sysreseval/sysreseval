@@ -52,6 +52,8 @@ class TestTable:
             'grade_total': '#dde8f5', 'grade_zebra': '#f0f0f0', 'grade_separator': '#000000',
             # the pair of the host (#b00020 on #ffe3e3 unless the site chose another one)
             'instructor_text': params.instructor_text_color, 'instructor_bg': params.instructor_background_color,
+            # the hints a student took: the pair of the host too (#0b5d1e on #e2f4e5)
+            'hint_text': params.hint_text_color, 'hint_bg': params.hint_background_color,
             'icon_stroke': '#555', 'schema_line': 'black', 'schema_hidden': 'red',
             # the search of the GUI came with the themes: its two highlights have no look of before
             'find_match_bg': '#fff2a8', 'find_current_bg': '#ff9632',
@@ -198,11 +200,14 @@ TEXT_ON = ('--bg', '--pane-bg', '--bar-bg', '--raised-bg', '--button-hover-bg', 
            '--grade-zebra-bg', '--schema-bg', '--terminal-tab-bg', '--exam-open-bg')
 PAIRS = (('--accent-text', '--accent'), ('--accent-text', '--accent-hover'), ('--danger-text', '--danger'),
          ('--toast-text', '--toast-bg'), ('--dialog-text', '--dialog-bg'),
-         ('--instructor-text', '--instructor-text-bg'))
+         ('--instructor-text', '--instructor-text-bg'), ('--hint-text', '--hint-text-bg'))
 COLOURED = ('--muted', '--accent', '--danger', '--hidden-color', '--closed-color', '--instructor-color',
             '--admin-only-color', '--status-ok-text', '--status-pending-text', '--status-local-text', '--icon-muted')
 SURFACES = ('--bg', '--pane-bg', '--bar-bg')
 INSTRUCTOR_PAIR = {'--instructor-text': '#b00020', '--instructor-text-bg': '#ffe3e3'}
+HINT_PAIR = {'--hint-text': '#0b5d1e', '--hint-text-bg': '#e2f4e5'}
+# The pairs a host may change in its params.py: the agent writes them inline, the sheet holds the default ones
+PAIRS_OF_THE_HOST = {**INSTRUCTOR_PAIR, **HINT_PAIR}
 
 
 def _sheet(name: str) -> str:
@@ -234,11 +239,11 @@ class TestStyleSheets:
         for name, value in {**BEFORE, **LITERALS_BEFORE}.items():
             assert LIGHT[name] == value, name
         assert _root(_sheet('sre.css'))['color-scheme'] == 'light'
-        # the grade colours and the instructor pair are those of SRE (the table test below);
-        # the two displays of the logo are no colours
+        # the grade colours, the instructor pair and the hint pair are those of SRE (the table
+        # test below); the two displays of the logo are no colours
         assert set(LIGHT) - set(BEFORE) - set(LITERALS_BEFORE) == {
             '--grade-ok-bg', '--grade-meh-bg', '--grade-fail-bg', '--grade-total-bg', '--grade-zebra-bg',
-            '--grade-separator', '--instructor-text', '--instructor-text-bg',
+            '--grade-separator', '--instructor-text', '--instructor-text-bg', '--hint-text', '--hint-text-bg',
             '--logo-light-display', '--logo-dark-display'}
 
     def test_the_dark_sheet_gives_every_colour_variable_its_dark_value_and_nothing_else(self):
@@ -267,15 +272,16 @@ class TestStyleSheets:
 
     def test_the_variables_of_the_table_shared_with_the_gui(self):
         named = {entry.css: entry for entry in T.COLORS.values() if entry.css}
-        assert len(named) == 11         # three tints, six grade roles, the instructor pair
+        assert len(named) == 13         # three tints, six grade roles, the instructor pair, the hint pair
         for name, entry in named.items():
             assert DARK[name] == entry.dark, name
-            if name not in INSTRUCTOR_PAIR:
+            if name not in PAIRS_OF_THE_HOST:
                 assert LIGHT[name] == entry.light, name
-        # the light pair of the instructor fragments is the host's (params.py, which a site may
-        # change), written inline by the agent: the sheet holds the default one and no rule of
-        # the light theme reads it
-        assert INSTRUCTOR_PAIR == {name: LIGHT[name] for name in INSTRUCTOR_PAIR}
+        # the light pairs of the instructor fragments and of the hints are the host's (params.py,
+        # which a site may change), written inline by the agent: the sheet holds the default
+        # ones and no rule of the light theme reads them
+        assert PAIRS_OF_THE_HOST == {name: LIGHT[name] for name in PAIRS_OF_THE_HOST}
+        assert HINT_PAIR == {'--hint-text': params.hint_text_color, '--hint-text-bg': params.hint_background_color}
 
     def test_the_instructor_pair_of_the_theme_on_a_dark_page_only(self):
         css = _sheet('sre.css')
@@ -286,6 +292,32 @@ class TestStyleSheets:
                          + pair + r'\s*\}', css)
         assert len(re.findall(r'span\.instructor\b', css)) == 2 and css.count('!important') >= 4
         assert len(re.findall(r'var\(--instructor-text(?:-bg)?\)', css)) == 4
+
+    def test_the_hint_pair_of_the_theme_on_a_dark_page_only(self):
+        """The hints a student took are drawn like the instructor fragments, in their own pair."""
+        css = _sheet('sre.css')
+        pair = (r'\s*\{\s*color: var\(--hint-text\) !important;'
+                r'\s*background-color: var\(--hint-text-bg\) !important;\s*\}')
+        from SRE.instructor_text import HINT_CLASS
+        span = r'span\.' + re.escape(HINT_CLASS)
+        assert re.search(r'(?m)^html\[data-theme="dark"\] ' + span + pair, css)
+        assert re.search(r'@media \(prefers-color-scheme: dark\) \{\s*html\[data-theme="system"\] ' + span
+                         + pair + r'\s*\}', css)
+        assert len(re.findall(span + r'(?![\w-])', css)) == 2
+        # the pages have a class `hint` of their own (small notes: the sign-in page, the legend of
+        # the Watch page): the fragments of a lab have another name, and no rule paints `span.hint`
+        assert HINT_CLASS != 'hint' and not re.search(r'span\.hint(?![\w-])', css)
+        # the pair again for what the lab says of its hints (the Evaluation tab, the question asked
+        # before a hint is taken): the variables, so both themes, and nothing forced
+        block = re.search(r'(?m)^\.evaluation-hints, dialog\.hint-dialog \.hints-text \{([^}]*)\}', css).group(1)
+        assert 'color: var(--hint-text);' in block and 'background: var(--hint-text-bg);' in block
+        assert '!important' not in block
+        assert len(re.findall(r'var\(--hint-text(?:-bg)?\)', css)) == 6
+        # green on a light green, apart from the red of the instructor fragments in both themes
+        for sheet in (LIGHT, DARK):
+            red, green, blue = T.rgb(sheet['--hint-text'])
+            assert green > red and green > blue
+            assert sheet['--hint-text'] != sheet['--instructor-text']
 
     @pytest.mark.parametrize('theme', ['light', 'dark'])
     def test_the_text_is_readable_on_what_it_is_drawn_on(self, theme):

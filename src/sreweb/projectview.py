@@ -7,8 +7,14 @@ agent.  ``display`` says whether the project has a virtual X desktop (the Displa
 runs one, *display_enabled*, and a visible machine is an ``x11_host``).  Texts are resolved to the user's language and rendered (markdown to HTML)
 here, once, with the instructor fragments stripped unless the instructor view applies; the
 question descriptions of the forms are split into chunks the browser renders as inputs.
+
+The hints of a question (``hint()`` in its description): the text of a question is rendered with
+the levels its student took and no other, whatever ``info.json`` holds (the one of a debug or
+instructor-mode project holds every level); every level only where the instructor view applies.
+A question that has hints tells how many (``hints``) and how many were taken (``hints_used``);
+``hints_text_html`` is what the lab says of its hints, ``''`` when it says nothing.
 """
-from SRE import common, params
+from SRE import common, hints as hints_log, params
 from SRE.form_spec import parse_form_description, placeholder_label, chunks_to_json
 from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
@@ -54,9 +60,9 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
     def text(value) -> str:
         return common.resolve_text(value, priority, show_instructor=show_instructor)
 
-    def html(value) -> str:
+    def html(value, hints: int | None = 0) -> str:
         return markdown_to_html(common.TranslatedText.from_value(value).resolve_priority(priority),
-                                show_instructor=show_instructor)
+                                show_instructor=show_instructor, hints=hints)
 
     machines = visible_machines(info, identity)
     visible_names = {m.get('name') for m in machines}
@@ -85,20 +91,28 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
         tabs = [t for t in tabs if t != common.TAB_FULL_SCHEMA]
     questions = []
     for q in info.get('questions', []) or []:
+        # the hints drawn in the text: the levels taken; every level with the instructor view
+        # (which a student never has: `instructor_view_allowed`)
+        levels, taken = hints_log.of_question(q)
+        shown = None if show_instructor else taken
         entry = {
             'question_hash': q.get('question_hash', ''),
             'order': q.get('order', 0),
             'question_type': q.get('question_type', common.QuestionType.TEXT.value),
             'title': text(q.get('title', '')),
-            'description_html': html(q.get('description', '')),
+            'description_html': html(q.get('description', ''), shown),
         }
+        if levels:
+            entry[params.info_hints_keyword] = levels
+            entry[params.info_hints_used_keyword] = taken
         if entry['question_type'] == common.QuestionType.FORM.value:
             description = common.TranslatedText.from_value(q.get('description', '')).resolve_priority(priority)
             # every dropdown starts on a placeholder of value '': an untouched one is never saved on its first answer
             chunks = parse_form_description(description,
                                             placeholder=placeholder_label(q.get('description', ''), priority))
-            entry['chunks'] = chunks_to_json(chunks, show_instructor=show_instructor)
+            entry['chunks'] = chunks_to_json(chunks, show_instructor=show_instructor, hints=shown)
         questions.append(entry)
+    hints_text = info.get(params.info_hints_text_keyword)
     states = [{'name': name, 'label': label, 'admin_only': admin_only}
               for name, label, admin_only in common.state_rows(
                   info.get('user_allowed_states', {}), info.get('admin_only_states', []),
@@ -127,6 +141,8 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
         'link_states': links_shown(info, identity),
         'terminal_devices': devices,
         'questions': questions,
+        # what the lab says of its hints (the Evaluation tab, the question asked before a hint)
+        'hints_text_html': html(hints_text) if hints_text and hints_log.of_info(info)[0] else '',
         'states': states,
         'tabs': tabs,
         'display': {'available': display},

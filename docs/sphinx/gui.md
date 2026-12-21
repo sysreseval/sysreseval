@@ -71,14 +71,24 @@ Both items are disabled in exam mode.
 - Only what is drawn is searched: the texts in the language shown, and the instructor fragments only while the *Instructor mode* button is on.
 - Going from one of the two tabs to the other keeps the bar and its text; any other tab closes it. Each project has its own bar.
 
+## Hints
+
+A question of a lab may have hints ([Hints](lab-authoring.md#hints--hint)). Under such a question the Questions tab shows a button, *Show hint 1 of 3*: a press shows the next level in the text of the question, in green on a light green background (a light green on a dark green in the dark theme), and the button then offers the level after it, until *All hints shown*. A question without hints has no button.
+
+- When the lab says what its hints do to the grade, the GUI first asks *Show hint 2 of 3?* with that text. *Cancel* is the default answer: `Enter` and `Esc` take no hint.
+- The button runs `sre-wrapper hint <project> <question> <level>`, one at a time, and is greyed meanwhile. The text of a level is in no file of the project before that command wrote it. A command that fails, or that has not answered after a minute, is told in red beside the button.
+- A hint taken stays shown: when the project is opened again, and on the web site, where the student sees the same project. A hint taken on the web site appears in the GUI within a second.
+- The Evaluation tab shows above its table, on a green band, what the lab says of its hints, or without such a text *Hints taken: 1 of 3*. Nothing is shown for a lab without hints.
+- **Edit → Find…** searches the hints that are drawn, like the rest of the text of a question.
+
 ## Instructor mode
 
 A project in instructor mode (`sre start --instructor-mode`, `sre restore --instructor-mode` or `sre set-instructor-mode`, all privileged) adds a checkable **Instructor mode** button (mortarboard icon) at the left of the Wrap / Settings / Language buttons. The button is visible only while the current tab is such a project; it is off when the GUI starts and its state is not saved.
 
 | Button | Informations / Questions | Apply Configuration | Log tab |
 |--------|--------------------------|---------------------|---------|
-| off | Exactly what a student sees: the `instructor()` texts are not displayed. | Only the states a student may apply (the tab is hidden when there is none). | Hidden. |
-| on | The `instructor()` texts are displayed in colour (`params.instructor_text_color` on `params.instructor_background_color`, or the colours given by the lab). | Every state of the lab, those reserved to the instructor in red. | Shown, with what each applied state executed (no evaluation). |
+| off | Exactly what a student sees: the `instructor()` texts are not displayed, and of the [hints](#hints) of a question those taken in the project. | Only the states a student may apply (the tab is hidden when there is none). | Hidden. |
+| on | The `instructor()` texts are displayed in colour (`params.instructor_text_color` on `params.instructor_background_color`, or the colours given by the lab), and every level of the hints of each question, taken or not. | Every state of the lab, those reserved to the instructor in red. | Shown, with what each applied state executed (no evaluation). |
 
 The button applies to every open project in instructor mode. Switching the mode of an open project with `sre set-instructor-mode` / `sre remove-instructor-mode` is picked up within a second.
 

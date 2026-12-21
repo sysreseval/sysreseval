@@ -1413,7 +1413,7 @@ def load_web_config(path) -> WebConfig:
 #: ``report``: the sheet / outline of the Archives page (``sre report``: minutes of PDF rendering
 #: for a whole class).  ``save`` / ``restore``: the saved projects (``[saves]``).
 DEFAULT_TIMEOUTS = {'start': 900.0, 'eval': 600.0, 'state': 600.0, 'stop': 300.0, 'export': 600.0, 'list': 30.0,
-                    'report': 600.0, 'save': 900.0, 'restore': 900.0}
+                    'report': 600.0, 'save': 900.0, 'restore': 900.0, 'hint': 60.0}
 
 #: The shortest ``local_logout_delay`` (seconds): below it a user who logged out by mistake has
 #: no time to log in again, and a single wrong reading of the sessions could close a project.

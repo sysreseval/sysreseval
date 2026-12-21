@@ -49,6 +49,7 @@ from SRE.command.connect import action_connect
 from SRE.command.exec_ import action_exec
 from SRE.command.links import action_links
 from SRE.command.state import action_state
+from SRE.command.hint import action_hint
 from SRE.command.eval import action_eval
 from SRE.command.list import action_list
 from SRE.command.make_titles import action_make_titles
@@ -243,6 +244,11 @@ def parse_args():
     parser_state.add_argument('running_lab', metavar='running_lab', help=_('running lab name'))
     parser_state.add_argument('state', help=_('name of the state to apply'))
 
+    parser_hint = subparsers.add_parser('hint', help=_('Take one more level of the hints of a question'))
+    parser_hint.add_argument('running_lab', metavar='running_lab', help=_('running lab name'))
+    parser_hint.add_argument('question', help=_('hash of the question'))
+    parser_hint.add_argument('level', type=int, help=_('level to take: the next one of the question (1 first)'))
+
     parser_exec = subparsers.add_parser('exec', help=_('Execute a command in a device (privileged only)'))
     parser_exec.add_argument('--shell', metavar='shell', default=None,
                              help=_('shell to use instead of the default'))
@@ -393,6 +399,8 @@ def parse_args():
     parser_cat.add_argument('--errors', action='store_true', help=_('show the errors field'))
     parser_cat.add_argument('--answers', action='store_true', help=_('show the answers field'))
     parser_cat.add_argument('--grades', action='store_true', help=_('show grades (grade_list, total_grade, total_max)'))
+    parser_cat.add_argument('--hints', action='store_true',
+                            help=_('show the hints the student had taken (question, level, time)'))
     parser_cat.add_argument('--files', dest='show_files', action='store_true', help=_('show files saved in archive'))
     parser_cat.add_argument('--extract-files', dest='extract_files', action='store_true',
                             help=_('extract files saved in archive to current directory'))
@@ -607,7 +615,7 @@ if SRE.args.action in ('update', 'set-drain', 'status') or (
         params.allow_privileged_machines and SRE.args.action in ('start', 'start-exam', 'pre-start-exam', 'connect', 'exec',
                                                                  'links',
                                                                  'eval', 'eval-all',
-                                                                 'eval-exam', 'state', 'stop', 'stop-all', 'wipe',
+                                                                 'eval-exam', 'state', 'hint', 'stop', 'stop-all', 'wipe',
                                                                  'wipe-local', 'del-exam',
                                                                  'save', 'restore', 'saves',
                                                                  'set-instructor-mode', 'remove-instructor-mode')):
@@ -648,6 +656,8 @@ try:
             action_links()
         case 'state':
             action_state()
+        case 'hint':
+            action_hint()
         case 'eval':
             action_eval()
         case 'eval-all':

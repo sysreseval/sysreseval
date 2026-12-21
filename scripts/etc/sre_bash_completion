@@ -29,7 +29,7 @@ _sre() {
     _init_completion || return
 
     local commands="start stop stop-all save restore wipe wipe-local status set-drain \
-remove-drain connect eval state exec \
+remove-drain connect eval state hint exec \
 set-instructor-mode remove-instructor-mode eval-all check \
 watch preload-images make-titles update set-exam del-exam save-records cat \
 check-eval re-eval sheet outline report list export eval-exam end-exam \
@@ -258,10 +258,24 @@ pre-start-exam start-exam"
                 _filedir -d
             fi
             ;;
+        hint)
+            # <running_lab> <question hash> <level>: only the project is completed
+            if [[ "$cur" == -* ]]; then
+                COMPREPLY=($(compgen -W "--help" -- "$cur"))
+            else
+                local pos=0
+                for ((i = 1; i < cword; i++)); do
+                    [[ "${words[i]}" != "$cmd" && "${words[i]}" != -* ]] && ((pos++))
+                done
+                if [[ $pos -eq 0 ]]; then
+                    COMPREPLY=($(_sre_running_labs "$cur"))
+                fi
+            fi
+            ;;
         cat)
             if [[ "$cur" == -* ]]; then
                 COMPREPLY=($(compgen -W "--data --tests --errors --answers --grades \
---files --extract-files --json --help" -- "$cur"))
+--hints --files --extract-files --json --help" -- "$cur"))
             else
                 _filedir zst
             fi

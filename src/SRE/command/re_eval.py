@@ -8,6 +8,7 @@ import msgpack
 import zstandard as zstd
 
 from .. import archive_summary, params, web_updates
+from .. import hints as hints_log
 from ..lib_sre import Data0
 from ..params import SRE
 from ..utils import user_not_allowed, error_quit
@@ -134,6 +135,10 @@ def action_re_eval():
         grade._exam_json = archive.get(params.exam_json_keyword)
         grade._container_engine = archive.get(params.archive_engine_keyword)    # the engine of the evaluation itself
         grade._sre_version = archive.get(params.archive_sre_version_keyword)    # the version of the evaluation itself
+        # the hints the student had taken at that evaluation: what hints_used() counts, and the
+        # list written back (none for an archive without the key)
+        grade._hints = hints_log.clean_entries(archive.get(params.archive_hints_keyword))
+        grade._archive_hints = list(grade._hints) if params.archive_hints_keyword in archive else None
 
         # Load test results from archive
         cached_tests = archive.get('tests', {})

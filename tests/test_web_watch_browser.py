@@ -254,9 +254,12 @@ URL_VIEW = "new URL(window.location.href).searchParams.get('view')"       # null
 SECTIONS = ("({projects: !document.getElementById('watch-projects').hidden, "
             "clients: !document.getElementById('watch-clients').hidden})")
 TITLE = "document.getElementById('watch-title').textContent"
-# the Clients cell of the first project (the 14th column, after Terminals): its text and its tooltip
+# the Clients cell of the first project (the cell under the Clients header, after Terminals; found
+# by its header, since a column that is hidden still has its cell): its text and its tooltip
 CLIENTS_CELL = """(() => {
-  const td = document.querySelector('#watch tbody tr td:nth-child(15)');
+  const at = [...document.querySelectorAll('#watch thead th')].findIndex((th) => th.dataset.sort === 'clients');
+  const tr = document.querySelector('#watch tbody tr');
+  const td = tr && at >= 0 ? tr.children[at] : null;
   return td ? {text: td.textContent, title: td.title} : null;
 })()"""
 ADDRESS_HIDDEN = "document.querySelector('#watch-web th[data-sort=addr]').hidden"

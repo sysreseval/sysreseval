@@ -86,12 +86,13 @@ async def open_file(page):
 
 
 @contextlib.asynccontextmanager
-async def browser_of(tmp_path, *, files: bool = True):
+async def browser_of(tmp_path, *, files: bool = True, raw=None):
     """The harness (proxy mode, the real web directory, the archives table of one row whose file
-    is in the directory given to the portal when *files*), the identity proxy making the browser
-    an instructor, and the browser: ``(the path of the archive file, browser, url)``."""
+    (the archive *raw*, else the one of ``archive()``) is in the directory given to the portal
+    when *files*), the identity proxy making the browser an instructor, and the browser:
+    ``(the path of the archive file, browser, url)``."""
     directory = tmp_path / 'archive-files'
-    path = write(directory / 'current' / 'a12' / NAME)
+    path = write(directory / 'current' / 'a12' / NAME, raw)
     server = ArchivesServer(row_of_record('a01', archive_record(read_archive(str(path)), str(path))))
     over = {**P.PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': DB},
             'archives': {'poll_interval': '1h', **({'directory': str(directory)} if files else {})}}
@@ -105,6 +106,43 @@ async def browser_of(tmp_path, *, files: bool = True):
                 yield path, browser, proxy.url
         finally:
             await proxy.close()
+
+
+#: what the dialog of the evaluation lists of the hints the student had taken
+HINTS_BOX = f"""(() => {{ const box = document.querySelector('{DETAIL}[open] .evaluation-hints-taken');
+  const heading = box.querySelector('h3'), note = box.querySelector('p');
+  return {{shown: !box.hidden, heading: heading ? heading.textContent : '', note: note ? note.textContent : '',
+          rows: [...box.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent))}}; }})()"""
+TAKEN = [{'question': 'cfc14058', 'level': 1, 'at': '2026-11-22T14:01:02', 'title': {'en': 'Gateway', 'fr': 'Passerelle'},
+          'levels': 2},
+         {'question': 'cfc14058', 'level': 2, 'at': '2026-11-22T14:09:30', 'title': {'en': 'Gateway', 'fr': 'Passerelle'},
+          'levels': 2},
+         {'question': 'e8773696', 'level': 1, 'at': '2026-11-22T14:20:00', 'title': 'Plan', 'levels': 1}]
+
+
+class TestTheHintsOfAnEvaluation:
+    @pytest.mark.parametrize('over, expected', [
+        ({'hints': TAKEN}, {'shown': True, 'heading': 'Hints taken', 'note': '', 'rows': [
+            ['Gateway', '1 / 2', '2026-11-22 14:01:02'], ['Gateway', '2 / 2', '2026-11-22 14:09:30'],
+            ['Plan', '1 / 1', '2026-11-22 14:20:00']]}),
+        ({'hints': []}, {'shown': True, 'heading': 'Hints taken', 'note': 'No hint taken.', 'rows': []}),
+        ({}, {'shown': False, 'heading': '', 'note': '', 'rows': []}),
+    ], ids=['taken', 'none taken', 'a lab without hints'])
+    def test_the_dialog_of_an_evaluation(self, tmp_path, over, expected):
+        async def go():
+            async with browser_of(tmp_path, raw=archive(**over)) as (path, browser, url):
+                page = await browser.page(f'{url}/archives')
+                await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+                await page.click('#archives tbody tr td:nth-child(2)')
+                await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
+                assert await page.evaluate(HINTS_BOX) == expected
+                if over.get('hints'):
+                    await page.click(f'{DETAIL} .archive-file-open')
+                    await page.wait_for(count(f'{FILE}[open]'), what="the dialog of the archive file")
+                    await page.wait_for(f"{count(FILE + ' .tabbar [role=tab]')} === 7", what="the seven tabs")
+                    assert 'Hints (3)' in await page.evaluate(texts(f'{FILE} .tabbar [role=tab]'))
+                assert page.errors == []
+        P.run(go())
 
 
 class TestArchiveFile:

@@ -15,6 +15,7 @@ from odf.style import Style, TextProperties, TableCellProperties
 from odf.table import Table, TableRow, TableCell
 from odf.text import P
 
+from .. import hints as hints_log
 from .. import params
 from ..common import bonus_texts
 from ..params import SRE
@@ -122,6 +123,8 @@ def _record_of_raw(archive: dict) -> dict:
                        if e.get('scope', params.BOTH_EVAL_SCOPE) & params.EXO_EVAL_SCOPE],
         'grade_parts': [dict(p) for p in archive.get('grade_parts', [])],
         'language': answers.get(params.language_keyword, 'en'),
+        # the hints the student had taken (entries of SRE.hints); None for a lab without hints
+        'hints': hints_log.of_archive(archive),
     }
 
 
@@ -273,7 +276,10 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
     report per instance).  A bonus element shows "Bonus" next to its maximum,
     or before its label with *bonus_in_prefix*.  The records of a group
     merged across hosts (``merge_hosts``) may name several: the header shows
-    the host of the best evaluation, each history table its own."""
+    the host of the best evaluation, each history table its own.  When a
+    record tells the hints taken (a lab with ``hint()`` texts), the report
+    has a table of those of the best evaluation (question, level, time) and
+    a column of their number in the history."""
     if not records:
         return
 
@@ -284,6 +290,10 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
     several_hosts = len({r['hostname'] for r in records}) > 1
     best_index = next(i + 1 for i, r in enumerate(records) if r is best)
     has_remaining = show_remaining and any(r['exam_time_remaining'] is not None for r in records)
+    has_hints = any(r.get('hints') is not None for r in records)
+
+    def hint_count(record):
+        return None if record.get('hints') is None else len(record['hints'])
 
     t = _setup_i18n(forced_lang)
 
@@ -341,6 +351,7 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
     w_rem = 35
     w_grade = 25
     w_max = 20
+    w_hints = 20
     if not has_remaining:
         # redistribute remaining width to time column
         w_time += w_rem
@@ -348,10 +359,10 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
 
     single_day = len({r['eval_date'][:10] for r in records if r['eval_date']}) == 1
 
-    def _fmt_eval_dt(eval_date: str) -> str:
+    def _fmt_eval_dt(eval_date: str, time_alone: bool = single_day) -> str:
         try:
             dt = datetime.fromisoformat(eval_date)
-            return dt.strftime('%H:%M:%S') if single_day else dt.strftime('%Y-%m-%d %H:%M:%S')
+            return dt.strftime('%H:%M:%S') if time_alone else dt.strftime('%Y-%m-%d %H:%M:%S')
         except Exception:
             return str(eval_date)
 
@@ -465,6 +476,37 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
 
     pdf.ln(4)
 
+    if best.get('hints') is not None:
+        # --- The hints taken when the best evaluation ran ---
+        pdf.set_font(pdf.text_font, 'B', 12)
+        pdf.cell(0, 7, t("Hints taken"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.ln(1)
+        if best['hints']:
+            # the time alone when every hint was taken on the one day of the evaluations
+            days = {r['eval_date'][:10] for r in records if r['eval_date']}
+            same_day = single_day and all(taken.get(hints_log.AT, '')[:10] in days for taken in best['hints'])
+            w_level, w_at = 18, 40
+            w_question = _PAGE_W - w_level - w_at
+            pdf.set_font(pdf.text_font, 'B', 9)
+            pdf.set_fill_color(200, 200, 220)
+            for h_txt, w in [(t('Question'), w_question), (t('Level'), w_level), (t('Time'), w_at)]:
+                pdf.cell(w, 7, h_txt, border=1, fill=True)
+            pdf.ln()
+            pdf.set_font(pdf.text_font, '', 9)
+            for taken in best['hints']:
+                question = _tt_str(taken.get(hints_log.TITLE) or '', lang) or taken[hints_log.QUESTION]
+                level = str(taken[hints_log.LEVEL])
+                if taken.get(hints_log.LEVELS):
+                    level += f" / {taken[hints_log.LEVELS]}"
+                pdf.cell(w_question, 6, _pdf_fit(pdf, question, w_question), border=1)
+                pdf.cell(w_level, 6, level, border=1, align='C')
+                pdf.cell(w_at, 6, _fmt_eval_dt(taken.get(hints_log.AT, ''), same_day), border=1, align='C')
+                pdf.ln()
+        else:
+            pdf.set_font(pdf.text_font, 'I', 10)
+            pdf.cell(0, 7, t('(no hint taken)'), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.ln(4)
+
     if not no_timeline:
         # --- Timetable ---
         pdf.set_font(pdf.text_font, 'B', 12)
@@ -480,6 +522,10 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
         if has_remaining:
             headers.append(t('Time Remaining'))
             widths.append(w_rem)
+            aligns.append('C')
+        if has_hints:
+            headers.append(t('Hints'))
+            widths.append(w_hints)
             aligns.append('C')
         headers += [t('Score'), t('Max')]
         widths += [w_grade, w_max]
@@ -510,10 +556,12 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
                 pdf.cell(w, 7, h_txt, border=1, fill=True)
             pdf.ln()
 
-            # Collapse consecutive rows with identical grade/max into one
+            # Collapse consecutive rows with identical grade/max (and number of hints) into one
             groups = []
             for rec in inst_records:
-                if groups and groups[-1][0]['total_grade'] == rec['total_grade'] and groups[-1][0]['total_max'] == rec['total_max']:
+                if (groups and groups[-1][0]['total_grade'] == rec['total_grade']
+                        and groups[-1][0]['total_max'] == rec['total_max']
+                        and hint_count(groups[-1][0]) == hint_count(rec)):
                     groups[-1].append(rec)
                 else:
                     groups.append([rec])
@@ -536,6 +584,10 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
                     rem_str = r0 if r0 == r1 else f"{r0} - {r1}"
                     values.append(rem_str)
                     row_widths.append(w_rem)
+                    row_aligns.append('C')
+                if has_hints:
+                    values.append('' if hint_count(grp[0]) is None else hint_count(grp[0]))
+                    row_widths.append(w_hints)
                     row_aligns.append('C')
                 values += [grp[0]['total_grade'], grp[0]['total_max']]
                 row_widths += [w_grade, w_max]
@@ -637,6 +689,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
     *summary_path* (a path or a file object; ``None``: none).  With *merge_hosts* (and without
     *separate_instances*) a group is a student and a lab whatever the hosts: the PDF is named
     ``<login>__<lab>.pdf`` and the hostname of the row is the host of the best evaluation.
+    When a record tells the hints taken, the summary has a ``hints`` column after the maximum
+    mark: the levels taken when the best evaluation ran.
     ``<lab>`` is the file name of the lab, or its whole path (``sre-dns1``) for the second of
     two labs that would give the same PDF name.  *log* receives the ``written:`` line of each PDF, *warn* the warnings and the error of a PDF
     that could not be written (that group is skipped); both silent when ``None``.  The paths of
@@ -656,6 +710,7 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
 
     has_any_name  = any(r['fullname'] for r in records) or user_info is not None
     has_any_email = any(r['email']    for r in records) or user_info is not None
+    has_any_hints = any(r.get('hints') is not None for r in records)
 
     # ODS setup (only with a summary)
     doc = sheet = sname = None
@@ -671,6 +726,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
         if separate_instances:
             ods_cols.append(_('project_start'))
         ods_cols += [_('best_grade'), _('best_grade_time'), _('max_points'), _('mark'), _('maximum_mark')]
+        if has_any_hints:
+            ods_cols.append(_('hints'))
         if has_any_name:
             ods_cols.append(_('name'))
         if has_any_email:
@@ -736,6 +793,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
             best_mark = best.get('mark')
             tr.addElement(_num_cell(best_mark) if isinstance(best_mark, (int, float)) else _str_cell(str(best_mark) if best_mark is not None else ''))
             tr.addElement(_num_cell(best.get('maximum_mark')))
+            if has_any_hints:
+                tr.addElement(_num_cell(None if best.get('hints') is None else len(best['hints'])))
             if has_any_name:
                 name_val = info['name'] if info else recs[0]['fullname']
                 tr.addElement(_str_cell(name_val))

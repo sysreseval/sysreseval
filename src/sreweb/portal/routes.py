@@ -113,7 +113,8 @@ SPECTATOR_ROUTES = frozenset({
 #: ``(method, canonical route)`` of what a participant of a shared project may do (``sharing.py``):
 #: everything its owner does on it but what stays the owner's — the close and the save are not
 #: here, nor the log (debug projects, never shared) and the last archived evaluation (the
-#: instructors').  A participant is relayed under their own identity, flagged ``participant``;
+#: instructors').  The hints are here (the students of a shared project take them together, and
+#: they are the project's), and in no table of a spectator: watching a presentation takes none.  A participant is relayed under their own identity, flagged ``participant``;
 #: the agent keeps its own list of what it opens to them.
 PARTICIPANT_ROUTES = frozenset({
     ('GET', '/projects/{host}/{rln}'),
@@ -124,12 +125,20 @@ PARTICIPANT_ROUTES = frozenset({
     ('PUT', '/api/projects/{host}/{rln}/answers'),
     ('POST', '/api/projects/{host}/{rln}/eval'),
     ('POST', '/api/projects/{host}/{rln}/states/{state}'),
+    ('POST', '/api/projects/{host}/{rln}/hints'),
     ('GET', '/api/projects/{host}/{rln}/terminals/{device}'),
     ('GET', '/api/projects/{host}/{rln}/display'),
     ('POST', '/api/projects/{host}/{rln}/display'),
     ('GET', '/api/projects/{host}/{rln}/display/ws'),
     ('POST', '/api/projects/{host}/{rln}/touch'),
 })
+
+
+#: ``POST …/hints``: the longest question hash relayed (a hash is 64 characters, one given by
+#: a lab is a short word) and the highest level of a hint (the bound of ``hint()`` in ``SRE``,
+#: which the portal does not import).
+MAX_HINT_QUESTION = 128
+MAX_HINT_LEVEL = 99
 
 
 def json_error(status: int, message: str, **extra) -> web.Response:
@@ -329,6 +338,7 @@ class Routes:
         r.add_post('/api/projects/{host}/{rln}/eval', self.api_eval)
         r.add_get('/api/projects/{host}/{rln}/evaluation', self.api_evaluation)
         r.add_post('/api/projects/{host}/{rln}/states/{state}', self.api_state)
+        r.add_post('/api/projects/{host}/{rln}/hints', self.api_hints)
         r.add_get('/api/projects/{host}/{rln}/terminals/{device}', self.api_terminal)
         r.add_get('/api/projects/{host}/{rln}/display', self.api_display)
         r.add_post('/api/projects/{host}/{rln}/display', self.api_display_start)
@@ -1961,8 +1971,12 @@ class Routes:
     def _path(self, rln: str, suffix: str = '') -> str:
         return f"/projects/{urllib.parse.quote(rln, safe='')}{suffix}"
 
-    async def _relay_json(self, request, method: str, suffix: str = '', *, json_body=None, params=None, timeout=60.0):
-        host, rln, identity = self._target(request)
+    async def _relay_json(self, request, method: str, suffix: str = '', *, json_body=None, params=None, timeout=60.0,
+                          target: tuple | None = None):
+        """Relay a call about the project of the request to the agent of its host; *target* is
+        what ``_target(request)`` gave to a handler that checked who asks before reading what
+        is asked."""
+        host, rln, identity = target if target is not None else self._target(request)
         status, body = await self.relay.json(host, identity, method, self._path(rln, suffix), json=json_body,
                                              params=params, timeout=timeout)
         if status == 204:
@@ -2057,6 +2071,32 @@ class Routes:
     async def api_state(self, request):
         state = request.match_info['state']
         return await self._relay_json(request, 'POST', f"/states/{urllib.parse.quote(state, safe='')}", timeout=900)
+
+    async def api_hints(self, request):
+        """One more level of the hints of a question, taken by the student of the project (its
+        owner, or a participant of the shared project): body ``{question: <hash>, level: <n>}``,
+        relayed as it is.  The agent decides everything (who may, which question, which level,
+        the order of the levels) and has ``sre`` write the level; until then no answer of the
+        agent, hence none of the portal, holds the text of that level.  The question and the
+        level go into the access log.  Who asks is checked before what is asked: somebody who
+        is not on the project is answered 403 whatever the body."""
+        target = self._target(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            return json_error(400, "a JSON body is expected")
+        if not isinstance(body, dict):
+            return json_error(400, "a JSON object is expected")
+        question, level = body.get('question'), body.get('level')
+        if not isinstance(question, str) or not question or len(question) > MAX_HINT_QUESTION:
+            return json_error(400, "a question is expected")
+        if isinstance(level, bool) or not isinstance(level, int) or not 1 <= level <= MAX_HINT_LEVEL:
+            return json_error(400, "a level is expected")
+        logged = request.get(ACCESS_KEY)
+        if logged is not None:
+            logged.update(question=question, level=level)
+        return await self._relay_json(request, 'POST', '/hints', json_body={'question': question, 'level': level},
+                                      timeout=120, target=target)
 
     async def api_events(self, request):
         host, rln, identity = self._target(request)

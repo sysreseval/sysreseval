@@ -83,6 +83,15 @@ msgstr "Appliquer un état"
 msgid "name of the state to apply"
 msgstr "nom de l'état à appliquer"
 
+msgid "Take one more level of the hints of a question"
+msgstr "Prendre un niveau de plus des indices d'une question"
+
+msgid "hash of the question"
+msgstr "hash de la question"
+
+msgid "level to take: the next one of the question (1 first)"
+msgstr "niveau à prendre : le suivant de la question (1 en premier)"
+
 msgid "Evaluate the project"
 msgstr "Évaluer le projet"
 
@@ -484,6 +493,24 @@ msgstr "Élément"
 msgid "(no details available)"
 msgstr "(aucun détail disponible)"
 
+msgid "Hints taken"
+msgstr "Indices pris"
+
+msgid "Question"
+msgstr "Question"
+
+msgid "Level"
+msgstr "Niveau"
+
+msgid "Time"
+msgstr "Heure"
+
+msgid "(no hint taken)"
+msgstr "(aucun indice pris)"
+
+msgid "Hints"
+msgstr "Indices"
+
 msgid "outline"
 msgstr "récapitulatif"
 
@@ -514,6 +541,9 @@ msgstr "note"
 msgid "maximum_mark"
 msgstr "note_maximale"
 
+msgid "hints"
+msgstr "indices"
+
 msgid "name"
 msgstr "nom"
 
@@ -543,6 +573,9 @@ msgid "shell to launch instead of the machine default (privileged only)"
 msgstr ""
 "shell à lancer à la place du shell par défaut de la machine (privilégiés "
 "uniquement)"
+
+msgid "show the hints the student had taken (question, level, time)"
+msgstr "afficher les indices pris par l'étudiant (question, niveau, heure)"
 
 msgid "show files saved in archive"
 msgstr "afficher les fichiers sauvegardés dans l'archive"

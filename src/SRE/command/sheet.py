@@ -9,6 +9,7 @@ from odf.style import Style, TextProperties, TableCellProperties
 from odf.table import Table, TableRow, TableCell
 from odf.text import P
 
+from .. import hints as hints_log
 from .. import params
 from ..common import bonus_texts
 from ..params import SRE
@@ -269,6 +270,8 @@ def _record_of_raw(archive: dict) -> dict:
         'hostname': answers.get(params.hostname_keyword, ''),
         'eval_date': archive.get(params.eval_date_keyword, ''),
         'errors': len(list(archive.get('errors', []))),
+        # the levels of hints the student had taken; None for the archive of a lab without hints
+        'hints': None if hints_log.of_archive(archive) is None else len(hints_log.of_archive(archive)),
         'total_grade': archive.get('total_grade_exo_eval', archive.get('total_grade', 0)) or 0,
         'total_max': archive.get('total_max_exo_eval', archive.get('total_max', 0)) or 0,
         'mark': archive.get('mark_exo_eval', archive.get('mark')),
@@ -300,7 +303,9 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
     file object odfpy accepts): per lab, the table of every evaluation (one row per archive, the
     grade of each element in its column), the ``Questions`` statistics and the ``Sessions`` best
     grades (one row per student and host, or per running instance with *separate_instances*;
-    per student whatever the hosts with *merge_hosts*)."""
+    per student whatever the hosts with *merge_hosts*).  A lab one of whose archives tells the
+    hints taken (a lab with ``hint()`` texts) has a ``hints`` column after ``errors``: the
+    levels taken when the evaluation ran."""
     # Group by lab_name
     groups: dict[str, list] = {}
     for rec in records:
@@ -315,14 +320,16 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
         rows = sorted(rows, key=lambda r: (r['login'], r['hostname'], r['instance_start'], r['eval_date'] or ''))
         grade_titles_list = _grade_titles_for(rows)
         bonus_titles = _bonus_titles_for(rows)
+        with_hints = any(row.get('hints') is not None for row in rows)
 
         sheet = Table(name=_safe_sheet_name(lab_name))
         doc.spreadsheet.addElement(sheet)
 
         # Header row
         header_row = TableRow()
-        for col in (['login', 'fullname', 'email', 'hostname', 'project_start', 'eval_date', 'errors',
-                     'total_grade', 'total_max', _('mark'), _('maximum_mark')]
+        for col in (['login', 'fullname', 'email', 'hostname', 'project_start', 'eval_date', 'errors']
+                    + (['hints'] if with_hints else [])
+                    + ['total_grade', 'total_max', _('mark'), _('maximum_mark')]
                     + [_title_header(t, bonus_titles, bonus_in_prefix) for t in grade_titles_list]):
             header_row.addElement(_header_cell(col, sname))
         sheet.addElement(header_row)
@@ -339,6 +346,8 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
             tr.addElement(_str_cell(format_instance_start(row['instance_start'])))
             tr.addElement(_str_cell(row['eval_date']))
             tr.addElement(_num_cell(row['errors']))
+            if with_hints:
+                tr.addElement(_num_cell(row.get('hints')))
             tr.addElement(_num_cell(row['total_grade']))
             tr.addElement(_num_cell(row['total_max']))
             mark = row.get('mark')

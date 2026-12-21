@@ -229,6 +229,14 @@ class OperationsLog:
         with self._lock:
             self._close_locked()
 
+    def __del__(self):
+        # The descriptor is the log's own: once the log is gone nothing else can close it, and a
+        # process that makes many logs would keep every file open until it ends.
+        try:
+            self._close_locked()
+        except AttributeError:      # a log whose __init__ did not end
+            pass
+
     # -- internals -------------------------------------------------------------------------
 
     def _write(self, make_text) -> None:

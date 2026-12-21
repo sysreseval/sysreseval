@@ -1,6 +1,7 @@
 // The dialog of one row of the Archives page: an archived evaluation read from the database
 // (GET /api/archives/{id}: the stored elements, laid out by evaluation_rows.js as the agent lays
-// out the evaluation of a running project, then the errors and the warnings of the run), the
+// out the evaluation of a running project, then the errors and the warnings of the run, then the
+// hints the student had taken when the archive lists them: a lab with hints), the
 // student, the lab and the host in the title, the time of the evaluation and of the start of
 // the project in the caption.  With `files` (the portal has the archive files: `[archives]
 // directory` of web.toml) the button "Archive file…" opens the content of the file itself
@@ -12,6 +13,7 @@ import {_, format, resolveText} from './i18n.js';
 import {renderEvaluationTable} from './evaluation_table.js';
 import {buildEvaluationRows, evaluationHeader} from './evaluation_rows.js';
 import {createArchiveFileDialog} from './archive_file.js';
+import {showHintsTaken} from './hints_list.js';
 
 const WARNING = 'WARNING';
 
@@ -37,11 +39,12 @@ export function createArchiveDialog({files = false} = {}) {
     const caption = el('p', {class: 'evaluation-caption muted'}, _('Loading…'));
     const table = el('table', {class: 'grid evaluation'});
     const errors = el('ul', {class: 'evaluation-errors'});
+    const hints = el('div', {class: 'evaluation-hints-taken', hidden: true});
     const close = el('button', {type: 'button'}, _('Close'));
     const title = el('h2', {}, heading(row));
     const file = fileDialog ? el('button', {type: 'button', class: 'archive-file-open'}, _('Archive file…')) : null;
     const dialog = el('dialog', {class: 'modal archive-detail'},
-      title, caption, table, errors,
+      title, caption, table, errors, hints,
       el('div', {class: 'buttons'}, file, el('span', {class: 'spacer'}), close));
     if (file) {
       // the row as the database gave it once loaded (a row opened from the URL had no fields)
@@ -55,7 +58,7 @@ export function createArchiveDialog({files = false} = {}) {
         current = null;
       }
     });
-    current = {row, dialog, title, caption, table, errors, data: null};
+    current = {row, dialog, title, caption, table, errors, hints, data: null};
     document.body.append(dialog);
     dialog.showModal();
     load();
@@ -75,6 +78,7 @@ export function createArchiveDialog({files = false} = {}) {
       }
       clear(c.table);
       clear(c.errors);
+      showHintsTaken(c.hints, null);
       c.caption.textContent = format(_('Error: {error}'), {error: e.message});
       return;
     }
@@ -106,6 +110,7 @@ export function createArchiveDialog({files = false} = {}) {
       c.errors.append(el('li', {class: entry.category === WARNING ? 'warning' : 'error'},
                          `[${entry.category}] ${resolveText(entry.text)}`));
     }
+    showHintsTaken(c.hints, details.hints, language);
   }
 
   return {open};

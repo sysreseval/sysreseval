@@ -162,7 +162,7 @@ certificates of the pool (mutual TLS) and the files of a whole site at once
 | `close_local_projects_on_logout` | `false` | the projects a user started in the local GUI (`sysreseval`) and left running when they logged out of the host are closed by the agent — a last evaluation, then `sre stop`, both as that user — once the user has been gone for `local_logout_delay`; never during an exam (*The local projects of a user who logged out* below). `false`: such projects run until the machine goes down, as before |
 | `local_logout_delay` | `5m` | how long the user must have been gone (no login session left on the host, no GUI running) before their local projects are closed: the time to log in again after a logout made by mistake; at least `1m` |
 | `restart_command` | none | how the agent restarts itself on `sre-web-tool restart` (`POST /v1/restart`): by default `systemctl restart` of its own unit, read from `/proc/self/cgroup`; a command for an agent run otherwise (refused, 409, when neither applies) |
-| `[timeouts]` | `start = 900`, `eval = 600`, `state = 600`, `stop = 300`, `list = 30`, `report = 600`, `save = 900`, `restore = 900` | seconds, per `sre` command (`report`: the spreadsheet / PDF reports of the Archives page, built by `sre report` on this host; `export`, the timeout of the former Kathara export, is still accepted) |
+| `[timeouts]` | `start = 900`, `eval = 600`, `state = 600`, `stop = 300`, `list = 30`, `report = 600`, `save = 900`, `restore = 900`, `hint = 60` | seconds, per `sre` command (`report`: the spreadsheet / PDF reports of the Archives page, built by `sre report` on this host; `hint`: a level of the hints of a question taken, `sre hint`; `export`, the timeout of the former Kathara export, is still accepted) |
 | `[display]` | `enabled = false` | one virtual X desktop per project whose lab has an `x11_host` machine, shown in the Display tab (see *The Display tab* below): `user` (`sreweb-x11`, the unprivileged account the X processes run as), `xvnc_command` (`Xvnc`, TigerVNC), `window_manager_command` (`openbox`, `""` = none), `geometry` (`1280x800`), `depth` (`24`), `frame_rate` (`30`), `first_display` / `last_display` (`10` / `99`: display `:N` listens on TCP port 6000+N for the containers), `runtime_dir` (`/run/sre-agent`: the RFB sockets and X authority files), `start_timeout` (`10` s for the X server to come up) |
 | `[preload]` | `at_start = false` | the Docker images of the labs pulled by the agent (`sre preload-images`) when the portal gives the host its turn (see *Pre-loading the images* below): `at_start` (the agent asks for a preload each time it starts; `sre-web-tool preload` asks by hand in any case), `paths` (the lab files and directories scanned; default: the lab directories of the installation), `timeout` (`"2h"`: a preload still running after this long is stopped), `from_other_stores` (`false`; `true`: the agent runs the preload with `--from-other-stores`, so that on a host with several container engines an image is downloaded once and copied from one store to the other), `uid_ranges` (`0`; `N`: the agent runs the preload with `--uid-ranges N`, so that with the Podman engine the first project of each of the first N uid ranges of the host does not wait for the copy Podman makes of its images), `min_free_space` (`"10G"`; `"0"`: no check: no image is loaded into a store whose file system has less than that free, see below). The container engines whose images are pulled are chosen in `params.py` (`agent_preload_engines`, `agent_preload_engines_by_host`) |
 | `[usage]` | `interval = "15s"` | what the running projects use, measured by the agent for the portal (*The load of a host* below): `interval` (the time between two measures; `0` = none), `docker_socket` (the socket of the Docker daemon the containers are listed on; default: the one of the host), `cgroup_root` (`/sys/fs/cgroup`: where the cgroups, version 2, of the containers are read), `meminfo` (`/proc/meminfo`: where the memory of the host is read); on a host that allows the `kathara-kvm` engine (*A host with a virtual machine*, same section), `kvm_socket` (where the Docker daemon of its virtual machine is asked), `kvm_cgroup` (the cgroup directory of the unit that runs the machine), `kvm_memory_mb` (the memory it may take) and `kvm_cache_mb` (the file cache its guest keeps before giving memory back; read with `kvm_socket` only, for a test or a fake pool: the agent of a real host tells `kvm_cache_mb` of `params.py`): by default those of the host |
@@ -450,6 +450,9 @@ session and the request following a logout opens another one. The other events:
   and `display_open` / `display_close` likewise; a socket refused before it opens (401, 403, 404)
   gives a close line with `status` instead of `code`;
 - `eval`, `state` (`state`), `stop`, `display_start`: the HTTP status and the duration;
+- `hint`: a level of the hints of a question asked for (`question`, the hash of the question;
+  `level`), with the HTTP status and the duration: 200 for a level taken or taken before, 409
+  for a level asked out of order, 403 for somebody who is not a student of the project;
 - `denied`: a call answered 401, 403 or 429 (`method`, `path`), `login=-` when nobody was logged
   in; `admin`: a call of `sre-web-tool` changing the pool, or an action of the Pool page of an
   instructor (their `login`; `priority`, the `group:order` asked, when it sets one; for the associations of *Group priority*, `action=group_priority_add` or `group_priority_change` with `group_priority`, the id of the association, `hosts`, how many hosts it has, and `restricted`; `group_priority_remove` with the id; `group_priority_remove_all` with `count`: neither the users nor the host names are written); `history`: an administrator read the log on the History page
@@ -2788,6 +2791,17 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   where they were on that browser, with the last 64 KiB of output (a page the browser kept in
   its back/forward cache, brought back by the Back button, joins its sessions again by itself);
   after a disconnection, Reconnect joins the same session again.
+- **Hints**: a question of a lab may have hints ([Hints](lab-authoring.md#hints--hint)). Under
+  such a question the Questions tab has a button, *Show hint 1 of 3*: a click shows the next
+  level in the text of the question, in green (a light green on a dark green in the dark
+  theme), and the button then offers the level after it, until *All hints shown*. When the lab
+  says what its hints do to the grade, the page first asks *Show hint 2 of 3?* with that text
+  (*Cancel* has the keyboard; Esc takes no hint). The Evaluation tab shows that text above its
+  table, or without one *Hints taken: 1 of 3*; nothing for a lab without hints. A hint taken
+  appears at once on every open page of the project, and in the Qt GUI, without a reload; the
+  answer being typed keeps the keyboard and its caret. The students of a shared project take
+  its hints together. The text of a level is sent to the browser once it is taken, not before
+  (*Security* below).
 - **Saved projects** (the link of every page, when the site has them: *Saved projects* above):
   the projects the user saved, each with its lab, its comment, its date, its size and the groups
   it is shared with. **Restore** starts a new project from a save, with the progress of a
@@ -3180,6 +3194,19 @@ What an instructor gets:
   is not shown its result either;
   the states apply through the privileged path too. All this is for somebody else's project: on
   their own, an instructor is the student (see *Instructor mode* below).
+- **The hints of the students**: on a student's project an instructor reads the hints the
+  student took, in the text of the questions, and takes none (the button is greyed: *The hints
+  of a project are taken by its student.*); the students watching a presentation take none
+  either. The Watch page has a **Hints** column after *Self-evaluations*, *2 / 5* for two
+  levels taken of the five the lab offers, live and sortable; it is shown only while a running
+  project is of a lab that has hints. The evaluation detail of the Watch page, the detail of
+  an evaluation of the Archives page and the view of an archive file (its *Hints (N)* tab)
+  list the hints taken when that evaluation ran: the question, the level, the time. The
+  reports of the Archives page have the `hints` columns and the *Hints taken* table of `sre
+  sheet` and `sre outline`. On a debug project or a project in instructor mode of their own,
+  an instructor sees every level while the *Instructor mode* button is on (and the audience
+  of a presentation of it then does too), the levels taken while it is off, and takes the
+  hints with the button like a student.
 - **Focus student on project**: the toggle button of a student's project page (off by default)
   brings the student to what the instructor is looking at. While it is on, every page of the
   student that does not show the project goes to it (now, and any page they open later: the
@@ -3525,6 +3552,20 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
 
 ## Security
 
+- **The hints.** The text of a level of hints that was not taken is not sent to a browser: it
+  is not hidden by the page. `info.json` of a student's project holds the levels taken and no
+  other, and `sre hint`, run by the agent as the student, is what writes one more. The
+  `info.json` of a debug project or of a project in instructor mode holds every level, like
+  the instructor texts: there the agent draws the levels taken unless the instructor view
+  applies, which no student has (a student watching the presentation of such a project is
+  shown what the presenter's *Instructor mode* button shows, as for the instructor texts).
+  Taking a hint is on the list of what the students of a project do (its owner, the
+  participants of a shared project) and on no list of a spectator; the agent refuses it to an
+  instructor on somebody else's project and to a spectator, checks the question and the level
+  against the project, and takes the levels in order, one request at a time per project. The
+  portal checks who asks before it reads what is asked, and relays the hash of the question
+  (128 characters at most) and the level (99 at most), nothing else of the request. After the
+  end of an exam no hint is taken.
 - **The saved projects.** A save is written by `sre save` and read by `sre restore` only; no
   file of a user ever reaches the directory, and the directory is closed to the local users of
   the hosts. Who may see, restore, share or delete a save is decided by the portal (it knows the

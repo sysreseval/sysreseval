@@ -4251,3 +4251,166 @@ class TestTheme:
         out = json.loads(js.run(tmp_path, runner, '{"terminal_color_scheme": "white_on_black"}', '[]'))
         assert out['loaded'] == ['white_on_black'] * 3 and out['heard'] == []
         assert out['stored']['terminal_colors'] == 'white_on_black' and 'terminal_color_scheme' not in out['stored']
+
+
+# ---------------------------------------------------------------------------------------------
+# the hints of a lab
+# ---------------------------------------------------------------------------------------------
+
+HINTS_MODEL_RUNNER = """\
+// argv: {lang, catalog: the messages in that language ({} for English)}
+const input = JSON.parse(process.argv[2]);
+globalThis.document = {documentElement: {lang: input.lang}};
+globalThis.fetch = async () => ({ok: true, json: async () => input.catalog});
+const {init, resolveText} = await import('./i18n.js');
+await init();
+const {hintsOf, hintsOfProject, hintButtonText, hintsNote, watchHintsText, watchHintsRank, hintEntries} =
+  await import('./hints_model.js');
+
+const questions = [{hints: 2, hints_used: 1}, {hints: 1, hints_used: 0}, {}, {hints: 3, hints_used: 3}];
+const taken = [
+  {question: 'q1', level: 1, at: '2026-12-20T10:01:02+01:00', title: {en: 'Gateway', fr: 'Passerelle'}, levels: 2},
+  {question: 'q1', level: 2, at: '2026-12-20T10:05:00+01:00', title: 'Plain', levels: 2},
+  {question: 'q2', level: 1, at: 7},                                 // an older list: no title, no count
+  {question: 'q3', level: 0}, {level: '1'}, null, 'x', [],           // no entries
+];
+process.stdout.write(JSON.stringify({
+  of: [{hints: 2, hints_used: 1}, {hints: 2, hints_used: 5}, {hints: 2}, {hints: 2, hints_used: -1},
+       {hints: 2, hints_used: 1.5}, {hints: '2', hints_used: 1}, {hints: 0, hints_used: 1}, {hints: true, hints_used: true},
+       {hints: 2.5, hints_used: 1}, {}, null, undefined, 'q', 4].map(hintsOf),
+  project: [{questions}, {questions: []}, {}, null, {questions: 'x'}, {questions: [null, 5, {hints: 1, hints_used: 1}]}]
+    .map(hintsOfProject),
+  button: [{levels: 2, taken: 0}, {levels: 2, taken: 1}, {levels: 2, taken: 2}, {levels: 1, taken: 0}].map(hintButtonText),
+  note: [{levels: 3, taken: 0}, {levels: 3, taken: 2}].map(hintsNote),
+  watch: [{used: 2, levels: 5}, {used: 0, levels: 3}, {used: 9, levels: 3}, {used: -1, levels: 3}, {levels: 3},
+          {used: 1, levels: 0}, {used: 1}, null, undefined, 'x', 7, {used: 1, levels: '3'}].map(watchHintsText),
+  rank: [{used: 2, levels: 5}, {used: 0, levels: 3}, {used: 9, levels: 3}, null, undefined, {used: 1, levels: 0}]
+    .map(watchHintsRank),
+  entries: hintEntries(taken, (text) => resolveText(text)),
+  none: [hintEntries(null, String), hintEntries(undefined, String), hintEntries({}, String), hintEntries('x', String)],
+  empty: hintEntries([], String),
+}));
+"""
+
+
+class TestHints:
+    """The hints of a lab in the pages: the pure helpers of hints_model.js under the ``js``
+    runtime, the words (those of the Qt GUI), and what the modules and templates rely on."""
+
+    MESSAGES = ('Show hint {level} of {total}', 'All hints shown', 'Hints taken: {taken} of {total}')
+    SHARED_WITH_THE_GUI = ('Show hint {level} of {total}', 'All hints shown', 'Hints taken: {taken} of {total}',
+                           'Show hint {level} of {total}?', 'Show the hint', 'The hint could not be shown: {error}')
+
+    def run(self, tmp_path, js, lang: str) -> dict:
+        import gettext
+        catalog = {}
+        if lang != 'en':
+            translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+            catalog = {msgid: translation.gettext(msgid) for msgid in self.MESSAGES}
+        runner = js_project(tmp_path, HINTS_MODEL_RUNNER, 'hints_model.js', 'i18n.js')
+        return json.loads(js.run(tmp_path, runner, json.dumps({'lang': lang, 'catalog': catalog})))
+
+    def test_model(self, tmp_path, js):
+        out = self.run(tmp_path, js, 'en')
+        none = {'levels': 0, 'taken': 0}
+        # whole numbers above 0; never more taken than the question has
+        assert out['of'] == [{'levels': 2, 'taken': 1}, {'levels': 2, 'taken': 2}, {'levels': 2, 'taken': 0},
+                             {'levels': 2, 'taken': 0}, {'levels': 2, 'taken': 0}, none, none, none, none,
+                             none, none, none, none, none]
+        assert out['project'] == [{'levels': 6, 'taken': 4}, none, none, none, none, {'levels': 1, 'taken': 1}]
+        assert out['button'] == ['Show hint 1 of 2', 'Show hint 2 of 2', 'All hints shown', 'Show hint 1 of 1']
+        assert out['note'] == ['Hints taken: 0 of 3', 'Hints taken: 2 of 3']
+        # the Watch page: blank for a lab without hints and for the row of an older agent, which
+        # sort below every project that has hints
+        assert out['watch'] == ['2 / 5', '0 / 3', '3 / 3', '0 / 3', '0 / 3', '', '', '', '', '', '', '']
+        assert out['rank'] == [2, 0, 3, -1, -1, -1]
+        # the hints an archive lists
+        assert out['entries'] == [
+            {'question': 'q1', 'title': 'Gateway', 'level': 1, 'of': '1 / 2', 'at': '2026-12-20 10:01:02+01:00'},
+            {'question': 'q1', 'title': 'Plain', 'level': 2, 'of': '2 / 2', 'at': '2026-12-20 10:05:00+01:00'},
+            {'question': 'q2', 'title': 'q2', 'level': 1, 'of': '1', 'at': ''}]
+        assert out['none'] == [None, None, None, None] and out['empty'] == []      # no hints / none taken
+
+    @pytest.mark.parametrize('lang, button, note, title', [
+        ('fr', ["Afficher l'indice 1 sur 2", "Afficher l'indice 2 sur 2", 'Tous les indices sont affichés',
+                "Afficher l'indice 1 sur 1"], 'Indices pris : 2 sur 3', 'Passerelle'),
+        ('de', ['Hinweis 1 von 2 anzeigen', 'Hinweis 2 von 2 anzeigen', 'Alle Hinweise angezeigt',
+                'Hinweis 1 von 1 anzeigen'], 'Genutzte Hinweise: 2 von 3', 'Gateway'),
+    ])
+    def test_model_in_the_language_of_the_page(self, tmp_path, js, lang, button, note, title):
+        out = self.run(tmp_path, js, lang)
+        assert out['button'] == button and out['note'][1] == note
+        assert out['entries'][0]['title'] == title           # the title of the lab in that language, else English
+        assert out['watch'][0] == '2 / 5'
+
+    @pytest.mark.parametrize('lang', ['fr', 'de'])
+    def test_the_words_are_those_of_the_qt_gui(self, lang):
+        import gettext
+        translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+        ts = (ROOT / 'translations' / f'sysreseval_{lang}.ts').read_text(encoding='utf-8')
+        for msgid in self.SHARED_WITH_THE_GUI:
+            text = translation.gettext(msgid)
+            assert text != msgid and f'<translation>{text.replace(chr(39), "&apos;")}</translation>' in ts, msgid
+
+    def test_the_class_of_a_hint_of_a_lab_is_not_one_of_the_pages(self):
+        """The pages have a class ``hint`` of their own (small notes); the fragments of a lab are
+        drawn under another name, which no template and no module gives to an element, so the
+        rule that paints them on a dark page paints nothing else."""
+        from SRE.instructor_text import HINT_CLASS
+        assert HINT_CLASS == 'lab-hint'
+        pages = {path: path.read_text(encoding='utf-8') for path in (*TEMPLATES.glob('*.html'), *JS.rglob('*.js'))
+                 if 'vendor' not in path.parts}
+        assert any('class="hint"' in text for text in pages.values())        # the reason of the name
+        assert [path.name for path, text in pages.items() if HINT_CLASS in text] == []
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        assert css.count('span.' + HINT_CLASS) == 2
+
+    def test_the_watch_page_has_the_column_only_when_a_project_has_hints(self):
+        html = render('watch.html', role='instructor')
+        header = re.search(r'<th class="sortable" data-sort="hints"[^>]*>', html).group(0)
+        assert header.endswith(' hidden>')
+        heads = re.findall(r'data-sort="(\w+)"', html[:html.index('</thead>')])
+        assert heads[heads.index('auto_eval_count') + 1] == 'hints' and heads[heads.index('hints') + 1] == 'terminals'
+        watch = (JS / 'watch.js').read_text(encoding='utf-8')
+        assert "import {watchHintsRank, watchHintsText} from './hints_model.js';" in watch
+        assert "const hintsHeader = table.querySelector('th[data-sort=\"hints\"]');" in watch
+        # shown as soon as one row has hints; a template of before has no such header and no cell
+        assert 'hintsHeader.hidden = !state.rows.some((row) => watchHintsText(row.hints));' in watch
+        assert re.search(r"hintsHeader\s*\? el\('td', \{class: 'num hints', hidden: hintsHeader\.hidden,", watch)
+        assert "case 'hints': return watchHintsRank(row.hints);" in watch
+
+    def test_wiring(self):
+        questions = (JS / 'tabs' / 'questions.js').read_text(encoding='utf-8')
+        assert "import {hintsOf, hintsOfProject, hintButtonText} from '../hints_model.js';" in questions
+        assert "import {confirmHint} from '../hint_dialog.js';" in questions
+        may = questions[questions.index('function mayTakeHints() {'):]
+        may = may[:may.index('\n  }\n')]
+        # the students of the project: not who watches, not an instructor helping, not after the exam
+        assert 'return !spectator && !ctx.helper && !(ctx.answersReadonly && ctx.answersReadonly());' in may
+        take = questions[questions.index('async function takeHint('):]
+        take = take[:take.index('\n  }\n')]
+        assert 'if (taking || !mayTakeHints()) {' in take
+        # asked first only when the lab says what its hints cost; then one request, with the level
+        assert 'if (hintsTextHtml && !(await confirmHint({level, total, html: hintsTextHtml}))) {' in take
+        assert "await api.post(ctx.url('/hints'), {question: hash, level});" in take
+        assert take.index('confirmHint(') < take.index('api.post(') and take.count('api.post(') == 1
+        assert 'ctx.projectChanged(data.project);' in take
+        # the button takes the level after those taken, and no other
+        assert "button.addEventListener('click', () => takeHint(hash, counts.taken + 1, counts.levels));" in questions
+        assert 'button.disabled = !left || taking || !mayTakeHints();' in questions
+        project = (JS / 'project.js').read_text(encoding='utf-8')
+        assert re.search(r'projectChanged\(project\) \{\s*applyProject\(project\);\s*\}', project)
+        evaluation = (JS / 'tabs' / 'evaluation.js').read_text(encoding='utf-8')
+        show = evaluation[evaluation.index('function showHints(project) {'):]
+        show = show[:show.index('\n  }\n')]
+        assert 'hints.hidden = !counts.levels;' in show                    # nothing for a lab without hints
+        assert 'hints.innerHTML = project.hints_text_html;' in show and 'hints.textContent = hintsNote(counts);' in show
+        for name in ('watch_detail.js', 'archive_detail.js'):
+            assert "import {showHintsTaken} from './hints_list.js';" in (JS / name).read_text(encoding='utf-8'), name
+        archive_file = (JS / 'archive_file.js').read_text(encoding='utf-8')
+        assert 'return Array.isArray(view.hints) ? [...TABS.slice(0, 2), HINTS_TAB, ...TABS.slice(2)] : TABS;' in archive_file
+        # the text of a lab is drawn as the agent rendered it; what a list of hints holds is text
+        hints_list = (JS / 'hints_list.js').read_text(encoding='utf-8')
+        assert 'innerHTML' not in hints_list
+        dialog = (JS / 'hint_dialog.js').read_text(encoding='utf-8')
+        assert dialog.count('innerHTML') == 1 and 'window.confirm' not in dialog

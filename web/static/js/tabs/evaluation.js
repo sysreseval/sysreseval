@@ -21,6 +21,9 @@
 // shows it as its own, naming who ran it (pushed).  During an exam whose lab allows a number of
 // self-evaluations, the button says how many are left and is gone with the last one
 // (setSelfEvals: what the agent says with the project, with each evaluation and in its answer).
+// For a lab with hints, between the bar and the table: what the lab says of its hints and of
+// what they cost (the hints_text_html of the project, written by its lab file), or how many
+// were taken when it says nothing (showHints); nothing for a lab without hints.
 
 import * as api from '../api.js';
 import {el, clear, toast} from '../ui.js';
@@ -28,14 +31,17 @@ import {_, format} from '../i18n.js';
 import {renderEvaluationTable} from '../evaluation_table.js';
 import {runningFrom, runningText, nextTick, selfEvalsFrom, startText} from '../evaluation_model.js';
 import {paneScroll} from '../scroll.js';
+import {hintsOfProject, hintsNote} from '../hints_model.js';
 
 export function createEvaluationTab(ctx) {
   const button = el('button', {type: 'button', class: 'primary'}, _('Start evaluation'));
   // in place of the button: the evaluation that runs, then the countdown
   const status = el('span', {class: 'evaluation-status', hidden: true});
   const caption = el('p', {class: 'evaluation-caption muted', hidden: true});
+  // the hints of the lab: its own text about them, or the count; hidden for a lab without hints
+  const hints = el('div', {class: 'evaluation-hints content', hidden: true});
   const table = el('table', {class: 'grid evaluation'});
-  const pane = el('div', {class: 'pane'}, el('div', {class: 'evaluation-bar'}, button, status), caption, table);
+  const pane = el('div', {class: 'pane'}, el('div', {class: 'evaluation-bar'}, button, status), hints, caption, table);
   const scroll = paneScroll(pane);
   let columns = 3;
   let deadline = null;   // ms timestamp of the end of the cooldown
@@ -109,6 +115,22 @@ export function createEvaluationTab(ctx) {
     status.hidden = true;
     button.textContent = startText(selfEvals);
     button.hidden = spectator;
+  }
+
+  // The hints of the project as its description tells them: the text of the lab (rendered by
+  // the agent), which may tell the number taken and what it costs; without it, the count.
+  function showHints(project) {
+    const counts = hintsOfProject(project);
+    hints.hidden = !counts.levels;
+    clear(hints);
+    if (!counts.levels) {
+      return;
+    }
+    if (typeof project.hints_text_html === 'string' && project.hints_text_html) {
+      hints.innerHTML = project.hints_text_html;
+    } else {
+      hints.textContent = hintsNote(counts);
+    }
   }
 
   function showStatus(text) {
@@ -226,6 +248,7 @@ export function createEvaluationTab(ctx) {
     },
     update(project) {
       setSelfEvals(project.exam_self_evals);
+      showHints(project);
     },
     // the last archived evaluation again: a helper's page on the `evaluated` event (a periodic
     // evaluation, the student's, another instructor's); never the owner's page (project.js),

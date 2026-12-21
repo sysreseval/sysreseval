@@ -1,3 +1,4 @@
+import html
 import json
 import time
 from datetime import datetime
@@ -9,7 +10,8 @@ from PySide6.QtWidgets import (
     QPushButton, QVBoxLayout, QWidget
 )
 
-from SRE import params, theme_colors
+from SRE import hints as hints_log, params, theme_colors
+from SRE.common import TranslatedText
 from SRE.evaluation_table import (
     KIND_SEPARATOR, SEPARATOR_HEIGHT, build_evaluation_rows, header_labels,
 )
@@ -33,7 +35,9 @@ class EvaluationView(QWidget):
     """The Evaluation tab: the button that starts a self-evaluation, what stands in its place
     while one runs (its start time and the seconds it has run for) and during the cooldown of
     the lab (a countdown), and the table of the last result.  During an exam that allows a number
-    of self-evaluations (``set_exam_self_evals()``), the button says how many are left.
+    of self-evaluations (``set_exam_self_evals()``), the button says how many are left.  For a
+    lab that has hints (``set_hints()``), a text above the table says what the lab tells of them,
+    or how many were taken.
 
     The evaluation is a ``QProcess`` of this view (``sre-wrapper eval --auto-eval``), never a
     thread.  What is shown is decided from the state kept here (``_process``) and from the
@@ -54,6 +58,9 @@ class EvaluationView(QWidget):
         self._lang_priority = settings.get_language_priority()
         self._last_elements: list = []
         self._last_grade_parts: list = []
+        self._hint_levels = 0       # the levels of hints of the questions of the lab, and those
+        self._hints_taken = 0       # the student took
+        self._hints_text = None     # what the lab says of its hints (info.json), None: nothing
 
         layout = QVBoxLayout(self)
 
@@ -70,6 +77,13 @@ class EvaluationView(QWidget):
         self._timeout_timer = QTimer(self)
         self._timeout_timer.setSingleShot(True)
         self._timeout_timer.timeout.connect(self._on_timeout)
+
+        # The hints of the lab, above the table: nothing for a lab without hints
+        self.hints_label = QLabel()
+        self.hints_label.setWordWrap(True)
+        self.hints_label.setTextFormat(Qt.TextFormat.RichText)
+        self.hints_label.hide()
+        layout.addWidget(self.hints_label)
 
         if self._debug_project:
             self._table = QTableWidget(0, 5)
@@ -272,6 +286,36 @@ class EvaluationView(QWidget):
     def set_language_priority(self, priority: list):
         self._lang_priority = priority
         self._populate_table(self._last_elements, grade_parts=self._last_grade_parts)
+        self._show_hints()
+
+    # ------------------------------------------------------------------
+    # The hints of the lab
+    # ------------------------------------------------------------------
+
+    def set_hints(self, questions: list, hints_text=None):
+        """The hints of the lab as info.json tells them: the *questions* (each with the number
+        of levels it has and of those its student took) and *hints_text*, what the lab says of
+        them (``None``: nothing).  The text is shown above the table, or without one the number
+        of hints taken; a lab without hints shows nothing."""
+        self._hint_levels, self._hints_taken = hints_log.of_info({'questions': list(questions or [])})
+        self._hints_text = hints_text or None
+        self._show_hints()
+
+    def _show_hints(self):
+        if not self._hint_levels:
+            self.hints_label.hide()
+            return
+        if self._hints_text:
+            text = TranslatedText.from_value(self._hints_text).resolve_priority(self._lang_priority)
+            shown = theme.content_html(text)
+        else:
+            shown = html.escape(self.tr("Hints taken: {taken} of {total}").format(
+                taken=self._hints_taken, total=self._hint_levels))
+        self.hints_label.setText(shown)
+        self.hints_label.setStyleSheet(
+            f"color: {theme.color_name(theme_colors.HINT_TEXT)};"
+            f" background-color: {theme.color_name(theme_colors.HINT_BG)}; padding: 4px;")
+        self.hints_label.show()
 
     def _translator(self):
         """A ``translate`` callable for ``SRE.evaluation_table``: the catalog of the GUI through
@@ -303,9 +347,11 @@ class EvaluationView(QWidget):
             self._table.setHorizontalHeaderLabels(self._header_labels())
             self._populate_table(self._last_elements, grade_parts=self._last_grade_parts)
             self._sync_display()
+            self._show_hints()
         super().changeEvent(event)
 
     def _on_theme_changed(self):
+        self._show_hints()
         for row in range(self._table.rowCount()):
             for column in range(self._table.columnCount()):
                 item = self._table.item(row, column)

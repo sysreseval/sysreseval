@@ -3656,3 +3656,48 @@ msgstr "désactivé : Kathara l'active au premier projet"
 
 msgid "seen in the virtual machine on {date}: it does not run now"
 msgstr "vu dans la machine virtuelle le {date} : elle ne tourne pas en ce moment"
+
+msgid "Show hint {level} of {total}"
+msgstr "Afficher l'indice {level} sur {total}"
+
+msgid "All hints shown"
+msgstr "Tous les indices sont affichés"
+
+msgid "Hints taken: {taken} of {total}"
+msgstr "Indices pris : {taken} sur {total}"
+
+msgid "Show hint {level} of {total}?"
+msgstr "Afficher l'indice {level} sur {total} ?"
+
+msgid "Show the hint"
+msgstr "Afficher l'indice"
+
+msgid "The hint could not be shown: {error}"
+msgstr "L'indice n'a pas pu être affiché : {error}"
+
+msgid "The hints of a project are taken by its student."
+msgstr "Les indices d'un projet sont pris par son étudiant."
+
+msgid "Hints taken"
+msgstr "Indices pris"
+
+msgid "No hint taken."
+msgstr "Aucun indice pris."
+
+msgid "Question"
+msgstr "Question"
+
+msgid "Level"
+msgstr "Niveau"
+
+msgid "Hints ({count})"
+msgstr "Indices ({count})"
+
+msgid "Hints"
+msgstr "Indices"
+
+msgid "Levels of hints taken, of those the lab offers"
+msgstr "Niveaux d'indices pris, parmi ceux que propose le projet"
+
+msgid "The levels of hints the student has taken, of those the lab offers"
+msgstr "Les niveaux d'indices que l'étudiant a pris, parmi ceux que propose le projet"

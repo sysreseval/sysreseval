@@ -379,15 +379,20 @@ class IdentityProxy:
     the path of every request the browser made, in order (what a page really fetched).
     ``requests``: every one of them whole, ``(method, path with its query, headers, body)``, and
     ``frames``: what the browser sent on its WebSockets; ``sent(text)`` names the places where
-    *text* was sent to the portal (the proof that a value typed in a page never left for it)."""
+    *text* was sent to the portal (the proof that a value typed in a page never left for it).
+    With *keep_answers*, ``answers``: what the portal sent back, ``(path, body)`` per answer and
+    per text or binary frame of a WebSocket, and ``received(text)`` names the paths whose answers
+    held *text* (the proof that a browser was not sent a text before it was to see it)."""
 
-    def __init__(self, target: str, headers: dict, *, ws_delays: dict | None = None):
+    def __init__(self, target: str, headers: dict, *, ws_delays: dict | None = None, keep_answers: bool = False):
         self.target = target.rstrip('/')
         self.headers = dict(headers)
         self.ws_delays = dict(ws_delays or {})
+        self.keep_answers = keep_answers
         self.paths = []
         self.requests = []
         self.frames = []
+        self.answers = []
         self.runner = None
         self.session = None
         self.url = None
@@ -429,6 +434,12 @@ class IdentityProxy:
                 found.append('websocket frame')
         return found
 
+    def received(self, text: str) -> list:
+        """The paths of the answers and of the WebSocket frames of the portal that held *text*
+        (as it is, or as JSON writes it), in order; needs ``keep_answers``."""
+        needles = {text.encode(), json.dumps(text)[1:-1].encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode()}
+        return [path for path, body in self.answers if any(n in body for n in needles)]
+
     async def _handle(self, request):
         self.paths.append(request.path)
         url = self.target + request.path_qs
@@ -450,6 +461,8 @@ class IdentityProxy:
                 async for msg in src:
                     if src is ws and msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
                         self.frames.append(msg.data)
+                    elif self.keep_answers and msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
+                        self.answers.append((request.path, msg.data.encode() if isinstance(msg.data, str) else msg.data))
                     if msg.type == aiohttp.WSMsgType.TEXT:
                         await dst.send_str(msg.data)
                     elif msg.type == aiohttp.WSMsgType.BINARY:
@@ -465,6 +478,8 @@ class IdentityProxy:
         async with self.session.request(request.method, url, headers=headers, data=body,
                                         allow_redirects=False) as resp:
             data = await resp.read()
+            if self.keep_answers:
+                self.answers.append((request.path, data))
             out = {k: v for k, v in resp.headers.items()
                    if k.lower() not in ('content-length', 'transfer-encoding', 'content-encoding', 'connection')}
             return web.Response(status=resp.status, headers=out, body=data)

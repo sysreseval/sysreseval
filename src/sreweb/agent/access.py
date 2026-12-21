@@ -11,7 +11,7 @@ saved projects: ``sre save`` checks it too, the agent says so before spawning an
 import os
 import re
 
-from SRE import link_states, params
+from SRE import hints as hints_log, link_states, params
 from ..config import client_allowed   # noqa: F401  (re-exported: the peer check of ``allowed_clients``)
 from ..identity import Identity, ROLE_INSTRUCTOR, CONTAINER_ENGINES
 
@@ -75,6 +75,24 @@ def is_privileged_caller(rln: str, identity: Identity) -> bool:
     counters and answers are untouched by the help they get.  The owner, instructor or not,
     follows the student path."""
     return identity.role == ROLE_INSTRUCTOR and owner_of(rln) != identity.login
+
+
+def check_hint(info: dict, question, level) -> tuple:
+    """The hint a page asks for, ``(question hash, level)``: a question of ``info.json`` that
+    has hints, and one of its levels.  400 for what is no question hash or no whole number, 404
+    for a question the project does not have or that has no such hint.  Whether the level is
+    the next one of the student is not decided here (``sre hint`` does, under its lock)."""
+    if not isinstance(question, str) or not question:
+        raise AccessError(400, "a question is expected")
+    if isinstance(level, bool) or not isinstance(level, int):
+        raise AccessError(400, "a level is expected")
+    for q in info.get('questions', []) or []:
+        if isinstance(q, dict) and q.get('question_hash') == question:
+            levels, _ = hints_log.of_question(q)
+            if not 1 <= level <= levels:
+                raise AccessError(404, "this question has no such hint")
+            return question, level
+    raise AccessError(404, "unknown question")
 
 
 def engine_of_info(info) -> str:

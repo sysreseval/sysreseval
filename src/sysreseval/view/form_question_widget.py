@@ -28,13 +28,15 @@ _LINE_EDIT_HINT_CHARS = 17   # QLineEdit.sizeHint() is the width of 17 'x' plus 
 _LAYOUT_PASSES = 4
 
 
-def shown_texts(description: str, show_instructor: bool = False, placeholder: str | None = None) -> list:
+def shown_texts(description: str, show_instructor: bool = False, placeholder: str | None = None,
+                hints: int | None = 0) -> list:
     """The markdown of each text browser of the form drawn from *description*, in the order of
-    ``FormQuestionWidget._browsers``: what Edit → Find searches in a form that is not displayed."""
+    ``FormQuestionWidget._browsers``: what Edit → Find searches in a form that is not displayed.
+    *hints*: the level of the hints drawn (``None``: every one)."""
     return [chunk.text
             for row in layout_rows(parse_form_description(description, placeholder=placeholder))
             for chunk in row.items
-            if isinstance(chunk, TextChunk) and chunk.has_text(show_instructor)]
+            if isinstance(chunk, TextChunk) and chunk.has_text(show_instructor, hints)]
 
 
 def set_inline_width(edit: QLineEdit, chars: int):
@@ -44,7 +46,8 @@ def set_inline_width(edit: QLineEdit, chars: int):
     edit.setFixedWidth(metrics.horizontalAdvance('0' * chars) + frame)
 
 
-def inline_row_widget(row, new_browser, new_field, show_instructor: bool = False) -> QWidget:
+def inline_row_widget(row, new_browser, new_field, show_instructor: bool = False,
+                      hints: int | None = 0) -> QWidget:
     """The widget of an inline row (``SRE.form_spec.FormRow``): each text in a browser of the
     width of its text (*new_browser(text_chunk, fit_width=True)*), each field (*new_field(chunk)*)
     next to it, the room left at the end of the row.
@@ -59,7 +62,7 @@ def inline_row_widget(row, new_browser, new_field, show_instructor: bool = False
     layout.setSpacing(INLINE_SPACING)
     for chunk in row.items:
         if isinstance(chunk, TextChunk):
-            if chunk.has_text(show_instructor):
+            if chunk.has_text(show_instructor, hints):
                 layout.addWidget(new_browser(chunk, fit_width=True), 0, Qt.AlignmentFlag.AlignBottom)
         else:
             layout.addWidget(new_field(chunk), 0, Qt.AlignmentFlag.AlignBottom)
@@ -75,6 +78,7 @@ class _AutoBrowser(QTextBrowser):
         super().__init__(parent)
         self._markdown_text = ""
         self._show_instructor = False
+        self._hints = 0             # the level of the hints drawn (None: every one)
         self._fit_width = fit_width
         self._natural_width = 0
         self._find_spans: list = []             # Edit → Find: the matches drawn in this text
@@ -91,7 +95,8 @@ class _AutoBrowser(QTextBrowser):
         theme.notifier.changed.connect(self._render)
 
     def _render(self):
-        self.setHtml(theme.content_html(self._markdown_text, show_instructor=self._show_instructor))
+        self.setHtml(theme.content_html(self._markdown_text, show_instructor=self._show_instructor,
+                                        hints=self._hints))
         if self._find_spans:
             find.highlight(self, self._find_spans, self._find_current)     # gone with the document of before
         self._measure()
@@ -123,9 +128,10 @@ class _AutoBrowser(QTextBrowser):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if wrap
                                           else Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
-    def set_markdown(self, text: str, font_size: int, show_instructor: bool = False):
+    def set_markdown(self, text: str, font_size: int, show_instructor: bool = False, hints: int | None = 0):
         self._markdown_text = text
         self._show_instructor = show_instructor
+        self._hints = hints
         font = self.document().defaultFont()
         font.setPointSize(font_size)
         self.document().setDefaultFont(font)
@@ -157,9 +163,10 @@ class FormQuestionWidget(QWidget):
 
     def __init__(self, description: str, fields: list, current_answers: dict,
                  font_size: int, word_wrap: bool = True, show_instructor: bool = False, parent=None,
-                 placeholder: str | None = None):
+                 placeholder: str | None = None, hints: int | None = 0):
         """*placeholder*: the label of the first option of every dropdown, of value ``''``
-        (``form_spec.placeholder_label()``; what the questions view passes), none without it."""
+        (``form_spec.placeholder_label()``; what the questions view passes), none without it.
+        *hints*: the level of the hints of the question drawn in its texts (``None``: every one)."""
         super().__init__(parent)
         self._font_size = font_size
         self._text_fields: dict[str, QLineEdit] = {}
@@ -189,7 +196,7 @@ class FormQuestionWidget(QWidget):
         def new_browser(text_chunk: TextChunk, fit_width: bool = False) -> _AutoBrowser:
             browser = _AutoBrowser(fit_width=fit_width)
             browser.setOpenExternalLinks(True)
-            browser.set_markdown(text_chunk.text, font_size, show_instructor)
+            browser.set_markdown(text_chunk.text, font_size, show_instructor, hints)
             browser.set_word_wrap(word_wrap)
             self._browsers.append(browser)
             return browser
@@ -201,17 +208,17 @@ class FormQuestionWidget(QWidget):
         for row in layout_rows(parse_form_description(description, placeholder=placeholder)):
             if row.inline:
                 layout.addWidget(inline_row_widget(
-                    row, new_browser, lambda chunk: self._new_field(chunk, font), show_instructor))
+                    row, new_browser, lambda chunk: self._new_field(chunk, font), show_instructor, hints))
                 continue
             text_chunk = row.items[0]
             if len(row.items) == 1:
                 # A text with no following field
-                if text_chunk.has_text(show_instructor):
+                if text_chunk.has_text(show_instructor, hints):
                     layout.addWidget(new_browser(text_chunk))
                 continue
             chunk = row.items[1]
             widget = self._new_field(chunk, font)
-            if chunk.kind == 'checkbox' and text_chunk.has_text(show_instructor):
+            if chunk.kind == 'checkbox' and text_chunk.has_text(show_instructor, hints):
                 # Checkbox: render inline with the preceding text in an HBox
                 box_row = QHBoxLayout()
                 box_row.setContentsMargins(0, 0, 0, 0)
@@ -220,7 +227,7 @@ class FormQuestionWidget(QWidget):
                 layout.addLayout(box_row)
             else:
                 # Non-checkbox: text above, widget below
-                if text_chunk.has_text(show_instructor):
+                if text_chunk.has_text(show_instructor, hints):
                     layout.addWidget(new_browser(text_chunk))
                 layout.addWidget(widget)
 
