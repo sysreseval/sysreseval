@@ -19,7 +19,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, hint, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from dhcp import (
     CLASSLESS_ROUTES_DECLARATION,
@@ -1667,6 +1667,35 @@ Sur `m0` (réseau `lan0`, serveur `srv0`) :
    `ifup eth0` ;
 6. laissez la capture tourner quelques minutes pour observer un **renouvellement** du bail.
 """)
+            # Hints (free): 1 the course, 2 the method and the pitfalls, 3 the key lines; the
+            # texts after a group of fields say where to read them, never the value.
+            + hint(tr("""
+**Indice 1.** Le déroulement de l'échange et le rôle de chaque message sont décrits dans les
+sections @@ref:dora@@ et @@ref:lease@@ de l'onglet Informations ; `dhclient`, ses fichiers de baux
+et `/etc/network/interfaces` dans la section @@ref:client@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ping srv1` ne fonctionne que si `m0` a reçu un serveur DNS **et** le nom de domaine : `srv1`
+  est un nom court, complété par le domaine inscrit dans `/etc/resolv.conf`.
+- Avant `ifup eth0`, arrêtez le client lancé à la main (`dhclient -r eth0`) : sinon deux
+  `dhclient` gèrent la même interface, chacun avec son propre fichier de baux.
+- Un renouvellement a lieu à T1, la moitié de la durée du bail que vous avez relevée : laissez la
+  capture tourner au moins ce temps après l'obtention du bail.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m0`, rendez d'abord le bail obtenu à la main (`dhclient -r -v eth0`), puis
+écrivez dans `/etc/network/interfaces` :
+
+```
+auto eth0
+iface eth0 inet dhcp
+```
+
+et lancez `ifup eth0` : dans `ip a`, l'adresse de `eth0` est alors marquée `dynamic`, et le bail
+est inscrit dans `/var/lib/dhcp/dhclient.eth0.leases`.
+"""), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `m0` :
@@ -1708,6 +1737,11 @@ et `ifup eth0`.
 - routeur par défaut : @@{router:[0-9.]+}@@ ; serveur DNS : @@{dns:[0-9.]+}@@
 - nom de domaine : @@{domain:[a-zA-Z0-9.-]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Ces valeurs sont dans le dernier bloc `lease { … }` de
+`/var/lib/dhcp/dhclient.leases` sur `m0`, une option par ligne (section @@ref:client@@) ; le nom
+de chaque option est dans la table de la section @@ref:format@@.
+"""))
             + instructor(
                 tr("""
 **Réponses.**
@@ -1734,6 +1768,12 @@ et `ifup eth0`.
   @@{renew_msg:>DHCPDISCOVER|DHCPINFORM|DHCPREQUEST}@@ qui est
   @@{renew_dst:>diffusé sur le réseau|adressé en unicast au serveur}@@
 """)
+            + hint(tr("""
+**Indice 1.** Avec `tcpdump -n -e -v`, chaque message commence par une ligne
+`MAC source > MAC destination`, suivie d'une ligne `IP.port source > IP.port destination` ; son
+type est donné par l'option `DHCP-Message`. Pour le renouvellement, comparez l'adresse de
+destination de son `DHCPREQUEST` à celle du `DHCPREQUEST` qui a suivi la première offre.
+"""))
             + instructor(
                 tr("""
 **Réponses.**
@@ -1868,6 +1908,45 @@ Sur `srv1`, suivez l'échange dans le journal et retrouvez le bail de `m1` dans
                 default_lease=d.default_lease,
                 max_lease=d.max_lease,
             )
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:server@@ : les interfaces d'écoute se déclarent dans
+`/etc/default/isc-dhcp-server`, le reste dans `/etc/dhcp/dhcpd.conf`, dont la section donne la
+structure et un exemple complet, à adapter aux adresses de `lan1`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `dhcpd -t -cf /etc/dhcp/dhcpd.conf` vérifie le fichier sans lancer le serveur et donne le numéro
+  de la ligne où il trouve une erreur (pour un `;` oublié, la ligne qui suit) ; après chaque
+  `systemctl restart isc-dhcp-server`, lisez la fin du journal (`journalctl -u isc-dhcp-server -n 20`).
+- `dhcpd` ne démarre pas sans bloc `subnet` pour le réseau de `eth0`
+  (`No subnet declaration for eth0` dans le journal) : vérifiez l'adresse du réseau et son masque.
+- Si `INTERFACESv4` a été laissé vide, un `dhcpd` tourne sur toutes les interfaces malgré l'échec
+  du service, et `systemctl restart` ne le remplace pas : `ps -C dhcpd -o args` doit se terminer
+  par `eth0`, sinon `pkill dhcpd` puis relancez le service.
+- Les paramètres valables pour tous les réseaux (`authoritative`, durées de bail, serveur DNS,
+  domaine) s'écrivent une seule fois, hors de tout bloc.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv1`, dans `/etc/default/isc-dhcp-server` : `INTERFACESv4="eth0"`. Dans
+`/etc/dhcp/dhcpd.conf`, le bloc du réseau `lan1` :
+
+```
+subnet {net} netmask {mask} {{
+    range {a_min} {a_max};
+    option routers {router};
+}}
+```
+
+et, hors du bloc, `authoritative;`, `default-lease-time`, `max-lease-time`, `option domain-name`
+et `option domain-name-servers`, avec les valeurs de l'énoncé.
+""").format(
+                net=d.nets.lan1.network_address,
+                mask=d.nets.lan1.netmask,
+                a_min=d.ips.a_min.ip,
+                a_max=d.ips.a_max.ip,
+                router=d.ips.r1_lan1.ip,
+            ), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `srv1`, `/etc/default/isc-dhcp-server` :
@@ -1916,6 +1995,12 @@ Sur `m1` : `/etc/network/interfaces` comme sur `m0`, puis `ifup eth0`.
   redemandez un bail (`ifdown eth0` puis `ifup eth0`). Durée du bail obtenu, en secondes :
   @@{asked:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** `dhcpd.leases` est un journal : cherchez le **dernier** bloc `lease` de l'adresse
+de `m1` (`ip a` sur `m1`) ; son état est la ligne `binding state` (section @@ref:server@@). La
+durée obtenue se lit dans le dernier bloc de `/var/lib/dhcp/dhclient.eth0.leases` sur `m1`, le
+fichier de baux de `ifup` (`option dhcp-lease-time`).
+"""))
             + instructor(
                 tr("""
 **Réponses.** état `{state}` ; bail de `{asked}` s : le serveur ramène les 86400 s demandées à son
@@ -2055,6 +2140,32 @@ La machine `m2` doit toujours recevoir l'adresse **`{m2}`** (en dehors de la pla
 4. sur `srv1`, comparez les lignes du journal pour `m1` et pour `m2`, et cherchez `m2` dans
    `/var/lib/dhcp/dhcpd.leases`.
 """).format(m2=d.ips.m2.ip)
+            + hint(tr("""
+**Indice 1.** Une réservation est un bloc `host` de `dhcpd.conf`, qui reconnaît le client à
+l'adresse MAC de son interface : voir la section @@ref:server@@ (les adresses fixes).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le nom donné au bloc `host` est libre : c'est l'adresse MAC qui désigne la machine. L'adresse
+  fixe est en dehors de la plage dynamique, mais dans le réseau `lan1`.
+- Relancez le service sur `srv1` après la modification et vérifiez le journal.
+- Si `m2` avait déjà reçu une adresse de la plage dynamique, redemandez un bail : `ifdown eth0`
+  puis `ifup eth0`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `/etc/dhcp/dhcpd.conf` de `srv1`, hors du bloc `subnet` :
+
+```
+host m2 {{
+    hardware ethernet <adresse MAC de eth0 sur m2>;
+    fixed-address {m2};
+}}
+```
+
+puis `systemctl restart isc-dhcp-server`. Sur `m2`, la configuration persistante de `m0`, puis
+`ifup eth0`.
+""").format(m2=d.ips.m2.ip), level=3)
             + instructor(
                 tr("""
 **Solution.** L'adresse MAC de `m2` (`ip link show eth0` sur `m2`) est `{mac}`. À ajouter à
@@ -2083,6 +2194,12 @@ puis `systemctl restart isc-dhcp-server`. Sur `m2` : `/etc/network/interfaces` c
 - adresse MAC de `m2` : @@{mac:[0-9a-fA-F:]+}@@
 - le bail de `m2` est-il enregistré dans `dhcpd.leases` ? @@{in_leases:>non|oui}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'adresse MAC est sur la ligne `link/ether` de `ip link show eth0` sur `m2`. Pour
+la seconde question, cherchez l'adresse fixe de `m2` dans `/var/lib/dhcp/dhcpd.leases` sur `srv1`
+(`grep`) : chaque bloc `lease` commence par l'adresse qu'il accorde. Un bloc qui porte l'adresse MAC
+de `m2` vient, s'il y en a un, d'une adresse dynamique qu'elle a reçue avant la réservation.
+"""))
             + instructor(
                 tr("""
 **Réponses.** adresse MAC `{mac}` ; `{in_leases}` : `dhcpd` n'inscrit rien dans `dhcpd.leases` pour une
@@ -2155,6 +2272,43 @@ Un serveur DHCP peut distribuer d'autres routes que la route par défaut, par l'
    relancez le service, redemandez un bail sur `m1` et regardez `ip route`. **Rétablissez
    ensuite la configuration du point 1** et redemandez un bail sur `m1`.
 """).format(r2=d.ips.r2_lan1.ip, lan3=d.nets.lan3, r1=d.ips.r1_lan1.ip)
+            + hint(tr("""
+**Indice 1.** La section @@ref:routes@@ explique l'option 121 : son codage, sa déclaration dans
+`dhcpd.conf` et les trois règles à respecter ; elle se termine par ce que le client fait des routes
+reçues.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sans la ligne qui déclare l'option, une fois et hors de tout bloc, `dhcpd` ne démarre pas : le
+  journal parle d'une option inconnue.
+- La valeur de l'option se donne dans le bloc `subnet` de `lan1` seulement : les routeurs qu'elle
+  cite ne sont pas sur les autres réseaux.
+- L'option contient **deux** routes : celle de `lan3` et la route par défaut.
+- `dhclient` n'installe les routes qu'à l'obtention d'un bail : après chaque changement sur le
+  serveur, `ifdown eth0` puis `ifup eth0` sur `m1` et sur `m2`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `/etc/dhcp/dhcpd.conf` de `srv1`, la déclaration, hors de tout bloc :
+
+```
+{declaration}
+```
+
+puis, dans le bloc `subnet {net} netmask {mask}`, une ligne
+`option rfc3442-classless-static-routes …;` qui donne les deux routes à la suite, séparées par des
+virgules : la route vers `{lan3}` par `{r2}`, qui commence par `{prefix}` (la longueur du préfixe),
+puis la route par défaut par `{r1}`, qui commence par `0`. Le codage de chaque route est dans la
+table de la section @@ref:routes@@.
+""").format(
+                declaration=CLASSLESS_ROUTES_DECLARATION,
+                net=d.nets.lan1.network_address,
+                mask=d.nets.lan1.netmask,
+                lan3=d.nets.lan3,
+                r2=d.ips.r2_lan1.ip,
+                prefix=d.nets.lan3.prefixlen,
+                r1=d.ips.r1_lan1.ip,
+            ), level=3)
             + instructor(
                 tr("""
 **Solution.** Dans `/etc/dhcp/dhcpd.conf` sur `srv1`, déclarer l'option une fois, hors de tout bloc,
@@ -2204,6 +2358,11 @@ default via {r1} dev eth0
 - à l'essai du point 4, `m1` :
   @@{no_default:>garde sa route par défaut|n'a plus de route par défaut}@@
 """)
+            + hint(tr("""
+**Indice 1.** Sur `m1`, `grep classless /var/lib/dhcp/dhclient.eth0.leases` : la dernière ligne
+est celle du bail en cours. Pour l'essai, regardez la ligne `default` de `ip route` sur `m1` une
+fois le nouveau bail obtenu.
+"""))
             + instructor(
                 tr("""
 **Réponses.** option `{option}` (les deux routes, dans n'importe quel ordre) ; à l'essai, `m1`
@@ -2302,6 +2461,38 @@ Observations, avec une capture sur `m1` :
    `m1` puis sur `m2` : qui répond ? quelles adresses obtiennent-elles ?
 3. **relancez `dhcpd` sur `srv1`**.
 """).format(b_min=d.ips.b_min.ip, b_max=d.ips.b_max.ip)
+            + hint(tr("""
+**Indice 1.** La section @@ref:servers@@ décrit les deux façons de faire tourner deux serveurs sur
+un même réseau ; il s'agit ici de **plages disjointes** : deux serveurs indépendants, avec les
+mêmes options et les mêmes réservations, sans aucune adresse dynamique en commun.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Partez des fichiers de `srv1` : seule la ligne `range` change.
+- `srv2` a besoin, lui aussi, de `/etc/default/isc-dhcp-server`, de la déclaration de l'option 121
+  et du bloc `host` de `m2`.
+- Relancez le service sur `srv2` et vérifiez que `ps -C dhcpd -o args` se termine par `eth0`.
+- Comptez les offres avant de mettre en place le relais de la partie 6, qui en ajoute.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Le répertoire `/shared` est commun aux machines du TP. Sur `srv1` :
+
+```
+cp /etc/default/isc-dhcp-server /etc/dhcp/dhcpd.conf /shared/
+```
+
+puis sur `srv2` :
+
+```
+cp /shared/isc-dhcp-server /etc/default/
+cp /shared/dhcpd.conf /etc/dhcp/
+```
+
+Dans `/etc/dhcp/dhcpd.conf` de `srv2`, remplacez la ligne `range` du réseau `lan1` par
+`range {b_min} {b_max};` (si `srv1` sert déjà `lan2`, retirez aussi le bloc `subnet` de `lan2`),
+puis `systemctl restart isc-dhcp-server`.
+""").format(b_min=d.ips.b_min.ip, b_max=d.ips.b_max.ip), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `srv2`, `/etc/default/isc-dhcp-server` comme sur `srv1`, et `/etc/dhcp/dhcpd.conf`,
@@ -2338,6 +2529,12 @@ puis `systemctl restart isc-dhcp-server`.
 - si les deux plages dynamiques avaient des adresses communes :
   @@{overlap:>dhcpd refuserait de démarrer|deux machines pourraient recevoir la même adresse|les serveurs se synchroniseraient}@@
 """)
+            + hint(tr("""
+**Indice 1.** Dans la capture sur `m1`, chaque `DHCPOFFER` porte l'option `Server-ID` du serveur
+qui l'envoie. Pour les deux autres questions, la section @@ref:dora@@ (transport et adresses) dit
+comment un serveur apprend que son offre n'est pas retenue, et la section @@ref:servers@@ pourquoi
+deux plages indépendantes ne doivent avoir aucune adresse commune.
+"""))
             + instructor(
                 tr("""
 **Réponses.** `{offers}` offres, une par serveur ; `{refusal}` ; `{overlap}`.
@@ -2457,6 +2654,52 @@ concentrateur il voit passer les messages destinés à `srv1`, mais il ne conna�
                 m4=d.ips.m4.ip,
                 srv1=d.ips.srv1.ip,
             )
+            + hint(tr("""
+**Indice 1.** La section @@ref:relay@@ décrit le relais : ce qu'il fait des diffusions des
+clients, ce dont le serveur a besoin pour servir un réseau distant, et le fichier
+`/etc/default/isc-dhcp-relay`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur `r1`, `eth0` est sur `lan0`, `eth1` sur `lan1` et `eth2` sur `lan2` (table de la première
+  question).
+- Le relais doit écouter sur l'interface des clients **et** sur celle par où arrivent les réponses
+  de `srv1`. Dans `SERVERS`, écrivez l'adresse IP de `srv1` donnée par l'énoncé plutôt que son nom :
+  c'est cette adresse que l'évaluation cherche dans la ligne de commande de `dhcrelay`.
+- `systemctl` annonce le relais actif même quand `dhcrelay` a refusé de démarrer : vérifiez avec
+  `ps -C dhcrelay -o pid,args`. Pour voir passer les messages, arrêtez le service et lancez le
+  relais au premier plan (`dhcrelay -d …`, Ctrl-C pour l'arrêter), puis relancez le service.
+- Sur `srv1`, le réseau `lan2` a besoin de son bloc `subnet`, avec son propre `option routers` ;
+  `srv1` joint déjà `lan2` par sa route par défaut.
+- Sur `m3`, arrêtez le `dhclient` de l'essai (`dhclient -r eth0`) avant `ifup eth0`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv1`, à ajouter à `/etc/dhcp/dhcpd.conf` :
+
+```
+subnet {net} netmask {mask} {{
+    range {c_min} {c_max};
+    option routers {router};
+}}
+
+host m4 {{
+    hardware ethernet <adresse MAC de eth0 sur m4>;
+    fixed-address {m4};
+}}
+```
+
+Sur `r1`, dans `/etc/default/isc-dhcp-relay` : `SERVERS="{srv1}"` et `INTERFACES="eth1 eth2"`.
+Relancez les deux services.
+""").format(
+                net=d.nets.lan2.network_address,
+                mask=d.nets.lan2.netmask,
+                c_min=d.ips.c_min.ip,
+                c_max=d.ips.c_max.ip,
+                router=d.ips.r1_lan2.ip,
+                m4=d.ips.m4.ip,
+                srv1=d.ips.srv1.ip,
+            ), level=3)
             + instructor(
                 tr("""
 **Solution.** À ajouter à `/etc/dhcp/dhcpd.conf` sur `srv1` :
@@ -2505,6 +2748,12 @@ puis `systemctl restart isc-dhcp-relay` et `ps -C dhcrelay -o pid,args`. Sur `m3
 - `srv1` choisit le réseau (`subnet`) dans lequel prendre l'adresse d'après :
   @@{choice:>l'adresse MAC du client|l'interface de réception|le champ giaddr|le nom du client}@@
 """)
+            + hint(tr("""
+**Indice 1.** Dans `tcpdump -v`, le champ `giaddr` s'affiche `Gateway-IP` ; l'adresse source d'un
+message est au début de sa ligne IP dans la capture sur `m3`. Le serveur inscrit dans le bail est
+l'option `dhcp-server-identifier` de `/var/lib/dhcp/dhclient.eth0.leases` sur `m3`. La dernière
+question est traitée dans la section @@ref:relay@@ (ce que fait le serveur).
+"""))
             + instructor(
                 tr("""
 **Réponses.**
@@ -2667,6 +2916,65 @@ et vérifiez que `m3` obtient toujours une adresse ; **relancez `srv1`**.
                 mclt=d.mclt,
                 router=d.ips.r1_lan2.ip,
             )
+            + hint(tr("""
+**Indice 1.** La section @@ref:servers@@ (failover) donne un exemple complet : la relation
+`failover peer`, déclarée sur les deux serveurs, et le `pool` qui s'y rattache dans le bloc
+`subnet` ; elle explique aussi le MCLT et les états de la relation.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le bloc `failover peer` n'est pas le même sur les deux serveurs : `primary;` sur `srv1`,
+  `secondary;` sur `srv2`, et `address` (ce serveur) et `peer address` (l'autre) sont échangées.
+- `mclt` et `split` ne s'écrivent que sur le primaire : sur le secondaire, `dhcpd` refuse `split`
+  (`secondary may not define load balance settings`).
+- Les deux serveurs déclarent le même `pool` : même nom de relation, même plage ; la réservation
+  de `m4` est elle aussi sur les deux.
+- Les blocs de `lan1` ne changent pas.
+- Après les deux redémarrages, attendez `Both servers normal` dans le journal
+  (`journalctl -u isc-dhcp-server -f`) ; l'état de la relation est aussi noté dans
+  `/var/lib/dhcp/dhcpd.leases` (`failover peer … state`).
+- Sur `r1`, `SERVERS` contient les deux adresses ; relancez le relais.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv1`, hors de tout bloc :
+
+```
+failover peer "{name}" {{
+    primary;
+    address {srv1};
+    port 647;
+    peer address {srv2};
+    peer port 647;
+    max-response-delay 30;
+    max-unacked-updates 10;
+    load balance max seconds 3;
+    mclt {mclt};
+    split 128;
+}}
+```
+
+Sur `srv2`, le même bloc avec `secondary;`, `address {srv2}` et `peer address {srv1}`, sans `mclt`
+ni `split`. Sur les deux serveurs, le bloc `subnet` de `lan2` (à ajouter sur `srv2`, avec le bloc
+`host` de `m4`) a, à la place de sa ligne `range` :
+
+```
+pool {{
+    failover peer "{name}";
+    deny dynamic bootp clients;
+    range {c_min} {c_max};
+}}
+```
+
+Sur `r1` : `SERVERS="{srv1} {srv2}"`.
+""").format(
+                name=FAILOVER_NAME,
+                srv1=d.ips.srv1.ip,
+                srv2=d.ips.srv2.ip,
+                mclt=d.mclt,
+                c_min=d.ips.c_min.ip,
+                c_max=d.ips.c_max.ip,
+            ), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/dhcp/dhcpd.conf` de `srv1` (primaire) :
@@ -2715,6 +3023,13 @@ puis `systemctl restart isc-dhcp-relay`.
 - nombre de serveurs **différents** qui répondent au `DHCPDISCOVER` de `m3` quand les deux
   sont en état `normal` : @@{responders:>0|1|2}@@
 """)
+            + hint(tr("""
+**Indice 1.** La durée d'un bail est l'option `Lease-Time` du `DHCPACK` dans la capture sur `m3`
+(ou `option dhcp-lease-time` dans `/var/lib/dhcp/dhclient.eth0.leases`) : comparez la première à
+celle d'un renouvellement et aux paramètres du bloc `failover peer`. Pour la seconde question,
+comptez les `Server-ID` différents des `DHCPOFFER` qui répondent au premier `DHCPDISCOVER` de
+`m3`.
+"""))
             + instructor(
                 tr("""
 **Réponses.** premier bail de `{first_lease}` s, le MCLT ; `{responders}` seul serveur répond à `m3`.
@@ -4852,6 +5167,11 @@ Configure `dhcpd` on `srv1` for the network `lan1` (`{lan1}`):
 - default router `{router}`, DNS server `{dns}`, domain name `{domain}`;
 - default lease time **{default_lease} s**, maximum lease time **{max_lease} s**;
 - `authoritative` server.
+
+Check the syntax (`dhcpd -t`), start the service and check the journal. Then on `m1`:
+persistent configuration, `ifup eth0`, and checks (`ip a`, `ip route`, `ping srv0`).
+On `srv1`, follow the exchange in the journal and find the lease of `m1` in
+`/var/lib/dhcp/dhcpd.leases`.
 """,
         """
 La machine `m2` doit toujours recevoir l'adresse **`{m2}`** (en dehors de la plage dynamique).
@@ -5145,6 +5465,544 @@ check that `m3` still obtains an address; **restart `srv1`**.
         'srv2 refuse (DHCPNAK) une adresse étrangère au réseau': 'srv2 refuses (DHCPNAK) an address foreign to the network',
         "valeur de l'option 121 dans le bail de m1": 'value of option 121 in the lease of m1',
         'état du bail de m1 dans dhcpd.leases': 'state of the lease of m1 in dhcpd.leases',
+        """
+**Indice 1.** Le déroulement de l'échange et le rôle de chaque message sont décrits dans les
+sections @@ref:dora@@ et @@ref:lease@@ de l'onglet Informations ; `dhclient`, ses fichiers de baux
+et `/etc/network/interfaces` dans la section @@ref:client@@.
+""": """
+**Hint 1.** The course of the exchange and the role of each message are described in sections
+@@ref:dora@@ and @@ref:lease@@ of the Informations tab; `dhclient`, its lease files and
+`/etc/network/interfaces` in section @@ref:client@@.
+""",
+        """
+**Indice 2.**
+
+- `ping srv1` ne fonctionne que si `m0` a reçu un serveur DNS **et** le nom de domaine : `srv1`
+  est un nom court, complété par le domaine inscrit dans `/etc/resolv.conf`.
+- Avant `ifup eth0`, arrêtez le client lancé à la main (`dhclient -r eth0`) : sinon deux
+  `dhclient` gèrent la même interface, chacun avec son propre fichier de baux.
+- Un renouvellement a lieu à T1, la moitié de la durée du bail que vous avez relevée : laissez la
+  capture tourner au moins ce temps après l'obtention du bail.
+""": """
+**Hint 2.**
+
+- `ping srv1` only works if `m0` has received a DNS server **and** the domain name: `srv1` is a
+  short name, completed with the domain written in `/etc/resolv.conf`.
+- Before `ifup eth0`, stop the client started by hand (`dhclient -r eth0`): otherwise two
+  `dhclient`s manage the same interface, each with its own lease file.
+- A renewal happens at T1, half the lease time you noted: let the capture run at least that long
+  after the lease was obtained.
+""",
+        """
+**Indice 3.** Sur `m0`, rendez d'abord le bail obtenu à la main (`dhclient -r -v eth0`), puis
+écrivez dans `/etc/network/interfaces` :
+
+```
+auto eth0
+iface eth0 inet dhcp
+```
+
+et lancez `ifup eth0` : dans `ip a`, l'adresse de `eth0` est alors marquée `dynamic`, et le bail
+est inscrit dans `/var/lib/dhcp/dhclient.eth0.leases`.
+""": """
+**Hint 3.** On `m0`, first give back the lease obtained by hand (`dhclient -r -v eth0`), then
+write in `/etc/network/interfaces`:
+
+```
+auto eth0
+iface eth0 inet dhcp
+```
+
+and run `ifup eth0`: in `ip a`, the address of `eth0` is then marked `dynamic`, and the lease is
+recorded in `/var/lib/dhcp/dhclient.eth0.leases`.
+""",
+        """
+**Indice 1.** Ces valeurs sont dans le dernier bloc `lease { … }` de
+`/var/lib/dhcp/dhclient.leases` sur `m0`, une option par ligne (section @@ref:client@@) ; le nom
+de chaque option est dans la table de la section @@ref:format@@.
+""": """
+**Hint 1.** These values are in the last `lease { … }` block of `/var/lib/dhcp/dhclient.leases`
+on `m0`, one option per line (section @@ref:client@@); the name of each option is in the table of
+section @@ref:format@@.
+""",
+        """
+**Indice 1.** Avec `tcpdump -n -e -v`, chaque message commence par une ligne
+`MAC source > MAC destination`, suivie d'une ligne `IP.port source > IP.port destination` ; son
+type est donné par l'option `DHCP-Message`. Pour le renouvellement, comparez l'adresse de
+destination de son `DHCPREQUEST` à celle du `DHCPREQUEST` qui a suivi la première offre.
+""": """
+**Hint 1.** With `tcpdump -n -e -v`, each message starts with a line
+`source MAC > destination MAC`, followed by a line `source IP.port > destination IP.port`; its
+type is given by the option `DHCP-Message`. For the renewal, compare the destination address of
+its `DHCPREQUEST` with that of the `DHCPREQUEST` that followed the first offer.
+""",
+        """
+**Indice 1.** Tout est dans la section @@ref:server@@ : les interfaces d'écoute se déclarent dans
+`/etc/default/isc-dhcp-server`, le reste dans `/etc/dhcp/dhcpd.conf`, dont la section donne la
+structure et un exemple complet, à adapter aux adresses de `lan1`.
+""": """
+**Hint 1.** Everything is in section @@ref:server@@: the listening interfaces are declared in
+`/etc/default/isc-dhcp-server`, the rest in `/etc/dhcp/dhcpd.conf`, whose structure and a
+complete example the section gives, to be adapted to the addresses of `lan1`.
+""",
+        """
+**Indice 2.**
+
+- `dhcpd -t -cf /etc/dhcp/dhcpd.conf` vérifie le fichier sans lancer le serveur et donne le numéro
+  de la ligne où il trouve une erreur (pour un `;` oublié, la ligne qui suit) ; après chaque
+  `systemctl restart isc-dhcp-server`, lisez la fin du journal (`journalctl -u isc-dhcp-server -n 20`).
+- `dhcpd` ne démarre pas sans bloc `subnet` pour le réseau de `eth0`
+  (`No subnet declaration for eth0` dans le journal) : vérifiez l'adresse du réseau et son masque.
+- Si `INTERFACESv4` a été laissé vide, un `dhcpd` tourne sur toutes les interfaces malgré l'échec
+  du service, et `systemctl restart` ne le remplace pas : `ps -C dhcpd -o args` doit se terminer
+  par `eth0`, sinon `pkill dhcpd` puis relancez le service.
+- Les paramètres valables pour tous les réseaux (`authoritative`, durées de bail, serveur DNS,
+  domaine) s'écrivent une seule fois, hors de tout bloc.
+""": """
+**Hint 2.**
+
+- `dhcpd -t -cf /etc/dhcp/dhcpd.conf` checks the file without starting the server and gives the
+  number of the line where it finds an error (for a forgotten `;`, the next line); after each
+  `systemctl restart isc-dhcp-server`, read the end of the journal (`journalctl -u isc-dhcp-server -n 20`).
+- `dhcpd` does not start without a `subnet` block for the network of `eth0`
+  (`No subnet declaration for eth0` in the journal): check the address of the network and its mask.
+- If `INTERFACESv4` was left empty, a `dhcpd` runs on every interface although the service failed,
+  and `systemctl restart` does not replace it: `ps -C dhcpd -o args` must end with `eth0`,
+  otherwise `pkill dhcpd` then restart the service.
+- The parameters valid for every network (`authoritative`, lease times, DNS server, domain) are
+  written once, outside any block.
+""",
+        """
+**Indice 3.** Sur `srv1`, dans `/etc/default/isc-dhcp-server` : `INTERFACESv4="eth0"`. Dans
+`/etc/dhcp/dhcpd.conf`, le bloc du réseau `lan1` :
+
+```
+subnet {net} netmask {mask} {{
+    range {a_min} {a_max};
+    option routers {router};
+}}
+```
+
+et, hors du bloc, `authoritative;`, `default-lease-time`, `max-lease-time`, `option domain-name`
+et `option domain-name-servers`, avec les valeurs de l'énoncé.
+""": """
+**Hint 3.** On `srv1`, in `/etc/default/isc-dhcp-server`: `INTERFACESv4="eth0"`. In
+`/etc/dhcp/dhcpd.conf`, the block of the network `lan1`:
+
+```
+subnet {net} netmask {mask} {{
+    range {a_min} {a_max};
+    option routers {router};
+}}
+```
+
+and, outside the block, `authoritative;`, `default-lease-time`, `max-lease-time`,
+`option domain-name` and `option domain-name-servers`, with the values of the task.
+""",
+        """
+**Indice 1.** `dhcpd.leases` est un journal : cherchez le **dernier** bloc `lease` de l'adresse
+de `m1` (`ip a` sur `m1`) ; son état est la ligne `binding state` (section @@ref:server@@). La
+durée obtenue se lit dans le dernier bloc de `/var/lib/dhcp/dhclient.eth0.leases` sur `m1`, le
+fichier de baux de `ifup` (`option dhcp-lease-time`).
+""": """
+**Hint 1.** `dhcpd.leases` is a journal: look for the **last** `lease` block of the address of
+`m1` (`ip a` on `m1`); its state is the line `binding state` (section @@ref:server@@). The lease
+time obtained is read in the last block of `/var/lib/dhcp/dhclient.eth0.leases` on `m1`, the
+lease file of `ifup` (`option dhcp-lease-time`).
+""",
+        """
+**Indice 1.** Une réservation est un bloc `host` de `dhcpd.conf`, qui reconnaît le client à
+l'adresse MAC de son interface : voir la section @@ref:server@@ (les adresses fixes).
+""": """
+**Hint 1.** A reservation is a `host` block of `dhcpd.conf`, which recognises the client by the
+MAC address of its interface: see section @@ref:server@@ (fixed addresses).
+""",
+        """
+**Indice 2.**
+
+- Le nom donné au bloc `host` est libre : c'est l'adresse MAC qui désigne la machine. L'adresse
+  fixe est en dehors de la plage dynamique, mais dans le réseau `lan1`.
+- Relancez le service sur `srv1` après la modification et vérifiez le journal.
+- Si `m2` avait déjà reçu une adresse de la plage dynamique, redemandez un bail : `ifdown eth0`
+  puis `ifup eth0`.
+""": """
+**Hint 2.**
+
+- The name given to the `host` block is free: the MAC address designates the machine. The fixed
+  address is outside the dynamic range, but in the network `lan1`.
+- Restart the service on `srv1` after the change and check the journal.
+- If `m2` had already received an address from the dynamic range, request a lease again:
+  `ifdown eth0` then `ifup eth0`.
+""",
+        """
+**Indice 3.** Dans `/etc/dhcp/dhcpd.conf` de `srv1`, hors du bloc `subnet` :
+
+```
+host m2 {{
+    hardware ethernet <adresse MAC de eth0 sur m2>;
+    fixed-address {m2};
+}}
+```
+
+puis `systemctl restart isc-dhcp-server`. Sur `m2`, la configuration persistante de `m0`, puis
+`ifup eth0`.
+""": """
+**Hint 3.** In `/etc/dhcp/dhcpd.conf` of `srv1`, outside the `subnet` block:
+
+```
+host m2 {{
+    hardware ethernet <MAC address of eth0 on m2>;
+    fixed-address {m2};
+}}
+```
+
+then `systemctl restart isc-dhcp-server`. On `m2`, the persistent configuration of `m0`, then
+`ifup eth0`.
+""",
+        """
+**Indice 1.** L'adresse MAC est sur la ligne `link/ether` de `ip link show eth0` sur `m2`. Pour
+la seconde question, cherchez l'adresse fixe de `m2` dans `/var/lib/dhcp/dhcpd.leases` sur `srv1`
+(`grep`) : chaque bloc `lease` commence par l'adresse qu'il accorde. Un bloc qui porte l'adresse MAC
+de `m2` vient, s'il y en a un, d'une adresse dynamique qu'elle a reçue avant la réservation.
+""": """
+**Hint 1.** The MAC address is on the line `link/ether` of `ip link show eth0` on `m2`. For the
+second question, look for the fixed address of `m2` in `/var/lib/dhcp/dhcpd.leases` on `srv1`
+(`grep`): each `lease` block starts with the address it grants. A block that carries the MAC
+address of `m2`, if any, comes from a dynamic address it received before the reservation.
+""",
+        """
+**Indice 1.** La section @@ref:routes@@ explique l'option 121 : son codage, sa déclaration dans
+`dhcpd.conf` et les trois règles à respecter ; elle se termine par ce que le client fait des routes
+reçues.
+""": """
+**Hint 1.** Section @@ref:routes@@ explains option 121: its encoding, its declaration in
+`dhcpd.conf` and the three rules to follow; it ends with what the client does with the routes it
+receives.
+""",
+        """
+**Indice 2.**
+
+- Sans la ligne qui déclare l'option, une fois et hors de tout bloc, `dhcpd` ne démarre pas : le
+  journal parle d'une option inconnue.
+- La valeur de l'option se donne dans le bloc `subnet` de `lan1` seulement : les routeurs qu'elle
+  cite ne sont pas sur les autres réseaux.
+- L'option contient **deux** routes : celle de `lan3` et la route par défaut.
+- `dhclient` n'installe les routes qu'à l'obtention d'un bail : après chaque changement sur le
+  serveur, `ifdown eth0` puis `ifup eth0` sur `m1` et sur `m2`.
+""": """
+**Hint 2.**
+
+- Without the line that declares the option, once and outside any block, `dhcpd` does not start:
+  the journal speaks of an unknown option.
+- The value of the option is given in the `subnet` block of `lan1` only: the routers it names are
+  not on the other networks.
+- The option holds **two** routes: the one to `lan3` and the default route.
+- `dhclient` installs the routes only when it obtains a lease: after each change on the server,
+  `ifdown eth0` then `ifup eth0` on `m1` and on `m2`.
+""",
+        """
+**Indice 3.** Dans `/etc/dhcp/dhcpd.conf` de `srv1`, la déclaration, hors de tout bloc :
+
+```
+{declaration}
+```
+
+puis, dans le bloc `subnet {net} netmask {mask}`, une ligne
+`option rfc3442-classless-static-routes …;` qui donne les deux routes à la suite, séparées par des
+virgules : la route vers `{lan3}` par `{r2}`, qui commence par `{prefix}` (la longueur du préfixe),
+puis la route par défaut par `{r1}`, qui commence par `0`. Le codage de chaque route est dans la
+table de la section @@ref:routes@@.
+""": """
+**Hint 3.** In `/etc/dhcp/dhcpd.conf` of `srv1`, the declaration, outside any block:
+
+```
+{declaration}
+```
+
+then, in the block `subnet {net} netmask {mask}`, a line
+`option rfc3442-classless-static-routes …;` that gives the two routes one after the other,
+separated by commas: the route to `{lan3}` via `{r2}`, which starts with `{prefix}` (the prefix
+length), then the default route via `{r1}`, which starts with `0`. The encoding of each route is
+in the table of section @@ref:routes@@.
+""",
+        """
+**Indice 1.** Sur `m1`, `grep classless /var/lib/dhcp/dhclient.eth0.leases` : la dernière ligne
+est celle du bail en cours. Pour l'essai, regardez la ligne `default` de `ip route` sur `m1` une
+fois le nouveau bail obtenu.
+""": """
+**Hint 1.** On `m1`, `grep classless /var/lib/dhcp/dhclient.eth0.leases`: the last line is the
+one of the current lease. For the experiment, look at the line `default` of `ip route` on `m1`
+once the new lease is obtained.
+""",
+        """
+**Indice 1.** La section @@ref:servers@@ décrit les deux façons de faire tourner deux serveurs sur
+un même réseau ; il s'agit ici de **plages disjointes** : deux serveurs indépendants, avec les
+mêmes options et les mêmes réservations, sans aucune adresse dynamique en commun.
+""": """
+**Hint 1.** Section @@ref:servers@@ describes the two ways of running two servers on the same
+network; here they are **disjoint ranges**: two independent servers, with the same options and
+the same reservations, without any dynamic address in common.
+""",
+        """
+**Indice 2.**
+
+- Partez des fichiers de `srv1` : seule la ligne `range` change.
+- `srv2` a besoin, lui aussi, de `/etc/default/isc-dhcp-server`, de la déclaration de l'option 121
+  et du bloc `host` de `m2`.
+- Relancez le service sur `srv2` et vérifiez que `ps -C dhcpd -o args` se termine par `eth0`.
+- Comptez les offres avant de mettre en place le relais de la partie 6, qui en ajoute.
+""": """
+**Hint 2.**
+
+- Start from the files of `srv1`: only the `range` line changes.
+- `srv2` too needs `/etc/default/isc-dhcp-server`, the declaration of option 121 and the `host`
+  block of `m2`.
+- Restart the service on `srv2` and check that `ps -C dhcpd -o args` ends with `eth0`.
+- Count the offers before setting up the relay of part 6, which adds some.
+""",
+        """
+**Indice 3.** Le répertoire `/shared` est commun aux machines du TP. Sur `srv1` :
+
+```
+cp /etc/default/isc-dhcp-server /etc/dhcp/dhcpd.conf /shared/
+```
+
+puis sur `srv2` :
+
+```
+cp /shared/isc-dhcp-server /etc/default/
+cp /shared/dhcpd.conf /etc/dhcp/
+```
+
+Dans `/etc/dhcp/dhcpd.conf` de `srv2`, remplacez la ligne `range` du réseau `lan1` par
+`range {b_min} {b_max};` (si `srv1` sert déjà `lan2`, retirez aussi le bloc `subnet` de `lan2`),
+puis `systemctl restart isc-dhcp-server`.
+""": """
+**Hint 3.** The directory `/shared` is common to the machines of the lab. On `srv1`:
+
+```
+cp /etc/default/isc-dhcp-server /etc/dhcp/dhcpd.conf /shared/
+```
+
+then on `srv2`:
+
+```
+cp /shared/isc-dhcp-server /etc/default/
+cp /shared/dhcpd.conf /etc/dhcp/
+```
+
+In `/etc/dhcp/dhcpd.conf` of `srv2`, replace the `range` line of the network `lan1` with
+`range {b_min} {b_max};` (if `srv1` already serves `lan2`, also remove the `subnet` block of
+`lan2`), then `systemctl restart isc-dhcp-server`.
+""",
+        """
+**Indice 1.** Dans la capture sur `m1`, chaque `DHCPOFFER` porte l'option `Server-ID` du serveur
+qui l'envoie. Pour les deux autres questions, la section @@ref:dora@@ (transport et adresses) dit
+comment un serveur apprend que son offre n'est pas retenue, et la section @@ref:servers@@ pourquoi
+deux plages indépendantes ne doivent avoir aucune adresse commune.
+""": """
+**Hint 1.** In the capture on `m1`, each `DHCPOFFER` carries the option `Server-ID` of the server
+that sends it. For the two other questions, section @@ref:dora@@ (transport and addresses) says
+how a server learns that its offer is not chosen, and section @@ref:servers@@ why two independent
+ranges must have no address in common.
+""",
+        """
+**Indice 1.** La section @@ref:relay@@ décrit le relais : ce qu'il fait des diffusions des
+clients, ce dont le serveur a besoin pour servir un réseau distant, et le fichier
+`/etc/default/isc-dhcp-relay`.
+""": """
+**Hint 1.** Section @@ref:relay@@ describes the relay: what it does with the broadcasts of the
+clients, what the server needs to serve a remote network, and the file
+`/etc/default/isc-dhcp-relay`.
+""",
+        """
+**Indice 2.**
+
+- Sur `r1`, `eth0` est sur `lan0`, `eth1` sur `lan1` et `eth2` sur `lan2` (table de la première
+  question).
+- Le relais doit écouter sur l'interface des clients **et** sur celle par où arrivent les réponses
+  de `srv1`. Dans `SERVERS`, écrivez l'adresse IP de `srv1` donnée par l'énoncé plutôt que son nom :
+  c'est cette adresse que l'évaluation cherche dans la ligne de commande de `dhcrelay`.
+- `systemctl` annonce le relais actif même quand `dhcrelay` a refusé de démarrer : vérifiez avec
+  `ps -C dhcrelay -o pid,args`. Pour voir passer les messages, arrêtez le service et lancez le
+  relais au premier plan (`dhcrelay -d …`, Ctrl-C pour l'arrêter), puis relancez le service.
+- Sur `srv1`, le réseau `lan2` a besoin de son bloc `subnet`, avec son propre `option routers` ;
+  `srv1` joint déjà `lan2` par sa route par défaut.
+- Sur `m3`, arrêtez le `dhclient` de l'essai (`dhclient -r eth0`) avant `ifup eth0`.
+""": """
+**Hint 2.**
+
+- On `r1`, `eth0` is on `lan0`, `eth1` on `lan1` and `eth2` on `lan2` (table of the first
+  question).
+- The relay must listen on the interface of the clients **and** on the one through which the
+  replies of `srv1` arrive. In `SERVERS`, write the IP address of `srv1` given by the task rather
+  than its name: that address is what the evaluation looks for on the command line of `dhcrelay`.
+- `systemctl` reports the relay as active even when `dhcrelay` refused to start: check with
+  `ps -C dhcrelay -o pid,args`. To watch the messages go by, stop the service and run the relay in
+  the foreground (`dhcrelay -d …`, Ctrl-C to stop it), then restart the service.
+- On `srv1`, the network `lan2` needs its `subnet` block, with its own `option routers`; `srv1`
+  already reaches `lan2` through its default route.
+- On `m3`, stop the `dhclient` of the first try (`dhclient -r eth0`) before `ifup eth0`.
+""",
+        """
+**Indice 3.** Sur `srv1`, à ajouter à `/etc/dhcp/dhcpd.conf` :
+
+```
+subnet {net} netmask {mask} {{
+    range {c_min} {c_max};
+    option routers {router};
+}}
+
+host m4 {{
+    hardware ethernet <adresse MAC de eth0 sur m4>;
+    fixed-address {m4};
+}}
+```
+
+Sur `r1`, dans `/etc/default/isc-dhcp-relay` : `SERVERS="{srv1}"` et `INTERFACES="eth1 eth2"`.
+Relancez les deux services.
+""": """
+**Hint 3.** On `srv1`, to be added to `/etc/dhcp/dhcpd.conf`:
+
+```
+subnet {net} netmask {mask} {{
+    range {c_min} {c_max};
+    option routers {router};
+}}
+
+host m4 {{
+    hardware ethernet <MAC address of eth0 on m4>;
+    fixed-address {m4};
+}}
+```
+
+On `r1`, in `/etc/default/isc-dhcp-relay`: `SERVERS="{srv1}"` and `INTERFACES="eth1 eth2"`.
+Restart both services.
+""",
+        """
+**Indice 1.** Dans `tcpdump -v`, le champ `giaddr` s'affiche `Gateway-IP` ; l'adresse source d'un
+message est au début de sa ligne IP dans la capture sur `m3`. Le serveur inscrit dans le bail est
+l'option `dhcp-server-identifier` de `/var/lib/dhcp/dhclient.eth0.leases` sur `m3`. La dernière
+question est traitée dans la section @@ref:relay@@ (ce que fait le serveur).
+""": """
+**Hint 1.** In `tcpdump -v`, the field `giaddr` is shown as `Gateway-IP`; the source address of a
+message is at the start of its IP line in the capture on `m3`. The server recorded in the lease
+is the option `dhcp-server-identifier` of `/var/lib/dhcp/dhclient.eth0.leases` on `m3`. The last
+question is answered in section @@ref:relay@@ (what the server does).
+""",
+        """
+**Indice 1.** La section @@ref:servers@@ (failover) donne un exemple complet : la relation
+`failover peer`, déclarée sur les deux serveurs, et le `pool` qui s'y rattache dans le bloc
+`subnet` ; elle explique aussi le MCLT et les états de la relation.
+""": """
+**Hint 1.** Section @@ref:servers@@ (failover) gives a complete example: the `failover peer`
+relationship, declared on both servers, and the `pool` attached to it in the `subnet` block; it
+also explains the MCLT and the states of the relationship.
+""",
+        """
+**Indice 2.**
+
+- Le bloc `failover peer` n'est pas le même sur les deux serveurs : `primary;` sur `srv1`,
+  `secondary;` sur `srv2`, et `address` (ce serveur) et `peer address` (l'autre) sont échangées.
+- `mclt` et `split` ne s'écrivent que sur le primaire : sur le secondaire, `dhcpd` refuse `split`
+  (`secondary may not define load balance settings`).
+- Les deux serveurs déclarent le même `pool` : même nom de relation, même plage ; la réservation
+  de `m4` est elle aussi sur les deux.
+- Les blocs de `lan1` ne changent pas.
+- Après les deux redémarrages, attendez `Both servers normal` dans le journal
+  (`journalctl -u isc-dhcp-server -f`) ; l'état de la relation est aussi noté dans
+  `/var/lib/dhcp/dhcpd.leases` (`failover peer … state`).
+- Sur `r1`, `SERVERS` contient les deux adresses ; relancez le relais.
+""": """
+**Hint 2.**
+
+- The `failover peer` block is not the same on both servers: `primary;` on `srv1`, `secondary;`
+  on `srv2`, and `address` (this server) and `peer address` (the other one) are swapped.
+- `mclt` and `split` are written on the primary only: on the secondary, `dhcpd` refuses `split`
+  (`secondary may not define load balance settings`).
+- Both servers declare the same `pool`: same relationship name, same range; the reservation of
+  `m4` is on both too.
+- The blocks of `lan1` do not change.
+- After both restarts, wait for `Both servers normal` in the journal
+  (`journalctl -u isc-dhcp-server -f`); the state of the relationship is also recorded in
+  `/var/lib/dhcp/dhcpd.leases` (`failover peer … state`).
+- On `r1`, `SERVERS` holds both addresses; restart the relay.
+""",
+        """
+**Indice 3.** Sur `srv1`, hors de tout bloc :
+
+```
+failover peer "{name}" {{
+    primary;
+    address {srv1};
+    port 647;
+    peer address {srv2};
+    peer port 647;
+    max-response-delay 30;
+    max-unacked-updates 10;
+    load balance max seconds 3;
+    mclt {mclt};
+    split 128;
+}}
+```
+
+Sur `srv2`, le même bloc avec `secondary;`, `address {srv2}` et `peer address {srv1}`, sans `mclt`
+ni `split`. Sur les deux serveurs, le bloc `subnet` de `lan2` (à ajouter sur `srv2`, avec le bloc
+`host` de `m4`) a, à la place de sa ligne `range` :
+
+```
+pool {{
+    failover peer "{name}";
+    deny dynamic bootp clients;
+    range {c_min} {c_max};
+}}
+```
+
+Sur `r1` : `SERVERS="{srv1} {srv2}"`.
+""": """
+**Hint 3.** On `srv1`, outside any block:
+
+```
+failover peer "{name}" {{
+    primary;
+    address {srv1};
+    port 647;
+    peer address {srv2};
+    peer port 647;
+    max-response-delay 30;
+    max-unacked-updates 10;
+    load balance max seconds 3;
+    mclt {mclt};
+    split 128;
+}}
+```
+
+On `srv2`, the same block with `secondary;`, `address {srv2}` and `peer address {srv1}`, without
+`mclt` or `split`. On both servers, the `subnet` block of `lan2` (to be added on `srv2`, with the
+`host` block of `m4`) has, in place of its `range` line:
+
+```
+pool {{
+    failover peer "{name}";
+    deny dynamic bootp clients;
+    range {c_min} {c_max};
+}}
+```
+
+On `r1`: `SERVERS="{srv1} {srv2}"`.
+""",
+        """
+**Indice 1.** La durée d'un bail est l'option `Lease-Time` du `DHCPACK` dans la capture sur `m3`
+(ou `option dhcp-lease-time` dans `/var/lib/dhcp/dhclient.eth0.leases`) : comparez la première à
+celle d'un renouvellement et aux paramètres du bloc `failover peer`. Pour la seconde question,
+comptez les `Server-ID` différents des `DHCPOFFER` qui répondent au premier `DHCPDISCOVER` de
+`m3`.
+""": """
+**Hint 1.** The lease time is the option `Lease-Time` of the `DHCPACK` in the capture on `m3` (or
+`option dhcp-lease-time` in `/var/lib/dhcp/dhclient.eth0.leases`): compare the first one with that
+of a renewal and with the parameters of the `failover peer` block. For the second question, count
+the different `Server-ID`s of the `DHCPOFFER`s that answer the first `DHCPDISCOVER` of `m3`.
+""",
     },
     'de': {
         """
@@ -7504,5 +8362,549 @@ und prüfen Sie, dass `m3` weiterhin eine Adresse erhält; **starten Sie `srv1` 
         'srv2 refuse (DHCPNAK) une adresse étrangère au réseau': "srv2 lehnt eine netzfremde Adresse ab (DHCPNAK)",
         "valeur de l'option 121 dans le bail de m1": "Wert der Option 121 in der Lease von m1",
         'état du bail de m1 dans dhcpd.leases': "Zustand der Lease von m1 in dhcpd.leases",
+        """
+**Indice 1.** Le déroulement de l'échange et le rôle de chaque message sont décrits dans les
+sections @@ref:dora@@ et @@ref:lease@@ de l'onglet Informations ; `dhclient`, ses fichiers de baux
+et `/etc/network/interfaces` dans la section @@ref:client@@.
+""": """
+**Hinweis 1.** Der Ablauf des Austauschs und die Rolle jeder Nachricht sind in den Abschnitten
+@@ref:dora@@ und @@ref:lease@@ des Reiters Informationen beschrieben; `dhclient`, seine
+Lease-Dateien und `/etc/network/interfaces` im Abschnitt @@ref:client@@.
+""",
+        """
+**Indice 2.**
+
+- `ping srv1` ne fonctionne que si `m0` a reçu un serveur DNS **et** le nom de domaine : `srv1`
+  est un nom court, complété par le domaine inscrit dans `/etc/resolv.conf`.
+- Avant `ifup eth0`, arrêtez le client lancé à la main (`dhclient -r eth0`) : sinon deux
+  `dhclient` gèrent la même interface, chacun avec son propre fichier de baux.
+- Un renouvellement a lieu à T1, la moitié de la durée du bail que vous avez relevée : laissez la
+  capture tourner au moins ce temps après l'obtention du bail.
+""": """
+**Hinweis 2.**
+
+- `ping srv1` funktioniert nur, wenn `m0` einen DNS-Server **und** den Domainnamen erhalten hat:
+  `srv1` ist ein Kurzname, der um die in `/etc/resolv.conf` eingetragene Domain ergänzt wird.
+- Beenden Sie vor `ifup eth0` den von Hand gestarteten Client (`dhclient -r eth0`): Sonst verwalten
+  zwei `dhclient` dasselbe Interface, jeder mit seiner eigenen Lease-Datei.
+- Eine Erneuerung findet zu T1 statt, nach der Hälfte der Leasedauer, die Sie notiert haben: Lassen
+  Sie den Mitschnitt nach dem Erhalt der Lease mindestens so lange laufen.
+""",
+        """
+**Indice 3.** Sur `m0`, rendez d'abord le bail obtenu à la main (`dhclient -r -v eth0`), puis
+écrivez dans `/etc/network/interfaces` :
+
+```
+auto eth0
+iface eth0 inet dhcp
+```
+
+et lancez `ifup eth0` : dans `ip a`, l'adresse de `eth0` est alors marquée `dynamic`, et le bail
+est inscrit dans `/var/lib/dhcp/dhclient.eth0.leases`.
+""": """
+**Hinweis 3.** Geben Sie auf `m0` zuerst die von Hand erhaltene Lease zurück
+(`dhclient -r -v eth0`) und schreiben Sie dann in `/etc/network/interfaces`:
+
+```
+auto eth0
+iface eth0 inet dhcp
+```
+
+und starten Sie `ifup eth0`: In `ip a` ist die Adresse von `eth0` dann als `dynamic` markiert, und
+die Lease steht in `/var/lib/dhcp/dhclient.eth0.leases`.
+""",
+        """
+**Indice 1.** Ces valeurs sont dans le dernier bloc `lease { … }` de
+`/var/lib/dhcp/dhclient.leases` sur `m0`, une option par ligne (section @@ref:client@@) ; le nom
+de chaque option est dans la table de la section @@ref:format@@.
+""": """
+**Hinweis 1.** Diese Werte stehen im letzten Block `lease { … }` von
+`/var/lib/dhcp/dhclient.leases` auf `m0`, eine Option pro Zeile (Abschnitt @@ref:client@@); der
+Name jeder Option steht in der Tabelle des Abschnitts @@ref:format@@.
+""",
+        """
+**Indice 1.** Avec `tcpdump -n -e -v`, chaque message commence par une ligne
+`MAC source > MAC destination`, suivie d'une ligne `IP.port source > IP.port destination` ; son
+type est donné par l'option `DHCP-Message`. Pour le renouvellement, comparez l'adresse de
+destination de son `DHCPREQUEST` à celle du `DHCPREQUEST` qui a suivi la première offre.
+""": """
+**Hinweis 1.** Mit `tcpdump -n -e -v` beginnt jede Nachricht mit einer Zeile
+`Quell-MAC > Ziel-MAC`, gefolgt von einer Zeile `Quell-IP.Port > Ziel-IP.Port`; ihren Typ gibt die
+Option `DHCP-Message` an. Vergleichen Sie für die Erneuerung die Zieladresse ihres `DHCPREQUEST`
+mit der des `DHCPREQUEST`, der auf das erste Angebot folgte.
+""",
+        """
+**Indice 1.** Tout est dans la section @@ref:server@@ : les interfaces d'écoute se déclarent dans
+`/etc/default/isc-dhcp-server`, le reste dans `/etc/dhcp/dhcpd.conf`, dont la section donne la
+structure et un exemple complet, à adapter aux adresses de `lan1`.
+""": """
+**Hinweis 1.** Alles steht im Abschnitt @@ref:server@@: Die Interfaces, auf denen gelauscht wird,
+werden in `/etc/default/isc-dhcp-server` deklariert, der Rest in `/etc/dhcp/dhcpd.conf`, dessen
+Aufbau und ein vollständiges Beispiel der Abschnitt zeigt, an die Adressen von `lan1` anzupassen.
+""",
+        """
+**Indice 2.**
+
+- `dhcpd -t -cf /etc/dhcp/dhcpd.conf` vérifie le fichier sans lancer le serveur et donne le numéro
+  de la ligne où il trouve une erreur (pour un `;` oublié, la ligne qui suit) ; après chaque
+  `systemctl restart isc-dhcp-server`, lisez la fin du journal (`journalctl -u isc-dhcp-server -n 20`).
+- `dhcpd` ne démarre pas sans bloc `subnet` pour le réseau de `eth0`
+  (`No subnet declaration for eth0` dans le journal) : vérifiez l'adresse du réseau et son masque.
+- Si `INTERFACESv4` a été laissé vide, un `dhcpd` tourne sur toutes les interfaces malgré l'échec
+  du service, et `systemctl restart` ne le remplace pas : `ps -C dhcpd -o args` doit se terminer
+  par `eth0`, sinon `pkill dhcpd` puis relancez le service.
+- Les paramètres valables pour tous les réseaux (`authoritative`, durées de bail, serveur DNS,
+  domaine) s'écrivent une seule fois, hors de tout bloc.
+""": """
+**Hinweis 2.**
+
+- `dhcpd -t -cf /etc/dhcp/dhcpd.conf` prüft die Datei, ohne den Server zu starten, und nennt die
+  Nummer der Zeile, in der er einen Fehler findet (bei einem vergessenen `;` die folgende Zeile); lesen
+  Sie nach jedem `systemctl restart isc-dhcp-server` das Ende des Journals
+  (`journalctl -u isc-dhcp-server -n 20`).
+- `dhcpd` startet nicht ohne `subnet`-Block für das Netz von `eth0`
+  (`No subnet declaration for eth0` im Journal): Prüfen Sie die Netzadresse und ihre Maske.
+- Wurde `INTERFACESv4` leer gelassen, läuft trotz des fehlgeschlagenen Dienstes ein `dhcpd` auf
+  allen Interfaces, und `systemctl restart` ersetzt ihn nicht: `ps -C dhcpd -o args` muss mit
+  `eth0` enden, sonst `pkill dhcpd` und den Dienst neu starten.
+- Die Parameter, die für alle Netze gelten (`authoritative`, Leasedauern, DNS-Server, Domain),
+  werden einmal außerhalb jedes Blocks geschrieben.
+""",
+        """
+**Indice 3.** Sur `srv1`, dans `/etc/default/isc-dhcp-server` : `INTERFACESv4="eth0"`. Dans
+`/etc/dhcp/dhcpd.conf`, le bloc du réseau `lan1` :
+
+```
+subnet {net} netmask {mask} {{
+    range {a_min} {a_max};
+    option routers {router};
+}}
+```
+
+et, hors du bloc, `authoritative;`, `default-lease-time`, `max-lease-time`, `option domain-name`
+et `option domain-name-servers`, avec les valeurs de l'énoncé.
+""": """
+**Hinweis 3.** Auf `srv1` in `/etc/default/isc-dhcp-server`: `INTERFACESv4="eth0"`. In
+`/etc/dhcp/dhcpd.conf` der Block des Netzes `lan1`:
+
+```
+subnet {net} netmask {mask} {{
+    range {a_min} {a_max};
+    option routers {router};
+}}
+```
+
+und außerhalb des Blocks `authoritative;`, `default-lease-time`, `max-lease-time`,
+`option domain-name` und `option domain-name-servers` mit den Werten der Aufgabe.
+""",
+        """
+**Indice 1.** `dhcpd.leases` est un journal : cherchez le **dernier** bloc `lease` de l'adresse
+de `m1` (`ip a` sur `m1`) ; son état est la ligne `binding state` (section @@ref:server@@). La
+durée obtenue se lit dans le dernier bloc de `/var/lib/dhcp/dhclient.eth0.leases` sur `m1`, le
+fichier de baux de `ifup` (`option dhcp-lease-time`).
+""": """
+**Hinweis 1.** `dhcpd.leases` ist ein Journal: Suchen Sie den **letzten** `lease`-Block der Adresse
+von `m1` (`ip a` auf `m1`); sein Zustand ist die Zeile `binding state` (Abschnitt @@ref:server@@).
+Die erhaltene Leasedauer steht im letzten Block von `/var/lib/dhcp/dhclient.eth0.leases` auf
+`m1`, der Lease-Datei von `ifup` (`option dhcp-lease-time`).
+""",
+        """
+**Indice 1.** Une réservation est un bloc `host` de `dhcpd.conf`, qui reconnaît le client à
+l'adresse MAC de son interface : voir la section @@ref:server@@ (les adresses fixes).
+""": """
+**Hinweis 1.** Eine Reservierung ist ein `host`-Block in `dhcpd.conf`, der den Client an der
+MAC-Adresse seines Interfaces erkennt: siehe Abschnitt @@ref:server@@ (feste Adressen).
+""",
+        """
+**Indice 2.**
+
+- Le nom donné au bloc `host` est libre : c'est l'adresse MAC qui désigne la machine. L'adresse
+  fixe est en dehors de la plage dynamique, mais dans le réseau `lan1`.
+- Relancez le service sur `srv1` après la modification et vérifiez le journal.
+- Si `m2` avait déjà reçu une adresse de la plage dynamique, redemandez un bail : `ifdown eth0`
+  puis `ifup eth0`.
+""": """
+**Hinweis 2.**
+
+- Der Name des `host`-Blocks ist frei: Die MAC-Adresse bezeichnet die Maschine. Die feste Adresse
+  liegt außerhalb des dynamischen Bereichs, aber im Netz `lan1`.
+- Starten Sie den Dienst auf `srv1` nach der Änderung neu und prüfen Sie das Journal.
+- Hatte `m2` bereits eine Adresse aus dem dynamischen Bereich erhalten, fordern Sie erneut eine
+  Lease an: `ifdown eth0`, dann `ifup eth0`.
+""",
+        """
+**Indice 3.** Dans `/etc/dhcp/dhcpd.conf` de `srv1`, hors du bloc `subnet` :
+
+```
+host m2 {{
+    hardware ethernet <adresse MAC de eth0 sur m2>;
+    fixed-address {m2};
+}}
+```
+
+puis `systemctl restart isc-dhcp-server`. Sur `m2`, la configuration persistante de `m0`, puis
+`ifup eth0`.
+""": """
+**Hinweis 3.** In `/etc/dhcp/dhcpd.conf` von `srv1`, außerhalb des `subnet`-Blocks:
+
+```
+host m2 {{
+    hardware ethernet <MAC-Adresse von eth0 auf m2>;
+    fixed-address {m2};
+}}
+```
+
+dann `systemctl restart isc-dhcp-server`. Auf `m2` die dauerhafte Konfiguration von `m0`, dann
+`ifup eth0`.
+""",
+        """
+**Indice 1.** L'adresse MAC est sur la ligne `link/ether` de `ip link show eth0` sur `m2`. Pour
+la seconde question, cherchez l'adresse fixe de `m2` dans `/var/lib/dhcp/dhcpd.leases` sur `srv1`
+(`grep`) : chaque bloc `lease` commence par l'adresse qu'il accorde. Un bloc qui porte l'adresse MAC
+de `m2` vient, s'il y en a un, d'une adresse dynamique qu'elle a reçue avant la réservation.
+""": """
+**Hinweis 1.** Die MAC-Adresse steht in der Zeile `link/ether` von `ip link show eth0` auf `m2`.
+Suchen Sie für die zweite Frage die feste Adresse von `m2` in `/var/lib/dhcp/dhcpd.leases` auf
+`srv1` (`grep`): Jeder `lease`-Block beginnt mit der Adresse, die er vergibt. Ein Block mit der
+MAC-Adresse von `m2` stammt, falls es einen gibt, von einer dynamischen Adresse, die sie vor der
+Reservierung erhalten hat.
+""",
+        """
+**Indice 1.** La section @@ref:routes@@ explique l'option 121 : son codage, sa déclaration dans
+`dhcpd.conf` et les trois règles à respecter ; elle se termine par ce que le client fait des routes
+reçues.
+""": """
+**Hinweis 1.** Der Abschnitt @@ref:routes@@ erklärt die Option 121: ihre Codierung, ihre
+Deklaration in `dhcpd.conf` und die drei Regeln, die einzuhalten sind; am Ende steht, was der
+Client mit den empfangenen Routen macht.
+""",
+        """
+**Indice 2.**
+
+- Sans la ligne qui déclare l'option, une fois et hors de tout bloc, `dhcpd` ne démarre pas : le
+  journal parle d'une option inconnue.
+- La valeur de l'option se donne dans le bloc `subnet` de `lan1` seulement : les routeurs qu'elle
+  cite ne sont pas sur les autres réseaux.
+- L'option contient **deux** routes : celle de `lan3` et la route par défaut.
+- `dhclient` n'installe les routes qu'à l'obtention d'un bail : après chaque changement sur le
+  serveur, `ifdown eth0` puis `ifup eth0` sur `m1` et sur `m2`.
+""": """
+**Hinweis 2.**
+
+- Ohne die Zeile, die die Option deklariert, einmal und außerhalb jedes Blocks, startet `dhcpd`
+  nicht: Das Journal spricht von einer unbekannten Option.
+- Der Wert der Option wird nur im `subnet`-Block von `lan1` angegeben: Die Router, die sie nennt,
+  liegen nicht in den anderen Netzen.
+- Die Option enthält **zwei** Routen: die zu `lan3` und die Default-Route.
+- `dhclient` installiert die Routen nur beim Erhalt einer Lease: Nach jeder Änderung am Server
+  `ifdown eth0`, dann `ifup eth0` auf `m1` und auf `m2`.
+""",
+        """
+**Indice 3.** Dans `/etc/dhcp/dhcpd.conf` de `srv1`, la déclaration, hors de tout bloc :
+
+```
+{declaration}
+```
+
+puis, dans le bloc `subnet {net} netmask {mask}`, une ligne
+`option rfc3442-classless-static-routes …;` qui donne les deux routes à la suite, séparées par des
+virgules : la route vers `{lan3}` par `{r2}`, qui commence par `{prefix}` (la longueur du préfixe),
+puis la route par défaut par `{r1}`, qui commence par `0`. Le codage de chaque route est dans la
+table de la section @@ref:routes@@.
+""": """
+**Hinweis 3.** In `/etc/dhcp/dhcpd.conf` von `srv1` die Deklaration, außerhalb jedes Blocks:
+
+```
+{declaration}
+```
+
+dann im Block `subnet {net} netmask {mask}` eine Zeile
+`option rfc3442-classless-static-routes …;`, die die beiden Routen nacheinander angibt, durch
+Kommas getrennt: die Route zu `{lan3}` über `{r2}`, die mit `{prefix}` beginnt (der Präfixlänge),
+dann die Default-Route über `{r1}`, die mit `0` beginnt. Die Codierung jeder Route steht in der
+Tabelle des Abschnitts @@ref:routes@@.
+""",
+        """
+**Indice 1.** Sur `m1`, `grep classless /var/lib/dhcp/dhclient.eth0.leases` : la dernière ligne
+est celle du bail en cours. Pour l'essai, regardez la ligne `default` de `ip route` sur `m1` une
+fois le nouveau bail obtenu.
+""": """
+**Hinweis 1.** Auf `m1` `grep classless /var/lib/dhcp/dhclient.eth0.leases`: Die letzte Zeile
+ist die der aktuellen Lease. Sehen Sie sich für den Versuch die Zeile `default` von `ip route` auf
+`m1` an, sobald die neue Lease erhalten ist.
+""",
+        """
+**Indice 1.** La section @@ref:servers@@ décrit les deux façons de faire tourner deux serveurs sur
+un même réseau ; il s'agit ici de **plages disjointes** : deux serveurs indépendants, avec les
+mêmes options et les mêmes réservations, sans aucune adresse dynamique en commun.
+""": """
+**Hinweis 1.** Der Abschnitt @@ref:servers@@ beschreibt die zwei Arten, zwei Server im selben Netz
+zu betreiben; hier sind es **disjunkte Bereiche**: zwei unabhängige Server mit denselben Optionen
+und denselben Reservierungen, ohne gemeinsame dynamische Adresse.
+""",
+        """
+**Indice 2.**
+
+- Partez des fichiers de `srv1` : seule la ligne `range` change.
+- `srv2` a besoin, lui aussi, de `/etc/default/isc-dhcp-server`, de la déclaration de l'option 121
+  et du bloc `host` de `m2`.
+- Relancez le service sur `srv2` et vérifiez que `ps -C dhcpd -o args` se termine par `eth0`.
+- Comptez les offres avant de mettre en place le relais de la partie 6, qui en ajoute.
+""": """
+**Hinweis 2.**
+
+- Gehen Sie von den Dateien von `srv1` aus: Nur die Zeile `range` ändert sich.
+- Auch `srv2` braucht `/etc/default/isc-dhcp-server`, die Deklaration der Option 121 und den
+  `host`-Block von `m2`.
+- Starten Sie den Dienst auf `srv2` neu und prüfen Sie, dass `ps -C dhcpd -o args` mit `eth0`
+  endet.
+- Zählen Sie die Angebote, bevor Sie das Relay von Teil 6 einrichten, das weitere hinzufügt.
+""",
+        """
+**Indice 3.** Le répertoire `/shared` est commun aux machines du TP. Sur `srv1` :
+
+```
+cp /etc/default/isc-dhcp-server /etc/dhcp/dhcpd.conf /shared/
+```
+
+puis sur `srv2` :
+
+```
+cp /shared/isc-dhcp-server /etc/default/
+cp /shared/dhcpd.conf /etc/dhcp/
+```
+
+Dans `/etc/dhcp/dhcpd.conf` de `srv2`, remplacez la ligne `range` du réseau `lan1` par
+`range {b_min} {b_max};` (si `srv1` sert déjà `lan2`, retirez aussi le bloc `subnet` de `lan2`),
+puis `systemctl restart isc-dhcp-server`.
+""": """
+**Hinweis 3.** Das Verzeichnis `/shared` ist allen Maschinen des Labors gemeinsam. Auf `srv1`:
+
+```
+cp /etc/default/isc-dhcp-server /etc/dhcp/dhcpd.conf /shared/
+```
+
+dann auf `srv2`:
+
+```
+cp /shared/isc-dhcp-server /etc/default/
+cp /shared/dhcpd.conf /etc/dhcp/
+```
+
+Ersetzen Sie in `/etc/dhcp/dhcpd.conf` von `srv2` die Zeile `range` des Netzes `lan1` durch
+`range {b_min} {b_max};` (versorgt `srv1` bereits `lan2`, entfernen Sie auch den `subnet`-Block
+von `lan2`), dann `systemctl restart isc-dhcp-server`.
+""",
+        """
+**Indice 1.** Dans la capture sur `m1`, chaque `DHCPOFFER` porte l'option `Server-ID` du serveur
+qui l'envoie. Pour les deux autres questions, la section @@ref:dora@@ (transport et adresses) dit
+comment un serveur apprend que son offre n'est pas retenue, et la section @@ref:servers@@ pourquoi
+deux plages indépendantes ne doivent avoir aucune adresse commune.
+""": """
+**Hinweis 1.** Im Mitschnitt auf `m1` trägt jedes `DHCPOFFER` die Option `Server-ID` des Servers,
+der es sendet. Für die beiden anderen Fragen sagt der Abschnitt @@ref:dora@@ (Transport und
+Adressen), wie ein Server erfährt, dass sein Angebot nicht gewählt wurde, und der Abschnitt
+@@ref:servers@@, warum zwei unabhängige Bereiche keine gemeinsame Adresse haben dürfen.
+""",
+        """
+**Indice 1.** La section @@ref:relay@@ décrit le relais : ce qu'il fait des diffusions des
+clients, ce dont le serveur a besoin pour servir un réseau distant, et le fichier
+`/etc/default/isc-dhcp-relay`.
+""": """
+**Hinweis 1.** Der Abschnitt @@ref:relay@@ beschreibt das Relay: was es mit den Broadcasts der
+Clients macht, was der Server braucht, um ein entferntes Netz zu versorgen, und die Datei
+`/etc/default/isc-dhcp-relay`.
+""",
+        """
+**Indice 2.**
+
+- Sur `r1`, `eth0` est sur `lan0`, `eth1` sur `lan1` et `eth2` sur `lan2` (table de la première
+  question).
+- Le relais doit écouter sur l'interface des clients **et** sur celle par où arrivent les réponses
+  de `srv1`. Dans `SERVERS`, écrivez l'adresse IP de `srv1` donnée par l'énoncé plutôt que son nom :
+  c'est cette adresse que l'évaluation cherche dans la ligne de commande de `dhcrelay`.
+- `systemctl` annonce le relais actif même quand `dhcrelay` a refusé de démarrer : vérifiez avec
+  `ps -C dhcrelay -o pid,args`. Pour voir passer les messages, arrêtez le service et lancez le
+  relais au premier plan (`dhcrelay -d …`, Ctrl-C pour l'arrêter), puis relancez le service.
+- Sur `srv1`, le réseau `lan2` a besoin de son bloc `subnet`, avec son propre `option routers` ;
+  `srv1` joint déjà `lan2` par sa route par défaut.
+- Sur `m3`, arrêtez le `dhclient` de l'essai (`dhclient -r eth0`) avant `ifup eth0`.
+""": """
+**Hinweis 2.**
+
+- Auf `r1` liegt `eth0` in `lan0`, `eth1` in `lan1` und `eth2` in `lan2` (Tabelle der ersten
+  Frage).
+- Das Relay muss auf dem Interface der Clients **und** auf dem lauschen, über das die Antworten von
+  `srv1` ankommen. Schreiben Sie in `SERVERS` die IP-Adresse von `srv1` aus der Aufgabe statt seines
+  Namens: Diese Adresse sucht die Bewertung in der Befehlszeile von `dhcrelay`.
+- `systemctl` meldet das Relay als aktiv, auch wenn `dhcrelay` den Start verweigert hat: Prüfen Sie
+  mit `ps -C dhcrelay -o pid,args`. Um die Nachrichten zu sehen, beenden Sie den Dienst und starten
+  Sie das Relay im Vordergrund (`dhcrelay -d …`, Strg-C zum Beenden), dann den Dienst neu.
+- Auf `srv1` braucht das Netz `lan2` seinen `subnet`-Block mit einem eigenen `option routers`;
+  `srv1` erreicht `lan2` bereits über seine Default-Route.
+- Beenden Sie auf `m3` den `dhclient` des ersten Versuchs (`dhclient -r eth0`) vor `ifup eth0`.
+""",
+        """
+**Indice 3.** Sur `srv1`, à ajouter à `/etc/dhcp/dhcpd.conf` :
+
+```
+subnet {net} netmask {mask} {{
+    range {c_min} {c_max};
+    option routers {router};
+}}
+
+host m4 {{
+    hardware ethernet <adresse MAC de eth0 sur m4>;
+    fixed-address {m4};
+}}
+```
+
+Sur `r1`, dans `/etc/default/isc-dhcp-relay` : `SERVERS="{srv1}"` et `INTERFACES="eth1 eth2"`.
+Relancez les deux services.
+""": """
+**Hinweis 3.** Auf `srv1` in `/etc/dhcp/dhcpd.conf` hinzuzufügen:
+
+```
+subnet {net} netmask {mask} {{
+    range {c_min} {c_max};
+    option routers {router};
+}}
+
+host m4 {{
+    hardware ethernet <MAC-Adresse von eth0 auf m4>;
+    fixed-address {m4};
+}}
+```
+
+Auf `r1` in `/etc/default/isc-dhcp-relay`: `SERVERS="{srv1}"` und `INTERFACES="eth1 eth2"`.
+Starten Sie beide Dienste neu.
+""",
+        """
+**Indice 1.** Dans `tcpdump -v`, le champ `giaddr` s'affiche `Gateway-IP` ; l'adresse source d'un
+message est au début de sa ligne IP dans la capture sur `m3`. Le serveur inscrit dans le bail est
+l'option `dhcp-server-identifier` de `/var/lib/dhcp/dhclient.eth0.leases` sur `m3`. La dernière
+question est traitée dans la section @@ref:relay@@ (ce que fait le serveur).
+""": """
+**Hinweis 1.** In `tcpdump -v` wird das Feld `giaddr` als `Gateway-IP` angezeigt; die
+Quelladresse einer Nachricht steht am Anfang ihrer IP-Zeile im Mitschnitt auf `m3`. Der in der
+Lease eingetragene Server ist die Option `dhcp-server-identifier` von
+`/var/lib/dhcp/dhclient.eth0.leases` auf `m3`. Die letzte Frage behandelt der Abschnitt
+@@ref:relay@@ (was der Server macht).
+""",
+        """
+**Indice 1.** La section @@ref:servers@@ (failover) donne un exemple complet : la relation
+`failover peer`, déclarée sur les deux serveurs, et le `pool` qui s'y rattache dans le bloc
+`subnet` ; elle explique aussi le MCLT et les états de la relation.
+""": """
+**Hinweis 1.** Der Abschnitt @@ref:servers@@ (Failover) gibt ein vollständiges Beispiel: die
+Beziehung `failover peer`, auf beiden Servern deklariert, und der daran gebundene `pool` im
+`subnet`-Block; er erklärt auch die MCLT und die Zustände der Beziehung.
+""",
+        """
+**Indice 2.**
+
+- Le bloc `failover peer` n'est pas le même sur les deux serveurs : `primary;` sur `srv1`,
+  `secondary;` sur `srv2`, et `address` (ce serveur) et `peer address` (l'autre) sont échangées.
+- `mclt` et `split` ne s'écrivent que sur le primaire : sur le secondaire, `dhcpd` refuse `split`
+  (`secondary may not define load balance settings`).
+- Les deux serveurs déclarent le même `pool` : même nom de relation, même plage ; la réservation
+  de `m4` est elle aussi sur les deux.
+- Les blocs de `lan1` ne changent pas.
+- Après les deux redémarrages, attendez `Both servers normal` dans le journal
+  (`journalctl -u isc-dhcp-server -f`) ; l'état de la relation est aussi noté dans
+  `/var/lib/dhcp/dhcpd.leases` (`failover peer … state`).
+- Sur `r1`, `SERVERS` contient les deux adresses ; relancez le relais.
+""": """
+**Hinweis 2.**
+
+- Der Block `failover peer` ist auf den beiden Servern nicht gleich: `primary;` auf `srv1`,
+  `secondary;` auf `srv2`, und `address` (dieser Server) und `peer address` (der andere) sind
+  vertauscht.
+- `mclt` und `split` stehen nur auf dem primären Server: Auf dem sekundären lehnt `dhcpd` `split` ab
+  (`secondary may not define load balance settings`).
+- Beide Server deklarieren denselben `pool`: derselbe Name der Beziehung, derselbe Bereich; die
+  Reservierung von `m4` steht ebenfalls auf beiden.
+- Die Blöcke von `lan1` ändern sich nicht.
+- Warten Sie nach beiden Neustarts auf `Both servers normal` im Journal
+  (`journalctl -u isc-dhcp-server -f`); der Zustand der Beziehung steht auch in
+  `/var/lib/dhcp/dhcpd.leases` (`failover peer … state`).
+- Auf `r1` enthält `SERVERS` beide Adressen; starten Sie das Relay neu.
+""",
+        """
+**Indice 3.** Sur `srv1`, hors de tout bloc :
+
+```
+failover peer "{name}" {{
+    primary;
+    address {srv1};
+    port 647;
+    peer address {srv2};
+    peer port 647;
+    max-response-delay 30;
+    max-unacked-updates 10;
+    load balance max seconds 3;
+    mclt {mclt};
+    split 128;
+}}
+```
+
+Sur `srv2`, le même bloc avec `secondary;`, `address {srv2}` et `peer address {srv1}`, sans `mclt`
+ni `split`. Sur les deux serveurs, le bloc `subnet` de `lan2` (à ajouter sur `srv2`, avec le bloc
+`host` de `m4`) a, à la place de sa ligne `range` :
+
+```
+pool {{
+    failover peer "{name}";
+    deny dynamic bootp clients;
+    range {c_min} {c_max};
+}}
+```
+
+Sur `r1` : `SERVERS="{srv1} {srv2}"`.
+""": """
+**Hinweis 3.** Auf `srv1`, außerhalb jedes Blocks:
+
+```
+failover peer "{name}" {{
+    primary;
+    address {srv1};
+    port 647;
+    peer address {srv2};
+    peer port 647;
+    max-response-delay 30;
+    max-unacked-updates 10;
+    load balance max seconds 3;
+    mclt {mclt};
+    split 128;
+}}
+```
+
+Auf `srv2` derselbe Block mit `secondary;`, `address {srv2}` und `peer address {srv1}`, ohne
+`mclt` und `split`. Auf beiden Servern hat der `subnet`-Block von `lan2` (auf `srv2` hinzuzufügen,
+mit dem `host`-Block von `m4`) anstelle seiner Zeile `range`:
+
+```
+pool {{
+    failover peer "{name}";
+    deny dynamic bootp clients;
+    range {c_min} {c_max};
+}}
+```
+
+Auf `r1`: `SERVERS="{srv1} {srv2}"`.
+""",
+        """
+**Indice 1.** La durée d'un bail est l'option `Lease-Time` du `DHCPACK` dans la capture sur `m3`
+(ou `option dhcp-lease-time` dans `/var/lib/dhcp/dhclient.eth0.leases`) : comparez la première à
+celle d'un renouvellement et aux paramètres du bloc `failover peer`. Pour la seconde question,
+comptez les `Server-ID` différents des `DHCPOFFER` qui répondent au premier `DHCPDISCOVER` de
+`m3`.
+""": """
+**Hinweis 1.** Die Leasedauer ist die Option `Lease-Time` des `DHCPACK` im Mitschnitt auf `m3`
+(oder `option dhcp-lease-time` in `/var/lib/dhcp/dhclient.eth0.leases`): Vergleichen Sie die
+erste mit der einer Erneuerung und mit den Parametern des Blocks `failover peer`. Zählen Sie für
+die zweite Frage die verschiedenen `Server-ID` der `DHCPOFFER`, die auf das erste `DHCPDISCOVER`
+von `m3` antworten.
+""",
     },
 }

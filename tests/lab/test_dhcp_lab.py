@@ -5,16 +5,26 @@ records at its last step.
 
 No Docker: restore() is driven through iter_state_steps() like `sre restore` does, with synthetic
 records in the format of state_helpers.record_daemons_cmd().
+
+The hints of the questions (hint(), at the end of the file): three levels per part in the three
+languages, a student shown the levels taken only, never a value the forms ask for, no form field
+in a hint, the references to the course resolved.
 """
 import datetime
 import importlib.util
+import json
+import re
 import sys
 from pathlib import Path
 
 import pytest
 
 from SRE import params
+from SRE.form_spec import form_fields
+from SRE.informations import resolve_informations, resolve_text
+from SRE.instructor_text import HINT_CLASS, hint_levels, keep_fragments, markdown_to_html, strip_instructor
 from SRE.lib_sre import _CmdOp
+from SRE.utils import generate_default_data, lab_module_as_srelab, offline_net_scheme
 
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -175,3 +185,130 @@ def test_restore_without_records(lab, ns):
     for m in ('srv1', 'srv2', 'r1'):
         assert len(_cmds(applied[2][m])) == 2, m
     assert applied[4] == {m: [('cmd', _FORGET)] for m in lab.STUDENT_MACHINES}
+
+
+# ---------------------------------------------------------------------------------------------
+# The hints of the questions (hint(), free): three levels per part, in every language, and
+# never the value a form asks for.
+# ---------------------------------------------------------------------------------------------
+
+HINT_LABELS = {'fr': 'Indice', 'en': 'Hint', 'de': 'Hinweis'}
+PART_QUESTIONS = 7          # the parts 1 to 7, after the presentation of the lab (no hint)
+
+
+@pytest.fixture(scope='module')
+def graded(lab):
+    """The lab graded once offline, as sre check builds it: (grade, net_scheme)."""
+    with lab_module_as_srelab(lab):
+        net_scheme = offline_net_scheme(lab, generate_default_data(lab), 'dhcp')
+        grade = lab.Grade(net_scheme=net_scheme)
+        grade._default_language = lab.default_language
+        grade.reset_before_grade()
+        grade.grade()
+    return grade, net_scheme
+
+
+@pytest.fixture(scope='module')
+def questions(graded):
+    grade, _ = graded
+    return grade.get_questions_ordered()
+
+
+def _parts(questions):
+    assert len(questions) == PART_QUESTIONS + 1
+    return questions[1:]
+
+
+def _labels(text: str, lang: str, level: int) -> int:
+    return text.count(f"**{HINT_LABELS[lang]} {level}.**")
+
+
+def test_each_part_has_three_levels_in_every_language(questions):
+    assert hint_levels(questions[0].description) == []
+    for q in _parts(questions):
+        for lang in HINT_LABELS:
+            text = q.description[lang]
+            assert hint_levels(text) == [1, 2, 3], (q.title['fr'], lang)
+            # the same texts in every language, each with the label of its level
+            for level in (1, 2, 3):
+                assert _labels(text, lang, level) == _labels(q.description['fr'], 'fr', level), (q.title['fr'], lang)
+            assert _labels(text, lang, 2) == _labels(text, lang, 3) == 1
+
+
+def test_a_student_is_shown_the_levels_taken_only(questions):
+    """What save_lab_info() writes in the info.json of a student's project: the levels taken,
+    never an instructor text."""
+    for q in _parts(questions):
+        for lang in HINT_LABELS:
+            text = q.description[lang]
+            assert keep_fragments(text, instructor=False, hints=0) == strip_instructor(text)
+            for taken in (0, 1, 2, 3):
+                shown = keep_fragments(text, instructor=False, hints=taken)
+                for level in (1, 2, 3):
+                    expected = _labels(text, lang, level) if level <= taken else 0
+                    assert _labels(shown, lang, level) == expected, (q.title['fr'], lang, taken, level)
+                assert hint_levels(shown) == list(range(1, taken + 1))
+                assert keep_fragments(shown, instructor=False, hints=None) == shown   # no instructor text
+
+
+def _values(answers: dict) -> set:
+    """The values a form asks for that a hint could give away: addresses, MAC addresses, the
+    option 121, numbers from 100 (the short ones and the choices are words of the question)."""
+    out = set()
+    if isinstance(answers, str):           # the cheat answers of a form: a JSON object
+        answers = json.loads(answers)
+    for value in answers.values():
+        value = str(value)
+        if re.fullmatch(r'[0-9.]+|[0-9a-f:]+|[0-9, ]+', value) and len(value) >= 3:
+            out.add(value)
+    return out
+
+
+def _occurs(value: str, text: str) -> bool:
+    return re.search(rf'(?<![0-9a-f.:,]){re.escape(value)}(?![0-9a-f.:,])', text) is not None
+
+
+def test_no_hint_gives_a_value_of_the_forms(lab, graded, questions):
+    grade, net_scheme = graded
+    cheat = grade.get_cheat_answers('final')
+    d = net_scheme.data
+    secrets = {lab._mac(d.macs.m2), lab._mac(d.macs.m4),
+               lab.render_classless_routes(net_scheme._solution_routes())}
+    checked = 0
+    for q in _parts(questions):
+        answers = cheat[q.question_hash]
+        for lang in HINT_LABELS:
+            base = strip_instructor(q.description[lang])
+            with_hints = keep_fragments(q.description[lang], instructor=False, hints=None)
+            for value in _values(answers) | secrets:
+                # a value the question itself shows may be repeated by a hint
+                if not _occurs(value, base):
+                    assert not _occurs(value, with_hints), (q.title['fr'], lang, value)
+                    checked += 1
+    assert checked > 50
+
+
+def test_a_hint_holds_no_field_of_the_form(questions):
+    for q in _parts(questions):
+        for lang in HINT_LABELS:
+            text = q.description[lang]
+            assert (form_fields(keep_fragments(text, instructor=False, hints=None))
+                    == form_fields(strip_instructor(text))), (q.title['fr'], lang)
+
+
+def test_the_hints_are_drawn_with_their_references_resolved(graded, questions):
+    _, net_scheme = graded
+    _, numbering = resolve_informations(net_scheme.informations)
+    marks = (params.instructor_begin_mark, params.instructor_args_end_mark, params.instructor_end_mark)
+    for q in _parts(questions):
+        description = resolve_text(q.description, numbering)     # an unknown tag raises
+        for lang in HINT_LABELS:
+            html = markdown_to_html(description[lang], hints=None)
+            assert '@@ref' not in html and not any(m in html for m in marks), (q.title['fr'], lang)
+            assert html.count(f'class="{HINT_CLASS}"') >= sum(_labels(description[lang], lang, n) for n in (1, 2, 3))
+            assert HINT_CLASS not in markdown_to_html(description[lang])     # no level taken
+
+
+def test_the_english_of_part_2_has_its_last_paragraph(questions):
+    text = strip_instructor(questions[2].description['en'])
+    assert 'Check the syntax (`dhcpd -t`)' in text and '`/var/lib/dhcp/dhcpd.leases`' in text
