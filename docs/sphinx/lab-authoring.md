@@ -279,6 +279,26 @@ class Data(Data0):
 
 `NetScheme.build()` and `Grade.grade()` can then read `self.data.routers` / `self.data.non_routers` directly, even on reload, without those fields needing to live in `data.json`.
 
+### A data version
+
+A lab may let a privileged caller choose which data it draws: `generate()` then declares a parameter `data_version`, and `sre start <lab> <data_version>` gives it the last argument of the command line, **as a string** (`None` for every other start, so the parameter needs a default).
+
+```python
+import random
+import string
+
+@dataclass(slots=True)
+class Data(Data0):
+    secret: str = ''
+
+    @classmethod
+    def generate(cls, flavor=None, data_version=None):
+        rng = random.Random(data_version) if data_version is not None else random
+        return cls(secret=''.join(rng.choices(string.ascii_lowercase, k=12)))
+```
+
+What the version means is the lab's business: a seed as above (two projects started with the same version then have the same data), the name of one of several fixed sets of values, … The command is refused for a lab whose `generate()` does not declare the parameter. A start with a version takes no flavor: `flavor` is `None` in both `compute_pre_generate()` and `generate()`, the project records the default `Flavor()`, and the flavor options of the command are refused with it. To start a project with the exact data of another one, whatever the lab, see `sre start -d` in the [CLI Reference](cli.md).
+
 ## `Flavor` class
 
 A `Flavor` is an optional dataclass that parameterizes a lab at start time. If defined, the GUI presents a form 
@@ -3307,7 +3327,7 @@ Two links to one lab file in one directory, each with its entry, give two varian
 
 1. a preset named by a privileged caller (`--set-flavor-name`) or by an exam (`sre set-exam --labs lab:preset`, the preset of an exam of the web site);
 2. the values a privileged caller gives (`--flavor`, `--flavor-json`); a student who gives values to a lab whose entry has a flavor is refused (`the flavor of this lab is set: it cannot be started with another one`);
-3. a data file (`-d`) or a `data_version`, for a privileged caller;
+3. the data of another project (`-d`, which carry their flavor) or a `data_version` (which takes none), for a privileged caller;
 4. the flavor of the entry;
 5. the form of the lab for a student when `flavor_form_at_startup` is true, else the default `Flavor()`.
 

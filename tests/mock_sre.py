@@ -808,6 +808,8 @@ class Mock:
                 error_quit("data_version argument is only available to privileged users")
         if args.set_flavor_name is not None and self.user_mode:
             error_quit("--set-flavor-name is not available in user mode")
+        if args.data is not None and self.user_mode:
+            error_quit("--data is only available to privileged users")
         if args.debug_project and self.user_mode:
             error_quit("--debug-project is not available in user mode")
         if args.debug_web_project and self.user_mode:

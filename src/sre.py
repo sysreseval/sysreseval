@@ -125,7 +125,8 @@ def parse_args():
     # --- lab lifecycle ---
     parser_start = subparsers.add_parser('start', help=_('Start a lab'))
     parser_start.add_argument('-d', '--data', metavar='src_data_file',
-                              help=_('use this data file (rather than create a new one)'))
+                              help=_('use the data of this file, the data.json of a project or an evaluation archive, '
+                                     'rather than draw new ones (privileged only)'))
     parser_start.add_argument('-p', '--path', action='store_true',
                               help=_('the lab argument is a path to the lab directory'))
     parser_start.add_argument('lab', metavar='lab', help=_('lab name or path to the lab directory'))

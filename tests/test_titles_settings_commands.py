@@ -317,21 +317,17 @@ class TestTheFlavorOfAStart:
         # the same values for the lab without a flavor in its directory: as before
         assert flavor_of(start('shipped/flavors.py', user=True))['clients'] == 2
 
-    def test_a_data_version_gives_what_it_gave_before(self, tree):
-        """The Data are generated from the version, as without the file: the flavor of the
-        entry is not put on them."""
+    def test_a_data_version_does_not_take_the_flavor_of_the_entry(self, tree):
+        """The Data are drawn from the version, as without the file: the flavor of the entry is
+        not put on them."""
         text = LAB.read_text()
-        for before, after in (
-                ("def generate(cls, flavor: Flavor = None):\n        if flavor is None:",
-                 "def generate(cls, flavor=None, data_version=None):\n        if not isinstance(flavor, Flavor):"),
-                ("def compute_pre_generate(cls, flavor=None):\n        if flavor is None:",
-                 "def compute_pre_generate(cls, flavor=None):\n        if not isinstance(flavor, Flavor):")):
-            assert before in text
-            text = text.replace(before, after)
-        (tree.course / 'versions.py').write_text(text)
+        before = "def generate(cls, flavor: Flavor = None):"
+        assert before in text
+        (tree.course / 'versions.py').write_text(
+            text.replace(before, "def generate(cls, flavor: Flavor = None, data_version=None):"))
         settings(tree.course, flavors={'versions.py': 'big'})
         assert machines(start('course/versions.py')) == BIG_MACHINES
-        SRE.args.data_version = 7
+        SRE.args.data_version = '7'
         try:
             rln = start('course/versions.py')
         finally:

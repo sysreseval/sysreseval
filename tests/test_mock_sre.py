@@ -483,6 +483,7 @@ class TestStart:
         (['--set-flavor-name', 'hard', FIRST_LAB], '--set-flavor-name is not available in user mode'),
         (['--xauth-file', '/tmp/x', FIRST_LAB], '--xauth-file is only available to privileged users'),
         ([FIRST_LAB, '2'], 'data_version argument is only available to privileged users'),
+        (['-d', '/tmp/x', FIRST_LAB], '--data is only available to privileged users'),
     ])
     def test_privileged_options_refused_in_user_mode(self, pub, args, message):
         completed = run_mock(pub, 'start', *args)

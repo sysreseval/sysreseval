@@ -1622,6 +1622,30 @@ class TestInstructorMode:
             do_eval(running_lab_name=rln, print_result=False)
         assert info_path.stat().st_mtime == newer
 
+    def test_eval_puts_a_new_info_json_for_a_lab_edited_without_effect(self, instructor_env, tmp_path,
+                                                                       monkeypatch):
+        """A lab file that is newer and gives the same info.json: the file is replaced all the
+        same.  The new one is newer than the lab file, so the evaluation after leaves it alone
+        (kept as it was, it would be built again by every later evaluation), and who follows
+        the file (the Qt GUI, the web agent) is told of each save by a file that is another."""
+        lab = _instructor_lab_copy(tmp_path, monkeypatch, 'touched.py')
+        rln = _start_instructor_lab(False, lab)
+        info_path = Path(params.sre_projects_dir) / rln / 'info.json'
+        now = time.time()
+        os.utime(info_path, (now - 100, now - 100))
+        os.utime(lab, (now - 50, now - 50))
+        text, first = info_path.read_bytes(), info_path.stat()
+
+        def evaluate():
+            with patch.object(Grade0, 'run_tests_on_machine', side_effect=_fake_run_tests_on_machine):
+                do_eval(running_lab_name=rln, print_result=False)
+            return info_path.stat()
+        second = evaluate()
+        assert info_path.read_bytes() == text
+        assert second.st_ino != first.st_ino and second.st_mtime > now - 50
+        third = evaluate()
+        assert (third.st_ino, third.st_mtime_ns) == (second.st_ino, second.st_mtime_ns)
+
     def test_eval_all_with_mixed_projects(self, instructor_env, mock_sre_args, tmp_path, monkeypatch):
         """`sre eval-all` evaluates the projects in one process, one thread each: an instructor
         project and a normal one evaluated at the same time each keep their own mode.  Both

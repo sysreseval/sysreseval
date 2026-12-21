@@ -11,6 +11,7 @@ import sys
 
 from .state import do_action_state
 from .. import access, params
+from ..archive_summary import read_archive
 from ..engine import EngineError, get_engine, allowed_engine_names, images_of_save, take_from_other_stores
 from ..engine.choice import EngineChoiceError, choose_engine, lab_engines
 from ..origin import project_origin, write_origin
@@ -81,6 +82,71 @@ def engine_of_new_project(module_rvlab, requested: str | None = None) -> str:
         error_quit("this lab cannot be started on this host" if in_user_mode() else str(e))
 
 
+# how a zstandard file begins: the file `sre start -d` is given is then an archive of an evaluation
+_ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
+
+
+def _read_given_data(path) -> dict:
+    """The file `sre start -d` names, as the object a ``data.json`` holds (``{type, data}``):
+    such a file itself, or the data an archive of an evaluation recorded.  `ValueError` for
+    anything else."""
+    limit = params.archive_max_size
+    with open(path, 'rb') as f:
+        content = f.read(limit + 1)
+    if len(content) > limit:
+        raise ValueError(f"a file bigger than {limit} bytes")
+    if content.startswith(_ZSTD_MAGIC):
+        try:
+            archive = read_archive(path)
+        except Exception as e:     # zstandard and msgpack have errors of their own
+            raise ValueError(f"not an archive of an evaluation ({e})")
+        text = archive.get(params.archive_data_json_keyword) if isinstance(archive, dict) else None
+        if not isinstance(text, str):
+            raise ValueError("an archive without the data of its project")
+    else:
+        text = content.decode('utf-8')
+    try:
+        given = _json.loads(text)
+    except RecursionError:
+        raise ValueError("no data file: nested too deep")
+    except ValueError as e:
+        raise ValueError(f"neither a data file nor an archive of an evaluation ({e})")
+    if (not isinstance(given, dict) or not isinstance(given.get(params.data_json_type_key), str)
+            or not isinstance(given.get(params.data_json_data_key), dict)):
+        raise ValueError("no data file: its type and its data are expected")
+    return given
+
+
+def given_data(path) -> dict:
+    """What `sre start -d` is given (`_read_given_data`), read with the rights of the caller, a
+    privileged one, and before the lab is imported: on a host whose engines need no root, root
+    is given up for good there, and the file may be one root alone reads."""
+    gain_privileges()
+    try:
+        return _read_given_data(path)
+    except (OSError, ValueError) as e:
+        reason = e.strerror if isinstance(e, OSError) and e.strerror else str(e)
+        error_quit(f"--data: cannot read '{path}': {reason}")
+    finally:
+        drop_privileges_temporarily()
+
+
+def data_of_given(module, given: dict, path):
+    """The ``Data`` of the lab *module* built from what `given_data()` read.  The data of another
+    lab, or of the lab when its ``Data`` class had other fields, are refused: every lab file is
+    imported under one module name, so the type alone does not tell them apart, the fields do."""
+    data_cls = module.Data
+    mine = getattr(data_cls, '_type_key', None)
+    if given[params.data_json_type_key] != mine:
+        reason = f"data of the type {given[params.data_json_type_key]!r}, {mine!r} is expected"
+    else:
+        try:
+            return data_cls.from_dict(given[params.data_json_data_key])
+        except Exception as e:     # whatever the class of the lab says of fields that are not its own
+            reason = str(e)
+    error_quit(f"--data: '{path}' does not hold the data of this lab: {reason}")
+
+
 def requested_engine() -> str | None:
     """The engine named on the command line (`--engine`), which only a privileged caller may
     give; `None` without one."""
@@ -99,6 +165,9 @@ def action_start():
             error_quit("data_version argument is only available to privileged users")
     if getattr(SRE.args, 'set_flavor_name', None) is not None and in_user_mode():
         error_quit("--set-flavor-name is not available in user mode")
+    # the data of another project carry its flavor, which nobody checked for a student
+    if SRE.args.data is not None and in_user_mode():
+        error_quit("--data is only available to privileged users")
     debug_project = bool(getattr(SRE.args, 'debug_project', False))
     debug_web_project = bool(getattr(SRE.args, 'debug_web_project', False))
     if debug_project and in_user_mode():
@@ -148,7 +217,11 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
     *by_a_student_at_the_host*: the start is asked by a student at the host itself
     (`utils.student_at_the_host`, what `sre start` passes), for whom a lab that sets
     ``disable_local_run`` is refused.  The labs of an exam are started without it
-    (`sre pre-start-exam`): whoever set the exam chose them."""
+    (`sre pre-start-exam`): whoever set the exam chose them.
+    *data_file*: the ``data.json`` of a project, or an archive of an evaluation (`sre start
+    -d`): the new project gets those data, with their flavor, in place of drawn ones."""
+    # read first: root may be given up for good when the lab is imported
+    given = given_data(data_file) if data_file is not None else None
     if lab_cli_arg_is_path:
         module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(start_projet=True,
                                                                                        lab_cli_arg=None,
@@ -178,6 +251,8 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
     if set_flavor_name is not None:
         if getattr(SRE.args, 'data_version', None) is not None:
             error_quit("--set-flavor and data_version are mutually exclusive")
+        if data_file is not None:
+            error_quit("--set-flavor-name and --data are mutually exclusive")
         if not hasattr(module_rvlab, 'Flavor'):
             error_quit("this lab does not define a Flavor class")
         flavor_cls = module_rvlab.Flavor
@@ -190,6 +265,8 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
             error_quit(FLAVOR_ALREADY_SET)
         if getattr(SRE.args, 'data_version', None) is not None:
             error_quit("--flavor/--flavor-json and data_version are mutually exclusive")
+        if data_file is not None:
+            error_quit("--flavor/--flavor-json and --data are mutually exclusive")
         if not hasattr(module_rvlab, 'Flavor'):
             error_quit("this lab does not define a Flavor class")
         if flavor_kv is not None:
@@ -231,15 +308,20 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
             sys.exit(params.exit_code_flavor_form_needed)
 
     if data_file is not None:
-        data = module_rvlab.Data()
-        data.load_from_json(data_file)
+        data = data_of_given(module_rvlab, given, data_file)
+        # fields that fit do not make the data those of this lab: the caller is told where they
+        # come from (the same lab in another tree, under another name, or another lab)
+        drawn_for = getattr(data, '__current_srelab_file', None)
+        if drawn_for is not None and str(drawn_for) != str(current_srelab_file):
+            print(f"sre: --data: these data were drawn for {drawn_for}", file=sys.stderr)
         type(data).compute_pre_generate(data.flavor)
     elif getattr(SRE.args, 'data_version', None) is not None:
         sig = inspect.signature(module_rvlab.Data.generate)
         if 'data_version' not in sig.parameters:
             error_quit(f"this lab's Data.generate() does not accept a data_version argument")
-        module_rvlab.Data.compute_pre_generate(SRE.args.data_version)
-        data = module_rvlab.Data.generate(flavor=SRE.args.data_version)
+        # the version is no flavor: the lab draws with its default one
+        module_rvlab.Data.compute_pre_generate(None)
+        data = module_rvlab.Data.generate(data_version=SRE.args.data_version)
     else:
         sig = inspect.signature(module_rvlab.Data.generate)
         if flavor is not None and 'flavor' in sig.parameters:
@@ -257,7 +339,8 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
             flavor_cls = getattr(module_rvlab, 'Flavor', None)
             if flavor_cls is not None:
                 object.__setattr__(data, 'flavor', flavor_cls())
-    object.__setattr__(data, '__flavor_name', set_flavor_name)
+    if data_file is None:        # given data keep the name of the preset they were drawn with
+        object.__setattr__(data, '__flavor_name', set_flavor_name)
     object.__setattr__(data, '__current_srelab_file', str(current_srelab_file))
     now = datetime.datetime.now()
     running_lab_name = params.get_running_lab_name(lab_name=lab_name, instance_start_date=now)

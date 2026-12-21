@@ -2455,7 +2455,12 @@ class Grade0:
         """Write ``info.json`` of the project, what its student reads: the lab, its machines,
         its questions.  Of the hints of a question (``hint()``) it holds the levels the student
         took and no other, so the log of the hints is read here, under its lock until the file
-        is written: a hint taken meanwhile is in the file, or in the one written next."""
+        is written: a hint taken meanwhile is in the file, or in the one written next.
+
+        Each call puts a new file in place, with the same text or not.  Who follows the file
+        counts on it: the Qt GUI and the web agent load it again when it is another file, and
+        `sre eval`, which writes it again for a lab file newer than it, finds it newer next time
+        (a lab file edited without effect would else be looked at by every later evaluation)."""
         with hints_log.locked(params.hints_lock_filename(self.net_scheme.running_lab_name)):
             self.load_hints()
             self._save_lab_info()
@@ -2690,15 +2695,7 @@ class Grade0:
         info_json = info.to_json()
         info_filename = params.info_filename(self.net_scheme.running_lab_name)
 
-        save_info_json = None
-        try:
-            with open(info_filename, "r") as f:
-                save_info_json = f.read()
-        except FileNotFoundError:
-            pass
-        if save_info_json == info_json:
-            return
-
+        # always a new file, also when nothing changed in it: see save_lab_info()
         temp_file = tempfile.NamedTemporaryFile(
             delete=False,
             dir=Path(self.net_scheme.get_public_lab_dir()).parent)

@@ -1105,6 +1105,7 @@ language_display_names = {'en': 'English', 'fr': 'Français', 'de': 'Deutsch'}
 running_lab_name_keyword = "running_lab_name"
 eval_date_keyword = "eval_date"
 re_eval_date_keyword = "re_eval_date"
+archive_data_json_keyword = "data_json"         # the data of the evaluated project, the text of its data.json (what `sre start -d` takes from an archive)
 archive_engine_keyword = "container_engine"     # the container engine of the evaluated project; missing in an archive written before it was recorded
 archive_sre_version_keyword = "sre_version"     # the sre_version of the evaluation (kept by sre re-eval); missing in an archive written before it was recorded
 archive_re_eval_sre_version_keyword = "re_eval_sre_version"   # the sre_version of each successive sre re-eval, oldest first; only in a re-evaluated archive
