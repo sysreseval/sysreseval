@@ -54,6 +54,24 @@ offline checks of `reference/deliverables.md`.
   (`verdict = instructor(tr("…"))`). The warnings about `_solve_*` helpers and `*_answers` dicts under `--full`
   are expected.
 
+## hint()
+
+- **No nesting.** A hint given to `instructor()` becomes instructor text, and an `instructor()` text inside a hint
+  is dropped from it (in every mode): write the calls side by side, `… + hint(a) + instructor(b)`.
+- **`.format()` inside the call**: `hint(tr("…").format(net=…), level=3)`; the braces of a configuration block in
+  a formatted hint are doubled (`subnet {net} netmask {mask} {{ … }}`).
+- **A hint that is a block starts with a blank line**: a text that begins with `\n` after a text that ends with
+  one (the triple-quoted `tr("""\n**Indice 1.** …\n""")` of `dhcp.py`); without it the hint continues the paragraph
+  before. A fence inside a hint is at column 0, as anywhere.
+- **Levels 1, 2, 3 without a gap** on each question: a level 3 without a level 2 makes `sre check` fail. Several
+  texts may share a level (the level-1 text after a group of form fields).
+- **`has_instructor()` is true for a hint too** (the same marks). The instructor texts alone:
+  `keep_fragments(text, instructor=True, hints=0)`; what a student who took N levels reads:
+  `keep_fragments(text, instructor=False, hints=N)`; `strip_instructor()` removes both kinds.
+- **A test that searches the student's text** (no value of the instance, no answer given away) strips the hints
+  first, and then searches the hints on their own: no value that a form asks for, unless the question shows it
+  without its hints (`test_no_hint_gives_a_value_of_the_forms` of `tests/lab/test_dhcp_lab.py`).
+
 ## Machines
 
 - **FRR on `netdev13`: write `/etc/frr/vtysh.conf` = `service integrated-vtysh-config\n` in `initial`** (owner

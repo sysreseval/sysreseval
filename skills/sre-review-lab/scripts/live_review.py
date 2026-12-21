@@ -33,6 +33,12 @@ by hand, on a fresh project, must give the maximum too. Two calls around the han
         of FILE merged (a form's fields JSON-encoded as question_form() encodes cheat answers, empty values
         dropped), `sre eval` up to --retries times with the verdict of `final` (maximum + bonus maximum), one JSON
         line (run "solutions"), `sre stop` unless --keep. Never a capture: --mock-dir is refused.
+
+The .md lists the hint() texts of each question by level, apart from its solution: they are read, not applied, in
+the solutions run. The hints run (live-run.md step 3c) is the same two calls with --hints: the files are named
+hints-<stem>.*, the .md says which level of each question to apply (the last one) and gives the solution of a
+question only to fill its form fields (a hint never gives them), or to apply when the question has no hint; the
+evaluation line is the run "hints", expected at the maximum too.
 """
 import argparse
 import ast
@@ -54,7 +60,7 @@ sys.path.insert(0, str(STAGE / 'src'))
 from SRE import params  # noqa: E402
 from SRE.answers import consume_cheat_file, load_answers, merge_cheat, save_answers  # noqa: E402
 from SRE.archive_summary import read_archive  # noqa: E402
-from SRE.instructor_text import fragment_spans, strip_instructor, unwrap_instructor  # noqa: E402
+from SRE.instructor_text import fragment_spans, hint_levels, strip_instructor, unwrap_instructor  # noqa: E402
 
 SRE_CMD = [str(STAGE / 'sbin' / 'sre')]
 # question hashes: 16 hex (hash= of a new lab) or 64 (computed, or pinned current / former); the other keys of the
@@ -146,7 +152,7 @@ def verdict(name, overall, parts, elements):
         return (points == 0 and bonus == 0), f"untouched {points:g} + bonus {bonus:g} (expected 0 + 0)", scoring
     below = [f"{e['title']} {num(e['grade']):g}/{num(e['max_grade']):g}" for e in elements
              if num(e['grade']) < num(e['max_grade'])]
-    if name in ('final', 'solutions'):
+    if name in ('final', 'solutions', 'hints'):
         ok = points == maximum and bonus == bonus_max
         return ok, f"{name} {points:g}/{maximum:g} + bonus {bonus:g}/{bonus_max:g} (expected the maximum)", below
     mine = own_parts(name, parts)
@@ -249,9 +255,20 @@ def text_in(value, lang):
 
 
 def solution_of(text):
-    """The instructor fragments of *text*, marks removed, each dedented, one after the other."""
+    """The instructor fragments of *text*, marks removed, each dedented, one after the other; not its hint()
+    texts, which have the same marks."""
     return '\n\n'.join(textwrap.dedent(unwrap_instructor(text[start:end])).strip()
-                       for start, end in fragment_spans(text))
+                       for start, end in fragment_spans(text) if not hint_levels(text[start:end]))
+
+
+def hints_of(text):
+    """{level: [text, …]} of the hint() texts of *text*, marks removed, each dedented, in the order of the text."""
+    out = {}
+    for start, end in fragment_spans(text):
+        found = hint_levels(text[start:end])
+        if found:
+            out.setdefault(found[0], []).append(textwrap.dedent(unwrap_instructor(text[start:end])).strip())
+    return dict(sorted(out.items()))
 
 
 def field_text(field):
@@ -284,16 +301,26 @@ def write_private(path, text):
     os.chmod(path, 0o600)
 
 
-def solution_files(lab, rln, info, lang):
-    """(the .md, the .sh skeleton, the answers skeleton, the numbers of the questions without a solution) of the
-    solutions run of project *rln* from its *info* (info.json in instructor mode)."""
-    md = [f"# Solutions of {lab} (project {rln}, language {lang})", "",
-          "Apply each solution as written: sre-review-lab/reference/live-run.md step 3b.", ""]
+def solution_files(lab, rln, info, lang, hints_run=False):
+    """(the .md, the .sh skeleton, the answers skeleton, the numbers of the questions without a solution, or
+    without hints for the hints run) of the solutions run (the hints run with *hints_run*) of project *rln* from
+    its *info* (info.json in instructor mode, which holds every level of the hints too)."""
+    if hints_run:
+        md = [f"# Hints run of {lab} (project {rln}, language {lang})", "",
+              "Do the work of each question from the LAST level of its hints, exactly as written, and nothing else;",
+              "fill the form fields from the solution (a hint never gives them); a question without hints: apply",
+              "its solution. sre-review-lab/reference/live-run.md step 3c.", ""]
+    else:
+        md = [f"# Solutions of {lab} (project {rln}, language {lang})", "",
+              "Apply each solution as written: sre-review-lab/reference/live-run.md step 3b. The hints are listed",
+              "to be read (their facts), never applied in this run.", ""]
     course = solution_of(text_in(info.get('informations'), lang))
     if course:
         md += ["## Instructor notes of the course", "", course, ""]
+    run_name = 'hints' if hints_run else 'solutions'
+    step = '3c' if hints_run else '3b'
     sh = ["#!/bin/sh",
-          f"# The solutions of {lab} applied as written (live-run.md step 3b), on the project given as $1.",
+          f"# The {run_name} of {lab} applied as written (live-run.md step {step}), on the project given as $1.",
           "# x <machine> <command…> per step of the text, in its order; a pipe, a redirection or a heredoc goes",
           "# inside  sh -c '…'.  A step given in prose or done interactively in the text: a comment above its line.",
           "# No set -e: a failing step is a finding, the next ones still run.",
@@ -320,13 +347,29 @@ def solution_files(lab, rln, info, lang):
         solution = solution_of(description)
         qhash = q.get('question_hash')
         fields = [f for f in q.get('fields') or [] if f.get('name')]
+        hints = hints_of(description)
         md += [f"## Q{number}. {title}", "", f"- type: {kind}, hash: `{qhash}`"]
         md += [f"- field `{f['name']}`: {field_text(f)}" for f in fields]
-        md += ["", "### Question", "", textwrap.dedent(strip_instructor(description)).strip() or "(no text)", "",
-               "### Solution", "", solution or "(no solution)", ""]
-        if not solution and kind != 'dummy':
+        md += ["", "### Question", "", textwrap.dedent(strip_instructor(description)).strip() or "(no text)", ""]
+        if hints:
+            md += ["### Hints", ""]
+            for level, texts in hints.items():
+                apply = " (apply this level)" if hints_run and level == max(hints) else ""
+                md += [f"#### Level {level}{apply}", ""] + [t + "\n" for t in texts]
+        if not hints_run:
+            md += ["### Solution", "", solution or "(no solution)", ""]
+            if not solution and kind != 'dummy':
+                without.append(number)
+        elif not hints and number == 1 and kind == 'dummy':
+            md += ["(the session question: nothing to apply)", ""]
+        elif not hints:
+            md += ["### Solution (no hint: apply it)", "", solution or "(no solution)", ""]
             without.append(number)
-        sh += ["", f"# Q{number}. {title} ({qhash}, {kind})"]
+        elif fields or kind == 'text':
+            md += ["### Solution (only for the answers; the work comes from the hints)", "",
+                   solution or "(no solution)", ""]
+        sh += ["", f"# Q{number}. {title} ({qhash}, {kind})"
+               + (f": from the hints, level {max(hints)}" if hints_run and hints else "")]
         if kind == 'form':
             answers[qhash] = {f['name']: skeleton_value(f) for f in fields}
         elif kind == 'text':
@@ -338,28 +381,30 @@ def solution_files(lab, rln, info, lang):
 def solutions_start(lab, args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    run_name = 'hints' if args.hints else 'solutions'
     rln = start(lab, '--instructor-mode')
-    log(lab, 'solutions', 'started', rln)
+    log(lab, run_name, 'started', rln)
     try:
         info = json.loads(Path(params.info_filename(rln)).read_text())
         lang = args.lang or info.get('default_language') or 'fr'
-        md, sh, answers, without = solution_files(lab, rln, info, lang)
+        md, sh, answers, without = solution_files(lab, rln, info, lang, hints_run=args.hints)
         stem = Path(lab).stem
         files = []
         for suffix, text in (('.md', md), ('.sh', sh), ('-answers.json', answers)):
-            path = out / f"solutions-{stem}{suffix}"
+            path = out / f"{run_name}-{stem}{suffix}"
             write_private(path, text)
             files.append(str(path))
     except BaseException:
         run('stop', rln)
-        log(lab, 'solutions', 'stopped after a failure')
+        log(lab, run_name, 'stopped after a failure')
         raise
-    return {'lab': lab, 'run': 'solutions', 'project': rln, 'language': lang, 'files': files,
-            'questions': len(info.get('questions') or []), 'questions_without_solution': without}
+    return {'lab': lab, 'run': run_name, 'project': rln, 'language': lang, 'files': files,
+            'questions': len(info.get('questions') or []),
+            ('questions_without_hints' if args.hints else 'questions_without_solution'): without}
 
 
 def solutions_eval(lab, rln, args):
-    result = {'lab': lab, 'run': 'solutions', 'project': rln}
+    result = {'lab': lab, 'run': 'hints' if args.hints else 'solutions', 'project': rln}
     t0 = time.time()
     try:
         cheat = params.cheat_filename(rln)
@@ -381,14 +426,14 @@ def solutions_eval(lab, rln, args):
             current = load_answers(path) if os.path.exists(path) else {}
             save_answers(path, merge_cheat(current, entries), atomic=True, mode=0o644)
         result['answers'] = len(entries)
-        evaluate(lab, rln, 'solutions', args, result)
+        evaluate(lab, rln, result['run'], args, result)
         return result
     finally:
         if not args.keep:
             code, _out, err = run('stop', rln)
             if code:
                 result['stop_error'] = err[-400:]
-            log(lab, 'solutions', 'stopped')
+            log(lab, result['run'], 'stopped')
         result['seconds'] = round(time.time() - t0)
 
 
@@ -407,8 +452,14 @@ def main():
     parser.add_argument('--out', metavar='DIR', help='where --solutions-start writes its three files')
     parser.add_argument('--lang', help='the language of the solutions (default: the default language of the lab)')
     parser.add_argument('--keep', action='store_true', help='--solutions-eval leaves the project running')
+    parser.add_argument('--hints', action='store_true',
+                        help='with --solutions-start / --solutions-eval: the hints run (live-run.md step 3c): the '
+                             'files hints-<stem>.* give the hints of each question by level, the last one to apply, '
+                             'and the solution only for the answers; the run is named hints')
     parser.add_argument('labs', nargs='+')
     args = parser.parse_args()
+    if args.hints and not (args.solutions_start or args.solutions_eval):
+        parser.error('--hints goes with --solutions-start or --solutions-eval')
     if args.solutions_start or args.solutions_eval:
         if args.solutions_start and args.solutions_eval:
             parser.error('--solutions-start and --solutions-eval are two calls')
@@ -423,7 +474,7 @@ def main():
             result = (solutions_start(lab, args) if args.solutions_start
                       else solutions_eval(lab, args.solutions_eval, args))
         except Exception as e:      # noqa: BLE001  reported as a JSON line like the other runs
-            result = {'lab': lab, 'run': 'solutions', 'exception': repr(e)[:1500]}
+            result = {'lab': lab, 'run': 'hints' if args.hints else 'solutions', 'exception': repr(e)[:1500]}
         print(json.dumps(result, ensure_ascii=False), flush=True)
         return
     for lab in args.labs:

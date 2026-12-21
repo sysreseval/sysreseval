@@ -6,7 +6,7 @@ its place (section number, question number, grade element) and, when the fix tou
 `reference/change-costs.md`.
 
 The rules of a lab and the traps already met are those of the new-lab skill, read them first:
-`skills/sre-standard-lab-fr/reference/rules.md` (rules 1–17) and `…/pitfalls.md`. A rule broken by an
+`skills/sre-standard-lab-fr/reference/rules.md` (rules 1–18) and `…/pitfalls.md`. A rule broken by an
 older lab is a gap to propose with its cost, not a defect to fix silently.
 
 ## Before reading
@@ -61,6 +61,28 @@ older lab is a gap to propose with its cost, not a defect to fix silently.
   (a number, a code word the work reveals) that would show the same understanding.
 - Are two questions incompatible (doing one undoes the other)? A student who does everything gets the maximum.
 
+## Hints (rule 18)
+
+The audit's area `hints` counts them (questions, levels, free or the cost) and finds the gaps a script can see. A
+lab without hints: propose them as a finding of rank 5, every question of a part with three free levels, with its
+cost (`reference/change-costs.md`: free for the stored answers); the user chooses. The existing hints are always
+read:
+
+- Does each question after the session question have its three levels, each with its label: 1 where to read (a
+  section by `@@ref:tag@@`, the file, the command), 2 the method, the checks and the pitfalls, 3 the key lines
+  with the values of the instance? After a group of form fields, a level-1 text saying where to read each value?
+- Is each hint true for the image's versions (a quoted message, a default, an option)? Its facts join the claims
+  checked live (step 4 of SKILL.md).
+- Does a hint give a value a form asks for, or a code word the work must reveal (the audit finds an exact value
+  of the `final` cheat answers; read for the near misses: the value in another form, the line that shows it)?
+- Is the last level enough to do the part (the hints run, `live-run.md` step 3c), and still less than the
+  solution?
+- Free (no `hints_used()`, no `set_hints_text()`)? A cost is the user's choice, stated by `set_hints_text()` (the
+  audit warns when it is missing, and a cost on an element read only on the machines shows only as a look:
+  read the grading).
+- The same levels in every language, the labels translated (`**Indice N.**` / `**Hint N.**` / `**Hinweis N.**`)?
+- After the task, before the `instructor()` solution, side by side with it, never nested (pitfalls: *hint()*)?
+
 ## The grading (`grade()`)
 
 - Does each grade element test what its description says, and only that? Could a wrong configuration pass (a
@@ -97,7 +119,8 @@ older lab is a gap to propose with its cost, not a defect to fix silently.
 - English identifiers outside `tr()` (rule 3; audit lists names that look French)?
 - Values drawn per instance (rule 16): is what a student configures or types the same in every instance while the
   subject allows drawing it (addresses, names, ports, secrets)?
-- Grade titles in `no_tr()` with a `description=tr(…)` (rule 9)? Question `hash=` (rule 10)?
+- Grade titles in `no_tr()` with a `description=tr(…)` (rule 9)? Question `hash=` (rule 10)? Hints (rule 18,
+  above)?
 - `grade()` only registering (rule 11)? Helpers that belong in `lib/` (rule 12)?
 - Each gap is a proposal with its cost (`reference/change-costs.md`): renaming a grade title or a `Data` field is
   not free on a lab students have used.

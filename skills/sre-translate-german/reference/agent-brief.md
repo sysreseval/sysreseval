@@ -25,7 +25,7 @@ glossary is shared with other labs translated in parallel: stick to it, and note
 
 Step 1. Translate `W/{STEM}.src.txt` ({N} entries, ~{SIZE} KB; read it in pieces with offset/limit) into chunk files
 `W/{STEM}.de.01.txt`, `W/{STEM}.de.02.txt`, … Translate everything: course text, questions, grade element
-descriptions, instructor solutions; never summarise or shorten. Run, from the repository root,
+descriptions, hints, instructor solutions; never summarise or shorten. Run, from the repository root,
 `venv/bin/python S/scripts/de_tool.py check {LAB} W` regularly.
 
 Step 2. When `check` reports 0 errors: `venv/bin/python S/scripts/de_tool.py merge {LAB} W {MERGE_OPTIONS}`

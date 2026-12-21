@@ -43,6 +43,9 @@ venv/bin/python <skill>/scripts/de_tool.py merge <lab.py> <work>   # writes _TRA
 - Markdown structure: headings, lists, tables (same columns), bold / italic, links.
 - `instructor(…)` fragments are part of the text: translate them. `**Solution.**` → `**Lösung.**`,
   `**Pour l'enseignant.**` / `**For the instructor.**` → `**Für die Lehrkraft.**`.
+- `hint(…)` texts (the hints a student takes one level at a time) too, like the solutions: their label
+  `**Indice N.**` / `**Hint N.**` → `**Hinweis N.**` (the word of the button, *Hinweis 1 von 3 anzeigen*). The
+  level (`level=2`) is code: nothing to translate.
 - What the machines hold stays in the source language: file contents written on machines, served pages, logs, cheat
   answers, values the grader compares, the text a student must type. When the existing translation kept such a
   string in the source language, keep it too.
@@ -72,6 +75,7 @@ venv/bin/python <skill>/scripts/de_tool.py merge <lab.py> <work>   # writes _TRA
 | Évaluation : | Evaluation: / Marking: | Bewertung: |
 | Évaluation (bonus) : | Evaluation (bonus): | Bewertung (Bonus): |
 | pour l'enseignant seulement | for the instructor only | nur für die Lehrkraft |
+| **Indice N.** (a `hint()`) | **Hint N.** | **Hinweis N.** |
 | (1 point chacun) | (1 point each) | (je 1 Punkt) |
 | barème | marking scheme | Bewertungsschema |
 | Observations sur … | Observations on … | Beobachtungen zu … |

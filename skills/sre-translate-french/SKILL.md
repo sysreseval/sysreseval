@@ -104,7 +104,9 @@ certificates, the date: `--noise` leaves those texts out of the comparison).
 - `G/de_tool.py check <lab> W --lang fr` once more: read its warnings one by one (English kept on purpose, a UI
   label, a header name, a machine message, is fine).
 - Read a sample of every lab yourself (two short entries, a question with its solution, a slice of the course): the
-  French must read as written by a French teacher, not as a calque of the English.
+  French must read as written by a French teacher, not as a calque of the English. A lab with hints: a question
+  with its hints too (the instructor pages of `skills/sre-review-lab/scripts/audit.py <lab> --html W/html` draw
+  every level).
 - Live, when the user offers a test host: `skills/sre-translate-german/reference/live-check.md`, with
   `live_de.py --lang fr` and directories named after the lab, `/var/tmp/sre-stage-fr-<stem>` /
   `/var/tmp/sre-run-fr-<stem>` (someone else may run the same check on the host: refuse to start when either exists;

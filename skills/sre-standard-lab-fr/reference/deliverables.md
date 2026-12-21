@@ -33,6 +33,13 @@ lists their files.
   - every form has its `final` cheat answers; every question has its own fixed hash;
   - **each part alone gives its points, everything but it gives the total minus its points**;
   - the course holds no value of the instance (compared with a second instance);
+  - the hints (rule 18 of `reference/rules.md`), on the model of the end of `tests/lab/test_dhcp_lab.py`: the
+    levels `[1, 2, 3]` of each question of a part in every language, each text with its label; a student who took
+    N levels is shown those only (`keep_fragments(text, instructor=False, hints=N)`); no hint gives a value of the
+    `final` cheat answers that the question does not show without its hints; no form field in a hint; the
+    references to the course resolved; and the hints free: the grade with every level taken (entries of
+    `SRE.hints.entry(hash, level)` put in `grade._hints` before `grade()`, as `load_hints()` does) equals the grade
+    with none;
   - once live outputs exist: the replay of `tests/mock_data/<lab>/` (`untouched.json`, `final.json`, a
     `variants.json` with other or wrong solutions), and `final` without the forms losing only the answers.
 - **The shared tests of the directory** must pass: `tests/lab/test_draft_misc_translations.py` (French first) or
@@ -43,8 +50,10 @@ lists their files.
 ## Offline checks (no Docker)
 
 `venv/bin/python skills/sre-review-lab/scripts/audit.py <lab>` runs most of them (build, states,
-multi-pass `grade()`, cheat answers, hashes, solutions, a second instance, rendering, the AST traps, translations):
-a new lab should come out with no `error` and no `warn` but the missing live captures.
+multi-pass `grade()`, cheat answers, hashes, solutions, the hints, a second instance, rendering, the AST traps,
+translations): a new lab should come out with no `error` and no `warn` but the missing live captures. Its area
+`hints` checks rule 18: the levels, a question without hints, a hint shown to nobody, a value of a form given
+away, a field in a hint, the cost (the grade run with every level taken against none).
 
 - **Build and grade**: import the lab as `srelab` with `src` and `lib` on `sys.path` and `SRE.args` set,
   `Data.compute_pre_generate(None)` → `Data.generate()` → `compute_post_generate()`, `NetScheme(data,
@@ -54,7 +63,8 @@ a new lab should come out with no `error` and no `warn` but the missing live cap
   (`SRE.informations.resolve_informations()` / `resolve_text()`), through
   `SRE.instructor_text.markdown_to_html(text, show_instructor=False/True)`, in every language: no ``` left, no
   `@@` marker, no `{'` or unfilled `{name}`, the words of the source in order. Instructor texts appear only with
-  the marker `params.instructor_mode_marker_filename(name)`.
+  the marker `params.instructor_mode_marker_filename(name)`; the hints with `hints=None` (every level), as the
+  instructor view draws them (`audit.py --html` writes them in the instructor pages).
 - `venv/bin/python src/tools/check_sre_translations.py <lab>`: `ok`.
 - `sbin/strip-instructor --full <lab> <scratch file>`: no call left, the stripped file builds.
 - `grep` the lab for French identifiers outside `tr(` (rule 3).
@@ -79,9 +89,17 @@ and fill the forms from the solutions alone. The evaluation must give the maximu
 solution that misses a step the solve state does, or a form value it does not state, is fixed in the solution text,
 never covered in the run; then run it again.
 
+Then **the hints run**, when the last level of the hints gives configuration lines (rule 18): on another fresh
+project, do the work of each part from the last level of its hints exactly as written, and nothing else; fill the
+forms from the solutions (a hint never gives a form value). The evaluation must give the maximum with the bonuses.
+The procedure is `skills/sre-review-lab/reference/live-run.md` step 3c (`live_review.py --solutions-start --hints`
+/ `--solutions-eval --hints`). An element below its maximum is a hint to complete or correct, then run it again.
+The facts the level-2 texts state (a message, a behaviour) are measured on the way.
+
 ## Report
 
 The parts and their points, what each instance draws and each dropdown kept with its reason (rules 16–17), the
-files written, the tests and their results with numbers, what was checked live (untouched, `final`, each solve
-state, the solutions as written) and on which host, what was not checked (an image to build and push, a host not
-offered), the choices the user may want to revisit. Nothing is committed.
+hints (levels per part, free or the cost the user chose: rule 18), the files written, the tests and their results
+with numbers, what was checked live (untouched, `final`, each solve state, the solutions as written, the hints run)
+and on which host, what was not checked (an image to build and push, a host not offered), the choices the user may
+want to revisit. Nothing is committed.

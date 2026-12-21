@@ -15,8 +15,14 @@ seed, `secrets` drawn from it too), then checked:
   of a question form), and a form saved untouched (dropdowns on that placeholder, empty fields) that scores more
   than no answer, or makes grade() raise;
 - grade elements, parts and states without a description, grade / part titles in tr();
+- hints (rule 18 of sre-standard-lab-fr/reference/rules.md: three free levels on every question of a part): a gap
+  in the levels, a form field in a hint, a hint shown to nobody (title, course, state, grade element or part),
+  languages with other levels, a hint that gives a value of the final cheat answers which no question shows, a
+  question after the session question without hint (not for an exam), and the cost: grade() run with every
+  level taken against none;
 - a second instance (another seed): the course must be the same, the hash of a question without hash= too;
-- every text of every language of the lab through markdown_to_html, with and without the instructor texts;
+- every text of every language of the lab through markdown_to_html, with and without the instructor texts (the
+  hints drawn with them, every level, as the instructor view shows them);
 - the source (AST): and / or / a conditional expression around a test in the Grade class, .format() with a tr()
   argument, instructor() at module level, tr() run at import time or on an f-string without its inline
   translations;
@@ -60,11 +66,16 @@ sys.path[:0] = [str(REPO / 'src'), str(REPO / 'lib')]
 from SRE import params  # noqa: E402
 from SRE.common import TranslatedText  # noqa: E402
 from SRE.form_spec import (  # noqa: E402
-    PLACEHOLDER_VALUE, coerce_answers, field_chunks, parse_form_description, placeholder_label,
+    PLACEHOLDER_VALUE, coerce_answers, field_chunks, form_fields, parse_form_description, placeholder_label,
 )
+from SRE.hints import entry as hint_entry  # noqa: E402
 from SRE.informations import has_markers, resolve_informations, resolve_text  # noqa: E402
-from SRE.instructor_text import has_instructor, markdown_to_html  # noqa: E402
-from SRE.utils import generate_default_data, lab_languages, lab_module_as_srelab, offline_net_scheme  # noqa: E402
+from SRE.instructor_text import (  # noqa: E402
+    has_instructor, hint_levels, keep_fragments, markdown_to_html, strip_instructor,
+)
+from SRE.utils import (  # noqa: E402
+    generate_default_data, hints_ignored, lab_languages, lab_module_as_srelab, offline_net_scheme,
+)
 
 LIFECYCLE_STATES = set(params.lifecycle_state_names)
 QUESTION_METHODS = {'question_text', 'question_form', 'question_dummy'}
@@ -159,11 +170,14 @@ def draw(module, seed):
         return generate_default_data(module)
 
 
-def simulate(module, ns, outputs, answers=None):
+def simulate(module, ns, outputs, answers=None, hints=None):
     """grade() as run_tests() calls it: once per step plus once more, the tests of the steps done filled with
-    outputs(machine, command, step) -> (stdout, code). Returns (grade, [set of test keys per pass])."""
+    outputs(machine, command, step) -> (stdout, code); *hints*: the hints taken (entries of SRE.hints), as
+    load_hints() reads them from the log of the project. Returns (grade, [set of test keys per pass])."""
     grade = module.Grade(net_scheme=ns)
     grade._default_language = getattr(module, 'default_language', 'en')
+    grade._no_hints = hints_ignored(module)      # set by every command that grades, as _default_language
+    grade._hints = [dict(e) for e in hints or ()]
     passes, step = [], 1
     with lab_module_as_srelab(module), contextlib.redirect_stdout(io.StringIO()):
         while True:
@@ -267,6 +281,166 @@ def form_checks(audit, module, ns, grade, questions, forms, languages, default):
                   f"or passes: {', '.join(steady)}. Read their grading: an answer compared with `!=` / `not in` "
                   "(any answer but the wrong one scores, a blank one included), or an expected value an empty "
                   "output makes empty; a constant element is fine (pitfalls: dropdowns)")
+
+
+def has_solution(text):
+    """True when *text* (str or dict of strings) holds an instructor() fragment. has_instructor() alone is true
+    for a hint() too: both are written with the same marks."""
+    return has_instructor(keep_fragments(text, instructor=True, hints=0))
+
+
+# a value of an answer found as a whole in a text: not inside a longer word, number or address
+def occurs(value, text):
+    return re.search(rf"(?<![\w:])(?<!\w\.){re.escape(value)}(?![\w:])(?!\.\w)", text or '') is not None
+
+
+def hint_checks(audit, path, module, ns, grade, questions, final, states, languages, default, exam):
+    """Area `hints` (rule 18 of sre-standard-lab-fr/reference/rules.md). *grade* and *questions*: the run with
+    every test failing and no answer (its descriptions hold the hint() texts, which are kept in every project);
+    *final*: the final cheat answers {hash: answer}."""
+    ignored = hints_ignored(module)
+    levels = {id(q): hint_levels(q.description) for q in questions}
+    with_hints = [q for q in questions if levels[id(q)]]
+    total = sum(levels[id(q)][-1] for q in with_hints)
+    hints_text = getattr(grade, '_hints_text', None)
+    # the grading reads the hints taken (a cost may hide offline: an element read on the machines scores 0 here)
+    calls = sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'hints_used'
+                for n in ast.walk(ast.parse(path.read_text())))
+    summary = {'questions': len(with_hints), 'levels': total, 'ignored': ignored, 'cost': None,
+               'hints_used_calls': calls}
+    audit.summary['hints'] = summary
+
+    def label(q):
+        return f"question {questions.index(q) + 1} ({str(text_in(strip_instructor(q.title), default) or '')[:50]!r})"
+
+    # shown to nobody: a hint outside the description of a question (what sre check notes for titles and the course)
+    nowhere = [label(q) + ' title' for q in questions if hint_levels(q.title)]
+    nowhere += ['the course'] if hint_levels(ns.informations) else []
+    nowhere += [f"grade element {e.title}" for e in grade.get_grade_list() if hint_levels(e.description)]
+    nowhere += [f"grade part {p.title}" for p in grade.get_grade_parts() if hint_levels(p.description)]
+    nowhere += [f"state {s}" for s, fn in states.items() if hint_levels(getattr(fn, '_sre_state_description', None))]
+    if nowhere:
+        audit.add('warn', 'hints', f"hint() outside the description of a question, shown to nobody: "
+                  f"{', '.join(nowhere)} (rule 18)")
+    if ignored:
+        audit.add('look', 'hints', f"no_hints = True: the {len(with_hints)} questions with hints ({total} levels) "
+                  "offer none to the students and none counts in the grading; an instructor still reads them")
+    if exam:
+        if with_hints and not ignored:
+            audit.add('look', 'hints', f"an exam with hints ({len(with_hints)} questions, {total} levels): the "
+                      "students can take them during the exam (no_hints = True turns them off); the user's choice?")
+    elif not ignored:
+        # every question after the session question (rule 5) has hints
+        missing = [q for q in questions[1:] if not levels[id(q)]]
+        if missing and not with_hints:
+            audit.add('warn', 'hints', f"no hint in the lab: rule 18 wants three free levels on each of its "
+                      f"{len(questions) - 1} questions after the session question; adding them detaches no answer "
+                      "(change-costs: hints)")
+        elif missing:
+            audit.add('warn', 'hints', f"{len(missing)} questions after the session question have no hint (rule 18): "
+                      + ', '.join(label(q) for q in missing[:8]) + ('…' if len(missing) > 8 else ''))
+    if hints_text is not None and not with_hints:
+        audit.add('look', 'hints', "set_hints_text() in a lab without hint(): the text is shown nowhere")
+    if not with_hints:
+        return
+
+    short = []
+    for q in with_hints:
+        found = levels[id(q)]
+        gap = [n for n in range(1, found[-1] + 1) if n not in found]
+        if gap:
+            audit.add('look' if ignored else 'error', 'hints', f"{label(q)}: hints of the levels {found}, no level "
+                      f"{', '.join(map(str, gap))}: nobody can take the levels after a gap; sre check fails "
+                      "(pitfalls: hint())")
+        elif found[-1] < 3:
+            short.append(f"{label(q)}: {found[-1]}")
+        if isinstance(q.description, dict) and len(q.description) > 1:
+            per_language = {lang: hint_levels(t) for lang, t in q.description.items()}
+            if len({tuple(v) for v in per_language.values()}) > 1:
+                # a hint() without its translation falls back to the source text (same levels): that one is a
+                # MISSING of check_sre_translations; here a description written apart per language
+                audit.add('warn', 'hints', f"{label(q)}: the hints do not have the same levels in every language "
+                          f"({per_language}): a description written per language with other hints?")
+        for lang in languages:
+            t = text_in(q.description, lang)
+            if t and form_fields(keep_fragments(t, instructor=False, hints=None)) != form_fields(strip_instructor(t)):
+                audit.add('error', 'hints', f"{label(q)} ({lang}): a form field @@{{…}}@@ inside a hint() (rule 18)")
+                break
+    if short:
+        audit.add('look', 'hints', "questions with fewer than the three levels of rule 18: " + ', '.join(short[:8])
+                  + ('…' if len(short) > 8 else ''))
+
+    # a hint that gives a value the forms ask for, which no question shows without its hints
+    shown = ' '.join(str(v) for q in questions for x in (q.title, q.description)
+                     for v in (strip_instructor(x).values() if isinstance(x, dict) else [strip_instructor(x)]))
+    shown += ' ' + ' '.join(ns.informations.values() if isinstance(ns.informations, dict)
+                            else [str(ns.informations or '')])
+    given = set()
+    for q in questions:
+        answer = final.get(q.question_hash)
+        if answer is None:
+            continue
+        values = {}
+        if getattr(q, 'fields', None):
+            try:
+                values = json.loads(answer) if isinstance(answer, str) else dict(answer)
+            except (ValueError, TypeError):
+                values = {}
+            kinds = {c.name: c.kind for c in field_chunks(parse_form_description(
+                TranslatedText.from_value(strip_instructor(q.description)).resolve(default)))}
+            values = {k: v for k, v in values.items() if kinds.get(k) in ('line', 'multiline')}
+        else:
+            values = {'answer': answer}
+        for name, value in values.items():
+            value = str(value).strip()
+            if not (len(value) >= 5 or (len(value) >= 3 and any(c.isdigit() for c in value))) or occurs(value, shown):
+                continue
+            for h in with_hints:
+                for lang in languages:
+                    t = text_in(h.description, lang)
+                    if t and occurs(value, keep_fragments(t, instructor=False, hints=None)):
+                        whose = 'its field' if h is q else f"the field of {label(q)}"
+                        given.add(f"{label(h)}: a hint gives the value of {whose} {name} ({value!r})")
+    for g in sorted(given)[:8]:
+        audit.add('warn', 'hints', f"{g}, which no question shows without its hints: a hint says where to read a "
+                  "value, never the value (rule 18)")
+
+    # the cost: every level of every question taken, against none
+    if ignored:
+        return
+    taken = [hint_entry(q.question_hash, n, at='2026-01-01T00:00:00')
+             for q in with_hints for n in range(1, levels[id(q)][-1] + 1)]
+    lost = {}
+    try:
+        for outputs, answers in ((lambda m, c, s: ('', 0), 'final'), (lambda m, c, s: ('', 1), None)):
+            none, _ = simulate(module, ns, outputs, answers=answers)
+            every, _ = simulate(module, ns, outputs, answers=answers, hints=taken)
+            for a, b in zip(none.get_grade_list(), every.get_grade_list()):
+                if str(a.title) == str(b.title) and b.grade < a.grade:
+                    lost[str(a.title)] = f"{a.grade:g} → {b.grade:g}"
+    except BaseException:  # noqa: BLE001
+        audit.add('error', 'hints', "grade() raises with every level of the hints taken:\n"
+                  + traceback.format_exc(limit=6))
+        return
+    summary['cost'] = lost or None
+    if lost:
+        text = ', '.join(f"{t} {v}" for t, v in list(lost.items())[:8])
+        audit.add('look', 'hints', f"the hints cost points (every level taken: {text}); free is the default of "
+                  "rule 18: was the cost the user's choice?")
+        if hints_text is None:
+            audit.add('warn', 'hints', "the hints cost points and the lab does not say so: set_hints_text(tr(…)) "
+                      "tells the student before each hint (rule 18)")
+    elif calls:
+        audit.add('look', 'hints', f"grade() calls hints_used() ({calls} calls) but no element lost points offline "
+                  "with every level taken: the elements it lowers may score 0 here (read on the machines). Read the "
+                  "grading: free is the default of rule 18" + ("" if hints_text is not None else
+                                                                 ", and a cost needs set_hints_text()"))
+    elif hints_text is not None:
+        audit.add('look', 'hints', "free hints with set_hints_text(): the student confirms each hint; does the "
+                  "text say they are free? (rule 18: no text for free hints)")
+    if getattr(module, 'allow_save_restore', False):
+        audit.add('look', 'hints', "hints with allow_save_restore = True: a project restored from an earlier save "
+                  "has only the hints taken before that save")
 
 
 def text_in(value, lang):
@@ -567,12 +741,12 @@ def run(path, seed, html_dir=None, exam=False):
     if grade_i is not None:
         for i, q in enumerate(grade_i.get_questions_ordered()):
             label = f"question {i + 1} ({str(text_in(q.title, default) or '')[:50]!r})"
-            if not (has_instructor(q.title) or has_instructor(q.description)):
+            if not (has_solution(q.title) or has_solution(q.description)):
                 audit.add('warn', 'instructor', f"{label}: no instructor() solution (rule 8)")
                 continue
             for lang in languages:
                 parts_text = [text_in(q.title, lang), text_in(q.description, lang)]
-                if not any(t and has_instructor(t) for t in parts_text):
+                if not any(t and has_solution(t) for t in parts_text):
                     audit.add('warn', 'instructor', f"{label}: no solution in {lang}")
 
     # a second instance
@@ -625,8 +799,10 @@ def run(path, seed, html_dir=None, exam=False):
                     if isinstance(value, dict) and words(value) >= 3 and not instructor:
                         missing.setdefault(lang, []).append(where)
                     continue
-                # the fields of a form (@@{name:spec}@@) are drawn by the GUI, not by markdown
-                html = markdown_to_html(re.sub(r'@@\{.*?\}@@', 'FIELD', t), show_instructor=instructor)
+                # the fields of a form (@@{name:spec}@@) are drawn by the GUI, not by markdown; the instructor view
+                # draws every level of the hints, a student's first view none
+                html = markdown_to_html(re.sub(r'@@\{.*?\}@@', 'FIELD', t), show_instructor=instructor,
+                                        hints=None if instructor else 0)
                 mode = 'instructor' if instructor else 'student'
                 if html_dir and (where == 'course' or where.startswith('question ')):
                     pages.setdefault((lang, mode), []).append(f"<h2>{where}</h2>\n{html}")
@@ -641,7 +817,7 @@ def run(path, seed, html_dir=None, exam=False):
                 if has_markers(t):     # @@sec / @@ref / @@toc / @@tag left after the resolution
                     render.setdefault(('error', where, 'a @@ marker left (outside the course?)'), []).append(
                         f"{lang}/{mode}")
-                if not instructor and has_instructor(t):
+                if not instructor and has_solution(t):     # a hint() is kept in every project: not a leak
                     render.setdefault(('error', where, 'instructor text outside instructor mode'), []).append(lang)
     if html_dir:
         out = Path(html_dir)
@@ -656,6 +832,7 @@ def run(path, seed, html_dir=None, exam=False):
         audit.add('warn', 'translations', f"{len(places)} texts without {lang} (a language of the lab): "
                   f"{', '.join(places[:6])}{'…' if len(places) > 6 else ''}")
 
+    hint_checks(audit, path, module, ns, grade, questions, final, states, languages, default, exam)
     source_checks(audit, path, module)
 
     # identifiers that look French
@@ -778,6 +955,12 @@ def main():
             print(f"   part {part}: {row['max']:g}{extra} ({row['elements']} elements)")
         print("   states: " + ', '.join(f"{k}{'' if not v['user_allowed'] else ' (user)'}"
                                          for k, v in s.get('states', {}).items()))
+        h = s.get('hints')
+        if h:
+            how = ('ignored (no_hints = True)' if h['ignored'] else 'none' if not h['questions']
+                   else f"cost: {', '.join(f'{t} {v}' for t, v in h['cost'].items())}" if h['cost']
+                   else 'free offline, but grade() calls hints_used()' if h['hints_used_calls'] else 'free')
+            print(f"   hints: {h['questions']} questions, {h['levels']} levels; {how}")
         if s.get('exam'):
             print(f"   allow_self_grade {s.get('allow_self_grade')}; machines students can open: "
                   f"{', '.join(s.get('machines_students_open') or []) or 'none'}")

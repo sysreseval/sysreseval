@@ -6,8 +6,9 @@ so that a case it does not name can still be decided.
 ## Before writing
 
 1. **Agree a plan with the user first** (ask them whenever there is a real choice): the parts with their points,
-   the machines, the image, a new lib module, the bonuses, what each instance draws (rule 16) and how each question
-   is graded: on the machines, a typed answer, any dropdown kept with its reason (rule 17). A lab runs to 1.5–5k
+   the machines, the image, a new lib module, the bonuses, what each instance draws (rule 16), how each question
+   is graded: on the machines, a typed answer, any dropdown kept with its reason (rule 17), and the hints (rule
+   18: three free levels per part unless the user wants otherwise). A lab runs to 1.5–5k
    lines, these choices (the image, one router per part, reference servers) are the user's, and changing a topology
    after the grading is written costs more than asking.
 2. **Read the sources, not the oldest labs.**
@@ -57,7 +58,8 @@ so that a case it does not name can still be decided.
    description is translated, not that it exists).
 8. **Solutions**: every question ends with its solution in `instructor()`, computed for the values of the
    instance, in every language of the lab. Call `instructor()` only from `NetScheme.__init__` or `grade()`, never
-   at module level (the instructor flag is set per project, per thread).
+   at module level (the instructor flag is set per project, per thread). The hints come before it (rule 18): they
+   lead to the solution, they are not it.
 9. **Points**: the total need not be 100; adding a part does not change the points of the others. Grade part and
    element titles are `no_tr("…")` English keys (they are archive keys); their human text goes in
    `description=tr(…)`, which every grade element has: without it the Evaluations tab and the reports show the
@@ -110,6 +112,39 @@ Numbered after the others, so that the references to rules 1–15 (the review sk
     - Why: a dropdown can be guessed and tests recall, a configuration proves the work and the grader can read it.
       Examples: `static_routing2.py` (no form, every point read on the machines), `awk1.py` (the student's program
       run on hidden inputs), `linux-shell.py` (code words found on the machine).
+
+## Hints
+
+Numbered after the others too.
+
+18. **Free hints, three levels, on every question of a part.** `hint(text, level=N)` (from `SRE.lib_sre`) marks a
+    text of a question's description as a hint: the student asks for it with a button of the Questions tab, one
+    level at a time, and an untaken level is never written where the student can read it. API:
+    `docs/sphinx/lab-authoring.md` (*Hints — `hint()`*); the model is `lab/sre/dhcp.py`, the first lab with hints.
+    Why: a stuck student moves on alone, one step at a time, without losing points, and each archive tells the
+    instructor which hints were taken.
+    - **Where**: every question after the session question (rule 5), the bonuses included, in its description,
+      after the task and before the `instructor()` solution, the calls side by side:
+      `tr(task) + hint(tr(…)) + hint(tr(…), level=2) + hint(tr(…).format(…), level=3) + instructor(…)`.
+    - **Three levels**, each text starting with its label `**Indice N.**` / `**Hint N.**` / `**Hinweis N.**`:
+      1. where to read: the sections of the course (`@@ref:tag@@`, never a number by hand), the files, the manual
+         page;
+      2. the method, the checks and the pitfalls: how to test the configuration, the message of a usual mistake as
+         the tool prints it, the step students forget;
+      3. the key configuration lines with the values of the instance (formatted from `Data`): enough to do the
+         part, less than the solution (which also says why, and gives the form answers).
+      After each group of form fields, one more level-1 text: where to read each value (the file, the command, the
+      line), **never the value**, nor a code word the work must reveal (rule 17), or the form is free.
+    - **Free**: no `self.hints_used()` in `grade()` and no `set_hints_text()`; a free hint then shows at once,
+      without a confirmation, and the Evaluation tab says only *Hints taken: N of M*. A cost only when the user
+      asks for one in the plan: the elements of the question lose a stated amount (`max(0, g - k *
+      self.hints_used("<hash>"))`) and `self.set_hints_text(tr("…"))` says what a hint costs (the student then
+      confirms each one).
+    - **True**: a hint states facts (a message, a default, an option), checked live like the course; the hints run
+      (`reference/deliverables.md`) proves that the last level is enough to do each part.
+    - A hint holds no form field and no `@@sec@@` marker; a hint in a title, the course, a state or a grade
+      description is shown to nobody (`sre check` and `audit.py` note it). The hash of a question ignores its
+      hints.
 
 ## Libraries and images
 

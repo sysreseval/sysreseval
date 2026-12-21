@@ -76,6 +76,9 @@ translation (where the `sre` account does not exist, `src/sre.py` answers `illeg
 - **An English-first file outside `_DRAFT_misc`** (a private lab): no shared test. `de_tool.py check` (per entry),
   `snapshot.py` / `compare.py`, and an offline build read in French (`skills/sre-review-lab/scripts/audit.py`) are
   its guard.
+- **A lab with hints** (`hint()`): a test that counts the labels of the hints per language (`HINT_LABELS` of
+  `tests/lab/test_dhcp_lab.py`) gets `'fr': 'Indice'`. A hint left without its French shows its English
+  in the French page, like any entry (`check_sre_translations` says MISSING).
 - Always: `tests/test_make_titles.py`, `tests/test_lab_list.py`, `tests/test_strip_instructor.py`,
   `src/tools/check_sre_translations.py <lab>` (says `['fr'] languages`, no MISSING but the grade titles left out on
   purpose, no VANISHED).

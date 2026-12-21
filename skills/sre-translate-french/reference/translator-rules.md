@@ -44,6 +44,8 @@ venv/bin/python <G>/de_tool.py merge <lab.py> <work> --lang fr   # writes _TRANS
 - `instructor(…)` fragments are part of the text: translate them. `**Solution.**` stays `**Solution.**`;
   `**For the instructor.**` → `**Pour l'enseignant.**`; `**Answers.**` → `**Réponses.**`; `**Answer.**` →
   `**Réponse.**`.
+- `hint(…)` texts (the hints a student takes one level at a time) too, like the solutions: their label
+  `**Hint N.**` → `**Indice N.**`. The level (`level=2`) is code: nothing to translate.
 - What the machines hold stays English: file contents written on machines, served pages, logs, cheat answers,
   values the grader compares, the text a student must type. A form answer the grader compares with an English
   value: keep the English word in the question and say so in your report.
@@ -84,6 +86,7 @@ venv/bin/python <G>/de_tool.py merge <lab.py> <work> --lang fr   # writes _TRANS
 | Evaluation: / Marking: | Évaluation : |
 | Evaluation (bonus): | Évaluation (bonus) : |
 | for the instructor only | pour l'enseignant seulement |
+| **Hint N.** (a `hint()`) | **Indice N.** |
 | (1 point each) | (1 point chacun) |
 | marking scheme | barème |
 | Contents | Sommaire |

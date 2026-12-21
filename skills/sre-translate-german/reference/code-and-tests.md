@@ -100,6 +100,9 @@ the `titles.json` of its directory (keys sorted: `de`, `en`, `fr`) and the code 
   spot checks next to the English ones; strip-instructor tests count the German entries of the instructor texts too.
 - The published labs of `lab/sre/*.py` have no shared markup test: `de_tool.py check` (per entry) and
   `snapshot.py` / `compare.py` are their guard; their `titles.json` is `lab/sre/titles.json`.
+- **A lab with hints** (`hint()`): a test that counts the labels of the hints per language (`HINT_LABELS` of
+  `tests/lab/test_dhcp_lab.py`) gets `'de': 'Hinweis'`. A hint left without its German shows its source text
+  in the German page, like any entry (`check_sre_translations` says MISSING).
 - Always: `tests/test_make_titles.py`, `tests/test_lab_list.py`, `tests/test_strip_instructor.py`,
   `src/tools/check_sre_translations.py <lab>` (says `['en', 'de'] languages`, no MISSING / VANISHED).
 

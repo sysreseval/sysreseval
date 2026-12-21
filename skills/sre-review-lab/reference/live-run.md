@@ -2,7 +2,8 @@
 
 Proves live that a project gives **0 points untouched and the maximum, bonus included, after `final`**, before the
 changes (a finding when it fails) and after them. The same maximum **after the `instructor()` solutions applied as
-written** (step 3b). Also where the facts of the course are checked. Only on a host the user named for it; never on
+written** (step 3b), and after the last level of the hints applied as written (step 3c). Also where the facts of
+the course and of the hints are checked. Only on a host the user named for it; never on
 a production host they did not offer.
 
 The mechanics are those of `skills/sre-translate-german/reference/live-check.md` (read it: host checks,
@@ -116,6 +117,25 @@ stage, ssh, unit for long runs, cleanup guarded on an empty projects directory).
      the states.
    - **Time**: one project (1–3 minutes) plus the time to write the script, about one `x` line per command of the
      solutions.
+   - The `.md` also lists the hints of each question, by level, apart from the solution: they are read (their
+     facts join step 6), never applied in this run.
+3c. **The hints run**, for a lab whose last level of hints gives configuration lines (rule 18 of the new-lab
+   rules): a student who follows the hints must get the points. The same two calls
+   with `--hints`, on another fresh project:
+   - `live_review.py --solutions-start --hints --out /var/tmp/sre-run-review <lab>` writes `hints-<stem>.md`,
+     `.sh` and `-answers.json`: each question with its hints by level, the last one marked *(apply this level)*,
+     its solution only for the answers of its form (a hint never gives them), and the solution to apply for a
+     question that has no hint (the JSON line lists them in `questions_without_hints`, a finding when the lab
+     should have them).
+   - The script is written as in 3b, but **from the last level of the hints alone**: its lines, the values it
+     gives, the checks of level 2 when level 3 relies on them; nothing from the solution or the solve state. The
+     form answers come from the solutions, as in 3b.
+   - `live_review.py --solutions-eval <project> --hints --answers /var/tmp/sre-run-review/hints-<stem>-answers.json
+     <lab>`: the run `hints`, expected at the maximum with the bonuses.
+   - Below the maximum: each element of `details` names a hint that does not lead to the work (a line missing, a
+     value wrong, a step only the solution gives): a finding of rank 2, fixed in the hint text, then a second run.
+     The messages and behaviours the level-2 texts state are compared with the log, as the observations of 3b.
+   - Time: one more project and its script, often shorter than the solutions' (no observation commands).
 4. **Reading.** One JSON line per run: `ok` (true / false / null when a solve state names no part), `verdict`,
    `details` (elements scoring on `untouched`, below their maximum otherwise), `parts` (points per part).
    `untouched` and `final` must be `ok`; a solve state that is not is a finding (the part depends on another, or
@@ -128,6 +148,8 @@ stage, ssh, unit for long runs, cleanup guarded on an empty projects directory).
      the state does it (another right configuration fails), the grading is too narrow: rank 1;
    - when `final` fails too, the defect is in the lab or the grading first; the solutions run then says nothing
      more.
+   The **hints** run likewise (step 3c): `ok`, or each element below its maximum read against the last level of
+   the hints of its question.
 5. **Mock data.** `--mock-dir` wrote `<run dir>/mock/<lab stem>/<run>.json` in the format the lab tests replay
    (data, outputs, the answers by question hash only, total). Bring them back only when the user chose the replay
    tests: `scp 'root@<host>:/var/tmp/sre-run-review/mock/<stem>/*.json' tests/mock_data/<stem>/`,
@@ -139,8 +161,9 @@ stage, ssh, unit for long runs, cleanup guarded on an empty projects directory).
    (`sysreseval/base13:1.38, nftables 1.1.3, kernel 6.12`); facts worth keeping go into the docstrings of
    `lib/<module>.py`.
 7. **Cleanup**: live-check.md step 6 with the `-review` names, plus `docker network rm` of yours.
-   - A solutions project still running (a failure between the two calls, `--keep`) gets `sre stop <project>`
-     before the guarded `rm`, which needs an empty projects directory.
-   - The `solutions-<stem>.*` files and their log go away with the run directory; remove their copies in `W` too.
+   - A solutions or hints project still running (a failure between the two calls, `--keep`) gets `sre stop
+     <project>` before the guarded `rm`, which needs an empty projects directory.
+   - The `solutions-<stem>.*` and `hints-<stem>.*` files and their logs go away with the run directory; remove
+     their copies in `W` too.
 
    Tell the user what was left.

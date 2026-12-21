@@ -27,7 +27,7 @@ glossary is shared with other labs translated in parallel: stick to it, and note
 
 Step 1. Translate `W/{STEM}.src.txt` ({N} entries, ~{SIZE} KB; read it in pieces with offset/limit) into chunk files
 `W/{STEM}.fr.01.txt`, `W/{STEM}.fr.02.txt`, … Translate everything: course text, questions, grade element
-descriptions, instructor solutions; never summarise or shorten. Run, from the repository root,
+descriptions, hints, instructor solutions; never summarise or shorten. Run, from the repository root,
 `venv/bin/python G/de_tool.py check {LAB} W --lang fr` regularly: fix every error, read every warning (English left
 outside code, a missing space before : ; ? !) and fix those that are not English kept on purpose.
 

@@ -7,13 +7,18 @@ lab/sre/_DRAFT_misc/ntp.py (French first), linux-backup.py and mariadb.py (Engli
 English first (sre-standard-lab-en): `default_language = "en"`, the English text in the tr() literals, no
 inline `fr=`, `_TRANSLATIONS = {}` until the user asks for the French.
 
+Hints (rule 18 of rules.md): free, three levels on the question of the part and on the bonus (where to read, the
+method and the pitfalls, the key lines with the values of the instance), and after the field a level-1 text that
+says where to find the value, never the value.
+
 The module docstring of a real lab says, in English: what the lab teaches, its machines, its parts with their
 points, what the states do, how each part is graded.
 """
 import random
 from dataclasses import dataclass
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import (Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, hint, info_subtitle,
+                         info_toc)
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry
 
@@ -157,6 +162,22 @@ Section @@ref:ip-addr@@.
 1. Donnez à `client` l'adresse `{client}` sur `eth0`.
 2. Vérifiez-la avec `ping {server}` depuis `client`.
 """).format(client=client, server=server.ip)
+            # Hints (rule 18 of rules.md), free: no hints_used() below, no set_hints_text(). After the task and
+            # before the solution, side by side with instructor(), never nested; each text starts with a blank line.
+            + hint(tr("""
+**Indice 1.** La commande et l'écriture d'une adresse sont dans la section @@ref:ip-addr@@, la longueur
+du préfixe dans la section @@ref:prefix@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ip addr show dev eth0` doit montrer l'adresse **avec** sa longueur de préfixe : sans elle, `ip`
+  donne à l'adresse le préfixe /32, et aucune route ne mène plus au réseau de `server`.
+- Une adresse ajoutée par `ip addr add` est perdue quand la machine redémarre : c'est le bonus.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `client` : `ip addr add {client} dev eth0`, puis `ping -c 2 {server}`.
+""").format(client=client, server=server.ip), level=3)
             + instructor(tr("""
 **Solution.** Sur `client` : `ip addr add {client} dev eth0`. Le réseau /{prefix} compte {usable}
 adresses utilisables (2^{bits} − 2).
@@ -168,7 +189,12 @@ adresses utilisables (2^{bits} − 2).
 **Question.**
 
 - nombre d'adresses utilisables par des machines dans ce réseau : @@{usable:[0-9]+}@@
-"""),
+""")
+            # After the fields: where to find the value, never the value (or the form would be free).
+            + hint(tr("""
+**Indice 1.** Le nombre d'adresses d'un réseau /N et les deux adresses réservées : section
+@@ref:prefix@@.
+""")),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
         address_ok = str(client) in addr_out
@@ -190,6 +216,19 @@ adresses utilisables (2^{bits} − 2).
 Écrivez l'adresse de `client` dans son fichier `/etc/network/interfaces` (interface `eth0`, méthode
 `static`).
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:ip-addr@@ dit quel fichier Debian lit au démarrage.
+"""))
+            + hint(tr("""
+**Indice 2.** Une interface y est décrite par une ligne `auto` et un bloc `iface <interface> inet static`,
+l'adresse sur une ligne `address` en retrait, avec sa longueur de préfixe.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `/etc/network/interfaces` de `client` :
+
+```
+{conf}```
+""").format(conf=INTERFACES.format(address=client)), level=3)
             + instructor(tr("""
 **Solution.** `/etc/network/interfaces` sur `client` :
 
@@ -268,6 +307,31 @@ Section @@ref:ip-addr@@.
 2. Check it with `ping {server}` from `client`.
 """,
     """
+**Indice 1.** La commande et l'écriture d'une adresse sont dans la section @@ref:ip-addr@@, la longueur
+du préfixe dans la section @@ref:prefix@@.
+""": """
+**Hint 1.** The command and the way an address is written are in section @@ref:ip-addr@@, the length
+of the prefix in section @@ref:prefix@@.
+""",
+    """
+**Indice 2.**
+
+- `ip addr show dev eth0` doit montrer l'adresse **avec** sa longueur de préfixe : sans elle, `ip`
+  donne à l'adresse le préfixe /32, et aucune route ne mène plus au réseau de `server`.
+- Une adresse ajoutée par `ip addr add` est perdue quand la machine redémarre : c'est le bonus.
+""": """
+**Hint 2.**
+
+- `ip addr show dev eth0` must show the address **with** the length of its prefix: without it, `ip`
+  gives the address the prefix /32, and no route leads to the network of `server` any more.
+- An address added by `ip addr add` is lost when the machine restarts: that is the bonus.
+""",
+    """
+**Indice 3.** Sur `client` : `ip addr add {client} dev eth0`, puis `ping -c 2 {server}`.
+""": """
+**Hint 3.** On `client`: `ip addr add {client} dev eth0`, then `ping -c 2 {server}`.
+""",
+    """
 **Solution.** Sur `client` : `ip addr add {client} dev eth0`. Le réseau /{prefix} compte {usable}
 adresses utilisables (2^{bits} − 2).
 """: """
@@ -283,6 +347,13 @@ usable addresses (2^{bits} − 2).
 
 - number of addresses usable by machines in this network: @@{usable:[0-9]+}@@
 """,
+    """
+**Indice 1.** Le nombre d'adresses d'un réseau /N et les deux adresses réservées : section
+@@ref:prefix@@.
+""": """
+**Hint 1.** The number of addresses of a /N network and the two reserved addresses: section
+@@ref:prefix@@.
+""",
     "adresse de client": "address of client",
     "server joint client": "server reaches client",
     "adresses utilisables": "usable addresses",
@@ -294,6 +365,29 @@ usable addresses (2^{bits} − 2).
 """: """
 Write the address of `client` in its file `/etc/network/interfaces` (interface `eth0`, method
 `static`).
+""",
+    """
+**Indice 1.** La section @@ref:ip-addr@@ dit quel fichier Debian lit au démarrage.
+""": """
+**Hint 1.** Section @@ref:ip-addr@@ says which file Debian reads at boot.
+""",
+    """
+**Indice 2.** Une interface y est décrite par une ligne `auto` et un bloc `iface <interface> inet static`,
+l'adresse sur une ligne `address` en retrait, avec sa longueur de préfixe.
+""": """
+**Hint 2.** An interface is described there by an `auto` line and an `iface <interface> inet static` block,
+the address on an indented `address` line, with the length of its prefix.
+""",
+    """
+**Indice 3.** Dans `/etc/network/interfaces` de `client` :
+
+```
+{conf}```
+""": """
+**Hint 3.** In `/etc/network/interfaces` of `client`:
+
+```
+{conf}```
 """,
     """
 **Solution.** `/etc/network/interfaces` sur `client` :

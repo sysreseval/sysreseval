@@ -97,7 +97,9 @@ agent can run its own `-k <lab>` cases. Then, for each lab: `de_tool.py extract 
 - `venv/bin/python -m pytest -q -p no:cacheprovider` on: the shared test of the directory (whole file), every lab
   test file touched, the lib tests of those labs, `tests/test_make_titles.py`, `tests/test_lab_list.py`,
   `tests/test_strip_instructor.py`. `src/tools/check_sre_translations.py <lab>` for each lab.
-- Read a sample of every lab yourself (two short entries and a slice of the course).
+- Read a sample of every lab yourself (two short entries and a slice of the course; a question with its hints
+  when the lab has some: the instructor pages of `skills/sre-review-lab/scripts/audit.py <lab> --html W/html`
+  draw every level).
 - Live, when the user offers a test host: `reference/live-check.md`.
 
 ## 7. Report and commit
