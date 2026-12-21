@@ -11,6 +11,7 @@ Kathara and Docker are not needed: Grade0.run_tests_on_machine is patched to
 return predetermined exetests-format output, and the Kathara manager is the
 MagicMock stub already installed by conftest.py.
 """
+import errno
 import io
 import json
 import os
@@ -1835,6 +1836,80 @@ class TestInstructorMode:
 # ---------------------------------------------------------------------------
 # Types of switch of the networks (hub / switch / managed switch)
 # ---------------------------------------------------------------------------
+
+class TestInfoJsonThatCouldNotBeWritten:
+    """info.json is written in a file beside the projects, which takes its place once it is whole.
+    A save that fails on the way (a full disk, a command interrupted) leaves nothing of that
+    file, no name in the directory of the projects and no descriptor in the process, and the
+    info.json of before; the error is the one of the failure."""
+
+    @staticmethod
+    def _descriptors_on(identity) -> list:
+        """The descriptors of this process that are on the file *identity* (device, inode)."""
+        found = []
+        for name in os.listdir('/dev/fd'):
+            try:
+                st = os.fstat(int(name))
+            except (OSError, ValueError):       # the descriptor of this listing, closed by now
+                continue
+            if (st.st_dev, st.st_ino) == identity:
+                found.append(int(name))
+        return found
+
+    @pytest.mark.parametrize('step, error, gone', [
+        ('fsync', OSError(errno.ENOSPC, 'No space left on device'), False),
+        ('fchmod', PermissionError(errno.EPERM, 'Operation not permitted'), False),
+        ('fchown', PermissionError(errno.EPERM, 'Operation not permitted'), False),
+        ('replace', OSError(errno.EIO, 'Input/output error'), False),
+        # the file is no longer there when it is to be removed: the error stays the first one
+        ('replace', OSError(errno.EIO, 'Input/output error'), True),
+        # a command interrupted while it writes
+        ('fsync', KeyboardInterrupt(), False),
+    ], ids=['fsync', 'fchmod', 'fchown', 'replace', 'replace-file-gone', 'interrupted'])
+    def test_nothing_is_left_of_a_save_that_failed(self, instructor_env, mock_sre_args, monkeypatch,
+                                                   step, error, gone):
+        from SRE.command.instructor_mode import action_set_instructor_mode
+        rln = _start_instructor_lab(False)
+        mock_sre_args.running_lab = rln
+        projects = params.sre_projects_dir
+        info_path = Path(params.info_filename(rln))
+        text, inode = info_path.read_bytes(), info_path.stat().st_ino
+        entries = sorted(os.listdir(projects))
+        real, failed = getattr(os, step), []
+
+        def failing(target, *args, **kwargs):
+            """*step* fails for the file being written (the one new name beside the projects),
+            given by its descriptor or, for the rename, by its name."""
+            new = set(os.listdir(projects)) - set(entries)
+            if len(new) == 1 and os.path.samestat(os.stat(target), os.stat(os.path.join(projects, *new))):
+                st = os.stat(target)
+                failed.append((st.st_dev, st.st_ino))
+                if gone:
+                    os.unlink(target)
+                raise error
+            if step != 'fchown':        # (root's fchown of another file: not for a plain user)
+                return real(target, *args, **kwargs)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(os, step, failing)
+            if step == 'fchown':        # only root gives the file to the account
+                patched.setattr(os, 'geteuid', lambda: 0)
+            with pytest.raises(type(error)) as caught:
+                action_set_instructor_mode()
+            assert caught.value is error
+            assert len(failed) == 1
+            # nothing left: no name beside the projects, no descriptor (the frames of the
+            # failure are still held here), and the info.json of before
+            assert sorted(os.listdir(projects)) == entries
+            assert self._descriptors_on(failed[0]) == []
+            assert (info_path.read_bytes(), info_path.stat().st_ino) == (text, inode)
+
+        # the next save is a whole one
+        action_set_instructor_mode()
+        assert sorted(os.listdir(projects)) == entries
+        assert _info(rln)['instructor_mode'] is True and info_path.stat().st_ino != inode
+        assert stat.S_IMODE(info_path.stat().st_mode) == 0o644
+
 
 _SWITCH_LAB_PATH = Path(__file__).parent / 'labs' / 'switch_test_lab.py'
 

@@ -1,3 +1,4 @@
+import contextlib
 import datetime
 import enum
 import fnmatch
@@ -2696,19 +2697,24 @@ class Grade0:
         info_filename = params.info_filename(self.net_scheme.running_lab_name)
 
         # always a new file, also when nothing changed in it: see save_lab_info()
-        temp_file = tempfile.NamedTemporaryFile(
-            delete=False,
-            dir=Path(self.net_scheme.get_public_lab_dir()).parent)
-        with open(temp_file.name, "w") as f:
-            print(info_json, file=f)
-            f.flush()
-            os.fsync(f.fileno())
-            os.chmod(temp_file.name, 0o644)
-            if os.geteuid() == 0:
-                # root is only dropped temporarily for a lab with privileged machines, and the
-                # Kathara calls above leave the euid at 0: info.json stays sre's
-                os.fchown(f.fileno(), params.sre_uid, -1)
-        os.replace(temp_file.name, info_filename)
+        fd, temp_name = tempfile.mkstemp(dir=Path(self.net_scheme.get_public_lab_dir()).parent)
+        try:
+            with open(fd, "w") as f:
+                print(info_json, file=f)
+                f.flush()
+                os.fsync(f.fileno())
+                os.fchmod(f.fileno(), 0o644)
+                if os.geteuid() == 0:
+                    # root is only dropped temporarily for a lab with privileged machines, and the
+                    # Kathara calls above leave the euid at 0: info.json stays sre's
+                    os.fchown(f.fileno(), params.sre_uid, -1)
+            os.replace(temp_name, info_filename)
+        except BaseException:
+            # a save that failed (a full disk, a command interrupted) leaves nothing beside the
+            # projects: the file that did not become info.json is removed
+            with contextlib.suppress(OSError):
+                os.unlink(temp_name)
+            raise
 
     def add_error(self, error, category=ErrorCategory.ERROR, step: int = 1):
         if self.step != step:
