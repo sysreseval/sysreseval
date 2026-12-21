@@ -1323,7 +1323,7 @@ the web site. An exam is a title, an **audience** (logins and/or groups of any k
 Groups page: a department, a directory group, a custom group), the **labs** to do (the exam-only
 labs, whose names hold `_EXAM_`, `_OLD_`, `_DRAFT_` or `_TESTS_`, are offered here and nowhere
 else; each lab may name a preset of its `Flavor` class, as `sre set-exam --labs lab:preset`
-does), a **duration** and/or a **window** (`start_after`, `end_before`; no start time = the exam
+does, and a lab without one starts with the flavor its directory gives it, if any), a **duration** and/or a **window** (`start_after`, `end_before`; no start time = the exam
 starts when created, for each student as soon as they log in), two delays before the start — the
 **lead** (the other projects of the students are hidden and a countdown appears) and the
 **pre-start** (their exam projects are started in the background) —, the **networks** the
@@ -2709,7 +2709,10 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   [Lab Authoring](lab-authoring.md)). The word *save* is shown only where saving works: on a
   site with the saved projects (`[saves]`, see *Saved projects*), to a user with a personal
   account; the portal leaves the mark out of the lab list it sends anybody else. Then the
-  Flavor form when the lab has one;
+  Flavor form when the lab has one; no form is shown for a lab whose directory gives it a
+  flavor (the option `"@flavors"` of its `titles.json`): the project starts with that flavor
+  at once (see *The flavor and the attributes of a lab in its directory* in
+  [Lab Authoring](lab-authoring.md));
   the progress of the pulls and deploys); with no running project the page shows the SRE logo in large, as the Qt GUI does
   when no project is open. An instructor's cards say the mode of each project (Standard /
   Instructor mode / Debug mode, the words of the Open page), the two non-standard modes also as
@@ -3312,7 +3315,8 @@ What an instructor gets:
   left. `POST /api/projects` takes the optional `host` and `engine`; a student sending either
   gets 403. A project whose engine is named is started as an instructor-mode or a debug
   project is, by a privileged start: a lab that asks its flavor form at startup starts with
-  its default flavor.
+  its default flavor, or with the flavor its directory gives it (`"@flavors"` of its
+  `titles.json`).
 - **The cost of a lab**: two buttons of the Open page. *Lab costs* shows, beside each lab of
   the tree, what one of its projects is counted for on a host: the weight the lab declares, the
   containers its projects had, the memory and the cores, the projects measured and where the

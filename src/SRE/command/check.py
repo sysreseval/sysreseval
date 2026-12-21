@@ -1,8 +1,10 @@
 import importlib.util
+import json
+import os
 import sys
 from pathlib import Path
 
-from .. import params
+from .. import params, titles_settings
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
                      normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
@@ -50,6 +52,49 @@ def _ok(msg: str):
 
 def _fail(msg: str):
     print(f"  FAIL  {msg}")
+
+
+def _settings_of_its_directory(module, lab_cli_arg: str):
+    """What the ``titles.json`` of the directory the lab is named in gives it (the path of the
+    command line, links not resolved: a directory that links the lab of another one has its own
+    settings): the attributes it overwrites are set on *module*, as every command that imports
+    the lab does, one line each with the value of the lab file; its flavor is returned, the one
+    the lab starts with there, ``None`` without one.  A faulty entry fails the check: the
+    commands refuse the lab.  A file that cannot be read gives the lab nothing, as for those
+    commands, and is named."""
+    directory, local_name = titles_settings.entry_of(
+        params.get_lab_name_from_cli_arg(lab_cli_arg, is_path=True), params.lab_dir)
+    titles_file = os.path.join(directory, params.titles_file_name)
+    if not os.path.exists(titles_file):
+        return None
+    try:
+        with open(titles_file, 'r', encoding='utf-8') as f:
+            titles = json.load(f)
+        if not isinstance(titles, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError) as e:
+        print(f"  --  {titles_file} cannot be read ({e}): it gives this lab no flavor and overwrites none of "
+              f"its attributes")
+        return None
+    try:
+        attributes = titles_settings.attributes_of(titles, local_name)
+        value = titles_settings.flavor_of(titles, local_name)
+    except titles_settings.SettingsError as e:
+        _fail(f"{titles_file}: {e}")
+        error_quit("the titles.json of the directory of the lab has a faulty entry for it")
+    for name, (before, after) in titles_settings.apply(module, attributes).items():
+        _ok(f"{name} = {after!r}: overwritten by {titles_file} (the lab file: {before!r})")
+    if value is None:
+        return None
+    try:
+        flavor, preset = titles_settings.build_flavor(getattr(module, 'Flavor', None), value)
+    except titles_settings.SettingsError as e:
+        _fail(f'{titles_file}: "{params.titles_flavors_key}", {local_name}: {e}')
+        error_quit("the titles.json of the directory of the lab gives it a flavor it does not take")
+    told = f"the preset {preset!r}" if preset is not None else json.dumps(value, ensure_ascii=False)
+    _ok(f"flavor: {told}, given by {titles_file}: the lab starts with it, without its form, and is checked "
+        f"with it")
+    return flavor
 
 
 def hint_findings(questions, *, informations='', hints_text=None, default_language: str = 'en',
@@ -215,6 +260,7 @@ def action_check():
         _fail("module import failed:")
         raise
     _ok("module imported")
+    flavor = _settings_of_its_directory(module, lab_cli_arg)
     try:
         engines = lab_engines(module)
     except ValueError as e:
@@ -268,7 +314,7 @@ def action_check():
     # ── Step 2: generate Data ─────────────────────────────────────────
     print(f"\n[ 2/{total_steps} ] Calling Data.generate() …")
     try:
-        data = generate_default_data(module)
+        data = generate_default_data(module, flavor)
     except Exception:
         _fail("Data.generate() raised an exception:")
         raise
@@ -300,7 +346,8 @@ def action_check():
     for n in networks:
         print(f"         network: {n.name}{_network_details(n)}")
     # the weight of the lab, as `sre make-titles` stores it for the web portal: what the module
-    # declares, else the sum of its machines (for this Data: the default flavor)
+    # declares, else the sum of its machines (for this Data: the flavor its directory gives the
+    # lab, else the default one)
     summed = normalized_weight(net_scheme.get_weight())
     try:
         declared = declared_lab_weight(module)

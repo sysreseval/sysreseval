@@ -79,7 +79,7 @@ Behaviour:
 - 
 | Option | Effect |
 |--------|--------|
-| `--labs <lab[:flavor] ...>` | Authorised labs; `:flavor` selects a named `Flavor` preset (e.g. `tp1:hard`). Required when creating. |
+| `--labs <lab[:flavor] ...>` | Authorised labs; `:flavor` selects a named `Flavor` preset (e.g. `tp1:hard`). Without it the lab starts with the flavor the `titles.json` of its directory gives it (option `"@flavors"`, see *The flavor and the attributes of a lab in its directory* in [Lab Authoring](lab-authoring.md)), else with its default flavor. Required when creating. |
 | `--start-after <dt>` | Exam opens after this moment. If omitted, the exam is considered open immediately. |
 | `--end-before <dt>` | Exam closes after this moment, regardless of `started_at`. |
 | `--duration <min>` | Hard cap on duration; the exam ends at `started_at + duration` *or* `end_before`, whichever fires first. Only effective once `started_at` is set. When updating an existing `exam.json` that already has a `duration` field, prefix the value with `+` or `-` to adjust the current duration (e.g. `--duration +30` adds 30 min, `--duration -15` subtracts 15 min). |

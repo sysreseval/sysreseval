@@ -11,11 +11,20 @@ from .. import archive_summary, params, web_updates
 from .. import hints as hints_log
 from ..lib_sre import Data0
 from ..params import SRE
-from ..utils import user_not_allowed, error_quit, hints_ignored
+from ..utils import user_not_allowed, error_quit, hints_ignored, apply_lab_attributes, lab_entry
+
+
+# the labs whose attributes overwritten by a titles.json were already told (one line per lab)
+_attributes_told: set = set()
 
 
 def _load_srelab(srelab_arg: str):
-    """Load srelab.py from a file path or a directory containing srelab.py."""
+    """Load srelab.py from a file path or a directory containing srelab.py.
+
+    The lab is the one of the path as it is given, links not resolved: the attributes that the
+    ``titles.json`` of that directory overwrites for it are set on the module (as every command
+    of a running project does: ``utils.apply_lab_attributes``) and told on stderr, since an
+    archive graded again with them may get another grade than with the lab file alone."""
     p = Path(srelab_arg)
     if p.is_dir():
         p = p / params.srelab_py_name
@@ -27,6 +36,14 @@ def _load_srelab(srelab_arg: str):
     spec = importlib.util.spec_from_file_location(params.srelab_py_name.removesuffix(".py"), str(p))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    lab_name = params.get_lab_name_from_cli_arg(str(p), is_path=True)
+    changes = apply_lab_attributes(module, lab_name)
+    if changes and lab_name not in _attributes_told:
+        _attributes_told.add(lab_name)
+        _, local_name, directory = lab_entry(lab_name)
+        told = ', '.join(f"{name} = {value!r}" for name, (_, value) in changes.items())
+        print(f"{local_name}: graded with what {os.path.join(directory, params.titles_file_name)} "
+              f"overwrites in the lab file: {told}", file=sys.stderr)
     return module, str(p.parent)
 
 

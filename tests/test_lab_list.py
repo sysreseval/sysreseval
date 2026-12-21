@@ -400,6 +400,22 @@ class TestLabTree:
         _titles(tmp_lab_dir, '', {"@sort": "manual", "@future": {"x": 1}, "a.py": "A"})
         assert self._names(get_lab_list_with_titles()) == ['a.py']
 
+    def test_the_flavors_and_the_attributes_of_the_labs_change_nothing_in_the_list(self, tmp_lab_dir):
+        """Two options written by hand that the commands of a lab read (`titles_settings`): the
+        list is the one of the file without them, whatever they hold."""
+        _touch(tmp_lab_dir, 'a.py', 's4/b.py')
+        plain = {"@sort": "manual", "a.py": "A", "s4": "Semester 4"}
+        _titles(tmp_lab_dir, '', plain)
+        before = get_lab_list_with_titles(for_a_student_at_the_host=True)
+        for flavors, attributes in (({"a.py": "big", "s4": {"x": 1}, "*": "big"},
+                                     {"*": {"no_hints": True, "disable_local_run": True}, "a.py": {"no_hints": 1}}),
+                                    ("not a table", ["not", "a", "table"])):
+            utils._titles_cache.clear()
+            _titles(tmp_lab_dir, '', {**plain, params.titles_flavors_key: flavors,
+                                      params.titles_attributes_key: attributes})
+            assert get_lab_list_with_titles(for_a_student_at_the_host=True) == before
+            assert get_lab_list() == ['a.py', 's4/b.py']
+
     def test_subdirectory_titles(self, tmp_lab_dir):
         _touch(tmp_lab_dir, 's4/x.py', 'sre/y.py', 'em/z.py')
         _titles(tmp_lab_dir, '', {"s4": {"en": "Semester 4", "fr": "Semestre 4"}, "sre": "Shipped",

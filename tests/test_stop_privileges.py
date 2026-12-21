@@ -105,7 +105,7 @@ def privilege_simulator(monkeypatch, tmp_path):
 @pytest.fixture
 def non_privileged_lab(monkeypatch):
     monkeypatch.setattr(stop_cmd, 'set_all_variables_for_action',
-                        lambda running_lab_name: (MagicMock(), _FakeNetScheme(privileged=False)))
+                        lambda running_lab_name, **_: (MagicMock(), _FakeNetScheme(privileged=False)))
 
 
 def _make_project(state, rln=RLN):
@@ -143,7 +143,7 @@ class TestStopRunningLab:
 
     def test_privileged_lab_undeploys_as_owner(self, privilege_simulator, monkeypatch):
         monkeypatch.setattr(stop_cmd, 'set_all_variables_for_action',
-                            lambda running_lab_name: (MagicMock(), _FakeNetScheme(privileged=True)))
+                            lambda running_lab_name, **_: (MagicMock(), _FakeNetScheme(privileged=True)))
         stop_cmd.stop_running_lab(RLN)
         assert privilege_simulator['undeploys'] == [(HASH, 0, 'uid_of(em)')]
 

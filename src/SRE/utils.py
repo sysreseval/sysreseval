@@ -1,5 +1,6 @@
 import contextlib
 import importlib
+import inspect
 import json
 import math
 import os
@@ -10,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .params import SRE
-from . import access, params
+from . import access, params, titles_settings
 from .origin import project_origin
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
@@ -227,7 +228,8 @@ def refuse_project_of_an_engine_given_up(running_lab_name: str):
 #
 # return module, lab_name, running_lab_name, current_srelab_file
 #
-def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=None, running_lab_name=None):
+def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=None, running_lab_name=None,
+                                  lab_settings=True):
     if start_projet:
         if (lab_cli_arg is None and path is None) or (lab_cli_arg is not None and path is not None) or (
                 running_lab_name is not None):
@@ -307,19 +309,31 @@ def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=Non
             f"       process uid/gid = {os.getuid()}/{os.getgid()} (effective {os.geteuid()}/{os.getegid()})\n"
             f"       sys.path       = {sys.path}"
         )
+    # what the titles.json of the directory of the lab overwrites in its file, before anything
+    # reads the module (not for `sre stop`, which reads none of these attributes: a faulty
+    # entry of that file must not keep a project from being closed)
+    if lab_settings:
+        apply_lab_attributes(module, lab_name)
     return module, lab_name, running_lab_name, current_srelab_file
 
 
-def generate_default_data(module):
+def generate_default_data(module, flavor=None):
     """The ``Data`` of the lab *module* as ``sre start`` generates it without a flavor: the
     class prepared (``compute_pre_generate(None)``), an instance generated, and the default
-    ``Flavor()`` of the lab given to it when it has a ``Flavor`` and ``generate()`` set none."""
-    module.Data.compute_pre_generate(None)
-    data = module.Data.generate()
+    ``Flavor()`` of the lab given to it when it has a ``Flavor`` and ``generate()`` set none.
+
+    With *flavor* (the one the ``titles.json`` of its directory gives the lab: `lab_flavor`),
+    the ``Data`` of a start with that flavor: given to ``compute_pre_generate()`` and to a
+    ``generate()`` that takes one, and to the instance when ``generate()`` set none."""
+    takes_flavor = flavor is not None and 'flavor' in inspect.signature(module.Data.generate).parameters
+    module.Data.compute_pre_generate(flavor if takes_flavor else None)
+    data = module.Data.generate(flavor=flavor) if takes_flavor else module.Data.generate()
     data.compute_post_generate()
     if data.flavor is None:
         flavor_cls = getattr(module, 'Flavor', None)
-        if flavor_cls is not None:
+        if flavor is not None:
+            object.__setattr__(data, 'flavor', flavor)
+        elif flavor_cls is not None:
             object.__setattr__(data, 'flavor', flavor_cls())
     return data
 
@@ -544,19 +558,102 @@ _titles_cache: dict = {}
 
 
 def load_titles(parent_dir_abs: str) -> dict:
-    """Read ``parent_dir_abs/titles.json`` (cached). Returns ``{}`` on any error."""
-    if parent_dir_abs in _titles_cache:
-        return _titles_cache[parent_dir_abs]
+    """Read ``parent_dir_abs/titles.json``. Returns ``{}`` on any error.
+
+    Cached for as long as the file is the one that was read (its inode, time and size): every
+    command that imports a lab reads it (`lab_attributes`), a listing afterwards in the same
+    process too, and a file written meanwhile is read again."""
     path = os.path.join(parent_dir_abs, params.titles_file_name)
     try:
-        with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
+        status = os.stat(path)
+        signature = (status.st_ino, status.st_mtime_ns, status.st_size)
+    except OSError:
+        signature = None
+    cached = _titles_cache.get(parent_dir_abs)
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+    data = {}
+    if signature is not None:
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                data = {}
+        except (OSError, json.JSONDecodeError):
             data = {}
-    except (OSError, json.JSONDecodeError):
-        data = {}
-    _titles_cache[parent_dir_abs] = data
+    _titles_cache[parent_dir_abs] = (signature, data)
     return data
+
+
+#: what a student is told of a lab whose entries in the titles.json of its directory are faulty
+BAD_LAB_SETTINGS = "this lab cannot be used: the settings its directory gives it are not valid"
+
+
+def _quit_on_lab_settings(directory: str, error):
+    """End the command on a faulty entry of the ``titles.json`` of *directory*: a privileged
+    caller reads which file and what is wrong in it, a student that the lab cannot be used."""
+    if in_user_mode():
+        error_quit(BAD_LAB_SETTINGS)
+    error_quit(f"{os.path.join(directory, params.titles_file_name)}: {error}")
+
+
+def lab_entry(lab_name: str) -> tuple:
+    """``(titles, local name, directory)`` of the lab *lab_name* (the lab of a running lab
+    name: ``sre@dhcp.py``, or an absolute path with ``@``): the ``titles.json`` of the
+    directory it is named in (`load_titles`: ``{}`` without a readable one), and its name
+    there (``titles_settings.entry_of``)."""
+    directory, local_name = titles_settings.entry_of(lab_name, params.lab_dir)
+    return load_titles(directory), local_name, directory
+
+
+def lab_attributes(lab_name: str) -> dict:
+    """The attributes the ``titles.json`` of its directory overwrites for the lab *lab_name*
+    (its ``params.titles_attributes_key`` option: ``"*"`` then the lab's own table), ``{}``
+    when it sets none.  A faulty entry ends the command (`_quit_on_lab_settings`)."""
+    titles, local_name, directory = lab_entry(lab_name)
+    try:
+        return titles_settings.attributes_of(titles, local_name)
+    except titles_settings.SettingsError as e:
+        _quit_on_lab_settings(directory, e)
+
+
+def apply_lab_attributes(module, lab_name: str) -> dict:
+    """Set on the lab *module*, just imported, the attributes the ``titles.json`` of the
+    directory of *lab_name* overwrites (`lab_attributes`): every command that imports a lab
+    does, so the lab behaves as if its file said so.  ``{attribute: (value of before, value)}``."""
+    return titles_settings.apply(module, lab_attributes(lab_name))
+
+
+def lab_flavor(module, lab_name: str):
+    """``(flavor, preset name)`` the ``titles.json`` of its directory gives the lab *module*
+    named *lab_name* (its ``params.titles_flavors_key`` option), the name being ``None`` for a
+    table of field values; ``None`` when the file names no flavor for it.  A faulty entry, or
+    one the ``Flavor`` of the lab does not take, ends the command (`_quit_on_lab_settings`)."""
+    titles, local_name, directory = lab_entry(lab_name)
+    try:
+        value = titles_settings.flavor_of(titles, local_name)
+    except titles_settings.SettingsError as e:
+        _quit_on_lab_settings(directory, e)
+    if value is None:
+        return None
+    try:
+        return titles_settings.build_flavor(getattr(module, 'Flavor', None), value)
+    except titles_settings.SettingsError as e:
+        _quit_on_lab_settings(directory, f'"{params.titles_flavors_key}", {local_name}: {e}')
+
+
+def lab_settings_mtime(lab_name: str) -> float:
+    """When what the directory of the lab *lab_name* gives it last changed: the time of its
+    ``titles.json``, or of the directory itself when it has none (a file that was removed took
+    its settings with it); 0 when neither can be asked.  For who wonders whether the
+    ``info.json`` of a running project is older than the settings of its lab."""
+    directory, _ = titles_settings.entry_of(lab_name, params.lab_dir)
+    for path in (os.path.join(directory, params.titles_file_name), directory):
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            continue
+    return 0.0
 
 
 def _title_of(titles: dict, local_name: str):
@@ -862,9 +959,9 @@ def resolve_running_lab_name(partial: str) -> str:
     sys.exit(1)
 
 
-def set_all_variables_for_action(running_lab_name):
+def set_all_variables_for_action(running_lab_name, lab_settings=True):
     module_rvlab, lab_name, running_lab_name, current_srelab_file = set_lab_dir_and_import_module(
-        running_lab_name=running_lab_name)
+        running_lab_name=running_lab_name, lab_settings=lab_settings)
     data = module_rvlab.Data.load_from_json_file(params.data_filename(running_lab_name))
     net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)
     return module_rvlab, net_scheme

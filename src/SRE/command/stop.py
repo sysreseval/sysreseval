@@ -68,7 +68,10 @@ def stop_running_lab(running_lab_name: str, lab_hash: str = None, multi_project:
     engine = engine_of_project(running_lab_name)    # read before the directories go
     only_at_entry = root_only_at_entry()
     if lab_hash is None and not only_at_entry:
-        module_rvlab, net_scheme = set_all_variables_for_action(running_lab_name=running_lab_name)
+        # the lab as its file says: what the titles.json of its directory overwrites is not
+        # asked, so a faulty entry there does not keep the project from being closed
+        module_rvlab, net_scheme = set_all_variables_for_action(running_lab_name=running_lab_name,
+                                                                lab_settings=False)
         privileged = net_scheme.has_privileged_machines()
     lab_hash = engine.lab_hash(running_lab_name)
     errors: list[str] = []

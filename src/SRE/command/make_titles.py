@@ -7,7 +7,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from .. import params
+from .. import params, titles_settings
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..utils import (_iter_labs, _lab_tree, error_quit, user_not_allowed, generate_default_data,
@@ -33,11 +33,17 @@ def _import_lab_module(srelab_file: str):
     return module
 
 
-def _load_lab(parent_dir_abs: str, lab_local_name: str):
+def _load_lab(parent_dir_abs: str, lab_local_name: str, settings: dict):
     """Import the lab *lab_local_name* of *parent_dir_abs*: ``(module, lab_path, srelab_file)``,
     *lab_path* being the lab as the lab tree names it (its file, or its directory) and
     *srelab_file* the file imported; the module is ``None`` on an import failure (with a
-    warning)."""
+    warning).
+
+    *settings*: the ``titles.json`` the lab gets its settings from (`_settings_of`).  The
+    attributes it overwrites for the lab are set on the module, as every command that imports
+    the lab does (``utils.apply_lab_attributes``): what is computed from the module is then
+    what the lab is in this directory.  A faulty entry sets nothing here (`_settings_problems`
+    tells it)."""
     lab_path = os.path.join(parent_dir_abs, lab_local_name)
     if os.path.isdir(lab_path):
         srelab_file = os.path.join(lab_path, params.srelab_py_name)
@@ -48,7 +54,53 @@ def _load_lab(parent_dir_abs: str, lab_local_name: str):
     except Exception as e:
         print(f"sre make-titles: skipping {srelab_file}: {e}", file=sys.stderr)
         return None, lab_path, srelab_file
+    try:
+        titles_settings.apply(module, titles_settings.attributes_of(settings, lab_local_name))
+    except titles_settings.SettingsError:
+        pass
     return module, lab_path, srelab_file
+
+
+def _settings_of(path: str) -> dict:
+    """The ``titles.json`` at *path* as the commands of a lab read it (``utils.load_titles``):
+    ``{}`` without a file that holds a JSON object.  Read for the two options written by hand
+    that change what a lab is in its directory (``params.titles_flavors_key``,
+    ``params.titles_attributes_key``); it says nothing (`_read_existing` warns of the file)."""
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _flavor_of_lab(module, lab_local_name: str, settings: dict):
+    """``(flavor, problem)`` of the lab *module*: the flavor *settings* (`_settings_of`) gives
+    it under ``params.titles_flavors_key``, the one it starts with in this directory, ``None``
+    without one; *problem* is why the lab does not take the flavor of its entry (``sre start``
+    refuses the lab), as a sentence, the flavor being ``None`` then.  An entry that is neither
+    a name nor a table is a fault of the file alone, which ``titles_settings.problems`` tells:
+    no flavor and no problem here."""
+    try:
+        value = titles_settings.flavor_of(settings, lab_local_name)
+    except titles_settings.SettingsError:
+        return None, None
+    if value is None:
+        return None, None
+    try:
+        return titles_settings.build_flavor(getattr(module, 'Flavor', None), value)[0], None
+    except titles_settings.SettingsError as e:
+        return None, f'"{params.titles_flavors_key}", {lab_local_name}: {e}'
+
+
+def _settings_problems(titles_file: str, settings: dict, labs, flavor_problems=()):
+    """Warn of every fault of the two options written by hand in *settings*, the content of
+    *titles_file*: those the file tells alone (``titles_settings.problems``, *labs* being the
+    labs of the directory) and *flavor_problems*, those of a flavor its lab does not take.
+    Nothing is changed in the file: a lab with a faulty entry is refused by the commands, so
+    the entry is to be corrected by hand."""
+    for fault in [*titles_settings.problems(settings, labs), *flavor_problems]:
+        print(f"sre make-titles: {titles_file}: {fault}", file=sys.stderr)
 
 
 def _title_of_module(module):
@@ -71,9 +123,10 @@ def _is_lab(module) -> bool:
     return hasattr(module, 'Data') and hasattr(module, 'NetScheme')
 
 
-def _build_lab(module, lab_path: str, *, quiet: bool = False):
-    """The ``NetScheme`` of the lab *module* built without Docker as ``sre check`` does, hence
-    for the default flavor: ``(net_scheme, None)``, or ``(None, problem)`` when the lab cannot
+def _build_lab(module, lab_path: str, *, quiet: bool = False, flavor=None):
+    """The ``NetScheme`` of the lab *module* built without Docker as ``sre check`` does, for
+    *flavor* (the one its directory gives it: `_flavor_of_lab`), else for the default flavor:
+    ``(net_scheme, None)``, or ``(None, problem)`` when the lab cannot
     be built here, *problem* being the words of a warning.  With *quiet* what the build prints
     on stderr (the message of an ``error_quit()``) is dropped: the caller owes nothing to that
     build."""
@@ -81,15 +134,16 @@ def _build_lab(module, lab_path: str, *, quiet: bool = False):
     try:
         with contextlib.redirect_stderr(io.StringIO()) if quiet else contextlib.nullcontext():
             with lab_module_as_srelab(module):
-                return offline_net_scheme(module, generate_default_data(module), lab_name), None
+                return offline_net_scheme(module, generate_default_data(module, flavor), lab_name), None
     except SystemExit:      # error_quit() of the core library or of the lab: its message is printed
         return None, "the lab cannot be built here"
     except Exception as e:
         return None, f"{type(e).__name__}: {e}"
 
 
-def _weight_of_module(module, lab_path: str, srelab_file: str):
-    """``(weight, net_scheme)`` of the lab *module*.  The weight (``params.image_weights``) is
+def _weight_of_module(module, lab_path: str, srelab_file: str, flavor=None):
+    """``(weight, net_scheme)`` of the lab *module*, built for *flavor* when its directory gives
+    it one (`_build_lab`).  The weight (``params.image_weights``) is
     the one the lab declares itself (``params.lab_weight_attribute``), else the sum of the
     weights of the machines of its ``NetScheme`` built without Docker (``_build_lab``).
     ``None`` for a module without ``Data`` / ``NetScheme`` (not a lab) and, with a warning, when
@@ -108,7 +162,7 @@ def _weight_of_module(module, lab_path: str, srelab_file: str):
         undeclared = declared is None
     if not _is_lab(module):
         return declared, None
-    net_scheme, problem = _build_lab(module, lab_path, quiet=not undeclared)
+    net_scheme, problem = _build_lab(module, lab_path, quiet=not undeclared, flavor=flavor)
     if not undeclared:
         return declared, net_scheme
     if net_scheme is not None:
@@ -352,17 +406,33 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
     languages_of: dict[str, dict] = {}
     save_restore_of: dict[str, dict] = {}
     disable_local_run_of: dict[str, dict] = {}
+    # The flavor and the attributes a titles.json gives its labs (two options written by hand,
+    # kept as they are): each lab is looked at as it is in its directory, with the attributes
+    # overwritten there and for the flavor it starts with.  They are read in the file the labs
+    # will be listed in: the one of their directory, or the one of -o.
+    settings_of: dict[str, dict] = {}       # titles file -> its content
+    labs_of: dict[str, list] = {}           # titles file -> the labs it speaks of
+    flavor_problems_of: dict[str, list] = {}
     for parent_dir_abs, lab_local_name in _iter_labs(
         directory_abs, include_exam_only_labs=True, recursive=recursive
     ):
         found = grouped.setdefault(parent_dir_abs, {})
-        module, lab_path, srelab_file = _load_lab(parent_dir_abs, lab_local_name)
+        titles_file = output_file if output_file is not None else os.path.join(parent_dir_abs,
+                                                                                params.titles_file_name)
+        if titles_file not in settings_of:
+            settings_of[titles_file] = _settings_of(titles_file)
+        settings = settings_of[titles_file]
+        labs_of.setdefault(titles_file, []).append(lab_local_name)
+        module, lab_path, srelab_file = _load_lab(parent_dir_abs, lab_local_name, settings)
         if module is None:
             continue
         title = _title_of_module(module)
         if title is not None:
             found[lab_local_name] = title
-        weight, net_scheme = _weight_of_module(module, lab_path, srelab_file)
+        flavor, flavor_problem = _flavor_of_lab(module, lab_local_name, settings)
+        if flavor_problem is not None:
+            flavor_problems_of.setdefault(titles_file, []).append(flavor_problem)
+        weight, net_scheme = _weight_of_module(module, lab_path, srelab_file, flavor)
         if weight is not None:
             weights_of.setdefault(parent_dir_abs, {})[lab_local_name] = weight
         engines = _engines_of_module(module, srelab_file)
@@ -375,6 +445,8 @@ def action_make_titles(directory: str, output_file: str | None, recursive: bool,
             save_restore_of.setdefault(parent_dir_abs, {})[lab_local_name] = True
         if _disable_local_run_of_module(module):
             disable_local_run_of.setdefault(parent_dir_abs, {})[lab_local_name] = True
+    for titles_file, settings in sorted(settings_of.items()):
+        _settings_problems(titles_file, settings, labs_of[titles_file], flavor_problems_of.get(titles_file, ()))
 
     # -d: the sub-directories each titles.json names, those of the lab tree (a lab lies below
     # them: what `sre list --with-titles` lists); with -r the directories holding

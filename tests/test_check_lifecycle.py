@@ -504,3 +504,161 @@ class TestACableHub:
             action_check()
         assert str(error.value) == f"network 'lan': a cable-hub joins two visible machines, {said} plugged into it"
         assert "FAIL  NetScheme() raised an exception" in capsys.readouterr().out
+
+
+# -- the flavor and the attributes the titles.json of its directory gives the lab -------------------
+
+_FLAVOR_LAB = Path(__file__).parent / 'labs' / 'flavor_test_lab.py'
+_HINTS_LAB = Path(__file__).parent / 'labs' / 'hints_test_lab.py'
+
+
+class TestTheSettingsOfItsDirectory:
+    """`sre check` looks at the lab as it is in the directory it is named in: the attributes
+    the titles.json of that directory overwrites and the flavor it gives the lab are told, and
+    the lab is built and graded with them.  A faulty entry fails the check."""
+
+    @pytest.fixture(autouse=True)
+    def _table(self, monkeypatch):
+        monkeypatch.setattr(params, 'default_machine_weight', 1.0)
+        monkeypatch.setattr(params, 'image_weights', {})
+
+    @pytest.fixture
+    def course(self, tmp_path, monkeypatch, mock_sre_args):
+        """`course.titles(...)` writes the titles.json of the directory `course/`, which holds
+        `f.py` (a lab with a Flavor) and `h.py` (a lab with hints); `course.check(name)` runs
+        the check of one of them and gives `(out, err)`, or raises what the check raises."""
+        import json
+        from types import SimpleNamespace
+        monkeypatch.setattr(params, 'authorized_src_dir', [str(tmp_path)])
+        mock_sre_args.state = None
+        mock_sre_args.user = False
+        directory = tmp_path / 'course'
+        directory.mkdir()
+        (directory / 'f.py').write_text(_FLAVOR_LAB.read_text())
+        (directory / 'h.py').write_text(_HINTS_LAB.read_text())
+        course = SimpleNamespace(directory=directory, file=directory / 'titles.json')
+
+        def titles(text=None, **options):
+            keys = {'flavors': params.titles_flavors_key, 'attributes': params.titles_attributes_key}
+            course.file.write_text(text if text is not None else json.dumps(
+                {'f.py': 'F', **{keys[key]: value for key, value in options.items()}}))
+        course.titles = titles
+        return course
+
+    def check(self, mock_sre_args, capsys, path):
+        mock_sre_args.path = str(path)
+        capsys.readouterr()
+        action_check()
+        return capsys.readouterr()
+
+    def failed(self, mock_sre_args, capsys, path):
+        mock_sre_args.path = str(path)
+        capsys.readouterr()
+        with pytest.raises(SystemExit) as failure:
+            action_check()
+        assert failure.value.code != 0
+        captured = capsys.readouterr()
+        assert "All checks passed." not in captured.out
+        return captured
+
+    def test_nothing_is_said_without_file(self, course, mock_sre_args, capsys):
+        out = self.check(mock_sre_args, capsys, course.directory / 'f.py').out
+        assert 'titles.json' not in out and "ok  weight: 2 (2 machine(s))" in out
+        assert "All checks passed." in out
+
+    def test_nothing_is_said_of_a_file_that_sets_nothing_for_the_lab(self, course, mock_sre_args, capsys):
+        course.titles(flavors={'h.py': 3, 'f.py': None}, attributes={'h.py': {'no_hints': 1}})
+        out = self.check(mock_sre_args, capsys, course.directory / 'f.py').out
+        assert 'titles.json' not in out and "All checks passed." in out
+
+    def test_the_attributes_overwritten(self, course, mock_sre_args, capsys):
+        course.titles(attributes={'*': {'no_hints': True, 'maximum_mark': 10},
+                                  'h.py': {'delay_between_self_grade': 120, 'maximum_mark': 40}})
+        out = self.check(mock_sre_args, capsys, course.directory / 'h.py').out
+        assert f"ok  no_hints = True: overwritten by {course.file} (the lab file: unset)\n" in out
+        assert f"ok  maximum_mark = 40: overwritten by {course.file} (the lab file: unset)\n" in out
+        assert f"ok  delay_between_self_grade = 120: overwritten by {course.file} (the lab file: 0)\n" in out
+        assert out.index("module imported") < out.index("no_hints = True: overwritten")
+        # the lab is checked as it is there: its hints are ignored
+        assert "ok  no_hints: the hints of this lab are ignored (3 question(s) with hints, 5 level(s) in all)" in out
+        assert "All checks passed." in out and "FAIL" not in out
+
+    def test_the_other_way(self, course, mock_sre_args, capsys):
+        """The lab file ignores its hints, its directory does not."""
+        (course.directory / 'h.py').write_text(_HINTS_LAB.read_text() + "\nno_hints = True\n")
+        course.titles(attributes={'h.py': {'no_hints': False}})
+        out = self.check(mock_sre_args, capsys, course.directory / 'h.py').out
+        assert f"ok  no_hints = False: overwritten by {course.file} (the lab file: True)\n" in out
+        assert "ok  hints: 3 question(s) with hints, 5 level(s) in all" in out
+        assert "the hints of this lab are ignored" not in out
+
+    def test_a_preset(self, course, mock_sre_args, capsys):
+        course.titles(flavors={'f.py': 'big'})
+        out = self.check(mock_sre_args, capsys, course.directory / 'f.py').out
+        assert (f"ok  flavor: the preset 'big', given by {course.file}: the lab starts with it, without its "
+                f"form, and is checked with it\n") in out
+        assert "ok  weight: 5 (5 machine(s))" in out and "machine: server" in out
+        assert "All checks passed." in out
+
+    def test_a_table_of_fields(self, course, mock_sre_args, capsys):
+        course.titles(flavors={'f.py': {'clients': 2}})
+        out = self.check(mock_sre_args, capsys, course.directory / 'f.py').out
+        assert f'ok  flavor: {{"clients": 2}}, given by {course.file}: the lab starts with it' in out
+        assert "ok  weight: 3 (3 machine(s))" in out and "machine: server" not in out
+
+    def test_a_faulty_attribute_fails(self, course, mock_sre_args, capsys):
+        course.titles(attributes={'*': {'no_hints': 'yes'}})
+        captured = self.failed(mock_sre_args, capsys, course.directory / 'h.py')
+        assert f'FAIL  {course.file}: "@attributes", *: no_hints = \'yes\': true or false is expected\n' in captured.out
+        assert "the titles.json of the directory of the lab has a faulty entry for it" in captured.err
+
+    @pytest.mark.parametrize('flavor, fault, message', [
+        (3, "3 is neither the name of a preset nor a table of field values",
+         "the titles.json of the directory of the lab has a faulty entry for it"),
+        ('nothing', "the Flavor of the lab has no preset named 'nothing'",
+         "the titles.json of the directory of the lab gives it a flavor it does not take"),
+        ({'size': 'huge'}, "size = 'huge': one of 'small', 'large' is expected",
+         "the titles.json of the directory of the lab gives it a flavor it does not take"),
+    ])
+    def test_a_faulty_flavor_fails(self, course, mock_sre_args, capsys, flavor, fault, message):
+        course.titles(flavors={'f.py': flavor})
+        captured = self.failed(mock_sre_args, capsys, course.directory / 'f.py')
+        assert f'FAIL  {course.file}: "@flavors", f.py: {fault}\n' in captured.out
+        assert message in captured.err
+
+    def test_a_flavor_for_a_lab_that_has_none_fails(self, course, mock_sre_args, capsys):
+        course.titles(flavors={'h.py': 'big'})
+        captured = self.failed(mock_sre_args, capsys, course.directory / 'h.py')
+        assert f'FAIL  {course.file}: "@flavors", h.py: the lab defines no Flavor class\n' in captured.out
+
+    @pytest.mark.parametrize('text', ['{"@flavors": {"f.py": "big"}', '["f.py"]'])
+    def test_a_file_that_cannot_be_read_is_named(self, course, mock_sre_args, capsys, text):
+        """The commands read nothing in it (no title either): the lab is the one of its file."""
+        course.titles(text=text)
+        out = self.check(mock_sre_args, capsys, course.directory / 'f.py').out
+        assert f"--  {course.file} cannot be read (" in out
+        assert "it gives this lab no flavor and overwrites none of its attributes" in out
+        assert "ok  weight: 2 (2 machine(s))" in out and "All checks passed." in out
+
+    def test_the_directory_is_the_one_the_lab_is_named_in(self, course, mock_sre_args, capsys, tmp_path):
+        """A link to the lab in another directory: the settings of that directory, not those
+        of the directory of the file."""
+        other = tmp_path / 'other'
+        other.mkdir()
+        (other / 'linked.py').symlink_to(course.directory / 'f.py')
+        course.titles(flavors={'f.py': 'big', 'linked.py': 'tiny'})
+        out = self.check(mock_sre_args, capsys, other / 'linked.py').out
+        assert 'titles.json' not in out and "ok  weight: 2 (2 machine(s))" in out
+        (other / 'titles.json').write_text('{"@flavors": {"linked.py": {"clients": 2}}}')
+        out = self.check(mock_sre_args, capsys, other / 'linked.py').out
+        assert f"given by {other / 'titles.json'}" in out and "ok  weight: 3 (3 machine(s))" in out
+        assert "ok  weight: 5 (5 machine(s))" in self.check(mock_sre_args, capsys, course.directory / 'f.py').out
+
+    @pytest.mark.parametrize('named', ['tp', 'tp/srelab.py'])
+    def test_a_lab_that_is_a_directory(self, course, mock_sre_args, capsys, named):
+        (course.directory / 'tp').mkdir()
+        (course.directory / 'tp' / 'srelab.py').write_text(_FLAVOR_LAB.read_text())
+        course.titles(flavors={'tp': 'big'}, attributes={'tp': {'allow_self_grade': False}})
+        out = self.check(mock_sre_args, capsys, course.directory / named).out
+        assert f"ok  allow_self_grade = False: overwritten by {course.file} (the lab file: True)\n" in out
+        assert "ok  flavor: the preset 'big'" in out and "ok  weight: 5 (5 machine(s))" in out

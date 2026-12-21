@@ -212,6 +212,16 @@ The lab texts exist in the languages of each lab (French and English for the lab
 
 Each lab is loaded at runtime via `importlib.util.spec_from_file_location('srelab', ...)`. The module path must sit under `params.authorized_src_dir` (`/opt/sre/lab/` or `/home/etudiant/`), and `/opt/sre/lib/` is prepended to `sys.path` so labs can `from ips import …`, `from net_config import …`, etc.
 
+### What the directory of a lab gives it
+
+Right after the import, `utils.set_lab_dir_and_import_module()` sets on the module the attributes that the `titles.json` of the directory of the lab overwrites (its option `"@attributes"`; `utils.apply_lab_attributes()`), so that every reader of the module (`getattr(module, name, default)` everywhere) sees the lab as it is in that directory; `sre start` then asks `utils.lab_flavor()` for the flavor the same file gives the lab (its option `"@flavors"`). The user documentation is *The flavor and the attributes of a lab in its directory* in [Lab Authoring](lab-authoring.md).
+
+- **The directory** is the one of the lab name, the part of the running lab name between the two `@@@` (`sre@dhcp.py`, or an absolute path for a lab started by its path): `titles_settings.entry_of()` turns it into a directory and a local name without resolving any link. `sre start -p` resolves its path itself, so such a project is named by the real path; `sre check` and `sre re-eval -s` take the path as it is given.
+- **`src/SRE/titles_settings.py`** is pure (it imports `params` alone and reads the dict of a file, never the file): `attributes_of()` (the table of `"*"` then the lab's, each name in `params.titles_attribute_kinds` with a value of its kind), `apply()`, `flavor_of()`, `build_flavor()` (a preset by its name, or the fields checked against the dataclass then `Flavor0.from_form_dict()`), `problems()` (what `sre make-titles` warns of). A fault is a `SettingsError`; `utils` turns it into the end of the command, with the file and the fault for a privileged caller and one generic line in user mode.
+- **The file is read by every command**, through `utils.load_titles()`, whose cache holds for as long as the file is the one that was read (its inode, time and size). `sre eval` writes `info.json` again when the lab file **or that `titles.json`** (its directory when the file is gone) is newer than it (`utils.lab_settings_mtime()`): this is how a change of the file reaches the GUI and the web pages of a running project.
+- **Who else applies them**: `re_eval._load_srelab()` (`re-eval`, `check-eval`), `make_titles._load_lab()` and `check._settings_of_its_directory()`, which import a lab by themselves. `sre stop` asks for the lab without them (`set_all_variables_for_action(lab_settings=False)`): it reads none of these attributes, and a faulty entry must not keep a project from being closed. The commands that import no lab (`stop` on a host that gives root up, `stop-all`, `wipe`, `links`, `list`) read nothing of the two options.
+- **The trust** is the one of the lab file: the `titles.json` lies beside it in the lab tree, which the students cannot write, and a student never names a lab by a path.
+
 ## Data serialization
 
 `Data0` encodes to JSON/msgpack with a polymorphic envelope:

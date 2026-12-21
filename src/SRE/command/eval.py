@@ -14,7 +14,7 @@ from pathlib import Path
 from ..utils import error_quit, set_all_variables_for_action, user_not_allowed_in_exam_mode, exam_mode_is_on, \
     resolve_running_lab_name, dedup_preserve_order, log_error, project_of_an_engine_given_up, \
     PROJECT_OF_ANOTHER_TIME, called_by_web_agent, exam_is_running, max_self_grades_in_exam, \
-    NOT_IN_EXAM_MODE, hints_ignored
+    NOT_IN_EXAM_MODE, hints_ignored, lab_settings_mtime
 from ..utils_privileges import before_lab_code, drop_privileges_permanently_if_not_needed, \
     drop_privileges_permanently, drop_privileges_temporarily, gain_privileges_if_needed, gain_privileges, root_needed, \
     root_only_at_entry, set_sudo_uid_for_username
@@ -223,8 +223,12 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
     srelab_file = params.get_current_srelab_file_from_running_lab_name(running_lab_name)
     info_file = params.info_filename(running_lab_name)
     srelab_real = os.path.realpath(srelab_file)
+    # info.json is written again when the lab file changed since, or the titles.json of the
+    # directory of the lab, which may overwrite attributes of that file (an evaluation interval,
+    # the hints, ...); the file then written is newer than both, so once per change
     if (os.path.exists(srelab_real) and os.path.exists(info_file)
-            and os.path.getmtime(srelab_real) > os.path.getmtime(info_file)):
+            and max(os.path.getmtime(srelab_real), lab_settings_mtime(net_scheme.lab_name))
+            > os.path.getmtime(info_file)):
         grade = module_rvlab.Grade(net_scheme=net_scheme)
         grade.save_lab_info()
 

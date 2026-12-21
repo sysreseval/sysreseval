@@ -18,8 +18,8 @@ from ..params import SRE
 from ..progress import register_progress_handlers, emit_cables_as_hubs, emit_project_created, emit_pull
 
 from ..utils import NO_LOCAL_RUN, cables_required, called_by_web_agent, declared_lab_weight, error_quit, \
-    in_user_mode, local_run_disabled, log_error, set_lab_dir_and_import_module, should_record_sessions, \
-    student_at_the_host, user_not_allowed_in_exam_mode
+    in_user_mode, lab_flavor, local_run_disabled, log_error, set_lab_dir_and_import_module, \
+    should_record_sessions, student_at_the_host, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently, gain_privileges_if_needed, \
     drop_privileges_permanently_if_not_needed, set_sudo_uid_for_username, drop_privileges_temporarily, \
     gain_privileges
@@ -63,6 +63,10 @@ def _read_xauth_cookie_from_file(path):
     except struct.error:
         return None
     return None
+
+
+#: what a student is told who gives a flavor to a lab whose directory already gives it one
+FLAVOR_ALREADY_SET = "the flavor of this lab is set: it cannot be started with another one"
 
 
 def engine_of_new_project(module_rvlab, requested: str | None = None) -> str:
@@ -160,10 +164,16 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
     engine = engine_of_new_project(module_rvlab, engine)
 
     # --- Flavor handling ---
+    # What decides, in this order: a preset named by a privileged caller or by an exam; the
+    # values a caller gives (a student none, for a lab whose directory gives it a flavor); a
+    # data file or a data version, which carry theirs; the flavor the titles.json of the
+    # directory of the lab gives it (no form then); the form of the lab; its default Flavor().
     flavor = None
     flavor_json = getattr(SRE.args, 'flavor_json', None)
     flavor_kv   = getattr(SRE.args, 'flavor', None)    # list of "key:value" strings
     set_flavor_name = flavor_name if flavor_name is not None else getattr(SRE.args, 'set_flavor_name', None)
+    # read whatever decides in the end: a faulty entry of the file stops every start of the lab
+    given_by_its_directory = lab_flavor(module_rvlab, lab_name)
 
     if set_flavor_name is not None:
         if getattr(SRE.args, 'data_version', None) is not None:
@@ -176,6 +186,8 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
             error_quit(f"Flavor has no preset named '{set_flavor_name}'")
         flavor = preset
     elif flavor_kv is not None or flavor_json is not None:
+        if given_by_its_directory is not None and in_user_mode():
+            error_quit(FLAVOR_ALREADY_SET)
         if getattr(SRE.args, 'data_version', None) is not None:
             error_quit("--flavor/--flavor-json and data_version are mutually exclusive")
         if not hasattr(module_rvlab, 'Flavor'):
@@ -200,6 +212,10 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
                 "message": reason,
             }), file=sys.stderr, flush=True)
             sys.exit(params.exit_code_flavor_not_allowed)
+    elif (given_by_its_directory is not None and data_file is None
+            and getattr(SRE.args, 'data_version', None) is None):
+        # the choice of who wrote the file, like a preset: allowed_by_user() is not asked
+        flavor, set_flavor_name = given_by_its_directory
     elif (in_user_mode() and not skip_flavor_form_at_startup
             and getattr(module_rvlab, 'flavor_form_at_startup', False)):
         flavor_cls = getattr(module_rvlab, 'Flavor', None)

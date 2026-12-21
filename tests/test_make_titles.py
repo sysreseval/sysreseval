@@ -1288,3 +1288,189 @@ class TestKeepTitles:
         assert list(data) == ["s4", "s5", "a.py"]
         assert data == {"s4": "Semester 4", "s5": None, "a.py": "Hand A"}
         assert "(sub-directories without a title: s5)" in capsys.readouterr().err
+
+
+# -- the flavor and the attributes a titles.json gives its labs ("@flavors", "@attributes") ----------
+
+_FLAVOR_LAB = (Path(__file__).parent / 'labs' / 'flavor_test_lab.py').read_text()
+_FLAVORS = params.titles_flavors_key
+_ATTRIBUTES = params.titles_attributes_key
+
+
+def _weights(directory, name: str = 'titles.json'):
+    return _read_titles(Path(directory) / name).get(params.titles_weights_key)
+
+
+class TestSettings:
+    """Two options written by hand that `sre make-titles` keeps as they are, and reads: the
+    options it computes are those of each lab as it is in the directory, with the attributes
+    overwritten there and for the flavor it starts with.  Their faults are warned about."""
+
+    @pytest.fixture(autouse=True)
+    def _table(self, monkeypatch):
+        monkeypatch.setattr(params, 'default_machine_weight', 1.0)
+        monkeypatch.setattr(params, 'image_weights', {})
+
+    def given(self, directory, name: str = 'titles.json', **options):
+        """Write the options (`flavors=`, `attributes=`) in the titles.json of *directory*."""
+        path = Path(directory) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'@sort': 'manual',
+                                    **{{'flavors': _FLAVORS, 'attributes': _ATTRIBUTES}[key]: value
+                                       for key, value in options.items()}}))
+        return path
+
+    def warnings(self, capsys) -> list:
+        """What the last run said of the two options."""
+        return [line for line in capsys.readouterr().err.splitlines()
+                if _FLAVORS in line or _ATTRIBUTES in line]
+
+    def test_both_are_kept_as_written(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'f.py', _FLAVOR_LAB)
+        _write(tmp_lab_dir / 'a.py', _lab(head='title = "A"\n'))
+        flavors = {'f.py': {'size': 'large', 'clients': 2}}
+        attributes = {'*': {'no_hints': True}, 'a.py': {'delay_between_self_grade': 120, 'archive_dirs': ['/x']}}
+        self.given(tmp_lab_dir, flavors=flavors, attributes=attributes)
+        for _ in range(2):
+            _make(tmp_lab_dir)
+            titles = _read_titles(tmp_lab_dir / 'titles.json')
+            assert titles[_FLAVORS] == flavors and titles[_ATTRIBUTES] == attributes
+            assert list(titles)[:3] == ['@sort', _FLAVORS, _ATTRIBUTES]
+            assert self.warnings(capsys) == []
+
+    @pytest.mark.parametrize('text', ['[1, 2]', '"@flavors @attributes"', '3', 'null', '{"@flavors": ', ''])
+    def test_a_file_that_is_no_table_gives_no_settings(self, tmp_lab_dir, text):
+        """As for the commands of a lab (`utils.load_titles`); the file is not there either."""
+        from SRE.command import make_titles
+        path = tmp_lab_dir / 'titles.json'
+        assert make_titles._settings_of(str(path)) == {}
+        path.write_text(text)
+        assert make_titles._settings_of(str(path)) == {}
+        path.write_text('{"@flavors": {"f.py": "big"}}')
+        assert make_titles._settings_of(str(path)) == {"@flavors": {"f.py": "big"}}
+
+    def test_they_are_no_labs_of_the_list(self, tmp_lab_dir):
+        _write(tmp_lab_dir / 'f.py', _FLAVOR_LAB)
+        self.given(tmp_lab_dir, flavors={'f.py': 'big'}, attributes={'*': {'no_hints': True}})
+        _make(tmp_lab_dir)
+        utils._titles_cache.clear()
+        assert [entry['name'] for entry in get_lab_list_with_titles()] == ['f.py']
+
+    def test_the_weight_of_a_lab_is_the_one_of_its_flavor(self, tmp_lab_dir):
+        """What the portal takes as the first estimate of the cost of a project of that entry."""
+        _write(tmp_lab_dir / 'f.py', _FLAVOR_LAB)
+        _make(tmp_lab_dir)
+        assert _weights(tmp_lab_dir) == {'f.py': 2}
+        self.given(tmp_lab_dir, flavors={'f.py': 'big'})
+        _make(tmp_lab_dir)
+        assert _weights(tmp_lab_dir) == {'f.py': 5}
+        self.given(tmp_lab_dir, flavors={'f.py': {'clients': 2}})
+        _make(tmp_lab_dir)
+        assert _weights(tmp_lab_dir) == {'f.py': 3}
+        self.given(tmp_lab_dir, flavors={'f.py': None})
+        _make(tmp_lab_dir)
+        assert _weights(tmp_lab_dir) == {'f.py': 2}
+
+    def test_a_lab_listed_from_the_web_site_only(self, tmp_lab_dir, capsys):
+        """The computed option follows the attribute as the directory overwrites it."""
+        _write(tmp_lab_dir / 'a.py', _lab())
+        _write(tmp_lab_dir / 'b.py', _lab(head=_WEB_ONLY))
+        _write(tmp_lab_dir / 'c.py', _lab())
+        self.given(tmp_lab_dir, attributes={'a.py': {'disable_local_run': True}, 'b.py': {'disable_local_run': False}})
+        _make(tmp_lab_dir)
+        assert _disable_local_run(tmp_lab_dir) == {'a.py': True}
+        self.given(tmp_lab_dir, attributes={'*': {'disable_local_run': True}, 'c.py': {'disable_local_run': False}})
+        _make(tmp_lab_dir)
+        assert _disable_local_run(tmp_lab_dir) == {'a.py': True, 'b.py': True}
+        self.given(tmp_lab_dir)
+        _make(tmp_lab_dir)
+        assert _disable_local_run(tmp_lab_dir) == {'b.py': True}
+        assert self.warnings(capsys) == []
+
+    def test_each_directory_has_its_own(self, tmp_lab_dir):
+        """A course directory that links the lab of another one."""
+        _write(tmp_lab_dir / 'shipped' / 'f.py', _FLAVOR_LAB)
+        (tmp_lab_dir / 'course').mkdir()
+        (tmp_lab_dir / 'course' / 'f.py').symlink_to(tmp_lab_dir / 'shipped' / 'f.py')
+        self.given(tmp_lab_dir / 'course', flavors={'f.py': 'big'}, attributes={'f.py': {'disable_local_run': True}})
+        _make(tmp_lab_dir, recursive=True)
+        assert _weights(tmp_lab_dir / 'shipped') == {'f.py': 2}
+        assert _weights(tmp_lab_dir / 'course') == {'f.py': 5}
+        assert _disable_local_run(tmp_lab_dir / 'shipped') is None
+        assert _disable_local_run(tmp_lab_dir / 'course') == {'f.py': True}
+        assert _FLAVORS not in _read_titles(tmp_lab_dir / 'shipped' / 'titles.json')
+
+    def test_output_file(self, tmp_lab_dir, tmp_path):
+        """The file the labs are listed in is the one their settings are read from."""
+        _write(tmp_lab_dir / 'f.py', _FLAVOR_LAB)
+        self.given(tmp_lab_dir, flavors={'f.py': {'clients': 2}})
+        target = self.given(tmp_path, 'custom.json', flavors={'f.py': 'big'})
+        _make(tmp_lab_dir, output_file=str(target))
+        assert _weights(tmp_path, 'custom.json') == {'f.py': 5}
+        assert _read_titles(target)[_FLAVORS] == {'f.py': 'big'}
+        assert _read_titles(tmp_lab_dir / 'titles.json') == {'@sort': 'manual', _FLAVORS: {'f.py': {'clients': 2}}}
+
+    def test_the_faults_are_warned_about(self, tmp_lab_dir, capsys):
+        """Nothing is corrected: the commands refuse a lab with a faulty entry, and the file is
+        the instructor's to edit."""
+        _write(tmp_lab_dir / 'f.py', _FLAVOR_LAB)
+        _write(tmp_lab_dir / 'a.py', _lab())
+        flavors = {'f.py': 'nothing', 'a.py': 'big', 'gone.py': 'big', 'b.py': 3}
+        attributes = {'a.py': {'no_hints': 1}, '*': {'title': 'x'}, 'gone.py': {'no_hints': True}}
+        path = self.given(tmp_lab_dir, flavors=flavors, attributes=attributes)
+        _make(tmp_lab_dir)
+        said = self.warnings(capsys)
+        assert all(line.startswith(f"sre make-titles: {path}: ") for line in said)
+        said = [line.removeprefix(f"sre make-titles: {path}: ") for line in said]
+        assert said[:3] == ['"@flavors": gone.py is no lab of this directory',
+                            '"@flavors": b.py is no lab of this directory',
+                            '"@flavors", b.py: 3 is neither the name of a preset nor a table of field values']
+        assert said[3] == '"@attributes", a.py: no_hints = 1: true or false is expected'
+        assert said[4].startswith('"@attributes", *: \'title\' is not an attribute a titles.json may set')
+        assert said[5] == '"@attributes": gone.py is no lab of this directory'
+        assert sorted(said[6:]) == ['"@flavors", a.py: the lab defines no Flavor class',
+                                    '"@flavors", f.py: the Flavor of the lab has no preset named \'nothing\'']
+        titles = _read_titles(path)
+        assert titles[_FLAVORS] == flavors and titles[_ATTRIBUTES] == attributes
+        # a lab with a faulty entry is looked at as its file says
+        assert titles[params.titles_weights_key] == {'a.py': 2, 'f.py': 2}
+
+    def test_an_option_that_is_no_table(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'f.py', _FLAVOR_LAB)
+        path = self.given(tmp_lab_dir, flavors=['f.py'], attributes='no_hints')
+        _make(tmp_lab_dir)
+        assert self.warnings(capsys) == [
+            f'sre make-titles: {path}: "@flavors" is not a table ({{lab: value}} is expected)',
+            f'sre make-titles: {path}: "@attributes" is not a table ({{lab: value}} is expected)']
+        assert _weights(tmp_lab_dir) == {'f.py': 2}
+        assert _read_titles(path)[_FLAVORS] == ['f.py']
+
+    def test_a_fault_is_told_once(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'f.py', _FLAVOR_LAB)
+        self.given(tmp_lab_dir, flavors={'f.py': 3})
+        _make(tmp_lab_dir)
+        assert len(self.warnings(capsys)) == 1
+
+    def test_a_lab_that_cannot_be_imported_is_still_a_lab_of_the_directory(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'broken.py', 'raise RuntimeError("boom")\n')
+        self.given(tmp_lab_dir, flavors={'broken.py': 'big'}, attributes={'broken.py': {'no_hints': True}})
+        _make(tmp_lab_dir)
+        assert self.warnings(capsys) == []
+
+    def test_a_file_without_the_options_is_not_changed_by_them(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'f.py', _FLAVOR_LAB)
+        _make(tmp_lab_dir)
+        titles = _read_titles(tmp_lab_dir / 'titles.json')
+        assert _FLAVORS not in titles and _ATTRIBUTES not in titles
+        assert self.warnings(capsys) == []
+
+    def test_the_module_of_a_lab_is_not_left_changed(self, tmp_lab_dir):
+        """Two labs of one file in two directories: what one directory overwrites is not seen
+        by the other (each lab is imported for itself)."""
+        _write(tmp_lab_dir / 'one' / 'a.py', _lab())
+        (tmp_lab_dir / 'two').mkdir()
+        (tmp_lab_dir / 'two' / 'a.py').symlink_to(tmp_lab_dir / 'one' / 'a.py')
+        self.given(tmp_lab_dir / 'one', attributes={'*': {'disable_local_run': True}})
+        _make(tmp_lab_dir, recursive=True)
+        assert _disable_local_run(tmp_lab_dir / 'one') == {'a.py': True}
+        assert _disable_local_run(tmp_lab_dir / 'two') is None

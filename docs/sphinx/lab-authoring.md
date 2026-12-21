@@ -334,6 +334,8 @@ flavor_form_at_startup = True   # show the flavor form when the student opens th
 
 In `Data.generate(flavor)`, check `if flavor is not None` before using flavor fields.
 
+The flavor of a lab may also be chosen once for all the students of a course, without the form: the `titles.json` of the directory the lab is listed in names a preset or gives the field values under its option `"@flavors"` (see [The flavor and the attributes of a lab in its directory](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)).
+
 ## `NetScheme` class
 
 `NetScheme` declares the lab's network topology and exposes the imperative API used by every state method. Topology is declared at class level via three dicts; per-state actions live in methods decorated with `@sre_state` (covered in the next section).
@@ -2957,6 +2959,8 @@ from program_check import ProgramCase, CheckEntry, check_cmd, parse_runs, case_o
 
 Declare these at the top level of `srelab.py` to customize behavior. They are read with `getattr(module, name, default)`, so any attribute may simply be omitted to keep the default.
 
+Some of them may be overwritten for the labs of one directory of the lab tree, without touching the lab file, by the option `"@attributes"` of the `titles.json` of that directory: see [The flavor and the attributes of a lab in its directory](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes) for the list.
+
 ### Lab identity and presentation
 
 | Attribute | Type | Default | Description |
@@ -3000,7 +3004,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `allow_user_states` | `bool` | `False` | If `True`, students can apply states decorated with `@sre_state(user_allowed=True)` from the GUI. States decorated with `user_allowed=False` remain instructor-only |
-| `flavor_form_at_startup` | `bool` | `False` | If `True` and a `Flavor` subclass is defined, the GUI shows the flavor form before calling `sre start`, letting the student parameterize the lab |
+| `flavor_form_at_startup` | `bool` | `False` | If `True` and a `Flavor` subclass is defined, the GUI shows the flavor form before calling `sre start`, letting the student parameterize the lab. No form is asked for a lab whose directory gives it a flavor (`"@flavors"` of its `titles.json`) |
 
 ### Networking
 
@@ -3269,6 +3273,67 @@ The option is about who **starts** a project, not about where it is used. A proj
 So run `sre make-titles` on the directory when a lab starts or stops setting the attribute. Until then, and in a directory without `titles.json`, the lab is listed like the others and refused when the student starts it, with the message above: `sre start` reads the lab itself, and is the rule.
 
 `sre check` says that the lab is started from the web site only, and fails on a value that is neither `True` nor `False` (`sre start` reads the truth of the value: a string, `"False"` too, would disable).
+
+### The flavor and the attributes of a lab in its directory: `"@flavors"`, `"@attributes"`
+
+The same lab file may be offered in several directories of the tree, and an instructor may want it to behave differently in each: started with a given [flavor](#flavor-class) without asking the students the form, without its hints, with another delay between two self-evaluations. Two options written by hand in the `titles.json` of a directory do it, without a copy of the lab file:
+
+```json
+{
+  "@flavors": {
+    "static_routing.py": {"network_size": "medium", "self_evaluation": "basic"},
+    "vlan.py": "fixed"
+  },
+  "@attributes": {
+    "*": {"no_hints": true},
+    "static_routing.py": {"no_mark_on_self_grade": false, "delay_between_self_grade": 120}
+  },
+  "static_routing.py": {"en": "Static routing", "fr": "Routage statique"},
+  "vlan.py": "VLAN"
+}
+```
+
+**Which file speaks of a lab.** The `titles.json` of the directory the lab is **named** in, under its local name there, the one its title is written under (`"dhcp.py"`, `"tp_ssh"` for a directory lab): for the lab `s4/static_routing.py`, the entry `static_routing.py` of `/opt/sre/lab/s4/titles.json`. Links are not resolved, and the options of a directory are not inherited by its sub-directories. A course directory made of symbolic links to the shipped labs therefore has its own settings, while the shipped entries keep the values of the lab files:
+
+```bash
+mkdir /opt/sre/lab/s4
+ln -s ../sre/static_routing.py /opt/sre/lab/s4/static_routing.py
+sre make-titles /opt/sre/lab/s4          # then write the two options in /opt/sre/lab/s4/titles.json
+```
+
+Two links to one lab file in one directory, each with its entry, give two variants of the lab. A link to a **directory lab** is another matter: the tree never walks a directory twice, so such a lab is listed under one of its two names only. For a variant of a directory lab, make a directory of its own holding links to its `srelab.py` and to its state directories (`mkdir s4/tp_ssh; ln -s ../../sre/tp_ssh/srelab.py ../../sre/tp_ssh/initial s4/tp_ssh/`). A lab started by its path (`sre start -p`, `--debug-project`) is named by the real path of its file: it gets the settings of the directory the file is in.
+
+**`"@flavors"`: the flavor a lab starts with.** The value of an entry is either the name of a preset of the `Flavor` class of the lab (`Flavor.fixed = Flavor(...)` in its file) or a table of field values, the fields left out keeping the defaults of the dataclass (`{}`: the default flavor). A lab with an entry starts with that flavor and **never asks its form**, whatever `flavor_form_at_startup` says, for a student in the GUI or on the web site as for a privileged caller. `allowed_by_user()` is not asked: like a preset, the entry is the choice of who wrote the file. `null` is no entry. What decides the flavor of a start, first match:
+
+1. a preset named by a privileged caller (`--set-flavor-name`) or by an exam (`sre set-exam --labs lab:preset`, the preset of an exam of the web site);
+2. the values a privileged caller gives (`--flavor`, `--flavor-json`); a student who gives values to a lab whose entry has a flavor is refused (`the flavor of this lab is set: it cannot be started with another one`);
+3. a data file (`-d`) or a `data_version`, for a privileged caller;
+4. the flavor of the entry;
+5. the form of the lab for a student when `flavor_form_at_startup` is true, else the default `Flavor()`.
+
+So the lab of an exam listed without a preset starts with the flavor of its entry. The field values are checked against the dataclass: the name of each field, and its value when the field is annotated `bool`, `int`, `float`, `str` or `Literal[...]` (true or false, a whole number, a number, a string, one of the values); a field with another annotation takes the value as it is.
+
+**`"@attributes"`: attributes of the lab file overwritten.** The key of an entry is the local name of a lab, or `"*"` for every lab of the directory; its value is a table `{attribute: value}`. For each attribute the table of the lab wins over `"*"`, which wins over the lab file. The attributes that may be written there (see [Module-level Attributes](#module-level-attributes) for what each does):
+
+| Value | Attributes |
+|-------|------------|
+| `true` or `false` | `no_hints`, `no_mark_on_self_grade`, `allow_self_grade`, `hide_potential_penalty_grades_in_self_grade`, `eval_before_exit`, `display_marks_in_auto_evaluations`, `use_numerical_marks`, `allow_user_states`, `flavor_form_at_startup`, `show_link_states`, `export_kathara_project`, `export_schema_pdf`, `disable_local_run` |
+| a whole number, 0 or more | `delay_between_self_grade`, `max_self_grades_in_exam`, `eval_interval_without_exam_mode` |
+| a number above 0 | `maximum_mark` |
+| a list of non-empty strings | `archive_dirs` (the list replaces the one of the lab file) |
+
+The value is set on the module of the lab right after its import, by every command that loads the lab, so the lab behaves as if its file said so. An attribute that the lab file reads itself while it is imported (in a class body, in a default argument) is not concerned: that code ran before. Any other attribute (`allow_save_restore`, `save_key`, `shared_path`, `title`, the images…) is refused there.
+
+**When a change takes effect.** The file is read by every command, like the lab file. A new project gets the settings at its start; a **running project follows the file**: its next command applies the attributes of the moment (an evaluation counts the hints or not, shows the marks or not, by what the file says then), and its `info.json`, which is what the GUI and the web pages show (the hint buttons, the interval of the automatic evaluations, the states a student may apply…), is written again at its next evaluation. The flavor of a project is the one it started with: `"@flavors"` is read by `sre start` alone.
+
+**A file with a fault.** A `titles.json` that is missing, cannot be read or is no JSON object gives no flavor and no attribute, as it gives no title: the labs are the ones of their files. In a file that can be read, a faulty entry **for the lab** (an option that is no table, an unknown attribute, a value of the wrong kind, an unknown preset or field, a value its field does not take, a flavor for a lab without `Flavor`) ends the command: a privileged caller reads the file and the fault (`sre: /opt/sre/lab/s4/titles.json: "@attributes", *: no_hints = 'yes': true or false is expected`), a student one line, `this lab cannot be used: the settings its directory gives it are not valid`. A faulty flavor stops the starts of that lab only, and never a project that runs; a faulty attribute stops every command of the lab, as a lab file that no longer loads does, except `sre stop`: a project can always be closed. The entry of another lab stops nobody else.
+
+**Checking a directory.**
+
+- `sre check /opt/sre/lab/s4/static_routing.py` checks the lab as it is in that directory (the path as it is given, links not resolved): one line per attribute overwritten, with the value of the lab file, one for the flavor; the lab is then built and graded **with that flavor**, and a faulty entry fails the check. A `titles.json` that cannot be read is named.
+- `sre make-titles` keeps both options as they are written, and looks at each lab as it is in its directory: the weight (`"@weights"`) and the languages are those of the lab built with the flavor of its entry, and the labs of `"@disable_local_run"` those the directory makes web-only, so run it again after changing `disable_local_run` there. It warns on stderr of every fault of the two options, and of an entry that names no lab of the directory; it corrects nothing.
+
+**Archives graded again.** `sre re-eval -s <lab>` grades with the lab as it is in the directory of the path given: the attributes its `titles.json` overwrites are applied, and named once on stderr (`static_routing.py: graded with what /opt/sre/lab/s4/titles.json overwrites in the lab file: no_hints = True`). `sre check-eval` without `-s` takes the path the archive recorded, which is the one the project started from. To grade with the lab file alone, give its path in a directory that sets nothing.
 
 ### The order of a directory: `"@sort"`
 

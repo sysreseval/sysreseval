@@ -951,6 +951,14 @@ titles_save_restore_key = "@save_restore"
 # the labs that set disable_local_run), computed by `sre make-titles` like the weights and never
 # written by hand
 titles_disable_local_run_key = "@disable_local_run"
+# The flavor the labs of a directory start with ({local name: preset name | {field: value}}), written
+# by hand and kept by `sre make-titles`: a lab that has one starts with it, without its form
+titles_flavors_key = "@flavors"
+# The attributes of the lab files a directory overwrites ({local name | "*": {attribute: value}}, "*" for
+# every lab of the directory, the table of a lab winning over it), written by hand and kept by
+# `sre make-titles`; the attributes that may be written there: titles_attribute_kinds, below
+titles_attributes_key = "@attributes"
+titles_all_labs_key = "*"
 language_code_pattern = r"[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})?"   # a language code as stored there: fr, en, pt-BR
 lab_weight_attribute = "lab_weight"  # the module attribute of a lab that sets its weight itself
 lab_weight_decimals = 2             # a stored weight is rounded to this many decimals
@@ -1201,6 +1209,33 @@ max_self_grades_in_exam_attribute = "max_self_grades_in_exam"
 # none is offered to a student nor written in the info.json of their project, `sre hint` takes none, and the
 # grading counts none (Grade0.hints_used() is 0).  An instructor still reads them in the instructor view.
 no_hints_attribute = "no_hints"
+
+# The attributes of a lab file that the titles.json of its directory may overwrite (titles_attributes_key),
+# each with the kind of value it takes there: any other name, or a value of another kind, is an error
+titles_attribute_bool = "bool"            # true or false
+titles_attribute_count = "count"          # a whole number, 0 or more
+titles_attribute_positive = "positive"    # a number above 0
+titles_attribute_strings = "strings"      # a list of non-empty strings
+titles_attribute_kinds = {
+    no_hints_attribute: titles_attribute_bool,
+    "no_mark_on_self_grade": titles_attribute_bool,
+    "allow_self_grade": titles_attribute_bool,
+    "hide_potential_penalty_grades_in_self_grade": titles_attribute_bool,
+    "eval_before_exit": titles_attribute_bool,
+    "display_marks_in_auto_evaluations": titles_attribute_bool,
+    "use_numerical_marks": titles_attribute_bool,
+    "allow_user_states": titles_attribute_bool,
+    "flavor_form_at_startup": titles_attribute_bool,
+    show_link_states_attribute: titles_attribute_bool,
+    "export_kathara_project": titles_attribute_bool,
+    "export_schema_pdf": titles_attribute_bool,
+    disable_local_run_attribute: titles_attribute_bool,
+    "delay_between_self_grade": titles_attribute_count,
+    max_self_grades_in_exam_attribute: titles_attribute_count,
+    "eval_interval_without_exam_mode": titles_attribute_count,
+    "maximum_mark": titles_attribute_positive,
+    "archive_dirs": titles_attribute_strings,
+}
 
 self_grade_timestamp_dir = sre_pub_dir + "/last_self_grades"
 
