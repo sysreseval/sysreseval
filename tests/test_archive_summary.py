@@ -1,4 +1,5 @@
 """Tests of SRE.archive_summary: the pure reader of the evaluation archives (Watch page, sre watch)."""
+import errno
 import json
 import os
 from datetime import datetime, timedelta
@@ -7,8 +8,10 @@ import msgpack
 import pytest
 import zstandard as zstd
 
-from SRE import params
+from SRE import archive_pack, params
 from SRE import archive_summary as A
+
+from archive_helpers import pack_archives, run_packing_tool
 
 RLN = '20261025100000@@@sre@dhcp.py@@@alice'
 #: the ``tests`` of a real archive: ``{(machine, step): {(command, timeout): (stdout, exit code)}}``
@@ -672,3 +675,200 @@ class TestLabElements:
         # a debug project: the self-only elements too
         assert [e['label'] for e in A.lab_elements(raw, lang_priority=['en'], debug=True)[0]][-1] == 'self only'
         assert A.lab_elements({}, lang_priority=['en']) == ([], [])
+
+
+class TestScanWithPacks:
+    """The archives of a closed project replaced by one file, its pack (``SRE.archive_pack``,
+    scripts/archives-pack.py): a scan gives the paths they had, a reader reads them there."""
+
+    tree = TestScanWithProjectDirectories.tree
+    listed = TestScanWithProjectDirectories.listed
+    found = staticmethod(TestScan.found)
+
+    @pytest.fixture(autouse=True)
+    def nothing_kept(self):
+        archive_pack.forget()
+        yield
+        archive_pack.forget()
+
+    @pytest.fixture
+    def opened(self, monkeypatch):
+        """The packs a scan opened, by their path."""
+        opened, original = [], archive_pack.manifest
+
+        def manifest(path):
+            opened.append(str(path))
+            return original(path)
+        monkeypatch.setattr(archive_pack, 'manifest', manifest)
+        return opened
+
+    @pytest.mark.parametrize('suffix', ('',) + SUFFIXES)
+    @pytest.mark.parametrize('keep', [False, True])
+    def test_every_level_as_before_they_were_packed(self, tmp_path, suffix, keep):
+        """Each archive once, under the path it had; also when its file is still beside the pack."""
+        base, places = self.tree(tmp_path)
+        entry = str(base) + suffix
+        before = A.scan_archive_dirs([entry])
+        assert len(before) == (len(places) if suffix else 1)
+        packs = pack_archives(base, recursive=True, keep=keep)
+        assert len(packs) > len(places) and (not keep) == (not list(base.rglob(f'*_{ALICE}.zst')))
+        after = A.scan_archive_dirs([entry])
+        assert sorted(after) == sorted(before) and len(set(after)) == len(after)
+        newest = A.newest_by_running_lab_name(after)
+        assert newest == A.newest_by_running_lab_name(before)
+
+    def packed(self, tmp_path):
+        """A plain directory: the two archives of ALICE and of BOB packed, one of CAROL a file."""
+        base = tmp_path / 'archives'
+        base.mkdir()
+        names = [f'20261025100102_{ALICE}.zst', f'20261025110000_{ALICE}.zst', f'20261025090100_{BOB}.zst',
+                 f'20261025121500_{BOB}.zst']
+        for name in names:
+            write_archive(base, name, archive_dict())
+        pack_archives(base)
+        loose = f'20261027235959_{CAROL}.zst'
+        write_archive(base, loose, archive_dict())
+        return base, names, loose
+
+    def test_the_archives_of_a_pack_are_read_under_their_paths(self, tmp_path):
+        base, names, loose = self.packed(tmp_path)
+        paths = A.scan_archive_dirs([str(base)])
+        assert sorted(map(os.path.basename, paths)) == sorted([*names, loose])
+        for path in paths:
+            assert A.summarize(A.read_archive(path), path).running_lab_name == RLN
+            assert A.read_archive(path, max_size=1 << 20)['tests'] == TESTS
+
+    def test_the_packs_of_the_projects_asked_for(self, tmp_path, opened):
+        """In a plain directory too: the pack of another project is not even opened.  An archive
+        that is a file of a listed directory is always given."""
+        base, names, loose = self.packed(tmp_path)
+        entry = str(base)
+        for projects, wanted in (({ALICE}, [ALICE]), ({BOB, CAROL}, [BOB]), (set(), []), ({'another'}, []),
+                                 (None, [ALICE, BOB])):
+            del opened[:]
+            paths = A.scan_archive_dirs([entry], projects=projects)
+            assert sorted(map(os.path.basename, paths)) == sorted(
+                [loose, *(name for name in names if any(name.endswith(f'_{rln}.zst') for rln in wanted))])
+            assert sorted(opened) == sorted(str(base / archive_pack.pack_name(rln)) for rln in wanted)
+
+    def test_the_packs_written_since(self, tmp_path, opened):
+        """A pack has the time of its newest archive: an older one is not opened by the collector."""
+        base, names, loose = self.packed(tmp_path)
+        alice, bob = (base / archive_pack.pack_name(rln) for rln in (ALICE, BOB))
+        os.utime(alice, (1000, 1000))
+        os.utime(bob, (3000, 3000))
+        for since, wanted in ((500, [ALICE, BOB]), (1000, [ALICE, BOB]), (1001, [BOB]), (3000, [BOB]), (3001, [])):
+            del opened[:]
+            paths = A.scan_archive_dirs([str(base)], modified_since=since)
+            assert sorted(map(os.path.basename, paths)) == sorted(
+                [loose, *(name for name in names if any(name.endswith(f'_{rln}.zst') for rln in wanted))])
+            assert len(opened) == len(wanted)
+
+    def test_a_pack_gone_meanwhile(self, tmp_path, monkeypatch):
+        """Unpacked, or replaced, between the listing and its reading: the scan goes on."""
+        base, names, loose = self.packed(tmp_path)
+        lstat = os.lstat
+
+        def gone(path, *args, **kwargs):
+            if archive_pack.is_pack(path) and BOB in str(path):
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+            return lstat(path, *args, **kwargs)
+        monkeypatch.setattr(A.os, 'lstat', gone)
+        paths = A.scan_archive_dirs([str(base)], modified_since=0)
+        assert sorted(map(os.path.basename, paths)) == sorted([loose, *(n for n in names if ALICE in n)])
+
+    @pytest.mark.parametrize('error', [errno.ENOENT, errno.EACCES, errno.ESTALE])
+    def test_a_pack_that_cannot_be_opened(self, tmp_path, monkeypatch, error):
+        """Gone once its time was read, of another account, on a file server that forgot it:
+        the scan goes on with the others."""
+        base, names, loose = self.packed(tmp_path)
+        original = archive_pack.archive_paths
+
+        def refused(pack):
+            if BOB in str(pack):
+                raise OSError(error, os.strerror(error), str(pack))
+            return original(pack)
+        monkeypatch.setattr(archive_pack, 'archive_paths', refused)
+        for options in ({}, {'modified_since': 0}, {'projects': {ALICE, BOB}}):
+            paths = A.scan_archive_dirs([str(base)], **options)
+            assert sorted(map(os.path.basename, paths)) == sorted([loose, *(n for n in names if ALICE in n)])
+
+    def test_a_pack_that_cannot_be_read_gives_nothing(self, tmp_path):
+        """Nor does a link or a directory named as one; the others are listed."""
+        base, names, loose = self.packed(tmp_path)
+        (base / archive_pack.pack_name(ALICE)).write_bytes(b'damaged')
+        (base / archive_pack.pack_name(CAROL)).mkdir()
+        elsewhere = tmp_path / 'elsewhere.tzst'
+        (base / archive_pack.pack_name(BOB)).rename(elsewhere)
+        (base / archive_pack.pack_name(BOB)).symlink_to(elsewhere)
+        assert list(map(os.path.basename, A.scan_archive_dirs([str(base)]))) == [loose]
+        (base / archive_pack.pack_name(BOB)).unlink()
+        elsewhere.rename(base / archive_pack.pack_name(BOB))
+        assert sorted(map(os.path.basename, A.scan_archive_dirs([str(base)]))) == sorted(
+            [loose, *(n for n in names if BOB in n)])
+
+    def test_listing_reads_the_beginning_of_a_pack_once(self, tmp_path, monkeypatch):
+        base, names, loose = self.packed(tmp_path)
+        read, original = [], archive_pack.read_manifest
+        monkeypatch.setattr(archive_pack, 'read_manifest', lambda f: (read.append(1), original(f))[1])
+        whole = []
+        monkeypatch.setattr(archive_pack, 'iter_archives', lambda f, **kwargs: whole.append(1))
+        for _again in range(4):
+            assert len(A.scan_archive_dirs([str(base)])) == 5
+        assert len(read) == 2 and whole == []
+
+
+class TestTheCollectorOverPackedProjects(TestTheCollectorOverEveryLayout):
+    """The same walk once ``scripts/archives-pack.py`` packed the projects: it leaves the
+    directory of a project the time it had and gives a pack the time of its newest archive, so
+    the walk from a cursor still gives what the whole scan gives."""
+
+    @pytest.fixture(autouse=True)
+    def nothing_kept(self):
+        archive_pack.forget()
+        yield
+        archive_pack.forget()
+
+    def build(self, base, suffix, *, touch=True) -> list:
+        names = super().build(base, suffix, touch=touch)
+        times = {d: d.stat().st_mtime for d in [base, *(p for p in base.rglob('*') if p.is_dir())]}
+        for path in base.rglob('*.zst'):                        # real archives, written when their name tells
+            at = params.string_to_datetime(path.name[:14]).timestamp()
+            path.write_bytes(zstd.ZstdCompressor().compress(msgpack.packb(archive_dict(), use_bin_type=True)))
+            os.utime(path, (at, at))
+        for d, at in times.items():
+            os.utime(d, (at, at))
+        self.projects = {d: at for d, at in times.items() if A.PROJECT_DIR_RE.fullmatch(d.name)}
+        assert run_packing_tool(base) == 0
+        return names
+
+    @pytest.mark.parametrize('suffix', ('',) + SUFFIXES)
+    def test_nothing_named_after_the_cursor_is_left_out(self, tmp_path, suffix):
+        super().test_nothing_named_after_the_cursor_is_left_out(tmp_path, suffix)
+        base = tmp_path / 'archives'
+        packs = list(base.rglob('pack_*.tzst'))
+        loose = list(base.rglob('*.zst'))
+        # a project with one archive in a directory is left a file: both kinds are walked
+        assert packs and len(loose) < 13 and sum(len(archive_pack.manifest(p)) for p in packs) + len(loose) == 13
+        assert {d: d.stat().st_mtime for d in self.projects} == self.projects
+
+    @pytest.mark.parametrize('suffix', ['@@@day@@@start', '@@@daystart@@@start', '@@@start'])
+    def test_a_late_cursor_opens_no_pack(self, tmp_path, monkeypatch, suffix):
+        """From a cursor of the 27th in the morning: the projects written in since the 26th at
+        09:00 are listed, and the pack of each is as old as its newest archive."""
+        base = tmp_path / 'archives'
+        self.build(base, suffix)
+        opened, original = [], archive_pack.manifest
+        monkeypatch.setattr(archive_pack, 'manifest', lambda path: (opened.append(str(path)), original(path))[1])
+        paths, more = self.walk(str(base) + suffix, '20261027090000')
+        assert paths == [] and more is False
+        assert sorted(p.rsplit('@@@', 1)[1] for p in opened) in (['carol.tzst'], ['carol.tzst', 'erin.tzst'], [])
+        del opened[:]
+        paths, more = self.walk(str(base) + suffix, '20261101000000')
+        assert paths == [] and opened == []
+
+    test_what_a_late_cursor_spares = None
+    test_the_time_of_the_day_is_what_the_walk_goes_by = None

@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .params import SRE
-from . import access, params, titles_settings
+from . import access, archive_pack, params, titles_settings
 from .origin import project_origin
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
@@ -1020,28 +1020,65 @@ def format_instance_start(instance_start: str) -> str:
 
 def archive_creation_time(path) -> datetime:
     """When an archive was created: the eval date encoded in its filename
-    (see params.get_archive_name), else the file's mtime."""
+    (see params.get_archive_name), else the file's mtime (for an archive that
+    was packed, the time its file had: archive_pack.getmtime)."""
     path = Path(path)
     return (params.get_date_from_archive_name(path.name)
-            or datetime.fromtimestamp(path.stat().st_mtime))
+            or datetime.fromtimestamp(archive_pack.getmtime(path)))
+
+
+def archives_of_directory(directory, recursive: bool = False) -> list[Path]:
+    """The archives of *directory*, sorted: its '*.zst' entries, and the
+    archives of its packs (archive_pack: the archives of a closed project in
+    one file) under the paths they had, each path once.  With *recursive*,
+    those of its subdirectories too.  A pack that cannot be read is given as
+    it is, so that the reader reports it."""
+    directory = Path(directory)
+    glob_fn = directory.rglob if recursive else directory.glob
+    found = set(glob_fn('*' + params.archive_suffix))
+    for pack in glob_fn(params.archive_pack_prefix + '*' + params.archive_pack_suffix):
+        try:
+            packed = archive_pack.expand(pack)
+        except (OSError, ValueError):
+            packed = None
+        if packed is None:
+            if archive_pack.is_pack(pack):
+                found.add(pack)
+            continue
+        found.update(Path(p) for p in packed)
+    return sorted(found)
+
+
+def archives_named(path) -> list[Path]:
+    """What an argument of a command that is no directory names: the archive
+    *path* itself, or, when it is a pack (archive_pack), the archives it holds
+    under the paths they had.  A pack that cannot be read is given as it is, so
+    that the reader reports it."""
+    path = Path(path)
+    try:
+        packed = archive_pack.expand(path)
+    except (OSError, ValueError):
+        packed = None
+    return [path] if packed is None else [Path(p) for p in packed]
 
 
 def collect_archive_paths(files, recursive: bool,
                           start: datetime | None = None,
                           finish: datetime | None = None) -> list[Path]:
     """Archive paths named by *files*: a directory contributes its sorted
-    '*.zst' entries (recursively with *recursive*), anything else is taken
-    as an archive file.  With a bound, only archives whose creation time
-    (see archive_creation_time) lies in [start, finish] are kept; a file that
+    '*.zst' entries and the archives of its packs (archives_of_directory;
+    recursively with *recursive*), a pack contributes the archives it holds,
+    under the paths they had, anything else is taken as an archive file.
+    With a bound, only archives whose creation time (see
+    archive_creation_time) lies in [start, finish] are kept; a file that
     cannot be stat'ed is kept so that the reader reports it."""
     paths: list[Path] = []
     for arg in files:
         p = Path(arg)
         if p.is_dir():
-            glob_fn = p.rglob if recursive else p.glob
-            paths.extend(sorted(glob_fn('*.zst')))
+            paths.extend(archives_of_directory(p, recursive))
         else:
-            paths.append(p)
+            paths.extend(archives_named(p))
     if start is None and finish is None:
         return paths
     kept = []

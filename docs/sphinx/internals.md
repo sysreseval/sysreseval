@@ -426,6 +426,43 @@ The `answers` section is the content of `answers/answers.json` at the time of th
 
 The other keys of `answers` are the hashes of the questions. A question hash is the SHA-256 of the title of the question (and of its description for a form or a display-only block), each taken in the default language of the lab only (`common._question_hash_str()`: the text of `default_language`, or of the first language of a text that lacks it, without the instructor fragments), unless the lab gives `hash=`: a translation may change without detaching the answers. In the releases up to 0.19.0 every language of the texts counted (`common._tt_hash_str()`). `Question.legacy_hash` is that former hash when it differs from the hash, and `Grade0._stored_answer()` reads an answer under the hash, then under the former one, so that the answers files and the archives of that time are still graded by `sre eval`, `re-eval` and `check-eval`. The former hash is written nowhere: `info.json`, the Questions tab of the GUI and the web front-end only know `question_hash`.
 
+### The pack of a closed project
+
+An evaluation always writes the file above. Later, `scripts/archives-pack.py` (see [One file for the archives of a closed project](installation.md#4-sharing-evaluation-archives-for-sre-watch)) may replace the archives a project has in one directory by one file there, **`pack_{running_lab_name}.tzst`** (`params.archive_pack_name()`). The name matches neither `*.zst`, nor the pattern of an archive name, nor the one of the directory of a project: a reader older than the packs ignores the file.
+
+```
+pack_<project>.tzst
+└─ one zstandard frame (level 19, window 2^25 = 32 MiB, content checksum)
+   └─ tar (pax)
+      ├─ MANIFEST.json                    always first
+      ├─ <date 1>_<project>.msgpack       one member per evaluation, in the order of the names
+      └─ ...
+```
+
+- A `.msgpack` member holds the bytes of one archive **decompressed**: the msgpack dict above, as the evaluation wrote it. No difference between evaluations is computed: the compressor still has the earlier evaluations in its window when it meets the next one, which is where the gain comes from.
+- `MANIFEST.json` lists the archives under the names their files had, with the size and the SHA-256 of the decompressed bytes of each and the modification time its file had:
+
+  ```json
+  {"format": "sre-archives-pack", "version": 1,
+   "running_lab_name": "20261222180746@@@sre@dhcp.py@@@alice",
+   "archives": [{"name": "20261222181027_20261222180746@@@sre@dhcp.py@@@alice.zst",
+                 "size": 71234, "sha256": "9f2c…", "mtime": 1798045827.41}]}
+  ```
+
+  (one object per archive, in the order of the names).
+
+  It is the first member, so a pack is listed by decompressing its first kilobytes.
+- A pack is never changed in place: the script writes a new one and renames it over the old one. Its modification time is the one of its newest archive, its mode 0600.
+- **Without `sre`**: `tar --zstd -tvf pack_….tzst` lists it, `tar --zstd -xf` extracts the members, and `zstd -6 <member> -o <date>_<project>.zst` makes a regular archive of one (the same content; not necessarily the same compressed bytes as the file of before).
+- It is one stream: an evaluation is reached by decompressing what precedes it, and a damaged block makes what follows it unreadable while what precedes stays readable.
+
+**A packed archive keeps its path.** `src/SRE/archive_pack.py` is the one reader of archives (`load(path, max_size=None)`, `read_bytes()`, `exists()`, `getmtime()`, `stamp()`): given `<dir>/<date>_<project>.zst` it reads the file when there is one, else the member of `<dir>/pack_<project>.tzst`, else it fails as for a missing file. A file always wins over the member of the same name (an interrupted run of the script leaves both, identical). `archive_paths(pack)` gives the paths the archives of a pack had; that is what `utils.collect_archive_paths()` (the directories and packs given to `sheet`, `outline`, `re-eval`), `utils.archives_named()` (`cat`, `check-eval`) and `archive_summary.scan_archive_dirs()` (the web agent) add to the files they find, a name being given once when it is both a file and in a pack. In `scan_archive_dirs` a pack is filtered like the directory of a project: with *projects*, only the packs of these projects are opened; with *modified_since*, only a pack whose time is not older.
+
+- A reader bounds what it takes from a pack, a file the `sre` account may write and root may read: the manifest (`params.archive_pack_manifest_max_size`), each member (the size its manifest tells, itself bounded by the limit of an archive for a reader that has one), the bytes decompressed in all, the window of the decompressor; only regular members whose name the manifest lists are read, and `tarfile` extracts nothing by itself. The file is opened without following a link.
+- The archives of the packs a command reads are kept in memory while they fit in `archive_pack.CACHE_MAX_BYTES` together (64 MiB; 16 MiB for a reader with a limit, the web agent, which reads a single archive of a bigger pack without keeping the rest): going through a directory, whose archives are read in the order of their dates with the projects mixed, decompresses each pack once.
+- The script checks more than a reader needs (`archive_pack.check()`): the members in the order of the manifest and nothing else, each with its size and SHA-256, the end of the tar stream, and one whole zstandard frame with nothing after it (a pack cut inside the last bytes of its frame still gives every archive to a reader).
+- The portal imports nothing from `SRE`: `portal/archivefiles.py` has its own reader of a pack (the manifest, one member, the same bounds), its names kept equal to those of `params` by a test. Its lookup counts the packs of each directory with the range of their projects, probes `pack_<project>.tzst` after the file in the same places, and compresses the member again (level 6) for the raw download.
+
 ## Save file format
 
 `sre save` writes, and `sre restore` reads, a single `.sre` file (`src/SRE/save_archive.py`). The layout is sequential so that `sre restore -` can consume it from stdin:

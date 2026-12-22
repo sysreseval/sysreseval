@@ -21,9 +21,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-import msgpack
-import zstandard as zstd
-
+from SRE import archive_pack
 from SRE import hints as hints_log
 from SRE import params
 from SRE.common import TranslatedText, _tt_hash_str
@@ -76,15 +74,10 @@ def read_archive(path: str, max_size: int | None = None) -> dict:
     tuples, written as msgpack arrays, and a list is no dict key).  At most *max_size*
     (``params.archive_max_size``) decompressed bytes are read: a bigger archive (a zstd bomb in
     an archive directory, which may be a site or NFS directory) is a ``ValueError``, never the
-    agent's memory."""
+    agent's memory.  An archive that was packed is read from the pack of its project
+    (``archive_pack.load``: *path* is then the path it had)."""
     limit = int(params.archive_max_size if max_size is None else max_size)
-    dctx = zstd.ZstdDecompressor()
-    with open(path, 'rb') as f:
-        with dctx.stream_reader(f) as reader:
-            data = reader.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError(f"{path}: archive bigger than {limit} bytes once decompressed")
-    return msgpack.unpackb(data, raw=False, use_list=False, strict_map_key=False)
+    return archive_pack.load(path, limit)
 
 
 def error_category(entry) -> str:
@@ -129,8 +122,8 @@ def archive_eval_date(raw: dict, path: str) -> datetime:
     if from_name is not None:
         return from_name
     try:
-        return datetime.fromtimestamp(os.path.getmtime(path))
-    except OSError:
+        return datetime.fromtimestamp(archive_pack.getmtime(path))
+    except (OSError, ValueError):
         return datetime.now()
 
 
@@ -170,15 +163,17 @@ def summarize(raw: dict, path: str) -> ArchiveSummary:
     )
 
 
-def _list_directory(directory, paths: list | None = None, *, times: bool = False) -> tuple[list, list]:
+def _list_directory(directory, paths: list | None = None, *, times: bool = False,
+                    packs: list | None = None) -> tuple[list, list]:
     """One listing of *directory*: the paths of its archives are appended to *paths* (when
-    given), and its subdirectories are returned as ``(days, projects)``: those of a day (named as
-    ``params.archive_day`` names them) and those of a project (named as a running lab name:
-    ``params.archive_project_dir_match_pattern``), each a sorted list of ``(name, mtime)``.  Real
-    directories only: a link is not followed.  The time of a subdirectory is read with *times*
-    alone (one more system call each; ``None`` otherwise; one that cannot be read counts as
-    the newest: the directory is then listed, not skipped).  A missing or unreadable directory
-    gives nothing."""
+    given), the names of its packs (``archive_pack``: the archives of a closed project in one
+    file) to *packs* (when given), and its subdirectories are returned as ``(days, projects)``:
+    those of a day (named as ``params.archive_day`` names them) and those of a project (named as
+    a running lab name: ``params.archive_project_dir_match_pattern``), each a sorted list of
+    ``(name, mtime)``.  Real files and directories only: a link is not followed.  The time of a
+    subdirectory is read with *times* alone (one more system call each; ``None`` otherwise; one
+    that cannot be read counts as the newest: the directory is then listed, not skipped).  A
+    missing or unreadable directory gives nothing."""
     days, projects = [], []
     try:
         with os.scandir(directory) as it:
@@ -186,6 +181,10 @@ def _list_directory(directory, paths: list | None = None, *, times: bool = False
                 if ARCHIVE_NAME_RE.fullmatch(entry.name):
                     if paths is not None and entry.is_file(follow_symlinks=False):
                         paths.append(entry.path)
+                    continue
+                if archive_pack.project_of_pack(entry.name) is not None:
+                    if packs is not None and entry.is_file(follow_symlinks=False):
+                        packs.append(entry.name)
                     continue
                 found = days if DAY_DIR_RE.fullmatch(entry.name) else \
                     projects if PROJECT_DIR_RE.fullmatch(entry.name) else None
@@ -234,25 +233,57 @@ def scan_archive_dirs(dirs, since: str | None = None, *, modified_since: float |
       (writing an archive in a directory changes its time), and a day subdirectory named before
       *since* is listed all the same when its time is (``Grade0.save_tests`` gives the directory
       of the day the time of the last archive written in a project under it).
-    - *projects* (running lab names): only the subdirectories of these projects are listed."""
+    - *projects* (running lab names): only the subdirectories of these projects are listed.
+
+    **A pack** (``archive_pack``: the archives of a closed project in one file, in the directory
+    they were in) found in a directory that is listed counts as the directory of its project: the
+    paths its archives had are given (``read_archive`` reads them from the pack), but for those
+    that are files there too, under the two filters of a project directory, in a plain entry as
+    well: *projects* (only the packs of these projects) and *modified_since* (only a pack whose
+    time is that or later: the time of its newest archive).  A pack is opened to be listed (its
+    manifest, kept in memory while the file does not change); one that cannot be read gives
+    nothing."""
     paths = []
     times = modified_since is not None
+
+    def listed(directory, with_times=False):
+        """The archives of *directory*, those of its packs included: ``(days, projects)``."""
+        first, packs = len(paths), []
+        found = _list_directory(directory, paths, times=with_times, packs=packs)
+        if packs:
+            there = set(paths[first:])
+            for name in sorted(packs):
+                if projects is not None and archive_pack.project_of_pack(name) not in projects:
+                    continue
+                pack = os.path.join(directory, name)
+                if times:
+                    try:
+                        if os.lstat(pack).st_mtime < modified_since:
+                            continue
+                    except OSError:
+                        continue        # gone meanwhile: nothing to read either
+                try:
+                    packed = archive_pack.archive_paths(pack)
+                except (OSError, ValueError):
+                    continue
+                paths.extend(path for path in packed if path not in there)
+        return found
 
     def of_projects(directory, found):
         for name, mtime in found:
             if (projects is None or name in projects) and (not times or mtime >= modified_since):
-                _list_directory(os.path.join(directory, name), paths)
+                listed(os.path.join(directory, name))
 
     for entry in dirs or []:
         where = params.split_archive_dir(entry)
-        days, found = _list_directory(where.directory, paths, times=times and where.structured)
+        days, found = listed(where.directory, times and where.structured)
         if not where.structured:
             continue
         of_projects(where.directory, found)
         for day, mtime in days:
             if since is None or day >= since or (times and mtime >= modified_since):
                 directory = os.path.join(where.directory, day)
-                of_projects(directory, _list_directory(directory, paths, times=times)[1])
+                of_projects(directory, listed(directory, times)[1])
     return paths
 
 

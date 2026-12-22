@@ -6,7 +6,7 @@ from .. import hints as hints_log
 from ..common import GradeElement
 from ..lib_sre import Data0
 from ..params import SRE
-from ..utils import user_not_allowed, hints_ignored
+from ..utils import user_not_allowed, hints_ignored, archives_named
 from .re_eval import _load_srelab, _read_archive, _running_lab_name_from_filename
 
 
@@ -53,7 +53,8 @@ def action_check_eval():
     user_not_allowed()
     args = SRE.args
 
-    for archive_path in args.files:
+    # a pack (the archives of a closed project in one file) stands for every archive it holds
+    for archive_path in (str(path) for arg in args.files for path in archives_named(arg)):
         try:
             archive = _read_archive(archive_path)
         except Exception as e:

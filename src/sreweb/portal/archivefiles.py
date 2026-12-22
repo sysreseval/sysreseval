@@ -22,12 +22,20 @@ in the known directories whose range of project names holds the project, and in 
 recently modified ones (a project started after their listing).  A directory named as a
 project is therefore never looked into for anything else than the archives of that project.
 
-Nothing here comes from ``SRE`` (the portal installs alone): the reader and the fields of ``sre
-cat`` are written again, ``tests/test_web_archive_files.py`` compares them with the command's.
-``zstandard`` and ``msgpack`` are imported when first needed (``import_codecs``)."""
+The archives of a closed project may have been replaced by **one file, its pack**
+(``pack_<project>.tzst``, in the directory they were in; ``scripts/archives-pack.py`` of SRE): a
+directory keeps the range of the projects of its packs as it does for the directories of
+projects, and an archive that is no file is looked for in the pack of its project, which is opened
+to see whether it lists the name.  A file is tried before a pack in the places the listings give.
+
+Nothing here comes from ``SRE`` (the portal installs alone): the reader, the reader of a pack and
+the fields of ``sre cat`` are written again, ``tests/test_web_archive_files.py`` compares them
+with the command's.  ``zstandard`` and ``msgpack`` are imported when first needed
+(``import_codecs``)."""
 import asyncio
 import collections
 import errno
+import hashlib
 import heapq
 import json
 import logging
@@ -35,6 +43,7 @@ import math
 import os
 import re
 import stat
+import tarfile
 import threading
 import time
 import urllib.parse
@@ -54,6 +63,27 @@ ARCHIVE_SUFFIX = '.zst'
 # the name of the directory of a project: a running lab name
 # (params.archive_project_dir_match_pattern of SRE: a test keeps them equal)
 PROJECT_DIR_RE = re.compile(r'[0-9]+@@@[^/\x00]+')
+# the pack of a project, its archives in one file (params.archive_pack_* of SRE: a test keeps
+# these names and bounds equal): a tar stream in one zstandard frame, a manifest first, then one
+# member per archive, the bytes of the archive decompressed
+PACK_RE = re.compile(r'pack_([0-9]+@@@[^/\x00]+)\.tzst', re.ASCII)
+PACK_PREFIX = 'pack_'
+PACK_SUFFIX = '.tzst'
+PACK_MEMBER_SUFFIX = '.msgpack'
+PACK_MANIFEST = 'MANIFEST.json'
+PACK_FORMAT = 'sre-archives-pack'
+PACK_VERSION = 1                # a pack of a later version is not read
+PACK_FORMAT_KEY = 'format'
+PACK_VERSION_KEY = 'version'
+PACK_PROJECT_KEY = 'running_lab_name'
+PACK_ARCHIVES_KEY = 'archives'
+PACK_NAME_KEY = 'name'
+PACK_SIZE_KEY = 'size'
+PACK_SHA256_KEY = 'sha256'
+PACK_MTIME_KEY = 'mtime'
+PACK_MANIFEST_MAX = 16 << 20    # bytes of the manifest of a pack
+MAX_PACK_SIZE = 256 << 20       # bytes of the archives of a pack, once decompressed
+ARCHIVE_LEVEL = 6               # the zstandard level of an archive file: one taken out of a pack
 
 MAX_DEPTH = 6                   # sub-directory levels read under the root
 MAX_DIRS = 200_000              # directories kept (about 400 bytes each)
@@ -166,6 +196,9 @@ class DirInfo:
     seen: float = 0.0           # monotonic clock: this stamp first seen
     settled: bool = False       # the listing was taken while the stamp was known to be stable
     error: str = ''             # why it could not be opened or listed ('' = read)
+    klo: str = ''               # smallest / greatest project among the packs directly inside ('' = none)
+    khi: str = ''
+    packs: int = 0              # packs directly inside: counted, opened only for an archive of their project
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +212,8 @@ class Location:
     detail: str = ''            # what could not be read
     checked_age: float = 0.0    # MISSING / PENDING: seconds since the directory was last read
     retry_after: float = 0.0    # PENDING: seconds until it may be read again
+    pack: str = ''              # FOUND: the name of the pack that holds the archive ('' = a file of its own);
+    #                             size is then the one of the pack, mtime the time the file of the archive had
 
 
 class ArchiveFiles:
@@ -298,11 +333,12 @@ class ArchiveFiles:
             # already old, on this clock or on the wall
             settled = now - seen >= self.settle or self._wall() - st.st_mtime >= OLD_MTIME
             try:
-                lo, hi, files, subdirs, plo, phi, projects = self._list(fd)
+                lo, hi, files, subdirs, plo, phi, projects, klo, khi, packs = self._list(fd)
             except OSError as e:
                 info = DirInfo(rel, stamp, seen=seen, error=_reason(e))
             else:
-                info = DirInfo(rel, stamp, lo, hi, files, subdirs, plo, phi, projects, seen, settled)
+                info = DirInfo(rel, stamp, lo, hi, files, subdirs, plo, phi, projects, seen, settled,
+                               klo=klo, khi=khi, packs=packs)
         new[rel] = info
         if info.error:
             unread.append((rel, info.error))
@@ -334,8 +370,8 @@ class ArchiveFiles:
 
     def _list(self, fd: int) -> tuple:
         self.stats['listings'] += 1
-        lo = hi = plo = phi = ''
-        files = projects = 0
+        lo = hi = plo = phi = klo = khi = ''
+        files = projects = packs = 0
         subdirs = []
         with os.scandir(fd) as entries:
             for entry in entries:
@@ -348,6 +384,14 @@ class ArchiveFiles:
                         lo = name
                     if name > hi:
                         hi = name
+                elif (packed := PACK_RE.fullmatch(name)) is not None:
+                    # the pack of a project: found by the name of the project, opened when asked
+                    packs += 1
+                    project = packed.group(1)
+                    if not klo or project < klo:
+                        klo = project
+                    if project > khi:
+                        khi = project
                 elif name != 'lost+found' and entry.is_dir(follow_symlinks=False):
                     if PROJECT_DIR_RE.fullmatch(name):
                         # the directory of a project: found by its name, never read
@@ -358,22 +402,29 @@ class ArchiveFiles:
                             phi = name
                     else:
                         subdirs.append(name)
-        return lo, hi, files, tuple(sorted(subdirs)), plo, phi, projects
+        return lo, hi, files, tuple(sorted(subdirs)), plo, phi, projects, klo, khi, packs
 
     # -- looking a name up -------------------------------------------------------------------
 
     def _candidates(self, dirs: dict, name: str) -> list:
-        """Where *name* may be, as directories relative to the root: the directory of its
-        project in the directories whose range of projects holds it (first in the one named as
-        the day of the archive, then in the one named as the day its project started: where the
-        hosts write it; the others by their times, which may be equal and decide nothing),
-        the directories whose range of archives holds the name, then the most recently modified
-        ones (a file written after their listing is above their range), each with the directory
-        of the project in it when it has such directories (a project started after its
-        listing)."""
+        """Where *name* may be, as ``(directory relative to the root, file name)``: the file
+        name is *name* itself, or the one of the pack of its project (``pack_name``), which
+        must then be opened to know.  In this order:
+
+        - the file in the directory of its project, in the directories whose range of projects
+          holds it (first in the one named as the day of the archive, then in the one named as
+          the day its project started: where the hosts write it; the others by their times,
+          which may be equal and decide nothing), and in the directories whose range of archives
+          holds the name;
+        - the pack in the directories whose range of packs holds the project (same order), and
+          in the directories of the project above (their content is never listed);
+        - the file, then the pack, in the most recently modified directories (a file written
+          after their listing is above their range), each with the directory of the project in
+          it when it has such directories (a project started after its listing)."""
         infos = [d for d in dirs.values() if not d.error]
         project = project_of(name)
         day, started = _day_of(name), _day_of(project)
+        pack = pack_name(project) if project else ''
 
         def by_day(d):
             named = os.path.basename(d.path)
@@ -381,13 +432,19 @@ class ArchiveFiles:
 
         of_project = sorted((d for d in infos if project and d.plo and d.plo <= project <= d.phi), key=by_day)
         in_range = sorted((d for d in infos if d.lo and d.lo <= name <= d.hi), key=lambda d: -d.stamp[2])
+        of_pack = sorted((d for d in infos if project and d.klo and d.klo <= project <= d.khi), key=by_day)
         hot = heapq.nlargest(self.hot_dirs, infos, key=lambda d: d.stamp[2])
         inside = lambda d: f"{d.path}/{project}" if d.path else project     # noqa: E731
-        places = [inside(d) for d in of_project] + [d.path for d in in_range]
+        places = [(inside(d), name) for d in of_project] + [(d.path, name) for d in in_range]
+        places += [(d.path, pack) for d in of_pack] + [(inside(d), pack) for d in of_project]
         for d in hot:
-            places.append(d.path)
+            places.append((d.path, name))
             if project and d.projects:
-                places.append(inside(d))
+                places.append((inside(d), name))
+        for d in hot if project else ():
+            places.append((d.path, pack))
+            if d.projects:
+                places.append((inside(d), pack))
         seen = set()
         return [place for place in places if not (place in seen or seen.add(place))]
 
@@ -418,43 +475,58 @@ class ArchiveFiles:
         with self._lock:
             dirs, root_error, unread, capped, ended = \
                 self._dirs, self._root_error, self._unread, self._capped, self._ended
-        troubles = []               # (path, reason): where the name could not be looked for
+        troubles = {}               # path → reason: where the name could not be looked for
         denied = None
-        for place in self._candidates(dirs, name):
-            path = os.path.join(self.root, place, name)
+        for place, file in self._candidates(dirs, name):
+            path = os.path.join(self.root, place, file)
             self.stats['probes'] += 1
             try:
                 found = os.lstat(path)
             except OSError as e:
                 if e.errno not in _NOT_THERE:
-                    troubles.append((place, _reason(e)))
+                    troubles.setdefault(place, _reason(e))      # once: a place is tried for the file, then the pack
                 continue
             if not stat.S_ISREG(found.st_mode):
                 continue            # a symbolic link, a directory, a FIFO named like an archive
             try:
-                fd, st = self._open_checked(place, name)
+                fd, st = self._open_checked(place, file)
             except OSError as e:
                 if e.errno in (errno.EACCES, errno.EPERM):
-                    denied = denied or Location(DENIED, name, place, found.st_size, found.st_mtime,
+                    denied = denied or Location(DENIED, file, place, found.st_size, found.st_mtime,
                                                 detail=_reason(e))
                 elif e.errno not in _NOT_THERE:     # else moved meanwhile
-                    troubles.append((place, _reason(e)))
+                    troubles.setdefault(place, _reason(e))
                 continue
-            return Location(FOUND, name, place, st.st_size, st.st_mtime), fd
+            if file == name:
+                return Location(FOUND, name, place, st.st_size, st.st_mtime), fd
+            # the pack of the project: does it hold this archive?
+            self.stats['packs'] += 1
+            try:
+                entry = pack_entry_fd(fd, name)
+                os.lseek(fd, 0, os.SEEK_SET)
+            except Exception as e:      # no pack, damaged, or a read error: it may be in it
+                os.close(fd)
+                troubles.setdefault(f"{place}/{file}" if place else file,
+                                    _reason(e) if isinstance(e, OSError) else f"a pack that cannot be read ({e})")
+                continue
+            if entry is None:
+                os.close(fd)            # the pack of another directory of this project holds it, or none
+                continue
+            return Location(FOUND, name, place, st.st_size, entry[2], pack=file), fd
         if denied is not None:
             return denied, None
         if root_error:
             return Location(UNAVAILABLE, name, detail=root_error), None
         if ended is None:
             return Location(UNAVAILABLE, name, detail=f"{self.root}: not read yet"), None
-        troubles = troubles + list(unread)
+        troubles = list(troubles.items()) + list(unread)
         if troubles:
             path, reason = troubles[0]
             count = f"{len(troubles)} director{'y' if len(troubles) == 1 else 'ies'}"
             return Location(UNSURE, name, detail=f"{count} cannot be read (e.g. {path or '.'}: {reason})"), None
         if capped:
             return Location(UNSURE, name, detail=capped), None
-        if not any(d.files or d.projects for d in dirs.values()):
+        if not any(d.files or d.projects or d.packs for d in dirs.values()):
             return Location(UNAVAILABLE, name, detail=f"{self.root}: no archive file in it (not mounted?)"), None
         return Location(MISSING, name, checked_age=max(0.0, self._clock() - ended)), None
 
@@ -488,6 +560,7 @@ class ArchiveFiles:
             dirs = self._dirs
             return {'root': self.root, 'directories': len(dirs), 'files': sum(d.files for d in dirs.values()),
                     'projects': sum(d.projects for d in dirs.values()),
+                    'packs': sum(d.packs for d in dirs.values()),
                     'unread': len(self._unread), 'capped': bool(self._capped), 'error': self._root_error,
                     'read': self._ended is not None, 'duration': self._duration}
 
@@ -507,7 +580,7 @@ def read_archive_fd(fd: int, max_size: int = MAX_ARCHIVE_SIZE) -> dict:
     """The dict of the archive open on *fd*, read as ``sre cat`` reads it (arrays as tuples: the
     keys of ``tests`` are ``(machine, step)`` and ``(command, timeout)``).  At most *max_size*
     decompressed bytes: a zstd bomb is an ``ArchiveTooBig``, never the portal's memory."""
-    zstandard, msgpack = import_codecs()
+    zstandard, _msgpack = import_codecs()
     with os.fdopen(fd, 'rb', closefd=False) as f:
         if os.fstat(fd).st_size > MAX_FILE_SIZE:
             raise ArchiveTooBig(f"archive file bigger than {MAX_FILE_SIZE} bytes")
@@ -515,10 +588,147 @@ def read_archive_fd(fd: int, max_size: int = MAX_ARCHIVE_SIZE) -> dict:
             data = reader.read(max_size + 1)
     if len(data) > max_size:
         raise ArchiveTooBig(f"archive bigger than {max_size} bytes once decompressed")
+    return decode_archive(data)
+
+
+def decode_archive(data: bytes) -> dict:
+    """The dict of an archive from its decompressed bytes."""
+    _zstandard, msgpack = import_codecs()
     raw = msgpack.unpackb(data, raw=False, use_list=False, strict_map_key=False)
     if not isinstance(raw, dict):
         raise ValueError("not an archive")
     return raw
+
+
+# -- reading a pack ----------------------------------------------------------------------------
+
+def pack_name(project: str) -> str:
+    """The name of the pack of *project* (a running lab name)."""
+    return f"{PACK_PREFIX}{project}{PACK_SUFFIX}"
+
+
+class _Bounded:
+    """The decompressed stream of a pack, refusing more bytes than its manifest accounts for: a
+    member the manifest does not list, however big, is never read through."""
+    ROOM = 4096                 # bytes of tar headers and padding allowed per member
+
+    def __init__(self, reader, allowed: int):
+        self._reader = reader
+        self._left = allowed
+
+    def allow(self, allowed: int):
+        """From now on, *allowed* bytes at most."""
+        self._left = allowed
+
+    def read(self, size=-1):
+        data = self._reader.read(size if size is not None and size > 0 else 1 << 16)
+        self._left -= len(data)
+        if self._left < 0:
+            raise ValueError("a pack that holds more than its manifest tells")
+        return data
+
+
+def _pack_manifest(text: bytes) -> dict:
+    """``{archive name: (size, sha256, mtime)}`` of the text of the manifest of a pack."""
+    doc = json.loads(text.decode('utf-8'))
+    if not isinstance(doc, dict) or doc.get(PACK_FORMAT_KEY) != PACK_FORMAT:
+        raise ValueError("not the manifest of a pack of archives")
+    version = doc.get(PACK_VERSION_KEY)
+    if not isinstance(version, int) or isinstance(version, bool) or not 1 <= version <= PACK_VERSION:
+        raise ValueError(f"a pack of a format this portal does not read (version {version!r})")
+    project, listed = doc.get(PACK_PROJECT_KEY), doc.get(PACK_ARCHIVES_KEY)
+    if not isinstance(project, str) or not isinstance(listed, list):
+        raise ValueError("a manifest without project or archives")
+    entries = {}
+    for item in listed:
+        item = item if isinstance(item, dict) else {}
+        name, size, digest, mtime = (item.get(key) for key in (PACK_NAME_KEY, PACK_SIZE_KEY, PACK_SHA256_KEY,
+                                                               PACK_MTIME_KEY))
+        if (not valid_name(name) or project_of(name) != project or name in entries
+                or not isinstance(size, int) or isinstance(size, bool) or size < 0
+                or not isinstance(digest, str)
+                or not isinstance(mtime, (int, float)) or isinstance(mtime, bool) or not math.isfinite(mtime)):
+            raise ValueError("a manifest that does not describe its archives")
+        entries[name] = (size, digest, float(mtime))
+    return entries
+
+
+def _pack_members(fd: int):
+    """A generator over the pack open on *fd* at its start: first its manifest (``_pack_manifest``),
+    then ``(archive name, tar member, tar file)`` for each member the manifest lists, in the order
+    of the stream.  Nothing is ever extracted to a file."""
+    zstandard, _msgpack = import_codecs()
+    if os.fstat(fd).st_size > 2 * MAX_PACK_SIZE + PACK_MANIFEST_MAX:
+        raise ArchiveTooBig(f"a pack bigger than {MAX_PACK_SIZE} bytes")
+    with os.fdopen(fd, 'rb', closefd=False) as f:
+        reader = zstandard.ZstdDecompressor(max_window_size=ZSTD_WINDOW_MAX).stream_reader(f, closefd=False)
+        bounded = _Bounded(reader, PACK_MANIFEST_MAX + (1 << 16))
+        try:
+            with tarfile.open(fileobj=bounded, mode='r|') as tar:
+                first = tar.next()
+                if first is None or first.name != PACK_MANIFEST or not first.isreg():
+                    raise ValueError("a pack that does not begin with a manifest")
+                if first.size > PACK_MANIFEST_MAX:
+                    raise ArchiveTooBig("a pack whose manifest is too big")
+                entries = _pack_manifest(tar.extractfile(first).read())
+                total = sum(size for size, _digest, _mtime in entries.values())
+                if total > MAX_PACK_SIZE:
+                    raise ArchiveTooBig(f"a pack of more than {MAX_PACK_SIZE} bytes once decompressed")
+                bounded.allow(total + _Bounded.ROOM * (len(entries) + 4) + (1 << 16))
+                yield entries
+                members = {name[:-len(ARCHIVE_SUFFIX)] + PACK_MEMBER_SUFFIX: name for name in entries}
+                while True:
+                    info = tar.next()
+                    if info is None:
+                        return
+                    if info.isreg() and info.name in members:
+                        yield members[info.name], info, tar
+        except (tarfile.TarError, zstandard.ZstdError, EOFError) as e:
+            raise ValueError(f"no pack of archives, or a damaged one ({e})") from None
+
+
+def pack_entry_fd(fd: int, name: str) -> tuple | None:
+    """``(size, sha256, mtime)`` of the archive *name* in the pack open on *fd* at its start, as
+    its manifest tells (the beginning of the pack alone is read); ``None`` when the manifest does
+    not list it.  ``ValueError`` for a file that is no pack."""
+    members = _pack_members(fd)
+    try:
+        return next(members).get(name)
+    finally:
+        members.close()
+
+
+def read_pack_member_fd(fd: int, name: str, max_size: int = MAX_ARCHIVE_SIZE) -> bytes:
+    """The bytes of the archive *name*, decompressed, from the pack open on *fd* at its start,
+    checked against the manifest (size, SHA-256).  ``ArchiveTooBig`` above *max_size*;
+    ``ValueError`` for a pack that does not hold it as its manifest tells."""
+    members = _pack_members(fd)
+    try:
+        entry = next(members).get(name)
+        if entry is None:
+            raise ValueError("a pack that does not list this archive")
+        size, digest, _mtime = entry
+        if size > max_size:
+            raise ArchiveTooBig(f"archive bigger than {max_size} bytes once decompressed")
+        for found, info, tar in members:
+            if found != name:
+                continue
+            if info.size != size:       # before it is read: no more than max_size bytes in memory
+                break
+            data = tar.extractfile(info).read()
+            if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+                break
+            return data
+        raise ValueError("a pack that does not hold this archive as its manifest tells (damaged)")
+    finally:
+        members.close()
+
+
+def archive_file_bytes(data: bytes) -> bytes:
+    """The bytes of an archive file holding *data* (an archive taken out of a pack), as an
+    evaluation writes it: what ``sre cat`` and every other reader of archives take."""
+    zstandard, _msgpack = import_codecs()
+    return zstandard.ZstdCompressor(level=ARCHIVE_LEVEL).compress(data)
 
 
 def _plain(value):
@@ -688,10 +898,12 @@ class ArchiveFileStore:
         if status['error']:
             log.warning("archive files: %s (looked for again at each request)", status['error'])
         else:
-            log.info("archive files: %d archive(s) in %d directories of %s%s, read in %.1f s%s",
+            log.info("archive files: %d archive(s) in %d directories of %s%s%s, read in %.1f s%s",
                      status['files'], status['directories'], self.root,
                      f" and {status['projects']} directories of projects (not read: their archives are "
-                     f"found by name)" if status['projects'] else '', status['duration'],
+                     f"found by name)" if status['projects'] else '',
+                     f", {status['packs']} pack(s) of closed projects" if status['packs'] else '',
+                     status['duration'],
                      f"; {status['unread']} directories cannot be read" if status['unread'] else '')
 
     async def stop(self):
@@ -758,14 +970,24 @@ class ArchiveFileStore:
             raise self._refusal(location)
         return location, fd
 
+    @staticmethod
+    def _where(location: Location) -> str:
+        """Where the archive was found, relative to the root: its directory, with the name of
+        the pack when it is in one."""
+        if not location.pack:
+            return location.directory
+        return f"{location.directory}/{location.pack}" if location.directory else location.pack
+
     def _load(self, name: str) -> tuple:
         location, fd = self._opened(name)
         try:
+            if location.pack:
+                return location, decode_archive(read_pack_member_fd(fd, name))
             return location, read_archive_fd(fd)
         except ArchiveTooBig as e:
             raise ArchiveFileError(413, str(e)) from None
         except Exception as e:
-            log.warning("archive files: %r of %s cannot be decoded: %s", name, location.directory or '.', e)
+            log.warning("archive files: %r of %s cannot be decoded: %s", name, self._where(location) or '.', e)
             raise ArchiveFileError(422, "the archive file cannot be decoded") from None
         finally:
             os.close(fd)
@@ -773,18 +995,25 @@ class ArchiveFileStore:
     def _view(self, name: str, rln: str) -> dict:
         location, raw = self._load(name)
         view = archive_view(raw)
-        view.update(archive=name, directory=location.directory, size=location.size, mtime=location.mtime,
+        view.update(archive=name, directory=self._where(location), size=location.size, mtime=location.mtime,
                     mismatch=bool(rln) and raw.get(RUNNING_LAB_NAME) != rln)
         return view
 
     def _raw(self, name: str) -> bytes:
-        _location, fd = self._opened(name)
+        location, fd = self._opened(name)
         try:
+            if location.pack:
+                # an archive file of its own, as the evaluation wrote it (the same content; the
+                # compressed bytes are those of today's compressor)
+                return archive_file_bytes(read_pack_member_fd(fd, name))
             return read_bytes_fd(fd)
         except ArchiveTooBig as e:
             raise ArchiveFileError(413, str(e)) from None
         except OSError as e:
             raise ArchiveFileError(503, f"the archive file cannot be read: {_reason(e)}", RETRY_AFTER) from None
+        except Exception as e:
+            log.warning("archive files: %r of %s cannot be read: %s", name, self._where(location) or '.', e)
+            raise ArchiveFileError(422, "the archive file cannot be decoded") from None
         finally:
             os.close(fd)
 

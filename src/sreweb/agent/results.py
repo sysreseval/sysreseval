@@ -18,13 +18,18 @@ project, or both.  The index is then told from which day on archives are wanted 
 agent gives the day its oldest project started, less one), and the earlier day subdirectories are
 not listed at all; and it is told the projects whose archives are wanted (*projects*: the agent
 gives those of its registry), the subdirectories of the others not being listed either.
+
+The archives of a closed project may have been replaced by one file, its pack (``SRE.archive_pack``,
+``scripts/archives-pack.py``), in any directory: ``scan_archive_dirs`` gives the paths its archives
+had and ``read_archive`` reads them there.  A pack is opened to be listed, so *projects* spares
+the packs of the other projects too, in a plain directory as well; the stamp of a packed archive
+is the one of its pack.
 """
 import asyncio
 import logging
-import os
 import time
 
-from SRE import params
+from SRE import archive_pack, params
 from SRE.archive_summary import (ArchiveSummary, newest_by_running_lab_name, read_archive, scan_archive_dirs,
                                  summarize)
 
@@ -42,8 +47,9 @@ class ArchiveIndex:
         every day); asked at each refresh, it only spares listings in the directories that are
         by day.  *projects*: a function without argument giving the running lab names of the
         projects whose archives are wanted, or ``None`` for every project (without the
-        function: every project); asked at each refresh, it only spares listings in the
-        directories that have one subdirectory per project."""
+        function: every project); asked at each refresh, it spares the listing of the
+        subdirectories of the other projects, and the opening of their packs (in a plain
+        directory too, whose own archives are all listed whatever the projects)."""
         self.dirs = list(dirs) if dirs is not None else None
         self.ttl = ttl
         self.since = since
@@ -61,11 +67,6 @@ class ArchiveIndex:
     def directories(self) -> list:
         """The archive directories scanned (those given, else ``params.archive_dirs``)."""
         return self.dirs if self.dirs is not None else list(params.archive_dirs)
-
-    def _subdirectories(self) -> bool:
-        """Whether a directory scanned keeps its archives in subdirectories (an entry with
-        suffixes)."""
-        return any(params.split_archive_dir(entry).structured for entry in self.directories())
 
     def _fresh(self, since: str | None = None, projects: frozenset | None = None) -> bool:
         """Whether the last scan is young enough, listed the days from *since* on (a scan
@@ -89,9 +90,7 @@ class ArchiveIndex:
         has no summary yet (a fresh scan may hold archives summarised for nobody so far)."""
         async with self._lock:
             since = self.since() if self.since is not None else None
-            # asked only where it spares something: with plain directories alone a kept scan
-            # holds every archive, whatever the projects of the moment
-            projects = self.projects() if self.projects is not None and self._subdirectories() else None
+            projects = self.projects() if self.projects is not None else None
             projects = frozenset(projects) if projects is not None else None
             if force or not self._fresh(since, projects):
                 self._newest = await asyncio.to_thread(self._scan, since, projects)
@@ -116,10 +115,10 @@ class ArchiveIndex:
         paths = scan_archive_dirs(self.directories(), since=since, projects=projects)
         for rln, path in newest_by_running_lab_name(paths).items():
             try:
-                st = os.stat(path)
-            except OSError:
+                # of the file, or of the pack that holds it (an archive of a closed project)
+                newest[rln] = (path, archive_pack.stamp(path))
+            except (OSError, ValueError):
                 continue
-            newest[rln] = (path, (st.st_mtime_ns, st.st_size))
         return newest
 
     @staticmethod

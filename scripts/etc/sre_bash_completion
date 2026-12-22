@@ -21,6 +21,8 @@ _sre_labs() {
 
 _sre_archives() {
     compgen -f -X '!*.zst' -- "$1"
+    # the pack of a closed project (scripts/archives-pack.py): every archive it holds
+    compgen -f -X '!pack_*.tzst' -- "$1"
     compgen -d -- "$1"
 }
 

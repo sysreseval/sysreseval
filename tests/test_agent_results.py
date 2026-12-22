@@ -3,13 +3,15 @@ Watch page and the Evaluation tab of the instructors) on hand-written archives, 
 import asyncio
 import logging
 import os
+import random
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from SRE import params
+from SRE import archive_pack, params
 from sreweb.agent.results import ArchiveIndex
+from archive_helpers import pack_archives
 from test_archive_summary import RLN, archive_dict, write_archive
 
 NAME = f'20261025100102_{RLN}.zst'
@@ -276,9 +278,9 @@ class TestADirectoryPerProject:
             assert idx.summary(self.GONE) is None
         run(go())
 
-    def test_plain_directories_keep_their_scan_whatever_the_projects(self, tmp_path):
-        """The projects spare listings in the directories that have subdirectories only: with
-        plain ones alone the function is not asked, and a project that starts costs no scan."""
+    def test_plain_directories_list_the_archives_of_every_project(self, tmp_path):
+        """The projects spare the subdirectories of the others, and their packs: the archives
+        that are files of a plain directory are all listed, whatever the projects."""
         asked = []
         plain = self.tree(tmp_path, '', flat=True)
         idx = ArchiveIndex([plain, str(tmp_path / 'other')], ttl=60, projects=lambda: asked.append(1) or {RLN})
@@ -286,7 +288,7 @@ class TestADirectoryPerProject:
         async def go():
             await idx.refresh()
             await idx.refresh({self.OTHER})
-            assert idx.scans == 1 and asked == []
+            assert idx.scans == 1 and asked == [1, 1]
             assert idx.summary(self.OTHER) is not None and idx.summary(self.GONE) is not None
         run(go())
 
@@ -299,4 +301,121 @@ class TestADirectoryPerProject:
             await idx.refresh()
             assert listed == ['.', '2026-10-26', f'2026-10-26/{self.OTHER}']
             assert idx.summary(self.OTHER) is not None and idx.summary(RLN) is None
+        run(go())
+
+
+class TestPackedArchives:
+    """The archives of a project replaced by its pack (SRE.archive_pack): the index reads the
+    newest one from the pack, under the path it had, and never opens the pack of a project
+    nobody asks for."""
+
+    OTHER = RLN.replace('alice', 'bob')
+
+    @pytest.fixture(autouse=True)
+    def nothing_kept(self):
+        archive_pack.forget()
+        yield
+        archive_pack.forget()
+
+    def packed(self, tmp_path) -> Path:
+        """Two evaluations of each of two projects (grades 1.0 then 2.5), packed."""
+        base = tmp_path / 'archives'
+        base.mkdir()
+        for rln in (RLN, self.OTHER):
+            write_archive(base, f'20261025100102_{rln}.zst', archive_dict(**{params.running_lab_name_keyword: rln}))
+            write_archive(base, f'20261025100300_{rln}.zst',
+                          archive_dict(total_grade_exo_eval=2.5, **{params.running_lab_name_keyword: rln}))
+        assert len(pack_archives(base)) == 2 and len(list(base.iterdir())) == 2
+        return base
+
+    def test_the_newest_archive_of_a_pack(self, tmp_path):
+        base = self.packed(tmp_path)
+        idx = ArchiveIndex([str(base)], ttl=60)
+
+        async def go():
+            await idx.refresh()
+            assert idx.summary(RLN).grade == 2.5 == idx.summary(self.OTHER).grade
+            summary, raw = await idx.archive(RLN)
+            assert summary.grade == 2.5 and raw['tests'] and raw[params.running_lab_name_keyword] == RLN
+            assert summary.to_json()['archive'] == f'20261025100300_{RLN}.zst'
+            # an evaluation after the pack was made is a file again, and the newest
+            write_archive(base, f'20261025100500_{RLN}.zst', archive_dict(total_grade_exo_eval=3.0))
+            idx.invalidate()
+            await idx.refresh()
+            assert idx.summary(RLN).grade == 3.0 and idx.summary(self.OTHER).grade == 2.5
+            # packed in its turn: the pack is another file, read again
+            pack_archives(base)
+            assert len(list(base.iterdir())) == 2
+            idx.invalidate()
+            assert (await idx.archive(RLN))[0].grade == 3.0
+        run(go())
+
+    def test_the_pack_of_a_project_nobody_asks_for_is_not_opened(self, tmp_path, monkeypatch):
+        """In a plain directory too: the packs of the closed projects of a host, thousands
+        after a term, cost the Watch page nothing."""
+        base = self.packed(tmp_path)
+        opened, original = [], archive_pack._open
+
+        def spy(path):
+            opened.append(os.path.basename(path))
+            return original(path)
+        monkeypatch.setattr(archive_pack, '_open', spy)
+        wanted = {RLN}
+        idx = ArchiveIndex([str(base)], ttl=60, projects=lambda: wanted)
+
+        async def go():
+            await idx.refresh()
+            assert idx.summary(RLN).grade == 2.5 and idx.summary(self.OTHER) is None
+            assert set(opened) == {archive_pack.pack_name(RLN)}
+            del opened[:]
+            await idx.refresh({self.OTHER})                     # not one of the projects: not looked for
+            assert idx.summary(self.OTHER) is None and opened == [] and idx.scans == 1
+            wanted.add(self.OTHER)                              # started again, say
+            await idx.refresh()
+            assert idx.summary(self.OTHER).grade == 2.5 and idx.scans == 2
+        run(go())
+
+    def test_a_pack_that_cannot_be_read(self, tmp_path, caplog):
+        """Cut after its manifest: its archives are listed and not read, which is said once
+        until the file changes; the other project is read."""
+        base = tmp_path / 'archives'
+        base.mkdir()
+        noise = random.Random(1).randbytes(300_000)             # more than one block of the compressor
+        for name, grade in ((f'20261025100102_{RLN}.zst', 1.0), (f'20261025100300_{RLN}.zst', 2.5)):
+            write_archive(base, name, archive_dict(total_grade_exo_eval=grade, files={'capture': noise}))
+        write_archive(base, f'20261025100300_{self.OTHER}.zst',
+                      archive_dict(total_grade_exo_eval=2.5, **{params.running_lab_name_keyword: self.OTHER}))
+        pack_archives(base)
+        pack = base / archive_pack.pack_name(RLN)
+        whole = pack.read_bytes()
+        assert 300_000 < len(whole) < 320_000                   # the second evaluation costs next to nothing
+        stamp = os.stat(pack).st_mtime_ns
+        pack.write_bytes(whole[:len(whole) * 2 // 3])
+        os.utime(pack, ns=(stamp, stamp))
+        idx = ArchiveIndex([str(base)], ttl=60)
+
+        async def go():
+            with caplog.at_level(logging.WARNING, logger='sreweb.agent'):
+                for _ in range(3):
+                    await idx.refresh(force=True)
+                assert idx.summary(RLN) is None and await idx.archive(RLN) is None
+                assert idx.summary(self.OTHER).grade == 2.5
+                pack.write_bytes(whole)
+                await idx.refresh(force=True)
+                assert idx.summary(RLN).grade == 2.5
+            messages = [r.message for r in caplog.records if r.message.startswith('cannot read the archive')]
+            assert len(messages) == 1 and str(pack) in messages[0]
+        run(go())
+
+    def test_a_pack_that_is_no_pack_gives_nothing(self, tmp_path):
+        """Not even the names of its archives can be read: the project has no evaluation here
+        (`archives-pack.py --check` is what reports such a file)."""
+        base = self.packed(tmp_path)
+        (base / archive_pack.pack_name(RLN)).write_bytes(b'damaged')
+        idx = ArchiveIndex([str(base)], ttl=60)
+
+        async def go():
+            await idx.refresh()
+            assert idx.summary(RLN) is None and await idx.archive(RLN) is None
+            assert idx.summary(self.OTHER).grade == 2.5
         run(go())

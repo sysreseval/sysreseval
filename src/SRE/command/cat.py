@@ -3,22 +3,17 @@ import os
 import sys
 from pathlib import Path
 
-import msgpack
-import zstandard as zstd
 
-from .. import params
+from .. import archive_pack, params
 from ..params import SRE
-from ..utils import user_not_allowed
+from ..utils import user_not_allowed, archives_named
 
 
-def _read_archive(path: str) -> dict:
-    dctx = zstd.ZstdDecompressor()
-    with open(path, 'rb') as f:
-        with dctx.stream_reader(f) as reader:
-            data = reader.read()
-    # use_list=False: arrays become tuples (hashable, usable as dict keys)
-    # strict_map_key=False: allow non-str/bytes map keys (tuples here)
-    return msgpack.unpackb(data, raw=False, use_list=False, strict_map_key=False)
+def _read_archive(path) -> dict:
+    """The dict of the archive *path*: its file, or, once the archives of its project were
+    packed, the member of the pack beside it (archive_pack.load, the one reader of archives:
+    arrays as tuples, the keys of the tests being tuples)."""
+    return archive_pack.load(path)
 
 
 def _tests_to_serializable(tests) -> list:
@@ -147,7 +142,9 @@ def action_cat():
     user_not_allowed()
     args = SRE.args
 
-    for path in args.files:
+    # a pack (the archives of a closed project in one file) stands for every archive it holds
+    files = [str(path) for arg in args.files for path in archives_named(arg)]
+    for path in files:
         try:
             archive = _read_archive(path)
         except Exception as e:
@@ -155,14 +152,14 @@ def action_cat():
             continue
 
         if args.extract_files:
-            _extract_files(archive, path, len(args.files) > 1)
+            _extract_files(archive, path, len(files) > 1)
 
         fields = _collect_fields(archive, args)
 
         if args.json:
             print(json.dumps(fields, ensure_ascii=False, default=str))
         else:
-            if len(args.files) > 1:
+            if len(files) > 1:
                 print(f"{'─' * 60}")
                 print(f"  {path}")
                 print(f"{'─' * 60}")

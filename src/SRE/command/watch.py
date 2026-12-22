@@ -12,13 +12,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-import msgpack
-import zstandard as zstd
 
-from .. import params
+from .. import archive_pack, params
 from ..common import bonus_texts
 from ..params import SRE
-from ..utils import user_not_allowed, exam_remaining_seconds, error_quit, parse_time_or_datetime
+from ..utils import (user_not_allowed, exam_remaining_seconds, error_quit, parse_time_or_datetime,
+                     archives_of_directory)
 
 
 @dataclass
@@ -200,17 +199,16 @@ _HELP = """\
 """
 
 
-def _read_archive(path: str) -> dict:
-    dctx = zstd.ZstdDecompressor()
-    with open(path, 'rb') as f:
-        with dctx.stream_reader(f) as reader:
-            data = reader.read()
-    return msgpack.unpackb(data, raw=False, use_list=False, strict_map_key=False)
+def _read_archive(path) -> dict:
+    """The dict of the archive *path*: its file, or, once the archives of its project were
+    packed, the member of the pack beside it (archive_pack.load, the one reader of archives:
+    arrays as tuples, the keys of the tests being tuples)."""
+    return archive_pack.load(path)
 
 
 def _parse_archive(path: str) -> Record | None:
     try:
-        mtime = os.path.getmtime(path)
+        mtime = archive_pack.getmtime(path)      # of a packed archive: the time its file had
         if path in _CACHE and _CACHE[path][0] == mtime:
             raw = _CACHE[path][1]
         else:
@@ -340,7 +338,8 @@ def _scan(dirs) -> tuple[dict[tuple, Record], list[str]]:
         if not p.is_dir():
             read_errors.append(f"directory not found: {d}")
             continue
-        all_paths.extend(str(path) for path in p.rglob('*.zst'))
+        # the archives of the packs too (closed projects), under the paths they had
+        all_paths.extend(str(path) for path in archives_of_directory(p, recursive=True))
 
     present = set(all_paths)
     for path in [k for k in _INDEX if k not in present]:

@@ -7,14 +7,13 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-import msgpack
-import zstandard as zstd
 from fpdf.enums import XPos, YPos
 from odf.opendocument import OpenDocumentSpreadsheet
 from odf.style import Style, TextProperties, TableCellProperties
 from odf.table import Table, TableRow, TableCell
 from odf.text import P
 
+from .. import archive_pack
 from .. import hints as hints_log
 from .. import params
 from ..common import bonus_texts
@@ -59,11 +58,10 @@ def _long_date(iso_date: str, t) -> str:
 
 
 def _read_archive(path) -> dict:
-    dctx = zstd.ZstdDecompressor()
-    with open(path, 'rb') as f:
-        with dctx.stream_reader(f) as reader:
-            data = reader.read()
-    return msgpack.unpackb(data, raw=False, use_list=False, strict_map_key=False)
+    """The dict of the archive *path*: its file, or, once the archives of its project were
+    packed, the member of the pack beside it (archive_pack.load, the one reader of archives:
+    arrays as tuples, the keys of the tests being tuples)."""
+    return archive_pack.load(path)
 
 
 def _lab_name_from_running(running_lab_name: str) -> str:

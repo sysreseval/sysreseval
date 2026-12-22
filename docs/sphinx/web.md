@@ -767,6 +767,21 @@ directory = "/srv/sre-archives"
   minutes at most), so that rows whose files were purged cannot make the portal read a large NFS
   tree over and over: a file asked meanwhile and not found is answered *not found so far* with
   the delay, never *not there*, and the dialog has a **Retry** button.
+- **Packed projects.** Where `scripts/archives-pack.py` runs
+  ([One file for the archives of a closed project](installation.md#4-sharing-evaluation-archives-for-sre-watch)),
+  the archives of a closed project are one file, `pack_<project>.tzst`, in the directory they
+  were in. The portal finds an evaluation there as it finds a file: the name of an archive
+  holds the name of its project, so after the file it tries the pack of that project in the
+  same directories (it keeps, per directory, the range of the projects of its packs; a pack is
+  opened only for an archive of its project). A project may be packed while the portal runs:
+  its evaluations are found at the next request, without reading the tree again. The view and
+  the saved files come from the pack; the file downloaded is a regular `.zst` archive the
+  portal makes from it (the same content as the file of before, not necessarily the same
+  bytes). The directory line of the view names the pack. The line of the log at the start counts them
+  (`…, N pack(s) of closed projects`). A pack is read by decompressing it up to the evaluation
+  asked: the limits below hold for the evaluation, and a pack whose archives take more than
+  256 MiB once decompressed is refused (the script makes none). **Update the portal before
+  the first pack is made**: an older portal answers *not there* for a packed evaluation.
 - **The rights.** The portal reads the files as `sre-web`. The evaluations write them mode 0600
   in a directory they keep at 0700 (the directories of the days are made 0700 too), all owned by
   `sre`: as they are, `sre-web` reads nothing.

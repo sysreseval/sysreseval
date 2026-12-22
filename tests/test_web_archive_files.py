@@ -3,11 +3,16 @@ name wherever they are moved (one summary per directory, a probe, a reading of t
 miss), read with a size cap, shown as ``sre cat`` shows them, and the asyncio side of the routes."""
 import asyncio
 import errno
+import hashlib
+import io
 import json
+import logging
 import os
+import random
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 from pathlib import Path
@@ -20,6 +25,14 @@ import zstandard
 from sreweb.config import ConfigError
 from sreweb.portal import archivefiles as F
 from sreweb.portal.archivefiles import ArchiveFiles, ArchiveFileStore, ArchiveFileError, Location
+
+from archive_helpers import pack_archives
+
+
+def params_level() -> int:
+    """The level the tool of SRE packs with."""
+    from SRE import params
+    return params.archive_pack_level
 
 RLN = '20261122140000@@@sre@dhcp.py@@@bob'
 NAME = f'20261122143015_{RLN}.zst'
@@ -179,7 +192,7 @@ class TestLookup:
         for directory in ('sub', '.snapshot', 'lost+found'):
             (tmp_path / directory).mkdir()
         files, _clock = lookup(tmp_path)
-        assert files.refresh() == {'root': str(tmp_path), 'directories': 2, 'files': 2, 'projects': 0, 'unread': 0,
+        assert files.refresh() == {'root': str(tmp_path), 'directories': 2, 'files': 2, 'projects': 0, 'packs': 0, 'unread': 0,
                                    'capped': False, 'error': '', 'read': True, 'duration': 0.0}
         root = files._dirs['']
         assert (root.lo, root.hi, root.files, root.subdirs, root.error) == (OTHER, NAME, 2, ('sub',), '')
@@ -375,7 +388,7 @@ class TestDirectoriesOfProjects:
         files, _clock = lookup(tmp_path)
         before = dict(files.stats)
         assert len(names) == 300
-        assert files.refresh() == {'root': str(tmp_path), 'directories': 2, 'files': 1, 'projects': 300, 'unread': 0,
+        assert files.refresh() == {'root': str(tmp_path), 'directories': 2, 'files': 1, 'projects': 300, 'packs': 0, 'unread': 0,
                                    'capped': False, 'error': '', 'read': True, 'duration': 0.0}
         assert sorted(files._dirs) == ['', '2026-11-22'] and delta(files, before)['listings'] == 2
         day, projects = files._dirs['2026-11-22'], sorted(project(name) for name in names)
@@ -576,6 +589,234 @@ class TestDirectoriesOfProjects:
             with pytest.raises(ValueError):
                 params.archive_project_dir(no_project)
             assert F.project_of(params.get_archive_name(no_project, when)) == ''
+
+
+class TestPacks:
+    """The archives of a closed project replaced by one file, its pack (`pack_<project>.tzst` in
+    the directory they were in: scripts/archives-pack.py of SRE): an archive is still found by
+    its name, in the pack, which is opened to see whether it lists it."""
+
+    def packed(self, directory: Path, names=(NAME, LATER), *, keep=False) -> Path:
+        """The archives *names* of one project written in *directory* and packed; the pack."""
+        for i, name in enumerate(names):
+            file = write(directory / name, archive(eval_date=name[:14]))
+            os.utime(file, (1_700_000_000 + i, 1_700_000_000 + i))
+        (pack,) = pack_archives(directory, keep=keep)
+        return Path(pack)
+
+    @pytest.mark.parametrize('above', ['', '2026-11-22', 'a12/2026-11-22', RLN, f'2026-11-22/{RLN}', f'current/a12/{RLN}'])
+    def test_found_in_the_pack_of_its_project(self, tmp_path, above):
+        pack = self.packed(tmp_path / above)
+        write(tmp_path / 'elsewhere' / OTHER)
+        files, _clock = lookup(tmp_path)
+        for name, mtime in ((NAME, 1_700_000_000), (LATER, 1_700_000_001)):
+            location, fd = files.open(name)
+            try:
+                assert (location.status, location.name, location.directory, location.pack, location.size) == \
+                    (F.FOUND, name, above, pack.name, pack.stat().st_size)
+                assert location.mtime == mtime                      # the time the file of the archive had
+                assert os.read(fd, 4) == pack.read_bytes()[:4]      # the pack, open at its start
+            finally:
+                os.close(fd)
+        assert files.locate(OTHER).pack == '' and files.locate(GONE).status == F.MISSING
+        in_a_project = above.endswith(RLN)
+        assert (files.status()['packs'], files.status()['projects']) == ((0, 1) if in_a_project else (1, 0))
+
+    def test_a_file_is_taken_before_the_pack(self, tmp_path):
+        """A run of the tool that was stopped leaves both, with the same content."""
+        self.packed(tmp_path / 'a12', keep=True)
+        files, _clock = lookup(tmp_path)
+        location = files.locate(NAME)
+        assert (location.status, location.directory, location.pack) == (F.FOUND, 'a12', '')
+        assert location.size == (tmp_path / 'a12' / NAME).stat().st_size and files.stats['packs'] == 0
+
+    def test_packed_after_the_reading_of_the_tree(self, tmp_path):
+        """No reading of the tree: the pack is looked for where the directories were last changed."""
+        for name in (NAME, LATER):
+            write(tmp_path / 'a12' / name)
+        write(tmp_path / 'a13' / OTHER)
+        # a project that is packed was written long ago.  With the time of an instant ago, the
+        # packing below may leave the time of the directory as it is (Linux stamps a directory with
+        # the clock of the last tick, 4 ms, and this test fits in one): the reading that follows
+        # would trust its listing of before
+        old = time.time() - 2 * F.OLD_MTIME
+        os.utime(tmp_path / 'a12', (old, old))
+        files, clock = lookup(tmp_path)
+        settle(files, clock)
+        assert files.locate(NAME).pack == '' and files.status()['packs'] == 0
+        (pack,) = pack_archives(tmp_path / 'a12')
+        assert (tmp_path / 'a12').stat().st_mtime > old + F.OLD_MTIME
+        before = dict(files.stats)
+        location = files.locate(NAME)
+        assert (location.status, location.directory, location.pack) == (F.FOUND, 'a12', os.path.basename(pack))
+        assert delta(files, before)['refreshes'] == 0
+        files.refresh()
+        assert files.status()['packs'] == 1 and files.status()['files'] == 1
+        before = dict(files.stats)
+        assert files.locate(LATER).pack == os.path.basename(pack)
+        # one probe: the listing of a12 tells that no file of that name is in it, and that a pack may hold it
+        assert delta(files, before) == {'probes': 1, 'checks': 0, 'listings': 0, 'refreshes': 0}
+
+    def test_a_tree_of_packs_alone_is_no_empty_mount_point(self, tmp_path):
+        self.packed(tmp_path)
+        files, _clock = lookup(tmp_path)
+        assert files.locate(GONE).status == F.MISSING and files.status()['files'] == 0
+
+    def test_the_packs_of_a_project_in_several_directories(self, tmp_path):
+        """One pack per directory the project wrote in: each is opened until one lists the name."""
+        first = f'20261122235959_{RLN}.zst'
+        second = f'20261123000001_{RLN}.zst'
+        self.packed(tmp_path / '2026-11-22', (NAME, first))
+        self.packed(tmp_path / '2026-11-23', (second,))
+        files, clock = lookup(tmp_path)
+        settle(files, clock)
+        for name, day, opened in ((NAME, '2026-11-22', 1), (first, '2026-11-22', 1), (second, '2026-11-23', 1)):
+            before = files.stats['packs']
+            location = files.locate(name)
+            assert (location.status, location.directory) == (F.FOUND, day)
+            assert files.stats['packs'] - before == opened          # the directory named as its day first
+        # an archive of that project in neither: both are opened, then the tree is read again
+        before = files.stats['packs']
+        assert files.locate(f'20261122120000_{RLN}.zst').status == F.MISSING
+        assert files.stats['packs'] - before >= 2
+
+    def test_only_the_pack_of_the_project_is_opened(self, tmp_path):
+        self.packed(tmp_path / 'a12')
+        other = project(OTHER)
+        write(tmp_path / 'a12' / OTHER)
+        pack_archives(tmp_path / 'a12')
+        assert sorted(p.name for p in (tmp_path / 'a12').iterdir()) == sorted([F.pack_name(RLN), F.pack_name(other)])
+        files, clock = lookup(tmp_path)
+        settle(files, clock)
+        before = dict(files.stats)
+        assert files.locate(OTHER).pack == F.pack_name(other)
+        assert files.stats['packs'] - before.get('packs', 0) == 1 and delta(files, before)['probes'] == 1
+
+    @pytest.mark.parametrize('reverse', [False, True])
+    def test_the_range_of_the_packs_of_a_directory(self, tmp_path, monkeypatch, reverse):
+        """The first and the last project that have a pack there, in whatever order the system
+        lists the directory."""
+        projects = [f'2026112{n}140000@@@sre@dhcp.py@@@u{n}' for n in (1, 2, 3)]
+        for name in projects:
+            (tmp_path / F.pack_name(name)).write_bytes(b'x')
+        scandir = os.scandir
+
+        class Ordered:
+            def __init__(self, where):
+                with scandir(where) as entries:
+                    self.entries = sorted(entries, key=lambda entry: entry.name, reverse=reverse)
+
+            def __enter__(self):
+                return iter(self.entries)
+
+            def __exit__(self, *error):
+                return False
+        monkeypatch.setattr(os, 'scandir', Ordered)
+        files, _clock = lookup(tmp_path)
+        files.refresh()
+        root = files._dirs['']
+        assert (root.klo, root.khi, root.packs) == (projects[0], projects[-1], 3)
+
+    def test_the_pack_in_the_directory_of_its_project(self, tmp_path):
+        """Looked for there by the name of the project, wherever that directory is: two probes (the
+        file, then the pack) and nothing read, also in a directory nothing was written in for long."""
+        pack = self.packed(tmp_path / '2026-11-22' / RLN)
+        write(tmp_path / '2026-11-23' / OTHER)
+        files, clock = lookup(tmp_path, hot_dirs=0)
+        settle(files, clock)
+        before = dict(files.stats)
+        location = files.locate(NAME)
+        assert (location.status, location.directory, location.pack) == (F.FOUND, f'2026-11-22/{RLN}', pack.name)
+        assert delta(files, before) == {'probes': 2, 'checks': 0, 'listings': 0, 'refreshes': 0}
+
+    def test_the_pack_of_a_project_started_after_the_reading(self, tmp_path):
+        """Its directory is above the projects the listing saw, and holds a pack alone: found
+        without reading the tree, in the directories that were last changed."""
+        write(tmp_path / '2026-11-22' / project(OTHER) / OTHER)
+        files, _clock = lookup(tmp_path)
+        files.refresh()
+        assert files._dirs['2026-11-22'].phi < RLN
+        pack = self.packed(tmp_path / '2026-11-22' / RLN)
+        before = dict(files.stats)
+        location = files.locate(NAME)
+        assert (location.status, location.directory, location.pack) == (F.FOUND, f'2026-11-22/{RLN}', pack.name)
+        spent = delta(files, before)
+        assert (spent['checks'], spent['listings'], spent['refreshes']) == (0, 0, 0) and 1 <= spent['probes'] <= 6
+
+    def test_only_the_directories_whose_packs_may_be_the_one_of_the_project(self, tmp_path):
+        """A directory whose packs are all of earlier projects is not asked: here the one named
+        as the day of the archive, which would be asked first."""
+        pack = self.packed(tmp_path / 'a12')
+        write(tmp_path / '2026-11-22' / OTHER)
+        pack_archives(tmp_path / '2026-11-22')
+        files, clock = lookup(tmp_path, hot_dirs=0)
+        settle(files, clock)
+        assert files._dirs['2026-11-22'].khi < RLN == files._dirs['a12'].klo
+        before = dict(files.stats)
+        location = files.locate(NAME)
+        assert (location.status, location.directory, location.pack) == (F.FOUND, 'a12', pack.name)
+        assert delta(files, before) == {'probes': 1, 'checks': 0, 'listings': 0, 'refreshes': 0}
+
+    def test_a_pack_that_cannot_be_read_is_not_a_missing_archive(self, tmp_path):
+        """What it holds is unknown: never "not there"."""
+        pack = self.packed(tmp_path / 'a12')
+        pack.write_bytes(b'no pack at all')
+        files, _clock = lookup(tmp_path)
+        location = files.locate(NAME)
+        assert location.status == F.UNSURE and f'a12/{pack.name}: a pack that cannot be read' in location.detail
+        assert '1 directory cannot be read' in location.detail
+
+    @not_root
+    def test_a_pack_of_another_owner(self, tmp_path):
+        pack = self.packed(tmp_path / 'a12')
+        pack.chmod(0)
+        try:
+            files, _clock = lookup(tmp_path)
+            location = files.locate(NAME)
+            assert (location.status, location.name, location.directory, location.detail) == \
+                (F.DENIED, pack.name, 'a12', reason(errno.EACCES))
+        finally:
+            pack.chmod(0o600)
+
+    def test_what_is_no_pack(self, tmp_path):
+        """A link, a directory, a FIFO named as the pack: not opened."""
+        pack = self.packed(tmp_path / 'real')
+        for kind in ('link', 'directory', 'fifo'):
+            place = tmp_path / kind
+            place.mkdir()
+            write(place / OTHER)
+            if kind == 'link':
+                os.symlink(pack, place / pack.name)
+            elif kind == 'directory':
+                (place / pack.name).mkdir()
+            else:
+                os.mkfifo(place / pack.name)
+        pack.rename(tmp_path / 'kept.tzst')
+        files, _clock = lookup(tmp_path)
+        assert files.locate(NAME).status == F.MISSING and files.stats['packs'] == 0
+
+    def test_the_names_of_a_pack_are_those_of_sre(self):
+        """The portal imports nothing of SRE: what it knows of a pack is kept equal here."""
+        from SRE import archive_pack, params
+        assert F.PACK_RE.pattern == params.archive_pack_name_match_pattern
+        assert F.pack_name(RLN) == params.archive_pack_name(RLN) == archive_pack.pack_name(RLN)
+        assert (F.PACK_PREFIX, F.PACK_SUFFIX, F.PACK_MEMBER_SUFFIX, F.PACK_MANIFEST) == \
+            (params.archive_pack_prefix, params.archive_pack_suffix, params.archive_pack_member_suffix,
+             params.archive_pack_manifest_name)
+        assert (F.PACK_FORMAT, F.PACK_VERSION) == (params.archive_pack_format, params.archive_pack_version)
+        assert (F.PACK_FORMAT_KEY, F.PACK_VERSION_KEY, F.PACK_PROJECT_KEY, F.PACK_ARCHIVES_KEY) == \
+            (params.archive_pack_format_key, params.archive_pack_version_key, params.archive_pack_project_key,
+             params.archive_pack_archives_key)
+        assert (F.PACK_NAME_KEY, F.PACK_SIZE_KEY, F.PACK_SHA256_KEY, F.PACK_MTIME_KEY) == \
+            (params.archive_pack_name_key, params.archive_pack_size_key, params.archive_pack_sha256_key,
+             params.archive_pack_mtime_key)
+        assert (F.PACK_MANIFEST_MAX, F.MAX_PACK_SIZE) == (params.archive_pack_manifest_max_size, params.archive_pack_max_size)
+        assert F.ARCHIVE_LEVEL == archive_pack.ARCHIVE_LEVEL and F.ARCHIVE_SUFFIX == params.archive_suffix
+        assert F.ZSTD_WINDOW_MAX >= 1 << params.archive_pack_window_log     # a pack is never refused for its window
+        assert F.MAX_ARCHIVE_SIZE == params.archive_max_size
+        for name in (F.pack_name(RLN), 'pack_7@@@x.tzst', 'pack_x.tzst', 'pack_.tzst', f'{RLN}.tzst', f'pack_{RLN}.zst'):
+            portal = F.PACK_RE.fullmatch(name)
+            assert (portal.group(1) if portal else None) == archive_pack.project_of_pack(name)
 
 
 class TestUnavailable:
@@ -788,6 +1029,178 @@ class TestReading:
         with pytest.raises(ValueError, match='not an archive'):
             self.read(path)
 
+    # -- an archive in a pack ----------------------------------------------------------------
+
+    def pack_of(self, tmp_path, members=None, **manifest) -> Path:
+        """A pack of two archives of RLN made by hand: the *members* of its tar after the
+        manifest (by default the two archives), the *manifest* keys changed."""
+        data = {name: msgpack.packb(archive(eval_date=name[:14]), use_bin_type=True) for name in (NAME, LATER)}
+        doc = {'format': 'sre-archives-pack', 'version': 1, 'running_lab_name': RLN,
+               'archives': [{'name': name, 'size': len(content), 'sha256': hashlib.sha256(content).hexdigest(),
+                             'mtime': 1_700_000_000.5} for name, content in data.items()]}
+        doc.update(manifest)
+        if members is None:
+            members = [(name[:-4] + '.msgpack', content) for name, content in data.items()]
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode='w', format=tarfile.PAX_FORMAT) as tar:
+            for member in [('MANIFEST.json', json.dumps(doc).encode()), *members]:
+                if isinstance(member, tarfile.TarInfo):
+                    tar.addfile(member)
+                    continue
+                name, content = member
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                tar.addfile(info, io.BytesIO(content))
+        path = tmp_path / F.pack_name(RLN)
+        path.write_bytes(zstandard.ZstdCompressor(level=3).compress(out.getvalue()))
+        self.data = data
+        return path
+
+    def member(self, path: Path, name: str = NAME, **limits):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            return F.read_pack_member_fd(fd, name, **limits)
+        finally:
+            os.close(fd)
+
+    def entry(self, path: Path, name: str = NAME):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            return F.pack_entry_fd(fd, name)
+        finally:
+            os.close(fd)
+
+    def test_an_archive_of_a_pack(self, tmp_path):
+        path = self.pack_of(tmp_path)
+        for name in (NAME, LATER):
+            assert self.member(path, name) == self.data[name]
+            assert self.entry(path, name) == (len(self.data[name]), hashlib.sha256(self.data[name]).hexdigest(),
+                                              1_700_000_000.5)
+            assert F.decode_archive(self.member(path, name))['eval_date'] == name[:14]
+        assert self.entry(path, GONE) is None
+        with pytest.raises(ValueError, match='does not list this archive'):
+            self.member(path, GONE)
+
+    def test_a_pack_written_by_sre(self, tmp_path):
+        """The two readers of a pack, the one of SRE and this one, give the same bytes, and the
+        archive file made of them is what an evaluation writes."""
+        from SRE import archive_pack, archive_summary
+        files = [write(tmp_path / name, archive(eval_date=name[:14])) for name in (NAME, LATER)]
+        originals = {file.name: zstandard.ZstdDecompressor().decompress(file.read_bytes(), max_output_size=1 << 20)
+                     for file in files}
+        (pack,) = pack_archives(tmp_path, level=params_level())
+        for name, content in originals.items():
+            assert self.member(Path(pack), name) == content == archive_pack.member(pack, name)
+            again = tmp_path / 'again' / name
+            again.parent.mkdir(exist_ok=True)
+            again.write_bytes(F.archive_file_bytes(self.member(Path(pack), name)))
+            assert archive_summary.read_archive(str(again)) == archive_summary.read_archive(str(tmp_path / name))
+            assert again.read_bytes() == archive_pack.compress_archive(content)
+
+    @pytest.mark.parametrize('manifest, said', [
+        ({'format': 'another'}, 'not the manifest of a pack'),
+        ({'version': 2}, 'a format this portal does not read'),
+        ({'version': True}, 'a format this portal does not read'),
+        ({'running_lab_name': '20261122110000@@@sre@dns.py@@@eve'}, 'does not describe its archives'),
+        ({'running_lab_name': 5}, 'without project or archives'),
+        ({'archives': {}}, 'without project or archives'),
+        ({'archives': [{'name': NAME, 'size': -1, 'sha256': '', 'mtime': 0}]}, 'does not describe its archives'),
+        ({'archives': [{'name': NAME, 'size': 1, 'sha256': '', 'mtime': float('nan')}]}, 'does not describe its archives'),
+        ({'archives': [{'name': '../' + NAME, 'size': 1, 'sha256': '', 'mtime': 0}]}, 'does not describe its archives'),
+        ({'archives': [{'name': NAME, 'size': 1, 'sha256': '', 'mtime': 0}] * 2}, 'does not describe its archives'),
+        ({'archives': ['x']}, 'does not describe its archives'),
+    ])
+    def test_a_manifest_that_is_none(self, tmp_path, manifest, said):
+        path = self.pack_of(tmp_path, **manifest)
+        for read in (self.member, self.entry):
+            with pytest.raises(ValueError, match=said):
+                read(path)
+
+    def test_a_pack_that_does_not_hold_what_its_manifest_tells(self, tmp_path):
+        self.pack_of(tmp_path)
+        member = NAME[:-4] + '.msgpack'
+        content = self.data[NAME]
+        other = bytes([content[0] ^ 1]) + content[1:]
+        for members in ([], [(member, other)], [(member, content[:-1])], [(member + 'x', content)],
+                        [('sub/' + member, content)]):
+            path = self.pack_of(tmp_path, members)
+            assert self.entry(path) is not None                    # listed: the beginning alone is read
+            with pytest.raises(ValueError, match='does not hold this archive as its manifest tells'):
+                self.member(path)
+
+    def test_only_a_regular_member_is_an_archive(self, tmp_path):
+        """A directory or a link named as the archive, before it: passed."""
+        self.pack_of(tmp_path)
+        member = NAME[:-4] + '.msgpack'
+        directory, link = tarfile.TarInfo(member), tarfile.TarInfo(member)
+        directory.type = tarfile.DIRTYPE
+        link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
+        path = self.pack_of(tmp_path, [directory, link, (member, self.data[NAME])])
+        assert self.member(path) == self.data[NAME]
+        with pytest.raises(ValueError, match='does not hold this archive as its manifest tells'):
+            self.member(self.pack_of(tmp_path, [directory, link]))
+
+    def test_a_member_of_another_size_than_its_manifest_tells_is_not_read(self, tmp_path, monkeypatch):
+        """Its header tells its size: no more than the size of the archive asked is in memory."""
+        self.pack_of(tmp_path)
+        content = self.data[NAME]
+        listed = [{'name': NAME, 'size': len(content), 'sha256': hashlib.sha256(content).hexdigest(), 'mtime': 0},
+                  {'name': LATER, 'size': 20_000_000, 'sha256': '', 'mtime': 0}]    # the manifest accounts for that many bytes
+        path = self.pack_of(tmp_path, [(NAME[:-4] + '.msgpack', b'\0' * 10_000_000)], archives=listed)
+        read, original = [], F._Bounded.read
+
+        def counted(bounded, size=-1):
+            data = original(bounded, size)
+            read.append(len(data))
+            return data
+        monkeypatch.setattr(F._Bounded, 'read', counted)
+        with pytest.raises(ValueError, match='does not hold this archive as its manifest tells'):
+            self.member(path)
+        assert 0 < sum(read) < 1_000_000
+
+    def test_what_is_no_pack(self, tmp_path):
+        path = tmp_path / F.pack_name(RLN)
+        whole = self.pack_of(tmp_path).read_bytes()
+        for content in (b'', b'not zstd at all', zstandard.ZstdCompressor().compress(b'no tar' * 400), whole[:20]):
+            path.write_bytes(content)
+            for read in (self.member, self.entry):
+                with pytest.raises(ValueError, match='no pack of archives, or a damaged one'):
+                    read(path)
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode='w') as tar:
+            info = tarfile.TarInfo(NAME[:-4] + '.msgpack')
+            info.size = 3
+            tar.addfile(info, io.BytesIO(b'abc'))
+        path.write_bytes(zstandard.ZstdCompressor().compress(out.getvalue()))
+        with pytest.raises(ValueError, match='does not begin with a manifest'):
+            self.member(path)
+
+    def test_the_bounds_of_a_pack(self, tmp_path, monkeypatch):
+        """A root-free portal still reads a directory another account writes in."""
+        path = self.pack_of(tmp_path)
+        size = len(self.data[NAME])
+        with pytest.raises(F.ArchiveTooBig, match='once decompressed'):
+            self.member(path, max_size=size - 1)
+        assert self.member(path, max_size=size) == self.data[NAME]
+        # a member the manifest does not list, however big, is not read through
+        bomb = self.pack_of(tmp_path, [('filler', b'\0' * (8 << 20)), (NAME[:-4] + '.msgpack', self.data[NAME])])
+        assert bomb.stat().st_size < 4096
+        with pytest.raises(ValueError, match='more than its manifest tells'):
+            self.member(bomb)
+        assert self.entry(bomb) is not None
+        # the archives of a pack, in all
+        path = self.pack_of(tmp_path)
+        monkeypatch.setattr(F, 'MAX_PACK_SIZE', 2 * size - 1)
+        with pytest.raises(F.ArchiveTooBig, match='a pack of more than'):
+            self.member(path)
+        monkeypatch.setattr(F, 'MAX_PACK_SIZE', 100)
+        monkeypatch.setattr(F, 'PACK_MANIFEST_MAX', 100)
+        with pytest.raises(F.ArchiveTooBig, match='a pack bigger than'):
+            self.entry(path)                                        # the file itself is too big to be one
+        monkeypatch.setattr(F, 'MAX_PACK_SIZE', 256 << 20)
+        with pytest.raises(F.ArchiveTooBig, match='manifest is too big'):
+            self.entry(path)
+
     def test_the_two_libraries_are_asked_for_by_name(self, monkeypatch):
         """A portal host installed without them (the package only suggests them): a configuration
         error at the start, as for the database driver."""
@@ -848,6 +1261,76 @@ class TestStore:
             # moved while the portal runs: found again by its name
             path.rename(tmp_path / NAME)
             assert (await store.view(NAME))['directory'] == ''
+        asyncio.run(go())
+
+    def test_view_raw_and_saved_of_a_packed_archive(self, tmp_path):
+        """As when it was a file; the file sent is an archive of its own, the one of that evaluation."""
+        from SRE import archive_summary
+        root = tmp_path / 'root'
+        files = [write(root / 'current' / 'a12' / name, archive(eval_date=name[:14])) for name in (NAME, LATER)]
+        for file in files:
+            os.utime(file, (1_700_000_000, 1_700_000_000))
+        contents = {file.name: zstandard.ZstdDecompressor().decompress(file.read_bytes(), max_output_size=1 << 20)
+                    for file in files}
+
+        async def answers(store) -> dict:
+            found = {}
+            for name in (NAME, LATER):
+                view = await store.view(NAME if name == NAME else LATER, RLN)
+                found[name] = ({k: v for k, v in view.items() if k not in ('directory', 'size')},
+                               zstandard.ZstdDecompressor().decompress(await store.raw(name), max_output_size=1 << 20),
+                               await store.saved(name, 'capture.pcap'))
+            return found
+
+        async def go():
+            store = ArchiveFileStore(str(root))
+            before = await answers(store)
+            assert before[NAME][0]['grades']['eval_date'] == NAME[:14] != before[LATER][0]['grades']['eval_date']
+            (pack,) = pack_archives(root / 'current' / 'a12')
+            assert not files[0].exists()
+            assert await answers(store) == before
+            view = await store.view(LATER, RLN)
+            assert (view['directory'], view['size'], view['mtime'], view['mismatch']) == \
+                (f'current/a12/{os.path.basename(pack)}', os.path.getsize(pack), 1_700_000_000, False)
+            assert (await store.view(NAME, 'another@@@lab@@@eve'))['mismatch'] is True
+            # what is sent is a file sre reads
+            sent = tmp_path / 'sent' / NAME
+            sent.parent.mkdir()
+            sent.write_bytes(await store.raw(NAME))
+            assert archive_summary.read_archive(str(sent))['eval_date'] == NAME[:14]
+            assert before[NAME][1] == contents[NAME]
+            with pytest.raises(ArchiveFileError) as refused:
+                await store.saved(NAME, 'nothing')
+            assert (refused.value.status, refused.value.message) == (404, "no such file in the archive")
+            with pytest.raises(ArchiveFileError) as refused:
+                await store.view(f'20261122120000_{RLN}.zst')       # of that project, in no pack
+            assert refused.value.status == 404
+            # the pack moved while the portal runs: found again
+            os.rename(pack, root / os.path.basename(pack))
+            assert (await store.view(NAME))['directory'] == os.path.basename(pack)
+        asyncio.run(go())
+
+    def test_a_packed_archive_that_cannot_be_read(self, tmp_path, caplog):
+        noise = random.Random(7).randbytes(300_000)                 # more than one block of the compressor
+        for name in (NAME, LATER):
+            write(tmp_path / 'a12' / name, archive(files={'capture.pcap': noise}))
+        (pack,) = pack_archives(tmp_path / 'a12')
+        whole = Path(pack).read_bytes()
+        Path(pack).write_bytes(whole[:len(whole) // 2])             # its manifest is whole, the archives are not
+
+        async def status_of(call):
+            with pytest.raises(ArchiveFileError) as refused:
+                await call
+            return refused.value.status, refused.value.message
+
+        async def go():
+            store = ArchiveFileStore(str(tmp_path))
+            with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                assert await status_of(store.view(NAME)) == (422, "the archive file cannot be decoded")
+                assert await status_of(store.saved(NAME, 'capture.pcap')) == (422, "the archive file cannot be decoded")
+                status, _message = await status_of(store.raw(NAME))
+                assert status == 422
+            assert any(f'a12/{os.path.basename(pack)}' in record.getMessage() for record in caplog.records)
         asyncio.run(go())
 
     def test_what_cannot_be_read(self, tmp_path):

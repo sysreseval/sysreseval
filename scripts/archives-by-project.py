@@ -52,11 +52,15 @@ def is_project(name: str) -> bool:
 
 
 def project_of(name: str) -> str | None:
-    """The running lab name in the name of an archive or of a recording; None for another file."""
-    for pattern in (RECORDS_NAME_PATTERN, params.archive_name_match_pattern):
+    """The running lab name in the name of an archive, of a recording or of a pack (the archives
+    of a closed project in one file, scripts/archives-pack.py: it goes with them, since a reader
+    looks for the pack of an archive in the directory the archive was in); None for another
+    file."""
+    for pattern, group in ((RECORDS_NAME_PATTERN, 2), (params.archive_name_match_pattern, 2),
+                           (params.archive_pack_name_match_pattern, 1)):
         match = re.fullmatch(pattern, name, re.ASCII)
-        if match and is_project(match.group(2)):
-            return match.group(2)
+        if match and is_project(match.group(group)):
+            return match.group(group)
     return None
 
 

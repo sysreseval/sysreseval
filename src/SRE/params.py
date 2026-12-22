@@ -1505,6 +1505,45 @@ def archive_write_dir(entry, date, running_lab_name) -> str:
     return os.path.join(directory, *names)
 
 
+# --- the pack of a project (SRE/archive_pack.py, scripts/archives-pack.py) ---
+# The archives of a closed project replaced by one file, in the directory they were in:
+#   pack_<running lab name>.tzst
+# a tar stream in one zstandard frame: the manifest first, then one member per archive (the name of
+# the archive with archive_pack_member_suffix in place of archive_suffix), the bytes of the archive
+# decompressed.  An archive that was packed keeps its path for every reader (archive_pack.load).
+# The name of a pack is neither the one of an archive (archive_name_match_pattern, "*.zst") nor the
+# one of the directory of a project: a reader older than the packs ignores them.
+archive_suffix = ".zst"
+archive_pack_prefix = "pack_"
+archive_pack_suffix = ".tzst"                       # the short form of ".tar.zst"
+# group 1: the running lab name.  Use with re.fullmatch
+archive_pack_name_match_pattern = r'pack_([0-9]+@@@[^/\x00]+)\.tzst'
+archive_pack_member_suffix = ".msgpack"
+archive_pack_manifest_name = "MANIFEST.json"
+archive_pack_format = "sre-archives-pack"           # the value of archive_pack_format_key
+archive_pack_version = 1                            # ... of archive_pack_version_key: a reader refuses a later one
+archive_pack_format_key = "format"
+archive_pack_version_key = "version"
+archive_pack_project_key = "running_lab_name"
+archive_pack_archives_key = "archives"              # one object per archive, with the four keys below
+archive_pack_name_key = "name"                      # the file name of the archive
+archive_pack_size_key = "size"                      # bytes of the archive once decompressed (the member)
+archive_pack_sha256_key = "sha256"                  # of those bytes, in hexadecimal
+archive_pack_mtime_key = "mtime"                    # the time of the file of the archive, seconds since the epoch
+archive_pack_level = 19                             # zstandard level of a pack
+archive_pack_window_log = 25                        # its window (32 MiB): what a reader must accept
+archive_pack_manifest_max_size = 16 << 20           # bytes of the manifest a reader takes at most
+# bytes of the archives of one pack, once decompressed, at most: the tool leaves a project that has more as
+# separate files, and a reader with a limit (the web agent, the portal) refuses a pack that has more
+archive_pack_max_size = 256 << 20
+
+
+def archive_pack_name(running_lab_name) -> str:
+    """The name of the pack of a project (in the directory its archives were in).  ValueError for a
+    name that is no running lab name in one path component (archive_project_dir)."""
+    return f"{archive_pack_prefix}{archive_project_dir(running_lab_name)}{archive_pack_suffix}"
+
+
 def archive_dirs_entry_of_host(hostname: str | None = None) -> str | None:
     """The name of the entry of archive_dirs_by_host that gives this host (*hostname*) its archive
     directories, looked up like its engines (the name the machine gives itself, then that name cut

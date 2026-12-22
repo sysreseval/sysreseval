@@ -89,3 +89,62 @@ def write_two_instances(root, *, lab=LAB, login='bob', hostname='hb', hostnames=
 
 #: The hosts of TWO_INSTANCES for write_two_instances(hostnames=): the best evaluation is on 'hc'.
 TWO_HOSTS = ('hb', 'hc')
+
+
+def archive_bytes(path) -> bytes:
+    """The bytes of the archive file *path* once decompressed."""
+    with open(path, 'rb') as f:
+        with zstd.ZstdDecompressor().stream_reader(f) as reader:
+            return reader.read()
+
+
+def pack_archives(directory, *, keep=False, recursive=False, level=3) -> list:
+    """Replace the archives found directly in *directory* (with *recursive*: in every directory
+    under it too) by one pack per project, what scripts/archives-pack.py leaves: the same file,
+    made with the library alone (no age rule, no pack already there).  With *keep* the archives
+    stay beside their pack.  The paths of the packs."""
+    from SRE import archive_pack
+    directory = Path(directory)
+    packs = []
+    if recursive:
+        for sub in sorted(p for p in directory.iterdir() if p.is_dir() and not p.is_symlink()):
+            packs += pack_archives(sub, keep=keep, recursive=True, level=level)
+    by_project = {}
+    for path in sorted(directory.iterdir()):
+        project = archive_pack.project_of_archive(path.name) if path.is_file() and not path.is_symlink() else None
+        if project is not None:
+            by_project.setdefault(project, []).append(path)
+    for project, paths in by_project.items():
+        data = {path.name: archive_bytes(path) for path in paths}
+        entries = [archive_pack.entry_of(path.name, data[path.name], path.stat().st_mtime) for path in paths]
+        pack = directory / archive_pack.pack_name(project)
+        with open(pack, 'wb') as f:
+            archive_pack.write(f, project, entries, lambda entry: data[entry.name], level=level)
+        newest = max(entry.mtime for entry in entries)
+        os.utime(pack, (newest, newest))
+        os.chmod(pack, 0o600)
+        if not keep:
+            for path in paths:
+                path.unlink()
+        packs.append(str(pack))
+    return packs
+
+
+_packing_tool = None
+
+
+def packing_tool():
+    """scripts/archives-pack.py as a module: ``packing_tool().main([...])`` is the command."""
+    global _packing_tool
+    if _packing_tool is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'archives_pack', Path(__file__).resolve().parent.parent / 'scripts' / 'archives-pack.py')
+        _packing_tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_packing_tool)
+    return _packing_tool
+
+
+def run_packing_tool(*args) -> int:
+    """Run the command on closed projects of any age, quietly; its exit status."""
+    return packing_tool().main(['--older-than', '0', '-q', *map(str, args)])

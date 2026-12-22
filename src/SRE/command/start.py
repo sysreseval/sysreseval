@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from .state import do_action_state
-from .. import access, params
+from .. import access, archive_pack, params
 from ..archive_summary import read_archive
 from ..engine import EngineError, get_engine, allowed_engine_names, images_of_save, take_from_other_stores
 from ..engine.choice import EngineChoiceError, choose_engine, lab_engines
@@ -88,11 +88,19 @@ _ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
 
 def _read_given_data(path) -> dict:
     """The file `sre start -d` names, as the object a ``data.json`` holds (``{type, data}``):
-    such a file itself, or the data an archive of an evaluation recorded.  `ValueError` for
-    anything else."""
+    such a file itself, or the data an archive of an evaluation recorded.  An archive that was
+    packed keeps its path (archive_pack): it is then read from the pack of its project beside
+    it.  `ValueError` for anything else."""
     limit = params.archive_max_size
-    with open(path, 'rb') as f:
-        content = f.read(limit + 1)
+    try:
+        f = open(path, 'rb')
+    except FileNotFoundError:
+        if not archive_pack.packed(path):
+            raise
+        content = _ZSTD_MAGIC           # no file: an archive in the pack of its project
+    else:
+        with f:
+            content = f.read(limit + 1)
     if len(content) > limit:
         raise ValueError(f"a file bigger than {limit} bytes")
     if content.startswith(_ZSTD_MAGIC):

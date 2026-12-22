@@ -2065,6 +2065,97 @@ class TestArchives:
             assert not any(l['path'].startswith('/api/archives') for l in lines if l['event'] == 'denied')
         run(go())
 
+    @pytest.mark.parametrize('suffix', ['', '@@@day@@@start'])
+    def test_archive_files_of_a_packed_project(self, tmp_path, suffix):
+        """The archives of a project replaced by one file, its pack (scripts/archives-pack.py):
+        the Archive file view of each evaluation is the same, the file sent is an archive of
+        its own with the content it had, and the collector lists each archive once more."""
+        import zstandard
+        from archive_helpers import run_packing_tool
+        from test_web_accessdb import FakeServer, Down
+        from SRE.archive_summary import archive_record, read_archive
+        from sreweb.portal.archives import COLUMNS, row_of_record
+        server = FakeServer(table_exists=True)
+        pub = tmp_path / 'pub'
+        entry = str(pub / 'archives') + suffix
+        over = {**PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': self.DB},
+                'archives': {'poll_interval': '1h', 'directory': entry}, 'limits': {'eval_interval': 0}}
+        full = ['id', *COLUMNS]
+
+        def unpacked(data: bytes) -> bytes:
+            return zstandard.ZstdDecompressor().decompress(data, max_output_size=1 << 24)
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(server.connect, (Down,)),
+                               mock_env={'MOCK_ARCHIVES_SUFFIX': suffix} if suffix else None) as h:
+                prof, bob = who('prof', 'Prof Essor', groups=TEACHERS), who('bob', 'Bob Test', group='INFO2')
+                resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'}, headers={**bob, **CSRF})
+                rln = [json.loads(l) for l in (await resp.text()).splitlines()][-1]['running_lab_name']
+                for again in range(3):
+                    if again:
+                        await asyncio.sleep(1.1)           # another archive name
+                    assert (await h.client.post(f'/api/projects/a01/{rln}/eval', headers={**bob, **CSRF})).status == 200
+                paths = sorted((pub / 'archives').rglob('*.zst'), key=lambda p: p.name)
+                assert len(paths) == 3
+                rows = {5 + i: row_of_record('a01', archive_record(read_archive(str(p)), str(p))) for i, p in enumerate(paths)}
+                # the collector takes the three archives
+                store = h.portal.archives
+                server.select_names, server.select_rows = ['host', 'archive'], []
+                await store.tick()
+                assert store.sink.flush(5)
+                collected = [r[COLUMNS.index('archive')] for r in server.committed if len(r) == len(COLUMNS)]
+                assert collected == [p.name for p in paths] and store.collector.cursors['a01'] == paths[-1].name
+                contents = {p.name: unpacked(p.read_bytes()) for p in paths}
+                where = str(paths[0].parent.relative_to(pub / 'archives'))
+
+                async def answers() -> dict:
+                    found = {}
+                    for number, row in rows.items():
+                        server.select_names, server.select_rows = full, [(number, *row)]
+                        resp = await h.client.get(f'/api/archives/{number}/file', headers=prof)
+                        view = await resp.json()
+                        assert resp.status == 200 and view['archive'] == row[2] and view['mismatch'] is False
+                        resp = await h.client.get(f'/api/archives/{number}/file/raw', headers=prof)
+                        assert resp.status == 200 and resp.content_type == 'application/zstd'
+                        assert resp.headers['Content-Disposition'].startswith(f'attachment; filename="{row[2]}"')
+                        found[row[2]] = ({k: v for k, v in view.items() if k not in ('directory', 'size')},
+                                         unpacked(await resp.read()), view['directory'])
+                    return found
+
+                before = await answers()
+                assert {name: found[1] for name, found in before.items()} == contents
+                assert {found[2] for found in before.values()} == {where if where != '.' else ''}
+                assert len({found[0]['grades']['eval_date'] for found in before.values()}) == 3
+
+                assert run_packing_tool(pub / 'archives') == 0
+                (pack,) = (pub / 'archives').rglob('pack_*.tzst')
+                assert not list((pub / 'archives').rglob('*.zst')) and pack.parent == paths[0].parent
+                after = await answers()
+                assert {name: found[:2] for name, found in after.items()} == {name: found[:2] for name, found in before.items()}
+                assert {found[2] for found in after.values()} == {str(pack.relative_to(pub / 'archives'))}
+                assert h.portal.archive_files.files.stats['packs'] >= 3
+                # the collector: nothing new from its cursor; from nothing (a new table), the three
+                # archives again, with the rows they had
+                first = [r for r in server.committed if len(r) == len(COLUMNS)]
+                server.select_names, server.select_rows = ['host', 'archive'], []
+                await store.tick()
+                assert store.sink.flush(5)
+                assert [r for r in server.committed if len(r) == len(COLUMNS)] == first
+                store.collector.cursors['a01'] = ''
+                await store.tick()
+                assert store.sink.flush(5)
+                again = [r for r in server.committed if len(r) == len(COLUMNS)][3:]
+                assert again == first
+                # an archive of that project that is in no pack
+                server.select_names = full
+                server.select_rows = [(9, *rows[5][:2], '20200101000000_' + rln + '.zst', *rows[5][3:])]
+                resp = await h.client.get('/api/archives/9/file', headers=prof)
+                assert resp.status == 404 and (await resp.json())['error'] == "the archive file is not in the archives directory"
+            lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+            files = [l for l in lines if l['event'] == 'archive_file']
+            assert [l['status'] for l in files].count('200') == 12 and files[-1]['status'] == '404'
+        run(go())
+
     def test_archive_files_of_a_directory_by_day(self, tmp_path):
         """The hosts keep their archives with one subdirectory per day (an entry of archive_dirs
         ending with `@@@day`): the collector takes them from the agent as before, and the

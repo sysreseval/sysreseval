@@ -17,7 +17,7 @@ import pytest
 aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv` (or pip install aiohttp jinja2 aiohttp-jinja2 ldap3 in the venv)")
 from aiohttp.test_utils import TestServer, TestClient  # noqa: E402
 
-from SRE import local_drain, params, theme_colors, web_updates
+from SRE import archive_pack, local_drain, params, theme_colors, web_updates
 from SRE.archive_summary import read_archive
 from SRE.progress import PRELOAD_REASON_SPACE
 from sreweb.agent.app import (Agent, TERMINAL_SUBPROTOCOL, DISPLAY_SUBPROTOCOL, PROBE_DELAY, unit_of_cgroup,
@@ -30,6 +30,7 @@ from sreweb.identity import Identity
 from sreweb import projectview
 
 import drain_owner
+from archive_helpers import run_packing_tool
 from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET, archives_suffix  # noqa: E402
 from web_server import ServerAsRun  # noqa: E402
 
@@ -2581,6 +2582,70 @@ class TestInstructor:
                     del projects[odd]
                 for name in [n for n in projects if n.endswith(('alice', 'bob', 'carol', 'dave'))]:
                     del projects[name]
+        run(go())
+
+    @pytest.mark.parametrize('suffix', ['', '@@@start', '@@@day@@@start'])
+    def test_archives_once_packed(self, tmp_path, suffix):
+        """The archives of each project replaced by one file, its pack (scripts/archives-pack.py,
+        SRE.archive_pack): the collector, the last evaluation of the Watch page and the
+        Evaluation tab answer as before, an evaluation made since is a file again, and a second
+        run of the tool takes it into the pack."""
+        base = tmp_path / 'pub' / 'archives'
+        anonymous = headers(identity=None)
+
+        async def answers(h, rln) -> tuple:
+            h.agent.results.invalidate()
+            archive_pack.forget()
+            collected = await (await h.client.get('/v1/archives', headers=anonymous)).json()
+            pages, after = [], ''
+            while True:                                    # and a page at a time, as the collector goes on
+                page = await (await h.client.get('/v1/archives', headers=anonymous,
+                                                 params={'after': after, 'limit': '1'})).json()
+                pages += page['archives']
+                if not page['more']:
+                    break
+                after = page['last']
+            rows = await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json()
+            last = {r['running_lab_name']: (r['last_eval'] or {}).get('archive') for r in rows}
+            resp = await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))
+            tab = await resp.json()
+            assert resp.status == 200
+            return collected, pages, last, {k: tab[k] for k in ('archive', 'rows', 'grade', 'eval_date', 'errors')}
+
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_ARCHIVES_SUFFIX': suffix} if suffix else None) as h:
+                rln, bob_rln = await h.started(), await h.started(BOB)
+                for again in range(2):
+                    if again:
+                        await asyncio.sleep(1.1)           # a second archive name for each project
+                    assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                    assert (await h.client.post(f'/v1/projects/{bob_rln}/eval', headers=headers(BOB))).status == 200
+                names = sorted(path.name for path in base.rglob('*.zst'))
+                assert len(names) == 4
+                before = await answers(h, rln)
+                assert [r['archive'] for r in before[0]['archives']] == names == [r['archive'] for r in before[1]]
+                assert before[2] == {rln: max(n for n in names if n.endswith(f'_{rln}.zst')),
+                                     bob_rln: max(n for n in names if n.endswith(f'_{bob_rln}.zst'))}
+                assert before[3]['archive'] == before[2][rln]
+
+                assert run_packing_tool(base) == 0
+                assert not list(base.rglob('*.zst')) and len(list(base.rglob('pack_*.tzst'))) == 2
+                assert await answers(h, rln) == before
+
+                # an evaluation since: a file beside the pack, the newest of its project
+                await asyncio.sleep(1.1)
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                (new,) = base.rglob('*.zst')
+                collected, pages, last, tab = await answers(h, rln)
+                assert [r['archive'] for r in collected['archives']] == [*names, new.name] == [r['archive'] for r in pages]
+                assert last == {rln: new.name, bob_rln: before[2][bob_rln]} and tab['archive'] == new.name
+                # the collector, from the last name it took: that one alone
+                page = await (await h.client.get('/v1/archives', headers=anonymous, params={'after': names[-1]})).json()
+                assert [r['archive'] for r in page['archives']] == [new.name] and page['more'] is False
+                # packed in its turn: nothing changes
+                assert run_packing_tool(base) == 0
+                assert not list(base.rglob('*.zst')) and len(list(base.rglob('pack_*.tzst'))) == 2
+                assert await answers(h, rln) == (collected, pages, last, tab)
         run(go())
 
     def test_archives_for_the_collector(self, tmp_path):

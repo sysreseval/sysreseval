@@ -400,6 +400,83 @@ To give the archives a directory already holds the layout of `@@@start`, set the
 
 It moves the archives and the exam recordings found directly in the directory into the directory of their project, by renames only. It never overwrites a file, leaves everything else where it is, and may run while projects are evaluated; an interrupted run is finished by a second one. It is optional: the web agent finds the old archives without it. Subdirectories are entered with an option only: `--days` for those of `@@@day`, `-r` for all of them at any depth (the web agent reads the days and the projects, nothing deeper). An archive stays under the subdirectory it was in, so the days are not merged; the directory of a project is never entered, and is refused as an argument. No script makes the layouts of `@@@day` or `@@@daystart`.
 
+#### One file for the archives of a closed project
+
+The archives of one project are nearly the same file written again and again: a project nobody touches, evaluated every minute, writes the same few kilobytes each time, and each file takes at least one block of the disk. Nothing changes in what an evaluation writes, but once a project is closed `scripts/archives-pack.py` replaces its archives by **one file, its pack**, in the directory they were in:
+
+```
+20261222181027_20261222180746@@@sre@dhcp.py@@@alice.zst    an evaluation, as sre writes it
+pack_20261222180746@@@sre@dhcp.py@@@alice.tzst             the pack of that project: all its evaluations
+```
+
+Measured on the 135 archives of one student's exam: 686 kB in 135 files (1.1 MB on the disk) became one file of 21 kB; on a whole exam day, the 1947 archives of 19 projects, 12.4 MB (17 MB on the disk), became 19 files and 0.4 MB, in 3 seconds. A project evaluated a few times only gains little (three evaluations: about half).
+
+```bash
+/opt/sre/scripts/archives-pack.py --dry-run /var/lib/sre/archives     # what it would pack
+/opt/sre/scripts/archives-pack.py /var/lib/sre/archives               # the projects not evaluated for 7 days
+/opt/sre/scripts/archives-pack.py --older-than 30 /var/lib/sre/archives /home/sre-archives
+/opt/sre/scripts/archives-pack.py --check /var/lib/sre/archives       # read every pack whole, change nothing
+/opt/sre/scripts/archives-pack.py --unpack /var/lib/sre/archives      # the archives back as files, the packs removed
+```
+
+It is meant for `cron`, with a check of the packs now and then:
+
+```
+# /etc/cron.d/sre-archives-pack
+30 3 * * *  root  /opt/sre/scripts/archives-pack.py -q /var/lib/sre/archives
+50 3 * * 0  root  /opt/sre/scripts/archives-pack.py -q --check /var/lib/sre/archives
+```
+
+**Every reader of archives opens a pack**, and a packed archive keeps the path it had:
+
+- `sre cat`, `check-eval` and `sre start -d` given `<directory>/<date>_<project>.zst` read it from the pack beside it when the file is no longer there. A file that is there is always read before a pack.
+- `sre sheet`, `outline`, `re-eval` and `watch` given a directory take the archives of its packs with its files, under the same options (`-r`, `-S`, `-F`). `cat`, `check-eval`, `sheet`, `outline` and `re-eval` also take a pack as an argument: it stands for all the archives it holds (`sre cat --grades pack_….tzst` prints every evaluation of the project).
+- The web site: the Watch page, the Archives page and its *Archive file…* dialog show a packed evaluation as before. The file the instructor downloads there is a regular `.zst` archive, made from the pack.
+
+**Update first, then pack.** An `sre`, an agent or a portal older than this ignores the packs (their name is none it knows): the evaluations of a packed project are then missing from its sheets, reports and pages, without any error. Update every host that reads the directory, restart the agents and the portal, and only then run the script.
+
+Which projects are packed, and where:
+
+- A project whose archives **in that directory** are all at least `--older-than` days old (default 7; a fraction is accepted), by the date in their name and by the time of their file. `--older-than 0` packs every project, a running one included. The age is the only rule: nothing is asked of the agents.
+- A project with a single archive is left as it is: it is one file already.
+- The directory given (without suffix: the directory itself), its day subdirectories and the project subdirectories of both, that is every level a host writes with the suffixes above; `-r` enters every subdirectory at any depth (the dated directories of a file server). Links are not followed. The pack is made in the directory the archives are in, one per project and directory: a project spread over two day directories gets a pack in each.
+- A project that is evaluated again after it was packed gets new files beside its pack; a later run makes a new pack with all of them. A pack is never changed in place.
+- The recordings of the terminals of an exam (`…__records.tar.gz`) are not touched.
+
+What a run does for one project, so that no evaluation is lost on the way:
+
+1. each archive is read whole and checked to be an archive. One that cannot be read stays a file and is reported; the others are packed;
+2. the pack is written to a temporary file of the directory and synchronised to the disk;
+3. it is read back from the disk and each archive in it is compared with what step 1 read (size and SHA-256);
+4. it takes its name (a rename), and the directory is synchronised;
+5. each original is removed, only if it is still the file that was read.
+
+A failure at any step removes the temporary file and leaves the archives as they were. A run that is killed between steps 4 and 5 leaves the pack and the files, which is harmless (the readers take the file), and the next run removes the files after comparing them with the pack. `--keep-originals` stops after step 4: a way to try the script, or to keep the files until a backup has run. A file that has the name of a packed archive and another content is never removed: the project is left as it is and reported.
+
+Run it as root or as the owner of the directory. Root does the work as the owner of the directory given, so the packs belong to that account (mode 0600, like the archives), and a subdirectory of another account is reported and left alone. A second run on a directory another run is working on says so and does nothing there. The pack has the time of its newest archive, and the directory of a project keeps the time it had, so the web agent does not go through old projects again. The script needs the `zstandard` and `msgpack` libraries of Python (`python3-zstandard`, `python3-msgpack`); in a checkout it runs itself again with the Python of `venv/`. It is a file of the checkout (`scripts/`, so `/opt/sre/scripts` on a host installed from one): the Debian packages do not install it.
+
+| Option | |
+|---|---|
+| `--older-than DAYS` | Pack the projects whose archives are all at least this old (default 7; 0: every project). |
+| `-r`, `--recursive` | Every subdirectory at any depth. |
+| `--keep-originals` | Leave the archives that were packed where they are. |
+| `--level N` | zstandard level of a pack, 1 to 22 (default 19). |
+| `-n`, `--dry-run` | Tell what would be done, change nothing. |
+| `-v` / `-q` | One line per pack / the errors only. |
+| `--unpack` | Give the archives of the packs back as files (level 6, the time they had, never over a file with another content), each read back and compared, then remove the packs. Takes directories or packs. |
+| `--check` | Read every pack whole against the list it holds; change nothing. Takes directories or packs. |
+
+It ends with status 0, with 1 when something could not be done or a pack is damaged (the reason on the error output, one line each; the rest is still done), with 2 for a wrong command line.
+
+Limits:
+
+- A pack is one compressed stream holding every evaluation of a project: a damaged block makes what follows it unreadable, where a damaged archive was one evaluation lost. What stands against that: the comparison before the originals go, the checksum of the stream, `--check`, and the backups of the site. **Run `--check` from time to time** (the cron line above): for a project whose pack is damaged the web agent shows no evaluation, or not the last ones, with at best one line in its log.
+- A program that reads the `.zst` files by itself does not see the packed evaluations: `--unpack` the directory first (or a copy of it), or read them with `sre cat --json`.
+- A project whose archives take more than 256 MiB once decompressed is left as separate files (a line says so).
+- An archive is read by decompressing its pack up to it. The commands that go through a directory decompress each pack once; reading one evaluation alone costs some milliseconds more than its file did (measured on an exam of 135 evaluations: 4 ms for one of them, 15 ms for the 135 one after the other, against 0.1 ms for a file of its own).
+
+How a pack is made, and how to read one without `sre`: [Archive format](internals.md#archive-format).
+
 ### 5. Pre-loading Docker images
 
 When an exam starts, every workstation pulls the same images at the same time — without precaution this can saturate the network and cause a meltdown. The fix is to pre-pull the images on each host ahead of time.

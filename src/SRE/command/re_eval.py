@@ -4,14 +4,13 @@ import os
 import sys
 from pathlib import Path
 
-import msgpack
-import zstandard as zstd
 
-from .. import archive_summary, params, web_updates
+from .. import archive_pack, archive_summary, params, web_updates
 from .. import hints as hints_log
 from ..lib_sre import Data0
 from ..params import SRE
-from ..utils import user_not_allowed, error_quit, hints_ignored, apply_lab_attributes, lab_entry
+from ..utils import (user_not_allowed, error_quit, hints_ignored, apply_lab_attributes, lab_entry,
+                     collect_archive_paths)
 
 
 # the labs whose attributes overwritten by a titles.json were already told (one line per lab)
@@ -47,12 +46,11 @@ def _load_srelab(srelab_arg: str):
     return module, str(p.parent)
 
 
-def _read_archive(path: str) -> dict:
-    dctx = zstd.ZstdDecompressor()
-    with open(path, 'rb') as f:
-        with dctx.stream_reader(f) as reader:
-            data = reader.read()
-    return msgpack.unpackb(data, raw=False, use_list=False, strict_map_key=False)
+def _read_archive(path) -> dict:
+    """The dict of the archive *path*: its file, or, once the archives of its project were
+    packed, the member of the pack beside it (archive_pack.load, the one reader of archives:
+    arrays as tuples, the keys of the tests being tuples)."""
+    return archive_pack.load(path)
 
 
 def _running_lab_name_from_filename(path: str) -> str:
@@ -107,16 +105,8 @@ def action_re_eval():
     except Exception as e:
         error_quit(f"cannot load srelab '{args.srelab}': {e}")
 
-    paths = []
-    for arg in args.files:
-        p = Path(arg)
-        if p.is_dir():
-            glob_fn = p.rglob if args.recursive else p.glob
-            paths.extend(sorted(glob_fn('*.zst')))
-        else:
-            paths.append(p)
-
-    for archive_path in paths:
+    # a directory gives its archives, those of its packs included; a pack, the archives it holds
+    for archive_path in collect_archive_paths(args.files, args.recursive):
         try:
             archive = _read_archive(archive_path)
         except Exception as e:

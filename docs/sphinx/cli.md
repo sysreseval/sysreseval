@@ -31,7 +31,7 @@ Exit status: 0 when the project runs; 3 when the lab asks its Flavor form first 
 
 **A lab started from the web site only.** A lab that sets `disable_local_run = True` is refused to a student at the host itself (user mode through `sre-wrapper`, the GUI): `this lab can only be started from the web site`, exit status 1, nothing created. A privileged caller, an instructor of the host (`admin_uids` / `admin_gids`), the web agent and `sre pre-start-exam` are not concerned. See *A lab started from the web site only* in [Lab Authoring](lab-authoring.md).
 
-**A project with the data of another one (`-d`).** To look at a problem a student met, a privileged caller starts a project that has the values of the student's: the addresses, the passwords and whatever else the lab drew, with the flavor it was started with and the name of its preset. The file is either the `data.json` of a project (`.private/data.json` in its directory, while it runs) or an archive of one of its evaluations (a `.zst` file of an archive directory, given as it is: the data recorded in it are used); which of the two is told from the content of the file, not from its name.
+**A project with the data of another one (`-d`).** To look at a problem a student met, a privileged caller starts a project that has the values of the student's: the addresses, the passwords and whatever else the lab drew, with the flavor it was started with and the name of its preset. The file is either the `data.json` of a project (`.private/data.json` in its directory, while it runs) or an archive of one of its evaluations (a `.zst` file of an archive directory, given as it is: the data recorded in it are used; the path of an archive that went into the pack of its project still names it); which of the two is told from the content of the file, not from its name.
 
 ```bash
 sre start -d /var/lib/sre/archives/20261203101502_20261203093011@@@sre@dhcp.py@@@alice.zst sre/dhcp.py
@@ -300,7 +300,7 @@ The lab is checked **as it is in the directory of the path given**, links not re
 
 ### `sre watch [--timeout <sec>] [--interval <sec>] [-H <regexp>] [-S <time>] [-L] <dir…>`
 
-Live terminal dashboard scanning `<dir…>` for `.zst` archives. Default refresh: `params.default_dashboard_refresh_interval_in_watch_command`. `--timeout` is the inactivity-alert threshold (default 90 s). `-H/--hostname-filter` and `-S/--starting-time` preset the `R` and `S` keys.
+Live terminal dashboard scanning `<dir…>` for `.zst` archives (and the archives of the packs found there). Default refresh: `params.default_dashboard_refresh_interval_in_watch_command`. `--timeout` is the inactivity-alert threshold (default 90 s). `-H/--hostname-filter` and `-S/--starting-time` preset the `R` and `S` keys.
 
 One row per **running project instance** on a host: hostname + lab + the start timestamp of `running_lab_name`. A lab opened twice by the same student gives two rows with their own grades and alerts; a lab stopped then started again keeps its old row until it is dismissed (`P`), hidden (`S`) or collapsed. `-L/--only-last-instances` (the `L` key) collapses to one row per host and lab: the most recently *started* instance, whatever the age of its archives. Dismissals and `S` apply after the collapse, so they never reveal an older instance. Lab counts and statistics are per instance.
 
@@ -466,6 +466,14 @@ Archives the `records/` directories of running projects as `.tar.gz` files in `<
 ## Post-exam management
 
 Reads and transforms `.zst` evaluation archives — see [Archive format](internals.md#archive-format) for the schema.
+
+**Packed archives.** On a site that runs `scripts/archives-pack.py` (see [One file for the archives of a closed project](installation.md#4-sharing-evaluation-archives-for-sre-watch)), the archives of a closed project are in one file of their directory, `pack_<project>.tzst`. The commands below read them as before:
+
+- a packed archive keeps its path: `sre cat /var/lib/sre/archives/<date>_<project>.zst` reads it from the pack once the file is gone, and so do `check-eval` and `sre start -d`;
+- a directory gives the archives of its packs with its files (`sheet`, `outline`, `re-eval`, `watch`, with their options `-r`, `-S`, `-F` unchanged);
+- a pack given as an argument stands for all the archives it holds (`cat`, `check-eval`, `sheet`, `outline`, `re-eval`): `sre cat --grades pack_<project>.tzst` prints every evaluation of the project, each under the path it had. `--extract-files`, `re-eval` and the web updates name an evaluation by that path.
+
+A shell pattern only matches files that exist: `…/archives/*alice*.zst` no longer names the archives of a packed project, `…/archives/*alice*` names its pack (and the archives not packed yet).
 
 ### `sre cat [options] <file…>`
 

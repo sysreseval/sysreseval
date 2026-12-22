@@ -340,3 +340,31 @@ def test_run_as_a_command(flat):
     result = subprocess.run([sys.executable, str(SCRIPT), str(flat)], capture_output=True, text=True, cwd='/')
     assert (result.returncode, result.stderr) == (0, '')
     assert (flat / BOB).is_dir()
+
+
+def test_the_pack_of_a_project_goes_with_its_archives(tmp_path):
+    """A flat directory whose closed projects were packed (scripts/archives-pack.py): the pack of
+    a project moves into its directory with what was written since, and the readers find the
+    archives it holds under the paths of that directory."""
+    from archive_helpers import pack_archives, write_archive
+    from SRE import archive_pack
+    d = tmp_path / 'archives'
+    d.mkdir()
+    for date in ('20261220230000', '20261221003000'):
+        write_archive(d / archive(ALICE, date), hostname='h1', login='alice', running_lab_name=ALICE, mtime=OLD + 10)
+    (pack,) = pack_archives(d)
+    write_archive(d / archive(ALICE, '20261221010000'), hostname='h1', login='alice', running_lab_name=ALICE,
+                  mtime=OLD + 50)                                   # an evaluation after the pack was made
+    put(d, f'pack_{BOB}.tzst.note')                                 # no pack: it stays
+    put(d, 'pack_notes@@@x.tzst')
+    names = sorted(map(os.path.basename, archive_summary.scan_archive_dirs([str(d)])))
+    assert len(names) == 3
+    assert script.main([str(d)]) == 0
+    assert tree(d) == sorted([f'{ALICE}/{os.path.basename(pack)}', f'{ALICE}/{archive(ALICE, "20261221010000")}',
+                              f'pack_{BOB}.tzst.note', 'pack_notes@@@x.tzst'])
+    archive_pack.forget()
+    found = archive_summary.scan_archive_dirs([str(d) + params.archive_dir_by_project_suffix])
+    assert sorted(map(os.path.basename, found)) == names and {os.path.dirname(p) for p in found} == {str(d / ALICE)}
+    for path in found:
+        assert archive_summary.read_archive(path)[params.running_lab_name_keyword] == ALICE
+    assert (d / ALICE).stat().st_mtime == OLD + 50                  # the time of its newest file, as without a pack
