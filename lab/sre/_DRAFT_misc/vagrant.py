@@ -44,7 +44,7 @@ from typing import Dict
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry
@@ -1210,6 +1210,32 @@ Démarrez-la (`vagrant up`), observez ce qu'affiche Vagrant, puis :
 Gardez les réglages SSH par défaut : Vagrant remplace la clé non sûre de la box par une clé
 propre à la machine (section @@ref:lifecycle@@).
 """).format(root=ROOT, box=BOX_NAME, hostname=d.hello_hostname)
+            + hint(tr("""
+**Indice 1.** Le Vagrantfile minimal de la section @@ref:vagrantfile@@ a déjà les deux réglages demandés, la box et
+le nom d'hôte ; les commandes sont dans le tableau de la section @@ref:lifecycle@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `A Vagrant environment or target machine is required to run this command` : vous n'êtes pas dans
+  `{root}/hello`, ou le fichier ne s'appelle pas exactement `Vagrantfile`.
+- `Box '...' could not be found. Attempting to find and install...` : le nom de la box diffère de celui que
+  montre `vagrant box list`, et Vagrant la cherche sur Internet.
+- `vagrant validate` relit le fichier sans rien créer. `The following settings shouldn't exist` : un réglage
+  mal orthographié.
+- Le nom d'hôte est donné au conteneur à sa création : s'il était faux, supprimez la machine et recréez-la.
+""").format(root=ROOT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, dans `{root}/hello/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/hello
+vagrant up
+vagrant ssh -c hostname
+```
+""").format(root=ROOT, vf=_code(self.net_scheme.vf_hello(), 'ruby')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/hello/Vagrantfile` :
 {vf}
@@ -1224,6 +1250,24 @@ puis `cd {root}/hello && vagrant up`.
             description=tr("""
 Quelle est la version de la box `{box}` installée sur `dev` ? @@{{box_version:[0-9][0-9.]*}}@@
 """).format(box=BOX_NAME)
+            + hint(tr("""
+**Indice 1.** La commande qui liste les boxes installées est dans le tableau de la section @@ref:boxes@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La liste donne une ligne par box : le nom, puis entre parenthèses le fournisseur et la version.
+- La même version se lit dans le catalogue de `{box_dir}`, et dans le `box_meta` d'une machine déjà créée.
+""").format(box_dir=BOX_DIR), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, depuis n'importe quel répertoire :
+
+```
+vagrant box list
+```
+
+Recopiez les trois nombres séparés par des points, après `docker,`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `vagrant box list` : `{box} (docker, {version})` ; aussi dans `box_meta`.
 """).format(box=BOX_NAME, version=d.box_version)),
@@ -1245,6 +1289,31 @@ Quelle commande, lancée dans le répertoire d'un projet :
 - **supprime** la machine : @@{{delete:>{c}}}@@
 - liste les machines de **tous vos projets** : @@{{everywhere:>{c}}}@@
 """).format(c=life_choices)
+            + hint(tr("""
+**Indice 1.** Les quatre réponses sont dans le tableau de la section @@ref:lifecycle@@ : comparez ses colonnes
+« effet » et « état ensuite ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une machine arrêtée est encore dans `docker ps -a`, une machine supprimée n'y est plus.
+- `vagrant status` ne connaît que le projet du répertoire courant : la dernière question demande une
+  commande qui marche depuis n'importe où.
+- Pour la modification du Vagrantfile, cherchez dans la colonne « effet » la commande qui relit ce fichier.
+  `vagrant up` ne redémarre pas une machine qui tourne déjà.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Essayez les commandes de la liste sur la machine `hello` ; après chacune, tapez sur `dev` :
+
+```
+cd {root}/hello
+vagrant status
+docker ps -a
+```
+
+Lisez l'état affiché par la première, et regardez si le conteneur de `hello` est encore dans la liste de la
+seconde. Terminez par `vagrant up` : la machine doit rester démarrée.
+""").format(root=ROOT), level=3)
             + instructor(tr("""
 **Solution.** `vagrant halt` ; `vagrant reload` ; `vagrant destroy` ; `vagrant global-status`.
 """)),
@@ -1298,6 +1367,35 @@ Vérifiez depuis `client` : `curl http://dev:{port}/`. Puis redémarrez la machi
 puis `vagrant up`, ou `vagrant reload`) : la page doit toujours répondre. L'évaluation vérifie que
 la machine a été redémarrée au moins une fois depuis sa création.
 """).format(root=ROOT, port=d.web_port)
+            + hint(tr("""
+**Indice 1.** Les quatre lignes de l'exemple de la section @@ref:provisioning@@ couvrent les points 1 et 2, avec
+l'option `run:` expliquée dessous ; la redirection de port est dans la section @@ref:network@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Failed to upload a file to the guest VM via SCP due to a permissions error` : le provisionneur `file` doit
+  déposer la page dans `/tmp`, et un `shell`, exécuté en root, la mettre à sa place.
+- `Machine already provisioned` : vos provisionneurs modifiés n'ont pas été rejoués ; ce même message nomme la
+  commande à utiliser.
+- Démarrez nginx seulement s'il ne tourne pas (`pgrep`), sinon le provisionneur échoue quand il est rejoué :
+  `bind() to 0.0.0.0:80 failed (98: Address already in use)`.
+- `docker ps` doit montrer `0.0.0.0:{port}->80/tcp`. Un port ajouté après la création du conteneur n'y
+  apparaît pas : supprimez la machine et recréez-la.
+""").format(port=d.web_port), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, dans `{root}/web/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/web
+vagrant up
+vagrant reload
+```
+
+et, depuis `client`, `curl http://dev:{port}/`.
+""").format(root=ROOT, port=d.web_port, vf=_code(self.net_scheme.vf_web(), 'ruby')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/web/Vagrantfile` :
 {vf}
@@ -1320,6 +1418,30 @@ premiers ne sont pas rejoués).
 - Après `vagrant halt` puis `vagrant up` d'une machine déjà provisionnée, les provisionneurs sont : @@{{after_restart:>{p}}}@@
 - La commande qui rejoue tous les provisionneurs d'une machine qui tourne, sans la redémarrer : @@{{rerun:>{r}}}@@
 """), p=prov_choices, r=rerun_choices)
+            + hint(tr("""
+**Indice 1.** Les deux réponses sont dans le point « Quand ? » de la section @@ref:provisioning@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Chaque provisionneur exécuté s'annonce par une ligne `Running provisioner: ...` : comparez leur nombre avec
+  celui des lignes `config.vm.provision` du Vagrantfile.
+- À la fin du démarrage d'une machine déjà provisionnée, Vagrant affiche deux lignes qui commencent par
+  `Machine already provisioned` : elles répondent aux deux questions.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, avec la machine `web` de cette partie :
+
+```
+cd {root}/web
+vagrant halt
+vagrant up
+grep provision Vagrantfile
+```
+
+Lisez les deux lignes qui suivent `Machine booted and ready!`, puis les lignes `Running provisioner`, et
+retrouvez dans le Vagrantfile les provisionneurs qu'elles désignent.
+""").format(root=ROOT), level=3)
             + instructor(tr("""
 **Solution.** Seulement ceux marqués `run: "always"` ; `vagrant provision`.
 """)),
@@ -1378,6 +1500,31 @@ Vérifiez depuis `client` : `curl http://dev:{port}/ http://dev:{port}/` (une se
 deux requêtes) doit montrer les deux serveurs.
 """).format(root=ROOT, app1=d.cluster_ip('app1'), app2=d.cluster_ip('app2'), lb=d.cluster_ip('lb'),
             port=d.cluster_port)
+            + hint(tr("""
+**Indice 1.** La boucle qui définit plusieurs machines avec leur adresse est dans la section @@ref:multi@@, le réseau
+privé et le port redirigé dans la section @@ref:network@@, le démarrage de nginx dans la section
+@@ref:provisioning@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Bouclez avec `each`, pas avec `for` : sinon les deux machines prennent la même adresse, et Docker répond
+  `Address already in use`.
+- `host not found in upstream "app1"` : `lb` ne connaît pas les noms des deux serveurs. Écrivez leurs
+  adresses dans le bloc `upstream`.
+- Écrivez `forwarded_port` dans le bloc de `lb` : sur `config`, il vaudrait pour les trois machines.
+- Vérifiez de proche en proche : `vagrant ssh lb -c "curl -s http://{app1}/"`, puis la même chose depuis
+  `client`, par le port redirigé.
+""").format(app1=d.cluster_ip('app1')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, dans `{root}/cluster/Vagrantfile` :
+{vf}
+puis `vagrant up` dans `{root}/cluster` et, depuis `client` :
+
+```
+curl http://dev:{port}/ http://dev:{port}/
+```
+""").format(root=ROOT, port=d.cluster_port, vf=_code(self.net_scheme.vf_cluster(), 'ruby')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/cluster/Vagrantfile` :
 {vf}
@@ -1436,6 +1583,31 @@ machine **`db`** (nom d'hôte `db`) provisionnée par ce playbook avec le provis
 Le playbook doit se dérouler sans erreur (`PLAY RECAP` : `failed=0`). S'il faut le rejouer :
 `vagrant provision`. Vérifiez : `vagrant ssh db -c "cat /etc/app.conf; curl -s localhost:{port}"`.
 """).format(root=ROOT, group=GROUP, user=d.app_user, port=d.app_port, env=d.app_env)
+            + hint(tr("""
+**Indice 1.** L'exemple du paragraphe « Ansible » de la section @@ref:provisioning@@ montre les trois réglages :
+`ansible.playbook`, `ansible.groups` et `ansible.extra_vars`. Le début de `site.yml` dit ce que le playbook
+attend.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `skipping: no hosts matched` : aucune machine dans le groupe `{group}`. `ansible.groups` associe le nom du
+  groupe à un tableau de noms de machines, ceux de `config.vm.define`.
+- `Assertion failed` à la tâche « Les variables sont fournies » : la ligne `assertion` dit laquelle manque.
+- `Machine already provisioned` : après une correction du Vagrantfile, le playbook n'est rejoué que si vous le
+  demandez.
+""").format(group=GROUP), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, dans `{root}/provision/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/provision
+vagrant up
+vagrant ssh db -c "cat /etc/app.conf; curl -s localhost:{port}"
+```
+""").format(root=ROOT, port=d.app_port, vf=_code(self.net_scheme.vf_provision(), 'ruby')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/provision/Vagrantfile` :
 {vf}
@@ -1454,6 +1626,28 @@ Le playbook doit se dérouler sans erreur (`PLAY RECAP` : `failed=0`). S'il faut
 - Le chemin du fichier d'inventaire que Vagrant a généré pour `ansible-playbook` : @@{{inventory:[^ ]+}}@@
 - Avec le provisionneur `ansible_local` au lieu de `ansible`, `ansible-playbook` s'exécute : @@{{local:>{c}}}@@
 """), c=local_choices)
+            + hint(tr("""
+**Indice 1.** Le paragraphe « Ansible » de la section @@ref:provisioning@@ répond aux deux questions : la phrase qui
+le commence, et celle qui suit l'exemple.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Tout ce que Vagrant écrit pour un projet est sous `{root}/provision/.vagrant` ; ce fichier-ci commence par
+  `# Generated by Vagrant` et contient le port SSH de `db`.
+- Donnez le chemin complet, depuis `/`, jusqu'au nom du fichier.
+- Pour `ansible_local`, demandez-vous laquelle des deux machines doit avoir Ansible.
+""").format(root=ROOT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, une fois la machine `db` provisionnée :
+
+```
+grep -rl 'Generated by Vagrant' {root}/provision/.vagrant
+```
+
+Recopiez le chemin affiché. Pour `ansible_local`, relisez la première phrase du paragraphe « Ansible » : elle
+oppose les deux provisionneurs.
+""").format(root=ROOT), level=3)
             + instructor(tr("""
 **Solution.** `{path}` ; dans la machine invitée.
 """).format(path=f"{_project(PROVISION)}/{INVENTORY}")),
@@ -1516,6 +1710,34 @@ Vérifiez : créez un fichier dans `src/` sur `dev` et lisez-le dans la machine 
 "ls {guest}"`) ; `docker inspect {name}` montre le montage (`Mounts`) et les variables (`Env`).
 L'évaluation écrit un fichier caché dans `src/` et le relit dans la machine.
 """).format(root=ROOT, guest=SYNC_GUEST, name=d.sync_name, mode=d.sync_mode)
+            + hint(tr("""
+**Indice 1.** Les deux lignes `synced_folder` dont vous avez besoin sont dans l'exemple de la section @@ref:synced@@ ;
+le nom et les variables d'environnement du conteneur dans celui de la section @@ref:docker@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `synced_folder`, le premier chemin est celui de `dev`, relatif au projet, le second celui de la machine.
+  Désactiver `/vagrant` demande une ligne à part, avec les mêmes deux chemins que le dossier par défaut.
+- `d.name` et `d.env` s'écrivent dans un bloc `config.vm.provider "docker" do |d|`, pas sur `config.vm`.
+- Le nom, les variables et les montages sont fixés à la création du conteneur : après un changement du
+  Vagrantfile, supprimez la machine et recréez-la, un redémarrage garde les anciens
+  (`these synced folder changes won't take effect`).
+- `docker inspect` : `Mounts` ne doit montrer que `{guest}`.
+""").format(guest=SYNC_GUEST), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, dans `{root}/sync/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/sync
+vagrant up
+vagrant ssh -c "ls {guest}; ls /vagrant"
+```
+
+La seconde liste doit échouer : `/vagrant` n'existe plus.
+""").format(root=ROOT, guest=SYNC_GUEST, vf=_code(self.net_scheme.vf_sync(), 'ruby')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/sync/Vagrantfile` :
 {vf}
@@ -1567,6 +1789,33 @@ Dans **`{root}/kiosk`**, écrivez un `Vagrantfile` pour une machine (le nom par 
 Vérifiez depuis `client` : `curl http://{ip}/`, puis `ip neigh` : l'adresse MAC de `{ip}` n'est pas
 celle de `dev`. Essayez aussi depuis `dev`.
 """).format(root=ROOT, ip=kiosk_ip, gw=d.ips.gateway.ip, range=d.nets.kiosk_range, token=d.kiosk_token)
+            + hint(tr("""
+**Indice 1.** Le dernier exemple de la section @@ref:network@@ est la déclaration demandée, avec les deux options
+`docker_network__...` ; la page et le démarrage de nginx se font comme dans la section
+@@ref:provisioning@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Si `vagrant up` vous pose une question sur la passerelle ou la plage d'adresses, il manque une des deux
+  options : interrompez-le (Ctrl+C) et complétez le Vagrantfile.
+- La déclaration est **une** instruction : une ligne coupée doit finir par une virgule.
+- `docker network inspect vagrant_network_public_eth0` montre `Subnet`, `IPRange` et `Gateway`. Ce réseau garde
+  les valeurs de sa création : pour les corriger, supprimez la machine (le réseau part avec elle) et
+  recréez-la.
+- `dev` n'obtient pas de réponse de `{ip}`, même quand tout est juste : c'est l'objet de la question suivante.
+  Vérifiez depuis `client`.
+""").format(ip=kiosk_ip), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, dans `{root}/kiosk/Vagrantfile` :
+{vf}
+puis `vagrant up` dans `{root}/kiosk` et, depuis `client` :
+
+```
+curl http://{ip}/
+ip neigh show {ip}
+```
+""").format(root=ROOT, ip=kiosk_ip, vf=_code(self.net_scheme.vf_kiosk(), 'ruby')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/kiosk/Vagrantfile` :
 {vf}
@@ -1589,6 +1838,28 @@ Sans les deux options `docker_network__*`, Vagrant pose les deux questions au cl
             description=_by_language(tr("""
 `dev` ne joint pas `{ip}` alors que `client` la joint. Pourquoi ? @@{{why:>{c}}}@@
 """), ip=kiosk_ip, c=why_choices)
+            + hint(tr("""
+**Indice 1.** La réponse est dans le dernier paragraphe de la section @@ref:network@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Regardez d'abord ce que `dev` obtient en ARP : `ip neigh show {ip}` après un `ping`. Sans adresse MAC, aucun
+  paquet IP n'est parti : un filtre, une route ou une passerelle n'y changent rien.
+- `dev` et `{ip}` sont dans le même sous-réseau : une passerelle n'intervient pas entre eux.
+""").format(ip=kiosk_ip), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, avec la machine `kiosk` démarrée :
+
+```
+ping -c 2 {ip}
+ip neigh show {ip}
+docker network ls
+```
+
+Lisez la colonne `DRIVER` du réseau `vagrant_network_public_eth0`, puis cherchez, à la fin de la section
+@@ref:network@@, la propriété des réseaux de ce type.
+""").format(ip=kiosk_ip), level=3)
             + instructor(tr("""
 **Solution.** Le réseau public du fournisseur Docker est un réseau macvlan : la carte parente
 (`eth0` de `dev`) et ses sous-interfaces ne se voient pas.
@@ -1649,6 +1920,58 @@ local (section @@ref:boxes@@ ; inspirez-vous de `{box_dir}`) :
    (épinglée dans le Vagrantfile) ; essayez ensuite `vagrant box outdated`.
 """).format(root=ROOT, box=d.catalog_box, box_dir=BOX_DIR, image=d.box_image, v0=BOX_VERSIONS[0],
             v1=BOX_VERSIONS[1], catalog=CATALOG, pinned=PINNED)
+            + hint(tr("""
+**Indice 1.** Le contenu d'une box, le catalogue et `vagrant box add` sont dans la section @@ref:boxes@@ ; le
+Vagrantfile d'une box docker dans la section @@ref:docker@@. Vos modèles : `{box_dir}/build/` et
+`{box_dir}/debian13.json`.
+""").format(box_dir=BOX_DIR))
+            + hint(tr("""
+**Indice 2.**
+
+- `The "metadata.json" file for the box '...' was not found` : les deux fichiers doivent être à la racine de
+  l'archive, sans répertoire ; l'option `-C` de `tar` sert à cela.
+- `The checksum of the downloaded box did not match the expected value` : refaire une archive change sa somme ;
+  recalculez-la et corrigez le catalogue.
+- `The box you're attempting to add already exists` : ajoutez `--force` pour remplacer une version déjà
+  installée.
+- Ajoutez les deux versions par le catalogue, jamais par le fichier `.box`. `vagrant box list` doit les montrer
+  toutes les deux.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, les deux archives :
+
+```
+cd {root}/boxes
+for v in {v0} {v1}; do
+mkdir -p build-$v
+echo '{{"provider": "docker"}}' > build-$v/metadata.json
+cat > build-$v/Vagrantfile <<EOF
+{box_vf}EOF
+tar -C build-$v -czf base-$v.box metadata.json Vagrantfile
+done
+```
+
+Dans `{root}/boxes/{catalog}` :
+{cat}
+où la somme de chaque archive remplace `@SHA_...@` ; la boucle le fait, puis installe les deux versions :
+
+```
+cd {root}/boxes
+for v in {v0} {v1}; do
+sum=$(sha256sum base-$v.box | cut -d' ' -f1)
+sed -i "s/@SHA_$v@/$sum/" {catalog}
+vagrant box add {catalog} --box-version $v
+done
+mkdir -p app
+```
+
+Enfin, dans `{root}/boxes/app/Vagrantfile` :
+{app}
+puis `vagrant up` dans `{root}/boxes/app`.
+""").format(root=ROOT, v0=BOX_VERSIONS[0], v1=BOX_VERSIONS[1], catalog=CATALOG,
+                  box_vf=docker_box_files(d.box_image, extra='d.env={"BOX_RELEASE"=>"$v"}')[1],
+                  cat=_code(self.net_scheme.catalog_template(), 'json'),
+                  app=_code(self.net_scheme.vf_boxes_app(), 'ruby')), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Pour chaque version `V`, `{root}/boxes/build-V/metadata.json` :
 {metadata}
@@ -1713,6 +2036,32 @@ Dans **`{root}/triggers`**, écrivez un `Vagrantfile` pour deux machines, **`{m0
 
 Démarrez les deux machines et vérifiez le journal.
 """).format(root=ROOT, m0=TRIGGER_MACHINES[0], m1=TRIGGER_MACHINES[1], log=TRIGGER_LOG, mark=TRIGGER_MARK)
+            + hint(tr("""
+**Indice 1.** Le second exemple de la section @@ref:triggers@@ a les deux actions dont vous avez besoin, le bloc
+`ruby` et `run_remote` ; `__dir__` est expliqué dans la section @@ref:ruby@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Écrivez les deux déclencheurs sur `config`, hors des blocs `config.vm.define` : ils valent ainsi pour les
+  deux machines.
+- Ouvrez le journal en ajout (`"a"`) : avec `"w"`, la seconde machine efface la ligne de la première.
+- `machine.id` est l'identifiant complet ; `docker ps` n'en montre que le début, `docker ps --no-trunc` tout.
+- Après une correction, relancez `vagrant up` : les déclencheurs s'exécutent aussi quand la machine tourne déjà
+  (`Running trigger...`).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, dans `{root}/triggers/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/triggers
+vagrant up
+cat {log}
+```
+""").format(root=ROOT, log=TRIGGER_LOG,
+                  vf=_code(re.sub(r'.*t\.info.*\n','',self.net_scheme.vf_triggers()), 'ruby')), level=3)
             + instructor(_by_language(tr("""
 **Solution.** `{root}/triggers/Vagrantfile` :
 {vf}
@@ -1761,6 +2110,30 @@ privé — **sans qu'aucun nom ni aucune adresse du fichier n'apparaisse dans le
 
 Démarrez la flotte.
 """)
+            + hint(tr("""
+**Indice 1.** L'exemple de la section @@ref:ruby@@ lit déjà un fichier `machines.yml` ; il y manque l'adresse, que
+donne la section @@ref:network@@ (réseau privé).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `uninitialized constant YAML` : la ligne `require 'yaml'` manque en tête du Vagrantfile.
+- Les clés lues dans le fichier sont des chaînes : `m["name"]`, pas `m[:name]`, qui vaut `nil`
+  (``undefined method `to_sym'``).
+- `vagrant status` relit le Vagrantfile sans rien créer : il doit lister les machines du fichier, à l'état
+  `not created`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dev`, dans `{root}/fleet/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/fleet
+vagrant status
+vagrant up
+```
+""").format(root=ROOT, vf=_code(self.net_scheme.vf_fleet(), 'ruby')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/fleet/Vagrantfile` :
 {vf}
@@ -2745,6 +3118,56 @@ Keep the default SSH settings: Vagrant replaces the insecure key of the box with
 specific to the machine (section @@ref:lifecycle@@).
 """,
     """
+**Indice 1.** Le Vagrantfile minimal de la section @@ref:vagrantfile@@ a déjà les deux réglages demandés, la box et
+le nom d'hôte ; les commandes sont dans le tableau de la section @@ref:lifecycle@@.
+""": """
+**Hint 1.** The minimal Vagrantfile of section @@ref:vagrantfile@@ already has the two settings you need, the box
+and the host name; the commands are in the table of section @@ref:lifecycle@@.
+""",
+    """
+**Indice 2.**
+
+- `A Vagrant environment or target machine is required to run this command` : vous n'êtes pas dans
+  `{root}/hello`, ou le fichier ne s'appelle pas exactement `Vagrantfile`.
+- `Box '...' could not be found. Attempting to find and install...` : le nom de la box diffère de celui que
+  montre `vagrant box list`, et Vagrant la cherche sur Internet.
+- `vagrant validate` relit le fichier sans rien créer. `The following settings shouldn't exist` : un réglage
+  mal orthographié.
+- Le nom d'hôte est donné au conteneur à sa création : s'il était faux, supprimez la machine et recréez-la.
+""": """
+**Hint 2.**
+
+- `A Vagrant environment or target machine is required to run this command`: you are not in `{root}/hello`,
+  or the file is not called exactly `Vagrantfile`.
+- `Box '...' could not be found. Attempting to find and install...`: the name of the box differs from the one
+  `vagrant box list` shows, and Vagrant looks for it on the Internet.
+- `vagrant validate` reads the file without creating anything. `The following settings shouldn't exist`: a
+  misspelled setting.
+- The container receives its host name when it is created: if it was wrong, delete the machine and create it
+  again.
+""",
+    """
+**Indice 3.** Sur `dev`, dans `{root}/hello/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/hello
+vagrant up
+vagrant ssh -c hostname
+```
+""": """
+**Hint 3.** On `dev`, in `{root}/hello/Vagrantfile`:
+{vf}
+then:
+
+```
+cd {root}/hello
+vagrant up
+vagrant ssh -c hostname
+```
+""",
+    """
 **Solution.** `{root}/hello/Vagrantfile` :
 {vf}
 puis `cd {root}/hello && vagrant up`.
@@ -2758,6 +3181,40 @@ then `cd {root}/hello && vagrant up`.
 Quelle est la version de la box `{box}` installée sur `dev` ? @@{{box_version:[0-9][0-9.]*}}@@
 """: """
 What is the version of the box `{box}` installed on `dev`? @@{{box_version:[0-9][0-9.]*}}@@
+""",
+    """
+**Indice 1.** La commande qui liste les boxes installées est dans le tableau de la section @@ref:boxes@@.
+""": """
+**Hint 1.** The command that lists the installed boxes is in the table of section @@ref:boxes@@.
+""",
+    """
+**Indice 2.**
+
+- La liste donne une ligne par box : le nom, puis entre parenthèses le fournisseur et la version.
+- La même version se lit dans le catalogue de `{box_dir}`, et dans le `box_meta` d'une machine déjà créée.
+""": """
+**Hint 2.**
+
+- The list gives one line per box: the name, then the provider and the version in brackets.
+- The same version can be read in the catalog of `{box_dir}`, and in the `box_meta` of a machine already
+  created.
+""",
+    """
+**Indice 3.** Sur `dev`, depuis n'importe quel répertoire :
+
+```
+vagrant box list
+```
+
+Recopiez les trois nombres séparés par des points, après `docker,`.
+""": """
+**Hint 3.** On `dev`, from any directory:
+
+```
+vagrant box list
+```
+
+Copy the three numbers separated by dots, after `docker,`.
 """,
     """
 **Solution.** `vagrant box list` : `{box} (docker, {version})` ; aussi dans `box_meta`.
@@ -2779,6 +3236,53 @@ Which command, run in the directory of a project:
 - takes a **change to the Vagrantfile** (an added port) into account on a running machine: @@{{reread:>{c}}}@@
 - **deletes** the machine: @@{{delete:>{c}}}@@
 - lists the machines of **all your projects**: @@{{everywhere:>{c}}}@@
+""",
+    """
+**Indice 1.** Les quatre réponses sont dans le tableau de la section @@ref:lifecycle@@ : comparez ses colonnes
+« effet » et « état ensuite ».
+""": """
+**Hint 1.** The four answers are in the table of section @@ref:lifecycle@@: compare its columns "effect" and "state
+afterwards".
+""",
+    """
+**Indice 2.**
+
+- Une machine arrêtée est encore dans `docker ps -a`, une machine supprimée n'y est plus.
+- `vagrant status` ne connaît que le projet du répertoire courant : la dernière question demande une
+  commande qui marche depuis n'importe où.
+- Pour la modification du Vagrantfile, cherchez dans la colonne « effet » la commande qui relit ce fichier.
+  `vagrant up` ne redémarre pas une machine qui tourne déjà.
+""": """
+**Hint 2.**
+
+- A machine that is stopped is still in `docker ps -a`, a machine that is deleted is no longer there.
+- `vagrant status` only knows the project of the current directory: the last question asks for a command that
+  works from anywhere.
+- For the change in the Vagrantfile, look in the "effect" column for the command that reads this file again.
+  `vagrant up` does not restart a machine that is already running.
+""",
+    """
+**Indice 3.** Essayez les commandes de la liste sur la machine `hello` ; après chacune, tapez sur `dev` :
+
+```
+cd {root}/hello
+vagrant status
+docker ps -a
+```
+
+Lisez l'état affiché par la première, et regardez si le conteneur de `hello` est encore dans la liste de la
+seconde. Terminez par `vagrant up` : la machine doit rester démarrée.
+""": """
+**Hint 3.** Try the commands of the list on the `hello` machine; after each one, type on `dev`:
+
+```
+cd {root}/hello
+vagrant status
+docker ps -a
+```
+
+Read the state printed by the first one, and see whether the container of `hello` is still in the list of the
+second one. End with `vagrant up`: the machine must stay running.
 """,
     """
 **Solution.** `vagrant halt` ; `vagrant reload` ; `vagrant destroy` ; `vagrant global-status`.
@@ -2822,6 +3326,61 @@ In **`{root}/web`**, the home page of the site is provided: `site/index.html`. W
 Check from `client`: `curl http://dev:{port}/`. Then restart the machine (`vagrant halt`
 then `vagrant up`, or `vagrant reload`): the page must still answer. The evaluation checks that
 the machine has been restarted at least once since its creation.
+""",
+    """
+**Indice 1.** Les quatre lignes de l'exemple de la section @@ref:provisioning@@ couvrent les points 1 et 2, avec
+l'option `run:` expliquée dessous ; la redirection de port est dans la section @@ref:network@@.
+""": """
+**Hint 1.** The four lines of the example of section @@ref:provisioning@@ cover points 1 and 2, with the `run:`
+option explained below; the forwarded port is in section @@ref:network@@.
+""",
+    """
+**Indice 2.**
+
+- `Failed to upload a file to the guest VM via SCP due to a permissions error` : le provisionneur `file` doit
+  déposer la page dans `/tmp`, et un `shell`, exécuté en root, la mettre à sa place.
+- `Machine already provisioned` : vos provisionneurs modifiés n'ont pas été rejoués ; ce même message nomme la
+  commande à utiliser.
+- Démarrez nginx seulement s'il ne tourne pas (`pgrep`), sinon le provisionneur échoue quand il est rejoué :
+  `bind() to 0.0.0.0:80 failed (98: Address already in use)`.
+- `docker ps` doit montrer `0.0.0.0:{port}->80/tcp`. Un port ajouté après la création du conteneur n'y
+  apparaît pas : supprimez la machine et recréez-la.
+""": """
+**Hint 2.**
+
+- `Failed to upload a file to the guest VM via SCP due to a permissions error`: the `file` provisioner must put
+  the page in `/tmp`, and a `shell` one, run as root, must move it to its place.
+- `Machine already provisioned`: your modified provisioners were not replayed; the same message names the
+  command to use.
+- Start nginx only if it is not running (`pgrep`), otherwise the provisioner fails when it is replayed:
+  `bind() to 0.0.0.0:80 failed (98: Address already in use)`.
+- `docker ps` must show `0.0.0.0:{port}->80/tcp`. A port added after the creation of the container does not
+  appear there: delete the machine and create it again.
+""",
+    """
+**Indice 3.** Sur `dev`, dans `{root}/web/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/web
+vagrant up
+vagrant reload
+```
+
+et, depuis `client`, `curl http://dev:{port}/`.
+""": """
+**Hint 3.** On `dev`, in `{root}/web/Vagrantfile`:
+{vf}
+then:
+
+```
+cd {root}/web
+vagrant up
+vagrant reload
+```
+
+and, from `client`, `curl http://dev:{port}/`.
 """,
     """
 **Solution.** `{root}/web/Vagrantfile` :
@@ -2896,6 +3455,53 @@ Check from `client`: `curl http://dev:{port}/ http://dev:{port}/` (a single conn
 two requests) must show both servers.
 """,
     """
+**Indice 1.** La boucle qui définit plusieurs machines avec leur adresse est dans la section @@ref:multi@@, le réseau
+privé et le port redirigé dans la section @@ref:network@@, le démarrage de nginx dans la section
+@@ref:provisioning@@.
+""": """
+**Hint 1.** The loop that defines several machines with their addresses is in section @@ref:multi@@, the private
+network and the forwarded port in section @@ref:network@@, the start of nginx in section
+@@ref:provisioning@@.
+""",
+    """
+**Indice 2.**
+
+- Bouclez avec `each`, pas avec `for` : sinon les deux machines prennent la même adresse, et Docker répond
+  `Address already in use`.
+- `host not found in upstream "app1"` : `lb` ne connaît pas les noms des deux serveurs. Écrivez leurs
+  adresses dans le bloc `upstream`.
+- Écrivez `forwarded_port` dans le bloc de `lb` : sur `config`, il vaudrait pour les trois machines.
+- Vérifiez de proche en proche : `vagrant ssh lb -c "curl -s http://{app1}/"`, puis la même chose depuis
+  `client`, par le port redirigé.
+""": """
+**Hint 2.**
+
+- Loop with `each`, not with `for`: otherwise both machines take the same address, and Docker answers
+  `Address already in use`.
+- `host not found in upstream "app1"`: `lb` does not know the names of the two servers. Write their addresses
+  in the `upstream` block.
+- Write `forwarded_port` in the block of `lb`: on `config`, it would apply to the three machines.
+- Check step by step: `vagrant ssh lb -c "curl -s http://{app1}/"`, then the same from `client`, through the
+  forwarded port.
+""",
+    """
+**Indice 3.** Sur `dev`, dans `{root}/cluster/Vagrantfile` :
+{vf}
+puis `vagrant up` dans `{root}/cluster` et, depuis `client` :
+
+```
+curl http://dev:{port}/ http://dev:{port}/
+```
+""": """
+**Hint 3.** On `dev`, in `{root}/cluster/Vagrantfile`:
+{vf}
+then `vagrant up` in `{root}/cluster` and, from `client`:
+
+```
+curl http://dev:{port}/ http://dev:{port}/
+```
+""",
+    """
 **Solution.** `{root}/cluster/Vagrantfile` :
 {vf}
 Le fournisseur Docker crée le réseau `vagrant_network_{subnet}` (`docker network ls`).
@@ -2934,6 +3540,53 @@ provisioner (Ansible is installed on `dev`, section @@ref:provisioning@@):
 
 The playbook must run without errors (`PLAY RECAP`: `failed=0`). If it needs replaying:
 `vagrant provision`. Check: `vagrant ssh db -c "cat /etc/app.conf; curl -s localhost:{port}"`.
+""",
+    """
+**Indice 1.** L'exemple du paragraphe « Ansible » de la section @@ref:provisioning@@ montre les trois réglages :
+`ansible.playbook`, `ansible.groups` et `ansible.extra_vars`. Le début de `site.yml` dit ce que le playbook
+attend.
+""": """
+**Hint 1.** The example of the "Ansible" paragraph of section @@ref:provisioning@@ shows the three settings:
+`ansible.playbook`, `ansible.groups` and `ansible.extra_vars`. The start of `site.yml` says what the playbook
+expects.
+""",
+    """
+**Indice 2.**
+
+- `skipping: no hosts matched` : aucune machine dans le groupe `{group}`. `ansible.groups` associe le nom du
+  groupe à un tableau de noms de machines, ceux de `config.vm.define`.
+- `Assertion failed` à la tâche « Les variables sont fournies » : la ligne `assertion` dit laquelle manque.
+- `Machine already provisioned` : après une correction du Vagrantfile, le playbook n'est rejoué que si vous le
+  demandez.
+""": """
+**Hint 2.**
+
+- `skipping: no hosts matched`: no machine in the group `{group}`. `ansible.groups` maps the name of the group
+  to an array of machine names, those of `config.vm.define`.
+- `Assertion failed` in the task "Les variables sont fournies": the `assertion` line says which one is missing.
+- `Machine already provisioned`: after a correction of the Vagrantfile, the playbook is replayed only if you
+  ask for it.
+""",
+    """
+**Indice 3.** Sur `dev`, dans `{root}/provision/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/provision
+vagrant up
+vagrant ssh db -c "cat /etc/app.conf; curl -s localhost:{port}"
+```
+""": """
+**Hint 3.** On `dev`, in `{root}/provision/Vagrantfile`:
+{vf}
+then:
+
+```
+cd {root}/provision
+vagrant up
+vagrant ssh db -c "cat /etc/app.conf; curl -s localhost:{port}"
+```
 """,
     """
 **Solution.** `{root}/provision/Vagrantfile` :
@@ -2990,6 +3643,59 @@ Check: create a file in `src/` on `dev` and read it in the machine (`vagrant ssh
 The evaluation writes a hidden file in `src/` and reads it back in the machine.
 """,
     """
+**Indice 1.** Les deux lignes `synced_folder` dont vous avez besoin sont dans l'exemple de la section @@ref:synced@@ ;
+le nom et les variables d'environnement du conteneur dans celui de la section @@ref:docker@@.
+""": """
+**Hint 1.** The two `synced_folder` lines you need are in the example of section @@ref:synced@@; the name and the
+environment variables of the container in the example of section @@ref:docker@@.
+""",
+    """
+**Indice 2.**
+
+- Dans `synced_folder`, le premier chemin est celui de `dev`, relatif au projet, le second celui de la machine.
+  Désactiver `/vagrant` demande une ligne à part, avec les mêmes deux chemins que le dossier par défaut.
+- `d.name` et `d.env` s'écrivent dans un bloc `config.vm.provider "docker" do |d|`, pas sur `config.vm`.
+- Le nom, les variables et les montages sont fixés à la création du conteneur : après un changement du
+  Vagrantfile, supprimez la machine et recréez-la, un redémarrage garde les anciens
+  (`these synced folder changes won't take effect`).
+- `docker inspect` : `Mounts` ne doit montrer que `{guest}`.
+""": """
+**Hint 2.**
+
+- In `synced_folder`, the first path is the one on `dev`, relative to the project, the second one is in the
+  machine. Disabling `/vagrant` takes a line of its own, with the same two paths as the default folder.
+- `d.name` and `d.env` are written in a `config.vm.provider "docker" do |d|` block, not on `config.vm`.
+- The name, the variables and the mounts are set when the container is created: after a change in the
+  Vagrantfile, delete the machine and create it again, a restart keeps the old ones
+  (`these synced folder changes won't take effect`).
+- `docker inspect`: `Mounts` must show `{guest}` only.
+""",
+    """
+**Indice 3.** Sur `dev`, dans `{root}/sync/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/sync
+vagrant up
+vagrant ssh -c "ls {guest}; ls /vagrant"
+```
+
+La seconde liste doit échouer : `/vagrant` n'existe plus.
+""": """
+**Hint 3.** On `dev`, in `{root}/sync/Vagrantfile`:
+{vf}
+then:
+
+```
+cd {root}/sync
+vagrant up
+vagrant ssh -c "ls {guest}; ls /vagrant"
+```
+
+The second list must fail: `/vagrant` no longer exists.
+""",
+    """
 **Solution.** `{root}/sync/Vagrantfile` :
 {vf}
 Un changement de dossier ou de nom sur une machine existante demande `vagrant reload` (ou
@@ -3031,6 +3737,57 @@ In **`{root}/kiosk`**, write a `Vagrantfile` for one machine (the default name, 
 
 Check from `client`: `curl http://{ip}/`, then `ip neigh`: the MAC address of `{ip}` is not
 the one of `dev`. Try from `dev` too.
+""",
+    """
+**Indice 1.** Le dernier exemple de la section @@ref:network@@ est la déclaration demandée, avec les deux options
+`docker_network__...` ; la page et le démarrage de nginx se font comme dans la section
+@@ref:provisioning@@.
+""": """
+**Hint 1.** The last example of section @@ref:network@@ is the declaration you need, with the two
+`docker_network__...` options; the page and the start of nginx are done as in section
+@@ref:provisioning@@.
+""",
+    """
+**Indice 2.**
+
+- Si `vagrant up` vous pose une question sur la passerelle ou la plage d'adresses, il manque une des deux
+  options : interrompez-le (Ctrl+C) et complétez le Vagrantfile.
+- La déclaration est **une** instruction : une ligne coupée doit finir par une virgule.
+- `docker network inspect vagrant_network_public_eth0` montre `Subnet`, `IPRange` et `Gateway`. Ce réseau garde
+  les valeurs de sa création : pour les corriger, supprimez la machine (le réseau part avec elle) et
+  recréez-la.
+- `dev` n'obtient pas de réponse de `{ip}`, même quand tout est juste : c'est l'objet de la question suivante.
+  Vérifiez depuis `client`.
+""": """
+**Hint 2.**
+
+- If `vagrant up` asks you a question about the gateway or the range of addresses, one of the two options is
+  missing: interrupt it (Ctrl+C) and complete the Vagrantfile.
+- The declaration is **one** instruction: a line that is cut must end with a comma.
+- `docker network inspect vagrant_network_public_eth0` shows `Subnet`, `IPRange` and `Gateway`. This network
+  keeps the values of its creation: to correct them, delete the machine (the network goes with it) and create
+  it again.
+- `dev` gets no answer from `{ip}`, even when everything is right: this is the subject of the next question.
+  Check from `client`.
+""",
+    """
+**Indice 3.** Sur `dev`, dans `{root}/kiosk/Vagrantfile` :
+{vf}
+puis `vagrant up` dans `{root}/kiosk` et, depuis `client` :
+
+```
+curl http://{ip}/
+ip neigh show {ip}
+```
+""": """
+**Hint 3.** On `dev`, in `{root}/kiosk/Vagrantfile`:
+{vf}
+then `vagrant up` in `{root}/kiosk` and, from `client`:
+
+```
+curl http://{ip}/
+ip neigh show {ip}
+```
 """,
     """
 **Solution.** `{root}/kiosk/Vagrantfile` :
@@ -3091,6 +3848,99 @@ catalog (section @@ref:boxes@@; take `{box_dir}` as a model):
    (pinned in the Vagrantfile); then try `vagrant box outdated`.
 """,
     """
+**Indice 1.** Le contenu d'une box, le catalogue et `vagrant box add` sont dans la section @@ref:boxes@@ ; le
+Vagrantfile d'une box docker dans la section @@ref:docker@@. Vos modèles : `{box_dir}/build/` et
+`{box_dir}/debian13.json`.
+""": """
+**Hint 1.** The content of a box, the catalog and `vagrant box add` are in section @@ref:boxes@@; the Vagrantfile
+of a docker box in section @@ref:docker@@. Your models: `{box_dir}/build/` and `{box_dir}/debian13.json`.
+""",
+    """
+**Indice 2.**
+
+- `The "metadata.json" file for the box '...' was not found` : les deux fichiers doivent être à la racine de
+  l'archive, sans répertoire ; l'option `-C` de `tar` sert à cela.
+- `The checksum of the downloaded box did not match the expected value` : refaire une archive change sa somme ;
+  recalculez-la et corrigez le catalogue.
+- `The box you're attempting to add already exists` : ajoutez `--force` pour remplacer une version déjà
+  installée.
+- Ajoutez les deux versions par le catalogue, jamais par le fichier `.box`. `vagrant box list` doit les montrer
+  toutes les deux.
+""": """
+**Hint 2.**
+
+- `The "metadata.json" file for the box '...' was not found`: both files must be at the root of the archive,
+  without a directory; this is what the `-C` option of `tar` is for.
+- `The checksum of the downloaded box did not match the expected value`: building an archive again changes its
+  checksum; compute it again and correct the catalog.
+- `The box you're attempting to add already exists`: add `--force` to replace a version already installed.
+- Add both versions through the catalog, never through the `.box` file. `vagrant box list` must show both of
+  them.
+""",
+    """
+**Indice 3.** Sur `dev`, les deux archives :
+
+```
+cd {root}/boxes
+for v in {v0} {v1}; do
+mkdir -p build-$v
+echo '{{"provider": "docker"}}' > build-$v/metadata.json
+cat > build-$v/Vagrantfile <<EOF
+{box_vf}EOF
+tar -C build-$v -czf base-$v.box metadata.json Vagrantfile
+done
+```
+
+Dans `{root}/boxes/{catalog}` :
+{cat}
+où la somme de chaque archive remplace `@SHA_...@` ; la boucle le fait, puis installe les deux versions :
+
+```
+cd {root}/boxes
+for v in {v0} {v1}; do
+sum=$(sha256sum base-$v.box | cut -d' ' -f1)
+sed -i "s/@SHA_$v@/$sum/" {catalog}
+vagrant box add {catalog} --box-version $v
+done
+mkdir -p app
+```
+
+Enfin, dans `{root}/boxes/app/Vagrantfile` :
+{app}
+puis `vagrant up` dans `{root}/boxes/app`.
+""": """
+**Hint 3.** On `dev`, the two archives:
+
+```
+cd {root}/boxes
+for v in {v0} {v1}; do
+mkdir -p build-$v
+echo '{{"provider": "docker"}}' > build-$v/metadata.json
+cat > build-$v/Vagrantfile <<EOF
+{box_vf}EOF
+tar -C build-$v -czf base-$v.box metadata.json Vagrantfile
+done
+```
+
+In `{root}/boxes/{catalog}`:
+{cat}
+where the checksum of each archive replaces `@SHA_...@`; the loop does it, then installs both versions:
+
+```
+cd {root}/boxes
+for v in {v0} {v1}; do
+sum=$(sha256sum base-$v.box | cut -d' ' -f1)
+sed -i "s/@SHA_$v@/$sum/" {catalog}
+vagrant box add {catalog} --box-version $v
+done
+mkdir -p app
+```
+
+Finally, in `{root}/boxes/app/Vagrantfile`:
+{app}
+then `vagrant up` in `{root}/boxes/app`.
+""",
+    """
 **Solution.** Pour chaque version `V`, `{root}/boxes/build-V/metadata.json` :
 {metadata}
 et `{root}/boxes/build-V/Vagrantfile` (ici `V` = {v0}) :
@@ -3140,6 +3990,52 @@ In **`{root}/triggers`**, write a `Vagrantfile` for two machines, **`{m0}`** and
 Start both machines and check the log.
 """,
     """
+**Indice 1.** Le second exemple de la section @@ref:triggers@@ a les deux actions dont vous avez besoin, le bloc
+`ruby` et `run_remote` ; `__dir__` est expliqué dans la section @@ref:ruby@@.
+""": """
+**Hint 1.** The second example of section @@ref:triggers@@ has the two actions you need, the `ruby` block and
+`run_remote`; `__dir__` is explained in section @@ref:ruby@@.
+""",
+    """
+**Indice 2.**
+
+- Écrivez les deux déclencheurs sur `config`, hors des blocs `config.vm.define` : ils valent ainsi pour les
+  deux machines.
+- Ouvrez le journal en ajout (`"a"`) : avec `"w"`, la seconde machine efface la ligne de la première.
+- `machine.id` est l'identifiant complet ; `docker ps` n'en montre que le début, `docker ps --no-trunc` tout.
+- Après une correction, relancez `vagrant up` : les déclencheurs s'exécutent aussi quand la machine tourne déjà
+  (`Running trigger...`).
+""": """
+**Hint 2.**
+
+- Write both triggers on `config`, outside the `config.vm.define` blocks: this way they apply to both machines.
+- Open the log for appending (`"a"`): with `"w"`, the second machine erases the line of the first one.
+- `machine.id` is the full identifier; `docker ps` shows only its beginning, `docker ps --no-trunc` all of it.
+- After a correction, run `vagrant up` again: the triggers also run when the machine is already running
+  (`Running trigger...`).
+""",
+    """
+**Indice 3.** Sur `dev`, dans `{root}/triggers/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/triggers
+vagrant up
+cat {log}
+```
+""": """
+**Hint 3.** On `dev`, in `{root}/triggers/Vagrantfile`:
+{vf}
+then:
+
+```
+cd {root}/triggers
+vagrant up
+cat {log}
+```
+""",
+    """
 **Solution.** `{root}/triggers/Vagrantfile` :
 {vf}
 """: """
@@ -3176,6 +4072,51 @@ Démarrez la flotte.
 Start the fleet.
 """,
     """
+**Indice 1.** L'exemple de la section @@ref:ruby@@ lit déjà un fichier `machines.yml` ; il y manque l'adresse, que
+donne la section @@ref:network@@ (réseau privé).
+""": """
+**Hint 1.** The example of section @@ref:ruby@@ already reads a `machines.yml` file; it lacks the address, which is
+in section @@ref:network@@ (private network).
+""",
+    """
+**Indice 2.**
+
+- `uninitialized constant YAML` : la ligne `require 'yaml'` manque en tête du Vagrantfile.
+- Les clés lues dans le fichier sont des chaînes : `m["name"]`, pas `m[:name]`, qui vaut `nil`
+  (``undefined method `to_sym'``).
+- `vagrant status` relit le Vagrantfile sans rien créer : il doit lister les machines du fichier, à l'état
+  `not created`.
+""": """
+**Hint 2.**
+
+- `uninitialized constant YAML`: the line `require 'yaml'` is missing at the top of the Vagrantfile.
+- The keys read from the file are strings: `m["name"]`, not `m[:name]`, which is `nil`
+  (``undefined method `to_sym'``).
+- `vagrant status` reads the Vagrantfile without creating anything: it must list the machines of the file, in
+  the state `not created`.
+""",
+    """
+**Indice 3.** Sur `dev`, dans `{root}/fleet/Vagrantfile` :
+{vf}
+puis :
+
+```
+cd {root}/fleet
+vagrant status
+vagrant up
+```
+""": """
+**Hint 3.** On `dev`, in `{root}/fleet/Vagrantfile`:
+{vf}
+then:
+
+```
+cd {root}/fleet
+vagrant status
+vagrant up
+```
+""",
+    """
 **Solution.** `{root}/fleet/Vagrantfile` :
 {vf}
 """: """
@@ -3184,4 +4125,131 @@ Start the fleet.
 """,
     "une machine Vagrant par entrée de machines.yml (nom d'hôte, adresse)": "one Vagrant machine per entry of machines.yml (host name, address)",
     "le Vagrantfile lit machines.yml, sans nom ni adresse écrits en dur": "the Vagrantfile reads machines.yml, with no hard-coded name or address",
+    """
+**Indice 1.** Les deux réponses sont dans le point « Quand ? » de la section @@ref:provisioning@@.
+""": """
+**Hint 1.** Both answers are in the item "When?" of section @@ref:provisioning@@.
+""",
+    """
+**Indice 2.**
+
+- Chaque provisionneur exécuté s'annonce par une ligne `Running provisioner: ...` : comparez leur nombre avec
+  celui des lignes `config.vm.provision` du Vagrantfile.
+- À la fin du démarrage d'une machine déjà provisionnée, Vagrant affiche deux lignes qui commencent par
+  `Machine already provisioned` : elles répondent aux deux questions.
+""": """
+**Hint 2.**
+
+- Each provisioner that runs is announced by a line `Running provisioner: ...`: compare their number with the
+  number of `config.vm.provision` lines in the Vagrantfile.
+- At the end of the start of a machine that is already provisioned, Vagrant prints two lines that begin with
+  `Machine already provisioned`: they answer both questions.
+""",
+    """
+**Indice 3.** Sur `dev`, avec la machine `web` de cette partie :
+
+```
+cd {root}/web
+vagrant halt
+vagrant up
+grep provision Vagrantfile
+```
+
+Lisez les deux lignes qui suivent `Machine booted and ready!`, puis les lignes `Running provisioner`, et
+retrouvez dans le Vagrantfile les provisionneurs qu'elles désignent.
+""": """
+**Hint 3.** On `dev`, with the `web` machine of this part:
+
+```
+cd {root}/web
+vagrant halt
+vagrant up
+grep provision Vagrantfile
+```
+
+Read the two lines that follow `Machine booted and ready!`, then the `Running provisioner` lines, and find in
+the Vagrantfile the provisioners they stand for.
+""",
+    """
+**Indice 1.** Le paragraphe « Ansible » de la section @@ref:provisioning@@ répond aux deux questions : la phrase qui
+le commence, et celle qui suit l'exemple.
+""": """
+**Hint 1.** The "Ansible" paragraph of section @@ref:provisioning@@ answers both questions: the sentence that starts
+it, and the one after the example.
+""",
+    """
+**Indice 2.**
+
+- Tout ce que Vagrant écrit pour un projet est sous `{root}/provision/.vagrant` ; ce fichier-ci commence par
+  `# Generated by Vagrant` et contient le port SSH de `db`.
+- Donnez le chemin complet, depuis `/`, jusqu'au nom du fichier.
+- Pour `ansible_local`, demandez-vous laquelle des deux machines doit avoir Ansible.
+""": """
+**Hint 2.**
+
+- All that Vagrant writes for a project is under `{root}/provision/.vagrant`; this file starts with
+  `# Generated by Vagrant` and contains the SSH port of `db`.
+- Give the full path, from `/`, down to the name of the file.
+- For `ansible_local`, ask yourself which of the two machines needs to have Ansible.
+""",
+    """
+**Indice 3.** Sur `dev`, une fois la machine `db` provisionnée :
+
+```
+grep -rl 'Generated by Vagrant' {root}/provision/.vagrant
+```
+
+Recopiez le chemin affiché. Pour `ansible_local`, relisez la première phrase du paragraphe « Ansible » : elle
+oppose les deux provisionneurs.
+""": """
+**Hint 3.** On `dev`, once the `db` machine is provisioned:
+
+```
+grep -rl 'Generated by Vagrant' {root}/provision/.vagrant
+```
+
+Copy the path it prints. For `ansible_local`, read the first sentence of the "Ansible" paragraph again: it
+contrasts the two provisioners.
+""",
+    """
+**Indice 1.** La réponse est dans le dernier paragraphe de la section @@ref:network@@.
+""": """
+**Hint 1.** The answer is in the last paragraph of section @@ref:network@@.
+""",
+    """
+**Indice 2.**
+
+- Regardez d'abord ce que `dev` obtient en ARP : `ip neigh show {ip}` après un `ping`. Sans adresse MAC, aucun
+  paquet IP n'est parti : un filtre, une route ou une passerelle n'y changent rien.
+- `dev` et `{ip}` sont dans le même sous-réseau : une passerelle n'intervient pas entre eux.
+""": """
+**Hint 2.**
+
+- Look first at what `dev` gets with ARP: `ip neigh show {ip}` after a `ping`. Without a MAC address, no IP
+  packet was sent: a filter, a route or a gateway make no difference.
+- `dev` and `{ip}` are in the same subnet: no gateway takes part between them.
+""",
+    """
+**Indice 3.** Sur `dev`, avec la machine `kiosk` démarrée :
+
+```
+ping -c 2 {ip}
+ip neigh show {ip}
+docker network ls
+```
+
+Lisez la colonne `DRIVER` du réseau `vagrant_network_public_eth0`, puis cherchez, à la fin de la section
+@@ref:network@@, la propriété des réseaux de ce type.
+""": """
+**Hint 3.** On `dev`, with the `kiosk` machine running:
+
+```
+ping -c 2 {ip}
+ip neigh show {ip}
+docker network ls
+```
+
+Read the `DRIVER` column of the network `vagrant_network_public_eth0`, then look, at the end of section
+@@ref:network@@, for the property of the networks of this type.
+""",
 }}

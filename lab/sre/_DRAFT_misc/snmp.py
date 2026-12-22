@@ -29,7 +29,7 @@ from ipaddress import IPv4Network
 from typing import Dict
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s, random_mac_address
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward
@@ -1041,6 +1041,37 @@ vous connecter au routeur :
 4. parcourez **tout** l'agent (`snmpwalk … router .1`) et cherchez ce que l'administrateur du routeur
    y a ajouté dans la branche de Net-SNMP (`NET-SNMP-EXTEND-MIB`).
 """).format(ro=d.ro_community, router_dmz=d.ips.router_dmz.ip)
+            + hint(tr("""
+**Indice 1.** Les commandes et leurs options d'affichage sont dans la section @@ref:tools@@ ; les scalaires, les
+tables et leur index, ainsi que `snmptranslate`, dans la section @@ref:mib@@ ; l'objet qu'un
+administrateur ajoute, dans la section @@ref:extend@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Timeout: No Response` : la communauté est fausse. `No Such Instance currently exists at this OID` : il
+  manque l'instance (`.0` pour un scalaire, l'index de la ligne pour une table).
+- `ipAddrTable` ne donne pas le nom de l'interface, seulement son **index** : cherchez ensuite la ligne de
+  même index dans `ifTable`.
+- `snmpwalk` sans OID ne parcourt que `mib-2` : ce que l'administrateur a ajouté n'y est pas. Partez de
+  `.1`, ou donnez le nom de la table.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `nms` :
+
+```
+snmpget -v2c -c {ro} router sysName.0 sysLocation.0
+snmpget -v2c -c {ro} -On router sysObjectID.0
+snmpwalk -v2c -c {ro} router ipAdEntIfIndex
+snmpwalk -v2c -c {ro} router ifDescr
+snmpwalk -v2c -c {ro} router ifPhysAddress
+snmptranslate -On {oid_name}
+snmpwalk -v2c -c {ro} router NET-SNMP-EXTEND-MIB::nsExtendOutput1Line
+```
+
+La valeur de `ipAdEntIfIndex.{router_dmz}` est l'index de l'interface : c'est aussi la fin du nom de sa
+ligne dans `ifDescr` et dans `ifPhysAddress`.
+""").format(ro=d.ro_community, router_dmz=d.ips.router_dmz.ip, oid_name=d.oid_name()), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -1071,6 +1102,17 @@ nombre qui suit `.1.3.6.1.4.1`.
             + tr("""@@{oid_numeric:[0-9. ]+}@@
 - valeur de l'objet ajouté par l'administrateur du routeur (`nsExtendOutput1Line`) : @@{extend_value:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le nom et l'emplacement : le texte qui suit `STRING:` dans la réponse de `snmpget`.
+- Le numéro d'entreprise : affichez `sysObjectID.0` en numérique (`-On`) ; c'est le premier nombre après
+  l'OID de `enterprises`, que donne le tableau de la section @@ref:mib@@.
+- L'interface et son adresse MAC : les colonnes `ifDescr` et `ifPhysAddress` de `ifTable`, à la ligne dont
+  l'index est celui de l'adresse de la `dmz` dans `ipAddrTable`.
+- L'OID numérique : la réponse de `snmptranslate -On`, telle quelle.
+- La valeur ajoutée : le texte qui suit `STRING:` dans le parcours de `NET-SNMP-EXTEND-MIB`.
+"""))
             + instructor(
                 tr("""
 **Réponses.** `{sys_name}` ; `{sys_location}` ; `{enterprise}` ; `{if_name}` ; `{if_mac}` ;
@@ -1126,6 +1168,35 @@ Sections @@ref:agent@@ et @@ref:vacm@@ de l'onglet Informations.
    aussi depuis `srv2` (qui n'est pas dans le réseau d'administration) que la même requête reste
    sans réponse.
 """).format(ro=d.ro_community, lan=d.nets.lan, location=d.srv1_location, contact=CONTACT)
+            + hint(tr("""
+**Indice 1.** Le fichier, ses directives de base et l'adresse d'écoute sont dans la section @@ref:agent@@ ; la ligne
+qui donne la lecture à une communauté, limitée à une source, dans la section @@ref:vacm@@ ; les causes
+d'un `Timeout`, dans l'ordre où les vérifier, dans la section @@ref:debug@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- **Remplacez** la ligne `agentaddress 127.0.0.1`, n'en ajoutez pas une seconde : l'agent ne démarrerait
+  plus (`Error opening specified endpoint "udp:161"` dans `journalctl -u snmpd`).
+- `Timeout` depuis `nms` : `ss -ulnp` sur `srv1` doit montrer `0.0.0.0:161`. Si c'est le cas, relisez la
+  communauté et sa source : un réseau s'écrit avec son masque.
+- `sysName.0` répond mais `ifNumber.0` donne `No Such Object available on this agent` : la communauté est
+  limitée à la vue `systemonly` du fichier d'origine ; pour tout l'arbre, pas de `-V`.
+- Une directive mal écrite n'empêche pas l'agent de démarrer : cherchez `Unknown token` dans le journal.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv1`, remplacez **tout** le contenu de `/etc/snmp/snmpd.conf` par :
+
+```
+{conf}
+```
+
+puis `systemctl restart snmpd`. Sur `nms`, puis sur `srv2` (où le `Timeout` est le résultat attendu) :
+
+```
+snmpget -v2c -c {ro} srv1 sysName.0 sysLocation.0 ifNumber.0
+```
+""").format(conf=self.net_scheme._solution_srv1_conf(2).rstrip(), ro=d.ro_community), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/snmp/snmpd.conf` de `srv1` :
@@ -1184,6 +1255,48 @@ Section @@ref:vacm@@ de l'onglet Informations. Toujours sur `srv1` :
     - essayez d'écrire dans `sysLocation.0` avec la communauté d'écriture, puis dans `sysName.0` avec
       la communauté de lecture `{ro}`.
 """).format(view=d.view_community, rw=d.rw_community, nms=nms_ip, sysname=d.srv1_sysname, ro=d.ro_community)
+            + hint(tr("""
+**Indice 1.** Les lignes `view`, `rocommunity ... -V` et `rwcommunity` sont dans la section @@ref:vacm@@, avec un
+exemple de communauté d'audit et les règles de l'écriture par `SET` ; la syntaxe de `snmpset`, dans la
+section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une vue sur deux branches, ce sont **deux** lignes `view` qui portent le même nom, celui que répète le
+  `-V` de la communauté d'audit. Sans `-V`, elle verrait tout.
+- Pour cette communauté, `No Such Object available on this agent` sur `ipForwarding.0` et
+  `hrSystemUptime.0` est le résultat voulu, pas une panne.
+- La source de la communauté d'écriture est une adresse seule, pas le réseau. `Timeout` à l'écriture :
+  mauvaise source, ou agent pas relancé.
+- Si l'écriture de `sysName.0` est refusée avec la bonne communauté, une ligne `sysName` de `snmpd.conf`
+  fixe déjà cette valeur : retirez-la.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv1`, à la fin de `/etc/snmp/snmpd.conf` :
+
+```
+view monitoring included .1.3.6.1.2.1.1
+view monitoring included .1.3.6.1.2.1.2
+rocommunity {view} {lan} -V monitoring
+rwcommunity {rw} {nms}
+```
+
+puis `systemctl restart snmpd`. Sur `nms`, l'écriture demandée et sa vérification :
+
+```
+snmpset -v2c -c {rw} srv1 sysName.0 s {sysname}
+snmpget -v2c -c {ro} srv1 sysName.0
+```
+
+puis les deux essais, dont l'échec est le but :
+
+```
+snmpset -v2c -c {rw} srv1 sysLocation.0 s test
+snmpset -v2c -c {ro} srv1 sysName.0 s test
+```
+""").format(view=d.view_community, rw=d.rw_community, ro=d.ro_community, lan=d.nets.lan, nms=nms_ip,
+                  sysname=d.srv1_sysname), level=3)
             + instructor(
                 tr("""
 **Solution.** Lignes ajoutées à `/etc/snmp/snmpd.conf` de `srv1` :
@@ -1218,6 +1331,11 @@ lecture : `noAccess`. Le nom écrit est conservé dans `/var/lib/snmp/snmpd.conf
 - erreur renvoyée par l'écriture dans `sysName.0` avec la communauté de lecture :
   @@{ro_set_error:>noAccess|notWritable|wrongType|authorizationError|genErr}@@
 """)
+            + hint(tr("""
+**Indice 1.** Faites les deux écritures depuis `nms` : l'erreur est le mot qui suit `Reason:`. La fin de la section
+@@ref:vacm@@ explique les deux cas : un objet que le fichier de l'agent fixe, et une communauté qui n'a que
+la lecture.
+"""))
             + instructor(tr("\n**Réponses.** `{set_error}` ; `{ro_set_error}`.\n").format(**q3_answers)),
             cheat_answers={"final": q3_answers},
         )
@@ -1261,6 +1379,47 @@ Section @@ref:usm@@ de l'onglet Informations. `srv2` ne doit répondre qu'en **S
 6. les phrases secrètes ne doivent rester en clair dans **aucun fichier de `srv2`**.
 """).format(location=d.srv2_location, contact=CONTACT, user=d.v3_user, auth=V3_AUTH, priv=V3_PRIV,
             auth_pass=d.v3_auth_pass, priv_pass=d.v3_priv_pass)
+            + hint(tr("""
+**Indice 1.** Les étapes de la création d'un utilisateur, les options de `snmpget` et le contenu de
+`/root/.snmp/snmp.conf` sont dans la section @@ref:usm@@, qui se termine par le sens de chaque message
+d'erreur ; l'écoute, l'emplacement et le contact, dans la section @@ref:agent@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Deux fichiers portent le même nom. `createUser` va dans `{persistent}`, agent **arrêté** : sinon l'agent
+  réécrit ce fichier en s'arrêtant et la ligne disparaît (`Unknown user name` sur `nms`).
+- Après le démarrage, `{persistent}` ne doit plus contenir `createUser` mais une ligne `usmUser` : c'est
+  ce qui fait disparaître les phrases secrètes.
+- `rouser` va dans `/etc/snmp/snmpd.conf`, avec le niveau `priv` en dernier : sans lui, `authNoPriv` serait
+  accepté. Aucune ligne `rocommunity` ne doit rester.
+- Sur `nms`, `Authentication failure` : phrase ou algorithme d'authentification. `Timeout` : phrase de
+  chiffrement, ou agent qui n'écoute que sur `127.0.0.1`. `No securityName specified` : `snmp.conf` n'est
+  pas lu.
+""").format(persistent=SNMPD_PERSISTENT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv2`, `systemctl stop snmpd`, puis remplacez tout le contenu de `/etc/snmp/snmpd.conf` par :
+
+```
+{conf}
+```
+
+ajoutez à la fin de `{persistent}` :
+
+```
+{create}
+```
+
+et `systemctl start snmpd`. Sur `nms`, `mkdir -p /root/.snmp`, puis dans `/root/.snmp/snmp.conf` :
+
+```
+{client}
+```
+
+`chmod 600 /root/.snmp/snmp.conf`, et vérifiez avec `snmpget srv2 sysName.0`.
+""").format(conf=self.net_scheme._solution_srv2_conf().rstrip(),
+                  create=self.net_scheme._solution_create_user_line(),
+                  client=self.net_scheme._solution_client_conf().rstrip(), persistent=SNMPD_PERSISTENT), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/snmp/snmpd.conf` de `srv2` :
@@ -1333,6 +1492,43 @@ Relancez l'agent et vérifiez depuis `nms` avec la communauté `{ro}` :
 redémarrez-le.
 """).format(script=APP_SCRIPT, name=d.extend_name, service=d.watched_service, disk=DISK_PATH,
             pct=d.disk_min_percent, load1=d.load1, load5=d.load5, load15=d.load15, ro=d.ro_community)
+            + hint(tr("""
+**Indice 1.** Les quatre directives (`extend`, `proc`, `disk`, `load`) et les objets qui montrent leur résultat sont
+dans la section @@ref:extend@@ ; leur syntaxe complète, dans `man snmpd.conf`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `proc` attend le nom du **processus**, celui de `ps -e`. Le service à démarrer peut en avoir un autre :
+  `systemctl list-unit-files --type=service` les liste. Tant que `{service}` ne tourne pas, `prErrMessage`
+  vaut `No {service} process running`.
+- `disk` : le `%` fait partie de la ligne, et `dskMinPercent` doit afficher {pct}. `dskTable: No entries` :
+  le chemin n'est pas un point de montage (`df {disk}`).
+- `extend` : le nom d'abord, puis le chemin **complet** du programme. `nsExtendResult` doit valoir 0.
+- Les tables ne changent qu'après `systemctl restart snmpd` ; un service surveillé, lui, est relu à
+  chaque requête.
+""").format(service=d.watched_service, disk=DISK_PATH, pct=d.disk_min_percent), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv1`, à la fin de `/etc/snmp/snmpd.conf` :
+
+```
+extend {name} {script}
+proc {service}
+disk {disk} {pct}%
+load {load1} {load5} {load15}
+```
+
+puis `systemctl start {unit}` et `systemctl restart snmpd`. Sur `nms` :
+
+```
+snmpwalk -v2c -c {ro} srv1 NET-SNMP-EXTEND-MIB::nsExtendObjects
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::prTable
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::dskTable
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::laTable
+```
+""").format(name=d.extend_name, script=APP_SCRIPT, service=d.watched_service, disk=DISK_PATH,
+                  pct=d.disk_min_percent, load1=d.load1, load5=d.load5, load15=d.load15,
+                  unit=WATCHED_SERVICES[d.watched_service], ro=d.ro_community), level=3)
             + instructor(
                 tr("""
 **Solution.** Lignes ajoutées à `/etc/snmp/snmpd.conf` de `srv1` :
@@ -1361,6 +1557,16 @@ puis `systemctl start {unit}` et `systemctl restart snmpd`. L'index de la table 
 - OID numérique complet de la première ligne de sortie de votre extension
   (`nsExtendOutput1Line`, avec son index) : @@{extend_oid:[0-9. ]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Demandez cet objet en numérique : soit `snmpwalk` avec `-On` sur la table, soit
+
+```
+snmptranslate -On 'NET-SNMP-EXTEND-MIB::nsExtendOutput1Line."{name}"'
+```
+
+(les guillemets font partie du nom, d'où les apostrophes). Recopiez l'OID entier ; la section
+@@ref:extend@@ explique ses derniers nombres.
+""").format(name=d.extend_name))
             + instructor(tr("\n**Réponse.** `{extend_oid}`.\n").format(**q5_answers)),
             cheat_answers={"final": q5_answers},
         )
@@ -1406,6 +1612,39 @@ Section @@ref:traps@@ de l'onglet Informations.
    sur `srv1` (quelles notifications ?), puis une requête avec une mauvaise communauté
    (`snmpget -v2c -c nimporte srv1 sysName.0` depuis `nms`).
 """).format(trap=d.trap_community)
+            + hint(tr("""
+**Indice 1.** La ligne de `snmptrapd.conf` et les deux directives de l'agent sont dans la section @@ref:traps@@, avec
+les notifications que l'agent envoie de lui-même.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `snmptrap` n'affiche rien, que la notification soit acceptée ou ignorée : un trap n'a pas d'accusé de
+  réception. Seul `{log}` dit ce qui est arrivé.
+- `This receiver will *NOT* accept any incoming notifications` au début de `{log}`, puis
+  `No access configuration - dropping trap.` : pas de ligne `authCommunity`, ou `snmptrapd` pas relancé.
+- `coldStart` arrive de `srv1` mais pas `authenticationFailure` : la destination est bonne, il manque la
+  directive qui active cette notification.
+- La requête à mauvaise communauté se termine par un `Timeout` : c'est normal, regardez le journal pendant
+  ce temps.
+""").format(log=SNMPTRAPD_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `nms`, dans `/etc/snmp/snmptrapd.conf` :
+
+```
+authCommunity log {trap}
+```
+
+puis `systemctl restart snmptrapd`. Sur `srv1`, à la fin de `/etc/snmp/snmpd.conf` :
+
+```
+trap2sink {nms} {trap}
+authtrapenable 1
+```
+
+puis `systemctl restart snmpd`. Sur `nms`, `snmpget -v2c -c nimporte srv1 sysName.0`, et relisez la fin de
+`{log}`.
+""").format(trap=d.trap_community, nms=nms_ip, log=SNMPTRAPD_LOG), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `nms`, `/etc/snmp/snmptrapd.conf` :
@@ -1472,6 +1711,36 @@ du trafic vers la `dmz`, à travers le routeur. Mesurez-le **depuis `nms`**, ave
    requête) ;
 3. calculez le débit émis par le routeur vers la `dmz` et la taille moyenne des trames.
 """).format(ro=d.ro_community)
+            + hint(tr("""
+**Indice 1.** La formule du débit, les compteurs à lire et leur taille sont dans la section @@ref:counters@@ ; l'index
+d'une interface se trouve à partir de son adresse, dans `ipAddrTable` (section @@ref:mib@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le trafic qui va vers la `dmz` **sort** de l'interface du routeur côté `dmz` : ce sont ses compteurs `Out`,
+  pas ses compteurs `In`.
+- Les compteurs sont en octets et le débit en bits : multipliez par 8, puis divisez par 1000 pour des
+  kbit/s.
+- Deux lectures à quelques secondes d'intervalle peuvent donner la même valeur (cache de l'agent) :
+  attendez vraiment une minute.
+- La taille moyenne se calcule avec les **différences** des deux compteurs, pas avec leurs totaux.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `nms` :
+
+```
+N=$(snmpget -v2c -c {ro} -Oqv router ipAdEntIfIndex.{router_dmz})
+snmpget -v2c -c {ro} -Oqv router ifHCOutOctets.$N ifHCOutUcastPkts.$N; date +%s
+sleep 60
+snmpget -v2c -c {ro} -Oqv router ifHCOutOctets.$N ifHCOutUcastPkts.$N; date +%s
+```
+
+Chaque lecture donne les octets, les paquets et l'instant en secondes. Alors :
+
+- débit en kbit/s = (octets2 − octets1) × 8 / (instant2 − instant1) / 1000 ;
+- taille moyenne = (octets2 − octets1) / (paquets2 − paquets1).
+""").format(ro=d.ro_community, router_dmz=d.ips.router_dmz.ip), level=3)
             + instructor(
                 tr("""
 **Solution.** Avec N l'index de `{dmz_if}` :
@@ -1503,6 +1772,16 @@ octets + 42 octets d'en-têtes UDP, IP et Ethernet). Un compteur 32 bits reboucl
 - pour mesurer un lien à 10 Gbit/s toutes les cinq minutes, il faut lire :
   @@{counter_choice:>ifOutOctets (32 bits) : il suffit>>>c32|ifHCOutOctets (64 bits) : le compteur 32 bits reboucle plusieurs fois entre deux lectures>>>hc|ifSpeed : il donne directement le débit>>>speed|ifOutUcastPkts : les paquets suffisent>>>pkts}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le débit et la taille moyenne viennent de vos deux lectures (formules de la section @@ref:counters@@) ;
+  la taille comprend l'en-tête Ethernet.
+- Le rebouclage : un compteur 32 bits compte jusqu'à 2³² **octets** ; convertissez en bits, puis divisez
+  par votre débit en bit/s.
+- Le dernier choix : refaites ce calcul à 10 Gbit/s et comparez le résultat à l'intervalle entre deux
+  lectures.
+"""))
             + instructor(
                 tr("""
 **Réponses.** {rate_kbps} kbit/s ; {frame_size} octets ; {wrap_seconds} s ; `ifHCOutOctets` (à 10 Gbit/s
@@ -2424,6 +2703,65 @@ logging in to the router:
    has added to it in the Net-SNMP branch (`NET-SNMP-EXTEND-MIB`).
 """,
     """
+**Indice 1.** Les commandes et leurs options d'affichage sont dans la section @@ref:tools@@ ; les scalaires, les
+tables et leur index, ainsi que `snmptranslate`, dans la section @@ref:mib@@ ; l'objet qu'un
+administrateur ajoute, dans la section @@ref:extend@@.
+""": """
+**Hint 1.** The commands and their display options are in section @@ref:tools@@; the scalars, the tables and their
+index, and `snmptranslate`, are in section @@ref:mib@@; the object an administrator adds is in section
+@@ref:extend@@.
+""",
+    """
+**Indice 2.**
+
+- `Timeout: No Response` : la communauté est fausse. `No Such Instance currently exists at this OID` : il
+  manque l'instance (`.0` pour un scalaire, l'index de la ligne pour une table).
+- `ipAddrTable` ne donne pas le nom de l'interface, seulement son **index** : cherchez ensuite la ligne de
+  même index dans `ifTable`.
+- `snmpwalk` sans OID ne parcourt que `mib-2` : ce que l'administrateur a ajouté n'y est pas. Partez de
+  `.1`, ou donnez le nom de la table.
+""": """
+**Hint 2.**
+
+- `Timeout: No Response`: the community is wrong. `No Such Instance currently exists at this OID`: the
+  instance is missing (`.0` for a scalar, the index of the row for a table).
+- `ipAddrTable` does not give the name of the interface, only its **index**: then look for the row with
+  the same index in `ifTable`.
+- `snmpwalk` without an OID walks only `mib-2`: what the administrator added is not there. Start from `.1`,
+  or give the name of the table.
+""",
+    """
+**Indice 3.** Sur `nms` :
+
+```
+snmpget -v2c -c {ro} router sysName.0 sysLocation.0
+snmpget -v2c -c {ro} -On router sysObjectID.0
+snmpwalk -v2c -c {ro} router ipAdEntIfIndex
+snmpwalk -v2c -c {ro} router ifDescr
+snmpwalk -v2c -c {ro} router ifPhysAddress
+snmptranslate -On {oid_name}
+snmpwalk -v2c -c {ro} router NET-SNMP-EXTEND-MIB::nsExtendOutput1Line
+```
+
+La valeur de `ipAdEntIfIndex.{router_dmz}` est l'index de l'interface : c'est aussi la fin du nom de sa
+ligne dans `ifDescr` et dans `ifPhysAddress`.
+""": """
+**Hint 3.** On `nms`:
+
+```
+snmpget -v2c -c {ro} router sysName.0 sysLocation.0
+snmpget -v2c -c {ro} -On router sysObjectID.0
+snmpwalk -v2c -c {ro} router ipAdEntIfIndex
+snmpwalk -v2c -c {ro} router ifDescr
+snmpwalk -v2c -c {ro} router ifPhysAddress
+snmptranslate -On {oid_name}
+snmpwalk -v2c -c {ro} router NET-SNMP-EXTEND-MIB::nsExtendOutput1Line
+```
+
+The value of `ipAdEntIfIndex.{router_dmz}` is the index of the interface: it is also the end of the name
+of its row in `ifDescr` and in `ifPhysAddress`.
+""",
+    """
 **Solution.**
 
 ```
@@ -2476,6 +2814,27 @@ number that follows `.1.3.6.1.4.1`.
 - value of the object added by the router's administrator (`nsExtendOutput1Line`): @@{extend_value:.+}@@
 """,
     """
+**Indice 1.**
+
+- Le nom et l'emplacement : le texte qui suit `STRING:` dans la réponse de `snmpget`.
+- Le numéro d'entreprise : affichez `sysObjectID.0` en numérique (`-On`) ; c'est le premier nombre après
+  l'OID de `enterprises`, que donne le tableau de la section @@ref:mib@@.
+- L'interface et son adresse MAC : les colonnes `ifDescr` et `ifPhysAddress` de `ifTable`, à la ligne dont
+  l'index est celui de l'adresse de la `dmz` dans `ipAddrTable`.
+- L'OID numérique : la réponse de `snmptranslate -On`, telle quelle.
+- La valeur ajoutée : le texte qui suit `STRING:` dans le parcours de `NET-SNMP-EXTEND-MIB`.
+""": """
+**Hint 1.**
+
+- The name and the location: the text after `STRING:` in the reply to `snmpget`.
+- The enterprise number: display `sysObjectID.0` in numeric form (`-On`); it is the first number after the
+  OID of `enterprises`, which the table of section @@ref:mib@@ gives.
+- The interface and its MAC address: the columns `ifDescr` and `ifPhysAddress` of `ifTable`, in the row
+  whose index is that of the `dmz` address in `ipAddrTable`.
+- The numeric OID: the answer of `snmptranslate -On`, as it is.
+- The added value: the text after `STRING:` in the walk of `NET-SNMP-EXTEND-MIB`.
+""",
+    """
 **Réponses.** `{sys_name}` ; `{sys_location}` ; `{enterprise}` ; `{if_name}` ; `{if_mac}` ;
 `{oid_numeric}` ; `{extend_value}`.
 """: """
@@ -2523,6 +2882,61 @@ Sections @@ref:agent@@ and @@ref:vacm@@ of the **Informations** tab.
 3. restart the agent and check from `nms`: `sysName.0`, `sysLocation.0`, `ifNumber.0`. Also check
    from `srv2` (which is not in the administration network) that the same request stays
    unanswered.
+""",
+    """
+**Indice 1.** Le fichier, ses directives de base et l'adresse d'écoute sont dans la section @@ref:agent@@ ; la ligne
+qui donne la lecture à une communauté, limitée à une source, dans la section @@ref:vacm@@ ; les causes
+d'un `Timeout`, dans l'ordre où les vérifier, dans la section @@ref:debug@@.
+""": """
+**Hint 1.** The file, its basic directives and the listening address are in section @@ref:agent@@; the line that
+gives read access to a community, limited to a source, is in section @@ref:vacm@@; the causes of a
+`Timeout`, in the order in which to check them, are in section @@ref:debug@@.
+""",
+    """
+**Indice 2.**
+
+- **Remplacez** la ligne `agentaddress 127.0.0.1`, n'en ajoutez pas une seconde : l'agent ne démarrerait
+  plus (`Error opening specified endpoint "udp:161"` dans `journalctl -u snmpd`).
+- `Timeout` depuis `nms` : `ss -ulnp` sur `srv1` doit montrer `0.0.0.0:161`. Si c'est le cas, relisez la
+  communauté et sa source : un réseau s'écrit avec son masque.
+- `sysName.0` répond mais `ifNumber.0` donne `No Such Object available on this agent` : la communauté est
+  limitée à la vue `systemonly` du fichier d'origine ; pour tout l'arbre, pas de `-V`.
+- Une directive mal écrite n'empêche pas l'agent de démarrer : cherchez `Unknown token` dans le journal.
+""": """
+**Hint 2.**
+
+- **Replace** the line `agentaddress 127.0.0.1`, do not add a second one: the agent would no longer start
+  (`Error opening specified endpoint "udp:161"` in `journalctl -u snmpd`).
+- `Timeout` from `nms`: `ss -ulnp` on `srv1` must show `0.0.0.0:161`. If it does, read again the community
+  and its source: a network is written with its mask.
+- `sysName.0` answers but `ifNumber.0` gives `No Such Object available on this agent`: the community is
+  limited to the view `systemonly` of the original file; for the whole tree, no `-V`.
+- A misspelt directive does not keep the agent from starting: look for `Unknown token` in the journal.
+""",
+    """
+**Indice 3.** Sur `srv1`, remplacez **tout** le contenu de `/etc/snmp/snmpd.conf` par :
+
+```
+{conf}
+```
+
+puis `systemctl restart snmpd`. Sur `nms`, puis sur `srv2` (où le `Timeout` est le résultat attendu) :
+
+```
+snmpget -v2c -c {ro} srv1 sysName.0 sysLocation.0 ifNumber.0
+```
+""": """
+**Hint 3.** On `srv1`, replace the **whole** content of `/etc/snmp/snmpd.conf` with:
+
+```
+{conf}
+```
+
+then `systemctl restart snmpd`. On `nms`, then on `srv2` (where the `Timeout` is the expected result):
+
+```
+snmpget -v2c -c {ro} srv1 sysName.0 sysLocation.0 ifNumber.0
+```
 """,
     """
 **Solution.** `/etc/snmp/snmpd.conf` de `srv1` :
@@ -2590,6 +3004,85 @@ Section @@ref:vacm@@ of the **Informations** tab. Still on `srv1`:
       the read community `{ro}`.
 """,
     """
+**Indice 1.** Les lignes `view`, `rocommunity ... -V` et `rwcommunity` sont dans la section @@ref:vacm@@, avec un
+exemple de communauté d'audit et les règles de l'écriture par `SET` ; la syntaxe de `snmpset`, dans la
+section @@ref:tools@@.
+""": """
+**Hint 1.** The lines `view`, `rocommunity ... -V` and `rwcommunity` are in section @@ref:vacm@@, with an example of
+an audit community and the rules of writing with `SET`; the syntax of `snmpset` is in section
+@@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- Une vue sur deux branches, ce sont **deux** lignes `view` qui portent le même nom, celui que répète le
+  `-V` de la communauté d'audit. Sans `-V`, elle verrait tout.
+- Pour cette communauté, `No Such Object available on this agent` sur `ipForwarding.0` et
+  `hrSystemUptime.0` est le résultat voulu, pas une panne.
+- La source de la communauté d'écriture est une adresse seule, pas le réseau. `Timeout` à l'écriture :
+  mauvaise source, ou agent pas relancé.
+- Si l'écriture de `sysName.0` est refusée avec la bonne communauté, une ligne `sysName` de `snmpd.conf`
+  fixe déjà cette valeur : retirez-la.
+""": """
+**Hint 2.**
+
+- A view on two branches is **two** `view` lines with the same name, the one repeated by the `-V` of the
+  audit community. Without `-V`, it would see everything.
+- For this community, `No Such Object available on this agent` on `ipForwarding.0` and `hrSystemUptime.0`
+  is the wanted result, not a failure.
+- The source of the write community is a single address, not the network. `Timeout` when writing: wrong
+  source, or agent not restarted.
+- If writing `sysName.0` is refused with the right community, a `sysName` line of `snmpd.conf` already
+  sets this value: remove it.
+""",
+    """
+**Indice 3.** Sur `srv1`, à la fin de `/etc/snmp/snmpd.conf` :
+
+```
+view monitoring included .1.3.6.1.2.1.1
+view monitoring included .1.3.6.1.2.1.2
+rocommunity {view} {lan} -V monitoring
+rwcommunity {rw} {nms}
+```
+
+puis `systemctl restart snmpd`. Sur `nms`, l'écriture demandée et sa vérification :
+
+```
+snmpset -v2c -c {rw} srv1 sysName.0 s {sysname}
+snmpget -v2c -c {ro} srv1 sysName.0
+```
+
+puis les deux essais, dont l'échec est le but :
+
+```
+snmpset -v2c -c {rw} srv1 sysLocation.0 s test
+snmpset -v2c -c {ro} srv1 sysName.0 s test
+```
+""": """
+**Hint 3.** On `srv1`, at the end of `/etc/snmp/snmpd.conf`:
+
+```
+view monitoring included .1.3.6.1.2.1.1
+view monitoring included .1.3.6.1.2.1.2
+rocommunity {view} {lan} -V monitoring
+rwcommunity {rw} {nms}
+```
+
+then `systemctl restart snmpd`. On `nms`, the requested write and its check:
+
+```
+snmpset -v2c -c {rw} srv1 sysName.0 s {sysname}
+snmpget -v2c -c {ro} srv1 sysName.0
+```
+
+then the two trials, whose failure is the purpose:
+
+```
+snmpset -v2c -c {rw} srv1 sysLocation.0 s test
+snmpset -v2c -c {ro} srv1 sysName.0 s test
+```
+""",
+    """
 **Solution.** Lignes ajoutées à `/etc/snmp/snmpd.conf` de `srv1` :
 
 ```
@@ -2652,6 +3145,14 @@ community: `noAccess`. The written name is kept in `/var/lib/snmp/snmpd.conf`.
   @@{ro_set_error:>noAccess|notWritable|wrongType|authorizationError|genErr}@@
 """,
     """
+**Indice 1.** Faites les deux écritures depuis `nms` : l'erreur est le mot qui suit `Reason:`. La fin de la section
+@@ref:vacm@@ explique les deux cas : un objet que le fichier de l'agent fixe, et une communauté qui n'a que
+la lecture.
+""": """
+**Hint 1.** Make the two writes from `nms`: the error is the word after `Reason:`. The end of section @@ref:vacm@@
+explains the two cases: an object that the file of the agent sets, and a community that can only read.
+""",
+    """
 **Réponses.** `{set_error}` ; `{ro_set_error}`.
 """: """
 **Answers.** `{set_error}`; `{ro_set_error}`.
@@ -2692,6 +3193,81 @@ Section @@ref:usm@@ of the **Informations** tab. `srv2` must answer in **SNMPv3*
 5. on `nms`, store these parameters in `/root/.snmp/snmp.conf` so that `snmpget srv2 sysName.0`
    is enough;
 6. the passphrases must not remain in clear text in **any file of `srv2`**.
+""",
+    """
+**Indice 1.** Les étapes de la création d'un utilisateur, les options de `snmpget` et le contenu de
+`/root/.snmp/snmp.conf` sont dans la section @@ref:usm@@, qui se termine par le sens de chaque message
+d'erreur ; l'écoute, l'emplacement et le contact, dans la section @@ref:agent@@.
+""": """
+**Hint 1.** The steps to create a user, the options of `snmpget` and the content of `/root/.snmp/snmp.conf` are in
+section @@ref:usm@@, which ends with the meaning of each error message; the listening address, the location
+and the contact are in section @@ref:agent@@.
+""",
+    """
+**Indice 2.**
+
+- Deux fichiers portent le même nom. `createUser` va dans `{persistent}`, agent **arrêté** : sinon l'agent
+  réécrit ce fichier en s'arrêtant et la ligne disparaît (`Unknown user name` sur `nms`).
+- Après le démarrage, `{persistent}` ne doit plus contenir `createUser` mais une ligne `usmUser` : c'est
+  ce qui fait disparaître les phrases secrètes.
+- `rouser` va dans `/etc/snmp/snmpd.conf`, avec le niveau `priv` en dernier : sans lui, `authNoPriv` serait
+  accepté. Aucune ligne `rocommunity` ne doit rester.
+- Sur `nms`, `Authentication failure` : phrase ou algorithme d'authentification. `Timeout` : phrase de
+  chiffrement, ou agent qui n'écoute que sur `127.0.0.1`. `No securityName specified` : `snmp.conf` n'est
+  pas lu.
+""": """
+**Hint 2.**
+
+- Two files have the same name. `createUser` goes into `{persistent}`, with the agent **stopped**: otherwise
+  the agent rewrites this file as it stops and the line disappears (`Unknown user name` on `nms`).
+- After the start, `{persistent}` must no longer hold `createUser` but a `usmUser` line: this is what makes
+  the passphrases disappear.
+- `rouser` goes into `/etc/snmp/snmpd.conf`, with the level `priv` at the end: without it, `authNoPriv`
+  would be accepted. No `rocommunity` line must remain.
+- On `nms`, `Authentication failure`: authentication passphrase or algorithm. `Timeout`: encryption
+  passphrase, or an agent that listens only on `127.0.0.1`. `No securityName specified`: `snmp.conf` is not
+  read.
+""",
+    """
+**Indice 3.** Sur `srv2`, `systemctl stop snmpd`, puis remplacez tout le contenu de `/etc/snmp/snmpd.conf` par :
+
+```
+{conf}
+```
+
+ajoutez à la fin de `{persistent}` :
+
+```
+{create}
+```
+
+et `systemctl start snmpd`. Sur `nms`, `mkdir -p /root/.snmp`, puis dans `/root/.snmp/snmp.conf` :
+
+```
+{client}
+```
+
+`chmod 600 /root/.snmp/snmp.conf`, et vérifiez avec `snmpget srv2 sysName.0`.
+""": """
+**Hint 3.** On `srv2`, `systemctl stop snmpd`, then replace the whole content of `/etc/snmp/snmpd.conf` with:
+
+```
+{conf}
+```
+
+add at the end of `{persistent}`:
+
+```
+{create}
+```
+
+and `systemctl start snmpd`. On `nms`, `mkdir -p /root/.snmp`, then in `/root/.snmp/snmp.conf`:
+
+```
+{client}
+```
+
+`chmod 600 /root/.snmp/snmp.conf`, and check with `snmpget srv2 sysName.0`.
 """,
     """
 **Solution.** `/etc/snmp/snmpd.conf` de `srv2` :
@@ -2782,6 +3358,72 @@ Restart the agent and check from `nms` with the community `{ro}`:
 restart it.
 """,
     """
+**Indice 1.** Les quatre directives (`extend`, `proc`, `disk`, `load`) et les objets qui montrent leur résultat sont
+dans la section @@ref:extend@@ ; leur syntaxe complète, dans `man snmpd.conf`.
+""": """
+**Hint 1.** The four directives (`extend`, `proc`, `disk`, `load`) and the objects that show their result are in
+section @@ref:extend@@; their complete syntax is in `man snmpd.conf`.
+""",
+    """
+**Indice 2.**
+
+- `proc` attend le nom du **processus**, celui de `ps -e`. Le service à démarrer peut en avoir un autre :
+  `systemctl list-unit-files --type=service` les liste. Tant que `{service}` ne tourne pas, `prErrMessage`
+  vaut `No {service} process running`.
+- `disk` : le `%` fait partie de la ligne, et `dskMinPercent` doit afficher {pct}. `dskTable: No entries` :
+  le chemin n'est pas un point de montage (`df {disk}`).
+- `extend` : le nom d'abord, puis le chemin **complet** du programme. `nsExtendResult` doit valoir 0.
+- Les tables ne changent qu'après `systemctl restart snmpd` ; un service surveillé, lui, est relu à
+  chaque requête.
+""": """
+**Hint 2.**
+
+- `proc` expects the name of the **process**, that of `ps -e`. The service to start may have another one:
+  `systemctl list-unit-files --type=service` lists them. As long as `{service}` does not run,
+  `prErrMessage` is `No {service} process running`.
+- `disk`: the `%` is part of the line, and `dskMinPercent` must show {pct}. `dskTable: No entries`: the path
+  is not a mount point (`df {disk}`).
+- `extend`: the name first, then the **full** path of the program. `nsExtendResult` must be 0.
+- The tables change only after `systemctl restart snmpd`; a watched service is read again at each request.
+""",
+    """
+**Indice 3.** Sur `srv1`, à la fin de `/etc/snmp/snmpd.conf` :
+
+```
+extend {name} {script}
+proc {service}
+disk {disk} {pct}%
+load {load1} {load5} {load15}
+```
+
+puis `systemctl start {unit}` et `systemctl restart snmpd`. Sur `nms` :
+
+```
+snmpwalk -v2c -c {ro} srv1 NET-SNMP-EXTEND-MIB::nsExtendObjects
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::prTable
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::dskTable
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::laTable
+```
+""": """
+**Hint 3.** On `srv1`, at the end of `/etc/snmp/snmpd.conf`:
+
+```
+extend {name} {script}
+proc {service}
+disk {disk} {pct}%
+load {load1} {load5} {load15}
+```
+
+then `systemctl start {unit}` and `systemctl restart snmpd`. On `nms`:
+
+```
+snmpwalk -v2c -c {ro} srv1 NET-SNMP-EXTEND-MIB::nsExtendObjects
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::prTable
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::dskTable
+snmptable -v2c -c {ro} srv1 UCD-SNMP-MIB::laTable
+```
+""",
+    """
 **Solution.** Lignes ajoutées à `/etc/snmp/snmpd.conf` de `srv1` :
 
 ```
@@ -2828,6 +3470,25 @@ then `systemctl start {unit}` and `systemctl restart snmpd`. The index of the ex
   (`nsExtendOutput1Line`, with its index): @@{extend_oid:[0-9. ]+}@@
 """,
     """
+**Indice 1.** Demandez cet objet en numérique : soit `snmpwalk` avec `-On` sur la table, soit
+
+```
+snmptranslate -On 'NET-SNMP-EXTEND-MIB::nsExtendOutput1Line."{name}"'
+```
+
+(les guillemets font partie du nom, d'où les apostrophes). Recopiez l'OID entier ; la section
+@@ref:extend@@ explique ses derniers nombres.
+""": """
+**Hint 1.** Ask for this object in numeric form: either `snmpwalk` with `-On` on the table, or
+
+```
+snmptranslate -On 'NET-SNMP-EXTEND-MIB::nsExtendOutput1Line."{name}"'
+```
+
+(the double quotes are part of the name, hence the single quotes). Copy the whole OID; section
+@@ref:extend@@ explains its last numbers.
+""",
+    """
 **Réponse.** `{extend_oid}`.
 """: """
 **Answer.** `{extend_oid}`.
@@ -2871,6 +3532,68 @@ Section @@ref:traps@@ of the **Informations** tab.
 4. keep `tail -f /var/log/snmptrapd.log` open on `nms` and observe: `systemctl restart snmpd`
    on `srv1` (which notifications?), then a request with a wrong community
    (`snmpget -v2c -c anything srv1 sysName.0` from `nms`).
+""",
+    """
+**Indice 1.** La ligne de `snmptrapd.conf` et les deux directives de l'agent sont dans la section @@ref:traps@@, avec
+les notifications que l'agent envoie de lui-même.
+""": """
+**Hint 1.** The line of `snmptrapd.conf` and the two directives of the agent are in section @@ref:traps@@, with the
+notifications the agent sends by itself.
+""",
+    """
+**Indice 2.**
+
+- `snmptrap` n'affiche rien, que la notification soit acceptée ou ignorée : un trap n'a pas d'accusé de
+  réception. Seul `{log}` dit ce qui est arrivé.
+- `This receiver will *NOT* accept any incoming notifications` au début de `{log}`, puis
+  `No access configuration - dropping trap.` : pas de ligne `authCommunity`, ou `snmptrapd` pas relancé.
+- `coldStart` arrive de `srv1` mais pas `authenticationFailure` : la destination est bonne, il manque la
+  directive qui active cette notification.
+- La requête à mauvaise communauté se termine par un `Timeout` : c'est normal, regardez le journal pendant
+  ce temps.
+""": """
+**Hint 2.**
+
+- `snmptrap` prints nothing, whether the notification is accepted or ignored: a trap is not acknowledged.
+  Only `{log}` tells what arrived.
+- `This receiver will *NOT* accept any incoming notifications` at the start of `{log}`, then
+  `No access configuration - dropping trap.`: no `authCommunity` line, or `snmptrapd` not restarted.
+- `coldStart` arrives from `srv1` but not `authenticationFailure`: the destination is right, the directive
+  that enables this notification is missing.
+- The request with a wrong community ends with a `Timeout`: this is normal, look at the log meanwhile.
+""",
+    """
+**Indice 3.** Sur `nms`, dans `/etc/snmp/snmptrapd.conf` :
+
+```
+authCommunity log {trap}
+```
+
+puis `systemctl restart snmptrapd`. Sur `srv1`, à la fin de `/etc/snmp/snmpd.conf` :
+
+```
+trap2sink {nms} {trap}
+authtrapenable 1
+```
+
+puis `systemctl restart snmpd`. Sur `nms`, `snmpget -v2c -c nimporte srv1 sysName.0`, et relisez la fin de
+`{log}`.
+""": """
+**Hint 3.** On `nms`, in `/etc/snmp/snmptrapd.conf`:
+
+```
+authCommunity log {trap}
+```
+
+then `systemctl restart snmptrapd`. On `srv1`, at the end of `/etc/snmp/snmpd.conf`:
+
+```
+trap2sink {nms} {trap}
+authtrapenable 1
+```
+
+then `systemctl restart snmpd`. On `nms`, `snmpget -v2c -c nimporte srv1 sysName.0`, and read the end of
+`{log}` again.
 """,
     """
 **Solution.** Sur `nms`, `/etc/snmp/snmptrapd.conf` :
@@ -2947,6 +3670,61 @@ traffic to the `dmz`, through the router. Measure it **from `nms`**, with the co
 3. compute the bit rate sent by the router towards the `dmz` and the average frame size.
 """,
     """
+**Indice 1.** La formule du débit, les compteurs à lire et leur taille sont dans la section @@ref:counters@@ ; l'index
+d'une interface se trouve à partir de son adresse, dans `ipAddrTable` (section @@ref:mib@@).
+""": """
+**Hint 1.** The formula of the bit rate, the counters to read and their size are in section @@ref:counters@@; the
+index of an interface is found from its address, in `ipAddrTable` (section @@ref:mib@@).
+""",
+    """
+**Indice 2.**
+
+- Le trafic qui va vers la `dmz` **sort** de l'interface du routeur côté `dmz` : ce sont ses compteurs `Out`,
+  pas ses compteurs `In`.
+- Les compteurs sont en octets et le débit en bits : multipliez par 8, puis divisez par 1000 pour des
+  kbit/s.
+- Deux lectures à quelques secondes d'intervalle peuvent donner la même valeur (cache de l'agent) :
+  attendez vraiment une minute.
+- La taille moyenne se calcule avec les **différences** des deux compteurs, pas avec leurs totaux.
+""": """
+**Hint 2.**
+
+- The traffic going to the `dmz` **leaves** through the interface of the router on the `dmz` side: use its
+  `Out` counters, not its `In` counters.
+- The counters are in octets and the rate in bits: multiply by 8, then divide by 1000 to get kbit/s.
+- Two readings a few seconds apart can give the same value (cache of the agent): really wait for a minute.
+- The mean size is computed from the **differences** of the two counters, not from their totals.
+""",
+    """
+**Indice 3.** Sur `nms` :
+
+```
+N=$(snmpget -v2c -c {ro} -Oqv router ipAdEntIfIndex.{router_dmz})
+snmpget -v2c -c {ro} -Oqv router ifHCOutOctets.$N ifHCOutUcastPkts.$N; date +%s
+sleep 60
+snmpget -v2c -c {ro} -Oqv router ifHCOutOctets.$N ifHCOutUcastPkts.$N; date +%s
+```
+
+Chaque lecture donne les octets, les paquets et l'instant en secondes. Alors :
+
+- débit en kbit/s = (octets2 − octets1) × 8 / (instant2 − instant1) / 1000 ;
+- taille moyenne = (octets2 − octets1) / (paquets2 − paquets1).
+""": """
+**Hint 3.** On `nms`:
+
+```
+N=$(snmpget -v2c -c {ro} -Oqv router ipAdEntIfIndex.{router_dmz})
+snmpget -v2c -c {ro} -Oqv router ifHCOutOctets.$N ifHCOutUcastPkts.$N; date +%s
+sleep 60
+snmpget -v2c -c {ro} -Oqv router ifHCOutOctets.$N ifHCOutUcastPkts.$N; date +%s
+```
+
+Each reading gives the octets, the packets and the instant in seconds. Then:
+
+- bit rate in kbit/s = (octets2 − octets1) × 8 / (instant2 − instant1) / 1000;
+- mean size = (octets2 − octets1) / (packets2 − packets1).
+""",
+    """
 **Solution.** Avec N l'index de `{dmz_if}` :
 
 ```
@@ -2999,6 +3777,25 @@ octets of data + 42 octets of UDP, IP and Ethernet headers). A 32-bit counter wr
   interface wraps: @@{wrap_seconds:[0-9., ]+}@@
 - to measure a 10 Gbit/s link every five minutes, you must read:
   @@{counter_choice:>ifOutOctets (32 bits): it is enough>>>c32|ifHCOutOctets (64 bits): the 32-bit counter wraps several times between two readings>>>hc|ifSpeed: it gives the rate directly>>>speed|ifOutUcastPkts: the packets are enough>>>pkts}@@
+""",
+    """
+**Indice 1.**
+
+- Le débit et la taille moyenne viennent de vos deux lectures (formules de la section @@ref:counters@@) ;
+  la taille comprend l'en-tête Ethernet.
+- Le rebouclage : un compteur 32 bits compte jusqu'à 2³² **octets** ; convertissez en bits, puis divisez
+  par votre débit en bit/s.
+- Le dernier choix : refaites ce calcul à 10 Gbit/s et comparez le résultat à l'intervalle entre deux
+  lectures.
+""": """
+**Hint 1.**
+
+- The bit rate and the mean size come from your two readings (formulas of section @@ref:counters@@); the
+  size includes the Ethernet header.
+- The wrap: a 32-bit counter counts up to 2³² **octets**; convert to bits, then divide by your rate in
+  bit/s.
+- The last choice: do this computation again at 10 Gbit/s and compare the result with the interval between
+  two readings.
 """,
     """
 **Réponses.** {rate_kbps} kbit/s ; {frame_size} octets ; {wrap_seconds} s ; `ifHCOutOctets` (à 10 Gbit/s

@@ -34,7 +34,7 @@ from typing import Dict, List
 import utils
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv6networks, random_mac_address
 from net_config import NetConfigEntry, set_net_config_entry, set_ipv6_forward
@@ -1377,6 +1377,94 @@ Les trois routeurs `o1_r1`, `o1_r2` et `o1_r3` forment un triangle (liens `o1_l1
 5. Observez la base de données (`show ipv6 ospf6 database`) et les paquets OSPFv3
    (`tcpdump -ni eth1 ip6 proto 89` sur `o1_r1`).
 """).format(cost=d.o1_cost)
+            + hint(tr("""
+**Indice 1.** La syntaxe est dans la section @@ref:frr-ospf6@@ (une interface entre dans OSPFv3 dans
+son propre bloc) ; les états d'un voisinage, le coût et l'interface passive sont dans la section
+@@ref:ospfv3@@. Le plan d'adressage de « Organisation du TP » dit quelle interface mène à quel réseau.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show ipv6 ospf6` doit d'abord montrer votre router-id. `% OSPFv3 instance not found` :
+  il manque `router ospf6`. `Router-ID 0.0.0.0` : les voisinages atteignent quand même `Full`, mais les
+  routes manquent ; un router-id donné après coup attend `clear ipv6 ospf6 process`.
+- Pendant une quarantaine de secondes, `show ipv6 ospf6 neighbor` montre `Twoway` et `Waiting` :
+  attendez, sans rien changer.
+- Une interface passive a besoin aussi de `ipv6 ospf6 area 0` : sans cette ligne, son réseau n'est pas
+  annoncé.
+- Un coût mis à un seul bout du lien ne se voit pas avec `ping`, qui marche toujours : faites
+  `traceroute -n` dans les deux sens, l'aller et le retour doivent passer par les mêmes routeurs.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `o1_r1` :
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+sur `o1_r2` :
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+et sur `o1_r3` :
+
+```
+router ospf6
+ ospf6 router-id {rid3}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+puis `end` et `write` sur chacun. Une fois les voisinages `Full` et le `ping` vérifié, le coût
+d'`o1_l13`, de la même façon, sur `o1_r1` :
+
+```
+interface eth2
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+et sur `o1_r3` :
+
+```
+interface eth1
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+Vérifiez les deux sens, avec `traceroute -n o1_h3` sur `o1_h1` et `traceroute -n o1_h1` sur `o1_h3`.
+""").format(rid1=ROUTER_ID['o1_r1'], rid2=ROUTER_ID['o1_r2'], rid3=ROUTER_ID['o1_r3'], cost=d.o1_cost), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1404,6 +1492,43 @@ sens), `o1_ping` (2).
 - type de LSA qui porte le préfixe d'`o1_lan3` dans la zone :
   @@{lsa:>Router-LSA>>>router|Network-LSA>>>network|Link-LSA>>>link|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|AS-External-LSA>>>as-external}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- le prochain saut : `show ipv6 ospf6 route` ou `ip -6 route` sur `o1_r1`, à la ligne
+  d'`o1_lan3` ;
+- l'adresse des *Hello* : la destination affichée par `tcpdump`, ou la section @@ref:ipv6-routing@@ ;
+- le type de LSA : la base de données (`show ipv6 ospf6 database`) et le tableau des LSA de la section
+  @@ref:ospfv3@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez le prochain saut une fois le coût en place **aux deux bouts** d'`o1_l13` : la
+  ligne d'`o1_lan3` doit avoir changé d'interface. Recopiez l'adresse seule, sans le nom de l'interface.
+- Dans une ligne de `tcpdump`, l'adresse avant `>` est la source, l'adresse après `>` la destination. Un
+  *Hello* part toutes les 10 s.
+- Dans `show ipv6 ospf6 database`, la colonne `Payload` montre ce que chaque LSA porte, la colonne
+  `Type` son type en abrégé : les abréviations sont expliquées dans la section @@ref:frr-ospf6@@.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `o1_r1`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+- dans les routes, la ligne `{lan3}` : le prochain saut est entre le préfixe et l'interface ;
+- dans la base de données, la ligne dont le `Payload` est `{lan3}` : cherchez l'abréviation de sa
+  colonne `Type` dans le tableau de la section @@ref:frr-ospf6@@, puis le nom complet dans la liste.
+
+Dans le shell d'`o1_r1`, l'adresse après `>` :
+
+```
+tcpdump -c 2 -ni eth1 ip6 proto 89
+```
+""").format(lan3=lan3), level=3)
             + instructor(tr("""
 **Solution.** Le prochain saut est la link-local d'`o1_r2` sur `o1_l12` : **`{nexthop}`**. Les
 *Hello* vont à **`ff02::5`** (*AllSPFRouters*). Le préfixe d'un réseau d'hôtes est porté par
@@ -1490,6 +1615,87 @@ extérieur : il ne doit **pas** être dans OSPF (sections @@ref:ospfv3-areas@@ e
 4. Faites de la zone 1 une **zone terminale** (*stub*). Comparez la table d'`o2_r1` avant et
    après. `o2_h1` doit toujours joindre `o2_srv`.
 """)
+            + hint(tr("""
+**Indice 1.** L'ABR, le résumé et la zone terminale sont dans la section @@ref:ospfv3-areas@@ ;
+l'annonce d'un réseau hors d'OSPF et les lettres `IA`, `IE`, `E2` de `show ipv6 ospf6 route`, dans la
+section @@ref:ospfv3-external@@ ; la place de chaque ligne, dans l'exemple de la section
+@@ref:frr-ospf6@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `o2_ext` doit apparaître en `E2` dans `show ipv6 ospf6 route` d'`o2_abr`. S'il y est en
+  `IA`, l'interface `eth0` d'`o2_r0` est dans OSPFv3 : retirez-la.
+- Avant le résumé, `o2_r0` a trois lignes `IE` pour la zone 1 ; après, une seule. S'il en reste
+  plusieurs, le préfixe est trop étroit. Coupez-le entre deux chiffres hexadécimaux, comme dans
+  l'exemple de la section @@ref:ospfv3-areas@@.
+- Dès que `stub` est mis d'un seul côté d'`o2_l1`, `show ipv6 ospf6 neighbor` d'`o2_r1` est vide : le
+  voisinage revient quand les deux routeurs l'ont.
+- Le résumé ne se met que sur l'ABR ; `stub`, sur tous les routeurs de la zone.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `o2_r0` :
+
+```
+router ospf6
+ ospf6 router-id {rid0}
+ redistribute connected
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+sur `o2_abr` :
+
+```
+router ospf6
+ ospf6 router-id {rid_abr}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 1
+exit
+```
+
+et sur `o2_r1` :
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 1
+exit
+interface eth1
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+interface eth2
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+```
+
+puis `end` et `write` sur chacun.
+
+Le résumé se tape sur `o2_abr`, dans `router ospf6` : `area 1 range` suivi du préfixe, à calculer ainsi.
+Écrivez sur quatre chiffres hexadécimaux le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
+gardez les chiffres communs aux trois et remplacez les suivants par des zéros ; la longueur vaut 48 (les
+trois premiers groupes) plus 4 par chiffre gardé.
+
+Enfin la zone terminale, sur `o2_abr` **et** sur `o2_r1` :
+
+```
+router ospf6
+ area 1 stub
+exit
+```
+
+Une minute après, `show ipv6 ospf6 route` sur `o2_r0` et `o2_r1`, puis `ping o2_srv` sur `o2_h1`.
+""").format(rid0=ROUTER_ID['o2_r0'], rid_abr=ROUTER_ID['o2_abr'], rid1=ROUTER_ID['o2_r1']), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1517,6 +1723,46 @@ plus de route externe sur `o2_r1`), `o2_ping` (2).
 - ce qu'une zone terminale reçoit à la place des routes externes :
   @@{stub_gets:>une route par défaut>>>default|rien>>>nothing|les routes externes résumées>>>summarized|les routes de la zone 0 seulement>>>backbone}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- le préfixe : celui que vous avez donné à `area 1 range`, que `show ipv6 ospf6 route`
+  montre sur `o2_r0` ;
+- la LSA du résumé : `show ipv6 ospf6 database` sur `o2_r0`, et le tableau des LSA de la section
+  @@ref:ospfv3@@ ;
+- ce que reçoit la zone terminale : la section @@ref:ospfv3-areas@@, et la table d'`o2_r1`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le préfixe se répond avec sa longueur (`préfixe/longueur`), écrit comme dans la table
+  d'`o2_r0`.
+- Dans la base de données d'`o2_r0`, la LSA du résumé est émise par l'ABR : son `AdvRouter` est
+  `{rid_abr}` et son `Payload` est votre préfixe. Les abréviations de la colonne `Type` sont expliquées
+  dans la section @@ref:frr-ospf6@@.
+- Pour la zone terminale, comparez la table d'`o2_r1` sans et avec `stub` : cherchez la ligne qui
+  disparaît et celle qui arrive.
+""").format(rid_abr=ROUTER_ID['o2_abr']), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `o2_r0`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+La ligne `IE` des routes donne le préfixe. Dans la base de données, prenez la ligne qui a ce préfixe
+dans sa colonne `Payload`, puis cherchez l'abréviation de sa colonne `Type` dans le tableau de la
+section @@ref:frr-ospf6@@.
+
+Sur `o2_r1`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+```
+
+La réponse est la ligne dont le préfixe n'est celui d'aucun réseau du plan d'adressage.
+"""), level=3)
             + instructor(tr("""
 **Solution.** **`{area1}`** ; une **Inter-Area-Prefix-LSA** émise par `o2_abr` ; une **route par
 défaut** (`::/0`).
@@ -1600,6 +1846,47 @@ a l'adresse `{r1_link}`, `eb_isp` l'adresse `{isp_link}`. Derrière lui se trouv
    sont ses prochains sauts ? Lequel est installé dans le noyau ?
 """).format(as_eb=AS_OF['eb_r1'], eb48=b('eb'), as_isp=AS_OF['eb_isp'], r1_link=a('eb_r1', 'eb_link'),
             isp_link=isp_link, srv=d.ips6.eb_srv.ip, rid=ROUTER_ID['eb_r1'])
+            + hint(tr("""
+**Indice 1.** Le bloc `router bgp` d'un voisin IPv6 est à la fin de la section @@ref:mpbgp@@ ; la
+politique « tout accepter » et la condition pour qu'un préfixe soit annoncé, dans la section
+@@ref:ebgp@@ ; les commandes de contrôle, dans la section @@ref:frr-bgp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bgp ipv6 unicast summary` répond `% No BGP neighbors found` alors que vous avez
+  déclaré le voisin : il n'est pas activé dans la famille IPv6 unicast.
+- `(Policy)` à la place des nombres de préfixes : la session est établie, mais il manque une route-map,
+  en entrée ou en sortie.
+- `show bgp ipv6 unicast` montre `{mine}` sans `*>` devant : le préfixe n'est pas dans la table de
+  routage, où `eb_r1` n'a qu'un /64 ; `show bgp ipv6 unicast {mine}` le dit aussi (`import-check`).
+- `ping eb_srv` répond `Destination unreachable: No route`, envoyé par `eb_r1` : il n'a pas encore reçu
+  la route de son fournisseur.
+""").format(mine=b('eb')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `eb_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 route {mine} blackhole
+route-map ALL permit 10
+exit
+router bgp {as_eb}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor {isp} remote-as {as_isp}
+ address-family ipv6 unicast
+  network {mine}
+  neighbor {isp} activate
+  neighbor {isp} route-map ALL in
+  neighbor {isp} route-map ALL out
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Quelques secondes après, `show bgp ipv6 unicast summary` compte un préfixe reçu,
+et `ping eb_srv` répond sur `eb_h`.
+""").format(mine=b('eb'), as_eb=AS_OF['eb_r1'], rid=ROUTER_ID['eb_r1'], isp=isp_link,
+                  as_isp=AS_OF['eb_isp']), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1630,6 +1917,38 @@ link-local), `eb_ping` (3).
 - prochain saut **global** de la route d'`eb_isp` reçue par `eb_r1` : @@{nh_global:[0-9a-zA-Z:%./]+}@@
 - prochain saut **link-local** de cette route : @@{nh_ll:[0-9a-zA-Z:%./]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- AFI / SAFI : le tableau des familles de la section @@ref:mpbgp@@ ;
+- l'attribut : la même section, sous ce tableau ;
+- les deux prochains sauts : `show bgp ipv6 unicast` suivi du préfixe d'`eb_isp`, sur `eb_r1`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Demandez le détail du préfixe d'`eb_isp`, pas du vôtre : pour un préfixe que `eb_r1`
+  annonce lui-même, le prochain saut est `::`.
+- Le détail montre deux adresses pour un seul chemin, l'une sous l'autre. Les premiers chiffres disent
+  laquelle est link-local : section @@ref:ipv6-routing@@.
+- `show bgp ipv6 unicast` sans préfixe et `ip -6 route` n'en montrent qu'une des deux : cela ne suffit
+  pas.
+- Pour l'attribut, cherchez dans la section ce qui voyage à part pour les familles autres qu'IPv4.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `eb_r1`, dans `vtysh` :
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+Sous l'AS_PATH `{as_isp}`, l'adresse avant `from` est le prochain saut global ; l'adresse entre
+parenthèses au début de la ligne suivante est le prochain saut link-local.
+
+Dans la section @@ref:mpbgp@@ : la ligne « IPv6 unicast » du tableau donne les deux nombres, et le
+deuxième point de la liste qui le suit nomme l'attribut des préfixes annoncés (pas celui de leurs
+retraits).
+""").format(isp48=b('eb_isp'), as_isp=AS_OF['eb_isp']), level=3)
             + instructor(tr("""
 **Solution.** **2/1** ; **MP_REACH_NLRI** (attribut 14) ; **`{nh_global}`** et **`{nh_ll}`**.
 
@@ -1710,6 +2029,88 @@ eux et annonce leurs adresses de bouclage (`ib_r1-lo` `{lo1}`, `ib_r2-lo` `{lo2}
 3. Corrigez avec `next-hop-self` sur `ib_r1`, puis vérifiez `ping ib_srv` depuis `ib_h`.
 """).format(as_ib=AS_OF['ib_r1'], as_isp=AS_OF['ib_isp'], lo1=lo('ib_r1'), lo2=lo('ib_r2'), lo3=lo('ib_r3'),
             ib48=b('ib'), srv=d.ips6.ib_srv.ip)
+            + hint(tr("""
+**Indice 1.** Les trois règles d'iBGP (maillage, sessions entre adresses de bouclage, prochain saut)
+sont dans la section @@ref:ibgp@@ ; l'activation d'un voisin en IPv6, dans la section @@ref:mpbgp@@.
+`show running-config` sur `ib_r1` montre ce qui est déjà configuré : gardez-le.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Avant de taper les sessions, `ip -6 route` doit montrer sur chaque routeur les deux
+  autres adresses de bouclage : OSPFv3 met environ 45 s au démarrage du projet, et une session ouverte
+  trop tôt échoue, puis tarde à réessayer.
+- `Active` et `never` dans `show bgp ipv6 unicast summary` : `update-source lo` manque d'un côté, ou
+  l'adresse du voisin n'est pas celle de sa boucle.
+- `inaccessible` dans `show bgp ipv6 unicast {isp48}` : la route est reçue, mais OSPFv3 ne connaît pas
+  son prochain saut.
+- `next-hop-self` se met vers **chacun** des deux voisins iBGP d'`ib_r1` : oublié vers `ib_r2`, `ib_r3`
+  a une bonne route et `ping` répond pourtant `Destination unreachable: No route`, envoyé par `ib_r2`.
+""").format(isp48=b('ib_isp')), level=2)
+            + hint(tr("""
+**Indice 3.** Quand `ip -6 route` montre sur les trois routeurs les adresses de bouclage des deux
+autres, dans `vtysh`, après `configure terminal`, sur `ib_r1` :
+
+```
+router bgp {asn}
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo2} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+sur `ib_r2` :
+
+```
+router bgp {asn}
+ bgp router-id {rid2}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+et sur `ib_r3` :
+
+```
+router bgp {asn}
+ bgp router-id {rid3}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo2} activate
+ exit-address-family
+exit
+```
+
+puis `end` et `write` sur chacun. Regardez la route reçue sur `ib_r3` (et son prochain saut, demandé à
+la question suivante), puis, de la même façon, sur `ib_r1` :
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {lo2} next-hop-self
+  neighbor {lo3} next-hop-self
+ exit-address-family
+exit
+```
+""").format(asn=AS_OF['ib_r1'], lo1=lo('ib_r1'), lo2=lo('ib_r2'), lo3=lo('ib_r3'),
+                  rid2=ROUTER_ID['ib_r2'], rid3=ROUTER_ID['ib_r3']), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1742,6 +2143,36 @@ Sans `next-hop-self`, `ib_r3` reçoit la route de `{isp48}` avec le prochain sau
   @@{why_r2:>il est traversé par le trafic vers l'extérieur et OSPFv3 ne transporte pas les routes externes>>>transit_router|il doit annoncer le /48 de l'AS>>>announce|il est le réflecteur de routes de l'AS>>>reflector|la session entre ib_r1 et ib_r3 passe par lui>>>session_path}@@
 - nombre de sessions iBGP d'un maillage complet de 10 routeurs : @@{mesh10:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- les deux listes et le nombre de sessions : la section @@ref:ibgp@@ ;
+- le prochain saut sans `next-hop-self` : le détail de la route (`show bgp ipv6 unicast` suivi du
+  préfixe d'`ib_isp`) sur `ib_r3`, avant l'étape 3.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `next-hop-self` est déjà en place ? Pas besoin de le retirer : en iBGP, le prochain
+  saut est transmis tel quel, et celui qu'aurait `ib_r3` se lit donc sur `ib_r1`, dans le détail de la
+  même route. C'est l'adresse globale qui est demandée.
+- Pour les deux listes, cherchez dans la section la règle qui parle des adresses de bouclage, puis la
+  phrase sur ce que l'IGP transporte : un seul des choix dit la même chose.
+- Pour le maillage, une session relie deux routeurs : comptez les paires, chacune une seule fois.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ib_r1`, dans `vtysh` (ou sur `ib_r3`, avant `next-hop-self`) :
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+L'adresse à recopier est la première de la ligne qui contient `from`.
+
+Dans la section @@ref:ibgp@@ : la formule du maillage complet est dans la première règle, à calculer
+pour n = 10 ; la raison des adresses de bouclage est la première phrase de la deuxième règle ; celle
+d'`ib_r2` est la phrase en gras à la fin de la section.
+""").format(isp48=b('ib_isp')), level=3)
             + instructor(tr("""
 **Solution.** Une adresse de bouclage **ne tombe avec aucune interface** ; **`{nh_before}`** ;
 **`ib_r2` est traversé** par le trafic et OSPFv3 ne connaît pas les routes externes ;
@@ -1823,6 +2254,58 @@ Après chaque modification : `clear bgp ipv6 unicast * soft`, puis `show bgp ipv
 `show bgp ipv6 unicast neighbors <adresse d'un ISP> advertised-routes`.
 """).format(as_po=AS_OF['po_r1'], po48=b('po'), as_a=AS_OF['po_ispa'], as_b=AS_OF['po_ispb'],
             as_inet=AS_OF['po_inet'], inet48=b('po_inet'), lp=LOCAL_PREF)
+            + hint(tr("""
+**Indice 1.** Le choix du meilleur chemin, les leviers dans chaque sens, la syntaxe des listes de
+préfixes et celle des route-maps sont dans la section @@ref:policies@@. `show running-config` sur
+`po_r1` montre les quatre route-maps, déjà attachées aux voisins : il n'y a rien à changer dans
+`router bgp`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `match ipv6 address MINE`, sans le mot `prefix-list`, est accepté sans message, mais
+  plus aucune route ne correspond : `advertised-routes` devient vide.
+- Une ligne `permit 2000::/3` sans `le` n'accepte que ce préfixe exact : le fournisseur passe à 0
+  préfixe reçu dans `show bgp ipv6 unicast summary`.
+- `2001:db8::/32` est **dans** `2000::/3` : la ligne qui le refuse doit avoir un numéro plus petit, et
+  un `le` qui couvre les préfixes plus longs.
+- Filtrez **les deux** entrées : ISP A vous transmet aussi des préfixes venus d'ISP B, par l'Internet.
+- À la fin, `advertised-routes` vers chaque fournisseur ne montre plus qu'une ligne, et
+  `show bgp ipv6 unicast` garde les deux chemins vers le préfixe de l'Internet.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `po_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 prefix-list BOGONS seq 5 deny {doc} le 128
+ipv6 prefix-list BOGONS seq 10 permit {gua} le {maxlen}
+ipv6 prefix-list MINE seq 5 permit {mine}
+route-map ISPA-IN permit 10
+ match ipv6 address prefix-list BOGONS
+ set local-preference {lp}
+exit
+route-map ISPB-IN permit 10
+ match ipv6 address prefix-list BOGONS
+exit
+route-map ISPA-OUT permit 10
+ match ipv6 address prefix-list MINE
+exit
+route-map ISPB-OUT permit 10
+ match ipv6 address prefix-list MINE
+ set as-path prepend {asn} {asn}
+exit
+```
+
+puis `end`, `write`, et toujours dans `vtysh` :
+
+```
+clear bgp ipv6 unicast * soft
+show bgp ipv6 unicast
+show bgp ipv6 unicast neighbors {ispa} advertised-routes
+show bgp ipv6 unicast neighbors {ispb} advertised-routes
+```
+""").format(doc=BOGON_DOC, gua=GLOBAL_UNICAST, maxlen=MAX_ACCEPTED_PREFIXLEN, mine=b('po'),
+                  lp=LOCAL_PREF, asn=AS_OF['po_r1'], ispa=ispa, ispb=ispb), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1857,6 +2340,37 @@ deux fournisseurs).
 - le MED aurait-il pu remplacer le prepend pour attirer le trafic de l'Internet par ISP A ?
   @@{{med:>non : le MED n'est comparé qu'entre chemins venant d'un même AS voisin>>>neighbor_as|oui, il a le même effet>>>same|oui, mais seulement en iBGP>>>ibgp}}@@
 """).format(po48=b('po'))
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:policies@@ : le premier critère et le MED, dans la liste
+numérotée ; le prepend, dans le paragraphe des leviers ; la longueur des préfixes, dans celui sur ce
+qu'on reçoit. `po_inet` n'a pas de terminal : son AS_PATH se construit à la main, avec les numéros d'AS
+de la question précédente.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Regardez les AS_PATH de `show bgp ipv6 unicast` sur `po_r1` : le voisin qui vient
+  d'annoncer la route est à gauche, l'AS d'origine à droite, et les chemins par ISP A montrent à quoi
+  ressemble un AS qui s'ajoute plusieurs fois.
+- Le premier critère de la liste numérotée ne figure pas toujours parmi les choix : prenez alors le
+  premier qui y figure.
+- Pour le MED, lisez la condition entre parenthèses dans la liste, et comparez-la aux deux AS par
+  lesquels l'Internet reçoit votre préfixe.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** L'AS_PATH reçu par `po_inet` s'écrit de gauche à droite : d'abord le numéro d'AS d'ISP B,
+qui le lui annonce ; puis le vôtre, autant de fois que `po_r1` l'a mis, c'est-à-dire une fois comme dans
+toute annonce eBGP, plus une fois par numéro de la ligne `set as-path prepend`. Pour voir les autres
+AS_PATH, sur `po_r1`, dans `vtysh` :
+
+```
+show bgp ipv6 unicast
+```
+
+Dans la section @@ref:policies@@ : parcourez la liste numérotée depuis le haut et arrêtez-vous au
+premier critère proposé ; lisez la parenthèse du critère MED ; la raison de la limite à /48 est la fin
+du paragraphe qui commence par « Filtrer ce qu'on reçoit ».
+"""), level=3)
             + instructor(tr("""
 **Solution.** La **local-preference** (avant la longueur de l'AS_PATH) ; **`{path_b}`** ; pour
 **limiter la table et les détournements** ; **non**, le MED ne départage que des chemins venant
@@ -1925,6 +2439,60 @@ Trouvez-les et corrigez-les, en gardant les router-id donnés (`fix_r1` : `{rid1
 aident ; une panne peut en cacher une autre.
 """).format(as_fix=AS_OF['fix_r1'], as_isp=AS_OF['fix_isp'], fix48=b('fix'), srv=d.ips6.fix_srv.ip,
             rid1=ROUTER_ID['fix_r1'], rid2=ROUTER_ID['fix_r2'])
+            + hint(tr("""
+**Indice 1.** Le tableau de la section @@ref:diagnostic@@ va du symptôme aux causes. Les commandes qui
+montrent un voisinage OSPFv3 sont dans la section @@ref:frr-ospf6@@, celles d'une session BGP dans la
+section @@ref:frr-bgp@@, et `ip link` dans la section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Séparez les deux protocoles : OSPFv3 entre `fix_r1` et `fix_r2`, BGP entre `fix_r1` et
+  `fix_isp`. Ils se dépannent l'un sans l'autre.
+- OSPFv3 : `show ipv6 ospf6 neighbor` est vide et la fin de `/var/log/frr/frr.log` dit pourquoi
+  (`Duplicate Router-ID`). Une fois cette panne réparée, le voisin apparaît mais n'arrive pas à `Full` :
+  le journal nomme alors la suivante (`MTU mismatch`).
+- Un router-id changé attend `clear ipv6 ospf6 process` : FRR le rappelle quand vous le tapez.
+- BGP : `show bgp ipv6 unicast summary` ne trouve aucun voisin alors que `show running-config` en a un ;
+  `show bgp neighbors` donne la raison à la fin (`No AFI/SAFI activated for peer`).
+- Une session établie ne suffit pas : dans `show bgp ipv6 unicast`, votre préfixe doit avoir `*>` devant
+  lui.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Le MTU de `fix_l12`, dans le shell de `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+Le router-id, toujours sur `fix_r2`, dans `vtysh`, après `configure terminal` :
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+```
+
+puis `end`, `write`, et :
+
+```
+clear ipv6 ospf6 process
+```
+
+La route du préfixe et l'activation du voisin, sur `fix_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 route {fix48} blackhole
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Une minute après, le voisinage est `Full` et `ping fix_srv` répond sur `fix_h`.
+""").format(rid2=ROUTER_ID['fix_r2'], fix48=b('fix'), asn=AS_OF['fix_r1'], isp=a('fix_isp',
+                  'fix_link')), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Sur `fix_r2` : `ip link set dev eth0 mtu 1500` (le MTU était {mtu} : voisinage
 bloqué en `ExStart`, `MTU mismatch` dans le journal ; `ipv6 ospf6 mtu-ignore` des deux côtés
@@ -1952,6 +2520,58 @@ les routes de `fix_isp`), `fix_network` (2 : `fix_isp` reçoit `{fix48}`), `fix_
 - état d'une session BGP dont le voisin n'est activé dans aucune famille :
   @@{not_activated:>Idle>>>idle|Active>>>active|Established, sans préfixe échangé>>>established|OpenConfirm>>>openconfirm}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- le voisinage : la colonne `State` de `show ipv6 ospf6 neighbor` sur `fix_r1`, tant que
+  les MTU diffèrent ;
+- la session : la ligne `BGP state` de `show bgp neighbors` sur `fix_r1`, tant que le voisin n'est pas
+  activé ;
+- déjà réparé ? Les deux symptômes sont dans le tableau de la section @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le voisin n'est dans la liste qu'une fois les deux router-id différents : réparez cette
+  panne d'abord, et lisez l'état avant de toucher au MTU.
+- L'état à lire est celui où le voisinage **reste** : `Twoway` ne dure qu'une quarantaine de secondes,
+  le temps de l'élection du DR.
+- `show bgp ipv6 unicast summary` ne montre pas un voisin qui n'est activé dans aucune famille : il faut
+  `show bgp neighbors`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Si tout est réparé, remettez une panne à la fois. Le MTU, dans le shell de `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1300
+vtysh -c "clear ipv6 ospf6 process"
+```
+
+Une minute après, lisez la colonne `State` sur `fix_r1` avec `show ipv6 ospf6 neighbor` (le mot avant
+`/`), puis réparez sur `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+Le voisin BGP, sur `fix_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  no neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+puis `end`, et lisez la ligne `BGP state` de :
+
+```
+show bgp neighbors {isp}
+```
+
+Retapez ensuite le même bloc avec `neighbor {isp} activate`, sans `no`.
+""").format(asn=AS_OF['fix_r1'], isp=a('fix_isp', 'fix_link')), level=3)
             + instructor(tr("""
 **Solution.** **ExStart / Exchange** ; **Idle**.
 
@@ -2016,6 +2636,47 @@ Configurez sur `un_r1` une session BGP *unnumbered* avec `un_r2` (router-id `{ri
 unicast, et annoncez l'adresse de bouclage d'`un_r1`. Vérifiez avec
 `ping -I {lo1} {lo2}` depuis `un_r1`.
 """).format(as1=AS_OF['un_r1'], as2=AS_OF['un_r2'], lo1=lo('un_r1'), lo2=lo('un_r2'), rid=ROUTER_ID['un_r1'])
+            + hint(tr("""
+**Indice 1.** Le bloc à compléter est dans la section @@ref:unnumbered@@ : il lui manque le `network`
+et la politique, qui s'écrivent comme pour un voisin désigné par son adresse (sections @@ref:mpbgp@@ et
+@@ref:ebgp@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `% Create the peer-group or interface first` : il manque le mot `interface` dans la
+  ligne `neighbor eth0`.
+- Partout ailleurs, `eth0` prend la place de l'adresse du voisin : `activate` et les deux `route-map`.
+- L'adresse de bouclage s'annonce en `/128`, exactement comme elle est sur `lo` : elle est déjà dans la
+  table de routage, aucune route vers le trou noir n'est nécessaire.
+- Ne donnez aucune adresse globale à `eth0`. Quand la session est établie,
+  `show bgp ipv6 unicast summary` montre le voisin `eth0` et un préfixe reçu.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `un_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+route-map ALL permit 10
+exit
+router bgp {asn}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor eth0 interface remote-as external
+ address-family ipv6 unicast
+  network {lo1}/128
+  neighbor eth0 activate
+  neighbor eth0 route-map ALL in
+  neighbor eth0 route-map ALL out
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Quelques secondes après, dans le shell :
+
+```
+ping -c 3 -I {lo1} {lo2}
+```
+""").format(asn=AS_OF['un_r1'], rid=ROUTER_ID['un_r1'], lo1=lo('un_r1'), lo2=lo('un_r2')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2059,6 +2720,37 @@ d'authentification de la RFC 7166 : identifiant de clé **{key_id}**, algorithme
 `eth0`) pour former un voisinage `Full` avec `au_r2`. Que montre `show ipv6 ospf6 neighbor`
 avant que l'authentification soit en place ? Section @@ref:ospfv3-auth@@.
 """).format(key_id=d.au_key_id, key=d.au_key, rid=ROUTER_ID['au_r1'])
+            + hint(tr("""
+**Indice 1.** La ligne `ipv6 ospf6 authentication` est dans la section @@ref:ospfv3-auth@@ ; elle
+s'ajoute au bloc de l'interface, à côté de la zone (section @@ref:frr-ospf6@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le nom de l'algorithme s'écrit `hmac-sha-256` : avec `sha256`, `vtysh` répond
+  `% Unknown command` et la ligne n'est pas prise.
+- `show ipv6 ospf6 interface eth0` dit où vous en êtes : `Authentication Trailer is disabled`, ou
+  `Authentication trailer is enabled with manual key`.
+- Si la clé est fausse, rien n'est écrit dans le journal, et le voisin n'apparaît pas : c'est le nombre
+  après `Packet drop Rx`, dans la même commande, qui augmente.
+- `tcpdump -vni eth0 ip6 proto 89` montre lesquels des *Hello* ont le trailer (`Authentication Trailer`
+  parmi leurs options).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `au_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+router ospf6
+ ospf6 router-id {rid}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 authentication key-id {key_id} hash-algo {algo} key {key}
+exit
+```
+
+puis `end` et `write`. Une minute après, `show ipv6 ospf6 neighbor` montre `au_r2` en `Full`.
+""").format(rid=ROUTER_ID['au_r1'], key_id=d.au_key_id, algo=AUTH_ALGO, key=d.au_key), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2991,6 +3683,178 @@ network `o1_lan3` of `o1_r3`. No router runs OSPF yet (sections @@ref:ospfv3@@ a
    (`tcpdump -ni eth1 ip6 proto 89` on `o1_r1`).
 """,
     """
+**Indice 1.** La syntaxe est dans la section @@ref:frr-ospf6@@ (une interface entre dans OSPFv3 dans
+son propre bloc) ; les états d'un voisinage, le coût et l'interface passive sont dans la section
+@@ref:ospfv3@@. Le plan d'adressage de « Organisation du TP » dit quelle interface mène à quel réseau.
+""": """
+**Hint 1.** The syntax is in section @@ref:frr-ospf6@@ (an interface enters OSPFv3 in its own block);
+the states of an adjacency, the cost and the passive interface are in section @@ref:ospfv3@@. The
+addressing plan of “Organisation of the lab” says which interface leads to which network.
+""",
+    """
+**Indice 2.**
+
+- `show ipv6 ospf6` doit d'abord montrer votre router-id. `% OSPFv3 instance not found` :
+  il manque `router ospf6`. `Router-ID 0.0.0.0` : les voisinages atteignent quand même `Full`, mais les
+  routes manquent ; un router-id donné après coup attend `clear ipv6 ospf6 process`.
+- Pendant une quarantaine de secondes, `show ipv6 ospf6 neighbor` montre `Twoway` et `Waiting` :
+  attendez, sans rien changer.
+- Une interface passive a besoin aussi de `ipv6 ospf6 area 0` : sans cette ligne, son réseau n'est pas
+  annoncé.
+- Un coût mis à un seul bout du lien ne se voit pas avec `ping`, qui marche toujours : faites
+  `traceroute -n` dans les deux sens, l'aller et le retour doivent passer par les mêmes routeurs.
+""": """
+**Hint 2.**
+
+- `show ipv6 ospf6` must first show your router-id. `% OSPFv3 instance not found`:
+  `router ospf6` is missing. `Router-ID 0.0.0.0`: the adjacencies reach `Full` all the same, but the
+  routes are missing; a router-id given afterwards waits for `clear ipv6 ospf6 process`.
+- For about forty seconds, `show ipv6 ospf6 neighbor` shows `Twoway` and `Waiting`: wait, without
+  changing anything.
+- A passive interface also needs `ipv6 ospf6 area 0`: without this line, its network is not advertised.
+- A cost set at one end of the link only does not show with `ping`, which still works: run
+  `traceroute -n` in both directions, the way there and the way back must cross the same routers.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `o1_r1` :
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+sur `o1_r2` :
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+et sur `o1_r3` :
+
+```
+router ospf6
+ ospf6 router-id {rid3}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+puis `end` et `write` sur chacun. Une fois les voisinages `Full` et le `ping` vérifié, le coût
+d'`o1_l13`, de la même façon, sur `o1_r1` :
+
+```
+interface eth2
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+et sur `o1_r3` :
+
+```
+interface eth1
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+Vérifiez les deux sens, avec `traceroute -n o1_h3` sur `o1_h1` et `traceroute -n o1_h1` sur `o1_h3`.
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal`, on `o1_r1`:
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+on `o1_r2`:
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+and on `o1_r3`:
+
+```
+router ospf6
+ ospf6 router-id {rid3}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+then `end` and `write` on each of them. Once the adjacencies are `Full` and the `ping` is checked, the
+cost of `o1_l13`, in the same way, on `o1_r1`:
+
+```
+interface eth2
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+and on `o1_r3`:
+
+```
+interface eth1
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+Check both directions, with `traceroute -n o1_h3` on `o1_h1` and `traceroute -n o1_h1` on `o1_h3`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3031,6 +3895,78 @@ directions), `o1_ping` (2).
 - destination address of the OSPFv3 *Hello* packets: @@{hello_group:[0-9a-fA-F:]+}@@
 - type of LSA that carries the prefix of `o1_lan3` within the area:
   @@{lsa:>Router-LSA>>>router|Network-LSA>>>network|Link-LSA>>>link|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|AS-External-LSA>>>as-external}@@
+""",
+    """
+**Indice 1.**
+
+- le prochain saut : `show ipv6 ospf6 route` ou `ip -6 route` sur `o1_r1`, à la ligne
+  d'`o1_lan3` ;
+- l'adresse des *Hello* : la destination affichée par `tcpdump`, ou la section @@ref:ipv6-routing@@ ;
+- le type de LSA : la base de données (`show ipv6 ospf6 database`) et le tableau des LSA de la section
+  @@ref:ospfv3@@.
+""": """
+**Hint 1.**
+
+- the next hop: `show ipv6 ospf6 route` or `ip -6 route` on `o1_r1`, on the line of
+  `o1_lan3`;
+- the address of the *Hello* packets: the destination displayed by `tcpdump`, or section
+  @@ref:ipv6-routing@@;
+- the type of LSA: the database (`show ipv6 ospf6 database`) and the table of the LSAs in section
+  @@ref:ospfv3@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez le prochain saut une fois le coût en place **aux deux bouts** d'`o1_l13` : la
+  ligne d'`o1_lan3` doit avoir changé d'interface. Recopiez l'adresse seule, sans le nom de l'interface.
+- Dans une ligne de `tcpdump`, l'adresse avant `>` est la source, l'adresse après `>` la destination. Un
+  *Hello* part toutes les 10 s.
+- Dans `show ipv6 ospf6 database`, la colonne `Payload` montre ce que chaque LSA porte, la colonne
+  `Type` son type en abrégé : les abréviations sont expliquées dans la section @@ref:frr-ospf6@@.
+""": """
+**Hint 2.**
+
+- Read the next hop once the cost is in place **at both ends** of `o1_l13`: the line of
+  `o1_lan3` must have changed interface. Copy the address alone, without the name of the interface.
+- In a line of `tcpdump`, the address before `>` is the source, the address after `>` the destination. A
+  *Hello* leaves every 10 s.
+- In `show ipv6 ospf6 database`, the column `Payload` shows what each LSA carries, the column `Type` its
+  type in short form: the abbreviations are explained in section @@ref:frr-ospf6@@.
+""",
+    """
+**Indice 3.** Sur `o1_r1`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+- dans les routes, la ligne `{lan3}` : le prochain saut est entre le préfixe et l'interface ;
+- dans la base de données, la ligne dont le `Payload` est `{lan3}` : cherchez l'abréviation de sa
+  colonne `Type` dans le tableau de la section @@ref:frr-ospf6@@, puis le nom complet dans la liste.
+
+Dans le shell d'`o1_r1`, l'adresse après `>` :
+
+```
+tcpdump -c 2 -ni eth1 ip6 proto 89
+```
+""": """
+**Hint 3.** On `o1_r1`, in `vtysh`:
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+- in the routes, the line `{lan3}`: the next hop is between the prefix and the interface;
+- in the database, the line whose `Payload` is `{lan3}`: look for the abbreviation of its column `Type`
+  in the table of section @@ref:frr-ospf6@@, then for the full name in the list.
+
+In the shell of `o1_r1`, the address after `>`:
+
+```
+tcpdump -c 2 -ni eth1 ip6 proto 89
+```
 """,
     """
 **Solution.** Le prochain saut est la link-local d'`o1_r2` sur `o1_l12` : **`{nexthop}`**. Les
@@ -3092,6 +4028,164 @@ outside network: it must **not** be in OSPF (sections @@ref:ospfv3-areas@@ and
    must still reach `o2_srv`.
 """,
     """
+**Indice 1.** L'ABR, le résumé et la zone terminale sont dans la section @@ref:ospfv3-areas@@ ;
+l'annonce d'un réseau hors d'OSPF et les lettres `IA`, `IE`, `E2` de `show ipv6 ospf6 route`, dans la
+section @@ref:ospfv3-external@@ ; la place de chaque ligne, dans l'exemple de la section
+@@ref:frr-ospf6@@.
+""": """
+**Hint 1.** The ABR, the summary and the stub area are in section @@ref:ospfv3-areas@@; the
+announcement of a network outside OSPF and the letters `IA`, `IE`, `E2` of `show ipv6 ospf6 route`, in
+section @@ref:ospfv3-external@@; the place of each line, in the example of section @@ref:frr-ospf6@@.
+""",
+    """
+**Indice 2.**
+
+- `o2_ext` doit apparaître en `E2` dans `show ipv6 ospf6 route` d'`o2_abr`. S'il y est en
+  `IA`, l'interface `eth0` d'`o2_r0` est dans OSPFv3 : retirez-la.
+- Avant le résumé, `o2_r0` a trois lignes `IE` pour la zone 1 ; après, une seule. S'il en reste
+  plusieurs, le préfixe est trop étroit. Coupez-le entre deux chiffres hexadécimaux, comme dans
+  l'exemple de la section @@ref:ospfv3-areas@@.
+- Dès que `stub` est mis d'un seul côté d'`o2_l1`, `show ipv6 ospf6 neighbor` d'`o2_r1` est vide : le
+  voisinage revient quand les deux routeurs l'ont.
+- Le résumé ne se met que sur l'ABR ; `stub`, sur tous les routeurs de la zone.
+""": """
+**Hint 2.**
+
+- `o2_ext` must appear as `E2` in `show ipv6 ospf6 route` of `o2_abr`. If it is there as
+  `IA`, the interface `eth0` of `o2_r0` is in OSPFv3: take it out.
+- Before the summary, `o2_r0` has three `IE` lines for area 1; after it, only one. If several are left,
+  the prefix is too narrow. Cut it between two hexadecimal digits, as in the example of section
+  @@ref:ospfv3-areas@@.
+- As soon as `stub` is set on one side only of `o2_l1`, `show ipv6 ospf6 neighbor` of `o2_r1` is empty:
+  the adjacency comes back when both routers have it.
+- The summary goes on the ABR only; `stub`, on all the routers of the area.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `o2_r0` :
+
+```
+router ospf6
+ ospf6 router-id {rid0}
+ redistribute connected
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+sur `o2_abr` :
+
+```
+router ospf6
+ ospf6 router-id {rid_abr}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 1
+exit
+```
+
+et sur `o2_r1` :
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 1
+exit
+interface eth1
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+interface eth2
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+```
+
+puis `end` et `write` sur chacun.
+
+Le résumé se tape sur `o2_abr`, dans `router ospf6` : `area 1 range` suivi du préfixe, à calculer ainsi.
+Écrivez sur quatre chiffres hexadécimaux le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
+gardez les chiffres communs aux trois et remplacez les suivants par des zéros ; la longueur vaut 48 (les
+trois premiers groupes) plus 4 par chiffre gardé.
+
+Enfin la zone terminale, sur `o2_abr` **et** sur `o2_r1` :
+
+```
+router ospf6
+ area 1 stub
+exit
+```
+
+Une minute après, `show ipv6 ospf6 route` sur `o2_r0` et `o2_r1`, puis `ping o2_srv` sur `o2_h1`.
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal`, on `o2_r0`:
+
+```
+router ospf6
+ ospf6 router-id {rid0}
+ redistribute connected
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+on `o2_abr`:
+
+```
+router ospf6
+ ospf6 router-id {rid_abr}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 1
+exit
+```
+
+and on `o2_r1`:
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 1
+exit
+interface eth1
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+interface eth2
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+```
+
+then `end` and `write` on each of them.
+
+The summary is typed on `o2_abr`, in `router ospf6`: `area 1 range` followed by the prefix, computed as
+follows. Write the fourth group of `o2_l1`, `o2_lan1a` and `o2_lan1b` with four hexadecimal digits; keep
+the digits common to the three and replace the next ones with zeros; the length is 48 (the first three
+groups) plus 4 for each digit kept.
+
+Last, the stub area, on `o2_abr` **and** on `o2_r1`:
+
+```
+router ospf6
+ area 1 stub
+exit
+```
+
+One minute later, `show ipv6 ospf6 route` on `o2_r0` and `o2_r1`, then `ping o2_srv` on `o2_h1`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3131,6 +4225,83 @@ external route on `o2_r1`), `o2_ping` (2).
   @@{summary_lsa:>Router-LSA>>>router|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|Inter-Area-Router-LSA>>>inter-area-router|AS-External-LSA>>>as-external}@@
 - what a stub area receives instead of the external routes:
   @@{stub_gets:>a default route>>>default|nothing>>>nothing|the external routes, summarised>>>summarized|only the routes of area 0>>>backbone}@@
+""",
+    """
+**Indice 1.**
+
+- le préfixe : celui que vous avez donné à `area 1 range`, que `show ipv6 ospf6 route`
+  montre sur `o2_r0` ;
+- la LSA du résumé : `show ipv6 ospf6 database` sur `o2_r0`, et le tableau des LSA de la section
+  @@ref:ospfv3@@ ;
+- ce que reçoit la zone terminale : la section @@ref:ospfv3-areas@@, et la table d'`o2_r1`.
+""": """
+**Hint 1.**
+
+- the prefix: the one you gave to `area 1 range`, which `show ipv6 ospf6 route` shows on
+  `o2_r0`;
+- the LSA of the summary: `show ipv6 ospf6 database` on `o2_r0`, and the table of the LSAs in section
+  @@ref:ospfv3@@;
+- what the stub area receives: section @@ref:ospfv3-areas@@, and the table of `o2_r1`.
+""",
+    """
+**Indice 2.**
+
+- Le préfixe se répond avec sa longueur (`préfixe/longueur`), écrit comme dans la table
+  d'`o2_r0`.
+- Dans la base de données d'`o2_r0`, la LSA du résumé est émise par l'ABR : son `AdvRouter` est
+  `{rid_abr}` et son `Payload` est votre préfixe. Les abréviations de la colonne `Type` sont expliquées
+  dans la section @@ref:frr-ospf6@@.
+- Pour la zone terminale, comparez la table d'`o2_r1` sans et avec `stub` : cherchez la ligne qui
+  disparaît et celle qui arrive.
+""": """
+**Hint 2.**
+
+- The prefix is answered with its length (`prefix/length`), written as in the table of
+  `o2_r0`.
+- In the database of `o2_r0`, the LSA of the summary is sent by the ABR: its `AdvRouter` is `{rid_abr}`
+  and its `Payload` is your prefix. The abbreviations of the column `Type` are explained in section
+  @@ref:frr-ospf6@@.
+- For the stub area, compare the table of `o2_r1` without and with `stub`: look for the line that
+  disappears and the one that comes.
+""",
+    """
+**Indice 3.** Sur `o2_r0`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+La ligne `IE` des routes donne le préfixe. Dans la base de données, prenez la ligne qui a ce préfixe
+dans sa colonne `Payload`, puis cherchez l'abréviation de sa colonne `Type` dans le tableau de la
+section @@ref:frr-ospf6@@.
+
+Sur `o2_r1`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+```
+
+La réponse est la ligne dont le préfixe n'est celui d'aucun réseau du plan d'adressage.
+""": """
+**Hint 3.** On `o2_r0`, in `vtysh`:
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+The `IE` line of the routes gives the prefix. In the database, take the line that has this prefix in its
+column `Payload`, then look for the abbreviation of its column `Type` in the table of section
+@@ref:frr-ospf6@@.
+
+On `o2_r1`, in `vtysh`:
+
+```
+show ipv6 ospf6 route
+```
+
+The answer is the line whose prefix is that of no network of the addressing plan.
 """,
     """
 **Solution.** **`{area1}`** ; une **Inter-Area-Prefix-LSA** émise par `o2_abr` ; une **route par
@@ -3182,6 +4353,83 @@ it is the server `eb_srv` (`{srv}`). Sections @@ref:mpbgp@@ and @@ref:ebgp@@.
    what are its next hops? Which one is installed in the kernel?
 """,
     """
+**Indice 1.** Le bloc `router bgp` d'un voisin IPv6 est à la fin de la section @@ref:mpbgp@@ ; la
+politique « tout accepter » et la condition pour qu'un préfixe soit annoncé, dans la section
+@@ref:ebgp@@ ; les commandes de contrôle, dans la section @@ref:frr-bgp@@.
+""": """
+**Hint 1.** The `router bgp` block of an IPv6 neighbour is at the end of section @@ref:mpbgp@@; the
+“accept everything” policy and the condition for a prefix to be advertised, in section @@ref:ebgp@@; the
+commands to check, in section @@ref:frr-bgp@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp ipv6 unicast summary` répond `% No BGP neighbors found` alors que vous avez
+  déclaré le voisin : il n'est pas activé dans la famille IPv6 unicast.
+- `(Policy)` à la place des nombres de préfixes : la session est établie, mais il manque une route-map,
+  en entrée ou en sortie.
+- `show bgp ipv6 unicast` montre `{mine}` sans `*>` devant : le préfixe n'est pas dans la table de
+  routage, où `eb_r1` n'a qu'un /64 ; `show bgp ipv6 unicast {mine}` le dit aussi (`import-check`).
+- `ping eb_srv` répond `Destination unreachable: No route`, envoyé par `eb_r1` : il n'a pas encore reçu
+  la route de son fournisseur.
+""": """
+**Hint 2.**
+
+- `show bgp ipv6 unicast summary` answers `% No BGP neighbors found` although you have
+  declared the neighbour: it is not activated in the IPv6 unicast family.
+- `(Policy)` in place of the numbers of prefixes: the session is established, but a route-map is
+  missing, inbound or outbound.
+- `show bgp ipv6 unicast` shows `{mine}` without `*>` in front: the prefix is not in the routing table,
+  where `eb_r1` only has a /64; `show bgp ipv6 unicast {mine}` says so too (`import-check`).
+- `ping eb_srv` answers `Destination unreachable: No route`, sent by `eb_r1`: it has not received the
+  route from its provider yet.
+""",
+    """
+**Indice 3.** Sur `eb_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 route {mine} blackhole
+route-map ALL permit 10
+exit
+router bgp {as_eb}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor {isp} remote-as {as_isp}
+ address-family ipv6 unicast
+  network {mine}
+  neighbor {isp} activate
+  neighbor {isp} route-map ALL in
+  neighbor {isp} route-map ALL out
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Quelques secondes après, `show bgp ipv6 unicast summary` compte un préfixe reçu,
+et `ping eb_srv` répond sur `eb_h`.
+""": """
+**Hint 3.** On `eb_r1`, in `vtysh`, after `configure terminal`:
+
+```
+ipv6 route {mine} blackhole
+route-map ALL permit 10
+exit
+router bgp {as_eb}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor {isp} remote-as {as_isp}
+ address-family ipv6 unicast
+  network {mine}
+  neighbor {isp} activate
+  neighbor {isp} route-map ALL in
+  neighbor {isp} route-map ALL out
+ exit-address-family
+exit
+```
+
+then `end` and `write`. A few seconds later, `show bgp ipv6 unicast summary` counts one prefix received,
+and `ping eb_srv` answers on `eb_h`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3223,6 +4471,67 @@ address), `eb_ping` (3).
   @@{attribute:>NEXT_HOP>>>next_hop|MP_REACH_NLRI>>>mp_reach_nlri|AS_PATH>>>as_path|COMMUNITIES>>>communities|ORIGINATOR_ID>>>originator_id}@@
 - **global** next hop of the route of `eb_isp` received by `eb_r1`: @@{nh_global:[0-9a-zA-Z:%./]+}@@
 - **link-local** next hop of this route: @@{nh_ll:[0-9a-zA-Z:%./]+}@@
+""",
+    """
+**Indice 1.**
+
+- AFI / SAFI : le tableau des familles de la section @@ref:mpbgp@@ ;
+- l'attribut : la même section, sous ce tableau ;
+- les deux prochains sauts : `show bgp ipv6 unicast` suivi du préfixe d'`eb_isp`, sur `eb_r1`.
+""": """
+**Hint 1.**
+
+- AFI / SAFI: the table of the families in section @@ref:mpbgp@@;
+- the attribute: the same section, below this table;
+- the two next hops: `show bgp ipv6 unicast` followed by the prefix of `eb_isp`, on `eb_r1`.
+""",
+    """
+**Indice 2.**
+
+- Demandez le détail du préfixe d'`eb_isp`, pas du vôtre : pour un préfixe que `eb_r1`
+  annonce lui-même, le prochain saut est `::`.
+- Le détail montre deux adresses pour un seul chemin, l'une sous l'autre. Les premiers chiffres disent
+  laquelle est link-local : section @@ref:ipv6-routing@@.
+- `show bgp ipv6 unicast` sans préfixe et `ip -6 route` n'en montrent qu'une des deux : cela ne suffit
+  pas.
+- Pour l'attribut, cherchez dans la section ce qui voyage à part pour les familles autres qu'IPv4.
+""": """
+**Hint 2.**
+
+- Ask for the detail of the prefix of `eb_isp`, not of yours: for a prefix that `eb_r1`
+  advertises itself, the next hop is `::`.
+- The detail shows two addresses for a single path, one below the other. The first digits say which one
+  is link-local: section @@ref:ipv6-routing@@.
+- `show bgp ipv6 unicast` without a prefix and `ip -6 route` show only one of the two: that is not
+  enough.
+- For the attribute, look in the section for what travels separately for the families other than IPv4.
+""",
+    """
+**Indice 3.** Sur `eb_r1`, dans `vtysh` :
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+Sous l'AS_PATH `{as_isp}`, l'adresse avant `from` est le prochain saut global ; l'adresse entre
+parenthèses au début de la ligne suivante est le prochain saut link-local.
+
+Dans la section @@ref:mpbgp@@ : la ligne « IPv6 unicast » du tableau donne les deux nombres, et le
+deuxième point de la liste qui le suit nomme l'attribut des préfixes annoncés (pas celui de leurs
+retraits).
+""": """
+**Hint 3.** On `eb_r1`, in `vtysh`:
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+Below the AS_PATH `{as_isp}`, the address before `from` is the global next hop; the address in
+parentheses at the beginning of the next line is the link-local next hop.
+
+In section @@ref:mpbgp@@: the line “IPv6 unicast” of the table gives the two numbers, and the second
+item of the list that follows it names the attribute of the prefixes advertised (not that of their
+withdrawals).
 """,
     """
 **Solution.** **2/1** ; **MP_REACH_NLRI** (attribut 14) ; **`{nh_global}`** et **`{nh_ll}`**.
@@ -3274,6 +4583,166 @@ and advertises `{ib48}`. Yet `ib_h` does not reach `ib_srv` (`{srv}`). Section @
 3. Fix this with `next-hop-self` on `ib_r1`, then check `ping ib_srv` from `ib_h`.
 """,
     """
+**Indice 1.** Les trois règles d'iBGP (maillage, sessions entre adresses de bouclage, prochain saut)
+sont dans la section @@ref:ibgp@@ ; l'activation d'un voisin en IPv6, dans la section @@ref:mpbgp@@.
+`show running-config` sur `ib_r1` montre ce qui est déjà configuré : gardez-le.
+""": """
+**Hint 1.** The three rules of iBGP (mesh, sessions between loopback addresses, next hop) are in
+section @@ref:ibgp@@; the activation of a neighbour in IPv6, in section @@ref:mpbgp@@.
+`show running-config` on `ib_r1` shows what is already configured: keep it.
+""",
+    """
+**Indice 2.**
+
+- Avant de taper les sessions, `ip -6 route` doit montrer sur chaque routeur les deux
+  autres adresses de bouclage : OSPFv3 met environ 45 s au démarrage du projet, et une session ouverte
+  trop tôt échoue, puis tarde à réessayer.
+- `Active` et `never` dans `show bgp ipv6 unicast summary` : `update-source lo` manque d'un côté, ou
+  l'adresse du voisin n'est pas celle de sa boucle.
+- `inaccessible` dans `show bgp ipv6 unicast {isp48}` : la route est reçue, mais OSPFv3 ne connaît pas
+  son prochain saut.
+- `next-hop-self` se met vers **chacun** des deux voisins iBGP d'`ib_r1` : oublié vers `ib_r2`, `ib_r3`
+  a une bonne route et `ping` répond pourtant `Destination unreachable: No route`, envoyé par `ib_r2`.
+""": """
+**Hint 2.**
+
+- Before typing the sessions, `ip -6 route` must show on each router the two other
+  loopback addresses: OSPFv3 takes about 45 s when the project starts, and a session opened too early
+  fails, then is slow to try again.
+- `Active` and `never` in `show bgp ipv6 unicast summary`: `update-source lo` is missing on one side, or
+  the address of the neighbour is not that of its loopback.
+- `inaccessible` in `show bgp ipv6 unicast {isp48}`: the route is received, but OSPFv3 does not know its
+  next hop.
+- `next-hop-self` goes towards **each** of the two iBGP neighbours of `ib_r1`: forgotten towards
+  `ib_r2`, `ib_r3` has a good route and yet `ping` answers `Destination unreachable: No route`, sent by
+  `ib_r2`.
+""",
+    """
+**Indice 3.** Quand `ip -6 route` montre sur les trois routeurs les adresses de bouclage des deux
+autres, dans `vtysh`, après `configure terminal`, sur `ib_r1` :
+
+```
+router bgp {asn}
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo2} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+sur `ib_r2` :
+
+```
+router bgp {asn}
+ bgp router-id {rid2}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+et sur `ib_r3` :
+
+```
+router bgp {asn}
+ bgp router-id {rid3}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo2} activate
+ exit-address-family
+exit
+```
+
+puis `end` et `write` sur chacun. Regardez la route reçue sur `ib_r3` (et son prochain saut, demandé à
+la question suivante), puis, de la même façon, sur `ib_r1` :
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {lo2} next-hop-self
+  neighbor {lo3} next-hop-self
+ exit-address-family
+exit
+```
+""": """
+**Hint 3.** When `ip -6 route` shows on the three routers the loopback addresses of the two others,
+in `vtysh`, after `configure terminal`, on `ib_r1`:
+
+```
+router bgp {asn}
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo2} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+on `ib_r2`:
+
+```
+router bgp {asn}
+ bgp router-id {rid2}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+and on `ib_r3`:
+
+```
+router bgp {asn}
+ bgp router-id {rid3}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo2} activate
+ exit-address-family
+exit
+```
+
+then `end` and `write` on each of them. Look at the route received on `ib_r3` (and at its next hop,
+asked in the next question), then, in the same way, on `ib_r1`:
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {lo2} next-hop-self
+  neighbor {lo3} next-hop-self
+ exit-address-family
+exit
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3320,6 +4789,63 @@ Evaluation: `ib_session_ib_r1_ib_r2`, `ib_session_ib_r1_ib_r3`, `ib_session_ib_r
 - `ib_r2`, which has no external neighbour, must speak BGP because:
   @@{why_r2:>it is crossed by the traffic to the outside and OSPFv3 does not carry the external routes>>>transit_router|it must advertise the /48 of the AS>>>announce|it is the route reflector of the AS>>>reflector|the session between ib_r1 and ib_r3 goes through it>>>session_path}@@
 - number of iBGP sessions in a full mesh of 10 routers: @@{mesh10:[0-9]+}@@
+""",
+    """
+**Indice 1.**
+
+- les deux listes et le nombre de sessions : la section @@ref:ibgp@@ ;
+- le prochain saut sans `next-hop-self` : le détail de la route (`show bgp ipv6 unicast` suivi du
+  préfixe d'`ib_isp`) sur `ib_r3`, avant l'étape 3.
+""": """
+**Hint 1.**
+
+- the two lists and the number of sessions: section @@ref:ibgp@@;
+- the next hop without `next-hop-self`: the detail of the route (`show bgp ipv6 unicast` followed by the
+  prefix of `ib_isp`) on `ib_r3`, before step 3.
+""",
+    """
+**Indice 2.**
+
+- `next-hop-self` est déjà en place ? Pas besoin de le retirer : en iBGP, le prochain
+  saut est transmis tel quel, et celui qu'aurait `ib_r3` se lit donc sur `ib_r1`, dans le détail de la
+  même route. C'est l'adresse globale qui est demandée.
+- Pour les deux listes, cherchez dans la section la règle qui parle des adresses de bouclage, puis la
+  phrase sur ce que l'IGP transporte : un seul des choix dit la même chose.
+- Pour le maillage, une session relie deux routeurs : comptez les paires, chacune une seule fois.
+""": """
+**Hint 2.**
+
+- Is `next-hop-self` already in place? No need to remove it: in iBGP, the next hop is
+  passed on as it is, so the one `ib_r3` would have can be read on `ib_r1`, in the detail of the same
+  route. The global address is asked for.
+- For the two lists, look in the section for the rule about the loopback addresses, then for the
+  sentence on what the IGP carries: only one of the choices says the same thing.
+- For the mesh, a session connects two routers: count the pairs, each only once.
+""",
+    """
+**Indice 3.** Sur `ib_r1`, dans `vtysh` (ou sur `ib_r3`, avant `next-hop-self`) :
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+L'adresse à recopier est la première de la ligne qui contient `from`.
+
+Dans la section @@ref:ibgp@@ : la formule du maillage complet est dans la première règle, à calculer
+pour n = 10 ; la raison des adresses de bouclage est la première phrase de la deuxième règle ; celle
+d'`ib_r2` est la phrase en gras à la fin de la section.
+""": """
+**Hint 3.** On `ib_r1`, in `vtysh` (or on `ib_r3`, before `next-hop-self`):
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+The address to copy is the first one of the line that contains `from`.
+
+In section @@ref:ibgp@@: the formula of the full mesh is in the first rule, to be computed for n = 10;
+the reason for the loopback addresses is the first sentence of the second rule; that for `ib_r2` is the
+sentence in bold at the end of the section.
 """,
     """
 **Solution.** Une adresse de bouclage **ne tombe avec aucune interface** ; **`{nh_before}`** ;
@@ -3389,6 +4915,105 @@ After each change: `clear bgp ipv6 unicast * soft`, then `show bgp ipv6 unicast`
 `show bgp ipv6 unicast neighbors <address of an ISP> advertised-routes`.
 """,
     """
+**Indice 1.** Le choix du meilleur chemin, les leviers dans chaque sens, la syntaxe des listes de
+préfixes et celle des route-maps sont dans la section @@ref:policies@@. `show running-config` sur
+`po_r1` montre les quatre route-maps, déjà attachées aux voisins : il n'y a rien à changer dans
+`router bgp`.
+""": """
+**Hint 1.** The choice of the best path, the levers in each direction, the syntax of the prefix lists
+and that of the route-maps are in section @@ref:policies@@. `show running-config` on `po_r1` shows the
+four route-maps, already attached to the neighbours: there is nothing to change in `router bgp`.
+""",
+    """
+**Indice 2.**
+
+- `match ipv6 address MINE`, sans le mot `prefix-list`, est accepté sans message, mais
+  plus aucune route ne correspond : `advertised-routes` devient vide.
+- Une ligne `permit 2000::/3` sans `le` n'accepte que ce préfixe exact : le fournisseur passe à 0
+  préfixe reçu dans `show bgp ipv6 unicast summary`.
+- `2001:db8::/32` est **dans** `2000::/3` : la ligne qui le refuse doit avoir un numéro plus petit, et
+  un `le` qui couvre les préfixes plus longs.
+- Filtrez **les deux** entrées : ISP A vous transmet aussi des préfixes venus d'ISP B, par l'Internet.
+- À la fin, `advertised-routes` vers chaque fournisseur ne montre plus qu'une ligne, et
+  `show bgp ipv6 unicast` garde les deux chemins vers le préfixe de l'Internet.
+""": """
+**Hint 2.**
+
+- `match ipv6 address MINE`, without the word `prefix-list`, is accepted without a
+  message, but no route matches any more: `advertised-routes` becomes empty.
+- A line `permit 2000::/3` without `le` accepts only this exact prefix: the provider drops to 0 prefixes
+  received in `show bgp ipv6 unicast summary`.
+- `2001:db8::/32` is **inside** `2000::/3`: the line that refuses it must have a smaller number, and an
+  `le` that covers the longer prefixes.
+- Filter **both** inputs: ISP A also passes on to you prefixes that come from ISP B, through the
+  Internet.
+- At the end, `advertised-routes` towards each provider shows only one line, and `show bgp ipv6 unicast`
+  keeps the two paths to the prefix of the Internet.
+""",
+    """
+**Indice 3.** Sur `po_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 prefix-list BOGONS seq 5 deny {doc} le 128
+ipv6 prefix-list BOGONS seq 10 permit {gua} le {maxlen}
+ipv6 prefix-list MINE seq 5 permit {mine}
+route-map ISPA-IN permit 10
+ match ipv6 address prefix-list BOGONS
+ set local-preference {lp}
+exit
+route-map ISPB-IN permit 10
+ match ipv6 address prefix-list BOGONS
+exit
+route-map ISPA-OUT permit 10
+ match ipv6 address prefix-list MINE
+exit
+route-map ISPB-OUT permit 10
+ match ipv6 address prefix-list MINE
+ set as-path prepend {asn} {asn}
+exit
+```
+
+puis `end`, `write`, et toujours dans `vtysh` :
+
+```
+clear bgp ipv6 unicast * soft
+show bgp ipv6 unicast
+show bgp ipv6 unicast neighbors {ispa} advertised-routes
+show bgp ipv6 unicast neighbors {ispb} advertised-routes
+```
+""": """
+**Hint 3.** On `po_r1`, in `vtysh`, after `configure terminal`:
+
+```
+ipv6 prefix-list BOGONS seq 5 deny {doc} le 128
+ipv6 prefix-list BOGONS seq 10 permit {gua} le {maxlen}
+ipv6 prefix-list MINE seq 5 permit {mine}
+route-map ISPA-IN permit 10
+ match ipv6 address prefix-list BOGONS
+ set local-preference {lp}
+exit
+route-map ISPB-IN permit 10
+ match ipv6 address prefix-list BOGONS
+exit
+route-map ISPA-OUT permit 10
+ match ipv6 address prefix-list MINE
+exit
+route-map ISPB-OUT permit 10
+ match ipv6 address prefix-list MINE
+ set as-path prepend {asn} {asn}
+exit
+```
+
+then `end`, `write`, and still in `vtysh`:
+
+```
+clear bgp ipv6 unicast * soft
+show bgp ipv6 unicast
+show bgp ipv6 unicast neighbors {ispa} advertised-routes
+show bgp ipv6 unicast neighbors {ispb} advertised-routes
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3439,6 +5064,65 @@ times), `po_no_transit_a`, `po_no_transit_b` (2 each: only `{po48}` is advertise
   @@{{med:>no: the MED is only compared between paths coming from the same neighbouring AS>>>neighbor_as|yes, it has the same effect>>>same|yes, but only in iBGP>>>ibgp}}@@
 """,
     """
+**Indice 1.** Tout est dans la section @@ref:policies@@ : le premier critère et le MED, dans la liste
+numérotée ; le prepend, dans le paragraphe des leviers ; la longueur des préfixes, dans celui sur ce
+qu'on reçoit. `po_inet` n'a pas de terminal : son AS_PATH se construit à la main, avec les numéros d'AS
+de la question précédente.
+""": """
+**Hint 1.** Everything is in section @@ref:policies@@: the first criterion and the MED, in the
+numbered list; the prepend, in the paragraph on the levers; the length of the prefixes, in the one on
+what you receive. `po_inet` has no terminal: its AS_PATH is built by hand, with the AS numbers of the
+previous question.
+""",
+    """
+**Indice 2.**
+
+- Regardez les AS_PATH de `show bgp ipv6 unicast` sur `po_r1` : le voisin qui vient
+  d'annoncer la route est à gauche, l'AS d'origine à droite, et les chemins par ISP A montrent à quoi
+  ressemble un AS qui s'ajoute plusieurs fois.
+- Le premier critère de la liste numérotée ne figure pas toujours parmi les choix : prenez alors le
+  premier qui y figure.
+- Pour le MED, lisez la condition entre parenthèses dans la liste, et comparez-la aux deux AS par
+  lesquels l'Internet reçoit votre préfixe.
+""": """
+**Hint 2.**
+
+- Look at the AS_PATHs of `show bgp ipv6 unicast` on `po_r1`: the neighbour that has just
+  advertised the route is on the left, the AS of origin on the right, and the paths through ISP A show
+  what an AS that adds itself several times looks like.
+- The first criterion of the numbered list is not always among the choices: then take the first one that
+  is.
+- For the MED, read the condition in parentheses in the list, and compare it with the two ASes through
+  which the Internet receives your prefix.
+""",
+    """
+**Indice 3.** L'AS_PATH reçu par `po_inet` s'écrit de gauche à droite : d'abord le numéro d'AS d'ISP B,
+qui le lui annonce ; puis le vôtre, autant de fois que `po_r1` l'a mis, c'est-à-dire une fois comme dans
+toute annonce eBGP, plus une fois par numéro de la ligne `set as-path prepend`. Pour voir les autres
+AS_PATH, sur `po_r1`, dans `vtysh` :
+
+```
+show bgp ipv6 unicast
+```
+
+Dans la section @@ref:policies@@ : parcourez la liste numérotée depuis le haut et arrêtez-vous au
+premier critère proposé ; lisez la parenthèse du critère MED ; la raison de la limite à /48 est la fin
+du paragraphe qui commence par « Filtrer ce qu'on reçoit ».
+""": """
+**Hint 3.** The AS_PATH received by `po_inet` is written from left to right: first the AS number of
+ISP B, which advertises it to it; then yours, as many times as `po_r1` has put it, that is once as in
+any eBGP announcement, plus once per number of the line `set as-path prepend`. To see the other
+AS_PATHs, on `po_r1`, in `vtysh`:
+
+```
+show bgp ipv6 unicast
+```
+
+In section @@ref:policies@@: go through the numbered list from the top and stop at the first criterion
+that is offered; read the parentheses of the MED criterion; the reason for the limit at /48 is the end
+of the paragraph that begins with “Filtering what you receive”.
+""",
+    """
 **Solution.** La **local-preference** (avant la longueur de l'AS_PATH) ; **`{path_b}`** ; pour
 **limiter la table et les détournements** ; **non**, le MED ne départage que des chemins venant
 d'un même AS voisin.
@@ -3483,6 +5167,110 @@ FRR logs (`/var/log/frr/frr.log`) and the section @@ref:diagnostic@@ help; one f
 another.
 """,
     """
+**Indice 1.** Le tableau de la section @@ref:diagnostic@@ va du symptôme aux causes. Les commandes qui
+montrent un voisinage OSPFv3 sont dans la section @@ref:frr-ospf6@@, celles d'une session BGP dans la
+section @@ref:frr-bgp@@, et `ip link` dans la section @@ref:tools@@.
+""": """
+**Hint 1.** The table of section @@ref:diagnostic@@ goes from the symptom to the causes. The commands
+that show an OSPFv3 adjacency are in section @@ref:frr-ospf6@@, those of a BGP session in section
+@@ref:frr-bgp@@, and `ip link` in section @@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- Séparez les deux protocoles : OSPFv3 entre `fix_r1` et `fix_r2`, BGP entre `fix_r1` et
+  `fix_isp`. Ils se dépannent l'un sans l'autre.
+- OSPFv3 : `show ipv6 ospf6 neighbor` est vide et la fin de `/var/log/frr/frr.log` dit pourquoi
+  (`Duplicate Router-ID`). Une fois cette panne réparée, le voisin apparaît mais n'arrive pas à `Full` :
+  le journal nomme alors la suivante (`MTU mismatch`).
+- Un router-id changé attend `clear ipv6 ospf6 process` : FRR le rappelle quand vous le tapez.
+- BGP : `show bgp ipv6 unicast summary` ne trouve aucun voisin alors que `show running-config` en a un ;
+  `show bgp neighbors` donne la raison à la fin (`No AFI/SAFI activated for peer`).
+- Une session établie ne suffit pas : dans `show bgp ipv6 unicast`, votre préfixe doit avoir `*>` devant
+  lui.
+""": """
+**Hint 2.**
+
+- Separate the two protocols: OSPFv3 between `fix_r1` and `fix_r2`, BGP between `fix_r1`
+  and `fix_isp`. Each can be repaired without the other.
+- OSPFv3: `show ipv6 ospf6 neighbor` is empty and the end of `/var/log/frr/frr.log` says why
+  (`Duplicate Router-ID`). Once this fault is repaired, the neighbour appears but does not get to
+  `Full`: the log then names the next one (`MTU mismatch`).
+- A changed router-id waits for `clear ipv6 ospf6 process`: FRR reminds you of it when you type it.
+- BGP: `show bgp ipv6 unicast summary` finds no neighbour although `show running-config` has one;
+  `show bgp neighbors` gives the reason at the end (`No AFI/SAFI activated for peer`).
+- An established session is not enough: in `show bgp ipv6 unicast`, your prefix must have `*>` in front
+  of it.
+""",
+    """
+**Indice 3.** Le MTU de `fix_l12`, dans le shell de `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+Le router-id, toujours sur `fix_r2`, dans `vtysh`, après `configure terminal` :
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+```
+
+puis `end`, `write`, et :
+
+```
+clear ipv6 ospf6 process
+```
+
+La route du préfixe et l'activation du voisin, sur `fix_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 route {fix48} blackhole
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Une minute après, le voisinage est `Full` et `ping fix_srv` répond sur `fix_h`.
+""": """
+**Hint 3.** The MTU of `fix_l12`, in the shell of `fix_r2`:
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+The router-id, still on `fix_r2`, in `vtysh`, after `configure terminal`:
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+```
+
+then `end`, `write`, and:
+
+```
+clear ipv6 ospf6 process
+```
+
+The route of the prefix and the activation of the neighbour, on `fix_r1`, in `vtysh`, after
+`configure terminal`:
+
+```
+ipv6 route {fix48} blackhole
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+then `end` and `write`. One minute later, the adjacency is `Full` and `ping fix_srv` answers on `fix_h`.
+""",
+    """
 **Solution.** Sur `fix_r2` : `ip link set dev eth0 mtu 1500` (le MTU était {mtu} : voisinage
 bloqué en `ExStart`, `MTU mismatch` dans le journal ; `ipv6 ospf6 mtu-ignore` des deux côtés
 marche aussi), puis :
@@ -3523,6 +5311,108 @@ the routes of `fix_isp`), `fix_network` (2: `fix_isp` receives `{fix48}`), `fix_
   @@{not_activated:>Idle>>>idle|Active>>>active|Established, no prefix exchanged>>>established|OpenConfirm>>>openconfirm}@@
 """,
     """
+**Indice 1.**
+
+- le voisinage : la colonne `State` de `show ipv6 ospf6 neighbor` sur `fix_r1`, tant que
+  les MTU diffèrent ;
+- la session : la ligne `BGP state` de `show bgp neighbors` sur `fix_r1`, tant que le voisin n'est pas
+  activé ;
+- déjà réparé ? Les deux symptômes sont dans le tableau de la section @@ref:diagnostic@@.
+""": """
+**Hint 1.**
+
+- the adjacency: the column `State` of `show ipv6 ospf6 neighbor` on `fix_r1`, as long as
+  the MTUs differ;
+- the session: the line `BGP state` of `show bgp neighbors` on `fix_r1`, as long as the neighbour is not
+  activated;
+- already repaired? Both symptoms are in the table of section @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- Le voisin n'est dans la liste qu'une fois les deux router-id différents : réparez cette
+  panne d'abord, et lisez l'état avant de toucher au MTU.
+- L'état à lire est celui où le voisinage **reste** : `Twoway` ne dure qu'une quarantaine de secondes,
+  le temps de l'élection du DR.
+- `show bgp ipv6 unicast summary` ne montre pas un voisin qui n'est activé dans aucune famille : il faut
+  `show bgp neighbors`.
+""": """
+**Hint 2.**
+
+- The neighbour is in the list only once the two router-ids differ: repair this fault
+  first, and read the state before you touch the MTU.
+- The state to read is the one in which the adjacency **stays**: `Twoway` lasts only about forty
+  seconds, the time of the DR election.
+- `show bgp ipv6 unicast summary` does not show a neighbour that is activated in no family: you need
+  `show bgp neighbors`.
+""",
+    """
+**Indice 3.** Si tout est réparé, remettez une panne à la fois. Le MTU, dans le shell de `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1300
+vtysh -c "clear ipv6 ospf6 process"
+```
+
+Une minute après, lisez la colonne `State` sur `fix_r1` avec `show ipv6 ospf6 neighbor` (le mot avant
+`/`), puis réparez sur `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+Le voisin BGP, sur `fix_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  no neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+puis `end`, et lisez la ligne `BGP state` de :
+
+```
+show bgp neighbors {isp}
+```
+
+Retapez ensuite le même bloc avec `neighbor {isp} activate`, sans `no`.
+""": """
+**Hint 3.** If everything is repaired, put back one fault at a time. The MTU, in the shell of
+`fix_r2`:
+
+```
+ip link set dev eth0 mtu 1300
+vtysh -c "clear ipv6 ospf6 process"
+```
+
+One minute later, read the column `State` on `fix_r1` with `show ipv6 ospf6 neighbor` (the word before
+`/`), then repair on `fix_r2`:
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+The BGP neighbour, on `fix_r1`, in `vtysh`, after `configure terminal`:
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  no neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+then `end`, and read the line `BGP state` of:
+
+```
+show bgp neighbors {isp}
+```
+
+Then type the same block again with `neighbor {isp} activate`, without `no`.
+""",
+    """
 **Solution.** **ExStart / Exchange** ; **Idle**.
 
 Évaluation, pour l'enseignant seulement : `fix_q_mtu_state`, `fix_q_not_activated` (1 chacun).
@@ -3558,6 +5448,86 @@ unicast, and advertise the loopback address of `un_r1`. Check with
 `ping -I {lo1} {lo2}` from `un_r1`.
 """,
     """
+**Indice 1.** Le bloc à compléter est dans la section @@ref:unnumbered@@ : il lui manque le `network`
+et la politique, qui s'écrivent comme pour un voisin désigné par son adresse (sections @@ref:mpbgp@@ et
+@@ref:ebgp@@).
+""": """
+**Hint 1.** The block to complete is in section @@ref:unnumbered@@: it lacks the `network` and the
+policy, which are written as for a neighbour designated by its address (sections @@ref:mpbgp@@ and
+@@ref:ebgp@@).
+""",
+    """
+**Indice 2.**
+
+- `% Create the peer-group or interface first` : il manque le mot `interface` dans la
+  ligne `neighbor eth0`.
+- Partout ailleurs, `eth0` prend la place de l'adresse du voisin : `activate` et les deux `route-map`.
+- L'adresse de bouclage s'annonce en `/128`, exactement comme elle est sur `lo` : elle est déjà dans la
+  table de routage, aucune route vers le trou noir n'est nécessaire.
+- Ne donnez aucune adresse globale à `eth0`. Quand la session est établie,
+  `show bgp ipv6 unicast summary` montre le voisin `eth0` et un préfixe reçu.
+""": """
+**Hint 2.**
+
+- `% Create the peer-group or interface first`: the word `interface` is missing in the
+  `neighbor eth0` line.
+- Everywhere else, `eth0` takes the place of the address of the neighbour: `activate` and the two
+  `route-map` lines.
+- The loopback address is advertised as a `/128`, exactly as it is on `lo`: it is already in the routing
+  table, no blackhole route is needed.
+- Give no global address to `eth0`. When the session is established, `show bgp ipv6 unicast summary`
+  shows the neighbour `eth0` and one prefix received.
+""",
+    """
+**Indice 3.** Sur `un_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+route-map ALL permit 10
+exit
+router bgp {asn}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor eth0 interface remote-as external
+ address-family ipv6 unicast
+  network {lo1}/128
+  neighbor eth0 activate
+  neighbor eth0 route-map ALL in
+  neighbor eth0 route-map ALL out
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Quelques secondes après, dans le shell :
+
+```
+ping -c 3 -I {lo1} {lo2}
+```
+""": """
+**Hint 3.** On `un_r1`, in `vtysh`, after `configure terminal`:
+
+```
+route-map ALL permit 10
+exit
+router bgp {asn}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor eth0 interface remote-as external
+ address-family ipv6 unicast
+  network {lo1}/128
+  neighbor eth0 activate
+  neighbor eth0 route-map ALL in
+  neighbor eth0 route-map ALL out
+ exit-address-family
+exit
+```
+
+then `end` and `write`. A few seconds later, in the shell:
+
+```
+ping -c 3 -I {lo1} {lo2}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3591,6 +5561,65 @@ trailer of RFC 7166: key identifier **{key_id}**, algorithm **HMAC-SHA-256**, ke
 Configure OSPFv3 on `au_r1` (router-id `{rid}`, area 0 on `eth0`) to form a `Full` adjacency with
 `au_r2`. What does `show ipv6 ospf6 neighbor` show before the authentication is in place?
 Section @@ref:ospfv3-auth@@.
+""",
+    """
+**Indice 1.** La ligne `ipv6 ospf6 authentication` est dans la section @@ref:ospfv3-auth@@ ; elle
+s'ajoute au bloc de l'interface, à côté de la zone (section @@ref:frr-ospf6@@).
+""": """
+**Hint 1.** The line `ipv6 ospf6 authentication` is in section @@ref:ospfv3-auth@@; it is added to
+the block of the interface, next to the area (section @@ref:frr-ospf6@@).
+""",
+    """
+**Indice 2.**
+
+- Le nom de l'algorithme s'écrit `hmac-sha-256` : avec `sha256`, `vtysh` répond
+  `% Unknown command` et la ligne n'est pas prise.
+- `show ipv6 ospf6 interface eth0` dit où vous en êtes : `Authentication Trailer is disabled`, ou
+  `Authentication trailer is enabled with manual key`.
+- Si la clé est fausse, rien n'est écrit dans le journal, et le voisin n'apparaît pas : c'est le nombre
+  après `Packet drop Rx`, dans la même commande, qui augmente.
+- `tcpdump -vni eth0 ip6 proto 89` montre lesquels des *Hello* ont le trailer (`Authentication Trailer`
+  parmi leurs options).
+""": """
+**Hint 2.**
+
+- The name of the algorithm is written `hmac-sha-256`: with `sha256`, `vtysh` answers
+  `% Unknown command` and the line is not taken.
+- `show ipv6 ospf6 interface eth0` says where you are: `Authentication Trailer is disabled`, or
+  `Authentication trailer is enabled with manual key`.
+- If the key is wrong, nothing is written in the log, and the neighbour does not appear: it is the
+  number after `Packet drop Rx`, in the same command, that increases.
+- `tcpdump -vni eth0 ip6 proto 89` shows which of the *Hello* packets have the trailer
+  (`Authentication Trailer` among their options).
+""",
+    """
+**Indice 3.** Sur `au_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+router ospf6
+ ospf6 router-id {rid}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 authentication key-id {key_id} hash-algo {algo} key {key}
+exit
+```
+
+puis `end` et `write`. Une minute après, `show ipv6 ospf6 neighbor` montre `au_r2` en `Full`.
+""": """
+**Hint 3.** On `au_r1`, in `vtysh`, after `configure terminal`:
+
+```
+router ospf6
+ ospf6 router-id {rid}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 authentication key-id {key_id} hash-algo {algo} key {key}
+exit
+```
+
+then `end` and `write`. One minute later, `show ipv6 ospf6 neighbor` shows `au_r2` as `Full`.
 """,
     """
 **Solution.**
@@ -4534,6 +6563,182 @@ Die drei Router `o1_r1`, `o1_r2` und `o1_r3` bilden ein Dreieck (Links `o1_l12`,
    (`tcpdump -ni eth1 ip6 proto 89` auf `o1_r1`).
 """,
     """
+**Indice 1.** La syntaxe est dans la section @@ref:frr-ospf6@@ (une interface entre dans OSPFv3 dans
+son propre bloc) ; les états d'un voisinage, le coût et l'interface passive sont dans la section
+@@ref:ospfv3@@. Le plan d'adressage de « Organisation du TP » dit quelle interface mène à quel réseau.
+""": """
+**Hinweis 1.** Die Syntax steht im Abschnitt @@ref:frr-ospf6@@ (ein Interface kommt in seinem eigenen
+Block in OSPFv3); die Zustände einer Nachbarschaft, die Kosten und das passive Interface stehen im
+Abschnitt @@ref:ospfv3@@. Der Adressplan unter „Aufbau des Labors“ sagt, welches Interface zu welchem
+Netz führt.
+""",
+    """
+**Indice 2.**
+
+- `show ipv6 ospf6` doit d'abord montrer votre router-id. `% OSPFv3 instance not found` :
+  il manque `router ospf6`. `Router-ID 0.0.0.0` : les voisinages atteignent quand même `Full`, mais les
+  routes manquent ; un router-id donné après coup attend `clear ipv6 ospf6 process`.
+- Pendant une quarantaine de secondes, `show ipv6 ospf6 neighbor` montre `Twoway` et `Waiting` :
+  attendez, sans rien changer.
+- Une interface passive a besoin aussi de `ipv6 ospf6 area 0` : sans cette ligne, son réseau n'est pas
+  annoncé.
+- Un coût mis à un seul bout du lien ne se voit pas avec `ping`, qui marche toujours : faites
+  `traceroute -n` dans les deux sens, l'aller et le retour doivent passer par les mêmes routeurs.
+""": """
+**Hinweis 2.**
+
+- `show ipv6 ospf6` muss zuerst Ihre Router-ID zeigen. `% OSPFv3 instance not found`: Es
+  fehlt `router ospf6`. `Router-ID 0.0.0.0`: Die Nachbarschaften erreichen trotzdem `Full`, aber die
+  Routen fehlen; eine nachträglich angegebene Router-ID wartet auf `clear ipv6 ospf6 process`.
+- Etwa vierzig Sekunden lang zeigt `show ipv6 ospf6 neighbor` die Zustände `Twoway` und `Waiting`:
+  Warten Sie, ohne etwas zu ändern.
+- Auch ein passives Interface braucht `ipv6 ospf6 area 0`: Ohne diese Zeile wird sein Netz nicht
+  angekündigt.
+- Kosten, die nur an einem Ende des Links gesetzt sind, bemerkt man mit `ping` nicht, das weiterhin
+  funktioniert: Führen Sie `traceroute -n` in beiden Richtungen aus, Hin- und Rückweg müssen über
+  dieselben Router gehen.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `o1_r1` :
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+sur `o1_r2` :
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+et sur `o1_r3` :
+
+```
+router ospf6
+ ospf6 router-id {rid3}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+puis `end` et `write` sur chacun. Une fois les voisinages `Full` et le `ping` vérifié, le coût
+d'`o1_l13`, de la même façon, sur `o1_r1` :
+
+```
+interface eth2
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+et sur `o1_r3` :
+
+```
+interface eth1
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+Vérifiez les deux sens, avec `traceroute -n o1_h3` sur `o1_h1` et `traceroute -n o1_h1` sur `o1_h3`.
+""": """
+**Hinweis 3.** In `vtysh`, nach `configure terminal`, auf `o1_r1`:
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+auf `o1_r2`:
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+und auf `o1_r3`:
+
+```
+router ospf6
+ ospf6 router-id {rid3}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 passive
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+interface eth2
+ ipv6 ospf6 area 0
+exit
+```
+
+dann auf jedem Router `end` und `write`. Sobald die Nachbarschaften `Full` sind und das `ping` geprüft
+ist, folgen die Kosten von `o1_l13`, auf dieselbe Weise, auf `o1_r1`:
+
+```
+interface eth2
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+und auf `o1_r3`:
+
+```
+interface eth1
+ ipv6 ospf6 cost {cost}
+exit
+```
+
+Prüfen Sie beide Richtungen, mit `traceroute -n o1_h3` auf `o1_h1` und `traceroute -n o1_h1` auf
+`o1_h3`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4574,6 +6779,79 @@ beiden Richtungen), `o1_ping` (2).
 - Zieladresse der *Hello*-Pakete von OSPFv3: @@{hello_group:[0-9a-fA-F:]+}@@
 - LSA-Typ, der das Präfix von `o1_lan3` innerhalb der Area trägt:
   @@{lsa:>Router-LSA>>>router|Network-LSA>>>network|Link-LSA>>>link|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|AS-External-LSA>>>as-external}@@
+""",
+    """
+**Indice 1.**
+
+- le prochain saut : `show ipv6 ospf6 route` ou `ip -6 route` sur `o1_r1`, à la ligne
+  d'`o1_lan3` ;
+- l'adresse des *Hello* : la destination affichée par `tcpdump`, ou la section @@ref:ipv6-routing@@ ;
+- le type de LSA : la base de données (`show ipv6 ospf6 database`) et le tableau des LSA de la section
+  @@ref:ospfv3@@.
+""": """
+**Hinweis 1.**
+
+- der Next Hop: `show ipv6 ospf6 route` oder `ip -6 route` auf `o1_r1`, in der Zeile von
+  `o1_lan3`;
+- die Adresse der *Hello*-Pakete: das von `tcpdump` angezeigte Ziel oder der Abschnitt
+  @@ref:ipv6-routing@@;
+- der LSA-Typ: die Datenbank (`show ipv6 ospf6 database`) und die Tabelle der LSAs im Abschnitt
+  @@ref:ospfv3@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez le prochain saut une fois le coût en place **aux deux bouts** d'`o1_l13` : la
+  ligne d'`o1_lan3` doit avoir changé d'interface. Recopiez l'adresse seule, sans le nom de l'interface.
+- Dans une ligne de `tcpdump`, l'adresse avant `>` est la source, l'adresse après `>` la destination. Un
+  *Hello* part toutes les 10 s.
+- Dans `show ipv6 ospf6 database`, la colonne `Payload` montre ce que chaque LSA porte, la colonne
+  `Type` son type en abrégé : les abréviations sont expliquées dans la section @@ref:frr-ospf6@@.
+""": """
+**Hinweis 2.**
+
+- Lesen Sie den Next Hop ab, sobald die Kosten **an beiden Enden** von `o1_l13` gesetzt
+  sind: In der Zeile von `o1_lan3` muss sich das Interface geändert haben. Übernehmen Sie nur die
+  Adresse, ohne den Namen des Interfaces.
+- In einer Zeile von `tcpdump` ist die Adresse vor `>` die Quelle, die Adresse nach `>` das Ziel. Alle
+  10 s wird ein *Hello* gesendet.
+- In `show ipv6 ospf6 database` zeigt die Spalte `Payload`, was jede LSA trägt, und die Spalte `Type`
+  ihren Typ in Kurzform: Die Abkürzungen sind im Abschnitt @@ref:frr-ospf6@@ erklärt.
+""",
+    """
+**Indice 3.** Sur `o1_r1`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+- dans les routes, la ligne `{lan3}` : le prochain saut est entre le préfixe et l'interface ;
+- dans la base de données, la ligne dont le `Payload` est `{lan3}` : cherchez l'abréviation de sa
+  colonne `Type` dans le tableau de la section @@ref:frr-ospf6@@, puis le nom complet dans la liste.
+
+Dans le shell d'`o1_r1`, l'adresse après `>` :
+
+```
+tcpdump -c 2 -ni eth1 ip6 proto 89
+```
+""": """
+**Hinweis 3.** Auf `o1_r1`, in `vtysh`:
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+- bei den Routen die Zeile `{lan3}`: Der Next Hop steht zwischen dem Präfix und dem Interface;
+- in der Datenbank die Zeile, deren `Payload` `{lan3}` ist: Suchen Sie die Abkürzung ihrer Spalte `Type`
+  in der Tabelle des Abschnitts @@ref:frr-ospf6@@, dann den vollen Namen in der Liste.
+
+In der Shell von `o1_r1` die Adresse nach `>`:
+
+```
+tcpdump -c 2 -ni eth1 ip6 proto 89
+```
 """,
     """
 **Solution.** Le prochain saut est la link-local d'`o1_r2` sur `o1_l12` : **`{nexthop}`**. Les
@@ -4635,6 +6913,165 @@ ein externes Netz dar: Es darf **nicht** in OSPF sein (Abschnitte @@ref:ospfv3-a
    vorher und nachher. `o2_h1` muss `o2_srv` weiterhin erreichen.
 """,
     """
+**Indice 1.** L'ABR, le résumé et la zone terminale sont dans la section @@ref:ospfv3-areas@@ ;
+l'annonce d'un réseau hors d'OSPF et les lettres `IA`, `IE`, `E2` de `show ipv6 ospf6 route`, dans la
+section @@ref:ospfv3-external@@ ; la place de chaque ligne, dans l'exemple de la section
+@@ref:frr-ospf6@@.
+""": """
+**Hinweis 1.** Der ABR, die Zusammenfassung und die Stub-Area stehen im Abschnitt @@ref:ospfv3-areas@@;
+die Ankündigung eines Netzes außerhalb von OSPF und die Buchstaben `IA`, `IE`, `E2` von
+`show ipv6 ospf6 route` im Abschnitt @@ref:ospfv3-external@@; wo jede Zeile hingehört, zeigt das
+Beispiel im Abschnitt @@ref:frr-ospf6@@.
+""",
+    """
+**Indice 2.**
+
+- `o2_ext` doit apparaître en `E2` dans `show ipv6 ospf6 route` d'`o2_abr`. S'il y est en
+  `IA`, l'interface `eth0` d'`o2_r0` est dans OSPFv3 : retirez-la.
+- Avant le résumé, `o2_r0` a trois lignes `IE` pour la zone 1 ; après, une seule. S'il en reste
+  plusieurs, le préfixe est trop étroit. Coupez-le entre deux chiffres hexadécimaux, comme dans
+  l'exemple de la section @@ref:ospfv3-areas@@.
+- Dès que `stub` est mis d'un seul côté d'`o2_l1`, `show ipv6 ospf6 neighbor` d'`o2_r1` est vide : le
+  voisinage revient quand les deux routeurs l'ont.
+- Le résumé ne se met que sur l'ABR ; `stub`, sur tous les routeurs de la zone.
+""": """
+**Hinweis 2.**
+
+- `o2_ext` muss in `show ipv6 ospf6 route` von `o2_abr` als `E2` erscheinen. Steht es
+  dort als `IA`, ist das Interface `eth0` von `o2_r0` in OSPFv3: Nehmen Sie es heraus.
+- Vor der Zusammenfassung hat `o2_r0` drei `IE`-Zeilen für die Area 1, danach nur noch eine. Bleiben
+  mehrere, ist das Präfix zu eng. Schneiden Sie es zwischen zwei Hexadezimalziffern ab, wie im Beispiel
+  des Abschnitts @@ref:ospfv3-areas@@.
+- Sobald `stub` nur auf einer Seite von `o2_l1` gesetzt ist, ist `show ipv6 ospf6 neighbor` von `o2_r1`
+  leer: Die Nachbarschaft kommt zurück, wenn beide Router es haben.
+- Die Zusammenfassung gehört nur auf den ABR, `stub` auf alle Router der Area.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `o2_r0` :
+
+```
+router ospf6
+ ospf6 router-id {rid0}
+ redistribute connected
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+sur `o2_abr` :
+
+```
+router ospf6
+ ospf6 router-id {rid_abr}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 1
+exit
+```
+
+et sur `o2_r1` :
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 1
+exit
+interface eth1
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+interface eth2
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+```
+
+puis `end` et `write` sur chacun.
+
+Le résumé se tape sur `o2_abr`, dans `router ospf6` : `area 1 range` suivi du préfixe, à calculer ainsi.
+Écrivez sur quatre chiffres hexadécimaux le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
+gardez les chiffres communs aux trois et remplacez les suivants par des zéros ; la longueur vaut 48 (les
+trois premiers groupes) plus 4 par chiffre gardé.
+
+Enfin la zone terminale, sur `o2_abr` **et** sur `o2_r1` :
+
+```
+router ospf6
+ area 1 stub
+exit
+```
+
+Une minute après, `show ipv6 ospf6 route` sur `o2_r0` et `o2_r1`, puis `ping o2_srv` sur `o2_h1`.
+""": """
+**Hinweis 3.** In `vtysh`, nach `configure terminal`, auf `o2_r0`:
+
+```
+router ospf6
+ ospf6 router-id {rid0}
+ redistribute connected
+exit
+interface eth1
+ ipv6 ospf6 area 0
+exit
+```
+
+auf `o2_abr`:
+
+```
+router ospf6
+ ospf6 router-id {rid_abr}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+exit
+interface eth1
+ ipv6 ospf6 area 1
+exit
+```
+
+und auf `o2_r1`:
+
+```
+router ospf6
+ ospf6 router-id {rid1}
+exit
+interface eth0
+ ipv6 ospf6 area 1
+exit
+interface eth1
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+interface eth2
+ ipv6 ospf6 area 1
+ ipv6 ospf6 passive
+exit
+```
+
+dann auf jedem Router `end` und `write`.
+
+Die Zusammenfassung geben Sie auf `o2_abr` in `router ospf6` ein: `area 1 range`, gefolgt vom Präfix,
+das sich so berechnet: Schreiben Sie die vierte Gruppe von `o2_l1`, `o2_lan1a` und `o2_lan1b` mit vier
+Hexadezimalziffern; behalten Sie die allen drei gemeinsamen Ziffern und ersetzen Sie die folgenden durch
+Nullen; die Länge ist 48 (die ersten drei Gruppen) plus 4 für jede behaltene Ziffer.
+
+Zuletzt die Stub-Area, auf `o2_abr` **und** auf `o2_r1`:
+
+```
+router ospf6
+ area 1 stub
+exit
+```
+
+Eine Minute später `show ipv6 ospf6 route` auf `o2_r0` und `o2_r1`, dann `ping o2_srv` auf `o2_h1`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4674,6 +7111,83 @@ externe Route mehr auf `o2_r1`), `o2_ping` (2).
   @@{summary_lsa:>Router-LSA>>>router|Intra-Area-Prefix-LSA>>>intra-area-prefix|Inter-Area-Prefix-LSA>>>inter-area-prefix|Inter-Area-Router-LSA>>>inter-area-router|AS-External-LSA>>>as-external}@@
 - was eine Stub-Area anstelle der externen Routen erhält:
   @@{stub_gets:>eine Default-Route>>>default|nichts>>>nothing|die externen Routen, zusammengefasst>>>summarized|nur die Routen der Area 0>>>backbone}@@
+""",
+    """
+**Indice 1.**
+
+- le préfixe : celui que vous avez donné à `area 1 range`, que `show ipv6 ospf6 route`
+  montre sur `o2_r0` ;
+- la LSA du résumé : `show ipv6 ospf6 database` sur `o2_r0`, et le tableau des LSA de la section
+  @@ref:ospfv3@@ ;
+- ce que reçoit la zone terminale : la section @@ref:ospfv3-areas@@, et la table d'`o2_r1`.
+""": """
+**Hinweis 1.**
+
+- das Präfix: das, was Sie bei `area 1 range` angegeben haben und `show ipv6 ospf6 route`
+  auf `o2_r0` zeigt;
+- die LSA der Zusammenfassung: `show ipv6 ospf6 database` auf `o2_r0` und die Tabelle der LSAs im
+  Abschnitt @@ref:ospfv3@@;
+- was die Stub-Area erhält: der Abschnitt @@ref:ospfv3-areas@@ und die Tabelle von `o2_r1`.
+""",
+    """
+**Indice 2.**
+
+- Le préfixe se répond avec sa longueur (`préfixe/longueur`), écrit comme dans la table
+  d'`o2_r0`.
+- Dans la base de données d'`o2_r0`, la LSA du résumé est émise par l'ABR : son `AdvRouter` est
+  `{rid_abr}` et son `Payload` est votre préfixe. Les abréviations de la colonne `Type` sont expliquées
+  dans la section @@ref:frr-ospf6@@.
+- Pour la zone terminale, comparez la table d'`o2_r1` sans et avec `stub` : cherchez la ligne qui
+  disparaît et celle qui arrive.
+""": """
+**Hinweis 2.**
+
+- Das Präfix gibt man mit seiner Länge an (`Präfix/Länge`), geschrieben wie in der
+  Tabelle von `o2_r0`.
+- In der Datenbank von `o2_r0` stammt die LSA der Zusammenfassung vom ABR: Ihr `AdvRouter` ist
+  `{rid_abr}` und ihr `Payload` ist Ihr Präfix. Die Abkürzungen der Spalte `Type` sind im Abschnitt
+  @@ref:frr-ospf6@@ erklärt.
+- Vergleichen Sie für die Stub-Area die Tabelle von `o2_r1` ohne und mit `stub`: Suchen Sie die Zeile,
+  die verschwindet, und die, die hinzukommt.
+""",
+    """
+**Indice 3.** Sur `o2_r0`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+La ligne `IE` des routes donne le préfixe. Dans la base de données, prenez la ligne qui a ce préfixe
+dans sa colonne `Payload`, puis cherchez l'abréviation de sa colonne `Type` dans le tableau de la
+section @@ref:frr-ospf6@@.
+
+Sur `o2_r1`, dans `vtysh` :
+
+```
+show ipv6 ospf6 route
+```
+
+La réponse est la ligne dont le préfixe n'est celui d'aucun réseau du plan d'adressage.
+""": """
+**Hinweis 3.** Auf `o2_r0`, in `vtysh`:
+
+```
+show ipv6 ospf6 route
+show ipv6 ospf6 database
+```
+
+Die `IE`-Zeile der Routen nennt das Präfix. Nehmen Sie in der Datenbank die Zeile, die dieses Präfix in
+ihrer Spalte `Payload` hat, und suchen Sie die Abkürzung ihrer Spalte `Type` in der Tabelle des
+Abschnitts @@ref:frr-ospf6@@.
+
+Auf `o2_r1`, in `vtysh`:
+
+```
+show ipv6 ospf6 route
+```
+
+Die Antwort ist die Zeile, deren Präfix zu keinem Netz des Adressplans gehört.
 """,
     """
 **Solution.** **`{area1}`** ; une **Inter-Area-Prefix-LSA** émise par `o2_abr` ; une **route par
@@ -4727,6 +7241,83 @@ sich der Server `eb_srv` (`{srv}`). Abschnitte @@ref:mpbgp@@ und @@ref:ebgp@@.
    installiert?
 """,
     """
+**Indice 1.** Le bloc `router bgp` d'un voisin IPv6 est à la fin de la section @@ref:mpbgp@@ ; la
+politique « tout accepter » et la condition pour qu'un préfixe soit annoncé, dans la section
+@@ref:ebgp@@ ; les commandes de contrôle, dans la section @@ref:frr-bgp@@.
+""": """
+**Hinweis 1.** Der `router bgp`-Block eines IPv6-Nachbarn steht am Ende des Abschnitts @@ref:mpbgp@@;
+die Policy „alles akzeptieren“ und die Bedingung, unter der ein Präfix angekündigt wird, im Abschnitt
+@@ref:ebgp@@; die Befehle zum Prüfen im Abschnitt @@ref:frr-bgp@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp ipv6 unicast summary` répond `% No BGP neighbors found` alors que vous avez
+  déclaré le voisin : il n'est pas activé dans la famille IPv6 unicast.
+- `(Policy)` à la place des nombres de préfixes : la session est établie, mais il manque une route-map,
+  en entrée ou en sortie.
+- `show bgp ipv6 unicast` montre `{mine}` sans `*>` devant : le préfixe n'est pas dans la table de
+  routage, où `eb_r1` n'a qu'un /64 ; `show bgp ipv6 unicast {mine}` le dit aussi (`import-check`).
+- `ping eb_srv` répond `Destination unreachable: No route`, envoyé par `eb_r1` : il n'a pas encore reçu
+  la route de son fournisseur.
+""": """
+**Hinweis 2.**
+
+- `show bgp ipv6 unicast summary` antwortet `% No BGP neighbors found`, obwohl Sie den
+  Nachbarn deklariert haben: Er ist in der Familie IPv6 unicast nicht aktiviert.
+- `(Policy)` anstelle der Präfixzahlen: Die Sitzung steht, aber es fehlt eine Route-Map, eingehend oder
+  ausgehend.
+- `show bgp ipv6 unicast` zeigt `{mine}` ohne `*>` davor: Das Präfix ist nicht in der Routingtabelle, in
+  der `eb_r1` nur ein /64 hat; `show bgp ipv6 unicast {mine}` sagt es ebenfalls (`import-check`).
+- `ping eb_srv` antwortet `Destination unreachable: No route`, gesendet von `eb_r1`: Er hat die Route
+  seines Providers noch nicht empfangen.
+""",
+    """
+**Indice 3.** Sur `eb_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 route {mine} blackhole
+route-map ALL permit 10
+exit
+router bgp {as_eb}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor {isp} remote-as {as_isp}
+ address-family ipv6 unicast
+  network {mine}
+  neighbor {isp} activate
+  neighbor {isp} route-map ALL in
+  neighbor {isp} route-map ALL out
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Quelques secondes après, `show bgp ipv6 unicast summary` compte un préfixe reçu,
+et `ping eb_srv` répond sur `eb_h`.
+""": """
+**Hinweis 3.** Auf `eb_r1`, in `vtysh`, nach `configure terminal`:
+
+```
+ipv6 route {mine} blackhole
+route-map ALL permit 10
+exit
+router bgp {as_eb}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor {isp} remote-as {as_isp}
+ address-family ipv6 unicast
+  network {mine}
+  neighbor {isp} activate
+  neighbor {isp} route-map ALL in
+  neighbor {isp} route-map ALL out
+ exit-address-family
+exit
+```
+
+dann `end` und `write`. Einige Sekunden später zählt `show bgp ipv6 unicast summary` ein empfangenes
+Präfix, und `ping eb_srv` bekommt auf `eb_h` eine Antwort.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4768,6 +7359,66 @@ Link-Local-Adresse), `eb_ping` (3).
   @@{attribute:>NEXT_HOP>>>next_hop|MP_REACH_NLRI>>>mp_reach_nlri|AS_PATH>>>as_path|COMMUNITIES>>>communities|ORIGINATOR_ID>>>originator_id}@@
 - **globaler** Next Hop der von `eb_r1` empfangenen Route von `eb_isp`: @@{nh_global:[0-9a-zA-Z:%./]+}@@
 - **Link-Local**-Next-Hop dieser Route: @@{nh_ll:[0-9a-zA-Z:%./]+}@@
+""",
+    """
+**Indice 1.**
+
+- AFI / SAFI : le tableau des familles de la section @@ref:mpbgp@@ ;
+- l'attribut : la même section, sous ce tableau ;
+- les deux prochains sauts : `show bgp ipv6 unicast` suivi du préfixe d'`eb_isp`, sur `eb_r1`.
+""": """
+**Hinweis 1.**
+
+- AFI / SAFI: die Tabelle der Familien im Abschnitt @@ref:mpbgp@@;
+- das Attribut: derselbe Abschnitt, unter dieser Tabelle;
+- die beiden Next Hops: `show bgp ipv6 unicast`, gefolgt vom Präfix von `eb_isp`, auf `eb_r1`.
+""",
+    """
+**Indice 2.**
+
+- Demandez le détail du préfixe d'`eb_isp`, pas du vôtre : pour un préfixe que `eb_r1`
+  annonce lui-même, le prochain saut est `::`.
+- Le détail montre deux adresses pour un seul chemin, l'une sous l'autre. Les premiers chiffres disent
+  laquelle est link-local : section @@ref:ipv6-routing@@.
+- `show bgp ipv6 unicast` sans préfixe et `ip -6 route` n'en montrent qu'une des deux : cela ne suffit
+  pas.
+- Pour l'attribut, cherchez dans la section ce qui voyage à part pour les familles autres qu'IPv4.
+""": """
+**Hinweis 2.**
+
+- Lassen Sie sich die Einzelheiten zum Präfix von `eb_isp` zeigen, nicht zu Ihrem: Bei
+  einem Präfix, das `eb_r1` selbst ankündigt, ist der Next Hop `::`.
+- Die Ausgabe zeigt zwei Adressen für einen einzigen Pfad, untereinander. An den ersten Ziffern erkennt
+  man, welche die Link-Local-Adresse ist: Abschnitt @@ref:ipv6-routing@@.
+- `show bgp ipv6 unicast` ohne Präfix und `ip -6 route` zeigen nur eine der beiden: Das reicht nicht.
+- Suchen Sie für das Attribut in dem Abschnitt, was bei anderen Familien als IPv4 getrennt übertragen
+  wird.
+""",
+    """
+**Indice 3.** Sur `eb_r1`, dans `vtysh` :
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+Sous l'AS_PATH `{as_isp}`, l'adresse avant `from` est le prochain saut global ; l'adresse entre
+parenthèses au début de la ligne suivante est le prochain saut link-local.
+
+Dans la section @@ref:mpbgp@@ : la ligne « IPv6 unicast » du tableau donne les deux nombres, et le
+deuxième point de la liste qui le suit nomme l'attribut des préfixes annoncés (pas celui de leurs
+retraits).
+""": """
+**Hinweis 3.** Auf `eb_r1`, in `vtysh`:
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+Unter dem AS_PATH `{as_isp}` ist die Adresse vor `from` der globale Next Hop; die Adresse in Klammern am
+Anfang der nächsten Zeile ist der Link-Local-Next-Hop.
+
+Im Abschnitt @@ref:mpbgp@@ nennt die Zeile „IPv6 unicast“ der Tabelle die beiden Zahlen, und der zweite
+Punkt der Liste darunter nennt das Attribut der angekündigten Präfixe (nicht das ihrer Rücknahmen).
 """,
     """
 **Solution.** **2/1** ; **MP_REACH_NLRI** (attribut 14) ; **`{nh_global}`** et **`{nh_ll}`**.
@@ -4821,6 +7472,166 @@ kündigt `{ib48}` an. Trotzdem erreicht `ib_h` den Server `ib_srv` (`{srv}`) nic
    `ib_h` aus.
 """,
     """
+**Indice 1.** Les trois règles d'iBGP (maillage, sessions entre adresses de bouclage, prochain saut)
+sont dans la section @@ref:ibgp@@ ; l'activation d'un voisin en IPv6, dans la section @@ref:mpbgp@@.
+`show running-config` sur `ib_r1` montre ce qui est déjà configuré : gardez-le.
+""": """
+**Hinweis 1.** Die drei Regeln von iBGP (Vermaschung, Sitzungen zwischen Loopback-Adressen, Next Hop)
+stehen im Abschnitt @@ref:ibgp@@; die Aktivierung eines Nachbarn in IPv6 im Abschnitt @@ref:mpbgp@@.
+`show running-config` auf `ib_r1` zeigt, was schon konfiguriert ist: Behalten Sie es bei.
+""",
+    """
+**Indice 2.**
+
+- Avant de taper les sessions, `ip -6 route` doit montrer sur chaque routeur les deux
+  autres adresses de bouclage : OSPFv3 met environ 45 s au démarrage du projet, et une session ouverte
+  trop tôt échoue, puis tarde à réessayer.
+- `Active` et `never` dans `show bgp ipv6 unicast summary` : `update-source lo` manque d'un côté, ou
+  l'adresse du voisin n'est pas celle de sa boucle.
+- `inaccessible` dans `show bgp ipv6 unicast {isp48}` : la route est reçue, mais OSPFv3 ne connaît pas
+  son prochain saut.
+- `next-hop-self` se met vers **chacun** des deux voisins iBGP d'`ib_r1` : oublié vers `ib_r2`, `ib_r3`
+  a une bonne route et `ping` répond pourtant `Destination unreachable: No route`, envoyé par `ib_r2`.
+""": """
+**Hinweis 2.**
+
+- Bevor Sie die Sitzungen eingeben, muss `ip -6 route` auf jedem Router die beiden
+  anderen Loopback-Adressen zeigen: OSPFv3 braucht beim Start des Projekts etwa 45 s, und eine zu früh
+  geöffnete Sitzung scheitert und versucht es erst spät erneut.
+- `Active` und `never` in `show bgp ipv6 unicast summary`: Auf einer Seite fehlt `update-source lo`,
+  oder die Adresse des Nachbarn ist nicht die seiner Loopback.
+- `inaccessible` in `show bgp ipv6 unicast {isp48}`: Die Route ist empfangen, aber OSPFv3 kennt ihren
+  Next Hop nicht.
+- `next-hop-self` gehört zu **jedem** der beiden iBGP-Nachbarn von `ib_r1`: Fehlt es bei `ib_r2`, hat
+  `ib_r3` eine gute Route, und trotzdem antwortet `ping` mit `Destination unreachable: No route`,
+  gesendet von `ib_r2`.
+""",
+    """
+**Indice 3.** Quand `ip -6 route` montre sur les trois routeurs les adresses de bouclage des deux
+autres, dans `vtysh`, après `configure terminal`, sur `ib_r1` :
+
+```
+router bgp {asn}
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo2} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+sur `ib_r2` :
+
+```
+router bgp {asn}
+ bgp router-id {rid2}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+et sur `ib_r3` :
+
+```
+router bgp {asn}
+ bgp router-id {rid3}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo2} activate
+ exit-address-family
+exit
+```
+
+puis `end` et `write` sur chacun. Regardez la route reçue sur `ib_r3` (et son prochain saut, demandé à
+la question suivante), puis, de la même façon, sur `ib_r1` :
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {lo2} next-hop-self
+  neighbor {lo3} next-hop-self
+ exit-address-family
+exit
+```
+""": """
+**Hinweis 3.** Sobald `ip -6 route` auf den drei Routern die Loopback-Adressen der beiden anderen zeigt,
+in `vtysh`, nach `configure terminal`, auf `ib_r1`:
+
+```
+router bgp {asn}
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo2} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+auf `ib_r2`:
+
+```
+router bgp {asn}
+ bgp router-id {rid2}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo3} remote-as {asn}
+ neighbor {lo3} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo3} activate
+ exit-address-family
+exit
+```
+
+und auf `ib_r3`:
+
+```
+router bgp {asn}
+ bgp router-id {rid3}
+ no bgp default ipv4-unicast
+ neighbor {lo1} remote-as {asn}
+ neighbor {lo1} update-source lo
+ neighbor {lo2} remote-as {asn}
+ neighbor {lo2} update-source lo
+ address-family ipv6 unicast
+  neighbor {lo1} activate
+  neighbor {lo2} activate
+ exit-address-family
+exit
+```
+
+dann auf jedem Router `end` und `write`. Sehen Sie sich auf `ib_r3` die empfangene Route an (und ihren
+Next Hop, nach dem die nächste Frage fragt), dann auf dieselbe Weise auf `ib_r1`:
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {lo2} next-hop-self
+  neighbor {lo3} next-hop-self
+ exit-address-family
+exit
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4867,6 +7678,63 @@ iBGP-Sitzung zwischen den Loopback-Adressen aufgebaut, in IPv6 aktiv), `ib_next_
 - `ib_r2`, der keinen externen Nachbarn hat, muss BGP sprechen, weil:
   @@{why_r2:>der Verkehr nach außen ihn durchquert und OSPFv3 die externen Routen nicht transportiert>>>transit_router|er das /48 des AS ankündigen muss>>>announce|er der Route Reflector des AS ist>>>reflector|die Sitzung zwischen ib_r1 und ib_r3 über ihn läuft>>>session_path}@@
 - Zahl der iBGP-Sitzungen eines Full Mesh aus 10 Routern: @@{mesh10:[0-9]+}@@
+""",
+    """
+**Indice 1.**
+
+- les deux listes et le nombre de sessions : la section @@ref:ibgp@@ ;
+- le prochain saut sans `next-hop-self` : le détail de la route (`show bgp ipv6 unicast` suivi du
+  préfixe d'`ib_isp`) sur `ib_r3`, avant l'étape 3.
+""": """
+**Hinweis 1.**
+
+- die beiden Listen und die Zahl der Sitzungen: der Abschnitt @@ref:ibgp@@;
+- der Next Hop ohne `next-hop-self`: die Einzelheiten der Route (`show bgp ipv6 unicast`, gefolgt vom
+  Präfix von `ib_isp`) auf `ib_r3`, vor Schritt 3.
+""",
+    """
+**Indice 2.**
+
+- `next-hop-self` est déjà en place ? Pas besoin de le retirer : en iBGP, le prochain
+  saut est transmis tel quel, et celui qu'aurait `ib_r3` se lit donc sur `ib_r1`, dans le détail de la
+  même route. C'est l'adresse globale qui est demandée.
+- Pour les deux listes, cherchez dans la section la règle qui parle des adresses de bouclage, puis la
+  phrase sur ce que l'IGP transporte : un seul des choix dit la même chose.
+- Pour le maillage, une session relie deux routeurs : comptez les paires, chacune une seule fois.
+""": """
+**Hinweis 2.**
+
+- Ist `next-hop-self` schon gesetzt? Sie müssen es nicht entfernen: In iBGP wird der Next
+  Hop unverändert weitergegeben, also liest man den, den `ib_r3` hätte, auf `ib_r1` ab, in den
+  Einzelheiten derselben Route. Gefragt ist die globale Adresse.
+- Suchen Sie für die beiden Listen in dem Abschnitt die Regel zu den Loopback-Adressen, dann den Satz
+  darüber, was das IGP transportiert: Nur eine der Möglichkeiten sagt dasselbe.
+- Beim Full Mesh verbindet eine Sitzung zwei Router: Zählen Sie die Paare, jedes nur einmal.
+""",
+    """
+**Indice 3.** Sur `ib_r1`, dans `vtysh` (ou sur `ib_r3`, avant `next-hop-self`) :
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+L'adresse à recopier est la première de la ligne qui contient `from`.
+
+Dans la section @@ref:ibgp@@ : la formule du maillage complet est dans la première règle, à calculer
+pour n = 10 ; la raison des adresses de bouclage est la première phrase de la deuxième règle ; celle
+d'`ib_r2` est la phrase en gras à la fin de la section.
+""": """
+**Hinweis 3.** Auf `ib_r1`, in `vtysh` (oder auf `ib_r3`, vor `next-hop-self`):
+
+```
+show bgp ipv6 unicast {isp48}
+```
+
+Die gesuchte Adresse ist die erste der Zeile, die `from` enthält.
+
+Im Abschnitt @@ref:ibgp@@: Die Formel des Full Mesh steht in der ersten Regel, zu berechnen für n = 10;
+der Grund für die Loopback-Adressen ist der erste Satz der zweiten Regel; der für `ib_r2` ist der fett
+gedruckte Satz am Ende des Abschnitts.
 """,
     """
 **Solution.** Une adresse de bouclage **ne tombe avec aucune interface** ; **`{nh_before}`** ;
@@ -4937,6 +7805,106 @@ Nach jeder Änderung: `clear bgp ipv6 unicast * soft`, dann `show bgp ipv6 unica
 `show bgp ipv6 unicast neighbors <Adresse eines ISP> advertised-routes`.
 """,
     """
+**Indice 1.** Le choix du meilleur chemin, les leviers dans chaque sens, la syntaxe des listes de
+préfixes et celle des route-maps sont dans la section @@ref:policies@@. `show running-config` sur
+`po_r1` montre les quatre route-maps, déjà attachées aux voisins : il n'y a rien à changer dans
+`router bgp`.
+""": """
+**Hinweis 1.** Die Wahl des besten Pfades, die Stellschrauben in jeder Richtung, die Syntax der
+Präfixlisten und die der Route-Maps stehen im Abschnitt @@ref:policies@@. `show running-config` auf
+`po_r1` zeigt die vier Route-Maps, die den Nachbarn schon zugewiesen sind: In `router bgp` ist nichts zu
+ändern.
+""",
+    """
+**Indice 2.**
+
+- `match ipv6 address MINE`, sans le mot `prefix-list`, est accepté sans message, mais
+  plus aucune route ne correspond : `advertised-routes` devient vide.
+- Une ligne `permit 2000::/3` sans `le` n'accepte que ce préfixe exact : le fournisseur passe à 0
+  préfixe reçu dans `show bgp ipv6 unicast summary`.
+- `2001:db8::/32` est **dans** `2000::/3` : la ligne qui le refuse doit avoir un numéro plus petit, et
+  un `le` qui couvre les préfixes plus longs.
+- Filtrez **les deux** entrées : ISP A vous transmet aussi des préfixes venus d'ISP B, par l'Internet.
+- À la fin, `advertised-routes` vers chaque fournisseur ne montre plus qu'une ligne, et
+  `show bgp ipv6 unicast` garde les deux chemins vers le préfixe de l'Internet.
+""": """
+**Hinweis 2.**
+
+- `match ipv6 address MINE` ohne das Wort `prefix-list` wird ohne Meldung angenommen,
+  aber keine Route passt mehr: `advertised-routes` wird leer.
+- Eine Zeile `permit 2000::/3` ohne `le` akzeptiert nur genau dieses Präfix: Der Provider fällt in
+  `show bgp ipv6 unicast summary` auf 0 empfangene Präfixe.
+- `2001:db8::/32` liegt **in** `2000::/3`: Die Zeile, die es ablehnt, braucht eine kleinere Nummer und
+  ein `le`, das auch die längeren Präfixe abdeckt.
+- Filtern Sie **beide** Eingänge: ISP A gibt Ihnen auch Präfixe weiter, die von ISP B kommen, über das
+  Internet.
+- Am Ende zeigt `advertised-routes` zu jedem Provider nur noch eine Zeile, und `show bgp ipv6 unicast`
+  behält die beiden Pfade zum Präfix des Internets.
+""",
+    """
+**Indice 3.** Sur `po_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 prefix-list BOGONS seq 5 deny {doc} le 128
+ipv6 prefix-list BOGONS seq 10 permit {gua} le {maxlen}
+ipv6 prefix-list MINE seq 5 permit {mine}
+route-map ISPA-IN permit 10
+ match ipv6 address prefix-list BOGONS
+ set local-preference {lp}
+exit
+route-map ISPB-IN permit 10
+ match ipv6 address prefix-list BOGONS
+exit
+route-map ISPA-OUT permit 10
+ match ipv6 address prefix-list MINE
+exit
+route-map ISPB-OUT permit 10
+ match ipv6 address prefix-list MINE
+ set as-path prepend {asn} {asn}
+exit
+```
+
+puis `end`, `write`, et toujours dans `vtysh` :
+
+```
+clear bgp ipv6 unicast * soft
+show bgp ipv6 unicast
+show bgp ipv6 unicast neighbors {ispa} advertised-routes
+show bgp ipv6 unicast neighbors {ispb} advertised-routes
+```
+""": """
+**Hinweis 3.** Auf `po_r1`, in `vtysh`, nach `configure terminal`:
+
+```
+ipv6 prefix-list BOGONS seq 5 deny {doc} le 128
+ipv6 prefix-list BOGONS seq 10 permit {gua} le {maxlen}
+ipv6 prefix-list MINE seq 5 permit {mine}
+route-map ISPA-IN permit 10
+ match ipv6 address prefix-list BOGONS
+ set local-preference {lp}
+exit
+route-map ISPB-IN permit 10
+ match ipv6 address prefix-list BOGONS
+exit
+route-map ISPA-OUT permit 10
+ match ipv6 address prefix-list MINE
+exit
+route-map ISPB-OUT permit 10
+ match ipv6 address prefix-list MINE
+ set as-path prepend {asn} {asn}
+exit
+```
+
+dann `end`, `write`, und weiterhin in `vtysh`:
+
+```
+clear bgp ipv6 unicast * soft
+show bgp ipv6 unicast
+show bgp ipv6 unicast neighbors {ispa} advertised-routes
+show bgp ipv6 unicast neighbors {ispb} advertised-routes
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4987,6 +7955,65 @@ der drei Präfixe in der Tabelle, `{inet48}` weiterhin von beiden Providern empf
   @@{{med:>nein: Der MED wird nur zwischen Pfaden verglichen, die aus demselben Nachbar-AS kommen>>>neighbor_as|ja, er hat dieselbe Wirkung>>>same|ja, aber nur in iBGP>>>ibgp}}@@
 """,
     """
+**Indice 1.** Tout est dans la section @@ref:policies@@ : le premier critère et le MED, dans la liste
+numérotée ; le prepend, dans le paragraphe des leviers ; la longueur des préfixes, dans celui sur ce
+qu'on reçoit. `po_inet` n'a pas de terminal : son AS_PATH se construit à la main, avec les numéros d'AS
+de la question précédente.
+""": """
+**Hinweis 1.** Alles steht im Abschnitt @@ref:policies@@: das erste Kriterium und der MED in der
+nummerierten Liste; das Prepend im Absatz zu den Stellschrauben; die Länge der Präfixe im Absatz
+darüber, was man empfängt. `po_inet` hat kein Terminal: Seinen AS_PATH bildet man von Hand, mit den
+AS-Nummern der vorigen Frage.
+""",
+    """
+**Indice 2.**
+
+- Regardez les AS_PATH de `show bgp ipv6 unicast` sur `po_r1` : le voisin qui vient
+  d'annoncer la route est à gauche, l'AS d'origine à droite, et les chemins par ISP A montrent à quoi
+  ressemble un AS qui s'ajoute plusieurs fois.
+- Le premier critère de la liste numérotée ne figure pas toujours parmi les choix : prenez alors le
+  premier qui y figure.
+- Pour le MED, lisez la condition entre parenthèses dans la liste, et comparez-la aux deux AS par
+  lesquels l'Internet reçoit votre préfixe.
+""": """
+**Hinweis 2.**
+
+- Sehen Sie sich die AS_PATHs von `show bgp ipv6 unicast` auf `po_r1` an: Der Nachbar,
+  der die Route zuletzt angekündigt hat, steht links, das Ursprungs-AS rechts, und die Pfade über ISP A
+  zeigen, wie ein AS aussieht, das sich mehrmals hinzufügt.
+- Das erste Kriterium der nummerierten Liste steht nicht immer zur Auswahl: Nehmen Sie dann das erste,
+  das dort vorkommt.
+- Lesen Sie zum MED die Bedingung in Klammern in der Liste und vergleichen Sie sie mit den beiden AS,
+  über die das Internet Ihr Präfix empfängt.
+""",
+    """
+**Indice 3.** L'AS_PATH reçu par `po_inet` s'écrit de gauche à droite : d'abord le numéro d'AS d'ISP B,
+qui le lui annonce ; puis le vôtre, autant de fois que `po_r1` l'a mis, c'est-à-dire une fois comme dans
+toute annonce eBGP, plus une fois par numéro de la ligne `set as-path prepend`. Pour voir les autres
+AS_PATH, sur `po_r1`, dans `vtysh` :
+
+```
+show bgp ipv6 unicast
+```
+
+Dans la section @@ref:policies@@ : parcourez la liste numérotée depuis le haut et arrêtez-vous au
+premier critère proposé ; lisez la parenthèse du critère MED ; la raison de la limite à /48 est la fin
+du paragraphe qui commence par « Filtrer ce qu'on reçoit ».
+""": """
+**Hinweis 3.** Der von `po_inet` empfangene AS_PATH wird von links nach rechts geschrieben: zuerst die
+AS-Nummer von ISP B, der ihn ankündigt; dann Ihre, so oft, wie `po_r1` sie gesetzt hat, also einmal wie
+in jeder eBGP-Ankündigung und dazu einmal für jede Nummer der Zeile `set as-path prepend`. Um die
+anderen AS_PATHs zu sehen, auf `po_r1`, in `vtysh`:
+
+```
+show bgp ipv6 unicast
+```
+
+Im Abschnitt @@ref:policies@@: Gehen Sie die nummerierte Liste von oben durch und halten Sie beim ersten
+Kriterium an, das zur Auswahl steht; lesen Sie die Klammer beim Kriterium MED; der Grund für die Grenze
+bei /48 steht am Ende des Absatzes, der mit „Filtern, was man empfängt“ beginnt.
+""",
+    """
 **Solution.** La **local-preference** (avant la longueur de l'AS_PATH) ; **`{path_b}`** ; pour
 **limiter la table et les détournements** ; **non**, le MED ne départage que des chemins venant
 d'un même AS voisin.
@@ -5032,6 +8059,111 @@ korrigieren). Finden und beheben Sie sie und behalten Sie dabei die vorgegebenen
 Abschnitt @@ref:diagnostic@@ helfen; ein Fehler kann einen anderen verdecken.
 """,
     """
+**Indice 1.** Le tableau de la section @@ref:diagnostic@@ va du symptôme aux causes. Les commandes qui
+montrent un voisinage OSPFv3 sont dans la section @@ref:frr-ospf6@@, celles d'une session BGP dans la
+section @@ref:frr-bgp@@, et `ip link` dans la section @@ref:tools@@.
+""": """
+**Hinweis 1.** Die Tabelle im Abschnitt @@ref:diagnostic@@ führt vom Symptom zu den Ursachen. Die
+Befehle, die eine OSPFv3-Nachbarschaft zeigen, stehen im Abschnitt @@ref:frr-ospf6@@, die einer
+BGP-Sitzung im Abschnitt @@ref:frr-bgp@@ und `ip link` im Abschnitt @@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- Séparez les deux protocoles : OSPFv3 entre `fix_r1` et `fix_r2`, BGP entre `fix_r1` et
+  `fix_isp`. Ils se dépannent l'un sans l'autre.
+- OSPFv3 : `show ipv6 ospf6 neighbor` est vide et la fin de `/var/log/frr/frr.log` dit pourquoi
+  (`Duplicate Router-ID`). Une fois cette panne réparée, le voisin apparaît mais n'arrive pas à `Full` :
+  le journal nomme alors la suivante (`MTU mismatch`).
+- Un router-id changé attend `clear ipv6 ospf6 process` : FRR le rappelle quand vous le tapez.
+- BGP : `show bgp ipv6 unicast summary` ne trouve aucun voisin alors que `show running-config` en a un ;
+  `show bgp neighbors` donne la raison à la fin (`No AFI/SAFI activated for peer`).
+- Une session établie ne suffit pas : dans `show bgp ipv6 unicast`, votre préfixe doit avoir `*>` devant
+  lui.
+""": """
+**Hinweis 2.**
+
+- Trennen Sie die beiden Protokolle: OSPFv3 zwischen `fix_r1` und `fix_r2`, BGP zwischen
+  `fix_r1` und `fix_isp`. Jedes lässt sich ohne das andere reparieren.
+- OSPFv3: `show ipv6 ospf6 neighbor` ist leer, und das Ende von `/var/log/frr/frr.log` sagt, warum
+  (`Duplicate Router-ID`). Ist dieser Fehler behoben, erscheint der Nachbar, kommt aber nicht bis
+  `Full`: Das Log nennt dann den nächsten (`MTU mismatch`).
+- Eine geänderte Router-ID wartet auf `clear ipv6 ospf6 process`: FRR erinnert Sie bei der Eingabe
+  daran.
+- BGP: `show bgp ipv6 unicast summary` findet keinen Nachbarn, obwohl `show running-config` einen hat;
+  `show bgp neighbors` nennt am Ende den Grund (`No AFI/SAFI activated for peer`).
+- Eine aufgebaute Sitzung genügt nicht: In `show bgp ipv6 unicast` muss vor Ihrem Präfix `*>` stehen.
+""",
+    """
+**Indice 3.** Le MTU de `fix_l12`, dans le shell de `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+Le router-id, toujours sur `fix_r2`, dans `vtysh`, après `configure terminal` :
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+```
+
+puis `end`, `write`, et :
+
+```
+clear ipv6 ospf6 process
+```
+
+La route du préfixe et l'activation du voisin, sur `fix_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ipv6 route {fix48} blackhole
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Une minute après, le voisinage est `Full` et `ping fix_srv` répond sur `fix_h`.
+""": """
+**Hinweis 3.** Die MTU von `fix_l12`, in der Shell von `fix_r2`:
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+Die Router-ID, weiterhin auf `fix_r2`, in `vtysh`, nach `configure terminal`:
+
+```
+router ospf6
+ ospf6 router-id {rid2}
+exit
+```
+
+dann `end`, `write` und:
+
+```
+clear ipv6 ospf6 process
+```
+
+Die Route des Präfixes und die Aktivierung des Nachbarn, auf `fix_r1`, in `vtysh`, nach
+`configure terminal`:
+
+```
+ipv6 route {fix48} blackhole
+router bgp {asn}
+ address-family ipv6 unicast
+  neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+dann `end` und `write`. Eine Minute später ist die Nachbarschaft `Full`, und `ping fix_srv` bekommt auf
+`fix_h` eine Antwort.
+""",
+    """
 **Solution.** Sur `fix_r2` : `ip link set dev eth0 mtu 1500` (le MTU était {mtu} : voisinage
 bloqué en `ExStart`, `MTU mismatch` dans le journal ; `ipv6 ospf6 mtu-ignore` des deux côtés
 marche aussi), puis :
@@ -5073,6 +8205,108 @@ empfängt die Routen von `fix_isp`), `fix_network` (2: `fix_isp` empfängt `{fix
   @@{not_activated:>Idle>>>idle|Active>>>active|Established, ohne ausgetauschte Präfixe>>>established|OpenConfirm>>>openconfirm}@@
 """,
     """
+**Indice 1.**
+
+- le voisinage : la colonne `State` de `show ipv6 ospf6 neighbor` sur `fix_r1`, tant que
+  les MTU diffèrent ;
+- la session : la ligne `BGP state` de `show bgp neighbors` sur `fix_r1`, tant que le voisin n'est pas
+  activé ;
+- déjà réparé ? Les deux symptômes sont dans le tableau de la section @@ref:diagnostic@@.
+""": """
+**Hinweis 1.**
+
+- die Nachbarschaft: die Spalte `State` von `show ipv6 ospf6 neighbor` auf `fix_r1`,
+  solange die MTUs verschieden sind;
+- die Sitzung: die Zeile `BGP state` von `show bgp neighbors` auf `fix_r1`, solange der Nachbar nicht
+  aktiviert ist;
+- schon repariert? Beide Symptome stehen in der Tabelle des Abschnitts @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- Le voisin n'est dans la liste qu'une fois les deux router-id différents : réparez cette
+  panne d'abord, et lisez l'état avant de toucher au MTU.
+- L'état à lire est celui où le voisinage **reste** : `Twoway` ne dure qu'une quarantaine de secondes,
+  le temps de l'élection du DR.
+- `show bgp ipv6 unicast summary` ne montre pas un voisin qui n'est activé dans aucune famille : il faut
+  `show bgp neighbors`.
+""": """
+**Hinweis 2.**
+
+- Der Nachbar steht erst in der Liste, wenn die beiden Router-IDs verschieden sind:
+  Beheben Sie zuerst diesen Fehler und lesen Sie den Zustand ab, bevor Sie die MTU ändern.
+- Gesucht ist der Zustand, in dem die Nachbarschaft **bleibt**: `Twoway` dauert nur etwa vierzig
+  Sekunden, bis der DR gewählt ist.
+- `show bgp ipv6 unicast summary` zeigt keinen Nachbarn, der in keiner Familie aktiviert ist: Dafür
+  braucht man `show bgp neighbors`.
+""",
+    """
+**Indice 3.** Si tout est réparé, remettez une panne à la fois. Le MTU, dans le shell de `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1300
+vtysh -c "clear ipv6 ospf6 process"
+```
+
+Une minute après, lisez la colonne `State` sur `fix_r1` avec `show ipv6 ospf6 neighbor` (le mot avant
+`/`), puis réparez sur `fix_r2` :
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+Le voisin BGP, sur `fix_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  no neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+puis `end`, et lisez la ligne `BGP state` de :
+
+```
+show bgp neighbors {isp}
+```
+
+Retapez ensuite le même bloc avec `neighbor {isp} activate`, sans `no`.
+""": """
+**Hinweis 3.** Wenn alles repariert ist, stellen Sie jeweils einen Fehler wieder her. Die MTU, in der
+Shell von `fix_r2`:
+
+```
+ip link set dev eth0 mtu 1300
+vtysh -c "clear ipv6 ospf6 process"
+```
+
+Lesen Sie eine Minute später auf `fix_r1` die Spalte `State` mit `show ipv6 ospf6 neighbor` ab (das Wort
+vor `/`) und reparieren Sie dann auf `fix_r2`:
+
+```
+ip link set dev eth0 mtu 1500
+```
+
+Der BGP-Nachbar, auf `fix_r1`, in `vtysh`, nach `configure terminal`:
+
+```
+router bgp {asn}
+ address-family ipv6 unicast
+  no neighbor {isp} activate
+ exit-address-family
+exit
+```
+
+dann `end`, und lesen Sie die Zeile `BGP state` von:
+
+```
+show bgp neighbors {isp}
+```
+
+Geben Sie danach denselben Block noch einmal mit `neighbor {isp} activate` ein, ohne `no`.
+""",
+    """
 **Solution.** **ExStart / Exchange** ; **Idle**.
 
 Évaluation, pour l'enseignant seulement : `fix_q_mtu_state`, `fix_q_not_activated` (1 chacun).
@@ -5106,6 +8340,86 @@ beiden hat eine Loopback-Adresse: `un_r1` `{lo1}`, `un_r2` `{lo2}`. Abschnitt @@
 Konfigurieren Sie auf `un_r1` eine *unnumbered* BGP-Sitzung mit `un_r2` (Router-ID `{rid}`), in
 IPv6 unicast, und kündigen Sie die Loopback-Adresse von `un_r1` an. Prüfen Sie mit
 `ping -I {lo1} {lo2}` von `un_r1` aus.
+""",
+    """
+**Indice 1.** Le bloc à compléter est dans la section @@ref:unnumbered@@ : il lui manque le `network`
+et la politique, qui s'écrivent comme pour un voisin désigné par son adresse (sections @@ref:mpbgp@@ et
+@@ref:ebgp@@).
+""": """
+**Hinweis 1.** Der zu ergänzende Block steht im Abschnitt @@ref:unnumbered@@: Ihm fehlen das `network`
+und die Policy, die man wie bei einem über seine Adresse bezeichneten Nachbarn schreibt (Abschnitte
+@@ref:mpbgp@@ und @@ref:ebgp@@).
+""",
+    """
+**Indice 2.**
+
+- `% Create the peer-group or interface first` : il manque le mot `interface` dans la
+  ligne `neighbor eth0`.
+- Partout ailleurs, `eth0` prend la place de l'adresse du voisin : `activate` et les deux `route-map`.
+- L'adresse de bouclage s'annonce en `/128`, exactement comme elle est sur `lo` : elle est déjà dans la
+  table de routage, aucune route vers le trou noir n'est nécessaire.
+- Ne donnez aucune adresse globale à `eth0`. Quand la session est établie,
+  `show bgp ipv6 unicast summary` montre le voisin `eth0` et un préfixe reçu.
+""": """
+**Hinweis 2.**
+
+- `% Create the peer-group or interface first`: In der Zeile `neighbor eth0` fehlt das
+  Wort `interface`.
+- Überall sonst steht `eth0` anstelle der Adresse des Nachbarn: bei `activate` und den beiden
+  `route-map`-Zeilen.
+- Die Loopback-Adresse wird als `/128` angekündigt, genau wie sie auf `lo` steht: Sie ist schon in der
+  Routingtabelle, eine Blackhole-Route ist nicht nötig.
+- Geben Sie `eth0` keine globale Adresse. Wenn die Sitzung steht, zeigt `show bgp ipv6 unicast summary`
+  den Nachbarn `eth0` und ein empfangenes Präfix.
+""",
+    """
+**Indice 3.** Sur `un_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+route-map ALL permit 10
+exit
+router bgp {asn}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor eth0 interface remote-as external
+ address-family ipv6 unicast
+  network {lo1}/128
+  neighbor eth0 activate
+  neighbor eth0 route-map ALL in
+  neighbor eth0 route-map ALL out
+ exit-address-family
+exit
+```
+
+puis `end` et `write`. Quelques secondes après, dans le shell :
+
+```
+ping -c 3 -I {lo1} {lo2}
+```
+""": """
+**Hinweis 3.** Auf `un_r1`, in `vtysh`, nach `configure terminal`:
+
+```
+route-map ALL permit 10
+exit
+router bgp {asn}
+ bgp router-id {rid}
+ no bgp default ipv4-unicast
+ neighbor eth0 interface remote-as external
+ address-family ipv6 unicast
+  network {lo1}/128
+  neighbor eth0 activate
+  neighbor eth0 route-map ALL in
+  neighbor eth0 route-map ALL out
+ exit-address-family
+exit
+```
+
+dann `end` und `write`. Einige Sekunden später in der Shell:
+
+```
+ping -c 3 -I {lo1} {lo2}
+```
 """,
     """
 **Solution.**
@@ -5142,6 +8456,66 @@ Authentifizierungs-Trailer von RFC 7166: Schlüsselkennung **{key_id}**, Algorit
 Area 0 auf `eth0`), um eine `Full`-Nachbarschaft mit `au_r2` zu bilden. Was zeigt
 `show ipv6 ospf6 neighbor`, bevor die Authentifizierung eingerichtet ist? Abschnitt
 @@ref:ospfv3-auth@@.
+""",
+    """
+**Indice 1.** La ligne `ipv6 ospf6 authentication` est dans la section @@ref:ospfv3-auth@@ ; elle
+s'ajoute au bloc de l'interface, à côté de la zone (section @@ref:frr-ospf6@@).
+""": """
+**Hinweis 1.** Die Zeile `ipv6 ospf6 authentication` steht im Abschnitt @@ref:ospfv3-auth@@; sie kommt
+in den Block des Interfaces, neben die Area (Abschnitt @@ref:frr-ospf6@@).
+""",
+    """
+**Indice 2.**
+
+- Le nom de l'algorithme s'écrit `hmac-sha-256` : avec `sha256`, `vtysh` répond
+  `% Unknown command` et la ligne n'est pas prise.
+- `show ipv6 ospf6 interface eth0` dit où vous en êtes : `Authentication Trailer is disabled`, ou
+  `Authentication trailer is enabled with manual key`.
+- Si la clé est fausse, rien n'est écrit dans le journal, et le voisin n'apparaît pas : c'est le nombre
+  après `Packet drop Rx`, dans la même commande, qui augmente.
+- `tcpdump -vni eth0 ip6 proto 89` montre lesquels des *Hello* ont le trailer (`Authentication Trailer`
+  parmi leurs options).
+""": """
+**Hinweis 2.**
+
+- Der Name des Algorithmus lautet `hmac-sha-256`: Bei `sha256` antwortet `vtysh` mit
+  `% Unknown command`, und die Zeile wird nicht übernommen.
+- `show ipv6 ospf6 interface eth0` sagt, wie weit Sie sind: `Authentication Trailer is disabled` oder
+  `Authentication trailer is enabled with manual key`.
+- Ist der Schlüssel falsch, steht nichts im Log, und der Nachbar erscheint nicht: Es steigt die Zahl
+  nach `Packet drop Rx`, im selben Befehl.
+- `tcpdump -vni eth0 ip6 proto 89` zeigt, welche *Hello*-Pakete den Trailer haben
+  (`Authentication Trailer` unter ihren Optionen).
+""",
+    """
+**Indice 3.** Sur `au_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+router ospf6
+ ospf6 router-id {rid}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 authentication key-id {key_id} hash-algo {algo} key {key}
+exit
+```
+
+puis `end` et `write`. Une minute après, `show ipv6 ospf6 neighbor` montre `au_r2` en `Full`.
+""": """
+**Hinweis 3.** Auf `au_r1`, in `vtysh`, nach `configure terminal`:
+
+```
+router ospf6
+ ospf6 router-id {rid}
+exit
+interface eth0
+ ipv6 ospf6 area 0
+ ipv6 ospf6 authentication key-id {key_id} hash-algo {algo} key {key}
+exit
+```
+
+dann `end` und `write`. Eine Minute später zeigt `show ipv6 ospf6 neighbor` den Nachbarn `au_r2` als
+`Full`.
 """,
     """
 **Solution.**

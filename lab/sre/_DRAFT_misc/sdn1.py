@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Network
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s, random_mac_address
 from net_config import set_net_config_entry
@@ -1045,6 +1045,34 @@ Sections @@ref:ovsarch@@ et @@ref:ovstools@@. Sur `sw1`, Open vSwitch tourne mai
 4. Regardez la table de flux du pont (`ovs-ofctl -O OpenFlow13 dump-flows br0`) et son identifiant
    (`ovs-ofctl -O OpenFlow13 show br0`).
 """).format(vlan_a=d.vlan_a, vlan_b=d.vlan_b)
+            + hint(tr("""
+**Indice 1.** Les commandes qui créent un pont, lui ajoutent un port et donnent son VLAN à un port
+d'accès sont dans le tableau de la section @@ref:ovstools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le VLAN est la colonne `tag` du port. Elle s'écrit dans la commande `add-port`, ou après coup avec
+  `ovs-vsctl set port`.
+- `cannot create a port named eth0 because a port named eth0 already exists` : ne l'ajoutez pas une
+  seconde fois, changez sa colonne.
+- Que `h13` ne joigne personne ne prouve pas que son port est réglé : c'est déjà le cas quand son `tag`
+  manque et que les deux autres ont le leur. Vérifiez dans `ovs-vsctl show` que les **trois** ports ont
+  une ligne `tag:`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw1` :
+
+```
+ovs-vsctl add-br br0
+ovs-vsctl add-port br0 eth0 tag={vlan_a}
+ovs-vsctl add-port br0 eth1 tag={vlan_a}
+ovs-vsctl add-port br0 eth2 tag={vlan_b}
+ovs-vsctl show
+```
+
+Si un port est déjà dans le pont, `ovs-vsctl set port eth2 tag={vlan_b}` (de même pour les autres).
+""").format(vlan_a=d.vlan_a, vlan_b=d.vlan_b), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -1088,6 +1116,33 @@ Section @@ref:ovsarch@@ et @@ref:failmode@@.
 - le programme qui parle OpenFlow et tient les tables de flux : @@{switching:>ovsdb-server>>>ovsdb|ovs-vswitchd>>>vswitchd|le module openvswitch du noyau>>>kernel|ovs-vsctl>>>vsctl}@@
 - l'action de la seule entrée de la table d'un pont neuf sans contrôleur : @@{action:>drop>>>drop|CONTROLLER>>>controller|NORMAL>>>normal|FLOOD>>>flood}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le dpid est au début de `ovs-ofctl -O OpenFlow13 show br0`, sur `sw1`. Les deux programmes
+sont dans le tableau des composants de la section @@ref:ovsarch@@. L'action se lit dans la table de
+votre pont ; la section @@ref:failmode@@ l'explique.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un pont supprimé puis recréé a un autre dpid : relevez-le quand votre pont est terminé.
+- Pour les deux programmes, partez du rôle écrit dans le tableau des composants : l'un garde la base,
+  l'autre s'en sert pour commuter.
+- Pour l'action, votre pont doit être tel que vous l'avez créé : sans contrôleur et sans entrée ajoutée
+  à la main.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw1` :
+
+```
+ovs-vsctl get bridge br0 datapath_id
+ovs-ofctl -O OpenFlow13 dump-flows br0
+ps ax | grep ovs
+```
+
+La première commande donne le dpid (sans les guillemets). La deuxième montre l'unique entrée : son
+action suit `actions=`. Dans la troisième, le programme qui garde la configuration est lancé avec le
+fichier de la base, `conf.db` ; l'autre démon s'y connecte par `db.sock`.
+"""), level=3)
             + instructor(
                 tr("""
 **Réponses.** Le dpid lu sur le pont (ici `{dpid}` si le pont est celui de la solution ; l'évaluation
@@ -1136,6 +1191,40 @@ Tout le reste est jeté, y compris les réponses aux requêtes qui ne sont pas a
 3. Vérifiez avec du vrai trafic et avec `ovs-appctl ofproto/trace`, et regardez les compteurs des
    entrées (`dump-flows`).
 """).format(web=WEB_PORT, db=DB_PORT, ssh=SSH_PORT)
+            + hint(tr("""
+**Indice 1.** La syntaxe d'une entrée, des exemples et ce qu'exige un filtrage sans état sont dans la
+section @@ref:ovsflows@@ ; `add-flows`, `replace-flows` et `ofproto/trace`, dans le tableau de la
+section @@ref:ovstools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `version negotiation failed` : ce pont n'accepte qu'OpenFlow 1.3, ajoutez `-O OpenFlow13` à **chaque**
+  `ovs-ofctl`.
+- `normalization changed ofp_match` : il manque le protocole (`tcp`, `icmp`) devant l'adresse ou le
+  port. OVS les oublie, et l'entrée laisse tout passer.
+- `curl` répond `Could not connect to server` au bout de trois secondes quand l'ARP ne passe pas, et
+  `Connection timed out` quand la requête part sans que la réponse revienne. Dans l'entrée de la
+  réponse, les adresses sont échangées et le port du service est le port **source**.
+- `add-flows` ajoute à la table : une entrée trop large reste en place. Corrigez le fichier, puis
+  chargez-le avec `replace-flows`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw2`, dans `{file}` :
+
+```
+{flows}
+```
+
+puis chargez la table et vérifiez ce qui doit être refusé, ici le SSH de `web2` pour `client2` (la
+dernière ligne doit finir par `drop`) :
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 {file}
+ovs-appctl ofproto/trace br0 'in_port=eth0,tcp,nw_src={client},nw_dst={web},tcp_dst=22'
+```
+""").format(flows=self.net_scheme.acl_flows().strip(), file=ACL_FILE, web=d.ip("web2"),
+                  client=d.ip("client2")), level=3)
             + instructor(
                 tr("""
 **Solution.** `/root/acl.flows`, puis `ovs-ofctl -O OpenFlow13 replace-flows br0 /root/acl.flows` :
@@ -1179,6 +1268,31 @@ Section @@ref:flowtable@@.
 - la priorité d'une entrée écrite sans `priority=` : @@{priority:[0-9]+}@@
 - deux entrées de même priorité correspondent à un paquet ; laquelle s'applique ? @@{tie:>la plus ancienne>>>oldest|la plus récente>>>newest|ce n'est pas défini : à éviter>>>undefined|les deux, l'une après l'autre>>>both}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le numéro se lit sur `sw2` avec `ovs-ofctl -O OpenFlow13 show br0`. La priorité par défaut
+est dans le tableau de la section @@ref:ovsflows@@, à la ligne `priority=N` ; le cas de deux priorités
+égales, dans le premier tableau de la section @@ref:flowtable@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show` classe les ports par interface, pas par machine : le tableau de la première question dit quelle
+  interface de `sw2` mène à `db2`. Le numéro demandé est **devant** la parenthèse.
+- `dump-flows` n'affiche aucune priorité pour une entrée écrite sans `priority=` : cela ne veut pas dire
+  0.
+- Pour deux priorités égales, cherchez ce que garantit OpenFlow, et non ce qu'un essai montrerait.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw2`, prenez le nombre qui précède `(eth2)`, l'interface de `db2` :
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+Les deux autres réponses sont écrites dans le cours, entre parenthèses : à la ligne `priority=N` du
+tableau de la section @@ref:ovsflows@@, et à la ligne *priority* du premier tableau de la section
+@@ref:flowtable@@.
+"""), level=3)
             + instructor(tr("**Réponses.** {ofport} ; 32768 ; ce n'est pas défini.").format(ofport=d.ofport2("db2"))),
             cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
@@ -1213,6 +1327,40 @@ OS-Ken de `ctl3`, joint par le réseau de contrôle hors bande `ctrl3`.
    (`dump-flows`) : qui installe quelle entrée, et quand ?
 5. Arrêtez le contrôleur un instant : un nouveau flux passe-t-il encore ? (Relancez-le ensuite.)
 """).format(ctl3=ip("ctl3"), port=OPENFLOW_PORT)
+            + hint(tr("""
+**Indice 1.** La commande qui lance le contrôleur est dans la section @@ref:panorama@@, celles de la
+capture et de l'arrière-plan dans la section @@ref:lab@@. Les réglages du pont (`protocols`,
+`fail-mode`, contrôleur) sont dans le tableau de la section @@ref:ovstools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ovs-vsctl show` sans ligne `is_connected: true` : personne n'écoute à l'autre bout. Sur `ctl3`,
+  `ss -ltn` doit montrer le port 6653 ; sinon, lisez `/var/log/osken-manager.log`.
+- `ModuleNotFoundError: No module named …` : le nom de l'application est mal écrit.
+- Tant que le contrôleur n'est pas joint, `sw3` en mode `secure` a une table vide et le ping échoue. Une
+  première entrée arrive dès la connexion, les autres au premier ping.
+- Lancez la capture dans un second terminal **avant** de relier `sw3`, sinon vous manquez le début de la
+  conversation. Après l'essai du point 5, relancez le contrôleur.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ctl3` :
+
+```
+setsid -f osken-manager --log-file /var/log/osken-manager.log os_ken.app.simple_switch_13
+ss -ltn
+```
+
+Quand le port {port} est ouvert, sur `sw3` :
+
+```
+ovs-vsctl set bridge br0 protocols=OpenFlow13 fail-mode=secure
+ovs-vsctl set-controller br0 tcp:{ctl3}:{port}
+ovs-vsctl show
+```
+
+puis `ping h32` depuis `h31`, et sur `sw3` `ovs-ofctl -O OpenFlow13 dump-flows br0`.
+""").format(ctl3=d.ip("ctl3"), port=OPENFLOW_PORT), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -1272,6 +1420,38 @@ Sections @@ref:messages@@ et @@ref:failmode@@.
 - le dpid que `sw3` annonce dans son FEATURES_REPLY (16 chiffres hexadécimaux) : @@{{dpid:.+}}@@
 - contrôleur arrêté, `sw3` en mode `secure` : @@{{loss:>sw3 redevient un switch classique>>>standalone|les entrées déjà installées restent, aucun nouveau flux n'est appris>>>known|toutes les entrées sont effacées aussitôt>>>flush|sw3 diffuse tout sur tous ses ports>>>flood}}@@
 """).format(messages=messages)
+            + hint(tr("""
+**Indice 1.** Les messages, avec leur sens et leur rôle, sont dans le tableau de la section
+@@ref:messages@@ ; les numéros de leurs types dans une capture, dans la section @@ref:lab@@. Le dpid est
+dans la capture et dans le journal du contrôleur. La dernière réponse est dans le tableau de la section
+@@ref:failmode@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La colonne du sens fait le tri : le premier message va du switch au contrôleur, les deux suivants du
+  contrôleur au switch.
+- Entre ces deux-là, demandez-vous ce qui reste dans la table de `sw3` après le message, et ce qui part
+  tout de suite vers une machine.
+- Le FEATURES_REPLY ne passe qu'à la connexion : si la capture est partie trop tard, relancez
+  `osken-manager` pendant qu'elle tourne. Le dpid s'écrit sans son `0x`.
+- Pour la dernière, refaites le point 5 de la question précédente : contrôleur arrêté, regardez
+  `dump-flows` et un ping déjà fait, puis videz la table (`del-flows`) et recommencez.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Reprenez la conversation depuis le début. Sur `ctl3`, dans un second terminal :
+
+```
+tshark -l -i eth0 -f "tcp port 6653" -O openflow_v4 | grep -e "Type: OFPT" -e datapath_id
+```
+
+Dans le premier, arrêtez le contrôleur (`pkill -f osken-manager`) ; sur `sw3`, videz la table
+(`ovs-ofctl -O OpenFlow13 del-flows br0`) ; relancez le contrôleur comme dans la question précédente.
+
+La ligne `datapath_id` apparaît quand `sw3` s'est reconnecté, et donne le dpid. Faites alors un seul
+`ping -c 1 h32` depuis `h31`. Chaque nouvelle ligne `Type:` nomme un message : comparez l'ordre des
+lignes aux étapes 2, 3 et 4 de la section @@ref:learning@@.
+"""), level=3)
             + instructor(tr("**Réponses.** PACKET_IN ; FLOW_MOD ; PACKET_OUT ; `{dpid}` ; les entrées installées "
                             "restent, aucun nouveau flux.").format(dpid=f"{d.dpid3:016x}")),
             cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
@@ -1311,6 +1491,42 @@ tourne sur `sw4` mais n'a aucun pont.
 4. Relisez la table et ses compteurs (`dump-flows`), à distance aussi.
 """).format(sw4=ip("sw4"), ovsdb=OVSDB_PORT, p41=d.ofport4("h41"), p42=d.ofport4("h42"), p43=d.ofport4("h43"),
             listen=d.listen4)
+            + hint(tr("""
+**Indice 1.** Les commandes à distance (`--db=…`, `tcp:…`), un exemple de transaction, `ofport_request`
+et le contrôleur passif (`ptcp:`) sont dans la section @@ref:remote@@ ; la syntaxe des entrées, dans la
+section @@ref:ovsflows@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `unix:/var/run/openvswitch/db.sock: database connection failed` : il manque `--db=` ; sans lui, la
+  commande cherche un Open vSwitch sur `adm4`, où il n'y en a pas.
+- `Connection refused` avec `ovs-ofctl` : le pont n'écoute pas encore, il lui faut son contrôleur
+  `ptcp:`. `version negotiation failed` : il manque `-O OpenFlow13`.
+- Une seule entrée ne suffit pas à un ping : la réponse de `h42` en demande une autre, dans l'autre
+  sens. Une entrée qui ne compare que `in_port` prend aussi l'ARP.
+- Pour isoler `h43`, n'écrivez rien pour lui : en mode `secure`, ce qu'aucune entrée ne prend est jeté.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `adm4`, le pont en une transaction :
+
+```
+ovs-vsctl --db={db} add-br br0 \\
+          -- set bridge br0 protocols=OpenFlow13 fail-mode=secure -- set-controller br0 ptcp:{listen} \\
+          -- add-port br0 eth1 -- set interface eth1 ofport_request={p41} \\
+          -- add-port br0 eth2 -- set interface eth2 ofport_request={p42} \\
+          -- add-port br0 eth3 -- set interface eth3 ofport_request={p43}
+```
+
+puis les deux entrées, et la relecture de la table :
+
+```
+ovs-ofctl -O OpenFlow13 add-flow {of} "priority=100,in_port={p41},actions=output:{p42}"
+ovs-ofctl -O OpenFlow13 add-flow {of} "priority=100,in_port={p42},actions=output:{p41}"
+ovs-ofctl -O OpenFlow13 dump-flows {of}
+```
+""").format(db=self.net_scheme.remote_db(), of=self.net_scheme.remote_openflow(), listen=d.listen4,
+                  p41=d.ofport4("h41"), p42=d.ofport4("h42"), p43=d.ofport4("h43")), level=3)
             + instructor(
                 tr("""
 **Solution** (sur `adm4`).
@@ -1364,6 +1580,33 @@ Section @@ref:remote@@.
 - le format des messages du protocole OVSDB : @@{protocol:>OpenFlow>>>openflow|XML (NETCONF)>>>netconf|JSON-RPC>>>jsonrpc|SNMP>>>snmp}@@
 - le `system-id` de `sw4` (colonne `external_ids` de la table `Open_vSwitch`) : @@{system_id:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le port et le format des messages sont dans le paragraphe sur OVSDB de la section
+@@ref:remote@@ ; la commande qui lit une colonne de la table `Open_vSwitch`, dans le tableau des
+commandes du poste de gestion.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `sw4` écoute sur deux ports : celui de la base, que `ovs-vsctl --db=` utilise, et celui du contrôleur
+  passif, que vous avez donné vous-même au pont. La question porte sur le premier ; la ligne `Manager`
+  de `ovs-vsctl show` le montre.
+- Le format est celui du protocole de la base, pas celui des entrées de flux.
+- `external_ids` est un dictionnaire de plusieurs clés : prenez la valeur de `system-id`, sans les
+  guillemets.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `adm4`, avec l'adresse de `sw4` et le port donnés dans la question précédente :
+
+```
+ovs-vsctl --db=tcp:<adresse>:<port> show
+ovs-vsctl --db=tcp:<adresse>:<port> get Open_vSwitch . external_ids:system-id
+```
+
+La première affiche la ligne `Manager "ptcp:…"` (le port est le nombre qui suit `ptcp:`), la seconde
+l'identifiant à recopier. Le format des messages est nommé juste après la RFC du protocole, dans la
+section @@ref:remote@@.
+"""), level=3)
             + instructor(tr("**Réponses.** {port} ; JSON-RPC ; `{system_id}` (`ovs-vsctl --db={db} get Open_vSwitch . "
                             "external_ids:system-id`).").format(port=OVSDB_PORT, system_id=d.system_id4,
                                                                  db=self.net_scheme.remote_db())),
@@ -1404,6 +1647,62 @@ switch ni à travers le lien `trunk5` (`eth1` des deux switchs).
 3. Poussez les entrées (`POST /stats/flowentry/add`), vérifiez-les (`/stats/flow/<dpid>`, `/stats/errors/<dpid>`)
    et testez.
 """).format(rest=REST_PORT, lan5=d.nets.lan5)
+            + hint(tr("""
+**Indice 1.** Les URL, un exemple complet d'entrée en JSON et les noms des champs et des actions sont
+dans la section @@ref:rest@@. Les adresses MAC et les interfaces de chaque machine sont dans la première
+question.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Il faut quatre entrées par switch : chaque machine vers le trunk, et le trunk vers chaque machine. Ce
+  qui arrive du trunk se distingue par l'adresse MAC source (ou par un VLAN que vous avez ajouté).
+- N'écrivez aucune condition sur les adresses IP : elle laisserait l'ARP de côté, et le ping échouerait.
+- `curl` n'affiche rien quand le contrôleur accepte le document, même si le switch refuse ensuite
+  l'entrée : relisez `/stats/flow/<dpid>`, puis `/stats/errors/<dpid>`.
+- `no connected switch with datapath id …` : ce dpid n'est pas un de ceux de `/stats/switches`.
+  `the body is not a JSON document` : entourez le document d'apostrophes et comptez les accolades.
+- Pour repartir d'une table vide : `curl -X DELETE http://ctl5:{rest}/stats/flowentry/clear/<dpid>`.
+""").format(rest=REST_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Depuis `ops5`, dans un seul terminal : une fonction qui envoie un document, puis les quatre
+entrées de `sw5a` (dpid {dpid}).
+
+```
+add() {{ curl -s -X POST -d "$1" http://ctl5:{rest}/stats/flowentry/add; }}
+add '{{"dpid": {dpid}, "priority": 100, "match": {from_red},
+      "actions": [{to_trunk}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {from_blue},
+      "actions": [{to_trunk}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {{"in_port": {trunk}, "eth_src": "{m_red52}"}},
+      "actions": [{to_red}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {{"in_port": {trunk}, "eth_src": "{m_blue52}"}},
+      "actions": [{to_blue}]}}'
+```
+
+Celles de `sw5b` ont la même forme. Remplacez `<dpid>` par l'autre nombre de `/stats/switches`, et
+`<blue52>` par le `port_no` de son interface `eth3` dans `/stats/portdesc/<dpid>` :
+
+```
+add '{{"dpid": <dpid>, "priority": 100, "match": {from_red_b},
+      "actions": [{to_trunk_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": <blue52>}},
+      "actions": [{to_trunk_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": {trunk_b}, "eth_src": "{m_red51}"}},
+      "actions": [{to_red_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": {trunk_b}, "eth_src": "{m_blue51}"}},
+      "actions": [{{"type": "OUTPUT", "port": <blue52>}}]}}'
+```
+""").format(rest=REST_PORT, dpid=d.dpid5a, trunk=d.ofport5a("trunk"), trunk_b=d.ofport5b("trunk"),
+                  from_red='{"in_port":%d}'%d.ofport5a("red51"),
+                  to_red='{"type":"OUTPUT","port":%d}'%d.ofport5a("red51"),
+                  from_blue='{"in_port":%d}'%d.ofport5a("blue51"),
+                  to_blue='{"type":"OUTPUT","port":%d}'%d.ofport5a("blue51"),
+                  from_red_b='{"in_port":%d}'%d.ofport5b("red52"),
+                  to_red_b='{"type":"OUTPUT","port":%d}'%d.ofport5b("red52"),
+                  to_trunk='{"type":"OUTPUT","port":%d}'%d.ofport5a("trunk"),
+                  to_trunk_b='{"type":"OUTPUT","port":%d}'%d.ofport5b("trunk"), m_red51=d.mac("red51"),
+                  m_blue51=d.mac("blue51"), m_red52=d.mac("red52"), m_blue52=d.mac("blue52")), level=3)
             + instructor(
                 tr("""
 **Solution** (par adresses MAC : tout ce qu'émet un hôte part vers le trunk ; ce qui arrive du trunk
@@ -1441,6 +1740,33 @@ Section @@ref:rest@@.
 - le dpid de `sw5b`, tel que l'API l'écrit (en décimal) : @@{dpid:[0-9]+}@@
 - le numéro OpenFlow du port de `sw5b` relié à `blue52` : @@{ofport:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les requêtes `/stats/switches` et `/stats/portdesc/<dpid>` sont dans le tableau de la
+section @@ref:rest@@, avec le champ qui porte le numéro OpenFlow. Le schéma du projet nomme l'interface
+de `sw5b` qui mène à `blue52`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `/stats/switches` donne deux nombres sans dire à quel switch est chacun. Leurs ports les distinguent :
+  sans compter `br0`, `sw5a` en a cinq (`eth1` à `eth5`), `sw5b` trois.
+- Le numéro d'une interface n'est pas son numéro OpenFlow : prenez le `port_no`, pas le chiffre de son
+  nom.
+- Le `port_no` est propre à un switch : `eth3` n'a pas le même sur `sw5a` et sur `sw5b`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Depuis `ops5`, les ports des deux switchs, un par ligne :
+
+```
+for dpid in $(curl -s http://ctl5:{rest}/stats/switches | jq '.[]'); do
+    echo "dpid $dpid"
+    curl -s http://ctl5:{rest}/stats/portdesc/$dpid | jq -r '.[][] | "\\(.name) \\(.port_no)"'
+done
+```
+
+`sw5b` est celui qui n'a pas d'interface `eth4`. Le premier nombre demandé est son `dpid`, le second
+celui qui suit son interface `eth3`.
+""").format(rest=REST_PORT), level=3)
             + instructor(tr("**Réponses.** {dpid} (0x{hex:x}) ; {ofport}.").format(dpid=d.dpid5b, hex=d.dpid5b,
                                                                                 ofport=d.ofport5b("blue52"))),
             cheat_answers={"final": q5_answers, "solve_part5": q5_answers},
@@ -1469,6 +1795,41 @@ se joignent pas encore. Par l'API REST :
    qu'envoie `guest5` ;
 3. mesurez : `iperf3 -c srv5 -u -b {sent}k` depuis `guest5`.
 """).format(meter=METER_ID, rate=d.meter_rate, sent=IPERF_FACTOR * d.meter_rate)
+            + hint(tr("""
+**Indice 1.** La section @@ref:meters@@ dit ce qu'est un compteur et comment une entrée y envoie son
+trafic. Les documents JSON (`meterentry`, l'action `METER`) sont dans la section @@ref:rest@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Créez le compteur **avant** l'entrée qui l'utilise. Sinon le switch refuse l'entrée, et seul
+  `/stats/errors/<dpid>` le dit : `OFPMMFC_INVALID_METER`.
+- `METER` se place avant `OUTPUT` dans la liste des actions.
+- Les réponses de `srv5` ont besoin de leur propre entrée, sans compteur.
+- `iperf3` reçoit un peu plus que la limite sur un essai court : le compteur laisse d'abord passer une
+  seconde de trafic d'avance.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Depuis `ops5` :
+
+```
+curl -s -X POST -d '{{"dpid": {dpid}, "meter_id": {meter}, "flags": "KBPS",
+     "bands": [{band}]}}' http://ctl5:{rest}/stats/meterentry/add
+curl -s -X POST -d '{{"dpid": {dpid}, "priority": 100, "match": {from_guest},
+     "actions": [{to_meter}, {to_srv}]}}' \\
+     http://ctl5:{rest}/stats/flowentry/add
+curl -s -X POST -d '{{"dpid": {dpid}, "priority": 100, "match": {from_srv},
+     "actions": [{to_guest}]}}' http://ctl5:{rest}/stats/flowentry/add
+```
+
+Vérifiez avec `/stats/meterconfig/{dpid}` et `/stats/flow/{dpid}`, puis mesurez.
+""").format(rest=REST_PORT, dpid=d.dpid5a, meter=METER_ID,
+                  band='{"type":"DROP","rate":%d}'%d.meter_rate,
+                  to_meter='{"type":"METER","meter_id":%d}'%METER_ID,
+                  from_guest='{"in_port":%d}'%d.ofport5a("guest5"),
+                  to_guest='{"type":"OUTPUT","port":%d}'%d.ofport5a("guest5"),
+                  from_srv='{"in_port":%d}'%d.ofport5a("srv5"),
+                  to_srv='{"type":"OUTPUT","port":%d}'%d.ofport5a("srv5")), level=3)
             + instructor(
                 tr("""
 **Solution.** Depuis `ops5` :
@@ -2429,6 +2790,59 @@ Sections @@ref:ovsarch@@ and @@ref:ovstools@@. On `sw1`, Open vSwitch is running
 4. Look at the flow table of the bridge (`ovs-ofctl -O OpenFlow13 dump-flows br0`) and at its identifier
    (`ovs-ofctl -O OpenFlow13 show br0`).
 """,
+        """
+**Indice 1.** Les commandes qui créent un pont, lui ajoutent un port et donnent son VLAN à un port
+d'accès sont dans le tableau de la section @@ref:ovstools@@.
+""": """
+**Hint 1.** The commands that create a bridge, add a port to it and give an access port its VLAN are in
+the table of section @@ref:ovstools@@.
+""",
+        """
+**Indice 2.**
+
+- Le VLAN est la colonne `tag` du port. Elle s'écrit dans la commande `add-port`, ou après coup avec
+  `ovs-vsctl set port`.
+- `cannot create a port named eth0 because a port named eth0 already exists` : ne l'ajoutez pas une
+  seconde fois, changez sa colonne.
+- Que `h13` ne joigne personne ne prouve pas que son port est réglé : c'est déjà le cas quand son `tag`
+  manque et que les deux autres ont le leur. Vérifiez dans `ovs-vsctl show` que les **trois** ports ont
+  une ligne `tag:`.
+""": """
+**Hint 2.**
+
+- The VLAN is the `tag` column of the port. It is written in the `add-port` command, or afterwards with
+  `ovs-vsctl set port`.
+- `cannot create a port named eth0 because a port named eth0 already exists`: do not add it a second
+  time, change its column.
+- That `h13` reaches nobody does not prove that its port is set: this is already the case when its `tag`
+  is missing and the two others have theirs. Check in `ovs-vsctl show` that all **three** ports have a
+  `tag:` line.
+""",
+        """
+**Indice 3.** Sur `sw1` :
+
+```
+ovs-vsctl add-br br0
+ovs-vsctl add-port br0 eth0 tag={vlan_a}
+ovs-vsctl add-port br0 eth1 tag={vlan_a}
+ovs-vsctl add-port br0 eth2 tag={vlan_b}
+ovs-vsctl show
+```
+
+Si un port est déjà dans le pont, `ovs-vsctl set port eth2 tag={vlan_b}` (de même pour les autres).
+""": """
+**Hint 3.** On `sw1`:
+
+```
+ovs-vsctl add-br br0
+ovs-vsctl add-port br0 eth0 tag={vlan_a}
+ovs-vsctl add-port br0 eth1 tag={vlan_a}
+ovs-vsctl add-port br0 eth2 tag={vlan_b}
+ovs-vsctl show
+```
+
+If a port is already in the bridge, `ovs-vsctl set port eth2 tag={vlan_b}` (the same for the others).
+""",
         "un pont de sw1 a les trois ports eth0, eth1, eth2": "a bridge of sw1 has the three ports eth0, eth1, eth2",
         "les ports d'accès sont dans les bons VLAN": "the access ports are in the right VLANs",
         "h11 et h12 se joignent, h13 ne joint aucun des deux": "h11 and h12 reach each other, h13 reaches neither of them",
@@ -2447,6 +2861,57 @@ Sections @@ref:ovsarch@@ and @@ref:failmode@@.
 - the program that keeps the configuration (bridges, ports, VLANs): @@{config:>ovs-vswitchd>>>vswitchd|ovsdb-server>>>ovsdb|the openvswitch kernel module>>>kernel|ovs-ofctl>>>ofctl}@@
 - the program that speaks OpenFlow and holds the flow tables: @@{switching:>ovsdb-server>>>ovsdb|ovs-vswitchd>>>vswitchd|the openvswitch kernel module>>>kernel|ovs-vsctl>>>vsctl}@@
 - the action of the only entry in the table of a new bridge without a controller: @@{action:>drop>>>drop|CONTROLLER>>>controller|NORMAL>>>normal|FLOOD>>>flood}@@
+""",
+        """
+**Indice 1.** Le dpid est au début de `ovs-ofctl -O OpenFlow13 show br0`, sur `sw1`. Les deux programmes
+sont dans le tableau des composants de la section @@ref:ovsarch@@. L'action se lit dans la table de
+votre pont ; la section @@ref:failmode@@ l'explique.
+""": """
+**Hint 1.** The dpid is at the beginning of `ovs-ofctl -O OpenFlow13 show br0`, on `sw1`. The two
+programs are in the table of the components of section @@ref:ovsarch@@. The action is read in the table
+of your bridge; section @@ref:failmode@@ explains it.
+""",
+        """
+**Indice 2.**
+
+- Un pont supprimé puis recréé a un autre dpid : relevez-le quand votre pont est terminé.
+- Pour les deux programmes, partez du rôle écrit dans le tableau des composants : l'un garde la base,
+  l'autre s'en sert pour commuter.
+- Pour l'action, votre pont doit être tel que vous l'avez créé : sans contrôleur et sans entrée ajoutée
+  à la main.
+""": """
+**Hint 2.**
+
+- A bridge deleted then created again has another dpid: note it once your bridge is finished.
+- For the two programs, start from the role written in the table of the components: one keeps the
+  database, the other uses it to switch.
+- For the action, your bridge must be as you created it: without a controller and without an entry added
+  by hand.
+""",
+        """
+**Indice 3.** Sur `sw1` :
+
+```
+ovs-vsctl get bridge br0 datapath_id
+ovs-ofctl -O OpenFlow13 dump-flows br0
+ps ax | grep ovs
+```
+
+La première commande donne le dpid (sans les guillemets). La deuxième montre l'unique entrée : son
+action suit `actions=`. Dans la troisième, le programme qui garde la configuration est lancé avec le
+fichier de la base, `conf.db` ; l'autre démon s'y connecte par `db.sock`.
+""": """
+**Hint 3.** On `sw1`:
+
+```
+ovs-vsctl get bridge br0 datapath_id
+ovs-ofctl -O OpenFlow13 dump-flows br0
+ps ax | grep ovs
+```
+
+The first command gives the dpid (without the quotes). The second one shows the only entry: its action
+follows `actions=`. In the third one, the program that keeps the configuration is started with the file
+of the database, `conf.db`; the other daemon connects to it through `db.sock`.
 """,
         "le dpid de br0": "the dpid of br0",
         "le démon de configuration": "the configuration daemon",
@@ -2497,6 +2962,69 @@ already listening (an HTTP echo server: `curl http://web2:{web}/` answers who it
 3. Check with real traffic and with `ovs-appctl ofproto/trace`, and look at the counters of the
    entries (`dump-flows`).
 """,
+        """
+**Indice 1.** La syntaxe d'une entrée, des exemples et ce qu'exige un filtrage sans état sont dans la
+section @@ref:ovsflows@@ ; `add-flows`, `replace-flows` et `ofproto/trace`, dans le tableau de la
+section @@ref:ovstools@@.
+""": """
+**Hint 1.** The syntax of an entry, examples and what a stateless filter requires are in section
+@@ref:ovsflows@@; `add-flows`, `replace-flows` and `ofproto/trace` are in the table of section
+@@ref:ovstools@@.
+""",
+        """
+**Indice 2.**
+
+- `version negotiation failed` : ce pont n'accepte qu'OpenFlow 1.3, ajoutez `-O OpenFlow13` à **chaque**
+  `ovs-ofctl`.
+- `normalization changed ofp_match` : il manque le protocole (`tcp`, `icmp`) devant l'adresse ou le
+  port. OVS les oublie, et l'entrée laisse tout passer.
+- `curl` répond `Could not connect to server` au bout de trois secondes quand l'ARP ne passe pas, et
+  `Connection timed out` quand la requête part sans que la réponse revienne. Dans l'entrée de la
+  réponse, les adresses sont échangées et le port du service est le port **source**.
+- `add-flows` ajoute à la table : une entrée trop large reste en place. Corrigez le fichier, puis
+  chargez-le avec `replace-flows`.
+""": """
+**Hint 2.**
+
+- `version negotiation failed`: this bridge only accepts OpenFlow 1.3, add `-O OpenFlow13` to **each**
+  `ovs-ofctl`.
+- `normalization changed ofp_match`: the protocol (`tcp`, `icmp`) is missing before the address or the
+  port. OVS forgets them, and the entry lets everything through.
+- `curl` answers `Could not connect to server` after three seconds when ARP does not get through, and
+  `Connection timed out` when the request leaves but the reply does not come back. In the entry for the
+  reply, the addresses are swapped and the port of the service is the **source** port.
+- `add-flows` adds to the table: an entry that is too wide stays in place. Correct the file, then load
+  it with `replace-flows`.
+""",
+        """
+**Indice 3.** Sur `sw2`, dans `{file}` :
+
+```
+{flows}
+```
+
+puis chargez la table et vérifiez ce qui doit être refusé, ici le SSH de `web2` pour `client2` (la
+dernière ligne doit finir par `drop`) :
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 {file}
+ovs-appctl ofproto/trace br0 'in_port=eth0,tcp,nw_src={client},nw_dst={web},tcp_dst=22'
+```
+""": """
+**Hint 3.** On `sw2`, in `{file}`:
+
+```
+{flows}
+```
+
+then load the table and check what must be refused, here the SSH of `web2` for `client2` (the last line
+must end with `drop`):
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 {file}
+ovs-appctl ofproto/trace br0 'in_port=eth0,tcp,nw_src={client},nw_dst={web},tcp_dst=22'
+```
+""",
         "client2 atteint le site web de web2, pas son SSH": "client2 reaches the web site of web2, not its SSH",
         "web2 atteint la base de db2 ; client2 ne l'atteint pas": "web2 reaches the database of db2; client2 does not reach it",
         "admin2 atteint le SSH de tous et les pingue ; les autres non": "admin2 reaches the SSH of every machine and pings them; the others do not",
@@ -2514,6 +3042,51 @@ Section @@ref:flowtable@@.
 - the OpenFlow number of the port of `sw2` connected to `db2`: @@{ofport:[0-9]+}@@
 - the priority of an entry written without `priority=`: @@{priority:[0-9]+}@@
 - two entries of the same priority match a packet; which one applies? @@{tie:>the oldest one>>>oldest|the most recent one>>>newest|it is undefined: to be avoided>>>undefined|both, one after the other>>>both}@@
+""",
+        """
+**Indice 1.** Le numéro se lit sur `sw2` avec `ovs-ofctl -O OpenFlow13 show br0`. La priorité par défaut
+est dans le tableau de la section @@ref:ovsflows@@, à la ligne `priority=N` ; le cas de deux priorités
+égales, dans le premier tableau de la section @@ref:flowtable@@.
+""": """
+**Hint 1.** The number is read on `sw2` with `ovs-ofctl -O OpenFlow13 show br0`. The default priority
+is in the table of section @@ref:ovsflows@@, in the `priority=N` row; the case of two equal priorities,
+in the first table of section @@ref:flowtable@@.
+""",
+        """
+**Indice 2.**
+
+- `show` classe les ports par interface, pas par machine : le tableau de la première question dit quelle
+  interface de `sw2` mène à `db2`. Le numéro demandé est **devant** la parenthèse.
+- `dump-flows` n'affiche aucune priorité pour une entrée écrite sans `priority=` : cela ne veut pas dire
+  0.
+- Pour deux priorités égales, cherchez ce que garantit OpenFlow, et non ce qu'un essai montrerait.
+""": """
+**Hint 2.**
+
+- `show` lists the ports by interface, not by machine: the table of the first question says which
+  interface of `sw2` leads to `db2`. The number asked for is **before** the parenthesis.
+- `dump-flows` displays no priority for an entry written without `priority=`: this does not mean 0.
+- For two equal priorities, look for what OpenFlow guarantees, and not for what a test would show.
+""",
+        """
+**Indice 3.** Sur `sw2`, prenez le nombre qui précède `(eth2)`, l'interface de `db2` :
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+Les deux autres réponses sont écrites dans le cours, entre parenthèses : à la ligne `priority=N` du
+tableau de la section @@ref:ovsflows@@, et à la ligne *priority* du premier tableau de la section
+@@ref:flowtable@@.
+""": """
+**Hint 3.** On `sw2`, take the number before `(eth2)`, the interface of `db2`:
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+The two other answers are written in the course, in parentheses: in the `priority=N` row of the table of
+section @@ref:ovsflows@@, and in the *priority* row of the first table of section @@ref:flowtable@@.
 """,
         "le numéro OpenFlow du port de db2": "the OpenFlow number of the port of db2",
         "la priorité par défaut": "the default priority",
@@ -2547,6 +3120,71 @@ OS-Ken controller of `ctl3`, reached through the out-of-band control network `ct
    (`dump-flows`): who installs which entry, and when?
 5. Stop the controller for a moment: does a new flow still get through? (Start it again afterwards.)
 """,
+        """
+**Indice 1.** La commande qui lance le contrôleur est dans la section @@ref:panorama@@, celles de la
+capture et de l'arrière-plan dans la section @@ref:lab@@. Les réglages du pont (`protocols`,
+`fail-mode`, contrôleur) sont dans le tableau de la section @@ref:ovstools@@.
+""": """
+**Hint 1.** The command that starts the controller is in section @@ref:panorama@@, those for the
+capture and the background in section @@ref:lab@@. The settings of the bridge (`protocols`, `fail-mode`,
+controller) are in the table of section @@ref:ovstools@@.
+""",
+        """
+**Indice 2.**
+
+- `ovs-vsctl show` sans ligne `is_connected: true` : personne n'écoute à l'autre bout. Sur `ctl3`,
+  `ss -ltn` doit montrer le port 6653 ; sinon, lisez `/var/log/osken-manager.log`.
+- `ModuleNotFoundError: No module named …` : le nom de l'application est mal écrit.
+- Tant que le contrôleur n'est pas joint, `sw3` en mode `secure` a une table vide et le ping échoue. Une
+  première entrée arrive dès la connexion, les autres au premier ping.
+- Lancez la capture dans un second terminal **avant** de relier `sw3`, sinon vous manquez le début de la
+  conversation. Après l'essai du point 5, relancez le contrôleur.
+""": """
+**Hint 2.**
+
+- `ovs-vsctl show` without an `is_connected: true` line: nobody listens at the other end. On `ctl3`,
+  `ss -ltn` must show port 6653; if not, read `/var/log/osken-manager.log`.
+- `ModuleNotFoundError: No module named …`: the name of the application is misspelt.
+- As long as the controller is not reached, `sw3` in `secure` mode has an empty table and the ping
+  fails. A first entry arrives at the connection, the others at the first ping.
+- Start the capture in a second terminal **before** connecting `sw3`, otherwise you miss the beginning
+  of the conversation. After the test of item 5, start the controller again.
+""",
+        """
+**Indice 3.** Sur `ctl3` :
+
+```
+setsid -f osken-manager --log-file /var/log/osken-manager.log os_ken.app.simple_switch_13
+ss -ltn
+```
+
+Quand le port {port} est ouvert, sur `sw3` :
+
+```
+ovs-vsctl set bridge br0 protocols=OpenFlow13 fail-mode=secure
+ovs-vsctl set-controller br0 tcp:{ctl3}:{port}
+ovs-vsctl show
+```
+
+puis `ping h32` depuis `h31`, et sur `sw3` `ovs-ofctl -O OpenFlow13 dump-flows br0`.
+""": """
+**Hint 3.** On `ctl3`:
+
+```
+setsid -f osken-manager --log-file /var/log/osken-manager.log os_ken.app.simple_switch_13
+ss -ltn
+```
+
+When port {port} is open, on `sw3`:
+
+```
+ovs-vsctl set bridge br0 protocols=OpenFlow13 fail-mode=secure
+ovs-vsctl set-controller br0 tcp:{ctl3}:{port}
+ovs-vsctl show
+```
+
+then `ping h32` from `h31`, and on `sw3` `ovs-ofctl -O OpenFlow13 dump-flows br0`.
+""",
         "sw3 est connecté au contrôleur de ctl3": "sw3 is connected to the controller of ctl3",
         "sw3 est en mode secure": "sw3 is in secure mode",
         "l'entrée table-miss envoie au contrôleur": "the table-miss entry sends to the controller",
@@ -2569,6 +3207,66 @@ Sections @@ref:messages@@ and @@ref:failmode@@.
 - the message by which the controller has a packet sent out: @@{{send:>{messages}}}@@
 - the dpid that `sw3` announces in its FEATURES_REPLY (16 hexadecimal digits): @@{{dpid:.+}}@@
 - controller stopped, `sw3` in `secure` mode: @@{{loss:>sw3 becomes a classic switch again>>>standalone|the entries already installed stay, no new flow is learned>>>known|all the entries are erased at once>>>flush|sw3 floods everything on all its ports>>>flood}}@@
+""",
+        """
+**Indice 1.** Les messages, avec leur sens et leur rôle, sont dans le tableau de la section
+@@ref:messages@@ ; les numéros de leurs types dans une capture, dans la section @@ref:lab@@. Le dpid est
+dans la capture et dans le journal du contrôleur. La dernière réponse est dans le tableau de la section
+@@ref:failmode@@.
+""": """
+**Hint 1.** The messages, with their direction and their role, are in the table of section
+@@ref:messages@@; the numbers of their types in a capture, in section @@ref:lab@@. The dpid is in the
+capture and in the log of the controller. The last answer is in the table of section @@ref:failmode@@.
+""",
+        """
+**Indice 2.**
+
+- La colonne du sens fait le tri : le premier message va du switch au contrôleur, les deux suivants du
+  contrôleur au switch.
+- Entre ces deux-là, demandez-vous ce qui reste dans la table de `sw3` après le message, et ce qui part
+  tout de suite vers une machine.
+- Le FEATURES_REPLY ne passe qu'à la connexion : si la capture est partie trop tard, relancez
+  `osken-manager` pendant qu'elle tourne. Le dpid s'écrit sans son `0x`.
+- Pour la dernière, refaites le point 5 de la question précédente : contrôleur arrêté, regardez
+  `dump-flows` et un ping déjà fait, puis videz la table (`del-flows`) et recommencez.
+""": """
+**Hint 2.**
+
+- The direction column sorts them out: the first message goes from the switch to the controller, the
+  next two from the controller to the switch.
+- Between those two, ask yourself what stays in the table of `sw3` after the message, and what leaves at
+  once towards a machine.
+- The FEATURES_REPLY only goes through at the connection: if the capture started too late, start
+  `osken-manager` again while it runs. The dpid is written without its `0x`.
+- For the last one, do item 5 of the previous question again: with the controller stopped, look at
+  `dump-flows` and at a ping already made, then empty the table (`del-flows`) and try again.
+""",
+        """
+**Indice 3.** Reprenez la conversation depuis le début. Sur `ctl3`, dans un second terminal :
+
+```
+tshark -l -i eth0 -f "tcp port 6653" -O openflow_v4 | grep -e "Type: OFPT" -e datapath_id
+```
+
+Dans le premier, arrêtez le contrôleur (`pkill -f osken-manager`) ; sur `sw3`, videz la table
+(`ovs-ofctl -O OpenFlow13 del-flows br0`) ; relancez le contrôleur comme dans la question précédente.
+
+La ligne `datapath_id` apparaît quand `sw3` s'est reconnecté, et donne le dpid. Faites alors un seul
+`ping -c 1 h32` depuis `h31`. Chaque nouvelle ligne `Type:` nomme un message : comparez l'ordre des
+lignes aux étapes 2, 3 et 4 de la section @@ref:learning@@.
+""": """
+**Hint 3.** Take the conversation from the beginning again. On `ctl3`, in a second terminal:
+
+```
+tshark -l -i eth0 -f "tcp port 6653" -O openflow_v4 | grep -e "Type: OFPT" -e datapath_id
+```
+
+In the first one, stop the controller (`pkill -f osken-manager`); on `sw3`, empty the table
+(`ovs-ofctl -O OpenFlow13 del-flows br0`); start the controller again as in the previous question.
+
+The `datapath_id` line appears when `sw3` has connected again, and gives the dpid. Then make a single
+`ping -c 1 h32` from `h31`. Each new `Type:` line names a message: compare the order of the lines with
+steps 2, 3 and 4 of section @@ref:learning@@.
 """,
         "PACKET_IN": "PACKET_IN",
         "FLOW_MOD": "FLOW_MOD",
@@ -2611,6 +3309,98 @@ on the same switch nor across the `trunk5` link (`eth1` of both switches).
 3. Push the entries (`POST /stats/flowentry/add`), check them (`/stats/flow/<dpid>`, `/stats/errors/<dpid>`)
    and test.
 """,
+        """
+**Indice 1.** Les URL, un exemple complet d'entrée en JSON et les noms des champs et des actions sont
+dans la section @@ref:rest@@. Les adresses MAC et les interfaces de chaque machine sont dans la première
+question.
+""": """
+**Hint 1.** The URLs, a complete example of an entry in JSON and the names of the fields and actions
+are in section @@ref:rest@@. The MAC addresses and the interfaces of each machine are in the first
+question.
+""",
+        """
+**Indice 2.**
+
+- Il faut quatre entrées par switch : chaque machine vers le trunk, et le trunk vers chaque machine. Ce
+  qui arrive du trunk se distingue par l'adresse MAC source (ou par un VLAN que vous avez ajouté).
+- N'écrivez aucune condition sur les adresses IP : elle laisserait l'ARP de côté, et le ping échouerait.
+- `curl` n'affiche rien quand le contrôleur accepte le document, même si le switch refuse ensuite
+  l'entrée : relisez `/stats/flow/<dpid>`, puis `/stats/errors/<dpid>`.
+- `no connected switch with datapath id …` : ce dpid n'est pas un de ceux de `/stats/switches`.
+  `the body is not a JSON document` : entourez le document d'apostrophes et comptez les accolades.
+- Pour repartir d'une table vide : `curl -X DELETE http://ctl5:{rest}/stats/flowentry/clear/<dpid>`.
+""": """
+**Hint 2.**
+
+- Four entries per switch are needed: each machine towards the trunk, and the trunk towards each
+  machine. What comes from the trunk is told apart by the source MAC address (or by a VLAN that you
+  added).
+- Write no condition on the IP addresses: it would leave ARP out, and the ping would fail.
+- `curl` displays nothing when the controller accepts the document, even if the switch then refuses the
+  entry: read `/stats/flow/<dpid>` again, then `/stats/errors/<dpid>`.
+- `no connected switch with datapath id …`: this dpid is not one of those of `/stats/switches`.
+  `the body is not a JSON document`: put the document between single quotes and count the braces.
+- To start again from an empty table: `curl -X DELETE http://ctl5:{rest}/stats/flowentry/clear/<dpid>`.
+""",
+        """
+**Indice 3.** Depuis `ops5`, dans un seul terminal : une fonction qui envoie un document, puis les quatre
+entrées de `sw5a` (dpid {dpid}).
+
+```
+add() {{ curl -s -X POST -d "$1" http://ctl5:{rest}/stats/flowentry/add; }}
+add '{{"dpid": {dpid}, "priority": 100, "match": {from_red},
+      "actions": [{to_trunk}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {from_blue},
+      "actions": [{to_trunk}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {{"in_port": {trunk}, "eth_src": "{m_red52}"}},
+      "actions": [{to_red}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {{"in_port": {trunk}, "eth_src": "{m_blue52}"}},
+      "actions": [{to_blue}]}}'
+```
+
+Celles de `sw5b` ont la même forme. Remplacez `<dpid>` par l'autre nombre de `/stats/switches`, et
+`<blue52>` par le `port_no` de son interface `eth3` dans `/stats/portdesc/<dpid>` :
+
+```
+add '{{"dpid": <dpid>, "priority": 100, "match": {from_red_b},
+      "actions": [{to_trunk_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": <blue52>}},
+      "actions": [{to_trunk_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": {trunk_b}, "eth_src": "{m_red51}"}},
+      "actions": [{to_red_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": {trunk_b}, "eth_src": "{m_blue51}"}},
+      "actions": [{{"type": "OUTPUT", "port": <blue52>}}]}}'
+```
+""": """
+**Hint 3.** From `ops5`, in a single terminal: a function that sends a document, then the four entries
+of `sw5a` (dpid {dpid}).
+
+```
+add() {{ curl -s -X POST -d "$1" http://ctl5:{rest}/stats/flowentry/add; }}
+add '{{"dpid": {dpid}, "priority": 100, "match": {from_red},
+      "actions": [{to_trunk}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {from_blue},
+      "actions": [{to_trunk}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {{"in_port": {trunk}, "eth_src": "{m_red52}"}},
+      "actions": [{to_red}]}}'
+add '{{"dpid": {dpid}, "priority": 100, "match": {{"in_port": {trunk}, "eth_src": "{m_blue52}"}},
+      "actions": [{to_blue}]}}'
+```
+
+Those of `sw5b` have the same form. Replace `<dpid>` with the other number of `/stats/switches`, and
+`<blue52>` with the `port_no` of its interface `eth3` in `/stats/portdesc/<dpid>`:
+
+```
+add '{{"dpid": <dpid>, "priority": 100, "match": {from_red_b},
+      "actions": [{to_trunk_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": <blue52>}},
+      "actions": [{to_trunk_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": {trunk_b}, "eth_src": "{m_red51}"}},
+      "actions": [{to_red_b}]}}'
+add '{{"dpid": <dpid>, "priority": 100, "match": {{"in_port": {trunk_b}, "eth_src": "{m_blue51}"}},
+      "actions": [{{"type": "OUTPUT", "port": <blue52>}}]}}'
+```
+""",
         "red51 joint red52, pas les bleus": "red51 reaches red52, not the blue machines",
         "blue51 joint blue52 ; blue52 ne joint pas les rouges": "blue51 reaches blue52; blue52 does not reach the red machines",
         "des entrées sur les deux switchs, un locataire au moins isolé": "entries on both switches, at least one tenant isolated",
@@ -2625,6 +3415,56 @@ Section @@ref:rest@@.
 
 - the dpid of `sw5b`, as the API writes it (in decimal): @@{dpid:[0-9]+}@@
 - the OpenFlow number of the port of `sw5b` connected to `blue52`: @@{ofport:[0-9]+}@@
+""",
+        """
+**Indice 1.** Les requêtes `/stats/switches` et `/stats/portdesc/<dpid>` sont dans le tableau de la
+section @@ref:rest@@, avec le champ qui porte le numéro OpenFlow. Le schéma du projet nomme l'interface
+de `sw5b` qui mène à `blue52`.
+""": """
+**Hint 1.** The requests `/stats/switches` and `/stats/portdesc/<dpid>` are in the table of section
+@@ref:rest@@, with the field that holds the OpenFlow number. The diagram of the project names the
+interface of `sw5b` that leads to `blue52`.
+""",
+        """
+**Indice 2.**
+
+- `/stats/switches` donne deux nombres sans dire à quel switch est chacun. Leurs ports les distinguent :
+  sans compter `br0`, `sw5a` en a cinq (`eth1` à `eth5`), `sw5b` trois.
+- Le numéro d'une interface n'est pas son numéro OpenFlow : prenez le `port_no`, pas le chiffre de son
+  nom.
+- Le `port_no` est propre à un switch : `eth3` n'a pas le même sur `sw5a` et sur `sw5b`.
+""": """
+**Hint 2.**
+
+- `/stats/switches` gives two numbers without saying which switch each one belongs to. Their ports tell
+  them apart: leaving `br0` aside, `sw5a` has five of them (`eth1` to `eth5`), `sw5b` three.
+- The number of an interface is not its OpenFlow number: take the `port_no`, not the digit of its name.
+- The `port_no` belongs to one switch: `eth3` does not have the same one on `sw5a` and on `sw5b`.
+""",
+        """
+**Indice 3.** Depuis `ops5`, les ports des deux switchs, un par ligne :
+
+```
+for dpid in $(curl -s http://ctl5:{rest}/stats/switches | jq '.[]'); do
+    echo "dpid $dpid"
+    curl -s http://ctl5:{rest}/stats/portdesc/$dpid | jq -r '.[][] | "\\(.name) \\(.port_no)"'
+done
+```
+
+`sw5b` est celui qui n'a pas d'interface `eth4`. Le premier nombre demandé est son `dpid`, le second
+celui qui suit son interface `eth3`.
+""": """
+**Hint 3.** From `ops5`, the ports of both switches, one per line:
+
+```
+for dpid in $(curl -s http://ctl5:{rest}/stats/switches | jq '.[]'); do
+    echo "dpid $dpid"
+    curl -s http://ctl5:{rest}/stats/portdesc/$dpid | jq -r '.[][] | "\\(.name) \\(.port_no)"'
+done
+```
+
+`sw5b` is the one without an `eth4` interface. The first number asked for is its `dpid`, the second one
+the number after its `eth3` interface.
 """,
         "le dpid de sw5b en décimal": "the dpid of sw5b in decimal",
         "le numéro OpenFlow du port de blue52": "the OpenFlow number of the port of blue52",
@@ -2646,6 +3486,61 @@ cannot reach each other yet. Through the REST API:
 2. install the entries that connect `guest5` and `srv5`, sending what `guest5` sends through this
    meter;
 3. measure: `iperf3 -c srv5 -u -b {sent}k` from `guest5`.
+""",
+        """
+**Indice 1.** La section @@ref:meters@@ dit ce qu'est un compteur et comment une entrée y envoie son
+trafic. Les documents JSON (`meterentry`, l'action `METER`) sont dans la section @@ref:rest@@.
+""": """
+**Hint 1.** Section @@ref:meters@@ says what a meter is and how an entry sends its traffic to it. The
+JSON documents (`meterentry`, the `METER` action) are in section @@ref:rest@@.
+""",
+        """
+**Indice 2.**
+
+- Créez le compteur **avant** l'entrée qui l'utilise. Sinon le switch refuse l'entrée, et seul
+  `/stats/errors/<dpid>` le dit : `OFPMMFC_INVALID_METER`.
+- `METER` se place avant `OUTPUT` dans la liste des actions.
+- Les réponses de `srv5` ont besoin de leur propre entrée, sans compteur.
+- `iperf3` reçoit un peu plus que la limite sur un essai court : le compteur laisse d'abord passer une
+  seconde de trafic d'avance.
+""": """
+**Hint 2.**
+
+- Create the meter **before** the entry that uses it. Otherwise the switch refuses the entry, and only
+  `/stats/errors/<dpid>` says so: `OFPMMFC_INVALID_METER`.
+- `METER` comes before `OUTPUT` in the list of the actions.
+- The replies of `srv5` need their own entry, without a meter.
+- `iperf3` receives a little more than the limit in a short test: the meter first lets one second of
+  traffic through in advance.
+""",
+        """
+**Indice 3.** Depuis `ops5` :
+
+```
+curl -s -X POST -d '{{"dpid": {dpid}, "meter_id": {meter}, "flags": "KBPS",
+     "bands": [{band}]}}' http://ctl5:{rest}/stats/meterentry/add
+curl -s -X POST -d '{{"dpid": {dpid}, "priority": 100, "match": {from_guest},
+     "actions": [{to_meter}, {to_srv}]}}' \\
+     http://ctl5:{rest}/stats/flowentry/add
+curl -s -X POST -d '{{"dpid": {dpid}, "priority": 100, "match": {from_srv},
+     "actions": [{to_guest}]}}' http://ctl5:{rest}/stats/flowentry/add
+```
+
+Vérifiez avec `/stats/meterconfig/{dpid}` et `/stats/flow/{dpid}`, puis mesurez.
+""": """
+**Hint 3.** From `ops5`:
+
+```
+curl -s -X POST -d '{{"dpid": {dpid}, "meter_id": {meter}, "flags": "KBPS",
+     "bands": [{band}]}}' http://ctl5:{rest}/stats/meterentry/add
+curl -s -X POST -d '{{"dpid": {dpid}, "priority": 100, "match": {from_guest},
+     "actions": [{to_meter}, {to_srv}]}}' \\
+     http://ctl5:{rest}/stats/flowentry/add
+curl -s -X POST -d '{{"dpid": {dpid}, "priority": 100, "match": {from_srv},
+     "actions": [{to_guest}]}}' http://ctl5:{rest}/stats/flowentry/add
+```
+
+Check with `/stats/meterconfig/{dpid}` and `/stats/flow/{dpid}`, then measure.
 """,
         "un compteur de débit qui jette au-delà du débit demandé": "a meter that drops above the requested rate",
         "ce qu'envoie guest5 passe par ce compteur": "what guest5 sends goes through this meter",
@@ -2788,6 +3683,73 @@ but has no bridge.
 4. Read the table and its counters again (`dump-flows`), remotely too.
 """,
         """
+**Indice 1.** Les commandes à distance (`--db=…`, `tcp:…`), un exemple de transaction, `ofport_request`
+et le contrôleur passif (`ptcp:`) sont dans la section @@ref:remote@@ ; la syntaxe des entrées, dans la
+section @@ref:ovsflows@@.
+""": """
+**Hint 1.** The remote commands (`--db=…`, `tcp:…`), an example of a transaction, `ofport_request` and
+the passive controller (`ptcp:`) are in section @@ref:remote@@; the syntax of the entries, in section
+@@ref:ovsflows@@.
+""",
+        """
+**Indice 2.**
+
+- `unix:/var/run/openvswitch/db.sock: database connection failed` : il manque `--db=` ; sans lui, la
+  commande cherche un Open vSwitch sur `adm4`, où il n'y en a pas.
+- `Connection refused` avec `ovs-ofctl` : le pont n'écoute pas encore, il lui faut son contrôleur
+  `ptcp:`. `version negotiation failed` : il manque `-O OpenFlow13`.
+- Une seule entrée ne suffit pas à un ping : la réponse de `h42` en demande une autre, dans l'autre
+  sens. Une entrée qui ne compare que `in_port` prend aussi l'ARP.
+- Pour isoler `h43`, n'écrivez rien pour lui : en mode `secure`, ce qu'aucune entrée ne prend est jeté.
+""": """
+**Hint 2.**
+
+- `unix:/var/run/openvswitch/db.sock: database connection failed`: `--db=` is missing; without it, the
+  command looks for an Open vSwitch on `adm4`, where there is none.
+- `Connection refused` with `ovs-ofctl`: the bridge does not listen yet, it needs its `ptcp:`
+  controller. `version negotiation failed`: `-O OpenFlow13` is missing.
+- A single entry is not enough for a ping: the reply of `h42` needs another one, in the other direction.
+  An entry that only compares `in_port` also matches ARP.
+- To isolate `h43`, write nothing for it: in `secure` mode, what no entry matches is dropped.
+""",
+        """
+**Indice 3.** Sur `adm4`, le pont en une transaction :
+
+```
+ovs-vsctl --db={db} add-br br0 \\
+          -- set bridge br0 protocols=OpenFlow13 fail-mode=secure -- set-controller br0 ptcp:{listen} \\
+          -- add-port br0 eth1 -- set interface eth1 ofport_request={p41} \\
+          -- add-port br0 eth2 -- set interface eth2 ofport_request={p42} \\
+          -- add-port br0 eth3 -- set interface eth3 ofport_request={p43}
+```
+
+puis les deux entrées, et la relecture de la table :
+
+```
+ovs-ofctl -O OpenFlow13 add-flow {of} "priority=100,in_port={p41},actions=output:{p42}"
+ovs-ofctl -O OpenFlow13 add-flow {of} "priority=100,in_port={p42},actions=output:{p41}"
+ovs-ofctl -O OpenFlow13 dump-flows {of}
+```
+""": """
+**Hint 3.** On `adm4`, the bridge in one transaction:
+
+```
+ovs-vsctl --db={db} add-br br0 \\
+          -- set bridge br0 protocols=OpenFlow13 fail-mode=secure -- set-controller br0 ptcp:{listen} \\
+          -- add-port br0 eth1 -- set interface eth1 ofport_request={p41} \\
+          -- add-port br0 eth2 -- set interface eth2 ofport_request={p42} \\
+          -- add-port br0 eth3 -- set interface eth3 ofport_request={p43}
+```
+
+then the two entries, and the table read again:
+
+```
+ovs-ofctl -O OpenFlow13 add-flow {of} "priority=100,in_port={p41},actions=output:{p42}"
+ovs-ofctl -O OpenFlow13 add-flow {of} "priority=100,in_port={p42},actions=output:{p41}"
+ovs-ofctl -O OpenFlow13 dump-flows {of}
+```
+""",
+        """
 **Solution** (sur `adm4`).
 
 ```
@@ -2841,6 +3803,56 @@ Section @@ref:remote@@.
 - the TCP port on which `ovsdb-server` waits for OVSDB connections: @@{port:[0-9]+}@@
 - the format of the messages of the OVSDB protocol: @@{protocol:>OpenFlow>>>openflow|XML (NETCONF)>>>netconf|JSON-RPC>>>jsonrpc|SNMP>>>snmp}@@
 - the `system-id` of `sw4` (column `external_ids` of the table `Open_vSwitch`): @@{system_id:.+}@@
+""",
+        """
+**Indice 1.** Le port et le format des messages sont dans le paragraphe sur OVSDB de la section
+@@ref:remote@@ ; la commande qui lit une colonne de la table `Open_vSwitch`, dans le tableau des
+commandes du poste de gestion.
+""": """
+**Hint 1.** The port and the format of the messages are in the paragraph on OVSDB of section
+@@ref:remote@@; the command that reads a column of the `Open_vSwitch` table, in the table of the
+commands of the management machine.
+""",
+        """
+**Indice 2.**
+
+- `sw4` écoute sur deux ports : celui de la base, que `ovs-vsctl --db=` utilise, et celui du contrôleur
+  passif, que vous avez donné vous-même au pont. La question porte sur le premier ; la ligne `Manager`
+  de `ovs-vsctl show` le montre.
+- Le format est celui du protocole de la base, pas celui des entrées de flux.
+- `external_ids` est un dictionnaire de plusieurs clés : prenez la valeur de `system-id`, sans les
+  guillemets.
+""": """
+**Hint 2.**
+
+- `sw4` listens on two ports: that of the database, which `ovs-vsctl --db=` uses, and that of the
+  passive controller, which you gave to the bridge yourself. The question is about the first one; the
+  `Manager` line of `ovs-vsctl show` shows it.
+- The format is that of the protocol of the database, not that of the flow entries.
+- `external_ids` is a dictionary with several keys: take the value of `system-id`, without the quotes.
+""",
+        """
+**Indice 3.** Sur `adm4`, avec l'adresse de `sw4` et le port donnés dans la question précédente :
+
+```
+ovs-vsctl --db=tcp:<adresse>:<port> show
+ovs-vsctl --db=tcp:<adresse>:<port> get Open_vSwitch . external_ids:system-id
+```
+
+La première affiche la ligne `Manager "ptcp:…"` (le port est le nombre qui suit `ptcp:`), la seconde
+l'identifiant à recopier. Le format des messages est nommé juste après la RFC du protocole, dans la
+section @@ref:remote@@.
+""": """
+**Hint 3.** On `adm4`, with the address of `sw4` and the port given in the previous question:
+
+```
+ovs-vsctl --db=tcp:<address>:<port> show
+ovs-vsctl --db=tcp:<address>:<port> get Open_vSwitch . external_ids:system-id
+```
+
+The first one displays the `Manager "ptcp:…"` line (the port is the number after `ptcp:`), the second
+one the identifier to copy. The format of the messages is named just after the RFC of the protocol, in
+section @@ref:remote@@.
 """,
         '**Réponses.** {port} ; JSON-RPC ; `{system_id}` (`ovs-vsctl --db={db} get Open_vSwitch . external_ids:system-id`).':
             '**Answers.** {port}; JSON-RPC; `{system_id}` (`ovs-vsctl --db={db} get Open_vSwitch . external_ids:system-id`).',

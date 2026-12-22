@@ -24,7 +24,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict
 
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from firewall import get_ruleset, ruleset_mentions
 from grade_helpers import transplant_files
@@ -1034,12 +1034,105 @@ Faites de même sur `gwb` dans `/etc/openvpn/client/` (CN `gwb`). Échangez les 
 **4.** Vérifiez : `ip a show tun0` des deux côtés, `ping {p2p_srv}` depuis `gwb`. Lancez
 `tcpdump -ni eth0 udp` sur `gwb` pendant un `ping` et observez.
 """).format(p2p_port=P2P_PORT, p2p_srv=d.ips.p2p_srv.ip, p2p_gwb=d.ips.p2p_gwb.ip, srv_wan=d.ips.srv_wan.ip)
+            + hint(tr("""
+**Indice 1.** Les directives d'un tunnel entre deux pairs sont dans le premier paragraphe de la section
+@@ref:modes@@, les trois façons d'authentifier un pair dans la section @@ref:channels@@. Les noms des
+unités systemd et la commande qui affiche leur journal sont dans la section @@ref:config@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Chaque fichier porte l'empreinte **de l'autre**. Si vous vous êtes trompé, le journal de la machine
+  qui refuse son pair affiche `certificate hash verification failed. (got certificate fingerprint: …)` :
+  la valeur entre parenthèses est celle du certificat reçu, donc celle à écrire.
+- `Unrecognized option or missing or extra parameter(s) in p2p.conf` … `peer-fingerprint` : le texte
+  `sha256 Fingerprint=` a été recopié avec l'empreinte ; gardez seulement ce qui suit le `=`.
+- `You must define DH file (--dh)` : la ligne `dh none` manque sur `srv`.
+- `tun0` existe dès que le service démarre, même sans pair : seul le `ping` prouve que le tunnel
+  fonctionne. Dans `ifconfig`, l'adresse **locale** est la première : les deux fichiers les donnent en
+  ordre inverse.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv` :
+
+```
+cd /etc/openvpn/server
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -sha256 -days 3650 \\
+        -subj /CN=srv -keyout p2p.key -out p2p.crt
+openssl x509 -in p2p.crt -noout -fingerprint -sha256 | cut -d= -f2 > /shared/srv.fp
+```
+
+Sur `gwb` :
+
+```
+cd /etc/openvpn/client
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -sha256 -days 3650 \\
+        -subj /CN=gwb -keyout p2p.key -out p2p.crt
+openssl x509 -in p2p.crt -noout -fingerprint -sha256 | cut -d= -f2 > /shared/gwb.fp
+```
+
+Sur `srv`, dans `/etc/openvpn/server/p2p.conf` :
+
+```
+dev tun
+port {p2p_port}
+proto udp
+ifconfig {p2p_srv} {p2p_gwb}
+tls-server
+dh none
+cert p2p.crt
+key p2p.key
+keepalive 10 60
+verb 3
+```
+
+puis la ligne qui manque, et le démarrage :
+
+```
+cd /etc/openvpn/server
+echo "peer-fingerprint $(cat /shared/gwb.fp)" >> p2p.conf
+systemctl enable --now openvpn-server@p2p
+```
+
+Sur `gwb`, dans `/etc/openvpn/client/p2p.conf` :
+
+```
+dev tun
+proto udp
+remote {srv_wan} {p2p_port}
+nobind
+ifconfig {p2p_gwb} {p2p_srv}
+tls-client
+cert p2p.crt
+key p2p.key
+keepalive 10 60
+verb 3
+```
+
+puis de même :
+
+```
+cd /etc/openvpn/client
+echo "peer-fingerprint $(cat /shared/srv.fp)" >> p2p.conf
+systemctl enable --now openvpn-client@p2p
+sleep 5
+ping -c 3 {p2p_srv}
+```
+""").format(p2p_port=P2P_PORT, p2p_srv=d.ips.p2p_srv.ip, p2p_gwb=d.ips.p2p_gwb.ip,
+                  srv_wan=d.ips.srv_wan.ip), level=3)
             + tr("""
 - protocole et port vus sur le `wan` pendant le `ping` : @@{proto:>UDP|TCP|ICMP|GRE}@@ @@{port:[0-9]+}@@
 - le `ping` (ICMP) est-il visible en clair sur le `wan` ? @@{icmp_wan:>non, il est chiffré dans les datagrammes UDP|oui, entre les deux adresses du tunnel|oui, entre les deux adresses publiques}@@
 - ce qui authentifie le pair ici : @@{auth:>l'empreinte SHA-256 de son certificat|une autorité de certification commune|une clé statique partagée|son adresse IP}@@
 - une interface `tun` transporte : @@{tun:>des paquets IP (niveau 3)|des trames Ethernet (niveau 2)|des datagrammes UDP}@@
 """)
+            + hint(tr("""
+**Indice 1.** Pour les deux premières réponses, lancez `tcpdump` sur `eth0` pendant un `ping`, puis
+recommencez **sans** le filtre `udp`, qui cacherait les autres protocoles, et comparez avec
+`tcpdump -ni tun0`. Pour la troisième, cherchez la directive de `p2p.conf` qui diffère d'une machine à
+l'autre selon le certificat, puis le tableau de la section @@ref:channels@@ ; pour la dernière, lisez la
+section @@ref:tunnel@@.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `/etc/openvpn/server/p2p.conf` sur `srv` :
 
@@ -1133,6 +1226,50 @@ certification** signe les certificats de tous. Sur la machine **`ca`**, en `root
 6. Transférez sur `srv`, dans `/etc/openvpn/server/` : `ca.crt`, `srv.crt`, `srv.key` et `ta.key`
    (par `/shared` ; les clés en mode `600`).
 """).format(passphrase=d.ca_passphrase, ca_cn=CA_CN)
+            + hint(tr("""
+**Indice 1.** Les commandes d'easy-rsa, dans l'ordre, sont dans la section @@ref:pki@@, avec la liste
+des fichiers que chaque machine doit recevoir et la façon de les transférer par `/shared`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- À `build-ca`, la touche Entrée seule garde le nom proposé (`Easy-RSA CA`). Contrôlez :
+  `openssl x509 -in pki/ca.crt -noout -subject` doit afficher `CN={ca_cn}`. Pour recommencer,
+  `./easyrsa init-pki` efface toute la PKI.
+- `bad decrypt` et `maybe wrong password` à la signature : le mot de passe est mal tapé.
+  `build-client-full` retire alors ce qu'il avait créé : relancez la même commande.
+- `head -1 pki/private/srv.key` doit afficher `BEGIN PRIVATE KEY`. Avec `BEGIN ENCRYPTED PRIVATE KEY`,
+  `nopass` a été oublié et le service ne démarrera pas : `./easyrsa set-pass srv nopass` retire le mot
+  de passe.
+- `Request file already exists` : la demande est déjà faite, il ne reste qu'à la signer avec `sign-req`.
+  Avant de répondre `yes`, relisez `Requested type` : `server` pour `srv`, `client` pour les trois
+  autres.
+""").format(ca_cn=CA_CN), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca`, en répondant `{passphrase}` à chaque *passphrase* (deux fois à `build-ca`),
+`{ca_cn}` à *Common Name* et `yes` à *Confirm requested details* :
+
+```
+make-cadir /root/easy-rsa
+cd /root/easy-rsa
+./easyrsa init-pki
+./easyrsa build-ca
+./easyrsa build-server-full srv nopass
+./easyrsa build-client-full nomade nopass
+./easyrsa build-client-full siteb nopass
+./easyrsa build-client-full ancien nopass
+openvpn --genkey tls-crypt /root/easy-rsa/ta.key
+cp pki/ca.crt pki/issued/srv.crt pki/private/srv.key ta.key /shared/
+```
+
+Sur `srv` :
+
+```
+cd /shared
+cp ca.crt srv.crt srv.key ta.key /etc/openvpn/server/
+chmod 600 /etc/openvpn/server/srv.key /etc/openvpn/server/ta.key
+```
+""").format(passphrase=d.ca_passphrase, ca_cn=CA_CN), level=3)
             + tr("""
 - le fichier qui ne doit **jamais** quitter `ca` : @@{stays:>pki/private/ca.key|pki/ca.crt|pki/issued/srv.crt|ta.key}@@
 - ce que `sign-req server` ajoute au certificat par rapport à `sign-req client` :
@@ -1140,6 +1277,13 @@ certification** signe les certificats de tous. Sur la machine **`ca`**, en `root
 - une demande de signature (`pki/reqs/srv.req`) contient : @@{csr:>la clé publique et l'identité (CN) du demandeur|la clé privée et la clé publique du demandeur|le certificat de la CA}@@
 - le mot de passe saisi à `build-ca` protège : @@{pass:>la clé privée de la CA, demandée à chaque signature|le fichier ca.crt|les connexions des clients au serveur}@@
 """)
+            + hint(tr("""
+**Indice 1.** La première réponse est dans les remarques à la fin de la section @@ref:pki@@. Pour la
+deuxième, lancez la commande de l'étape 3 (`-ext …`) sur `pki/issued/srv.crt`, puis sur
+`pki/issued/nomade.crt`, et comparez ; pour la troisième, lisez la demande avec
+`openssl req -in pki/reqs/srv.req -noout -text`. Pour la dernière, notez quelles commandes redemandent
+ce mot de passe, et quel fichier elles nomment à ce moment-là.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Sur `ca` (les mêmes commandes, sans interaction, sont celles de l'état `final`) :
 
@@ -1294,6 +1438,51 @@ Démarrez `openvpn-client@nomade`, lisez son journal, puis `ip a show tun0`, `ip
 Essayez aussi `tcpdump -ni tun0`.
 """).format(vpn_port=VPN_PORT, vpn_addr=vpn_net.network_address, vpn_mask=_mask(vpn_net),
             srv_wan=d.ips.srv_wan.ip, vpn_srv=d.ips.vpn_srv.ip)
+            + hint(tr("""
+**Indice 1.** Chaque directive des deux fichiers est expliquée dans les tableaux de la section
+@@ref:modes@@. Le démarrage, le journal et le fichier d'état sont dans la section @@ref:config@@, les
+messages d'erreur et leur cause dans la section @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur `srv`, le tunnel de la partie 1 occupe déjà une interface `tun` : le serveur en prend une autre
+  (`tun1`, par exemple). `ip -br -4 a` les montre toutes ; l'une doit porter `{vpn_srv}`.
+- `Cannot pre-load keyfile (ta.key)` : le fichier manque dans le répertoire de la configuration.
+- Le journal de `nomade` s'arrête à `UDPv4 link remote` et celui de `srv` répète
+  `tls-crypt unwrap error: packet authentication failed` : les deux `ta.key` sont différentes. Recopiez
+  celle de `ca` sur les deux machines.
+- `Connection refused` dans le journal de `nomade` : rien n'écoute sur `srv`, le serveur est arrêté ;
+  lisez son journal.
+- Le fichier d'état n'est réécrit que toutes les 10 secondes : attendez avant de conclure.
+""").format(vpn_srv=d.ips.vpn_srv.ip), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, recopiez tel quel le fichier de l'étape 1 dans
+`/etc/openvpn/server/server.conf`, puis :
+
+```
+systemctl enable --now openvpn-server@server
+```
+
+Sur `ca` :
+
+```
+cd /root/easy-rsa
+cp pki/ca.crt pki/issued/nomade.crt pki/private/nomade.key ta.key /shared/
+```
+
+Sur `nomade`, recopiez tel quel le fichier de l'étape 3 dans `/etc/openvpn/client/nomade.conf`, puis :
+
+```
+cd /shared
+cp ca.crt nomade.crt nomade.key ta.key /etc/openvpn/client/
+chmod 600 /etc/openvpn/client/nomade.key /etc/openvpn/client/ta.key
+systemctl enable --now openvpn-client@nomade
+sleep 5
+ip -br -4 a
+ping -c 3 {vpn_srv}
+```
+""").format(vpn_srv=d.ips.vpn_srv.ip), level=3)
             + tr("""
 - la ligne du journal qui annonce que le tunnel est monté : @@{log_ok:>Initialization Sequence Completed|Peer Connection Initiated|TLS Error|UDPv4 link local}@@
 - sur `eth0` du nomade pendant le `ping` on voit : @@{wan_seen:>des datagrammes UDP 1194 entre les adresses publiques|des paquets ICMP entre les adresses du VPN|des segments TCP 443}@@
@@ -1301,6 +1490,13 @@ Essayez aussi `tcpdump -ni tun0`.
 - `remote-cert-tls server` sur le client garantit que : @@{rct:>un client de la même CA ne peut pas se faire passer pour le serveur|le serveur a bien été démarré par root|le certificat du serveur n'est pas expiré}@@
 - `ip a show tun0` sur `nomade` montre : @@{tun_addr:>une adresse du réseau du VPN|l'adresse publique du serveur|aucune adresse}@@
 """)
+            + hint(tr("""
+**Indice 1.** Pour la première réponse, comparez le journal de `nomade` au premier tableau de la section
+@@ref:diagnostic@@. La deuxième se lit dans le `tcpdump` de l'étape 4, sans filtre : regardez les
+adresses, le protocole et le port. Les deux options `tls-crypt` et `remote-cert-tls` sont expliquées
+dans la section @@ref:channels@@. Pour la dernière, comparez l'adresse affichée à celles des deux
+tableaux du début du TP (réseaux et valeurs de votre instance).
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `/etc/openvpn/server/server.conf` sur `srv` (tel qu'il sera à la fin du TP, les
 parties 4, 5 et 7 y ajoutent leurs directives) :
@@ -1414,12 +1610,59 @@ Le nomade doit atteindre les machines du site A (`ca`, `m1`, réseau `{lana}`).
 3. Depuis `nomade` : `curl http://{m1}/secret.txt` et `curl http://{m1}/` (la page affiche
    l'adresse du client telle que `m1` la voit). Vérifiez aussi `ping ca`.
 """).format(lana=lana, lana_addr=lana.network_address, lana_mask=_mask(lana), m1=d.ips.m1.ip)
+            + hint(tr("""
+**Indice 1.** Le premier cas de la section @@ref:routing@@ (« Du client vers un réseau derrière le
+serveur ») donne les trois conditions à réunir. L'effet de `push "route …"` est dans le tableau du
+serveur de la section @@ref:modes@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Unrecognized option or missing or extra parameter(s) in server.conf` … `push` : les guillemets autour
+  de `route …` manquent. Un `echo push "route …"` les enlève : utilisez un éditeur, ou mettez toute la
+  ligne entre apostrophes.
+- La route vers `{lana}` n'apparaît chez `nomade` qu'à sa **reconnexion**, quelques secondes après le
+  redémarrage du serveur.
+- La route est là mais `ping {m1}` ne répond pas : laissez-le tourner et lancez `tcpdump -ni eth1 icmp`
+  sur `srv`. Aucun paquet n'en sort : `srv` les reçoit par le tunnel et ne les transmet pas.
+- `sysctl net.ipv4.ip_forward` sur `srv` doit afficher `1`.
+""").format(lana=lana, m1=d.ips.m1.ip), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, à la fin de `/etc/openvpn/server/server.conf` :
+
+```
+push "route {lana_addr} {lana_mask}"
+```
+
+puis :
+
+```
+systemctl restart openvpn-server@server
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Sur `nomade`, une dizaine de secondes plus tard :
+
+```
+ip route
+ping -c 3 {m1}
+curl http://{m1}/secret.txt
+curl http://{m1}/
+```
+""").format(lana_addr=lana.network_address, lana_mask=_mask(lana), m1=d.ips.m1.ip), level=3)
             + tr("""
 - phrase lue dans `http://m1/secret.txt` : @@{secret:.+}@@
 - l'adresse « client » affichée par `http://m1/` est : @@{src_seen:>l'adresse VPN du nomade|l'adresse publique du nomade|l'adresse de srv sur lana}@@
 - pourquoi la réponse de `m1` retrouve-t-elle le nomade sans route ajoutée sur `m1` ?
   @@{return:>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par tun0|srv fait du NAT vers lana|le nomade est directement sur lana}@@
 """)
+            + hint(tr("""
+**Indice 1.** La phrase est le texte que renvoie le premier `curl`, à recopier en entier. Pour la
+deuxième réponse, cherchez l'adresse de la ligne `client=` parmi celles qu'affiche `ip -br -4 a` sur
+`nomade`, puis sur `srv`. Pour la troisième, suivez la réponse de `m1` pas à pas : lancez `ip route` sur
+`m1`, puis sur la machine suivante.
+"""))
             + instructor(tr("""
 **Solution.** Dans `server.conf` : `push "route {lana_addr} {lana_mask}"`, puis sur `srv`
 `sysctl -w net.ipv4.ip_forward=1` et `echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf`.
@@ -1500,6 +1743,79 @@ dialoguer avec `lana`.
    `push "route {lanb_addr} {lanb_mask}"`, relancez, puis depuis `nomade` : `ping {m2}` et
    `curl http://{m2}/secret.txt`.
 """).format(lanb=lanb, lanb_addr=lanb.network_address, lanb_mask=_mask(lanb), m1=d.ips.m1.ip, m2=d.ips.m2.ip)
+            + hint(tr("""
+**Indice 1.** Le cas « Site à site » de la section @@ref:routing@@ dit ce que le serveur doit apprendre
+et pourquoi le nomade reçoit sa route à part. Les fichiers par client (`client-config-dir`) sont dans le
+tableau du serveur de la section @@ref:modes@@, le contenu du fichier d'état dans la section
+@@ref:config@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `--client-config-dir fails with 'ccd': No such file or directory` : créez le répertoire avant de
+  relancer le serveur.
+- Un fichier de `ccd` porte exactement le nom du certificat (`siteb`, `nomade`), sans extension.
+  `Could not access file 'ccd/siteb': Permission denied` : le serveur tourne sous `nobody`, le fichier
+  doit être lisible par tous (mode `644`).
+- `ping` entre `m1` et `m2` : il échoue tant que les étapes 2 **et** 3 ne sont pas terminées. Contrôlez
+  les trois maillons : la ligne `ROUTING_TABLE,{lanb},siteb` du fichier d'état, la route vers `{lanb}`
+  dans `ip route` sur `srv`, et `sysctl net.ipv4.ip_forward` sur `gwb`.
+- Chaque client lit ses routes à la connexion : après une modification dans `ccd`, relancez le serveur
+  et attendez une dizaine de secondes.
+- `Redirect Host` dans le `ping` de `nomade` vers `m2` n'est pas une panne : `srv` signale qu'il renvoie
+  le paquet par l'interface où il l'a reçu. `ping` compte ce message comme une erreur ; une ligne
+  `bytes from` suffit.
+""").format(lanb=lanb), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca` :
+
+```
+cd /root/easy-rsa
+cp pki/ca.crt pki/issued/siteb.crt pki/private/siteb.key ta.key /shared/
+```
+
+Sur `gwb`, dans `/etc/openvpn/client/siteb.conf` :
+
+```
+{client_conf}```
+
+puis :
+
+```
+cd /shared
+cp ca.crt siteb.crt siteb.key ta.key /etc/openvpn/client/
+chmod 600 /etc/openvpn/client/siteb.key /etc/openvpn/client/ta.key
+systemctl enable --now openvpn-client@siteb
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Sur `srv`, à la fin de `/etc/openvpn/server/server.conf` :
+
+```
+client-config-dir ccd
+route {lanb_addr} {lanb_mask}
+```
+
+puis :
+
+```
+cd /etc/openvpn/server
+mkdir -p ccd
+echo 'iroute {lanb_addr} {lanb_mask}' > ccd/siteb
+echo 'push "route {lanb_addr} {lanb_mask}"' > ccd/nomade
+chmod 644 ccd/siteb ccd/nomade
+systemctl restart openvpn-server@server
+```
+
+Sur `nomade`, une dizaine de secondes plus tard :
+
+```
+ping -c 3 {m2}
+curl http://{m2}/secret.txt
+```
+""").format(client_conf=self.net_scheme.client_conf('siteb'), lanb_addr=lanb.network_address,
+                  lanb_mask=_mask(lanb), m2=d.ips.m2.ip), level=3)
             + tr("""
 - phrase lue dans `http://m2/secret.txt` depuis `nomade` : @@{secret:.+}@@
 - `iroute` dans `ccd/siteb` renseigne : @@{iroute:>OpenVPN : quel client est la passerelle de ce réseau|le noyau du serveur : envoyer ces paquets dans tun0|le client : la route à installer chez lui}@@
@@ -1507,6 +1823,12 @@ dialoguer avec `lana`.
 - si la ligne `push "route …"` vers `lanb` était dans `server.conf` plutôt que dans `ccd/nomade` :
   @@{ccd_push:>gwb aurait une route vers son propre LAN par le tunnel|rien ne changerait|le nomade perdrait sa route vers lana}@@
 """)
+            + hint(tr("""
+**Indice 1.** La phrase est le texte que renvoie `curl` depuis `nomade`. `iroute` et `route` sont
+expliquées côte à côte dans le cas « Site à site » de la section @@ref:routing@@. Pour la dernière
+réponse, demandez-vous quels clients reçoivent un `push` écrit dans `server.conf`, puis regardez dans
+`ip route`, sur `gwb`, comment cette machine joint déjà `lanb`.
+"""))
             + instructor(tr("""
 **Solution.** `/etc/openvpn/client/siteb.conf` sur `gwb` :
 
@@ -1611,12 +1933,63 @@ nft add rule ip nat postrouting ip saddr {vpn} oifname eth0 masquerade
 (ou écrivez ces règles dans `/etc/nftables.conf` et chargez-le avec `nft -f`). Refaites le
 `curl` depuis `nomade` et vérifiez que `gwb` a toujours sa route par défaut.
 """).format(web=d.ips.web.ip, vpn=vpn_net)
+            + hint(tr("""
+**Indice 1.** Le cas « Tunnel complet » de la section @@ref:routing@@ explique les routes que le client
+ajoute, et la règle que le serveur doit appliquer aux paquets qui sortent vers Internet.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ip route` sur `nomade` n'a pas changé une dizaine de secondes après le redémarrage du serveur :
+  `ccd/nomade` n'a pas été lu (nom du fichier, mode `644`), ou la ligne n'y est pas.
+- Pendant le `curl` qui échoue, lancez `tcpdump -ni eth0 host {web}` sur `srv` : des demandes partent,
+  rien ne revient. Regardez leur adresse source.
+- `syntax error near unexpected token` à `nft add chain` : les apostrophes autour de la commande
+  manquent, le shell lit lui-même les accolades et le `;`.
+- `nft list ruleset` sur `srv` doit montrer la règle une seule fois ; tapée deux fois, elle y est en
+  double.
+- `gwb` reçoit lui aussi de nouvelles routes : la directive est dans `server.conf` ; sa place est dans
+  `ccd/nomade`.
+""").format(web=d.ips.web.ip), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, le fichier `/etc/openvpn/server/ccd/nomade` devient :
+
+```
+{ccd_nomade}```
+
+et `/etc/nftables.conf` contient :
+
+```
+{nft}```
+
+puis :
+
+```
+chmod 644 /etc/openvpn/server/ccd/nomade
+nft -f /etc/nftables.conf
+systemctl restart openvpn-server@server
+```
+
+Sur `nomade`, une dizaine de secondes plus tard :
+
+```
+ip route
+curl http://{web}/
+```
+""").format(ccd_nomade=self.net_scheme.ccd_nomade(), nft=self.net_scheme.nft_nat(), web=d.ips.web.ip), level=3)
             + tr("""
 - `redirect-gateway def1` installe chez le client : @@{def1:>deux routes 0.0.0.0/1 et 128.0.0.0/1, plus précises que la route par défaut qui reste en place|une nouvelle route par défaut à la place de l'ancienne|une route vers le réseau du serveur seulement}@@
 - adresse client affichée par `http://web/` depuis `nomade` une fois le tunnel complet et le NAT en place : @@{inet_sees:[0-9.]+}@@
 - pourquoi le NAT est-il nécessaire ? @@{nat:>Internet n'a pas de route vers le réseau du VPN : les réponses ne reviendraient pas|OpenVPN ne peut pas chiffrer les paquets vers Internet|le nomade n'a pas de route par défaut}@@
 - routeur par défaut de `gwb` après cette partie : @@{gwb_default:[0-9.]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Pour la première réponse, comparez `ip route` sur `nomade` avant et après l'étape 2 :
+quelles lignes sont nouvelles, l'ancienne route par défaut est-elle encore là ? La deuxième est la
+valeur de `client=` dans le dernier `curl`. Pour le NAT, pensez au chemin du **retour** : à quelle
+adresse `web` répond-il, et qui connaît ce réseau ? La dernière est dans la ligne `default` de
+`ip route`, sur `gwb`.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `/etc/openvpn/server/ccd/nomade` :
 
@@ -1719,12 +2092,75 @@ Le portable de l'utilisateur `ancien` a été volé : son certificat doit être 
    /etc/openvpn/client/ta.key --remote-cert-tls server --route-nopull --verb 3` (arrêt par
    Ctrl-C), en regardant le journal du serveur.
 """).format(srv_wan=d.ips.srv_wan.ip, vpn_port=VPN_PORT)
+            + hint(tr("""
+**Indice 1.** Les deux commandes d'easy-rsa et la directive du serveur sont dans la section @@ref:pki@@
+(le point sur la révocation), avec le mode que doit avoir le fichier. Les messages d'un certificat
+refusé sont dans la section @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'ordre compte : une CRL créée **avant** la révocation ne contient pas le certificat. Le
+  `Serial Number` qu'affiche `openssl crl` doit être celui de la ligne `ancien` de `pki/index.txt`.
+- `revoke` retire `ancien.crt` de `pki/issued` : il est désormais dans `pki/revoked/certs_by_serial/`,
+  sous son numéro de série. La clé reste dans `pki/private`.
+- `--crl-verify fails with 'crl.pem': No such file or directory` : copiez le fichier avant de relancer
+  le serveur.
+- Plus aucun client ne se connecte et le journal du serveur dit `CRL: cannot read: crl.pem` : le fichier
+  n'est pas lisible par `nobody`. `gen-crl` le crée en mode `600`, et `cp` garde ce mode.
+- La sortie du client révoqué s'arrête après `VERIFY OK: depth=0, CN=srv`, sans dire pourquoi : la
+  raison est dans le journal de `srv`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca` (mot de passe `{passphrase}`, et `yes` pour confirmer) :
+
+```
+cd /root/easy-rsa
+./easyrsa revoke ancien
+./easyrsa gen-crl
+cp pki/crl.pem /shared/
+cp pki/revoked/certs_by_serial/*.crt /shared/ancien.crt
+cp pki/private/ancien.key /shared/
+```
+
+Sur `srv`, à la fin de `/etc/openvpn/server/server.conf` :
+
+```
+crl-verify crl.pem
+```
+
+puis :
+
+```
+cp /shared/crl.pem /etc/openvpn/server/
+chmod 644 /etc/openvpn/server/crl.pem
+systemctl restart openvpn-server@server
+```
+
+Sur `nomade`, copiez les deux fichiers, puis lancez la commande de l'étape 3 :
+
+```
+cp /shared/ancien.crt /shared/ancien.key /root/
+```
+
+et lisez la raison du refus sur `srv` :
+
+```
+journalctl -u openvpn-server@server | grep ancien
+```
+""").format(passphrase=d.ca_passphrase), level=3)
             + tr("""
 - lettre qui marque un certificat révoqué dans `pki/index.txt` : @@{letter:>V|R|E}@@
 - ce que le journal du **serveur** affiche pour le client révoqué : @@{log:>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
 - faut-il redémarrer le serveur après avoir recopié une nouvelle CRL ? @@{restart:>non : la CRL est relue à chaque connexion si le fichier a changé|oui, toujours|oui, et redémarrer aussi les clients}@@
 - la révocation coupe-t-elle une session de `ancien` déjà ouverte ? @@{session:>non, à la prochaine renégociation TLS (reneg-sec) ou au redémarrage du serveur|oui, immédiatement|oui, au prochain paquet de données}@@
 """)
+            + hint(tr("""
+**Indice 1.** La lettre est la première de la ligne `ancien` de `pki/index.txt`. La deuxième réponse se
+lit dans le journal de `srv` pendant l'essai de l'étape 3. Les deux dernières sont dans la section
+@@ref:pki@@, au point sur la révocation : quand le serveur relit-il le fichier, et quand vérifie-t-il de
+nouveau un client déjà connecté ?
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Sur `ca` : `./easyrsa revoke ancien && ./easyrsa gen-crl && cp pki/crl.pem /shared/` ;
 sur `srv` : `cp /shared/crl.pem /etc/openvpn/server/ && chmod 644 /etc/openvpn/server/crl.pem`, puis
@@ -2607,6 +3043,173 @@ keys!), for example through `/shared`.
 `tcpdump -ni eth0 udp` on `gwb` during a `ping` and observe.
 """,
     """
+**Indice 1.** Les directives d'un tunnel entre deux pairs sont dans le premier paragraphe de la section
+@@ref:modes@@, les trois façons d'authentifier un pair dans la section @@ref:channels@@. Les noms des
+unités systemd et la commande qui affiche leur journal sont dans la section @@ref:config@@.
+""": """
+**Hint 1.** The directives of a tunnel between two peers are in the first paragraph of section
+@@ref:modes@@, the three ways to authenticate a peer in section @@ref:channels@@. The names of the
+systemd units and the command that shows their log are in section @@ref:config@@.
+""",
+    """
+**Indice 2.**
+
+- Chaque fichier porte l'empreinte **de l'autre**. Si vous vous êtes trompé, le journal de la machine
+  qui refuse son pair affiche `certificate hash verification failed. (got certificate fingerprint: …)` :
+  la valeur entre parenthèses est celle du certificat reçu, donc celle à écrire.
+- `Unrecognized option or missing or extra parameter(s) in p2p.conf` … `peer-fingerprint` : le texte
+  `sha256 Fingerprint=` a été recopié avec l'empreinte ; gardez seulement ce qui suit le `=`.
+- `You must define DH file (--dh)` : la ligne `dh none` manque sur `srv`.
+- `tun0` existe dès que le service démarre, même sans pair : seul le `ping` prouve que le tunnel
+  fonctionne. Dans `ifconfig`, l'adresse **locale** est la première : les deux fichiers les donnent en
+  ordre inverse.
+""": """
+**Hint 2.**
+
+- Each file holds the fingerprint of **the other one**. If you made a mistake, the log of the machine
+  that refuses its peer prints `certificate hash verification failed. (got certificate fingerprint: …)`:
+  the value in parentheses is the one of the certificate received, so the one to write.
+- `Unrecognized option or missing or extra parameter(s) in p2p.conf` … `peer-fingerprint`: the text
+  `sha256 Fingerprint=` was copied with the fingerprint; keep only what follows the `=`.
+- `You must define DH file (--dh)`: the line `dh none` is missing on `srv`.
+- `tun0` exists as soon as the service starts, even without a peer: only the `ping` proves that the
+  tunnel works. In `ifconfig`, the **local** address comes first: the two files give them in opposite
+  orders.
+""",
+    """
+**Indice 3.** Sur `srv` :
+
+```
+cd /etc/openvpn/server
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -sha256 -days 3650 \\
+        -subj /CN=srv -keyout p2p.key -out p2p.crt
+openssl x509 -in p2p.crt -noout -fingerprint -sha256 | cut -d= -f2 > /shared/srv.fp
+```
+
+Sur `gwb` :
+
+```
+cd /etc/openvpn/client
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -sha256 -days 3650 \\
+        -subj /CN=gwb -keyout p2p.key -out p2p.crt
+openssl x509 -in p2p.crt -noout -fingerprint -sha256 | cut -d= -f2 > /shared/gwb.fp
+```
+
+Sur `srv`, dans `/etc/openvpn/server/p2p.conf` :
+
+```
+dev tun
+port {p2p_port}
+proto udp
+ifconfig {p2p_srv} {p2p_gwb}
+tls-server
+dh none
+cert p2p.crt
+key p2p.key
+keepalive 10 60
+verb 3
+```
+
+puis la ligne qui manque, et le démarrage :
+
+```
+cd /etc/openvpn/server
+echo "peer-fingerprint $(cat /shared/gwb.fp)" >> p2p.conf
+systemctl enable --now openvpn-server@p2p
+```
+
+Sur `gwb`, dans `/etc/openvpn/client/p2p.conf` :
+
+```
+dev tun
+proto udp
+remote {srv_wan} {p2p_port}
+nobind
+ifconfig {p2p_gwb} {p2p_srv}
+tls-client
+cert p2p.crt
+key p2p.key
+keepalive 10 60
+verb 3
+```
+
+puis de même :
+
+```
+cd /etc/openvpn/client
+echo "peer-fingerprint $(cat /shared/srv.fp)" >> p2p.conf
+systemctl enable --now openvpn-client@p2p
+sleep 5
+ping -c 3 {p2p_srv}
+```
+""": """
+**Hint 3.** On `srv`:
+
+```
+cd /etc/openvpn/server
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -sha256 -days 3650 \\
+        -subj /CN=srv -keyout p2p.key -out p2p.crt
+openssl x509 -in p2p.crt -noout -fingerprint -sha256 | cut -d= -f2 > /shared/srv.fp
+```
+
+On `gwb`:
+
+```
+cd /etc/openvpn/client
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 -nodes -sha256 -days 3650 \\
+        -subj /CN=gwb -keyout p2p.key -out p2p.crt
+openssl x509 -in p2p.crt -noout -fingerprint -sha256 | cut -d= -f2 > /shared/gwb.fp
+```
+
+On `srv`, in `/etc/openvpn/server/p2p.conf`:
+
+```
+dev tun
+port {p2p_port}
+proto udp
+ifconfig {p2p_srv} {p2p_gwb}
+tls-server
+dh none
+cert p2p.crt
+key p2p.key
+keepalive 10 60
+verb 3
+```
+
+then the line that is missing, and the start:
+
+```
+cd /etc/openvpn/server
+echo "peer-fingerprint $(cat /shared/gwb.fp)" >> p2p.conf
+systemctl enable --now openvpn-server@p2p
+```
+
+On `gwb`, in `/etc/openvpn/client/p2p.conf`:
+
+```
+dev tun
+proto udp
+remote {srv_wan} {p2p_port}
+nobind
+ifconfig {p2p_gwb} {p2p_srv}
+tls-client
+cert p2p.crt
+key p2p.key
+keepalive 10 60
+verb 3
+```
+
+then likewise:
+
+```
+cd /etc/openvpn/client
+echo "peer-fingerprint $(cat /shared/srv.fp)" >> p2p.conf
+systemctl enable --now openvpn-client@p2p
+sleep 5
+ping -c 3 {p2p_srv}
+```
+""",
+    """
 - protocole et port vus sur le `wan` pendant le `ping` : @@{proto:>UDP|TCP|ICMP|GRE}@@ @@{port:[0-9]+}@@
 - le `ping` (ICMP) est-il visible en clair sur le `wan` ? @@{icmp_wan:>non, il est chiffré dans les datagrammes UDP|oui, entre les deux adresses du tunnel|oui, entre les deux adresses publiques}@@
 - ce qui authentifie le pair ici : @@{auth:>l'empreinte SHA-256 de son certificat|une autorité de certification commune|une clé statique partagée|son adresse IP}@@
@@ -2616,6 +3219,18 @@ keys!), for example through `/shared`.
 - is the `ping` (ICMP) visible in the clear on the `wan`? @@{icmp_wan:>no, it is encrypted inside the UDP datagrams>>>non, il est chiffré dans les datagrammes UDP|yes, between the two addresses of the tunnel>>>oui, entre les deux adresses du tunnel|yes, between the two public addresses>>>oui, entre les deux adresses publiques}@@
 - what authenticates the peer here: @@{auth:>the SHA-256 fingerprint of its certificate>>>l'empreinte SHA-256 de son certificat|a common certificate authority>>>une autorité de certification commune|a shared static key>>>une clé statique partagée|its IP address>>>son adresse IP}@@
 - a `tun` interface carries: @@{tun:>IP packets (layer 3)>>>des paquets IP (niveau 3)|Ethernet frames (layer 2)>>>des trames Ethernet (niveau 2)|UDP datagrams>>>des datagrammes UDP}@@
+""",
+    """
+**Indice 1.** Pour les deux premières réponses, lancez `tcpdump` sur `eth0` pendant un `ping`, puis
+recommencez **sans** le filtre `udp`, qui cacherait les autres protocoles, et comparez avec
+`tcpdump -ni tun0`. Pour la troisième, cherchez la directive de `p2p.conf` qui diffère d'une machine à
+l'autre selon le certificat, puis le tableau de la section @@ref:channels@@ ; pour la dernière, lisez la
+section @@ref:tunnel@@.
+""": """
+**Hint 1.** For the first two answers, run `tcpdump` on `eth0` during a `ping`, then again **without**
+the `udp` filter, which would hide the other protocols, and compare with `tcpdump -ni tun0`. For the
+third one, look for the directive of `p2p.conf` that depends on the certificate of the other machine,
+then for the table of section @@ref:channels@@; for the last one, read section @@ref:tunnel@@.
 """,
     """
 **Solution.** `/etc/openvpn/server/p2p.conf` sur `srv` :
@@ -2700,6 +3315,91 @@ certificates. On the **`ca`** machine, as `root`:
    (through `/shared`; the keys in mode `600`).
 """,
     """
+**Indice 1.** Les commandes d'easy-rsa, dans l'ordre, sont dans la section @@ref:pki@@, avec la liste
+des fichiers que chaque machine doit recevoir et la façon de les transférer par `/shared`.
+""": """
+**Hint 1.** The commands of easy-rsa, in order, are in section @@ref:pki@@, with the list of the files
+each machine must receive and the way to transfer them through `/shared`.
+""",
+    """
+**Indice 2.**
+
+- À `build-ca`, la touche Entrée seule garde le nom proposé (`Easy-RSA CA`). Contrôlez :
+  `openssl x509 -in pki/ca.crt -noout -subject` doit afficher `CN={ca_cn}`. Pour recommencer,
+  `./easyrsa init-pki` efface toute la PKI.
+- `bad decrypt` et `maybe wrong password` à la signature : le mot de passe est mal tapé.
+  `build-client-full` retire alors ce qu'il avait créé : relancez la même commande.
+- `head -1 pki/private/srv.key` doit afficher `BEGIN PRIVATE KEY`. Avec `BEGIN ENCRYPTED PRIVATE KEY`,
+  `nopass` a été oublié et le service ne démarrera pas : `./easyrsa set-pass srv nopass` retire le mot
+  de passe.
+- `Request file already exists` : la demande est déjà faite, il ne reste qu'à la signer avec `sign-req`.
+  Avant de répondre `yes`, relisez `Requested type` : `server` pour `srv`, `client` pour les trois
+  autres.
+""": """
+**Hint 2.**
+
+- At `build-ca`, the Enter key alone keeps the name offered (`Easy-RSA CA`). Check:
+  `openssl x509 -in pki/ca.crt -noout -subject` must print `CN={ca_cn}`. To start again,
+  `./easyrsa init-pki` erases the whole PKI.
+- `bad decrypt` and `maybe wrong password` when signing: the password was mistyped. `build-client-full`
+  then removes what it had created: run the same command again.
+- `head -1 pki/private/srv.key` must print `BEGIN PRIVATE KEY`. With `BEGIN ENCRYPTED PRIVATE KEY`,
+  `nopass` was forgotten and the service will not start: `./easyrsa set-pass srv nopass` removes the
+  password.
+- `Request file already exists`: the request is already made, all that is left is to sign it with
+  `sign-req`. Before you answer `yes`, read `Requested type` again: `server` for `srv`, `client` for the
+  other three.
+""",
+    """
+**Indice 3.** Sur `ca`, en répondant `{passphrase}` à chaque *passphrase* (deux fois à `build-ca`),
+`{ca_cn}` à *Common Name* et `yes` à *Confirm requested details* :
+
+```
+make-cadir /root/easy-rsa
+cd /root/easy-rsa
+./easyrsa init-pki
+./easyrsa build-ca
+./easyrsa build-server-full srv nopass
+./easyrsa build-client-full nomade nopass
+./easyrsa build-client-full siteb nopass
+./easyrsa build-client-full ancien nopass
+openvpn --genkey tls-crypt /root/easy-rsa/ta.key
+cp pki/ca.crt pki/issued/srv.crt pki/private/srv.key ta.key /shared/
+```
+
+Sur `srv` :
+
+```
+cd /shared
+cp ca.crt srv.crt srv.key ta.key /etc/openvpn/server/
+chmod 600 /etc/openvpn/server/srv.key /etc/openvpn/server/ta.key
+```
+""": """
+**Hint 3.** On `ca`, answering `{passphrase}` to each *passphrase* (twice at `build-ca`), `{ca_cn}` to
+*Common Name* and `yes` to *Confirm requested details*:
+
+```
+make-cadir /root/easy-rsa
+cd /root/easy-rsa
+./easyrsa init-pki
+./easyrsa build-ca
+./easyrsa build-server-full srv nopass
+./easyrsa build-client-full nomade nopass
+./easyrsa build-client-full siteb nopass
+./easyrsa build-client-full ancien nopass
+openvpn --genkey tls-crypt /root/easy-rsa/ta.key
+cp pki/ca.crt pki/issued/srv.crt pki/private/srv.key ta.key /shared/
+```
+
+On `srv`:
+
+```
+cd /shared
+cp ca.crt srv.crt srv.key ta.key /etc/openvpn/server/
+chmod 600 /etc/openvpn/server/srv.key /etc/openvpn/server/ta.key
+```
+""",
+    """
 - le fichier qui ne doit **jamais** quitter `ca` : @@{stays:>pki/private/ca.key|pki/ca.crt|pki/issued/srv.crt|ta.key}@@
 - ce que `sign-req server` ajoute au certificat par rapport à `sign-req client` :
   @@{type:>l'extension extendedKeyUsage = TLS Web Server Authentication|une durée de validité plus longue|une clé RSA plus grande|le mot de passe du serveur}@@
@@ -2711,6 +3411,18 @@ certificates. On the **`ca`** machine, as `root`:
   @@{type:>the extendedKeyUsage = TLS Web Server Authentication extension>>>l'extension extendedKeyUsage = TLS Web Server Authentication|a longer validity period>>>une durée de validité plus longue|a larger RSA key>>>une clé RSA plus grande|the password of the server>>>le mot de passe du serveur}@@
 - a signing request (`pki/reqs/srv.req`) contains: @@{csr:>the public key and the identity (CN) of the requester>>>la clé publique et l'identité (CN) du demandeur|the private key and the public key of the requester>>>la clé privée et la clé publique du demandeur|the certificate of the CA>>>le certificat de la CA}@@
 - the password typed at `build-ca` protects: @@{pass:>the private key of the CA, asked at every signature>>>la clé privée de la CA, demandée à chaque signature|the ca.crt file>>>le fichier ca.crt|the connections of the clients to the server>>>les connexions des clients au serveur}@@
+""",
+    """
+**Indice 1.** La première réponse est dans les remarques à la fin de la section @@ref:pki@@. Pour la
+deuxième, lancez la commande de l'étape 3 (`-ext …`) sur `pki/issued/srv.crt`, puis sur
+`pki/issued/nomade.crt`, et comparez ; pour la troisième, lisez la demande avec
+`openssl req -in pki/reqs/srv.req -noout -text`. Pour la dernière, notez quelles commandes redemandent
+ce mot de passe, et quel fichier elles nomment à ce moment-là.
+""": """
+**Hint 1.** The first answer is in the remarks at the end of section @@ref:pki@@. For the second one,
+run the command of step 3 (`-ext …`) on `pki/issued/srv.crt`, then on `pki/issued/nomade.crt`, and
+compare; for the third one, read the request with `openssl req -in pki/reqs/srv.req -noout -text`. For
+the last one, note which commands ask for this password again, and which file they name at that moment.
 """,
     """
 **Solution.** Sur `ca` (les mêmes commandes, sans interaction, sont celles de l'état `final`) :
@@ -2879,6 +3591,92 @@ Start `openvpn-client@nomade`, read its log, then `ip a show tun0`, `ip route`,
 Also try `tcpdump -ni tun0`.
 """,
     """
+**Indice 1.** Chaque directive des deux fichiers est expliquée dans les tableaux de la section
+@@ref:modes@@. Le démarrage, le journal et le fichier d'état sont dans la section @@ref:config@@, les
+messages d'erreur et leur cause dans la section @@ref:diagnostic@@.
+""": """
+**Hint 1.** Each directive of the two files is explained in the tables of section @@ref:modes@@. The
+start, the log and the status file are in section @@ref:config@@, the error messages and their cause in
+section @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- Sur `srv`, le tunnel de la partie 1 occupe déjà une interface `tun` : le serveur en prend une autre
+  (`tun1`, par exemple). `ip -br -4 a` les montre toutes ; l'une doit porter `{vpn_srv}`.
+- `Cannot pre-load keyfile (ta.key)` : le fichier manque dans le répertoire de la configuration.
+- Le journal de `nomade` s'arrête à `UDPv4 link remote` et celui de `srv` répète
+  `tls-crypt unwrap error: packet authentication failed` : les deux `ta.key` sont différentes. Recopiez
+  celle de `ca` sur les deux machines.
+- `Connection refused` dans le journal de `nomade` : rien n'écoute sur `srv`, le serveur est arrêté ;
+  lisez son journal.
+- Le fichier d'état n'est réécrit que toutes les 10 secondes : attendez avant de conclure.
+""": """
+**Hint 2.**
+
+- On `srv`, the tunnel of part 1 already holds a `tun` interface: the server takes another one (`tun1`,
+  for instance). `ip -br -4 a` shows them all; one of them must have `{vpn_srv}`.
+- `Cannot pre-load keyfile (ta.key)`: the file is missing in the directory of the configuration.
+- The log of `nomade` stops at `UDPv4 link remote` and the one of `srv` repeats
+  `tls-crypt unwrap error: packet authentication failed`: the two `ta.key` are different. Copy the one
+  of `ca` to both machines.
+- `Connection refused` in the log of `nomade`: nothing listens on `srv`, the server is stopped; read its
+  log.
+- The status file is written again only every 10 seconds: wait before you conclude.
+""",
+    """
+**Indice 3.** Sur `srv`, recopiez tel quel le fichier de l'étape 1 dans
+`/etc/openvpn/server/server.conf`, puis :
+
+```
+systemctl enable --now openvpn-server@server
+```
+
+Sur `ca` :
+
+```
+cd /root/easy-rsa
+cp pki/ca.crt pki/issued/nomade.crt pki/private/nomade.key ta.key /shared/
+```
+
+Sur `nomade`, recopiez tel quel le fichier de l'étape 3 dans `/etc/openvpn/client/nomade.conf`, puis :
+
+```
+cd /shared
+cp ca.crt nomade.crt nomade.key ta.key /etc/openvpn/client/
+chmod 600 /etc/openvpn/client/nomade.key /etc/openvpn/client/ta.key
+systemctl enable --now openvpn-client@nomade
+sleep 5
+ip -br -4 a
+ping -c 3 {vpn_srv}
+```
+""": """
+**Hint 3.** On `srv`, copy the file of step 1 as it is into `/etc/openvpn/server/server.conf`, then:
+
+```
+systemctl enable --now openvpn-server@server
+```
+
+On `ca`:
+
+```
+cd /root/easy-rsa
+cp pki/ca.crt pki/issued/nomade.crt pki/private/nomade.key ta.key /shared/
+```
+
+On `nomade`, copy the file of step 3 as it is into `/etc/openvpn/client/nomade.conf`, then:
+
+```
+cd /shared
+cp ca.crt nomade.crt nomade.key ta.key /etc/openvpn/client/
+chmod 600 /etc/openvpn/client/nomade.key /etc/openvpn/client/ta.key
+systemctl enable --now openvpn-client@nomade
+sleep 5
+ip -br -4 a
+ping -c 3 {vpn_srv}
+```
+""",
+    """
 - la ligne du journal qui annonce que le tunnel est monté : @@{log_ok:>Initialization Sequence Completed|Peer Connection Initiated|TLS Error|UDPv4 link local}@@
 - sur `eth0` du nomade pendant le `ping` on voit : @@{wan_seen:>des datagrammes UDP 1194 entre les adresses publiques|des paquets ICMP entre les adresses du VPN|des segments TCP 443}@@
 - `tls-crypt ta.key` : @@{tls_crypt:>chiffre et authentifie le canal de contrôle TLS avec une clé partagée|remplace le certificat du serveur|chiffre les données du tunnel à la place d'AES}@@
@@ -2890,6 +3688,19 @@ Also try `tcpdump -ni tun0`.
 - `tls-crypt ta.key`: @@{tls_crypt:>encrypts and authenticates the TLS control channel with a shared key>>>chiffre et authentifie le canal de contrôle TLS avec une clé partagée|replaces the certificate of the server>>>remplace le certificat du serveur|encrypts the data of the tunnel instead of AES>>>chiffre les données du tunnel à la place d'AES}@@
 - `remote-cert-tls server` on the client guarantees that: @@{rct:>a client of the same CA cannot impersonate the server>>>un client de la même CA ne peut pas se faire passer pour le serveur|the server was indeed started by root>>>le serveur a bien été démarré par root|the certificate of the server has not expired>>>le certificat du serveur n'est pas expiré}@@
 - `ip a show tun0` on `nomade` shows: @@{tun_addr:>an address of the VPN network>>>une adresse du réseau du VPN|the public address of the server>>>l'adresse publique du serveur|no address>>>aucune adresse}@@
+""",
+    """
+**Indice 1.** Pour la première réponse, comparez le journal de `nomade` au premier tableau de la section
+@@ref:diagnostic@@. La deuxième se lit dans le `tcpdump` de l'étape 4, sans filtre : regardez les
+adresses, le protocole et le port. Les deux options `tls-crypt` et `remote-cert-tls` sont expliquées
+dans la section @@ref:channels@@. Pour la dernière, comparez l'adresse affichée à celles des deux
+tableaux du début du TP (réseaux et valeurs de votre instance).
+""": """
+**Hint 1.** For the first answer, compare the log of `nomade` with the first table of section
+@@ref:diagnostic@@. The second one is read in the `tcpdump` of step 4, without a filter: look at the
+addresses, the protocol and the port. The two options `tls-crypt` and `remote-cert-tls` are explained in
+section @@ref:channels@@. For the last one, compare the address shown with those of the two tables at
+the beginning of the lab (networks and values of your instance).
 """,
     """
 **Solution.** `/etc/openvpn/server/server.conf` sur `srv` (tel qu'il sera à la fin du TP, les
@@ -2969,6 +3780,85 @@ The roaming host `nomade` must reach the machines of site A (`ca`, `m1`, network
    address of the client as `m1` sees it). Also check `ping ca`.
 """,
     """
+**Indice 1.** Le premier cas de la section @@ref:routing@@ (« Du client vers un réseau derrière le
+serveur ») donne les trois conditions à réunir. L'effet de `push "route …"` est dans le tableau du
+serveur de la section @@ref:modes@@.
+""": """
+**Hint 1.** The first case of section @@ref:routing@@ ("From the client to a network behind the
+server") gives the three conditions to meet. The effect of `push "route …"` is in the table of the
+server in section @@ref:modes@@.
+""",
+    """
+**Indice 2.**
+
+- `Unrecognized option or missing or extra parameter(s) in server.conf` … `push` : les guillemets autour
+  de `route …` manquent. Un `echo push "route …"` les enlève : utilisez un éditeur, ou mettez toute la
+  ligne entre apostrophes.
+- La route vers `{lana}` n'apparaît chez `nomade` qu'à sa **reconnexion**, quelques secondes après le
+  redémarrage du serveur.
+- La route est là mais `ping {m1}` ne répond pas : laissez-le tourner et lancez `tcpdump -ni eth1 icmp`
+  sur `srv`. Aucun paquet n'en sort : `srv` les reçoit par le tunnel et ne les transmet pas.
+- `sysctl net.ipv4.ip_forward` sur `srv` doit afficher `1`.
+""": """
+**Hint 2.**
+
+- `Unrecognized option or missing or extra parameter(s) in server.conf` … `push`: the quotes around
+  `route …` are missing. An `echo push "route …"` removes them: use an editor, or put the whole line
+  between single quotes.
+- The route to `{lana}` appears on `nomade` only when it **reconnects**, a few seconds after the restart
+  of the server.
+- The route is there but `ping {m1}` gets no reply: leave it running and start `tcpdump -ni eth1 icmp`
+  on `srv`. No packet leaves: `srv` receives them through the tunnel and does not forward them.
+- `sysctl net.ipv4.ip_forward` on `srv` must print `1`.
+""",
+    """
+**Indice 3.** Sur `srv`, à la fin de `/etc/openvpn/server/server.conf` :
+
+```
+push "route {lana_addr} {lana_mask}"
+```
+
+puis :
+
+```
+systemctl restart openvpn-server@server
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Sur `nomade`, une dizaine de secondes plus tard :
+
+```
+ip route
+ping -c 3 {m1}
+curl http://{m1}/secret.txt
+curl http://{m1}/
+```
+""": """
+**Hint 3.** On `srv`, at the end of `/etc/openvpn/server/server.conf`:
+
+```
+push "route {lana_addr} {lana_mask}"
+```
+
+then:
+
+```
+systemctl restart openvpn-server@server
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+On `nomade`, about ten seconds later:
+
+```
+ip route
+ping -c 3 {m1}
+curl http://{m1}/secret.txt
+curl http://{m1}/
+```
+""",
+    """
 - phrase lue dans `http://m1/secret.txt` : @@{secret:.+}@@
 - l'adresse « client » affichée par `http://m1/` est : @@{src_seen:>l'adresse VPN du nomade|l'adresse publique du nomade|l'adresse de srv sur lana}@@
 - pourquoi la réponse de `m1` retrouve-t-elle le nomade sans route ajoutée sur `m1` ?
@@ -2978,6 +3868,17 @@ The roaming host `nomade` must reach the machines of site A (`ca`, `m1`, network
 - the "client" address shown by `http://m1/` is: @@{src_seen:>the VPN address of nomade>>>l'adresse VPN du nomade|the public address of nomade>>>l'adresse publique du nomade|the address of srv on lana>>>l'adresse de srv sur lana}@@
 - why does the reply of `m1` find its way back to `nomade` without any route added on `m1`?
   @@{return:>m1 has srv as its default router, which knows the VPN network through tun0>>>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par tun0|srv does NAT towards lana>>>srv fait du NAT vers lana|nomade is directly on lana>>>le nomade est directement sur lana}@@
+""",
+    """
+**Indice 1.** La phrase est le texte que renvoie le premier `curl`, à recopier en entier. Pour la
+deuxième réponse, cherchez l'adresse de la ligne `client=` parmi celles qu'affiche `ip -br -4 a` sur
+`nomade`, puis sur `srv`. Pour la troisième, suivez la réponse de `m1` pas à pas : lancez `ip route` sur
+`m1`, puis sur la machine suivante.
+""": """
+**Hint 1.** The sentence is the text the first `curl` returns, to be copied in full. For the second
+answer, look for the address of the `client=` line among those that `ip -br -4 a` prints on `nomade`,
+then on `srv`. For the third one, follow the reply of `m1` step by step: run `ip route` on `m1`, then on
+the next machine.
 """,
     """
 **Solution.** Dans `server.conf` : `push "route {lana_addr} {lana_mask}"`, puis sur `srv`
@@ -3048,6 +3949,146 @@ communicate with `lana`.
    `curl http://{m2}/secret.txt`.
 """,
     """
+**Indice 1.** Le cas « Site à site » de la section @@ref:routing@@ dit ce que le serveur doit apprendre
+et pourquoi le nomade reçoit sa route à part. Les fichiers par client (`client-config-dir`) sont dans le
+tableau du serveur de la section @@ref:modes@@, le contenu du fichier d'état dans la section
+@@ref:config@@.
+""": """
+**Hint 1.** The "Site to site" case of section @@ref:routing@@ says what the server must learn and why
+the nomad gets its route separately. The files per client (`client-config-dir`) are in the table of the
+server in section @@ref:modes@@, the content of the status file in section @@ref:config@@.
+""",
+    """
+**Indice 2.**
+
+- `--client-config-dir fails with 'ccd': No such file or directory` : créez le répertoire avant de
+  relancer le serveur.
+- Un fichier de `ccd` porte exactement le nom du certificat (`siteb`, `nomade`), sans extension.
+  `Could not access file 'ccd/siteb': Permission denied` : le serveur tourne sous `nobody`, le fichier
+  doit être lisible par tous (mode `644`).
+- `ping` entre `m1` et `m2` : il échoue tant que les étapes 2 **et** 3 ne sont pas terminées. Contrôlez
+  les trois maillons : la ligne `ROUTING_TABLE,{lanb},siteb` du fichier d'état, la route vers `{lanb}`
+  dans `ip route` sur `srv`, et `sysctl net.ipv4.ip_forward` sur `gwb`.
+- Chaque client lit ses routes à la connexion : après une modification dans `ccd`, relancez le serveur
+  et attendez une dizaine de secondes.
+- `Redirect Host` dans le `ping` de `nomade` vers `m2` n'est pas une panne : `srv` signale qu'il renvoie
+  le paquet par l'interface où il l'a reçu. `ping` compte ce message comme une erreur ; une ligne
+  `bytes from` suffit.
+""": """
+**Hint 2.**
+
+- `--client-config-dir fails with 'ccd': No such file or directory`: create the directory before you
+  restart the server.
+- A file of `ccd` has exactly the name of the certificate (`siteb`, `nomade`), without an extension.
+  `Could not access file 'ccd/siteb': Permission denied`: the server runs as `nobody`, the file must be
+  readable by all (mode `644`).
+- `ping` between `m1` and `m2`: it fails as long as steps 2 **and** 3 are not both done. Check the three
+  links: the line `ROUTING_TABLE,{lanb},siteb` of the status file, the route to `{lanb}` in `ip route`
+  on `srv`, and `sysctl net.ipv4.ip_forward` on `gwb`.
+- Each client reads its routes when it connects: after a change in `ccd`, restart the server and wait
+  about ten seconds.
+- `Redirect Host` in the `ping` from `nomade` to `m2` is not a failure: `srv` reports that it sends the
+  packet back through the interface it came from. `ping` counts this message as an error; one
+  `bytes from` line is enough.
+""",
+    """
+**Indice 3.** Sur `ca` :
+
+```
+cd /root/easy-rsa
+cp pki/ca.crt pki/issued/siteb.crt pki/private/siteb.key ta.key /shared/
+```
+
+Sur `gwb`, dans `/etc/openvpn/client/siteb.conf` :
+
+```
+{client_conf}```
+
+puis :
+
+```
+cd /shared
+cp ca.crt siteb.crt siteb.key ta.key /etc/openvpn/client/
+chmod 600 /etc/openvpn/client/siteb.key /etc/openvpn/client/ta.key
+systemctl enable --now openvpn-client@siteb
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Sur `srv`, à la fin de `/etc/openvpn/server/server.conf` :
+
+```
+client-config-dir ccd
+route {lanb_addr} {lanb_mask}
+```
+
+puis :
+
+```
+cd /etc/openvpn/server
+mkdir -p ccd
+echo 'iroute {lanb_addr} {lanb_mask}' > ccd/siteb
+echo 'push "route {lanb_addr} {lanb_mask}"' > ccd/nomade
+chmod 644 ccd/siteb ccd/nomade
+systemctl restart openvpn-server@server
+```
+
+Sur `nomade`, une dizaine de secondes plus tard :
+
+```
+ping -c 3 {m2}
+curl http://{m2}/secret.txt
+```
+""": """
+**Hint 3.** On `ca`:
+
+```
+cd /root/easy-rsa
+cp pki/ca.crt pki/issued/siteb.crt pki/private/siteb.key ta.key /shared/
+```
+
+On `gwb`, in `/etc/openvpn/client/siteb.conf`:
+
+```
+{client_conf}```
+
+then:
+
+```
+cd /shared
+cp ca.crt siteb.crt siteb.key ta.key /etc/openvpn/client/
+chmod 600 /etc/openvpn/client/siteb.key /etc/openvpn/client/ta.key
+systemctl enable --now openvpn-client@siteb
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+On `srv`, at the end of `/etc/openvpn/server/server.conf`:
+
+```
+client-config-dir ccd
+route {lanb_addr} {lanb_mask}
+```
+
+then:
+
+```
+cd /etc/openvpn/server
+mkdir -p ccd
+echo 'iroute {lanb_addr} {lanb_mask}' > ccd/siteb
+echo 'push "route {lanb_addr} {lanb_mask}"' > ccd/nomade
+chmod 644 ccd/siteb ccd/nomade
+systemctl restart openvpn-server@server
+```
+
+On `nomade`, about ten seconds later:
+
+```
+ping -c 3 {m2}
+curl http://{m2}/secret.txt
+```
+""",
+    """
 - phrase lue dans `http://m2/secret.txt` depuis `nomade` : @@{secret:.+}@@
 - `iroute` dans `ccd/siteb` renseigne : @@{iroute:>OpenVPN : quel client est la passerelle de ce réseau|le noyau du serveur : envoyer ces paquets dans tun0|le client : la route à installer chez lui}@@
 - `route` dans `server.conf` renseigne : @@{route:>le noyau du serveur : envoyer ces paquets dans tun0|OpenVPN : quel client est la passerelle de ce réseau|le client : la route à installer chez lui}@@
@@ -3059,6 +4100,17 @@ communicate with `lana`.
 - `route` in `server.conf` tells: @@{route:>the kernel of the server: send these packets into tun0>>>le noyau du serveur : envoyer ces paquets dans tun0|OpenVPN: which client is the gateway of this network>>>OpenVPN : quel client est la passerelle de ce réseau|the client: the route to install on its side>>>le client : la route à installer chez lui}@@
 - if the `push "route …"` line to `lanb` were in `server.conf` rather than in `ccd/nomade`:
   @@{ccd_push:>gwb would have a route to its own LAN through the tunnel>>>gwb aurait une route vers son propre LAN par le tunnel|nothing would change>>>rien ne changerait|nomade would lose its route to lana>>>le nomade perdrait sa route vers lana}@@
+""",
+    """
+**Indice 1.** La phrase est le texte que renvoie `curl` depuis `nomade`. `iroute` et `route` sont
+expliquées côte à côte dans le cas « Site à site » de la section @@ref:routing@@. Pour la dernière
+réponse, demandez-vous quels clients reçoivent un `push` écrit dans `server.conf`, puis regardez dans
+`ip route`, sur `gwb`, comment cette machine joint déjà `lanb`.
+""": """
+**Hint 1.** The sentence is the text that `curl` returns from `nomade`. `iroute` and `route` are
+explained side by side in the "Site to site" case of section @@ref:routing@@. For the last answer, ask
+yourself which clients receive a `push` written in `server.conf`, then look in `ip route`, on `gwb`, how
+this machine already reaches `lanb`.
 """,
     """
 **Solution.** `/etc/openvpn/client/siteb.conf` sur `gwb` :
@@ -3159,6 +4211,89 @@ nft add rule ip nat postrouting ip saddr {vpn} oifname eth0 masquerade
 from `nomade` and check that `gwb` still has its default route.
 """,
     """
+**Indice 1.** Le cas « Tunnel complet » de la section @@ref:routing@@ explique les routes que le client
+ajoute, et la règle que le serveur doit appliquer aux paquets qui sortent vers Internet.
+""": """
+**Hint 1.** The "Full tunnel" case of section @@ref:routing@@ explains the routes the client adds, and
+the rule the server must apply to the packets that leave for the Internet.
+""",
+    """
+**Indice 2.**
+
+- `ip route` sur `nomade` n'a pas changé une dizaine de secondes après le redémarrage du serveur :
+  `ccd/nomade` n'a pas été lu (nom du fichier, mode `644`), ou la ligne n'y est pas.
+- Pendant le `curl` qui échoue, lancez `tcpdump -ni eth0 host {web}` sur `srv` : des demandes partent,
+  rien ne revient. Regardez leur adresse source.
+- `syntax error near unexpected token` à `nft add chain` : les apostrophes autour de la commande
+  manquent, le shell lit lui-même les accolades et le `;`.
+- `nft list ruleset` sur `srv` doit montrer la règle une seule fois ; tapée deux fois, elle y est en
+  double.
+- `gwb` reçoit lui aussi de nouvelles routes : la directive est dans `server.conf` ; sa place est dans
+  `ccd/nomade`.
+""": """
+**Hint 2.**
+
+- `ip route` on `nomade` has not changed about ten seconds after the restart of the server: `ccd/nomade`
+  was not read (name of the file, mode `644`), or the line is not in it.
+- During the `curl` that fails, run `tcpdump -ni eth0 host {web}` on `srv`: requests leave, nothing
+  comes back. Look at their source address.
+- `syntax error near unexpected token` at `nft add chain`: the single quotes around the command are
+  missing, the shell reads the braces and the `;` itself.
+- `nft list ruleset` on `srv` must show the rule only once; typed twice, it is there twice.
+- `gwb` gets new routes too: the directive is in `server.conf`; its place is in `ccd/nomade`.
+""",
+    """
+**Indice 3.** Sur `srv`, le fichier `/etc/openvpn/server/ccd/nomade` devient :
+
+```
+{ccd_nomade}```
+
+et `/etc/nftables.conf` contient :
+
+```
+{nft}```
+
+puis :
+
+```
+chmod 644 /etc/openvpn/server/ccd/nomade
+nft -f /etc/nftables.conf
+systemctl restart openvpn-server@server
+```
+
+Sur `nomade`, une dizaine de secondes plus tard :
+
+```
+ip route
+curl http://{web}/
+```
+""": """
+**Hint 3.** On `srv`, the file `/etc/openvpn/server/ccd/nomade` becomes:
+
+```
+{ccd_nomade}```
+
+and `/etc/nftables.conf` holds:
+
+```
+{nft}```
+
+then:
+
+```
+chmod 644 /etc/openvpn/server/ccd/nomade
+nft -f /etc/nftables.conf
+systemctl restart openvpn-server@server
+```
+
+On `nomade`, about ten seconds later:
+
+```
+ip route
+curl http://{web}/
+```
+""",
+    """
 - `redirect-gateway def1` installe chez le client : @@{def1:>deux routes 0.0.0.0/1 et 128.0.0.0/1, plus précises que la route par défaut qui reste en place|une nouvelle route par défaut à la place de l'ancienne|une route vers le réseau du serveur seulement}@@
 - adresse client affichée par `http://web/` depuis `nomade` une fois le tunnel complet et le NAT en place : @@{inet_sees:[0-9.]+}@@
 - pourquoi le NAT est-il nécessaire ? @@{nat:>Internet n'a pas de route vers le réseau du VPN : les réponses ne reviendraient pas|OpenVPN ne peut pas chiffrer les paquets vers Internet|le nomade n'a pas de route par défaut}@@
@@ -3168,6 +4303,18 @@ from `nomade` and check that `gwb` still has its default route.
 - client address shown by `http://web/` from `nomade` once the full tunnel and the NAT are in place: @@{inet_sees:[0-9.]+}@@
 - why is NAT needed? @@{nat:>the Internet has no route to the VPN network: the replies would not come back>>>Internet n'a pas de route vers le réseau du VPN : les réponses ne reviendraient pas|OpenVPN cannot encrypt the packets to the Internet>>>OpenVPN ne peut pas chiffrer les paquets vers Internet|nomade has no default route>>>le nomade n'a pas de route par défaut}@@
 - default router of `gwb` after this part: @@{gwb_default:[0-9.]+}@@
+""",
+    """
+**Indice 1.** Pour la première réponse, comparez `ip route` sur `nomade` avant et après l'étape 2 :
+quelles lignes sont nouvelles, l'ancienne route par défaut est-elle encore là ? La deuxième est la
+valeur de `client=` dans le dernier `curl`. Pour le NAT, pensez au chemin du **retour** : à quelle
+adresse `web` répond-il, et qui connaît ce réseau ? La dernière est dans la ligne `default` de
+`ip route`, sur `gwb`.
+""": """
+**Hint 1.** For the first answer, compare `ip route` on `nomade` before and after step 2: which lines
+are new, is the old default route still there? The second one is the value of `client=` in the last
+`curl`. For the NAT, think of the way **back**: which address does `web` reply to, and who knows that
+network? The last one is in the `default` line of `ip route`, on `gwb`.
 """,
     """
 **Solution.** `/etc/openvpn/server/ccd/nomade` :
@@ -3253,6 +4400,117 @@ The laptop of the user `ancien` has been stolen: their certificate must be refus
    Ctrl-C), while watching the log of the server.
 """,
     """
+**Indice 1.** Les deux commandes d'easy-rsa et la directive du serveur sont dans la section @@ref:pki@@
+(le point sur la révocation), avec le mode que doit avoir le fichier. Les messages d'un certificat
+refusé sont dans la section @@ref:diagnostic@@.
+""": """
+**Hint 1.** The two easy-rsa commands and the directive of the server are in section @@ref:pki@@ (the
+point about the revocation), with the mode the file must have. The messages of a refused certificate are
+in section @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- L'ordre compte : une CRL créée **avant** la révocation ne contient pas le certificat. Le
+  `Serial Number` qu'affiche `openssl crl` doit être celui de la ligne `ancien` de `pki/index.txt`.
+- `revoke` retire `ancien.crt` de `pki/issued` : il est désormais dans `pki/revoked/certs_by_serial/`,
+  sous son numéro de série. La clé reste dans `pki/private`.
+- `--crl-verify fails with 'crl.pem': No such file or directory` : copiez le fichier avant de relancer
+  le serveur.
+- Plus aucun client ne se connecte et le journal du serveur dit `CRL: cannot read: crl.pem` : le fichier
+  n'est pas lisible par `nobody`. `gen-crl` le crée en mode `600`, et `cp` garde ce mode.
+- La sortie du client révoqué s'arrête après `VERIFY OK: depth=0, CN=srv`, sans dire pourquoi : la
+  raison est dans le journal de `srv`.
+""": """
+**Hint 2.**
+
+- The order matters: a CRL created **before** the revocation does not contain the certificate. The
+  `Serial Number` printed by `openssl crl` must be the one of the `ancien` line of `pki/index.txt`.
+- `revoke` removes `ancien.crt` from `pki/issued`: it is now in `pki/revoked/certs_by_serial/`, under
+  its serial number. The key stays in `pki/private`.
+- `--crl-verify fails with 'crl.pem': No such file or directory`: copy the file before you restart the
+  server.
+- No client connects any more and the log of the server says `CRL: cannot read: crl.pem`: the file is
+  not readable by `nobody`. `gen-crl` creates it with mode `600`, and `cp` keeps this mode.
+- The output of the revoked client stops after `VERIFY OK: depth=0, CN=srv`, without saying why: the
+  reason is in the log of `srv`.
+""",
+    """
+**Indice 3.** Sur `ca` (mot de passe `{passphrase}`, et `yes` pour confirmer) :
+
+```
+cd /root/easy-rsa
+./easyrsa revoke ancien
+./easyrsa gen-crl
+cp pki/crl.pem /shared/
+cp pki/revoked/certs_by_serial/*.crt /shared/ancien.crt
+cp pki/private/ancien.key /shared/
+```
+
+Sur `srv`, à la fin de `/etc/openvpn/server/server.conf` :
+
+```
+crl-verify crl.pem
+```
+
+puis :
+
+```
+cp /shared/crl.pem /etc/openvpn/server/
+chmod 644 /etc/openvpn/server/crl.pem
+systemctl restart openvpn-server@server
+```
+
+Sur `nomade`, copiez les deux fichiers, puis lancez la commande de l'étape 3 :
+
+```
+cp /shared/ancien.crt /shared/ancien.key /root/
+```
+
+et lisez la raison du refus sur `srv` :
+
+```
+journalctl -u openvpn-server@server | grep ancien
+```
+""": """
+**Hint 3.** On `ca` (password `{passphrase}`, and `yes` to confirm):
+
+```
+cd /root/easy-rsa
+./easyrsa revoke ancien
+./easyrsa gen-crl
+cp pki/crl.pem /shared/
+cp pki/revoked/certs_by_serial/*.crt /shared/ancien.crt
+cp pki/private/ancien.key /shared/
+```
+
+On `srv`, at the end of `/etc/openvpn/server/server.conf`:
+
+```
+crl-verify crl.pem
+```
+
+then:
+
+```
+cp /shared/crl.pem /etc/openvpn/server/
+chmod 644 /etc/openvpn/server/crl.pem
+systemctl restart openvpn-server@server
+```
+
+On `nomade`, copy the two files, then run the command of step 3:
+
+```
+cp /shared/ancien.crt /shared/ancien.key /root/
+```
+
+and read the reason of the refusal on `srv`:
+
+```
+journalctl -u openvpn-server@server | grep ancien
+```
+""",
+    """
 - lettre qui marque un certificat révoqué dans `pki/index.txt` : @@{letter:>V|R|E}@@
 - ce que le journal du **serveur** affiche pour le client révoqué : @@{log:>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
 - faut-il redémarrer le serveur après avoir recopié une nouvelle CRL ? @@{restart:>non : la CRL est relue à chaque connexion si le fichier a changé|oui, toujours|oui, et redémarrer aussi les clients}@@
@@ -3262,6 +4520,17 @@ The laptop of the user `ancien` has been stolen: their certificate must be refus
 - what the log of the **server** shows for the revoked client: @@{log:>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
 - must the server be restarted after copying a new CRL? @@{restart:>no: the CRL is read again at every connection if the file has changed>>>non : la CRL est relue à chaque connexion si le fichier a changé|yes, always>>>oui, toujours|yes, and the clients must be restarted too>>>oui, et redémarrer aussi les clients}@@
 - does the revocation cut a session of `ancien` that is already open? @@{session:>no, only at the next TLS renegotiation (reneg-sec) or when the server restarts>>>non, à la prochaine renégociation TLS (reneg-sec) ou au redémarrage du serveur|yes, immediately>>>oui, immédiatement|yes, at the next data packet>>>oui, au prochain paquet de données}@@
+""",
+    """
+**Indice 1.** La lettre est la première de la ligne `ancien` de `pki/index.txt`. La deuxième réponse se
+lit dans le journal de `srv` pendant l'essai de l'étape 3. Les deux dernières sont dans la section
+@@ref:pki@@, au point sur la révocation : quand le serveur relit-il le fichier, et quand vérifie-t-il de
+nouveau un client déjà connecté ?
+""": """
+**Hint 1.** The letter is the first one of the `ancien` line of `pki/index.txt`. The second answer is
+read in the log of `srv` during the test of step 3. The last two are in section @@ref:pki@@, at the
+point about the revocation: when does the server read the file again, and when does it check again a
+client that is already connected?
 """,
     """
 **Solution.** Sur `ca` : `./easyrsa revoke ancien && ./easyrsa gen-crl && cp pki/crl.pem /shared/` ;

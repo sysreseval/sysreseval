@@ -51,7 +51,7 @@ from functools import lru_cache
 from ipaddress import IPv4Network
 from typing import Dict, List, Optional, Tuple
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from mariadb import (
@@ -1907,6 +1907,37 @@ Sections @@ref:intro@@ and @@ref:config@@. After a reboot, MariaDB did not come 
    (`my_print_defaults --mysqld`): a `SET GLOBAL` alone is lost at the next restart.
 """).format(maxconn=d.max_connections, packet=d.max_packet_mb, pool=d.buffer_pool_mb, slow=SLOW_LOG,
             lqt=d.long_query_time)
+            + hint(tr("""
+**Hint 1.** Section @@ref:config@@: the paragraph about the option files (the group, the name of the
+file, the order in which the files are read), the table of the variables, and the last paragraph for the
+directory of the slow query log. The unit is in the first table of section @@ref:intro@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Running now and starting at boot are two things: `systemctl is-active mariadb` and
+  `systemctl is-enabled mariadb` must both give a good answer.
+- An option without its group line `[mariadbd]` above it is not read by the server. A misspelt option
+  stops it: `journalctl -u mariadb` says `unknown variable`.
+- The server starts even when it cannot open its slow query log, and `SELECT @@slow_query_log` still
+  says 1: only the journal says `Could not use {slow} for logging`. The directory must exist **before**
+  the restart, and belong to `mysql`.
+- Compare both sides after the restart: `my_print_defaults --mysqld` (what is read) and `SELECT @@...`
+  (what is active; the sizes are shown in bytes).
+""").format(slow=SLOW_LOG), level=2)
+            + hint(tr("""
+**Hint 3.** On `db1`, `systemctl enable --now mariadb`, then the file `{confdir}/60-libris.cnf`:
+
+```ini
+{cnf}```
+
+the directory of the log, and the restart:
+
+```
+install -d -o mysql -g adm /var/log/mysql
+systemctl restart mariadb
+```
+""").format(cnf=ns.sol_db1_cnf(), confdir=CONF_DIR), level=3)
             + instructor(tr("""
 **Solution.** `systemctl enable --now mariadb`, then:
 
@@ -1921,7 +1952,11 @@ cannot be opened), `systemctl restart mariadb`, then `my_print_defaults --mysqld
 """).format(cnf=ns.sol_db1_cnf().rstrip()))
             + tr("""
 **Question.** Before your change, what was the value of `max_connections`? @@{{p1_default:>{choices}}}@@
-""").format(choices=_choices(P1_CHOICES)),
+""").format(choices=_choices(P1_CHOICES))
+            + hint(tr("""
+**Hint 1.** `SELECT @@max_connections;` in `mariadb`, before your file is read. Too late? Nobody changed
+this setting on `stock`: the same query gives the default there.
+""")),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
         mariadb1 = unit_state(db1_units, "mariadb")
@@ -1986,6 +2021,36 @@ Section @@ref:accounts@@. The previous administrator left `db1` wide open. On `d
 4. Load the password check plugin `simple_password_check` for good (it must survive a restart) and require
    passwords of at least 12 characters, also for good.
 """)
+            + hint(tr("""
+**Hint 1.** Section @@ref:accounts@@: the list of what a secured server no longer has, with the queries
+that show it, and the paragraph about the password policy (two ways to load a plugin for good, the
+variable of the length).
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- An account is a name **and** a host: `DROP USER 'root'` alone does not name the one to remove. There
+  are two anonymous accounts, written `''@'<host>'`: read their hosts in `mysql.user`.
+- `DROP DATABASE test` leaves the privileges given on it: look at `SELECT user, host, db FROM mysql.db`
+  afterwards, it must have no line left for `test` nor for `test\\_%`.
+- If the server no longer starts with `unknown variable 'simple_password_check_minimal_length=12'` in
+  `journalctl -u mariadb`, the plugin is not loaded when the option is read: load it in the same file.
+- Check after a restart: the plugin `ACTIVE` in `information_schema.PLUGINS`, and
+  `SELECT @@simple_password_check_minimal_length;`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `db1`, in `mariadb`:
+
+```sql
+{sql}```
+
+then the file `{confdir}/61-security.cnf`:
+
+```ini
+{cnf}```
+
+and `systemctl restart mariadb`.
+""").format(sql=ns.sol_security_sql(), cnf=ns.sol_security_cnf(), confdir=CONF_DIR), level=3)
             + instructor(tr("""
 **Solution.** `SELECT user, host FROM mysql.user; SHOW DATABASES; SELECT user, host, db FROM mysql.db;`,
 then:
@@ -2008,7 +2073,12 @@ plugin, `CREATE USER` without a password is refused as well.
             + tr("""
 **Question.** Once the plugin is active, `CREATE USER 'test1'@'localhost' IDENTIFIED BY 'short'` fails:
 with which error number? @@{{p2_error:>{choices}}}@@
-""").format(choices=_choices(P2_CHOICES)),
+""").format(choices=_choices(P2_CHOICES))
+            + hint(tr("""
+**Hint 1.** Type the statement of the question in `mariadb` on `db1`: the number follows the word
+`ERROR`, before the code in parentheses. If the account is created, the plugin is not active:
+`DROP USER 'test1'@'localhost';` and go back to step 4.
+""")),
             cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
         accounts = parse_accounts(db1.get("accounts"))
@@ -2079,6 +2149,42 @@ the old shop (a header line, commas, text between double quotes when needed, `\\
 
 One book title holds an emoji: it must come back intact.
 """).format(dir=LIBRIS_DIR)
+            + hint(tr("""
+**Hint 1.** The types, the constraints and what happens to the children (`ON DELETE`) are in section
+@@ref:ddl@@, with a whole example; `{dir}/schema.sql` shows the types of the parent tables. `LOAD DATA`
+is at the beginning of section @@ref:sql@@.
+""").format(dir=LIBRIS_DIR))
+            + hint(tr("""
+**Hint 2.**
+
+- A foreign key and the key it references have exactly the same type, `UNSIGNED` included. Otherwise:
+  `Can't create table ... (errno: 150 "Foreign key constraint is incorrectly formed")`.
+- Each of the three foreign keys has its own rule: read again who disappears with whom, and who prevents
+  the deletion.
+- With `LOCAL`, a refused line is only a warning: `books` loaded before `authors` gives no error and an
+  empty table. Type `SHOW WARNINGS;` right after each load, in the same session.
+- Without `IGNORE 1 LINES`, the header becomes a row and takes the number of the first true one, which
+  is lost. In the end, compare `SELECT COUNT(*)` with the number of lines of each file, less the header.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `db1`, in `mariadb`, the database and its first tables:
+
+```sql
+CREATE DATABASE libris CHARACTER SET utf8mb4;
+USE libris;
+SOURCE {dir}/schema.sql;
+```
+
+the two missing tables:
+
+```sql
+{ddl}```
+
+then the import, the parents first:
+
+```sql
+{load}```
+""").format(dir=LIBRIS_DIR, ddl=ns.sol_libris_ddl(), load=ns.sol_libris_load()), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -2104,7 +2210,12 @@ Cannot delete or update a parent row: a foreign key constraint fails`.
             + tr("""
 **Question.** `DELETE FROM customers WHERE id = {cid}` (a customer with orders): which error number?
 @@{{p3_error:>{choices}}}@@
-""").format(cid=d.libris["customer"], choices=_choices(P3_CHOICES)),
+""").format(cid=d.libris["customer"], choices=_choices(P3_CHOICES))
+            + hint(tr("""
+**Hint 1.** Type the `DELETE` in the database `libris` once the five files are imported: the number
+follows the word `ERROR`, and the message names the constraint that refuses. If the row is deleted, the
+foreign key of `orders` is missing: create it and import again.
+""")),
             cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
         )
         charset = db1.get("libris_charset")
@@ -2184,6 +2295,34 @@ Section @@ref:sql@@. The database `history` of `db1` holds the sales of {year}: 
 `customers`, `orders`, `order_items` (`DESCRIBE` them). Answer with SQL queries; the revenue of a line is
 `quantity × unit_price`.
 """).format(year=YEAR)
+            + hint(tr("""
+**Hint 1.** The long `SELECT` of section @@ref:sql@@ holds nearly every clause you need; the list under
+it explains `LEFT JOIN`, `HAVING` and the ranges of dates, and the paragraph after it shows a view.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Query 1: a customer who ordered twice counts once (`DISTINCT`). `ordered_at` holds an hour: a range
+  that ends with `<=` on the last day stops at its midnight; write `<` with the first day of the next
+  month.
+- Queries 2 and 3 and the view: copies are a sum of `quantity`, not a number of lines; the price is the
+  one of the line sold (`unit_price`), not the present one of `books`.
+- Query 4: a plain `JOIN` never shows a customer without orders. Query 5: the condition on the number of
+  books is about a group, `WHERE` does not know it; and do not join the sales, a book sold often would
+  weigh more.
+- The view: name its three columns with `AS`, and group by the number of the author.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `db1`, `mariadb history`. The view:
+
+```sql
+{view}```
+
+and the five queries:
+
+```sql
+{queries}```
+""").format(queries=ns.sol_queries_sql(), view=ns.sol_view_sql()), level=3)
             + instructor(tr("""
 **Solution.** In the database `history`:
 
@@ -2209,7 +2348,12 @@ queries 2 and 5 shows the maximum is not shared). The view:
    Their name: @@{{q_author:.+}}@@
 6. Create the view `history.sales_by_author` with the columns `author` (the name), `copies` and `revenue`:
    one row per author who sold at least one copy, paid and shipped orders only.
-""").format(period=f"{YEAR}-{d.month:02d}", city=d.city),
+""").format(period=f"{YEAR}-{d.month:02d}", city=d.city)
+            + hint(tr("""
+**Hint 1.** Each value is in the result of the query with the same number. For 2 and 5, sort in
+decreasing order: the answer is on the first line (the ISBN, the name as it is written in `authors`).
+For 3, the sum with its two decimals.
+""")),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
         a = d.answers
@@ -2260,6 +2404,34 @@ Section @@ref:privileges@@. On `db1`:
 
 Test from `app`: `mariadb -h db1 -u shop -p`; from `admin`: `mariadb -h db1 -u analyst -p history`.
 """).format(app=APP, admin=ADM, shop_pw=pw["shop"], analyst_pw=pw["analyst"], limit=d.max_user_connections)
+            + hint(tr("""
+**Hint 1.** Section @@ref:privileges@@: the paragraph about the three things a remote access needs, the
+resource limits, the four statements of a role, and the table of the errors of the client. The variable
+to change is in the table of section @@ref:config@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `Can't connect to server on 'db1' (115)`: MariaDB does not listen on the network (`ss -ltn` on `db1`),
+  or was not restarted. `Host '...' is not allowed to connect`, at the end of a message about TLS: the
+  server answers, but no account has the address of this client.
+- The host part of both accounts is an address: `%` would let every machine in.
+- The role was granted, but `Access denied for user 'analyst'... to database 'history'`: it is not
+  active at the login, `SELECT CURRENT_ROLE();` says `NULL`. A second statement makes it the default
+  role.
+- `SHOW GRANTS FOR ...` must show nothing more than what is asked: `USAGE` means no privilege.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `db1`, the file `{confdir}/62-network.cnf`:
+
+```ini
+{cnf}```
+
+then `systemctl restart mariadb`, and in `mariadb`:
+
+```sql
+{sql}```
+""").format(cnf=ns.sol_network_cnf(), sql=ns.sol_accounts_sql(), confdir=CONF_DIR), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -2280,7 +2452,12 @@ history.authors (id, name) VALUES (999, 'X')` gives `ERROR 1142 (42000): INSERT 
             + tr("""
 **Question.** As `analyst`, `INSERT INTO history.authors (id, name) VALUES (999, 'X')` is refused: with which
 error number? @@{{p5_error:>{choices}}}@@
-""").format(choices=_choices(P5_CHOICES)),
+""").format(choices=_choices(P5_CHOICES))
+            + hint(tr("""
+**Hint 1.** From `admin`, log in as `analyst` and type the `INSERT` of the question: the number follows
+the word `ERROR`, and the message names the command that is denied. If the message is about the
+database, the role is not active yet.
+""")),
             cheat_answers={"final": q5_answers, "solve_part5": q5_answers},
         )
         listeners = parse_ss_listeners(db1_marked.get("ss", ("", None))[0])
@@ -2354,6 +2531,61 @@ Section @@ref:backups@@. On `stock`, the warehouse server (database `warehouse`)
 The evaluation runs your script, checks the dump it wrote, then removes it.
 """).format(pw=pw["backup"], cnf=BACKUP_CNF, script=BACKUP_SCRIPT, dir=BACKUP_DIR, unit=BACKUP_UNIT,
             physical=PHYSICAL_DIR)
+            + hint(tr("""
+**Hint 1.** Section @@ref:backups@@, in the order of the question: the option file of a program and the
+privileges of an account that only dumps, the example of a script, the paragraph about the timer and
+cron, then the commands of mariabackup.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `--defaults-extra-file` must come first on the line of `mariadb-dump`: elsewhere it is an
+  `unknown variable`.
+- Put a wrong password in `{cnf}` for a moment and run `{script}; echo $?`: a script without `pipefail`
+  says 0 although the dump failed, because `gzip` succeeded.
+- It is the timer that is enabled, not the service: `systemctl list-timers` must show `{unit}.timer`
+  with its next run at 02:30. The script needs the execution right.
+- `mariadb-backup --backup` refuses a directory that already holds a backup (`File exists`): empty it
+  before a second try. Both commands end with `completed OK!`; without the second one the backup cannot
+  be used.
+""").format(cnf=BACKUP_CNF, script=BACKUP_SCRIPT, unit=BACKUP_UNIT), level=2)
+            + hint(tr("""
+**Hint 3.** On `stock`, in `mariadb`:
+
+```sql
+{sql}```
+
+The file `{cnf_path}`:
+
+```ini
+{cnf}```
+
+The script `{path}`:
+
+```sh
+{script}```
+
+The files `{unit}.service` and `{unit}.timer` of `/etc/systemd/system/`:
+
+```ini
+{service}```
+
+```ini
+{timer}```
+
+Then, in a shell:
+
+```
+chmod 600 {cnf_path}
+chmod 755 {path}
+systemctl daemon-reload
+systemctl enable --now {unit}.timer
+mariadb-backup --backup --target-dir={physical}
+mariadb-backup --prepare --target-dir={physical}
+```
+""").format(sql=ns.sol_backup_sql(), cnf=ns.sol_backup_cnf(), cnf_path=BACKUP_CNF,
+                  script=ns.sol_backup_script(), path=BACKUP_SCRIPT, unit=BACKUP_UNIT,
+                  service=ns.sol_backup_service(), timer=ns.sol_backup_timer(), physical=PHYSICAL_DIR), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -2395,7 +2627,12 @@ binary log file, position and GTID of the backup.
             + tr("""
 **Question.** Which file of the physical backup gives the binary log position and the GTID of the backup?
 @@{{p6_file:>{choices}}}@@
-""").format(choices=_choices(P6_CHOICES)),
+""").format(choices=_choices(P6_CHOICES))
+            + hint(tr("""
+**Hint 1.** Open the small text files of `{physical}` with `cat` (end of section @@ref:backups@@). Two
+of them show the position: the one asked holds nothing else, a single line with the name of a binary log
+file, the position and the GTID.
+""").format(physical=PHYSICAL_DIR)),
             cheat_answers={"final": q6_answers, "solve_part6": q6_answers},
         )
         backup_run = parse_backup_run(stock_marked.get("backup", ("", None))[0])
@@ -2482,6 +2719,43 @@ few transactions were committed after it (new items, their deliveries, new price
    transaction: restore the full backup, then replay the binary log from the position of the backup up
    to the faulty transaction excluded.
 """).format(binlog_dir=BINLOG_DIR, dump=f"{BACKUP_DIR}/{FULL_DUMP}")
+            + hint(tr("""
+**Hint 1.** Section @@ref:binlog@@ gives the four steps of a point-in-time recovery and the options of
+`mariadb-binlog`, with the event that marks the beginning of a transaction.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two positions to find: where the replay starts is in the header of `{dump}` (`zcat`), where it stops
+  is in the binary log.
+- The number after `# at` is the position of the event **below** it. Stop at the one just above the line
+  `GTID ... trans` of the faulty transaction, not at the one of its `DELETE`.
+- Restore first, replay next: the dump drops and creates the two tables again. This also makes a wrong
+  try harmless: start again from the dump.
+- `SELECT SUM(quantity) FROM items;` at 0, or `movements` nearly empty: the faulty transaction was
+  replayed too.
+""").format(dump=f"{BACKUP_DIR}/{FULL_DUMP}"), level=2)
+            + hint(tr("""
+**Hint 3.** On `stock`, the first command gives `FILE` (`MASTER_LOG_FILE`) and `START`
+(`MASTER_LOG_POS`):
+
+```
+zcat {dump} | grep -m1 'CHANGE MASTER TO'
+```
+
+In the output of the second one, `STOP` is the number of the first `# at` line, the one above `GTID`:
+
+```
+mariadb-binlog {dir}/FILE | grep -B14 'DELETE FROM movements'
+```
+
+Then, with your three values:
+
+```
+zcat {dump} | mariadb
+mariadb-binlog --start-position=START --stop-position=STOP {dir}/FILE | mariadb
+```
+""").format(dump=f"{BACKUP_DIR}/{FULL_DUMP}", dir=BINLOG_DIR), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -2498,7 +2772,12 @@ SELECT COUNT(*) FROM movements;`.
 **Questions.** From which binary log file must the replay start? @@{p7_file:[A-Za-z0-9._-]+}@@
 
 Which GTID does the faulty transaction carry? @@{p7_gtid:[0-9 -]+}@@
-"""),
+""")
+            + hint(tr("""
+**Hint 1.** The file is named in the comment `CHANGE MASTER TO` of the header of `{dump}`. The GTID has
+three numbers separated by dashes: it follows the word `GTID` in the output of `mariadb-binlog`, on the
+line that opens the transaction of the `UPDATE` and the `DELETE`.
+""").format(dump=f"{BACKUP_DIR}/{FULL_DUMP}")),
             cheat_answers={"final": q7_answers, "solve_part7": q7_answers, "solve_bonus_pitr": q7_answers},
         )
         self.add_grade_element(title=no_tr("pitr_quantities"), max_grade=4, grade_part=part7,
@@ -2535,6 +2814,60 @@ MariaDB does not start there.
 
 Test: a row written on `db1` appears on `db2` at once; `SHOW REPLICA STATUS\\G` on `db2`.
 """).format(db2=D2, pw=pw["repl"])
+            + hint(tr("""
+**Hint 1.** Section @@ref:replication@@: its last paragraph says where to read why a server does not
+start; the rest follows the order of the question (the requirements and the account, the copy,
+`CHANGE MASTER TO`, the fields to read). The options of the binary log are in section @@ref:binlog@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- One fault of `db2` hides the other: repair the first `[ERROR]` line of `journalctl -u mariadb`, start
+  again, and read the new one. `Errcode: 13` is about the owner of a file, `unknown variable` about an
+  option file.
+- Configure and restart `db1` **before** the copy: without a binary log `mariadb-dump` stops with
+  `You are not using binary logging`. `db1` must also listen on the network.
+- `Slave_IO_Running: Connecting` with `Access denied` in `Last_IO_Error`: the account `repl`, its
+  password or its host. `Slave_SQL_Running: No`: read `Last_SQL_Error`; a copy made without
+  `--flush-privileges` stops the replication at the first statement about an account.
+- After a restart of `db1`, the replica may take a minute to come back: wait before you change anything.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `db1`, the file `{confdir}/64-replication.cnf`:
+
+```ini
+{db1_cnf}```
+
+then `systemctl restart mariadb`, and in `mariadb`:
+
+```sql
+{repl}```
+
+On `db2`, the whole content of `{confdir}/70-replica.cnf`:
+
+```ini
+{db2_cnf}```
+
+then:
+
+```
+chown -R mysql:mysql /var/lib/mysql
+systemctl enable --now mariadb
+```
+
+The copy, on `db1`:
+
+```
+mariadb-dump --all-databases --flush-privileges --single-transaction --master-data=1 --gtid \\
+    --routines --events > /shared/seed.sql
+```
+
+On `db2`, `mariadb < /shared/seed.sql`, then in `mariadb`:
+
+```sql
+{change}```
+""").format(db1_cnf=ns.sol_replication_db1_cnf(), db2_cnf=ns.sol_replication_db2_cnf(),
+                  repl=ns.sol_repl_sql(), change=ns.sol_change_master_sql(), confdir=CONF_DIR), level=3)
             + instructor(tr("""
 **Solution.** On `db2`, `journalctl -u mariadb` shows first `Can't create/write to file
 './ddl_recovery.log' (Errcode: 13 "Permission denied")`: the data directory belongs to root, `chown -R
@@ -2626,6 +2959,35 @@ slow query log (database `history`).
    customer since a date (one index for both conditions), a customer by its email (an email belongs to one
    customer only: let the index enforce it), the sales lines of one book.
 """).format(log=SLOW_EXTRACT)
+            + hint(tr("""
+**Hint 1.** Section @@ref:performance@@: the options of `mariadb-dumpslow`, the columns of `EXPLAIN`,
+and the list about the composite and unique indexes.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `mariadb-dumpslow` replaces the numbers by `N` and the texts by `'S'`: put a real value back before
+  `EXPLAIN`, in the database `history`.
+- Two indexes of one column are not one index of two columns: `EXPLAIN` shows only one of them in `key`,
+  and `Using filesort` stays in `Extra`.
+- The order of the columns matters: with the date first, `EXPLAIN` names the index in `possible_keys`
+  but `key` stays `NULL`. The column compared with `=` comes first.
+- An ordinary index on the email would be used too, but would accept the same email twice.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `db1`, `mariadb-dumpslow -s t {log}`, then in `mariadb history`, before and after the
+indexes:
+
+```sql
+EXPLAIN SELECT id, ordered_at, status FROM orders
+  WHERE customer_id = 1 AND ordered_at >= '{since}' ORDER BY ordered_at;
+```
+
+The three indexes:
+
+```sql
+{sql}```
+""").format(log=SLOW_EXTRACT, sql=ns.sol_indexes_sql(), since=d.explain["since"]), level=3)
             + instructor(tr("""
 **Solution.** `mariadb-dumpslow -s t {log}`: the orders query comes first (Count: {count}), then the
 sales lines and the customers. Before the indexes, `EXPLAIN` gives `type: ALL` (every row read). In
@@ -2646,7 +3008,13 @@ query `ref`.
 
 Before your indexes, which access type does `EXPLAIN` show for the table `orders` of that query?
 @@{{p9_type:>{choices}}}@@
-""").format(choices=_choices(P9_CHOICES)),
+""").format(choices=_choices(P9_CHOICES))
+            + hint(tr("""
+**Hint 1.** The count is the first number of the first group that `mariadb-dumpslow -s t` prints
+(without `-s t` the groups are sorted by average time). The access type is the column `type` of
+`EXPLAIN`, before your index on `orders`; too late, drop this index
+(`ALTER TABLE orders DROP INDEX ...`), read the column, and add it again.
+""")),
             cheat_answers={"final": q9_answers, "solve_part9": q9_answers},
         )
         hidx = parse_indexes(db1.get("history_indexes"))
@@ -2697,6 +3065,33 @@ key and the CA (`{ca}` on `admin`). db1 must accept network connections (part 5,
 From `admin`, `mariadb -h db1.{domain} -u auditor -p --ssl-ca={ca} --ssl-verify-server-cert` must work, and
 the same with `--skip-ssl` must be refused.
 """).format(ssl=SSL_DIR, domain=DOMAIN, ca=CA_CLIENT, pw=pw["auditor"])
+            + hint(tr("""
+**Hint 1.** Section @@ref:tls@@: the three options of the server, who must be able to read the key, the
+command of the client, and the clause that makes an account require TLS.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `ls -l {ssl}`: the server does not run as root. If it no longer starts, `journalctl -u mariadb` says
+  `SSL error: Unable to get private key`.
+- `TLS/SSL error: self-signed certificate` on `admin`: the server still uses the certificate it made
+  itself; the options are not read, or it was not restarted.
+- `Hostname verification failed`: the certificate is for `db1.{domain}`, type this name after `-h`, not
+  `db1`.
+- If `--skip-ssl` lets you in, the account does not require TLS: an encrypted connection was only
+  possible.
+""").format(ssl=SSL_DIR, domain=DOMAIN), level=2)
+            + hint(tr("""
+**Hint 3.** On `db1`, `chown mysql:mysql {ssl}/db1.key`, then the file `{confdir}/63-tls.cnf`:
+
+```ini
+{cnf}```
+
+then `systemctl restart mariadb`, and in `mariadb`:
+
+```sql
+{sql}```
+""").format(ssl=SSL_DIR, cnf=ns.sol_tls_cnf(), sql=ns.sol_tls_sql(), confdir=CONF_DIR), level=3)
             + instructor(tr("""
 **Solution.** The key belongs to root (mode 600): the user `mysql` cannot read it and the server would stop
 (`SSL error: Unable to get private key`): `chown mysql:mysql {ssl}/db1.key`. Then:
@@ -2735,6 +3130,34 @@ Section @@ref:binlog@@. In part 7 the transactions committed after the faulty on
 as well: in the end `warehouse` must hold every transaction of the binary log but the faulty one (the new
 items, their deliveries and the new prices included).
 """)
+            + hint(tr("""
+**Hint 1.** The fourth step of the point-in-time recovery in section @@ref:binlog@@, with the option
+`--start-position`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Same binary log file as in part 7, but the position that **follows** the `COMMIT` of the faulty
+  transaction: the one of the next `GTID` line. No `--stop-position`: the replay goes to the end of the
+  file.
+- Replay this end only once: a second time, the new items already exist (`Duplicate entry`). If in
+  doubt, start again from the backup and do both replays one after the other.
+- Check: `SELECT COUNT(*) FROM items;` gives more items than the backup had, and their deliveries are
+  the last lines of `movements`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `stock`, after the recovery of part 7, with the same `FILE`:
+
+```
+mariadb-binlog {dir}/FILE | grep -A6 'DELETE FROM movements'
+```
+
+`RESUME` is the number of the `# at` line that comes after `COMMIT`. Then:
+
+```
+mariadb-binlog --start-position=RESUME {dir}/FILE | mariadb
+```
+""").format(dir=BINLOG_DIR), level=3)
             + instructor(tr("""
 **Solution.** After the recovery of part 7, resume the replay at the position of the GTID event that follows
 the faulty transaction (the end of its `COMMIT`):
@@ -4009,6 +4432,66 @@ Sections @@ref:intro@@ et @@ref:config@@. Après un redémarrage, MariaDB n'est 
    d'options** (`my_print_defaults --mysqld`) : un `SET GLOBAL` seul est perdu au prochain redémarrage.
 """,
     """
+**Hint 1.** Section @@ref:config@@: the paragraph about the option files (the group, the name of the
+file, the order in which the files are read), the table of the variables, and the last paragraph for the
+directory of the slow query log. The unit is in the first table of section @@ref:intro@@.
+""": """
+**Indice 1.** Section @@ref:config@@ : le paragraphe sur les fichiers d'options (le groupe, le nom du
+fichier, l'ordre de lecture des fichiers), le tableau des variables, et le dernier paragraphe pour le
+répertoire du journal des requêtes lentes. L'unité est dans le premier tableau de la section
+@@ref:intro@@.
+""",
+    """
+**Hint 2.**
+
+- Running now and starting at boot are two things: `systemctl is-active mariadb` and
+  `systemctl is-enabled mariadb` must both give a good answer.
+- An option without its group line `[mariadbd]` above it is not read by the server. A misspelt option
+  stops it: `journalctl -u mariadb` says `unknown variable`.
+- The server starts even when it cannot open its slow query log, and `SELECT @@slow_query_log` still
+  says 1: only the journal says `Could not use {slow} for logging`. The directory must exist **before**
+  the restart, and belong to `mysql`.
+- Compare both sides after the restart: `my_print_defaults --mysqld` (what is read) and `SELECT @@...`
+  (what is active; the sizes are shown in bytes).
+""": """
+**Indice 2.**
+
+- Tourner maintenant et démarrer au boot sont deux choses : `systemctl is-active mariadb` et
+  `systemctl is-enabled mariadb` doivent donner toutes les deux une bonne réponse.
+- Une option sans la ligne de son groupe `[mariadbd]` au-dessus d'elle n'est pas lue par le serveur. Une
+  option mal écrite l'arrête : `journalctl -u mariadb` dit `unknown variable`.
+- Le serveur démarre même quand il ne peut pas ouvrir son journal des requêtes lentes, et
+  `SELECT @@slow_query_log` donne encore 1 : seul le journal dit `Could not use {slow} for logging`. Le
+  répertoire doit exister **avant** le redémarrage, et appartenir à `mysql`.
+- Comparez les deux côtés après le redémarrage : `my_print_defaults --mysqld` (ce qui est lu) et
+  `SELECT @@...` (ce qui est actif ; les tailles sont affichées en octets).
+""",
+    """
+**Hint 3.** On `db1`, `systemctl enable --now mariadb`, then the file `{confdir}/60-libris.cnf`:
+
+```ini
+{cnf}```
+
+the directory of the log, and the restart:
+
+```
+install -d -o mysql -g adm /var/log/mysql
+systemctl restart mariadb
+```
+""": """
+**Indice 3.** Sur `db1`, `systemctl enable --now mariadb`, puis le fichier `{confdir}/60-libris.cnf` :
+
+```ini
+{cnf}```
+
+le répertoire du journal, et le redémarrage :
+
+```
+install -d -o mysql -g adm /var/log/mysql
+systemctl restart mariadb
+```
+""",
+    """
 **Solution.** `systemctl enable --now mariadb`, then:
 
 ```ini
@@ -4037,6 +4520,13 @@ lentes ne peut pas être ouvert), `systemctl restart mariadb`, puis `my_print_de
 """:
         """
 **Question.** Avant votre modification, quelle était la valeur de `max_connections` ? @@{{p1_default:>{choices}}}@@
+""",
+    """
+**Hint 1.** `SELECT @@max_connections;` in `mariadb`, before your file is read. Too late? Nobody changed
+this setting on `stock`: the same query gives the default there.
+""": """
+**Indice 1.** `SELECT @@max_connections;` dans `mariadb`, avant que votre fichier soit lu. Trop tard ?
+Personne n'a changé ce réglage sur `stock` : la même requête y donne la valeur par défaut.
 """,
     'MariaDB runs on db1 and starts at boot':
         'MariaDB tourne sur db1 et démarre au boot',
@@ -4076,6 +4566,65 @@ root) :
 3. Il ne doit rester aucun compte que n'importe qui pourrait utiliser sans mot de passe.
 4. Chargez pour de bon le plugin de vérification des mots de passe `simple_password_check` (il doit survivre
    à un redémarrage) et exigez des mots de passe d'au moins 12 caractères, pour de bon aussi.
+""",
+    """
+**Hint 1.** Section @@ref:accounts@@: the list of what a secured server no longer has, with the queries
+that show it, and the paragraph about the password policy (two ways to load a plugin for good, the
+variable of the length).
+""": """
+**Indice 1.** Section @@ref:accounts@@ : la liste de ce qu'un serveur sécurisé n'a plus, avec les
+requêtes qui le montrent, et le paragraphe sur la politique de mots de passe (deux façons de charger un
+plugin durablement, la variable de la longueur).
+""",
+    """
+**Hint 2.**
+
+- An account is a name **and** a host: `DROP USER 'root'` alone does not name the one to remove. There
+  are two anonymous accounts, written `''@'<host>'`: read their hosts in `mysql.user`.
+- `DROP DATABASE test` leaves the privileges given on it: look at `SELECT user, host, db FROM mysql.db`
+  afterwards, it must have no line left for `test` nor for `test\\_%`.
+- If the server no longer starts with `unknown variable 'simple_password_check_minimal_length=12'` in
+  `journalctl -u mariadb`, the plugin is not loaded when the option is read: load it in the same file.
+- Check after a restart: the plugin `ACTIVE` in `information_schema.PLUGINS`, and
+  `SELECT @@simple_password_check_minimal_length;`.
+""": """
+**Indice 2.**
+
+- Un compte est un nom **et** un hôte : `DROP USER 'root'` seul ne désigne pas celui qu'il faut
+  supprimer. Il y a deux comptes anonymes, qui s'écrivent `''@'<hôte>'` : lisez leurs hôtes dans
+  `mysql.user`.
+- `DROP DATABASE test` laisse les privilèges donnés sur elle : regardez ensuite
+  `SELECT user, host, db FROM mysql.db`, il ne doit rester aucune ligne pour `test` ni pour `test\\_%`.
+- Si le serveur ne démarre plus, avec `unknown variable 'simple_password_check_minimal_length=12'` dans
+  `journalctl -u mariadb`, le plugin n'est pas chargé quand l'option est lue : chargez-le dans le même
+  fichier.
+- Vérifiez après un redémarrage : le plugin `ACTIVE` dans `information_schema.PLUGINS`, et
+  `SELECT @@simple_password_check_minimal_length;`.
+""",
+    """
+**Hint 3.** On `db1`, in `mariadb`:
+
+```sql
+{sql}```
+
+then the file `{confdir}/61-security.cnf`:
+
+```ini
+{cnf}```
+
+and `systemctl restart mariadb`.
+""": """
+**Indice 3.** Sur `db1`, dans `mariadb` :
+
+```sql
+{sql}```
+
+puis le fichier `{confdir}/61-security.cnf` :
+
+```ini
+{cnf}```
+
+et `systemctl restart mariadb`.
 """,
     """
 **Solution.** `SELECT user, host FROM mysql.user; SHOW DATABASES; SELECT user, host, db FROM mysql.db;`,
@@ -4122,6 +4671,15 @@ with which error number? @@{{p2_error:>{choices}}}@@
         """
 **Question.** Une fois le plugin actif, `CREATE USER 'test1'@'localhost' IDENTIFIED BY 'short'` échoue :
 avec quel numéro d'erreur ? @@{{p2_error:>{choices}}}@@
+""",
+    """
+**Hint 1.** Type the statement of the question in `mariadb` on `db1`: the number follows the word
+`ERROR`, before the code in parentheses. If the account is created, the plugin is not active:
+`DROP USER 'test1'@'localhost';` and go back to step 4.
+""": """
+**Indice 1.** Tapez l'instruction de la question dans `mariadb` sur `db1` : le numéro suit le mot
+`ERROR`, avant le code entre parenthèses. Si le compte est créé, le plugin n'est pas actif :
+`DROP USER 'test1'@'localhost';` et revenez à l'étape 4.
 """,
     'no anonymous account':
         'aucun compte anonyme',
@@ -4189,6 +4747,77 @@ besoin, `\\N` pour NULL, UTF-8).
 Le titre d'un livre contient un emoji : il doit revenir intact.
 """,
     """
+**Hint 1.** The types, the constraints and what happens to the children (`ON DELETE`) are in section
+@@ref:ddl@@, with a whole example; `{dir}/schema.sql` shows the types of the parent tables. `LOAD DATA`
+is at the beginning of section @@ref:sql@@.
+""": """
+**Indice 1.** Les types, les contraintes et le sort des lignes filles (`ON DELETE`) sont dans la section
+@@ref:ddl@@, avec un exemple complet ; `{dir}/schema.sql` montre les types des tables parentes.
+`LOAD DATA` est au début de la section @@ref:sql@@.
+""",
+    """
+**Hint 2.**
+
+- A foreign key and the key it references have exactly the same type, `UNSIGNED` included. Otherwise:
+  `Can't create table ... (errno: 150 "Foreign key constraint is incorrectly formed")`.
+- Each of the three foreign keys has its own rule: read again who disappears with whom, and who prevents
+  the deletion.
+- With `LOCAL`, a refused line is only a warning: `books` loaded before `authors` gives no error and an
+  empty table. Type `SHOW WARNINGS;` right after each load, in the same session.
+- Without `IGNORE 1 LINES`, the header becomes a row and takes the number of the first true one, which
+  is lost. In the end, compare `SELECT COUNT(*)` with the number of lines of each file, less the header.
+""": """
+**Indice 2.**
+
+- Une clé étrangère et la clé qu'elle référence ont exactement le même type, `UNSIGNED` compris. Sinon :
+  `Can't create table ... (errno: 150 "Foreign key constraint is incorrectly formed")`.
+- Chacune des trois clés étrangères a sa propre règle : relisez qui disparaît avec qui, et qui empêche
+  la suppression.
+- Avec `LOCAL`, une ligne refusée n'est qu'un avertissement : `books` chargée avant `authors` ne donne
+  aucune erreur et une table vide. Tapez `SHOW WARNINGS;` juste après chaque chargement, dans la même
+  session.
+- Sans `IGNORE 1 LINES`, l'en-tête devient une ligne et prend le numéro de la première vraie ligne, qui
+  est perdue. À la fin, comparez `SELECT COUNT(*)` avec le nombre de lignes de chaque fichier, moins
+  l'en-tête.
+""",
+    """
+**Hint 3.** On `db1`, in `mariadb`, the database and its first tables:
+
+```sql
+CREATE DATABASE libris CHARACTER SET utf8mb4;
+USE libris;
+SOURCE {dir}/schema.sql;
+```
+
+the two missing tables:
+
+```sql
+{ddl}```
+
+then the import, the parents first:
+
+```sql
+{load}```
+""": """
+**Indice 3.** Sur `db1`, dans `mariadb`, la base et ses premières tables :
+
+```sql
+CREATE DATABASE libris CHARACTER SET utf8mb4;
+USE libris;
+SOURCE {dir}/schema.sql;
+```
+
+les deux tables manquantes :
+
+```sql
+{ddl}```
+
+puis l'import, les parents d'abord :
+
+```sql
+{load}```
+""",
+    """
 **Solution.**
 
 ```sql
@@ -4238,6 +4867,15 @@ l'emoji (une base en `utf8mb3` le refuserait). `DELETE FROM customers WHERE id =
 **Question.** `DELETE FROM customers WHERE id = {cid}` (un client qui a des commandes) : quel numéro
 d'erreur ? @@{{p3_error:>{choices}}}@@
 """,
+    """
+**Hint 1.** Type the `DELETE` in the database `libris` once the five files are imported: the number
+follows the word `ERROR`, and the message names the constraint that refuses. If the row is deleted, the
+foreign key of `orders` is missing: create it and import again.
+""": """
+**Indice 1.** Tapez le `DELETE` dans la base `libris` une fois les cinq fichiers importés : le numéro
+suit le mot `ERROR`, et le message nomme la contrainte qui refuse. Si la ligne est supprimée, la clé
+étrangère de `orders` manque : créez-la et refaites l'import.
+""",
     'the database libris in utf8mb4':
         'la base libris en utf8mb4',
     'the columns of orders: types, NOT NULL, default, numbering':
@@ -4275,6 +4913,60 @@ Section @@ref:sql@@. The database `history` of `db1` holds the sales of {year}: 
 Section @@ref:sql@@. La base `history` de `db1` contient les ventes de {year} : `authors`, `books`,
 `customers`, `orders`, `order_items` (faites-en `DESCRIBE`). Répondez par des requêtes SQL ; le chiffre
 d'affaires d'une ligne est `quantity × unit_price`.
+""",
+    """
+**Hint 1.** The long `SELECT` of section @@ref:sql@@ holds nearly every clause you need; the list under
+it explains `LEFT JOIN`, `HAVING` and the ranges of dates, and the paragraph after it shows a view.
+""": """
+**Indice 1.** Le long `SELECT` de la section @@ref:sql@@ contient presque toutes les clauses dont vous
+avez besoin ; la liste qui le suit explique `LEFT JOIN`, `HAVING` et les intervalles de dates, et le
+paragraphe d'après montre une vue.
+""",
+    """
+**Hint 2.**
+
+- Query 1: a customer who ordered twice counts once (`DISTINCT`). `ordered_at` holds an hour: a range
+  that ends with `<=` on the last day stops at its midnight; write `<` with the first day of the next
+  month.
+- Queries 2 and 3 and the view: copies are a sum of `quantity`, not a number of lines; the price is the
+  one of the line sold (`unit_price`), not the present one of `books`.
+- Query 4: a plain `JOIN` never shows a customer without orders. Query 5: the condition on the number of
+  books is about a group, `WHERE` does not know it; and do not join the sales, a book sold often would
+  weigh more.
+- The view: name its three columns with `AS`, and group by the number of the author.
+""": """
+**Indice 2.**
+
+- Requête 1 : un client qui a commandé deux fois compte une fois (`DISTINCT`). `ordered_at` contient une
+  heure : un intervalle qui finit par `<=` sur le dernier jour s'arrête à son minuit ; écrivez `<` avec
+  le premier jour du mois suivant.
+- Requêtes 2 et 3 et la vue : les exemplaires sont une somme de `quantity`, pas un nombre de lignes ; le
+  prix est celui de la ligne vendue (`unit_price`), pas le prix actuel de `books`.
+- Requête 4 : un simple `JOIN` ne montre jamais un client sans commande. Requête 5 : la condition sur le
+  nombre de livres porte sur un groupe, `WHERE` ne le connaît pas ; et ne joignez pas les ventes, un
+  livre souvent vendu pèserait plus.
+- La vue : nommez ses trois colonnes avec `AS`, et groupez par le numéro de l'auteur.
+""",
+    """
+**Hint 3.** On `db1`, `mariadb history`. The view:
+
+```sql
+{view}```
+
+and the five queries:
+
+```sql
+{queries}```
+""": """
+**Indice 3.** Sur `db1`, `mariadb history`. La vue :
+
+```sql
+{view}```
+
+et les cinq requêtes :
+
+```sql
+{queries}```
 """,
     """
 **Solution.** In the database `history`:
@@ -4329,6 +5021,15 @@ requêtes 2 et 5 montre que le maximum n'est pas partagé). La vue :
 6. Créez la vue `history.sales_by_author` avec les colonnes `author` (le nom), `copies` et `revenue` : une
    ligne par auteur qui a vendu au moins un exemplaire, commandes payées et expédiées seulement.
 """,
+    """
+**Hint 1.** Each value is in the result of the query with the same number. For 2 and 5, sort in
+decreasing order: the answer is on the first line (the ISBN, the name as it is written in `authors`).
+For 3, the sum with its two decimals.
+""": """
+**Indice 1.** Chaque valeur est dans le résultat de la requête du même numéro. Pour 2 et 5, triez par
+ordre décroissant : la réponse est sur la première ligne (l'ISBN, le nom tel qu'il est écrit dans
+`authors`). Pour 3, la somme avec ses deux décimales.
+""",
     'the customers of one month (COUNT DISTINCT)':
         "les clients d'un mois (COUNT DISTINCT)",
     'the best-selling book (JOIN, GROUP BY, ORDER BY)':
@@ -4375,6 +5076,60 @@ Section @@ref:privileges@@. Sur `db1` :
 Testez depuis `app` : `mariadb -h db1 -u shop -p` ; depuis `admin` : `mariadb -h db1 -u analyst -p history`.
 """,
     """
+**Hint 1.** Section @@ref:privileges@@: the paragraph about the three things a remote access needs, the
+resource limits, the four statements of a role, and the table of the errors of the client. The variable
+to change is in the table of section @@ref:config@@.
+""": """
+**Indice 1.** Section @@ref:privileges@@ : le paragraphe sur les trois choses qu'il faut à un accès
+distant, les limites de ressources, les quatre instructions d'un rôle, et le tableau des erreurs du
+client. La variable à changer est dans le tableau de la section @@ref:config@@.
+""",
+    """
+**Hint 2.**
+
+- `Can't connect to server on 'db1' (115)`: MariaDB does not listen on the network (`ss -ltn` on `db1`),
+  or was not restarted. `Host '...' is not allowed to connect`, at the end of a message about TLS: the
+  server answers, but no account has the address of this client.
+- The host part of both accounts is an address: `%` would let every machine in.
+- The role was granted, but `Access denied for user 'analyst'... to database 'history'`: it is not
+  active at the login, `SELECT CURRENT_ROLE();` says `NULL`. A second statement makes it the default
+  role.
+- `SHOW GRANTS FOR ...` must show nothing more than what is asked: `USAGE` means no privilege.
+""": """
+**Indice 2.**
+
+- `Can't connect to server on 'db1' (115)` : MariaDB n'écoute pas sur le réseau (`ss -ltn` sur `db1`),
+  ou n'a pas été redémarré. `Host '...' is not allowed to connect`, à la fin d'un message sur TLS : le
+  serveur répond, mais aucun compte n'a l'adresse de ce client.
+- La partie hôte des deux comptes est une adresse : `%` laisserait entrer toutes les machines.
+- Le rôle a été donné, mais `Access denied for user 'analyst'... to database 'history'` : il n'est pas
+  actif à la connexion, `SELECT CURRENT_ROLE();` donne `NULL`. Une deuxième instruction en fait le rôle
+  par défaut.
+- `SHOW GRANTS FOR ...` ne doit rien montrer de plus que ce qui est demandé : `USAGE` veut dire aucun
+  privilège.
+""",
+    """
+**Hint 3.** On `db1`, the file `{confdir}/62-network.cnf`:
+
+```ini
+{cnf}```
+
+then `systemctl restart mariadb`, and in `mariadb`:
+
+```sql
+{sql}```
+""": """
+**Indice 3.** Sur `db1`, le fichier `{confdir}/62-network.cnf` :
+
+```ini
+{cnf}```
+
+puis `systemctl restart mariadb`, et dans `mariadb` :
+
+```sql
+{sql}```
+""",
+    """
 **Solution.**
 
 ```ini
@@ -4416,6 +5171,15 @@ error number? @@{{p5_error:>{choices}}}@@
         """
 **Question.** En tant qu'`analyst`, `INSERT INTO history.authors (id, name) VALUES (999, 'X')` est refusé :
 avec quel numéro d'erreur ? @@{{p5_error:>{choices}}}@@
+""",
+    """
+**Hint 1.** From `admin`, log in as `analyst` and type the `INSERT` of the question: the number follows
+the word `ERROR`, and the message names the command that is denied. If the message is about the
+database, the role is not active yet.
+""": """
+**Indice 1.** Depuis `admin`, connectez-vous en tant que `analyst` et tapez l'`INSERT` de la question :
+le numéro suit le mot `ERROR`, et le message nomme la commande refusée. Si le message parle de la base,
+le rôle n'est pas encore actif.
 """,
     'db1 accepts network connections':
         'db1 accepte les connexions réseau',
@@ -4471,6 +5235,109 @@ Section @@ref:backups@@. Sur `stock`, le serveur de l'entrepôt (base `warehouse
    recopiée).
 
 L'évaluation lance votre script, vérifie la sauvegarde qu'il a écrite, puis la supprime.
+""",
+    """
+**Hint 1.** Section @@ref:backups@@, in the order of the question: the option file of a program and the
+privileges of an account that only dumps, the example of a script, the paragraph about the timer and
+cron, then the commands of mariabackup.
+""": """
+**Indice 1.** Section @@ref:backups@@, dans l'ordre de la question : le fichier d'options d'un programme
+et les privilèges d'un compte qui ne fait que sauvegarder, l'exemple de script, le paragraphe sur le
+timer et cron, puis les commandes de mariabackup.
+""",
+    """
+**Hint 2.**
+
+- `--defaults-extra-file` must come first on the line of `mariadb-dump`: elsewhere it is an
+  `unknown variable`.
+- Put a wrong password in `{cnf}` for a moment and run `{script}; echo $?`: a script without `pipefail`
+  says 0 although the dump failed, because `gzip` succeeded.
+- It is the timer that is enabled, not the service: `systemctl list-timers` must show `{unit}.timer`
+  with its next run at 02:30. The script needs the execution right.
+- `mariadb-backup --backup` refuses a directory that already holds a backup (`File exists`): empty it
+  before a second try. Both commands end with `completed OK!`; without the second one the backup cannot
+  be used.
+""": """
+**Indice 2.**
+
+- `--defaults-extra-file` doit venir en premier sur la ligne de `mariadb-dump` : ailleurs, c'est une
+  `unknown variable`.
+- Mettez un instant un mauvais mot de passe dans `{cnf}` et lancez `{script}; echo $?` : un script sans
+  `pipefail` donne 0 alors que la sauvegarde a échoué, parce que `gzip` a réussi.
+- C'est le timer qu'on active, pas le service : `systemctl list-timers` doit montrer `{unit}.timer` avec
+  sa prochaine exécution à 02:30. Le script a besoin du droit d'exécution.
+- `mariadb-backup --backup` refuse un répertoire qui contient déjà une sauvegarde (`File exists`) :
+  videz-le avant un deuxième essai. Les deux commandes finissent par `completed OK!` ; sans la seconde,
+  la sauvegarde est inutilisable.
+""",
+    """
+**Hint 3.** On `stock`, in `mariadb`:
+
+```sql
+{sql}```
+
+The file `{cnf_path}`:
+
+```ini
+{cnf}```
+
+The script `{path}`:
+
+```sh
+{script}```
+
+The files `{unit}.service` and `{unit}.timer` of `/etc/systemd/system/`:
+
+```ini
+{service}```
+
+```ini
+{timer}```
+
+Then, in a shell:
+
+```
+chmod 600 {cnf_path}
+chmod 755 {path}
+systemctl daemon-reload
+systemctl enable --now {unit}.timer
+mariadb-backup --backup --target-dir={physical}
+mariadb-backup --prepare --target-dir={physical}
+```
+""": """
+**Indice 3.** Sur `stock`, dans `mariadb` :
+
+```sql
+{sql}```
+
+Le fichier `{cnf_path}` :
+
+```ini
+{cnf}```
+
+Le script `{path}` :
+
+```sh
+{script}```
+
+Les fichiers `{unit}.service` et `{unit}.timer` de `/etc/systemd/system/` :
+
+```ini
+{service}```
+
+```ini
+{timer}```
+
+Puis, dans un shell :
+
+```
+chmod 600 {cnf_path}
+chmod 755 {path}
+systemctl daemon-reload
+systemctl enable --now {unit}.timer
+mariadb-backup --backup --target-dir={physical}
+mariadb-backup --prepare --target-dir={physical}
+```
 """,
     """
 **Solution.**
@@ -4552,6 +5419,15 @@ contient le fichier, la position et le GTID du journal binaire au moment de la s
 **Question.** Quel fichier de la sauvegarde physique donne la position du journal binaire et le GTID de la
 sauvegarde ? @@{{p6_file:>{choices}}}@@
 """,
+    """
+**Hint 1.** Open the small text files of `{physical}` with `cat` (end of section @@ref:backups@@). Two
+of them show the position: the one asked holds nothing else, a single line with the name of a binary log
+file, the position and the GTID.
+""": """
+**Indice 1.** Ouvrez les petits fichiers texte de `{physical}` avec `cat` (fin de la section
+@@ref:backups@@). Deux d'entre eux montrent la position : celui qui est demandé ne contient rien
+d'autre, une seule ligne avec le nom d'un fichier du journal binaire, la position et le GTID.
+""",
     'the script writes a complete compressed dump':
         'le script écrit une sauvegarde complète et compressée',
     'the dump holds the tables and the procedure':
@@ -4596,6 +5472,79 @@ travailler après elle, jusqu'à ce qu'un script de maintenance exécute, en une
    transaction fautive exclue.
 """,
     """
+**Hint 1.** Section @@ref:binlog@@ gives the four steps of a point-in-time recovery and the options of
+`mariadb-binlog`, with the event that marks the beginning of a transaction.
+""": """
+**Indice 1.** La section @@ref:binlog@@ donne les quatre étapes d'une restauration à un instant donné et
+les options de `mariadb-binlog`, avec l'événement qui marque le début d'une transaction.
+""",
+    """
+**Hint 2.**
+
+- Two positions to find: where the replay starts is in the header of `{dump}` (`zcat`), where it stops
+  is in the binary log.
+- The number after `# at` is the position of the event **below** it. Stop at the one just above the line
+  `GTID ... trans` of the faulty transaction, not at the one of its `DELETE`.
+- Restore first, replay next: the dump drops and creates the two tables again. This also makes a wrong
+  try harmless: start again from the dump.
+- `SELECT SUM(quantity) FROM items;` at 0, or `movements` nearly empty: the faulty transaction was
+  replayed too.
+""": """
+**Indice 2.**
+
+- Deux positions à trouver : celle où le rejeu commence est dans l'en-tête de `{dump}` (`zcat`), celle
+  où il s'arrête est dans le journal binaire.
+- Le nombre qui suit `# at` est la position de l'événement écrit **en dessous**. Arrêtez-vous à celui
+  qui est juste au-dessus de la ligne `GTID ... trans` de la transaction fautive, pas à celui de son
+  `DELETE`.
+- Restaurez d'abord, rejouez ensuite : la sauvegarde supprime et recrée les deux tables. Un essai manqué
+  est donc sans conséquence : repartez de la sauvegarde.
+- `SELECT SUM(quantity) FROM items;` à 0, ou `movements` presque vide : la transaction fautive a été
+  rejouée aussi.
+""",
+    """
+**Hint 3.** On `stock`, the first command gives `FILE` (`MASTER_LOG_FILE`) and `START`
+(`MASTER_LOG_POS`):
+
+```
+zcat {dump} | grep -m1 'CHANGE MASTER TO'
+```
+
+In the output of the second one, `STOP` is the number of the first `# at` line, the one above `GTID`:
+
+```
+mariadb-binlog {dir}/FILE | grep -B14 'DELETE FROM movements'
+```
+
+Then, with your three values:
+
+```
+zcat {dump} | mariadb
+mariadb-binlog --start-position=START --stop-position=STOP {dir}/FILE | mariadb
+```
+""": """
+**Indice 3.** Sur `stock`, la première commande donne `FILE` (`MASTER_LOG_FILE`) et `START`
+(`MASTER_LOG_POS`) :
+
+```
+zcat {dump} | grep -m1 'CHANGE MASTER TO'
+```
+
+Dans la sortie de la deuxième, `STOP` est le nombre de la première ligne `# at`, celle qui est au-dessus
+de `GTID` :
+
+```
+mariadb-binlog {dir}/FILE | grep -B14 'DELETE FROM movements'
+```
+
+Puis, avec vos trois valeurs :
+
+```
+zcat {dump} | mariadb
+mariadb-binlog --start-position=START --stop-position=STOP {dir}/FILE | mariadb
+```
+""",
+    """
 **Solution.**
 
 ```sh
@@ -4629,6 +5578,15 @@ Which GTID does the faulty transaction carry? @@{p7_gtid:[0-9 -]+}@@
 @@{p7_file:[A-Za-z0-9._-]+}@@
 
 Quel GTID porte la transaction fautive ? @@{p7_gtid:[0-9 -]+}@@
+""",
+    """
+**Hint 1.** The file is named in the comment `CHANGE MASTER TO` of the header of `{dump}`. The GTID has
+three numbers separated by dashes: it follows the word `GTID` in the output of `mariadb-binlog`, on the
+line that opens the transaction of the `UPDATE` and the `DELETE`.
+""": """
+**Indice 1.** Le fichier est nommé dans le commentaire `CHANGE MASTER TO` de l'en-tête de `{dump}`. Le
+GTID est fait de trois nombres séparés par des tirets : il suit le mot `GTID` dans la sortie de
+`mariadb-binlog`, sur la ligne qui ouvre la transaction de l'`UPDATE` et du `DELETE`.
 """,
     'the quantities just before the faulty transaction':
         'les quantités juste avant la transaction fautive',
@@ -4667,6 +5625,111 @@ MariaDB n'y démarre pas.
    d'elle, en utilisant les GTID.
 
 Test : une ligne écrite sur `db1` apparaît aussitôt sur `db2` ; `SHOW REPLICA STATUS\\G` sur `db2`.
+""",
+    """
+**Hint 1.** Section @@ref:replication@@: its last paragraph says where to read why a server does not
+start; the rest follows the order of the question (the requirements and the account, the copy,
+`CHANGE MASTER TO`, the fields to read). The options of the binary log are in section @@ref:binlog@@.
+""": """
+**Indice 1.** Section @@ref:replication@@ : son dernier paragraphe dit où lire pourquoi un serveur ne
+démarre pas ; le reste suit l'ordre de la question (les conditions et le compte, la copie,
+`CHANGE MASTER TO`, les champs à lire). Les options du journal binaire sont dans la section
+@@ref:binlog@@.
+""",
+    """
+**Hint 2.**
+
+- One fault of `db2` hides the other: repair the first `[ERROR]` line of `journalctl -u mariadb`, start
+  again, and read the new one. `Errcode: 13` is about the owner of a file, `unknown variable` about an
+  option file.
+- Configure and restart `db1` **before** the copy: without a binary log `mariadb-dump` stops with
+  `You are not using binary logging`. `db1` must also listen on the network.
+- `Slave_IO_Running: Connecting` with `Access denied` in `Last_IO_Error`: the account `repl`, its
+  password or its host. `Slave_SQL_Running: No`: read `Last_SQL_Error`; a copy made without
+  `--flush-privileges` stops the replication at the first statement about an account.
+- After a restart of `db1`, the replica may take a minute to come back: wait before you change anything.
+""": """
+**Indice 2.**
+
+- Une faute de `db2` cache l'autre : réparez la première ligne `[ERROR]` de `journalctl -u mariadb`,
+  redémarrez, et lisez la nouvelle. `Errcode: 13` concerne le propriétaire d'un fichier,
+  `unknown variable` un fichier d'options.
+- Configurez et redémarrez `db1` **avant** la copie : sans journal binaire, `mariadb-dump` s'arrête sur
+  `You are not using binary logging`. `db1` doit aussi écouter sur le réseau.
+- `Slave_IO_Running: Connecting` avec `Access denied` dans `Last_IO_Error` : le compte `repl`, son mot
+  de passe ou son hôte. `Slave_SQL_Running: No` : lisez `Last_SQL_Error` ; une copie faite sans
+  `--flush-privileges` arrête la réplication à la première instruction qui concerne un compte.
+- Après un redémarrage de `db1`, le réplica peut mettre une minute à revenir : attendez avant de changer
+  quoi que ce soit.
+""",
+    """
+**Hint 3.** On `db1`, the file `{confdir}/64-replication.cnf`:
+
+```ini
+{db1_cnf}```
+
+then `systemctl restart mariadb`, and in `mariadb`:
+
+```sql
+{repl}```
+
+On `db2`, the whole content of `{confdir}/70-replica.cnf`:
+
+```ini
+{db2_cnf}```
+
+then:
+
+```
+chown -R mysql:mysql /var/lib/mysql
+systemctl enable --now mariadb
+```
+
+The copy, on `db1`:
+
+```
+mariadb-dump --all-databases --flush-privileges --single-transaction --master-data=1 --gtid \\
+    --routines --events > /shared/seed.sql
+```
+
+On `db2`, `mariadb < /shared/seed.sql`, then in `mariadb`:
+
+```sql
+{change}```
+""": """
+**Indice 3.** Sur `db1`, le fichier `{confdir}/64-replication.cnf` :
+
+```ini
+{db1_cnf}```
+
+puis `systemctl restart mariadb`, et dans `mariadb` :
+
+```sql
+{repl}```
+
+Sur `db2`, tout le contenu de `{confdir}/70-replica.cnf` :
+
+```ini
+{db2_cnf}```
+
+puis :
+
+```
+chown -R mysql:mysql /var/lib/mysql
+systemctl enable --now mariadb
+```
+
+La copie, sur `db1` :
+
+```
+mariadb-dump --all-databases --flush-privileges --single-transaction --master-data=1 --gtid \\
+    --routines --events > /shared/seed.sql
+```
+
+Sur `db2`, `mariadb < /shared/seed.sql`, puis dans `mariadb` :
+
+```sql
+{change}```
 """,
     """
 **Solution.** On `db2`, `journalctl -u mariadb` shows first `Can't create/write to file
@@ -4776,6 +5839,61 @@ des requêtes lentes d'hier (base `history`).
    email (un email n'appartient qu'à un client : que l'index l'impose), les lignes de vente d'un livre.
 """,
     """
+**Hint 1.** Section @@ref:performance@@: the options of `mariadb-dumpslow`, the columns of `EXPLAIN`,
+and the list about the composite and unique indexes.
+""": """
+**Indice 1.** Section @@ref:performance@@ : les options de `mariadb-dumpslow`, les colonnes de
+`EXPLAIN`, et la liste sur les index composés et uniques.
+""",
+    """
+**Hint 2.**
+
+- `mariadb-dumpslow` replaces the numbers by `N` and the texts by `'S'`: put a real value back before
+  `EXPLAIN`, in the database `history`.
+- Two indexes of one column are not one index of two columns: `EXPLAIN` shows only one of them in `key`,
+  and `Using filesort` stays in `Extra`.
+- The order of the columns matters: with the date first, `EXPLAIN` names the index in `possible_keys`
+  but `key` stays `NULL`. The column compared with `=` comes first.
+- An ordinary index on the email would be used too, but would accept the same email twice.
+""": """
+**Indice 2.**
+
+- `mariadb-dumpslow` remplace les nombres par `N` et les textes par `'S'` : remettez une vraie valeur
+  avant `EXPLAIN`, dans la base `history`.
+- Deux index d'une colonne ne font pas un index de deux colonnes : `EXPLAIN` n'en montre qu'un dans
+  `key`, et `Using filesort` reste dans `Extra`.
+- L'ordre des colonnes compte : avec la date en premier, `EXPLAIN` nomme l'index dans `possible_keys`
+  mais `key` reste à `NULL`. La colonne comparée avec `=` vient en premier.
+- Un index ordinaire sur l'email servirait aussi, mais accepterait deux fois le même email.
+""",
+    """
+**Hint 3.** On `db1`, `mariadb-dumpslow -s t {log}`, then in `mariadb history`, before and after the
+indexes:
+
+```sql
+EXPLAIN SELECT id, ordered_at, status FROM orders
+  WHERE customer_id = 1 AND ordered_at >= '{since}' ORDER BY ordered_at;
+```
+
+The three indexes:
+
+```sql
+{sql}```
+""": """
+**Indice 3.** Sur `db1`, `mariadb-dumpslow -s t {log}`, puis dans `mariadb history`, avant et après les
+index :
+
+```sql
+EXPLAIN SELECT id, ordered_at, status FROM orders
+  WHERE customer_id = 1 AND ordered_at >= '{since}' ORDER BY ordered_at;
+```
+
+Les trois index :
+
+```sql
+{sql}```
+""",
+    """
 **Solution.** `mariadb-dumpslow -s t {log}`: the orders query comes first (Count: {count}), then the
 sales lines and the customers. Before the indexes, `EXPLAIN` gives `type: ALL` (every row read). In
 `history`:
@@ -4815,6 +5933,17 @@ apparaît-elle (`Count`) ? @@{{p9_count:[0-9]+}}@@
 Avant vos index, quel type d'accès `EXPLAIN` affiche-t-il pour la table `orders` de cette requête ?
 @@{{p9_type:>{choices}}}@@
 """,
+    """
+**Hint 1.** The count is the first number of the first group that `mariadb-dumpslow -s t` prints
+(without `-s t` the groups are sorted by average time). The access type is the column `type` of
+`EXPLAIN`, before your index on `orders`; too late, drop this index
+(`ALTER TABLE orders DROP INDEX ...`), read the column, and add it again.
+""": """
+**Indice 1.** Le nombre est le premier du premier groupe affiché par `mariadb-dumpslow -s t` (sans
+`-s t`, les groupes sont triés par temps moyen). Le type d'accès est la colonne `type` de `EXPLAIN`,
+avant votre index sur `orders` ; trop tard ? supprimez cet index (`ALTER TABLE orders DROP INDEX ...`),
+lisez la colonne, et remettez-le.
+""",
     'the orders of a customer through an index':
         "les commandes d'un client par un index",
     'one index (customer_id, ordered_at) for both conditions':
@@ -4853,6 +5982,57 @@ première étape).
 
 Depuis `admin`, `mariadb -h db1.{domain} -u auditor -p --ssl-ca={ca} --ssl-verify-server-cert` doit
 fonctionner, et la même commande avec `--skip-ssl` doit être refusée.
+""",
+    """
+**Hint 1.** Section @@ref:tls@@: the three options of the server, who must be able to read the key, the
+command of the client, and the clause that makes an account require TLS.
+""": """
+**Indice 1.** Section @@ref:tls@@ : les trois options du serveur, qui doit pouvoir lire la clé, la
+commande du client, et la clause qui fait exiger TLS à un compte.
+""",
+    """
+**Hint 2.**
+
+- `ls -l {ssl}`: the server does not run as root. If it no longer starts, `journalctl -u mariadb` says
+  `SSL error: Unable to get private key`.
+- `TLS/SSL error: self-signed certificate` on `admin`: the server still uses the certificate it made
+  itself; the options are not read, or it was not restarted.
+- `Hostname verification failed`: the certificate is for `db1.{domain}`, type this name after `-h`, not
+  `db1`.
+- If `--skip-ssl` lets you in, the account does not require TLS: an encrypted connection was only
+  possible.
+""": """
+**Indice 2.**
+
+- `ls -l {ssl}` : le serveur ne tourne pas en root. S'il ne démarre plus, `journalctl -u mariadb` dit
+  `SSL error: Unable to get private key`.
+- `TLS/SSL error: self-signed certificate` sur `admin` : le serveur utilise encore le certificat qu'il a
+  fait lui-même ; les options ne sont pas lues, ou il n'a pas été redémarré.
+- `Hostname verification failed` : le certificat est pour `db1.{domain}`, tapez ce nom après `-h`, pas
+  `db1`.
+- Si `--skip-ssl` vous laisse entrer, le compte n'exige pas TLS : la connexion chiffrée était seulement
+  possible.
+""",
+    """
+**Hint 3.** On `db1`, `chown mysql:mysql {ssl}/db1.key`, then the file `{confdir}/63-tls.cnf`:
+
+```ini
+{cnf}```
+
+then `systemctl restart mariadb`, and in `mariadb`:
+
+```sql
+{sql}```
+""": """
+**Indice 3.** Sur `db1`, `chown mysql:mysql {ssl}/db1.key`, puis le fichier `{confdir}/63-tls.cnf` :
+
+```ini
+{cnf}```
+
+puis `systemctl restart mariadb`, et dans `mariadb` :
+
+```sql
+{sql}```
 """,
     """
 **Solution.** The key belongs to root (mode 600): the user `mysql` cannot read it and the server would stop
@@ -4907,6 +6087,60 @@ items, their deliveries and the new prices included).
 Section @@ref:binlog@@. Dans la partie 7, les transactions validées après la transaction fautive ont été
 perdues aussi. Rejouez-les également : à la fin, `warehouse` doit contenir toutes les transactions du
 journal binaire sauf la fautive (les nouveaux articles, leurs livraisons et les nouveaux prix compris).
+""",
+    """
+**Hint 1.** The fourth step of the point-in-time recovery in section @@ref:binlog@@, with the option
+`--start-position`.
+""": """
+**Indice 1.** La quatrième étape de la restauration à un instant donné dans la section @@ref:binlog@@,
+avec l'option `--start-position`.
+""",
+    """
+**Hint 2.**
+
+- Same binary log file as in part 7, but the position that **follows** the `COMMIT` of the faulty
+  transaction: the one of the next `GTID` line. No `--stop-position`: the replay goes to the end of the
+  file.
+- Replay this end only once: a second time, the new items already exist (`Duplicate entry`). If in
+  doubt, start again from the backup and do both replays one after the other.
+- Check: `SELECT COUNT(*) FROM items;` gives more items than the backup had, and their deliveries are
+  the last lines of `movements`.
+""": """
+**Indice 2.**
+
+- Le même fichier du journal binaire que dans la partie 7, mais la position qui **suit** le `COMMIT` de
+  la transaction fautive : celle de la ligne `GTID` suivante. Pas de `--stop-position` : le rejeu va
+  jusqu'à la fin du fichier.
+- Ne rejouez cette fin qu'une fois : la deuxième fois, les nouveaux articles existent déjà
+  (`Duplicate entry`). Dans le doute, repartez de la sauvegarde et faites les deux rejeux l'un après
+  l'autre.
+- Vérification : `SELECT COUNT(*) FROM items;` donne plus d'articles que n'en avait la sauvegarde, et
+  leurs livraisons sont les dernières lignes de `movements`.
+""",
+    """
+**Hint 3.** On `stock`, after the recovery of part 7, with the same `FILE`:
+
+```
+mariadb-binlog {dir}/FILE | grep -A6 'DELETE FROM movements'
+```
+
+`RESUME` is the number of the `# at` line that comes after `COMMIT`. Then:
+
+```
+mariadb-binlog --start-position=RESUME {dir}/FILE | mariadb
+```
+""": """
+**Indice 3.** Sur `stock`, après la restauration de la partie 7, avec le même `FILE` :
+
+```
+mariadb-binlog {dir}/FILE | grep -A6 'DELETE FROM movements'
+```
+
+`RESUME` est le nombre de la ligne `# at` qui vient après `COMMIT`. Puis :
+
+```
+mariadb-binlog --start-position=RESUME {dir}/FILE | mariadb
+```
 """,
     """
 **Solution.** After the recovery of part 7, resume the replay at the position of the GTID event that follows

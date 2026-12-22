@@ -32,7 +32,7 @@ from typing import Dict, List, Optional
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
@@ -1464,6 +1464,40 @@ depuis `stat_h2` : `ping` vers `stat_h1`, vers `{far1_host}` et vers `internet`.
 """).format(far1=net('stat_far1'), far2=net('stat_far2'), far3=net('stat_far3'), inet=d.ips.stat_inet.ip,
             gw=addr('stat_gw', 'stat_lgw'), lan=d.lan_metric, far=d.far_metric,
             far1_host=first_host(net('stat_far1')))
+            + hint(tr("""
+**Indice 1.** Les sources à redistribuer sont comparées dans la section @@ref:sources@@, le filtre et
+ses actions `set` dans la section @@ref:policy@@, la route par défaut dans la section @@ref:default@@.
+L'exemple de la section @@ref:frr@@ montre la suite complète des commandes, de `vtysh` à `write`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur `stat_asbr`, `show ip route {far3}` donne toutes les routes connues vers ce préfixe et leur
+  source. Seule celle qui est marquée `best` peut être redistribuée : ajoutez la vôtre, puis voyez
+  laquelle gagne.
+- Une ligne `redistribute` sans option annonce des routes `N E2` avec la métrique par défaut. Retapez la
+  ligne entière avec ses options, elle remplace la première.
+- Sans filtre, `redistribute connected` annonce aussi `stat_mgmt` et `stat_lgw`. Avec le nom d'une
+  route-map qui n'existe pas (une faute de frappe), il n'annonce plus rien.
+- Comptez les routes externes de `show ip ospf route` sur `stat_ospf1` : il en faut **cinq**. Après une
+  modification, attendez quelques secondes : `ospfd` espace de 5 s deux versions d'une même annonce.
+""").format(far3=net('stat_far3')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `stat_asbr`, dans le shell, retirez la route du collègue :
+
+```
+{sh}
+```
+
+Puis dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""").format(sh=ns.solution_stat()['stat_asbr'][0][1],
+                  conf="\n".join(_block_lines(ns.solution_stat()['stat_asbr'][1][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1499,6 +1533,37 @@ compté si `stat_lan` l'est), `stat_far` (4 : `stat_far1`, `stat_far2` en type 1
 - la route par défaut n'est pas annoncée par `redistribute static` parce que :
   @@{default:>la route par défaut ne suit jamais redistribute : il faut default-information originate>>>dio|il faut redistribute kernel>>>kernel|stat_ospf1 la filtre>>>filtered|OSPF ne sait pas transporter de route par défaut>>>never}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le coût et la première distance se lisent sur `stat_ospf1`, à la ligne de `stat_far1` :
+`show ip ospf route` pour l'un, `show ip route` pour l'autre. La distance d'une route ajoutée par
+`ip route add` est dans le tableau de la section @@ref:rib@@. Les deux choix : sections @@ref:sources@@
+et @@ref:default@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show ip ospf route` met un nombre entre crochets pour une route `N E1`, deux pour une route `N E2`.
+  Si vous en voyez deux pour `stat_far1`, le type demandé dans la partie 1 n'est pas encore en place.
+- `show ip route` écrit `[distance/métrique]` : la distance est le premier des deux nombres.
+- Pour les deux choix, comparez sur `stat_asbr` la lettre de chaque route dans `show ip route` avec le
+  nom de la source que vous donnez à `redistribute`, puis cherchez la route par défaut chez `stat_ospf1`
+  avec la seule redistribution.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `stat_ospf1`, dans `vtysh` :
+
+```
+show ip ospf route
+show ip route {far1}
+```
+
+- Coût : le nombre entre crochets de la ligne `N E1 {far1}`. Il se vérifie : la métrique demandée dans
+  la partie 1, plus le coût jusqu'à l'ASBR (la ligne `R` de la table des routeurs).
+- Première distance : le mot `distance` de la seconde commande.
+- Distance d'une route ajoutée par `ip route add` : `show ip route {far3}` sur `stat_asbr` tant que la
+  route du collègue y est ; ensuite, la ligne qui cite `ip route add` dans le tableau de la section
+  @@ref:rib@@.
+""").format(far1=net('stat_far1'), far3=net('stat_far3')), level=3)
             + instructor(tr("""
 **Solution.** Coût **{cost}** (route E1 : {far} + {dc} pour le lien) ; distance **{dospf}** ;
 distance **{dkern}** ; **une route du noyau** ; **default-information originate**.
@@ -1568,6 +1633,34 @@ depuis l'autre (sections @@ref:principle@@, @@ref:metrics@@ et @@ref:sources@@) 
 Vérifiez les tables de `mut_rip1` (`show ip rip`, `ip route`) et de `mut_ospf1` (`show ip ospf
 route`), puis les `ping` entre `mut_h1` et `mut_h2`.
 """).format(metric=d.mut_metric, seed=d.mut_seed)
+            + hint(tr("""
+**Indice 1.** La section @@ref:principle@@ dit sous quel protocole s'écrit chaque sens, la section
+@@ref:metrics@@ donne les options de métrique et de type ; pour les deux liens, lisez la fin de la
+section @@ref:sources@@. Les préfixes de `mut_lrb` et de `mut_lbo` sont dans le plan d'adressage de la
+question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Vérifiez chaque sens à part. Sur `mut_b`, `show ip rip status` a une ligne `Redistributing:` pour le
+  sens vers RIP, et `show ip rip` y marque `O(r)` les routes venues d'OSPF ; l'autre sens se lit sur
+  `mut_ospf1`.
+- Le lien `mut_lrb` se teste depuis `mut_h2` par un `ping` vers `mut_rip1` (`{r1}`) :
+  `Destination Net Unreachable` veut dire que `mut_ospf1` n'a pas de route vers ce lien, même si
+  `mut_h1` répond.
+- Il faut quatre lignes `redistribute`, deux sous chaque protocole ; la métrique se répète sur chacune.
+- RIP n'envoie ses routes que toutes les 10 s environ : attendez une mise à jour avant de lire
+  `mut_rip1`.
+""").format(r1=addr('mut_rip1', 'mut_lrb')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mut_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""").format(conf="\n".join(_block_lines(ns.solution_mut()['mut_b'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1599,6 +1692,43 @@ de `mut_lan2` sur `mut_rip1`), `mut_rip_link` (2 : route RIP de `mut_rip1` vers 
 - `redistribute rip` n'annonce pas `mut_lrb` dans OSPF parce que :
   @@{connected:>c'est un réseau connecté de mut_b, pas une route apprise par RIP>>>connected|RIP n'annonce jamais les /30>>>mask|l'horizon partagé (split horizon) le bloque>>>split|OSPF refuse les routes de métrique 1>>>metric}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux premières valeurs se lisent dans les commandes que cite la question, une fois la
+partie 2 faite. Les métriques par défaut sont dans le tableau de la section @@ref:metrics@@, et le choix
+est expliqué à la fin de la section @@ref:sources@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez la métrique RIP sur `mut_rip1`, colonne `Metric`. Sur `mut_b`, la même route (`O(r)`) porte un
+  autre nombre : ce n'est pas celui que reçoit le voisin.
+- Le coût OSPF est le nombre entre crochets. S'il y en a deux, la route est encore de type 2 : le type
+  demandé dans la partie 2 manque.
+- Les métriques par défaut ne se voient plus chez les voisins si vous avez mis vos propres valeurs.
+  Celle de RIP reste affichée sur `mut_b` par `show ip rip status`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Une commande par routeur, `mut_rip1`, `mut_ospf1` puis `mut_b`, dans le shell :
+
+```
+vtysh -c "show ip rip"
+```
+
+```
+vtysh -c "show ip ospf route"
+```
+
+```
+vtysh -c "show ip rip status"
+```
+
+- `mut_rip1` : ligne `{lan2}`, colonne `Metric`. Vérification : la métrique d'amorçage de la partie 2,
+  plus ce qu'ajoute un routeur RIP qui reçoit une route (section @@ref:metrics@@).
+- `mut_ospf1` : ligne `N E1 {lan1}`, entre crochets. Vérification : la métrique de la partie 2 plus le
+  coût du lien.
+- `mut_b` : ligne `Default redistribution metric`. Celle d'OSPF : ligne « OSPF » du tableau, deuxième
+  colonne.
+""").format(lan1=net('mut_lan1'), lan2=net('mut_lan2')), level=3)
             + instructor(tr("""
 **Solution.** **{seen}** ; **{cost}** ; **{srip}** et **{sospf}** ; **un réseau connecté de mut_b**.
 
@@ -1679,6 +1809,42 @@ Le domaine RIP (`dual_rip1` — `dual_rip2` — `dual_rip3`, et derrière `dual_
      défaut.
 """).format(lan3=lan3, lano=lano, tagr=net('dual_tagr'), tago=net('dual_tago'), trip=d.tag_rip,
             tospf=d.tag_ospf, h1=host_ip('dual_h1'))
+            + hint(tr("""
+**Indice 1.** Les trois problèmes et leurs remèdes sont dans la section @@ref:multipoint@@. Les actions
+`match tag` et `set tag` sont dans la section @@ref:policy@@, avec l'exemple d'une route-map à deux
+entrées ; la distance des routes externes et la commande qui la fait appliquer, dans la section
+@@ref:rib@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une route-map par sens, de deux entrées : `deny` avec le `match tag`, **puis** `permit` avec le
+  `set tag`. Un `deny` seul, ou dont le `match` manque, refuse tout.
+- Sur `dual_ospf1`, `show ip ospf database external {lan3_id}` doit donner **deux** annonces, une par
+  point (`Advertising Router`), avec la même `External Route Tag` ; sur `dual_rip1`, voyez la colonne
+  `Tag` de `show ip rip`.
+- Les étiquettes ne suffisent pas : `show ip route {lan3}` sur `dual_b2` donne encore
+  `Known via "ospf"`. Donnez aux routes externes d'OSPF une distance supérieure à celle de la route RIP,
+  puis relancez OSPF (`clear ip ospf process`).
+- Laissez une dizaine de secondes entre les route-maps et cette relance : sinon une annonce d'avant peut
+  rester avec `External Route Tag: 0`. S'il en reste une, relancez OSPF sur le point qui l'annonce. Une
+  route RIP d'avant la correction ne quitte `dual_rip1` qu'au bout d'une minute (`timers basic`).
+""").format(lan3=lan3, lan3_id=lan3.network_address), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dual_b1` **et** sur `dual_b2`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`. Attendez dix secondes, puis, dans le shell de chacun des deux :
+
+```
+vtysh -c "clear ip ospf process"
+```
+
+Attendez une minute avant d'évaluer.
+""").format(conf="\n".join(_block_lines(ns.dual_border_lines()))), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Au départ, `dual_b2` connaît `{lan3}` par RIP (distance {drip}) et par OSPF, en
 route externe venue de `dual_b1` (distance {dospf}) : il choisit OSPF et passe par `dual_ospf1`
@@ -1727,6 +1893,41 @@ entre `dual_h1` et `dual_h2`, compté si `dual_redundant` l'est : il marche déj
 - les étiquettes servent à :
   @@{tags:>empêcher une route redistribuée de revenir dans son domaine d'origine par l'autre point>>>return|choisir la métrique d'amorçage>>>metric|accélérer la convergence de RIP>>>speed|authentifier les annonces>>>auth}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le prochain saut et les deux distances sont dans `show ip route {lan3}`, sur `dual_b2`.
+Le résultat du `ping` s'observe à l'étape 2 de la partie 3. Les deux choix sont traités dans la section
+@@ref:multipoint@@.
+""").format(lan3=lan3))
+            + hint(tr("""
+**Indice 2.**
+
+- `show ip route {lan3}` donne un bloc `Routing entry` par source : la route choisie porte `best`,
+  l'autre est la route écartée. Chaque bloc a sa `distance`.
+- Vous avez déjà corrigé la partie 3 ? Une fois les routes revenues, les deux blocs sont toujours là,
+  celui d'OSPF sans `best` : son prochain saut n'a pas changé, mais sa distance est celle que vous avez
+  réglée. La distance de départ est dans le tableau de la section @@ref:rib@@.
+- Un `ping` qui échoue ne dit pas où : lancez aussi `traceroute -n` et regardez si les adresses se
+  répètent.
+""").format(lan3=lan3), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dual_b2` :
+
+```
+vtysh -c "show ip route {lan3}"
+```
+
+Dans le bloc `Known via "ospf"`, le prochain saut est l'adresse qui précède `via` ; relevez la
+`distance` de ce bloc et celle du bloc `Known via "rip"`. Puis, avec la même redistribution sans filtre
+sur les deux points, sur `dual_h2` :
+
+```
+ping -c 3 {h1}
+traceroute -n -m 12 {h1}
+```
+
+Cherchez à quelle machine appartient chaque adresse affichée (plan d'adressage de la question
+« Organisation du TP »).
+""").format(lan3=lan3, h1=host_ip('dual_h1')), level=3)
             + instructor(tr("""
 **Solution.** **{nh}** (`dual_ospf1`) ; **{dospf}** et **{drip}** ; **une boucle** ; **empêcher le
 retour d'une route dans son domaine d'origine**.
@@ -1807,6 +2008,33 @@ advertised-routes`) et sur `edge_ospf1` (`show ip ospf route`), puis `ping` de `
 """).format(asn=d.asn, lan1=net('edge_lan1'), lan2=net('edge_lan2'), company=net('edge_company'), isp_as=ISP_AS,
             partner=net('edge_partner'), partner_host=first_host(net('edge_partner')), metric=d.edge_metric,
             peer=addr('edge_isp', 'edge_lisp'))
+            + hint(tr("""
+**Indice 1.** Les deux sens et leurs pièges sont dans la section @@ref:bgp@@, les listes de préfixes et
+les route-maps dans la section @@ref:policy@@, `default-information originate` dans la section
+@@ref:default@@. L'exemple de la section @@ref:rib@@ montre où s'ouvre `address-family ipv4 unicast`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `advertised-routes`, ne regardez que les lignes **sans** `{isp_as}` dans le chemin : les autres
+  sont les préfixes de l'opérateur, qu'il ignore quand ils lui reviennent. Il doit rester deux /24 et
+  rien d'autre.
+- S'il n'en reste aucune alors que la route-map est en place, relisez ce qu'une règle de liste de
+  préfixes laisse passer (section @@ref:policy@@) : le bloc de l'entreprise est un /23.
+- `redistribute bgp` n'apporte pas la route par défaut : tant qu'elle manque, `ping edge_inet` depuis
+  `edge_h1` répond `Destination Net Unreachable`, même si `partner` répond.
+- Réglez la métrique et le type du préfixe du partenaire dans sa route-map, et ne réglez aucune métrique
+  vers BGP : l'évaluation attend celle que donne la redistribution.
+""").format(isp_as=ISP_AS), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""").format(conf="\n".join(_block_lines(ns.solution_edge()['edge_b'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1839,6 +2067,34 @@ compté si `edge_partner` l'est), `edge_ping` (2 : `edge_h1` joint `edge_inet` e
 - `network` et `redistribute` dans BGP diffèrent par :
   @@{network:>l'origine (i pour network, ? pour redistribute) et ce qui est annoncé (un préfixe choisi ou toute une source)>>>origin|rien, ce sont deux syntaxes de la même commande>>>same|network ne fonctionne qu'en iBGP>>>ibgp|redistribute n'est possible que depuis OSPF>>>ospf}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'opérateur n'a pas de terminal : le code d'origine et le MED se lisent sur `edge_b`,
+dans `show bgp ipv4 unicast`, aux lignes des réseaux de l'entreprise. Les deux choix sont expliqués dans
+la section @@ref:bgp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez ces lignes une fois la redistribution de la partie 4 en place : avant elle, la table ne contient
+  que les préfixes de l'opérateur.
+- Le code d'origine est le **dernier** caractère de la ligne, après le chemin d'AS ; sa légende est
+  au-dessus du tableau (`Origin codes:`). Les signes du début de la ligne (`*`, `>`) sont l'état de la
+  route.
+- Pour vérifier le MED, comparez-le à la métrique de la même route dans `show ip route` sur `edge_b` :
+  la section @@ref:metrics@@ dit comment l'une donne l'autre.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge_b`, dans `vtysh` :
+
+```
+show bgp ipv4 unicast
+show ip route {lan1}
+```
+
+À la ligne `{lan1}` de la première commande, le MED est sous `Metric` et le code d'origine est le
+caractère isolé en fin de ligne (le chemin d'AS est vide). La seconde affiche `metric`, à comparer au
+MED. Pour les deux choix, relisez les deux premiers points de la section @@ref:bgp@@.
+""").format(lan1=net('edge_lan1')), level=3)
             + instructor(tr("""
 **Solution.** **?** (*incomplete*) ; **{med}** ; **la taille de la table** ; **l'origine et ce qui
 est annoncé**.
@@ -1911,6 +2167,35 @@ réécrivant (configuration : `show running-config` ; symptômes : `show ip rip`
 ospf route` sur `fix_ospf1`, `show ip route` sur `fix_b`, `show route-map`, `show ip prefix-list` ;
 section @@ref:diagnostic@@).
 """).format(srv=net('fix_srv'), block=net('fix_rip_block'), gw=addr('fix_gw', 'fix_lgw'))
+            + hint(tr("""
+**Indice 1.** Le tableau de la section @@ref:diagnostic@@ part des symptômes. Comparez ensuite la
+configuration de `fix_b` à ce qui est attendu, ligne par ligne, avec les sections @@ref:metrics@@,
+@@ref:policy@@ et @@ref:sources@@ : une panne dans chacune, et une chose qui manque.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- **OSPF vers RIP** : `fix_b` redistribue bien `fix_lan2` (`O(r)` dans son `show ip rip`), mais
+  `fix_rip1` ne retient pas la route. Regardez l'option de la ligne `redistribute` sous `router rip`.
+- **RIP vers OSPF** : dans `show route-map` sur `fix_b`, bloc `OSPF:`, la route-map a été appelée mais
+  son entrée `sequence 10` reste à `Invoked 0` : aucune route RIP ne satisfait son `match`.
+- **`fix_srv`** : la route statique est dans la configuration, mais pas dans `show ip route static`.
+  Comparez chaque élément de sa ligne à l'énoncé et au plan d'adressage.
+- **La quatrième** ne se voit qu'une fois les autres corrigées : `fix_h2` joint `fix_h1`, mais un `ping`
+  vers `{r1}` répond `Destination Net Unreachable`.
+""").format(r1=addr('fix_rip1', 'fix_lrb')), level=2)
+            + hint(tr("""
+**Indice 3.** L'état à atteindre sur `fix_b`, dans `vtysh`, après `configure terminal` (une ligne
+retapée remplace l'ancienne) :
+
+```
+{conf}
+```
+
+Seule l'ancienne ligne `ip route {srv} …` reste à côté de la nouvelle : recopiez-la depuis
+`show running-config` en la préfixant par `no`. Terminez par `end` et `write`.
+""").format(conf="\n".join(_block_lines([x for x in ns.solution_fix()['fix_b'][0][1] if
+                  x.split()[0]!='no'])), srv=net('fix_srv')), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Les quatre pannes et leur correction :
 
@@ -1946,6 +2231,31 @@ joint `fix_h1` et `{r1}`).
 - la route statique vers `fix_srv` n'était pas redistribuée parce que :
   @@{static:>son prochain saut n'est joignable par aucune route : elle est inactive>>>inactive|une route statique ne se redistribue pas dans OSPF>>>never|fix_gw ne répond pas au ping>>>ping|il faudrait redistribute kernel>>>kernel}@@
 """)
+            + hint(tr("""
+**Indice 1.** La règle qui donne la métrique reçue par un voisin RIP est dans la section
+@@ref:metrics@@. Pour les trois choix : sections @@ref:metrics@@, @@ref:policy@@ et @@ref:sources@@,
+dans l'ordre des champs, et le tableau de la section @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La ligne `fix_lan2` peut manquer dans `show ip rip` de `fix_rip1` : FRR n'y met pas une route refusée
+  dès son arrivée. Calculez alors la métrique à partir de ce que `fix_b` annonce.
+- Ce que `fix_b` annonce se lit dans sa configuration de départ, ou sur le lien `fix_lrb` avec
+  `tcpdump`. La colonne `Metric` de son propre `show ip rip` n'est pas la valeur annoncée.
+- Pour chaque choix, demandez-vous ce que la correction a changé dans la ligne fautive : c'est la cause.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Avant la correction, sur `fix_rip1` :
+
+```
+timeout 20 tcpdump -nvi {i} udp port 520
+```
+
+Dans une réponse (`Response`) de `fix_b`, relevez `metric` à la ligne `{lan2}`, puis ajoutez ce
+qu'ajoute un routeur RIP qui reçoit une route (section @@ref:metrics@@). La panne est déjà corrigée ? La
+valeur annoncée est celle qui suivait `redistribute ospf metric` sous `router rip`.
+""").format(i=iface('fix_rip1', 'fix_lrb'), lan2=net('fix_lan2')), level=3)
             + instructor(tr("""
 **Solution.** **16** ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
 
@@ -1995,6 +2305,28 @@ joint `fix_h1` et `{r1}`).
 Sur `sum_asbr`, faites qu'OSPF n'annonce plus qu'**un seul préfixe**, `{block}`, marqué de
 l'étiquette **{tag}** (section @@ref:summary@@). Vérifiez sur `sum_ospf1`.
 """).format(count=SUM_COUNT, first=sum_nets[0], last=sum_nets[-1], block=net('sum_block'), tag=d.tag_sum)
+            + hint(tr("""
+**Indice 1.** La commande, avec son option pour l'étiquette, est dans le premier point de la section
+@@ref:summary@@. Le résultat se lit sur `sum_ospf1` dans `show ip ospf database external`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le résumé n'est pas immédiat : pendant environ 5 s, `sum_ospf1` a encore les {count} /24.
+- Sur `sum_asbr`, `show ip ospf summary-address detail` montre le résumé, sa colonne `Tag` et les /24
+  qu'il couvre : s'il n'en couvre aucun, le préfixe est faux.
+- L'étiquette se met sur la même ligne. Résumé déjà créé sans elle ? Retapez la ligne entière.
+- Dans la base de `sum_ospf1`, une annonce à `LS age: 3600` est en cours de retrait : ne la comptez pas.
+""").format(count=SUM_COUNT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sum_asbr`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`, puis attendez une dizaine de secondes.
+""").format(conf="\n".join(_block_lines(ns.solution_sum()['sum_asbr'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2034,6 +2366,32 @@ aire **stub** : elle ne reçoit pas la route externe `nssa_coreext` (`{coreext}`
 atteignent `nssa_core`, l'aire {area} refusant toujours les routes externes du reste du domaine
 (section @@ref:nssa@@).
 """).format(area=NSSA_AREA, coreext=net('nssa_coreext'), e1=net('nssa_ext1'), e2=net('nssa_ext2'))
+            + hint(tr("""
+**Indice 1.** Le type d'aire qu'il faut, et la ligne qui le déclare, sont dans la section
+@@ref:nssa@@ ; son dernier paragraphe dit sur quels routeurs. Les annonces à chercher sont des LSA de
+type 7 dans l'aire, de type 5 chez `nssa_core`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show ip ospf` donne le type de l'aire à la ligne `Area ID: 0.0.0.{area}` : il doit être le même sur
+  les deux routeurs.
+- Un seul routeur modifié ? `show ip ospf neighbor` affiche encore `Full` pendant une quarantaine de
+  secondes, puis `Init` : l'adjacence est perdue. Elle revient quelques secondes après la modification
+  de l'autre.
+- Suivez les deux réseaux dans l'ordre : `show ip ospf database nssa-external` sur `nssa_abr`, puis
+  `show ip ospf database external` sur `nssa_core`, où leur `Advertising Router` est `nssa_abr`
+  (`{rid}`).
+""").format(area=NSSA_AREA, rid=rid('nssa_abr')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `nssa_abr` **et** sur `nssa_asbr`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write` sur chacun.
+""").format(conf="\n".join(_block_lines(ns.solution_nssa()['nssa_abr'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Sur `nssa_abr` et `nssa_asbr` :
 
@@ -2079,6 +2437,30 @@ LSA de type 5 des deux réseaux annoncés par `nssa_abr`, vus de `nssa_core`), `
 portés par `agg_ospf1` (bloc `{block}`) : l'opérateur reçoit {count} préfixes. Sur `agg_b`, faites
 qu'il ne reçoive plus que le préfixe agrégé `{block}` (section @@ref:summary@@).
 """).format(count=AGG_COUNT, block=net('agg_company'))
+            + hint(tr("""
+**Indice 1.** La commande et son option sont dans le second point de la section @@ref:summary@@. Le
+résultat se lit sur `agg_b`, puisque l'opérateur n'a pas de terminal : `show bgp ipv4 unicast` (section
+@@ref:frr@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ce que reçoit l'opérateur : `show bgp ipv4 unicast neighbors {peer} advertised-routes` sur `agg_b`,
+  ligne `Total number of prefixes`. Si elle dit {more}, l'agrégat s'est **ajouté** aux /24 : il manque
+  l'option.
+- En retapant la ligne avec l'option, FRR répond `There is already same aggregate network.` : la
+  nouvelle ligne remplace quand même l'ancienne.
+- Dans `show bgp ipv4 unicast`, les /24 restent, marqués `s` : c'est normal, ils ne sont plus annoncés.
+""").format(peer=addr('agg_isp', 'agg_lisp'), more=AGG_COUNT + 1), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `agg_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""").format(conf="\n".join(_block_lines(ns.solution_agg()['agg_b'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2951,6 +3333,68 @@ from `stat_h2`: `ping` to `stat_h1`, to `{far1_host}` and to `internet`. Why doe
 appear at first?
 """,
     """
+**Indice 1.** Les sources à redistribuer sont comparées dans la section @@ref:sources@@, le filtre et
+ses actions `set` dans la section @@ref:policy@@, la route par défaut dans la section @@ref:default@@.
+L'exemple de la section @@ref:frr@@ montre la suite complète des commandes, de `vtysh` à `write`.
+""": """
+**Hint 1.** The sources to redistribute are compared in section @@ref:sources@@, the filter and its
+`set` actions are in section @@ref:policy@@, the default route in section @@ref:default@@. The example
+of section @@ref:frr@@ shows the whole sequence of commands, from `vtysh` to `write`.
+""",
+    """
+**Indice 2.**
+
+- Sur `stat_asbr`, `show ip route {far3}` donne toutes les routes connues vers ce préfixe et leur
+  source. Seule celle qui est marquée `best` peut être redistribuée : ajoutez la vôtre, puis voyez
+  laquelle gagne.
+- Une ligne `redistribute` sans option annonce des routes `N E2` avec la métrique par défaut. Retapez la
+  ligne entière avec ses options, elle remplace la première.
+- Sans filtre, `redistribute connected` annonce aussi `stat_mgmt` et `stat_lgw`. Avec le nom d'une
+  route-map qui n'existe pas (une faute de frappe), il n'annonce plus rien.
+- Comptez les routes externes de `show ip ospf route` sur `stat_ospf1` : il en faut **cinq**. Après une
+  modification, attendez quelques secondes : `ospfd` espace de 5 s deux versions d'une même annonce.
+""": """
+**Hint 2.**
+
+- On `stat_asbr`, `show ip route {far3}` gives all the routes known to this prefix and their source.
+  Only the one marked `best` can be redistributed: add yours, then see which one wins.
+- A `redistribute` line without options advertises `N E2` routes with the default metric. Type the whole
+  line again with its options, it replaces the first one.
+- Without a filter, `redistribute connected` also advertises `stat_mgmt` and `stat_lgw`. With the name
+  of a route-map that does not exist (a typing mistake), it no longer advertises anything.
+- Count the external routes of `show ip ospf route` on `stat_ospf1`: there must be **five**. After a
+  change, wait a few seconds: `ospfd` leaves 5 s between two versions of the same advertisement.
+""",
+    """
+**Indice 3.** Sur `stat_asbr`, dans le shell, retirez la route du collègue :
+
+```
+{sh}
+```
+
+Puis dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hint 3.** On `stat_asbr`, in the shell, remove the colleague's route:
+
+```
+{sh}
+```
+
+Then in `vtysh`, after `configure terminal`:
+
+```
+{conf}
+```
+
+Finish with `end` and `write`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3002,6 +3446,65 @@ if `stat_lan` is), `stat_far` (4: `stat_far1`, `stat_far2` as type 1, metric {fa
   @@{kernel:>it is a kernel route, not an FRR static route>>>kernel|stat_gw does not answer on this address>>>gw|redistribute static only carries two routes>>>count|a network command is missing for this prefix>>>network}@@
 - the default route is not advertised by `redistribute static` because:
   @@{default:>the default route never follows redistribute: default-information originate is needed>>>dio|redistribute kernel is needed>>>kernel|stat_ospf1 filters it>>>filtered|OSPF cannot carry a default route>>>never}@@
+""",
+    """
+**Indice 1.** Le coût et la première distance se lisent sur `stat_ospf1`, à la ligne de `stat_far1` :
+`show ip ospf route` pour l'un, `show ip route` pour l'autre. La distance d'une route ajoutée par
+`ip route add` est dans le tableau de la section @@ref:rib@@. Les deux choix : sections @@ref:sources@@
+et @@ref:default@@.
+""": """
+**Hint 1.** The cost and the first distance are read on `stat_ospf1`, on the line of `stat_far1`:
+`show ip ospf route` for the one, `show ip route` for the other. The distance of a route added by
+`ip route add` is in the table of section @@ref:rib@@. The two choices: sections @@ref:sources@@ and
+@@ref:default@@.
+""",
+    """
+**Indice 2.**
+
+- `show ip ospf route` met un nombre entre crochets pour une route `N E1`, deux pour une route `N E2`.
+  Si vous en voyez deux pour `stat_far1`, le type demandé dans la partie 1 n'est pas encore en place.
+- `show ip route` écrit `[distance/métrique]` : la distance est le premier des deux nombres.
+- Pour les deux choix, comparez sur `stat_asbr` la lettre de chaque route dans `show ip route` avec le
+  nom de la source que vous donnez à `redistribute`, puis cherchez la route par défaut chez `stat_ospf1`
+  avec la seule redistribution.
+""": """
+**Hint 2.**
+
+- `show ip ospf route` puts one number between square brackets for an `N E1` route, two for an `N E2`
+  route. If you see two for `stat_far1`, the type asked in part 1 is not in place yet.
+- `show ip route` writes `[distance/metric]`: the distance is the first of the two numbers.
+- For the two choices, compare on `stat_asbr` the letter of each route in `show ip route` with the name
+  of the source you give to `redistribute`, then look for the default route on `stat_ospf1` with the
+  redistribution alone.
+""",
+    """
+**Indice 3.** Sur `stat_ospf1`, dans `vtysh` :
+
+```
+show ip ospf route
+show ip route {far1}
+```
+
+- Coût : le nombre entre crochets de la ligne `N E1 {far1}`. Il se vérifie : la métrique demandée dans
+  la partie 1, plus le coût jusqu'à l'ASBR (la ligne `R` de la table des routeurs).
+- Première distance : le mot `distance` de la seconde commande.
+- Distance d'une route ajoutée par `ip route add` : `show ip route {far3}` sur `stat_asbr` tant que la
+  route du collègue y est ; ensuite, la ligne qui cite `ip route add` dans le tableau de la section
+  @@ref:rib@@.
+""": """
+**Hint 3.** On `stat_ospf1`, in `vtysh`:
+
+```
+show ip ospf route
+show ip route {far1}
+```
+
+- Cost: the number between square brackets on the line `N E1 {far1}`. It can be checked: the metric
+  asked in part 1, plus the cost to the ASBR (the line `R` of the table of the routers).
+- First distance: the word `distance` of the second command.
+- Distance of a route added by `ip route add`: `show ip route {far3}` on `stat_asbr` as long as the
+  colleague's route is there; afterwards, the line that names `ip route add` in the table of section
+  @@ref:rib@@.
 """,
     """
 **Solution.** Coût **{cost}** (route E1 : {far} + {dc} pour le lien) ; distance **{dospf}** ;
@@ -3062,6 +3565,58 @@ Check the tables of `mut_rip1` (`show ip rip`, `ip route`) and of `mut_ospf1` (`
 route`), then the `ping`s between `mut_h1` and `mut_h2`.
 """,
     """
+**Indice 1.** La section @@ref:principle@@ dit sous quel protocole s'écrit chaque sens, la section
+@@ref:metrics@@ donne les options de métrique et de type ; pour les deux liens, lisez la fin de la
+section @@ref:sources@@. Les préfixes de `mut_lrb` et de `mut_lbo` sont dans le plan d'adressage de la
+question « Organisation du TP ».
+""": """
+**Hint 1.** Section @@ref:principle@@ says under which protocol each direction is written, section
+@@ref:metrics@@ gives the options for the metric and the type; for the two links, read the end of
+section @@ref:sources@@. The prefixes of `mut_lrb` and `mut_lbo` are in the addressing plan of the
+question "Organisation of the lab".
+""",
+    """
+**Indice 2.**
+
+- Vérifiez chaque sens à part. Sur `mut_b`, `show ip rip status` a une ligne `Redistributing:` pour le
+  sens vers RIP, et `show ip rip` y marque `O(r)` les routes venues d'OSPF ; l'autre sens se lit sur
+  `mut_ospf1`.
+- Le lien `mut_lrb` se teste depuis `mut_h2` par un `ping` vers `mut_rip1` (`{r1}`) :
+  `Destination Net Unreachable` veut dire que `mut_ospf1` n'a pas de route vers ce lien, même si
+  `mut_h1` répond.
+- Il faut quatre lignes `redistribute`, deux sous chaque protocole ; la métrique se répète sur chacune.
+- RIP n'envoie ses routes que toutes les 10 s environ : attendez une mise à jour avant de lire
+  `mut_rip1`.
+""": """
+**Hint 2.**
+
+- Check each direction on its own. On `mut_b`, `show ip rip status` has a line `Redistributing:` for the
+  direction towards RIP, and `show ip rip` marks there `O(r)` the routes that come from OSPF; the other
+  direction is read on `mut_ospf1`.
+- The link `mut_lrb` is tested from `mut_h2` with a `ping` to `mut_rip1` (`{r1}`):
+  `Destination Net Unreachable` means that `mut_ospf1` has no route to this link, even if `mut_h1`
+  answers.
+- Four `redistribute` lines are needed, two under each protocol; the metric is repeated on each.
+- RIP only sends its routes about every 10 s: wait for an update before you read `mut_rip1`.
+""",
+    """
+**Indice 3.** Sur `mut_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hint 3.** On `mut_b`, in `vtysh`, after `configure terminal`:
+
+```
+{conf}
+```
+
+Finish with `end` and `write`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3105,6 +3660,76 @@ Evaluation: `mut_ospf_lan` (4: LSA of `mut_lan1` by `mut_b`, type 1, metric {met
   and into OSPF: @@{seed_ospf:[0-9]+}@@
 - `redistribute rip` does not advertise `mut_lrb` into OSPF because:
   @@{connected:>it is a connected network of mut_b, not a route learned through RIP>>>connected|RIP never advertises /30 networks>>>mask|split horizon blocks it>>>split|OSPF refuses routes with metric 1>>>metric}@@
+""",
+    """
+**Indice 1.** Les deux premières valeurs se lisent dans les commandes que cite la question, une fois la
+partie 2 faite. Les métriques par défaut sont dans le tableau de la section @@ref:metrics@@, et le choix
+est expliqué à la fin de la section @@ref:sources@@.
+""": """
+**Hint 1.** The first two values are read in the commands the question names, once part 2 is done.
+The default metrics are in the table of section @@ref:metrics@@, and the choice is explained at the end
+of section @@ref:sources@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez la métrique RIP sur `mut_rip1`, colonne `Metric`. Sur `mut_b`, la même route (`O(r)`) porte un
+  autre nombre : ce n'est pas celui que reçoit le voisin.
+- Le coût OSPF est le nombre entre crochets. S'il y en a deux, la route est encore de type 2 : le type
+  demandé dans la partie 2 manque.
+- Les métriques par défaut ne se voient plus chez les voisins si vous avez mis vos propres valeurs.
+  Celle de RIP reste affichée sur `mut_b` par `show ip rip status`.
+""": """
+**Hint 2.**
+
+- Read the RIP metric on `mut_rip1`, column `Metric`. On `mut_b`, the same route (`O(r)`) carries
+  another number: it is not the one the neighbour receives.
+- The OSPF cost is the number between square brackets. If there are two, the route is still of type 2:
+  the type asked in part 2 is missing.
+- The default metrics no longer show on the neighbours if you set your own values. That of RIP is still
+  displayed on `mut_b` by `show ip rip status`.
+""",
+    """
+**Indice 3.** Une commande par routeur, `mut_rip1`, `mut_ospf1` puis `mut_b`, dans le shell :
+
+```
+vtysh -c "show ip rip"
+```
+
+```
+vtysh -c "show ip ospf route"
+```
+
+```
+vtysh -c "show ip rip status"
+```
+
+- `mut_rip1` : ligne `{lan2}`, colonne `Metric`. Vérification : la métrique d'amorçage de la partie 2,
+  plus ce qu'ajoute un routeur RIP qui reçoit une route (section @@ref:metrics@@).
+- `mut_ospf1` : ligne `N E1 {lan1}`, entre crochets. Vérification : la métrique de la partie 2 plus le
+  coût du lien.
+- `mut_b` : ligne `Default redistribution metric`. Celle d'OSPF : ligne « OSPF » du tableau, deuxième
+  colonne.
+""": """
+**Hint 3.** One command per router, `mut_rip1`, `mut_ospf1` then `mut_b`, in the shell:
+
+```
+vtysh -c "show ip rip"
+```
+
+```
+vtysh -c "show ip ospf route"
+```
+
+```
+vtysh -c "show ip rip status"
+```
+
+- `mut_rip1`: line `{lan2}`, column `Metric`. Check: the seed metric of part 2, plus what a RIP router
+  adds when it receives a route (section @@ref:metrics@@).
+- `mut_ospf1`: line `N E1 {lan1}`, between square brackets. Check: the metric of part 2 plus the cost of
+  the link.
+- `mut_b`: line `Default redistribution metric`. That of OSPF: line "OSPF" of the table, second column.
 """,
     """
 **Solution.** **{seen}** ; **{cost}** ; **{srip}** et **{sospf}** ; **un réseau connecté de mut_b**.
@@ -3187,6 +3812,75 @@ neighbours of `dual_rip1` and OSPF neighbours of `dual_ospf1`.
    - both points redistribute the RIP networks into OSPF (redundancy); keep the default metrics.
 """,
     """
+**Indice 1.** Les trois problèmes et leurs remèdes sont dans la section @@ref:multipoint@@. Les actions
+`match tag` et `set tag` sont dans la section @@ref:policy@@, avec l'exemple d'une route-map à deux
+entrées ; la distance des routes externes et la commande qui la fait appliquer, dans la section
+@@ref:rib@@.
+""": """
+**Hint 1.** The three problems and their remedies are in section @@ref:multipoint@@. The actions
+`match tag` and `set tag` are in section @@ref:policy@@, with the example of a route-map with two
+entries; the distance of the external routes and the command that makes it apply, in section
+@@ref:rib@@.
+""",
+    """
+**Indice 2.**
+
+- Une route-map par sens, de deux entrées : `deny` avec le `match tag`, **puis** `permit` avec le
+  `set tag`. Un `deny` seul, ou dont le `match` manque, refuse tout.
+- Sur `dual_ospf1`, `show ip ospf database external {lan3_id}` doit donner **deux** annonces, une par
+  point (`Advertising Router`), avec la même `External Route Tag` ; sur `dual_rip1`, voyez la colonne
+  `Tag` de `show ip rip`.
+- Les étiquettes ne suffisent pas : `show ip route {lan3}` sur `dual_b2` donne encore
+  `Known via "ospf"`. Donnez aux routes externes d'OSPF une distance supérieure à celle de la route RIP,
+  puis relancez OSPF (`clear ip ospf process`).
+- Laissez une dizaine de secondes entre les route-maps et cette relance : sinon une annonce d'avant peut
+  rester avec `External Route Tag: 0`. S'il en reste une, relancez OSPF sur le point qui l'annonce. Une
+  route RIP d'avant la correction ne quitte `dual_rip1` qu'au bout d'une minute (`timers basic`).
+""": """
+**Hint 2.**
+
+- One route-map per direction, with two entries: `deny` with the `match tag`, **then** `permit` with the
+  `set tag`. A `deny` alone, or without its `match`, refuses everything.
+- On `dual_ospf1`, `show ip ospf database external {lan3_id}` must give **two** advertisements, one per
+  point (`Advertising Router`), with the same `External Route Tag`; on `dual_rip1`, see the column `Tag`
+  of `show ip rip`.
+- The tags are not enough: `show ip route {lan3}` on `dual_b2` still gives `Known via "ospf"`. Give the
+  external routes of OSPF a distance greater than that of the RIP route, then restart OSPF
+  (`clear ip ospf process`).
+- Leave about ten seconds between the route-maps and this restart: otherwise an earlier advertisement
+  may stay with `External Route Tag: 0`. If one is left, restart OSPF on the point that advertises it. A
+  RIP route from before the correction only leaves `dual_rip1` after one minute (`timers basic`).
+""",
+    """
+**Indice 3.** Sur `dual_b1` **et** sur `dual_b2`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`. Attendez dix secondes, puis, dans le shell de chacun des deux :
+
+```
+vtysh -c "clear ip ospf process"
+```
+
+Attendez une minute avant d'évaluer.
+""": """
+**Hint 3.** On `dual_b1` **and** on `dual_b2`, in `vtysh`, after `configure terminal`:
+
+```
+{conf}
+```
+
+Finish with `end` and `write`. Wait ten seconds, then, in the shell of each of the two:
+
+```
+vtysh -c "clear ip ospf process"
+```
+
+Wait one minute before you evaluate.
+""",
+    """
 **Solution.** Au départ, `dual_b2` connaît `{lan3}` par RIP (distance {drip}) et par OSPF, en
 route externe venue de `dual_b1` (distance {dospf}) : il choisit OSPF et passe par `dual_ospf1`
 (`{nh}`), puis `dual_b1`. Avec la redistribution naïve sur `dual_b2`, cette route OSPF (et non RIP)
@@ -3265,6 +3959,72 @@ start).
   @@{tags:>prevent a redistributed route from coming back into its original domain through the other point>>>return|choose the seed metric>>>metric|speed up the convergence of RIP>>>speed|authenticate the advertisements>>>auth}@@
 """,
     """
+**Indice 1.** Le prochain saut et les deux distances sont dans `show ip route {lan3}`, sur `dual_b2`.
+Le résultat du `ping` s'observe à l'étape 2 de la partie 3. Les deux choix sont traités dans la section
+@@ref:multipoint@@.
+""": """
+**Hint 1.** The next hop and the two distances are in `show ip route {lan3}`, on `dual_b2`. The
+result of the `ping` is observed at step 2 of part 3. The two choices are covered in section
+@@ref:multipoint@@.
+""",
+    """
+**Indice 2.**
+
+- `show ip route {lan3}` donne un bloc `Routing entry` par source : la route choisie porte `best`,
+  l'autre est la route écartée. Chaque bloc a sa `distance`.
+- Vous avez déjà corrigé la partie 3 ? Une fois les routes revenues, les deux blocs sont toujours là,
+  celui d'OSPF sans `best` : son prochain saut n'a pas changé, mais sa distance est celle que vous avez
+  réglée. La distance de départ est dans le tableau de la section @@ref:rib@@.
+- Un `ping` qui échoue ne dit pas où : lancez aussi `traceroute -n` et regardez si les adresses se
+  répètent.
+""": """
+**Hint 2.**
+
+- `show ip route {lan3}` gives one `Routing entry` block per source: the chosen route carries `best`,
+  the other one is the discarded route. Each block has its `distance`.
+- Have you already corrected part 3? Once the routes are back, the two blocks are still there, that of
+  OSPF without `best`: its next hop has not changed, but its distance is the one you set. The distance
+  at the start is in the table of section @@ref:rib@@.
+- A `ping` that fails does not say where: also run `traceroute -n` and see whether the addresses repeat.
+""",
+    """
+**Indice 3.** Sur `dual_b2` :
+
+```
+vtysh -c "show ip route {lan3}"
+```
+
+Dans le bloc `Known via "ospf"`, le prochain saut est l'adresse qui précède `via` ; relevez la
+`distance` de ce bloc et celle du bloc `Known via "rip"`. Puis, avec la même redistribution sans filtre
+sur les deux points, sur `dual_h2` :
+
+```
+ping -c 3 {h1}
+traceroute -n -m 12 {h1}
+```
+
+Cherchez à quelle machine appartient chaque adresse affichée (plan d'adressage de la question
+« Organisation du TP »).
+""": """
+**Hint 3.** On `dual_b2`:
+
+```
+vtysh -c "show ip route {lan3}"
+```
+
+In the block `Known via "ospf"`, the next hop is the address before `via`; note the `distance` of this
+block and that of the block `Known via "rip"`. Then, with the same redistribution without a filter on
+both points, on `dual_h2`:
+
+```
+ping -c 3 {h1}
+traceroute -n -m 12 {h1}
+```
+
+Find to which machine each address displayed belongs (addressing plan of the question "Organisation of
+the lab").
+""",
+    """
 **Solution.** **{nh}** (`dual_ospf1`) ; **{dospf}** et **{drip}** ; **une boucle** ; **empêcher le
 retour d'une route dans son domaine d'origine**.
 
@@ -3331,6 +4091,57 @@ advertised-routes`) and on `edge_ospf1` (`show ip ospf route`), then `ping` from
 `edge_inet` and to `partner`.
 """,
     """
+**Indice 1.** Les deux sens et leurs pièges sont dans la section @@ref:bgp@@, les listes de préfixes et
+les route-maps dans la section @@ref:policy@@, `default-information originate` dans la section
+@@ref:default@@. L'exemple de la section @@ref:rib@@ montre où s'ouvre `address-family ipv4 unicast`.
+""": """
+**Hint 1.** The two directions and their pitfalls are in section @@ref:bgp@@, the prefix lists and
+the route-maps in section @@ref:policy@@, `default-information originate` in section @@ref:default@@.
+The example of section @@ref:rib@@ shows where `address-family ipv4 unicast` is opened.
+""",
+    """
+**Indice 2.**
+
+- Dans `advertised-routes`, ne regardez que les lignes **sans** `{isp_as}` dans le chemin : les autres
+  sont les préfixes de l'opérateur, qu'il ignore quand ils lui reviennent. Il doit rester deux /24 et
+  rien d'autre.
+- S'il n'en reste aucune alors que la route-map est en place, relisez ce qu'une règle de liste de
+  préfixes laisse passer (section @@ref:policy@@) : le bloc de l'entreprise est un /23.
+- `redistribute bgp` n'apporte pas la route par défaut : tant qu'elle manque, `ping edge_inet` depuis
+  `edge_h1` répond `Destination Net Unreachable`, même si `partner` répond.
+- Réglez la métrique et le type du préfixe du partenaire dans sa route-map, et ne réglez aucune métrique
+  vers BGP : l'évaluation attend celle que donne la redistribution.
+""": """
+**Hint 2.**
+
+- In `advertised-routes`, look only at the lines **without** `{isp_as}` in the path: the others are the
+  prefixes of the operator, which it ignores when they come back to it. Two /24 must be left and nothing
+  else.
+- If none is left although the route-map is in place, read again what a rule of a prefix list lets
+  through (section @@ref:policy@@): the block of the company is a /23.
+- `redistribute bgp` does not bring the default route: as long as it is missing, `ping edge_inet` from
+  `edge_h1` answers `Destination Net Unreachable`, even if `partner` answers.
+- Set the metric and the type of the partner's prefix in its route-map, and set no metric towards BGP:
+  the evaluation expects the one the redistribution gives.
+""",
+    """
+**Indice 3.** Sur `edge_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hint 3.** On `edge_b`, in `vtysh`, after `configure terminal`:
+
+```
+{conf}
+```
+
+Finish with `end` and `write`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3379,6 +4190,58 @@ metric {metric}), `edge_partner_only` (2: no other prefix of the operator in OSP
   @@{table:>hundreds of thousands of routes would overload the database and the computations of every OSPF router>>>size|BGP technically forbids it>>>forbidden|OSPF only accepts 100 external routes>>>limit|BGP routes have no metric>>>metric}@@
 - `network` and `redistribute` in BGP differ in:
   @@{network:>the origin (i for network, ? for redistribute) and what is announced (a chosen prefix or a whole source)>>>origin|nothing, they are two syntaxes of the same command>>>same|network only works in iBGP>>>ibgp|redistribute is only possible from OSPF>>>ospf}@@
+""",
+    """
+**Indice 1.** L'opérateur n'a pas de terminal : le code d'origine et le MED se lisent sur `edge_b`,
+dans `show bgp ipv4 unicast`, aux lignes des réseaux de l'entreprise. Les deux choix sont expliqués dans
+la section @@ref:bgp@@.
+""": """
+**Hint 1.** The operator has no terminal: the origin code and the MED are read on `edge_b`, in
+`show bgp ipv4 unicast`, on the lines of the company's networks. The two choices are explained in
+section @@ref:bgp@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez ces lignes une fois la redistribution de la partie 4 en place : avant elle, la table ne contient
+  que les préfixes de l'opérateur.
+- Le code d'origine est le **dernier** caractère de la ligne, après le chemin d'AS ; sa légende est
+  au-dessus du tableau (`Origin codes:`). Les signes du début de la ligne (`*`, `>`) sont l'état de la
+  route.
+- Pour vérifier le MED, comparez-le à la métrique de la même route dans `show ip route` sur `edge_b` :
+  la section @@ref:metrics@@ dit comment l'une donne l'autre.
+""": """
+**Hint 2.**
+
+- Read these lines once the redistribution of part 4 is in place: before it, the table only holds the
+  prefixes of the operator.
+- The origin code is the **last** character of the line, after the AS path; its legend is above the
+  table (`Origin codes:`). The signs at the beginning of the line (`*`, `>`) are the state of the route.
+- To check the MED, compare it with the metric of the same route in `show ip route` on `edge_b`: section
+  @@ref:metrics@@ says how the one gives the other.
+""",
+    """
+**Indice 3.** Sur `edge_b`, dans `vtysh` :
+
+```
+show bgp ipv4 unicast
+show ip route {lan1}
+```
+
+À la ligne `{lan1}` de la première commande, le MED est sous `Metric` et le code d'origine est le
+caractère isolé en fin de ligne (le chemin d'AS est vide). La seconde affiche `metric`, à comparer au
+MED. Pour les deux choix, relisez les deux premiers points de la section @@ref:bgp@@.
+""": """
+**Hint 3.** On `edge_b`, in `vtysh`:
+
+```
+show bgp ipv4 unicast
+show ip route {lan1}
+```
+
+On the line `{lan1}` of the first command, the MED is under `Metric` and the origin code is the
+character alone at the end of the line (the AS path is empty). The second one displays `metric`, to be
+compared with the MED. For the two choices, read again the first two points of section @@ref:bgp@@.
 """,
     """
 **Solution.** **?** (*incomplete*) ; **{med}** ; **la taille de la table** ; **l'origine et ce qui
@@ -3439,6 +4302,59 @@ route` on `fix_ospf1`, `show ip route` on `fix_b`, `show route-map`, `show ip pr
 section @@ref:diagnostic@@).
 """,
     """
+**Indice 1.** Le tableau de la section @@ref:diagnostic@@ part des symptômes. Comparez ensuite la
+configuration de `fix_b` à ce qui est attendu, ligne par ligne, avec les sections @@ref:metrics@@,
+@@ref:policy@@ et @@ref:sources@@ : une panne dans chacune, et une chose qui manque.
+""": """
+**Hint 1.** The table of section @@ref:diagnostic@@ starts from the symptoms. Then compare the
+configuration of `fix_b` with what is expected, line by line, with sections @@ref:metrics@@,
+@@ref:policy@@ and @@ref:sources@@: one fault in each, and one thing that is missing.
+""",
+    """
+**Indice 2.**
+
+- **OSPF vers RIP** : `fix_b` redistribue bien `fix_lan2` (`O(r)` dans son `show ip rip`), mais
+  `fix_rip1` ne retient pas la route. Regardez l'option de la ligne `redistribute` sous `router rip`.
+- **RIP vers OSPF** : dans `show route-map` sur `fix_b`, bloc `OSPF:`, la route-map a été appelée mais
+  son entrée `sequence 10` reste à `Invoked 0` : aucune route RIP ne satisfait son `match`.
+- **`fix_srv`** : la route statique est dans la configuration, mais pas dans `show ip route static`.
+  Comparez chaque élément de sa ligne à l'énoncé et au plan d'adressage.
+- **La quatrième** ne se voit qu'une fois les autres corrigées : `fix_h2` joint `fix_h1`, mais un `ping`
+  vers `{r1}` répond `Destination Net Unreachable`.
+""": """
+**Hint 2.**
+
+- **OSPF to RIP**: `fix_b` does redistribute `fix_lan2` (`O(r)` in its `show ip rip`), but `fix_rip1`
+  does not keep the route. Look at the option of the `redistribute` line under `router rip`.
+- **RIP to OSPF**: in `show route-map` on `fix_b`, block `OSPF:`, the route-map has been called but its
+  entry `sequence 10` stays at `Invoked 0`: no RIP route satisfies its `match`.
+- **`fix_srv`**: the static route is in the configuration, but not in `show ip route static`. Compare
+  each element of its line with the task and with the addressing plan.
+- **The fourth one** only shows once the others are corrected: `fix_h2` reaches `fix_h1`, but a `ping`
+  to `{r1}` answers `Destination Net Unreachable`.
+""",
+    """
+**Indice 3.** L'état à atteindre sur `fix_b`, dans `vtysh`, après `configure terminal` (une ligne
+retapée remplace l'ancienne) :
+
+```
+{conf}
+```
+
+Seule l'ancienne ligne `ip route {srv} …` reste à côté de la nouvelle : recopiez-la depuis
+`show running-config` en la préfixant par `no`. Terminez par `end` et `write`.
+""": """
+**Hint 3.** The state to reach on `fix_b`, in `vtysh`, after `configure terminal` (a line typed again
+replaces the former one):
+
+```
+{conf}
+```
+
+Only the former line `ip route {srv} …` stays beside the new one: copy it from `show running-config`
+with `no` in front. Finish with `end` and `write`.
+""",
+    """
 **Solution.** Les quatre pannes et leur correction :
 
 1. `redistribute ospf metric {bad}` sous `router rip` : `fix_rip1` reçoit les routes OSPF à 16,
@@ -3494,6 +4410,53 @@ LSA of `fix_lan1` by `fix_b` seen from `fix_ospf1`), `fix_static` (3: LSA of `fi
   @@{static:>its next hop is reachable by no route: it is inactive>>>inactive|a static route cannot be redistributed into OSPF>>>never|fix_gw does not answer the ping>>>ping|redistribute kernel would be needed>>>kernel}@@
 """,
     """
+**Indice 1.** La règle qui donne la métrique reçue par un voisin RIP est dans la section
+@@ref:metrics@@. Pour les trois choix : sections @@ref:metrics@@, @@ref:policy@@ et @@ref:sources@@,
+dans l'ordre des champs, et le tableau de la section @@ref:diagnostic@@.
+""": """
+**Hint 1.** The rule that gives the metric a RIP neighbour receives is in section @@ref:metrics@@.
+For the three choices: sections @@ref:metrics@@, @@ref:policy@@ and @@ref:sources@@, in the order of the
+fields, and the table of section @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- La ligne `fix_lan2` peut manquer dans `show ip rip` de `fix_rip1` : FRR n'y met pas une route refusée
+  dès son arrivée. Calculez alors la métrique à partir de ce que `fix_b` annonce.
+- Ce que `fix_b` annonce se lit dans sa configuration de départ, ou sur le lien `fix_lrb` avec
+  `tcpdump`. La colonne `Metric` de son propre `show ip rip` n'est pas la valeur annoncée.
+- Pour chaque choix, demandez-vous ce que la correction a changé dans la ligne fautive : c'est la cause.
+""": """
+**Hint 2.**
+
+- The line `fix_lan2` may be missing from `show ip rip` on `fix_rip1`: FRR does not put there a route
+  refused as soon as it arrives. Then compute the metric from what `fix_b` advertises.
+- What `fix_b` advertises is read in its configuration at the start, or on the link `fix_lrb` with
+  `tcpdump`. The column `Metric` of its own `show ip rip` is not the value advertised.
+- For each choice, ask yourself what the correction changed in the faulty line: that is the cause.
+""",
+    """
+**Indice 3.** Avant la correction, sur `fix_rip1` :
+
+```
+timeout 20 tcpdump -nvi {i} udp port 520
+```
+
+Dans une réponse (`Response`) de `fix_b`, relevez `metric` à la ligne `{lan2}`, puis ajoutez ce
+qu'ajoute un routeur RIP qui reçoit une route (section @@ref:metrics@@). La panne est déjà corrigée ? La
+valeur annoncée est celle qui suivait `redistribute ospf metric` sous `router rip`.
+""": """
+**Hint 3.** Before the correction, on `fix_rip1`:
+
+```
+timeout 20 tcpdump -nvi {i} udp port 520
+```
+
+In a `Response` of `fix_b`, note `metric` on the line `{lan2}`, then add what a RIP router adds when it
+receives a route (section @@ref:metrics@@). Is the fault already corrected? The value advertised is the
+one that followed `redistribute ospf metric` under `router rip`.
+""",
+    """
 **Solution.** **16** ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
 
 Évaluation : `fix_q_metric` (1) et, pour l'enseignant seulement (choix dans une liste), `fix_q_seed`,
@@ -3525,6 +4488,48 @@ l'étiquette **{tag}** (section @@ref:summary@@). Vérifiez sur `sum_ospf1`.
 networks behind `sum_gw`, from `{first}` to `{last}`, and `sum_ospf1` receives {count} external
 LSAs. On `sum_asbr`, make OSPF advertise **a single prefix** only, `{block}`, marked with the tag
 **{tag}** (section @@ref:summary@@). Check on `sum_ospf1`.
+""",
+    """
+**Indice 1.** La commande, avec son option pour l'étiquette, est dans le premier point de la section
+@@ref:summary@@. Le résultat se lit sur `sum_ospf1` dans `show ip ospf database external`.
+""": """
+**Hint 1.** The command, with its option for the tag, is in the first point of section
+@@ref:summary@@. The result is read on `sum_ospf1` in `show ip ospf database external`.
+""",
+    """
+**Indice 2.**
+
+- Le résumé n'est pas immédiat : pendant environ 5 s, `sum_ospf1` a encore les {count} /24.
+- Sur `sum_asbr`, `show ip ospf summary-address detail` montre le résumé, sa colonne `Tag` et les /24
+  qu'il couvre : s'il n'en couvre aucun, le préfixe est faux.
+- L'étiquette se met sur la même ligne. Résumé déjà créé sans elle ? Retapez la ligne entière.
+- Dans la base de `sum_ospf1`, une annonce à `LS age: 3600` est en cours de retrait : ne la comptez pas.
+""": """
+**Hint 2.**
+
+- The summary is not immediate: for about 5 s, `sum_ospf1` still has the {count} /24.
+- On `sum_asbr`, `show ip ospf summary-address detail` shows the summary, its column `Tag` and the /24
+  it covers: if it covers none, the prefix is wrong.
+- The tag goes on the same line. Is the summary already created without it? Type the whole line again.
+- In the database of `sum_ospf1`, an advertisement at `LS age: 3600` is being withdrawn: do not count
+  it.
+""",
+    """
+**Indice 3.** Sur `sum_asbr`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`, puis attendez une dizaine de secondes.
+""": """
+**Hint 3.** On `sum_asbr`, in `vtysh`, after `configure terminal`:
+
+```
+{conf}
+```
+
+Finish with `end` and `write`, then wait about ten seconds.
 """,
     """
 **Solution.**
@@ -3564,6 +4569,54 @@ Area {area} of this domain (`nssa_abr`, ABR between area 0 and area {area}, and 
 has the static routes and `redistribute static`, to no effect. On `nssa_abr` and `nssa_asbr`, make
 these two networks reach `nssa_core`, area {area} still refusing the external routes of the rest
 of the domain (section @@ref:nssa@@).
+""",
+    """
+**Indice 1.** Le type d'aire qu'il faut, et la ligne qui le déclare, sont dans la section
+@@ref:nssa@@ ; son dernier paragraphe dit sur quels routeurs. Les annonces à chercher sont des LSA de
+type 7 dans l'aire, de type 5 chez `nssa_core`.
+""": """
+**Hint 1.** The type of area needed, and the line that declares it, are in section @@ref:nssa@@; its
+last paragraph says on which routers. The advertisements to look for are type 7 LSAs in the area, type 5
+on `nssa_core`.
+""",
+    """
+**Indice 2.**
+
+- `show ip ospf` donne le type de l'aire à la ligne `Area ID: 0.0.0.{area}` : il doit être le même sur
+  les deux routeurs.
+- Un seul routeur modifié ? `show ip ospf neighbor` affiche encore `Full` pendant une quarantaine de
+  secondes, puis `Init` : l'adjacence est perdue. Elle revient quelques secondes après la modification
+  de l'autre.
+- Suivez les deux réseaux dans l'ordre : `show ip ospf database nssa-external` sur `nssa_abr`, puis
+  `show ip ospf database external` sur `nssa_core`, où leur `Advertising Router` est `nssa_abr`
+  (`{rid}`).
+""": """
+**Hint 2.**
+
+- `show ip ospf` gives the type of the area on the line `Area ID: 0.0.0.{area}`: it must be the same on
+  the two routers.
+- Only one router changed? `show ip ospf neighbor` still displays `Full` for about forty seconds, then
+  `Init`: the adjacency is lost. It comes back a few seconds after the change on the other one.
+- Follow the two networks in order: `show ip ospf database nssa-external` on `nssa_abr`, then
+  `show ip ospf database external` on `nssa_core`, where their `Advertising Router` is `nssa_abr`
+  (`{rid}`).
+""",
+    """
+**Indice 3.** Sur `nssa_abr` **et** sur `nssa_asbr`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write` sur chacun.
+""": """
+**Hint 3.** On `nssa_abr` **and** on `nssa_asbr`, in `vtysh`, after `configure terminal`:
+
+```
+{conf}
+```
+
+Finish with `end` and `write` on each.
 """,
     """
 **Solution.** Sur `nssa_abr` et `nssa_asbr` :
@@ -3609,6 +4662,50 @@ qu'il ne reçoive plus que le préfixe agrégé `{block}` (section @@ref:summary
 `agg_b` already redistributes into BGP, towards the operator `agg_isp`, the {count} /24 networks of
 the company carried by `agg_ospf1` (block `{block}`): the operator receives {count} prefixes. On
 `agg_b`, make it receive only the aggregate prefix `{block}` (section @@ref:summary@@).
+""",
+    """
+**Indice 1.** La commande et son option sont dans le second point de la section @@ref:summary@@. Le
+résultat se lit sur `agg_b`, puisque l'opérateur n'a pas de terminal : `show bgp ipv4 unicast` (section
+@@ref:frr@@).
+""": """
+**Hint 1.** The command and its option are in the second point of section @@ref:summary@@. The result
+is read on `agg_b`, since the operator has no terminal: `show bgp ipv4 unicast` (section @@ref:frr@@).
+""",
+    """
+**Indice 2.**
+
+- Ce que reçoit l'opérateur : `show bgp ipv4 unicast neighbors {peer} advertised-routes` sur `agg_b`,
+  ligne `Total number of prefixes`. Si elle dit {more}, l'agrégat s'est **ajouté** aux /24 : il manque
+  l'option.
+- En retapant la ligne avec l'option, FRR répond `There is already same aggregate network.` : la
+  nouvelle ligne remplace quand même l'ancienne.
+- Dans `show bgp ipv4 unicast`, les /24 restent, marqués `s` : c'est normal, ils ne sont plus annoncés.
+""": """
+**Hint 2.**
+
+- What the operator receives: `show bgp ipv4 unicast neighbors {peer} advertised-routes` on `agg_b`,
+  line `Total number of prefixes`. If it says {more}, the aggregate was **added** to the /24: the option
+  is missing.
+- When you type the line again with the option, FRR answers `There is already same aggregate network.`:
+  the new line replaces the former one all the same.
+- In `show bgp ipv4 unicast`, the /24 stay, marked `s`: this is normal, they are no longer announced.
+""",
+    """
+**Indice 3.** Sur `agg_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hint 3.** On `agg_b`, in `vtysh`, after `configure terminal`:
+
+```
+{conf}
+```
+
+Finish with `end` and `write`.
 """,
     """
 **Solution.**
@@ -4502,6 +5599,70 @@ dann von `stat_h2` aus: `ping` nach `stat_h1`, nach `{far1_host}` und nach `inte
 erscheint `stat_far3` zunächst nicht?
 """,
     """
+**Indice 1.** Les sources à redistribuer sont comparées dans la section @@ref:sources@@, le filtre et
+ses actions `set` dans la section @@ref:policy@@, la route par défaut dans la section @@ref:default@@.
+L'exemple de la section @@ref:frr@@ montre la suite complète des commandes, de `vtysh` à `write`.
+""": """
+**Hinweis 1.** Die Quellen einer Redistribution vergleicht Abschnitt @@ref:sources@@, der Filter und
+seine `set`-Aktionen stehen in Abschnitt @@ref:policy@@, die Default-Route in Abschnitt @@ref:default@@.
+Das Beispiel in Abschnitt @@ref:frr@@ zeigt die vollständige Befehlsfolge, von `vtysh` bis `write`.
+""",
+    """
+**Indice 2.**
+
+- Sur `stat_asbr`, `show ip route {far3}` donne toutes les routes connues vers ce préfixe et leur
+  source. Seule celle qui est marquée `best` peut être redistribuée : ajoutez la vôtre, puis voyez
+  laquelle gagne.
+- Une ligne `redistribute` sans option annonce des routes `N E2` avec la métrique par défaut. Retapez la
+  ligne entière avec ses options, elle remplace la première.
+- Sans filtre, `redistribute connected` annonce aussi `stat_mgmt` et `stat_lgw`. Avec le nom d'une
+  route-map qui n'existe pas (une faute de frappe), il n'annonce plus rien.
+- Comptez les routes externes de `show ip ospf route` sur `stat_ospf1` : il en faut **cinq**. Après une
+  modification, attendez quelques secondes : `ospfd` espace de 5 s deux versions d'une même annonce.
+""": """
+**Hinweis 2.**
+
+- Auf `stat_asbr` gibt `show ip route {far3}` alle bekannten Routen zu diesem Präfix und ihre Quelle
+  aus. Nur die mit `best` markierte kann redistribuiert werden: Fügen Sie Ihre hinzu und sehen Sie dann
+  nach, welche gewinnt.
+- Eine `redistribute`-Zeile ohne Option kündigt `N E2`-Routen mit der Standardmetrik an. Geben Sie die
+  ganze Zeile mit ihren Optionen erneut ein, sie ersetzt die erste.
+- Ohne Filter kündigt `redistribute connected` auch `stat_mgmt` und `stat_lgw` an. Mit dem Namen einer
+  Route-Map, die es nicht gibt (ein Tippfehler), kündigt es gar nichts mehr an.
+- Zählen Sie die externen Routen von `show ip ospf route` auf `stat_ospf1`: Es müssen **fünf** sein.
+  Warten Sie nach einer Änderung einige Sekunden: `ospfd` lässt 5 s zwischen zwei Versionen derselben
+  Ankündigung.
+""",
+    """
+**Indice 3.** Sur `stat_asbr`, dans le shell, retirez la route du collègue :
+
+```
+{sh}
+```
+
+Puis dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** Entfernen Sie auf `stat_asbr` in der Shell die Route des Kollegen:
+
+```
+{sh}
+```
+
+Dann in `vtysh`, nach `configure terminal`:
+
+```
+{conf}
+```
+
+Schließen Sie mit `end` und `write` ab.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4553,6 +5714,65 @@ gezählt, wenn `stat_lan` gezählt wird), `stat_far` (4: `stat_far1`, `stat_far2
   @@{kernel:>es ist eine Kernel-Route, keine statische Route von FRR>>>kernel|stat_gw antwortet nicht auf dieser Adresse>>>gw|redistribute static nimmt nur zwei Routen mit>>>count|für dieses Präfix fehlt ein network-Befehl>>>network}@@
 - die Default-Route wird von `redistribute static` nicht angekündigt, denn:
   @@{default:>die Default-Route folgt nie redistribute: default-information originate ist nötig>>>dio|redistribute kernel ist nötig>>>kernel|stat_ospf1 filtert sie>>>filtered|OSPF kann keine Default-Route transportieren>>>never}@@
+""",
+    """
+**Indice 1.** Le coût et la première distance se lisent sur `stat_ospf1`, à la ligne de `stat_far1` :
+`show ip ospf route` pour l'un, `show ip route` pour l'autre. La distance d'une route ajoutée par
+`ip route add` est dans le tableau de la section @@ref:rib@@. Les deux choix : sections @@ref:sources@@
+et @@ref:default@@.
+""": """
+**Hinweis 1.** Die Kosten und die erste Distanz lesen Sie auf `stat_ospf1` in der Zeile von `stat_far1`
+ab: die einen in `show ip ospf route`, die andere in `show ip route`. Die Distanz einer mit
+`ip route add` hinzugefügten Route steht in der Tabelle in Abschnitt @@ref:rib@@. Die beiden
+Auswahlfelder: Abschnitte @@ref:sources@@ und @@ref:default@@.
+""",
+    """
+**Indice 2.**
+
+- `show ip ospf route` met un nombre entre crochets pour une route `N E1`, deux pour une route `N E2`.
+  Si vous en voyez deux pour `stat_far1`, le type demandé dans la partie 1 n'est pas encore en place.
+- `show ip route` écrit `[distance/métrique]` : la distance est le premier des deux nombres.
+- Pour les deux choix, comparez sur `stat_asbr` la lettre de chaque route dans `show ip route` avec le
+  nom de la source que vous donnez à `redistribute`, puis cherchez la route par défaut chez `stat_ospf1`
+  avec la seule redistribution.
+""": """
+**Hinweis 2.**
+
+- `show ip ospf route` schreibt bei einer `N E1`-Route eine Zahl in eckige Klammern, bei einer
+  `N E2`-Route zwei. Sehen Sie bei `stat_far1` zwei, ist der in Teil 1 verlangte Typ noch nicht gesetzt.
+- `show ip route` schreibt `[Distanz/Metrik]`: Die Distanz ist die erste der beiden Zahlen.
+- Vergleichen Sie für die beiden Auswahlfelder auf `stat_asbr` den Buchstaben jeder Route in
+  `show ip route` mit dem Namen der Quelle, die Sie `redistribute` geben, und suchen Sie dann auf
+  `stat_ospf1` die Default-Route, solange nur die Redistribution eingerichtet ist.
+""",
+    """
+**Indice 3.** Sur `stat_ospf1`, dans `vtysh` :
+
+```
+show ip ospf route
+show ip route {far1}
+```
+
+- Coût : le nombre entre crochets de la ligne `N E1 {far1}`. Il se vérifie : la métrique demandée dans
+  la partie 1, plus le coût jusqu'à l'ASBR (la ligne `R` de la table des routeurs).
+- Première distance : le mot `distance` de la seconde commande.
+- Distance d'une route ajoutée par `ip route add` : `show ip route {far3}` sur `stat_asbr` tant que la
+  route du collègue y est ; ensuite, la ligne qui cite `ip route add` dans le tableau de la section
+  @@ref:rib@@.
+""": """
+**Hinweis 3.** Auf `stat_ospf1`, in `vtysh`:
+
+```
+show ip ospf route
+show ip route {far1}
+```
+
+- Kosten: die Zahl in eckigen Klammern in der Zeile `N E1 {far1}`. Sie lässt sich nachrechnen: die in
+  Teil 1 verlangte Metrik plus die Kosten bis zum ASBR (die Zeile `R` der Router-Tabelle).
+- Erste Distanz: das Wort `distance` im zweiten Befehl.
+- Distanz einer mit `ip route add` hinzugefügten Route: `show ip route {far3}` auf `stat_asbr`, solange
+  die Route des Kollegen dort steht; danach die Zeile mit `ip route add` in der Tabelle in Abschnitt
+  @@ref:rib@@.
 """,
     """
 **Solution.** Coût **{cost}** (route E1 : {far} + {dc} pour le lien) ; distance **{dospf}** ;
@@ -4613,6 +5833,59 @@ Prüfen Sie die Tabellen von `mut_rip1` (`show ip rip`, `ip route`) und von `mut
 (`show ip ospf route`), dann die `ping`s zwischen `mut_h1` und `mut_h2`.
 """,
     """
+**Indice 1.** La section @@ref:principle@@ dit sous quel protocole s'écrit chaque sens, la section
+@@ref:metrics@@ donne les options de métrique et de type ; pour les deux liens, lisez la fin de la
+section @@ref:sources@@. Les préfixes de `mut_lrb` et de `mut_lbo` sont dans le plan d'adressage de la
+question « Organisation du TP ».
+""": """
+**Hinweis 1.** Abschnitt @@ref:principle@@ sagt, unter welchem Protokoll jede Richtung geschrieben wird,
+Abschnitt @@ref:metrics@@ nennt die Optionen für Metrik und Typ; lesen Sie für die beiden Links das Ende
+von Abschnitt @@ref:sources@@. Die Präfixe von `mut_lrb` und `mut_lbo` stehen im Adressplan der Frage
+„Aufbau des Labors“.
+""",
+    """
+**Indice 2.**
+
+- Vérifiez chaque sens à part. Sur `mut_b`, `show ip rip status` a une ligne `Redistributing:` pour le
+  sens vers RIP, et `show ip rip` y marque `O(r)` les routes venues d'OSPF ; l'autre sens se lit sur
+  `mut_ospf1`.
+- Le lien `mut_lrb` se teste depuis `mut_h2` par un `ping` vers `mut_rip1` (`{r1}`) :
+  `Destination Net Unreachable` veut dire que `mut_ospf1` n'a pas de route vers ce lien, même si
+  `mut_h1` répond.
+- Il faut quatre lignes `redistribute`, deux sous chaque protocole ; la métrique se répète sur chacune.
+- RIP n'envoie ses routes que toutes les 10 s environ : attendez une mise à jour avant de lire
+  `mut_rip1`.
+""": """
+**Hinweis 2.**
+
+- Prüfen Sie jede Richtung für sich. Auf `mut_b` hat `show ip rip status` eine Zeile `Redistributing:`
+  für die Richtung nach RIP, und `show ip rip` markiert dort die aus OSPF stammenden Routen mit `O(r)`;
+  die andere Richtung lesen Sie auf `mut_ospf1` ab.
+- Den Link `mut_lrb` testen Sie von `mut_h2` aus mit einem `ping` nach `mut_rip1` (`{r1}`):
+  `Destination Net Unreachable` heißt, dass `mut_ospf1` keine Route zu diesem Link hat, auch wenn
+  `mut_h1` antwortet.
+- Es braucht vier `redistribute`-Zeilen, zwei unter jedem Protokoll; die Metrik steht in jeder.
+- RIP sendet seine Routen nur etwa alle 10 s: Warten Sie eine Aktualisierung ab, bevor Sie `mut_rip1`
+  auslesen.
+""",
+    """
+**Indice 3.** Sur `mut_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** Auf `mut_b`, in `vtysh`, nach `configure terminal`:
+
+```
+{conf}
+```
+
+Schließen Sie mit `end` und `write` ab.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4656,6 +5929,76 @@ Bewertung: `mut_ospf_lan` (4: LSA von `mut_lan1` durch `mut_b`, Typ 1, Metrik {m
   und in OSPF: @@{seed_ospf:[0-9]+}@@
 - `redistribute rip` kündigt `mut_lrb` nicht in OSPF an, denn:
   @@{connected:>es ist ein verbundenes Netz von mut_b, keine über RIP gelernte Route>>>connected|RIP kündigt nie /30-Netze an>>>mask|Split Horizon blockiert es>>>split|OSPF lehnt Routen mit Metrik 1 ab>>>metric}@@
+""",
+    """
+**Indice 1.** Les deux premières valeurs se lisent dans les commandes que cite la question, une fois la
+partie 2 faite. Les métriques par défaut sont dans le tableau de la section @@ref:metrics@@, et le choix
+est expliqué à la fin de la section @@ref:sources@@.
+""": """
+**Hinweis 1.** Die ersten beiden Werte lesen Sie in den Befehlen ab, die die Frage nennt, sobald Teil 2
+erledigt ist. Die Standardmetriken stehen in der Tabelle in Abschnitt @@ref:metrics@@, und das
+Auswahlfeld wird am Ende von Abschnitt @@ref:sources@@ erklärt.
+""",
+    """
+**Indice 2.**
+
+- Lisez la métrique RIP sur `mut_rip1`, colonne `Metric`. Sur `mut_b`, la même route (`O(r)`) porte un
+  autre nombre : ce n'est pas celui que reçoit le voisin.
+- Le coût OSPF est le nombre entre crochets. S'il y en a deux, la route est encore de type 2 : le type
+  demandé dans la partie 2 manque.
+- Les métriques par défaut ne se voient plus chez les voisins si vous avez mis vos propres valeurs.
+  Celle de RIP reste affichée sur `mut_b` par `show ip rip status`.
+""": """
+**Hinweis 2.**
+
+- Lesen Sie die RIP-Metrik auf `mut_rip1` ab, Spalte `Metric`. Auf `mut_b` trägt dieselbe Route (`O(r)`)
+  eine andere Zahl: Es ist nicht die, die der Nachbar empfängt.
+- Die OSPF-Kosten sind die Zahl in eckigen Klammern. Stehen dort zwei, ist die Route noch vom Typ 2: Der
+  in Teil 2 verlangte Typ fehlt.
+- Die Standardmetriken sind bei den Nachbarn nicht mehr zu sehen, wenn Sie eigene Werte gesetzt haben.
+  Die von RIP zeigt `show ip rip status` auf `mut_b` weiterhin an.
+""",
+    """
+**Indice 3.** Une commande par routeur, `mut_rip1`, `mut_ospf1` puis `mut_b`, dans le shell :
+
+```
+vtysh -c "show ip rip"
+```
+
+```
+vtysh -c "show ip ospf route"
+```
+
+```
+vtysh -c "show ip rip status"
+```
+
+- `mut_rip1` : ligne `{lan2}`, colonne `Metric`. Vérification : la métrique d'amorçage de la partie 2,
+  plus ce qu'ajoute un routeur RIP qui reçoit une route (section @@ref:metrics@@).
+- `mut_ospf1` : ligne `N E1 {lan1}`, entre crochets. Vérification : la métrique de la partie 2 plus le
+  coût du lien.
+- `mut_b` : ligne `Default redistribution metric`. Celle d'OSPF : ligne « OSPF » du tableau, deuxième
+  colonne.
+""": """
+**Hinweis 3.** Ein Befehl pro Router, `mut_rip1`, `mut_ospf1`, dann `mut_b`, in der Shell:
+
+```
+vtysh -c "show ip rip"
+```
+
+```
+vtysh -c "show ip ospf route"
+```
+
+```
+vtysh -c "show ip rip status"
+```
+
+- `mut_rip1`: Zeile `{lan2}`, Spalte `Metric`. Probe: die Seed-Metrik aus Teil 2 plus das, was ein
+  RIP-Router beim Empfang einer Route addiert (Abschnitt @@ref:metrics@@).
+- `mut_ospf1`: Zeile `N E1 {lan1}`, in eckigen Klammern. Probe: die Metrik aus Teil 2 plus die Kosten
+  des Links.
+- `mut_b`: Zeile `Default redistribution metric`. Die von OSPF: Zeile „OSPF“ der Tabelle, zweite Spalte.
 """,
     """
 **Solution.** **{seen}** ; **{cost}** ; **{srip}** et **{sospf}** ; **un réseau connecté de mut_b**.
@@ -4739,6 +6082,76 @@ RIP-Nachbarn von `dual_rip1` und OSPF-Nachbarn von `dual_ospf1`.
      Standardmetriken bei.
 """,
     """
+**Indice 1.** Les trois problèmes et leurs remèdes sont dans la section @@ref:multipoint@@. Les actions
+`match tag` et `set tag` sont dans la section @@ref:policy@@, avec l'exemple d'une route-map à deux
+entrées ; la distance des routes externes et la commande qui la fait appliquer, dans la section
+@@ref:rib@@.
+""": """
+**Hinweis 1.** Die drei Probleme und ihre Gegenmittel stehen in Abschnitt @@ref:multipoint@@.
+`match tag` und `set tag` finden Sie in Abschnitt @@ref:policy@@, mit dem Beispiel einer Route-Map mit
+zwei Einträgen; die Distanz der externen Routen und den Befehl, der sie wirksam macht, in Abschnitt
+@@ref:rib@@.
+""",
+    """
+**Indice 2.**
+
+- Une route-map par sens, de deux entrées : `deny` avec le `match tag`, **puis** `permit` avec le
+  `set tag`. Un `deny` seul, ou dont le `match` manque, refuse tout.
+- Sur `dual_ospf1`, `show ip ospf database external {lan3_id}` doit donner **deux** annonces, une par
+  point (`Advertising Router`), avec la même `External Route Tag` ; sur `dual_rip1`, voyez la colonne
+  `Tag` de `show ip rip`.
+- Les étiquettes ne suffisent pas : `show ip route {lan3}` sur `dual_b2` donne encore
+  `Known via "ospf"`. Donnez aux routes externes d'OSPF une distance supérieure à celle de la route RIP,
+  puis relancez OSPF (`clear ip ospf process`).
+- Laissez une dizaine de secondes entre les route-maps et cette relance : sinon une annonce d'avant peut
+  rester avec `External Route Tag: 0`. S'il en reste une, relancez OSPF sur le point qui l'annonce. Une
+  route RIP d'avant la correction ne quitte `dual_rip1` qu'au bout d'une minute (`timers basic`).
+""": """
+**Hinweis 2.**
+
+- Eine Route-Map pro Richtung, mit zwei Einträgen: `deny` mit dem `match tag`, **dann** `permit` mit dem
+  `set tag`. Ein `deny` allein oder ohne sein `match` lehnt alles ab.
+- Auf `dual_ospf1` muss `show ip ospf database external {lan3_id}` **zwei** Ankündigungen ausgeben, eine
+  pro Punkt (`Advertising Router`), mit demselben `External Route Tag`; auf `dual_rip1` sehen Sie die
+  Spalte `Tag` von `show ip rip` an.
+- Die Tags reichen nicht: `show ip route {lan3}` auf `dual_b2` gibt weiterhin `Known via "ospf"` aus.
+  Geben Sie den externen OSPF-Routen eine größere Distanz als die der RIP-Route und starten Sie OSPF
+  dann neu (`clear ip ospf process`).
+- Lassen Sie etwa zehn Sekunden zwischen den Route-Maps und diesem Neustart: Sonst kann eine frühere
+  Ankündigung mit `External Route Tag: 0` stehen bleiben. Bleibt eine übrig, starten Sie OSPF auf dem
+  Punkt neu, der sie ankündigt. Eine RIP-Route aus der Zeit vor der Korrektur verschwindet erst nach
+  einer Minute von `dual_rip1` (`timers basic`).
+""",
+    """
+**Indice 3.** Sur `dual_b1` **et** sur `dual_b2`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`. Attendez dix secondes, puis, dans le shell de chacun des deux :
+
+```
+vtysh -c "clear ip ospf process"
+```
+
+Attendez une minute avant d'évaluer.
+""": """
+**Hinweis 3.** Auf `dual_b1` **und** auf `dual_b2`, in `vtysh`, nach `configure terminal`:
+
+```
+{conf}
+```
+
+Schließen Sie mit `end` und `write` ab. Warten Sie zehn Sekunden, dann in der Shell der beiden:
+
+```
+vtysh -c "clear ip ospf process"
+```
+
+Warten Sie vor der Bewertung eine Minute.
+""",
+    """
 **Solution.** Au départ, `dual_b2` connaît `{lan3}` par RIP (distance {drip}) et par OSPF, en
 route externe venue de `dual_b1` (distance {dospf}) : il choisit OSPF et passe par `dual_ospf1`
 (`{nh}`), puis `dual_b1`. Avec la redistribution naïve sur `dual_b2`, cette route OSPF (et non RIP)
@@ -4817,6 +6230,73 @@ und `dual_h2`, gezählt, wenn `dual_redundant` gezählt wird: er funktioniert sc
   @@{tags:>zu verhindern, dass eine redistribuierte Route über den anderen Punkt in ihre Ursprungsdomäne zurückkehrt>>>return|die Seed-Metrik zu wählen>>>metric|die Konvergenz von RIP zu beschleunigen>>>speed|die Ankündigungen zu authentifizieren>>>auth}@@
 """,
     """
+**Indice 1.** Le prochain saut et les deux distances sont dans `show ip route {lan3}`, sur `dual_b2`.
+Le résultat du `ping` s'observe à l'étape 2 de la partie 3. Les deux choix sont traités dans la section
+@@ref:multipoint@@.
+""": """
+**Hinweis 1.** Der Next Hop und die beiden Distanzen stehen in `show ip route {lan3}` auf `dual_b2`. Das
+Ergebnis des `ping` beobachten Sie in Schritt 2 von Teil 3. Beide Auswahlfelder behandelt Abschnitt
+@@ref:multipoint@@.
+""",
+    """
+**Indice 2.**
+
+- `show ip route {lan3}` donne un bloc `Routing entry` par source : la route choisie porte `best`,
+  l'autre est la route écartée. Chaque bloc a sa `distance`.
+- Vous avez déjà corrigé la partie 3 ? Une fois les routes revenues, les deux blocs sont toujours là,
+  celui d'OSPF sans `best` : son prochain saut n'a pas changé, mais sa distance est celle que vous avez
+  réglée. La distance de départ est dans le tableau de la section @@ref:rib@@.
+- Un `ping` qui échoue ne dit pas où : lancez aussi `traceroute -n` et regardez si les adresses se
+  répètent.
+""": """
+**Hinweis 2.**
+
+- `show ip route {lan3}` gibt pro Quelle einen Block `Routing entry` aus: Die gewählte Route trägt
+  `best`, die andere ist die verworfene Route. Jeder Block hat seine `distance`.
+- Haben Sie Teil 3 schon korrigiert? Sobald die Routen zurück sind, sind beide Blöcke noch da, der von
+  OSPF ohne `best`: Sein Next Hop hat sich nicht geändert, aber seine Distanz ist die von Ihnen
+  gesetzte. Die ursprüngliche Distanz steht in der Tabelle in Abschnitt @@ref:rib@@.
+- Ein `ping`, der scheitert, sagt nicht wo: Starten Sie auch `traceroute -n` und sehen Sie nach, ob sich
+  die Adressen wiederholen.
+""",
+    """
+**Indice 3.** Sur `dual_b2` :
+
+```
+vtysh -c "show ip route {lan3}"
+```
+
+Dans le bloc `Known via "ospf"`, le prochain saut est l'adresse qui précède `via` ; relevez la
+`distance` de ce bloc et celle du bloc `Known via "rip"`. Puis, avec la même redistribution sans filtre
+sur les deux points, sur `dual_h2` :
+
+```
+ping -c 3 {h1}
+traceroute -n -m 12 {h1}
+```
+
+Cherchez à quelle machine appartient chaque adresse affichée (plan d'adressage de la question
+« Organisation du TP »).
+""": """
+**Hinweis 3.** Auf `dual_b2`:
+
+```
+vtysh -c "show ip route {lan3}"
+```
+
+Im Block `Known via "ospf"` ist der Next Hop die Adresse vor `via`; notieren Sie die `distance` dieses
+Blocks und die des Blocks `Known via "rip"`. Dann, mit derselben Redistribution ohne Filter auf beiden
+Punkten, auf `dual_h2`:
+
+```
+ping -c 3 {h1}
+traceroute -n -m 12 {h1}
+```
+
+Suchen Sie, zu welcher Maschine jede angezeigte Adresse gehört (Adressplan der Frage „Aufbau des
+Labors“).
+""",
+    """
 **Solution.** **{nh}** (`dual_ospf1`) ; **{dospf}** et **{drip}** ; **une boucle** ; **empêcher le
 retour d'une route dans son domaine d'origine**.
 
@@ -4883,6 +6363,58 @@ Prüfen Sie auf `edge_b` (`show bgp ipv4 unicast`,
 (`show ip ospf route`), dann `ping` von `edge_h1` nach `edge_inet` und nach `partner`.
 """,
     """
+**Indice 1.** Les deux sens et leurs pièges sont dans la section @@ref:bgp@@, les listes de préfixes et
+les route-maps dans la section @@ref:policy@@, `default-information originate` dans la section
+@@ref:default@@. L'exemple de la section @@ref:rib@@ montre où s'ouvre `address-family ipv4 unicast`.
+""": """
+**Hinweis 1.** Die beiden Richtungen und ihre Fallen stehen in Abschnitt @@ref:bgp@@, die Präfixlisten
+und Route-Maps in Abschnitt @@ref:policy@@, `default-information originate` in Abschnitt
+@@ref:default@@. Das Beispiel in Abschnitt @@ref:rib@@ zeigt, wo `address-family ipv4 unicast` geöffnet
+wird.
+""",
+    """
+**Indice 2.**
+
+- Dans `advertised-routes`, ne regardez que les lignes **sans** `{isp_as}` dans le chemin : les autres
+  sont les préfixes de l'opérateur, qu'il ignore quand ils lui reviennent. Il doit rester deux /24 et
+  rien d'autre.
+- S'il n'en reste aucune alors que la route-map est en place, relisez ce qu'une règle de liste de
+  préfixes laisse passer (section @@ref:policy@@) : le bloc de l'entreprise est un /23.
+- `redistribute bgp` n'apporte pas la route par défaut : tant qu'elle manque, `ping edge_inet` depuis
+  `edge_h1` répond `Destination Net Unreachable`, même si `partner` répond.
+- Réglez la métrique et le type du préfixe du partenaire dans sa route-map, et ne réglez aucune métrique
+  vers BGP : l'évaluation attend celle que donne la redistribution.
+""": """
+**Hinweis 2.**
+
+- Sehen Sie in `advertised-routes` nur die Zeilen **ohne** `{isp_as}` im Pfad an: Die anderen sind die
+  Präfixe des Providers, die er ignoriert, wenn sie zu ihm zurückkommen. Es müssen zwei /24 übrig
+  bleiben und nichts anderes.
+- Bleibt keine übrig, obwohl die Route-Map gesetzt ist, lesen Sie noch einmal, was eine Regel einer
+  Präfixliste durchlässt (Abschnitt @@ref:policy@@): Der Block des Unternehmens ist ein /23.
+- `redistribute bgp` bringt die Default-Route nicht mit: Solange sie fehlt, antwortet `ping edge_inet`
+  von `edge_h1` aus `Destination Net Unreachable`, auch wenn `partner` antwortet.
+- Setzen Sie Metrik und Typ des Partnerpräfixes in seiner Route-Map, und setzen Sie keine Metrik in
+  Richtung BGP: Die Bewertung erwartet die, die die Redistribution ergibt.
+""",
+    """
+**Indice 3.** Sur `edge_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** Auf `edge_b`, in `vtysh`, nach `configure terminal`:
+
+```
+{conf}
+```
+
+Schließen Sie mit `end` und `write` ab.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4931,6 +6463,59 @@ und `partner`).
   @@{table:>Hunderttausende von Routen würden die Datenbank und die Berechnungen jedes OSPF-Routers überlasten>>>size|BGP verbietet es technisch>>>forbidden|OSPF akzeptiert nur 100 externe Routen>>>limit|BGP-Routen haben keine Metrik>>>metric}@@
 - `network` und `redistribute` in BGP unterscheiden sich durch:
   @@{network:>das Origin-Attribut (i für network, ? für redistribute) und das, was angekündigt wird (ein gewähltes Präfix oder eine ganze Quelle)>>>origin|nichts, es sind zwei Schreibweisen desselben Befehls>>>same|network funktioniert nur in iBGP>>>ibgp|redistribute ist nur aus OSPF möglich>>>ospf}@@
+""",
+    """
+**Indice 1.** L'opérateur n'a pas de terminal : le code d'origine et le MED se lisent sur `edge_b`,
+dans `show bgp ipv4 unicast`, aux lignes des réseaux de l'entreprise. Les deux choix sont expliqués dans
+la section @@ref:bgp@@.
+""": """
+**Hinweis 1.** Der Provider hat kein Terminal: Den Origin-Code und den MED lesen Sie auf `edge_b` in
+`show bgp ipv4 unicast` ab, in den Zeilen der Netze des Unternehmens. Die beiden Auswahlfelder erklärt
+Abschnitt @@ref:bgp@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez ces lignes une fois la redistribution de la partie 4 en place : avant elle, la table ne contient
+  que les préfixes de l'opérateur.
+- Le code d'origine est le **dernier** caractère de la ligne, après le chemin d'AS ; sa légende est
+  au-dessus du tableau (`Origin codes:`). Les signes du début de la ligne (`*`, `>`) sont l'état de la
+  route.
+- Pour vérifier le MED, comparez-le à la métrique de la même route dans `show ip route` sur `edge_b` :
+  la section @@ref:metrics@@ dit comment l'une donne l'autre.
+""": """
+**Hinweis 2.**
+
+- Lesen Sie diese Zeilen, sobald die Redistribution aus Teil 4 eingerichtet ist: Vorher enthält die
+  Tabelle nur die Präfixe des Providers.
+- Der Origin-Code ist das **letzte** Zeichen der Zeile, nach dem AS-Pfad; seine Legende steht über der
+  Tabelle (`Origin codes:`). Die Zeichen am Zeilenanfang (`*`, `>`) geben den Zustand der Route an.
+- Vergleichen Sie zur Probe den MED mit der Metrik derselben Route in `show ip route` auf `edge_b`:
+  Abschnitt @@ref:metrics@@ sagt, wie die eine den anderen ergibt.
+""",
+    """
+**Indice 3.** Sur `edge_b`, dans `vtysh` :
+
+```
+show bgp ipv4 unicast
+show ip route {lan1}
+```
+
+À la ligne `{lan1}` de la première commande, le MED est sous `Metric` et le code d'origine est le
+caractère isolé en fin de ligne (le chemin d'AS est vide). La seconde affiche `metric`, à comparer au
+MED. Pour les deux choix, relisez les deux premiers points de la section @@ref:bgp@@.
+""": """
+**Hinweis 3.** Auf `edge_b`, in `vtysh`:
+
+```
+show bgp ipv4 unicast
+show ip route {lan1}
+```
+
+In der Zeile `{lan1}` des ersten Befehls steht der MED unter `Metric`, und der Origin-Code ist das
+einzelne Zeichen am Zeilenende (der AS-Pfad ist leer). Der zweite Befehl zeigt `metric` an, zum
+Vergleich mit dem MED. Lesen Sie für die beiden Auswahlfelder noch einmal die ersten beiden Punkte von
+Abschnitt @@ref:bgp@@.
 """,
     """
 **Solution.** **?** (*incomplete*) ; **{med}** ; **la taille de la table** ; **l'origine et ce qui
@@ -4990,6 +6575,60 @@ statt sie neu zu schreiben (Konfiguration: `show running-config`; Symptome: `sho
 `show ip prefix-list`; Abschnitt @@ref:diagnostic@@).
 """,
     """
+**Indice 1.** Le tableau de la section @@ref:diagnostic@@ part des symptômes. Comparez ensuite la
+configuration de `fix_b` à ce qui est attendu, ligne par ligne, avec les sections @@ref:metrics@@,
+@@ref:policy@@ et @@ref:sources@@ : une panne dans chacune, et une chose qui manque.
+""": """
+**Hinweis 1.** Die Tabelle in Abschnitt @@ref:diagnostic@@ geht von den Symptomen aus. Vergleichen Sie
+dann die Konfiguration von `fix_b` Zeile für Zeile mit dem, was erwartet wird, anhand der Abschnitte
+@@ref:metrics@@, @@ref:policy@@ und @@ref:sources@@: in jedem ein Fehler, dazu etwas, das fehlt.
+""",
+    """
+**Indice 2.**
+
+- **OSPF vers RIP** : `fix_b` redistribue bien `fix_lan2` (`O(r)` dans son `show ip rip`), mais
+  `fix_rip1` ne retient pas la route. Regardez l'option de la ligne `redistribute` sous `router rip`.
+- **RIP vers OSPF** : dans `show route-map` sur `fix_b`, bloc `OSPF:`, la route-map a été appelée mais
+  son entrée `sequence 10` reste à `Invoked 0` : aucune route RIP ne satisfait son `match`.
+- **`fix_srv`** : la route statique est dans la configuration, mais pas dans `show ip route static`.
+  Comparez chaque élément de sa ligne à l'énoncé et au plan d'adressage.
+- **La quatrième** ne se voit qu'une fois les autres corrigées : `fix_h2` joint `fix_h1`, mais un `ping`
+  vers `{r1}` répond `Destination Net Unreachable`.
+""": """
+**Hinweis 2.**
+
+- **OSPF nach RIP**: `fix_b` redistribuiert `fix_lan2` durchaus (`O(r)` in seinem `show ip rip`), aber
+  `fix_rip1` behält die Route nicht. Sehen Sie sich die Option der `redistribute`-Zeile unter
+  `router rip` an.
+- **RIP nach OSPF**: In `show route-map` auf `fix_b`, Block `OSPF:`, wurde die Route-Map aufgerufen,
+  aber ihr Eintrag `sequence 10` bleibt bei `Invoked 0`: Keine RIP-Route erfüllt sein `match`.
+- **`fix_srv`**: Die statische Route steht in der Konfiguration, aber nicht in `show ip route static`.
+  Vergleichen Sie jeden Bestandteil ihrer Zeile mit der Aufgabe und dem Adressplan.
+- **Der vierte Fehler** zeigt sich erst, wenn die anderen behoben sind: `fix_h2` erreicht `fix_h1`, aber
+  ein `ping` nach `{r1}` antwortet `Destination Net Unreachable`.
+""",
+    """
+**Indice 3.** L'état à atteindre sur `fix_b`, dans `vtysh`, après `configure terminal` (une ligne
+retapée remplace l'ancienne) :
+
+```
+{conf}
+```
+
+Seule l'ancienne ligne `ip route {srv} …` reste à côté de la nouvelle : recopiez-la depuis
+`show running-config` en la préfixant par `no`. Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** Der Zielzustand auf `fix_b`, in `vtysh`, nach `configure terminal` (eine neu eingegebene
+Zeile ersetzt die alte):
+
+```
+{conf}
+```
+
+Nur die alte Zeile `ip route {srv} …` bleibt neben der neuen stehen: Übernehmen Sie sie aus
+`show running-config` mit vorangestelltem `no`. Schließen Sie mit `end` und `write` ab.
+""",
+    """
 **Solution.** Les quatre pannes et leur correction :
 
 1. `redistribute ospf metric {bad}` sous `router rip` : `fix_rip1` reçoit les routes OSPF à 16,
@@ -5045,6 +6684,55 @@ LSA von `fix_srv`), `fix_connected` (3: OSPF-Route von `fix_ospf1` nach `fix_lrb
   @@{static:>ihr Next Hop ist über keine Route erreichbar: sie ist inaktiv>>>inactive|eine statische Route lässt sich nicht in OSPF redistribuieren>>>never|fix_gw antwortet nicht auf den Ping>>>ping|redistribute kernel wäre nötig>>>kernel}@@
 """,
     """
+**Indice 1.** La règle qui donne la métrique reçue par un voisin RIP est dans la section
+@@ref:metrics@@. Pour les trois choix : sections @@ref:metrics@@, @@ref:policy@@ et @@ref:sources@@,
+dans l'ordre des champs, et le tableau de la section @@ref:diagnostic@@.
+""": """
+**Hinweis 1.** Die Regel für die Metrik, die ein RIP-Nachbar empfängt, steht in Abschnitt
+@@ref:metrics@@. Für die drei Auswahlfelder: Abschnitte @@ref:metrics@@, @@ref:policy@@ und
+@@ref:sources@@, in der Reihenfolge der Felder, und die Tabelle in Abschnitt @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- La ligne `fix_lan2` peut manquer dans `show ip rip` de `fix_rip1` : FRR n'y met pas une route refusée
+  dès son arrivée. Calculez alors la métrique à partir de ce que `fix_b` annonce.
+- Ce que `fix_b` annonce se lit dans sa configuration de départ, ou sur le lien `fix_lrb` avec
+  `tcpdump`. La colonne `Metric` de son propre `show ip rip` n'est pas la valeur annoncée.
+- Pour chaque choix, demandez-vous ce que la correction a changé dans la ligne fautive : c'est la cause.
+""": """
+**Hinweis 2.**
+
+- Die Zeile `fix_lan2` kann in `show ip rip` von `fix_rip1` fehlen: FRR nimmt dort keine Route auf, die
+  es schon beim Empfang ablehnt. Berechnen Sie die Metrik dann aus dem, was `fix_b` ankündigt.
+- Was `fix_b` ankündigt, lesen Sie in seiner ursprünglichen Konfiguration oder mit `tcpdump` auf dem
+  Link `fix_lrb`. Die Spalte `Metric` seines eigenen `show ip rip` ist nicht der angekündigte Wert.
+- Fragen Sie sich bei jedem Auswahlfeld, was die Korrektur in der fehlerhaften Zeile geändert hat: Das
+  ist die Ursache.
+""",
+    """
+**Indice 3.** Avant la correction, sur `fix_rip1` :
+
+```
+timeout 20 tcpdump -nvi {i} udp port 520
+```
+
+Dans une réponse (`Response`) de `fix_b`, relevez `metric` à la ligne `{lan2}`, puis ajoutez ce
+qu'ajoute un routeur RIP qui reçoit une route (section @@ref:metrics@@). La panne est déjà corrigée ? La
+valeur annoncée est celle qui suivait `redistribute ospf metric` sous `router rip`.
+""": """
+**Hinweis 3.** Vor der Korrektur, auf `fix_rip1`:
+
+```
+timeout 20 tcpdump -nvi {i} udp port 520
+```
+
+Notieren Sie in einer Antwort (`Response`) von `fix_b` das `metric` in der Zeile `{lan2}` und addieren
+Sie, was ein RIP-Router beim Empfang einer Route addiert (Abschnitt @@ref:metrics@@). Ist der Fehler
+schon behoben? Der angekündigte Wert ist der, der unter `router rip` auf `redistribute ospf metric`
+folgte.
+""",
+    """
 **Solution.** **16** ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
 
 Évaluation : `fix_q_metric` (1) et, pour l'enseignant seulement (choix dans une liste), `fix_q_seed`,
@@ -5077,6 +6765,49 @@ zusammenhängenden /24-Netzen hinter `sum_gw`, von `{first}` bis `{last}`, und `
 {count} externe LSAs. Sorgen Sie auf `sum_asbr` dafür, dass OSPF nur noch **ein einziges Präfix**
 ankündigt, `{block}`, markiert mit dem Tag **{tag}** (Abschnitt @@ref:summary@@). Prüfen Sie auf
 `sum_ospf1`.
+""",
+    """
+**Indice 1.** La commande, avec son option pour l'étiquette, est dans le premier point de la section
+@@ref:summary@@. Le résultat se lit sur `sum_ospf1` dans `show ip ospf database external`.
+""": """
+**Hinweis 1.** Der Befehl steht mit seiner Option für das Tag im ersten Punkt von Abschnitt
+@@ref:summary@@. Das Ergebnis lesen Sie auf `sum_ospf1` in `show ip ospf database external` ab.
+""",
+    """
+**Indice 2.**
+
+- Le résumé n'est pas immédiat : pendant environ 5 s, `sum_ospf1` a encore les {count} /24.
+- Sur `sum_asbr`, `show ip ospf summary-address detail` montre le résumé, sa colonne `Tag` et les /24
+  qu'il couvre : s'il n'en couvre aucun, le préfixe est faux.
+- L'étiquette se met sur la même ligne. Résumé déjà créé sans elle ? Retapez la ligne entière.
+- Dans la base de `sum_ospf1`, une annonce à `LS age: 3600` est en cours de retrait : ne la comptez pas.
+""": """
+**Hinweis 2.**
+
+- Die Zusammenfassung wirkt nicht sofort: Etwa 5 s lang hat `sum_ospf1` noch die {count} /24.
+- Auf `sum_asbr` zeigt `show ip ospf summary-address detail` die Zusammenfassung, ihre Spalte `Tag` und
+  die /24, die sie abdeckt: Deckt sie keines ab, ist das Präfix falsch.
+- Das Tag steht in derselben Zeile. Haben Sie die Zusammenfassung schon ohne Tag angelegt? Geben Sie die
+  ganze Zeile erneut ein.
+- In der Datenbank von `sum_ospf1` wird eine Ankündigung mit `LS age: 3600` gerade zurückgezogen: Zählen
+  Sie sie nicht mit.
+""",
+    """
+**Indice 3.** Sur `sum_asbr`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`, puis attendez une dizaine de secondes.
+""": """
+**Hinweis 3.** Auf `sum_asbr`, in `vtysh`, nach `configure terminal`:
+
+```
+{conf}
+```
+
+Schließen Sie mit `end` und `write` ab und warten Sie dann etwa zehn Sekunden.
 """,
     """
 **Solution.**
@@ -5116,6 +6847,55 @@ Domäne die Netze `nssa_ext1` `{e1}` und `nssa_ext2` `{e2}` hinter `nssa_gw` bek
 die statischen Routen und `redistribute static`, ohne Wirkung. Sorgen Sie auf `nssa_abr` und
 `nssa_asbr` dafür, dass diese beiden Netze `nssa_core` erreichen, während die Area {area} weiterhin
 die externen Routen aus dem Rest der Domäne ablehnt (Abschnitt @@ref:nssa@@).
+""",
+    """
+**Indice 1.** Le type d'aire qu'il faut, et la ligne qui le déclare, sont dans la section
+@@ref:nssa@@ ; son dernier paragraphe dit sur quels routeurs. Les annonces à chercher sont des LSA de
+type 7 dans l'aire, de type 5 chez `nssa_core`.
+""": """
+**Hinweis 1.** Den passenden Area-Typ und die Zeile, die ihn deklariert, finden Sie in Abschnitt
+@@ref:nssa@@; sein letzter Absatz sagt, auf welchen Routern. Zu suchen sind Typ-7-LSAs in der Area und
+Typ-5-LSAs auf `nssa_core`.
+""",
+    """
+**Indice 2.**
+
+- `show ip ospf` donne le type de l'aire à la ligne `Area ID: 0.0.0.{area}` : il doit être le même sur
+  les deux routeurs.
+- Un seul routeur modifié ? `show ip ospf neighbor` affiche encore `Full` pendant une quarantaine de
+  secondes, puis `Init` : l'adjacence est perdue. Elle revient quelques secondes après la modification
+  de l'autre.
+- Suivez les deux réseaux dans l'ordre : `show ip ospf database nssa-external` sur `nssa_abr`, puis
+  `show ip ospf database external` sur `nssa_core`, où leur `Advertising Router` est `nssa_abr`
+  (`{rid}`).
+""": """
+**Hinweis 2.**
+
+- `show ip ospf` nennt den Area-Typ in der Zeile `Area ID: 0.0.0.{area}`: Er muss auf beiden Routern
+  derselbe sein.
+- Nur ein Router geändert? `show ip ospf neighbor` zeigt noch etwa vierzig Sekunden lang `Full` an, dann
+  `Init`: Die Nachbarschaft ist verloren. Sie kommt einige Sekunden nach der Änderung auf dem anderen
+  zurück.
+- Verfolgen Sie die beiden Netze der Reihe nach: `show ip ospf database nssa-external` auf `nssa_abr`,
+  dann `show ip ospf database external` auf `nssa_core`, wo ihr `Advertising Router` `nssa_abr`
+  (`{rid}`) ist.
+""",
+    """
+**Indice 3.** Sur `nssa_abr` **et** sur `nssa_asbr`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write` sur chacun.
+""": """
+**Hinweis 3.** Auf `nssa_abr` **und** auf `nssa_asbr`, in `vtysh`, nach `configure terminal`:
+
+```
+{conf}
+```
+
+Schließen Sie auf beiden mit `end` und `write` ab.
 """,
     """
 **Solution.** Sur `nssa_abr` et `nssa_asbr` :
@@ -5162,6 +6942,52 @@ qu'il ne reçoive plus que le préfixe agrégé `{block}` (section @@ref:summary
 `{block}`), in BGP zum Provider `agg_isp`: der Provider empfängt {count} Präfixe. Sorgen Sie auf
 `agg_b` dafür, dass er nur noch das aggregierte Präfix `{block}` empfängt (Abschnitt
 @@ref:summary@@).
+""",
+    """
+**Indice 1.** La commande et son option sont dans le second point de la section @@ref:summary@@. Le
+résultat se lit sur `agg_b`, puisque l'opérateur n'a pas de terminal : `show bgp ipv4 unicast` (section
+@@ref:frr@@).
+""": """
+**Hinweis 1.** Der Befehl und seine Option stehen im zweiten Punkt von Abschnitt @@ref:summary@@. Das
+Ergebnis lesen Sie auf `agg_b` ab, da der Provider kein Terminal hat: `show bgp ipv4 unicast` (Abschnitt
+@@ref:frr@@).
+""",
+    """
+**Indice 2.**
+
+- Ce que reçoit l'opérateur : `show bgp ipv4 unicast neighbors {peer} advertised-routes` sur `agg_b`,
+  ligne `Total number of prefixes`. Si elle dit {more}, l'agrégat s'est **ajouté** aux /24 : il manque
+  l'option.
+- En retapant la ligne avec l'option, FRR répond `There is already same aggregate network.` : la
+  nouvelle ligne remplace quand même l'ancienne.
+- Dans `show bgp ipv4 unicast`, les /24 restent, marqués `s` : c'est normal, ils ne sont plus annoncés.
+""": """
+**Hinweis 2.**
+
+- Was der Provider empfängt: `show bgp ipv4 unicast neighbors {peer} advertised-routes` auf `agg_b`,
+  Zeile `Total number of prefixes`. Steht dort {more}, kam das Aggregat zu den /24 **hinzu**: Die Option
+  fehlt.
+- Geben Sie die Zeile mit der Option erneut ein, antwortet FRR
+  `There is already same aggregate network.`: Die neue Zeile ersetzt die alte trotzdem.
+- In `show bgp ipv4 unicast` bleiben die /24, mit `s` markiert: Das ist normal, sie werden nicht mehr
+  angekündigt.
+""",
+    """
+**Indice 3.** Sur `agg_b`, dans `vtysh`, après `configure terminal` :
+
+```
+{conf}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** Auf `agg_b`, in `vtysh`, nach `configure terminal`:
+
+```
+{conf}
+```
+
+Schließen Sie mit `end` und `write` ab.
 """,
     """
 **Solution.**

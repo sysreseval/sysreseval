@@ -40,7 +40,7 @@ from ipaddress import IPv4Network
 from typing import Dict, List
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward
@@ -1686,6 +1686,56 @@ attendent les comptes de la question suivante.
 - type de charge utile (*payload type*) des paquets RTP que le poste envoie : @@{demo_payload_type:[0-9]+}@@
 - nombre de paquets RTP que le poste envoie par seconde : @@{demo_pps:[0-9.,]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le contenu d'un `REGISTER`, d'un `INVITE` et de leurs réponses est dans la section
+@@ref:sip@@, l'en-tête des paquets RTP dans la section @@ref:rtp@@, les options de `sngrep` et de
+`tcpdump` dans la section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 1.**
+
+- Numéro et adresse : le contact affiché par `pjsip show contacts`. `User-Agent` : la ligne entière qui
+  suit ce nom dans un `REGISTER` du téléphone.
+- Durée : la ligne `Expires` du `REGISTER`. Code : la première ligne de la réponse du PBX au premier
+  `REGISTER`. En-tête du défi : la ligne de cette réponse qui contient `realm` et `nonce`.
+- Numéro appelé : entre `sip:` et `@`, sur la première ligne de l'`INVITE`. Type de charge utile :
+  `tcpdump -T rtp`, ou la ligne `m=` du SDP et le tableau des codecs de la section @@ref:rtp@@.
+  Cadence : l'écart entre deux paquets du téléphone.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `pjsip show contacts`, dans la console d'Asterisk, donne le seul téléphone enregistré, avec l'adresse
+  et le port d'où partent ses messages SIP. Des téléphones de collègues partagent cette adresse : c'est
+  le port, ou le numéro de l'en-tête `From`, qui les distingue.
+- Le téléphone envoie chaque `REGISTER` deux fois : le PBX refuse le premier en joignant un défi, le
+  second porte la réponse au défi. Lisez la réponse du PBX au premier.
+- Un appel revient toutes les trente secondes environ, un enregistrement en une minute au plus : laissez
+  la capture tourner assez longtemps.
+- Le RTP circule dans les deux sens, et les deux côtés n'envoient pas forcément à la même cadence : ne
+  gardez que les paquets dont la source est le téléphone.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pbx`, relevez d'abord l'adresse et le port du téléphone, écrits après le `@` de son
+contact :
+
+```
+asterisk -rx "pjsip show contacts"
+```
+
+Affichez ensuite ses messages SIP pendant 75 secondes, puis son RTP pendant 40 secondes, en remplaçant
+`PORT` et `ADRESSE` par ce que vous avez relevé :
+
+```
+timeout 75 tcpdump -ni eth0 -A udp port PORT
+timeout 40 tcpdump -ni eth0 -T rtp udp and src host ADRESSE and not port 5060
+```
+
+Dans la première capture, lisez un `REGISTER` et la réponse qui le suit, puis la première ligne d'un
+`INVITE`. Dans la seconde, chaque ligne est un paquet, avec son heure : `udp/rtp`, la taille de la voix
+en octets, puis `c` suivi du type de charge utile. L'écart entre deux lignes consécutives donne la
+cadence : 1 divisé par cet écart, en secondes.
+"""), level=3)
             + instructor(tr("""
 **Réponses.** Numéro `{number}`, adresse `{ip}`, User-Agent `{user_agent}` ; `Expires: {expires}`,
 première réponse `401 Unauthorized`, défi dans l'en-tête `WWW-Authenticate` ; numéro appelé
@@ -1754,6 +1804,57 @@ ce sont trois sections nommées par son numéro : un endpoint, une section `auth
 
 Suivez un enregistrement avec `sngrep` : vous y retrouvez le défi `401` de la question précédente.
 """)
+            + hint(tr("""
+**Indice 1.** Les trois sections d'un compte, les modèles et leurs pièges sont dans la section
+@@ref:asterisk@@, à « pjsip.conf : les comptes SIP » ; la ligne d'un compte de baresip et ses commandes,
+dans la section @@ref:baresip@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `No such command 'pjsip reload'` : cet Asterisk ne connaît pas cette commande et n'a donc rien relu.
+  `asterisk -rx "core reload"` relit tous les fichiers, `pjsip.conf` compris.
+- Un compte qui n'apparaît pas dans `pjsip show endpoints` : la raison est dans
+  `/var/log/asterisk/messages.log`. `Could not find option suitable` : une option mal écrite.
+  `category 'phone' does not exist` : un modèle absent, ou écrit après les comptes qui l'utilisent ;
+  tout le fichier est alors ignoré.
+- baresip affiche `401 Unauthorized` : numéro inconnu ou mauvais mot de passe. `403 Forbidden` : il
+  manque `max_contacts` à l'AOR.
+- baresip n'affiche ni `200 OK` ni erreur, et `/reginfo` montre `zzz` : le compte contient le nom du
+  PBX. baresip le demande à un serveur DNS, sans lire `/etc/hosts` : écrivez l'adresse de `pbx`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/pjsip.conf` :
+
+```
+{pjsip}
+```
+
+Faites relire le fichier, puis vérifiez :
+
+```
+asterisk -rx "core reload"
+asterisk -rx "pjsip show endpoints"
+```
+
+Sur `phone1`, dans `~/.baresip/accounts` :
+
+```
+{phone1}
+```
+
+Sur `phone2`, dans `~/.baresip/accounts` :
+
+```
+{phone2}
+```
+
+Lancez ensuite `baresip` sur chacun des deux et laissez-le tourner. Les téléphones des collègues
+s'enregistrent d'eux-mêmes en dix secondes.
+""").format(pjsip=(ns._solution_templates(2) + "\n" + "\n".join(ns._solution_account(number, 2) for
+                  number in OFFICE_NUMBERS)).rstrip(),
+                  phone1=ns._solution_baresip_account("phone1").rstrip(),
+                  phone2=ns._solution_baresip_account("phone2").rstrip()), level=3)
             + instructor(tr("""
 **Solution.** À ajouter à `pjsip.conf` :
 
@@ -1815,6 +1916,47 @@ vous recevez contient sa note de {tone} Hz), `/dial {echo}` (vous recevez votre 
 `/dial 1002` puis `/accept` sur `phone2`, `/dial {busy}` (occupé : `486`). Suivez un appel avec
 `sngrep` et regardez `core show channels` pendant qu'il dure : un appel, deux canaux.
 """).format(echo=ECHO, answering=ANSWERING, tone=TONE_OF[ANSWERING], busy=BUSY)
+            + hint(tr("""
+**Indice 1.** Les contextes, les motifs, les applications `Dial` et `Echo` et la variable du numéro
+composé sont dans la section @@ref:asterisk@@, à « extensions.conf : le plan de numérotation » ;
+l'option `callerid` est dans l'exemple de compte de « pjsip.conf : les comptes SIP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `dialplan show internal` montre le contexte tel qu'Asterisk l'a compris : une étape qui n'y est pas
+  n'existe pas. `Invalid priority/label` dans `/var/log/asterisk/messages.log` : une ligne `exten` sans
+  sa priorité.
+- `404 Not Found` à l'appel : le numéro n'est pas dans le contexte `internal`, ou le fichier n'a pas été
+  relu.
+- L'identité s'écrit dans l'endpoint de chaque poste, dans `pjsip.conf`, pas dans le plan de
+  numérotation. `core reload` relit les deux fichiers ; `pjsip show endpoint 1001` montre ensuite la
+  ligne `callerid`.
+- Pour le poste de démonstration, il n'y a rien à écrire : gardez `context = demo` dans son compte et
+  n'ajoutez rien au contexte `demo`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/extensions.conf` :
+
+```
+{internal}
+```
+
+Dans `/etc/asterisk/pjsip.conf`, ajoutez une ligne `callerid` à l'endpoint de chaque poste, la première
+des trois sections de son compte :
+
+```
+{callerids}
+```
+
+Faites relire les deux fichiers :
+
+```
+asterisk -rx "core reload"
+```
+""").format(internal=ns._solution_internal(3).rstrip(),
+                  callerids="\n\n".join(ns._solution_account(n, 3).split("\n\n")[0] for n in
+                  OFFICE_NUMBERS)), level=3)
             + instructor(tr("""
 **Solution.** Dans `extensions.conf` :
 
@@ -1874,6 +2016,43 @@ l'onglet Informations), à faire dans le modèle des postes et dans `/etc/asteri
 4. **Marquage.** Les paquets RTP émis par le PBX portent le DSCP EF (`tcpdump -v` affiche
    `tos 0xb8`).
 """).format(rtp_start=d.rtp_start, rtp_end=d.rtp_end, answering=ANSWERING)
+            + hint(tr("""
+**Indice 1.** Les options du codec sont dans la section @@ref:asterisk@@, à « pjsip.conf : les comptes
+SIP » ; la plage de ports et le chemin du média, dans la même section, à « Ports RTP et chemin du
+média » ; le marquage est dans la section @@ref:qos@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Après la relecture, `rtp show settings` donne la plage (`Port start`, `Port end`) et
+  `pjsip show endpoint 1001` les trois autres réglages (`allow`, `direct_media`, `tos_audio`).
+  Raccrochez avant d'essayer : un appel en cours garde les anciens.
+- Avant la correction du chemin, `sngrep` montre deux `INVITE` de plus juste après le `200 OK`, et
+  baresip affiche `SSRC changed` avec l'adresse du 1003. Après, il n'y a plus ni l'un ni l'autre.
+- baresip marque lui-même ses paquets : pour vérifier le DSCP, ne regardez que ceux dont la source est
+  `pbx`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pbx`, dans `/etc/asterisk/pjsip.conf`, le modèle des postes devient :
+
+```
+{template}
+```
+
+Le fichier `/etc/asterisk/rtp.conf` devient :
+
+```
+{rtp}
+```
+
+Faites relire les deux fichiers, puis passez un nouvel appel :
+
+```
+asterisk -rx "core reload"
+asterisk -rx "rtp show settings"
+```
+""").format(template=ns._solution_templates(4).split("\n\n")[0].split("\n", 1)[1],
+                  rtp=ns._solution_rtp().rstrip()), level=3)
             + tr("""
 **Deux calculs**
 
@@ -1881,6 +2060,16 @@ l'onglet Informations), à faire dans le modèle des postes et dans `/etc/asteri
   de son codec et de la cadence que vous avez mesurée (en kbit/s) : @@{stream_kbits:[0-9.,]+}@@
 - nombre maximal d'appels simultanés entre deux postes que permet la plage de ports imposée : @@{max_calls:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Débit : le calcul de la section @@ref:rtp@@, à « Codecs et débits », refait avec la cadence que vous
+  avez mesurée. Divisez les octets de voix d'une seconde par le nombre de paquets, ajoutez les en-têtes
+  à chaque paquet, puis multipliez par la cadence et par 8.
+- Appels simultanés : comptez les ports de la plage, les deux bornes comprises, et divisez par le nombre
+  de ports qu'un appel entre deux postes occupe sur le PBX (section @@ref:asterisk@@, à « Ports RTP et
+  chemin du média »).
+"""))
             + instructor(tr("""
 **Solution.** Le modèle des postes devient, dans `pjsip.conf` :
 
@@ -1961,6 +2150,50 @@ Essayez : `/dial {ivr}`, puis la touche pendant l'annonce. Rechargez avec `voice
 `dialplan reload`.
 """).format(access=VOICEMAIL_ACCESS, busy=BUSY, ivr=IVR, key_a=d.ivr_digit_answering, key_b=d.ivr_digit_busy,
             answering=ANSWERING)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:asterisk@@ : `voicemail.conf` et l'application `VoiceMail`
+à « La messagerie vocale », le contexte du menu à « Un menu vocal », les numéros `s`, `i` et `t` à la
+fin de « extensions.conf : le plan de numérotation ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `voicemail show users` doit lister les sept boîtes. Si le PBX décroche puis raccroche aussitôt, lisez
+  `/var/log/asterisk/messages.log` : `No entry in voicemail config file` donne la boîte qui manque.
+- Un appel raccroché avant le bip ne laisse aucun fichier dans `INBOX`.
+- Le message se place entre le `Dial` et le `Hangup` des numéros `_1XXX` : un `Dial` qui aboutit ne
+  passe pas à l'étape suivante.
+- Dans le menu, sans `WaitExten`, le PBX raccroche à la fin de l'annonce ; sans le numéro `i`, il
+  raccroche sur une mauvaise touche (`Invalid extension` dans le journal).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pbx`, le fichier `/etc/asterisk/voicemail.conf` devient :
+
+```
+{voicemail}
+```
+
+Dans `/etc/asterisk/extensions.conf`, le contexte `internal` devient :
+
+```
+{internal}
+```
+
+Ajoutez à la fin du même fichier le contexte du menu :
+
+```
+{ivr_context}
+```
+
+Faites tout relire, puis vérifiez les boîtes et le menu :
+
+```
+asterisk -rx "core reload"
+asterisk -rx "voicemail show users"
+asterisk -rx "dialplan show ivr"
+```
+""").format(voicemail=ns._solution_voicemail().rstrip(), internal=ns._solution_internal(5).rstrip(),
+                  ivr_context=ns._solution_ivr().rstrip()), level=3)
             + instructor(tr("""
 **Solution.** `voicemail.conf` :
 
@@ -2038,6 +2271,51 @@ puis font sonner `phone2` (`/accept`).
             password_in=d.trunk_password_in, trunk=TRUNK, context=TRUNK_CONTEXT, remote=REMOTE_ANSWERING,
             tone=TONE_OF[REMOTE_ANSWERING], remote_echo=REMOTE_ECHO, remote_busy=REMOTE_BUSY,
             period=REMOTE_CALL_PERIOD)
+            + hint(tr("""
+**Indice 1.** L'endpoint d'un trunk, son contact fixe, la section `identify` et les deux
+authentifications sont dans la section @@ref:trunk@@ ; l'appel à travers un endpoint, dans le tableau
+des applications de la section @@ref:asterisk@@, à « extensions.conf : le plan de numérotation ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `/dial 2001` répond `404 Not Found` : le contexte `internal` n'a pas de ligne pour les numéros `2XXX`.
+- `/dial 2001` répond `403 Forbidden` : `pbx2` refuse vos identifiants. Dans
+  `/var/log/asterisk/messages.log`, `There were no auth ids available` signale `outbound_auth` absent,
+  `Credential failed to authenticate` un mauvais mot de passe.
+- `No matching endpoint found` dans le même journal, pour un `INVITE` du 2001 : la section `identify`
+  manque ou ne donne pas l'adresse de `pbx2`.
+- Il faut deux sections `auth` de noms différents, une par sens ; ne croisez pas les deux utilisateurs
+  du tableau.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/pjsip.conf` :
+
+```
+{trunk}
+```
+
+Dans `/etc/asterisk/extensions.conf`, sous la ligne `[internal]` :
+
+```
+{outbound}
+```
+
+Ajoutez à la fin du même fichier le contexte des appels du site B :
+
+```
+{inbound}
+```
+
+Faites relire les deux fichiers :
+
+```
+asterisk -rx "core reload"
+asterisk -rx "pjsip show identifies"
+```
+""").format(trunk=ns._solution_trunk().rstrip(),
+                  outbound="\n".join(ns._solution_internal(6).rstrip().split("\n")[-3:]),
+                  inbound=ns._solution_trunk_context().rstrip()), level=3)
             + instructor(tr("""
 **Solution.** Dans `pjsip.conf` :
 
@@ -2107,6 +2385,52 @@ Pour comprendre, capturez des deux côtés de la box (`tcpdump -ni eth1 -A port 
 `-ni eth0` côté `wan`) : seules les adresses des en-têtes IP sont traduites, pas celles que SIP
 écrit dans ses messages.
 """).format(home_phone=HOME_PHONE, home=d.nets.home, box_wan=box_wan)
+            + hint(tr("""
+**Indice 1.** Le tableau de la section @@ref:nat@@ donne, pour chaque symptôme, la cause et l'option à
+écrire ; un modèle qui hérite d'un autre se construit comme ceux de la section @@ref:asterisk@@, à
+« pjsip.conf : les comptes SIP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Avec les modèles du bureau, `pjsip show contacts` donne au {home_phone} une adresse de son réseau
+  privé, et `/dial {home_phone}` s'arrête à `100 Trying`.
+- Après la correction, l'ancien contact reste affiché jusqu'au prochain enregistrement du téléphone, une
+  quinzaine de secondes pour le {home_phone}.
+- Un modèle qui hérite d'un autre s'écrit `[nom](!,modèle)`, après celui-ci. L'`OPTIONS` périodique se
+  règle sur l'AOR, pas sur l'endpoint : il faut donc un second modèle. La colonne `Status` du contact
+  passe de `NonQual` à `Avail`.
+- L'appel s'établit mais l'un des deux n'entend rien : `pbx` envoie le RTP à l'adresse privée du SDP, ou
+  redirige le média (`direct_media`).
+""").format(home_phone=HOME_PHONE), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/pjsip.conf`, deux modèles pour les postes distants :
+
+```
+{templates}
+```
+
+Si le modèle `phone` n'a pas de ligne `direct_media = no`, ajoutez-la à `nat-phone`. À la suite, les
+deux comptes :
+
+```
+{accounts}
+```
+
+Faites relire le fichier :
+
+```
+asterisk -rx "core reload"
+```
+
+Sur `laptop`, dans `~/.baresip/accounts`, puis lancez `baresip` et laissez-le tourner :
+
+```
+{laptop}
+```
+""").format(templates="\n".join(ns._solution_templates(7).rstrip().split("\n")[-8:]),
+                  accounts="\n".join(ns._solution_account(number, 3) for number in NAT_NUMBERS).rstrip(),
+                  laptop=ns._solution_baresip_account("laptop").rstrip()), level=3)
             + instructor(tr("""
 **Solution.** Dans `pjsip.conf`, deux modèles de plus, hérités de ceux des postes :
 
@@ -2179,6 +2503,50 @@ baresip sur `phone1`, remplacez provisoirement la ligne de `~/.baresip/accounts`
 relancez-le et appelez le {echo}. Comparez avec `tcpdump -A` à un appel ordinaire : ni la
 signalisation ni le SDP ne sont plus lisibles. Remettez ensuite le compte 1001.
 """).format(port=TLS_PORT, cert=PBX_CERT, key=PBX_KEY, name=PBX_NAME, secure=SECURE, ca=CA_FILE, echo=ECHO)
+            + hint(tr("""
+**Indice 1.** Le transport TLS et l'option de l'endpoint qui impose le SRTP sont dans la section
+@@ref:security@@ ; le compte se construit comme les autres, sur les modèles de la section
+@@ref:asterisk@@, à « pjsip.conf : les comptes SIP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Après le redémarrage, `pjsip show transports` doit montrer deux transports, dont un sur le port
+  {port}.
+- `488 Not Acceptable Here` à l'appel du {secure} : le téléphone propose un média en clair, il manque
+  `;mediaenc=srtp-mand` à son compte. C'est aussi la preuve que le chiffrement est obligatoire.
+- baresip n'affiche ni `200 OK` ni erreur : il ne trouve pas le nom du PBX, qu'il demande à un serveur
+  DNS sans lire `/etc/hosts`. Écrivez l'adresse de `pbx` à la place du nom, et gardez le port.
+""").format(secure=SECURE, port=TLS_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/pjsip.conf`, le transport :
+
+```
+{transport}
+```
+
+À la suite, le compte :
+
+```
+{account}
+```
+
+Redémarrez le service, puis vérifiez les transports :
+
+```
+systemctl restart asterisk
+asterisk -rx "pjsip show transports"
+```
+
+Pour essayer depuis `phone1`, arrêtez baresip, mettez cette ligne dans `~/.baresip/accounts`,
+relancez-le et appelez le {echo} :
+
+```
+<sip:{secure}@{pbx}:{port};transport=tls>;auth_pass={password};mediaenc=srtp-mand
+```
+""").format(transport=ns._solution_tls_transport().rstrip(), account=ns._solution_account(SECURE,
+                  3).rstrip(), secure=SECURE, pbx=ns.ip("pbx"), port=TLS_PORT,
+                  password=d.account(SECURE)["password"], echo=ECHO), level=3)
             + instructor(tr("""
 **Solution.** Dans `pjsip.conf`, un transport :
 
@@ -3556,6 +3924,103 @@ accounts of the next question.
 - number of RTP packets the phone sends per second: @@{demo_pps:[0-9.,]+}@@
 """,
         """
+**Indice 1.** Le contenu d'un `REGISTER`, d'un `INVITE` et de leurs réponses est dans la section
+@@ref:sip@@, l'en-tête des paquets RTP dans la section @@ref:rtp@@, les options de `sngrep` et de
+`tcpdump` dans la section @@ref:tools@@.
+""": """
+**Hint 1.** What a `REGISTER`, an `INVITE` and their responses contain is in section @@ref:sip@@, the
+header of the RTP packets in section @@ref:rtp@@, the options of `sngrep` and `tcpdump` in section
+@@ref:tools@@.
+""",
+        """
+**Indice 1.**
+
+- Numéro et adresse : le contact affiché par `pjsip show contacts`. `User-Agent` : la ligne entière qui
+  suit ce nom dans un `REGISTER` du téléphone.
+- Durée : la ligne `Expires` du `REGISTER`. Code : la première ligne de la réponse du PBX au premier
+  `REGISTER`. En-tête du défi : la ligne de cette réponse qui contient `realm` et `nonce`.
+- Numéro appelé : entre `sip:` et `@`, sur la première ligne de l'`INVITE`. Type de charge utile :
+  `tcpdump -T rtp`, ou la ligne `m=` du SDP et le tableau des codecs de la section @@ref:rtp@@.
+  Cadence : l'écart entre deux paquets du téléphone.
+""": """
+**Hint 1.**
+
+- Number and address: the contact shown by `pjsip show contacts`. `User-Agent`: the whole line after
+  this name in a `REGISTER` of the phone.
+- Duration: the `Expires` line of the `REGISTER`. Code: the first line of the response of the PBX to the
+  first `REGISTER`. Header of the challenge: the line of this response that contains `realm` and
+  `nonce`.
+- Number called: between `sip:` and `@`, on the first line of the `INVITE`. Payload type:
+  `tcpdump -T rtp`, or the `m=` line of the SDP and the codec table of section @@ref:rtp@@. Rate: the
+  gap between two packets of the phone.
+""",
+        """
+**Indice 2.**
+
+- `pjsip show contacts`, dans la console d'Asterisk, donne le seul téléphone enregistré, avec l'adresse
+  et le port d'où partent ses messages SIP. Des téléphones de collègues partagent cette adresse : c'est
+  le port, ou le numéro de l'en-tête `From`, qui les distingue.
+- Le téléphone envoie chaque `REGISTER` deux fois : le PBX refuse le premier en joignant un défi, le
+  second porte la réponse au défi. Lisez la réponse du PBX au premier.
+- Un appel revient toutes les trente secondes environ, un enregistrement en une minute au plus : laissez
+  la capture tourner assez longtemps.
+- Le RTP circule dans les deux sens, et les deux côtés n'envoient pas forcément à la même cadence : ne
+  gardez que les paquets dont la source est le téléphone.
+""": """
+**Hint 2.**
+
+- `pjsip show contacts`, in the Asterisk console, gives the only registered phone, with the address and
+  the port its SIP messages leave from. Phones of colleagues share this address: the port, or the number
+  in the `From` header, tells them apart.
+- The phone sends each `REGISTER` twice: the PBX refuses the first one and attaches a challenge, the
+  second one carries the answer to the challenge. Read the response of the PBX to the first one.
+- A call comes back about every thirty seconds, a registration within one minute: leave the capture
+  running long enough.
+- The RTP flows in both directions, and the two sides do not necessarily send at the same rate: only
+  keep the packets whose source is the phone.
+""",
+        """
+**Indice 3.** Sur `pbx`, relevez d'abord l'adresse et le port du téléphone, écrits après le `@` de son
+contact :
+
+```
+asterisk -rx "pjsip show contacts"
+```
+
+Affichez ensuite ses messages SIP pendant 75 secondes, puis son RTP pendant 40 secondes, en remplaçant
+`PORT` et `ADRESSE` par ce que vous avez relevé :
+
+```
+timeout 75 tcpdump -ni eth0 -A udp port PORT
+timeout 40 tcpdump -ni eth0 -T rtp udp and src host ADRESSE and not port 5060
+```
+
+Dans la première capture, lisez un `REGISTER` et la réponse qui le suit, puis la première ligne d'un
+`INVITE`. Dans la seconde, chaque ligne est un paquet, avec son heure : `udp/rtp`, la taille de la voix
+en octets, puis `c` suivi du type de charge utile. L'écart entre deux lignes consécutives donne la
+cadence : 1 divisé par cet écart, en secondes.
+""": """
+**Hint 3.** On `pbx`, first note the address and the port of the phone, written after the `@` of its
+contact:
+
+```
+asterisk -rx "pjsip show contacts"
+```
+
+Then display its SIP messages for 75 seconds, and its RTP for 40 seconds, replacing `PORT` and
+`ADRESSE` with what you noted:
+
+```
+timeout 75 tcpdump -ni eth0 -A udp port PORT
+timeout 40 tcpdump -ni eth0 -T rtp udp and src host ADRESSE and not port 5060
+```
+
+In the first capture, read a `REGISTER` and the response that follows it, then the first line of an
+`INVITE`. In the second one, each line is a packet, with its time: `udp/rtp`, the size of the voice in
+bytes, then `c` followed by the payload type. The gap between two consecutive lines gives the rate: 1
+divided by this gap, in seconds.
+""",
+        """
 **Réponses.** Numéro `{number}`, adresse `{ip}`, User-Agent `{user_agent}` ; `Expires: {expires}`,
 première réponse `401 Unauthorized`, défi dans l'en-tête `WWW-Authenticate` ; numéro appelé
 `{service}`, type de charge utile {payload_type} ({codec}), {pps} paquets par seconde (un paquet
@@ -3630,6 +4095,99 @@ Write the common options once, in templates.
    `pjsip show contacts` must end up showing four more contacts.
 
 Follow a registration with `sngrep`: you find there the `401` challenge of the previous question.
+""",
+        """
+**Indice 1.** Les trois sections d'un compte, les modèles et leurs pièges sont dans la section
+@@ref:asterisk@@, à « pjsip.conf : les comptes SIP » ; la ligne d'un compte de baresip et ses commandes,
+dans la section @@ref:baresip@@.
+""": """
+**Hint 1.** The three sections of an account, the templates and their traps are in section
+@@ref:asterisk@@, under "pjsip.conf: the SIP accounts"; the line of a baresip account and its commands,
+in section @@ref:baresip@@.
+""",
+        """
+**Indice 2.**
+
+- `No such command 'pjsip reload'` : cet Asterisk ne connaît pas cette commande et n'a donc rien relu.
+  `asterisk -rx "core reload"` relit tous les fichiers, `pjsip.conf` compris.
+- Un compte qui n'apparaît pas dans `pjsip show endpoints` : la raison est dans
+  `/var/log/asterisk/messages.log`. `Could not find option suitable` : une option mal écrite.
+  `category 'phone' does not exist` : un modèle absent, ou écrit après les comptes qui l'utilisent ;
+  tout le fichier est alors ignoré.
+- baresip affiche `401 Unauthorized` : numéro inconnu ou mauvais mot de passe. `403 Forbidden` : il
+  manque `max_contacts` à l'AOR.
+- baresip n'affiche ni `200 OK` ni erreur, et `/reginfo` montre `zzz` : le compte contient le nom du
+  PBX. baresip le demande à un serveur DNS, sans lire `/etc/hosts` : écrivez l'adresse de `pbx`.
+""": """
+**Hint 2.**
+
+- `No such command 'pjsip reload'`: this Asterisk does not know this command, so it has read nothing
+  again. `asterisk -rx "core reload"` reads every file again, `pjsip.conf` included.
+- An account missing from `pjsip show endpoints`: the reason is in `/var/log/asterisk/messages.log`.
+  `Could not find option suitable`: a misspelt option. `category 'phone' does not exist`: a template
+  that is missing, or written after the accounts that use it; the whole file is then ignored.
+- baresip prints `401 Unauthorized`: unknown number or wrong password. `403 Forbidden`: the AOR lacks
+  `max_contacts`.
+- baresip prints neither `200 OK` nor an error, and `/reginfo` shows `zzz`: the account holds the name
+  of the PBX. baresip asks a DNS server for it, without reading `/etc/hosts`: write the address of
+  `pbx`.
+""",
+        """
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/pjsip.conf` :
+
+```
+{pjsip}
+```
+
+Faites relire le fichier, puis vérifiez :
+
+```
+asterisk -rx "core reload"
+asterisk -rx "pjsip show endpoints"
+```
+
+Sur `phone1`, dans `~/.baresip/accounts` :
+
+```
+{phone1}
+```
+
+Sur `phone2`, dans `~/.baresip/accounts` :
+
+```
+{phone2}
+```
+
+Lancez ensuite `baresip` sur chacun des deux et laissez-le tourner. Les téléphones des collègues
+s'enregistrent d'eux-mêmes en dix secondes.
+""": """
+**Hint 3.** On `pbx`, at the end of `/etc/asterisk/pjsip.conf`:
+
+```
+{pjsip}
+```
+
+Have the file read again, then check:
+
+```
+asterisk -rx "core reload"
+asterisk -rx "pjsip show endpoints"
+```
+
+On `phone1`, in `~/.baresip/accounts`:
+
+```
+{phone1}
+```
+
+On `phone2`, in `~/.baresip/accounts`:
+
+```
+{phone2}
+```
+
+Then start `baresip` on each of the two and leave it running. The phones of the colleagues register by
+themselves within ten seconds.
 """,
         """
 **Solution.** À ajouter à `pjsip.conf` :
@@ -3708,6 +4266,80 @@ holds their {tone} Hz tone), `/dial {echo}` (you receive your own tone), `/dial 
 `core show channels` while it lasts: one call, two channels.
 """,
         """
+**Indice 1.** Les contextes, les motifs, les applications `Dial` et `Echo` et la variable du numéro
+composé sont dans la section @@ref:asterisk@@, à « extensions.conf : le plan de numérotation » ;
+l'option `callerid` est dans l'exemple de compte de « pjsip.conf : les comptes SIP ».
+""": """
+**Hint 1.** The contexts, the patterns, the `Dial` and `Echo` applications and the variable of the
+dialled number are in section @@ref:asterisk@@, under "extensions.conf: the dialplan"; the `callerid`
+option is in the example account of "pjsip.conf: the SIP accounts".
+""",
+        """
+**Indice 2.**
+
+- `dialplan show internal` montre le contexte tel qu'Asterisk l'a compris : une étape qui n'y est pas
+  n'existe pas. `Invalid priority/label` dans `/var/log/asterisk/messages.log` : une ligne `exten` sans
+  sa priorité.
+- `404 Not Found` à l'appel : le numéro n'est pas dans le contexte `internal`, ou le fichier n'a pas été
+  relu.
+- L'identité s'écrit dans l'endpoint de chaque poste, dans `pjsip.conf`, pas dans le plan de
+  numérotation. `core reload` relit les deux fichiers ; `pjsip show endpoint 1001` montre ensuite la
+  ligne `callerid`.
+- Pour le poste de démonstration, il n'y a rien à écrire : gardez `context = demo` dans son compte et
+  n'ajoutez rien au contexte `demo`.
+""": """
+**Hint 2.**
+
+- `dialplan show internal` shows the context as Asterisk understood it: a step that is not there does
+  not exist. `Invalid priority/label` in `/var/log/asterisk/messages.log`: an `exten` line without its
+  priority.
+- `404 Not Found` on a call: the number is not in the context `internal`, or the file was not read
+  again.
+- The identity is written in the endpoint of each phone, in `pjsip.conf`, not in the dialplan.
+  `core reload` reads both files again; `pjsip show endpoint 1001` then shows the `callerid` line.
+- For the demonstration phone, there is nothing to write: keep `context = demo` in its account and add
+  nothing to the context `demo`.
+""",
+        """
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/extensions.conf` :
+
+```
+{internal}
+```
+
+Dans `/etc/asterisk/pjsip.conf`, ajoutez une ligne `callerid` à l'endpoint de chaque poste, la première
+des trois sections de son compte :
+
+```
+{callerids}
+```
+
+Faites relire les deux fichiers :
+
+```
+asterisk -rx "core reload"
+```
+""": """
+**Hint 3.** On `pbx`, at the end of `/etc/asterisk/extensions.conf`:
+
+```
+{internal}
+```
+
+In `/etc/asterisk/pjsip.conf`, add a `callerid` line to the endpoint of each phone, the first of the
+three sections of its account:
+
+```
+{callerids}
+```
+
+Have both files read again:
+
+```
+asterisk -rx "core reload"
+```
+""",
+        """
 **Solution.** Dans `extensions.conf` :
 
 ```
@@ -3783,6 +4415,74 @@ the Informations tab), to make in the template of the phones and in `/etc/asteri
    `tos 0xb8`).
 """,
         """
+**Indice 1.** Les options du codec sont dans la section @@ref:asterisk@@, à « pjsip.conf : les comptes
+SIP » ; la plage de ports et le chemin du média, dans la même section, à « Ports RTP et chemin du
+média » ; le marquage est dans la section @@ref:qos@@.
+""": """
+**Hint 1.** The codec options are in section @@ref:asterisk@@, under "pjsip.conf: the SIP accounts";
+the port range and the path of the media, in the same section, under "RTP ports and media path"; the
+marking is in section @@ref:qos@@.
+""",
+        """
+**Indice 2.**
+
+- Après la relecture, `rtp show settings` donne la plage (`Port start`, `Port end`) et
+  `pjsip show endpoint 1001` les trois autres réglages (`allow`, `direct_media`, `tos_audio`).
+  Raccrochez avant d'essayer : un appel en cours garde les anciens.
+- Avant la correction du chemin, `sngrep` montre deux `INVITE` de plus juste après le `200 OK`, et
+  baresip affiche `SSRC changed` avec l'adresse du 1003. Après, il n'y a plus ni l'un ni l'autre.
+- baresip marque lui-même ses paquets : pour vérifier le DSCP, ne regardez que ceux dont la source est
+  `pbx`.
+""": """
+**Hint 2.**
+
+- Once the files are read again, `rtp show settings` gives the range (`Port start`, `Port end`) and
+  `pjsip show endpoint 1001` the three other settings (`allow`, `direct_media`, `tos_audio`). Hang up
+  before you try: a call in progress keeps the old ones.
+- Before the path is corrected, `sngrep` shows two more `INVITE`s right after the `200 OK`, and baresip
+  prints `SSRC changed` with the address of 1003. Afterwards, there is neither.
+- baresip marks its own packets: to check the DSCP, only look at those whose source is `pbx`.
+""",
+        """
+**Indice 3.** Sur `pbx`, dans `/etc/asterisk/pjsip.conf`, le modèle des postes devient :
+
+```
+{template}
+```
+
+Le fichier `/etc/asterisk/rtp.conf` devient :
+
+```
+{rtp}
+```
+
+Faites relire les deux fichiers, puis passez un nouvel appel :
+
+```
+asterisk -rx "core reload"
+asterisk -rx "rtp show settings"
+```
+""": """
+**Hint 3.** On `pbx`, in `/etc/asterisk/pjsip.conf`, the template of the phones becomes:
+
+```
+{template}
+```
+
+The file `/etc/asterisk/rtp.conf` becomes:
+
+```
+{rtp}
+```
+
+Have both files read again, then place a new call:
+
+```
+asterisk -rx "core reload"
+asterisk -rx "rtp show settings"
+```
+""",
+        """
 **Deux calculs**
 
 - débit, au niveau IP, d'un sens de l'appel du poste de démonstration de la question 1, compte tenu
@@ -3794,6 +4494,25 @@ the Informations tab), to make in the template of the phones and in `/etc/asteri
 - bit rate, at the IP level, of one direction of the call of the demonstration phone of question
   1, given its codec and the rate you measured (in kbit/s): @@{stream_kbits:[0-9.,]+}@@
 - maximum number of simultaneous calls between two phones the imposed port range allows: @@{max_calls:[0-9]+}@@
+""",
+        """
+**Indice 1.**
+
+- Débit : le calcul de la section @@ref:rtp@@, à « Codecs et débits », refait avec la cadence que vous
+  avez mesurée. Divisez les octets de voix d'une seconde par le nombre de paquets, ajoutez les en-têtes
+  à chaque paquet, puis multipliez par la cadence et par 8.
+- Appels simultanés : comptez les ports de la plage, les deux bornes comprises, et divisez par le nombre
+  de ports qu'un appel entre deux postes occupe sur le PBX (section @@ref:asterisk@@, à « Ports RTP et
+  chemin du média »).
+""": """
+**Hint 1.**
+
+- Bit rate: the computation of section @@ref:rtp@@, under "Codecs and bit rates", done again with the
+  rate you measured. Divide the bytes of voice of one second by the number of packets, add the headers
+  to each packet, then multiply by the rate and by 8.
+- Simultaneous calls: count the ports of the range, both ends included, and divide by the number of
+  ports a call between two phones takes on the PBX (section @@ref:asterisk@@, under "RTP ports and media
+  path").
 """,
         """
 **Solution.** Le modèle des postes devient, dans `pjsip.conf` :
@@ -3899,6 +4618,89 @@ message is a file of `/var/spool/asterisk/voicemail/default/{busy}/INBOX/`.
 
 Try: `/dial {ivr}`, then the key during the announcement. Reload with `voicemail reload` and
 `dialplan reload`.
+""",
+        """
+**Indice 1.** Tout est dans la section @@ref:asterisk@@ : `voicemail.conf` et l'application `VoiceMail`
+à « La messagerie vocale », le contexte du menu à « Un menu vocal », les numéros `s`, `i` et `t` à la
+fin de « extensions.conf : le plan de numérotation ».
+""": """
+**Hint 1.** Everything is in section @@ref:asterisk@@: `voicemail.conf` and the `VoiceMail`
+application under "Voicemail", the context of the menu under "A voice menu", the numbers `s`, `i` and
+`t` at the end of "extensions.conf: the dialplan".
+""",
+        """
+**Indice 2.**
+
+- `voicemail show users` doit lister les sept boîtes. Si le PBX décroche puis raccroche aussitôt, lisez
+  `/var/log/asterisk/messages.log` : `No entry in voicemail config file` donne la boîte qui manque.
+- Un appel raccroché avant le bip ne laisse aucun fichier dans `INBOX`.
+- Le message se place entre le `Dial` et le `Hangup` des numéros `_1XXX` : un `Dial` qui aboutit ne
+  passe pas à l'étape suivante.
+- Dans le menu, sans `WaitExten`, le PBX raccroche à la fin de l'annonce ; sans le numéro `i`, il
+  raccroche sur une mauvaise touche (`Invalid extension` dans le journal).
+""": """
+**Hint 2.**
+
+- `voicemail show users` must list the seven mailboxes. If the PBX answers then hangs up at once, read
+  `/var/log/asterisk/messages.log`: `No entry in voicemail config file` gives the missing mailbox.
+- A call hung up before the beep leaves no file in `INBOX`.
+- The message goes between the `Dial` and the `Hangup` of the `_1XXX` numbers: a `Dial` that succeeds
+  does not move on to the next step.
+- In the menu, without `WaitExten`, the PBX hangs up at the end of the announcement; without the number
+  `i`, it hangs up on a wrong key (`Invalid extension` in the log).
+""",
+        """
+**Indice 3.** Sur `pbx`, le fichier `/etc/asterisk/voicemail.conf` devient :
+
+```
+{voicemail}
+```
+
+Dans `/etc/asterisk/extensions.conf`, le contexte `internal` devient :
+
+```
+{internal}
+```
+
+Ajoutez à la fin du même fichier le contexte du menu :
+
+```
+{ivr_context}
+```
+
+Faites tout relire, puis vérifiez les boîtes et le menu :
+
+```
+asterisk -rx "core reload"
+asterisk -rx "voicemail show users"
+asterisk -rx "dialplan show ivr"
+```
+""": """
+**Hint 3.** On `pbx`, the file `/etc/asterisk/voicemail.conf` becomes:
+
+```
+{voicemail}
+```
+
+In `/etc/asterisk/extensions.conf`, the context `internal` becomes:
+
+```
+{internal}
+```
+
+Add the context of the menu at the end of the same file:
+
+```
+{ivr_context}
+```
+
+Have everything read again, then check the mailboxes and the menu:
+
+```
+asterisk -rx "core reload"
+asterisk -rx "voicemail show users"
+asterisk -rx "dialplan show ivr"
+```
 """,
         """
 **Solution.** `voicemail.conf` :
@@ -4011,6 +4813,89 @@ Try from `phone1`: `/dial {remote}` (it answers: tone of {tone} Hz), `/dial {rem
 ring `phone2` (`/accept`).
 """,
         """
+**Indice 1.** L'endpoint d'un trunk, son contact fixe, la section `identify` et les deux
+authentifications sont dans la section @@ref:trunk@@ ; l'appel à travers un endpoint, dans le tableau
+des applications de la section @@ref:asterisk@@, à « extensions.conf : le plan de numérotation ».
+""": """
+**Hint 1.** The endpoint of a trunk, its fixed contact, the `identify` section and the two
+authentications are in section @@ref:trunk@@; the call through an endpoint, in the table of the
+applications of section @@ref:asterisk@@, under "extensions.conf: the dialplan".
+""",
+        """
+**Indice 2.**
+
+- `/dial 2001` répond `404 Not Found` : le contexte `internal` n'a pas de ligne pour les numéros `2XXX`.
+- `/dial 2001` répond `403 Forbidden` : `pbx2` refuse vos identifiants. Dans
+  `/var/log/asterisk/messages.log`, `There were no auth ids available` signale `outbound_auth` absent,
+  `Credential failed to authenticate` un mauvais mot de passe.
+- `No matching endpoint found` dans le même journal, pour un `INVITE` du 2001 : la section `identify`
+  manque ou ne donne pas l'adresse de `pbx2`.
+- Il faut deux sections `auth` de noms différents, une par sens ; ne croisez pas les deux utilisateurs
+  du tableau.
+""": """
+**Hint 2.**
+
+- `/dial 2001` answers `404 Not Found`: the context `internal` has no line for the numbers `2XXX`.
+- `/dial 2001` answers `403 Forbidden`: `pbx2` refuses your credentials. In
+  `/var/log/asterisk/messages.log`, `There were no auth ids available` tells that `outbound_auth` is
+  missing, `Credential failed to authenticate` that the password is wrong.
+- `No matching endpoint found` in the same log, for an `INVITE` of 2001: the `identify` section is
+  missing or does not give the address of `pbx2`.
+- Two `auth` sections with different names are needed, one for each direction; do not swap the two users
+  of the table.
+""",
+        """
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/pjsip.conf` :
+
+```
+{trunk}
+```
+
+Dans `/etc/asterisk/extensions.conf`, sous la ligne `[internal]` :
+
+```
+{outbound}
+```
+
+Ajoutez à la fin du même fichier le contexte des appels du site B :
+
+```
+{inbound}
+```
+
+Faites relire les deux fichiers :
+
+```
+asterisk -rx "core reload"
+asterisk -rx "pjsip show identifies"
+```
+""": """
+**Hint 3.** On `pbx`, at the end of `/etc/asterisk/pjsip.conf`:
+
+```
+{trunk}
+```
+
+In `/etc/asterisk/extensions.conf`, under the `[internal]` line:
+
+```
+{outbound}
+```
+
+Add the context of the calls of site B at the end of the same file:
+
+```
+{inbound}
+```
+
+Have both files read again:
+
+```
+asterisk -rx "core reload"
+asterisk -rx "pjsip show identifies"
+```
+""",
+        """
 **Solution.** Dans `pjsip.conf` :
 
 ```
@@ -4107,6 +4992,91 @@ tab).
 To understand, capture on both sides of the box (`tcpdump -ni eth1 -A port 5060` on the `home`
 side, `-ni eth0` on the `wan` side): only the addresses of the IP headers are translated, not
 those SIP writes in its messages.
+""",
+        """
+**Indice 1.** Le tableau de la section @@ref:nat@@ donne, pour chaque symptôme, la cause et l'option à
+écrire ; un modèle qui hérite d'un autre se construit comme ceux de la section @@ref:asterisk@@, à
+« pjsip.conf : les comptes SIP ».
+""": """
+**Hint 1.** The table of section @@ref:nat@@ gives, for each symptom, the cause and the option to
+write; a template that inherits from another one is built like those of section @@ref:asterisk@@, under
+"pjsip.conf: the SIP accounts".
+""",
+        """
+**Indice 2.**
+
+- Avec les modèles du bureau, `pjsip show contacts` donne au {home_phone} une adresse de son réseau
+  privé, et `/dial {home_phone}` s'arrête à `100 Trying`.
+- Après la correction, l'ancien contact reste affiché jusqu'au prochain enregistrement du téléphone, une
+  quinzaine de secondes pour le {home_phone}.
+- Un modèle qui hérite d'un autre s'écrit `[nom](!,modèle)`, après celui-ci. L'`OPTIONS` périodique se
+  règle sur l'AOR, pas sur l'endpoint : il faut donc un second modèle. La colonne `Status` du contact
+  passe de `NonQual` à `Avail`.
+- L'appel s'établit mais l'un des deux n'entend rien : `pbx` envoie le RTP à l'adresse privée du SDP, ou
+  redirige le média (`direct_media`).
+""": """
+**Hint 2.**
+
+- With the templates of the office, `pjsip show contacts` gives {home_phone} an address of its private
+  network, and `/dial {home_phone}` stops at `100 Trying`.
+- After the correction, the old contact stays displayed until the next registration of the phone, some
+  fifteen seconds for {home_phone}.
+- A template that inherits from another one is written `[name](!,template)`, after that one. The
+  periodic `OPTIONS` is set on the AOR, not on the endpoint: a second template is therefore needed. The
+  `Status` column of the contact goes from `NonQual` to `Avail`.
+- The call is set up but one of the two hears nothing: `pbx` sends the RTP to the private address of the
+  SDP, or redirects the media (`direct_media`).
+""",
+        """
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/pjsip.conf`, deux modèles pour les postes distants :
+
+```
+{templates}
+```
+
+Si le modèle `phone` n'a pas de ligne `direct_media = no`, ajoutez-la à `nat-phone`. À la suite, les
+deux comptes :
+
+```
+{accounts}
+```
+
+Faites relire le fichier :
+
+```
+asterisk -rx "core reload"
+```
+
+Sur `laptop`, dans `~/.baresip/accounts`, puis lancez `baresip` et laissez-le tourner :
+
+```
+{laptop}
+```
+""": """
+**Hint 3.** On `pbx`, at the end of `/etc/asterisk/pjsip.conf`, two templates for the remote phones:
+
+```
+{templates}
+```
+
+If the template `phone` has no `direct_media = no` line, add it to `nat-phone`. Below them, the two
+accounts:
+
+```
+{accounts}
+```
+
+Have the file read again:
+
+```
+asterisk -rx "core reload"
+```
+
+On `laptop`, in `~/.baresip/accounts`, then start `baresip` and leave it running:
+
+```
+{laptop}
+```
 """,
         """
 **Solution.** Dans `pjsip.conf`, deux modèles de plus, hérités de ceux des postes :
@@ -4206,6 +5176,87 @@ temporarily replace the line of `~/.baresip/accounts` with
 
 start it again and call {echo}. Compare with `tcpdump -A` to an ordinary call: neither the
 signalling nor the SDP are readable any more. Then put back the account 1001.
+""",
+        """
+**Indice 1.** Le transport TLS et l'option de l'endpoint qui impose le SRTP sont dans la section
+@@ref:security@@ ; le compte se construit comme les autres, sur les modèles de la section
+@@ref:asterisk@@, à « pjsip.conf : les comptes SIP ».
+""": """
+**Hint 1.** The TLS transport and the endpoint option that imposes SRTP are in section
+@@ref:security@@; the account is built like the others, on the templates of section @@ref:asterisk@@,
+under "pjsip.conf: the SIP accounts".
+""",
+        """
+**Indice 2.**
+
+- Après le redémarrage, `pjsip show transports` doit montrer deux transports, dont un sur le port
+  {port}.
+- `488 Not Acceptable Here` à l'appel du {secure} : le téléphone propose un média en clair, il manque
+  `;mediaenc=srtp-mand` à son compte. C'est aussi la preuve que le chiffrement est obligatoire.
+- baresip n'affiche ni `200 OK` ni erreur : il ne trouve pas le nom du PBX, qu'il demande à un serveur
+  DNS sans lire `/etc/hosts`. Écrivez l'adresse de `pbx` à la place du nom, et gardez le port.
+""": """
+**Hint 2.**
+
+- After the restart, `pjsip show transports` must show two transports, one of them on port {port}.
+- `488 Not Acceptable Here` on a call by {secure}: the phone offers media in clear, its account lacks
+  `;mediaenc=srtp-mand`. It is also the proof that encryption is compulsory.
+- baresip prints neither `200 OK` nor an error: it does not find the name of the PBX, which it asks a
+  DNS server without reading `/etc/hosts`. Write the address of `pbx` in place of the name, and keep the
+  port.
+""",
+        """
+**Indice 3.** Sur `pbx`, à la fin de `/etc/asterisk/pjsip.conf`, le transport :
+
+```
+{transport}
+```
+
+À la suite, le compte :
+
+```
+{account}
+```
+
+Redémarrez le service, puis vérifiez les transports :
+
+```
+systemctl restart asterisk
+asterisk -rx "pjsip show transports"
+```
+
+Pour essayer depuis `phone1`, arrêtez baresip, mettez cette ligne dans `~/.baresip/accounts`,
+relancez-le et appelez le {echo} :
+
+```
+<sip:{secure}@{pbx}:{port};transport=tls>;auth_pass={password};mediaenc=srtp-mand
+```
+""": """
+**Hint 3.** On `pbx`, at the end of `/etc/asterisk/pjsip.conf`, the transport:
+
+```
+{transport}
+```
+
+Below it, the account:
+
+```
+{account}
+```
+
+Restart the service, then check the transports:
+
+```
+systemctl restart asterisk
+asterisk -rx "pjsip show transports"
+```
+
+To try it from `phone1`, stop baresip, put this line in `~/.baresip/accounts`, start it again and call
+{echo}:
+
+```
+<sip:{secure}@{pbx}:{port};transport=tls>;auth_pass={password};mediaenc=srtp-mand
+```
 """,
         """
 **Solution.** Dans `pjsip.conf`, un transport :

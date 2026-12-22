@@ -16,12 +16,13 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src' / 'tools'))
+sys.path.insert(0, str(Path(__file__).parent / 'lab'))
 
 import strip_instructor  # noqa: E402
+from hint_helpers import has_solution  # noqa: E402
 
 _LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / '_DRAFT_misc' / 'ipsec.py'
 _MOCK = Path(__file__).parent / 'mock_data' / 'ipsec'
@@ -550,11 +551,11 @@ def test_instructor_fragments(lab, data, tmp_pub_dir):
     questions = [q for qs in grade._questions_order.values() for q in qs]
     assert len(questions) == 8
     for q in questions:
-        assert has_instructor(_text(getattr(q, 'description', ''))), _text(q.title)
+        assert has_solution(_text(getattr(q, 'description', ''))), _text(q.title)
     grade, _ = _simulate(lab, data, tmp_pub_dir, Nothing, cheat=False, instructor_mode=False)
     for qs in grade._questions_order.values():
         for q in qs:
-            assert not has_instructor(_text(getattr(q, 'description', '')))
+            assert not has_solution(_text(getattr(q, 'description', '')))
 
 
 def _instructor_literals():
@@ -589,7 +590,7 @@ def test_translations(lab, data, tmp_pub_dir):
     texts = {lang: '\n'.join(_text(q.description, lang) for q in questions) for lang in ('fr', 'en')}
     for q in questions:
         en = _text(q.description, 'en')
-        assert has_instructor(en) and ('**Solution.**' in en or '**For the instructor.**' in en), _text(q.title)
+        assert has_solution(en) and ('**Solution.**' in en or '**For the instructor.**' in en), _text(q.title)
         markdown_to_html(en, show_instructor=True)
     labels = lab._option_labels('en')
     # the 31 answers picked from a dropdown: the French option in French, its English label in English

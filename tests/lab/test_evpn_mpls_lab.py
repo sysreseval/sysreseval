@@ -23,7 +23,8 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import keep_fragments, markdown_to_html
+from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -655,8 +656,8 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 8
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_solution(t)]
         assert len(with_fragment) == 8 and 'informations' not in with_fragment
 
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
@@ -728,8 +729,9 @@ class TestTexts:
         fr_texts = [_text(q.description, 'fr') for q in g1.get_questions_ordered()]
         en_texts = [_text(q.description, 'en') for q in g1.get_questions_ordered()]
         for router in ('st_dc1', 'gw_border', 'fix_p', 'ag_border'):
-            assert sum(f'`{router}` :\n\n```' in t for t in fr_texts) == 1, router
-            assert sum(f'`{router}`:\n\n```' in t for t in en_texts) == 1, router
+            for texts, colon in ((fr_texts, ' :'), (en_texts, ':')):  # (the hints have blocks of their own)
+                solutions = [keep_fragments(t, instructor=True, hints=0) for t in texts]
+                assert sum(f'`{router}`{colon}\n\n```' in t for t in solutions) == 1, router
         assert not any('` :' in t for t in en_texts)
         for q in g1.get_questions_ordered():
             text = _text(q.description, 'en')

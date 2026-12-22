@@ -55,7 +55,7 @@ from datetime import datetime
 from ipaddress import IPv4Network
 from typing import Dict
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from dns import (
     NAMED_LOCAL, NAMED_OPTIONS, NAMED_ROOT_HINTS, NO_HINT_ZONE, REFERENCE_ROOT_HINTS, REFERENCE_UNBOUND_CONF,
@@ -1356,6 +1356,38 @@ Sections @@ref:chain@@ et @@ref:validation@@. Sur **`resolver`** (`{resolver_ip}
    `www.{plain}`.
 """).format(resolver_ip=ip('resolver'), unbound_conf=UNBOUND_CONF, partner=PARTNER, bogus=BOGUS, plain=PLAIN,
             anchor_home=ANCHOR_HOME, anchor_file=ANCHOR_FILE, anchor_bind=ANCHOR_BIND)
+            + hint(tr("""
+**Indice 1.** Les trois résultats d'une validation et les drapeaux `ad` et `cd` sont dans la section @@ref:chain@@,
+les deux options d'unbound, les droits du fichier de l'ancre et `delv` dans la section
+@@ref:validation@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Copiez l'ancre, ne la désignez pas dans `/root` : `unbound` ne peut pas y entrer et ne démarre plus
+  (`could not apply configuration settings` dans son journal), même si `unbound-checkconf` ne trouve rien.
+  `ls -l {anchor_file}` doit montrer un fichier lisible par tous.
+- Un seul changement distingue avant et après : `ad` sur `www.{partner}`. S'il manque, unbound n'a pas lu
+  d'ancre : `unbound-checkconf -o trust-anchor-file`, puis `systemctl restart unbound`.
+- `SERVFAIL` pour `www.{bogus}` est le résultat attendu, pas une panne à corriger ; la ligne du journal
+  n'apparaît qu'après cette requête, et avec `val-log-level: 2`.
+""").format(partner=PARTNER, bogus=BOGUS, anchor_file=ANCHOR_FILE), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `resolver`, l'ancre :
+
+```
+install -m 644 {anchor_home} {anchor_file}
+```
+
+puis `{unbound_conf}` en entier (les deux dernières lignes sont nouvelles) :
+
+```
+{conf}```
+
+puis `unbound-checkconf` et `systemctl restart unbound`. Depuis `m1`, `dig @{resolver_ip} www.{bogus}`
+provoque la ligne du journal.
+""").format(anchor_home=ANCHOR_HOME, anchor_file=ANCHOR_FILE, unbound_conf=UNBOUND_CONF,
+                  conf=ns.resolver_conf(validating=True), bogus=BOGUS, resolver_ip=ip('resolver')), level=3)
             + instructor(tr("""
 **Solution.** Sur `resolver` :
 
@@ -1391,6 +1423,30 @@ clé donne son rôle, son algorithme et son key tag. Comparez la clé avec celle
 
 - le key tag (*key id*) de la clé de la racine privée : @@{{root_keytag:[0-9]+}}@@
 """).format(resolver_ip=ip('resolver'), anchor_home=ANCHOR_HOME)
+            + hint(tr("""
+**Indice 1.** Le key tag, et l'endroit où `dig +multi` l'écrit, sont au premier point de la section @@ref:records@@ :
+c'est le nombre qui suit `key id =` dans le commentaire, à la fin de la `DNSKEY`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sans `+multi`, `dig` n'écrit aucun commentaire : seulement les drapeaux, le protocole, l'algorithme et
+  la clé en base64. Aucun de ces nombres n'est le key tag.
+- Le nom demandé est la racine : un point seul, avant `DNSKEY`.
+- Le résolveur répond à cette question qu'il valide ou non. C'est la comparaison avec l'ancre de
+  `{anchor_home}`, reçue hors bande, qui permet de croire la clé : regardez les derniers caractères.
+""").format(anchor_home=ANCHOR_HOME), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+dig +multi @{resolver_ip} . DNSKEY | grep 'key id'
+dnssec-dsfromkey -2 -f {anchor_home} .
+```
+
+La première commande montre la ligne du commentaire. La seconde calcule le `DS` de l'ancre : le premier
+nombre après `DS` doit être le même key tag.
+""").format(resolver_ip=ip('resolver'), anchor_home=ANCHOR_HOME), level=3)
             + instructor(tr("""
 **Réponse.** {tag} (`; KSK; alg = ECDSAP256SHA256 ; key id = {tag}`).
 """).format(tag=root_tag)),
@@ -1437,6 +1493,28 @@ signée, depuis `{zone_file}`, déclarée dans `{named_local}`.
    `dig +dnssec @{ns1_ip} nexistepas.{domain}` (les `NSEC3`) et `dig @{ns1_ip} {domain} NSEC3PARAM`.
 """).format(ns1_ip=ip('ns1'), domain=DOMAIN, zone_file=EXAMPLE_FILE, named_local=NAMED_LOCAL, key_dir=KEY_DIR,
             zone_dir=ZONE_DIR)
+            + hint(tr("""
+**Indice 1.** Une politique à soi, la ligne qui la donne à la zone et `rndc dnssec -status` sont dans la section
+@@ref:signing@@ ; ce que veut dire `nsec3param`, et comment le vérifier, dans la section @@ref:nsec@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le bloc `dnssec-policy "…" {{ … }};` se place au premier niveau de `named.conf.local`, avant le bloc
+  `zone` ; dans la zone, une simple ligne le désigne par le même nom.
+- Ne modifiez pas `{zone_file}` : BIND écrit la version signée à côté, dans `{zone_file}.signed`.
+- Un `NXDOMAIN` avec des `NSEC` au lieu de `NSEC3`, ou une réponse vide à `{domain} NSEC3PARAM` : la zone
+  suit une politique sans `nsec3param` (la politique `default`, par exemple).
+- Pas de `RRSIG` dans `dig +dnssec` : il manque `dnssec-policy` dans la zone, ou `rndc reconfig`.
+""").format(domain=DOMAIN, zone_file=EXAMPLE_FILE), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns1`, `{named_local}` en entier :
+
+```
+{conf}```
+
+puis `named-checkconf`, `rndc reconfig`, et quelques secondes plus tard `rndc dnssec -status {domain}`.
+""").format(named_local=NAMED_LOCAL, conf=ns.example_policy_conf(), domain=DOMAIN), level=3)
             + instructor(tr("""
 **Solution.** `{named_local}` :
 
@@ -1462,6 +1540,38 @@ Section @@ref:ds@@. Le registre (`tld`, `{tld_ip}`) délègue déjà `{domain}` 
 4. Depuis `m2`, dont le résolveur valide : `dig www.{domain}` et `dig nexistepas.{domain}` (drapeau
    `ad`), `delv -a /shared/root-anchor.bind www.{domain}`.
 """).format(tld_ip=ip('tld'), domain=DOMAIN, key_dir=KEY_DIR, key_registry=KEY_REGISTRY, tld=TLD)
+            + hint(tr("""
+**Indice 1.** Le calcul du `DS`, l'envoi au registre et `rndc dnssec -checkds` sont, dans cet ordre, dans la section
+@@ref:ds@@ ; le secret de la clé TSIG est dans le tableau des valeurs de votre instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le `DS` se publie dans la zone du parent, `{tld}.`, au nom `{domain}.`. Un `DS`, ce sont quatre
+  valeurs : key tag, `13`, `2`, empreinte. Recopiez-les toutes.
+- Plusieurs fichiers `K{domain}.+013+*.key` dans `{key_dir}` : gardez la clé que sert `ns1`
+  (`dig +multi @… {domain} DNSKEY`).
+- `SERVFAIL` depuis `m2` après la publication : le `DS` publié ne correspond pas à la clé. Comparez
+  `dig +norecurse @{tld_ip} {domain} DS` et `dnssec-dsfromkey`, et retirez le faux par `update delete`.
+- `m2` montre encore une réponse sans `ad` ? Pendant une minute ou deux, son résolveur se souvient d'une
+  zone sans `DS`, et il garde une heure les réponses déjà reçues : attendez, puis essayez un autre nom de
+  `{domain}`.
+""").format(domain=DOMAIN, key_dir=KEY_DIR, tld=TLD, tld_ip=ip('tld')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns1`, quand la zone est signée :
+
+```
+cd {key_dir}
+DS=$(dnssec-dsfromkey -2 K{domain}.+013+*.key | cut -d' ' -f4-)
+echo "$DS"
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' "update add {domain}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key_registry}:{secret}
+rndc dnssec -checkds published {domain}
+```
+
+`echo` doit montrer une seule ligne : le key tag, `13`, `2` et l'empreinte.
+""").format(key_dir=KEY_DIR, domain=DOMAIN, tld_ip=ip('tld'), tld=TLD, key_registry=KEY_REGISTRY,
+                  secret=d.registry_secret), level=3)
             + instructor(tr("""
 **Solution.** Sur `ns1`, le `DS` calculé à partir de la clé que BIND a créée, envoyé au registre, et
 BIND prévenu :
@@ -1519,6 +1629,36 @@ Un seul nom, en dehors du sommet, porte un enregistrement `TXT` : il contient un
 - le mot de code (le texte de ce `TXT`) : @@{{code_word:.+}}@@
 - le nombre de noms de la chaîne des `NSEC`, sommet compris : @@{{names:[0-9]+}}@@
 """).format(partner=PARTNER, tld_ip=ip('tld'))
+            + hint(tr("""
+**Indice 1.** La promenade est montrée pas à pas dans la section @@ref:nsec@@. Dans chaque réponse, le premier mot est
+le **nom suivant**, le reste la liste des types du nom demandé. Le mot de code se lit dans la réponse
+`TXT` du nom dont la liste contient ce type ; le nombre de noms est celui des `NSEC` que vous avez
+demandés, celui de `{partner}` compris.
+""").format(partner=PARTNER))
+            + hint(tr("""
+**Indice 2.**
+
+- La chaîne est finie quand le nom suivant est de nouveau `{partner}.` : ne le comptez pas deux fois.
+- Le sommet porte lui aussi un `TXT`, sans intérêt ici : cherchez l'autre nom.
+- Une réponse vide : le nom est mal recopié, il n'existe pas. Demandez les noms complets, tels que la
+  réponse précédente les écrit.
+- Le mot de code est le texte entre guillemets, en entier.
+""").format(partner=PARTNER), level=2)
+            + hint(tr("""
+**Indice 3.** Une boucle à taper sur `m1`, qui écrit une ligne par nom de la chaîne :
+
+```
+n={partner}.
+while r=$(dig +short @{tld_ip} $n NSEC) && [ -n "$r" ]; do
+    echo "$n -> $r"
+    n=${{r%% *}}
+    [ $n = {partner}. ] && break
+done
+```
+
+Comptez les lignes. Puis, pour le nom qui a `TXT` dans sa liste et n'est pas le sommet :
+`dig +short @{tld_ip} NOM TXT`.
+""").format(partner=PARTNER, tld_ip=ip('tld')), level=3)
             + instructor(tr("""
 **Réponses.** Le mot de code `{code}` (`dig +short @{tld_ip} {hidden} TXT`), et {count} noms :
 
@@ -1557,6 +1697,41 @@ les `SSHFP` et `TLSA` (`nsupdate`, serveur `{tld_ip}`, zone `{srv}.`).
 3. Depuis `m2` : `dig +dnssec {www} SSHFP` et `dig +dnssec {tlsa} TLSA` (drapeau `ad`), puis le
    contrôle DANE avec `openssl s_client -dane_tlsa_domain … -dane_tlsa_rrdata …`.
 """).format(srv=SRV, www=WWW_SRV, web_ip=ip('web'), key_dane=KEY_DANE, tld_ip=ip('tld'), tlsa=TLSA_OWNER)
+            + hint(tr("""
+**Indice 1.** Les champs d'un `TLSA`, les commandes qui calculent le hachage, celles qui écrivent les `SSHFP` et le
+contrôle par `openssl s_client` sont dans la section @@ref:dane@@ ; un dialogue `nsupdate`, dans la
+section @@ref:ds@@ ; le secret de la clé TSIG, dans le tableau des valeurs de votre instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ici la zone à modifier est `{srv}.` elle-même, pas celle du registre. `update failed: REFUSED` : autre
+  zone, ou autre type que `SSHFP` et `TLSA`.
+- `3 1 1` : le hachage de la **clé publique** au format DER, pas celui du certificat entier. Avec un
+  mauvais hachage, `openssl s_client` répond `no matching DANE TLSA records`.
+- Le `TLSA` se publie au nom `{tlsa}.`, pas à `{www}.` ; les `SSHFP` à `{www}.`, sans port.
+- `ssh-keygen -r` écrit deux lignes par clé : `4 1` (SHA-1) et `4 2` (SHA-256). Il faut au moins la
+  seconde. Un enregistrement faux à côté des bons se retire par `update delete`.
+""").format(srv=SRV, www=WWW_SRV, tlsa=TLSA_OWNER), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `web`, les lignes `SSHFP` et le hachage de la clé publique du certificat :
+
+```
+ssh-keygen -r {www}. -f /etc/ssh/ssh_host_ed25519_key.pub | sed 's/ IN / 300 /; s/^/update add /' > /tmp/fp
+openssl s_client -connect {web_ip}:443 -servername {www} < /dev/null 2>/dev/null | openssl x509 > /tmp/www.pem
+H=$(openssl x509 -in /tmp/www.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256 -r)
+echo "update add {tlsa}. 300 TLSA 3 1 1 ${{H%% *}}" >> /tmp/fp
+cat /tmp/fp
+```
+
+`cat` doit montrer trois lignes `update add`. Si elles sont bonnes, envoyez-les :
+
+```
+(printf '%s\\n' 'server {tld_ip}' 'zone {srv}.'; cat /tmp/fp; echo send) \\
+  | nsupdate -y hmac-sha256:{key_dane}:{secret}
+```
+""").format(www=WWW_SRV, web_ip=ip('web'), tlsa=TLSA_OWNER, tld_ip=ip('tld'), srv=SRV,
+                  key_dane=KEY_DANE, secret=d.dane_secret), level=3)
             + instructor(tr("""
 **Solution.** Sur `web` (les `SSHFP` de la clé Ed25519, et le `TLSA` de la clé publique du
 certificat) :
@@ -1600,6 +1775,33 @@ sans poser de question.
 3. `ssh -v {www}` : `found … secure fingerprints in DNS`, `matching host key fingerprint found in DNS`,
    puis la demande d'authentification (vous n'avez pas de compte sur `web` : `Ctrl-C`).
 """).format(www=WWW_SRV, isp_ip=ip('isp'), ssh_conf=SSH_DNS_CONF)
+            + hint(tr("""
+**Indice 1.** Les deux conditions pour qu'une empreinte soit « sûre » sont à la fin de la section @@ref:dane@@ ; ce
+que fait la glibc du drapeau `ad`, à la fin de la section @@ref:chain@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `found … insecure fingerprints in DNS` : l'une des deux conditions manque. `dig {www} SSHFP` sans `ad` :
+  c'est le résolveur ; avec `ad` : c'est `options trust-ad`.
+- Aucune ligne `fingerprints in DNS` : `VerifyHostKeyDNS` n'est pas lu (le fichier doit finir par
+  `.conf`), ou les `SSHFP` ne sont pas encore publiés.
+- `/etc/resolv.conf` : une seule ligne `nameserver`. Avec deux, l'ancien résolveur peut encore répondre.
+""").format(www=WWW_SRV), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, `/etc/resolv.conf` en entier :
+
+```
+nameserver {isp_ip}
+options trust-ad
+```
+
+et dans `{ssh_conf}` :
+
+```
+VerifyHostKeyDNS yes
+```
+""").format(isp_ip=ip('isp'), ssh_conf=SSH_DNS_CONF), level=3)
             + instructor(tr("""
 **Solution.** Avant : `found 2 insecure fingerprints in DNS` (le résolveur du site ne valide pas, ou
 la glibc a effacé `ad`) puis la question habituelle. Sur `m1`, `/etc/resolv.conf` :
@@ -1668,6 +1870,51 @@ Pistes : depuis `m2`, `dig @{oldres_ip} …` avec et sans `+cd`, et
 """).format(legacy_ip=ip('legacy'), oldsite=OLDSITE, signed=OLDSITE_SIGNED, source=OLDSITE_FILE,
             keys=LEGACY_KEY_DIR, www=d.oldsite_www, mail=d.oldsite_mail, oldres_ip=ip('oldres'), partner=PARTNER,
             bogus=BOGUS, key=KEY_OLDSITE, tld_ip=ip('tld'))
+            + hint(tr("""
+**Indice 1.** La méthode, du symptôme au maillon fautif, et les pannes classiques sont dans la section
+@@ref:diagnosis@@, la commande qui re-signe une zone dans la section @@ref:manual@@, les options
+oubliées qui masquent la validation dans la section @@ref:validation@@.
+"""))
+            + hint(tr("""
+**Indice 2.** Séparez les deux pannes : la zone se teste depuis `m2` par `isp`, sans passer par `oldres`.
+
+- **La zone**, trois contrôles : `dig @{legacy_ip} {oldsite} DNSKEY` ne renvoie rien, les clés manquent
+  dans le fichier signé ; `dig +dnssec @{legacy_ip} {oldsite} SOA` donne une expiration (la première des
+  deux dates du `RRSIG`) déjà passée, il faut re-signer ; sinon, comparez le key tag du `DS`
+  (`dig +norecurse @{tld_ip} {oldsite} DS`) à celui de la clé.
+- **Le résolveur**, avec deux noms du registre : `dig @{oldres_ip} www.{partner}` en `SERVFAIL`, c'est
+  l'ancre ; `www.{bogus}` servi au lieu de `SERVFAIL`, c'est une option qui affaiblit la validation : sans
+  `ad` sur `www.{partner}`, `domain-insecure` ; avec `ad`, `val-permissive-mode`.
+- Après une correction, le résolveur garde l'échec en cache : attendez une minute, ou redémarrez unbound
+  sur `oldres`.
+""").format(oldsite=OLDSITE, legacy_ip=ip('legacy'), tld_ip=ip('tld'), oldres_ip=ip('oldres'),
+                  partner=PARTNER, bogus=BOGUS), level=2)
+            + hint(tr("""
+**Indice 3.** Ces commandes remettent tout en ordre, quelles que soient les pannes. Sur `legacy`, re-signer, puis
+publier le `DS` de la clé qui a signé :
+
+```
+cd {zone_dir}
+dnssec-signzone -S -z -K {keys} -o {oldsite} -f {signed_name} {source_name}
+chown bind:bind {signed_name}
+rndc reload {oldsite}
+DS=$(dnssec-dsfromkey -2 {keys}/K{oldsite}.+013+*.key | cut -d' ' -f4-)
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {oldsite}. DS' "update add {oldsite}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key}:{secret}
+```
+
+Sur `oldres`, l'ancre de la racine, et les options oubliées retirées :
+
+```
+cp /shared/root-anchor.key {anchor}
+sed -i '/domain-insecure/d; /val-permissive-mode/d' {dropin}
+unbound-checkconf
+systemctl restart unbound
+```
+""").format(zone_dir=ZONE_DIR, keys=LEGACY_KEY_DIR, oldsite=OLDSITE,
+                  signed_name=OLDSITE_SIGNED.rsplit('/', 1)[1], source_name=OLDSITE_FILE.rsplit('/',
+                  1)[1], tld_ip=ip('tld'), tld=TLD, key=KEY_OLDSITE, secret=d.oldsite_secret,
+                  anchor=ANCHOR_FILE, dropin=OLDRES_DROPIN), level=3)
             + instructor(
                 tr("""
 **Solution.** Les pannes de ce projet :
@@ -1756,6 +2003,42 @@ clé actuelle. La clé `{key_roll}` permet de modifier ce `DS`.
 4. Depuis `m2`, `dig www.{roll}` garde son `ad` tout du long.
 """).format(ns6_ip=ip('ns6'), roll=ROLL, policy=POLICY_FAST, named_local=NAMED_LOCAL, key_roll=KEY_ROLL,
             key_dir=KEY_DIR)
+            + hint(tr("""
+**Indice 1.** Les étapes du changement d'une CSK, avec les états que montre `rndc dnssec -status`, sont dans la section
+@@ref:rollover@@, au point « CSK avec `dnssec-policy` » ; le calcul d'un `DS` et son envoi, dans la
+section @@ref:ds@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ne remplacez pas le `DS` tout de suite : tant que la `dnskey` de la nouvelle clé est `rumoured`, des
+  caches peuvent ne connaître que l'ancienne. Relancez `rndc dnssec -status {roll}` toutes les dix
+  secondes.
+- La nouvelle clé est celle dont l'état `goal` est `omnipresent` ; l'ancienne a `goal: hidden`.
+- Dans le nom du fichier, le key tag a toujours cinq chiffres (`K{roll}.+013+00712.key` pour la clé 712) ;
+  `-key` prend le nombre tel que `-status` le montre.
+- Retirez l'ancien `DS` et ajoutez le nouveau dans le **même** envoi : la zone garde toujours un `DS`.
+""").format(roll=ROLL), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns6`, la clé de départ est {tag} :
+
+```
+rndc dnssec -rollover -key {tag} {roll}
+```
+
+Attendez (environ 80 s) que `rndc dnssec -status {roll}` montre `dnskey: omnipresent` et `ds: rumoured`
+pour la nouvelle clé. Puis, en remplaçant `NOUVELLE` par son key tag :
+
+```
+NEW=NOUVELLE
+DS=$(dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+$(printf %05d $NEW).key | cut -d' ' -f4-)
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {roll}. DS' "update add {roll}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key_roll}:{secret}
+rndc dnssec -checkds -key $NEW published {roll}
+rndc dnssec -checkds -key {tag} withdrawn {roll}
+```
+""").format(tag=roll_tag, roll=ROLL, key_dir=KEY_DIR, tld_ip=ip('tld'), tld=TLD, key_roll=KEY_ROLL,
+                  secret=d.roll_secret), level=3)
             + instructor(tr("""
 **Solution.** La clé de départ est {tag}. Sur `ns6` :
 
@@ -2663,6 +2946,64 @@ Sections @@ref:chain@@ and @@ref:validation@@. On **`resolver`** (`{resolver_ip}
    `www.{plain}`.
 """,
     """
+**Indice 1.** Les trois résultats d'une validation et les drapeaux `ad` et `cd` sont dans la section @@ref:chain@@,
+les deux options d'unbound, les droits du fichier de l'ancre et `delv` dans la section
+@@ref:validation@@.
+""": """
+**Hint 1.** The three results of a validation and the flags `ad` and `cd` are in section @@ref:chain@@, the two
+options of unbound, the permissions of the anchor file and `delv` in section @@ref:validation@@.
+""",
+    """
+**Indice 2.**
+
+- Copiez l'ancre, ne la désignez pas dans `/root` : `unbound` ne peut pas y entrer et ne démarre plus
+  (`could not apply configuration settings` dans son journal), même si `unbound-checkconf` ne trouve rien.
+  `ls -l {anchor_file}` doit montrer un fichier lisible par tous.
+- Un seul changement distingue avant et après : `ad` sur `www.{partner}`. S'il manque, unbound n'a pas lu
+  d'ancre : `unbound-checkconf -o trust-anchor-file`, puis `systemctl restart unbound`.
+- `SERVFAIL` pour `www.{bogus}` est le résultat attendu, pas une panne à corriger ; la ligne du journal
+  n'apparaît qu'après cette requête, et avec `val-log-level: 2`.
+""": """
+**Hint 2.**
+
+- Copy the anchor, do not point to it in `/root`: `unbound` cannot enter that directory and does not start
+  any more (`could not apply configuration settings` in its log), even if `unbound-checkconf` finds nothing.
+  `ls -l {anchor_file}` must show a file that everyone can read.
+- One change tells before from after: `ad` on `www.{partner}`. If it is missing, unbound has read no
+  anchor: `unbound-checkconf -o trust-anchor-file`, then `systemctl restart unbound`.
+- `SERVFAIL` for `www.{bogus}` is the expected result, not a failure to repair; the line of the log
+  appears only after this query, and with `val-log-level: 2`.
+""",
+    """
+**Indice 3.** Sur `resolver`, l'ancre :
+
+```
+install -m 644 {anchor_home} {anchor_file}
+```
+
+puis `{unbound_conf}` en entier (les deux dernières lignes sont nouvelles) :
+
+```
+{conf}```
+
+puis `unbound-checkconf` et `systemctl restart unbound`. Depuis `m1`, `dig @{resolver_ip} www.{bogus}`
+provoque la ligne du journal.
+""": """
+**Hint 3.** On `resolver`, the anchor:
+
+```
+install -m 644 {anchor_home} {anchor_file}
+```
+
+then the whole of `{unbound_conf}` (the last two lines are new):
+
+```
+{conf}```
+
+then `unbound-checkconf` and `systemctl restart unbound`. From `m1`, `dig @{resolver_ip} www.{bogus}`
+causes the line of the log.
+""",
+    """
 **Solution.** Sur `resolver` :
 
 ```
@@ -2718,6 +3059,51 @@ gives its role, its algorithm and its key tag. Compare the key with the one of t
 - the key tag (*key id*) of the key of the private root: @@{{root_keytag:[0-9]+}}@@
 """,
     """
+**Indice 1.** Le key tag, et l'endroit où `dig +multi` l'écrit, sont au premier point de la section @@ref:records@@ :
+c'est le nombre qui suit `key id =` dans le commentaire, à la fin de la `DNSKEY`.
+""": """
+**Hint 1.** The key tag, and the place where `dig +multi` writes it, are in the first item of section
+@@ref:records@@: it is the number after `key id =` in the comment, at the end of the `DNSKEY`.
+""",
+    """
+**Indice 2.**
+
+- Sans `+multi`, `dig` n'écrit aucun commentaire : seulement les drapeaux, le protocole, l'algorithme et
+  la clé en base64. Aucun de ces nombres n'est le key tag.
+- Le nom demandé est la racine : un point seul, avant `DNSKEY`.
+- Le résolveur répond à cette question qu'il valide ou non. C'est la comparaison avec l'ancre de
+  `{anchor_home}`, reçue hors bande, qui permet de croire la clé : regardez les derniers caractères.
+""": """
+**Hint 2.**
+
+- Without `+multi`, `dig` writes no comment: only the flags, the protocol, the algorithm and the key in
+  base64. None of these numbers is the key tag.
+- The name queried is the root: a single dot, before `DNSKEY`.
+- The resolver answers this question whether it validates or not. It is the comparison with the anchor
+  of `{anchor_home}`, received out of band, that lets you believe the key: look at the last characters.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+dig +multi @{resolver_ip} . DNSKEY | grep 'key id'
+dnssec-dsfromkey -2 -f {anchor_home} .
+```
+
+La première commande montre la ligne du commentaire. La seconde calcule le `DS` de l'ancre : le premier
+nombre après `DS` doit être le même key tag.
+""": """
+**Hint 3.** On `m1`:
+
+```
+dig +multi @{resolver_ip} . DNSKEY | grep 'key id'
+dnssec-dsfromkey -2 -f {anchor_home} .
+```
+
+The first command shows the line of the comment. The second one computes the `DS` of the anchor: the
+first number after `DS` must be the same key tag.
+""",
+    """
 **Réponse.** {tag} (`; KSK; alg = ECDSAP256SHA256 ; key id = {tag}`).
 """: """
 **Answer.** {tag} (`; KSK; alg = ECDSAP256SHA256 ; key id = {tag}`).
@@ -2750,6 +3136,47 @@ unsigned, from `{zone_file}`, declared in `{named_local}`.
 2. `named-checkconf`, `rndc reconfig`, then `rndc dnssec -status {domain}` and `ls -l {key_dir} {zone_dir}`.
 3. From `m1`: `dig +dnssec @{ns1_ip} {domain} DNSKEY`, `dig +dnssec @{ns1_ip} www.{domain}`,
    `dig +dnssec @{ns1_ip} nexistepas.{domain}` (the `NSEC3` records) and `dig @{ns1_ip} {domain} NSEC3PARAM`.
+""",
+    """
+**Indice 1.** Une politique à soi, la ligne qui la donne à la zone et `rndc dnssec -status` sont dans la section
+@@ref:signing@@ ; ce que veut dire `nsec3param`, et comment le vérifier, dans la section @@ref:nsec@@.
+""": """
+**Hint 1.** A policy of one's own, the line that gives it to the zone and `rndc dnssec -status` are in section
+@@ref:signing@@; the meaning of `nsec3param`, and how to check it, in section @@ref:nsec@@.
+""",
+    """
+**Indice 2.**
+
+- Le bloc `dnssec-policy "…" {{ … }};` se place au premier niveau de `named.conf.local`, avant le bloc
+  `zone` ; dans la zone, une simple ligne le désigne par le même nom.
+- Ne modifiez pas `{zone_file}` : BIND écrit la version signée à côté, dans `{zone_file}.signed`.
+- Un `NXDOMAIN` avec des `NSEC` au lieu de `NSEC3`, ou une réponse vide à `{domain} NSEC3PARAM` : la zone
+  suit une politique sans `nsec3param` (la politique `default`, par exemple).
+- Pas de `RRSIG` dans `dig +dnssec` : il manque `dnssec-policy` dans la zone, ou `rndc reconfig`.
+""": """
+**Hint 2.**
+
+- The block `dnssec-policy "…" {{ … }};` goes at the top level of `named.conf.local`, before the `zone`
+  block; in the zone, a single line refers to it by the same name.
+- Do not change `{zone_file}`: BIND writes the signed version beside it, in `{zone_file}.signed`.
+- An `NXDOMAIN` with `NSEC` instead of `NSEC3` records, or an empty answer to `{domain} NSEC3PARAM`: the
+  zone follows a policy without `nsec3param` (the `default` policy, for example).
+- No `RRSIG` in `dig +dnssec`: `dnssec-policy` is missing in the zone, or `rndc reconfig`.
+""",
+    """
+**Indice 3.** Sur `ns1`, `{named_local}` en entier :
+
+```
+{conf}```
+
+puis `named-checkconf`, `rndc reconfig`, et quelques secondes plus tard `rndc dnssec -status {domain}`.
+""": """
+**Hint 3.** On `ns1`, the whole of `{named_local}`:
+
+```
+{conf}```
+
+then `named-checkconf`, `rndc reconfig`, and a few seconds later `rndc dnssec -status {domain}`.
 """,
     """
 **Solution.** `{named_local}` :
@@ -2789,6 +3216,65 @@ Section @@ref:ds@@. The registry (`tld`, `{tld_ip}`) already delegates `{domain}
 3. Tell BIND: `rndc dnssec -checkds published {domain}`, then `rndc dnssec -status {domain}`.
 4. From `m2`, whose resolver validates: `dig www.{domain}` and `dig nexistepas.{domain}` (the `ad`
    flag), `delv -a /shared/root-anchor.bind www.{domain}`.
+""",
+    """
+**Indice 1.** Le calcul du `DS`, l'envoi au registre et `rndc dnssec -checkds` sont, dans cet ordre, dans la section
+@@ref:ds@@ ; le secret de la clé TSIG est dans le tableau des valeurs de votre instance.
+""": """
+**Hint 1.** The computation of the `DS`, sending it to the registry and `rndc dnssec -checkds` are, in this order,
+in section @@ref:ds@@; the secret of the TSIG key is in the table of the values of your instance.
+""",
+    """
+**Indice 2.**
+
+- Le `DS` se publie dans la zone du parent, `{tld}.`, au nom `{domain}.`. Un `DS`, ce sont quatre
+  valeurs : key tag, `13`, `2`, empreinte. Recopiez-les toutes.
+- Plusieurs fichiers `K{domain}.+013+*.key` dans `{key_dir}` : gardez la clé que sert `ns1`
+  (`dig +multi @… {domain} DNSKEY`).
+- `SERVFAIL` depuis `m2` après la publication : le `DS` publié ne correspond pas à la clé. Comparez
+  `dig +norecurse @{tld_ip} {domain} DS` et `dnssec-dsfromkey`, et retirez le faux par `update delete`.
+- `m2` montre encore une réponse sans `ad` ? Pendant une minute ou deux, son résolveur se souvient d'une
+  zone sans `DS`, et il garde une heure les réponses déjà reçues : attendez, puis essayez un autre nom de
+  `{domain}`.
+""": """
+**Hint 2.**
+
+- The `DS` is published in the zone of the parent, `{tld}.`, at the name `{domain}.`. A `DS` is four
+  values: key tag, `13`, `2`, digest. Copy them all.
+- Several files `K{domain}.+013+*.key` in `{key_dir}`: keep the key that `ns1` serves
+  (`dig +multi @… {domain} DNSKEY`).
+- `SERVFAIL` from `m2` after the publication: the published `DS` does not match the key. Compare
+  `dig +norecurse @{tld_ip} {domain} DS` and `dnssec-dsfromkey`, and remove the wrong one with
+  `update delete`.
+- `m2` still shows an answer without `ad`? For a minute or two, its resolver remembers a zone without a
+  `DS`, and it keeps for an hour the answers already received: wait, then try another name of `{domain}`.
+""",
+    """
+**Indice 3.** Sur `ns1`, quand la zone est signée :
+
+```
+cd {key_dir}
+DS=$(dnssec-dsfromkey -2 K{domain}.+013+*.key | cut -d' ' -f4-)
+echo "$DS"
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' "update add {domain}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key_registry}:{secret}
+rndc dnssec -checkds published {domain}
+```
+
+`echo` doit montrer une seule ligne : le key tag, `13`, `2` et l'empreinte.
+""": """
+**Hint 3.** On `ns1`, once the zone is signed:
+
+```
+cd {key_dir}
+DS=$(dnssec-dsfromkey -2 K{domain}.+013+*.key | cut -d' ' -f4-)
+echo "$DS"
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' "update add {domain}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key_registry}:{secret}
+rndc dnssec -checkds published {domain}
+```
+
+`echo` must show a single line: the key tag, `13`, `2` and the digest.
 """,
     """
 **Solution.** Sur `ns1`, le `DS` calculé à partir de la clé que BIND a créée, envoyé au registre, et
@@ -2857,6 +3343,63 @@ A single name, apart from the apex, holds a `TXT` record: it contains a code wor
 - the number of names of the chain of the `NSEC` records, apex included: @@{{names:[0-9]+}}@@
 """,
     """
+**Indice 1.** La promenade est montrée pas à pas dans la section @@ref:nsec@@. Dans chaque réponse, le premier mot est
+le **nom suivant**, le reste la liste des types du nom demandé. Le mot de code se lit dans la réponse
+`TXT` du nom dont la liste contient ce type ; le nombre de noms est celui des `NSEC` que vous avez
+demandés, celui de `{partner}` compris.
+""": """
+**Hint 1.** The walk is shown step by step in section @@ref:nsec@@. In each answer, the first word is the **next
+name**, the rest the list of the types of the name queried. The code word is read in the `TXT` answer of
+the name whose list holds that type; the number of names is the number of `NSEC` records you asked for,
+the one of `{partner}` included.
+""",
+    """
+**Indice 2.**
+
+- La chaîne est finie quand le nom suivant est de nouveau `{partner}.` : ne le comptez pas deux fois.
+- Le sommet porte lui aussi un `TXT`, sans intérêt ici : cherchez l'autre nom.
+- Une réponse vide : le nom est mal recopié, il n'existe pas. Demandez les noms complets, tels que la
+  réponse précédente les écrit.
+- Le mot de code est le texte entre guillemets, en entier.
+""": """
+**Hint 2.**
+
+- The chain ends when the next name is `{partner}.` again: do not count it twice.
+- The apex has a `TXT` as well, of no interest here: look for the other name.
+- An empty answer: the name is badly copied, it does not exist. Ask for the full names, as the previous
+  answer writes them.
+- The code word is the text between the quotes, the whole of it.
+""",
+    """
+**Indice 3.** Une boucle à taper sur `m1`, qui écrit une ligne par nom de la chaîne :
+
+```
+n={partner}.
+while r=$(dig +short @{tld_ip} $n NSEC) && [ -n "$r" ]; do
+    echo "$n -> $r"
+    n=${{r%% *}}
+    [ $n = {partner}. ] && break
+done
+```
+
+Comptez les lignes. Puis, pour le nom qui a `TXT` dans sa liste et n'est pas le sommet :
+`dig +short @{tld_ip} NOM TXT`.
+""": """
+**Hint 3.** A loop to type on `m1`, which writes one line per name of the chain:
+
+```
+n={partner}.
+while r=$(dig +short @{tld_ip} $n NSEC) && [ -n "$r" ]; do
+    echo "$n -> $r"
+    n=${{r%% *}}
+    [ $n = {partner}. ] && break
+done
+```
+
+Count the lines. Then, for the name that has `TXT` in its list and is not the apex:
+`dig +short @{tld_ip} NAME TXT`.
+""",
+    """
 **Réponses.** Le mot de code `{code}` (`dig +short @{tld_ip} {hidden} TXT`), et {count} noms :
 
 ```
@@ -2895,6 +3438,72 @@ its `SSHFP` and `TLSA` records there (`nsupdate`, server `{tld_ip}`, zone `{srv}
    hash of its public key, publish the record.
 3. From `m2`: `dig +dnssec {www} SSHFP` and `dig +dnssec {tlsa} TLSA` (the `ad` flag), then the DANE
    check with `openssl s_client -dane_tlsa_domain … -dane_tlsa_rrdata …`.
+""",
+    """
+**Indice 1.** Les champs d'un `TLSA`, les commandes qui calculent le hachage, celles qui écrivent les `SSHFP` et le
+contrôle par `openssl s_client` sont dans la section @@ref:dane@@ ; un dialogue `nsupdate`, dans la
+section @@ref:ds@@ ; le secret de la clé TSIG, dans le tableau des valeurs de votre instance.
+""": """
+**Hint 1.** The fields of a `TLSA`, the commands that compute the hash, those that write the `SSHFP` records and the
+check with `openssl s_client` are in section @@ref:dane@@; an `nsupdate` dialogue, in section
+@@ref:ds@@; the secret of the TSIG key, in the table of the values of your instance.
+""",
+    """
+**Indice 2.**
+
+- Ici la zone à modifier est `{srv}.` elle-même, pas celle du registre. `update failed: REFUSED` : autre
+  zone, ou autre type que `SSHFP` et `TLSA`.
+- `3 1 1` : le hachage de la **clé publique** au format DER, pas celui du certificat entier. Avec un
+  mauvais hachage, `openssl s_client` répond `no matching DANE TLSA records`.
+- Le `TLSA` se publie au nom `{tlsa}.`, pas à `{www}.` ; les `SSHFP` à `{www}.`, sans port.
+- `ssh-keygen -r` écrit deux lignes par clé : `4 1` (SHA-1) et `4 2` (SHA-256). Il faut au moins la
+  seconde. Un enregistrement faux à côté des bons se retire par `update delete`.
+""": """
+**Hint 2.**
+
+- Here the zone to change is `{srv}.` itself, not the one of the registry. `update failed: REFUSED`:
+  another zone, or a type other than `SSHFP` and `TLSA`.
+- `3 1 1`: the hash of the **public key** in DER format, not the one of the whole certificate. With a
+  wrong hash, `openssl s_client` answers `no matching DANE TLSA records`.
+- The `TLSA` is published at the name `{tlsa}.`, not at `{www}.`; the `SSHFP` records at `{www}.`,
+  without a port.
+- `ssh-keygen -r` writes two lines per key: `4 1` (SHA-1) and `4 2` (SHA-256). At least the second one is
+  needed. A wrong record beside the good ones is removed with `update delete`.
+""",
+    """
+**Indice 3.** Sur `web`, les lignes `SSHFP` et le hachage de la clé publique du certificat :
+
+```
+ssh-keygen -r {www}. -f /etc/ssh/ssh_host_ed25519_key.pub | sed 's/ IN / 300 /; s/^/update add /' > /tmp/fp
+openssl s_client -connect {web_ip}:443 -servername {www} < /dev/null 2>/dev/null | openssl x509 > /tmp/www.pem
+H=$(openssl x509 -in /tmp/www.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256 -r)
+echo "update add {tlsa}. 300 TLSA 3 1 1 ${{H%% *}}" >> /tmp/fp
+cat /tmp/fp
+```
+
+`cat` doit montrer trois lignes `update add`. Si elles sont bonnes, envoyez-les :
+
+```
+(printf '%s\\n' 'server {tld_ip}' 'zone {srv}.'; cat /tmp/fp; echo send) \\
+  | nsupdate -y hmac-sha256:{key_dane}:{secret}
+```
+""": """
+**Hint 3.** On `web`, the `SSHFP` lines and the hash of the public key of the certificate:
+
+```
+ssh-keygen -r {www}. -f /etc/ssh/ssh_host_ed25519_key.pub | sed 's/ IN / 300 /; s/^/update add /' > /tmp/fp
+openssl s_client -connect {web_ip}:443 -servername {www} < /dev/null 2>/dev/null | openssl x509 > /tmp/www.pem
+H=$(openssl x509 -in /tmp/www.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256 -r)
+echo "update add {tlsa}. 300 TLSA 3 1 1 ${{H%% *}}" >> /tmp/fp
+cat /tmp/fp
+```
+
+`cat` must show three `update add` lines. If they are right, send them:
+
+```
+(printf '%s\\n' 'server {tld_ip}' 'zone {srv}.'; cat /tmp/fp; echo send) \\
+  | nsupdate -y hmac-sha256:{key_dane}:{secret}
+```
 """,
     """
 **Solution.** Sur `web` (les `SSHFP` de la clé Ed25519, et le `TLSA` de la clé publique du
@@ -2968,6 +3577,57 @@ without asking a question.
    `/etc/resolv.conf`, and write `VerifyHostKeyDNS yes` in `{ssh_conf}`.
 3. `ssh -v {www}`: `found … secure fingerprints in DNS`, `matching host key fingerprint found in DNS`,
    then the authentication prompt (you have no account on `web`: `Ctrl-C`).
+""",
+    """
+**Indice 1.** Les deux conditions pour qu'une empreinte soit « sûre » sont à la fin de la section @@ref:dane@@ ; ce
+que fait la glibc du drapeau `ad`, à la fin de la section @@ref:chain@@.
+""": """
+**Hint 1.** The two conditions for a fingerprint to be "secure" are at the end of section @@ref:dane@@; what the
+glibc does with the `ad` flag, at the end of section @@ref:chain@@.
+""",
+    """
+**Indice 2.**
+
+- `found … insecure fingerprints in DNS` : l'une des deux conditions manque. `dig {www} SSHFP` sans `ad` :
+  c'est le résolveur ; avec `ad` : c'est `options trust-ad`.
+- Aucune ligne `fingerprints in DNS` : `VerifyHostKeyDNS` n'est pas lu (le fichier doit finir par
+  `.conf`), ou les `SSHFP` ne sont pas encore publiés.
+- `/etc/resolv.conf` : une seule ligne `nameserver`. Avec deux, l'ancien résolveur peut encore répondre.
+""": """
+**Hint 2.**
+
+- `found … insecure fingerprints in DNS`: one of the two conditions is missing. `dig {www} SSHFP` without
+  `ad`: it is the resolver; with `ad`: it is `options trust-ad`.
+- No `fingerprints in DNS` line: `VerifyHostKeyDNS` is not read (the file must end with `.conf`), or the
+  `SSHFP` records are not published yet.
+- `/etc/resolv.conf`: a single `nameserver` line. With two, the old resolver may still answer.
+""",
+    """
+**Indice 3.** Sur `m1`, `/etc/resolv.conf` en entier :
+
+```
+nameserver {isp_ip}
+options trust-ad
+```
+
+et dans `{ssh_conf}` :
+
+```
+VerifyHostKeyDNS yes
+```
+""": """
+**Hint 3.** On `m1`, the whole of `/etc/resolv.conf`:
+
+```
+nameserver {isp_ip}
+options trust-ad
+```
+
+and in `{ssh_conf}`:
+
+```
+VerifyHostKeyDNS yes
+```
 """,
     """
 **Solution.** Avant : `found 2 insecure fingerprints in DNS` (le résolveur du site ne valide pas, ou
@@ -3059,6 +3719,85 @@ Hints: from `m2`, `dig @{oldres_ip} …` with and without `+cd`, and
 `unbound-checkconf` and the files of `/etc/unbound/unbound.conf.d/`.
 """,
     """
+**Indice 1.** La méthode, du symptôme au maillon fautif, et les pannes classiques sont dans la section
+@@ref:diagnosis@@, la commande qui re-signe une zone dans la section @@ref:manual@@, les options
+oubliées qui masquent la validation dans la section @@ref:validation@@.
+""": """
+**Hint 1.** The method, from the symptom to the faulty link, and the classic failures are in section
+@@ref:diagnosis@@, the command that signs a zone again in section @@ref:manual@@, the forgotten options
+that hide the validation in section @@ref:validation@@.
+""",
+    """
+**Indice 2.** Séparez les deux pannes : la zone se teste depuis `m2` par `isp`, sans passer par `oldres`.
+
+- **La zone**, trois contrôles : `dig @{legacy_ip} {oldsite} DNSKEY` ne renvoie rien, les clés manquent
+  dans le fichier signé ; `dig +dnssec @{legacy_ip} {oldsite} SOA` donne une expiration (la première des
+  deux dates du `RRSIG`) déjà passée, il faut re-signer ; sinon, comparez le key tag du `DS`
+  (`dig +norecurse @{tld_ip} {oldsite} DS`) à celui de la clé.
+- **Le résolveur**, avec deux noms du registre : `dig @{oldres_ip} www.{partner}` en `SERVFAIL`, c'est
+  l'ancre ; `www.{bogus}` servi au lieu de `SERVFAIL`, c'est une option qui affaiblit la validation : sans
+  `ad` sur `www.{partner}`, `domain-insecure` ; avec `ad`, `val-permissive-mode`.
+- Après une correction, le résolveur garde l'échec en cache : attendez une minute, ou redémarrez unbound
+  sur `oldres`.
+""": """
+**Hint 2.** Separate the two failures: the zone is tested from `m2` through `isp`, without `oldres`.
+
+- **The zone**, three checks: `dig @{legacy_ip} {oldsite} DNSKEY` returns nothing, the keys are missing
+  from the signed file; `dig +dnssec @{legacy_ip} {oldsite} SOA` gives an expiration (the first of the two
+  dates of the `RRSIG`) already past, the zone must be signed again; else compare the key tag of the `DS`
+  (`dig +norecurse @{tld_ip} {oldsite} DS`) with the one of the key.
+- **The resolver**, with two names of the registry: `dig @{oldres_ip} www.{partner}` in `SERVFAIL`, it is
+  the anchor; `www.{bogus}` served instead of `SERVFAIL`, it is an option that weakens the validation:
+  without `ad` on `www.{partner}`, `domain-insecure`; with `ad`, `val-permissive-mode`.
+- After a correction, the resolver keeps the failure in its cache: wait for a minute, or restart unbound
+  on `oldres`.
+""",
+    """
+**Indice 3.** Ces commandes remettent tout en ordre, quelles que soient les pannes. Sur `legacy`, re-signer, puis
+publier le `DS` de la clé qui a signé :
+
+```
+cd {zone_dir}
+dnssec-signzone -S -z -K {keys} -o {oldsite} -f {signed_name} {source_name}
+chown bind:bind {signed_name}
+rndc reload {oldsite}
+DS=$(dnssec-dsfromkey -2 {keys}/K{oldsite}.+013+*.key | cut -d' ' -f4-)
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {oldsite}. DS' "update add {oldsite}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key}:{secret}
+```
+
+Sur `oldres`, l'ancre de la racine, et les options oubliées retirées :
+
+```
+cp /shared/root-anchor.key {anchor}
+sed -i '/domain-insecure/d; /val-permissive-mode/d' {dropin}
+unbound-checkconf
+systemctl restart unbound
+```
+""": """
+**Hint 3.** These commands put everything in order, whatever the failures. On `legacy`, sign again, then publish the
+`DS` of the key that signed:
+
+```
+cd {zone_dir}
+dnssec-signzone -S -z -K {keys} -o {oldsite} -f {signed_name} {source_name}
+chown bind:bind {signed_name}
+rndc reload {oldsite}
+DS=$(dnssec-dsfromkey -2 {keys}/K{oldsite}.+013+*.key | cut -d' ' -f4-)
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {oldsite}. DS' "update add {oldsite}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key}:{secret}
+```
+
+On `oldres`, the anchor of the root, and the forgotten options removed:
+
+```
+cp /shared/root-anchor.key {anchor}
+sed -i '/domain-insecure/d; /val-permissive-mode/d' {dropin}
+unbound-checkconf
+systemctl restart unbound
+```
+""",
+    """
 **Solution.** Les pannes de ce projet :
 
 """: """
@@ -3130,6 +3869,72 @@ current key. The key `{key_roll}` lets you change this `DS`.
    `rndc dnssec -checkds -key NEW published {roll}` and
    `rndc dnssec -checkds -key OLD withdrawn {roll}`.
 4. From `m2`, `dig www.{roll}` keeps its `ad` all along.
+""",
+    """
+**Indice 1.** Les étapes du changement d'une CSK, avec les états que montre `rndc dnssec -status`, sont dans la section
+@@ref:rollover@@, au point « CSK avec `dnssec-policy` » ; le calcul d'un `DS` et son envoi, dans la
+section @@ref:ds@@.
+""": """
+**Hint 1.** The steps of the change of a CSK, with the states that `rndc dnssec -status` shows, are in section
+@@ref:rollover@@, in the item about a CSK with `dnssec-policy`; the computation of a `DS` and sending it,
+in section @@ref:ds@@.
+""",
+    """
+**Indice 2.**
+
+- Ne remplacez pas le `DS` tout de suite : tant que la `dnskey` de la nouvelle clé est `rumoured`, des
+  caches peuvent ne connaître que l'ancienne. Relancez `rndc dnssec -status {roll}` toutes les dix
+  secondes.
+- La nouvelle clé est celle dont l'état `goal` est `omnipresent` ; l'ancienne a `goal: hidden`.
+- Dans le nom du fichier, le key tag a toujours cinq chiffres (`K{roll}.+013+00712.key` pour la clé 712) ;
+  `-key` prend le nombre tel que `-status` le montre.
+- Retirez l'ancien `DS` et ajoutez le nouveau dans le **même** envoi : la zone garde toujours un `DS`.
+""": """
+**Hint 2.**
+
+- Do not replace the `DS` at once: as long as the `dnskey` of the new key is `rumoured`, some caches may
+  know only the old one. Run `rndc dnssec -status {roll}` again every ten seconds.
+- The new key is the one whose `goal` state is `omnipresent`; the old one has `goal: hidden`.
+- In the file name, the key tag always has five digits (`K{roll}.+013+00712.key` for the key 712); `-key`
+  takes the number as `-status` shows it.
+- Remove the old `DS` and add the new one in the **same** message: the zone always keeps a `DS`.
+""",
+    """
+**Indice 3.** Sur `ns6`, la clé de départ est {tag} :
+
+```
+rndc dnssec -rollover -key {tag} {roll}
+```
+
+Attendez (environ 80 s) que `rndc dnssec -status {roll}` montre `dnskey: omnipresent` et `ds: rumoured`
+pour la nouvelle clé. Puis, en remplaçant `NOUVELLE` par son key tag :
+
+```
+NEW=NOUVELLE
+DS=$(dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+$(printf %05d $NEW).key | cut -d' ' -f4-)
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {roll}. DS' "update add {roll}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key_roll}:{secret}
+rndc dnssec -checkds -key $NEW published {roll}
+rndc dnssec -checkds -key {tag} withdrawn {roll}
+```
+""": """
+**Hint 3.** On `ns6`, the key at the start is {tag}:
+
+```
+rndc dnssec -rollover -key {tag} {roll}
+```
+
+Wait (about 80 s) until `rndc dnssec -status {roll}` shows `dnskey: omnipresent` and `ds: rumoured` for
+the new key. Then, replacing `NEWTAG` with its key tag:
+
+```
+NEW=NEWTAG
+DS=$(dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+$(printf %05d $NEW).key | cut -d' ' -f4-)
+printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {roll}. DS' "update add {roll}. 300 DS $DS" send \\
+  | nsupdate -y hmac-sha256:{key_roll}:{secret}
+rndc dnssec -checkds -key $NEW published {roll}
+rndc dnssec -checkds -key {tag} withdrawn {roll}
+```
 """,
     """
 **Solution.** La clé de départ est {tag}. Sur `ns6` :

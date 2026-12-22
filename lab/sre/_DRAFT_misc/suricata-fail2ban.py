@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from SRE import params
-from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, instructor, make_tr, no_tr,
+from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, hint, instructor, make_tr, no_tr,
                          sre_state)
 from SRE.params import sre_docker_image
 from firewall import get_nft_json, setup_http_server
@@ -1340,6 +1340,53 @@ et retrouvez l'alerte dans `/var/log/suricata/fast.log` et dans `eve.json` (sect
 L'évaluation lit la configuration (`suricata --dump-config`) et envoie elle-même un ping marqué.
 """).format(dmz=d.nets.dmz, lan=d.nets.lan, given=GIVEN_RULES, local=LOCAL_RULES, sid=SID_SENSOR,
             mark_hex=SENSOR_MARK.encode().hex())
+            + hint(tr("""
+**Indice 1.** Les trois réglages de `{yaml}` (la variable, l'interface, la liste des règles) sont
+montrés au début de la section @@ref:config@@, avec les commandes de vérification ; le rôle de
+`HOME_NET` est à la fin de la section @@ref:placement@@, la lecture des alertes dans la section
+@@ref:eve@@.
+""").format(yaml=SURICATA_YAML))
+            + hint(tr("""
+**Indice 2.**
+
+- Les clés existent déjà : changez-les **sur place**, avec des espaces. Une tabulation donne
+  `found a tab character that violates indentation`, un tiret mal aligné `did not find expected key`,
+  avec le numéro de la ligne.
+- `suricata -T` s'arrête à `No rule files match the pattern /var/lib/suricata/rules/suricata.rules` : ce
+  jeu de règles téléchargé n'existe pas dans la maquette, et le service démarre quand même. Mais `-T` ne
+  lit alors pas les fichiers suivants : vérifiez-les un par un avec `suricata -T -S {local}`.
+- L'alerte du ping apparaît aussi avec la `HOME_NET` d'origine, trop large : relisez la valeur comprise
+  par Suricata avec `suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'`.
+- Un service `active` mais sans alerte écoute sans doute encore `eth0` : l'interface est écrite à la fin
+  de `/var/log/suricata/suricata.log` (`creating 1 thread`). Après une modification du fichier,
+  `systemctl restart suricata`, puis quelques secondes d'attente.
+""").format(local=LOCAL_RULES), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ids`, dans `{yaml}`, ces lignes doivent devenir (le reste du fichier ne change pas ;
+sous `af-packet:`, la première entrée) :
+
+```
+vars:
+  address-groups:
+    HOME_NET: "{home}"
+
+af-packet:
+  - interface: eth1
+
+rule-files:
+  - suricata.rules
+  - {given}
+  - {local}
+```
+
+puis :
+
+```
+touch {local}
+systemctl enable suricata
+systemctl restart suricata
+```
+""").format(yaml=SURICATA_YAML, home=ns.home_net_text(), given=GIVEN_RULES, local=LOCAL_RULES), level=3)
             + instructor(tr("""
 **Solution.** Dans `{yaml}` : `HOME_NET: "{home}"`, sous `af-packet:` la première entrée
 `- interface: eth1`, et dans `rule-files` les deux lignes `- {given}` et `- {local}` ; puis
@@ -1370,6 +1417,38 @@ L'évaluation lit la configuration (`suricata --dump-config`) et envoie elle-mê
 - pourquoi l'interface de capture `eth1` n'a-t-elle pas d'adresse IP ? @@{no_ip:>la sonde n'émet rien sur ce réseau : invisible, elle ne peut pas y être attaquée>>>invisible|Suricata refuse une interface adressée>>>refused|pour économiser des adresses>>>save}@@
 - la sonde `ids` peut-elle empêcher une attaque d'atteindre `bastion` ? @@{blocks:>non : elle ne reçoit qu'une copie du trafic, elle signale seulement>>>no|oui, avec une règle drop>>>drop|oui, si HOME_NET est juste>>>home}@@
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:placement@@ décrit les façons de donner une copie du trafic à une sonde,
+puis l'interface de capture, puis la différence avec une sonde en coupure.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Première question : capturez sur `eth1` de `ids` un ping de `attacker` vers `bastion`, et comparez les
+  adresses MAC des trames à celle de `eth1`. Qui, sur le réseau `dmz`, a apporté ces trames à `ids` ?
+- Deuxième question : demandez-vous ce qu'un attaquant de la DMZ pourrait envoyer à `ids`, et ce que
+  `ids` pourrait lui répondre, avec puis sans adresse.
+- Troisième question : arrêtez Suricata sur `ids` et refaites le ping. Le trafic vers `bastion`
+  passe-t-il **par** `ids`, ou à côté ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ids`, dans un terminal, pendant que `attacker` envoie `ping -c 2 bastion` :
+
+```
+ip link show eth1
+tcpdump -e -ni eth1 -c 4 icmp
+```
+
+Les deux adresses MAC de chaque trame sont en début de ligne, l'adresse de `eth1` après `link/ether` :
+le type du réseau `dmz` (tableau de la question « Organisation du TP ») explique ce que vous voyez.
+Puis, toujours sur `ids` :
+
+```
+systemctl stop suricata
+```
+
+refaites le ping, et relancez la sonde avec `systemctl start suricata`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Le concentrateur recopie chaque trame sur tous ses ports (en production : port miroir
 SPAN ou TAP). Sans adresse, la sonde n'émet rien sur le réseau observé : invisible et inattaquable,
@@ -1427,6 +1506,41 @@ après une modification) : `curl -A sqlmap http://intranet/` depuis `attacker`, 
 d'autres valeurs) avec votre fichier et `HOME_NET = {home}` : elle ne dépend pas de la partie 1.
 """).format(local=LOCAL_RULES, s_ua=SID_UA, s_pw=SID_PASSWD, s_c2=SID_C2, s_ssh=SID_SSH, c2=d.c2_domain,
             training=TRAINING_PCAP, home=ns.home_net_text())
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:rules@@ : l'anatomie d'une règle, le tableau des tampons
+(un par champ), les modificateurs de `content`, les options qui comptent et le test hors ligne ; la
+forme encodée d'une URI est dans la section @@ref:normalization@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur la capture d'entraînement, quatre règles justes alertent pour **deux** sources chacune ({s_ua},
+  {s_pw}, {s_c2}) et pour **une** seule ({s_ssh}). Une source de trop ou de moins : cherchez sa requête
+  avec `jq -c 'select(.event_type=="http") | [.src_ip, .http.http_user_agent,
+  .http.url]'` sur le même `eve.json`.
+- `eve.json` n'est pas effacé d'un essai à l'autre, les alertes s'y ajoutent : videz `/tmp/test` avant
+  chaque essai.
+- Ajoutez `--runmode single` à la commande de test : sinon plusieurs fils d'exécution traitent les
+  paquets dans le désordre, et les 8 tentatives étalées sur trois minutes alertent au hasard.
+- Une règle fausse est ignorée, avec un message : `nocase needs preceding content option` (un
+  modificateur se place après son `content`), `no terminating ";" found` (il manque le dernier `;`).
+- Le tampon s'écrit avant le `content` : sans lui, la règle voit aussi les autres champs, et l'URI y est
+  telle qu'envoyée.
+""").format(s_ua=SID_UA, s_pw=SID_PASSWD, s_c2=SID_C2, s_ssh=SID_SSH), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ids`, dans `{local}`, une règle par ligne :
+
+```
+{rules}```
+
+À vérifier avec :
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {local} -l /tmp/test -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip]' /tmp/test/eve.json | sort | uniq -c
+```
+""").format(local=LOCAL_RULES, rules=ns.local_rules_text(), training=TRAINING_PCAP), level=3)
             + instructor(tr("""
 **Solution** (`{local}`) :
 """).format(local=LOCAL_RULES) + no_tr(_block(ns.local_rules_text())) + tr("""
@@ -1469,6 +1583,44 @@ Les erreurs de syntaxe de l'exécution hors ligne sont gardées dans l'archive d
 - pourquoi chercher `/etc/passwd` dans `http.uri` plutôt qu'avec un `content` seul ? @@{uri:>http.uri ne regarde que l'URI, et normalisée : encodages et ../ ne contournent plus la règle>>>normalized|un content seul est interdit dans une règle http>>>forbidden|http.uri est plus rapide mais équivalent>>>same}@@
 - que fait `flow:established,to_server` ? @@{flow:>limite la règle aux paquets d'une connexion établie qui vont vers le serveur>>>established_to_server|établit la connexion avant d'inspecter>>>opens|n'inspecte que les réponses du serveur>>>replies}@@
 """)
+            + hint(tr("""
+**Indice 1.** La première réponse est dans la section @@ref:normalization@@ et dans le tableau des
+tampons qui la précède ; la seconde à la fin de la première partie de la section @@ref:rules@@, avec les
+options générales.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Faites l'expérience hors ligne : dans un fichier d'essai (pas dans `local.rules`), écrivez la même
+  recherche deux fois, une fois avec le tampon, une fois avec le `content` seul, et rejouez
+  `{training}`.
+- Pour chaque source qui n'alerte que d'un côté, retrouvez sa requête (`event_type` valant `http`) : où
+  la chaîne était-elle, et sous quelle forme ?
+- Pour `flow`, comparez de la même façon une règle avec et sans cette option : regardez les **ports**
+  destination des alertes.
+""").format(training=TRAINING_PCAP), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ids`, dans `/tmp/essai.rules` :
+
+```
+alert http any any -> any any (msg:"tampon"; http.uri; content:"/etc/passwd"; sid:1000091; rev:1;)
+alert http any any -> any any (msg:"seul"; content:"/etc/passwd"; sid:1000092; rev:1;)
+alert tcp any any -> any any (msg:"sans flow"; content:"HTTP/1."; sid:1000093; rev:1;)
+alert tcp any any -> any any (msg:"avec flow"; flow:established,to_server; content:"HTTP/1."; sid:1000094; rev:1;)
+```
+
+puis :
+
+```
+rm -rf /tmp/essai; mkdir /tmp/essai
+suricata -r {training} -S /tmp/essai.rules -l /tmp/essai -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_port]' /tmp/essai/eve.json | sort
+jq -c 'select(.event_type=="http") | [.src_ip, .http.http_user_agent, .http.url]' /tmp/essai/eve.json
+```
+
+Comparez les sources de 1000091 et de 1000092, puis les ports destination de 1000093 et de 1000094 (le
+serveur est sur le port 80).
+""").format(training=TRAINING_PCAP), level=3)
             + instructor(tr("""
 **Solution.** `http.uri` restreint la recherche à l'URI et la donne normalisée (`%2F` décodé, `../`
 résolu) : la règle résiste aux variantes d'écriture et ne se déclenche pas sur un en-tête.
@@ -1504,6 +1656,39 @@ modifiez pas `{given}`. Redémarrez Suricata (le fichier est lu au démarrage) e
 L'évaluation rejoue hors ligne des requêtes `curl` de `admin`, d'une autre machine de `lan` et d'une
 machine de `wan` avec une copie de la règle {sid} et votre `{threshold}`.
 """).format(sid=SID_NOISY, given=GIVEN_RULES, admin=admin, threshold=THRESHOLD_FILE)
+            + hint(tr("""
+**Indice 1.** La directive, avec un exemple par source et un par destination, est au début de la section
+@@ref:tuning@@ ; les commentaires en tête de `{threshold}` rappellent sa syntaxe.
+""").format(threshold=THRESHOLD_FILE))
+            + hint(tr("""
+**Indice 2.**
+
+- Testez sans attendre la supervision : rejouez `{training}` avec `-S {given}`. Elle contient des
+  requêtes `curl` de trois sources : avant votre ligne les trois alertent, après il doit en rester
+  **deux**.
+- Les trois alertent encore : la source est cherchée du mauvais côté (`by_dst`), ou la ligne est refusée
+  (`pcre2_match parse error` : une virgule manque).
+- Plus aucune n'alerte : il manque la fin de la ligne, la règle est muette pour tout le monde.
+- Une fois la ligne en place, le test hors ligne d'un autre fichier de règles affiche
+  `can't suppress sid {sid}, gid 1: unknown rule` : c'est sans conséquence.
+""").format(training=TRAINING_PCAP, given=GIVEN_RULES, sid=SID_NOISY), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ids`, à la fin de `{threshold}` :
+
+```
+{line}
+```
+
+puis le test hors ligne et, si la sonde tourne, son redémarrage :
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {given} -l /tmp/test -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip]' /tmp/test/eve.json | sort | uniq -c
+systemctl try-restart suricata
+```
+""").format(threshold=THRESHOLD_FILE, line=ns.threshold_line(), training=TRAINING_PCAP,
+                  given=GIVEN_RULES), level=3)
             + instructor(tr("""
 **Solution.** Une ligne dans `{threshold}`, puis `systemctl restart suricata` :
 """).format(threshold=THRESHOLD_FILE) + no_tr(_block(ns.threshold_line()))
@@ -1526,6 +1711,34 @@ Sans `track`/`ip`, la règle serait supprimée pour tout le monde (2 points sur 
 - les alertes de la règle {sid} provoquées par la supervision de `admin` sont des : @@{{fp:>faux positifs : des alertes sur un trafic légitime>>>legit_alert|faux négatifs : des attaques non signalées>>>missed|vrais positifs>>>true}}@@
 - pourquoi ne pas simplement supprimer la règle {sid} ? @@{{why_not_delete:>on ne verrait plus un curl lancé par un attaquant : un faux négatif>>>false_negative|Suricata ne démarre pas sans elle>>>required|elle est fournie, donc protégée>>>protected}}@@
 """).format(sid=SID_NOISY)
+            + hint(tr("""
+**Indice 1.** Les deux définitions sont dans la section @@ref:principles@@, au paragraphe sur
+l'évaluation d'une détection ; la section @@ref:tuning@@ dit dès sa première phrase ce que coûte la
+suppression d'une règle.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Classez une alerte en répondant à deux questions : le trafic qui l'a provoquée était-il une attaque ?
+  la sonde a-t-elle signalé quelque chose ? Chaque mot de vocabulaire est une combinaison des deux
+  réponses.
+- Pour la seconde question, refaites ce classement pour `curl http://intranet/` lancé par `attacker`,
+  une première fois avec la règle, une seconde fois sans elle.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ids`, la liste des requêtes que la règle signale dans la capture d'entraînement, lue
+sans votre fichier de seuils :
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {given} -l /tmp/test -k none --runmode single --set threshold-file=/dev/null
+jq -c 'select(.alert.signature_id=={sid}) | [.src_ip, .http.http_user_agent, .http.url]' /tmp/test/eve.json
+```
+
+Pour la ligne de `admin`, demandez-vous qui l'a envoyée et pourquoi ; pour la ligne qui vient de `wan`,
+demandez-vous ce qu'il en resterait sans la règle, et comment s'appelle ce cas dans la section
+@@ref:principles@@.
+""").format(training=TRAINING_PCAP, given=GIVEN_RULES, sid=SID_NOISY), level=3)
             + instructor(tr("""
 **Solution.** Ce sont des faux positifs (trafic légitime signalé). Supprimer la règle créerait des
 faux négatifs : un `curl` d'attaquant passerait inaperçu. On supprime l'alerte pour la seule source
@@ -1570,6 +1783,59 @@ curl -m 5 'http://app/products?id=1%20UNION%20SELECT%20login,password%20FROM%20u
 La première répond, la seconde reste sans réponse ; l'alerte apparaît dans `eve.json` de `ips` avec
 `"action":"blocked"`. L'évaluation envoie des requêtes semblables.
 """).format(apps=d.nets.apps, app=app, local=LOCAL_RULES, sid=SID_IPS)
+            + hint(tr("""
+**Indice 1.** La table nftables, la file et la surcharge du service sont dans la section @@ref:ips@@ ;
+`HOME_NET` et `rule-files` dans la section @@ref:config@@ ; l'action, le tampon de l'URI et les
+modificateurs de `content` dans la section @@ref:rules@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Avec `bypass`, une requête interdite qui obtient sa page ne dit pas ce qui manque. Regardez `eve.json`
+  de `ips` : aucune alerte, la règle n'est pas chargée ou le trafic ne passe pas par la file ; une
+  alerte avec l'action `allowed`, la règle signale au lieu de jeter.
+- `systemctl status suricata` montre la commande lancée : elle doit contenir `-q 0`. Un refus de
+  démarrer, avec `Service has more than one ExecStart= setting` dans `journalctl -u suricata` : la ligne
+  `ExecStart=` vide manque avant la nouvelle. Faites `systemctl daemon-reload` après chaque changement
+  de la surcharge.
+- Le compteur de la règle nftables (ajoutez `counter` avant `queue`) dit si les paquets y arrivent.
+- Un seul `content` pour les deux mots et leur espace : deux `content` bloqueraient aussi la requête
+  ordinaire où ils sont séparés.
+- `suricata -T -S {local}` vérifie votre règle.
+""").format(local=LOCAL_RULES), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ips`, dans `{yaml}`, ces lignes doivent devenir :
+
+```
+vars:
+  address-groups:
+    HOME_NET: "[{apps}]"
+
+rule-files:
+  - suricata.rules
+  - {local}
+```
+
+Dans `{local}` :
+
+```
+{rule}```
+
+Dans `{dropin}/ips.conf` (créez d'abord le répertoire avec `mkdir -p {dropin}`) :
+
+```
+{override}```
+
+Enfin la file, puis le service :
+
+```
+{nft}
+systemctl daemon-reload
+systemctl enable suricata
+systemctl restart suricata
+```
+""").format(yaml=SURICATA_YAML, apps=d.nets.apps, local=LOCAL_RULES, rule=ns.ips_rule_text(),
+                  dropin=DROPIN_DIR, override=ns.ips_dropin_text(), nft='\n'.join(ns.ips_nft_cmds())), level=3)
             + instructor(tr("""
 **Solution.** Sur `ips` : `HOME_NET: "[{apps}]"` et `- {local}` dans `rule-files` ; la règle :
 """).format(apps=d.nets.apps, local=LOCAL_RULES)
@@ -1611,6 +1877,47 @@ Deux `content` séparés (`union` puis `select`) bloqueraient aussi `union-jack 
 - quelle différence entre une règle `drop` et une règle `reject` ? @@{drop_reject:>reject jette aussi le paquet, mais répond à l'émetteur (RST ou erreur ICMP)>>>rst|drop ne fait qu'alerter>>>alert|aucune>>>none}@@
 - quel est le risque propre à un IPS, comparé à un IDS ? @@{risk:>une fausse alerte devient une coupure de trafic légitime (et la sonde ajoute de la latence)>>>outage|il ne voit pas le trafic chiffré>>>tls|il ne fonctionne pas en IPv6>>>ipv6}@@
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:ips@@ répond aux trois questions : l'option de la file au milieu, les
+deux actions et « le prix » à la fin ; les actions sont aussi au début de la section @@ref:rules@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les deux premières s'observent sur votre maquette : arrêtez Suricata sur `ips` et refaites la requête
+  ordinaire ; puis changez le premier mot de votre règle et comparez le message final de `curl`.
+- Pour la troisième, imaginez que votre règle se trompe et reconnaît `/products?category=union-jack` :
+  que voit le client si la sonde est passive ? et si elle est en coupure ? Écartez ce qui vaut pour les
+  deux.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ips`, `systemctl stop suricata`, puis depuis `attacker` :
+
+```
+curl -m 5 'http://app/products?id=1'
+```
+
+Ensuite, sur `ips` :
+
+```
+sed -i 's/^drop/reject/' {local}
+systemctl restart suricata
+```
+
+et depuis `attacker`, après quelques secondes :
+
+```
+curl -m 5 'http://app/products?id=1%20UNION%20SELECT%20login,password%20FROM%20users'
+```
+
+Comparez la dernière ligne de `curl` et son délai à ce que donnait `drop`. **Remettez** ensuite la règle
+de la question précédente :
+
+```
+sed -i 's/^reject/drop/' {local}
+systemctl restart suricata
+```
+""").format(local=LOCAL_RULES), level=3)
             + instructor(tr("""
 **Solution.** `bypass` : fail-open, le trafic passe sans inspection quand personne n'écoute la file.
 `reject` jette et prévient l'émetteur (RST / ICMP), `drop` jette silencieusement. Un faux positif
@@ -1649,6 +1956,37 @@ Activez et démarrez fail2ban. Depuis `attacker`, tapez plusieurs mauvais mots d
 L'évaluation fait 4 échecs depuis une adresse de `wan` (elle doit être bannie), 2 échecs depuis une
 autre (elle ne doit pas l'être) et 4 échecs depuis `admin` (qui doit rester autorisé).
 """).format(lan=d.nets.lan)
+            + hint(tr("""
+**Indice 1.** La section @@ref:fail2ban@@ montre une prison `[sshd]` complète : les seuils, `ignoreip`,
+et les commandes qui relisent chaque valeur.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La prison existe déjà, avec les seuils de Debian : `fail2ban-client get sshd maxretry` répond 5 tant
+  que votre fichier n'est pas lu. Il l'est au démarrage : `systemctl restart fail2ban` après chaque
+  changement.
+- `fail2ban-client -t` vérifie les fichiers et nomme la ligne fautive
+  (`Source contains parsing errors`). Avec une telle erreur, fail2ban ne démarre plus :
+  `Is fail2ban running?`.
+- Un seul `ssh` demande plusieurs fois le mot de passe, et chaque mauvaise réponse compte pour un échec.
+  Ceux d'avant le démarrage de fail2ban ne sont pas comptés.
+- Une fois banni, `attacker` reçoit `Connection refused` sur le port 22, mais son ping passe encore :
+  seul le port de la prison est fermé.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bastion`, dans `/etc/fail2ban/jail.d/sshd.local` :
+
+```
+{jail}```
+
+puis :
+
+```
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
+""").format(jail=ns.ssh_jail_text()), level=3)
             + instructor(tr("""
 **Solution.** `/etc/fail2ban/jail.d/sshd.local` puis `systemctl enable fail2ban && systemctl restart fail2ban` :
 """) + no_tr(_block(ns.ssh_jail_text())) + tr("""
@@ -1685,6 +2023,35 @@ La prison `[sshd]` de Debian lit le journal systemd (`backend = systemd`) : rien
 - la commande qui débannit `203.0.113.5` de la prison `sshd` : @@{unban:>fail2ban-client set sshd unbanip 203.0.113.5>>>unbanip|nft flush ruleset>>>flush|systemctl stop fail2ban>>>stop}@@
 - pourquoi mettre le réseau des administrateurs dans `ignoreip` ? @@{why_ignore:>pour qu'une faute de frappe ou une attaque usurpant leur adresse ne les enferme pas dehors>>>lockout|pour accélérer leurs connexions>>>speed|parce que fail2ban ne voit pas le réseau interne>>>blind}@@
 """)
+            + hint(tr("""
+**Indice 1.** Sur `bastion`, `nft list tables` donne le nom, mais la table n'existe qu'après un
+**premier** bannissement. Les commandes de `fail2ban-client` et le rôle de `ignoreip` sont dans la
+section @@ref:fail2ban@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Rien dans `nft list tables` juste après le démarrage de fail2ban : bannissez une adresse à la main,
+  puis regardez de nouveau.
+- Pour la deuxième question, la bonne commande libère **une** adresse d'**une** prison, et laisse
+  `bastion` protégé : essayez-la, et relisez la liste des bannis de la prison.
+- Pour la troisième, pensez à un administrateur qui tape trois fois un mauvais mot de passe depuis
+  `admin` : par où se connecterait-il pour réparer ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bastion`, fail2ban démarré :
+
+```
+nft list tables
+fail2ban-client set sshd banip 203.0.113.5
+nft list tables
+fail2ban-client status sshd
+```
+
+Le nom demandé est le dernier mot de la ligne apparue entre les deux listes. Tapez ensuite la commande
+que vous avez choisie, puis de nouveau `fail2ban-client status sshd` : la ligne `Banned IP list` doit
+être vide et la prison toujours là.
+"""), level=3)
             + instructor(tr("""
 **Solution.** La table `inet f2b-table` (un ensemble `addr-set-sshd`, une chaîne `f2b-chain` sur le
 crochet `input`). `fail2ban-client set sshd unbanip 203.0.113.5` (ou `fail2ban-client unban
@@ -1727,6 +2094,28 @@ Le fichier contient déjà la journée d'hier. Analysez-la (`grep`, `awk`, `sort
 - l'adresse qui a fait le plus d'échecs de connexion hier : @@{{top_ip:[0-9.]+}}@@
 - son nombre d'échecs : @@{{top_count:[0-9]+}}@@
 """).format(log=INTRANET_LOG)
+            + hint(tr("""
+**Indice 1.** Tout se lit dans `{log}` sur `intranet` : gardez les lignes d'échec, n'en gardez que
+l'adresse, triez, comptez avec `uniq -c`.
+""").format(log=INTRANET_LOG))
+            + hint(tr("""
+**Indice 2.**
+
+- Filtrez les échecs **avant** de compter : l'adresse la plus fréquente de tout le fichier est celle de
+  la supervision, qui n'essaie aucun mot de passe.
+- `uniq -c` ne regroupe que des lignes voisines et identiques : `sort` d'abord, et sans la date.
+- Le fichier continue de grandir (vos essais, les échecs de l'évaluation) : ne comptez que la journée
+  d'hier, la date est au début de la ligne.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `intranet` :
+
+```
+grep '^{day}' {log} | grep ' FAILED ' | sed 's/.*from=//' | sort | uniq -c | sort -n
+```
+
+La dernière ligne donne les deux réponses : le nombre d'échecs, puis l'adresse.
+""").format(log=INTRANET_LOG, day=d.history_day), level=3)
             + instructor(tr("""
 **Solution.** `{ip}`, avec {count} échecs :
 `grep FAILED {log} | sed 's/.*from=//' | sort | uniq -c | sort -n | tail -3`.
@@ -1763,6 +2152,44 @@ Testez depuis `attacker` :
 for i in 1 2 3 4; do curl -s -o /dev/null -w '%{{http_code}}\\n' --data-urlencode 'user=alice' --data-urlencode 'password=faux' http://intranet/login; done
 ```
 """).format(log=INTRANET_LOG)
+            + hint(tr("""
+**Indice 1.** Un filtre de ce format, `fail2ban-regex` et l'injection par le nom d'utilisateur sont dans
+la section @@ref:filter@@ ; les paramètres d'une prison (`port`, `filter`, `logpath`, seuils) dans la
+section @@ref:fail2ban@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `0 matched` dans la réponse de `fail2ban-regex` : l'expression commence sans doute par `^FAILED`,
+  alors que la date retirée laisse un blanc devant. Un filtre juste trouve autant de lignes que
+  `grep -c ' FAILED ' {log}`, pas une de plus.
+- Testez aussi une ligne piégée, `… FAILED login user=x from=10.0.0.1 from=203.0.113.9`, mise dans un
+  fichier à part : `fail2ban-regex -v` doit montrer 203.0.113.9.
+- `intranet` absente de `fail2ban-client status` : `/var/log/fail2ban.log` dit
+  `Unable to read the filter` (le nom du filtre n'est pas celui du fichier). fail2ban ne démarre plus du
+  tout : `fail2ban-client -t` dit `Have not found any log file` (chemin du journal faux).
+- Depuis `attacker`, les trois premières réponses sont `401`, les suivantes `000`. La même adresse reste
+  bannie une heure : `fail2ban-client unban --all` avant de recommencer.
+""").format(log=INTRANET_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `intranet`, dans `/etc/fail2ban/filter.d/intranet.conf` :
+
+```
+{filter}```
+
+dans `/etc/fail2ban/jail.d/intranet.local` :
+
+```
+{jail}```
+
+puis :
+
+```
+fail2ban-regex {log} /etc/fail2ban/filter.d/intranet.conf | grep matched
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
+""").format(filter=ns.intranet_filter_text(), jail=ns.intranet_jail_text(), log=INTRANET_LOG), level=3)
             + instructor(tr("""
 **Solution.** Le filtre :
 """) + no_tr(_block(ns.intranet_filter_text())) + tr("la prison, puis `systemctl enable fail2ban && systemctl restart fail2ban` :")
@@ -1797,6 +2224,34 @@ l'application. `^\\s*` : la date est retirée avant l'application de `failregex`
 - pourquoi `failregex = from=<HOST>` est-il un mauvais filtre ici ? @@{bare:>il compte aussi les connexions réussies et prend la première adresse de la ligne, celle qu'un attaquant peut injecter>>>injection|il est trop lent>>>slow|fail2ban exige le mot FAILED>>>keyword}@@
 - quel `backend` pour la prison `intranet` ? @@{backend:>auto (ou pyinotify, polling) : la prison lit un fichier>>>file|systemd, comme la prison sshd>>>systemd|aucun : fail2ban devine>>>none}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le paragraphe **Attention à l'injection dans les journaux** de la section @@ref:filter@@
+traite la première question, la dernière phrase de cette section la seconde.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Essayez ce filtre avec `fail2ban-regex -v` sur un petit fichier à vous : une ligne d'échec dont le nom
+  d'utilisateur contient ` from=` et une adresse, et une ligne de connexion réussie. Combien de lignes
+  sont reconnues ? quelle adresse sort de la première ?
+- Pour la seconde question, comparez d'où vient ce que lit chaque prison : `logpath` pour `intranet`, le
+  journal de systemd pour `sshd`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `intranet` :
+
+```
+cat > /tmp/essai.log <<'EOT'
+2026-11-23 15:30:12 FAILED login user=x from=10.0.0.1 from=203.0.113.9
+2026-11-23 15:30:14 OK login user=bob from=10.1.1.25
+EOT
+fail2ban-regex -v /tmp/essai.log 'from=<HOST>' | sed -n '/^Failregex/,/^Ignoreregex/p'
+```
+
+La première ligne donne le nombre de lignes reconnues, les adresses sont sous l'expression. Puis
+`fail2ban-client status intranet` et `fail2ban-client status sshd` : la dernière ligne de la partie
+`Filter` montre ce que lit chacune des deux prisons.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Un filtre non ancré compte toutes les lignes portant `from=` et prend la première
 adresse : celle de l'attaquant peut être remplacée par une adresse injectée. Pour un fichier :
@@ -1832,6 +2287,42 @@ de ports (20 SYN en 10 s depuis une même source). Sur `gw` (section @@ref:route
 Test depuis `attacker` : `nmap -Pn -p 1-100 bastion` ; `attacker` ne doit alors plus ouvrir aucune
 connexion TCP derrière `gw` (`nc -zv bastion 22`). Débannissez-le ensuite sur `gw`.
 """).format(yaml=GW_YAML, rules=GW_RULES, eve=EVE, sid=SID_SCAN)
+            + hint(tr("""
+**Indice 1.** La forme d'une alerte, ce que le filtre doit chercher et les deux lignes qui choisissent
+le crochet sont dans la section @@ref:router-ban@@ ; le reste de la prison suit le modèle de la section
+@@ref:fail2ban@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `{eve}` est vide au départ : lancez d'abord le balayage, puis mettez le filtre au point avec
+  `fail2ban-regex` sur ce fichier. Il ne contient que des alertes : toutes ses lignes doivent être
+  reconnues.
+- `fail2ban-client status suricata` montre `attacker` banni mais `nc -zv bastion 22` réussit encore :
+  dans `nft list ruleset`, la chaîne de fail2ban est au crochet `input`, que le trafic routé ne traverse
+  pas.
+- La table de fail2ban n'apparaît qu'au premier bannissement. Une fois banni, `attacker` reçoit
+  `Connection refused`, mais son ping passe encore : la prison ne ferme que TCP.
+- Débannissez `attacker` (`fail2ban-client unban --all`) avant un nouvel essai.
+""").format(eve=EVE), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gw`, dans `/etc/fail2ban/filter.d/suricata-alert.conf` :
+
+```
+{filter}```
+
+dans `/etc/fail2ban/jail.d/suricata.local` :
+
+```
+{jail}```
+
+puis :
+
+```
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
+""").format(filter=ns.gw_filter_text(), jail=ns.gw_jail_text()), level=3)
             + instructor(tr("""
 **Solution.** Le filtre `/etc/fail2ban/filter.d/suricata-alert.conf` :
 """) + no_tr(_block(ns.gw_filter_text())) + tr("et la prison `/etc/fail2ban/jail.d/suricata.local` :")
@@ -3032,6 +3523,96 @@ ping -c 3 -p {mark_hex} bastion
 and find the alert in `/var/log/suricata/fast.log` and in `eve.json` (section @@ref:eve@@).
 The evaluation reads the configuration (`suricata --dump-config`) and sends a marked ping itself.
 """,
+        """
+**Indice 1.** Les trois réglages de `{yaml}` (la variable, l'interface, la liste des règles) sont
+montrés au début de la section @@ref:config@@, avec les commandes de vérification ; le rôle de
+`HOME_NET` est à la fin de la section @@ref:placement@@, la lecture des alertes dans la section
+@@ref:eve@@.
+""": """
+**Hint 1.** The three settings of `{yaml}` (the variable, the interface, the list of rules) are shown
+at the start of section @@ref:config@@, with the commands that check them; the role of `HOME_NET` is at
+the end of section @@ref:placement@@, reading the alerts in section @@ref:eve@@.
+""",
+        """
+**Indice 2.**
+
+- Les clés existent déjà : changez-les **sur place**, avec des espaces. Une tabulation donne
+  `found a tab character that violates indentation`, un tiret mal aligné `did not find expected key`,
+  avec le numéro de la ligne.
+- `suricata -T` s'arrête à `No rule files match the pattern /var/lib/suricata/rules/suricata.rules` : ce
+  jeu de règles téléchargé n'existe pas dans la maquette, et le service démarre quand même. Mais `-T` ne
+  lit alors pas les fichiers suivants : vérifiez-les un par un avec `suricata -T -S {local}`.
+- L'alerte du ping apparaît aussi avec la `HOME_NET` d'origine, trop large : relisez la valeur comprise
+  par Suricata avec `suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'`.
+- Un service `active` mais sans alerte écoute sans doute encore `eth0` : l'interface est écrite à la fin
+  de `/var/log/suricata/suricata.log` (`creating 1 thread`). Après une modification du fichier,
+  `systemctl restart suricata`, puis quelques secondes d'attente.
+""": """
+**Hint 2.**
+
+- The keys already exist: change them **in place**, with spaces. A tab gives
+  `found a tab character that violates indentation`, a dash that is not aligned
+  `did not find expected key`, with the number of the line.
+- `suricata -T` stops at `No rule files match the pattern /var/lib/suricata/rules/suricata.rules`: this
+  downloaded rule set does not exist in the lab, and the service starts all the same. But `-T` then does
+  not read the files that follow: check them one by one with `suricata -T -S {local}`.
+- The alert of the ping also appears with the original `HOME_NET`, which is too wide: read the value as
+  Suricata understands it with `suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'`.
+- A service that is `active` but gives no alert probably still listens on `eth0`: the interface is
+  written at the end of `/var/log/suricata/suricata.log` (`creating 1 thread`). After a change of the
+  file, `systemctl restart suricata`, then wait a few seconds.
+""",
+        """
+**Indice 3.** Sur `ids`, dans `{yaml}`, ces lignes doivent devenir (le reste du fichier ne change pas ;
+sous `af-packet:`, la première entrée) :
+
+```
+vars:
+  address-groups:
+    HOME_NET: "{home}"
+
+af-packet:
+  - interface: eth1
+
+rule-files:
+  - suricata.rules
+  - {given}
+  - {local}
+```
+
+puis :
+
+```
+touch {local}
+systemctl enable suricata
+systemctl restart suricata
+```
+""": """
+**Hint 3.** On `ids`, in `{yaml}`, these lines must become (the rest of the file does not change;
+under `af-packet:`, the first entry):
+
+```
+vars:
+  address-groups:
+    HOME_NET: "{home}"
+
+af-packet:
+  - interface: eth1
+
+rule-files:
+  - suricata.rules
+  - {given}
+  - {local}
+```
+
+then:
+
+```
+touch {local}
+systemctl enable suricata
+systemctl restart suricata
+```
+""",
         "Suricata tourne sur ids et capture sur eth1": "Suricata runs on ids and captures on eth1",
         "HOME_NET contient exactement la DMZ et le réseau lan": "HOME_NET holds exactly the DMZ and the lan network",
         "rule-files charge sre.rules et local.rules": "rule-files loads sre.rules and local.rules",
@@ -3045,6 +3626,68 @@ The evaluation reads the configuration (`suricata --dump-config`) and sends a ma
 - why does `ids` see the traffic between `gw` and `bastion`, which is not addressed to it? @@{why_sees:>the DMZ is a hub: every frame is repeated on all ports (in reality: a mirror port or a TAP)>>>hub|ids is the gateway of bastion>>>gateway|Suricata decrypts the traffic>>>decrypt}@@
 - why does the capture interface `eth1` have no IP address? @@{no_ip:>the sensor sends nothing on this network: invisible, it cannot be attacked there>>>invisible|Suricata refuses an interface with an address>>>refused|to save addresses>>>save}@@
 - can the sensor `ids` prevent an attack from reaching `bastion`? @@{blocks:>no: it only receives a copy of the traffic, it only reports>>>no|yes, with a drop rule>>>drop|yes, if HOME_NET is right>>>home}@@
+""",
+        """
+**Indice 1.** La section @@ref:placement@@ décrit les façons de donner une copie du trafic à une sonde,
+puis l'interface de capture, puis la différence avec une sonde en coupure.
+""": """
+**Hint 1.** Section @@ref:placement@@ describes the ways to give a copy of the traffic to a sensor,
+then the capture interface, then the difference with an inline sensor.
+""",
+        """
+**Indice 2.**
+
+- Première question : capturez sur `eth1` de `ids` un ping de `attacker` vers `bastion`, et comparez les
+  adresses MAC des trames à celle de `eth1`. Qui, sur le réseau `dmz`, a apporté ces trames à `ids` ?
+- Deuxième question : demandez-vous ce qu'un attaquant de la DMZ pourrait envoyer à `ids`, et ce que
+  `ids` pourrait lui répondre, avec puis sans adresse.
+- Troisième question : arrêtez Suricata sur `ids` et refaites le ping. Le trafic vers `bastion`
+  passe-t-il **par** `ids`, ou à côté ?
+""": """
+**Hint 2.**
+
+- First question: capture on `eth1` of `ids` a ping from `attacker` to `bastion`, and compare the MAC
+  addresses of the frames with the one of `eth1`. What, on the `dmz` network, brought these frames to
+  `ids`?
+- Second question: ask yourself what an attacker in the DMZ could send to `ids`, and what `ids` could
+  answer, with and then without an address.
+- Third question: stop Suricata on `ids` and send the ping again. Does the traffic to `bastion` go
+  **through** `ids`, or past it?
+""",
+        """
+**Indice 3.** Sur `ids`, dans un terminal, pendant que `attacker` envoie `ping -c 2 bastion` :
+
+```
+ip link show eth1
+tcpdump -e -ni eth1 -c 4 icmp
+```
+
+Les deux adresses MAC de chaque trame sont en début de ligne, l'adresse de `eth1` après `link/ether` :
+le type du réseau `dmz` (tableau de la question « Organisation du TP ») explique ce que vous voyez.
+Puis, toujours sur `ids` :
+
+```
+systemctl stop suricata
+```
+
+refaites le ping, et relancez la sonde avec `systemctl start suricata`.
+""": """
+**Hint 3.** On `ids`, in a terminal, while `attacker` sends `ping -c 2 bastion`:
+
+```
+ip link show eth1
+tcpdump -e -ni eth1 -c 4 icmp
+```
+
+The two MAC addresses of each frame are at the start of the line, the address of `eth1` after
+`link/ether`: the type of the `dmz` network (table of the question about the organisation of the lab)
+explains what you see. Then, still on `ids`:
+
+```
+systemctl stop suricata
+```
+
+send the ping again, and start the sensor again with `systemctl start suricata`.
 """,
         "concentrateur / port miroir ; capture sans adresse ; une sonde passive ne bloque pas": "hub / mirror port; capture without an address; a passive sensor does not block",
         "Partie 2 — Écrire des signatures": "Part 2 — Writing signatures",
@@ -3113,6 +3756,72 @@ after a change): `curl -A sqlmap http://intranet/` from `attacker`, repeated `ss
 `bastion`... The evaluation replays **offline** another capture of the same cases (other addresses
 and other values) with your file and `HOME_NET = {home}`: it does not depend on part 1.
 """,
+        """
+**Indice 1.** Tout est dans la section @@ref:rules@@ : l'anatomie d'une règle, le tableau des tampons
+(un par champ), les modificateurs de `content`, les options qui comptent et le test hors ligne ; la
+forme encodée d'une URI est dans la section @@ref:normalization@@.
+""": """
+**Hint 1.** Everything is in section @@ref:rules@@: the anatomy of a rule, the table of the buffers
+(one per field), the modifiers of `content`, the options that count and the offline test; the encoded
+form of a URI is in section @@ref:normalization@@.
+""",
+        """
+**Indice 2.**
+
+- Sur la capture d'entraînement, quatre règles justes alertent pour **deux** sources chacune ({s_ua},
+  {s_pw}, {s_c2}) et pour **une** seule ({s_ssh}). Une source de trop ou de moins : cherchez sa requête
+  avec `jq -c 'select(.event_type=="http") | [.src_ip, .http.http_user_agent,
+  .http.url]'` sur le même `eve.json`.
+- `eve.json` n'est pas effacé d'un essai à l'autre, les alertes s'y ajoutent : videz `/tmp/test` avant
+  chaque essai.
+- Ajoutez `--runmode single` à la commande de test : sinon plusieurs fils d'exécution traitent les
+  paquets dans le désordre, et les 8 tentatives étalées sur trois minutes alertent au hasard.
+- Une règle fausse est ignorée, avec un message : `nocase needs preceding content option` (un
+  modificateur se place après son `content`), `no terminating ";" found` (il manque le dernier `;`).
+- Le tampon s'écrit avant le `content` : sans lui, la règle voit aussi les autres champs, et l'URI y est
+  telle qu'envoyée.
+""": """
+**Hint 2.**
+
+- On the training capture, four right rules alert for **two** sources each ({s_ua}, {s_pw}, {s_c2}) and
+  for **one** only ({s_ssh}). One source too many or too few: look for its request with `jq -c
+  'select(.event_type=="http") | [.src_ip, .http.http_user_agent, .http.url]'` on the same `eve.json`.
+- `eve.json` is not erased between two tries, the alerts add up in it: empty `/tmp/test` before each
+  try.
+- Add `--runmode single` to the test command: otherwise several threads process the packets out of
+  order, and the 8 attempts spread over three minutes alert at random.
+- A wrong rule is ignored, with a message: `nocase needs preceding content option` (a modifier goes
+  after its `content`), `no terminating ";" found` (the last `;` is missing).
+- The buffer is written before the `content`: without it, the rule also sees the other fields, and the
+  URI is there as it was sent.
+""",
+        """
+**Indice 3.** Sur `ids`, dans `{local}`, une règle par ligne :
+
+```
+{rules}```
+
+À vérifier avec :
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {local} -l /tmp/test -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip]' /tmp/test/eve.json | sort | uniq -c
+```
+""": """
+**Hint 3.** On `ids`, in `{local}`, one rule per line:
+
+```
+{rules}```
+
+To be checked with:
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {local} -l /tmp/test -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip]' /tmp/test/eve.json | sort | uniq -c
+```
+""",
         "1000010 : User-Agent sqlmap (2), toute casse (2), pas sur le mot dans l'URI (2)": "1000010: sqlmap User-Agent (2), any case (2), not on the word in the URI (2)",
         "1000011 : /etc/passwd dans l'URI (2), forme encodée (2), ni en-tête ni page voisine (2)": "1000011: /etc/passwd in the URI (2), encoded form (2), neither a header nor a neighbouring page (2)",
         "1000012 : sous-domaine du C2 en casse mélangée (2), le domaine lui-même (2), ni autre nom ni nom le contenant (2)": "1000012: subdomain of the C2 in mixed case (2), the domain itself (2), neither another name nor a name containing it (2)",
@@ -3124,6 +3833,77 @@ and other values) with your file and `HOME_NET = {home}`: it does not depend on 
 """: """
 - why look for `/etc/passwd` in `http.uri` rather than with a `content` alone? @@{uri:>http.uri only looks at the URI, and normalised: encodings and ../ no longer bypass the rule>>>normalized|a content alone is forbidden in an http rule>>>forbidden|http.uri is faster but equivalent>>>same}@@
 - what does `flow:established,to_server` do? @@{flow:>restricts the rule to the packets of an established connection going to the server>>>established_to_server|establishes the connection before inspecting>>>opens|inspects only the replies of the server>>>replies}@@
+""",
+        """
+**Indice 1.** La première réponse est dans la section @@ref:normalization@@ et dans le tableau des
+tampons qui la précède ; la seconde à la fin de la première partie de la section @@ref:rules@@, avec les
+options générales.
+""": """
+**Hint 1.** The first answer is in section @@ref:normalization@@ and in the table of the buffers
+before it; the second at the end of the first part of section @@ref:rules@@, with the general options.
+""",
+        """
+**Indice 2.**
+
+- Faites l'expérience hors ligne : dans un fichier d'essai (pas dans `local.rules`), écrivez la même
+  recherche deux fois, une fois avec le tampon, une fois avec le `content` seul, et rejouez
+  `{training}`.
+- Pour chaque source qui n'alerte que d'un côté, retrouvez sa requête (`event_type` valant `http`) : où
+  la chaîne était-elle, et sous quelle forme ?
+- Pour `flow`, comparez de la même façon une règle avec et sans cette option : regardez les **ports**
+  destination des alertes.
+""": """
+**Hint 2.**
+
+- Try it offline: in a test file (not in `local.rules`), write the same search twice, once with the
+  buffer, once with the `content` alone, and replay `{training}`.
+- For each source that alerts on one side only, find its request (`event_type` equal to `http`): where
+  was the string, and in which form?
+- For `flow`, compare in the same way a rule with and without this option: look at the destination
+  **ports** of the alerts.
+""",
+        """
+**Indice 3.** Sur `ids`, dans `/tmp/essai.rules` :
+
+```
+alert http any any -> any any (msg:"tampon"; http.uri; content:"/etc/passwd"; sid:1000091; rev:1;)
+alert http any any -> any any (msg:"seul"; content:"/etc/passwd"; sid:1000092; rev:1;)
+alert tcp any any -> any any (msg:"sans flow"; content:"HTTP/1."; sid:1000093; rev:1;)
+alert tcp any any -> any any (msg:"avec flow"; flow:established,to_server; content:"HTTP/1."; sid:1000094; rev:1;)
+```
+
+puis :
+
+```
+rm -rf /tmp/essai; mkdir /tmp/essai
+suricata -r {training} -S /tmp/essai.rules -l /tmp/essai -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_port]' /tmp/essai/eve.json | sort
+jq -c 'select(.event_type=="http") | [.src_ip, .http.http_user_agent, .http.url]' /tmp/essai/eve.json
+```
+
+Comparez les sources de 1000091 et de 1000092, puis les ports destination de 1000093 et de 1000094 (le
+serveur est sur le port 80).
+""": """
+**Hint 3.** On `ids`, in `/tmp/essai.rules`:
+
+```
+alert http any any -> any any (msg:"tampon"; http.uri; content:"/etc/passwd"; sid:1000091; rev:1;)
+alert http any any -> any any (msg:"seul"; content:"/etc/passwd"; sid:1000092; rev:1;)
+alert tcp any any -> any any (msg:"sans flow"; content:"HTTP/1."; sid:1000093; rev:1;)
+alert tcp any any -> any any (msg:"avec flow"; flow:established,to_server; content:"HTTP/1."; sid:1000094; rev:1;)
+```
+
+then:
+
+```
+rm -rf /tmp/essai; mkdir /tmp/essai
+suricata -r {training} -S /tmp/essai.rules -l /tmp/essai -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_port]' /tmp/essai/eve.json | sort
+jq -c 'select(.event_type=="http") | [.src_ip, .http.http_user_agent, .http.url]' /tmp/essai/eve.json
+```
+
+Compare the sources of 1000091 and of 1000092, then the destination ports of 1000093 and of 1000094 (the
+server is on port 80).
 """,
         "http.uri normalisée ; flow:established,to_server": "normalised http.uri; flow:established,to_server",
         "Partie 3 — Réduire les faux positifs": "Part 3 — Reducing false positives",
@@ -3153,6 +3933,66 @@ modify `{given}`. Restart Suricata (the file is read at start-up) and check in
 The evaluation replays offline `curl` requests from `admin`, from another machine of `lan` and from
 a machine of `wan` with a copy of rule {sid} and your `{threshold}`.
 """,
+        """
+**Indice 1.** La directive, avec un exemple par source et un par destination, est au début de la section
+@@ref:tuning@@ ; les commentaires en tête de `{threshold}` rappellent sa syntaxe.
+""": """
+**Hint 1.** The directive, with an example by source and one by destination, is at the start of
+section @@ref:tuning@@; the comments at the top of `{threshold}` recall its syntax.
+""",
+        """
+**Indice 2.**
+
+- Testez sans attendre la supervision : rejouez `{training}` avec `-S {given}`. Elle contient des
+  requêtes `curl` de trois sources : avant votre ligne les trois alertent, après il doit en rester
+  **deux**.
+- Les trois alertent encore : la source est cherchée du mauvais côté (`by_dst`), ou la ligne est refusée
+  (`pcre2_match parse error` : une virgule manque).
+- Plus aucune n'alerte : il manque la fin de la ligne, la règle est muette pour tout le monde.
+- Une fois la ligne en place, le test hors ligne d'un autre fichier de règles affiche
+  `can't suppress sid {sid}, gid 1: unknown rule` : c'est sans conséquence.
+""": """
+**Hint 2.**
+
+- Test without waiting for the monitoring: replay `{training}` with `-S {given}`. It holds `curl`
+  requests from three sources: before your line the three alert, after it **two** must be left.
+- The three still alert: the source is looked for on the wrong side (`by_dst`), or the line is refused
+  (`pcre2_match parse error`: a comma is missing).
+- None alerts any more: the end of the line is missing, the rule is silent for everybody.
+- Once the line is there, the offline test of another rule file prints
+  `can't suppress sid {sid}, gid 1: unknown rule`: it has no consequence.
+""",
+        """
+**Indice 3.** Sur `ids`, à la fin de `{threshold}` :
+
+```
+{line}
+```
+
+puis le test hors ligne et, si la sonde tourne, son redémarrage :
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {given} -l /tmp/test -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip]' /tmp/test/eve.json | sort | uniq -c
+systemctl try-restart suricata
+```
+""": """
+**Hint 3.** On `ids`, at the end of `{threshold}`:
+
+```
+{line}
+```
+
+then the offline test and, if the sensor is running, its restart:
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {given} -l /tmp/test -k none --runmode single
+jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip]' /tmp/test/eve.json | sort | uniq -c
+systemctl try-restart suricata
+```
+""",
         "plus d'alerte 1000100 pour admin, toujours pour les autres sources (2 points si la règle est muette pour tous)": "no more 1000100 alert for admin, still for the other sources (2 points if the rule is silent for everyone)",
         "Faux positifs et faux négatifs": "False positives and false negatives",
         """
@@ -3161,6 +4001,58 @@ a machine of `wan` with a copy of rule {sid} and your `{threshold}`.
 """: """
 - the alerts of rule {sid} caused by the monitoring of `admin` are: @@{{fp:>false positives: alerts on legitimate traffic>>>legit_alert|false negatives: attacks not reported>>>missed|true positives>>>true}}@@
 - why not simply delete rule {sid}? @@{{why_not_delete:>a curl run by an attacker would no longer be seen: a false negative>>>false_negative|Suricata does not start without it>>>required|it is provided, hence protected>>>protected}}@@
+""",
+        """
+**Indice 1.** Les deux définitions sont dans la section @@ref:principles@@, au paragraphe sur
+l'évaluation d'une détection ; la section @@ref:tuning@@ dit dès sa première phrase ce que coûte la
+suppression d'une règle.
+""": """
+**Hint 1.** The two definitions are in section @@ref:principles@@, in the paragraph about the
+evaluation of a detection; section @@ref:tuning@@ says from its first sentence on what deleting a rule
+costs.
+""",
+        """
+**Indice 2.**
+
+- Classez une alerte en répondant à deux questions : le trafic qui l'a provoquée était-il une attaque ?
+  la sonde a-t-elle signalé quelque chose ? Chaque mot de vocabulaire est une combinaison des deux
+  réponses.
+- Pour la seconde question, refaites ce classement pour `curl http://intranet/` lancé par `attacker`,
+  une première fois avec la règle, une seconde fois sans elle.
+""": """
+**Hint 2.**
+
+- Classify an alert by answering two questions: was the traffic that caused it an attack? did the sensor
+  report something? Each word of the vocabulary is one combination of the two answers.
+- For the second question, do the same for `curl http://intranet/` run by `attacker`, a first time with
+  the rule, a second time without it.
+""",
+        """
+**Indice 3.** Sur `ids`, la liste des requêtes que la règle signale dans la capture d'entraînement, lue
+sans votre fichier de seuils :
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {given} -l /tmp/test -k none --runmode single --set threshold-file=/dev/null
+jq -c 'select(.alert.signature_id=={sid}) | [.src_ip, .http.http_user_agent, .http.url]' /tmp/test/eve.json
+```
+
+Pour la ligne de `admin`, demandez-vous qui l'a envoyée et pourquoi ; pour la ligne qui vient de `wan`,
+demandez-vous ce qu'il en resterait sans la règle, et comment s'appelle ce cas dans la section
+@@ref:principles@@.
+""": """
+**Hint 3.** On `ids`, the list of the requests that the rule reports in the training capture, read
+without your threshold file:
+
+```
+rm -rf /tmp/test; mkdir /tmp/test
+suricata -r {training} -S {given} -l /tmp/test -k none --runmode single --set threshold-file=/dev/null
+jq -c 'select(.alert.signature_id=={sid}) | [.src_ip, .http.http_user_agent, .http.url]' /tmp/test/eve.json
+```
+
+For the line of `admin`, ask yourself who sent it and why; for the line that comes from `wan`, ask
+yourself what would be left of it without the rule, and what this case is called in section
+@@ref:principles@@.
 """,
         "faux positif ; supprimer la règle créerait des faux négatifs": "false positive; deleting the rule would create false negatives",
         "Partie 4 — Suricata en coupure (IPS)": "Part 4 — Suricata inline (IPS)",
@@ -3210,6 +4102,107 @@ curl -m 5 'http://app/products?id=1%20UNION%20SELECT%20login,password%20FROM%20u
 The first one answers, the second one gets no answer; the alert appears in `eve.json` of `ips` with
 `"action":"blocked"`. The evaluation sends similar requests.
 """,
+        """
+**Indice 1.** La table nftables, la file et la surcharge du service sont dans la section @@ref:ips@@ ;
+`HOME_NET` et `rule-files` dans la section @@ref:config@@ ; l'action, le tampon de l'URI et les
+modificateurs de `content` dans la section @@ref:rules@@.
+""": """
+**Hint 1.** The nftables table, the queue and the override of the service are in section @@ref:ips@@;
+`HOME_NET` and `rule-files` in section @@ref:config@@; the action, the buffer of the URI and the
+modifiers of `content` in section @@ref:rules@@.
+""",
+        """
+**Indice 2.**
+
+- Avec `bypass`, une requête interdite qui obtient sa page ne dit pas ce qui manque. Regardez `eve.json`
+  de `ips` : aucune alerte, la règle n'est pas chargée ou le trafic ne passe pas par la file ; une
+  alerte avec l'action `allowed`, la règle signale au lieu de jeter.
+- `systemctl status suricata` montre la commande lancée : elle doit contenir `-q 0`. Un refus de
+  démarrer, avec `Service has more than one ExecStart= setting` dans `journalctl -u suricata` : la ligne
+  `ExecStart=` vide manque avant la nouvelle. Faites `systemctl daemon-reload` après chaque changement
+  de la surcharge.
+- Le compteur de la règle nftables (ajoutez `counter` avant `queue`) dit si les paquets y arrivent.
+- Un seul `content` pour les deux mots et leur espace : deux `content` bloqueraient aussi la requête
+  ordinaire où ils sont séparés.
+- `suricata -T -S {local}` vérifie votre règle.
+""": """
+**Hint 2.**
+
+- With `bypass`, a forbidden request that gets its page does not say what is missing. Look at `eve.json`
+  of `ips`: no alert, the rule is not loaded or the traffic does not go through the queue; an alert with
+  the action `allowed`, the rule reports instead of dropping.
+- `systemctl status suricata` shows the command that was run: it must contain `-q 0`. A refusal to
+  start, with `Service has more than one ExecStart= setting` in `journalctl -u suricata`: the empty
+  `ExecStart=` line is missing before the new one. Run `systemctl daemon-reload` after each change of
+  the override.
+- The counter of the nftables rule (add `counter` before `queue`) says whether the packets reach it.
+- A single `content` for the two words and their space: two `content` would also block the ordinary
+  request where they are apart.
+- `suricata -T -S {local}` checks your rule.
+""",
+        """
+**Indice 3.** Sur `ips`, dans `{yaml}`, ces lignes doivent devenir :
+
+```
+vars:
+  address-groups:
+    HOME_NET: "[{apps}]"
+
+rule-files:
+  - suricata.rules
+  - {local}
+```
+
+Dans `{local}` :
+
+```
+{rule}```
+
+Dans `{dropin}/ips.conf` (créez d'abord le répertoire avec `mkdir -p {dropin}`) :
+
+```
+{override}```
+
+Enfin la file, puis le service :
+
+```
+{nft}
+systemctl daemon-reload
+systemctl enable suricata
+systemctl restart suricata
+```
+""": """
+**Hint 3.** On `ips`, in `{yaml}`, these lines must become:
+
+```
+vars:
+  address-groups:
+    HOME_NET: "[{apps}]"
+
+rule-files:
+  - suricata.rules
+  - {local}
+```
+
+In `{local}`:
+
+```
+{rule}```
+
+In `{dropin}/ips.conf` (create the directory first with `mkdir -p {dropin}`):
+
+```
+{override}```
+
+Finally the queue, then the service:
+
+```
+{nft}
+systemctl daemon-reload
+systemctl enable suricata
+systemctl restart suricata
+```
+""",
         "une règle forward envoie le trafic à une file NFQUEUE avec bypass (2 sans bypass)": "a forward rule sends the traffic to an NFQUEUE queue with bypass (2 without bypass)",
         "Suricata tourne sur ips en mode NFQUEUE (-q)": "Suricata runs on ips in NFQUEUE mode (-q)",
         "les deux requêtes UNION SELECT sont bloquées (une requête ordinaire passe)": "both UNION SELECT requests are blocked (an ordinary request passes)",
@@ -3224,6 +4217,84 @@ The first one answers, the second one gets no answer; the alert appears in `eve.
 - with `queue flags bypass`, what happens to the traffic if Suricata stops? @@{bypass:>it passes uninspected (fail-open)>>>fail_open|it is entirely blocked (fail-closed)>>>fail_closed|it is held until the restart>>>held}@@
 - what is the difference between a `drop` rule and a `reject` rule? @@{drop_reject:>reject also drops the packet, but answers the sender (RST or ICMP error)>>>rst|drop only alerts>>>alert|none>>>none}@@
 - what is the risk specific to an IPS, compared with an IDS? @@{risk:>a false alert becomes an outage of legitimate traffic (and the sensor adds latency)>>>outage|it does not see encrypted traffic>>>tls|it does not work with IPv6>>>ipv6}@@
+""",
+        """
+**Indice 1.** La section @@ref:ips@@ répond aux trois questions : l'option de la file au milieu, les
+deux actions et « le prix » à la fin ; les actions sont aussi au début de la section @@ref:rules@@.
+""": """
+**Hint 1.** Section @@ref:ips@@ answers the three questions: the option of the queue in the middle,
+the two actions and "the price" at the end; the actions are also at the start of section @@ref:rules@@.
+""",
+        """
+**Indice 2.**
+
+- Les deux premières s'observent sur votre maquette : arrêtez Suricata sur `ips` et refaites la requête
+  ordinaire ; puis changez le premier mot de votre règle et comparez le message final de `curl`.
+- Pour la troisième, imaginez que votre règle se trompe et reconnaît `/products?category=union-jack` :
+  que voit le client si la sonde est passive ? et si elle est en coupure ? Écartez ce qui vaut pour les
+  deux.
+""": """
+**Hint 2.**
+
+- The first two can be observed on your lab: stop Suricata on `ips` and send the ordinary request again;
+  then change the first word of your rule and compare the final message of `curl`.
+- For the third, imagine that your rule is wrong and matches `/products?category=union-jack`: what does
+  the client see if the sensor is passive? and if it is inline? Discard what is true for both.
+""",
+        """
+**Indice 3.** Sur `ips`, `systemctl stop suricata`, puis depuis `attacker` :
+
+```
+curl -m 5 'http://app/products?id=1'
+```
+
+Ensuite, sur `ips` :
+
+```
+sed -i 's/^drop/reject/' {local}
+systemctl restart suricata
+```
+
+et depuis `attacker`, après quelques secondes :
+
+```
+curl -m 5 'http://app/products?id=1%20UNION%20SELECT%20login,password%20FROM%20users'
+```
+
+Comparez la dernière ligne de `curl` et son délai à ce que donnait `drop`. **Remettez** ensuite la règle
+de la question précédente :
+
+```
+sed -i 's/^reject/drop/' {local}
+systemctl restart suricata
+```
+""": """
+**Hint 3.** On `ips`, `systemctl stop suricata`, then from `attacker`:
+
+```
+curl -m 5 'http://app/products?id=1'
+```
+
+Next, on `ips`:
+
+```
+sed -i 's/^drop/reject/' {local}
+systemctl restart suricata
+```
+
+and from `attacker`, after a few seconds:
+
+```
+curl -m 5 'http://app/products?id=1%20UNION%20SELECT%20login,password%20FROM%20users'
+```
+
+Compare the last line of `curl` and its delay with what `drop` gave. Then **put back** the rule of the
+previous question:
+
+```
+sed -i 's/^reject/drop/' {local}
+systemctl restart suricata
+```
 """,
         "bypass = fail-open ; reject répond ; un faux positif coupe le service": "bypass = fail-open; reject answers; a false positive cuts the service",
         "Partie 5 — fail2ban contre la recherche de mots de passe SSH": "Part 5 — fail2ban against SSH password guessing",
@@ -3259,6 +4330,64 @@ Enable and start fail2ban. From `attacker`, type several wrong passwords
 The evaluation makes 4 failures from one address of `wan` (it must be banned), 2 failures from
 another one (it must not be) and 4 failures from `admin` (which must stay allowed).
 """,
+        """
+**Indice 1.** La section @@ref:fail2ban@@ montre une prison `[sshd]` complète : les seuils, `ignoreip`,
+et les commandes qui relisent chaque valeur.
+""": """
+**Hint 1.** Section @@ref:fail2ban@@ shows a complete `[sshd]` jail: the thresholds, `ignoreip`, and
+the commands that read each value again.
+""",
+        """
+**Indice 2.**
+
+- La prison existe déjà, avec les seuils de Debian : `fail2ban-client get sshd maxretry` répond 5 tant
+  que votre fichier n'est pas lu. Il l'est au démarrage : `systemctl restart fail2ban` après chaque
+  changement.
+- `fail2ban-client -t` vérifie les fichiers et nomme la ligne fautive
+  (`Source contains parsing errors`). Avec une telle erreur, fail2ban ne démarre plus :
+  `Is fail2ban running?`.
+- Un seul `ssh` demande plusieurs fois le mot de passe, et chaque mauvaise réponse compte pour un échec.
+  Ceux d'avant le démarrage de fail2ban ne sont pas comptés.
+- Une fois banni, `attacker` reçoit `Connection refused` sur le port 22, mais son ping passe encore :
+  seul le port de la prison est fermé.
+""": """
+**Hint 2.**
+
+- The jail already exists, with the thresholds of Debian: `fail2ban-client get sshd maxretry` answers 5
+  as long as your file is not read. It is read at start-up: `systemctl restart fail2ban` after each
+  change.
+- `fail2ban-client -t` checks the files and names the faulty line (`Source contains parsing errors`).
+  With such an error, fail2ban no longer starts: `Is fail2ban running?`.
+- A single `ssh` asks for the password several times, and each wrong answer counts as one failure. Those
+  from before the start of fail2ban are not counted.
+- Once banned, `attacker` gets `Connection refused` on port 22, but its ping still passes: only the port
+  of the jail is closed.
+""",
+        """
+**Indice 3.** Sur `bastion`, dans `/etc/fail2ban/jail.d/sshd.local` :
+
+```
+{jail}```
+
+puis :
+
+```
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
+""": """
+**Hint 3.** On `bastion`, in `/etc/fail2ban/jail.d/sshd.local`:
+
+```
+{jail}```
+
+then:
+
+```
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
+""",
         "fail2ban tourne sur bastion avec la prison sshd": "fail2ban runs on bastion with the sshd jail",
         "maxretry = 3, findtime = 10 min, bantime = 1 h": "maxretry = 3, findtime = 10 min, bantime = 1 h",
         "après 4 échecs, l'adresse de l'évaluation est bannie et ne joint plus le port 22": "after 4 failures, the address of the evaluation is banned and no longer reaches port 22",
@@ -3273,6 +4402,61 @@ another one (it must not be) and 4 failures from `admin` (which must stay allowe
 - the name of the nftables table where fail2ban keeps its bans (`nft list tables`): @@{table:[a-zA-Z0-9_-]+}@@
 - the command that unbans `203.0.113.5` from the `sshd` jail: @@{unban:>fail2ban-client set sshd unbanip 203.0.113.5>>>unbanip|nft flush ruleset>>>flush|systemctl stop fail2ban>>>stop}@@
 - why put the administrators' network in `ignoreip`? @@{why_ignore:>so that a typo or an attack spoofing their address does not lock them out>>>lockout|to speed up their connections>>>speed|because fail2ban does not see the internal network>>>blind}@@
+""",
+        """
+**Indice 1.** Sur `bastion`, `nft list tables` donne le nom, mais la table n'existe qu'après un
+**premier** bannissement. Les commandes de `fail2ban-client` et le rôle de `ignoreip` sont dans la
+section @@ref:fail2ban@@.
+""": """
+**Hint 1.** On `bastion`, `nft list tables` gives the name, but the table only exists after a
+**first** ban. The commands of `fail2ban-client` and the role of `ignoreip` are in section
+@@ref:fail2ban@@.
+""",
+        """
+**Indice 2.**
+
+- Rien dans `nft list tables` juste après le démarrage de fail2ban : bannissez une adresse à la main,
+  puis regardez de nouveau.
+- Pour la deuxième question, la bonne commande libère **une** adresse d'**une** prison, et laisse
+  `bastion` protégé : essayez-la, et relisez la liste des bannis de la prison.
+- Pour la troisième, pensez à un administrateur qui tape trois fois un mauvais mot de passe depuis
+  `admin` : par où se connecterait-il pour réparer ?
+""": """
+**Hint 2.**
+
+- Nothing in `nft list tables` just after the start of fail2ban: ban an address by hand, then look
+  again.
+- For the second question, the right command frees **one** address of **one** jail, and leaves `bastion`
+  protected: try it, and read the list of the banned addresses of the jail again.
+- For the third, think of an administrator who types a wrong password three times from `admin`: which
+  way would they log in to repair it?
+""",
+        """
+**Indice 3.** Sur `bastion`, fail2ban démarré :
+
+```
+nft list tables
+fail2ban-client set sshd banip 203.0.113.5
+nft list tables
+fail2ban-client status sshd
+```
+
+Le nom demandé est le dernier mot de la ligne apparue entre les deux listes. Tapez ensuite la commande
+que vous avez choisie, puis de nouveau `fail2ban-client status sshd` : la ligne `Banned IP list` doit
+être vide et la prison toujours là.
+""": """
+**Hint 3.** On `bastion`, with fail2ban started:
+
+```
+nft list tables
+fail2ban-client set sshd banip 203.0.113.5
+nft list tables
+fail2ban-client status sshd
+```
+
+The name you are asked for is the last word of the line that appeared between the two lists. Then type
+the command you chose, and `fail2ban-client status sshd` again: the line `Banned IP list` must be empty
+and the jail still there.
 """,
         "la table nftables de fail2ban : f2b-table": "the nftables table of fail2ban: f2b-table",
         "unbanip ; ignoreip contre l'enfermement des administrateurs": "unbanip; ignoreip against locking the administrators out",
@@ -3306,6 +4490,47 @@ The file already holds yesterday's entries. Analyse it (`grep`, `awk`, `sort | u
 
 - the address that made the most login failures yesterday: @@{{top_ip:[0-9.]+}}@@
 - its number of failures: @@{{top_count:[0-9]+}}@@
+""",
+        """
+**Indice 1.** Tout se lit dans `{log}` sur `intranet` : gardez les lignes d'échec, n'en gardez que
+l'adresse, triez, comptez avec `uniq -c`.
+""": """
+**Hint 1.** Everything is in `{log}` on `intranet`: keep the lines of the failures, keep only their
+address, sort, count with `uniq -c`.
+""",
+        """
+**Indice 2.**
+
+- Filtrez les échecs **avant** de compter : l'adresse la plus fréquente de tout le fichier est celle de
+  la supervision, qui n'essaie aucun mot de passe.
+- `uniq -c` ne regroupe que des lignes voisines et identiques : `sort` d'abord, et sans la date.
+- Le fichier continue de grandir (vos essais, les échecs de l'évaluation) : ne comptez que la journée
+  d'hier, la date est au début de la ligne.
+""": """
+**Hint 2.**
+
+- Filter the failures **before** counting: the most frequent address of the whole file is the one of the
+  monitoring, which tries no password.
+- `uniq -c` only groups neighbouring identical lines: `sort` first, and without the date.
+- The file keeps growing (your tests, the failures of the evaluation): count only yesterday's entries,
+  the date is at the start of the line.
+""",
+        """
+**Indice 3.** Sur `intranet` :
+
+```
+grep '^{day}' {log} | grep ' FAILED ' | sed 's/.*from=//' | sort | uniq -c | sort -n
+```
+
+La dernière ligne donne les deux réponses : le nombre d'échecs, puis l'adresse.
+""": """
+**Hint 3.** On `intranet`:
+
+```
+grep '^{day}' {log} | grep ' FAILED ' | sed 's/.*from=//' | sort | uniq -c | sort -n
+```
+
+The last line gives the two answers: the number of failures, then the address.
 """,
         "l'attaquant le plus actif de l'historique et son nombre d'échecs": "the most active attacker in the history and its number of failures",
         "Le filtre et la prison intranet": "The intranet filter and jail",
@@ -3350,6 +4575,79 @@ Test from `attacker`:
 for i in 1 2 3 4; do curl -s -o /dev/null -w '%{{http_code}}\\n' --data-urlencode 'user=alice' --data-urlencode 'password=faux' http://intranet/login; done
 ```
 """,
+        """
+**Indice 1.** Un filtre de ce format, `fail2ban-regex` et l'injection par le nom d'utilisateur sont dans
+la section @@ref:filter@@ ; les paramètres d'une prison (`port`, `filter`, `logpath`, seuils) dans la
+section @@ref:fail2ban@@.
+""": """
+**Hint 1.** A filter of this format, `fail2ban-regex` and the injection through the user name are in
+section @@ref:filter@@; the parameters of a jail (`port`, `filter`, `logpath`, thresholds) in section
+@@ref:fail2ban@@.
+""",
+        """
+**Indice 2.**
+
+- `0 matched` dans la réponse de `fail2ban-regex` : l'expression commence sans doute par `^FAILED`,
+  alors que la date retirée laisse un blanc devant. Un filtre juste trouve autant de lignes que
+  `grep -c ' FAILED ' {log}`, pas une de plus.
+- Testez aussi une ligne piégée, `… FAILED login user=x from=10.0.0.1 from=203.0.113.9`, mise dans un
+  fichier à part : `fail2ban-regex -v` doit montrer 203.0.113.9.
+- `intranet` absente de `fail2ban-client status` : `/var/log/fail2ban.log` dit
+  `Unable to read the filter` (le nom du filtre n'est pas celui du fichier). fail2ban ne démarre plus du
+  tout : `fail2ban-client -t` dit `Have not found any log file` (chemin du journal faux).
+- Depuis `attacker`, les trois premières réponses sont `401`, les suivantes `000`. La même adresse reste
+  bannie une heure : `fail2ban-client unban --all` avant de recommencer.
+""": """
+**Hint 2.**
+
+- `0 matched` in the answer of `fail2ban-regex`: the expression probably starts with `^FAILED`, whereas
+  the removed date leaves a blank in front. A right filter finds as many lines as
+  `grep -c ' FAILED ' {log}`, not one more.
+- Test a trapped line too, `… FAILED login user=x from=10.0.0.1 from=203.0.113.9`, put in a file of its
+  own: `fail2ban-regex -v` must show 203.0.113.9.
+- `intranet` missing from `fail2ban-client status`: `/var/log/fail2ban.log` says
+  `Unable to read the filter` (the name of the filter is not the one of the file). fail2ban no longer
+  starts at all: `fail2ban-client -t` says `Have not found any log file` (wrong path of the log).
+- From `attacker`, the first three answers are `401`, the next ones `000`. The same address stays banned
+  for one hour: `fail2ban-client unban --all` before trying again.
+""",
+        """
+**Indice 3.** Sur `intranet`, dans `/etc/fail2ban/filter.d/intranet.conf` :
+
+```
+{filter}```
+
+dans `/etc/fail2ban/jail.d/intranet.local` :
+
+```
+{jail}```
+
+puis :
+
+```
+fail2ban-regex {log} /etc/fail2ban/filter.d/intranet.conf | grep matched
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
+""": """
+**Hint 3.** On `intranet`, in `/etc/fail2ban/filter.d/intranet.conf`:
+
+```
+{filter}```
+
+in `/etc/fail2ban/jail.d/intranet.local`:
+
+```
+{jail}```
+
+then:
+
+```
+fail2ban-regex {log} /etc/fail2ban/filter.d/intranet.conf | grep matched
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
+""",
         "fail2ban tourne sur intranet avec la prison intranet": "fail2ban runs on intranet with the intranet jail",
         "après 4 échecs, l'adresse de l'évaluation est bannie du port 80": "after 4 failures, the address of the evaluation is banned from port 80",
         "4 connexions réussies ne font pas bannir": "4 successful logins do not get an address banned",
@@ -3361,6 +4659,59 @@ for i in 1 2 3 4; do curl -s -o /dev/null -w '%{{http_code}}\\n' --data-urlencod
 """: """
 - why is `failregex = from=<HOST>` a bad filter here? @@{bare:>it also counts the successful logins and takes the first address of the line, the one an attacker can inject>>>injection|it is too slow>>>slow|fail2ban requires the word FAILED>>>keyword}@@
 - which `backend` for the `intranet` jail? @@{backend:>auto (or pyinotify, polling): the jail reads a file>>>file|systemd, like the sshd jail>>>systemd|none: fail2ban guesses>>>none}@@
+""",
+        """
+**Indice 1.** Le paragraphe **Attention à l'injection dans les journaux** de la section @@ref:filter@@
+traite la première question, la dernière phrase de cette section la seconde.
+""": """
+**Hint 1.** The paragraph about the injection into the logs of section @@ref:filter@@ deals with the
+first question, the last sentence of this section with the second.
+""",
+        """
+**Indice 2.**
+
+- Essayez ce filtre avec `fail2ban-regex -v` sur un petit fichier à vous : une ligne d'échec dont le nom
+  d'utilisateur contient ` from=` et une adresse, et une ligne de connexion réussie. Combien de lignes
+  sont reconnues ? quelle adresse sort de la première ?
+- Pour la seconde question, comparez d'où vient ce que lit chaque prison : `logpath` pour `intranet`, le
+  journal de systemd pour `sshd`.
+""": """
+**Hint 2.**
+
+- Try this filter with `fail2ban-regex -v` on a small file of yours: a line of a failure whose user name
+  contains ` from=` and an address, and a line of a successful login. How many lines are recognised?
+  which address comes out of the first one?
+- For the second question, compare where what each jail reads comes from: `logpath` for `intranet`, the
+  journal of systemd for `sshd`.
+""",
+        """
+**Indice 3.** Sur `intranet` :
+
+```
+cat > /tmp/essai.log <<'EOT'
+2026-11-23 15:30:12 FAILED login user=x from=10.0.0.1 from=203.0.113.9
+2026-11-23 15:30:14 OK login user=bob from=10.1.1.25
+EOT
+fail2ban-regex -v /tmp/essai.log 'from=<HOST>' | sed -n '/^Failregex/,/^Ignoreregex/p'
+```
+
+La première ligne donne le nombre de lignes reconnues, les adresses sont sous l'expression. Puis
+`fail2ban-client status intranet` et `fail2ban-client status sshd` : la dernière ligne de la partie
+`Filter` montre ce que lit chacune des deux prisons.
+""": """
+**Hint 3.** On `intranet`:
+
+```
+cat > /tmp/essai.log <<'EOT'
+2026-11-23 15:30:12 FAILED login user=x from=10.0.0.1 from=203.0.113.9
+2026-11-23 15:30:14 OK login user=bob from=10.1.1.25
+EOT
+fail2ban-regex -v /tmp/essai.log 'from=<HOST>' | sed -n '/^Failregex/,/^Ignoreregex/p'
+```
+
+The first line gives the number of recognised lines, the addresses are under the expression. Then
+`fail2ban-client status intranet` and `fail2ban-client status sshd`: the last line of the `Filter` part
+shows what each of the two jails reads.
 """,
         "filtre non ancré = injection ; backend d'un fichier": "unanchored filter = injection; backend for a file",
         "Bonus — Bannir sur alerte Suricata": "Bonus — Banning on Suricata alerts",
@@ -3391,6 +4742,73 @@ On `gw`, a reference Suricata sensor (provided, do not modify it: `{yaml}`, `{ru
 
 Test from `attacker`: `nmap -Pn -p 1-100 bastion`; `attacker` must then no longer open any
 TCP connection behind `gw` (`nc -zv bastion 22`). Unban it afterwards on `gw`.
+""",
+        """
+**Indice 1.** La forme d'une alerte, ce que le filtre doit chercher et les deux lignes qui choisissent
+le crochet sont dans la section @@ref:router-ban@@ ; le reste de la prison suit le modèle de la section
+@@ref:fail2ban@@.
+""": """
+**Hint 1.** The form of an alert, what the filter must look for and the two lines that choose the hook
+are in section @@ref:router-ban@@; the rest of the jail follows the model of section @@ref:fail2ban@@.
+""",
+        """
+**Indice 2.**
+
+- `{eve}` est vide au départ : lancez d'abord le balayage, puis mettez le filtre au point avec
+  `fail2ban-regex` sur ce fichier. Il ne contient que des alertes : toutes ses lignes doivent être
+  reconnues.
+- `fail2ban-client status suricata` montre `attacker` banni mais `nc -zv bastion 22` réussit encore :
+  dans `nft list ruleset`, la chaîne de fail2ban est au crochet `input`, que le trafic routé ne traverse
+  pas.
+- La table de fail2ban n'apparaît qu'au premier bannissement. Une fois banni, `attacker` reçoit
+  `Connection refused`, mais son ping passe encore : la prison ne ferme que TCP.
+- Débannissez `attacker` (`fail2ban-client unban --all`) avant un nouvel essai.
+""": """
+**Hint 2.**
+
+- `{eve}` is empty at first: run the scan first, then debug the filter with `fail2ban-regex` on this
+  file. It only holds alerts: all its lines must be recognised.
+- `fail2ban-client status suricata` shows `attacker` banned but `nc -zv bastion 22` still succeeds: in
+  `nft list ruleset`, the chain of fail2ban is on the `input` hook, which the routed traffic does not
+  cross.
+- The table of fail2ban only appears at the first ban. Once banned, `attacker` gets
+  `Connection refused`, but its ping still passes: the jail only closes TCP.
+- Unban `attacker` (`fail2ban-client unban --all`) before a new try.
+""",
+        """
+**Indice 3.** Sur `gw`, dans `/etc/fail2ban/filter.d/suricata-alert.conf` :
+
+```
+{filter}```
+
+dans `/etc/fail2ban/jail.d/suricata.local` :
+
+```
+{jail}```
+
+puis :
+
+```
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
+""": """
+**Hint 3.** On `gw`, in `/etc/fail2ban/filter.d/suricata-alert.conf`:
+
+```
+{filter}```
+
+in `/etc/fail2ban/jail.d/suricata.local`:
+
+```
+{jail}```
+
+then:
+
+```
+systemctl enable fail2ban
+systemctl restart fail2ban
+```
 """,
         "après son balayage, l'adresse de l'évaluation n'ouvre plus de connexion TCP à travers gw (les autres si)": "after its scan, the address of the evaluation no longer opens TCP connections through gw (the others do)",
         "une prison de gw a banni l'adresse du balayage": "a jail of gw banned the address of the scan",

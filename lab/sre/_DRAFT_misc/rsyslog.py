@@ -30,7 +30,7 @@ from ipaddress import IPv4Address, IPv4Network
 from typing import Dict
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from fakelog import fakelog_content
 from ips import random_ipv4networks, random_ipv4s
@@ -731,6 +731,36 @@ Sections @@ref:protocol@@ à @@ref:filter@@ de l'onglet Informations. Sur `app1`
    doivent plus arriver dans `/var/log/syslog` ;
 3. dans `/var/log/auth.log`, une adresse a tenté de deviner des mots de passe ssh.
 """).format(facility=d.app_facility, shop=SHOP_LOG, alert=ALERT_LOG)
+            + hint(tr("""
+**Indice 1.** Les règles (sélecteurs, `if ... then`, `stop`) sont dans la section @@ref:filter@@, dont l'exemple fait
+presque ce qui est demandé ; la vérification et l'application d'un fichier de `/etc/rsyslog.d/`, dans la
+section @@ref:config@@ ; la recherche des échecs ssh, dans la section @@ref:search@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `rsyslogd -N1` nomme le fichier et la ligne. Lisez la **première** erreur : une parenthèse oubliée dans
+  votre fichier en provoque d'autres, dans `/etc/rsyslog.conf`, qui est bon.
+- L'ordre compte : les deux écritures d'abord, `stop` en dernier. Placé avant elles, il jette les
+  messages sans aucune erreur, et `/var/log/shop/` n'est même pas créé.
+- « `warning` ou plus grave » : un sélecteur le dit avec le nom seul ; une comparaison de
+  `$syslogseverity` porte sur le code, plus **petit** quand c'est plus grave.
+- Essayez les trois cas avec `logger -p {facility}.info`, `{facility}.warning`, puis une autre facility :
+  seul le deuxième arrive dans `{alert}`, seul le dernier dans `/var/log/syslog`.
+""").format(facility=d.app_facility, alert=ALERT_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `app1`, dans `/etc/rsyslog.d/30-shop.conf` :
+
+```
+{rules}```
+
+puis `rsyslogd -N1` et `systemctl restart rsyslog`. Pour la recherche, toujours sur `app1` :
+
+```
+cd /var/log
+grep 'Failed password' auth.log | grep -oE 'from [0-9.]+' | sort | uniq -c | sort -rn | head -3
+```
+""").format(rules=self.net_scheme.solution_shop_rules()), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/rsyslog.d/30-shop.conf` (après l'envoi au collecteur de la partie 3 : un `stop`
@@ -752,6 +782,16 @@ puis `rsyslogd -N1` et `systemctl restart rsyslog`. Recherche :
 - adresse qui a tenté de deviner les mots de passe : @@{attacker_ip:[0-9.]+}@@
 - nombre de ses tentatives échouées dans ce fichier : @@{attack_count:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- PRI : la formule est dans la section @@ref:protocol@@ ; le code de `{facility}` et celui de `warning` se
+  lisent dans le tableau qui la précède.
+- Le fichier des messages `authpriv` et la socket : section @@ref:debian@@ (le tableau, et le paragraphe
+  qui le précède).
+- L'adresse et le nombre : la première ligne de la recherche des « adresses qui échouent le plus »
+  (section @@ref:search@@) ; `uniq -c` écrit le nombre devant l'adresse.
+""").format(facility=d.app_facility))
             + instructor(
                 tr("""
 **Réponses.** {pri} ; `{auth_file}` ; `{socket}` ; `{attacker_ip}` ; {attack_count}.
@@ -802,6 +842,30 @@ Sections @@ref:properties@@ et @@ref:receive@@. Sur `logsrv`, dans `/etc/rsyslog
 Essayez depuis `web1` : `logger -n logsrv -P 514 -T "essai TCP"`, puis
 `echo '<134>Nov 12 08:00:00 faux-nom essai: bonjour' | nc -u -w1 logsrv 514`. Où arrive le second ?
 """).format(remote=REMOTE_ROOT)
+            + hint(tr("""
+**Indice 1.** Le gabarit qui compose le nom du fichier est dans la section @@ref:properties@@, les modules, les deux
+entrées et le **ruleset** dans la section @@ref:receive@@, avec les essais par `logger` et par `nc`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ss -ltnup | grep 514` doit montrer `rsyslogd` deux fois : en `udp` et en `tcp`. Sinon, `logger -T`
+  répond `failed to connect to logsrv port 514`.
+- Les messages reçus arrivent aussi dans `/var/log/syslog`, et ceux de `logsrv` dans `{remote}/logsrv/` :
+  l'action n'est pas dans un `ruleset`, ou les entrées ne le nomment pas (`ruleset="..."` sur
+  **chacune**).
+- Un fichier par programme, pas par processus : la propriété à mettre dans le nom du fichier est
+  l'étiquette **sans** le PID.
+""").format(remote=REMOTE_ROOT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `logsrv`, dans `/etc/rsyslog.d/10-collector.conf` :
+
+```
+{collector}```
+
+puis `rsyslogd -N1` et `systemctl restart rsyslog`. Après les deux essais de l'énoncé, `ls -R {remote}`
+sur `logsrv` montre où ils sont arrivés.
+""").format(collector=render_collector_conf(REMOTE_ROOT), remote=REMOTE_ROOT), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/rsyslog.d/10-collector.conf` sur `logsrv` (sans l'entrée 6514, ajoutée à la
@@ -818,7 +882,11 @@ l'adresse de la machine qui a réellement envoyé le paquet.
             + tr("""
 Propriété de rsyslog qui donne l'adresse de la machine qui a réellement envoyé le message :
 @@{sender_property:>hostname|fromhost|fromhost-ip|programname|syslogtag}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** Les propriétés sont décrites au début et à la fin de la section @@ref:properties@@ : distinguez ce que le
+message **déclare** de ce que rsyslog constate sur la connexion ; on demande une **adresse**, pas un nom.
+""")),
             cheat_answers={"final": q2_answers},
         )
         udp_ok = stored("udp") == {rfile(d.ghost_udp)}
@@ -862,6 +930,32 @@ Section @@ref:forward@@. Sur `web1` et sur `app1` :
 Vérifiez l'arrivée dans `{remote}/web1/` et `{remote}/app1/`, et les connexions avec
 `ss -tn state established` sur `logsrv`.
 """).format(domain=DOMAIN, remote=REMOTE_ROOT)
+            + hint(tr("""
+**Indice 1.** L'action `omfwd` et le rôle de chacun de ses paramètres (la file, les nouvelles tentatives) sont dans la
+section @@ref:forward@@ ; l'ordre de lecture des fichiers, dans la section @@ref:config@@ ; l'effet d'un
+`stop`, dans la section @@ref:filter@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur `app1`, l'envoi doit être lu **avant** la règle de la partie 1 (un numéro plus petit dans le nom du
+  fichier) : sinon son `stop` empêche les messages de `shop` de partir, sans aucune erreur.
+- Pour l'essai de panne, `systemctl stop rsyslog` ne suffit pas : la socket le relance aussitôt. Sur
+  `logsrv`, `systemctl stop syslog.socket rsyslog`, puis plus tard `systemctl start rsyslog` ; les
+  messages arrivent en quelques secondes, avec l'heure de leur envoi.
+- `cannot connect to logsrv.{domain}:514 ... Connection refused` dans `journalctl -u rsyslog` d'un
+  client : le collecteur n'écoute pas.
+- `/var/spool/rsyslog` reste vide pendant l'essai : c'est normal, la file ne va sur disque que si elle
+  déborde ou à l'arrêt de rsyslog.
+""").format(domain=DOMAIN), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `web1` **et** sur `app1`, le même fichier `/etc/rsyslog.d/10-forward.conf` :
+
+```
+{forward}```
+
+puis `rsyslogd -N1` et `systemctl restart rsyslog` sur chacune.
+""").format(forward=self.net_scheme.solution_forward("web1", tls=False)), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/rsyslog.d/10-forward.conf` sur chaque client (avant les fichiers qui contiennent
@@ -904,6 +998,41 @@ Sections @@ref:imfile@@ et @@ref:search@@.
 4. sur `logsrv`, dans `{remote}/web1/`, la journée d'accès à `web1` est arrivée ; une adresse y a
    balayé le serveur à la recherche de pages connues.
 """).format(nginx=NGINX_LOG, nginx_tag=NGINX_TAG, audit=AUDIT_FILE, audit_tag=AUDIT_TAG, remote=REMOTE_ROOT)
+            + hint(tr("""
+**Indice 1.** Le module, l'entrée `imfile` et la ligne qui évite la copie locale sont dans la section @@ref:imfile@@ ;
+le comptage des clients d'un serveur web, dans la section @@ref:search@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le `stop` doit être lu **après** l'envoi au collecteur (`20-...` après `10-forward.conf`), et comparer
+  `$syslogtag` à l'étiquette **avec** ses deux-points : `{tag}`.
+- Le programme est l'étiquette sans les deux-points : la journée doit être dans
+  `{remote}/web1/nginx-access.log`, plus de mille lignes.
+- Il n'y a que quelques lignes ? `imfile` avait déjà lu l'historique (mauvaise étiquette, ou envoi pas
+  encore en place) et ne le relit pas. Sur le client : `systemctl stop syslog.socket rsyslog`, effacez
+  `/var/spool/rsyslog/imfile-state*`, puis `systemctl start rsyslog`.
+- Sur le collecteur, chaque ligne commence par la date, la machine et l'étiquette : l'adresse n'est plus
+  le premier champ pour `awk`.
+""").format(remote=REMOTE_ROOT, tag=NGINX_TAG), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `/etc/rsyslog.d/20-files.conf`, sur `web1` :
+
+```
+{web1}```
+
+et sur `app1` :
+
+```
+{app1}```
+
+puis `systemctl restart rsyslog` sur les deux. Quelques secondes après, sur `logsrv` :
+
+```
+awk '{{print $4}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3
+```
+""").format(web1=self.net_scheme.solution_files("web1"),
+                  app1=self.net_scheme.solution_files("app1"), remote=REMOTE_ROOT), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/rsyslog.d/20-files.conf` sur `web1` :
@@ -926,7 +1055,12 @@ champ d'une ligne d'accès est le cinquième de la ligne du collecteur). Répons
             + tr("""
 - adresse qui a balayé `web1` : @@{scanner_ip:[0-9.]+}@@
 - nombre de requêtes qu'elle a faites dans cette journée : @@{scanner_count:[0-9]+}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** Les deux valeurs sont sur la première ligne du comptage des adresses (section @@ref:search@@) fait sur
+`{remote}/web1/nginx-access.log` : cette adresse a bien plus de requêtes que la suivante, et `uniq -c`
+écrit le nombre devant elle.
+""").format(remote=REMOTE_ROOT)),
             cheat_answers={"final": q4_answers},
         )
         nginx_ok = rfile("web1", NGINX_TAG.rstrip(":")) in where(central, "imfile_web1")
@@ -968,6 +1102,39 @@ Section @@ref:tls@@. Avec les certificats de `{tls_dir}/` :
 
 Le journal du collecteur (`journalctl -u rsyslog`) montre les connexions refusées.
 """).format(tls_dir=TLS_DIR, domain=DOMAIN)
+            + hint(tr("""
+**Indice 1.** L'entrée du collecteur, la déclaration des certificats dans `global()` et les paramètres de l'action des
+clients sont dans la section @@ref:tls@@, avec ce que vérifie chaque mode d'authentification. Le nom que
+porte un certificat de `{tls_dir}/` se lit avec la commande `openssl` de la section @@ref:cheatsheet@@.
+""").format(tls_dir=TLS_DIR))
+            + hint(tr("""
+**Indice 2.**
+
+- Le collecteur d'abord : tant qu'il n'écoute pas sur 6514, le journal des clients répète
+  `cannot connect to logsrv.{domain}:6514 ... Connection refused`.
+- `peer name not authorized` : le nom autorisé n'est pas celui du certificat, que la même ligne donne
+  (`DNSname: ...`). Écrivez les noms complets. Dans le journal du collecteur, corrigez `permittedPeer` ;
+  dans celui d'un client, `StreamDriverPermittedPeers`.
+- `An unexpected TLS packet was received` sur le collecteur : un client parle en clair au port 6514, il
+  manque les paramètres `StreamDriver...` de son action.
+- Transformez l'action de la partie 3, n'en ajoutez pas une seconde : sur `logsrv`,
+  `ss -tn state established` ne doit plus montrer les clients que sur le port 6514.
+""").format(domain=DOMAIN), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `logsrv`, `/etc/rsyslog.d/10-collector.conf` en entier :
+
+```
+{collector}```
+
+puis `systemctl restart rsyslog`. Sur `web1`, `/etc/rsyslog.d/10-forward.conf` devient :
+
+```
+{forward}```
+
+Sur `app1`, le même fichier avec `app1.crt` et `app1.key` à la place de `web1.crt` et `web1.key`. Terminez
+par `systemctl restart rsyslog` sur les deux clients.
+""").format(collector=self.net_scheme.solution_collector(),
+                  forward=self.net_scheme.solution_forward("web1")), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `logsrv`, le fichier complet du collecteur :
@@ -1021,6 +1188,30 @@ rsyslog prévenu pour qu'il écrive dans les nouveaux fichiers. Vérifiez avec `
 essayez une rotation forcée sur une copie limitée à un répertoire (pas sur l'original : vous perdriez
 l'historique au bout de {rotate} essais).
 """).format(logrotate=LOGROTATE_FILE, remote=REMOTE_ROOT, rotate=d.rotate_count)
+            + hint(tr("""
+**Indice 1.** Un fichier complet, avec le sens de chaque ligne, est dans la section @@ref:rotation@@ : il reste à
+adapter le chemin, la fréquence et le nombre de fichiers gardés.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `logrotate -d {logrotate}` doit lister les fichiers de `{remote}/` (`considering log ...`) sans aucune
+  ligne `error:`. Une option mal écrite n'est qu'un avertissement, facile à manquer :
+  `unknown option ... ignoring line`. `log does not need rotating` est normal ici.
+- Oublier `postrotate` ne provoque aucune erreur : après la rotation, les nouveaux messages continuent
+  d'aller dans `x.log.1`, et `x.log` ne réapparaît pas.
+- Pour l'essai forcé, donnez à la copie son propre fichier d'état :
+  `logrotate -f -s /tmp/state /tmp/copy`. Envoyez ensuite un message et regardez dans quel fichier il
+  arrive.
+""").format(logrotate=LOGROTATE_FILE, remote=REMOTE_ROOT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `logsrv`, dans `{logrotate}` :
+
+```
+{conf}```
+
+puis `logrotate -d {logrotate}`. Il n'y a rien à redémarrer : `logrotate.timer` lit ce fichier chaque jour.
+""").format(logrotate=LOGROTATE_FILE, conf=self.net_scheme.solution_logrotate()), level=3)
             + instructor(
                 tr("""
 **Solution.** `{logrotate}` :
@@ -1660,6 +1851,63 @@ Sections @@ref:protocol@@ to @@ref:filter@@ of the Informations tab. On `app1`:
 3. in `/var/log/auth.log`, an address tried to guess ssh passwords.
 """,
     """
+**Indice 1.** Les règles (sélecteurs, `if ... then`, `stop`) sont dans la section @@ref:filter@@, dont l'exemple fait
+presque ce qui est demandé ; la vérification et l'application d'un fichier de `/etc/rsyslog.d/`, dans la
+section @@ref:config@@ ; la recherche des échecs ssh, dans la section @@ref:search@@.
+""": """
+**Hint 1.** The rules (selectors, `if ... then`, `stop`) are in section @@ref:filter@@, whose example does nearly
+what is asked; how to check and apply a file of `/etc/rsyslog.d/` is in section @@ref:config@@; the
+search for the ssh failures is in section @@ref:search@@.
+""",
+    """
+**Indice 2.**
+
+- `rsyslogd -N1` nomme le fichier et la ligne. Lisez la **première** erreur : une parenthèse oubliée dans
+  votre fichier en provoque d'autres, dans `/etc/rsyslog.conf`, qui est bon.
+- L'ordre compte : les deux écritures d'abord, `stop` en dernier. Placé avant elles, il jette les
+  messages sans aucune erreur, et `/var/log/shop/` n'est même pas créé.
+- « `warning` ou plus grave » : un sélecteur le dit avec le nom seul ; une comparaison de
+  `$syslogseverity` porte sur le code, plus **petit** quand c'est plus grave.
+- Essayez les trois cas avec `logger -p {facility}.info`, `{facility}.warning`, puis une autre facility :
+  seul le deuxième arrive dans `{alert}`, seul le dernier dans `/var/log/syslog`.
+""": """
+**Hint 2.**
+
+- `rsyslogd -N1` names the file and the line. Read the **first** error: a forgotten parenthesis in your
+  file causes others, in `/etc/rsyslog.conf`, which is right.
+- The order matters: the two writes first, `stop` last. Placed before them, it drops the messages
+  without any error, and `/var/log/shop/` is not even created.
+- "`warning` or more severe": a selector says it with the name alone; a comparison of
+  `$syslogseverity` is about the code, **smaller** when it is more severe.
+- Try the three cases with `logger -p {facility}.info`, `{facility}.warning`, then another facility:
+  only the second one lands in `{alert}`, only the last one in `/var/log/syslog`.
+""",
+    """
+**Indice 3.** Sur `app1`, dans `/etc/rsyslog.d/30-shop.conf` :
+
+```
+{rules}```
+
+puis `rsyslogd -N1` et `systemctl restart rsyslog`. Pour la recherche, toujours sur `app1` :
+
+```
+cd /var/log
+grep 'Failed password' auth.log | grep -oE 'from [0-9.]+' | sort | uniq -c | sort -rn | head -3
+```
+""": """
+**Hint 3.** On `app1`, in `/etc/rsyslog.d/30-shop.conf`:
+
+```
+{rules}```
+
+then `rsyslogd -N1` and `systemctl restart rsyslog`. For the search, still on `app1`:
+
+```
+cd /var/log
+grep 'Failed password' auth.log | grep -oE 'from [0-9.]+' | sort | uniq -c | sort -rn | head -3
+```
+""",
+    """
 **Solution.** `/etc/rsyslog.d/30-shop.conf` (après l'envoi au collecteur de la partie 3 : un `stop`
 placé avant l'envoi l'empêcherait) :
 
@@ -1694,6 +1942,25 @@ then `rsyslogd -N1` and `systemctl restart rsyslog`. Search:
 - socket through which rsyslog receives the local messages (from journald): @@{socket:/.+}@@
 - address that tried to guess the passwords: @@{attacker_ip:[0-9.]+}@@
 - number of its failed attempts in that file: @@{attack_count:[0-9]+}@@
+""",
+    """
+**Indice 1.**
+
+- PRI : la formule est dans la section @@ref:protocol@@ ; le code de `{facility}` et celui de `warning` se
+  lisent dans le tableau qui la précède.
+- Le fichier des messages `authpriv` et la socket : section @@ref:debian@@ (le tableau, et le paragraphe
+  qui le précède).
+- L'adresse et le nombre : la première ligne de la recherche des « adresses qui échouent le plus »
+  (section @@ref:search@@) ; `uniq -c` écrit le nombre devant l'adresse.
+""": """
+**Hint 1.**
+
+- PRI: the formula is in section @@ref:protocol@@; the code of `{facility}` and that of `warning` are read
+  in the table before it.
+- The file of the `authpriv` messages and the socket: section @@ref:debian@@ (the table, and the
+  paragraph before it).
+- The address and the number: the first line of the search for "the addresses that fail the most"
+  (section @@ref:search@@); `uniq -c` writes the number before the address.
 """,
     """
 **Réponses.** {pri} ; `{auth_file}` ; `{socket}` ; `{attacker_ip}` ; {attack_count}.
@@ -1734,6 +2001,50 @@ Try from `web1`: `logger -n logsrv -P 514 -T "TCP test"`, then
 `echo '<134>Nov 12 08:00:00 fake-name test: hello' | nc -u -w1 logsrv 514`. Where does the second one land?
 """,
     """
+**Indice 1.** Le gabarit qui compose le nom du fichier est dans la section @@ref:properties@@, les modules, les deux
+entrées et le **ruleset** dans la section @@ref:receive@@, avec les essais par `logger` et par `nc`.
+""": """
+**Hint 1.** The template that builds the file name is in section @@ref:properties@@; the modules, the two inputs and
+the **ruleset** are in section @@ref:receive@@, with the trials by `logger` and by `nc`.
+""",
+    """
+**Indice 2.**
+
+- `ss -ltnup | grep 514` doit montrer `rsyslogd` deux fois : en `udp` et en `tcp`. Sinon, `logger -T`
+  répond `failed to connect to logsrv port 514`.
+- Les messages reçus arrivent aussi dans `/var/log/syslog`, et ceux de `logsrv` dans `{remote}/logsrv/` :
+  l'action n'est pas dans un `ruleset`, ou les entrées ne le nomment pas (`ruleset="..."` sur
+  **chacune**).
+- Un fichier par programme, pas par processus : la propriété à mettre dans le nom du fichier est
+  l'étiquette **sans** le PID.
+""": """
+**Hint 2.**
+
+- `ss -ltnup | grep 514` must show `rsyslogd` twice: in `udp` and in `tcp`. Otherwise `logger -T`
+  answers `failed to connect to logsrv port 514`.
+- The received messages also land in `/var/log/syslog`, and those of `logsrv` in `{remote}/logsrv/`: the
+  action is not in a `ruleset`, or the inputs do not name it (`ruleset="..."` on **each** of them).
+- One file per program, not per process: the property to put in the file name is the tag **without** the
+  PID.
+""",
+    """
+**Indice 3.** Sur `logsrv`, dans `/etc/rsyslog.d/10-collector.conf` :
+
+```
+{collector}```
+
+puis `rsyslogd -N1` et `systemctl restart rsyslog`. Après les deux essais de l'énoncé, `ls -R {remote}`
+sur `logsrv` montre où ils sont arrivés.
+""": """
+**Hint 3.** On `logsrv`, in `/etc/rsyslog.d/10-collector.conf`:
+
+```
+{collector}```
+
+then `rsyslogd -N1` and `systemctl restart rsyslog`. After the two trials of the question, `ls -R {remote}`
+on `logsrv` shows where they landed.
+""",
+    """
 **Solution.** `/etc/rsyslog.d/10-collector.conf` sur `logsrv` (sans l'entrée 6514, ajoutée à la
 partie 5) :
 
@@ -1760,6 +2071,13 @@ Propriété de rsyslog qui donne l'adresse de la machine qui a réellement envoy
 """: """
 rsyslog property that gives the address of the machine that really sent the message:
 @@{sender_property:>hostname|fromhost|fromhost-ip|programname|syslogtag}@@
+""",
+    """
+**Indice 1.** Les propriétés sont décrites au début et à la fin de la section @@ref:properties@@ : distinguez ce que le
+message **déclare** de ce que rsyslog constate sur la connexion ; on demande une **adresse**, pas un nom.
+""": """
+**Hint 1.** The properties are described at the beginning and at the end of section @@ref:properties@@: tell what the
+message **declares** from what rsyslog sees on the connection; an **address** is asked, not a name.
 """,
     "un message UDP rangé par émetteur et programme": "a UDP message stored by sender and program",
     "un message TCP rangé par émetteur et programme": "a TCP message stored by sender and program",
@@ -1789,6 +2107,55 @@ Section @@ref:forward@@. On `web1` and on `app1`:
 
 Check the arrival in `{remote}/web1/` and `{remote}/app1/`, and the connections with
 `ss -tn state established` on `logsrv`.
+""",
+    """
+**Indice 1.** L'action `omfwd` et le rôle de chacun de ses paramètres (la file, les nouvelles tentatives) sont dans la
+section @@ref:forward@@ ; l'ordre de lecture des fichiers, dans la section @@ref:config@@ ; l'effet d'un
+`stop`, dans la section @@ref:filter@@.
+""": """
+**Hint 1.** The `omfwd` action and the role of each of its parameters (the queue, the retries) are in section
+@@ref:forward@@; the order in which the files are read is in section @@ref:config@@; the effect of a
+`stop` is in section @@ref:filter@@.
+""",
+    """
+**Indice 2.**
+
+- Sur `app1`, l'envoi doit être lu **avant** la règle de la partie 1 (un numéro plus petit dans le nom du
+  fichier) : sinon son `stop` empêche les messages de `shop` de partir, sans aucune erreur.
+- Pour l'essai de panne, `systemctl stop rsyslog` ne suffit pas : la socket le relance aussitôt. Sur
+  `logsrv`, `systemctl stop syslog.socket rsyslog`, puis plus tard `systemctl start rsyslog` ; les
+  messages arrivent en quelques secondes, avec l'heure de leur envoi.
+- `cannot connect to logsrv.{domain}:514 ... Connection refused` dans `journalctl -u rsyslog` d'un
+  client : le collecteur n'écoute pas.
+- `/var/spool/rsyslog` reste vide pendant l'essai : c'est normal, la file ne va sur disque que si elle
+  déborde ou à l'arrêt de rsyslog.
+""": """
+**Hint 2.**
+
+- On `app1`, the forwarding must be read **before** the rule of part 1 (a smaller number in the file
+  name): otherwise its `stop` keeps the messages of `shop` from leaving, without any error.
+- For the outage trial, `systemctl stop rsyslog` is not enough: the socket starts it again at once. On
+  `logsrv`, `systemctl stop syslog.socket rsyslog`, then later `systemctl start rsyslog`; the messages
+  arrive within a few seconds, with the time they were sent.
+- `cannot connect to logsrv.{domain}:514 ... Connection refused` in `journalctl -u rsyslog` of a client:
+  the collector is not listening.
+- `/var/spool/rsyslog` stays empty during the trial: this is normal, the queue goes to disk only if it
+  overflows or when rsyslog stops.
+""",
+    """
+**Indice 3.** Sur `web1` **et** sur `app1`, le même fichier `/etc/rsyslog.d/10-forward.conf` :
+
+```
+{forward}```
+
+puis `rsyslogd -N1` et `systemctl restart rsyslog` sur chacune.
+""": """
+**Hint 3.** On `web1` **and** on `app1`, the same file `/etc/rsyslog.d/10-forward.conf`:
+
+```
+{forward}```
+
+then `rsyslogd -N1` and `systemctl restart rsyslog` on each of them.
 """,
     """
 **Solution.** `/etc/rsyslog.d/10-forward.conf` sur chaque client (avant les fichiers qui contiennent
@@ -1832,6 +2199,71 @@ Sections @@ref:imfile@@ and @@ref:search@@.
    scanned the server looking for well-known pages.
 """,
     """
+**Indice 1.** Le module, l'entrée `imfile` et la ligne qui évite la copie locale sont dans la section @@ref:imfile@@ ;
+le comptage des clients d'un serveur web, dans la section @@ref:search@@.
+""": """
+**Hint 1.** The module, the `imfile` input and the line that avoids the local copy are in section @@ref:imfile@@; how
+to count the clients of a web server is in section @@ref:search@@.
+""",
+    """
+**Indice 2.**
+
+- Le `stop` doit être lu **après** l'envoi au collecteur (`20-...` après `10-forward.conf`), et comparer
+  `$syslogtag` à l'étiquette **avec** ses deux-points : `{tag}`.
+- Le programme est l'étiquette sans les deux-points : la journée doit être dans
+  `{remote}/web1/nginx-access.log`, plus de mille lignes.
+- Il n'y a que quelques lignes ? `imfile` avait déjà lu l'historique (mauvaise étiquette, ou envoi pas
+  encore en place) et ne le relit pas. Sur le client : `systemctl stop syslog.socket rsyslog`, effacez
+  `/var/spool/rsyslog/imfile-state*`, puis `systemctl start rsyslog`.
+- Sur le collecteur, chaque ligne commence par la date, la machine et l'étiquette : l'adresse n'est plus
+  le premier champ pour `awk`.
+""": """
+**Hint 2.**
+
+- The `stop` must be read **after** the forwarding to the collector (`20-...` after `10-forward.conf`),
+  and compare `$syslogtag` with the tag **including** its colon: `{tag}`.
+- The program is the tag without the colon: the day must be in `{remote}/web1/nginx-access.log`, more
+  than a thousand lines.
+- Only a few lines? `imfile` had already read the history (wrong tag, or forwarding not yet in place) and
+  does not read it again. On the client: `systemctl stop syslog.socket rsyslog`, delete
+  `/var/spool/rsyslog/imfile-state*`, then `systemctl start rsyslog`.
+- On the collector, every line starts with the date, the machine and the tag: the address is no longer the
+  first field for `awk`.
+""",
+    """
+**Indice 3.** Dans `/etc/rsyslog.d/20-files.conf`, sur `web1` :
+
+```
+{web1}```
+
+et sur `app1` :
+
+```
+{app1}```
+
+puis `systemctl restart rsyslog` sur les deux. Quelques secondes après, sur `logsrv` :
+
+```
+awk '{{print $4}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3
+```
+""": """
+**Hint 3.** In `/etc/rsyslog.d/20-files.conf`, on `web1`:
+
+```
+{web1}```
+
+and on `app1`:
+
+```
+{app1}```
+
+then `systemctl restart rsyslog` on both. A few seconds later, on `logsrv`:
+
+```
+awk '{{print $4}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3
+```
+""",
+    """
 **Solution.** `/etc/rsyslog.d/20-files.conf` sur `web1` :
 
 ```
@@ -1869,6 +2301,15 @@ field of an access line is the fifth of the collector's line). Answers: `{scanne
 - address that scanned `web1`: @@{scanner_ip:[0-9.]+}@@
 - number of requests it made during that day: @@{scanner_count:[0-9]+}@@
 """,
+    """
+**Indice 1.** Les deux valeurs sont sur la première ligne du comptage des adresses (section @@ref:search@@) fait sur
+`{remote}/web1/nginx-access.log` : cette adresse a bien plus de requêtes que la suivante, et `uniq -c`
+écrit le nombre devant elle.
+""": """
+**Hint 1.** Both values are on the first line of the count of the addresses (section @@ref:search@@) made on
+`{remote}/web1/nginx-access.log`: this address has far more requests than the next one, and `uniq -c`
+writes the number before it.
+""",
     "le journal d'accès de web1 arrive au collecteur": "the access log of web1 reaches the collector",
     "le fichier d'audit d'app1 arrive au collecteur": "the audit file of app1 reaches the collector",
     "sans copie locale": "without a local copy",
@@ -1900,6 +2341,67 @@ Section @@ref:tls@@. With the certificates of `{tls_dir}/`:
    port 514.
 
 The log of the collector (`journalctl -u rsyslog`) shows the rejected connections.
+""",
+    """
+**Indice 1.** L'entrée du collecteur, la déclaration des certificats dans `global()` et les paramètres de l'action des
+clients sont dans la section @@ref:tls@@, avec ce que vérifie chaque mode d'authentification. Le nom que
+porte un certificat de `{tls_dir}/` se lit avec la commande `openssl` de la section @@ref:cheatsheet@@.
+""": """
+**Hint 1.** The input of the collector, the declaration of the certificates in `global()` and the parameters of the
+clients' action are in section @@ref:tls@@, with what each authentication mode checks. The name held by a
+certificate of `{tls_dir}/` is read with the `openssl` command of section @@ref:cheatsheet@@.
+""",
+    """
+**Indice 2.**
+
+- Le collecteur d'abord : tant qu'il n'écoute pas sur 6514, le journal des clients répète
+  `cannot connect to logsrv.{domain}:6514 ... Connection refused`.
+- `peer name not authorized` : le nom autorisé n'est pas celui du certificat, que la même ligne donne
+  (`DNSname: ...`). Écrivez les noms complets. Dans le journal du collecteur, corrigez `permittedPeer` ;
+  dans celui d'un client, `StreamDriverPermittedPeers`.
+- `An unexpected TLS packet was received` sur le collecteur : un client parle en clair au port 6514, il
+  manque les paramètres `StreamDriver...` de son action.
+- Transformez l'action de la partie 3, n'en ajoutez pas une seconde : sur `logsrv`,
+  `ss -tn state established` ne doit plus montrer les clients que sur le port 6514.
+""": """
+**Hint 2.**
+
+- The collector first: as long as it does not listen on 6514, the log of the clients repeats
+  `cannot connect to logsrv.{domain}:6514 ... Connection refused`.
+- `peer name not authorized`: the permitted name is not the one of the certificate, which the same line
+  gives (`DNSname: ...`). Write the full names. In the log of the collector, correct `permittedPeer`; in
+  that of a client, `StreamDriverPermittedPeers`.
+- `An unexpected TLS packet was received` on the collector: a client speaks in cleartext to port 6514, the
+  `StreamDriver...` parameters of its action are missing.
+- Transform the action of part 3, do not add a second one: on `logsrv`, `ss -tn state established` must
+  show the clients on port 6514 only.
+""",
+    """
+**Indice 3.** Sur `logsrv`, `/etc/rsyslog.d/10-collector.conf` en entier :
+
+```
+{collector}```
+
+puis `systemctl restart rsyslog`. Sur `web1`, `/etc/rsyslog.d/10-forward.conf` devient :
+
+```
+{forward}```
+
+Sur `app1`, le même fichier avec `app1.crt` et `app1.key` à la place de `web1.crt` et `web1.key`. Terminez
+par `systemctl restart rsyslog` sur les deux clients.
+""": """
+**Hint 3.** On `logsrv`, the whole `/etc/rsyslog.d/10-collector.conf`:
+
+```
+{collector}```
+
+then `systemctl restart rsyslog`. On `web1`, `/etc/rsyslog.d/10-forward.conf` becomes:
+
+```
+{forward}```
+
+On `app1`, the same file with `app1.crt` and `app1.key` in place of `web1.crt` and `web1.key`. End with
+`systemctl restart rsyslog` on both clients.
 """,
     """
 **Solution.** Sur `logsrv`, le fichier complet du collecteur :
@@ -1948,6 +2450,50 @@ Section @@ref:rotation@@. On `logsrv`, write **`{logrotate}`** for the files of
 rsyslog notified so that it writes into the new files. Check with `logrotate -d`, then
 try a forced rotation on a copy limited to one directory (not on the original: you would lose
 the history after {rotate} tries).
+""",
+    """
+**Indice 1.** Un fichier complet, avec le sens de chaque ligne, est dans la section @@ref:rotation@@ : il reste à
+adapter le chemin, la fréquence et le nombre de fichiers gardés.
+""": """
+**Hint 1.** A complete file, with the meaning of each line, is in section @@ref:rotation@@: the path, the frequency
+and the number of files kept are left to adapt.
+""",
+    """
+**Indice 2.**
+
+- `logrotate -d {logrotate}` doit lister les fichiers de `{remote}/` (`considering log ...`) sans aucune
+  ligne `error:`. Une option mal écrite n'est qu'un avertissement, facile à manquer :
+  `unknown option ... ignoring line`. `log does not need rotating` est normal ici.
+- Oublier `postrotate` ne provoque aucune erreur : après la rotation, les nouveaux messages continuent
+  d'aller dans `x.log.1`, et `x.log` ne réapparaît pas.
+- Pour l'essai forcé, donnez à la copie son propre fichier d'état :
+  `logrotate -f -s /tmp/state /tmp/copy`. Envoyez ensuite un message et regardez dans quel fichier il
+  arrive.
+""": """
+**Hint 2.**
+
+- `logrotate -d {logrotate}` must list the files of `{remote}/` (`considering log ...`) without any
+  `error:` line. A misspelt option is only a warning, easy to miss: `unknown option ... ignoring line`.
+  `log does not need rotating` is normal here.
+- Forgetting `postrotate` causes no error: after the rotation, the new messages keep going into
+  `x.log.1`, and `x.log` does not come back.
+- For the forced trial, give the copy its own state file: `logrotate -f -s /tmp/state /tmp/copy`. Then
+  send a message and look at which file it lands in.
+""",
+    """
+**Indice 3.** Sur `logsrv`, dans `{logrotate}` :
+
+```
+{conf}```
+
+puis `logrotate -d {logrotate}`. Il n'y a rien à redémarrer : `logrotate.timer` lit ce fichier chaque jour.
+""": """
+**Hint 3.** On `logsrv`, in `{logrotate}`:
+
+```
+{conf}```
+
+then `logrotate -d {logrotate}`. There is nothing to restart: `logrotate.timer` reads this file every day.
 """,
     """
 **Solution.** `{logrotate}` :

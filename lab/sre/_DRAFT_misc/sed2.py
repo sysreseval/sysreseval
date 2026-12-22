@@ -41,7 +41,7 @@ from datetime import date, datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
@@ -1181,6 +1181,32 @@ backups too).
 Sections @@ref:subst@@ and @@ref:regex@@ of the Informations tab. On `app`, write the three scripts below in
 `/root/sed`, then check them with `sed-check`.
 """)
+            + hint(tr("""
+**Hint 1.** The replacement and the flags of `s` are in section @@ref:subst@@, the groups, the forms
+of `-E`, `\\b` and the count of the fields in section @@ref:regex@@. The outputs to obtain are in
+`/root/sed/expected`, one file per script.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `iso-dates.sed` and `mask.sed` run with `-E`: `( )` and `{4}` without backslash. `nth.sed` runs
+  without it.
+- `invalid reference \\1` in the message of sed means that the regex has no group: `\\(...\\)` is a pair of
+  plain parentheses with `-E`.
+- After `DIFFERENT`, `sed-check` marks with `-` the lines that it expects and with `+` yours: compare
+  the two forms of the same line.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** Two ways to try a regex on `app` before writing the script: on one line, the groups shown
+between brackets, then on the log, only the lines that it changes:
+
+```
+echo 'due 05/03/2026' | sed -E 's#([0-9]{2})/#[\\1]#g'
+sed -E -n 's/password=/<&>/gp' /var/log/app/auth.log
+```
+
+Then, after each script, `sed-check NAME`.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `app`: two billing logs (`iso-dates`), two authentication logs
 (`mask`: a tab after a password value), two CSV exports (`nth`: the field {field} empty in one record, the
@@ -1203,6 +1229,29 @@ The files of the evaluation have several dates on a line, dates at the start and
 number (`123/45/67890`, `12/03/20261`), a date glued to a letter (`x12/03/2026`), a date of one-digit day
 and month (`1/2/2026`).
 """)
+            + hint(tr("""
+**Hint 1.** The groups in the replacement, the flag for every match and the choice of the delimiter
+are in section @@ref:subst@@; `{2}` and the word boundary `\\b` in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Three groups, the day, the month and the year, written in the reverse order in the replacement; the
+  slashes stay outside the groups.
+- `unknown option` in the message of sed: a `/` of the date has ended the regex. Take another delimiter,
+  for example `#`.
+- Only the first date of a line changes: a flag is missing.
+- Of two dates separated by a comma, the second one stays: what you wrote around the date has taken the
+  comma. A boundary `\\b` takes no character.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `app`, in `/root/sed/iso-dates.sed`:
+
+```
+{program}```
+
+then `sed-check iso-dates`.
+""").format(program=sol("iso-dates").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** Three groups, swapped in the replacement, `g` for every date, `#` as delimiter so that the
 slashes need no backslash. The word boundaries `\\b` do not take a character: a guard such as
@@ -1231,6 +1280,29 @@ Command: `sed -E -f /root/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app
 The files of the evaluation have two passwords on a line, an empty value, a value holding `&` and `=`,
 a value followed by a tab, two card numbers on a line, and numbers that are no card number.
 """)
+            + hint(tr("""
+**Hint 1.** The negated class instead of `.*`, `\\b` and the reference `\\1` inside the regex are in
+section @@ref:regex@@; the groups in the replacement in section @@ref:subst@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two substitutions, both for every match of the line. The first one: the key as a whole word, then a
+  run, maybe empty, of characters that are no blank.
+- The end of the line disappears after a password: the value was written `.*`. The text after a tab
+  disappears: the value stops at a space only, not at every blank.
+- A card number: the first separator goes in a group, and the two other separators are `\\1`. With `[- ]`
+  three times, the `reference` of `auth.log`, whose separators differ, is masked too.
+- The last four digits are the second group; the replacement puts the separator back three times.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `app`, in `/root/sed/mask.sed`:
+
+```
+{program}```
+
+then `sed-check mask`.
+""").format(program=sol("mask").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** Two substitutions with `g`. The `\\b` before `password` keeps `mypassword` and
 `old_password` out (`_` is a word character); in the second regex, `\\1` repeats the first separator, so
@@ -1253,6 +1325,27 @@ Replace the **field {field}** of every record by `REDACTED`; the header line sta
 the field {field} itself in one record of each file of the evaluation, and the fields before it in
 another one: an empty field is a field all the same.
 """).format(field=d.field)
+            + hint(tr("""
+**Hint 1.** The paragraph "Counting fields" of section @@ref:regex@@ and the number flag of section
+@@ref:subst@@. The address that leaves a line out (`!`) is the one of sed 1.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- One field is a run, maybe empty, of characters that are no comma. No need to write the fields before
+  it: the number at the end of the `s` counts them.
+- When `sed-check nth` shows differences only on the lines that hold `,,` or start with a comma, the
+  regex wants at least one character: the empty fields are not counted.
+- The header must keep its field {field}: give the `s` an address.
+""").format(field=d.field), level=2)
+            + hint(tr("""
+**Hint 3.** On `app`, in `/root/sed/nth.sed`:
+
+```
+{program}```
+
+then `sed-check nth`.
+""").format(program=sol("nth").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** `[^,]*` is one field, and the number flag chooses the {field}th; GNU sed counts the empty
 fields (an empty match between two commas). `1!` keeps the header:
@@ -1274,6 +1367,39 @@ fields (an empty match between two commas). `1!` keeps the header:
             description=tr("""
 Sections @@ref:regex@@ to @@ref:several@@. On `web`, write the three scripts below in `/root/sed`.
 """)
+            + hint(tr("""
+**Hint 1.** The greed of `.*`, the negated classes and the whole words are in section @@ref:regex@@,
+`\\U` and `\\E` in section @@ref:case@@, the order of the commands and `-n` with `p` in section
+@@ref:several@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Try each script with the options of its question: `domain.sed` without `-E` (a group would be
+  `\\(...\\)`), `env.sed` with `-E`, `requests.sed` with `-E -n`.
+- A part of a line that ends at a known character is a negated class: `[^"]*`, `[^ ]+`. `.*` goes as far
+  as it can, to the **last** place where the rest still matches.
+- `sed --debug` prints, after each `s`, the text taken by the regex and by each group, under
+  `MATCHED REGEX REGISTERS`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** Look at the data on `web`; the dots of the `grep` are not escaped, so it shows the names
+that look like the domain too:
+
+```
+grep -n -i '{old}' /srv/www/intranet/index.html
+cat -A /etc/app/settings.conf
+head -n 5 /var/log/nginx/access.log
+```
+
+What a group takes when it is too greedy (`[a = b] [c]`):
+
+```
+echo 'a = b=c' | sed -E 's/^(.*)=(.*)$/[\\1] [\\2]/'
+```
+
+Then, after each script, `sed-check NAME`.
+""").format(old=d.old_domain), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `web`: two pages (`domain`: the domain in host names, mail
 addresses and URLs, and the look-alikes the question names), two configurations (`env`), two access logs
@@ -1296,6 +1422,27 @@ continues after it (`{old}munity.net`).
 The files of the evaluation also have a name that only looks like it, with other characters where
 `{old}` has its dots, and `{old_upper}` in capitals, which stays.
 """).format(old=d.old_domain, new=d.new_domain, old_upper=d.old_domain.upper())
+            + hint(tr("""
+**Hint 1.** The whole words and the dots of a host name are at the end of section @@ref:regex@@, the
+flags in section @@ref:subst@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A dot of the regex matches any character until it is escaped: this is what changes the look-alike of
+  the line `Partner`. In the replacement, a dot is a plain dot.
+- Without a boundary before the name, `my{old}` changes; without a boundary after it, `{old}munity.net`
+  does. `.`, `@`, `/` and `:` are no part of a word: `www.{old}` still matches.
+- One line of the page holds the domain twice. The name in capitals stays: no flag about the case.
+""").format(old=d.old_domain), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, in `/root/sed/domain.sed`:
+
+```
+{program}```
+
+then `sed-check domain`.
+""").format(program=sol("domain").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** The dots escaped (else they match any character), `\\b` at both ends, `g`:
 
@@ -1319,6 +1466,29 @@ the `=` and the blanks that follow it, kept as it is: it may hold spaces and `=`
 (`api_query = https://api.example.net/v1?key=1&mode=full`). The comments, the empty lines and the lines
 of blanks are not printed.
 """)
+            + hint(tr("""
+**Hint 1.** `\\U` and `\\E` are in section @@ref:case@@, the example `key = a=b` in section
+@@ref:regex@@, the effect of the order of the commands in section @@ref:several@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- First a deletion: blanks or nothing, then `#`, `;` or the end of the line. After it, only settings are
+  left for the `s`.
+- Two groups. The name is made of the characters that the question allows: with `(.*)`, the first group
+  of `api_query` goes up to the last `=` of its value.
+- The blanks around `=` stand between the two groups, so they are lost; the quotes are plain characters
+  of the replacement.
+- The value comes out in capitals too: `\\U` has not been stopped after the name.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, in `/root/sed/env.sed`:
+
+```
+{program}```
+
+then `sed-check env`.
+""").format(program=sol("env").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** The comments and empty lines deleted first; then two groups, the first one made of the
 characters of a name (with `(.*)` it would take everything up to the **last** `=`), `\\U...\\E` around the
@@ -1345,6 +1515,29 @@ For each line whose request (between the first double quotes) has the form `METH
 print the method, the path and the status code, separated by a space: `GET /index.html 200`. The other
 lines (a request `-`, a request without version, binary garbage) are not printed.
 """)
+            + hint(tr("""
+**Hint 1.** The extraction with `-n` and the flag `p` is in sections @@ref:subst@@ and
+@@ref:several@@, the negated classes in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- One `s` whose regex describes the **whole** line, from `^` to `$`: what it does not take stays in the
+  output. In order: three fields without blank, the date between brackets, the request between quotes,
+  three digits, the rest.
+- Three groups only: the method, the path, the status code. `HTTP/` and the version are written outside
+  the groups; without them in the regex, the request without version is printed too.
+- A literal bracket is `\\[`; "anything but a `]`" is `[^]]`, the `]` right after the `^`. The `/` of
+  `HTTP/` is written `\\/`, or change the delimiter.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, in `/root/sed/requests.sed`:
+
+```
+{program}```
+
+then `sed-check requests`.
+""").format(program=sol("requests").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** One substitution that rewrites the whole line from three groups, printed by the flag `p`
 only when it matched (and `-n` silences the others):
@@ -1369,6 +1562,39 @@ to the other machines. Write the three scripts below in `/root/sed`. They are ru
 evaluation then prints the file. Try them on copies (`sed-check` does): `cp /srv/config/hosts /tmp/h;
 sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
 """)
+            + hint(tr("""
+**Hint 1.** What `-i` and `-i.bak` really do, and how to make a script idempotent, are in section
+@@ref:inplace@@; the usual changes of a configuration file are in section @@ref:config@@. The files are
+in `/srv/config`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Never run your `sed -i` on `/srv/config` itself: `sed-check` starts from these files, and an edited
+  one no longer gives the output that it expects.
+- With `-i`, nothing comes out on the screen: print the file afterwards, or compare it with the original
+  (`diff`).
+- Test the second run as well as the first one: it must change nothing.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `gateway`, a trial on a copy, for `hosts.sed` for example:
+
+```
+cp /srv/config/hosts /tmp/h
+sed -i -f /root/sed/hosts.sed /tmp/h
+diff /srv/config/hosts /tmp/h
+```
+
+then the second run, which must print `idempotent`:
+
+```
+cp /tmp/h /tmp/h1
+sed -i -f /root/sed/hosts.sed /tmp/h
+diff /tmp/h1 /tmp/h && echo idempotent
+```
+
+`sed-check` makes both runs by itself.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `gateway`: two sshd_config (the Debian defaults with a first
 `match` line in lower case, then a file with active settings, a setting after the `#Match` comment and two
@@ -1398,6 +1624,31 @@ sshd may be written in any case (`permitrootlogin yes`); other keywords that hol
 change (a `#Match` comment is no `Match` line, even when settings follow it). Run twice, the script
 changes nothing more: the evaluation runs it twice in a row on its second file.
 """).format(port=d.ssh_port)
+            + hint(tr("""
+**Hint 1.** The table and the last paragraph of section @@ref:config@@: a setting commented out or
+not, a change limited to a part of the file, a keyword in any case. The flag `I` is in section
+@@ref:subst@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The part to leave alone is a range, from the first `Match` line to the last line of the file; with
+  `!`, a block runs on every other line. In the block, one `s` per keyword.
+- The `I` is needed in four places: on the address of the range (one block starts with `match`) and on
+  each `s` (`permitrootlogin`).
+- The range must start at the beginning of a line: else it starts at the comment `#Match User anoncvs`,
+  and the setting that follows this comment does not change.
+- Before the keyword, `#` and blanks, tabs included; right after it, a blank. The `s` takes the whole
+  line (`.*`) and writes it again: a second run gives the same line.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `gateway`, in `/root/sed/sshd.sed`:
+
+```
+{program}```
+
+then `sed-check sshd`.
+""").format(program=sol("sshd").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A block for every line out of the range from the first `Match` to the end; in it, one
 substitution per keyword, which writes the whole line (so a second run writes the same line):
@@ -1426,6 +1677,30 @@ Names that start with `{host}` (`{host}0`, `{host}-old`) are other hosts. In the
 evaluation, the last line is an entry of `{host}`. Run twice, the script gives the same file: the
 evaluation runs it twice in a row on its second file.
 """).format(host=d.host, address=d.host_address)
+            + hint(tr("""
+**Hint 1.** A line that must be there exactly once, deleted then added: the paragraph on idempotency
+of section @@ref:inplace@@, with an example on `nameserver`. The alternative `\\|` and the negated class
+are in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The order of the two commands matters: a `d` that comes first and deletes the last line ends the
+  cycle, and the new line is not added. It is also what a second run does: it deletes the line that the
+  first one has added.
+- The address of the `d` describes the line from its start: characters that are no `#`, a blank, the
+  name, then a blank **or** the end of the line. `\\b{host}\\b` also deletes `{host}-old` and the
+  comments: a dash ends a word.
+- In the text of `a`, `\\t` is a tab: `cat -A` must show `{address}^I{host}$` on the last line.
+""").format(host=d.host, address=d.host_address), level=2)
+            + hint(tr("""
+**Hint 3.** On `gateway`, in `/root/sed/hosts.sed`:
+
+```
+{program}```
+
+then `sed-check hosts`.
+""").format(program=sol("hosts").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** Delete, then add, with the `$a` **first**: when the last line is deleted, a `d` that ran
 before would end the cycle and the `a` would never run. The address allows no `#` before the name, which
@@ -1450,6 +1725,30 @@ of nginx at once (such as `/srv/config/sites/*.conf`), each one keeping its orig
 
 The evaluation prints every file of the directory afterwards, the backups too.
 """).format(listen=d.listen_port, mark=SITES_MARK)
+            + hint(tr("""
+**Hint 1.** Several files edited at once, their backups and the last line of each one are in section
+@@ref:inplace@@; the groups with `-E` in section @@ref:regex@@, their use in the replacement in section
+@@ref:subst@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- What stands around the 80 is kept by groups: before it, `listen`, the blanks and maybe `[::]:`; after
+  it, a `;` or a space. Without this last character, `8080` changes too.
+- `\\1{listen}` is right: a reference has one digit, so this is the group 1 followed by the port.
+- The brackets of `[::]` are literal characters: `\\[::\\]`. Two groups may be nested: their numbers
+  follow the order of the opening parentheses.
+- The mark is added by the command `a` on the last line: with `-i`, each file has its own last line. The
+  option makes the backups, the script does nothing about them.
+""").format(listen=d.listen_port), level=2)
+            + hint(tr("""
+**Hint 3.** On `gateway`, in `/root/sed/sites.sed`:
+
+```
+{program}```
+
+then `sed-check sites`.
+""").format(program=sol("sites").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** The `80` must be followed by `;` or a blank (else `8080` would match); with `-i`, each file
 is a stream of its own, so `$a` adds the mark to each file:
@@ -1478,6 +1777,33 @@ Section @@ref:case@@. Two scripts for the titles of the pages of the site, one t
 2. `title-case.sed`: each **word** (a run of letters) with its first letter in capitals and the others in
    lower case: `hELLO o'neil, e-mail` becomes `Hello O'Neil, E-Mail`. Everything else stays.
 """)
+            + hint(tr("""
+**Hint 1.** The table and the last paragraph of section @@ref:case@@ (the order of the sequences
+matters); several `s` one after the other are in section @@ref:several@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `slug.sed`: first every run of other characters becomes one `-` (`+` in the regex, `g` as flag), which
+  may leave a dash at the start and one at the end: remove each of them with its own `s`. The lower case
+  comes last, on the whole line.
+- `title-case.sed`: a word is a run of letters, small **and** capital: with `[a-z]+`, `SED` stays as it
+  is. The apostrophe and the dash are no letters, so `O'Neil` and `E-Mail` come out by themselves.
+- Every word comes out entirely in lower case: the two sequences are in the wrong order.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `gateway`, in `/root/sed/slug.sed`:
+
+```
+{slug}```
+
+and in `/root/sed/title-case.sed`:
+
+```
+{title_case}```
+
+then `sed-check slug title-case`.
+""").format(slug=sol("slug").partition("\n")[2], title_case=sol("title-case").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** `slug.sed`: the runs replaced, the ends trimmed, then everything in lower case:
 
@@ -2046,6 +2372,55 @@ Sections @@ref:subst@@ et @@ref:regex@@ de l'onglet Informations. Sur `app`, éc
 ci-dessous dans `/root/sed`, puis vérifiez-les avec `sed-check`.
 """,
     """
+**Hint 1.** The replacement and the flags of `s` are in section @@ref:subst@@, the groups, the forms
+of `-E`, `\\b` and the count of the fields in section @@ref:regex@@. The outputs to obtain are in
+`/root/sed/expected`, one file per script.
+""": """
+**Indice 1.** Le remplacement et les drapeaux de `s` sont dans la section @@ref:subst@@, les groupes,
+les formes de `-E`, `\\b` et le compte des champs dans la section @@ref:regex@@. Les sorties à obtenir
+sont dans `/root/sed/expected`, un fichier par script.
+""",
+    """
+**Hint 2.**
+
+- `iso-dates.sed` and `mask.sed` run with `-E`: `( )` and `{4}` without backslash. `nth.sed` runs
+  without it.
+- `invalid reference \\1` in the message of sed means that the regex has no group: `\\(...\\)` is a pair of
+  plain parentheses with `-E`.
+- After `DIFFERENT`, `sed-check` marks with `-` the lines that it expects and with `+` yours: compare
+  the two forms of the same line.
+""": """
+**Indice 2.**
+
+- `iso-dates.sed` et `mask.sed` sont lancés avec `-E` : `( )` et `{4}` sans barre oblique inverse.
+  `nth.sed` est lancé sans.
+- `invalid reference \\1` dans le message de sed veut dire que l'expression n'a pas de groupe : `\\(...\\)`
+  est une paire de parenthèses ordinaires avec `-E`.
+- Après `DIFFERENT`, `sed-check` marque par `-` les lignes qu'il attend et par `+` les vôtres : comparez
+  les deux formes d'une même ligne.
+""",
+    """
+**Hint 3.** Two ways to try a regex on `app` before writing the script: on one line, the groups shown
+between brackets, then on the log, only the lines that it changes:
+
+```
+echo 'due 05/03/2026' | sed -E 's#([0-9]{2})/#[\\1]#g'
+sed -E -n 's/password=/<&>/gp' /var/log/app/auth.log
+```
+
+Then, after each script, `sed-check NAME`.
+""": """
+**Indice 3.** Deux manières d'essayer une expression sur `app` avant d'écrire le script : sur une ligne,
+les groupes montrés entre crochets, puis sur le journal, seulement les lignes qu'elle change :
+
+```
+echo 'due 05/03/2026' | sed -E 's#([0-9]{2})/#[\\1]#g'
+sed -E -n 's/password=/<&>/gp' /var/log/app/auth.log
+```
+
+Ensuite, après chaque script, `sed-check NOM`.
+""",
+    """
 **For the instructor.** The hidden inputs of `app`: two billing logs (`iso-dates`), two authentication logs
 (`mask`: a tab after a password value), two CSV exports (`nth`: the field {field} empty in one record, the
 fields before it empty in another).
@@ -2080,6 +2455,50 @@ Les fichiers de l'évaluation contiennent plusieurs dates sur une ligne, des dat
 ligne, **deux dates séparées seulement par une virgule** (`01/02/2026,28/02/2026`), et des choses qui ne sont
 pas des dates : un nombre plus long (`123/45/67890`, `12/03/20261`), une date collée à une lettre
 (`x12/03/2026`), une date dont le jour et le mois n'ont qu'un chiffre (`1/2/2026`).
+""",
+    """
+**Hint 1.** The groups in the replacement, the flag for every match and the choice of the delimiter
+are in section @@ref:subst@@; `{2}` and the word boundary `\\b` in section @@ref:regex@@.
+""": """
+**Indice 1.** Les groupes dans le remplacement, le drapeau pour toutes les correspondances et le choix
+du délimiteur sont dans la section @@ref:subst@@ ; `{2}` et la limite de mot `\\b` dans la section
+@@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- Three groups, the day, the month and the year, written in the reverse order in the replacement; the
+  slashes stay outside the groups.
+- `unknown option` in the message of sed: a `/` of the date has ended the regex. Take another delimiter,
+  for example `#`.
+- Only the first date of a line changes: a flag is missing.
+- Of two dates separated by a comma, the second one stays: what you wrote around the date has taken the
+  comma. A boundary `\\b` takes no character.
+""": """
+**Indice 2.**
+
+- Trois groupes, le jour, le mois et l'année, écrits dans l'ordre inverse dans le remplacement ; les
+  barres obliques restent hors des groupes.
+- `unknown option` dans le message de sed : un `/` de la date a terminé l'expression. Prenez un autre
+  délimiteur, par exemple `#`.
+- Seule la première date d'une ligne change : il manque un drapeau.
+- De deux dates séparées par une virgule, la seconde reste : ce que vous avez écrit autour de la date a
+  pris la virgule. Une limite `\\b` ne prend aucun caractère.
+""",
+    """
+**Hint 3.** On `app`, in `/root/sed/iso-dates.sed`:
+
+```
+{program}```
+
+then `sed-check iso-dates`.
+""": """
+**Indice 3.** Sur `app`, dans `/root/sed/iso-dates.sed` :
+
+```
+{program}```
+
+puis `sed-check iso-dates`.
 """,
     """
 **Solution.** Three groups, swapped in the replacement, `g` for every date, `#` as delimiter so that the
@@ -2130,6 +2549,50 @@ contient `&` et `=`, une valeur suivie d'une tabulation, deux numéros de carte 
 ne sont pas des numéros de carte.
 """,
     """
+**Hint 1.** The negated class instead of `.*`, `\\b` and the reference `\\1` inside the regex are in
+section @@ref:regex@@; the groups in the replacement in section @@ref:subst@@.
+""": """
+**Indice 1.** La classe niée à la place de `.*`, `\\b` et la référence `\\1` dans l'expression elle-même
+sont dans la section @@ref:regex@@ ; les groupes dans le remplacement, dans la section @@ref:subst@@.
+""",
+    """
+**Hint 2.**
+
+- Two substitutions, both for every match of the line. The first one: the key as a whole word, then a
+  run, maybe empty, of characters that are no blank.
+- The end of the line disappears after a password: the value was written `.*`. The text after a tab
+  disappears: the value stops at a space only, not at every blank.
+- A card number: the first separator goes in a group, and the two other separators are `\\1`. With `[- ]`
+  three times, the `reference` of `auth.log`, whose separators differ, is masked too.
+- The last four digits are the second group; the replacement puts the separator back three times.
+""": """
+**Indice 2.**
+
+- Deux substitutions, toutes deux pour chaque correspondance de la ligne. La première : la clé en mot
+  entier, puis une suite, éventuellement vide, de caractères qui ne sont pas des blancs.
+- La fin de la ligne disparaît après un mot de passe : la valeur est écrite `.*`. Le texte après une
+  tabulation disparaît : la valeur ne s'arrête qu'à une espace, pas à n'importe quel blanc.
+- Un numéro de carte : le premier séparateur va dans un groupe, et les deux autres séparateurs sont
+  `\\1`. Avec trois fois `[- ]`, la `reference` de `auth.log`, dont les séparateurs diffèrent, est
+  masquée aussi.
+- Les quatre derniers chiffres sont le deuxième groupe ; le remplacement remet le séparateur trois fois.
+""",
+    """
+**Hint 3.** On `app`, in `/root/sed/mask.sed`:
+
+```
+{program}```
+
+then `sed-check mask`.
+""": """
+**Indice 3.** Sur `app`, dans `/root/sed/mask.sed` :
+
+```
+{program}```
+
+puis `sed-check mask`.
+""",
+    """
 **Solution.** Two substitutions with `g`. The `\\b` before `password` keeps `mypassword` and
 `old_password` out (`_` is a word character); in the second regex, `\\1` repeats the first separator, so
 that both other separators must be the same:
@@ -2163,6 +2626,45 @@ champs sont vides, le champ {field} lui-même dans un enregistrement de chaque f
 champs qui le précèdent dans un autre : un champ vide n'en est pas moins un champ.
 """,
     """
+**Hint 1.** The paragraph "Counting fields" of section @@ref:regex@@ and the number flag of section
+@@ref:subst@@. The address that leaves a line out (`!`) is the one of sed 1.
+""": """
+**Indice 1.** Le paragraphe sur le compte des champs de la section @@ref:regex@@ et le drapeau numérique
+de la section @@ref:subst@@. L'adresse qui laisse une ligne de côté (`!`) est celle du TP sed 1.
+""",
+    """
+**Hint 2.**
+
+- One field is a run, maybe empty, of characters that are no comma. No need to write the fields before
+  it: the number at the end of the `s` counts them.
+- When `sed-check nth` shows differences only on the lines that hold `,,` or start with a comma, the
+  regex wants at least one character: the empty fields are not counted.
+- The header must keep its field {field}: give the `s` an address.
+""": """
+**Indice 2.**
+
+- Un champ est une suite, éventuellement vide, de caractères qui ne sont pas des virgules. Inutile
+  d'écrire les champs qui le précèdent : le nombre à la fin du `s` les compte.
+- Quand `sed-check nth` ne montre des différences que sur les lignes qui contiennent `,,` ou commencent
+  par une virgule, l'expression veut au moins un caractère : les champs vides ne sont pas comptés.
+- L'en-tête doit garder son champ {field} : donnez une adresse au `s`.
+""",
+    """
+**Hint 3.** On `app`, in `/root/sed/nth.sed`:
+
+```
+{program}```
+
+then `sed-check nth`.
+""": """
+**Indice 3.** Sur `app`, dans `/root/sed/nth.sed` :
+
+```
+{program}```
+
+puis `sed-check nth`.
+""",
+    """
 **Solution.** `[^,]*` is one field, and the number flag chooses the {field}th; GNU sed counts the empty
 fields (an empty match between two commas). `1!` keeps the header:
 
@@ -2182,6 +2684,69 @@ vides (une correspondance vide entre deux virgules). `1!` épargne la ligne d'en
 Sections @@ref:regex@@ to @@ref:several@@. On `web`, write the three scripts below in `/root/sed`.
 """: """
 Sections @@ref:regex@@ à @@ref:several@@. Sur `web`, écrivez les trois scripts ci-dessous dans `/root/sed`.
+""",
+    """
+**Hint 1.** The greed of `.*`, the negated classes and the whole words are in section @@ref:regex@@,
+`\\U` and `\\E` in section @@ref:case@@, the order of the commands and `-n` with `p` in section
+@@ref:several@@.
+""": """
+**Indice 1.** La gourmandise de `.*`, les classes niées et les mots entiers sont dans la section
+@@ref:regex@@, `\\U` et `\\E` dans la section @@ref:case@@, l'ordre des commandes et `-n` avec `p` dans la
+section @@ref:several@@.
+""",
+    """
+**Hint 2.**
+
+- Try each script with the options of its question: `domain.sed` without `-E` (a group would be
+  `\\(...\\)`), `env.sed` with `-E`, `requests.sed` with `-E -n`.
+- A part of a line that ends at a known character is a negated class: `[^"]*`, `[^ ]+`. `.*` goes as far
+  as it can, to the **last** place where the rest still matches.
+- `sed --debug` prints, after each `s`, the text taken by the regex and by each group, under
+  `MATCHED REGEX REGISTERS`.
+""": """
+**Indice 2.**
+
+- Essayez chaque script avec les options de sa question : `domain.sed` sans `-E` (un groupe s'y écrirait
+  `\\(...\\)`), `env.sed` avec `-E`, `requests.sed` avec `-E -n`.
+- Une partie de ligne qui se termine à un caractère connu est une classe niée : `[^"]*`, `[^ ]+`. `.*`
+  va aussi loin que possible, jusqu'au **dernier** endroit où la suite correspond encore.
+- `sed --debug` affiche, après chaque `s`, le texte pris par l'expression et par chaque groupe, sous
+  `MATCHED REGEX REGISTERS`.
+""",
+    """
+**Hint 3.** Look at the data on `web`; the dots of the `grep` are not escaped, so it shows the names
+that look like the domain too:
+
+```
+grep -n -i '{old}' /srv/www/intranet/index.html
+cat -A /etc/app/settings.conf
+head -n 5 /var/log/nginx/access.log
+```
+
+What a group takes when it is too greedy (`[a = b] [c]`):
+
+```
+echo 'a = b=c' | sed -E 's/^(.*)=(.*)$/[\\1] [\\2]/'
+```
+
+Then, after each script, `sed-check NAME`.
+""": """
+**Indice 3.** Regardez les données sur `web` ; les points du `grep` ne sont pas échappés, il montre donc
+aussi les noms qui ressemblent au domaine :
+
+```
+grep -n -i '{old}' /srv/www/intranet/index.html
+cat -A /etc/app/settings.conf
+head -n 5 /var/log/nginx/access.log
+```
+
+Ce que prend un groupe trop gourmand (`[a = b] [c]`) :
+
+```
+echo 'a = b=c' | sed -E 's/^(.*)=(.*)$/[\\1] [\\2]/'
+```
+
+Ensuite, après chaque script, `sed-check NOM`.
 """,
     """
 **For the instructor.** The hidden inputs of `web`: two pages (`domain`: the domain in host names, mail
@@ -2215,6 +2780,47 @@ lui), ni un nom qui se prolonge après lui (`{old}munity.net`).
 
 Les fichiers de l'évaluation contiennent aussi un nom qui ne fait que lui ressembler, avec d'autres caractères
 à la place des points de `{old}`, et `{old_upper}` en majuscules, qui reste.
+""",
+    """
+**Hint 1.** The whole words and the dots of a host name are at the end of section @@ref:regex@@, the
+flags in section @@ref:subst@@.
+""": """
+**Indice 1.** Les mots entiers et les points d'un nom d'hôte sont à la fin de la section @@ref:regex@@,
+les drapeaux dans la section @@ref:subst@@.
+""",
+    """
+**Hint 2.**
+
+- A dot of the regex matches any character until it is escaped: this is what changes the look-alike of
+  the line `Partner`. In the replacement, a dot is a plain dot.
+- Without a boundary before the name, `my{old}` changes; without a boundary after it, `{old}munity.net`
+  does. `.`, `@`, `/` and `:` are no part of a word: `www.{old}` still matches.
+- One line of the page holds the domain twice. The name in capitals stays: no flag about the case.
+""": """
+**Indice 2.**
+
+- Un point de l'expression correspond à n'importe quel caractère tant qu'il n'est pas échappé : c'est ce
+  qui change le nom ressemblant de la ligne `Partner`. Dans le remplacement, un point est un point
+  ordinaire.
+- Sans limite avant le nom, `my{old}` change ; sans limite après, c'est `{old}munity.net`. `.`, `@`, `/`
+  et `:` ne font pas partie d'un mot : `www.{old}` correspond toujours.
+- Une ligne de la page contient deux fois le domaine. Le nom en capitales reste : aucun drapeau sur la
+  casse.
+""",
+    """
+**Hint 3.** On `web`, in `/root/sed/domain.sed`:
+
+```
+{program}```
+
+then `sed-check domain`.
+""": """
+**Indice 3.** Sur `web`, dans `/root/sed/domain.sed` :
+
+```
+{program}```
+
+puis `sed-check domain`.
 """,
     """
 **Solution.** The dots escaped (else they match any character), `\\b` at both ends, `g`:
@@ -2251,6 +2857,49 @@ doubles (`db_host = db1.example.net` devient `DB_HOST="db1.example.net"`). La va
 `=` et les blancs qui le suivent, gardé tel quel : elle peut contenir des espaces et des signes `=`
 (`api_query = https://api.example.net/v1?key=1&mode=full`). Les commentaires, les lignes vides et les lignes
 de blancs ne sont pas affichés.
+""",
+    """
+**Hint 1.** `\\U` and `\\E` are in section @@ref:case@@, the example `key = a=b` in section
+@@ref:regex@@, the effect of the order of the commands in section @@ref:several@@.
+""": """
+**Indice 1.** `\\U` et `\\E` sont dans la section @@ref:case@@, l'exemple `key = a=b` dans la section
+@@ref:regex@@, l'effet de l'ordre des commandes dans la section @@ref:several@@.
+""",
+    """
+**Hint 2.**
+
+- First a deletion: blanks or nothing, then `#`, `;` or the end of the line. After it, only settings are
+  left for the `s`.
+- Two groups. The name is made of the characters that the question allows: with `(.*)`, the first group
+  of `api_query` goes up to the last `=` of its value.
+- The blanks around `=` stand between the two groups, so they are lost; the quotes are plain characters
+  of the replacement.
+- The value comes out in capitals too: `\\U` has not been stopped after the name.
+""": """
+**Indice 2.**
+
+- D'abord une suppression : des blancs ou rien, puis `#`, `;` ou la fin de la ligne. Après elle, il ne
+  reste que des paramètres pour le `s`.
+- Deux groupes. Le nom est formé des caractères que la question permet : avec `(.*)`, le premier groupe
+  de `api_query` va jusqu'au dernier `=` de sa valeur.
+- Les blancs autour de `=` sont entre les deux groupes, ils sont donc perdus ; les guillemets sont des
+  caractères ordinaires du remplacement.
+- La valeur sort elle aussi en capitales : `\\U` n'a pas été arrêté après le nom.
+""",
+    """
+**Hint 3.** On `web`, in `/root/sed/env.sed`:
+
+```
+{program}```
+
+then `sed-check env`.
+""": """
+**Indice 3.** Sur `web`, dans `/root/sed/env.sed` :
+
+```
+{program}```
+
+puis `sed-check env`.
 """,
     """
 **Solution.** The comments and empty lines deleted first; then two groups, the first one made of the
@@ -2294,6 +2943,49 @@ Pour chaque ligne dont la requête (entre les premiers guillemets doubles) a la 
 signification) ne sont pas affichées.
 """,
     """
+**Hint 1.** The extraction with `-n` and the flag `p` is in sections @@ref:subst@@ and
+@@ref:several@@, the negated classes in section @@ref:regex@@.
+""": """
+**Indice 1.** L'extraction avec `-n` et le drapeau `p` est dans les sections @@ref:subst@@ et
+@@ref:several@@, les classes niées dans la section @@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- One `s` whose regex describes the **whole** line, from `^` to `$`: what it does not take stays in the
+  output. In order: three fields without blank, the date between brackets, the request between quotes,
+  three digits, the rest.
+- Three groups only: the method, the path, the status code. `HTTP/` and the version are written outside
+  the groups; without them in the regex, the request without version is printed too.
+- A literal bracket is `\\[`; "anything but a `]`" is `[^]]`, the `]` right after the `^`. The `/` of
+  `HTTP/` is written `\\/`, or change the delimiter.
+""": """
+**Indice 2.**
+
+- Un seul `s` dont l'expression décrit la ligne **entière**, de `^` à `$` : ce qu'elle ne prend pas
+  reste dans la sortie. Dans l'ordre : trois champs sans blanc, la date entre crochets, la requête entre
+  guillemets, trois chiffres, le reste.
+- Trois groupes seulement : la méthode, le chemin, le code de statut. `HTTP/` et la version s'écrivent
+  hors des groupes ; s'ils manquent dans l'expression, la requête sans version s'affiche aussi.
+- Un crochet littéral est `\\[` ; « tout sauf un `]` » est `[^]]`, le `]` juste après le `^`. Le `/` de
+  `HTTP/` s'écrit `\\/`, ou changez de délimiteur.
+""",
+    """
+**Hint 3.** On `web`, in `/root/sed/requests.sed`:
+
+```
+{program}```
+
+then `sed-check requests`.
+""": """
+**Indice 3.** Sur `web`, dans `/root/sed/requests.sed` :
+
+```
+{program}```
+
+puis `sed-check requests`.
+""",
+    """
 **Solution.** One substitution that rewrites the whole line from three groups, printed by the flag `p`
 only when it matched (and `-n` silences the others):
 
@@ -2319,6 +3011,68 @@ Sections @@ref:inplace@@ et @@ref:config@@. `gateway` conserve dans `/srv/config
 déploie sur les autres machines. Écrivez les trois scripts ci-dessous dans `/root/sed`. Ils sont lancés avec
 `sed -i` : l'évaluation affiche ensuite le fichier. Essayez-les sur des copies (c'est ce que fait
 `sed-check`) : `cp /srv/config/hosts /tmp/h; sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
+""",
+    """
+**Hint 1.** What `-i` and `-i.bak` really do, and how to make a script idempotent, are in section
+@@ref:inplace@@; the usual changes of a configuration file are in section @@ref:config@@. The files are
+in `/srv/config`.
+""": """
+**Indice 1.** Ce que font vraiment `-i` et `-i.bak`, et la manière de rendre un script idempotent, sont
+dans la section @@ref:inplace@@ ; les modifications courantes d'un fichier de configuration sont dans la
+section @@ref:config@@. Les fichiers sont dans `/srv/config`.
+""",
+    """
+**Hint 2.**
+
+- Never run your `sed -i` on `/srv/config` itself: `sed-check` starts from these files, and an edited
+  one no longer gives the output that it expects.
+- With `-i`, nothing comes out on the screen: print the file afterwards, or compare it with the original
+  (`diff`).
+- Test the second run as well as the first one: it must change nothing.
+""": """
+**Indice 2.**
+
+- Ne lancez jamais votre `sed -i` sur `/srv/config` même : `sed-check` part de ces fichiers, et un
+  fichier modifié ne donne plus la sortie qu'il attend.
+- Avec `-i`, rien ne sort à l'écran : affichez le fichier ensuite, ou comparez-le à l'original (`diff`).
+- Testez la deuxième exécution autant que la première : elle ne doit rien changer.
+""",
+    """
+**Hint 3.** On `gateway`, a trial on a copy, for `hosts.sed` for example:
+
+```
+cp /srv/config/hosts /tmp/h
+sed -i -f /root/sed/hosts.sed /tmp/h
+diff /srv/config/hosts /tmp/h
+```
+
+then the second run, which must print `idempotent`:
+
+```
+cp /tmp/h /tmp/h1
+sed -i -f /root/sed/hosts.sed /tmp/h
+diff /tmp/h1 /tmp/h && echo idempotent
+```
+
+`sed-check` makes both runs by itself.
+""": """
+**Indice 3.** Sur `gateway`, un essai sur une copie, pour `hosts.sed` par exemple :
+
+```
+cp /srv/config/hosts /tmp/h
+sed -i -f /root/sed/hosts.sed /tmp/h
+diff /srv/config/hosts /tmp/h
+```
+
+puis la deuxième exécution, qui doit afficher `idempotent` :
+
+```
+cp /tmp/h /tmp/h1
+sed -i -f /root/sed/hosts.sed /tmp/h
+diff /tmp/h1 /tmp/h && echo idempotent
+```
+
+`sed-check` fait de lui-même les deux exécutions.
 """,
     """
 **For the instructor.** The hidden inputs of `gateway`: two sshd_config (the Debian defaults with a first
@@ -2371,6 +3125,53 @@ des paramètres le suivent). Lancé deux fois, le script ne change plus rien : l
 suite sur son deuxième fichier.
 """,
     """
+**Hint 1.** The table and the last paragraph of section @@ref:config@@: a setting commented out or
+not, a change limited to a part of the file, a keyword in any case. The flag `I` is in section
+@@ref:subst@@.
+""": """
+**Indice 1.** Le tableau et le dernier paragraphe de la section @@ref:config@@ : un paramètre commenté
+ou non, une modification limitée à une partie du fichier, un mot-clé dans n'importe quelle casse. Le
+drapeau `I` est dans la section @@ref:subst@@.
+""",
+    """
+**Hint 2.**
+
+- The part to leave alone is a range, from the first `Match` line to the last line of the file; with
+  `!`, a block runs on every other line. In the block, one `s` per keyword.
+- The `I` is needed in four places: on the address of the range (one block starts with `match`) and on
+  each `s` (`permitrootlogin`).
+- The range must start at the beginning of a line: else it starts at the comment `#Match User anoncvs`,
+  and the setting that follows this comment does not change.
+- Before the keyword, `#` and blanks, tabs included; right after it, a blank. The `s` takes the whole
+  line (`.*`) and writes it again: a second run gives the same line.
+""": """
+**Indice 2.**
+
+- La partie à laisser telle quelle est une plage, de la première ligne `Match` à la dernière ligne du
+  fichier ; avec `!`, un bloc s'exécute sur toutes les autres lignes. Dans le bloc, un `s` par mot-clé.
+- Le `I` est nécessaire à quatre endroits : sur l'adresse de la plage (un bloc commence par `match`) et
+  sur chaque `s` (`permitrootlogin`).
+- La plage doit commencer au début d'une ligne : sinon elle commence au commentaire
+  `#Match User anoncvs`, et le réglage qui suit ce commentaire ne change pas.
+- Avant le mot-clé, des `#` et des blancs, tabulations comprises ; juste après, un blanc. Le `s` prend
+  toute la ligne (`.*`) et la réécrit : une deuxième exécution donne la même ligne.
+""",
+    """
+**Hint 3.** On `gateway`, in `/root/sed/sshd.sed`:
+
+```
+{program}```
+
+then `sed-check sshd`.
+""": """
+**Indice 3.** Sur `gateway`, dans `/root/sed/sshd.sed` :
+
+```
+{program}```
+
+puis `sed-check sshd`.
+""",
+    """
 **Solution.** A block for every line out of the range from the first `Match` to the end; in it, one
 substitution per keyword, which writes the whole line (so a second run writes the same line):
 
@@ -2415,6 +3216,52 @@ l'évaluation, la dernière ligne est une entrée de `{host}`. Lancé deux fois,
 l'évaluation le lance deux fois de suite sur son deuxième fichier.
 """,
     """
+**Hint 1.** A line that must be there exactly once, deleted then added: the paragraph on idempotency
+of section @@ref:inplace@@, with an example on `nameserver`. The alternative `\\|` and the negated class
+are in section @@ref:regex@@.
+""": """
+**Indice 1.** Une ligne qui doit être là exactement une fois, supprimée puis ajoutée : le paragraphe sur
+l'idempotence de la section @@ref:inplace@@, avec un exemple sur `nameserver`. L'alternative `\\|` et la
+classe niée sont dans la section @@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- The order of the two commands matters: a `d` that comes first and deletes the last line ends the
+  cycle, and the new line is not added. It is also what a second run does: it deletes the line that the
+  first one has added.
+- The address of the `d` describes the line from its start: characters that are no `#`, a blank, the
+  name, then a blank **or** the end of the line. `\\b{host}\\b` also deletes `{host}-old` and the
+  comments: a dash ends a word.
+- In the text of `a`, `\\t` is a tab: `cat -A` must show `{address}^I{host}$` on the last line.
+""": """
+**Indice 2.**
+
+- L'ordre des deux commandes compte : un `d` qui vient en premier et supprime la dernière ligne termine
+  le cycle, et la nouvelle ligne n'est pas ajoutée. C'est aussi ce que fait une deuxième exécution :
+  elle supprime la ligne que la première a ajoutée.
+- L'adresse du `d` décrit la ligne depuis son début : des caractères qui ne sont pas `#`, un blanc, le
+  nom, puis un blanc **ou** la fin de la ligne. `\\b{host}\\b` supprime aussi `{host}-old` et les
+  commentaires : un tiret termine un mot.
+- Dans le texte de `a`, `\\t` est une tabulation : `cat -A` doit montrer `{address}^I{host}$` sur la
+  dernière ligne.
+""",
+    """
+**Hint 3.** On `gateway`, in `/root/sed/hosts.sed`:
+
+```
+{program}```
+
+then `sed-check hosts`.
+""": """
+**Indice 3.** Sur `gateway`, dans `/root/sed/hosts.sed` :
+
+```
+{program}```
+
+puis `sed-check hosts`.
+""",
+    """
 **Solution.** Delete, then add, with the `$a` **first**: when the last line is deleted, a `d` that ran
 before would end the cycle and the `a` would never run. The address allows no `#` before the name, which
 must be followed by a blank or the end of the line; `\\t` in the text of `a` is a tab (GNU):
@@ -2454,6 +3301,51 @@ sites de nginx d'un coup (comme `/srv/config/sites/*.conf`), chacun gardant son 
 L'évaluation affiche ensuite chaque fichier du répertoire, les sauvegardes aussi.
 """,
     """
+**Hint 1.** Several files edited at once, their backups and the last line of each one are in section
+@@ref:inplace@@; the groups with `-E` in section @@ref:regex@@, their use in the replacement in section
+@@ref:subst@@.
+""": """
+**Indice 1.** Plusieurs fichiers modifiés à la fois, leurs sauvegardes et la dernière ligne de chacun
+sont dans la section @@ref:inplace@@ ; les groupes avec `-E` dans la section @@ref:regex@@, leur emploi
+dans le remplacement dans la section @@ref:subst@@.
+""",
+    """
+**Hint 2.**
+
+- What stands around the 80 is kept by groups: before it, `listen`, the blanks and maybe `[::]:`; after
+  it, a `;` or a space. Without this last character, `8080` changes too.
+- `\\1{listen}` is right: a reference has one digit, so this is the group 1 followed by the port.
+- The brackets of `[::]` are literal characters: `\\[::\\]`. Two groups may be nested: their numbers
+  follow the order of the opening parentheses.
+- The mark is added by the command `a` on the last line: with `-i`, each file has its own last line. The
+  option makes the backups, the script does nothing about them.
+""": """
+**Indice 2.**
+
+- Ce qui entoure le 80 est gardé par des groupes : avant, `listen`, les blancs et peut-être `[::]:` ;
+  après, un `;` ou une espace. Sans ce dernier caractère, `8080` change aussi.
+- `\\1{listen}` est juste : une référence a un seul chiffre, c'est donc le groupe 1 suivi du port.
+- Les crochets de `[::]` sont des caractères littéraux : `\\[::\\]`. Deux groupes peuvent être imbriqués :
+  leurs numéros suivent l'ordre des parenthèses ouvrantes.
+- La marque s'ajoute par la commande `a` sur la dernière ligne : avec `-i`, chaque fichier a la sienne.
+  C'est l'option qui fait les sauvegardes, le script ne s'en occupe pas.
+""",
+    """
+**Hint 3.** On `gateway`, in `/root/sed/sites.sed`:
+
+```
+{program}```
+
+then `sed-check sites`.
+""": """
+**Indice 3.** Sur `gateway`, dans `/root/sed/sites.sed` :
+
+```
+{program}```
+
+puis `sed-check sites`.
+""",
+    """
 **Solution.** The `80` must be followed by `;` or a blank (else `8080` would match); with `-i`, each file
 is a stream of its own, so `$a` adds the mark to each file:
 
@@ -2487,6 +3379,58 @@ Section @@ref:case@@. Deux scripts pour les titres des pages du site, un titre p
    à la fin : `  Quick start: sed & awk!` devient `quick-start-sed-awk`.
 2. `title-case.sed` : chaque **mot** (une suite de lettres) avec sa première lettre en majuscule et les autres
    en minuscules : `hELLO o'neil, e-mail` devient `Hello O'Neil, E-Mail`. Tout le reste ne change pas.
+""",
+    """
+**Hint 1.** The table and the last paragraph of section @@ref:case@@ (the order of the sequences
+matters); several `s` one after the other are in section @@ref:several@@.
+""": """
+**Indice 1.** Le tableau et le dernier paragraphe de la section @@ref:case@@ (l'ordre des séquences
+compte) ; plusieurs `s` à la suite sont dans la section @@ref:several@@.
+""",
+    """
+**Hint 2.**
+
+- `slug.sed`: first every run of other characters becomes one `-` (`+` in the regex, `g` as flag), which
+  may leave a dash at the start and one at the end: remove each of them with its own `s`. The lower case
+  comes last, on the whole line.
+- `title-case.sed`: a word is a run of letters, small **and** capital: with `[a-z]+`, `SED` stays as it
+  is. The apostrophe and the dash are no letters, so `O'Neil` and `E-Mail` come out by themselves.
+- Every word comes out entirely in lower case: the two sequences are in the wrong order.
+""": """
+**Indice 2.**
+
+- `slug.sed` : d'abord, chaque suite d'autres caractères devient un seul `-` (`+` dans l'expression, `g`
+  comme drapeau), ce qui peut laisser un tiret au début et un à la fin : supprimez chacun par son propre
+  `s`. Les minuscules viennent en dernier, sur toute la ligne.
+- `title-case.sed` : un mot est une suite de lettres, minuscules **et** majuscules : avec `[a-z]+`,
+  `SED` reste tel quel. L'apostrophe et le tiret ne sont pas des lettres : `O'Neil` et `E-Mail` viennent
+  donc d'eux-mêmes.
+- Tous les mots sortent entièrement en minuscules : les deux séquences sont dans le mauvais ordre.
+""",
+    """
+**Hint 3.** On `gateway`, in `/root/sed/slug.sed`:
+
+```
+{slug}```
+
+and in `/root/sed/title-case.sed`:
+
+```
+{title_case}```
+
+then `sed-check slug title-case`.
+""": """
+**Indice 3.** Sur `gateway`, dans `/root/sed/slug.sed` :
+
+```
+{slug}```
+
+et dans `/root/sed/title-case.sed` :
+
+```
+{title_case}```
+
+puis `sed-check slug title-case`.
 """,
     """
 **Solution.** `slug.sed`: the runs replaced, the ends trimmed, then everything in lower case:

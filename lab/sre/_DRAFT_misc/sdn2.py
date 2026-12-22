@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Network
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s, random_mac_address
 from net_config import set_net_config_entry
@@ -996,6 +996,42 @@ tables :
    jetés : un paquet de `h12` qui annonce l'adresse IP de `h13`, un paquet qui entre par le port de
    `h13` avec l'adresse MAC de `h11`, une demande ARP de `h11` qui annonce l'adresse IP de `h12`.
 """)
+            + hint(tr("""
+**Indice 1.** Le tableau des deux tables, avec les champs à comparer pour IPv4 et pour ARP, est dans la
+section @@ref:portsec@@, comme les traces d'un paquet usurpé. La syntaxe de `table=` et de `goto_table`
+est dans la section @@ref:tables@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Il faut deux entrées par hôte dans la table 0, une pour `ip` et une pour `arp`. Sans celle d'`arp`, le
+  ping échoue, et la trace d'une demande ARP s'arrête dans la table 0.
+- `normalization changed ofp_match` : il manque `ip` devant `nw_src`, ou `arp` devant `arp_spa`. OVS
+  oublie l'adresse, et l'entrée accepte tout ce qui vient du port.
+- Si la trace est jetée dans la table 1 (`1. No match.`, ou votre entrée de priorité 0), il y manque
+  l'entrée de cette destination. N'oubliez pas la diffusion, qui sert à l'ARP.
+- Trois pings réussis ne prouvent pas que l'usurpation est arrêtée : faites les trois traces de
+  l'énoncé, qui doivent finir par `Datapath actions: drop`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw1`, dans `/root/pipeline.flows` :
+
+```
+{flows}
+```
+
+Remplacez `<h13>` par le numéro du port `eth2` lu dans `show br0`, et `<action>` par l'action que le
+tableau de la section @@ref:portsec@@ donne pour une diffusion. Puis :
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 /root/pipeline.flows
+ovs-appctl ofproto/trace br0 \\
+           'in_port=eth1,icmp,dl_src={m12},dl_dst={m11},nw_src={ip13},nw_dst={ip11}'
+```
+
+Cette trace est celle d'un paquet de `h12` qui annonce l'adresse IP de `h13` : il doit être jeté.
+""").format(flows=re.sub(r"(in_port=|output:)%d\b"%d.ofport1("h13"),r"\1<h13>",self.net_scheme.pipeline_flows()).replace("FLOOD","<action>").strip(),
+                  m12=d.mac("h12"), m11=d.mac("h11"), ip13=d.ip("h13"), ip11=d.ip("h11")), level=3)
             + instructor(
                 tr("""
 **Solution.** `/root/pipeline.flows`, puis `ovs-ofctl -O OpenFlow13 replace-flows br0 /root/pipeline.flows` :
@@ -1035,6 +1071,38 @@ Sections @@ref:tables@@ et @@ref:portsec@@.
 - vers quelle table une instruction `goto_table` peut-elle envoyer ? @@{goto:>n'importe laquelle>>>any|seulement la table 0>>>zero|seulement une table de numéro supérieur>>>higher|seulement la table suivante>>>next}@@
 - le numéro OpenFlow du port de `sw1` relié à `h13` : @@{ofport:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'action est nommée sous le tableau de la section @@ref:portsec@@ ; la règle de
+`goto_table`, au début de la section @@ref:tables@@. Le numéro du port se lit sur `sw1` avec
+`ovs-ofctl -O OpenFlow13 show br0`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour l'action, cherchez celle que porte l'entrée de diffusion de votre table 1.
+- Pour `goto_table`, pensez à ce qui empêche un paquet de tourner sans fin d'une table à l'autre.
+- Le tableau de la première question dit quelle interface de `sw1` mène à `h13`. Dans `show`, le numéro
+  demandé est **devant** la parenthèse.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw1`, le port de `h13` est la ligne `(eth2)` :
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+Pour `goto_table`, `parse-flow` vérifie une entrée sans l'installer. Voyez lesquelles sont refusées :
+
+```
+for t in 0 1 2 3 7; do
+    echo "== de la table 2 vers la table $t"
+    ovs-ofctl -O OpenFlow13 parse-flow "table=2,actions=goto_table:$t"
+done
+```
+
+L'action est écrite dans le paragraphe sur les champs ARP, juste sous le tableau de la section
+@@ref:portsec@@.
+"""), level=3)
             + instructor(tr("**Réponses.** `FLOOD` ; une table de numéro supérieur ; {ofport}.").format(
                 ofport=d.ofport1("h13"))),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
@@ -1070,6 +1138,43 @@ ARP statique ; aucune machine ne la porte. `sw2` est pour l'instant un switch cl
 4. Testez plusieurs fois `curl http://{vip}/` depuis `client2` : les deux serveurs doivent répondre.
    Regardez les compteurs des buckets (`dump-group-stats`).
 """).format(web2a=ip("web2a"), vip=ip("vip2"), m_vip=mac("vip2"), port=WEB_PORT)
+            + hint(tr("""
+**Indice 1.** Les commandes sur les groupes et les actions d'un bucket sont dans la section
+@@ref:grouptypes@@. Les trois entrées à écrire, une vers la VIP et une par serveur pour les réponses,
+sont décrites dans la section @@ref:lb@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `OFPBAC_BAD_OUT_GROUP` : l'entrée nomme un groupe qui n'existe pas encore, créez-le d'abord.
+  `OFPGMFC_GROUP_EXISTS` : il existe déjà, corrigez-le avec `mod-group`.
+- Ajoutez vos entrées avec `add-flows`. `replace-flows` efface l'entrée `NORMAL`, et plus rien ne passe.
+- `curl` vers la VIP expire : le bucket oublie l'adresse MAC ou l'adresse IP du serveur, ou les réponses
+  ne sont pas réécrites. Une trace dit `no live bucket` pour un groupe `select` même quand il marche :
+  testez avec `curl`.
+- Une fois les réponses réécrites, un `curl` direct vers `web2a` expire à son tour. C'est normal : le
+  switch ne garde aucun état.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw2`, le groupe :
+
+```
+ovs-ofctl -O OpenFlow13 add-group br0 "group_id=1,type=select,\\
+bucket=mod_dl_dst:{ma},mod_nw_dst:{ipa},output:{pa},\\
+bucket=mod_dl_dst:{mb},mod_nw_dst:{ipb},output:{pb}"
+```
+
+les entrées, dans `/root/lb.flows` :
+
+```
+{flows}
+```
+
+puis `ovs-ofctl -O OpenFlow13 add-flows br0 /root/lb.flows`. Depuis `client2`, `curl http://{vip}/`
+plusieurs fois.
+""").format(ma=d.mac("web2a"), ipa=d.ip("web2a"), pa=d.ofport2("web2a"), mb=d.mac("web2b"),
+                  ipb=d.ip("web2b"), pb=d.ofport2("web2b"), flows=self.net_scheme.lb_flows().strip(),
+                  vip=d.ip("vip2")), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -1116,6 +1221,31 @@ Sections @@ref:grouptypes@@ et @@ref:lb@@.
 - le type de groupe qui prend le premier bucket dont le port surveillé est vivant : @@{backup:>all>>>all|select>>>select|fast_failover>>>fast_failover|indirect>>>indirect}@@
 - pourquoi tous les paquets d'une connexion vont-ils au même serveur ? @@{sticky:>le switch se souvient de chaque connexion>>>state|le bucket est choisi par un hachage des adresses et des ports du paquet, les mêmes pour toute la connexion>>>hash|les buckets sont pris à tour de rôle>>>round_robin|le serveur renvoie au client un cookie>>>cookie}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les quatre types sont dans le tableau de la section @@ref:grouptypes@@. Le choix du serveur
+pour une connexion est expliqué dans la section @@ref:lb@@, juste après les trois étapes de
+l'équilibreur.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour les deux types, lisez la colonne du milieu : combien de buckets reçoivent le paquet, et comment
+  ils sont choisis.
+- Pour la dernière, demandez-vous ce que `sw2` retient d'une connexion entre deux paquets, et ce que
+  tous ses paquets ont en commun.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Depuis `client2`, affichez pour chaque connexion le serveur qui répond et le port source du
+client :
+
+```
+for i in 1 2 3 4 5 6 7 8; do curl -s http://{vip}/ | grep -E "^SERVER=|CLIENT_PORT"; done
+```
+
+Relevez ce qui diffère entre deux connexions quand le serveur change, puis relisez le paragraphe qui
+suit les trois étapes dans la section @@ref:lb@@. Pour les deux types, un seul mot de la colonne du
+milieu distingue chacun des autres : « copie » pour l'un, « vivant » pour l'autre.
+""").format(vip=d.ip("vip2")), level=3)
             + instructor(tr("**Réponses.** `all` ; `fast_failover` ; le hachage des adresses et des ports.")),
             cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
@@ -1151,6 +1281,39 @@ Sur **chacun** des deux switchs :
 L'évaluation fait de même : elle coupe `link3p` sur les deux switchs quelques secondes, vérifie que le
 trafic passe par `link3s`, puis le rétablit.
 """)
+            + hint(tr("""
+**Indice 1.** Un groupe de secours complet est dans les commandes de la section @@ref:grouptypes@@ ;
+`watch_port`, le choix du bucket et ce que montre une trace, dans la section @@ref:failover@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Créez le groupe avant l'entrée qui l'utilise, sinon `OFPBAC_BAD_OUT_GROUP`. Sans `watch_port` dans un
+  bucket : `fast failover bucket requires watch_port or watch_group`.
+- `watch_port` et `output` prennent le numéro OpenFlow du port, qui n'est pas le même sur `sw3a` et sur
+  `sw3b`.
+- Trois entrées par switch suffisent. Celles qui ne comparent que `in_port` prennent aussi l'ARP.
+- Si le ping s'arrête après la coupure, vous n'avez coupé qu'un côté : l'autre switch voit son port
+  toujours en marche et continue d'émettre sur `link3p`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Les mêmes commandes sur `sw3a`, puis sur `sw3b` : les trois premières lignes lisent les
+numéros OpenFlow du port de l'hôte, du lien principal et du lien de secours.
+
+```
+H=$(ovs-vsctl get interface eth0 ofport)
+P=$(ovs-vsctl get interface eth1 ofport)
+S=$(ovs-vsctl get interface eth2 ofport)
+ovs-ofctl -O OpenFlow13 add-group br0 "group_id=1,type=fast_failover,\\
+bucket=watch_port:$P,actions=output:$P,bucket=watch_port:$S,actions=output:$S"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$H,actions=group:1"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$P,actions=output:$H"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$S,actions=output:$H"
+```
+
+Si le groupe existe déjà, écrivez `mod-group` à la place d'`add-group`. Après l'essai,
+`ip link set eth1 up` des deux côtés.
+"""), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `sw3a` :
@@ -1213,6 +1376,37 @@ Section @@ref:failover@@.
 - les deux liens sont coupés ; que devient un paquet envoyé au groupe ? @@{none:>il est diffusé sur tous les ports>>>flood|il est envoyé au contrôleur>>>controller|il suit le dernier bucket utilisé>>>last|aucun bucket n'est vivant : il est jeté>>>drop}@@
 - qui décide de passer sur le lien de secours ? @@{who:>le contrôleur, prévenu par un PORT_STATUS>>>controller|l'administrateur, avec ovs-ofctl mod-group>>>admin|le switch lui-même, dès que le port surveillé tombe>>>switch|les hôtes, par un nouvel ARP>>>hosts}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le numéro se lit sur `sw3a` avec `ovs-ofctl -O OpenFlow13 show br0`. Les deux autres
+réponses sont dans la section @@ref:failover@@ : le premier paragraphe dit qui décide, la liste ce que
+devient le paquet.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `link3s` est branché sur `eth2` de `sw3a`. Le numéro demandé est devant la parenthèse, et non le
+  chiffre du nom de l'interface.
+- Pour le paquet, coupez les deux liens et regardez : le ping dit s'il arrive, une trace dit ce que le
+  switch en fait.
+- Pour la décision, cherchez qui d'autre que le pont est intervenu pendant votre essai : `sw3a` a-t-il
+  un contrôleur ? Avez-vous changé le groupe ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw3a`, prenez le nombre qui précède `(eth2)`, puis coupez les deux liens et lisez la
+fin de la trace :
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+ip link set eth1 down
+ip link set eth2 down
+ovs-appctl ofproto/trace br0 in_port=eth0
+ip link set eth1 up
+ip link set eth2 up
+```
+
+`ovs-vsctl show` n'affiche aucun contrôleur, et la trace donne pour chaque bucket la raison du choix :
+vous savez alors où la décision est prise.
+"""), level=3)
             + instructor(tr("**Réponses.** {ofport} ; il est jeté ; le switch lui-même.").format(
                 ofport=d.ofport3("sw3a", "backup"))),
             cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
@@ -1253,6 +1447,66 @@ paquet par le contrôleur.
    joint `srv4` et rien d'autre.
 """).format(port=OPENFLOW_PORT, hub=HUB_APP, app=STUDENT_APP, m_guest4=mac("guest4"), m_h41=mac("h41"),
             m_h42=mac("h42"), cookie=d.cookie4)
+            + hint(tr("""
+**Indice 1.** Partez de `{hub}`, dont la dernière méthode reçoit les paquets. Les classes des messages et
+le `cookie` sont dans la section @@ref:ofmessages@@ ; le lancement, le journal et le rechargement, dans
+la section @@ref:run@@.
+""").format(hub=HUB_APP))
+            + hint(tr("""
+**Indice 2.**
+
+- Donnez au cookie sa valeur par défaut dans `add_flow` : l'entrée table-miss, installée par la même
+  fonction, la prend aussi.
+- Dans la dernière méthode, l'ordre compte : apprendre la source, puis tester la paire interdite, puis
+  chercher la destination. Pour une paire interdite, installez une entrée dont la liste d'actions est
+  vide et sortez (`return`), sinon la fin de la méthode émet quand même le paquet.
+- Si le ping échoue, lisez la fin du journal : une exception y est écrite avec sa ligne, par exemple
+  `has no attribute 'mac_to_port'` quand le dictionnaire n'est pas créé dans `__init__`.
+- Arrêtez l'ancien `osken-manager` avant de relancer : un second démarre sans erreur, mais `sw4` peut
+  rester relié au premier. `pgrep -x osken-manager` ne doit donner qu'un numéro.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ctl4`, `cp {hub} {app}`, puis quatre changements dans la copie. Sous les `import` :
+
+```
+COOKIE = {cookie:#x}
+GUEST = "{guest}"
+FORBIDDEN = ("{h41}", "{h42}")
+```
+
+Dans la classe, sous la ligne `OFP_VERSIONS` :
+
+```
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.mac_to_port = {{}}
+```
+
+Dans la ligne `def add_flow`, `cookie=0` devient `cookie=COOKIE`. Dans la dernière méthode, la ligne qui
+contient `OFPP_FLOOD` est remplacée par :
+
+```
+        src, dst = eth.src, eth.dst
+        table = self.mac_to_port.setdefault(datapath.id, {{}})
+        table[src] = in_port
+        match = parser.OFPMatch(in_port=in_port, eth_src=src, eth_dst=dst)
+        if (src == GUEST and dst in FORBIDDEN) or (dst == GUEST and src in FORBIDDEN):
+            self.add_flow(datapath, 20, match, [], idle_timeout=120)
+            return
+        out_port = table.get(dst, ofp.OFPP_FLOOD)
+        actions = [parser.OFPActionOutput(out_port)]
+        if out_port != ofp.OFPP_FLOOD:
+            self.add_flow(datapath, 10, match, actions, idle_timeout=120)
+```
+
+La fin de la méthode ne change pas. Arrêtez le concentrateur s'il tourne (`pkill -x osken-manager`),
+puis :
+
+```
+setsid -f osken-manager --log-file /var/log/osken-manager.log {app}
+```
+""").format(hub=HUB_APP, app=STUDENT_APP, cookie=d.cookie4, guest=d.mac("guest4"), h41=d.mac("h41"),
+                  h42=d.mac("h42")), level=3)
             + instructor(
                 tr("""
 **Solution.** `{app}` :
@@ -1303,6 +1557,31 @@ Sections @@ref:osken@@ et @@ref:run@@.
 - la phase pendant laquelle on reçoit `EventOFPSwitchFeatures` (et on installe la table-miss) : @@{phase:>MAIN_DISPATCHER>>>main|DEAD_DISPATCHER>>>dead|CONFIG_DISPATCHER>>>config|HANDSHAKE_DISPATCHER>>>handshake}@@
 - le numéro OpenFlow du port de `sw4` relié à `srv4` (votre application l'apprend) : @@{ofport:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les événements et les phases sont dans le tableau et le paragraphe de la section
+@@ref:osken@@ ; `{hub}` montre les deux couples qu'il utilise, au-dessus de ses méthodes. Le numéro du
+port est dans le journal du contrôleur.
+""").format(hub=HUB_APP))
+            + hint(tr("""
+**Indice 2.**
+
+- Un décorateur `@set_ev_cls` donne d'abord l'événement, puis la phase. Dans `{hub}`, une méthode écrit
+  dans le journal à la connexion d'un switch, l'autre à chaque paquet : cherchez laquelle est laquelle.
+- Vous n'avez pas de terminal sur `sw4`, mais le concentrateur écrit pour chaque paquet son port
+  d'entrée et ses adresses MAC. Il suffit d'un paquet **envoyé par** `srv4`.
+""").format(hub=HUB_APP), level=2)
+            + hint(tr("""
+**Indice 3.** Faites un ping de `srv4` depuis `h41`, puis sur `ctl4` :
+
+```
+grep -A2 "@set_ev_cls" {hub}
+grep "{srv} ->" /var/log/osken-manager.log
+```
+
+La première commande montre chaque décorateur avec le commentaire de sa méthode. La seconde montre les
+paquets envoyés par `srv4` : le numéro demandé suit `port`. Si elle n'affiche rien, votre application a
+perdu cette ligne de journal : relancez `{hub}` le temps d'un ping.
+""").format(hub=HUB_APP, srv=d.mac("srv4")), level=3)
             + instructor(tr("**Réponses.** `EventOFPPacketIn` ; `CONFIG_DISPATCHER` ; {ofport}.").format(
                 ofport=d.ofport4("srv4"))),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
@@ -1335,6 +1614,48 @@ contrôleur `ctl5` par OpenFlow sur **TLS**, avec une authentification mutuelle 
 4. configurez sur `sw5` les fichiers TLS (`set-ssl`) et le contrôleur `ssl:{ctl5}:{port}` ;
 5. vérifiez la connexion (`is_connected`) et que `h51` et `h52` se joignent.
 """).format(ctl5=ip("ctl5"), port=OPENFLOW_PORT)
+            + hint(tr("""
+**Indice 1.** Les commandes d'`ovs-pki`, les fichiers que chaque côté reçoit et les options
+d'`osken-manager` sont dans la section @@ref:tls@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `req+sign` écrit dans le répertoire courant : faites d'abord `cd /root/pki`. Le certificat de chaque
+  autorité est `controllerca/cacert.pem` ou `switchca/cacert.pem`.
+- Les autorités se croisent : `sw5` reçoit celle qui a signé le certificat de `ctl5`, et `--ca-certs`
+  celle qui a signé le certificat de `sw5`.
+- Le journal `/var/log/openvswitch/ovs-vswitchd.log` de `sw5` dit ce qui bloque.
+  `certificate verify failed` : `sw5` n'a pas la bonne autorité. `unknown ca` : c'est `ctl5` qui n'a pas
+  la bonne. `wrong version number` : le contrôleur tourne sans TLS.
+- Après une correction, `sw5` attend jusqu'à huit secondes avant de réessayer.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ctl5` :
+
+```
+ovs-pki --dir=/root/pki init
+cd /root/pki
+ovs-pki --dir=/root/pki req+sign ctl5 controller
+ovs-pki --dir=/root/pki req+sign sw5 switch
+cp sw5-privkey.pem sw5-cert.pem controllerca/cacert.pem /shared/
+setsid -f osken-manager --log-file /var/log/osken-manager.log \\
+       --ctl-privkey /root/pki/ctl5-privkey.pem --ctl-cert /root/pki/ctl5-cert.pem \\
+       --ca-certs /root/pki/switchca/cacert.pem os_ken.app.simple_switch_13
+```
+
+Sur `sw5` :
+
+```
+mkdir -p /etc/openvswitch/pki
+cd /etc/openvswitch/pki
+mv /shared/sw5-privkey.pem /shared/sw5-cert.pem /shared/cacert.pem .
+ovs-vsctl set-ssl $PWD/sw5-privkey.pem $PWD/sw5-cert.pem $PWD/cacert.pem
+ovs-vsctl set-controller br0 ssl:{ctl5}:{port}
+```
+
+Quelques secondes plus tard, `ovs-vsctl show` affiche `is_connected: true`.
+""").format(ctl5=d.ip("ctl5"), port=OPENFLOW_PORT), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -2108,6 +2429,73 @@ two tables:
    of `h12`.
 """,
         """
+**Indice 1.** Le tableau des deux tables, avec les champs à comparer pour IPv4 et pour ARP, est dans la
+section @@ref:portsec@@, comme les traces d'un paquet usurpé. La syntaxe de `table=` et de `goto_table`
+est dans la section @@ref:tables@@.
+""": """
+**Hint 1.** The table of the two tables, with the fields to compare for IPv4 and for ARP, is in section
+@@ref:portsec@@, as are the traces of a spoofed packet. The syntax of `table=` and `goto_table` is in
+section @@ref:tables@@.
+""",
+        """
+**Indice 2.**
+
+- Il faut deux entrées par hôte dans la table 0, une pour `ip` et une pour `arp`. Sans celle d'`arp`, le
+  ping échoue, et la trace d'une demande ARP s'arrête dans la table 0.
+- `normalization changed ofp_match` : il manque `ip` devant `nw_src`, ou `arp` devant `arp_spa`. OVS
+  oublie l'adresse, et l'entrée accepte tout ce qui vient du port.
+- Si la trace est jetée dans la table 1 (`1. No match.`, ou votre entrée de priorité 0), il y manque
+  l'entrée de cette destination. N'oubliez pas la diffusion, qui sert à l'ARP.
+- Trois pings réussis ne prouvent pas que l'usurpation est arrêtée : faites les trois traces de
+  l'énoncé, qui doivent finir par `Datapath actions: drop`.
+""": """
+**Hint 2.**
+
+- Two entries per host are needed in table 0, one for `ip` and one for `arp`. Without the `arp` one, the
+  ping fails, and the trace of an ARP request stops in table 0.
+- `normalization changed ofp_match`: `ip` is missing before `nw_src`, or `arp` before `arp_spa`. OVS
+  forgets the address, and the entry accepts everything that comes from the port.
+- If the trace is dropped in table 1 (`1. No match.`, or your entry of priority 0), the entry for this
+  destination is missing there. Do not forget the broadcast, which ARP uses.
+- Three successful pings do not prove that spoofing is stopped: make the three traces of the question,
+  which must end with `Datapath actions: drop`.
+""",
+        """
+**Indice 3.** Sur `sw1`, dans `/root/pipeline.flows` :
+
+```
+{flows}
+```
+
+Remplacez `<h13>` par le numéro du port `eth2` lu dans `show br0`, et `<action>` par l'action que le
+tableau de la section @@ref:portsec@@ donne pour une diffusion. Puis :
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 /root/pipeline.flows
+ovs-appctl ofproto/trace br0 \\
+           'in_port=eth1,icmp,dl_src={m12},dl_dst={m11},nw_src={ip13},nw_dst={ip11}'
+```
+
+Cette trace est celle d'un paquet de `h12` qui annonce l'adresse IP de `h13` : il doit être jeté.
+""": """
+**Hint 3.** On `sw1`, in `/root/pipeline.flows`:
+
+```
+{flows}
+```
+
+Replace `<h13>` with the number of the port `eth2` read in `show br0`, and `<action>` with the action
+that the table of section @@ref:portsec@@ gives for a broadcast. Then:
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 /root/pipeline.flows
+ovs-appctl ofproto/trace br0 \\
+           'in_port=eth1,icmp,dl_src={m12},dl_dst={m11},nw_src={ip13},nw_dst={ip11}'
+```
+
+This trace is that of a packet of `h12` that announces the IP address of `h13`: it must be dropped.
+""",
+        """
 **Solution.** `/root/pipeline.flows`, puis `ovs-ofctl -O OpenFlow13 replace-flows br0 /root/pipeline.flows` :
 
 ```
@@ -2144,6 +2532,68 @@ Sections @@ref:tables@@ and @@ref:portsec@@.
 - the action that sends on every port but the input one: @@{flood:>ALL>>>all|IN_PORT>>>in_port|NORMAL>>>normal|FLOOD>>>flood}@@
 - to which table can a `goto_table` instruction send? @@{goto:>any of them>>>any|only table 0>>>zero|only a table with a higher number>>>higher|only the next table>>>next}@@
 - the OpenFlow number of the port of `sw1` linked to `h13`: @@{ofport:[0-9]+}@@
+""",
+        """
+**Indice 1.** L'action est nommée sous le tableau de la section @@ref:portsec@@ ; la règle de
+`goto_table`, au début de la section @@ref:tables@@. Le numéro du port se lit sur `sw1` avec
+`ovs-ofctl -O OpenFlow13 show br0`.
+""": """
+**Hint 1.** The action is named under the table of section @@ref:portsec@@; the rule of `goto_table`,
+at the beginning of section @@ref:tables@@. The number of the port is read on `sw1` with
+`ovs-ofctl -O OpenFlow13 show br0`.
+""",
+        """
+**Indice 2.**
+
+- Pour l'action, cherchez celle que porte l'entrée de diffusion de votre table 1.
+- Pour `goto_table`, pensez à ce qui empêche un paquet de tourner sans fin d'une table à l'autre.
+- Le tableau de la première question dit quelle interface de `sw1` mène à `h13`. Dans `show`, le numéro
+  demandé est **devant** la parenthèse.
+""": """
+**Hint 2.**
+
+- For the action, look for the one that the broadcast entry of your table 1 carries.
+- For `goto_table`, think of what prevents a packet from going round from one table to another without
+  end.
+- The table of the first question says which interface of `sw1` leads to `h13`. In `show`, the number
+  asked for is **before** the parenthesis.
+""",
+        """
+**Indice 3.** Sur `sw1`, le port de `h13` est la ligne `(eth2)` :
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+Pour `goto_table`, `parse-flow` vérifie une entrée sans l'installer. Voyez lesquelles sont refusées :
+
+```
+for t in 0 1 2 3 7; do
+    echo "== de la table 2 vers la table $t"
+    ovs-ofctl -O OpenFlow13 parse-flow "table=2,actions=goto_table:$t"
+done
+```
+
+L'action est écrite dans le paragraphe sur les champs ARP, juste sous le tableau de la section
+@@ref:portsec@@.
+""": """
+**Hint 3.** On `sw1`, the port of `h13` is the `(eth2)` line:
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+For `goto_table`, `parse-flow` checks an entry without installing it. See which ones are refused:
+
+```
+for t in 0 1 2 3 7; do
+    echo "== from table 2 to table $t"
+    ovs-ofctl -O OpenFlow13 parse-flow "table=2,actions=goto_table:$t"
+done
+```
+
+The action is written in the paragraph on the ARP fields, just under the table of section
+@@ref:portsec@@.
 """,
         '**Réponses.** `FLOOD` ; une table de numéro supérieur ; {ofport}.':
             '**Answers.** `FLOOD`; a table with a higher number; {ofport}.',
@@ -2187,6 +2637,74 @@ keep it so for the rest of the traffic.
    VIP.
 4. Test `curl http://{vip}/` several times from `client2`: both servers must answer. Look at the
    counters of the buckets (`dump-group-stats`).
+""",
+        """
+**Indice 1.** Les commandes sur les groupes et les actions d'un bucket sont dans la section
+@@ref:grouptypes@@. Les trois entrées à écrire, une vers la VIP et une par serveur pour les réponses,
+sont décrites dans la section @@ref:lb@@.
+""": """
+**Hint 1.** The commands on the groups and the actions of a bucket are in section @@ref:grouptypes@@.
+The three entries to write, one towards the VIP and one per server for the replies, are described in
+section @@ref:lb@@.
+""",
+        """
+**Indice 2.**
+
+- `OFPBAC_BAD_OUT_GROUP` : l'entrée nomme un groupe qui n'existe pas encore, créez-le d'abord.
+  `OFPGMFC_GROUP_EXISTS` : il existe déjà, corrigez-le avec `mod-group`.
+- Ajoutez vos entrées avec `add-flows`. `replace-flows` efface l'entrée `NORMAL`, et plus rien ne passe.
+- `curl` vers la VIP expire : le bucket oublie l'adresse MAC ou l'adresse IP du serveur, ou les réponses
+  ne sont pas réécrites. Une trace dit `no live bucket` pour un groupe `select` même quand il marche :
+  testez avec `curl`.
+- Une fois les réponses réécrites, un `curl` direct vers `web2a` expire à son tour. C'est normal : le
+  switch ne garde aucun état.
+""": """
+**Hint 2.**
+
+- `OFPBAC_BAD_OUT_GROUP`: the entry names a group that does not exist yet, create it first.
+  `OFPGMFC_GROUP_EXISTS`: it already exists, correct it with `mod-group`.
+- Add your entries with `add-flows`. `replace-flows` erases the `NORMAL` entry, and nothing gets through
+  any more.
+- `curl` to the VIP times out: the bucket forgets the MAC address or the IP address of the server, or
+  the replies are not rewritten. A trace says `no live bucket` for a `select` group even when it works:
+  test with `curl`.
+- Once the replies are rewritten, a direct `curl` to `web2a` times out in turn. This is normal: the
+  switch keeps no state.
+""",
+        """
+**Indice 3.** Sur `sw2`, le groupe :
+
+```
+ovs-ofctl -O OpenFlow13 add-group br0 "group_id=1,type=select,\\
+bucket=mod_dl_dst:{ma},mod_nw_dst:{ipa},output:{pa},\\
+bucket=mod_dl_dst:{mb},mod_nw_dst:{ipb},output:{pb}"
+```
+
+les entrées, dans `/root/lb.flows` :
+
+```
+{flows}
+```
+
+puis `ovs-ofctl -O OpenFlow13 add-flows br0 /root/lb.flows`. Depuis `client2`, `curl http://{vip}/`
+plusieurs fois.
+""": """
+**Hint 3.** On `sw2`, the group:
+
+```
+ovs-ofctl -O OpenFlow13 add-group br0 "group_id=1,type=select,\\
+bucket=mod_dl_dst:{ma},mod_nw_dst:{ipa},output:{pa},\\
+bucket=mod_dl_dst:{mb},mod_nw_dst:{ipb},output:{pb}"
+```
+
+the entries, in `/root/lb.flows`:
+
+```
+{flows}
+```
+
+then `ovs-ofctl -O OpenFlow13 add-flows br0 /root/lb.flows`. From `client2`, `curl http://{vip}/`
+several times.
 """,
         """
 **Solution.**
@@ -2240,6 +2758,52 @@ Sections @@ref:grouptypes@@ and @@ref:lb@@.
 - the type of group that takes the first bucket whose watched port is live: @@{backup:>all>>>all|select>>>select|fast_failover>>>fast_failover|indirect>>>indirect}@@
 - why do all the packets of a connection go to the same server? @@{sticky:>the switch remembers each connection>>>state|the bucket is chosen by a hash of the addresses and ports of the packet, the same for the whole connection>>>hash|the buckets are taken in turn>>>round_robin|the server sends the client a cookie>>>cookie}@@
 """,
+        """
+**Indice 1.** Les quatre types sont dans le tableau de la section @@ref:grouptypes@@. Le choix du serveur
+pour une connexion est expliqué dans la section @@ref:lb@@, juste après les trois étapes de
+l'équilibreur.
+""": """
+**Hint 1.** The four types are in the table of section @@ref:grouptypes@@. The choice of the server for
+a connection is explained in section @@ref:lb@@, just after the three steps of the load balancer.
+""",
+        """
+**Indice 2.**
+
+- Pour les deux types, lisez la colonne du milieu : combien de buckets reçoivent le paquet, et comment
+  ils sont choisis.
+- Pour la dernière, demandez-vous ce que `sw2` retient d'une connexion entre deux paquets, et ce que
+  tous ses paquets ont en commun.
+""": """
+**Hint 2.**
+
+- For the two types, read the middle column: how many buckets receive the packet, and how they are
+  chosen.
+- For the last one, ask yourself what `sw2` remembers of a connection between two packets, and what all
+  its packets have in common.
+""",
+        """
+**Indice 3.** Depuis `client2`, affichez pour chaque connexion le serveur qui répond et le port source du
+client :
+
+```
+for i in 1 2 3 4 5 6 7 8; do curl -s http://{vip}/ | grep -E "^SERVER=|CLIENT_PORT"; done
+```
+
+Relevez ce qui diffère entre deux connexions quand le serveur change, puis relisez le paragraphe qui
+suit les trois étapes dans la section @@ref:lb@@. Pour les deux types, un seul mot de la colonne du
+milieu distingue chacun des autres : « copie » pour l'un, « vivant » pour l'autre.
+""": """
+**Hint 3.** From `client2`, display for each connection the server that answers and the source port of
+the client:
+
+```
+for i in 1 2 3 4 5 6 7 8; do curl -s http://{vip}/ | grep -E "^SERVER=|CLIENT_PORT"; done
+```
+
+Note what differs between two connections when the server changes, then read again the paragraph after
+the three steps in section @@ref:lb@@. For the two types, a single word of the middle column tells each
+one from the others: "copy" for one, "live" for the other.
+""",
         '**Réponses.** `all` ; `fast_failover` ; le hachage des adresses et des ports.':
             '**Answers.** `all`; `fast_failover`; the hash of the addresses and ports.',
         'le type all':
@@ -2287,6 +2851,69 @@ On **each** of the two switches:
 
 The evaluation does the same: it cuts `link3p` on both switches for a few seconds, checks that the
 traffic goes through `link3s`, then restores it.
+""",
+        """
+**Indice 1.** Un groupe de secours complet est dans les commandes de la section @@ref:grouptypes@@ ;
+`watch_port`, le choix du bucket et ce que montre une trace, dans la section @@ref:failover@@.
+""": """
+**Hint 1.** A complete failover group is in the commands of section @@ref:grouptypes@@; `watch_port`,
+the choice of the bucket and what a trace shows, in section @@ref:failover@@.
+""",
+        """
+**Indice 2.**
+
+- Créez le groupe avant l'entrée qui l'utilise, sinon `OFPBAC_BAD_OUT_GROUP`. Sans `watch_port` dans un
+  bucket : `fast failover bucket requires watch_port or watch_group`.
+- `watch_port` et `output` prennent le numéro OpenFlow du port, qui n'est pas le même sur `sw3a` et sur
+  `sw3b`.
+- Trois entrées par switch suffisent. Celles qui ne comparent que `in_port` prennent aussi l'ARP.
+- Si le ping s'arrête après la coupure, vous n'avez coupé qu'un côté : l'autre switch voit son port
+  toujours en marche et continue d'émettre sur `link3p`.
+""": """
+**Hint 2.**
+
+- Create the group before the entry that uses it, otherwise `OFPBAC_BAD_OUT_GROUP`. Without `watch_port`
+  in a bucket: `fast failover bucket requires watch_port or watch_group`.
+- `watch_port` and `output` take the OpenFlow number of the port, which is not the same on `sw3a` and on
+  `sw3b`.
+- Three entries per switch are enough. Those that only compare `in_port` also match ARP.
+- If the ping stops after the cut, you have cut one side only: the other switch still sees its port up
+  and keeps sending on `link3p`.
+""",
+        """
+**Indice 3.** Les mêmes commandes sur `sw3a`, puis sur `sw3b` : les trois premières lignes lisent les
+numéros OpenFlow du port de l'hôte, du lien principal et du lien de secours.
+
+```
+H=$(ovs-vsctl get interface eth0 ofport)
+P=$(ovs-vsctl get interface eth1 ofport)
+S=$(ovs-vsctl get interface eth2 ofport)
+ovs-ofctl -O OpenFlow13 add-group br0 "group_id=1,type=fast_failover,\\
+bucket=watch_port:$P,actions=output:$P,bucket=watch_port:$S,actions=output:$S"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$H,actions=group:1"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$P,actions=output:$H"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$S,actions=output:$H"
+```
+
+Si le groupe existe déjà, écrivez `mod-group` à la place d'`add-group`. Après l'essai,
+`ip link set eth1 up` des deux côtés.
+""": """
+**Hint 3.** The same commands on `sw3a`, then on `sw3b`: the first three lines read the OpenFlow
+numbers of the port of the host, of the primary link and of the backup link.
+
+```
+H=$(ovs-vsctl get interface eth0 ofport)
+P=$(ovs-vsctl get interface eth1 ofport)
+S=$(ovs-vsctl get interface eth2 ofport)
+ovs-ofctl -O OpenFlow13 add-group br0 "group_id=1,type=fast_failover,\\
+bucket=watch_port:$P,actions=output:$P,bucket=watch_port:$S,actions=output:$S"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$H,actions=group:1"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$P,actions=output:$H"
+ovs-ofctl -O OpenFlow13 add-flow br0 "priority=100,in_port=$S,actions=output:$H"
+```
+
+If the group already exists, write `mod-group` instead of `add-group`. After the test,
+`ip link set eth1 up` on both sides.
 """,
         """
 **Solution.** Sur `sw3a` :
@@ -2354,6 +2981,65 @@ Section @@ref:failover@@.
 - both links are cut; what becomes of a packet sent to the group? @@{none:>it is broadcast on every port>>>flood|it is sent to the controller>>>controller|it follows the last bucket used>>>last|no bucket is live: it is dropped>>>drop}@@
 - who decides to move to the backup link? @@{who:>the controller, told by a PORT_STATUS>>>controller|the administrator, with ovs-ofctl mod-group>>>admin|the switch itself, as soon as the watched port goes down>>>switch|the hosts, through a new ARP>>>hosts}@@
 """,
+        """
+**Indice 1.** Le numéro se lit sur `sw3a` avec `ovs-ofctl -O OpenFlow13 show br0`. Les deux autres
+réponses sont dans la section @@ref:failover@@ : le premier paragraphe dit qui décide, la liste ce que
+devient le paquet.
+""": """
+**Hint 1.** The number is read on `sw3a` with `ovs-ofctl -O OpenFlow13 show br0`. The two other answers
+are in section @@ref:failover@@: the first paragraph says who decides, the list what happens to the
+packet.
+""",
+        """
+**Indice 2.**
+
+- `link3s` est branché sur `eth2` de `sw3a`. Le numéro demandé est devant la parenthèse, et non le
+  chiffre du nom de l'interface.
+- Pour le paquet, coupez les deux liens et regardez : le ping dit s'il arrive, une trace dit ce que le
+  switch en fait.
+- Pour la décision, cherchez qui d'autre que le pont est intervenu pendant votre essai : `sw3a` a-t-il
+  un contrôleur ? Avez-vous changé le groupe ?
+""": """
+**Hint 2.**
+
+- `link3s` is plugged into `eth2` of `sw3a`. The number asked for is before the parenthesis, and not the
+  digit of the name of the interface.
+- For the packet, cut both links and look: the ping says whether it arrives, a trace says what the
+  switch does with it.
+- For the decision, look for who else than the bridge took part in your test: does `sw3a` have a
+  controller? Did you change the group?
+""",
+        """
+**Indice 3.** Sur `sw3a`, prenez le nombre qui précède `(eth2)`, puis coupez les deux liens et lisez la
+fin de la trace :
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+ip link set eth1 down
+ip link set eth2 down
+ovs-appctl ofproto/trace br0 in_port=eth0
+ip link set eth1 up
+ip link set eth2 up
+```
+
+`ovs-vsctl show` n'affiche aucun contrôleur, et la trace donne pour chaque bucket la raison du choix :
+vous savez alors où la décision est prise.
+""": """
+**Hint 3.** On `sw3a`, take the number before `(eth2)`, then cut both links and read the end of the
+trace:
+
+```
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+ip link set eth1 down
+ip link set eth2 down
+ovs-appctl ofproto/trace br0 in_port=eth0
+ip link set eth1 up
+ip link set eth2 up
+```
+
+`ovs-vsctl show` displays no controller, and the trace gives the reason of the choice for each bucket:
+you then know where the decision is made.
+""",
         '**Réponses.** {ofport} ; il est jeté ; le switch lui-même.':
             '**Answers.** {ofport}; it is dropped; the switch itself.',
         'le numéro OpenFlow du port de secours':
@@ -2404,6 +3090,120 @@ controller on `ctl4`, port {port}, where nothing runs yet; you have no terminal 
    `guest4` reaches `srv4` and nothing else.
 """,
         """
+**Indice 1.** Partez de `{hub}`, dont la dernière méthode reçoit les paquets. Les classes des messages et
+le `cookie` sont dans la section @@ref:ofmessages@@ ; le lancement, le journal et le rechargement, dans
+la section @@ref:run@@.
+""": """
+**Hint 1.** Start from `{hub}`, whose last method receives the packets. The classes of the messages and
+the `cookie` are in section @@ref:ofmessages@@; the start, the log and the reload, in section
+@@ref:run@@.
+""",
+        """
+**Indice 2.**
+
+- Donnez au cookie sa valeur par défaut dans `add_flow` : l'entrée table-miss, installée par la même
+  fonction, la prend aussi.
+- Dans la dernière méthode, l'ordre compte : apprendre la source, puis tester la paire interdite, puis
+  chercher la destination. Pour une paire interdite, installez une entrée dont la liste d'actions est
+  vide et sortez (`return`), sinon la fin de la méthode émet quand même le paquet.
+- Si le ping échoue, lisez la fin du journal : une exception y est écrite avec sa ligne, par exemple
+  `has no attribute 'mac_to_port'` quand le dictionnaire n'est pas créé dans `__init__`.
+- Arrêtez l'ancien `osken-manager` avant de relancer : un second démarre sans erreur, mais `sw4` peut
+  rester relié au premier. `pgrep -x osken-manager` ne doit donner qu'un numéro.
+""": """
+**Hint 2.**
+
+- Give the cookie its default value in `add_flow`: the table-miss entry, installed by the same function,
+  takes it too.
+- In the last method, the order matters: learn the source, then test the forbidden pair, then look for
+  the destination. For a forbidden pair, install an entry whose list of actions is empty and leave
+  (`return`), otherwise the end of the method sends the packet all the same.
+- If the ping fails, read the end of the log: an exception is written there with its line, for example
+  `has no attribute 'mac_to_port'` when the dictionary is not created in `__init__`.
+- Stop the old `osken-manager` before starting again: a second one starts without an error, but `sw4`
+  may stay connected to the first one. `pgrep -x osken-manager` must give a single number.
+""",
+        """
+**Indice 3.** Sur `ctl4`, `cp {hub} {app}`, puis quatre changements dans la copie. Sous les `import` :
+
+```
+COOKIE = {cookie:#x}
+GUEST = "{guest}"
+FORBIDDEN = ("{h41}", "{h42}")
+```
+
+Dans la classe, sous la ligne `OFP_VERSIONS` :
+
+```
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.mac_to_port = {{}}
+```
+
+Dans la ligne `def add_flow`, `cookie=0` devient `cookie=COOKIE`. Dans la dernière méthode, la ligne qui
+contient `OFPP_FLOOD` est remplacée par :
+
+```
+        src, dst = eth.src, eth.dst
+        table = self.mac_to_port.setdefault(datapath.id, {{}})
+        table[src] = in_port
+        match = parser.OFPMatch(in_port=in_port, eth_src=src, eth_dst=dst)
+        if (src == GUEST and dst in FORBIDDEN) or (dst == GUEST and src in FORBIDDEN):
+            self.add_flow(datapath, 20, match, [], idle_timeout=120)
+            return
+        out_port = table.get(dst, ofp.OFPP_FLOOD)
+        actions = [parser.OFPActionOutput(out_port)]
+        if out_port != ofp.OFPP_FLOOD:
+            self.add_flow(datapath, 10, match, actions, idle_timeout=120)
+```
+
+La fin de la méthode ne change pas. Arrêtez le concentrateur s'il tourne (`pkill -x osken-manager`),
+puis :
+
+```
+setsid -f osken-manager --log-file /var/log/osken-manager.log {app}
+```
+""": """
+**Hint 3.** On `ctl4`, `cp {hub} {app}`, then four changes in the copy. Under the `import` lines:
+
+```
+COOKIE = {cookie:#x}
+GUEST = "{guest}"
+FORBIDDEN = ("{h41}", "{h42}")
+```
+
+In the class, under the `OFP_VERSIONS` line:
+
+```
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.mac_to_port = {{}}
+```
+
+In the `def add_flow` line, `cookie=0` becomes `cookie=COOKIE`. In the last method, the line that
+contains `OFPP_FLOOD` is replaced with:
+
+```
+        src, dst = eth.src, eth.dst
+        table = self.mac_to_port.setdefault(datapath.id, {{}})
+        table[src] = in_port
+        match = parser.OFPMatch(in_port=in_port, eth_src=src, eth_dst=dst)
+        if (src == GUEST and dst in FORBIDDEN) or (dst == GUEST and src in FORBIDDEN):
+            self.add_flow(datapath, 20, match, [], idle_timeout=120)
+            return
+        out_port = table.get(dst, ofp.OFPP_FLOOD)
+        actions = [parser.OFPActionOutput(out_port)]
+        if out_port != ofp.OFPP_FLOOD:
+            self.add_flow(datapath, 10, match, actions, idle_timeout=120)
+```
+
+The end of the method does not change. Stop the hub if it runs (`pkill -x osken-manager`), then:
+
+```
+setsid -f osken-manager --log-file /var/log/osken-manager.log {app}
+```
+""",
+        """
 **Solution.** `{app}` :
 
 ```
@@ -2449,6 +3249,53 @@ Sections @@ref:osken@@ and @@ref:run@@.
 - the phase during which `EventOFPSwitchFeatures` is received (and the table-miss installed): @@{phase:>MAIN_DISPATCHER>>>main|DEAD_DISPATCHER>>>dead|CONFIG_DISPATCHER>>>config|HANDSHAKE_DISPATCHER>>>handshake}@@
 - the OpenFlow number of the port of `sw4` linked to `srv4` (your application learns it): @@{ofport:[0-9]+}@@
 """,
+        """
+**Indice 1.** Les événements et les phases sont dans le tableau et le paragraphe de la section
+@@ref:osken@@ ; `{hub}` montre les deux couples qu'il utilise, au-dessus de ses méthodes. Le numéro du
+port est dans le journal du contrôleur.
+""": """
+**Hint 1.** The events and the phases are in the table and the paragraph of section @@ref:osken@@;
+`{hub}` shows the two pairs it uses, above its methods. The number of the port is in the log of the
+controller.
+""",
+        """
+**Indice 2.**
+
+- Un décorateur `@set_ev_cls` donne d'abord l'événement, puis la phase. Dans `{hub}`, une méthode écrit
+  dans le journal à la connexion d'un switch, l'autre à chaque paquet : cherchez laquelle est laquelle.
+- Vous n'avez pas de terminal sur `sw4`, mais le concentrateur écrit pour chaque paquet son port
+  d'entrée et ses adresses MAC. Il suffit d'un paquet **envoyé par** `srv4`.
+""": """
+**Hint 2.**
+
+- A `@set_ev_cls` decorator gives the event first, then the phase. In `{hub}`, one method writes to the
+  log when a switch connects, the other one at each packet: find out which is which.
+- You have no terminal on `sw4`, but the hub writes the input port and the MAC addresses of each packet.
+  One packet **sent by** `srv4` is enough.
+""",
+        """
+**Indice 3.** Faites un ping de `srv4` depuis `h41`, puis sur `ctl4` :
+
+```
+grep -A2 "@set_ev_cls" {hub}
+grep "{srv} ->" /var/log/osken-manager.log
+```
+
+La première commande montre chaque décorateur avec le commentaire de sa méthode. La seconde montre les
+paquets envoyés par `srv4` : le numéro demandé suit `port`. Si elle n'affiche rien, votre application a
+perdu cette ligne de journal : relancez `{hub}` le temps d'un ping.
+""": """
+**Hint 3.** Ping `srv4` from `h41`, then on `ctl4`:
+
+```
+grep -A2 "@set_ev_cls" {hub}
+grep "{srv} ->" /var/log/osken-manager.log
+```
+
+The first command shows each decorator with the comment of its method. The second one shows the packets
+sent by `srv4`: the number asked for follows `port`. If it displays nothing, your application has lost
+this log line: start `{hub}` again for the time of a ping.
+""",
         '**Réponses.** `EventOFPPacketIn` ; `CONFIG_DISPATCHER` ; {ofport}.':
             '**Answers.** `EventOFPPacketIn`; `CONFIG_DISPATCHER`; {ofport}.',
         "l'événement PACKET_IN":
@@ -2485,6 +3332,87 @@ controller `ctl5` with OpenFlow over **TLS**, with a mutual authentication:
    certificate that checks those of the switches (`--ca-certs`);
 4. configure on `sw5` the TLS files (`set-ssl`) and the controller `ssl:{ctl5}:{port}`;
 5. check the connection (`is_connected`) and that `h51` and `h52` reach each other.
+""",
+        """
+**Indice 1.** Les commandes d'`ovs-pki`, les fichiers que chaque côté reçoit et les options
+d'`osken-manager` sont dans la section @@ref:tls@@.
+""": """
+**Hint 1.** The `ovs-pki` commands, the files that each side receives and the options of
+`osken-manager` are in section @@ref:tls@@.
+""",
+        """
+**Indice 2.**
+
+- `req+sign` écrit dans le répertoire courant : faites d'abord `cd /root/pki`. Le certificat de chaque
+  autorité est `controllerca/cacert.pem` ou `switchca/cacert.pem`.
+- Les autorités se croisent : `sw5` reçoit celle qui a signé le certificat de `ctl5`, et `--ca-certs`
+  celle qui a signé le certificat de `sw5`.
+- Le journal `/var/log/openvswitch/ovs-vswitchd.log` de `sw5` dit ce qui bloque.
+  `certificate verify failed` : `sw5` n'a pas la bonne autorité. `unknown ca` : c'est `ctl5` qui n'a pas
+  la bonne. `wrong version number` : le contrôleur tourne sans TLS.
+- Après une correction, `sw5` attend jusqu'à huit secondes avant de réessayer.
+""": """
+**Hint 2.**
+
+- `req+sign` writes in the current directory: first do `cd /root/pki`. The certificate of each authority
+  is `controllerca/cacert.pem` or `switchca/cacert.pem`.
+- The authorities cross over: `sw5` receives the one that signed the certificate of `ctl5`, and
+  `--ca-certs` the one that signed the certificate of `sw5`.
+- The log `/var/log/openvswitch/ovs-vswitchd.log` of `sw5` says what blocks.
+  `certificate verify failed`: `sw5` does not have the right authority. `unknown ca`: it is `ctl5` that
+  does not have the right one. `wrong version number`: the controller runs without TLS.
+- After a correction, `sw5` waits up to eight seconds before trying again.
+""",
+        """
+**Indice 3.** Sur `ctl5` :
+
+```
+ovs-pki --dir=/root/pki init
+cd /root/pki
+ovs-pki --dir=/root/pki req+sign ctl5 controller
+ovs-pki --dir=/root/pki req+sign sw5 switch
+cp sw5-privkey.pem sw5-cert.pem controllerca/cacert.pem /shared/
+setsid -f osken-manager --log-file /var/log/osken-manager.log \\
+       --ctl-privkey /root/pki/ctl5-privkey.pem --ctl-cert /root/pki/ctl5-cert.pem \\
+       --ca-certs /root/pki/switchca/cacert.pem os_ken.app.simple_switch_13
+```
+
+Sur `sw5` :
+
+```
+mkdir -p /etc/openvswitch/pki
+cd /etc/openvswitch/pki
+mv /shared/sw5-privkey.pem /shared/sw5-cert.pem /shared/cacert.pem .
+ovs-vsctl set-ssl $PWD/sw5-privkey.pem $PWD/sw5-cert.pem $PWD/cacert.pem
+ovs-vsctl set-controller br0 ssl:{ctl5}:{port}
+```
+
+Quelques secondes plus tard, `ovs-vsctl show` affiche `is_connected: true`.
+""": """
+**Hint 3.** On `ctl5`:
+
+```
+ovs-pki --dir=/root/pki init
+cd /root/pki
+ovs-pki --dir=/root/pki req+sign ctl5 controller
+ovs-pki --dir=/root/pki req+sign sw5 switch
+cp sw5-privkey.pem sw5-cert.pem controllerca/cacert.pem /shared/
+setsid -f osken-manager --log-file /var/log/osken-manager.log \\
+       --ctl-privkey /root/pki/ctl5-privkey.pem --ctl-cert /root/pki/ctl5-cert.pem \\
+       --ca-certs /root/pki/switchca/cacert.pem os_ken.app.simple_switch_13
+```
+
+On `sw5`:
+
+```
+mkdir -p /etc/openvswitch/pki
+cd /etc/openvswitch/pki
+mv /shared/sw5-privkey.pem /shared/sw5-cert.pem /shared/cacert.pem .
+ovs-vsctl set-ssl $PWD/sw5-privkey.pem $PWD/sw5-cert.pem $PWD/cacert.pem
+ovs-vsctl set-controller br0 ssl:{ctl5}:{port}
+```
+
+A few seconds later, `ovs-vsctl show` displays `is_connected: true`.
 """,
         """
 **Solution.**

@@ -48,7 +48,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import List
 
 from SRE import params
-from SRE.lib_sre import (Data0, Flavor0, Grade0, NetScheme0, info_subtitle, info_toc, instructor,
+from SRE.lib_sre import (Data0, Flavor0, Grade0, NetScheme0, info_subtitle, info_toc, hint, instructor,
                          make_tr, no_tr, sre_state)
 from ips import random_ipv4networks, random_mac_address
 from net_config import set_ip_forward
@@ -874,10 +874,38 @@ nmap -sn {net}
 
 La commande liste les machines vivantes avec leur IP et leur MAC.
 """).format(net=d.nets.lan)
+            + hint(tr("""
+**Indice 1.** Ce que fait `nmap -sn` et ce qu'il affiche pour chaque machine est décrit dans la
+section @@ref:recon@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `nmap` affiche plusieurs lignes par machine : son nom et son adresse IP sont sur la ligne
+  `Nmap scan report for`, son adresse MAC sur la ligne `MAC Address`.
+- `mx` se liste elle-même, sans ligne `MAC Address`.
+- L'adresse de `pc` n'est pas dans le tableau de la première question : si un nom manque dans la sortie,
+  trouvez-la par élimination.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mx` :
+
+```
+nmap -sn {net} | grep 'scan report'
+```
+
+Chaque ligne donne un nom, puis l'adresse entre parenthèses : prenez celle de `pc`. Les autres (`m1`,
+`m2`, `mx` et `router`) sont dans le tableau de la première question.
+""").format(net=d.nets.lan), level=3)
             + tr("""
 - adresse IP du poste `pc` (le client DHCP), relevée dans le balayage : @@{pc_ip:[0-9.]+}@@
 - sur un réseau local, `nmap -sn` repère les machines grâce à : @@{scan_tech:>un balayage ARP (une requête ARP par adresse)>>>arp|un scan de ports TCP>>>ports|une requête DNS>>>dns}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'adresse de `pc` se lit dans la sortie de `nmap`. Pour la méthode, lisez la section
+@@ref:recon@@, ou regardez ce que `mx` émet pendant le balayage : `tcpdump -n -i eth0` dans un second
+terminal.
+"""))
             + instructor(tr("""
 **Solution.** `pc` a l'adresse `{pc_ip}` (bail DHCP réservé). Sur un segment Ethernet, `nmap -sn`
 émet une requête ARP par adresse du préfixe : toute machine présente répond, révélant IP et MAC.
@@ -906,10 +934,42 @@ Sur `m1`, videz le cache ARP (`ip neigh flush all`), puis lancez `{ping} {ext1}`
 l'extérieur, jointe **par la passerelle**). Affichez le cache (`ip neigh`). Lisez les adresses
 MAC avec `ip link` sur les machines.
 """).format(ping=PING, ext1=d.ips.ext1.ip)
+            + hint(tr("""
+**Indice 1.** Le rôle de la passerelle et les commandes `ip neigh` et `ip link` sont dans la section
+@@ref:arp-recap@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ne cherchez pas `ext1` dans le cache de `m1` : elle n'est pas sur le même réseau, elle n'y figure
+  jamais.
+- L'adresse après `lladdr` est celle qui sert à joindre la machine de la ligne ; `ip -br link` sur
+  `router`, `m2` et `mx` dit à qui elle appartient.
+- Faites cette lecture quand aucun `ettercap` ne tourne : pendant une attaque, le cache de `m1` est
+  faux.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+ip route show default
+ip neigh flush all
+{ping} {ext1}
+ip neigh
+```
+
+La première commande donne l'adresse IP de la passerelle, après `via` ; dans la sortie de la dernière,
+prenez la ligne qui commence par cette adresse.
+""").format(ping=PING, ext1=d.ips.ext1.ip), level=3)
             + tr("""
 - adresse IP de la passerelle de `m1` : @@{gw_ip:[0-9.]+}@@
 - adresse MAC de la passerelle (celle que `m1` range dans son cache pour joindre l'extérieur) : @@{gw_mac:[0-9a-fA-F:]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'adresse IP est après `via` dans `ip route` sur `m1` ; l'adresse MAC après `lladdr`,
+sur la ligne de cette adresse dans `ip neigh`. Vérifiez la seconde avec `ip -br link show eth0` sur
+`router`.
+"""))
             + instructor(tr("""
 **Solution.** La passerelle de `m1` est le `router` : IP `{gw_ip}`, MAC `{gw_mac}`. Pour joindre
 `ext1` (hors du réseau `lan`), `m1` résout l'adresse MAC de la **passerelle**, pas celle de `ext1`.
@@ -932,10 +992,43 @@ Vérifiable : `ip neigh` sur `m1` montre `{gw_ip} ... lladdr {gw_mac}`.
 Toujours sur `m1`, videz le cache puis, pendant un `ip neigh flush all; {ping} {ext1}`, capturez
 sur `m1` avec `tcpdump -e -n arp` (ou `tshark -i eth0 -V`). Observez la requête et la réponse ARP.
 """).format(ping=PING, ext1=d.ips.ext1.ip)
+            + hint(tr("""
+**Indice 1.** L'échange (requête puis réponse) est décrit dans la section @@ref:arp-recap@@, les
+champs de la trame dans la section @@ref:arp-frame@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lancez la capture **avant** de vider le cache, dans un autre terminal de `m1`.
+- Une ligne de `tcpdump -e` commence par l'heure, puis `MAC source > MAC destination` : l'adresse de
+  destination est après le `>`.
+- Aucune trame ARP pour la passerelle ? `ip neigh flush all` ne retire pas une entrée `PERMANENT` (celle
+  de la partie 5, si vous l'avez déjà faite) : `m1` n'a alors rien à demander.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, dans deux terminaux :
+
+```
+tcpdump -e -n arp
+```
+
+```
+ip neigh flush all; {ping} {ext1}; ip neigh
+```
+
+Dans la capture, prenez la ligne `Request who-has` puis la ligne `Reply` qui la suit : comparez leurs
+adresses MAC de destination, et cherchez laquelle des deux contient l'adresse MAC que montre ensuite
+`ip neigh`.
+""").format(ping=PING, ext1=d.ips.ext1.ip), level=3)
             + tr("""
 - une **requête** ARP est envoyée à l'adresse MAC de destination : @@{req_dst:>ff:ff:ff:ff:ff:ff (diffusion)>>>broadcast|celle de la passerelle>>>gateway|00:00:00:00:00:00>>>zero}@@
 - quelle trame alimente le cache ARP de `m1` ? @@{fills_cache:>la réponse ARP (opération 2), reçue en unicast>>>reply|la requête ARP (opération 1)>>>request|aucune, le cache est statique>>>none}@@
 """)
+            + hint(tr("""
+**Indice 1.** La destination est après le `>` de la ligne `Request who-has`. Pour la trame qui
+alimente le cache, lisez le « point essentiel » de la section @@ref:arp-frame@@ et le dernier point de
+la section @@ref:arp-recap@@.
+"""))
             + instructor(tr("""
 **Solution.** La requête part en diffusion (`ff:ff:ff:ff:ff:ff`) : « who-has {gw_ip} tell {m1} ».
 C'est la **réponse** ARP (opération 2), reçue en unicast, qui alimente le cache avec le couple
@@ -969,6 +1062,30 @@ D'après la section @@ref:why-insecure@@ des Informations :
 
 - pourquoi une machine peut-elle être trompée par une fausse réponse ARP ? @@{why:>ARP est sans authentification : une réponse (même non sollicitée) est crue sur parole et met le cache à jour>>>no_auth|ARP chiffre mal ses messages>>>crypto|le switch route mal les trames ARP>>>switch|ARP n'existe qu'en IPv6>>>ipv6}@@
 """)
+            + hint(tr("""
+**Indice 1.** La réponse est dans le premier paragraphe de la section @@ref:why-insecure@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Demandez-vous ce que `m1` vérifie avant de ranger dans son cache le couple (IP, MAC) d'une réponse.
+- Vos captures contredisent deux des propositions : ARP s'y lit en clair, et il y sert à joindre des
+  adresses IPv4.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Relisez tous les champs d'une vraie réponse ARP. Sur `m1`, dans deux terminaux :
+
+```
+tshark -i eth0 -V -f arp
+```
+
+```
+ip neigh flush all; {ping} {ext1}
+```
+
+Dans la réponse (`Opcode: reply`), cherchez un champ qui permettrait à `m1` de contrôler qui l'a écrite,
+puis relisez la première phrase de la section @@ref:why-insecure@@.
+""").format(ping=PING, ext1=d.ips.ext1.ip), level=3)
             + instructor(tr("""
 **Solution.** ARP est sans état et sans authentification : rien ne prouve que l'émetteur d'une
 réponse possède l'IP annoncée, et une réponse non sollicitée (*gratuitous ARP*) est acceptée.
@@ -1003,10 +1120,57 @@ Ré-affichez le cache ARP de `m1`, puis faites un `{ping} {ext1}` depuis `m1` et
 `mx`, que le trafic passe à présent par elle. Quittez `ettercap` par `q` et vérifiez que le cache
 de `m1` se restaure.
 """).format(gw_ip=gw_ip, m1=d.ips.m1.ip, ping=PING, ext1=d.ips.ext1.ip)
+            + hint(tr("""
+**Indice 1.** Le principe de l'attaque et la commande `ettercap` sont dans la section
+@@ref:poisoning@@, ce qu'elle permet dans la section @@ref:mitm-payoff@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Attendez environ cinq secondes après le lancement avant de relire `ip neigh` sur `m1` : `ettercap`
+  commence par chercher ses deux cibles, qu'il affiche en `GROUP 1` et `GROUP 2`.
+- Seul `GROUP 1` s'affiche, et rien ne change dans le cache ? Les parades des parties 4 et 5, si elles
+  sont déjà en place sur `m1`, empêchent l'attaque : `nft list ruleset` et une entrée `PERMANENT` dans
+  `ip neigh` les montrent.
+- Quittez par la touche `q`, dans le terminal d'`ettercap` : c'est en s'arrêtant qu'il renvoie les vrais
+  couples à ses victimes.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans l'ordre : sur `m1`, le cache avant l'attaque ; sur `mx`, l'attaque, à laisser
+tourner.
+
+```
+{ping} {gw_ip}; ip neigh
+```
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m1}//
+```
+
+Dans un second terminal de `mx` :
+
+```
+tcpdump -n -i eth0 icmp
+```
+
+puis de nouveau sur `m1` :
+
+```
+ip neigh
+{ping} {ext1}
+```
+
+Comparez, avant et pendant, la ligne de `{gw_ip}` ; `ip -br link show eth0` sur chaque machine dit à qui
+appartient la nouvelle adresse MAC.
+""").format(gw_ip=gw_ip, m1=d.ips.m1.ip, ping=PING, ext1=d.ips.ext1.ip), level=3)
             + tr("""
 - après l'attaque, l'adresse IP de la passerelle pointe dans le cache de `m1` vers quelle adresse MAC ? @@{gw_mac_after:[0-9a-fA-F:]+}@@
 - en quoi `mx` s'est-elle transformée ? @@{role:>un homme du milieu (man-in-the-middle) : elle relaie et peut lire le trafic>>>mitm|un serveur DNS>>>dns|un second routeur officiel>>>router|rien, l'attaque a échoué>>>none}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'adresse MAC est après `lladdr`, sur la ligne de la passerelle dans `ip neigh` de `m1`,
+`ettercap` en marche. Le nom de la position prise par `mx` est dans la section @@ref:poisoning@@.
+"""))
             + instructor(tr("""
 **Solution.** Le cache de `m1` associe désormais `{gw_ip}` à la MAC de `mx` (`{mac_mx}`). Tout le
 trafic de `m1` vers l'extérieur passe par `mx`, qui le relaie (c'est `ettercap` qui réexpédie les
@@ -1028,11 +1192,41 @@ paquets ; il met même `ip_forward` à 0 le temps de l'attaque) : c'est un homme
             description=tr("""
 Dans votre capture sur `m1` pendant l'attaque, repérez les fausses réponses ARP émises par `mx`.
 """)
+            + hint(tr("""
+**Indice 1.** Les champs d'un message ARP sont dans la section @@ref:arp-frame@@, le contenu d'une
+fausse réponse dans la section @@ref:poisoning@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour ne garder que les trames de `mx`, repérez son adresse MAC (`ip -br link show eth0` sur `mx`) au
+  début des lignes de `tcpdump -e`, avant le `>`.
+- Les trames cherchées reviennent environ toutes les dix secondes tant que l'attaque dure, sans que `m1`
+  ait rien demandé : laissez tourner la capture.
+- L'émetteur demandé est celui du **message ARP**, à la fin de la ligne, pas celui de l'en-tête
+  Ethernet.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, pendant l'attaque, avec l'adresse MAC que donne `ip -br link show eth0` sur
+`mx` :
+
+```
+tcpdump -e -n arp and ether src MAC_DE_MX
+```
+
+Le mot qui suit `length 60:` est l'opération ; viennent ensuite l'adresse IP annoncée, puis, après
+`is-at`, l'adresse MAC annoncée. `tshark -i eth0 -V -f arp` donne les mêmes champs avec leur nom
+(`Opcode`, `Sender IP address`, `Sender MAC address`).
+"""), level=3)
             + tr("""
 - leur opération ARP : @@{op:>réponse (reply, opération 2)>>>reply|requête (request, opération 1)>>>request}@@
 - l'adresse IP émettrice qu'elles annoncent : @@{sender_ip:[0-9.]+}@@
 - l'adresse MAC émettrice qu'elles annoncent : @@{sender_mac:[0-9a-fA-F:]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les trois valeurs sont dans `tshark -i eth0 -V` sur `m1`, dans une trame émise par
+`mx` : lignes `Opcode`, `Sender IP address` et `Sender MAC address`.
+"""))
             + instructor(tr("""
 **Solution.** Les trames forgées sont des **réponses** ARP (opération 2) annonçant « `{gw_ip}` est
 à `{mac_mx}` » : IP émettrice = l'IP de la passerelle, MAC émettrice = la MAC de `mx`. C'est ce
@@ -1058,11 +1252,48 @@ requête web vers `ext1` : `curl -s http://{ext1}/` (ou `http://{web}/`). `ext1`
 indiquant l'adresse du **client vue par le serveur**. Capturez aussi le trafic sur `mx`
 (`tcpdump -n -i eth0`). Voir la section @@ref:mitm-payoff@@.
 """).format(ext1=d.ips.ext1.ip, web=WEB_NAME)
+            + hint(tr("""
+**Indice 1.** La section @@ref:mitm-payoff@@ décrit ce que voit l'attaquant, ce que voit le serveur et
+la parade.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Vérifiez d'abord que l'attaque agit encore : dans `ip neigh` de `m1`, la ligne de la passerelle doit
+  porter l'adresse MAC de `mx`. Sinon la requête va droit au `router` et vous n'observez rien.
+- Gardez trois terminaux : `ettercap` et `tcpdump` sur `mx`, `curl` sur `m1`.
+- L'option `-A` de `tcpdump` affiche aussi le contenu des paquets.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mx`, dans un second terminal, l'attaque tournant dans le premier :
+
+```
+tcpdump -n -A -i eth0 'tcp port 80 or udp port 53'
+```
+
+puis sur `m1` :
+
+```
+curl -s http://{ext1}/ | grep CLIENT_IP
+curl -s http://{web}/ | grep CLIENT_IP
+```
+
+Cherchez l'adresse affichée dans le tableau de la première question. Sur `mx`, repérez la question DNS
+pour `{web}` et la ligne `GET /`.
+""").format(ext1=d.ips.ext1.ip, web=WEB_NAME), level=3)
             + tr("""
 - pendant l'attaque, l'adresse du client (`CLIENT_IP`) dans l'écho de `ext1` est : @@{client_seen:>celle de mx (c'est mx qui relaie)>>>mx|celle de m1>>>m1|celle de la passerelle>>>gw}@@
 - que permet la position d'homme du milieu ? @@{payoff:>lire le trafic en clair et forger de fausses réponses DNS>>>sniff_dns|accélérer le réseau>>>speed|rien d'utile>>>nothing}@@
 - qu'est-ce qui met l'échange hors de portée de l'attaquant ? @@{defence:>le chiffrement de bout en bout (HTTPS, SSH) et DNSSEC>>>encryption|un câble plus court>>>cable|vider le cache ARP>>>flush}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- L'adresse du client : la ligne `CLIENT_IP` de la réponse de `ext1`, à chercher dans le tableau
+  d'adresses de la première question.
+- Ce que permet la position : les deux points en gras de la section @@ref:mitm-payoff@@ ; la parade :
+  son dernier paragraphe.
+"""))
             + instructor(tr("""
 **Solution.** Sous MITM, l'écho de `ext1` montre toujours l'adresse de `m1` : le relais est
 transparent, aucune adresse IP n'est modifiée. C'est sur `mx` que `tcpdump` montre la requête HTTP
@@ -1103,6 +1334,38 @@ nft add rule arp filter input arp saddr ether MAC_DE_LA_PASSERELLE accept
 Relancez l'attaque depuis `mx` : le cache de `m1` ne doit plus basculer, et `m1` doit toujours
 joindre l'extérieur. L'évaluation le vérifie avec sa sonde cachée.
 """)
+            + hint(tr("""
+**Indice 1.** Les trois commandes `nft` et leur rôle sont expliqués dans la section
+@@ref:protection-filter@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez l'adresse MAC de la passerelle **avant** de créer la chaîne, et sans attaque en cours : ensuite,
+  `m1` ne peut plus résoudre personne, et pendant une attaque son cache contient l'adresse de `mx`.
+- `m1` ne joint plus la passerelle ? L'adresse MAC de la règle est fausse. Une nouvelle règle s'ajoute
+  aux précédentes : repartez de zéro avec `nft delete table arp filter`.
+- Gardez les apostrophes de la deuxième commande : sans elles, le shell coupe la ligne aux `;` et répond
+  `syntax error near unexpected token`.
+- Contre `m1` protégée, `ettercap` n'affiche plus que `GROUP 1` : il ne trouve plus sa victime, c'est le
+  résultat attendu.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, sans attaque en cours ; `$MAC` est l'adresse MAC de la passerelle, lue dans le
+cache :
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+echo $MAC
+nft add table arp filter
+nft 'add chain arp filter input {{ type filter hook input priority 0; policy drop; }}'
+nft add rule arp filter input arp saddr ether $MAC accept
+nft list table arp filter
+```
+
+`echo` doit afficher l'adresse que donne `ip -br link show eth0` sur `router`.
+""").format(gw_ip=gw_ip), level=3)
             + instructor(tr("""
 **Solution.**
 ```
@@ -1140,10 +1403,48 @@ La sonde `spy` envoie une réponse forgée (`{gw_ip}` à `{mac_spy}`) : avec le 
             description=tr("""
 Depuis `m2`, lancez un `{ping} {m1}`. Observez (section @@ref:protection-filter@@).
 """).format(ping=PING, m1=d.ips.m1.ip)
+            + hint(tr("""
+**Indice 1.** L'effet du filtre sur les autres machines, et la façon de l'élargir, sont au dernier
+paragraphe de la section @@ref:protection-filter@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Videz d'abord le cache de `m2` (`ip neigh flush all`) : avec une ancienne entrée, vous n'observez pas
+  la résolution.
+- Après le `ping`, regardez l'état de l'entrée de `m1` dans `ip neigh` sur `m2`.
+- `tcpdump` sur `m1` voit les trames **avant** le filtre : une requête qui arrive et reste sans réponse,
+  c'est `m1` qui l'a ignorée.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, dans deux terminaux :
+
+```
+tcpdump -e -n arp
+```
+
+```
+nft list table arp filter
+```
+
+puis sur `m2` :
+
+```
+ip neigh flush all; {ping} {m1}; ip neigh
+```
+
+Comparez l'adresse MAC source des requêtes `who-has` reçues par `m1` avec celle de la règle `accept` :
+c'est la condition qu'une nouvelle règle devrait remplir.
+""").format(ping=PING, m1=d.ips.m1.ip), level=3)
             + tr("""
 - que se passe-t-il et pourquoi ? @@{why_m2:>m2 ne joint plus m1 : sa requête ARP est jetée (politique drop), m1 ne répond pas>>>dropped|m2 joint m1 normalement>>>ok|m1 plante>>>crash}@@
 - comment autoriser à nouveau `m2` ? @@{widen:>ajouter une règle qui accepte l'ARP de la MAC de m2>>>accept_m2|désactiver ip_forward>>>forward|vider le cache de m2>>>flush}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le résultat se lit dans le `ping` de `m2`, la cause dans `tcpdump -e -n arp` sur `m1` et
+la politique de la chaîne ; l'élargissement est la dernière phrase de la section
+@@ref:protection-filter@@.
+"""))
             + instructor(tr("""
 **Solution.** `m2` n'arrive plus à joindre `m1` : la requête ARP de `m2` (MAC émettrice `{mac_m2}`)
 est jetée par la politique `drop`, donc `m1` ne répond pas. On élargit en ajoutant
@@ -1178,6 +1479,32 @@ ip neigh replace {gw_ip} lladdr MAC_DE_LA_PASSERELLE nud permanent dev eth0
 Vérifiez avec `ip neigh` que l'entrée est `PERMANENT`. Une telle entrée n'est jamais modifiée par
 une réponse ARP, même acceptée par le filtre.
 """).format(gw_ip=gw_ip)
+            + hint(tr("""
+**Indice 1.** La commande et la façon de vérifier l'état d'une entrée sont dans la section
+@@ref:protection-static@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Prenez l'adresse MAC sans attaque en cours, et vérifiez-la sur `router` (`ip -br link show eth0`) :
+  figer celle de `mx` rendrait l'attaque permanente.
+- Une adresse fausse ne donne aucun message, mais la passerelle ne répond plus au `ping`. Relancez la
+  commande avec l'adresse lue sur `router` (le cache de `m1` ne contient plus que la fausse) : `replace`
+  remplace l'entrée.
+- `ip neigh flush all` ne retire pas l'entrée `PERMANENT` : c'est normal.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, sans attaque en cours ; `$MAC` est l'adresse MAC de la passerelle, lue dans le
+cache :
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+ip neigh replace {gw_ip} lladdr $MAC nud permanent dev eth0
+ip neigh show {gw_ip}
+ping -c 1 {gw_ip}
+```
+""").format(gw_ip=gw_ip), level=3)
             + instructor(tr("""
 **Solution.**
 ```
@@ -1200,6 +1527,37 @@ L'évaluation lit `ip -j neigh` sur `m1` : l'entrée `{gw_ip}` doit être `PERMA
             description=tr("""
 - en quoi une entrée `PERMANENT` protège-t-elle, même par rapport au filtrage ? @@{why_static:>elle n'est jamais remplacée par une réponse ARP, forgée ou non>>>immutable|elle chiffre le cache>>>crypto|elle bloque ip_forward>>>forward|elle n'apporte rien de plus>>>nothing}@@
 """)
+            + hint(tr("""
+**Indice 1.** La réponse est dans le paragraphe qui suit la commande de la section
+@@ref:protection-static@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le filtre décide quelles trames entrent ; demandez-vous ce qu'il advient, dans le cache, d'une fausse
+  réponse qui aurait franchi le filtre.
+- Le dernier mot d'une ligne de `ip neigh` est l'état de l'entrée : comparez celui de la passerelle avec
+  celui d'une entrée apprise.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Faites l'essai sur `m2`, qui n'a pas de filtre. Sur `m2` :
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+ip neigh replace {gw_ip} lladdr $MAC nud permanent dev eth0
+watch -n 1 ip neigh show {gw_ip}
+```
+
+et sur `mx` :
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+Regardez si l'adresse MAC et l'état de la ligne changent, puis choisissez la proposition qui décrit ce
+que vous voyez. Remettez `m2` en état avec `ip neigh del {gw_ip} dev eth0`.
+""").format(gw_ip=gw_ip, m2=d.ips.m2.ip), level=3)
             + instructor(tr("""
 **Solution.** Une entrée permanente est immuable : aucune réponse ARP ne la remplace. Elle protège
 donc l'adresse figée même si une fausse réponse franchit le filtre. Inconvénient : il faut la
@@ -1222,10 +1580,37 @@ maintenir à la main.
 Lisez la section @@ref:arp-sysctls@@ et les paramètres sur `m1`
 (`cat /proc/sys/net/ipv4/conf/eth0/arp_accept`, etc.).
 """)
+            + hint(tr("""
+**Indice 1.** Chaque paramètre est décrit dans la section @@ref:arp-sysctls@@ ; les fichiers sont dans
+`/proc/sys/net/ipv4/conf/eth0/`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Distinguez deux cas pour une réponse non sollicitée : l'adresse IP est inconnue du cache, ou elle y
+  est déjà.
+- Rappelez-vous la partie 3 : la passerelle était-elle déjà dans le cache de `m1` quand l'attaque a
+  commencé, et que valait alors `arp_accept` ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, tous les paramètres d'un coup :
+
+```
+cd /proc/sys/net/ipv4/conf/eth0
+grep . arp_accept arp_ignore arp_announce drop_gratuitous_arp
+```
+
+Ce sont les valeurs qu'avait `m1` quand l'attaque de la partie 3 a réussi. Lisez ensuite la description
+d'`arp_accept` jusqu'au bout, puis le paragraphe « À retenir » de la section @@ref:arp-sysctls@@.
+"""), level=3)
             + tr("""
 - avec `arp_accept=0` (la valeur par défaut), une réponse ARP non sollicitée : @@{arp_accept:>ne crée pas d'entrée nouvelle mais met à jour une entrée déjà présente>>>existing|est toujours ignorée>>>never|crée toujours une entrée>>>always}@@
 - les sysctl ARP suffisent-ils à eux seuls à empêcher l'empoisonnement de la passerelle ? @@{enough:>non : il faut l'entrée statique ou le filtrage>>>no|oui, arp_accept=0 suffit>>>yes}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le premier point de la section @@ref:arp-sysctls@@ répond à la première question, son
+dernier paragraphe à la seconde.
+"""))
             + instructor(tr("""
 **Solution.** `arp_accept=0` (défaut) empêche la **création** d'une entrée depuis une réponse non
 sollicitée, mais une entrée **existante** est quand même mise à jour — d'où le besoin de pinger la
@@ -1270,6 +1655,43 @@ ettercap -T -q -i eth0 -M arp:remote /PASSERELLE// /M2//
 
 Observez les alertes d'`arpwatch`.
 """)
+            + hint(tr("""
+**Indice 1.** `arpwatch`, son fichier de données et ses alertes sont décrits dans la section
+@@ref:monitoring@@ ; la commande d'attaque est celle de la section @@ref:poisoning@@, avec `m2` pour
+victime.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `arpwatch` rend la main aussitôt, sans message ? Le fichier `/var/lib/arpwatch/arp.dat` manque.
+- L'ordre compte : `arpwatch` d'abord, puis le `ping` de `m2`, puis l'attaque. S'il n'a pas vu le vrai
+  couple de `m2`, il ne peut pas signaler un changement.
+- Au moment de l'évaluation, `arpwatch` doit encore tourner : `pgrep -a arpwatch` dans un autre terminal
+  de `router`. `Ctrl-C` ou la fermeture du terminal l'arrêtent.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `router`, dans un terminal qui reste ouvert :
+
+```
+touch /var/lib/arpwatch/arp.dat
+arpwatch -d -i eth0
+```
+
+puis sur `m2` :
+
+```
+ip neigh flush all
+ping -c 1 {gw_ip}
+```
+
+et sur `mx` :
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+Quittez `ettercap` par `q`, et laissez `arpwatch` tourner.
+""").format(gw_ip=gw_ip, m2=d.ips.m2.ip), level=3)
             + instructor(tr("""
 **Solution.**
 ```
@@ -1299,6 +1721,33 @@ signale rien.
 - quelle alerte `arpwatch` signale une MAC changée pour une IP connue ? @@{alert:>changed ethernet address / flip flop>>>changed|new station>>>new|bogon>>>bogon}@@
 - à l'œil, dans le cache (`ip neigh`), comment repère-t-on l'empoisonnement ? @@{spot:>l'IP de la passerelle pointe vers une MAC inhabituelle (celle de l'attaquant)>>>two_macs|le cache est vide>>>empty|les entrées deviennent PERMANENT toutes seules>>>permanent}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les alertes d'`arpwatch`, et ce que l'attaque change dans un cache, sont dans la section
+@@ref:monitoring@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Chaque rapport d'`arpwatch` a un titre, sur sa ligne `Subject:`, suivi du nom de la machine : comparez
+  celui qui paraît quand `m2` fait son premier `ping` et celui qui paraît quand l'attaque commence.
+- Dans un cache, regardez la ligne de la passerelle avant et pendant l'attaque.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Refaites l'attaque contre `m2`, `arpwatch -d -i eth0` tournant sur `router`. Sur `mx` :
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+Sur `router`, lisez le titre du rapport sur `m2` qui donne à la fois une nouvelle et une ancienne
+adresse MAC. Sur `m2`, avant puis pendant l'attaque :
+
+```
+ip neigh show {gw_ip}
+```
+
+et comparez l'adresse MAC avec celles de `router` et de `mx` (`ip -br link show eth0`).
+""").format(gw_ip=gw_ip, m2=d.ips.m2.ip), level=3)
             + instructor(tr("""
 **Solution.** `changed ethernet address` (ou `flip flop` en cas de va-et-vient) signale une MAC
 changée pour une IP connue. Dans le cache, l'empoisonnement se voit à l'IP de la passerelle qui
@@ -1334,6 +1783,35 @@ s'annonce passerelle (*Router*) `{mx}`. L'évaluation le détecte avec sa sonde 
 une entrée ARP statique ou un filtre `arp` sur `m1` ne changent **rien** ici — c'est un autre
 vecteur. La parade est côté commutateur (*DHCP snooping*).
 """).format(mx=d.ips.mx.ip)
+            + hint(tr("""
+**Indice 1.** Le serveur pirate et la façon de compter les serveurs DHCP sont dans la section
+@@ref:rogue-dhcp@@ ; les options de `dnsmasq` y sont commentées.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `dnsmasq` n'affiche rien et passe en arrière-plan : `pgrep -a dnsmasq` sur `mx` dit s'il tourne, et
+  `/var/log/rogue-dhcp.log` ce qu'il a fait.
+- `failed to create listening socket … Address already in use` : un `dnsmasq` tourne déjà sur `mx` ;
+  relancez les deux lignes, la première l'arrête.
+- `nmap` doit annoncer deux réponses (`Response 1 of 2`, `Response 2 of 2`). Il doit encore répondre au
+  moment de l'évaluation : n'arrêtez pas `dnsmasq` après l'observation.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mx` :
+
+```
+{cmds}pgrep -a dnsmasq
+```
+
+puis sur `m2` :
+
+```
+nmap --script broadcast-dhcp-discover -e eth0
+```
+
+Laissez `dnsmasq` tourner sur `mx`.
+""").format(cmds=_lines(self.net_scheme.cmds_rogue_dhcp())), level=3)
             + instructor(tr("""
 **Solution.**
 ```
@@ -1360,6 +1838,29 @@ liste les deux réponses (*Server Identifier* `{gw_ip}` et `{mx}`).
 - une entrée ARP statique sur `m1` protège-t-elle contre ce vecteur ? @@{arp_helps:>non, c'est un autre vecteur (défense en profondeur)>>>no|oui, elle bloque tout>>>yes}@@
 - quelle parade, côté réseau, contre un DHCP pirate ? @@{parade:>le DHCP snooping du commutateur (réponses DHCP admises sur le seul port du serveur)>>>snooping|augmenter le bail>>>lease|désactiver ARP>>>noarp}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les trois réponses sont dans la section @@ref:rogue-dhcp@@ : ce que le pirate annonce,
+ce que valent les parades des parties 4 et 5 contre lui, et la parade côté réseau.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans la sortie de `nmap` sur `m2`, comparez les lignes `Router` et `Domain Name Server` des deux
+  réponses.
+- Pour l'entrée statique : demandez-vous si l'attaquant a eu besoin d'envoyer une fausse réponse ARP.
+- Pour la parade, cherchez l'équipement par lequel passent toutes les réponses DHCP du réseau.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m2`, le serveur de `mx` étant lancé :
+
+```
+nmap --script broadcast-dhcp-discover -e eth0 | grep -E 'Response|Identifier|Router|Domain Name'
+```
+
+Prenez la réponse dont le `Server Identifier` est l'adresse de `mx` et lisez vers qui un client qui
+l'accepte enverrait ses paquets et ses questions DNS. Relisez ensuite la fin du premier paragraphe et le
+paragraphe « Parade » de la section @@ref:rogue-dhcp@@.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Le pirate s'annonce passerelle/DNS : la victime route tout vers l'attaquant, sans
 trame ARP forgée. Une entrée ARP statique n'y change rien (vecteur différent → défense en
@@ -1394,6 +1895,30 @@ L'évaluation lit `accept_redirects` sur `m1` (il doit valoir `0` sur `all` et s
 sonde cachée envoie à `m1` une redirection forgée : `m1` doit l'ignorer (`ip route get` montre
 toujours la passerelle `router`).
 """)
+            + hint(tr("""
+**Indice 1.** Le paramètre `accept_redirects`, et la raison des deux réglages, sont dans la section
+@@ref:icmp-redirect@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La commande n'affiche rien (`>/dev/null`) : relisez les deux valeurs avec `sysctl`, sans `-w`.
+- Un seul des deux réglages ne protège pas : `m1` accepte la redirection dès que `all` **ou** `eth0`
+  vaut 1.
+- Le réglage se fait sur `m1`, la victime, pas sur `router`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+sysctl -w net.ipv4.conf.all.accept_redirects=0
+sysctl -w net.ipv4.conf.eth0.accept_redirects=0
+sysctl net.ipv4.conf.all.accept_redirects net.ipv4.conf.eth0.accept_redirects
+ip route get {ext1}
+```
+
+Les deux valeurs doivent être `0`, et la route vers `ext1` passer `via` l'adresse de `router`.
+""").format(ext1=d.ips.ext1.ip), level=3)
             + instructor(tr("""
 **Solution.**
 ```
@@ -1425,6 +1950,28 @@ effet (l'élément `redirect_ignored` la compte, `redirect_hardened` ne lit que 
 - que permet une redirection ICMP forgée ? @@{attack:>détourner une route de la victime vers l'attaquant>>>reroute|chiffrer le trafic>>>crypto|scanner les ports>>>scan}@@
 - quel paramètre durcit la victime ? @@{parade:>net.ipv4.conf.*.accept_redirects=0>>>accept_redirects|ip_forward=1>>>forward|arp_accept=1>>>arp}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le début de la section @@ref:icmp-redirect@@ dit à quoi sert une redirection et ce qu'en
+fait un attaquant ; son paragraphe « Parade » nomme le paramètre.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une redirection acceptée se voit dans `ip route get` : demandez-vous quel mot de sa réponse elle
+  change.
+- Pour le paramètre, cherchez lequel décide de ce que `m1` fait d'une redirection reçue.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+ip route get {ext1}
+```
+
+L'adresse après `via` est ce qu'une redirection forgée remplace : cherchez, au dernier paragraphe de la
+section @@ref:icmp-redirect@@, par quoi. Le paramètre est celui que vous avez réglé à la question
+précédente.
+""").format(ext1=d.ips.ext1.ip), level=3)
             + instructor(tr("""
 **Solution.** Une redirection ICMP forgée (type 5, source = la vraie passerelle) détourne une route
 de la victime vers l'attaquant. On s'en protège avec `accept_redirects=0` sur `all` **et** sur
@@ -2127,11 +2674,62 @@ nmap -sn {net}
 The command lists the live machines with their IP and their MAC.
 """,
     """
+**Indice 1.** Ce que fait `nmap -sn` et ce qu'il affiche pour chaque machine est décrit dans la
+section @@ref:recon@@.
+""": """
+**Hint 1.** What `nmap -sn` does and what it displays for each machine is described in section
+@@ref:recon@@.
+""",
+    """
+**Indice 2.**
+
+- `nmap` affiche plusieurs lignes par machine : son nom et son adresse IP sont sur la ligne
+  `Nmap scan report for`, son adresse MAC sur la ligne `MAC Address`.
+- `mx` se liste elle-même, sans ligne `MAC Address`.
+- L'adresse de `pc` n'est pas dans le tableau de la première question : si un nom manque dans la sortie,
+  trouvez-la par élimination.
+""": """
+**Hint 2.**
+
+- `nmap` displays several lines per machine: its name and its IP address are on the line
+  `Nmap scan report for`, its MAC address on the line `MAC Address`.
+- `mx` lists itself, without a `MAC Address` line.
+- The address of `pc` is not in the table of the first question: if a name is missing in the output,
+  find it by elimination.
+""",
+    """
+**Indice 3.** Sur `mx` :
+
+```
+nmap -sn {net} | grep 'scan report'
+```
+
+Chaque ligne donne un nom, puis l'adresse entre parenthèses : prenez celle de `pc`. Les autres (`m1`,
+`m2`, `mx` et `router`) sont dans le tableau de la première question.
+""": """
+**Hint 3.** On `mx`:
+
+```
+nmap -sn {net} | grep 'scan report'
+```
+
+Each line gives a name, then the address in parentheses: take the one of `pc`. The others (`m1`, `m2`,
+`mx` and `router`) are in the table of the first question.
+""",
+    """
 - adresse IP du poste `pc` (le client DHCP), relevée dans le balayage : @@{pc_ip:[0-9.]+}@@
 - sur un réseau local, `nmap -sn` repère les machines grâce à : @@{scan_tech:>un balayage ARP (une requête ARP par adresse)>>>arp|un scan de ports TCP>>>ports|une requête DNS>>>dns}@@
 """: """
 - IP address of the host `pc` (the DHCP client), read from the sweep: @@{pc_ip:[0-9.]+}@@
 - on a local network, `nmap -sn` finds the machines by means of: @@{scan_tech:>an ARP sweep (one ARP request per address)>>>arp|a TCP port scan>>>ports|a DNS query>>>dns}@@
+""",
+    """
+**Indice 1.** L'adresse de `pc` se lit dans la sortie de `nmap`. Pour la méthode, lisez la section
+@@ref:recon@@, ou regardez ce que `mx` émet pendant le balayage : `tcpdump -n -i eth0` dans un second
+terminal.
+""": """
+**Hint 1.** The address of `pc` is read in the output of `nmap`. For the method, read section
+@@ref:recon@@, or look at what `mx` sends during the scan: `tcpdump -n -i eth0` in a second terminal.
 """,
     """
 **Solution.** `pc` a l'adresse `{pc_ip}` (bail DHCP réservé). Sur un segment Ethernet, `nmap -sn`
@@ -2156,11 +2754,68 @@ outside, reached **through the gateway**). Show the cache (`ip neigh`). Read the
 with `ip link` on the machines.
 """,
     """
+**Indice 1.** Le rôle de la passerelle et les commandes `ip neigh` et `ip link` sont dans la section
+@@ref:arp-recap@@.
+""": """
+**Hint 1.** The role of the gateway and the commands `ip neigh` and `ip link` are in section
+@@ref:arp-recap@@.
+""",
+    """
+**Indice 2.**
+
+- Ne cherchez pas `ext1` dans le cache de `m1` : elle n'est pas sur le même réseau, elle n'y figure
+  jamais.
+- L'adresse après `lladdr` est celle qui sert à joindre la machine de la ligne ; `ip -br link` sur
+  `router`, `m2` et `mx` dit à qui elle appartient.
+- Faites cette lecture quand aucun `ettercap` ne tourne : pendant une attaque, le cache de `m1` est
+  faux.
+""": """
+**Hint 2.**
+
+- Do not look for `ext1` in the cache of `m1`: it is not on the same network, it is never there.
+- The address after `lladdr` is the one used to reach the machine of the line; `ip -br link` on
+  `router`, `m2` and `mx` tells whose it is.
+- Read it when no `ettercap` is running: during an attack, the cache of `m1` is wrong.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+ip route show default
+ip neigh flush all
+{ping} {ext1}
+ip neigh
+```
+
+La première commande donne l'adresse IP de la passerelle, après `via` ; dans la sortie de la dernière,
+prenez la ligne qui commence par cette adresse.
+""": """
+**Hint 3.** On `m1`:
+
+```
+ip route show default
+ip neigh flush all
+{ping} {ext1}
+ip neigh
+```
+
+The first command gives the IP address of the gateway, after `via`; in the output of the last one, take
+the line that starts with that address.
+""",
+    """
 - adresse IP de la passerelle de `m1` : @@{gw_ip:[0-9.]+}@@
 - adresse MAC de la passerelle (celle que `m1` range dans son cache pour joindre l'extérieur) : @@{gw_mac:[0-9a-fA-F:]+}@@
 """: """
 - IP address of the gateway of `m1`: @@{gw_ip:[0-9.]+}@@
 - MAC address of the gateway (the one `m1` stores in its cache to reach the outside): @@{gw_mac:[0-9a-fA-F:]+}@@
+""",
+    """
+**Indice 1.** L'adresse IP est après `via` dans `ip route` sur `m1` ; l'adresse MAC après `lladdr`,
+sur la ligne de cette adresse dans `ip neigh`. Vérifiez la seconde avec `ip -br link show eth0` sur
+`router`.
+""": """
+**Hint 1.** The IP address is after `via` in `ip route` on `m1`; the MAC address after `lladdr`, on
+the line of that address in `ip neigh`. Check the second one with `ip -br link show eth0` on `router`.
 """,
     """
 **Solution.** La passerelle de `m1` est le `router` : IP `{gw_ip}`, MAC `{gw_mac}`. Pour joindre
@@ -2181,11 +2836,73 @@ Still on `m1`, empty the cache then, during an `ip neigh flush all; {ping} {ext1
 on `m1` with `tcpdump -e -n arp` (or `tshark -i eth0 -V`). Observe the ARP request and reply.
 """,
     """
+**Indice 1.** L'échange (requête puis réponse) est décrit dans la section @@ref:arp-recap@@, les
+champs de la trame dans la section @@ref:arp-frame@@.
+""": """
+**Hint 1.** The exchange (request then reply) is described in section @@ref:arp-recap@@, the fields
+of the frame in section @@ref:arp-frame@@.
+""",
+    """
+**Indice 2.**
+
+- Lancez la capture **avant** de vider le cache, dans un autre terminal de `m1`.
+- Une ligne de `tcpdump -e` commence par l'heure, puis `MAC source > MAC destination` : l'adresse de
+  destination est après le `>`.
+- Aucune trame ARP pour la passerelle ? `ip neigh flush all` ne retire pas une entrée `PERMANENT` (celle
+  de la partie 5, si vous l'avez déjà faite) : `m1` n'a alors rien à demander.
+""": """
+**Hint 2.**
+
+- Start the capture **before** emptying the cache, in another terminal of `m1`.
+- A line of `tcpdump -e` starts with the time, then `source MAC > destination MAC`: the destination
+  address is after the `>`.
+- No ARP frame for the gateway? `ip neigh flush all` does not remove a `PERMANENT` entry (the one of
+  part 5, if you have already done it): `m1` then has nothing to ask.
+""",
+    """
+**Indice 3.** Sur `m1`, dans deux terminaux :
+
+```
+tcpdump -e -n arp
+```
+
+```
+ip neigh flush all; {ping} {ext1}; ip neigh
+```
+
+Dans la capture, prenez la ligne `Request who-has` puis la ligne `Reply` qui la suit : comparez leurs
+adresses MAC de destination, et cherchez laquelle des deux contient l'adresse MAC que montre ensuite
+`ip neigh`.
+""": """
+**Hint 3.** On `m1`, in two terminals:
+
+```
+tcpdump -e -n arp
+```
+
+```
+ip neigh flush all; {ping} {ext1}; ip neigh
+```
+
+In the capture, take the line `Request who-has` then the line `Reply` that follows it: compare their
+destination MAC addresses, and look for which of the two contains the MAC address that `ip neigh` shows
+afterwards.
+""",
+    """
 - une **requête** ARP est envoyée à l'adresse MAC de destination : @@{req_dst:>ff:ff:ff:ff:ff:ff (diffusion)>>>broadcast|celle de la passerelle>>>gateway|00:00:00:00:00:00>>>zero}@@
 - quelle trame alimente le cache ARP de `m1` ? @@{fills_cache:>la réponse ARP (opération 2), reçue en unicast>>>reply|la requête ARP (opération 1)>>>request|aucune, le cache est statique>>>none}@@
 """: """
 - an ARP **request** is sent to the destination MAC address: @@{req_dst:>ff:ff:ff:ff:ff:ff (broadcast)>>>broadcast|that of the gateway>>>gateway|00:00:00:00:00:00>>>zero}@@
 - which frame feeds the ARP cache of `m1`? @@{fills_cache:>the ARP reply (operation 2), received in unicast>>>reply|the ARP request (operation 1)>>>request|none, the cache is static>>>none}@@
+""",
+    """
+**Indice 1.** La destination est après le `>` de la ligne `Request who-has`. Pour la trame qui
+alimente le cache, lisez le « point essentiel » de la section @@ref:arp-frame@@ et le dernier point de
+la section @@ref:arp-recap@@.
+""": """
+**Hint 1.** The destination is after the `>` of the line `Request who-has`. For the frame that fills
+the cache, read the "key point" of section @@ref:arp-frame@@ and the last item of section
+@@ref:arp-recap@@.
 """,
     """
 **Solution.** La requête part en diffusion (`ff:ff:ff:ff:ff:ff`) : « who-has {gw_ip} tell {m1} ».
@@ -2206,6 +2923,51 @@ D'après la section @@ref:why-insecure@@ des Informations :
 According to section @@ref:why-insecure@@ of the Informations:
 
 - why can a machine be fooled by a false ARP reply? @@{why:>ARP has no authentication: a reply (even unsolicited) is taken at its word and updates the cache>>>no_auth|ARP encrypts its messages badly>>>crypto|the switch routes ARP frames badly>>>switch|ARP exists only in IPv6>>>ipv6}@@
+""",
+    """
+**Indice 1.** La réponse est dans le premier paragraphe de la section @@ref:why-insecure@@.
+""": """
+**Hint 1.** The answer is in the first paragraph of section @@ref:why-insecure@@.
+""",
+    """
+**Indice 2.**
+
+- Demandez-vous ce que `m1` vérifie avant de ranger dans son cache le couple (IP, MAC) d'une réponse.
+- Vos captures contredisent deux des propositions : ARP s'y lit en clair, et il y sert à joindre des
+  adresses IPv4.
+""": """
+**Hint 2.**
+
+- Ask yourself what `m1` checks before it puts the (IP, MAC) pair of a reply in its cache.
+- Your captures contradict two of the options: ARP is read there in the clear, and it is used there to
+  reach IPv4 addresses.
+""",
+    """
+**Indice 3.** Relisez tous les champs d'une vraie réponse ARP. Sur `m1`, dans deux terminaux :
+
+```
+tshark -i eth0 -V -f arp
+```
+
+```
+ip neigh flush all; {ping} {ext1}
+```
+
+Dans la réponse (`Opcode: reply`), cherchez un champ qui permettrait à `m1` de contrôler qui l'a écrite,
+puis relisez la première phrase de la section @@ref:why-insecure@@.
+""": """
+**Hint 3.** Read again all the fields of a real ARP reply. On `m1`, in two terminals:
+
+```
+tshark -i eth0 -V -f arp
+```
+
+```
+ip neigh flush all; {ping} {ext1}
+```
+
+In the reply (`Opcode: reply`), look for a field with which `m1` could check who wrote it, then read
+again the first sentence of section @@ref:why-insecure@@.
 """,
     """
 **Solution.** ARP est sans état et sans authentification : rien ne prouve que l'émetteur d'une
@@ -2241,11 +3003,101 @@ Show the ARP cache of `m1` again, then run a `{ping} {ext1}` from `m1` and obser
 of `m1` is restored.
 """,
     """
+**Indice 1.** Le principe de l'attaque et la commande `ettercap` sont dans la section
+@@ref:poisoning@@, ce qu'elle permet dans la section @@ref:mitm-payoff@@.
+""": """
+**Hint 1.** The principle of the attack and the `ettercap` command are in section @@ref:poisoning@@,
+what it allows in section @@ref:mitm-payoff@@.
+""",
+    """
+**Indice 2.**
+
+- Attendez environ cinq secondes après le lancement avant de relire `ip neigh` sur `m1` : `ettercap`
+  commence par chercher ses deux cibles, qu'il affiche en `GROUP 1` et `GROUP 2`.
+- Seul `GROUP 1` s'affiche, et rien ne change dans le cache ? Les parades des parties 4 et 5, si elles
+  sont déjà en place sur `m1`, empêchent l'attaque : `nft list ruleset` et une entrée `PERMANENT` dans
+  `ip neigh` les montrent.
+- Quittez par la touche `q`, dans le terminal d'`ettercap` : c'est en s'arrêtant qu'il renvoie les vrais
+  couples à ses victimes.
+""": """
+**Hint 2.**
+
+- Wait about five seconds after the start before you read `ip neigh` on `m1` again: `ettercap` first
+  looks for its two targets, which it displays as `GROUP 1` and `GROUP 2`.
+- Only `GROUP 1` is displayed, and nothing changes in the cache? The defences of parts 4 and 5, if they
+  are already in place on `m1`, prevent the attack: `nft list ruleset` and a `PERMANENT` entry in
+  `ip neigh` show them.
+- Quit with the `q` key, in the terminal of `ettercap`: it is when it stops that it sends the true pairs
+  back to its victims.
+""",
+    """
+**Indice 3.** Dans l'ordre : sur `m1`, le cache avant l'attaque ; sur `mx`, l'attaque, à laisser
+tourner.
+
+```
+{ping} {gw_ip}; ip neigh
+```
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m1}//
+```
+
+Dans un second terminal de `mx` :
+
+```
+tcpdump -n -i eth0 icmp
+```
+
+puis de nouveau sur `m1` :
+
+```
+ip neigh
+{ping} {ext1}
+```
+
+Comparez, avant et pendant, la ligne de `{gw_ip}` ; `ip -br link show eth0` sur chaque machine dit à qui
+appartient la nouvelle adresse MAC.
+""": """
+**Hint 3.** In this order: on `m1`, the cache before the attack; on `mx`, the attack, to be left
+running.
+
+```
+{ping} {gw_ip}; ip neigh
+```
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m1}//
+```
+
+In a second terminal of `mx`:
+
+```
+tcpdump -n -i eth0 icmp
+```
+
+then again on `m1`:
+
+```
+ip neigh
+{ping} {ext1}
+```
+
+Compare, before and during, the line of `{gw_ip}`; `ip -br link show eth0` on each machine tells whose
+the new MAC address is.
+""",
+    """
 - après l'attaque, l'adresse IP de la passerelle pointe dans le cache de `m1` vers quelle adresse MAC ? @@{gw_mac_after:[0-9a-fA-F:]+}@@
 - en quoi `mx` s'est-elle transformée ? @@{role:>un homme du milieu (man-in-the-middle) : elle relaie et peut lire le trafic>>>mitm|un serveur DNS>>>dns|un second routeur officiel>>>router|rien, l'attaque a échoué>>>none}@@
 """: """
 - after the attack, which MAC address does the IP address of the gateway point to in the cache of `m1`? @@{gw_mac_after:[0-9a-fA-F:]+}@@
 - what has `mx` turned into? @@{role:>a man in the middle (man-in-the-middle): it relays and can read the traffic>>>mitm|a DNS server>>>dns|a second official router>>>router|nothing, the attack failed>>>none}@@
+""",
+    """
+**Indice 1.** L'adresse MAC est après `lladdr`, sur la ligne de la passerelle dans `ip neigh` de `m1`,
+`ettercap` en marche. Le nom de la position prise par `mx` est dans la section @@ref:poisoning@@.
+""": """
+**Hint 1.** The MAC address is after `lladdr`, on the line of the gateway in `ip neigh` of `m1`,
+with `ettercap` running. The name of the position taken by `mx` is in section @@ref:poisoning@@.
 """,
     """
 **Solution.** Le cache de `m1` associe désormais `{gw_ip}` à la MAC de `mx` (`{mac_mx}`). Tout le
@@ -2265,6 +3117,55 @@ Dans votre capture sur `m1` pendant l'attaque, repérez les fausses réponses AR
 In your capture on `m1` during the attack, find the false ARP replies sent by `mx`.
 """,
     """
+**Indice 1.** Les champs d'un message ARP sont dans la section @@ref:arp-frame@@, le contenu d'une
+fausse réponse dans la section @@ref:poisoning@@.
+""": """
+**Hint 1.** The fields of an ARP message are in section @@ref:arp-frame@@, the content of a false
+reply in section @@ref:poisoning@@.
+""",
+    """
+**Indice 2.**
+
+- Pour ne garder que les trames de `mx`, repérez son adresse MAC (`ip -br link show eth0` sur `mx`) au
+  début des lignes de `tcpdump -e`, avant le `>`.
+- Les trames cherchées reviennent environ toutes les dix secondes tant que l'attaque dure, sans que `m1`
+  ait rien demandé : laissez tourner la capture.
+- L'émetteur demandé est celui du **message ARP**, à la fin de la ligne, pas celui de l'en-tête
+  Ethernet.
+""": """
+**Hint 2.**
+
+- To keep only the frames of `mx`, look for its MAC address (`ip -br link show eth0` on `mx`) at the
+  start of the lines of `tcpdump -e`, before the `>`.
+- The frames you are looking for come back about every ten seconds as long as the attack lasts, although
+  `m1` has asked nothing: let the capture run.
+- The sender asked for is the one of the **ARP message**, at the end of the line, not the one of the
+  Ethernet header.
+""",
+    """
+**Indice 3.** Sur `m1`, pendant l'attaque, avec l'adresse MAC que donne `ip -br link show eth0` sur
+`mx` :
+
+```
+tcpdump -e -n arp and ether src MAC_DE_MX
+```
+
+Le mot qui suit `length 60:` est l'opération ; viennent ensuite l'adresse IP annoncée, puis, après
+`is-at`, l'adresse MAC annoncée. `tshark -i eth0 -V -f arp` donne les mêmes champs avec leur nom
+(`Opcode`, `Sender IP address`, `Sender MAC address`).
+""": """
+**Hint 3.** On `m1`, during the attack, with the MAC address that `ip -br link show eth0` gives on
+`mx`:
+
+```
+tcpdump -e -n arp and ether src MAC_OF_MX
+```
+
+The word that follows `length 60:` is the operation; then come the announced IP address and, after
+`is-at`, the announced MAC address. `tshark -i eth0 -V -f arp` gives the same fields with their names
+(`Opcode`, `Sender IP address`, `Sender MAC address`).
+""",
+    """
 - leur opération ARP : @@{op:>réponse (reply, opération 2)>>>reply|requête (request, opération 1)>>>request}@@
 - l'adresse IP émettrice qu'elles annoncent : @@{sender_ip:[0-9.]+}@@
 - l'adresse MAC émettrice qu'elles annoncent : @@{sender_mac:[0-9a-fA-F:]+}@@
@@ -2272,6 +3173,13 @@ In your capture on `m1` during the attack, find the false ARP replies sent by `m
 - their ARP operation: @@{op:>reply (operation 2)>>>reply|request (operation 1)>>>request}@@
 - the sender IP address they announce: @@{sender_ip:[0-9.]+}@@
 - the sender MAC address they announce: @@{sender_mac:[0-9a-fA-F:]+}@@
+""",
+    """
+**Indice 1.** Les trois valeurs sont dans `tshark -i eth0 -V` sur `m1`, dans une trame émise par
+`mx` : lignes `Opcode`, `Sender IP address` et `Sender MAC address`.
+""": """
+**Hint 1.** The three values are in `tshark -i eth0 -V` on `m1`, in a frame sent by `mx`: lines
+`Opcode`, `Sender IP address` and `Sender MAC address`.
 """,
     """
 **Solution.** Les trames forgées sont des **réponses** ARP (opération 2) annonçant « `{gw_ip}` est
@@ -2296,6 +3204,61 @@ address of the **client as seen by the server**. Also capture the traffic on `mx
 (`tcpdump -n -i eth0`). See section @@ref:mitm-payoff@@.
 """,
     """
+**Indice 1.** La section @@ref:mitm-payoff@@ décrit ce que voit l'attaquant, ce que voit le serveur et
+la parade.
+""": """
+**Hint 1.** Section @@ref:mitm-payoff@@ describes what the attacker sees, what the server sees and
+the defence.
+""",
+    """
+**Indice 2.**
+
+- Vérifiez d'abord que l'attaque agit encore : dans `ip neigh` de `m1`, la ligne de la passerelle doit
+  porter l'adresse MAC de `mx`. Sinon la requête va droit au `router` et vous n'observez rien.
+- Gardez trois terminaux : `ettercap` et `tcpdump` sur `mx`, `curl` sur `m1`.
+- L'option `-A` de `tcpdump` affiche aussi le contenu des paquets.
+""": """
+**Hint 2.**
+
+- First check that the attack still acts: in `ip neigh` of `m1`, the line of the gateway must have the
+  MAC address of `mx`. Otherwise the request goes straight to the `router` and you observe nothing.
+- Keep three terminals: `ettercap` and `tcpdump` on `mx`, `curl` on `m1`.
+- The `-A` option of `tcpdump` also displays the content of the packets.
+""",
+    """
+**Indice 3.** Sur `mx`, dans un second terminal, l'attaque tournant dans le premier :
+
+```
+tcpdump -n -A -i eth0 'tcp port 80 or udp port 53'
+```
+
+puis sur `m1` :
+
+```
+curl -s http://{ext1}/ | grep CLIENT_IP
+curl -s http://{web}/ | grep CLIENT_IP
+```
+
+Cherchez l'adresse affichée dans le tableau de la première question. Sur `mx`, repérez la question DNS
+pour `{web}` et la ligne `GET /`.
+""": """
+**Hint 3.** On `mx`, in a second terminal, with the attack running in the first one:
+
+```
+tcpdump -n -A -i eth0 'tcp port 80 or udp port 53'
+```
+
+then on `m1`:
+
+```
+curl -s http://{ext1}/ | grep CLIENT_IP
+curl -s http://{web}/ | grep CLIENT_IP
+```
+
+Look for the address displayed in the table of the first question. On `mx`, find the DNS question for
+`{web}` and the line `GET /`.
+""",
+    """
 - pendant l'attaque, l'adresse du client (`CLIENT_IP`) dans l'écho de `ext1` est : @@{client_seen:>celle de mx (c'est mx qui relaie)>>>mx|celle de m1>>>m1|celle de la passerelle>>>gw}@@
 - que permet la position d'homme du milieu ? @@{payoff:>lire le trafic en clair et forger de fausses réponses DNS>>>sniff_dns|accélérer le réseau>>>speed|rien d'utile>>>nothing}@@
 - qu'est-ce qui met l'échange hors de portée de l'attaquant ? @@{defence:>le chiffrement de bout en bout (HTTPS, SSH) et DNSSEC>>>encryption|un câble plus court>>>cable|vider le cache ARP>>>flush}@@
@@ -2303,6 +3266,21 @@ address of the **client as seen by the server**. Also capture the traffic on `mx
 - during the attack, the address of the client (`CLIENT_IP`) in the echo of `ext1` is: @@{client_seen:>that of mx (it is mx that relays)>>>mx|that of m1>>>m1|that of the gateway>>>gw}@@
 - what does the man-in-the-middle position allow? @@{payoff:>reading the cleartext traffic and forging false DNS replies>>>sniff_dns|speeding up the network>>>speed|nothing useful>>>nothing}@@
 - what puts the exchange out of the attacker's reach? @@{defence:>end-to-end encryption (HTTPS, SSH) and DNSSEC>>>encryption|a shorter cable>>>cable|emptying the ARP cache>>>flush}@@
+""",
+    """
+**Indice 1.**
+
+- L'adresse du client : la ligne `CLIENT_IP` de la réponse de `ext1`, à chercher dans le tableau
+  d'adresses de la première question.
+- Ce que permet la position : les deux points en gras de la section @@ref:mitm-payoff@@ ; la parade :
+  son dernier paragraphe.
+""": """
+**Hint 1.**
+
+- The address of the client: the `CLIENT_IP` line of the answer of `ext1`, to look for in the table of
+  addresses of the first question.
+- What the position allows: the two items in bold of section @@ref:mitm-payoff@@; the defence: its last
+  paragraph.
 """,
     """
 **Solution.** Sous MITM, l'écho de `ext1` montre toujours l'adresse de `m1` : le relais est
@@ -2349,6 +3327,68 @@ Launch the attack again from `mx`: the cache of `m1` must no longer flip, and `m
 reach the outside. The evaluation checks this with its hidden probe.
 """,
     """
+**Indice 1.** Les trois commandes `nft` et leur rôle sont expliqués dans la section
+@@ref:protection-filter@@.
+""": """
+**Hint 1.** The three `nft` commands and their role are explained in section
+@@ref:protection-filter@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez l'adresse MAC de la passerelle **avant** de créer la chaîne, et sans attaque en cours : ensuite,
+  `m1` ne peut plus résoudre personne, et pendant une attaque son cache contient l'adresse de `mx`.
+- `m1` ne joint plus la passerelle ? L'adresse MAC de la règle est fausse. Une nouvelle règle s'ajoute
+  aux précédentes : repartez de zéro avec `nft delete table arp filter`.
+- Gardez les apostrophes de la deuxième commande : sans elles, le shell coupe la ligne aux `;` et répond
+  `syntax error near unexpected token`.
+- Contre `m1` protégée, `ettercap` n'affiche plus que `GROUP 1` : il ne trouve plus sa victime, c'est le
+  résultat attendu.
+""": """
+**Hint 2.**
+
+- Read the MAC address of the gateway **before** creating the chain, and with no attack running:
+  afterwards `m1` can no longer resolve anyone, and during an attack its cache holds the address of
+  `mx`.
+- `m1` no longer reaches the gateway? The MAC address of the rule is wrong. A new rule is added to the
+  previous ones: start again from scratch with `nft delete table arp filter`.
+- Keep the quotes of the second command: without them, the shell cuts the line at the `;` and answers
+  `syntax error near unexpected token`.
+- Against a protected `m1`, `ettercap` only displays `GROUP 1`: it no longer finds its victim, which is
+  the expected result.
+""",
+    """
+**Indice 3.** Sur `m1`, sans attaque en cours ; `$MAC` est l'adresse MAC de la passerelle, lue dans le
+cache :
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+echo $MAC
+nft add table arp filter
+nft 'add chain arp filter input {{ type filter hook input priority 0; policy drop; }}'
+nft add rule arp filter input arp saddr ether $MAC accept
+nft list table arp filter
+```
+
+`echo` doit afficher l'adresse que donne `ip -br link show eth0` sur `router`.
+""": """
+**Hint 3.** On `m1`, with no attack running; `$MAC` is the MAC address of the gateway, read in the
+cache:
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+echo $MAC
+nft add table arp filter
+nft 'add chain arp filter input {{ type filter hook input priority 0; policy drop; }}'
+nft add rule arp filter input arp saddr ether $MAC accept
+nft list table arp filter
+```
+
+`echo` must display the address that `ip -br link show eth0` gives on `router`.
+""",
+    """
 **Solution.**
 ```
 {cmds}```
@@ -2372,11 +3412,82 @@ Depuis `m2`, lancez un `{ping} {m1}`. Observez (section @@ref:protection-filter@
 From `m2`, run a `{ping} {m1}`. Observe (section @@ref:protection-filter@@).
 """,
     """
+**Indice 1.** L'effet du filtre sur les autres machines, et la façon de l'élargir, sont au dernier
+paragraphe de la section @@ref:protection-filter@@.
+""": """
+**Hint 1.** The effect of the filter on the other machines, and how to widen it, are in the last
+paragraph of section @@ref:protection-filter@@.
+""",
+    """
+**Indice 2.**
+
+- Videz d'abord le cache de `m2` (`ip neigh flush all`) : avec une ancienne entrée, vous n'observez pas
+  la résolution.
+- Après le `ping`, regardez l'état de l'entrée de `m1` dans `ip neigh` sur `m2`.
+- `tcpdump` sur `m1` voit les trames **avant** le filtre : une requête qui arrive et reste sans réponse,
+  c'est `m1` qui l'a ignorée.
+""": """
+**Hint 2.**
+
+- First empty the cache of `m2` (`ip neigh flush all`): with an old entry you do not observe the
+  resolution.
+- After the `ping`, look at the state of the entry of `m1` in `ip neigh` on `m2`.
+- `tcpdump` on `m1` sees the frames **before** the filter: a request that arrives and stays without a
+  reply was ignored by `m1`.
+""",
+    """
+**Indice 3.** Sur `m1`, dans deux terminaux :
+
+```
+tcpdump -e -n arp
+```
+
+```
+nft list table arp filter
+```
+
+puis sur `m2` :
+
+```
+ip neigh flush all; {ping} {m1}; ip neigh
+```
+
+Comparez l'adresse MAC source des requêtes `who-has` reçues par `m1` avec celle de la règle `accept` :
+c'est la condition qu'une nouvelle règle devrait remplir.
+""": """
+**Hint 3.** On `m1`, in two terminals:
+
+```
+tcpdump -e -n arp
+```
+
+```
+nft list table arp filter
+```
+
+then on `m2`:
+
+```
+ip neigh flush all; {ping} {m1}; ip neigh
+```
+
+Compare the source MAC address of the `who-has` requests received by `m1` with the one of the `accept`
+rule: this is the condition that a new rule would have to meet.
+""",
+    """
 - que se passe-t-il et pourquoi ? @@{why_m2:>m2 ne joint plus m1 : sa requête ARP est jetée (politique drop), m1 ne répond pas>>>dropped|m2 joint m1 normalement>>>ok|m1 plante>>>crash}@@
 - comment autoriser à nouveau `m2` ? @@{widen:>ajouter une règle qui accepte l'ARP de la MAC de m2>>>accept_m2|désactiver ip_forward>>>forward|vider le cache de m2>>>flush}@@
 """: """
 - what happens, and why? @@{why_m2:>m2 no longer reaches m1: its ARP request is dropped (drop policy), m1 does not answer>>>dropped|m2 reaches m1 normally>>>ok|m1 crashes>>>crash}@@
 - how can `m2` be allowed again? @@{widen:>add a rule accepting ARP from the MAC of m2>>>accept_m2|turn off ip_forward>>>forward|empty the cache of m2>>>flush}@@
+""",
+    """
+**Indice 1.** Le résultat se lit dans le `ping` de `m2`, la cause dans `tcpdump -e -n arp` sur `m1` et
+la politique de la chaîne ; l'élargissement est la dernière phrase de la section
+@@ref:protection-filter@@.
+""": """
+**Hint 1.** The result is read in the `ping` of `m2`, the cause in `tcpdump -e -n arp` on `m1` and
+in the policy of the chain; the widening is the last sentence of section @@ref:protection-filter@@.
 """,
     """
 **Solution.** `m2` n'arrive plus à joindre `m1` : la requête ARP de `m2` (MAC émettrice `{mac_m2}`)
@@ -2414,6 +3525,55 @@ Check with `ip neigh` that the entry is `PERMANENT`. Such an entry is never modi
 reply, even one accepted by the filter.
 """,
     """
+**Indice 1.** La commande et la façon de vérifier l'état d'une entrée sont dans la section
+@@ref:protection-static@@.
+""": """
+**Hint 1.** The command and how to check the state of an entry are in section
+@@ref:protection-static@@.
+""",
+    """
+**Indice 2.**
+
+- Prenez l'adresse MAC sans attaque en cours, et vérifiez-la sur `router` (`ip -br link show eth0`) :
+  figer celle de `mx` rendrait l'attaque permanente.
+- Une adresse fausse ne donne aucun message, mais la passerelle ne répond plus au `ping`. Relancez la
+  commande avec l'adresse lue sur `router` (le cache de `m1` ne contient plus que la fausse) : `replace`
+  remplace l'entrée.
+- `ip neigh flush all` ne retire pas l'entrée `PERMANENT` : c'est normal.
+""": """
+**Hint 2.**
+
+- Take the MAC address with no attack running, and check it on `router` (`ip -br link show eth0`):
+  freezing the one of `mx` would make the attack permanent.
+- A wrong address gives no message, but the gateway no longer answers the `ping`. Run the command again
+  with the address read on `router` (the cache of `m1` now only holds the wrong one): `replace` replaces
+  the entry.
+- `ip neigh flush all` does not remove the `PERMANENT` entry: this is normal.
+""",
+    """
+**Indice 3.** Sur `m1`, sans attaque en cours ; `$MAC` est l'adresse MAC de la passerelle, lue dans le
+cache :
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+ip neigh replace {gw_ip} lladdr $MAC nud permanent dev eth0
+ip neigh show {gw_ip}
+ping -c 1 {gw_ip}
+```
+""": """
+**Hint 3.** On `m1`, with no attack running; `$MAC` is the MAC address of the gateway, read in the
+cache:
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+ip neigh replace {gw_ip} lladdr $MAC nud permanent dev eth0
+ip neigh show {gw_ip}
+ping -c 1 {gw_ip}
+```
+""",
+    """
 **Solution.**
 ```
 {cmds}```
@@ -2434,6 +3594,65 @@ The evaluation reads `ip -j neigh` on `m1`: the entry `{gw_ip}` must be `PERMANE
 - how does a `PERMANENT` entry protect, even compared with filtering? @@{why_static:>it is never replaced by an ARP reply, forged or not>>>immutable|it encrypts the cache>>>crypto|it blocks ip_forward>>>forward|it adds nothing>>>nothing}@@
 """,
     """
+**Indice 1.** La réponse est dans le paragraphe qui suit la commande de la section
+@@ref:protection-static@@.
+""": """
+**Hint 1.** The answer is in the paragraph that follows the command of section
+@@ref:protection-static@@.
+""",
+    """
+**Indice 2.**
+
+- Le filtre décide quelles trames entrent ; demandez-vous ce qu'il advient, dans le cache, d'une fausse
+  réponse qui aurait franchi le filtre.
+- Le dernier mot d'une ligne de `ip neigh` est l'état de l'entrée : comparez celui de la passerelle avec
+  celui d'une entrée apprise.
+""": """
+**Hint 2.**
+
+- The filter decides which frames come in; ask yourself what would happen, in the cache, to a false
+  reply that had passed the filter.
+- The last word of a line of `ip neigh` is the state of the entry: compare the one of the gateway with
+  the one of a learnt entry.
+""",
+    """
+**Indice 3.** Faites l'essai sur `m2`, qui n'a pas de filtre. Sur `m2` :
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+ip neigh replace {gw_ip} lladdr $MAC nud permanent dev eth0
+watch -n 1 ip neigh show {gw_ip}
+```
+
+et sur `mx` :
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+Regardez si l'adresse MAC et l'état de la ligne changent, puis choisissez la proposition qui décrit ce
+que vous voyez. Remettez `m2` en état avec `ip neigh del {gw_ip} dev eth0`.
+""": """
+**Hint 3.** Try it on `m2`, which has no filter. On `m2`:
+
+```
+ping -c 1 {gw_ip}
+MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
+ip neigh replace {gw_ip} lladdr $MAC nud permanent dev eth0
+watch -n 1 ip neigh show {gw_ip}
+```
+
+and on `mx`:
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+Look whether the MAC address and the state of the line change, then choose the option that describes
+what you see. Put `m2` back in order with `ip neigh del {gw_ip} dev eth0`.
+""",
+    """
 **Solution.** Une entrée permanente est immuable : aucune réponse ARP ne la remplace. Elle protège
 donc l'adresse figée même si une fausse réponse franchit le filtre. Inconvénient : il faut la
 maintenir à la main.
@@ -2452,11 +3671,61 @@ Read section @@ref:arp-sysctls@@ and the parameters on `m1`
 (`cat /proc/sys/net/ipv4/conf/eth0/arp_accept`, etc.).
 """,
     """
+**Indice 1.** Chaque paramètre est décrit dans la section @@ref:arp-sysctls@@ ; les fichiers sont dans
+`/proc/sys/net/ipv4/conf/eth0/`.
+""": """
+**Hint 1.** Each parameter is described in section @@ref:arp-sysctls@@; the files are in
+`/proc/sys/net/ipv4/conf/eth0/`.
+""",
+    """
+**Indice 2.**
+
+- Distinguez deux cas pour une réponse non sollicitée : l'adresse IP est inconnue du cache, ou elle y
+  est déjà.
+- Rappelez-vous la partie 3 : la passerelle était-elle déjà dans le cache de `m1` quand l'attaque a
+  commencé, et que valait alors `arp_accept` ?
+""": """
+**Hint 2.**
+
+- Separate two cases for an unsolicited reply: the IP address is unknown to the cache, or it is already
+  there.
+- Remember part 3: was the gateway already in the cache of `m1` when the attack started, and what was
+  `arp_accept` then?
+""",
+    """
+**Indice 3.** Sur `m1`, tous les paramètres d'un coup :
+
+```
+cd /proc/sys/net/ipv4/conf/eth0
+grep . arp_accept arp_ignore arp_announce drop_gratuitous_arp
+```
+
+Ce sont les valeurs qu'avait `m1` quand l'attaque de la partie 3 a réussi. Lisez ensuite la description
+d'`arp_accept` jusqu'au bout, puis le paragraphe « À retenir » de la section @@ref:arp-sysctls@@.
+""": """
+**Hint 3.** On `m1`, all the parameters at once:
+
+```
+cd /proc/sys/net/ipv4/conf/eth0
+grep . arp_accept arp_ignore arp_announce drop_gratuitous_arp
+```
+
+These are the values `m1` had when the attack of part 3 succeeded. Then read the description of
+`arp_accept` to the end, and the paragraph "To remember" of section @@ref:arp-sysctls@@.
+""",
+    """
 - avec `arp_accept=0` (la valeur par défaut), une réponse ARP non sollicitée : @@{arp_accept:>ne crée pas d'entrée nouvelle mais met à jour une entrée déjà présente>>>existing|est toujours ignorée>>>never|crée toujours une entrée>>>always}@@
 - les sysctl ARP suffisent-ils à eux seuls à empêcher l'empoisonnement de la passerelle ? @@{enough:>non : il faut l'entrée statique ou le filtrage>>>no|oui, arp_accept=0 suffit>>>yes}@@
 """: """
 - with `arp_accept=0` (the default value), an unsolicited ARP reply: @@{arp_accept:>does not create a new entry but updates an entry already present>>>existing|is always ignored>>>never|always creates an entry>>>always}@@
 - are the ARP sysctls enough on their own to prevent the poisoning of the gateway? @@{enough:>no: the static entry or filtering is needed>>>no|yes, arp_accept=0 is enough>>>yes}@@
+""",
+    """
+**Indice 1.** Le premier point de la section @@ref:arp-sysctls@@ répond à la première question, son
+dernier paragraphe à la seconde.
+""": """
+**Hint 1.** The first item of section @@ref:arp-sysctls@@ answers the first question, its last
+paragraph the second one.
 """,
     """
 **Solution.** `arp_accept=0` (défaut) empêche la **création** d'une entrée depuis une réponse non
@@ -2497,6 +3766,61 @@ a static ARP entry or an `arp` filter on `m1` changes **nothing** here — this 
 vector. The defence is on the switch side (*DHCP snooping*).
 """,
     """
+**Indice 1.** Le serveur pirate et la façon de compter les serveurs DHCP sont dans la section
+@@ref:rogue-dhcp@@ ; les options de `dnsmasq` y sont commentées.
+""": """
+**Hint 1.** The rogue server and how to count the DHCP servers are in section @@ref:rogue-dhcp@@;
+the options of `dnsmasq` are commented there.
+""",
+    """
+**Indice 2.**
+
+- `dnsmasq` n'affiche rien et passe en arrière-plan : `pgrep -a dnsmasq` sur `mx` dit s'il tourne, et
+  `/var/log/rogue-dhcp.log` ce qu'il a fait.
+- `failed to create listening socket … Address already in use` : un `dnsmasq` tourne déjà sur `mx` ;
+  relancez les deux lignes, la première l'arrête.
+- `nmap` doit annoncer deux réponses (`Response 1 of 2`, `Response 2 of 2`). Il doit encore répondre au
+  moment de l'évaluation : n'arrêtez pas `dnsmasq` après l'observation.
+""": """
+**Hint 2.**
+
+- `dnsmasq` displays nothing and goes to the background: `pgrep -a dnsmasq` on `mx` tells whether it is
+  running, and `/var/log/rogue-dhcp.log` what it did.
+- `failed to create listening socket … Address already in use`: a `dnsmasq` is already running on `mx`;
+  run the two lines again, the first one stops it.
+- `nmap` must announce two answers (`Response 1 of 2`, `Response 2 of 2`). It must still answer at the
+  time of the evaluation: do not stop `dnsmasq` after the observation.
+""",
+    """
+**Indice 3.** Sur `mx` :
+
+```
+{cmds}pgrep -a dnsmasq
+```
+
+puis sur `m2` :
+
+```
+nmap --script broadcast-dhcp-discover -e eth0
+```
+
+Laissez `dnsmasq` tourner sur `mx`.
+""": """
+**Hint 3.** On `mx`:
+
+```
+{cmds}pgrep -a dnsmasq
+```
+
+then on `m2`:
+
+```
+nmap --script broadcast-dhcp-discover -e eth0
+```
+
+Leave `dnsmasq` running on `mx`.
+""",
+    """
 **Solution.**
 ```
 {cmds}```
@@ -2523,6 +3847,49 @@ eth0` lists both replies (*Server Identifier* `{gw_ip}` and `{mx}`).
 - how does a rogue DHCP server make the attacker a man in the middle? @@{why_mitm:>it announces the attacker as the victim's gateway (and DNS server)>>>gateway|it encrypts the traffic>>>crypto|it shuts down the real router>>>kill}@@
 - does a static ARP entry on `m1` protect against this vector? @@{arp_helps:>no, it is another vector (defence in depth)>>>no|yes, it blocks everything>>>yes}@@
 - which defence, on the network side, against a rogue DHCP server? @@{parade:>DHCP snooping on the switch (DHCP replies allowed only on the port of the server)>>>snooping|lengthening the lease>>>lease|turning off ARP>>>noarp}@@
+""",
+    """
+**Indice 1.** Les trois réponses sont dans la section @@ref:rogue-dhcp@@ : ce que le pirate annonce,
+ce que valent les parades des parties 4 et 5 contre lui, et la parade côté réseau.
+""": """
+**Hint 1.** The three answers are in section @@ref:rogue-dhcp@@: what the rogue announces, what the
+defences of parts 4 and 5 are worth against it, and the defence on the network side.
+""",
+    """
+**Indice 2.**
+
+- Dans la sortie de `nmap` sur `m2`, comparez les lignes `Router` et `Domain Name Server` des deux
+  réponses.
+- Pour l'entrée statique : demandez-vous si l'attaquant a eu besoin d'envoyer une fausse réponse ARP.
+- Pour la parade, cherchez l'équipement par lequel passent toutes les réponses DHCP du réseau.
+""": """
+**Hint 2.**
+
+- In the output of `nmap` on `m2`, compare the lines `Router` and `Domain Name Server` of the two
+  answers.
+- For the static entry: ask yourself whether the attacker had to send a false ARP reply.
+- For the defence, look for the device through which all the DHCP answers of the network pass.
+""",
+    """
+**Indice 3.** Sur `m2`, le serveur de `mx` étant lancé :
+
+```
+nmap --script broadcast-dhcp-discover -e eth0 | grep -E 'Response|Identifier|Router|Domain Name'
+```
+
+Prenez la réponse dont le `Server Identifier` est l'adresse de `mx` et lisez vers qui un client qui
+l'accepte enverrait ses paquets et ses questions DNS. Relisez ensuite la fin du premier paragraphe et le
+paragraphe « Parade » de la section @@ref:rogue-dhcp@@.
+""": """
+**Hint 3.** On `m2`, with the server of `mx` running:
+
+```
+nmap --script broadcast-dhcp-discover -e eth0 | grep -E 'Response|Identifier|Router|Domain Name'
+```
+
+Take the answer whose `Server Identifier` is the address of `mx` and read to whom a client that accepts
+it would send its packets and its DNS questions. Then read again the end of the first paragraph and the
+"Defence" paragraph of section @@ref:rogue-dhcp@@.
 """,
     """
 **Solution.** Le pirate s'annonce passerelle/DNS : la victime route tout vers l'attaquant, sans
@@ -2555,6 +3922,51 @@ hidden probe sends `m1` a forged redirect: `m1` must ignore it (`ip route get` s
 gateway `router`).
 """,
     """
+**Indice 1.** Le paramètre `accept_redirects`, et la raison des deux réglages, sont dans la section
+@@ref:icmp-redirect@@.
+""": """
+**Hint 1.** The `accept_redirects` parameter, and the reason for the two settings, are in section
+@@ref:icmp-redirect@@.
+""",
+    """
+**Indice 2.**
+
+- La commande n'affiche rien (`>/dev/null`) : relisez les deux valeurs avec `sysctl`, sans `-w`.
+- Un seul des deux réglages ne protège pas : `m1` accepte la redirection dès que `all` **ou** `eth0`
+  vaut 1.
+- Le réglage se fait sur `m1`, la victime, pas sur `router`.
+""": """
+**Hint 2.**
+
+- The command displays nothing (`>/dev/null`): read the two values again with `sysctl`, without `-w`.
+- Only one of the two settings does not protect: `m1` accepts the redirect as soon as `all` **or**
+  `eth0` is 1.
+- The setting is made on `m1`, the victim, not on `router`.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+sysctl -w net.ipv4.conf.all.accept_redirects=0
+sysctl -w net.ipv4.conf.eth0.accept_redirects=0
+sysctl net.ipv4.conf.all.accept_redirects net.ipv4.conf.eth0.accept_redirects
+ip route get {ext1}
+```
+
+Les deux valeurs doivent être `0`, et la route vers `ext1` passer `via` l'adresse de `router`.
+""": """
+**Hint 3.** On `m1`:
+
+```
+sysctl -w net.ipv4.conf.all.accept_redirects=0
+sysctl -w net.ipv4.conf.eth0.accept_redirects=0
+sysctl net.ipv4.conf.all.accept_redirects net.ipv4.conf.eth0.accept_redirects
+ip route get {ext1}
+```
+
+Both values must be `0`, and the route to `ext1` must go `via` the address of `router`.
+""",
+    """
 **Solution.**
 ```
 {cmds}```
@@ -2580,6 +3992,45 @@ effect (the element `redirect_ignored` counts it, `redirect_hardened` reads the 
 """: """
 - what does a forged ICMP redirect allow? @@{attack:>diverting a route of the victim to the attacker>>>reroute|encrypting the traffic>>>crypto|scanning the ports>>>scan}@@
 - which parameter hardens the victim? @@{parade:>net.ipv4.conf.*.accept_redirects=0>>>accept_redirects|ip_forward=1>>>forward|arp_accept=1>>>arp}@@
+""",
+    """
+**Indice 1.** Le début de la section @@ref:icmp-redirect@@ dit à quoi sert une redirection et ce qu'en
+fait un attaquant ; son paragraphe « Parade » nomme le paramètre.
+""": """
+**Hint 1.** The start of section @@ref:icmp-redirect@@ says what a redirect is for and what an
+attacker does with it; its "Defence" paragraph names the parameter.
+""",
+    """
+**Indice 2.**
+
+- Une redirection acceptée se voit dans `ip route get` : demandez-vous quel mot de sa réponse elle
+  change.
+- Pour le paramètre, cherchez lequel décide de ce que `m1` fait d'une redirection reçue.
+""": """
+**Hint 2.**
+
+- An accepted redirect shows in `ip route get`: ask yourself which word of its answer it changes.
+- For the parameter, look for the one that decides what `m1` does with a redirect it receives.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+ip route get {ext1}
+```
+
+L'adresse après `via` est ce qu'une redirection forgée remplace : cherchez, au dernier paragraphe de la
+section @@ref:icmp-redirect@@, par quoi. Le paramètre est celui que vous avez réglé à la question
+précédente.
+""": """
+**Hint 3.** On `m1`:
+
+```
+ip route get {ext1}
+```
+
+The address after `via` is what a forged redirect replaces: look, in the last paragraph of section
+@@ref:icmp-redirect@@, for what replaces it. The parameter is the one you set in the previous question.
 """,
     """
 **Solution.** Une redirection ICMP forgée (type 5, source = la vraie passerelle) détourne une route
@@ -2634,6 +4085,76 @@ ettercap -T -q -i eth0 -M arp:remote /GATEWAY// /M2//
 Observe the alerts of `arpwatch`.
 """,
     """
+**Indice 1.** `arpwatch`, son fichier de données et ses alertes sont décrits dans la section
+@@ref:monitoring@@ ; la commande d'attaque est celle de la section @@ref:poisoning@@, avec `m2` pour
+victime.
+""": """
+**Hint 1.** `arpwatch`, its data file and its alerts are described in section @@ref:monitoring@@;
+the attack command is the one of section @@ref:poisoning@@, with `m2` as the victim.
+""",
+    """
+**Indice 2.**
+
+- `arpwatch` rend la main aussitôt, sans message ? Le fichier `/var/lib/arpwatch/arp.dat` manque.
+- L'ordre compte : `arpwatch` d'abord, puis le `ping` de `m2`, puis l'attaque. S'il n'a pas vu le vrai
+  couple de `m2`, il ne peut pas signaler un changement.
+- Au moment de l'évaluation, `arpwatch` doit encore tourner : `pgrep -a arpwatch` dans un autre terminal
+  de `router`. `Ctrl-C` ou la fermeture du terminal l'arrêtent.
+""": """
+**Hint 2.**
+
+- `arpwatch` returns at once, without a message? The file `/var/lib/arpwatch/arp.dat` is missing.
+- The order matters: `arpwatch` first, then the `ping` of `m2`, then the attack. If it has not seen the
+  true pair of `m2`, it cannot report a change.
+- At the time of the evaluation, `arpwatch` must still be running: `pgrep -a arpwatch` in another
+  terminal of `router`. `Ctrl-C` or closing the terminal stops it.
+""",
+    """
+**Indice 3.** Sur `router`, dans un terminal qui reste ouvert :
+
+```
+touch /var/lib/arpwatch/arp.dat
+arpwatch -d -i eth0
+```
+
+puis sur `m2` :
+
+```
+ip neigh flush all
+ping -c 1 {gw_ip}
+```
+
+et sur `mx` :
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+Quittez `ettercap` par `q`, et laissez `arpwatch` tourner.
+""": """
+**Hint 3.** On `router`, in a terminal that stays open:
+
+```
+touch /var/lib/arpwatch/arp.dat
+arpwatch -d -i eth0
+```
+
+then on `m2`:
+
+```
+ip neigh flush all
+ping -c 1 {gw_ip}
+```
+
+and on `mx`:
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+Quit `ettercap` with `q`, and leave `arpwatch` running.
+""",
+    """
 **Solution.**
 ```
 {cmds}```
@@ -2665,6 +4186,59 @@ the resolution (`m1` does not answer the ARP requests of `mx`) and `arpwatch` re
 """: """
 - which `arpwatch` alert reports a changed MAC for a known IP? @@{alert:>changed ethernet address / flip flop>>>changed|new station>>>new|bogon>>>bogon}@@
 - by eye, in the cache (`ip neigh`), how is the poisoning spotted? @@{spot:>the IP of the gateway points to an unusual MAC (the attacker's)>>>two_macs|the cache is empty>>>empty|the entries become PERMANENT by themselves>>>permanent}@@
+""",
+    """
+**Indice 1.** Les alertes d'`arpwatch`, et ce que l'attaque change dans un cache, sont dans la section
+@@ref:monitoring@@.
+""": """
+**Hint 1.** The alerts of `arpwatch`, and what the attack changes in a cache, are in section
+@@ref:monitoring@@.
+""",
+    """
+**Indice 2.**
+
+- Chaque rapport d'`arpwatch` a un titre, sur sa ligne `Subject:`, suivi du nom de la machine : comparez
+  celui qui paraît quand `m2` fait son premier `ping` et celui qui paraît quand l'attaque commence.
+- Dans un cache, regardez la ligne de la passerelle avant et pendant l'attaque.
+""": """
+**Hint 2.**
+
+- Each report of `arpwatch` has a title, on its `Subject:` line, followed by the name of the machine:
+  compare the one that appears when `m2` does its first `ping` with the one that appears when the attack
+  starts.
+- In a cache, look at the line of the gateway before and during the attack.
+""",
+    """
+**Indice 3.** Refaites l'attaque contre `m2`, `arpwatch -d -i eth0` tournant sur `router`. Sur `mx` :
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+Sur `router`, lisez le titre du rapport sur `m2` qui donne à la fois une nouvelle et une ancienne
+adresse MAC. Sur `m2`, avant puis pendant l'attaque :
+
+```
+ip neigh show {gw_ip}
+```
+
+et comparez l'adresse MAC avec celles de `router` et de `mx` (`ip -br link show eth0`).
+""": """
+**Hint 3.** Do the attack against `m2` again, with `arpwatch -d -i eth0` running on `router`. On
+`mx`:
+
+```
+ettercap -T -q -i eth0 -M arp:remote /{gw_ip}// /{m2}//
+```
+
+On `router`, read the title of the report on `m2` that gives both a new and an old MAC address. On `m2`,
+before then during the attack:
+
+```
+ip neigh show {gw_ip}
+```
+
+and compare the MAC address with those of `router` and of `mx` (`ip -br link show eth0`).
 """,
     """
 **Solution.** `changed ethernet address` (ou `flip flop` en cas de va-et-vient) signale une MAC

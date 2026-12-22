@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
@@ -1035,6 +1035,28 @@ Sur `docker1` :
 
 L'évaluation lit la configuration de `web` (`docker inspect`) et demande la page depuis `client`.
 """).format(www=WWW_DIR, token=d.web_token, port=d.web_port, root=NGINX_ROOT)
+            + hint(tr("""
+**Indice 1.** Tout tient dans un seul `docker run` : `-d`, `--name` et `--restart` sont dans la section
+@@ref:lifecycle@@, `-p` dans la section @@ref:ports@@, `-v` et son suffixe de lecture seule dans la
+section @@ref:storage@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Toutes les options se placent **avant** le nom de l'image : ce qui le suit devient la commande du
+  conteneur. Dans `-p` comme dans `-v`, le côté de `docker1` s'écrit en premier.
+- `403 Forbidden` depuis `client` : nginx répond, mais ne trouve pas d'`index.html` dans le répertoire
+  monté. `Could not connect to server` : ce port n'est pas publié, ou le conteneur est arrêté
+  (`docker ps -a`).
+- Le port et les montages d'un conteneur ne se changent plus après sa création : `docker rm -f web`, puis
+  un nouveau `docker run`. Sans la suppression, le nom `web` est refusé (`already in use`).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+{cmds}
+puis, depuis `client`, `curl http://docker1:{port}/`.
+""").format(cmds=_code([f"echo '<h1>{d.web_token}</h1>' > {WWW_DIR}/index.html"] +
+                  self.net_scheme.cmds_containers()), port=d.web_port), level=3)
             + instructor(tr("""
 **Solution.** Sur `docker1` :
 {cmds}
@@ -1055,6 +1077,34 @@ puis, depuis `client` : `curl http://docker1:{port}/`.
 - Après `docker rm -f web` puis le même `docker run` qu'au départ, elle est :
   @@{after_rm:>conservée>>>kept|perdue>>>lost}@@
 """)
+            + hint(tr("""
+**Indice 1.** La commande est dans le tableau de la section @@ref:lifecycle@@ ; ce que devient la couche inscriptible
+d'un conteneur, dans le paragraphe qui suit ce tableau et dans la section @@ref:images@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La commande se tape sur `docker1`, avec le nom du conteneur à la fin : les journaux sont gardés par
+  Docker, il n'y a rien à ouvrir dans le conteneur.
+- Pour les deux autres réponses, demandez-vous si c'est encore le **même** conteneur : comparez son
+  identifiant (première colonne de `docker ps`) avant et après chaque manipulation.
+- Un essai tranche : ajoutez une ligne de commentaire au fichier, et relisez-le après chaque
+  manipulation.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Pour la commande, prenez dans le tableau de la section @@ref:lifecycle@@ la ligne « la sortie standard et
+d'erreur du processus principal ». Pour les deux autres réponses, sur `docker1` :
+
+```
+docker exec web sh -c 'echo "# test" >> /etc/nginx/conf.d/default.conf'
+docker stop web
+docker start web
+docker exec web tail -n 1 /etc/nginx/conf.d/default.conf
+```
+
+La dernière ligne du fichier est-elle toujours `# test` ? Tapez ensuite `docker rm -f web`, le `docker run`
+de la question précédente, puis de nouveau la dernière commande.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `docker logs web` (`-f` pour suivre). Conservée après `stop` / `start` (le conteneur
 garde sa couche inscriptible), perdue après `rm` + `run` (un nouveau conteneur repart de l'image).
@@ -1116,6 +1166,31 @@ Le répertoire `{dir}` de `docker1` contient `app.py`, une petite application we
 4. Depuis `client` : `curl http://docker1:{published}/`.
 """).format(dir=APP_DIR, port=APP_PORT, uid=d.app_uid, version=d.app_version, image=APP_IMAGE,
             published=d.app_port)
+            + hint(tr("""
+**Indice 1.** Une instruction par point de la liste : le tableau de la section @@ref:dockerfile@@ les donne
+toutes, et les paragraphes suivants ont un exemple d'`adduser` et de `HEALTHCHECK`. La construction avec
+deux étiquettes est dans la section @@ref:cheatsheet@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'ordre compte : `RUN adduser` avant `USER app`, et `USER` après ce qui demande root. Un utilisateur
+  jamais créé donne au lancement `unable to find user app`.
+- `docker build` attend en dernier argument le **répertoire** qui contient le `Dockerfile` (`{dir}`), pas
+  le fichier.
+- Un conteneur garde l'image de sa création : après chaque nouveau `docker build`, `docker rm -f app` puis
+  `docker run`. Sinon `app` tourne encore sur l'ancienne.
+- `docker ps` reste à `unhealthy` : `docker inspect -f '{{{{json .State.Health}}}}' app` montre ce qu'ont
+  affiché les derniers essais du healthcheck.
+""").format(dir=APP_DIR), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans `{dir}/Dockerfile` :
+{dockerfile}
+puis :
+{cmds}
+et attendez que `docker ps` affiche `(healthy)`.
+""").format(dir=APP_DIR, dockerfile=_code(self.net_scheme.app_dockerfile(), 'dockerfile'),
+                  cmds=_code(self.net_scheme.cmds_dockerfile())), level=3)
             + instructor(tr("""
 **Solution.** `{dir}/Dockerfile` :
 {dockerfile}
@@ -1134,6 +1209,35 @@ puis :
 - Vous modifiez `app.py` puis relancez le même `docker build` : BuildKit
   @@{cache:>refait toutes les étapes>>>all|réutilise le cache jusqu'à COPY app.py et refait les suivantes>>>from_copy|ne refait que la dernière étape>>>last}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux réponses sont dans la section @@ref:dockerfile@@ : le paragraphe sur la forme exec et la forme
+shell, et celui sur le cache.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `docker exec app ps` liste les processus du conteneur avec leur numéro : regardez celui qui a le PID 1.
+- Dans la sortie de `docker build`, une étape reprise du cache porte le mot `CACHED`. Les instructions qui
+  ne modifient que la configuration (`ENV`, `USER`, `CMD`...) n'y sont pas des étapes numérotées : pour
+  voir ce qui arrive **après** `COPY`, il faut une étape de plus, un `RUN` par exemple.
+- Faites cet essai sur une copie du répertoire et sous un autre nom d'image : reconstruire
+  l'image de `app` sans relancer `app` défait la question précédente.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, `docker exec app ps`, puis, pour le cache :
+
+```
+cp -r {dir} /tmp/test
+sed -i '/^COPY/a RUN ls -l' /tmp/test/Dockerfile
+docker build -t test /tmp/test
+echo '# test' >> /tmp/test/app.py
+docker build -t test /tmp/test
+docker rmi test
+```
+
+Dans la sortie du **second** `docker build`, relevez les étapes `CACHED` et celles qui ne le sont pas :
+où se trouvent-elles par rapport à `COPY app.py` ?
+""").format(dir=APP_DIR), level=3)
             + instructor(tr("""
 **Solution.** `python3` (forme exec) ; le cache sert jusqu'à l'étape `COPY app.py`, qui change, et
 toutes les suivantes sont refaites.
@@ -1207,6 +1311,26 @@ Sur `docker1` (section @@ref:storage@@) :
 L'évaluation interroge Redis dans le conteneur `cache` et cherche la valeur dans les fichiers du
 volume, côté `docker1`.
 """).format(volume=CACHE_VOLUME, token=d.cache_token)
+            + hint(tr("""
+**Indice 1.** Le volume nommé et l'option `-v` sont dans le tableau de la section @@ref:storage@@, dont le dernier
+paragraphe parle de Redis ; `docker exec`, `docker stop` et `docker rm` sont dans la section
+@@ref:lifecycle@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `-v`, un nom sans `/` désigne un volume ; un chemin désignerait un répertoire de `docker1`.
+  `docker volume ls` doit montrer `{volume}`.
+- `redis-server --appendonly yes` s'écrit après le nom de l'image. Pour vérifier :
+  `docker exec cache redis-cli CONFIG GET appendonly` doit répondre `yes`.
+- `GET token` ne répond rien après la recréation : le second `docker run` n'a pas le même `-v` que le
+  premier. Rappelez la première commande telle quelle, sans la retaper.
+""").format(volume=CACHE_VOLUME), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans cet ordre :
+{cmds}
+La dernière commande doit afficher `{token}`.
+""").format(cmds=_code(self.net_scheme.cmds_volumes()), token=d.cache_token), level=3)
             + instructor(tr("""
 **Solution.** Sur `docker1` :
 {cmds}
@@ -1221,6 +1345,28 @@ volume, côté `docker1`.
             description=tr("""
 - Le répertoire de `docker1` qui contient les données du volume `cachedata` : @@{path:/[^ ]*}@@
 """)
+            + hint(tr("""
+**Indice 1.** La commande qui décrit un volume, et le champ à y lire, sont dans la liste qui suit le tableau de la
+section @@ref:storage@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- C'est un chemin de `docker1` : `/data` est le nom du même endroit vu **du conteneur**.
+- `no such volume` : le volume n'existe pas encore, il est créé par le premier `docker run` de la question
+  précédente. `docker volume ls` donne les noms.
+- Pour vérifier votre réponse, listez ce répertoire avec `ls` sur `docker1` : il doit contenir
+  `appendonlydir`, le répertoire où Redis journalise.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+
+```
+docker volume inspect cachedata
+```
+
+Recopiez la valeur du champ `Mountpoint`, en entier et sans les guillemets.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Le répertoire `{path}` (`docker volume inspect -f '{{{{.Mountpoint}}}}' cachedata`).
 """).format(path=mountpoint)),
@@ -1274,6 +1420,27 @@ Sur `docker1` (section @@ref:user-networks@@) :
 L'évaluation lit les réseaux et, depuis `docker1`, résout et joint `alpha` dans le namespace réseau
 de `beta`, et tente de joindre `client` et `gw` depuis celui de `vault`.
 """).format(subnet=d.nets.backend, gateway=d.ips.backend_gw.ip, alpha=d.ips.alpha.ip)
+            + hint(tr("""
+**Indice 1.** Les commandes de création du réseau et des conteneurs, `--ip` et `--internal` sont dans la section
+@@ref:user-networks@@, avec le DNS qui répond aux noms des conteneurs.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `no configured subnet contains IP address` : le réseau n'a pas été créé avec le `--subnet` demandé. Il ne
+  se modifie pas : supprimez ses conteneurs (`docker rm -f`), puis le réseau (`docker network rm`), et
+  recréez-le.
+- Un `alpine` lancé sans commande s'arrête aussitôt : `Exited (0)` dans `docker ps -a`.
+- Donnez `--network isolated` dès le `docker run` de `vault` : ajouté ensuite avec
+  `docker network connect`, il laisserait `vault` aussi sur le réseau par défaut.
+- Testez de l'intérieur : `docker exec beta ping -c 1 alpha` répond ; `docker exec vault ping -c 1 {gw}`
+  échoue avec `Network unreachable`.
+""").format(gw=d.ip('gw')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans cet ordre :
+{cmds}
+puis `docker exec beta ping -c 1 alpha` pour vérifier.
+""").format(cmds=_code(self.net_scheme.cmds_networks())), level=3)
             + instructor(tr("""
 **Solution.** Sur `docker1` :
 {cmds}
@@ -1289,6 +1456,31 @@ de `beta`, et tente de joindre `client` et `gw` depuis celui de `vault`.
   l'autre, `alpha` étant le nom du premier,
   @@{default_dns:>fonctionne>>>works|échoue : pas de DNS intégré sur le bridge par défaut>>>fails}@@
 """)
+            + hint(tr("""
+**Indice 1.** Comparez les sections @@ref:default-bridge@@ et @@ref:user-networks@@ : cherchez dans chacune ce qui est
+dit des **noms** des conteneurs.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Faites l'essai avec d'autres noms qu'`alpha` et `beta`, qui sont pris par vos conteneurs de `backend`.
+- `ping` par un nom comporte deux étapes : trouver l'adresse, puis obtenir une réponse. La première ligne
+  affichée dit si le nom a été traduit en adresse.
+- `cat /etc/resolv.conf` dans un conteneur de chaque réseau montre à quel serveur il demande les noms ;
+  celui de Docker est `127.0.0.11`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+
+```
+docker run -d --name one alpine sleep infinity
+docker run --rm alpine ping -c 2 one
+docker rm -f one
+```
+
+Le second conteneur affiche-t-il l'adresse de `one` et ses réponses ? Pour comparer, ajoutez
+`--network backend` aux deux `docker run`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Échoue : le DNS intégré ne sert que les réseaux définis par l'utilisateur.
 """)),
@@ -1343,6 +1535,34 @@ Un collègue a lancé sur `docker1` le conteneur **`legacy`** (nginx), qui publi
 Docker l'a branché (sections @@ref:default-bridge@@, @@ref:ports@@ et @@ref:underhood@@), et
 répondez ci-dessous. Si `legacy` a disparu, l'état `restore_docker` le recrée.
 """).format(port=d.legacy_port)
+            + hint(tr("""
+**Indice 1.** La section @@ref:default-bridge@@ dit à quoi est relié un conteneur lancé sans `--network`, la section
+@@ref:ports@@ ce que Docker ajoute pour un port publié ; les commandes qui le montrent sont dans les
+sections @@ref:ports@@ et @@ref:underhood@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Tout se lit sur `docker1`, en root : le pont, le pare-feu et le relais sont dans l'hôte, pas dans le
+  conteneur.
+- La sortie de `docker inspect legacy` est longue : `-f` n'en affiche qu'un champ. Les adresses sont dans
+  `NetworkSettings`, sous le nom du réseau.
+- Votre `docker1` a peut-être déjà d'autres ports publiés : cherchez toujours le port {port}.
+- `ss` ne montre le nom du processus qu'avec `-p`, et les numéros de port qu'avec `-n`.
+""").format(port=d.legacy_port), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, sans rien modifier :
+
+```
+docker inspect -f '{{{{json .NetworkSettings.Networks}}}}' legacy
+ip -4 addr show docker0
+iptables -t nat -S | grep -- '--dport {port}'
+ss -ltnp 'sport = :{port}'
+```
+
+Dans l'ordre : l'adresse du conteneur, le pont auquel il est relié, la règle qui réécrit la destination,
+le relais des connexions locales.
+""").format(port=d.legacy_port), level=3)
             + instructor(tr("""
 **Solution.** `docker inspect -f '{{{{.NetworkSettings.Networks.bridge.IPAddress}}}}' legacy`,
 `ip -4 addr show docker0`, `iptables -t nat -S DOCKER` (la règle `--dport {port} -j DNAT
@@ -1364,6 +1584,30 @@ répondez ci-dessous. Si `legacy` a disparu, l'état `restore_docker` le recrée
 - Le nom du processus de `docker1` qui écoute sur le port publié (et relaie les connexions faites
   depuis `docker1` lui-même) : @@{process:[A-Za-z0-9_.-]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux adresses se lisent avec `docker inspect` et `ip` (section @@ref:default-bridge@@), la règle avec
+`iptables` et le processus avec `ss` (section @@ref:ports@@, les deux commandes à la fin de la liste).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les adresses se donnent sans le masque : arrêtez-vous avant le `/`.
+- Dans une ligne d'`iptables -S`, le mot qui suit `-A` est la chaîne, et ce qui suit `--to-destination`
+  est la nouvelle destination : l'adresse et le port du **conteneur**, pas le port publié.
+- Listez toute la table `nat`, sans nommer de chaîne, et ne gardez que la ligne du port de `legacy`. Les
+  chaînes de la machine hôte (fin de la section @@ref:ports@@) ne contiennent pas ce port.
+- Lisez les valeurs sur votre `docker1` : l'évaluation les compare à l'état réel, pas au cours.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, une commande par réponse :
+
+- l'adresse de `legacy` : `docker inspect -f '{{{{.NetworkSettings.Networks.bridge.IPAddress}}}}' legacy`
+  n'affiche qu'elle ;
+- l'adresse de `docker0` : `ip -4 addr show docker0`, après `inet`, avant le `/` ;
+- la destination et la chaîne : `iptables -t nat -S | grep -- '--dport {port}'`, ce qui suit
+  `--to-destination` et le mot qui suit `-A` ;
+- le processus : `ss -ltnp 'sport = :{port}'`, le nom entre guillemets après `users:((`.
+""").format(port=d.legacy_port), level=3)
             + instructor(tr("""
 **Solution.** `{legacy}`, `{docker0}`, `{legacy}:80`, `DOCKER`, `docker-proxy` (valeurs d'un projet
 neuf : l'évaluation compare aux valeurs relevées sur `docker1`).
@@ -1410,6 +1654,26 @@ Sur `docker1` (section @@ref:macvlan@@) :
 L'évaluation lit le réseau, demande la page depuis `client`, puis lit l'adresse MAC que `gw` associe
 à `{edge}`.
 """).format(net=MACVLAN, lan=d.nets.lan, gw=d.ips.gw.ip, range=d.nets.macvlan_range, edge=d.ips.edge.ip)
+            + hint(tr("""
+**Indice 1.** Les deux commandes ont leur modèle dans la section @@ref:macvlan@@, et la liste qui les suit dit le rôle
+de `parent`, de `--gateway` et de `--ip-range`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `--subnet` est tout le réseau `lan` ; `--ip-range` n'est que la partie où Docker peut choisir. La
+  passerelle est `gw`, pas `docker1`.
+- Sans `-d macvlan`, Docker crée un pont ordinaire : `docker network ls` montre le pilote.
+- Testez depuis `client`, pas depuis `docker1` (voir la question suivante), et n'ajoutez pas de `-p` :
+  `edge` répond sur son propre port 80.
+- Pour corriger une option du réseau : `docker rm -f edge`, `docker network rm {net}`, puis recréez
+  les deux.
+""").format(net=MACVLAN), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+{cmds}
+puis, depuis `client`, `curl http://{edge}/`.
+""").format(cmds=_code(self.net_scheme.cmds_macvlan()), edge=d.ip('edge')), level=3)
             + instructor(tr("""
 **Solution.** Sur `docker1` :
 {cmds}
@@ -1424,6 +1688,30 @@ L'évaluation lit le réseau, demande la page depuis `client`, puis lit l'adress
 - Le `ping` de l'adresse de `edge` échoue depuis `docker1` parce que
   @@{host_ping:>le pare-feu de Docker le bloque>>>firewall|le noyau ne fait pas passer le trafic entre l'interface parente et ses interfaces macvlan>>>kernel|edge n'a pas de route vers docker1>>>route}@@
 """)
+            + hint(tr("""
+**Indice 1.** La liste de la section @@ref:macvlan@@ parle de l'hôte et de ses propres conteneurs macvlan.
+"""))
+            + hint(tr("""
+**Indice 2.** Éprouvez chaque explication séparément :
+
+- le même `ping` depuis `docker2`, qui est sur le même réseau `lan`, aboutit-il ?
+- la table de routage de `edge` (`docker exec edge ip route`) couvre-t-elle l'adresse de `docker1` ?
+- `docker1` obtient-il au moins l'adresse MAC de `edge` (`ip neigh`) ? Cette demande est une trame ARP, que
+  les règles d'`iptables` ne voient pas : elles ne filtrent que des paquets IP.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+
+```
+docker exec edge ip route
+ping -c 2 {edge}
+ip neigh show {edge}
+```
+
+puis `ping -c 2 {edge}` sur `docker2`. Lisez la route de `edge` vers `lan`, puis l'état que donne
+`ip neigh` (une adresse MAC, ou `FAILED` / `INCOMPLETE`), et comparez les deux `ping` : une seule des
+trois explications s'accorde avec tout.
+""").format(edge=d.ip('edge')), level=3)
             + instructor(tr("""
 **Solution.** Le noyau : une interface macvlan ne communique pas avec son interface parente (il
 faudrait une interface macvlan de plus sur `docker1`).
@@ -1482,6 +1770,36 @@ Section @@ref:registry@@.
 L'évaluation lit le catalogue du registre depuis `client`, la configuration de `docker2` et compare
 l'empreinte de l'image du conteneur `hello` à celle que le registre sert.
 """).format(volume=REGISTRY_VOLUME, tools=TOOLS_DIR, token=d.hello_token, repo=HELLO_REPO, tag=HELLO_TAG)
+            + hint(tr("""
+**Indice 1.** Le lancement du registre, `docker tag`, `docker push` et le fichier de configuration de `docker2`
+sont dans la section @@ref:registry@@ ; les instructions `COPY`, `LABEL` et `CMD` dans la section
+@@ref:dockerfile@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- C'est le nom de l'image qui dit où la pousser : `docker push {repo}:{tag}` partirait vers Docker Hub.
+  Donnez-lui d'abord un second nom qui commence par `localhost:5000/`.
+- Sur `docker2`, `server gave HTTP response to HTTPS client` : le registre n'est pas déclaré, ou le démon
+  n'a pas relu `daemon.json`. `dockerd --validate` vérifie la syntaxe **avant** `systemctl reload docker`.
+- `hello` affiche une ligne et s'arrête : c'est normal, `docker ps -a` le montre. Ne le lancez pas avec
+  `--rm`, il doit rester.
+- L'image change ? Refaites toute la chaîne : `build`, `tag`, `push`, puis sur `docker2` `docker rm hello`,
+  `docker pull` et `docker run`.
+""").format(repo=HELLO_REPO, tag=HELLO_TAG), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans `{tools}/Dockerfile` :
+{dockerfile}
+puis :
+{cmds1}
+Sur `docker2`, dans `/etc/docker/daemon.json` :
+{daemon}
+puis :
+{cmds2}
+""").format(tools=TOOLS_DIR, dockerfile=_code(self.net_scheme.hello_dockerfile(), 'dockerfile'),
+                  cmds1=_code(self.net_scheme.cmds_registry_docker1()),
+                  daemon=_code(self.net_scheme.docker2_daemon_json(), 'json'),
+                  cmds2=_code(self.net_scheme.cmds_registry_docker2())), level=3)
             + instructor(tr("""
 **Solution.** `{tools}/Dockerfile` :
 {dockerfile}
@@ -1506,6 +1824,30 @@ puis :
 - `docker2` doit déclarer `docker1:5000` dans `insecure-registries` parce que
   @@{docker2:>le registre ne parle que HTTP, sans TLS>>>http|le registre exige un mot de passe>>>auth|docker1 n'est pas dans le DNS>>>dns}@@
 """)
+            + hint(tr("""
+**Indice 1.** La règle et ses exceptions sont dans la section @@ref:registry@@, dans la phrase qui précède l'exemple de
+`daemon.json`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Demandez au démon lui-même : la fin de `docker info` donne la liste `Insecure Registries`, y compris sur
+  `docker1`, où vous n'avez rien configuré.
+- Interrogez le registre avec `curl` depuis `docker2`, par `http://` puis par `https://` : la réponse dit ce
+  qu'il parle, et s'il demande un mot de passe.
+- Un nom que `docker2` ne connaîtrait pas donnerait une erreur de résolution, avant toute connexion.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, `docker info | grep -A 3 'Insecure Registries'` : que contient cette liste, que
+vous n'avez pas remplie ? Sur `docker2` :
+
+```
+curl http://docker1:5000/v2/_catalog
+curl https://docker1:5000/v2/_catalog
+```
+
+Laquelle des deux requêtes obtient le catalogue, et que dit l'erreur de l'autre ?
+"""), level=3)
             + instructor(tr("""
 **Solution.** HTTP est accepté pour le bouclage (`localhost`, `127.0.0.0/8`) ; ailleurs Docker exige
 HTTPS, sauf pour les registres de `insecure-registries`.
@@ -1570,6 +1912,23 @@ Sur `docker1`, lancez un conteneur `alpine` actif (`sleep infinity`) nommé **`s
 - **aucune capacité** Linux, et interdiction de gagner des droits (`no-new-privileges`) ;
 - sous l'utilisateur et le groupe **{uid}:{uid}**.
 """).format(memory=d.sandbox_memory_mb, cpus=d.sandbox_cpus, pids=d.sandbox_pids, uid=d.sandbox_uid)
+            + hint(tr("""
+**Indice 1.** Le tableau de la section @@ref:limits@@ a une option de `docker run` par exigence.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Toutes les options vont dans un seul `docker run`, avant `alpine` ; `sleep infinity` vient après.
+- `--user` prend l'utilisateur **et** le groupe, séparés par `:` : avec l'utilisateur seul, le groupe reste
+  0. `docker exec sandbox id` doit montrer {uid} deux fois.
+- `docker exec sandbox touch /x` doit échouer avec `Read-only file system`.
+- `docker inspect -f '{{{{json .HostConfig}}}}' sandbox` montre ce qui a été retenu : `Memory` (en octets),
+  `NanoCpus`, `PidsLimit`, `ReadonlyRootfs`, `CapDrop`, `SecurityOpt`.
+""").format(uid=d.sandbox_uid), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, en une seule ligne (après `docker rm -f sandbox` si un essai existe déjà) :
+{cmds}
+""").format(cmds=_code(self.net_scheme.cmds_limits())), level=3)
             + instructor(tr("""
 **Solution.** Sur `docker1` :
 {cmds}
@@ -1619,6 +1978,32 @@ Section @@ref:routed@@.
 3. Sur `gw`, ajoutez la route vers `{subnet}` par `docker1`.
 4. Depuis `client` : `curl http://{direct}/` (l'adresse du conteneur, sans NAT).
 """).format(subnet=d.nets.routed, direct=d.ips.direct.ip)
+            + hint(tr("""
+**Indice 1.** Les trois commandes, l'option du mode routé et la règle sur les ports publiés sont dans la section
+@@ref:routed@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'option longue se donne avec `-o` à la création du réseau. `docker network inspect routed` doit la
+  montrer dans `Options` ; sinon, supprimez `direct` puis le réseau, et recréez les deux.
+- `-p 80` sans autre numéro : c'est le port du conteneur, sur son adresse. Sans cette option, le ping
+  passe mais `curl` n'obtient aucune réponse.
+- La route se met sur `gw`, pas sur `client`, qui envoie déjà tout à `gw`. `ip route get {direct}` sur `gw`
+  doit donner `via` l'adresse de `docker1`.
+""").format(direct=d.ip('direct')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+{cmds}
+Sur `gw` :
+
+```
+ip route add {subnet} via {docker1}
+```
+
+puis, depuis `client`, `curl http://{direct}/`.
+""").format(cmds=_code(self.net_scheme.cmds_routed()), subnet=d.nets.routed,
+                  docker1=d.ip('docker1'), direct=d.ip('direct')), level=3)
             + instructor(tr("""
 **Solution.** Sur `docker1` :
 {cmds}
@@ -2669,6 +3054,44 @@ On `docker1`:
 The evaluation reads the configuration of `web` (`docker inspect`) and requests the page from
 `client`.
 """,
+        """
+**Indice 1.** Tout tient dans un seul `docker run` : `-d`, `--name` et `--restart` sont dans la section
+@@ref:lifecycle@@, `-p` dans la section @@ref:ports@@, `-v` et son suffixe de lecture seule dans la
+section @@ref:storage@@.
+""": """
+**Hint 1.** A single `docker run` does it all: `-d`, `--name` and `--restart` are in section @@ref:lifecycle@@, `-p`
+in section @@ref:ports@@, `-v` and its read-only suffix in section @@ref:storage@@.
+""",
+        """
+**Indice 2.**
+
+- Toutes les options se placent **avant** le nom de l'image : ce qui le suit devient la commande du
+  conteneur. Dans `-p` comme dans `-v`, le côté de `docker1` s'écrit en premier.
+- `403 Forbidden` depuis `client` : nginx répond, mais ne trouve pas d'`index.html` dans le répertoire
+  monté. `Could not connect to server` : ce port n'est pas publié, ou le conteneur est arrêté
+  (`docker ps -a`).
+- Le port et les montages d'un conteneur ne se changent plus après sa création : `docker rm -f web`, puis
+  un nouveau `docker run`. Sans la suppression, le nom `web` est refusé (`already in use`).
+""": """
+**Hint 2.**
+
+- Every option goes **before** the name of the image: what follows it becomes the command of the
+  container. In `-p` as in `-v`, the `docker1` side is written first.
+- `403 Forbidden` from `client`: nginx answers, but finds no `index.html` in the mounted directory.
+  `Could not connect to server`: this port is not published, or the container is stopped
+  (`docker ps -a`).
+- The port and the mounts of a container can no longer be changed once it is created: `docker rm -f web`,
+  then a new `docker run`. Without the removal, the name `web` is refused (`already in use`).
+""",
+        """
+**Indice 3.** Sur `docker1` :
+{cmds}
+puis, depuis `client`, `curl http://docker1:{port}/`.
+""": """
+**Hint 3.** On `docker1`:
+{cmds}
+then, from `client`, `curl http://docker1:{port}/`.
+""",
     "Journaux et couche inscriptible": "Logs and writable layer",
     """
 - La commande qui affiche les journaux (la sortie de nginx) du conteneur `web` : @@{logs:.+}@@
@@ -2684,6 +3107,58 @@ The evaluation reads the configuration of `web` (`docker inspect`) and requests 
   @@{after_start:>kept>>>kept|lost>>>lost}@@
 - After `docker rm -f web` then the same `docker run` as at the start, it is:
   @@{after_rm:>kept>>>kept|lost>>>lost}@@
+""",
+        """
+**Indice 1.** La commande est dans le tableau de la section @@ref:lifecycle@@ ; ce que devient la couche inscriptible
+d'un conteneur, dans le paragraphe qui suit ce tableau et dans la section @@ref:images@@.
+""": """
+**Hint 1.** The command is in the table of section @@ref:lifecycle@@; what becomes of the writable layer of a
+container is in the paragraph after this table and in section @@ref:images@@.
+""",
+        """
+**Indice 2.**
+
+- La commande se tape sur `docker1`, avec le nom du conteneur à la fin : les journaux sont gardés par
+  Docker, il n'y a rien à ouvrir dans le conteneur.
+- Pour les deux autres réponses, demandez-vous si c'est encore le **même** conteneur : comparez son
+  identifiant (première colonne de `docker ps`) avant et après chaque manipulation.
+- Un essai tranche : ajoutez une ligne de commentaire au fichier, et relisez-le après chaque
+  manipulation.
+""": """
+**Hint 2.**
+
+- The command is typed on `docker1`, with the name of the container at the end: the logs are kept by
+  Docker, there is nothing to open in the container.
+- For the two other answers, ask yourself whether it is still the **same** container: compare its
+  identifier (first column of `docker ps`) before and after each operation.
+- A trial settles it: add a comment line to the file, and read the file again after each operation.
+""",
+        """
+**Indice 3.** Pour la commande, prenez dans le tableau de la section @@ref:lifecycle@@ la ligne « la sortie standard et
+d'erreur du processus principal ». Pour les deux autres réponses, sur `docker1` :
+
+```
+docker exec web sh -c 'echo "# test" >> /etc/nginx/conf.d/default.conf'
+docker stop web
+docker start web
+docker exec web tail -n 1 /etc/nginx/conf.d/default.conf
+```
+
+La dernière ligne du fichier est-elle toujours `# test` ? Tapez ensuite `docker rm -f web`, le `docker run`
+de la question précédente, puis de nouveau la dernière commande.
+""": """
+**Hint 3.** For the command, take the line about the standard and error output of the main process in the table of
+section @@ref:lifecycle@@. For the two other answers, on `docker1`:
+
+```
+docker exec web sh -c 'echo "# test" >> /etc/nginx/conf.d/default.conf'
+docker stop web
+docker start web
+docker exec web tail -n 1 /etc/nginx/conf.d/default.conf
+```
+
+Is the last line of the file still `# test`? Then type `docker rm -f web`, the `docker run` of the
+previous question, and the last command again.
 """,
     "web tourne, créé depuis une image nginx": "web is running, created from an nginx image",
     "le port {port} de docker1 est publié vers le port 80": "port {port} of docker1 is published to port 80",
@@ -2729,6 +3204,51 @@ The directory `{dir}` of `docker1` holds `app.py`, a small web application in Py
    port {port}, and wait until it is `healthy` (`docker ps`).
 4. From `client`: `curl http://docker1:{published}/`.
 """,
+        """
+**Indice 1.** Une instruction par point de la liste : le tableau de la section @@ref:dockerfile@@ les donne
+toutes, et les paragraphes suivants ont un exemple d'`adduser` et de `HEALTHCHECK`. La construction avec
+deux étiquettes est dans la section @@ref:cheatsheet@@.
+""": """
+**Hint 1.** One instruction per item of the list: the table of section @@ref:dockerfile@@ gives them all, and the
+paragraphs after it have an example of `adduser` and of `HEALTHCHECK`. The build with two tags is in
+section @@ref:cheatsheet@@.
+""",
+        """
+**Indice 2.**
+
+- L'ordre compte : `RUN adduser` avant `USER app`, et `USER` après ce qui demande root. Un utilisateur
+  jamais créé donne au lancement `unable to find user app`.
+- `docker build` attend en dernier argument le **répertoire** qui contient le `Dockerfile` (`{dir}`), pas
+  le fichier.
+- Un conteneur garde l'image de sa création : après chaque nouveau `docker build`, `docker rm -f app` puis
+  `docker run`. Sinon `app` tourne encore sur l'ancienne.
+- `docker ps` reste à `unhealthy` : `docker inspect -f '{{{{json .State.Health}}}}' app` montre ce qu'ont
+  affiché les derniers essais du healthcheck.
+""": """
+**Hint 2.**
+
+- The order matters: `RUN adduser` before `USER app`, and `USER` after what needs root. A user that was
+  never created gives `unable to find user app` at the start.
+- `docker build` expects as its last argument the **directory** that holds the `Dockerfile` (`{dir}`), not
+  the file.
+- A container keeps the image it was created from: after each new `docker build`, `docker rm -f app` then
+  `docker run`. Otherwise `app` still runs on the old one.
+- `docker ps` stays at `unhealthy`: `docker inspect -f '{{{{json .State.Health}}}}' app` shows what the last
+  tries of the healthcheck printed.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans `{dir}/Dockerfile` :
+{dockerfile}
+puis :
+{cmds}
+et attendez que `docker ps` affiche `(healthy)`.
+""": """
+**Hint 3.** On `docker1`, in `{dir}/Dockerfile`:
+{dockerfile}
+then:
+{cmds}
+and wait until `docker ps` shows `(healthy)`.
+""",
     "Forme exec et cache": "Exec form and cache",
     """
 - Avec `CMD ["python3", "app.py"]`, le PID 1 du conteneur est :
@@ -2740,6 +3260,61 @@ The directory `{dir}` of `docker1` holds `app.py`, a small web application in Py
   @@{pid1:>python3, which receives the SIGTERM of docker stop>>>exec|/bin/sh, which does not pass the signal on>>>shell}@@
 - You modify `app.py` then run the same `docker build` again: BuildKit
   @@{cache:>does every step again>>>all|reuses the cache up to COPY app.py and does the following steps again>>>from_copy|only does the last step again>>>last}@@
+""",
+        """
+**Indice 1.** Les deux réponses sont dans la section @@ref:dockerfile@@ : le paragraphe sur la forme exec et la forme
+shell, et celui sur le cache.
+""": """
+**Hint 1.** Both answers are in section @@ref:dockerfile@@: the paragraph on the exec form and the shell form, and the
+one on the cache.
+""",
+        """
+**Indice 2.**
+
+- `docker exec app ps` liste les processus du conteneur avec leur numéro : regardez celui qui a le PID 1.
+- Dans la sortie de `docker build`, une étape reprise du cache porte le mot `CACHED`. Les instructions qui
+  ne modifient que la configuration (`ENV`, `USER`, `CMD`...) n'y sont pas des étapes numérotées : pour
+  voir ce qui arrive **après** `COPY`, il faut une étape de plus, un `RUN` par exemple.
+- Faites cet essai sur une copie du répertoire et sous un autre nom d'image : reconstruire
+  l'image de `app` sans relancer `app` défait la question précédente.
+""": """
+**Hint 2.**
+
+- `docker exec app ps` lists the processes of the container with their numbers: look at the one with PID 1.
+- In the output of `docker build`, a step taken from the cache carries the word `CACHED`. The instructions
+  that change only the configuration (`ENV`, `USER`, `CMD`...) are not numbered steps there: to see what
+  happens **after** `COPY`, one more step is needed, a `RUN` for instance.
+- Make this trial on a copy of the directory and under another image name: building the image of `app`
+  again without starting `app` again undoes the previous question.
+""",
+        """
+**Indice 3.** Sur `docker1`, `docker exec app ps`, puis, pour le cache :
+
+```
+cp -r {dir} /tmp/test
+sed -i '/^COPY/a RUN ls -l' /tmp/test/Dockerfile
+docker build -t test /tmp/test
+echo '# test' >> /tmp/test/app.py
+docker build -t test /tmp/test
+docker rmi test
+```
+
+Dans la sortie du **second** `docker build`, relevez les étapes `CACHED` et celles qui ne le sont pas :
+où se trouvent-elles par rapport à `COPY app.py` ?
+""": """
+**Hint 3.** On `docker1`, `docker exec app ps`, then, for the cache:
+
+```
+cp -r {dir} /tmp/test
+sed -i '/^COPY/a RUN ls -l' /tmp/test/Dockerfile
+docker build -t test /tmp/test
+echo '# test' >> /tmp/test/app.py
+docker build -t test /tmp/test
+docker rmi test
+```
+
+In the output of the **second** `docker build`, note the `CACHED` steps and those that are not: where are
+they with respect to `COPY app.py`?
 """,
     "l'image a les deux étiquettes {v} et latest": "the image has the two tags {v} and latest",
     "USER : un utilisateur non privilégié": "USER: an unprivileged user",
@@ -2779,11 +3354,88 @@ On `docker1` (section @@ref:storage@@):
 The evaluation queries Redis in the container `cache` and looks for the value in the files of the
 volume, on the `docker1` side.
 """,
+        """
+**Indice 1.** Le volume nommé et l'option `-v` sont dans le tableau de la section @@ref:storage@@, dont le dernier
+paragraphe parle de Redis ; `docker exec`, `docker stop` et `docker rm` sont dans la section
+@@ref:lifecycle@@.
+""": """
+**Hint 1.** The named volume and the `-v` option are in the table of section @@ref:storage@@, whose last paragraph is
+about Redis; `docker exec`, `docker stop` and `docker rm` are in section @@ref:lifecycle@@.
+""",
+        """
+**Indice 2.**
+
+- Dans `-v`, un nom sans `/` désigne un volume ; un chemin désignerait un répertoire de `docker1`.
+  `docker volume ls` doit montrer `{volume}`.
+- `redis-server --appendonly yes` s'écrit après le nom de l'image. Pour vérifier :
+  `docker exec cache redis-cli CONFIG GET appendonly` doit répondre `yes`.
+- `GET token` ne répond rien après la recréation : le second `docker run` n'a pas le même `-v` que le
+  premier. Rappelez la première commande telle quelle, sans la retaper.
+""": """
+**Hint 2.**
+
+- In `-v`, a name without `/` is a volume; a path would be a directory of `docker1`. `docker volume ls`
+  must show `{volume}`.
+- `redis-server --appendonly yes` is written after the name of the image. To check:
+  `docker exec cache redis-cli CONFIG GET appendonly` must answer `yes`.
+- `GET token` answers nothing after the container is created again: the second `docker run` does not have
+  the same `-v` as the first one. Recall the first command as it was, without typing it again.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans cet ordre :
+{cmds}
+La dernière commande doit afficher `{token}`.
+""": """
+**Hint 3.** On `docker1`, in this order:
+{cmds}
+The last command must print `{token}`.
+""",
     "Où sont les données ?": "Where is the data?",
     """
 - Le répertoire de `docker1` qui contient les données du volume `cachedata` : @@{path:/[^ ]*}@@
 """: """
 - The directory of `docker1` that holds the data of the volume `cachedata`: @@{path:/[^ ]*}@@
+""",
+        """
+**Indice 1.** La commande qui décrit un volume, et le champ à y lire, sont dans la liste qui suit le tableau de la
+section @@ref:storage@@.
+""": """
+**Hint 1.** The command that describes a volume, and the field to read in it, are in the list after the table of
+section @@ref:storage@@.
+""",
+        """
+**Indice 2.**
+
+- C'est un chemin de `docker1` : `/data` est le nom du même endroit vu **du conteneur**.
+- `no such volume` : le volume n'existe pas encore, il est créé par le premier `docker run` de la question
+  précédente. `docker volume ls` donne les noms.
+- Pour vérifier votre réponse, listez ce répertoire avec `ls` sur `docker1` : il doit contenir
+  `appendonlydir`, le répertoire où Redis journalise.
+""": """
+**Hint 2.**
+
+- It is a path of `docker1`: `/data` is the name of the same place seen **from the container**.
+- `no such volume`: the volume does not exist yet, the first `docker run` of the previous question creates
+  it. `docker volume ls` gives the names.
+- To check your answer, list this directory with `ls` on `docker1`: it must hold `appendonlydir`, the
+  directory where Redis logs its writes.
+""",
+        """
+**Indice 3.** Sur `docker1` :
+
+```
+docker volume inspect cachedata
+```
+
+Recopiez la valeur du champ `Mountpoint`, en entier et sans les guillemets.
+""": """
+**Hint 3.** On `docker1`:
+
+```
+docker volume inspect cachedata
+```
+
+Copy the value of the `Mountpoint` field, in full and without the quotes.
 """,
     "cache tourne, depuis une image redis": "cache is running, from a redis image",
     "le volume nommé {v} est monté sur /data": "the named volume {v} is mounted on /data",
@@ -2820,6 +3472,45 @@ On `docker1` (section @@ref:user-networks@@):
 The evaluation reads the networks and, from `docker1`, resolves and reaches `alpha` in the network
 namespace of `beta`, and tries to reach `client` and `gw` from the one of `vault`.
 """,
+        """
+**Indice 1.** Les commandes de création du réseau et des conteneurs, `--ip` et `--internal` sont dans la section
+@@ref:user-networks@@, avec le DNS qui répond aux noms des conteneurs.
+""": """
+**Hint 1.** The commands that create the network and the containers, `--ip` and `--internal` are in section
+@@ref:user-networks@@, with the DNS that answers for the names of the containers.
+""",
+        """
+**Indice 2.**
+
+- `no configured subnet contains IP address` : le réseau n'a pas été créé avec le `--subnet` demandé. Il ne
+  se modifie pas : supprimez ses conteneurs (`docker rm -f`), puis le réseau (`docker network rm`), et
+  recréez-le.
+- Un `alpine` lancé sans commande s'arrête aussitôt : `Exited (0)` dans `docker ps -a`.
+- Donnez `--network isolated` dès le `docker run` de `vault` : ajouté ensuite avec
+  `docker network connect`, il laisserait `vault` aussi sur le réseau par défaut.
+- Testez de l'intérieur : `docker exec beta ping -c 1 alpha` répond ; `docker exec vault ping -c 1 {gw}`
+  échoue avec `Network unreachable`.
+""": """
+**Hint 2.**
+
+- `no configured subnet contains IP address`: the network was not created with the requested `--subnet`. It
+  cannot be modified: remove its containers (`docker rm -f`), then the network (`docker network rm`), and
+  create it again.
+- An `alpine` started without a command stops at once: `Exited (0)` in `docker ps -a`.
+- Give `--network isolated` in the `docker run` of `vault` itself: added afterwards with
+  `docker network connect`, it would leave `vault` on the default network too.
+- Test from the inside: `docker exec beta ping -c 1 alpha` answers; `docker exec vault ping -c 1 {gw}`
+  fails with `Network unreachable`.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans cet ordre :
+{cmds}
+puis `docker exec beta ping -c 1 alpha` pour vérifier.
+""": """
+**Hint 3.** On `docker1`, in this order:
+{cmds}
+then `docker exec beta ping -c 1 alpha` to check.
+""",
     "Et sur le réseau par défaut ?": "And on the default network?",
     """
 - Deux conteneurs lancés sans `--network` (réseau `bridge` par défaut) : `ping alpha` depuis
@@ -2829,6 +3520,53 @@ namespace of `beta`, and tries to reach `client` and `gw` from the one of `vault
 - Two containers started without `--network` (default `bridge` network): `ping alpha` from the
   other one, `alpha` being the name of the first one,
   @@{default_dns:>works>>>works|fails: no embedded DNS on the default bridge>>>fails}@@
+""",
+        """
+**Indice 1.** Comparez les sections @@ref:default-bridge@@ et @@ref:user-networks@@ : cherchez dans chacune ce qui est
+dit des **noms** des conteneurs.
+""": """
+**Hint 1.** Compare sections @@ref:default-bridge@@ and @@ref:user-networks@@: look in each for what is said of the
+**names** of the containers.
+""",
+        """
+**Indice 2.**
+
+- Faites l'essai avec d'autres noms qu'`alpha` et `beta`, qui sont pris par vos conteneurs de `backend`.
+- `ping` par un nom comporte deux étapes : trouver l'adresse, puis obtenir une réponse. La première ligne
+  affichée dit si le nom a été traduit en adresse.
+- `cat /etc/resolv.conf` dans un conteneur de chaque réseau montre à quel serveur il demande les noms ;
+  celui de Docker est `127.0.0.11`.
+""": """
+**Hint 2.**
+
+- Make the trial with other names than `alpha` and `beta`, which your containers of `backend` have taken.
+- `ping` with a name has two steps: finding the address, then getting an answer. The first line printed
+  tells whether the name was translated into an address.
+- `cat /etc/resolv.conf` in a container of each network shows which server it asks for the names; the one
+  of Docker is `127.0.0.11`.
+""",
+        """
+**Indice 3.** Sur `docker1` :
+
+```
+docker run -d --name one alpine sleep infinity
+docker run --rm alpine ping -c 2 one
+docker rm -f one
+```
+
+Le second conteneur affiche-t-il l'adresse de `one` et ses réponses ? Pour comparer, ajoutez
+`--network backend` aux deux `docker run`.
+""": """
+**Hint 3.** On `docker1`:
+
+```
+docker run -d --name one alpine sleep infinity
+docker run --rm alpine ping -c 2 one
+docker rm -f one
+```
+
+Does the second container print the address of `one` and its answers? To compare, add
+`--network backend` to both `docker run`.
 """,
     "backend : pont, sous-réseau {s}, passerelle {g}": "backend: bridge, subnet {s}, gateway {g}",
     "alpha a l'adresse {a} sur backend": "alpha has the address {a} on backend",
@@ -2851,6 +3589,59 @@ A colleague has started the container **`legacy`** (nginx) on `docker1`; it publ
 Docker connected it (sections @@ref:default-bridge@@, @@ref:ports@@ and @@ref:underhood@@), and
 answer below. If `legacy` has disappeared, the `restore_docker` state recreates it.
 """,
+        """
+**Indice 1.** La section @@ref:default-bridge@@ dit à quoi est relié un conteneur lancé sans `--network`, la section
+@@ref:ports@@ ce que Docker ajoute pour un port publié ; les commandes qui le montrent sont dans les
+sections @@ref:ports@@ et @@ref:underhood@@.
+""": """
+**Hint 1.** Section @@ref:default-bridge@@ tells what a container started without `--network` is connected to, section
+@@ref:ports@@ what Docker adds for a published port; the commands that show it are in sections
+@@ref:ports@@ and @@ref:underhood@@.
+""",
+        """
+**Indice 2.**
+
+- Tout se lit sur `docker1`, en root : le pont, le pare-feu et le relais sont dans l'hôte, pas dans le
+  conteneur.
+- La sortie de `docker inspect legacy` est longue : `-f` n'en affiche qu'un champ. Les adresses sont dans
+  `NetworkSettings`, sous le nom du réseau.
+- Votre `docker1` a peut-être déjà d'autres ports publiés : cherchez toujours le port {port}.
+- `ss` ne montre le nom du processus qu'avec `-p`, et les numéros de port qu'avec `-n`.
+""": """
+**Hint 2.**
+
+- Everything is read on `docker1`, as root: the bridge, the firewall and the relay are in the host, not in
+  the container.
+- The output of `docker inspect legacy` is long: `-f` prints only one field of it. The addresses are in
+  `NetworkSettings`, under the name of the network.
+- Your `docker1` may already have other published ports: always look for port {port}.
+- `ss` shows the name of the process only with `-p`, and the port numbers only with `-n`.
+""",
+        """
+**Indice 3.** Sur `docker1`, sans rien modifier :
+
+```
+docker inspect -f '{{{{json .NetworkSettings.Networks}}}}' legacy
+ip -4 addr show docker0
+iptables -t nat -S | grep -- '--dport {port}'
+ss -ltnp 'sport = :{port}'
+```
+
+Dans l'ordre : l'adresse du conteneur, le pont auquel il est relié, la règle qui réécrit la destination,
+le relais des connexions locales.
+""": """
+**Hint 3.** On `docker1`, without modifying anything:
+
+```
+docker inspect -f '{{{{json .NetworkSettings.Networks}}}}' legacy
+ip -4 addr show docker0
+iptables -t nat -S | grep -- '--dport {port}'
+ss -ltnp 'sport = :{port}'
+```
+
+In this order: the address of the container, the bridge it is connected to, the rule that rewrites the
+destination, the relay of the local connections.
+""",
     "Comment legacy est branché": "How legacy is connected",
     """
 - L'adresse IPv4 de `legacy` sur le réseau par défaut : @@{legacy_ip:[0-9.]+}@@
@@ -2868,6 +3659,51 @@ answer below. If `legacy` has disappeared, the `restore_docker` state recreates 
 - The chain of the `nat` table that holds this rule: @@{chain:[A-Za-z_-]+}@@
 - The name of the process of `docker1` that listens on the published port (and relays the
   connections made from `docker1` itself): @@{process:[A-Za-z0-9_.-]+}@@
+""",
+        """
+**Indice 1.** Les deux adresses se lisent avec `docker inspect` et `ip` (section @@ref:default-bridge@@), la règle avec
+`iptables` et le processus avec `ss` (section @@ref:ports@@, les deux commandes à la fin de la liste).
+""": """
+**Hint 1.** The two addresses are read with `docker inspect` and `ip` (section @@ref:default-bridge@@), the rule with
+`iptables` and the process with `ss` (section @@ref:ports@@, the two commands after the list).
+""",
+        """
+**Indice 2.**
+
+- Les adresses se donnent sans le masque : arrêtez-vous avant le `/`.
+- Dans une ligne d'`iptables -S`, le mot qui suit `-A` est la chaîne, et ce qui suit `--to-destination`
+  est la nouvelle destination : l'adresse et le port du **conteneur**, pas le port publié.
+- Listez toute la table `nat`, sans nommer de chaîne, et ne gardez que la ligne du port de `legacy`. Les
+  chaînes de la machine hôte (fin de la section @@ref:ports@@) ne contiennent pas ce port.
+- Lisez les valeurs sur votre `docker1` : l'évaluation les compare à l'état réel, pas au cours.
+""": """
+**Hint 2.**
+
+- The addresses are given without the mask: stop before the `/`.
+- In a line of `iptables -S`, the word after `-A` is the chain, and what follows `--to-destination` is the
+  new destination: the address and the port of the **container**, not the published port.
+- List the whole `nat` table, without naming a chain, and keep only the line with the port of `legacy`. The
+  chains of the host machine (end of section @@ref:ports@@) do not hold this port.
+- Read the values on your `docker1`: the evaluation compares them with the real state, not with the course.
+""",
+        """
+**Indice 3.** Sur `docker1`, une commande par réponse :
+
+- l'adresse de `legacy` : `docker inspect -f '{{{{.NetworkSettings.Networks.bridge.IPAddress}}}}' legacy`
+  n'affiche qu'elle ;
+- l'adresse de `docker0` : `ip -4 addr show docker0`, après `inet`, avant le `/` ;
+- la destination et la chaîne : `iptables -t nat -S | grep -- '--dport {port}'`, ce qui suit
+  `--to-destination` et le mot qui suit `-A` ;
+- le processus : `ss -ltnp 'sport = :{port}'`, le nom entre guillemets après `users:((`.
+""": """
+**Hint 3.** On `docker1`, one command per answer:
+
+- the address of `legacy`: `docker inspect -f '{{{{.NetworkSettings.Networks.bridge.IPAddress}}}}' legacy`
+  prints nothing else;
+- the address of `docker0`: `ip -4 addr show docker0`, after `inet`, before the `/`;
+- the destination and the chain: `iptables -t nat -S | grep -- '--dport {port}'`, what follows
+  `--to-destination` and the word after `-A`;
+- the process: `ss -ltnp 'sport = :{port}'`, the name between quotes after `users:((`.
 """,
     "adresse de legacy": "address of legacy",
     "adresse de docker0": "address of docker0",
@@ -2901,6 +3737,43 @@ On `docker1` (section @@ref:macvlan@@):
 The evaluation reads the network, requests the page from `client`, then reads the MAC address that
 `gw` associates with `{edge}`.
 """,
+        """
+**Indice 1.** Les deux commandes ont leur modèle dans la section @@ref:macvlan@@, et la liste qui les suit dit le rôle
+de `parent`, de `--gateway` et de `--ip-range`.
+""": """
+**Hint 1.** Both commands have their model in section @@ref:macvlan@@, and the list after them tells the role of
+`parent`, `--gateway` and `--ip-range`.
+""",
+        """
+**Indice 2.**
+
+- `--subnet` est tout le réseau `lan` ; `--ip-range` n'est que la partie où Docker peut choisir. La
+  passerelle est `gw`, pas `docker1`.
+- Sans `-d macvlan`, Docker crée un pont ordinaire : `docker network ls` montre le pilote.
+- Testez depuis `client`, pas depuis `docker1` (voir la question suivante), et n'ajoutez pas de `-p` :
+  `edge` répond sur son propre port 80.
+- Pour corriger une option du réseau : `docker rm -f edge`, `docker network rm {net}`, puis recréez
+  les deux.
+""": """
+**Hint 2.**
+
+- `--subnet` is the whole `lan` network; `--ip-range` is only the part where Docker may choose. The
+  gateway is `gw`, not `docker1`.
+- Without `-d macvlan`, Docker creates an ordinary bridge: `docker network ls` shows the driver.
+- Test from `client`, not from `docker1` (see the next question), and add no `-p`: `edge` answers on its
+  own port 80.
+- To correct an option of the network: `docker rm -f edge`, `docker network rm {net}`, then create both
+  again.
+""",
+        """
+**Indice 3.** Sur `docker1` :
+{cmds}
+puis, depuis `client`, `curl http://{edge}/`.
+""": """
+**Hint 3.** On `docker1`:
+{cmds}
+then, from `client`, `curl http://{edge}/`.
+""",
     "docker1 ne joint pas edge": "docker1 does not reach edge",
     """
 - Le `ping` de l'adresse de `edge` échoue depuis `docker1` parce que
@@ -2908,6 +3781,51 @@ The evaluation reads the network, requests the page from `client`, then reads th
 """: """
 - The `ping` of the address of `edge` fails from `docker1` because
   @@{host_ping:>Docker's firewall blocks it>>>firewall|the kernel does not pass traffic between the parent interface and its macvlan interfaces>>>kernel|edge has no route to docker1>>>route}@@
+""",
+        """
+**Indice 1.** La liste de la section @@ref:macvlan@@ parle de l'hôte et de ses propres conteneurs macvlan.
+""": """
+**Hint 1.** The list of section @@ref:macvlan@@ speaks of the host and its own macvlan containers.
+""",
+        """
+**Indice 2.** Éprouvez chaque explication séparément :
+
+- le même `ping` depuis `docker2`, qui est sur le même réseau `lan`, aboutit-il ?
+- la table de routage de `edge` (`docker exec edge ip route`) couvre-t-elle l'adresse de `docker1` ?
+- `docker1` obtient-il au moins l'adresse MAC de `edge` (`ip neigh`) ? Cette demande est une trame ARP, que
+  les règles d'`iptables` ne voient pas : elles ne filtrent que des paquets IP.
+""": """
+**Hint 2.** Test each explanation separately:
+
+- does the same `ping` succeed from `docker2`, which is on the same `lan` network?
+- does the routing table of `edge` (`docker exec edge ip route`) cover the address of `docker1`?
+- does `docker1` at least get the MAC address of `edge` (`ip neigh`)? This request is an ARP frame, which
+  the rules of `iptables` do not see: they filter IP packets only.
+""",
+        """
+**Indice 3.** Sur `docker1` :
+
+```
+docker exec edge ip route
+ping -c 2 {edge}
+ip neigh show {edge}
+```
+
+puis `ping -c 2 {edge}` sur `docker2`. Lisez la route de `edge` vers `lan`, puis l'état que donne
+`ip neigh` (une adresse MAC, ou `FAILED` / `INCOMPLETE`), et comparez les deux `ping` : une seule des
+trois explications s'accorde avec tout.
+""": """
+**Hint 3.** On `docker1`:
+
+```
+docker exec edge ip route
+ping -c 2 {edge}
+ip neigh show {edge}
+```
+
+then `ping -c 2 {edge}` on `docker2`. Read the route of `edge` to `lan`, then the state `ip neigh` gives (a
+MAC address, or `FAILED` / `INCOMPLETE`), and compare the two `ping`: only one of the three explanations
+agrees with everything.
 """,
     "{n} : macvlan, parent eth0, sous-réseau et passerelle de lan": "{n}: macvlan, parent eth0, subnet and gateway of lan",
     "plage {r}": "range {r}",
@@ -2948,6 +3866,57 @@ The evaluation reads the catalogue of the registry from `client` and the configu
 `docker2`, and compares the digest of the image of the container `hello` with the one the registry
 serves.
 """,
+        """
+**Indice 1.** Le lancement du registre, `docker tag`, `docker push` et le fichier de configuration de `docker2`
+sont dans la section @@ref:registry@@ ; les instructions `COPY`, `LABEL` et `CMD` dans la section
+@@ref:dockerfile@@.
+""": """
+**Hint 1.** Starting the registry, `docker tag`, `docker push` and the configuration file of `docker2` are in section
+@@ref:registry@@; the `COPY`, `LABEL` and `CMD` instructions in section @@ref:dockerfile@@.
+""",
+        """
+**Indice 2.**
+
+- C'est le nom de l'image qui dit où la pousser : `docker push {repo}:{tag}` partirait vers Docker Hub.
+  Donnez-lui d'abord un second nom qui commence par `localhost:5000/`.
+- Sur `docker2`, `server gave HTTP response to HTTPS client` : le registre n'est pas déclaré, ou le démon
+  n'a pas relu `daemon.json`. `dockerd --validate` vérifie la syntaxe **avant** `systemctl reload docker`.
+- `hello` affiche une ligne et s'arrête : c'est normal, `docker ps -a` le montre. Ne le lancez pas avec
+  `--rm`, il doit rester.
+- L'image change ? Refaites toute la chaîne : `build`, `tag`, `push`, puis sur `docker2` `docker rm hello`,
+  `docker pull` et `docker run`.
+""": """
+**Hint 2.**
+
+- The name of the image tells where to push it: `docker push {repo}:{tag}` would go to Docker Hub. First
+  give it a second name that starts with `localhost:5000/`.
+- On `docker2`, `server gave HTTP response to HTTPS client`: the registry is not declared, or the daemon
+  has not read `daemon.json` again. `dockerd --validate` checks the syntax **before**
+  `systemctl reload docker`.
+- `hello` prints a line and stops: this is normal, `docker ps -a` shows it. Do not start it with `--rm`, it
+  must remain.
+- The image changes? Do the whole chain again: `build`, `tag`, `push`, then on `docker2` `docker rm hello`,
+  `docker pull` and `docker run`.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans `{tools}/Dockerfile` :
+{dockerfile}
+puis :
+{cmds1}
+Sur `docker2`, dans `/etc/docker/daemon.json` :
+{daemon}
+puis :
+{cmds2}
+""": """
+**Hint 3.** On `docker1`, in `{tools}/Dockerfile`:
+{dockerfile}
+then:
+{cmds1}
+On `docker2`, in `/etc/docker/daemon.json`:
+{daemon}
+then:
+{cmds2}
+""",
     "Registres non sécurisés": "Insecure registries",
     """
 - `docker push localhost:5000/...` fonctionne sans configuration parce que
@@ -2959,6 +3928,51 @@ serves.
   @@{localhost:>Docker accepts HTTP for 127.0.0.0/8 and localhost>>>loopback|the registry has a certificate>>>tls|registry is an official image>>>official}@@
 - `docker2` must declare `docker1:5000` in `insecure-registries` because
   @@{docker2:>the registry only speaks HTTP, without TLS>>>http|the registry requires a password>>>auth|docker1 is not in the DNS>>>dns}@@
+""",
+        """
+**Indice 1.** La règle et ses exceptions sont dans la section @@ref:registry@@, dans la phrase qui précède l'exemple de
+`daemon.json`.
+""": """
+**Hint 1.** The rule and its exceptions are in section @@ref:registry@@, in the sentence before the example of
+`daemon.json`.
+""",
+        """
+**Indice 2.**
+
+- Demandez au démon lui-même : la fin de `docker info` donne la liste `Insecure Registries`, y compris sur
+  `docker1`, où vous n'avez rien configuré.
+- Interrogez le registre avec `curl` depuis `docker2`, par `http://` puis par `https://` : la réponse dit ce
+  qu'il parle, et s'il demande un mot de passe.
+- Un nom que `docker2` ne connaîtrait pas donnerait une erreur de résolution, avant toute connexion.
+""": """
+**Hint 2.**
+
+- Ask the daemon itself: the end of `docker info` gives the list `Insecure Registries`, also on `docker1`,
+  where you configured nothing.
+- Query the registry with `curl` from `docker2`, over `http://` then over `https://`: the answer tells what
+  it speaks, and whether it asks for a password.
+- A name that `docker2` did not know would give a resolution error, before any connection.
+""",
+        """
+**Indice 3.** Sur `docker1`, `docker info | grep -A 3 'Insecure Registries'` : que contient cette liste, que
+vous n'avez pas remplie ? Sur `docker2` :
+
+```
+curl http://docker1:5000/v2/_catalog
+curl https://docker1:5000/v2/_catalog
+```
+
+Laquelle des deux requêtes obtient le catalogue, et que dit l'erreur de l'autre ?
+""": """
+**Hint 3.** On `docker1`, `docker info | grep -A 3 'Insecure Registries'`: what does this list hold, which you did
+not fill in? On `docker2`:
+
+```
+curl http://docker1:5000/v2/_catalog
+curl https://docker1:5000/v2/_catalog
+```
+
+Which of the two requests gets the catalogue, and what does the error of the other one say?
 """,
     "registry tourne, port 5000 publié, redémarrage always": "registry is running, port 5000 published, restart always",
     "le volume {v} sur /var/lib/registry": "the volume {v} on /var/lib/registry",
@@ -2986,6 +4000,37 @@ On `docker1`, start a running `alpine` container (`sleep infinity`) named **`san
 - **no** Linux **capability**, and no gaining of privileges (`no-new-privileges`);
 - under the user and group **{uid}:{uid}**.
 """,
+        """
+**Indice 1.** Le tableau de la section @@ref:limits@@ a une option de `docker run` par exigence.
+""": """
+**Hint 1.** The table of section @@ref:limits@@ has one option of `docker run` per requirement.
+""",
+        """
+**Indice 2.**
+
+- Toutes les options vont dans un seul `docker run`, avant `alpine` ; `sleep infinity` vient après.
+- `--user` prend l'utilisateur **et** le groupe, séparés par `:` : avec l'utilisateur seul, le groupe reste
+  0. `docker exec sandbox id` doit montrer {uid} deux fois.
+- `docker exec sandbox touch /x` doit échouer avec `Read-only file system`.
+- `docker inspect -f '{{{{json .HostConfig}}}}' sandbox` montre ce qui a été retenu : `Memory` (en octets),
+  `NanoCpus`, `PidsLimit`, `ReadonlyRootfs`, `CapDrop`, `SecurityOpt`.
+""": """
+**Hint 2.**
+
+- All the options go into a single `docker run`, before `alpine`; `sleep infinity` comes after it.
+- `--user` takes the user **and** the group, separated by `:`: with the user alone, the group stays 0.
+  `docker exec sandbox id` must show {uid} twice.
+- `docker exec sandbox touch /x` must fail with `Read-only file system`.
+- `docker inspect -f '{{{{json .HostConfig}}}}' sandbox` shows what was recorded: `Memory` (in bytes),
+  `NanoCpus`, `PidsLimit`, `ReadonlyRootfs`, `CapDrop`, `SecurityOpt`.
+""",
+        """
+**Indice 3.** Sur `docker1`, en une seule ligne (après `docker rm -f sandbox` si un essai existe déjà) :
+{cmds}
+""": """
+**Hint 3.** On `docker1`, on a single line (after `docker rm -f sandbox` if a first try already exists):
+{cmds}
+""",
     "sandbox tourne (alpine)": "sandbox is running (alpine)",
     "mémoire limitée à {m} Mo": "memory limited to {m} MB",
     "{c} processeur": "{c} processor",
@@ -3012,6 +4057,53 @@ Section @@ref:routed@@.
    publishes its port 80.
 3. On `gw`, add the route to `{subnet}` via `docker1`.
 4. From `client`: `curl http://{direct}/` (the address of the container, without NAT).
+""",
+        """
+**Indice 1.** Les trois commandes, l'option du mode routé et la règle sur les ports publiés sont dans la section
+@@ref:routed@@.
+""": """
+**Hint 1.** The three commands, the option of the routed mode and the rule on the published ports are in section
+@@ref:routed@@.
+""",
+        """
+**Indice 2.**
+
+- L'option longue se donne avec `-o` à la création du réseau. `docker network inspect routed` doit la
+  montrer dans `Options` ; sinon, supprimez `direct` puis le réseau, et recréez les deux.
+- `-p 80` sans autre numéro : c'est le port du conteneur, sur son adresse. Sans cette option, le ping
+  passe mais `curl` n'obtient aucune réponse.
+- La route se met sur `gw`, pas sur `client`, qui envoie déjà tout à `gw`. `ip route get {direct}` sur `gw`
+  doit donner `via` l'adresse de `docker1`.
+""": """
+**Hint 2.**
+
+- The long option is given with `-o` when the network is created. `docker network inspect routed` must show
+  it in `Options`; otherwise, remove `direct` then the network, and create both again.
+- `-p 80` without another number: it is the port of the container, on its address. Without this option,
+  the ping passes but `curl` gets no answer.
+- The route goes on `gw`, not on `client`, which already sends everything to `gw`. `ip route get {direct}`
+  on `gw` must give `via` the address of `docker1`.
+""",
+        """
+**Indice 3.** Sur `docker1` :
+{cmds}
+Sur `gw` :
+
+```
+ip route add {subnet} via {docker1}
+```
+
+puis, depuis `client`, `curl http://{direct}/`.
+""": """
+**Hint 3.** On `docker1`:
+{cmds}
+On `gw`:
+
+```
+ip route add {subnet} via {docker1}
+```
+
+then, from `client`, `curl http://{direct}/`.
 """,
     "routed : mode routé, sous-réseau {s}": "routed: routed mode, subnet {s}",
     "direct à l'adresse {a}, port 80 publié": "direct at the address {a}, port 80 published",

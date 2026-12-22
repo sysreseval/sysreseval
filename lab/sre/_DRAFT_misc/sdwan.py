@@ -33,7 +33,7 @@ from ipaddress import IPv4Interface, IPv4Network
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from frr import bgp_best_path, get_bfd_peers, get_bgp_routes, get_bgp_summary
 from ips import random_ipv4networks
@@ -1200,6 +1200,46 @@ Sections @@ref:overlay@@ et @@ref:wireguard@@. `edge1` n'a encore aucun tunnel.
 3. Faites passer le trafic de l'agence vers le data centre ({dc_lan}) par le tunnel **MPLS**, et
    vérifiez depuis `pc1` : `curl http://dc/`.
 """).format(e1_mpls=ip("edge1_ov_mpls"), e1_inet=ip("edge1_ov_inet"), dc_lan=net("dc_lan"))
+            + hint(tr("""
+**Indice 1.** Un fichier complet et le rôle de chaque champ sont dans la section @@ref:wireguard@@ ; la
+clé publique et le point d'accès du hub, qui changent d'un tunnel à l'autre, dans le tableau des deux
+tunnels de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ping: sendmsg: Required key not available` : aucun pair n'accepte cette destination. Vers le hub,
+  c'est la `PublicKey` du pair qui est fausse (celle du **hub**, pas celle de `edge1` : `wg show`
+  n'affiche alors aucun pair). Vers le data centre seulement, c'est `AllowedIPs` qui est trop étroit :
+  ce tunnel transporte aussi des adresses qui ne sont pas dans l'overlay.
+- Pas de ligne `latest handshake` dans `wg show` : le hub n'a pas répondu. Relisez la clé, l'adresse et
+  le port de ce tunnel : aucun des trois n'est le même pour l'autre.
+- Après une correction du fichier, `wg-quick down wg-mpls` puis `wg-quick up wg-mpls` (sinon
+  ``wg-quick: `wg-mpls' already exists``).
+- Ajoutez la route du data centre en dernier, et de nouveau après chaque `wg-quick down` : elle
+  disparaît avec l'interface.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge1`, dans `/etc/wireguard/wg-mpls.conf` :
+
+```
+{mpls}```
+
+dans `/etc/wireguard/wg-inet.conf` :
+
+```
+{inet}```
+
+puis :
+
+```
+chmod 600 /etc/wireguard/*.conf
+wg-quick up wg-mpls
+wg-quick up wg-inet
+ip route add {dc_lan} dev wg-mpls
+```
+""").format(mpls=self.net_scheme.edge_wg_conf("edge1", "mpls"),
+                  inet=self.net_scheme.edge_wg_conf("edge1", "inet"), dc_lan=net("dc_lan")), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/wireguard/wg-mpls.conf` :
@@ -1242,6 +1282,40 @@ Sections @@ref:wireguard@@ et @@ref:mtu@@.
 - pourquoi `PersistentKeepalive` côté `edge1` ? @@{keepalive:>pour renouveler les clés plus souvent>>>rekey|le hub ne connaît l'adresse de edge1 qu'après en avoir reçu un paquet (et un NAT oublierait l'association) : edge1 doit parler le premier, régulièrement>>>first|WireGuard l'exige pour monter une interface>>>required|pour mesurer la latence du tunnel>>>latency}@@
 - ce que le hub connaît de `edge1` dans sa configuration : @@{known:>sa clé privée>>>private|sa clé publique et les adresses qu'il peut utiliser dans le tunnel (AllowedIPs)>>>public|un mot de passe partagé>>>password|rien : WireGuard accepte tout pair>>>nothing}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le détail des octets ajoutés est au début de la section @@ref:mtu@@ ; le rôle de
+`PersistentKeepalive` et ce que contient un `[Peer]`, dans le tableau de la section @@ref:wireguard@@.
+Le point 1 de la question précédente dit aussi pourquoi il demande un `PersistentKeepalive`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Comptez tout ce qui entoure le paquet intérieur : un en-tête IPv4, un en-tête UDP, et les deux parties
+  propres à WireGuard.
+- Le surcoût n'est pas la différence entre 1500 et la MTU de l'interface (`ip link show wg-mpls`) :
+  `wg-quick` garde une marge pour un transport IPv6.
+- Comparez les deux bouts du tunnel : votre fichier donne au pair un `Endpoint` ; d'après la question
+  précédente, le hub peut-il en écrire un pour `edge1` ? Que lui reste-t-il à mettre dans son `[Peer]` ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Le surcoût se mesure aussi, sur `edge3` par exemple, dont les tunnels sont montés. Dans
+deux terminaux, regardez le même ping dans le tunnel, puis sur l'interface MPLS :
+
+```
+tcpdump -n -v -i wg-mpls icmp
+tcpdump -n -v -i eth1 udp port {port}
+```
+
+et dans un troisième :
+
+```
+ping -c 3 -s 100 {hub}
+```
+
+Pour chaque ping, retranchez la `length` de la fin de la première ligne du paquet ICMP de celle du
+paquet UDP qui le transporte. Pour les deux autres réponses, relisez les lignes `PersistentKeepalive`,
+puis `PublicKey` et les suivantes, du tableau de la section @@ref:wireguard@@.
+""").format(hub=ip("hub_ov_mpls"), port=WG_PORT_MPLS), level=3)
             + instructor(tr("**Réponses.** 60 (IP 20 + UDP 8 + WireGuard 16 + étiquette 16) ; edge1 doit parler "
                             "le premier ; sa clé publique et ses AllowedIPs.")),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
@@ -1277,6 +1351,45 @@ vers le data centre. FRR tourne (`bgpd` et `bfdd`) sans configuration.
    depuis `pc2`.
 """).format(as2=d.edge2_as, hub_as=HUB_AS, hub_mpls=ip("hub_ov_mpls"), hub_inet=ip("hub_ov_inet"), lan2=net("lan2"),
             retry=CONNECT_RETRY, dc=dc)
+            + hint(tr("""
+**Indice 1.** Une configuration d'agence, avec ses `route-map`, est à la fin de la section @@ref:bgp@@ ;
+les deux réglages de préférence, un par sens, sont dans les deux points sous le tableau de la section
+@@ref:pref@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bgp summary` : `Idle` et `never` qui durent plus de dix secondes veulent dire que l'un des deux
+  numéros d'AS est faux ; `(Policy)` à la place d'un nombre de routes, qu'il manque une `route-map` à ce
+  voisin (`in` dans la première colonne, `out` dans la seconde).
+- Chaque voisin a besoin de ses deux `route-map` : quatre lignes en tout, sous
+  `address-family ipv4 unicast`.
+- Une préférence due au hasard ne compte pas. `show bgp ipv4 unicast {dc_lan}` donne la raison du choix
+  après `best` : `(Neighbor IP)`, `(Older Path)` ou `(Router ID)` veut dire que rien ne départage les
+  deux chemins, et que vous n'avez encore rien préféré.
+- Les deux sens se règlent séparément : l'aller dans une `route-map` d'entrée, le retour dans une
+  `route-map` de sortie. Donnez-leur des noms différents, une même `route-map` agirait sur les deux
+  tunnels.
+""").format(dc_lan=net("dc_lan")), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge2`, dans `vtysh`, après `configure terminal` :
+
+```
+{bgp}
+```
+
+`The route-map 'ALL' does not exist.` n'est qu'un avertissement : la suite les crée.
+
+Il manque à deux `route-map` leur ligne `set`, à prendre dans les deux points de la section
+@@ref:pref@@ :
+
+- dans `route-map MPLS-IN permit 10`, celle qui choisit **votre** chemin de sortie, telle quelle ;
+- dans `route-map INET-OUT permit 10`, la première des deux qui agissent sur le chemin du **voisin**,
+  avec votre AS {as2} (deux fois) à la place de 65001.
+
+Puis `end` et `write`. Une dizaine de secondes après, `ip route get {dc}` doit nommer `wg-mpls`.
+""").format(bgp="\n".join(l for l in self.net_scheme.edge2_bgp() if not l.startswith("set ")),
+                  as2=d.edge2_as, dc=dc), level=3)
             + instructor(
                 tr("""
 **Solution** (dans `vtysh`, après `configure terminal`) :
@@ -1329,6 +1442,43 @@ Section @@ref:pref@@.
 - l'attribut qui fait préférer à `edge2` la route du data centre reçue par MPLS : @@{local:>le MED>>>med|la local-preference>>>locpref|le next hop>>>nexthop|le router-id du hub>>>routerid}@@
 - ce que `edge2` peut faire pour que le hub revienne lui aussi par MPLS : @@{remote:>augmenter la local-preference de ses annonces>>>locpref|allonger le chemin d'AS de ses annonces par Internet (prepend), ou leur donner un MED plus grand>>>prepend|rien : seul le hub décide>>>nothing|baisser le TTL de ses annonces par Internet>>>ttl}@@
 """)
+            + hint(tr("""
+**Indice 1.** La première réponse est dans le paragraphe **RFC 8212** de la section @@ref:bgp@@ ; pour
+les deux autres, lisez la colonne *portée* du tableau de la section @@ref:pref@@ et les deux points qui
+le suivent.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Session et routes sont deux choses : dans `show bgp summary`, la colonne `Up/Down` parle de la
+  session, les colonnes `State/PfxRcd` et `PfxSnt` des routes reçues et envoyées.
+- Pour chaque sens, demandez-vous d'abord **quel routeur choisit**. `edge2` agit chez lui comme il
+  veut ; chez le hub, seul ce qui est transmis avec une annonce peut compter.
+- Pour la dernière, écartez les réponses qui citent un attribut dont la colonne *portée* dit qu'il ne
+  sort pas du routeur ou de l'AS.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Une fois la question précédente faite, sur `edge2`, dans `vtysh` :
+
+```
+show bgp ipv4 unicast {dc_lan}
+```
+
+Le mot entre parenthèses après `best` nomme l'attribut qui a décidé. Pour voir une session sans
+politique, retirez un moment une `route-map` du tunnel Internet, puis remettez-la :
+
+```
+configure terminal
+router bgp {as2}
+address-family ipv4 unicast
+no neighbor {inet} route-map ALL in
+do show bgp summary
+neighbor {inet} route-map ALL in
+end
+```
+
+La troisième réponse est l'effet de la ligne `set` de la `route-map` de sortie.
+""").format(dc_lan=net("dc_lan"), inet=ip("hub_ov_inet"), as2=d.edge2_as), level=3)
             + instructor(tr("**Réponses.** Elle s'établit mais n'échange aucune route ; la local-preference ; "
                             "prepend (ou MED) sur les annonces par Internet (la local-preference ne passe pas "
                             "en eBGP).")),
@@ -1359,6 +1509,39 @@ le tunnel Internet (`ip route` : `{dc_lan} dev wg-inet`), le moins cher. Faites 
 Tout le reste (le web, rsync, l'UDP non marqué...) reste sur le tunnel Internet. Testez depuis `pc3`
 avec `hping3` (section @@ref:lab@@) et `tcpdump -n -i wg-mpls` / `-i wg-inet` sur `edge3`.
 """).format(dc_lan=net("dc_lan"), sip=SIP_PORT, erp=ERP_PORT)
+            + hint(tr("""
+**Indice 1.** Les trois temps (marque, règle, table), avec un exemple de chacun, sont dans la section
+@@ref:steer@@ ; les critères possibles pour reconnaître une application, dans le premier tableau de la
+section @@ref:classify@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Vérifiez les temps 2 et 3 sans envoyer un paquet : `ip route get {dc} mark 0x10` doit nommer
+  `wg-mpls`, et la même commande sans `mark` toujours `wg-inet`. S'il reste `wg-inet` avec la marque, la
+  règle manque, ou la table 110 est vide : le noyau continue alors avec la table principale, sans rien
+  dire.
+- Le port du média varie : ne le filtrez pas sur un port. Testez-le avec un port quelconque, une fois
+  avec l'option de marquage de `hping3`, une fois sans : seul le premier essai doit passer par
+  `wg-mpls`.
+- Testez depuis `pc3` : un paquet créé par `edge3` lui-même ne passe pas par le crochet `prerouting`.
+- `nft -f` ajoute les règles à celles déjà chargées. Commencez le fichier par `table inet sdwan` puis
+  `delete table inet sdwan` pour pouvoir le recharger après chaque correction.
+""").format(dc=dc), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge3`, dans `/etc/nftables-sdwan.nft` :
+
+```
+{nft}```
+
+puis :
+
+```
+nft -f /etc/nftables-sdwan.nft
+ip rule add fwmark 0x10 lookup 110
+ip route add {dc_lan} dev wg-mpls table 110
+```
+""").format(nft=self.net_scheme.edge3_nft(), dc_lan=net("dc_lan")), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/nftables-sdwan.nft`, chargé par `nft -f` :
@@ -1395,6 +1578,32 @@ Section @@ref:classify@@.
 - la valeur DSCP de la classe EF, en décimal : @@{dscp:[0-9]+}@@
 - l'octet ToS d'un paquet marqué EF (sans ECN), en hexadécimal : @@{tos:[0-9a-fA-Fx]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le DSCP et l'octet ToS de chaque classe sont dans le second tableau de la section
+@@ref:classify@@ ; la phrase qui le précède donne la relation entre les deux.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ne confondez pas les deux nombres : nftables parle du DSCP (6 bits), `tcpdump -v` et l'option `-o` de
+  `hping3` de l'octet ToS entier.
+- `nft describe ip dscp` liste toutes les classes, mais en hexadécimal : convertissez-les pour la
+  première réponse.
+- Vérifiez un calcul avec le shell : `printf '0x%x\\n' $((34 * 4))` donne l'octet ToS de AF41.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge3` :
+
+```
+nft describe ip dscp
+tcpdump -n -v -i eth0 udp port 20000
+```
+
+et pendant ce temps, sur `pc3`, une rafale `hping3 --udp -p 20000 -c 5 dc` avec l'option de marquage EF
+donnée dans la section @@ref:lab@@. L'octet ToS suit le mot `tos` de chaque paquet. Pour le DSCP, lisez
+la ligne `ef` de la première commande et convertissez-la avec `echo $((0x…))`, ou divisez l'octet ToS
+par 4.
+"""), level=3)
             + instructor(tr("**Réponses.** 46 ; 0xb8 (46 × 4 = 184).")),
             cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
         )
@@ -1421,6 +1630,34 @@ depuis `pc4` répond `CLIENT_IP=` l'adresse Internet du hub.
    de `edge4` ({edge4}).
 2. Le reste du trafic Internet (`www`) et le data centre restent par le tunnel MPLS.
 """).format(gw=ip("inet_e4"), saas_net=net("saas"), edge4=ip("edge4_inet"))
+            + hint(tr("""
+**Indice 1.** La table nftables qui traduit les adresses est donnée en entier dans la section
+@@ref:dia@@ ; la route vers un seul réseau s'ajoute avec `ip route add <réseau> via <passerelle>`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La route seule ne suffit pas : `curl http://saas/` s'arrête sur `Connection timed out`. Regardez avec
+  `tcpdump -n -i eth2 tcp port 80` sur `edge4` quelle adresse source portent les paquets qui sortent.
+- Gardez le filtre `oifname "eth2"` : sans lui, ce qui part dans les tunnels est traduit aussi. `dc`
+  voit alors `edge4` à la place de `pc4`, et `curl http://www/` ne répond plus.
+- Ne touchez ni à la route par défaut, ni à la route vers le data centre. À la fin, depuis `pc4`,
+  `CLIENT_IP` doit être l'adresse Internet de `edge4` pour `http://saas/`, et toujours celle du hub pour
+  `http://www/`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge4`, dans `/etc/nftables-nat.nft` :
+
+```
+{nft}```
+
+puis :
+
+```
+nft -f /etc/nftables-nat.nft
+ip route add {saas_net} via {gw}
+```
+""").format(saas_net=net("saas"), gw=ip("inet_e4"), nft=self.net_scheme.edge4_nft()), level=3)
             + instructor(
                 tr("""
 **Solution.** `ip route add {saas_net} via {gw}` et, chargé par `nft -f` :
@@ -1450,6 +1687,35 @@ Section @@ref:dia@@.
 - pourquoi renvoyer le trafic Internet des agences vers le siège ? @@{why:>pour réduire la latence vers le cloud>>>latency|pour l'inspecter avec les équipements de sécurité du siège et sortir par une seule adresse connue>>>inspect|parce que WireGuard l'impose>>>wireguard|pour économiser l'accès Internet du siège>>>save}@@
 - pourquoi la traduction d'adresses sur `eth2` de `edge4` ? @@{nat:>pour chiffrer le trafic>>>encrypt|parce que le réseau de l'agence est privé : Internet ne saurait pas y renvoyer les réponses>>>private|pour que le hub compte les paquets>>>count|parce que le SaaS refuse les adresses publiques>>>refuse}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le tableau de la section @@ref:dia@@ compare les deux chemins ligne par ligne ; le
+paragraphe qui le suit explique la traduction d'adresses.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour la première réponse, lisez la colonne *backhaul* du haut en bas, et écartez les réponses que le
+  tableau contredit : l'une des lignes est un inconvénient du *backhaul*, pas sa raison d'être.
+- Pour la seconde, suivez la réponse de `saas` : à quelle adresse l'envoie-t-il, et le routeur `inet`
+  connaît-il cette adresse ? Le plan d'adressage de la question « Organisation du TP » donne celle de
+  `pc4`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc4`, comparez la ligne `CLIENT_IP` et la ligne `TTL` des deux serveurs :
+
+```
+curl -s http://www/
+curl -s http://saas/
+```
+
+Pour la traduction, lancez `curl http://saas/` une fois avec la table nftables, une fois sans elle
+(`nft delete table ip dia`, puis `nft -f` pour la remettre), en regardant sur `edge4` ce qui part et ce
+qui revient :
+
+```
+tcpdump -n -i eth2 host {saas}
+```
+""").format(saas=ip("saas")), level=3)
             + instructor(tr("**Réponses.** Pour inspecter au siège et sortir par une adresse connue ; parce que "
                             "le réseau de l'agence est privé.")),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
@@ -1486,6 +1752,48 @@ Lancez-le en arrière-plan (`setsid -f {script}`). Testez avec les états `mpls_
 {skeleton}```
 """), sip=SIP_PORT, mark=VOICE_MARK, table=VOICE_TABLE, script=SLA_SCRIPT, hub=ip("hub_ov_mpls"),
                 rtt=SLA_MAX_RTT, skeleton={lang: self.net_scheme.sla_skeleton(lang) for lang in SKELETON_COMMENTS})
+            + hint(tr("""
+**Indice 1.** Les métriques, la fenêtre de mesures et l'attente avant le retour sont expliquées dans la
+section @@ref:sla@@. Le point de départ fait déjà la sonde : `$rtt` contient le RTT en ms, ou rien si le
+paquet est perdu. Il reste à garder les mesures, à décider, et à changer la route.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Gardez les mesures dans une variable, un mot pour chacune, et coupez-la aux 5 dernières. Notez une
+  sonde perdue par un mot (`lost`) : une valeur vide disparaîtrait de la liste.
+- Le shell ne compare pas les nombres à virgule : `[ 252.4 -gt 150 ]` donne `Illegal number: 252.4`.
+  Faites la moyenne avec `awk`, et arrondissez-la.
+- Remettez le compteur de bonnes mesures à 0 à chaque mauvaise, et ne changez la route que si `$current`
+  n'est pas déjà le bon chemin.
+- `setsid: failed to execute {script}: Permission denied` : rendez le script exécutable. Avant de le
+  relancer, arrêtez l'ancien : `kill $(cat {pid})`.
+- Avec `mpls_degraded`, la route doit changer en 3 à 5 secondes ; après `mpls_normal`, elle revient en
+  une dizaine de secondes.
+""").format(pid=SLA_PID, script=SLA_SCRIPT), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `{script}`, à la place des lignes `À FAIRE` du point de départ :
+
+```
+    samples=$(echo $samples ${{rtt:-lost}} | tr ' ' '\\n' | tail -n 5)
+    lost=$(echo "$samples" | grep -c lost)
+    mean=$(echo "$samples" | awk '$1 != "lost" {{ s += $1; n++ }} END {{ print n ? int(s / n) : 9999 }}')
+    if [ $lost -gt 2 ] || [ $mean -gt $MAX_RTT ]; then
+        good=0
+        [ $current = mpls ] && ip route replace default dev wg-inet table $TABLE && current=inet
+    else
+        good=$((good + 1))
+        [ $current = inet ] && [ $good -ge 5 ] && ip route replace default dev wg-mpls table $TABLE && current=mpls
+    fi
+```
+
+puis, sur `edge5` :
+
+```
+chmod +x {script}
+setsid -f {script}
+```
+""").format(script=SLA_SCRIPT), level=3)
             + instructor(
                 tr("""
 **Solution.** `{script}` (lancé par `setsid -f {script}`) :
@@ -1514,6 +1822,29 @@ Section @@ref:sla@@.
 - une dégradation (*brownout*), c'est : @@{brownout:>une panne franche : plus rien ne passe>>>blackout|un lien qui fonctionne encore, mais hors des seuils (latence, perte, gigue) : ni BGP ni BFD ne le voient>>>degraded|une coupure de courant chez l'opérateur>>>power|un tunnel dont la clé a expiré>>>key}@@
 - attendre plusieurs bonnes mesures avant de revenir sur MPLS sert à : @@{hysteresis:>revenir plus vite>>>fast|éviter que le trafic oscille d'un chemin à l'autre quand le lien est à la limite>>>flap|économiser des sondes>>>probes|mesurer la gigue>>>jitter}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux mots anglais *blackout* et *brownout* sont définis sous le tableau de la section
+@@ref:sla@@ ; l'attente avant le retour, dans le paragraphe sur la **fenêtre** de mesures.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Regardez ce que devient un `ping` à travers `wg-mpls` pendant l'état `mpls_degraded` : des paquets
+  perdus, ou autre chose ?
+- Pour la seconde réponse, prenez un lien dont la latence passe de 140 à 160 ms toutes les quelques
+  secondes, et suivez à la main ce que ferait votre script avec l'attente, puis sans elle.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge5`, avant puis après avoir appliqué l'état `mpls_degraded` (remettez ensuite
+`mpls_normal`) :
+
+```
+ping -n -c 5 -I wg-mpls {hub}
+```
+
+Comparez la part de paquets perdus et la ligne `rtt` des deux essais avec les seuils de la section
+@@ref:sla@@. Le rôle de l'attente est dans la dernière phrase du paragraphe sur la fenêtre.
+""").format(hub=ip("hub_ov_mpls")), level=3)
             + instructor(tr("**Réponses.** Un lien hors des seuils mais qui passe ; éviter les oscillations.")),
             cheat_answers={"final": q5_answers, "solve_part5": q5_answers},
         )
@@ -1546,6 +1877,32 @@ chemins) :
 Vérifiez sur `edge6` (`sdwan-agent status`, `nft list table inet sdwan`, `ip rule show`), puis testez
 avec les états `mpls_degraded` / `mpls_normal` et des rafales depuis `pc6`.
 """).format(dir=POLICY_DIR, rtt=SLA_MAX_RTT, sip=SIP_PORT, bulk=BULK_PORT)
+            + hint(tr("""
+**Indice 1.** Une politique complète et le rôle de chaque clé sont dans la section @@ref:agent@@ ; les
+deux chemins de `{dir}/edge6.json.example` se reprennent tels quels.
+""").format(dir=POLICY_DIR))
+            + hint(tr("""
+**Indice 2.**
+
+- `sdwan-agent status` sur `edge6` dit ce qui ne va pas : `last fetch: not found HTTP 404` (pas de
+  fichier à ce nom), ou `last document REFUSED:` suivi des erreurs. `not JSON: Illegal trailing comma` :
+  une virgule de trop après le dernier élément.
+- Dans `paths` d'une application, écrivez le nom des chemins (`mpls`, `inet`), pas celui des
+  interfaces ; dans `sla_class`, un nom que vous avez défini dans `sla_classes`.
+- Une application sans `sla_class` reste sur son premier chemin tant qu'il répond, même à 250 ms.
+- L'agent n'emploie que les chemins de la liste : ne mettez pas celui qu'une application ne doit
+  **jamais** prendre.
+- Si vous ajoutez un seuil de perte, une seule sonde perdue sur les 5 de la fenêtre fait déjà 20 %.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `orch`, dans `{dir}/edge6.json` :
+
+```
+{policy}```
+
+Une dizaine de secondes plus tard, `sdwan-agent status` sur `edge6` doit afficher cette version, et le
+chemin de chaque application.
+""").format(dir=POLICY_DIR, policy=self.net_scheme.policy()), level=3)
             + instructor(
                 tr("""
 **Solution.** `{dir}/edge6.json` sur `orch` :
@@ -1582,6 +1939,34 @@ Sections @@ref:principles@@ et @@ref:sla@@.
 - qui fait quoi ? @@{roles:>l'edge écrit la politique, l'orchestrateur l'applique>>>reverse|l'orchestrateur garde et distribue la politique ; chaque edge la récupère, mesure ses chemins et programme son propre noyau>>>distribute|le hub décide pour toutes les agences, paquet par paquet>>>hub|chaque edge invente sa politique>>>alone}@@
 - la gigue (*jitter*), c'est : @@{jitter:>le temps aller-retour moyen>>>rtt|la variation du délai d'un paquet à l'autre>>>variation|la part des paquets perdus>>>loss|le débit disponible>>>bandwidth}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les composants et leur rôle sont dans le tableau des trois plans de la section
+@@ref:principles@@ ; la définition de chaque métrique, dans le tableau de la section @@ref:sla@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Cherchez où se trouve chaque chose dans la partie 6 : le fichier de `{dir}`, les mesures, la table
+  nftables et les règles `ip rule`. Sur quelle machine l'avez-vous écrit, sur quelle machine les
+  lisez-vous ?
+- Pour la gigue, écartez d'abord les réponses qui définissent une autre métrique du tableau.
+""").format(dir=POLICY_DIR), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `orch`, puis sur `edge6` :
+
+```
+ls {dir}
+```
+
+```
+sdwan-agent status
+nft list table inet sdwan
+ip rule show
+```
+
+`sdwan-agent status` donne les trois métriques de chaque chemin (`latency`, `loss`, `jitter`) ; la
+réponse sur la gigue est la colonne *définition* de sa ligne, section @@ref:sla@@.
+""").format(dir=POLICY_DIR), level=3)
             + instructor(tr("**Réponses.** L'orchestrateur distribue, l'edge mesure et applique ; la variation du "
                             "délai.")),
             cheat_answers={"final": q6_answers, "solve_part6": q6_answers},
@@ -1605,6 +1990,29 @@ son côté) et vérifiez avec `show bfd peers`. Testez : pendant un `ping -i 0.1
 l'état `mpls_cut_edge2` puis `mpls_normal`. L'évaluation coupe le tunnel MPLS de `edge2` {cut} s et
 compte les pings perdus (au plus {lost} sur {count}).
 """).format(cut=CUT_SECONDS, lost=FAILOVER_MAX_LOST, count=FAILOVER_COUNT)
+            + hint(tr("""
+**Indice 1.** La ligne à ajouter pour un voisin et la commande qui montre les sessions BFD sont dans la
+section @@ref:bfd@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- BFD s'ajoute aux deux voisins de la partie 2, sous `router bgp {as2}` :
+  `% Specify remote-as or peer-group commands first` veut dire que ce voisin n'existe pas encore.
+- `show bfd peers` doit afficher **deux** sessions avec `Status: up`, quelques secondes après.
+- Pendant `mpls_cut_edge2`, `show bfd peers brief` montre `down` pour {hub}, et `show bgp summary` le
+  passe à `Idle` aussitôt. Après `mpls_normal`, attendez que les deux soient revenus (une dizaine de
+  secondes) avant d'évaluer.
+""").format(hub=ip("hub_ov_mpls"), as2=d.edge2_as), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge2`, dans `vtysh`, après `configure terminal` :
+
+```
+{bfd}
+```
+
+puis `end` et `write`.
+""").format(bfd="\n".join(self.net_scheme.edge2_bfd())), level=3)
             + instructor(
                 tr("""
 **Solution** (dans `vtysh`, après `configure terminal`) :
@@ -2564,6 +2972,81 @@ Sections @@ref:overlay@@ and @@ref:wireguard@@. `edge1` has no tunnel yet.
 3. Route the traffic from the branch to the data centre ({dc_lan}) through the **MPLS** tunnel,
    and check from `pc1`: `curl http://dc/`.
 """,
+        """
+**Indice 1.** Un fichier complet et le rôle de chaque champ sont dans la section @@ref:wireguard@@ ; la
+clé publique et le point d'accès du hub, qui changent d'un tunnel à l'autre, dans le tableau des deux
+tunnels de la question « Organisation du TP ».
+""": """
+**Hint 1.** A complete file and the role of each field are in section @@ref:wireguard@@; the public
+key and the endpoint of the hub, which change from one tunnel to the other, are in the table of the two
+tunnels of *Organisation of the lab*.
+""",
+        """
+**Indice 2.**
+
+- `ping: sendmsg: Required key not available` : aucun pair n'accepte cette destination. Vers le hub,
+  c'est la `PublicKey` du pair qui est fausse (celle du **hub**, pas celle de `edge1` : `wg show`
+  n'affiche alors aucun pair). Vers le data centre seulement, c'est `AllowedIPs` qui est trop étroit :
+  ce tunnel transporte aussi des adresses qui ne sont pas dans l'overlay.
+- Pas de ligne `latest handshake` dans `wg show` : le hub n'a pas répondu. Relisez la clé, l'adresse et
+  le port de ce tunnel : aucun des trois n'est le même pour l'autre.
+- Après une correction du fichier, `wg-quick down wg-mpls` puis `wg-quick up wg-mpls` (sinon
+  ``wg-quick: `wg-mpls' already exists``).
+- Ajoutez la route du data centre en dernier, et de nouveau après chaque `wg-quick down` : elle
+  disparaît avec l'interface.
+""": """
+**Hint 2.**
+
+- `ping: sendmsg: Required key not available`: no peer accepts this destination. Towards the hub, the
+  `PublicKey` of the peer is wrong (the one of the **hub**, not the one of `edge1`: `wg show` then
+  displays no peer at all). Towards the data centre only, `AllowedIPs` is too narrow: this tunnel also
+  carries addresses that are not in the overlay.
+- No `latest handshake` line in `wg show`: the hub has not answered. Read again the key, the address and
+  the port of this tunnel: none of the three is the same for the other one.
+- After a correction of the file, `wg-quick down wg-mpls` then `wg-quick up wg-mpls` (otherwise
+  ``wg-quick: `wg-mpls' already exists``).
+- Add the route of the data centre last, and again after each `wg-quick down`: it disappears with the
+  interface.
+""",
+        """
+**Indice 3.** Sur `edge1`, dans `/etc/wireguard/wg-mpls.conf` :
+
+```
+{mpls}```
+
+dans `/etc/wireguard/wg-inet.conf` :
+
+```
+{inet}```
+
+puis :
+
+```
+chmod 600 /etc/wireguard/*.conf
+wg-quick up wg-mpls
+wg-quick up wg-inet
+ip route add {dc_lan} dev wg-mpls
+```
+""": """
+**Hint 3.** On `edge1`, in `/etc/wireguard/wg-mpls.conf`:
+
+```
+{mpls}```
+
+in `/etc/wireguard/wg-inet.conf`:
+
+```
+{inet}```
+
+then:
+
+```
+chmod 600 /etc/wireguard/*.conf
+wg-quick up wg-mpls
+wg-quick up wg-inet
+ip route add {dc_lan} dev wg-mpls
+```
+""",
         "le tunnel MPLS de edge1 est établi (vu du hub)": "the MPLS tunnel of edge1 is up (seen from the hub)",
         "le tunnel Internet de edge1 est établi, le hub y joint edge1": "the Internet tunnel of edge1 is up, the hub reaches edge1 through it",
         "pc1 joint le data centre, par le tunnel MPLS": "pc1 reaches the data centre, through the MPLS tunnel",
@@ -2580,6 +3063,71 @@ Sections @@ref:wireguard@@ and @@ref:mtu@@.
 - the number of bytes WireGuard adds to a packet carried over IPv4: @@{overhead:[0-9]+}@@
 - why a `PersistentKeepalive` on the `edge1` side? @@{keepalive:>to renew the keys more often>>>rekey|the hub only knows the address of edge1 after receiving a packet from it (and a NAT would forget the mapping): edge1 must speak first, regularly>>>first|WireGuard requires it to bring up an interface>>>required|to measure the latency of the tunnel>>>latency}@@
 - what the hub knows of `edge1` in its configuration: @@{known:>its private key>>>private|its public key and the addresses it may use in the tunnel (AllowedIPs)>>>public|a shared password>>>password|nothing: WireGuard accepts any peer>>>nothing}@@
+""",
+        """
+**Indice 1.** Le détail des octets ajoutés est au début de la section @@ref:mtu@@ ; le rôle de
+`PersistentKeepalive` et ce que contient un `[Peer]`, dans le tableau de la section @@ref:wireguard@@.
+Le point 1 de la question précédente dit aussi pourquoi il demande un `PersistentKeepalive`.
+""": """
+**Hint 1.** The detail of the bytes added is at the beginning of section @@ref:mtu@@; the role of
+`PersistentKeepalive` and what a `[Peer]` contains are in the table of section @@ref:wireguard@@. Item 1
+of the previous question also says why it asks for a `PersistentKeepalive`.
+""",
+        """
+**Indice 2.**
+
+- Comptez tout ce qui entoure le paquet intérieur : un en-tête IPv4, un en-tête UDP, et les deux parties
+  propres à WireGuard.
+- Le surcoût n'est pas la différence entre 1500 et la MTU de l'interface (`ip link show wg-mpls`) :
+  `wg-quick` garde une marge pour un transport IPv6.
+- Comparez les deux bouts du tunnel : votre fichier donne au pair un `Endpoint` ; d'après la question
+  précédente, le hub peut-il en écrire un pour `edge1` ? Que lui reste-t-il à mettre dans son `[Peer]` ?
+""": """
+**Hint 2.**
+
+- Count everything that surrounds the inner packet: an IPv4 header, a UDP header, and the two parts that
+  belong to WireGuard.
+- The overhead is not the difference between 1500 and the MTU of the interface (`ip link show wg-mpls`):
+  `wg-quick` keeps a margin for an IPv6 transport.
+- Compare the two ends of the tunnel: your file gives the peer an `Endpoint`; according to the previous
+  question, can the hub write one for `edge1`? What is left for it to put in its `[Peer]`?
+""",
+        """
+**Indice 3.** Le surcoût se mesure aussi, sur `edge3` par exemple, dont les tunnels sont montés. Dans
+deux terminaux, regardez le même ping dans le tunnel, puis sur l'interface MPLS :
+
+```
+tcpdump -n -v -i wg-mpls icmp
+tcpdump -n -v -i eth1 udp port {port}
+```
+
+et dans un troisième :
+
+```
+ping -c 3 -s 100 {hub}
+```
+
+Pour chaque ping, retranchez la `length` de la fin de la première ligne du paquet ICMP de celle du
+paquet UDP qui le transporte. Pour les deux autres réponses, relisez les lignes `PersistentKeepalive`,
+puis `PublicKey` et les suivantes, du tableau de la section @@ref:wireguard@@.
+""": """
+**Hint 3.** The overhead can also be measured, on `edge3` for example, whose tunnels are up. In two
+terminals, look at the same ping in the tunnel, then on the MPLS interface:
+
+```
+tcpdump -n -v -i wg-mpls icmp
+tcpdump -n -v -i eth1 udp port {port}
+```
+
+and in a third one:
+
+```
+ping -c 3 -s 100 {hub}
+```
+
+For each ping, subtract the `length` at the end of the first line of the ICMP packet from that of the
+UDP packet that carries it. For the two other answers, read again the lines `PersistentKeepalive`, then
+`PublicKey` and the next ones, of the table of section @@ref:wireguard@@.
 """,
         "le surcoût de WireGuard": "the overhead of WireGuard",
         "le rôle de PersistentKeepalive": "the role of PersistentKeepalive",
@@ -2613,6 +3161,76 @@ the data centre. FRR is running (`bgpd` and `bfdd`) without any configuration.
 4. Check: `show bgp summary`, `show bgp ipv4 unicast`, `ip route get {dc}`, `curl http://dc/`
    from `pc2`.
 """,
+        """
+**Indice 1.** Une configuration d'agence, avec ses `route-map`, est à la fin de la section @@ref:bgp@@ ;
+les deux réglages de préférence, un par sens, sont dans les deux points sous le tableau de la section
+@@ref:pref@@.
+""": """
+**Hint 1.** The configuration of a branch, with its route-maps, is at the end of section @@ref:bgp@@;
+the two settings of the preference, one per direction, are in the two items under the table of section
+@@ref:pref@@.
+""",
+        """
+**Indice 2.**
+
+- `show bgp summary` : `Idle` et `never` qui durent plus de dix secondes veulent dire que l'un des deux
+  numéros d'AS est faux ; `(Policy)` à la place d'un nombre de routes, qu'il manque une `route-map` à ce
+  voisin (`in` dans la première colonne, `out` dans la seconde).
+- Chaque voisin a besoin de ses deux `route-map` : quatre lignes en tout, sous
+  `address-family ipv4 unicast`.
+- Une préférence due au hasard ne compte pas. `show bgp ipv4 unicast {dc_lan}` donne la raison du choix
+  après `best` : `(Neighbor IP)`, `(Older Path)` ou `(Router ID)` veut dire que rien ne départage les
+  deux chemins, et que vous n'avez encore rien préféré.
+- Les deux sens se règlent séparément : l'aller dans une `route-map` d'entrée, le retour dans une
+  `route-map` de sortie. Donnez-leur des noms différents, une même `route-map` agirait sur les deux
+  tunnels.
+""": """
+**Hint 2.**
+
+- `show bgp summary`: `Idle` and `never` that last more than ten seconds mean that one of the two AS
+  numbers is wrong; `(Policy)` in place of a number of routes, that this neighbour lacks a route-map
+  (`in` in the first column, `out` in the second one).
+- Each neighbour needs its two route-maps: four lines in all, under `address-family ipv4 unicast`.
+- A preference due to chance does not count. `show bgp ipv4 unicast {dc_lan}` gives the reason of the
+  choice after `best`: `(Neighbor IP)`, `(Older Path)` or `(Router ID)` means that nothing separates the
+  two paths, and that you have not preferred anything yet.
+- The two directions are set separately: the way out in an inbound route-map, the way back in an
+  outbound route-map. Give them different names, one and the same route-map would act on both tunnels.
+""",
+        """
+**Indice 3.** Sur `edge2`, dans `vtysh`, après `configure terminal` :
+
+```
+{bgp}
+```
+
+`The route-map 'ALL' does not exist.` n'est qu'un avertissement : la suite les crée.
+
+Il manque à deux `route-map` leur ligne `set`, à prendre dans les deux points de la section
+@@ref:pref@@ :
+
+- dans `route-map MPLS-IN permit 10`, celle qui choisit **votre** chemin de sortie, telle quelle ;
+- dans `route-map INET-OUT permit 10`, la première des deux qui agissent sur le chemin du **voisin**,
+  avec votre AS {as2} (deux fois) à la place de 65001.
+
+Puis `end` et `write`. Une dizaine de secondes après, `ip route get {dc}` doit nommer `wg-mpls`.
+""": """
+**Hint 3.** On `edge2`, in `vtysh`, after `configure terminal`:
+
+```
+{bgp}
+```
+
+`The route-map 'ALL' does not exist.` is only a warning: the next lines create them.
+
+Two route-maps lack their `set` line, to be taken from the two items of section @@ref:pref@@:
+
+- in `route-map MPLS-IN permit 10`, the one that chooses **your own** exit path, as it is;
+- in `route-map INET-OUT permit 10`, the first of the two that act on the path of the **neighbour**,
+  with your AS {as2} (twice) in place of 65001.
+
+Then `end` and `write`. About ten seconds later, `ip route get {dc}` must name `wg-mpls`.
+""",
         "les deux sessions BGP de edge2 sont établies (vu du hub)": "both BGP sessions of edge2 are established (seen from the hub)",
         "le hub apprend le réseau de edge2 par les deux tunnels": "the hub learns the network of edge2 through both tunnels",
         "le hub revient vers edge2 par MPLS": "the hub comes back to edge2 over MPLS",
@@ -2631,6 +3249,76 @@ Section @@ref:pref@@.
 - an FRR eBGP session without an inbound or outbound policy: @@{rfc8212:>it accepts and announces every route>>>all|it comes up, but neither accepts nor announces any route (RFC 8212)>>>policy|it does not come up>>>down|it only announces the default route>>>default}@@
 - the attribute that makes `edge2` prefer the route of the data centre received over MPLS: @@{local:>the MED>>>med|the local-preference>>>locpref|the next hop>>>nexthop|the router-id of the hub>>>routerid}@@
 - what `edge2` can do so that the hub also comes back over MPLS: @@{remote:>increase the local-preference of its announcements>>>locpref|lengthen the AS path of its announcements over the Internet (prepend), or give them a higher MED>>>prepend|nothing: only the hub decides>>>nothing|lower the TTL of its announcements over the Internet>>>ttl}@@
+""",
+        """
+**Indice 1.** La première réponse est dans le paragraphe **RFC 8212** de la section @@ref:bgp@@ ; pour
+les deux autres, lisez la colonne *portée* du tableau de la section @@ref:pref@@ et les deux points qui
+le suivent.
+""": """
+**Hint 1.** The first answer is in the paragraph **RFC 8212** of section @@ref:bgp@@; for the two
+others, read the *scope* column of the table of section @@ref:pref@@ and the two items that follow it.
+""",
+        """
+**Indice 2.**
+
+- Session et routes sont deux choses : dans `show bgp summary`, la colonne `Up/Down` parle de la
+  session, les colonnes `State/PfxRcd` et `PfxSnt` des routes reçues et envoyées.
+- Pour chaque sens, demandez-vous d'abord **quel routeur choisit**. `edge2` agit chez lui comme il
+  veut ; chez le hub, seul ce qui est transmis avec une annonce peut compter.
+- Pour la dernière, écartez les réponses qui citent un attribut dont la colonne *portée* dit qu'il ne
+  sort pas du routeur ou de l'AS.
+""": """
+**Hint 2.**
+
+- Session and routes are two different things: in `show bgp summary`, the `Up/Down` column is about the
+  session, the columns `State/PfxRcd` and `PfxSnt` about the routes received and sent.
+- For each direction, first ask yourself **which router chooses**. `edge2` acts as it likes on itself;
+  on the hub, only what is sent along with an announcement can count.
+- For the last one, discard the answers that name an attribute whose *scope* says that it does not leave
+  the router or the AS.
+""",
+        """
+**Indice 3.** Une fois la question précédente faite, sur `edge2`, dans `vtysh` :
+
+```
+show bgp ipv4 unicast {dc_lan}
+```
+
+Le mot entre parenthèses après `best` nomme l'attribut qui a décidé. Pour voir une session sans
+politique, retirez un moment une `route-map` du tunnel Internet, puis remettez-la :
+
+```
+configure terminal
+router bgp {as2}
+address-family ipv4 unicast
+no neighbor {inet} route-map ALL in
+do show bgp summary
+neighbor {inet} route-map ALL in
+end
+```
+
+La troisième réponse est l'effet de la ligne `set` de la `route-map` de sortie.
+""": """
+**Hint 3.** Once the previous question is done, on `edge2`, in `vtysh`:
+
+```
+show bgp ipv4 unicast {dc_lan}
+```
+
+The word in parentheses after `best` names the attribute that decided. To see a session without a
+policy, remove a route-map of the Internet tunnel for a moment, then put it back:
+
+```
+configure terminal
+router bgp {as2}
+address-family ipv4 unicast
+no neighbor {inet} route-map ALL in
+do show bgp summary
+neighbor {inet} route-map ALL in
+end
+```
+
+The third answer is the effect of the `set` line of the outbound route-map.
 """,
         "RFC 8212": "RFC 8212",
         "local-preference": "local-preference",
@@ -2660,6 +3348,67 @@ the **MPLS** tunnel:
 Everything else (the web, rsync, unmarked UDP...) stays on the Internet tunnel. Test from `pc3`
 with `hping3` (section @@ref:lab@@) and `tcpdump -n -i wg-mpls` / `-i wg-inet` on `edge3`.
 """,
+        """
+**Indice 1.** Les trois temps (marque, règle, table), avec un exemple de chacun, sont dans la section
+@@ref:steer@@ ; les critères possibles pour reconnaître une application, dans le premier tableau de la
+section @@ref:classify@@.
+""": """
+**Hint 1.** The three steps (mark, rule, table), with an example of each, are in section
+@@ref:steer@@; the possible criteria to recognise an application are in the first table of section
+@@ref:classify@@.
+""",
+        """
+**Indice 2.**
+
+- Vérifiez les temps 2 et 3 sans envoyer un paquet : `ip route get {dc} mark 0x10` doit nommer
+  `wg-mpls`, et la même commande sans `mark` toujours `wg-inet`. S'il reste `wg-inet` avec la marque, la
+  règle manque, ou la table 110 est vide : le noyau continue alors avec la table principale, sans rien
+  dire.
+- Le port du média varie : ne le filtrez pas sur un port. Testez-le avec un port quelconque, une fois
+  avec l'option de marquage de `hping3`, une fois sans : seul le premier essai doit passer par
+  `wg-mpls`.
+- Testez depuis `pc3` : un paquet créé par `edge3` lui-même ne passe pas par le crochet `prerouting`.
+- `nft -f` ajoute les règles à celles déjà chargées. Commencez le fichier par `table inet sdwan` puis
+  `delete table inet sdwan` pour pouvoir le recharger après chaque correction.
+""": """
+**Hint 2.**
+
+- Check steps 2 and 3 without sending a packet: `ip route get {dc} mark 0x10` must name `wg-mpls`, and
+  the same command without `mark` still `wg-inet`. If it stays `wg-inet` with the mark, the rule is
+  missing, or table 110 is empty: the kernel then goes on with the main table, without a word.
+- The port of the media varies: do not filter it on a port. Test it with any port, once with the marking
+  option of `hping3`, once without: only the first try must go through `wg-mpls`.
+- Test from `pc3`: a packet created by `edge3` itself does not go through the `prerouting` hook.
+- `nft -f` adds the rules to those already loaded. Start the file with `table inet sdwan` then
+  `delete table inet sdwan`, so that you can load it again after each correction.
+""",
+        """
+**Indice 3.** Sur `edge3`, dans `/etc/nftables-sdwan.nft` :
+
+```
+{nft}```
+
+puis :
+
+```
+nft -f /etc/nftables-sdwan.nft
+ip rule add fwmark 0x10 lookup 110
+ip route add {dc_lan} dev wg-mpls table 110
+```
+""": """
+**Hint 3.** On `edge3`, in `/etc/nftables-sdwan.nft`:
+
+```
+{nft}```
+
+then:
+
+```
+nft -f /etc/nftables-sdwan.nft
+ip rule add fwmark 0x10 lookup 110
+ip route add {dc_lan} dev wg-mpls table 110
+```
+""",
         "la signalisation SIP passe par MPLS": "SIP signalling goes over MPLS",
         "le média marqué EF passe par MPLS": "the media marked EF goes over MPLS",
         "l'ERP passe par MPLS": "the ERP goes over MPLS",
@@ -2675,6 +3424,53 @@ Section @@ref:classify@@.
 
 - the DSCP value of the EF class, in decimal: @@{dscp:[0-9]+}@@
 - the ToS byte of a packet marked EF (without ECN), in hexadecimal: @@{tos:[0-9a-fA-Fx]+}@@
+""",
+        """
+**Indice 1.** Le DSCP et l'octet ToS de chaque classe sont dans le second tableau de la section
+@@ref:classify@@ ; la phrase qui le précède donne la relation entre les deux.
+""": """
+**Hint 1.** The DSCP and the ToS byte of each class are in the second table of section
+@@ref:classify@@; the sentence before it gives the relation between the two.
+""",
+        """
+**Indice 2.**
+
+- Ne confondez pas les deux nombres : nftables parle du DSCP (6 bits), `tcpdump -v` et l'option `-o` de
+  `hping3` de l'octet ToS entier.
+- `nft describe ip dscp` liste toutes les classes, mais en hexadécimal : convertissez-les pour la
+  première réponse.
+- Vérifiez un calcul avec le shell : `printf '0x%x\\n' $((34 * 4))` donne l'octet ToS de AF41.
+""": """
+**Hint 2.**
+
+- Do not mix up the two numbers: nftables speaks of the DSCP (6 bits), `tcpdump -v` and the `-o` option
+  of `hping3` of the whole ToS byte.
+- `nft describe ip dscp` lists all the classes, but in hexadecimal: convert them for the first answer.
+- Check a computation with the shell: `printf '0x%x\\n' $((34 * 4))` gives the ToS byte of AF41.
+""",
+        """
+**Indice 3.** Sur `edge3` :
+
+```
+nft describe ip dscp
+tcpdump -n -v -i eth0 udp port 20000
+```
+
+et pendant ce temps, sur `pc3`, une rafale `hping3 --udp -p 20000 -c 5 dc` avec l'option de marquage EF
+donnée dans la section @@ref:lab@@. L'octet ToS suit le mot `tos` de chaque paquet. Pour le DSCP, lisez
+la ligne `ef` de la première commande et convertissez-la avec `echo $((0x…))`, ou divisez l'octet ToS
+par 4.
+""": """
+**Hint 3.** On `edge3`:
+
+```
+nft describe ip dscp
+tcpdump -n -v -i eth0 udp port 20000
+```
+
+and meanwhile, on `pc3`, a burst `hping3 --udp -p 20000 -c 5 dc` with the EF marking option given in
+section @@ref:lab@@. The ToS byte follows the word `tos` of each packet. For the DSCP, read the line
+`ef` of the first command and convert it with `echo $((0x…))`, or divide the ToS byte by 4.
 """,
         "la valeur DSCP de EF": "the DSCP value of EF",
         "l'octet ToS de EF": "the ToS byte of EF",
@@ -2700,6 +3496,59 @@ the hub.
    `edge4` ({edge4}).
 2. The rest of the Internet traffic (`www`) and the data centre stay on the MPLS tunnel.
 """,
+        """
+**Indice 1.** La table nftables qui traduit les adresses est donnée en entier dans la section
+@@ref:dia@@ ; la route vers un seul réseau s'ajoute avec `ip route add <réseau> via <passerelle>`.
+""": """
+**Hint 1.** The nftables table that translates the addresses is given in full in section @@ref:dia@@;
+the route towards a single network is added with `ip route add <network> via <gateway>`.
+""",
+        """
+**Indice 2.**
+
+- La route seule ne suffit pas : `curl http://saas/` s'arrête sur `Connection timed out`. Regardez avec
+  `tcpdump -n -i eth2 tcp port 80` sur `edge4` quelle adresse source portent les paquets qui sortent.
+- Gardez le filtre `oifname "eth2"` : sans lui, ce qui part dans les tunnels est traduit aussi. `dc`
+  voit alors `edge4` à la place de `pc4`, et `curl http://www/` ne répond plus.
+- Ne touchez ni à la route par défaut, ni à la route vers le data centre. À la fin, depuis `pc4`,
+  `CLIENT_IP` doit être l'adresse Internet de `edge4` pour `http://saas/`, et toujours celle du hub pour
+  `http://www/`.
+""": """
+**Hint 2.**
+
+- The route alone is not enough: `curl http://saas/` ends with `Connection timed out`. Look with
+  `tcpdump -n -i eth2 tcp port 80` on `edge4` at the source address of the packets that leave.
+- Keep the filter `oifname "eth2"`: without it, what leaves through the tunnels is translated too. `dc`
+  then sees `edge4` in place of `pc4`, and `curl http://www/` gets no answer any more.
+- Touch neither the default route nor the route to the data centre. In the end, from `pc4`, `CLIENT_IP`
+  must be the Internet address of `edge4` for `http://saas/`, and still that of the hub for
+  `http://www/`.
+""",
+        """
+**Indice 3.** Sur `edge4`, dans `/etc/nftables-nat.nft` :
+
+```
+{nft}```
+
+puis :
+
+```
+nft -f /etc/nftables-nat.nft
+ip route add {saas_net} via {gw}
+```
+""": """
+**Hint 3.** On `edge4`, in `/etc/nftables-nat.nft`:
+
+```
+{nft}```
+
+then:
+
+```
+nft -f /etc/nftables-nat.nft
+ip route add {saas_net} via {gw}
+```
+""",
         "le SaaS sort directement de l'agence, traduit": "the SaaS traffic leaves directly from the branch, translated",
         "le reste d'Internet et le data centre passent toujours par le hub": "the rest of the Internet and the data centre still go through the hub",
         "Backhaul et NAT": "Backhaul and NAT",
@@ -2713,6 +3562,60 @@ Section @@ref:dia@@.
 
 - why send the Internet traffic of the branches back to the head office? @@{why:>to reduce the latency to the cloud>>>latency|to inspect it with the security devices of the head office and leave through a single known address>>>inspect|because WireGuard requires it>>>wireguard|to save the Internet access of the head office>>>save}@@
 - why address translation on `eth2` of `edge4`? @@{nat:>to encrypt the traffic>>>encrypt|because the network of the branch is private: the Internet would not know how to send the replies back to it>>>private|so that the hub counts the packets>>>count|because the SaaS rejects public addresses>>>refuse}@@
+""",
+        """
+**Indice 1.** Le tableau de la section @@ref:dia@@ compare les deux chemins ligne par ligne ; le
+paragraphe qui le suit explique la traduction d'adresses.
+""": """
+**Hint 1.** The table of section @@ref:dia@@ compares the two paths line by line; the paragraph that
+follows it explains the address translation.
+""",
+        """
+**Indice 2.**
+
+- Pour la première réponse, lisez la colonne *backhaul* du haut en bas, et écartez les réponses que le
+  tableau contredit : l'une des lignes est un inconvénient du *backhaul*, pas sa raison d'être.
+- Pour la seconde, suivez la réponse de `saas` : à quelle adresse l'envoie-t-il, et le routeur `inet`
+  connaît-il cette adresse ? Le plan d'adressage de la question « Organisation du TP » donne celle de
+  `pc4`.
+""": """
+**Hint 2.**
+
+- For the first answer, read the *backhaul* column from top to bottom, and discard the answers that the
+  table contradicts: one of the lines is a drawback of the backhaul, not its reason.
+- For the second one, follow the reply of `saas`: to which address does it send it, and does the router
+  `inet` know this address? The addressing plan of *Organisation of the lab* gives that of `pc4`.
+""",
+        """
+**Indice 3.** Sur `pc4`, comparez la ligne `CLIENT_IP` et la ligne `TTL` des deux serveurs :
+
+```
+curl -s http://www/
+curl -s http://saas/
+```
+
+Pour la traduction, lancez `curl http://saas/` une fois avec la table nftables, une fois sans elle
+(`nft delete table ip dia`, puis `nft -f` pour la remettre), en regardant sur `edge4` ce qui part et ce
+qui revient :
+
+```
+tcpdump -n -i eth2 host {saas}
+```
+""": """
+**Hint 3.** On `pc4`, compare the `CLIENT_IP` line and the `TTL` line of the two servers:
+
+```
+curl -s http://www/
+curl -s http://saas/
+```
+
+For the translation, run `curl http://saas/` once with the nftables table, once without it
+(`nft delete table ip dia`, then `nft -f` to put it back), while you look on `edge4` at what leaves and
+what comes back:
+
+```
+tcpdump -n -i eth2 host {saas}
+```
 """,
         "le rôle du backhaul": "the role of the backhaul",
         "le NAT": "the NAT",
@@ -2769,6 +3672,49 @@ Section @@ref:sla@@.
 - a degradation (*brownout*) is: @@{brownout:>a hard failure: nothing gets through any more>>>blackout|a link that still works, but out of the thresholds (latency, loss, jitter): neither BGP nor BFD sees it>>>degraded|a power cut at the carrier>>>power|a tunnel whose key has expired>>>key}@@
 - waiting for several good measurements before coming back to MPLS is meant to: @@{hysteresis:>come back faster>>>fast|prevent the traffic from oscillating from one path to the other when the link is borderline>>>flap|save probes>>>probes|measure the jitter>>>jitter}@@
 """,
+        """
+**Indice 1.** Les deux mots anglais *blackout* et *brownout* sont définis sous le tableau de la section
+@@ref:sla@@ ; l'attente avant le retour, dans le paragraphe sur la **fenêtre** de mesures.
+""": """
+**Hint 1.** The two words *blackout* and *brownout* are defined under the table of section
+@@ref:sla@@; the wait before coming back, in the paragraph on the **window** of measurements.
+""",
+        """
+**Indice 2.**
+
+- Regardez ce que devient un `ping` à travers `wg-mpls` pendant l'état `mpls_degraded` : des paquets
+  perdus, ou autre chose ?
+- Pour la seconde réponse, prenez un lien dont la latence passe de 140 à 160 ms toutes les quelques
+  secondes, et suivez à la main ce que ferait votre script avec l'attente, puis sans elle.
+""": """
+**Hint 2.**
+
+- Look at what becomes of a `ping` through `wg-mpls` during the state `mpls_degraded`: lost packets, or
+  something else?
+- For the second answer, take a link whose latency goes from 140 to 160 ms every few seconds, and follow
+  by hand what your script would do with the wait, then without it.
+""",
+        """
+**Indice 3.** Sur `edge5`, avant puis après avoir appliqué l'état `mpls_degraded` (remettez ensuite
+`mpls_normal`) :
+
+```
+ping -n -c 5 -I wg-mpls {hub}
+```
+
+Comparez la part de paquets perdus et la ligne `rtt` des deux essais avec les seuils de la section
+@@ref:sla@@. Le rôle de l'attente est dans la dernière phrase du paragraphe sur la fenêtre.
+""": """
+**Hint 3.** On `edge5`, before then after applying the state `mpls_degraded` (then put `mpls_normal`
+back):
+
+```
+ping -n -c 5 -I wg-mpls {hub}
+```
+
+Compare the share of lost packets and the `rtt` line of the two tries with the thresholds of section
+@@ref:sla@@. The role of the wait is in the last sentence of the paragraph on the window.
+""",
         "la dégradation": "the degradation",
         "l'hystérésis": "the hysteresis",
         "Partie 6 — Suivre le SLA de la voix : une politique centrale": "Part 6 — Tracking the voice SLA: a central policy",
@@ -2804,6 +3750,54 @@ the two paths):
 Check on `edge6` (`sdwan-agent status`, `nft list table inet sdwan`, `ip rule show`), then test
 with the states `mpls_degraded` / `mpls_normal` and bursts from `pc6`.
 """,
+        """
+**Indice 1.** Une politique complète et le rôle de chaque clé sont dans la section @@ref:agent@@ ; les
+deux chemins de `{dir}/edge6.json.example` se reprennent tels quels.
+""": """
+**Hint 1.** A complete policy and the role of each key are in section @@ref:agent@@; the two paths of
+`{dir}/edge6.json.example` are taken as they are.
+""",
+        """
+**Indice 2.**
+
+- `sdwan-agent status` sur `edge6` dit ce qui ne va pas : `last fetch: not found HTTP 404` (pas de
+  fichier à ce nom), ou `last document REFUSED:` suivi des erreurs. `not JSON: Illegal trailing comma` :
+  une virgule de trop après le dernier élément.
+- Dans `paths` d'une application, écrivez le nom des chemins (`mpls`, `inet`), pas celui des
+  interfaces ; dans `sla_class`, un nom que vous avez défini dans `sla_classes`.
+- Une application sans `sla_class` reste sur son premier chemin tant qu'il répond, même à 250 ms.
+- L'agent n'emploie que les chemins de la liste : ne mettez pas celui qu'une application ne doit
+  **jamais** prendre.
+- Si vous ajoutez un seuil de perte, une seule sonde perdue sur les 5 de la fenêtre fait déjà 20 %.
+""": """
+**Hint 2.**
+
+- `sdwan-agent status` on `edge6` says what is wrong: `last fetch: not found HTTP 404` (no file of that
+  name), or `last document REFUSED:` followed by the errors. `not JSON: Illegal trailing comma`: one
+  comma too many after the last element.
+- In the `paths` of an application, write the name of the paths (`mpls`, `inet`), not that of the
+  interfaces; in `sla_class`, a name that you have defined in `sla_classes`.
+- An application without `sla_class` stays on its first path as long as it answers, even at 250 ms.
+- The agent uses only the paths of the list: leave out the one that an application must **never** take.
+- If you add a loss threshold, a single probe lost among the 5 of the window already makes 20 %.
+""",
+        """
+**Indice 3.** Sur `orch`, dans `{dir}/edge6.json` :
+
+```
+{policy}```
+
+Une dizaine de secondes plus tard, `sdwan-agent status` sur `edge6` doit afficher cette version, et le
+chemin de chaque application.
+""": """
+**Hint 3.** On `orch`, in `{dir}/edge6.json`:
+
+```
+{policy}```
+
+About ten seconds later, `sdwan-agent status` on `edge6` must display this version, and the path of each
+application.
+""",
         "l'agent de edge6 applique une politique de l'orchestrateur": "the agent of edge6 applies a policy from the orchestrator",
         "rsync reste sur Internet, MPLS dégradé ou non": "rsync stays on the Internet, MPLS degraded or not",
         "Orchestrateur, edges et métriques": "Orchestrator, edges and metrics",
@@ -2817,6 +3811,58 @@ Sections @@ref:principles@@ and @@ref:sla@@.
 
 - who does what? @@{roles:>the edge writes the policy, the orchestrator applies it>>>reverse|the orchestrator keeps and distributes the policy; each edge fetches it, measures its paths and programs its own kernel>>>distribute|the hub decides for every branch, packet by packet>>>hub|each edge makes up its own policy>>>alone}@@
 - jitter is: @@{jitter:>the mean round-trip time>>>rtt|the variation of the delay from one packet to the next>>>variation|the share of lost packets>>>loss|the available bandwidth>>>bandwidth}@@
+""",
+        """
+**Indice 1.** Les composants et leur rôle sont dans le tableau des trois plans de la section
+@@ref:principles@@ ; la définition de chaque métrique, dans le tableau de la section @@ref:sla@@.
+""": """
+**Hint 1.** The components and their role are in the table of the three planes of section
+@@ref:principles@@; the definition of each metric is in the table of section @@ref:sla@@.
+""",
+        """
+**Indice 2.**
+
+- Cherchez où se trouve chaque chose dans la partie 6 : le fichier de `{dir}`, les mesures, la table
+  nftables et les règles `ip rule`. Sur quelle machine l'avez-vous écrit, sur quelle machine les
+  lisez-vous ?
+- Pour la gigue, écartez d'abord les réponses qui définissent une autre métrique du tableau.
+""": """
+**Hint 2.**
+
+- Look for the place of each thing in part 6: the file of `{dir}`, the measurements, the nftables table
+  and the `ip rule` rules. On which machine did you write it, on which machine do you read them?
+- For the jitter, first discard the answers that define another metric of the table.
+""",
+        """
+**Indice 3.** Sur `orch`, puis sur `edge6` :
+
+```
+ls {dir}
+```
+
+```
+sdwan-agent status
+nft list table inet sdwan
+ip rule show
+```
+
+`sdwan-agent status` donne les trois métriques de chaque chemin (`latency`, `loss`, `jitter`) ; la
+réponse sur la gigue est la colonne *définition* de sa ligne, section @@ref:sla@@.
+""": """
+**Hint 3.** On `orch`, then on `edge6`:
+
+```
+ls {dir}
+```
+
+```
+sdwan-agent status
+nft list table inet sdwan
+ip rule show
+```
+
+`sdwan-agent status` gives the three metrics of each path (`latency`, `loss`, `jitter`); the answer
+about the jitter is in the *definition* column of its line, section @@ref:sla@@.
 """,
         "les rôles": "the roles",
         "la gigue": "the jitter",
@@ -2835,7 +3881,131 @@ on its side) and check with `show bfd peers`. Test: during a `ping -i 0.1 dc` fr
 state `mpls_cut_edge2` then `mpls_normal`. The evaluation cuts the MPLS tunnel of `edge2` for {cut} s
 and counts the lost pings (at most {lost} out of {count}).
 """,
+        """
+**Indice 1.** La ligne à ajouter pour un voisin et la commande qui montre les sessions BFD sont dans la
+section @@ref:bfd@@.
+""": """
+**Hint 1.** The line to add for a neighbour and the command that shows the BFD sessions are in section
+@@ref:bfd@@.
+""",
+        """
+**Indice 2.**
+
+- BFD s'ajoute aux deux voisins de la partie 2, sous `router bgp {as2}` :
+  `% Specify remote-as or peer-group commands first` veut dire que ce voisin n'existe pas encore.
+- `show bfd peers` doit afficher **deux** sessions avec `Status: up`, quelques secondes après.
+- Pendant `mpls_cut_edge2`, `show bfd peers brief` montre `down` pour {hub}, et `show bgp summary` le
+  passe à `Idle` aussitôt. Après `mpls_normal`, attendez que les deux soient revenus (une dizaine de
+  secondes) avant d'évaluer.
+""": """
+**Hint 2.**
+
+- BFD is added to the two neighbours of part 2, under `router bgp {as2}`:
+  `% Specify remote-as or peer-group commands first` means that this neighbour does not exist yet.
+- `show bfd peers` must display **two** sessions with `Status: up`, a few seconds later.
+- During `mpls_cut_edge2`, `show bfd peers brief` shows `down` for {hub}, and `show bgp summary` turns
+  it to `Idle` at once. After `mpls_normal`, wait until both are back (about ten seconds) before you
+  evaluate.
+""",
+        """
+**Indice 3.** Sur `edge2`, dans `vtysh`, après `configure terminal` :
+
+```
+{bfd}
+```
+
+puis `end` et `write`.
+""": """
+**Hint 3.** On `edge2`, in `vtysh`, after `configure terminal`:
+
+```
+{bfd}
+```
+
+then `end` and `write`.
+""",
         "BFD est actif sur les deux sessions de edge2": "BFD is active on both sessions of edge2",
         "la coupure du tunnel MPLS fait perdre moins de deux secondes": "the cut of the MPLS tunnel loses less than two seconds",
+        """
+**Indice 1.** Les métriques, la fenêtre de mesures et l'attente avant le retour sont expliquées dans la
+section @@ref:sla@@. Le point de départ fait déjà la sonde : `$rtt` contient le RTT en ms, ou rien si le
+paquet est perdu. Il reste à garder les mesures, à décider, et à changer la route.
+""": """
+**Hint 1.** The metrics, the window of measurements and the wait before coming back are explained in
+section @@ref:sla@@. The starting point already does the probe: `$rtt` holds the RTT in ms, or nothing
+if the packet is lost. What is left is to keep the measurements, to decide, and to change the route.
+""",
+        """
+**Indice 2.**
+
+- Gardez les mesures dans une variable, un mot pour chacune, et coupez-la aux 5 dernières. Notez une
+  sonde perdue par un mot (`lost`) : une valeur vide disparaîtrait de la liste.
+- Le shell ne compare pas les nombres à virgule : `[ 252.4 -gt 150 ]` donne `Illegal number: 252.4`.
+  Faites la moyenne avec `awk`, et arrondissez-la.
+- Remettez le compteur de bonnes mesures à 0 à chaque mauvaise, et ne changez la route que si `$current`
+  n'est pas déjà le bon chemin.
+- `setsid: failed to execute {script}: Permission denied` : rendez le script exécutable. Avant de le
+  relancer, arrêtez l'ancien : `kill $(cat {pid})`.
+- Avec `mpls_degraded`, la route doit changer en 3 à 5 secondes ; après `mpls_normal`, elle revient en
+  une dizaine de secondes.
+""": """
+**Hint 2.**
+
+- Keep the measurements in a variable, one word for each, and cut it to the last 5. Write a lost probe
+  as a word (`lost`): an empty value would disappear from the list.
+- The shell does not compare decimal numbers: `[ 252.4 -gt 150 ]` gives `Illegal number: 252.4`. Compute
+  the mean with `awk`, and round it.
+- Set the counter of good measurements back to 0 at each bad one, and change the route only if
+  `$current` is not the right path already.
+- `setsid: failed to execute {script}: Permission denied`: make the script executable. Before you start
+  it again, stop the old one: `kill $(cat {pid})`.
+- With `mpls_degraded`, the route must change within 3 to 5 seconds; after `mpls_normal`, it comes back
+  in about ten seconds.
+""",
+        """
+**Indice 3.** Dans `{script}`, à la place des lignes `À FAIRE` du point de départ :
+
+```
+    samples=$(echo $samples ${{rtt:-lost}} | tr ' ' '\\n' | tail -n 5)
+    lost=$(echo "$samples" | grep -c lost)
+    mean=$(echo "$samples" | awk '$1 != "lost" {{ s += $1; n++ }} END {{ print n ? int(s / n) : 9999 }}')
+    if [ $lost -gt 2 ] || [ $mean -gt $MAX_RTT ]; then
+        good=0
+        [ $current = mpls ] && ip route replace default dev wg-inet table $TABLE && current=inet
+    else
+        good=$((good + 1))
+        [ $current = inet ] && [ $good -ge 5 ] && ip route replace default dev wg-mpls table $TABLE && current=mpls
+    fi
+```
+
+puis, sur `edge5` :
+
+```
+chmod +x {script}
+setsid -f {script}
+```
+""": """
+**Hint 3.** In `{script}`, in place of the `TO DO` lines of the starting point:
+
+```
+    samples=$(echo $samples ${{rtt:-lost}} | tr ' ' '\\n' | tail -n 5)
+    lost=$(echo "$samples" | grep -c lost)
+    mean=$(echo "$samples" | awk '$1 != "lost" {{ s += $1; n++ }} END {{ print n ? int(s / n) : 9999 }}')
+    if [ $lost -gt 2 ] || [ $mean -gt $MAX_RTT ]; then
+        good=0
+        [ $current = mpls ] && ip route replace default dev wg-inet table $TABLE && current=inet
+    else
+        good=$((good + 1))
+        [ $current = inet ] && [ $good -ge 5 ] && ip route replace default dev wg-mpls table $TABLE && current=mpls
+    fi
+```
+
+then, on `edge5`:
+
+```
+chmod +x {script}
+setsid -f {script}
+```
+""",
     },
 }

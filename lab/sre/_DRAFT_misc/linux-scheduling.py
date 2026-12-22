@@ -29,7 +29,7 @@ from datetime import datetime, timedelta
 from ipaddress import IPv4Network
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry
@@ -779,6 +779,50 @@ Sections @@ref:scheduling@@ and @@ref:cron@@. On `cron`:
    minute**.
 """).format(dbadmin=DBADMIN, dump=DB_DUMP, hour=d.dump_hour, minute=d.dump_minute, crond=CRON_D, cleanup=CLEANUP_TMP,
             every=d.cleanup_every, weekly=WEEKLY_SCRIPT, monitor=MONITOR, heartbeat=HEARTBEAT)
+            + hint(tr("""
+**Hint 1.** Section @@ref:cron@@: the five time fields with their examples, then the table that tells
+what changes between a user's crontab and a file of `/etc/cron.d/`. The paragraph under that table says
+which files `run-parts` skips. The fields are also described in `man 5 crontab`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The **minute** comes first, then the hour. `crontab -l -u USER` shows the table that cron has kept.
+- In `/etc/cron.d/`, cron refuses the whole file when a line has no user before the command:
+  `this crontab file will be ignored` in `journalctl -u cron`.
+- `run-parts --test /etc/cron.weekly` must name your script: if it does not, look at the name you gave
+  it in that directory.
+- The job of every minute is seen after a minute, in `journalctl -u cron` and by `ls -l {heartbeat}`:
+  the file must belong to `{monitor}`, not to root.
+""").format(heartbeat=HEARTBEAT, monitor=MONITOR), level=2)
+            + hint(tr("""
+**Hint 3.** On `cron`, the line to add with `crontab -e -u {dbadmin}`:
+
+```
+{minute} {hour} * * * {dump}
+```
+
+the file `{crond}`:
+
+```
+*/{every} * * * * root {cleanup}
+```
+
+the line to add with `crontab -e -u {monitor}`:
+
+```
+* * * * * date >> {heartbeat}
+```
+
+then:
+
+```
+ln -s {weekly} /etc/cron.weekly/rotate-reports
+systemctl enable --now cron
+```
+""").format(dbadmin=DBADMIN, minute=d.dump_minute, hour=d.dump_hour, dump=DB_DUMP,
+                  every=d.cleanup_every, cleanup=CLEANUP_TMP, crond=CRON_D, weekly=WEEKLY_SCRIPT,
+                  monitor=MONITOR, heartbeat=HEARTBEAT), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -834,6 +878,31 @@ Section @@ref:at@@. On `cron`:
 2. plan **one** run of `{notify}` on **{when}** (as root);
 3. somebody queued a job that would destroy a cache directory: find it and remove it from the queue.
 """).format(notify=NOTIFY, when=d.at_text())
+            + hint(tr("""
+**Hint 1.** The example of section @@ref:at@@ holds the commands you need: plan a job, list the queue,
+read a job, remove it. `man at` describes the ways to write a time and a date.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `at` accepts a job even when `atd` is stopped, with only a warning (`No atd running?`): the job would
+  never run.
+- `atq` shows the number, the date and the user of each job, not what it does: `at -c N` prints its
+  whole script, the environment first and the commands on the last lines.
+- A job is not modified: planned at the wrong time, remove it and plan it again. At the end, `atq` must
+  show one job only, yours.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `cron`, `systemctl enable --now atd`, then:
+
+```
+echo '{notify}' | at {when}
+atq
+```
+
+For each number N of the first column of `atq`, `at -c N | tail -n 3` shows the command: remove with
+`atrm N` the job that runs `{unwanted}`.
+""").format(notify=NOTIFY, when=d.at_text(), unwanted=UNWANTED), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -878,6 +947,48 @@ Section @@ref:timers@@. On `timers`:
 Check with `systemctl list-timers` and `journalctl -u cleanup.service`. systemd may start a timer up to
 a minute after its time (`AccuracySec=`, 1 minute by default): do not expect the runs to the second.
 """).format(make_report=MAKE_REPORT, time=d.report_time, minutes=d.cleanup_minutes)
+            + hint(tr("""
+**Hint 1.** Section @@ref:timers@@: `backup.service` and `backup.timer` are the model of the first pair,
+and the paragraph on the monotonic timers gives the directives of `cleanup.timer`. The files go into
+`/etc/systemd/system/`; `man systemd.timer` describes every directive.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Try the service before its timer: `systemctl start report.service`, then `cat {out}` must show the
+  time of now.
+- `systemctl list-timers` must give a date in the `NEXT` column for both timers. `OnUnitActiveSec=`
+  alone counts from a run that never took place: `cleanup.timer` also needs a directive for its first
+  run.
+- Enable the **timers**: neither service has an `[Install]` section, and `systemctl enable` on them only
+  answers that they have `no installation config`.
+- After each change of a file: `systemctl daemon-reload`, then `systemctl restart` of the timer.
+""").format(out=REPORT_OUT), level=2)
+            + hint(tr("""
+**Hint 3.** On `timers`, `/etc/systemd/system/report.service`:
+
+```
+{service}```
+
+`/etc/systemd/system/report.timer`:
+
+```
+{timer}```
+
+`/etc/systemd/system/cleanup.timer`:
+
+```
+{cleanup}```
+
+then:
+
+```
+systemctl daemon-reload
+systemctl enable --now report.timer cleanup.timer
+```
+
+The first cleaning comes within about a minute: wait for it before you evaluate.
+""").format(service=report_service(), timer=report_timer(d), cleanup=cleanup_timer(d)), level=3)
             + instructor(tr("""
 **Solution.** `/etc/systemd/system/report.service`:
 
@@ -943,6 +1054,41 @@ Section @@ref:journal@@. On `logs`, answer with `journalctl`:
 Then limit the journal of `logs` to **{max_use}** on the disk and to messages of at most
 **{retention}**, in a drop-in of `/etc/systemd/journald.conf.d/`, and make journald use these limits.
 """).format(max_use=d.max_use, retention=d.retention)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:journal@@ has one line per filter: by unit, by priority, by
+pattern. The two limits and the drop-in are in the example that follows it; `man journald.conf`
+describes them.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The filters add up: a unit **and** a priority on the same command leave only the lines that satisfy
+  both.
+- Two programs write about an almost full disk, but only one of them **warns**: filter by priority too.
+- One run of `sync-job.service` logs several lines (the start, the message of the program, the end):
+  count only one line per run.
+- The drop-in needs its `[Journal]` line and a name ending with `.conf`. After the restart, the last
+  `System Journal` line of journald gives the limit in use after `max`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `logs`, the messages to read:
+
+```
+journalctl -u payment -p err
+journalctl -p warning -g 'disk almost full'
+journalctl -u sync-job -o cat | grep 'sync done'
+```
+
+For the limits, `mkdir -p /etc/systemd/journald.conf.d`, then the file `{dropin}`:
+
+```
+[Journal]
+SystemMaxUse={max_use}
+MaxRetentionSec={retention}
+```
+
+and `systemctl restart systemd-journald`.
+""").format(max_use=d.max_use, retention=d.retention, dropin=JOURNALD_DROPIN), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -961,6 +1107,12 @@ journalctl -t systemd-journald -b | grep 'System Journal'
 - the identifier of the program that warned about the disk: @@{tag:.+}@@
 - the number of runs of `sync-job.service`: @@{runs:[0-9]+}@@
 """)
+            + hint(tr("""
+**Hint 1.** The code ends the message that `journalctl` leaves for this unit at this priority. In each
+line of `journalctl`, the identifier is the word before the PID in brackets, after the date and the name
+of the machine. The number of runs is counted in the messages of `sync-job.service` (section
+@@ref:journal@@).
+"""))
             + instructor(tr("""
 **Answers.** `{code}`; `{tag}`; {runs}.
 """).format(**q4_answers)),
@@ -995,6 +1147,28 @@ the group `adm` (without `dateext`: the old files are numbered `.1`, `.2.gz`...)
 `logrotate -d`; on a machine where logrotate never ran, it counts every log as just rotated:
 `logrotate -d -f {conf}` shows the rotation it would do (`-d`: nothing is done).
 """).format(dir=SHOP_DIR, conf=LOGROTATE_SHOP, frequency=d.frequency, count=d.rotate_count, user=SHOP_USER)
+            + hint(tr("""
+**Hint 1.** The commented example of section @@ref:logrotate@@ has one directive for each demand of the
+task; `man logrotate` describes them all.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- One block is enough for the two logs: a pattern on the files of `{dir}`, then the directives between
+  braces, one per line, without a comment after a value (`bad rotation count`).
+- `delaycompress` does nothing alone: it delays what `compress` asks for.
+- The order after `create` is the mode, the owner, the group.
+- In the output of `logrotate -d -f {conf}`, no line may start with `error:`, and `shop.log` must be
+  renamed to `shop.log.1`, then created again.
+""").format(dir=SHOP_DIR, conf=LOGROTATE_SHOP), level=2)
+            + hint(tr("""
+**Hint 3.** On `logs`, the file `{conf}`:
+
+```
+{content}```
+
+There is nothing to restart: `logrotate -d -f {conf}` checks it.
+""").format(conf=LOGROTATE_SHOP, content=logrotate_conf(d)), level=3)
             + instructor(tr("""
 **Solution.** `{conf}`:
 
@@ -1037,6 +1211,44 @@ then `logrotate -d -f {conf}` (the rotation it would do).
    file. Make logrotate tell it to reopen its log once the files are rotated (`shopd.service` reloads
    with `systemctl reload`, which sends it HUP).
 """).format(delay=d.random_delay)
+            + hint(tr("""
+**Hint 1.** The random delay is one of the directives of the `[Timer]` example of section
+@@ref:timers@@; the script run after a rotation is at the end of the example of section
+@@ref:logrotate@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- systemd goes on with the old timer until `systemctl daemon-reload`:
+  `systemctl show report.timer -p RandomizedDelayUSec` gives the delay in use, `0` when there is none.
+- `postrotate` and `endscript` are each alone on their line, **inside** the block of the shop logs,
+  before its closing brace.
+- Without `sharedscripts`, the script would run once for each log. `logrotate -d -f {conf}` shows the
+  script it would run.
+""").format(conf=LOGROTATE_SHOP), level=2)
+            + hint(tr("""
+**Hint 3.** On `timers`, in the `[Timer]` section of `/etc/systemd/system/report.timer`, add:
+
+```
+RandomizedDelaySec={delay}
+```
+
+then:
+
+```
+systemctl daemon-reload
+systemctl restart report.timer
+```
+
+On `logs`, in the block of `{conf}`, before the closing brace, add:
+
+```
+    sharedscripts
+    postrotate
+        systemctl reload shopd
+    endscript
+```
+""").format(delay=d.random_delay, conf=LOGROTATE_SHOP), level=3)
             + instructor(tr("""
 **Solution.** `RandomizedDelaySec={delay}` in the `[Timer]` section, `daemon-reload`, `restart
 report.timer`; in the block of `{conf}`: `sharedscripts`, then `postrotate` / `systemctl reload shopd` /
@@ -1554,6 +1766,87 @@ Sections @@ref:scheduling@@ et @@ref:cron@@. Sur `cron` :
    **chaque minute**.
 """,
     """
+**Hint 1.** Section @@ref:cron@@: the five time fields with their examples, then the table that tells
+what changes between a user's crontab and a file of `/etc/cron.d/`. The paragraph under that table says
+which files `run-parts` skips. The fields are also described in `man 5 crontab`.
+""": """
+**Indice 1.** Section @@ref:cron@@ : les cinq champs de temps avec leurs exemples, puis le tableau qui
+dit ce qui change entre la crontab d'un utilisateur et un fichier de `/etc/cron.d/`. Le paragraphe sous
+ce tableau dit quels fichiers `run-parts` ignore. Les champs sont aussi décrits dans `man 5 crontab`.
+""",
+    """
+**Hint 2.**
+
+- The **minute** comes first, then the hour. `crontab -l -u USER` shows the table that cron has kept.
+- In `/etc/cron.d/`, cron refuses the whole file when a line has no user before the command:
+  `this crontab file will be ignored` in `journalctl -u cron`.
+- `run-parts --test /etc/cron.weekly` must name your script: if it does not, look at the name you gave
+  it in that directory.
+- The job of every minute is seen after a minute, in `journalctl -u cron` and by `ls -l {heartbeat}`:
+  the file must belong to `{monitor}`, not to root.
+""": """
+**Indice 2.**
+
+- La **minute** vient d'abord, puis l'heure. `crontab -l -u USER` montre la table que cron a gardée.
+- Dans `/etc/cron.d/`, cron refuse tout le fichier quand une ligne n'a pas d'utilisateur avant la
+  commande : `this crontab file will be ignored` dans `journalctl -u cron`.
+- `run-parts --test /etc/cron.weekly` doit nommer votre script : sinon, regardez le nom que vous lui
+  avez donné dans ce répertoire.
+- La tâche de chaque minute se voit au bout d'une minute, dans `journalctl -u cron` et par
+  `ls -l {heartbeat}` : le fichier doit appartenir à `{monitor}`, pas à root.
+""",
+    """
+**Hint 3.** On `cron`, the line to add with `crontab -e -u {dbadmin}`:
+
+```
+{minute} {hour} * * * {dump}
+```
+
+the file `{crond}`:
+
+```
+*/{every} * * * * root {cleanup}
+```
+
+the line to add with `crontab -e -u {monitor}`:
+
+```
+* * * * * date >> {heartbeat}
+```
+
+then:
+
+```
+ln -s {weekly} /etc/cron.weekly/rotate-reports
+systemctl enable --now cron
+```
+""": """
+**Indice 3.** Sur `cron`, la ligne à ajouter avec `crontab -e -u {dbadmin}` :
+
+```
+{minute} {hour} * * * {dump}
+```
+
+le fichier `{crond}` :
+
+```
+*/{every} * * * * root {cleanup}
+```
+
+la ligne à ajouter avec `crontab -e -u {monitor}` :
+
+```
+* * * * * date >> {heartbeat}
+```
+
+puis :
+
+```
+ln -s {weekly} /etc/cron.weekly/rotate-reports
+systemctl enable --now cron
+```
+""",
+    """
 **Solution.**
 
 ```
@@ -1596,6 +1889,53 @@ Section @@ref:at@@. Sur `cron` :
 2. planifiez **une** exécution de `{notify}` le **{when}** (en root) ;
 3. quelqu'un a mis en file une tâche qui détruirait un répertoire de cache : trouvez-la et retirez-la de la
    file.
+""",
+    """
+**Hint 1.** The example of section @@ref:at@@ holds the commands you need: plan a job, list the queue,
+read a job, remove it. `man at` describes the ways to write a time and a date.
+""": """
+**Indice 1.** L'exemple de la section @@ref:at@@ contient les commandes utiles : planifier une tâche,
+lister la file, lire une tâche, la retirer. `man at` décrit les façons d'écrire une heure et une date.
+""",
+    """
+**Hint 2.**
+
+- `at` accepts a job even when `atd` is stopped, with only a warning (`No atd running?`): the job would
+  never run.
+- `atq` shows the number, the date and the user of each job, not what it does: `at -c N` prints its
+  whole script, the environment first and the commands on the last lines.
+- A job is not modified: planned at the wrong time, remove it and plan it again. At the end, `atq` must
+  show one job only, yours.
+""": """
+**Indice 2.**
+
+- `at` accepte une tâche même quand `atd` est arrêté, avec un simple avertissement (`No atd running?`) :
+  la tâche ne s'exécuterait jamais.
+- `atq` montre le numéro, la date et l'utilisateur de chaque tâche, pas ce qu'elle fait : `at -c N`
+  affiche tout son script, l'environnement d'abord et les commandes sur les dernières lignes.
+- Une tâche ne se modifie pas : planifiée à la mauvaise heure, retirez-la et planifiez-la à nouveau. À
+  la fin, `atq` ne doit montrer qu'une seule tâche, la vôtre.
+""",
+    """
+**Hint 3.** On `cron`, `systemctl enable --now atd`, then:
+
+```
+echo '{notify}' | at {when}
+atq
+```
+
+For each number N of the first column of `atq`, `at -c N | tail -n 3` shows the command: remove with
+`atrm N` the job that runs `{unwanted}`.
+""": """
+**Indice 3.** Sur `cron`, `systemctl enable --now atd`, puis :
+
+```
+echo '{notify}' | at {when}
+atq
+```
+
+Pour chaque numéro N de la première colonne d'`atq`, `at -c N | tail -n 3` montre la commande : retirez
+avec `atrm N` la tâche qui exécute `{unwanted}`.
 """,
     """
 **Solution.**
@@ -1644,6 +1984,87 @@ Section @@ref:timers@@. Sur `timers` :
 Vérifiez avec `systemctl list-timers` et `journalctl -u cleanup.service`. systemd peut démarrer un timer
 jusqu'à une minute après son heure (`AccuracySec=`, 1 minute par défaut) : n'attendez pas les exécutions à la
 seconde près.
+""",
+    """
+**Hint 1.** Section @@ref:timers@@: `backup.service` and `backup.timer` are the model of the first pair,
+and the paragraph on the monotonic timers gives the directives of `cleanup.timer`. The files go into
+`/etc/systemd/system/`; `man systemd.timer` describes every directive.
+""": """
+**Indice 1.** Section @@ref:timers@@ : `backup.service` et `backup.timer` sont le modèle de la première
+paire, et le paragraphe sur les timers monotones donne les directives de `cleanup.timer`. Les fichiers
+vont dans `/etc/systemd/system/` ; `man systemd.timer` décrit toutes les directives.
+""",
+    """
+**Hint 2.**
+
+- Try the service before its timer: `systemctl start report.service`, then `cat {out}` must show the
+  time of now.
+- `systemctl list-timers` must give a date in the `NEXT` column for both timers. `OnUnitActiveSec=`
+  alone counts from a run that never took place: `cleanup.timer` also needs a directive for its first
+  run.
+- Enable the **timers**: neither service has an `[Install]` section, and `systemctl enable` on them only
+  answers that they have `no installation config`.
+- After each change of a file: `systemctl daemon-reload`, then `systemctl restart` of the timer.
+""": """
+**Indice 2.**
+
+- Essayez le service avant son timer : `systemctl start report.service`, puis `cat {out}` doit montrer
+  l'heure qu'il est.
+- `systemctl list-timers` doit donner une date dans la colonne `NEXT` pour les deux timers.
+  `OnUnitActiveSec=` seul compte à partir d'une exécution qui n'a jamais eu lieu : `cleanup.timer` a
+  aussi besoin d'une directive pour sa première exécution.
+- Activez les **timers** : aucun des deux services n'a de section `[Install]`, et `systemctl enable`
+  répond seulement qu'ils n'ont pas de configuration d'installation (`no installation config`).
+- Après chaque changement d'un fichier : `systemctl daemon-reload`, puis `systemctl restart` du timer.
+""",
+    """
+**Hint 3.** On `timers`, `/etc/systemd/system/report.service`:
+
+```
+{service}```
+
+`/etc/systemd/system/report.timer`:
+
+```
+{timer}```
+
+`/etc/systemd/system/cleanup.timer`:
+
+```
+{cleanup}```
+
+then:
+
+```
+systemctl daemon-reload
+systemctl enable --now report.timer cleanup.timer
+```
+
+The first cleaning comes within about a minute: wait for it before you evaluate.
+""": """
+**Indice 3.** Sur `timers`, `/etc/systemd/system/report.service` :
+
+```
+{service}```
+
+`/etc/systemd/system/report.timer` :
+
+```
+{timer}```
+
+`/etc/systemd/system/cleanup.timer` :
+
+```
+{cleanup}```
+
+puis :
+
+```
+systemctl daemon-reload
+systemctl enable --now report.timer cleanup.timer
+```
+
+Le premier nettoyage vient en une minute environ : attendez-le avant d'évaluer.
 """,
     """
 **Solution.** `/etc/systemd/system/report.service`:
@@ -1711,6 +2132,74 @@ Limitez ensuite le journal de `logs` à **{max_use}** sur le disque et à des me
 journald.
 """,
     """
+**Hint 1.** The table of section @@ref:journal@@ has one line per filter: by unit, by priority, by
+pattern. The two limits and the drop-in are in the example that follows it; `man journald.conf`
+describes them.
+""": """
+**Indice 1.** Le tableau de la section @@ref:journal@@ a une ligne par filtre : par unité, par priorité,
+par motif. Les deux limites et le drop-in sont dans l'exemple qui le suit ; `man journald.conf` les
+décrit.
+""",
+    """
+**Hint 2.**
+
+- The filters add up: a unit **and** a priority on the same command leave only the lines that satisfy
+  both.
+- Two programs write about an almost full disk, but only one of them **warns**: filter by priority too.
+- One run of `sync-job.service` logs several lines (the start, the message of the program, the end):
+  count only one line per run.
+- The drop-in needs its `[Journal]` line and a name ending with `.conf`. After the restart, the last
+  `System Journal` line of journald gives the limit in use after `max`.
+""": """
+**Indice 2.**
+
+- Les filtres s'ajoutent : une unité **et** une priorité dans la même commande ne laissent que les
+  lignes qui satisfont les deux.
+- Deux programmes parlent d'un disque presque plein, mais un seul **avertit** : filtrez aussi par
+  priorité.
+- Une exécution de `sync-job.service` journalise plusieurs lignes (le début, le message du programme, la
+  fin) : ne comptez qu'une ligne par exécution.
+- Le drop-in a besoin de sa ligne `[Journal]` et d'un nom qui finit par `.conf`. Après le redémarrage,
+  la dernière ligne `System Journal` de journald donne la limite en service après `max`.
+""",
+    """
+**Hint 3.** On `logs`, the messages to read:
+
+```
+journalctl -u payment -p err
+journalctl -p warning -g 'disk almost full'
+journalctl -u sync-job -o cat | grep 'sync done'
+```
+
+For the limits, `mkdir -p /etc/systemd/journald.conf.d`, then the file `{dropin}`:
+
+```
+[Journal]
+SystemMaxUse={max_use}
+MaxRetentionSec={retention}
+```
+
+and `systemctl restart systemd-journald`.
+""": """
+**Indice 3.** Sur `logs`, les messages à lire :
+
+```
+journalctl -u payment -p err
+journalctl -p warning -g 'disk almost full'
+journalctl -u sync-job -o cat | grep 'sync done'
+```
+
+Pour les limites, `mkdir -p /etc/systemd/journald.conf.d`, puis le fichier `{dropin}` :
+
+```
+[Journal]
+SystemMaxUse={max_use}
+MaxRetentionSec={retention}
+```
+
+et `systemctl restart systemd-journald`.
+""",
+    """
 **Solution.**
 
 ```
@@ -1745,6 +2234,17 @@ journalctl -t systemd-journald -b | grep 'System Journal'
 - le nombre d'exécutions de `sync-job.service` : @@{runs:[0-9]+}@@
 """,
     """
+**Hint 1.** The code ends the message that `journalctl` leaves for this unit at this priority. In each
+line of `journalctl`, the identifier is the word before the PID in brackets, after the date and the name
+of the machine. The number of runs is counted in the messages of `sync-job.service` (section
+@@ref:journal@@).
+""": """
+**Indice 1.** Le code termine le message que `journalctl` laisse pour cette unité à cette priorité. Dans
+chaque ligne de `journalctl`, l'identifiant est le mot qui précède le PID entre crochets, après la date
+et le nom de la machine. Le nombre d'exécutions se compte dans les messages de `sync-job.service`
+(section @@ref:journal@@).
+""",
+    """
 **Answers.** `{code}`; `{tag}`; {runs}.
 """: """
 **Réponses.** `{code}` ; `{tag}` ; {runs}.
@@ -1773,6 +2273,47 @@ soit créé avec le mode `0640`, le propriétaire `{user}` et le groupe `adm` (s
 fichiers sont numérotés `.1`, `.2.gz`...). Vérifiez-le avec `logrotate -d` ; sur une machine où logrotate n'a
 jamais tourné, il compte chaque journal comme tout juste tourné : `logrotate -d -f {conf}` montre la rotation
 qu'il ferait (`-d` : rien n'est fait).
+""",
+    """
+**Hint 1.** The commented example of section @@ref:logrotate@@ has one directive for each demand of the
+task; `man logrotate` describes them all.
+""": """
+**Indice 1.** L'exemple commenté de la section @@ref:logrotate@@ a une directive pour chaque demande de
+l'énoncé ; `man logrotate` les décrit toutes.
+""",
+    """
+**Hint 2.**
+
+- One block is enough for the two logs: a pattern on the files of `{dir}`, then the directives between
+  braces, one per line, without a comment after a value (`bad rotation count`).
+- `delaycompress` does nothing alone: it delays what `compress` asks for.
+- The order after `create` is the mode, the owner, the group.
+- In the output of `logrotate -d -f {conf}`, no line may start with `error:`, and `shop.log` must be
+  renamed to `shop.log.1`, then created again.
+""": """
+**Indice 2.**
+
+- Un seul bloc suffit pour les deux journaux : un motif sur les fichiers de `{dir}`, puis les directives
+  entre accolades, une par ligne, sans commentaire après une valeur (`bad rotation count`).
+- `delaycompress` ne fait rien seul : il retarde ce que demande `compress`.
+- L'ordre après `create` est le mode, le propriétaire, le groupe.
+- Dans la sortie de `logrotate -d -f {conf}`, aucune ligne ne doit commencer par `error:`, et `shop.log`
+  doit être renommé en `shop.log.1`, puis créé à nouveau.
+""",
+    """
+**Hint 3.** On `logs`, the file `{conf}`:
+
+```
+{content}```
+
+There is nothing to restart: `logrotate -d -f {conf}` checks it.
+""": """
+**Indice 3.** Sur `logs`, le fichier `{conf}` :
+
+```
+{content}```
+
+Il n'y a rien à redémarrer : `logrotate -d -f {conf}` le vérifie.
 """,
     """
 **Solution.** `{conf}`:
@@ -1807,6 +2348,80 @@ puis `logrotate -d -f {conf}` (la rotation qu'il ferait).
 2. Sur `logs`, `shopd` garde `shop.log` ouvert : après une rotation, il continuerait d'écrire dans le
    fichier renommé. Faites en sorte que logrotate lui dise de rouvrir son journal une fois les fichiers
    tournés (`shopd.service` se recharge avec `systemctl reload`, qui lui envoie HUP).
+""",
+    """
+**Hint 1.** The random delay is one of the directives of the `[Timer]` example of section
+@@ref:timers@@; the script run after a rotation is at the end of the example of section
+@@ref:logrotate@@.
+""": """
+**Indice 1.** Le délai aléatoire est une des directives de l'exemple `[Timer]` de la section
+@@ref:timers@@ ; le script exécuté après une rotation est à la fin de l'exemple de la section
+@@ref:logrotate@@.
+""",
+    """
+**Hint 2.**
+
+- systemd goes on with the old timer until `systemctl daemon-reload`:
+  `systemctl show report.timer -p RandomizedDelayUSec` gives the delay in use, `0` when there is none.
+- `postrotate` and `endscript` are each alone on their line, **inside** the block of the shop logs,
+  before its closing brace.
+- Without `sharedscripts`, the script would run once for each log. `logrotate -d -f {conf}` shows the
+  script it would run.
+""": """
+**Indice 2.**
+
+- systemd garde l'ancien timer jusqu'à `systemctl daemon-reload` :
+  `systemctl show report.timer -p RandomizedDelayUSec` donne le délai en service, `0` quand il n'y en a
+  pas.
+- `postrotate` et `endscript` sont chacun seuls sur leur ligne, **dans** le bloc des journaux de la
+  boutique, avant son accolade fermante.
+- Sans `sharedscripts`, le script s'exécuterait une fois pour chaque journal. `logrotate -d -f {conf}`
+  montre le script qu'il exécuterait.
+""",
+    """
+**Hint 3.** On `timers`, in the `[Timer]` section of `/etc/systemd/system/report.timer`, add:
+
+```
+RandomizedDelaySec={delay}
+```
+
+then:
+
+```
+systemctl daemon-reload
+systemctl restart report.timer
+```
+
+On `logs`, in the block of `{conf}`, before the closing brace, add:
+
+```
+    sharedscripts
+    postrotate
+        systemctl reload shopd
+    endscript
+```
+""": """
+**Indice 3.** Sur `timers`, dans la section `[Timer]` de `/etc/systemd/system/report.timer`, ajoutez :
+
+```
+RandomizedDelaySec={delay}
+```
+
+puis :
+
+```
+systemctl daemon-reload
+systemctl restart report.timer
+```
+
+Sur `logs`, dans le bloc de `{conf}`, avant l'accolade fermante, ajoutez :
+
+```
+    sharedscripts
+    postrotate
+        systemctl reload shopd
+    endscript
+```
 """,
     """
 **Solution.** `RandomizedDelaySec={delay}` in the `[Timer]` section, `daemon-reload`, `restart

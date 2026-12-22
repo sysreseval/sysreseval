@@ -19,7 +19,7 @@ from ipaddress import IPv4Network
 from typing import Dict
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from ips import random_ipv4networks, random_ips_from_topology
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward, remount_proc_sys
 import tc
@@ -833,11 +833,58 @@ Arrêtez la capture (Ctrl-C) et ouvrez `/shared/connexion.pcap` dans Wireshark.
 lisez les options annoncées par `serveur1` dans son `SYN, ACK` (le MSS s'explique par la MTU de
 ses interfaces : `ip link` sur `serveur1`).
 """).format(port=d.port_open)
+            + hint(tr("""
+**Indice 1.** L'ouverture, la fermeture et les options du `SYN` sont dans la section @@ref:connection@@,
+les drapeaux et le MSS dans la section @@ref:segment@@, `tcpdump`, `nc` et les filtres de Wireshark dans
+la section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lancez `tcpdump` **avant** `nc`, et arrêtez-le par Ctrl-C une fois `nc` terminé : une capture commencée
+  trop tard n'a pas les trames d'ouverture, donc pas les options.
+- `tcpdump -# -nr /shared/connexion.pcap` numérote les trames comme Wireshark. N'ajoutez pas de filtre à
+  la relecture : les numéros ne compteraient plus que les trames retenues.
+- Le fichier ne doit contenir que ce que demande l'énoncé : le filtre `tcp port {port}` et l'interface
+  `eth0`. Si vous avez refait l'expérience, relevez les numéros dans le **dernier** fichier.
+- Chaque côté annonce ses propres options : ne lisez pas celles du `SYN` de `m1`.
+""").format(port=d.port_open), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, dans un premier terminal :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/connexion.pcap tcp port {port}
+```
+
+dans un second :
+
+```
+echo bonjour | nc -q 1 serveur1 {port}
+```
+
+puis Ctrl-C dans le premier, et :
+
+```
+chmod a+r /shared/connexion.pcap
+tcpdump -# -nr /shared/connexion.pcap
+```
+
+Sur chaque ligne, l'émetteur est à gauche du `>` et les drapeaux sont entre crochets : `[S]` pour `SYN`,
+`[S.]` pour `SYN, ACK`, `[.]` pour `ACK` seul, un `F` pour `FIN`. Les options sont à la fin de la ligne,
+dans `options [...]`.
+""").format(port=d.port_open), level=3)
             + tr("""
 - numéro de la trame `SYN` : @@{syn:[0-9]+}@@ ; de la trame `SYN, ACK` : @@{synack:[0-9]+}@@ ; de la trame `ACK` qui termine l'ouverture : @@{ack:[0-9]+}@@
 - numéro de la première trame portant `FIN` : @@{fin:[0-9]+}@@, envoyée par @@{fin_from:>m1|serveur1}@@
 - options du `SYN, ACK` de `serveur1` : MSS @@{mss:[0-9]+}@@ octets, facteur d'échelle de fenêtre (*window scale*, valeur du décalage) @@{wscale:[0-9]+}@@, SACK permis @@{sack:>oui|non}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les numéros sont dans la première colonne de Wireshark ou de `tcpdump -#` ; l'émetteur
+d'une trame, dans sa colonne *Source*. Les trois options se lisent sur la trame `SYN, ACK` : `mss`,
+`wscale` et `sackOK` dans `tcpdump` ; Wireshark écrit le décalage puis, entre parenthèses, le
+multiplicateur : gardez le premier. Le générateur qui peut bloquer est nommé à la fin de la section
+@@ref:tools@@.
+"""))
             + instructor(tr("""
 **Solution.** `/dev/random` bloque (sur les noyaux récents seulement avant que le réservoir soit
 initialisé). Dans la capture faite avec le filtre `tcp port {port}` : trame 1 `SYN` (`m1` → `serveur1`,
@@ -914,11 +961,53 @@ time nc -zv serveur1 {filtered}
 Comptez les `SYN` envoyés par `m1` et observez les intervalles (le paramètre
 `net.ipv4.tcp_syn_retries` de `m1` a été modifié par rapport à la valeur par défaut).
 """).format(closed=d.port_closed, filtered=d.port_filtered)
+            + hint(tr("""
+**Indice 1.** Ce que répondent un port fermé et un port filtré, et la règle des retransmissions du `SYN`,
+sont à la fin de la section @@ref:connection@@ ; le délai entre deux envois, dans la section
+@@ref:reliability@@ (RTO).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Laissez `nc` aller jusqu'à son message (`Connection timed out`) : arrêté plus tôt, il manque des `SYN`.
+  Cela peut prendre une demi-minute.
+- Dans une capture, comptez aussi le premier `SYN` : `net.ipv4.tcp_syn_retries` ne compte que ceux qui le
+  suivent. Lisez ce paramètre sur `m1`, ne le changez pas : l'évaluation le vérifie.
+- Vous comptez plus de `SYN` que prévu, les premiers à une seconde d'intervalle ? Un noyau récent ajoute
+  des essais à délai fixe, `net.ipv4.tcp_syn_linear_timeouts` ; mis à 0 sur `m1`, il rend le comportement
+  décrit dans le cours, celui que demande la question.
+- `tcpdump -ttt` affiche le temps écoulé depuis la ligne précédente : l'intervalle se lit directement.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+sysctl net.ipv4.tcp_syn_retries
+sysctl -w net.ipv4.tcp_syn_linear_timeouts=0
+tcpdump -ttt -ni eth0 'tcp port {closed} or tcp port {filtered}'
+```
+
+et, dans un second terminal :
+
+```
+nc -zv serveur1 {closed}
+time nc -zv serveur1 {filtered}
+```
+
+Pour le premier port, regardez la trame qui revient de `serveur1` ; pour le second, comptez les lignes
+`[S]` et lisez le temps au début de chacune.
+""").format(closed=d.port_closed, filtered=d.port_filtered), level=3)
             + tr("""
 - réponse de `serveur1` à un `SYN` sur le port fermé : @@{ferme:>un segment RST (Connection refused)|un segment SYN, ACK|un message ICMP port unreachable|rien du tout}@@
 - nombre total de segments `SYN` envoyés par `m1` vers le port filtré : @@{nb_syn:[0-9]+}@@
 - intervalle entre deux `SYN` successifs : @@{intervalle:>il double à chaque fois (1 s, 2 s, 4 s…)|constant, une seconde|aléatoire}@@
 """)
+            + hint(tr("""
+**Indice 1.** La réponse du port fermé se lit dans la capture (les drapeaux de la trame de `serveur1`) et
+dans le message de `nc`. Le nombre de `SYN` se compte dans la capture du port filtré, et se vérifie avec
+`sysctl net.ipv4.tcp_syn_retries` et la règle de la section @@ref:connection@@ ; les intervalles, avec
+l'heure des trames.
+"""))
             + instructor(tr("""
 **Solution.** Port fermé : `serveur1` répond `RST, ACK` immédiatement (`nc: connect … Connection
 refused`). Port filtré : rien ne revient ; `m1` retransmet le `SYN` après 1 s, 2 s, 4 s… ;
@@ -960,10 +1049,48 @@ suit, lisez `ss -tan` sur `serveur1` et sur `m1` et notez l'état de cette conne
 Refaites ensuite `echo bonjour | nc -q 1 serveur1 {open}` (le service qui ferme proprement) et
 relisez `ss -tan` sur les deux machines tout de suite après.
 """).format(lazy=d.port_lazy, open=d.port_open)
+            + hint(tr("""
+**Indice 1.** Les états d'une fermeture, du côté de celui qui ferme en premier et de l'autre, sont dans
+la section @@ref:connection@@ ; `ss -tan`, dans la section @@ref:tools@@ et dans `man ss`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `nc` peut ne pas rendre la main après Ctrl-D vers le port `{lazy}` : laissez-le et lisez les états dans
+  d'autres terminaux, puis Ctrl-C.
+- Lisez les deux machines pour la **même** connexion : le port source de `m1` est le même des deux côtés.
+- Ne tardez pas : une fois `nc` terminé, l'entrée de `m1` disparaît au bout d'une minute ; il faut alors
+  recommencer.
+- Pour le port `{open}`, une ligne absente d'une machine est aussi une observation : la connexion y est
+  complètement fermée.
+""").format(lazy=d.port_lazy, open=d.port_open), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` : `nc -q 1 serveur1 {lazy}`, une ligne, Ctrl-D ; puis, dans d'autres terminaux,
+sur `serveur1` **et** sur `m1` :
+
+```
+ss -tan | grep {lazy}
+```
+
+Ensuite sur `m1` :
+
+```
+echo bonjour | nc -q 1 serveur1 {open}
+ss -tano | grep {open}
+```
+
+et tout de suite la même commande `ss` sur `serveur1`. L'état est dans la première colonne ; avec `-o`,
+`timer:(…)` donne le temps qu'il reste à l'entrée : relancez `ss` pour le voir décroître.
+""").format(lazy=d.port_lazy, open=d.port_open), level=3)
             + tr("""
 - état sur `serveur1` de la connexion vers `{lazy}` après la fermeture côté `m1` : @@{{etat_serveur:>CLOSE-WAIT|FIN-WAIT-2|TIME-WAIT|ESTAB|LAST-ACK}}@@ ; état sur `m1` : @@{{etat_client:>FIN-WAIT-2|CLOSE-WAIT|TIME-WAIT|ESTAB|LAST-ACK}}@@
 - après la connexion vers `{open}` fermée des deux côtés, qui garde une entrée `TIME-WAIT` ? @@{{tw_qui:>m1, qui a fermé en premier|serveur1, qui a fermé en dernier|les deux machines}}@@ pendant @@{{tw_duree:>60 s|2 s|10 minutes|jusqu'au redémarrage}}@@
 """).format(lazy=d.port_lazy, open=d.port_open)
+            + hint(tr("""
+**Indice 1.** Les deux états sont dans la première colonne de `ss -tan`, sur la ligne du port `{lazy}` de
+chaque machine. Pour `TIME-WAIT`, cherchez quelle machine a encore une ligne après la fermeture
+complète ; la durée est dans la section @@ref:connection@@ et se voit dans le `timer` de `ss -tano`.
+""").format(lazy=d.port_lazy))
             + instructor(tr("""
 **Solution.** Vers `{lazy}` : le `FIN` de `m1` est acquitté mais l'application de `serveur1` n'a
 pas appelé `close()` : **`CLOSE-WAIT`** sur `serveur1`, **`FIN-WAIT-2`** sur `m1` (le socket orphelin
@@ -1023,11 +1150,59 @@ d'E/S* pour voir le débit, filtres `tcp.analysis.zero_window`, `tcp.analysis.ze
 pendant la suspension ? Identifiez un segment de `serveur1` annonçant une **fenêtre nulle** et une
 **sonde de fenêtre nulle** émise par `m1`.
 """).format(nc=NC_PORT)
+            + hint(tr("""
+**Indice 1.** La fenêtre nulle et les sondes, avec la forme qu'elles ont sous Linux, sont à la fin de la
+section @@ref:flow-control@@ ; les filtres de Wireshark dans la section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les 100 Mo peuvent passer en deux secondes, avant votre Ctrl-Z. Suspendez alors `nc`
+  **dès son lancement**, avant l'envoi : la connexion s'ouvre quand même (le noyau s'en charge), et la
+  fenêtre se ferme aussitôt.
+- Gardez `-s 128` et le filtre `tcp port {nc}` : une capture de plus de 20 Mo n'est pas lue par
+  l'évaluation.
+- Les sondes partent de plus en plus espacées : une dizaine de secondes de suspension en montre
+  plusieurs.
+- Ne cherchez pas la sonde parmi les trames de `serveur1` : lui ne fait qu'y répondre. Celle qu'on
+  demande part de `m1`, après une fenêtre nulle, et ne porte pas de données (`Len=0`).
+""").format(nc=NC_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur1`, `nc -l -p {nc} > /dev/null`, puis aussitôt Ctrl-Z. Sur `m1`, dans un
+premier terminal :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/fenetre.pcap tcp port {nc}
+```
+
+dans un second :
+
+```
+dd if=/dev/urandom bs=1M count=100 | nc -q 1 serveur1 {nc}
+```
+
+Dix secondes plus tard, `fg` sur `serveur1` ; à la fin du transfert, Ctrl-C dans le premier terminal,
+puis :
+
+```
+chmod a+r /shared/fenetre.pcap
+tshark -r /shared/fenetre.pcap -Y 'tcp.analysis.zero_window' | head -3
+tshark -r /shared/fenetre.pcap -Y 'tcp.analysis.zero_window_probe || tcp.analysis.keep_alive' | head -3
+```
+
+La première colonne est le numéro de la trame ; les ports sont ceux de part et d'autre du `→` après
+`TCP`.
+""").format(nc=NC_PORT), level=3)
             + tr("""
 - numéro d'une trame de `serveur1` annonçant une fenêtre nulle (`win 0`) : @@{zero_win:[0-9]+}@@
 - numéro d'une trame *Zero Window Probe* (ou *Keep-Alive*) envoyée par `m1` pendant que la fenêtre est nulle : @@{probe:[0-9]+}@@ ; port source de ce segment : @@{port_client:[0-9]+}@@, port destination : @@{port_serveur:[0-9]+}@@
 - pourquoi la fenêtre tombe-t-elle à zéro ? @@{explication:>le tampon de réception de serveur1 est plein : nc, suspendu, ne lit plus|le réseau est saturé entre m1 et serveur1|m1 a épuisé sa fenêtre de congestion|serveur1 a fermé la connexion}@@
 """)
+            + hint(tr("""
+**Indice 1.** Prenez une trame de la liste `tcp.analysis.zero_window` (source `serveur1`), puis une trame
+de la liste des sondes (source `m1`) : les deux ports sont ceux de cette seconde trame. Pour la dernière
+ligne, relisez dans la section @@ref:flow-control@@ ce que mesure la fenêtre annoncée.
+"""))
             + instructor(tr("""
 **Solution.** Pendant la suspension, `nc` ne lit plus son socket : le tampon de réception de
 `serveur1` se remplit, la fenêtre annoncée décroît jusqu'à `win 0` (*Zero Window*) ; `m1` cesse
@@ -1097,10 +1272,59 @@ sysctl -w net.ipv4.tcp_moderate_rcvbuf=1
 sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
 ```
 """).format(nc=NC_PORT)
+            + hint(tr("""
+**Indice 1.** L'autotuning, `tcp_rmem` et la relation entre fenêtre, RTT et débit sont dans la section
+@@ref:flow-control@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Réglez les deux `sysctl` **avant** de lancer `nc -l` : ils valent pour les connexions ouvertes ensuite.
+- Avec cette fenêtre, les 100 Mo dureraient plusieurs minutes : `count=2` suffit, ou Ctrl-C.
+- Pendant le transfert, `snd_wnd:` dans `ss -ti dst serveur1` sur `m1` est la fenêtre annoncée par
+  `serveur1`, en octets. Elle est plus petite que le tampon réglé : retenez l'ordre de grandeur, et si
+  elle bouge.
+- N'oubliez pas de remettre les deux valeurs d'origine : `sysctl net.ipv4.tcp_rmem` doit de nouveau finir
+  par `6291456`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur1` :
+
+```
+sysctl -w net.ipv4.tcp_moderate_rcvbuf=0
+sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
+nc -l -p {nc} > /dev/null
+```
+
+Sur `m1`, dans deux terminaux, le transfert puis, pendant qu'il dure, la fenêtre :
+
+```
+dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
+```
+
+```
+watch -n 0.5 "ss -ti dst serveur1"
+```
+
+Enfin sur `serveur1`, les valeurs d'origine :
+
+```
+sysctl -w net.ipv4.tcp_moderate_rcvbuf=1
+sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
+```
+
+Relancez alors `nc -l` et refaites le transfert avec `count=100`, pour avoir le temps de lire la
+fenêtre ; `dd` affiche le débit de chacun des deux.
+""").format(nc=NC_PORT), level=3)
             + tr("""
 - la fenêtre de réception annoncée par `serveur1` @@{fenetre:>reste autour de 10 ko pendant tout le transfert|grandit jusqu'à plusieurs Mo comme avant|est nulle en permanence}@@
 - le débit du transfert est @@{debit:>bien plus faible : borné par fenêtre / RTT (environ 10 ko toutes les 20 ms)|identique : la fenêtre ne joue pas sur le débit|plus élevé : les segments sont plus petits}@@
 """)
+            + hint(tr("""
+**Indice 1.** La fenêtre se lit dans *Window Scaling* de Wireshark, ou dans `snd_wnd:` de `ss -ti` sur
+`m1` ; le débit, dans *Graphiques d'E/S* ou dans la durée du transfert. Le calcul qui relie les deux est
+dans la section @@ref:flow-control@@.
+"""))
             + instructor(tr("""
 **Solution.** Avec `tcp_rmem` max = 10240 le facteur d'échelle annoncé tombe à 0 et la fenêtre reste
 bornée à quelques ko ; `m1` ne peut avoir qu'une dizaine de ko en vol par aller-retour : le débit
@@ -1175,10 +1399,52 @@ envoyés par `m1`, et le temps mis (les dix premiers segments d'un octet partent
 
 et refaites l'envoi (relancez `nc -l` sur `serveur1`). Que se passe-t-il à présent ?
 """).format(nc=NC_PORT)
+            + hint(tr("""
+**Indice 1.** L'algorithme de Nagle et `TCP_NODELAY` sont dans la section @@ref:nagle@@ ; `nc -l` et
+`tcpdump`, dans la section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ConnectionRefusedError: [Errno 111] Connection refused` : `nc -l` s'arrête à la fin de chaque
+  connexion ; relancez-le sur `serveur1` avant chaque essai.
+- La ligne `s.setsockopt(...)` va dans le bloc `with`, avec la même indentation que `s.connect(...)` et
+  avant la boucle : l'option ne vaut que pour les envois qui la suivent.
+- `nagle.py` ne doit pas contenir le mot `TCP_NODELAY`, même en commentaire ; et gardez l'hôte et le port
+  sur la ligne de commande : l'évaluation lance les deux scripts vers une autre machine.
+- Comptez les segments de `m1` qui portent des données : `length` différent de 0 dans
+  `tcpdump -ni eth0 tcp dst port {nc}`.
+""").format(nc=NC_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Le script de l'énoncé une fois dans `/root/nagle.py`, sur `m1`, le second s'en déduit :
+
+```
+sed '/s.connect(/a\\    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)' /root/nagle.py > /root/nagle_nodelay.py
+diff /root/nagle.py /root/nagle_nodelay.py
+```
+
+Pour chacun des deux : `nc -l -p {nc} > /dev/null` sur `serveur1`, `tcpdump -ni eth0 tcp dst port {nc}`
+dans un terminal de `m1`, et dans un autre l'une de ces lignes :
+
+```
+python3 /root/nagle.py serveur1 {nc}
+```
+
+```
+python3 /root/nagle_nodelay.py serveur1 {nc}
+```
+
+Comparez le nombre de lignes dont `length` n'est pas 0, et leur taille.
+""").format(nc=NC_PORT), level=3)
             + tr("""
 - sans `TCP_NODELAY`, les 110 octets partent en deux segments parce que @@{pourquoi:>Nagle accumule les petites écritures tant qu'un segment n'est pas acquitté|le serveur demande de gros segments|le noyau attend que le tampon d'émission soit plein|le script est trop lent}@@
 - avec `TCP_NODELAY`, @@{nodelay:>chaque send() part immédiatement dans son propre segment, tant que la fenêtre de congestion le permet|les segments sont plus gros|rien ne change|l'envoi est plus lent}@@
 """)
+            + hint(tr("""
+**Indice 1.** La règle de Nagle et l'effet de l'option sont dans la section @@ref:nagle@@. Comparez le
+nombre et la **taille** des segments des deux captures plutôt que leurs heures : sans l'option, le second
+segment porte aussi le `FIN` (`F`), et c'est la fermeture qui le fait partir tout de suite.
+"""))
             + instructor(tr("""
 **Solution.** Sans option, Nagle envoie le premier octet tout de suite puis accumule les suivants
 jusqu'à l'`ACK` (20 ms de RTT) : **deux** segments de données (1 puis 109 octets). Avec
@@ -1245,11 +1511,49 @@ Lancez `iperf3 -s` sur `serveur1`, le script sur `m1`, puis `iperf3 -c serveur1 
 (arrêtez le script avec Ctrl-C à la fin ; `chmod a+r /shared/cwnd.csv`). Regardez le début du
 fichier (`head`) et la valeur de `sysctl net.ipv4.tcp_congestion_control`. Que constatez-vous ?
 """)
+            + hint(tr("""
+**Indice 1.** `cwnd`, `ssthresh` et les phases d'une connexion sont dans la section @@ref:congestion@@ ;
+`ss -ti` et `iperf3`, dans la section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le script **ajoute** au fichier (`>>`) : supprimez `/shared/cwnd.csv` avant de recommencer, et lancez
+  le script avant `iperf3`, le début est le plus intéressant.
+- Il s'écoule cinq RTT en 0,1 s : avec `sleep 0.02`, vous verrez `cwnd` croître pas à pas.
+- `iperf3` ouvre deux connexions, celle des ordres et celle des données : deux lignes par passage, dont
+  une seule évolue.
+- `rcv_ssthresh:` contient aussi `ssthresh:` : le script peut noter dans la seconde colonne cette autre
+  valeur. Écrivez `/ ssthresh:([0-9]+)/`, avec une espace, pour ne garder que le bon champ.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur1`, `iperf3 -s`. Sur `m1`, le script de l'énoncé étant dans `/root/cwnd.sh` :
+
+```
+sysctl net.ipv4.tcp_congestion_control
+sed -i -e 's/sleep 0.1/sleep 0.02/' -e 's,/ssthresh:,/ ssthresh:,' /root/cwnd.sh
+rm -f /shared/cwnd.csv
+bash /root/cwnd.sh /shared/cwnd.csv &
+iperf3 -c serveur1 -t 10
+kill $!
+chmod a+r /shared/cwnd.csv
+head -60 /shared/cwnd.csv
+```
+
+Suivez la ligne qui change d'un passage à l'autre : comparez chaque valeur à la précédente, et cherchez à
+quel moment la seconde colonne se remplit.
+"""), level=3)
             + tr("""
 - algorithme de congestion par défaut (`sysctl net.ipv4.tcp_congestion_control`) : @@{algo:[a-z0-9]+}@@
 - au début du transfert, `cwnd` croît de façon @@{croissance:>exponentielle : cwnd double à chaque RTT (slow start)|linéaire : un segment par RTT|constante : cwnd ne bouge pas}@@
 - `ssthresh` apparaît dans `ss -ti` @@{ssthresh_quand:>après la première perte|dès l'ouverture de la connexion|jamais sur ce réseau}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le nom de l'algorithme est ce que répond `sysctl`, à lire avant d'y toucher dans la suite
+de la partie. Pour la croissance, faites le rapport et la différence de deux valeurs successives de
+`cwnd` au début de `cwnd.csv` : lequel des deux est constant ? La règle de `ssthresh:` est dans la
+section @@ref:congestion@@.
+"""))
             + instructor(tr("""
 **Solution.** `cubic` ; `cwnd` part de 10 et double à chaque RTT (slow start) puis se stabilise :
 sans perte, `ssthresh` n'apparaît pas et le débit est borné par le lien (≈ 40 Mbit/s ici) et la
@@ -1310,11 +1614,60 @@ serveur1 {nc}` sur `m1`. Dans Wireshark, repérez une **retransmission** de `m1`
 (`tcp.analysis.retransmission` ou `tcp.analysis.fast_retransmission`) et un acquittement de
 `serveur1` portant des **blocs SACK** (`tcp.options.sack.count > 0`).
 """).format(nc=NC_PORT)
+            + hint(tr("""
+**Indice 1.** `tc … netem` et `iperf3` sont dans la section @@ref:tools@@, les retransmissions et SACK,
+avec leurs filtres, dans la section @@ref:reliability@@, l'effet des pertes sur `cwnd` dans la section
+@@ref:congestion@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Mesurez le débit « sans perturbation » **avant** de toucher à `r1` ; `tc qdisc show` sur `r1` ne doit
+  montrer aucun `netem` à ce moment.
+- `Error: Exclusivity flag on, cannot modify.` : un `netem` est déjà en place sur cette interface ;
+  employez `tc qdisc replace` pour le corriger.
+- Un `ping` de `m1` à `serveur1` doit gagner environ 200 ms, le délai de chaque sens. S'il n'en gagne que
+  100, une des deux interfaces de `r1` manque.
+- Le transfert de 2 Mo dure une minute ou plus : une trentaine de secondes de capture contient déjà
+  plusieurs retransmissions, vous pouvez l'arrêter là.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur1`, `iperf3 -s` ; sur `m1`, `iperf3 -c serveur1 -t 10`. Puis sur `r1` :
+
+```
+tc qdisc replace dev eth0 root netem delay 100ms loss 5%
+tc qdisc replace dev eth1 root netem delay 100ms loss 5%
+tc qdisc show
+```
+
+De nouveau `iperf3 -c serveur1 -t 10` sur `m1`. Ensuite `nc -l -p {nc} > /dev/null` sur `serveur1`, et
+sur `m1` :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/pertes.pcap tcp port {nc} &
+sleep 1
+dd if=/dev/urandom bs=1M count=2 | timeout 30 nc -q 1 serveur1 {nc}
+kill %1; sleep 1
+chmod a+r /shared/pertes.pcap
+tshark -r /shared/pertes.pcap -Y 'tcp.analysis.retransmission && tcp.len > 0 && ip.src == {m1}' | head -3
+tshark -r /shared/pertes.pcap -Y 'tcp.options.sack.count > 0 && ip.src == {s1}' | head -3
+```
+
+La première colonne des deux listes est le numéro de la trame.
+""").format(nc=NC_PORT, m1=m1_a, s1=s1_b), level=3)
             + tr("""
 - débit `iperf3` de `m1` vers `serveur1` en Mbit/s : sans perturbation @@{debit_avant:[0-9.,]+}@@, avec le `netem` de `r1` @@{debit_apres:[0-9.,]+}@@
 - numéro d'une trame de `m1` qui est une retransmission : @@{retrans:[0-9]+}@@ ; numéro d'une trame de `serveur1` portant un bloc SACK : @@{sack:[0-9]+}@@
 - ce qui déclenche une retransmission : @@{declencheur:>trois ACK dupliqués (retransmission rapide) ou l'expiration du RTO|uniquement l'expiration du RTO|une demande explicite du récepteur|un segment RST}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux débits sont ceux de la ligne `receiver` d'`iperf3`, à écrire en Mbit/s : `iperf3`
+passe de lui-même aux kbit/s, convertissez. Les deux trames se prennent dans les listes données par
+`tcp.analysis.retransmission` (source `m1`) et `tcp.options.sack.count > 0` (source `serveur1`).
+Choisissez une retransmission qui porte des données (`Len` non nul) : un `SYN` perdu et répété figure
+aussi dans la première liste, l'évaluation ne le compte pas. Les mécanismes de retransmission sont
+énumérés dans la section @@ref:reliability@@.
+"""))
             + instructor(tr("""
 **Solution.** Sans perturbation, iperf3 donne quelques dizaines de Mbit/s (le lien émulé plafonne
 vers 40–50 Mbit/s). Avec 100 ms et 5 % de pertes dans chaque sens (RTT ≈ 220 ms, environ 10 % de
@@ -1387,9 +1740,41 @@ sysctl -w net.ipv4.tcp_congestion_control=reno
 et refaites la mesure `iperf3` à travers le `netem` de `r1` (et le journal `cwnd.csv`). Que
 constatez-vous ? (Essayez aussi `bbr`, qui se charge à la demande, puis revenez à `reno`.)
 """)
+            + hint(tr("""
+**Indice 1.** Reno, CUBIC et BBR sont comparés dans la section @@ref:congestion@@, avec les `sysctl` qui
+les choisissent.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le changement ne vaut que pour les connexions ouvertes ensuite : relancez `iperf3`, et vérifiez le
+  premier mot de la seconde ligne de `ss -ti dst serveur1` pendant le transfert.
+- C'est l'émetteur qui choisit : réglez `m1`, pas `serveur1`.
+- Les pertes sont tirées au hasard : un transfert de dix secondes varie beaucoup d'une fois à l'autre.
+  Comparez des essais de 30 s, et regardez dans `cwnd.csv` comment `cwnd` remonte **entre** deux pertes.
+- Après l'essai de `bbr`, revenez à `reno` : l'évaluation lit la valeur en place.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` (`iperf3 -s` sur `serveur1`, le `netem` de `r1` en place) :
+
+```
+for algo in cubic bbr reno; do
+  sysctl -w net.ipv4.tcp_congestion_control=$algo
+  iperf3 -c serveur1 -t 30 | grep receiver
+done
+sysctl net.ipv4.tcp_congestion_control
+```
+
+La boucle finit par `reno`, la valeur à laisser en place. Pour voir la remontée de `cwnd`, refaites avec
+chaque algorithme l'enregistrement de la question précédente dans un autre fichier (`/root/reno.csv`…).
+"""), level=3)
             + tr("""
 - différence entre CUBIC et Reno sur ce lien : @@{difference:>après une perte, CUBIC remonte vite vers le débit précédent, Reno plus lentement (linéairement)|aucune : seul le réseau compte|Reno est bien plus rapide que CUBIC|Reno ne retransmet jamais}@@
 """)
+            + hint(tr("""
+**Indice 1.** Comparez, dans les deux enregistrements de `cwnd`, la forme de la remontée après une
+baisse ; la règle de croissance de chaque algorithme est dans la section @@ref:congestion@@.
+"""))
             + instructor(tr("""
 **Solution.** Reno divise `cwnd` par deux à chaque perte et ne remonte que d'un segment par RTT :
 sur ce lien à 220 ms de RTT et 5 % de pertes, `cwnd` reste minuscule et le débit encore plus bas
@@ -1445,6 +1830,62 @@ celui par `r2` intact). Pendant le transfert : `ss -tiM` sur `m1` ou `serveur1` 
 (`ip link set eth0 down` sur `r1`), observez le débit, puis remontez-la (`ip link set eth0 up`,
 **à ne pas oublier**).
 """).format(m1_a=m1_a, m1_c=m1_c, s1_b=s1_b, s1_d=s1_d)
+            + hint(tr("""
+**Indice 1.** Les commandes `ip mptcp`, le rôle de `signal` et des limites, `mptcpize` et `ss -tiM` sont
+dans la section @@ref:mptcp@@ ; les adresses, dans la question « Organisation du TP ». Manuels :
+`man ip-mptcp`, `man mptcpize`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Tout se fait sur les **deux** machines : `net.mptcp.enabled`, deux *endpoints*, les limites.
+  `ip mptcp limits show` doit afficher `add_addr_accepted 2 subflows 2` de chaque côté.
+- `Error: too many addresses or duplicate one: -17.` : cet *endpoint* existe déjà.
+- `fallback` dans `ss -tiM` pendant le transfert : l'autre bout ne parle pas MPTCP. Le serveur `iperf3`
+  doit lui aussi être lancé par `mptcpize run` ; arrêtez l'ancien.
+- `tshark` refuse le filtre `tcp.options.mptcp` (`is not a valid protocol or protocol field`) : écrivez
+  `tcp.option_kind == 30`.
+- Après la coupure, `ip -br link` sur `r1` doit montrer `eth0` de nouveau `UP`, et `tc qdisc show` son
+  `netem`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+sysctl -w net.mptcp.enabled=1
+ip mptcp endpoint add {m1_a} dev eth0 signal
+ip mptcp endpoint add {m1_c} dev eth1 signal
+ip mptcp limits set subflow 2 add_addr_accepted 2
+```
+
+Sur `serveur1`, l'ancien `iperf3 -s` arrêté :
+
+```
+sysctl -w net.mptcp.enabled=1
+ip mptcp endpoint add {s1_b} dev eth0 signal
+ip mptcp endpoint add {s1_d} dev eth1 signal
+ip mptcp limits set subflow 2 add_addr_accepted 2
+mptcpize run iperf3 -s
+```
+
+Pendant un `mptcpize run iperf3 -c serveur1 -t 30` de `m1`, `ss -tiM` dans un second terminal, puis sur
+`r1` et sur `r2` :
+
+```
+tshark -i eth0 -Y 'tcp.option_kind == 30' -c 5
+```
+
+Relancez le transfert, et sur `r1` :
+
+```
+ip link set eth0 down
+sleep 8
+ip link set eth0 up
+```
+
+en regardant le débit qu'`iperf3` affiche chaque seconde. Enfin `iperf3 -c serveur1 -t 10`, sans
+`mptcpize`.
+""").format(m1_a=m1_a, m1_c=m1_c, s1_b=s1_b, s1_d=s1_d), level=3)
             + tr("""
 - débit `iperf3` en Mbit/s : avec `mptcpize` @@{debit_mptcp:[0-9.,]+}@@, sans @@{debit_tcp:[0-9.,]+}@@
 - nombre de sous-flux de la connexion MPTCP (`ss -tiM`, `subflows`) : @@{sous_flux:>2 : la connexion initiale et un sous-flux par l'autre chemin|1 : MPTCP n'utilise qu'un chemin à la fois|4 : un par couple d'adresses}@@
@@ -1452,6 +1893,12 @@ celui par `r2` intact). Pendant le transfert : `ss -tiM` sur `m1` ou `serveur1` 
 - quand l'interface de `r1` tombe : @@{coupure:>le transfert continue sur le sous-flux qui passe par r2, puis réutilise r1 quand il revient|le transfert s'arrête définitivement|iperf3 doit être relancé à la main|le transfert continue mais ne revient jamais sur r1}@@
 - rôle de `mptcpize run` : @@{mptcpize:>il force les socket() du programme en MPTCP sans le modifier|il chiffre les sous-flux|il charge le module noyau mptcp|il crée les endpoints}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les débits sont ceux des lignes `receiver`. Dans `ss -tiM`, `subflows:` ne compte que les
+sous-flux ajoutés à la connexion initiale, `subflows_total:` les compte tous ; `ss -tan` montre l'adresse
+de chacun. Le comportement à la coupure se voit dans les lignes d'`iperf3`, seconde par seconde ; ce que
+fait `mptcpize` est dans la section @@ref:mptcp@@.
+"""))
             + instructor(tr("""
 **Solution.** Avec `net.mptcp.enabled = 1`, des *endpoints* `signal` sur les deux adresses et des
 limites à 2 de chaque côté, la connexion initiale (`m1` → `serveur1` par `r1`) annonce les autres
@@ -1555,12 +2002,64 @@ regardant `ss -tan` : d'où viennent maintenant les ports source ?
 `m1`, Wireshark peut signaler *Checksum: incorrect* sur les segments **émis** par `m1` : pourquoi ?
 """).format(lazy=d.port_lazy, ka=d.keepalive_time, intvl=KEEPALIVE_INTVL, probes=KEEPALIVE_PROBES,
             wait=2 * d.keepalive_time + 10, low=PORT_RANGE[0], high=PORT_RANGE[1], open=d.port_open)
+            + hint(tr("""
+**Indice 1.** Les quatre sujets ont chacun leur paragraphe dans la section @@ref:extras@@, avec les
+`sysctl` à régler.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans l'ordre : les `sysctl` de `serveur1`, la capture, puis la connexion. Une connexion ouverte avant
+  le réglage attend encore l'ancien délai.
+- Ne tapez rien et n'arrêtez pas `nc` pendant l'attente : il faut au moins **deux** sondes dans le
+  fichier, et tout échange remet le délai à zéro.
+- Les sondes partent de `serveur1`, c'est lui qui a activé `SO_KEEPALIVE` : elles portent le port source
+  `{lazy}`. La réponse de `m1` qui suit chacune n'en est pas une.
+- La plage de ports ne vaut que pour les connexions suivantes ; `sysctl net.ipv4.ip_local_port_range`
+  doit afficher vos deux bornes.
+""").format(lazy=d.port_lazy), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur1` :
+
+```
+sysctl -w net.ipv4.tcp_keepalive_time={ka} net.ipv4.tcp_keepalive_intvl={intvl} net.ipv4.tcp_keepalive_probes={probes}
+```
+
+Sur `m1`, dans un premier terminal :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/keepalive.pcap tcp port {lazy}
+```
+
+dans un second, `nc -q 1 serveur1 {lazy}`, une ligne, {wait} secondes d'attente, Ctrl-C ; Ctrl-C aussi
+dans le premier, puis :
+
+```
+chmod a+r /shared/keepalive.pcap
+tshark -r /shared/keepalive.pcap -Y 'tcp.analysis.keep_alive'
+```
+
+La deuxième colonne est l'heure de chaque sonde, en secondes. Ensuite, toujours sur `m1` :
+
+```
+sysctl -w net.ipv4.ip_local_port_range="{low} {high}"
+echo bonjour | nc -q 1 serveur1 {open}
+ss -tan
+```
+""").format(lazy=d.port_lazy, open=d.port_open, ka=d.keepalive_time, intvl=KEEPALIVE_INTVL,
+                  probes=KEEPALIVE_PROBES, wait=2 * d.keepalive_time + 10, low=PORT_RANGE[0],
+                  high=PORT_RANGE[1]), level=3)
             + tr("""
 - intervalle observé entre deux sondes keepalive de `serveur1` (en secondes) : @@{intervalle:[0-9]+}@@
 - *Recv-Q* d'un socket `LISTEN` dans `ss -ltn` : @@{recvq:>le nombre de connexions établies en attente d'accept()|le nombre d'octets reçus non lus|le nombre de SYN reçus depuis le démarrage}@@
 - les SYN cookies servent à @@{syncookies:>répondre aux SYN sans mémoriser d'état quand la file des demi-connexions est pleine|chiffrer la poignée de main|authentifier le client par un cookie HTTP}@@
 - *Checksum: incorrect* sur les segments émis par `m1` : @@{checksum:>la carte réseau calcule la somme de contrôle après la capture (offload)|les segments sont corrompus par netem|Wireshark ne sait pas calculer les sommes TCP}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'intervalle est la différence entre les heures de deux sondes successives de `serveur1` ;
+la section @@ref:extras@@ dit lequel des trois paramètres le fixe quand l'autre bout répond. *Recv-Q*,
+les SYN cookies et la somme de contrôle y ont chacun leur paragraphe.
+"""))
             + instructor(tr("""
 **Solution.** Avec `tcp_keepalive_time = {ka}`, la première sonde part {ka} s après le dernier
 échange ; comme `m1` répond, la suivante repart {ka} s plus tard (l'intervalle `intvl` ne joue
@@ -2266,6 +2765,83 @@ read the options announced by `serveur1` in its `SYN, ACK` (the MSS is explained
 its interfaces: `ip link` on `serveur1`).
 """,
     """
+**Indice 1.** L'ouverture, la fermeture et les options du `SYN` sont dans la section @@ref:connection@@,
+les drapeaux et le MSS dans la section @@ref:segment@@, `tcpdump`, `nc` et les filtres de Wireshark dans
+la section @@ref:tools@@.
+""": """
+**Hint 1.** The opening, the closing and the options of the `SYN` are in section @@ref:connection@@,
+the flags and the MSS in section @@ref:segment@@, `tcpdump`, `nc` and the Wireshark filters in section
+@@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- Lancez `tcpdump` **avant** `nc`, et arrêtez-le par Ctrl-C une fois `nc` terminé : une capture commencée
+  trop tard n'a pas les trames d'ouverture, donc pas les options.
+- `tcpdump -# -nr /shared/connexion.pcap` numérote les trames comme Wireshark. N'ajoutez pas de filtre à
+  la relecture : les numéros ne compteraient plus que les trames retenues.
+- Le fichier ne doit contenir que ce que demande l'énoncé : le filtre `tcp port {port}` et l'interface
+  `eth0`. Si vous avez refait l'expérience, relevez les numéros dans le **dernier** fichier.
+- Chaque côté annonce ses propres options : ne lisez pas celles du `SYN` de `m1`.
+""": """
+**Hint 2.**
+
+- Start `tcpdump` **before** `nc`, and stop it with Ctrl-C once `nc` is over: a capture started too late
+  has no opening frames, hence no options.
+- `tcpdump -# -nr /shared/connexion.pcap` numbers the frames as Wireshark does. Add no filter when you
+  read the file: the numbers would only count the frames that are kept.
+- The file must only hold what the instructions ask for: the filter `tcp port {port}` and the interface
+  `eth0`. If you did the experiment again, read the numbers in the **last** file.
+- Each side announces its own options: do not read those of the `SYN` of `m1`.
+""",
+    """
+**Indice 3.** Sur `m1`, dans un premier terminal :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/connexion.pcap tcp port {port}
+```
+
+dans un second :
+
+```
+echo bonjour | nc -q 1 serveur1 {port}
+```
+
+puis Ctrl-C dans le premier, et :
+
+```
+chmod a+r /shared/connexion.pcap
+tcpdump -# -nr /shared/connexion.pcap
+```
+
+Sur chaque ligne, l'émetteur est à gauche du `>` et les drapeaux sont entre crochets : `[S]` pour `SYN`,
+`[S.]` pour `SYN, ACK`, `[.]` pour `ACK` seul, un `F` pour `FIN`. Les options sont à la fin de la ligne,
+dans `options [...]`.
+""": """
+**Hint 3.** On `m1`, in a first terminal:
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/connexion.pcap tcp port {port}
+```
+
+in a second one:
+
+```
+echo bonjour | nc -q 1 serveur1 {port}
+```
+
+then Ctrl-C in the first one, and:
+
+```
+chmod a+r /shared/connexion.pcap
+tcpdump -# -nr /shared/connexion.pcap
+```
+
+On each line, the sender is on the left of the `>` and the flags are between brackets: `[S]` for `SYN`,
+`[S.]` for `SYN, ACK`, `[.]` for `ACK` alone, an `F` for `FIN`. The options are at the end of the line,
+in `options [...]`.
+""",
+    """
 - numéro de la trame `SYN` : @@{syn:[0-9]+}@@ ; de la trame `SYN, ACK` : @@{synack:[0-9]+}@@ ; de la trame `ACK` qui termine l'ouverture : @@{ack:[0-9]+}@@
 - numéro de la première trame portant `FIN` : @@{fin:[0-9]+}@@, envoyée par @@{fin_from:>m1|serveur1}@@
 - options du `SYN, ACK` de `serveur1` : MSS @@{mss:[0-9]+}@@ octets, facteur d'échelle de fenêtre (*window scale*, valeur du décalage) @@{wscale:[0-9]+}@@, SACK permis @@{sack:>oui|non}@@
@@ -2273,6 +2849,18 @@ its interfaces: `ip link` on `serveur1`).
 - number of the `SYN` frame: @@{syn:[0-9]+}@@; of the `SYN, ACK` frame: @@{synack:[0-9]+}@@; of the `ACK` frame that completes the opening: @@{ack:[0-9]+}@@
 - number of the first frame carrying `FIN`: @@{fin:[0-9]+}@@, sent by @@{fin_from:>m1|serveur1}@@
 - options of the `SYN, ACK` of `serveur1`: MSS @@{mss:[0-9]+}@@ bytes, window scale factor (the shift count) @@{wscale:[0-9]+}@@, SACK permitted @@{sack:>yes>>>oui|no>>>non}@@
+""",
+    """
+**Indice 1.** Les numéros sont dans la première colonne de Wireshark ou de `tcpdump -#` ; l'émetteur
+d'une trame, dans sa colonne *Source*. Les trois options se lisent sur la trame `SYN, ACK` : `mss`,
+`wscale` et `sackOK` dans `tcpdump` ; Wireshark écrit le décalage puis, entre parenthèses, le
+multiplicateur : gardez le premier. Le générateur qui peut bloquer est nommé à la fin de la section
+@@ref:tools@@.
+""": """
+**Hint 1.** The numbers are in the first column of Wireshark or of `tcpdump -#`; the sender of a frame,
+in its *Source* column. The three options are read on the `SYN, ACK` frame: `mss`, `wscale` and `sackOK`
+in `tcpdump`; Wireshark writes the shift then, in parentheses, the multiplier: keep the first one. The
+generator that can block is named at the end of section @@ref:tools@@.
 """,
     """
 **Solution.** `/dev/random` bloque (sur les noyaux récents seulement avant que le réservoir soit
@@ -2336,6 +2924,75 @@ Count the `SYN`s sent by `m1` and observe the intervals (the parameter
 `net.ipv4.tcp_syn_retries` of `m1` has been changed from its default value).
 """,
     """
+**Indice 1.** Ce que répondent un port fermé et un port filtré, et la règle des retransmissions du `SYN`,
+sont à la fin de la section @@ref:connection@@ ; le délai entre deux envois, dans la section
+@@ref:reliability@@ (RTO).
+""": """
+**Hint 1.** What a closed port and a filtered port answer, and the rule of the `SYN` retransmissions,
+are at the end of section @@ref:connection@@; the time between two sendings is in section
+@@ref:reliability@@ (RTO).
+""",
+    """
+**Indice 2.**
+
+- Laissez `nc` aller jusqu'à son message (`Connection timed out`) : arrêté plus tôt, il manque des `SYN`.
+  Cela peut prendre une demi-minute.
+- Dans une capture, comptez aussi le premier `SYN` : `net.ipv4.tcp_syn_retries` ne compte que ceux qui le
+  suivent. Lisez ce paramètre sur `m1`, ne le changez pas : l'évaluation le vérifie.
+- Vous comptez plus de `SYN` que prévu, les premiers à une seconde d'intervalle ? Un noyau récent ajoute
+  des essais à délai fixe, `net.ipv4.tcp_syn_linear_timeouts` ; mis à 0 sur `m1`, il rend le comportement
+  décrit dans le cours, celui que demande la question.
+- `tcpdump -ttt` affiche le temps écoulé depuis la ligne précédente : l'intervalle se lit directement.
+""": """
+**Hint 2.**
+
+- Let `nc` go on until its message (`Connection timed out`): stopped earlier, some `SYN`s are missing. It
+  may take half a minute.
+- In a capture, count the first `SYN` too: `net.ipv4.tcp_syn_retries` only counts those that follow it.
+  Read this parameter on `m1`, do not change it: the evaluation checks it.
+- You count more `SYN`s than expected, the first ones one second apart? A recent kernel adds tries at a
+  fixed delay, `net.ipv4.tcp_syn_linear_timeouts`; set to 0 on `m1`, it gives back the behaviour
+  described in the course, the one the question is about.
+- `tcpdump -ttt` shows the time since the previous line: the interval is read directly.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+sysctl net.ipv4.tcp_syn_retries
+sysctl -w net.ipv4.tcp_syn_linear_timeouts=0
+tcpdump -ttt -ni eth0 'tcp port {closed} or tcp port {filtered}'
+```
+
+et, dans un second terminal :
+
+```
+nc -zv serveur1 {closed}
+time nc -zv serveur1 {filtered}
+```
+
+Pour le premier port, regardez la trame qui revient de `serveur1` ; pour le second, comptez les lignes
+`[S]` et lisez le temps au début de chacune.
+""": """
+**Hint 3.** On `m1`:
+
+```
+sysctl net.ipv4.tcp_syn_retries
+sysctl -w net.ipv4.tcp_syn_linear_timeouts=0
+tcpdump -ttt -ni eth0 'tcp port {closed} or tcp port {filtered}'
+```
+
+and, in a second terminal:
+
+```
+nc -zv serveur1 {closed}
+time nc -zv serveur1 {filtered}
+```
+
+For the first port, look at the frame that comes back from `serveur1`; for the second one, count the
+`[S]` lines and read the time at the beginning of each.
+""",
+    """
 - réponse de `serveur1` à un `SYN` sur le port fermé : @@{ferme:>un segment RST (Connection refused)|un segment SYN, ACK|un message ICMP port unreachable|rien du tout}@@
 - nombre total de segments `SYN` envoyés par `m1` vers le port filtré : @@{nb_syn:[0-9]+}@@
 - intervalle entre deux `SYN` successifs : @@{intervalle:>il double à chaque fois (1 s, 2 s, 4 s…)|constant, une seconde|aléatoire}@@
@@ -2343,6 +3000,17 @@ Count the `SYN`s sent by `m1` and observe the intervals (the parameter
 - answer of `serveur1` to a `SYN` on the closed port: @@{ferme:>an RST segment (Connection refused)>>>un segment RST (Connection refused)|a SYN, ACK segment>>>un segment SYN, ACK|an ICMP port unreachable message>>>un message ICMP port unreachable|nothing at all>>>rien du tout}@@
 - total number of `SYN` segments sent by `m1` to the filtered port: @@{nb_syn:[0-9]+}@@
 - interval between two successive `SYN`s: @@{intervalle:>it doubles each time (1 s, 2 s, 4 s…)>>>il double à chaque fois (1 s, 2 s, 4 s…)|constant, one second>>>constant, une seconde|random>>>aléatoire}@@
+""",
+    """
+**Indice 1.** La réponse du port fermé se lit dans la capture (les drapeaux de la trame de `serveur1`) et
+dans le message de `nc`. Le nombre de `SYN` se compte dans la capture du port filtré, et se vérifie avec
+`sysctl net.ipv4.tcp_syn_retries` et la règle de la section @@ref:connection@@ ; les intervalles, avec
+l'heure des trames.
+""": """
+**Hint 1.** The answer of the closed port is read in the capture (the flags of the frame from
+`serveur1`) and in the message of `nc`. The number of `SYN`s is counted in the capture of the filtered
+port, and checked with `sysctl net.ipv4.tcp_syn_retries` and the rule of section @@ref:connection@@; the
+intervals, with the time of the frames.
 """,
     """
 **Solution.** Port fermé : `serveur1` répond `RST, ACK` immédiatement (`nc: connect … Connection
@@ -2379,11 +3047,83 @@ Then run `echo bonjour | nc -q 1 serveur1 {open}` again (the service that closes
 read `ss -tan` again on both machines right afterwards.
 """,
     """
+**Indice 1.** Les états d'une fermeture, du côté de celui qui ferme en premier et de l'autre, sont dans
+la section @@ref:connection@@ ; `ss -tan`, dans la section @@ref:tools@@ et dans `man ss`.
+""": """
+**Hint 1.** The states of a closing, on the side that closes first and on the other one, are in section
+@@ref:connection@@; `ss -tan` is in section @@ref:tools@@ and in `man ss`.
+""",
+    """
+**Indice 2.**
+
+- `nc` peut ne pas rendre la main après Ctrl-D vers le port `{lazy}` : laissez-le et lisez les états dans
+  d'autres terminaux, puis Ctrl-C.
+- Lisez les deux machines pour la **même** connexion : le port source de `m1` est le même des deux côtés.
+- Ne tardez pas : une fois `nc` terminé, l'entrée de `m1` disparaît au bout d'une minute ; il faut alors
+  recommencer.
+- Pour le port `{open}`, une ligne absente d'une machine est aussi une observation : la connexion y est
+  complètement fermée.
+""": """
+**Hint 2.**
+
+- `nc` may not give the prompt back after Ctrl-D towards port `{lazy}`: leave it and read the states in
+  other terminals, then Ctrl-C.
+- Read both machines for the **same** connection: the source port of `m1` is the same on both sides.
+- Do not wait too long: once `nc` is over, the entry of `m1` disappears after one minute; then you have
+  to start again.
+- For port `{open}`, a line missing on one machine is an observation too: the connection is completely
+  closed there.
+""",
+    """
+**Indice 3.** Sur `m1` : `nc -q 1 serveur1 {lazy}`, une ligne, Ctrl-D ; puis, dans d'autres terminaux,
+sur `serveur1` **et** sur `m1` :
+
+```
+ss -tan | grep {lazy}
+```
+
+Ensuite sur `m1` :
+
+```
+echo bonjour | nc -q 1 serveur1 {open}
+ss -tano | grep {open}
+```
+
+et tout de suite la même commande `ss` sur `serveur1`. L'état est dans la première colonne ; avec `-o`,
+`timer:(…)` donne le temps qu'il reste à l'entrée : relancez `ss` pour le voir décroître.
+""": """
+**Hint 3.** On `m1`: `nc -q 1 serveur1 {lazy}`, a line, Ctrl-D; then, in other terminals, on `serveur1`
+**and** on `m1`:
+
+```
+ss -tan | grep {lazy}
+```
+
+Then on `m1`:
+
+```
+echo bonjour | nc -q 1 serveur1 {open}
+ss -tano | grep {open}
+```
+
+and right away the same `ss` command on `serveur1`. The state is in the first column; with `-o`,
+`timer:(…)` gives the time the entry has left: run `ss` again to see it go down.
+""",
+    """
 - état sur `serveur1` de la connexion vers `{lazy}` après la fermeture côté `m1` : @@{{etat_serveur:>CLOSE-WAIT|FIN-WAIT-2|TIME-WAIT|ESTAB|LAST-ACK}}@@ ; état sur `m1` : @@{{etat_client:>FIN-WAIT-2|CLOSE-WAIT|TIME-WAIT|ESTAB|LAST-ACK}}@@
 - après la connexion vers `{open}` fermée des deux côtés, qui garde une entrée `TIME-WAIT` ? @@{{tw_qui:>m1, qui a fermé en premier|serveur1, qui a fermé en dernier|les deux machines}}@@ pendant @@{{tw_duree:>60 s|2 s|10 minutes|jusqu'au redémarrage}}@@
 """: """
 - state on `serveur1` of the connection to `{lazy}` after the closing on the `m1` side: @@{{etat_serveur:>CLOSE-WAIT|FIN-WAIT-2|TIME-WAIT|ESTAB|LAST-ACK}}@@; state on `m1`: @@{{etat_client:>FIN-WAIT-2|CLOSE-WAIT|TIME-WAIT|ESTAB|LAST-ACK}}@@
 - once the connection to `{open}` is closed on both sides, who keeps a `TIME-WAIT` entry? @@{{tw_qui:>m1, which closed first>>>m1, qui a fermé en premier|serveur1, which closed last>>>serveur1, qui a fermé en dernier|both machines>>>les deux machines}}@@ for @@{{tw_duree:>60 s|2 s|10 minutes|until the next reboot>>>jusqu'au redémarrage}}@@
+""",
+    """
+**Indice 1.** Les deux états sont dans la première colonne de `ss -tan`, sur la ligne du port `{lazy}` de
+chaque machine. Pour `TIME-WAIT`, cherchez quelle machine a encore une ligne après la fermeture
+complète ; la durée est dans la section @@ref:connection@@ et se voit dans le `timer` de `ss -tano`.
+""": """
+**Hint 1.** The two states are in the first column of `ss -tan`, on the line of port `{lazy}` of each
+machine. For `TIME-WAIT`, look for the machine that still has a line after the complete closing; the
+duration is in section @@ref:connection@@ and shows in the `timer` of `ss -tano`.
 """,
     """
 **Solution.** Vers `{lazy}` : le `FIN` de `m1` est acquitté mais l'application de `serveur1` n'a
@@ -2450,6 +3190,86 @@ during the suspension? Identify a segment of `serveur1` announcing a **zero wind
 **zero window probe** sent by `m1`.
 """,
     """
+**Indice 1.** La fenêtre nulle et les sondes, avec la forme qu'elles ont sous Linux, sont à la fin de la
+section @@ref:flow-control@@ ; les filtres de Wireshark dans la section @@ref:tools@@.
+""": """
+**Hint 1.** The zero window and the probes, with the form they have under Linux, are at the end of
+section @@ref:flow-control@@; the Wireshark filters are in section @@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- Les 100 Mo peuvent passer en deux secondes, avant votre Ctrl-Z. Suspendez alors `nc`
+  **dès son lancement**, avant l'envoi : la connexion s'ouvre quand même (le noyau s'en charge), et la
+  fenêtre se ferme aussitôt.
+- Gardez `-s 128` et le filtre `tcp port {nc}` : une capture de plus de 20 Mo n'est pas lue par
+  l'évaluation.
+- Les sondes partent de plus en plus espacées : une dizaine de secondes de suspension en montre
+  plusieurs.
+- Ne cherchez pas la sonde parmi les trames de `serveur1` : lui ne fait qu'y répondre. Celle qu'on
+  demande part de `m1`, après une fenêtre nulle, et ne porte pas de données (`Len=0`).
+""": """
+**Hint 2.**
+
+- The 100 MB can go through in two seconds, before your Ctrl-Z. Then suspend `nc`
+  **as soon as it is started**, before the sending: the connection opens all the same (the kernel does
+  it), and the window closes at once.
+- Keep `-s 128` and the filter `tcp port {nc}`: a capture of more than 20 MB is not read by the
+  evaluation.
+- The probes are sent further and further apart: some ten seconds of suspension show several of them.
+- Do not look for the probe among the frames of `serveur1`: it only answers them. The one you are asked
+  for leaves from `m1`, after a zero window, and carries no data (`Len=0`).
+""",
+    """
+**Indice 3.** Sur `serveur1`, `nc -l -p {nc} > /dev/null`, puis aussitôt Ctrl-Z. Sur `m1`, dans un
+premier terminal :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/fenetre.pcap tcp port {nc}
+```
+
+dans un second :
+
+```
+dd if=/dev/urandom bs=1M count=100 | nc -q 1 serveur1 {nc}
+```
+
+Dix secondes plus tard, `fg` sur `serveur1` ; à la fin du transfert, Ctrl-C dans le premier terminal,
+puis :
+
+```
+chmod a+r /shared/fenetre.pcap
+tshark -r /shared/fenetre.pcap -Y 'tcp.analysis.zero_window' | head -3
+tshark -r /shared/fenetre.pcap -Y 'tcp.analysis.zero_window_probe || tcp.analysis.keep_alive' | head -3
+```
+
+La première colonne est le numéro de la trame ; les ports sont ceux de part et d'autre du `→` après
+`TCP`.
+""": """
+**Hint 3.** On `serveur1`, `nc -l -p {nc} > /dev/null`, then Ctrl-Z at once. On `m1`, in a first
+terminal:
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/fenetre.pcap tcp port {nc}
+```
+
+in a second one:
+
+```
+dd if=/dev/urandom bs=1M count=100 | nc -q 1 serveur1 {nc}
+```
+
+Ten seconds later, `fg` on `serveur1`; at the end of the transfer, Ctrl-C in the first terminal, then:
+
+```
+chmod a+r /shared/fenetre.pcap
+tshark -r /shared/fenetre.pcap -Y 'tcp.analysis.zero_window' | head -3
+tshark -r /shared/fenetre.pcap -Y 'tcp.analysis.zero_window_probe || tcp.analysis.keep_alive' | head -3
+```
+
+The first column is the number of the frame; the ports are those on either side of the `→` after `TCP`.
+""",
+    """
 - numéro d'une trame de `serveur1` annonçant une fenêtre nulle (`win 0`) : @@{zero_win:[0-9]+}@@
 - numéro d'une trame *Zero Window Probe* (ou *Keep-Alive*) envoyée par `m1` pendant que la fenêtre est nulle : @@{probe:[0-9]+}@@ ; port source de ce segment : @@{port_client:[0-9]+}@@, port destination : @@{port_serveur:[0-9]+}@@
 - pourquoi la fenêtre tombe-t-elle à zéro ? @@{explication:>le tampon de réception de serveur1 est plein : nc, suspendu, ne lit plus|le réseau est saturé entre m1 et serveur1|m1 a épuisé sa fenêtre de congestion|serveur1 a fermé la connexion}@@
@@ -2457,6 +3277,15 @@ during the suspension? Identify a segment of `serveur1` announcing a **zero wind
 - number of a frame of `serveur1` announcing a zero window (`win 0`): @@{zero_win:[0-9]+}@@
 - number of a *Zero Window Probe* (or *Keep-Alive*) frame sent by `m1` while the window is zero: @@{probe:[0-9]+}@@; source port of this segment: @@{port_client:[0-9]+}@@, destination port: @@{port_serveur:[0-9]+}@@
 - why does the window drop to zero? @@{explication:>the receive buffer of serveur1 is full: nc, suspended, no longer reads>>>le tampon de réception de serveur1 est plein : nc, suspendu, ne lit plus|the network between m1 and serveur1 is saturated>>>le réseau est saturé entre m1 et serveur1|m1 has used up its congestion window>>>m1 a épuisé sa fenêtre de congestion|serveur1 has closed the connection>>>serveur1 a fermé la connexion}@@
+""",
+    """
+**Indice 1.** Prenez une trame de la liste `tcp.analysis.zero_window` (source `serveur1`), puis une trame
+de la liste des sondes (source `m1`) : les deux ports sont ceux de cette seconde trame. Pour la dernière
+ligne, relisez dans la section @@ref:flow-control@@ ce que mesure la fenêtre annoncée.
+""": """
+**Hint 1.** Take a frame of the `tcp.analysis.zero_window` list (source `serveur1`), then a frame of
+the list of probes (source `m1`): the two ports are those of this second frame. For the last line, read
+again in section @@ref:flow-control@@ what the announced window measures.
 """,
     """
 **Solution.** Pendant la suspension, `nc` ne lit plus son socket : le tampon de réception de
@@ -2523,11 +3352,104 @@ sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
 ```
 """,
     """
+**Indice 1.** L'autotuning, `tcp_rmem` et la relation entre fenêtre, RTT et débit sont dans la section
+@@ref:flow-control@@.
+""": """
+**Hint 1.** The autotuning, `tcp_rmem` and the relation between window, RTT and rate are in section
+@@ref:flow-control@@.
+""",
+    """
+**Indice 2.**
+
+- Réglez les deux `sysctl` **avant** de lancer `nc -l` : ils valent pour les connexions ouvertes ensuite.
+- Avec cette fenêtre, les 100 Mo dureraient plusieurs minutes : `count=2` suffit, ou Ctrl-C.
+- Pendant le transfert, `snd_wnd:` dans `ss -ti dst serveur1` sur `m1` est la fenêtre annoncée par
+  `serveur1`, en octets. Elle est plus petite que le tampon réglé : retenez l'ordre de grandeur, et si
+  elle bouge.
+- N'oubliez pas de remettre les deux valeurs d'origine : `sysctl net.ipv4.tcp_rmem` doit de nouveau finir
+  par `6291456`.
+""": """
+**Hint 2.**
+
+- Set the two `sysctl`s **before** you start `nc -l`: they hold for the connections opened afterwards.
+- With this window, the 100 MB would last several minutes: `count=2` is enough, or Ctrl-C.
+- During the transfer, `snd_wnd:` in `ss -ti dst serveur1` on `m1` is the window announced by `serveur1`,
+  in bytes. It is smaller than the buffer you set: keep the order of magnitude, and whether it moves.
+- Do not forget to put the two original values back: `sysctl net.ipv4.tcp_rmem` must end with `6291456`
+  again.
+""",
+    """
+**Indice 3.** Sur `serveur1` :
+
+```
+sysctl -w net.ipv4.tcp_moderate_rcvbuf=0
+sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
+nc -l -p {nc} > /dev/null
+```
+
+Sur `m1`, dans deux terminaux, le transfert puis, pendant qu'il dure, la fenêtre :
+
+```
+dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
+```
+
+```
+watch -n 0.5 "ss -ti dst serveur1"
+```
+
+Enfin sur `serveur1`, les valeurs d'origine :
+
+```
+sysctl -w net.ipv4.tcp_moderate_rcvbuf=1
+sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
+```
+
+Relancez alors `nc -l` et refaites le transfert avec `count=100`, pour avoir le temps de lire la
+fenêtre ; `dd` affiche le débit de chacun des deux.
+""": """
+**Hint 3.** On `serveur1`:
+
+```
+sysctl -w net.ipv4.tcp_moderate_rcvbuf=0
+sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
+nc -l -p {nc} > /dev/null
+```
+
+On `m1`, in two terminals, the transfer then, while it lasts, the window:
+
+```
+dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
+```
+
+```
+watch -n 0.5 "ss -ti dst serveur1"
+```
+
+Finally on `serveur1`, the original values:
+
+```
+sysctl -w net.ipv4.tcp_moderate_rcvbuf=1
+sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
+```
+
+Then start `nc -l` again and run the transfer with `count=100`, to have time to read the window; `dd`
+prints the rate of each of the two.
+""",
+    """
 - la fenêtre de réception annoncée par `serveur1` @@{fenetre:>reste autour de 10 ko pendant tout le transfert|grandit jusqu'à plusieurs Mo comme avant|est nulle en permanence}@@
 - le débit du transfert est @@{debit:>bien plus faible : borné par fenêtre / RTT (environ 10 ko toutes les 20 ms)|identique : la fenêtre ne joue pas sur le débit|plus élevé : les segments sont plus petits}@@
 """: """
 - the receive window announced by `serveur1` @@{fenetre:>stays around 10 kB during the whole transfer>>>reste autour de 10 ko pendant tout le transfert|grows up to several MB as before>>>grandit jusqu'à plusieurs Mo comme avant|is zero all the time>>>est nulle en permanence}@@
 - the throughput of the transfer is @@{debit:>much lower: bounded by window / RTT (about 10 kB every 20 ms)>>>bien plus faible : borné par fenêtre / RTT (environ 10 ko toutes les 20 ms)|the same: the window has no effect on the throughput>>>identique : la fenêtre ne joue pas sur le débit|higher: the segments are smaller>>>plus élevé : les segments sont plus petits}@@
+""",
+    """
+**Indice 1.** La fenêtre se lit dans *Window Scaling* de Wireshark, ou dans `snd_wnd:` de `ss -ti` sur
+`m1` ; le débit, dans *Graphiques d'E/S* ou dans la durée du transfert. Le calcul qui relie les deux est
+dans la section @@ref:flow-control@@.
+""": """
+**Hint 1.** The window is read in *Window Scaling* of Wireshark, or in `snd_wnd:` of `ss -ti` on `m1`;
+the rate, in *I/O Graphs* or in the duration of the transfer. The computation that relates the two is in
+section @@ref:flow-control@@.
 """,
     """
 **Solution.** Avec `tcp_rmem` max = 10240 le facteur d'échelle annoncé tombe à 0 et la fenêtre reste
@@ -2626,11 +3548,92 @@ sent by `m1`, and at the time taken (the first ten one-byte segments leave befor
 and send again (restart `nc -l` on `serveur1`). What happens now?
 """,
     """
+**Indice 1.** L'algorithme de Nagle et `TCP_NODELAY` sont dans la section @@ref:nagle@@ ; `nc -l` et
+`tcpdump`, dans la section @@ref:tools@@.
+""": """
+**Hint 1.** Nagle's algorithm and `TCP_NODELAY` are in section @@ref:nagle@@; `nc -l` and `tcpdump` are
+in section @@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- `ConnectionRefusedError: [Errno 111] Connection refused` : `nc -l` s'arrête à la fin de chaque
+  connexion ; relancez-le sur `serveur1` avant chaque essai.
+- La ligne `s.setsockopt(...)` va dans le bloc `with`, avec la même indentation que `s.connect(...)` et
+  avant la boucle : l'option ne vaut que pour les envois qui la suivent.
+- `nagle.py` ne doit pas contenir le mot `TCP_NODELAY`, même en commentaire ; et gardez l'hôte et le port
+  sur la ligne de commande : l'évaluation lance les deux scripts vers une autre machine.
+- Comptez les segments de `m1` qui portent des données : `length` différent de 0 dans
+  `tcpdump -ni eth0 tcp dst port {nc}`.
+""": """
+**Hint 2.**
+
+- `ConnectionRefusedError: [Errno 111] Connection refused`: `nc -l` stops at the end of each connection;
+  start it again on `serveur1` before each try.
+- The line `s.setsockopt(...)` goes in the `with` block, with the same indentation as `s.connect(...)`
+  and before the loop: the option only holds for the sendings that follow it.
+- `nagle.py` must not contain the word `TCP_NODELAY`, not even in a comment; and keep the host and the
+  port on the command line: the evaluation runs the two scripts towards another machine.
+- Count the segments of `m1` that carry data: `length` other than 0 in
+  `tcpdump -ni eth0 tcp dst port {nc}`.
+""",
+    """
+**Indice 3.** Le script de l'énoncé une fois dans `/root/nagle.py`, sur `m1`, le second s'en déduit :
+
+```
+sed '/s.connect(/a\\    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)' /root/nagle.py > /root/nagle_nodelay.py
+diff /root/nagle.py /root/nagle_nodelay.py
+```
+
+Pour chacun des deux : `nc -l -p {nc} > /dev/null` sur `serveur1`, `tcpdump -ni eth0 tcp dst port {nc}`
+dans un terminal de `m1`, et dans un autre l'une de ces lignes :
+
+```
+python3 /root/nagle.py serveur1 {nc}
+```
+
+```
+python3 /root/nagle_nodelay.py serveur1 {nc}
+```
+
+Comparez le nombre de lignes dont `length` n'est pas 0, et leur taille.
+""": """
+**Hint 3.** Once the script of the instructions is in `/root/nagle.py`, on `m1`, the second one is made
+from it:
+
+```
+sed '/s.connect(/a\\    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)' /root/nagle.py > /root/nagle_nodelay.py
+diff /root/nagle.py /root/nagle_nodelay.py
+```
+
+For each of the two: `nc -l -p {nc} > /dev/null` on `serveur1`, `tcpdump -ni eth0 tcp dst port {nc}` in a
+terminal of `m1`, and in another one, one of these lines:
+
+```
+python3 /root/nagle.py serveur1 {nc}
+```
+
+```
+python3 /root/nagle_nodelay.py serveur1 {nc}
+```
+
+Compare the number of lines whose `length` is not 0, and their size.
+""",
+    """
 - sans `TCP_NODELAY`, les 110 octets partent en deux segments parce que @@{pourquoi:>Nagle accumule les petites écritures tant qu'un segment n'est pas acquitté|le serveur demande de gros segments|le noyau attend que le tampon d'émission soit plein|le script est trop lent}@@
 - avec `TCP_NODELAY`, @@{nodelay:>chaque send() part immédiatement dans son propre segment, tant que la fenêtre de congestion le permet|les segments sont plus gros|rien ne change|l'envoi est plus lent}@@
 """: """
 - without `TCP_NODELAY`, the 110 bytes leave in two segments because @@{pourquoi:>Nagle accumulates the small writes as long as a segment is unacknowledged>>>Nagle accumule les petites écritures tant qu'un segment n'est pas acquitté|the server asks for big segments>>>le serveur demande de gros segments|the kernel waits for the send buffer to be full>>>le noyau attend que le tampon d'émission soit plein|the script is too slow>>>le script est trop lent}@@
 - with `TCP_NODELAY`, @@{nodelay:>each send() leaves immediately in its own segment, as long as the congestion window allows it>>>chaque send() part immédiatement dans son propre segment, tant que la fenêtre de congestion le permet|the segments are bigger>>>les segments sont plus gros|nothing changes>>>rien ne change|the sending is slower>>>l'envoi est plus lent}@@
+""",
+    """
+**Indice 1.** La règle de Nagle et l'effet de l'option sont dans la section @@ref:nagle@@. Comparez le
+nombre et la **taille** des segments des deux captures plutôt que leurs heures : sans l'option, le second
+segment porte aussi le `FIN` (`F`), et c'est la fermeture qui le fait partir tout de suite.
+""": """
+**Hint 1.** Nagle's rule and the effect of the option are in section @@ref:nagle@@. Compare the number
+and the **size** of the segments of the two captures rather than their times: without the option, the
+second segment also carries the `FIN` (`F`), and it is the closing that sends it right away.
 """,
     """
 **Solution.** Sans option, Nagle envoie le premier octet tout de suite puis accumule les suivants
@@ -2703,6 +3706,68 @@ Start `iperf3 -s` on `serveur1`, the script on `m1`, then `iperf3 -c serveur1 -t
 file (`head`) and at the value of `sysctl net.ipv4.tcp_congestion_control`. What do you notice?
 """,
     """
+**Indice 1.** `cwnd`, `ssthresh` et les phases d'une connexion sont dans la section @@ref:congestion@@ ;
+`ss -ti` et `iperf3`, dans la section @@ref:tools@@.
+""": """
+**Hint 1.** `cwnd`, `ssthresh` and the phases of a connection are in section @@ref:congestion@@;
+`ss -ti` and `iperf3` are in section @@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- Le script **ajoute** au fichier (`>>`) : supprimez `/shared/cwnd.csv` avant de recommencer, et lancez
+  le script avant `iperf3`, le début est le plus intéressant.
+- Il s'écoule cinq RTT en 0,1 s : avec `sleep 0.02`, vous verrez `cwnd` croître pas à pas.
+- `iperf3` ouvre deux connexions, celle des ordres et celle des données : deux lignes par passage, dont
+  une seule évolue.
+- `rcv_ssthresh:` contient aussi `ssthresh:` : le script peut noter dans la seconde colonne cette autre
+  valeur. Écrivez `/ ssthresh:([0-9]+)/`, avec une espace, pour ne garder que le bon champ.
+""": """
+**Hint 2.**
+
+- The script **appends** to the file (`>>`): delete `/shared/cwnd.csv` before you start again, and start
+  the script before `iperf3`, the beginning is the most interesting part.
+- Five RTTs go by in 0.1 s: with `sleep 0.02`, you will see `cwnd` grow step by step.
+- `iperf3` opens two connections, the one of the commands and the one of the data: two lines per round,
+  only one of which changes.
+- `rcv_ssthresh:` also contains `ssthresh:`: the script may write this other value in the second column.
+  Write `/ ssthresh:([0-9]+)/`, with a space, to keep the right field only.
+""",
+    """
+**Indice 3.** Sur `serveur1`, `iperf3 -s`. Sur `m1`, le script de l'énoncé étant dans `/root/cwnd.sh` :
+
+```
+sysctl net.ipv4.tcp_congestion_control
+sed -i -e 's/sleep 0.1/sleep 0.02/' -e 's,/ssthresh:,/ ssthresh:,' /root/cwnd.sh
+rm -f /shared/cwnd.csv
+bash /root/cwnd.sh /shared/cwnd.csv &
+iperf3 -c serveur1 -t 10
+kill $!
+chmod a+r /shared/cwnd.csv
+head -60 /shared/cwnd.csv
+```
+
+Suivez la ligne qui change d'un passage à l'autre : comparez chaque valeur à la précédente, et cherchez à
+quel moment la seconde colonne se remplit.
+""": """
+**Hint 3.** On `serveur1`, `iperf3 -s`. On `m1`, with the script of the instructions in
+`/root/cwnd.sh`:
+
+```
+sysctl net.ipv4.tcp_congestion_control
+sed -i -e 's/sleep 0.1/sleep 0.02/' -e 's,/ssthresh:,/ ssthresh:,' /root/cwnd.sh
+rm -f /shared/cwnd.csv
+bash /root/cwnd.sh /shared/cwnd.csv &
+iperf3 -c serveur1 -t 10
+kill $!
+chmod a+r /shared/cwnd.csv
+head -60 /shared/cwnd.csv
+```
+
+Follow the line that changes from one round to the next: compare each value with the previous one, and
+look for the moment when the second column fills.
+""",
+    """
 - algorithme de congestion par défaut (`sysctl net.ipv4.tcp_congestion_control`) : @@{algo:[a-z0-9]+}@@
 - au début du transfert, `cwnd` croît de façon @@{croissance:>exponentielle : cwnd double à chaque RTT (slow start)|linéaire : un segment par RTT|constante : cwnd ne bouge pas}@@
 - `ssthresh` apparaît dans `ss -ti` @@{ssthresh_quand:>après la première perte|dès l'ouverture de la connexion|jamais sur ce réseau}@@
@@ -2710,6 +3775,17 @@ file (`head`) and at the value of `sysctl net.ipv4.tcp_congestion_control`. What
 - default congestion algorithm (`sysctl net.ipv4.tcp_congestion_control`): @@{algo:[a-z0-9]+}@@
 - at the start of the transfer, `cwnd` grows @@{croissance:>exponentially: cwnd doubles every RTT (slow start)>>>exponentielle : cwnd double à chaque RTT (slow start)|linearly: one segment per RTT>>>linéaire : un segment par RTT|not at all: cwnd stays the same>>>constante : cwnd ne bouge pas}@@
 - `ssthresh` appears in `ss -ti` @@{ssthresh_quand:>after the first loss>>>après la première perte|as soon as the connection opens>>>dès l'ouverture de la connexion|never on this network>>>jamais sur ce réseau}@@
+""",
+    """
+**Indice 1.** Le nom de l'algorithme est ce que répond `sysctl`, à lire avant d'y toucher dans la suite
+de la partie. Pour la croissance, faites le rapport et la différence de deux valeurs successives de
+`cwnd` au début de `cwnd.csv` : lequel des deux est constant ? La règle de `ssthresh:` est dans la
+section @@ref:congestion@@.
+""": """
+**Hint 1.** The name of the algorithm is what `sysctl` answers, to be read before you change it later
+in this part. For the growth, take the ratio and the difference of two successive values of `cwnd` at the
+beginning of `cwnd.csv`: which of the two is constant? The rule of `ssthresh:` is in section
+@@ref:congestion@@.
 """,
     """
 **Solution.** `cubic` ; `cwnd` part de 10 et double à chaque RTT (slow start) puis se stabilise :
@@ -2780,6 +3856,84 @@ serveur1 {nc}` on `m1`. In Wireshark, find a **retransmission** from `m1`
 `serveur1` carrying **SACK blocks** (`tcp.options.sack.count > 0`).
 """,
     """
+**Indice 1.** `tc … netem` et `iperf3` sont dans la section @@ref:tools@@, les retransmissions et SACK,
+avec leurs filtres, dans la section @@ref:reliability@@, l'effet des pertes sur `cwnd` dans la section
+@@ref:congestion@@.
+""": """
+**Hint 1.** `tc … netem` and `iperf3` are in section @@ref:tools@@, the retransmissions and SACK, with
+their filters, in section @@ref:reliability@@, the effect of losses on `cwnd` in section
+@@ref:congestion@@.
+""",
+    """
+**Indice 2.**
+
+- Mesurez le débit « sans perturbation » **avant** de toucher à `r1` ; `tc qdisc show` sur `r1` ne doit
+  montrer aucun `netem` à ce moment.
+- `Error: Exclusivity flag on, cannot modify.` : un `netem` est déjà en place sur cette interface ;
+  employez `tc qdisc replace` pour le corriger.
+- Un `ping` de `m1` à `serveur1` doit gagner environ 200 ms, le délai de chaque sens. S'il n'en gagne que
+  100, une des deux interfaces de `r1` manque.
+- Le transfert de 2 Mo dure une minute ou plus : une trentaine de secondes de capture contient déjà
+  plusieurs retransmissions, vous pouvez l'arrêter là.
+""": """
+**Hint 2.**
+
+- Measure the rate "without disturbance" **before** you touch `r1`; `tc qdisc show` on `r1` must show no
+  `netem` at that time.
+- `Error: Exclusivity flag on, cannot modify.`: a `netem` is already in place on this interface; use
+  `tc qdisc replace` to correct it.
+- A `ping` from `m1` to `serveur1` must gain about 200 ms, the delay of each direction. If it only gains
+  100, one of the two interfaces of `r1` is missing.
+- The transfer of 2 MB lasts a minute or more: some thirty seconds of capture already hold several
+  retransmissions, you may stop it there.
+""",
+    """
+**Indice 3.** Sur `serveur1`, `iperf3 -s` ; sur `m1`, `iperf3 -c serveur1 -t 10`. Puis sur `r1` :
+
+```
+tc qdisc replace dev eth0 root netem delay 100ms loss 5%
+tc qdisc replace dev eth1 root netem delay 100ms loss 5%
+tc qdisc show
+```
+
+De nouveau `iperf3 -c serveur1 -t 10` sur `m1`. Ensuite `nc -l -p {nc} > /dev/null` sur `serveur1`, et
+sur `m1` :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/pertes.pcap tcp port {nc} &
+sleep 1
+dd if=/dev/urandom bs=1M count=2 | timeout 30 nc -q 1 serveur1 {nc}
+kill %1; sleep 1
+chmod a+r /shared/pertes.pcap
+tshark -r /shared/pertes.pcap -Y 'tcp.analysis.retransmission && tcp.len > 0 && ip.src == {m1}' | head -3
+tshark -r /shared/pertes.pcap -Y 'tcp.options.sack.count > 0 && ip.src == {s1}' | head -3
+```
+
+La première colonne des deux listes est le numéro de la trame.
+""": """
+**Hint 3.** On `serveur1`, `iperf3 -s`; on `m1`, `iperf3 -c serveur1 -t 10`. Then on `r1`:
+
+```
+tc qdisc replace dev eth0 root netem delay 100ms loss 5%
+tc qdisc replace dev eth1 root netem delay 100ms loss 5%
+tc qdisc show
+```
+
+Again `iperf3 -c serveur1 -t 10` on `m1`. Then `nc -l -p {nc} > /dev/null` on `serveur1`, and on `m1`:
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/pertes.pcap tcp port {nc} &
+sleep 1
+dd if=/dev/urandom bs=1M count=2 | timeout 30 nc -q 1 serveur1 {nc}
+kill %1; sleep 1
+chmod a+r /shared/pertes.pcap
+tshark -r /shared/pertes.pcap -Y 'tcp.analysis.retransmission && tcp.len > 0 && ip.src == {m1}' | head -3
+tshark -r /shared/pertes.pcap -Y 'tcp.options.sack.count > 0 && ip.src == {s1}' | head -3
+```
+
+The first column of the two lists is the number of the frame.
+""",
+    """
 - débit `iperf3` de `m1` vers `serveur1` en Mbit/s : sans perturbation @@{debit_avant:[0-9.,]+}@@, avec le `netem` de `r1` @@{debit_apres:[0-9.,]+}@@
 - numéro d'une trame de `m1` qui est une retransmission : @@{retrans:[0-9]+}@@ ; numéro d'une trame de `serveur1` portant un bloc SACK : @@{sack:[0-9]+}@@
 - ce qui déclenche une retransmission : @@{declencheur:>trois ACK dupliqués (retransmission rapide) ou l'expiration du RTO|uniquement l'expiration du RTO|une demande explicite du récepteur|un segment RST}@@
@@ -2787,6 +3941,21 @@ serveur1 {nc}` on `m1`. In Wireshark, find a **retransmission** from `m1`
 - `iperf3` throughput from `m1` to `serveur1` in Mbit/s: undisturbed @@{debit_avant:[0-9.,]+}@@, with the `netem` of `r1` @@{debit_apres:[0-9.,]+}@@
 - number of a frame of `m1` that is a retransmission: @@{retrans:[0-9]+}@@; number of a frame of `serveur1` carrying a SACK block: @@{sack:[0-9]+}@@
 - what triggers a retransmission: @@{declencheur:>three duplicate ACKs (fast retransmit) or the expiry of the RTO>>>trois ACK dupliqués (retransmission rapide) ou l'expiration du RTO|only the expiry of the RTO>>>uniquement l'expiration du RTO|an explicit request from the receiver>>>une demande explicite du récepteur|an RST segment>>>un segment RST}@@
+""",
+    """
+**Indice 1.** Les deux débits sont ceux de la ligne `receiver` d'`iperf3`, à écrire en Mbit/s : `iperf3`
+passe de lui-même aux kbit/s, convertissez. Les deux trames se prennent dans les listes données par
+`tcp.analysis.retransmission` (source `m1`) et `tcp.options.sack.count > 0` (source `serveur1`).
+Choisissez une retransmission qui porte des données (`Len` non nul) : un `SYN` perdu et répété figure
+aussi dans la première liste, l'évaluation ne le compte pas. Les mécanismes de retransmission sont
+énumérés dans la section @@ref:reliability@@.
+""": """
+**Hint 1.** The two rates are those of the `receiver` line of `iperf3`, to be written in Mbit/s:
+`iperf3` switches to kbit/s by itself, convert it. The two frames are taken from the lists given by
+`tcp.analysis.retransmission` (source `m1`) and `tcp.options.sack.count > 0` (source `serveur1`). Choose
+a retransmission that carries data (`Len` other than 0): a `SYN` lost and repeated is in the first list
+too, and the evaluation does not count it. The retransmission mechanisms are listed in section
+@@ref:reliability@@.
 """,
     """
 **Solution.** Sans perturbation, iperf3 donne quelques dizaines de Mbit/s (le lien émulé plafonne
@@ -2837,9 +4006,69 @@ and do the `iperf3` measurement again through the `netem` of `r1` (and the `cwnd
 do you notice? (Also try `bbr`, which is loaded on demand, then go back to `reno`.)
 """,
     """
+**Indice 1.** Reno, CUBIC et BBR sont comparés dans la section @@ref:congestion@@, avec les `sysctl` qui
+les choisissent.
+""": """
+**Hint 1.** Reno, CUBIC and BBR are compared in section @@ref:congestion@@, with the `sysctl`s that
+choose them.
+""",
+    """
+**Indice 2.**
+
+- Le changement ne vaut que pour les connexions ouvertes ensuite : relancez `iperf3`, et vérifiez le
+  premier mot de la seconde ligne de `ss -ti dst serveur1` pendant le transfert.
+- C'est l'émetteur qui choisit : réglez `m1`, pas `serveur1`.
+- Les pertes sont tirées au hasard : un transfert de dix secondes varie beaucoup d'une fois à l'autre.
+  Comparez des essais de 30 s, et regardez dans `cwnd.csv` comment `cwnd` remonte **entre** deux pertes.
+- Après l'essai de `bbr`, revenez à `reno` : l'évaluation lit la valeur en place.
+""": """
+**Hint 2.**
+
+- The change only holds for the connections opened afterwards: run `iperf3` again, and check the first
+  word of the second line of `ss -ti dst serveur1` during the transfer.
+- The sender is the one that chooses: set `m1`, not `serveur1`.
+- The losses are drawn at random: a transfer of ten seconds varies a lot from one time to the next.
+  Compare runs of 30 s, and look in `cwnd.csv` at how `cwnd` goes up again **between** two losses.
+- After the try with `bbr`, go back to `reno`: the evaluation reads the value in place.
+""",
+    """
+**Indice 3.** Sur `m1` (`iperf3 -s` sur `serveur1`, le `netem` de `r1` en place) :
+
+```
+for algo in cubic bbr reno; do
+  sysctl -w net.ipv4.tcp_congestion_control=$algo
+  iperf3 -c serveur1 -t 30 | grep receiver
+done
+sysctl net.ipv4.tcp_congestion_control
+```
+
+La boucle finit par `reno`, la valeur à laisser en place. Pour voir la remontée de `cwnd`, refaites avec
+chaque algorithme l'enregistrement de la question précédente dans un autre fichier (`/root/reno.csv`…).
+""": """
+**Hint 3.** On `m1` (`iperf3 -s` on `serveur1`, the `netem` of `r1` in place):
+
+```
+for algo in cubic bbr reno; do
+  sysctl -w net.ipv4.tcp_congestion_control=$algo
+  iperf3 -c serveur1 -t 30 | grep receiver
+done
+sysctl net.ipv4.tcp_congestion_control
+```
+
+The loop ends with `reno`, the value to leave in place. To see how `cwnd` goes up again, do the recording
+of the previous question with each algorithm in another file (`/root/reno.csv`…).
+""",
+    """
 - différence entre CUBIC et Reno sur ce lien : @@{difference:>après une perte, CUBIC remonte vite vers le débit précédent, Reno plus lentement (linéairement)|aucune : seul le réseau compte|Reno est bien plus rapide que CUBIC|Reno ne retransmet jamais}@@
 """: """
 - difference between CUBIC and Reno on this link: @@{difference:>after a loss, CUBIC climbs back quickly towards the previous throughput, Reno more slowly (linearly)>>>après une perte, CUBIC remonte vite vers le débit précédent, Reno plus lentement (linéairement)|none: only the network matters>>>aucune : seul le réseau compte|Reno is much faster than CUBIC>>>Reno est bien plus rapide que CUBIC|Reno never retransmits>>>Reno ne retransmet jamais}@@
+""",
+    """
+**Indice 1.** Comparez, dans les deux enregistrements de `cwnd`, la forme de la remontée après une
+baisse ; la règle de croissance de chaque algorithme est dans la section @@ref:congestion@@.
+""": """
+**Hint 1.** Compare, in the two recordings of `cwnd`, the shape of the rise after a drop; the growth
+rule of each algorithm is in section @@ref:congestion@@.
 """,
     """
 **Solution.** Reno divise `cwnd` par deux à chaque perte et ne remonte que d'un segment par RTT :
@@ -2902,6 +4131,114 @@ the one through `r2` intact). During the transfer: `ss -tiM` on `m1` or `serveur
 **do not forget it**).
 """,
     """
+**Indice 1.** Les commandes `ip mptcp`, le rôle de `signal` et des limites, `mptcpize` et `ss -tiM` sont
+dans la section @@ref:mptcp@@ ; les adresses, dans la question « Organisation du TP ». Manuels :
+`man ip-mptcp`, `man mptcpize`.
+""": """
+**Hint 1.** The `ip mptcp` commands, the role of `signal` and of the limits, `mptcpize` and `ss -tiM`
+are in section @@ref:mptcp@@; the addresses are in the question about the organisation of the lab.
+Manuals: `man ip-mptcp`, `man mptcpize`.
+""",
+    """
+**Indice 2.**
+
+- Tout se fait sur les **deux** machines : `net.mptcp.enabled`, deux *endpoints*, les limites.
+  `ip mptcp limits show` doit afficher `add_addr_accepted 2 subflows 2` de chaque côté.
+- `Error: too many addresses or duplicate one: -17.` : cet *endpoint* existe déjà.
+- `fallback` dans `ss -tiM` pendant le transfert : l'autre bout ne parle pas MPTCP. Le serveur `iperf3`
+  doit lui aussi être lancé par `mptcpize run` ; arrêtez l'ancien.
+- `tshark` refuse le filtre `tcp.options.mptcp` (`is not a valid protocol or protocol field`) : écrivez
+  `tcp.option_kind == 30`.
+- Après la coupure, `ip -br link` sur `r1` doit montrer `eth0` de nouveau `UP`, et `tc qdisc show` son
+  `netem`.
+""": """
+**Hint 2.**
+
+- Everything is done on **both** machines: `net.mptcp.enabled`, two *endpoints*, the limits.
+  `ip mptcp limits show` must show `add_addr_accepted 2 subflows 2` on each side.
+- `Error: too many addresses or duplicate one: -17.`: this *endpoint* already exists.
+- `fallback` in `ss -tiM` during the transfer: the other end does not speak MPTCP. The `iperf3` server
+  must be started with `mptcpize run` too; stop the old one.
+- `tshark` refuses the filter `tcp.options.mptcp` (`is not a valid protocol or protocol field`): write
+  `tcp.option_kind == 30`.
+- After the cut, `ip -br link` on `r1` must show `eth0` as `UP` again, and `tc qdisc show` its `netem`.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+sysctl -w net.mptcp.enabled=1
+ip mptcp endpoint add {m1_a} dev eth0 signal
+ip mptcp endpoint add {m1_c} dev eth1 signal
+ip mptcp limits set subflow 2 add_addr_accepted 2
+```
+
+Sur `serveur1`, l'ancien `iperf3 -s` arrêté :
+
+```
+sysctl -w net.mptcp.enabled=1
+ip mptcp endpoint add {s1_b} dev eth0 signal
+ip mptcp endpoint add {s1_d} dev eth1 signal
+ip mptcp limits set subflow 2 add_addr_accepted 2
+mptcpize run iperf3 -s
+```
+
+Pendant un `mptcpize run iperf3 -c serveur1 -t 30` de `m1`, `ss -tiM` dans un second terminal, puis sur
+`r1` et sur `r2` :
+
+```
+tshark -i eth0 -Y 'tcp.option_kind == 30' -c 5
+```
+
+Relancez le transfert, et sur `r1` :
+
+```
+ip link set eth0 down
+sleep 8
+ip link set eth0 up
+```
+
+en regardant le débit qu'`iperf3` affiche chaque seconde. Enfin `iperf3 -c serveur1 -t 10`, sans
+`mptcpize`.
+""": """
+**Hint 3.** On `m1`:
+
+```
+sysctl -w net.mptcp.enabled=1
+ip mptcp endpoint add {m1_a} dev eth0 signal
+ip mptcp endpoint add {m1_c} dev eth1 signal
+ip mptcp limits set subflow 2 add_addr_accepted 2
+```
+
+On `serveur1`, with the old `iperf3 -s` stopped:
+
+```
+sysctl -w net.mptcp.enabled=1
+ip mptcp endpoint add {s1_b} dev eth0 signal
+ip mptcp endpoint add {s1_d} dev eth1 signal
+ip mptcp limits set subflow 2 add_addr_accepted 2
+mptcpize run iperf3 -s
+```
+
+During an `mptcpize run iperf3 -c serveur1 -t 30` of `m1`, `ss -tiM` in a second terminal, then on `r1`
+and on `r2`:
+
+```
+tshark -i eth0 -Y 'tcp.option_kind == 30' -c 5
+```
+
+Run the transfer again, and on `r1`:
+
+```
+ip link set eth0 down
+sleep 8
+ip link set eth0 up
+```
+
+while you watch the rate that `iperf3` shows every second. Finally `iperf3 -c serveur1 -t 10`, without
+`mptcpize`.
+""",
+    """
 - débit `iperf3` en Mbit/s : avec `mptcpize` @@{debit_mptcp:[0-9.,]+}@@, sans @@{debit_tcp:[0-9.,]+}@@
 - nombre de sous-flux de la connexion MPTCP (`ss -tiM`, `subflows`) : @@{sous_flux:>2 : la connexion initiale et un sous-flux par l'autre chemin|1 : MPTCP n'utilise qu'un chemin à la fois|4 : un par couple d'adresses}@@
 - avec `tshark` : @@{routeurs:>les deux routeurs voient du trafic MPTCP (option 30)|seul r1 voit du trafic|seul r2 voit du trafic}@@
@@ -2913,6 +4250,17 @@ the one through `r2` intact). During the transfer: `ss -tiM` on `m1` or `serveur
 - with `tshark`: @@{routeurs:>both routers see MPTCP traffic (option 30)>>>les deux routeurs voient du trafic MPTCP (option 30)|only r1 sees traffic>>>seul r1 voit du trafic|only r2 sees traffic>>>seul r2 voit du trafic}@@
 - when the interface of `r1` goes down: @@{coupure:>the transfer goes on over the subflow through r2, then uses r1 again when it comes back>>>le transfert continue sur le sous-flux qui passe par r2, puis réutilise r1 quand il revient|the transfer stops for good>>>le transfert s'arrête définitivement|iperf3 must be restarted by hand>>>iperf3 doit être relancé à la main|the transfer goes on but never comes back to r1>>>le transfert continue mais ne revient jamais sur r1}@@
 - role of `mptcpize run`: @@{mptcpize:>it forces the program's socket() calls into MPTCP without modifying the program>>>il force les socket() du programme en MPTCP sans le modifier|it encrypts the subflows>>>il chiffre les sous-flux|it loads the mptcp kernel module>>>il charge le module noyau mptcp|it creates the endpoints>>>il crée les endpoints}@@
+""",
+    """
+**Indice 1.** Les débits sont ceux des lignes `receiver`. Dans `ss -tiM`, `subflows:` ne compte que les
+sous-flux ajoutés à la connexion initiale, `subflows_total:` les compte tous ; `ss -tan` montre l'adresse
+de chacun. Le comportement à la coupure se voit dans les lignes d'`iperf3`, seconde par seconde ; ce que
+fait `mptcpize` est dans la section @@ref:mptcp@@.
+""": """
+**Hint 1.** The rates are those of the `receiver` lines. In `ss -tiM`, `subflows:` only counts the
+subflows added to the initial connection, `subflows_total:` counts them all; `ss -tan` shows the address
+of each. The behaviour at the cut shows in the lines of `iperf3`, second by second; what `mptcpize` does
+is in section @@ref:mptcp@@.
 """,
     """
 **Solution.** Avec `net.mptcp.enabled = 1`, des *endpoints* `signal` sur les deux adresses et des
@@ -2999,6 +4347,93 @@ What are SYN cookies (`net.ipv4.tcp_syncookies`) for? Finally, in your captures 
 `m1`, Wireshark may report *Checksum: incorrect* on the segments **sent** by `m1`: why?
 """,
     """
+**Indice 1.** Les quatre sujets ont chacun leur paragraphe dans la section @@ref:extras@@, avec les
+`sysctl` à régler.
+""": """
+**Hint 1.** Each of the four subjects has its paragraph in section @@ref:extras@@, with the `sysctl`s
+to set.
+""",
+    """
+**Indice 2.**
+
+- Dans l'ordre : les `sysctl` de `serveur1`, la capture, puis la connexion. Une connexion ouverte avant
+  le réglage attend encore l'ancien délai.
+- Ne tapez rien et n'arrêtez pas `nc` pendant l'attente : il faut au moins **deux** sondes dans le
+  fichier, et tout échange remet le délai à zéro.
+- Les sondes partent de `serveur1`, c'est lui qui a activé `SO_KEEPALIVE` : elles portent le port source
+  `{lazy}`. La réponse de `m1` qui suit chacune n'en est pas une.
+- La plage de ports ne vaut que pour les connexions suivantes ; `sysctl net.ipv4.ip_local_port_range`
+  doit afficher vos deux bornes.
+""": """
+**Hint 2.**
+
+- In this order: the `sysctl`s of `serveur1`, the capture, then the connection. A connection opened
+  before the setting still waits for the old delay.
+- Type nothing and do not stop `nc` during the wait: there must be at least **two** probes in the file,
+  and any exchange starts the delay again.
+- The probes leave from `serveur1`, which enabled `SO_KEEPALIVE`: they carry the source port `{lazy}`.
+  The answer of `m1` that follows each one is not a probe.
+- The range of ports only holds for the next connections; `sysctl net.ipv4.ip_local_port_range` must show
+  your two bounds.
+""",
+    """
+**Indice 3.** Sur `serveur1` :
+
+```
+sysctl -w net.ipv4.tcp_keepalive_time={ka} net.ipv4.tcp_keepalive_intvl={intvl} net.ipv4.tcp_keepalive_probes={probes}
+```
+
+Sur `m1`, dans un premier terminal :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/keepalive.pcap tcp port {lazy}
+```
+
+dans un second, `nc -q 1 serveur1 {lazy}`, une ligne, {wait} secondes d'attente, Ctrl-C ; Ctrl-C aussi
+dans le premier, puis :
+
+```
+chmod a+r /shared/keepalive.pcap
+tshark -r /shared/keepalive.pcap -Y 'tcp.analysis.keep_alive'
+```
+
+La deuxième colonne est l'heure de chaque sonde, en secondes. Ensuite, toujours sur `m1` :
+
+```
+sysctl -w net.ipv4.ip_local_port_range="{low} {high}"
+echo bonjour | nc -q 1 serveur1 {open}
+ss -tan
+```
+""": """
+**Hint 3.** On `serveur1`:
+
+```
+sysctl -w net.ipv4.tcp_keepalive_time={ka} net.ipv4.tcp_keepalive_intvl={intvl} net.ipv4.tcp_keepalive_probes={probes}
+```
+
+On `m1`, in a first terminal:
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/keepalive.pcap tcp port {lazy}
+```
+
+in a second one, `nc -q 1 serveur1 {lazy}`, a line, {wait} seconds of waiting, Ctrl-C; Ctrl-C in the
+first one too, then:
+
+```
+chmod a+r /shared/keepalive.pcap
+tshark -r /shared/keepalive.pcap -Y 'tcp.analysis.keep_alive'
+```
+
+The second column is the time of each probe, in seconds. Then, still on `m1`:
+
+```
+sysctl -w net.ipv4.ip_local_port_range="{low} {high}"
+echo bonjour | nc -q 1 serveur1 {open}
+ss -tan
+```
+""",
+    """
 - intervalle observé entre deux sondes keepalive de `serveur1` (en secondes) : @@{intervalle:[0-9]+}@@
 - *Recv-Q* d'un socket `LISTEN` dans `ss -ltn` : @@{recvq:>le nombre de connexions établies en attente d'accept()|le nombre d'octets reçus non lus|le nombre de SYN reçus depuis le démarrage}@@
 - les SYN cookies servent à @@{syncookies:>répondre aux SYN sans mémoriser d'état quand la file des demi-connexions est pleine|chiffrer la poignée de main|authentifier le client par un cookie HTTP}@@
@@ -3008,6 +4443,15 @@ What are SYN cookies (`net.ipv4.tcp_syncookies`) for? Finally, in your captures 
 - *Recv-Q* of a `LISTEN` socket in `ss -ltn`: @@{recvq:>the number of established connections waiting for accept()>>>le nombre de connexions établies en attente d'accept()|the number of bytes received and not yet read>>>le nombre d'octets reçus non lus|the number of SYNs received since start-up>>>le nombre de SYN reçus depuis le démarrage}@@
 - SYN cookies are used to @@{syncookies:>answer SYNs without storing any state when the queue of half-open connections is full>>>répondre aux SYN sans mémoriser d'état quand la file des demi-connexions est pleine|encrypt the handshake>>>chiffrer la poignée de main|authenticate the client with an HTTP cookie>>>authentifier le client par un cookie HTTP}@@
 - *Checksum: incorrect* on the segments sent by `m1`: @@{checksum:>the network card computes the checksum after the capture (offload)>>>la carte réseau calcule la somme de contrôle après la capture (offload)|the segments are corrupted by netem>>>les segments sont corrompus par netem|Wireshark cannot compute TCP checksums>>>Wireshark ne sait pas calculer les sommes TCP}@@
+""",
+    """
+**Indice 1.** L'intervalle est la différence entre les heures de deux sondes successives de `serveur1` ;
+la section @@ref:extras@@ dit lequel des trois paramètres le fixe quand l'autre bout répond. *Recv-Q*,
+les SYN cookies et la somme de contrôle y ont chacun leur paragraphe.
+""": """
+**Hint 1.** The interval is the difference between the times of two successive probes of `serveur1`;
+section @@ref:extras@@ says which of the three parameters sets it when the other end answers. *Recv-Q*,
+the SYN cookies and the checksum each have their paragraph there.
 """,
     """
 **Solution.** Avec `tcp_keepalive_time = {ka}`, la première sonde part {ka} s après le dernier

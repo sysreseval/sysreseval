@@ -44,7 +44,7 @@ import re
 from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from forgejo import (CHECKOUT_BUNDLE, IMPORT_JOB_IMAGE_CMD, SUCCESS, FAILURE, deploy_probe_cmd, git_blob_sha,
                      init_forge, install_tool, parse_deploy_probe, parse_snapshot, run_actions, setup_forge,
@@ -1376,6 +1376,47 @@ Repository `acme/handbook`. The team wants every change to `main` reviewed by so
    `git push origin HEAD:refs/for/main -o topic=contributing` without any branch on the server).
 4. As `bob`, approve the pull request; then, as `alice`, merge it.
 """).format(line=CONTRIBUTING_LINE)
+            + hint(tr("""
+**Hint 1.** What a protected branch refuses, what a required approval is and the `git push` that
+opens a pull request are in section @@ref:forge@@. The calls of the API are listed at
+`http://git:3000/api/swagger`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The refusal only shows with a commit to push: without one, `git push origin main` answers
+  `Everything up-to-date`, protected or not. The refused commit stays in your clone, and
+  `git switch -c <branch>` takes it along: it can be the one of step 2.
+- `Does not have enough approvals`: the approval must come from bob's session. Alice cannot approve her
+  own pull request, and a review of bob sent as *Comment* does not count: he must choose *Approve*.
+- The forge offers alice, who owns `acme`, to merge without waiting
+  (`As an administrator, you may still merge this pull request`): do not take this way out, the merged
+  pull request must hold bob's approval.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `dev`, the rule, the file and the pull request:
+
+```
+git clone http://git:3000/acme/handbook.git && cd handbook
+curl -u alice:{alice} --json '{{"rule_name": "main", "enable_push": false, "required_approvals": 1}}' \\
+     http://git:3000/api/v1/repos/acme/handbook/branch_protections
+git switch -c docs/contributing
+printf '# Contributing\\n\\n{line}\\n' > CONTRIBUTING.md
+git add CONTRIBUTING.md && git commit -m 'Add the contribution rules'
+git push origin HEAD:refs/for/main -o topic=contributing
+```
+
+The last command prints the address of the pull request, which ends with its number. Bob approves it in
+his private window (*Files changed → Finish review → Approve*), then alice merges it
+(*Create merge commit*); or, with the number in place of `1`:
+
+```
+pr=http://git:3000/api/v1/repos/acme/handbook/pulls/1
+curl -u bob:{bob} --json '{{"event": "APPROVED"}}' $pr/reviews
+curl -u alice:{alice} --json '{{"Do": "merge"}}' $pr/merge
+```
+""").format(alice=self.get_data().alice_password, bob=self.get_data().bob_password,
+                  line=CONTRIBUTING_LINE), level=3)
             + instructor(tr("""
 **Solution.** On `dev`:
 
@@ -1431,6 +1472,48 @@ Repository `acme/calc`: `calc.py`, its tests in `tests/`, `setup.cfg` (sections 
    `main`, bring the workflow into the branch (*Update branch*), and check that the pull request is
    red and cannot be merged. Do not merge it.
 """)
+            + hint(tr("""
+**Hint 1.** The workflow of section @@ref:actions@@ has almost the same two jobs. The way the forge
+names the context of a job, and what to do with a branch created before the workflow, are in section
+@@ref:checks@@. `setup.cfg` already tells `flake8` and pytest what to read.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A run that fails at once, with no log: the file itself is refused. The page of the run says why
+  (`found character that cannot start any token`: a tab in the YAML).
+- Each job needs its own `actions/checkout`: without it the directory is empty, `flake8` succeeds
+  because it has nothing to read, and pytest fails with `collected 0 items`.
+- Write the name of the check as the list *Status checks found in the last week* of the protection shows
+  it. On the page of the pull request, `Some required checks are missing` means that no check has this
+  name yet: a typing error, or a branch that does not have the workflow. The state to reach is
+  `Some required checks were not successful`.
+- The page still lets alice merge as an administrator: leave the pull request open.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `dev`:
+
+```
+git clone http://git:3000/acme/calc.git && cd calc
+mkdir -p .forgejo/workflows
+```
+
+then, in `.forgejo/workflows/ci.yml`:
+{workflow}
+Push it, wait until its run is green, then make the check required, open the pull request and bring
+`main` into the branch (`1`: the number of the pull request; the same in the interface:
+*Settings → Branches*, *New pull request*, *Update branch by merge*):
+
+```
+git add .forgejo && git commit -m 'Lint and test' && git push origin main
+r=http://git:3000/api/v1/repos/acme/calc
+curl -u alice:{alice} --json '{{"rule_name": "main", "enable_push": true, "enable_status_check": true,
+     "status_check_contexts": ["{context}"]}}' $r/branch_protections
+curl -u alice:{alice} --json '{{"head": "feature/rounding", "base": "main", "title": "Rounding"}}' $r/pulls
+curl -u alice:{alice} -X POST "$r/pulls/1/update?style=merge"
+```
+""").format(alice=self.get_data().alice_password, workflow=_code(CALC_CI, 'yaml'),
+                  context=CALC_REQUIRED_CONTEXT), level=3)
             + instructor(tr("""
 **Solution.** `.forgejo/workflows/ci.yml` (pushed to `main` from `dev`):
 {workflow}
@@ -1489,6 +1572,42 @@ Repository `acme/api`: an application and its `Dockerfile` (section @@ref:images
 3. Check the package `api` in the *Packages* tab of `acme`, and its labels
    (`docker pull` then `docker inspect` on `runner`, for example).
 """)
+            + hint(tr("""
+**Hint 1.** Section @@ref:images@@ has the option of `docker build` for a label, the login of a
+pipeline to the registry and the `docker push`. The commit of the event is an expression of section
+@@ref:actions@@; how a job reads a secret is in section @@ref:secrets@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The forge shows the value of a token once, when it is created: copy it at once into the secret.
+- Two errors look alike: `no basic auth credentials`, there was no `docker login` in **this** job;
+  `Cannot perform an interactive login from a non TTY device`, the login received an empty token: the
+  name of the secret in the workflow is not the one of the settings, and nothing else says so.
+- `Login Succeeded`, then a push that ends with `401 Unauthorized`: the token may read the packages, not
+  write them.
+- `docker push git:3000/acme/api` alone only pushes the tag `latest`: push each tag. Give both tags to
+  the same `docker build`, with the label, so that they name one image.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `dev`, the token goes straight from its creation to the secret `REGISTRY_TOKEN`:
+
+```
+git clone http://git:3000/acme/api.git && cd api
+mkdir -p .forgejo/workflows
+curl -s -u alice:{alice} --json '{{"name": "ci-registry", "scopes": ["write:package"]}}' \\
+     http://git:3000/api/v1/users/alice/tokens | jq '{{data: .sha1}}' |
+  curl -u alice:{alice} -X PUT --json @- http://git:3000/api/v1/repos/acme/api/actions/secrets/REGISTRY_TOKEN
+```
+
+In `.forgejo/workflows/image.yml`:
+{workflow}
+then:
+
+```
+git add .forgejo && git commit -m 'Build and push the image' && git push origin main
+```
+""").format(alice=self.get_data().alice_password, workflow=_code(API_WORKFLOW, 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** The token: alice → *Settings → Applications → Generate token*, scope *package: Read
 and write*; the secret `REGISTRY_TOKEN` of `acme/api`. Then `.forgejo/workflows/image.yml`:
@@ -1538,6 +1657,55 @@ Repository `acme/deploy-staging`: `compose.yaml` runs the image `git:3000/acme/w
 
 No private key in the repository, no `StrictHostKeyChecking=no`.
 """).format(port=APP_PORT)
+            + hint(tr("""
+**Hint 1.** Section @@ref:deploy@@ has, in this order, the key pair, what the job does with the two
+secrets, the copy and the smoke test. The `README.md` of the repository says where the files go on
+`staging`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Try the key by hand before writing the workflow: `ssh -i deploy_key deploy@staging docker ps` from
+  `dev` must ask for no password.
+- In the log of the job, the message names the half that is wrong. `Host key verification failed`: no
+  host key in `~/.ssh/known_hosts`. `Load key ... error in libcrypto`: the secret does not hold the
+  whole file, `BEGIN` and `END` lines included. `UNPROTECTED PRIVATE KEY FILE`: the `chmod 600` is
+  missing. `Permission denied (publickey,password)` alone: the public half is not in `authorized_keys`.
+- `scp *` leaves out `.env`, whose name starts with a dot. On `staging`, Compose then prints
+  `The "WEB_TAG" variable is not set`.
+- `Could not connect to server` in the smoke test: nothing answers on the port yet.
+  `--retry-connrefused` gives the application the time to start; if the error lasts, look at
+  `docker compose ps` in `/home/deploy/app` on `staging`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `dev`, the key pair (outside the clone, so that it is never committed) and the two
+secrets:
+
+```
+ssh-keygen -t ed25519 -N '' -C ci-deploy -f deploy_key
+s=http://git:3000/api/v1/repos/acme/deploy-staging/actions/secrets
+jq -Rs '{{data: .}}' deploy_key | curl -u alice:{alice} -X PUT --json @- $s/STAGING_SSH_KEY
+ssh-keyscan staging | jq -Rs '{{data: .}}' | curl -u alice:{alice} -X PUT --json @- $s/STAGING_KNOWN_HOSTS
+cat deploy_key.pub
+```
+
+On `staging`, add the line that `cat` printed at the end of `/home/deploy/.ssh/authorized_keys`. Back on
+`dev`:
+
+```
+git clone http://git:3000/acme/deploy-staging.git && cd deploy-staging
+mkdir -p .forgejo/workflows
+echo 'WEB_TAG=1.1' > .env
+```
+
+In `.forgejo/workflows/deploy.yml`:
+{workflow}
+then:
+
+```
+git add .env .forgejo && git commit -m 'Deploy to staging, web 1.1' && git push origin main
+```
+""").format(alice=d.alice_password, workflow=_code(STAGING_WORKFLOW, 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** On `dev`: `ssh-keygen -t ed25519 -N '' -C ci-deploy -f deploy_key`; on `staging` (as
 root): append `deploy_key.pub` to `/home/deploy/.ssh/authorized_keys`; secrets of
@@ -1591,6 +1759,58 @@ Repository `acme/shop` (section @@ref:releases@@). Production runs the image
    smoke test must fail the run.
 4. Roll back: start the workflow by hand with the version `v1.0.0`. Production must answer again.
 """).format(port=APP_PORT)
+            + hint(tr("""
+**Hint 1.** Section @@ref:releases@@ has the protection of tags, the two triggers of the workflow
+with the input `version`, and the ways to start it by hand. The steps of the job are those of section
+@@ref:deploy@@, with the two secrets given; the `README.md` of the repository says what to run on
+`prod`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Push the workflow to `main` **before** the first tag: a tag set on an older commit starts nothing, and
+  pushing it again neither (`Everything up-to-date`). Remove it from the forge
+  (`git push origin :v1.0.0`), move it (`git tag -f v1.0.0`), then push it as bob.
+- What counts is the account that pushes the tag, not the author of the commit: with alice's,
+  `Tag v1.0.0 is protected`.
+- Each trigger leaves one of the two values unusable: a run started by hand has `github.ref_name` =
+  `main` (`git:3000/acme/shop:main: not found`); a pushed tag gives no `inputs.version`, and without a
+  value `compose.yaml` deploys its default version, whatever the tag.
+- For `v1.1.0`, `docker compose up -d --wait` succeeds (`Healthy`): only the smoke test sees the fault
+  (`The requested URL returned error: 500`), and only with the option `-f` of `curl`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `dev`, the protection of the tags:
+
+```
+git clone http://git:3000/acme/shop.git && cd shop
+mkdir -p .forgejo/workflows
+curl -u alice:{alice} --json '{{"name_pattern": "v*", "whitelist_usernames": ["bob"]}}' \\
+     http://git:3000/api/v1/repos/acme/shop/tag_protections
+```
+
+In `.forgejo/workflows/production.yml`:
+{workflow}
+then the first version, pushed with bob's account and password:
+
+```
+git add .forgejo && git commit -m 'Deploy the tags to production' && git push origin main
+git tag v1.0.0 && git push http://bob@git:3000/acme/shop.git v1.0.0
+```
+
+Once its run is green, the second one:
+
+```
+git tag v1.1.0 && git push http://bob@git:3000/acme/shop.git v1.1.0
+```
+
+Once its run is red, the rollback (or *Actions → production.yml → Run workflow*, version `v1.0.0`):
+
+```
+curl -u alice:{alice} --json '{{"ref": "main", "inputs": {{"version": "v1.0.0"}}}}' \\
+     http://git:3000/api/v1/repos/acme/shop/actions/workflows/production.yml/dispatches
+```
+""").format(alice=self.get_data().alice_password, workflow=_code(SHOP_WORKFLOW, 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** *Settings → Tags → New rule*: pattern `v*`, allowed: `bob` (API:
 `POST /repos/acme/shop/tag_protections` with `{{"name_pattern": "v*", "whitelist_usernames": ["bob"]}}`).
@@ -1646,6 +1866,56 @@ former colleague once committed the token of ci-bot, then removed the file in th
 
 **Questions.**
 """)
+            + hint(tr("""
+**Hint 1.** Section @@ref:secrets@@ has the commands that search a history and the three repairs, in
+their order. The `README.md` of the repository says how the pipeline runs `notify.py`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `git log --all -p -S 'token = '` keeps the two commits that matter: the one that added the line and
+  the one that removed it.
+- Try the old token itself:
+  `curl -i -H 'Authorization: token <the old one>' http://git:3000/api/v1/repos/acme/notify` answers 200
+  as long as it works, 401 once it is revoked.
+- `git filter-repo` wants a fresh clone (`this does not look like a fresh clone`) and removes its remote
+  `origin`: `git push` then needs the address of the repository. Go on from a **new** clone: the ones of
+  before still hold the old history.
+- `notify: BOT_TOKEN and GITHUB_SHA are needed`: the step receives no token (no `env:`, or no secret of
+  this name). `HTTP Error 401`: the secret still holds the old token; `403`: a scope that only reads. A
+  status signed `alice`: the token must be created in the session of `ci-bot`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `dev`, read the history first (`git log -p` in a clone), for the questions below.
+Then the old token is deleted, and the new one stored:
+
+```
+t=http://git:3000/api/v1/users/ci-bot/tokens
+curl -u ci-bot:{bot} -X DELETE $t/notifier
+curl -s -u ci-bot:{bot} --json '{{"name": "notify-ci", "scopes": ["write:repository"]}}' $t | jq '{{data: .sha1}}' |
+  curl -u alice:{alice} -X PUT --json @- http://git:3000/api/v1/repos/acme/notify/actions/secrets/BOT_TOKEN
+```
+
+The history, where `$file` is the only file that a commit deletes:
+
+```
+git clone --mirror http://git:3000/acme/notify.git && cd notify.git
+file=$(git log --all --diff-filter=D --name-only --format=)
+git filter-repo --invert-paths --path "$file"
+git push --force http://git:3000/acme/notify.git 'refs/heads/*:refs/heads/*'
+cd .. && git clone http://git:3000/acme/notify.git notify-new && cd notify-new
+mkdir -p .forgejo/workflows
+```
+
+In `.forgejo/workflows/notify.yml` of this new clone:
+{workflow}
+then:
+
+```
+git add .forgejo && git commit -m 'Notify from the pipeline' && git push origin main
+```
+""").format(alice=self.get_data().alice_password, bot=self.get_data().bot_password,
+                  workflow=_code(NOTIFY_WORKFLOW, 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** On `dev`: `git log -p` (or `git log --all -S token`) shows the commit *Configure the
 notifier* of {author} adding `{file}` with the token. As ci-bot (private window): *Settings →
@@ -1664,7 +1934,12 @@ Then, in a new clone, `.forgejo/workflows/notify.yml`:
             + tr("""
 - the file that held the token: @@{leak_file:.+}@@
 - the e-mail address of the author of the commit that added it: @@{leak_author:.+}@@
-"""),
+""")
+            + hint(tr("""
+**Hint 1.** Both are in the output of `git log --stat`, in a clone made **before** the history was
+rewritten (afterwards the commit is gone): the file is the one that a commit adds and the next one
+deletes; the address is on the `Author:` line of the commit that **adds** it, between `<` and `>`.
+""")),
             cheat_answers={"final": answers, "solve_part6": answers},
         )
         text = repo.workflow_text()
@@ -1698,6 +1973,38 @@ Repository `acme/inventory`: its pipeline (`.forgejo/workflows/ci.yml`) has neve
 after it. Read the runs in the *Actions* tab; repair the causes, one after the other. The tests
 (`tests/`) are right: do not change them.
 """)
+            + hint(tr("""
+**Hint 1.** The frequent causes are in section @@ref:debug@@, in the order in which they show; what
+`runs-on` and `needs` name is in sections @@ref:runners@@ and @@ref:actions@@. `README.md` gives the two
+commands that must succeed, typed at the root of the repository.
+"""))
+            + hint(tr("""
+**Hint 2.** Each cause hides the next one: correct, push, read the new run. What the page of the run
+shows tells them apart:
+
+- red at once, with no log: the workflow is refused, and the message names the job and the key at fault
+  (`references unknown jobs in needs`);
+- not red but waiting (`Waiting for a runner with the following label`), the other job `Blocked`: no
+  runner has this label;
+- a red `lint`, the other job `Skipped`: the line just above `exitcode '1'` gives the file, the line and
+  the column;
+- a red `test`, without any test run (`ModuleNotFoundError`): compare the line `rootdir:` of pytest with
+  the directory from which `README.md` runs it.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** Three lines of the workflow and one of the code are at fault. On `dev`:
+
+```
+git clone http://git:3000/acme/inventory.git && cd inventory
+sed -i 's/needs: linter/needs: lint/; s/runs-on: ubuntu-latest/runs-on: docker/' .forgejo/workflows/ci.yml
+sed -i '/working-directory: tests/d' .forgejo/workflows/ci.yml
+sed -i '/^import os$/d' inventory/core.py
+git diff
+git commit -am 'Repair the pipeline' && git push origin main
+```
+
+then wait until the two jobs are green.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Four causes, found in this order: `needs: linter` names no job (the run fails at once:
 `needs: lint`); `runs-on: ubuntu-latest` waits forever (no runner has that label: `runs-on: docker`);
@@ -1734,6 +2041,41 @@ Repository `acme/toolkit` (section @@ref:releases@@). Write a workflow that, whe
 pushed, makes an archive of the sources (`git archive`) and creates the release of the tag on the
 forge with the archive attached, with the automatic token of the run. Push the tag `{tag}`.
 """).format(tag=TOOLKIT_TAG)
+            + hint(tr("""
+**Hint 1.** The end of section @@ref:releases@@ has the call that creates a release and the
+automatic token; the names of the tag, of the repository and of the API are expressions of section
+@@ref:actions@@. The options of the archive are in `man git-archive`, the call that attaches a file at
+`http://git:3000/api/swagger`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two calls are needed: the first creates the release and answers its `id`, the second sends the file to
+  the `assets` of this `id`. With `curl -f`, a refused call fails the step.
+- Push the workflow to `main`, then set the tag on this commit: the run uses the files of the tagged
+  commit.
+- `Failed to open/read local data`: the name after `attachment=@` is not the one given to
+  `git archive -o`.
+- Second try, error `409`: the release of the first run is still there, even when the tag was deleted.
+  Delete the release (*Releases* tab) and the tag (`git push origin :<tag>`), then push the tag again.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `dev`:
+
+```
+git clone http://git:3000/acme/toolkit.git && cd toolkit
+mkdir -p .forgejo/workflows
+```
+
+In `.forgejo/workflows/release.yml`:
+{workflow}
+then:
+
+```
+git add .forgejo && git commit -m 'Release the tags' && git push origin main
+git tag {tag} && git push origin {tag}
+```
+""").format(workflow=_code(TOOLKIT_WORKFLOW, 'yaml'), tag=TOOLKIT_TAG), level=3)
             + instructor(tr("""
 **Solution.** `.forgejo/workflows/release.yml`:
 {workflow}
@@ -2544,6 +2886,84 @@ Dépôt `acme/handbook`. L'équipe veut que chaque modification de `main` soit r
 4. En tant que `bob`, approuvez la pull request ; puis, en tant qu'`alice`, fusionnez-la.
 """,
     """
+**Hint 1.** What a protected branch refuses, what a required approval is and the `git push` that
+opens a pull request are in section @@ref:forge@@. The calls of the API are listed at
+`http://git:3000/api/swagger`.
+""": """
+**Indice 1.** Ce que refuse une branche protégée, ce qu'est une approbation obligatoire et le
+`git push` qui ouvre une pull request sont dans la section @@ref:forge@@. Les appels de l'API sont
+listés à `http://git:3000/api/swagger`.
+""",
+    """
+**Hint 2.**
+
+- The refusal only shows with a commit to push: without one, `git push origin main` answers
+  `Everything up-to-date`, protected or not. The refused commit stays in your clone, and
+  `git switch -c <branch>` takes it along: it can be the one of step 2.
+- `Does not have enough approvals`: the approval must come from bob's session. Alice cannot approve her
+  own pull request, and a review of bob sent as *Comment* does not count: he must choose *Approve*.
+- The forge offers alice, who owns `acme`, to merge without waiting
+  (`As an administrator, you may still merge this pull request`): do not take this way out, the merged
+  pull request must hold bob's approval.
+""": """
+**Indice 2.**
+
+- Le refus ne se voit qu'avec un commit à pousser : sans lui, `git push origin main` répond
+  `Everything up-to-date`, branche protégée ou non. Le commit refusé reste dans votre clone, et
+  `git switch -c <branche>` l'emporte : il peut être celui de l'étape 2.
+- `Does not have enough approvals` : l'approbation doit venir de la session de bob. Alice ne peut pas
+  approuver sa propre pull request, et une revue de bob envoyée comme *Comment* ne compte pas : il doit
+  choisir *Approve*.
+- La forge propose à alice, propriétaire de `acme`, de fusionner sans attendre
+  (`As an administrator, you may still merge this pull request`) : ne le faites pas, la pull request
+  fusionnée doit porter l'approbation de bob.
+""",
+    """
+**Hint 3.** On `dev`, the rule, the file and the pull request:
+
+```
+git clone http://git:3000/acme/handbook.git && cd handbook
+curl -u alice:{alice} --json '{{"rule_name": "main", "enable_push": false, "required_approvals": 1}}' \\
+     http://git:3000/api/v1/repos/acme/handbook/branch_protections
+git switch -c docs/contributing
+printf '# Contributing\\n\\n{line}\\n' > CONTRIBUTING.md
+git add CONTRIBUTING.md && git commit -m 'Add the contribution rules'
+git push origin HEAD:refs/for/main -o topic=contributing
+```
+
+The last command prints the address of the pull request, which ends with its number. Bob approves it in
+his private window (*Files changed → Finish review → Approve*), then alice merges it
+(*Create merge commit*); or, with the number in place of `1`:
+
+```
+pr=http://git:3000/api/v1/repos/acme/handbook/pulls/1
+curl -u bob:{bob} --json '{{"event": "APPROVED"}}' $pr/reviews
+curl -u alice:{alice} --json '{{"Do": "merge"}}' $pr/merge
+```
+""": """
+**Indice 3.** Sur `dev`, la règle, le fichier et la pull request :
+
+```
+git clone http://git:3000/acme/handbook.git && cd handbook
+curl -u alice:{alice} --json '{{"rule_name": "main", "enable_push": false, "required_approvals": 1}}' \\
+     http://git:3000/api/v1/repos/acme/handbook/branch_protections
+git switch -c docs/contributing
+printf '# Contributing\\n\\n{line}\\n' > CONTRIBUTING.md
+git add CONTRIBUTING.md && git commit -m 'Add the contribution rules'
+git push origin HEAD:refs/for/main -o topic=contributing
+```
+
+La dernière commande affiche l'adresse de la pull request, qui se termine par son numéro. Bob l'approuve
+dans sa fenêtre privée (*Files changed → Finish review → Approve*), puis alice la fusionne
+(*Create merge commit*) ; ou, avec le numéro à la place de `1` :
+
+```
+pr=http://git:3000/api/v1/repos/acme/handbook/pulls/1
+curl -u bob:{bob} --json '{{"event": "APPROVED"}}' $pr/reviews
+curl -u alice:{alice} --json '{{"Do": "merge"}}' $pr/merge
+```
+""",
+    """
 **Solution.** On `dev`:
 
 ```
@@ -2622,6 +3042,86 @@ Dépôt `acme/calc` : `calc.py`, ses tests dans `tests/`, `setup.cfg` (sections 
    rouge et ne peut pas être fusionnée. Ne la fusionnez pas.
 """,
     """
+**Hint 1.** The workflow of section @@ref:actions@@ has almost the same two jobs. The way the forge
+names the context of a job, and what to do with a branch created before the workflow, are in section
+@@ref:checks@@. `setup.cfg` already tells `flake8` and pytest what to read.
+""": """
+**Indice 1.** Le workflow de la section @@ref:actions@@ a presque les deux mêmes jobs. La façon dont
+la forge nomme le contexte d'un job, et ce qu'il faut faire d'une branche créée avant le workflow, sont
+dans la section @@ref:checks@@. `setup.cfg` dit déjà à `flake8` et à pytest ce qu'ils doivent lire.
+""",
+    """
+**Hint 2.**
+
+- A run that fails at once, with no log: the file itself is refused. The page of the run says why
+  (`found character that cannot start any token`: a tab in the YAML).
+- Each job needs its own `actions/checkout`: without it the directory is empty, `flake8` succeeds
+  because it has nothing to read, and pytest fails with `collected 0 items`.
+- Write the name of the check as the list *Status checks found in the last week* of the protection shows
+  it. On the page of the pull request, `Some required checks are missing` means that no check has this
+  name yet: a typing error, or a branch that does not have the workflow. The state to reach is
+  `Some required checks were not successful`.
+- The page still lets alice merge as an administrator: leave the pull request open.
+""": """
+**Indice 2.**
+
+- Une exécution qui échoue aussitôt, sans journal : c'est le fichier lui-même qui est refusé. La page de
+  l'exécution dit pourquoi (`found character that cannot start any token` : une tabulation dans le
+  YAML).
+- Chaque job a besoin de son propre `actions/checkout` : sans lui le répertoire est vide, `flake8`
+  réussit parce qu'il n'a rien à lire, et pytest échoue avec `collected 0 items`.
+- Écrivez le nom de la vérification tel que le montre la liste *Status checks found in the last week* de
+  la protection. Sur la page de la pull request, `Some required checks are missing` veut dire qu'aucune
+  vérification ne porte encore ce nom : une faute de frappe, ou une branche qui n'a pas le workflow.
+  L'état à atteindre est `Some required checks were not successful`.
+- La page laisse quand même alice fusionner comme administratrice : laissez la pull request ouverte.
+""",
+    """
+**Hint 3.** On `dev`:
+
+```
+git clone http://git:3000/acme/calc.git && cd calc
+mkdir -p .forgejo/workflows
+```
+
+then, in `.forgejo/workflows/ci.yml`:
+{workflow}
+Push it, wait until its run is green, then make the check required, open the pull request and bring
+`main` into the branch (`1`: the number of the pull request; the same in the interface:
+*Settings → Branches*, *New pull request*, *Update branch by merge*):
+
+```
+git add .forgejo && git commit -m 'Lint and test' && git push origin main
+r=http://git:3000/api/v1/repos/acme/calc
+curl -u alice:{alice} --json '{{"rule_name": "main", "enable_push": true, "enable_status_check": true,
+     "status_check_contexts": ["{context}"]}}' $r/branch_protections
+curl -u alice:{alice} --json '{{"head": "feature/rounding", "base": "main", "title": "Rounding"}}' $r/pulls
+curl -u alice:{alice} -X POST "$r/pulls/1/update?style=merge"
+```
+""": """
+**Indice 3.** Sur `dev` :
+
+```
+git clone http://git:3000/acme/calc.git && cd calc
+mkdir -p .forgejo/workflows
+```
+
+puis, dans `.forgejo/workflows/ci.yml` :
+{workflow}
+Poussez-le, attendez que son exécution soit verte, puis rendez la vérification obligatoire, ouvrez la
+pull request et ramenez `main` dans la branche (`1` : le numéro de la pull request ; la même chose dans
+l'interface : *Settings → Branches*, *New pull request*, *Update branch by merge*) :
+
+```
+git add .forgejo && git commit -m 'Lint and test' && git push origin main
+r=http://git:3000/api/v1/repos/acme/calc
+curl -u alice:{alice} --json '{{"rule_name": "main", "enable_push": true, "enable_status_check": true,
+     "status_check_contexts": ["{context}"]}}' $r/branch_protections
+curl -u alice:{alice} --json '{{"head": "feature/rounding", "base": "main", "title": "Rounding"}}' $r/pulls
+curl -u alice:{alice} -X POST "$r/pulls/1/update?style=merge"
+```
+""",
+    """
 **Solution.** `.forgejo/workflows/ci.yml` (pushed to `main` from `dev`):
 {workflow}
 The contexts of its jobs are `ci / lint (push)`, `ci / test (push)`, `ci / lint (pull_request)`,
@@ -2678,6 +3178,76 @@ Dépôt `acme/api` : une application et son `Dockerfile` (section @@ref:images@@
    les noms `git:3000/acme/api:<identifiant complet du commit>` et `git:3000/acme/api:latest`.
 3. Vérifiez le paquet `api` dans l'onglet *Packages* de `acme`, et ses étiquettes (`docker pull` puis
    `docker inspect` sur `runner`, par exemple).
+""",
+    """
+**Hint 1.** Section @@ref:images@@ has the option of `docker build` for a label, the login of a
+pipeline to the registry and the `docker push`. The commit of the event is an expression of section
+@@ref:actions@@; how a job reads a secret is in section @@ref:secrets@@.
+""": """
+**Indice 1.** La section @@ref:images@@ donne l'option de `docker build` pour une étiquette, la
+connexion d'un pipeline au registre et le `docker push`. Le commit de l'événement est une expression de
+la section @@ref:actions@@ ; la façon dont un job lit un secret est dans la section @@ref:secrets@@.
+""",
+    """
+**Hint 2.**
+
+- The forge shows the value of a token once, when it is created: copy it at once into the secret.
+- Two errors look alike: `no basic auth credentials`, there was no `docker login` in **this** job;
+  `Cannot perform an interactive login from a non TTY device`, the login received an empty token: the
+  name of the secret in the workflow is not the one of the settings, and nothing else says so.
+- `Login Succeeded`, then a push that ends with `401 Unauthorized`: the token may read the packages, not
+  write them.
+- `docker push git:3000/acme/api` alone only pushes the tag `latest`: push each tag. Give both tags to
+  the same `docker build`, with the label, so that they name one image.
+""": """
+**Indice 2.**
+
+- La forge ne montre la valeur d'un jeton qu'une fois, à sa création : copiez-la aussitôt dans le
+  secret.
+- Deux erreurs se ressemblent : `no basic auth credentials`, il n'y a pas eu de `docker login` dans
+  **ce** job ; `Cannot perform an interactive login from a non TTY device`, la connexion a reçu un jeton
+  vide : le nom du secret dans le workflow n'est pas celui des réglages, et rien d'autre ne le dit.
+- `Login Succeeded`, puis un push qui se termine par `401 Unauthorized` : le jeton peut lire les
+  paquets, pas les écrire.
+- `docker push git:3000/acme/api` seul ne pousse que le tag `latest` : poussez chaque tag. Donnez les
+  deux tags au même `docker build`, avec l'étiquette, pour qu'ils nomment une seule image.
+""",
+    """
+**Hint 3.** On `dev`, the token goes straight from its creation to the secret `REGISTRY_TOKEN`:
+
+```
+git clone http://git:3000/acme/api.git && cd api
+mkdir -p .forgejo/workflows
+curl -s -u alice:{alice} --json '{{"name": "ci-registry", "scopes": ["write:package"]}}' \\
+     http://git:3000/api/v1/users/alice/tokens | jq '{{data: .sha1}}' |
+  curl -u alice:{alice} -X PUT --json @- http://git:3000/api/v1/repos/acme/api/actions/secrets/REGISTRY_TOKEN
+```
+
+In `.forgejo/workflows/image.yml`:
+{workflow}
+then:
+
+```
+git add .forgejo && git commit -m 'Build and push the image' && git push origin main
+```
+""": """
+**Indice 3.** Sur `dev`, le jeton passe directement de sa création au secret `REGISTRY_TOKEN` :
+
+```
+git clone http://git:3000/acme/api.git && cd api
+mkdir -p .forgejo/workflows
+curl -s -u alice:{alice} --json '{{"name": "ci-registry", "scopes": ["write:package"]}}' \\
+     http://git:3000/api/v1/users/alice/tokens | jq '{{data: .sha1}}' |
+  curl -u alice:{alice} -X PUT --json @- http://git:3000/api/v1/repos/acme/api/actions/secrets/REGISTRY_TOKEN
+```
+
+Dans `.forgejo/workflows/image.yml` :
+{workflow}
+puis :
+
+```
+git add .forgejo && git commit -m 'Build and push the image' && git push origin main
+```
 """,
     """
 **Solution.** The token: alice → *Settings → Applications → Generate token*, scope *package: Read
@@ -2739,6 +3309,102 @@ Dépôt `acme/deploy-staging` : `compose.yaml` lance l'image `git:3000/acme/web`
 Pas de clé privée dans le dépôt, pas de `StrictHostKeyChecking=no`.
 """,
     """
+**Hint 1.** Section @@ref:deploy@@ has, in this order, the key pair, what the job does with the two
+secrets, the copy and the smoke test. The `README.md` of the repository says where the files go on
+`staging`.
+""": """
+**Indice 1.** La section @@ref:deploy@@ donne, dans cet ordre, la paire de clés, ce que le job fait
+des deux secrets, la copie et le test de fumée. Le `README.md` du dépôt dit où vont les fichiers sur
+`staging`.
+""",
+    """
+**Hint 2.**
+
+- Try the key by hand before writing the workflow: `ssh -i deploy_key deploy@staging docker ps` from
+  `dev` must ask for no password.
+- In the log of the job, the message names the half that is wrong. `Host key verification failed`: no
+  host key in `~/.ssh/known_hosts`. `Load key ... error in libcrypto`: the secret does not hold the
+  whole file, `BEGIN` and `END` lines included. `UNPROTECTED PRIVATE KEY FILE`: the `chmod 600` is
+  missing. `Permission denied (publickey,password)` alone: the public half is not in `authorized_keys`.
+- `scp *` leaves out `.env`, whose name starts with a dot. On `staging`, Compose then prints
+  `The "WEB_TAG" variable is not set`.
+- `Could not connect to server` in the smoke test: nothing answers on the port yet.
+  `--retry-connrefused` gives the application the time to start; if the error lasts, look at
+  `docker compose ps` in `/home/deploy/app` on `staging`.
+""": """
+**Indice 2.**
+
+- Essayez la clé à la main avant d'écrire le workflow : `ssh -i deploy_key deploy@staging docker ps`
+  depuis `dev` ne doit demander aucun mot de passe.
+- Dans le journal du job, le message désigne la moitié en faute. `Host key verification failed` : pas de
+  clé d'hôte dans `~/.ssh/known_hosts`. `Load key ... error in libcrypto` : le secret ne contient pas
+  tout le fichier, lignes `BEGIN` et `END` comprises. `UNPROTECTED PRIVATE KEY FILE` : il manque le
+  `chmod 600`. `Permission denied (publickey,password)` seul : la moitié publique n'est pas dans
+  `authorized_keys`.
+- `scp *` oublie `.env`, dont le nom commence par un point. Sur `staging`, Compose affiche alors
+  `The "WEB_TAG" variable is not set`.
+- `Could not connect to server` dans le test de fumée : rien ne répond encore sur le port.
+  `--retry-connrefused` laisse à l'application le temps de démarrer ; si l'erreur dure, regardez
+  `docker compose ps` dans `/home/deploy/app` sur `staging`.
+""",
+    """
+**Hint 3.** On `dev`, the key pair (outside the clone, so that it is never committed) and the two
+secrets:
+
+```
+ssh-keygen -t ed25519 -N '' -C ci-deploy -f deploy_key
+s=http://git:3000/api/v1/repos/acme/deploy-staging/actions/secrets
+jq -Rs '{{data: .}}' deploy_key | curl -u alice:{alice} -X PUT --json @- $s/STAGING_SSH_KEY
+ssh-keyscan staging | jq -Rs '{{data: .}}' | curl -u alice:{alice} -X PUT --json @- $s/STAGING_KNOWN_HOSTS
+cat deploy_key.pub
+```
+
+On `staging`, add the line that `cat` printed at the end of `/home/deploy/.ssh/authorized_keys`. Back on
+`dev`:
+
+```
+git clone http://git:3000/acme/deploy-staging.git && cd deploy-staging
+mkdir -p .forgejo/workflows
+echo 'WEB_TAG=1.1' > .env
+```
+
+In `.forgejo/workflows/deploy.yml`:
+{workflow}
+then:
+
+```
+git add .env .forgejo && git commit -m 'Deploy to staging, web 1.1' && git push origin main
+```
+""": """
+**Indice 3.** Sur `dev`, la paire de clés (hors du clone, pour qu'elle ne soit jamais dans un commit)
+et les deux secrets :
+
+```
+ssh-keygen -t ed25519 -N '' -C ci-deploy -f deploy_key
+s=http://git:3000/api/v1/repos/acme/deploy-staging/actions/secrets
+jq -Rs '{{data: .}}' deploy_key | curl -u alice:{alice} -X PUT --json @- $s/STAGING_SSH_KEY
+ssh-keyscan staging | jq -Rs '{{data: .}}' | curl -u alice:{alice} -X PUT --json @- $s/STAGING_KNOWN_HOSTS
+cat deploy_key.pub
+```
+
+Sur `staging`, ajoutez la ligne affichée par `cat` à la fin de `/home/deploy/.ssh/authorized_keys`. De
+retour sur `dev` :
+
+```
+git clone http://git:3000/acme/deploy-staging.git && cd deploy-staging
+mkdir -p .forgejo/workflows
+echo 'WEB_TAG=1.1' > .env
+```
+
+Dans `.forgejo/workflows/deploy.yml` :
+{workflow}
+puis :
+
+```
+git add .env .forgejo && git commit -m 'Deploy to staging, web 1.1' && git push origin main
+```
+""",
+    """
 **Solution.** On `dev`: `ssh-keygen -t ed25519 -N '' -C ci-deploy -f deploy_key`; on `staging` (as
 root): append `deploy_key.pub` to `/home/deploy/.ssh/authorized_keys`; secrets of
 `acme/deploy-staging`: `STAGING_SSH_KEY` = the content of `deploy_key`, `STAGING_KNOWN_HOSTS` = the
@@ -2798,6 +3464,108 @@ Dépôt `acme/shop` (section @@ref:releases@@). La production exécute l'image
    cassée, son test de fumée doit faire échouer l'exécution.
 4. Revenez en arrière : lancez le workflow à la main avec la version `v1.0.0`. La production doit
    répondre à nouveau.
+""",
+    """
+**Hint 1.** Section @@ref:releases@@ has the protection of tags, the two triggers of the workflow
+with the input `version`, and the ways to start it by hand. The steps of the job are those of section
+@@ref:deploy@@, with the two secrets given; the `README.md` of the repository says what to run on
+`prod`.
+""": """
+**Indice 1.** La section @@ref:releases@@ donne la protection des tags, les deux déclencheurs du
+workflow avec l'entrée `version`, et les façons de le lancer à la main. Les étapes du job sont celles de
+la section @@ref:deploy@@, avec les deux secrets fournis ; le `README.md` du dépôt dit ce qu'il faut
+lancer sur `prod`.
+""",
+    """
+**Hint 2.**
+
+- Push the workflow to `main` **before** the first tag: a tag set on an older commit starts nothing, and
+  pushing it again neither (`Everything up-to-date`). Remove it from the forge
+  (`git push origin :v1.0.0`), move it (`git tag -f v1.0.0`), then push it as bob.
+- What counts is the account that pushes the tag, not the author of the commit: with alice's,
+  `Tag v1.0.0 is protected`.
+- Each trigger leaves one of the two values unusable: a run started by hand has `github.ref_name` =
+  `main` (`git:3000/acme/shop:main: not found`); a pushed tag gives no `inputs.version`, and without a
+  value `compose.yaml` deploys its default version, whatever the tag.
+- For `v1.1.0`, `docker compose up -d --wait` succeeds (`Healthy`): only the smoke test sees the fault
+  (`The requested URL returned error: 500`), and only with the option `-f` of `curl`.
+""": """
+**Indice 2.**
+
+- Poussez le workflow sur `main` **avant** le premier tag : un tag posé sur un commit plus ancien ne
+  lance rien, et le pousser de nouveau non plus (`Everything up-to-date`). Retirez-le de la forge
+  (`git push origin :v1.0.0`), déplacez-le (`git tag -f v1.0.0`), puis poussez-le en tant que bob.
+- Seul importe le compte qui pousse le tag, pas l'auteur du commit : avec celui d'alice,
+  `Tag v1.0.0 is protected`.
+- Chaque déclencheur rend inutilisable l'une des deux valeurs : une exécution lancée à la main a
+  `github.ref_name` = `main` (`git:3000/acme/shop:main: not found`) ; un tag poussé ne donne pas
+  d'`inputs.version`, et sans valeur `compose.yaml` déploie sa version par défaut, quel que soit le tag.
+- Pour `v1.1.0`, `docker compose up -d --wait` réussit (`Healthy`) : seul le test de fumée voit la panne
+  (`The requested URL returned error: 500`), et seulement avec l'option `-f` de `curl`.
+""",
+    """
+**Hint 3.** On `dev`, the protection of the tags:
+
+```
+git clone http://git:3000/acme/shop.git && cd shop
+mkdir -p .forgejo/workflows
+curl -u alice:{alice} --json '{{"name_pattern": "v*", "whitelist_usernames": ["bob"]}}' \\
+     http://git:3000/api/v1/repos/acme/shop/tag_protections
+```
+
+In `.forgejo/workflows/production.yml`:
+{workflow}
+then the first version, pushed with bob's account and password:
+
+```
+git add .forgejo && git commit -m 'Deploy the tags to production' && git push origin main
+git tag v1.0.0 && git push http://bob@git:3000/acme/shop.git v1.0.0
+```
+
+Once its run is green, the second one:
+
+```
+git tag v1.1.0 && git push http://bob@git:3000/acme/shop.git v1.1.0
+```
+
+Once its run is red, the rollback (or *Actions → production.yml → Run workflow*, version `v1.0.0`):
+
+```
+curl -u alice:{alice} --json '{{"ref": "main", "inputs": {{"version": "v1.0.0"}}}}' \\
+     http://git:3000/api/v1/repos/acme/shop/actions/workflows/production.yml/dispatches
+```
+""": """
+**Indice 3.** Sur `dev`, la protection des tags :
+
+```
+git clone http://git:3000/acme/shop.git && cd shop
+mkdir -p .forgejo/workflows
+curl -u alice:{alice} --json '{{"name_pattern": "v*", "whitelist_usernames": ["bob"]}}' \\
+     http://git:3000/api/v1/repos/acme/shop/tag_protections
+```
+
+Dans `.forgejo/workflows/production.yml` :
+{workflow}
+puis la première version, poussée avec le compte et le mot de passe de bob :
+
+```
+git add .forgejo && git commit -m 'Deploy the tags to production' && git push origin main
+git tag v1.0.0 && git push http://bob@git:3000/acme/shop.git v1.0.0
+```
+
+Une fois son exécution verte, la deuxième :
+
+```
+git tag v1.1.0 && git push http://bob@git:3000/acme/shop.git v1.1.0
+```
+
+Une fois son exécution rouge, le retour arrière (ou *Actions → production.yml → Run workflow*, version
+`v1.0.0`) :
+
+```
+curl -u alice:{alice} --json '{{"ref": "main", "inputs": {{"version": "v1.0.0"}}}}' \\
+     http://git:3000/api/v1/repos/acme/shop/actions/workflows/production.yml/dispatches
+```
 """,
     """
 **Solution.** *Settings → Tags → New rule*: pattern `v*`, allowed: `bob` (API:
@@ -2867,6 +3635,101 @@ collègue a un jour commité le jeton de ci-bot, puis a supprimé le fichier dan
 **Questions.**
 """,
     """
+**Hint 1.** Section @@ref:secrets@@ has the commands that search a history and the three repairs, in
+their order. The `README.md` of the repository says how the pipeline runs `notify.py`.
+""": """
+**Indice 1.** La section @@ref:secrets@@ donne les commandes qui cherchent dans un historique et les
+trois réparations, dans leur ordre. Le `README.md` du dépôt dit comment le pipeline lance `notify.py`.
+""",
+    """
+**Hint 2.**
+
+- `git log --all -p -S 'token = '` keeps the two commits that matter: the one that added the line and
+  the one that removed it.
+- Try the old token itself:
+  `curl -i -H 'Authorization: token <the old one>' http://git:3000/api/v1/repos/acme/notify` answers 200
+  as long as it works, 401 once it is revoked.
+- `git filter-repo` wants a fresh clone (`this does not look like a fresh clone`) and removes its remote
+  `origin`: `git push` then needs the address of the repository. Go on from a **new** clone: the ones of
+  before still hold the old history.
+- `notify: BOT_TOKEN and GITHUB_SHA are needed`: the step receives no token (no `env:`, or no secret of
+  this name). `HTTP Error 401`: the secret still holds the old token; `403`: a scope that only reads. A
+  status signed `alice`: the token must be created in the session of `ci-bot`.
+""": """
+**Indice 2.**
+
+- `git log --all -p -S 'token = '` garde les deux commits qui comptent : celui qui a ajouté la ligne et
+  celui qui l'a retirée.
+- Essayez l'ancien jeton lui-même :
+  `curl -i -H 'Authorization: token <l'ancien>' http://git:3000/api/v1/repos/acme/notify` répond 200
+  tant qu'il fonctionne, 401 une fois révoqué.
+- `git filter-repo` veut un clone neuf (`this does not look like a fresh clone`) et supprime son dépôt
+  distant `origin` : `git push` a alors besoin de l'adresse du dépôt. Continuez depuis un **nouveau**
+  clone : ceux d'avant contiennent toujours l'ancien historique.
+- `notify: BOT_TOKEN and GITHUB_SHA are needed` : l'étape ne reçoit aucun jeton (pas de `env:`, ou pas
+  de secret de ce nom). `HTTP Error 401` : le secret contient encore l'ancien jeton ; `403` : une portée
+  qui ne fait que lire. Un statut signé `alice` : le jeton doit être créé dans la session de `ci-bot`.
+""",
+    """
+**Hint 3.** On `dev`, read the history first (`git log -p` in a clone), for the questions below.
+Then the old token is deleted, and the new one stored:
+
+```
+t=http://git:3000/api/v1/users/ci-bot/tokens
+curl -u ci-bot:{bot} -X DELETE $t/notifier
+curl -s -u ci-bot:{bot} --json '{{"name": "notify-ci", "scopes": ["write:repository"]}}' $t | jq '{{data: .sha1}}' |
+  curl -u alice:{alice} -X PUT --json @- http://git:3000/api/v1/repos/acme/notify/actions/secrets/BOT_TOKEN
+```
+
+The history, where `$file` is the only file that a commit deletes:
+
+```
+git clone --mirror http://git:3000/acme/notify.git && cd notify.git
+file=$(git log --all --diff-filter=D --name-only --format=)
+git filter-repo --invert-paths --path "$file"
+git push --force http://git:3000/acme/notify.git 'refs/heads/*:refs/heads/*'
+cd .. && git clone http://git:3000/acme/notify.git notify-new && cd notify-new
+mkdir -p .forgejo/workflows
+```
+
+In `.forgejo/workflows/notify.yml` of this new clone:
+{workflow}
+then:
+
+```
+git add .forgejo && git commit -m 'Notify from the pipeline' && git push origin main
+```
+""": """
+**Indice 3.** Sur `dev`, lisez d'abord l'historique (`git log -p` dans un clone), pour les questions
+ci-dessous. Puis l'ancien jeton est supprimé, et le nouveau enregistré :
+
+```
+t=http://git:3000/api/v1/users/ci-bot/tokens
+curl -u ci-bot:{bot} -X DELETE $t/notifier
+curl -s -u ci-bot:{bot} --json '{{"name": "notify-ci", "scopes": ["write:repository"]}}' $t | jq '{{data: .sha1}}' |
+  curl -u alice:{alice} -X PUT --json @- http://git:3000/api/v1/repos/acme/notify/actions/secrets/BOT_TOKEN
+```
+
+L'historique, où `$file` est le seul fichier qu'un commit supprime :
+
+```
+git clone --mirror http://git:3000/acme/notify.git && cd notify.git
+file=$(git log --all --diff-filter=D --name-only --format=)
+git filter-repo --invert-paths --path "$file"
+git push --force http://git:3000/acme/notify.git 'refs/heads/*:refs/heads/*'
+cd .. && git clone http://git:3000/acme/notify.git notify-new && cd notify-new
+mkdir -p .forgejo/workflows
+```
+
+Dans `.forgejo/workflows/notify.yml` de ce nouveau clone :
+{workflow}
+puis :
+
+```
+git add .forgejo && git commit -m 'Notify from the pipeline' && git push origin main
+```
+""",
+    """
 **Solution.** On `dev`: `git log -p` (or `git log --all -S token`) shows the commit *Configure the
 notifier* of {author} adding `{file}` with the token. As ci-bot (private window): *Settings →
 Applications → notifier → Delete*, then *Generate token* `notify-ci`, scope *repository: Read and
@@ -2904,6 +3767,16 @@ Puis, dans un nouveau clone, `.forgejo/workflows/notify.yml` :
 - le fichier qui contenait le jeton : @@{leak_file:.+}@@
 - l'adresse électronique de l'auteur du commit qui l'a ajouté : @@{leak_author:.+}@@
 """,
+    """
+**Hint 1.** Both are in the output of `git log --stat`, in a clone made **before** the history was
+rewritten (afterwards the commit is gone): the file is the one that a commit adds and the next one
+deletes; the address is on the `Author:` line of the commit that **adds** it, between `<` and `>`.
+""": """
+**Indice 1.** Les deux sont dans la sortie de `git log --stat`, dans un clone fait **avant** la
+réécriture de l'historique (ensuite le commit n'y est plus) : le fichier est celui qu'un commit ajoute
+et que le suivant supprime ; l'adresse est sur la ligne `Author:` du commit qui l'**ajoute**, entre `<`
+et `>`.
+""",
     "the leaked token revoked":
         "le jeton divulgué révoqué",
     "the pipeline posts the status of ci-bot":
@@ -2931,6 +3804,67 @@ Dépôt `acme/inventory` : son pipeline (`.forgejo/workflows/ci.yml`) n'a jamais
 @@ref:debug@@). Rendez-le vert sur `main` : le job `lint` lance `flake8`, le job `test` lance les tests
 après lui. Lisez les exécutions dans l'onglet *Actions* ; réparez les causes, l'une après l'autre. Les
 tests (`tests/`) sont justes : ne les modifiez pas.
+""",
+    """
+**Hint 1.** The frequent causes are in section @@ref:debug@@, in the order in which they show; what
+`runs-on` and `needs` name is in sections @@ref:runners@@ and @@ref:actions@@. `README.md` gives the two
+commands that must succeed, typed at the root of the repository.
+""": """
+**Indice 1.** Les causes fréquentes sont dans la section @@ref:debug@@, dans l'ordre où elles
+apparaissent ; ce que nomment `runs-on` et `needs` est dans les sections @@ref:runners@@ et
+@@ref:actions@@. `README.md` donne les deux commandes qui doivent réussir, tapées à la racine du dépôt.
+""",
+    """
+**Hint 2.** Each cause hides the next one: correct, push, read the new run. What the page of the run
+shows tells them apart:
+
+- red at once, with no log: the workflow is refused, and the message names the job and the key at fault
+  (`references unknown jobs in needs`);
+- not red but waiting (`Waiting for a runner with the following label`), the other job `Blocked`: no
+  runner has this label;
+- a red `lint`, the other job `Skipped`: the line just above `exitcode '1'` gives the file, the line and
+  the column;
+- a red `test`, without any test run (`ModuleNotFoundError`): compare the line `rootdir:` of pytest with
+  the directory from which `README.md` runs it.
+""": """
+**Indice 2.** Chaque cause cache la suivante : corrigez, poussez, lisez la nouvelle exécution. Ce que
+montre la page de l'exécution les distingue :
+
+- rouge aussitôt, sans journal : le workflow est refusé, et le message nomme le job et la clé en faute
+  (`references unknown jobs in needs`) ;
+- pas rouge mais en attente (`Waiting for a runner with the following label`), l'autre job `Blocked` :
+  aucun runner n'a cette étiquette ;
+- `lint` rouge, l'autre job `Skipped` : la ligne juste au-dessus d'`exitcode '1'` donne le fichier, la
+  ligne et la colonne ;
+- `test` rouge, sans qu'aucun test ait tourné (`ModuleNotFoundError`) : comparez la ligne `rootdir:` de
+  pytest au répertoire depuis lequel `README.md` le lance.
+""",
+    """
+**Hint 3.** Three lines of the workflow and one of the code are at fault. On `dev`:
+
+```
+git clone http://git:3000/acme/inventory.git && cd inventory
+sed -i 's/needs: linter/needs: lint/; s/runs-on: ubuntu-latest/runs-on: docker/' .forgejo/workflows/ci.yml
+sed -i '/working-directory: tests/d' .forgejo/workflows/ci.yml
+sed -i '/^import os$/d' inventory/core.py
+git diff
+git commit -am 'Repair the pipeline' && git push origin main
+```
+
+then wait until the two jobs are green.
+""": """
+**Indice 3.** Trois lignes du workflow et une du code sont en faute. Sur `dev` :
+
+```
+git clone http://git:3000/acme/inventory.git && cd inventory
+sed -i 's/needs: linter/needs: lint/; s/runs-on: ubuntu-latest/runs-on: docker/' .forgejo/workflows/ci.yml
+sed -i '/working-directory: tests/d' .forgejo/workflows/ci.yml
+sed -i '/^import os$/d' inventory/core.py
+git diff
+git commit -am 'Repair the pipeline' && git push origin main
+```
+
+puis attendez que les deux jobs soient verts.
 """,
     """
 **Solution.** Four causes, found in this order: `needs: linter` names no job (the run fails at once:
@@ -2970,6 +3904,74 @@ forge with the archive attached, with the automatic token of the run. Push the t
 Dépôt `acme/toolkit` (section @@ref:releases@@). Écrivez un workflow qui, quand un tag `v*` est poussé,
 fait une archive des sources (`git archive`) et crée la release du tag sur la forge avec l'archive
 attachée, avec le jeton automatique de l'exécution. Poussez le tag `{tag}`.
+""",
+    """
+**Hint 1.** The end of section @@ref:releases@@ has the call that creates a release and the
+automatic token; the names of the tag, of the repository and of the API are expressions of section
+@@ref:actions@@. The options of the archive are in `man git-archive`, the call that attaches a file at
+`http://git:3000/api/swagger`.
+""": """
+**Indice 1.** La fin de la section @@ref:releases@@ donne l'appel qui crée une release et le jeton
+automatique ; les noms du tag, du dépôt et de l'API sont des expressions de la section @@ref:actions@@.
+Les options de l'archive sont dans `man git-archive`, l'appel qui joint un fichier à
+`http://git:3000/api/swagger`.
+""",
+    """
+**Hint 2.**
+
+- Two calls are needed: the first creates the release and answers its `id`, the second sends the file to
+  the `assets` of this `id`. With `curl -f`, a refused call fails the step.
+- Push the workflow to `main`, then set the tag on this commit: the run uses the files of the tagged
+  commit.
+- `Failed to open/read local data`: the name after `attachment=@` is not the one given to
+  `git archive -o`.
+- Second try, error `409`: the release of the first run is still there, even when the tag was deleted.
+  Delete the release (*Releases* tab) and the tag (`git push origin :<tag>`), then push the tag again.
+""": """
+**Indice 2.**
+
+- Il faut deux appels : le premier crée la release et répond son `id`, le second envoie le fichier aux
+  `assets` de cet `id`. Avec `curl -f`, un appel refusé fait échouer l'étape.
+- Poussez le workflow sur `main`, puis posez le tag sur ce commit : l'exécution utilise les fichiers du
+  commit étiqueté.
+- `Failed to open/read local data` : le nom après `attachment=@` n'est pas celui donné à
+  `git archive -o`.
+- Deuxième essai, erreur `409` : la release de la première exécution est toujours là, même quand le tag
+  a été supprimé. Supprimez la release (onglet *Releases*) et le tag (`git push origin :<tag>`), puis
+  poussez de nouveau le tag.
+""",
+    """
+**Hint 3.** On `dev`:
+
+```
+git clone http://git:3000/acme/toolkit.git && cd toolkit
+mkdir -p .forgejo/workflows
+```
+
+In `.forgejo/workflows/release.yml`:
+{workflow}
+then:
+
+```
+git add .forgejo && git commit -m 'Release the tags' && git push origin main
+git tag {tag} && git push origin {tag}
+```
+""": """
+**Indice 3.** Sur `dev` :
+
+```
+git clone http://git:3000/acme/toolkit.git && cd toolkit
+mkdir -p .forgejo/workflows
+```
+
+Dans `.forgejo/workflows/release.yml` :
+{workflow}
+puis :
+
+```
+git add .forgejo && git commit -m 'Release the tags' && git push origin main
+git tag {tag} && git push origin {tag}
+```
 """,
     """
 **Solution.** `.forgejo/workflows/release.yml`:

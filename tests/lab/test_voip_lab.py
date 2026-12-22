@@ -29,6 +29,7 @@ from SRE.command import preload_images  # noqa: E402
 from SRE.informations import resolve_informations, resolve_text  # noqa: E402
 from SRE.instructor_text import markdown_to_html, strip_instructor, unwrap_instructor  # noqa: E402
 import check_sre_translations  # noqa: E402
+from hint_helpers import has_solution  # noqa: E402
 import strip_instructor as strip_tool  # noqa: E402
 import voip  # noqa: E402
 
@@ -436,7 +437,7 @@ class TestTexts:
     @pytest.mark.parametrize('lang', ['fr', 'en'])
     def test_rendering(self, lab, data, tmp_pub_dir, lang):
         """Every text comes out of the markdown conversion whole (no fence swallowed by a list, no
-        inline `</` eating a paragraph), the instructor fragments shown or not."""
+        inline `</` eating a paragraph), the instructor fragments and the hints shown or not."""
         course, numbering, grade = _texts(lab, data, tmp_pub_dir)
         texts = {'informations': _text(course, lang)}
         for index, question in enumerate(grade.get_questions_ordered()):
@@ -444,12 +445,12 @@ class TestTexts:
         for name, text in texts.items():
             assert "{'" not in text and not re.search(r"(?<![${])\{[a-z_][a-z0-9_]*\}", strip_instructor(text)), name
             for show in (False, True):
-                rendered = markdown_to_html(text, show_instructor=show)
+                rendered = markdown_to_html(text, show_instructor=show, hints=None if show else 0)
                 assert '```' not in rendered, (name, show)
                 lost = _words_lost(unwrap_instructor(text) if show else strip_instructor(text), rendered)
                 assert lost is None, (name, show, lost)
             if name != 'informations':
-                assert strip_instructor(text) != text, f"{name} has no instructor() solution"
+                assert has_solution(text), f"{name} has no instructor() solution"
 
     def test_stripped_lab_file(self):
         source = _LAB_PATH.read_bytes()

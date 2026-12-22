@@ -47,7 +47,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from docker_helpers import app_document, app_source, blocks_cmd, parse_blocks
 from http_proxy import parse_reply, request_cmd
@@ -896,6 +896,32 @@ Section @@ref:quadlet@@. On `host1`, write the Quadlet file of the unit `{unit}`
 
 Start it; check from `client`, then stop the container with `podman stop` and watch systemd start it again.
 """).format(unit=d.web_unit, port=d.web_port, token=d.web_token)
+            + hint(tr("""
+**Hint 1.** Section @@ref:quadlet@@ has a complete file, the directory where root's files go and the commands that
+follow; `man podman-systemd.unit` lists every key.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `Unit {unit}.service not found`: `systemctl daemon-reload` was not run after the change, or the generator
+  refused the file. Run it by hand with `--dryrun`, as in the course: it names the key it does not know.
+- `systemctl enable` is refused (`transient or generated`): the start at boot is asked in the file.
+- The container is called `systemd-{unit}`, unless you choose its name: that is the name to give to
+  `podman stop`.
+- If the unit fails, the message of Podman is in `journalctl -u {unit}`.
+""").format(unit=d.web_unit), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, in `{dir}/{unit}.container`:
+
+```ini
+{file}```
+
+then:
+
+```
+{code}
+```
+""").format(dir=QUADLET_DIR, unit=d.web_unit, file=web_container(d), code="\n".join(sol_part1(d))), level=3)
             + instructor(tr("""
 **Solution.** `{dir}/{unit}.container`:
 
@@ -942,6 +968,51 @@ Section @@ref:stack@@. On `host1`, write the Quadlet files of the application `{
 `systemctl start {stack}-web` must start the whole application. From `client`, the JSON of the page says
 `"store": "redis"`.
 """).format(stack=d.stack, subnet=d.nets.stack, app_dir=APP_DIR, port=d.stack_port, app_port=APP_PORT)
+            + hint(tr("""
+**Hint 1.** Section @@ref:stack@@ shows the same kind of application, file by file. The keys of a `.container`
+file are in section @@ref:quadlet@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `Network=` and `Volume=` name the Quadlet **files**, suffix included. `network not found` in
+  `journalctl -u {s}-web`: the suffix is missing.
+- `{{"error": "cannot resolve {s}-cache"}}`: the container of the cache has another name. Choose it with
+  `ContainerName=`.
+- `Requires=` and `After=` go together, in `[Unit]`, with the name of the unit of the cache.
+- A network already made keeps its subnet when you correct `Subnet=`: stop `{s}-web`, `{s}-cache` and
+  `{s}-network`, then `podman network rm systemd-{s}`, and start again.
+""").format(s=d.stack), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, four files in `{dir}/`. `{s}.network`:
+
+```ini
+{net}```
+
+`{s}-data.volume`:
+
+```ini
+{vol}```
+
+`{s}-cache.container`:
+
+```ini
+{cache}```
+
+`{s}-web.container`:
+
+```ini
+{web}```
+
+then:
+
+```
+{code}
+```
+""").format(dir=QUADLET_DIR, s=d.stack, net=stack_files(d)[f"{d.stack}.network"],
+                  vol=stack_files(d)[f"{d.stack}-data.volume"],
+                  cache=stack_files(d)[f"{d.stack}-cache.container"],
+                  web=stack_files(d)[f"{d.stack}-web.container"], code="\n".join(sol_part2(d))), level=3)
             + instructor(tr("""
 **Solution.** In `{dir}/`:
 {files}
@@ -989,6 +1060,40 @@ Section @@ref:user@@. The user `{dev}` runs a small site as a service of its own
 3. The service must keep running when `{dev}` is not logged in, and start at boot: do what root must do for
    that.
 """).format(dev=dev, unit=d.dev_unit, token=d.dev_token, port=d.dev_port)
+            + hint(tr("""
+**Hint 1.** Where a user's files go, how to drive the units and what changes in `[Install]` are in section
+@@ref:user@@; the keys of the file are those of section @@ref:quadlet@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Everything but the last step is done as `{dev}`, with `systemctl --user`: for root's `systemctl`, the unit
+  does not exist (`not found`).
+- `~` is not replaced in a Quadlet file (`names must match …` in `journalctl --user -u {unit}`): `%h` is the
+  home of the user.
+- `systemctl --user show {unit} -p WantedBy` must say `default.target`: the targets of the system, such as
+  `multi-user.target`, are not those of a user.
+- The page answers while `{dev}` is logged in, and no longer a few seconds after: root's step is missing.
+""").format(dev=dev, unit=d.dev_unit), level=2)
+            + hint(tr("""
+**Hint 3.** As root on `host1`:
+
+```
+{root}
+```
+
+then `su - {dev}`, `mkdir -p ~/{user_dir}`, and in `~/{user_dir}/{unit}.container`:
+
+```ini
+{file}```
+
+then, still as `{dev}`:
+
+```
+{code}
+```
+""").format(root="\n".join(sol_part3_root(d)), dev=dev, user_dir=USER_QUADLET, unit=d.dev_unit,
+                  file=dev_container(d), code="\n".join(sol_part3_dev(d))), level=3)
             + instructor(tr("""
 **Solution.** As root: {root}
 As {dev}, `~/{user_dir}/{unit}.container`:
@@ -1031,6 +1136,34 @@ every **{interval} s**, unhealthy after **{retries}** failures in a row; an unhe
 systemd starts it again; the unit is active only once the container is healthy.
 """).format(unit=d.health_unit, app_dir=APP_DIR, port=d.health_port, app_port=APP_PORT,
             interval=d.health_interval, retries=d.health_retries)
+            + hint(tr("""
+**Hint 1.** Every key you need is in the example of section @@ref:health@@, with what `HealthOnFailure` and `Notify` do.
+The rest of the file is as in section @@ref:quadlet@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `systemctl start` now waits for the first successful check, about {interval} s: do not interrupt it.
+- If it does not come back, the check fails. In another terminal,
+  `podman inspect -f '{{{{json .State.Health.Log}}}}' systemd-{unit}` shows each try and its output
+  (`curl: not found`, for example).
+- Podman only kills the container: it is `Restart=`, in `[Service]`, that makes systemd start it again.
+- After each change of the file, `systemctl daemon-reload`, then `systemctl restart {unit}`; `podman ps` must
+  end up showing `(healthy)`.
+""").format(unit=d.health_unit, interval=d.health_interval), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, in `{dir}/{unit}.container`:
+
+```ini
+{file}```
+
+then:
+
+```
+{code}
+```
+""").format(dir=QUADLET_DIR, unit=d.health_unit, file=health_container(d),
+                  code="\n".join(sol_part4(d))), level=3)
             + instructor(tr("""
 **Solution.** `{dir}/{unit}.container`:
 
@@ -1086,6 +1219,34 @@ Section @@ref:autoupdate@@. The registry holds version {version1} of the applica
 4. Make the updates run every day.
 """).format(version1=d.version1, image=d.app_image, channel=d.channel, unit=d.auto_unit, port=d.auto_port,
             app_port=APP_PORT, version2=d.version2, app_dir=APP_DIR)
+            + hint(tr("""
+**Hint 1.** The key of the Quadlet file, the update command and the timer are in section @@ref:autoupdate@@; the file
+itself is as in section @@ref:quadlet@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Start the unit on version {version1} **before** you build: the new image takes the same name in the local
+  store, and a unit started afterwards runs it at once, before any update.
+- `podman auto-update --dry-run` tells where you are: no line, the container does not ask for updates (is
+  the unit restarted since you changed the file?); `false`, nothing new in the registry; `pending`, the
+  registry has another image than the one that runs.
+- Building is not enough: only what is **pushed** counts. The version is the `ENV` line of
+  `{app_dir}/Containerfile`; the name and the tag stay the same.
+- Every day is the job of `podman-auto-update.timer`, not of the `.service` of the same name.
+""").format(version1=d.version1, app_dir=APP_DIR), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, in `{dir}/{unit}.container`:
+
+```ini
+{file}```
+
+then, in this order:
+
+```
+{code}
+```
+""").format(dir=QUADLET_DIR, unit=d.auto_unit, file=auto_container(d), code="\n".join(sol_part5(d))), level=3)
             + instructor(tr("""
 **Solution.** `{dir}/{unit}.container`:
 
@@ -1131,6 +1292,37 @@ Pod named `{kube}` with one container `app` of the image `{image}`, which takes 
 ConfigMap and publishes its port {app_port} on port **{port}** of host1. Run it as the service `{kube}` of a
 `.kube` Quadlet file, started at boot. From `client`, the page says `"color": "{color}"`.
 """).format(dir=QUADLET_DIR, kube=d.kube, color=d.color, image=d.app_image, app_port=APP_PORT, port=d.kube_port)
+            + hint(tr("""
+**Hint 1.** Section @@ref:kube@@ has a ConfigMap and a Pod that uses it, with a published port, and says what a `.kube`
+file holds. Its `[Install]` is the one of section @@ref:quadlet@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The errors of the YAML are in `journalctl -u {kube}`. `multi doc yaml could not be split`: the line `---`
+  between the two documents is missing.
+- `configmap … not found`: the name under `configMapRef` is not the `metadata.name` of the ConfigMap.
+- The unit is active but `client` gets no answer: `containerPort` alone publishes nothing, `hostPort` does.
+- After a change, `systemctl daemon-reload` and `systemctl restart {kube}`.
+""").format(kube=d.kube), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, in `{dir}/{kube}.yaml`:
+
+```yaml
+{yaml}```
+
+in `{dir}/{kube}.kube`:
+
+```ini
+{unit}```
+
+then:
+
+```
+{code}
+```
+""").format(dir=QUADLET_DIR, kube=d.kube, yaml=kube_yaml(d), unit=kube_unit(d),
+                  code="\n".join(sol_part6(d))), level=3)
             + instructor(tr("""
 **Solution.** `{dir}/{kube}.yaml`:
 
@@ -1177,6 +1369,33 @@ Section @@ref:api@@.
    create through it, on host1, a container `{remote}` from `docker.io/library/alpine:latest` running `sleep
    infinity`.
 """).format(project=d.project, port=d.project_port, connection=d.connection, key=SSH_KEY, remote=d.remote)
+            + hint(tr("""
+**Hint 1.** Section @@ref:api@@: the socket and its unit, the variable that sends Docker's tools to it, then, under
+*Remote Podman*, the connection from another host.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `systemctl enable` alone starts nothing before the next boot: add `--now`.
+- `failed to connect to the docker API at unix:///var/run/docker.sock`: that is Docker's own socket, and no
+  Docker daemon runs here. Give `DOCKER_HOST` on the same line as `docker compose`.
+- `docker compose` reads the `compose.yaml` of the current directory: `cd /root/{project}` first.
+- On `host2`, `unable to connect to Podman socket`: the socket of `host1` is not started. The container must
+  be created **from** `host2`, through the connection; `podman ps` on `host1` shows it.
+""").format(project=d.project), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`:
+
+```
+{host1}
+```
+
+then on `host2`:
+
+```
+{host2}
+```
+""").format(host1="\n".join(sol_part7_host1(d)), host2="\n".join(sol_part7_host2(d))), level=3)
             + instructor(tr("""
 **Solution.** On host1:
 {host1}
@@ -1216,6 +1435,33 @@ Section @@ref:secrets@@. On `host1`, store the password `{secret}` as the secret
 given as the variable `REDIS_PASSWORD` from the secret. Redis refuses a client without the password, and the
 password appears nowhere in `podman inspect`.
 """).format(secret=d.secret, name=d.secret_name, unit=d.secret_unit)
+            + hint(tr("""
+**Hint 1.** How to store a secret and hand it over as a variable is in section @@ref:secrets@@; the command of the
+container is the key `Exec` of section @@ref:quadlet@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `no secret with name or id` in `journalctl -u {unit}`: create the secret before you start the unit.
+- With the variable right after `--requirepass`, it is systemd that replaces it, by nothing: Redis stops,
+  or runs without a password. Only a shell **in the container** knows the variable: `sh -c '…'`.
+- `echo` adds a line end to the secret, and the password is then refused (`WRONGPASS`): use `printf %s`. To
+  change a secret, `podman secret rm`, then create it again.
+- `podman exec systemd-{unit} redis-cli PING` must answer `NOAUTH`; with `-a` and the password, `PONG`.
+""").format(unit=d.secret_unit), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, in `{dir}/{unit}.container`:
+
+```ini
+{file}```
+
+then:
+
+```
+{code}
+```
+""").format(dir=QUADLET_DIR, unit=d.secret_unit, file=secret_container(d),
+                  code="\n".join(sol_bonus(d))), level=3)
             + instructor(tr("""
 **Solution.** `{dir}/{unit}.container`:
 
@@ -1791,6 +2037,57 @@ Démarrez l'unité ; vérifiez depuis `client`, puis arrêtez le conteneur avec 
 redémarrer.
 """,
     """
+**Hint 1.** Section @@ref:quadlet@@ has a complete file, the directory where root's files go and the commands that
+follow; `man podman-systemd.unit` lists every key.
+""": """
+**Indice 1.** La section @@ref:quadlet@@ donne un fichier complet, le répertoire où vont les fichiers de root et les
+commandes qui suivent ; `man podman-systemd.unit` liste toutes les clés.
+""",
+    """
+**Hint 2.**
+
+- `Unit {unit}.service not found`: `systemctl daemon-reload` was not run after the change, or the generator
+  refused the file. Run it by hand with `--dryrun`, as in the course: it names the key it does not know.
+- `systemctl enable` is refused (`transient or generated`): the start at boot is asked in the file.
+- The container is called `systemd-{unit}`, unless you choose its name: that is the name to give to
+  `podman stop`.
+- If the unit fails, the message of Podman is in `journalctl -u {unit}`.
+""": """
+**Indice 2.**
+
+- `Unit {unit}.service not found` : `systemctl daemon-reload` n'a pas été lancé après la modification, ou le
+  générateur a refusé le fichier. Lancez-le à la main avec `--dryrun`, comme dans le cours : il nomme la
+  clé qu'il ne connaît pas.
+- `systemctl enable` est refusé (`transient or generated`) : le lancement au démarrage se demande dans le
+  fichier.
+- Le conteneur s'appelle `systemd-{unit}`, sauf si vous choisissez son nom : c'est ce nom qu'il faut donner
+  à `podman stop`.
+- Si l'unité échoue, le message de Podman est dans `journalctl -u {unit}`.
+""",
+    """
+**Hint 3.** On `host1`, in `{dir}/{unit}.container`:
+
+```ini
+{file}```
+
+then:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `host1`, dans `{dir}/{unit}.container` :
+
+```ini
+{file}```
+
+puis :
+
+```
+{code}
+```
+""",
+    """
 **Solution.** `{dir}/{unit}.container`:
 
 ```ini
@@ -1838,6 +2135,87 @@ Section @@ref:stack@@. Sur `host1`, écrivez les fichiers Quadlet de l'applicati
 `"store": "redis"`.
 """,
     """
+**Hint 1.** Section @@ref:stack@@ shows the same kind of application, file by file. The keys of a `.container`
+file are in section @@ref:quadlet@@.
+""": """
+**Indice 1.** La section @@ref:stack@@ montre une application du même genre, fichier par fichier. Les clés d'un fichier
+`.container` sont dans la section @@ref:quadlet@@.
+""",
+    """
+**Hint 2.**
+
+- `Network=` and `Volume=` name the Quadlet **files**, suffix included. `network not found` in
+  `journalctl -u {s}-web`: the suffix is missing.
+- `{{"error": "cannot resolve {s}-cache"}}`: the container of the cache has another name. Choose it with
+  `ContainerName=`.
+- `Requires=` and `After=` go together, in `[Unit]`, with the name of the unit of the cache.
+- A network already made keeps its subnet when you correct `Subnet=`: stop `{s}-web`, `{s}-cache` and
+  `{s}-network`, then `podman network rm systemd-{s}`, and start again.
+""": """
+**Indice 2.**
+
+- `Network=` et `Volume=` nomment les **fichiers** Quadlet, suffixe compris. `network not found` dans
+  `journalctl -u {s}-web` : il manque le suffixe.
+- `{{"error": "cannot resolve {s}-cache"}}` : le conteneur du cache porte un autre nom. Choisissez-le avec
+  `ContainerName=`.
+- `Requires=` et `After=` vont ensemble, dans `[Unit]`, avec le nom de l'unité du cache.
+- Un réseau déjà créé garde son sous-réseau quand vous corrigez `Subnet=` : arrêtez `{s}-web`, `{s}-cache` et
+  `{s}-network`, puis `podman network rm systemd-{s}`, et recommencez.
+""",
+    """
+**Hint 3.** On `host1`, four files in `{dir}/`. `{s}.network`:
+
+```ini
+{net}```
+
+`{s}-data.volume`:
+
+```ini
+{vol}```
+
+`{s}-cache.container`:
+
+```ini
+{cache}```
+
+`{s}-web.container`:
+
+```ini
+{web}```
+
+then:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `host1`, quatre fichiers dans `{dir}/`. `{s}.network` :
+
+```ini
+{net}```
+
+`{s}-data.volume` :
+
+```ini
+{vol}```
+
+`{s}-cache.container` :
+
+```ini
+{cache}```
+
+`{s}-web.container` :
+
+```ini
+{web}```
+
+puis :
+
+```
+{code}
+```
+""",
+    """
 **Solution.** In `{dir}/`:
 {files}
 {code}
@@ -1871,6 +2249,70 @@ Section @@ref:user@@. L'utilisateur `{dev}` fait tourner un petit site comme un 
 2. Démarrez-la avec `systemctl --user`.
 3. Le service doit continuer de tourner quand `{dev}` n'est pas connecté, et démarrer avec la machine : faites ce
    que root doit faire pour cela.
+""",
+    """
+**Hint 1.** Where a user's files go, how to drive the units and what changes in `[Install]` are in section
+@@ref:user@@; the keys of the file are those of section @@ref:quadlet@@.
+""": """
+**Indice 1.** Où vont les fichiers d'un utilisateur, comment piloter ses unités et ce qui change dans `[Install]` sont
+dans la section @@ref:user@@ ; les clés du fichier sont celles de la section @@ref:quadlet@@.
+""",
+    """
+**Hint 2.**
+
+- Everything but the last step is done as `{dev}`, with `systemctl --user`: for root's `systemctl`, the unit
+  does not exist (`not found`).
+- `~` is not replaced in a Quadlet file (`names must match …` in `journalctl --user -u {unit}`): `%h` is the
+  home of the user.
+- `systemctl --user show {unit} -p WantedBy` must say `default.target`: the targets of the system, such as
+  `multi-user.target`, are not those of a user.
+- The page answers while `{dev}` is logged in, and no longer a few seconds after: root's step is missing.
+""": """
+**Indice 2.**
+
+- Tout se fait en tant que `{dev}`, avec `systemctl --user`, sauf la dernière étape : pour le `systemctl` de
+  root, l'unité n'existe pas (`not found`).
+- `~` n'est pas remplacé dans un fichier Quadlet (`names must match …` dans
+  `journalctl --user -u {unit}`) : `%h` est le répertoire personnel de l'utilisateur.
+- `systemctl --user show {unit} -p WantedBy` doit dire `default.target` : les cibles du système, comme
+  `multi-user.target`, ne sont pas celles d'un utilisateur.
+- La page répond tant que `{dev}` est connecté, et plus du tout quelques secondes après : il manque
+  l'étape de root.
+""",
+    """
+**Hint 3.** As root on `host1`:
+
+```
+{root}
+```
+
+then `su - {dev}`, `mkdir -p ~/{user_dir}`, and in `~/{user_dir}/{unit}.container`:
+
+```ini
+{file}```
+
+then, still as `{dev}`:
+
+```
+{code}
+```
+""": """
+**Indice 3.** En root sur `host1` :
+
+```
+{root}
+```
+
+puis `su - {dev}`, `mkdir -p ~/{user_dir}`, et dans `~/{user_dir}/{unit}.container` :
+
+```ini
+{file}```
+
+puis, toujours en tant que `{dev}` :
+
+```
+{code}
+```
 """,
     """
 **Solution.** As root: {root}
@@ -1907,6 +2349,36 @@ Section @@ref:health@@. Sur `host1`, l'unité `{unit}` exécute `docker.io/libra
 healthcheck qui récupère `http://127.0.0.1:{app_port}/health` (`wget -q -O /dev/null <url>` existe dans l'image),
 toutes les **{interval} s**, en mauvaise santé après **{retries}** échecs consécutifs ; un conteneur en mauvaise
 santé est tué et systemd le redémarre ; l'unité n'est active qu'une fois le conteneur en bonne santé.
+""",
+    """
+**Hint 1.** Every key you need is in the example of section @@ref:health@@, with what `HealthOnFailure` and `Notify` do.
+The rest of the file is as in section @@ref:quadlet@@.
+""": """
+**Indice 1.** Toutes les clés utiles sont dans l'exemple de la section @@ref:health@@, avec le rôle de `HealthOnFailure`
+et de `Notify`. Le reste du fichier est comme dans la section @@ref:quadlet@@.
+""",
+    """
+**Hint 2.**
+
+- `systemctl start` now waits for the first successful check, about {interval} s: do not interrupt it.
+- If it does not come back, the check fails. In another terminal,
+  `podman inspect -f '{{{{json .State.Health.Log}}}}' systemd-{unit}` shows each try and its output
+  (`curl: not found`, for example).
+- Podman only kills the container: it is `Restart=`, in `[Service]`, that makes systemd start it again.
+- After each change of the file, `systemctl daemon-reload`, then `systemctl restart {unit}`; `podman ps` must
+  end up showing `(healthy)`.
+""": """
+**Indice 2.**
+
+- `systemctl start` attend maintenant la première vérification réussie, environ {interval} s : ne
+  l'interrompez pas.
+- S'il ne rend pas la main, la vérification échoue. Dans un autre terminal,
+  `podman inspect -f '{{{{json .State.Health.Log}}}}' systemd-{unit}` montre chaque essai et sa sortie
+  (`curl: not found`, par exemple).
+- Podman ne fait que tuer le conteneur : c'est `Restart=`, dans `[Service]`, qui le fait relancer par
+  systemd.
+- Après chaque modification du fichier, `systemctl daemon-reload`, puis `systemctl restart {unit}` ;
+  `podman ps` doit finir par montrer `(healthy)`.
 """,
     """
 **Solution.** `{dir}/{unit}.container`:
@@ -1956,6 +2428,60 @@ Section @@ref:autoupdate@@. Le registre contient la version {version1} de l'appl
 4. Faites en sorte que les mises à jour aient lieu tous les jours.
 """,
     """
+**Hint 1.** The key of the Quadlet file, the update command and the timer are in section @@ref:autoupdate@@; the file
+itself is as in section @@ref:quadlet@@.
+""": """
+**Indice 1.** La clé du fichier Quadlet, la commande de mise à jour et le timer sont dans la section
+@@ref:autoupdate@@ ; le fichier lui-même est comme dans la section @@ref:quadlet@@.
+""",
+    """
+**Hint 2.**
+
+- Start the unit on version {version1} **before** you build: the new image takes the same name in the local
+  store, and a unit started afterwards runs it at once, before any update.
+- `podman auto-update --dry-run` tells where you are: no line, the container does not ask for updates (is
+  the unit restarted since you changed the file?); `false`, nothing new in the registry; `pending`, the
+  registry has another image than the one that runs.
+- Building is not enough: only what is **pushed** counts. The version is the `ENV` line of
+  `{app_dir}/Containerfile`; the name and the tag stay the same.
+- Every day is the job of `podman-auto-update.timer`, not of the `.service` of the same name.
+""": """
+**Indice 2.**
+
+- Démarrez l'unité sur la version {version1} **avant** de construire : la nouvelle image prend le même nom
+  dans le stockage local, et une unité démarrée ensuite l'exécute tout de suite, avant toute mise à
+  jour.
+- `podman auto-update --dry-run` dit où vous en êtes : aucune ligne, le conteneur ne demande pas de mises à
+  jour (l'unité a-t-elle été relancée depuis que vous avez modifié le fichier ?) ; `false`, rien de
+  nouveau dans le registre ; `pending`, le registre a une autre image que celle qui tourne.
+- Construire ne suffit pas : seul compte ce qui est **poussé**. La version est la ligne `ENV` de
+  `{app_dir}/Containerfile` ; le nom et le tag restent les mêmes.
+- Tous les jours, c'est le travail de `podman-auto-update.timer`, pas du `.service` du même nom.
+""",
+    """
+**Hint 3.** On `host1`, in `{dir}/{unit}.container`:
+
+```ini
+{file}```
+
+then, in this order:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `host1`, dans `{dir}/{unit}.container` :
+
+```ini
+{file}```
+
+puis, dans cet ordre :
+
+```
+{code}
+```
+""",
+    """
 **Solution.** `{dir}/{unit}.container`:
 
 ```ini
@@ -1990,6 +2516,64 @@ Section @@ref:kube@@. Sur `host1`, écrivez `{dir}/{kube}.yaml` : un ConfigMap d
 dans le ConfigMap et publie son port {app_port} sur le port **{port}** de host1. Exécutez-le comme le service
 `{kube}` d'un fichier Quadlet `.kube`, lancé au démarrage de la machine. Depuis `client`, la page indique
 `"color": "{color}"`.
+""",
+    """
+**Hint 1.** Section @@ref:kube@@ has a ConfigMap and a Pod that uses it, with a published port, and says what a `.kube`
+file holds. Its `[Install]` is the one of section @@ref:quadlet@@.
+""": """
+**Indice 1.** La section @@ref:kube@@ donne un ConfigMap et un Pod qui l'utilise, avec un port publié, et dit ce que
+contient un fichier `.kube`. Son `[Install]` est celui de la section @@ref:quadlet@@.
+""",
+    """
+**Hint 2.**
+
+- The errors of the YAML are in `journalctl -u {kube}`. `multi doc yaml could not be split`: the line `---`
+  between the two documents is missing.
+- `configmap … not found`: the name under `configMapRef` is not the `metadata.name` of the ConfigMap.
+- The unit is active but `client` gets no answer: `containerPort` alone publishes nothing, `hostPort` does.
+- After a change, `systemctl daemon-reload` and `systemctl restart {kube}`.
+""": """
+**Indice 2.**
+
+- Les erreurs du YAML sont dans `journalctl -u {kube}`. `multi doc yaml could not be split` : il manque la
+  ligne `---` entre les deux documents.
+- `configmap … not found` : le nom sous `configMapRef` n'est pas le `metadata.name` du ConfigMap.
+- L'unité est active mais `client` n'obtient pas de réponse : `containerPort` seul ne publie rien, c'est
+  `hostPort` qui le fait.
+- Après une modification, `systemctl daemon-reload` et `systemctl restart {kube}`.
+""",
+    """
+**Hint 3.** On `host1`, in `{dir}/{kube}.yaml`:
+
+```yaml
+{yaml}```
+
+in `{dir}/{kube}.kube`:
+
+```ini
+{unit}```
+
+then:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `host1`, dans `{dir}/{kube}.yaml` :
+
+```yaml
+{yaml}```
+
+dans `{dir}/{kube}.kube` :
+
+```ini
+{unit}```
+
+puis :
+
+```
+{code}
+```
 """,
     """
 **Solution.** `{dir}/{kube}.yaml`:
@@ -2041,6 +2625,57 @@ Section @@ref:api@@.
    infinity`.
 """,
     """
+**Hint 1.** Section @@ref:api@@: the socket and its unit, the variable that sends Docker's tools to it, then, under
+*Remote Podman*, the connection from another host.
+""": """
+**Indice 1.** Section @@ref:api@@ : le socket et son unité, la variable qui y envoie les outils de Docker, puis, sous
+*Podman distant*, la connexion depuis un autre hôte.
+""",
+    """
+**Hint 2.**
+
+- `systemctl enable` alone starts nothing before the next boot: add `--now`.
+- `failed to connect to the docker API at unix:///var/run/docker.sock`: that is Docker's own socket, and no
+  Docker daemon runs here. Give `DOCKER_HOST` on the same line as `docker compose`.
+- `docker compose` reads the `compose.yaml` of the current directory: `cd /root/{project}` first.
+- On `host2`, `unable to connect to Podman socket`: the socket of `host1` is not started. The container must
+  be created **from** `host2`, through the connection; `podman ps` on `host1` shows it.
+""": """
+**Indice 2.**
+
+- `systemctl enable` seul ne démarre rien avant le prochain démarrage : ajoutez `--now`.
+- `failed to connect to the docker API at unix:///var/run/docker.sock` : c'est le socket de Docker lui-même,
+  et aucun démon Docker ne tourne ici. Donnez `DOCKER_HOST` sur la même ligne que `docker compose`.
+- `docker compose` lit le `compose.yaml` du répertoire courant : `cd /root/{project}` d'abord.
+- Sur `host2`, `unable to connect to Podman socket` : le socket de `host1` n'est pas démarré. Le conteneur
+  doit être créé **depuis** `host2`, par la connexion ; `podman ps` sur `host1` le montre.
+""",
+    """
+**Hint 3.** On `host1`:
+
+```
+{host1}
+```
+
+then on `host2`:
+
+```
+{host2}
+```
+""": """
+**Indice 3.** Sur `host1` :
+
+```
+{host1}
+```
+
+puis sur `host2` :
+
+```
+{host2}
+```
+""",
+    """
 **Solution.** On host1:
 {host1}
 On host2:
@@ -2068,6 +2703,32 @@ Section @@ref:secrets@@. Sur `host1`, stockez le mot de passe `{secret}` comme s
 l'unité `{unit}` : `docker.io/library/redis:alpine` lancé par `redis-server --requirepass <le mot de passe>`, le
 mot de passe étant donné par la variable `REDIS_PASSWORD` à partir du secret. Redis refuse un client sans le mot
 de passe, et le mot de passe n'apparaît nulle part dans `podman inspect`.
+""",
+    """
+**Hint 1.** How to store a secret and hand it over as a variable is in section @@ref:secrets@@; the command of the
+container is the key `Exec` of section @@ref:quadlet@@.
+""": """
+**Indice 1.** Comment enregistrer un secret et le transmettre sous forme de variable est dans la section
+@@ref:secrets@@ ; la commande du conteneur est la clé `Exec` de la section @@ref:quadlet@@.
+""",
+    """
+**Hint 2.**
+
+- `no secret with name or id` in `journalctl -u {unit}`: create the secret before you start the unit.
+- With the variable right after `--requirepass`, it is systemd that replaces it, by nothing: Redis stops,
+  or runs without a password. Only a shell **in the container** knows the variable: `sh -c '…'`.
+- `echo` adds a line end to the secret, and the password is then refused (`WRONGPASS`): use `printf %s`. To
+  change a secret, `podman secret rm`, then create it again.
+- `podman exec systemd-{unit} redis-cli PING` must answer `NOAUTH`; with `-a` and the password, `PONG`.
+""": """
+**Indice 2.**
+
+- `no secret with name or id` dans `journalctl -u {unit}` : créez le secret avant de démarrer l'unité.
+- Avec la variable juste après `--requirepass`, c'est systemd qui la remplace, par rien : Redis s'arrête,
+  ou tourne sans mot de passe. Seul un shell **dans le conteneur** connaît la variable : `sh -c '…'`.
+- `echo` ajoute une fin de ligne au secret, et le mot de passe est alors refusé (`WRONGPASS`) : utilisez
+  `printf %s`. Pour changer un secret, `podman secret rm`, puis créez-le de nouveau.
+- `podman exec systemd-{unit} redis-cli PING` doit répondre `NOAUTH` ; avec `-a` et le mot de passe, `PONG`.
 """,
     "the secret": "le secret",
     "redis wants the password": "redis exige le mot de passe",

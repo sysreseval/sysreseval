@@ -39,7 +39,7 @@ from typing import Callable, Dict, List, Optional, Union
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
@@ -1627,6 +1627,44 @@ instances ont unbound, et FRR avec le démon `ospfd`, mais rien de configuré.
 3. Regardez la route de `near_r2` vers `{s}` : combien de prochains sauts ? Lancez plusieurs fois
    `dig` depuis `near_r2` : est-ce toujours la même instance qui répond ?
 """).format(s=s_o)
+            + hint(tr("""
+**Indice 1.** L'annonce de l'adresse par une instance est le premier cas de la section @@ref:ospf@@ ;
+l'exemple OSPF de la section @@ref:frr@@ montre la suite complète des commandes, du shell à `write`. Les
+réseaux et les adresses unicast sont dans le plan d'adressage de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Écrivez `ospf router-id` **avant** les lignes `network`. Changé plus tard, il reste sans effet : FRR
+  répond `For this router-id change to take effect, use "clear ip ospf process" command`.
+- Il faut les deux : l'adresse sur `lo` (dans le shell) et sa ligne `network {s}/32 area 0`. Une ligne
+  `network` ne crée pas d'adresse, elle annonce celles qui existent.
+- `show ip ospf neighbor` sur le routeur : l'instance reste une dizaine de secondes à `Init/DROther`,
+  puis passe à `Full` ; la route vers le service suit quelques secondes après.
+- La route de `near_r2` n'est complète qu'une fois les **deux** instances configurées.
+""").format(s=s_o), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `near_dns1` **et** sur `near_dns2`, dans le shell :
+
+```
+ip addr add {s}/32 dev lo
+```
+
+Puis dans `vtysh`, après `configure terminal`, sur `near_dns1` :
+
+```
+{dns1}
+```
+
+et sur `near_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""").format(s=s_o, dns1="\n".join(_block_lines(ns.solution_near()['near_dns1'][1][1])),
+                  dns2="\n".join(_block_lines(ns.solution_near()['near_dns2'][1][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1658,6 +1696,37 @@ l'instance voisine et réponse de cette instance), `near_ecmp` (4 : deux prochai
 - on fixe le router-id des instances parce que :
   @@{rid:>sinon FRR peut prendre l'adresse du service, la même sur toutes les instances>>>duplicate|le router-id doit être l'adresse annoncée>>>announced|OSPF ne démarre pas sans router-id>>>required|cela accélère la convergence>>>faster}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le coût et les prochains sauts se lisent sur `near_r2`, dans `show ip ospf route`, à la
+ligne de l'adresse du service. Les deux choix sont expliqués dans les sections @@ref:ospf@@ et
+@@ref:router-id@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez la route quand les deux instances du site sont `Full` : avant, elle n'a pas sa forme définitive.
+- Le coût est entre crochets dans `show ip ospf route`. Le `metric` de `ip route show` n'est pas ce
+  coût : FRR y met la même valeur pour toutes les routes d'OSPF.
+- Un coût OSPF est une somme : celui de chaque interface de **sortie** sur le chemin, plus celui du lien
+  *stub* qui porte l'adresse (section @@ref:ospf@@). Refaites-la pour vérifier votre lecture.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `near_r2` :
+
+```
+vtysh -c "show ip ospf route"
+vtysh -c "show ip ospf interface"
+```
+
+Dans le premier affichage, prenez la ligne `N    {s}/32` : le nombre entre crochets est le coût, et
+chaque ligne `via` qui la suit est un prochain saut. Le second donne le coût (`Cost`) de chaque
+interface, pour refaire la somme.
+
+Pour les choix, regardez vers quelle instance `near_r1` et `near_r3` envoient leurs paquets
+(`ip route get {s}`). Pour le router-id, retirez-le un instant sur `near_dns1` (`no ospf router-id` sous
+`router ospf`, `end`, `clear ip ospf process`), lisez la première ligne de `show ip ospf`, puis
+remettez-le, avec un nouveau `clear ip ospf process`.
+""").format(s=s_o), level=3)
             + instructor(tr("""
 **Solution.** Coût **{cost}** ; **2** prochains sauts ; **la moins coûteuse au sens d'OSPF** ;
 **sinon FRR peut prendre l'adresse du service** (la plus grande adresse de bouclage), la même sur
@@ -1733,6 +1802,38 @@ externe de type 2** (section @@ref:external@@) : métrique **{m1}** sur `prim_dn
 Vérifiez les LSA de type 5 (`show ip ospf database external`), la route de `prim_r2`
 (`show ip ospf route`) et quelle instance répond à `prim_r2`.
 """).format(s=s_o, m1=d.prim_metric1, m2=d.prim_metric2)
+            + hint(tr("""
+**Indice 1.** La prefix-list, la route-map et la ligne `redistribute` sont dans la section
+@@ref:external@@, avec un exemple pour une instance, et la façon de lire les LSA de type 5 et les routes
+`N E2`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- N'ajoutez pas `{s}/32` par une ligne `network`, comme dans la partie 1 : l'adresse deviendrait une
+  route interne, préférée à toute route externe, et `prim_r2` irait à l'instance la plus proche.
+- Le nom de la route-map doit être le même dans `redistribute connected route-map …` : si elle n'existe
+  pas, l'instance n'annonce rien.
+- `show ip ospf database external` sur `prim_r2` doit montrer deux LSA, une par instance. Une métrique
+  20 que vous n'avez pas demandée est la valeur par défaut : la route-map n'est pas appliquée, ou n'a
+  pas de `set metric`.
+""").format(s=s_o), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `prim_dns1` :
+
+```
+{dns1}
+```
+
+et sur `prim_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""").format(dns1="\n".join(_block_lines(ns.solution_prim()['prim_dns1'][0][1])),
+                  dns2="\n".join(_block_lines(ns.solution_prim()['prim_dns2'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1760,6 +1861,35 @@ métrique), `prim_only` (2 : aucune autre route externe), `prim_r2` (4 : route E
 - entre deux routes E2, OSPF compare :
   @@{e2:>la métrique externe seule (le coût jusqu'à l'ASBR départage les égalités)>>>external|la métrique externe plus le coût jusqu'à l'ASBR>>>sum|le coût jusqu'à l'ASBR seul>>>internal|le nombre de routeurs traversés>>>hops}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le coût jusqu'à l'ASBR se lit sur `prim_r2`, dans le deuxième tableau de
+`show ip ospf route` (*OSPF router routing table*), à la ligne `R` de `prim_dns1`. Les deux choix se
+déduisent du tableau des types E1 et E2 de la section @@ref:external@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Il y a une ligne `R` par ASBR, désigné par son router-id : l'adresse unicast de l'instance. Ne prenez
+  pas la ligne de l'autre instance.
+- Pour le premier choix, calculez le coût que `prim_r2` donnerait à chaque instance avec une même
+  métrique : le tableau de la section @@ref:external@@ dit ce qu'une route E1 additionne.
+- Pour le second, comparez les deux nombres entre crochets de la route `N E2` choisie avec ceux
+  qu'aurait la route de l'autre instance.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `prim_r2`, une fois la partie 2 configurée :
+
+```
+vtysh -c "show ip ospf route"
+```
+
+- Les lignes `R    {id1}` (`prim_dns1`) et `R    {id2}` (`prim_dns2`) donnent, entre crochets, le coût
+  jusqu'à chaque ASBR.
+- En E1, ajoutez la même métrique à ces deux coûts : la plus petite somme gagne.
+- En E2, la ligne `N E2 {s}/32` se lit « coût jusqu'à l'ASBR / métrique ». L'autre instance aurait le
+  coût de sa ligne `R` et la métrique {m2}, au lieu de {m1} : voyez lequel des deux nombres a décidé.
+""").format(id1=unicast('prim_dns1'), id2=unicast('prim_dns2'), m1=d.prim_metric1,
+                  m2=d.prim_metric2, s=s_o), level=3)
             + instructor(tr("""
 **Solution.** **{fwd}** ; **`prim_dns2`** (E1 : {dc} + métrique contre {fwd} + métrique) ; **la métrique
 externe seule**.
@@ -1836,6 +1966,45 @@ unbound puis l'**arrête** sur `hc_dns2`, attend {up} s, vérifie que `hc_r1` es
 `hc_dns1` et que `hc_r2` l'est aussi, redémarre unbound sur `hc_dns2`, attend {up} s et vérifie que
 `hc_r2` est de nouveau servi par `hc_dns2`.
 """).format(s=s_o, script=HEALTH_SCRIPT, down=HC_DOWN_WAIT, up=HC_UP_WAIT)
+            + hint(tr("""
+**Indice 1.** Le squelette du script, l'unité systemd et la liste des précautions sont dans la section
+@@ref:health@@ ; il reste à écrire les deux branches du `if`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Essayez les deux branches à la main avant d'écrire le script. Ajouter une adresse déjà présente échoue
+  (`Error: ipv4: Address already assigned.`) : cherchez-la d'abord dans `ip -o addr show dev lo`.
+- L'oubli courant est `chmod 755` : `systemctl enable --now anycast-health` affiche alors
+  `WARNING:systemctl:simple start not active`, et `systemctl status anycast-health` montre `failed`.
+- Pour tester, sur `hc_dns1` : `systemctl stop unbound`, et une ou deux secondes après
+  `ip -br addr show dev lo` ne montre plus l'adresse du service ; elle revient après
+  `systemctl start unbound`. Refaites l'essai avec `pkill -STOP -x unbound`, puis
+  `pkill -CONT -x unbound`.
+- Le script va sur les **deux** instances : l'évaluation les met en panne l'une après l'autre.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `hc_dns1` **et** sur `hc_dns2`, dans `{script}` :
+
+```
+#!/bin/sh
+{body}
+```
+
+dans `{unit}` :
+
+```
+{service}
+```
+
+puis dans le shell :
+
+```
+{start}
+```
+""").format(script=HEALTH_SCRIPT, body=ns.health_script().split("\n", 2)[2].rstrip(),
+                  unit=HEALTH_UNIT, service=ns.health_unit().rstrip(),
+                  start=ns.solution_hc()['hc_dns1'][2][1]), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Sur les deux instances :
 
@@ -1869,6 +2038,47 @@ correspondante.
   @@{frozen:>une vraie requête DNS avec un délai d'attente>>>query|systemctl is-active unbound>>>active|pidof unbound>>>pidof|ss -lun>>>ss}@@
 - délai minimal (en secondes) entre deux émissions d'une même LSA par OSPF : @@{lsa:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les trois réponses sont dans la section @@ref:health@@ : les deux premières dans la liste
+qui suit le script, la dernière dans le paragraphe sur le délai de bascule. `show ip ospf` sur un
+routeur donne aussi ce délai.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour la première question, jouez le script à la main sur `hc_dns1`, avec l'adresse du service à la
+  place de `127.0.0.1` : adresse retirée de `lo`, qui reçoit la requête, et que fait le script au tour
+  suivant ?
+- Pour la deuxième, figez unbound et essayez les quatre moyens proposés : un moyen dont le résultat ne
+  change pas ne détecte rien.
+- Pour la dernière, `show ip ospf` compte en millisecondes (`msecs`) : convertissez.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `hc_dns1`, arrêtez d'abord votre script s'il tourne
+(`systemctl stop anycast-health`). L'adresse du service retirée, quelques secondes après, qui répond ?
+La dernière ligne remet l'adresse :
+
+```
+ip addr del {s}/32 dev lo
+sleep 8
+dig +time=1 +tries=1 @{s} id.server CH TXT +short
+ip addr add {s}/32 dev lo
+```
+
+Unbound figé, puis débloqué par la dernière ligne :
+
+```
+pkill -STOP -x unbound
+systemctl is-active unbound
+pidof unbound
+ss -lun
+dig +time=1 +tries=1 @127.0.0.1 id.server CH TXT
+pkill -CONT -x unbound
+```
+
+Le délai d'OSPF est à la ligne `LSA minimum interval` de `vtysh -c "show ip ospf"`. Relancez ensuite le
+script (`systemctl start anycast-health`).
+""").format(s=s_o), level=3)
             + instructor(tr("""
 **Solution.** L'annonce oscillerait ; **une vraie requête DNS** ; **5** s (*MinLSInterval*).
 
@@ -1928,6 +2138,61 @@ Ce site a été livré avec **quatre pannes**. Trouvez-les et corrigez-les sans 
 (`show ip ospf route`, `show ip ospf database router`), les adresses de `lo`, les router-id, la
 configuration d'unbound, les paquets (`tcpdump`) et le journal `/var/log/frr/frr.log`.
 """).format(s=s_o)
+            + hint(tr("""
+**Indice 1.** Partez du tableau des symptômes à la fin de la section @@ref:diagnostic@@ : une ligne par
+symptôme, avec ses causes possibles. Les sections @@ref:service@@ et @@ref:router-id@@ décrivent deux
+des pièges d'une instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Commencez par les deux commandes qui décrivent une machine, sur les cinq machines du site :
+  `ip -br addr show dev lo` et la première ligne de `show ip ospf`. Comparez avec le plan d'adressage :
+  ce qu'un routeur ne doit pas avoir, ce que chaque instance doit avoir en propre, ce qu'elles ont en
+  commun.
+- `dig` distingue deux échecs : `connection refused`, le paquet est arrivé sur une machine où rien
+  n'écoute (suivez-le avec `ip route get {s}` de routeur en routeur) ; `timed out`, aucune réponse
+  acceptable : lancez `tcpdump -ni eth0 port 53` sur l'instance et lisez les **deux** adresses de chaque
+  ligne.
+- Une panne en cache une autre : après chaque correction, attendez une dizaine de secondes et refaites
+  `dig` depuis les trois routeurs.
+- Un router-id corrigé ne sert qu'après `clear ip ospf process` sur l'instance.
+""").format(s=s_o), level=2)
+            + hint(tr("""
+**Indice 3.** Mettez chaque machine dans l'état attendu, qu'elle soit en panne ou non.
+
+Sur un **routeur**, `lo` ne porte que `127.0.0.1` et son adresse de bouclage. S'il porte aussi celle du
+service, dans `vtysh` : `no network {s}/32 area 0` sous `router ospf` ; puis dans le shell :
+`ip addr del {s}/32 dev lo`.
+
+Sur une **instance**, `lo` porte `{s}/32` et aucune autre adresse que `127.0.0.1` : `ip addr del` pour
+l'intruse, `ip addr add {s}/32 dev lo` pour celle qui manque.
+
+Dans `/etc/unbound/unbound.conf` de chaque instance, le début de la section `server:` ; puis
+`systemctl restart unbound` :
+
+```
+server:
+    interface: 0.0.0.0
+    interface-automatic: yes
+```
+
+OSPF de `ofix_dns1`, dans `vtysh`, après `configure terminal` :
+
+```
+{dns1}
+```
+
+et de `ofix_dns2` :
+
+```
+{dns2}
+```
+
+Toute autre ligne `network` se retire avec `no`. Terminez sur chaque instance par `end`, `write` et
+`clear ip ospf process`.
+""").format(s=s_o, dns1="\n".join(_block_lines(ns.ospf_server_lines('ofix_dns1', announce=s_o))),
+                  dns2="\n".join(_block_lines(ns.ospf_server_lines('ofix_dns2', announce=s_o)))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1967,6 +2232,51 @@ instance, route à deux prochains sauts).
   montre les réponses : @@{{r3:>{causes}}}@@
 - cause des requêtes sans réponse depuis `ofix_r2` : @@{{r2:>{causes}}}@@
 """), causes={'fr': causes, 'en': causes_en, 'de': causes_de})
+            + hint(tr("""
+**Indice 1.** Le tableau des symptômes de la section @@ref:diagnostic@@ relie chaque symptôme à ses
+causes ; les sections @@ref:router-id@@ et @@ref:service@@ donnent le détail. Chaque cause correspond à
+l'une de vos corrections de la partie 4.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour chaque correction, notez la machine touchée et ce qui a changé aussitôt après : la route d'un
+  routeur, ou la réponse à `dig`. Le symptôme qui a disparu désigne la cause.
+- Il y a quatre symptômes et quatre corrections : une même cause ne sert pas deux fois.
+- Les deux causes qui restent toucheraient l'adjacence elle-même : regardez l'état des voisins
+  (`show ip ospf neighbor`) sur `ofix_r1` et `ofix_r3`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Une observation par symptôme, à faire avant d'en corriger la cause.
+
+Les routes qui changent, sur `ofix_r1` : à qui appartient la LSA, et de quelle machine viennent les
+adresses d'interface (`Router Interface address`) d'une lecture à l'autre ?
+
+```
+vtysh -c "show ip ospf database router {s}"
+sleep 4
+vtysh -c "show ip ospf database router {s}"
+```
+
+L'absence de `ofix_dns1`, sur `ofix_dns1` : comparez à l'adresse du service de l'énoncé.
+
+```
+ip -br addr show dev lo
+```
+
+Les réponses que `ofix_r3` n'accepte pas, une fois ses requêtes routées vers `ofix_dns2` : sur
+`ofix_dns2`, pendant un `dig` lancé depuis `ofix_r3`, comparez l'adresse interrogée et celle qui répond.
+
+```
+tcpdump -ni eth0 port 53
+```
+
+L'échec depuis `ofix_r2`, sur `ofix_r2` : quelle machine reçoit la requête ?
+
+```
+ip route get {s}
+```
+""").format(s=s_o), level=3)
             + instructor(tr("""
 **Solution.** Router-id dupliqué ; adresse du service mal saisie ; réponses envoyées depuis
 l'adresse unicast ; instance parasite sans service.
@@ -2030,6 +2340,39 @@ Sur `bgp_dns1` et `bgp_dns2` (section @@ref:bgp@@) : annoncez le préfixe anycas
 route-map de sortie, et une route-map d'entrée qui refuse tout. Vérifiez ensuite quelle instance
 répond à `bgp_ca` et à `bgp_cb` (`dig @{s} id.server CH TXT +short`).
 """).format(asn=d.asn, peer_a=peer_a, peer_b=peer_b, s=s_b, prefix=prefix)
+            + hint(tr("""
+**Indice 1.** Ce qu'il faut à une annonce (une route, une politique, un préfixe assez court) est dans
+la liste de la section @@ref:bgp@@ ; la configuration complète d'une instance est l'exemple BGP de la
+section @@ref:frr@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bgp summary` : `(Policy)` dans une des deux dernières colonnes de nombres (`State/PfxRcd`,
+  `PfxSnt`) veut dire qu'aucune route-map n'est attachée dans ce sens. Attachez-les sous
+  `address-family ipv4 unicast`.
+- `show bgp ipv4 unicast` : la ligne de `{prefix}` doit commencer par `*>`. Sans ces signes, la route
+  `blackhole` manque ou n'est pas exactement ce préfixe.
+- Les deux instances n'ont ni le même voisin ni le même AS voisin : `bgp_dns2` parle à B, AS {b}.
+- `show bgp ipv4 unicast neighbors X advertised-routes` doit montrer un seul préfixe. Une route-map
+  modifiée n'agit qu'au bout de quelques secondes.
+""").format(prefix=prefix, b=ISP_AS['ispb']), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bgp_dns1` :
+
+```
+{dns1}
+```
+
+et sur `bgp_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""").format(dns1="\n".join(_block_lines(ns.solution_bgp()['bgp_dns1'][0][1])),
+                  dns2="\n".join(_block_lines(ns.solution_bgp()['bgp_dns2'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2058,6 +2401,34 @@ le chemin par l'autre), `bgp_only` (2 : les instances n'annoncent que `{prefix}`
   parce que :
   @@{loop:>son propre AS figure dans le chemin d'AS : détection de boucle>>>loop|l'opérateur A la filtre>>>isp|ebgp-requires-policy l'en empêche>>>policy|les deux instances ont le même router-id>>>rid}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le chemin d'AS se déduit : la fin de la section @@ref:te@@ dit ce qu'un routeur ajoute au
+chemin quand il annonce une route à un voisin eBGP. Les deux choix sont expliqués dans la liste de la
+section @@ref:bgp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `bgp_ispa` n'a pas de terminal : suivez l'annonce de `bgp_dns2` sur le schéma, d'un AS à l'autre
+  jusqu'à A, et écrivez le chemin au fur et à mesure.
+- Un chemin d'AS se lit de gauche à droite, du voisin qui a donné la route jusqu'à l'AS d'origine.
+- Pour la dernière question, faites le même exercice jusqu'à `bgp_dns1` et regardez ce que la route
+  porte à son arrivée ; la section @@ref:bgp@@ dit ce qu'un routeur en fait.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bgp_dns2`, le point de départ :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+`Local`, à la place du chemin, veut dire que la route n'a encore traversé aucun AS. Appliquez ensuite la
+règle à chaque passage : `bgp_dns2` (AS {asn}) annonce à B, puis B (son numéro est dans l'énoncé de la
+partie) annonce à A ; chacun écrit son AS **devant** ce qu'il a reçu. A garde le chemin tel qu'il l'a
+reçu.
+
+Pour le /24, relisez ce que l'énoncé de la partie 5 dit de ce que les opérateurs acceptent.
+""").format(peer=addr('bgp_ispb', 'bgp_ld2'), asn=d.asn), level=3)
             + instructor(tr("""
 **Solution.** **`65020 {asn}`** ; les opérateurs filtrent les préfixes plus longs qu'un /24 ;
 détection de boucle (l'AS {asn} est dans le chemin).
@@ -2131,6 +2502,38 @@ On veut que (section @@ref:te@@) :
 Les routeurs des opérateurs n'ont pas de terminal : observez depuis les clients (`dig`,
 `traceroute -n {s}`) et sur les instances (`show bgp ipv4 unicast neighbors X advertised-routes`).
 """).format(asn=d.asn, prefix=prefix, s=s_b)
+            + hint(tr("""
+**Indice 1.** Les deux lignes à ajouter (`set as-path prepend`, `set community`) sont dans la section
+@@ref:te@@, avec la commande qui montre ce qu'une instance annonce vraiment.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Rouvrez l'entrée existante, `route-map TO-ISP permit 10`, et ajoutez-y une ligne `set` : son `match`
+  reste. Rien d'autre ne change, ni la session ni `network`.
+- Le changement met environ 5 s à partir (section @@ref:te@@) : répétez `dig` depuis `te_cb` avant de
+  conclure.
+- `advertised-routes` seul ne montre pas la différence. Avec `detail`, la ligne des AS apparaît sur
+  `te_dns2`, et la ligne `Community:` sur `te_dns3`.
+- `traceroute -n` depuis `te_cb` doit compter un routeur de plus qu'avant : le trafic passe maintenant
+  par A.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `te_dns2` :
+
+```
+{dns2}
+```
+
+et sur `te_dns3` :
+
+```
+{dns3}
+```
+
+Terminez par `end` et `write`, puis attendez quelques secondes.
+""").format(dns2="\n".join(_block_lines(ns.solution_te()['te_dns2'][0][1])),
+                  dns3="\n".join(_block_lines(ns.solution_te()['te_dns3'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2164,6 +2567,35 @@ route de `te_dns3` porte `no-export` chez C), `te_contained` (3 : ni A ni B n'a 
 - un seul ajout de l'AS ne suffit pas toujours à faire de `te_dns2` un secours parce que :
   @@{tie:>à longueur de chemin égale, d'autres critères départagent et peuvent garder te_dns2>>>tie|un prepend unique est ignoré>>>ignored|il faut répéter un autre AS que le sien>>>other|il faut un prepend par opérateur>>>each}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le chemin d'AS se lit sur `te_dns2`, dans `advertised-routes detail`, puis se complète
+avec la règle donnée à la fin de la section @@ref:te@@. Les deux choix sont dans la même section : les
+communautés bien connues, et l'allongement du chemin.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sans `detail`, la colonne `Path` de `te_dns2` est vide : ce n'est pas une erreur de votre route-map.
+- `te_dns2` affiche ce que sa route-map a produit, pas ce que `te_ispb` reçoit : il reste une étape, à
+  l'envoi.
+- Pour la dernière question, écrivez les deux chemins que B aurait avec **un seul** ajout, celui de
+  `te_dns2` et celui qui passe par A, et comptez leurs AS.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `te_dns2`, une fois la partie 6 configurée :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+La ligne d'AS est sous `Advertised to non peer-group peers:` et l'adresse du voisin. Recopiez-la, puis
+ajoutez **devant** l'AS que `te_dns2` met lui-même en annonçant la route à un voisin eBGP ; séparez les
+AS par des espaces.
+
+Pour la dernière question, refaites ce compte avec un seul ajout dans la route-map, comparez avec le
+nombre d'AS du chemin par A, et cherchez dans la section @@ref:bgp@@ ce que BGP compare, et dans quel
+ordre.
+""").format(peer=addr('te_ispb', 'te_ld2')), level=3)
             + instructor(tr("""
 **Solution.** **`{aspath}`** (les trois ajouts et l'AS que `te_dns2` ajoute à l'envoi) ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
 eBGP ; à longueur égale, d'autres critères départagent.
@@ -2224,6 +2656,46 @@ Ce site a été livré avec **quatre pannes**, deux sur chaque instance. Trouvez
 neighbors X advertised-routes`, `show running-config`, les adresses de `lo`, et `dig` depuis les
 clients.
 """).format(prefix=prefix, asn=d.asn, s=s_b)
+            + hint(tr("""
+**Indice 1.** La liste de la section @@ref:bgp@@ donne tout ce qu'il faut pour qu'un préfixe parte et
+soit accepté : vérifiez-la point par point sur chaque instance. La dernière ligne du tableau de la
+section @@ref:diagnostic@@ en est le résumé.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Travaillez dans l'ordre du trajet : la route est-elle valide (`*>` dans `show bgp ipv4 unicast`) ?
+  part-elle (colonne `PfxSnt` de `show bgp summary`) ? est-ce bien `{prefix}` (`advertised-routes`) ? et
+  enfin, l'instance répond-elle ?
+- `dig` depuis un client dit où l'on en est : `network unreachable`, son opérateur n'a pas de route vers
+  le service ; `timed out`, il en a une, mais l'instance ne répond pas.
+- Chaque instance a **deux** pannes, et la seconde ne se voit qu'une fois la première corrigée. Pour
+  `bfix_dns1`, comparez avec la configuration de `bfix_dns2`, et inversement.
+""").format(prefix=prefix), level=2)
+            + hint(tr("""
+**Indice 3.** Mettez chaque instance dans l'état attendu ; ce qui y est déjà ne change pas.
+
+Dans le shell, si `ip -br addr show dev lo` ne montre pas l'adresse du service :
+`ip addr add {s}/32 dev lo`.
+
+Dans `vtysh`, après `configure terminal`, sur `bfix_dns1` :
+
+```
+{dns1}
+```
+
+et sur `bfix_dns2` :
+
+```
+{dns2}
+```
+
+Si `show running-config` montre encore une ligne `network {s}/32`, retirez-la : `no network {s}/32`,
+sous `router bgp {asn}` puis `address-family ipv4 unicast`. Terminez par `end` et `write`.
+""").format(s=s_b, asn=d.asn, dns1="\n".join(_block_lines(ns.solution_bfix()['bfix_dns2'][0][1] +
+                  ns.bgp_server_lines('bfix_dns1'))),
+                  dns2="\n".join(_block_lines(ns.solution_bfix()['bfix_dns2'][0][1] +
+                  ns.bgp_server_lines('bfix_dns2')))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2261,6 +2733,38 @@ requêtes partent dans la route `blackhole`).
 - une fois l'annonce rétablie, cause des requêtes de `bfix_cb` restées sans réponse :
   @@{{d2answer:>{causes}}}@@
 """), causes={'fr': bcauses, 'en': bcauses_en, 'de': bcauses_de})
+            + hint(tr("""
+**Indice 1.** Les symptômes et leurs causes sont dans la liste de la section @@ref:bgp@@ et dans le
+tableau de la section @@ref:diagnostic@@. Chaque cause correspond à l'une de vos corrections de la
+partie 7.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Écartez d'abord ce que `show bgp summary` contredit : un temps dans la colonne `Up/Down` et une valeur
+  dans `State/PfxRcd` décrivent une session qui fonctionne.
+- Les deux instances n'annoncent rien, mais pas pour la même raison : comparez chez les deux la colonne
+  `PfxSnt` et le début de la ligne du préfixe dans `show bgp ipv4 unicast`.
+- Les deux autres symptômes viennent après : l'un se joue chez l'opérateur (que laisse-t-il entrer ?),
+  l'autre sur l'instance (que devient le paquet qui arrive ?).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bfix_dns1` puis sur `bfix_dns2`, avant la correction :
+
+```
+vtysh -c "show bgp summary"
+vtysh -c "show bgp ipv4 unicast"
+vtysh -c "show running-config"
+```
+
+- Le silence de `bfix_dns1` : la colonne `PfxSnt`, puis les lignes `neighbor` de la configuration, à
+  comparer à celles de `bfix_dns2`.
+- Le rejet par l'opérateur A : la longueur du préfixe déclaré par `network` sur `bfix_dns1`, et la
+  dernière phrase du premier paragraphe de l'énoncé de la partie 7.
+- Le silence de `bfix_dns2` : le début de la ligne du préfixe, et la liste de `show ip route`.
+- Les requêtes sans réponse de `bfix_cb` : sur `bfix_dns2`, une fois l'annonce rétablie,
+  `ip -br addr show dev lo` et `ip route get {s}` (`Invalid argument` : le paquet est jeté).
+""").format(s=s_b), level=3)
             + instructor(tr("""
 **Solution.** Pas de politique de sortie ; préfixe trop long ; `network` sans route
 correspondante ; adresse du service absente de l'instance.
@@ -2318,6 +2822,37 @@ Configurez BFD entre `bfd_r1` et `bfd_dns1` (démon `bfdd` déjà activé), avec
 @@ref:bfd@@). Reproduisez la coupure vous-même pour mesurer la différence :
 `tc qdisc add dev eth0 root netem loss 100%` sur `bfd_dns1`, puis `tc qdisc del dev eth0 root`.
 """).format(s=s_o, cost=BFD_BACKUP_COST, hello=BFD_HELLO, dead=BFD_DEAD, cut=BFD_CUT)
+            + hint(tr("""
+**Indice 1.** Le profil BFD, son association à OSPF et la commande de contrôle sont dans la section
+@@ref:bfd@@. L'interface de `bfd_r1` vers `bfd_dns1` est dans le plan d'adressage de la question
+« Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Status: down` dans `show bfd peers` : l'autre côté n'est pas encore configuré. La session ne monte
+  que si les **deux** machines ont `ip ospf bfd` sur leur interface.
+- `ip ospf bfd` sans la ligne du profil garde les intervalles par défaut (300 ms). Le bloc
+  `Remote timers` montre ceux de l'autre machine : les deux blocs doivent annoncer 100 ms.
+- Pour mesurer, lancez `ping -i 0.05 -c 120 -q {s}` sur `bfd_r1`, et pendant ce temps la coupure de 4 s
+  sur `bfd_dns1` ; comparez les pertes avec et sans BFD.
+""").format(s=s_o), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bfd_r1` :
+
+```
+{r1}
+```
+
+et sur `bfd_dns1` :
+
+```
+{dns1}
+```
+
+Terminez par `end` et `write`.
+""").format(r1="\n".join(_block_lines(ns.solution_bfd()['bfd_r1'][0][1])),
+                  dns1="\n".join(_block_lines(ns.solution_bfd()['bfd_dns1'][0][1]))), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2363,6 +2898,34 @@ Faites en sorte que `ecmp_r1` répartisse **chaque flux** (adresses, protocole e
 deux instances (section @@ref:ecmp@@) : les requêtes successives de `ecmp_c1`, qui partent chacune
 d'un port source différent, doivent être servies tantôt par l'une, tantôt par l'autre.
 """).format(s=s_o)
+            + hint(tr("""
+**Indice 1.** Le réglage du noyau, ses deux valeurs et la commande qui l'applique sont dans la section
+@@ref:ecmp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- C'est la machine qui a deux prochains sauts qui choisit : le réglage se fait sur `ecmp_r1`, pas sur le
+  client. OSPF ne change pas.
+- Sur `ecmp_r1`, `ip route get {s} ipproto udp sport N dport 53` avec six ou sept valeurs de `N` :
+  avant, toujours le même `via` ; après, tantôt l'un, tantôt l'autre.
+- `dig` prend un nouveau port source à chaque requête : quelques-unes de suite depuis `ecmp_c1`
+  suffisent. Deux ou trois réponses de la même instance ne prouvent rien, le hasard peut les réunir.
+""").format(s=s_o), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ecmp_r1` :
+
+```
+{cmd}
+```
+
+et, pour garder le réglage au redémarrage, dans `{file}` :
+
+```
+{line}
+```
+""").format(cmd=ns.solution_ecmp()['ecmp_r1'][0][1], file=ns.solution_ecmp()['ecmp_r1'][1][1],
+                  line=ns.solution_ecmp()['ecmp_r1'][1][2].rstrip()), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -3441,6 +4004,78 @@ unbound, and FRR with the `ospfd` daemon, but nothing is configured.
    `near_r2`: is it always the same instance that answers?
 """,
     """
+**Indice 1.** L'annonce de l'adresse par une instance est le premier cas de la section @@ref:ospf@@ ;
+l'exemple OSPF de la section @@ref:frr@@ montre la suite complète des commandes, du shell à `write`. Les
+réseaux et les adresses unicast sont dans le plan d'adressage de la question « Organisation du TP ».
+""": """
+**Hint 1.** The announcement of the address by an instance is the first case of section @@ref:ospf@@;
+the OSPF example of section @@ref:frr@@ shows the whole sequence of commands, from the shell to `write`.
+The networks and the unicast addresses are in the addressing plan of the question "Organisation of the
+lab".
+""",
+    """
+**Indice 2.**
+
+- Écrivez `ospf router-id` **avant** les lignes `network`. Changé plus tard, il reste sans effet : FRR
+  répond `For this router-id change to take effect, use "clear ip ospf process" command`.
+- Il faut les deux : l'adresse sur `lo` (dans le shell) et sa ligne `network {s}/32 area 0`. Une ligne
+  `network` ne crée pas d'adresse, elle annonce celles qui existent.
+- `show ip ospf neighbor` sur le routeur : l'instance reste une dizaine de secondes à `Init/DROther`,
+  puis passe à `Full` ; la route vers le service suit quelques secondes après.
+- La route de `near_r2` n'est complète qu'une fois les **deux** instances configurées.
+""": """
+**Hint 2.**
+
+- Write `ospf router-id` **before** the `network` lines. Changed later, it has no effect: FRR answers
+  `For this router-id change to take effect, use "clear ip ospf process" command`.
+- Both are needed: the address on `lo` (in the shell) and its line `network {s}/32 area 0`. A `network`
+  line creates no address, it announces those that exist.
+- `show ip ospf neighbor` on the router: the instance stays at `Init/DROther` for about ten seconds,
+  then goes to `Full`; the route to the service follows a few seconds later.
+- The route of `near_r2` is complete only once **both** instances are configured.
+""",
+    """
+**Indice 3.** Sur `near_dns1` **et** sur `near_dns2`, dans le shell :
+
+```
+ip addr add {s}/32 dev lo
+```
+
+Puis dans `vtysh`, après `configure terminal`, sur `near_dns1` :
+
+```
+{dns1}
+```
+
+et sur `near_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hint 3.** On `near_dns1` **and** on `near_dns2`, in the shell:
+
+```
+ip addr add {s}/32 dev lo
+```
+
+Then in `vtysh`, after `configure terminal`, on `near_dns1`:
+
+```
+{dns1}
+```
+
+and on `near_dns2`:
+
+```
+{dns2}
+```
+
+Finish with `end` and `write`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3484,6 +4119,65 @@ neighbouring instance and answer from that instance), `near_ecmp` (4: two next h
   @@{nearest:>the cheapest in the OSPF sense>>>cost|the nearest geographically>>>geo|the first one configured>>>first|chosen at random for each packet>>>random}@@
 - the router-id of the instances is set because:
   @@{rid:>otherwise FRR may take the service address, the same on every instance>>>duplicate|the router-id must be the announced address>>>announced|OSPF does not start without a router-id>>>required|it speeds up convergence>>>faster}@@
+""",
+    """
+**Indice 1.** Le coût et les prochains sauts se lisent sur `near_r2`, dans `show ip ospf route`, à la
+ligne de l'adresse du service. Les deux choix sont expliqués dans les sections @@ref:ospf@@ et
+@@ref:router-id@@.
+""": """
+**Hint 1.** The cost and the next hops are read on `near_r2`, in `show ip ospf route`, on the line of
+the service address. The two choices are explained in sections @@ref:ospf@@ and @@ref:router-id@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez la route quand les deux instances du site sont `Full` : avant, elle n'a pas sa forme définitive.
+- Le coût est entre crochets dans `show ip ospf route`. Le `metric` de `ip route show` n'est pas ce
+  coût : FRR y met la même valeur pour toutes les routes d'OSPF.
+- Un coût OSPF est une somme : celui de chaque interface de **sortie** sur le chemin, plus celui du lien
+  *stub* qui porte l'adresse (section @@ref:ospf@@). Refaites-la pour vérifier votre lecture.
+""": """
+**Hint 2.**
+
+- Read the route when both instances of the site are `Full`: before that, it does not have its final
+  form.
+- The cost is between square brackets in `show ip ospf route`. The `metric` of `ip route show` is not
+  this cost: FRR puts the same value there for every OSPF route.
+- An OSPF cost is a sum: that of each **outgoing** interface on the path, plus that of the *stub* link
+  which carries the address (section @@ref:ospf@@). Do it again to check what you read.
+""",
+    """
+**Indice 3.** Sur `near_r2` :
+
+```
+vtysh -c "show ip ospf route"
+vtysh -c "show ip ospf interface"
+```
+
+Dans le premier affichage, prenez la ligne `N    {s}/32` : le nombre entre crochets est le coût, et
+chaque ligne `via` qui la suit est un prochain saut. Le second donne le coût (`Cost`) de chaque
+interface, pour refaire la somme.
+
+Pour les choix, regardez vers quelle instance `near_r1` et `near_r3` envoient leurs paquets
+(`ip route get {s}`). Pour le router-id, retirez-le un instant sur `near_dns1` (`no ospf router-id` sous
+`router ospf`, `end`, `clear ip ospf process`), lisez la première ligne de `show ip ospf`, puis
+remettez-le, avec un nouveau `clear ip ospf process`.
+""": """
+**Hint 3.** On `near_r2`:
+
+```
+vtysh -c "show ip ospf route"
+vtysh -c "show ip ospf interface"
+```
+
+In the first output, take the line `N    {s}/32`: the number between square brackets is the cost, and
+each `via` line that follows it is a next hop. The second one gives the cost (`Cost`) of each interface,
+to do the sum again.
+
+For the choices, look at the instance to which `near_r1` and `near_r3` send their packets
+(`ip route get {s}`). For the router-id, remove it for a moment on `near_dns1` (`no ospf router-id`
+under `router ospf`, `end`, `clear ip ospf process`), read the first line of `show ip ospf`, then put it
+back, with another `clear ip ospf process`.
 """,
     """
 **Solution.** Coût **{cost}** ; **2** prochains sauts ; **la moins coûteuse au sens d'OSPF** ;
@@ -3540,6 +4234,64 @@ Check the type 5 LSAs (`show ip ospf database external`), the route of `prim_r2`
 (`show ip ospf route`) and which instance answers `prim_r2`.
 """,
     """
+**Indice 1.** La prefix-list, la route-map et la ligne `redistribute` sont dans la section
+@@ref:external@@, avec un exemple pour une instance, et la façon de lire les LSA de type 5 et les routes
+`N E2`.
+""": """
+**Hint 1.** The prefix-list, the route-map and the `redistribute` line are in section
+@@ref:external@@, with an example for one instance, and the way to read the type 5 LSAs and the `N E2`
+routes.
+""",
+    """
+**Indice 2.**
+
+- N'ajoutez pas `{s}/32` par une ligne `network`, comme dans la partie 1 : l'adresse deviendrait une
+  route interne, préférée à toute route externe, et `prim_r2` irait à l'instance la plus proche.
+- Le nom de la route-map doit être le même dans `redistribute connected route-map …` : si elle n'existe
+  pas, l'instance n'annonce rien.
+- `show ip ospf database external` sur `prim_r2` doit montrer deux LSA, une par instance. Une métrique
+  20 que vous n'avez pas demandée est la valeur par défaut : la route-map n'est pas appliquée, ou n'a
+  pas de `set metric`.
+""": """
+**Hint 2.**
+
+- Do not add `{s}/32` with a `network` line, as in part 1: the address would become an internal route,
+  preferred to any external one, and `prim_r2` would go to the nearest instance.
+- The name of the route-map must be the same in `redistribute connected route-map …`: if it does not
+  exist, the instance announces nothing.
+- `show ip ospf database external` on `prim_r2` must show two LSAs, one per instance. A metric of 20
+  that you did not ask for is the default value: the route-map is not applied, or has no `set metric`.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `prim_dns1` :
+
+```
+{dns1}
+```
+
+et sur `prim_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal`, on `prim_dns1`:
+
+```
+{dns1}
+```
+
+and on `prim_dns2`:
+
+```
+{dns2}
+```
+
+Finish with `end` and `write`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3577,6 +4329,59 @@ Evaluation: `prim_ext1`, `prim_ext2` (3 each: type 5 LSA of the instance, E2, ri
   @@{e1:>prim_dns2>>>dns2|prim_dns1>>>dns1|both (ECMP)>>>both|neither>>>none}@@
 - between two E2 routes, OSPF compares:
   @@{e2:>the external metric alone (the cost to the ASBR breaks ties)>>>external|the external metric plus the cost to the ASBR>>>sum|the cost to the ASBR alone>>>internal|the number of routers crossed>>>hops}@@
+""",
+    """
+**Indice 1.** Le coût jusqu'à l'ASBR se lit sur `prim_r2`, dans le deuxième tableau de
+`show ip ospf route` (*OSPF router routing table*), à la ligne `R` de `prim_dns1`. Les deux choix se
+déduisent du tableau des types E1 et E2 de la section @@ref:external@@.
+""": """
+**Hint 1.** The cost to the ASBR is read on `prim_r2`, in the second table of `show ip ospf route`
+(*OSPF router routing table*), on the `R` line of `prim_dns1`. The two choices follow from the table of
+the types E1 and E2 in section @@ref:external@@.
+""",
+    """
+**Indice 2.**
+
+- Il y a une ligne `R` par ASBR, désigné par son router-id : l'adresse unicast de l'instance. Ne prenez
+  pas la ligne de l'autre instance.
+- Pour le premier choix, calculez le coût que `prim_r2` donnerait à chaque instance avec une même
+  métrique : le tableau de la section @@ref:external@@ dit ce qu'une route E1 additionne.
+- Pour le second, comparez les deux nombres entre crochets de la route `N E2` choisie avec ceux
+  qu'aurait la route de l'autre instance.
+""": """
+**Hint 2.**
+
+- There is one `R` line per ASBR, named by its router-id: the unicast address of the instance. Do not
+  take the line of the other instance.
+- For the first choice, compute the cost that `prim_r2` would give to each instance with one same
+  metric: the table of section @@ref:external@@ says what an E1 route adds up.
+- For the second one, compare the two numbers between square brackets of the `N E2` route chosen with
+  those that the route of the other instance would have.
+""",
+    """
+**Indice 3.** Sur `prim_r2`, une fois la partie 2 configurée :
+
+```
+vtysh -c "show ip ospf route"
+```
+
+- Les lignes `R    {id1}` (`prim_dns1`) et `R    {id2}` (`prim_dns2`) donnent, entre crochets, le coût
+  jusqu'à chaque ASBR.
+- En E1, ajoutez la même métrique à ces deux coûts : la plus petite somme gagne.
+- En E2, la ligne `N E2 {s}/32` se lit « coût jusqu'à l'ASBR / métrique ». L'autre instance aurait le
+  coût de sa ligne `R` et la métrique {m2}, au lieu de {m1} : voyez lequel des deux nombres a décidé.
+""": """
+**Hint 3.** On `prim_r2`, once part 2 is configured:
+
+```
+vtysh -c "show ip ospf route"
+```
+
+- The lines `R    {id1}` (`prim_dns1`) and `R    {id2}` (`prim_dns2`) give, between square brackets, the
+  cost to each ASBR.
+- In E1, add the same metric to these two costs: the smaller sum wins.
+- In E2, the line `N E2 {s}/32` reads "cost to the ASBR / metric". The other instance would have the
+  cost of its `R` line and the metric {m2}, instead of {m1}: see which of the two numbers decided.
 """,
     """
 **Solution.** **{fwd}** ; **`prim_dns2`** (E1 : {dc} + métrique contre {fwd} + métrique) ; **la métrique
@@ -3639,6 +4444,76 @@ again and that `hc_r2` is too, restarts unbound on `hc_dns2`, waits {up} s and c
 `hc_r2` is served by `hc_dns2` again.
 """,
     """
+**Indice 1.** Le squelette du script, l'unité systemd et la liste des précautions sont dans la section
+@@ref:health@@ ; il reste à écrire les deux branches du `if`.
+""": """
+**Hint 1.** The skeleton of the script, the systemd unit and the list of precautions are in section
+@@ref:health@@; what is left to write is the two branches of the `if`.
+""",
+    """
+**Indice 2.**
+
+- Essayez les deux branches à la main avant d'écrire le script. Ajouter une adresse déjà présente échoue
+  (`Error: ipv4: Address already assigned.`) : cherchez-la d'abord dans `ip -o addr show dev lo`.
+- L'oubli courant est `chmod 755` : `systemctl enable --now anycast-health` affiche alors
+  `WARNING:systemctl:simple start not active`, et `systemctl status anycast-health` montre `failed`.
+- Pour tester, sur `hc_dns1` : `systemctl stop unbound`, et une ou deux secondes après
+  `ip -br addr show dev lo` ne montre plus l'adresse du service ; elle revient après
+  `systemctl start unbound`. Refaites l'essai avec `pkill -STOP -x unbound`, puis
+  `pkill -CONT -x unbound`.
+- Le script va sur les **deux** instances : l'évaluation les met en panne l'une après l'autre.
+""": """
+**Hint 2.**
+
+- Try both branches by hand before writing the script. Adding an address that is already there fails
+  (`Error: ipv4: Address already assigned.`): look for it first in `ip -o addr show dev lo`.
+- What is usually forgotten is `chmod 755`: `systemctl enable --now anycast-health` then prints
+  `WARNING:systemctl:simple start not active`, and `systemctl status anycast-health` shows `failed`.
+- To test, on `hc_dns1`: `systemctl stop unbound`, and one or two seconds later
+  `ip -br addr show dev lo` no longer shows the service address; it comes back after
+  `systemctl start unbound`. Try again with `pkill -STOP -x unbound`, then `pkill -CONT -x unbound`.
+- The script goes on **both** instances: the evaluation makes them fail one after the other.
+""",
+    """
+**Indice 3.** Sur `hc_dns1` **et** sur `hc_dns2`, dans `{script}` :
+
+```
+#!/bin/sh
+{body}
+```
+
+dans `{unit}` :
+
+```
+{service}
+```
+
+puis dans le shell :
+
+```
+{start}
+```
+""": """
+**Hint 3.** On `hc_dns1` **and** on `hc_dns2`, in `{script}`:
+
+```
+#!/bin/sh
+{body}
+```
+
+in `{unit}`:
+
+```
+{service}
+```
+
+then in the shell:
+
+```
+{start}
+```
+""",
+    """
 **Solution.** Sur les deux instances :
 
 {solution}
@@ -3692,6 +4567,84 @@ corresponding failover.
 - minimum delay (in seconds) between two originations of the same LSA by OSPF: @@{lsa:[0-9]+}@@
 """,
     """
+**Indice 1.** Les trois réponses sont dans la section @@ref:health@@ : les deux premières dans la liste
+qui suit le script, la dernière dans le paragraphe sur le délai de bascule. `show ip ospf` sur un
+routeur donne aussi ce délai.
+""": """
+**Hint 1.** The three answers are in section @@ref:health@@: the first two in the list that follows
+the script, the last one in the paragraph about the failover delay. `show ip ospf` on a router gives
+this delay too.
+""",
+    """
+**Indice 2.**
+
+- Pour la première question, jouez le script à la main sur `hc_dns1`, avec l'adresse du service à la
+  place de `127.0.0.1` : adresse retirée de `lo`, qui reçoit la requête, et que fait le script au tour
+  suivant ?
+- Pour la deuxième, figez unbound et essayez les quatre moyens proposés : un moyen dont le résultat ne
+  change pas ne détecte rien.
+- Pour la dernière, `show ip ospf` compte en millisecondes (`msecs`) : convertissez.
+""": """
+**Hint 2.**
+
+- For the first question, play the script by hand on `hc_dns1`, with the service address instead of
+  `127.0.0.1`: with the address removed from `lo`, who receives the query, and what does the script do
+  at the next turn?
+- For the second one, freeze unbound and try the four means proposed: a means whose result does not
+  change detects nothing.
+- For the last one, `show ip ospf` counts in milliseconds (`msecs`): convert.
+""",
+    """
+**Indice 3.** Sur `hc_dns1`, arrêtez d'abord votre script s'il tourne
+(`systemctl stop anycast-health`). L'adresse du service retirée, quelques secondes après, qui répond ?
+La dernière ligne remet l'adresse :
+
+```
+ip addr del {s}/32 dev lo
+sleep 8
+dig +time=1 +tries=1 @{s} id.server CH TXT +short
+ip addr add {s}/32 dev lo
+```
+
+Unbound figé, puis débloqué par la dernière ligne :
+
+```
+pkill -STOP -x unbound
+systemctl is-active unbound
+pidof unbound
+ss -lun
+dig +time=1 +tries=1 @127.0.0.1 id.server CH TXT
+pkill -CONT -x unbound
+```
+
+Le délai d'OSPF est à la ligne `LSA minimum interval` de `vtysh -c "show ip ospf"`. Relancez ensuite le
+script (`systemctl start anycast-health`).
+""": """
+**Hint 3.** On `hc_dns1`, first stop your script if it is running (`systemctl stop anycast-health`).
+A few seconds after the service address is removed, who answers? The last line puts the address back:
+
+```
+ip addr del {s}/32 dev lo
+sleep 8
+dig +time=1 +tries=1 @{s} id.server CH TXT +short
+ip addr add {s}/32 dev lo
+```
+
+Unbound frozen, then thawed by the last line:
+
+```
+pkill -STOP -x unbound
+systemctl is-active unbound
+pidof unbound
+ss -lun
+dig +time=1 +tries=1 @127.0.0.1 id.server CH TXT
+pkill -CONT -x unbound
+```
+
+The delay of OSPF is on the line `LSA minimum interval` of `vtysh -c "show ip ospf"`. Then start the
+script again (`systemctl start anycast-health`).
+""",
+    """
 **Solution.** L'annonce oscillerait ; **une vraie requête DNS** ; **5** s (*MinLSInterval*).
 
 Évaluation : `hc_q_lsa` (1) et, pour l'enseignant seulement, `hc_q_anycast`, `hc_q_frozen` (1 chacun).
@@ -3733,6 +4686,109 @@ This site was delivered with **four faults**. Find them and fix them without cha
 (section @@ref:diagnostic@@): query the service from each router, read the routes
 (`show ip ospf route`, `show ip ospf database router`), the addresses of `lo`, the router-ids,
 the configuration of unbound, the packets (`tcpdump`) and the log `/var/log/frr/frr.log`.
+""",
+    """
+**Indice 1.** Partez du tableau des symptômes à la fin de la section @@ref:diagnostic@@ : une ligne par
+symptôme, avec ses causes possibles. Les sections @@ref:service@@ et @@ref:router-id@@ décrivent deux
+des pièges d'une instance.
+""": """
+**Hint 1.** Start from the table of the symptoms at the end of section @@ref:diagnostic@@: one line
+per symptom, with its possible causes. Sections @@ref:service@@ and @@ref:router-id@@ describe two of
+the traps of an instance.
+""",
+    """
+**Indice 2.**
+
+- Commencez par les deux commandes qui décrivent une machine, sur les cinq machines du site :
+  `ip -br addr show dev lo` et la première ligne de `show ip ospf`. Comparez avec le plan d'adressage :
+  ce qu'un routeur ne doit pas avoir, ce que chaque instance doit avoir en propre, ce qu'elles ont en
+  commun.
+- `dig` distingue deux échecs : `connection refused`, le paquet est arrivé sur une machine où rien
+  n'écoute (suivez-le avec `ip route get {s}` de routeur en routeur) ; `timed out`, aucune réponse
+  acceptable : lancez `tcpdump -ni eth0 port 53` sur l'instance et lisez les **deux** adresses de chaque
+  ligne.
+- Une panne en cache une autre : après chaque correction, attendez une dizaine de secondes et refaites
+  `dig` depuis les trois routeurs.
+- Un router-id corrigé ne sert qu'après `clear ip ospf process` sur l'instance.
+""": """
+**Hint 2.**
+
+- Start with the two commands that describe a machine, on the five machines of the site:
+  `ip -br addr show dev lo` and the first line of `show ip ospf`. Compare with the addressing plan: what
+  a router must not have, what each instance must have of its own, what they have in common.
+- `dig` tells two failures apart: `connection refused`, the packet reached a machine where nothing
+  listens (follow it with `ip route get {s}` from router to router); `timed out`, no acceptable answer:
+  run `tcpdump -ni eth0 port 53` on the instance and read **both** addresses of each line.
+- One fault hides another: after each fix, wait about ten seconds and run `dig` again from the three
+  routers.
+- A corrected router-id is used only after `clear ip ospf process` on the instance.
+""",
+    """
+**Indice 3.** Mettez chaque machine dans l'état attendu, qu'elle soit en panne ou non.
+
+Sur un **routeur**, `lo` ne porte que `127.0.0.1` et son adresse de bouclage. S'il porte aussi celle du
+service, dans `vtysh` : `no network {s}/32 area 0` sous `router ospf` ; puis dans le shell :
+`ip addr del {s}/32 dev lo`.
+
+Sur une **instance**, `lo` porte `{s}/32` et aucune autre adresse que `127.0.0.1` : `ip addr del` pour
+l'intruse, `ip addr add {s}/32 dev lo` pour celle qui manque.
+
+Dans `/etc/unbound/unbound.conf` de chaque instance, le début de la section `server:` ; puis
+`systemctl restart unbound` :
+
+```
+server:
+    interface: 0.0.0.0
+    interface-automatic: yes
+```
+
+OSPF de `ofix_dns1`, dans `vtysh`, après `configure terminal` :
+
+```
+{dns1}
+```
+
+et de `ofix_dns2` :
+
+```
+{dns2}
+```
+
+Toute autre ligne `network` se retire avec `no`. Terminez sur chaque instance par `end`, `write` et
+`clear ip ospf process`.
+""": """
+**Hint 3.** Put each machine in the expected state, whether it is faulty or not.
+
+On a **router**, `lo` carries only `127.0.0.1` and its loopback address. If it also carries that of the
+service, in `vtysh`: `no network {s}/32 area 0` under `router ospf`; then in the shell:
+`ip addr del {s}/32 dev lo`.
+
+On an **instance**, `lo` carries `{s}/32` and no other address than `127.0.0.1`: `ip addr del` for the
+intruder, `ip addr add {s}/32 dev lo` for the missing one.
+
+In `/etc/unbound/unbound.conf` of each instance, the beginning of the `server:` section; then
+`systemctl restart unbound`:
+
+```
+server:
+    interface: 0.0.0.0
+    interface-automatic: yes
+```
+
+OSPF of `ofix_dns1`, in `vtysh`, after `configure terminal`:
+
+```
+{dns1}
+```
+
+and of `ofix_dns2`:
+
+```
+{dns2}
+```
+
+Any other `network` line is removed with `no`. Finish on each instance with `end`, `write` and
+`clear ip ospf process`.
 """,
     """
 **Solution.**
@@ -3830,6 +4886,68 @@ outbound route-map, and an inbound route-map that refuses everything. Then check
 answers `bgp_ca` and `bgp_cb` (`dig @{s} id.server CH TXT +short`).
 """,
     """
+**Indice 1.** Ce qu'il faut à une annonce (une route, une politique, un préfixe assez court) est dans
+la liste de la section @@ref:bgp@@ ; la configuration complète d'une instance est l'exemple BGP de la
+section @@ref:frr@@.
+""": """
+**Hint 1.** What an announcement needs (a route, a policy, a prefix short enough) is in the list of
+section @@ref:bgp@@; the complete configuration of an instance is the BGP example of section
+@@ref:frr@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp summary` : `(Policy)` dans une des deux dernières colonnes de nombres (`State/PfxRcd`,
+  `PfxSnt`) veut dire qu'aucune route-map n'est attachée dans ce sens. Attachez-les sous
+  `address-family ipv4 unicast`.
+- `show bgp ipv4 unicast` : la ligne de `{prefix}` doit commencer par `*>`. Sans ces signes, la route
+  `blackhole` manque ou n'est pas exactement ce préfixe.
+- Les deux instances n'ont ni le même voisin ni le même AS voisin : `bgp_dns2` parle à B, AS {b}.
+- `show bgp ipv4 unicast neighbors X advertised-routes` doit montrer un seul préfixe. Une route-map
+  modifiée n'agit qu'au bout de quelques secondes.
+""": """
+**Hint 2.**
+
+- `show bgp summary`: `(Policy)` in one of the last two columns of numbers (`State/PfxRcd`, `PfxSnt`)
+  means that no route-map is attached in that direction. Attach them under
+  `address-family ipv4 unicast`.
+- `show bgp ipv4 unicast`: the line of `{prefix}` must start with `*>`. Without these signs, the
+  `blackhole` route is missing or is not exactly this prefix.
+- The two instances have neither the same neighbour nor the same neighbour AS: `bgp_dns2` talks to B, AS
+  {b}.
+- `show bgp ipv4 unicast neighbors X advertised-routes` must show a single prefix. A modified route-map
+  acts only after a few seconds.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bgp_dns1` :
+
+```
+{dns1}
+```
+
+et sur `bgp_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal`, on `bgp_dns1`:
+
+```
+{dns1}
+```
+
+and on `bgp_dns2`:
+
+```
+{dns2}
+```
+
+Finish with `end` and `write`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3872,6 +4990,59 @@ through the other one), `bgp_only` (2: the instances announce only `{prefix}`), 
 - even without an inbound filter, `bgp_dns1` would never learn the route announced by `bgp_dns2`
   because:
   @@{loop:>its own AS is in the AS path: loop detection>>>loop|operator A filters it>>>isp|ebgp-requires-policy prevents it>>>policy|both instances have the same router-id>>>rid}@@
+""",
+    """
+**Indice 1.** Le chemin d'AS se déduit : la fin de la section @@ref:te@@ dit ce qu'un routeur ajoute au
+chemin quand il annonce une route à un voisin eBGP. Les deux choix sont expliqués dans la liste de la
+section @@ref:bgp@@.
+""": """
+**Hint 1.** The AS path has to be worked out: the end of section @@ref:te@@ says what a router adds
+to the path when it announces a route to an eBGP neighbour. The two choices are explained in the list of
+section @@ref:bgp@@.
+""",
+    """
+**Indice 2.**
+
+- `bgp_ispa` n'a pas de terminal : suivez l'annonce de `bgp_dns2` sur le schéma, d'un AS à l'autre
+  jusqu'à A, et écrivez le chemin au fur et à mesure.
+- Un chemin d'AS se lit de gauche à droite, du voisin qui a donné la route jusqu'à l'AS d'origine.
+- Pour la dernière question, faites le même exercice jusqu'à `bgp_dns1` et regardez ce que la route
+  porte à son arrivée ; la section @@ref:bgp@@ dit ce qu'un routeur en fait.
+""": """
+**Hint 2.**
+
+- `bgp_ispa` has no terminal: follow the announcement of `bgp_dns2` on the diagram, from one AS to the
+  next until A, and write the path as you go.
+- An AS path is read from left to right, from the neighbour that gave the route to the AS of origin.
+- For the last question, do the same exercise up to `bgp_dns1` and look at what the route carries when
+  it arrives; section @@ref:bgp@@ says what a router does with it.
+""",
+    """
+**Indice 3.** Sur `bgp_dns2`, le point de départ :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+`Local`, à la place du chemin, veut dire que la route n'a encore traversé aucun AS. Appliquez ensuite la
+règle à chaque passage : `bgp_dns2` (AS {asn}) annonce à B, puis B (son numéro est dans l'énoncé de la
+partie) annonce à A ; chacun écrit son AS **devant** ce qu'il a reçu. A garde le chemin tel qu'il l'a
+reçu.
+
+Pour le /24, relisez ce que l'énoncé de la partie 5 dit de ce que les opérateurs acceptent.
+""": """
+**Hint 3.** On `bgp_dns2`, the starting point:
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+`Local`, in the place of the path, means that the route has not crossed any AS yet. Then apply the rule
+at each step: `bgp_dns2` (AS {asn}) announces to B, then B (its number is in the text of the part)
+announces to A; each one writes its AS **in front of** what it received. A keeps the path as it received
+it.
+
+For the /24, read again what the text of part 5 says about what the operators accept.
 """,
     """
 **Solution.** **`65020 {asn}`** ; les opérateurs filtrent les préfixes plus longs qu'un /24 ;
@@ -3932,6 +5103,64 @@ The routers of the operators have no terminal: observe from the clients (`dig`,
 `traceroute -n {s}`) and on the instances (`show bgp ipv4 unicast neighbors X advertised-routes`).
 """,
     """
+**Indice 1.** Les deux lignes à ajouter (`set as-path prepend`, `set community`) sont dans la section
+@@ref:te@@, avec la commande qui montre ce qu'une instance annonce vraiment.
+""": """
+**Hint 1.** The two lines to add (`set as-path prepend`, `set community`) are in section @@ref:te@@,
+with the command that shows what an instance really announces.
+""",
+    """
+**Indice 2.**
+
+- Rouvrez l'entrée existante, `route-map TO-ISP permit 10`, et ajoutez-y une ligne `set` : son `match`
+  reste. Rien d'autre ne change, ni la session ni `network`.
+- Le changement met environ 5 s à partir (section @@ref:te@@) : répétez `dig` depuis `te_cb` avant de
+  conclure.
+- `advertised-routes` seul ne montre pas la différence. Avec `detail`, la ligne des AS apparaît sur
+  `te_dns2`, et la ligne `Community:` sur `te_dns3`.
+- `traceroute -n` depuis `te_cb` doit compter un routeur de plus qu'avant : le trafic passe maintenant
+  par A.
+""": """
+**Hint 2.**
+
+- Open the existing entry again, `route-map TO-ISP permit 10`, and add a `set` line to it: its `match`
+  stays. Nothing else changes, neither the session nor `network`.
+- The change takes about 5 s to leave (section @@ref:te@@): repeat `dig` from `te_cb` before you
+  conclude.
+- `advertised-routes` alone does not show the difference. With `detail`, the line of the ASes appears on
+  `te_dns2`, and the `Community:` line on `te_dns3`.
+- `traceroute -n` from `te_cb` must count one more router than before: the traffic now goes through A.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `te_dns2` :
+
+```
+{dns2}
+```
+
+et sur `te_dns3` :
+
+```
+{dns3}
+```
+
+Terminez par `end` et `write`, puis attendez quelques secondes.
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal`, on `te_dns2`:
+
+```
+{dns2}
+```
+
+and on `te_dns3`:
+
+```
+{dns3}
+```
+
+Finish with `end` and `write`, then wait a few seconds.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3985,6 +5214,61 @@ through C), `te_cc` (3: `te_cc` served by `te_dns3`, with `no-export`).
   @@{tie:>with equal path lengths, other criteria decide and may keep te_dns2>>>tie|a single prepend is ignored>>>ignored|an AS other than one's own must be repeated>>>other|one prepend per operator is needed>>>each}@@
 """,
     """
+**Indice 1.** Le chemin d'AS se lit sur `te_dns2`, dans `advertised-routes detail`, puis se complète
+avec la règle donnée à la fin de la section @@ref:te@@. Les deux choix sont dans la même section : les
+communautés bien connues, et l'allongement du chemin.
+""": """
+**Hint 1.** The AS path is read on `te_dns2`, in `advertised-routes detail`, then completed with the
+rule given at the end of section @@ref:te@@. The two choices are in the same section: the well-known
+communities, and the lengthening of the path.
+""",
+    """
+**Indice 2.**
+
+- Sans `detail`, la colonne `Path` de `te_dns2` est vide : ce n'est pas une erreur de votre route-map.
+- `te_dns2` affiche ce que sa route-map a produit, pas ce que `te_ispb` reçoit : il reste une étape, à
+  l'envoi.
+- Pour la dernière question, écrivez les deux chemins que B aurait avec **un seul** ajout, celui de
+  `te_dns2` et celui qui passe par A, et comptez leurs AS.
+""": """
+**Hint 2.**
+
+- Without `detail`, the `Path` column of `te_dns2` is empty: it is not a mistake in your route-map.
+- `te_dns2` shows what its route-map produced, not what `te_ispb` receives: one step is left, when
+  sending.
+- For the last question, write the two paths that B would have with a **single** addition, that of
+  `te_dns2` and the one through A, and count their ASes.
+""",
+    """
+**Indice 3.** Sur `te_dns2`, une fois la partie 6 configurée :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+La ligne d'AS est sous `Advertised to non peer-group peers:` et l'adresse du voisin. Recopiez-la, puis
+ajoutez **devant** l'AS que `te_dns2` met lui-même en annonçant la route à un voisin eBGP ; séparez les
+AS par des espaces.
+
+Pour la dernière question, refaites ce compte avec un seul ajout dans la route-map, comparez avec le
+nombre d'AS du chemin par A, et cherchez dans la section @@ref:bgp@@ ce que BGP compare, et dans quel
+ordre.
+""": """
+**Hint 3.** On `te_dns2`, once part 6 is configured:
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+The line of ASes is under `Advertised to non peer-group peers:` and the address of the neighbour. Copy
+it, then add **in front of it** the AS that `te_dns2` itself puts when it announces the route to an eBGP
+neighbour; separate the ASes with spaces.
+
+For the last question, do this count again with a single addition in the route-map, compare with the
+number of ASes of the path through A, and look in section @@ref:bgp@@ for what BGP compares, and in
+which order.
+""",
+    """
 **Solution.** **`{aspath}`** (les trois ajouts et l'AS que `te_dns2` ajoute à l'envoi) ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
 eBGP ; à longueur égale, d'autres critères départagent.
 
@@ -4029,6 +5313,77 @@ This site was delivered with **four faults**, two on each instance. Find them an
 (section @@ref:diagnostic@@): `show bgp summary`, `show bgp ipv4 unicast`, `show bgp ipv4 unicast
 neighbors X advertised-routes`, `show running-config`, the addresses of `lo`, and `dig` from the
 clients.
+""",
+    """
+**Indice 1.** La liste de la section @@ref:bgp@@ donne tout ce qu'il faut pour qu'un préfixe parte et
+soit accepté : vérifiez-la point par point sur chaque instance. La dernière ligne du tableau de la
+section @@ref:diagnostic@@ en est le résumé.
+""": """
+**Hint 1.** The list of section @@ref:bgp@@ gives all that is needed for a prefix to leave and to be
+accepted: check it point by point on each instance. The last line of the table of section
+@@ref:diagnostic@@ sums it up.
+""",
+    """
+**Indice 2.**
+
+- Travaillez dans l'ordre du trajet : la route est-elle valide (`*>` dans `show bgp ipv4 unicast`) ?
+  part-elle (colonne `PfxSnt` de `show bgp summary`) ? est-ce bien `{prefix}` (`advertised-routes`) ? et
+  enfin, l'instance répond-elle ?
+- `dig` depuis un client dit où l'on en est : `network unreachable`, son opérateur n'a pas de route vers
+  le service ; `timed out`, il en a une, mais l'instance ne répond pas.
+- Chaque instance a **deux** pannes, et la seconde ne se voit qu'une fois la première corrigée. Pour
+  `bfix_dns1`, comparez avec la configuration de `bfix_dns2`, et inversement.
+""": """
+**Hint 2.**
+
+- Work in the order of the journey: is the route valid (`*>` in `show bgp ipv4 unicast`)? does it leave
+  (column `PfxSnt` of `show bgp summary`)? is it really `{prefix}` (`advertised-routes`)? and at last,
+  does the instance answer?
+- `dig` from a client says how far you are: `network unreachable`, its operator has no route to the
+  service; `timed out`, it has one, but the instance does not answer.
+- Each instance has **two** faults, and the second one shows only once the first one is fixed. For
+  `bfix_dns1`, compare with the configuration of `bfix_dns2`, and the other way round.
+""",
+    """
+**Indice 3.** Mettez chaque instance dans l'état attendu ; ce qui y est déjà ne change pas.
+
+Dans le shell, si `ip -br addr show dev lo` ne montre pas l'adresse du service :
+`ip addr add {s}/32 dev lo`.
+
+Dans `vtysh`, après `configure terminal`, sur `bfix_dns1` :
+
+```
+{dns1}
+```
+
+et sur `bfix_dns2` :
+
+```
+{dns2}
+```
+
+Si `show running-config` montre encore une ligne `network {s}/32`, retirez-la : `no network {s}/32`,
+sous `router bgp {asn}` puis `address-family ipv4 unicast`. Terminez par `end` et `write`.
+""": """
+**Hint 3.** Put each instance in the expected state; what is already there does not change.
+
+In the shell, if `ip -br addr show dev lo` does not show the service address:
+`ip addr add {s}/32 dev lo`.
+
+In `vtysh`, after `configure terminal`, on `bfix_dns1`:
+
+```
+{dns1}
+```
+
+and on `bfix_dns2`:
+
+```
+{dns2}
+```
+
+If `show running-config` still shows a line `network {s}/32`, remove it: `no network {s}/32`, under
+`router bgp {asn}` then `address-family ipv4 unicast`. Finish with `end` and `write`.
 """,
     """
 **Solution.**
@@ -4125,6 +5480,63 @@ Configure BFD between `bfd_r1` and `bfd_dns1` (daemon `bfdd` already enabled), w
 `tc qdisc add dev eth0 root netem loss 100%` on `bfd_dns1`, then `tc qdisc del dev eth0 root`.
 """,
     """
+**Indice 1.** Le profil BFD, son association à OSPF et la commande de contrôle sont dans la section
+@@ref:bfd@@. L'interface de `bfd_r1` vers `bfd_dns1` est dans le plan d'adressage de la question
+« Organisation du TP ».
+""": """
+**Hint 1.** The BFD profile, the way to tie it to OSPF and the command to check it are in section
+@@ref:bfd@@. The interface of `bfd_r1` towards `bfd_dns1` is in the addressing plan of the question
+"Organisation of the lab".
+""",
+    """
+**Indice 2.**
+
+- `Status: down` dans `show bfd peers` : l'autre côté n'est pas encore configuré. La session ne monte
+  que si les **deux** machines ont `ip ospf bfd` sur leur interface.
+- `ip ospf bfd` sans la ligne du profil garde les intervalles par défaut (300 ms). Le bloc
+  `Remote timers` montre ceux de l'autre machine : les deux blocs doivent annoncer 100 ms.
+- Pour mesurer, lancez `ping -i 0.05 -c 120 -q {s}` sur `bfd_r1`, et pendant ce temps la coupure de 4 s
+  sur `bfd_dns1` ; comparez les pertes avec et sans BFD.
+""": """
+**Hint 2.**
+
+- `Status: down` in `show bfd peers`: the other side is not configured yet. The session comes up only if
+  **both** machines have `ip ospf bfd` on their interface.
+- `ip ospf bfd` without the line of the profile keeps the default intervals (300 ms). The
+  `Remote timers` block shows those of the other machine: both blocks must announce 100 ms.
+- To measure, run `ping -i 0.05 -c 120 -q {s}` on `bfd_r1`, and meanwhile the 4 s outage on `bfd_dns1`;
+  compare the losses with and without BFD.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bfd_r1` :
+
+```
+{r1}
+```
+
+et sur `bfd_dns1` :
+
+```
+{dns1}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal`, on `bfd_r1`:
+
+```
+{r1}
+```
+
+and on `bfd_dns1`:
+
+```
+{dns1}
+```
+
+Finish with `end` and `write`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4169,6 +5581,57 @@ Make `ecmp_r1` spread **each flow** (addresses, protocol and ports) between the 
 source port, must be served sometimes by one, sometimes by the other.
 """,
     """
+**Indice 1.** Le réglage du noyau, ses deux valeurs et la commande qui l'applique sont dans la section
+@@ref:ecmp@@.
+""": """
+**Hint 1.** The setting of the kernel, its two values and the command that applies it are in section
+@@ref:ecmp@@.
+""",
+    """
+**Indice 2.**
+
+- C'est la machine qui a deux prochains sauts qui choisit : le réglage se fait sur `ecmp_r1`, pas sur le
+  client. OSPF ne change pas.
+- Sur `ecmp_r1`, `ip route get {s} ipproto udp sport N dport 53` avec six ou sept valeurs de `N` :
+  avant, toujours le même `via` ; après, tantôt l'un, tantôt l'autre.
+- `dig` prend un nouveau port source à chaque requête : quelques-unes de suite depuis `ecmp_c1`
+  suffisent. Deux ou trois réponses de la même instance ne prouvent rien, le hasard peut les réunir.
+""": """
+**Hint 2.**
+
+- It is the machine with two next hops that chooses: the setting is made on `ecmp_r1`, not on the
+  client. OSPF does not change.
+- On `ecmp_r1`, `ip route get {s} ipproto udp sport N dport 53` with six or seven values of `N`: before,
+  always the same `via`; after, sometimes one, sometimes the other.
+- `dig` takes a new source port at each query: a few in a row from `ecmp_c1` are enough. Two or three
+  answers from the same instance prove nothing, chance can bring them together.
+""",
+    """
+**Indice 3.** Sur `ecmp_r1` :
+
+```
+{cmd}
+```
+
+et, pour garder le réglage au redémarrage, dans `{file}` :
+
+```
+{line}
+```
+""": """
+**Hint 3.** On `ecmp_r1`:
+
+```
+{cmd}
+```
+
+and, to keep the setting after a restart, in `{file}`:
+
+```
+{line}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4185,6 +5648,153 @@ Evaluation (bonus): `ecmp_policy` (2: `net.ipv4.fib_multipath_hash_policy` = 1 o
 """,
     "empreinte ECMP calculée sur les ports": "ECMP hash computed on the ports",
     "les requêtes de ecmp_c1 servies par les deux instances": "the queries of ecmp_c1 served by both instances",
+    """
+**Indice 1.** Le tableau des symptômes de la section @@ref:diagnostic@@ relie chaque symptôme à ses
+causes ; les sections @@ref:router-id@@ et @@ref:service@@ donnent le détail. Chaque cause correspond à
+l'une de vos corrections de la partie 4.
+""": """
+**Hint 1.** The table of the symptoms in section @@ref:diagnostic@@ links each symptom to its causes;
+sections @@ref:router-id@@ and @@ref:service@@ give the details. Each cause matches one of your fixes of
+part 4.
+""",
+    """
+**Indice 2.**
+
+- Pour chaque correction, notez la machine touchée et ce qui a changé aussitôt après : la route d'un
+  routeur, ou la réponse à `dig`. Le symptôme qui a disparu désigne la cause.
+- Il y a quatre symptômes et quatre corrections : une même cause ne sert pas deux fois.
+- Les deux causes qui restent toucheraient l'adjacence elle-même : regardez l'état des voisins
+  (`show ip ospf neighbor`) sur `ofix_r1` et `ofix_r3`.
+""": """
+**Hint 2.**
+
+- For each fix, write down the machine concerned and what changed right after it: the route of a router,
+  or the answer to `dig`. The symptom that went away names the cause.
+- There are four symptoms and four fixes: one same cause is not used twice.
+- The two causes left over would affect the adjacency itself: look at the state of the neighbours
+  (`show ip ospf neighbor`) on `ofix_r1` and `ofix_r3`.
+""",
+    """
+**Indice 3.** Une observation par symptôme, à faire avant d'en corriger la cause.
+
+Les routes qui changent, sur `ofix_r1` : à qui appartient la LSA, et de quelle machine viennent les
+adresses d'interface (`Router Interface address`) d'une lecture à l'autre ?
+
+```
+vtysh -c "show ip ospf database router {s}"
+sleep 4
+vtysh -c "show ip ospf database router {s}"
+```
+
+L'absence de `ofix_dns1`, sur `ofix_dns1` : comparez à l'adresse du service de l'énoncé.
+
+```
+ip -br addr show dev lo
+```
+
+Les réponses que `ofix_r3` n'accepte pas, une fois ses requêtes routées vers `ofix_dns2` : sur
+`ofix_dns2`, pendant un `dig` lancé depuis `ofix_r3`, comparez l'adresse interrogée et celle qui répond.
+
+```
+tcpdump -ni eth0 port 53
+```
+
+L'échec depuis `ofix_r2`, sur `ofix_r2` : quelle machine reçoit la requête ?
+
+```
+ip route get {s}
+```
+""": """
+**Hint 3.** One observation per symptom, to make before its cause is fixed.
+
+The routes that change, on `ofix_r1`: whose LSA is it, and which machine do the interface addresses
+(`Router Interface address`) come from, from one reading to the next?
+
+```
+vtysh -c "show ip ospf database router {s}"
+sleep 4
+vtysh -c "show ip ospf database router {s}"
+```
+
+The absence of `ofix_dns1`, on `ofix_dns1`: compare with the service address of the question.
+
+```
+ip -br addr show dev lo
+```
+
+The answers that `ofix_r3` does not accept, once its queries are routed to `ofix_dns2`: on `ofix_dns2`,
+during a `dig` run from `ofix_r3`, compare the address queried and the one that answers.
+
+```
+tcpdump -ni eth0 port 53
+```
+
+The failure from `ofix_r2`, on `ofix_r2`: which machine receives the query?
+
+```
+ip route get {s}
+```
+""",
+    """
+**Indice 1.** Les symptômes et leurs causes sont dans la liste de la section @@ref:bgp@@ et dans le
+tableau de la section @@ref:diagnostic@@. Chaque cause correspond à l'une de vos corrections de la
+partie 7.
+""": """
+**Hint 1.** The symptoms and their causes are in the list of section @@ref:bgp@@ and in the table of
+section @@ref:diagnostic@@. Each cause matches one of your fixes of part 7.
+""",
+    """
+**Indice 2.**
+
+- Écartez d'abord ce que `show bgp summary` contredit : un temps dans la colonne `Up/Down` et une valeur
+  dans `State/PfxRcd` décrivent une session qui fonctionne.
+- Les deux instances n'annoncent rien, mais pas pour la même raison : comparez chez les deux la colonne
+  `PfxSnt` et le début de la ligne du préfixe dans `show bgp ipv4 unicast`.
+- Les deux autres symptômes viennent après : l'un se joue chez l'opérateur (que laisse-t-il entrer ?),
+  l'autre sur l'instance (que devient le paquet qui arrive ?).
+""": """
+**Hint 2.**
+
+- First rule out what `show bgp summary` contradicts: a time in the `Up/Down` column and a value in
+  `State/PfxRcd` describe a session that works.
+- Neither instance announces anything, but not for the same reason: compare on both the `PfxSnt` column
+  and the beginning of the line of the prefix in `show bgp ipv4 unicast`.
+- The other two symptoms come later: one is decided at the operator (what does it let in?), the other on
+  the instance (what becomes of the packet that arrives?).
+""",
+    """
+**Indice 3.** Sur `bfix_dns1` puis sur `bfix_dns2`, avant la correction :
+
+```
+vtysh -c "show bgp summary"
+vtysh -c "show bgp ipv4 unicast"
+vtysh -c "show running-config"
+```
+
+- Le silence de `bfix_dns1` : la colonne `PfxSnt`, puis les lignes `neighbor` de la configuration, à
+  comparer à celles de `bfix_dns2`.
+- Le rejet par l'opérateur A : la longueur du préfixe déclaré par `network` sur `bfix_dns1`, et la
+  dernière phrase du premier paragraphe de l'énoncé de la partie 7.
+- Le silence de `bfix_dns2` : le début de la ligne du préfixe, et la liste de `show ip route`.
+- Les requêtes sans réponse de `bfix_cb` : sur `bfix_dns2`, une fois l'annonce rétablie,
+  `ip -br addr show dev lo` et `ip route get {s}` (`Invalid argument` : le paquet est jeté).
+""": """
+**Hint 3.** On `bfix_dns1` then on `bfix_dns2`, before the fix:
+
+```
+vtysh -c "show bgp summary"
+vtysh -c "show bgp ipv4 unicast"
+vtysh -c "show running-config"
+```
+
+- The silence of `bfix_dns1`: the `PfxSnt` column, then the `neighbor` lines of the configuration, to
+  compare with those of `bfix_dns2`.
+- The rejection by operator A: the length of the prefix declared by `network` on `bfix_dns1`, and the
+  last sentence of the first paragraph of the text of part 7.
+- The silence of `bfix_dns2`: the beginning of the line of the prefix, and the list of `show ip route`.
+- The unanswered queries of `bfix_cb`: on `bfix_dns2`, once the announcement is restored,
+  `ip -br addr show dev lo` and `ip route get {s}` (`Invalid argument`: the packet is thrown away).
+""",
 }, 'de': {
     "Anycast : un service annoncé depuis plusieurs sites (OSPF et BGP)": "Anycast: ein Dienst, der von mehreren Standorten aus angekündigt wird (OSPF und BGP)",
     """
@@ -5258,6 +6868,78 @@ Instanzen haben unbound und FRR mit dem Daemon `ospfd`, aber nichts ist konfigur
    `dig` mehrmals auf `near_r2` aus: Antwortet immer dieselbe Instanz?
 """,
     """
+**Indice 1.** L'annonce de l'adresse par une instance est le premier cas de la section @@ref:ospf@@ ;
+l'exemple OSPF de la section @@ref:frr@@ montre la suite complète des commandes, du shell à `write`. Les
+réseaux et les adresses unicast sont dans le plan d'adressage de la question « Organisation du TP ».
+""": """
+**Hinweis 1.** Die Ankündigung der Adresse durch eine Instanz ist der erste Fall in Abschnitt
+@@ref:ospf@@; das OSPF-Beispiel in Abschnitt @@ref:frr@@ zeigt die vollständige Befehlsfolge, von der
+Shell bis zu `write`. Die Netze und die Unicast-Adressen stehen im Adressplan der Frage „Aufbau des
+Labors“.
+""",
+    """
+**Indice 2.**
+
+- Écrivez `ospf router-id` **avant** les lignes `network`. Changé plus tard, il reste sans effet : FRR
+  répond `For this router-id change to take effect, use "clear ip ospf process" command`.
+- Il faut les deux : l'adresse sur `lo` (dans le shell) et sa ligne `network {s}/32 area 0`. Une ligne
+  `network` ne crée pas d'adresse, elle annonce celles qui existent.
+- `show ip ospf neighbor` sur le routeur : l'instance reste une dizaine de secondes à `Init/DROther`,
+  puis passe à `Full` ; la route vers le service suit quelques secondes après.
+- La route de `near_r2` n'est complète qu'une fois les **deux** instances configurées.
+""": """
+**Hinweis 2.**
+
+- Schreiben Sie `ospf router-id` **vor** die `network`-Zeilen. Später geändert, bleibt sie wirkungslos:
+  FRR antwortet `For this router-id change to take effect, use "clear ip ospf process" command`.
+- Es braucht beides: die Adresse auf `lo` (in der Shell) und ihre Zeile `network {s}/32 area 0`. Eine
+  `network`-Zeile legt keine Adresse an, sie kündigt die vorhandenen an.
+- `show ip ospf neighbor` auf dem Router: Die Instanz bleibt etwa zehn Sekunden auf `Init/DROther` und
+  geht dann auf `Full`; die Route zum Dienst folgt einige Sekunden später.
+- Die Route von `near_r2` ist erst vollständig, wenn **beide** Instanzen konfiguriert sind.
+""",
+    """
+**Indice 3.** Sur `near_dns1` **et** sur `near_dns2`, dans le shell :
+
+```
+ip addr add {s}/32 dev lo
+```
+
+Puis dans `vtysh`, après `configure terminal`, sur `near_dns1` :
+
+```
+{dns1}
+```
+
+et sur `near_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** Auf `near_dns1` **und** auf `near_dns2`, in der Shell:
+
+```
+ip addr add {s}/32 dev lo
+```
+
+Dann in `vtysh`, nach `configure terminal`, auf `near_dns1`:
+
+```
+{dns1}
+```
+
+und auf `near_dns2`:
+
+```
+{dns2}
+```
+
+Schließen Sie mit `end` und `write` ab.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -5301,6 +6983,67 @@ benachbarten Instanz und Antwort dieser Instanz), `near_ecmp` (4: zwei Next Hops
   @@{nearest:>die im Sinne von OSPF günstigste>>>cost|die geografisch nächstgelegene>>>geo|die zuerst konfigurierte>>>first|die für jedes Paket zufällig gewählte>>>random}@@
 - man setzt die Router-ID der Instanzen fest, weil:
   @@{rid:>FRR sonst die Dienstadresse nehmen kann, die auf allen Instanzen dieselbe ist>>>duplicate|die Router-ID die angekündigte Adresse sein muss>>>announced|OSPF ohne Router-ID nicht startet>>>required|das die Konvergenz beschleunigt>>>faster}@@
+""",
+    """
+**Indice 1.** Le coût et les prochains sauts se lisent sur `near_r2`, dans `show ip ospf route`, à la
+ligne de l'adresse du service. Les deux choix sont expliqués dans les sections @@ref:ospf@@ et
+@@ref:router-id@@.
+""": """
+**Hinweis 1.** Die Kosten und die Next Hops lesen Sie auf `near_r2` in `show ip ospf route` ab, in der
+Zeile der Dienstadresse. Die beiden Auswahlfelder sind in den Abschnitten @@ref:ospf@@ und
+@@ref:router-id@@ erklärt.
+""",
+    """
+**Indice 2.**
+
+- Lisez la route quand les deux instances du site sont `Full` : avant, elle n'a pas sa forme définitive.
+- Le coût est entre crochets dans `show ip ospf route`. Le `metric` de `ip route show` n'est pas ce
+  coût : FRR y met la même valeur pour toutes les routes d'OSPF.
+- Un coût OSPF est une somme : celui de chaque interface de **sortie** sur le chemin, plus celui du lien
+  *stub* qui porte l'adresse (section @@ref:ospf@@). Refaites-la pour vérifier votre lecture.
+""": """
+**Hinweis 2.**
+
+- Lesen Sie die Route ab, wenn beide Instanzen des Standorts `Full` sind: Vorher hat sie noch nicht ihre
+  endgültige Form.
+- Die Kosten stehen in `show ip ospf route` in eckigen Klammern. Die `metric` von `ip route show` sind
+  nicht diese Kosten: FRR trägt dort für alle OSPF-Routen denselben Wert ein.
+- OSPF-Kosten sind eine Summe: die Kosten jedes **ausgehenden** Interface auf dem Weg plus die des
+  *Stub*-Links, der die Adresse trägt (Abschnitt @@ref:ospf@@). Rechnen Sie nach, um Ihre Ablesung zu
+  prüfen.
+""",
+    """
+**Indice 3.** Sur `near_r2` :
+
+```
+vtysh -c "show ip ospf route"
+vtysh -c "show ip ospf interface"
+```
+
+Dans le premier affichage, prenez la ligne `N    {s}/32` : le nombre entre crochets est le coût, et
+chaque ligne `via` qui la suit est un prochain saut. Le second donne le coût (`Cost`) de chaque
+interface, pour refaire la somme.
+
+Pour les choix, regardez vers quelle instance `near_r1` et `near_r3` envoient leurs paquets
+(`ip route get {s}`). Pour le router-id, retirez-le un instant sur `near_dns1` (`no ospf router-id` sous
+`router ospf`, `end`, `clear ip ospf process`), lisez la première ligne de `show ip ospf`, puis
+remettez-le, avec un nouveau `clear ip ospf process`.
+""": """
+**Hinweis 3.** Auf `near_r2`:
+
+```
+vtysh -c "show ip ospf route"
+vtysh -c "show ip ospf interface"
+```
+
+Nehmen Sie in der ersten Ausgabe die Zeile `N    {s}/32`: Die Zahl in eckigen Klammern sind die Kosten,
+und jede folgende `via`-Zeile ist ein Next Hop. Die zweite gibt die Kosten (`Cost`) jedes Interface an,
+damit Sie die Summe nachrechnen können.
+
+Für die Auswahlfelder sehen Sie nach, zu welcher Instanz `near_r1` und `near_r3` ihre Pakete schicken
+(`ip route get {s}`). Für die Router-ID entfernen Sie sie kurz auf `near_dns1` (`no ospf router-id`
+unter `router ospf`, `end`, `clear ip ospf process`), lesen die erste Zeile von `show ip ospf` und
+setzen sie dann wieder, mit einem weiteren `clear ip ospf process`.
 """,
     """
 **Solution.** Coût **{cost}** ; **2** prochains sauts ; **la moins coûteuse au sens d'OSPF** ;
@@ -5357,6 +7100,65 @@ Prüfen Sie die Typ-5-LSAs (`show ip ospf database external`), die Route von `pr
 (`show ip ospf route`) und welche Instanz `prim_r2` antwortet.
 """,
     """
+**Indice 1.** La prefix-list, la route-map et la ligne `redistribute` sont dans la section
+@@ref:external@@, avec un exemple pour une instance, et la façon de lire les LSA de type 5 et les routes
+`N E2`.
+""": """
+**Hinweis 1.** Die Prefix-List, die Route-Map und die Zeile `redistribute` stehen in Abschnitt
+@@ref:external@@, mit einem Beispiel für eine Instanz und der Erklärung, wie man die Typ-5-LSAs und die
+`N E2`-Routen liest.
+""",
+    """
+**Indice 2.**
+
+- N'ajoutez pas `{s}/32` par une ligne `network`, comme dans la partie 1 : l'adresse deviendrait une
+  route interne, préférée à toute route externe, et `prim_r2` irait à l'instance la plus proche.
+- Le nom de la route-map doit être le même dans `redistribute connected route-map …` : si elle n'existe
+  pas, l'instance n'annonce rien.
+- `show ip ospf database external` sur `prim_r2` doit montrer deux LSA, une par instance. Une métrique
+  20 que vous n'avez pas demandée est la valeur par défaut : la route-map n'est pas appliquée, ou n'a
+  pas de `set metric`.
+""": """
+**Hinweis 2.**
+
+- Fügen Sie `{s}/32` nicht mit einer `network`-Zeile hinzu wie in Teil 1: Die Adresse würde zu einer
+  internen Route, die jeder externen vorgezogen wird, und `prim_r2` ginge zur nächstgelegenen Instanz.
+- Der Name der Route-Map muss in `redistribute connected route-map …` derselbe sein: Gibt es sie nicht,
+  kündigt die Instanz nichts an.
+- `show ip ospf database external` auf `prim_r2` muss zwei LSAs zeigen, eines pro Instanz. Eine Metrik
+  20, die Sie nicht verlangt haben, ist der Standardwert: Die Route-Map wird nicht angewendet oder hat
+  kein `set metric`.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `prim_dns1` :
+
+```
+{dns1}
+```
+
+et sur `prim_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** In `vtysh`, nach `configure terminal`, auf `prim_dns1`:
+
+```
+{dns1}
+```
+
+und auf `prim_dns2`:
+
+```
+{dns2}
+```
+
+Schließen Sie mit `end` und `write` ab.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -5394,6 +7196,60 @@ Bewertung: `prim_ext1`, `prim_ext2` (je 3: Typ-5-LSA der Instanz, E2, richtige M
   @@{e1:>prim_dns2>>>dns2|prim_dns1>>>dns1|beiden (ECMP)>>>both|keiner>>>none}@@
 - zwischen zwei E2-Routen vergleicht OSPF:
   @@{e2:>nur die externe Metrik (die Kosten bis zum ASBR entscheiden bei Gleichstand)>>>external|die externe Metrik plus die Kosten bis zum ASBR>>>sum|nur die Kosten bis zum ASBR>>>internal|die Anzahl der durchlaufenen Router>>>hops}@@
+""",
+    """
+**Indice 1.** Le coût jusqu'à l'ASBR se lit sur `prim_r2`, dans le deuxième tableau de
+`show ip ospf route` (*OSPF router routing table*), à la ligne `R` de `prim_dns1`. Les deux choix se
+déduisent du tableau des types E1 et E2 de la section @@ref:external@@.
+""": """
+**Hinweis 1.** Die Kosten bis zum ASBR lesen Sie auf `prim_r2` in der zweiten Tabelle von
+`show ip ospf route` ab (*OSPF router routing table*), in der `R`-Zeile von `prim_dns1`. Die beiden
+Auswahlfelder ergeben sich aus der Tabelle der Typen E1 und E2 in Abschnitt @@ref:external@@.
+""",
+    """
+**Indice 2.**
+
+- Il y a une ligne `R` par ASBR, désigné par son router-id : l'adresse unicast de l'instance. Ne prenez
+  pas la ligne de l'autre instance.
+- Pour le premier choix, calculez le coût que `prim_r2` donnerait à chaque instance avec une même
+  métrique : le tableau de la section @@ref:external@@ dit ce qu'une route E1 additionne.
+- Pour le second, comparez les deux nombres entre crochets de la route `N E2` choisie avec ceux
+  qu'aurait la route de l'autre instance.
+""": """
+**Hinweis 2.**
+
+- Es gibt eine `R`-Zeile pro ASBR, bezeichnet durch seine Router-ID: die Unicast-Adresse der Instanz.
+  Nehmen Sie nicht die Zeile der anderen Instanz.
+- Berechnen Sie für das erste Auswahlfeld die Kosten, die `prim_r2` jeder Instanz bei derselben Metrik
+  geben würde: Die Tabelle in Abschnitt @@ref:external@@ sagt, was eine E1-Route addiert.
+- Vergleichen Sie für das zweite die beiden Zahlen in eckigen Klammern der gewählten `N E2`-Route mit
+  denen, die die Route der anderen Instanz hätte.
+""",
+    """
+**Indice 3.** Sur `prim_r2`, une fois la partie 2 configurée :
+
+```
+vtysh -c "show ip ospf route"
+```
+
+- Les lignes `R    {id1}` (`prim_dns1`) et `R    {id2}` (`prim_dns2`) donnent, entre crochets, le coût
+  jusqu'à chaque ASBR.
+- En E1, ajoutez la même métrique à ces deux coûts : la plus petite somme gagne.
+- En E2, la ligne `N E2 {s}/32` se lit « coût jusqu'à l'ASBR / métrique ». L'autre instance aurait le
+  coût de sa ligne `R` et la métrique {m2}, au lieu de {m1} : voyez lequel des deux nombres a décidé.
+""": """
+**Hinweis 3.** Auf `prim_r2`, sobald Teil 2 konfiguriert ist:
+
+```
+vtysh -c "show ip ospf route"
+```
+
+- Die Zeilen `R    {id1}` (`prim_dns1`) und `R    {id2}` (`prim_dns2`) geben in eckigen Klammern die
+  Kosten bis zu jedem ASBR an.
+- Addieren Sie bei E1 dieselbe Metrik zu diesen beiden Kosten: Die kleinere Summe gewinnt.
+- Bei E2 liest sich die Zeile `N E2 {s}/32` als „Kosten bis zum ASBR / Metrik“. Die andere Instanz hätte
+  die Kosten ihrer `R`-Zeile und die Metrik {m2} statt {m1}: Sehen Sie nach, welche der beiden Zahlen
+  entschieden hat.
 """,
     """
 **Solution.** **{fwd}** ; **`prim_dns2`** (E1 : {dc} + métrique contre {fwd} + métrique) ; **la métrique
@@ -5456,6 +7312,77 @@ prüft, dass `hc_r1` wieder von `hc_dns1` bedient wird und `hc_r2` ebenfalls, st
 `hc_dns2` neu, wartet {up} s und prüft, dass `hc_r2` wieder von `hc_dns2` bedient wird.
 """,
     """
+**Indice 1.** Le squelette du script, l'unité systemd et la liste des précautions sont dans la section
+@@ref:health@@ ; il reste à écrire les deux branches du `if`.
+""": """
+**Hinweis 1.** Das Gerüst des Skripts, die systemd-Unit und die Liste der Vorsichtsmaßnahmen stehen in
+Abschnitt @@ref:health@@; zu schreiben bleiben die beiden Zweige des `if`.
+""",
+    """
+**Indice 2.**
+
+- Essayez les deux branches à la main avant d'écrire le script. Ajouter une adresse déjà présente échoue
+  (`Error: ipv4: Address already assigned.`) : cherchez-la d'abord dans `ip -o addr show dev lo`.
+- L'oubli courant est `chmod 755` : `systemctl enable --now anycast-health` affiche alors
+  `WARNING:systemctl:simple start not active`, et `systemctl status anycast-health` montre `failed`.
+- Pour tester, sur `hc_dns1` : `systemctl stop unbound`, et une ou deux secondes après
+  `ip -br addr show dev lo` ne montre plus l'adresse du service ; elle revient après
+  `systemctl start unbound`. Refaites l'essai avec `pkill -STOP -x unbound`, puis
+  `pkill -CONT -x unbound`.
+- Le script va sur les **deux** instances : l'évaluation les met en panne l'une après l'autre.
+""": """
+**Hinweis 2.**
+
+- Probieren Sie beide Zweige von Hand aus, bevor Sie das Skript schreiben. Eine bereits vorhandene
+  Adresse hinzuzufügen scheitert (`Error: ipv4: Address already assigned.`): Suchen Sie sie zuerst in
+  `ip -o addr show dev lo`.
+- Oft vergessen wird `chmod 755`: `systemctl enable --now anycast-health` gibt dann
+  `WARNING:systemctl:simple start not active` aus, und `systemctl status anycast-health` zeigt `failed`.
+- Zum Testen auf `hc_dns1`: `systemctl stop unbound`, und ein oder zwei Sekunden später zeigt
+  `ip -br addr show dev lo` die Dienstadresse nicht mehr; nach `systemctl start unbound` kommt sie
+  zurück. Wiederholen Sie den Versuch mit `pkill -STOP -x unbound`, dann `pkill -CONT -x unbound`.
+- Das Skript gehört auf **beide** Instanzen: Die Bewertung lässt sie nacheinander ausfallen.
+""",
+    """
+**Indice 3.** Sur `hc_dns1` **et** sur `hc_dns2`, dans `{script}` :
+
+```
+#!/bin/sh
+{body}
+```
+
+dans `{unit}` :
+
+```
+{service}
+```
+
+puis dans le shell :
+
+```
+{start}
+```
+""": """
+**Hinweis 3.** Auf `hc_dns1` **und** auf `hc_dns2`, in `{script}`:
+
+```
+#!/bin/sh
+{body}
+```
+
+in `{unit}`:
+
+```
+{service}
+```
+
+dann in der Shell:
+
+```
+{start}
+```
+""",
+    """
 **Solution.** Sur les deux instances :
 
 {solution}
@@ -5509,6 +7436,85 @@ nach der entsprechenden Umschaltung.
 - minimaler Abstand (in Sekunden) zwischen zwei Aussendungen desselben LSA durch OSPF: @@{lsa:[0-9]+}@@
 """,
     """
+**Indice 1.** Les trois réponses sont dans la section @@ref:health@@ : les deux premières dans la liste
+qui suit le script, la dernière dans le paragraphe sur le délai de bascule. `show ip ospf` sur un
+routeur donne aussi ce délai.
+""": """
+**Hinweis 1.** Die drei Antworten stehen in Abschnitt @@ref:health@@: die beiden ersten in der Liste
+nach dem Skript, die letzte im Absatz über die Umschaltzeit. `show ip ospf` auf einem Router gibt diesen
+Abstand ebenfalls an.
+""",
+    """
+**Indice 2.**
+
+- Pour la première question, jouez le script à la main sur `hc_dns1`, avec l'adresse du service à la
+  place de `127.0.0.1` : adresse retirée de `lo`, qui reçoit la requête, et que fait le script au tour
+  suivant ?
+- Pour la deuxième, figez unbound et essayez les quatre moyens proposés : un moyen dont le résultat ne
+  change pas ne détecte rien.
+- Pour la dernière, `show ip ospf` compte en millisecondes (`msecs`) : convertissez.
+""": """
+**Hinweis 2.**
+
+- Spielen Sie für die erste Frage das Skript auf `hc_dns1` von Hand durch, mit der Dienstadresse statt
+  `127.0.0.1`: Wer erhält die Anfrage, wenn die Adresse von `lo` entfernt ist, und was tut das Skript in
+  der nächsten Runde?
+- Frieren Sie für die zweite unbound ein und probieren Sie die vier vorgeschlagenen Mittel aus: Ein
+  Mittel, dessen Ergebnis sich nicht ändert, erkennt nichts.
+- Bei der letzten zählt `show ip ospf` in Millisekunden (`msecs`): Rechnen Sie um.
+""",
+    """
+**Indice 3.** Sur `hc_dns1`, arrêtez d'abord votre script s'il tourne
+(`systemctl stop anycast-health`). L'adresse du service retirée, quelques secondes après, qui répond ?
+La dernière ligne remet l'adresse :
+
+```
+ip addr del {s}/32 dev lo
+sleep 8
+dig +time=1 +tries=1 @{s} id.server CH TXT +short
+ip addr add {s}/32 dev lo
+```
+
+Unbound figé, puis débloqué par la dernière ligne :
+
+```
+pkill -STOP -x unbound
+systemctl is-active unbound
+pidof unbound
+ss -lun
+dig +time=1 +tries=1 @127.0.0.1 id.server CH TXT
+pkill -CONT -x unbound
+```
+
+Le délai d'OSPF est à la ligne `LSA minimum interval` de `vtysh -c "show ip ospf"`. Relancez ensuite le
+script (`systemctl start anycast-health`).
+""": """
+**Hinweis 3.** Halten Sie auf `hc_dns1` zuerst Ihr Skript an, falls es läuft
+(`systemctl stop anycast-health`). Wer antwortet einige Sekunden nach dem Entfernen der Dienstadresse?
+Die letzte Zeile setzt die Adresse wieder:
+
+```
+ip addr del {s}/32 dev lo
+sleep 8
+dig +time=1 +tries=1 @{s} id.server CH TXT +short
+ip addr add {s}/32 dev lo
+```
+
+Unbound eingefroren, dann von der letzten Zeile wieder aufgetaut:
+
+```
+pkill -STOP -x unbound
+systemctl is-active unbound
+pidof unbound
+ss -lun
+dig +time=1 +tries=1 @127.0.0.1 id.server CH TXT
+pkill -CONT -x unbound
+```
+
+Der Abstand von OSPF steht in der Zeile `LSA minimum interval` von `vtysh -c "show ip ospf"`. Starten
+Sie danach das Skript wieder (`systemctl start anycast-health`).
+""",
+    """
 **Solution.** L'annonce oscillerait ; **une vraie requête DNS** ; **5** s (*MinLSInterval*).
 
 Évaluation : `hc_q_lsa` (1) et, pour l'enseignant seulement, `hc_q_anycast`, `hc_q_frozen` (1 chacun).
@@ -5551,6 +7557,112 @@ Aufbau zu ändern (Abschnitt @@ref:diagnostic@@): Fragen Sie den Dienst von jede
 lesen Sie die Routen (`show ip ospf route`, `show ip ospf database router`), die Adressen von `lo`,
 die Router-IDs, die Konfiguration von unbound, die Pakete (`tcpdump`) und das Log
 `/var/log/frr/frr.log`.
+""",
+    """
+**Indice 1.** Partez du tableau des symptômes à la fin de la section @@ref:diagnostic@@ : une ligne par
+symptôme, avec ses causes possibles. Les sections @@ref:service@@ et @@ref:router-id@@ décrivent deux
+des pièges d'une instance.
+""": """
+**Hinweis 1.** Gehen Sie von der Symptomtabelle am Ende von Abschnitt @@ref:diagnostic@@ aus: eine Zeile
+pro Symptom, mit den möglichen Ursachen. Die Abschnitte @@ref:service@@ und @@ref:router-id@@
+beschreiben zwei der Fallen einer Instanz.
+""",
+    """
+**Indice 2.**
+
+- Commencez par les deux commandes qui décrivent une machine, sur les cinq machines du site :
+  `ip -br addr show dev lo` et la première ligne de `show ip ospf`. Comparez avec le plan d'adressage :
+  ce qu'un routeur ne doit pas avoir, ce que chaque instance doit avoir en propre, ce qu'elles ont en
+  commun.
+- `dig` distingue deux échecs : `connection refused`, le paquet est arrivé sur une machine où rien
+  n'écoute (suivez-le avec `ip route get {s}` de routeur en routeur) ; `timed out`, aucune réponse
+  acceptable : lancez `tcpdump -ni eth0 port 53` sur l'instance et lisez les **deux** adresses de chaque
+  ligne.
+- Une panne en cache une autre : après chaque correction, attendez une dizaine de secondes et refaites
+  `dig` depuis les trois routeurs.
+- Un router-id corrigé ne sert qu'après `clear ip ospf process` sur l'instance.
+""": """
+**Hinweis 2.**
+
+- Beginnen Sie mit den beiden Befehlen, die eine Maschine beschreiben, auf den fünf Maschinen des
+  Standorts: `ip -br addr show dev lo` und die erste Zeile von `show ip ospf`. Vergleichen Sie mit dem
+  Adressplan: was ein Router nicht haben darf, was jede Instanz für sich haben muss, was sie gemeinsam
+  haben.
+- `dig` unterscheidet zwei Fehlschläge: `connection refused`, das Paket kam auf einer Maschine an, auf
+  der nichts lauscht (verfolgen Sie es mit `ip route get {s}` von Router zu Router); `timed out`, keine
+  annehmbare Antwort: Starten Sie `tcpdump -ni eth0 port 53` auf der Instanz und lesen Sie **beide**
+  Adressen jeder Zeile.
+- Ein Fehler verdeckt einen anderen: Warten Sie nach jeder Korrektur etwa zehn Sekunden und führen Sie
+  `dig` von den drei Routern aus erneut aus.
+- Eine korrigierte Router-ID wird erst nach `clear ip ospf process` auf der Instanz benutzt.
+""",
+    """
+**Indice 3.** Mettez chaque machine dans l'état attendu, qu'elle soit en panne ou non.
+
+Sur un **routeur**, `lo` ne porte que `127.0.0.1` et son adresse de bouclage. S'il porte aussi celle du
+service, dans `vtysh` : `no network {s}/32 area 0` sous `router ospf` ; puis dans le shell :
+`ip addr del {s}/32 dev lo`.
+
+Sur une **instance**, `lo` porte `{s}/32` et aucune autre adresse que `127.0.0.1` : `ip addr del` pour
+l'intruse, `ip addr add {s}/32 dev lo` pour celle qui manque.
+
+Dans `/etc/unbound/unbound.conf` de chaque instance, le début de la section `server:` ; puis
+`systemctl restart unbound` :
+
+```
+server:
+    interface: 0.0.0.0
+    interface-automatic: yes
+```
+
+OSPF de `ofix_dns1`, dans `vtysh`, après `configure terminal` :
+
+```
+{dns1}
+```
+
+et de `ofix_dns2` :
+
+```
+{dns2}
+```
+
+Toute autre ligne `network` se retire avec `no`. Terminez sur chaque instance par `end`, `write` et
+`clear ip ospf process`.
+""": """
+**Hinweis 3.** Bringen Sie jede Maschine in den erwarteten Zustand, ob sie nun fehlerhaft ist oder
+nicht.
+
+Auf einem **Router** trägt `lo` nur `127.0.0.1` und seine Loopback-Adresse. Trägt es auch die des
+Dienstes, in `vtysh`: `no network {s}/32 area 0` unter `router ospf`; dann in der Shell:
+`ip addr del {s}/32 dev lo`.
+
+Auf einer **Instanz** trägt `lo` `{s}/32` und keine andere Adresse als `127.0.0.1`: `ip addr del` für
+die überzählige, `ip addr add {s}/32 dev lo` für die fehlende.
+
+In `/etc/unbound/unbound.conf` jeder Instanz der Anfang des Abschnitts `server:`; danach
+`systemctl restart unbound`:
+
+```
+server:
+    interface: 0.0.0.0
+    interface-automatic: yes
+```
+
+OSPF von `ofix_dns1`, in `vtysh`, nach `configure terminal`:
+
+```
+{dns1}
+```
+
+und von `ofix_dns2`:
+
+```
+{dns2}
+```
+
+Jede andere `network`-Zeile entfernen Sie mit `no`. Schließen Sie auf jeder Instanz mit `end`, `write`
+und `clear ip ospf process` ab.
 """,
     """
 **Solution.**
@@ -5648,6 +7760,68 @@ braucht, einer ausgehenden Route-Map und einer eingehenden Route-Map, die alles 
 anschließend, welche Instanz `bgp_ca` und `bgp_cb` antwortet (`dig @{s} id.server CH TXT +short`).
 """,
     """
+**Indice 1.** Ce qu'il faut à une annonce (une route, une politique, un préfixe assez court) est dans
+la liste de la section @@ref:bgp@@ ; la configuration complète d'une instance est l'exemple BGP de la
+section @@ref:frr@@.
+""": """
+**Hinweis 1.** Was eine Ankündigung braucht (eine Route, eine Policy, ein ausreichend kurzes Präfix),
+steht in der Liste von Abschnitt @@ref:bgp@@; die vollständige Konfiguration einer Instanz ist das
+BGP-Beispiel in Abschnitt @@ref:frr@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp summary` : `(Policy)` dans une des deux dernières colonnes de nombres (`State/PfxRcd`,
+  `PfxSnt`) veut dire qu'aucune route-map n'est attachée dans ce sens. Attachez-les sous
+  `address-family ipv4 unicast`.
+- `show bgp ipv4 unicast` : la ligne de `{prefix}` doit commencer par `*>`. Sans ces signes, la route
+  `blackhole` manque ou n'est pas exactement ce préfixe.
+- Les deux instances n'ont ni le même voisin ni le même AS voisin : `bgp_dns2` parle à B, AS {b}.
+- `show bgp ipv4 unicast neighbors X advertised-routes` doit montrer un seul préfixe. Une route-map
+  modifiée n'agit qu'au bout de quelques secondes.
+""": """
+**Hinweis 2.**
+
+- `show bgp summary`: `(Policy)` in einer der beiden letzten Zahlenspalten (`State/PfxRcd`, `PfxSnt`)
+  bedeutet, dass in dieser Richtung keine Route-Map angebunden ist. Binden Sie sie unter
+  `address-family ipv4 unicast` an.
+- `show bgp ipv4 unicast`: Die Zeile von `{prefix}` muss mit `*>` beginnen. Ohne diese Zeichen fehlt die
+  `blackhole`-Route, oder sie ist nicht genau dieses Präfix.
+- Die beiden Instanzen haben weder denselben Nachbarn noch dasselbe Nachbar-AS: `bgp_dns2` spricht mit
+  B, AS {b}.
+- `show bgp ipv4 unicast neighbors X advertised-routes` darf nur ein einziges Präfix zeigen. Eine
+  geänderte Route-Map wirkt erst nach einigen Sekunden.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bgp_dns1` :
+
+```
+{dns1}
+```
+
+et sur `bgp_dns2` :
+
+```
+{dns2}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** In `vtysh`, nach `configure terminal`, auf `bgp_dns1`:
+
+```
+{dns1}
+```
+
+und auf `bgp_dns2`:
+
+```
+{dns2}
+```
+
+Schließen Sie mit `end` und `write` ab.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -5690,6 +7864,61 @@ den anderen), `bgp_only` (2: die Instanzen kündigen nur `{prefix}` an), `bgp_ca
 - selbst ohne eingehenden Filter würde `bgp_dns1` die von `bgp_dns2` angekündigte Route nie lernen,
   weil:
   @@{loop:>sein eigenes AS im AS-Pfad steht: Schleifenerkennung>>>loop|Provider A sie filtert>>>isp|ebgp-requires-policy es verhindert>>>policy|beide Instanzen dieselbe Router-ID haben>>>rid}@@
+""",
+    """
+**Indice 1.** Le chemin d'AS se déduit : la fin de la section @@ref:te@@ dit ce qu'un routeur ajoute au
+chemin quand il annonce une route à un voisin eBGP. Les deux choix sont expliqués dans la liste de la
+section @@ref:bgp@@.
+""": """
+**Hinweis 1.** Der AS-Pfad ist abzuleiten: Das Ende von Abschnitt @@ref:te@@ sagt, was ein Router dem
+Pfad hinzufügt, wenn er eine Route einem eBGP-Nachbarn ankündigt. Die beiden Auswahlfelder sind in der
+Liste von Abschnitt @@ref:bgp@@ erklärt.
+""",
+    """
+**Indice 2.**
+
+- `bgp_ispa` n'a pas de terminal : suivez l'annonce de `bgp_dns2` sur le schéma, d'un AS à l'autre
+  jusqu'à A, et écrivez le chemin au fur et à mesure.
+- Un chemin d'AS se lit de gauche à droite, du voisin qui a donné la route jusqu'à l'AS d'origine.
+- Pour la dernière question, faites le même exercice jusqu'à `bgp_dns1` et regardez ce que la route
+  porte à son arrivée ; la section @@ref:bgp@@ dit ce qu'un routeur en fait.
+""": """
+**Hinweis 2.**
+
+- `bgp_ispa` hat kein Terminal: Verfolgen Sie die Ankündigung von `bgp_dns2` im Schema von einem AS zum
+  nächsten bis zu A, und schreiben Sie den Pfad dabei mit.
+- Ein AS-Pfad wird von links nach rechts gelesen, vom Nachbarn, der die Route geliefert hat, bis zum
+  Ursprungs-AS.
+- Machen Sie für die letzte Frage dieselbe Übung bis `bgp_dns1` und sehen Sie nach, was die Route bei
+  ihrer Ankunft trägt; Abschnitt @@ref:bgp@@ sagt, was ein Router damit macht.
+""",
+    """
+**Indice 3.** Sur `bgp_dns2`, le point de départ :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+`Local`, à la place du chemin, veut dire que la route n'a encore traversé aucun AS. Appliquez ensuite la
+règle à chaque passage : `bgp_dns2` (AS {asn}) annonce à B, puis B (son numéro est dans l'énoncé de la
+partie) annonce à A ; chacun écrit son AS **devant** ce qu'il a reçu. A garde le chemin tel qu'il l'a
+reçu.
+
+Pour le /24, relisez ce que l'énoncé de la partie 5 dit de ce que les opérateurs acceptent.
+""": """
+**Hinweis 3.** Auf `bgp_dns2`, der Ausgangspunkt:
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+`Local` anstelle des Pfads bedeutet, dass die Route noch kein AS durchquert hat. Wenden Sie dann bei
+jedem Schritt die Regel an: `bgp_dns2` (AS {asn}) kündigt B an, dann kündigt B (seine Nummer steht in
+der Aufgabe des Teils) A an; jeder schreibt sein AS **vor** das, was er erhalten hat. A behält den Pfad
+so, wie er ihn erhalten hat.
+
+Lesen Sie für das /24 noch einmal, was die Aufgabe von Teil 5 darüber sagt, was die Provider
+akzeptieren.
 """,
     """
 **Solution.** **`65020 {asn}`** ; les opérateurs filtrent les préfixes plus longs qu'un /24 ;
@@ -5751,6 +7980,65 @@ Die Router der Provider haben kein Terminal: Beobachten Sie von den Clients aus 
 `traceroute -n {s}`) und auf den Instanzen (`show bgp ipv4 unicast neighbors X advertised-routes`).
 """,
     """
+**Indice 1.** Les deux lignes à ajouter (`set as-path prepend`, `set community`) sont dans la section
+@@ref:te@@, avec la commande qui montre ce qu'une instance annonce vraiment.
+""": """
+**Hinweis 1.** Die beiden hinzuzufügenden Zeilen (`set as-path prepend`, `set community`) stehen in
+Abschnitt @@ref:te@@, zusammen mit dem Befehl, der zeigt, was eine Instanz wirklich ankündigt.
+""",
+    """
+**Indice 2.**
+
+- Rouvrez l'entrée existante, `route-map TO-ISP permit 10`, et ajoutez-y une ligne `set` : son `match`
+  reste. Rien d'autre ne change, ni la session ni `network`.
+- Le changement met environ 5 s à partir (section @@ref:te@@) : répétez `dig` depuis `te_cb` avant de
+  conclure.
+- `advertised-routes` seul ne montre pas la différence. Avec `detail`, la ligne des AS apparaît sur
+  `te_dns2`, et la ligne `Community:` sur `te_dns3`.
+- `traceroute -n` depuis `te_cb` doit compter un routeur de plus qu'avant : le trafic passe maintenant
+  par A.
+""": """
+**Hinweis 2.**
+
+- Öffnen Sie den vorhandenen Eintrag `route-map TO-ISP permit 10` erneut und fügen Sie ihm eine
+  `set`-Zeile hinzu: Sein `match` bleibt. Sonst ändert sich nichts, weder die Sitzung noch `network`.
+- Die Änderung geht erst nach etwa 5 s hinaus (Abschnitt @@ref:te@@): Wiederholen Sie `dig` von `te_cb`
+  aus, bevor Sie daraus etwas ableiten.
+- `advertised-routes` allein zeigt den Unterschied nicht. Mit `detail` erscheint die Zeile der AS auf
+  `te_dns2` und die Zeile `Community:` auf `te_dns3`.
+- `traceroute -n` von `te_cb` aus muss einen Router mehr zählen als vorher: Der Verkehr geht jetzt über
+  A.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `te_dns2` :
+
+```
+{dns2}
+```
+
+et sur `te_dns3` :
+
+```
+{dns3}
+```
+
+Terminez par `end` et `write`, puis attendez quelques secondes.
+""": """
+**Hinweis 3.** In `vtysh`, nach `configure terminal`, auf `te_dns2`:
+
+```
+{dns2}
+```
+
+und auf `te_dns3`:
+
+```
+{dns3}
+```
+
+Schließen Sie mit `end` und `write` ab und warten Sie dann einige Sekunden.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -5804,6 +8092,61 @@ Pfad über C), `te_cc` (3: `te_cc` von `te_dns3` bedient, mit `no-export`).
   @@{tie:>bei gleicher Pfadlänge andere Kriterien entscheiden und te_dns2 behalten können>>>tie|ein einzelnes Prepend ignoriert wird>>>ignored|ein anderes AS als das eigene wiederholt werden muss>>>other|ein Prepend pro Provider nötig ist>>>each}@@
 """,
     """
+**Indice 1.** Le chemin d'AS se lit sur `te_dns2`, dans `advertised-routes detail`, puis se complète
+avec la règle donnée à la fin de la section @@ref:te@@. Les deux choix sont dans la même section : les
+communautés bien connues, et l'allongement du chemin.
+""": """
+**Hinweis 1.** Den AS-Pfad lesen Sie auf `te_dns2` in `advertised-routes detail` ab und vervollständigen
+ihn dann mit der Regel am Ende von Abschnitt @@ref:te@@. Die beiden Auswahlfelder stehen im selben
+Abschnitt: die Well-known Communities und die Verlängerung des Pfads.
+""",
+    """
+**Indice 2.**
+
+- Sans `detail`, la colonne `Path` de `te_dns2` est vide : ce n'est pas une erreur de votre route-map.
+- `te_dns2` affiche ce que sa route-map a produit, pas ce que `te_ispb` reçoit : il reste une étape, à
+  l'envoi.
+- Pour la dernière question, écrivez les deux chemins que B aurait avec **un seul** ajout, celui de
+  `te_dns2` et celui qui passe par A, et comptez leurs AS.
+""": """
+**Hinweis 2.**
+
+- Ohne `detail` ist die Spalte `Path` auf `te_dns2` leer: Das ist kein Fehler Ihrer Route-Map.
+- `te_dns2` zeigt, was seine Route-Map erzeugt hat, nicht was `te_ispb` erhält: Es fehlt noch ein
+  Schritt, beim Senden.
+- Schreiben Sie für die letzte Frage die beiden Pfade auf, die B mit **einem einzigen** Voranstellen
+  hätte, den von `te_dns2` und den über A, und zählen Sie ihre AS.
+""",
+    """
+**Indice 3.** Sur `te_dns2`, une fois la partie 6 configurée :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+La ligne d'AS est sous `Advertised to non peer-group peers:` et l'adresse du voisin. Recopiez-la, puis
+ajoutez **devant** l'AS que `te_dns2` met lui-même en annonçant la route à un voisin eBGP ; séparez les
+AS par des espaces.
+
+Pour la dernière question, refaites ce compte avec un seul ajout dans la route-map, comparez avec le
+nombre d'AS du chemin par A, et cherchez dans la section @@ref:bgp@@ ce que BGP compare, et dans quel
+ordre.
+""": """
+**Hinweis 3.** Auf `te_dns2`, sobald Teil 6 konfiguriert ist:
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {peer} advertised-routes detail"
+```
+
+Die Zeile der AS steht unter `Advertised to non peer-group peers:` und der Adresse des Nachbarn.
+Übernehmen Sie sie und setzen Sie das AS **davor**, das `te_dns2` selbst hinzufügt, wenn es die Route
+einem eBGP-Nachbarn ankündigt; trennen Sie die AS durch Leerzeichen.
+
+Wiederholen Sie für die letzte Frage diese Zählung mit einem einzigen Voranstellen in der Route-Map,
+vergleichen Sie mit der Zahl der AS des Pfads über A, und suchen Sie in Abschnitt @@ref:bgp@@, was BGP
+vergleicht und in welcher Reihenfolge.
+""",
+    """
 **Solution.** **`{aspath}`** (les trois ajouts et l'AS que `te_dns2` ajoute à l'envoi) ; elle est utilisée et diffusée dans l'AS mais annoncée à aucun pair
 eBGP ; à longueur égale, d'autres critères départagent.
 
@@ -5848,6 +8191,77 @@ Dieser Standort wurde mit **vier Fehlern** ausgeliefert, zwei auf jeder Instanz.
 Sie sie (Abschnitt @@ref:diagnostic@@): `show bgp summary`, `show bgp ipv4 unicast`, `show bgp ipv4 unicast
 neighbors X advertised-routes`, `show running-config`, die Adressen von `lo` und `dig` von den
 Clients aus.
+""",
+    """
+**Indice 1.** La liste de la section @@ref:bgp@@ donne tout ce qu'il faut pour qu'un préfixe parte et
+soit accepté : vérifiez-la point par point sur chaque instance. La dernière ligne du tableau de la
+section @@ref:diagnostic@@ en est le résumé.
+""": """
+**Hinweis 1.** Die Liste in Abschnitt @@ref:bgp@@ nennt alles, was nötig ist, damit ein Präfix
+hinausgeht und akzeptiert wird: Prüfen Sie sie Punkt für Punkt auf jeder Instanz. Die letzte Zeile der
+Tabelle in Abschnitt @@ref:diagnostic@@ fasst sie zusammen.
+""",
+    """
+**Indice 2.**
+
+- Travaillez dans l'ordre du trajet : la route est-elle valide (`*>` dans `show bgp ipv4 unicast`) ?
+  part-elle (colonne `PfxSnt` de `show bgp summary`) ? est-ce bien `{prefix}` (`advertised-routes`) ? et
+  enfin, l'instance répond-elle ?
+- `dig` depuis un client dit où l'on en est : `network unreachable`, son opérateur n'a pas de route vers
+  le service ; `timed out`, il en a une, mais l'instance ne répond pas.
+- Chaque instance a **deux** pannes, et la seconde ne se voit qu'une fois la première corrigée. Pour
+  `bfix_dns1`, comparez avec la configuration de `bfix_dns2`, et inversement.
+""": """
+**Hinweis 2.**
+
+- Arbeiten Sie in der Reihenfolge des Wegs: Ist die Route gültig (`*>` in `show bgp ipv4 unicast`)? Geht
+  sie hinaus (Spalte `PfxSnt` von `show bgp summary`)? Ist es wirklich `{prefix}` (`advertised-routes`)?
+  Und antwortet schließlich die Instanz?
+- `dig` von einem Client aus sagt, wie weit Sie sind: `network unreachable`, sein Provider hat keine
+  Route zum Dienst; `timed out`, er hat eine, aber die Instanz antwortet nicht.
+- Jede Instanz hat **zwei** Fehler, und der zweite zeigt sich erst, wenn der erste behoben ist.
+  Vergleichen Sie für `bfix_dns1` mit der Konfiguration von `bfix_dns2` und umgekehrt.
+""",
+    """
+**Indice 3.** Mettez chaque instance dans l'état attendu ; ce qui y est déjà ne change pas.
+
+Dans le shell, si `ip -br addr show dev lo` ne montre pas l'adresse du service :
+`ip addr add {s}/32 dev lo`.
+
+Dans `vtysh`, après `configure terminal`, sur `bfix_dns1` :
+
+```
+{dns1}
+```
+
+et sur `bfix_dns2` :
+
+```
+{dns2}
+```
+
+Si `show running-config` montre encore une ligne `network {s}/32`, retirez-la : `no network {s}/32`,
+sous `router bgp {asn}` puis `address-family ipv4 unicast`. Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** Bringen Sie jede Instanz in den erwarteten Zustand; was schon stimmt, ändert sich nicht.
+
+In der Shell, falls `ip -br addr show dev lo` die Dienstadresse nicht zeigt:
+`ip addr add {s}/32 dev lo`.
+
+In `vtysh`, nach `configure terminal`, auf `bfix_dns1`:
+
+```
+{dns1}
+```
+
+und auf `bfix_dns2`:
+
+```
+{dns2}
+```
+
+Zeigt `show running-config` noch eine Zeile `network {s}/32`, entfernen Sie sie: `no network {s}/32`,
+unter `router bgp {asn}`, dann `address-family ipv4 unicast`. Schließen Sie mit `end` und `write` ab.
 """,
     """
 **Solution.**
@@ -5947,6 +8361,62 @@ Unterschied zu messen:
 `tc qdisc add dev eth0 root netem loss 100%` auf `bfd_dns1`, dann `tc qdisc del dev eth0 root`.
 """,
     """
+**Indice 1.** Le profil BFD, son association à OSPF et la commande de contrôle sont dans la section
+@@ref:bfd@@. L'interface de `bfd_r1` vers `bfd_dns1` est dans le plan d'adressage de la question
+« Organisation du TP ».
+""": """
+**Hinweis 1.** Das BFD-Profil, seine Verknüpfung mit OSPF und der Prüfbefehl stehen in Abschnitt
+@@ref:bfd@@. Das Interface von `bfd_r1` zu `bfd_dns1` steht im Adressplan der Frage „Aufbau des Labors“.
+""",
+    """
+**Indice 2.**
+
+- `Status: down` dans `show bfd peers` : l'autre côté n'est pas encore configuré. La session ne monte
+  que si les **deux** machines ont `ip ospf bfd` sur leur interface.
+- `ip ospf bfd` sans la ligne du profil garde les intervalles par défaut (300 ms). Le bloc
+  `Remote timers` montre ceux de l'autre machine : les deux blocs doivent annoncer 100 ms.
+- Pour mesurer, lancez `ping -i 0.05 -c 120 -q {s}` sur `bfd_r1`, et pendant ce temps la coupure de 4 s
+  sur `bfd_dns1` ; comparez les pertes avec et sans BFD.
+""": """
+**Hinweis 2.**
+
+- `Status: down` in `show bfd peers`: Die andere Seite ist noch nicht konfiguriert. Die Sitzung kommt
+  nur zustande, wenn **beide** Maschinen `ip ospf bfd` auf ihrem Interface haben.
+- `ip ospf bfd` ohne die Zeile des Profils behält die Standardintervalle (300 ms). Der Block
+  `Remote timers` zeigt die der anderen Maschine: Beide Blöcke müssen 100 ms angeben.
+- Zum Messen starten Sie `ping -i 0.05 -c 120 -q {s}` auf `bfd_r1` und währenddessen die Unterbrechung
+  von 4 s auf `bfd_dns1`; vergleichen Sie die Verluste mit und ohne BFD.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bfd_r1` :
+
+```
+{r1}
+```
+
+et sur `bfd_dns1` :
+
+```
+{dns1}
+```
+
+Terminez par `end` et `write`.
+""": """
+**Hinweis 3.** In `vtysh`, nach `configure terminal`, auf `bfd_r1`:
+
+```
+{r1}
+```
+
+und auf `bfd_dns1`:
+
+```
+{dns1}
+```
+
+Schließen Sie mit `end` und `write` ab.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -5993,6 +8463,57 @@ jeweils von einem anderen Quellport ausgehen, müssen mal von der einen, mal von
 werden.
 """,
     """
+**Indice 1.** Le réglage du noyau, ses deux valeurs et la commande qui l'applique sont dans la section
+@@ref:ecmp@@.
+""": """
+**Hinweis 1.** Die Kernel-Einstellung, ihre beiden Werte und der Befehl, der sie anwendet, stehen in
+Abschnitt @@ref:ecmp@@.
+""",
+    """
+**Indice 2.**
+
+- C'est la machine qui a deux prochains sauts qui choisit : le réglage se fait sur `ecmp_r1`, pas sur le
+  client. OSPF ne change pas.
+- Sur `ecmp_r1`, `ip route get {s} ipproto udp sport N dport 53` avec six ou sept valeurs de `N` :
+  avant, toujours le même `via` ; après, tantôt l'un, tantôt l'autre.
+- `dig` prend un nouveau port source à chaque requête : quelques-unes de suite depuis `ecmp_c1`
+  suffisent. Deux ou trois réponses de la même instance ne prouvent rien, le hasard peut les réunir.
+""": """
+**Hinweis 2.**
+
+- Es wählt die Maschine mit den zwei Next Hops: Die Einstellung gehört auf `ecmp_r1`, nicht auf den
+  Client. OSPF ändert sich nicht.
+- Auf `ecmp_r1`, `ip route get {s} ipproto udp sport N dport 53` mit sechs oder sieben Werten von `N`:
+  vorher immer dasselbe `via`; nachher mal das eine, mal das andere.
+- `dig` nimmt bei jeder Anfrage einen neuen Quellport: Einige hintereinander von `ecmp_c1` aus genügen.
+  Zwei oder drei Antworten derselben Instanz beweisen nichts, der Zufall kann sie zusammenführen.
+""",
+    """
+**Indice 3.** Sur `ecmp_r1` :
+
+```
+{cmd}
+```
+
+et, pour garder le réglage au redémarrage, dans `{file}` :
+
+```
+{line}
+```
+""": """
+**Hinweis 3.** Auf `ecmp_r1`:
+
+```
+{cmd}
+```
+
+und, um die Einstellung über einen Neustart hinweg zu behalten, in `{file}`:
+
+```
+{line}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -6009,4 +8530,152 @@ Bewertung (Bonus): `ecmp_policy` (2: `net.ipv4.fib_multipath_hash_policy` = 1 au
 """,
     "empreinte ECMP calculée sur les ports": "ECMP-Hash über die Ports berechnet",
     "les requêtes de ecmp_c1 servies par les deux instances": "die Anfragen von ecmp_c1 von beiden Instanzen bedient",
+    """
+**Indice 1.** Le tableau des symptômes de la section @@ref:diagnostic@@ relie chaque symptôme à ses
+causes ; les sections @@ref:router-id@@ et @@ref:service@@ donnent le détail. Chaque cause correspond à
+l'une de vos corrections de la partie 4.
+""": """
+**Hinweis 1.** Die Symptomtabelle in Abschnitt @@ref:diagnostic@@ verbindet jedes Symptom mit seinen
+Ursachen; die Abschnitte @@ref:router-id@@ und @@ref:service@@ geben die Einzelheiten. Jede Ursache
+entspricht einer Ihrer Korrekturen aus Teil 4.
+""",
+    """
+**Indice 2.**
+
+- Pour chaque correction, notez la machine touchée et ce qui a changé aussitôt après : la route d'un
+  routeur, ou la réponse à `dig`. Le symptôme qui a disparu désigne la cause.
+- Il y a quatre symptômes et quatre corrections : une même cause ne sert pas deux fois.
+- Les deux causes qui restent toucheraient l'adjacence elle-même : regardez l'état des voisins
+  (`show ip ospf neighbor`) sur `ofix_r1` et `ofix_r3`.
+""": """
+**Hinweis 2.**
+
+- Notieren Sie zu jeder Korrektur die betroffene Maschine und was sich gleich danach geändert hat: die
+  Route eines Routers oder die Antwort auf `dig`. Das verschwundene Symptom weist auf die Ursache.
+- Es gibt vier Symptome und vier Korrekturen: Dieselbe Ursache kommt nicht zweimal vor.
+- Die beiden übrigen Ursachen beträfen die Nachbarschaft selbst: Sehen Sie sich den Zustand der Nachbarn
+  (`show ip ospf neighbor`) auf `ofix_r1` und `ofix_r3` an.
+""",
+    """
+**Indice 3.** Une observation par symptôme, à faire avant d'en corriger la cause.
+
+Les routes qui changent, sur `ofix_r1` : à qui appartient la LSA, et de quelle machine viennent les
+adresses d'interface (`Router Interface address`) d'une lecture à l'autre ?
+
+```
+vtysh -c "show ip ospf database router {s}"
+sleep 4
+vtysh -c "show ip ospf database router {s}"
+```
+
+L'absence de `ofix_dns1`, sur `ofix_dns1` : comparez à l'adresse du service de l'énoncé.
+
+```
+ip -br addr show dev lo
+```
+
+Les réponses que `ofix_r3` n'accepte pas, une fois ses requêtes routées vers `ofix_dns2` : sur
+`ofix_dns2`, pendant un `dig` lancé depuis `ofix_r3`, comparez l'adresse interrogée et celle qui répond.
+
+```
+tcpdump -ni eth0 port 53
+```
+
+L'échec depuis `ofix_r2`, sur `ofix_r2` : quelle machine reçoit la requête ?
+
+```
+ip route get {s}
+```
+""": """
+**Hinweis 3.** Eine Beobachtung pro Symptom, zu machen, bevor Sie seine Ursache beheben.
+
+Die sich ändernden Routen, auf `ofix_r1`: Wem gehört das LSA, und von welcher Maschine stammen die
+Interface-Adressen (`Router Interface address`) von einer Ablesung zur nächsten?
+
+```
+vtysh -c "show ip ospf database router {s}"
+sleep 4
+vtysh -c "show ip ospf database router {s}"
+```
+
+Das Fehlen von `ofix_dns1`, auf `ofix_dns1`: Vergleichen Sie mit der Dienstadresse der Aufgabe.
+
+```
+ip -br addr show dev lo
+```
+
+Die Antworten, die `ofix_r3` nicht annimmt, sobald seine Anfragen zu `ofix_dns2` geroutet werden:
+Vergleichen Sie auf `ofix_dns2`, während eines `dig` von `ofix_r3` aus, die angefragte Adresse mit der
+antwortenden.
+
+```
+tcpdump -ni eth0 port 53
+```
+
+Der Fehlschlag von `ofix_r2` aus, auf `ofix_r2`: Welche Maschine erhält die Anfrage?
+
+```
+ip route get {s}
+```
+""",
+    """
+**Indice 1.** Les symptômes et leurs causes sont dans la liste de la section @@ref:bgp@@ et dans le
+tableau de la section @@ref:diagnostic@@. Chaque cause correspond à l'une de vos corrections de la
+partie 7.
+""": """
+**Hinweis 1.** Die Symptome und ihre Ursachen stehen in der Liste von Abschnitt @@ref:bgp@@ und in der
+Tabelle von Abschnitt @@ref:diagnostic@@. Jede Ursache entspricht einer Ihrer Korrekturen aus Teil 7.
+""",
+    """
+**Indice 2.**
+
+- Écartez d'abord ce que `show bgp summary` contredit : un temps dans la colonne `Up/Down` et une valeur
+  dans `State/PfxRcd` décrivent une session qui fonctionne.
+- Les deux instances n'annoncent rien, mais pas pour la même raison : comparez chez les deux la colonne
+  `PfxSnt` et le début de la ligne du préfixe dans `show bgp ipv4 unicast`.
+- Les deux autres symptômes viennent après : l'un se joue chez l'opérateur (que laisse-t-il entrer ?),
+  l'autre sur l'instance (que devient le paquet qui arrive ?).
+""": """
+**Hinweis 2.**
+
+- Schließen Sie zuerst aus, was `show bgp summary` widerlegt: Eine Zeit in der Spalte `Up/Down` und ein
+  Wert in `State/PfxRcd` beschreiben eine funktionierende Sitzung.
+- Beide Instanzen kündigen nichts an, aber nicht aus demselben Grund: Vergleichen Sie bei beiden die
+  Spalte `PfxSnt` und den Anfang der Präfixzeile in `show bgp ipv4 unicast`.
+- Die beiden anderen Symptome kommen später: Das eine entscheidet sich beim Provider (was lässt er
+  herein?), das andere auf der Instanz (was wird aus dem ankommenden Paket?).
+""",
+    """
+**Indice 3.** Sur `bfix_dns1` puis sur `bfix_dns2`, avant la correction :
+
+```
+vtysh -c "show bgp summary"
+vtysh -c "show bgp ipv4 unicast"
+vtysh -c "show running-config"
+```
+
+- Le silence de `bfix_dns1` : la colonne `PfxSnt`, puis les lignes `neighbor` de la configuration, à
+  comparer à celles de `bfix_dns2`.
+- Le rejet par l'opérateur A : la longueur du préfixe déclaré par `network` sur `bfix_dns1`, et la
+  dernière phrase du premier paragraphe de l'énoncé de la partie 7.
+- Le silence de `bfix_dns2` : le début de la ligne du préfixe, et la liste de `show ip route`.
+- Les requêtes sans réponse de `bfix_cb` : sur `bfix_dns2`, une fois l'annonce rétablie,
+  `ip -br addr show dev lo` et `ip route get {s}` (`Invalid argument` : le paquet est jeté).
+""": """
+**Hinweis 3.** Auf `bfix_dns1`, dann auf `bfix_dns2`, vor der Korrektur:
+
+```
+vtysh -c "show bgp summary"
+vtysh -c "show bgp ipv4 unicast"
+vtysh -c "show running-config"
+```
+
+- Das Schweigen von `bfix_dns1`: die Spalte `PfxSnt`, dann die `neighbor`-Zeilen der Konfiguration,
+  verglichen mit denen von `bfix_dns2`.
+- Die Ablehnung durch Provider A: die Länge des mit `network` auf `bfix_dns1` angegebenen Präfixes und
+  der letzte Satz des ersten Absatzes der Aufgabe von Teil 7.
+- Das Schweigen von `bfix_dns2`: der Anfang der Präfixzeile und die Liste von `show ip route`.
+- Die unbeantworteten Anfragen von `bfix_cb`: auf `bfix_dns2`, sobald die Ankündigung wiederhergestellt
+  ist, `ip -br addr show dev lo` und `ip route get {s}` (`Invalid argument`: Das Paket wird verworfen).
+""",
 }}

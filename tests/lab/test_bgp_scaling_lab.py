@@ -24,7 +24,8 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html, strip_instructor
+from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -650,8 +651,8 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 10
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        assert len([w for w, t in _all_texts(g1, ns1) if has_instructor(t)]) == 10
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        assert len([w for w, t in _all_texts(g1, ns1) if has_solution(t)]) == 10
 
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
@@ -682,7 +683,8 @@ class TestTexts:
 
     def test_values_of_the_instance_in_the_questions(self, lab, data, tmp_pub_dir):
         g0, ns = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)
-        everything = "\n".join(_text(q.description) for q in g0.get_questions_ordered())
+        # without the hints: the last level of a hint shows the commands
+        everything = "\n".join(strip_instructor(_text(q.description)) for q in g0.get_questions_ordered())
         for value in (f"**AS {data.our_as}**", f"**{data.cf_sub1}**", f"**{data.cf_sub2}**",
                       f"**{data.damp_half_life}** min", f"**{data.damp_suppress}**", str(data.nets.ne_te1)):
             assert value in everything, value
@@ -726,10 +728,10 @@ class TestTexts:
         g1, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
-            assert fr != en and has_instructor(en), _text(q.title)
+            assert fr != en and has_solution(en), _text(q.title)
             assert '**Solution.**' in en or '**For the instructor.**' in en, _text(q.title)
             de = _text(q.description, 'de')
-            assert de not in (fr, en) and has_instructor(de), _text(q.title)
+            assert de not in (fr, en) and has_solution(de), _text(q.title)
             assert '**Lösung.**' in de or '**Für die Lehrkraft.**' in de, _text(q.title)
         organisation = g1.get_questions_ordered()[0].description
         assert "| 1 — communautés bien connues | `ne_*` | `ne_r1` ; `ne_isp`" in _text(organisation, 'fr')

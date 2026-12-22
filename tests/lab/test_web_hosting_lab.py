@@ -538,7 +538,9 @@ class TestStates:
         hosts = files[('client', '/etc/hosts')]
         for role in ('a1', 'a2', 'a3', 'a4', 'n1', 'n2', 'n3'):
             assert data.www(role) in hosts
-        assert data.blog_host() in hosts and data.ip('probe') not in hosts
+        assert data.blog_host() in hosts
+        # whole addresses: that of probe may be the beginning of another one (172.24.255.15, 172.24.255.156)
+        assert data.ip('probe') not in {line.split()[0] for line in hosts.splitlines() if line.strip()}
         # on apache its own name is alone on its line: Apache finds no FQDN for itself (AH00558)
         assert f"{data.ip('apache')}\tapache\n" in files[('apache', '/etc/hosts')]
         assert f"apache.{lab.DOMAIN} apache" in hosts

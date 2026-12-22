@@ -184,6 +184,8 @@ class TestTheHintsOfAQuestion:
                 await page.click(HINT_BUTTON)
                 shown = await page.wait_for(f"({HINTS_SHOWN}).texts.length === 1 && {HINTS_SHOWN}", what="the first hint")
                 assert shown == {'texts': [FIRST], 'colours': LIGHT_PAIR}
+                # the event of the agent may show the hint before the answer of its request, which gives the button back
+                await page.wait_for(ASKABLE, what="the button back after the first hint")
                 assert await page.evaluate(BAR) == {'text': 'Show hint 2 of 2', 'disabled': False, 'title': '', 'error': ''}
                 assert await page.evaluate(BAR_PLACE) == PLACED               # the panel was drawn again
                 assert proxy.received(FIRST) and proxy.received(SECRET) == []
@@ -206,7 +208,7 @@ class TestTheHintsOfAQuestion:
                 assert len(hint_posts(proxy)) == 2
                 # the other question has its own hints
                 await page.evaluate("document.querySelectorAll('.question-list button')[1].click() || true")
-                await page.wait_for(f"(({BAR}) || {{}}).text === 'Show hint 1 of 1'", what="the bar of the form")
+                await page.wait_for(f"(({BAR}) || {{}}).text === 'Show hint 1 of 1' && {ASKABLE}", what="the bar of the form")
                 assert await page.evaluate(BAR_PLACE) == PLACED
                 assert (await page.evaluate(HINTS_SHOWN))['texts'] == [] and proxy.received(FORM) == []
                 await page.click(HINT_BUTTON)
@@ -316,7 +318,9 @@ class TestALabThatSaysWhatItsHintsCost:
                 shown = await page.wait_for(f"({HINTS_SHOWN}).texts.length === 1 && {HINTS_SHOWN}", what="the first hint")
                 assert shown['texts'] == [FIRST] and len(hint_posts(proxy)) == 1
                 assert await page.evaluate(DIALOG) is None
-                # the next question names the next level and what the lab says now
+                # the next question names the next level and what the lab says now (once the button is back,
+                # as after the first level above)
+                await page.wait_for(ASKABLE, what="the button back after the first hint")
                 await page.click(HINT_BUTTON)
                 dialog = await page.wait_for(DIALOG, what="the question before the second hint")
                 assert dialog['title'] == 'Show hint 2 of 2?'

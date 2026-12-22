@@ -23,7 +23,7 @@ from typing import Dict
 
 import hidden_mirror
 from SRE import params
-from SRE.lib_sre import Data0, Grade0, NetScheme0, info_subtitle, info_toc, instructor, make_tr, no_tr, sre_state
+from SRE.lib_sre import Data0, Grade0, NetScheme0, info_subtitle, info_toc, hint, instructor, make_tr, no_tr, sre_state
 from SRE.params import sre_docker_image
 from arp import arp_query_cmd, get_neigh, install_arp_probe, neigh_lladdr, parse_arp_probe
 from bridging import get_ip_links, links_by_name, normalize_mac
@@ -1172,6 +1172,31 @@ tourner et, sur `r1`, coupez le lien du réseau local : `ip link set eth0 down`.
 `ping` ? Que faudrait-il changer, et sur quelles machines, pour passer par `r2` ? Rétablissez le
 lien (`ip link set eth0 up`) avant de continuer.
 """).format(isp=isp4)
+            + hint(tr("""
+**Indice 1.** Ce qu'un poste sait de sa passerelle est expliqué dans la section @@ref:why@@. La réponse se lit dans
+deux tables de routage, affichées par `ip route` : celle de `pc1` et celle de `isp`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le `ping` n'affiche pas forcément d'erreur : regardez si de nouvelles lignes `icmp_seq=` arrivent.
+- Un `ping` demande un aller **et** un retour : cherchez à quelle adresse `pc1` remet la requête, puis à
+  quelle adresse `isp` remet la réponse, et quel routeur les porte.
+- Comptez ensuite toutes les machines dont une route désigne ce routeur, `pc2` compris.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, pendant que le lien est coupé sur `r1` :
+
+```
+ping -c 5 {isp}
+ip route
+```
+
+Puis `ip route` sur `isp`. Lisez l'adresse qui suit `default via` sur `pc1`, celle qui suit `{lan} via`
+sur `isp`, et retrouvez leur routeur dans le tableau d'adresses de la première question. Pour passer par
+`r2`, ce sont ces routes qu'il faut réécrire avec `ip route replace`, avec l'adresse de `r2` **sur le
+même réseau**. Rétablissez le lien sur `r1` : `ip link set eth0 up`.
+""").format(isp=isp4, lan=d.nets.lan), level=3)
             + instructor(tr("""
 **Solution.** Le `ping` s'arrête : la passerelle de `pc1` est l'adresse de `r1` (`{r1_lan}`), que plus
 personne ne détient. Pour passer par `r2` il faudrait changer la route par défaut de **chaque**
@@ -1199,6 +1224,46 @@ secours (`state BACKUP`, priorité {backup}).
    `journalctl -u keepalived` et, depuis `pc1`, `curl http://{vip_ip}/` puis `ping {isp}`.
 """).format(conf=KEEPALIVED_CONF, vrid=d.vrid_lan, vip=d.ips.vip_lan, vip_ip=vip, advert=ADVERT_INT,
             master=PRIORITY_MASTER, backup=PRIORITY_BACKUP, isp=isp4)
+            + hint(tr("""
+**Indice 1.** La section @@ref:keepalived@@ donne le modèle d'une instance VRRP et les commandes du service. Les
+valeurs de `VI_LAN` sont dans le tableau de la première question ; les mots-clés, dans
+`man keepalived.conf`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `keepalived -t` n'affiche rien quand le fichier est correct ; `Unknown keyword` désigne la ligne d'une
+  faute de frappe, `There are 1 missing …` une accolade oubliée.
+- Le service ne démarre pas si le fichier est absent ou vide, sans message :
+  `systemctl status keepalived` affiche alors `start condition unmet`.
+- Au démarrage, `r1` passe d'abord par `Entering BACKUP STATE` : attendez 4 à 5 s avant de chercher
+  l'adresse.
+- L'adresse virtuelle est sur les **deux** routeurs : ils ne forment pas le même routeur virtuel,
+  comparez leurs VRID.
+- `ping {isp}` réussissait déjà par l'adresse de `r1` : vérifiez la nouvelle passerelle avec `ip route`
+  sur `pc1`.
+""").format(isp=isp4), level=2)
+            + hint(tr("""
+**Indice 3.** `{conf}` sur `r1` :
+
+```
+{r1_conf}
+```
+
+Sur `r2`, le même fichier avec `router_id r2`, `state BACKUP` et `priority {backup}`. Puis, sur les deux
+routeurs :
+
+```
+keepalived -t && systemctl enable --now keepalived
+```
+
+Et sur `pc1` :
+
+```
+ip route replace default via {vip_ip}
+```
+""").format(conf=KEEPALIVED_CONF, r1_conf=conf_code(self.net_scheme.keepalived_conf('r1', part=1)),
+                  backup=PRIORITY_BACKUP, vip_ip=vip), level=3)
             + instructor(tr("""
 **Solution.** `{conf}` sur `r1` :
 
@@ -1234,6 +1299,47 @@ de nouveau `ip neigh show {vip_ip}`. Redémarrez le service sur `r1` : qui redev
 Recommencez en coupant le lien au lieu d'arrêter le service (`ip link set eth0 down` sur `r1`, puis
 `up`) et comparez la durée de l'interruption (cf. section @@ref:protocol@@).
 """).format(vip_ip=vip, isp=isp4)
+            + hint(tr("""
+**Indice 1.** Le contenu des annonces, l'élection et les deux façons de basculer sont dans la section
+@@ref:protocol@@ ; le retour de `r1`, dans la section @@ref:preemption@@ ; les commandes d'observation,
+dans la section @@ref:observing@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Avec `-v`, chaque annonce occupe deux lignes : l'en-tête IP d'abord, puis les adresses et le contenu
+  VRRP. Sans `-v`, la première manque.
+- `ip neigh show` ne répond rien tant que `pc1` n'a rien échangé avec l'adresse : faites d'abord un
+  `ping`.
+- La dernière annonce de `r1` se cherche juste avant la première de `r2` : c'est l'adresse **source**
+  qui les distingue.
+- Après chaque essai, attendez que le journal de `r1` affiche `Entering MASTER STATE` : sinon l'essai
+  suivant part d'une situation où `r2` est encore maître.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, avant et après chaque bascule :
+
+```
+ping -c 1 {vip_ip}
+ip neigh show {vip_ip}
+```
+
+Dans un autre terminal de `pc1`, `tcpdump -n -v -i eth0 vrrp`. Sur `r1`, dans l'ordre, en laissant
+environ cinq secondes entre deux commandes :
+
+```
+systemctl stop keepalived
+systemctl start keepalived
+ip link set eth0 down
+ip link set eth0 up
+```
+
+Sur la première ligne d'une annonce, lisez `ttl` et le nombre entre parenthèses après `proto VRRP` ; sur
+la seconde, l'adresse qui suit `>` et la valeur de `prio`. Le délai, lien coupé, est l'intervalle
+d'indisponibilité de la section @@ref:protocol@@, calculé avec des annonces toutes les {advert} s et la
+priorité de `r2`, à deux décimales : la capture le montre entre la dernière annonce de `r1` et la
+première de `r2`.
+""").format(vip_ip=vip, advert=ADVERT_INT), level=3)
             + tr("""
 - adresse IP de destination des annonces : @@{dst:[0-9.]+}@@ ; numéro de protocole IP : @@{proto:[0-9]+}@@ ; TTL : @@{ttl:[0-9]+}@@
 - en fonctionnement normal, qui émet des annonces ? @@{sender:>r1 seulement>>>r1|r2 seulement>>>r2|r1 et r2>>>both}@@
@@ -1242,6 +1348,17 @@ Recommencez en coupant le lien au lieu d'arrêter le service (`ip link set eth0 
 - adresse MAC de l'adresse virtuelle vue par pc1, r2 étant maître : @@{mac_after:[0-9a-fA-F:-]+}@@
 - lien coupé (aucune annonce de priorité 0) : délai, en secondes, au bout duquel r2 (priorité 100) se déclare maître : @@{down_time:[0-9.,]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Destination : à droite de `>` dans une annonce ; protocole et TTL : sur la ligne d'en-tête
+  (`tcpdump -v`).
+- Qui émet : les adresses sources de la capture, avant toute panne.
+- Les deux adresses MAC : après `lladdr` dans `ip neigh show {vip_ip}` sur `pc1`, avant l'arrêt du
+  service sur `r1` puis après.
+- Dernière priorité de `r1` : `prio` dans sa dernière annonce avant l'arrêt.
+- Délai : la formule de la section @@ref:protocol@@, avec la priorité de `r2`.
+""").format(vip_ip=vip))
             + instructor(tr("""
 **Solution.** Les annonces partent de l'adresse réelle du maître vers le groupe `224.0.0.18`,
 protocole IP 112, TTL 255, une par seconde ; seul le maître en émet. `pc1` associe `{vip_ip}` à
@@ -1340,6 +1457,60 @@ Vérifiez depuis `pc1` (`curl http://{isp}/`) puis coupez le lien du réseau loc
 (`ip link set eth0 down`) : les **deux** adresses virtuelles doivent passer sur `r2` et `pc1` doit
 toujours joindre `isp`. Rétablissez le lien.
 """).format(r1_wan=wan_ip['r1'], vrid=d.vrid_wan, vip=d.ips.vip_wan, vip_ip=vip_wan, lan=d.nets.lan, isp=isp4)
+            + hint(tr("""
+**Indice 1.** Le bloc `vrrp_sync_group` et son effet sont dans la section @@ref:sync-group@@ ; l'instance s'écrit
+comme `VI_LAN` (section @@ref:keepalived@@), avec les valeurs de `VI_WAN` du tableau de la première
+question.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le groupe cite les **noms** écrits après `vrrp_instance` ; un nom mal recopié est ignoré :
+  `keepalived -t` affiche `Virtual router … specified in sync group … doesn't exist - ignoring`.
+- Après le rechargement, les instances repassent par `Entering BACKUP STATE` : comptez 4 à 5 s avant de
+  lire `ip -br addr`.
+- Lien coupé, `r1` ne doit plus porter **aucune** des deux adresses ; son journal affiche une ligne
+  `VRRP_Group(…) Syncing instances to …`. Si une adresse y reste, le groupe n'est pas pris en compte.
+- `curl` réussissait déjà au départ. S'il échoue une fois le lien coupé, relisez la route vers `{lan}`
+  sur `isp`.
+""").format(lan=d.nets.lan), level=2)
+            + hint(tr("""
+**Indice 3.** À ajouter à la fin de `{conf}` sur `r1` (sous `group`, les noms de vos deux instances) :
+
+```
+vrrp_sync_group {group} {{
+    group {{
+        {lan_name}
+        {wan_name}
+    }}
+}}
+
+vrrp_instance {wan_name} {{
+    interface eth1
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    virtual_ipaddress {{
+        {vip}
+    }}
+}}
+```
+
+Sur `r2`, la même chose avec `state BACKUP` et `priority {backup}`. Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+Et sur `isp` :
+
+```
+ip route replace {lan} via {vip_ip}
+```
+""").format(conf=KEEPALIVED_CONF, group=GROUP, lan_name=VI_LAN, wan_name=VI_WAN, vrid=d.vrid_wan,
+                  master=PRIORITY_MASTER, backup=PRIORITY_BACKUP, advert=ADVERT_INT, vip=d.ips.vip_wan,
+                  vip_ip=vip_wan, lan=d.nets.lan), level=3)
             + instructor(tr("""
 **Solution.** `{conf}` sur `r1` (sur `r2` : `router_id r2`, `state BACKUP` et `priority {backup}` dans
 les deux instances) :
@@ -1366,12 +1537,63 @@ Raisonnez (ou essayez, en retirant provisoirement le groupe) : les instances `VI
 sont indépendantes, `isp` joint le réseau local par `{vip_wan}`, et le lien `eth0` de `r1` tombe
 alors que son lien `eth1` fonctionne.
 """).format(vip_wan=vip_wan)
+            + hint(tr("""
+**Indice 1.** Le cas des instances indépendantes est décrit au début de la section @@ref:sync-group@@, l'effet du
+groupe à la fin de cette section ; les états d'une instance, à la fin de la section @@ref:keepalived@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Prenez les instances une par une : une instance ne surveille que **sa** propre interface. Laquelle des
+  deux voit une panne sur `r1` ?
+- Suivez ensuite un `ping` dans les deux sens : `pc1` remet la requête à sa passerelle virtuelle, `isp`
+  remet la réponse à `{vip_wan}`. Demandez-vous à chaque pas quel routeur reçoit le paquet et ce qu'il
+  peut en faire.
+- Pour essayer, retirez le groupe sur les **deux** routeurs ; la dernière ligne, elle, s'observe
+  **avec** le groupe.
+""").format(vip_wan=vip_wan), level=2)
+            + hint(tr("""
+**Indice 3.** Sur les deux routeurs, gardez une copie de la configuration :
+
+```
+cp {conf} /root/keepalived.conf
+```
+
+Dans `{conf}`, retirez le bloc `vrrp_sync_group` en entier, puis `systemctl reload keepalived`. Cinq
+secondes plus tard, coupez le lien sur `r1` (`ip link set eth0 down`) et regardez `ip -br addr` sur les
+deux routeurs. Lancez `tcpdump -n -e -i eth1 icmp` sur `r1`, puis sur `pc1` :
+
+```
+ping -c 3 {isp}
+```
+
+Sur la ligne `echo reply`, l'adresse MAC de destination désigne le routeur auquel `isp` remet la
+réponse : comparez-la à celles que donne `ip -br link show eth1` sur `r1` et sur `r2`. Rétablissez
+ensuite le lien, puis remettez la configuration sur les deux routeurs :
+
+```
+cp /root/keepalived.conf {conf}
+systemctl reload keepalived
+```
+
+Coupez de nouveau `eth0` sur `r1`, lisez les lignes de `VI_WAN` dans `journalctl -u keepalived -n 10`,
+et rétablissez le lien.
+""").format(conf=KEEPALIVED_CONF, isp=isp4), level=3)
             + tr("""
 - qui détient l'adresse virtuelle du réseau local ? @@{lan_holder:>r1>>>r1|r2>>>r2|personne>>>none}@@
 - qui détient l'adresse virtuelle côté wan ? @@{wan_holder:>r1>>>r1|r2>>>r2|personne>>>none}@@
 - un `ping` de pc1 vers isp : @@{result:>fonctionne>>>ok|échoue : la réponse de isp arrive sur r1, qui n'a plus de lien vers le réseau local>>>blackhole|échoue : pc1 ne trouve plus sa passerelle>>>gateway}@@
 - avec le groupe, état de l'instance VI_WAN de r1 quand son lien eth0 tombe : @@{group_state:>MASTER>>>MASTER|BACKUP>>>BACKUP|FAULT>>>FAULT}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Qui détient chaque adresse : `ip -br addr` sur `r1` et sur `r2`, groupe retiré et lien coupé ; ou le
+  premier paragraphe de la section @@ref:sync-group@@.
+- Le `ping` : suivez la réponse de `isp`, dont la route passe par l'adresse virtuelle du côté wan.
+- L'état avec le groupe : le journal de `r1` au moment où le lien tombe, ou la dernière phrase de la
+  même section, avec les états décrits à la fin de la section @@ref:keepalived@@.
+"""))
             + instructor(tr("""
 **Solution.** Sans groupe, `VI_LAN` bascule sur `r2` mais `VI_WAN` reste sur `r1`, dont le lien
 `eth1` est intact : la requête de `pc1` sort par `r2`, la réponse de `isp` revient à `r1`, qui ne
@@ -1463,6 +1685,80 @@ nft add rule ip essai input ip saddr ADRESSE_WAN_DE_R1 icmp type echo-request dr
 nft delete table ip essai
 ```
 """)
+            + hint(tr("""
+**Indice 1.** Le bloc `vrrp_script`, `track_script` et les deux options de sécurité sont dans la section
+@@ref:tracking@@ ; un script de notification complet et l'ordre de ses arguments, dans la section
+@@ref:notify@@. Pour un seul `ping` limité à une seconde vers `{isp}`, voyez les options `-c` et `-W` de
+`man ping`.
+""").format(isp=isp4))
+            + hint(tr("""
+**Indice 2.**
+
+- Essayez d'abord le script seul : `{check}; echo $?` doit afficher 0 tant que `isp` répond.
+- Un script **non exécutable** passe inaperçu dans `keepalived -t` : c'est le journal qui le dit, par
+  `WARNING - script … is not executable … - disabling`, et une panne de `isp` n'a alors aucun effet.
+- `SECURITY VIOLATION - scripts are being executed but script_security not enabled` : les deux lignes de
+  `global_defs` manquent. `Disabling track script … due to insecure` : le script est modifiable par
+  d'autres.
+- `track script … not found, ignoring` : déclarez `vrrp_script` **avant** le groupe qui le suit.
+- `{log}` n'apparaît qu'à la première transition, 4 à 6 s après la règle de l'essai. Retirez ensuite la
+  règle : `r1` ne reprend pas la main avant.
+""").format(check=CHECK_SCRIPT, log=NOTIFY_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Tout est identique sur `r1` et sur `r2`. `{check}` :
+
+```
+{check_text}
+```
+
+`{notify}` :
+
+```
+{notify_text}
+```
+
+Rendez-les exécutables :
+
+```
+chmod 755 {check} {notify}
+```
+
+Dans `{conf}` (`...` : les lignes déjà présentes), `vrrp_script` entre `global_defs` et le groupe :
+
+```
+global_defs {{
+    ...
+    enable_script_security
+    script_user root
+}}
+
+vrrp_script {name} {{
+    script "{check}"
+    interval {interval}
+    fall {fall}
+    rise {rise}
+}}
+
+vrrp_sync_group {group} {{
+    ...
+    track_script {{
+        {name}
+    }}
+    notify {notify}
+}}
+```
+
+Puis :
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+Pour l'essai, l'adresse à mettre dans la règle de `isp` est `{r1_wan}`.
+""").format(check=CHECK_SCRIPT, check_text=conf_code(self.net_scheme.check_script()),
+                  notify=NOTIFY_SCRIPT, notify_text=conf_code(self.net_scheme.notify_script()),
+                  conf=KEEPALIVED_CONF, name=CHECK_NAME, interval=CHECK_INTERVAL, fall=CHECK_FALL,
+                  rise=CHECK_RISE, group=GROUP, r1_wan=wan_ip['r1']), level=3)
             + instructor(tr("""
 **Solution.** `{check}` (mode 755) :
 
@@ -1503,12 +1799,52 @@ Un script suivi peut avoir un **poids** (cf. section @@ref:tracking@@). Imaginez
 tout groupe**, suivant le script avec `weight -60` : `r1` a la priorité {master}, `r2` la priorité
 {backup}, et le script échoue sur `r1` seulement.
 """).format(master=PRIORITY_MASTER, backup=PRIORITY_BACKUP)
+            + hint(tr("""
+**Indice 1.** L'effet d'un poids nul, négatif ou positif est dans le tableau de la section @@ref:tracking@@, et le cas
+d'un groupe dans la phrase qui suit ce tableau ; qui l'emporte entre deux priorités, dans la section
+@@ref:preemption@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le poids ne joue que sur le routeur où le script échoue : l'autre garde sa priorité configurée.
+- Un poids change une **priorité** ; un script suivi sans poids change un **état**. Ne mélangez pas les
+  deux premières lignes, hors groupe et avec un poids, et la dernière, dans un groupe et sans poids.
+- Un routeur seulement moins prioritaire continue d'écouter les annonces ; il n'est pas en panne pour
+  autant.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Ajoutez le poids, avec son signe, à la priorité de `r1`, et comparez le résultat à la priorité de `r2`.
+Pour le voir, gardez une copie de `{conf}` sur les deux routeurs, retirez le bloc `vrrp_sync_group` et
+faites suivre le script par `{lan_name}` (déclarée après `vrrp_script`) :
+
+```
+    track_script {{
+        {name} weight -60
+    }}
+```
+
+Rechargez, remettez sur `isp` la règle de l'essai précédent, et lisez `prio` dans
+`tcpdump -n -v -i eth0 vrrp` sur `pc1`, ou la ligne `Changing effective priority` du journal de `r1`.
+Retirez la règle et remettez la copie. Pour la dernière ligne du formulaire, relisez ce que l'essai
+précédent a écrit dans `{log}` sur `r1`.
+""").format(name=CHECK_NAME, lan_name=VI_LAN, log=NOTIFY_LOG, conf=KEEPALIVED_CONF), level=3)
             + tr("""
 - priorité que r1 annonce alors : @@{effective:[0-9]+}@@
 - qui est maître ? @@{master:>r1>>>r1|r2>>>r2}@@
 - et dans un groupe de synchronisation, le poids d'un script suivi est : @@{in_group:>appliqué comme hors groupe>>>applied|ignoré : keepalived le ramène à 0>>>ignored|refusé : keepalived ne démarre pas>>>refused}@@
 - état des instances du groupe sur r1 quand le script, suivi sans poids, échoue : @@{state:>MASTER>>>MASTER|BACKUP>>>BACKUP|FAULT>>>FAULT}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Priorité annoncée : la ligne « négatif » du tableau des poids (section @@ref:tracking@@), appliquée à
+  la priorité de `r1`.
+- Maître : la comparaison de cette valeur avec la priorité de `r2`.
+- Poids dans un groupe : la phrase en gras sous ce tableau.
+- État sans poids : la ligne « 0 » du tableau, ou le troisième argument noté dans `{log}` sur `r1` à la
+  question précédente.
+""").format(log=NOTIFY_LOG))
             + instructor(tr("""
 **Solution.** Hors groupe, un poids négatif est retranché de la priorité tant que le script
 échoue : `r1` annonce {master} − 60 = **{effective}**, inférieur à {backup} ; `r2` le préempte
@@ -1599,6 +1935,50 @@ maître (cf. section @@ref:security@@).
 
 Capturez de nouveau sur `pc1` (`tcpdump -n -v -i eth0 vrrp`) et sur `isp` (même commande).
 """).format(password=d.auth_pass, r1_wan=wan_ip['r1'], r2_wan=wan_ip['r2'])
+            + hint(tr("""
+**Indice 1.** Les blocs `authentication` et `unicast_peer`, et ce que chacun protège, sont dans la section
+@@ref:security@@ ; le mot de passe et les adresses sont dans l'énoncé.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Tant que les deux configurations diffèrent, les journaux affichent
+  `received a 1 auth from …, expecting 0!` sur le routeur sans mot de passe et
+  `received a 0 auth from …, expecting 1!` sur l'autre : ces lignes doivent cesser.
+- `Truncating auth_pass to 8 characters` : le mot de passe est trop long, donc mal recopié.
+- `unicast_src_ip` est l'adresse `eth1` du routeur où l'on écrit, `unicast_peer` celle de l'autre : le
+  bloc de `r1` recopié tel quel sur `r2` est faux.
+- Dans la capture de `isp`, le côté droit de `>` ne doit plus être un groupe de multidiffusion.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `{conf}` de `r1` (`...` : les lignes déjà présentes) :
+
+```
+vrrp_instance {lan_name} {{
+    ...
+    authentication {{
+        auth_type PASS
+        auth_pass {password}
+    }}
+}}
+
+vrrp_instance {wan_name} {{
+    ...
+    unicast_src_ip {r1_wan}
+    unicast_peer {{
+        {r2_wan}
+    }}
+}}
+```
+
+Sur `r2`, le même bloc `authentication`, et dans `{wan_name}` les deux adresses échangées : source
+`{r2_wan}`, homologue `{r1_wan}`. Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl reload keepalived
+```
+""").format(conf=KEEPALIVED_CONF, lan_name=VI_LAN, wan_name=VI_WAN, password=d.auth_pass,
+                  r1_wan=wan_ip['r1'], r2_wan=wan_ip['r2']), level=3)
             + instructor(tr("""
 **Solution.** Dans `VI_LAN` (les deux routeurs) et dans `VI_WAN` (ici sur `r1`, adresses inversées
 sur `r2`) :
@@ -1626,12 +2006,52 @@ copie cachée de `pc1`, avec la priorité 255 : `r1` doit garder `{vip}`.
             description=tr("""
 D'après vos captures et la section @@ref:security@@ :
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:security@@ dit ce que l'authentification apporte et ce qu'elle n'apporte pas ; le
+tableau qui compare VRRPv2 et VRRPv3 est à la fin de la section @@ref:protocol@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Prenez une capture faite **après** le rechargement des deux routeurs, avec `-v` : ce qui concerne
+  l'authentification est à la fin de la ligne d'une annonce.
+- Deux captures sont nécessaires : `VI_LAN` se voit de `pc1`, `VI_WAN` de `isp`.
+- Pour l'annonce sans mot de passe, inutile d'en fabriquer une : les journaux des routeurs, pendant
+  qu'un seul des deux avait le mot de passe, montrent le même cas.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, puis sur `isp` :
+
+```
+tcpdump -n -v -c 2 -i eth0 vrrp
+```
+
+Sur `pc1`, lisez ce qui suit `authtype`, puis ce qui suit `addrs:` jusqu'à la fin de la ligne. Sur
+`isp`, lisez l'adresse à droite de `>` dans les annonces de `{r1_wan}`. Pour le reste :
+
+```
+journalctl -u keepalived | grep auth
+```
+
+sur `r1` et `r2` (rien ne s'affiche si les deux rechargements se sont suivis de très près), à rapprocher
+de la phrase de la section @@ref:security@@ sur une annonce qui ne porte pas le mot de passe ; et la
+ligne « authentification » du tableau de la section @@ref:protocol@@.
+""").format(r1_wan=wan_ip['r1']), level=3)
             + tr("""
 - dans une annonce de VI_LAN, la capture montre : @@{auth_seen:>le mot de passe en clair>>>clear|une empreinte du mot de passe>>>hash|rien : l'annonce est chiffrée>>>encrypted}@@
 - une annonce de priorité 255 **sans** mot de passe reçue par r1 est : @@{forged:>ignorée : r1 reste maître>>>ignored|acceptée : r1 devient secours>>>accepted}@@
 - adresse de destination des annonces de VI_WAN émises par r1 : @@{wan_dst:[0-9.]+}@@
 - VRRPv3 prévoit-il une authentification ? @@{v3:>oui>>>yes|non>>>no}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Ce que montre la capture : la fin de la ligne d'une annonce de `VI_LAN`, sur `pc1`.
+- L'annonce sans mot de passe : la phrase qui suit le bloc `authentication` de la section
+  @@ref:security@@.
+- Destination des annonces de `VI_WAN` : à droite de `>`, dans la capture de `isp`.
+- VRRPv3 : la ligne « authentification » du tableau de la section @@ref:protocol@@.
+"""))
             + instructor(tr("""
 **Solution.** Le mot de passe circule en clair : il protège d'une erreur de configuration ou d'un
 équipement bavard, pas d'un attaquant qui écoute le réseau (la RFC 3768 a d'ailleurs retiré
@@ -1721,6 +2141,55 @@ Vérifiez depuis `pc2` : `curl http://{vip_ip}/` (qui répond ?), `curl http://{
 `ip link set eth1 down` sur `r2` et de nouveau les deux `curl`. Rétablissez le lien.
 """).format(vrid=d.vrid_lan2, vip=d.ips.vip_lan2, vip_ip=vip2, master=PRIORITY_MASTER, backup=PRIORITY_BACKUP,
             isp=isp4)
+            + hint(tr("""
+**Indice 1.** Le principe est dans la section @@ref:load-sharing@@, le modèle d'une instance dans la section
+@@ref:keepalived@@ et le bloc `track_interface` dans la section @@ref:tracking@@. Les valeurs de
+`VI_LAN2` sont dans le tableau de la première question.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les rôles sont **inversés** par rapport à `VI_LAN` : attention en recopiant le bloc d'un routeur sur
+  l'autre.
+- `VI_LAN and VI_LAN2 both use VRID …` dans `keepalived -t` : le VRID recopié de `VI_LAN` n'a pas été
+  changé.
+- `{vip_ip}` va sur `r1` alors que tout fonctionne : l'instance a été mise dans le groupe, ou les
+  priorités sont à l'envers.
+- Sans `track_interface`, `r2` garde l'adresse quand son lien `eth1` tombe, et `ping {isp}` sur `pc2`
+  affiche `Destination Net Unreachable`.
+""").format(vip_ip=vip2, isp=isp4), level=2)
+            + hint(tr("""
+**Indice 3.** À ajouter à la fin de `{conf}` sur `r2` :
+
+```
+vrrp_instance {name} {{
+    interface eth0
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    track_interface {{
+        eth1
+    }}
+    virtual_ipaddress {{
+        {vip}
+    }}
+}}
+```
+
+Sur `r1`, le même bloc avec `state BACKUP` et `priority {backup}`. Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+Et sur `pc2` :
+
+```
+ip route replace default via {vip_ip}
+```
+""").format(conf=KEEPALIVED_CONF, name=VI_LAN2, vrid=d.vrid_lan2, master=PRIORITY_MASTER,
+                  backup=PRIORITY_BACKUP, advert=ADVERT_INT, vip=d.ips.vip_lan2, vip_ip=vip2), level=3)
             + instructor(tr("""
 **Solution.** Sur `r2` (sur `r1` : `state BACKUP`, `priority {backup}`) :
 
@@ -1747,10 +2216,46 @@ joint toujours `isp`.
             description=tr("""
 Avec les deux passerelles virtuelles en place :
 """)
+            + hint(tr("""
+**Indice 1.** Le partage entre deux routeurs virtuels, et ce qui se passe quand un routeur tombe, sont décrits dans la
+section @@ref:load-sharing@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un client remet tout ce qui sort du réseau local à **une** adresse : lisez-la dans `ip route` sur
+  `pc1` et sur `pc2`, puis cherchez quel routeur la porte (`ip -br addr`).
+- keepalived arrêté sur `r2`, cherchez de nouveau qui porte chacune des deux adresses : les routes des
+  clients, elles, n'ont pas changé.
+- `r2` route toujours les paquets qu'on lui remet, même sans keepalived : la question est de savoir si
+  on lui en remet encore.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, puis sur `pc2` :
+
+```
+curl -s http://{vip1}/ | head -1
+```
+
+```
+curl -s http://{vip2}/ | head -1
+```
+
+`SERVER=` nomme le routeur qui porte l'adresse, donc celui auquel ce client remet son trafic. Sur `r2`,
+`systemctl stop keepalived`, attendez deux secondes et refaites les deux `curl` ; puis
+`systemctl start keepalived`.
+""").format(vip1=vip, vip2=vip2), level=3)
             + tr("""
 - en fonctionnement normal : @@{nominal:>r1 achemine le trafic de pc1, r2 celui de pc2>>>split|r1 achemine tout>>>r1|r2 achemine tout>>>r2}@@
 - keepalived arrêté sur r2 : @@{after:>r1 achemine le trafic des deux clients>>>r1|r1 achemine celui de pc1, pc2 n'a plus de passerelle>>>none|r2 continue d'acheminer celui de pc2>>>r2}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- En fonctionnement normal : la passerelle de chaque client (`ip route`) et le routeur qui la porte.
+- keepalived arrêté sur `r2` : la même observation, une fois la bascule faite ; la section
+  @@ref:load-sharing@@ se termine par ce cas.
+"""))
             + instructor(tr("""
 **Solution.** Chaque routeur est maître d'une passerelle et secours de l'autre : la charge est
 répartie entre les clients, par leur route par défaut, et `r1` reprend les deux adresses si `r2`
@@ -1821,6 +2326,49 @@ routeur virtuel, rien ne change pour eux (cf. section @@ref:vmac@@).
 3. Arrêtez keepalived sur `r2`, relisez l'entrée de `pc2`, puis redémarrez-le. Comparez avec
    l'entrée de `pc1` pour `{vip1}` quand le groupe bascule.
 """).format(vrid=d.vrid_lan2, vip_ip=vip2, vip1=vip)
+            + hint(tr("""
+**Indice 1.** Ce que crée `use_vmac`, sur quels routeurs, et comment le commutateur suit l'adresse sont dans la
+section @@ref:vmac@@ ; les commandes pour l'observer, dans la section @@ref:observing@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `use_vmac` est une ligne seule, dans la deuxième instance uniquement, et sur les **deux** routeurs :
+  celui qui prend le relais en a besoin lui aussi.
+- Les deux routeurs montrent la nouvelle interface, mais un seul y porte `{vip_ip}` ; elle n'est plus
+  sur `eth0`.
+- `ip neigh show {vip_ip}` reste vide après `ip neigh flush all` : il faut un `ping` pour que `pc2`
+  réapprenne l'adresse.
+- La capture de `pc1` mélange deux routeurs virtuels : reconnaissez le vôtre à son `vrid`, et comparez
+  les adresses MAC sources (`-e`).
+""").format(vip_ip=vip2), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `{conf}`, sur `r1` et sur `r2` (`...` : les lignes déjà présentes) :
+
+```
+vrrp_instance {name} {{
+    ...
+    use_vmac
+}}
+```
+
+Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl restart keepalived
+```
+
+Cinq secondes plus tard, sur `pc2` :
+
+```
+ip neigh flush all
+ping -c 2 {vip_ip}
+ip neigh show {vip_ip}
+```
+
+Sur `r2`, `systemctl stop keepalived` ; relisez `ip neigh show {vip_ip}` sur `pc2`, puis
+`systemctl start keepalived` sur `r2`.
+""").format(conf=KEEPALIVED_CONF, name=VI_LAN2, vip_ip=vip2), level=3)
             + instructor(tr("""
 **Solution.** Une ligne `use_vmac` dans l'instance `{name}` des deux routeurs, et
 `systemctl restart keepalived`. keepalived crée sur **chaque** routeur, maître ou secours,
@@ -1840,12 +2388,68 @@ source. `pc2` associe `{vip_ip}` à `{vmac}`, avant comme après la bascule, alo
             description=tr("""
 D'après vos observations :
 """)
+            + hint(tr("""
+**Indice 1.** La forme de l'adresse MAC virtuelle et le nom de l'interface créée sont dans la section @@ref:vmac@@ ;
+ce qui se passe sans `use_vmac`, dans la même section et à la fin de « Élection et bascule » (section
+@@ref:protocol@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le dernier octet de l'adresse MAC est le VRID en **hexadécimal**, sur deux chiffres, pas en décimal.
+- Regardez chaque passerelle depuis **son** client : `{vip2}` depuis `pc2`, `{vip1}` depuis `pc1`.
+- Pour déplacer une passerelle, arrêtez keepalived sur le routeur qui en est le maître, et notez
+  l'entrée avant **et** après.
+- Un `ping` vers la passerelle fait revenir une entrée disparue. Juste après une bascule, il peut rester
+  sans réponse quelques secondes : ici, c'est l'entrée qui compte.
+""").format(vip1=vip, vip2=vip2), level=2)
+            + hint(tr("""
+**Indice 3.** Le VRID en hexadécimal, à placer à la fin du préfixe IPv4 donné par la section @@ref:vmac@@ :
+
+```
+printf '%02x\\n' {vrid}
+```
+
+Sur `r1` ou `r2`, pour vérifier : le nom de l'interface est avant `@`, son adresse MAC après
+`link/ether`.
+
+```
+ip -d link show type macvlan
+```
+
+Deuxième passerelle, sur `pc2`, avant et après `systemctl stop keepalived` sur `r2` :
+
+```
+ping -c 1 {vip2}
+ip neigh show {vip2}
+```
+
+Redémarrez keepalived sur `r2`, attendez cinq secondes, puis faites de même pour la première, sur `pc1`,
+avant et après `systemctl stop keepalived` sur `r1` :
+
+```
+ping -c 1 {vip1}
+ip neigh show {vip1}
+```
+
+Comparez l'adresse après `lladdr` à celles que donne `ip -br link` sur les routeurs, et redémarrez
+keepalived sur `r1`.
+""").format(vrid=d.vrid_lan2, vip1=vip, vip2=vip2), level=3)
             + tr("""
 - adresse MAC virtuelle de la deuxième passerelle : @@{vmac:[0-9a-fA-F:-]+}@@
 - interface créée par keepalived sur r1 et r2 : @@{iface:[A-Za-z0-9._-]+}@@
 - deuxième passerelle : quand elle passe de r2 à r1, l'entrée ARP de pc2 : @@{arp_vip2:>ne change pas>>>same|devient l'adresse MAC de r1>>>r1}@@
 - première passerelle (sans use_vmac) : quand elle passe de r1 à r2, l'entrée ARP de pc1 : @@{arp_vip1:>ne change pas>>>same|devient l'adresse MAC de r2>>>r2}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Adresse MAC virtuelle : après `link/ether` dans `ip -d link show type macvlan`, sur un routeur ; ou le
+  préfixe IPv4 de la section @@ref:vmac@@ et le VRID de la deuxième instance.
+- Interface : le nom qui précède `@` dans la même sortie.
+- Entrée de `pc2` : `ip neigh show {vip2}`, avant et après l'arrêt de keepalived sur `r2`.
+- Entrée de `pc1` : `ip neigh show {vip1}`, avant et après l'arrêt de keepalived sur `r1`.
+""").format(vip1=vip, vip2=vip2))
             + instructor(tr("""
 **Solution.** L'adresse MAC d'un routeur virtuel IPv4 est `00:00:5e:00:01:XX`, où `XX` est le VRID
 en hexadécimal : ici `{vmac}` (VRID {vrid}), sur l'interface `{iface}`. Elle suit la passerelle
@@ -1923,6 +2527,78 @@ Vérifiez sur `pc1` : `ip -6 route` (la route par défaut), `ping {isp6}` et
 `tcpdump -n -v -i eth0 'ip6 proto 112'` ; puis coupez `eth0` sur `r1` et recommencez le `ping`.
 """).format(vrid=d.vrid_lan6, vip6=VIP6_LAN, master=PRIORITY_MASTER, backup=PRIORITY_BACKUP,
             vip6_wan=d.ips6.vip_wan, vip6_wan_ip=vip6_wan, radvd=RADVD_CONF, lan6=d.nets6.lan, isp6=isp6)
+            + hint(tr("""
+**Indice 1.** Une instance IPv6, un `{radvd}` complet et le bloc `virtual_ipaddress_excluded` sont dans la section
+@@ref:vrrpv3-ipv6@@ ; la liste des membres du groupe, dans la section @@ref:sync-group@@. Les options de
+radvd sont dans `man radvd.conf`.
+""").format(radvd=RADVD_CONF))
+            + hint(tr("""
+**Indice 2.**
+
+- `address family must match VRRP instance … - ignoring` : une adresse IPv6 a été mise dans le
+  `virtual_ipaddress` de `VI_WAN`, au lieu du bloc réservé à l'autre famille.
+- Sans `{radvd}`, radvd reste `inactive` sans message. `radvd -c -C {radvd}` vérifie le fichier
+  (`syntax ok`) ; après une modification, il faut `systemctl restart radvd`.
+- Sur `pc1`, `ip -6 route` doit montrer une seule ligne `default`, par `{vip6}` : une seconde, par une
+  autre adresse `fe80::`, vient d'un routeur dont le radvd n'a pas `AdvRASrcAddress`.
+- Le radvd de `r2` tourne sans rien émettre tant que `r2` est secours : c'est voulu.
+- La route par défaut est là mais le `ping` ne revient pas : il manque la route vers `{lan6}` sur `isp`.
+""").format(radvd=RADVD_CONF, vip6=VIP6_LAN, lan6=d.nets6.lan), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `{conf}` de `r1` (`...` : les lignes déjà présentes) :
+
+```
+vrrp_instance {name} {{
+    interface eth0
+    version 3
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    virtual_ipaddress {{
+        {vip6}/64
+    }}
+}}
+
+vrrp_sync_group {group} {{
+    group {{
+        ...
+        {name}
+    }}
+    ...
+}}
+
+vrrp_instance {wan_name} {{
+    ...
+    virtual_ipaddress_excluded {{
+        {vip6_wan}
+    }}
+}}
+```
+
+Sur `r2`, la même chose avec `state BACKUP` et `priority {backup}` dans `{name}`. `{radvd}`, identique
+sur les deux routeurs :
+
+```
+{radvd_text}
+```
+
+Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl reload keepalived
+systemctl enable --now radvd
+```
+
+Et sur `isp` :
+
+```
+ip -6 route replace {lan6} via {vip6_wan_ip}
+```
+""").format(conf=KEEPALIVED_CONF, name=VI_LAN6, vrid=d.vrid_lan6, master=PRIORITY_MASTER,
+                  backup=PRIORITY_BACKUP, advert=ADVERT_INT, vip6=VIP6_LAN, group=GROUP, wan_name=VI_WAN,
+                  vip6_wan=d.ips6.vip_wan, vip6_wan_ip=vip6_wan, radvd=RADVD_CONF,
+                  radvd_text=conf_code(self.net_scheme.radvd_conf()), lan6=d.nets6.lan), level=3)
             + instructor(tr("""
 **Solution.** Dans `{conf}` de `r1` (sur `r2` : `state BACKUP`, `priority {backup}`), l'instance
 IPv6, ajoutée à la liste `group` de `{group}`, et le bloc ajouté à `{wan}` :
@@ -1961,12 +2637,56 @@ ne trouve pas son adresse source, reste silencieux, sans erreur. À la bascule, 
 D'après vos captures sur `pc1` (`tcpdump -n -v -i eth0 'ip6 proto 112'`, puis
 `tcpdump -n -v -i eth0 icmp6`) :
 """)
+            + hint(tr("""
+**Indice 1.** Les tableaux de la section @@ref:protocol@@ comparent les annonces sur IPv4 et sur IPv6, puis VRRPv2 et
+VRRPv3 ; la section @@ref:vrrpv3-ipv6@@ dit comment les voisins sont prévenus et d'où partent les
+annonces de routeur.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une annonce VRRP et une annonce de routeur sont deux choses différentes : la première se voit avec le
+  filtre `ip6 proto 112`, la seconde avec `icmp6`.
+- Les messages qui suivent une bascule ne sont émis qu'à cet instant : lancez la capture `icmp6`
+  **avant** de couper le lien de `r1`.
+- `icmp6` montre beaucoup d'échanges ordinaires entre voisins : cherchez les messages adressés à
+  `ff02::1`, tous les nœuds ; leur type est écrit après `ICMP6,`.
+- Une annonce de routeur peut se faire attendre jusqu'à `MaxRtrAdvInterval` secondes.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, une annonce VRRPv3 : l'adresse est à droite de `>`, l'intervalle après `intvl`.
+
+```
+tcpdump -n -v -c 1 -i eth0 'ip6 proto 112'
+```
+
+Puis les messages d'une bascule :
+
+```
+timeout 20 tcpdump -n -v -i eth0 icmp6
+```
+
+Dès qu'elle tourne, coupez le lien sur `r1` (`ip link set eth0 down`), attendez la fin de la capture et
+rétablissez-le (`ip link set eth0 up`). Lisez le type du premier message adressé à `ff02::1` après la
+coupure, dont la cible (`tgt is`) est la passerelle ; puis, sur une ligne `router advertisement`,
+l'adresse à gauche de `>`.
+"""), level=3)
             + tr("""
 - adresse de destination des annonces VRRPv3 en IPv6 : @@{group6:[0-9a-fA-F:]+}@@
 - intervalle affiché par tcpdump dans une annonce VRRPv3 : @@{interval:>1s>>>s|100cs>>>cs|1000ms>>>ms}@@
 - après une bascule, les voisins IPv6 sont prévenus par : @@{announce:>un ARP gratuit>>>garp|une annonce de voisin (NA) non sollicitée>>>na|une annonce de routeur (RA)>>>ra}@@
 - adresse source des annonces de routeur reçues par pc1 : @@{ra_src:[0-9a-fA-F:]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Destination : à droite de `>` dans une annonce VRRPv3 ; intervalle : la valeur après `intvl`, sur la
+  même ligne.
+- Ce qui prévient les voisins : le type du premier message de la capture `icmp6` après la bascule, ou la
+  phrase de la section @@ref:vrrpv3-ipv6@@ sur l'absence d'ARP en IPv6.
+- Source des annonces de routeur : à gauche de `>` dans la capture `icmp6`, ou l'adresse de la route
+  `default` de `ip -6 route` sur `pc1`.
+"""))
             + instructor(tr("""
 **Solution.** VRRPv3 (RFC 5798) envoie ses annonces à `ff02::12`, avec une limite de sauts de 255,
 et exprime l'intervalle en centisecondes (`intvl 100cs`), ce qui permet des bascules en moins d'une
@@ -2960,6 +3680,53 @@ the `ping`? What would have to be changed, and on which machines, to go through 
 link (`ip link set eth0 up`) before going on.
 """,
         """
+**Indice 1.** Ce qu'un poste sait de sa passerelle est expliqué dans la section @@ref:why@@. La réponse se lit dans
+deux tables de routage, affichées par `ip route` : celle de `pc1` et celle de `isp`.
+""": """
+**Hint 1.** What a host knows about its gateway is explained in section @@ref:why@@. The answer is read in two
+routing tables, displayed by `ip route`: the one of `pc1` and the one of `isp`.
+""",
+        """
+**Indice 2.**
+
+- Le `ping` n'affiche pas forcément d'erreur : regardez si de nouvelles lignes `icmp_seq=` arrivent.
+- Un `ping` demande un aller **et** un retour : cherchez à quelle adresse `pc1` remet la requête, puis à
+  quelle adresse `isp` remet la réponse, et quel routeur les porte.
+- Comptez ensuite toutes les machines dont une route désigne ce routeur, `pc2` compris.
+""": """
+**Hint 2.**
+
+- The `ping` does not necessarily display an error: watch whether new `icmp_seq=` lines arrive.
+- A `ping` needs a way there **and** a way back: find the address `pc1` hands the request to, then the
+  address `isp` hands the answer to, and which router holds them.
+- Then count all the machines that have a route through this router, `pc2` included.
+""",
+        """
+**Indice 3.** Sur `pc1`, pendant que le lien est coupé sur `r1` :
+
+```
+ping -c 5 {isp}
+ip route
+```
+
+Puis `ip route` sur `isp`. Lisez l'adresse qui suit `default via` sur `pc1`, celle qui suit `{lan} via`
+sur `isp`, et retrouvez leur routeur dans le tableau d'adresses de la première question. Pour passer par
+`r2`, ce sont ces routes qu'il faut réécrire avec `ip route replace`, avec l'adresse de `r2` **sur le
+même réseau**. Rétablissez le lien sur `r1` : `ip link set eth0 up`.
+""": """
+**Hint 3.** On `pc1`, while the link is cut on `r1`:
+
+```
+ping -c 5 {isp}
+ip route
+```
+
+Then `ip route` on `isp`. Read the address after `default via` on `pc1`, the one after `{lan} via` on
+`isp`, and find their router in the address table of the first question. To go through `r2`, these are
+the routes to write again with `ip route replace`, with the address of `r2` **on the same network**.
+Restore the link on `r1`: `ip link set eth0 up`.
+""",
+        """
 **Solution.** Le `ping` s'arrête : la passerelle de `pc1` est l'adresse de `r1` (`{r1_lan}`), que plus
 personne ne détient. Pour passer par `r2` il faudrait changer la route par défaut de **chaque**
 client (`ip route replace default via {r2_lan}`) et, sur `isp`, la route vers le réseau local
@@ -2997,6 +3764,80 @@ advertisement every {advert} s; `r1` is the intended master (`state MASTER`, pri
 2. On `pc1`, replace the gateway by the virtual address: `ip route replace default via {vip_ip}`.
 3. Check: `ip -br addr show eth0` on both routers (which one holds `{vip_ip}`?),
    `journalctl -u keepalived` and, from `pc1`, `curl http://{vip_ip}/` then `ping {isp}`.
+""",
+        """
+**Indice 1.** La section @@ref:keepalived@@ donne le modèle d'une instance VRRP et les commandes du service. Les
+valeurs de `VI_LAN` sont dans le tableau de la première question ; les mots-clés, dans
+`man keepalived.conf`.
+""": """
+**Hint 1.** Section @@ref:keepalived@@ gives the model of a VRRP instance and the commands of the service. The
+values of `VI_LAN` are in the table of the first question; the keywords, in `man keepalived.conf`.
+""",
+        """
+**Indice 2.**
+
+- `keepalived -t` n'affiche rien quand le fichier est correct ; `Unknown keyword` désigne la ligne d'une
+  faute de frappe, `There are 1 missing …` une accolade oubliée.
+- Le service ne démarre pas si le fichier est absent ou vide, sans message :
+  `systemctl status keepalived` affiche alors `start condition unmet`.
+- Au démarrage, `r1` passe d'abord par `Entering BACKUP STATE` : attendez 4 à 5 s avant de chercher
+  l'adresse.
+- L'adresse virtuelle est sur les **deux** routeurs : ils ne forment pas le même routeur virtuel,
+  comparez leurs VRID.
+- `ping {isp}` réussissait déjà par l'adresse de `r1` : vérifiez la nouvelle passerelle avec `ip route`
+  sur `pc1`.
+""": """
+**Hint 2.**
+
+- `keepalived -t` displays nothing when the file is right; `Unknown keyword` gives the line of a typing
+  mistake, `There are 1 missing …` a forgotten brace.
+- The service does not start if the file is missing or empty, without a message:
+  `systemctl status keepalived` then displays `start condition unmet`.
+- At its start, `r1` first goes through `Entering BACKUP STATE`: wait 4 to 5 s before looking for the
+  address.
+- The virtual address is on **both** routers: they do not form the same virtual router, compare their
+  VRIDs.
+- `ping {isp}` already worked through the address of `r1`: check the new gateway with `ip route` on
+  `pc1`.
+""",
+        """
+**Indice 3.** `{conf}` sur `r1` :
+
+```
+{r1_conf}
+```
+
+Sur `r2`, le même fichier avec `router_id r2`, `state BACKUP` et `priority {backup}`. Puis, sur les deux
+routeurs :
+
+```
+keepalived -t && systemctl enable --now keepalived
+```
+
+Et sur `pc1` :
+
+```
+ip route replace default via {vip_ip}
+```
+""": """
+**Hint 3.** `{conf}` on `r1`:
+
+```
+{r1_conf}
+```
+
+On `r2`, the same file with `router_id r2`, `state BACKUP` and `priority {backup}`. Then, on both
+routers:
+
+```
+keepalived -t && systemctl enable --now keepalived
+```
+
+And on `pc1`:
+
+```
+ip route replace default via {vip_ip}
+```
 """,
         """
 **Solution.** `{conf}` sur `r1` :
@@ -3046,6 +3887,85 @@ Do it again by cutting the link instead of stopping the service (`ip link set et
 then `up`) and compare the length of the interruption (see section @@ref:protocol@@).
 """,
         """
+**Indice 1.** Le contenu des annonces, l'élection et les deux façons de basculer sont dans la section
+@@ref:protocol@@ ; le retour de `r1`, dans la section @@ref:preemption@@ ; les commandes d'observation,
+dans la section @@ref:observing@@.
+""": """
+**Hint 1.** The content of the advertisements, the election and the two ways to fail over are in section
+@@ref:protocol@@; the return of `r1`, in section @@ref:preemption@@; the commands to observe them, in
+section @@ref:observing@@.
+""",
+        """
+**Indice 2.**
+
+- Avec `-v`, chaque annonce occupe deux lignes : l'en-tête IP d'abord, puis les adresses et le contenu
+  VRRP. Sans `-v`, la première manque.
+- `ip neigh show` ne répond rien tant que `pc1` n'a rien échangé avec l'adresse : faites d'abord un
+  `ping`.
+- La dernière annonce de `r1` se cherche juste avant la première de `r2` : c'est l'adresse **source**
+  qui les distingue.
+- Après chaque essai, attendez que le journal de `r1` affiche `Entering MASTER STATE` : sinon l'essai
+  suivant part d'une situation où `r2` est encore maître.
+""": """
+**Hint 2.**
+
+- With `-v`, each advertisement takes two lines: the IP header first, then the addresses and the VRRP
+  content. Without `-v`, the first one is missing.
+- `ip neigh show` displays nothing as long as `pc1` has exchanged nothing with the address: `ping` it
+  first.
+- Look for the last advertisement of `r1` just before the first one of `r2`: the **source** address
+  tells them apart.
+- After each trial, wait until the journal of `r1` displays `Entering MASTER STATE`: otherwise the next
+  trial starts while `r2` is still the master.
+""",
+        """
+**Indice 3.** Sur `pc1`, avant et après chaque bascule :
+
+```
+ping -c 1 {vip_ip}
+ip neigh show {vip_ip}
+```
+
+Dans un autre terminal de `pc1`, `tcpdump -n -v -i eth0 vrrp`. Sur `r1`, dans l'ordre, en laissant
+environ cinq secondes entre deux commandes :
+
+```
+systemctl stop keepalived
+systemctl start keepalived
+ip link set eth0 down
+ip link set eth0 up
+```
+
+Sur la première ligne d'une annonce, lisez `ttl` et le nombre entre parenthèses après `proto VRRP` ; sur
+la seconde, l'adresse qui suit `>` et la valeur de `prio`. Le délai, lien coupé, est l'intervalle
+d'indisponibilité de la section @@ref:protocol@@, calculé avec des annonces toutes les {advert} s et la
+priorité de `r2`, à deux décimales : la capture le montre entre la dernière annonce de `r1` et la
+première de `r2`.
+""": """
+**Hint 3.** On `pc1`, before and after each failover:
+
+```
+ping -c 1 {vip_ip}
+ip neigh show {vip_ip}
+```
+
+In another terminal of `pc1`, `tcpdump -n -v -i eth0 vrrp`. On `r1`, in this order, leaving about five
+seconds between two commands:
+
+```
+systemctl stop keepalived
+systemctl start keepalived
+ip link set eth0 down
+ip link set eth0 up
+```
+
+On the first line of an advertisement, read `ttl` and the number in brackets after `proto VRRP`; on the
+second one, the address after `>` and the value of `prio`. The delay, link cut, is the master down
+interval of section @@ref:protocol@@, computed with one advertisement every {advert} s and the priority
+of `r2`, with two decimals: the capture shows it between the last advertisement of `r1` and the first
+one of `r2`.
+""",
+        """
 - adresse IP de destination des annonces : @@{dst:[0-9.]+}@@ ; numéro de protocole IP : @@{proto:[0-9]+}@@ ; TTL : @@{ttl:[0-9]+}@@
 - en fonctionnement normal, qui émet des annonces ? @@{sender:>r1 seulement>>>r1|r2 seulement>>>r2|r1 et r2>>>both}@@
 - adresse MAC de l'adresse virtuelle vue par pc1, r1 étant maître : @@{mac_before:[0-9a-fA-F:-]+}@@
@@ -3059,6 +3979,26 @@ then `up`) and compare the length of the interruption (see section @@ref:protoco
 - priority announced by r1 in its last advertisement, when the service stops: @@{prio_stop:[0-9]+}@@
 - MAC address of the virtual address as pc1 sees it, r2 being master: @@{mac_after:[0-9a-fA-F:-]+}@@
 - link cut (no advertisement of priority 0): delay, in seconds, after which r2 (priority 100) declares itself master: @@{down_time:[0-9.,]+}@@
+""",
+        """
+**Indice 1.**
+
+- Destination : à droite de `>` dans une annonce ; protocole et TTL : sur la ligne d'en-tête
+  (`tcpdump -v`).
+- Qui émet : les adresses sources de la capture, avant toute panne.
+- Les deux adresses MAC : après `lladdr` dans `ip neigh show {vip_ip}` sur `pc1`, avant l'arrêt du
+  service sur `r1` puis après.
+- Dernière priorité de `r1` : `prio` dans sa dernière annonce avant l'arrêt.
+- Délai : la formule de la section @@ref:protocol@@, avec la priorité de `r2`.
+""": """
+**Hint 1.**
+
+- Destination: right of `>` in an advertisement; protocol and TTL: on the header line (`tcpdump -v`).
+- Who sends: the source addresses of the capture, before any failure.
+- The two MAC addresses: after `lladdr` in `ip neigh show {vip_ip}` on `pc1`, before the service stops
+  on `r1`, then after.
+- Last priority of `r1`: `prio` in its last advertisement before the stop.
+- Delay: the formula of section @@ref:protocol@@, with the priority of `r2`.
 """,
         """
 **Solution.** Les annonces partent de l'adresse réelle du maître vers le groupe `224.0.0.18`,
@@ -3124,6 +4064,108 @@ Check from `pc1` (`curl http://{isp}/`) then cut the link of the local network o
 `isp`. Restore the link.
 """,
         """
+**Indice 1.** Le bloc `vrrp_sync_group` et son effet sont dans la section @@ref:sync-group@@ ; l'instance s'écrit
+comme `VI_LAN` (section @@ref:keepalived@@), avec les valeurs de `VI_WAN` du tableau de la première
+question.
+""": """
+**Hint 1.** The `vrrp_sync_group` block and its effect are in section @@ref:sync-group@@; the instance is written
+like `VI_LAN` (section @@ref:keepalived@@), with the values of `VI_WAN` in the table of the first
+question.
+""",
+        """
+**Indice 2.**
+
+- Le groupe cite les **noms** écrits après `vrrp_instance` ; un nom mal recopié est ignoré :
+  `keepalived -t` affiche `Virtual router … specified in sync group … doesn't exist - ignoring`.
+- Après le rechargement, les instances repassent par `Entering BACKUP STATE` : comptez 4 à 5 s avant de
+  lire `ip -br addr`.
+- Lien coupé, `r1` ne doit plus porter **aucune** des deux adresses ; son journal affiche une ligne
+  `VRRP_Group(…) Syncing instances to …`. Si une adresse y reste, le groupe n'est pas pris en compte.
+- `curl` réussissait déjà au départ. S'il échoue une fois le lien coupé, relisez la route vers `{lan}`
+  sur `isp`.
+""": """
+**Hint 2.**
+
+- The group quotes the **names** written after `vrrp_instance`; a misspelt name is ignored:
+  `keepalived -t` displays `Virtual router … specified in sync group … doesn't exist - ignoring`.
+- After the reload, the instances go through `Entering BACKUP STATE` again: allow 4 to 5 s before
+  reading `ip -br addr`.
+- With the link cut, `r1` must hold **neither** address any more; its journal displays a line
+  `VRRP_Group(…) Syncing instances to …`. If an address stays there, the group is not taken into
+  account.
+- `curl` already worked at the start. If it fails once the link is cut, read the route to `{lan}` on
+  `isp` again.
+""",
+        """
+**Indice 3.** À ajouter à la fin de `{conf}` sur `r1` (sous `group`, les noms de vos deux instances) :
+
+```
+vrrp_sync_group {group} {{
+    group {{
+        {lan_name}
+        {wan_name}
+    }}
+}}
+
+vrrp_instance {wan_name} {{
+    interface eth1
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    virtual_ipaddress {{
+        {vip}
+    }}
+}}
+```
+
+Sur `r2`, la même chose avec `state BACKUP` et `priority {backup}`. Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+Et sur `isp` :
+
+```
+ip route replace {lan} via {vip_ip}
+```
+""": """
+**Hint 3.** To add at the end of `{conf}` on `r1` (under `group`, the names of your two instances):
+
+```
+vrrp_sync_group {group} {{
+    group {{
+        {lan_name}
+        {wan_name}
+    }}
+}}
+
+vrrp_instance {wan_name} {{
+    interface eth1
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    virtual_ipaddress {{
+        {vip}
+    }}
+}}
+```
+
+On `r2`, the same with `state BACKUP` and `priority {backup}`. Then, on both routers:
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+And on `isp`:
+
+```
+ip route replace {lan} via {vip_ip}
+```
+""",
+        """
 **Solution.** `{conf}` sur `r1` (sur `r2` : `router_id r2`, `state BACKUP` et `priority {backup}` dans
 les deux instances) :
 
@@ -3157,6 +4199,88 @@ are independent, `isp` reaches the local network through `{vip_wan}`, and the li
 goes down while its link `eth1` works.
 """,
         """
+**Indice 1.** Le cas des instances indépendantes est décrit au début de la section @@ref:sync-group@@, l'effet du
+groupe à la fin de cette section ; les états d'une instance, à la fin de la section @@ref:keepalived@@.
+""": """
+**Hint 1.** The case of independent instances is described at the beginning of section @@ref:sync-group@@, the
+effect of the group at the end of that section; the states of an instance, at the end of section
+@@ref:keepalived@@.
+""",
+        """
+**Indice 2.**
+
+- Prenez les instances une par une : une instance ne surveille que **sa** propre interface. Laquelle des
+  deux voit une panne sur `r1` ?
+- Suivez ensuite un `ping` dans les deux sens : `pc1` remet la requête à sa passerelle virtuelle, `isp`
+  remet la réponse à `{vip_wan}`. Demandez-vous à chaque pas quel routeur reçoit le paquet et ce qu'il
+  peut en faire.
+- Pour essayer, retirez le groupe sur les **deux** routeurs ; la dernière ligne, elle, s'observe
+  **avec** le groupe.
+""": """
+**Hint 2.**
+
+- Take the instances one by one: an instance only watches **its** own interface. Which of the two sees a
+  failure on `r1`?
+- Then follow a `ping` both ways: `pc1` hands the request to its virtual gateway, `isp` hands the answer
+  to `{vip_wan}`. At each step, ask yourself which router receives the packet and what it can do with
+  it.
+- To try it, remove the group on **both** routers; the last line, however, is observed **with** the
+  group.
+""",
+        """
+**Indice 3.** Sur les deux routeurs, gardez une copie de la configuration :
+
+```
+cp {conf} /root/keepalived.conf
+```
+
+Dans `{conf}`, retirez le bloc `vrrp_sync_group` en entier, puis `systemctl reload keepalived`. Cinq
+secondes plus tard, coupez le lien sur `r1` (`ip link set eth0 down`) et regardez `ip -br addr` sur les
+deux routeurs. Lancez `tcpdump -n -e -i eth1 icmp` sur `r1`, puis sur `pc1` :
+
+```
+ping -c 3 {isp}
+```
+
+Sur la ligne `echo reply`, l'adresse MAC de destination désigne le routeur auquel `isp` remet la
+réponse : comparez-la à celles que donne `ip -br link show eth1` sur `r1` et sur `r2`. Rétablissez
+ensuite le lien, puis remettez la configuration sur les deux routeurs :
+
+```
+cp /root/keepalived.conf {conf}
+systemctl reload keepalived
+```
+
+Coupez de nouveau `eth0` sur `r1`, lisez les lignes de `VI_WAN` dans `journalctl -u keepalived -n 10`,
+et rétablissez le lien.
+""": """
+**Hint 3.** On both routers, keep a copy of the configuration:
+
+```
+cp {conf} /root/keepalived.conf
+```
+
+In `{conf}`, remove the whole `vrrp_sync_group` block, then `systemctl reload keepalived`. Five seconds
+later, cut the link on `r1` (`ip link set eth0 down`) and look at `ip -br addr` on both routers. Start
+`tcpdump -n -e -i eth1 icmp` on `r1`, then on `pc1`:
+
+```
+ping -c 3 {isp}
+```
+
+On the `echo reply` line, the destination MAC address tells which router `isp` hands the answer to:
+compare it with those `ip -br link show eth1` gives on `r1` and on `r2`. Then restore the link, and put
+the configuration back on both routers:
+
+```
+cp /root/keepalived.conf {conf}
+systemctl reload keepalived
+```
+
+Cut `eth0` on `r1` again, read the lines of `VI_WAN` in `journalctl -u keepalived -n 10`, and restore
+the link.
+""",
+        """
 - qui détient l'adresse virtuelle du réseau local ? @@{lan_holder:>r1>>>r1|r2>>>r2|personne>>>none}@@
 - qui détient l'adresse virtuelle côté wan ? @@{wan_holder:>r1>>>r1|r2>>>r2|personne>>>none}@@
 - un `ping` de pc1 vers isp : @@{result:>fonctionne>>>ok|échoue : la réponse de isp arrive sur r1, qui n'a plus de lien vers le réseau local>>>blackhole|échoue : pc1 ne trouve plus sa passerelle>>>gateway}@@
@@ -3166,6 +4290,23 @@ goes down while its link `eth1` works.
 - who holds the virtual address on the wan side? @@{wan_holder:>r1>>>r1|r2>>>r2|nobody>>>none}@@
 - a `ping` from pc1 to isp: @@{result:>works>>>ok|fails: the answer of isp arrives on r1, which has no link to the local network any more>>>blackhole|fails: pc1 no longer finds its gateway>>>gateway}@@
 - with the group, state of the VI_WAN instance of r1 when its link eth0 goes down: @@{group_state:>MASTER>>>MASTER|BACKUP>>>BACKUP|FAULT>>>FAULT}@@
+""",
+        """
+**Indice 1.**
+
+- Qui détient chaque adresse : `ip -br addr` sur `r1` et sur `r2`, groupe retiré et lien coupé ; ou le
+  premier paragraphe de la section @@ref:sync-group@@.
+- Le `ping` : suivez la réponse de `isp`, dont la route passe par l'adresse virtuelle du côté wan.
+- L'état avec le groupe : le journal de `r1` au moment où le lien tombe, ou la dernière phrase de la
+  même section, avec les états décrits à la fin de la section @@ref:keepalived@@.
+""": """
+**Hint 1.**
+
+- Who holds each address: `ip -br addr` on `r1` and on `r2`, group removed and link cut; or the first
+  paragraph of section @@ref:sync-group@@.
+- The `ping`: follow the answer of `isp`, whose route goes through the virtual address of the wan side.
+- The state with the group: the journal of `r1` when the link goes down, or the end of the same section,
+  with the states described at the end of section @@ref:keepalived@@.
 """,
         """
 **Solution.** Sans groupe, `VI_LAN` bascule sur `r2` mais `VI_WAN` reste sur `r1`, dont le lien
@@ -3237,6 +4378,143 @@ nft delete table ip trial
 ```
 """,
         """
+**Indice 1.** Le bloc `vrrp_script`, `track_script` et les deux options de sécurité sont dans la section
+@@ref:tracking@@ ; un script de notification complet et l'ordre de ses arguments, dans la section
+@@ref:notify@@. Pour un seul `ping` limité à une seconde vers `{isp}`, voyez les options `-c` et `-W` de
+`man ping`.
+""": """
+**Hint 1.** The `vrrp_script` block, `track_script` and the two security options are in section @@ref:tracking@@; a
+complete notify script and the order of its arguments, in section @@ref:notify@@. For a single `ping`
+limited to one second towards `{isp}`, see the options `-c` and `-W` of `man ping`.
+""",
+        """
+**Indice 2.**
+
+- Essayez d'abord le script seul : `{check}; echo $?` doit afficher 0 tant que `isp` répond.
+- Un script **non exécutable** passe inaperçu dans `keepalived -t` : c'est le journal qui le dit, par
+  `WARNING - script … is not executable … - disabling`, et une panne de `isp` n'a alors aucun effet.
+- `SECURITY VIOLATION - scripts are being executed but script_security not enabled` : les deux lignes de
+  `global_defs` manquent. `Disabling track script … due to insecure` : le script est modifiable par
+  d'autres.
+- `track script … not found, ignoring` : déclarez `vrrp_script` **avant** le groupe qui le suit.
+- `{log}` n'apparaît qu'à la première transition, 4 à 6 s après la règle de l'essai. Retirez ensuite la
+  règle : `r1` ne reprend pas la main avant.
+""": """
+**Hint 2.**
+
+- Try the script alone first: `{check}; echo $?` must display 0 as long as `isp` answers.
+- A script that is **not executable** goes unnoticed in `keepalived -t`: the journal tells it, with
+  `WARNING - script … is not executable … - disabling`, and a failure of `isp` then has no effect.
+- `SECURITY VIOLATION - scripts are being executed but script_security not enabled`: the two lines of
+  `global_defs` are missing. `Disabling track script … due to insecure`: others can modify the script.
+- `track script … not found, ignoring`: declare `vrrp_script` **before** the group that tracks it.
+- `{log}` only appears at the first transition, 4 to 6 s after the rule of the trial. Then remove the
+  rule: `r1` does not take over again before that.
+""",
+        """
+**Indice 3.** Tout est identique sur `r1` et sur `r2`. `{check}` :
+
+```
+{check_text}
+```
+
+`{notify}` :
+
+```
+{notify_text}
+```
+
+Rendez-les exécutables :
+
+```
+chmod 755 {check} {notify}
+```
+
+Dans `{conf}` (`...` : les lignes déjà présentes), `vrrp_script` entre `global_defs` et le groupe :
+
+```
+global_defs {{
+    ...
+    enable_script_security
+    script_user root
+}}
+
+vrrp_script {name} {{
+    script "{check}"
+    interval {interval}
+    fall {fall}
+    rise {rise}
+}}
+
+vrrp_sync_group {group} {{
+    ...
+    track_script {{
+        {name}
+    }}
+    notify {notify}
+}}
+```
+
+Puis :
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+Pour l'essai, l'adresse à mettre dans la règle de `isp` est `{r1_wan}`.
+""": """
+**Hint 3.** Everything is the same on `r1` and on `r2`. `{check}`:
+
+```
+{check_text}
+```
+
+`{notify}`:
+
+```
+{notify_text}
+```
+
+Make them executable:
+
+```
+chmod 755 {check} {notify}
+```
+
+In `{conf}` (`...`: the lines already there), `vrrp_script` between `global_defs` and the group:
+
+```
+global_defs {{
+    ...
+    enable_script_security
+    script_user root
+}}
+
+vrrp_script {name} {{
+    script "{check}"
+    interval {interval}
+    fall {fall}
+    rise {rise}
+}}
+
+vrrp_sync_group {group} {{
+    ...
+    track_script {{
+        {name}
+    }}
+    notify {notify}
+}}
+```
+
+Then:
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+For the trial, the address to put in the rule of `isp` is `{r1_wan}`.
+""",
+        """
 **Solution.** `{check}` (mode 755) :
 
 ```
@@ -3294,6 +4572,65 @@ any group**, tracking the script with `weight -60`: `r1` has priority {master}, 
 {backup}, and the script fails on `r1` only.
 """,
         """
+**Indice 1.** L'effet d'un poids nul, négatif ou positif est dans le tableau de la section @@ref:tracking@@, et le cas
+d'un groupe dans la phrase qui suit ce tableau ; qui l'emporte entre deux priorités, dans la section
+@@ref:preemption@@.
+""": """
+**Hint 1.** The effect of a zero, negative or positive weight is in the table of section @@ref:tracking@@, and the
+case of a group in the sentence after that table; which of two priorities wins, in section
+@@ref:preemption@@.
+""",
+        """
+**Indice 2.**
+
+- Le poids ne joue que sur le routeur où le script échoue : l'autre garde sa priorité configurée.
+- Un poids change une **priorité** ; un script suivi sans poids change un **état**. Ne mélangez pas les
+  deux premières lignes, hors groupe et avec un poids, et la dernière, dans un groupe et sans poids.
+- Un routeur seulement moins prioritaire continue d'écouter les annonces ; il n'est pas en panne pour
+  autant.
+""": """
+**Hint 2.**
+
+- The weight only acts on the router where the script fails: the other one keeps its configured
+  priority.
+- A weight changes a **priority**; a script tracked without a weight changes a **state**. Do not mix up
+  the first two lines, outside a group and with a weight, and the last one, in a group and without a
+  weight.
+- A router that merely has a lower priority goes on listening to the advertisements; it is not failed
+  for all that.
+""",
+        """
+**Indice 3.** Ajoutez le poids, avec son signe, à la priorité de `r1`, et comparez le résultat à la priorité de `r2`.
+Pour le voir, gardez une copie de `{conf}` sur les deux routeurs, retirez le bloc `vrrp_sync_group` et
+faites suivre le script par `{lan_name}` (déclarée après `vrrp_script`) :
+
+```
+    track_script {{
+        {name} weight -60
+    }}
+```
+
+Rechargez, remettez sur `isp` la règle de l'essai précédent, et lisez `prio` dans
+`tcpdump -n -v -i eth0 vrrp` sur `pc1`, ou la ligne `Changing effective priority` du journal de `r1`.
+Retirez la règle et remettez la copie. Pour la dernière ligne du formulaire, relisez ce que l'essai
+précédent a écrit dans `{log}` sur `r1`.
+""": """
+**Hint 3.** Add the weight, with its sign, to the priority of `r1`, and compare the result with the priority of
+`r2`. To see it, keep a copy of `{conf}` on both routers, remove the `vrrp_sync_group` block and have
+the script tracked by `{lan_name}` (declared after `vrrp_script`):
+
+```
+    track_script {{
+        {name} weight -60
+    }}
+```
+
+Reload, put the rule of the previous trial on `isp` again, and read `prio` in
+`tcpdump -n -v -i eth0 vrrp` on `pc1`, or the line `Changing effective priority` of the journal of `r1`.
+Remove the rule and put the copy back. For the last line of the form, read again what the previous trial
+wrote in `{log}` on `r1`.
+""",
+        """
 - priorité que r1 annonce alors : @@{effective:[0-9]+}@@
 - qui est maître ? @@{master:>r1>>>r1|r2>>>r2}@@
 - et dans un groupe de synchronisation, le poids d'un script suivi est : @@{in_group:>appliqué comme hors groupe>>>applied|ignoré : keepalived le ramène à 0>>>ignored|refusé : keepalived ne démarre pas>>>refused}@@
@@ -3303,6 +4640,25 @@ any group**, tracking the script with `weight -60`: `r1` has priority {master}, 
 - who is master? @@{master:>r1>>>r1|r2>>>r2}@@
 - and in a sync group, the weight of a tracked script is: @@{in_group:>applied as outside a group>>>applied|ignored: keepalived sets it to 0>>>ignored|refused: keepalived does not start>>>refused}@@
 - state of the instances of the group on r1 when the script, tracked without a weight, fails: @@{state:>MASTER>>>MASTER|BACKUP>>>BACKUP|FAULT>>>FAULT}@@
+""",
+        """
+**Indice 1.**
+
+- Priorité annoncée : la ligne « négatif » du tableau des poids (section @@ref:tracking@@), appliquée à
+  la priorité de `r1`.
+- Maître : la comparaison de cette valeur avec la priorité de `r2`.
+- Poids dans un groupe : la phrase en gras sous ce tableau.
+- État sans poids : la ligne « 0 » du tableau, ou le troisième argument noté dans `{log}` sur `r1` à la
+  question précédente.
+""": """
+**Hint 1.**
+
+- Priority announced: the "negative" row of the table of weights (section @@ref:tracking@@), applied to
+  the priority of `r1`.
+- Master: the comparison of this value with the priority of `r2`.
+- Weight in a group: the sentence in bold below that table.
+- State without a weight: the "0" row of the table, or the third argument written in `{log}` on `r1` in
+  the previous question.
 """,
         """
 **Solution.** Hors groupe, un poids négatif est retranché de la priorité tant que le script
@@ -3352,6 +4708,89 @@ master (see section @@ref:security@@).
 Capture again on `pc1` (`tcpdump -n -v -i eth0 vrrp`) and on `isp` (same command).
 """,
         """
+**Indice 1.** Les blocs `authentication` et `unicast_peer`, et ce que chacun protège, sont dans la section
+@@ref:security@@ ; le mot de passe et les adresses sont dans l'énoncé.
+""": """
+**Hint 1.** The blocks `authentication` and `unicast_peer`, and what each of them protects, are in section
+@@ref:security@@; the password and the addresses are in the task.
+""",
+        """
+**Indice 2.**
+
+- Tant que les deux configurations diffèrent, les journaux affichent
+  `received a 1 auth from …, expecting 0!` sur le routeur sans mot de passe et
+  `received a 0 auth from …, expecting 1!` sur l'autre : ces lignes doivent cesser.
+- `Truncating auth_pass to 8 characters` : le mot de passe est trop long, donc mal recopié.
+- `unicast_src_ip` est l'adresse `eth1` du routeur où l'on écrit, `unicast_peer` celle de l'autre : le
+  bloc de `r1` recopié tel quel sur `r2` est faux.
+- Dans la capture de `isp`, le côté droit de `>` ne doit plus être un groupe de multidiffusion.
+""": """
+**Hint 2.**
+
+- As long as the two configurations differ, the journals display
+  `received a 1 auth from …, expecting 0!` on the router without the password and
+  `received a 0 auth from …, expecting 1!` on the other: these lines must stop.
+- `Truncating auth_pass to 8 characters`: the password is too long, hence not copied right.
+- `unicast_src_ip` is the `eth1` address of the router you are writing on, `unicast_peer` the one of the
+  other: the block of `r1` copied as it is on `r2` is wrong.
+- In the capture of `isp`, the right side of `>` must no longer be a multicast group.
+""",
+        """
+**Indice 3.** Dans `{conf}` de `r1` (`...` : les lignes déjà présentes) :
+
+```
+vrrp_instance {lan_name} {{
+    ...
+    authentication {{
+        auth_type PASS
+        auth_pass {password}
+    }}
+}}
+
+vrrp_instance {wan_name} {{
+    ...
+    unicast_src_ip {r1_wan}
+    unicast_peer {{
+        {r2_wan}
+    }}
+}}
+```
+
+Sur `r2`, le même bloc `authentication`, et dans `{wan_name}` les deux adresses échangées : source
+`{r2_wan}`, homologue `{r1_wan}`. Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl reload keepalived
+```
+""": """
+**Hint 3.** In `{conf}` of `r1` (`...`: the lines already there):
+
+```
+vrrp_instance {lan_name} {{
+    ...
+    authentication {{
+        auth_type PASS
+        auth_pass {password}
+    }}
+}}
+
+vrrp_instance {wan_name} {{
+    ...
+    unicast_src_ip {r1_wan}
+    unicast_peer {{
+        {r2_wan}
+    }}
+}}
+```
+
+On `r2`, the same `authentication` block, and in `{wan_name}` the two addresses swapped: source
+`{r2_wan}`, peer `{r1_wan}`. Then, on both routers:
+
+```
+keepalived -t && systemctl reload keepalived
+```
+""",
+        """
 **Solution.** Dans `VI_LAN` (les deux routeurs) et dans `VI_WAN` (ici sur `r1`, adresses inversées
 sur `r2`) :
 
@@ -3383,6 +4822,65 @@ D'après vos captures et la section @@ref:security@@ :
 From your captures and section @@ref:security@@:
 """,
         """
+**Indice 1.** La section @@ref:security@@ dit ce que l'authentification apporte et ce qu'elle n'apporte pas ; le
+tableau qui compare VRRPv2 et VRRPv3 est à la fin de la section @@ref:protocol@@.
+""": """
+**Hint 1.** Section @@ref:security@@ tells what the authentication brings and what it does not; the table that
+compares VRRPv2 and VRRPv3 is at the end of section @@ref:protocol@@.
+""",
+        """
+**Indice 2.**
+
+- Prenez une capture faite **après** le rechargement des deux routeurs, avec `-v` : ce qui concerne
+  l'authentification est à la fin de la ligne d'une annonce.
+- Deux captures sont nécessaires : `VI_LAN` se voit de `pc1`, `VI_WAN` de `isp`.
+- Pour l'annonce sans mot de passe, inutile d'en fabriquer une : les journaux des routeurs, pendant
+  qu'un seul des deux avait le mot de passe, montrent le même cas.
+""": """
+**Hint 2.**
+
+- Take a capture made **after** both routers were reloaded, with `-v`: what concerns the authentication
+  is at the end of the line of an advertisement.
+- Two captures are needed: `VI_LAN` is seen from `pc1`, `VI_WAN` from `isp`.
+- For the advertisement without the password, no need to forge one: the journals of the routers, while
+  only one of them had the password, show the same case.
+""",
+        """
+**Indice 3.** Sur `pc1`, puis sur `isp` :
+
+```
+tcpdump -n -v -c 2 -i eth0 vrrp
+```
+
+Sur `pc1`, lisez ce qui suit `authtype`, puis ce qui suit `addrs:` jusqu'à la fin de la ligne. Sur
+`isp`, lisez l'adresse à droite de `>` dans les annonces de `{r1_wan}`. Pour le reste :
+
+```
+journalctl -u keepalived | grep auth
+```
+
+sur `r1` et `r2` (rien ne s'affiche si les deux rechargements se sont suivis de très près), à rapprocher
+de la phrase de la section @@ref:security@@ sur une annonce qui ne porte pas le mot de passe ; et la
+ligne « authentification » du tableau de la section @@ref:protocol@@.
+""": """
+**Hint 3.** On `pc1`, then on `isp`:
+
+```
+tcpdump -n -v -c 2 -i eth0 vrrp
+```
+
+On `pc1`, read what follows `authtype`, then what follows `addrs:` up to the end of the line. On `isp`,
+read the address right of `>` in the advertisements of `{r1_wan}`. For the rest:
+
+```
+journalctl -u keepalived | grep auth
+```
+
+on `r1` and `r2` (nothing is displayed if the two reloads followed each other very closely), to compare
+with the sentence of section @@ref:security@@ on an advertisement that does not carry the password; and
+the "authentication" row of the table of section @@ref:protocol@@.
+""",
+        """
 - dans une annonce de VI_LAN, la capture montre : @@{auth_seen:>le mot de passe en clair>>>clear|une empreinte du mot de passe>>>hash|rien : l'annonce est chiffrée>>>encrypted}@@
 - une annonce de priorité 255 **sans** mot de passe reçue par r1 est : @@{forged:>ignorée : r1 reste maître>>>ignored|acceptée : r1 devient secours>>>accepted}@@
 - adresse de destination des annonces de VI_WAN émises par r1 : @@{wan_dst:[0-9.]+}@@
@@ -3392,6 +4890,23 @@ From your captures and section @@ref:security@@:
 - an advertisement of priority 255 **without** the password received by r1 is: @@{forged:>ignored: r1 stays master>>>ignored|accepted: r1 becomes a backup>>>accepted}@@
 - destination address of the advertisements of VI_WAN sent by r1: @@{wan_dst:[0-9.]+}@@
 - does VRRPv3 provide an authentication? @@{v3:>yes>>>yes|no>>>no}@@
+""",
+        """
+**Indice 1.**
+
+- Ce que montre la capture : la fin de la ligne d'une annonce de `VI_LAN`, sur `pc1`.
+- L'annonce sans mot de passe : la phrase qui suit le bloc `authentication` de la section
+  @@ref:security@@.
+- Destination des annonces de `VI_WAN` : à droite de `>`, dans la capture de `isp`.
+- VRRPv3 : la ligne « authentification » du tableau de la section @@ref:protocol@@.
+""": """
+**Hint 1.**
+
+- What the capture shows: the end of the line of an advertisement of `VI_LAN`, on `pc1`.
+- The advertisement without the password: the sentence after the `authentication` block of section
+  @@ref:security@@.
+- Destination of the advertisements of `VI_WAN`: right of `>`, in the capture of `isp`.
+- VRRPv3: the "authentication" row of the table of section @@ref:protocol@@.
 """,
         """
 **Solution.** Le mot de passe circule en clair : il protège d'une erreur de configuration ou d'un
@@ -3443,6 +4958,99 @@ Check from `pc2`: `curl http://{vip_ip}/` (who answers?), `curl http://{isp}/`, 
 `ip link set eth1 down` on `r2` and both `curl`s again. Restore the link.
 """,
         """
+**Indice 1.** Le principe est dans la section @@ref:load-sharing@@, le modèle d'une instance dans la section
+@@ref:keepalived@@ et le bloc `track_interface` dans la section @@ref:tracking@@. Les valeurs de
+`VI_LAN2` sont dans le tableau de la première question.
+""": """
+**Hint 1.** The principle is in section @@ref:load-sharing@@, the model of an instance in section @@ref:keepalived@@
+and the `track_interface` block in section @@ref:tracking@@. The values of `VI_LAN2` are in the table of
+the first question.
+""",
+        """
+**Indice 2.**
+
+- Les rôles sont **inversés** par rapport à `VI_LAN` : attention en recopiant le bloc d'un routeur sur
+  l'autre.
+- `VI_LAN and VI_LAN2 both use VRID …` dans `keepalived -t` : le VRID recopié de `VI_LAN` n'a pas été
+  changé.
+- `{vip_ip}` va sur `r1` alors que tout fonctionne : l'instance a été mise dans le groupe, ou les
+  priorités sont à l'envers.
+- Sans `track_interface`, `r2` garde l'adresse quand son lien `eth1` tombe, et `ping {isp}` sur `pc2`
+  affiche `Destination Net Unreachable`.
+""": """
+**Hint 2.**
+
+- The roles are **reversed** compared with `VI_LAN`: be careful when copying the block from one router
+  to the other.
+- `VI_LAN and VI_LAN2 both use VRID …` in `keepalived -t`: the VRID copied from `VI_LAN` was not
+  changed.
+- `{vip_ip}` goes to `r1` while everything works: the instance was put in the group, or the priorities
+  are the wrong way round.
+- Without `track_interface`, `r2` keeps the address when its link `eth1` goes down, and `ping {isp}` on
+  `pc2` displays `Destination Net Unreachable`.
+""",
+        """
+**Indice 3.** À ajouter à la fin de `{conf}` sur `r2` :
+
+```
+vrrp_instance {name} {{
+    interface eth0
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    track_interface {{
+        eth1
+    }}
+    virtual_ipaddress {{
+        {vip}
+    }}
+}}
+```
+
+Sur `r1`, le même bloc avec `state BACKUP` et `priority {backup}`. Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+Et sur `pc2` :
+
+```
+ip route replace default via {vip_ip}
+```
+""": """
+**Hint 3.** To add at the end of `{conf}` on `r2`:
+
+```
+vrrp_instance {name} {{
+    interface eth0
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    track_interface {{
+        eth1
+    }}
+    virtual_ipaddress {{
+        {vip}
+    }}
+}}
+```
+
+On `r1`, the same block with `state BACKUP` and `priority {backup}`. Then, on both routers:
+
+```
+keepalived -t && systemctl reload keepalived
+```
+
+And on `pc2`:
+
+```
+ip route replace default via {vip_ip}
+```
+""",
+        """
 **Solution.** Sur `r2` (sur `r1` : `state BACKUP`, `priority {backup}`) :
 
 ```
@@ -3472,11 +5080,79 @@ Avec les deux passerelles virtuelles en place :
 With both virtual gateways in place:
 """,
         """
+**Indice 1.** Le partage entre deux routeurs virtuels, et ce qui se passe quand un routeur tombe, sont décrits dans la
+section @@ref:load-sharing@@.
+""": """
+**Hint 1.** The sharing between two virtual routers, and what happens when a router fails, are described in section
+@@ref:load-sharing@@.
+""",
+        """
+**Indice 2.**
+
+- Un client remet tout ce qui sort du réseau local à **une** adresse : lisez-la dans `ip route` sur
+  `pc1` et sur `pc2`, puis cherchez quel routeur la porte (`ip -br addr`).
+- keepalived arrêté sur `r2`, cherchez de nouveau qui porte chacune des deux adresses : les routes des
+  clients, elles, n'ont pas changé.
+- `r2` route toujours les paquets qu'on lui remet, même sans keepalived : la question est de savoir si
+  on lui en remet encore.
+""": """
+**Hint 2.**
+
+- A client hands everything that leaves the local network to **one** address: read it in `ip route` on
+  `pc1` and on `pc2`, then find which router holds it (`ip -br addr`).
+- With keepalived stopped on `r2`, find again who holds each of the two addresses: the routes of the
+  clients have not changed.
+- `r2` still routes the packets it is handed, even without keepalived: the question is whether it is
+  still handed any.
+""",
+        """
+**Indice 3.** Sur `pc1`, puis sur `pc2` :
+
+```
+curl -s http://{vip1}/ | head -1
+```
+
+```
+curl -s http://{vip2}/ | head -1
+```
+
+`SERVER=` nomme le routeur qui porte l'adresse, donc celui auquel ce client remet son trafic. Sur `r2`,
+`systemctl stop keepalived`, attendez deux secondes et refaites les deux `curl` ; puis
+`systemctl start keepalived`.
+""": """
+**Hint 3.** On `pc1`, then on `pc2`:
+
+```
+curl -s http://{vip1}/ | head -1
+```
+
+```
+curl -s http://{vip2}/ | head -1
+```
+
+`SERVER=` names the router that holds the address, hence the one this client hands its traffic to. On
+`r2`, `systemctl stop keepalived`, wait two seconds and run both `curl`s again; then
+`systemctl start keepalived`.
+""",
+        """
 - en fonctionnement normal : @@{nominal:>r1 achemine le trafic de pc1, r2 celui de pc2>>>split|r1 achemine tout>>>r1|r2 achemine tout>>>r2}@@
 - keepalived arrêté sur r2 : @@{after:>r1 achemine le trafic des deux clients>>>r1|r1 achemine celui de pc1, pc2 n'a plus de passerelle>>>none|r2 continue d'acheminer celui de pc2>>>r2}@@
 """: """
 - in normal operation: @@{nominal:>r1 forwards the traffic of pc1, r2 that of pc2>>>split|r1 forwards everything>>>r1|r2 forwards everything>>>r2}@@
 - keepalived stopped on r2: @@{after:>r1 forwards the traffic of both clients>>>r1|r1 forwards that of pc1, pc2 has no gateway any more>>>none|r2 goes on forwarding that of pc2>>>r2}@@
+""",
+        """
+**Indice 1.**
+
+- En fonctionnement normal : la passerelle de chaque client (`ip route`) et le routeur qui la porte.
+- keepalived arrêté sur `r2` : la même observation, une fois la bascule faite ; la section
+  @@ref:load-sharing@@ se termine par ce cas.
+""": """
+**Hint 1.**
+
+- In normal operation: the gateway of each client (`ip route`) and the router that holds it.
+- keepalived stopped on `r2`: the same observation, once the failover is done; section
+  @@ref:load-sharing@@ ends with this case.
 """,
         """
 **Solution.** Chaque routeur est maître d'une passerelle et secours de l'autre : la charge est
@@ -3523,6 +5199,88 @@ nothing changes for them (see section @@ref:vmac@@).
    entry of `pc1` for `{vip1}` when the group fails over.
 """,
         """
+**Indice 1.** Ce que crée `use_vmac`, sur quels routeurs, et comment le commutateur suit l'adresse sont dans la
+section @@ref:vmac@@ ; les commandes pour l'observer, dans la section @@ref:observing@@.
+""": """
+**Hint 1.** What `use_vmac` creates, on which routers, and how the switch follows the address are in section
+@@ref:vmac@@; the commands to observe it, in section @@ref:observing@@.
+""",
+        """
+**Indice 2.**
+
+- `use_vmac` est une ligne seule, dans la deuxième instance uniquement, et sur les **deux** routeurs :
+  celui qui prend le relais en a besoin lui aussi.
+- Les deux routeurs montrent la nouvelle interface, mais un seul y porte `{vip_ip}` ; elle n'est plus
+  sur `eth0`.
+- `ip neigh show {vip_ip}` reste vide après `ip neigh flush all` : il faut un `ping` pour que `pc2`
+  réapprenne l'adresse.
+- La capture de `pc1` mélange deux routeurs virtuels : reconnaissez le vôtre à son `vrid`, et comparez
+  les adresses MAC sources (`-e`).
+""": """
+**Hint 2.**
+
+- `use_vmac` is a line of its own, in the second instance only, and on **both** routers: the one that
+  takes over needs it too.
+- Both routers show the new interface, but only one holds `{vip_ip}` on it; it is no longer on `eth0`.
+- `ip neigh show {vip_ip}` stays empty after `ip neigh flush all`: it takes a `ping` for `pc2` to learn
+  the address again.
+- The capture of `pc1` mixes two virtual routers: recognise yours by its `vrid`, and compare the source
+  MAC addresses (`-e`).
+""",
+        """
+**Indice 3.** Dans `{conf}`, sur `r1` et sur `r2` (`...` : les lignes déjà présentes) :
+
+```
+vrrp_instance {name} {{
+    ...
+    use_vmac
+}}
+```
+
+Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl restart keepalived
+```
+
+Cinq secondes plus tard, sur `pc2` :
+
+```
+ip neigh flush all
+ping -c 2 {vip_ip}
+ip neigh show {vip_ip}
+```
+
+Sur `r2`, `systemctl stop keepalived` ; relisez `ip neigh show {vip_ip}` sur `pc2`, puis
+`systemctl start keepalived` sur `r2`.
+""": """
+**Hint 3.** In `{conf}`, on `r1` and on `r2` (`...`: the lines already there):
+
+```
+vrrp_instance {name} {{
+    ...
+    use_vmac
+}}
+```
+
+Then, on both routers:
+
+```
+keepalived -t && systemctl restart keepalived
+```
+
+Five seconds later, on `pc2`:
+
+```
+ip neigh flush all
+ping -c 2 {vip_ip}
+ip neigh show {vip_ip}
+```
+
+On `r2`, `systemctl stop keepalived`; read `ip neigh show {vip_ip}` on `pc2` again, then
+`systemctl start keepalived` on `r2`.
+""",
+        """
 **Solution.** Une ligne `use_vmac` dans l'instance `{name}` des deux routeurs, et
 `systemctl restart keepalived`. keepalived crée sur **chaque** routeur, maître ou secours,
 l'interface `{iface}` (un macvlan sur `eth0`) d'adresse MAC `{vmac}` ; l'adresse `{vip_ip}` y est
@@ -3547,6 +5305,96 @@ D'après vos observations :
 From your observations:
 """,
         """
+**Indice 1.** La forme de l'adresse MAC virtuelle et le nom de l'interface créée sont dans la section @@ref:vmac@@ ;
+ce qui se passe sans `use_vmac`, dans la même section et à la fin de « Élection et bascule » (section
+@@ref:protocol@@).
+""": """
+**Hint 1.** The form of the virtual MAC address and the name of the interface created are in section @@ref:vmac@@;
+what happens without `use_vmac`, in the same section and at the end of "Election and failover" (section
+@@ref:protocol@@).
+""",
+        """
+**Indice 2.**
+
+- Le dernier octet de l'adresse MAC est le VRID en **hexadécimal**, sur deux chiffres, pas en décimal.
+- Regardez chaque passerelle depuis **son** client : `{vip2}` depuis `pc2`, `{vip1}` depuis `pc1`.
+- Pour déplacer une passerelle, arrêtez keepalived sur le routeur qui en est le maître, et notez
+  l'entrée avant **et** après.
+- Un `ping` vers la passerelle fait revenir une entrée disparue. Juste après une bascule, il peut rester
+  sans réponse quelques secondes : ici, c'est l'entrée qui compte.
+""": """
+**Hint 2.**
+
+- The last byte of the MAC address is the VRID in **hexadecimal**, on two digits, not in decimal.
+- Look at each gateway from **its** client: `{vip2}` from `pc2`, `{vip1}` from `pc1`.
+- To move a gateway, stop keepalived on the router that is its master, and write down the entry before
+  **and** after.
+- A `ping` to the gateway brings back an entry that has disappeared. Just after a failover it may stay
+  without an answer for a few seconds: here, the entry is what counts.
+""",
+        """
+**Indice 3.** Le VRID en hexadécimal, à placer à la fin du préfixe IPv4 donné par la section @@ref:vmac@@ :
+
+```
+printf '%02x\\n' {vrid}
+```
+
+Sur `r1` ou `r2`, pour vérifier : le nom de l'interface est avant `@`, son adresse MAC après
+`link/ether`.
+
+```
+ip -d link show type macvlan
+```
+
+Deuxième passerelle, sur `pc2`, avant et après `systemctl stop keepalived` sur `r2` :
+
+```
+ping -c 1 {vip2}
+ip neigh show {vip2}
+```
+
+Redémarrez keepalived sur `r2`, attendez cinq secondes, puis faites de même pour la première, sur `pc1`,
+avant et après `systemctl stop keepalived` sur `r1` :
+
+```
+ping -c 1 {vip1}
+ip neigh show {vip1}
+```
+
+Comparez l'adresse après `lladdr` à celles que donne `ip -br link` sur les routeurs, et redémarrez
+keepalived sur `r1`.
+""": """
+**Hint 3.** The VRID in hexadecimal, to put at the end of the IPv4 prefix given by section @@ref:vmac@@:
+
+```
+printf '%02x\\n' {vrid}
+```
+
+On `r1` or `r2`, to check: the name of the interface is before `@`, its MAC address after `link/ether`.
+
+```
+ip -d link show type macvlan
+```
+
+Second gateway, on `pc2`, before and after `systemctl stop keepalived` on `r2`:
+
+```
+ping -c 1 {vip2}
+ip neigh show {vip2}
+```
+
+Start keepalived again on `r2`, wait five seconds, then do the same for the first one, on `pc1`, before
+and after `systemctl stop keepalived` on `r1`:
+
+```
+ping -c 1 {vip1}
+ip neigh show {vip1}
+```
+
+Compare the address after `lladdr` with those `ip -br link` gives on the routers, and start keepalived
+again on `r1`.
+""",
+        """
 - adresse MAC virtuelle de la deuxième passerelle : @@{vmac:[0-9a-fA-F:-]+}@@
 - interface créée par keepalived sur r1 et r2 : @@{iface:[A-Za-z0-9._-]+}@@
 - deuxième passerelle : quand elle passe de r2 à r1, l'entrée ARP de pc2 : @@{arp_vip2:>ne change pas>>>same|devient l'adresse MAC de r1>>>r1}@@
@@ -3556,6 +5404,23 @@ From your observations:
 - interface created by keepalived on r1 and r2: @@{iface:[A-Za-z0-9._-]+}@@
 - second gateway: when it moves from r2 to r1, the ARP entry of pc2: @@{arp_vip2:>does not change>>>same|becomes the MAC address of r1>>>r1}@@
 - first gateway (without use_vmac): when it moves from r1 to r2, the ARP entry of pc1: @@{arp_vip1:>does not change>>>same|becomes the MAC address of r2>>>r2}@@
+""",
+        """
+**Indice 1.**
+
+- Adresse MAC virtuelle : après `link/ether` dans `ip -d link show type macvlan`, sur un routeur ; ou le
+  préfixe IPv4 de la section @@ref:vmac@@ et le VRID de la deuxième instance.
+- Interface : le nom qui précède `@` dans la même sortie.
+- Entrée de `pc2` : `ip neigh show {vip2}`, avant et après l'arrêt de keepalived sur `r2`.
+- Entrée de `pc1` : `ip neigh show {vip1}`, avant et après l'arrêt de keepalived sur `r1`.
+""": """
+**Hint 1.**
+
+- Virtual MAC address: after `link/ether` in `ip -d link show type macvlan`, on a router; or the IPv4
+  prefix of section @@ref:vmac@@ and the VRID of the second instance.
+- Interface: the name before `@` in the same output.
+- Entry of `pc2`: `ip neigh show {vip2}`, before and after keepalived stops on `r2`.
+- Entry of `pc1`: `ip neigh show {vip1}`, before and after keepalived stops on `r1`.
 """,
         """
 **Solution.** L'adresse MAC d'un routeur virtuel IPv4 est `00:00:5e:00:01:XX`, où `XX` est le VRID
@@ -3614,6 +5479,142 @@ Check on `pc1`: `ip -6 route` (the default route), `ping {isp6}` and
 `tcpdump -n -v -i eth0 'ip6 proto 112'`; then cut `eth0` on `r1` and run the `ping` again.
 """,
         """
+**Indice 1.** Une instance IPv6, un `{radvd}` complet et le bloc `virtual_ipaddress_excluded` sont dans la section
+@@ref:vrrpv3-ipv6@@ ; la liste des membres du groupe, dans la section @@ref:sync-group@@. Les options de
+radvd sont dans `man radvd.conf`.
+""": """
+**Hint 1.** An IPv6 instance, a complete `{radvd}` and the `virtual_ipaddress_excluded` block are in section
+@@ref:vrrpv3-ipv6@@; the list of the members of the group, in section @@ref:sync-group@@. The options of
+radvd are in `man radvd.conf`.
+""",
+        """
+**Indice 2.**
+
+- `address family must match VRRP instance … - ignoring` : une adresse IPv6 a été mise dans le
+  `virtual_ipaddress` de `VI_WAN`, au lieu du bloc réservé à l'autre famille.
+- Sans `{radvd}`, radvd reste `inactive` sans message. `radvd -c -C {radvd}` vérifie le fichier
+  (`syntax ok`) ; après une modification, il faut `systemctl restart radvd`.
+- Sur `pc1`, `ip -6 route` doit montrer une seule ligne `default`, par `{vip6}` : une seconde, par une
+  autre adresse `fe80::`, vient d'un routeur dont le radvd n'a pas `AdvRASrcAddress`.
+- Le radvd de `r2` tourne sans rien émettre tant que `r2` est secours : c'est voulu.
+- La route par défaut est là mais le `ping` ne revient pas : il manque la route vers `{lan6}` sur `isp`.
+""": """
+**Hint 2.**
+
+- `address family must match VRRP instance … - ignoring`: an IPv6 address was put in the
+  `virtual_ipaddress` of `VI_WAN`, instead of the block meant for the other family.
+- Without `{radvd}`, radvd stays `inactive` without a message. `radvd -c -C {radvd}` checks the file
+  (`syntax ok`); after a change, `systemctl restart radvd` is needed.
+- On `pc1`, `ip -6 route` must show a single `default` line, via `{vip6}`: a second one, via another
+  `fe80::` address, comes from a router whose radvd has no `AdvRASrcAddress`.
+- The radvd of `r2` runs without sending anything as long as `r2` is the backup: this is intended.
+- The default route is there but the `ping` does not come back: the route to `{lan6}` is missing on
+  `isp`.
+""",
+        """
+**Indice 3.** Dans `{conf}` de `r1` (`...` : les lignes déjà présentes) :
+
+```
+vrrp_instance {name} {{
+    interface eth0
+    version 3
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    virtual_ipaddress {{
+        {vip6}/64
+    }}
+}}
+
+vrrp_sync_group {group} {{
+    group {{
+        ...
+        {name}
+    }}
+    ...
+}}
+
+vrrp_instance {wan_name} {{
+    ...
+    virtual_ipaddress_excluded {{
+        {vip6_wan}
+    }}
+}}
+```
+
+Sur `r2`, la même chose avec `state BACKUP` et `priority {backup}` dans `{name}`. `{radvd}`, identique
+sur les deux routeurs :
+
+```
+{radvd_text}
+```
+
+Puis, sur les deux routeurs :
+
+```
+keepalived -t && systemctl reload keepalived
+systemctl enable --now radvd
+```
+
+Et sur `isp` :
+
+```
+ip -6 route replace {lan6} via {vip6_wan_ip}
+```
+""": """
+**Hint 3.** In `{conf}` of `r1` (`...`: the lines already there):
+
+```
+vrrp_instance {name} {{
+    interface eth0
+    version 3
+    virtual_router_id {vrid}
+    state MASTER
+    priority {master}
+    advert_int {advert}
+    virtual_ipaddress {{
+        {vip6}/64
+    }}
+}}
+
+vrrp_sync_group {group} {{
+    group {{
+        ...
+        {name}
+    }}
+    ...
+}}
+
+vrrp_instance {wan_name} {{
+    ...
+    virtual_ipaddress_excluded {{
+        {vip6_wan}
+    }}
+}}
+```
+
+On `r2`, the same with `state BACKUP` and `priority {backup}` in `{name}`. `{radvd}`, the same on both
+routers:
+
+```
+{radvd_text}
+```
+
+Then, on both routers:
+
+```
+keepalived -t && systemctl reload keepalived
+systemctl enable --now radvd
+```
+
+And on `isp`:
+
+```
+ip -6 route replace {lan6} via {vip6_wan_ip}
+```
+""",
+        """
 **Solution.** Dans `{conf}` de `r1` (sur `r2` : `state BACKUP`, `priority {backup}`), l'instance
 IPv6, ajoutée à la liste `group` de `{group}`, et le bloc ajouté à `{wan}` :
 
@@ -3659,6 +5660,70 @@ From your captures on `pc1` (`tcpdump -n -v -i eth0 'ip6 proto 112'`, then
 `tcpdump -n -v -i eth0 icmp6`):
 """,
         """
+**Indice 1.** Les tableaux de la section @@ref:protocol@@ comparent les annonces sur IPv4 et sur IPv6, puis VRRPv2 et
+VRRPv3 ; la section @@ref:vrrpv3-ipv6@@ dit comment les voisins sont prévenus et d'où partent les
+annonces de routeur.
+""": """
+**Hint 1.** The tables of section @@ref:protocol@@ compare the advertisements over IPv4 and over IPv6, then VRRPv2
+and VRRPv3; section @@ref:vrrpv3-ipv6@@ tells how the neighbours are told and where the router
+advertisements leave from.
+""",
+        """
+**Indice 2.**
+
+- Une annonce VRRP et une annonce de routeur sont deux choses différentes : la première se voit avec le
+  filtre `ip6 proto 112`, la seconde avec `icmp6`.
+- Les messages qui suivent une bascule ne sont émis qu'à cet instant : lancez la capture `icmp6`
+  **avant** de couper le lien de `r1`.
+- `icmp6` montre beaucoup d'échanges ordinaires entre voisins : cherchez les messages adressés à
+  `ff02::1`, tous les nœuds ; leur type est écrit après `ICMP6,`.
+- Une annonce de routeur peut se faire attendre jusqu'à `MaxRtrAdvInterval` secondes.
+""": """
+**Hint 2.**
+
+- A VRRP advertisement and a router advertisement are two different things: the first one is seen with
+  the filter `ip6 proto 112`, the second one with `icmp6`.
+- The messages that follow a failover are only sent at that moment: start the `icmp6` capture **before**
+  you cut the link of `r1`.
+- `icmp6` shows many ordinary exchanges between neighbours: look for the messages sent to `ff02::1`, all
+  the nodes; their type is written after `ICMP6,`.
+- A router advertisement may take up to `MaxRtrAdvInterval` seconds to come.
+""",
+        """
+**Indice 3.** Sur `pc1`, une annonce VRRPv3 : l'adresse est à droite de `>`, l'intervalle après `intvl`.
+
+```
+tcpdump -n -v -c 1 -i eth0 'ip6 proto 112'
+```
+
+Puis les messages d'une bascule :
+
+```
+timeout 20 tcpdump -n -v -i eth0 icmp6
+```
+
+Dès qu'elle tourne, coupez le lien sur `r1` (`ip link set eth0 down`), attendez la fin de la capture et
+rétablissez-le (`ip link set eth0 up`). Lisez le type du premier message adressé à `ff02::1` après la
+coupure, dont la cible (`tgt is`) est la passerelle ; puis, sur une ligne `router advertisement`,
+l'adresse à gauche de `>`.
+""": """
+**Hint 3.** On `pc1`, a VRRPv3 advertisement: the address is right of `>`, the interval after `intvl`.
+
+```
+tcpdump -n -v -c 1 -i eth0 'ip6 proto 112'
+```
+
+Then the messages of a failover:
+
+```
+timeout 20 tcpdump -n -v -i eth0 icmp6
+```
+
+As soon as it runs, cut the link on `r1` (`ip link set eth0 down`), wait for the end of the capture and
+restore it (`ip link set eth0 up`). Read the type of the first message sent to `ff02::1` after the cut,
+whose target (`tgt is`) is the gateway; then, on a `router advertisement` line, the address left of `>`.
+""",
+        """
 - adresse de destination des annonces VRRPv3 en IPv6 : @@{group6:[0-9a-fA-F:]+}@@
 - intervalle affiché par tcpdump dans une annonce VRRPv3 : @@{interval:>1s>>>s|100cs>>>cs|1000ms>>>ms}@@
 - après une bascule, les voisins IPv6 sont prévenus par : @@{announce:>un ARP gratuit>>>garp|une annonce de voisin (NA) non sollicitée>>>na|une annonce de routeur (RA)>>>ra}@@
@@ -3668,6 +5733,25 @@ From your captures on `pc1` (`tcpdump -n -v -i eth0 'ip6 proto 112'`, then
 - interval tcpdump prints in a VRRPv3 advertisement: @@{interval:>1s>>>s|100cs>>>cs|1000ms>>>ms}@@
 - after a failover, the IPv6 neighbours are told by: @@{announce:>a gratuitous ARP>>>garp|an unsolicited neighbor advertisement (NA)>>>na|a router advertisement (RA)>>>ra}@@
 - source address of the router advertisements received by pc1: @@{ra_src:[0-9a-fA-F:]+}@@
+""",
+        """
+**Indice 1.**
+
+- Destination : à droite de `>` dans une annonce VRRPv3 ; intervalle : la valeur après `intvl`, sur la
+  même ligne.
+- Ce qui prévient les voisins : le type du premier message de la capture `icmp6` après la bascule, ou la
+  phrase de la section @@ref:vrrpv3-ipv6@@ sur l'absence d'ARP en IPv6.
+- Source des annonces de routeur : à gauche de `>` dans la capture `icmp6`, ou l'adresse de la route
+  `default` de `ip -6 route` sur `pc1`.
+""": """
+**Hint 1.**
+
+- Destination: right of `>` in a VRRPv3 advertisement; interval: the value after `intvl`, on the same
+  line.
+- What tells the neighbours: the type of the first message of the `icmp6` capture after the failover, or
+  the sentence of section @@ref:vrrpv3-ipv6@@ on the absence of ARP in IPv6.
+- Source of the router advertisements: left of `>` in the `icmp6` capture, or the address of the
+  `default` route of `ip -6 route` on `pc1`.
 """,
         """
 **Solution.** VRRPv3 (RFC 5798) envoie ses annonces à `ff02::12`, avec une limite de sauts de 255,

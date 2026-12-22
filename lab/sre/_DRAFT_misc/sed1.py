@@ -38,7 +38,7 @@ from datetime import date, datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
@@ -1223,6 +1223,37 @@ below in `/root/sed`, then check them with `sed-check`. The backup service of `s
 configuration in `/etc/backup/agent.conf` and `/etc/backup/backup.ini`, and its log in
 `/var/log/backup.log`.
 """)
+            + hint(tr("""
+**Hint 1.** The cycle and what `-n` changes are in section @@ref:sed@@, the addresses and the ranges
+in section @@ref:addresses@@, `p`, `d`, `=` and `q` in section @@ref:commands@@, the way to check a
+script in section @@ref:method@@. The outputs to obtain are in `/root/sed/expected`, one file per
+script.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `active.sed` runs **without** `-n`: sed prints every line that you do not delete. The three others run
+  **with** `-n`: only what you print comes out.
+- Look at the data before writing: `cat -A FILE` shows a tab as `^I` and the end of each line as `$`.
+- After `DIFFERENT`, `sed-check` marks with `-` the lines that your script does not print and with `+`
+  those that it should not print. `exit status 1` is an error in the script: the message of sed that
+  follows names its line.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** Write one script, check it, then go on to the next one. On `server`, for the first one:
+
+```
+sed-check active
+sed -f /root/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
+diff /root/sed/expected/active.out /tmp/mine.out
+```
+
+`diff` prints nothing when the two are the same. To see each command run and the lines it changes:
+
+```
+sed --debug -f /root/sed/active.sed /etc/backup/agent.conf
+```
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `server`: two configurations (`active`), two INI files
 (`section`: the section in the middle with an empty line between two of its settings, then last), two
@@ -1246,6 +1277,30 @@ The files of the evaluation have comment lines indented by spaces or by a tab, a
 lines of blanks, indented settings, and settings with a `#` inside their value
 (`status_url = https://host/#/status`), which stay.
 """)
+            + hint(tr("""
+**Hint 1.** The command `d` is in section @@ref:commands@@, the anchors and the classes such as
+`[[:space:]]` in section @@ref:regex@@. The example `clean.sed` of section @@ref:cmdline@@ has the form
+of the script to write.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two deletions, one per line of the script: the comment lines, then the lines that hold nothing but
+  blanks.
+- `/#/d` also deletes `status_url = https://.../#/status`: only blanks may come between the start of the
+  line and the `#`.
+- `/^$/d` keeps the lines of blanks, which look empty on the screen: `cat -A /etc/backup/agent.conf`
+  tells them apart (a tab is `^I`, the end of the line `$`).
+- Do not touch the blanks of the other lines: the output is compared exactly.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `server`, in `/root/sed/active.sed`:
+
+```
+{program}```
+
+then `sed-check active`.
+""").format(program=sol("active").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** Two deletions; `[[:space:]]*` covers the indentation and the lines of blanks, and the `^`
 keeps the settings with a `#` inside (`/#/d` would delete them):
@@ -1271,6 +1326,31 @@ The files of the evaluation have a section `[{section}-backup]` before `[{sectio
 quotes `[{section}]` in another section; in one of them `[{section}]` has an empty line between two of
 its settings, in the other one it is the last section of the file.
 """).format(section=d.section)
+            + hint(tr("""
+**Hint 1.** The ranges `A1,A2`, the blocks `{ ... }` and an example on a section of `smb.conf` are in
+section @@ref:addresses@@; the way to write a literal `[` is in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A range from the header to the next line that starts with `[` also holds that next header. In a block
+  on the range, print two things: the header of the section, and the lines that do **not** start with
+  `[` (`!`).
+- The header is written whole, `^` and `$` included: otherwise the range starts at `[{section}-backup]`
+  or at the comment.
+- Without a backslash, `[{section}]` means "one of these characters": the script prints nothing, without
+  any error.
+- Do not end the range at an empty line: a section may hold some. When the section is the last one, the
+  range goes to the end of the file by itself.
+""").format(section=d.section), level=2)
+            + hint(tr("""
+**Hint 3.** On `server`, in `/root/sed/section.sed`:
+
+```
+{program}```
+
+then `sed-check section`.
+""").format(program=sol("section").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A range from the header to the next header; inside it, the header is printed, and every
 line but a header. The anchors keep `[{section}-backup]` and the comment out (`/\\[{section}/` would start
@@ -1294,6 +1374,28 @@ Print the log from the **first line of {day}** to the **end of the file**.
 The files of the evaluation cover several days; in one of them {day} is the last day. A message of the
 day before quotes the date {day}.
 """).format(day=d.day)
+            + hint(tr("""
+**Hint 1.** A range that ends on the last line of the input: the table of section @@ref:addresses@@
+and the row "from a match to the end" of section @@ref:ref@@. The anchors are in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- No date is compared: the range starts at the first line that matches, and nothing ends it before the
+  last line.
+- When `sed-check since` shows `+` lines of the day before, the range has started in the message that
+  quotes {day}: the date of a line is at its start.
+- The first line printed must be the first one of {day}, and the last one the last line of the log
+  (`tail -n 1 /var/log/backup.log`).
+""").format(day=d.day), level=2)
+            + hint(tr("""
+**Hint 3.** On `server`, in `/root/sed/since.sed`:
+
+```
+{program}```
+
+then `sed-check since`.
+""").format(program=sol("since").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A range to `$`, its start anchored at the beginning of the line (the date in a message
 must not start it):
@@ -1321,6 +1423,28 @@ then that line, and **stop reading** the file:
 The files of the evaluation have several ERROR lines; in one the first line of the file is an ERROR
 line, in the other a message of an INFO line holds the word `ERROR` before the first ERROR line.
 """)
+            + hint(tr("""
+**Hint 1.** `=`, `p` and `q` are in section @@ref:commands@@, the block that groups them under one
+address in section @@ref:addresses@@, the set `[^...]` in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `/ERROR/` and `/ ERROR /` also select the INFO line whose message holds the word: it is the first line
+  of `/var/log/backup.log`. Describe the line from its start: a field without blanks, a space, another
+  field, a space, then the level.
+- One address, one block, three commands in the order of the output; the one that stops sed comes last.
+- Every ERROR line is printed: the command that stops is missing. Nothing is printed: it is outside the
+  block, and stops sed on line 1.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `server`, in `/root/sed/first-error.sed`:
+
+```
+{program}```
+
+then `sed-check first-error`.
+""").format(program=sol("first-error").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** The level is the third field: the address writes the two fields before it; `=` prints the
 number, `p` the line, `q` stops at once (without `q` every ERROR line would be printed):
@@ -1342,6 +1466,33 @@ number, `p` the line, `q` stops at once (without `q` every ERROR line would be p
             description=tr("""
 Sections @@ref:addresses@@ and @@ref:regex@@. On `mail`, write the three scripts below in `/root/sed`.
 """)
+            + hint(tr("""
+**Hint 1.** The ranges that restart, the blocks, `FIRST~STEP` and `/regex/I` are in section
+@@ref:addresses@@, the anchors in section @@ref:regex@@. The data of `mail`: `/var/mail/root`,
+`/srv/export/orders.csv` and `/etc/postfix/main.cf`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Print the lines that a range selects before you act on them: `sed -n '/start/,/end/p' FILE`; the real
+  command replaces `p` afterwards.
+- `subjects.sed` and `sample.sed` run with `-n`, `block-delete.sed` without: there, everything you do
+  not delete is printed.
+- When A2 never matches, a range goes to the end of the file: lines missing at the end of the output
+  come from there.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** What to look at on `mail` before writing: the headers of the first message, the first
+lines of the table with their numbers, the marks of the blocks:
+
+```
+sed -n '1,/^$/p' /var/mail/root
+cat -n /srv/export/orders.csv | head
+grep -n 'MANAGED BLOCK' /etc/postfix/main.cf
+```
+
+Then, after each script, `sed-check NAME`, and `sed-check` alone at the end.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `mail`: two mboxes (`subjects`: the three spellings of the
 header, a message without Subject, an X-Original-Subject header, forwarded messages quoted in the
@@ -1364,6 +1515,27 @@ the **header blocks** count: a body may quote a forwarded message whose lines st
 A header name may be written in any case (`subject:`, `SUBJECT:`), and other headers end with
 `Subject:` (`X-Original-Subject:`), which are not printed. A message may have no Subject.
 """)
+            + hint(tr("""
+**Hint 1.** A range that restarts at each message, a block inside it and the address that ignores the
+case are in section @@ref:addresses@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A message starts with `From` followed by a **space**; `From:` is one of its headers. The header block
+  ends at the first empty line, and the range restarts by itself at the next message.
+- Without the range, the `Subject:` lines of the forwarded messages come out too; without `^` in the
+  inner address, `X-Original-Subject:` does.
+- The `I` is glued to the address, after its last `/` and before the command.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `mail`, in `/root/sed/subjects.sed`:
+
+```
+{program}```
+
+then `sed-check subjects`.
+""").format(program=sol("subjects").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A range per message, from its `From ` line to the first empty line (the end of its
 headers); inside it, the Subject lines, case ignored:
@@ -1384,6 +1556,26 @@ header line, then one record per line.
 Print the header line, then records number {step}, {step2}, {step3}... (the line after the header is
 record 1): every {step}th record, to keep a sample of the table.
 """).format(step=d.step, step2=2 * d.step, step3=3 * d.step)
+            + hint(tr("""
+**Hint 1.** One address is enough: `FIRST~STEP` in the table of section @@ref:addresses@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- sed counts **lines**, not records: the header is line 1, and record 1 is line 2. Write down the
+  numbers of the first three lines to print, then the first one and the distance between them.
+- `0~{step}` prints the wrong lines: the header is missing, and each record is the one just before the
+  right one.
+- `cat -n /srv/export/orders.csv` numbers the lines: compare with `/root/sed/expected/sample.out`.
+""").format(step=d.step), level=2)
+            + hint(tr("""
+**Hint 3.** On `mail`, in `/root/sed/sample.sed`:
+
+```
+{program}```
+
+then `sed-check sample`.
+""").format(program=sol("sample").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** Record k is line k + 1: the lines to print are 1, {step1}, {step2}..., a step address of
 GNU sed:
@@ -1411,6 +1603,29 @@ Print the file without the block **`{block}`**, its two marks included; everythi
 other blocks too. Other blocks have names that start with `{block}` (`{block}-relay`, `{block}2`), and
 in one file of the evaluation the block `{block}` ends the file.
 """).format(block=d.block)
+            + hint(tr("""
+**Hint 1.** A range between two regular expressions is in section @@ref:addresses@@, the anchors `^`
+and `$` in section @@ref:regex@@, `d` in section @@ref:commands@@. This script runs without `-n`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- One command on one range, from the whole BEGIN mark to the whole END mark: sed prints the rest by
+  itself.
+- When the block `{block}-relay` disappears too, the first mark has no `$`: its text is also the start
+  of the other marks.
+- When the end of the file disappears with the block, the END mark is misspelt: the range never ends.
+- On the output, `grep 'MANAGED BLOCK'` must still show two whole blocks, `{block}-relay` and
+  `{block}2`.
+""").format(block=d.block), level=2)
+            + hint(tr("""
+**Hint 3.** On `mail`, in `/root/sed/block-delete.sed`:
+
+```
+{program}```
+
+then `sed-check block-delete`.
+""").format(program=sol("block-delete").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A range between the two marks, each anchored at both ends (without the `$`, the marks of
 `{block}-relay` and `{block}2` would match too):
@@ -1433,6 +1648,35 @@ in one file of the evaluation the block `{block}` ends the file.
 Section @@ref:text@@. On `config`, write the three scripts below in `/root/sed`; each is run as
 `sed -f /root/sed/NAME.sed FILE`.
 """)
+            + hint(tr("""
+**Hint 1.** `i`, `a`, `c` and `y` are in section @@ref:text@@, the addresses `1`, `$` and `A!` in
+section @@ref:addresses@@. The data of `config`: `/etc/app/app.conf` and `/etc/app/allowed-macs`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- In a script file, end the line of `i`, `a` or `c` with a backslash and write the text alone on the
+  next line, starting in the first column.
+- Everything on the line of the text belongs to the text: a `;` or a `}` written there is printed, and
+  the next command goes on a line of its own.
+- The three scripts run without `-n`: a line that you do not touch is printed by itself.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** Look at the two files with their tabs (`^I`) on `config`:
+
+```
+cat -A /etc/app/app.conf
+cat -A /etc/app/allowed-macs
+```
+
+A script that changes a few lines is best checked by the lines it changes, `<` before and `>` after:
+
+```
+sed -f /root/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
+```
+
+Then, after each script, `sed-check NAME`.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `config`: for `banner`, a file of one line, then a file with
 the banner on its line 3, run twice in a row; for `setting`, two configurations where the setting is
@@ -1455,6 +1699,29 @@ Nothing else changes. Run on its own output, the script must change nothing: the
 a file of **one line**, and **twice in a row** (`sed -f banner.sed FILE | sed -f banner.sed`) on a file
 whose line 3 is a copy of the banner.
 """).format(banner=BANNER, end=END_MARK)
+            + hint(tr("""
+**Hint 1.** The commands `i` and `a`, and the last paragraph on a change that is made once, are in
+section @@ref:text@@; the addresses `1` and `$`, the blocks and `!` in section @@ref:addresses@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two blocks, one on line 1 and one on the last line. In each, a regular expression for the whole mark
+  followed by `!`, then `i` or `a`: the command runs only when the line is not the mark yet.
+- The place counts, not the presence: a banner on line 3 says nothing about line 1.
+- `unmatched` and a brace in the message of sed: the closing brace is at the end of the line of the
+  text, where it is text. Give it a line of its own.
+- The proof is the second run: `sed -f banner.sed FILE | sed -f banner.sed` must print the same thing as
+  one run.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `config`, in `/root/sed/banner.sed`:
+
+```
+{program}```
+
+then `sed-check banner`.
+""").format(program=sol("banner").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A block on line 1 and a block on the last line; inside each, `!` runs `i` or `a` only when
 the line is not already the mark. On a file of one line both blocks run:
@@ -1474,6 +1741,27 @@ line of the setting `{key}` (the line whose first word is `{key}`, maybe after b
 with or without blanks around it) by the line `{key} = {value}`. Every other line stays, among them the
 commented-out line `#{key} = ...`, a comment that names `{key}`, and the setting `{key}_extra`.
 """).format(key=d.key, value=d.value)
+            + hint(tr("""
+**Hint 1.** The command that replaces a whole line is in section @@ref:text@@; `[[:space:]]`, `*` and
+`^` are in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Describe the line from its start: blanks or nothing, the name, blanks or nothing, `=`. The `^` keeps
+  out `#{key}` and the comment, the `=` after the name keeps out `{key}_extra`.
+- In `/etc/app/app.conf` the active line starts with a **tab** (`cat -A` shows `^I`): a space followed
+  by `*` does not match it.
+- The new line replaces the old one entirely: it is not indented.
+""").format(key=d.key), level=2)
+            + hint(tr("""
+**Hint 3.** On `config`, in `/root/sed/setting.sed`:
+
+```
+{program}```
+
+then `sed-check setting`.
+""").format(program=sol("setting").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** `c` replaces the whole line; the address allows blanks before the name and around `=`, and
 the `=` right after the name (blanks apart) keeps `{key}_extra` out:
@@ -1496,6 +1784,28 @@ capitals, separated by `-`) in the Linux form: the letters in lower case, `:` in
 (`52:54:00:ab:cd:ef`). Every other line stays as it is: the comments (which hold capitals and dashes),
 the addresses already in the Linux form, and lines that only start like an address.
 """)
+            + hint(tr("""
+**Hint 1.** The command `y` and its two lists are in section @@ref:text@@; the repetition of an item
+or of a group, `\\{N\\}` and `\\(...\\)`, in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `y` changes the whole line: without an address, the capitals and the dashes of the comments change
+  too.
+- The address describes a line from `^` to `$`: a pair of characters of `[0-9A-F]`, then five times a
+  group made of a dash and a pair.
+- `y` knows no range: `A-F` in its list means the three characters `A`, `-` and `F`. Write the six
+  letters and the dash, and in the second list the character that replaces each one, in the same order.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `config`, in `/root/sed/macs.sed`:
+
+```
+{program}```
+
+then `sed-check macs`.
+""").format(program=sol("macs").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** `y` translates the characters; its address selects the whole lines that are an address,
 since `y` changes the whole pattern space:
@@ -1526,6 +1836,34 @@ Sections @@ref:addresses@@ and @@ref:commands@@. Two more scripts on `config`, r
    whatever its length**: `\\t` for a tab, `\\\\` for a backslash, `$` at the end. The files of the
    evaluation have a backslash in a path and a long line.
 """).format(tb=d.tb_lines)
+            + hint(tr("""
+**Hint 1.** `A1,+N` is in the table of section @@ref:addresses@@, the command `l` and its number in
+the one of section @@ref:commands@@, the tab `\\t` and the alternative `\\|` in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `tracebacks.sed`: the N of `A1,+N` does not count the line `Traceback` itself. A line `+` that ends
+  with `(Traceback printed to stderr)` means that the address has no `^`.
+- `invisible.sed`: one address with an alternative, a tab anywhere or a blank at the end of the line.
+- A line of output that ends with `\\` was cut at 70 characters by `l`: its number says how long a line
+  may be.
+- `l` prints by itself, even with `-n`: a `p` beside it would print the line a second time.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `config`, in `/root/sed/tracebacks.sed`:
+
+```
+{tracebacks}```
+
+and in `/root/sed/invisible.sed`:
+
+```
+{invisible}```
+
+then `sed-check tracebacks invisible`.
+""").format(tracebacks=sol("tracebacks").partition("\n")[2],
+                  invisible=sol("invisible").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** `tracebacks.sed` is a range of N lines (GNU):
 
@@ -2115,6 +2453,67 @@ configuration dans `/etc/backup/agent.conf` et `/etc/backup/backup.ini`, et son 
 `/var/log/backup.log`.
 """,
     """
+**Hint 1.** The cycle and what `-n` changes are in section @@ref:sed@@, the addresses and the ranges
+in section @@ref:addresses@@, `p`, `d`, `=` and `q` in section @@ref:commands@@, the way to check a
+script in section @@ref:method@@. The outputs to obtain are in `/root/sed/expected`, one file per
+script.
+""": """
+**Indice 1.** Le cycle et ce que change `-n` sont dans la section @@ref:sed@@, les adresses et les
+plages dans la section @@ref:addresses@@, `p`, `d`, `=` et `q` dans la section @@ref:commands@@, la
+manière de vérifier un script dans la section @@ref:method@@. Les sorties à obtenir sont dans
+`/root/sed/expected`, un fichier par script.
+""",
+    """
+**Hint 2.**
+
+- `active.sed` runs **without** `-n`: sed prints every line that you do not delete. The three others run
+  **with** `-n`: only what you print comes out.
+- Look at the data before writing: `cat -A FILE` shows a tab as `^I` and the end of each line as `$`.
+- After `DIFFERENT`, `sed-check` marks with `-` the lines that your script does not print and with `+`
+  those that it should not print. `exit status 1` is an error in the script: the message of sed that
+  follows names its line.
+""": """
+**Indice 2.**
+
+- `active.sed` est lancé **sans** `-n` : sed affiche chaque ligne que vous ne supprimez pas. Les trois
+  autres sont lancés **avec** `-n` : seul ce que vous affichez sort.
+- Regardez les données avant d'écrire : `cat -A FICHIER` montre une tabulation par `^I` et la fin de
+  chaque ligne par `$`.
+- Après `DIFFERENT`, `sed-check` marque par `-` les lignes que votre script n'affiche pas et par `+`
+  celles qu'il ne devrait pas afficher. `exit status 1` est une erreur dans le script : le message de
+  sed qui suit nomme sa ligne.
+""",
+    """
+**Hint 3.** Write one script, check it, then go on to the next one. On `server`, for the first one:
+
+```
+sed-check active
+sed -f /root/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
+diff /root/sed/expected/active.out /tmp/mine.out
+```
+
+`diff` prints nothing when the two are the same. To see each command run and the lines it changes:
+
+```
+sed --debug -f /root/sed/active.sed /etc/backup/agent.conf
+```
+""": """
+**Indice 3.** Écrivez un script, vérifiez-le, puis passez au suivant. Sur `server`, pour le premier :
+
+```
+sed-check active
+sed -f /root/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
+diff /root/sed/expected/active.out /tmp/mine.out
+```
+
+`diff` n'affiche rien quand les deux sont identiques. Pour voir chaque commande exécutée et les lignes
+qu'elle change :
+
+```
+sed --debug -f /root/sed/active.sed /etc/backup/agent.conf
+```
+""",
+    """
 **For the instructor.** The hidden inputs of `server`: two configurations (`active`), two INI files
 (`section`: the section in the middle with an empty line between two of its settings, then last), two
 logs shared by `since` and `first-error` (the first one starts with an ERROR line; in the second one an
@@ -2150,6 +2549,51 @@ Toutes les autres lignes sont affichées inchangées, blancs compris.
 Les fichiers de l'évaluation ont des lignes de commentaire indentées par des espaces ou par une tabulation, une
 ligne qui ne contient que `#`, des lignes de blancs, des paramètres indentés, et des paramètres avec un `#` dans
 leur valeur (`status_url = https://host/#/status`), qui restent.
+""",
+    """
+**Hint 1.** The command `d` is in section @@ref:commands@@, the anchors and the classes such as
+`[[:space:]]` in section @@ref:regex@@. The example `clean.sed` of section @@ref:cmdline@@ has the form
+of the script to write.
+""": """
+**Indice 1.** La commande `d` est dans la section @@ref:commands@@, les ancres et les classes comme
+`[[:space:]]` dans la section @@ref:regex@@. L'exemple `clean.sed` de la section @@ref:cmdline@@ a la
+forme du script à écrire.
+""",
+    """
+**Hint 2.**
+
+- Two deletions, one per line of the script: the comment lines, then the lines that hold nothing but
+  blanks.
+- `/#/d` also deletes `status_url = https://.../#/status`: only blanks may come between the start of the
+  line and the `#`.
+- `/^$/d` keeps the lines of blanks, which look empty on the screen: `cat -A /etc/backup/agent.conf`
+  tells them apart (a tab is `^I`, the end of the line `$`).
+- Do not touch the blanks of the other lines: the output is compared exactly.
+""": """
+**Indice 2.**
+
+- Deux suppressions, une par ligne du script : les lignes de commentaire, puis celles qui ne contiennent
+  que des blancs.
+- `/#/d` supprime aussi `status_url = https://.../#/status` : entre le début de la ligne et le `#`, il
+  ne doit y avoir que des blancs.
+- `/^$/d` garde les lignes de blancs, qui semblent vides à l'écran : `cat -A /etc/backup/agent.conf` les
+  distingue (une tabulation est `^I`, la fin de la ligne `$`).
+- Ne touchez pas aux blancs des autres lignes : la sortie est comparée exactement.
+""",
+    """
+**Hint 3.** On `server`, in `/root/sed/active.sed`:
+
+```
+{program}```
+
+then `sed-check active`.
+""": """
+**Indice 3.** Sur `server`, dans `/root/sed/active.sed` :
+
+```
+{program}```
+
+puis `sed-check active`.
 """,
     """
 **Solution.** Two deletions; `[[:space:]]*` covers the indentation and the lines of blanks, and the `^`
@@ -2190,6 +2634,54 @@ Les fichiers de l'évaluation ont une section `[{section}-backup]` avant `[{sect
 paramètres, dans l'autre c'est la dernière section du fichier.
 """,
     """
+**Hint 1.** The ranges `A1,A2`, the blocks `{ ... }` and an example on a section of `smb.conf` are in
+section @@ref:addresses@@; the way to write a literal `[` is in section @@ref:regex@@.
+""": """
+**Indice 1.** Les plages `A1,A2`, les blocs `{ ... }` et un exemple sur une section de `smb.conf` sont
+dans la section @@ref:addresses@@ ; la manière d'écrire un `[` littéral est dans la section
+@@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- A range from the header to the next line that starts with `[` also holds that next header. In a block
+  on the range, print two things: the header of the section, and the lines that do **not** start with
+  `[` (`!`).
+- The header is written whole, `^` and `$` included: otherwise the range starts at `[{section}-backup]`
+  or at the comment.
+- Without a backslash, `[{section}]` means "one of these characters": the script prints nothing, without
+  any error.
+- Do not end the range at an empty line: a section may hold some. When the section is the last one, the
+  range goes to the end of the file by itself.
+""": """
+**Indice 2.**
+
+- Une plage de l'en-tête à la prochaine ligne qui commence par `[` contient aussi cet en-tête suivant.
+  Dans un bloc sur la plage, affichez deux choses : l'en-tête de la section, et les lignes qui ne
+  commencent **pas** par `[` (`!`).
+- L'en-tête s'écrit en entier, `^` et `$` compris : sinon la plage commence à `[{section}-backup]` ou au
+  commentaire.
+- Sans barre oblique inverse, `[{section}]` veut dire « un de ces caractères » : le script n'affiche
+  rien, sans aucune erreur.
+- Ne terminez pas la plage à une ligne vide : une section peut en contenir. Quand la section est la
+  dernière, la plage va d'elle-même jusqu'à la fin du fichier.
+""",
+    """
+**Hint 3.** On `server`, in `/root/sed/section.sed`:
+
+```
+{program}```
+
+then `sed-check section`.
+""": """
+**Indice 3.** Sur `server`, dans `/root/sed/section.sed` :
+
+```
+{program}```
+
+puis `sed-check section`.
+""",
+    """
 **Solution.** A range from the header to the next header; inside it, the header is printed, and every
 line but a header. The anchors keep `[{section}-backup]` and the comment out (`/\\[{section}/` would start
 at both):
@@ -2221,6 +2713,48 @@ Affichez le journal depuis la **première ligne du {day}** jusqu'à la **fin du 
 
 Les fichiers de l'évaluation couvrent plusieurs jours ; dans l'un d'eux, le {day} est le dernier jour. Un message
 de la veille cite la date {day}.
+""",
+    """
+**Hint 1.** A range that ends on the last line of the input: the table of section @@ref:addresses@@
+and the row "from a match to the end" of section @@ref:ref@@. The anchors are in section @@ref:regex@@.
+""": """
+**Indice 1.** Une plage qui se termine à la dernière ligne de l'entrée : le tableau de la section
+@@ref:addresses@@ et la ligne sur la fin du fichier de la section @@ref:ref@@. Les ancres sont dans la
+section @@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- No date is compared: the range starts at the first line that matches, and nothing ends it before the
+  last line.
+- When `sed-check since` shows `+` lines of the day before, the range has started in the message that
+  quotes {day}: the date of a line is at its start.
+- The first line printed must be the first one of {day}, and the last one the last line of the log
+  (`tail -n 1 /var/log/backup.log`).
+""": """
+**Indice 2.**
+
+- Aucune date n'est comparée : la plage commence à la première ligne qui correspond, et rien ne la
+  termine avant la dernière ligne.
+- Quand `sed-check since` montre des lignes `+` de la veille, la plage a commencé dans le message qui
+  cite le {day} : la date d'une ligne est à son début.
+- La première ligne affichée doit être la première du {day}, et la dernière, la dernière ligne du
+  journal (`tail -n 1 /var/log/backup.log`).
+""",
+    """
+**Hint 3.** On `server`, in `/root/sed/since.sed`:
+
+```
+{program}```
+
+then `sed-check since`.
+""": """
+**Indice 3.** Sur `server`, dans `/root/sed/since.sed` :
+
+```
+{program}```
+
+puis `sed-check since`.
 """,
     """
 **Solution.** A range to `$`, its start anchored at the beginning of the line (the date in a message
@@ -2265,6 +2799,48 @@ Les fichiers de l'évaluation ont plusieurs lignes ERROR ; dans l'un, la premiè
 ERROR, dans l'autre un message d'une ligne INFO contient le mot `ERROR` avant la première ligne ERROR.
 """,
     """
+**Hint 1.** `=`, `p` and `q` are in section @@ref:commands@@, the block that groups them under one
+address in section @@ref:addresses@@, the set `[^...]` in section @@ref:regex@@.
+""": """
+**Indice 1.** `=`, `p` et `q` sont dans la section @@ref:commands@@, le bloc qui les groupe sous une
+même adresse dans la section @@ref:addresses@@, l'ensemble `[^...]` dans la section @@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- `/ERROR/` and `/ ERROR /` also select the INFO line whose message holds the word: it is the first line
+  of `/var/log/backup.log`. Describe the line from its start: a field without blanks, a space, another
+  field, a space, then the level.
+- One address, one block, three commands in the order of the output; the one that stops sed comes last.
+- Every ERROR line is printed: the command that stops is missing. Nothing is printed: it is outside the
+  block, and stops sed on line 1.
+""": """
+**Indice 2.**
+
+- `/ERROR/` et `/ ERROR /` sélectionnent aussi la ligne INFO dont le message contient le mot : c'est la
+  première ligne de `/var/log/backup.log`. Décrivez la ligne depuis son début : un champ sans blanc, une
+  espace, un autre champ, une espace, puis le niveau.
+- Une adresse, un bloc, trois commandes dans l'ordre de la sortie ; celle qui arrête sed vient en
+  dernier.
+- Toutes les lignes ERROR s'affichent : la commande qui arrête manque. Rien ne s'affiche : elle est hors
+  du bloc, et arrête sed à la ligne 1.
+""",
+    """
+**Hint 3.** On `server`, in `/root/sed/first-error.sed`:
+
+```
+{program}```
+
+then `sed-check first-error`.
+""": """
+**Indice 3.** Sur `server`, dans `/root/sed/first-error.sed` :
+
+```
+{program}```
+
+puis `sed-check first-error`.
+""",
+    """
 **Solution.** The level is the third field: the address writes the two fields before it; `=` prints the
 number, `p` the line, `q` stops at once (without `q` every ERROR line would be printed):
 
@@ -2284,6 +2860,57 @@ numéro, `p` la ligne, `q` s'arrête aussitôt (sans `q`, chaque ligne ERROR ser
 Sections @@ref:addresses@@ and @@ref:regex@@. On `mail`, write the three scripts below in `/root/sed`.
 """: """
 Sections @@ref:addresses@@ et @@ref:regex@@. Sur `mail`, écrivez les trois scripts ci-dessous dans `/root/sed`.
+""",
+    """
+**Hint 1.** The ranges that restart, the blocks, `FIRST~STEP` and `/regex/I` are in section
+@@ref:addresses@@, the anchors in section @@ref:regex@@. The data of `mail`: `/var/mail/root`,
+`/srv/export/orders.csv` and `/etc/postfix/main.cf`.
+""": """
+**Indice 1.** Les plages qui recommencent, les blocs, `PREMIER~PAS` et `/regex/I` sont dans la section
+@@ref:addresses@@, les ancres dans la section @@ref:regex@@. Les données de `mail` : `/var/mail/root`,
+`/srv/export/orders.csv` et `/etc/postfix/main.cf`.
+""",
+    """
+**Hint 2.**
+
+- Print the lines that a range selects before you act on them: `sed -n '/start/,/end/p' FILE`; the real
+  command replaces `p` afterwards.
+- `subjects.sed` and `sample.sed` run with `-n`, `block-delete.sed` without: there, everything you do
+  not delete is printed.
+- When A2 never matches, a range goes to the end of the file: lines missing at the end of the output
+  come from there.
+""": """
+**Indice 2.**
+
+- Affichez les lignes qu'une plage sélectionne avant d'agir sur elles :
+  `sed -n '/début/,/fin/p' FICHIER` ; la vraie commande remplace `p` ensuite.
+- `subjects.sed` et `sample.sed` sont lancés avec `-n`, `block-delete.sed` sans : là, tout ce que vous
+  ne supprimez pas s'affiche.
+- Quand A2 ne correspond jamais, une plage va jusqu'à la fin du fichier : c'est de là que viennent des
+  lignes manquantes à la fin de la sortie.
+""",
+    """
+**Hint 3.** What to look at on `mail` before writing: the headers of the first message, the first
+lines of the table with their numbers, the marks of the blocks:
+
+```
+sed -n '1,/^$/p' /var/mail/root
+cat -n /srv/export/orders.csv | head
+grep -n 'MANAGED BLOCK' /etc/postfix/main.cf
+```
+
+Then, after each script, `sed-check NAME`, and `sed-check` alone at the end.
+""": """
+**Indice 3.** Ce qu'il faut regarder sur `mail` avant d'écrire : les en-têtes du premier message, les
+premières lignes de la table avec leurs numéros, les marques des blocs :
+
+```
+sed -n '1,/^$/p' /var/mail/root
+cat -n /srv/export/orders.csv | head
+grep -n 'MANAGED BLOCK' /etc/postfix/main.cf
+```
+
+Ensuite, après chaque script, `sed-check NOM`, et `sed-check` seul à la fin.
 """,
     """
 **For the instructor.** The hidden inputs of `mail`: two mboxes (`subjects`: the three spellings of the
@@ -2319,6 +2946,45 @@ en-têtes se terminent par `Subject:` (`X-Original-Subject:`) : ceux-là ne sont
 n'avoir aucun Subject.
 """,
     """
+**Hint 1.** A range that restarts at each message, a block inside it and the address that ignores the
+case are in section @@ref:addresses@@.
+""": """
+**Indice 1.** Une plage qui recommence à chaque message, un bloc à l'intérieur et l'adresse qui ignore
+la casse sont dans la section @@ref:addresses@@.
+""",
+    """
+**Hint 2.**
+
+- A message starts with `From` followed by a **space**; `From:` is one of its headers. The header block
+  ends at the first empty line, and the range restarts by itself at the next message.
+- Without the range, the `Subject:` lines of the forwarded messages come out too; without `^` in the
+  inner address, `X-Original-Subject:` does.
+- The `I` is glued to the address, after its last `/` and before the command.
+""": """
+**Indice 2.**
+
+- Un message commence par `From` suivi d'une **espace** ; `From:` est l'un de ses en-têtes. Le bloc
+  d'en-têtes se termine à la première ligne vide, et la plage recommence d'elle-même au message suivant.
+- Sans la plage, les lignes `Subject:` des messages transférés sortent aussi ; sans `^` dans l'adresse
+  intérieure, c'est `X-Original-Subject:`.
+- Le `I` est collé à l'adresse, après son dernier `/` et avant la commande.
+""",
+    """
+**Hint 3.** On `mail`, in `/root/sed/subjects.sed`:
+
+```
+{program}```
+
+then `sed-check subjects`.
+""": """
+**Indice 3.** Sur `mail`, dans `/root/sed/subjects.sed` :
+
+```
+{program}```
+
+puis `sed-check subjects`.
+""",
+    """
 **Solution.** A range per message, from its `From ` line to the first empty line (the end of its
 headers); inside it, the Subject lines, case ignored:
 
@@ -2345,6 +3011,44 @@ Commande : `sed -n -f /root/sed/sample.sed FICHIER`, `FICHIER` étant un export 
 
 Affichez la ligne d'en-tête, puis les enregistrements numéro {step}, {step2}, {step3}... (la ligne qui suit
 l'en-tête est l'enregistrement 1) : un enregistrement sur {step}, pour garder un échantillon de la table.
+""",
+    """
+**Hint 1.** One address is enough: `FIRST~STEP` in the table of section @@ref:addresses@@.
+""": """
+**Indice 1.** Une seule adresse suffit : `PREMIER~PAS`, dans le tableau de la section @@ref:addresses@@.
+""",
+    """
+**Hint 2.**
+
+- sed counts **lines**, not records: the header is line 1, and record 1 is line 2. Write down the
+  numbers of the first three lines to print, then the first one and the distance between them.
+- `0~{step}` prints the wrong lines: the header is missing, and each record is the one just before the
+  right one.
+- `cat -n /srv/export/orders.csv` numbers the lines: compare with `/root/sed/expected/sample.out`.
+""": """
+**Indice 2.**
+
+- sed compte des **lignes**, pas des enregistrements : l'en-tête est la ligne 1, et l'enregistrement 1
+  la ligne 2. Notez les numéros des trois premières lignes à afficher, puis le premier et l'écart entre
+  eux.
+- `0~{step}` affiche les mauvaises lignes : l'en-tête manque, et chaque enregistrement est celui qui
+  précède le bon.
+- `cat -n /srv/export/orders.csv` numérote les lignes : comparez avec `/root/sed/expected/sample.out`.
+""",
+    """
+**Hint 3.** On `mail`, in `/root/sed/sample.sed`:
+
+```
+{program}```
+
+then `sed-check sample`.
+""": """
+**Indice 3.** Sur `mail`, dans `/root/sed/sample.sed` :
+
+```
+{program}```
+
+puis `sed-check sample`.
 """,
     """
 **Solution.** Record k is line k + 1: the lines to print are 1, {step1}, {step2}..., a step address of
@@ -2389,6 +3093,51 @@ blocs aussi. D'autres blocs ont des noms qui commencent par `{block}` (`{block}-
 fichier de l'évaluation le bloc `{block}` termine le fichier.
 """,
     """
+**Hint 1.** A range between two regular expressions is in section @@ref:addresses@@, the anchors `^`
+and `$` in section @@ref:regex@@, `d` in section @@ref:commands@@. This script runs without `-n`.
+""": """
+**Indice 1.** Une plage entre deux expressions régulières est dans la section @@ref:addresses@@, les
+ancres `^` et `$` dans la section @@ref:regex@@, `d` dans la section @@ref:commands@@. Ce script est
+lancé sans `-n`.
+""",
+    """
+**Hint 2.**
+
+- One command on one range, from the whole BEGIN mark to the whole END mark: sed prints the rest by
+  itself.
+- When the block `{block}-relay` disappears too, the first mark has no `$`: its text is also the start
+  of the other marks.
+- When the end of the file disappears with the block, the END mark is misspelt: the range never ends.
+- On the output, `grep 'MANAGED BLOCK'` must still show two whole blocks, `{block}-relay` and
+  `{block}2`.
+""": """
+**Indice 2.**
+
+- Une commande sur une plage, de la marque BEGIN entière à la marque END entière : sed affiche le reste
+  de lui-même.
+- Quand le bloc `{block}-relay` disparaît aussi, la première marque n'a pas de `$` : son texte est aussi
+  le début des autres marques.
+- Quand la fin du fichier disparaît avec le bloc, la marque END est mal écrite : la plage ne se termine
+  jamais.
+- Sur la sortie, `grep 'MANAGED BLOCK'` doit encore montrer deux blocs entiers, `{block}-relay` et
+  `{block}2`.
+""",
+    """
+**Hint 3.** On `mail`, in `/root/sed/block-delete.sed`:
+
+```
+{program}```
+
+then `sed-check block-delete`.
+""": """
+**Indice 3.** Sur `mail`, dans `/root/sed/block-delete.sed` :
+
+```
+{program}```
+
+puis `sed-check block-delete`.
+""",
+    """
 **Solution.** A range between the two marks, each anchored at both ends (without the `$`, the marks of
 `{block}-relay` and `{block}2` would match too):
 
@@ -2410,6 +3159,62 @@ Section @@ref:text@@. On `config`, write the three scripts below in `/root/sed`;
 """: """
 Section @@ref:text@@. Sur `config`, écrivez les trois scripts ci-dessous dans `/root/sed` ; chacun est lancé par
 `sed -f /root/sed/NOM.sed FICHIER`.
+""",
+    """
+**Hint 1.** `i`, `a`, `c` and `y` are in section @@ref:text@@, the addresses `1`, `$` and `A!` in
+section @@ref:addresses@@. The data of `config`: `/etc/app/app.conf` and `/etc/app/allowed-macs`.
+""": """
+**Indice 1.** `i`, `a`, `c` et `y` sont dans la section @@ref:text@@, les adresses `1`, `$` et `A!` dans
+la section @@ref:addresses@@. Les données de `config` : `/etc/app/app.conf` et `/etc/app/allowed-macs`.
+""",
+    """
+**Hint 2.**
+
+- In a script file, end the line of `i`, `a` or `c` with a backslash and write the text alone on the
+  next line, starting in the first column.
+- Everything on the line of the text belongs to the text: a `;` or a `}` written there is printed, and
+  the next command goes on a line of its own.
+- The three scripts run without `-n`: a line that you do not touch is printed by itself.
+""": """
+**Indice 2.**
+
+- Dans un fichier de script, terminez la ligne de `i`, `a` ou `c` par une barre oblique inverse et
+  écrivez le texte seul sur la ligne suivante, à partir de la première colonne.
+- Tout ce qui est sur la ligne du texte fait partie du texte : un `;` ou un `}` écrit là est affiché, et
+  la commande suivante va sur une ligne à part.
+- Les trois scripts sont lancés sans `-n` : une ligne que vous ne touchez pas s'affiche d'elle-même.
+""",
+    """
+**Hint 3.** Look at the two files with their tabs (`^I`) on `config`:
+
+```
+cat -A /etc/app/app.conf
+cat -A /etc/app/allowed-macs
+```
+
+A script that changes a few lines is best checked by the lines it changes, `<` before and `>` after:
+
+```
+sed -f /root/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
+```
+
+Then, after each script, `sed-check NAME`.
+""": """
+**Indice 3.** Regardez les deux fichiers avec leurs tabulations (`^I`) sur `config` :
+
+```
+cat -A /etc/app/app.conf
+cat -A /etc/app/allowed-macs
+```
+
+Un script qui change quelques lignes se vérifie le mieux par les lignes qu'il change, `<` avant et `>`
+après :
+
+```
+sed -f /root/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
+```
+
+Ensuite, après chaque script, `sed-check NOM`.
 """,
     """
 **For the instructor.** The hidden inputs of `config`: for `banner`, a file of one line, then a file with
@@ -2445,6 +3250,51 @@ fichier d'**une ligne**, et **deux fois de suite** (`sed -f banner.sed FICHIER |
 fichier dont la ligne 3 est une copie de la bannière.
 """,
     """
+**Hint 1.** The commands `i` and `a`, and the last paragraph on a change that is made once, are in
+section @@ref:text@@; the addresses `1` and `$`, the blocks and `!` in section @@ref:addresses@@.
+""": """
+**Indice 1.** Les commandes `i` et `a`, et le dernier paragraphe sur une modification faite une seule
+fois, sont dans la section @@ref:text@@ ; les adresses `1` et `$`, les blocs et `!` dans la section
+@@ref:addresses@@.
+""",
+    """
+**Hint 2.**
+
+- Two blocks, one on line 1 and one on the last line. In each, a regular expression for the whole mark
+  followed by `!`, then `i` or `a`: the command runs only when the line is not the mark yet.
+- The place counts, not the presence: a banner on line 3 says nothing about line 1.
+- `unmatched` and a brace in the message of sed: the closing brace is at the end of the line of the
+  text, where it is text. Give it a line of its own.
+- The proof is the second run: `sed -f banner.sed FILE | sed -f banner.sed` must print the same thing as
+  one run.
+""": """
+**Indice 2.**
+
+- Deux blocs, un sur la ligne 1 et un sur la dernière ligne. Dans chacun, une expression régulière pour
+  la marque entière suivie de `!`, puis `i` ou `a` : la commande ne s'exécute que si la ligne n'est pas
+  encore la marque.
+- C'est la place qui compte, pas la présence : une bannière sur la ligne 3 ne dit rien de la ligne 1.
+- `unmatched` et une accolade dans le message de sed : l'accolade fermante est au bout de la ligne du
+  texte, où elle est du texte. Donnez-lui une ligne à part.
+- La preuve est la deuxième exécution : `sed -f banner.sed FICHIER | sed -f banner.sed` doit afficher la
+  même chose qu'une seule.
+""",
+    """
+**Hint 3.** On `config`, in `/root/sed/banner.sed`:
+
+```
+{program}```
+
+then `sed-check banner`.
+""": """
+**Indice 3.** Sur `config`, dans `/root/sed/banner.sed` :
+
+```
+{program}```
+
+puis `sed-check banner`.
+""",
+    """
 **Solution.** A block on line 1 and a block on the last line; inside each, `!` runs `i` or `a` only when
 the line is not already the mark. On a file of one line both blocks run:
 
@@ -2469,6 +3319,45 @@ commented-out line `#{key} = ...`, a comment that names `{key}`, and the setting
 **active** du paramètre `{key}` (la ligne dont le premier mot est `{key}`, éventuellement précédé de blancs, et
 suivi de `=`, avec ou sans blancs autour) par la ligne `{key} = {value}`. Toutes les autres lignes restent, dont
 la ligne commentée `#{key} = ...`, un commentaire qui nomme `{key}`, et le paramètre `{key}_extra`.
+""",
+    """
+**Hint 1.** The command that replaces a whole line is in section @@ref:text@@; `[[:space:]]`, `*` and
+`^` are in section @@ref:regex@@.
+""": """
+**Indice 1.** La commande qui remplace une ligne entière est dans la section @@ref:text@@ ;
+`[[:space:]]`, `*` et `^` sont dans la section @@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- Describe the line from its start: blanks or nothing, the name, blanks or nothing, `=`. The `^` keeps
+  out `#{key}` and the comment, the `=` after the name keeps out `{key}_extra`.
+- In `/etc/app/app.conf` the active line starts with a **tab** (`cat -A` shows `^I`): a space followed
+  by `*` does not match it.
+- The new line replaces the old one entirely: it is not indented.
+""": """
+**Indice 2.**
+
+- Décrivez la ligne depuis son début : des blancs ou rien, le nom, des blancs ou rien, `=`. Le `^`
+  écarte `#{key}` et le commentaire, le `=` après le nom écarte `{key}_extra`.
+- Dans `/etc/app/app.conf`, la ligne active commence par une **tabulation** (`cat -A` montre `^I`) : une
+  espace suivie de `*` ne lui correspond pas.
+- La nouvelle ligne remplace entièrement l'ancienne : elle n'est pas indentée.
+""",
+    """
+**Hint 3.** On `config`, in `/root/sed/setting.sed`:
+
+```
+{program}```
+
+then `sed-check setting`.
+""": """
+**Indice 3.** Sur `config`, dans `/root/sed/setting.sed` :
+
+```
+{program}```
+
+puis `sed-check setting`.
 """,
     """
 **Solution.** `c` replaces the whole line; the address allows blanks before the name and around `=`, and
@@ -2502,6 +3391,48 @@ de chiffres hexadécimaux en majuscules, séparées par `-`) : les lettres en mi
 (`52:54:00:ab:cd:ef`). Toutes les autres lignes restent telles quelles : les commentaires (qui contiennent des
 majuscules et des tirets), les adresses déjà sous la forme Linux, et les lignes qui commencent seulement comme une
 adresse.
+""",
+    """
+**Hint 1.** The command `y` and its two lists are in section @@ref:text@@; the repetition of an item
+or of a group, `\\{N\\}` and `\\(...\\)`, in section @@ref:regex@@.
+""": """
+**Indice 1.** La commande `y` et ses deux listes sont dans la section @@ref:text@@ ; la répétition d'un
+élément ou d'un groupe, `\\{N\\}` et `\\(...\\)`, dans la section @@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- `y` changes the whole line: without an address, the capitals and the dashes of the comments change
+  too.
+- The address describes a line from `^` to `$`: a pair of characters of `[0-9A-F]`, then five times a
+  group made of a dash and a pair.
+- `y` knows no range: `A-F` in its list means the three characters `A`, `-` and `F`. Write the six
+  letters and the dash, and in the second list the character that replaces each one, in the same order.
+""": """
+**Indice 2.**
+
+- `y` change toute la ligne : sans adresse, les majuscules et les tirets des commentaires changent
+  aussi.
+- L'adresse décrit une ligne de `^` à `$` : une paire de caractères de `[0-9A-F]`, puis cinq fois un
+  groupe formé d'un tiret et d'une paire.
+- `y` ne connaît pas les intervalles : `A-F` dans sa liste veut dire les trois caractères `A`, `-` et
+  `F`. Écrivez les six lettres et le tiret, et dans la seconde liste le caractère qui remplace chacun,
+  dans le même ordre.
+""",
+    """
+**Hint 3.** On `config`, in `/root/sed/macs.sed`:
+
+```
+{program}```
+
+then `sed-check macs`.
+""": """
+**Indice 3.** Sur `config`, dans `/root/sed/macs.sed` :
+
+```
+{program}```
+
+puis `sed-check macs`.
 """,
     """
 **Solution.** `y` translates the characters; its address selects the whole lines that are an address,
@@ -2542,6 +3473,59 @@ Sections @@ref:addresses@@ et @@ref:commands@@. Deux scripts de plus sur `config
    la montre, **sur une seule ligne de sortie quelle que soit sa longueur** : `\\t` pour une tabulation, `\\\\` pour
    une barre oblique inverse, `$` à la fin. Les fichiers de l'évaluation ont une barre oblique inverse dans un
    chemin et une longue ligne.
+""",
+    """
+**Hint 1.** `A1,+N` is in the table of section @@ref:addresses@@, the command `l` and its number in
+the one of section @@ref:commands@@, the tab `\\t` and the alternative `\\|` in section @@ref:regex@@.
+""": """
+**Indice 1.** `A1,+N` est dans le tableau de la section @@ref:addresses@@, la commande `l` et son nombre
+dans celui de la section @@ref:commands@@, la tabulation `\\t` et l'alternative `\\|` dans la section
+@@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- `tracebacks.sed`: the N of `A1,+N` does not count the line `Traceback` itself. A line `+` that ends
+  with `(Traceback printed to stderr)` means that the address has no `^`.
+- `invisible.sed`: one address with an alternative, a tab anywhere or a blank at the end of the line.
+- A line of output that ends with `\\` was cut at 70 characters by `l`: its number says how long a line
+  may be.
+- `l` prints by itself, even with `-n`: a `p` beside it would print the line a second time.
+""": """
+**Indice 2.**
+
+- `tracebacks.sed` : le N de `A1,+N` ne compte pas la ligne `Traceback` elle-même. Une ligne `+` qui se
+  termine par `(Traceback printed to stderr)` veut dire que l'adresse n'a pas de `^`.
+- `invisible.sed` : une seule adresse avec une alternative, une tabulation n'importe où ou un blanc à la
+  fin de la ligne.
+- Une ligne de sortie qui se termine par `\\` a été coupée à 70 caractères par `l` : son nombre dit
+  quelle longueur une ligne peut avoir.
+- `l` affiche de lui-même, même avec `-n` : un `p` à côté afficherait la ligne une seconde fois.
+""",
+    """
+**Hint 3.** On `config`, in `/root/sed/tracebacks.sed`:
+
+```
+{tracebacks}```
+
+and in `/root/sed/invisible.sed`:
+
+```
+{invisible}```
+
+then `sed-check tracebacks invisible`.
+""": """
+**Indice 3.** Sur `config`, dans `/root/sed/tracebacks.sed` :
+
+```
+{tracebacks}```
+
+et dans `/root/sed/invisible.sed` :
+
+```
+{invisible}```
+
+puis `sed-check tracebacks invisible`.
 """,
     """
 **Solution.** `tracebacks.sed` is a range of N lines (GNU):

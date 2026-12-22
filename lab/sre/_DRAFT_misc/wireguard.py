@@ -25,7 +25,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict
 
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from firewall import get_ruleset, ruleset_mentions
 from ips import random_ipv4networks, random_ipv4s
@@ -944,6 +944,58 @@ trois minutes sans trafic et relisez `wg show`. Essayez enfin `ping {vpn_laptop}
 que dit `ping` ?
 """).format(port=WG_PORT, vpn_srv=d.ips.vpn_srv.ip, vpn_gwb=d.ips.vpn_gwb.ip, vpn_laptop=d.ips.vpn_laptop.ip,
             srv_wan=d.ips.srv_wan.ip, gwb_wan=d.ips.gwb_wan.ip)
+            + hint(tr("""
+**Indice 1.** Les commandes `wg genkey`, `wg pubkey` et `wg set` sont dans les sections @@ref:model@@
+et @@ref:tools@@ ; ce que montre `wg show` quand un tunnel ne monte pas, dans la section
+@@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Chaque machine reçoit la clé publique de **l'autre** : la ligne `peer:` de `wg show` sur `gwb` doit
+  être la ligne `public key:` de `wg show` sur `srv`, et réciproquement.
+- Aucune ligne `peer:` après `wg set` ? Vous avez donné à la machine sa propre clé publique.
+- Une clé fausse ne donne aucun message d'erreur : la ligne `latest handshake` n'apparaît pas. Elle
+  n'apparaît qu'après un premier paquet : lancez un `ping` avant de conclure.
+- `private.key` doit rester la clé de `wg0`. Si vous relancez `wg genkey`, refaites
+  `wg set wg0 private-key /etc/wireguard/private.key` et donnez la nouvelle clé publique à l'autre
+  machine.
+- `umask 077` ne vaut que dans le shell où il a été tapé : vérifiez le mode de `private.key` (`ls -l`).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Les mêmes commandes sur `srv` **et** sur `gwb` : la clé publique de chacune est déposée
+dans `/shared`, sous le nom de sa machine.
+
+```
+cd /etc/wireguard
+umask 077
+wg genkey > private.key
+wg pubkey < private.key > public.key
+cp public.key /shared/$(hostname).pub
+```
+
+Puis sur `srv` :
+
+```
+ip link add wg0 type wireguard
+wg set wg0 private-key /etc/wireguard/private.key listen-port {port} \\
+       peer $(cat /shared/gwb.pub) allowed-ips {vpn_gwb}/32 endpoint {gwb_wan}:{port}
+ip address add {vpn_srv}/24 dev wg0
+ip link set wg0 up
+```
+
+et sur `gwb` :
+
+```
+ip link add wg0 type wireguard
+wg set wg0 private-key /etc/wireguard/private.key listen-port {port} \\
+       peer $(cat /shared/srv.pub) allowed-ips {vpn_srv}/32 endpoint {srv_wan}:{port}
+ip address add {vpn_gwb}/24 dev wg0
+ip link set wg0 up
+ping -c 3 {vpn_srv}
+```
+""").format(port=WG_PORT, vpn_srv=d.ips.vpn_srv.ip, vpn_gwb=d.ips.vpn_gwb.ip,
+                  srv_wan=d.ips.srv_wan.ip, gwb_wan=d.ips.gwb_wan.ip), level=3)
             + tr("""
 - protocole et port vus sur le `wan` pendant le `ping` : @@{proto:>UDP|TCP|ICMP|ESP}@@ @@{port:[0-9]+}@@
 - le `ping` (ICMP) est-il visible en clair sur le `wan` ? @@{icmp_wan:>non, il est chiffré dans les datagrammes UDP|oui, entre les deux adresses du tunnel|oui, entre les deux adresses publiques}@@
@@ -951,6 +1003,16 @@ que dit `ping` ?
 - quand a lieu une poignée de main ? @@{handshake:>quand il y a un paquet à envoyer, puis toutes les deux minutes tant que le trafic dure|une seule fois, à la création de l'interface|toutes les secondes, en permanence}@@
 - `ping` de l'adresse VPN de `laptop` depuis `gwb` : @@{nopeer:>Required key not available : aucun pair n'a cette destination dans ses AllowedIPs|Destination address required : le pair n'a pas d'endpoint|le ping part vers srv qui le jette en silence}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le protocole, le port et la visibilité du `ping` se lisent dans la sortie de `tcpdump -ni eth0`,
+  **sans filtre**, sur `srv` pendant un `ping`.
+- Ce qui identifie un pair est à la fin de la section @@ref:model@@, le moment des poignées de main dans
+  la section @@ref:protocol@@.
+- Le dernier `ping` affiche son message d'erreur ; le tableau de la section @@ref:diagnostic@@ en donne
+  la cause.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Sur `srv` (clés de l'état `final`) :
 
@@ -1070,6 +1132,67 @@ et `ip route` ; puis démontez-la (`wg-quick down wg0`) et activez l'unité :
 Que se passe-t-il si on lance `systemctl start wg-quick@wg0` alors que `wg0` a été montée à la main ?
 """).format(port=WG_PORT, vpn_srv=d.ips.vpn_srv.ip, vpn_gwb=d.ips.vpn_gwb.ip, srv_wan=d.ips.srv_wan.ip,
             gwb_wan=d.ips.gwb_wan.ip)
+            + hint(tr("""
+**Indice 1.** Le format de `wg0.conf`, ce que fait `wg-quick` et l'unité `wg-quick@wg0` sont dans la
+section @@ref:tools@@ ; la commande qui montre les erreurs de l'unité est dans la section
+@@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le fichier contient **les clés elles-mêmes** (44 caractères, le `=` final compris), pas le chemin de
+  `private.key` : sinon `Key is not the correct length or format` et `Configuration parsing error`.
+- Gardez les clés de la partie 1 : avec une nouvelle paire, l'autre machine ne vous reconnaît plus.
+- `Line unrecognized` : la ligne est dans la mauvaise section. `Address` et `ListenPort` vont dans
+  `[Interface]`, `Endpoint` et `AllowedIPs` dans `[Peer]`.
+- L'unité ne démarre pas : `journalctl -u wg-quick@wg0` montre la commande qui a échoué. Et `start` ne
+  suffit pas : `systemctl is-enabled wg-quick@wg0` doit répondre `enabled` sur les deux machines.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** `$(cat …)` met la clé à sa place ; `/shared/gwb.pub` et `/shared/srv.pub` sont des
+copies de `public.key` de `gwb` et de `srv`. Sur `srv` :
+
+```
+ip link del wg0
+cd /etc/wireguard
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_srv}/24
+ListenPort = {port}
+
+[Peer]
+# gwb
+PublicKey = $(cat /shared/gwb.pub)
+Endpoint = {gwb_wan}:{port}
+AllowedIPs = {vpn_gwb}/32
+EOF
+chmod 600 wg0.conf
+systemctl enable --now wg-quick@wg0
+```
+
+et sur `gwb` :
+
+```
+ip link del wg0
+cd /etc/wireguard
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_gwb}/24
+ListenPort = {port}
+
+[Peer]
+# srv
+PublicKey = $(cat /shared/srv.pub)
+Endpoint = {srv_wan}:{port}
+AllowedIPs = {vpn_srv}/32
+EOF
+chmod 600 wg0.conf
+systemctl enable --now wg-quick@wg0
+```
+""").format(port=WG_PORT, vpn_srv=d.ips.vpn_srv.ip, vpn_gwb=d.ips.vpn_gwb.ip,
+                  srv_wan=d.ips.srv_wan.ip, gwb_wan=d.ips.gwb_wan.ip), level=3)
             + tr("""
 - `wg-quick strip wg0` retire du fichier : @@{strip:>les clés propres à wg-quick (Address, DNS, MTU, Table, PostUp…), que wg ne connaît pas|la clé privée|les sections [Peer]}@@
 - après `wg-quick up`, `ip route` montre : @@{route:>la route du réseau de l'Address, plus une route par préfixe des AllowedIPs|aucune route : WireGuard route par les clés|seulement une route par défaut vers wg0}@@
@@ -1077,6 +1200,16 @@ Que se passe-t-il si on lance `systemctl start wg-quick@wg0` alors que `wg0` a �
 - mode du fichier `wg0.conf` : @@{mode:>600 : il contient la clé privée|644 : il ne contient que des clés publiques|755 : wg-quick l'exécute}@@
 - `systemctl start wg-quick@wg0` alors que `wg0` a été montée à la main : @@{already:>systemctl start échoue (wg0 already exists) et l'unité est failed : démonter d'abord|l'unité prend le contrôle de l'interface existante|l'interface est recréée avec le fichier}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Lignes retirées : `diff /etc/wireguard/wg0.conf <(wg-quick strip wg0)`, à comparer avec la section
+  @@ref:tools@@, qui dit aussi quelles routes `wg-quick` ajoute (vérifiez avec `ip route`), comment
+  appliquer un fichier modifié, et le mode du fichier.
+- Interface montée à la main : essayez sur `gwb`, `systemctl stop wg-quick@wg0`, `wg-quick up wg0`,
+  `systemctl start wg-quick@wg0`, puis `systemctl status wg-quick@wg0`. Pour revenir en arrière :
+  `wg-quick down wg0`, puis `systemctl start wg-quick@wg0`.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `/etc/wireguard/wg0.conf` sur `srv` (clés de l'état `final` ; tel qu'il sera à la fin
 de la partie 2, les parties 3, 5 et 7 y ajoutent des pairs) :
@@ -1188,6 +1321,79 @@ udp` pendant une minute sans autre trafic : les *keepalives*. Sur `srv`, `ping {
 le concentrateur joint le poste derrière le NAT.
 """).format(port=WG_PORT, vpn=vpn, vpn_srv=d.ips.vpn_srv.ip, vpn_laptop=d.ips.vpn_laptop.ip, srv_wan=d.ips.srv_wan.ip,
             vpn_colleague=d.ips.vpn_colleague.ip, vpn_oldpc=d.ips.vpn_oldpc.ip)
+            + hint(tr("""
+**Indice 1.** Le poste derrière un NAT est décrit dans la section @@ref:nat@@, les paramètres d'un
+pair dans le tableau de la section @@ref:model@@, les `AllowedIPs` d'un poste nomade dans celui de la
+section @@ref:allowed-ips@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Modifier `wg0.conf` sur `srv` ne change rien à `wg0` : appliquez-le, puis `wg show` doit y lister
+  quatre pairs (`gwb`, `laptop`, `colleague`, `oldpc`).
+- `srv` ne répond pas à une clé qu'il ne connaît pas : sur `laptop`, `wg show` montre alors
+  `transfer: 0 B received` et pas de `latest handshake`.
+- `PersistentKeepalive` va dans la section `[Peer]` du fichier de `laptop` ; dans `[Interface]`, il
+  donne `Line unrecognized`.
+- Les clés de `colleague` et de `oldpc` se recopient entières depuis le tableau de la première question,
+  le `=` final compris.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `laptop` (`/shared/srv.pub` : une copie de `public.key` de `srv`) :
+
+```
+cd /etc/wireguard
+umask 077
+wg genkey | tee private.key | wg pubkey > public.key
+cp public.key /shared/laptop.pub
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_laptop}/24
+
+[Peer]
+# srv
+PublicKey = $(cat /shared/srv.pub)
+Endpoint = {srv_wan}:{port}
+AllowedIPs = {vpn}
+PersistentKeepalive = {keepalive}
+EOF
+```
+
+Puis sur `srv` (`>>` ajoute à la fin du fichier) :
+
+```
+cd /etc/wireguard
+cat >> wg0.conf <<EOF
+
+[Peer]
+# laptop
+PublicKey = $(cat /shared/laptop.pub)
+AllowedIPs = {vpn_laptop}/32
+
+[Peer]
+# colleague
+PublicKey = {pub_colleague}
+AllowedIPs = {vpn_colleague}/32
+
+[Peer]
+# oldpc
+PublicKey = {pub_oldpc}
+AllowedIPs = {vpn_oldpc}/32
+EOF
+wg syncconf wg0 <(wg-quick strip wg0)
+```
+
+Enfin sur `laptop` :
+
+```
+systemctl enable --now wg-quick@wg0
+ping -c 3 {vpn_srv}
+```
+""").format(port=WG_PORT, vpn=vpn, vpn_srv=d.ips.vpn_srv.ip, vpn_laptop=d.ips.vpn_laptop.ip,
+                  srv_wan=d.ips.srv_wan.ip, pub_colleague=pub_colleague,
+                  vpn_colleague=d.ips.vpn_colleague.ip, pub_oldpc=pub_oldpc, vpn_oldpc=d.ips.vpn_oldpc.ip,
+                  keepalive=KEEPALIVE), level=3)
             + tr("""
 - l'*endpoint* du nomade affiché par `wg show` sur `srv` : @@{endpoint:>l'adresse publique de la box et un port choisi par son NAT|l'adresse du nomade dans le réseau de l'hôtel et le port 51820|l'adresse VPN du nomade}@@
 - `PersistentKeepalive = 25` sert à : @@{keepalive:>garder ouverte la traduction NAT de la box pour que srv puisse joindre le nomade à tout moment|renouveler les clés de session toutes les 25 secondes|mesurer le délai aller-retour}@@
@@ -1195,6 +1401,14 @@ le concentrateur joint le poste derrière le NAT.
 - qui peut initier la poignée de main ? @@{initiator:>seul le nomade : srv ne connaît son endpoint qu'après son premier paquet|seul srv : c'est le serveur|l'un ou l'autre, indifféremment}@@
 - pour ajouter le portable d'un collègue, on lui demande : @@{colleague_key:>sa clé publique seulement, et on lui donne celle de srv|sa clé privée, pour la mettre dans wg0.conf de srv|un mot de passe}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- L'*endpoint* : la ligne `endpoint:` du pair `laptop` dans `wg show` sur `srv`, à comparer avec les
+  adresses du tableau de la première question.
+- Le rôle de `PersistentKeepalive`, le `ListenPort` et qui appelle qui sont dans la section @@ref:nat@@.
+- Ce que deux pairs échangent à l'avance est dans le dernier paragraphe de la section @@ref:model@@.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `/etc/wireguard/wg0.conf` sur `laptop` (fin de partie 3) :
 
@@ -1302,6 +1516,44 @@ Le poste `laptop` doit atteindre les machines du site A (`m1`, réseau `{lana}`)
 3. Depuis `laptop` : `curl http://{m1}/secret.txt` et `curl http://{m1}/` (la page affiche
    l'adresse du client telle que `m1` la voit).
 """).format(lana=lana, m1=d.ips.m1.ip, vpn=vpn)
+            + hint(tr("""
+**Indice 1.** Le cas du LAN derrière le concentrateur est au début de la section @@ref:routing@@, le
+rôle des `AllowedIPs` dans la section @@ref:allowed-ips@@ ; la fin de la section @@ref:tools@@ dit
+comment appliquer un fichier modifié avec ses nouvelles routes.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ip route get {m1}` sur `laptop` doit répondre `dev wg0`. S'il répond encore `dev eth0`, l'unité n'a
+  pas été relancée : `wg syncconf` change les `AllowedIPs`, mais pas les routes.
+- Pendant le `ping`, lancez sur `srv` `tcpdump -ni wg0 icmp`, puis `tcpdump -ni eth1 icmp` : des paquets
+  sur `wg0` et aucun sur `eth1`, c'est `srv` qui ne route pas.
+- Un fichier de `/etc/sysctl.d/` n'est lu que si son nom finit par `.conf`, et seulement au démarrage :
+  `sysctl -w` reste nécessaire pour l'effet immédiat.
+""").format(m1=d.ips.m1.ip), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `laptop`, dans la section `[Peer]` de `/etc/wireguard/wg0.conf`, à la place de la
+ligne `AllowedIPs` :
+
+```
+AllowedIPs = {vpn}, {lana}
+```
+
+puis `systemctl restart wg-quick@wg0`. Sur `srv` :
+
+```
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Enfin sur `laptop` :
+
+```
+ping -c 3 {m1}
+curl http://{m1}/secret.txt
+curl http://{m1}/
+```
+""").format(vpn=vpn, lana=lana, m1=d.ips.m1.ip), level=3)
             + tr("""
 - phrase lue dans `http://m1/secret.txt` : @@{secret:.+}@@
 - l'adresse « client » affichée par `http://m1/` est : @@{src_seen:>l'adresse VPN du nomade|l'adresse publique de la box|l'adresse de srv sur lana}@@
@@ -1310,6 +1562,17 @@ Le poste `laptop` doit atteindre les machines du site A (`m1`, réseau `{lana}`)
 - pourquoi la réponse de `m1` retrouve-t-elle le nomade sans route ajoutée sur `m1` ?
   @@{return:>srv est le routeur par défaut de m1 et son wg0 porte le réseau du VPN : le pair nomade a cette adresse dans ses AllowedIPs|srv fait du NAT vers lana|le nomade est directement sur lana}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- La phrase est la réponse de `curl http://{m1}/secret.txt` ; l'adresse vue par `m1` est la ligne
+  `client=` de `curl http://{m1}/`, à comparer avec `ip -br a` sur `laptop` et les adresses de la
+  première question.
+- Les deux rôles des `AllowedIPs` sont dans la section @@ref:allowed-ips@@.
+- Sans `lana` dans les `AllowedIPs` : la réponse de `ip route get {m1}` avant votre modification.
+- Le retour : `ip route` sur `m1`, puis sur `srv`, et le « chemin du retour » de la section
+  @@ref:routing@@.
+""").format(m1=d.ips.m1.ip))
             + instructor(tr("""
 **Solution.** Sur `laptop`, `AllowedIPs = {vpn}, {lana}` pour le pair `srv` et `systemctl restart
 wg-quick@wg0` (`wg-quick` ajoute `{lana} dev wg0`) ; sur `srv`, `sysctl -w net.ipv4.ip_forward=1` et
@@ -1391,6 +1654,58 @@ se trouvent derrière l'autre, et à router.
    Essayez de mettre `{lanb}` aussi dans les `AllowedIPs` du pair `laptop` sur `srv` (`wg set`) et
    regardez `wg show` : à qui appartient le préfixe ?
 """).format(vpn=vpn, vpn_gwb=d.ips.vpn_gwb.ip, lana=lana, lanb=lanb, m1=d.ips.m1.ip, m2=d.ips.m2.ip)
+            + hint(tr("""
+**Indice 1.** Le paragraphe « Site à site » de la section @@ref:routing@@ donne les `AllowedIPs` de
+chaque côté ; la règle d'un préfixe présent chez deux pairs est dans la section @@ref:allowed-ips@@,
+juste avant le tableau.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le `ping` de `m2` vers `m1` marche, mais pas celui de `laptop` vers `{m2}` : regardez dans `wg show`
+  sur `gwb` si les `AllowedIPs` du pair `srv` contiennent `{vpn}` en entier.
+- Sur `gwb`, comparez `tcpdump -ni wg0 icmp` et `tcpdump -ni eth1 icmp` pendant un `ping` vers `{m2}` :
+  des paquets sur `wg0` et aucun sur `eth1`, c'est `gwb` qui ne route pas.
+- Juste après un redémarrage de l'unité sur `srv`, le `ping` de `laptop` reste muet une quinzaine de
+  secondes, le temps d'une nouvelle poignée de main : relancez l'unité de `laptop` en dernier, ou
+  attendez.
+- L'essai du point 4 (`wg set`) change `wg0`, pas le fichier : `wg syncconf wg0 <(wg-quick strip wg0)`
+  sur `srv` remet les `AllowedIPs` du fichier.
+""").format(vpn=vpn, m2=d.ips.m2.ip), level=2)
+            + hint(tr("""
+**Indice 3.** Dans chaque `/etc/wireguard/wg0.conf`, la ligne `AllowedIPs` à remplacer. Sur `srv`,
+celle du pair `gwb` :
+
+```
+AllowedIPs = {vpn_gwb}/32, {lanb}
+```
+
+sur `gwb`, celle du pair `srv` :
+
+```
+AllowedIPs = {vpn}, {lana}
+```
+
+sur `laptop`, celle du pair `srv` :
+
+```
+AllowedIPs = {vpn}, {lana}, {lanb}
+```
+
+puis `systemctl restart wg-quick@wg0` sur `srv`, sur `gwb` et, en dernier, sur `laptop`. Sur `gwb` :
+
+```
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Enfin `ping {m1}` depuis `m2`, et sur `laptop` :
+
+```
+ping -c 3 {m2}
+curl http://{m2}/secret.txt
+```
+""").format(vpn=vpn, vpn_gwb=d.ips.vpn_gwb.ip, lana=lana, lanb=lanb, m1=d.ips.m1.ip, m2=d.ips.m2.ip), level=3)
             + tr("""
 - phrase lue dans `http://m2/secret.txt` depuis `laptop` : @@{secret:.+}@@
 - pourquoi `gwb` doit-il avoir tout le réseau du VPN (et pas seulement l'adresse de `srv`) dans les `AllowedIPs` du pair `srv` ?
@@ -1398,6 +1713,16 @@ se trouvent derrière l'autre, et à router.
 - `lanb` dans les `AllowedIPs` du pair `gwb` sur `srv` produit : @@{srv_lanb:>le cryptokey routing : les paquets pour lanb sont chiffrés vers gwb, ceux venant de gwb avec une source dans lanb sont acceptés (et wg-quick ajoute la route)|seulement une route du noyau vers wg0|une annonce de route envoyée à gwb}@@
 - si `lanb` figure dans les `AllowedIPs` de deux pairs de `srv` : @@{uniq:>le préfixe est retiré au premier pair : un préfixe n'appartient qu'à un pair|les deux pairs reçoivent les paquets|srv refuse la configuration}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- La phrase est la réponse de `curl http://{m2}/secret.txt` sur `laptop`.
+- Les deux questions sur les `AllowedIPs` de `gwb` et de `srv` : le sens **en entrée** et le sens **en
+  sortie** de la section @@ref:allowed-ips@@, et le paragraphe « Site à site » de la section
+  @@ref:routing@@.
+- Un préfixe chez deux pairs : comparez `wg show wg0 allowed-ips` sur `srv` avant et après l'essai du
+  point 4.
+""").format(m2=d.ips.m2.ip))
             + instructor(tr("""
 **Solution.** Pair `gwb` dans `wg0.conf` de `srv` : `AllowedIPs = {vpn_gwb}/32, {lanb}` ;
 `wg0.conf` de `gwb` (fin de partie 5) :
@@ -1497,6 +1822,35 @@ nft add rule ip nat postrouting ip saddr {vpn} oifname eth0 masquerade
 (ou écrivez ces règles dans `/etc/nftables.conf` et chargez-le avec `nft -f`). Refaites le
 `curl` depuis `laptop` et vérifiez que `gwb` a toujours sa route par défaut.
 """).format(web=d.ips.web.ip, vpn=vpn, port=WG_PORT, srv_wan=d.ips.srv_wan.ip)
+            + hint(tr("""
+**Indice 1.** Le tunnel complet, ses règles `ip rule`, sa table et le NAT du concentrateur sont dans
+la section @@ref:routing@@, paragraphe « Tunnel complet ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `0.0.0.0/0` remplace toute la liste. Relancez l'unité : les règles et la table sont posées par
+  `wg-quick`, pas par `wg syncconf`. `ip route get {web}` doit alors répondre `dev wg0`.
+- Sur `srv`, `tcpdump -ni eth0 host {web}` pendant le `curl` : tant que les requêtes sortent avec la
+  source `{vpn_laptop}`, la règle de NAT n'agit pas.
+- `nft list ruleset` montre ce qui est chargé : la chaîne doit porter `type nat hook postrouting`, sans
+  quoi aucun paquet ne la traverse.
+""").format(web=d.ips.web.ip, vpn_laptop=d.ips.vpn_laptop.ip), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `laptop`, dans la section `[Peer]` de `/etc/wireguard/wg0.conf`, à la place de la
+ligne `AllowedIPs` :
+
+```
+AllowedIPs = 0.0.0.0/0
+```
+
+puis `systemctl restart wg-quick@wg0`. Sur `srv`, dans `/etc/nftables.conf` :
+
+```
+{nft}```
+
+puis `nft -f /etc/nftables.conf`. Enfin `curl http://{web}/` sur `laptop`.
+""").format(web=d.ips.web.ip, nft=self.net_scheme.nft_nat()), level=3)
             + tr("""
 - comment les datagrammes UDP chiffrés émis par WireGuard évitent-ils de repasser dans `wg0` ?
   @@{fwmark:>ils portent la marque 51820 : la règle « not fwmark 51820 » ne les envoie pas dans la table 51820, ils suivent la table main|wg-quick ajoute une route hôte vers srv par la box|le noyau sait qu'ils viennent de wg0}@@
@@ -1505,6 +1859,15 @@ nft add rule ip nat postrouting ip saddr {vpn} oifname eth0 masquerade
 - pourquoi le NAT est-il nécessaire ? @@{nat:>Internet n'a pas de route vers le réseau du VPN : les réponses ne reviendraient pas|WireGuard ne peut pas chiffrer les paquets vers Internet|le nomade n'a pas de route par défaut}@@
 - routeur par défaut de `gwb` après cette partie : @@{gwb_default:[0-9.]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Les datagrammes de WireGuard et la règle `suppress_prefixlength` sont expliqués sous le bloc de
+  commandes de la section @@ref:routing@@, le NAT à la fin de la même section ; `ip rule` et
+  `wg show wg0 fwmark` sur `laptop` les montrent en place.
+- L'adresse vue par `web` est la ligne `client=` de `curl http://{web}/` sur `laptop`, NAT en place.
+- Le routeur par défaut de `gwb` : `ip route show default` sur `gwb`.
+""").format(web=d.ips.web.ip))
             + instructor(_with_answers(tr("""
 **Solution.** `wg0.conf` de `laptop` (fin de partie 6) :
 
@@ -1612,12 +1975,67 @@ ensuite la même clé dans le pair `srv` de `laptop`, appliquez, puis vérifiez
 remove` pour l'effet immédiat). Vérifiez avec `wg show` que `colleague`, `laptop` et `gwb` sont
 toujours là.
 """)
+            + hint(tr("""
+**Indice 1.** La clé pré-partagée et le retrait d'un pair sont dans la section @@ref:security@@, les
+commandes `wg genpsk`, `wg set … remove` et `wg syncconf` dans le tableau de la section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La même ligne `PresharedKey` va dans la section `[Peer]` de `laptop` sur `srv` et dans celle de `srv`
+  sur `laptop` ; dans `[Interface]`, elle donne `Line unrecognized`.
+- Sur `laptop`, une fois le tunnel complet en place, appliquez avec `systemctl restart wg-quick@wg0` :
+  `wg syncconf` y efface la marque posée par `wg-quick` (`wg show wg0 fwmark` répond `off`) et plus rien
+  ne passe.
+- Supprimez **toute** la section de `oldpc`, sa ligne `[Peer]` comprise : seule, cette ligne donne
+  `A peer is missing a public key`, et rien n'est appliqué.
+- `wg set wg0 peer … remove` n'agit que sur `wg0` : si la section reste dans `wg0.conf`, le pair revient
+  au prochain démarrage de l'unité.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, `wg genpsk` affiche une clé. Mettez-la, sur les deux machines, sous la ligne
+`PublicKey` du pair : sur `srv` dans la section de `laptop`, sur `laptop` dans celle de `srv` :
+
+```
+PresharedKey = CLÉ_AFFICHÉE_PAR_GENPSK
+```
+
+Toujours dans `/etc/wireguard/wg0.conf` de `srv`, supprimez la section de `oldpc` :
+
+```
+[Peer]
+# oldpc
+PublicKey = {pub_oldpc}
+AllowedIPs = {vpn_oldpc}/32
+```
+
+Puis, sur `srv` :
+
+```
+wg syncconf wg0 <(wg-quick strip wg0)
+```
+
+et sur `laptop` :
+
+```
+systemctl restart wg-quick@wg0
+ping -c 3 {vpn_srv}
+```
+""").format(pub_oldpc=pub_oldpc, vpn_oldpc=d.ips.vpn_oldpc.ip, vpn_srv=d.ips.vpn_srv.ip), level=3)
             + tr("""
 - `PresharedKey` apporte : @@{psk:>une clé symétrique mélangée à la poignée de main, propre à ce couple de pairs : protection contre un futur ordinateur quantique|un mot de passe demandé au nomade à chaque connexion|le remplacement des clés publiques par une clé partagée}@@
 - la clé n'est d'abord mise que sur `srv` : @@{psk_effect:>rien tout de suite : la session en cours continue, la prochaine poignée de main (dans les deux minutes) échoue|le tunnel est coupé immédiatement|rien du tout : la clé est facultative d'un côté}@@
 - pour révoquer un appareil : @@{revoke:>retirer son pair (wg set wg0 peer CLÉ remove, ou supprimer sa section et wg syncconf) : effet immédiat|publier sa clé dans une liste de révocation|attendre l'expiration de sa clé}@@
 - une clé WireGuard expire-t-elle ? @@{expire:>non : une clé est valable tant qu'elle est configurée, il n'y a ni date d'expiration ni CRL|oui, après 825 jours|oui, à chaque redémarrage}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le rôle de la clé pré-partagée, la révocation et la durée de vie d'une clé sont dans la section
+  @@ref:security@@.
+- La clé d'un seul côté : lancez `ping {vpn_srv}` sur `laptop` pendant quatre minutes, et suivez la
+  ligne `latest handshake` de `wg show`.
+""").format(vpn_srv=d.ips.vpn_srv.ip))
             + instructor(_with_answers(tr("""
 **Solution.** Sur `srv`, `wg genpsk` donne une clé (celle de l'état `final` : `{psk}`) à mettre dans
 le pair `laptop` ; sur `laptop`, la même dans le pair `srv` ; `wg syncconf wg0 <(wg-quick strip wg0)`
@@ -2512,6 +2930,104 @@ three minutes without traffic and read `wg show` again. Finally, try `ping {vpn_
 what does `ping` say?
 """,
     """
+**Indice 1.** Les commandes `wg genkey`, `wg pubkey` et `wg set` sont dans les sections @@ref:model@@
+et @@ref:tools@@ ; ce que montre `wg show` quand un tunnel ne monte pas, dans la section
+@@ref:diagnostic@@.
+""": """
+**Hint 1.** The commands `wg genkey`, `wg pubkey` and `wg set` are in sections @@ref:model@@ and
+@@ref:tools@@; what `wg show` displays when a tunnel does not come up is in section @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- Chaque machine reçoit la clé publique de **l'autre** : la ligne `peer:` de `wg show` sur `gwb` doit
+  être la ligne `public key:` de `wg show` sur `srv`, et réciproquement.
+- Aucune ligne `peer:` après `wg set` ? Vous avez donné à la machine sa propre clé publique.
+- Une clé fausse ne donne aucun message d'erreur : la ligne `latest handshake` n'apparaît pas. Elle
+  n'apparaît qu'après un premier paquet : lancez un `ping` avant de conclure.
+- `private.key` doit rester la clé de `wg0`. Si vous relancez `wg genkey`, refaites
+  `wg set wg0 private-key /etc/wireguard/private.key` et donnez la nouvelle clé publique à l'autre
+  machine.
+- `umask 077` ne vaut que dans le shell où il a été tapé : vérifiez le mode de `private.key` (`ls -l`).
+""": """
+**Hint 2.**
+
+- Each machine gets the public key of **the other one**: the `peer:` line of `wg show` on `gwb` must be
+  the `public key:` line of `wg show` on `srv`, and the other way round.
+- No `peer:` line after `wg set`? You gave the machine its own public key.
+- A wrong key gives no error message: the `latest handshake` line does not appear. It appears only after
+  a first packet: run a `ping` before you conclude.
+- `private.key` must remain the key of `wg0`. If you run `wg genkey` again, run
+  `wg set wg0 private-key /etc/wireguard/private.key` again and give the new public key to the other
+  machine.
+- `umask 077` only holds in the shell where it was typed: check the mode of `private.key` (`ls -l`).
+""",
+    """
+**Indice 3.** Les mêmes commandes sur `srv` **et** sur `gwb` : la clé publique de chacune est déposée
+dans `/shared`, sous le nom de sa machine.
+
+```
+cd /etc/wireguard
+umask 077
+wg genkey > private.key
+wg pubkey < private.key > public.key
+cp public.key /shared/$(hostname).pub
+```
+
+Puis sur `srv` :
+
+```
+ip link add wg0 type wireguard
+wg set wg0 private-key /etc/wireguard/private.key listen-port {port} \\
+       peer $(cat /shared/gwb.pub) allowed-ips {vpn_gwb}/32 endpoint {gwb_wan}:{port}
+ip address add {vpn_srv}/24 dev wg0
+ip link set wg0 up
+```
+
+et sur `gwb` :
+
+```
+ip link add wg0 type wireguard
+wg set wg0 private-key /etc/wireguard/private.key listen-port {port} \\
+       peer $(cat /shared/srv.pub) allowed-ips {vpn_srv}/32 endpoint {srv_wan}:{port}
+ip address add {vpn_gwb}/24 dev wg0
+ip link set wg0 up
+ping -c 3 {vpn_srv}
+```
+""": """
+**Hint 3.** The same commands on `srv` **and** on `gwb`: the public key of each is put in `/shared`,
+under the name of its machine.
+
+```
+cd /etc/wireguard
+umask 077
+wg genkey > private.key
+wg pubkey < private.key > public.key
+cp public.key /shared/$(hostname).pub
+```
+
+Then on `srv`:
+
+```
+ip link add wg0 type wireguard
+wg set wg0 private-key /etc/wireguard/private.key listen-port {port} \\
+       peer $(cat /shared/gwb.pub) allowed-ips {vpn_gwb}/32 endpoint {gwb_wan}:{port}
+ip address add {vpn_srv}/24 dev wg0
+ip link set wg0 up
+```
+
+and on `gwb`:
+
+```
+ip link add wg0 type wireguard
+wg set wg0 private-key /etc/wireguard/private.key listen-port {port} \\
+       peer $(cat /shared/srv.pub) allowed-ips {vpn_srv}/32 endpoint {srv_wan}:{port}
+ip address add {vpn_gwb}/24 dev wg0
+ip link set wg0 up
+ping -c 3 {vpn_srv}
+```
+""",
+    """
 - protocole et port vus sur le `wan` pendant le `ping` : @@{proto:>UDP|TCP|ICMP|ESP}@@ @@{port:[0-9]+}@@
 - le `ping` (ICMP) est-il visible en clair sur le `wan` ? @@{icmp_wan:>non, il est chiffré dans les datagrammes UDP|oui, entre les deux adresses du tunnel|oui, entre les deux adresses publiques}@@
 - ce qui authentifie le pair : @@{auth:>sa clé publique, connue à l'avance de l'autre pair|une autorité de certification commune|un mot de passe|son adresse IP}@@
@@ -2523,6 +3039,24 @@ what does `ping` say?
 - what authenticates the peer: @@{auth:>its public key, known in advance by the other peer>>>sa clé publique, connue à l'avance de l'autre pair|a common certificate authority>>>une autorité de certification commune|a password>>>un mot de passe|its IP address>>>son adresse IP}@@
 - when does a handshake take place? @@{handshake:>when there is a packet to send, then every two minutes as long as the traffic lasts>>>quand il y a un paquet à envoyer, puis toutes les deux minutes tant que le trafic dure|only once, when the interface is created>>>une seule fois, à la création de l'interface|every second, all the time>>>toutes les secondes, en permanence}@@
 - `ping` of the VPN address of `laptop` from `gwb`: @@{nopeer:>Required key not available: no peer has this destination in its AllowedIPs>>>Required key not available : aucun pair n'a cette destination dans ses AllowedIPs|Destination address required: the peer has no endpoint>>>Destination address required : le pair n'a pas d'endpoint|the ping goes to srv, which silently drops it>>>le ping part vers srv qui le jette en silence}@@
+""",
+    """
+**Indice 1.**
+
+- Le protocole, le port et la visibilité du `ping` se lisent dans la sortie de `tcpdump -ni eth0`,
+  **sans filtre**, sur `srv` pendant un `ping`.
+- Ce qui identifie un pair est à la fin de la section @@ref:model@@, le moment des poignées de main dans
+  la section @@ref:protocol@@.
+- Le dernier `ping` affiche son message d'erreur ; le tableau de la section @@ref:diagnostic@@ en donne
+  la cause.
+""": """
+**Hint 1.**
+
+- The protocol, the port and whether the `ping` can be seen are read in the output of
+  `tcpdump -ni eth0`, **without a filter**, on `srv` during a `ping`.
+- What identifies a peer is at the end of section @@ref:model@@, the moment of the handshakes in section
+  @@ref:protocol@@.
+- The last `ping` displays its error message; the table of section @@ref:diagnostic@@ gives its cause.
 """,
     """
 **Solution.** Sur `srv` (clés de l'état `final`) :
@@ -2644,6 +3178,122 @@ and `ip route` display; then bring it down (`wg-quick down wg0`) and enable the 
 What happens if you run `systemctl start wg-quick@wg0` while `wg0` was brought up by hand?
 """,
     """
+**Indice 1.** Le format de `wg0.conf`, ce que fait `wg-quick` et l'unité `wg-quick@wg0` sont dans la
+section @@ref:tools@@ ; la commande qui montre les erreurs de l'unité est dans la section
+@@ref:diagnostic@@.
+""": """
+**Hint 1.** The format of `wg0.conf`, what `wg-quick` does and the unit `wg-quick@wg0` are in
+section @@ref:tools@@; the command that shows the errors of the unit is in section @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- Le fichier contient **les clés elles-mêmes** (44 caractères, le `=` final compris), pas le chemin de
+  `private.key` : sinon `Key is not the correct length or format` et `Configuration parsing error`.
+- Gardez les clés de la partie 1 : avec une nouvelle paire, l'autre machine ne vous reconnaît plus.
+- `Line unrecognized` : la ligne est dans la mauvaise section. `Address` et `ListenPort` vont dans
+  `[Interface]`, `Endpoint` et `AllowedIPs` dans `[Peer]`.
+- L'unité ne démarre pas : `journalctl -u wg-quick@wg0` montre la commande qui a échoué. Et `start` ne
+  suffit pas : `systemctl is-enabled wg-quick@wg0` doit répondre `enabled` sur les deux machines.
+""": """
+**Hint 2.**
+
+- The file contains **the keys themselves** (44 characters, the final `=` included), not the path of
+  `private.key`: otherwise `Key is not the correct length or format` and `Configuration parsing error`.
+- Keep the keys of part 1: with a new pair, the other machine no longer recognises you.
+- `Line unrecognized`: the line is in the wrong section. `Address` and `ListenPort` go in `[Interface]`,
+  `Endpoint` and `AllowedIPs` in `[Peer]`.
+- The unit does not start: `journalctl -u wg-quick@wg0` shows the command that failed. And `start` is
+  not enough: `systemctl is-enabled wg-quick@wg0` must answer `enabled` on both machines.
+""",
+    """
+**Indice 3.** `$(cat …)` met la clé à sa place ; `/shared/gwb.pub` et `/shared/srv.pub` sont des
+copies de `public.key` de `gwb` et de `srv`. Sur `srv` :
+
+```
+ip link del wg0
+cd /etc/wireguard
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_srv}/24
+ListenPort = {port}
+
+[Peer]
+# gwb
+PublicKey = $(cat /shared/gwb.pub)
+Endpoint = {gwb_wan}:{port}
+AllowedIPs = {vpn_gwb}/32
+EOF
+chmod 600 wg0.conf
+systemctl enable --now wg-quick@wg0
+```
+
+et sur `gwb` :
+
+```
+ip link del wg0
+cd /etc/wireguard
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_gwb}/24
+ListenPort = {port}
+
+[Peer]
+# srv
+PublicKey = $(cat /shared/srv.pub)
+Endpoint = {srv_wan}:{port}
+AllowedIPs = {vpn_srv}/32
+EOF
+chmod 600 wg0.conf
+systemctl enable --now wg-quick@wg0
+```
+""": """
+**Hint 3.** `$(cat …)` puts the key in its place; `/shared/gwb.pub` and `/shared/srv.pub` are copies
+of `public.key` of `gwb` and of `srv`. On `srv`:
+
+```
+ip link del wg0
+cd /etc/wireguard
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_srv}/24
+ListenPort = {port}
+
+[Peer]
+# gwb
+PublicKey = $(cat /shared/gwb.pub)
+Endpoint = {gwb_wan}:{port}
+AllowedIPs = {vpn_gwb}/32
+EOF
+chmod 600 wg0.conf
+systemctl enable --now wg-quick@wg0
+```
+
+and on `gwb`:
+
+```
+ip link del wg0
+cd /etc/wireguard
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_gwb}/24
+ListenPort = {port}
+
+[Peer]
+# srv
+PublicKey = $(cat /shared/srv.pub)
+Endpoint = {srv_wan}:{port}
+AllowedIPs = {vpn_srv}/32
+EOF
+chmod 600 wg0.conf
+systemctl enable --now wg-quick@wg0
+```
+""",
+    """
 - `wg-quick strip wg0` retire du fichier : @@{strip:>les clés propres à wg-quick (Address, DNS, MTU, Table, PostUp…), que wg ne connaît pas|la clé privée|les sections [Peer]}@@
 - après `wg-quick up`, `ip route` montre : @@{route:>la route du réseau de l'Address, plus une route par préfixe des AllowedIPs|aucune route : WireGuard route par les clés|seulement une route par défaut vers wg0}@@
 - appliquer un fichier modifié sans couper le tunnel : @@{reload:>wg syncconf wg0 <(wg-quick strip wg0)|systemctl restart wg-quick@wg0|wg-quick down wg0 ; wg-quick up wg0}@@
@@ -2655,6 +3305,25 @@ What happens if you run `systemctl start wg-quick@wg0` while `wg0` was brought u
 - apply a modified file without cutting the tunnel: @@{reload:>wg syncconf wg0 <(wg-quick strip wg0)|systemctl restart wg-quick@wg0|wg-quick down wg0 ; wg-quick up wg0}@@
 - mode of the `wg0.conf` file: @@{mode:>600: it contains the private key>>>600 : il contient la clé privée|644: it contains only public keys>>>644 : il ne contient que des clés publiques|755: wg-quick runs it>>>755 : wg-quick l'exécute}@@
 - `systemctl start wg-quick@wg0` while `wg0` was brought up by hand: @@{already:>systemctl start fails (wg0 already exists) and the unit is failed: bring it down first>>>systemctl start échoue (wg0 already exists) et l'unité est failed : démonter d'abord|the unit takes over the existing interface>>>l'unité prend le contrôle de l'interface existante|the interface is recreated from the file>>>l'interface est recréée avec le fichier}@@
+""",
+    """
+**Indice 1.**
+
+- Lignes retirées : `diff /etc/wireguard/wg0.conf <(wg-quick strip wg0)`, à comparer avec la section
+  @@ref:tools@@, qui dit aussi quelles routes `wg-quick` ajoute (vérifiez avec `ip route`), comment
+  appliquer un fichier modifié, et le mode du fichier.
+- Interface montée à la main : essayez sur `gwb`, `systemctl stop wg-quick@wg0`, `wg-quick up wg0`,
+  `systemctl start wg-quick@wg0`, puis `systemctl status wg-quick@wg0`. Pour revenir en arrière :
+  `wg-quick down wg0`, puis `systemctl start wg-quick@wg0`.
+""": """
+**Hint 1.**
+
+- Lines removed: `diff /etc/wireguard/wg0.conf <(wg-quick strip wg0)`, to compare with section
+  @@ref:tools@@, which also says which routes `wg-quick` adds (check with `ip route`), how to apply a
+  modified file, and the mode of the file.
+- Interface brought up by hand: try it on `gwb`, `systemctl stop wg-quick@wg0`, `wg-quick up wg0`,
+  `systemctl start wg-quick@wg0`, then `systemctl status wg-quick@wg0`. To go back: `wg-quick down wg0`,
+  then `systemctl start wg-quick@wg0`.
 """,
     """
 **Solution.** `/etc/wireguard/wg0.conf` sur `srv` (clés de l'état `final` ; tel qu'il sera à la fin
@@ -2776,6 +3445,143 @@ udp` for one minute without any other traffic: the *keepalives*. On `srv`, `ping
 the concentrator reaches the host behind the NAT.
 """,
     """
+**Indice 1.** Le poste derrière un NAT est décrit dans la section @@ref:nat@@, les paramètres d'un
+pair dans le tableau de la section @@ref:model@@, les `AllowedIPs` d'un poste nomade dans celui de la
+section @@ref:allowed-ips@@.
+""": """
+**Hint 1.** The host behind a NAT is described in section @@ref:nat@@, the parameters of a peer in
+the table of section @@ref:model@@, the `AllowedIPs` of a roaming host in the one of section
+@@ref:allowed-ips@@.
+""",
+    """
+**Indice 2.**
+
+- Modifier `wg0.conf` sur `srv` ne change rien à `wg0` : appliquez-le, puis `wg show` doit y lister
+  quatre pairs (`gwb`, `laptop`, `colleague`, `oldpc`).
+- `srv` ne répond pas à une clé qu'il ne connaît pas : sur `laptop`, `wg show` montre alors
+  `transfer: 0 B received` et pas de `latest handshake`.
+- `PersistentKeepalive` va dans la section `[Peer]` du fichier de `laptop` ; dans `[Interface]`, il
+  donne `Line unrecognized`.
+- Les clés de `colleague` et de `oldpc` se recopient entières depuis le tableau de la première question,
+  le `=` final compris.
+""": """
+**Hint 2.**
+
+- Changing `wg0.conf` on `srv` changes nothing in `wg0`: apply it, then `wg show` must list four peers
+  there (`gwb`, `laptop`, `colleague`, `oldpc`).
+- `srv` does not answer a key it does not know: on `laptop`, `wg show` then displays
+  `transfer: 0 B received` and no `latest handshake`.
+- `PersistentKeepalive` goes in the `[Peer]` section of the file of `laptop`; in `[Interface]` it gives
+  `Line unrecognized`.
+- Copy the keys of `colleague` and of `oldpc` whole from the table of the first question, the final `=`
+  included.
+""",
+    """
+**Indice 3.** Sur `laptop` (`/shared/srv.pub` : une copie de `public.key` de `srv`) :
+
+```
+cd /etc/wireguard
+umask 077
+wg genkey | tee private.key | wg pubkey > public.key
+cp public.key /shared/laptop.pub
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_laptop}/24
+
+[Peer]
+# srv
+PublicKey = $(cat /shared/srv.pub)
+Endpoint = {srv_wan}:{port}
+AllowedIPs = {vpn}
+PersistentKeepalive = {keepalive}
+EOF
+```
+
+Puis sur `srv` (`>>` ajoute à la fin du fichier) :
+
+```
+cd /etc/wireguard
+cat >> wg0.conf <<EOF
+
+[Peer]
+# laptop
+PublicKey = $(cat /shared/laptop.pub)
+AllowedIPs = {vpn_laptop}/32
+
+[Peer]
+# colleague
+PublicKey = {pub_colleague}
+AllowedIPs = {vpn_colleague}/32
+
+[Peer]
+# oldpc
+PublicKey = {pub_oldpc}
+AllowedIPs = {vpn_oldpc}/32
+EOF
+wg syncconf wg0 <(wg-quick strip wg0)
+```
+
+Enfin sur `laptop` :
+
+```
+systemctl enable --now wg-quick@wg0
+ping -c 3 {vpn_srv}
+```
+""": """
+**Hint 3.** On `laptop` (`/shared/srv.pub`: a copy of `public.key` of `srv`):
+
+```
+cd /etc/wireguard
+umask 077
+wg genkey | tee private.key | wg pubkey > public.key
+cp public.key /shared/laptop.pub
+cat > wg0.conf <<EOF
+[Interface]
+PrivateKey = $(cat private.key)
+Address = {vpn_laptop}/24
+
+[Peer]
+# srv
+PublicKey = $(cat /shared/srv.pub)
+Endpoint = {srv_wan}:{port}
+AllowedIPs = {vpn}
+PersistentKeepalive = {keepalive}
+EOF
+```
+
+Then on `srv` (`>>` adds at the end of the file):
+
+```
+cd /etc/wireguard
+cat >> wg0.conf <<EOF
+
+[Peer]
+# laptop
+PublicKey = $(cat /shared/laptop.pub)
+AllowedIPs = {vpn_laptop}/32
+
+[Peer]
+# colleague
+PublicKey = {pub_colleague}
+AllowedIPs = {vpn_colleague}/32
+
+[Peer]
+# oldpc
+PublicKey = {pub_oldpc}
+AllowedIPs = {vpn_oldpc}/32
+EOF
+wg syncconf wg0 <(wg-quick strip wg0)
+```
+
+Finally on `laptop`:
+
+```
+systemctl enable --now wg-quick@wg0
+ping -c 3 {vpn_srv}
+```
+""",
+    """
 - l'*endpoint* du nomade affiché par `wg show` sur `srv` : @@{endpoint:>l'adresse publique de la box et un port choisi par son NAT|l'adresse du nomade dans le réseau de l'hôtel et le port 51820|l'adresse VPN du nomade}@@
 - `PersistentKeepalive = 25` sert à : @@{keepalive:>garder ouverte la traduction NAT de la box pour que srv puisse joindre le nomade à tout moment|renouveler les clés de session toutes les 25 secondes|mesurer le délai aller-retour}@@
 - le nomade a-t-il besoin d'un `ListenPort` ? @@{listenport:>non : le nomade appelle, il ne reçoit pas d'appel ; un port aléatoire suffit|oui, le même que srv|oui, il doit être redirigé sur la box}@@
@@ -2787,6 +3593,21 @@ the concentrator reaches the host behind the NAT.
 - does the roaming host need a `ListenPort`? @@{listenport:>no: the roaming host calls, it is never called; a random port is enough>>>non : le nomade appelle, il ne reçoit pas d'appel ; un port aléatoire suffit|yes, the same as srv>>>oui, le même que srv|yes, it must be forwarded on the box>>>oui, il doit être redirigé sur la box}@@
 - who can initiate the handshake? @@{initiator:>only the roaming host: srv knows its endpoint only after its first packet>>>seul le nomade : srv ne connaît son endpoint qu'après son premier paquet|only srv: it is the server>>>seul srv : c'est le serveur|either of them, it makes no difference>>>l'un ou l'autre, indifféremment}@@
 - to add the laptop of a colleague, you ask them for: @@{colleague_key:>their public key only, and you give them srv's>>>sa clé publique seulement, et on lui donne celle de srv|their private key, to put it in wg0.conf of srv>>>sa clé privée, pour la mettre dans wg0.conf de srv|a password>>>un mot de passe}@@
+""",
+    """
+**Indice 1.**
+
+- L'*endpoint* : la ligne `endpoint:` du pair `laptop` dans `wg show` sur `srv`, à comparer avec les
+  adresses du tableau de la première question.
+- Le rôle de `PersistentKeepalive`, le `ListenPort` et qui appelle qui sont dans la section @@ref:nat@@.
+- Ce que deux pairs échangent à l'avance est dans le dernier paragraphe de la section @@ref:model@@.
+""": """
+**Hint 1.**
+
+- The *endpoint*: the `endpoint:` line of the peer `laptop` in `wg show` on `srv`, to compare with the
+  addresses of the table of the first question.
+- The role of `PersistentKeepalive`, the `ListenPort` and who calls whom are in section @@ref:nat@@.
+- What two peers exchange beforehand is in the last paragraph of section @@ref:model@@.
 """,
     """
 **Solution.** `/etc/wireguard/wg0.conf` sur `laptop` (fin de partie 3) :
@@ -2869,6 +3690,79 @@ The host `laptop` must reach the machines of site A (`m1`, network `{lana}`).
    the address of the client as `m1` sees it).
 """,
     """
+**Indice 1.** Le cas du LAN derrière le concentrateur est au début de la section @@ref:routing@@, le
+rôle des `AllowedIPs` dans la section @@ref:allowed-ips@@ ; la fin de la section @@ref:tools@@ dit
+comment appliquer un fichier modifié avec ses nouvelles routes.
+""": """
+**Hint 1.** The case of the LAN behind the concentrator is at the beginning of section
+@@ref:routing@@, the role of `AllowedIPs` in section @@ref:allowed-ips@@; the end of section
+@@ref:tools@@ says how to apply a modified file with its new routes.
+""",
+    """
+**Indice 2.**
+
+- `ip route get {m1}` sur `laptop` doit répondre `dev wg0`. S'il répond encore `dev eth0`, l'unité n'a
+  pas été relancée : `wg syncconf` change les `AllowedIPs`, mais pas les routes.
+- Pendant le `ping`, lancez sur `srv` `tcpdump -ni wg0 icmp`, puis `tcpdump -ni eth1 icmp` : des paquets
+  sur `wg0` et aucun sur `eth1`, c'est `srv` qui ne route pas.
+- Un fichier de `/etc/sysctl.d/` n'est lu que si son nom finit par `.conf`, et seulement au démarrage :
+  `sysctl -w` reste nécessaire pour l'effet immédiat.
+""": """
+**Hint 2.**
+
+- `ip route get {m1}` on `laptop` must answer `dev wg0`. If it still answers `dev eth0`, the unit was
+  not restarted: `wg syncconf` changes the `AllowedIPs`, but not the routes.
+- During the `ping`, run `tcpdump -ni wg0 icmp` on `srv`, then `tcpdump -ni eth1 icmp`: packets on `wg0`
+  and none on `eth1` means that `srv` does not route.
+- A file of `/etc/sysctl.d/` is read only if its name ends with `.conf`, and only at boot: `sysctl -w`
+  is still needed for the immediate effect.
+""",
+    """
+**Indice 3.** Sur `laptop`, dans la section `[Peer]` de `/etc/wireguard/wg0.conf`, à la place de la
+ligne `AllowedIPs` :
+
+```
+AllowedIPs = {vpn}, {lana}
+```
+
+puis `systemctl restart wg-quick@wg0`. Sur `srv` :
+
+```
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Enfin sur `laptop` :
+
+```
+ping -c 3 {m1}
+curl http://{m1}/secret.txt
+curl http://{m1}/
+```
+""": """
+**Hint 3.** On `laptop`, in the `[Peer]` section of `/etc/wireguard/wg0.conf`, in place of the
+`AllowedIPs` line:
+
+```
+AllowedIPs = {vpn}, {lana}
+```
+
+then `systemctl restart wg-quick@wg0`. On `srv`:
+
+```
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Finally on `laptop`:
+
+```
+ping -c 3 {m1}
+curl http://{m1}/secret.txt
+curl http://{m1}/
+```
+""",
+    """
 - phrase lue dans `http://m1/secret.txt` : @@{secret:.+}@@
 - l'adresse « client » affichée par `http://m1/` est : @@{src_seen:>l'adresse VPN du nomade|l'adresse publique de la box|l'adresse de srv sur lana}@@
 - `AllowedIPs = …, lana` sur le nomade signifie : @@{allowed_role:>les paquets vers lana partent dans le tunnel vers srv, et les paquets venus de srv avec une source dans lana sont acceptés|seulement : les paquets vers lana partent dans le tunnel|seulement : les paquets venus de lana sont acceptés}@@
@@ -2882,6 +3776,26 @@ The host `laptop` must reach the machines of site A (`m1`, network `{lana}`).
 - without `lana` in the `AllowedIPs`, a packet from the roaming host to `m1`: @@{missing:>follows the default route of the roaming host (the box) and gets lost: lana is a private network>>>il suit la route par défaut du nomade (la box) et se perd : lana est un réseau privé|enters wg0 and srv drops it>>>il entre dans wg0 et srv le jette|causes Required key not available>>>il provoque Required key not available}@@
 - why does the reply of `m1` find the roaming host without a route added on `m1`?
   @@{return:>srv is the default router of m1 and its wg0 holds the VPN network: the roaming peer has this address in its AllowedIPs>>>srv est le routeur par défaut de m1 et son wg0 porte le réseau du VPN : le pair nomade a cette adresse dans ses AllowedIPs|srv does NAT towards lana>>>srv fait du NAT vers lana|the roaming host is directly on lana>>>le nomade est directement sur lana}@@
+""",
+    """
+**Indice 1.**
+
+- La phrase est la réponse de `curl http://{m1}/secret.txt` ; l'adresse vue par `m1` est la ligne
+  `client=` de `curl http://{m1}/`, à comparer avec `ip -br a` sur `laptop` et les adresses de la
+  première question.
+- Les deux rôles des `AllowedIPs` sont dans la section @@ref:allowed-ips@@.
+- Sans `lana` dans les `AllowedIPs` : la réponse de `ip route get {m1}` avant votre modification.
+- Le retour : `ip route` sur `m1`, puis sur `srv`, et le « chemin du retour » de la section
+  @@ref:routing@@.
+""": """
+**Hint 1.**
+
+- The sentence is the answer of `curl http://{m1}/secret.txt`; the address seen by `m1` is the `client=`
+  line of `curl http://{m1}/`, to compare with `ip -br a` on `laptop` and the addresses of the first
+  question.
+- The two roles of `AllowedIPs` are in section @@ref:allowed-ips@@.
+- Without `lana` in the `AllowedIPs`: the answer of `ip route get {m1}` before your change.
+- The way back: `ip route` on `m1`, then on `srv`, and the "return path" of section @@ref:routing@@.
 """,
     """
 **Solution.** Sur `laptop`, `AllowedIPs = {vpn}, {lana}` pour le pair `srv` et `systemctl restart
@@ -2957,6 +3871,106 @@ that lie behind the other one, and to route.
    look at `wg show`: which peer does the prefix belong to?
 """,
     """
+**Indice 1.** Le paragraphe « Site à site » de la section @@ref:routing@@ donne les `AllowedIPs` de
+chaque côté ; la règle d'un préfixe présent chez deux pairs est dans la section @@ref:allowed-ips@@,
+juste avant le tableau.
+""": """
+**Hint 1.** The "Site to site" paragraph of section @@ref:routing@@ gives the `AllowedIPs` of each
+side; the rule for a prefix present in two peers is in section @@ref:allowed-ips@@, just before the
+table.
+""",
+    """
+**Indice 2.**
+
+- Le `ping` de `m2` vers `m1` marche, mais pas celui de `laptop` vers `{m2}` : regardez dans `wg show`
+  sur `gwb` si les `AllowedIPs` du pair `srv` contiennent `{vpn}` en entier.
+- Sur `gwb`, comparez `tcpdump -ni wg0 icmp` et `tcpdump -ni eth1 icmp` pendant un `ping` vers `{m2}` :
+  des paquets sur `wg0` et aucun sur `eth1`, c'est `gwb` qui ne route pas.
+- Juste après un redémarrage de l'unité sur `srv`, le `ping` de `laptop` reste muet une quinzaine de
+  secondes, le temps d'une nouvelle poignée de main : relancez l'unité de `laptop` en dernier, ou
+  attendez.
+- L'essai du point 4 (`wg set`) change `wg0`, pas le fichier : `wg syncconf wg0 <(wg-quick strip wg0)`
+  sur `srv` remet les `AllowedIPs` du fichier.
+""": """
+**Hint 2.**
+
+- The `ping` from `m2` to `m1` works, but not the one from `laptop` to `{m2}`: look in `wg show` on
+  `gwb` whether the `AllowedIPs` of the peer `srv` contain the whole of `{vpn}`.
+- On `gwb`, compare `tcpdump -ni wg0 icmp` and `tcpdump -ni eth1 icmp` during a `ping` to `{m2}`:
+  packets on `wg0` and none on `eth1` means that `gwb` does not route.
+- Just after a restart of the unit on `srv`, the `ping` of `laptop` stays silent for about fifteen
+  seconds, the time of a new handshake: restart the unit of `laptop` last, or wait.
+- The trial of step 4 (`wg set`) changes `wg0`, not the file: `wg syncconf wg0 <(wg-quick strip wg0)` on
+  `srv` puts the `AllowedIPs` of the file back.
+""",
+    """
+**Indice 3.** Dans chaque `/etc/wireguard/wg0.conf`, la ligne `AllowedIPs` à remplacer. Sur `srv`,
+celle du pair `gwb` :
+
+```
+AllowedIPs = {vpn_gwb}/32, {lanb}
+```
+
+sur `gwb`, celle du pair `srv` :
+
+```
+AllowedIPs = {vpn}, {lana}
+```
+
+sur `laptop`, celle du pair `srv` :
+
+```
+AllowedIPs = {vpn}, {lana}, {lanb}
+```
+
+puis `systemctl restart wg-quick@wg0` sur `srv`, sur `gwb` et, en dernier, sur `laptop`. Sur `gwb` :
+
+```
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Enfin `ping {m1}` depuis `m2`, et sur `laptop` :
+
+```
+ping -c 3 {m2}
+curl http://{m2}/secret.txt
+```
+""": """
+**Hint 3.** In each `/etc/wireguard/wg0.conf`, the `AllowedIPs` line to replace. On `srv`, the one
+of the peer `gwb`:
+
+```
+AllowedIPs = {vpn_gwb}/32, {lanb}
+```
+
+on `gwb`, the one of the peer `srv`:
+
+```
+AllowedIPs = {vpn}, {lana}
+```
+
+on `laptop`, the one of the peer `srv`:
+
+```
+AllowedIPs = {vpn}, {lana}, {lanb}
+```
+
+then `systemctl restart wg-quick@wg0` on `srv`, on `gwb` and, last, on `laptop`. On `gwb`:
+
+```
+sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+```
+
+Finally `ping {m1}` from `m2`, and on `laptop`:
+
+```
+ping -c 3 {m2}
+curl http://{m2}/secret.txt
+```
+""",
+    """
 - phrase lue dans `http://m2/secret.txt` depuis `laptop` : @@{secret:.+}@@
 - pourquoi `gwb` doit-il avoir tout le réseau du VPN (et pas seulement l'adresse de `srv`) dans les `AllowedIPs` du pair `srv` ?
   @@{gwb_allowed:>pour accepter les paquets du nomade (source dans le VPN) venant par srv, et lui répondre par le tunnel|parce que srv a plusieurs adresses VPN|pour que gwb puisse appeler directement le nomade}@@
@@ -2968,6 +3982,24 @@ that lie behind the other one, and to route.
   @@{gwb_allowed:>to accept the packets of the roaming host (source in the VPN) coming through srv, and to reply to it through the tunnel>>>pour accepter les paquets du nomade (source dans le VPN) venant par srv, et lui répondre par le tunnel|because srv has several VPN addresses>>>parce que srv a plusieurs adresses VPN|so that gwb can call the roaming host directly>>>pour que gwb puisse appeler directement le nomade}@@
 - `lanb` in the `AllowedIPs` of the peer `gwb` on `srv` produces: @@{srv_lanb:>cryptokey routing: the packets for lanb are encrypted to gwb, those coming from gwb with a source in lanb are accepted (and wg-quick adds the route)>>>le cryptokey routing : les paquets pour lanb sont chiffrés vers gwb, ceux venant de gwb avec une source dans lanb sont acceptés (et wg-quick ajoute la route)|only a kernel route to wg0>>>seulement une route du noyau vers wg0|a route announcement sent to gwb>>>une annonce de route envoyée à gwb}@@
 - if `lanb` is in the `AllowedIPs` of two peers of `srv`: @@{uniq:>the prefix is taken away from the first peer: a prefix belongs to only one peer>>>le préfixe est retiré au premier pair : un préfixe n'appartient qu'à un pair|both peers receive the packets>>>les deux pairs reçoivent les paquets|srv refuses the configuration>>>srv refuse la configuration}@@
+""",
+    """
+**Indice 1.**
+
+- La phrase est la réponse de `curl http://{m2}/secret.txt` sur `laptop`.
+- Les deux questions sur les `AllowedIPs` de `gwb` et de `srv` : le sens **en entrée** et le sens **en
+  sortie** de la section @@ref:allowed-ips@@, et le paragraphe « Site à site » de la section
+  @@ref:routing@@.
+- Un préfixe chez deux pairs : comparez `wg show wg0 allowed-ips` sur `srv` avant et après l'essai du
+  point 4.
+""": """
+**Hint 1.**
+
+- The sentence is the answer of `curl http://{m2}/secret.txt` on `laptop`.
+- The two questions on the `AllowedIPs` of `gwb` and of `srv`: the **inbound** and the **outbound**
+  direction of section @@ref:allowed-ips@@, and the "Site to site" paragraph of section @@ref:routing@@.
+- A prefix in two peers: compare `wg show wg0 allowed-ips` on `srv` before and after the trial of step
+  4.
 """,
     """
 **Solution.** Pair `gwb` dans `wg0.conf` de `srv` : `AllowedIPs = {vpn_gwb}/32, {lanb}` ;
@@ -3070,6 +4102,61 @@ nft add rule ip nat postrouting ip saddr {vpn} oifname eth0 masquerade
 `curl` again from `laptop` and check that `gwb` still has its default route.
 """,
     """
+**Indice 1.** Le tunnel complet, ses règles `ip rule`, sa table et le NAT du concentrateur sont dans
+la section @@ref:routing@@, paragraphe « Tunnel complet ».
+""": """
+**Hint 1.** The full tunnel, its `ip rule` rules, its table and the NAT of the concentrator are in
+section @@ref:routing@@, paragraph "Full tunnel".
+""",
+    """
+**Indice 2.**
+
+- `0.0.0.0/0` remplace toute la liste. Relancez l'unité : les règles et la table sont posées par
+  `wg-quick`, pas par `wg syncconf`. `ip route get {web}` doit alors répondre `dev wg0`.
+- Sur `srv`, `tcpdump -ni eth0 host {web}` pendant le `curl` : tant que les requêtes sortent avec la
+  source `{vpn_laptop}`, la règle de NAT n'agit pas.
+- `nft list ruleset` montre ce qui est chargé : la chaîne doit porter `type nat hook postrouting`, sans
+  quoi aucun paquet ne la traverse.
+""": """
+**Hint 2.**
+
+- `0.0.0.0/0` replaces the whole list. Restart the unit: the rules and the table are set by `wg-quick`,
+  not by `wg syncconf`. `ip route get {web}` must then answer `dev wg0`.
+- On `srv`, `tcpdump -ni eth0 host {web}` during the `curl`: as long as the requests leave with the
+  source `{vpn_laptop}`, the NAT rule does not act.
+- `nft list ruleset` shows what is loaded: the chain must have `type nat hook postrouting`, otherwise no
+  packet goes through it.
+""",
+    """
+**Indice 3.** Sur `laptop`, dans la section `[Peer]` de `/etc/wireguard/wg0.conf`, à la place de la
+ligne `AllowedIPs` :
+
+```
+AllowedIPs = 0.0.0.0/0
+```
+
+puis `systemctl restart wg-quick@wg0`. Sur `srv`, dans `/etc/nftables.conf` :
+
+```
+{nft}```
+
+puis `nft -f /etc/nftables.conf`. Enfin `curl http://{web}/` sur `laptop`.
+""": """
+**Hint 3.** On `laptop`, in the `[Peer]` section of `/etc/wireguard/wg0.conf`, in place of the
+`AllowedIPs` line:
+
+```
+AllowedIPs = 0.0.0.0/0
+```
+
+then `systemctl restart wg-quick@wg0`. On `srv`, in `/etc/nftables.conf`:
+
+```
+{nft}```
+
+then `nft -f /etc/nftables.conf`. Finally `curl http://{web}/` on `laptop`.
+""",
+    """
 - comment les datagrammes UDP chiffrés émis par WireGuard évitent-ils de repasser dans `wg0` ?
   @@{fwmark:>ils portent la marque 51820 : la règle « not fwmark 51820 » ne les envoie pas dans la table 51820, ils suivent la table main|wg-quick ajoute une route hôte vers srv par la box|le noyau sait qu'ils viennent de wg0}@@
 - la règle `from all lookup main suppress_prefixlength 0` sert à : @@{suppress:>consulter la table main d'abord, mais en ignorant sa route par défaut : le réseau de l'hôtel reste joignable directement|supprimer la route par défaut de la table main|empêcher les paquets de longueur nulle}@@
@@ -3083,6 +4170,24 @@ nft add rule ip nat postrouting ip saddr {vpn} oifname eth0 masquerade
 - client address shown by `http://web/` from `laptop` once the full tunnel and the NAT are in place: @@{web_sees:[0-9.]+}@@
 - why is NAT needed? @@{nat:>the Internet has no route to the VPN network: the replies would not come back>>>Internet n'a pas de route vers le réseau du VPN : les réponses ne reviendraient pas|WireGuard cannot encrypt the packets to the Internet>>>WireGuard ne peut pas chiffrer les paquets vers Internet|the roaming host has no default route>>>le nomade n'a pas de route par défaut}@@
 - default router of `gwb` after this part: @@{gwb_default:[0-9.]+}@@
+""",
+    """
+**Indice 1.**
+
+- Les datagrammes de WireGuard et la règle `suppress_prefixlength` sont expliqués sous le bloc de
+  commandes de la section @@ref:routing@@, le NAT à la fin de la même section ; `ip rule` et
+  `wg show wg0 fwmark` sur `laptop` les montrent en place.
+- L'adresse vue par `web` est la ligne `client=` de `curl http://{web}/` sur `laptop`, NAT en place.
+- Le routeur par défaut de `gwb` : `ip route show default` sur `gwb`.
+""": """
+**Hint 1.**
+
+- The datagrams of WireGuard and the `suppress_prefixlength` rule are explained under the block of
+  commands of section @@ref:routing@@, the NAT at the end of the same section; `ip rule` and
+  `wg show wg0 fwmark` on `laptop` show them in place.
+- The address seen by `web` is the `client=` line of `curl http://{web}/` on `laptop`, with the NAT in
+  place.
+- The default router of `gwb`: `ip route show default` on `gwb`.
 """,
     """
 **Solution.** `wg0.conf` de `laptop` (fin de partie 6) :
@@ -3170,6 +4275,97 @@ remove` for an immediate effect). Check with `wg show` that `colleague`, `laptop
 still there.
 """,
     """
+**Indice 1.** La clé pré-partagée et le retrait d'un pair sont dans la section @@ref:security@@, les
+commandes `wg genpsk`, `wg set … remove` et `wg syncconf` dans le tableau de la section @@ref:tools@@.
+""": """
+**Hint 1.** The preshared key and the removal of a peer are in section @@ref:security@@, the
+commands `wg genpsk`, `wg set … remove` and `wg syncconf` in the table of section @@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- La même ligne `PresharedKey` va dans la section `[Peer]` de `laptop` sur `srv` et dans celle de `srv`
+  sur `laptop` ; dans `[Interface]`, elle donne `Line unrecognized`.
+- Sur `laptop`, une fois le tunnel complet en place, appliquez avec `systemctl restart wg-quick@wg0` :
+  `wg syncconf` y efface la marque posée par `wg-quick` (`wg show wg0 fwmark` répond `off`) et plus rien
+  ne passe.
+- Supprimez **toute** la section de `oldpc`, sa ligne `[Peer]` comprise : seule, cette ligne donne
+  `A peer is missing a public key`, et rien n'est appliqué.
+- `wg set wg0 peer … remove` n'agit que sur `wg0` : si la section reste dans `wg0.conf`, le pair revient
+  au prochain démarrage de l'unité.
+""": """
+**Hint 2.**
+
+- The same `PresharedKey` line goes in the `[Peer]` section of `laptop` on `srv` and in the one of `srv`
+  on `laptop`; in `[Interface]` it gives `Line unrecognized`.
+- On `laptop`, once the full tunnel is in place, apply with `systemctl restart wg-quick@wg0`: there
+  `wg syncconf` erases the mark set by `wg-quick` (`wg show wg0 fwmark` answers `off`) and nothing
+  passes any more.
+- Delete the **whole** section of `oldpc`, its `[Peer]` line included: left alone, that line gives
+  `A peer is missing a public key`, and nothing is applied.
+- `wg set wg0 peer … remove` only acts on `wg0`: if the section stays in `wg0.conf`, the peer comes back
+  at the next start of the unit.
+""",
+    """
+**Indice 3.** Sur `srv`, `wg genpsk` affiche une clé. Mettez-la, sur les deux machines, sous la ligne
+`PublicKey` du pair : sur `srv` dans la section de `laptop`, sur `laptop` dans celle de `srv` :
+
+```
+PresharedKey = CLÉ_AFFICHÉE_PAR_GENPSK
+```
+
+Toujours dans `/etc/wireguard/wg0.conf` de `srv`, supprimez la section de `oldpc` :
+
+```
+[Peer]
+# oldpc
+PublicKey = {pub_oldpc}
+AllowedIPs = {vpn_oldpc}/32
+```
+
+Puis, sur `srv` :
+
+```
+wg syncconf wg0 <(wg-quick strip wg0)
+```
+
+et sur `laptop` :
+
+```
+systemctl restart wg-quick@wg0
+ping -c 3 {vpn_srv}
+```
+""": """
+**Hint 3.** On `srv`, `wg genpsk` displays a key. Put it, on both machines, under the `PublicKey`
+line of the peer: on `srv` in the section of `laptop`, on `laptop` in the one of `srv`:
+
+```
+PresharedKey = KEY_DISPLAYED_BY_GENPSK
+```
+
+Still in `/etc/wireguard/wg0.conf` of `srv`, delete the section of `oldpc`:
+
+```
+[Peer]
+# oldpc
+PublicKey = {pub_oldpc}
+AllowedIPs = {vpn_oldpc}/32
+```
+
+Then, on `srv`:
+
+```
+wg syncconf wg0 <(wg-quick strip wg0)
+```
+
+and on `laptop`:
+
+```
+systemctl restart wg-quick@wg0
+ping -c 3 {vpn_srv}
+```
+""",
+    """
 - `PresharedKey` apporte : @@{psk:>une clé symétrique mélangée à la poignée de main, propre à ce couple de pairs : protection contre un futur ordinateur quantique|un mot de passe demandé au nomade à chaque connexion|le remplacement des clés publiques par une clé partagée}@@
 - la clé n'est d'abord mise que sur `srv` : @@{psk_effect:>rien tout de suite : la session en cours continue, la prochaine poignée de main (dans les deux minutes) échoue|le tunnel est coupé immédiatement|rien du tout : la clé est facultative d'un côté}@@
 - pour révoquer un appareil : @@{revoke:>retirer son pair (wg set wg0 peer CLÉ remove, ou supprimer sa section et wg syncconf) : effet immédiat|publier sa clé dans une liste de révocation|attendre l'expiration de sa clé}@@
@@ -3179,6 +4375,21 @@ still there.
 - the key is first put on `srv` only: @@{psk_effect:>nothing right away: the current session goes on, the next handshake (within two minutes) fails>>>rien tout de suite : la session en cours continue, la prochaine poignée de main (dans les deux minutes) échoue|the tunnel is cut immediately>>>le tunnel est coupé immédiatement|nothing at all: the key is optional on one side>>>rien du tout : la clé est facultative d'un côté}@@
 - to revoke a device: @@{revoke:>remove its peer (wg set wg0 peer KEY remove, or delete its section and wg syncconf): immediate effect>>>retirer son pair (wg set wg0 peer CLÉ remove, ou supprimer sa section et wg syncconf) : effet immédiat|publish its key in a revocation list>>>publier sa clé dans une liste de révocation|wait for its key to expire>>>attendre l'expiration de sa clé}@@
 - does a WireGuard key expire? @@{expire:>no: a key is valid as long as it is configured, there is neither an expiry date nor a CRL>>>non : une clé est valable tant qu'elle est configurée, il n'y a ni date d'expiration ni CRL|yes, after 825 days>>>oui, après 825 jours|yes, at every reboot>>>oui, à chaque redémarrage}@@
+""",
+    """
+**Indice 1.**
+
+- Le rôle de la clé pré-partagée, la révocation et la durée de vie d'une clé sont dans la section
+  @@ref:security@@.
+- La clé d'un seul côté : lancez `ping {vpn_srv}` sur `laptop` pendant quatre minutes, et suivez la
+  ligne `latest handshake` de `wg show`.
+""": """
+**Hint 1.**
+
+- The role of the preshared key, the revocation and the lifetime of a key are in section
+  @@ref:security@@.
+- The key on one side only: run `ping {vpn_srv}` on `laptop` for four minutes, and follow the
+  `latest handshake` line of `wg show`.
 """,
     """
 **Solution.** Sur `srv`, `wg genpsk` donne une clé (celle de l'état `final` : `{psk}`) à mettre dans

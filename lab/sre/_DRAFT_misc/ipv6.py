@@ -30,7 +30,7 @@ import pmtu
 import tc
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ipv6 import (
     DHCPD6_CONF, DHCPD6_DEFAULTS, DHCPD6_LEASES, DHCPD6_UNIT, MAC_PREFIX,
@@ -1466,6 +1466,45 @@ Sur `lan1`, `m1` et `r1` (interface `eth0`) n'ont encore qu'IPv4.
 5. Toujours en capturant, retirez puis remettez l'adresse de `m1` (`ip -6 addr del` / `add`) : observez
    la **détection d'adresse dupliquée** (un NS dont l'adresse source est `::`).
 """)
+            + hint(tr("""
+**Indice 1.** L'identifiant EUI-64 se calcule comme dans le tableau de la section @@ref:addressing@@ ;
+les groupes multicast sont dans la section @@ref:types@@, l'échange de messages, le cache de voisins et
+la détection d'adresse dupliquée dans la section @@ref:ndp@@. Les adresses à donner sont dans le plan
+d'adressage de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sans `%eth0`, `ping -6 ff02::1` n'obtient aucune réponse : une adresse de lien local ou de groupe
+  `ff02::` ne dit pas par quelle interface partir.
+- N'oubliez pas `/64` : sans lui l'adresse est posée en `/128`, la route du réseau n'apparaît pas et le
+  `ping` répond `Network is unreachable`.
+- La sollicitation ne part que si le voisin est inconnu : si la capture ne montre que des échos, videz
+  le cache (`ip -6 neigh flush dev eth0`) et recommencez. L'adresse MAC de la trame ne s'affiche qu'avec
+  l'option `-e` de `tcpdump`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+ip -6 addr add {m1}/64 dev eth0
+```
+
+Sur `r1` :
+
+```
+ip -6 addr add {r1}/64 dev eth0
+```
+
+Puis sur `m1`, avec `tcpdump -n -e -v -i eth0 icmp6` lancé dans un second terminal :
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 2 r1_lan1
+ip -6 addr del {m1}/64 dev eth0
+ip -6 addr add {m1}/64 dev eth0
+```
+""").format(m1=d6.m1.ip, r1=d6.r1_lan1.ip), level=3)
             + instructor(tr("""
 **Solution.** Adresses de lien local attendues (EUI-64 des adresses MAC fixées par le TP) : `m1`
 `{ll_m1}` (MAC `{mac_m1}`), `r1` eth0 `{ll_r1}` (MAC `{mac_r1}`). Sur `m1` :
@@ -1508,6 +1547,43 @@ ip -6 addr add {r1}/64 dev eth0
   adresse MAC de destination de cette trame : @@{mac_sollicite:[0-9a-fA-F:]+}@@
 - Adresse source du NS de la détection d'adresse dupliquée : @@{dad_src:>:: (l'adresse non spécifiée)|l'adresse de lien local de m1|l'adresse testée}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Adresses de lien local : la ligne `scope link` de `ip -6 addr show eth0`, sur `m1` puis sur `r1` ;
+  leur préfixe commun : le premier tableau de la section @@ref:types@@.
+- Types ICMPv6 : le tableau de la section @@ref:icmpv6@@.
+- Destination de la sollicitation et de sa trame : votre capture de l'étape 4 ; la formation du groupe
+  et de l'adresse MAC est dans la partie sur le multicast de la section @@ref:types@@.
+- Source du NS de la DAD : la capture de l'étape 5 et la section @@ref:ndp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une ligne de sollicitation contient deux adresses de `r1` à ne pas confondre : la destination du
+  paquet, juste après `>`, et l'adresse cherchée, après `who has`. Le formulaire demande la première.
+- Avec `-e`, la destination de la trame est la seconde adresse MAC de la ligne : ce n'est pas celle de
+  la carte de `r1`, que `m1` ne connaît pas encore.
+- Contrôlez par le calcul : le groupe reprend les 24 derniers bits de l'adresse de `r1` (six chiffres
+  hexadécimaux, zéros compris), l'adresse MAC les quatre derniers octets du groupe.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` et sur `r1`, pour les adresses de lien local :
+
+```
+ip -6 addr show dev eth0 scope link
+```
+
+Sur `m1`, dans un second terminal, `tcpdump -n -e -v -i eth0 icmp6`, puis dans le premier :
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 1 r1_lan1
+```
+
+Lisez la première ligne `neighbor solicitation` : adresse MAC après le premier `>`, groupe après le
+second.
+"""), level=3)
             + instructor(_with_answers(tr("""
 **Réponses.**
 
@@ -1572,6 +1648,31 @@ ip -6 addr add {r1}/64 dev eth0
             hash="bb5faa5634702a95",
             description=tr("Collez les lignes de `tcpdump` montrant la sollicitation et l'annonce de voisin de "
                            "l'étape 4, puis le NS de la détection d'adresse dupliquée de l'étape 5.")
+            + hint(tr("""
+**Indice 1.** Les trois messages sont décrits dans la section @@ref:ndp@@ : l'échange NS / NA dans le
+schéma du début, la détection d'adresse dupliquée un peu plus bas.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans la capture, `tcpdump` écrit `neighbor solicitation` et `neighbor advertisement` ; la ligne de la
+  DAD se reconnaît à sa source, qui n'est l'adresse d'aucune machine.
+- Pas de sollicitation dans la capture ? `m1` connaît déjà `r1` : videz son cache de voisins.
+- Gardez avec chaque message la ligne en retrait qui le suit : c'est l'option qui porte l'adresse MAC.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, dans un second terminal, `tcpdump -n -v -i eth0 icmp6`, puis dans le premier :
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 1 r1_lan1
+ip -6 addr del {m1}/64 dev eth0
+ip -6 addr add {m1}/64 dev eth0
+```
+
+Collez la première ligne `neighbor solicitation`, la ligne `neighbor advertisement` qui la suit, puis la
+sollicitation apparue après la dernière commande.
+""").format(m1=d6.m1.ip), level=3)
             + instructor(tr("""
 
 **Attendu.** `{m1} > {sollicite}: ICMP6, neighbor solicitation, who has {r1}, length 32` (option *source
@@ -1611,6 +1712,80 @@ Enfin, rendez la configuration IPv6 de `m1` et de `r1` **persistante** dans `/et
 qu'elle s'applique : `ifdown eth0; ifup eth0` sur `m1` (sur `r1`, `ifdown eth1; ifup eth1`), puis
 `ip -6 addr` et `ip -6 route`.
 """)
+            + hint(tr("""
+**Indice 1.** Les commandes, l'activation du routage et le fichier `/etc/network/interfaces` en double
+pile sont dans la section @@ref:routing@@ ; les adresses, dans le plan d'adressage de la question
+« Organisation du TP » ; les symptômes, dans le tableau de la section @@ref:troubleshooting@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'adresse d'abord, la route ensuite : `RTNETLINK answers: No route to host` veut dire que la
+  passerelle n'est dans aucun réseau connecté de la machine.
+- Si `m1` joint `r1_wan1` mais pas `wan_wan1`, `r1` ne route pas : vérifiez son `forwarding`. Un hôte,
+  lui, doit garder le sien à 0.
+- Le premier `ifdown eth0` répond `interface eth0 not configured` et `ifup` échoue sur
+  `Address already assigned` : l'adresse a été posée à la main, `ifupdown` ne le sait pas. Lancez une
+  fois `ifdown --force eth0` avant `ifup eth0`.
+- Le bloc `inet6` s'ajoute sous le bloc `inet`, sans second `auto`. Sur `r1` il en faut un par
+  interface, mais une seule ligne `gateway` : celle de `eth1`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r1` :
+
+```
+ip -6 addr add {r1_wan1}/64 dev eth1
+ip -6 route add default via {wan_wan1}
+sysctl -w net.ipv6.conf.all.forwarding=1
+```
+
+Sur `r2` :
+
+```
+ip -6 addr add {r2_wan2}/64 dev eth0
+ip -6 addr add {r2_lan2}/64 dev eth1
+ip -6 addr add {r2_lan3}/64 dev eth2
+ip -6 route add default via {wan_wan2}
+sysctl -w net.ipv6.conf.all.forwarding=1
+```
+
+Sur `m2` :
+
+```
+ip -6 addr add {m2}/64 dev eth0
+ip -6 route add default via {r2_lan2}
+```
+
+Sur `srv` :
+
+```
+ip -6 addr add {srv}/64 dev eth0
+ip -6 route add default via {r2_lan3}
+```
+
+Sur `m1`, `ip -6 route add default via {r1_lan1}`, puis à la fin de `/etc/network/interfaces` :
+
+```
+iface eth0 inet6 static
+    address {m1}/64
+    gateway {r1_lan1}
+```
+
+et à la fin de celui de `r1` :
+
+```
+iface eth0 inet6 static
+    address {r1_lan1}/64
+
+iface eth1 inet6 static
+    address {r1_wan1}/64
+    gateway {wan_wan1}
+```
+
+Enfin `ifdown --force eth0; ifup eth0` sur `m1` et `ifdown --force eth1; ifup eth1` sur `r1`.
+""").format(r1_wan1=d6.r1_wan1.ip, wan_wan1=d6.wan_wan1.ip, r2_wan2=d6.r2_wan2.ip,
+                  r2_lan2=d6.r2_lan2.ip, r2_lan3=d6.r2_lan3.ip, wan_wan2=d6.wan_wan2.ip, m2=d6.m2.ip,
+                  srv=d6.srv.ip, r1_lan1=d6.r1_lan1.ip, m1=d6.m1.ip), level=3)
             + instructor(tr("""
 **Solution.** Sur `r1` :
 
@@ -1668,6 +1843,43 @@ et de `r1` :
   @@{via_ll:>le nom de l'interface (dev)|une métrique|le préfixe du prochain saut}@@
 - Les routes `proto kernel` de la table IPv6 décrivent : @@{kernel_route:>le réseau de chaque adresse|la route par défaut|les routes apprises des annonces}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Ce que l'opérateur route, le prochain saut de lien local et les routes `proto kernel` : les
+  particularités listées dans la section @@ref:routing@@ (et le découpage d'un site dans la section
+  @@ref:addressing@@).
+- Le type du message d'erreur : le tableau de la section @@ref:icmpv6@@, à la ligne du nom que `ping`
+  affiche.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Provoquez l'erreur : depuis `m1`, un `ping -6` vers une adresse qui n'est dans aucun des deux sites.
+  Le formulaire demande le **type**, pas le code : dans le tableau, le type est dans la première
+  colonne.
+- Essayez sur `r1` une route dont le prochain saut est `fe80::1`, sans rien ajouter : la commande refuse
+  et son message nomme ce qui manque.
+- Comparez, sur `r1`, les routes `proto kernel` et les adresses de `ip -6 addr` : combien des unes,
+  combien des autres ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` (aucun réseau du TP ne contient cette adresse) :
+
+```
+ping -6 -c 1 fd00::1
+```
+
+Sur `r1`, la première commande est refusée, les deux autres sont à comparer :
+
+```
+ip -6 route add fd00::/64 via fe80::1
+ip -6 route show proto kernel
+ip -6 addr
+```
+
+Pour l'agrégat, lisez dans le plan d'adressage la phrase qui suit le tableau.
+"""), level=3)
             + instructor(_with_answers(tr("""
 **Réponses.** `{agregat}` ; type `{unreach_type}` (code 0, *no route to destination*) ; `{via_ll}` ;
 `{kernel_route}`.
@@ -1759,6 +1971,38 @@ attendent les **annonces de routeur** de `r2`.
 5. Facultatif : `sysctl net.ipv6.conf.eth0.accept_ra`, `autoconf` sur `pc1` et `pc2`, et comparez
    `ip -6 addr` / `ip -6 route` de `pc2` (`autoconf=0` : la route sans l'adresse).
 """).format(lan3=d.nets6.lan3, srv=d6.srv.ip, m1=d6.m1.ip)
+            + hint(tr("""
+**Indice 1.** Un `radvd.conf` complet et commenté est à la fin de la section @@ref:slaac@@, ainsi que
+les trois commandes de vérification ; la même section dit ce qu'une machine fait d'une annonce.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Chaque accolade fermante est suivie d'un `;`, celle du bloc `prefix` comprise. `radvd -c` donne le
+  numéro de la ligne où il s'arrête, souvent celle qui **suit** l'oubli.
+- Après une erreur de syntaxe, `systemctl restart radvd` peut répondre `forking start not active` et
+  laisser tourner l'ancien radvd avec l'ancien fichier : `systemctl stop radvd`, puis
+  `systemctl start radvd`.
+- Sur `pc1`, attendez une dizaine de secondes : l'adresse porte `dynamic mngtmpaddr` et la route par
+  défaut `proto ra`. Tant que `pc1` n'a pas de DNS, faites le `ping` vers l'adresse de `m1`, pas vers
+  son nom.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r2`, dans `/etc/radvd.conf` :
+
+```
+{radvd}```
+
+puis :
+
+```
+radvd -c
+systemctl restart radvd
+pidof radvd
+```
+
+Une dizaine de secondes plus tard, sur `pc1` : `ip -6 addr` et `ip -6 route`.
+""").format(radvd=self.net_scheme._solution_radvd_conf(part=3)), level=3)
             + instructor(tr("""
 **Solution.** `/etc/radvd.conf` sur `r2` :
 
@@ -1798,6 +2042,41 @@ actif : radvd refuse de fonctionner sans).
 - Drapeau **A** (*autonomous*) d'un préfixe annoncé : @@{flag_a:>les machines forment une adresse avec ce préfixe (SLAAC)|le préfixe est joignable directement sur le lien|les adresses viennent de DHCPv6}@@
 - Drapeau **L** (*on-link*) : @@{flag_l:>le préfixe est joignable directement sur le lien|les machines forment une adresse avec ce préfixe (SLAAC)|le routeur est la route par défaut}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Adresse et prochain saut : `ip -6 addr show dev eth0` (ligne `scope global`) et `ip -6 route` (ligne
+  `default`) sur `pc1`.
+- Types des deux messages : le tableau de la section @@ref:icmpv6@@.
+- Origine de la route par défaut, drapeaux A et L : le premier tableau de la section @@ref:slaac@@, puis
+  les étapes de l'autoconfiguration.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le prochain saut n'est pas une adresse du plan d'adressage : comparez-le aux adresses de
+  `ip -6 addr show dev eth2` sur `r2`.
+- La sollicitation ne part qu'au démarrage de l'interface : pour la voir, éteignez puis rallumez `eth0`
+  sur `pc1` pendant une capture.
+- Pour les drapeaux, comparez `pc1` et `pc2` : la même annonce donne à `pc2` la route du réseau et la
+  route par défaut, mais pas d'adresse, parce que son `autoconf` vaut 0. Lequel des deux drapeaux
+  ignore-t-elle ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, `tcpdump -n -v -i eth0 icmp6` dans un second terminal, puis :
+
+```
+ip link set eth0 down
+ip link set eth0 up
+sleep 5
+ip -6 addr show dev eth0 scope global
+ip -6 route show default
+```
+
+La capture montre `router solicitation` puis `router advertisement` : cherchez ces deux noms dans le
+tableau des types. Dans l'annonce, `router lifetime` est une propriété du routeur, alors que
+`Flags [onlink, auto]` appartient à l'option préfixe.
+"""), level=3)
             + instructor(_with_answers(tr("""
 **Réponses.** adresse `{adresse_pc1}` ; prochain saut `{next_hop}` (lien local de `r2` eth2 ; la valeur
 réellement installée sur `pc1` est acceptée) ; RS `{rs_type}`, RA `{ra_type}` ; {route_source} ;
@@ -1889,6 +2168,41 @@ A : {flag_a} ; L : {flag_l}.
    `dhclient -6 -S -v eth0`. Relevez les messages échangés, l'adresse de destination et les ports,
    puis `cat /etc/resolv.conf` et `ping -6 -c 2 m1` (le nom, cette fois).
 """).format(srv=d6.srv.ip, domain=DOMAIN, lease6=d.lease6, lan3=d.nets6.lan3)
+            + hint(tr("""
+**Indice 1.** Le mode sans état, les deux fichiers du serveur ISC et le client `dhclient -6 -S` sont
+dans la section @@ref:dhcpv6@@ ; la place du drapeau **O** dans `radvd.conf`, dans l'exemple de la
+section @@ref:slaac@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `No subnet6 declaration for eth0` dans le journal de `srv` : la déclaration `subnet6` est obligatoire
+  même sans adresse à distribuer. `dhcpd -t` ne voit pas cet oubli, le journal si.
+- Laissez `INTERFACESv4` vide : le journal doit dire `Launching IPv6 server only.`, et
+  `ps -C dhcpd -o pid,args` montrer un seul processus, avec `-6` et `eth0`.
+- Sur `pc1`, des lignes `XMT: Info-Request` qui se répètent sans `RCV:` veulent dire qu'aucun serveur ne
+  répond sur `lan3`.
+- Dans `radvd.conf`, le drapeau se met dans le bloc `interface`, pas dans le bloc `prefix`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r2`, dans `/etc/radvd.conf` :
+
+```
+{radvd}```
+
+puis `systemctl restart radvd`. Sur `srv`, dans `/etc/default/isc-dhcp-server` :
+
+```
+{defaults}```
+
+dans `/etc/dhcp/dhcpd6.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart isc-dhcp-server`. Enfin, sur `pc1`, `dhclient -6 -S -v eth0`.
+""").format(radvd=self.net_scheme._solution_radvd_conf(part=4), defaults=DHCPD6_DEFAULTS,
+                  conf=self.net_scheme._solution_dhcpd6_conf(part=4).split('\n', 1)[1]), level=3)
             + instructor(tr("""
 **Solution.** `radvd.conf` de `r2` avec le drapeau O :
 
@@ -1936,6 +2250,34 @@ eth0 from fe80::…` ; `/etc/resolv.conf` contient `search {domain}` et `nameser
   @@{msg_rep:>REPLY|ADVERTISE|ACK|OFFER}@@
 - DHCPv6 peut-il donner la route par défaut ? @@{route6:>non : elle vient toujours de l'annonce de routeur|oui, par une option comme routers en IPv4|oui, c'est le serveur qui la choisit}@@
 """)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:dhcpv6@@ : les ports, l'adresse de destination et les
+messages dans le tableau « Transport et messages », la route par défaut dans la phrase qui le précède.
+Votre capture sur `pc1` montre les mêmes valeurs.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans une ligne de `tcpdump -n`, le port est le nombre qui suit le dernier point de chaque adresse :
+  celui du client est du côté de l'adresse de `pc1`.
+- Ne prenez pas les ports de DHCP en IPv4, dans la colonne voisine du tableau.
+- Les messages de l'échange **sans état** ne sont pas ceux de l'obtention d'une adresse : lisez la ligne
+  « paramètres seuls ». `tcpdump` et `dhclient` abrègent leurs noms.
+- Pour la route par défaut, regardez le mot qui suit `proto` dans `ip -6 route show default`, avant et
+  après `dhclient`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, dans un second terminal, `tcpdump -n -i eth0 'udp port 546 or udp port 547'`,
+puis dans le premier :
+
+```
+dhclient -6 -S -v eth0
+ip -6 route show default
+```
+
+La capture a deux lignes : la requête (source `pc1`, puis `>`, puis l'adresse et le port de destination)
+et la réponse du serveur.
+"""), level=3)
             + instructor(_with_answers(tr("""
 **Réponses.** client `{port_client}`, serveur `{port_serveur}` ; destination `{multicast}` (tous les serveurs et
 relais DHCPv6 du lien) ; `{msg_req}` puis `{msg_rep}` ; {route6}.
@@ -1960,6 +2302,38 @@ par défaut des annonces : c'est un poste qui attend son adresse d'un serveur.
    `max-life`) et, sur `srv`, le journal (`Solicit message from … duid …`) et
    `/var/lib/dhcp/dhcpd6.leases`.
 """).format(pool_min=d6.pool_min.ip, pool_max=d6.pool_max.ip)
+            + hint(tr("""
+**Indice 1.** La ligne `range6`, les messages, le DUID et le client `dhclient -6 -D LL` sont dans la
+section @@ref:dhcpv6@@ ; le drapeau **M**, dans l'exemple de `radvd.conf` de la section @@ref:slaac@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Status code of no addrs` dans la sortie de `dhclient` : le serveur répond mais n'a rien à donner. La
+  ligne `range6` manque, ou le service n'a pas été relancé. Elle se place **entre** les accolades de
+  `subnet6`.
+- `-D LL` ne compte qu'à la première demande : le DUID est ensuite relu dans
+  `/var/lib/dhcp/dhclient6.leases`. Si son `default-duid` commence par `\\000\\001`, c'est un DUID-LLT :
+  `pkill dhclient`, supprimez ce fichier, puis relancez avec `-D LL`.
+- `dhclient` reste en arrière-plan : `pgrep -a dhclient` ne doit en montrer qu'un.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r2`, dans `/etc/radvd.conf` :
+
+```
+{radvd}```
+
+puis `systemctl restart radvd`. Sur `srv`, dans `/etc/dhcp/dhcpd6.conf`, le bloc `subnet6` devient :
+
+```
+subnet6 {lan3} {{
+    range6 {pool_min} {pool_max};
+}}
+```
+
+puis `systemctl restart isc-dhcp-server`. Enfin, sur `pc2`, `dhclient -6 -D LL -v eth0`.
+""").format(radvd=self.net_scheme._solution_radvd_conf(part=5), lan3=d.nets6.lan3,
+                  pool_min=d6.pool_min.ip, pool_max=d6.pool_max.ip), level=3)
             + instructor(tr("""
 **Solution.** `radvd.conf` avec M et O :
 
@@ -2002,6 +2376,44 @@ puis `systemctl restart radvd` sur `r2`, `systemctl restart isc-dhcp-server` sur
   @@{msg4:>SOLICIT|ADVERTISE|REQUEST|REPLY}@@
 - Durée de validité de l'adresse (`max-life` dans le bail), en secondes : @@{valid:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- DUID : le journal de `isc-dhcp-server` sur `srv`, après le mot `duid` ; la forme d'un DUID-LL est dans
+  la section @@ref:dhcpv6@@.
+- Longueur du préfixe : la ligne `dynamic` de `ip -6 addr show dev eth0` sur `pc2`.
+- Ordre des messages : les lignes `XMT:` (envoyé) et `RCV:` (reçu) de `dhclient -v`.
+- Durée de validité : la ligne `max-life` de `/var/lib/dhcp/dhclient6.leases` sur `pc2`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans le fichier de baux de `pc2`, `default-duid` est écrit en octal avec des lettres au milieu, et
+  `dhcp6.client-id` sans les zéros de tête : le journal de `srv` donne la forme demandée, deux chiffres
+  par octet.
+- Le DUID de `pc2` se termine par son adresse MAC (`ip link show eth0`). S'il contient une date avant
+  elle, le client a été lancé sans `-D LL`.
+- Lisez la durée dans le bail : le `valid_lft` de `ip -6 addr` diminue avec le temps.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv` :
+
+```
+journalctl -u isc-dhcp-server --no-pager | grep duid
+```
+
+Sur `pc2` :
+
+```
+ip -6 addr show dev eth0
+cat /var/lib/dhcp/dhclient6.leases
+dhclient -6 -D LL -r eth0
+dhclient -6 -D LL -v eth0
+```
+
+Dans la sortie de la dernière commande, gardez les lignes `XMT: … on eth0` et `RCV: … message on eth0`,
+dans leur ordre : il y en a quatre.
+"""), level=3)
             + instructor(tr("""
 **Réponses.** DUID `{duid_pc2}` ; préfixe `/{prefixlen}` (le préfixe du lien vient du RA, drapeau L) ;
 `{msg1}`, `{msg2}`, `{msg3}`, `{msg4}` ; validité `{valid}` s (`default-lease-time`).
@@ -2020,6 +2432,43 @@ puis `systemctl restart radvd` sur `r2`, `systemctl restart isc-dhcp-server` sur
 2. Sur `pc2`, libérez l'adresse (`dhclient -6 -D LL -r eth0`) puis redemandez-en une
    (`dhclient -6 -D LL -v eth0`) : vérifiez `ip -6 addr` et le journal de `srv`.
 """).format(pc2_fixe=d6.pc2_fixe.ip)
+            + hint(tr("""
+**Indice 1.** Un bloc `host` complet est dans l'exemple de `dhcpd6.conf` de la section
+@@ref:dhcpv6@@ ; le cas d'une réservation qui ne s'applique pas est dans le tableau de la section
+@@ref:troubleshooting@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le bloc `host` se met à la suite du bloc `subnet6`, pas dedans, et le DUID s'écrit sans guillemets.
+- Libérez avant de redemander : un client qui a encore un bail se contente de le faire confirmer
+  (`XMT: Confirm`) et garde son ancienne adresse.
+- Dans le journal de `srv`, la ligne `Advertise NA: address … to client with duid …` finit par `static`
+  si le serveur a reconnu `pc2`, par `valid for … seconds` sinon : le DUID du bloc n'est alors pas celui
+  de cette ligne.
+- Le journal dit `static` mais `pc2` reprend son ancienne adresse ? Elle la redemande (`Request address`
+  dans la sortie de `dhclient`), parce qu'elle la lit dans `/var/lib/dhcp/dhclient6.leases` : supprimez
+  ce fichier après avoir libéré l'adresse.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, à la fin de `/etc/dhcp/dhcpd6.conf`, en remplaçant `XXXX` par le DUID de
+`pc2` lu dans le journal (question précédente) :
+
+```
+host pc2 {{
+    host-identifier option dhcp6.client-id XXXX;
+    fixed-address6 {pc2_fixe};
+}}
+```
+
+puis `systemctl restart isc-dhcp-server`. Sur `pc2` :
+
+```
+dhclient -6 -D LL -r eth0
+rm /var/lib/dhcp/dhclient6.leases
+dhclient -6 -D LL -v eth0
+```
+""").format(pc2_fixe=d6.pc2_fixe.ip), level=3)
             + instructor(tr("""
 **Solution.** À ajouter à `dhcpd6.conf` sur `srv` (fichier complet) :
 
@@ -2158,6 +2607,48 @@ Les liens de l'opérateur (`wan`) ont un MTU inférieur à 1500. Dans cette part
 4. Déduisez-en le MSS TCP qu'un hôte devrait annoncer en IPv6 pour que ses segments traversent
    l'opérateur, et vérifiez-le pendant un `iperf3 -6 -c m2` (`iperf3 -s` sur `m2`) avec `ss -ti` sur `m1`.
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:mtu@@ décrit les deux messages d'erreur, le cache de PMTU, la
+fragmentation par la source et le calcul du MSS ; son tableau compare les deux familles.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'erreur de l'opérateur n'arrive qu'au premier paquet. Ensuite `ping: sendmsg: Message too long` vient
+  de `m1` lui-même, qui a retenu le PMTU : plus rien ne part, la capture reste vide. Videz le cache de
+  la famille testée avant chaque essai à observer.
+- `-s` ne compte que les données : ajoutez l'en-tête d'écho (8 octets) et l'en-tête IP de la famille.
+- Pour la dichotomie en IPv6, partez de deux tailles sûres : 1232 passe toujours (tout lien IPv6 accepte
+  1280 octets), 1452 échoue.
+- À l'étape 3, videz aussi le cache de `m2` : c'est sa réponse qui se perd au deuxième essai.
+- À l'étape 4, `ss -ti dst m2` ne montre que les connexions IPv4 : ajoutez `-6`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, le MTU de l'opérateur est écrit dans les deux messages d'erreur et par
+`ip -6 route get` :
+
+```
+ip route flush cache
+ip -6 route flush cache
+ping -6 -c 3 -M do -s 1452 m2
+ping -4 -c 3 -M do -s 1472 m2
+ip -6 route get {m2}
+tracepath -6 -n m2
+```
+
+La plus grande charge utile est ce MTU moins 40 et 8 octets en IPv6, moins 20 et 8 octets en IPv4 ;
+vérifiez-la, puis un octet de plus. Le MSS IPv6 est ce MTU moins 60.
+
+Pour la fragmentation, `tcpdump -n -v -i eth1 ip6` sur `r1`, `ip -6 route flush cache` sur `m1` et sur
+`m2`, puis sur `m1` :
+
+```
+ping -6 -c 4 -s 3000 m2
+```
+
+Pour le MSS, `iperf3 -s` sur `m2`, `iperf3 -6 -c m2 -t 20` sur `m1` et, dans un second terminal de `m1`,
+`ss -6 -ti dst m2` : la valeur `mss:` compte 12 octets de moins (*timestamps*).
+""").format(m2=d6.m2.ip), level=3)
             + instructor(tr("""
 **Solution.** Sur `m1`, caches vidés (`ip route flush cache; ip -6 route flush cache`) :
 
@@ -2199,6 +2690,43 @@ ping -4 -c 2 -s 3000 m2  # réussit dès le premier essai
 - Valeur du champ *next header* qui annonce un en-tête Fragment : @@{next_header:[0-9]+}@@
 - MSS TCP (sans option) adapté au lien de l'opérateur en IPv6 : @@{mss_v6:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Charges utiles : le résultat de votre dichotomie, ou le calcul à partir du MTU annoncé dans l'erreur.
+- Type du message : le tableau de la section @@ref:icmpv6@@ ; son émetteur : l'adresse qui suit `From`
+  dans la sortie de `ping`, à chercher dans le plan d'adressage.
+- Machines qui fragmentent et valeur du champ *next header* : votre capture de l'étape 3, la section
+  @@ref:mtu@@ et le second tableau de la section @@ref:header@@.
+- MSS : la partie sur TCP de la section @@ref:mtu@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La même capture sur `eth0` de `m1` et sur `eth1` de `r1` montre-t-elle les mêmes fragments ? Si oui,
+  `r1` n'a rien découpé. Et que devient un fragment trop grand pour le lien suivant : regardez le
+  premier essai.
+- Le nombre cherché est entre parenthèses après `next-header` : `tcpdump` ne l'affiche qu'avec `-v`.
+- Les deux charges utiles diffèrent de 20 octets, l'écart entre les deux en-têtes IP : sinon l'une est
+  fausse.
+- Donnez le MSS **sans option** : ni la valeur `mss:` de `ss`, ni celle de l'IPv4.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, en remplaçant `XXXX` par le MTU annoncé dans le message d'erreur :
+
+```
+N=XXXX
+ip route flush cache; ip -6 route flush cache
+ping -6 -c 2 -M do -s $((N - 40 - 8)) m2
+ping -6 -c 2 -M do -s $((N - 40 - 8 + 1)) m2
+ping -4 -c 2 -M do -s $((N - 20 - 8)) m2
+ping -4 -c 2 -M do -s $((N - 20 - 8 + 1)) m2
+echo $((N - 60))
+```
+
+Dans chaque famille le premier `ping` passe et le second est refusé. Pour les fragments,
+`tcpdump -n -v -i eth0 ip6` sur `m1` pendant `ping -6 -c 2 -s 3000 m2`.
+"""), level=3)
             + instructor(_with_answers(tr("""
 **Réponses.**
 
@@ -2243,6 +2771,39 @@ ping -4 -c 2 -s 3000 m2  # réussit dès le premier essai
    noir quoi qu'il arrive : votre correction doit être en place sur les routeurs au moment de
    l'évaluation, IPv6 compris. `trou_noir` peut rester appliqué ou non.
 """)
+            + hint(tr("""
+**Indice 1.** Le mécanisme du trou noir, les corrections possibles et les commandes nftables sont à la
+fin de la section @@ref:mtu@@ ; les deux lignes sur `iperf3` du tableau de la section
+@@ref:troubleshooting@@ en donnent les symptômes.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Testez **chaque** famille : avec la seule règle `meta nfproto ipv4`, `iperf3 -4` repart et `iperf3 -6`
+  reste à `0.00 Bytes`.
+- `ss -ti dst m2` ne montre que les connexions IPv4 : `ss -6 -ti dst m2` pour l'autre famille.
+- Dans la capture des SYN sur `eth1` de `r1`, seul le SYN de `m1` porte la nouvelle valeur ; la réponse
+  de `m2` y passe avant la règle de `r1`, avec l'ancienne.
+- Une règle tapée deux fois est présente deux fois : relisez `nft list ruleset`, et repartez de
+  `nft delete table inet clamp` en cas de doute.
+- Si vous préférez abaisser le MTU, faites-le sur les **deux** routeurs, sur l'interface tournée vers
+  `wan`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r1`, en remplaçant `XXXX` par le MTU de l'opérateur mesuré à la question 5 :
+
+```
+N=XXXX
+nft add table inet clamp
+nft add chain inet clamp forward '{ type filter hook forward priority mangle; }'
+nft add rule inet clamp forward meta nfproto ipv4 tcp flags syn tcp option maxseg size set $((N - 40))
+nft add rule inet clamp forward meta nfproto ipv6 tcp flags syn tcp option maxseg size set $((N - 60))
+nft list ruleset
+```
+
+Un seul des deux routeurs suffit : tous les SYN, dans les deux sens, le traversent. Vérifiez depuis `m1`
+avec `iperf3 -6 -c m2 -t 5` et `iperf3 -4 -c m2 -t 5`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Après `trou_noir`, `ping -6 m2` et `ping -4 m2` passent encore, mais `iperf3 -6 -c m2` et
 `iperf3 -4 -c m2` affichent `0.00 Bytes` côté *receiver* : les segments de 1500 octets partent vers `wan`
@@ -2287,6 +2848,29 @@ ip link set dev eth0 mtu {n}  # sur r2
             description=tr("""
 - Correction que vous avez mise en place : @@{correctif:>MSS clamping nftables sur r1 et/ou r2|MTU des interfaces WAN de r1 et r2 abaissé|net.ipv4.tcp_mtu_probing sur m1 et m2|route avec mtu sur m1 et m2}@@
 """)
+            + hint(tr("""
+**Indice 1.** Choisissez ce que vous avez réellement configuré à la question précédente ; les
+corrections possibles et leur portée sont listées à la fin de la section @@ref:mtu@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les transferts notés vont de `h1` à `h2`, deux postes que vous ne pouvez pas régler : demandez-vous,
+  pour chaque choix, s'il change quelque chose pour eux.
+- Retrouvez votre correction sur les machines : une règle se lit dans `nft list ruleset`, un MTU
+  d'interface dans `ip link show`, un réglage du noyau avec `sysctl`, une route avec `ip -6 route`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r1`, puis les mêmes commandes sur `r2` avec `eth0` au lieu de `eth1` :
+
+```
+nft list ruleset
+ip link show eth1
+```
+
+Une ligne `maxseg size set` ou un `mtu` inférieur à 1500 : c'est la correction à déclarer. Rien sur
+aucun des deux routeurs : votre correction n'est pas au bon endroit, reprenez la question précédente.
+"""), level=3)
             + instructor(tr("""
 **Réponses.** `MSS clamping nftables sur r1 et/ou r2` ou `MTU des interfaces WAN de r1 et r2 abaissé`,
 selon la correction faite (1 point). Les deux autres choix ne corrigent que `m1` et `m2` : 0.
@@ -2331,6 +2915,23 @@ selon la correction faite (1 point). Les deux autres choix ne corrigent que `m1`
             description=tr("Dans une table `inet`, une règle `tcp flags syn tcp option maxseg size set 1400` sans "
                            "`meta nfproto` s'applique aussi aux SYN IPv6. Est-elle suffisante pour les deux familles "
                            "avec le MTU de l'opérateur que vous avez mesuré ? Justifiez par le calcul.")
+            + hint(tr("""
+**Indice 1.** La relation entre MTU et MSS de chaque famille est à la dernière ligne du tableau de la
+section @@ref:mtu@@, et l'effet d'une règle sans `meta nfproto` juste après, avec le *MSS clamping*.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une valeur convient à une famille si le segment et ses en-têtes tiennent dans le MTU de l'opérateur :
+  une valeur plus petite que nécessaire passe aussi, une plus grande non.
+- Faites le calcul pour chaque famille séparément : 1400 peut convenir à l'une et pas à l'autre.
+- Dites aussi ce que coûte une valeur commune à la famille qui aurait pu envoyer plus.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Ajoutez à 1400 les en-têtes de chaque famille (40 octets en IPv4, 60 en IPv6) et
+comparez les deux sommes au MTU de l'opérateur : la famille dont la somme le dépasse reste dans le trou
+noir. Une règle commune doit donc porter le plus petit des deux MSS maximaux, MTU − 40 et MTU − 60.
+"""), level=3)
             + instructor(tr("""
 
 **Attendu.** Avec un MTU de {n}, le MSS doit valoir au plus {mss6} en IPv6 ({n} − 60) et {mss4} en IPv4
@@ -2366,6 +2967,50 @@ transporte IPv6 dans l'IPv4 de l'opérateur.
    utile qui passe doit correspondre au MTU du tunnel (moins 48 octets d'en-têtes IPv6 et ICMPv6),
    et un octet de plus doit être refusé localement (`message too long`).
 """)
+            + hint(tr("""
+**Indice 1.** Les quatre commandes et le calcul du MTU d'un tunnel sont dans la section
+@@ref:tunnels@@ ; les adresses IPv4 des extrémités et celles du réseau `tun`, dans le plan d'adressage
+de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `local` est une adresse du routeur où vous tapez la commande : `local` et `remote` s'échangent d'un
+  routeur à l'autre. La même commande des deux côtés ne donne aucune erreur, seulement un `ping` muet.
+- `RTNETLINK answers: File exists` : `sit1` existe déjà. `ip link del sit1`, puis recommencez.
+- Sans réglage, `sit1` garde un MTU de 1480 : un paquet trop grand part et se perd chez l'opérateur, au
+  lieu d'être refusé par `r1` (`sendmsg: Message too long`). Réglez les **deux** côtés.
+- Sous 1280, `Error: mtu less than device minimum.`
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans les trois blocs, remplacez `XXXX` par le MTU du tunnel : celui de l'opérateur moins
+la taille de l'en-tête que 6in4 ajoute. Sur `r1` :
+
+```
+M=XXXX
+ip link add sit1 type sit local {r1_wan} remote {r2_wan} ttl 64
+ip link set sit1 mtu $M up
+ip -6 addr add {r1_tun} dev sit1
+```
+
+Sur `r2` :
+
+```
+M=XXXX
+ip link add sit1 type sit local {r2_wan} remote {r1_wan} ttl 64
+ip link set sit1 mtu $M up
+ip -6 addr add {r2_tun} dev sit1
+```
+
+Puis sur `r1`, le premier `ping` passe et le second est refusé :
+
+```
+M=XXXX
+ping -6 -c 2 -M do -s $((M - 48)) {r2_tun_ip}
+ping -6 -c 2 -M do -s $((M - 47)) {r2_tun_ip}
+```
+""").format(r1_wan=wan_addr['r1'], r2_wan=wan_addr['r2'], r1_tun=d6.r1_tun, r2_tun=d6.r2_tun,
+                  r2_tun_ip=r2_tun), level=3)
             + instructor(tr("""
 **Solution.** Sur `r1` :
 
@@ -2405,6 +3050,30 @@ ip -6 addr add {r2_tun} dev sit1
 - Surcoût d'encapsulation d'un tunnel 6in4, en octets : @@{surcout:[0-9]+}@@
 - MTU à configurer sur `sit1` : @@{mtu_tunnel:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le surcoût de 6in4 est donné sous le tableau de la section @@ref:tunnels@@, avec la
+règle qui donne le MTU du tunnel ; le MTU de l'opérateur est celui que vous avez mesuré à la question 5.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le surcoût est ce que le tunnel **ajoute** : un seul en-tête, celui du paquet extérieur. L'en-tête
+  IPv6 et celui de l'écho sont déjà dans le paquet transporté.
+- Partez du MTU des liens de l'opérateur, pas de celui de `eth1` (1500) ni du MTU que `sit1` reçoit sans
+  réglage.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Mesurez le surcoût : sur `r1`, dans un second terminal,
+`tcpdump -n -v -i eth1 'ip proto 41'`, puis dans le premier :
+
+```
+ping -6 -c 1 -s 1000 {r2_tun_ip}
+```
+
+Le paquet IPv6 fait 1000 + 8 + 40 octets ; la première ligne de la capture donne la longueur du paquet
+IPv4 (`length`) : le surcoût est leur différence. Retirez-le du MTU de l'opérateur pour obtenir celui de
+`sit1`.
+""").format(r2_tun_ip=r2_tun), level=3)
             + instructor(tr("""
 **Réponses.** surcoût `{surcout}` octets (l'en-tête IPv4 extérieur) ; MTU de `sit1` : `{mtu_tunnel}`
 ({n} − {surcout}).
@@ -3962,6 +4631,81 @@ On `lan1`, `m1` and `r1` (interface `eth0`) only have IPv4 so far.
    **duplicate address detection** (an NS whose source address is `::`).
 """,
     """
+**Indice 1.** L'identifiant EUI-64 se calcule comme dans le tableau de la section @@ref:addressing@@ ;
+les groupes multicast sont dans la section @@ref:types@@, l'échange de messages, le cache de voisins et
+la détection d'adresse dupliquée dans la section @@ref:ndp@@. Les adresses à donner sont dans le plan
+d'adressage de la question « Organisation du TP ».
+""": """
+**Hint 1.** The EUI-64 identifier is calculated as in the table of section @@ref:addressing@@; the
+multicast groups are in section @@ref:types@@, the exchange of messages, the neighbour cache and
+duplicate address detection in section @@ref:ndp@@. The addresses to give are in the addressing plan of
+the question about the organisation of the lab.
+""",
+    """
+**Indice 2.**
+
+- Sans `%eth0`, `ping -6 ff02::1` n'obtient aucune réponse : une adresse de lien local ou de groupe
+  `ff02::` ne dit pas par quelle interface partir.
+- N'oubliez pas `/64` : sans lui l'adresse est posée en `/128`, la route du réseau n'apparaît pas et le
+  `ping` répond `Network is unreachable`.
+- La sollicitation ne part que si le voisin est inconnu : si la capture ne montre que des échos, videz
+  le cache (`ip -6 neigh flush dev eth0`) et recommencez. L'adresse MAC de la trame ne s'affiche qu'avec
+  l'option `-e` de `tcpdump`.
+""": """
+**Hint 2.**
+
+- Without `%eth0`, `ping -6 ff02::1` gets no answer: a link-local address or a `ff02::` group does not
+  say through which interface to leave.
+- Do not forget `/64`: without it the address is set as `/128`, the route of the network does not appear
+  and `ping` answers `Network is unreachable`.
+- The solicitation is sent only if the neighbour is unknown: if the capture shows only echoes, flush the
+  cache (`ip -6 neigh flush dev eth0`) and start again. The MAC address of the frame is displayed only
+  with the `-e` option of `tcpdump`.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+ip -6 addr add {m1}/64 dev eth0
+```
+
+Sur `r1` :
+
+```
+ip -6 addr add {r1}/64 dev eth0
+```
+
+Puis sur `m1`, avec `tcpdump -n -e -v -i eth0 icmp6` lancé dans un second terminal :
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 2 r1_lan1
+ip -6 addr del {m1}/64 dev eth0
+ip -6 addr add {m1}/64 dev eth0
+```
+""": """
+**Hint 3.** On `m1`:
+
+```
+ip -6 addr add {m1}/64 dev eth0
+```
+
+On `r1`:
+
+```
+ip -6 addr add {r1}/64 dev eth0
+```
+
+Then on `m1`, with `tcpdump -n -e -v -i eth0 icmp6` started in a second terminal:
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 2 r1_lan1
+ip -6 addr del {m1}/64 dev eth0
+ip -6 addr add {m1}/64 dev eth0
+```
+""",
+    """
 **Solution.** Adresses de lien local attendues (EUI-64 des adresses MAC fixées par le TP) : `m1`
 `{ll_m1}` (MAC `{mac_m1}`), `r1` eth0 `{ll_r1}` (MAC `{mac_r1}`). Sur `m1` :
 
@@ -4025,6 +4769,77 @@ ip -6 addr add {r1}/64 dev eth0
 - Source address of the NS of duplicate address detection: @@{dad_src:>:: (the unspecified address)>>>:: (l'adresse non spécifiée)|the link-local address of m1>>>l'adresse de lien local de m1|the address being tested>>>l'adresse testée}@@
 """,
     """
+**Indice 1.**
+
+- Adresses de lien local : la ligne `scope link` de `ip -6 addr show eth0`, sur `m1` puis sur `r1` ;
+  leur préfixe commun : le premier tableau de la section @@ref:types@@.
+- Types ICMPv6 : le tableau de la section @@ref:icmpv6@@.
+- Destination de la sollicitation et de sa trame : votre capture de l'étape 4 ; la formation du groupe
+  et de l'adresse MAC est dans la partie sur le multicast de la section @@ref:types@@.
+- Source du NS de la DAD : la capture de l'étape 5 et la section @@ref:ndp@@.
+""": """
+**Hint 1.**
+
+- Link-local addresses: the `scope link` line of `ip -6 addr show eth0`, on `m1` then on `r1`; their
+  common prefix: the first table of section @@ref:types@@.
+- ICMPv6 types: the table of section @@ref:icmpv6@@.
+- Destination of the solicitation and of its frame: your capture of step 4; how the group and the MAC
+  address are formed is in the part about multicast of section @@ref:types@@.
+- Source of the NS of the DAD: the capture of step 5 and section @@ref:ndp@@.
+""",
+    """
+**Indice 2.**
+
+- Une ligne de sollicitation contient deux adresses de `r1` à ne pas confondre : la destination du
+  paquet, juste après `>`, et l'adresse cherchée, après `who has`. Le formulaire demande la première.
+- Avec `-e`, la destination de la trame est la seconde adresse MAC de la ligne : ce n'est pas celle de
+  la carte de `r1`, que `m1` ne connaît pas encore.
+- Contrôlez par le calcul : le groupe reprend les 24 derniers bits de l'adresse de `r1` (six chiffres
+  hexadécimaux, zéros compris), l'adresse MAC les quatre derniers octets du groupe.
+""": """
+**Hint 2.**
+
+- A solicitation line holds two addresses about `r1`, not to be confused: the destination of the packet,
+  just after `>`, and the address looked for, after `who has`. The form asks for the first one.
+- With `-e`, the destination of the frame is the second MAC address of the line: it is not that of the
+  card of `r1`, which `m1` does not know yet.
+- Check by calculation: the group takes the last 24 bits of the address of `r1` (six hexadecimal digits,
+  zeros included), the MAC address the last four bytes of the group.
+""",
+    """
+**Indice 3.** Sur `m1` et sur `r1`, pour les adresses de lien local :
+
+```
+ip -6 addr show dev eth0 scope link
+```
+
+Sur `m1`, dans un second terminal, `tcpdump -n -e -v -i eth0 icmp6`, puis dans le premier :
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 1 r1_lan1
+```
+
+Lisez la première ligne `neighbor solicitation` : adresse MAC après le premier `>`, groupe après le
+second.
+""": """
+**Hint 3.** On `m1` and on `r1`, for the link-local addresses:
+
+```
+ip -6 addr show dev eth0 scope link
+```
+
+On `m1`, in a second terminal, `tcpdump -n -e -v -i eth0 icmp6`, then in the first one:
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 1 r1_lan1
+```
+
+Read the first `neighbor solicitation` line: MAC address after the first `>`, group after the second
+one.
+""",
+    """
 **Réponses.**
 
 - lien local de `m1` : `{ll_m1}` ; de `r1` : `{ll_r1}` (1 point chacune : la valeur relevée sur la machine est
@@ -4054,6 +4869,54 @@ ip -6 addr add {r1}/64 dev eth0
     "ping -6 de la sonde h1 vers r1": "ping -6 from the probe h1 to r1",
     "Découverte de voisins": "Neighbour discovery",
     "Collez les lignes de `tcpdump` montrant la sollicitation et l'annonce de voisin de l'étape 4, puis le NS de la détection d'adresse dupliquée de l'étape 5.": "Paste the `tcpdump` lines showing the neighbour solicitation and advertisement of step 4, then the NS of the duplicate address detection of step 5.",
+    """
+**Indice 1.** Les trois messages sont décrits dans la section @@ref:ndp@@ : l'échange NS / NA dans le
+schéma du début, la détection d'adresse dupliquée un peu plus bas.
+""": """
+**Hint 1.** The three messages are described in section @@ref:ndp@@: the NS / NA exchange in the
+diagram at the start, duplicate address detection a little further down.
+""",
+    """
+**Indice 2.**
+
+- Dans la capture, `tcpdump` écrit `neighbor solicitation` et `neighbor advertisement` ; la ligne de la
+  DAD se reconnaît à sa source, qui n'est l'adresse d'aucune machine.
+- Pas de sollicitation dans la capture ? `m1` connaît déjà `r1` : videz son cache de voisins.
+- Gardez avec chaque message la ligne en retrait qui le suit : c'est l'option qui porte l'adresse MAC.
+""": """
+**Hint 2.**
+
+- In the capture, `tcpdump` writes `neighbor solicitation` and `neighbor advertisement`; the DAD line is
+  recognised by its source, which is the address of no machine.
+- No solicitation in the capture? `m1` already knows `r1`: flush its neighbour cache.
+- Keep with each message the indented line that follows it: it is the option that carries the MAC
+  address.
+""",
+    """
+**Indice 3.** Sur `m1`, dans un second terminal, `tcpdump -n -v -i eth0 icmp6`, puis dans le premier :
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 1 r1_lan1
+ip -6 addr del {m1}/64 dev eth0
+ip -6 addr add {m1}/64 dev eth0
+```
+
+Collez la première ligne `neighbor solicitation`, la ligne `neighbor advertisement` qui la suit, puis la
+sollicitation apparue après la dernière commande.
+""": """
+**Hint 3.** On `m1`, in a second terminal, `tcpdump -n -v -i eth0 icmp6`, then in the first one:
+
+```
+ip -6 neigh flush dev eth0
+ping -6 -c 1 r1_lan1
+ip -6 addr del {m1}/64 dev eth0
+ip -6 addr add {m1}/64 dev eth0
+```
+
+Paste the first `neighbor solicitation` line, the `neighbor advertisement` line that follows it, then
+the solicitation that appeared after the last command.
+""",
     """
 
 **Attendu.** `{m1} > {sollicite}: ICMP6, neighbor solicitation, who has {r1}, length 32` (option *source
@@ -4109,6 +4972,147 @@ Finally, make the IPv6 configuration of `m1` and `r1` **persistent** in `/etc/ne
 (stanza `iface ethN inet6 static`, see the course; the IPv4 `inet` stanzas are already there), and check
 that it applies: `ifdown eth0; ifup eth0` on `m1` (on `r1`, `ifdown eth1; ifup eth1`), then
 `ip -6 addr` and `ip -6 route`.
+""",
+    """
+**Indice 1.** Les commandes, l'activation du routage et le fichier `/etc/network/interfaces` en double
+pile sont dans la section @@ref:routing@@ ; les adresses, dans le plan d'adressage de la question
+« Organisation du TP » ; les symptômes, dans le tableau de la section @@ref:troubleshooting@@.
+""": """
+**Hint 1.** The commands, how to enable routing and the dual-stack `/etc/network/interfaces` file
+are in section @@ref:routing@@; the addresses, in the addressing plan of the question about the
+organisation of the lab; the symptoms, in the table of section @@ref:troubleshooting@@.
+""",
+    """
+**Indice 2.**
+
+- L'adresse d'abord, la route ensuite : `RTNETLINK answers: No route to host` veut dire que la
+  passerelle n'est dans aucun réseau connecté de la machine.
+- Si `m1` joint `r1_wan1` mais pas `wan_wan1`, `r1` ne route pas : vérifiez son `forwarding`. Un hôte,
+  lui, doit garder le sien à 0.
+- Le premier `ifdown eth0` répond `interface eth0 not configured` et `ifup` échoue sur
+  `Address already assigned` : l'adresse a été posée à la main, `ifupdown` ne le sait pas. Lancez une
+  fois `ifdown --force eth0` avant `ifup eth0`.
+- Le bloc `inet6` s'ajoute sous le bloc `inet`, sans second `auto`. Sur `r1` il en faut un par
+  interface, mais une seule ligne `gateway` : celle de `eth1`.
+""": """
+**Hint 2.**
+
+- The address first, the route afterwards: `RTNETLINK answers: No route to host` means that the gateway
+  is in none of the connected networks of the machine.
+- If `m1` reaches `r1_wan1` but not `wan_wan1`, `r1` does not route: check its `forwarding`. A host must
+  keep its own at 0.
+- The first `ifdown eth0` answers `interface eth0 not configured` and `ifup` fails on
+  `Address already assigned`: the address was set by hand, `ifupdown` does not know it. Run
+  `ifdown --force eth0` once before `ifup eth0`.
+- The `inet6` stanza is added under the `inet` one, without a second `auto`. On `r1` there must be one
+  per interface, but a single `gateway` line: that of `eth1`.
+""",
+    """
+**Indice 3.** Sur `r1` :
+
+```
+ip -6 addr add {r1_wan1}/64 dev eth1
+ip -6 route add default via {wan_wan1}
+sysctl -w net.ipv6.conf.all.forwarding=1
+```
+
+Sur `r2` :
+
+```
+ip -6 addr add {r2_wan2}/64 dev eth0
+ip -6 addr add {r2_lan2}/64 dev eth1
+ip -6 addr add {r2_lan3}/64 dev eth2
+ip -6 route add default via {wan_wan2}
+sysctl -w net.ipv6.conf.all.forwarding=1
+```
+
+Sur `m2` :
+
+```
+ip -6 addr add {m2}/64 dev eth0
+ip -6 route add default via {r2_lan2}
+```
+
+Sur `srv` :
+
+```
+ip -6 addr add {srv}/64 dev eth0
+ip -6 route add default via {r2_lan3}
+```
+
+Sur `m1`, `ip -6 route add default via {r1_lan1}`, puis à la fin de `/etc/network/interfaces` :
+
+```
+iface eth0 inet6 static
+    address {m1}/64
+    gateway {r1_lan1}
+```
+
+et à la fin de celui de `r1` :
+
+```
+iface eth0 inet6 static
+    address {r1_lan1}/64
+
+iface eth1 inet6 static
+    address {r1_wan1}/64
+    gateway {wan_wan1}
+```
+
+Enfin `ifdown --force eth0; ifup eth0` sur `m1` et `ifdown --force eth1; ifup eth1` sur `r1`.
+""": """
+**Hint 3.** On `r1`:
+
+```
+ip -6 addr add {r1_wan1}/64 dev eth1
+ip -6 route add default via {wan_wan1}
+sysctl -w net.ipv6.conf.all.forwarding=1
+```
+
+On `r2`:
+
+```
+ip -6 addr add {r2_wan2}/64 dev eth0
+ip -6 addr add {r2_lan2}/64 dev eth1
+ip -6 addr add {r2_lan3}/64 dev eth2
+ip -6 route add default via {wan_wan2}
+sysctl -w net.ipv6.conf.all.forwarding=1
+```
+
+On `m2`:
+
+```
+ip -6 addr add {m2}/64 dev eth0
+ip -6 route add default via {r2_lan2}
+```
+
+On `srv`:
+
+```
+ip -6 addr add {srv}/64 dev eth0
+ip -6 route add default via {r2_lan3}
+```
+
+On `m1`, `ip -6 route add default via {r1_lan1}`, then at the end of `/etc/network/interfaces`:
+
+```
+iface eth0 inet6 static
+    address {m1}/64
+    gateway {r1_lan1}
+```
+
+and at the end of the one of `r1`:
+
+```
+iface eth0 inet6 static
+    address {r1_lan1}/64
+
+iface eth1 inet6 static
+    address {r1_wan1}/64
+    gateway {wan_wan1}
+```
+
+Finally `ifdown --force eth0; ifup eth0` on `m1` and `ifdown --force eth1; ifup eth1` on `r1`.
 """,
     """
 **Solution.** Sur `r1` :
@@ -4204,6 +5208,75 @@ and of `r1`:
 - The `proto kernel` routes of the IPv6 table describe: @@{kernel_route:>the network of each address>>>le réseau de chaque adresse|the default route>>>la route par défaut|the routes learnt from the advertisements>>>les routes apprises des annonces}@@
 """,
     """
+**Indice 1.**
+
+- Ce que l'opérateur route, le prochain saut de lien local et les routes `proto kernel` : les
+  particularités listées dans la section @@ref:routing@@ (et le découpage d'un site dans la section
+  @@ref:addressing@@).
+- Le type du message d'erreur : le tableau de la section @@ref:icmpv6@@, à la ligne du nom que `ping`
+  affiche.
+""": """
+**Hint 1.**
+
+- What the operator routes, the link-local next hop and the `proto kernel` routes: the particularities
+  listed in section @@ref:routing@@ (and how a site is divided in section @@ref:addressing@@).
+- The type of the error message: the table of section @@ref:icmpv6@@, on the line of the name `ping`
+  displays.
+""",
+    """
+**Indice 2.**
+
+- Provoquez l'erreur : depuis `m1`, un `ping -6` vers une adresse qui n'est dans aucun des deux sites.
+  Le formulaire demande le **type**, pas le code : dans le tableau, le type est dans la première
+  colonne.
+- Essayez sur `r1` une route dont le prochain saut est `fe80::1`, sans rien ajouter : la commande refuse
+  et son message nomme ce qui manque.
+- Comparez, sur `r1`, les routes `proto kernel` et les adresses de `ip -6 addr` : combien des unes,
+  combien des autres ?
+""": """
+**Hint 2.**
+
+- Cause the error: from `m1`, a `ping -6` to an address that is in neither of the two sites. The form
+  asks for the **type**, not the code: in the table, the type is in the first column.
+- On `r1`, try a route whose next hop is `fe80::1`, adding nothing: the command refuses and its message
+  names what is missing.
+- On `r1`, compare the `proto kernel` routes and the addresses of `ip -6 addr`: how many of the former,
+  how many of the latter?
+""",
+    """
+**Indice 3.** Sur `m1` (aucun réseau du TP ne contient cette adresse) :
+
+```
+ping -6 -c 1 fd00::1
+```
+
+Sur `r1`, la première commande est refusée, les deux autres sont à comparer :
+
+```
+ip -6 route add fd00::/64 via fe80::1
+ip -6 route show proto kernel
+ip -6 addr
+```
+
+Pour l'agrégat, lisez dans le plan d'adressage la phrase qui suit le tableau.
+""": """
+**Hint 3.** On `m1` (no network of the lab holds this address):
+
+```
+ping -6 -c 1 fd00::1
+```
+
+On `r1`, the first command is refused, the two others are to be compared:
+
+```
+ip -6 route add fd00::/64 via fe80::1
+ip -6 route show proto kernel
+ip -6 addr
+```
+
+For the aggregate, read in the addressing plan the sentence that follows the table.
+""",
+    """
 **Réponses.** `{agregat}` ; type `{unreach_type}` (code 0, *no route to destination*) ; `{via_ll}` ;
 `{kernel_route}`.
 """: """
@@ -4263,6 +5336,65 @@ are waiting for the **router advertisements** of `r2`.
    `ip -6 addr` / `ip -6 route` of `pc2` (`autoconf=0`: the route without the address).
 """,
     """
+**Indice 1.** Un `radvd.conf` complet et commenté est à la fin de la section @@ref:slaac@@, ainsi que
+les trois commandes de vérification ; la même section dit ce qu'une machine fait d'une annonce.
+""": """
+**Hint 1.** A complete, commented `radvd.conf` is at the end of section @@ref:slaac@@, with the
+three commands to check it; the same section says what a machine does with an advertisement.
+""",
+    """
+**Indice 2.**
+
+- Chaque accolade fermante est suivie d'un `;`, celle du bloc `prefix` comprise. `radvd -c` donne le
+  numéro de la ligne où il s'arrête, souvent celle qui **suit** l'oubli.
+- Après une erreur de syntaxe, `systemctl restart radvd` peut répondre `forking start not active` et
+  laisser tourner l'ancien radvd avec l'ancien fichier : `systemctl stop radvd`, puis
+  `systemctl start radvd`.
+- Sur `pc1`, attendez une dizaine de secondes : l'adresse porte `dynamic mngtmpaddr` et la route par
+  défaut `proto ra`. Tant que `pc1` n'a pas de DNS, faites le `ping` vers l'adresse de `m1`, pas vers
+  son nom.
+""": """
+**Hint 2.**
+
+- Every closing brace is followed by a `;`, that of the `prefix` block included. `radvd -c` gives the
+  number of the line where it stops, often the one that **follows** the omission.
+- After a syntax error, `systemctl restart radvd` may answer `forking start not active` and leave the
+  old radvd running with the old file: `systemctl stop radvd`, then `systemctl start radvd`.
+- On `pc1`, wait about ten seconds: the address carries `dynamic mngtmpaddr` and the default route
+  `proto ra`. As long as `pc1` has no DNS, `ping` the address of `m1`, not its name.
+""",
+    """
+**Indice 3.** Sur `r2`, dans `/etc/radvd.conf` :
+
+```
+{radvd}```
+
+puis :
+
+```
+radvd -c
+systemctl restart radvd
+pidof radvd
+```
+
+Une dizaine de secondes plus tard, sur `pc1` : `ip -6 addr` et `ip -6 route`.
+""": """
+**Hint 3.** On `r2`, in `/etc/radvd.conf`:
+
+```
+{radvd}```
+
+then:
+
+```
+radvd -c
+systemctl restart radvd
+pidof radvd
+```
+
+About ten seconds later, on `pc1`: `ip -6 addr` and `ip -6 route`.
+""",
+    """
 **Solution.** `/etc/radvd.conf` sur `r2` :
 
 ```
@@ -4320,6 +5452,73 @@ on: radvd refuses to work without it).
 - Flag **L** (*on-link*): @@{flag_l:>the prefix is reachable directly on the link>>>le préfixe est joignable directement sur le lien|the machines form an address from this prefix (SLAAC)>>>les machines forment une adresse avec ce préfixe (SLAAC)|the router is the default route>>>le routeur est la route par défaut}@@
 """,
     """
+**Indice 1.**
+
+- Adresse et prochain saut : `ip -6 addr show dev eth0` (ligne `scope global`) et `ip -6 route` (ligne
+  `default`) sur `pc1`.
+- Types des deux messages : le tableau de la section @@ref:icmpv6@@.
+- Origine de la route par défaut, drapeaux A et L : le premier tableau de la section @@ref:slaac@@, puis
+  les étapes de l'autoconfiguration.
+""": """
+**Hint 1.**
+
+- Address and next hop: `ip -6 addr show dev eth0` (`scope global` line) and `ip -6 route` (`default`
+  line) on `pc1`.
+- Types of the two messages: the table of section @@ref:icmpv6@@.
+- Origin of the default route, flags A and L: the first table of section @@ref:slaac@@, then the steps
+  of autoconfiguration.
+""",
+    """
+**Indice 2.**
+
+- Le prochain saut n'est pas une adresse du plan d'adressage : comparez-le aux adresses de
+  `ip -6 addr show dev eth2` sur `r2`.
+- La sollicitation ne part qu'au démarrage de l'interface : pour la voir, éteignez puis rallumez `eth0`
+  sur `pc1` pendant une capture.
+- Pour les drapeaux, comparez `pc1` et `pc2` : la même annonce donne à `pc2` la route du réseau et la
+  route par défaut, mais pas d'adresse, parce que son `autoconf` vaut 0. Lequel des deux drapeaux
+  ignore-t-elle ?
+""": """
+**Hint 2.**
+
+- The next hop is not an address of the addressing plan: compare it with the addresses of
+  `ip -6 addr show dev eth2` on `r2`.
+- The solicitation is sent only when the interface starts: to see it, turn `eth0` of `pc1` off then on
+  again during a capture.
+- For the flags, compare `pc1` and `pc2`: the same advertisement gives `pc2` the route of the network
+  and the default route, but no address, because its `autoconf` is 0. Which of the two flags does it
+  ignore?
+""",
+    """
+**Indice 3.** Sur `pc1`, `tcpdump -n -v -i eth0 icmp6` dans un second terminal, puis :
+
+```
+ip link set eth0 down
+ip link set eth0 up
+sleep 5
+ip -6 addr show dev eth0 scope global
+ip -6 route show default
+```
+
+La capture montre `router solicitation` puis `router advertisement` : cherchez ces deux noms dans le
+tableau des types. Dans l'annonce, `router lifetime` est une propriété du routeur, alors que
+`Flags [onlink, auto]` appartient à l'option préfixe.
+""": """
+**Hint 3.** On `pc1`, `tcpdump -n -v -i eth0 icmp6` in a second terminal, then:
+
+```
+ip link set eth0 down
+ip link set eth0 up
+sleep 5
+ip -6 addr show dev eth0 scope global
+ip -6 route show default
+```
+
+The capture shows `router solicitation` then `router advertisement`: look for these two names in the
+table of the types. In the advertisement, `router lifetime` is a property of the router, whereas
+`Flags [onlink, auto]` belongs to the prefix option.
+""",
+    """
 **Réponses.** adresse `{adresse_pc1}` ; prochain saut `{next_hop}` (lien local de `r2` eth2 ; la valeur
 réellement installée sur `pc1` est acceptée) ; RS `{rs_type}`, RA `{ra_type}` ; {route_source} ;
 A : {flag_a} ; L : {flag_l}.
@@ -4372,6 +5571,71 @@ A: {flag_a}; L: {flag_l}.
 3. On `pc1`, capture `tcpdump -n -v -i eth0 'udp port 546 or udp port 547'` then run
    `dhclient -6 -S -v eth0`. Note the messages exchanged, the destination address and the ports,
    then `cat /etc/resolv.conf` and `ping -6 -c 2 m1` (the name, this time).
+""",
+    """
+**Indice 1.** Le mode sans état, les deux fichiers du serveur ISC et le client `dhclient -6 -S` sont
+dans la section @@ref:dhcpv6@@ ; la place du drapeau **O** dans `radvd.conf`, dans l'exemple de la
+section @@ref:slaac@@.
+""": """
+**Hint 1.** Stateless mode, the two files of the ISC server and the `dhclient -6 -S` client are in
+section @@ref:dhcpv6@@; the place of the **O** flag in `radvd.conf`, in the example of section
+@@ref:slaac@@.
+""",
+    """
+**Indice 2.**
+
+- `No subnet6 declaration for eth0` dans le journal de `srv` : la déclaration `subnet6` est obligatoire
+  même sans adresse à distribuer. `dhcpd -t` ne voit pas cet oubli, le journal si.
+- Laissez `INTERFACESv4` vide : le journal doit dire `Launching IPv6 server only.`, et
+  `ps -C dhcpd -o pid,args` montrer un seul processus, avec `-6` et `eth0`.
+- Sur `pc1`, des lignes `XMT: Info-Request` qui se répètent sans `RCV:` veulent dire qu'aucun serveur ne
+  répond sur `lan3`.
+- Dans `radvd.conf`, le drapeau se met dans le bloc `interface`, pas dans le bloc `prefix`.
+""": """
+**Hint 2.**
+
+- `No subnet6 declaration for eth0` in the journal of `srv`: the `subnet6` declaration is mandatory even
+  without any address to hand out. `dhcpd -t` does not see this omission, the journal does.
+- Leave `INTERFACESv4` empty: the journal must say `Launching IPv6 server only.`, and
+  `ps -C dhcpd -o pid,args` show a single process, with `-6` and `eth0`.
+- On `pc1`, `XMT: Info-Request` lines that repeat without any `RCV:` mean that no server answers on
+  `lan3`.
+- In `radvd.conf`, the flag goes into the `interface` block, not into the `prefix` block.
+""",
+    """
+**Indice 3.** Sur `r2`, dans `/etc/radvd.conf` :
+
+```
+{radvd}```
+
+puis `systemctl restart radvd`. Sur `srv`, dans `/etc/default/isc-dhcp-server` :
+
+```
+{defaults}```
+
+dans `/etc/dhcp/dhcpd6.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart isc-dhcp-server`. Enfin, sur `pc1`, `dhclient -6 -S -v eth0`.
+""": """
+**Hint 3.** On `r2`, in `/etc/radvd.conf`:
+
+```
+{radvd}```
+
+then `systemctl restart radvd`. On `srv`, in `/etc/default/isc-dhcp-server`:
+
+```
+{defaults}```
+
+in `/etc/dhcp/dhcpd6.conf`:
+
+```
+{conf}```
+
+then `systemctl restart isc-dhcp-server`. Finally, on `pc1`, `dhclient -6 -S -v eth0`.
 """,
     """
 **Solution.** `radvd.conf` de `r2` avec le drapeau O :
@@ -4450,6 +5714,59 @@ then `dhcpd -t -6 -cf /etc/dhcp/dhcpd6.conf`, `systemctl restart isc-dhcp-server
 - Can DHCPv6 provide the default route? @@{route6:>no: it always comes from the router advertisement>>>non : elle vient toujours de l'annonce de routeur|yes, through an option like routers in IPv4>>>oui, par une option comme routers en IPv4|yes, the server chooses it>>>oui, c'est le serveur qui la choisit}@@
 """,
     """
+**Indice 1.** Tout est dans la section @@ref:dhcpv6@@ : les ports, l'adresse de destination et les
+messages dans le tableau « Transport et messages », la route par défaut dans la phrase qui le précède.
+Votre capture sur `pc1` montre les mêmes valeurs.
+""": """
+**Hint 1.** Everything is in section @@ref:dhcpv6@@: the ports, the destination address and the
+messages in the table of the part about transport and messages, the default route in the sentence before
+it. Your capture on `pc1` shows the same values.
+""",
+    """
+**Indice 2.**
+
+- Dans une ligne de `tcpdump -n`, le port est le nombre qui suit le dernier point de chaque adresse :
+  celui du client est du côté de l'adresse de `pc1`.
+- Ne prenez pas les ports de DHCP en IPv4, dans la colonne voisine du tableau.
+- Les messages de l'échange **sans état** ne sont pas ceux de l'obtention d'une adresse : lisez la ligne
+  « paramètres seuls ». `tcpdump` et `dhclient` abrègent leurs noms.
+- Pour la route par défaut, regardez le mot qui suit `proto` dans `ip -6 route show default`, avant et
+  après `dhclient`.
+""": """
+**Hint 2.**
+
+- In a line of `tcpdump -n`, the port is the number after the last dot of each address: that of the
+  client is on the side of the address of `pc1`.
+- Do not take the ports of DHCP for IPv4, in the next column of the table.
+- The messages of the **stateless** exchange are not those for obtaining an address: read the line about
+  the parameters alone. `tcpdump` and `dhclient` shorten their names.
+- For the default route, look at the word after `proto` in `ip -6 route show default`, before and after
+  `dhclient`.
+""",
+    """
+**Indice 3.** Sur `pc1`, dans un second terminal, `tcpdump -n -i eth0 'udp port 546 or udp port 547'`,
+puis dans le premier :
+
+```
+dhclient -6 -S -v eth0
+ip -6 route show default
+```
+
+La capture a deux lignes : la requête (source `pc1`, puis `>`, puis l'adresse et le port de destination)
+et la réponse du serveur.
+""": """
+**Hint 3.** On `pc1`, in a second terminal, `tcpdump -n -i eth0 'udp port 546 or udp port 547'`,
+then in the first one:
+
+```
+dhclient -6 -S -v eth0
+ip -6 route show default
+```
+
+The capture has two lines: the request (source `pc1`, then `>`, then the destination address and port)
+and the reply of the server.
+""",
+    """
 **Réponses.** client `{port_client}`, serveur `{port_serveur}` ; destination `{multicast}` (tous les serveurs et
 relais DHCPv6 du lien) ; `{msg_req}` puis `{msg_rep}` ; {route6}.
 """: """
@@ -4483,6 +5800,65 @@ of the advertisements: it is a host that waits for its address from a server.
 4. Read the lease in `/var/lib/dhcp/dhclient6.leases` on `pc2` (`default-duid`, `iaaddr`,
    `max-life`) and, on `srv`, the journal (`Solicit message from … duid …`) and
    `/var/lib/dhcp/dhcpd6.leases`.
+""",
+    """
+**Indice 1.** La ligne `range6`, les messages, le DUID et le client `dhclient -6 -D LL` sont dans la
+section @@ref:dhcpv6@@ ; le drapeau **M**, dans l'exemple de `radvd.conf` de la section @@ref:slaac@@.
+""": """
+**Hint 1.** The `range6` line, the messages, the DUID and the `dhclient -6 -D LL` client are in
+section @@ref:dhcpv6@@; the **M** flag, in the `radvd.conf` example of section @@ref:slaac@@.
+""",
+    """
+**Indice 2.**
+
+- `Status code of no addrs` dans la sortie de `dhclient` : le serveur répond mais n'a rien à donner. La
+  ligne `range6` manque, ou le service n'a pas été relancé. Elle se place **entre** les accolades de
+  `subnet6`.
+- `-D LL` ne compte qu'à la première demande : le DUID est ensuite relu dans
+  `/var/lib/dhcp/dhclient6.leases`. Si son `default-duid` commence par `\\000\\001`, c'est un DUID-LLT :
+  `pkill dhclient`, supprimez ce fichier, puis relancez avec `-D LL`.
+- `dhclient` reste en arrière-plan : `pgrep -a dhclient` ne doit en montrer qu'un.
+""": """
+**Hint 2.**
+
+- `Status code of no addrs` in the output of `dhclient`: the server answers but has nothing to give. The
+  `range6` line is missing, or the service was not restarted. It goes **between** the braces of
+  `subnet6`.
+- `-D LL` counts only for the first request: the DUID is then read again from
+  `/var/lib/dhcp/dhclient6.leases`. If its `default-duid` starts with `\\000\\001`, it is a DUID-LLT:
+  `pkill dhclient`, remove this file, then run again with `-D LL`.
+- `dhclient` stays in the background: `pgrep -a dhclient` must show only one.
+""",
+    """
+**Indice 3.** Sur `r2`, dans `/etc/radvd.conf` :
+
+```
+{radvd}```
+
+puis `systemctl restart radvd`. Sur `srv`, dans `/etc/dhcp/dhcpd6.conf`, le bloc `subnet6` devient :
+
+```
+subnet6 {lan3} {{
+    range6 {pool_min} {pool_max};
+}}
+```
+
+puis `systemctl restart isc-dhcp-server`. Enfin, sur `pc2`, `dhclient -6 -D LL -v eth0`.
+""": """
+**Hint 3.** On `r2`, in `/etc/radvd.conf`:
+
+```
+{radvd}```
+
+then `systemctl restart radvd`. On `srv`, in `/etc/dhcp/dhcpd6.conf`, the `subnet6` block becomes:
+
+```
+subnet6 {lan3} {{
+    range6 {pool_min} {pool_max};
+}}
+```
+
+then `systemctl restart isc-dhcp-server`. Finally, on `pc2`, `dhclient -6 -D LL -v eth0`.
 """,
     """
 **Solution.** `radvd.conf` avec M et O :
@@ -4550,6 +5926,79 @@ then `systemctl restart radvd` on `r2`, `systemctl restart isc-dhcp-server` on `
 - Valid lifetime of the address (`max-life` in the lease), in seconds: @@{valid:[0-9]+}@@
 """,
     """
+**Indice 1.**
+
+- DUID : le journal de `isc-dhcp-server` sur `srv`, après le mot `duid` ; la forme d'un DUID-LL est dans
+  la section @@ref:dhcpv6@@.
+- Longueur du préfixe : la ligne `dynamic` de `ip -6 addr show dev eth0` sur `pc2`.
+- Ordre des messages : les lignes `XMT:` (envoyé) et `RCV:` (reçu) de `dhclient -v`.
+- Durée de validité : la ligne `max-life` de `/var/lib/dhcp/dhclient6.leases` sur `pc2`.
+""": """
+**Hint 1.**
+
+- DUID: the journal of `isc-dhcp-server` on `srv`, after the word `duid`; the form of a DUID-LL is in
+  section @@ref:dhcpv6@@.
+- Prefix length: the `dynamic` line of `ip -6 addr show dev eth0` on `pc2`.
+- Order of the messages: the `XMT:` (sent) and `RCV:` (received) lines of `dhclient -v`.
+- Valid lifetime: the `max-life` line of `/var/lib/dhcp/dhclient6.leases` on `pc2`.
+""",
+    """
+**Indice 2.**
+
+- Dans le fichier de baux de `pc2`, `default-duid` est écrit en octal avec des lettres au milieu, et
+  `dhcp6.client-id` sans les zéros de tête : le journal de `srv` donne la forme demandée, deux chiffres
+  par octet.
+- Le DUID de `pc2` se termine par son adresse MAC (`ip link show eth0`). S'il contient une date avant
+  elle, le client a été lancé sans `-D LL`.
+- Lisez la durée dans le bail : le `valid_lft` de `ip -6 addr` diminue avec le temps.
+""": """
+**Hint 2.**
+
+- In the lease file of `pc2`, `default-duid` is written in octal with letters in the middle, and
+  `dhcp6.client-id` without the leading zeros: the journal of `srv` gives the form asked for, two digits
+  per byte.
+- The DUID of `pc2` ends with its MAC address (`ip link show eth0`). If it holds a date before it, the
+  client was run without `-D LL`.
+- Read the lifetime in the lease: the `valid_lft` of `ip -6 addr` decreases with time.
+""",
+    """
+**Indice 3.** Sur `srv` :
+
+```
+journalctl -u isc-dhcp-server --no-pager | grep duid
+```
+
+Sur `pc2` :
+
+```
+ip -6 addr show dev eth0
+cat /var/lib/dhcp/dhclient6.leases
+dhclient -6 -D LL -r eth0
+dhclient -6 -D LL -v eth0
+```
+
+Dans la sortie de la dernière commande, gardez les lignes `XMT: … on eth0` et `RCV: … message on eth0`,
+dans leur ordre : il y en a quatre.
+""": """
+**Hint 3.** On `srv`:
+
+```
+journalctl -u isc-dhcp-server --no-pager | grep duid
+```
+
+On `pc2`:
+
+```
+ip -6 addr show dev eth0
+cat /var/lib/dhcp/dhclient6.leases
+dhclient -6 -D LL -r eth0
+dhclient -6 -D LL -v eth0
+```
+
+In the output of the last command, keep the `XMT: … on eth0` and `RCV: … message on eth0` lines, in
+their order: there are four of them.
+""",
+    """
 **Réponses.** DUID `{duid_pc2}` ; préfixe `/{prefixlen}` (le préfixe du lien vient du RA, drapeau L) ;
 `{msg1}`, `{msg2}`, `{msg3}`, `{msg4}` ; validité `{valid}` s (`default-lease-time`).
 """: """
@@ -4571,6 +6020,77 @@ then `systemctl restart radvd` on `r2`, `systemctl restart isc-dhcp-server` on `
    dhcp6.client-id …`) with `fixed-address6`, and restart the service.
 2. On `pc2`, release the address (`dhclient -6 -D LL -r eth0`) then ask for one again
    (`dhclient -6 -D LL -v eth0`): check `ip -6 addr` and the journal of `srv`.
+""",
+    """
+**Indice 1.** Un bloc `host` complet est dans l'exemple de `dhcpd6.conf` de la section
+@@ref:dhcpv6@@ ; le cas d'une réservation qui ne s'applique pas est dans le tableau de la section
+@@ref:troubleshooting@@.
+""": """
+**Hint 1.** A complete `host` block is in the `dhcpd6.conf` example of section @@ref:dhcpv6@@; the
+case of a reservation that does not apply is in the table of section @@ref:troubleshooting@@.
+""",
+    """
+**Indice 2.**
+
+- Le bloc `host` se met à la suite du bloc `subnet6`, pas dedans, et le DUID s'écrit sans guillemets.
+- Libérez avant de redemander : un client qui a encore un bail se contente de le faire confirmer
+  (`XMT: Confirm`) et garde son ancienne adresse.
+- Dans le journal de `srv`, la ligne `Advertise NA: address … to client with duid …` finit par `static`
+  si le serveur a reconnu `pc2`, par `valid for … seconds` sinon : le DUID du bloc n'est alors pas celui
+  de cette ligne.
+- Le journal dit `static` mais `pc2` reprend son ancienne adresse ? Elle la redemande (`Request address`
+  dans la sortie de `dhclient`), parce qu'elle la lit dans `/var/lib/dhcp/dhclient6.leases` : supprimez
+  ce fichier après avoir libéré l'adresse.
+""": """
+**Hint 2.**
+
+- The `host` block goes after the `subnet6` block, not inside it, and the DUID is written without
+  quotes.
+- Release before asking again: a client that still has a lease only has it confirmed (`XMT: Confirm`)
+  and keeps its former address.
+- In the journal of `srv`, the `Advertise NA: address … to client with duid …` line ends with `static`
+  if the server has recognised `pc2`, with `valid for … seconds` otherwise: the DUID of the block is
+  then not the one of that line.
+- The journal says `static` but `pc2` takes its former address again? It asks for it (`Request address`
+  in the output of `dhclient`), because it reads it in `/var/lib/dhcp/dhclient6.leases`: remove this
+  file after releasing the address.
+""",
+    """
+**Indice 3.** Sur `srv`, à la fin de `/etc/dhcp/dhcpd6.conf`, en remplaçant `XXXX` par le DUID de
+`pc2` lu dans le journal (question précédente) :
+
+```
+host pc2 {{
+    host-identifier option dhcp6.client-id XXXX;
+    fixed-address6 {pc2_fixe};
+}}
+```
+
+puis `systemctl restart isc-dhcp-server`. Sur `pc2` :
+
+```
+dhclient -6 -D LL -r eth0
+rm /var/lib/dhcp/dhclient6.leases
+dhclient -6 -D LL -v eth0
+```
+""": """
+**Hint 3.** On `srv`, at the end of `/etc/dhcp/dhcpd6.conf`, replacing `XXXX` with the DUID of `pc2`
+read in the journal (previous question):
+
+```
+host pc2 {{
+    host-identifier option dhcp6.client-id XXXX;
+    fixed-address6 {pc2_fixe};
+}}
+```
+
+then `systemctl restart isc-dhcp-server`. On `pc2`:
+
+```
+dhclient -6 -D LL -r eth0
+rm /var/lib/dhcp/dhclient6.leases
+dhclient -6 -D LL -v eth0
+```
 """,
     """
 **Solution.** À ajouter à `dhcpd6.conf` sur `srv` (fichier complet) :
@@ -4661,6 +6181,88 @@ The links of the operator (`wan`) have an MTU below 1500. In this part and the n
    operator, and check it during an `iperf3 -6 -c m2` (`iperf3 -s` on `m2`) with `ss -ti` on `m1`.
 """,
     """
+**Indice 1.** La section @@ref:mtu@@ décrit les deux messages d'erreur, le cache de PMTU, la
+fragmentation par la source et le calcul du MSS ; son tableau compare les deux familles.
+""": """
+**Hint 1.** Section @@ref:mtu@@ describes the two error messages, the PMTU cache, fragmentation by
+the source and the calculation of the MSS; its table compares the two families.
+""",
+    """
+**Indice 2.**
+
+- L'erreur de l'opérateur n'arrive qu'au premier paquet. Ensuite `ping: sendmsg: Message too long` vient
+  de `m1` lui-même, qui a retenu le PMTU : plus rien ne part, la capture reste vide. Videz le cache de
+  la famille testée avant chaque essai à observer.
+- `-s` ne compte que les données : ajoutez l'en-tête d'écho (8 octets) et l'en-tête IP de la famille.
+- Pour la dichotomie en IPv6, partez de deux tailles sûres : 1232 passe toujours (tout lien IPv6 accepte
+  1280 octets), 1452 échoue.
+- À l'étape 3, videz aussi le cache de `m2` : c'est sa réponse qui se perd au deuxième essai.
+- À l'étape 4, `ss -ti dst m2` ne montre que les connexions IPv4 : ajoutez `-6`.
+""": """
+**Hint 2.**
+
+- The error of the operator comes for the first packet only. After that
+  `ping: sendmsg: Message too long` comes from `m1` itself, which has remembered the PMTU: nothing
+  leaves any more, the capture stays empty. Flush the cache of the family under test before each attempt
+  you want to observe.
+- `-s` counts the data only: add the echo header (8 bytes) and the IP header of the family.
+- For the bisection in IPv6, start from two safe sizes: 1232 always gets through (every IPv6 link
+  accepts 1280 bytes), 1452 fails.
+- In step 3, flush the cache of `m2` too: it is its reply that gets lost at the second attempt.
+- In step 4, `ss -ti dst m2` shows the IPv4 connections only: add `-6`.
+""",
+    """
+**Indice 3.** Sur `m1`, le MTU de l'opérateur est écrit dans les deux messages d'erreur et par
+`ip -6 route get` :
+
+```
+ip route flush cache
+ip -6 route flush cache
+ping -6 -c 3 -M do -s 1452 m2
+ping -4 -c 3 -M do -s 1472 m2
+ip -6 route get {m2}
+tracepath -6 -n m2
+```
+
+La plus grande charge utile est ce MTU moins 40 et 8 octets en IPv6, moins 20 et 8 octets en IPv4 ;
+vérifiez-la, puis un octet de plus. Le MSS IPv6 est ce MTU moins 60.
+
+Pour la fragmentation, `tcpdump -n -v -i eth1 ip6` sur `r1`, `ip -6 route flush cache` sur `m1` et sur
+`m2`, puis sur `m1` :
+
+```
+ping -6 -c 4 -s 3000 m2
+```
+
+Pour le MSS, `iperf3 -s` sur `m2`, `iperf3 -6 -c m2 -t 20` sur `m1` et, dans un second terminal de `m1`,
+`ss -6 -ti dst m2` : la valeur `mss:` compte 12 octets de moins (*timestamps*).
+""": """
+**Hint 3.** On `m1`, the MTU of the operator is written in the two error messages and by
+`ip -6 route get`:
+
+```
+ip route flush cache
+ip -6 route flush cache
+ping -6 -c 3 -M do -s 1452 m2
+ping -4 -c 3 -M do -s 1472 m2
+ip -6 route get {m2}
+tracepath -6 -n m2
+```
+
+The largest payload is this MTU minus 40 and 8 bytes in IPv6, minus 20 and 8 bytes in IPv4; check it,
+then one more byte. The IPv6 MSS is this MTU minus 60.
+
+For fragmentation, `tcpdump -n -v -i eth1 ip6` on `r1`, `ip -6 route flush cache` on `m1` and on `m2`,
+then on `m1`:
+
+```
+ping -6 -c 4 -s 3000 m2
+```
+
+For the MSS, `iperf3 -s` on `m2`, `iperf3 -6 -c m2 -t 20` on `m1` and, in a second terminal of `m1`,
+`ss -6 -ti dst m2`: the `mss:` value is 12 bytes lower (*timestamps*).
+""",
+    """
 **Solution.** Sur `m1`, caches vidés (`ip route flush cache; ip -6 route flush cache`) :
 
 ```
@@ -4726,6 +6328,76 @@ ping -4 -c 2 -s 3000 m2  # succeeds from the first attempt
 - TCP MSS (without options) suited to the operator's link in IPv6: @@{mss_v6:[0-9]+}@@
 """,
     """
+**Indice 1.**
+
+- Charges utiles : le résultat de votre dichotomie, ou le calcul à partir du MTU annoncé dans l'erreur.
+- Type du message : le tableau de la section @@ref:icmpv6@@ ; son émetteur : l'adresse qui suit `From`
+  dans la sortie de `ping`, à chercher dans le plan d'adressage.
+- Machines qui fragmentent et valeur du champ *next header* : votre capture de l'étape 3, la section
+  @@ref:mtu@@ et le second tableau de la section @@ref:header@@.
+- MSS : la partie sur TCP de la section @@ref:mtu@@.
+""": """
+**Hint 1.**
+
+- Payloads: the result of your bisection, or the calculation from the MTU announced in the error.
+- Type of the message: the table of section @@ref:icmpv6@@; its sender: the address after `From` in the
+  output of `ping`, to be looked up in the addressing plan.
+- Machines that fragment and value of the *next header* field: your capture of step 3, section
+  @@ref:mtu@@ and the second table of section @@ref:header@@.
+- MSS: the part about TCP of section @@ref:mtu@@.
+""",
+    """
+**Indice 2.**
+
+- La même capture sur `eth0` de `m1` et sur `eth1` de `r1` montre-t-elle les mêmes fragments ? Si oui,
+  `r1` n'a rien découpé. Et que devient un fragment trop grand pour le lien suivant : regardez le
+  premier essai.
+- Le nombre cherché est entre parenthèses après `next-header` : `tcpdump` ne l'affiche qu'avec `-v`.
+- Les deux charges utiles diffèrent de 20 octets, l'écart entre les deux en-têtes IP : sinon l'une est
+  fausse.
+- Donnez le MSS **sans option** : ni la valeur `mss:` de `ss`, ni celle de l'IPv4.
+""": """
+**Hint 2.**
+
+- Does the same capture on `eth0` of `m1` and on `eth1` of `r1` show the same fragments? If so, `r1` has
+  cut nothing. And what becomes of a fragment too big for the next link: look at the first attempt.
+- The number asked for is in brackets after `next-header`: `tcpdump` displays it only with `-v`.
+- The two payloads differ by 20 bytes, the gap between the two IP headers: otherwise one of them is
+  wrong.
+- Give the MSS **without options**: neither the `mss:` value of `ss`, nor that of IPv4.
+""",
+    """
+**Indice 3.** Sur `m1`, en remplaçant `XXXX` par le MTU annoncé dans le message d'erreur :
+
+```
+N=XXXX
+ip route flush cache; ip -6 route flush cache
+ping -6 -c 2 -M do -s $((N - 40 - 8)) m2
+ping -6 -c 2 -M do -s $((N - 40 - 8 + 1)) m2
+ping -4 -c 2 -M do -s $((N - 20 - 8)) m2
+ping -4 -c 2 -M do -s $((N - 20 - 8 + 1)) m2
+echo $((N - 60))
+```
+
+Dans chaque famille le premier `ping` passe et le second est refusé. Pour les fragments,
+`tcpdump -n -v -i eth0 ip6` sur `m1` pendant `ping -6 -c 2 -s 3000 m2`.
+""": """
+**Hint 3.** On `m1`, replacing `XXXX` with the MTU announced in the error message:
+
+```
+N=XXXX
+ip route flush cache; ip -6 route flush cache
+ping -6 -c 2 -M do -s $((N - 40 - 8)) m2
+ping -6 -c 2 -M do -s $((N - 40 - 8 + 1)) m2
+ping -4 -c 2 -M do -s $((N - 20 - 8)) m2
+ping -4 -c 2 -M do -s $((N - 20 - 8 + 1)) m2
+echo $((N - 60))
+```
+
+In each family the first `ping` gets through and the second one is refused. For the fragments,
+`tcpdump -n -v -i eth0 ip6` on `m1` during `ping -6 -c 2 -s 3000 m2`.
+""",
+    """
 **Réponses.**
 
 - charge utile maximale : `{charge_v6}` en IPv6 ({n} − 40 − 8), `{charge_v4}` en IPv4 ({n} − 20 − 8)
@@ -4775,6 +6447,68 @@ ping -4 -c 2 -s 3000 m2  # succeeds from the first attempt
 4. The graded transfers run between the hidden hosts `h1` and `h2`, which stay behind the black
    hole whatever happens: your fix must be in place on the routers at the time of the
    evaluation, IPv6 included. `trou_noir` may stay applied or not.
+""",
+    """
+**Indice 1.** Le mécanisme du trou noir, les corrections possibles et les commandes nftables sont à la
+fin de la section @@ref:mtu@@ ; les deux lignes sur `iperf3` du tableau de la section
+@@ref:troubleshooting@@ en donnent les symptômes.
+""": """
+**Hint 1.** The mechanism of the black hole, the possible fixes and the nftables commands are at the
+end of section @@ref:mtu@@; the two lines about `iperf3` in the table of section @@ref:troubleshooting@@
+give its symptoms.
+""",
+    """
+**Indice 2.**
+
+- Testez **chaque** famille : avec la seule règle `meta nfproto ipv4`, `iperf3 -4` repart et `iperf3 -6`
+  reste à `0.00 Bytes`.
+- `ss -ti dst m2` ne montre que les connexions IPv4 : `ss -6 -ti dst m2` pour l'autre famille.
+- Dans la capture des SYN sur `eth1` de `r1`, seul le SYN de `m1` porte la nouvelle valeur ; la réponse
+  de `m2` y passe avant la règle de `r1`, avec l'ancienne.
+- Une règle tapée deux fois est présente deux fois : relisez `nft list ruleset`, et repartez de
+  `nft delete table inet clamp` en cas de doute.
+- Si vous préférez abaisser le MTU, faites-le sur les **deux** routeurs, sur l'interface tournée vers
+  `wan`.
+""": """
+**Hint 2.**
+
+- Test **each** family: with the `meta nfproto ipv4` rule alone, `iperf3 -4` starts again and
+  `iperf3 -6` stays at `0.00 Bytes`.
+- `ss -ti dst m2` shows the IPv4 connections only: `ss -6 -ti dst m2` for the other family.
+- In the capture of the SYNs on `eth1` of `r1`, only the SYN of `m1` carries the new value; the answer
+  of `m2` passes there before the rule of `r1`, with the old one.
+- A rule typed twice is there twice: read `nft list ruleset` again, and start over from
+  `nft delete table inet clamp` when in doubt.
+- If you prefer to lower the MTU, do it on **both** routers, on the interface facing `wan`.
+""",
+    """
+**Indice 3.** Sur `r1`, en remplaçant `XXXX` par le MTU de l'opérateur mesuré à la question 5 :
+
+```
+N=XXXX
+nft add table inet clamp
+nft add chain inet clamp forward '{ type filter hook forward priority mangle; }'
+nft add rule inet clamp forward meta nfproto ipv4 tcp flags syn tcp option maxseg size set $((N - 40))
+nft add rule inet clamp forward meta nfproto ipv6 tcp flags syn tcp option maxseg size set $((N - 60))
+nft list ruleset
+```
+
+Un seul des deux routeurs suffit : tous les SYN, dans les deux sens, le traversent. Vérifiez depuis `m1`
+avec `iperf3 -6 -c m2 -t 5` et `iperf3 -4 -c m2 -t 5`.
+""": """
+**Hint 3.** On `r1`, replacing `XXXX` with the MTU of the operator measured in question 5:
+
+```
+N=XXXX
+nft add table inet clamp
+nft add chain inet clamp forward '{ type filter hook forward priority mangle; }'
+nft add rule inet clamp forward meta nfproto ipv4 tcp flags syn tcp option maxseg size set $((N - 40))
+nft add rule inet clamp forward meta nfproto ipv6 tcp flags syn tcp option maxseg size set $((N - 60))
+nft list ruleset
+```
+
+One of the two routers is enough: all the SYNs, in both directions, go through it. Check from `m1` with
+`iperf3 -6 -c m2 -t 5` and `iperf3 -4 -c m2 -t 5`.
 """,
     """
 **Solution.** Après `trou_noir`, `ping -6 m2` et `ping -4 m2` passent encore, mais `iperf3 -6 -c m2` et
@@ -4854,6 +6588,49 @@ ip link set dev eth0 mtu {n}  # on r2
 - Fix you have put in place: @@{correctif:>nftables MSS clamping on r1 and/or r2>>>MSS clamping nftables sur r1 et/ou r2|MTU of the WAN interfaces of r1 and r2 lowered>>>MTU des interfaces WAN de r1 et r2 abaissé|net.ipv4.tcp_mtu_probing on m1 and m2>>>net.ipv4.tcp_mtu_probing sur m1 et m2|route with mtu on m1 and m2>>>route avec mtu sur m1 et m2}@@
 """,
     """
+**Indice 1.** Choisissez ce que vous avez réellement configuré à la question précédente ; les
+corrections possibles et leur portée sont listées à la fin de la section @@ref:mtu@@.
+""": """
+**Hint 1.** Choose what you have actually configured in the previous question; the possible fixes
+and their reach are listed at the end of section @@ref:mtu@@.
+""",
+    """
+**Indice 2.**
+
+- Les transferts notés vont de `h1` à `h2`, deux postes que vous ne pouvez pas régler : demandez-vous,
+  pour chaque choix, s'il change quelque chose pour eux.
+- Retrouvez votre correction sur les machines : une règle se lit dans `nft list ruleset`, un MTU
+  d'interface dans `ip link show`, un réglage du noyau avec `sysctl`, une route avec `ip -6 route`.
+""": """
+**Hint 2.**
+
+- The graded transfers go from `h1` to `h2`, two hosts you cannot configure: for each choice, ask
+  yourself whether it changes anything for them.
+- Find your fix again on the machines: a rule is read in `nft list ruleset`, the MTU of an interface in
+  `ip link show`, a kernel setting with `sysctl`, a route with `ip -6 route`.
+""",
+    """
+**Indice 3.** Sur `r1`, puis les mêmes commandes sur `r2` avec `eth0` au lieu de `eth1` :
+
+```
+nft list ruleset
+ip link show eth1
+```
+
+Une ligne `maxseg size set` ou un `mtu` inférieur à 1500 : c'est la correction à déclarer. Rien sur
+aucun des deux routeurs : votre correction n'est pas au bon endroit, reprenez la question précédente.
+""": """
+**Hint 3.** On `r1`, then the same commands on `r2` with `eth0` instead of `eth1`:
+
+```
+nft list ruleset
+ip link show eth1
+```
+
+A `maxseg size set` line or an `mtu` below 1500: that is the fix to declare. Nothing on either router:
+your fix is not in the right place, go back to the previous question.
+""",
+    """
 **Réponses.** `MSS clamping nftables sur r1 et/ou r2` ou `MTU des interfaces WAN de r1 et r2 abaissé`,
 selon la correction faite (1 point). Les deux autres choix ne corrigent que `m1` et `m2` : 0.
 """: """
@@ -4872,6 +6649,37 @@ depending on the fix made (1 point). The other two choices only fix `m1` and `m2
     "1400 est donc trop grand dans les deux familles.": "1400 is therefore too big in both families.",
     "Une seule règle pour deux familles": "A single rule for two families",
     "Dans une table `inet`, une règle `tcp flags syn tcp option maxseg size set 1400` sans `meta nfproto` s'applique aussi aux SYN IPv6. Est-elle suffisante pour les deux familles avec le MTU de l'opérateur que vous avez mesuré ? Justifiez par le calcul.": "In an `inet` table, a rule `tcp flags syn tcp option maxseg size set 1400` without `meta nfproto` also applies to IPv6 SYNs. Is it enough for both families with the operator's MTU you measured? Justify by calculation.",
+    """
+**Indice 1.** La relation entre MTU et MSS de chaque famille est à la dernière ligne du tableau de la
+section @@ref:mtu@@, et l'effet d'une règle sans `meta nfproto` juste après, avec le *MSS clamping*.
+""": """
+**Hint 1.** The relation between MTU and MSS for each family is on the last line of the table of
+section @@ref:mtu@@, and the effect of a rule without `meta nfproto` just after it, with *MSS clamping*.
+""",
+    """
+**Indice 2.**
+
+- Une valeur convient à une famille si le segment et ses en-têtes tiennent dans le MTU de l'opérateur :
+  une valeur plus petite que nécessaire passe aussi, une plus grande non.
+- Faites le calcul pour chaque famille séparément : 1400 peut convenir à l'une et pas à l'autre.
+- Dites aussi ce que coûte une valeur commune à la famille qui aurait pu envoyer plus.
+""": """
+**Hint 2.**
+
+- A value suits a family if the segment and its headers fit in the MTU of the operator: a value smaller
+  than necessary gets through too, a larger one does not.
+- Do the calculation for each family separately: 1400 may suit one and not the other.
+- Say also what a common value costs the family that could have sent more.
+""",
+    """
+**Indice 3.** Ajoutez à 1400 les en-têtes de chaque famille (40 octets en IPv4, 60 en IPv6) et
+comparez les deux sommes au MTU de l'opérateur : la famille dont la somme le dépasse reste dans le trou
+noir. Une règle commune doit donc porter le plus petit des deux MSS maximaux, MTU − 40 et MTU − 60.
+""": """
+**Hint 3.** Add to 1400 the headers of each family (40 bytes in IPv4, 60 in IPv6) and compare the
+two sums with the MTU of the operator: the family whose sum exceeds it stays in the black hole. A common
+rule must therefore carry the smaller of the two maximum MSS values, MTU − 40 and MTU − 60.
+""",
     """
 
 **Attendu.** Avec un MTU de {n}, le MSS doit valoir au plus {mss6} en IPv6 ({n} − 60) et {mss4} en IPv4
@@ -4918,6 +6726,89 @@ carries IPv6 inside the operator's IPv4.
 3. From `r1`, test with `ping -6 -M do -s SIZE TUN_ADDRESS_OF_R2`: the largest payload that gets
    through must match the MTU of the tunnel (minus 48 bytes of IPv6 and ICMPv6 headers), and one
    more byte must be refused locally (`message too long`).
+""",
+    """
+**Indice 1.** Les quatre commandes et le calcul du MTU d'un tunnel sont dans la section
+@@ref:tunnels@@ ; les adresses IPv4 des extrémités et celles du réseau `tun`, dans le plan d'adressage
+de la question « Organisation du TP ».
+""": """
+**Hint 1.** The four commands and the calculation of the MTU of a tunnel are in section
+@@ref:tunnels@@; the IPv4 addresses of the endpoints and those of the `tun` network, in the addressing
+plan of the question about the organisation of the lab.
+""",
+    """
+**Indice 2.**
+
+- `local` est une adresse du routeur où vous tapez la commande : `local` et `remote` s'échangent d'un
+  routeur à l'autre. La même commande des deux côtés ne donne aucune erreur, seulement un `ping` muet.
+- `RTNETLINK answers: File exists` : `sit1` existe déjà. `ip link del sit1`, puis recommencez.
+- Sans réglage, `sit1` garde un MTU de 1480 : un paquet trop grand part et se perd chez l'opérateur, au
+  lieu d'être refusé par `r1` (`sendmsg: Message too long`). Réglez les **deux** côtés.
+- Sous 1280, `Error: mtu less than device minimum.`
+""": """
+**Hint 2.**
+
+- `local` is an address of the router where you type the command: `local` and `remote` are swapped from
+  one router to the other. The same command on both sides gives no error, only a silent `ping`.
+- `RTNETLINK answers: File exists`: `sit1` already exists. `ip link del sit1`, then start again.
+- Without any setting, `sit1` keeps an MTU of 1480: a packet that is too big leaves and gets lost at the
+  operator, instead of being refused by `r1` (`sendmsg: Message too long`). Set **both** sides.
+- Below 1280, `Error: mtu less than device minimum.`
+""",
+    """
+**Indice 3.** Dans les trois blocs, remplacez `XXXX` par le MTU du tunnel : celui de l'opérateur moins
+la taille de l'en-tête que 6in4 ajoute. Sur `r1` :
+
+```
+M=XXXX
+ip link add sit1 type sit local {r1_wan} remote {r2_wan} ttl 64
+ip link set sit1 mtu $M up
+ip -6 addr add {r1_tun} dev sit1
+```
+
+Sur `r2` :
+
+```
+M=XXXX
+ip link add sit1 type sit local {r2_wan} remote {r1_wan} ttl 64
+ip link set sit1 mtu $M up
+ip -6 addr add {r2_tun} dev sit1
+```
+
+Puis sur `r1`, le premier `ping` passe et le second est refusé :
+
+```
+M=XXXX
+ping -6 -c 2 -M do -s $((M - 48)) {r2_tun_ip}
+ping -6 -c 2 -M do -s $((M - 47)) {r2_tun_ip}
+```
+""": """
+**Hint 3.** In the three blocks, replace `XXXX` with the MTU of the tunnel: that of the operator
+minus the size of the header 6in4 adds. On `r1`:
+
+```
+M=XXXX
+ip link add sit1 type sit local {r1_wan} remote {r2_wan} ttl 64
+ip link set sit1 mtu $M up
+ip -6 addr add {r1_tun} dev sit1
+```
+
+On `r2`:
+
+```
+M=XXXX
+ip link add sit1 type sit local {r2_wan} remote {r1_wan} ttl 64
+ip link set sit1 mtu $M up
+ip -6 addr add {r2_tun} dev sit1
+```
+
+Then on `r1`, the first `ping` gets through and the second one is refused:
+
+```
+M=XXXX
+ping -6 -c 2 -M do -s $((M - 48)) {r2_tun_ip}
+ping -6 -c 2 -M do -s $((M - 47)) {r2_tun_ip}
+```
 """,
     """
 **Solution.** Sur `r1` :
@@ -4981,6 +6872,51 @@ ip -6 addr add {r2_tun} dev sit1
 """: """
 - Encapsulation overhead of a 6in4 tunnel, in bytes: @@{surcout:[0-9]+}@@
 - MTU to configure on `sit1`: @@{mtu_tunnel:[0-9]+}@@
+""",
+    """
+**Indice 1.** Le surcoût de 6in4 est donné sous le tableau de la section @@ref:tunnels@@, avec la
+règle qui donne le MTU du tunnel ; le MTU de l'opérateur est celui que vous avez mesuré à la question 5.
+""": """
+**Hint 1.** The overhead of 6in4 is given under the table of section @@ref:tunnels@@, with the rule
+that gives the MTU of the tunnel; the MTU of the operator is the one you measured in question 5.
+""",
+    """
+**Indice 2.**
+
+- Le surcoût est ce que le tunnel **ajoute** : un seul en-tête, celui du paquet extérieur. L'en-tête
+  IPv6 et celui de l'écho sont déjà dans le paquet transporté.
+- Partez du MTU des liens de l'opérateur, pas de celui de `eth1` (1500) ni du MTU que `sit1` reçoit sans
+  réglage.
+""": """
+**Hint 2.**
+
+- The overhead is what the tunnel **adds**: a single header, that of the outer packet. The IPv6 header
+  and the echo header are already in the packet carried.
+- Start from the MTU of the operator's links, not from that of `eth1` (1500) nor from the MTU `sit1`
+  gets without any setting.
+""",
+    """
+**Indice 3.** Mesurez le surcoût : sur `r1`, dans un second terminal,
+`tcpdump -n -v -i eth1 'ip proto 41'`, puis dans le premier :
+
+```
+ping -6 -c 1 -s 1000 {r2_tun_ip}
+```
+
+Le paquet IPv6 fait 1000 + 8 + 40 octets ; la première ligne de la capture donne la longueur du paquet
+IPv4 (`length`) : le surcoût est leur différence. Retirez-le du MTU de l'opérateur pour obtenir celui de
+`sit1`.
+""": """
+**Hint 3.** Measure the overhead: on `r1`, in a second terminal,
+`tcpdump -n -v -i eth1 'ip proto 41'`, then in the first one:
+
+```
+ping -6 -c 1 -s 1000 {r2_tun_ip}
+```
+
+The IPv6 packet is 1000 + 8 + 40 bytes long; the first line of the capture gives the length of the IPv4
+packet (`length`): the overhead is their difference. Subtract it from the MTU of the operator to get
+that of `sit1`.
 """,
     """
 **Réponses.** surcoût `{surcout}` octets (l'en-tête IPv4 extérieur) ; MTU de `sit1` : `{mtu_tunnel}`

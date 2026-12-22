@@ -14,7 +14,8 @@ from SRE import params
 from SRE.archive_summary import read_archive
 from SRE.common import TranslatedText
 from SRE.informations import resolve_informations, resolve_text
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html
+from hint_helpers import has_solution
 
 REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(REPO / 'lib'))
@@ -238,7 +239,7 @@ def text_problems(grade, ns, lang='en'):
 
 
 def questions_without_solution(grade):
-    return [text(q.title) for q in grade.get_questions_ordered() if not has_instructor(text(q.description))]
+    return [text(q.title) for q in grade.get_questions_ordered() if not has_solution(text(q.description))]
 
 
 def pinned_hashes(file_name: str):

@@ -27,7 +27,7 @@ from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from typing import Dict, List
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.common import TranslatedText
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
@@ -1148,6 +1148,43 @@ d'hôtes. Il ne pourra transporter leurs paquets qu'en commutant des labels (sec
 5. Lancez `traceroute -n st_h2` depuis `st_h1`, puis `traceroute -n st_h1` depuis `st_h2`. Comptez
    les lignes et expliquez les étoiles (section @@ref:mpls-ttl@@).
 """).format(push=d.st_push, swap=d.st_swap, back=d.st_back)
+            + hint(tr("""
+**Indice 1.** Le bloc de commandes de la section @@ref:mpls-linux@@ donne une ligne de chaque forme : l'imposition,
+l'échange, le retrait vers un voisin et le retrait sur place ; les deux réglages du noyau sont dans son
+tableau. Les adresses des voisins sont dans le plan d'adressage de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dessinez les deux sens sur la ligne `st_pe1` – `st_p` – `st_pe2` et notez, pour chacun, par quelle
+  interface un paquet **étiqueté** entre dans un routeur : ce sont les seules à régler.
+- Réglez `net.mpls.platform_labels` avant d'écrire la table : `Error: Label >= configured maximum in
+  platform_labels.` veut dire que la table est trop petite pour ce label.
+- Le `ping` ne répond qu'une fois les deux sens posés. Pour vérifier l'aller seul, lancez `tcpdump -ni
+  eth0 icmp` sur `st_h2` : les demandes doivent y arriver.
+- Les compteurs MPLS du routeur où le paquet entre : `noroute` augmente quand le label reçu n'est pas
+  dans sa table ; si `noroute` reste à 0 et que rien ne ressort, c'est l'entrée MPLS qui manque.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `st_pe1` :
+
+```
+{pe1}
+```
+
+Sur `st_p` :
+
+```
+{p}
+```
+
+Sur `st_pe2` :
+
+```
+{pe2}
+```
+""").format(pe1="\n".join(ns.solution_static()['st_pe1']),
+                  p="\n".join(ns.solution_static()['st_p']), pe2="\n".join(ns.solution_static()['st_pe2'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1174,6 +1211,36 @@ l'imposition sur `st_pe2`, 2 pour le PHP de `st_p`), `st_ping` (3).
 - plus grande valeur possible d'un label : @@{max_label:[0-9]+}@@
 - nombre de lignes de sauts du `traceroute -n st_h2` lancé depuis `st_h1` : @@{hops:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'EtherType est dans la section @@ref:mpls-header@@, et sur chaque trame affichée par `tcpdump -nei eth0
+mpls` sur `st_p`. La plus grande valeur se déduit de la taille du champ Label, dans le tableau de la même
+section. Le nombre de lignes se lit dans le `traceroute` ; la section @@ref:mpls-ttl@@ l'explique.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un champ de *n* bits contient les valeurs de 0 à 2 puissance *n*, moins 1.
+- Attendez que le `ping` réponde : sans les deux sens du LSP, le `traceroute` continue en étoiles jusqu'à
+  la ligne 30.
+- Une ligne d'étoiles est un saut : elle compte. Ne comptez pas la première ligne affichée (`traceroute
+  to …`) ; la dernière à compter est celle de `st_h2`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `st_p`, pendant un `ping st_h2` lancé depuis `st_h1` (la valeur entre parenthèses, après
+`ethertype MPLS unicast`) :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Sur `st_h1`, une seule sonde par saut et une seconde d'attente, pour aller plus vite (autant de lignes) :
+
+```
+traceroute -n -q 1 -w 1 st_h2
+```
+
+La plus grande valeur : élevez 2 à la puissance du nombre de bits du champ Label, puis retirez 1.
+"""), level=3)
             + instructor(tr("""
 **Solution.** **`0x8847`** ; un label a 20 bits : **1048575** (2^20 − 1) ; **5** lignes (voir
 la question précédente).
@@ -1258,6 +1325,46 @@ noyaux et `ldpd` tourne, mais LDP n'est pas configuré (sections @@ref:ldp@@ et 
    le TTL sur les deux routeurs d'entrée, `ldp_pe1` et `ldp_pe2` (section @@ref:mpls-ttl@@), puis
    relancez-le.
 """).format(lo_block=net('ldp_lo'))
+            + hint(tr("""
+**Indice 1.** Le bloc `mpls ldp` de la section @@ref:ldp-frr@@ est un modèle complet pour un routeur, liste d'accès
+comprise ; les commandes qui montrent les adjacences, les sessions et la LIB sont dans son tableau. Le
+réglage du TTL est dans la section @@ref:mpls-ttl@@, et les adresses de bouclage dans le plan d'adressage.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Aucune adjacence, même entre deux routeurs configurés ? `show running-config` le dit : `! Incomplete
+  config, specify a discovery transport-address`. Sans cette adresse, aucun *Hello* ne part.
+- Regardez d'abord `show mpls ldp discovery` (une ligne par interface vers un routeur), puis `show mpls
+  ldp neighbor` : `OPERATIONAL` une quinzaine de secondes plus tard.
+- Le nom donné après `allocate for` doit être celui de la liste, à la lettre : avec une liste qui
+  n'existe pas, `show mpls ldp binding` n'affiche plus aucun préfixe.
+- Des adresses au lieu des étoiles, avant même le réglage du TTL ? Les paquets n'ont pas de label : le
+  réseau de l'hôte manque dans la liste. Sur `ldp_pe1`, la route vers `ldp_lan2` doit porter `encap mpls`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldp_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Le même bloc sur les trois autres routeurs, avec leur adresse à la place de `{pe1}` (deux lignes) et
+leurs interfaces :
+
+| routeur | adresse | lignes `interface` |
+|---------|---------|--------------------|
+| `ldp_p1` | `{p1}` | `interface eth0` et `interface eth1` |
+| `ldp_p2` | `{p2}` | `interface eth0` et `interface eth1` |
+| `ldp_pe2` | `{pe2}` | `interface eth1` |
+
+Puis, dans un terminal de `ldp_pe1` et de `ldp_pe2` :
+
+```
+{sysctl}
+```
+""").format(conf="\n".join(ns.solution_ldp()['ldp_pe1']), pe1=lo('ldp_pe1'), p1=lo('ldp_p1'),
+                  p2=lo('ldp_p2'), pe2=lo('ldp_pe2'), sysctl=ns.solution_ldp_sysctl()['ldp_pe1'][0]), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1297,6 +1404,37 @@ routeurs d'entrée, puis un `traceroute` sans étoile par un LSP).
 - nombre de lignes de sauts du `traceroute -n ldp_h2` lancé depuis `ldp_h1`, une fois la
   propagation du TTL coupée sur les routeurs d'entrée : @@{hops:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le label sortant est dans `show mpls ldp binding` sur `ldp_p2`, sous la forme d'un **nom** : son numéro
+est dans la liste des labels réservés de la section @@ref:mpls-header@@. Le port est dans la section
+@@ref:ldp@@, et `ss -tn` le montre sur un routeur. Les lignes se comptent dans le `traceroute` ; la fin
+de la section @@ref:mpls-ttl@@ dit ce que devient le cœur sans propagation.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans la LIB de `ldp_p2`, un préfixe a une ligne par voisin : lisez celle dont `In Use` vaut `yes`, et sa
+  colonne `Remote Label`. `Local Label` est le label que `ldp_p2` attend, pas celui qu'il envoie.
+- Une session relie deux ports : un seul des deux est le port de LDP, l'autre est choisi au hasard par le
+  routeur qui a ouvert la connexion.
+- Il reste des étoiles ? Le réglage manque sur `ldp_pe1`, l'entrée du LSP de l'aller. Les adresses des
+  routeurs du cœur apparaissent ? Les paquets n'ont pas de label (question précédente).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldp_p2`, la ligne de `{fec}/32` marquée `yes`, puis le numéro commun aux sessions :
+
+```
+vtysh -c "show mpls ldp binding"
+ss -tn
+```
+
+Sur `ldp_h1`, une fois `net.mpls.ip_ttl_propagate` à 0 sur `ldp_pe1` et `ldp_pe2`, comptez les lignes
+numérotées :
+
+```
+traceroute -n ldp_h2
+```
+""").format(fec=lo('ldp_pe2')), level=3)
             + instructor(tr("""
 **Solution.** **3** (*implicit-null* : `ldp_p2` retire le label) ; **646** ; **2** lignes
 (`ldp_pe1` puis `ldp_h2`).
@@ -1394,6 +1532,39 @@ Les routeurs `sr_r1`, `sr_r2`, `sr_r3` et `sr_r4` forment une ligne (liens `sr_l
    interface de bouclage** (`ping -I {lo1} {lo4}`) et regardez les labels sur chaque lien
    (`tcpdump -nei eth0 mpls`).
 """).format(lo1=lo('sr_r1'), lo4=lo('sr_r4'))
+            + hint(tr("""
+**Indice 1.** Le bloc `router ospf` de la section @@ref:sr-frr@@ est le modèle, avec l'option qui refuse le PHP dans la
+liste qui le suit. Le SRGB et l'index de chaque routeur sont à la fin de la question « Organisation du
+TP », sous « Valeurs propres à votre instance ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'ordre compte : `% OSPF SR is not turned on` veut dire que `segment-routing prefix` est venu avant
+  `segment-routing on`.
+- `show ip ospf database segment-routing` sur `sr_r1` doit finir par montrer **quatre** `SR-Node`. Un
+  routeur qui se voit lui-même mais que les autres ne voient pas : `capability opaque` y manque.
+- Laissez une vingtaine de secondes à OSPF après la dernière commande avant de lire les tables.
+- Sans `-I`, le `ping` part avec l'adresse du lien, qui n'a pas de SID : la réponse revient sans label.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sr_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Le même bloc sur les trois autres routeurs, où ces deux lignes changent :
+
+| routeur | SRGB | prefix-SID |
+|---------|------|------------|
+| `sr_r2` | `{base2}` | `{sid2}` |
+| `sr_r3` | `{base3}` | `{sid3}` |
+| `sr_r4` | `{base4}` | `{sid4}` |
+""").format(conf="\n".join(ns.solution_sr()['sr_r1']), base2=ns.solution_sr()['sr_r2'][3],
+                  sid2=ns.solution_sr()['sr_r2'][4], base3=ns.solution_sr()['sr_r3'][3],
+                  sid3=ns.solution_sr()['sr_r3'][4], base4=ns.solution_sr()['sr_r4'][3],
+                  sid4=ns.solution_sr()['sr_r4'][4]), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1430,6 +1601,33 @@ Calculez-les avant de les observer :
 - label imposé par `sr_r1` aux paquets vers l'interface de bouclage de `sr_r3` :
   @@{push3:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** La règle est dans la section @@ref:sr@@ (le point sur l'index d'un prefix-SID et le SRGB) ; les SRGB et
+les index sont dans la question « Organisation du TP ». Pour comparer ensuite : `ip route` sur `sr_r1`
+pour les deux labels imposés, `ip -f mpls route` sur `sr_r2` puis sur `sr_r3` pour les deux autres.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'index est celui de la **destination** : il ne change pas le long du chemin. La base est celle du
+  routeur qui **reçoit** le paquet étiqueté : elle peut changer à chaque lien.
+- `sr_r3` a un autre SRGB que ses voisins : le label ne peut pas être le même sur les trois liens.
+- `sr_r3` retirerait le label si `sr_r4` ne refusait pas le PHP : le calcul du troisième lien suppose ce
+  refus.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Additionnez, pour chaque ligne du formulaire, la première valeur du SRGB et l'index :
+
+| label | première valeur du SRGB de | index de |
+|-------|----------------------------|----------|
+| imposé par `sr_r1` vers `sr_r4` | `sr_r2` | `sr_r4` |
+| sur `sr_l2` | `sr_r3` | `sr_r4` |
+| sur `sr_l3` | `sr_r4` | `sr_r4` |
+| imposé par `sr_r1` vers `sr_r3` | `sr_r2` | `sr_r3` |
+
+Dans `ip route`, le label imposé suit `encap mpls` ; dans `ip -f mpls route`, une ligne commence par le
+label reçu, et le label envoyé suit `as to`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** **{push4}**, **{label_l2}**, **{label_l3}**, **{push3}** (voir la question
 précédente).
@@ -1506,6 +1704,54 @@ cours, du plan de contrôle au plan de données.
 Attention : quand on agrandit la table des labels d'un routeur après coup, zebra ne réinstalle ses
 labels dans le noyau qu'au prochain changement de ses LSP (`clear mpls ldp neighbor`).
 """)
+            + hint(tr("""
+**Indice 1.** La méthode en cinq étapes et le tableau des symptômes sont dans la section @@ref:mpls-debug@@, les
+réglages du noyau dans le tableau de la section @@ref:mpls-linux@@. Leurs valeurs normales sont
+données dans la question « Organisation du TP » (« Les modules MPLS du noyau »).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur chaque routeur, `show mpls ldp discovery` doit montrer une ligne par interface vers un autre
+  routeur. S'il en manque une, comparez les blocs `mpls ldp` des deux bouts du lien (`show running-config`).
+- Chaque ligne de `discovery` doit avoir la sienne dans `show mpls ldp neighbor`. Sinon, testez l'adresse
+  de transport du voisin : `ping fix_pe1-lo`, `ping fix_p1-lo`… `Network is unreachable` veut dire
+  qu'OSPF ne l'annonce pas.
+- `sysctl net.mpls` sur les quatre routeurs, côte à côte : deux valeurs diffèrent de celles d'un routeur
+  sain. `lo` n'a pas besoin de l'entrée MPLS.
+- `show mpls table` remplie mais `ip -f mpls route` vide : le noyau n'a pas les labels. Une panne en cache
+  une autre : reprenez au début après chaque correction.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_p1` :
+
+```
+{p1}
+```
+
+Sur `fix_pe2`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{pe2}
+```
+
+Sur `fix_p2`, de la même façon :
+
+```
+{p2}
+```
+
+puis, dans un terminal de `fix_p2`, la table des labels, et zebra qui doit la remplir :
+
+```
+{labels}
+vtysh -c "clear mpls ldp neighbor"
+```
+
+Une vingtaine de secondes plus tard, `ip -f mpls route` sur `fix_p2` doit montrer des labels.
+""").format(p1=ns.solution_fix()['fix_p1'][0][1], labels=ns.solution_fix()['fix_p2'][0][1],
+                  p2="\n".join(ns.solution_fix()['fix_p2'][1][1]),
+                  pe2="\n".join(ns.solution_fix()['fix_pe2'][0][1])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1550,6 +1796,42 @@ le ping) ; pour l'enseignant seulement : `fix_q_input`, `fix_q_session` (1 chacu
 - avant la correction, entre `fix_p2` et `fix_pe2`, il y avait :
   @@{session:>une adjacence Hello, mais pas de session>>>hello_only|ni adjacence ni session>>>nothing|une session établie sans aucun label>>>no_label|une session refusée faute de mot de passe>>>password}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le sort du paquet est dans la ligne `input` du tableau de la section @@ref:mpls-linux@@. Pour `fix_p2` et
+`fix_pe2`, comparez `show mpls ldp discovery` et `show mpls ldp neighbor` sur `fix_p2` ; la section
+@@ref:ldp@@ distingue l'adjacence de la session.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ip stats show dev eth0 group afstats subgroup mpls` sur `fix_p1`, avant et après quelques `ping` de
+  `fix_h1` : la colonne de `RX` qui augmente en même temps que `packets` porte le nom de la réponse.
+- Les *Hello* vont à une adresse multicast, sur le lien ; la session va d'une adresse de transport à
+  l'autre. Demandez-vous laquelle des deux a besoin d'une route.
+- Les pannes sont déjà corrigées ? Vous pouvez en remettre une le temps de l'observer, puis la corriger de
+  nouveau.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_p1`, l'interface qui reçoit les paquets de `fix_pe1`, pendant un `ping fix_h2` lancé depuis
+`fix_h1` ; la dernière ligne répare :
+
+```
+sysctl -w net.mpls.conf.eth0.input=0
+ip stats show dev eth0 group afstats subgroup mpls
+sleep 5
+ip stats show dev eth0 group afstats subgroup mpls
+sysctl -w net.mpls.conf.eth0.input=1
+```
+
+Sur `fix_p2`, avant la correction de `fix_pe2`, cherchez l'identifiant `{pe2}` dans les deux tableaux :
+
+```
+vtysh -c "show mpls ldp discovery" -c "show mpls ldp neighbor"
+```
+
+Pour la revoir après coup : `no ip ospf area 0` sous `interface lo` de `fix_pe2`, `clear mpls ldp
+neighbor` sur `fix_p2`, une dizaine de secondes d'attente, puis remettez `ip ospf area 0`.
+""").format(pe2=lo('fix_pe2')), level=3)
             + instructor(tr("""
 **Solution.** Il **est jeté** (compté dans les erreurs de réception de l'interface) ; **une
 adjacence Hello, mais pas de session** : `fix_p2` ne peut pas joindre l'adresse de transport de
@@ -1618,6 +1900,33 @@ le segment routing y fonctionnent (SRGB par défaut, 16000 à 23999 ; l'index du
 3. Regardez à nouveau la route : par où passe le secours, avec quelle pile de labels ? Que
    désignent ces labels ?
 """).format(costs=costs, r3=r3)
+            + hint(tr("""
+**Indice 1.** La commande et sa forme « de nœud » sont à la fin de la section @@ref:tilfa@@, avec la ligne de `show ip
+route` où lire le secours. Pour les labels : le SRGB et le SRLB de la section @@ref:sr@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `fast-reroute ti-lfa` seul ne protège que le lien : l'option de nœud s'écrit sur la même ligne.
+- Le secours apparaît quelques secondes après, sur une ligne marquée `b` ; `ip route` ne le montre pas.
+- Vous aviez d'abord activé la protection de lien, et la ligne `b` n'a plus de pile de labels ? Retirez
+  tout (`no fast-reroute ti-lfa`), attendez que la ligne `b` disparaisse, puis activez la bonne forme.
+- Pour déchiffrer un label : à partir de 16000, retirez la base du SRGB, il reste un index ; entre 15000
+  et 15999, il n'a de sens que pour le routeur qui le reçoit.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `tl_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Une dizaine de secondes plus tard, la ligne `b` de :
+
+```
+show ip route {r3}
+```
+""").format(conf="\n".join(ns.solution_tilfa()['tl_r1']), r3=r3), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2441,6 +2750,75 @@ only carry their packets by switching labels (sections @@ref:mpls-ops@@ and
    lines and explain the stars (section @@ref:mpls-ttl@@).
 """,
     """
+**Indice 1.** Le bloc de commandes de la section @@ref:mpls-linux@@ donne une ligne de chaque forme : l'imposition,
+l'échange, le retrait vers un voisin et le retrait sur place ; les deux réglages du noyau sont dans son
+tableau. Les adresses des voisins sont dans le plan d'adressage de la question « Organisation du TP ».
+""": """
+**Hint 1.** The block of commands of section @@ref:mpls-linux@@ gives one line of each form: the push, the swap, the
+removal towards a neighbour and the removal on the spot; the two settings of the kernel are in its
+table. The addresses of the neighbours are in the addressing plan of *Organisation of the lab*.
+""",
+    """
+**Indice 2.**
+
+- Dessinez les deux sens sur la ligne `st_pe1` – `st_p` – `st_pe2` et notez, pour chacun, par quelle
+  interface un paquet **étiqueté** entre dans un routeur : ce sont les seules à régler.
+- Réglez `net.mpls.platform_labels` avant d'écrire la table : `Error: Label >= configured maximum in
+  platform_labels.` veut dire que la table est trop petite pour ce label.
+- Le `ping` ne répond qu'une fois les deux sens posés. Pour vérifier l'aller seul, lancez `tcpdump -ni
+  eth0 icmp` sur `st_h2` : les demandes doivent y arriver.
+- Les compteurs MPLS du routeur où le paquet entre : `noroute` augmente quand le label reçu n'est pas
+  dans sa table ; si `noroute` reste à 0 et que rien ne ressort, c'est l'entrée MPLS qui manque.
+""": """
+**Hint 2.**
+
+- Draw the two directions on the line `st_pe1` – `st_p` – `st_pe2` and note, for each one, through which
+  interface a **labelled** packet enters a router: these are the only ones to set.
+- Set `net.mpls.platform_labels` before writing the table: `Error: Label >= configured maximum in
+  platform_labels.` means that the table is too small for this label.
+- The `ping` gets answers only once both directions are in place. To check the forward direction alone,
+  run `tcpdump -ni eth0 icmp` on `st_h2`: the requests must arrive there.
+- The MPLS counters of the router where the packet enters: `noroute` goes up when the label received is
+  not in its table; if `noroute` stays at 0 and nothing comes out, the MPLS input is missing.
+""",
+    """
+**Indice 3.** Sur `st_pe1` :
+
+```
+{pe1}
+```
+
+Sur `st_p` :
+
+```
+{p}
+```
+
+Sur `st_pe2` :
+
+```
+{pe2}
+```
+""": """
+**Hint 3.** On `st_pe1`:
+
+```
+{pe1}
+```
+
+On `st_p`:
+
+```
+{p}
+```
+
+On `st_pe2`:
+
+```
+{pe2}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2478,6 +2856,63 @@ the imposition on `st_pe2`, 2 for the PHP of `st_p`), `st_ping` (3).
 - EtherType of the MPLS frames (in hexadecimal): @@{ethertype:[0-9a-fA-Fx]+}@@
 - largest possible value of a label: @@{max_label:[0-9]+}@@
 - number of hop lines of the `traceroute -n st_h2` run from `st_h1`: @@{hops:[0-9]+}@@
+""",
+    """
+**Indice 1.** L'EtherType est dans la section @@ref:mpls-header@@, et sur chaque trame affichée par `tcpdump -nei eth0
+mpls` sur `st_p`. La plus grande valeur se déduit de la taille du champ Label, dans le tableau de la même
+section. Le nombre de lignes se lit dans le `traceroute` ; la section @@ref:mpls-ttl@@ l'explique.
+""": """
+**Hint 1.** The EtherType is in section @@ref:mpls-header@@, and on each frame shown by `tcpdump -nei eth0 mpls` on
+`st_p`. The largest value follows from the size of the Label field, in the table of the same section.
+The number of lines is read in the `traceroute`; section @@ref:mpls-ttl@@ explains it.
+""",
+    """
+**Indice 2.**
+
+- Un champ de *n* bits contient les valeurs de 0 à 2 puissance *n*, moins 1.
+- Attendez que le `ping` réponde : sans les deux sens du LSP, le `traceroute` continue en étoiles jusqu'à
+  la ligne 30.
+- Une ligne d'étoiles est un saut : elle compte. Ne comptez pas la première ligne affichée (`traceroute
+  to …`) ; la dernière à compter est celle de `st_h2`.
+""": """
+**Hint 2.**
+
+- A field of *n* bits holds the values from 0 to 2 to the power *n*, minus 1.
+- Wait until the `ping` gets answers: without both directions of the LSP, the `traceroute` goes on with
+  stars up to line 30.
+- A line of stars is a hop: it counts. Do not count the first line displayed (`traceroute to …`); the
+  last one to count is that of `st_h2`.
+""",
+    """
+**Indice 3.** Sur `st_p`, pendant un `ping st_h2` lancé depuis `st_h1` (la valeur entre parenthèses, après
+`ethertype MPLS unicast`) :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Sur `st_h1`, une seule sonde par saut et une seconde d'attente, pour aller plus vite (autant de lignes) :
+
+```
+traceroute -n -q 1 -w 1 st_h2
+```
+
+La plus grande valeur : élevez 2 à la puissance du nombre de bits du champ Label, puis retirez 1.
+""": """
+**Hint 3.** On `st_p`, during a `ping st_h2` run from `st_h1` (the value in parentheses, after `ethertype MPLS
+unicast`):
+
+```
+tcpdump -nei eth0 mpls
+```
+
+On `st_h1`, a single probe per hop and one second of waiting, to go faster (as many lines):
+
+```
+traceroute -n -q 1 -w 1 st_h2
+```
+
+The largest value: raise 2 to the power of the number of bits of the Label field, then subtract 1.
 """,
     """
 **Solution.** **`0x8847`** ; un label a 20 bits : **1048575** (2^20 − 1) ; **5** lignes (voir
@@ -2536,6 +2971,81 @@ and `ldpd` runs, but LDP is not configured (sections @@ref:ldp@@ and @@ref:ldp-f
 4. Run `traceroute -n ldp_h2` from `ldp_h1`: where do the stars come from? Stop propagating the
    TTL on the two ingress routers, `ldp_pe1` and `ldp_pe2` (section @@ref:mpls-ttl@@), then run it
    again.
+""",
+    """
+**Indice 1.** Le bloc `mpls ldp` de la section @@ref:ldp-frr@@ est un modèle complet pour un routeur, liste d'accès
+comprise ; les commandes qui montrent les adjacences, les sessions et la LIB sont dans son tableau. Le
+réglage du TTL est dans la section @@ref:mpls-ttl@@, et les adresses de bouclage dans le plan d'adressage.
+""": """
+**Hint 1.** The `mpls ldp` block of section @@ref:ldp-frr@@ is a complete model for one router, access list included;
+the commands that show the adjacencies, the sessions and the LIB are in its table. The setting of the
+TTL is in section @@ref:mpls-ttl@@, and the loopback addresses in the addressing plan.
+""",
+    """
+**Indice 2.**
+
+- Aucune adjacence, même entre deux routeurs configurés ? `show running-config` le dit : `! Incomplete
+  config, specify a discovery transport-address`. Sans cette adresse, aucun *Hello* ne part.
+- Regardez d'abord `show mpls ldp discovery` (une ligne par interface vers un routeur), puis `show mpls
+  ldp neighbor` : `OPERATIONAL` une quinzaine de secondes plus tard.
+- Le nom donné après `allocate for` doit être celui de la liste, à la lettre : avec une liste qui
+  n'existe pas, `show mpls ldp binding` n'affiche plus aucun préfixe.
+- Des adresses au lieu des étoiles, avant même le réglage du TTL ? Les paquets n'ont pas de label : le
+  réseau de l'hôte manque dans la liste. Sur `ldp_pe1`, la route vers `ldp_lan2` doit porter `encap mpls`.
+""": """
+**Hint 2.**
+
+- No adjacency, even between two configured routers? `show running-config` says why: `! Incomplete
+  config, specify a discovery transport-address`. Without this address, no *Hello* is sent.
+- Look first at `show mpls ldp discovery` (one line per interface towards a router), then at `show mpls
+  ldp neighbor`: `OPERATIONAL` about fifteen seconds later.
+- The name given after `allocate for` must be that of the list, to the letter: with a list that does not
+  exist, `show mpls ldp binding` shows no prefix any more.
+- Addresses instead of the stars, even before the TTL is set? The packets have no label: the network of
+  the host is missing from the list. On `ldp_pe1`, the route to `ldp_lan2` must carry `encap mpls`.
+""",
+    """
+**Indice 3.** Sur `ldp_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Le même bloc sur les trois autres routeurs, avec leur adresse à la place de `{pe1}` (deux lignes) et
+leurs interfaces :
+
+| routeur | adresse | lignes `interface` |
+|---------|---------|--------------------|
+| `ldp_p1` | `{p1}` | `interface eth0` et `interface eth1` |
+| `ldp_p2` | `{p2}` | `interface eth0` et `interface eth1` |
+| `ldp_pe2` | `{pe2}` | `interface eth1` |
+
+Puis, dans un terminal de `ldp_pe1` et de `ldp_pe2` :
+
+```
+{sysctl}
+```
+""": """
+**Hint 3.** On `ldp_pe1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+The same block on the three other routers, with their address in place of `{pe1}` (two lines) and their
+interfaces:
+
+| router | address | `interface` lines |
+|--------|---------|-------------------|
+| `ldp_p1` | `{p1}` | `interface eth0` and `interface eth1` |
+| `ldp_p2` | `{p2}` | `interface eth0` and `interface eth1` |
+| `ldp_pe2` | `{pe2}` | `interface eth1` |
+
+Then, in a terminal of `ldp_pe1` and of `ldp_pe2`:
+
+```
+{sysctl}
+```
 """,
     """
 **Solution.**
@@ -2603,6 +3113,64 @@ interfaces and both host networks), `ldp_ttl` (3: the setting on the two ingress
   is turned off on the ingress routers: @@{hops:[0-9]+}@@
 """,
     """
+**Indice 1.** Le label sortant est dans `show mpls ldp binding` sur `ldp_p2`, sous la forme d'un **nom** : son numéro
+est dans la liste des labels réservés de la section @@ref:mpls-header@@. Le port est dans la section
+@@ref:ldp@@, et `ss -tn` le montre sur un routeur. Les lignes se comptent dans le `traceroute` ; la fin
+de la section @@ref:mpls-ttl@@ dit ce que devient le cœur sans propagation.
+""": """
+**Hint 1.** The outgoing label is in `show mpls ldp binding` on `ldp_p2`, in the form of a **name**: its number is in
+the list of reserved labels of section @@ref:mpls-header@@. The port is in section @@ref:ldp@@, and `ss
+-tn` shows it on a router. The lines are counted in the `traceroute`; the end of section
+@@ref:mpls-ttl@@ says what becomes of the core without propagation.
+""",
+    """
+**Indice 2.**
+
+- Dans la LIB de `ldp_p2`, un préfixe a une ligne par voisin : lisez celle dont `In Use` vaut `yes`, et sa
+  colonne `Remote Label`. `Local Label` est le label que `ldp_p2` attend, pas celui qu'il envoie.
+- Une session relie deux ports : un seul des deux est le port de LDP, l'autre est choisi au hasard par le
+  routeur qui a ouvert la connexion.
+- Il reste des étoiles ? Le réglage manque sur `ldp_pe1`, l'entrée du LSP de l'aller. Les adresses des
+  routeurs du cœur apparaissent ? Les paquets n'ont pas de label (question précédente).
+""": """
+**Hint 2.**
+
+- In the LIB of `ldp_p2`, a prefix has one line per neighbour: read the one whose `In Use` is `yes`, and
+  its `Remote Label` column. `Local Label` is the label that `ldp_p2` expects, not the one it sends.
+- A session joins two ports: only one of them is the port of LDP, the other one is chosen at random by
+  the router that opened the connection.
+- Are there stars left? The setting is missing on `ldp_pe1`, the ingress of the forward LSP. Do the
+  addresses of the core routers appear? The packets have no label (previous question).
+""",
+    """
+**Indice 3.** Sur `ldp_p2`, la ligne de `{fec}/32` marquée `yes`, puis le numéro commun aux sessions :
+
+```
+vtysh -c "show mpls ldp binding"
+ss -tn
+```
+
+Sur `ldp_h1`, une fois `net.mpls.ip_ttl_propagate` à 0 sur `ldp_pe1` et `ldp_pe2`, comptez les lignes
+numérotées :
+
+```
+traceroute -n ldp_h2
+```
+""": """
+**Hint 3.** On `ldp_p2`, the line of `{fec}/32` marked `yes`, then the number common to the sessions:
+
+```
+vtysh -c "show mpls ldp binding"
+ss -tn
+```
+
+On `ldp_h1`, once `net.mpls.ip_ttl_propagate` is 0 on `ldp_pe1` and `ldp_pe2`, count the numbered lines:
+
+```
+traceroute -n ldp_h2
+```
+""",
+    """
 **Solution.** **3** (*implicit-null* : `ldp_p2` retire le label) ; **646** ; **2** lignes
 (`ldp_pe1` puis `ldp_h2`).
 
@@ -2654,6 +3222,64 @@ The routers `sr_r1`, `sr_r2`, `sr_r3` and `sr_r4` form a line (links `sr_l1`, `s
    prefix-SID **without PHP**. What changes on `sr_r3`?
 4. From `sr_r1`, ping the loopback interface of `sr_r4` **from its own loopback interface**
    (`ping -I {lo1} {lo4}`) and look at the labels on each link (`tcpdump -nei eth0 mpls`).
+""",
+    """
+**Indice 1.** Le bloc `router ospf` de la section @@ref:sr-frr@@ est le modèle, avec l'option qui refuse le PHP dans la
+liste qui le suit. Le SRGB et l'index de chaque routeur sont à la fin de la question « Organisation du
+TP », sous « Valeurs propres à votre instance ».
+""": """
+**Hint 1.** The `router ospf` block of section @@ref:sr-frr@@ is the model, with the option that refuses PHP in the
+list that follows it. The SRGB and the index of each router are in *Organisation of the lab*, under
+"Values specific to your instance".
+""",
+    """
+**Indice 2.**
+
+- L'ordre compte : `% OSPF SR is not turned on` veut dire que `segment-routing prefix` est venu avant
+  `segment-routing on`.
+- `show ip ospf database segment-routing` sur `sr_r1` doit finir par montrer **quatre** `SR-Node`. Un
+  routeur qui se voit lui-même mais que les autres ne voient pas : `capability opaque` y manque.
+- Laissez une vingtaine de secondes à OSPF après la dernière commande avant de lire les tables.
+- Sans `-I`, le `ping` part avec l'adresse du lien, qui n'a pas de SID : la réponse revient sans label.
+""": """
+**Hint 2.**
+
+- The order matters: `% OSPF SR is not turned on` means that `segment-routing prefix` came before
+  `segment-routing on`.
+- `show ip ospf database segment-routing` on `sr_r1` must end up showing **four** `SR-Node`. A router that
+  sees itself but that the others do not see: `capability opaque` is missing on it.
+- Leave OSPF about twenty seconds after the last command before reading the tables.
+- Without `-I`, the `ping` leaves with the address of the link, which has no SID: the reply comes back
+  without a label.
+""",
+    """
+**Indice 3.** Sur `sr_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Le même bloc sur les trois autres routeurs, où ces deux lignes changent :
+
+| routeur | SRGB | prefix-SID |
+|---------|------|------------|
+| `sr_r2` | `{base2}` | `{sid2}` |
+| `sr_r3` | `{base3}` | `{sid3}` |
+| `sr_r4` | `{base4}` | `{sid4}` |
+""": """
+**Hint 3.** On `sr_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+The same block on the three other routers, where these two lines change:
+
+| router | SRGB | prefix-SID |
+|--------|------|------------|
+| `sr_r2` | `{base2}` | `{sid2}` |
+| `sr_r3` | `{base3}` | `{sid3}` |
+| `sr_r4` | `{base4}` | `{sid4}` |
 """,
     """
 **Solution.**
@@ -2711,6 +3337,57 @@ Compute them before observing them:
   @@{push3:[0-9]+}@@
 """,
     """
+**Indice 1.** La règle est dans la section @@ref:sr@@ (le point sur l'index d'un prefix-SID et le SRGB) ; les SRGB et
+les index sont dans la question « Organisation du TP ». Pour comparer ensuite : `ip route` sur `sr_r1`
+pour les deux labels imposés, `ip -f mpls route` sur `sr_r2` puis sur `sr_r3` pour les deux autres.
+""": """
+**Hint 1.** The rule is in section @@ref:sr@@ (the item about the index of a prefix-SID and the SRGB); the SRGBs and
+the indexes are in *Organisation of the lab*. To compare afterwards: `ip route` on `sr_r1` for the two
+labels pushed, `ip -f mpls route` on `sr_r2` then on `sr_r3` for the two others.
+""",
+    """
+**Indice 2.**
+
+- L'index est celui de la **destination** : il ne change pas le long du chemin. La base est celle du
+  routeur qui **reçoit** le paquet étiqueté : elle peut changer à chaque lien.
+- `sr_r3` a un autre SRGB que ses voisins : le label ne peut pas être le même sur les trois liens.
+- `sr_r3` retirerait le label si `sr_r4` ne refusait pas le PHP : le calcul du troisième lien suppose ce
+  refus.
+""": """
+**Hint 2.**
+
+- The index is that of the **destination**: it does not change along the path. The base is that of the
+  router that **receives** the labelled packet: it may change on each link.
+- `sr_r3` has another SRGB than its neighbours: the label cannot be the same on the three links.
+- `sr_r3` would remove the label if `sr_r4` did not refuse PHP: the computation of the third link
+  assumes this refusal.
+""",
+    """
+**Indice 3.** Additionnez, pour chaque ligne du formulaire, la première valeur du SRGB et l'index :
+
+| label | première valeur du SRGB de | index de |
+|-------|----------------------------|----------|
+| imposé par `sr_r1` vers `sr_r4` | `sr_r2` | `sr_r4` |
+| sur `sr_l2` | `sr_r3` | `sr_r4` |
+| sur `sr_l3` | `sr_r4` | `sr_r4` |
+| imposé par `sr_r1` vers `sr_r3` | `sr_r2` | `sr_r3` |
+
+Dans `ip route`, le label imposé suit `encap mpls` ; dans `ip -f mpls route`, une ligne commence par le
+label reçu, et le label envoyé suit `as to`.
+""": """
+**Hint 3.** Add up, for each line of the form, the first value of the SRGB and the index:
+
+| label | first value of the SRGB of | index of |
+|-------|----------------------------|----------|
+| pushed by `sr_r1` towards `sr_r4` | `sr_r2` | `sr_r4` |
+| on `sr_l2` | `sr_r3` | `sr_r4` |
+| on `sr_l3` | `sr_r4` | `sr_r4` |
+| pushed by `sr_r1` towards `sr_r3` | `sr_r2` | `sr_r3` |
+
+In `ip route`, the label pushed follows `encap mpls`; in `ip -f mpls route`, a line begins with the label
+received, and the label sent follows `as to`.
+""",
+    """
 **Solution.** **{push4}**, **{label_l2}**, **{label_l3}**, **{push3}** (voir la question
 précédente).
 
@@ -2760,6 +3437,95 @@ follow the method of the course, from the control plane to the data plane.
 
 Beware: when the label table of a router is enlarged afterwards, zebra reinstalls its labels in
 the kernel only at the next change of its LSPs (`clear mpls ldp neighbor`).
+""",
+    """
+**Indice 1.** La méthode en cinq étapes et le tableau des symptômes sont dans la section @@ref:mpls-debug@@, les
+réglages du noyau dans le tableau de la section @@ref:mpls-linux@@. Leurs valeurs normales sont
+données dans la question « Organisation du TP » (« Les modules MPLS du noyau »).
+""": """
+**Hint 1.** The method in five steps and the table of symptoms are in section @@ref:mpls-debug@@, the settings of the
+kernel in the table of section @@ref:mpls-linux@@. Their normal values are given in *Organisation of the
+lab* (the item about the MPLS modules of the kernel).
+""",
+    """
+**Indice 2.**
+
+- Sur chaque routeur, `show mpls ldp discovery` doit montrer une ligne par interface vers un autre
+  routeur. S'il en manque une, comparez les blocs `mpls ldp` des deux bouts du lien (`show running-config`).
+- Chaque ligne de `discovery` doit avoir la sienne dans `show mpls ldp neighbor`. Sinon, testez l'adresse
+  de transport du voisin : `ping fix_pe1-lo`, `ping fix_p1-lo`… `Network is unreachable` veut dire
+  qu'OSPF ne l'annonce pas.
+- `sysctl net.mpls` sur les quatre routeurs, côte à côte : deux valeurs diffèrent de celles d'un routeur
+  sain. `lo` n'a pas besoin de l'entrée MPLS.
+- `show mpls table` remplie mais `ip -f mpls route` vide : le noyau n'a pas les labels. Une panne en cache
+  une autre : reprenez au début après chaque correction.
+""": """
+**Hint 2.**
+
+- On each router, `show mpls ldp discovery` must show one line per interface towards another router. If
+  one is missing, compare the `mpls ldp` blocks of the two ends of the link (`show running-config`).
+- Each line of `discovery` must have its own in `show mpls ldp neighbor`. Otherwise, test the transport
+  address of the neighbour: `ping fix_pe1-lo`, `ping fix_p1-lo`… `Network is unreachable` means that OSPF
+  does not advertise it.
+- `sysctl net.mpls` on the four routers, side by side: two values differ from those of a healthy router.
+  `lo` does not need the MPLS input.
+- `show mpls table` filled but `ip -f mpls route` empty: the kernel does not have the labels. One fault
+  hides another: start again from the beginning after each fix.
+""",
+    """
+**Indice 3.** Sur `fix_p1` :
+
+```
+{p1}
+```
+
+Sur `fix_pe2`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{pe2}
+```
+
+Sur `fix_p2`, de la même façon :
+
+```
+{p2}
+```
+
+puis, dans un terminal de `fix_p2`, la table des labels, et zebra qui doit la remplir :
+
+```
+{labels}
+vtysh -c "clear mpls ldp neighbor"
+```
+
+Une vingtaine de secondes plus tard, `ip -f mpls route` sur `fix_p2` doit montrer des labels.
+""": """
+**Hint 3.** On `fix_p1`:
+
+```
+{p1}
+```
+
+On `fix_pe2`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{pe2}
+```
+
+On `fix_p2`, in the same way:
+
+```
+{p2}
+```
+
+then, in a terminal of `fix_p2`, the label table, and zebra that must fill it:
+
+```
+{labels}
+vtysh -c "clear mpls ldp neighbor"
+```
+
+About twenty seconds later, `ip -f mpls route` on `fix_p2` must show labels.
 """,
     """
 **Solution.**
@@ -2833,6 +3599,74 @@ ping); for the instructor only: `fix_q_input`, `fix_q_session` (1 each).
   @@{session:>a Hello adjacency, but no session>>>hello_only|neither an adjacency nor a session>>>nothing|a session established without any label>>>no_label|a session refused for lack of a password>>>password}@@
 """,
     """
+**Indice 1.** Le sort du paquet est dans la ligne `input` du tableau de la section @@ref:mpls-linux@@. Pour `fix_p2` et
+`fix_pe2`, comparez `show mpls ldp discovery` et `show mpls ldp neighbor` sur `fix_p2` ; la section
+@@ref:ldp@@ distingue l'adjacence de la session.
+""": """
+**Hint 1.** What happens to the packet is in the `input` line of the table of section @@ref:mpls-linux@@. For
+`fix_p2` and `fix_pe2`, compare `show mpls ldp discovery` and `show mpls ldp neighbor` on `fix_p2`;
+section @@ref:ldp@@ tells the adjacency from the session.
+""",
+    """
+**Indice 2.**
+
+- `ip stats show dev eth0 group afstats subgroup mpls` sur `fix_p1`, avant et après quelques `ping` de
+  `fix_h1` : la colonne de `RX` qui augmente en même temps que `packets` porte le nom de la réponse.
+- Les *Hello* vont à une adresse multicast, sur le lien ; la session va d'une adresse de transport à
+  l'autre. Demandez-vous laquelle des deux a besoin d'une route.
+- Les pannes sont déjà corrigées ? Vous pouvez en remettre une le temps de l'observer, puis la corriger de
+  nouveau.
+""": """
+**Hint 2.**
+
+- `ip stats show dev eth0 group afstats subgroup mpls` on `fix_p1`, before and after a few `ping` from
+  `fix_h1`: the column of `RX` that goes up together with `packets` bears the name of the answer.
+- The *Hello* go to a multicast address, on the link; the session goes from one transport address to the
+  other. Ask yourself which of the two needs a route.
+- Are the faults fixed already? You can put one back for the time of the observation, then fix it again.
+""",
+    """
+**Indice 3.** Sur `fix_p1`, l'interface qui reçoit les paquets de `fix_pe1`, pendant un `ping fix_h2` lancé depuis
+`fix_h1` ; la dernière ligne répare :
+
+```
+sysctl -w net.mpls.conf.eth0.input=0
+ip stats show dev eth0 group afstats subgroup mpls
+sleep 5
+ip stats show dev eth0 group afstats subgroup mpls
+sysctl -w net.mpls.conf.eth0.input=1
+```
+
+Sur `fix_p2`, avant la correction de `fix_pe2`, cherchez l'identifiant `{pe2}` dans les deux tableaux :
+
+```
+vtysh -c "show mpls ldp discovery" -c "show mpls ldp neighbor"
+```
+
+Pour la revoir après coup : `no ip ospf area 0` sous `interface lo` de `fix_pe2`, `clear mpls ldp
+neighbor` sur `fix_p2`, une dizaine de secondes d'attente, puis remettez `ip ospf area 0`.
+""": """
+**Hint 3.** On `fix_p1`, the interface that receives the packets of `fix_pe1`, during a `ping fix_h2` run from
+`fix_h1`; the last line repairs:
+
+```
+sysctl -w net.mpls.conf.eth0.input=0
+ip stats show dev eth0 group afstats subgroup mpls
+sleep 5
+ip stats show dev eth0 group afstats subgroup mpls
+sysctl -w net.mpls.conf.eth0.input=1
+```
+
+On `fix_p2`, before the fix on `fix_pe2`, look for the identifier `{pe2}` in the two tables:
+
+```
+vtysh -c "show mpls ldp discovery" -c "show mpls ldp neighbor"
+```
+
+To see it again afterwards: `no ip ospf area 0` under `interface lo` of `fix_pe2`, `clear mpls ldp
+neighbor` on `fix_p2`, a wait of about ten seconds, then put `ip ospf area 0` back.
+""",
+    """
 **Solution.** Il **est jeté** (compté dans les erreurs de réception de l'interface) ; **une
 adjacence Hello, mais pas de session** : `fix_p2` ne peut pas joindre l'adresse de transport de
 `fix_pe2`.
@@ -2873,6 +3707,57 @@ is N). Only `tl_r1` has a terminal; it reaches `tl_r3` through `tl_r2` (section 
 2. Enable **node** TI-LFA protection on `tl_r1`: the backup must avoid `tl_r2` as a whole.
 3. Look at the route again: which way does the backup go, with which label stack? What do these
    labels designate?
+""",
+    """
+**Indice 1.** La commande et sa forme « de nœud » sont à la fin de la section @@ref:tilfa@@, avec la ligne de `show ip
+route` où lire le secours. Pour les labels : le SRGB et le SRLB de la section @@ref:sr@@.
+""": """
+**Hint 1.** The command and its "node" form are at the end of section @@ref:tilfa@@, with the line of `show ip route`
+where the backup is read. For the labels: the SRGB and the SRLB of section @@ref:sr@@.
+""",
+    """
+**Indice 2.**
+
+- `fast-reroute ti-lfa` seul ne protège que le lien : l'option de nœud s'écrit sur la même ligne.
+- Le secours apparaît quelques secondes après, sur une ligne marquée `b` ; `ip route` ne le montre pas.
+- Vous aviez d'abord activé la protection de lien, et la ligne `b` n'a plus de pile de labels ? Retirez
+  tout (`no fast-reroute ti-lfa`), attendez que la ligne `b` disparaisse, puis activez la bonne forme.
+- Pour déchiffrer un label : à partir de 16000, retirez la base du SRGB, il reste un index ; entre 15000
+  et 15999, il n'a de sens que pour le routeur qui le reçoit.
+""": """
+**Hint 2.**
+
+- `fast-reroute ti-lfa` alone protects only the link: the node option is written on the same line.
+- The backup appears a few seconds later, on a line marked `b`; `ip route` does not show it.
+- Did you first enable the link protection, and the `b` line no longer has a label stack? Remove
+  everything (`no fast-reroute ti-lfa`), wait until the `b` line disappears, then enable the right form.
+- To decode a label: from 16000 up, subtract the base of the SRGB, an index is left; between 15000 and
+  15999, it has a meaning only for the router that receives it.
+""",
+    """
+**Indice 3.** Sur `tl_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Une dizaine de secondes plus tard, la ligne `b` de :
+
+```
+show ip route {r3}
+```
+""": """
+**Hint 3.** On `tl_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+About ten seconds later, the `b` line of:
+
+```
+show ip route {r3}
+```
 """,
     """
 **Solution.**

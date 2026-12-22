@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
@@ -1021,6 +1021,34 @@ Dans `{root}` (sections @@ref:file@@ et @@ref:project@@) :
    redémarre de lui-même sauf s'il a été arrêté à la main.
 3. Lancez le projet, puis vérifiez depuis `client` : `curl http://docker1:{port}/`.
 """).format(root=root, token=d.hello_token, port=d.hello_port, nginx=NGINX_ROOT)
+            + hint(tr("""
+**Indice 1.** L'exemple de la section @@ref:file@@ a un service `web` presque identique ; `docker compose up -d` et
+les autres commandes sont dans le tableau de la section @@ref:commands@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Tapez les commandes dans `{root}` : c'est là que Compose cherche `compose.yaml`, et le projet prend le nom
+  de ce répertoire.
+- Lancez `docker compose config` avant `up` : il affiche le fichier tel qu'il est compris, ou l'erreur.
+  `found character that cannot start any token` : une tabulation ; `services.image must be a mapping` :
+  les clés du service ne sont pas assez décalées sous `web:`.
+- `403 Forbidden` depuis `client` : nginx répond, mais ne trouve pas `index.html` dans le répertoire monté.
+""").format(root=root), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+echo '<h1>{token}</h1>' > html/index.html
+docker compose up -d
+```
+
+et, depuis `client`, `curl http://docker1:{port}/`.
+""").format(root=root, compose=_code(self.net_scheme.hello_compose(), 'yaml'), token=d.hello_token,
+                  port=d.hello_port), level=3)
             + instructor(tr("""
 **Solution.** `{root}/compose.yaml` :
 {compose}
@@ -1036,6 +1064,29 @@ puis `echo '<h1>{token}</h1>' > html/index.html` et `docker compose up -d` dans 
 - Le nom du réseau créé par Compose pour ce projet : @@{network:[A-Za-z0-9_.-]+}@@
 - Le nom du conteneur du service `web` : @@{container:[A-Za-z0-9_.-]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** La règle qui forme ces deux noms à partir de celui du projet est dans la section @@ref:project@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `web` est le nom du **service**, celui que vous avez écrit ; le conteneur et le réseau ont chacun un nom
+  plus long, choisi par Compose.
+- Compose les affiche quand il les crée (`Network ... Created`, `Container ... Created`). Ensuite,
+  `docker compose ps` donne le conteneur et `docker network ls` le réseau.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, une fois le projet lancé :
+
+```
+cd {root}
+docker network ls
+docker compose ps
+```
+
+Recopiez, dans la colonne `NAME`, le réseau dont le nom commence par celui du projet, puis le conteneur dont
+la colonne `SERVICE` vaut `web`.
+""").format(root=f"{COMPOSE_DIR}/hello"), level=3)
             + instructor(tr("""
 **Solution.** `hello_default` et `hello-web-1` (`docker network ls`, `docker compose ps`).
 """)),
@@ -1093,6 +1144,41 @@ Lancez le projet, demandez plusieurs fois `http://docker1:{port}/` depuis `clien
 de visites augmente), puis faites `docker compose down` et `docker compose up -d` : le compteur
 doit reprendre où il en était.
 """).format(root=root, version=d.counter_version, port=d.counter_port, app_port=APP_PORT)
+            + hint(tr("""
+**Indice 1.** L'exemple de la section @@ref:file@@ a déjà ces deux services ; `build:` avec `image:` est dans la section
+@@ref:build@@, le volume nommé dans la section @@ref:volumes@@, le nom à donner à `REDIS_HOST` dans la
+section @@ref:networks@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `service "redis" refers to undefined volume redis-data` : un volume nommé s'écrit à deux endroits, dans le
+  service et dans la section `volumes:` du premier niveau.
+- Lisez `"store"` dans la réponse de l'application : `redis` est attendu ; `memory` veut dire qu'elle n'a
+  pas reçu `REDIS_HOST`.
+- Le compteur repart de 1 après `down` puis `up` : `/data` n'est pas sur le volume nommé.
+- N'ajoutez pas de `ports:` à `redis` : `app` le joint par le réseau du projet.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+Demandez deux ou trois fois `curl http://docker1:{port}/` depuis `client`, puis, sur `docker1` :
+
+```
+cd {root}
+docker compose down
+docker compose up -d
+```
+
+et redemandez la page : `"visits"` continue.
+""").format(root=root, compose=_code(self.net_scheme.counter_compose(), 'yaml'), port=d.counter_port), level=3)
             + instructor(tr("""
 **Solution.** `{root}/compose.yaml` :
 {compose}
@@ -1109,6 +1195,38 @@ puis `docker compose up -d --build` dans `{root}`.
 - `docker compose down` @@{down:>garde le volume et ses données>>>keeps|supprime le volume>>>deletes}@@
 - `docker compose down -v` @@{down_v:>garde le volume et ses données>>>keeps|supprime le volume>>>deletes}@@
 """)
+            + hint(tr("""
+**Indice 1.** La façon dont Compose nomme un volume est dans les sections @@ref:project@@ et @@ref:volumes@@ ;
+l'effet de `down`, avec et sans `-v`, dans la section @@ref:volumes@@ et le tableau de la section
+@@ref:commands@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `redis-data` est le nom écrit dans le fichier ; `docker volume ls` donne le nom complet, celui que Docker
+  connaît.
+- Pour les deux autres réponses, comparez `docker volume ls` avant et après chaque commande, puis
+  relancez le projet : la valeur de `"visits"` dit si les données étaient encore là.
+- Terminez avec le projet lancé, et demandez au moins une fois la page : l'évaluation cherche le compteur
+  dans le volume.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+
+```
+cd {root}
+docker volume ls
+docker compose down
+docker volume ls
+docker compose up -d
+docker compose down -v
+docker volume ls
+docker compose up -d
+```
+
+Comparez les trois listes : le volume du projet est celui dont le nom se termine par `redis-data`.
+Redemandez ensuite deux fois `curl http://docker1:{port}/` depuis `client`.
+""").format(root=f"{COMPOSE_DIR}/counter", port=d.counter_port), level=3)
             + instructor(tr("""
 **Solution.** `counter_redis-data` ; `down` garde les volumes nommés, `down -v` les supprime.
 """)),
@@ -1183,6 +1301,36 @@ Dans `{root}` (section @@ref:networks@@) :
    Seul `proxy` publie un port.
 3. Lancez le projet et vérifiez depuis `client` : `curl http://docker1:{port}/`.
 """).format(root=root, app_port=APP_PORT, front=d.nets.front, back=d.nets.back, port=d.shop_port, db=d.ip('db'))
+            + hint(tr("""
+**Indice 1.** La section @@ref:networks@@ a tout : les trois services et leurs réseaux, les sous-réseaux, l'adresse
+fixe, le réseau interne et la configuration de nginx.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `networks:` s'écrit à deux endroits : au premier niveau pour définir les réseaux, dans chaque service
+  pour l'y attacher. `no configured subnet contains IP address` : le sous-réseau de `back` manque.
+- Écrivez `nginx/default.conf` **avant** le premier `up` : sinon Docker crée à sa place un répertoire de ce
+  nom, et `proxy` échoue avec `not a directory`. Supprimez alors ce répertoire avec `rmdir`.
+- `proxy` s'arrête après quelques secondes (`docker compose ps -a`) et `docker compose logs proxy` dit
+  `host not found in upstream "app"` : `proxy` et `app` ne partagent aucun réseau.
+- `502 Bad Gateway` : nginx tourne, mais `app` n'écoute pas sur le port donné à `proxy_pass`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans `{root}/nginx/default.conf` :
+{nginx}
+et dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+et, depuis `client`, `curl http://docker1:{port}/`.
+""").format(root=root, nginx=_code(self.net_scheme.shop_nginx(), 'nginx'),
+                  compose=_code(self.net_scheme.shop_compose(), 'yaml'), port=d.shop_port), level=3)
             + instructor(tr("""
 **Solution.** `{root}/nginx/default.conf` :
 {nginx}
@@ -1199,6 +1347,31 @@ Dans `{root}` (section @@ref:networks@@) :
 - `proxy` ne peut joindre `db` ni par son nom ni par son adresse, parce que
   @@{proxy_db:>ils n'ont aucun réseau en commun>>>no_common_network|db ne publie pas de port>>>no_port|back est interne>>>internal}@@
 """)
+            + hint(tr("""
+**Indice 1.** La réponse se déduit des phrases qui suivent l'exemple de la section @@ref:networks@@ : ce que voient deux
+services, à quoi servent `ports:` et `internal: true`.
+"""))
+            + hint(tr("""
+**Indice 2.** Prenez `app` comme témoin : il joint `db`. Vérifiez chaque explication sur lui.
+
+- `db` publie-t-il un port pour `app` ?
+- `back` est-il moins interne pour `app` ?
+- Dans votre `compose.yaml`, qu'est-ce qui diffère entre la ligne `networks:` de `app` et celle de `proxy` ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+
+```
+cd {root}
+docker compose exec app ping -c 1 -W 2 {db}
+docker compose exec proxy ping -c 1 -W 2 {db}
+docker compose exec app ip -4 addr
+docker compose exec proxy ip -4 addr
+```
+
+Comparez les adresses des deux conteneurs à celle de `db` : laquelle des trois explications rend compte
+de la différence ?
+""").format(root=f"{COMPOSE_DIR}/shop", db=d.ip('db')), level=3)
             + instructor(tr("""
 **Solution.** Ils n'ont aucun réseau en commun (`back` interne empêche seulement l'accès à
 l'extérieur).
@@ -1272,6 +1445,44 @@ Dans `{root}` (sections @@ref:variables@@, @@ref:secrets@@ et @@ref:override@@) 
    couleur, le compteur).
 """).format(root=root, version=d.config_version, port=d.config_port, color=d.config_color, secret=SECRET,
             password=d.redis_password, app_port=APP_PORT)
+            + hint(tr("""
+**Indice 1.** Le rôle de `.env`, d'`environment:` et d'`env_file:` est dans la section @@ref:variables@@ ; l'exemple de
+la section @@ref:secrets@@ a déjà les deux services et leur secret ; la fusion des deux fichiers compose
+est dans la section @@ref:override@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `.env` ne remplit que les `${{...}}` du fichier : pour entrer dans le conteneur, `APP_VERSION` doit aussi être
+  dans `environment:`. `The "APP_VERSION" variable is not set` : `.env` n'est pas à côté de `compose.yaml`.
+- `docker compose config` montre le résultat final, surcharge comprise : le port doit y être, le mot de
+  passe ne doit pas y être.
+- Le secret se déclare au premier niveau **et** dans les deux services. `app` reçoit le chemin
+  `/run/secrets/{secret}`, `redis` lit ce fichier par un shell, avec `$$(cat ...)`.
+- `docker compose exec redis redis-cli ping` doit répondre `NOAUTH Authentication required.` Si vous changez
+  le mot de passe ensuite, `docker compose restart` : `up` ne relance pas les conteneurs pour cela.
+""").format(secret=SECRET), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans `{root}`, le fichier `.env` :
+{dotenv}
+`compose.yaml` :
+{compose}
+`compose.override.yaml` :
+{override}
+puis :
+
+```
+cd {root}
+echo 'APP_COLOR={color}' > app.env
+echo '{password}' > secrets/{secret}.txt
+docker compose up -d --build
+```
+
+et, depuis `client`, `curl http://docker1:{port}/`.
+""").format(root=root, dotenv=_code(self.net_scheme.config_env()),
+                  compose=_code(self.net_scheme.config_compose(), 'yaml'),
+                  override=_code(self.net_scheme.config_override(), 'yaml'), color=d.config_color,
+                  password=d.redis_password, secret=SECRET, port=d.config_port), level=3)
             + instructor(tr("""
 **Solution.** Dans `{root}` : `.env`
 {env}
@@ -1292,6 +1503,25 @@ puis `docker compose up -d --build`.
 - Le nom du fichier que `docker compose` lit automatiquement, sans option, après `compose.yaml` :
   @@{override:[A-Za-z0-9_.-]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le nom est dans la première phrase de la section @@ref:override@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `docker compose config`, tapé sans option à la question précédente, montre un port publié que
+  `compose.yaml` ne contient pas : de quel fichier vient-il ?
+- Compose garde la liste des fichiers lus dans une étiquette des conteneurs (section @@ref:project@@).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, une fois le projet `config` lancé :
+
+```
+docker compose ls
+```
+
+Dans la colonne `CONFIG FILES` de la ligne `config`, prenez le second fichier, sans son répertoire.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `compose.override.yaml`.
 """)),
@@ -1357,6 +1587,32 @@ Dans `{root}`, écrivez `compose.yaml` avec deux services (section @@ref:health@
 Choisissez des intervalles courts (quelques secondes). Lancez le projet avec
 `docker compose up -d --wait` et vérifiez que les deux services sont `healthy`.
 """).format(root=root, port=APP_PORT)
+            + hint(tr("""
+**Indice 1.** L'exemple de la section @@ref:health@@ a les deux services, leurs `healthcheck:` et la condition de
+démarrage ; `build:` est dans la section @@ref:build@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour porter une condition, `depends_on:` n'est plus une liste : `db:` y devient une clé, avec `condition:`
+  en dessous.
+- Sans `interval:`, Docker attend 30 secondes avant la première vérification, et `up --wait` autant.
+- Le test tourne **dans** le conteneur : l'image de `app` a `wget`, mais pas `curl`, et l'application y
+  écoute sur le port {port}, que rien ne publie.
+- `dependency failed to start: container ... is unhealthy` : c'est le test de `db` qui échoue.
+  `docker inspect -f '{{{{json .State.Health}}}}' $(docker compose ps -q db)` montre ce qu'il a affiché.
+""").format(port=APP_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+docker compose up -d --build --wait
+docker compose ps
+```
+""").format(root=root, compose=_code(self.net_scheme.health_compose(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/compose.yaml` :
 {compose}
@@ -1372,6 +1628,44 @@ puis `docker compose up -d --build --wait`.
 - `docker compose up -d --wait` rend la main
   @@{wait:>dès que les conteneurs sont créés>>>created|quand les services sont démarrés, et sains pour ceux qui ont un healthcheck>>>healthy|après le premier healthcheck de chaque service, réussi ou non>>>first}@@
 """)
+            + hint(tr("""
+**Indice 1.** La ligne `--wait` du tableau de la section @@ref:commands@@ et la dernière phrase de la section
+@@ref:health@@ le disent.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Comparez avec `docker compose up -d` seul : après un `docker compose down`, lancez l'une puis l'autre
+  forme, et tapez `docker compose ps` dès que l'invite revient. Que montre la colonne `STATUS` ?
+- Pour départager les réponses qui parlent de healthcheck, il faut un test qui échoue d'abord et réussit
+  ensuite : mesurez alors avec `time` au bout de combien de secondes la commande rend la main.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, `mkdir /tmp/wait`, puis dans `/tmp/wait/compose.yaml` un service dont le test, fait toutes
+les 2 secondes, échoue pendant les 10 premières :
+
+```yaml
+services:
+  slow:
+    image: alpine
+    command: ["sh", "-c", "sleep 10; touch /tmp/ready; sleep infinity"]
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/ready"]
+      interval: 2s
+      retries: 20
+```
+
+et :
+
+```
+cd /tmp/wait
+time docker compose up -d --wait
+docker compose ps
+docker compose down
+```
+
+La commande rend-elle la main tout de suite, après 2 secondes ou après une dizaine ?
+"""), level=3)
             + instructor(tr("""
 **Solution.** Quand tout est démarré et sain (ou en échec si un service devient `unhealthy`).
 """)),
@@ -1426,6 +1720,37 @@ Dans `{root}` (section @@ref:scale@@) :
 2. Lancez le projet. Depuis `client`, `curl -s 'http://docker1:{port}/?i=[1-6]'` (six requêtes sur
    une même connexion) doit montrer les noms de machine des {replicas} répliques.
 """).format(root=root, replicas=REPLICAS, port=d.scale_port, app_port=APP_PORT)
+            + hint(tr("""
+**Indice 1.** Les deux fichiers sont presque entiers dans la section @@ref:scale@@ : `deploy:` pour les répliques,
+`upstream` pour nginx. Le service `proxy` est le même que dans la section @@ref:networks@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `app` ne doit avoir ni `ports:` ni `container_name:` : trois conteneurs ne peuvent partager ni un port de
+  l'hôte, ni un nom.
+- Écrivez `nginx/default.conf` **avant** le premier `up` : sinon Docker crée un répertoire à sa place, et
+  `proxy` échoue avec `not a directory`.
+- Un seul nom de machine dans les six réponses : nginx n'a vu qu'une réplique à son démarrage.
+  `docker compose ps` doit en montrer trois ; puis `docker compose restart proxy`.
+- Testez avec la commande de l'énoncé : ses six requêtes passent par la même connexion, donc par le même
+  processus de nginx.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1`, dans `{root}/nginx/default.conf` :
+{nginx}
+et dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+Si les répliques ont été ajoutées après le démarrage de nginx, `docker compose restart proxy`.
+""").format(root=root, nginx=_code(self.net_scheme.scale_nginx(), 'nginx'),
+                  compose=_code(self.net_scheme.scale_compose(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** `{root}/nginx/default.conf` :
 {nginx}
@@ -1445,6 +1770,39 @@ ajoutées après nginx).
   @@{dns:>par l'adresse de la première réplique>>>first|par une adresse par réplique>>>one_per_replica|par l'adresse de docker1>>>host}@@
 - La commande qui passe à 5 répliques sans modifier le fichier : @@{scale:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Ce que répond le DNS intégré est dans la section @@ref:scale@@, juste après l'exemple ; l'option de
+`docker compose up` est en commentaire dans cet exemple.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Posez la question au DNS depuis un conteneur du projet, avec `nslookup`, et comparez le nombre d'adresses
+  au nombre de répliques.
+- La commande demandée est un `up` ordinaire, en arrière-plan, avec une option de plus qui nomme le service
+  et le nombre.
+- Si vous l'essayez, revenez à {replicas} répliques ensuite, celles que l'évaluation attend : un
+  `docker compose up -d` sans option reprend le nombre du fichier.
+""").format(replicas=REPLICAS), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` :
+
+```
+cd {root}
+docker compose ps
+docker compose exec proxy nslookup app
+```
+
+Comptez les lignes `Address` qui suivent `Name: app`. Pour la commande, reprenez le commentaire de la ligne
+`replicas:` dans l'exemple de la section @@ref:scale@@ et changez le nombre ; `docker compose ps` doit alors
+montrer cinq conteneurs de `app`. Terminez par :
+
+```
+cd {root}
+docker compose up -d
+docker compose restart proxy
+```
+""").format(root=f"{COMPOSE_DIR}/scale"), level=3)
             + instructor(tr("""
 **Solution.** Une adresse par réplique ; `docker compose up -d --scale app=5`.
 """)),
@@ -1495,6 +1853,25 @@ ajoutées après nginx).
 2. Lancez le projet sur `docker2` par ce contexte, depuis `{root}`.
 3. Vérifiez depuis `client` : `curl http://docker2:{port}/`.
 """).format(root=root, context=CONTEXT, port=d.remote_port)
+            + hint(tr("""
+**Indice 1.** La création d'un contexte, son usage avec `docker --context` et ce qui est lu localement ou à
+distance sont dans la section @@ref:contexts@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Host key verification failed` : la clé d'hôte de `docker2` n'a pas encore été acceptée. Faites le premier
+  `ssh root@docker2` à la main, répondez `yes`, puis `exit`.
+- `docker context create` n'essaie pas la connexion : `docker --context {context} ps` la vérifie, et doit
+  montrer les conteneurs de `docker2`, pas ceux de `docker1`.
+- Lancez `up` depuis `{root}` sur `docker1`. Après un `docker context use {context}`, toutes vos commandes
+  suivantes partiraient vers `docker2` : revenez avec `docker context use default`.
+""").format(context=CONTEXT, root=root), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `docker1` (la première commande accepte la clé d'hôte de `docker2`) :
+{cmds}
+puis, depuis `client`, `curl http://docker2:{port}/`.
+""").format(cmds=_code(self.net_scheme.remote_cmds()), port=d.remote_port), level=3)
             + instructor(tr("""
 **Solution.** Sur `docker1` :
 {cmds}
@@ -2414,6 +2791,57 @@ In `{root}` (sections @@ref:file@@ and @@ref:project@@):
    itself unless it was stopped by hand.
 3. Start the project, then check from `client`: `curl http://docker1:{port}/`.
 """,
+        """
+**Indice 1.** L'exemple de la section @@ref:file@@ a un service `web` presque identique ; `docker compose up -d` et
+les autres commandes sont dans le tableau de la section @@ref:commands@@.
+""": """
+**Hint 1.** The example of section @@ref:file@@ has a `web` service that is almost the same; `docker compose up -d` and
+the other commands are in the table of section @@ref:commands@@.
+""",
+        """
+**Indice 2.**
+
+- Tapez les commandes dans `{root}` : c'est là que Compose cherche `compose.yaml`, et le projet prend le nom
+  de ce répertoire.
+- Lancez `docker compose config` avant `up` : il affiche le fichier tel qu'il est compris, ou l'erreur.
+  `found character that cannot start any token` : une tabulation ; `services.image must be a mapping` :
+  les clés du service ne sont pas assez décalées sous `web:`.
+- `403 Forbidden` depuis `client` : nginx répond, mais ne trouve pas `index.html` dans le répertoire monté.
+""": """
+**Hint 2.**
+
+- Type the commands in `{root}`: this is where Compose looks for `compose.yaml`, and the project takes the
+  name of this directory.
+- Run `docker compose config` before `up`: it prints the file as it is understood, or the error.
+  `found character that cannot start any token`: a tab; `services.image must be a mapping`: the keys of the
+  service are not indented enough under `web:`.
+- `403 Forbidden` from `client`: nginx answers, but does not find `index.html` in the mounted directory.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+echo '<h1>{token}</h1>' > html/index.html
+docker compose up -d
+```
+
+et, depuis `client`, `curl http://docker1:{port}/`.
+""": """
+**Hint 3.** On `docker1`, in `{root}/compose.yaml`:
+{compose}
+then:
+
+```
+cd {root}
+echo '<h1>{token}</h1>' > html/index.html
+docker compose up -d
+```
+
+and, from `client`, `curl http://docker1:{port}/`.
+""",
         "Les noms que Compose a choisis": "The names Compose chose",
         """
 - Le nom du réseau créé par Compose pour ce projet : @@{network:[A-Za-z0-9_.-]+}@@
@@ -2421,6 +2849,49 @@ In `{root}` (sections @@ref:file@@ and @@ref:project@@):
 """: """
 - The name of the network Compose created for this project: @@{network:[A-Za-z0-9_.-]+}@@
 - The name of the container of the `web` service: @@{container:[A-Za-z0-9_.-]+}@@
+""",
+        """
+**Indice 1.** La règle qui forme ces deux noms à partir de celui du projet est dans la section @@ref:project@@.
+""": """
+**Hint 1.** The rule that forms both names from the name of the project is in section @@ref:project@@.
+""",
+        """
+**Indice 2.**
+
+- `web` est le nom du **service**, celui que vous avez écrit ; le conteneur et le réseau ont chacun un nom
+  plus long, choisi par Compose.
+- Compose les affiche quand il les crée (`Network ... Created`, `Container ... Created`). Ensuite,
+  `docker compose ps` donne le conteneur et `docker network ls` le réseau.
+""": """
+**Hint 2.**
+
+- `web` is the name of the **service**, the one you wrote; the container and the network each have a longer
+  name, chosen by Compose.
+- Compose prints them when it creates them (`Network ... Created`, `Container ... Created`). Afterwards,
+  `docker compose ps` gives the container and `docker network ls` the network.
+""",
+        """
+**Indice 3.** Sur `docker1`, une fois le projet lancé :
+
+```
+cd {root}
+docker network ls
+docker compose ps
+```
+
+Recopiez, dans la colonne `NAME`, le réseau dont le nom commence par celui du projet, puis le conteneur dont
+la colonne `SERVICE` vaut `web`.
+""": """
+**Hint 3.** On `docker1`, once the project is running:
+
+```
+cd {root}
+docker network ls
+docker compose ps
+```
+
+Copy, from the `NAME` column, the network whose name starts with the one of the project, then the container
+whose `SERVICE` column is `web`.
 """,
         "le service web du projet hello tourne (nginx)": "the web service of the hello project is running (nginx)",
         "port {p} publié vers 80": "port {p} published to 80",
@@ -2458,6 +2929,73 @@ Start the project, request `http://docker1:{port}/` several times from `client` 
 goes up), then run `docker compose down` and `docker compose up -d`: the counter must resume where
 it was.
 """,
+        """
+**Indice 1.** L'exemple de la section @@ref:file@@ a déjà ces deux services ; `build:` avec `image:` est dans la section
+@@ref:build@@, le volume nommé dans la section @@ref:volumes@@, le nom à donner à `REDIS_HOST` dans la
+section @@ref:networks@@.
+""": """
+**Hint 1.** The example of section @@ref:file@@ already has these two services; `build:` with `image:` is in section
+@@ref:build@@, the named volume in section @@ref:volumes@@, the name to give to `REDIS_HOST` in section
+@@ref:networks@@.
+""",
+        """
+**Indice 2.**
+
+- `service "redis" refers to undefined volume redis-data` : un volume nommé s'écrit à deux endroits, dans le
+  service et dans la section `volumes:` du premier niveau.
+- Lisez `"store"` dans la réponse de l'application : `redis` est attendu ; `memory` veut dire qu'elle n'a
+  pas reçu `REDIS_HOST`.
+- Le compteur repart de 1 après `down` puis `up` : `/data` n'est pas sur le volume nommé.
+- N'ajoutez pas de `ports:` à `redis` : `app` le joint par le réseau du projet.
+""": """
+**Hint 2.**
+
+- `service "redis" refers to undefined volume redis-data`: a named volume is written in two places, in the
+  service and in the top-level `volumes:` section.
+- Read `"store"` in the answer of the application: `redis` is expected; `memory` means that it did not
+  receive `REDIS_HOST`.
+- The counter starts again from 1 after `down` then `up`: `/data` is not on the named volume.
+- Do not add `ports:` to `redis`: `app` reaches it through the network of the project.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+Demandez deux ou trois fois `curl http://docker1:{port}/` depuis `client`, puis, sur `docker1` :
+
+```
+cd {root}
+docker compose down
+docker compose up -d
+```
+
+et redemandez la page : `"visits"` continue.
+""": """
+**Hint 3.** On `docker1`, in `{root}/compose.yaml`:
+{compose}
+then:
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+Request `curl http://docker1:{port}/` two or three times from `client`, then, on `docker1`:
+
+```
+cd {root}
+docker compose down
+docker compose up -d
+```
+
+and request the page again: `"visits"` goes on.
+""",
         "Le volume et down": "The volume and down",
         """
 - Le nom complet du volume que Compose a créé : @@{volume:[A-Za-z0-9_.-]+}@@
@@ -2467,6 +3005,66 @@ it was.
 - The full name of the volume that Compose created: @@{volume:[A-Za-z0-9_.-]+}@@
 - `docker compose down` @@{down:>keeps the volume and its data>>>keeps|removes the volume>>>deletes}@@
 - `docker compose down -v` @@{down_v:>keeps the volume and its data>>>keeps|removes the volume>>>deletes}@@
+""",
+        """
+**Indice 1.** La façon dont Compose nomme un volume est dans les sections @@ref:project@@ et @@ref:volumes@@ ;
+l'effet de `down`, avec et sans `-v`, dans la section @@ref:volumes@@ et le tableau de la section
+@@ref:commands@@.
+""": """
+**Hint 1.** How Compose names a volume is in sections @@ref:project@@ and @@ref:volumes@@; the effect of `down`, with
+and without `-v`, is in section @@ref:volumes@@ and in the table of section @@ref:commands@@.
+""",
+        """
+**Indice 2.**
+
+- `redis-data` est le nom écrit dans le fichier ; `docker volume ls` donne le nom complet, celui que Docker
+  connaît.
+- Pour les deux autres réponses, comparez `docker volume ls` avant et après chaque commande, puis
+  relancez le projet : la valeur de `"visits"` dit si les données étaient encore là.
+- Terminez avec le projet lancé, et demandez au moins une fois la page : l'évaluation cherche le compteur
+  dans le volume.
+""": """
+**Hint 2.**
+
+- `redis-data` is the name written in the file; `docker volume ls` gives the full name, the one Docker
+  knows.
+- For the two other answers, compare `docker volume ls` before and after each command, then start the
+  project again: the value of `"visits"` tells whether the data was still there.
+- Finish with the project running, and request the page at least once: the evaluation looks for the counter
+  in the volume.
+""",
+        """
+**Indice 3.** Sur `docker1` :
+
+```
+cd {root}
+docker volume ls
+docker compose down
+docker volume ls
+docker compose up -d
+docker compose down -v
+docker volume ls
+docker compose up -d
+```
+
+Comparez les trois listes : le volume du projet est celui dont le nom se termine par `redis-data`.
+Redemandez ensuite deux fois `curl http://docker1:{port}/` depuis `client`.
+""": """
+**Hint 3.** On `docker1`:
+
+```
+cd {root}
+docker volume ls
+docker compose down
+docker volume ls
+docker compose up -d
+docker compose down -v
+docker volume ls
+docker compose up -d
+```
+
+Compare the three lists: the volume of the project is the one whose name ends with `redis-data`. Then request
+`curl http://docker1:{port}/` twice again from `client`.
 """,
         "les services app et redis du projet counter tournent": "the app and redis services of the counter project are running",
         "app tourne sur l'image construite counter-app:{v}": "app runs on the built image counter-app:{v}",
@@ -2511,6 +3109,61 @@ In `{root}` (section @@ref:networks@@):
    Only `proxy` publishes a port.
 3. Start the project and check from `client`: `curl http://docker1:{port}/`.
 """,
+        """
+**Indice 1.** La section @@ref:networks@@ a tout : les trois services et leurs réseaux, les sous-réseaux, l'adresse
+fixe, le réseau interne et la configuration de nginx.
+""": """
+**Hint 1.** Section @@ref:networks@@ has everything: the three services and their networks, the subnets, the fixed
+address, the internal network and the configuration of nginx.
+""",
+        """
+**Indice 2.**
+
+- `networks:` s'écrit à deux endroits : au premier niveau pour définir les réseaux, dans chaque service
+  pour l'y attacher. `no configured subnet contains IP address` : le sous-réseau de `back` manque.
+- Écrivez `nginx/default.conf` **avant** le premier `up` : sinon Docker crée à sa place un répertoire de ce
+  nom, et `proxy` échoue avec `not a directory`. Supprimez alors ce répertoire avec `rmdir`.
+- `proxy` s'arrête après quelques secondes (`docker compose ps -a`) et `docker compose logs proxy` dit
+  `host not found in upstream "app"` : `proxy` et `app` ne partagent aucun réseau.
+- `502 Bad Gateway` : nginx tourne, mais `app` n'écoute pas sur le port donné à `proxy_pass`.
+""": """
+**Hint 2.**
+
+- `networks:` is written in two places: at the top level to define the networks, in each service to attach
+  it to them. `no configured subnet contains IP address`: the subnet of `back` is missing.
+- Write `nginx/default.conf` **before** the first `up`: otherwise Docker creates a directory of that name
+  in its place, and `proxy` fails with `not a directory`. Then remove this directory with `rmdir`.
+- `proxy` stops after a few seconds (`docker compose ps -a`) and `docker compose logs proxy` says
+  `host not found in upstream "app"`: `proxy` and `app` share no network.
+- `502 Bad Gateway`: nginx is running, but `app` does not listen on the port given to `proxy_pass`.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans `{root}/nginx/default.conf` :
+{nginx}
+et dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+et, depuis `client`, `curl http://docker1:{port}/`.
+""": """
+**Hint 3.** On `docker1`, in `{root}/nginx/default.conf`:
+{nginx}
+and in `{root}/compose.yaml`:
+{compose}
+then:
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+and, from `client`, `curl http://docker1:{port}/`.
+""",
         "proxy et db": "proxy and db",
         """
 - `proxy` ne peut joindre `db` ni par son nom ni par son adresse, parce que
@@ -2518,6 +3171,53 @@ In `{root}` (section @@ref:networks@@):
 """: """
 - `proxy` can reach `db` neither by its name nor by its address, because
   @@{proxy_db:>they have no network in common>>>no_common_network|db publishes no port>>>no_port|back is internal>>>internal}@@
+""",
+        """
+**Indice 1.** La réponse se déduit des phrases qui suivent l'exemple de la section @@ref:networks@@ : ce que voient deux
+services, à quoi servent `ports:` et `internal: true`.
+""": """
+**Hint 1.** The answer follows from the sentences after the example of section @@ref:networks@@: what two services see
+of each other, what `ports:` and `internal: true` are for.
+""",
+        """
+**Indice 2.** Prenez `app` comme témoin : il joint `db`. Vérifiez chaque explication sur lui.
+
+- `db` publie-t-il un port pour `app` ?
+- `back` est-il moins interne pour `app` ?
+- Dans votre `compose.yaml`, qu'est-ce qui diffère entre la ligne `networks:` de `app` et celle de `proxy` ?
+""": """
+**Hint 2.** Take `app` as a witness: it reaches `db`. Check each explanation on it.
+
+- Does `db` publish a port for `app`?
+- Is `back` less internal for `app`?
+- In your `compose.yaml`, what differs between the `networks:` line of `app` and the one of `proxy`?
+""",
+        """
+**Indice 3.** Sur `docker1` :
+
+```
+cd {root}
+docker compose exec app ping -c 1 -W 2 {db}
+docker compose exec proxy ping -c 1 -W 2 {db}
+docker compose exec app ip -4 addr
+docker compose exec proxy ip -4 addr
+```
+
+Comparez les adresses des deux conteneurs à celle de `db` : laquelle des trois explications rend compte
+de la différence ?
+""": """
+**Hint 3.** On `docker1`:
+
+```
+cd {root}
+docker compose exec app ping -c 1 -W 2 {db}
+docker compose exec proxy ping -c 1 -W 2 {db}
+docker compose exec app ip -4 addr
+docker compose exec proxy ip -4 addr
+```
+
+Compare the addresses of the two containers with the one of `db`: which of the three explanations accounts
+for the difference?
 """,
         "front ({f}) et back ({b}, interne)": "front ({f}) and back ({b}, internal)",
         "proxy sur front, app sur les deux, db sur back": "proxy on front, app on both, db on back",
@@ -2566,6 +3266,73 @@ In `{root}` (sections @@ref:variables@@, @@ref:secrets@@ and @@ref:override@@):
 4. Start the project and check from `client`: `curl http://docker1:{port}/` (the version, the
    colour, the counter).
 """,
+        """
+**Indice 1.** Le rôle de `.env`, d'`environment:` et d'`env_file:` est dans la section @@ref:variables@@ ; l'exemple de
+la section @@ref:secrets@@ a déjà les deux services et leur secret ; la fusion des deux fichiers compose
+est dans la section @@ref:override@@.
+""": """
+**Hint 1.** The role of `.env`, `environment:` and `env_file:` is in section @@ref:variables@@; the example of section
+@@ref:secrets@@ already has the two services and their secret; how the two compose files are merged is in
+section @@ref:override@@.
+""",
+        """
+**Indice 2.**
+
+- `.env` ne remplit que les `${{...}}` du fichier : pour entrer dans le conteneur, `APP_VERSION` doit aussi être
+  dans `environment:`. `The "APP_VERSION" variable is not set` : `.env` n'est pas à côté de `compose.yaml`.
+- `docker compose config` montre le résultat final, surcharge comprise : le port doit y être, le mot de
+  passe ne doit pas y être.
+- Le secret se déclare au premier niveau **et** dans les deux services. `app` reçoit le chemin
+  `/run/secrets/{secret}`, `redis` lit ce fichier par un shell, avec `$$(cat ...)`.
+- `docker compose exec redis redis-cli ping` doit répondre `NOAUTH Authentication required.` Si vous changez
+  le mot de passe ensuite, `docker compose restart` : `up` ne relance pas les conteneurs pour cela.
+""": """
+**Hint 2.**
+
+- `.env` only fills in the `${{...}}` of the file: to enter the container, `APP_VERSION` must also be in
+  `environment:`. `The "APP_VERSION" variable is not set`: `.env` is not beside `compose.yaml`.
+- `docker compose config` shows the final result, override included: the port must be there, the password
+  must not.
+- The secret is declared at the top level **and** in both services. `app` receives the path
+  `/run/secrets/{secret}`, `redis` reads this file through a shell, with `$$(cat ...)`.
+- `docker compose exec redis redis-cli ping` must answer `NOAUTH Authentication required.` If you change the
+  password afterwards, `docker compose restart`: `up` does not restart the containers for that.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans `{root}`, le fichier `.env` :
+{dotenv}
+`compose.yaml` :
+{compose}
+`compose.override.yaml` :
+{override}
+puis :
+
+```
+cd {root}
+echo 'APP_COLOR={color}' > app.env
+echo '{password}' > secrets/{secret}.txt
+docker compose up -d --build
+```
+
+et, depuis `client`, `curl http://docker1:{port}/`.
+""": """
+**Hint 3.** On `docker1`, in `{root}`, the file `.env`:
+{dotenv}
+`compose.yaml`:
+{compose}
+`compose.override.yaml`:
+{override}
+then:
+
+```
+cd {root}
+echo 'APP_COLOR={color}' > app.env
+echo '{password}' > secrets/{secret}.txt
+docker compose up -d --build
+```
+
+and, from `client`, `curl http://docker1:{port}/`.
+""",
         "La surcharge": "The override",
         """
 - Le nom du fichier que `docker compose` lit automatiquement, sans option, après `compose.yaml` :
@@ -2573,6 +3340,41 @@ In `{root}` (sections @@ref:variables@@, @@ref:secrets@@ and @@ref:override@@):
 """: """
 - The name of the file that `docker compose` reads automatically, without any option, after
   `compose.yaml`: @@{override:[A-Za-z0-9_.-]+}@@
+""",
+        """
+**Indice 1.** Le nom est dans la première phrase de la section @@ref:override@@.
+""": """
+**Hint 1.** The name is in the first sentence of section @@ref:override@@.
+""",
+        """
+**Indice 2.**
+
+- `docker compose config`, tapé sans option à la question précédente, montre un port publié que
+  `compose.yaml` ne contient pas : de quel fichier vient-il ?
+- Compose garde la liste des fichiers lus dans une étiquette des conteneurs (section @@ref:project@@).
+""": """
+**Hint 2.**
+
+- `docker compose config`, typed without any option in the previous question, shows a published port that
+  `compose.yaml` does not hold: which file does it come from?
+- Compose keeps the list of the files it read in a label of the containers (section @@ref:project@@).
+""",
+        """
+**Indice 3.** Sur `docker1`, une fois le projet `config` lancé :
+
+```
+docker compose ls
+```
+
+Dans la colonne `CONFIG FILES` de la ligne `config`, prenez le second fichier, sans son répertoire.
+""": """
+**Hint 3.** On `docker1`, once the `config` project is running:
+
+```
+docker compose ls
+```
+
+In the `CONFIG FILES` column of the `config` line, take the second file, without its directory.
 """,
         "le fichier .env": "the .env file",
         "APP_VERSION et APP_COLOR dans app": "APP_VERSION and APP_COLOR in app",
@@ -2605,6 +3407,55 @@ In `{root}`, write `compose.yaml` with two services (section @@ref:health@@):
 Choose short intervals (a few seconds). Start the project with `docker compose up -d --wait` and
 check that both services are `healthy`.
 """,
+        """
+**Indice 1.** L'exemple de la section @@ref:health@@ a les deux services, leurs `healthcheck:` et la condition de
+démarrage ; `build:` est dans la section @@ref:build@@.
+""": """
+**Hint 1.** The example of section @@ref:health@@ has the two services, their `healthcheck:` and the start condition;
+`build:` is in section @@ref:build@@.
+""",
+        """
+**Indice 2.**
+
+- Pour porter une condition, `depends_on:` n'est plus une liste : `db:` y devient une clé, avec `condition:`
+  en dessous.
+- Sans `interval:`, Docker attend 30 secondes avant la première vérification, et `up --wait` autant.
+- Le test tourne **dans** le conteneur : l'image de `app` a `wget`, mais pas `curl`, et l'application y
+  écoute sur le port {port}, que rien ne publie.
+- `dependency failed to start: container ... is unhealthy` : c'est le test de `db` qui échoue.
+  `docker inspect -f '{{{{json .State.Health}}}}' $(docker compose ps -q db)` montre ce qu'il a affiché.
+""": """
+**Hint 2.**
+
+- To carry a condition, `depends_on:` is no longer a list: `db:` becomes a key in it, with `condition:`
+  below.
+- Without `interval:`, Docker waits 30 seconds before the first check, and so does `up --wait`.
+- The test runs **inside** the container: the image of `app` has `wget`, but not `curl`, and there the
+  application listens on port {port}, which nothing publishes.
+- `dependency failed to start: container ... is unhealthy`: the test of `db` is the one that fails.
+  `docker inspect -f '{{{{json .State.Health}}}}' $(docker compose ps -q db)` shows what it printed.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+docker compose up -d --build --wait
+docker compose ps
+```
+""": """
+**Hint 3.** On `docker1`, in `{root}/compose.yaml`:
+{compose}
+then:
+
+```
+cd {root}
+docker compose up -d --build --wait
+docker compose ps
+```
+""",
         "L'option --wait": "The --wait option",
         """
 - `docker compose up -d --wait` rend la main
@@ -2612,6 +3463,79 @@ check that both services are `healthy`.
 """: """
 - `docker compose up -d --wait` returns
   @@{wait:>as soon as the containers are created>>>created|when the services are started, and healthy for those that have a healthcheck>>>healthy|after the first healthcheck of each service, successful or not>>>first}@@
+""",
+        """
+**Indice 1.** La ligne `--wait` du tableau de la section @@ref:commands@@ et la dernière phrase de la section
+@@ref:health@@ le disent.
+""": """
+**Hint 1.** The `--wait` line of the table of section @@ref:commands@@ and the last sentence of section @@ref:health@@
+say it.
+""",
+        """
+**Indice 2.**
+
+- Comparez avec `docker compose up -d` seul : après un `docker compose down`, lancez l'une puis l'autre
+  forme, et tapez `docker compose ps` dès que l'invite revient. Que montre la colonne `STATUS` ?
+- Pour départager les réponses qui parlent de healthcheck, il faut un test qui échoue d'abord et réussit
+  ensuite : mesurez alors avec `time` au bout de combien de secondes la commande rend la main.
+""": """
+**Hint 2.**
+
+- Compare with `docker compose up -d` alone: after a `docker compose down`, run one form then the other, and
+  type `docker compose ps` as soon as the prompt comes back. What does the `STATUS` column show?
+- To decide between the answers that speak of a healthcheck, you need a test that fails first and succeeds
+  later: then measure with `time` after how many seconds the command returns.
+""",
+        """
+**Indice 3.** Sur `docker1`, `mkdir /tmp/wait`, puis dans `/tmp/wait/compose.yaml` un service dont le test, fait toutes
+les 2 secondes, échoue pendant les 10 premières :
+
+```yaml
+services:
+  slow:
+    image: alpine
+    command: ["sh", "-c", "sleep 10; touch /tmp/ready; sleep infinity"]
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/ready"]
+      interval: 2s
+      retries: 20
+```
+
+et :
+
+```
+cd /tmp/wait
+time docker compose up -d --wait
+docker compose ps
+docker compose down
+```
+
+La commande rend-elle la main tout de suite, après 2 secondes ou après une dizaine ?
+""": """
+**Hint 3.** On `docker1`, `mkdir /tmp/wait`, then in `/tmp/wait/compose.yaml` a service whose test, made every 2
+seconds, fails during the first 10:
+
+```yaml
+services:
+  slow:
+    image: alpine
+    command: ["sh", "-c", "sleep 10; touch /tmp/ready; sleep infinity"]
+    healthcheck:
+      test: ["CMD", "test", "-e", "/tmp/ready"]
+      interval: 2s
+      retries: 20
+```
+
+and:
+
+```
+cd /tmp/wait
+time docker compose up -d --wait
+docker compose ps
+docker compose down
+```
+
+Does the command return at once, after 2 seconds or after about ten?
 """,
         "healthcheck redis-cli de db": "redis-cli healthcheck of db",
         "healthcheck /health de app": "/health healthcheck of app",
@@ -2645,6 +3569,63 @@ In `{root}` (section @@ref:scale@@):
 2. Start the project. From `client`, `curl -s 'http://docker1:{port}/?i=[1-6]'` (six requests on
    the same connection) must show the host names of the {replicas} replicas.
 """,
+        """
+**Indice 1.** Les deux fichiers sont presque entiers dans la section @@ref:scale@@ : `deploy:` pour les répliques,
+`upstream` pour nginx. Le service `proxy` est le même que dans la section @@ref:networks@@.
+""": """
+**Hint 1.** Both files are almost complete in section @@ref:scale@@: `deploy:` for the replicas, `upstream` for nginx.
+The `proxy` service is the same as in section @@ref:networks@@.
+""",
+        """
+**Indice 2.**
+
+- `app` ne doit avoir ni `ports:` ni `container_name:` : trois conteneurs ne peuvent partager ni un port de
+  l'hôte, ni un nom.
+- Écrivez `nginx/default.conf` **avant** le premier `up` : sinon Docker crée un répertoire à sa place, et
+  `proxy` échoue avec `not a directory`.
+- Un seul nom de machine dans les six réponses : nginx n'a vu qu'une réplique à son démarrage.
+  `docker compose ps` doit en montrer trois ; puis `docker compose restart proxy`.
+- Testez avec la commande de l'énoncé : ses six requêtes passent par la même connexion, donc par le même
+  processus de nginx.
+""": """
+**Hint 2.**
+
+- `app` must have neither `ports:` nor `container_name:`: three containers can share neither a port of the
+  host nor a name.
+- Write `nginx/default.conf` **before** the first `up`: otherwise Docker creates a directory in its place,
+  and `proxy` fails with `not a directory`.
+- A single host name in the six answers: nginx saw only one replica when it started. `docker compose ps`
+  must show three of them; then `docker compose restart proxy`.
+- Test with the command of the question: its six requests go through the same connection, so through the same
+  process of nginx.
+""",
+        """
+**Indice 3.** Sur `docker1`, dans `{root}/nginx/default.conf` :
+{nginx}
+et dans `{root}/compose.yaml` :
+{compose}
+puis :
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+Si les répliques ont été ajoutées après le démarrage de nginx, `docker compose restart proxy`.
+""": """
+**Hint 3.** On `docker1`, in `{root}/nginx/default.conf`:
+{nginx}
+and in `{root}/compose.yaml`:
+{compose}
+then:
+
+```
+cd {root}
+docker compose up -d --build
+```
+
+If the replicas were added after nginx had started, `docker compose restart proxy`.
+""",
         "Le nom app": "The name app",
         """
 - Le DNS intégré de Docker répond au nom `app`
@@ -2654,6 +3635,69 @@ In `{root}` (section @@ref:scale@@):
 - Docker's embedded DNS answers the name `app`
   @@{dns:>with the address of the first replica>>>first|with one address per replica>>>one_per_replica|with the address of docker1>>>host}@@
 - The command that goes to 5 replicas without modifying the file: @@{scale:.+}@@
+""",
+        """
+**Indice 1.** Ce que répond le DNS intégré est dans la section @@ref:scale@@, juste après l'exemple ; l'option de
+`docker compose up` est en commentaire dans cet exemple.
+""": """
+**Hint 1.** What the embedded DNS answers is in section @@ref:scale@@, just after the example; the option of
+`docker compose up` is in a comment of this example.
+""",
+        """
+**Indice 2.**
+
+- Posez la question au DNS depuis un conteneur du projet, avec `nslookup`, et comparez le nombre d'adresses
+  au nombre de répliques.
+- La commande demandée est un `up` ordinaire, en arrière-plan, avec une option de plus qui nomme le service
+  et le nombre.
+- Si vous l'essayez, revenez à {replicas} répliques ensuite, celles que l'évaluation attend : un
+  `docker compose up -d` sans option reprend le nombre du fichier.
+""": """
+**Hint 2.**
+
+- Ask the DNS from a container of the project, with `nslookup`, and compare the number of addresses with the
+  number of replicas.
+- The requested command is an ordinary `up`, in the background, with one more option that names the service
+  and the number.
+- If you try it, go back to {replicas} replicas afterwards, those the evaluation expects: a
+  `docker compose up -d` without the option takes the number of the file again.
+""",
+        """
+**Indice 3.** Sur `docker1` :
+
+```
+cd {root}
+docker compose ps
+docker compose exec proxy nslookup app
+```
+
+Comptez les lignes `Address` qui suivent `Name: app`. Pour la commande, reprenez le commentaire de la ligne
+`replicas:` dans l'exemple de la section @@ref:scale@@ et changez le nombre ; `docker compose ps` doit alors
+montrer cinq conteneurs de `app`. Terminez par :
+
+```
+cd {root}
+docker compose up -d
+docker compose restart proxy
+```
+""": """
+**Hint 3.** On `docker1`:
+
+```
+cd {root}
+docker compose ps
+docker compose exec proxy nslookup app
+```
+
+Count the `Address` lines that follow `Name: app`. For the command, take the comment of the `replicas:` line in
+the example of section @@ref:scale@@ and change the number; `docker compose ps` must then show five
+containers of `app`. Finish with:
+
+```
+cd {root}
+docker compose up -d
+docker compose restart proxy
+```
 """,
         "{n} répliques de app tournent": "{n} replicas of app are running",
         "les répliques ne publient pas de port": "the replicas publish no port",
@@ -2683,6 +3727,41 @@ In `{root}` (section @@ref:scale@@):
    `docker2` with an initial `ssh root@docker2`).
 2. Start the project on `docker2` through this context, from `{root}`.
 3. Check from `client`: `curl http://docker2:{port}/`.
+""",
+        """
+**Indice 1.** La création d'un contexte, son usage avec `docker --context` et ce qui est lu localement ou à
+distance sont dans la section @@ref:contexts@@.
+""": """
+**Hint 1.** Creating a context, using it with `docker --context` and what is read locally or remotely are in section
+@@ref:contexts@@.
+""",
+        """
+**Indice 2.**
+
+- `Host key verification failed` : la clé d'hôte de `docker2` n'a pas encore été acceptée. Faites le premier
+  `ssh root@docker2` à la main, répondez `yes`, puis `exit`.
+- `docker context create` n'essaie pas la connexion : `docker --context {context} ps` la vérifie, et doit
+  montrer les conteneurs de `docker2`, pas ceux de `docker1`.
+- Lancez `up` depuis `{root}` sur `docker1`. Après un `docker context use {context}`, toutes vos commandes
+  suivantes partiraient vers `docker2` : revenez avec `docker context use default`.
+""": """
+**Hint 2.**
+
+- `Host key verification failed`: the host key of `docker2` has not been accepted yet. Make the first
+  `ssh root@docker2` by hand, answer `yes`, then `exit`.
+- `docker context create` does not try the connection: `docker --context {context} ps` checks it, and must
+  show the containers of `docker2`, not those of `docker1`.
+- Run `up` from `{root}` on `docker1`. After a `docker context use {context}`, all your next commands would
+  go to `docker2`: come back with `docker context use default`.
+""",
+        """
+**Indice 3.** Sur `docker1` (la première commande accepte la clé d'hôte de `docker2`) :
+{cmds}
+puis, depuis `client`, `curl http://docker2:{port}/`.
+""": """
+**Hint 3.** On `docker1` (the first command accepts the host key of `docker2`):
+{cmds}
+then, from `client`, `curl http://docker2:{port}/`.
 """,
         "le contexte {c} désigne docker2 par SSH": "the context {c} designates docker2 over SSH",
         "le projet remote tourne sur docker2": "the remote project is running on docker2",

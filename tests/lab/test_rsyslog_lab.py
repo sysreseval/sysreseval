@@ -20,7 +20,8 @@ from SRE import params
 from SRE.archive_summary import read_archive
 from SRE.common import TranslatedText
 from SRE.informations import resolve_informations, resolve_text
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html, strip_instructor
+from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -313,13 +314,14 @@ class TestTexts:
         g1, ns1 = _run(lab, data, {}, lambda m, c: None, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 7
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        assert len([w for w, t in _all_texts(g1, ns1) if has_instructor(t)]) == 7
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        assert len([w for w, t in _all_texts(g1, ns1) if has_solution(t)]) == 7
         student = "\n".join(t for _, t in _all_texts(g0, ns0))
         for value in (data.app_facility, data.ghost_udp, str(data.rotate_count), str(data.ips.app1.ip)):
             assert value in student
-        for secret in (data.attacker_ip, data.scanner_ip, str(data.attack_count), 'permittedPeer=["web1'):
+        for secret in (data.attacker_ip, data.scanner_ip, str(data.attack_count)):
             assert secret not in student
+        assert 'permittedPeer=["web1' not in strip_instructor(student)  # the last hint of a question holds the files
 
     def test_texts_are_formatted_and_render(self, lab, data, tmp_pub_dir):
         g1, ns1 = _run(lab, data, {}, lambda m, c: None, instructor_mode=True)
@@ -381,7 +383,7 @@ class TestTexts:
         assert _text(lab.NetScheme.final._sre_state_description, 'en').startswith('Reference solution')
         g1, ns1 = _run(lab, data, {}, lambda m, c: None, instructor_mode=True)
         texts = dict(_all_texts(g1, ns1, 'en'))
-        assert len([w for w, t in texts.items() if has_instructor(t)]) == 7
+        assert len([w for w, t in texts.items() if has_solution(t)]) == 7
         for where, text in texts.items():
             assert text != dict(_all_texts(g1, ns1))[where], where
             assert "{'" not in text, where

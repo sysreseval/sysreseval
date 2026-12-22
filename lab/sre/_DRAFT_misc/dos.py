@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network
 
 from SRE.common import TranslatedText
-from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, instructor,
+from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, hint, instructor,
                          make_tr, no_tr, sre_state)
 from ips import random_ipv4networks
 from net_config import remount_proc_sys, set_ip_forward, set_net_config_entry
@@ -574,6 +574,34 @@ and watch it recover.
 
 Section @@ref:syn@@.
 """).format(ip=d.ips.target1.ip, port=SERVICE_PORT)
+            + hint(tr("""
+**Hint 1.** How the flood fills the backlog, and what `net.ipv4.tcp_syncookies` changes, is in
+section @@ref:syn@@; `sysctl`, without `-w`, reads a value.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Use two terminals on `attacker`: the flood runs in the first one, and in the second one you test the
+  service like a legitimate client, `nc -z -w 3 {ip} {port} && echo served`.
+- The setting is made on `target1`, not on `attacker`. `sysctl net.ipv4.tcp_syncookies` must then answer
+  `1`, and `served` must appear **while the flood is still running**.
+- `ss` displays a header line, which `wc -l` counts too: `1` means that no connection is half-open.
+- `sysctl -w` is lost at the next boot: write the setting in a file of `/etc/sysctl.d/` as well.
+""").format(ip=d.ips.target1.ip, port=SERVICE_PORT), level=2)
+            + hint(tr("""
+**Hint 3.** On `target1`:
+
+```
+sysctl -w net.ipv4.tcp_syncookies=1
+echo 'net.ipv4.tcp_syncookies = 1' > /etc/sysctl.d/90-syncookies.conf
+```
+
+then on `attacker`, during the flood of the statement:
+
+```
+nc -z -w 3 {ip} {port} && echo served
+```
+""").format(ip=d.ips.target1.ip, port=SERVICE_PORT), level=3)
             + instructor(tr("""
 **Solution.** On `target1`: `sysctl -w net.ipv4.tcp_syncookies=1` (persist it in a file of
 `/etc/sysctl.d/`). The grader floods `target1` with spoofed SYNs and checks that a legitimate
@@ -604,6 +632,43 @@ Write the ruleset of section @@ref:synproxy@@ (and set `net.ipv4.tcp_syncookies=
 
 Section @@ref:synproxy@@.
 """).format(ip=d.ips.target2.ip, port=SERVICE_PORT)
+            + hint(tr("""
+**Hint 1.** Section @@ref:synproxy@@ gives the whole ruleset, says what each chain does and names
+the two kernel settings it needs.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `unexpected synproxy, expecting string or last`: the table bears the reserved name; call it `synp`.
+- `nft -f` loads a file whole or not at all: after an error message, nothing of it is in place. Loading
+  it twice adds the rules a second time: `nft delete table ip synp` first.
+- Two chains are needed: without the `notrack` of `prerouting`, the SYNs are tracked as new connections
+  and never match the `synproxy` rule.
+- Test as in part 1, from `attacker`, during a flood of `target2`:
+  `nc -z -w 3 {ip} {port} && echo served`.
+""").format(ip=d.ips.target2.ip, port=SERVICE_PORT), level=2)
+            + hint(tr("""
+**Hint 3.** On `target2`, the two settings:
+
+```
+sysctl -w net.ipv4.tcp_syncookies=1
+sysctl -w net.ipv4.tcp_timestamps=1
+```
+
+then a file `/etc/nftables.conf`:
+
+```
+{rules}```
+
+loaded and read again:
+
+```
+nft -f /etc/nftables.conf
+nft list ruleset
+```
+
+From `attacker`, `nc -z -w 3 {ip} {port} && echo served` must still answer `served`.
+""").format(rules=dos.synproxy_ruleset(SERVICE_PORT), ip=d.ips.target2.ip, port=SERVICE_PORT), level=3)
             + instructor(tr("""
 **Solution.** On `target2`, `sysctl -w net.ipv4.tcp_syncookies=1` and
 `net.ipv4.tcp_timestamps=1`, then load the synproxy ruleset of section @@ref:synproxy@@ for port
@@ -632,6 +697,38 @@ connections at once, dropping the rest (section @@ref:conn@@).
 The limit must be **per source** (keyed by `ip saddr`): one abusive address is capped while another
 is still served.
 """).format(ip=d.ips.target3.ip, port=SERVICE_PORT, limit=CONN_LIMIT)
+            + hint(tr("""
+**Hint 1.** The table with `ct count`, and why its key matters, is in section @@ref:conn@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `over {limit}` drops the connection that would be one too many: the first {limit} pass, the next one
+  does not.
+- To test, open more than {limit} connections from `attacker` and keep them open, then count on
+  `target3`: `ss -tn state established | grep -c :{port}`. The dropped ones give no error message: they
+  stay in `SYN-SENT` on `attacker` (`ss -tn`).
+- Connections that you have just closed still count for about a minute: a second test made at once is
+  refused entirely.
+- Loading the file twice adds the rule twice: `nft delete table inet connlimit` before a new attempt.
+""").format(port=SERVICE_PORT, limit=CONN_LIMIT), level=2)
+            + hint(tr("""
+**Hint 3.** On `target3`, a file `/etc/nftables.conf`:
+
+```
+{rules}```
+
+then `nft -f /etc/nftables.conf`. To test, on `attacker`:
+
+```
+for i in $(seq {more}); do timeout 10 nc -d {ip} {port} >/dev/null & done
+sleep 2
+ss -tn dst {ip}
+```
+
+`ss` must show {limit} lines `ESTAB`, and the others in `SYN-SENT`.
+""").format(rules=dos.conn_limit_ruleset(SERVICE_PORT, CONN_LIMIT), ip=d.ips.target3.ip,
+                  port=SERVICE_PORT, limit=CONN_LIMIT, more=CONN_LIMIT + 5), level=3)
             + instructor(tr("""
 **Solution.** On `target3`, load the per-source `ct count` ruleset of section @@ref:conn@@
 (`ct count over {limit}` in a meter keyed by `ip saddr`, port {port}). The grader holds {hold}
@@ -660,6 +757,38 @@ all open with half-finished requests and a legitimate `GET` can no longer get th
 with short request timeouts and a per-IP connection limit (section @@ref:slow@@), then reload it
 (`nginx -t && nginx -s reload`).
 """).format(ip=d.ips.target4.ip, port=SERVICE_PORT)
+            + hint(tr("""
+**Hint 1.** The four directives, and the block they belong to, are in section @@ref:slow@@; the file
+is `/etc/nginx/nginx.conf`, where a comment marks the place.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- All four lines go directly in `http {{ … }}`, before `server`. Elsewhere, `nginx -t` answers
+  `"limit_conn_zone" directive is not allowed here`.
+- `limit_conn` must name the zone that `limit_conn_zone` creates: otherwise
+  `zero size shared memory zone`.
+- `nginx -t` only checks the file: the running server keeps its old settings until `nginx -s reload`.
+- `limit_conn` counts a connection once its request header is complete: it is the timeout that closes
+  the unfinished ones. To see it from `attacker`, `time nc -d {ip} {port}` opens a connection and sends
+  nothing: nginx closes it after 60 seconds before the change, after 5 seconds with it.
+""").format(ip=d.ips.target4.ip, port=SERVICE_PORT), level=2)
+            + hint(tr("""
+**Hint 3.** On `target4`, in `/etc/nginx/nginx.conf`, inside `http {{ … }}`, in place of the line
+`# --- hardening goes here (part 4) ---`:
+
+```
+{conf}```
+
+then:
+
+```
+nginx -t && nginx -s reload
+```
+
+From `attacker`, `curl -sI http://{ip}/` must still answer `HTTP/1.1 200 OK`.
+""").format(conf=_indent(dos.nginx_hardening(limit=CONN_LIMIT, timeout=NGINX_TIMEOUT), 4),
+                  ip=d.ips.target4.ip), level=3)
             + instructor(tr("""
 **Solution.** In the `http` block of `/etc/nginx/nginx.conf` on `target4`: `client_header_timeout
 {t}s;`, `client_body_timeout {t}s;`, `limit_conn_zone $binary_remote_addr zone=perip:10m;`,
@@ -699,6 +828,40 @@ and read the `;; MSG SIZE  rcvd:` line. Then harden `target5`: **close recursion
 and add **Response Rate Limiting** (section @@ref:ampl@@), and reload bind9
 (`rndc reload`).
 """).format(ip=d.ips.target5.ip, name=DNS_BIG_NAME)
+            + hint(tr("""
+**Hint 1.** What makes a resolver dangerous, and the two mitigations with their syntax, are in
+section @@ref:ampl@@; the options of bind9 are in `/etc/bind/named.conf.options` on `target5`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Change the `options` block that is already in the file; a second one gives `'options' redefined`.
+  `recursion yes;` becomes `no`, the line `allow-recursion {{ any; }};` goes away.
+- `unknown option 'rate-limit'`: it is written outside `options`, it must be inside.
+- Run `named-checkconf` before `rndc reload`: it names the line of an error, and says nothing when the
+  file is right.
+- Check from `attacker`: `dig @{ip} www.example.com` must show `status: REFUSED` (`SERVFAIL`: the
+  resolver still tries to look for the answer), while `{name}` is still answered (the zone stays
+  authoritative).
+""").format(ip=d.ips.target5.ip, name=DNS_BIG_NAME), level=2)
+            + hint(tr("""
+**Hint 3.** On `target5`, the whole file `/etc/bind/named.conf.options`:
+
+```
+{conf}```
+
+then:
+
+```
+named-checkconf && rndc reload
+```
+
+and on `attacker`:
+
+```
+dig @{ip} www.example.com | grep status
+```
+""").format(conf=dos.resolver_hardening_options(DNS_ZONE), ip=d.ips.target5.ip), level=3)
             + instructor(tr("""
 **Solution.** The big `TXT` answer is about {size} bytes for a ~50-byte query (factor ~{factor}).
 On `target5`, set `recursion no;` and a `rate-limit {{ responses-per-second 5; }}` block in
@@ -710,7 +873,11 @@ the reported size is in the right range.
 **Question.**
 
 - response size reported by `dig`, in bytes: @@{rcvd:[0-9]+}@@
-"""),
+""")
+            + hint(tr("""
+**Hint 1.** The number is on the last line of the output of the `dig` command of the statement,
+`;; MSG SIZE  rcvd:`. The hardening does not change it: the command may be run again at any time.
+""")),
             cheat_answers={"final": {"rcvd": str(amp_expected_size(d.txt_chunks))},
                            "solve_part5": {"rcvd": str(amp_expected_size(d.txt_chunks))}},
         )
@@ -746,6 +913,35 @@ rest of the network (section @@ref:rtbh@@).
 On `provider`: `ip route add blackhole {victim}/32`. Check from `attacker` that `victim` is no
 longer reachable (`nc -z {victim} {port}`).
 """).format(victim=d.ips.victim.ip, port=SERVICE_PORT)
+            + hint(tr("""
+**Hint 1.** The blackhole route, and what is sacrificed, are in section @@ref:rtbh@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The command is typed on `provider`, the router upstream of the link, neither on `victim` nor on
+  `attacker`.
+- Keep the `/32`: this route is more specific than the one of the network of `victim`, so it wins for
+  that single address.
+- `RTNETLINK answers: File exists`: the route is already there (`ip route show type blackhole` lists
+  it).
+- A blackhole drops the packets without a message: from `attacker`, give `nc` a time limit,
+  `nc -z -w 3 {victim} {port}`, and read its exit status (`echo $?`).
+""").format(victim=d.ips.victim.ip, port=SERVICE_PORT), level=2)
+            + hint(tr("""
+**Hint 3.** On `provider`:
+
+```
+ip route add blackhole {victim}/32
+ip route show type blackhole
+```
+
+then on `attacker`:
+
+```
+nc -z -w 3 {victim} {port} && echo reachable || echo dropped
+```
+""").format(victim=d.ips.victim.ip, port=SERVICE_PORT), level=3)
             + instructor(tr("""
 **Solution.** On `provider`: `ip route add blackhole {victim}/32`. The grader checks the blackhole
 route is present on `provider` and that `victim` can no longer be reached from the `lan` network. In a real
@@ -780,6 +976,28 @@ Each line pairs an attack or a tool with the layer it belongs to (section @@ref:
 - Response Rate Limiting (RRL) is configured on the @@{q_rrl:>authoritative/recursive DNS server>>>dns_server|client>>>client|switch>>>switch}@@
 - a remote-triggered black hole (RTBH) drops the flood at the @@{q_rtbh:>upstream provider's routers>>>upstream|victim's application>>>application|local switch>>>switch}@@
 """)
+            + hint(tr("""
+**Hint 1.** Section @@ref:quiz@@ sums up the layers; each line of the form also has its own section:
+@@ref:syn@@, @@ref:synproxy@@ and @@ref:conn@@, @@ref:slow@@, @@ref:ampl@@ (two lines), @@ref:rtbh@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- For each line, ask what runs out during the attack (half-open connections, connection slots, the
+  bandwidth of a link), then who can still act on it.
+- For a tool, remember on which machine and in which program you configured it in parts 1 to 6.
+- A protection placed after the point that saturates cannot help: this decides the last line.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** Where to read each line, in the order of the form:
+
+- first line: what a server does to keep no state for a SYN, second paragraph of section @@ref:syn@@;
+- second line: the command that loaded the rules of parts 2 and 3, and what that command configures;
+- third line: the two defences listed in section @@ref:slow@@;
+- fourth line: the first of the "two things" of section @@ref:ampl@@;
+- fifth line: the program whose options hold `rate-limit`, same section;
+- last line: the machine where the route of part 6 is, and who runs it, section @@ref:rtbh@@.
+"""), level=3)
             + instructor(tr("""
 **Solution.** SYN cookies (host); a stateful firewall; short timeouts and a per-IP connection
 limit; an open recursive resolver; the DNS server; the upstream provider's routers.
@@ -807,6 +1025,39 @@ icmp type echo-request limit rate {rate}/second accept;
 icmp type echo-request drop;
 ```
 """).format(ip=d.ips.target1.ip, rate=ICMP_RATE)
+            + hint(tr("""
+**Hint 1.** The two rules are explained in section @@ref:ratelimit@@; the table and the chain that
+must hold them look like those of section @@ref:conn@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The rules only act in a chain attached to the traffic received:
+  `type filter hook input priority filter`.
+- Both rules are needed, in this order: the first one accepts what is under the rate, the excess goes on
+  to the second one. Without the `drop`, everything is still answered.
+- Test from `attacker` with `ping -c 100 -i 0.01 {ip}`: the summary must show far fewer packets received
+  than sent, while a normal `ping` (one per second) loses nothing.
+""").format(ip=d.ips.target1.ip), level=2)
+            + hint(tr("""
+**Hint 3.** On `target1`, a file `/etc/nftables.conf`:
+
+```
+{rules}```
+
+loaded and read again:
+
+```
+nft -f /etc/nftables.conf
+nft list ruleset
+```
+
+then on `attacker`:
+
+```
+ping -q -c 100 -i 0.01 {ip}
+```
+""").format(rules=dos.icmp_limit_ruleset(ICMP_RATE), ip=d.ips.target1.ip), level=3)
             + instructor(tr("""
 **Solution.** On `target1`, load an `inet` input chain with `icmp type echo-request limit rate
 {rate}/second accept` followed by `icmp type echo-request drop`. The grader sends {count}
@@ -1204,6 +1455,61 @@ activez les SYN cookies sur `target1` et regardez-le se rétablir.
 Section @@ref:syn@@.
 """,
     """
+**Hint 1.** How the flood fills the backlog, and what `net.ipv4.tcp_syncookies` changes, is in
+section @@ref:syn@@; `sysctl`, without `-w`, reads a value.
+""": """
+**Indice 1.** La façon dont le flot remplit la file des SYN et ce que change `net.ipv4.tcp_syncookies`
+sont dans la section @@ref:syn@@ ; `sysctl`, sans `-w`, lit une valeur.
+""",
+    """
+**Hint 2.**
+
+- Use two terminals on `attacker`: the flood runs in the first one, and in the second one you test the
+  service like a legitimate client, `nc -z -w 3 {ip} {port} && echo served`.
+- The setting is made on `target1`, not on `attacker`. `sysctl net.ipv4.tcp_syncookies` must then answer
+  `1`, and `served` must appear **while the flood is still running**.
+- `ss` displays a header line, which `wc -l` counts too: `1` means that no connection is half-open.
+- `sysctl -w` is lost at the next boot: write the setting in a file of `/etc/sysctl.d/` as well.
+""": """
+**Indice 2.**
+
+- Prenez deux terminaux sur `attacker` : le flot tourne dans le premier, et dans le second vous testez
+  le service comme un client légitime, `nc -z -w 3 {ip} {port} && echo served`.
+- Le réglage se fait sur `target1`, pas sur `attacker`. `sysctl net.ipv4.tcp_syncookies` doit ensuite
+  répondre `1`, et `served` doit apparaître **alors que le flot tourne encore**.
+- `ss` affiche une ligne d'en-tête, que `wc -l` compte aussi : `1` veut dire qu'aucune connexion n'est à
+  demi ouverte.
+- `sysctl -w` est perdu au redémarrage suivant : écrivez aussi le réglage dans un fichier de
+  `/etc/sysctl.d/`.
+""",
+    """
+**Hint 3.** On `target1`:
+
+```
+sysctl -w net.ipv4.tcp_syncookies=1
+echo 'net.ipv4.tcp_syncookies = 1' > /etc/sysctl.d/90-syncookies.conf
+```
+
+then on `attacker`, during the flood of the statement:
+
+```
+nc -z -w 3 {ip} {port} && echo served
+```
+""": """
+**Indice 3.** Sur `target1` :
+
+```
+sysctl -w net.ipv4.tcp_syncookies=1
+echo 'net.ipv4.tcp_syncookies = 1' > /etc/sysctl.d/90-syncookies.conf
+```
+
+puis sur `attacker`, pendant le flot de l'énoncé :
+
+```
+nc -z -w 3 {ip} {port} && echo served
+```
+""",
+    """
 **Solution.** On `target1`: `sysctl -w net.ipv4.tcp_syncookies=1` (persist it in a file of
 `/etc/sysctl.d/`). The grader floods `target1` with spoofed SYNs and checks that a legitimate
 connect still completes: it does once cookies are on.
@@ -1236,6 +1542,77 @@ poignée de main soit validée avant que la pile réseau ne voie une connexion.
 Section @@ref:synproxy@@.
 """,
     """
+**Hint 1.** Section @@ref:synproxy@@ gives the whole ruleset, says what each chain does and names
+the two kernel settings it needs.
+""": """
+**Indice 1.** La section @@ref:synproxy@@ donne tout le jeu de règles, dit ce que fait chaque chaîne
+et nomme les deux réglages du noyau dont il a besoin.
+""",
+    """
+**Hint 2.**
+
+- `unexpected synproxy, expecting string or last`: the table bears the reserved name; call it `synp`.
+- `nft -f` loads a file whole or not at all: after an error message, nothing of it is in place. Loading
+  it twice adds the rules a second time: `nft delete table ip synp` first.
+- Two chains are needed: without the `notrack` of `prerouting`, the SYNs are tracked as new connections
+  and never match the `synproxy` rule.
+- Test as in part 1, from `attacker`, during a flood of `target2`:
+  `nc -z -w 3 {ip} {port} && echo served`.
+""": """
+**Indice 2.**
+
+- `unexpected synproxy, expecting string or last` : la table porte le nom réservé ; appelez-la `synp`.
+- `nft -f` charge un fichier en entier ou pas du tout : après un message d'erreur, rien n'est en place.
+  Le charger deux fois ajoute les règles une seconde fois : `nft delete table ip synp` d'abord.
+- Il faut les deux chaînes : sans le `notrack` de `prerouting`, les SYN sont suivis comme de nouvelles
+  connexions et ne correspondent jamais à la règle `synproxy`.
+- Testez comme dans la partie 1, depuis `attacker`, pendant un flot vers `target2` :
+  `nc -z -w 3 {ip} {port} && echo served`.
+""",
+    """
+**Hint 3.** On `target2`, the two settings:
+
+```
+sysctl -w net.ipv4.tcp_syncookies=1
+sysctl -w net.ipv4.tcp_timestamps=1
+```
+
+then a file `/etc/nftables.conf`:
+
+```
+{rules}```
+
+loaded and read again:
+
+```
+nft -f /etc/nftables.conf
+nft list ruleset
+```
+
+From `attacker`, `nc -z -w 3 {ip} {port} && echo served` must still answer `served`.
+""": """
+**Indice 3.** Sur `target2`, les deux réglages :
+
+```
+sysctl -w net.ipv4.tcp_syncookies=1
+sysctl -w net.ipv4.tcp_timestamps=1
+```
+
+puis un fichier `/etc/nftables.conf` :
+
+```
+{rules}```
+
+chargé et relu :
+
+```
+nft -f /etc/nftables.conf
+nft list ruleset
+```
+
+Depuis `attacker`, `nc -z -w 3 {ip} {port} && echo served` doit toujours répondre `served`.
+""",
+    """
 **Solution.** On `target2`, `sysctl -w net.ipv4.tcp_syncookies=1` and
 `net.ipv4.tcp_timestamps=1`, then load the synproxy ruleset of section @@ref:synproxy@@ for port
 {port}. The grader floods `target2` and checks a legitimate connect still completes, and that the
@@ -1266,6 +1643,65 @@ La limite doit être **par source** (indexée par `ip saddr`) : une adresse abus
 tandis qu'une autre reste servie.
 """,
     """
+**Hint 1.** The table with `ct count`, and why its key matters, is in section @@ref:conn@@.
+""": """
+**Indice 1.** La table avec `ct count`, et l'importance de sa clé, sont dans la section @@ref:conn@@.
+""",
+    """
+**Hint 2.**
+
+- `over {limit}` drops the connection that would be one too many: the first {limit} pass, the next one
+  does not.
+- To test, open more than {limit} connections from `attacker` and keep them open, then count on
+  `target3`: `ss -tn state established | grep -c :{port}`. The dropped ones give no error message: they
+  stay in `SYN-SENT` on `attacker` (`ss -tn`).
+- Connections that you have just closed still count for about a minute: a second test made at once is
+  refused entirely.
+- Loading the file twice adds the rule twice: `nft delete table inet connlimit` before a new attempt.
+""": """
+**Indice 2.**
+
+- `over {limit}` jette la connexion de trop : les {limit} premières passent, pas la suivante.
+- Pour tester, ouvrez plus de {limit} connexions depuis `attacker` en les gardant ouvertes, puis comptez
+  sur `target3` : `ss -tn state established | grep -c :{port}`. Celles qui sont jetées ne donnent aucun
+  message d'erreur : elles restent en `SYN-SENT` sur `attacker` (`ss -tn`).
+- Les connexions que vous venez de fermer comptent encore pendant une minute environ : un second essai
+  fait aussitôt est refusé en entier.
+- Charger le fichier deux fois ajoute la règle deux fois : `nft delete table inet connlimit` avant un
+  nouvel essai.
+""",
+    """
+**Hint 3.** On `target3`, a file `/etc/nftables.conf`:
+
+```
+{rules}```
+
+then `nft -f /etc/nftables.conf`. To test, on `attacker`:
+
+```
+for i in $(seq {more}); do timeout 10 nc -d {ip} {port} >/dev/null & done
+sleep 2
+ss -tn dst {ip}
+```
+
+`ss` must show {limit} lines `ESTAB`, and the others in `SYN-SENT`.
+""": """
+**Indice 3.** Sur `target3`, un fichier `/etc/nftables.conf` :
+
+```
+{rules}```
+
+puis `nft -f /etc/nftables.conf`. Pour tester, sur `attacker` :
+
+```
+for i in $(seq {more}); do timeout 10 nc -d {ip} {port} >/dev/null & done
+sleep 2
+ss -tn dst {ip}
+```
+
+`ss` doit montrer {limit} lignes `ESTAB`, et les autres en `SYN-SENT`.
+""",
+    """
 **Solution.** On `target3`, load the per-source `ct count` ruleset of section @@ref:conn@@
 (`ct count over {limit}` in a meter keyed by `ip saddr`, port {port}). The grader holds {hold}
 connections from one source, then checks that one more from **that** source is refused while one
@@ -1290,6 +1726,66 @@ with short request timeouts and a per-IP connection limit (section @@ref:slow@@)
 **slowloris** les garde toutes ouvertes avec des requêtes à moitié envoyées, et un `GET` légitime ne
 passe plus. Durcissez nginx avec des délais d'attente de requête courts et une limite de connexions
 par IP (section @@ref:slow@@), puis rechargez-le (`nginx -t && nginx -s reload`).
+""",
+    """
+**Hint 1.** The four directives, and the block they belong to, are in section @@ref:slow@@; the file
+is `/etc/nginx/nginx.conf`, where a comment marks the place.
+""": """
+**Indice 1.** Les quatre directives, et le bloc où elles vont, sont dans la section @@ref:slow@@ ; le
+fichier est `/etc/nginx/nginx.conf`, où un commentaire marque l'endroit.
+""",
+    """
+**Hint 2.**
+
+- All four lines go directly in `http {{ … }}`, before `server`. Elsewhere, `nginx -t` answers
+  `"limit_conn_zone" directive is not allowed here`.
+- `limit_conn` must name the zone that `limit_conn_zone` creates: otherwise
+  `zero size shared memory zone`.
+- `nginx -t` only checks the file: the running server keeps its old settings until `nginx -s reload`.
+- `limit_conn` counts a connection once its request header is complete: it is the timeout that closes
+  the unfinished ones. To see it from `attacker`, `time nc -d {ip} {port}` opens a connection and sends
+  nothing: nginx closes it after 60 seconds before the change, after 5 seconds with it.
+""": """
+**Indice 2.**
+
+- Les quatre lignes vont directement dans `http {{ … }}`, avant `server`. Ailleurs, `nginx -t` répond
+  `"limit_conn_zone" directive is not allowed here`.
+- `limit_conn` doit nommer la zone que crée `limit_conn_zone` : sinon, `zero size shared memory zone`.
+- `nginx -t` ne fait que vérifier le fichier : le serveur garde ses anciens réglages jusqu'à
+  `nginx -s reload`.
+- `limit_conn` ne compte une connexion qu'une fois l'en-tête de sa requête complet : c'est le délai
+  d'attente qui ferme celles qui restent inachevées. Pour le voir depuis `attacker`,
+  `time nc -d {ip} {port}` ouvre une connexion et n'envoie rien : nginx la ferme au bout de 60 secondes
+  avant la modification, de 5 secondes après.
+""",
+    """
+**Hint 3.** On `target4`, in `/etc/nginx/nginx.conf`, inside `http {{ … }}`, in place of the line
+`# --- hardening goes here (part 4) ---`:
+
+```
+{conf}```
+
+then:
+
+```
+nginx -t && nginx -s reload
+```
+
+From `attacker`, `curl -sI http://{ip}/` must still answer `HTTP/1.1 200 OK`.
+""": """
+**Indice 3.** Sur `target4`, dans `/etc/nginx/nginx.conf`, à l'intérieur de `http {{ … }}`, à la place
+de la ligne `# --- hardening goes here (part 4) ---` :
+
+```
+{conf}```
+
+puis :
+
+```
+nginx -t && nginx -s reload
+```
+
+Depuis `attacker`, `curl -sI http://{ip}/` doit toujours répondre `HTTP/1.1 200 OK`.
 """,
     """
 **Solution.** In the `http` block of `/etc/nginx/nginx.conf` on `target4`: `client_header_timeout
@@ -1333,6 +1829,71 @@ clients extérieurs et ajoutez le **Response Rate Limiting** (section @@ref:ampl
 bind9 (`rndc reload`).
 """,
     """
+**Hint 1.** What makes a resolver dangerous, and the two mitigations with their syntax, are in
+section @@ref:ampl@@; the options of bind9 are in `/etc/bind/named.conf.options` on `target5`.
+""": """
+**Indice 1.** Ce qui rend un résolveur dangereux, et les deux parades avec leur syntaxe, sont dans la
+section @@ref:ampl@@ ; les options de bind9 sont dans `/etc/bind/named.conf.options` sur `target5`.
+""",
+    """
+**Hint 2.**
+
+- Change the `options` block that is already in the file; a second one gives `'options' redefined`.
+  `recursion yes;` becomes `no`, the line `allow-recursion {{ any; }};` goes away.
+- `unknown option 'rate-limit'`: it is written outside `options`, it must be inside.
+- Run `named-checkconf` before `rndc reload`: it names the line of an error, and says nothing when the
+  file is right.
+- Check from `attacker`: `dig @{ip} www.example.com` must show `status: REFUSED` (`SERVFAIL`: the
+  resolver still tries to look for the answer), while `{name}` is still answered (the zone stays
+  authoritative).
+""": """
+**Indice 2.**
+
+- Modifiez le bloc `options` déjà présent dans le fichier ; un second donne `'options' redefined`.
+  `recursion yes;` devient `no`, la ligne `allow-recursion {{ any; }};` disparaît.
+- `unknown option 'rate-limit'` : elle est écrite hors de `options`, elle doit être dedans.
+- Lancez `named-checkconf` avant `rndc reload` : il nomme la ligne d'une erreur, et ne dit rien quand le
+  fichier est correct.
+- Vérifiez depuis `attacker` : `dig @{ip} www.example.com` doit montrer `status: REFUSED` (`SERVFAIL` :
+  le résolveur essaie encore de chercher la réponse), alors que `{name}` reçoit toujours sa réponse (la
+  zone fait toujours autorité).
+""",
+    """
+**Hint 3.** On `target5`, the whole file `/etc/bind/named.conf.options`:
+
+```
+{conf}```
+
+then:
+
+```
+named-checkconf && rndc reload
+```
+
+and on `attacker`:
+
+```
+dig @{ip} www.example.com | grep status
+```
+""": """
+**Indice 3.** Sur `target5`, le fichier `/etc/bind/named.conf.options` en entier :
+
+```
+{conf}```
+
+puis :
+
+```
+named-checkconf && rndc reload
+```
+
+et sur `attacker` :
+
+```
+dig @{ip} www.example.com | grep status
+```
+""",
+    """
 **Solution.** The big `TXT` answer is about {size} bytes for a ~50-byte query (factor ~{factor}).
 On `target5`, set `recursion no;` and a `rate-limit {{ responses-per-second 5; }}` block in
 `named.conf.options` (section @@ref:ampl@@), then `rndc reload`. The grader checks: a recursive
@@ -1355,6 +1916,13 @@ est dans le bon intervalle.
 
 - taille de la réponse indiquée par `dig`, en octets : @@{rcvd:[0-9]+}@@
 """,
+    """
+**Hint 1.** The number is on the last line of the output of the `dig` command of the statement,
+`;; MSG SIZE  rcvd:`. The hardening does not change it: the command may be run again at any time.
+""": """
+**Indice 1.** Le nombre est sur la dernière ligne de la sortie de la commande `dig` de l'énoncé,
+`;; MSG SIZE  rcvd:`. Le durcissement ne le change pas : la commande peut être relancée à tout moment.
+""",
     "the amplification response size was measured": "la taille de la réponse d'amplification a été mesurée",
     "the resolver refuses recursion for outsiders": "le résolveur refuse la récursion aux clients extérieurs",
     "response rate limiting is configured on the resolver": "la limitation du débit des réponses est configurée sur le résolveur",
@@ -1376,6 +1944,59 @@ destination de la victime, en la sacrifiant pour protéger le reste du réseau (
 
 Sur `provider` : `ip route add blackhole {victim}/32`. Vérifiez depuis `attacker` que `victim` n'est
 plus joignable (`nc -z {victim} {port}`).
+""",
+    """
+**Hint 1.** The blackhole route, and what is sacrificed, are in section @@ref:rtbh@@.
+""": """
+**Indice 1.** La route « trou noir », et ce que l'on sacrifie, sont dans la section @@ref:rtbh@@.
+""",
+    """
+**Hint 2.**
+
+- The command is typed on `provider`, the router upstream of the link, neither on `victim` nor on
+  `attacker`.
+- Keep the `/32`: this route is more specific than the one of the network of `victim`, so it wins for
+  that single address.
+- `RTNETLINK answers: File exists`: the route is already there (`ip route show type blackhole` lists
+  it).
+- A blackhole drops the packets without a message: from `attacker`, give `nc` a time limit,
+  `nc -z -w 3 {victim} {port}`, and read its exit status (`echo $?`).
+""": """
+**Indice 2.**
+
+- La commande se tape sur `provider`, le routeur en amont du lien, ni sur `victim` ni sur `attacker`.
+- Gardez le `/32` : cette route est plus précise que celle du réseau de `victim`, elle l'emporte donc
+  pour cette seule adresse.
+- `RTNETLINK answers: File exists` : la route est déjà là (`ip route show type blackhole` la montre).
+- Un trou noir jette les paquets sans message : depuis `attacker`, donnez une limite de temps à `nc`,
+  `nc -z -w 3 {victim} {port}`, et lisez son code de retour (`echo $?`).
+""",
+    """
+**Hint 3.** On `provider`:
+
+```
+ip route add blackhole {victim}/32
+ip route show type blackhole
+```
+
+then on `attacker`:
+
+```
+nc -z -w 3 {victim} {port} && echo reachable || echo dropped
+```
+""": """
+**Indice 3.** Sur `provider` :
+
+```
+ip route add blackhole {victim}/32
+ip route show type blackhole
+```
+
+puis sur `attacker` :
+
+```
+nc -z -w 3 {victim} {port} && echo reachable || echo dropped
+```
 """,
     """
 **Solution.** On `provider`: `ip route add blackhole {victim}/32`. The grader checks the blackhole
@@ -1414,6 +2035,52 @@ Chaque ligne associe une attaque ou un outil à la couche dont il relève (secti
 - un trou noir déclenché à distance (RTBH) détruit l'inondation au niveau @@{q_rtbh:>des routeurs du fournisseur en amont>>>upstream|de l'application de la victime>>>application|du switch local>>>switch}@@
 """,
     """
+**Hint 1.** Section @@ref:quiz@@ sums up the layers; each line of the form also has its own section:
+@@ref:syn@@, @@ref:synproxy@@ and @@ref:conn@@, @@ref:slow@@, @@ref:ampl@@ (two lines), @@ref:rtbh@@.
+""": """
+**Indice 1.** La section @@ref:quiz@@ résume les couches ; chaque ligne du formulaire a aussi sa
+section : @@ref:syn@@, @@ref:synproxy@@ et @@ref:conn@@, @@ref:slow@@, @@ref:ampl@@ (deux lignes),
+@@ref:rtbh@@.
+""",
+    """
+**Hint 2.**
+
+- For each line, ask what runs out during the attack (half-open connections, connection slots, the
+  bandwidth of a link), then who can still act on it.
+- For a tool, remember on which machine and in which program you configured it in parts 1 to 6.
+- A protection placed after the point that saturates cannot help: this decides the last line.
+""": """
+**Indice 2.**
+
+- Pour chaque ligne, demandez-vous ce qui s'épuise pendant l'attaque (connexions à demi ouvertes, places
+  de connexion, débit d'un lien), puis qui peut encore agir dessus.
+- Pour un outil, rappelez-vous sur quelle machine et dans quel programme vous l'avez configuré dans les
+  parties 1 à 6.
+- Une protection placée après le point saturé ne sert à rien : cela décide de la dernière ligne.
+""",
+    """
+**Hint 3.** Where to read each line, in the order of the form:
+
+- first line: what a server does to keep no state for a SYN, second paragraph of section @@ref:syn@@;
+- second line: the command that loaded the rules of parts 2 and 3, and what that command configures;
+- third line: the two defences listed in section @@ref:slow@@;
+- fourth line: the first of the "two things" of section @@ref:ampl@@;
+- fifth line: the program whose options hold `rate-limit`, same section;
+- last line: the machine where the route of part 6 is, and who runs it, section @@ref:rtbh@@.
+""": """
+**Indice 3.** Où lire chaque ligne, dans l'ordre du formulaire :
+
+- première ligne : ce que fait un serveur pour ne garder aucun état pour un SYN, deuxième paragraphe de
+  la section @@ref:syn@@ ;
+- deuxième ligne : la commande qui a chargé les règles des parties 2 et 3, et ce que cette commande
+  configure ;
+- troisième ligne : les deux défenses énumérées dans la section @@ref:slow@@ ;
+- quatrième ligne : la première des « deux choses » de la section @@ref:ampl@@ ;
+- cinquième ligne : le programme dont les options contiennent `rate-limit`, même section ;
+- dernière ligne : la machine où se trouve la route de la partie 6, et qui l'exploite, section
+  @@ref:rtbh@@.
+""",
+    """
 **Solution.** SYN cookies (host); a stateful firewall; short timeouts and a per-IP connection
 limit; an open recursive resolver; the DNS server; the upstream provider's routers.
 """: """
@@ -1441,6 +2108,69 @@ et détruit l'excédent (section @@ref:ratelimit@@) :
 ```
 icmp type echo-request limit rate {rate}/second accept;
 icmp type echo-request drop;
+```
+""",
+    """
+**Hint 1.** The two rules are explained in section @@ref:ratelimit@@; the table and the chain that
+must hold them look like those of section @@ref:conn@@.
+""": """
+**Indice 1.** Les deux règles sont expliquées dans la section @@ref:ratelimit@@ ; la table et la
+chaîne qui doivent les contenir ressemblent à celles de la section @@ref:conn@@.
+""",
+    """
+**Hint 2.**
+
+- The rules only act in a chain attached to the traffic received:
+  `type filter hook input priority filter`.
+- Both rules are needed, in this order: the first one accepts what is under the rate, the excess goes on
+  to the second one. Without the `drop`, everything is still answered.
+- Test from `attacker` with `ping -c 100 -i 0.01 {ip}`: the summary must show far fewer packets received
+  than sent, while a normal `ping` (one per second) loses nothing.
+""": """
+**Indice 2.**
+
+- Les règles n'agissent que dans une chaîne attachée au trafic reçu :
+  `type filter hook input priority filter`.
+- Il faut les deux règles, dans cet ordre : la première accepte ce qui est sous le débit, l'excédent
+  passe à la seconde. Sans le `drop`, tout reçoit encore une réponse.
+- Testez depuis `attacker` avec `ping -c 100 -i 0.01 {ip}` : le résumé doit montrer bien moins de
+  paquets reçus qu'envoyés, alors qu'un `ping` normal (un par seconde) ne perd rien.
+""",
+    """
+**Hint 3.** On `target1`, a file `/etc/nftables.conf`:
+
+```
+{rules}```
+
+loaded and read again:
+
+```
+nft -f /etc/nftables.conf
+nft list ruleset
+```
+
+then on `attacker`:
+
+```
+ping -q -c 100 -i 0.01 {ip}
+```
+""": """
+**Indice 3.** Sur `target1`, un fichier `/etc/nftables.conf` :
+
+```
+{rules}```
+
+chargé et relu :
+
+```
+nft -f /etc/nftables.conf
+nft list ruleset
+```
+
+puis sur `attacker` :
+
+```
+ping -q -c 100 -i 0.01 {ip}
 ```
 """,
     """

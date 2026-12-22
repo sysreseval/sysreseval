@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Network
 from typing import Dict, List
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from http_proxy import http_request
 from ips import random_ipv4networks, random_ipv4s
@@ -1715,6 +1715,45 @@ Sections @@ref:apache@@ and @@ref:apache-global@@. On `apache`:
 4. WebNest's placeholder page is in `{root}/` (`index.html`). Make this directory the `DocumentRoot` of
    the default site (`000-default.conf`): `http://{apache}/` must show it.
 """).format(root=DEFAULT_ROOT, apache=A)
+            + hint(tr("""
+**Hint 1.** The commands and the files of Apache are in section @@ref:apache@@. Section
+@@ref:apache-global@@ has one paragraph per step: the global name, the two directives that hide the
+version, and the block that opens a directory outside `/var/www`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A file of `conf-available/` does nothing until `a2enconf`, and the last value read wins: the version
+  stays in the header when your file is read before `security.conf`. A name that comes after it in
+  alphabetical order avoids this.
+- Two places to look at for the version: the header (`curl -I`) and the bottom of an error page (`curl`
+  of a page that does not exist). One directive for each.
+- Change `DocumentRoot` first and reload: look at the answer and at the end of
+  `/var/log/apache2/error.log` before you open the directory, the question under the text is about this
+  moment.
+- A `ServerName` written in the default site is not the global one: `apache2ctl configtest` goes on
+  printing AH00558.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `apache`, `systemctl enable --now apache2`, then the file
+`/etc/apache2/sites-available/000-default.conf`:
+
+```apache
+{site}```
+
+`systemctl reload apache2` (answer the question now), then the file
+`/etc/apache2/conf-available/webnest.conf`:
+
+```apache
+{conf}```
+
+and:
+
+```
+a2enconf webnest
+systemctl reload apache2
+```
+""").format(conf=ns.sol_apache_global(), site=ns.sol_apache_default_site()), level=3)
             + instructor(tr("""
 **Solution.** `systemctl enable --now apache2`, then a configuration file of our own, read after
 `security.conf` (alphabetical order), with the global name, the two directives that hide the version and
@@ -1732,7 +1771,12 @@ grants `/var/www` and `/usr/share`. `curl -I http://{apache}/` shows `Server: Ap
             + tr("""
 **Question.** Change the `DocumentRoot` first and reload Apache *before* allowing the directory: which status
 does `http://{apache}/` get? @@{{p1_status:>{choices}}}@@
-""").format(apache=A, choices=_choices(P1_CHOICES)),
+""").format(apache=A, choices=_choices(P1_CHOICES))
+            + hint(tr("""
+**Hint 1.** The number on the first line of `curl -i http://{apache}/`, from `client`. Directory already
+open? Comment out its `<Directory>` block, reload, read the number, and put the block back. The table of
+section @@ref:http@@ gives the meaning of the codes.
+""").format(apache=A)),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
         apache = unit_state(a_units, "apache2")
@@ -1776,6 +1820,43 @@ Section @@ref:vhosts@@. Two customers move to `apache`; their files are in `/var
 5. A request with a name that Apache does not know must not land on a customer's site: it still gets the
    default site (keep `000-default.conf` first).
 """).format(a1=a1, a2=a2)
+            + hint(tr("""
+**Hint 1.** Section @@ref:vhosts@@ has the two models you need: a site with an alias and its own log,
+and the redirect of a bare name in a second `<VirtualHost>`. It also says which site receives an unknown
+name.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `apache2ctl -S` shows what Apache understood: each name, with the file and the line it comes from. A
+  name missing there has a file that is not enabled, or a typing mistake in `ServerName`.
+- The page of WebNest instead of a customer's: no virtual host has this name, or Apache was not
+  reloaded.
+- `{a1}.test` is another name of the same site, `{a2}.test` a site of its own that only redirects: an
+  alias in both would answer 200 for the second one too.
+- `curl -I http://{a2}.test/about.html` must show 301 and the whole path in `Location:`; end the URL of
+  `Redirect` with `/`. For the unknown name:
+  `curl -i --connect-to ::{apache}: http://www.nosuchsite.test/`.
+""").format(a1=a1, a2=a2, apache=A), level=2)
+            + hint(tr("""
+**Hint 3.** On `apache`, the file `/etc/apache2/sites-available/{a1}.conf`:
+
+```apache
+{conf_a1}```
+
+the file `/etc/apache2/sites-available/{a2}.conf`:
+
+```apache
+{conf_a2}```
+
+then:
+
+```
+systemctl enable --now apache2
+a2ensite {a1} {a2}
+systemctl reload apache2
+```
+""").format(a1=a1, a2=a2, conf_a1=ns.sol_apache_a1(), conf_a2=ns.sol_apache_a2()), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1847,6 +1928,45 @@ site. Create its virtual host, then:
    the directives it uses must be allowed in this directory and their modules enabled (otherwise the whole
    site answers 500).
 """).format(a3=a3, editor=EDITOR, editor_pw=d.editor_password, item=FILES_ITEM)
+            + hint(tr("""
+**Hint 1.** Section @@ref:directories@@: the block of the Basic authentication and `htpasswd`, `Options`
+for the listing, the table of `AllowOverride`. Read the `.htaccess` of the customer first: its
+directives tell you the class to allow and the modules to enable.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A 500 on the whole site: the last line of `/var/log/apache2/error.log` names the directive.
+  `Invalid command` means that its module is missing (there are two to enable), `not allowed here` that
+  `AllowOverride` does not list its class.
+- No error, but `/old-prices` answers 404: the `.htaccess` is not read at all, `AllowOverride` is still
+  `None` for this directory.
+- 401 without a password is right; a 500 with the password is a wrong path in `AuthUserFile`
+  (`Could not open password file`).
+- The three rules go into three `<Directory>` blocks, one per directory, with their full path.
+  `htpasswd -c` creates the file, and overwrites it the second time.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `apache` (password `{editor_pw}`, asked twice):
+
+```
+htpasswd -c -B /etc/apache2/htpasswd-{a3} {editor}
+```
+
+the file `/etc/apache2/sites-available/{a3}.conf`:
+
+```apache
+{conf}```
+
+then:
+
+```
+a2enmod rewrite headers
+a2ensite {a3}
+systemctl enable apache2
+systemctl restart apache2
+```
+""").format(a3=a3, editor=EDITOR, editor_pw=d.editor_password, conf=ns.sol_apache_a3()), level=3)
             + instructor(tr("""
 **Solution.** `htpasswd -c -B /etc/apache2/htpasswd-{a3} {editor}` (password `{editor_pw}`),
 `a2enmod rewrite headers`, then:
@@ -1908,6 +2028,47 @@ how PHP runs). Today Apache runs PHP inside its own processes (mod_php, MPM `pre
    `post_max_size` at least as large), `date.timezone` = `Europe/Paris`. The test page shows the values
    PHP-FPM uses.
 """).format(a4=a4, fpm=FPM_UNIT)
+            + hint(tr("""
+**Hint 1.** Section @@ref:php@@: the five commands that move Apache to PHP-FPM are under the paragraph
+about the MPM; the table of the configuration files says which directory PHP-FPM reads. The virtual host
+is a plain one (section @@ref:vhosts@@).
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Disable first, enable next: `a2enmod mpm_event` refuses as long as `mpm_prefork` is there, and
+  `mpm_prefork` stays as long as mod_php needs it (`proceed due to conflicts`,
+  `need to be disabled first`).
+- After a change of MPM, **restart**: a `reload` stops Apache for good
+  (`The MPM cannot be changed during restart` in `error.log`), `systemctl restart apache2` starts it
+  again.
+- The page shows its PHP source: mod_php is gone, but no handler replaces it (`a2enconf`). A 503 with
+  `failed to make connection to backend`: PHP-FPM is not running.
+- The test page prints the values that count. Still 128M or 2M: the setting is in the files of `cli` or
+  `apache2`, or PHP-FPM was not restarted.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `apache`, the file `/etc/apache2/sites-available/{a4}.conf`:
+
+```apache
+{conf}```
+
+the file `{dir}/conf.d/99-webnest.ini`:
+
+```ini
+{ini}```
+
+then:
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event proxy_fcgi setenvif
+a2enconf {fpm}
+a2ensite {a4}
+systemctl enable {fpm} apache2
+systemctl restart {fpm} apache2
+```
+""").format(a4=a4, fpm=FPM_UNIT, conf=ns.sol_apache_a4(), ini=ns.sol_fpm_ini(), dir=FPM_CONF), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1978,6 +2139,49 @@ Section @@ref:nginx@@. On `nginx`:
 5. The requests to `www.{n1}.test` are logged in `/var/log/nginx/{n1}.access.log`.
 6. The `Server` header is just `nginx`, without the version.
 """).format(n1=n1, n2=n2)
+            + hint(tr("""
+**Hint 1.** Section @@ref:nginx@@: the first example has the site with its log and the redirect of a
+bare name, the paragraph about the default server has the block that answers nobody, and the list
+between them has the directive that hides the version.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `nginx -t` before each reload. `a duplicate default server for 0.0.0.0:80`: the site delivered with
+  the image is still in `/etc/nginx/sites-enabled/`; remove its link.
+- Every request with an unknown name must end with `Empty reply from server`, and so must
+  `curl http://{nginx}/`: this address is a name nobody declared.
+- `curl -I http://{n1}.test/about.html`: `Location:` must keep `/about.html`. Without `$request_uri` it
+  leads to the home page.
+- `server_tokens` belongs to the `http` context: at the top of a file of `conf.d/`, outside every
+  `server` block, it is good for all the sites.
+""").format(n1=n1, nginx=N), level=2)
+            + hint(tr("""
+**Hint 3.** On `nginx`, three files in `/etc/nginx/conf.d/`; `00-default.conf`:
+
+```nginx
+{conf_default}```
+
+`{n1}.conf`:
+
+```nginx
+{conf_n1}```
+
+`{n2}.conf`:
+
+```nginx
+{conf_n2}```
+
+then:
+
+```
+rm /etc/nginx/sites-enabled/default
+nginx -t
+systemctl enable nginx
+systemctl restart nginx
+```
+""").format(n1=n1, n2=n2, conf_default=ns.sol_nginx_default(), conf_n1=ns.sol_nginx_static("n1"),
+                  conf_n2=ns.sol_nginx_static("n2")), level=3)
             + instructor(tr("""
 **Solution.** `systemctl enable --now nginx`, `rm /etc/nginx/sites-enabled/default` (a second
 `default_server` would be refused), then:
@@ -2045,6 +2249,49 @@ Section @@ref:nginx-php@@. `www.{n3}.test` is a PHP application (`/var/www/{n3}/
    file to the front controller: `/products/42` shows `ROUTE=/products/42`.
 3. Nothing under `/uploads/` is ever run as PHP (403 or 404), and `/.git/config` is never served.
 """).format(n3=n3, socket=ns.fpm_socket())
+            + hint(tr("""
+**Hint 1.** The settings of a pool are at the end of section @@ref:php@@; the PHP location, the front
+controller, the directories that must never run code and the creation of the system user are in section
+@@ref:nginx-php@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The user first: `php-fpm8.4 -t` says `cannot get uid for user` as long as `{n3}` does not exist, and
+  PHP-FPM does not start.
+- `/var/log/nginx/error.log` tells two mistakes apart: `Permission denied`, the owner of the socket
+  (`ls -l /run/php`); `No such file or directory`, a path that differs between the pool and nginx, or
+  PHP-FPM not restarted.
+- `File not found.` instead of the page: `SCRIPT_FILENAME` is missing, the file `fastcgi_params` does
+  not set it.
+- `location /uploads/` alone does not stop a script: the regular expression of PHP still wins over a
+  plain prefix. `^~` and the nested location of the course do it. Try `/uploads/shell.php` (no line
+  `EXECUTED=`) and `/.git/config`.
+""").format(n3=n3), level=2)
+            + hint(tr("""
+**Hint 3.** On `nginx`:
+
+```
+useradd --system --no-create-home --shell /usr/sbin/nologin {n3}
+```
+
+the file `{dir}/pool.d/{n3}.conf`:
+
+```ini
+{pool}```
+
+the file `/etc/nginx/conf.d/{n3}.conf`:
+
+```nginx
+{conf}```
+
+then:
+
+```
+systemctl enable {fpm} nginx
+systemctl restart {fpm} nginx
+```
+""").format(n3=n3, pool=ns.sol_fpm_pool(), conf=ns.sol_nginx_n3(), fpm=FPM_UNIT, dir=FPM_CONF), level=3)
             + instructor(tr("""
 **Solution.** `useradd --system --no-create-home --shell /usr/sbin/nologin {n3}`, the pool:
 
@@ -2066,7 +2313,12 @@ socket belongs to root (or `www-data` when copied from `www.conf`) with mode 066
             + tr("""
 **Question.** nginx runs as the user `nginx`. While the socket of the pool belongs to `www-data` (or root)
 with mode 0660, which status does nginx answer for a PHP page? @@{{p6_status:>{choices}}}@@
-""").format(choices=_choices(P6_CHOICES)),
+""").format(choices=_choices(P6_CHOICES))
+            + hint(tr("""
+**Hint 1.** Remove the two lines `listen.owner` and `listen.group` of your pool for a moment, restart
+PHP-FPM and read the first line of `curl -i` on the page. The end of section @@ref:nginx-php@@ explains
+this case too.
+""")),
             cheat_answers={"final": q6_answers, "solve_part6": q6_answers},
         )
         php_n3 = r_n3.code == 200 and r_n3.field("HASH") == sha256_hex(d.salts["n3"])
@@ -2124,6 +2376,42 @@ there and left it running, carelessly.
 Test from `nginx`: `mariadb -h db -u {user} -p {db_name}`. From any other machine the same command must be
 refused.
 """).format(db_name=SHOP_DB, user=SHOP_USER, pw=d.shop_password, nginx=N)
+            + hint(tr("""
+**Hint 1.** Section @@ref:mariadb@@: the paragraph about the files for the network, the block of SQL for
+the accounts and their rights, the paragraph about securing a server for the audit, and the table of the
+errors of the client.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Running is not enabled: `systemctl is-enabled mariadb`.
+- An account is a name **and** a host: the two anonymous ones are written `''@'<host>'`, and only one of
+  the `root` accounts must go.
+- `ss -ltn` still shows `127.0.0.1:3306` after the restart: your file is read before `50-server.cnf`,
+  the last value read wins.
+- `No database selected` during the import: the export creates no database, create it and name it on the
+  command line. Then `Can't connect to server on 'db' (115)` from `nginx` means the network,
+  `Access denied` the password or the host of the account.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `db`, in `mariadb`:
+
+```sql
+{sql}```
+
+the file `/etc/mysql/mariadb.conf.d/60-network.cnf`:
+
+```ini
+{cnf}```
+
+then:
+
+```
+mariadb {db_name} < /root/shop.sql
+systemctl enable mariadb
+systemctl restart mariadb
+```
+""").format(sql=ns.sol_db_sql(), cnf=ns.sol_db_cnf(), db_name=SHOP_DB), level=3)
             + instructor(tr("""
 **Solution.** `systemctl enable mariadb`, then as root (`mariadb`, through the unix socket):
 
@@ -2216,6 +2504,74 @@ is your choice: Apache or nginx, with PHP-FPM or mod_php.
 """).format(name=d.site("blog"), blog=blog, wp_db=WP_DB, wp_user=WP_USER, wp_pw=d.wp_password, root=BLOG_ROOT,
             title=d.wp_title, admin=d.wp_admin, admin_pw=d.wp_admin_password, post_title=d.post_title,
             post_token=t["post"], slug=d.post_slug)
+            + hint(tr("""
+**Hint 1.** Section @@ref:wordpress@@: the five steps of the installation with the SQL of the account,
+then the paragraph about the permalinks, with the rules of the `.htaccess`. The web server is configured
+as for the other sites (sections @@ref:vhosts@@ and @@ref:php@@, or @@ref:nginx-php@@).
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The browser tells you what is wrong: `Neither /etc/wordpress/config-... could be found`, it is still
+  the `wp-config.php` of Debian; `Error establishing a database connection`, one of the four `DB_`
+  values, or MariaDB stopped.
+- Open the installer as `http://{blog}/`, never by the address of `cms`: WordPress keeps the name used
+  at that moment for all its links.
+- After *Post name*, the home page works but the post answers 404: its address is not a file, the web
+  server must send it to `index.php`. With Apache it takes three things: `mod_rewrite`, `AllowOverride`,
+  and the rules in `.htaccess`, which WordPress shows you but cannot write itself here.
+- A change of `wp-config.php` takes about two seconds to be seen: PHP keeps the compiled file.
+""").format(blog=blog), level=2)
+            + hint(tr("""
+**Hint 3.** On `cms`, `systemctl enable --now mariadb`, then in `mariadb`:
+
+```sql
+{sql}```
+
+the files:
+
+```
+cp -a /usr/share/wordpress {root}
+rm {root}/wp-config.php {root}/.htaccess
+cp {root}/wp-config-sample.php {root}/wp-config.php
+mkdir -p {root}/wp-content/uploads
+chown www-data:www-data {root}/wp-content/uploads
+```
+
+in `{root}/wp-config.php`, these three lines, and a long random text of your own in each of the eight
+keys:
+
+```php
+define( 'DB_NAME', '{wp_db}' );
+define( 'DB_USER', '{wp_user}' );
+define( 'DB_PASSWORD', '{wp_pw}' );
+```
+
+the file `/etc/apache2/sites-available/blog.conf`:
+
+```apache
+{conf}```
+
+the file `{root}/.htaccess`:
+
+```apache
+{htaccess}```
+
+then:
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event proxy_fcgi setenvif rewrite
+a2enconf {fpm}
+a2ensite blog
+systemctl enable {fpm} apache2
+systemctl restart {fpm} apache2
+```
+
+On `client`, `firefox http://{blog}/`: the installer, then the post, then **Settings → Permalinks → Post
+name → Save**.
+""").format(sql=ns.sol_wp_sql(), root=BLOG_ROOT, wp_db=WP_DB, wp_user=WP_USER, wp_pw=d.wp_password,
+                  conf=ns.sol_apache_blog(), fpm=FPM_UNIT, blog=blog, htaccess=ns.sol_wp_htaccess()), level=3)
             + instructor(tr("""
 **Solution** (Apache and PHP-FPM). `systemctl enable --now mariadb`, then in `mariadb`:
 
@@ -2314,6 +2670,37 @@ also on `client`).
 
 Keep the HTTP site of part 2 as it is: no redirect to HTTPS.
 """).format(a1=a1, ssl=SSL_DIR)
+            + hint(tr("""
+**Hint 1.** Section @@ref:https@@: the whole virtual host is there, and the list under it says which
+module each line needs, and which MPM HTTP/2 refuses. Changing the MPM is in section @@ref:php@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A new file for this site: do not touch the one of port 80, which must go on answering without a
+  redirect.
+- `Invalid command 'SSLEngine'` or `'Header'` in `apache2ctl configtest`: the module of this directive
+  is not enabled.
+- `curl -sv --cacert {ssl}/ca.crt --http2 https://www.{a1}.test/ -o /dev/null` from `client` must say
+  `using HTTP/2`. If not, `error.log` says `The mpm module (prefork.c) is not supported by mod_http2`.
+- `unable to get local issuer certificate` is not a fault of the server: `--cacert` was forgotten.
+""").format(a1=a1, ssl=SSL_DIR), level=2)
+            + hint(tr("""
+**Hint 3.** On `apache`, the file `/etc/apache2/sites-available/{a1}-ssl.conf`:
+
+```apache
+{conf}```
+
+then (the first command and `mpm_event` change nothing if part 4 is done):
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event ssl http2 headers
+a2ensite {a1}-ssl
+systemctl enable apache2
+systemctl restart apache2
+```
+""").format(a1=a1, conf=ns.sol_apache_a1_ssl()), level=3)
             + instructor(tr("""
 **Solution.** HTTP/2 needs the MPM `event` (part 4: mod_php disabled): `a2enmod ssl http2 headers`, then
 
@@ -2355,6 +2742,44 @@ Section @@ref:hardening@@. On `cms`, once the blog of part 8 works:
    working.
 4. Nothing under `wp-content/uploads/` is ever run as PHP (the evaluation drops a test script there).
 """)
+            + hint(tr("""
+**Hint 1.** Section @@ref:hardening@@: the line for `wp-config.php` and the two blocks of Apache are
+under the table, the forms for nginx after them; the table gives the mode and the group of
+`wp-config.php`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Look at the blog again after each step: with mode 600 and root as owner, PHP cannot read
+  `wp-config.php` any more and the whole site answers 500 (`Failed opening required` in the log). The
+  group is what lets it in.
+- `curl -i -X POST http://{blog}/xmlrpc.php` answers 200 before, 403 after.
+- For the uploads, make the test yourself: a small `.php` file in `{root}/wp-content/uploads/`, asked
+  with `curl`, must be refused, not run. Remove it afterwards.
+- Put these rules in the configuration of the server, not in a `.htaccess` of `uploads/`: PHP can write
+  in this directory, so an attacker could change them.
+""").format(root=BLOG_ROOT, blog=blog), level=2)
+            + hint(tr("""
+**Hint 3.** On `cms`, in `{root}/wp-config.php`, before the comment `That's all, stop editing!`:
+
+```php
+define( 'DISALLOW_FILE_EDIT', true );
+```
+
+with Apache, the file `/etc/apache2/conf-available/blog-hardening.conf`:
+
+```apache
+{conf}```
+
+then:
+
+```
+chown root:www-data {root}/wp-config.php
+chmod 640 {root}/wp-config.php
+a2enconf blog-hardening
+systemctl reload apache2
+```
+""").format(root=BLOG_ROOT, conf=ns.sol_apache_blog_hardening()), level=3)
             + instructor(tr("""
 **Solution.** In `wp-config.php`, before *That's all, stop editing!*:
 `define( 'DISALLOW_FILE_EDIT', true );` (PHP's opcache sees the change after 2 s). Then
@@ -3854,6 +4279,81 @@ Sections @@ref:apache@@ et @@ref:apache-global@@. Sur `apache` :
    du site par défaut (`000-default.conf`) : `http://{apache}/` doit l'afficher.
 """,
     """
+**Hint 1.** The commands and the files of Apache are in section @@ref:apache@@. Section
+@@ref:apache-global@@ has one paragraph per step: the global name, the two directives that hide the
+version, and the block that opens a directory outside `/var/www`.
+""": """
+**Indice 1.** Les commandes et les fichiers d'Apache sont dans la section @@ref:apache@@. La section
+@@ref:apache-global@@ a un paragraphe par étape : le nom global, les deux directives qui cachent la
+version, et le bloc qui ouvre un répertoire hors de `/var/www`.
+""",
+    """
+**Hint 2.**
+
+- A file of `conf-available/` does nothing until `a2enconf`, and the last value read wins: the version
+  stays in the header when your file is read before `security.conf`. A name that comes after it in
+  alphabetical order avoids this.
+- Two places to look at for the version: the header (`curl -I`) and the bottom of an error page (`curl`
+  of a page that does not exist). One directive for each.
+- Change `DocumentRoot` first and reload: look at the answer and at the end of
+  `/var/log/apache2/error.log` before you open the directory, the question under the text is about this
+  moment.
+- A `ServerName` written in the default site is not the global one: `apache2ctl configtest` goes on
+  printing AH00558.
+""": """
+**Indice 2.**
+
+- Un fichier de `conf-available/` ne fait rien avant `a2enconf`, et la dernière valeur lue l'emporte :
+  la version reste dans l'en-tête quand votre fichier est lu avant `security.conf`. Un nom qui vient
+  après lui dans l'ordre alphabétique l'évite.
+- Deux endroits à regarder pour la version : l'en-tête (`curl -I`) et le bas d'une page d'erreur (`curl`
+  d'une page qui n'existe pas). Une directive pour chacun.
+- Changez d'abord `DocumentRoot` et rechargez : regardez la réponse et la fin de
+  `/var/log/apache2/error.log` avant d'ouvrir le répertoire, la question sous le texte porte sur ce
+  moment.
+- Un `ServerName` écrit dans le site par défaut n'est pas le nom global : `apache2ctl configtest`
+  continue d'afficher AH00558.
+""",
+    """
+**Hint 3.** On `apache`, `systemctl enable --now apache2`, then the file
+`/etc/apache2/sites-available/000-default.conf`:
+
+```apache
+{site}```
+
+`systemctl reload apache2` (answer the question now), then the file
+`/etc/apache2/conf-available/webnest.conf`:
+
+```apache
+{conf}```
+
+and:
+
+```
+a2enconf webnest
+systemctl reload apache2
+```
+""": """
+**Indice 3.** Sur `apache`, `systemctl enable --now apache2`, puis le fichier
+`/etc/apache2/sites-available/000-default.conf` :
+
+```apache
+{site}```
+
+`systemctl reload apache2` (répondez à la question maintenant), puis le fichier
+`/etc/apache2/conf-available/webnest.conf` :
+
+```apache
+{conf}```
+
+et :
+
+```
+a2enconf webnest
+systemctl reload apache2
+```
+""",
+    """
 **Solution.** `systemctl enable --now apache2`, then a configuration file of our own, read after
 `security.conf` (alphabetical order), with the global name, the two directives that hide the version and
 the access to `/srv/www/`:
@@ -3886,6 +4386,15 @@ does `http://{apache}/` get? @@{{p1_status:>{choices}}}@@
 """: """
 **Question.** Changez d'abord le `DocumentRoot` et rechargez Apache *avant* d'autoriser le répertoire : quel
 code d'état obtient `http://{apache}/` ? @@{{p1_status:>{choices}}}@@
+""",
+    """
+**Hint 1.** The number on the first line of `curl -i http://{apache}/`, from `client`. Directory already
+open? Comment out its `<Directory>` block, reload, read the number, and put the block back. The table of
+section @@ref:http@@ gives the meaning of the codes.
+""": """
+**Indice 1.** Le nombre de la première ligne de `curl -i http://{apache}/`, depuis `client`. Répertoire
+déjà ouvert ? Mettez son bloc `<Directory>` en commentaire, rechargez, lisez le nombre, et remettez le
+bloc. Le tableau de la section @@ref:http@@ donne le sens des codes.
 """,
     "Apache is running and enabled at boot": "Apache tourne et est activé au boot",
     "a global ServerName: no AH00558 warning": "un ServerName global : pas d'avertissement AH00558",
@@ -3920,6 +4429,77 @@ Section @@ref:vhosts@@. Deux clients arrivent sur `apache` ; leurs fichiers sont
 4. Les requêtes vers `www.{a1}.test` sont journalisées dans `/var/log/apache2/{a1}-access.log`.
 5. Une requête avec un nom qu'Apache ne connaît pas ne doit pas tomber sur le site d'un client : elle obtient
    toujours le site par défaut (gardez `000-default.conf` en premier).
+""",
+    """
+**Hint 1.** Section @@ref:vhosts@@ has the two models you need: a site with an alias and its own log,
+and the redirect of a bare name in a second `<VirtualHost>`. It also says which site receives an unknown
+name.
+""": """
+**Indice 1.** La section @@ref:vhosts@@ contient les deux modèles qu'il vous faut : un site avec un
+alias et son propre journal, et la redirection d'un nom nu dans un deuxième `<VirtualHost>`. Elle dit
+aussi quel site reçoit un nom inconnu.
+""",
+    """
+**Hint 2.**
+
+- `apache2ctl -S` shows what Apache understood: each name, with the file and the line it comes from. A
+  name missing there has a file that is not enabled, or a typing mistake in `ServerName`.
+- The page of WebNest instead of a customer's: no virtual host has this name, or Apache was not
+  reloaded.
+- `{a1}.test` is another name of the same site, `{a2}.test` a site of its own that only redirects: an
+  alias in both would answer 200 for the second one too.
+- `curl -I http://{a2}.test/about.html` must show 301 and the whole path in `Location:`; end the URL of
+  `Redirect` with `/`. For the unknown name:
+  `curl -i --connect-to ::{apache}: http://www.nosuchsite.test/`.
+""": """
+**Indice 2.**
+
+- `apache2ctl -S` montre ce qu'Apache a compris : chaque nom, avec le fichier et la ligne d'où il vient.
+  Un nom absent a un fichier non activé, ou une faute de frappe dans `ServerName`.
+- La page de WebNest à la place de celle d'un client : aucun hôte virtuel n'a ce nom, ou Apache n'a pas
+  été rechargé.
+- `{a1}.test` est un autre nom du même site, `{a2}.test` un site à part qui ne fait que rediriger : un
+  alias dans les deux cas répondrait 200 pour le second aussi.
+- `curl -I http://{a2}.test/about.html` doit montrer 301 et le chemin entier dans `Location:` ; terminez
+  l'URL de `Redirect` par `/`. Pour le nom inconnu :
+  `curl -i --connect-to ::{apache}: http://www.nosuchsite.test/`.
+""",
+    """
+**Hint 3.** On `apache`, the file `/etc/apache2/sites-available/{a1}.conf`:
+
+```apache
+{conf_a1}```
+
+the file `/etc/apache2/sites-available/{a2}.conf`:
+
+```apache
+{conf_a2}```
+
+then:
+
+```
+systemctl enable --now apache2
+a2ensite {a1} {a2}
+systemctl reload apache2
+```
+""": """
+**Indice 3.** Sur `apache`, le fichier `/etc/apache2/sites-available/{a1}.conf` :
+
+```apache
+{conf_a1}```
+
+le fichier `/etc/apache2/sites-available/{a2}.conf` :
+
+```apache
+{conf_a2}```
+
+puis :
+
+```
+systemctl enable --now apache2
+a2ensite {a1} {a2}
+systemctl reload apache2
+```
 """,
     """
 **Solution.**
@@ -3987,6 +4567,81 @@ simple site. Créez son hôte virtuel, puis :
    leurs modules activés (sinon tout le site répond 500).
 """,
     """
+**Hint 1.** Section @@ref:directories@@: the block of the Basic authentication and `htpasswd`, `Options`
+for the listing, the table of `AllowOverride`. Read the `.htaccess` of the customer first: its
+directives tell you the class to allow and the modules to enable.
+""": """
+**Indice 1.** Section @@ref:directories@@ : le bloc de l'authentification Basic et `htpasswd`, `Options`
+pour la liste, le tableau d'`AllowOverride`. Lisez d'abord le `.htaccess` du client : ses directives
+vous disent quelle classe autoriser et quels modules activer.
+""",
+    """
+**Hint 2.**
+
+- A 500 on the whole site: the last line of `/var/log/apache2/error.log` names the directive.
+  `Invalid command` means that its module is missing (there are two to enable), `not allowed here` that
+  `AllowOverride` does not list its class.
+- No error, but `/old-prices` answers 404: the `.htaccess` is not read at all, `AllowOverride` is still
+  `None` for this directory.
+- 401 without a password is right; a 500 with the password is a wrong path in `AuthUserFile`
+  (`Could not open password file`).
+- The three rules go into three `<Directory>` blocks, one per directory, with their full path.
+  `htpasswd -c` creates the file, and overwrites it the second time.
+""": """
+**Indice 2.**
+
+- Un 500 sur tout le site : la dernière ligne de `/var/log/apache2/error.log` nomme la directive.
+  `Invalid command` veut dire que son module manque (il y en a deux à activer), `not allowed here`
+  qu'`AllowOverride` ne cite pas sa classe.
+- Aucune erreur, mais `/old-prices` répond 404 : le `.htaccess` n'est pas lu du tout, `AllowOverride`
+  est encore à `None` pour ce répertoire.
+- Un 401 sans mot de passe est normal ; un 500 avec le mot de passe est un mauvais chemin dans
+  `AuthUserFile` (`Could not open password file`).
+- Les trois règles vont dans trois blocs `<Directory>`, un par répertoire, avec leur chemin complet.
+  `htpasswd -c` crée le fichier, et l'écrase la deuxième fois.
+""",
+    """
+**Hint 3.** On `apache` (password `{editor_pw}`, asked twice):
+
+```
+htpasswd -c -B /etc/apache2/htpasswd-{a3} {editor}
+```
+
+the file `/etc/apache2/sites-available/{a3}.conf`:
+
+```apache
+{conf}```
+
+then:
+
+```
+a2enmod rewrite headers
+a2ensite {a3}
+systemctl enable apache2
+systemctl restart apache2
+```
+""": """
+**Indice 3.** Sur `apache` (mot de passe `{editor_pw}`, demandé deux fois) :
+
+```
+htpasswd -c -B /etc/apache2/htpasswd-{a3} {editor}
+```
+
+le fichier `/etc/apache2/sites-available/{a3}.conf` :
+
+```apache
+{conf}```
+
+puis :
+
+```
+a2enmod rewrite headers
+a2ensite {a3}
+systemctl enable apache2
+systemctl restart apache2
+```
+""",
+    """
 **Solution.** `htpasswd -c -B /etc/apache2/htpasswd-{a3} {editor}` (password `{editor_pw}`),
 `a2enmod rewrite headers`, then:
 
@@ -4045,6 +4700,84 @@ affiche comment PHP s'exécute). Aujourd'hui Apache exécute PHP dans ses propre
 5. Le client a besoin, dans PHP-FPM, de : `memory_limit` = `256M`, `upload_max_filesize` = `32M` (avec un
    `post_max_size` au moins aussi grand), `date.timezone` = `Europe/Paris`. La page de test montre les valeurs
    qu'utilise PHP-FPM.
+""",
+    """
+**Hint 1.** Section @@ref:php@@: the five commands that move Apache to PHP-FPM are under the paragraph
+about the MPM; the table of the configuration files says which directory PHP-FPM reads. The virtual host
+is a plain one (section @@ref:vhosts@@).
+""": """
+**Indice 1.** Section @@ref:php@@ : les cinq commandes qui font passer Apache à PHP-FPM sont sous le
+paragraphe sur le MPM ; le tableau des fichiers de configuration dit quel répertoire PHP-FPM lit. L'hôte
+virtuel est un hôte simple (section @@ref:vhosts@@).
+""",
+    """
+**Hint 2.**
+
+- Disable first, enable next: `a2enmod mpm_event` refuses as long as `mpm_prefork` is there, and
+  `mpm_prefork` stays as long as mod_php needs it (`proceed due to conflicts`,
+  `need to be disabled first`).
+- After a change of MPM, **restart**: a `reload` stops Apache for good
+  (`The MPM cannot be changed during restart` in `error.log`), `systemctl restart apache2` starts it
+  again.
+- The page shows its PHP source: mod_php is gone, but no handler replaces it (`a2enconf`). A 503 with
+  `failed to make connection to backend`: PHP-FPM is not running.
+- The test page prints the values that count. Still 128M or 2M: the setting is in the files of `cli` or
+  `apache2`, or PHP-FPM was not restarted.
+""": """
+**Indice 2.**
+
+- Désactivez d'abord, activez ensuite : `a2enmod mpm_event` refuse tant que `mpm_prefork` est là, et
+  `mpm_prefork` reste tant que mod_php en a besoin (`proceed due to conflicts`,
+  `need to be disabled first`).
+- Après un changement de MPM, **redémarrez** : un `reload` arrête Apache pour de bon
+  (`The MPM cannot be changed during restart` dans `error.log`), `systemctl restart apache2` le relance.
+- La page montre son code PHP : mod_php est parti, mais aucun gestionnaire ne le remplace (`a2enconf`).
+  Un 503 avec `failed to make connection to backend` : PHP-FPM ne tourne pas.
+- La page de test affiche les valeurs qui comptent. Encore 128M ou 2M : le réglage est dans les fichiers
+  de `cli` ou d'`apache2`, ou PHP-FPM n'a pas été redémarré.
+""",
+    """
+**Hint 3.** On `apache`, the file `/etc/apache2/sites-available/{a4}.conf`:
+
+```apache
+{conf}```
+
+the file `{dir}/conf.d/99-webnest.ini`:
+
+```ini
+{ini}```
+
+then:
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event proxy_fcgi setenvif
+a2enconf {fpm}
+a2ensite {a4}
+systemctl enable {fpm} apache2
+systemctl restart {fpm} apache2
+```
+""": """
+**Indice 3.** Sur `apache`, le fichier `/etc/apache2/sites-available/{a4}.conf` :
+
+```apache
+{conf}```
+
+le fichier `{dir}/conf.d/99-webnest.ini` :
+
+```ini
+{ini}```
+
+puis :
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event proxy_fcgi setenvif
+a2enconf {fpm}
+a2ensite {a4}
+systemctl enable {fpm} apache2
+systemctl restart {fpm} apache2
+```
 """,
     """
 **Solution.**
@@ -4125,6 +4858,87 @@ Section @@ref:nginx@@. Sur `nginx` :
 6. L'en-tête `Server` est simplement `nginx`, sans la version.
 """,
     """
+**Hint 1.** Section @@ref:nginx@@: the first example has the site with its log and the redirect of a
+bare name, the paragraph about the default server has the block that answers nobody, and the list
+between them has the directive that hides the version.
+""": """
+**Indice 1.** Section @@ref:nginx@@ : le premier exemple contient le site avec son journal et la
+redirection d'un nom nu, le paragraphe sur le serveur par défaut contient le bloc qui ne répond à
+personne, et la liste placée entre les deux la directive qui cache la version.
+""",
+    """
+**Hint 2.**
+
+- `nginx -t` before each reload. `a duplicate default server for 0.0.0.0:80`: the site delivered with
+  the image is still in `/etc/nginx/sites-enabled/`; remove its link.
+- Every request with an unknown name must end with `Empty reply from server`, and so must
+  `curl http://{nginx}/`: this address is a name nobody declared.
+- `curl -I http://{n1}.test/about.html`: `Location:` must keep `/about.html`. Without `$request_uri` it
+  leads to the home page.
+- `server_tokens` belongs to the `http` context: at the top of a file of `conf.d/`, outside every
+  `server` block, it is good for all the sites.
+""": """
+**Indice 2.**
+
+- `nginx -t` avant chaque rechargement. `a duplicate default server for 0.0.0.0:80` : le site livré avec
+  l'image est encore dans `/etc/nginx/sites-enabled/` ; supprimez son lien.
+- Toute requête avec un nom inconnu doit finir par `Empty reply from server`, et `curl http://{nginx}/`
+  aussi : cette adresse est un nom que personne n'a déclaré.
+- `curl -I http://{n1}.test/about.html` : `Location:` doit garder `/about.html`. Sans `$request_uri`, il
+  mène à la page d'accueil.
+- `server_tokens` appartient au contexte `http` : en haut d'un fichier de `conf.d/`, hors de tout bloc
+  `server`, elle vaut pour tous les sites.
+""",
+    """
+**Hint 3.** On `nginx`, three files in `/etc/nginx/conf.d/`; `00-default.conf`:
+
+```nginx
+{conf_default}```
+
+`{n1}.conf`:
+
+```nginx
+{conf_n1}```
+
+`{n2}.conf`:
+
+```nginx
+{conf_n2}```
+
+then:
+
+```
+rm /etc/nginx/sites-enabled/default
+nginx -t
+systemctl enable nginx
+systemctl restart nginx
+```
+""": """
+**Indice 3.** Sur `nginx`, trois fichiers dans `/etc/nginx/conf.d/` ; `00-default.conf` :
+
+```nginx
+{conf_default}```
+
+`{n1}.conf` :
+
+```nginx
+{conf_n1}```
+
+`{n2}.conf` :
+
+```nginx
+{conf_n2}```
+
+puis :
+
+```
+rm /etc/nginx/sites-enabled/default
+nginx -t
+systemctl enable nginx
+systemctl restart nginx
+```
+""",
+    """
 **Solution.** `systemctl enable --now nginx`, `rm /etc/nginx/sites-enabled/default` (a second
 `default_server` would be refused), then:
 
@@ -4192,6 +5006,89 @@ oublié). Sur `nginx` :
 3. Rien sous `/uploads/` n'est jamais exécuté comme du PHP (403 ou 404), et `/.git/config` n'est jamais servi.
 """,
     """
+**Hint 1.** The settings of a pool are at the end of section @@ref:php@@; the PHP location, the front
+controller, the directories that must never run code and the creation of the system user are in section
+@@ref:nginx-php@@.
+""": """
+**Indice 1.** Les réglages d'un pool sont à la fin de la section @@ref:php@@ ; la location PHP, le
+contrôleur frontal, les répertoires qui ne doivent jamais exécuter de code et la création de
+l'utilisateur système sont dans la section @@ref:nginx-php@@.
+""",
+    """
+**Hint 2.**
+
+- The user first: `php-fpm8.4 -t` says `cannot get uid for user` as long as `{n3}` does not exist, and
+  PHP-FPM does not start.
+- `/var/log/nginx/error.log` tells two mistakes apart: `Permission denied`, the owner of the socket
+  (`ls -l /run/php`); `No such file or directory`, a path that differs between the pool and nginx, or
+  PHP-FPM not restarted.
+- `File not found.` instead of the page: `SCRIPT_FILENAME` is missing, the file `fastcgi_params` does
+  not set it.
+- `location /uploads/` alone does not stop a script: the regular expression of PHP still wins over a
+  plain prefix. `^~` and the nested location of the course do it. Try `/uploads/shell.php` (no line
+  `EXECUTED=`) and `/.git/config`.
+""": """
+**Indice 2.**
+
+- L'utilisateur d'abord : `php-fpm8.4 -t` dit `cannot get uid for user` tant que `{n3}` n'existe pas, et
+  PHP-FPM ne démarre pas.
+- `/var/log/nginx/error.log` distingue deux erreurs : `Permission denied`, le propriétaire de la socket
+  (`ls -l /run/php`) ; `No such file or directory`, un chemin différent entre le pool et nginx, ou
+  PHP-FPM pas redémarré.
+- `File not found.` à la place de la page : il manque `SCRIPT_FILENAME`, le fichier `fastcgi_params` ne
+  le définit pas.
+- `location /uploads/` seule n'arrête pas un script : l'expression régulière de PHP l'emporte encore sur
+  un simple préfixe. `^~` et la location imbriquée du cours le font. Essayez `/uploads/shell.php` (pas
+  de ligne `EXECUTED=`) et `/.git/config`.
+""",
+    """
+**Hint 3.** On `nginx`:
+
+```
+useradd --system --no-create-home --shell /usr/sbin/nologin {n3}
+```
+
+the file `{dir}/pool.d/{n3}.conf`:
+
+```ini
+{pool}```
+
+the file `/etc/nginx/conf.d/{n3}.conf`:
+
+```nginx
+{conf}```
+
+then:
+
+```
+systemctl enable {fpm} nginx
+systemctl restart {fpm} nginx
+```
+""": """
+**Indice 3.** Sur `nginx` :
+
+```
+useradd --system --no-create-home --shell /usr/sbin/nologin {n3}
+```
+
+le fichier `{dir}/pool.d/{n3}.conf` :
+
+```ini
+{pool}```
+
+le fichier `/etc/nginx/conf.d/{n3}.conf` :
+
+```nginx
+{conf}```
+
+puis :
+
+```
+systemctl enable {fpm} nginx
+systemctl restart {fpm} nginx
+```
+""",
+    """
 **Solution.** `useradd --system --no-create-home --shell /usr/sbin/nologin {n3}`, the pool:
 
 ```ini
@@ -4232,6 +5129,15 @@ with mode 0660, which status does nginx answer for a PHP page? @@{{p6_status:>{c
 """: """
 **Question.** nginx tourne sous l'utilisateur `nginx`. Tant que la socket du pool appartient à `www-data` (ou à
 root) avec le mode 0660, quel code d'état nginx répond-il pour une page PHP ? @@{{p6_status:>{choices}}}@@
+""",
+    """
+**Hint 1.** Remove the two lines `listen.owner` and `listen.group` of your pool for a moment, restart
+PHP-FPM and read the first line of `curl -i` on the page. The end of section @@ref:nginx-php@@ explains
+this case too.
+""": """
+**Indice 1.** Retirez un instant les deux lignes `listen.owner` et `listen.group` de votre pool,
+redémarrez PHP-FPM et lisez la première ligne de `curl -i` sur la page. La fin de la section
+@@ref:nginx-php@@ explique aussi ce cas.
 """,
     "www.{n3}.test runs its PHP page": "www.{n3}.test exécute sa page PHP",
     "the pool runs as the user {n3}": "le pool tourne sous l'utilisateur {n3}",
@@ -4275,6 +5181,75 @@ installé MariaDB et l'a laissé tourner, sans grand soin.
 
 Test depuis `nginx` : `mariadb -h db -u {user} -p {db_name}`. Depuis toute autre machine, la même commande doit
 être refusée.
+""",
+    """
+**Hint 1.** Section @@ref:mariadb@@: the paragraph about the files for the network, the block of SQL for
+the accounts and their rights, the paragraph about securing a server for the audit, and the table of the
+errors of the client.
+""": """
+**Indice 1.** Section @@ref:mariadb@@ : le paragraphe sur les fichiers pour le réseau, le bloc de SQL
+pour les comptes et leurs droits, le paragraphe sur la sécurisation d'un serveur pour l'audit, et le
+tableau des erreurs du client.
+""",
+    """
+**Hint 2.**
+
+- Running is not enabled: `systemctl is-enabled mariadb`.
+- An account is a name **and** a host: the two anonymous ones are written `''@'<host>'`, and only one of
+  the `root` accounts must go.
+- `ss -ltn` still shows `127.0.0.1:3306` after the restart: your file is read before `50-server.cnf`,
+  the last value read wins.
+- `No database selected` during the import: the export creates no database, create it and name it on the
+  command line. Then `Can't connect to server on 'db' (115)` from `nginx` means the network,
+  `Access denied` the password or the host of the account.
+""": """
+**Indice 2.**
+
+- Tourner n'est pas être activé : `systemctl is-enabled mariadb`.
+- Un compte est un nom **et** un hôte : les deux comptes anonymes s'écrivent `''@'<hôte>'`, et un seul
+  des comptes `root` doit partir.
+- `ss -ltn` montre encore `127.0.0.1:3306` après le redémarrage : votre fichier est lu avant
+  `50-server.cnf`, la dernière valeur lue l'emporte.
+- `No database selected` pendant l'import : l'export ne crée pas de base, créez-la et nommez-la sur la
+  ligne de commande. Ensuite, `Can't connect to server on 'db' (115)` depuis `nginx` veut dire le
+  réseau, `Access denied` le mot de passe ou l'hôte du compte.
+""",
+    """
+**Hint 3.** On `db`, in `mariadb`:
+
+```sql
+{sql}```
+
+the file `/etc/mysql/mariadb.conf.d/60-network.cnf`:
+
+```ini
+{cnf}```
+
+then:
+
+```
+mariadb {db_name} < /root/shop.sql
+systemctl enable mariadb
+systemctl restart mariadb
+```
+""": """
+**Indice 3.** Sur `db`, dans `mariadb` :
+
+```sql
+{sql}```
+
+le fichier `/etc/mysql/mariadb.conf.d/60-network.cnf` :
+
+```ini
+{cnf}```
+
+puis :
+
+```
+mariadb {db_name} < /root/shop.sql
+systemctl enable mariadb
+systemctl restart mariadb
+```
 """,
     """
 **Solution.** `systemctl enable mariadb`, then as root (`mariadb`, through the unix socket):
@@ -4353,6 +5328,138 @@ web est à votre choix : Apache ou nginx, avec PHP-FPM ou mod_php.
    électronique).
 4. Publiez un article intitulé **{post_title}** dont le texte contient `{post_token}`.
 5. Permaliens *Titre de la publication* (`/%postname%/`) : l'article est à l'adresse `http://{blog}/{slug}/`.
+""",
+    """
+**Hint 1.** Section @@ref:wordpress@@: the five steps of the installation with the SQL of the account,
+then the paragraph about the permalinks, with the rules of the `.htaccess`. The web server is configured
+as for the other sites (sections @@ref:vhosts@@ and @@ref:php@@, or @@ref:nginx-php@@).
+""": """
+**Indice 1.** Section @@ref:wordpress@@ : les cinq étapes de l'installation avec le SQL du compte, puis
+le paragraphe sur les permaliens, avec les règles du `.htaccess`. Le serveur web se configure comme pour
+les autres sites (sections @@ref:vhosts@@ et @@ref:php@@, ou @@ref:nginx-php@@).
+""",
+    """
+**Hint 2.**
+
+- The browser tells you what is wrong: `Neither /etc/wordpress/config-... could be found`, it is still
+  the `wp-config.php` of Debian; `Error establishing a database connection`, one of the four `DB_`
+  values, or MariaDB stopped.
+- Open the installer as `http://{blog}/`, never by the address of `cms`: WordPress keeps the name used
+  at that moment for all its links.
+- After *Post name*, the home page works but the post answers 404: its address is not a file, the web
+  server must send it to `index.php`. With Apache it takes three things: `mod_rewrite`, `AllowOverride`,
+  and the rules in `.htaccess`, which WordPress shows you but cannot write itself here.
+- A change of `wp-config.php` takes about two seconds to be seen: PHP keeps the compiled file.
+""": """
+**Indice 2.**
+
+- Le navigateur vous dit ce qui ne va pas : `Neither /etc/wordpress/config-... could be found`, c'est
+  encore le `wp-config.php` de Debian ; `Error establishing a database connection`, l'une des quatre
+  valeurs `DB_`, ou MariaDB arrêté.
+- Ouvrez l'installateur par `http://{blog}/`, jamais par l'adresse de `cms` : WordPress garde le nom
+  utilisé à ce moment-là pour tous ses liens.
+- Après *Post name*, la page d'accueil marche mais l'article répond 404 : son adresse n'est pas un
+  fichier, le serveur web doit l'envoyer à `index.php`. Avec Apache, il faut trois choses :
+  `mod_rewrite`, `AllowOverride`, et les règles dans le `.htaccess`, que WordPress vous montre mais ne
+  peut pas écrire lui-même ici.
+- Un changement de `wp-config.php` met environ deux secondes à se voir : PHP garde le fichier compilé.
+""",
+    """
+**Hint 3.** On `cms`, `systemctl enable --now mariadb`, then in `mariadb`:
+
+```sql
+{sql}```
+
+the files:
+
+```
+cp -a /usr/share/wordpress {root}
+rm {root}/wp-config.php {root}/.htaccess
+cp {root}/wp-config-sample.php {root}/wp-config.php
+mkdir -p {root}/wp-content/uploads
+chown www-data:www-data {root}/wp-content/uploads
+```
+
+in `{root}/wp-config.php`, these three lines, and a long random text of your own in each of the eight
+keys:
+
+```php
+define( 'DB_NAME', '{wp_db}' );
+define( 'DB_USER', '{wp_user}' );
+define( 'DB_PASSWORD', '{wp_pw}' );
+```
+
+the file `/etc/apache2/sites-available/blog.conf`:
+
+```apache
+{conf}```
+
+the file `{root}/.htaccess`:
+
+```apache
+{htaccess}```
+
+then:
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event proxy_fcgi setenvif rewrite
+a2enconf {fpm}
+a2ensite blog
+systemctl enable {fpm} apache2
+systemctl restart {fpm} apache2
+```
+
+On `client`, `firefox http://{blog}/`: the installer, then the post, then **Settings → Permalinks → Post
+name → Save**.
+""": """
+**Indice 3.** Sur `cms`, `systemctl enable --now mariadb`, puis dans `mariadb` :
+
+```sql
+{sql}```
+
+les fichiers :
+
+```
+cp -a /usr/share/wordpress {root}
+rm {root}/wp-config.php {root}/.htaccess
+cp {root}/wp-config-sample.php {root}/wp-config.php
+mkdir -p {root}/wp-content/uploads
+chown www-data:www-data {root}/wp-content/uploads
+```
+
+dans `{root}/wp-config.php`, ces trois lignes, et un long texte aléatoire à vous dans chacune des huit
+clés :
+
+```php
+define( 'DB_NAME', '{wp_db}' );
+define( 'DB_USER', '{wp_user}' );
+define( 'DB_PASSWORD', '{wp_pw}' );
+```
+
+le fichier `/etc/apache2/sites-available/blog.conf` :
+
+```apache
+{conf}```
+
+le fichier `{root}/.htaccess` :
+
+```apache
+{htaccess}```
+
+puis :
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event proxy_fcgi setenvif rewrite
+a2enconf {fpm}
+a2ensite blog
+systemctl enable {fpm} apache2
+systemctl restart {fpm} apache2
+```
+
+Sur `client`, `firefox http://{blog}/` : l'installateur, puis l'article, puis **Settings → Permalinks →
+Post name → Save**.
 """,
     """
 **Solution** (Apache and PHP-FPM). `systemctl enable --now mariadb`, then in `mariadb`:
@@ -4448,6 +5555,66 @@ WebNest, sont dans `{ssl}/` (`www.{a1}.test.crt`, `www.{a1}.test.key` ; l'autori
 Gardez le site HTTP de la partie 2 tel quel : pas de redirection vers HTTPS.
 """,
     """
+**Hint 1.** Section @@ref:https@@: the whole virtual host is there, and the list under it says which
+module each line needs, and which MPM HTTP/2 refuses. Changing the MPM is in section @@ref:php@@.
+""": """
+**Indice 1.** Section @@ref:https@@ : l'hôte virtuel complet y est, et la liste qui le suit dit de quel
+module chaque ligne a besoin, et quel MPM HTTP/2 refuse. Le changement de MPM est dans la section
+@@ref:php@@.
+""",
+    """
+**Hint 2.**
+
+- A new file for this site: do not touch the one of port 80, which must go on answering without a
+  redirect.
+- `Invalid command 'SSLEngine'` or `'Header'` in `apache2ctl configtest`: the module of this directive
+  is not enabled.
+- `curl -sv --cacert {ssl}/ca.crt --http2 https://www.{a1}.test/ -o /dev/null` from `client` must say
+  `using HTTP/2`. If not, `error.log` says `The mpm module (prefork.c) is not supported by mod_http2`.
+- `unable to get local issuer certificate` is not a fault of the server: `--cacert` was forgotten.
+""": """
+**Indice 2.**
+
+- Un nouveau fichier pour ce site : ne touchez pas à celui du port 80, qui doit continuer à répondre
+  sans redirection.
+- `Invalid command 'SSLEngine'` ou `'Header'` dans `apache2ctl configtest` : le module de cette
+  directive n'est pas activé.
+- `curl -sv --cacert {ssl}/ca.crt --http2 https://www.{a1}.test/ -o /dev/null` depuis `client` doit dire
+  `using HTTP/2`. Sinon, `error.log` dit `The mpm module (prefork.c) is not supported by mod_http2`.
+- `unable to get local issuer certificate` n'est pas une faute du serveur : vous avez oublié `--cacert`.
+""",
+    """
+**Hint 3.** On `apache`, the file `/etc/apache2/sites-available/{a1}-ssl.conf`:
+
+```apache
+{conf}```
+
+then (the first command and `mpm_event` change nothing if part 4 is done):
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event ssl http2 headers
+a2ensite {a1}-ssl
+systemctl enable apache2
+systemctl restart apache2
+```
+""": """
+**Indice 3.** Sur `apache`, le fichier `/etc/apache2/sites-available/{a1}-ssl.conf` :
+
+```apache
+{conf}```
+
+puis (la première commande et `mpm_event` ne changent rien si la partie 4 est faite) :
+
+```
+a2dismod php8.4 mpm_prefork
+a2enmod mpm_event ssl http2 headers
+a2ensite {a1}-ssl
+systemctl enable apache2
+systemctl restart apache2
+```
+""",
+    """
 **Solution.** HTTP/2 needs the MPM `event` (part 4: mod_php disabled): `a2enmod ssl http2 headers`, then
 
 ```apache
@@ -4490,6 +5657,80 @@ Section @@ref:hardening@@. Sur `cms`, une fois que le blog de la partie 8 foncti
 3. `wp-config.php` (mots de passe, clés) n'est pas lisible par les autres utilisateurs de la machine ; le site
    continue de fonctionner.
 4. Rien sous `wp-content/uploads/` n'est jamais exécuté comme du PHP (l'évaluation y dépose un script de test).
+""",
+    """
+**Hint 1.** Section @@ref:hardening@@: the line for `wp-config.php` and the two blocks of Apache are
+under the table, the forms for nginx after them; the table gives the mode and the group of
+`wp-config.php`.
+""": """
+**Indice 1.** Section @@ref:hardening@@ : la ligne pour `wp-config.php` et les deux blocs d'Apache sont
+sous le tableau, les formes pour nginx après eux ; le tableau donne le mode et le groupe de
+`wp-config.php`.
+""",
+    """
+**Hint 2.**
+
+- Look at the blog again after each step: with mode 600 and root as owner, PHP cannot read
+  `wp-config.php` any more and the whole site answers 500 (`Failed opening required` in the log). The
+  group is what lets it in.
+- `curl -i -X POST http://{blog}/xmlrpc.php` answers 200 before, 403 after.
+- For the uploads, make the test yourself: a small `.php` file in `{root}/wp-content/uploads/`, asked
+  with `curl`, must be refused, not run. Remove it afterwards.
+- Put these rules in the configuration of the server, not in a `.htaccess` of `uploads/`: PHP can write
+  in this directory, so an attacker could change them.
+""": """
+**Indice 2.**
+
+- Regardez de nouveau le blog après chaque étape : avec le mode 600 et root comme propriétaire, PHP ne
+  peut plus lire `wp-config.php` et tout le site répond 500 (`Failed opening required` dans le journal).
+  C'est le groupe qui le laisse entrer.
+- `curl -i -X POST http://{blog}/xmlrpc.php` répond 200 avant, 403 après.
+- Pour les fichiers envoyés, faites le test vous-même : un petit fichier `.php` dans
+  `{root}/wp-content/uploads/`, demandé avec `curl`, doit être refusé, pas exécuté. Supprimez-le
+  ensuite.
+- Mettez ces règles dans la configuration du serveur, pas dans un `.htaccess` de `uploads/` : PHP peut
+  écrire dans ce répertoire, un attaquant pourrait donc les changer.
+""",
+    """
+**Hint 3.** On `cms`, in `{root}/wp-config.php`, before the comment `That's all, stop editing!`:
+
+```php
+define( 'DISALLOW_FILE_EDIT', true );
+```
+
+with Apache, the file `/etc/apache2/conf-available/blog-hardening.conf`:
+
+```apache
+{conf}```
+
+then:
+
+```
+chown root:www-data {root}/wp-config.php
+chmod 640 {root}/wp-config.php
+a2enconf blog-hardening
+systemctl reload apache2
+```
+""": """
+**Indice 3.** Sur `cms`, dans `{root}/wp-config.php`, avant le commentaire `That's all, stop editing!` :
+
+```php
+define( 'DISALLOW_FILE_EDIT', true );
+```
+
+avec Apache, le fichier `/etc/apache2/conf-available/blog-hardening.conf` :
+
+```apache
+{conf}```
+
+puis :
+
+```
+chown root:www-data {root}/wp-config.php
+chmod 640 {root}/wp-config.php
+a2enconf blog-hardening
+systemctl reload apache2
+```
 """,
     """
 **Solution.** In `wp-config.php`, before *That's all, stop editing!*:

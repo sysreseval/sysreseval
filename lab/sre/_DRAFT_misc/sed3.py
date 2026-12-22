@@ -42,7 +42,7 @@ from ipaddress import IPv4Network
 from itertools import groupby
 from typing import Callable, Dict, List
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
@@ -1253,6 +1253,37 @@ as `sh /usr/local/bin/render` on two pairs of files, then as `render` on the fir
 Sections @@ref:buffers@@ and @@ref:hold@@ of the Informations tab. On `logs`, write the four scripts below in
 `/root/sed`, then check them with `sed-check`.
 """)
+            + hint(tr("""
+**Hint 1.** The cycle and the two buffers are in section @@ref:buffers@@, `h`, `H`, `g`, `G` and `x`
+with their classic uses in section @@ref:hold@@, the ways to see the buffers in section @@ref:method@@.
+The outputs to obtain are in `/root/sed/expected`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Write on paper what the pattern space and the hold space hold after each command, for the first three
+  lines of the file.
+- An empty line too many at the start or at the end of the output comes from line 1, where the hold
+  space is still empty.
+- `tac.sed` and `prefix.sed` run without `-n`: what you do not delete is printed. `before.sed` and
+  `last.sed` run with `-n`: only `p` prints.
+- `sed --debug` prints the pattern space after `PATTERN:` and, when a command has changed it, the hold
+  space after `HOLD:`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** Look at the buffers on a file of three lines; `l` shows a newline as `\\n` and the end as
+`$`:
+
+```
+printf 'a\\nb\\nc\\n' > /tmp/abc
+sed -n 'x;l' /tmp/abc
+sed -n 'H;${x;l}' /tmp/abc
+sed --debug -n 'x;l' /tmp/abc
+```
+
+The second command shows the line before each line (nothing on line 1), the third one the lines
+gathered, each after a newline. Then, after each script, `sed-check NAME`.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `logs`: two deployment logs (`tac`: several days, then one
 line), two kernel logs (`before`: the word on line 1, then on the last line; two lines in a row in both),
@@ -1271,6 +1302,27 @@ Command: `sed -f /root/sed/tac.sed FILE`, `FILE` a log such as `/var/log/deploy.
 Print the lines of the file in **reverse order**, the last one first, as the command `tac` does. Empty
 lines are lines like the others. One file of the evaluation has a single line.
 """)
+            + hint(tr("""
+**Hint 1.** `G`, `h` and the way to guard a command on line 1 are in section @@ref:hold@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Each cycle builds "this line, then all the lines before it, the newest first": the hold space, which
+  holds the lines before, is appended to the line, and the result is saved for the next cycle.
+- An empty line too many at the end of the output: the hold space was appended on line 1 too, where it
+  is empty.
+- Every step is printed, longer and longer: delete the pattern space on every line but the last one.
+  This `d` ends the cycle, so the copy to the hold space comes before it.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `logs`, in `/root/sed/tac.sed`:
+
+```
+{program}```
+
+then `sed-check tac`.
+""").format(program=sol("tac").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** The hold space gathers the lines read so far, newest first: each line gets the hold space
 appended (`G`, not on line 1, where it is empty), the result goes back to the hold space (`h`), and only
@@ -1294,6 +1346,28 @@ a line of the file may be printed twice. A line `{word}` on line 1 has no line b
 alone (no empty line before it). In the files of the evaluation, `{word}` is on line 1 in one, on the
 last line in the other, and on two lines in a row in both.
 """).format(word=d.word)
+            + hint(tr("""
+**Hint 1.** `h`, `x` and the first classic use ("the line before the last one") are in section
+@@ref:hold@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- **Every** line, not only those that match, is copied to the hold space, as the last command of the
+  script: at the next cycle, the hold space is the line before.
+- On a line that holds `{word}`: exchange the two spaces, print, exchange them back, print.
+- An empty line at the start of the output: the first of these two prints ran on line 1.
+- The line printed before a match is not the right one: a `d` or a `b` in the block has skipped the
+  copy.
+""").format(word=d.word), level=2)
+            + hint(tr("""
+**Hint 3.** On `logs`, in `/root/sed/before.sed`:
+
+```
+{program}```
+
+then `sed-check before`.
+""").format(program=sol("before").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** Every line goes to the hold space (`h`, last), so when a line matches, the hold space is
 the line before it: exchanged, printed (not on line 1, where the hold space is empty), exchanged back,
@@ -1319,6 +1393,29 @@ the comments and the empty lines are not printed.
 The files of the evaluation have settings before the first section (in one of them), an empty section, a
 section name with a dot (`[web.front]`, printed `web.front.port=80`), and values that hold `=` and `]`.
 """)
+            + hint(tr("""
+**Hint 1.** The last item of section @@ref:hold@@: a value carried from line to line, fetched with
+`G`, and the substitution that swaps the two parts around `\\n`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- In this order: the comments (`;` **and** `#`) and the empty lines deleted; the headers; all that is
+  left is a setting.
+- On a header, keep only the name, **with the dot after it**, copy it to the hold space, then delete the
+  line. With the dot added on the settings instead, a setting before the first section would start with
+  a dot.
+- After `G`, a setting is followed by a newline and the prefix: swap the two parts, without the newline.
+- A header starts with `[` **and** ends with `]`: `\\[` and `\\]` in the regex. A value may hold a `]`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `logs`, in `/root/sed/prefix.sed`:
+
+```
+{program}```
+
+then `sed-check prefix`.
+""").format(program=sol("prefix").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A header puts `section.` in the hold space and is deleted; each setting gets the hold space
 appended (`G`), and the substitution puts the part after the newline first. Before any section the hold
@@ -1341,6 +1438,28 @@ Print the **last** line that records a login of `{user}`: a line holding `Accept
 The files of the evaluation have failed logins of `{user}` (`Failed password for {user}`), logins of a user
 whose name starts with `{user}`, and in one of them the last login of `{user}` is the last line of the file.
 """).format(user=d.user)
+            + hint(tr("""
+**Hint 1.** The classic use "the last line that starts with `Disk `" of section @@ref:hold@@, and the
+test `/./p` of the same section.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Each login replaces the one kept in the hold space; nothing is printed before the last line of the
+  file.
+- `/var/log/auth.log.1` ends with a login of `{user}`: the command that keeps a login must stand
+  **before** the block of the last line.
+- The address holds `Accepted`, then ` for {user} from ` with its spaces: without `Accepted`, a failed
+  login is kept; without the space after the name, a user whose name starts with `{user}` is.
+""").format(user=d.user), level=2)
+            + hint(tr("""
+**Hint 3.** On `logs`, in `/root/sed/last.sed`:
+
+```
+{program}```
+
+then `sed-check last`.
+""").format(program=sol("last").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** Each login of `{user}` replaces the hold space; on the last line, the hold space is
 printed (`/./`: not when it is empty):
@@ -1363,6 +1482,31 @@ printed (`/./`: not when it is empty):
 Sections @@ref:multiline@@ and @@ref:branch@@. On `build`, write the four scripts below in `/root/sed`;
 each is run as `sed -f /root/sed/NAME.sed FILE`.
 """)
+            + hint(tr("""
+**Hint 1.** `N`, `P`, `D` and the sliding window are in section @@ref:multiline@@, the labels, `t` and
+the loops that end in section @@ref:branch@@. The data are in `/srv/build`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `exit status 124 (expected 0)` in `sed-check`: the script was stopped after 5 seconds, a loop never
+  ends. By hand, start your tries with `timeout 5 sed ...`.
+- A regex sees a newline only after `N` has put one into the pattern space: `\\n` in the regex of an `s`
+  alone on a line never matches.
+- Try the last line of each file: `N` has nothing to read there, `$!N` skips it.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `build`, the ends of lines and the tabs of the data, then a window of two lines that
+slides over three lines:
+
+```
+cat -A /srv/build/Dockerfile
+cat -A /srv/build/README.txt
+printf '1\\n2\\n3\\n' | sed -n '$!N;l;D'
+```
+
+The last command prints `1\\n2$`, `2\\n3$`, then `3$`. After each script, `sed-check NAME`.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `build`: two Dockerfiles (`join`: commands on up to five
 lines, indented by spaces and tabs, a backslash inside a line, a backslash on the last line in the
@@ -1386,6 +1530,28 @@ one line. `RUN a && \\` then `    b` gives `RUN a &&  b` (the space before the b
 A backslash elsewhere than at the end of a line stays, and so does a backslash at the end of the **last**
 line of the file (there is no next line), which is the case in one file of the evaluation.
 """)
+            + hint(tr("""
+**Hint 1.** The loop that joins the lines ending with a comma, and the paragraph after it on the last
+line, are in section @@ref:branch@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- In a regex, a literal backslash is `\\\\`: "ends with a backslash" is `/\\\\$/`.
+- After the next line is appended, replace the backslash, the newline and the blanks that follow (spaces
+  **and** tabs) by one space, then start again: the line just joined may end with a backslash too.
+- Only two lines of a longer command are joined: the jump back to the label is missing.
+- `exit status 124`: the `Dockerfile` ends with a backslash, where there is nothing to append. A `b`
+  goes back for ever; a `t` goes back only when the `s` has changed something.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `build`, in `/root/sed/join.sed`:
+
+```
+{program}```
+
+then `sed-check join`.
+""").format(program=sol("join").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A loop: while the pattern space ends with a backslash, append the next line (`$!N`: not
 after the last line), replace the backslash, the newline and the blanks by a space, and start again:
@@ -1405,6 +1571,28 @@ one empty line, as `cat -s` does. An empty line has nothing on it: a line of bla
 stays. In the files of the evaluation, one starts with empty lines, the other ends with them: there too
 one empty line stays.
 """)
+            + hint(tr("""
+**Hint 1.** `N` and `D` in the table of section @@ref:multiline@@; what `N` does on the last line in
+section @@ref:buffers@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two commands are enough. An empty line takes the next line with it; when that one is empty too, the
+  pattern space ends with a newline.
+- `D` then drops the first empty line and starts again with the second one, without reading: a run of
+  any length comes down to one line.
+- `/^$/d` removes every empty line, the one to keep too.
+- A line of blanks is not empty: `^$` and not `^[[:space:]]*$`. `cat -A /srv/build/README.txt` shows it.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `build`, in `/root/sed/squeeze.sed`:
+
+```
+{program}```
+
+then `sed-check squeeze`.
+""").format(program=sol("squeeze").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** An empty line takes the next line with it; if that one is empty too, `D` drops the first
 one and starts again with the second, without reading a new line:
@@ -1427,6 +1615,28 @@ starts with two spaces keeps one (`description: a long` then `  text` gives `des
 The files of the evaluation have lines folded twice, and in one of them the last line of the file is a
 continuation line.
 """)
+            + hint(tr("""
+**Hint 1.** The sliding window `$!N`, a test, then `P;D` is in section @@ref:multiline@@, the loop
+with `t` in section @@ref:branch@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The next line is a continuation when the newline is followed by a space: remove these two characters,
+  and no more. With `\\n *`, a line that starts with two spaces loses both.
+- After a join, append one more line and test again: a line may be folded twice. This is a loop with
+  `t`.
+- When nothing was joined, the first line is complete: print it alone and keep the rest for the next
+  cycle. `p` would print the two lines of the window.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `build`, in `/root/sed/unfold.sed`:
+
+```
+{program}```
+
+then `sed-check unfold`.
+""").format(program=sol("unfold").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** A sliding window: the next line is appended, joined while it is a continuation (a loop for
 the lines folded twice), then the first line is printed and the rest kept for the next cycle:
@@ -1447,6 +1657,28 @@ more**, whatever is around it), put a comma every three digits from the right: `
 at its start, at its end, between parentheses, or followed by letters (`the 1234567th request` gives
 `the 1,234,567th request`).
 """)
+            + hint(tr("""
+**Hint 1.** The loop that repeats a substitution as long as it changes something is in section
+@@ref:branch@@; the script runs without `-E`, so the groups are `\\(...\\)` and the counts `\\{3\\}`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- One comma per turn, from the right: a digit, three digits, then the end of the line **or** a character
+  that is no digit. The comma just added is such a character, so the next turn finds the group on its
+  left.
+- Three groups: the character that follows the number must come back in the replacement.
+- `1234567` comes out as `1234,567`: `s///g` does not look again at what it has written; the loop does.
+- `\\>` after the three digits misses `1234567th`: there is no end of word before a letter.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `build`, in `/root/sed/thousands.sed`:
+
+```
+{program}```
+
+then `sed-check thousands`.
+""").format(program=sol("thousands").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** One comma per substitution, the rightmost group of three digits of a number first: a digit,
 three digits, then the end of the line or a character that is no digit; the loop repeats until no comma
@@ -1470,6 +1702,34 @@ can be added (a single `s///g` adds one comma per number):
 Sections @@ref:files@@ and @@ref:scripts@@. `ops` deploys the sites: it fills templates and sorts the logs
 of the application.
 """)
+            + hint(tr("""
+**Hint 1.** `w` and the files that it creates are in section @@ref:files@@; a command found by its
+name, a sed script written by sed and the characters to escape are in section @@ref:scripts@@. The data
+are in `/srv/deploy` and `/var/log/app/app.log`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `sed-check render` runs the command by its name: `exit status 126` with `Permission denied` means that
+  the file has no execute bit.
+- Read a generated script before you run it: the first sed alone, its output on the screen.
+- A relative name after `w` is a file of the current directory: go to a new directory
+  (`cd $(mktemp -d)`) for your tries.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `ops`, the data of `render`, then two `w` commands of which the second one never
+writes:
+
+```
+cat -A /srv/deploy/vars.env
+cat /srv/deploy/site.conf.tmpl
+cd $(mktemp -d)
+printf 'a 1\\nb 2\\n' | sed -n -e '/^a/w a.log' -e '/^c/w c.log'
+ls -l
+```
+
+`ls` shows both files, `c.log` empty. Then, after each script, `sed-check NAME`.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `ops`: two pairs of variables and templates (`render`), two
 logs (`split`: every level, then no WARN line).
@@ -1497,6 +1757,36 @@ Do it with sed: a first sed writes, from `VARS`, one `s` command per variable, a
 commands on the template. The script starts with `#!/bin/sh` and is executable: the evaluation runs it as
 `sh /usr/local/bin/render` on two pairs of files, then as `render` (by its name) on the first pair.
 """)
+            + hint(tr("""
+**Hint 1.** Section @@ref:scripts@@ has all the pieces: the example `renames.txt` with `sed -f -`, the
+escape of a replacement, the first line and the execute bit of a command.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Aim: from the line `HOST=a/b`, the first sed writes `s/{host}/a\\/b/g`. With its two pairs of braces,
+  this command does not touch `{hostname}`.
+- Two `s` in the first sed: the special characters of the line escaped **first**, then the line
+  rewritten as a command. In the other order, the slashes of the command would be escaped too. `-n` and
+  the flag `p` leave the comments and the empty lines out.
+- `unknown option` in the message of the second sed: a `/` of a value was not escaped. `{name}` in the
+  middle of a value: its `&` was not.
+- No `-E` for the second sed: `{braces}` would no longer be two plain characters.
+""").format(host="{{HOST}}", hostname="{{HOSTNAME}}", name="{{NAME}}", braces="{{"), level=2)
+            + hint(tr("""
+**Hint 3.** On `ops`, in `/usr/local/bin/render`:
+
+```
+{program}```
+
+then:
+
+```
+chmod 755 /usr/local/bin/render
+render /srv/deploy/vars.env /srv/deploy/site.conf.tmpl
+sed-check render
+```
+""").format(program="".join(s for s in sol("render").splitlines(True) if not s.startswith("# "))), level=3)
             + instructor(tr("""
 **Solution.** The first sed escapes `\\`, `/` and `&` (the set `[\\/&]`), then turns each line
 `NAME=value` into `s/{{{{NAME}}}}/value/g`; the second one reads that script on its standard input (`-f -`).
@@ -1525,6 +1815,26 @@ no WARN line). Messages of other levels may hold the words ERROR and WARN.
 
 The evaluation runs the script in its work directory, then prints the two files.
 """)
+            + hint(tr("""
+**Hint 1.** The command `w FILE`, and when its file is created, are in section @@ref:files@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The level is the third field: describe the line from its start, two fields without space, each
+  followed by a space, then the level and a space. `/ERROR/` also takes the messages that hold the word.
+- The name of the file goes on to the end of the line: a `;`, a `}` or a comment written after it would
+  be a part of the name.
+- Nothing to do for a level without any line: sed creates both files when it starts.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `ops`, in `/root/sed/split.sed`:
+
+```
+{program}```
+
+then `sed-check split`.
+""").format(program=sol("split").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** Two `w` commands with an address on the third field; sed creates both files when it
 starts, before reading the first line, so `warnings.log` exists even when it stays empty:
@@ -1555,6 +1865,35 @@ Two more scripts on `ops`, run as `sed -f /root/sed/NAME.sed FILE`.
    first paragraph; in the other one it is in the last paragraph, which ends the file without an empty line
    after it, and that file starts with empty lines.
 """).format(topic=d.topic)
+            + hint(tr("""
+**Hint 1.** The sliding window is in section @@ref:multiline@@, `H` and the newline that it puts first
+in section @@ref:hold@@. A back-reference `\\1` may stand in the regex itself, as in sed 2.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `uniq.sed`: a window of two lines; the first one is printed **unless** the window is a text, a newline
+  and the same text, from `^` to `$`. `P`, not `p`: `p` prints both lines.
+- `paragraphs.sed`: a line that is not empty joins the paragraph in the hold space and is deleted. An
+  empty line ends the paragraph: exchange the two spaces, and delete what comes back unless it holds
+  `{topic}`.
+- The empty line in front of each paragraph comes from `H` itself: do not add one.
+- The last paragraph of the file has no empty line after it: when it is missing, its last line was
+  deleted as the others.
+""").format(topic=d.topic), level=2)
+            + hint(tr("""
+**Hint 3.** On `ops`, in `/root/sed/uniq.sed`:
+
+```
+{uniq}```
+
+and in `/root/sed/paragraphs.sed`:
+
+```
+{paragraphs}```
+
+then `sed-check uniq paragraphs`.
+""").format(uniq=sol("uniq").partition("\n")[2], paragraphs=sol("paragraphs").partition("\n")[2]), level=3)
             + instructor(tr("""
 **Solution.** `uniq.sed`: a window of two lines, the first one printed only when the second one is not the
 same (the back-reference `\\1` in the regex):
@@ -2080,6 +2419,65 @@ Sections @@ref:buffers@@ et @@ref:hold@@ de l'onglet Informations. Sur `logs`, �
 ci-dessous dans `/root/sed`, puis vérifiez-les avec `sed-check`.
 """,
     """
+**Hint 1.** The cycle and the two buffers are in section @@ref:buffers@@, `h`, `H`, `g`, `G` and `x`
+with their classic uses in section @@ref:hold@@, the ways to see the buffers in section @@ref:method@@.
+The outputs to obtain are in `/root/sed/expected`.
+""": """
+**Indice 1.** Le cycle et les deux espaces sont dans la section @@ref:buffers@@, `h`, `H`, `g`, `G` et
+`x` avec leurs usages classiques dans la section @@ref:hold@@, les moyens de voir les deux espaces dans
+la section @@ref:method@@. Les sorties à obtenir sont dans `/root/sed/expected`.
+""",
+    """
+**Hint 2.**
+
+- Write on paper what the pattern space and the hold space hold after each command, for the first three
+  lines of the file.
+- An empty line too many at the start or at the end of the output comes from line 1, where the hold
+  space is still empty.
+- `tac.sed` and `prefix.sed` run without `-n`: what you do not delete is printed. `before.sed` and
+  `last.sed` run with `-n`: only `p` prints.
+- `sed --debug` prints the pattern space after `PATTERN:` and, when a command has changed it, the hold
+  space after `HOLD:`.
+""": """
+**Indice 2.**
+
+- Écrivez sur papier ce que contiennent l'espace de travail et l'espace de réserve après chaque
+  commande, pour les trois premières lignes du fichier.
+- Une ligne vide de trop au début ou à la fin de la sortie vient de la ligne 1, où l'espace de réserve
+  est encore vide.
+- `tac.sed` et `prefix.sed` sont lancés sans `-n` : ce que vous ne supprimez pas s'affiche. `before.sed`
+  et `last.sed` sont lancés avec `-n` : seul `p` affiche.
+- `sed --debug` affiche l'espace de travail après `PATTERN:` et, quand une commande l'a changé, l'espace
+  de réserve après `HOLD:`.
+""",
+    """
+**Hint 3.** Look at the buffers on a file of three lines; `l` shows a newline as `\\n` and the end as
+`$`:
+
+```
+printf 'a\\nb\\nc\\n' > /tmp/abc
+sed -n 'x;l' /tmp/abc
+sed -n 'H;${x;l}' /tmp/abc
+sed --debug -n 'x;l' /tmp/abc
+```
+
+The second command shows the line before each line (nothing on line 1), the third one the lines
+gathered, each after a newline. Then, after each script, `sed-check NAME`.
+""": """
+**Indice 3.** Regardez les deux espaces sur un fichier de trois lignes ; `l` montre un saut de ligne par
+`\\n` et la fin par `$` :
+
+```
+printf 'a\\nb\\nc\\n' > /tmp/abc
+sed -n 'x;l' /tmp/abc
+sed -n 'H;${x;l}' /tmp/abc
+sed --debug -n 'x;l' /tmp/abc
+```
+
+La deuxième commande montre la ligne qui précède chaque ligne (rien sur la ligne 1), la troisième les
+lignes rassemblées, chacune après un saut de ligne. Ensuite, après chaque script, `sed-check NOM`.
+""",
+    """
 **For the instructor.** The hidden inputs of `logs`: two deployment logs (`tac`: several days, then one
 line), two kernel logs (`before`: the word on line 1, then on the last line; two lines in a row in both),
 two INI files (`prefix`: settings before the first section, then an empty section), two auth logs
@@ -2105,6 +2503,48 @@ plus ancienne en premier.
 
 Affichez les lignes du fichier dans l'**ordre inverse**, la dernière en premier, comme le fait la commande
 `tac`. Les lignes vides sont des lignes comme les autres. Un fichier de l'évaluation n'a qu'une seule ligne.
+""",
+    """
+**Hint 1.** `G`, `h` and the way to guard a command on line 1 are in section @@ref:hold@@.
+""": """
+**Indice 1.** `G`, `h` et la manière d'éviter une commande sur la ligne 1 sont dans la section
+@@ref:hold@@.
+""",
+    """
+**Hint 2.**
+
+- Each cycle builds "this line, then all the lines before it, the newest first": the hold space, which
+  holds the lines before, is appended to the line, and the result is saved for the next cycle.
+- An empty line too many at the end of the output: the hold space was appended on line 1 too, where it
+  is empty.
+- Every step is printed, longer and longer: delete the pattern space on every line but the last one.
+  This `d` ends the cycle, so the copy to the hold space comes before it.
+""": """
+**Indice 2.**
+
+- Chaque cycle construit « cette ligne, puis toutes celles d'avant, la plus récente en premier » :
+  l'espace de réserve, qui contient les lignes d'avant, est ajouté à la ligne, et le résultat est gardé
+  pour le cycle suivant.
+- Une ligne vide de trop à la fin de la sortie : l'espace de réserve a été ajouté aussi sur la ligne 1,
+  où il est vide.
+- Toutes les étapes s'affichent, de plus en plus longues : supprimez l'espace de travail sur chaque
+  ligne sauf la dernière. Ce `d` termine le cycle, la copie dans l'espace de réserve vient donc avant
+  lui.
+""",
+    """
+**Hint 3.** On `logs`, in `/root/sed/tac.sed`:
+
+```
+{program}```
+
+then `sed-check tac`.
+""": """
+**Indice 3.** Sur `logs`, dans `/root/sed/tac.sed` :
+
+```
+{program}```
+
+puis `sed-check tac`.
 """,
     """
 **Solution.** The hold space gathers the lines read so far, newest first: each line gets the hold space
@@ -2140,6 +2580,48 @@ ligne précédente ; une ligne du fichier peut être affichée deux fois. Si `{w
 n'a pas de ligne avant elle : elle est affichée seule (sans ligne vide avant elle). Dans
 les fichiers de l'évaluation, `{word}` est sur la ligne 1 dans l'un, sur la dernière ligne dans l'autre, et
 sur deux lignes consécutives dans les deux.
+""",
+    """
+**Hint 1.** `h`, `x` and the first classic use ("the line before the last one") are in section
+@@ref:hold@@.
+""": """
+**Indice 1.** `h`, `x` et le premier usage classique (l'avant-dernière ligne) sont dans la section
+@@ref:hold@@.
+""",
+    """
+**Hint 2.**
+
+- **Every** line, not only those that match, is copied to the hold space, as the last command of the
+  script: at the next cycle, the hold space is the line before.
+- On a line that holds `{word}`: exchange the two spaces, print, exchange them back, print.
+- An empty line at the start of the output: the first of these two prints ran on line 1.
+- The line printed before a match is not the right one: a `d` or a `b` in the block has skipped the
+  copy.
+""": """
+**Indice 2.**
+
+- **Chaque** ligne, et pas seulement celles qui correspondent, est copiée dans l'espace de réserve par
+  la dernière commande du script : au cycle suivant, l'espace de réserve est la ligne d'avant.
+- Sur une ligne qui contient `{word}` : échangez les deux espaces, affichez, échangez-les de nouveau,
+  affichez.
+- Une ligne vide au début de la sortie : le premier de ces deux affichages a eu lieu sur la ligne 1.
+- La ligne affichée avant une correspondance n'est pas la bonne : un `d` ou un `b` dans le bloc a fait
+  sauter la copie.
+""",
+    """
+**Hint 3.** On `logs`, in `/root/sed/before.sed`:
+
+```
+{program}```
+
+then `sed-check before`.
+""": """
+**Indice 3.** Sur `logs`, dans `/root/sed/before.sed` :
+
+```
+{program}```
+
+puis `sed-check before`.
 """,
     """
 **Solution.** Every line goes to the hold space (`h`, last), so when a line matches, the hold space is
@@ -2182,6 +2664,51 @@ un nom de section contenant un point (`[web.front]`, affiché `web.front.port=80
 contiennent `=` et `]`.
 """,
     """
+**Hint 1.** The last item of section @@ref:hold@@: a value carried from line to line, fetched with
+`G`, and the substitution that swaps the two parts around `\\n`.
+""": """
+**Indice 1.** Le dernier point de la section @@ref:hold@@ : une valeur portée de ligne en ligne, reprise
+avec `G`, et la substitution qui échange les deux parties autour de `\\n`.
+""",
+    """
+**Hint 2.**
+
+- In this order: the comments (`;` **and** `#`) and the empty lines deleted; the headers; all that is
+  left is a setting.
+- On a header, keep only the name, **with the dot after it**, copy it to the hold space, then delete the
+  line. With the dot added on the settings instead, a setting before the first section would start with
+  a dot.
+- After `G`, a setting is followed by a newline and the prefix: swap the two parts, without the newline.
+- A header starts with `[` **and** ends with `]`: `\\[` and `\\]` in the regex. A value may hold a `]`.
+""": """
+**Indice 2.**
+
+- Dans cet ordre : les commentaires (`;` **et** `#`) et les lignes vides supprimés ; les en-têtes ; tout
+  ce qui reste est un paramètre.
+- Sur un en-tête, ne gardez que le nom, **suivi du point**, copiez-le dans l'espace de réserve, puis
+  supprimez la ligne. Avec le point ajouté sur les paramètres, un paramètre placé avant la première
+  section commencerait par un point.
+- Après `G`, un paramètre est suivi d'un saut de ligne et du préfixe : échangez les deux parties, sans
+  le saut de ligne.
+- Un en-tête commence par `[` **et** se termine par `]` : `\\[` et `\\]` dans l'expression régulière. Une
+  valeur peut contenir un `]`.
+""",
+    """
+**Hint 3.** On `logs`, in `/root/sed/prefix.sed`:
+
+```
+{program}```
+
+then `sed-check prefix`.
+""": """
+**Indice 3.** Sur `logs`, dans `/root/sed/prefix.sed` :
+
+```
+{program}```
+
+puis `sed-check prefix`.
+""",
+    """
 **Solution.** A header puts `section.` in the hold space and is deleted; each setting gets the hold space
 appended (`G`), and the substitution puts the part after the newline first. Before any section the hold
 space is empty, so the setting stays as it is:
@@ -2216,6 +2743,48 @@ connexions d'un utilisateur dont le nom commence par `{user}`, et dans l'un d'eu
 `{user}` est la dernière ligne du fichier.
 """,
     """
+**Hint 1.** The classic use "the last line that starts with `Disk `" of section @@ref:hold@@, and the
+test `/./p` of the same section.
+""": """
+**Indice 1.** L'usage classique sur la dernière ligne qui commence par `Disk ` de la section
+@@ref:hold@@, et le test `/./p` de la même section.
+""",
+    """
+**Hint 2.**
+
+- Each login replaces the one kept in the hold space; nothing is printed before the last line of the
+  file.
+- `/var/log/auth.log.1` ends with a login of `{user}`: the command that keeps a login must stand
+  **before** the block of the last line.
+- The address holds `Accepted`, then ` for {user} from ` with its spaces: without `Accepted`, a failed
+  login is kept; without the space after the name, a user whose name starts with `{user}` is.
+""": """
+**Indice 2.**
+
+- Chaque connexion remplace celle que garde l'espace de réserve ; rien ne s'affiche avant la dernière
+  ligne du fichier.
+- `/var/log/auth.log.1` se termine par une connexion de `{user}` : la commande qui garde une connexion
+  doit être **avant** le bloc de la dernière ligne.
+- L'adresse contient `Accepted`, puis ` for {user} from ` avec ses espaces : sans `Accepted`, c'est un
+  échec de connexion qui est gardé ; sans l'espace après le nom, un utilisateur dont le nom commence par
+  `{user}`.
+""",
+    """
+**Hint 3.** On `logs`, in `/root/sed/last.sed`:
+
+```
+{program}```
+
+then `sed-check last`.
+""": """
+**Indice 3.** Sur `logs`, dans `/root/sed/last.sed` :
+
+```
+{program}```
+
+puis `sed-check last`.
+""",
+    """
 **Solution.** Each login of `{user}` replaces the hold space; on the last line, the hold space is
 printed (`/./`: not when it is empty):
 
@@ -2237,6 +2806,54 @@ each is run as `sed -f /root/sed/NAME.sed FILE`.
 """: """
 Sections @@ref:multiline@@ et @@ref:branch@@. Sur `build`, écrivez les quatre scripts ci-dessous dans
 `/root/sed` ; chacun est lancé sous la forme `sed -f /root/sed/NOM.sed FICHIER`.
+""",
+    """
+**Hint 1.** `N`, `P`, `D` and the sliding window are in section @@ref:multiline@@, the labels, `t` and
+the loops that end in section @@ref:branch@@. The data are in `/srv/build`.
+""": """
+**Indice 1.** `N`, `P`, `D` et la fenêtre glissante sont dans la section @@ref:multiline@@, les
+étiquettes, `t` et les boucles qui se terminent dans la section @@ref:branch@@. Les données sont dans
+`/srv/build`.
+""",
+    """
+**Hint 2.**
+
+- `exit status 124 (expected 0)` in `sed-check`: the script was stopped after 5 seconds, a loop never
+  ends. By hand, start your tries with `timeout 5 sed ...`.
+- A regex sees a newline only after `N` has put one into the pattern space: `\\n` in the regex of an `s`
+  alone on a line never matches.
+- Try the last line of each file: `N` has nothing to read there, `$!N` skips it.
+""": """
+**Indice 2.**
+
+- `exit status 124 (expected 0)` dans `sed-check` : le script a été arrêté après 5 secondes, une boucle
+  ne se termine jamais. À la main, commencez vos essais par `timeout 5 sed ...`.
+- Une expression régulière ne voit un saut de ligne qu'après un `N` qui l'a mis dans l'espace de
+  travail : le `\\n` d'un `s` seul sur une ligne ne correspond jamais.
+- Essayez la dernière ligne de chaque fichier : `N` n'a plus rien à y lire, `$!N` le saute.
+""",
+    """
+**Hint 3.** On `build`, the ends of lines and the tabs of the data, then a window of two lines that
+slides over three lines:
+
+```
+cat -A /srv/build/Dockerfile
+cat -A /srv/build/README.txt
+printf '1\\n2\\n3\\n' | sed -n '$!N;l;D'
+```
+
+The last command prints `1\\n2$`, `2\\n3$`, then `3$`. After each script, `sed-check NAME`.
+""": """
+**Indice 3.** Sur `build`, les fins de ligne et les tabulations des données, puis une fenêtre de deux
+lignes qui glisse sur trois lignes :
+
+```
+cat -A /srv/build/Dockerfile
+cat -A /srv/build/README.txt
+printf '1\\n2\\n3\\n' | sed -n '$!N;l;D'
+```
+
+La dernière commande affiche `1\\n2$`, `2\\n3$`, puis `3$`. Après chaque script, `sed-check NOM`.
 """,
     """
 **For the instructor.** The hidden inputs of `build`: two Dockerfiles (`join`: commands on up to five
@@ -2277,6 +2894,49 @@ Une barre oblique inverse ailleurs qu'en fin de ligne reste, de même qu'une bar
 l'évaluation.
 """,
     """
+**Hint 1.** The loop that joins the lines ending with a comma, and the paragraph after it on the last
+line, are in section @@ref:branch@@.
+""": """
+**Indice 1.** La boucle qui joint les lignes terminées par une virgule, et le paragraphe qui la suit sur
+la dernière ligne, sont dans la section @@ref:branch@@.
+""",
+    """
+**Hint 2.**
+
+- In a regex, a literal backslash is `\\\\`: "ends with a backslash" is `/\\\\$/`.
+- After the next line is appended, replace the backslash, the newline and the blanks that follow (spaces
+  **and** tabs) by one space, then start again: the line just joined may end with a backslash too.
+- Only two lines of a longer command are joined: the jump back to the label is missing.
+- `exit status 124`: the `Dockerfile` ends with a backslash, where there is nothing to append. A `b`
+  goes back for ever; a `t` goes back only when the `s` has changed something.
+""": """
+**Indice 2.**
+
+- Dans une expression régulière, une barre oblique inverse littérale est `\\\\` : « se termine par une
+  barre oblique inverse » s'écrit `/\\\\$/`.
+- Une fois la ligne suivante ajoutée, remplacez la barre oblique inverse, le saut de ligne et les blancs
+  qui suivent (espaces **et** tabulations) par une espace, puis recommencez : la ligne qui vient d'être
+  jointe peut se terminer elle aussi par une barre oblique inverse.
+- Seules deux lignes d'une commande plus longue sont jointes : il manque le retour à l'étiquette.
+- `exit status 124` : le `Dockerfile` se termine par une barre oblique inverse, où il n'y a rien à
+  ajouter. Un `b` y retourne sans fin ; un `t` ne retourne que si le `s` a changé quelque chose.
+""",
+    """
+**Hint 3.** On `build`, in `/root/sed/join.sed`:
+
+```
+{program}```
+
+then `sed-check join`.
+""": """
+**Indice 3.** Sur `build`, dans `/root/sed/join.sed` :
+
+```
+{program}```
+
+puis `sed-check join`.
+""",
+    """
 **Solution.** A loop: while the pattern space ends with a backslash, append the next line (`$!N`: not
 after the last line), replace the backslash, the newline and the blanks by a space, and start again:
 
@@ -2302,6 +2962,48 @@ one empty line stays.
 par une seule ligne vide, comme le fait `cat -s`. Une ligne vide ne contient rien : une ligne de blancs n'est
 pas vide et reste. Dans les fichiers de l'évaluation, l'un commence par des lignes vides, l'autre se termine par
 des lignes vides : là aussi, une ligne vide reste.
+""",
+    """
+**Hint 1.** `N` and `D` in the table of section @@ref:multiline@@; what `N` does on the last line in
+section @@ref:buffers@@.
+""": """
+**Indice 1.** `N` et `D` dans le tableau de la section @@ref:multiline@@ ; ce que fait `N` sur la
+dernière ligne, dans la section @@ref:buffers@@.
+""",
+    """
+**Hint 2.**
+
+- Two commands are enough. An empty line takes the next line with it; when that one is empty too, the
+  pattern space ends with a newline.
+- `D` then drops the first empty line and starts again with the second one, without reading: a run of
+  any length comes down to one line.
+- `/^$/d` removes every empty line, the one to keep too.
+- A line of blanks is not empty: `^$` and not `^[[:space:]]*$`. `cat -A /srv/build/README.txt` shows it.
+""": """
+**Indice 2.**
+
+- Deux commandes suffisent. Une ligne vide prend avec elle la ligne suivante ; quand celle-ci est vide
+  aussi, l'espace de travail se termine par un saut de ligne.
+- `D` enlève alors la première ligne vide et recommence avec la seconde, sans rien lire : une suite de
+  n'importe quelle longueur se réduit à une ligne.
+- `/^$/d` supprime toutes les lignes vides, celle à garder aussi.
+- Une ligne de blancs n'est pas vide : `^$` et non `^[[:space:]]*$`. `cat -A /srv/build/README.txt` la
+  montre.
+""",
+    """
+**Hint 3.** On `build`, in `/root/sed/squeeze.sed`:
+
+```
+{program}```
+
+then `sed-check squeeze`.
+""": """
+**Indice 3.** Sur `build`, dans `/root/sed/squeeze.sed` :
+
+```
+{program}```
+
+puis `sed-check squeeze`.
 """,
     """
 **Solution.** An empty line takes the next line with it; if that one is empty too, `D` drops the first
@@ -2337,6 +3039,47 @@ Les fichiers de l'évaluation ont des lignes pliées deux fois, et dans l'un d'e
 est une ligne de continuation.
 """,
     """
+**Hint 1.** The sliding window `$!N`, a test, then `P;D` is in section @@ref:multiline@@, the loop
+with `t` in section @@ref:branch@@.
+""": """
+**Indice 1.** La fenêtre glissante `$!N`, un test, puis `P;D` est dans la section @@ref:multiline@@, la
+boucle avec `t` dans la section @@ref:branch@@.
+""",
+    """
+**Hint 2.**
+
+- The next line is a continuation when the newline is followed by a space: remove these two characters,
+  and no more. With `\\n *`, a line that starts with two spaces loses both.
+- After a join, append one more line and test again: a line may be folded twice. This is a loop with
+  `t`.
+- When nothing was joined, the first line is complete: print it alone and keep the rest for the next
+  cycle. `p` would print the two lines of the window.
+""": """
+**Indice 2.**
+
+- La ligne suivante est une continuation quand le saut de ligne est suivi d'une espace : supprimez ces
+  deux caractères, et rien de plus. Avec `\\n *`, une ligne qui commence par deux espaces perd les deux.
+- Après une jonction, ajoutez encore une ligne et testez de nouveau : une ligne peut être pliée deux
+  fois. C'est une boucle avec `t`.
+- Quand rien n'a été joint, la première ligne est complète : affichez-la seule et gardez le reste pour
+  le cycle suivant. `p` afficherait les deux lignes de la fenêtre.
+""",
+    """
+**Hint 3.** On `build`, in `/root/sed/unfold.sed`:
+
+```
+{program}```
+
+then `sed-check unfold`.
+""": """
+**Indice 3.** Sur `build`, dans `/root/sed/unfold.sed` :
+
+```
+{program}```
+
+puis `sed-check unfold`.
+""",
+    """
 **Solution.** A sliding window: the next line is appended, joined while it is a continuation (a loop for
 the lines folded twice), then the first line is printed and the rest kept for the next cycle:
 
@@ -2366,6 +3109,48 @@ restent tels quels. Une ligne peut contenir plusieurs nombres, à son début, à
 suivis de lettres (`the 1234567th request` donne `the 1,234,567th request`).
 """,
     """
+**Hint 1.** The loop that repeats a substitution as long as it changes something is in section
+@@ref:branch@@; the script runs without `-E`, so the groups are `\\(...\\)` and the counts `\\{3\\}`.
+""": """
+**Indice 1.** La boucle qui répète une substitution tant qu'elle change quelque chose est dans la
+section @@ref:branch@@ ; le script est lancé sans `-E` : les groupes s'écrivent `\\(...\\)` et les nombres
+de fois `\\{3\\}`.
+""",
+    """
+**Hint 2.**
+
+- One comma per turn, from the right: a digit, three digits, then the end of the line **or** a character
+  that is no digit. The comma just added is such a character, so the next turn finds the group on its
+  left.
+- Three groups: the character that follows the number must come back in the replacement.
+- `1234567` comes out as `1234,567`: `s///g` does not look again at what it has written; the loop does.
+- `\\>` after the three digits misses `1234567th`: there is no end of word before a letter.
+""": """
+**Indice 2.**
+
+- Une virgule par tour, à partir de la droite : un chiffre, trois chiffres, puis la fin de la ligne
+  **ou** un caractère qui n'est pas un chiffre. La virgule qui vient d'être ajoutée est un tel
+  caractère : le tour suivant trouve donc le groupe à sa gauche.
+- Trois groupes : le caractère qui suit le nombre doit revenir dans le remplacement.
+- `1234567` devient `1234,567` : `s///g` ne regarde pas de nouveau ce qu'il a écrit ; la boucle, si.
+- `\\>` après les trois chiffres manque `1234567th` : il n'y a pas de fin de mot avant une lettre.
+""",
+    """
+**Hint 3.** On `build`, in `/root/sed/thousands.sed`:
+
+```
+{program}```
+
+then `sed-check thousands`.
+""": """
+**Indice 3.** Sur `build`, dans `/root/sed/thousands.sed` :
+
+```
+{program}```
+
+puis `sed-check thousands`.
+""",
+    """
 **Solution.** One comma per substitution, the rightmost group of three digits of a number first: a digit,
 three digits, then the end of the line or a character that is no digit; the loop repeats until no comma
 can be added (a single `s///g` adds one comma per number):
@@ -2390,6 +3175,59 @@ of the application.
 """: """
 Sections @@ref:files@@ et @@ref:scripts@@. `ops` déploie les sites : elle remplit des modèles et trie les
 journaux de l'application.
+""",
+    """
+**Hint 1.** `w` and the files that it creates are in section @@ref:files@@; a command found by its
+name, a sed script written by sed and the characters to escape are in section @@ref:scripts@@. The data
+are in `/srv/deploy` and `/var/log/app/app.log`.
+""": """
+**Indice 1.** `w` et les fichiers qu'il crée sont dans la section @@ref:files@@ ; une commande trouvée
+par son nom, un script sed écrit par sed et les caractères à échapper sont dans la section
+@@ref:scripts@@. Les données sont dans `/srv/deploy` et `/var/log/app/app.log`.
+""",
+    """
+**Hint 2.**
+
+- `sed-check render` runs the command by its name: `exit status 126` with `Permission denied` means that
+  the file has no execute bit.
+- Read a generated script before you run it: the first sed alone, its output on the screen.
+- A relative name after `w` is a file of the current directory: go to a new directory
+  (`cd $(mktemp -d)`) for your tries.
+""": """
+**Indice 2.**
+
+- `sed-check render` lance la commande par son nom : `exit status 126` avec `Permission denied` veut
+  dire que le fichier n'est pas exécutable.
+- Lisez un script engendré avant de l'exécuter : le premier sed seul, sa sortie à l'écran.
+- Un nom relatif après `w` est un fichier du répertoire courant : allez dans un nouveau répertoire
+  (`cd $(mktemp -d)`) pour vos essais.
+""",
+    """
+**Hint 3.** On `ops`, the data of `render`, then two `w` commands of which the second one never
+writes:
+
+```
+cat -A /srv/deploy/vars.env
+cat /srv/deploy/site.conf.tmpl
+cd $(mktemp -d)
+printf 'a 1\\nb 2\\n' | sed -n -e '/^a/w a.log' -e '/^c/w c.log'
+ls -l
+```
+
+`ls` shows both files, `c.log` empty. Then, after each script, `sed-check NAME`.
+""": """
+**Indice 3.** Sur `ops`, les données de `render`, puis deux commandes `w` dont la seconde n'écrit
+jamais :
+
+```
+cat -A /srv/deploy/vars.env
+cat /srv/deploy/site.conf.tmpl
+cd $(mktemp -d)
+printf 'a 1\\nb 2\\n' | sed -n -e '/^a/w a.log' -e '/^c/w c.log'
+ls -l
+```
+
+`ls` montre les deux fichiers, `c.log` vide. Ensuite, après chaque script, `sed-check NOM`.
 """,
     """
 **For the instructor.** The hidden inputs of `ops`: two pairs of variables and templates (`render`), two
@@ -2436,6 +3274,63 @@ lance sous la forme `sh /usr/local/bin/render` sur deux paires de fichiers, puis
 nom) sur la première paire.
 """,
     """
+**Hint 1.** Section @@ref:scripts@@ has all the pieces: the example `renames.txt` with `sed -f -`, the
+escape of a replacement, the first line and the execute bit of a command.
+""": """
+**Indice 1.** La section @@ref:scripts@@ a tous les éléments : l'exemple `renames.txt` avec `sed -f -`,
+l'échappement d'un remplacement, la première ligne d'une commande et son droit d'exécution.
+""",
+    """
+**Hint 2.**
+
+- Aim: from the line `HOST=a/b`, the first sed writes `s/{host}/a\\/b/g`. With its two pairs of braces,
+  this command does not touch `{hostname}`.
+- Two `s` in the first sed: the special characters of the line escaped **first**, then the line
+  rewritten as a command. In the other order, the slashes of the command would be escaped too. `-n` and
+  the flag `p` leave the comments and the empty lines out.
+- `unknown option` in the message of the second sed: a `/` of a value was not escaped. `{name}` in the
+  middle of a value: its `&` was not.
+- No `-E` for the second sed: `{braces}` would no longer be two plain characters.
+""": """
+**Indice 2.**
+
+- But : à partir de la ligne `HOST=a/b`, le premier sed écrit `s/{host}/a\\/b/g`. Avec ses deux paires
+  d'accolades, cette commande ne touche pas à `{hostname}`.
+- Deux `s` dans le premier sed : **d'abord** les caractères spéciaux de la ligne échappés, puis la ligne
+  réécrite en commande. Dans l'autre ordre, les barres obliques de la commande seraient échappées aussi.
+  `-n` et le drapeau `p` écartent les commentaires et les lignes vides.
+- `unknown option` dans le message du second sed : un `/` d'une valeur n'a pas été échappé. `{name}` au
+  milieu d'une valeur : c'est son `&` qui ne l'a pas été.
+- Pas de `-E` pour le second sed : `{braces}` n'y serait plus deux caractères ordinaires.
+""",
+    """
+**Hint 3.** On `ops`, in `/usr/local/bin/render`:
+
+```
+{program}```
+
+then:
+
+```
+chmod 755 /usr/local/bin/render
+render /srv/deploy/vars.env /srv/deploy/site.conf.tmpl
+sed-check render
+```
+""": """
+**Indice 3.** Sur `ops`, dans `/usr/local/bin/render` :
+
+```
+{program}```
+
+puis :
+
+```
+chmod 755 /usr/local/bin/render
+render /srv/deploy/vars.env /srv/deploy/site.conf.tmpl
+sed-check render
+```
+""",
+    """
 **Solution.** The first sed escapes `\\`, `/` and `&` (the set `[\\/&]`), then turns each line
 `NAME=value` into `s/{{{{NAME}}}}/value/g`; the second one reads that script on its standard input (`-f -`).
 Write it with `chmod 755 /usr/local/bin/render`:
@@ -2476,6 +3371,45 @@ et WARN.
 L'évaluation lance le script dans son répertoire de travail, puis affiche les deux fichiers.
 """,
     """
+**Hint 1.** The command `w FILE`, and when its file is created, are in section @@ref:files@@.
+""": """
+**Indice 1.** La commande `w FICHIER`, et le moment où son fichier est créé, sont dans la section
+@@ref:files@@.
+""",
+    """
+**Hint 2.**
+
+- The level is the third field: describe the line from its start, two fields without space, each
+  followed by a space, then the level and a space. `/ERROR/` also takes the messages that hold the word.
+- The name of the file goes on to the end of the line: a `;`, a `}` or a comment written after it would
+  be a part of the name.
+- Nothing to do for a level without any line: sed creates both files when it starts.
+""": """
+**Indice 2.**
+
+- Le niveau est le troisième champ : décrivez la ligne depuis son début, deux champs sans espace, suivis
+  chacun d'une espace, puis le niveau et une espace. `/ERROR/` prend aussi les messages qui contiennent
+  le mot.
+- Le nom du fichier va jusqu'au bout de la ligne : un `;`, un `}` ou un commentaire écrit après lui
+  ferait partie du nom.
+- Rien à faire pour un niveau sans aucune ligne : sed crée les deux fichiers en démarrant.
+""",
+    """
+**Hint 3.** On `ops`, in `/root/sed/split.sed`:
+
+```
+{program}```
+
+then `sed-check split`.
+""": """
+**Indice 3.** Sur `ops`, dans `/root/sed/split.sed` :
+
+```
+{program}```
+
+puis `sed-check split`.
+""",
+    """
 **Solution.** Two `w` commands with an address on the third field; sed creates both files when it
 starts, before reading the first line, so `warnings.log` exists even when it stays empty:
 
@@ -2513,6 +3447,62 @@ Deux scripts de plus sur `ops`, lancés sous la forme `sed -f /root/sed/NOM.sed 
    `{topic}`, chacun **précédé d'une ligne vide**, et rien d'autre. Dans un fichier de l'évaluation, `{topic}` est
    dans le premier paragraphe ; dans l'autre, il est dans le dernier paragraphe, qui termine le fichier sans
    ligne vide après lui, et ce fichier commence par des lignes vides.
+""",
+    """
+**Hint 1.** The sliding window is in section @@ref:multiline@@, `H` and the newline that it puts first
+in section @@ref:hold@@. A back-reference `\\1` may stand in the regex itself, as in sed 2.
+""": """
+**Indice 1.** La fenêtre glissante est dans la section @@ref:multiline@@, `H` et le saut de ligne qu'il
+met en premier dans la section @@ref:hold@@. Une référence arrière `\\1` peut se trouver dans
+l'expression régulière elle-même, comme dans le TP sed 2.
+""",
+    """
+**Hint 2.**
+
+- `uniq.sed`: a window of two lines; the first one is printed **unless** the window is a text, a newline
+  and the same text, from `^` to `$`. `P`, not `p`: `p` prints both lines.
+- `paragraphs.sed`: a line that is not empty joins the paragraph in the hold space and is deleted. An
+  empty line ends the paragraph: exchange the two spaces, and delete what comes back unless it holds
+  `{topic}`.
+- The empty line in front of each paragraph comes from `H` itself: do not add one.
+- The last paragraph of the file has no empty line after it: when it is missing, its last line was
+  deleted as the others.
+""": """
+**Indice 2.**
+
+- `uniq.sed` : une fenêtre de deux lignes ; la première est affichée **sauf** si la fenêtre est un
+  texte, un saut de ligne et le même texte, de `^` à `$`. `P`, et non `p` : `p` affiche les deux lignes.
+- `paragraphs.sed` : une ligne non vide rejoint le paragraphe dans l'espace de réserve et est supprimée.
+  Une ligne vide termine le paragraphe : échangez les deux espaces, et supprimez ce qui revient sauf
+  s'il contient `{topic}`.
+- La ligne vide devant chaque paragraphe vient de `H` lui-même : n'en ajoutez pas.
+- Le dernier paragraphe du fichier n'a pas de ligne vide après lui : quand il manque, c'est que sa
+  dernière ligne a été supprimée comme les autres.
+""",
+    """
+**Hint 3.** On `ops`, in `/root/sed/uniq.sed`:
+
+```
+{uniq}```
+
+and in `/root/sed/paragraphs.sed`:
+
+```
+{paragraphs}```
+
+then `sed-check uniq paragraphs`.
+""": """
+**Indice 3.** Sur `ops`, dans `/root/sed/uniq.sed` :
+
+```
+{uniq}```
+
+et dans `/root/sed/paragraphs.sed` :
+
+```
+{paragraphs}```
+
+puis `sed-check uniq paragraphs`.
 """,
     """
 **Solution.** `uniq.sed`: a window of two lines, the first one printed only when the second one is not the

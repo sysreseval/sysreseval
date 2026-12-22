@@ -24,13 +24,14 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
 sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 from vagrant_helpers import parse_vagrant_machines, vagrant_retry_cmd  # noqa: E402
+from hint_helpers import has_solution  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'vagrant.py'
 LIVE = json.loads((_REPO / 'tests' / 'mock_data' / 'vagrant' / 'vagrant_live.json').read_text())
@@ -538,7 +539,7 @@ class TestTexts:
                         widths = {len(re.findall(r'<t[hd]', r)) for r in re.findall(r'<tr>(.*?)</tr>', table, re.S)}
                         assert len(widths) == 1
             texts = [_text(q.description) for q in grade.get_questions_ordered()]
-            assert sum(has_instructor(t) for t in texts) == (15 if mode else 0)
+            assert sum(has_solution(t) for t in texts) == (15 if mode else 0)
 
     def test_values_in_texts(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, instructor_mode=True)
@@ -573,8 +574,8 @@ class TestTexts:
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
             assert fr != en and "{'" not in en and not re.search(r'(?<!#)\{[a-z_]+\}', en), _text(q.title)
             assert form_spec.form_fields(fr) == form_spec.form_fields(en), _text(q.title)
-            assert has_instructor(en) == has_instructor(fr)
-            assert not has_instructor(en) or '**Solution.**' in en or '**For the instructor.**' in en
+            assert has_solution(en) == has_solution(fr)
+            assert not has_solution(en) or '**Solution.**' in en or '**For the instructor.**' in en
             for lang, text in (('fr', fr), ('en', en)):
                 for chunk in form_spec.field_chunks(form_spec.parse_form_description(text)):
                     if chunk.kind == 'select':
@@ -607,7 +608,7 @@ class TestTexts:
         assert len(kept) == len(lab._TRANSLATIONS['en']) - len(set(_instructor_literals()))
         grade, _ = _simulate(module, data, instructor_mode=True)
         assert _totals(grade) == (87, 12)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_english_identifiers(self, lab, fresh, tmp_pub_dir):
         french = re.compile(r'(?:^|[_.:-])(routeur|reseau|partie|adresse|serveur|compte|cle|groupe|machine_|'

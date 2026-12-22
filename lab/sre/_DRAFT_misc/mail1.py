@@ -27,7 +27,7 @@ from typing import Dict
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from grade_helpers import eval_tcp_server, test_dig
 from ips import random_ipv4networks, random_ipv4s
@@ -1414,6 +1414,44 @@ Le serveur `mx2.beta.tp` reçoit le courrier de `beta.tp`. Depuis `pc1` :
 5. recommencez avec `swaks --to bob@beta.tp --from alice@alpha.tp --server mx2.beta.tp` en
    regardant le dialogue, et avec `tcpdump -n -A port 25` sur `pc1` dans un second terminal.
 """)
+            + hint(tr("""
+**Indice 1.** Un dialogue complet et le rôle de chaque commande sont dans la section @@ref:smtp@@ ; ce que l'on tape
+après `DATA` (en-têtes, ligne vide, corps) est décrit au début de la section @@ref:message@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ouvrez la connexion avec `nc -C`, ou avec `telnet` : sans `-C`, `nc` termine chaque ligne par LF au
+  lieu de CRLF, `mx2` ne reconnaît pas le point final et ne répond plus après `DATA`.
+- Attendez la réponse à chaque commande avant de taper la suivante. Un `RCPT TO` refusé (étape 3) ne
+  ferme pas le dialogue : tapez-en un autre aussitôt. Après le point final, en revanche, le serveur
+  attend un nouvel expéditeur (`Error: need MAIL command`).
+- La phrase secrète va dans le **corps**, après la ligne vide. Avec `swaks`, le corps se donne avec
+  `--body` : sans cette option, le message ne contient que `This is a test mailing`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, ouvrez la connexion :
+
+```
+nc -C mx2.beta.tp 25
+```
+
+et, une fois la bannière affichée, tapez ces lignes une par une :
+
+```
+EHLO pc1.alpha.tp
+MAIL FROM:<alice@alpha.tp>
+RCPT TO:<bob@beta.tp>
+DATA
+From: alice@alpha.tp
+To: bob@beta.tp
+Subject: test
+
+{secret}
+.
+QUIT
+```
+""").format(secret=d.secret1), level=3)
             + tr(f"\nPhrase secrète à placer dans le corps du message : **`{d.secret1}`**\n",
                  en=f"\nSecret sentence to put in the body of the message: **`{d.secret1}`**\n")
             + instructor(
@@ -1454,6 +1492,16 @@ Recipient address rejected: User unknown in local recipient table` ; `RCPT TO:<b
 - ports TCP : SMTP entre serveurs @@{port_smtp:[0-9]+}@@, soumission @@{port_submission:[0-9]+}@@,
   IMAP @@{port_imap:[0-9]+}@@, IMAP en TLS implicite @@{port_imaps:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Les codes sont les trois premiers chiffres des réponses de `mx2` dans votre dialogue ; celui du point
+  final est au début de la ligne qui le suit.
+- Pour les deux listes, lisez le paragraphe « Enveloppe et en-têtes » de la section @@ref:smtp@@. Pour
+  vérifier : envoyez un message dont le `From:` n'est pas l'adresse donnée dans l'enveloppe, et regardez
+  laquelle des deux est dans `Return-Path:` (`/home/bob/Maildir/new/` sur `mx2`).
+- Les ports sont dans le tableau de la section @@ref:actors@@.
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** `{code_banner}` (bannière), `{code_data}` (après DATA), `{code_end}` (message accepté),
@@ -1508,6 +1556,34 @@ Le courrier destiné à `alpha.tp` ne peut pas arriver : le domaine n'a pas d'en
    `alpha.tp` désignant `mx1.alpha.tp` (priorité 10) ; `unbound-control reload`, puis vérifiez avec
    `dig` depuis `pc1` et depuis `pc2`.
 """)
+            + hint(tr("""
+**Indice 1.** Le fichier à compléter et la forme d'une ligne `local-data` sont à la fin de la section @@ref:mx@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une seule ligne, de la même forme que celles du fichier : l'enregistrement entier entre guillemets
+  doubles, la priorité entre `MX` et le nom du serveur.
+- Lancez `unbound-checkconf` **avant** `unbound-control reload` : un enregistrement mal écrit
+  (`Bad local-data RR`) arrête `unbound`, et plus aucun nom du TP n'est résolu. Dans ce cas, corrigez le
+  fichier puis relancez le serveur avec `unbound -c /etc/unbound/unbound.conf`.
+- Tant que la configuration n'est pas rechargée, `dig +short MX alpha.tp` ne répond toujours rien.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dns1`, à la fin de `/etc/unbound/unbound.conf.d/alpha-tp.conf` :
+
+```
+{record}
+```
+
+puis :
+
+```
+unbound-checkconf
+unbound-control reload
+dig +short MX alpha.tp
+```
+""").format(record=render_unbound_records([(DOMAIN_A, "MX", f"10 {FQDN['mx1']}.")]).rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `dns1`, à la fin de `/etc/unbound/unbound.conf.d/alpha-tp.conf` :
@@ -1531,6 +1607,11 @@ puis `unbound-control reload` ; `dig +short MX alpha.tp` doit répondre `10 mx1.
 - quand un domaine n'a aucun MX :
   @@{no_mx:>le courrier est tenté sur l'adresse A du domaine lui-même|le courrier est refusé par l'expéditeur|le courrier est remis au serveur racine|le courrier est envoyé au MX du domaine parent}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'adresse de `mx2` est dans le tableau de la question « Organisation du TP » : sur `pc1`, `dig +short -x`
+suivi de cette adresse, et recopiez le nom affiché. Les trois listes se remplissent avec le paragraphe qui
+suit l'exemple d'enregistrements, dans la section @@ref:mx@@.
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** `{ptr_mx2}` ; {priority} ; {mx_target} ; {no_mx}.
@@ -1578,6 +1659,33 @@ Informations) :
    `mx1` doit le relayer vers `mx2`. Vérifiez qu'il arrive, puis que depuis `pc2` le même envoi **via
    `mx1`** est refusé (`Relay access denied`) : `mx1` n'est pas un relais ouvert.
 """)
+            + hint(tr("""
+**Indice 1.** Le tableau des paramètres de `main.cf`, la commande `postconf` et ce qu'il faut relancer après un
+changement sont dans la section @@ref:postfix@@ ; qui a le droit de relayer, dans la section @@ref:relay@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Écrivez `postconf -e '…'` entre apostrophes : entre guillemets doubles, le shell remplacerait
+  `$mydomain` par du vide. `postconf -x mydestination` montre la valeur une fois les variables développées.
+- `systemctl enable --now postfix` qui répond `no runlevel symlinks to modify` n'a rien démarré (`ss -tlnp`
+  ne montre pas le port 25) : `systemctl restart postfix` le démarre.
+- `Relay access denied` depuis `pc2` pour `alice@alpha.tp` : `mx1` ne sait pas que `alpha.tp` est son
+  domaine (`mydestination`). Le même refus depuis `pc1` pour `bob@beta.tp` : `lan1` n'est pas dans
+  `mynetworks`. Ne mettez pas `wan` dans `mynetworks` : `pc2` pourrait alors relayer.
+- `delivered to mailbox` dans le journal, au lieu de `delivered to maildir` : `home_mailbox` n'est pas
+  réglé, le message est dans `/var/mail/alice`.
+- `myorigin` est facile à oublier : par défaut il est lu dans `/etc/mailname`, qui contient ici
+  `localhost.localdomain`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mx1` :
+
+```
+{postconf}
+systemctl restart postfix
+```
+""").format(postconf=ns._postconf_e(ns._mx1_main_cf()).replace("' '", "' \\\n    '")), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `mx1` :
@@ -1668,6 +1776,44 @@ question), et ce relais n'accepte que des expéditeurs `@alpha.tp` (sections @@r
 5. relancez Postfix et testez : `echo test | mail -s essai bob@beta.tp` sur `pc1`, puis lisez le message
    chez Bob (sur `mx2`) : expéditeur et `Received:`. Suivez-le dans `/var/log/mail.log` de `pc1`.
 """)
+            + hint(tr("""
+**Indice 1.** Le poste satellite (`relayhost`, `inet_interfaces`, `mydestination`) est à la fin de la section
+@@ref:relay@@ ; le compte du relais, la table des mots de passe et `smtp_generic_maps` sont dans la section
+@@ref:smarthost@@. Le mot de passe du compte `alpha` est dans le tableau des comptes de la question
+« Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.** Après chaque essai, lisez la raison entre parenthèses à la fin de `/var/log/mail.log` de `pc1` :
+
+- `open database /etc/postfix/….db: No such file or directory` : `postmap` n'a pas été lancé sur cette
+  table. Le message attend dans la file ; `postqueue -f` le fait repartir une fois la table créée.
+- `Recipient address rejected: Access denied` : `pc1` ne s'est pas authentifié. La clé de `sasl_passwd`
+  doit être écrite exactement comme `relayhost`, crochets et port compris.
+- `Sender address rejected: not owned by user alpha` : `root` sort avec un autre domaine que `alpha.tp`,
+  réglez `myorigin`.
+
+Pour `inet_interfaces`, un `reload` ne suffit pas : `systemctl restart postfix`, puis `ss -tlnp` ne doit
+plus montrer que `127.0.0.1:25`. Cette commande démarre aussi Postfix quand `systemctl enable --now postfix`
+répond `no runlevel symlinks to modify`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, les deux tables :
+
+```
+echo '{sasl}' > /etc/postfix/sasl_passwd
+echo '{generic}' > /etc/postfix/generic
+postmap /etc/postfix/sasl_passwd /etc/postfix/generic
+chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.db
+```
+
+puis la configuration :
+
+```
+{postconf}
+systemctl restart postfix
+```
+""").format(sasl=ns._pc1_sasl_passwd().strip(), generic=ns._pc1_generic().strip(),
+                  postconf=ns._postconf_e(ns._pc1_main_cf()).replace("' '", "' \\\n    '")), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `pc1` :
@@ -1702,6 +1848,11 @@ accepte encore `root@alpha.tp` ; avec un mauvais `myorigin` (`root@localhost.loc
 - pourquoi passer par le relais du fournisseur ?
   @@{why_relay:>le fournisseur bloque le port 25 sortant et ne relaie que pour ses clients authentifiés|le relais chiffre les messages jusqu'à la boîte du destinataire|le DNS ne permet pas à pc1 de trouver les MX|Postfix ne sait pas remettre un message sans relais}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le code est au début de la réponse à `MAIL FROM` que `swaks` affiche sans `--tls` (la ligne marquée
+`<**`). La raison du relais est au début de l'énoncé, et dans le premier paragraphe de la section
+@@ref:smarthost@@.
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** `{starttls_code}` (`5.7.0 Must issue a STARTTLS command first`) ; {why_relay}.
@@ -1779,6 +1930,40 @@ Sur `mx3` (section @@ref:aliases@@ de l'onglet Informations) :
    de `mx3` ; regardez les en-têtes `Delivered-To:` et `X-Original-To:` du message pour
    `erin+news@gamma.tp`.
 """).format(alias=alias)
+            + hint(tr("""
+**Indice 1.** `/etc/aliases`, le fichier `.forward` et `recipient_delimiter` sont décrits dans cet ordre dans la section
+@@ref:aliases@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `/etc/aliases` contient déjà `postmaster: root` : un alias peut mener à un autre, il ne manque que celui
+  qui fait aboutir `root`.
+- `postalias -q {alias} hash:/etc/aliases` qui n'affiche rien, ou `User unknown in local recipient table`
+  pour `{alias}@gamma.tp` : la ligne est écrite, mais la table n'est pas compilée.
+- La même erreur pour `erin+news@gamma.tp` : `recipient_delimiter` est encore vide (`postconf
+  recipient_delimiter`).
+- Un `.forward` créé par root n'appartient pas à `frank` : `ls -l /home/frank/.forward`. Quand il
+  fonctionne, le journal montre `to=<dave@beta.tp>, orig_to=<frank@gamma.tp>`.
+""").format(alias=alias), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mx3`, à la fin de `/etc/aliases` :
+
+```
+root: erin
+{alias}: erin, frank
+```
+
+puis :
+
+```
+newaliases
+echo dave@beta.tp > /home/frank/.forward
+chown frank: /home/frank/.forward
+postconf -e 'recipient_delimiter = +'
+systemctl reload postfix
+```
+""").format(alias=alias), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `mx3`, dans `/etc/aliases` :
@@ -1804,6 +1989,11 @@ postfix`.
   @@{newaliases:>construire la table /etc/aliases.db que Postfix lit réellement|recharger la configuration de Postfix|vérifier que les utilisateurs existent|envoyer un message de test à chaque alias}@@
 - l'adresse de l'en-tête `X-Original-To:` du message pour `erin+news@gamma.tp` : @@{original_to:[A-Za-z0-9@.+-]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le rôle de `newaliases` est dans le paragraphe qui suit l'exemple de `/etc/aliases`, dans la section
+@@ref:aliases@@. Pour l'en-tête, envoyez le message de l'étape 4, puis sur `mx3` :
+`grep -r X-Original-To /home/erin/Maildir/new/`.
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** {newaliases} ; `{original_to}` (l'adresse complète, extension comprise).
@@ -1869,6 +2059,38 @@ Sur `mx3` (section @@ref:queue@@ de l'onglet Informations), envoyez depuis le se
    tard (`/home/erin/Maildir/new/`) ;
 3. affichez le message différé avec `postcat -q`, forcez une nouvelle tentative avec `postqueue -f`.
 """)
+            + hint(tr("""
+**Indice 1.** Le sort d'un message que Postfix ne peut pas remettre et les commandes de la file sont dans la section
+@@ref:queue@@ ; les options de `swaks`, à la fin de la section @@ref:smtp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Donnez l'expéditeur, avec `--from` pour `swaks` ou `-r` pour `mail` : sinon le message part au nom de
+  `root@mx3`, et Erin ne reçoit rien.
+- Envoyez depuis `mx3` lui-même : à une autre machine, il répond `Relay access denied` pour ces deux
+  domaines.
+- Comparez dans `/var/log/mail.log` les deux lignes `status=` et la raison entre parenthèses : l'une des
+  erreurs est temporaire, l'autre définitive.
+- N'effacez pas la file (`postsuper -d`) après vos essais.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mx3` :
+
+```
+swaks --server 127.0.0.1 --from erin@gamma.tp --to x@delta.tp
+swaks --server 127.0.0.1 --from erin@gamma.tp --to inconnu@beta.tp
+```
+
+et quelques secondes plus tard :
+
+```
+grep status= /var/log/mail.log
+cat /home/erin/Maildir/new/*
+```
+
+L'identifiant à donner à `postcat -q` est au début de la ligne du message différé.
+"""), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `mx3` : `swaks --server 127.0.0.1 --from erin@gamma.tp --to x@delta.tp` (journal :
@@ -1894,6 +2116,15 @@ de `MAILER-DAEMON@mx3.gamma.tp`).
 - le message pour `inconnu@beta.tp` : code de réponse de `mx2` au `RCPT TO` : @@{bounce_code:[0-9]+}@@ ;
   expéditeur du rapport reçu par Erin : @@{bounce_sender:[A-Za-z@.-]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- La raison est entre parenthèses après `status=`, sur la ligne de `x@delta.tp` du journal de `mx3`.
+- La commande est dans le second tableau de la section @@ref:queue@@ ; ce que devient le message, dans le
+  paragraphe entre les deux tableaux.
+- Le code est le premier nombre après `said:`, sur la ligne de `inconnu@beta.tp` du journal ; l'expéditeur
+  du rapport est dans son en-tête `From:` (la partie avant `@` suffit).
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** {reason} (`Connection refused`, erreur temporaire) ; `{command}` (ou `mailq`,
@@ -1956,6 +2187,35 @@ Dovecot est installé sur `mx1` mais arrêté (section @@ref:imap@@ de l'onglet 
 4. sur `mx1`, observez ce que Dovecot a changé dans `/home/alice/Maildir/` (dossiers `new/` et
    `cur/`, fichiers `dovecot*`).
 """)
+            + hint(tr("""
+**Indice 1.** Les réglages à écrire, le fichier `local.conf` et les commandes de vérification sont dans la section
+@@ref:imap@@ ; `dovecot.conf` n'est pas à modifier.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Quatre lignes suffisent. Les comptes et le TLS de Debian conviennent : n'ajoutez ni `passdb` ni `ssl`.
+- Dovecot ne démarre pas : `journalctl -u dovecot -n 20` nomme le fichier et la ligne en cause.
+  `Unknown setting` : un nom de la version 2.3, trouvé dans une documentation plus ancienne.
+- `doveadm mailbox path -u alice INBOX` qui donne un chemin de `/var/mail` : `mail_inbox_path` manque, et
+  Alice verrait une boîte vide.
+- `systemctl enable --now dovecot` qui répond `no runlevel symlinks to modify` n'a rien démarré :
+  `systemctl restart dovecot`, la première fois comme après chaque changement.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mx1`, dans `/etc/dovecot/local.conf` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot
+doveadm mailbox path -u alice INBOX
+```
+""").format(dovecot=ns._dovecot_maildir().strip()), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `mx1`, `/etc/dovecot/local.conf` :
@@ -1982,6 +2242,14 @@ Maildir/` de Postfix (sans `mail_inbox_path`, la configuration Debian place `INB
 - ce que répond Dovecot à `a LOGIN alice ...` sans TLS :
   @@{cleartext:>NO [PRIVACYREQUIRED] Cleartext authentication disallowed|OK Logged in|BAD Error in IMAP command|NO [AUTHENTICATIONFAILED] Authentication failed}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le port est dans le tableau de la section @@ref:actors@@ ; `ss -tlnp` sur `mx1` montre ceux de Dovecot.
+- L'emplacement est ce qu'affiche `doveadm mailbox path -u alice INBOX`, une fois Dovecot configuré.
+- Pour la réponse à `LOGIN`, faites l'essai de l'étape 3 avec `nc` depuis `pc1`, et lisez la ligne qui
+  commence par l'étiquette `a`.
+"""))
             + instructor(
                 tr("""
 **Réponses.** `{port_imaps}` ; les messages sont dans `{storage}` (un fichier par message dans `new/`
@@ -2039,6 +2307,40 @@ Trouvez et corrigez les **quatre** pannes, sans réinstaller : la méthode et le
 section @@ref:diagnostic@@ de l'onglet Informations vous guident (journaux, `postconf -n`, `doveconf -n`,
 `swaks` depuis `pc2`, `postalias -q`).
 """)
+            + hint(tr("""
+**Indice 1.** La méthode en six étapes et le tableau des erreurs courantes sont dans la section @@ref:diagnostic@@ ; les
+paramètres en cause, dans les sections @@ref:postfix@@, @@ref:relay@@, @@ref:aliases@@ et @@ref:imap@@.
+"""))
+            + hint(tr("""
+**Indice 2.** Traitez les quatre plaintes séparément, avec `swaks --server mx4.zeta.tp --from bob@beta.tp --to …` sur
+`pc2` :
+
+- `zoe@zeta.tp` : `mx4` accepte le message, puis son journal dit `mail for zeta.tp loops back to myself`.
+  Comparez `postconf mydestination` avec celui de `mx3`, qui fonctionne.
+- `contact@zeta.tp` : comparez la fin de `/etc/aliases` à ce qu'affiche `postalias -q contact
+  hash:/etc/aliases`.
+- `dave@beta.tp` : `mx4` doit répondre `Relay access denied` à `pc2`. Regardez quels clients désigne
+  `postconf mynetworks`.
+- L'IMAP : `systemctl status dovecot`, puis `journalctl -u dovecot -n 20`, qui nomme le fichier et la ligne.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mx4`, pour Postfix et les alias :
+
+```
+{postconf}
+newaliases
+systemctl restart postfix
+```
+
+Remplacez tout le contenu de `/etc/dovecot/local.conf` par :
+
+```
+{dovecot}
+```
+
+puis `systemctl restart dovecot`.
+""").format(postconf=ns._postconf_e({k: ns._mx4_main_cf(fixed=True)[k] for k in ("mydestination",
+                  "mynetworks")}).replace("' '", "' \\\n    '"), dovecot=ns._dovecot_maildir().strip()), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `mx4` :
@@ -3494,6 +3796,79 @@ The server `mx2.beta.tp` receives the mail of `beta.tp`. From `pc1`:
    watching the dialogue, and with `tcpdump -n -A port 25` on `pc1` in a second terminal.
 """,
         """
+**Indice 1.** Un dialogue complet et le rôle de chaque commande sont dans la section @@ref:smtp@@ ; ce que l'on tape
+après `DATA` (en-têtes, ligne vide, corps) est décrit au début de la section @@ref:message@@.
+""": """
+**Hint 1.** A complete dialogue and the role of each command are in section @@ref:smtp@@; what is typed after
+`DATA` (headers, empty line, body) is described at the beginning of section @@ref:message@@.
+""",
+        """
+**Indice 2.**
+
+- Ouvrez la connexion avec `nc -C`, ou avec `telnet` : sans `-C`, `nc` termine chaque ligne par LF au
+  lieu de CRLF, `mx2` ne reconnaît pas le point final et ne répond plus après `DATA`.
+- Attendez la réponse à chaque commande avant de taper la suivante. Un `RCPT TO` refusé (étape 3) ne
+  ferme pas le dialogue : tapez-en un autre aussitôt. Après le point final, en revanche, le serveur
+  attend un nouvel expéditeur (`Error: need MAIL command`).
+- La phrase secrète va dans le **corps**, après la ligne vide. Avec `swaks`, le corps se donne avec
+  `--body` : sans cette option, le message ne contient que `This is a test mailing`.
+""": """
+**Hint 2.**
+
+- Open the connection with `nc -C`, or with `telnet`: without `-C`, `nc` ends each line with LF instead
+  of CRLF, `mx2` does not recognise the final dot and no longer answers after `DATA`.
+- Wait for the reply to each command before typing the next one. A refused `RCPT TO` (step 3) does not
+  close the dialogue: type another one at once. After the final dot, however, the server expects a new
+  sender (`Error: need MAIL command`).
+- The secret sentence goes into the **body**, after the empty line. With `swaks`, the body is given with
+  `--body`: without this option, the message only contains `This is a test mailing`.
+""",
+        """
+**Indice 3.** Sur `pc1`, ouvrez la connexion :
+
+```
+nc -C mx2.beta.tp 25
+```
+
+et, une fois la bannière affichée, tapez ces lignes une par une :
+
+```
+EHLO pc1.alpha.tp
+MAIL FROM:<alice@alpha.tp>
+RCPT TO:<bob@beta.tp>
+DATA
+From: alice@alpha.tp
+To: bob@beta.tp
+Subject: test
+
+{secret}
+.
+QUIT
+```
+""": """
+**Hint 3.** On `pc1`, open the connection:
+
+```
+nc -C mx2.beta.tp 25
+```
+
+and, once the banner is displayed, type these lines one by one:
+
+```
+EHLO pc1.alpha.tp
+MAIL FROM:<alice@alpha.tp>
+RCPT TO:<bob@beta.tp>
+DATA
+From: alice@alpha.tp
+To: bob@beta.tp
+Subject: test
+
+{secret}
+.
+QUIT
+```
+""",
+        """
 **Le dialogue.** Codes de réponse observés :
 
 - à la connexion (bannière) : @@{code_banner:[0-9]+}@@ ; après `DATA` : @@{code_data:[0-9]+}@@ ;
@@ -3513,6 +3888,25 @@ The server `mx2.beta.tp` receives the mail of `beta.tp`. From `pc1`:
 - the `Return-Path:` header added at delivery repeats: @@{return_path:>MAIL FROM|RCPT TO|From:|Reply-To:}@@
 - TCP ports: SMTP between servers @@{port_smtp:[0-9]+}@@, submission @@{port_submission:[0-9]+}@@,
   IMAP @@{port_imap:[0-9]+}@@, IMAP over implicit TLS @@{port_imaps:[0-9]+}@@
+""",
+        """
+**Indice 1.**
+
+- Les codes sont les trois premiers chiffres des réponses de `mx2` dans votre dialogue ; celui du point
+  final est au début de la ligne qui le suit.
+- Pour les deux listes, lisez le paragraphe « Enveloppe et en-têtes » de la section @@ref:smtp@@. Pour
+  vérifier : envoyez un message dont le `From:` n'est pas l'adresse donnée dans l'enveloppe, et regardez
+  laquelle des deux est dans `Return-Path:` (`/home/bob/Maildir/new/` sur `mx2`).
+- Les ports sont dans le tableau de la section @@ref:actors@@.
+""": """
+**Hint 1.**
+
+- The codes are the first three digits of the replies of `mx2` in your dialogue; the one of the final dot
+  is at the beginning of the line that follows it.
+- For the two lists, read the paragraph "Envelope and headers" of section @@ref:smtp@@. To check: send a
+  message whose `From:` is not the address given in the envelope, and look at which of the two is in
+  `Return-Path:` (`/home/bob/Maildir/new/` on `mx2`).
+- The ports are in the table of section @@ref:actors@@.
 """,
         "le message tapé à la main est dans la boîte de bob sur mx2 (venu de pc1)": "the hand-typed message is in bob's mailbox on mx2 (coming from pc1)",
         "codes de réponse du dialogue SMTP": "reply codes of the SMTP dialogue",
@@ -3540,6 +3934,59 @@ Mail for `alpha.tp` cannot arrive: the domain has no **MX** record
    and from `pc2`.
 """,
         """
+**Indice 1.** Le fichier à compléter et la forme d'une ligne `local-data` sont à la fin de la section @@ref:mx@@.
+""": """
+**Hint 1.** The file to complete and the form of a `local-data` line are at the end of section @@ref:mx@@.
+""",
+        """
+**Indice 2.**
+
+- Une seule ligne, de la même forme que celles du fichier : l'enregistrement entier entre guillemets
+  doubles, la priorité entre `MX` et le nom du serveur.
+- Lancez `unbound-checkconf` **avant** `unbound-control reload` : un enregistrement mal écrit
+  (`Bad local-data RR`) arrête `unbound`, et plus aucun nom du TP n'est résolu. Dans ce cas, corrigez le
+  fichier puis relancez le serveur avec `unbound -c /etc/unbound/unbound.conf`.
+- Tant que la configuration n'est pas rechargée, `dig +short MX alpha.tp` ne répond toujours rien.
+""": """
+**Hint 2.**
+
+- A single line, of the same form as those of the file: the whole record between double quotes, the
+  priority between `MX` and the name of the server.
+- Run `unbound-checkconf` **before** `unbound-control reload`: a badly written record (`Bad local-data
+  RR`) stops `unbound`, and no name of the lab is resolved any more. In that case, correct the file, then
+  start the server again with `unbound -c /etc/unbound/unbound.conf`.
+- As long as the configuration has not been reloaded, `dig +short MX alpha.tp` still answers nothing.
+""",
+        """
+**Indice 3.** Sur `dns1`, à la fin de `/etc/unbound/unbound.conf.d/alpha-tp.conf` :
+
+```
+{record}
+```
+
+puis :
+
+```
+unbound-checkconf
+unbound-control reload
+dig +short MX alpha.tp
+```
+""": """
+**Hint 3.** On `dns1`, at the end of `/etc/unbound/unbound.conf.d/alpha-tp.conf`:
+
+```
+{record}
+```
+
+then:
+
+```
+unbound-checkconf
+unbound-control reload
+dig +short MX alpha.tp
+```
+""",
+        """
 **Questions.**
 
 - ce que répond `dig +short -x` sur l'adresse de `mx2` : @@{ptr_mx2:[0-9A-Za-z. -]+}@@
@@ -3557,6 +4004,15 @@ Mail for `alpha.tp` cannot arrive: the domain has no **MX** record
 - an MX must name: @@{mx_target:>a name that has an A record>>>un nom ayant un enregistrement A|an IP address>>>une adresse IP|a CNAME>>>un CNAME|a TXT record>>>un enregistrement TXT}@@
 - when a domain has no MX at all:
   @@{no_mx:>delivery is attempted to the A address of the domain itself>>>le courrier est tenté sur l'adresse A du domaine lui-même|the mail is rejected by the sender>>>le courrier est refusé par l'expéditeur|the mail is delivered to the root server>>>le courrier est remis au serveur racine|the mail is sent to the MX of the parent domain>>>le courrier est envoyé au MX du domaine parent}@@
+""",
+        """
+**Indice 1.** L'adresse de `mx2` est dans le tableau de la question « Organisation du TP » : sur `pc1`, `dig +short -x`
+suivi de cette adresse, et recopiez le nom affiché. Les trois listes se remplissent avec le paragraphe qui
+suit l'exemple d'enregistrements, dans la section @@ref:mx@@.
+""": """
+**Hint 1.** The address of `mx2` is in the table of the question about the organisation of the lab: on `pc1`,
+`dig +short -x` followed by this address, and copy the name displayed. The three lists are answered by the
+paragraph after the example of records, in section @@ref:mx@@.
 """,
         "l'enregistrement MX de alpha.tp désigne mx1.alpha.tp": "the MX record of alpha.tp names mx1.alpha.tp",
         "le nom inverse de mx2": "the reverse name of mx2",
@@ -3595,6 +4051,57 @@ Informations tab):
 4. from `pc1`, send a message to `bob@beta.tp` through `mx1` (`--server mx1.alpha.tp`):
    `mx1` must relay it to `mx2`. Check that it arrives, then that the same send from `pc2` **via
    `mx1`** is refused (`Relay access denied`): `mx1` is not an open relay.
+""",
+        """
+**Indice 1.** Le tableau des paramètres de `main.cf`, la commande `postconf` et ce qu'il faut relancer après un
+changement sont dans la section @@ref:postfix@@ ; qui a le droit de relayer, dans la section @@ref:relay@@.
+""": """
+**Hint 1.** The table of the parameters of `main.cf`, the `postconf` command and what to restart after a change are
+in section @@ref:postfix@@; who is allowed to relay, in section @@ref:relay@@.
+""",
+        """
+**Indice 2.**
+
+- Écrivez `postconf -e '…'` entre apostrophes : entre guillemets doubles, le shell remplacerait
+  `$mydomain` par du vide. `postconf -x mydestination` montre la valeur une fois les variables développées.
+- `systemctl enable --now postfix` qui répond `no runlevel symlinks to modify` n'a rien démarré (`ss -tlnp`
+  ne montre pas le port 25) : `systemctl restart postfix` le démarre.
+- `Relay access denied` depuis `pc2` pour `alice@alpha.tp` : `mx1` ne sait pas que `alpha.tp` est son
+  domaine (`mydestination`). Le même refus depuis `pc1` pour `bob@beta.tp` : `lan1` n'est pas dans
+  `mynetworks`. Ne mettez pas `wan` dans `mynetworks` : `pc2` pourrait alors relayer.
+- `delivered to mailbox` dans le journal, au lieu de `delivered to maildir` : `home_mailbox` n'est pas
+  réglé, le message est dans `/var/mail/alice`.
+- `myorigin` est facile à oublier : par défaut il est lu dans `/etc/mailname`, qui contient ici
+  `localhost.localdomain`.
+""": """
+**Hint 2.**
+
+- Write `postconf -e '…'` between single quotes: between double quotes, the shell would replace
+  `$mydomain` with nothing. `postconf -x mydestination` shows the value once the variables are expanded.
+- `systemctl enable --now postfix` that answers `no runlevel symlinks to modify` has started nothing
+  (`ss -tlnp` does not show port 25): `systemctl restart postfix` starts it.
+- `Relay access denied` from `pc2` for `alice@alpha.tp`: `mx1` does not know that `alpha.tp` is its domain
+  (`mydestination`). The same refusal from `pc1` for `bob@beta.tp`: `lan1` is not in `mynetworks`. Do not
+  put `wan` in `mynetworks`: `pc2` could then relay.
+- `delivered to mailbox` in the log, instead of `delivered to maildir`: `home_mailbox` is not set, the
+  message is in `/var/mail/alice`.
+- `myorigin` is easy to forget: by default it is read from `/etc/mailname`, which contains
+  `localhost.localdomain` here.
+""",
+        """
+**Indice 3.** Sur `mx1` :
+
+```
+{postconf}
+systemctl restart postfix
+```
+""": """
+**Hint 3.** On `mx1`:
+
+```
+{postconf}
+systemctl restart postfix
+```
 """,
         "Postfix écoute sur le port 25 de mx1": "Postfix listens on port 25 of mx1",
         "myhostname, mydomain et myorigin": "myhostname, mydomain and myorigin",
@@ -3647,6 +4154,77 @@ tab).
    at Bob's (on `mx2`): sender and `Received:`. Follow it in `/var/log/mail.log` of `pc1`.
 """,
         """
+**Indice 1.** Le poste satellite (`relayhost`, `inet_interfaces`, `mydestination`) est à la fin de la section
+@@ref:relay@@ ; le compte du relais, la table des mots de passe et `smtp_generic_maps` sont dans la section
+@@ref:smarthost@@. Le mot de passe du compte `alpha` est dans le tableau des comptes de la question
+« Organisation du TP ».
+""": """
+**Hint 1.** The satellite host (`relayhost`, `inet_interfaces`, `mydestination`) is at the end of section
+@@ref:relay@@; the account of the relay, the table of passwords and `smtp_generic_maps` are in section
+@@ref:smarthost@@. The password of the account `alpha` is in the table of accounts of the question about
+the organisation of the lab.
+""",
+        """
+**Indice 2.** Après chaque essai, lisez la raison entre parenthèses à la fin de `/var/log/mail.log` de `pc1` :
+
+- `open database /etc/postfix/….db: No such file or directory` : `postmap` n'a pas été lancé sur cette
+  table. Le message attend dans la file ; `postqueue -f` le fait repartir une fois la table créée.
+- `Recipient address rejected: Access denied` : `pc1` ne s'est pas authentifié. La clé de `sasl_passwd`
+  doit être écrite exactement comme `relayhost`, crochets et port compris.
+- `Sender address rejected: not owned by user alpha` : `root` sort avec un autre domaine que `alpha.tp`,
+  réglez `myorigin`.
+
+Pour `inet_interfaces`, un `reload` ne suffit pas : `systemctl restart postfix`, puis `ss -tlnp` ne doit
+plus montrer que `127.0.0.1:25`. Cette commande démarre aussi Postfix quand `systemctl enable --now postfix`
+répond `no runlevel symlinks to modify`.
+""": """
+**Hint 2.** After each attempt, read the reason in parentheses at the end of `/var/log/mail.log` of `pc1`:
+
+- `open database /etc/postfix/….db: No such file or directory`: `postmap` was not run on this table. The
+  message waits in the queue; `postqueue -f` sends it off again once the table is created.
+- `Recipient address rejected: Access denied`: `pc1` did not authenticate. The key of `sasl_passwd` must be
+  written exactly like `relayhost`, brackets and port included.
+- `Sender address rejected: not owned by user alpha`: `root` goes out with another domain than `alpha.tp`,
+  set `myorigin`.
+
+For `inet_interfaces`, a `reload` is not enough: `systemctl restart postfix`, then `ss -tlnp` must show only
+`127.0.0.1:25`. This command also starts Postfix when `systemctl enable --now postfix` answers
+`no runlevel symlinks to modify`.
+""",
+        """
+**Indice 3.** Sur `pc1`, les deux tables :
+
+```
+echo '{sasl}' > /etc/postfix/sasl_passwd
+echo '{generic}' > /etc/postfix/generic
+postmap /etc/postfix/sasl_passwd /etc/postfix/generic
+chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.db
+```
+
+puis la configuration :
+
+```
+{postconf}
+systemctl restart postfix
+```
+""": """
+**Hint 3.** On `pc1`, the two tables:
+
+```
+echo '{sasl}' > /etc/postfix/sasl_passwd
+echo '{generic}' > /etc/postfix/generic
+postmap /etc/postfix/sasl_passwd /etc/postfix/generic
+chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.db
+```
+
+then the configuration:
+
+```
+{postconf}
+systemctl restart postfix
+```
+""",
+        """
 **Questions.**
 
 - le code de la réponse du relais à `MAIL FROM` sur le port 587, sans `STARTTLS` : @@{starttls_code:[0-9]+}@@
@@ -3658,6 +4236,15 @@ tab).
 - the code of the relay's reply to `MAIL FROM` on port 587, without `STARTTLS`: @@{starttls_code:[0-9]+}@@
 - why go through the provider's relay?
   @@{why_relay:>the provider blocks outgoing port 25 and relays only for its authenticated customers>>>le fournisseur bloque le port 25 sortant et ne relaie que pour ses clients authentifiés|the relay encrypts the messages all the way to the recipient's mailbox>>>le relais chiffre les messages jusqu'à la boîte du destinataire|the DNS does not let pc1 find the MXs>>>le DNS ne permet pas à pc1 de trouver les MX|Postfix cannot deliver a message without a relay>>>Postfix ne sait pas remettre un message sans relais}@@
+""",
+        """
+**Indice 1.** Le code est au début de la réponse à `MAIL FROM` que `swaks` affiche sans `--tls` (la ligne marquée
+`<**`). La raison du relais est au début de l'énoncé, et dans le premier paragraphe de la section
+@@ref:smarthost@@.
+""": """
+**Hint 1.** The code is at the beginning of the reply to `MAIL FROM` that `swaks` displays without `--tls` (the line
+marked `<**`). The reason for the relay is at the beginning of the question, and in the first paragraph of
+section @@ref:smarthost@@.
 """,
         "relayhost = smtp.isp.tp, port 587": "relayhost = smtp.isp.tp, port 587",
         "pc1 n'écoute que sur localhost et ne reçoit aucun domaine": "pc1 listens only on localhost and receives no domain",
@@ -3699,6 +4286,71 @@ On `mx3` (section @@ref:aliases@@ of the Informations tab):
    `erin+news@gamma.tp`.
 """,
         """
+**Indice 1.** `/etc/aliases`, le fichier `.forward` et `recipient_delimiter` sont décrits dans cet ordre dans la section
+@@ref:aliases@@.
+""": """
+**Hint 1.** `/etc/aliases`, the `.forward` file and `recipient_delimiter` are described in this order in section
+@@ref:aliases@@.
+""",
+        """
+**Indice 2.**
+
+- `/etc/aliases` contient déjà `postmaster: root` : un alias peut mener à un autre, il ne manque que celui
+  qui fait aboutir `root`.
+- `postalias -q {alias} hash:/etc/aliases` qui n'affiche rien, ou `User unknown in local recipient table`
+  pour `{alias}@gamma.tp` : la ligne est écrite, mais la table n'est pas compilée.
+- La même erreur pour `erin+news@gamma.tp` : `recipient_delimiter` est encore vide (`postconf
+  recipient_delimiter`).
+- Un `.forward` créé par root n'appartient pas à `frank` : `ls -l /home/frank/.forward`. Quand il
+  fonctionne, le journal montre `to=<dave@beta.tp>, orig_to=<frank@gamma.tp>`.
+""": """
+**Hint 2.**
+
+- `/etc/aliases` already contains `postmaster: root`: an alias can lead to another one, only the one that
+  gives `root` a destination is missing.
+- `postalias -q {alias} hash:/etc/aliases` that displays nothing, or `User unknown in local recipient table`
+  for `{alias}@gamma.tp`: the line is written, but the table is not compiled.
+- The same error for `erin+news@gamma.tp`: `recipient_delimiter` is still empty (`postconf
+  recipient_delimiter`).
+- A `.forward` created by root does not belong to `frank`: `ls -l /home/frank/.forward`. When it works, the
+  log shows `to=<dave@beta.tp>, orig_to=<frank@gamma.tp>`.
+""",
+        """
+**Indice 3.** Sur `mx3`, à la fin de `/etc/aliases` :
+
+```
+root: erin
+{alias}: erin, frank
+```
+
+puis :
+
+```
+newaliases
+echo dave@beta.tp > /home/frank/.forward
+chown frank: /home/frank/.forward
+postconf -e 'recipient_delimiter = +'
+systemctl reload postfix
+```
+""": """
+**Hint 3.** On `mx3`, at the end of `/etc/aliases`:
+
+```
+root: erin
+{alias}: erin, frank
+```
+
+then:
+
+```
+newaliases
+echo dave@beta.tp > /home/frank/.forward
+chown frank: /home/frank/.forward
+postconf -e 'recipient_delimiter = +'
+systemctl reload postfix
+```
+""",
+        """
 **Questions.**
 
 - à quoi sert `newaliases` ?
@@ -3710,6 +4362,15 @@ On `mx3` (section @@ref:aliases@@ of the Informations tab):
 - what is `newaliases` for?
   @@{newaliases:>build the /etc/aliases.db table that Postfix actually reads>>>construire la table /etc/aliases.db que Postfix lit réellement|reload the Postfix configuration>>>recharger la configuration de Postfix|check that the users exist>>>vérifier que les utilisateurs existent|send a test message to each alias>>>envoyer un message de test à chaque alias}@@
 - the address of the `X-Original-To:` header of the message for `erin+news@gamma.tp`: @@{original_to:[A-Za-z0-9@.+-]+}@@
+""",
+        """
+**Indice 1.** Le rôle de `newaliases` est dans le paragraphe qui suit l'exemple de `/etc/aliases`, dans la section
+@@ref:aliases@@. Pour l'en-tête, envoyez le message de l'étape 4, puis sur `mx3` :
+`grep -r X-Original-To /home/erin/Maildir/new/`.
+""": """
+**Hint 1.** The role of `newaliases` is in the paragraph after the example of `/etc/aliases`, in section
+@@ref:aliases@@. For the header, send the message of step 4, then on `mx3`:
+`grep -r X-Original-To /home/erin/Maildir/new/`.
 """,
         "l'alias {alias} est compilé et un message qui lui est adressé arrive chez erin": "the alias {alias} is compiled and a message addressed to it reaches erin",
         "le courrier de postmaster arrive chez erin": "the mail of postmaster reaches erin",
@@ -3743,6 +4404,66 @@ On `mx3` (section @@ref:queue@@ of the Informations tab), send from the server i
 3. show the deferred message with `postcat -q`, force a new attempt with `postqueue -f`.
 """,
         """
+**Indice 1.** Le sort d'un message que Postfix ne peut pas remettre et les commandes de la file sont dans la section
+@@ref:queue@@ ; les options de `swaks`, à la fin de la section @@ref:smtp@@.
+""": """
+**Hint 1.** What happens to a message that Postfix cannot deliver and the commands of the queue are in section
+@@ref:queue@@; the options of `swaks`, at the end of section @@ref:smtp@@.
+""",
+        """
+**Indice 2.**
+
+- Donnez l'expéditeur, avec `--from` pour `swaks` ou `-r` pour `mail` : sinon le message part au nom de
+  `root@mx3`, et Erin ne reçoit rien.
+- Envoyez depuis `mx3` lui-même : à une autre machine, il répond `Relay access denied` pour ces deux
+  domaines.
+- Comparez dans `/var/log/mail.log` les deux lignes `status=` et la raison entre parenthèses : l'une des
+  erreurs est temporaire, l'autre définitive.
+- N'effacez pas la file (`postsuper -d`) après vos essais.
+""": """
+**Hint 2.**
+
+- Give the sender, with `--from` for `swaks` or `-r` for `mail`: otherwise the message goes out in the name
+  of `root@mx3`, and Erin receives nothing.
+- Send from `mx3` itself: to another machine, it answers `Relay access denied` for these two domains.
+- Compare in `/var/log/mail.log` the two `status=` lines and the reason in parentheses: one of the errors
+  is temporary, the other one final.
+- Do not empty the queue (`postsuper -d`) after your tests.
+""",
+        """
+**Indice 3.** Sur `mx3` :
+
+```
+swaks --server 127.0.0.1 --from erin@gamma.tp --to x@delta.tp
+swaks --server 127.0.0.1 --from erin@gamma.tp --to inconnu@beta.tp
+```
+
+et quelques secondes plus tard :
+
+```
+grep status= /var/log/mail.log
+cat /home/erin/Maildir/new/*
+```
+
+L'identifiant à donner à `postcat -q` est au début de la ligne du message différé.
+""": """
+**Hint 3.** On `mx3`:
+
+```
+swaks --server 127.0.0.1 --from erin@gamma.tp --to x@delta.tp
+swaks --server 127.0.0.1 --from erin@gamma.tp --to inconnu@beta.tp
+```
+
+and a few seconds later:
+
+```
+grep status= /var/log/mail.log
+cat /home/erin/Maildir/new/*
+```
+
+The identifier to give to `postcat -q` is at the beginning of the line of the deferred message.
+""",
+        """
 **Questions.**
 
 - pourquoi le message pour `x@delta.tp` reste-t-il dans la file ?
@@ -3762,6 +4483,23 @@ On `mx3` (section @@ref:queue@@ of the Informations tab), send from the server i
   @@{fate:>Postfix retries periodically, then returns a failure report to the sender>>>Postfix réessaie périodiquement, puis renvoie un rapport d'échec à l'expéditeur|it is deleted at the first error>>>il est supprimé dès la première erreur|it is delivered to the administrator (postmaster)>>>il est remis à l'administrateur (postmaster)|it waits indefinitely>>>il attend indéfiniment}@@
 - the message for `inconnu@beta.tp`: reply code of `mx2` to the `RCPT TO`: @@{bounce_code:[0-9]+}@@;
   sender of the report Erin received: @@{bounce_sender:[A-Za-z@.-]+}@@
+""",
+        """
+**Indice 1.**
+
+- La raison est entre parenthèses après `status=`, sur la ligne de `x@delta.tp` du journal de `mx3`.
+- La commande est dans le second tableau de la section @@ref:queue@@ ; ce que devient le message, dans le
+  paragraphe entre les deux tableaux.
+- Le code est le premier nombre après `said:`, sur la ligne de `inconnu@beta.tp` du journal ; l'expéditeur
+  du rapport est dans son en-tête `From:` (la partie avant `@` suffit).
+""": """
+**Hint 1.**
+
+- The reason is in parentheses after `status=`, on the line of `x@delta.tp` in the log of `mx3`.
+- The command is in the second table of section @@ref:queue@@; what becomes of the message, in the
+  paragraph between the two tables.
+- The code is the first number after `said:`, on the line of `inconnu@beta.tp` in the log; the sender of
+  the report is in its `From:` header (the part before `@` is enough).
 """,
         "un message pour delta.tp attend dans la file différée de mx3 (connexion refusée)": "a message for delta.tp waits in the deferred queue of mx3 (connection refused)",
         "erin a reçu le rapport de non-remise pour inconnu@beta.tp": "erin received the non-delivery report for inconnu@beta.tp",
@@ -3801,6 +4539,61 @@ Dovecot is installed on `mx1` but stopped (section @@ref:imap@@ of the Informati
    `cur/`, files `dovecot*`).
 """,
         """
+**Indice 1.** Les réglages à écrire, le fichier `local.conf` et les commandes de vérification sont dans la section
+@@ref:imap@@ ; `dovecot.conf` n'est pas à modifier.
+""": """
+**Hint 1.** The settings to write, the file `local.conf` and the commands to check them are in section @@ref:imap@@;
+`dovecot.conf` is not to be changed.
+""",
+        """
+**Indice 2.**
+
+- Quatre lignes suffisent. Les comptes et le TLS de Debian conviennent : n'ajoutez ni `passdb` ni `ssl`.
+- Dovecot ne démarre pas : `journalctl -u dovecot -n 20` nomme le fichier et la ligne en cause.
+  `Unknown setting` : un nom de la version 2.3, trouvé dans une documentation plus ancienne.
+- `doveadm mailbox path -u alice INBOX` qui donne un chemin de `/var/mail` : `mail_inbox_path` manque, et
+  Alice verrait une boîte vide.
+- `systemctl enable --now dovecot` qui répond `no runlevel symlinks to modify` n'a rien démarré :
+  `systemctl restart dovecot`, la première fois comme après chaque changement.
+""": """
+**Hint 2.**
+
+- Four lines are enough. The accounts and Debian's TLS are fine: add neither `passdb` nor `ssl`.
+- Dovecot does not start: `journalctl -u dovecot -n 20` names the file and the line at fault. `Unknown
+  setting`: a name of version 2.3, found in an older documentation.
+- `doveadm mailbox path -u alice INBOX` that gives a path in `/var/mail`: `mail_inbox_path` is missing, and
+  Alice would see an empty mailbox.
+- `systemctl enable --now dovecot` that answers `no runlevel symlinks to modify` has started nothing:
+  `systemctl restart dovecot`, the first time as after each change.
+""",
+        """
+**Indice 3.** Sur `mx1`, dans `/etc/dovecot/local.conf` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot
+doveadm mailbox path -u alice INBOX
+```
+""": """
+**Hint 3.** On `mx1`, in `/etc/dovecot/local.conf`:
+
+```
+{dovecot}
+```
+
+then:
+
+```
+systemctl restart dovecot
+doveadm mailbox path -u alice INBOX
+```
+""",
+        """
 **Questions.**
 
 - port d'IMAP en TLS implicite : @@{port_imaps:[0-9]+}@@
@@ -3816,6 +4609,21 @@ Dovecot is installed on `mx1` but stopped (section @@ref:imap@@ of the Informati
   @@{storage:>/home/alice/Maildir|/var/mail/alice|/var/spool/postfix/alice|/etc/dovecot/alice}@@
 - what Dovecot answers to `a LOGIN alice ...` without TLS:
   @@{cleartext:>NO [PRIVACYREQUIRED] Cleartext authentication disallowed|OK Logged in|BAD Error in IMAP command|NO [AUTHENTICATIONFAILED] Authentication failed}@@
+""",
+        """
+**Indice 1.**
+
+- Le port est dans le tableau de la section @@ref:actors@@ ; `ss -tlnp` sur `mx1` montre ceux de Dovecot.
+- L'emplacement est ce qu'affiche `doveadm mailbox path -u alice INBOX`, une fois Dovecot configuré.
+- Pour la réponse à `LOGIN`, faites l'essai de l'étape 3 avec `nc` depuis `pc1`, et lisez la ligne qui
+  commence par l'étiquette `a`.
+""": """
+**Hint 1.**
+
+- The port is in the table of section @@ref:actors@@; `ss -tlnp` on `mx1` shows those of Dovecot.
+- The location is what `doveadm mailbox path -u alice INBOX` displays, once Dovecot is configured.
+- For the reply to `LOGIN`, do the test of step 3 with `nc` from `pc1`, and read the line that begins with
+  the tag `a`.
 """,
         "Dovecot écoute sur le port 143 de mx1": "Dovecot listens on port 143 of mx1",
         "boîtes Maildir : mail_driver, mail_path, mail_inbox_path": "Maildir mailboxes: mail_driver, mail_path, mail_inbox_path",
@@ -3843,6 +4651,69 @@ more. The account `zoe` and the MX record of `zeta.tp` are correct.
 Find and fix the **four** faults, without reinstalling: the method and the common errors of
 section @@ref:diagnostic@@ of the Informations tab guide you (logs, `postconf -n`, `doveconf -n`,
 `swaks` from `pc2`, `postalias -q`).
+""",
+        """
+**Indice 1.** La méthode en six étapes et le tableau des erreurs courantes sont dans la section @@ref:diagnostic@@ ; les
+paramètres en cause, dans les sections @@ref:postfix@@, @@ref:relay@@, @@ref:aliases@@ et @@ref:imap@@.
+""": """
+**Hint 1.** The method in six steps and the table of common errors are in section @@ref:diagnostic@@; the parameters
+involved, in sections @@ref:postfix@@, @@ref:relay@@, @@ref:aliases@@ and @@ref:imap@@.
+""",
+        """
+**Indice 2.** Traitez les quatre plaintes séparément, avec `swaks --server mx4.zeta.tp --from bob@beta.tp --to …` sur
+`pc2` :
+
+- `zoe@zeta.tp` : `mx4` accepte le message, puis son journal dit `mail for zeta.tp loops back to myself`.
+  Comparez `postconf mydestination` avec celui de `mx3`, qui fonctionne.
+- `contact@zeta.tp` : comparez la fin de `/etc/aliases` à ce qu'affiche `postalias -q contact
+  hash:/etc/aliases`.
+- `dave@beta.tp` : `mx4` doit répondre `Relay access denied` à `pc2`. Regardez quels clients désigne
+  `postconf mynetworks`.
+- L'IMAP : `systemctl status dovecot`, puis `journalctl -u dovecot -n 20`, qui nomme le fichier et la ligne.
+""": """
+**Hint 2.** Handle the four complaints separately, with `swaks --server mx4.zeta.tp --from bob@beta.tp --to …` on
+`pc2`:
+
+- `zoe@zeta.tp`: `mx4` accepts the message, then its log says `mail for zeta.tp loops back to myself`.
+  Compare `postconf mydestination` with the one of `mx3`, which works.
+- `contact@zeta.tp`: compare the end of `/etc/aliases` with what `postalias -q contact hash:/etc/aliases`
+  displays.
+- `dave@beta.tp`: `mx4` must answer `Relay access denied` to `pc2`. Look at which clients `postconf
+  mynetworks` designates.
+- IMAP: `systemctl status dovecot`, then `journalctl -u dovecot -n 20`, which names the file and the line.
+""",
+        """
+**Indice 3.** Sur `mx4`, pour Postfix et les alias :
+
+```
+{postconf}
+newaliases
+systemctl restart postfix
+```
+
+Remplacez tout le contenu de `/etc/dovecot/local.conf` par :
+
+```
+{dovecot}
+```
+
+puis `systemctl restart dovecot`.
+""": """
+**Hint 3.** On `mx4`, for Postfix and the aliases:
+
+```
+{postconf}
+newaliases
+systemctl restart postfix
+```
+
+Replace the whole content of `/etc/dovecot/local.conf` with:
+
+```
+{dovecot}
+```
+
+then `systemctl restart dovecot`.
 """,
         "un message pour zoe@zeta.tp est rangé dans sa boîte": "a message for zoe@zeta.tp is stored in her mailbox",
         "la table des alias de mx4 connaît contact": "mx4's alias table knows contact",

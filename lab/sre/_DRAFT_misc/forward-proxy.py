@@ -38,7 +38,7 @@ from ipaddress import IPv4Network
 from typing import Dict, List
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from http_proxy import backend_config, install_backend, parse_reply, parse_sequence, request_cmd, sequence_cmd
 from ips import random_ipv4networks, random_ipv4s
@@ -1482,6 +1482,41 @@ Sur `proxy`, faites de Squid le proxy du réseau `lan` (sections @@ref:squid@@ e
 
 Sur `client`, essayez aussi `curl http://{news}/` sans proxy : pas de route vers Internet.
 """).format(port=EXPLICIT_PORT, name=PROXY_NAME, lan=d.nets.lan, news=SITE_NEWS)
+            + hint(tr("""
+**Indice 1.** La section @@ref:squid@@ donne les directives de base, l'ordre de lecture des règles `http_access` et
+les commandes qui vérifient et relancent Squid.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `403` et `TCP_DENIED/403` dans le journal malgré vos règles : elles sont à la fin de `squid.conf`, sous
+  `http_access deny all`, qui a déjà décidé. Un fichier `.conf` placé dans `/etc/squid/conf.d/` est lu avant
+  cette ligne.
+- `squid -k parse` affiche toutes les lignes lues : `squid -k parse 2>&1 | grep -E 'ERROR|FATAL'` ne garde
+  que les erreurs.
+- « Personne d'autre » se vérifie sur `proxy`, en visant son adresse de `wan` :
+  `curl -I -x http://{wan}:3128 http://www.news.tp/` doit répondre `403`.
+- `systemctl restart squid` peut attendre une demi-minute la fin des connexions ; pour relire de simples
+  règles, `squid -k reconfigure` suffit.
+""").format(wan=proxy_wan), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, dans un nouveau fichier `/etc/squid/conf.d/corp.conf` (les autres parties y ajouteront leurs
+lignes) :
+
+```
+visible_hostname {name}
+acl lan src {lan}
+http_access deny !lan
+http_access allow lan
+```
+
+puis :
+
+```
+squid -k parse 2>&1 | grep -E 'ERROR|FATAL'
+systemctl restart squid
+```
+""").format(name=PROXY_NAME, lan=d.nets.lan), level=3)
             + instructor(tr("""
 **Solution.** Dans `/etc/squid/squid.conf` (ou un fichier de `/etc/squid/conf.d/`, inclus **avant** le
 `http_access deny all` de la configuration Debian) :
@@ -1529,6 +1564,45 @@ Seuls les utilisateurs authentifiés utilisent le proxy (section @@ref:auth@@) :
 
 Testez : `curl -v -x http://{name}:{port} http://{news}/` (407), puis avec `-U alice:...`.
 """).format(passwd=SQUID_PASSWD, realm=d.realm, name=PROXY_NAME, port=EXPLICIT_PORT, news=SITE_NEWS)
+            + hint(tr("""
+**Indice 1.** La section @@ref:auth@@ donne les lignes `auth_param`, l'ACL `proxy_auth` et la création du fichier
+avec `htpasswd` ; les mots de passe et le *realm* sont dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Cannot use proxy auth because no authentication schemes are fully configured` : les lignes `auth_param`
+  doivent être au-dessus de l'ACL `proxy_auth`.
+- `200` sans identifiants, et `-` dans le journal à la place de l'utilisateur : `http_access allow lan` est lu
+  avant le refus de ceux qui ne sont pas authentifiés.
+- `407` avec le bon mot de passe : Squid ne peut pas lire le fichier (`Permission denied` dans `cache.log`).
+  Essayez l'assistant sous son compte, puis tapez `alice` et son mot de passe sur une ligne :
+  `runuser -u proxy -- /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd`.
+- `-c` seulement pour le premier compte : `htpasswd -c` efface le fichier existant.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy` :
+
+```
+htpasswd -bc /etc/squid/passwd alice '{alice}'
+htpasswd -b /etc/squid/passwd bob '{bob}'
+chown root:proxy /etc/squid/passwd
+chmod 640 /etc/squid/passwd
+```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), entre `http_access deny !lan` et
+`http_access allow lan` :
+
+```
+auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd
+auth_param basic children 5
+auth_param basic realm {realm}
+acl authenticated proxy_auth REQUIRED
+http_access deny !authenticated
+```
+
+puis `squid -k reconfigure`.
+""").format(alice=d.pw("alice"), bob=d.pw("bob"), realm=d.realm), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1590,6 +1664,49 @@ La charte de CORP interdit à **tous** (section @@ref:acl@@) :
 
 Les règles de cette partie s'appliquent avant toute autorisation.
 """).format(blacklists=BLACKLIST_DIR, code=d.block_code)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:acl@@ : le tableau des types d'ACL, le point de `dstdomain` et la
+commande qui convertit une liste, `deny_info` et les codes de la page (`%U`…).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `games.tp` est refusé mais `www.games.tp` passe : les noms de la liste n'ont pas de point initial.
+- `ERROR: '.games.tp' is a subdomain of 'games.tp'`, puis `FATAL: Bungled …` : votre fichier contient le nom
+  avec **et** sans point ; gardez la forme avec le point.
+- `Internal Error: Missing Template` : la page n'est pas dans le répertoire des modèles, ou Squid tournait
+  déjà quand vous l'avez écrite (`squid -k reconfigure`).
+- `SETUP.EXE` passe : il manque `-i`. Un refus se lit `TCP_DENIED/403` dans le journal.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy` :
+
+```
+mkdir -p /etc/squid/acl
+for c in games malware; do
+    sed 's/^/./' /etc/squid/blacklists/$c/domains > /etc/squid/acl/$c.domains
+done
+```
+
+Dans `/usr/share/squid/errors/templates/ERR_CORP_BLOCKED` :
+
+```
+{page}```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), sous la ligne `acl lan src …` :
+
+```
+acl games dstdomain "/etc/squid/acl/games.domains"
+acl malware dstdomain "/etc/squid/acl/malware.domains"
+acl exe urlpath_regex -i \\.(exe|msi)$
+http_access deny games
+http_access deny malware
+http_access deny exe
+deny_info ERR_CORP_BLOCKED games malware exe
+```
+
+puis `squid -k reconfigure`.
+""").format(page=self.net_scheme._solution_block_page()), level=3)
             + instructor(tr("""
 **Solution.** Les listes UT1 n'ont pas de point initial : on les convertit pour Squid.
 
@@ -1654,6 +1771,38 @@ Les sites de la catégorie `social_networks` (`social.tp`, `friendbook.tp`...) s
 personnel de communication : **`alice`** a accès à toute la catégorie, `bob` à aucun de ses sites
 (section @@ref:acl-types@@).
 """)
+            + hint(tr("""
+**Indice 1.** Le type d'ACL qui nomme des utilisateurs est dans le tableau de la section @@ref:acl@@ ; la façon dont
+Squid combine les ACL d'une ligne, puis les lignes entre elles, dans la section @@ref:squid@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Deux lignes, dans cet ordre : autoriser la catégorie à `alice`, puis la refuser à tous. Dans l'ordre
+  inverse, `alice` reçoit aussi `403`.
+- `bob` accède encore à `social.tp` : vos deux lignes sont sous `http_access allow lan`, qui a déjà décidé.
+- Une seule ligne `http_access deny social !staff` répond à `bob` par `407` au lieu de `403` : Squid
+  lui redemande un mot de passe au lieu de refuser.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy` :
+
+```
+mkdir -p /etc/squid/acl
+sed 's/^/./' /etc/squid/blacklists/social_networks/domains > /etc/squid/acl/social_networks.domains
+```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), sous `http_access deny !authenticated` :
+
+```
+acl social dstdomain "/etc/squid/acl/social_networks.domains"
+acl staff proxy_auth alice
+http_access allow social staff
+http_access deny social
+```
+
+puis `squid -k reconfigure`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Après l'authentification (`http_access deny !authenticated`) :
 
@@ -1704,6 +1853,47 @@ Les comptes du proxy viennent désormais de l'annuaire `ldap` (sections @@ref:ld
 
 Commencez par `ldapsearch` depuis `proxy`, puis testez les assistants à la main.
 """).format(people=LDAP_PEOPLE, staff=STAFF_GROUP, service=LDAP_SERVICE_DN)
+            + hint(tr("""
+**Indice 1.** Les deux assistants LDAP, leurs options et la recherche `ldapsearch` à essayer d'abord sont à la fin
+de la section @@ref:auth@@ ; le mot de passe du compte de service, dans la question « Organisation du
+TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ldapsearch` : `32 No such object` est la réponse à une recherche anonyme, il manque `-D` et `-W` ;
+  `Invalid credentials (49)`, un mauvais mot de passe du compte de service.
+- L'assistant marche pour `root` mais pas dans Squid : `Can not read secret file`. Essayez-le avec
+  `runuser -u proxy --` devant la commande : le fichier doit être lisible par le groupe `proxy`.
+- Cherchez aussi sous `ou=groups` : l'annuaire a un groupe `staff`, dont tout le monde est membre. Celui
+  qu'il vous faut est `webstaff`, à écrire à la fin de la ligne `acl … external …`.
+- L'assistant des groupes attend `carol webstaff` (login, groupe) et répond `OK` ; `dave webstaff` donne `ERR`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy` :
+
+```
+echo '{secret}' > /etc/squid/ldap.secret
+chown root:proxy /etc/squid/ldap.secret
+chmod 640 /etc/squid/ldap.secret
+```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), à la place de la ligne
+`auth_param basic program …` (les autres lignes `auth_param` restent) :
+
+```
+{auth}
+```
+
+et à la place de `acl staff proxy_auth alice` :
+
+```
+acl staff external ldap_group {staff}
+```
+
+puis `squid -k reconfigure`.
+""").format(secret=d.ldap_service_password, staff=STAFF_GROUP, auth="\n".join(l for l in
+                  self.net_scheme._solution_squid_conf().splitlines() if "_ldap_" in l)), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1766,6 +1956,50 @@ Les sites HTTPS passent par des tunnels `CONNECT` (sections @@ref:connect@@ et @
 Pour SslBump, le port {port} doit être déclaré `ssl-bump` avec un certificat d'autorité : créez dès
 maintenant l'AC du proxy (section @@ref:sslbump-ca@@), certificat **`{ca}`**.
 """).format(secure=SITE_SECURE, casino_ip=site_ip(d, "casino.tp"), port=EXPLICIT_PORT, ca=PROXY_CA_CRT)
+            + hint(tr("""
+**Indice 1.** La section @@ref:https@@ donne, dans l'ordre, les lignes `ssl_bump`, la déclaration du port,
+l'initialisation du répertoire des certificats et la commande qui crée l'AC.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `No valid signing certificate configured` : le fichier donné à `tls-cert=` n'existe pas ; il doit contenir
+  le certificat **et** la clé.
+- `Cannot create /var/lib/squid/ssl_db` : créez d'abord `/var/lib/squid`. Sans ce répertoire initialisé, Squid
+  s'arrête : `The sslcrtd_program helpers are crashing too rapidly` dans `cache.log`.
+- `casino.tp` demandé par son adresse passe encore : il manque `ssl_bump peek step1`, sans quoi Squid décide
+  avant d'avoir lu le SNI.
+- Le résultat attendu pour `casino.tp` est `curl: (35) … unexpected eof while reading` : tunnel accepté, puis
+  connexion TLS coupée.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy` :
+
+```
+mkdir -p /etc/squid/ssl /etc/squid/acl
+cd /etc/squid/ssl
+openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes -subj "/CN={ca}" \\
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \\
+    -keyout proxy-ca.key -out proxy-ca.crt
+{commands}
+sed 's/^/./' /etc/squid/blacklists/gambling/domains > /etc/squid/acl/gambling.domains
+sed -i 's/^http_port 3128$/#&/' /etc/squid/squid.conf
+```
+
+À la fin de `/etc/squid/conf.d/corp.conf` (la dernière commande a mis en commentaire l'ancien `http_port`) :
+
+```
+http_port 3128 ssl-bump tls-cert=/etc/squid/ssl/proxy-ca.pem generate-host-certificates=on
+sslcrtd_program /usr/lib/squid/security_file_certgen -s /var/lib/squid/ssl_db -M 4MB
+acl step1 at_step SslBump1
+acl gambling_sni ssl::server_name "/etc/squid/acl/gambling.domains"
+ssl_bump peek step1
+ssl_bump terminate gambling_sni
+ssl_bump splice all
+```
+
+puis `systemctl restart squid`.
+""").format(ca=PROXY_CA_NAME, commands="\n".join(self.net_scheme._solution_ca_commands())), level=3)
             + instructor(tr("""
 **Solution.** L'AC (le certificat et sa clé dans `{ssl}`) :
 
@@ -1832,6 +2066,54 @@ La direction veut appliquer la charte aux URL HTTPS (sections @@ref:sslbump-ca@@
 4. `client` fait confiance à l'AC du proxy : `curl -x http://{name}:{port} -U ... https://{secure}/`
    y fonctionne **sans** `-k`.
 """).format(port=EXPLICIT_PORT, ca=PROXY_CA_CRT, name=PROXY_NAME, secure=SITE_SECURE)
+            + hint(tr("""
+**Indice 1.** Les actions `bump` et `splice` et la confiance des clients sont dans la section @@ref:https@@ ; l'ACL
+qui porte sur le chemin d'une URL, dans le tableau de la section @@ref:acl@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `(60) … self-signed certificate in certificate chain` sur `client` : le trafic est déchiffré, mais `client`
+  ne connaît pas encore l'AC. `update-ca-certificates` doit annoncer `1 added` : il ne lit que les fichiers
+  dont le nom finit par `.crt`.
+- La même erreur pour `bank.tp` : sa ligne `ssl_bump splice` est sous `ssl_bump bump all`. La première ligne
+  vraie décide.
+- Qui a signé ? Ajoutez `-v … 2>&1 | grep issuer` à `curl` : le nom de votre AC pour un site déchiffré,
+  `SRE Public Root CA` pour `bank.tp`.
+- Une ligne `http_access` avec **deux** ACL (le site et le chemin) laisse passer le reste du site.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy` :
+
+```
+mkdir -p /etc/squid/acl
+sed 's/^/./' /etc/squid/blacklists/bank/domains > /etc/squid/acl/bank.domains
+cp /etc/squid/ssl/proxy-ca.crt /shared/
+```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), sous la ligne `acl lan src …` :
+
+```
+acl secure_news dstdomain {secure}
+acl betting urlpath_regex ^/betting/
+http_access deny secure_news betting
+```
+
+et à la place de `ssl_bump splice all` :
+
+```
+acl nobump ssl::server_name "/etc/squid/acl/bank.domains"
+ssl_bump splice nobump
+ssl_bump bump all
+```
+
+puis `squid -k reconfigure`. Sur `client` :
+
+```
+cp /shared/proxy-ca.crt {client_ca}
+update-ca-certificates
+```
+""").format(secure=SITE_SECURE, client_ca=CLIENT_PROXY_CA), level=3)
             + instructor(tr("""
 **Solution.** Dans `squid.conf`, la rubrique interdite (avant les autorisations ; un `CONNECT` n'a pas
 de chemin, la règle ne vaut que pour le trafic déchiffré) :
@@ -1906,6 +2188,58 @@ Le poste `guest` n'a aucun proxy configuré ; sa passerelle est `proxy`, qui ne 
 Testez depuis `guest` : `curl -v http://{news}/` et `curl -v https://{secure}/`.
 """).format(icpt=INTERCEPT_PORT, icpt_tls=INTERCEPT_TLS_PORT, news=SITE_NEWS, secure=SITE_SECURE,
             intranet=INTRANET_NAME)
+            + hint(tr("""
+**Indice 1.** La table nftables et les deux ports `intercept` sont dans la section @@ref:intercept@@ ; l'ACL qui
+porte sur l'adresse du serveur demandé, dans le tableau de la section @@ref:acl@@.
+"""))
+            + hint(tr("""
+**Indice 2.** Le message de `curl` sur `guest` dit où vous en êtes :
+
+- `(28) Connection timed out` : rien n'est redirigé ; `(7) Failed to connect` : la redirection marche, mais
+  Squid n'écoute pas encore sur les ports d'interception.
+- `400 Bad Request` : le mot `intercept` manque sur `http_port`.
+- `403` pour tous les sites : `http_access deny !lan` est lu avant l'autorisation des invités. Si c'est
+  l'intranet qui répond, cette autorisation est lue avant le refus du réseau interne.
+- `(60) … self-signed certificate` : leur HTTPS est déchiffré ; leur ligne `ssl_bump splice` doit être
+  au-dessus de `ssl_bump bump all`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), juste au-dessus de
+`http_access deny !lan` :
+
+```
+acl guest_net src {guests}
+acl lan_servers dst {lan}
+http_access deny guest_net lan_servers
+http_access allow guest_net
+```
+
+juste au-dessus de la dernière ligne `ssl_bump` :
+
+```
+ssl_bump splice guest_net
+```
+
+et à la fin du fichier (l'AC et `sslcrtd_program` sont ceux du port 3128) :
+
+```
+http_port 3129 intercept
+https_port 3130 intercept ssl-bump tls-cert=/etc/squid/ssl/proxy-ca.pem generate-host-certificates=on
+```
+
+Tout le contenu de `/etc/nftables.conf` :
+
+```
+{nft}```
+
+puis :
+
+```
+squid -k reconfigure
+nft -f /etc/nftables.conf
+systemctl enable nftables
+```
+""").format(guests=d.nets.guest, lan=d.nets.lan, nft=self.net_scheme._solution_nft()), level=3)
             + instructor(tr("""
 **Solution.** Dans `squid.conf` :
 
@@ -1977,6 +2311,43 @@ Sur `proxy`, la découverte automatique (sections @@ref:pac@@ et @@ref:wpad@@) :
 Essayez le fichier PAC dans Firefox sur `client`.
 """).format(profile=PROFILE_FILE, corp=CORP, intranet=INTRANET_NAME, wpad=WPAD_NAME, lan=d.nets.lan,
             name=PROXY_NAME, port=EXPLICIT_PORT)
+            + hint(tr("""
+**Indice 1.** Les variables, le fichier d'apt, les fonctions d'un fichier PAC et le nom demandé par WPAD sont dans
+la section @@ref:clients@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Essayez dans un shell de connexion : `bash -lc 'curl http://www.news.tp/'`. `Could not resolve host` : la
+  variable n'est pas définie dans ce shell.
+- L'intranet affiche dans `CLIENT_IP=` l'adresse de `proxy` : il manque `no_proxy`.
+- `Extra junk at end of file` (`apt-config dump`) : il manque le `;` à la fin de la ligne.
+- `curl --noproxy '*' -I http://wpad.corp.tp/wpad.dat` montre `application/octet-stream` : c'est le type par
+  défaut de nginx, à changer pour ce seul fichier (`default_type` dans un `location`).
+- `duk /var/www/wpad/wpad.dat`, sur `proxy`, montre une erreur de syntaxe du fichier PAC (`SyntaxError`).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `client`, dans `/etc/profile.d/proxy.sh` :
+
+```
+{profile}```
+
+et dans `/etc/apt/apt.conf.d/95proxy` :
+
+```
+{apt}```
+
+Sur `proxy`, dans `/var/www/wpad/wpad.dat` (`mkdir -p /var/www/wpad`) :
+
+```
+{pac}```
+
+et dans `/etc/nginx/conf.d/wpad.conf`, puis `nginx -t && systemctl enable --now nginx` :
+
+```
+{nginx}```
+""").format(profile=self.net_scheme._solution_profile(), apt=self.net_scheme._solution_apt(),
+                  pac=self.net_scheme._solution_pac(), nginx=self.net_scheme._solution_wpad_nginx()), level=3)
             + instructor(tr("""
 **Solution.** Sur `client`, `{profile}` :
 
@@ -2047,6 +2418,35 @@ Sur `proxy` (sections @@ref:cache-squid@@ et @@ref:privacy@@) :
 
 La page d'`internet` affiche les en-têtes qu'elle a reçus (`HEADER_...`).
 """).format(news=SITE_NEWS)
+            + hint(tr("""
+**Indice 1.** Toutes les directives sont dans la section @@ref:cache@@ ; ce que dit l'en-tête `Cache-Status` d'une
+réponse, à la fin de la section @@ref:proxies@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Could not connect to server` après `squid -k reconfigure` : Squid s'est arrêté, les répertoires du nouveau
+  cache n'existent pas. `systemctl restart squid` les crée.
+- Demandez deux fois le même nom de fichier avec `curl -s -o /dev/null -D -` : la seconde réponse doit porter
+  `;hit` et le même `X-Request-Id`. `;detail=mismatch` deux fois : un objet de 1 Mo est trop gros pour le cache
+  en mémoire, votre `cache_dir` n'est pas pris en compte.
+- `WARNING: HTTP requires the use of Via` n'est qu'un avertissement.
+- Une page d'erreur : `curl -s … http://www.news.tp:1/ | grep Generated`. Elle finit par `(squid/6.13)` tant
+  que la version est montrée.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, à la fin de `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles) :
+
+```
+cache_dir ufs /var/spool/squid 500 16 256
+maximum_object_size 50 MB
+forwarded_for delete
+via off
+httpd_suppress_version_string on
+```
+
+puis `systemctl restart squid` (pas `squid -k reconfigure`).
+"""), level=3)
             + instructor(tr("""
 **Solution.** Dans `squid.conf` :
 
@@ -2099,6 +2499,31 @@ Le fichier `{log}` de `proxy` est le journal d'accès de Squid d'hier (format na
 - nom de site le plus demandé (les `CONNECT` comptent, sans le port) : @@{{top_domain:[a-z0-9.-]*}}@@
 - nombre total d'octets envoyés par le proxy à l'utilisateur `{user}` : @@{{bytes:[0-9]*}}@@
 """).format(log=SAMPLE_LOG, user=answers.bytes_user)
+            + hint(tr("""
+**Indice 1.** La section @@ref:squid@@ décrit le format natif, colonne par colonne (`$1`, `$2`… pour `awk`) : le
+code Squid est la 4e, les octets la 5e, l'URL la 7e, l'utilisateur la 8e.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `uniq -c` ne regroupe que des lignes qui se suivent : `sort` avant lui, `sort -n` après.
+- `TCP_DENIED/407` est une demande de mot de passe, pas un refus par une règle : comparez toute la colonne.
+- `-` à la place de l'utilisateur n'est le nom de personne.
+- Un même site apparaît sous deux formes, `http://nom/chemin` et `nom:443` (`CONNECT`) : réduisez les deux au
+  nom seul avant de compter.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, une commande par réponse, dans l'ordre du formulaire :
+
+```
+awk '$4 == "TCP_DENIED/403"' {log} | wc -l
+awk '$8 != "-" {{print $8}}' {log} | sort | uniq -c | sort -n
+awk '{{print $7}}' {log} | sed 's|^[a-z]*://||; s|[/:].*||' | sort | uniq -c | sort -n
+awk '$8 == "{user}" {{s += $5}} END {{print s}}' {log}
+```
+
+Pour la deuxième et la troisième, la réponse est le nom de la dernière ligne.
+""").format(log=SAMPLE_LOG, user=answers.bytes_user), level=3)
             + instructor(tr("""
 **Solution.** Réponses : {denied} refus, `{top_user}`, `{top_domain}`, {bytes} octets pour `{user}`.
 
@@ -2136,6 +2561,49 @@ Deux exercices facultatifs sur `proxy`, sans rien retirer de ce qui précède :
    URL de la liste `{blacklists}/phishing/`) sont **redirigés** (réponse 302) vers
    `http://{intranet}/blocked?url=<URL demandée>`.
 """).format(rate=LIMIT_RATE, blacklists=BLACKLIST_DIR, intranet=INTRANET_NAME)
+            + hint(tr("""
+**Indice 1.** Les deux configurations sont dans la section @@ref:further@@ ; le journal de squidGuard est
+`/var/log/squidguard/squidGuard.log`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Mesurez avec `curl -o /dev/null -w '%{time_total}\\n'` et un fichier au nom **neuf**
+  (`http://www.news.tp/files/<nom>?size=600000`) : cinq à six secondes pour `bob`, bien moins d'une pour
+  `alice`. Un objet du cache n'est pas ralenti.
+- `phish.tp` n'est plus filtré et `Going into emergency mode` dans le journal de squidGuard : les fichiers
+  `.db` que vous venez de compiler sont à `root`, l'utilisateur `proxy` ne peut pas les ouvrir.
+- `200` et la page de l'intranet au lieu d'un `302` : le préfixe `302:` manque après `redirect`.
+- `dbhome` est le répertoire qui **contient** `phishing/`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, tout le contenu de `/etc/squidguard/squidGuard.conf` :
+
+```
+{guard}```
+
+puis :
+
+```
+squidGuard -C all
+chown -R proxy:proxy /etc/squid/blacklists /var/log/squidguard
+```
+
+À la fin de `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles) :
+
+```
+acl limited proxy_auth bob
+delay_pools 1
+delay_class 1 1
+delay_parameters 1 {rate}/{rate}
+delay_access 1 allow limited
+delay_access 1 deny all
+url_rewrite_program /usr/bin/squidGuard -c /etc/squidguard/squidGuard.conf
+url_rewrite_children 5
+```
+
+puis `squid -k reconfigure`.
+""").format(rate=LIMIT_RATE, guard=self.net_scheme._solution_squidguard_conf()), level=3)
             + instructor(tr("""
 **Solution.** Dans `squid.conf` :
 
@@ -3919,6 +4387,72 @@ On `proxy`, make Squid the proxy of the network `lan` (sections @@ref:squid@@ an
 
 On `client`, also try `curl http://{news}/` without a proxy: no route to the Internet.
 """,
+        """
+**Indice 1.** La section @@ref:squid@@ donne les directives de base, l'ordre de lecture des règles `http_access` et
+les commandes qui vérifient et relancent Squid.
+""": """
+**Hint 1.** Section @@ref:squid@@ gives the basic directives, the order in which the `http_access` rules are read
+and the commands that check and restart Squid.
+""",
+        """
+**Indice 2.**
+
+- `403` et `TCP_DENIED/403` dans le journal malgré vos règles : elles sont à la fin de `squid.conf`, sous
+  `http_access deny all`, qui a déjà décidé. Un fichier `.conf` placé dans `/etc/squid/conf.d/` est lu avant
+  cette ligne.
+- `squid -k parse` affiche toutes les lignes lues : `squid -k parse 2>&1 | grep -E 'ERROR|FATAL'` ne garde
+  que les erreurs.
+- « Personne d'autre » se vérifie sur `proxy`, en visant son adresse de `wan` :
+  `curl -I -x http://{wan}:3128 http://www.news.tp/` doit répondre `403`.
+- `systemctl restart squid` peut attendre une demi-minute la fin des connexions ; pour relire de simples
+  règles, `squid -k reconfigure` suffit.
+""": """
+**Hint 2.**
+
+- `403` and `TCP_DENIED/403` in the log in spite of your rules: they are at the end of `squid.conf`, under
+  `http_access deny all`, which has already decided. A `.conf` file in `/etc/squid/conf.d/` is read before
+  that line.
+- `squid -k parse` prints every line it reads: `squid -k parse 2>&1 | grep -E 'ERROR|FATAL'` keeps only the
+  errors.
+- "Nobody else" is checked on `proxy`, with its address on `wan`:
+  `curl -I -x http://{wan}:3128 http://www.news.tp/` must answer `403`.
+- `systemctl restart squid` may wait half a minute for the connections to end; to read plain rules again,
+  `squid -k reconfigure` is enough.
+""",
+        """
+**Indice 3.** Sur `proxy`, dans un nouveau fichier `/etc/squid/conf.d/corp.conf` (les autres parties y ajouteront leurs
+lignes) :
+
+```
+visible_hostname {name}
+acl lan src {lan}
+http_access deny !lan
+http_access allow lan
+```
+
+puis :
+
+```
+squid -k parse 2>&1 | grep -E 'ERROR|FATAL'
+systemctl restart squid
+```
+""": """
+**Hint 3.** On `proxy`, in a new file `/etc/squid/conf.d/corp.conf` (the other parts will add their lines to it):
+
+```
+visible_hostname {name}
+acl lan src {lan}
+http_access deny !lan
+http_access allow lan
+```
+
+then:
+
+```
+squid -k parse 2>&1 | grep -E 'ERROR|FATAL'
+systemctl restart squid
+```
+""",
         "Le LAN passe par le proxy (port 3128)": "The LAN goes through the proxy (port 3128)",
         "Pas de proxy ouvert : refusé depuis wan": "No open proxy: denied from wan",
         "visible_hostname proxy.corp.tp": "visible_hostname proxy.corp.tp",
@@ -3944,6 +4478,81 @@ Only authenticated users may use the proxy (section @@ref:auth@@):
    of each request.
 
 Test: `curl -v -x http://{name}:{port} http://{news}/` (407), then with `-U alice:...`.
+""",
+        """
+**Indice 1.** La section @@ref:auth@@ donne les lignes `auth_param`, l'ACL `proxy_auth` et la création du fichier
+avec `htpasswd` ; les mots de passe et le *realm* sont dans la question « Organisation du TP ».
+""": """
+**Hint 1.** Section @@ref:auth@@ gives the `auth_param` lines, the `proxy_auth` ACL and how `htpasswd` creates the
+file; the passwords and the realm are in the question *Organisation of the lab*.
+""",
+        """
+**Indice 2.**
+
+- `Cannot use proxy auth because no authentication schemes are fully configured` : les lignes `auth_param`
+  doivent être au-dessus de l'ACL `proxy_auth`.
+- `200` sans identifiants, et `-` dans le journal à la place de l'utilisateur : `http_access allow lan` est lu
+  avant le refus de ceux qui ne sont pas authentifiés.
+- `407` avec le bon mot de passe : Squid ne peut pas lire le fichier (`Permission denied` dans `cache.log`).
+  Essayez l'assistant sous son compte, puis tapez `alice` et son mot de passe sur une ligne :
+  `runuser -u proxy -- /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd`.
+- `-c` seulement pour le premier compte : `htpasswd -c` efface le fichier existant.
+""": """
+**Hint 2.**
+
+- `Cannot use proxy auth because no authentication schemes are fully configured`: the `auth_param` lines must
+  be above the `proxy_auth` ACL.
+- `200` without credentials, and `-` in the log in place of the user: `http_access allow lan` is read before
+  the refusal of those who are not authenticated.
+- `407` with the right password: Squid cannot read the file (`Permission denied` in `cache.log`). Try the
+  helper as its account, then type `alice` and her password on one line:
+  `runuser -u proxy -- /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd`.
+- `-c` for the first account only: `htpasswd -c` erases the existing file.
+""",
+        """
+**Indice 3.** Sur `proxy` :
+
+```
+htpasswd -bc /etc/squid/passwd alice '{alice}'
+htpasswd -b /etc/squid/passwd bob '{bob}'
+chown root:proxy /etc/squid/passwd
+chmod 640 /etc/squid/passwd
+```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), entre `http_access deny !lan` et
+`http_access allow lan` :
+
+```
+auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd
+auth_param basic children 5
+auth_param basic realm {realm}
+acl authenticated proxy_auth REQUIRED
+http_access deny !authenticated
+```
+
+puis `squid -k reconfigure`.
+""": """
+**Hint 3.** On `proxy`:
+
+```
+htpasswd -bc /etc/squid/passwd alice '{alice}'
+htpasswd -b /etc/squid/passwd bob '{bob}'
+chown root:proxy /etc/squid/passwd
+chmod 640 /etc/squid/passwd
+```
+
+In `/etc/squid/conf.d/corp.conf` (or where your rules are), between `http_access deny !lan` and
+`http_access allow lan`:
+
+```
+auth_param basic program /usr/lib/squid/basic_ncsa_auth /etc/squid/passwd
+auth_param basic children 5
+auth_param basic realm {realm}
+acl authenticated proxy_auth REQUIRED
+http_access deny !authenticated
+```
+
+then `squid -k reconfigure`.
 """,
         "Sans identifiants : 407": "Without credentials: 407",
         "Le realm imposé": "The imposed realm",
@@ -3977,6 +4586,89 @@ CORP's charter forbids **everybody** (section @@ref:acl@@):
 
 The rules of this part apply before any authorisation.
 """,
+        """
+**Indice 1.** Tout est dans la section @@ref:acl@@ : le tableau des types d'ACL, le point de `dstdomain` et la
+commande qui convertit une liste, `deny_info` et les codes de la page (`%U`…).
+""": """
+**Hint 1.** Everything is in section @@ref:acl@@: the table of the ACL types, the dot of `dstdomain` and the
+command that converts a list, `deny_info` and the codes of the page (`%U`…).
+""",
+        """
+**Indice 2.**
+
+- `games.tp` est refusé mais `www.games.tp` passe : les noms de la liste n'ont pas de point initial.
+- `ERROR: '.games.tp' is a subdomain of 'games.tp'`, puis `FATAL: Bungled …` : votre fichier contient le nom
+  avec **et** sans point ; gardez la forme avec le point.
+- `Internal Error: Missing Template` : la page n'est pas dans le répertoire des modèles, ou Squid tournait
+  déjà quand vous l'avez écrite (`squid -k reconfigure`).
+- `SETUP.EXE` passe : il manque `-i`. Un refus se lit `TCP_DENIED/403` dans le journal.
+""": """
+**Hint 2.**
+
+- `games.tp` is refused but `www.games.tp` goes through: the names of the list have no leading dot.
+- `ERROR: '.games.tp' is a subdomain of 'games.tp'`, then `FATAL: Bungled …`: your file holds the name with
+  **and** without the dot; keep the form with the dot.
+- `Internal Error: Missing Template`: the page is not in the directory of the templates, or Squid was already
+  running when you wrote it (`squid -k reconfigure`).
+- `SETUP.EXE` goes through: `-i` is missing. A refusal reads `TCP_DENIED/403` in the log.
+""",
+        """
+**Indice 3.** Sur `proxy` :
+
+```
+mkdir -p /etc/squid/acl
+for c in games malware; do
+    sed 's/^/./' /etc/squid/blacklists/$c/domains > /etc/squid/acl/$c.domains
+done
+```
+
+Dans `/usr/share/squid/errors/templates/ERR_CORP_BLOCKED` :
+
+```
+{page}```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), sous la ligne `acl lan src …` :
+
+```
+acl games dstdomain "/etc/squid/acl/games.domains"
+acl malware dstdomain "/etc/squid/acl/malware.domains"
+acl exe urlpath_regex -i \\.(exe|msi)$
+http_access deny games
+http_access deny malware
+http_access deny exe
+deny_info ERR_CORP_BLOCKED games malware exe
+```
+
+puis `squid -k reconfigure`.
+""": """
+**Hint 3.** On `proxy`:
+
+```
+mkdir -p /etc/squid/acl
+for c in games malware; do
+    sed 's/^/./' /etc/squid/blacklists/$c/domains > /etc/squid/acl/$c.domains
+done
+```
+
+In `/usr/share/squid/errors/templates/ERR_CORP_BLOCKED`:
+
+```
+{page}```
+
+In `/etc/squid/conf.d/corp.conf` (or where your rules are), under the line `acl lan src …`:
+
+```
+acl games dstdomain "/etc/squid/acl/games.domains"
+acl malware dstdomain "/etc/squid/acl/malware.domains"
+acl exe urlpath_regex -i \\.(exe|msi)$
+http_access deny games
+http_access deny malware
+http_access deny exe
+deny_info ERR_CORP_BLOCKED games malware exe
+```
+
+then `squid -k reconfigure`.
+""",
         "Catégorie games refusée": "Category games denied",
         "Sous-domaine www.games.tp refusé": "Subdomain www.games.tp denied",
         "Catégorie malware refusée (sous-domaines compris)": "Category malware denied (subdomains included)",
@@ -3992,6 +4684,67 @@ personnel de communication : **`alice`** a accès à toute la catégorie, `bob` 
 The sites of the category `social_networks` (`social.tp`, `friendbook.tp`...) are reserved for the
 communication staff: **`alice`** has access to the whole category, `bob` to none of its sites
 (section @@ref:acl-types@@).
+""",
+        """
+**Indice 1.** Le type d'ACL qui nomme des utilisateurs est dans le tableau de la section @@ref:acl@@ ; la façon dont
+Squid combine les ACL d'une ligne, puis les lignes entre elles, dans la section @@ref:squid@@.
+""": """
+**Hint 1.** The ACL type that names users is in the table of section @@ref:acl@@; the way Squid combines the ACLs
+of one line, then the lines with each other, is in section @@ref:squid@@.
+""",
+        """
+**Indice 2.**
+
+- Deux lignes, dans cet ordre : autoriser la catégorie à `alice`, puis la refuser à tous. Dans l'ordre
+  inverse, `alice` reçoit aussi `403`.
+- `bob` accède encore à `social.tp` : vos deux lignes sont sous `http_access allow lan`, qui a déjà décidé.
+- Une seule ligne `http_access deny social !staff` répond à `bob` par `407` au lieu de `403` : Squid
+  lui redemande un mot de passe au lieu de refuser.
+""": """
+**Hint 2.**
+
+- Two lines, in this order: allow the category to `alice`, then refuse it to everybody. The other way round,
+  `alice` gets `403` too.
+- `bob` still reaches `social.tp`: your two lines are under `http_access allow lan`, which has already decided.
+- A single line `http_access deny social !staff` answers `bob` with `407` instead of `403`: Squid asks him for
+  a password again instead of refusing.
+""",
+        """
+**Indice 3.** Sur `proxy` :
+
+```
+mkdir -p /etc/squid/acl
+sed 's/^/./' /etc/squid/blacklists/social_networks/domains > /etc/squid/acl/social_networks.domains
+```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), sous `http_access deny !authenticated` :
+
+```
+acl social dstdomain "/etc/squid/acl/social_networks.domains"
+acl staff proxy_auth alice
+http_access allow social staff
+http_access deny social
+```
+
+puis `squid -k reconfigure`.
+""": """
+**Hint 3.** On `proxy`:
+
+```
+mkdir -p /etc/squid/acl
+sed 's/^/./' /etc/squid/blacklists/social_networks/domains > /etc/squid/acl/social_networks.domains
+```
+
+In `/etc/squid/conf.d/corp.conf` (or where your rules are), under `http_access deny !authenticated`:
+
+```
+acl social dstdomain "/etc/squid/acl/social_networks.domains"
+acl staff proxy_auth alice
+http_access allow social staff
+http_access deny social
+```
+
+then `squid -k reconfigure`.
 """,
         "alice accède à social.tp": "alice reaches social.tp",
         "bob est refusé sur les réseaux sociaux": "bob is denied on the social networks",
@@ -4023,6 +4776,82 @@ The accounts of the proxy now come from the directory `ldap` (sections @@ref:lda
 
 Start with `ldapsearch` from `proxy`, then test the helpers by hand.
 """,
+        """
+**Indice 1.** Les deux assistants LDAP, leurs options et la recherche `ldapsearch` à essayer d'abord sont à la fin
+de la section @@ref:auth@@ ; le mot de passe du compte de service, dans la question « Organisation du
+TP ».
+""": """
+**Hint 1.** The two LDAP helpers, their options and the `ldapsearch` to try first are at the end of section
+@@ref:auth@@; the password of the service account is in the question *Organisation of the lab*.
+""",
+        """
+**Indice 2.**
+
+- `ldapsearch` : `32 No such object` est la réponse à une recherche anonyme, il manque `-D` et `-W` ;
+  `Invalid credentials (49)`, un mauvais mot de passe du compte de service.
+- L'assistant marche pour `root` mais pas dans Squid : `Can not read secret file`. Essayez-le avec
+  `runuser -u proxy --` devant la commande : le fichier doit être lisible par le groupe `proxy`.
+- Cherchez aussi sous `ou=groups` : l'annuaire a un groupe `staff`, dont tout le monde est membre. Celui
+  qu'il vous faut est `webstaff`, à écrire à la fin de la ligne `acl … external …`.
+- L'assistant des groupes attend `carol webstaff` (login, groupe) et répond `OK` ; `dave webstaff` donne `ERR`.
+""": """
+**Hint 2.**
+
+- `ldapsearch`: `32 No such object` is the answer to an anonymous search, `-D` and `-W` are missing;
+  `Invalid credentials (49)`, a wrong password of the service account.
+- The helper works for `root` but not in Squid: `Can not read secret file`. Try it with
+  `runuser -u proxy --` before the command: the file must be readable by the group `proxy`.
+- Search under `ou=groups` too: the directory has a group `staff`, of which everybody is a member. The one
+  you need is `webstaff`, to write at the end of the line `acl … external …`.
+- The group helper expects `carol webstaff` (login, group) and answers `OK`; `dave webstaff` gives `ERR`.
+""",
+        """
+**Indice 3.** Sur `proxy` :
+
+```
+echo '{secret}' > /etc/squid/ldap.secret
+chown root:proxy /etc/squid/ldap.secret
+chmod 640 /etc/squid/ldap.secret
+```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), à la place de la ligne
+`auth_param basic program …` (les autres lignes `auth_param` restent) :
+
+```
+{auth}
+```
+
+et à la place de `acl staff proxy_auth alice` :
+
+```
+acl staff external ldap_group {staff}
+```
+
+puis `squid -k reconfigure`.
+""": """
+**Hint 3.** On `proxy`:
+
+```
+echo '{secret}' > /etc/squid/ldap.secret
+chown root:proxy /etc/squid/ldap.secret
+chmod 640 /etc/squid/ldap.secret
+```
+
+In `/etc/squid/conf.d/corp.conf` (or where your rules are), in place of the line
+`auth_param basic program …` (the other `auth_param` lines stay):
+
+```
+{auth}
+```
+
+and in place of `acl staff proxy_auth alice`:
+
+```
+acl staff external ldap_group {staff}
+```
+
+then `squid -k reconfigure`.
+""",
         "carol (LDAP seulement) s'authentifie": "carol (LDAP only) authenticates",
         "dave (LDAP seulement) s'authentifie": "dave (LDAP only) authenticates",
         "carol (groupe webstaff) accède à social.tp": "carol (group webstaff) reaches social.tp",
@@ -4053,6 +4882,91 @@ HTTPS sites go through `CONNECT` tunnels (sections @@ref:connect@@ and @@ref:ssl
 For SslBump, port {port} must be declared `ssl-bump` with an authority certificate: create the
 proxy's CA right now (section @@ref:sslbump-ca@@), certificate **`{ca}`**.
 """,
+        """
+**Indice 1.** La section @@ref:https@@ donne, dans l'ordre, les lignes `ssl_bump`, la déclaration du port,
+l'initialisation du répertoire des certificats et la commande qui crée l'AC.
+""": """
+**Hint 1.** Section @@ref:https@@ gives, in this order, the `ssl_bump` lines, the declaration of the port, the
+initialisation of the directory of the certificates and the command that creates the CA.
+""",
+        """
+**Indice 2.**
+
+- `No valid signing certificate configured` : le fichier donné à `tls-cert=` n'existe pas ; il doit contenir
+  le certificat **et** la clé.
+- `Cannot create /var/lib/squid/ssl_db` : créez d'abord `/var/lib/squid`. Sans ce répertoire initialisé, Squid
+  s'arrête : `The sslcrtd_program helpers are crashing too rapidly` dans `cache.log`.
+- `casino.tp` demandé par son adresse passe encore : il manque `ssl_bump peek step1`, sans quoi Squid décide
+  avant d'avoir lu le SNI.
+- Le résultat attendu pour `casino.tp` est `curl: (35) … unexpected eof while reading` : tunnel accepté, puis
+  connexion TLS coupée.
+""": """
+**Hint 2.**
+
+- `No valid signing certificate configured`: the file given to `tls-cert=` does not exist; it must hold the
+  certificate **and** the key.
+- `Cannot create /var/lib/squid/ssl_db`: create `/var/lib/squid` first. Without this directory initialised,
+  Squid stops: `The sslcrtd_program helpers are crashing too rapidly` in `cache.log`.
+- `casino.tp` asked by its address still goes through: `ssl_bump peek step1` is missing, and Squid decides
+  before it has read the SNI.
+- The result to expect for `casino.tp` is `curl: (35) … unexpected eof while reading`: tunnel accepted, then
+  TLS connection cut.
+""",
+        """
+**Indice 3.** Sur `proxy` :
+
+```
+mkdir -p /etc/squid/ssl /etc/squid/acl
+cd /etc/squid/ssl
+openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes -subj "/CN={ca}" \\
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \\
+    -keyout proxy-ca.key -out proxy-ca.crt
+{commands}
+sed 's/^/./' /etc/squid/blacklists/gambling/domains > /etc/squid/acl/gambling.domains
+sed -i 's/^http_port 3128$/#&/' /etc/squid/squid.conf
+```
+
+À la fin de `/etc/squid/conf.d/corp.conf` (la dernière commande a mis en commentaire l'ancien `http_port`) :
+
+```
+http_port 3128 ssl-bump tls-cert=/etc/squid/ssl/proxy-ca.pem generate-host-certificates=on
+sslcrtd_program /usr/lib/squid/security_file_certgen -s /var/lib/squid/ssl_db -M 4MB
+acl step1 at_step SslBump1
+acl gambling_sni ssl::server_name "/etc/squid/acl/gambling.domains"
+ssl_bump peek step1
+ssl_bump terminate gambling_sni
+ssl_bump splice all
+```
+
+puis `systemctl restart squid`.
+""": """
+**Hint 3.** On `proxy`:
+
+```
+mkdir -p /etc/squid/ssl /etc/squid/acl
+cd /etc/squid/ssl
+openssl req -x509 -newkey rsa:2048 -sha256 -days 365 -nodes -subj "/CN={ca}" \\
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \\
+    -keyout proxy-ca.key -out proxy-ca.crt
+{commands}
+sed 's/^/./' /etc/squid/blacklists/gambling/domains > /etc/squid/acl/gambling.domains
+sed -i 's/^http_port 3128$/#&/' /etc/squid/squid.conf
+```
+
+At the end of `/etc/squid/conf.d/corp.conf` (the last command has commented out the former `http_port`):
+
+```
+http_port 3128 ssl-bump tls-cert=/etc/squid/ssl/proxy-ca.pem generate-host-certificates=on
+sslcrtd_program /usr/lib/squid/security_file_certgen -s /var/lib/squid/ssl_db -M 4MB
+acl step1 at_step SslBump1
+acl gambling_sni ssl::server_name "/etc/squid/acl/gambling.domains"
+ssl_bump peek step1
+ssl_bump terminate gambling_sni
+ssl_bump splice all
+```
+
+then `systemctl restart squid`.
+""",
         "HTTPS à travers le proxy": "HTTPS through the proxy",
         "casino.tp bloqué": "casino.tp blocked",
         "casino.tp bloqué par son SNI quand le tunnel vise son adresse": "casino.tp blocked by its SNI when the tunnel targets its address",
@@ -4081,6 +4995,99 @@ The management wants to apply the charter to HTTPS URLs (sections @@ref:sslbump-
 3. the sites of the category `bank` are **never** decrypted; `casino.tp` stays blocked;
 4. `client` trusts the CA of the proxy: `curl -x http://{name}:{port} -U ... https://{secure}/`
    works there **without** `-k`.
+""",
+        """
+**Indice 1.** Les actions `bump` et `splice` et la confiance des clients sont dans la section @@ref:https@@ ; l'ACL
+qui porte sur le chemin d'une URL, dans le tableau de la section @@ref:acl@@.
+""": """
+**Hint 1.** The actions `bump` and `splice` and the trust of the clients are in section @@ref:https@@; the ACL on
+the path of a URL is in the table of section @@ref:acl@@.
+""",
+        """
+**Indice 2.**
+
+- `(60) … self-signed certificate in certificate chain` sur `client` : le trafic est déchiffré, mais `client`
+  ne connaît pas encore l'AC. `update-ca-certificates` doit annoncer `1 added` : il ne lit que les fichiers
+  dont le nom finit par `.crt`.
+- La même erreur pour `bank.tp` : sa ligne `ssl_bump splice` est sous `ssl_bump bump all`. La première ligne
+  vraie décide.
+- Qui a signé ? Ajoutez `-v … 2>&1 | grep issuer` à `curl` : le nom de votre AC pour un site déchiffré,
+  `SRE Public Root CA` pour `bank.tp`.
+- Une ligne `http_access` avec **deux** ACL (le site et le chemin) laisse passer le reste du site.
+""": """
+**Hint 2.**
+
+- `(60) … self-signed certificate in certificate chain` on `client`: the traffic is decrypted, but `client`
+  does not know the CA yet. `update-ca-certificates` must say `1 added`: it reads only the files whose name
+  ends with `.crt`.
+- The same error for `bank.tp`: its line `ssl_bump splice` is under `ssl_bump bump all`. The first line that is
+  true decides.
+- Who signed? Add `-v … 2>&1 | grep issuer` to `curl`: the name of your CA for a decrypted site,
+  `SRE Public Root CA` for `bank.tp`.
+- One `http_access` line with **two** ACLs (the site and the path) lets the rest of the site through.
+""",
+        """
+**Indice 3.** Sur `proxy` :
+
+```
+mkdir -p /etc/squid/acl
+sed 's/^/./' /etc/squid/blacklists/bank/domains > /etc/squid/acl/bank.domains
+cp /etc/squid/ssl/proxy-ca.crt /shared/
+```
+
+Dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), sous la ligne `acl lan src …` :
+
+```
+acl secure_news dstdomain {secure}
+acl betting urlpath_regex ^/betting/
+http_access deny secure_news betting
+```
+
+et à la place de `ssl_bump splice all` :
+
+```
+acl nobump ssl::server_name "/etc/squid/acl/bank.domains"
+ssl_bump splice nobump
+ssl_bump bump all
+```
+
+puis `squid -k reconfigure`. Sur `client` :
+
+```
+cp /shared/proxy-ca.crt {client_ca}
+update-ca-certificates
+```
+""": """
+**Hint 3.** On `proxy`:
+
+```
+mkdir -p /etc/squid/acl
+sed 's/^/./' /etc/squid/blacklists/bank/domains > /etc/squid/acl/bank.domains
+cp /etc/squid/ssl/proxy-ca.crt /shared/
+```
+
+In `/etc/squid/conf.d/corp.conf` (or where your rules are), under the line `acl lan src …`:
+
+```
+acl secure_news dstdomain {secure}
+acl betting urlpath_regex ^/betting/
+http_access deny secure_news betting
+```
+
+and in place of `ssl_bump splice all`:
+
+```
+acl nobump ssl::server_name "/etc/squid/acl/bank.domains"
+ssl_bump splice nobump
+ssl_bump bump all
+```
+
+then `squid -k reconfigure`. On `client`:
+
+```
+cp /shared/proxy-ca.crt {client_ca}
+update-ca-certificates
+```
 """,
         "Certificats fabriqués par l'AC du proxy": "Certificates made by the proxy's CA",
         "client fait confiance à l'AC du proxy": "client trusts the proxy's CA",
@@ -4115,6 +5122,106 @@ The host `guest` has no proxy configured; its gateway is `proxy`, which routes n
    blocked for them by its name.
 
 Test from `guest`: `curl -v http://{news}/` and `curl -v https://{secure}/`.
+""",
+        """
+**Indice 1.** La table nftables et les deux ports `intercept` sont dans la section @@ref:intercept@@ ; l'ACL qui
+porte sur l'adresse du serveur demandé, dans le tableau de la section @@ref:acl@@.
+""": """
+**Hint 1.** The nftables table and the two `intercept` ports are in section @@ref:intercept@@; the ACL on the
+address of the server asked for is in the table of section @@ref:acl@@.
+""",
+        """
+**Indice 2.** Le message de `curl` sur `guest` dit où vous en êtes :
+
+- `(28) Connection timed out` : rien n'est redirigé ; `(7) Failed to connect` : la redirection marche, mais
+  Squid n'écoute pas encore sur les ports d'interception.
+- `400 Bad Request` : le mot `intercept` manque sur `http_port`.
+- `403` pour tous les sites : `http_access deny !lan` est lu avant l'autorisation des invités. Si c'est
+  l'intranet qui répond, cette autorisation est lue avant le refus du réseau interne.
+- `(60) … self-signed certificate` : leur HTTPS est déchiffré ; leur ligne `ssl_bump splice` doit être
+  au-dessus de `ssl_bump bump all`.
+""": """
+**Hint 2.** The message of `curl` on `guest` says how far you are:
+
+- `(28) Connection timed out`: nothing is redirected; `(7) Failed to connect`: the redirection works, but Squid
+  does not listen on the interception ports yet.
+- `400 Bad Request`: the word `intercept` is missing on `http_port`.
+- `403` for every site: `http_access deny !lan` is read before the guests are allowed. If the intranet
+  answers, that permission is read before the refusal of the internal network.
+- `(60) … self-signed certificate`: their HTTPS is decrypted; their line `ssl_bump splice` must be above
+  `ssl_bump bump all`.
+""",
+        """
+**Indice 3.** Sur `proxy`, dans `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles), juste au-dessus de
+`http_access deny !lan` :
+
+```
+acl guest_net src {guests}
+acl lan_servers dst {lan}
+http_access deny guest_net lan_servers
+http_access allow guest_net
+```
+
+juste au-dessus de la dernière ligne `ssl_bump` :
+
+```
+ssl_bump splice guest_net
+```
+
+et à la fin du fichier (l'AC et `sslcrtd_program` sont ceux du port 3128) :
+
+```
+http_port 3129 intercept
+https_port 3130 intercept ssl-bump tls-cert=/etc/squid/ssl/proxy-ca.pem generate-host-certificates=on
+```
+
+Tout le contenu de `/etc/nftables.conf` :
+
+```
+{nft}```
+
+puis :
+
+```
+squid -k reconfigure
+nft -f /etc/nftables.conf
+systemctl enable nftables
+```
+""": """
+**Hint 3.** On `proxy`, in `/etc/squid/conf.d/corp.conf` (or where your rules are), just above `http_access deny !lan`:
+
+```
+acl guest_net src {guests}
+acl lan_servers dst {lan}
+http_access deny guest_net lan_servers
+http_access allow guest_net
+```
+
+just above the last `ssl_bump` line:
+
+```
+ssl_bump splice guest_net
+```
+
+and at the end of the file (the CA and `sslcrtd_program` are those of port 3128):
+
+```
+http_port 3129 intercept
+https_port 3130 intercept ssl-bump tls-cert=/etc/squid/ssl/proxy-ca.pem generate-host-certificates=on
+```
+
+The whole content of `/etc/nftables.conf`:
+
+```
+{nft}```
+
+then:
+
+```
+squid -k reconfigure
+nft -f /etc/nftables.conf
+systemctl enable nftables
+```
 """,
         "Le HTTP des invités passe par Squid": "The guests' HTTP goes through Squid",
         "Les invités n'atteignent pas le réseau interne": "The guests do not reach the internal network",
@@ -4157,6 +5264,75 @@ On `proxy`, the automatic discovery (sections @@ref:pac@@ and @@ref:wpad@@):
 
 Try the PAC file in Firefox on `client`.
 """,
+        """
+**Indice 1.** Les variables, le fichier d'apt, les fonctions d'un fichier PAC et le nom demandé par WPAD sont dans
+la section @@ref:clients@@.
+""": """
+**Hint 1.** The variables, the file of apt, the functions of a PAC file and the name asked by WPAD are in section
+@@ref:clients@@.
+""",
+        """
+**Indice 2.**
+
+- Essayez dans un shell de connexion : `bash -lc 'curl http://www.news.tp/'`. `Could not resolve host` : la
+  variable n'est pas définie dans ce shell.
+- L'intranet affiche dans `CLIENT_IP=` l'adresse de `proxy` : il manque `no_proxy`.
+- `Extra junk at end of file` (`apt-config dump`) : il manque le `;` à la fin de la ligne.
+- `curl --noproxy '*' -I http://wpad.corp.tp/wpad.dat` montre `application/octet-stream` : c'est le type par
+  défaut de nginx, à changer pour ce seul fichier (`default_type` dans un `location`).
+- `duk /var/www/wpad/wpad.dat`, sur `proxy`, montre une erreur de syntaxe du fichier PAC (`SyntaxError`).
+""": """
+**Hint 2.**
+
+- Try in a login shell: `bash -lc 'curl http://www.news.tp/'`. `Could not resolve host`: the variable is not
+  set in that shell.
+- The intranet shows the address of `proxy` in `CLIENT_IP=`: `no_proxy` is missing.
+- `Extra junk at end of file` (`apt-config dump`): the `;` at the end of the line is missing.
+- `curl --noproxy '*' -I http://wpad.corp.tp/wpad.dat` shows `application/octet-stream`: this is the default
+  type of nginx, to change for this file only (`default_type` in a `location`).
+- `duk /var/www/wpad/wpad.dat`, on `proxy`, shows a syntax error of the PAC file (`SyntaxError`).
+""",
+        """
+**Indice 3.** Sur `client`, dans `/etc/profile.d/proxy.sh` :
+
+```
+{profile}```
+
+et dans `/etc/apt/apt.conf.d/95proxy` :
+
+```
+{apt}```
+
+Sur `proxy`, dans `/var/www/wpad/wpad.dat` (`mkdir -p /var/www/wpad`) :
+
+```
+{pac}```
+
+et dans `/etc/nginx/conf.d/wpad.conf`, puis `nginx -t && systemctl enable --now nginx` :
+
+```
+{nginx}```
+""": """
+**Hint 3.** On `client`, in `/etc/profile.d/proxy.sh`:
+
+```
+{profile}```
+
+and in `/etc/apt/apt.conf.d/95proxy`:
+
+```
+{apt}```
+
+On `proxy`, in `/var/www/wpad/wpad.dat` (`mkdir -p /var/www/wpad`):
+
+```
+{pac}```
+
+and in `/etc/nginx/conf.d/wpad.conf`, then `nginx -t && systemctl enable --now nginx`:
+
+```
+{nginx}```
+""",
         "Variables d'environnement : le shell passe par le proxy": "Environment variables: the shell goes through the proxy",
         "no_proxy : l'intranet est joint directement": "no_proxy: the intranet is reached directly",
         "apt passe par le proxy": "apt goes through the proxy",
@@ -4186,6 +5362,61 @@ On `proxy` (sections @@ref:cache-squid@@ and @@ref:privacy@@):
 
 The page of `internet` displays the headers it received (`HEADER_...`).
 """,
+        """
+**Indice 1.** Toutes les directives sont dans la section @@ref:cache@@ ; ce que dit l'en-tête `Cache-Status` d'une
+réponse, à la fin de la section @@ref:proxies@@.
+""": """
+**Hint 1.** All the directives are in section @@ref:cache@@; what the `Cache-Status` header of an answer says is
+at the end of section @@ref:proxies@@.
+""",
+        """
+**Indice 2.**
+
+- `Could not connect to server` après `squid -k reconfigure` : Squid s'est arrêté, les répertoires du nouveau
+  cache n'existent pas. `systemctl restart squid` les crée.
+- Demandez deux fois le même nom de fichier avec `curl -s -o /dev/null -D -` : la seconde réponse doit porter
+  `;hit` et le même `X-Request-Id`. `;detail=mismatch` deux fois : un objet de 1 Mo est trop gros pour le cache
+  en mémoire, votre `cache_dir` n'est pas pris en compte.
+- `WARNING: HTTP requires the use of Via` n'est qu'un avertissement.
+- Une page d'erreur : `curl -s … http://www.news.tp:1/ | grep Generated`. Elle finit par `(squid/6.13)` tant
+  que la version est montrée.
+""": """
+**Hint 2.**
+
+- `Could not connect to server` after `squid -k reconfigure`: Squid has stopped, the directories of the new
+  cache do not exist. `systemctl restart squid` creates them.
+- Ask twice for the same file name with `curl -s -o /dev/null -D -`: the second answer must carry `;hit` and the
+  same `X-Request-Id`. `;detail=mismatch` twice: an object of 1 MB is too big for the memory cache, your
+  `cache_dir` is not in use.
+- `WARNING: HTTP requires the use of Via` is only a warning.
+- An error page: `curl -s … http://www.news.tp:1/ | grep Generated`. It ends with `(squid/6.13)` as long as the
+  version is shown.
+""",
+        """
+**Indice 3.** Sur `proxy`, à la fin de `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles) :
+
+```
+cache_dir ufs /var/spool/squid 500 16 256
+maximum_object_size 50 MB
+forwarded_for delete
+via off
+httpd_suppress_version_string on
+```
+
+puis `systemctl restart squid` (pas `squid -k reconfigure`).
+""": """
+**Hint 3.** On `proxy`, at the end of `/etc/squid/conf.d/corp.conf` (or where your rules are):
+
+```
+cache_dir ufs /var/spool/squid 500 16 256
+maximum_object_size 50 MB
+forwarded_for delete
+via off
+httpd_suppress_version_string on
+```
+
+then `systemctl restart squid` (not `squid -k reconfigure`).
+""",
         "Un objet de 1 Mo servi par le cache": "A 1 MB object served by the cache",
         "Le même objet (X-Request-Id)": "The same object (X-Request-Id)",
         "Pas d'adresse interne dans X-Forwarded-For": "No internal address in X-Forwarded-For",
@@ -4210,6 +5441,53 @@ The file `{log}` of `proxy` is yesterday's Squid access log (native format, sect
 - most requested site name (the `CONNECT` requests count, without the port): @@{{top_domain:[a-z0-9.-]*}}@@
 - total number of bytes sent by the proxy to the user `{user}`: @@{{bytes:[0-9]*}}@@
 """,
+        """
+**Indice 1.** La section @@ref:squid@@ décrit le format natif, colonne par colonne (`$1`, `$2`… pour `awk`) : le
+code Squid est la 4e, les octets la 5e, l'URL la 7e, l'utilisateur la 8e.
+""": """
+**Hint 1.** Section @@ref:squid@@ describes the native format, column by column (`$1`, `$2`… for `awk`): the Squid
+code is the 4th, the bytes the 5th, the URL the 7th, the user the 8th.
+""",
+        """
+**Indice 2.**
+
+- `uniq -c` ne regroupe que des lignes qui se suivent : `sort` avant lui, `sort -n` après.
+- `TCP_DENIED/407` est une demande de mot de passe, pas un refus par une règle : comparez toute la colonne.
+- `-` à la place de l'utilisateur n'est le nom de personne.
+- Un même site apparaît sous deux formes, `http://nom/chemin` et `nom:443` (`CONNECT`) : réduisez les deux au
+  nom seul avant de compter.
+""": """
+**Hint 2.**
+
+- `uniq -c` groups only lines that follow each other: `sort` before it, `sort -n` after.
+- `TCP_DENIED/407` asks for a password, it is not a refusal by a rule: compare the whole column.
+- `-` in place of the user is nobody's name.
+- The same site appears in two forms, `http://name/path` and `name:443` (`CONNECT`): reduce both to the name
+  alone before you count.
+""",
+        """
+**Indice 3.** Sur `proxy`, une commande par réponse, dans l'ordre du formulaire :
+
+```
+awk '$4 == "TCP_DENIED/403"' {log} | wc -l
+awk '$8 != "-" {{print $8}}' {log} | sort | uniq -c | sort -n
+awk '{{print $7}}' {log} | sed 's|^[a-z]*://||; s|[/:].*||' | sort | uniq -c | sort -n
+awk '$8 == "{user}" {{s += $5}} END {{print s}}' {log}
+```
+
+Pour la deuxième et la troisième, la réponse est le nom de la dernière ligne.
+""": """
+**Hint 3.** On `proxy`, one command per answer, in the order of the form:
+
+```
+awk '$4 == "TCP_DENIED/403"' {log} | wc -l
+awk '$8 != "-" {{print $8}}' {log} | sort | uniq -c | sort -n
+awk '{{print $7}}' {log} | sed 's|^[a-z]*://||; s|[/:].*||' | sort | uniq -c | sort -n
+awk '$8 == "{user}" {{s += $5}} END {{print s}}' {log}
+```
+
+For the second and the third, the answer is the name on the last line.
+""",
         "Refus, utilisateur le plus actif, site le plus demandé, octets d'un utilisateur": "Denials, most active user, most requested site, bytes of a user",
         "Bonus — Débit limité et squidGuard": "Bonus — Limited bandwidth and squidGuard",
         "Deux outils de plus": "Two more tools",
@@ -4229,6 +5507,89 @@ Two optional exercises on `proxy`, without removing anything of the above:
 2. **squidGuard** (section @@ref:squidguard@@): the sites of the category `phishing` (domains
    **and** URLs of the list `{blacklists}/phishing/`) are **redirected** (302 response) to
    `http://{intranet}/blocked?url=<requested URL>`.
+""",
+        """
+**Indice 1.** Les deux configurations sont dans la section @@ref:further@@ ; le journal de squidGuard est
+`/var/log/squidguard/squidGuard.log`.
+""": """
+**Hint 1.** Both configurations are in section @@ref:further@@; the log of squidGuard is
+`/var/log/squidguard/squidGuard.log`.
+""",
+        """
+**Indice 2.**
+
+- Mesurez avec `curl -o /dev/null -w '%{time_total}\\n'` et un fichier au nom **neuf**
+  (`http://www.news.tp/files/<nom>?size=600000`) : cinq à six secondes pour `bob`, bien moins d'une pour
+  `alice`. Un objet du cache n'est pas ralenti.
+- `phish.tp` n'est plus filtré et `Going into emergency mode` dans le journal de squidGuard : les fichiers
+  `.db` que vous venez de compiler sont à `root`, l'utilisateur `proxy` ne peut pas les ouvrir.
+- `200` et la page de l'intranet au lieu d'un `302` : le préfixe `302:` manque après `redirect`.
+- `dbhome` est le répertoire qui **contient** `phishing/`.
+""": """
+**Hint 2.**
+
+- Measure with `curl -o /dev/null -w '%{time_total}\\n'` and a file with a **new** name
+  (`http://www.news.tp/files/<name>?size=600000`): five to six seconds for `bob`, much less than one for
+  `alice`. An object of the cache is not slowed down.
+- `phish.tp` is no longer filtered and `Going into emergency mode` in the log of squidGuard: the `.db` files you
+  have just compiled belong to `root`, the user `proxy` cannot open them.
+- `200` and the page of the intranet instead of a `302`: the prefix `302:` is missing after `redirect`.
+- `dbhome` is the directory that **contains** `phishing/`.
+""",
+        """
+**Indice 3.** Sur `proxy`, tout le contenu de `/etc/squidguard/squidGuard.conf` :
+
+```
+{guard}```
+
+puis :
+
+```
+squidGuard -C all
+chown -R proxy:proxy /etc/squid/blacklists /var/log/squidguard
+```
+
+À la fin de `/etc/squid/conf.d/corp.conf` (ou là où sont vos règles) :
+
+```
+acl limited proxy_auth bob
+delay_pools 1
+delay_class 1 1
+delay_parameters 1 {rate}/{rate}
+delay_access 1 allow limited
+delay_access 1 deny all
+url_rewrite_program /usr/bin/squidGuard -c /etc/squidguard/squidGuard.conf
+url_rewrite_children 5
+```
+
+puis `squid -k reconfigure`.
+""": """
+**Hint 3.** On `proxy`, the whole content of `/etc/squidguard/squidGuard.conf`:
+
+```
+{guard}```
+
+then:
+
+```
+squidGuard -C all
+chown -R proxy:proxy /etc/squid/blacklists /var/log/squidguard
+```
+
+At the end of `/etc/squid/conf.d/corp.conf` (or where your rules are):
+
+```
+acl limited proxy_auth bob
+delay_pools 1
+delay_class 1 1
+delay_parameters 1 {rate}/{rate}
+delay_access 1 allow limited
+delay_access 1 deny all
+url_rewrite_program /usr/bin/squidGuard -c /etc/squidguard/squidGuard.conf
+url_rewrite_children 5
+```
+
+then `squid -k reconfigure`.
 """,
         "Les téléchargements de bob sont ralentis": "bob's downloads are slowed down",
         "Ceux d'alice ne le sont pas": "alice's are not",

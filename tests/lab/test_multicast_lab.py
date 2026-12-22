@@ -23,7 +23,8 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html
+from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -765,8 +766,8 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 12
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_solution(t)]
         assert len(with_fragment) == 11 and 'informations' not in with_fragment
 
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
@@ -826,7 +827,7 @@ class TestTexts:
         spec.loader.exec_module(module)
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (100, 6)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
         # the English of the instructor texts goes with them, the other entries stay
         kept = module._TRANSLATIONS['en']
         assert not set(kept) & set(_instructor_literals()) and b'For the instructor' not in result.data

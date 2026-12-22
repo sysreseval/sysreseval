@@ -26,7 +26,7 @@ from typing import Dict, List
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv6networks
 from net_config import NetConfigEntry, remount_proc_sys, set_ip_forward, set_ipv6_forward, set_net_config_entry
@@ -1079,6 +1079,57 @@ qui ne transporte que IPv4 : ses interfaces n'ont pas d'IPv6 du tout (sections @
 3. Passez les quatre routeurs en **multi-topologie** IPv6, puis regardez à nouveau les routes
    IPv6 et IPv4, `show isis topology`, et le trafic entre les hôtes.
 """).format(m34=MT_L34_METRIC)
+            + hint(tr("""
+**Indice 1.** La ligne à ajouter sur chaque interface est à la fin de la section @@ref:ipv6@@ ; l'effet d'un lien sans
+IPv6 et la ligne de la multi-topologie sont dans la section @@ref:topology@@. Les commandes `show` sont
+dans le tableau de la section @@ref:reminder@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `mt_h4` a deux adresses, et `traceroute -n mt_h4` prend celle d'IPv6 : `-4` et `-6` choisissent la
+  famille.
+- N'oubliez ni `lo` ni l'interface du réseau de l'hôte : un préfixe n'est annoncé que si son interface a
+  IPv6 dans IS-IS. Sur `mt_l14` (`eth2` de `mt_r1` et de `mt_r4`), il n'y a rien à faire.
+- Faites les essais de l'étape 2 (et ses réponses dans la question suivante) **avant** l'étape 3 : la
+  multi-topologie change ce que vous devez observer. Laissez une trentaine de secondes à IS-IS après
+  chaque étape.
+- La multi-topologie se met sur les **quatre** routeurs : un routeur seul à l'avoir n'a plus aucune
+  route IPv6 d'IS-IS. À la fin, dans `ip -6 route` de `mt_r2`, la route vers `mt_lan4` a changé
+  d'interface.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur chacun des quatre routeurs, dans `vtysh`, après `configure terminal` :
+
+```
+interface eth0
+ ipv6 router isis {name}
+exit
+interface eth1
+ ipv6 router isis {name}
+exit
+interface lo
+ ipv6 router isis {name}
+exit
+```
+
+puis `end` et `write`. Une trentaine de secondes après, sur `mt_h1` :
+
+```
+ping -6 -c 3 mt_h4
+traceroute -6 -n -m 10 mt_h4
+```
+
+Ensuite, sur les quatre routeurs, de la même façon :
+
+```
+router isis {name}
+ topology ipv6-unicast
+exit
+```
+
+puis `end` et `write` ; attendez une trentaine de secondes et recommencez les essais de `mt_h1`.
+""").format(name=ISIS_NAME), level=3)
             + instructor(_by_language(tr("""
 **Solution.** D'abord IPv6 dans IS-IS :
 
@@ -1119,6 +1170,41 @@ de `mt_r1` vers `mt_lan4` toujours par `mt_l14`, compté avec la multi-topologie
 - prochain saut des routes IPv6 d'IS-IS :
   @@{nexthop:>l'adresse lien-local du voisin>>>link_local|l'adresse globale du voisin>>>global|l'adresse IPv4 du voisin>>>ipv4}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le NLPID et le TLV des préfixes IPv6 en topologie unique sont dans le tableau de la section @@ref:ipv6@@ ;
+le MT ID et le TLV des préfixes en multi-topologie, dans la section @@ref:topology@@. Le chemin des
+paquets se lit dans le `traceroute` de l'étape 2 de la question précédente, et le prochain saut après
+`via` dans `ip -6 route`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Il y a deux tableaux de TLV : ne confondez pas, en multi-topologie, le TLV des **voisins** et celui des
+  **préfixes**.
+- Le `traceroute` doit être fait en topologie unique, donc avant `topology ipv6-unicast`. Cherchez
+  chaque adresse qu'il affiche dans le plan d'adressage : à quel routeur est-elle ?
+- Pour le prochain saut, comparez l'adresse qui suit `via` aux préfixes du plan d'adressage : est-elle
+  dans l'un d'eux ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Les numéros se voient aussi dans les paquets. Lancez cette capture sur `mt_r2` **avant** de configurer
+`mt_r1`, puis gardez-la pendant les étapes 2 et 3 :
+
+```
+tcpdump -nvi eth0 isis
+```
+
+- la ligne `NLPID(s)` de chaque IIH (`p2p IIH`) donne le code de chaque protocole ;
+- dans les LSP (`L2 LSP`), chaque TLV est affiché avec son numéro après `#` : lisez celui de la ligne
+  *IPv6 reachability* après l'étape 2, celui de *Multi-Topology IP6 Reachability* après l'étape 3 (le
+  MT ID est entre parenthèses à la ligne suivante, en hexadécimal).
+
+Le prochain saut, sur `mt_r1` :
+
+```
+ip -6 route show proto isis
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** **`0x8E`** ; MT ID **2** ; TLV **236** et **237** ; ils **tournent entre `mt_r1` et
 `mt_r2`** ; **l'adresse lien-local du voisin**.
@@ -1211,6 +1297,72 @@ Les routeurs `sr_r1`, `sr_r2`, `sr_r3` et `sr_r4` forment une ligne (liens `sr_l
    interface de bouclage** (`ping -I {lo1} {lo4}`) et regardez les labels sur chaque lien
    (`tcpdump -nei eth0 mpls`).
 """).format(lo1=lo('sr_r1'), lo4=lo('sr_r4'))
+            + hint(tr("""
+**Indice 1.** Le bloc `segment-routing` de `router isis`, le PHP et le calcul des labels sont dans la section
+@@ref:sr@@ ; la lecture de `ip -f mpls route`, dans la section @@ref:mpls-linux@@. Le SRGB et l'index de
+chaque routeur sont dans « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Chaque routeur annonce **sa propre** adresse de bouclage, en `/32`, avec son **index** et non un label :
+  `SID index … falls outside local SRGB range` veut dire que le nombre tapé est trop grand pour un index.
+- Sans la ligne `global-block`, FRR prend son SRGB par défaut sans rien dire : comparez la colonne `SRGB`
+  de `show isis segment-routing node`, où les quatre routeurs doivent apparaître.
+- C'est le routeur qui **annonce** le prefix-SID qui refuse le PHP : `no-php-flag` se met à la fin de la
+  ligne `segment-routing prefix` de `sr_r4`, que l'on retape en entier. L'effet se voit sur `sr_r3`.
+- Un SID met jusqu'à 30 s à être annoncé : attendez avant de lire les tables.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `sr_r1` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo1}/32 index {i1}
+exit
+```
+
+sur `sr_r2` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo2}/32 index {i2}
+exit
+```
+
+sur `sr_r3` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base3} {top3}
+ segment-routing prefix {lo3}/32 index {i3}
+exit
+```
+
+et sur `sr_r4` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo4}/32 index {i4} no-php-flag
+exit
+```
+
+puis `end` et `write` sur chacun. Une trentaine de secondes après, lancez `tcpdump -nei eth0 mpls` sur
+`sr_r2`, `sr_r3` et `sr_r4`, et sur `sr_r1` :
+
+```
+ping -c 5 -I {lo1} {lo4}
+```
+""").format(name=ISIS_NAME, base=d.sr_srgb, top=d.sr_srgb + SRGB_SIZE - 1, base3=d.sr_srgb_r3,
+                  top3=d.sr_srgb_r3 + SRGB_SIZE - 1, i1=i1, i2=i2, i3=i3, i4=i4, lo1=lo('sr_r1'),
+                  lo2=lo('sr_r2'), lo3=lo('sr_r3'), lo4=lo('sr_r4')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1248,6 +1400,39 @@ Calculez-les avant de les observer :
 - sans PHP :
   @@{no_php:>le dernier routeur reçoit un label et le retire>>>last_pops|l'avant-dernier routeur retire le label>>>penultimate_pops|le premier routeur n'impose plus de label>>>no_push|le label 3 circule jusqu'au dernier routeur>>>implicit_null}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le calcul d'un label, les deux numéros de TLV et le PHP sont dans la section @@ref:sr@@ ; les SRGB et les
+index, dans « Organisation du TP ». Une fois la question précédente faite, les labels se vérifient dans
+`ip route` sur `sr_r1` et dans `ip -f mpls route` sur `sr_r2` et `sr_r3`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur chaque lien, prenez le **début** du SRGB du routeur qui **reçoit** le paquet, et ajoutez l'index du
+  routeur de **destination** (celui dont on vise l'interface de bouclage).
+- `sr_r3` n'a pas le même SRGB que les autres : le label change donc en chemin, alors que l'index reste
+  le même.
+- Pour la dernière ligne, regardez dans `ip -f mpls route` de `sr_r3` et de `sr_r4` l'entrée des paquets
+  vers `sr_r4`, avant puis après `no-php-flag`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sr_r1`, le label imposé est le nombre qui suit `encap mpls` (vers `sr_r4`, puis vers `sr_r3`) :
+
+```
+ip route show {lo4}
+ip route show {lo3}
+```
+
+Sur `sr_r2`, puis sur `sr_r3` :
+
+```
+ip -f mpls route
+```
+
+Cherchez sur `sr_r2` la ligne qui commence par le label imposé par `sr_r1` : le nombre après `as to` est
+le label sur `sr_l23`. Sur `sr_r3`, la ligne qui commence par ce dernier donne de la même façon le label
+sur `sr_l34`.
+""").format(lo3=lo('sr_r3'), lo4=lo('sr_r4')), level=3)
             + instructor(tr("""
 **Solution.** **{push4}**, **{label_l23}**, **{label_l34}**, **{push3}** (voir la question
 précédente) ; TLV **242** (*Router Capability*), sous-TLV **3** ; **le dernier routeur reçoit un label et
@@ -1334,6 +1519,78 @@ leurs LSP sans attendre : `lsp-gen-interval 1` est déjà configuré (section @@
    sur `bfd_r3`.
 """).format(backup=BFD_BACKUP_METRIC, cut=CUT_SECONDS, profile=BFD_PROFILE, interval=d.bfd_interval,
             mult=d.bfd_multiplier)
+            + hint(tr("""
+**Indice 1.** Le profil BFD, les deux lignes `isis bfd` de l'interface et les commandes de contrôle sont à la fin de la
+section @@ref:bfd@@ ; les temporisateurs des IIH et la différence entre une coupure franche et une panne
+silencieuse, dans la section @@ref:detection@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Faites la mesure de l'étape 1 **avant** de configurer BFD : la question suivante demande sa durée.
+- Le lien `bfd_l12` n'a pas le même nom d'interface des deux côtés : `eth1` sur `bfd_r1`, `eth0` sur
+  `bfd_r2`.
+- Tant qu'un seul routeur demande BFD, `show bfd peers` indique `Status: down`, et l'adjacence IS-IS reste
+  `Up`.
+- `isis bfd profile` accepte un nom de profil qui n'existe pas (attention aux majuscules) : la session
+  s'établit alors avec les valeurs par défaut. Lisez les intervalles et le multiplicateur dans
+  `Local timers` **et** `Remote timers`.
+- Les temporisateurs des IIH s'appliquent à l'émission : ce que `bfd_r3` affiche dépend du réglage de
+  `bfd_r4`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bfd_r1` **et** sur `bfd_r2` :
+
+```
+bfd
+ profile {profile}
+  detect-multiplier {mult}
+  receive-interval {interval}
+  transmit-interval {interval}
+ exit
+exit
+```
+
+puis sur `bfd_r1` :
+
+```
+interface {if1}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+et sur `bfd_r2` :
+
+```
+interface {if2}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+Pour l'étape 3, sur `bfd_r3` :
+
+```
+interface {if3}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+et sur `bfd_r4` :
+
+```
+interface {if4}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+Terminez chaque fois par `end` et `write`.
+""").format(profile=BFD_PROFILE, interval=d.bfd_interval, mult=d.bfd_multiplier, if1=iface('bfd_r1',
+                  'bfd_l12'), if2=iface('bfd_r2', 'bfd_l12'), if3=iface('bfd_r3', 'bfd_l34'),
+                  if4=iface('bfd_r4', 'bfd_l34')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1372,6 +1629,49 @@ BFD), `bfd_hello` (4 : temporisateurs de `bfd_l34`, 2 par extrémité).
 - pendant la coupure, avec BFD, le trafic de `bfd_h1` vers `bfd_h4` passe par :
   @@{{path:>bfd_r3>>>r3|bfd_r2>>>r2|nulle part>>>nowhere}}@@
 """).format(cut=CUT_SECONDS)
+            + hint(tr("""
+**Indice 1.** Le port de BFD et la formule du temps de détection sont dans la section @@ref:bfd@@ ; le *holding time*
+par défaut et l'état de l'interface pendant une panne silencieuse, dans la section @@ref:detection@@. La
+durée de l'interruption se mesure avec le `ping` de l'étape 1, le temps restant se lit dans la colonne
+`Holdtime` de `show isis neighbor` sur `bfd_r3`, et le chemin de secours est décrit dans la question
+précédente.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le temps de détection se calcule avec les valeurs de **votre** profil, celles que `show bfd peers`
+  affiche sur `bfd_r1`, et non avec celles de l'exemple du cours.
+- Avec `ping -i 0.2`, chaque `icmp_seq` qui manque vaut 0,2 s. Comparez aussi la durée de la coupure au
+  *holding time* : sans BFD, l'adjacence a-t-elle le temps de tomber ?
+- `Holdtime` diminue entre deux IIH : relancez `show isis neighbor` plusieurs fois et gardez la plus
+  grande valeur, une fois les **deux** extrémités de `bfd_l34` réglées.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bfd_r1`, une fois la session établie, le port de destination des paquets (le nombre après la seconde
+adresse) :
+
+```
+tcpdump -c 5 -ni {if1} udp
+```
+
+Toujours sur `bfd_r1`, multipliez `Detect-multiplier` par `Receive interval`, dans `Local timers` :
+
+```
+vtysh -c 'show bfd peers'
+```
+
+Pendant qu'une évaluation coupe le pont, sur `bfd_r1` puis sur `bfd_h1` :
+
+```
+ip link show {if1}
+```
+
+```
+traceroute -n -q 1 -w 1 bfd_h4
+```
+
+L'interruption sans BFD : le nombre d'`icmp_seq` absents, multiplié par 0,2 s et arrondi à la seconde.
+""").format(if1=iface('bfd_r1', 'bfd_l12')), level=3)
             + instructor(tr("""
 **Solution.** **3784** ; **{detection}** ms ({mult} × {interval}) ; **30** s ; **{cut}** s (toute
 la coupure : l'adjacence ne tombe pas) ; **3** s ; **active (up)** ; **`bfd_r3`**.
@@ -1471,6 +1771,34 @@ de `tl_rN` est N). Seul `tl_r1` a un terminal ; il joint `tl_r3` par `tl_r2` (se
 3. Regardez à nouveau la route : par où passe le secours, avec quels labels ? `show isis
    fast-reroute summary` compte les destinations protégées.
 """).format(metrics=metrics, r3=r3)
+            + hint(tr("""
+**Indice 1.** La ligne à mettre sur chaque interface, la différence entre protection de lien et protection de nœud et
+les deux commandes de contrôle sont dans la section @@ref:tilfa@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le secours est la ligne qui commence par `b` sous la route, dans `show ip route {r3}` ; `ip route` ne
+  le montre pas.
+- La route vers `tl_r3` est la même avec la protection de lien seule : elle ne dit pas si
+  `node-protection` est bien là. Vérifiez les deux interfaces dans `show running-config`.
+- Avec la protection de nœud, les interfaces de bouclage de `tl_r2` et de `tl_r4` n'ont pas de secours :
+  c'est normal, on ne peut pas éviter le routeur que l'on veut joindre.
+""").format(r3=r3), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `tl_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+interface eth0
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+interface eth1
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+```
+
+puis `end` et `write`, et quelques secondes après `show ip route {r3}`.
+""").format(r3=r3), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2053,6 +2381,104 @@ that carries IPv4 only: its interfaces have no IPv6 at all (sections @@ref:ipv6@
    routes, `show isis topology`, and the traffic between the hosts.
 """,
     """
+**Indice 1.** La ligne à ajouter sur chaque interface est à la fin de la section @@ref:ipv6@@ ; l'effet d'un lien sans
+IPv6 et la ligne de la multi-topologie sont dans la section @@ref:topology@@. Les commandes `show` sont
+dans le tableau de la section @@ref:reminder@@.
+""": """
+**Hint 1.** The line to add on each interface is at the end of section @@ref:ipv6@@; the effect of a link without
+IPv6 and the line of the multi-topology are in section @@ref:topology@@. The `show` commands are in the
+table of section @@ref:reminder@@.
+""",
+    """
+**Indice 2.**
+
+- `mt_h4` a deux adresses, et `traceroute -n mt_h4` prend celle d'IPv6 : `-4` et `-6` choisissent la
+  famille.
+- N'oubliez ni `lo` ni l'interface du réseau de l'hôte : un préfixe n'est annoncé que si son interface a
+  IPv6 dans IS-IS. Sur `mt_l14` (`eth2` de `mt_r1` et de `mt_r4`), il n'y a rien à faire.
+- Faites les essais de l'étape 2 (et ses réponses dans la question suivante) **avant** l'étape 3 : la
+  multi-topologie change ce que vous devez observer. Laissez une trentaine de secondes à IS-IS après
+  chaque étape.
+- La multi-topologie se met sur les **quatre** routeurs : un routeur seul à l'avoir n'a plus aucune
+  route IPv6 d'IS-IS. À la fin, dans `ip -6 route` de `mt_r2`, la route vers `mt_lan4` a changé
+  d'interface.
+""": """
+**Hint 2.**
+
+- `mt_h4` has two addresses, and `traceroute -n mt_h4` takes the IPv6 one: `-4` and `-6` choose the
+  family.
+- Do not forget `lo` nor the interface of the network of the host: a prefix is announced only if its
+  interface has IPv6 in IS-IS. On `mt_l14` (`eth2` of `mt_r1` and of `mt_r4`) there is nothing to do.
+- Do the tests of step 2 (and its answers in the next question) **before** step 3: the multi-topology
+  changes what you have to observe. Leave IS-IS about thirty seconds after each step.
+- The multi-topology goes on the **four** routers: a router that is the only one to have it has no IPv6
+  route of IS-IS left. At the end, in `ip -6 route` of `mt_r2`, the route to `mt_lan4` has changed
+  interface.
+""",
+    """
+**Indice 3.** Sur chacun des quatre routeurs, dans `vtysh`, après `configure terminal` :
+
+```
+interface eth0
+ ipv6 router isis {name}
+exit
+interface eth1
+ ipv6 router isis {name}
+exit
+interface lo
+ ipv6 router isis {name}
+exit
+```
+
+puis `end` et `write`. Une trentaine de secondes après, sur `mt_h1` :
+
+```
+ping -6 -c 3 mt_h4
+traceroute -6 -n -m 10 mt_h4
+```
+
+Ensuite, sur les quatre routeurs, de la même façon :
+
+```
+router isis {name}
+ topology ipv6-unicast
+exit
+```
+
+puis `end` et `write` ; attendez une trentaine de secondes et recommencez les essais de `mt_h1`.
+""": """
+**Hint 3.** On each of the four routers, in `vtysh`, after `configure terminal`:
+
+```
+interface eth0
+ ipv6 router isis {name}
+exit
+interface eth1
+ ipv6 router isis {name}
+exit
+interface lo
+ ipv6 router isis {name}
+exit
+```
+
+then `end` and `write`. About thirty seconds later, on `mt_h1`:
+
+```
+ping -6 -c 3 mt_h4
+traceroute -6 -n -m 10 mt_h4
+```
+
+Next, on the four routers, in the same way:
+
+```
+router isis {name}
+ topology ipv6-unicast
+exit
+```
+
+then `end` and `write`; wait about thirty seconds and do the tests of `mt_h1` again.
+""",
+    """
 **Solution.** D'abord IPv6 dans IS-IS :
 
 {ipv6}
@@ -2118,6 +2544,73 @@ from `mt_r1` to `mt_lan4` still through `mt_l14`, counted with the multi-topolog
   @@{nexthop:>the link-local address of the neighbour>>>link_local|the global address of the neighbour>>>global|the IPv4 address of the neighbour>>>ipv4}@@
 """,
     """
+**Indice 1.** Le NLPID et le TLV des préfixes IPv6 en topologie unique sont dans le tableau de la section @@ref:ipv6@@ ;
+le MT ID et le TLV des préfixes en multi-topologie, dans la section @@ref:topology@@. Le chemin des
+paquets se lit dans le `traceroute` de l'étape 2 de la question précédente, et le prochain saut après
+`via` dans `ip -6 route`.
+""": """
+**Hint 1.** The NLPID and the TLV of the IPv6 prefixes in single topology are in the table of section
+@@ref:ipv6@@; the MT ID and the TLV of the prefixes in multi-topology, in section @@ref:topology@@. The
+way of the packets is read in the `traceroute` of step 2 of the previous question, and the next hop
+after `via` in `ip -6 route`.
+""",
+    """
+**Indice 2.**
+
+- Il y a deux tableaux de TLV : ne confondez pas, en multi-topologie, le TLV des **voisins** et celui des
+  **préfixes**.
+- Le `traceroute` doit être fait en topologie unique, donc avant `topology ipv6-unicast`. Cherchez
+  chaque adresse qu'il affiche dans le plan d'adressage : à quel routeur est-elle ?
+- Pour le prochain saut, comparez l'adresse qui suit `via` aux préfixes du plan d'adressage : est-elle
+  dans l'un d'eux ?
+""": """
+**Hint 2.**
+
+- There are two tables of TLVs: in multi-topology, do not mistake the TLV of the **neighbours** for that
+  of the **prefixes**.
+- The `traceroute` must be done in single topology, so before `topology ipv6-unicast`. Look up each
+  address it displays in the addressing plan: which router does it belong to?
+- For the next hop, compare the address after `via` with the prefixes of the addressing plan: is it in
+  one of them?
+""",
+    """
+**Indice 3.** Les numéros se voient aussi dans les paquets. Lancez cette capture sur `mt_r2` **avant** de configurer
+`mt_r1`, puis gardez-la pendant les étapes 2 et 3 :
+
+```
+tcpdump -nvi eth0 isis
+```
+
+- la ligne `NLPID(s)` de chaque IIH (`p2p IIH`) donne le code de chaque protocole ;
+- dans les LSP (`L2 LSP`), chaque TLV est affiché avec son numéro après `#` : lisez celui de la ligne
+  *IPv6 reachability* après l'étape 2, celui de *Multi-Topology IP6 Reachability* après l'étape 3 (le
+  MT ID est entre parenthèses à la ligne suivante, en hexadécimal).
+
+Le prochain saut, sur `mt_r1` :
+
+```
+ip -6 route show proto isis
+```
+""": """
+**Hint 3.** The numbers can be seen in the packets too. Start this capture on `mt_r2` **before** you configure
+`mt_r1`, then keep it running during steps 2 and 3:
+
+```
+tcpdump -nvi eth0 isis
+```
+
+- the line `NLPID(s)` of each IIH (`p2p IIH`) gives the code of each protocol;
+- in the LSPs (`L2 LSP`), each TLV is displayed with its number after `#`: read the one of the line
+  *IPv6 reachability* after step 2, and that of *Multi-Topology IP6 Reachability* after step 3 (the
+  MT ID is in parentheses on the next line, in hexadecimal).
+
+The next hop, on `mt_r1`:
+
+```
+ip -6 route show proto isis
+```
+""",
+    """
 **Solution.** **`0x8E`** ; MT ID **2** ; TLV **236** et **237** ; ils **tournent entre `mt_r1` et
 `mt_r2`** ; **l'adresse lien-local du voisin**.
 
@@ -2175,6 +2668,131 @@ The routers `sr_r1`, `sr_r2`, `sr_r3` and `sr_r4` form a line (links `sr_l12`, `
    (`ping -I {lo1} {lo4}`) and look at the labels on each link (`tcpdump -nei eth0 mpls`).
 """,
     """
+**Indice 1.** Le bloc `segment-routing` de `router isis`, le PHP et le calcul des labels sont dans la section
+@@ref:sr@@ ; la lecture de `ip -f mpls route`, dans la section @@ref:mpls-linux@@. Le SRGB et l'index de
+chaque routeur sont dans « Organisation du TP ».
+""": """
+**Hint 1.** The `segment-routing` block of `router isis`, PHP and the computation of the labels are in section
+@@ref:sr@@; how to read `ip -f mpls route`, in section @@ref:mpls-linux@@. The SRGB and the index of each
+router are in “Organisation of the lab”.
+""",
+    """
+**Indice 2.**
+
+- Chaque routeur annonce **sa propre** adresse de bouclage, en `/32`, avec son **index** et non un label :
+  `SID index … falls outside local SRGB range` veut dire que le nombre tapé est trop grand pour un index.
+- Sans la ligne `global-block`, FRR prend son SRGB par défaut sans rien dire : comparez la colonne `SRGB`
+  de `show isis segment-routing node`, où les quatre routeurs doivent apparaître.
+- C'est le routeur qui **annonce** le prefix-SID qui refuse le PHP : `no-php-flag` se met à la fin de la
+  ligne `segment-routing prefix` de `sr_r4`, que l'on retape en entier. L'effet se voit sur `sr_r3`.
+- Un SID met jusqu'à 30 s à être annoncé : attendez avant de lire les tables.
+""": """
+**Hint 2.**
+
+- Each router announces **its own** loopback address, as a `/32`, with its **index** and not a label:
+  `SID index … falls outside local SRGB range` means that the number typed is too large for an index.
+- Without the `global-block` line, FRR takes its default SRGB and says nothing: compare the `SRGB` column
+  of `show isis segment-routing node`, where the four routers must appear.
+- It is the router that **announces** the prefix-SID that refuses PHP: `no-php-flag` goes at the end of
+  the `segment-routing prefix` line of `sr_r4`, typed again as a whole. The effect is seen on `sr_r3`.
+- A SID takes up to 30 s to be announced: wait before reading the tables.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `sr_r1` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo1}/32 index {i1}
+exit
+```
+
+sur `sr_r2` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo2}/32 index {i2}
+exit
+```
+
+sur `sr_r3` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base3} {top3}
+ segment-routing prefix {lo3}/32 index {i3}
+exit
+```
+
+et sur `sr_r4` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo4}/32 index {i4} no-php-flag
+exit
+```
+
+puis `end` et `write` sur chacun. Une trentaine de secondes après, lancez `tcpdump -nei eth0 mpls` sur
+`sr_r2`, `sr_r3` et `sr_r4`, et sur `sr_r1` :
+
+```
+ping -c 5 -I {lo1} {lo4}
+```
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal`, on `sr_r1`:
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo1}/32 index {i1}
+exit
+```
+
+on `sr_r2`:
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo2}/32 index {i2}
+exit
+```
+
+on `sr_r3`:
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base3} {top3}
+ segment-routing prefix {lo3}/32 index {i3}
+exit
+```
+
+and on `sr_r4`:
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo4}/32 index {i4} no-php-flag
+exit
+```
+
+then `end` and `write` on each of them. About thirty seconds later, run `tcpdump -nei eth0 mpls` on
+`sr_r2`, `sr_r3` and `sr_r4`, and on `sr_r1`:
+
+```
+ping -c 5 -I {lo1} {lo4}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2230,6 +2848,69 @@ Compute them before observing them:
   prefix-SID: @@{subtlv:[0-9]+}@@
 - without PHP:
   @@{no_php:>the last router receives a label and pops it>>>last_pops|the penultimate router pops the label>>>penultimate_pops|the first router no longer pushes a label>>>no_push|label 3 travels up to the last router>>>implicit_null}@@
+""",
+    """
+**Indice 1.** Le calcul d'un label, les deux numéros de TLV et le PHP sont dans la section @@ref:sr@@ ; les SRGB et les
+index, dans « Organisation du TP ». Une fois la question précédente faite, les labels se vérifient dans
+`ip route` sur `sr_r1` et dans `ip -f mpls route` sur `sr_r2` et `sr_r3`.
+""": """
+**Hint 1.** The computation of a label, the two TLV numbers and PHP are in section @@ref:sr@@; the SRGBs and the
+indexes, in “Organisation of the lab”. Once the previous question is done, the labels can be checked in
+`ip route` on `sr_r1` and in `ip -f mpls route` on `sr_r2` and `sr_r3`.
+""",
+    """
+**Indice 2.**
+
+- Sur chaque lien, prenez le **début** du SRGB du routeur qui **reçoit** le paquet, et ajoutez l'index du
+  routeur de **destination** (celui dont on vise l'interface de bouclage).
+- `sr_r3` n'a pas le même SRGB que les autres : le label change donc en chemin, alors que l'index reste
+  le même.
+- Pour la dernière ligne, regardez dans `ip -f mpls route` de `sr_r3` et de `sr_r4` l'entrée des paquets
+  vers `sr_r4`, avant puis après `no-php-flag`.
+""": """
+**Hint 2.**
+
+- On each link, take the **beginning** of the SRGB of the router that **receives** the packet, and add the
+  index of the **destination** router (the one whose loopback interface is the target).
+- `sr_r3` does not have the same SRGB as the others: so the label changes on the way, while the index
+  stays the same.
+- For the last line, look in `ip -f mpls route` of `sr_r3` and of `sr_r4` at the entry of the packets to
+  `sr_r4`, before then after `no-php-flag`.
+""",
+    """
+**Indice 3.** Sur `sr_r1`, le label imposé est le nombre qui suit `encap mpls` (vers `sr_r4`, puis vers `sr_r3`) :
+
+```
+ip route show {lo4}
+ip route show {lo3}
+```
+
+Sur `sr_r2`, puis sur `sr_r3` :
+
+```
+ip -f mpls route
+```
+
+Cherchez sur `sr_r2` la ligne qui commence par le label imposé par `sr_r1` : le nombre après `as to` est
+le label sur `sr_l23`. Sur `sr_r3`, la ligne qui commence par ce dernier donne de la même façon le label
+sur `sr_l34`.
+""": """
+**Hint 3.** On `sr_r1`, the label pushed is the number after `encap mpls` (to `sr_r4`, then to `sr_r3`):
+
+```
+ip route show {lo4}
+ip route show {lo3}
+```
+
+On `sr_r2`, then on `sr_r3`:
+
+```
+ip -f mpls route
+```
+
+On `sr_r2`, find the line that begins with the label pushed by `sr_r1`: the number after `as to` is the
+label on `sr_l23`. On `sr_r3`, the line that begins with that one gives the label on `sr_l34` in the same
+way.
 """,
     """
 **Solution.** **{push4}**, **{label_l23}**, **{label_l34}**, **{push3}** (voir la question
@@ -2294,6 +2975,142 @@ their LSPs without waiting: `lsp-gen-interval 1` is already configured (section 
    second, multiplier 3. Look at the remaining time shown by `show isis neighbor` on `bfd_r3`.
 """,
     """
+**Indice 1.** Le profil BFD, les deux lignes `isis bfd` de l'interface et les commandes de contrôle sont à la fin de la
+section @@ref:bfd@@ ; les temporisateurs des IIH et la différence entre une coupure franche et une panne
+silencieuse, dans la section @@ref:detection@@.
+""": """
+**Hint 1.** The BFD profile, the two `isis bfd` lines of the interface and the commands to check them are at the end
+of section @@ref:bfd@@; the timers of the IIHs and the difference between a clean cut and a silent
+failure, in section @@ref:detection@@.
+""",
+    """
+**Indice 2.**
+
+- Faites la mesure de l'étape 1 **avant** de configurer BFD : la question suivante demande sa durée.
+- Le lien `bfd_l12` n'a pas le même nom d'interface des deux côtés : `eth1` sur `bfd_r1`, `eth0` sur
+  `bfd_r2`.
+- Tant qu'un seul routeur demande BFD, `show bfd peers` indique `Status: down`, et l'adjacence IS-IS reste
+  `Up`.
+- `isis bfd profile` accepte un nom de profil qui n'existe pas (attention aux majuscules) : la session
+  s'établit alors avec les valeurs par défaut. Lisez les intervalles et le multiplicateur dans
+  `Local timers` **et** `Remote timers`.
+- Les temporisateurs des IIH s'appliquent à l'émission : ce que `bfd_r3` affiche dépend du réglage de
+  `bfd_r4`.
+""": """
+**Hint 2.**
+
+- Do the measurement of step 1 **before** configuring BFD: the next question asks for its length.
+- The link `bfd_l12` does not have the same interface name on both sides: `eth1` on `bfd_r1`, `eth0` on
+  `bfd_r2`.
+- As long as only one router asks for BFD, `show bfd peers` says `Status: down`, and the IS-IS adjacency
+  stays `Up`.
+- `isis bfd profile` accepts the name of a profile that does not exist (mind the capital letters): the
+  session then comes up with the default values. Read the intervals and the multiplier in `Local timers`
+  **and** `Remote timers`.
+- The timers of the IIHs apply to sending: what `bfd_r3` displays depends on the setting of `bfd_r4`.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bfd_r1` **et** sur `bfd_r2` :
+
+```
+bfd
+ profile {profile}
+  detect-multiplier {mult}
+  receive-interval {interval}
+  transmit-interval {interval}
+ exit
+exit
+```
+
+puis sur `bfd_r1` :
+
+```
+interface {if1}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+et sur `bfd_r2` :
+
+```
+interface {if2}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+Pour l'étape 3, sur `bfd_r3` :
+
+```
+interface {if3}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+et sur `bfd_r4` :
+
+```
+interface {if4}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+Terminez chaque fois par `end` et `write`.
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal`, on `bfd_r1` **and** on `bfd_r2`:
+
+```
+bfd
+ profile {profile}
+  detect-multiplier {mult}
+  receive-interval {interval}
+  transmit-interval {interval}
+ exit
+exit
+```
+
+then on `bfd_r1`:
+
+```
+interface {if1}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+and on `bfd_r2`:
+
+```
+interface {if2}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+For step 3, on `bfd_r3`:
+
+```
+interface {if3}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+and on `bfd_r4`:
+
+```
+interface {if4}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+End each time with `end` and `write`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2354,6 +3171,89 @@ session), `bfd_hello` (4: timers of `bfd_l34`, 2 per end).
   @@{{path:>bfd_r3>>>r3|bfd_r2>>>r2|nowhere>>>nowhere}}@@
 """,
     """
+**Indice 1.** Le port de BFD et la formule du temps de détection sont dans la section @@ref:bfd@@ ; le *holding time*
+par défaut et l'état de l'interface pendant une panne silencieuse, dans la section @@ref:detection@@. La
+durée de l'interruption se mesure avec le `ping` de l'étape 1, le temps restant se lit dans la colonne
+`Holdtime` de `show isis neighbor` sur `bfd_r3`, et le chemin de secours est décrit dans la question
+précédente.
+""": """
+**Hint 1.** The port of BFD and the formula of the detection time are in section @@ref:bfd@@; the default *holding
+time* and the state of the interface during a silent failure, in section @@ref:detection@@. The length of
+the interruption is measured with the `ping` of step 1, the remaining time is read in the `Holdtime`
+column of `show isis neighbor` on `bfd_r3`, and the backup path is described in the previous question.
+""",
+    """
+**Indice 2.**
+
+- Le temps de détection se calcule avec les valeurs de **votre** profil, celles que `show bfd peers`
+  affiche sur `bfd_r1`, et non avec celles de l'exemple du cours.
+- Avec `ping -i 0.2`, chaque `icmp_seq` qui manque vaut 0,2 s. Comparez aussi la durée de la coupure au
+  *holding time* : sans BFD, l'adjacence a-t-elle le temps de tomber ?
+- `Holdtime` diminue entre deux IIH : relancez `show isis neighbor` plusieurs fois et gardez la plus
+  grande valeur, une fois les **deux** extrémités de `bfd_l34` réglées.
+""": """
+**Hint 2.**
+
+- The detection time is computed with the values of **your** profile, those that `show bfd peers` displays
+  on `bfd_r1`, not with those of the example of the course.
+- With `ping -i 0.2`, each missing `icmp_seq` stands for 0.2 s. Compare the length of the cut with the
+  *holding time* too: without BFD, does the adjacency have the time to go down?
+- `Holdtime` decreases between two IIHs: run `show isis neighbor` several times and keep the largest
+  value, once **both** ends of `bfd_l34` are set.
+""",
+    """
+**Indice 3.** Sur `bfd_r1`, une fois la session établie, le port de destination des paquets (le nombre après la seconde
+adresse) :
+
+```
+tcpdump -c 5 -ni {if1} udp
+```
+
+Toujours sur `bfd_r1`, multipliez `Detect-multiplier` par `Receive interval`, dans `Local timers` :
+
+```
+vtysh -c 'show bfd peers'
+```
+
+Pendant qu'une évaluation coupe le pont, sur `bfd_r1` puis sur `bfd_h1` :
+
+```
+ip link show {if1}
+```
+
+```
+traceroute -n -q 1 -w 1 bfd_h4
+```
+
+L'interruption sans BFD : le nombre d'`icmp_seq` absents, multiplié par 0,2 s et arrondi à la seconde.
+""": """
+**Hint 3.** On `bfd_r1`, once the session is up, the destination port of the packets (the number after the second
+address):
+
+```
+tcpdump -c 5 -ni {if1} udp
+```
+
+Still on `bfd_r1`, multiply `Detect-multiplier` by `Receive interval`, under `Local timers`:
+
+```
+vtysh -c 'show bfd peers'
+```
+
+While an evaluation cuts the bridge, on `bfd_r1` then on `bfd_h1`:
+
+```
+ip link show {if1}
+```
+
+```
+traceroute -n -q 1 -w 1 bfd_h4
+```
+
+The interruption without BFD: the number of missing `icmp_seq`, multiplied by 0.2 s and rounded to the
+second.
+""",
+    """
 **Solution.** **3784** ; **{detection}** ms ({mult} × {interval}) ; **30** s ; **{cut}** s (toute
 la coupure : l'adjacence ne tombe pas) ; **3** s ; **active (up)** ; **`bfd_r3`**.
 
@@ -2399,6 +3299,59 @@ IS-IS and segment routing run there (default SRGB, 16000 to 23999; the prefix-SI
    avoid `tl_r2` entirely.
 3. Look at the route again: which way does the backup go, with which labels?
    `show isis fast-reroute summary` counts the protected destinations.
+""",
+    """
+**Indice 1.** La ligne à mettre sur chaque interface, la différence entre protection de lien et protection de nœud et
+les deux commandes de contrôle sont dans la section @@ref:tilfa@@.
+""": """
+**Hint 1.** The line to put on each interface, the difference between link protection and node protection and the two
+commands to check them are in section @@ref:tilfa@@.
+""",
+    """
+**Indice 2.**
+
+- Le secours est la ligne qui commence par `b` sous la route, dans `show ip route {r3}` ; `ip route` ne
+  le montre pas.
+- La route vers `tl_r3` est la même avec la protection de lien seule : elle ne dit pas si
+  `node-protection` est bien là. Vérifiez les deux interfaces dans `show running-config`.
+- Avec la protection de nœud, les interfaces de bouclage de `tl_r2` et de `tl_r4` n'ont pas de secours :
+  c'est normal, on ne peut pas éviter le routeur que l'on veut joindre.
+""": """
+**Hint 2.**
+
+- The backup is the line that begins with `b` under the route, in `show ip route {r3}`; `ip route` does
+  not show it.
+- The route to `tl_r3` is the same with link protection alone: it does not tell whether
+  `node-protection` is there. Check both interfaces in `show running-config`.
+- With node protection, the loopback interfaces of `tl_r2` and `tl_r4` have no backup: this is normal, the
+  router one wants to reach cannot be avoided.
+""",
+    """
+**Indice 3.** Sur `tl_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+interface eth0
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+interface eth1
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+```
+
+puis `end` et `write`, et quelques secondes après `show ip route {r3}`.
+""": """
+**Hint 3.** On `tl_r1`, in `vtysh`, after `configure terminal`:
+
+```
+interface eth0
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+interface eth1
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+```
+
+then `end` and `write`, and a few seconds later `show ip route {r3}`.
 """,
     """
 **Solution.**
@@ -2986,6 +3939,105 @@ altes Gerät, das nur IPv4 transportiert: Die Interfaces dieses Links haben übe
    IPv6- und IPv4-Routen, `show isis topology` und den Verkehr zwischen den Hosts an.
 """,
     """
+**Indice 1.** La ligne à ajouter sur chaque interface est à la fin de la section @@ref:ipv6@@ ; l'effet d'un lien sans
+IPv6 et la ligne de la multi-topologie sont dans la section @@ref:topology@@. Les commandes `show` sont
+dans le tableau de la section @@ref:reminder@@.
+""": """
+**Hinweis 1.** Die Zeile, die auf jedem Interface hinzukommt, steht am Ende des Abschnitts @@ref:ipv6@@; die Wirkung
+eines Links ohne IPv6 und die Zeile der Multi-Topologie stehen im Abschnitt @@ref:topology@@. Die
+`show`-Befehle stehen in der Tabelle des Abschnitts @@ref:reminder@@.
+""",
+    """
+**Indice 2.**
+
+- `mt_h4` a deux adresses, et `traceroute -n mt_h4` prend celle d'IPv6 : `-4` et `-6` choisissent la
+  famille.
+- N'oubliez ni `lo` ni l'interface du réseau de l'hôte : un préfixe n'est annoncé que si son interface a
+  IPv6 dans IS-IS. Sur `mt_l14` (`eth2` de `mt_r1` et de `mt_r4`), il n'y a rien à faire.
+- Faites les essais de l'étape 2 (et ses réponses dans la question suivante) **avant** l'étape 3 : la
+  multi-topologie change ce que vous devez observer. Laissez une trentaine de secondes à IS-IS après
+  chaque étape.
+- La multi-topologie se met sur les **quatre** routeurs : un routeur seul à l'avoir n'a plus aucune
+  route IPv6 d'IS-IS. À la fin, dans `ip -6 route` de `mt_r2`, la route vers `mt_lan4` a changé
+  d'interface.
+""": """
+**Hinweis 2.**
+
+- `mt_h4` hat zwei Adressen, und `traceroute -n mt_h4` nimmt die IPv6-Adresse: `-4` und `-6` wählen die
+  Adressfamilie.
+- Vergessen Sie weder `lo` noch das Interface zum Netz des Hosts: Ein Präfix wird nur angekündigt, wenn
+  sein Interface IPv6 in IS-IS hat. Auf `mt_l14` (`eth2` von `mt_r1` und von `mt_r4`) ist nichts zu tun.
+- Machen Sie die Versuche von Schritt 2 (und seine Antworten in der nächsten Frage) **vor** Schritt 3:
+  Die Multi-Topologie ändert, was Sie beobachten sollen. Lassen Sie IS-IS nach jedem Schritt etwa
+  dreißig Sekunden Zeit.
+- Die Multi-Topologie gehört auf alle **vier** Router: Hat nur ein Router sie, bleibt ihm keine einzige
+  IPv6-Route von IS-IS. Am Ende hat in `ip -6 route` von `mt_r2` die Route zu `mt_lan4` das Interface
+  gewechselt.
+""",
+    """
+**Indice 3.** Sur chacun des quatre routeurs, dans `vtysh`, après `configure terminal` :
+
+```
+interface eth0
+ ipv6 router isis {name}
+exit
+interface eth1
+ ipv6 router isis {name}
+exit
+interface lo
+ ipv6 router isis {name}
+exit
+```
+
+puis `end` et `write`. Une trentaine de secondes après, sur `mt_h1` :
+
+```
+ping -6 -c 3 mt_h4
+traceroute -6 -n -m 10 mt_h4
+```
+
+Ensuite, sur les quatre routeurs, de la même façon :
+
+```
+router isis {name}
+ topology ipv6-unicast
+exit
+```
+
+puis `end` et `write` ; attendez une trentaine de secondes et recommencez les essais de `mt_h1`.
+""": """
+**Hinweis 3.** Auf jedem der vier Router, in `vtysh`, nach `configure terminal`:
+
+```
+interface eth0
+ ipv6 router isis {name}
+exit
+interface eth1
+ ipv6 router isis {name}
+exit
+interface lo
+ ipv6 router isis {name}
+exit
+```
+
+dann `end` und `write`. Etwa dreißig Sekunden später, auf `mt_h1`:
+
+```
+ping -6 -c 3 mt_h4
+traceroute -6 -n -m 10 mt_h4
+```
+
+Danach auf den vier Routern, auf dieselbe Weise:
+
+```
+router isis {name}
+ topology ipv6-unicast
+exit
+```
+
+dann `end` und `write`; warten Sie etwa dreißig Sekunden und wiederholen Sie die Versuche auf `mt_h1`.
+""",
+    """
 **Solution.** D'abord IPv6 dans IS-IS :
 
 {ipv6}
@@ -3051,6 +4103,73 @@ Bewertung: `mt_ipv6_ifaces` (8: 2 pro Router, IPv6 in IS-IS auf seinen IPv6-Inte
   @@{nexthop:>die Link-Local-Adresse des Nachbarn>>>link_local|die globale Adresse des Nachbarn>>>global|die IPv4-Adresse des Nachbarn>>>ipv4}@@
 """,
     """
+**Indice 1.** Le NLPID et le TLV des préfixes IPv6 en topologie unique sont dans le tableau de la section @@ref:ipv6@@ ;
+le MT ID et le TLV des préfixes en multi-topologie, dans la section @@ref:topology@@. Le chemin des
+paquets se lit dans le `traceroute` de l'étape 2 de la question précédente, et le prochain saut après
+`via` dans `ip -6 route`.
+""": """
+**Hinweis 1.** Der NLPID und das TLV der IPv6-Präfixe bei Einzeltopologie stehen in der Tabelle des Abschnitts
+@@ref:ipv6@@; die MT ID und das TLV der Präfixe bei Multi-Topologie im Abschnitt @@ref:topology@@. Den
+Weg der Pakete lesen Sie im `traceroute` von Schritt 2 der vorigen Frage ab, den Next Hop nach `via` in
+`ip -6 route`.
+""",
+    """
+**Indice 2.**
+
+- Il y a deux tableaux de TLV : ne confondez pas, en multi-topologie, le TLV des **voisins** et celui des
+  **préfixes**.
+- Le `traceroute` doit être fait en topologie unique, donc avant `topology ipv6-unicast`. Cherchez
+  chaque adresse qu'il affiche dans le plan d'adressage : à quel routeur est-elle ?
+- Pour le prochain saut, comparez l'adresse qui suit `via` aux préfixes du plan d'adressage : est-elle
+  dans l'un d'eux ?
+""": """
+**Hinweis 2.**
+
+- Es gibt zwei TLV-Tabellen: Verwechseln Sie bei Multi-Topologie nicht das TLV der **Nachbarn** mit dem
+  der **Präfixe**.
+- Der `traceroute` muss bei Einzeltopologie laufen, also vor `topology ipv6-unicast`. Suchen Sie jede
+  angezeigte Adresse im Adressplan: Zu welchem Router gehört sie?
+- Vergleichen Sie für den Next Hop die Adresse nach `via` mit den Präfixen des Adressplans: Liegt
+  sie in einem davon?
+""",
+    """
+**Indice 3.** Les numéros se voient aussi dans les paquets. Lancez cette capture sur `mt_r2` **avant** de configurer
+`mt_r1`, puis gardez-la pendant les étapes 2 et 3 :
+
+```
+tcpdump -nvi eth0 isis
+```
+
+- la ligne `NLPID(s)` de chaque IIH (`p2p IIH`) donne le code de chaque protocole ;
+- dans les LSP (`L2 LSP`), chaque TLV est affiché avec son numéro après `#` : lisez celui de la ligne
+  *IPv6 reachability* après l'étape 2, celui de *Multi-Topology IP6 Reachability* après l'étape 3 (le
+  MT ID est entre parenthèses à la ligne suivante, en hexadécimal).
+
+Le prochain saut, sur `mt_r1` :
+
+```
+ip -6 route show proto isis
+```
+""": """
+**Hinweis 3.** Die Nummern sind auch in den Paketen zu sehen. Starten Sie diesen Mitschnitt auf `mt_r2`, **bevor** Sie
+`mt_r1` konfigurieren, und lassen Sie ihn während der Schritte 2 und 3 laufen:
+
+```
+tcpdump -nvi eth0 isis
+```
+
+- die Zeile `NLPID(s)` jedes IIH (`p2p IIH`) nennt den Code jedes Protokolls;
+- in den LSPs (`L2 LSP`) steht bei jedem TLV die Nummer nach `#`: Lesen Sie nach Schritt 2 die der Zeile
+  *IPv6 reachability* und nach Schritt 3 die von *Multi-Topology IP6 Reachability* ab (die MT ID steht
+  in der folgenden Zeile in Klammern, hexadezimal).
+
+Der Next Hop, auf `mt_r1`:
+
+```
+ip -6 route show proto isis
+```
+""",
+    """
 **Solution.** **`0x8E`** ; MT ID **2** ; TLV **236** et **237** ; ils **tournent entre `mt_r1` et
 `mt_r2`** ; **l'adresse lien-local du voisin**.
 
@@ -3110,6 +4229,133 @@ Die Router `sr_r1`, `sr_r2`, `sr_r3` und `sr_r4` bilden eine Kette (Links `sr_l1
    (`tcpdump -nei eth0 mpls`).
 """,
     """
+**Indice 1.** Le bloc `segment-routing` de `router isis`, le PHP et le calcul des labels sont dans la section
+@@ref:sr@@ ; la lecture de `ip -f mpls route`, dans la section @@ref:mpls-linux@@. Le SRGB et l'index de
+chaque routeur sont dans « Organisation du TP ».
+""": """
+**Hinweis 1.** Der `segment-routing`-Block von `router isis`, PHP und die Berechnung der Labels stehen im Abschnitt
+@@ref:sr@@; wie man `ip -f mpls route` liest, im Abschnitt @@ref:mpls-linux@@. Der SRGB und der Index
+jedes Routers stehen unter „Aufbau des Labors“.
+""",
+    """
+**Indice 2.**
+
+- Chaque routeur annonce **sa propre** adresse de bouclage, en `/32`, avec son **index** et non un label :
+  `SID index … falls outside local SRGB range` veut dire que le nombre tapé est trop grand pour un index.
+- Sans la ligne `global-block`, FRR prend son SRGB par défaut sans rien dire : comparez la colonne `SRGB`
+  de `show isis segment-routing node`, où les quatre routeurs doivent apparaître.
+- C'est le routeur qui **annonce** le prefix-SID qui refuse le PHP : `no-php-flag` se met à la fin de la
+  ligne `segment-routing prefix` de `sr_r4`, que l'on retape en entier. L'effet se voit sur `sr_r3`.
+- Un SID met jusqu'à 30 s à être annoncé : attendez avant de lire les tables.
+""": """
+**Hinweis 2.**
+
+- Jeder Router kündigt **seine eigene** Loopback-Adresse an, als `/32`, mit seinem **Index** und nicht
+  mit einem Label: `SID index … falls outside local SRGB range` bedeutet, dass die getippte Zahl für
+  einen Index zu groß ist.
+- Ohne die Zeile `global-block` nimmt FRR seinen Standard-SRGB, ohne etwas zu melden: Vergleichen Sie die
+  Spalte `SRGB` von `show isis segment-routing node`, in der alle vier Router erscheinen müssen.
+- PHP lehnt der Router ab, der die Prefix-SID **ankündigt**: `no-php-flag` steht am Ende der Zeile
+  `segment-routing prefix` von `sr_r4`, die man vollständig neu eingibt. Die Wirkung sieht man auf
+  `sr_r3`.
+- Es dauert bis zu 30 s, bis eine SID angekündigt wird: Warten Sie, bevor Sie die Tabellen lesen.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `sr_r1` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo1}/32 index {i1}
+exit
+```
+
+sur `sr_r2` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo2}/32 index {i2}
+exit
+```
+
+sur `sr_r3` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base3} {top3}
+ segment-routing prefix {lo3}/32 index {i3}
+exit
+```
+
+et sur `sr_r4` :
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo4}/32 index {i4} no-php-flag
+exit
+```
+
+puis `end` et `write` sur chacun. Une trentaine de secondes après, lancez `tcpdump -nei eth0 mpls` sur
+`sr_r2`, `sr_r3` et `sr_r4`, et sur `sr_r1` :
+
+```
+ping -c 5 -I {lo1} {lo4}
+```
+""": """
+**Hinweis 3.** In `vtysh`, nach `configure terminal`, auf `sr_r1`:
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo1}/32 index {i1}
+exit
+```
+
+auf `sr_r2`:
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo2}/32 index {i2}
+exit
+```
+
+auf `sr_r3`:
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base3} {top3}
+ segment-routing prefix {lo3}/32 index {i3}
+exit
+```
+
+und auf `sr_r4`:
+
+```
+router isis {name}
+ segment-routing on
+ segment-routing global-block {base} {top}
+ segment-routing prefix {lo4}/32 index {i4} no-php-flag
+exit
+```
+
+dann jeweils `end` und `write`. Starten Sie etwa dreißig Sekunden später `tcpdump -nei eth0 mpls` auf
+`sr_r2`, `sr_r3` und `sr_r4`, und auf `sr_r1`:
+
+```
+ping -c 5 -I {lo1} {lo4}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3165,6 +4411,69 @@ Berechnen Sie sie, bevor Sie sie beobachten:
   Prefix-SID trägt: @@{subtlv:[0-9]+}@@
 - ohne PHP:
   @@{no_php:>der letzte Router empfängt ein Label und entfernt es>>>last_pops|der vorletzte Router entfernt das Label>>>penultimate_pops|der erste Router setzt kein Label mehr auf>>>no_push|das Label 3 wird bis zum letzten Router transportiert>>>implicit_null}@@
+""",
+    """
+**Indice 1.** Le calcul d'un label, les deux numéros de TLV et le PHP sont dans la section @@ref:sr@@ ; les SRGB et les
+index, dans « Organisation du TP ». Une fois la question précédente faite, les labels se vérifient dans
+`ip route` sur `sr_r1` et dans `ip -f mpls route` sur `sr_r2` et `sr_r3`.
+""": """
+**Hinweis 1.** Die Berechnung eines Labels, die beiden TLV-Nummern und PHP stehen im Abschnitt @@ref:sr@@; die SRGBs und
+die Indizes unter „Aufbau des Labors“. Ist die vorige Frage erledigt, lassen sich die Labels in
+`ip route` auf `sr_r1` und in `ip -f mpls route` auf `sr_r2` und `sr_r3` überprüfen.
+""",
+    """
+**Indice 2.**
+
+- Sur chaque lien, prenez le **début** du SRGB du routeur qui **reçoit** le paquet, et ajoutez l'index du
+  routeur de **destination** (celui dont on vise l'interface de bouclage).
+- `sr_r3` n'a pas le même SRGB que les autres : le label change donc en chemin, alors que l'index reste
+  le même.
+- Pour la dernière ligne, regardez dans `ip -f mpls route` de `sr_r3` et de `sr_r4` l'entrée des paquets
+  vers `sr_r4`, avant puis après `no-php-flag`.
+""": """
+**Hinweis 2.**
+
+- Nehmen Sie auf jedem Link den **Anfang** des SRGB des Routers, der das Paket **empfängt**, und addieren
+  Sie den Index des **Zielrouters** (dessen Loopback-Interface das Ziel ist).
+- `sr_r3` hat nicht denselben SRGB wie die anderen: Das Label ändert sich also unterwegs, während der
+  Index gleich bleibt.
+- Sehen Sie sich für die letzte Zeile in `ip -f mpls route` von `sr_r3` und von `sr_r4` den Eintrag der
+  Pakete zu `sr_r4` an, vor und nach `no-php-flag`.
+""",
+    """
+**Indice 3.** Sur `sr_r1`, le label imposé est le nombre qui suit `encap mpls` (vers `sr_r4`, puis vers `sr_r3`) :
+
+```
+ip route show {lo4}
+ip route show {lo3}
+```
+
+Sur `sr_r2`, puis sur `sr_r3` :
+
+```
+ip -f mpls route
+```
+
+Cherchez sur `sr_r2` la ligne qui commence par le label imposé par `sr_r1` : le nombre après `as to` est
+le label sur `sr_l23`. Sur `sr_r3`, la ligne qui commence par ce dernier donne de la même façon le label
+sur `sr_l34`.
+""": """
+**Hinweis 3.** Auf `sr_r1` ist das aufgesetzte Label die Zahl nach `encap mpls` (zu `sr_r4`, dann zu `sr_r3`):
+
+```
+ip route show {lo4}
+ip route show {lo3}
+```
+
+Auf `sr_r2`, dann auf `sr_r3`:
+
+```
+ip -f mpls route
+```
+
+Suchen Sie auf `sr_r2` die Zeile, die mit dem von `sr_r1` aufgesetzten Label beginnt: Die Zahl nach
+`as to` ist das Label auf `sr_l23`. Auf `sr_r3` liefert die Zeile, die mit diesem Label beginnt, auf
+dieselbe Weise das Label auf `sr_l34`.
 """,
     """
 **Solution.** **{push4}**, **{label_l23}**, **{label_l34}**, **{push3}** (voir la question
@@ -3231,6 +4540,144 @@ generieren ihre LSPs ohne Wartezeit neu: `lsp-gen-interval 1` ist bereits konfig
    `show isis neighbor` auf `bfd_r3` anzeigt.
 """,
     """
+**Indice 1.** Le profil BFD, les deux lignes `isis bfd` de l'interface et les commandes de contrôle sont à la fin de la
+section @@ref:bfd@@ ; les temporisateurs des IIH et la différence entre une coupure franche et une panne
+silencieuse, dans la section @@ref:detection@@.
+""": """
+**Hinweis 1.** Das BFD-Profil, die beiden `isis bfd`-Zeilen des Interface und die Befehle zur Kontrolle stehen am Ende
+des Abschnitts @@ref:bfd@@; die Timer der IIHs und der Unterschied zwischen einer harten Unterbrechung
+und einem stillen Ausfall im Abschnitt @@ref:detection@@.
+""",
+    """
+**Indice 2.**
+
+- Faites la mesure de l'étape 1 **avant** de configurer BFD : la question suivante demande sa durée.
+- Le lien `bfd_l12` n'a pas le même nom d'interface des deux côtés : `eth1` sur `bfd_r1`, `eth0` sur
+  `bfd_r2`.
+- Tant qu'un seul routeur demande BFD, `show bfd peers` indique `Status: down`, et l'adjacence IS-IS reste
+  `Up`.
+- `isis bfd profile` accepte un nom de profil qui n'existe pas (attention aux majuscules) : la session
+  s'établit alors avec les valeurs par défaut. Lisez les intervalles et le multiplicateur dans
+  `Local timers` **et** `Remote timers`.
+- Les temporisateurs des IIH s'appliquent à l'émission : ce que `bfd_r3` affiche dépend du réglage de
+  `bfd_r4`.
+""": """
+**Hinweis 2.**
+
+- Machen Sie die Messung von Schritt 1, **bevor** Sie BFD konfigurieren: Die nächste Frage fragt nach
+  ihrer Dauer.
+- Der Link `bfd_l12` hat nicht auf beiden Seiten denselben Interface-Namen: `eth1` auf `bfd_r1`, `eth0`
+  auf `bfd_r2`.
+- Solange nur ein Router BFD anfordert, meldet `show bfd peers` den `Status: down`, und die
+  IS-IS-Nachbarschaft bleibt `Up`.
+- `isis bfd profile` nimmt auch den Namen eines Profils an, das nicht existiert (achten Sie auf die
+  Großbuchstaben): Die Sitzung wird dann mit den Standardwerten aufgebaut. Lesen Sie die Intervalle und
+  den Multiplikator in `Local timers` **und** `Remote timers` ab.
+- Die Timer der IIHs gelten für das Senden: Was `bfd_r3` anzeigt, hängt von der Einstellung auf `bfd_r4`
+  ab.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal`, sur `bfd_r1` **et** sur `bfd_r2` :
+
+```
+bfd
+ profile {profile}
+  detect-multiplier {mult}
+  receive-interval {interval}
+  transmit-interval {interval}
+ exit
+exit
+```
+
+puis sur `bfd_r1` :
+
+```
+interface {if1}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+et sur `bfd_r2` :
+
+```
+interface {if2}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+Pour l'étape 3, sur `bfd_r3` :
+
+```
+interface {if3}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+et sur `bfd_r4` :
+
+```
+interface {if4}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+Terminez chaque fois par `end` et `write`.
+""": """
+**Hinweis 3.** In `vtysh`, nach `configure terminal`, auf `bfd_r1` **und** auf `bfd_r2`:
+
+```
+bfd
+ profile {profile}
+  detect-multiplier {mult}
+  receive-interval {interval}
+  transmit-interval {interval}
+ exit
+exit
+```
+
+dann auf `bfd_r1`:
+
+```
+interface {if1}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+und auf `bfd_r2`:
+
+```
+interface {if2}
+ isis bfd
+ isis bfd profile {profile}
+exit
+```
+
+Für Schritt 3, auf `bfd_r3`:
+
+```
+interface {if3}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+und auf `bfd_r4`:
+
+```
+interface {if4}
+ isis hello-interval 1
+ isis hello-multiplier 3
+exit
+```
+
+Schließen Sie jedes Mal mit `end` und `write` ab.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3292,6 +4739,90 @@ Ende).
   @@{{path:>bfd_r3>>>r3|bfd_r2>>>r2|nirgendwo>>>nowhere}}@@
 """,
     """
+**Indice 1.** Le port de BFD et la formule du temps de détection sont dans la section @@ref:bfd@@ ; le *holding time*
+par défaut et l'état de l'interface pendant une panne silencieuse, dans la section @@ref:detection@@. La
+durée de l'interruption se mesure avec le `ping` de l'étape 1, le temps restant se lit dans la colonne
+`Holdtime` de `show isis neighbor` sur `bfd_r3`, et le chemin de secours est décrit dans la question
+précédente.
+""": """
+**Hinweis 1.** Der Port von BFD und die Formel der Erkennungszeit stehen im Abschnitt @@ref:bfd@@; die standardmäßige
+*holding time* und der Zustand des Interface bei einem stillen Ausfall im Abschnitt @@ref:detection@@.
+Die Dauer der Unterbrechung messen Sie mit dem `ping` von Schritt 1, die verbleibende Zeit steht in der
+Spalte `Holdtime` von `show isis neighbor` auf `bfd_r3`, und der Backup-Pfad ist in der vorigen Frage
+beschrieben.
+""",
+    """
+**Indice 2.**
+
+- Le temps de détection se calcule avec les valeurs de **votre** profil, celles que `show bfd peers`
+  affiche sur `bfd_r1`, et non avec celles de l'exemple du cours.
+- Avec `ping -i 0.2`, chaque `icmp_seq` qui manque vaut 0,2 s. Comparez aussi la durée de la coupure au
+  *holding time* : sans BFD, l'adjacence a-t-elle le temps de tomber ?
+- `Holdtime` diminue entre deux IIH : relancez `show isis neighbor` plusieurs fois et gardez la plus
+  grande valeur, une fois les **deux** extrémités de `bfd_l34` réglées.
+""": """
+**Hinweis 2.**
+
+- Die Erkennungszeit berechnen Sie mit den Werten **Ihres** Profils, also mit denen, die `show bfd peers`
+  auf `bfd_r1` anzeigt, nicht mit denen des Beispiels im Kurs.
+- Bei `ping -i 0.2` steht jede fehlende `icmp_seq` für 0,2 s. Vergleichen Sie auch die Dauer der
+  Unterbrechung mit der *holding time*: Hat die Nachbarschaft ohne BFD genug Zeit, um abzubrechen?
+- `Holdtime` nimmt zwischen zwei IIHs ab: Rufen Sie `show isis neighbor` mehrmals auf und behalten Sie
+  den größten Wert, sobald **beide** Enden von `bfd_l34` eingestellt sind.
+""",
+    """
+**Indice 3.** Sur `bfd_r1`, une fois la session établie, le port de destination des paquets (le nombre après la seconde
+adresse) :
+
+```
+tcpdump -c 5 -ni {if1} udp
+```
+
+Toujours sur `bfd_r1`, multipliez `Detect-multiplier` par `Receive interval`, dans `Local timers` :
+
+```
+vtysh -c 'show bfd peers'
+```
+
+Pendant qu'une évaluation coupe le pont, sur `bfd_r1` puis sur `bfd_h1` :
+
+```
+ip link show {if1}
+```
+
+```
+traceroute -n -q 1 -w 1 bfd_h4
+```
+
+L'interruption sans BFD : le nombre d'`icmp_seq` absents, multiplié par 0,2 s et arrondi à la seconde.
+""": """
+**Hinweis 3.** Auf `bfd_r1`, sobald die Sitzung steht, der Zielport der Pakete (die Zahl nach der zweiten Adresse):
+
+```
+tcpdump -c 5 -ni {if1} udp
+```
+
+Ebenfalls auf `bfd_r1`: Multiplizieren Sie `Detect-multiplier` mit `Receive interval`, unter
+`Local timers`:
+
+```
+vtysh -c 'show bfd peers'
+```
+
+Während eine Bewertung die Bridge unterbricht, auf `bfd_r1` und dann auf `bfd_h1`:
+
+```
+ip link show {if1}
+```
+
+```
+traceroute -n -q 1 -w 1 bfd_h4
+```
+
+Die Unterbrechung ohne BFD: die Anzahl der fehlenden `icmp_seq`, multipliziert mit 0,2 s und auf die
+Sekunde gerundet.
+""",
+    """
 **Solution.** **3784** ; **{detection}** ms ({mult} × {interval}) ; **30** s ; **{cut}** s (toute
 la coupure : l'adjacence ne tombe pas) ; **3** s ; **active (up)** ; **`bfd_r3`**.
 
@@ -3338,6 +4869,59 @@ IS-IS und Segment Routing laufen dort (Standard-SRGB, 16000 bis 23999; der Prefi
    Der Backup-Pfad muss `tl_r2` vollständig umgehen.
 3. Sehen Sie sich die Route erneut an: Wo verläuft der Backup-Pfad, mit welchen Labels?
    `show isis fast-reroute summary` zählt die geschützten Ziele.
+""",
+    """
+**Indice 1.** La ligne à mettre sur chaque interface, la différence entre protection de lien et protection de nœud et
+les deux commandes de contrôle sont dans la section @@ref:tilfa@@.
+""": """
+**Hinweis 1.** Die Zeile für jedes Interface, der Unterschied zwischen Link- und Knotenschutz und die beiden Befehle zur
+Kontrolle stehen im Abschnitt @@ref:tilfa@@.
+""",
+    """
+**Indice 2.**
+
+- Le secours est la ligne qui commence par `b` sous la route, dans `show ip route {r3}` ; `ip route` ne
+  le montre pas.
+- La route vers `tl_r3` est la même avec la protection de lien seule : elle ne dit pas si
+  `node-protection` est bien là. Vérifiez les deux interfaces dans `show running-config`.
+- Avec la protection de nœud, les interfaces de bouclage de `tl_r2` et de `tl_r4` n'ont pas de secours :
+  c'est normal, on ne peut pas éviter le routeur que l'on veut joindre.
+""": """
+**Hinweis 2.**
+
+- Der Backup-Pfad ist die Zeile, die unter der Route mit `b` beginnt, in `show ip route {r3}`; `ip route`
+  zeigt ihn nicht.
+- Die Route zu `tl_r3` sieht mit reinem Linkschutz genauso aus: Sie verrät nicht, ob `node-protection`
+  gesetzt ist. Prüfen Sie beide Interfaces in `show running-config`.
+- Mit Knotenschutz haben die Loopback-Interfaces von `tl_r2` und `tl_r4` keinen Backup-Pfad: Das ist
+  normal, den Router, den man erreichen will, kann man nicht umgehen.
+""",
+    """
+**Indice 3.** Sur `tl_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+interface eth0
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+interface eth1
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+```
+
+puis `end` et `write`, et quelques secondes après `show ip route {r3}`.
+""": """
+**Hinweis 3.** Auf `tl_r1`, in `vtysh`, nach `configure terminal`:
+
+```
+interface eth0
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+interface eth1
+ isis fast-reroute ti-lfa level-2 node-protection
+exit
+```
+
+dann `end` und `write`, und einige Sekunden später `show ip route {r3}`.
 """,
     """
 **Solution.**

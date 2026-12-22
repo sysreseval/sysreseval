@@ -12,6 +12,7 @@ import pytest
 
 import linux_admin_helpers as h
 import program_check as pc
+from SRE.instructor_text import keep_fragments
 
 FILE = 'awk1.py'
 PARTS = {'part1': 8, 'part2': 8, 'part3': 10, 'bonus': 4}
@@ -378,6 +379,7 @@ class TestTexts:
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=False)
         shown = ''.join(h.text(q.description) for q in grade.get_questions_ordered())
         assert 'Solution' not in shown and 'For the instructor' not in shown
+        shown = keep_fragments(shown, instructor=True, hints=0)   # without the hints: the last level gives the program
         assert not any(lab.solution(p.name, data).splitlines()[2] in shown for p in lab.PROGRAMS
                        if len(lab.solution(p.name, data).splitlines()) > 2)
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)

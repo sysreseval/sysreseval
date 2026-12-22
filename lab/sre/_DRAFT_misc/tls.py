@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Network
 from typing import Dict
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from grade_helpers import eval_tcp_server, transplant_files
 from ips import random_ipv4networks, random_ips_from_topology
@@ -1002,6 +1002,50 @@ Sur la machine **`ca`**, en `root` :
     Lisez le résultat avec `openssl x509 -in web.tp.crt -noout -text` et vérifiez la chaîne avec
     `openssl verify -CAfile ca.tp.pem web.tp.crt`.
 """).format(ca_passphrase=d.ca_passphrase)
+            + hint(tr("""
+**Indice 1.** Le rôle de chaque fichier (clé, demande de signature, certificat) est dans la section
+@@ref:x509@@ ; les commandes, le fichier d'extensions et la façon de donner un mot de passe ou un sujet
+sans question posée (`-passin`, `-passout`, `-subj`) sont dans la section @@ref:openssl@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `head -1 ca.tp.key` doit afficher `BEGIN ENCRYPTED PRIVATE KEY`. S'il affiche `BEGIN PRIVATE KEY`, la
+  clé a été créée sans `-aes256` : recréez-la, puis recréez **tous** les certificats qu'elle a signés.
+- `Could not find CA private key from ca.tp.key` et `bad decrypt` à la signature : ce n'est pas le mot
+  de passe de la clé.
+- Créez `web.tp.ext` avant de signer. Sans `-extfile`, la signature réussit mais le certificat n'a aucun
+  nom de site : `openssl x509 -in web.tp.crt -noout -ext subjectAltName` répond
+  `No extensions in certificate`.
+- `error 20 at 0 depth lookup: unable to get local issuer certificate` à la vérification :
+  `-CAfile ca.tp.pem` manque, ou le certificat a été signé par une autre clé que celle de `ca.tp.pem`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca` :
+
+```
+mkdir -p /root/ca
+cd /root/ca
+openssl genrsa -aes256 -passout 'pass:{ca_passphrase}' -out ca.tp.key 4096
+openssl req -x509 -new -key ca.tp.key -passin 'pass:{ca_passphrase}' -sha256 -days 1825 -subj '/CN=ca.tp' -out ca.tp.pem
+openssl genrsa -out web.tp.key 4096
+openssl req -new -key web.tp.key -subj '/CN=web.tp' -out web.tp.csr
+```
+
+puis, dans `/root/ca/web.tp.ext` :
+
+```
+{ext}```
+
+et enfin :
+
+```
+cd /root/ca
+openssl x509 -req -in web.tp.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out web.tp.crt -days 365 -sha256 -extfile web.tp.ext
+openssl verify -CAfile ca.tp.pem web.tp.crt
+```
+""").format(ca_passphrase=d.ca_passphrase, ext=WEB_EXT.format(name='web.tp')), level=3)
             + instructor(tr("""
 **Solution.** Sur `ca`, sans aucune question posée (`-passout` / `-passin` donnent le mot de
 passe de la clé, `-subj` le sujet : c'est ce que fait `final`) :
@@ -1073,6 +1117,51 @@ dans les trois cas le certificat doit correspondre à `web.tp.key`).
    `-CAfile ca.tp.pem` après avoir copié le certificat de la CA sur `m1`, et enfin
    `curl --cacert ca.tp.pem https://web.tp/`.
 """).format(secret_web=d.secret_web)
+            + hint(tr("""
+**Indice 1.** Les directives TLS de nginx, les commandes de contrôle et le journal sont dans la section
+@@ref:server@@ (partie nginx) ; les essais avec `s_client` et `curl`, à la fin de la section
+@@ref:openssl@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lancez `nginx -t` avant de démarrer : il nomme le fichier qui manque (`cannot load certificate …`) ou
+  dit que la clé et le certificat ne vont pas ensemble (`key values mismatch`).
+- Les lignes `WARNING:systemctl` de `systemctl start nginx` sont sans conséquence ; c'est `ss -tlnp` qui
+  dit si nginx écoute le port 443.
+- `curl: (60) SSL certificate problem: unable to get local issuer certificate` : l'option `--cacert`
+  manque.
+- Testez par le nom, jamais par l'adresse : `https://web.tp/` et non l'adresse de `serveur1`, que le
+  certificat ne porte pas (`does not match target hostname`).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca` (le répertoire `/shared` est commun à toutes les machines) :
+
+```
+cd /root/ca
+cp web.tp.crt web.tp.key ca.tp.pem /shared/
+```
+
+Sur `serveur1` :
+
+```
+mkdir -p /etc/nginx/ssl
+mv /shared/web.tp.crt /shared/web.tp.key /etc/nginx/ssl/
+```
+
+puis la commande `cat <<EOF …` de l'étape 6, tapée telle quelle, et :
+
+```
+nginx -t && systemctl start nginx
+```
+
+Sur `m1` :
+
+```
+cp /shared/ca.tp.pem /root/
+curl --cacert /root/ca.tp.pem https://web.tp/
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** Sur `serveur1` : `mkdir -p {nginx_ssl}` et `systemctl start ssh` ; sur `ca` :
 `scp {ca_dir}/web.tp.crt {ca_dir}/web.tp.key root@web.tp:{nginx_ssl}/` (mot de passe `root`), ou
@@ -1116,6 +1205,35 @@ D'après la sortie de `openssl s_client -showcerts -connect web.tp:443` sur `m1`
 - nombre de certificats envoyés par le serveur (blocs `BEGIN CERTIFICATE` de `-showcerts`) : @@{nb_certs:[0-9]+}@@
 - version de TLS négociée (ligne `Protocol` ou `New, TLSv…`) : @@{tls_version:>TLSv1|TLSv1.1|TLSv1.2|TLSv1.3}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le sens de chaque code est dans la liste qui termine la section @@ref:openssl@@. Les deux
+codes et la version se lisent dans les dernières lignes de la sortie, les certificats sous
+`Certificate chain` ; la règle qui fixe la version est dans la section @@ref:tls@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La sortie commence par des lignes `verify error:num=…`, avec d'autres numéros : la valeur demandée est
+  celle de la ligne `Verify return code`, à la fin.
+- `-CAfile` attend un fichier de la machine où vous tapez la commande : copiez d'abord `ca.tp.pem` sur
+  `m1`.
+- Sans `< /dev/null`, la commande attend une saisie et ne rend pas la main.
+- Le serveur n'envoie que ce que contient le fichier de `ssl_certificate`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, avec `ca.tp.pem` copié dans `/root`, une sortie gardée pour chaque essai :
+
+```
+openssl s_client -showcerts -connect web.tp:443 < /dev/null > /tmp/1.txt 2>&1
+openssl s_client -showcerts -connect web.tp:443 -CAfile /root/ca.tp.pem < /dev/null > /tmp/2.txt 2>&1
+grep 'Verify return code' /tmp/1.txt /tmp/2.txt
+grep -c 'BEGIN CERTIFICATE' /tmp/1.txt
+grep 'New, ' /tmp/1.txt
+```
+
+La première commande `grep` donne les deux codes, la deuxième le nombre de certificats, la troisième la
+version.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Sans `-CAfile` : **21 (unable to verify the first certificate)**, la CA `ca.tp`
 n'étant pas dans le magasin de `m1` ; avec `-CAfile ca.tp.pem` : **0 (ok)** ; nombre de
@@ -1145,6 +1263,38 @@ avec), 1 pour le nombre de certificats (1) et la version (TLSv1.3).
    certificats* → onglet *Autorités* → *Importer…* et cochez « Confirmer cette AC pour identifier
    des sites web ». Ouvrez à nouveau `https://web.tp`.
 """)
+            + hint(tr("""
+**Indice 1.** Pourquoi Firefox ne connaît pas encore votre autorité, alors même que `curl --cacert`
+réussit : le point sur le magasin de confiance de la section @@ref:x509@@. Le fichier à importer est
+`/root/ca/ca.tp.pem` de `ca`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Notez le code d'erreur **avant** d'importer : il est demandé dans la question suivante.
+- C'est l'onglet *Autorités* : l'onglet *Vos certificats* attend un fichier `.p12`, avec une clé privée.
+- Importez le certificat de l'**autorité** (`ca.tp.pem`), pas celui du site (`web.tp.crt`).
+- Si vous avez recréé la CA depuis l'import, Firefox a gardé l'ancienne : supprimez-la du même onglet et
+  importez la nouvelle.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca` :
+
+```
+cp /root/ca/ca.tp.pem /shared/
+```
+
+Sur `m1` :
+
+```
+cp /shared/ca.tp.pem /root/
+firefox &
+```
+
+Dans Firefox : Paramètres → Vie privée et sécurité → Certificats → *Afficher les certificats* → onglet
+*Autorités* → *Importer…*, fichier `/root/ca.tp.pem`, case « Confirmer cette AC pour identifier des
+sites web » cochée, OK. Ouvrez de nouveau `https://web.tp`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Avant l'import, Firefox affiche la page « Attention : risque probable de
 sécurité » ; *Avancé…* donne le code `SEC_ERROR_UNKNOWN_ISSUER` : l'émetteur `ca.tp` n'est pas
@@ -1182,6 +1332,32 @@ et la CA importée doit être celle qui est dans `{ca_dir}` au moment de l'éval
 - après l'import, Firefox fait confiance au site parce que
   @@{ff_why:>le certificat du serveur est signé par une CA du magasin de confiance|le serveur a envoyé la clé privée de la CA|le nom web.tp est dans /etc/hosts}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le code est sur la page d'avertissement, sous *Avancé…*, tant que la CA n'est pas
+importée ; la raison de la confiance est dans le point de la section @@ref:x509@@ sur la vérification
+par le client.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Chaque code nomme en anglais la vérification qui a échoué : comparez-les aux quatre vérifications de
+  la section @@ref:x509@@.
+- Pour la seconde réponse, cherchez ce qui a changé sur `m1` entre les deux essais : le serveur, lui, a
+  envoyé exactement la même chose.
+- La CA est déjà importée ? Supprimez-la de l'onglet *Autorités*, relancez Firefox, lisez le code, puis
+  importez-la de nouveau.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca`, affichez ce que Firefox vérifie dans le certificat du serveur :
+
+```
+openssl x509 -in /root/ca/web.tp.crt -noout -subject -issuer -dates -ext subjectAltName
+```
+
+Prenez les champs un par un : le nom demandé y est-il ? la date du jour est-elle dans l'intervalle ? le
+sujet et l'émetteur sont-ils les mêmes ? qui a signé, et Firefox le connaît-il ? Un seul champ pose un
+problème avant l'import, et c'est aussi lui qui explique la seconde réponse.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Code d'erreur : **SEC_ERROR_UNKNOWN_ISSUER** ; raison de la confiance : **le
 certificat du serveur est signé par une CA du magasin de confiance**. Les autres codes :
@@ -1321,6 +1497,56 @@ Sur `ca`, dans `/root/ca` :
    (`client.crt` et `client.key` peuvent être regroupés dans un fichier `client.pem` passé à
    `--cert`), puis sans `--cert`/`--key`.
 """).format(client_cn=d.client_cn, p12_password=d.p12_password)
+            + hint(tr("""
+**Indice 1.** La clé, la demande, la signature et le fichier PKCS#12 : section @@ref:openssl@@. Les deux
+directives de nginx, les pages d'erreur et les options de `curl` : section @@ref:mtls@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Deux mots de passe différents : celui de la CA pour signer (`-passin`), celui d'export pour le fichier
+  `.p12`. `openssl pkcs12 -in client.p12 -nokeys` doit s'ouvrir avec le second et montrer **deux**
+  certificats, celui du client et celui de la CA (`-certfile`).
+- `curl` lit la page *No required SSL certificate was sent* : aucun certificat n'a été présenté. *The
+  SSL certificate error* : un certificat a été présenté, mais refusé (signé par une autre CA, par
+  exemple).
+- L'essai avec `optional` et le bloc `if` est à défaire : la configuration finale garde
+  `ssl_verify_client on;`.
+- `invalid condition "!="` dans `nginx -t` : le bloc a été écrit par un `cat <<EOF`, où le shell
+  remplace `$ssl_client_verify` par rien. Utilisez un éditeur, ou `cat <<'EOF'`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca` :
+
+```
+cd /root/ca
+openssl genrsa -out client.key 4096
+openssl req -new -key client.key -subj '/CN={client_cn}' -out client.csr
+openssl x509 -req -in client.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out client.crt -days 365 -sha256
+openssl pkcs12 -export -out client.p12 -inkey client.key -in client.crt -certfile ca.tp.pem \\
+        -passout 'pass:{p12_password}'
+cp ca.tp.pem client.p12 /shared/
+```
+
+Sur `serveur1`, `cp /shared/ca.tp.pem /etc/nginx/ssl/`, puis dans le bloc `server` de
+`/etc/nginx/conf.d/web.tp.conf`, sous la ligne `ssl_ciphers` :
+
+```
+    ssl_client_certificate /etc/nginx/ssl/ca.tp.pem;
+    ssl_verify_client on;
+```
+
+et `nginx -t && nginx -s reload`. Sur `ca`, dans `/root/ca`, la page doit s'afficher :
+
+```
+cd /root/ca
+curl --cacert ca.tp.pem --cert client.crt --key client.key https://web.tp/
+```
+
+Sur `m1`, importez `/shared/client.p12` dans Firefox, onglet *Vos certificats*, avec le mot de passe
+d'export.
+""").format(ca_passphrase=d.ca_passphrase, client_cn=d.client_cn, p12_password=d.p12_password), level=3)
             + instructor(tr("""
 **Solution.** Sur `ca` :
 
@@ -1373,6 +1599,39 @@ sans certificat client, la sonde reçoit 400) et `mtls_certificat_accepte` (3 : 
 - la clé privée du client transite-t-elle vers le serveur pendant l'authentification ?
   @@{key_sent:>non, le client signe un défi avec elle|oui, chiffrée dans le tunnel TLS}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux codes s'observent avec `curl -v` (ligne `< HTTP/1.1 …`) ; le second est aussi
+écrit dans le bloc `if` de la question précédente. Les options de `curl` et ce que le client envoie
+pendant la poignée de main sont dans la section @@ref:mtls@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `curl -s -o /dev/null -w '%{http_code}\\n'` n'affiche que le code. `000` n'est pas un code HTTP : la
+  connexion TLS elle-même a échoué (`--cacert` oublié, par exemple).
+- Pour le second code, passez à `ssl_verify_client optional;`, ajoutez le bloc `if`, rechargez nginx,
+  refaites la même commande, puis **remettez** `on` et enlevez le bloc.
+- Pour la dernière réponse, demandez-vous ce que le serveur sait vérifier avec la seule clé **publique**
+  contenue dans le certificat.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca`, la même commande pour les deux codes, avec `on` puis avec `optional` et le bloc
+`if` :
+
+```
+cd /root/ca
+curl -s -o /dev/null -w '%{http_code}\\n' --cacert ca.tp.pem https://web.tp/
+```
+
+et le rôle de chacune des quatre options proposées :
+
+```
+curl --help all | grep -E -- '--(cacert|cert|key|pass) '
+```
+
+Pour la dernière réponse, relisez le premier paragraphe de la section @@ref:mtls@@ : il dit ce que le
+client envoie, et ce qu'il garde.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Sans certificat client avec `ssl_verify_client on` : **400** (nginx termine la
 poignée de main puis répond *400 Bad Request — No required SSL certificate was sent*) ; avec
@@ -1487,6 +1746,53 @@ avec la clé publique du certificat.
    `ss -tlnp`) et ouvrez `https://web2.tp` dans Firefox sur `m1` (la CA est déjà importée), puis
    `curl -v --cacert ca.tp.pem https://www.web2.tp/`.
 """).format(secret_web2=d.secret_web2)
+            + hint(tr("""
+**Indice 1.** Le certificat se fait comme à la partie 1 (section @@ref:openssl@@). Les commandes
+`a2enmod`, `a2ensite` et `apache2ctl -t`, les directives du site et le journal sont dans la section
+@@ref:server@@ (partie apache2).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `web2.tp.ext` doit porter les noms de **ce** site. Avec une copie non modifiée de `web.tp.ext`, `curl`
+  refuse le certificat : `no alternative certificate subject name matches target hostname`.
+- `service apache2 restart` dit seulement `failed!` ; `apache2ctl -t` donne la cause :
+  `Invalid command 'SSLEngine'` ou `'Header'` (module non activé), `file … does not exist or is empty`
+  (certificat ou clé non copiés).
+- Une page `404 Not Found` servie en HTTPS : TLS fonctionne, c'est `/var/www/web2` ou `index.html` qui
+  manque.
+- Le nom du fichier est imposé : `web2-tp.conf`, avec un tiret.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca`, dans `/root/ca/web2.tp.ext` :
+
+```
+{ext}```
+
+puis :
+
+```
+cd /root/ca
+openssl genrsa -out web2.tp.key 4096
+openssl req -new -key web2.tp.key -subj '/CN=web2.tp' -out web2.tp.csr
+openssl x509 -req -in web2.tp.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out web2.tp.crt -days 365 -sha256 -extfile web2.tp.ext
+cp web2.tp.crt web2.tp.key /shared/
+```
+
+Sur `serveur2`, le fichier `/etc/apache2/sites-available/web2-tp.conf` de l'étape 3, recopié tel quel,
+puis :
+
+```
+mkdir -p /etc/apache2/ssl /var/www/web2
+mv /shared/web2.tp.crt /shared/web2.tp.key /etc/apache2/ssl/
+echo '{secret_web2}' > /var/www/web2/index.html
+a2enmod ssl headers
+a2ensite web2-tp.conf
+apache2ctl -t && service apache2 restart
+```
+""").format(ca_passphrase=d.ca_passphrase, ext=WEB_EXT.format(name='web2.tp'),
+                  secret_web2=d.secret_web2), level=3)
             + instructor(tr("""
 **Solution.** Sur `ca` :
 
@@ -1555,6 +1861,38 @@ avec `max-age` dans la réponse de `https://web2.tp/`).
 - grâce à quel élément du certificat `curl --cacert ca.tp.pem https://www.web2.tp/` réussit-il alors que le CN est `web2.tp` ?
   @@{why_www:>l'extension subjectAltName|la directive ServerAlias|le champ Issuer}@@
 """)
+            + hint(tr("""
+**Indice 1.** La première réponse se voit avec `ls -l /etc/apache2/sites-enabled` ; la deuxième est dans
+le point HSTS de la section @@ref:server@@ ; la troisième, dans son point sur SNI et dans la section
+@@ref:x509@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `ls -l`, le premier caractère de la ligne donne la nature du fichier.
+- HSTS s'adresse au navigateur, pour ses **prochaines** visites : que ferait-il d'une adresse tapée avec
+  `http://` ?
+- Pour la troisième, séparez les deux côtés : ce qui aide le serveur à choisir le site, et ce que `curl`
+  compare au nom demandé. La question porte sur un élément **du certificat**.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur2` :
+
+```
+ls -l /etc/apache2/sites-enabled
+```
+
+Sur `ca` :
+
+```
+cd /root/ca
+curl -v --cacert ca.tp.pem https://www.web2.tp/
+```
+
+Sous `Server certificate:`, une ligne dit à quoi `curl` a comparé `www.web2.tp` ; plus bas, la ligne
+`< Strict-Transport-Security` donne la durée, en secondes, pendant laquelle le navigateur applique la
+consigne.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `a2ensite` crée **un lien symbolique dans sites-enabled**
 (`ls -l /etc/apache2/sites-enabled` : `web2-tp.conf -> ../sites-available/web2-tp.conf`) ; HSTS
@@ -1673,6 +2011,45 @@ Sur `ca`, dans `/root/ca` :
     Relancez nginx et essayez de vous connecter au serveur en vous identifiant avec `client.crt`
     (`curl` et Firefox).
 """)
+            + hint(tr("""
+**Indice 1.** Les fichiers de `openssl ca`, les commandes de révocation et la directive de nginx sont
+dans la section @@ref:crl@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Tapez les commandes depuis `/root/ca` : les chemins de `openssl.conf` sont relatifs (`./index.txt`).
+- `Problem with index file: ./index.txt` : le fichier vide n'existe pas (`touch index.txt`).
+  `error while loading CRL number` : c'est `crl_number` qui manque.
+- L'ordre compte : une CRL générée **avant** la révocation ne contient pas le certificat. Contrôlez avec
+  `openssl crl -in ca.tp.crl -noout -text` : le numéro de série sous *Revoked Certificates* doit être
+  celui de `openssl x509 -in client.crt -noout -serial`.
+- `ERROR:Already revoked` : la révocation est déjà faite, passez à la CRL. Un `client.crt` recréé depuis
+  a un autre numéro de série : il faut le révoquer à son tour.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca`, le fichier `/root/ca/openssl.conf` de l'étape 1, recopié tel quel, puis :
+
+```
+cd /root/ca
+echo 1000 > serial
+echo 1000 > crl_number
+touch index.txt
+mkdir -p newcerts
+openssl ca -config openssl.conf -revoke client.crt -keyfile ca.tp.key -passin 'pass:{ca_passphrase}' -cert ca.tp.pem
+openssl ca -config openssl.conf -gencrl -out ca.tp.crl -keyfile ca.tp.key -passin 'pass:{ca_passphrase}' -cert ca.tp.pem
+cp ca.tp.crl /shared/
+```
+
+Sur `serveur1`, `cp /shared/ca.tp.crl /etc/nginx/ssl/`, puis dans le bloc `server` de
+`/etc/nginx/conf.d/web.tp.conf`, sous la ligne `ssl_verify_client on;` :
+
+```
+    ssl_crl /etc/nginx/ssl/ca.tp.crl;
+```
+
+et `nginx -t && nginx -s reload`.
+""").format(ca_passphrase=d.ca_passphrase), level=3)
             + instructor(tr("""
 **Solution.** Sur `ca` :
 
@@ -1730,6 +2107,36 @@ la même CA et non révoqué : un nginx qui refuse tous les clients ne rapporte 
   @@{after_revoke:>régénérer la CRL, la recopier sur le serveur et recharger nginx|seulement relancer nginx|seulement modifier index.txt sur ca}@@
 - la lettre qui marque un certificat révoqué dans `index.txt` : @@{index_letter:>V|R|E}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le code se lit avec `curl -v`, une fois la CRL chargée ; la lettre, au début de la ligne
+de `index.txt`. Les valeurs de `$ssl_client_verify` sont dans la section @@ref:mtls@@, leur lien avec la
+CRL et la marche à suivre après une révocation dans la section @@ref:crl@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La page montre encore `web.tp` avec `client.crt` ? nginx n'a pas été rechargé depuis la copie de la
+  CRL, ou la CRL ne contient pas ce certificat.
+- Pour la variable, éliminez : un certificat a-t-il été présenté ? a-t-il été accepté ? nginx connaît-il
+  la CA qui l'a signé ?
+- Pour la nouvelle révocation, suivez le numéro de série de `index.txt`, sur `ca`, jusqu'au fichier que
+  nomme `ssl_crl`, sur `serveur1` : à chaque étape, qu'est-ce qui met le fichier suivant à jour, et
+  quand nginx le lit-il ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca` :
+
+```
+cd /root/ca
+curl -s -o /dev/null -w '%{http_code}\\n' --cacert ca.tp.pem --cert client.crt --key client.key https://web.tp/
+openssl x509 -in client.crt -noout -serial
+cat index.txt
+```
+
+`curl` affiche le code. La lettre est la première de la ligne de `index.txt` qui porte ce numéro de
+série. Pour la variable et pour la marche à suivre, relisez le point de la section @@ref:crl@@ sur
+l'utilisation de la CRL par un serveur.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Code HTTP : **400** (*400 Bad Request — The SSL certificate error*) ;
 `$ssl_client_verify` : **FAILED:certificate revoked** (`SUCCESS` pour un certificat valide,
@@ -1837,6 +2244,46 @@ cette partie se fait sur la machine **`ca`**.
       et vérifiez avec `systemctl status step-ca`, `journalctl -u step-ca` et, sous `ca`,
       `step ca health`.
 """).format(ca_ip=ip['ca'], stepca_password=d.stepca_password)
+            + hint(tr("""
+**Indice 1.** Ce que crée `step ca init`, les fichiers de `~/.step`, le lancement du service et son
+contrôle sont dans la section @@ref:acme@@ (partie step-ca).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Toutes les commandes `step` se tapent sous le compte `ca` : `step ca init` lancé sous `root` crée
+  `/root/.step`, et le service ne trouve rien. De même, `step ca health` sous `root` réclame `--ca-url`.
+- Le fichier `pass` ne contient que le mot de passe ; `stat -c '%a %U'` doit répondre `600 ca`.
+- `systemctl status step-ca` affiche `activating (auto-restart)` : lisez `journalctl -u step-ca`.
+  `decryption password incorrect` : le contenu de `pass` est faux ; `permission denied` : `ca` ne peut
+  pas lire ce fichier (il appartient encore à `root`, par exemple).
+- Vérifiez `dnsNames` dans `config/ca.json` : sans `pki.tp`, les clients refuseront le certificat du
+  service.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca`, `useradd -m -s /bin/bash ca`, puis `su - ca` et, sous ce compte, toutes les
+réponses données sur la ligne de commande :
+
+```
+mkdir -p ~/.step/config
+echo '{stepca_password}' > ~/.step/config/pass
+chmod 600 ~/.step/config/pass
+step ca init --deployment-type standalone --name 'ca tp' --dns pki.tp --dns ca.tp --dns {ca_ip} --address :9000 \\
+    --provisioner admin@ca.tp --password-file ~/.step/config/pass \\
+    --provisioner-password-file ~/.step/config/pass
+```
+
+Revenez sous `root` (`exit`), créez `/etc/systemd/system/step-ca.service` avec le contenu de l'étape 3,
+recopié tel quel, puis :
+
+```
+systemctl daemon-reload
+systemctl enable step-ca
+systemctl start step-ca
+sleep 3
+su - ca -c 'step ca health'
+```
+""").format(stepca_password=d.stepca_password, ca_ip=ip['ca']), level=3)
             + instructor(tr("""
 **Solution.** Sur `ca`. L'étudiant répond aux questions de `step ca init` sous le compte `ca`
 (`su - ca`) ; `final` obtient le même résultat sans dialogue, depuis `root` :
@@ -1902,6 +2349,55 @@ appartient avec le mode 600 ou 400 et contient `{stepca_password}`), `stepca_con
     step-ca sur `ca`, observez la validation ACME, puis testez `https://web3.tp` depuis `m1`
     (`curl --cacert root_ca.crt https://web3.tp/` et Firefox après import de la racine step-ca).
 """)
+            + hint(tr("""
+**Indice 1.** Le déroulement d'une demande ACME, les commandes `step` du client et le fichier
+`Caddyfile` sont dans la section @@ref:acme@@, dans cet ordre.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `root certificate with fingerprint … was not found` : l'empreinte est incomplète ou n'est pas celle de
+  la racine actuelle de `ca`.
+- `provisioner acme not found` à la place de l'annuaire : step-ca n'a pas été redémarré depuis l'ajout
+  du provisioner, ou celui-ci ne s'appelle pas `acme`.
+- `caddy start` sans `--config` ne lit que le `Caddyfile` du répertoire courant. Si le journal de Caddy
+  parle de `letsencrypt.org`, c'est que le bloc global n'a pas été lu.
+- `web3.crt` et Caddy sont deux choses : l'évaluation veut le certificat demandé à la main dans `/root`
+  **et** celui que Caddy obtient lui-même.
+- step-ca réinitialisé entre-temps ? Refaites `step ca bootstrap`, et videz `/root/.local/share/caddy`,
+  où Caddy garde ses anciens certificats.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca`, sous `root` ; la dernière commande donne l'empreinte :
+
+```
+su - ca -c 'step ca provisioner add acme --type ACME'
+systemctl restart step-ca
+install -m 644 /home/ca/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+step certificate fingerprint /etc/ssl/certs/root_ca.crt
+```
+
+Sur `serveur3`, avec cette empreinte, puis le mot de passe `{stepca_password}` à la question posée :
+
+```
+cd /root
+step ca bootstrap --ca-url https://pki.tp:9000 --fingerprint EMPREINTE
+step certificate install /root/.step/certs/root_ca.crt
+cp /root/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+step ca certificate web3.tp web3.crt web3.key --provisioner admin@ca.tp
+```
+
+Le fichier `/etc/caddy/Caddyfile` de `serveur3` devient :
+
+```
+{caddyfile}```
+
+puis `caddy start --config /etc/caddy/Caddyfile` ; quelques secondes plus tard :
+
+```
+curl --cacert /etc/ssl/certs/root_ca.crt https://web3.tp/
+```
+""").format(stepca_password=d.stepca_password, caddyfile=CADDYFILE_WEB3), level=3)
             + instructor(tr("""
 **Solution.** Sur `ca`, `step certificate fingerprint {step_root}` donne l'empreinte de la
 racine. Sur `serveur3` :
@@ -1986,6 +2482,39 @@ pki.tp {
 (copiez la racine dans `/etc/ssl/certs/root_ca.crt` sur `ca` aussi), démarrez Caddy
 (`systemctl start caddy`) et testez `curl --cacert /etc/ssl/certs/root_ca.crt https://pki.tp/health`.
 """)
+            + hint(tr("""
+**Indice 1.** Le bloc global et `reverse_proxy` sont dans la partie Caddy de la section @@ref:acme@@.
+Sur `ca`, Caddy est un service systemd : ses erreurs sont dans `journalctl -u caddy`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `systemctl start caddy` échoue et le journal dit `loading trusted root CA's PEM file` : la racine
+  n'est pas encore dans `/etc/ssl/certs/root_ca.crt` sur `ca`.
+- Un code 502 : Caddy a bien obtenu son certificat, c'est le relais vers le port 9000 qui échoue.
+  Relisez le bloc `transport`.
+- Caddy obtient le certificat de `pki.tp` par ACME : l'annuaire
+  `https://pki.tp:9000/acme/acme/directory` doit déjà répondre.
+- `systemctl start` ne fait rien si Caddy tourne déjà : après une modification,
+  `systemctl restart caddy`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ca`, sous `root` :
+
+```
+install -m 644 /home/ca/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+```
+
+Le fichier de l'énoncé, recopié tel quel, remplace tout le contenu de `/etc/caddy/Caddyfile`. Puis :
+
+```
+systemctl restart caddy
+sleep 5
+curl --cacert /etc/ssl/certs/root_ca.crt https://pki.tp/health
+```
+
+`ss -tlnp` doit montrer `caddy` sur le port 443 et `step-ca` sur le port 9000.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Sur `ca`, sous `root` : `install -m 644 {step_root} /etc/ssl/certs/root_ca.crt`
 (déjà fait par `final` à la mise en place de step-ca), le fichier de l'énoncé dans
@@ -2020,6 +2549,39 @@ réussit en vérifiant le certificat avec la racine de step-ca et si le certific
 - pourquoi `tls_insecure_skip_verify` est-il nécessaire dans le reverse proxy ?
   @@{why_skip:>Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000|step-ca n'utilise pas TLS sur le port 9000|le port 9000 est filtré par un pare-feu}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux premières réponses se lisent dans `/root/web3.crt`, sur `serveur3`, avec
+`openssl x509` (section @@ref:openssl@@) ; la troisième dans `journalctl -u step-ca`, sur `ca` ; le rôle
+des deux CA, les défis et le relais de Caddy sont dans la section @@ref:acme@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ne confondez pas l'émetteur (*issuer*) et le sujet ; la durée est l'écart entre `notBefore` et
+  `notAfter`.
+- step-ca **propose** plusieurs défis à la fois, tous cités dans son journal : celui que vous cherchez
+  est celui dont l'état est passé à `valid`.
+- Pour la dernière réponse, procédez par élimination : essayez de joindre le port 9000 depuis `ca`, en
+  HTTPS.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur3` :
+
+```
+openssl x509 -in /root/web3.crt -noout -issuer -dates
+```
+
+Sur `ca` :
+
+```
+journalctl -u step-ca | grep 'path=/acme/acme/challenge/'
+curl -k https://localhost:9000/health
+```
+
+Le journal a une ligne par certificat obtenu par ACME : prenez celle qui date du démarrage de Caddy sur
+`serveur3`. Le défi est le `type` écrit dans `response`, à côté de `status`. Si `curl -k` répond, le
+port est joignable et parle TLS : que reste-t-il parmi les raisons proposées ?
+"""), level=3)
             + instructor(tr("""
 **Solution.** Émetteur : **ca tp Intermediate CA** (`openssl x509 -in /root/web3.crt -noout -issuer`
 sur `serveur3` : `O = ca tp, CN = ca tp Intermediate CA` ; la racine `ca tp Root CA` ne signe
@@ -3021,6 +3583,93 @@ On the machine **`ca`**, as `root`:
     `openssl verify -CAfile ca.tp.pem web.tp.crt`.
 """,
     """
+**Indice 1.** Le rôle de chaque fichier (clé, demande de signature, certificat) est dans la section
+@@ref:x509@@ ; les commandes, le fichier d'extensions et la façon de donner un mot de passe ou un sujet
+sans question posée (`-passin`, `-passout`, `-subj`) sont dans la section @@ref:openssl@@.
+""": """
+**Hint 1.** The role of each file (key, signing request, certificate) is in section @@ref:x509@@; the
+commands, the extensions file and the way to give a password or a subject without any question asked
+(`-passin`, `-passout`, `-subj`) are in section @@ref:openssl@@.
+""",
+    """
+**Indice 2.**
+
+- `head -1 ca.tp.key` doit afficher `BEGIN ENCRYPTED PRIVATE KEY`. S'il affiche `BEGIN PRIVATE KEY`, la
+  clé a été créée sans `-aes256` : recréez-la, puis recréez **tous** les certificats qu'elle a signés.
+- `Could not find CA private key from ca.tp.key` et `bad decrypt` à la signature : ce n'est pas le mot
+  de passe de la clé.
+- Créez `web.tp.ext` avant de signer. Sans `-extfile`, la signature réussit mais le certificat n'a aucun
+  nom de site : `openssl x509 -in web.tp.crt -noout -ext subjectAltName` répond
+  `No extensions in certificate`.
+- `error 20 at 0 depth lookup: unable to get local issuer certificate` à la vérification :
+  `-CAfile ca.tp.pem` manque, ou le certificat a été signé par une autre clé que celle de `ca.tp.pem`.
+""": """
+**Hint 2.**
+
+- `head -1 ca.tp.key` must print `BEGIN ENCRYPTED PRIVATE KEY`. If it prints `BEGIN PRIVATE KEY`, the
+  key was created without `-aes256`: create it again, then create again **all** the certificates it
+  signed.
+- `Could not find CA private key from ca.tp.key` and `bad decrypt` when signing: this is not the
+  password of the key.
+- Create `web.tp.ext` before you sign. Without `-extfile` the signature succeeds but the certificate has
+  no site name: `openssl x509 -in web.tp.crt -noout -ext subjectAltName` answers
+  `No extensions in certificate`.
+- `error 20 at 0 depth lookup: unable to get local issuer certificate` when verifying:
+  `-CAfile ca.tp.pem` is missing, or the certificate was signed by another key than the one of
+  `ca.tp.pem`.
+""",
+    """
+**Indice 3.** Sur `ca` :
+
+```
+mkdir -p /root/ca
+cd /root/ca
+openssl genrsa -aes256 -passout 'pass:{ca_passphrase}' -out ca.tp.key 4096
+openssl req -x509 -new -key ca.tp.key -passin 'pass:{ca_passphrase}' -sha256 -days 1825 -subj '/CN=ca.tp' -out ca.tp.pem
+openssl genrsa -out web.tp.key 4096
+openssl req -new -key web.tp.key -subj '/CN=web.tp' -out web.tp.csr
+```
+
+puis, dans `/root/ca/web.tp.ext` :
+
+```
+{ext}```
+
+et enfin :
+
+```
+cd /root/ca
+openssl x509 -req -in web.tp.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out web.tp.crt -days 365 -sha256 -extfile web.tp.ext
+openssl verify -CAfile ca.tp.pem web.tp.crt
+```
+""": """
+**Hint 3.** On `ca`:
+
+```
+mkdir -p /root/ca
+cd /root/ca
+openssl genrsa -aes256 -passout 'pass:{ca_passphrase}' -out ca.tp.key 4096
+openssl req -x509 -new -key ca.tp.key -passin 'pass:{ca_passphrase}' -sha256 -days 1825 -subj '/CN=ca.tp' -out ca.tp.pem
+openssl genrsa -out web.tp.key 4096
+openssl req -new -key web.tp.key -subj '/CN=web.tp' -out web.tp.csr
+```
+
+then, in `/root/ca/web.tp.ext`:
+
+```
+{ext}```
+
+and finally:
+
+```
+cd /root/ca
+openssl x509 -req -in web.tp.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out web.tp.crt -days 365 -sha256 -extfile web.tp.ext
+openssl verify -CAfile ca.tp.pem web.tp.crt
+```
+""",
+    """
 **Solution.** Sur `ca`, sans aucune question posée (`-passout` / `-passin` donnent le mot de
 passe de la clé, `-subj` le sujet : c'est ce que fait `final`) :
 
@@ -3152,6 +3801,93 @@ must match `web.tp.key`).
    `curl --cacert ca.tp.pem https://web.tp/`.
 """,
     """
+**Indice 1.** Les directives TLS de nginx, les commandes de contrôle et le journal sont dans la section
+@@ref:server@@ (partie nginx) ; les essais avec `s_client` et `curl`, à la fin de la section
+@@ref:openssl@@.
+""": """
+**Hint 1.** The TLS directives of nginx, the commands that check it and its log are in section
+@@ref:server@@ (the nginx part); the tests with `s_client` and `curl` are at the end of section
+@@ref:openssl@@.
+""",
+    """
+**Indice 2.**
+
+- Lancez `nginx -t` avant de démarrer : il nomme le fichier qui manque (`cannot load certificate …`) ou
+  dit que la clé et le certificat ne vont pas ensemble (`key values mismatch`).
+- Les lignes `WARNING:systemctl` de `systemctl start nginx` sont sans conséquence ; c'est `ss -tlnp` qui
+  dit si nginx écoute le port 443.
+- `curl: (60) SSL certificate problem: unable to get local issuer certificate` : l'option `--cacert`
+  manque.
+- Testez par le nom, jamais par l'adresse : `https://web.tp/` et non l'adresse de `serveur1`, que le
+  certificat ne porte pas (`does not match target hostname`).
+""": """
+**Hint 2.**
+
+- Run `nginx -t` before you start it: it names the file that is missing (`cannot load certificate …`) or
+  says that the key and the certificate do not go together (`key values mismatch`).
+- The `WARNING:systemctl` lines of `systemctl start nginx` are harmless; it is `ss -tlnp` that tells
+  whether nginx listens on port 443.
+- `curl: (60) SSL certificate problem: unable to get local issuer certificate`: the option `--cacert` is
+  missing.
+- Test by name, never by address: `https://web.tp/` and not the address of `serveur1`, which the
+  certificate does not carry (`does not match target hostname`).
+""",
+    """
+**Indice 3.** Sur `ca` (le répertoire `/shared` est commun à toutes les machines) :
+
+```
+cd /root/ca
+cp web.tp.crt web.tp.key ca.tp.pem /shared/
+```
+
+Sur `serveur1` :
+
+```
+mkdir -p /etc/nginx/ssl
+mv /shared/web.tp.crt /shared/web.tp.key /etc/nginx/ssl/
+```
+
+puis la commande `cat <<EOF …` de l'étape 6, tapée telle quelle, et :
+
+```
+nginx -t && systemctl start nginx
+```
+
+Sur `m1` :
+
+```
+cp /shared/ca.tp.pem /root/
+curl --cacert /root/ca.tp.pem https://web.tp/
+```
+""": """
+**Hint 3.** On `ca` (the directory `/shared` is common to all the machines):
+
+```
+cd /root/ca
+cp web.tp.crt web.tp.key ca.tp.pem /shared/
+```
+
+On `serveur1`:
+
+```
+mkdir -p /etc/nginx/ssl
+mv /shared/web.tp.crt /shared/web.tp.key /etc/nginx/ssl/
+```
+
+then the command `cat <<EOF …` of step 6, typed as it is, and:
+
+```
+nginx -t && systemctl start nginx
+```
+
+On `m1`:
+
+```
+cp /shared/ca.tp.pem /root/
+curl --cacert /root/ca.tp.pem https://web.tp/
+```
+""",
+    """
 **Solution.** Sur `serveur1` : `mkdir -p {nginx_ssl}` et `systemctl start ssh` ; sur `ca` :
 `scp {ca_dir}/web.tp.crt {ca_dir}/web.tp.key root@web.tp:{nginx_ssl}/` (mot de passe `root`), ou
 une copie par le répertoire `/shared`, commun à toutes les machines ; la clé reste lisible par
@@ -3227,6 +3963,60 @@ From the output of `openssl s_client -showcerts -connect web.tp:443` on `m1`:
 - negotiated TLS version (`Protocol` line or `New, TLSv…`): @@{tls_version:>TLSv1|TLSv1.1|TLSv1.2|TLSv1.3}@@
 """,
     """
+**Indice 1.** Le sens de chaque code est dans la liste qui termine la section @@ref:openssl@@. Les deux
+codes et la version se lisent dans les dernières lignes de la sortie, les certificats sous
+`Certificate chain` ; la règle qui fixe la version est dans la section @@ref:tls@@.
+""": """
+**Hint 1.** The meaning of each code is in the list that ends section @@ref:openssl@@. The two codes
+and the version are read in the last lines of the output, the certificates under `Certificate chain`;
+the rule that settles the version is in section @@ref:tls@@.
+""",
+    """
+**Indice 2.**
+
+- La sortie commence par des lignes `verify error:num=…`, avec d'autres numéros : la valeur demandée est
+  celle de la ligne `Verify return code`, à la fin.
+- `-CAfile` attend un fichier de la machine où vous tapez la commande : copiez d'abord `ca.tp.pem` sur
+  `m1`.
+- Sans `< /dev/null`, la commande attend une saisie et ne rend pas la main.
+- Le serveur n'envoie que ce que contient le fichier de `ssl_certificate`.
+""": """
+**Hint 2.**
+
+- The output starts with `verify error:num=…` lines, which carry other numbers: the value asked for is
+  the one of the `Verify return code` line, at the end.
+- `-CAfile` wants a file of the machine where you type the command: copy `ca.tp.pem` to `m1` first.
+- Without `< /dev/null` the command waits for input and does not return.
+- The server sends only what the file of `ssl_certificate` holds.
+""",
+    """
+**Indice 3.** Sur `m1`, avec `ca.tp.pem` copié dans `/root`, une sortie gardée pour chaque essai :
+
+```
+openssl s_client -showcerts -connect web.tp:443 < /dev/null > /tmp/1.txt 2>&1
+openssl s_client -showcerts -connect web.tp:443 -CAfile /root/ca.tp.pem < /dev/null > /tmp/2.txt 2>&1
+grep 'Verify return code' /tmp/1.txt /tmp/2.txt
+grep -c 'BEGIN CERTIFICATE' /tmp/1.txt
+grep 'New, ' /tmp/1.txt
+```
+
+La première commande `grep` donne les deux codes, la deuxième le nombre de certificats, la troisième la
+version.
+""": """
+**Hint 3.** On `m1`, with `ca.tp.pem` copied to `/root`, one output kept for each try:
+
+```
+openssl s_client -showcerts -connect web.tp:443 < /dev/null > /tmp/1.txt 2>&1
+openssl s_client -showcerts -connect web.tp:443 -CAfile /root/ca.tp.pem < /dev/null > /tmp/2.txt 2>&1
+grep 'Verify return code' /tmp/1.txt /tmp/2.txt
+grep -c 'BEGIN CERTIFICATE' /tmp/1.txt
+grep 'New, ' /tmp/1.txt
+```
+
+The first `grep` command gives the two codes, the second one the number of certificates, the third one
+the version.
+""",
+    """
 **Solution.** Sans `-CAfile` : **21 (unable to verify the first certificate)**, la CA `ca.tp`
 n'étant pas dans le magasin de `m1` ; avec `-CAfile ca.tp.pem` : **0 (ok)** ; nombre de
 certificats : **1**, nginx n'envoyant que `web.tp.crt` (le fichier de `ssl_certificate` ne
@@ -3268,6 +4058,66 @@ it), 1 for the number of certificates (1) and the version (TLSv1.3).
    import it into Firefox: Settings → Privacy & Security → Certificates → *View
    Certificates* → *Authorities* tab → *Import…* and tick "Trust this CA to identify
    websites". Open `https://web.tp` again.
+""",
+    """
+**Indice 1.** Pourquoi Firefox ne connaît pas encore votre autorité, alors même que `curl --cacert`
+réussit : le point sur le magasin de confiance de la section @@ref:x509@@. Le fichier à importer est
+`/root/ca/ca.tp.pem` de `ca`.
+""": """
+**Hint 1.** Why Firefox does not know your authority yet, even though `curl --cacert` succeeds: the
+item about the trust store in section @@ref:x509@@. The file to import is `/root/ca/ca.tp.pem` of `ca`.
+""",
+    """
+**Indice 2.**
+
+- Notez le code d'erreur **avant** d'importer : il est demandé dans la question suivante.
+- C'est l'onglet *Autorités* : l'onglet *Vos certificats* attend un fichier `.p12`, avec une clé privée.
+- Importez le certificat de l'**autorité** (`ca.tp.pem`), pas celui du site (`web.tp.crt`).
+- Si vous avez recréé la CA depuis l'import, Firefox a gardé l'ancienne : supprimez-la du même onglet et
+  importez la nouvelle.
+""": """
+**Hint 2.**
+
+- Write down the error code **before** you import: the next question asks for it.
+- It is the *Authorities* tab: the *Your Certificates* tab wants a `.p12` file, with a private key.
+- Import the certificate of the **authority** (`ca.tp.pem`), not the one of the site (`web.tp.crt`).
+- If you have created the CA again since the import, Firefox has kept the old one: delete it in the same
+  tab and import the new one.
+""",
+    """
+**Indice 3.** Sur `ca` :
+
+```
+cp /root/ca/ca.tp.pem /shared/
+```
+
+Sur `m1` :
+
+```
+cp /shared/ca.tp.pem /root/
+firefox &
+```
+
+Dans Firefox : Paramètres → Vie privée et sécurité → Certificats → *Afficher les certificats* → onglet
+*Autorités* → *Importer…*, fichier `/root/ca.tp.pem`, case « Confirmer cette AC pour identifier des
+sites web » cochée, OK. Ouvrez de nouveau `https://web.tp`.
+""": """
+**Hint 3.** On `ca`:
+
+```
+cp /root/ca/ca.tp.pem /shared/
+```
+
+On `m1`:
+
+```
+cp /shared/ca.tp.pem /root/
+firefox &
+```
+
+In Firefox: Settings → Privacy & Security → Certificates → *View Certificates* → *Authorities* tab →
+*Import…*, file `/root/ca.tp.pem`, "Trust this CA to identify websites" ticked, OK. Open
+`https://web.tp` again.
 """,
     """
 **Solution.** Avant l'import, Firefox affiche la page « Attention : risque probable de
@@ -3330,6 +4180,53 @@ imported must be the one that is in `{ca_dir}` at the time of the evaluation.
   @@{ff_error:>SEC_ERROR_UNKNOWN_ISSUER|SSL_ERROR_BAD_CERT_DOMAIN|SEC_ERROR_EXPIRED_CERTIFICATE|MOZILLA_PKIX_ERROR_SELF_SIGNED_CERT|SSL_ERROR_RX_RECORD_TOO_LONG}@@
 - after the import, Firefox trusts the site because
   @@{ff_why:>the server's certificate is signed by a CA in the trust store>>>le certificat du serveur est signé par une CA du magasin de confiance|the server sent the private key of the CA>>>le serveur a envoyé la clé privée de la CA|the name web.tp is in /etc/hosts>>>le nom web.tp est dans /etc/hosts}@@
+""",
+    """
+**Indice 1.** Le code est sur la page d'avertissement, sous *Avancé…*, tant que la CA n'est pas
+importée ; la raison de la confiance est dans le point de la section @@ref:x509@@ sur la vérification
+par le client.
+""": """
+**Hint 1.** The code is on the warning page, under *Advanced…*, as long as the CA is not imported; the
+reason for the trust is in the part of section @@ref:x509@@ about the verification by the client.
+""",
+    """
+**Indice 2.**
+
+- Chaque code nomme en anglais la vérification qui a échoué : comparez-les aux quatre vérifications de
+  la section @@ref:x509@@.
+- Pour la seconde réponse, cherchez ce qui a changé sur `m1` entre les deux essais : le serveur, lui, a
+  envoyé exactement la même chose.
+- La CA est déjà importée ? Supprimez-la de l'onglet *Autorités*, relancez Firefox, lisez le code, puis
+  importez-la de nouveau.
+""": """
+**Hint 2.**
+
+- Each code names the check that failed: compare them with the four checks of section @@ref:x509@@.
+- For the second answer, look for what changed on `m1` between the two tries: the server, for its part,
+  sent exactly the same thing.
+- Is the CA imported already? Delete it from the *Authorities* tab, start Firefox again, read the code,
+  then import it again.
+""",
+    """
+**Indice 3.** Sur `ca`, affichez ce que Firefox vérifie dans le certificat du serveur :
+
+```
+openssl x509 -in /root/ca/web.tp.crt -noout -subject -issuer -dates -ext subjectAltName
+```
+
+Prenez les champs un par un : le nom demandé y est-il ? la date du jour est-elle dans l'intervalle ? le
+sujet et l'émetteur sont-ils les mêmes ? qui a signé, et Firefox le connaît-il ? Un seul champ pose un
+problème avant l'import, et c'est aussi lui qui explique la seconde réponse.
+""": """
+**Hint 3.** On `ca`, print what Firefox checks in the certificate of the server:
+
+```
+openssl x509 -in /root/ca/web.tp.crt -noout -subject -issuer -dates -ext subjectAltName
+```
+
+Take the fields one by one: is the requested name in it? is today's date within the interval? are the
+subject and the issuer the same? who signed it, and does Firefox know them? A single field is a problem
+before the import, and it also explains the second answer.
 """,
     """
 **Solution.** Code d'erreur : **SEC_ERROR_UNKNOWN_ISSUER** ; raison de la confiance : **le
@@ -3426,6 +4323,101 @@ On `ca`, in `/root/ca`:
    then without `--cert`/`--key`.
 """,
     """
+**Indice 1.** La clé, la demande, la signature et le fichier PKCS#12 : section @@ref:openssl@@. Les deux
+directives de nginx, les pages d'erreur et les options de `curl` : section @@ref:mtls@@.
+""": """
+**Hint 1.** The key, the request, the signature and the PKCS#12 file: section @@ref:openssl@@. The two
+directives of nginx, its error pages and the options of `curl`: section @@ref:mtls@@.
+""",
+    """
+**Indice 2.**
+
+- Deux mots de passe différents : celui de la CA pour signer (`-passin`), celui d'export pour le fichier
+  `.p12`. `openssl pkcs12 -in client.p12 -nokeys` doit s'ouvrir avec le second et montrer **deux**
+  certificats, celui du client et celui de la CA (`-certfile`).
+- `curl` lit la page *No required SSL certificate was sent* : aucun certificat n'a été présenté. *The
+  SSL certificate error* : un certificat a été présenté, mais refusé (signé par une autre CA, par
+  exemple).
+- L'essai avec `optional` et le bloc `if` est à défaire : la configuration finale garde
+  `ssl_verify_client on;`.
+- `invalid condition "!="` dans `nginx -t` : le bloc a été écrit par un `cat <<EOF`, où le shell
+  remplace `$ssl_client_verify` par rien. Utilisez un éditeur, ou `cat <<'EOF'`.
+""": """
+**Hint 2.**
+
+- Two different passwords: the one of the CA to sign (`-passin`), the export one for the `.p12` file.
+  `openssl pkcs12 -in client.p12 -nokeys` must open with the second one and show **two** certificates,
+  the client's and the CA's (`-certfile`).
+- `curl` gets the page *No required SSL certificate was sent*: no certificate was presented. *The SSL
+  certificate error*: a certificate was presented, but refused (signed by another CA, for example).
+- The try with `optional` and the `if` block is to be undone: the final configuration keeps
+  `ssl_verify_client on;`.
+- `invalid condition "!="` in `nginx -t`: the block was written by a `cat <<EOF`, where the shell
+  replaces `$ssl_client_verify` with nothing. Use an editor, or `cat <<'EOF'`.
+""",
+    """
+**Indice 3.** Sur `ca` :
+
+```
+cd /root/ca
+openssl genrsa -out client.key 4096
+openssl req -new -key client.key -subj '/CN={client_cn}' -out client.csr
+openssl x509 -req -in client.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out client.crt -days 365 -sha256
+openssl pkcs12 -export -out client.p12 -inkey client.key -in client.crt -certfile ca.tp.pem \\
+        -passout 'pass:{p12_password}'
+cp ca.tp.pem client.p12 /shared/
+```
+
+Sur `serveur1`, `cp /shared/ca.tp.pem /etc/nginx/ssl/`, puis dans le bloc `server` de
+`/etc/nginx/conf.d/web.tp.conf`, sous la ligne `ssl_ciphers` :
+
+```
+    ssl_client_certificate /etc/nginx/ssl/ca.tp.pem;
+    ssl_verify_client on;
+```
+
+et `nginx -t && nginx -s reload`. Sur `ca`, dans `/root/ca`, la page doit s'afficher :
+
+```
+cd /root/ca
+curl --cacert ca.tp.pem --cert client.crt --key client.key https://web.tp/
+```
+
+Sur `m1`, importez `/shared/client.p12` dans Firefox, onglet *Vos certificats*, avec le mot de passe
+d'export.
+""": """
+**Hint 3.** On `ca`:
+
+```
+cd /root/ca
+openssl genrsa -out client.key 4096
+openssl req -new -key client.key -subj '/CN={client_cn}' -out client.csr
+openssl x509 -req -in client.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out client.crt -days 365 -sha256
+openssl pkcs12 -export -out client.p12 -inkey client.key -in client.crt -certfile ca.tp.pem \\
+        -passout 'pass:{p12_password}'
+cp ca.tp.pem client.p12 /shared/
+```
+
+On `serveur1`, `cp /shared/ca.tp.pem /etc/nginx/ssl/`, then in the `server` block of
+`/etc/nginx/conf.d/web.tp.conf`, under the `ssl_ciphers` line:
+
+```
+    ssl_client_certificate /etc/nginx/ssl/ca.tp.pem;
+    ssl_verify_client on;
+```
+
+and `nginx -t && nginx -s reload`. On `ca`, in `/root/ca`, the page must show:
+
+```
+cd /root/ca
+curl --cacert ca.tp.pem --cert client.crt --key client.key https://web.tp/
+```
+
+On `m1`, import `/shared/client.p12` into Firefox, *Your Certificates* tab, with the export password.
+""",
+    """
 **Solution.** Sur `ca` :
 
 ```
@@ -3515,6 +4507,69 @@ certificate, signed by the CA at the time of the evaluation, or `client.crt`).
 - `curl` option that names the **private key** of the client: @@{curl_key:>--cacert|--cert|--key|--pass}@@
 - does the private key of the client travel to the server during the authentication?
   @@{key_sent:>no, the client signs a challenge with it>>>non, le client signe un défi avec elle|yes, encrypted inside the TLS tunnel>>>oui, chiffrée dans le tunnel TLS}@@
+""",
+    """
+**Indice 1.** Les deux codes s'observent avec `curl -v` (ligne `< HTTP/1.1 …`) ; le second est aussi
+écrit dans le bloc `if` de la question précédente. Les options de `curl` et ce que le client envoie
+pendant la poignée de main sont dans la section @@ref:mtls@@.
+""": """
+**Hint 1.** Both codes can be observed with `curl -v` (the `< HTTP/1.1 …` line); the second one is
+also written in the `if` block of the previous question. The options of `curl` and what the client sends
+during the handshake are in section @@ref:mtls@@.
+""",
+    """
+**Indice 2.**
+
+- `curl -s -o /dev/null -w '%{http_code}\\n'` n'affiche que le code. `000` n'est pas un code HTTP : la
+  connexion TLS elle-même a échoué (`--cacert` oublié, par exemple).
+- Pour le second code, passez à `ssl_verify_client optional;`, ajoutez le bloc `if`, rechargez nginx,
+  refaites la même commande, puis **remettez** `on` et enlevez le bloc.
+- Pour la dernière réponse, demandez-vous ce que le serveur sait vérifier avec la seule clé **publique**
+  contenue dans le certificat.
+""": """
+**Hint 2.**
+
+- `curl -s -o /dev/null -w '%{http_code}\\n'` prints the code only. `000` is not an HTTP code: the TLS
+  connection itself failed (`--cacert` left out, for example).
+- For the second code, change to `ssl_verify_client optional;`, add the `if` block, reload nginx, run
+  the same command again, then **put back** `on` and remove the block.
+- For the last answer, ask yourself what the server can verify with nothing but the **public** key held
+  in the certificate.
+""",
+    """
+**Indice 3.** Sur `ca`, la même commande pour les deux codes, avec `on` puis avec `optional` et le bloc
+`if` :
+
+```
+cd /root/ca
+curl -s -o /dev/null -w '%{http_code}\\n' --cacert ca.tp.pem https://web.tp/
+```
+
+et le rôle de chacune des quatre options proposées :
+
+```
+curl --help all | grep -E -- '--(cacert|cert|key|pass) '
+```
+
+Pour la dernière réponse, relisez le premier paragraphe de la section @@ref:mtls@@ : il dit ce que le
+client envoie, et ce qu'il garde.
+""": """
+**Hint 3.** On `ca`, the same command for both codes, with `on`, then with `optional` and the `if`
+block:
+
+```
+cd /root/ca
+curl -s -o /dev/null -w '%{http_code}\\n' --cacert ca.tp.pem https://web.tp/
+```
+
+and the role of each of the four options offered:
+
+```
+curl --help all | grep -E -- '--(cacert|cert|key|pass) '
+```
+
+For the last answer, read again the first paragraph of section @@ref:mtls@@: it says what the client
+sends, and what it keeps.
 """,
     """
 **Solution.** Sans certificat client avec `ssl_verify_client on` : **400** (nginx termine la
@@ -3633,6 +4688,94 @@ Evaluation: `q_mtls` (2 points): 1 for both HTTP codes (400 and 403), 1 for `--k
 5. Restart apache2 (`service apache2 restart`), check that it is listening (`lsof -n -i -P` or
    `ss -tlnp`) and open `https://web2.tp` in Firefox on `m1` (the CA is already imported), then
    `curl -v --cacert ca.tp.pem https://www.web2.tp/`.
+""",
+    """
+**Indice 1.** Le certificat se fait comme à la partie 1 (section @@ref:openssl@@). Les commandes
+`a2enmod`, `a2ensite` et `apache2ctl -t`, les directives du site et le journal sont dans la section
+@@ref:server@@ (partie apache2).
+""": """
+**Hint 1.** The certificate is made as in part 1 (section @@ref:openssl@@). The commands `a2enmod`,
+`a2ensite` and `apache2ctl -t`, the directives of the site and the log are in section @@ref:server@@
+(the apache2 part).
+""",
+    """
+**Indice 2.**
+
+- `web2.tp.ext` doit porter les noms de **ce** site. Avec une copie non modifiée de `web.tp.ext`, `curl`
+  refuse le certificat : `no alternative certificate subject name matches target hostname`.
+- `service apache2 restart` dit seulement `failed!` ; `apache2ctl -t` donne la cause :
+  `Invalid command 'SSLEngine'` ou `'Header'` (module non activé), `file … does not exist or is empty`
+  (certificat ou clé non copiés).
+- Une page `404 Not Found` servie en HTTPS : TLS fonctionne, c'est `/var/www/web2` ou `index.html` qui
+  manque.
+- Le nom du fichier est imposé : `web2-tp.conf`, avec un tiret.
+""": """
+**Hint 2.**
+
+- `web2.tp.ext` must carry the names of **this** site. With an unmodified copy of `web.tp.ext`, `curl`
+  refuses the certificate: `no alternative certificate subject name matches target hostname`.
+- `service apache2 restart` only says `failed!`; `apache2ctl -t` gives the cause:
+  `Invalid command 'SSLEngine'` or `'Header'` (module not enabled), `file … does not exist or is empty`
+  (certificate or key not copied).
+- A `404 Not Found` page served over HTTPS: TLS works, it is `/var/www/web2` or `index.html` that is
+  missing.
+- The name of the file is imposed: `web2-tp.conf`, with a hyphen.
+""",
+    """
+**Indice 3.** Sur `ca`, dans `/root/ca/web2.tp.ext` :
+
+```
+{ext}```
+
+puis :
+
+```
+cd /root/ca
+openssl genrsa -out web2.tp.key 4096
+openssl req -new -key web2.tp.key -subj '/CN=web2.tp' -out web2.tp.csr
+openssl x509 -req -in web2.tp.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out web2.tp.crt -days 365 -sha256 -extfile web2.tp.ext
+cp web2.tp.crt web2.tp.key /shared/
+```
+
+Sur `serveur2`, le fichier `/etc/apache2/sites-available/web2-tp.conf` de l'étape 3, recopié tel quel,
+puis :
+
+```
+mkdir -p /etc/apache2/ssl /var/www/web2
+mv /shared/web2.tp.crt /shared/web2.tp.key /etc/apache2/ssl/
+echo '{secret_web2}' > /var/www/web2/index.html
+a2enmod ssl headers
+a2ensite web2-tp.conf
+apache2ctl -t && service apache2 restart
+```
+""": """
+**Hint 3.** On `ca`, in `/root/ca/web2.tp.ext`:
+
+```
+{ext}```
+
+then:
+
+```
+cd /root/ca
+openssl genrsa -out web2.tp.key 4096
+openssl req -new -key web2.tp.key -subj '/CN=web2.tp' -out web2.tp.csr
+openssl x509 -req -in web2.tp.csr -CA ca.tp.pem -CAkey ca.tp.key -passin 'pass:{ca_passphrase}' -CAcreateserial \\
+        -out web2.tp.crt -days 365 -sha256 -extfile web2.tp.ext
+cp web2.tp.crt web2.tp.key /shared/
+```
+
+On `serveur2`, the file `/etc/apache2/sites-available/web2-tp.conf` of step 3, copied as it is, then:
+
+```
+mkdir -p /etc/apache2/ssl /var/www/web2
+mv /shared/web2.tp.crt /shared/web2.tp.key /etc/apache2/ssl/
+echo '{secret_web2}' > /var/www/web2/index.html
+a2enmod ssl headers
+a2ensite web2-tp.conf
+apache2ctl -t && service apache2 restart
+```
 """,
     """
 **Solution.** Sur `ca` :
@@ -3756,6 +4899,66 @@ requested by the probe and verified with `ca.tp.pem`) and `apache_hsts` (1:
   @@{why_www:>the subjectAltName extension>>>l'extension subjectAltName|the ServerAlias directive>>>la directive ServerAlias|the Issuer field>>>le champ Issuer}@@
 """,
     """
+**Indice 1.** La première réponse se voit avec `ls -l /etc/apache2/sites-enabled` ; la deuxième est dans
+le point HSTS de la section @@ref:server@@ ; la troisième, dans son point sur SNI et dans la section
+@@ref:x509@@.
+""": """
+**Hint 1.** The first answer shows with `ls -l /etc/apache2/sites-enabled`; the second one is in the
+HSTS item of section @@ref:server@@; the third one in its item about SNI and in section @@ref:x509@@.
+""",
+    """
+**Indice 2.**
+
+- Dans `ls -l`, le premier caractère de la ligne donne la nature du fichier.
+- HSTS s'adresse au navigateur, pour ses **prochaines** visites : que ferait-il d'une adresse tapée avec
+  `http://` ?
+- Pour la troisième, séparez les deux côtés : ce qui aide le serveur à choisir le site, et ce que `curl`
+  compare au nom demandé. La question porte sur un élément **du certificat**.
+""": """
+**Hint 2.**
+
+- In `ls -l`, the first character of the line gives the kind of the file.
+- HSTS is meant for the browser, for its **next** visits: what would it do with an address typed with
+  `http://`?
+- For the third one, keep the two sides apart: what helps the server to choose the site, and what `curl`
+  compares with the requested name. The question is about an element **of the certificate**.
+""",
+    """
+**Indice 3.** Sur `serveur2` :
+
+```
+ls -l /etc/apache2/sites-enabled
+```
+
+Sur `ca` :
+
+```
+cd /root/ca
+curl -v --cacert ca.tp.pem https://www.web2.tp/
+```
+
+Sous `Server certificate:`, une ligne dit à quoi `curl` a comparé `www.web2.tp` ; plus bas, la ligne
+`< Strict-Transport-Security` donne la durée, en secondes, pendant laquelle le navigateur applique la
+consigne.
+""": """
+**Hint 3.** On `serveur2`:
+
+```
+ls -l /etc/apache2/sites-enabled
+```
+
+On `ca`:
+
+```
+cd /root/ca
+curl -v --cacert ca.tp.pem https://www.web2.tp/
+```
+
+Under `Server certificate:`, one line says what `curl` compared `www.web2.tp` with; further down, the
+line `< Strict-Transport-Security` gives the time, in seconds, during which the browser follows the
+instruction.
+""",
+    """
 **Solution.** `a2ensite` crée **un lien symbolique dans sites-enabled**
 (`ls -l /etc/apache2/sites-enabled` : `web2-tp.conf -> ../sites-available/web2-tp.conf`) ; HSTS
 demande **de n'utiliser que HTTPS pour ce site pendant max-age secondes** ; `www.web2.tp` est
@@ -3876,6 +5079,81 @@ On `ca`, in `/root/ca`:
     (`curl` and Firefox).
 """,
     """
+**Indice 1.** Les fichiers de `openssl ca`, les commandes de révocation et la directive de nginx sont
+dans la section @@ref:crl@@.
+""": """
+**Hint 1.** The files of `openssl ca`, the commands of the revocation and the directive of nginx are
+in section @@ref:crl@@.
+""",
+    """
+**Indice 2.**
+
+- Tapez les commandes depuis `/root/ca` : les chemins de `openssl.conf` sont relatifs (`./index.txt`).
+- `Problem with index file: ./index.txt` : le fichier vide n'existe pas (`touch index.txt`).
+  `error while loading CRL number` : c'est `crl_number` qui manque.
+- L'ordre compte : une CRL générée **avant** la révocation ne contient pas le certificat. Contrôlez avec
+  `openssl crl -in ca.tp.crl -noout -text` : le numéro de série sous *Revoked Certificates* doit être
+  celui de `openssl x509 -in client.crt -noout -serial`.
+- `ERROR:Already revoked` : la révocation est déjà faite, passez à la CRL. Un `client.crt` recréé depuis
+  a un autre numéro de série : il faut le révoquer à son tour.
+""": """
+**Hint 2.**
+
+- Type the commands from `/root/ca`: the paths of `openssl.conf` are relative (`./index.txt`).
+- `Problem with index file: ./index.txt`: the empty file does not exist (`touch index.txt`).
+  `error while loading CRL number`: it is `crl_number` that is missing.
+- The order matters: a CRL generated **before** the revocation does not hold the certificate. Check with
+  `openssl crl -in ca.tp.crl -noout -text`: the serial number under *Revoked Certificates* must be the
+  one of `openssl x509 -in client.crt -noout -serial`.
+- `ERROR:Already revoked`: the revocation is done already, go on to the CRL. A `client.crt` created
+  again since has another serial number: it must be revoked in its turn.
+""",
+    """
+**Indice 3.** Sur `ca`, le fichier `/root/ca/openssl.conf` de l'étape 1, recopié tel quel, puis :
+
+```
+cd /root/ca
+echo 1000 > serial
+echo 1000 > crl_number
+touch index.txt
+mkdir -p newcerts
+openssl ca -config openssl.conf -revoke client.crt -keyfile ca.tp.key -passin 'pass:{ca_passphrase}' -cert ca.tp.pem
+openssl ca -config openssl.conf -gencrl -out ca.tp.crl -keyfile ca.tp.key -passin 'pass:{ca_passphrase}' -cert ca.tp.pem
+cp ca.tp.crl /shared/
+```
+
+Sur `serveur1`, `cp /shared/ca.tp.crl /etc/nginx/ssl/`, puis dans le bloc `server` de
+`/etc/nginx/conf.d/web.tp.conf`, sous la ligne `ssl_verify_client on;` :
+
+```
+    ssl_crl /etc/nginx/ssl/ca.tp.crl;
+```
+
+et `nginx -t && nginx -s reload`.
+""": """
+**Hint 3.** On `ca`, the file `/root/ca/openssl.conf` of step 1, copied as it is, then:
+
+```
+cd /root/ca
+echo 1000 > serial
+echo 1000 > crl_number
+touch index.txt
+mkdir -p newcerts
+openssl ca -config openssl.conf -revoke client.crt -keyfile ca.tp.key -passin 'pass:{ca_passphrase}' -cert ca.tp.pem
+openssl ca -config openssl.conf -gencrl -out ca.tp.crl -keyfile ca.tp.key -passin 'pass:{ca_passphrase}' -cert ca.tp.pem
+cp ca.tp.crl /shared/
+```
+
+On `serveur1`, `cp /shared/ca.tp.crl /etc/nginx/ssl/`, then in the `server` block of
+`/etc/nginx/conf.d/web.tp.conf`, under the line `ssl_verify_client on;`:
+
+```
+    ssl_crl /etc/nginx/ssl/ca.tp.crl;
+```
+
+and `nginx -t && nginx -s reload`.
+""",
+    """
 **Solution.** Sur `ca` :
 
 ```
@@ -3975,6 +5253,62 @@ signed by the same CA and not revoked: an nginx that rejects every client earns 
 - after a **new** revocation, for nginx to take it into account you must
   @@{after_revoke:>regenerate the CRL, copy it again to the server and reload nginx>>>régénérer la CRL, la recopier sur le serveur et recharger nginx|only restart nginx>>>seulement relancer nginx|only edit index.txt on ca>>>seulement modifier index.txt sur ca}@@
 - the letter that marks a revoked certificate in `index.txt`: @@{index_letter:>V|R|E}@@
+""",
+    """
+**Indice 1.** Le code se lit avec `curl -v`, une fois la CRL chargée ; la lettre, au début de la ligne
+de `index.txt`. Les valeurs de `$ssl_client_verify` sont dans la section @@ref:mtls@@, leur lien avec la
+CRL et la marche à suivre après une révocation dans la section @@ref:crl@@.
+""": """
+**Hint 1.** The code is read with `curl -v`, once the CRL is loaded; the letter, at the start of the
+line of `index.txt`. The values of `$ssl_client_verify` are in section @@ref:mtls@@, their link with the
+CRL and what to do after a revocation in section @@ref:crl@@.
+""",
+    """
+**Indice 2.**
+
+- La page montre encore `web.tp` avec `client.crt` ? nginx n'a pas été rechargé depuis la copie de la
+  CRL, ou la CRL ne contient pas ce certificat.
+- Pour la variable, éliminez : un certificat a-t-il été présenté ? a-t-il été accepté ? nginx connaît-il
+  la CA qui l'a signé ?
+- Pour la nouvelle révocation, suivez le numéro de série de `index.txt`, sur `ca`, jusqu'au fichier que
+  nomme `ssl_crl`, sur `serveur1` : à chaque étape, qu'est-ce qui met le fichier suivant à jour, et
+  quand nginx le lit-il ?
+""": """
+**Hint 2.**
+
+- Does the page still show `web.tp` with `client.crt`? nginx has not been reloaded since the CRL was
+  copied, or the CRL does not hold this certificate.
+- For the variable, eliminate: was a certificate presented? was it accepted? does nginx know the CA that
+  signed it?
+- For the new revocation, follow the serial number from `index.txt`, on `ca`, to the file named by
+  `ssl_crl`, on `serveur1`: at each step, what updates the next file, and when does nginx read it?
+""",
+    """
+**Indice 3.** Sur `ca` :
+
+```
+cd /root/ca
+curl -s -o /dev/null -w '%{http_code}\\n' --cacert ca.tp.pem --cert client.crt --key client.key https://web.tp/
+openssl x509 -in client.crt -noout -serial
+cat index.txt
+```
+
+`curl` affiche le code. La lettre est la première de la ligne de `index.txt` qui porte ce numéro de
+série. Pour la variable et pour la marche à suivre, relisez le point de la section @@ref:crl@@ sur
+l'utilisation de la CRL par un serveur.
+""": """
+**Hint 3.** On `ca`:
+
+```
+cd /root/ca
+curl -s -o /dev/null -w '%{http_code}\\n' --cacert ca.tp.pem --cert client.crt --key client.key https://web.tp/
+openssl x509 -in client.crt -noout -serial
+cat index.txt
+```
+
+`curl` prints the code. The letter is the first one of the line of `index.txt` that carries this serial
+number. For the variable and for what to do, read again the part of section @@ref:crl@@ about the use of
+the CRL by a server.
 """,
     """
 **Solution.** Code HTTP : **400** (*400 Bad Request — The SSL certificate error*) ;
@@ -4090,6 +5424,84 @@ whole part is done on the machine **`ca`**.
     - then `systemctl daemon-reload`, `systemctl enable step-ca`, `systemctl start step-ca`
       and check with `systemctl status step-ca`, `journalctl -u step-ca` and, as `ca`,
       `step ca health`.
+""",
+    """
+**Indice 1.** Ce que crée `step ca init`, les fichiers de `~/.step`, le lancement du service et son
+contrôle sont dans la section @@ref:acme@@ (partie step-ca).
+""": """
+**Hint 1.** What `step ca init` creates, the files of `~/.step`, how the service is started and
+checked are in section @@ref:acme@@ (the step-ca part).
+""",
+    """
+**Indice 2.**
+
+- Toutes les commandes `step` se tapent sous le compte `ca` : `step ca init` lancé sous `root` crée
+  `/root/.step`, et le service ne trouve rien. De même, `step ca health` sous `root` réclame `--ca-url`.
+- Le fichier `pass` ne contient que le mot de passe ; `stat -c '%a %U'` doit répondre `600 ca`.
+- `systemctl status step-ca` affiche `activating (auto-restart)` : lisez `journalctl -u step-ca`.
+  `decryption password incorrect` : le contenu de `pass` est faux ; `permission denied` : `ca` ne peut
+  pas lire ce fichier (il appartient encore à `root`, par exemple).
+- Vérifiez `dnsNames` dans `config/ca.json` : sans `pki.tp`, les clients refuseront le certificat du
+  service.
+""": """
+**Hint 2.**
+
+- All the `step` commands are typed under the `ca` account: `step ca init` run as `root` creates
+  `/root/.step`, and the service finds nothing. Likewise, `step ca health` as `root` asks for
+  `--ca-url`.
+- The file `pass` holds the password and nothing else; `stat -c '%a %U'` must answer `600 ca`.
+- `systemctl status step-ca` shows `activating (auto-restart)`: read `journalctl -u step-ca`.
+  `decryption password incorrect`: the content of `pass` is wrong; `permission denied`: `ca` cannot read
+  this file (it still belongs to `root`, for example).
+- Check `dnsNames` in `config/ca.json`: without `pki.tp`, the clients will refuse the certificate of the
+  service.
+""",
+    """
+**Indice 3.** Sur `ca`, `useradd -m -s /bin/bash ca`, puis `su - ca` et, sous ce compte, toutes les
+réponses données sur la ligne de commande :
+
+```
+mkdir -p ~/.step/config
+echo '{stepca_password}' > ~/.step/config/pass
+chmod 600 ~/.step/config/pass
+step ca init --deployment-type standalone --name 'ca tp' --dns pki.tp --dns ca.tp --dns {ca_ip} --address :9000 \\
+    --provisioner admin@ca.tp --password-file ~/.step/config/pass \\
+    --provisioner-password-file ~/.step/config/pass
+```
+
+Revenez sous `root` (`exit`), créez `/etc/systemd/system/step-ca.service` avec le contenu de l'étape 3,
+recopié tel quel, puis :
+
+```
+systemctl daemon-reload
+systemctl enable step-ca
+systemctl start step-ca
+sleep 3
+su - ca -c 'step ca health'
+```
+""": """
+**Hint 3.** On `ca`, `useradd -m -s /bin/bash ca`, then `su - ca` and, under this account, all the
+answers given on the command line:
+
+```
+mkdir -p ~/.step/config
+echo '{stepca_password}' > ~/.step/config/pass
+chmod 600 ~/.step/config/pass
+step ca init --deployment-type standalone --name 'ca tp' --dns pki.tp --dns ca.tp --dns {ca_ip} --address :9000 \\
+    --provisioner admin@ca.tp --password-file ~/.step/config/pass \\
+    --provisioner-password-file ~/.step/config/pass
+```
+
+Go back to `root` (`exit`), create `/etc/systemd/system/step-ca.service` with the content of step 3,
+copied as it is, then:
+
+```
+systemctl daemon-reload
+systemctl enable step-ca
+systemctl start step-ca
+sleep 3
+su - ca -c 'step ca health'
+```
 """,
     """
 **Solution.** Sur `ca`. L'étudiant répond aux questions de `step ca init` sous le compte `ca`
@@ -4208,6 +5620,101 @@ and a root whose subject contains `ca tp`), `stepca_service_systemd` (3:
     if it is already running). In the log of step-ca on `ca`, observe the ACME validation, then
     test `https://web3.tp` from `m1` (`curl --cacert root_ca.crt https://web3.tp/` and Firefox
     after importing the step-ca root).
+""",
+    """
+**Indice 1.** Le déroulement d'une demande ACME, les commandes `step` du client et le fichier
+`Caddyfile` sont dans la section @@ref:acme@@, dans cet ordre.
+""": """
+**Hint 1.** How an ACME request goes, the `step` commands of the client and the `Caddyfile` file are
+in section @@ref:acme@@, in that order.
+""",
+    """
+**Indice 2.**
+
+- `root certificate with fingerprint … was not found` : l'empreinte est incomplète ou n'est pas celle de
+  la racine actuelle de `ca`.
+- `provisioner acme not found` à la place de l'annuaire : step-ca n'a pas été redémarré depuis l'ajout
+  du provisioner, ou celui-ci ne s'appelle pas `acme`.
+- `caddy start` sans `--config` ne lit que le `Caddyfile` du répertoire courant. Si le journal de Caddy
+  parle de `letsencrypt.org`, c'est que le bloc global n'a pas été lu.
+- `web3.crt` et Caddy sont deux choses : l'évaluation veut le certificat demandé à la main dans `/root`
+  **et** celui que Caddy obtient lui-même.
+- step-ca réinitialisé entre-temps ? Refaites `step ca bootstrap`, et videz `/root/.local/share/caddy`,
+  où Caddy garde ses anciens certificats.
+""": """
+**Hint 2.**
+
+- `root certificate with fingerprint … was not found`: the fingerprint is incomplete, or is not the one
+  of the current root of `ca`.
+- `provisioner acme not found` in place of the directory: step-ca has not been restarted since the
+  provisioner was added, or the provisioner is not called `acme`.
+- `caddy start` without `--config` reads only the `Caddyfile` of the current directory. If the log of
+  Caddy mentions `letsencrypt.org`, the global block was not read.
+- `web3.crt` and Caddy are two things: the evaluation wants the certificate requested by hand in `/root`
+  **and** the one that Caddy obtains by itself.
+- step-ca initialised again in the meantime? Run `step ca bootstrap` again, and empty
+  `/root/.local/share/caddy`, where Caddy keeps its old certificates.
+""",
+    """
+**Indice 3.** Sur `ca`, sous `root` ; la dernière commande donne l'empreinte :
+
+```
+su - ca -c 'step ca provisioner add acme --type ACME'
+systemctl restart step-ca
+install -m 644 /home/ca/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+step certificate fingerprint /etc/ssl/certs/root_ca.crt
+```
+
+Sur `serveur3`, avec cette empreinte, puis le mot de passe `{stepca_password}` à la question posée :
+
+```
+cd /root
+step ca bootstrap --ca-url https://pki.tp:9000 --fingerprint EMPREINTE
+step certificate install /root/.step/certs/root_ca.crt
+cp /root/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+step ca certificate web3.tp web3.crt web3.key --provisioner admin@ca.tp
+```
+
+Le fichier `/etc/caddy/Caddyfile` de `serveur3` devient :
+
+```
+{caddyfile}```
+
+puis `caddy start --config /etc/caddy/Caddyfile` ; quelques secondes plus tard :
+
+```
+curl --cacert /etc/ssl/certs/root_ca.crt https://web3.tp/
+```
+""": """
+**Hint 3.** On `ca`, as `root`; the last command gives the fingerprint:
+
+```
+su - ca -c 'step ca provisioner add acme --type ACME'
+systemctl restart step-ca
+install -m 644 /home/ca/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+step certificate fingerprint /etc/ssl/certs/root_ca.crt
+```
+
+On `serveur3`, with this fingerprint, then the password `{stepca_password}` at the question asked:
+
+```
+cd /root
+step ca bootstrap --ca-url https://pki.tp:9000 --fingerprint FINGERPRINT
+step certificate install /root/.step/certs/root_ca.crt
+cp /root/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+step ca certificate web3.tp web3.crt web3.key --provisioner admin@ca.tp
+```
+
+The file `/etc/caddy/Caddyfile` of `serveur3` becomes:
+
+```
+{caddyfile}```
+
+then `caddy start --config /etc/caddy/Caddyfile`; a few seconds later:
+
+```
+curl --cacert /etc/ssl/certs/root_ca.crt https://web3.tp/
+```
 """,
     """
 **Solution.** Sur `ca`, `step certificate fingerprint {step_root}` donne l'empreinte de la
@@ -4363,6 +5870,68 @@ pki.tp {
 (`systemctl start caddy`) and test `curl --cacert /etc/ssl/certs/root_ca.crt https://pki.tp/health`.
 """,
     """
+**Indice 1.** Le bloc global et `reverse_proxy` sont dans la partie Caddy de la section @@ref:acme@@.
+Sur `ca`, Caddy est un service systemd : ses erreurs sont dans `journalctl -u caddy`.
+""": """
+**Hint 1.** The global block and `reverse_proxy` are in the Caddy part of section @@ref:acme@@. On
+`ca`, Caddy is a systemd service: its errors are in `journalctl -u caddy`.
+""",
+    """
+**Indice 2.**
+
+- `systemctl start caddy` échoue et le journal dit `loading trusted root CA's PEM file` : la racine
+  n'est pas encore dans `/etc/ssl/certs/root_ca.crt` sur `ca`.
+- Un code 502 : Caddy a bien obtenu son certificat, c'est le relais vers le port 9000 qui échoue.
+  Relisez le bloc `transport`.
+- Caddy obtient le certificat de `pki.tp` par ACME : l'annuaire
+  `https://pki.tp:9000/acme/acme/directory` doit déjà répondre.
+- `systemctl start` ne fait rien si Caddy tourne déjà : après une modification,
+  `systemctl restart caddy`.
+""": """
+**Hint 2.**
+
+- `systemctl start caddy` fails and the log says `loading trusted root CA's PEM file`: the root is not
+  yet in `/etc/ssl/certs/root_ca.crt` on `ca`.
+- A 502 code: Caddy did obtain its certificate, it is the relay to port 9000 that fails. Read the
+  `transport` block again.
+- Caddy obtains the certificate of `pki.tp` by ACME: the directory
+  `https://pki.tp:9000/acme/acme/directory` must already answer.
+- `systemctl start` does nothing if Caddy is already running: after a change, `systemctl restart caddy`.
+""",
+    """
+**Indice 3.** Sur `ca`, sous `root` :
+
+```
+install -m 644 /home/ca/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+```
+
+Le fichier de l'énoncé, recopié tel quel, remplace tout le contenu de `/etc/caddy/Caddyfile`. Puis :
+
+```
+systemctl restart caddy
+sleep 5
+curl --cacert /etc/ssl/certs/root_ca.crt https://pki.tp/health
+```
+
+`ss -tlnp` doit montrer `caddy` sur le port 443 et `step-ca` sur le port 9000.
+""": """
+**Hint 3.** On `ca`, as `root`:
+
+```
+install -m 644 /home/ca/.step/certs/root_ca.crt /etc/ssl/certs/root_ca.crt
+```
+
+The file of the statement, copied as it is, replaces the whole content of `/etc/caddy/Caddyfile`. Then:
+
+```
+systemctl restart caddy
+sleep 5
+curl --cacert /etc/ssl/certs/root_ca.crt https://pki.tp/health
+```
+
+`ss -tlnp` must show `caddy` on port 443 and `step-ca` on port 9000.
+""",
+    """
 **Solution.** Sur `ca`, sous `root` : `install -m 644 {step_root} /etc/ssl/certs/root_ca.crt`
 (déjà fait par `final` à la mise en place de step-ca), le fichier de l'énoncé dans
 `/etc/caddy/Caddyfile`, puis `systemctl restart caddy` (c'est la commande de `final` ;
@@ -4418,6 +5987,68 @@ is issued by `ca tp`.
   @@{challenge:>http-01|dns-01|tls-alpn-01}@@
 - why is `tls_insecure_skip_verify` needed in the reverse proxy?
   @@{why_skip:>Caddy does not know the root that signs the certificate of step-ca on port 9000>>>Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000|step-ca does not use TLS on port 9000>>>step-ca n'utilise pas TLS sur le port 9000|port 9000 is filtered by a firewall>>>le port 9000 est filtré par un pare-feu}@@
+""",
+    """
+**Indice 1.** Les deux premières réponses se lisent dans `/root/web3.crt`, sur `serveur3`, avec
+`openssl x509` (section @@ref:openssl@@) ; la troisième dans `journalctl -u step-ca`, sur `ca` ; le rôle
+des deux CA, les défis et le relais de Caddy sont dans la section @@ref:acme@@.
+""": """
+**Hint 1.** The first two answers are read in `/root/web3.crt`, on `serveur3`, with `openssl x509`
+(section @@ref:openssl@@); the third one in `journalctl -u step-ca`, on `ca`; the role of the two CAs,
+the challenges and the relay of Caddy are in section @@ref:acme@@.
+""",
+    """
+**Indice 2.**
+
+- Ne confondez pas l'émetteur (*issuer*) et le sujet ; la durée est l'écart entre `notBefore` et
+  `notAfter`.
+- step-ca **propose** plusieurs défis à la fois, tous cités dans son journal : celui que vous cherchez
+  est celui dont l'état est passé à `valid`.
+- Pour la dernière réponse, procédez par élimination : essayez de joindre le port 9000 depuis `ca`, en
+  HTTPS.
+""": """
+**Hint 2.**
+
+- Do not mix up the issuer and the subject; the validity period is the time between `notBefore` and
+  `notAfter`.
+- step-ca **offers** several challenges at once, all named in its log: the one you are looking for is
+  the one whose state became `valid`.
+- For the last answer, proceed by elimination: try to reach port 9000 from `ca`, over HTTPS.
+""",
+    """
+**Indice 3.** Sur `serveur3` :
+
+```
+openssl x509 -in /root/web3.crt -noout -issuer -dates
+```
+
+Sur `ca` :
+
+```
+journalctl -u step-ca | grep 'path=/acme/acme/challenge/'
+curl -k https://localhost:9000/health
+```
+
+Le journal a une ligne par certificat obtenu par ACME : prenez celle qui date du démarrage de Caddy sur
+`serveur3`. Le défi est le `type` écrit dans `response`, à côté de `status`. Si `curl -k` répond, le
+port est joignable et parle TLS : que reste-t-il parmi les raisons proposées ?
+""": """
+**Hint 3.** On `serveur3`:
+
+```
+openssl x509 -in /root/web3.crt -noout -issuer -dates
+```
+
+On `ca`:
+
+```
+journalctl -u step-ca | grep 'path=/acme/acme/challenge/'
+curl -k https://localhost:9000/health
+```
+
+The log has one line per certificate obtained by ACME: take the one that dates from the start of Caddy
+on `serveur3`. The challenge is the `type` written in `response`, next to `status`. If `curl -k`
+answers, the port can be reached and speaks TLS: which of the reasons offered is left?
 """,
     """
 **Solution.** Émetteur : **ca tp Intermediate CA** (`openssl x509 -in /root/web3.crt -noout -issuer`

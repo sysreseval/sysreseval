@@ -31,7 +31,12 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 from SRE import form_spec, params  # noqa: E402
 from SRE.informations import resolve_informations, resolve_text  # noqa: E402
-from SRE.instructor_text import markdown_to_html, strip_instructor, unwrap_instructor  # noqa: E402
+from SRE.instructor_text import (  # noqa: E402
+    keep_fragments,
+    markdown_to_html,
+    strip_instructor,
+    unwrap_instructor,
+)
 import check_sre_translations  # noqa: E402
 import strip_instructor as strip_tool  # noqa: E402
 
@@ -460,7 +465,8 @@ class TestTexts:
         for q in grade.get_questions_ordered():
             text = _text(q.description)
             assert '**Solution' not in text and "Pour l'enseignant" not in text and '**Réponses' not in text
-            assert 'FORBIDDEN' not in text
+            # the program of the solution; without the hints: the last level gives its main lines
+            assert 'FORBIDDEN' not in keep_fragments(text, instructor=True, hints=0)
 
     def test_rendering(self, lab, data, tmp_pub_dir):
         course, numbering, grade = _texts(lab, data)

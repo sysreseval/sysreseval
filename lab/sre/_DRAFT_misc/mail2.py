@@ -35,7 +35,7 @@ from typing import Dict
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from grade_helpers import eval_tcp_server, test_dig
 from ips import random_ipv4networks, random_ipv4s
@@ -1859,6 +1859,47 @@ Informations) :
    subjectAltName`, `openssl verify -CAfile /root/ca/ca.crt -verify_hostname imap.firm.tp
    /etc/ssl/certs/mail.crt`, et que la clé correspond bien au certificat.
 """)
+            + hint(tr("""
+**Indice 1.** Les trois commandes `openssl` (demande, signature, vérifications) sont dans la section
+@@ref:tls@@ ; celles de l'autorité lisent ici `/root/ca/ca.crt` et `/root/ca/ca.key`. Le nouvel
+enregistrement s'ajoute à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf` sur `dns`, de la même
+forme que ceux qui y sont.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lancez `unbound-checkconf` **avant** `unbound-control reload` : un enregistrement mal écrit (`Bad
+  local-data RR`) arrête `unbound`, et plus aucun nom du TP n'est résolu. Dans ce cas, corrigez le
+  fichier puis relancez le serveur avec `unbound -c /etc/unbound/unbound.conf`.
+- `Certificate request self-signature ok` ne dit rien des noms. `No extensions in certificate` à la
+  vérification du SAN, ou `hostname mismatch` avec `openssl verify` : la signature n'a pas recopié les
+  extensions de la demande. Signez de nouveau, la clé et la demande restent bonnes.
+- Chaque `openssl req -new -newkey ...` crée une **autre** clé : si vous le relancez, signez de nouveau
+  la demande, sinon la clé ne correspond plus au certificat.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dns`, à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf` :
+
+```
+{record}
+```
+
+puis :
+
+```
+unbound-checkconf
+unbound-control reload
+```
+
+Sur `mail` :
+
+```
+{commands}
+openssl verify -CAfile {ca_cert} -verify_hostname imap.firm.tp {cert}
+```
+""").format(record=render_unbound_records(ns._records_part1()).rstrip(), ca_cert=CA_CERT,
+                  cert=CERT_FILE, commands=re.sub(r" (-subj|-addext|-CAcreateserial)", r" \\\n    \1",
+                  "\n".join(ns._cert_commands_part1()).replace(" 2>/dev/null", ""))), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `dns`, dans `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control reload` :
@@ -1896,6 +1937,11 @@ que le `CN`, et les clients modernes refusent un certificat sans SAN.
 - ce qu'un client vérifie en recevant le certificat :
   @@{client_checks:>la signature par une autorité de confiance, le nom demandé dans le certificat, la validité|que le mot de passe de l'utilisateur est correct|que le port est bien 993 ou 465|que le certificat est auto-signé}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le contenu du certificat et les trois vérifications du client sont dans le paragraphe « Le
+serveur présente un certificat » de la section @@ref:tls@@. Pour le signataire, comparez les lignes
+`subject=` et `issuer=` qu'affiche la vérification de l'étape 4.
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** {signer} ; le SAN donne {san_role} ; le client vérifie {client_checks}.
@@ -1963,6 +2009,59 @@ depuis `pc` comme depuis `laptop`, **toujours chiffré** :
    +INBOX`, `set imap_user`, `set imap_pass`, `set ssl_force_tls = yes`, `set record = +Sent`...) et lisez
    le message de Bob (sujet `[SRE] Message pour Alice`) : sa phrase est demandée ci-dessous.
 """)
+            + hint(tr("""
+**Indice 1.** Le tableau des réglages de Dovecot, le dialogue IMAP et les lignes de `~/.muttrc` sont
+dans la section @@ref:imap@@. Écrivez vos réglages dans `/etc/dovecot/local.conf` de `mail` (fichier à
+créer) : lu en dernier, il l'emporte sur `conf.d/`. Le mot de passe d'Alice est dans le tableau des
+comptes de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.** Si Dovecot ne démarre pas, `journalctl -u dovecot` donne le fichier, la ligne et la
+raison :
+
+- `ssl_server_cert_file: open(...) failed: No such file or directory` : pas de certificat à ce chemin.
+- `auth_allow_cleartext=yes has no effect with ssl=required` : le service de départ
+  (`conf.d/90-firm.conf`) autorise les mots de passe en clair, `ssl = required` ne suffit pas : remettez
+  aussi `auth_allow_cleartext` à `no` dans votre fichier.
+
+Une fois démarré :
+
+- `doveadm mailbox list -u alice` sur `mail` doit montrer les quatre dossiers, sans qu'aucun client ne
+  les ait créés.
+- `Verify return code: 0 (ok)` depuis `pc` ne suffit pas : dans ce TP, le certificat de Debian donne la
+  même réponse. Regardez aussi la ligne `subject=` : `CN=mail.firm.tp`, et non `CN=localhost`. Avec un
+  certificat auto-signé à vous, le code est 18.
+- Tant que `imap.firm.tp` n'existe pas (partie 1), `mail.firm.tp` désigne la même machine.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mail`, cette commande crée un certificat auto-signé si celui de la partie 1 n'est pas
+là :
+
+```
+[ -s {cert} ] || openssl req -x509 -newkey rsa:2048 -nodes -days 365 \\
+    -subj /CN=mail.firm.tp -keyout {key} -out {cert}
+```
+
+Ajoutez à la fin de `/etc/dovecot/local.conf` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot
+doveadm mailbox list -u alice
+```
+
+Sur `pc`, dans `~/.muttrc` :
+
+```
+{muttrc}
+```
+""").format(cert=CERT_FILE, key=KEY_FILE, dovecot=ns._dovecot_part2().rstrip(),
+                  muttrc=ns._muttrc("alice", d.pw_alice).rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `mail`, dans `/etc/dovecot/local.conf` (ou un fichier de `conf.d/`) :
@@ -1993,6 +2092,17 @@ La phrase du message de Bob pour cette instance : **{secret}**.
   @@{plaintext_result:>NO [PRIVACYREQUIRED] Cleartext authentication disallowed|OK Logged in|BAD Error in IMAP command|NO [AUTHENTICATIONFAILED] Authentication failed}@@
 - la phrase du message de Bob pour Alice : @@{secret:[A-Za-z ]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le port est dans le premier tableau de la section @@ref:tls@@, ligne « ports », suivi du nom du
+  protocole.
+- Pour la réponse au `LOGIN` en clair, tapez-le depuis `pc` dans `nc mail.firm.tp 143` : c'est la ligne
+  qui commence par votre étiquette `a`, pas celle qui commence par `*`.
+- La phrase est dans le corps du message : dans `mutt`, ou à la main avec `BODY[TEXT]` au lieu de
+  `BODY[HEADER]`. `s SEARCH SUBJECT "Message pour Alice"` donne le numéro du message s'il y en a
+  plusieurs.
+"""))
             + instructor(
                 tr("""
 **Réponses.** `{imaps_port}` ; `{plaintext_result}` ; la phrase : `{secret}`.
@@ -2074,6 +2184,71 @@ comptes `alice` et `carol` :
    sans `--auth` doit être refusé, de même avec `--from carol@firm.tp` ; `swaks --server
    smtp.firm.tp:465 --tlsc --auth PLAIN --auth-user alice ...` doit aboutir aussi.
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:submission@@ donne dans l'ordre les deux services de `master.cf`, les
+commandes `postconf -Me` et `postconf -P` qui les écrivent, le socket partagé avec Dovecot et la table
+des propriétaires d'adresses. Les commandes du certificat sont celles de la section @@ref:tls@@, avec
+d'autres noms.
+"""))
+            + hint(tr("""
+**Indice 2.** Lisez à la fois la fin de la sortie de `swaks` et `/var/log/mail.log` de `submit` :
+
+- `Remote host closed connection unexpectedly` juste après TLS, et `SASL: Connect to Dovecot auth socket
+  'private/auth' failed` dans le journal : Dovecot n'offre pas le socket (`service auth` absent, ou
+  Dovecot pas relancé). Relancez ensuite **aussi** Postfix : après ces échecs, il ne répond plus pendant
+  un moment.
+- `Host did not advertise authentication` : `--tls` manque ; c'est l'effet voulu de
+  `smtpd_tls_auth_only`.
+- `not owned by user alice` pour `alice@firm.tp` elle-même : la table n'est pas déclarée ou ne
+  correspond pas. `postmap -q alice@firm.tp regexp:/etc/postfix/sender_login_maps` doit répondre
+  `alice`.
+- Écrite par `echo "..."`, la table perd son `${1}`, que le shell remplace par du vide : protégez-la par
+  des apostrophes.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dns`, à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control
+reload` :
+
+```
+{record}
+```
+
+Sur `submit`, le certificat, la table et les deux services :
+
+```
+{commands}
+cat > {login_maps} <<'EOF'
+{login_maps_content}
+EOF
+{postconf}
+{services}
+```
+
+À la fin de `/etc/dovecot/local.conf` de `submit` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot postfix
+```
+
+Enfin, le message à laisser chez Bob, depuis `laptop` :
+
+```
+swaks --server smtp.firm.tp:587 --tls --auth PLAIN --auth-user alice \\
+    --auth-password '{password}' --from alice@firm.tp --to bob@other.tp
+```
+""").format(record=render_unbound_records(ns._records_part3()).rstrip(), password=d.pw_alice,
+                  commands=re.sub(r" (-subj|-addext|-CAcreateserial)", r" \\\n    \1",
+                  "\n".join(ns._cert_commands_part3()).replace(" 2>/dev/null", "")),
+                  login_maps=LOGIN_MAPS_FILE, login_maps_content=ns._login_maps().rstrip(),
+                  dovecot=ns._dovecot_auth_listener().rstrip(),
+                  postconf=ns._postconf_e(ns._submit_main_cf_part3()).replace("' '", "' \\\n    '"),
+                  services="\n".join(ns._submit_services()).replace("' '", "' \\\n    '")), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `dns`, dans `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control reload` :
@@ -2131,6 +2306,14 @@ Sender address rejected: not owned by user alice`.
 - le code de la réponse de `submit` quand `alice` authentifiée écrit `MAIL FROM:<carol@firm.tp>` :
   @@{mismatch_code:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Sur `peermx`, ouvrez le message le plus récent de `/home/bob/Maildir/new/` et cherchez le `Received:`
+  qui dit `by submit.firm.tp` : le mot suit `with`.
+- Pour le code, refaites l'envoi avec `--from carol@firm.tp` : il est au début de la ligne marquée
+  `<~*`, qui arrive après `RCPT TO` et non après `MAIL FROM`.
+"""))
             + instructor(
                 tr("""
 **Réponses.** `{auth_word}` (*Authenticated*) ; `{mismatch_code}` (`5.7.1 Sender address rejected: not owned
@@ -2235,6 +2418,56 @@ Informations) :
    sieve`, `AUTHENTICATE "PLAIN" "..."` (la chaîne base64 de `\\0alice\\0motdepasse` : `printf
    '\\0alice\\0mdp' | base64`) et `LISTSCRIPTS` : le script d'Alice doit apparaître `ACTIVE`.
 """)
+            + hint(tr("""
+**Indice 1.** Les deux côtés du socket LMTP et la forme des lignes du journal sont dans la section
+@@ref:lmtp@@ ; un script complet, le greffon à charger et le lien qui rend un script actif, dans la
+section @@ref:sieve@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `status=deferred (... No such file or directory)` dans `/var/log/mail.log` : le socket n'existe pas,
+  `ls -l /var/spool/postfix/private/dovecot-lmtp` le confirme. Le message attend dans la file : une fois
+  Dovecot corrigé et relancé, `postqueue -f` le remet.
+- `sievec` affiche `unknown tagged argument ':detail'` : l'extension `subaddress` manque dans `require`.
+- Un script qui ne compile pas (`Failed to compile script` dans le journal), ou sans le lien
+  `.dovecot.sieve`, n'arrête pas le courrier : tout arrive dans `INBOX`.
+- Un répertoire `sieve` créé par root appartient à root : `doveadm sieve list -u alice` répond alors
+  `Permission denied`. Donnez tout le répertoire à `alice` ; la commande doit ensuite montrer votre
+  script `ACTIVE`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mail`, à la fin de `/etc/dovecot/local.conf` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot
+{postconf}
+systemctl reload postfix
+mkdir -p /home/alice/sieve
+```
+
+Le script `/home/alice/sieve/filters.sieve` :
+
+```
+{script}
+```
+
+et pour le rendre actif :
+
+```
+sievec /home/alice/sieve/filters.sieve
+chown -R alice:alice /home/alice/sieve
+ln -sfn sieve/filters.sieve /home/alice/.dovecot.sieve
+doveadm sieve list -u alice
+```
+""").format(dovecot=ns._dovecot_part4().rstrip(), script=ns._sieve_script().rstrip(),
+                  postconf=ns._postconf_e({"mailbox_transport": LMTP_TRANSPORT})), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `mail`, dans `/etc/dovecot/local.conf` (ou un fichier de `conf.d/`) :
@@ -2280,6 +2513,15 @@ Journal : `postfix/lmtp[...]: ...: to=<alice@firm.tp>, relay={relay}, ... status
   @@{sieve_when:>sur le serveur, au moment de la remise du message dans la boîte (LMTP)|sur le poste de l'utilisateur, à l'ouverture du client de courrier|sur le serveur, à chaque connexion IMAP|sur le serveur du domaine expéditeur, à l'envoi}@@
 - le port de ManageSieve : @@{managesieve_port:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- `relay=` : envoyez un message à Alice, puis `grep postfix/lmtp /var/log/mail.log` sur `mail`. Recopiez
+  la valeur entière, jusqu'à la virgule, crochets compris.
+- Ce que Dovecot fait de plus que Postfix est à la fin du premier paragraphe de la section
+  @@ref:lmtp@@ ; le moment où un script s'exécute, au début de la section @@ref:sieve@@.
+- Le port est celui auquel vous vous connectez à l'étape 5.
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** `{lmtp_relay}` ; {lmtp_why} ; {sieve_when} ; port `{managesieve_port}`.
@@ -2364,6 +2606,74 @@ un message reçu par Bob avant de commencer. Tout le courrier de `firm.tp` sort 
 4. **DMARC** : publiez l'enregistrement de `firm.tp` (nom `_dmarc.firm.tp`, politique `quarantine`,
    rapports agrégés à `postmaster@firm.tp`).
 """).format(selector=sel)
+            + hint(tr("""
+**Indice 1.** La section @@ref:spf-dkim@@ donne la forme des trois enregistrements TXT, et côte à côte
+les lignes de `/etc/opendkim.conf` et celles de `main.cf`. Le fichier
+`/etc/unbound/unbound.conf.d/oldco-tp.conf` de `dns` montre comment `unbound` écrit un TXT :
+l'enregistrement entre apostrophes, sa valeur entre guillemets.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Copié tel quel, `{selector}.txt` casse la configuration (`newline inside quoted string`) : gardez
+  seulement ses chaînes entre guillemets, sur une ligne, sans parenthèses ni commentaire. Ne les
+  réunissez pas en une seule : au-delà de 255 caractères, `unbound-checkconf` la refuse. Lancez-le avant
+  chaque `reload`.
+- `systemctl enable --now opendkim` qui répond `no runlevel symlinks to modify` n'a rien démarré :
+  utilisez `systemctl restart opendkim`. `connect to Milter service ... Connection refused` dans
+  `/var/log/mail.log` de `mail` : il est arrêté, ou écoute encore sur le socket Unix de Debian.
+- `external host pc.firm.tp attempted to send as firm.tp` : `lan` n'est pas dans `InternalHosts`. Un
+  message signé donne `DKIM-Signature field added`. Chez Bob, `key not found in DNS` : la clé n'est pas
+  publiée, ou pas sous ce nom.
+- Le message envoyé de `laptop` directement à `mx.other.tp` arrive sans `Received-SPF:` : ce serveur ne
+  contrôle pas les machines de `wan`. Et `opendkim-testkey` échoue dans ce TP même quand la clé est
+  bonne.
+""").format(selector=sel), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mail` :
+
+```
+opendkim-genkey -b 2048 -d firm.tp -s {selector} -D /etc/dkimkeys
+chown opendkim:opendkim /etc/dkimkeys/{selector}.private
+mkdir -p /etc/opendkim
+cat > {trusted} <<'EOF'
+127.0.0.1
+localhost
+{lan}
+EOF
+cat >> /etc/opendkim.conf <<'EOF'
+{opendkim}
+EOF
+{postconf}
+systemctl restart opendkim postfix
+```
+
+Toujours sur `mail`, cette commande affiche la ligne à publier pour votre clé :
+
+```
+echo "    local-data: '{selector}._domainkey.firm.tp. IN TXT "$(grep -o '"[^"]*"' /etc/dkimkeys/{selector}.txt)"'"
+```
+
+Sur `dns`, ajoutez cette ligne à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf`, avec celle de
+SPF :
+
+```
+{spf}
+```
+
+Pour DMARC, encore une ligne de la même forme, au nom `_dmarc.firm.tp.` ; la valeur est faite de trois
+balises séparées par `; ` : `v=DMARC1`, `p=quarantine`, et celle des rapports agrégés (son nom est
+demandé ci-dessous) suivie de `=mailto:postmaster@firm.tp`. Enfin :
+
+```
+unbound-checkconf
+unbound-control reload
+dig +short TXT _dmarc.firm.tp
+```
+""").format(selector=sel, lan=ns._lan(), trusted=TRUSTED_HOSTS,
+                  opendkim=ns._opendkim_lines().rstrip(),
+                  postconf=ns._postconf_e(ns._main_cf_part5()).replace("' '", "' \\\n    '"),
+                  spf=render_unbound_records(ns._records_part5()[:1]).rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `dns`, dans `/etc/unbound/unbound.conf.d/firm-tp.conf` (la clé publique de
@@ -2406,6 +2716,11 @@ mx.other.tp; dkim=pass ... header.d=firm.tp`.
   @@{dmarc_alignment:>le domaine de l'en-tête From: doit correspondre au domaine vérifié par SPF ou par DKIM|le message doit être chiffré de bout en bout|le serveur doit avoir un nom inverse|la signature DKIM doit couvrir tout le corps du message}@@
 - la balise DMARC qui donne l'adresse des rapports agrégés : @@{dmarc_reports:[a-z]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:spf-dkim@@ : ce que le destinataire compare, dans le
+paragraphe **SPF** ; la balise des rapports, dans le paragraphe **DMARC** ; l'alignement, dans le
+paragraphe qui suit l'exemple `_dmarc.firm.tp.`
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** SPF vérifie {spf_checks} ; DMARC exige que {dmarc_alignment} ; les rapports agrégés : `{dmarc_reports}=`.
@@ -2482,6 +2797,66 @@ de compte Unix sur `mail` (section @@ref:virtual@@ de l'onglet Informations) :
 5. testez depuis `laptop` par `mx.other.tp`, puis lisez la boîte de Paul en IMAP (`STARTTLS`) avec
    l'identifiant `paul@newco.tp` ; `doveadm user paul@newco.tp`.
 """)
+            + hint(tr("""
+**Indice 1.** Les paramètres de `main.cf`, les deux tables de Postfix et le fichier de Dovecot sont
+montrés côte à côte dans la section @@ref:virtual@@. Le mot de passe de Paul est dans le tableau des
+comptes de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Compilez les deux tables avec `postmap` **avant** de recharger Postfix. Sinon : `Temporary lookup
+  failure` dans le journal, et l'erreur continue après `postmap` : refaites `systemctl reload postfix`.
+- Vérifiez les tables sans rien envoyer : `postmap -q paul@newco.tp hash:/etc/postfix/vmailbox` et
+  `postmap -q postmaster@firm.tp hash:/etc/postfix/virtual`.
+- `useradd -u 5000` seul donne au groupe `vmail` un autre gid : créez d'abord le groupe (`id vmail` le
+  montre).
+- `doveadm user paul@newco.tp` avant d'essayer IMAP : `doesn't exist` = la base n'est pas déclarée ou
+  Dovecot pas relancé ; `Permission denied` dans `journalctl -u dovecot` = `/etc/dovecot/users` n'est
+  lisible que par root.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dns`, à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control
+reload` :
+
+```
+{record}
+```
+
+Sur `mail` :
+
+```
+groupadd -g {uid} vmail
+useradd -r -u {uid} -g vmail -d {vhosts} -s /usr/sbin/nologin vmail
+mkdir -p {vhosts}
+chown vmail:vmail {vhosts}
+echo '{vmailbox}' > /etc/postfix/vmailbox
+cat > /etc/postfix/virtual <<'EOF'
+{virtual}
+EOF
+postmap /etc/postfix/vmailbox /etc/postfix/virtual
+{postconf}
+systemctl reload postfix
+echo '{users}' > /etc/dovecot/users
+```
+
+À la fin de `/etc/dovecot/local.conf` de `mail` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot
+doveadm user paul@newco.tp
+```
+""").format(record=render_unbound_records(ns._records_part6()).rstrip(), uid=VMAIL_UID,
+                  vhosts=VHOSTS, vmailbox=f"{vaddr}  {NEW_DOMAIN}/{VUSER}/Maildir/",
+                  virtual=ns._virtual_aliases().rstrip(),
+                  postconf=ns._postconf_e(ns._main_cf_part6()).replace("' '", "' \\\n    '"),
+                  users=ns._dovecot_users().strip(), dovecot=ns._dovecot_part6().rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `dns`, dans `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control reload` :
@@ -2526,6 +2901,11 @@ puis `systemctl restart dovecot`.
 **Question.** La classe de domaine qui convient à `newco.tp` :
 @@{domain_class:>virtual_mailbox_domains : des boîtes sans compte Unix, rangées par Postfix|virtual_alias_domains : chaque adresse redirigée vers un compte Unix de firm.tp|mydestination : comme firm.tp, avec des comptes Unix|relay_domains : le courrier est relayé vers un autre serveur}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les classes de domaines et ce qu'y sont les adresses sont au début de la section
+@@ref:virtual@@ (le premier paragraphe et le tableau). Deux questions suffisent : les utilisateurs de
+`newco.tp` ont-ils un compte Unix ? ont-ils une boîte à eux sur `mail` ?
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponse.** {domain_class}.
@@ -2591,6 +2971,40 @@ Placez les restrictions dans `smtpd_recipient_restrictions`, **après** `permit_
 depuis `laptop` avec `swaks --server mail.firm.tp` (options `--ehlo`, `--from`, `--header "Subject: ..."`),
 **ainsi qu'un message correct**, qui doit toujours passer. `dig` permet d'interroger la liste noire.
 """).format(word=d.spam_word)
+            + hint(tr("""
+**Indice 1.** La section @@ref:antispam@@ donne la liste des restrictions dans l'ordre, un tableau de ce
+que chacune refuse, et, plus loin, la forme d'une ligne de `header_checks`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sans option, `swaks` se présente comme `laptop`, un nom sans domaine, et écrit au nom de
+  `root@laptop` : vos propres règles refusent alors le message correct (`need fully-qualified hostname`,
+  `Domain not found`). Donnez toujours `--ehlo laptop.isp.tp` et `--from bob@other.tp`, et ne changez
+  que l'option de la règle que vous testez.
+- Depuis `pc`, `swaks --server mail.firm.tp --from alice@firm.tp --to carol@firm.tp` doit passer sans
+  autre option : un refus (`Helo command rejected`) = une restriction placée avant `permit_mynetworks`.
+- `postmap -q "Subject: x {word}" regexp:/etc/postfix/header_checks` teste la table sans rien envoyer :
+  il doit afficher l'action `REJECT`.
+- `laptop` n'est pas inscrit dans `bl.isp.tp` : aucun envoi ne vous montrera ce refus-là. Vérifiez la
+  valeur avec `postconf smtpd_recipient_restrictions`, et la liste noire avec `dig`.
+""").format(word=d.spam_word), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mail` :
+
+```
+echo '{header_checks}' > /etc/postfix/header_checks
+{postconf}
+systemctl reload postfix
+```
+
+Puis depuis `laptop`, le message correct, qui doit passer :
+
+```
+swaks --server mail.firm.tp --ehlo laptop.isp.tp --from bob@other.tp --to alice@firm.tp
+```
+""").format(header_checks=ns._header_checks().strip(),
+                  postconf=ns._postconf_e(ns._main_cf_part7()).replace("' '", "' \\\n    '")), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `mail` :
@@ -2622,6 +3036,14 @@ listed: ...` ; un sujet contenant `{word}` → `550 5.7.1 message refusé : cont
 - avec `smtpd_delay_reject = yes` (valeur par défaut) :
   @@{{delay_reject:>tous les refus sont rendus au RCPT TO, après que le client s'est présenté|le serveur attend quelques secondes avant chaque refus|les refus sont différés et envoyés par courrier à l'expéditeur|les restrictions de HELO ne sont plus appliquées}}@@
 """).format(spam_ip=spam_ip)
+            + hint(tr("""
+**Indice 1.**
+
+- La construction du nom est montrée sur un exemple dans le paragraphe de la section @@ref:antispam@@
+  qui définit une **DNSBL**. Vérifiez le vôtre avec `dig +short` depuis `laptop` : une réponse veut dire
+  que le nom est le bon.
+- `smtpd_delay_reject` est expliqué dans le premier paragraphe de la même section.
+"""))
             + instructor(
                 _with_answers(tr("""
 **Réponses.** `{dnsbl_name}` (l'adresse renversée, suivie de la zone) ; {delay_reject}.
@@ -2679,6 +3101,55 @@ Trouvez et corrigez les **quatre** pannes (sur `old`, et dans `/etc/unbound/unbo
 sur `dns`) : journaux, `postconf -n`, `doveconf -n`, `openssl s_client`, `dig` et la table des erreurs
 courantes de la section @@ref:diagnostic@@ vous guident.
 """)
+            + hint(tr("""
+**Indice 1.** Une panne par symptôme de l'énoncé. Les noms des réglages de Dovecot selon la version sont
+dans la section @@ref:imap@@ (après le tableau) ; la clé, le certificat et la politique TLS de Postfix,
+dans le dernier tableau de la section @@ref:tls@@ ; l'enregistrement SPF, dans la section
+@@ref:spf-dkim@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- **IMAPS** : `systemctl restart dovecot` échoue. `journalctl -u dovecot` donne le fichier, la ligne et
+  le réglage inconnu ; il s'arrête au premier, relancez Dovecot après chaque correction.
+- **STARTTLS** : au premier client, `/var/log/mail.log` de `old` nomme la clé que Postfix ne peut pas
+  utiliser (`disabling TLS support`, `key values mismatch`). Comparez les clés publiques : `openssl x509
+  -in ... -noout -pubkey` pour le certificat, `openssl pkey -in ... -pubout` pour chaque clé de
+  `/etc/ssl/private/`.
+- **Clients sans TLS** : depuis `laptop`, `swaks --server old.oldco.tp --from bob@other.tp --to
+  olivia@oldco.tp`. La réponse à `MAIL FROM` dit ce que le port 25 exige, à tort pour un MX.
+- **SPF** : sur `dns`, comparez l'adresse de `dig +short TXT oldco.tp` et celle de `dig +short
+  old.oldco.tp`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `old`, dans `/etc/dovecot/local.conf`, remplacez les lignes `ssl_cert` et `ssl_key`
+par :
+
+```
+ssl_server_cert_file = {cert}
+ssl_server_key_file = {key}
+```
+
+puis :
+
+```
+postconf -e 'smtpd_tls_key_file = {key}' 'smtpd_tls_security_level = may'
+systemctl restart dovecot postfix
+```
+
+Sur `dns`, dans `/etc/unbound/unbound.conf.d/oldco-tp.conf`, remplacez la ligne `v=spf1` par :
+
+```
+{spf}
+```
+
+puis :
+
+```
+unbound-checkconf
+unbound-control reload
+```
+""").format(cert=OLD_CERT, key=OLD_KEY, spf=ns._old_zone(fixed=True).rstrip().splitlines()[-1]), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -4329,6 +4800,80 @@ certificate must be signed by the internal authority (section @@ref:tls@@ of the
    /etc/ssl/certs/mail.crt`, and that the key really matches the certificate.
 """,
         """
+**Indice 1.** Les trois commandes `openssl` (demande, signature, vérifications) sont dans la section
+@@ref:tls@@ ; celles de l'autorité lisent ici `/root/ca/ca.crt` et `/root/ca/ca.key`. Le nouvel
+enregistrement s'ajoute à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf` sur `dns`, de la même
+forme que ceux qui y sont.
+""": """
+**Hint 1.** The three `openssl` commands (request, signature, checks) are in section @@ref:tls@@;
+those of the authority read `/root/ca/ca.crt` and `/root/ca/ca.key` here. The new record goes at the end
+of `/etc/unbound/unbound.conf.d/firm-tp.conf` on `dns`, in the same form as those already there.
+""",
+        """
+**Indice 2.**
+
+- Lancez `unbound-checkconf` **avant** `unbound-control reload` : un enregistrement mal écrit (`Bad
+  local-data RR`) arrête `unbound`, et plus aucun nom du TP n'est résolu. Dans ce cas, corrigez le
+  fichier puis relancez le serveur avec `unbound -c /etc/unbound/unbound.conf`.
+- `Certificate request self-signature ok` ne dit rien des noms. `No extensions in certificate` à la
+  vérification du SAN, ou `hostname mismatch` avec `openssl verify` : la signature n'a pas recopié les
+  extensions de la demande. Signez de nouveau, la clé et la demande restent bonnes.
+- Chaque `openssl req -new -newkey ...` crée une **autre** clé : si vous le relancez, signez de nouveau
+  la demande, sinon la clé ne correspond plus au certificat.
+""": """
+**Hint 2.**
+
+- Run `unbound-checkconf` **before** `unbound-control reload`: a badly written record (`Bad local-data
+  RR`) stops `unbound`, and no name of the lab is resolved any more. In that case, correct the file,
+  then start the server again with `unbound -c /etc/unbound/unbound.conf`.
+- `Certificate request self-signature ok` says nothing about the names. `No extensions in certificate`
+  when you check the SAN, or `hostname mismatch` with `openssl verify`: the signature did not copy the
+  extensions of the request. Sign again, the key and the request are still good.
+- Each `openssl req -new -newkey ...` creates **another** key: if you run it again, sign the request
+  again, otherwise the key no longer matches the certificate.
+""",
+        """
+**Indice 3.** Sur `dns`, à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf` :
+
+```
+{record}
+```
+
+puis :
+
+```
+unbound-checkconf
+unbound-control reload
+```
+
+Sur `mail` :
+
+```
+{commands}
+openssl verify -CAfile {ca_cert} -verify_hostname imap.firm.tp {cert}
+```
+""": """
+**Hint 3.** On `dns`, at the end of `/etc/unbound/unbound.conf.d/firm-tp.conf`:
+
+```
+{record}
+```
+
+then:
+
+```
+unbound-checkconf
+unbound-control reload
+```
+
+On `mail`:
+
+```
+{commands}
+openssl verify -CAfile {ca_cert} -verify_hostname imap.firm.tp {cert}
+```
+""",
+        """
 **Questions.**
 
 - qui signe le certificat du serveur ?
@@ -4346,6 +4891,15 @@ certificate must be signed by the internal authority (section @@ref:tls@@ of the
   @@{san_role:>the names under which the clients reach the server>>>les noms sous lesquels les clients joignent le serveur|the users' email addresses>>>les adresses électroniques des utilisateurs|the name of the certification authority>>>le nom de l'autorité de certification|the IP addresses allowed to connect>>>les adresses IP autorisées à se connecter}@@
 - what a client checks when it receives the certificate:
   @@{client_checks:>the signature by a trusted authority, the requested name in the certificate, the validity>>>la signature par une autorité de confiance, le nom demandé dans le certificat, la validité|that the user's password is correct>>>que le mot de passe de l'utilisateur est correct|that the port is indeed 993 or 465>>>que le port est bien 993 ou 465|that the certificate is self-signed>>>que le certificat est auto-signé}@@
+""",
+        """
+**Indice 1.** Le contenu du certificat et les trois vérifications du client sont dans le paragraphe « Le
+serveur présente un certificat » de la section @@ref:tls@@. Pour le signataire, comparez les lignes
+`subject=` et `issuer=` qu'affiche la vérification de l'étape 4.
+""": """
+**Hint 1.** The content of the certificate and the three checks of the client are in the paragraph
+"The server presents a certificate" of section @@ref:tls@@. For the signer, compare the lines `subject=`
+and `issuer=` displayed by the check of step 4.
 """,
         "imap.firm.tp désigne mail": "imap.firm.tp points to mail",
         "/etc/ssl/certs/mail.crt est signé par l'autorité interne et vaut pour imap.firm.tp": "/etc/ssl/certs/mail.crt is signed by the internal authority and is valid for imap.firm.tp",
@@ -4394,6 +4948,107 @@ self-signed certificate (section @@ref:imap@@ of the Informations tab). Alice mu
    Bob's message (subject `[SRE] Message pour Alice`): its sentence is asked for below.
 """,
         """
+**Indice 1.** Le tableau des réglages de Dovecot, le dialogue IMAP et les lignes de `~/.muttrc` sont
+dans la section @@ref:imap@@. Écrivez vos réglages dans `/etc/dovecot/local.conf` de `mail` (fichier à
+créer) : lu en dernier, il l'emporte sur `conf.d/`. Le mot de passe d'Alice est dans le tableau des
+comptes de la question « Organisation du TP ».
+""": """
+**Hint 1.** The table of the Dovecot settings, the IMAP dialogue and the lines of `~/.muttrc` are in
+section @@ref:imap@@. Write your settings in `/etc/dovecot/local.conf` of `mail` (a file to create):
+read last, it overrides `conf.d/`. Alice's password is in the table of accounts of the question about
+the organisation of the lab.
+""",
+        """
+**Indice 2.** Si Dovecot ne démarre pas, `journalctl -u dovecot` donne le fichier, la ligne et la
+raison :
+
+- `ssl_server_cert_file: open(...) failed: No such file or directory` : pas de certificat à ce chemin.
+- `auth_allow_cleartext=yes has no effect with ssl=required` : le service de départ
+  (`conf.d/90-firm.conf`) autorise les mots de passe en clair, `ssl = required` ne suffit pas : remettez
+  aussi `auth_allow_cleartext` à `no` dans votre fichier.
+
+Une fois démarré :
+
+- `doveadm mailbox list -u alice` sur `mail` doit montrer les quatre dossiers, sans qu'aucun client ne
+  les ait créés.
+- `Verify return code: 0 (ok)` depuis `pc` ne suffit pas : dans ce TP, le certificat de Debian donne la
+  même réponse. Regardez aussi la ligne `subject=` : `CN=mail.firm.tp`, et non `CN=localhost`. Avec un
+  certificat auto-signé à vous, le code est 18.
+- Tant que `imap.firm.tp` n'existe pas (partie 1), `mail.firm.tp` désigne la même machine.
+""": """
+**Hint 2.** If Dovecot does not start, `journalctl -u dovecot` gives the file, the line and the
+reason:
+
+- `ssl_server_cert_file: open(...) failed: No such file or directory`: no certificate at this path.
+- `auth_allow_cleartext=yes has no effect with ssl=required`: the starting service
+  (`conf.d/90-firm.conf`) allows cleartext passwords, `ssl = required` is not enough: also set
+  `auth_allow_cleartext` back to `no` in your file.
+
+Once it has started:
+
+- `doveadm mailbox list -u alice` on `mail` must show the four folders, without any client having
+  created them.
+- `Verify return code: 0 (ok)` from `pc` is not enough: in this lab, Debian's certificate gives the same
+  answer. Also look at the line `subject=`: `CN=mail.firm.tp`, and not `CN=localhost`. With a
+  self-signed certificate of your own, the code is 18.
+- As long as `imap.firm.tp` does not exist (part 1), `mail.firm.tp` designates the same machine.
+""",
+        """
+**Indice 3.** Sur `mail`, cette commande crée un certificat auto-signé si celui de la partie 1 n'est pas
+là :
+
+```
+[ -s {cert} ] || openssl req -x509 -newkey rsa:2048 -nodes -days 365 \\
+    -subj /CN=mail.firm.tp -keyout {key} -out {cert}
+```
+
+Ajoutez à la fin de `/etc/dovecot/local.conf` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot
+doveadm mailbox list -u alice
+```
+
+Sur `pc`, dans `~/.muttrc` :
+
+```
+{muttrc}
+```
+""": """
+**Hint 3.** On `mail`, this command creates a self-signed certificate if the one of part 1 is not
+there:
+
+```
+[ -s {cert} ] || openssl req -x509 -newkey rsa:2048 -nodes -days 365 \\
+    -subj /CN=mail.firm.tp -keyout {key} -out {cert}
+```
+
+Add at the end of `/etc/dovecot/local.conf`:
+
+```
+{dovecot}
+```
+
+then:
+
+```
+systemctl restart dovecot
+doveadm mailbox list -u alice
+```
+
+On `pc`, in `~/.muttrc`:
+
+```
+{muttrc}
+```
+""",
+        """
 **Questions.**
 
 - le port d'IMAP en TLS implicite : @@{imaps_port:[0-9]+}@@
@@ -4407,6 +5062,27 @@ self-signed certificate (section @@ref:imap@@ of the Informations tab). Alice mu
 - what Dovecot replies to `a LOGIN alice ...` on port 143 without TLS, once TLS is mandatory:
   @@{plaintext_result:>NO [PRIVACYREQUIRED] Cleartext authentication disallowed|OK Logged in|BAD Error in IMAP command|NO [AUTHENTICATIONFAILED] Authentication failed}@@
 - the sentence of Bob's message for Alice: @@{secret:[A-Za-z ]+}@@
+""",
+        """
+**Indice 1.**
+
+- Le port est dans le premier tableau de la section @@ref:tls@@, ligne « ports », suivi du nom du
+  protocole.
+- Pour la réponse au `LOGIN` en clair, tapez-le depuis `pc` dans `nc mail.firm.tp 143` : c'est la ligne
+  qui commence par votre étiquette `a`, pas celle qui commence par `*`.
+- La phrase est dans le corps du message : dans `mutt`, ou à la main avec `BODY[TEXT]` au lieu de
+  `BODY[HEADER]`. `s SEARCH SUBJECT "Message pour Alice"` donne le numéro du message s'il y en a
+  plusieurs.
+""": """
+**Hint 1.**
+
+- The port is in the first table of section @@ref:tls@@, line "ports", followed by the name of the
+  protocol.
+- For the reply to the cleartext `LOGIN`, type it from `pc` in `nc mail.firm.tp 143`: it is the line
+  that begins with your tag `a`, not the one that begins with `*`.
+- The sentence is in the body of the message: in `mutt`, or by hand with `BODY[TEXT]` instead of
+  `BODY[HEADER]`. `s SEARCH SUBJECT "Message pour Alice"` gives the number of the message if there are
+  several.
 """,
         "Dovecot : ssl = required": "Dovecot: ssl = required",
         "sur le port 143, LOGIN est refusé sans TLS et accepté après STARTTLS": "on port 143, LOGIN is refused without TLS and accepted after STARTTLS",
@@ -4470,6 +5146,120 @@ accounts `alice` and `carol`:
    smtp.firm.tp:465 --tlsc --auth PLAIN --auth-user alice ...` must succeed too.
 """,
         """
+**Indice 1.** La section @@ref:submission@@ donne dans l'ordre les deux services de `master.cf`, les
+commandes `postconf -Me` et `postconf -P` qui les écrivent, le socket partagé avec Dovecot et la table
+des propriétaires d'adresses. Les commandes du certificat sont celles de la section @@ref:tls@@, avec
+d'autres noms.
+""": """
+**Hint 1.** Section @@ref:submission@@ gives in this order the two services of `master.cf`, the
+commands `postconf -Me` and `postconf -P` that write them, the socket shared with Dovecot and the table
+of the owners of addresses. The commands of the certificate are those of section @@ref:tls@@, with other
+names.
+""",
+        """
+**Indice 2.** Lisez à la fois la fin de la sortie de `swaks` et `/var/log/mail.log` de `submit` :
+
+- `Remote host closed connection unexpectedly` juste après TLS, et `SASL: Connect to Dovecot auth socket
+  'private/auth' failed` dans le journal : Dovecot n'offre pas le socket (`service auth` absent, ou
+  Dovecot pas relancé). Relancez ensuite **aussi** Postfix : après ces échecs, il ne répond plus pendant
+  un moment.
+- `Host did not advertise authentication` : `--tls` manque ; c'est l'effet voulu de
+  `smtpd_tls_auth_only`.
+- `not owned by user alice` pour `alice@firm.tp` elle-même : la table n'est pas déclarée ou ne
+  correspond pas. `postmap -q alice@firm.tp regexp:/etc/postfix/sender_login_maps` doit répondre
+  `alice`.
+- Écrite par `echo "..."`, la table perd son `${1}`, que le shell remplace par du vide : protégez-la par
+  des apostrophes.
+""": """
+**Hint 2.** Read both the end of the output of `swaks` and `/var/log/mail.log` of `submit`:
+
+- `Remote host closed connection unexpectedly` right after TLS, and `SASL: Connect to Dovecot auth
+  socket 'private/auth' failed` in the log: Dovecot does not offer the socket (`service auth` missing,
+  or Dovecot not restarted). Then restart Postfix **too**: after these failures, it does not answer for
+  a while.
+- `Host did not advertise authentication`: `--tls` is missing; this is the intended effect of
+  `smtpd_tls_auth_only`.
+- `not owned by user alice` for `alice@firm.tp` herself: the table is not declared or does not match.
+  `postmap -q alice@firm.tp regexp:/etc/postfix/sender_login_maps` must answer `alice`.
+- Written with `echo "..."`, the table loses its `${1}`, which the shell replaces with nothing: protect
+  it with single quotes.
+""",
+        """
+**Indice 3.** Sur `dns`, à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control
+reload` :
+
+```
+{record}
+```
+
+Sur `submit`, le certificat, la table et les deux services :
+
+```
+{commands}
+cat > {login_maps} <<'EOF'
+{login_maps_content}
+EOF
+{postconf}
+{services}
+```
+
+À la fin de `/etc/dovecot/local.conf` de `submit` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot postfix
+```
+
+Enfin, le message à laisser chez Bob, depuis `laptop` :
+
+```
+swaks --server smtp.firm.tp:587 --tls --auth PLAIN --auth-user alice \\
+    --auth-password '{password}' --from alice@firm.tp --to bob@other.tp
+```
+""": """
+**Hint 3.** On `dns`, at the end of `/etc/unbound/unbound.conf.d/firm-tp.conf`, then `unbound-control
+reload`:
+
+```
+{record}
+```
+
+On `submit`, the certificate, the table and the two services:
+
+```
+{commands}
+cat > {login_maps} <<'EOF'
+{login_maps_content}
+EOF
+{postconf}
+{services}
+```
+
+At the end of `/etc/dovecot/local.conf` of `submit`:
+
+```
+{dovecot}
+```
+
+then:
+
+```
+systemctl restart dovecot postfix
+```
+
+Finally, the message to leave in Bob's mailbox, from `laptop`:
+
+```
+swaks --server smtp.firm.tp:587 --tls --auth PLAIN --auth-user alice \\
+    --auth-password '{password}' --from alice@firm.tp --to bob@other.tp
+```
+""",
+        """
 **Questions.**
 
 - le mot du `Received:` de `submit` qui dit que le message a été déposé en TLS **et** authentifié :
@@ -4483,6 +5273,21 @@ accounts `alice` and `carol`:
   @@{auth_word:>ESMTPSA|ESMTP|ESMTPS|SMTP}@@
 - the code of `submit`'s reply when the authenticated `alice` writes `MAIL FROM:<carol@firm.tp>`:
   @@{mismatch_code:[0-9]+}@@
+""",
+        """
+**Indice 1.**
+
+- Sur `peermx`, ouvrez le message le plus récent de `/home/bob/Maildir/new/` et cherchez le `Received:`
+  qui dit `by submit.firm.tp` : le mot suit `with`.
+- Pour le code, refaites l'envoi avec `--from carol@firm.tp` : il est au début de la ligne marquée
+  `<~*`, qui arrive après `RCPT TO` et non après `MAIL FROM`.
+""": """
+**Hint 1.**
+
+- On `peermx`, open the most recent message of `/home/bob/Maildir/new/` and look for the `Received:`
+  that says `by submit.firm.tp`: the word follows `with`.
+- For the code, send again with `--from carol@firm.tp`: it is at the beginning of the line marked `<~*`,
+  which comes after `RCPT TO` and not after `MAIL FROM`.
 """,
         "smtp.firm.tp désigne submit": "smtp.firm.tp points to submit",
         "le certificat du port 587 est signé par l'autorité interne, au nom de smtp.firm.tp": "the certificate of port 587 is signed by the internal authority, in the name of smtp.firm.tp",
@@ -4545,6 +5350,101 @@ Informations tab):
    '\\0alice\\0pwd' | base64`) and `LISTSCRIPTS`: Alice's script must appear `ACTIVE`.
 """,
         """
+**Indice 1.** Les deux côtés du socket LMTP et la forme des lignes du journal sont dans la section
+@@ref:lmtp@@ ; un script complet, le greffon à charger et le lien qui rend un script actif, dans la
+section @@ref:sieve@@.
+""": """
+**Hint 1.** Both sides of the LMTP socket and the form of the log lines are in section @@ref:lmtp@@; a
+complete script, the plugin to load and the link that makes a script active, in section @@ref:sieve@@.
+""",
+        """
+**Indice 2.**
+
+- `status=deferred (... No such file or directory)` dans `/var/log/mail.log` : le socket n'existe pas,
+  `ls -l /var/spool/postfix/private/dovecot-lmtp` le confirme. Le message attend dans la file : une fois
+  Dovecot corrigé et relancé, `postqueue -f` le remet.
+- `sievec` affiche `unknown tagged argument ':detail'` : l'extension `subaddress` manque dans `require`.
+- Un script qui ne compile pas (`Failed to compile script` dans le journal), ou sans le lien
+  `.dovecot.sieve`, n'arrête pas le courrier : tout arrive dans `INBOX`.
+- Un répertoire `sieve` créé par root appartient à root : `doveadm sieve list -u alice` répond alors
+  `Permission denied`. Donnez tout le répertoire à `alice` ; la commande doit ensuite montrer votre
+  script `ACTIVE`.
+""": """
+**Hint 2.**
+
+- `status=deferred (... No such file or directory)` in `/var/log/mail.log`: the socket does not exist,
+  `ls -l /var/spool/postfix/private/dovecot-lmtp` confirms it. The message waits in the queue: once
+  Dovecot is corrected and restarted, `postqueue -f` delivers it.
+- `sievec` displays `unknown tagged argument ':detail'`: the extension `subaddress` is missing in
+  `require`.
+- A script that does not compile (`Failed to compile script` in the log), or without the link
+  `.dovecot.sieve`, does not stop the mail: everything arrives in `INBOX`.
+- A `sieve` directory created by root belongs to root: `doveadm sieve list -u alice` then answers
+  `Permission denied`. Give the whole directory to `alice`; the command must then show your script
+  `ACTIVE`.
+""",
+        """
+**Indice 3.** Sur `mail`, à la fin de `/etc/dovecot/local.conf` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot
+{postconf}
+systemctl reload postfix
+mkdir -p /home/alice/sieve
+```
+
+Le script `/home/alice/sieve/filters.sieve` :
+
+```
+{script}
+```
+
+et pour le rendre actif :
+
+```
+sievec /home/alice/sieve/filters.sieve
+chown -R alice:alice /home/alice/sieve
+ln -sfn sieve/filters.sieve /home/alice/.dovecot.sieve
+doveadm sieve list -u alice
+```
+""": """
+**Hint 3.** On `mail`, at the end of `/etc/dovecot/local.conf`:
+
+```
+{dovecot}
+```
+
+then:
+
+```
+systemctl restart dovecot
+{postconf}
+systemctl reload postfix
+mkdir -p /home/alice/sieve
+```
+
+The script `/home/alice/sieve/filters.sieve`:
+
+```
+{script}
+```
+
+and to make it active:
+
+```
+sievec /home/alice/sieve/filters.sieve
+chown -R alice:alice /home/alice/sieve
+ln -sfn sieve/filters.sieve /home/alice/.dovecot.sieve
+doveadm sieve list -u alice
+```
+""",
+        """
 **Questions.**
 
 - la valeur de `relay=` sur la ligne `postfix/lmtp` du journal : @@{lmtp_relay:[^ ]+}@@
@@ -4562,6 +5462,23 @@ Informations tab):
 - when and where does a Sieve script run?
   @@{sieve_when:>on the server, when the message is delivered into the mailbox (LMTP)>>>sur le serveur, au moment de la remise du message dans la boîte (LMTP)|on the user's host, when the mail client is opened>>>sur le poste de l'utilisateur, à l'ouverture du client de courrier|on the server, at every IMAP connection>>>sur le serveur, à chaque connexion IMAP|on the server of the sender's domain, when the message is sent>>>sur le serveur du domaine expéditeur, à l'envoi}@@
 - the port of ManageSieve: @@{managesieve_port:[0-9]+}@@
+""",
+        """
+**Indice 1.**
+
+- `relay=` : envoyez un message à Alice, puis `grep postfix/lmtp /var/log/mail.log` sur `mail`. Recopiez
+  la valeur entière, jusqu'à la virgule, crochets compris.
+- Ce que Dovecot fait de plus que Postfix est à la fin du premier paragraphe de la section
+  @@ref:lmtp@@ ; le moment où un script s'exécute, au début de la section @@ref:sieve@@.
+- Le port est celui auquel vous vous connectez à l'étape 5.
+""": """
+**Hint 1.**
+
+- `relay=`: send a message to Alice, then `grep postfix/lmtp /var/log/mail.log` on `mail`. Copy the
+  whole value, up to the comma, brackets included.
+- What Dovecot does that Postfix does not is at the end of the first paragraph of section @@ref:lmtp@@;
+  when a script runs, at the beginning of section @@ref:sieve@@.
+- The port is the one you connect to in step 5.
 """,
         "Dovecot offre un socket LMTP à Postfix dans /var/spool/postfix/private": "Dovecot offers Postfix an LMTP socket in /var/spool/postfix/private",
         "mailbox_transport confie la remise à Dovecot par LMTP": "mailbox_transport hands the delivery to Dovecot over LMTP",
@@ -4614,6 +5531,131 @@ message received by Bob before starting. All the mail of `firm.tp` leaves throug
    reports to `postmaster@firm.tp`).
 """,
         """
+**Indice 1.** La section @@ref:spf-dkim@@ donne la forme des trois enregistrements TXT, et côte à côte
+les lignes de `/etc/opendkim.conf` et celles de `main.cf`. Le fichier
+`/etc/unbound/unbound.conf.d/oldco-tp.conf` de `dns` montre comment `unbound` écrit un TXT :
+l'enregistrement entre apostrophes, sa valeur entre guillemets.
+""": """
+**Hint 1.** Section @@ref:spf-dkim@@ gives the form of the three TXT records, and side by side the
+lines of `/etc/opendkim.conf` and those of `main.cf`. The file
+`/etc/unbound/unbound.conf.d/oldco-tp.conf` of `dns` shows how `unbound` writes a TXT: the record
+between single quotes, its value between double quotes.
+""",
+        """
+**Indice 2.**
+
+- Copié tel quel, `{selector}.txt` casse la configuration (`newline inside quoted string`) : gardez
+  seulement ses chaînes entre guillemets, sur une ligne, sans parenthèses ni commentaire. Ne les
+  réunissez pas en une seule : au-delà de 255 caractères, `unbound-checkconf` la refuse. Lancez-le avant
+  chaque `reload`.
+- `systemctl enable --now opendkim` qui répond `no runlevel symlinks to modify` n'a rien démarré :
+  utilisez `systemctl restart opendkim`. `connect to Milter service ... Connection refused` dans
+  `/var/log/mail.log` de `mail` : il est arrêté, ou écoute encore sur le socket Unix de Debian.
+- `external host pc.firm.tp attempted to send as firm.tp` : `lan` n'est pas dans `InternalHosts`. Un
+  message signé donne `DKIM-Signature field added`. Chez Bob, `key not found in DNS` : la clé n'est pas
+  publiée, ou pas sous ce nom.
+- Le message envoyé de `laptop` directement à `mx.other.tp` arrive sans `Received-SPF:` : ce serveur ne
+  contrôle pas les machines de `wan`. Et `opendkim-testkey` échoue dans ce TP même quand la clé est
+  bonne.
+""": """
+**Hint 2.**
+
+- Copied as it is, `{selector}.txt` breaks the configuration (`newline inside quoted string`): keep only
+  its strings between double quotes, on one line, without parentheses or comment. Do not join them into
+  one: beyond 255 characters, `unbound-checkconf` refuses it. Run it before each `reload`.
+- `systemctl enable --now opendkim` that answers `no runlevel symlinks to modify` has started nothing:
+  use `systemctl restart opendkim`. `connect to Milter service ... Connection refused` in
+  `/var/log/mail.log` of `mail`: it is stopped, or still listens on Debian's Unix socket.
+- `external host pc.firm.tp attempted to send as firm.tp`: `lan` is not in `InternalHosts`. A signed
+  message gives `DKIM-Signature field added`. In Bob's mailbox, `key not found in DNS`: the key is not
+  published, or not under this name.
+- The message sent from `laptop` directly to `mx.other.tp` arrives without `Received-SPF:`: this server
+  does not check the machines of `wan`. And `opendkim-testkey` fails in this lab even when the key is
+  right.
+""",
+        """
+**Indice 3.** Sur `mail` :
+
+```
+opendkim-genkey -b 2048 -d firm.tp -s {selector} -D /etc/dkimkeys
+chown opendkim:opendkim /etc/dkimkeys/{selector}.private
+mkdir -p /etc/opendkim
+cat > {trusted} <<'EOF'
+127.0.0.1
+localhost
+{lan}
+EOF
+cat >> /etc/opendkim.conf <<'EOF'
+{opendkim}
+EOF
+{postconf}
+systemctl restart opendkim postfix
+```
+
+Toujours sur `mail`, cette commande affiche la ligne à publier pour votre clé :
+
+```
+echo "    local-data: '{selector}._domainkey.firm.tp. IN TXT "$(grep -o '"[^"]*"' /etc/dkimkeys/{selector}.txt)"'"
+```
+
+Sur `dns`, ajoutez cette ligne à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf`, avec celle de
+SPF :
+
+```
+{spf}
+```
+
+Pour DMARC, encore une ligne de la même forme, au nom `_dmarc.firm.tp.` ; la valeur est faite de trois
+balises séparées par `; ` : `v=DMARC1`, `p=quarantine`, et celle des rapports agrégés (son nom est
+demandé ci-dessous) suivie de `=mailto:postmaster@firm.tp`. Enfin :
+
+```
+unbound-checkconf
+unbound-control reload
+dig +short TXT _dmarc.firm.tp
+```
+""": """
+**Hint 3.** On `mail`:
+
+```
+opendkim-genkey -b 2048 -d firm.tp -s {selector} -D /etc/dkimkeys
+chown opendkim:opendkim /etc/dkimkeys/{selector}.private
+mkdir -p /etc/opendkim
+cat > {trusted} <<'EOF'
+127.0.0.1
+localhost
+{lan}
+EOF
+cat >> /etc/opendkim.conf <<'EOF'
+{opendkim}
+EOF
+{postconf}
+systemctl restart opendkim postfix
+```
+
+Still on `mail`, this command displays the line to publish for your key:
+
+```
+echo "    local-data: '{selector}._domainkey.firm.tp. IN TXT "$(grep -o '"[^"]*"' /etc/dkimkeys/{selector}.txt)"'"
+```
+
+On `dns`, add this line at the end of `/etc/unbound/unbound.conf.d/firm-tp.conf`, with the one of SPF:
+
+```
+{spf}
+```
+
+For DMARC, one more line of the same form, for the name `_dmarc.firm.tp.`; the value is made of three
+tags separated by `; `: `v=DMARC1`, `p=quarantine`, and the one of the aggregate reports (its name is
+asked below) followed by `=mailto:postmaster@firm.tp`. Finally:
+
+```
+unbound-checkconf
+unbound-control reload
+dig +short TXT _dmarc.firm.tp
+```
+""",
+        """
 **Questions.**
 
 - SPF permet au destinataire de vérifier :
@@ -4629,6 +5671,15 @@ message received by Bob before starting. All the mail of `firm.tp` leaves throug
 - the alignment DMARC requires:
   @@{dmarc_alignment:>the domain of the From: header must match the domain verified by SPF or by DKIM>>>le domaine de l'en-tête From: doit correspondre au domaine vérifié par SPF ou par DKIM|the message must be encrypted end to end>>>le message doit être chiffré de bout en bout|the server must have a reverse name>>>le serveur doit avoir un nom inverse|the DKIM signature must cover the whole body of the message>>>la signature DKIM doit couvrir tout le corps du message}@@
 - the DMARC tag giving the address of the aggregate reports: @@{dmarc_reports:[a-z]+}@@
+""",
+        """
+**Indice 1.** Tout est dans la section @@ref:spf-dkim@@ : ce que le destinataire compare, dans le
+paragraphe **SPF** ; la balise des rapports, dans le paragraphe **DMARC** ; l'alignement, dans le
+paragraphe qui suit l'exemple `_dmarc.firm.tp.`
+""": """
+**Hint 1.** Everything is in section @@ref:spf-dkim@@: what the recipient compares, in the paragraph
+**SPF**; the tag of the reports, in the paragraph **DMARC**; the alignment, in the paragraph after the
+example `_dmarc.firm.tp.`
 """,
         "enregistrement SPF de firm.tp : le MX autorisé, -all": "SPF record of firm.tp: the MX authorised, -all",
         "un message relayé par mail obtient Received-SPF: Pass sur mx.other.tp": "a message relayed by mail gets Received-SPF: Pass on mx.other.tp",
@@ -4676,11 +5727,129 @@ The company now hosts the mail of its subsidiary **`newco.tp`**, whose users hav
    login `paul@newco.tp`; `doveadm user paul@newco.tp`.
 """,
         """
+**Indice 1.** Les paramètres de `main.cf`, les deux tables de Postfix et le fichier de Dovecot sont
+montrés côte à côte dans la section @@ref:virtual@@. Le mot de passe de Paul est dans le tableau des
+comptes de la question « Organisation du TP ».
+""": """
+**Hint 1.** The parameters of `main.cf`, the two tables of Postfix and the Dovecot file are shown side
+by side in section @@ref:virtual@@. Paul's password is in the table of accounts of the question about
+the organisation of the lab.
+""",
+        """
+**Indice 2.**
+
+- Compilez les deux tables avec `postmap` **avant** de recharger Postfix. Sinon : `Temporary lookup
+  failure` dans le journal, et l'erreur continue après `postmap` : refaites `systemctl reload postfix`.
+- Vérifiez les tables sans rien envoyer : `postmap -q paul@newco.tp hash:/etc/postfix/vmailbox` et
+  `postmap -q postmaster@firm.tp hash:/etc/postfix/virtual`.
+- `useradd -u 5000` seul donne au groupe `vmail` un autre gid : créez d'abord le groupe (`id vmail` le
+  montre).
+- `doveadm user paul@newco.tp` avant d'essayer IMAP : `doesn't exist` = la base n'est pas déclarée ou
+  Dovecot pas relancé ; `Permission denied` dans `journalctl -u dovecot` = `/etc/dovecot/users` n'est
+  lisible que par root.
+""": """
+**Hint 2.**
+
+- Compile the two tables with `postmap` **before** reloading Postfix. Otherwise: `Temporary lookup
+  failure` in the log, and the error continues after `postmap`: run `systemctl reload postfix` again.
+- Check the tables without sending anything: `postmap -q paul@newco.tp hash:/etc/postfix/vmailbox` and
+  `postmap -q postmaster@firm.tp hash:/etc/postfix/virtual`.
+- `useradd -u 5000` alone gives the group `vmail` another gid: create the group first (`id vmail` shows
+  it).
+- `doveadm user paul@newco.tp` before you try IMAP: `doesn't exist` = the database is not declared or
+  Dovecot not restarted; `Permission denied` in `journalctl -u dovecot` = `/etc/dovecot/users` can only
+  be read by root.
+""",
+        """
+**Indice 3.** Sur `dns`, à la fin de `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control
+reload` :
+
+```
+{record}
+```
+
+Sur `mail` :
+
+```
+groupadd -g {uid} vmail
+useradd -r -u {uid} -g vmail -d {vhosts} -s /usr/sbin/nologin vmail
+mkdir -p {vhosts}
+chown vmail:vmail {vhosts}
+echo '{vmailbox}' > /etc/postfix/vmailbox
+cat > /etc/postfix/virtual <<'EOF'
+{virtual}
+EOF
+postmap /etc/postfix/vmailbox /etc/postfix/virtual
+{postconf}
+systemctl reload postfix
+echo '{users}' > /etc/dovecot/users
+```
+
+À la fin de `/etc/dovecot/local.conf` de `mail` :
+
+```
+{dovecot}
+```
+
+puis :
+
+```
+systemctl restart dovecot
+doveadm user paul@newco.tp
+```
+""": """
+**Hint 3.** On `dns`, at the end of `/etc/unbound/unbound.conf.d/firm-tp.conf`, then `unbound-control
+reload`:
+
+```
+{record}
+```
+
+On `mail`:
+
+```
+groupadd -g {uid} vmail
+useradd -r -u {uid} -g vmail -d {vhosts} -s /usr/sbin/nologin vmail
+mkdir -p {vhosts}
+chown vmail:vmail {vhosts}
+echo '{vmailbox}' > /etc/postfix/vmailbox
+cat > /etc/postfix/virtual <<'EOF'
+{virtual}
+EOF
+postmap /etc/postfix/vmailbox /etc/postfix/virtual
+{postconf}
+systemctl reload postfix
+echo '{users}' > /etc/dovecot/users
+```
+
+At the end of `/etc/dovecot/local.conf` of `mail`:
+
+```
+{dovecot}
+```
+
+then:
+
+```
+systemctl restart dovecot
+doveadm user paul@newco.tp
+```
+""",
+        """
 **Question.** La classe de domaine qui convient à `newco.tp` :
 @@{domain_class:>virtual_mailbox_domains : des boîtes sans compte Unix, rangées par Postfix|virtual_alias_domains : chaque adresse redirigée vers un compte Unix de firm.tp|mydestination : comme firm.tp, avec des comptes Unix|relay_domains : le courrier est relayé vers un autre serveur}@@
 """: """
 **Question.** The domain class suited to `newco.tp`:
 @@{domain_class:>virtual_mailbox_domains: mailboxes without a Unix account, stored by Postfix>>>virtual_mailbox_domains : des boîtes sans compte Unix, rangées par Postfix|virtual_alias_domains: every address redirected to a Unix account of firm.tp>>>virtual_alias_domains : chaque adresse redirigée vers un compte Unix de firm.tp|mydestination: like firm.tp, with Unix accounts>>>mydestination : comme firm.tp, avec des comptes Unix|relay_domains: the mail is relayed to another server>>>relay_domains : le courrier est relayé vers un autre serveur}@@
+""",
+        """
+**Indice 1.** Les classes de domaines et ce qu'y sont les adresses sont au début de la section
+@@ref:virtual@@ (le premier paragraphe et le tableau). Deux questions suffisent : les utilisateurs de
+`newco.tp` ont-ils un compte Unix ? ont-ils une boîte à eux sur `mail` ?
+""": """
+**Hint 1.** The classes of domains and what the addresses are in each of them are at the beginning of
+section @@ref:virtual@@ (the first paragraph and the table). Two questions are enough: do the users of
+`newco.tp` have a Unix account? do they have a mailbox of their own on `mail`?
 """,
         "l'enregistrement MX de newco.tp désigne mail.firm.tp": "the MX record of newco.tp points to mail.firm.tp",
         "newco.tp est un domaine de boîtes virtuelles": "newco.tp is a virtual mailbox domain",
@@ -4722,6 +5891,70 @@ from `laptop` with `swaks --server mail.firm.tp` (options `--ehlo`, `--from`, `-
 **as well as a proper message**, which must always get through. `dig` lets you query the blocklist.
 """,
         """
+**Indice 1.** La section @@ref:antispam@@ donne la liste des restrictions dans l'ordre, un tableau de ce
+que chacune refuse, et, plus loin, la forme d'une ligne de `header_checks`.
+""": """
+**Hint 1.** Section @@ref:antispam@@ gives the list of the restrictions in order, a table of what each
+one refuses, and, further on, the form of a line of `header_checks`.
+""",
+        """
+**Indice 2.**
+
+- Sans option, `swaks` se présente comme `laptop`, un nom sans domaine, et écrit au nom de
+  `root@laptop` : vos propres règles refusent alors le message correct (`need fully-qualified hostname`,
+  `Domain not found`). Donnez toujours `--ehlo laptop.isp.tp` et `--from bob@other.tp`, et ne changez
+  que l'option de la règle que vous testez.
+- Depuis `pc`, `swaks --server mail.firm.tp --from alice@firm.tp --to carol@firm.tp` doit passer sans
+  autre option : un refus (`Helo command rejected`) = une restriction placée avant `permit_mynetworks`.
+- `postmap -q "Subject: x {word}" regexp:/etc/postfix/header_checks` teste la table sans rien envoyer :
+  il doit afficher l'action `REJECT`.
+- `laptop` n'est pas inscrit dans `bl.isp.tp` : aucun envoi ne vous montrera ce refus-là. Vérifiez la
+  valeur avec `postconf smtpd_recipient_restrictions`, et la liste noire avec `dig`.
+""": """
+**Hint 2.**
+
+- Without any option, `swaks` introduces itself as `laptop`, a name without a domain, and writes in the
+  name of `root@laptop`: your own rules then refuse the correct message (`need fully-qualified
+  hostname`, `Domain not found`). Always give `--ehlo laptop.isp.tp` and `--from bob@other.tp`, and
+  change only the option of the rule you are testing.
+- From `pc`, `swaks --server mail.firm.tp --from alice@firm.tp --to carol@firm.tp` must go through
+  without any other option: a refusal (`Helo command rejected`) = a restriction placed before
+  `permit_mynetworks`.
+- `postmap -q "Subject: x {word}" regexp:/etc/postfix/header_checks` tests the table without sending
+  anything: it must display the action `REJECT`.
+- `laptop` is not listed in `bl.isp.tp`: no message of yours will show that refusal. Check the value
+  with `postconf smtpd_recipient_restrictions`, and the blocklist with `dig`.
+""",
+        """
+**Indice 3.** Sur `mail` :
+
+```
+echo '{header_checks}' > /etc/postfix/header_checks
+{postconf}
+systemctl reload postfix
+```
+
+Puis depuis `laptop`, le message correct, qui doit passer :
+
+```
+swaks --server mail.firm.tp --ehlo laptop.isp.tp --from bob@other.tp --to alice@firm.tp
+```
+""": """
+**Hint 3.** On `mail`:
+
+```
+echo '{header_checks}' > /etc/postfix/header_checks
+{postconf}
+systemctl reload postfix
+```
+
+Then from `laptop`, the correct message, which must go through:
+
+```
+swaks --server mail.firm.tp --ehlo laptop.isp.tp --from bob@other.tp --to alice@firm.tp
+```
+""",
+        """
 **Questions.**
 
 - le nom DNS que Postfix interroge pour savoir si l'adresse `{spam_ip}` est inscrite dans `bl.isp.tp` :
@@ -4735,6 +5968,21 @@ from `laptop` with `swaks --server mail.firm.tp` (options `--ehlo`, `--from`, `-
   @@{{dnsbl_name:[0-9A-Za-z.-]+}}@@
 - with `smtpd_delay_reject = yes` (the default value):
   @@{{delay_reject:>every refusal is given at RCPT TO, after the client has introduced itself>>>tous les refus sont rendus au RCPT TO, après que le client s'est présenté|the server waits a few seconds before each refusal>>>le serveur attend quelques secondes avant chaque refus|the refusals are deferred and sent by mail to the sender>>>les refus sont différés et envoyés par courrier à l'expéditeur|the HELO restrictions are no longer applied>>>les restrictions de HELO ne sont plus appliquées}}@@
+""",
+        """
+**Indice 1.**
+
+- La construction du nom est montrée sur un exemple dans le paragraphe de la section @@ref:antispam@@
+  qui définit une **DNSBL**. Vérifiez le vôtre avec `dig +short` depuis `laptop` : une réponse veut dire
+  que le nom est le bon.
+- `smtpd_delay_reject` est expliqué dans le premier paragraphe de la même section.
+""": """
+**Hint 1.**
+
+- How the name is built is shown on an example in the paragraph of section @@ref:antispam@@ that defines
+  a **DNSBL**. Check yours with `dig +short` from `laptop`: an answer means that the name is the right
+  one.
+- `smtpd_delay_reject` is explained in the first paragraph of the same section.
 """,
         "un client qui se présente sans nom de domaine est refusé": "a client introducing itself without a domain name is refused",
         "un expéditeur d'un domaine inexistant est refusé": "a sender from a non-existent domain is refused",
@@ -4765,6 +6013,99 @@ messages of `oldco.tp` fail the SPF check at the recipients'. The files `/etc/ss
 Find and fix the **four** faults (on `old`, and in `/etc/unbound/unbound.conf.d/oldco-tp.conf` on
 `dns`): logs, `postconf -n`, `doveconf -n`, `openssl s_client`, `dig` and the table of common errors
 in section @@ref:diagnostic@@ will guide you.
+""",
+        """
+**Indice 1.** Une panne par symptôme de l'énoncé. Les noms des réglages de Dovecot selon la version sont
+dans la section @@ref:imap@@ (après le tableau) ; la clé, le certificat et la politique TLS de Postfix,
+dans le dernier tableau de la section @@ref:tls@@ ; l'enregistrement SPF, dans la section
+@@ref:spf-dkim@@.
+""": """
+**Hint 1.** One fault per symptom of the question. The names of the Dovecot settings according to the
+version are in section @@ref:imap@@ (after the table); the key, the certificate and the TLS policy of
+Postfix, in the last table of section @@ref:tls@@; the SPF record, in section @@ref:spf-dkim@@.
+""",
+        """
+**Indice 2.**
+
+- **IMAPS** : `systemctl restart dovecot` échoue. `journalctl -u dovecot` donne le fichier, la ligne et
+  le réglage inconnu ; il s'arrête au premier, relancez Dovecot après chaque correction.
+- **STARTTLS** : au premier client, `/var/log/mail.log` de `old` nomme la clé que Postfix ne peut pas
+  utiliser (`disabling TLS support`, `key values mismatch`). Comparez les clés publiques : `openssl x509
+  -in ... -noout -pubkey` pour le certificat, `openssl pkey -in ... -pubout` pour chaque clé de
+  `/etc/ssl/private/`.
+- **Clients sans TLS** : depuis `laptop`, `swaks --server old.oldco.tp --from bob@other.tp --to
+  olivia@oldco.tp`. La réponse à `MAIL FROM` dit ce que le port 25 exige, à tort pour un MX.
+- **SPF** : sur `dns`, comparez l'adresse de `dig +short TXT oldco.tp` et celle de `dig +short
+  old.oldco.tp`.
+""": """
+**Hint 2.**
+
+- **IMAPS**: `systemctl restart dovecot` fails. `journalctl -u dovecot` gives the file, the line and the
+  unknown setting; it stops at the first one, restart Dovecot after each correction.
+- **STARTTLS**: at the first client, `/var/log/mail.log` of `old` names the key that Postfix cannot use
+  (`disabling TLS support`, `key values mismatch`). Compare the public keys: `openssl x509 -in ...
+  -noout -pubkey` for the certificate, `openssl pkey -in ... -pubout` for each key of
+  `/etc/ssl/private/`.
+- **Clients without TLS**: from `laptop`, `swaks --server old.oldco.tp --from bob@other.tp --to
+  olivia@oldco.tp`. The reply to `MAIL FROM` says what port 25 requires, wrongly for an MX.
+- **SPF**: on `dns`, compare the address of `dig +short TXT oldco.tp` and the one of `dig +short
+  old.oldco.tp`.
+""",
+        """
+**Indice 3.** Sur `old`, dans `/etc/dovecot/local.conf`, remplacez les lignes `ssl_cert` et `ssl_key`
+par :
+
+```
+ssl_server_cert_file = {cert}
+ssl_server_key_file = {key}
+```
+
+puis :
+
+```
+postconf -e 'smtpd_tls_key_file = {key}' 'smtpd_tls_security_level = may'
+systemctl restart dovecot postfix
+```
+
+Sur `dns`, dans `/etc/unbound/unbound.conf.d/oldco-tp.conf`, remplacez la ligne `v=spf1` par :
+
+```
+{spf}
+```
+
+puis :
+
+```
+unbound-checkconf
+unbound-control reload
+```
+""": """
+**Hint 3.** On `old`, in `/etc/dovecot/local.conf`, replace the lines `ssl_cert` and `ssl_key` with:
+
+```
+ssl_server_cert_file = {cert}
+ssl_server_key_file = {key}
+```
+
+then:
+
+```
+postconf -e 'smtpd_tls_key_file = {key}' 'smtpd_tls_security_level = may'
+systemctl restart dovecot postfix
+```
+
+On `dns`, in `/etc/unbound/unbound.conf.d/oldco-tp.conf`, replace the line `v=spf1` with:
+
+```
+{spf}
+```
+
+then:
+
+```
+unbound-checkconf
+unbound-control reload
+```
 """,
         "Dovecot démarre et olivia lit sa boîte en IMAPS": "Dovecot starts and olivia reads her mailbox over IMAPS",
         "STARTTLS fonctionne sur le port 25 de old, avec son certificat": "STARTTLS works on port 25 of old, with its certificate",

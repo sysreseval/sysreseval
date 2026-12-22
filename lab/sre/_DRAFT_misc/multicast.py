@@ -33,7 +33,7 @@ from typing import Dict, List
 import utils
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s, random_ipv6networks
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward, set_ipv6_forward
@@ -1564,6 +1564,39 @@ Répondez sans machine, avec la section @@ref:addressing@@ :
 - adresse MAC des trames envoyées à ce groupe : @@{{sn_mac:[0-9a-fA-F:.-]+}}@@
 """).format(mac_group=d.mac_group, scope_a=d.scope_a, scope_b=d.scope_b, scope_c=d.scope_c,
             v6_address=v6_address)
+            + hint(tr("""
+**Indice 1.** Le calcul de l'adresse MAC d'un groupe IPv4, et pourquoi plusieurs groupes la partagent, sont dans la
+section @@ref:mac@@ ; le groupe *solicited-node* et l'adresse MAC d'un groupe IPv6, dans la section
+@@ref:ipv6addr@@. La nature d'une adresse se lit dans le premier tableau de la section @@ref:addressing@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Seuls les trois derniers octets du groupe passent dans l'adresse MAC, en **hexadécimal**, et le premier
+  des trois perd son bit de poids fort : s'il vaut 128 ou plus, retirez-lui 128.
+- L'autre adresse demandée ne change que des bits perdus : les deux derniers octets restent les mêmes.
+- Une adresse peut appartenir à deux blocs du tableau, l'un contenu dans l'autre : c'est le plus petit
+  qui donne sa nature.
+- Écrivez l'adresse IPv6 en entier, quatre chiffres par bloc, avant d'en prendre la fin : `::` et les
+  zéros de tête cachent des chiffres. L'adresse MAC, elle, se calcule sur le **groupe** trouvé, pas sur
+  l'adresse de l'hôte.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.**
+
+- `{group}` : `01:00:5e`, puis {o2} − 128, {o3} et {o4} en hexadécimal, sur deux chiffres chacun
+  (`printf '%02x' N` fait la conversion).
+- Un groupe de même adresse MAC : gardez les trois derniers octets, {o2}, {o3} et {o4}, et remplacez le
+  premier par un autre nombre de 224 à 238.
+- `{scope_a}`, `{scope_b}`, `{scope_c}` : cherchez d'abord parmi les deux blocs en `/24`, puis avec le
+  premier octet (232, 233), puis, pour 239, avec le deuxième (`239.255.0.0/16`, et `239.192.0.0/14`, qui
+  va de 239.192 à 239.195).
+- `{v6_address}` : écrivez ses deux derniers blocs avec quatre chiffres chacun, gardez les **six** derniers
+  chiffres et placez-les après `ff02::1:ff`. L'adresse MAC est `33:33` suivi des **huit** derniers
+  chiffres du groupe, par paires.
+""").format(group=d.mac_group, o2=d.mac_group.packed[1], o3=d.mac_group.packed[2],
+                  o4=d.mac_group.packed[3], scope_a=d.scope_a, scope_b=d.scope_b, scope_c=d.scope_c,
+                  v6_address=v6_address), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1637,6 +1670,43 @@ encore aucune configuration multicast (sections @@ref:igmp@@ et @@ref:frr@@).
    un groupe à `igmp_h2` en observant le trafic IGMP, puis regardez `show ip igmp groups` sur
    `igmp_r1` (section @@ref:compat@@).
 """).format(igmp_group=d.igmp_group, query_interval=d.query_interval)
+            + hint(tr("""
+**Indice 1.** Le rôle du querier est dans la section @@ref:querier@@ ; les commandes `ip igmp …` d'une interface et
+celles qui affichent son état, dans la section @@ref:frr@@ ; le réglage qui force la version d'IGMP d'un
+hôte, à la fin de la section @@ref:host@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `show ip igmp interface`, la colonne `Querier` affiche `local` sur le routeur qui envoie les
+  requêtes, `other` sur les autres ; `QuerierIp` donne son adresse et `V` la version.
+- `show running-config` n'affiche pas `ip igmp version 3`, la valeur par défaut : ce n'est pas un oubli.
+- Forcez la version **avant** de lancer `iperf` sur `igmp_h2` : un groupe rejoint plus tôt reste en
+  version 3 dans la colonne `V` de `show ip igmp groups` jusqu'au rapport suivant.
+- Sur `igmp_h2`, la ligne `eth0` de `/proc/net/igmp` doit afficher `V2`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `igmp_r1`, dans `vtysh` :
+
+```
+configure terminal
+ interface eth0
+  ip igmp
+  ip igmp version 3
+  ip igmp query-interval {query_interval}
+ exit
+end
+write
+```
+
+Sur `igmp_h2` :
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+```
+
+puis relancez `iperf -s -u -B {group}` sur `igmp_h2` et lisez `show ip igmp groups` sur `igmp_r1`.
+""").format(query_interval=d.query_interval, group=d.igmp_group), level=3)
             + instructor(tr("""
 **Solution.** Sur `igmp_r1` :
 
@@ -1677,6 +1747,36 @@ alors en version 2 dans `show ip igmp groups` de `igmp_r1`, celles d'`igmp_h1` e
 - option IP présente dans les messages IGMP :
   @@{option:>Router Alert>>>router_alert|Record Route>>>record_route|Timestamp>>>timestamp|Strict Source Route>>>source_route|aucune>>>none}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le querier d'avant votre configuration se lit dans la colonne `Querier` de `show ip igmp interface` sur
+`igmp_r2` (l'énoncé de la partie 2 le nomme aussi) ; la règle de l'élection est dans la section
+@@ref:querier@@. Les destinations, le TTL et l'option sont dans la section @@ref:igmpmsg@@, et dans ce
+qu'affiche `tcpdump -ni eth0 -v igmp` sur `igmp_h1`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Gardez l'option `-v` : sans elle, `tcpdump` n'affiche ni le TTL ni les options IP.
+- Le départ n'est émis qu'à l'arrêt d'`iperf` (Ctrl-C). En version 3, c'est encore un rapport ; un message
+  nommé `igmp leave` n'apparaît que si `igmp_h2` est forcé en **IGMPv2**.
+- L'adresse de destination est celle qui suit `>`. En version 2, le rapport et le départ ne vont pas à la
+  même adresse : ne lisez pas l'une pour l'autre.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Laissez `tcpdump -ni eth0 -v igmp` tourner sur `igmp_h1`, et tapez sur `igmp_h2` (une adhésion de trois
+secondes en IGMPv3, puis une en IGMPv2) :
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=0
+timeout -s INT 3 iperf -s -u -B {group}
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+timeout -s INT 3 iperf -s -u -B {group}
+```
+
+Chaque message occupe deux lignes : la première donne `ttl` et, à la fin, `options (…)`, l'abréviation de
+l'option cherchée ; la seconde, la source, `>`, la destination et le nom du message. Lisez une ligne
+`igmp v3 report` et la ligne `igmp leave`.
+""").format(group=d.igmp_group), level=3)
             + instructor(tr("""
 **Solution.** Avant votre configuration, le querier était **`igmp_r2`**, le seul routeur IGMP ; le
 querier est le routeur de **plus petite adresse IP**. Rapports d'IGMPv3 vers **224.0.0.22**,
@@ -1764,6 +1864,32 @@ réseau. Le pont a été créé avec le snooping **désactivé** (section @@ref:
 4. Activez le **départ rapide** sur les deux ports des hôtes, `eth1` et `eth2`. Pourquoi ne
    faut-il pas l'activer sur un port qui dessert plusieurs hôtes ?
 """).format(group=d.snoop_group, switch_ip=d.ips.snoop_sw.ip)
+            + hint(tr("""
+**Indice 1.** Les commandes `ip link set … type bridge` et `bridge` du snooping, du querier et du départ rapide sont à
+la fin de la section @@ref:snooping@@ ; juste avant, elle dit ce que fait le pont de Linux tant qu'il ne
+connaît aucun querier.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `bridge mdb show` montre le groupe sur `eth1`, mais `snoop_h2` reçoit encore le flux : il manque un
+  querier. Après l'avoir activé, attendez une dizaine de secondes avant de refaire l'essai.
+- `ip -d link show br0` doit afficher `mcast_snooping 1`, `mcast_querier 1`, `mcast_igmp_version 3` et
+  `mcast_query_use_ifaddr 1` : une option oubliée garde sa valeur par défaut (la version 2, par exemple).
+- Le départ rapide est une option des **ports** : pour `br0`, la commande répond
+  `Operation not supported`. `bridge -d link show` affiche `fastleave on` sous chaque port réglé.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `snoop_sw` :
+
+```
+ip link set br0 type bridge mcast_snooping 1 mcast_querier 1 mcast_igmp_version 3 mcast_query_use_ifaddr 1
+bridge link set dev eth1 fastleave on
+bridge link set dev eth2 fastleave on
+```
+
+puis attendez une dizaine de secondes avant de refaire l'essai.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Snooping désactivé, le pont inonde le flux : `snoop_h2` le reçoit aussi. Avec le
 snooping seul, `bridge mdb show` contient bien `port eth1 grp {group}`, mais **`snoop_h2` reçoit
@@ -1853,6 +1979,75 @@ vers le RP par `asm_l23`.
    (`iperf -c {group} -u -T 16 -t 30 -b 50K`). Suivez les messages PIM, puis relisez les tables
    multicast : par où passe le flux au bout de quelques secondes ?
 """).format(rp=asm_rp, range=RP_RANGE, group=d.asm_group)
+            + hint(tr("""
+**Indice 1.** Le choix du RP et l'interface où PIM doit tourner sont dans la section @@ref:rp@@, les commandes et les
+tables à lire dans la section @@ref:frr@@, ce que font les routeurs à l'arrivée d'un récepteur puis d'une
+source dans les sections @@ref:join@@ à @@ref:spt@@. Les interfaces de chaque routeur sont dans le plan
+d'adressage de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur `asm_r2`, `show ip pim rp-info` doit afficher `yes` dans la colonne `I am RP`. S'il affiche
+  `Unknown` et `no`, PIM manque sur l'interface qui porte l'adresse du RP.
+- `No Path to RP address specified` s'affiche tant que le routeur ne connaît pas de voisin PIM en direction
+  du RP, par exemple parce que l'autre n'est pas encore configuré : la commande est gardée. Relisez
+  `show ip pim rp-info` à la fin.
+- Après un essai manqué puis une correction, `asm_r1` peut rester jusqu'à 60 s sans rien envoyer au RP
+  (section @@ref:pimtimers@@) : attendez une minute, ou essayez avec un autre groupe de `{range}`.
+- L'interface `eth1` de `asm_r2` mène à `asm_r3` : on n'y voit pas ce que `asm_r1` et le RP s'envoient.
+  `tcpdump -ni any pim` montre les deux côtés.
+""").format(range=RP_RANGE), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, sur `asm_r1` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+Sur `asm_r2` :
+
+```
+configure terminal
+ interface lo
+  ip pim
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+Sur `asm_r3` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+  ip igmp
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+""").format(rp=asm_rp, range=RP_RANGE), level=3)
             + instructor(tr("""
 **Solution.** Sur `asm_r1` :
 
@@ -1902,6 +2097,31 @@ voisinages PIM des trois liens), `asm_source_lan` (1 : PIM sur `eth0` de `asm_r1
 - message par lequel le RP fait cesser cet envoi :
   @@{rp_answer:>Prune>>>prune|Register-Stop>>>register-stop|Graft>>>graft|Assert>>>assert}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'interface RPF se lit sur `asm_r3`, dans la colonne `Input` de `show ip mroute` ou dans la colonne `OIF`
+de `show ip pim rp-info` (sections @@ref:rpf@@ et @@ref:frr@@). Les deux messages, dans l'ordre où ils sont
+échangés, sont dans la section @@ref:register@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `show ip mroute`, lisez la ligne dont la source est `*`, pas celle de l'adresse de `asm_src` : leurs
+  interfaces d'entrée sont différentes. La ligne `*` n'existe que si un récepteur est membre : laissez
+  `iperf -s` tourner sur `asm_h`.
+- Les deux messages ne passent qu'au début d'une source **nouvelle** pour le groupe : lancez `tcpdump` avant
+  l'émetteur, et prenez un groupe de `{range}` que vous n'avez pas encore utilisé (`asm_r1` se souvient
+  d'une source pendant 210 s).
+- Capturez sur `asm_r2` avec `-i any` : son interface `eth1` ne voit pas passer ces messages.
+""").format(range=RP_RANGE), level=2)
+            + hint(tr("""
+**Indice 3.**
+
+- Sur `asm_r3`, `vtysh -c 'show ip pim rp-info'` : la colonne `OIF` de la ligne `{rp}`.
+- Laissez `tcpdump -ni any pim` tourner sur `asm_r2`, lancez `iperf -s -u -B {group}` sur `asm_h`, puis
+  `iperf -c {group} -u -T 16 -t 5 -b 50K` sur `asm_src`.
+- Le nom d'un message suit `PIMv2,`. Le premier demandé est sur les lignes de `asm_r1` **vers** `{rp}`,
+  dès le premier datagramme ; le second, sur la ligne qui part **de** `{rp}` vers `asm_r1` juste après.
+""").format(rp=asm_rp, group=d.asm_group + 1), level=3)
             + instructor(tr("""
 **Solution.** Interface RPF vers le RP : **`{rpf}`** (la route statique vers `{rp}` passe par
 `asm_l23`). Les premiers datagrammes arrivent au RP dans des **Register**, le RP répond par un
@@ -1977,6 +2197,56 @@ Il n'y a pas de RP (section @@ref:ssm@@).
 3. Déclarez aussi les groupes `{extra}` comme groupes SSM, sur les deux routeurs, sans perdre
    `{default}` (`show ip pim group-type`).
 """).format(s1=s1, s2=s2, group=d.ssm_group, extra=SSM_EXTRA, default=SSM_DEFAULT)
+            + hint(tr("""
+**Indice 1.** Le SSM, sa plage de groupes et ce qu'il demande aux récepteurs sont dans la section @@ref:ssm@@ ; la liste
+de préfixes et les autres commandes, dans la section @@ref:frr@@ ; l'abonnement à une source avec `iperf`,
+dans la section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `{group}` n'apparaît pas dans `show ip igmp groups` de `ssm_r2` alors que `iperf` tourne : l'adhésion est
+  partie sans source (`-H` oublié), et le routeur l'ignore dans la plage SSM.
+- Votre liste de préfixes **remplace** la plage par défaut : `show ip pim group-type {group}` répond
+  `Group type : ASM` si `{default}` n'y est plus.
+- `show ip pim group-type` demande l'adresse d'un groupe : essayez-en un de chaque plage, sur **les deux**
+  routeurs.
+""").format(group=d.ssm_group, default=SSM_DEFAULT), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, sur `ssm_r1` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
+
+Sur `ssm_r2` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+  ip igmp
+  ip igmp version 3
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
+""").format(plist=SSM_PLIST, default=SSM_DEFAULT, extra=SSM_EXTRA), level=3)
             + instructor(tr("""
 **Solution.** Sur `ssm_r1` :
 
@@ -2065,6 +2335,50 @@ récepteur `msdp_h`), chacun pour tous les groupes (`{all}`). PIM tourne sur le 
    le second non.
 """).format(rp1=rp1, rp2=rp2, all=MSDP_RP_RANGE, group=d.msdp_group, scoped=SCOPED_RANGE,
             scoped_group=d.scoped_group)
+            + hint(tr("""
+**Indice 1.** Ce qu'un RP ignore des autres domaines, la commande de la session MSDP et celles qui l'affichent sont dans
+la section @@ref:msdp@@ ; la frontière, sa liste de préfixes et l'interface où la poser, dans la section
+@@ref:scoping@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La session se déclare sur les **deux** routeurs, les deux adresses échangées. `connecting` dans
+  `show ip msdp peer` : l'autre bout n'est pas configuré, ou vient de l'être ; comptez une trentaine de
+  secondes.
+- Une liste de préfixes refuse tout ce qu'elle ne cite pas : sans une ligne `permit` pour les autres
+  groupes, plus **aucun** flux ne sort. Et sans `le 32`, une ligne ne désigne pas les groupes contenus dans
+  la plage.
+- La frontière ne coupe pas un flux qui passait déjà : si `{scoped_group}` arrive encore, videz la table avec
+  `clear ip mroute` sur `msdp_r1` et relancez la source.
+""").format(scoped_group=d.scoped_group), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, sur `msdp_r1` :
+
+```
+configure terminal
+ ip msdp peer {rp2} source {rp1}
+ ip prefix-list {plist} seq 5 deny {scoped} le 32
+ ip prefix-list {plist} seq 10 permit {all} le 32
+ interface {r1_link}
+  ip multicast boundary oil {plist}
+ exit
+end
+write
+```
+
+Sur `msdp_r2` :
+
+```
+configure terminal
+ ip msdp peer {rp1} source {rp2}
+end
+write
+```
+
+Attendez que `show ip msdp peer` affiche `established` (une trentaine de secondes).
+""").format(rp1=rp1, rp2=rp2, plist=SCOPE_PLIST, scoped=SCOPED_RANGE, all=MSDP_RP_RANGE,
+                  r1_link=iface('msdp_r1', 'msdp_link')), level=3)
             + instructor(tr("""
 **Solution.** Chaque RP ignore les sources de l'autre domaine : `msdp_r2` a l'entrée (\\*,G) de
 son récepteur, `msdp_r1` l'entrée (S,G) de sa source, mais personne ne fait le lien. Sur
@@ -2144,6 +2458,61 @@ méthode de la section @@ref:diagnostic@@, du récepteur vers la source, et test
 `iperf -s -u -B {group} -i 1` sur `fix_h` et `iperf -c {group} -u -T 16 -t 60 -b 50K` sur
 `fix_src`.
 """).format(rp=fix_rp, range=RP_RANGE, group=d.fix_group)
+            + hint(tr("""
+**Indice 1.** Outre la méthode et le tableau des symptômes de la section @@ref:diagnostic@@, relisez ce qu'un routeur
+exige de ses voisins (section @@ref:hello@@) et ce que devient un *Join* envoyé vers le RP (section
+@@ref:join@@). La configuration est dans `show running-config` ; tout ce qui peut arrêter un paquet n'y
+est pas.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Comparez `show ip pim neighbor` sur les deux routeurs : si l'un voit l'autre sans être vu, les *Hello*
+  arrivent mais sont jetés ; `nft list ruleset` compte ce que chaque règle jette. Après la correction, le
+  voisin n'apparaît qu'au *Hello* suivant (30 s au plus).
+- `show ip pim rp-info` doit donner le **même** RP, `{rp}`, sur les deux routeurs.
+- Sur `fix_r2`, l'interface indiquée par `ip route get {rp}` doit avoir un voisin PIM.
+- Pendant que `fix_src` émet, `show ip mroute` de `fix_r1` doit contenir sa source ; sinon, comparez
+  `show ip pim interface` avec la liste des interfaces du routeur.
+- Un seul RP par plage : retirez l'ancien (`no ip pim rp …`) **avant** de déclarer le nouveau, que FRR
+  refuse sinon (`Group range specified cannot exact match another`). Si `rp-info` reste ensuite vide,
+  retirez aussi le nouveau (`Unable to find specified RP`), puis déclarez-le encore une fois.
+""").format(rp=fix_rp), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_r1`, dans `vtysh` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ exit
+end
+write
+```
+
+puis, dans un terminal de `fix_r1`, retirez la règle qui cite `pim` et rechargez le fichier :
+
+```
+sed -i '/pim/d' {nft}
+nft -f {nft}
+```
+
+Sur `fix_r2`, dans `vtysh` :
+
+```
+configure terminal
+ no ip route {rp}/32 {lb}
+ ip route {rp}/32 {la}
+ no ip pim rp {wrong} {range}
+ ip pim rp {rp} {range}
+end
+write
+```
+
+`No Path to RP address specified` peut s'afficher : la commande est tout de même gardée. Attendez une
+trentaine de secondes, puis relancez le récepteur et la source.
+""").format(rp=fix_rp, range=RP_RANGE, nft=FIX_NFT_FILE, wrong=a('fix_r1', 'fix_la'), lb=a('fix_r1',
+                  'fix_lb'), la=a('fix_r1', 'fix_la')), level=3)
             + instructor(tr("""
 **Solution.** Les quatre pannes :
 
@@ -2182,7 +2551,28 @@ Décrivez brièvement chaque panne trouvée et sa correction (non noté automati
 enseignant le lira).
 
 @@{diagnosis:+6}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** Reprenez vos constats dans l'ordre de la méthode de la section @@ref:diagnostic@@, du récepteur vers la
+source ; son tableau associe les symptômes à leurs causes.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- « `fix_h` ne reçoit rien » est la conséquence commune des quatre pannes : décrivez pour chacune la
+  **cause**, sur un routeur précis.
+- Une panne peut en cacher une autre : dites ce qui a changé après chaque correction (un voisin qui
+  apparaît, une entrée de plus dans `show ip mroute`), même quand le flux ne passait pas encore.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Une ligne par panne, sur ce modèle : le routeur, le réglage fautif, la commande qui le montre, la
+correction. Vérifiez que vos quatre lignes couvrent ces quatre lectures :
+
+- `show ip pim interface` de `fix_r1` : la liste des interfaces ;
+- `show ip pim neighbor` des deux routeurs, et `nft list ruleset` ;
+- `show ip pim rp-info` de `fix_r2` : l'adresse du RP ;
+- `ip route get {rp}` sur `fix_r2` : l'interface de sortie.
+""").format(rp=fix_rp), level=3),
             cheat_answers={"final": cheat_fix, "solve_fix": cheat_fix},
         )
         fix_rp_entry = rp_for_group(rp_info['fix_r2'], d.g_fix) or {}
@@ -2233,6 +2623,47 @@ Le site `v6` est en IPv6 seulement ; le démon `pim6d` tourne sur `v6_r1` et `v6
    `show ipv6 mroute` sur `v6_r2`. Quels autres groupes `v6_r2` connaît-il sur ce réseau, et
    pourquoi ?
 """).format(src=v6_src, group=d.v6_group)
+            + hint(tr("""
+**Indice 1.** Les commandes de PIMv6 et de MLD, et l'adresse des voisins, sont dans la section @@ref:ipv6@@ ;
+l'origine des autres groupes d'un réseau IPv6, dans la section @@ref:ipv6addr@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les commandes commencent par `ipv6` : `ip pim` est accepté sur ces routeurs, mais ne concerne que l'IPv4.
+- `show ipv6 pim neighbor` reste vide tant que PIMv6 n'est pas activé aux **deux** bouts du lien.
+- `{group}` doit apparaître dans `show ipv6 mld groups` dès qu'`iperf` tourne sur `v6_h`, avant tout envoi.
+- L'entrée est dans `show ipv6 mroute` mais rien n'arrive : `-T 16` manque à la source, dont les
+  datagrammes ont par défaut une limite de sauts de 1.
+""").format(group=d.v6_group), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, sur `v6_r1` :
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+ exit
+end
+write
+```
+
+Sur `v6_r2` :
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+  ipv6 mld
+ exit
+end
+write
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** Sur `v6_r1` : `interface eth0` / `ipv6 pim`, `interface eth1` / `ipv6 pim`. Sur
 `v6_r2` : `interface eth0` / `ipv6 pim`, `interface eth1` / `ipv6 pim` et `ipv6 mld`. Le voisin
@@ -3634,6 +4065,64 @@ Answer without any machine, using section @@ref:addressing@@:
 - MAC address of the frames sent to that group: @@{{sn_mac:[0-9a-fA-F:.-]+}}@@
 """,
     """
+**Indice 1.** Le calcul de l'adresse MAC d'un groupe IPv4, et pourquoi plusieurs groupes la partagent, sont dans la
+section @@ref:mac@@ ; le groupe *solicited-node* et l'adresse MAC d'un groupe IPv6, dans la section
+@@ref:ipv6addr@@. La nature d'une adresse se lit dans le premier tableau de la section @@ref:addressing@@.
+""": """
+**Hint 1.** How the MAC address of an IPv4 group is computed, and why several groups share it, is in section
+@@ref:mac@@; the *solicited-node* group and the MAC address of an IPv6 group are in section
+@@ref:ipv6addr@@. The type of an address is read in the first table of section @@ref:addressing@@.
+""",
+    """
+**Indice 2.**
+
+- Seuls les trois derniers octets du groupe passent dans l'adresse MAC, en **hexadécimal**, et le premier
+  des trois perd son bit de poids fort : s'il vaut 128 ou plus, retirez-lui 128.
+- L'autre adresse demandée ne change que des bits perdus : les deux derniers octets restent les mêmes.
+- Une adresse peut appartenir à deux blocs du tableau, l'un contenu dans l'autre : c'est le plus petit
+  qui donne sa nature.
+- Écrivez l'adresse IPv6 en entier, quatre chiffres par bloc, avant d'en prendre la fin : `::` et les
+  zéros de tête cachent des chiffres. L'adresse MAC, elle, se calcule sur le **groupe** trouvé, pas sur
+  l'adresse de l'hôte.
+""": """
+**Hint 2.**
+
+- Only the last three bytes of the group go into the MAC address, in **hexadecimal**, and the first of
+  the three loses its high-order bit: if it is 128 or more, subtract 128 from it.
+- The other address asked for only changes lost bits: the last two bytes stay the same.
+- An address may belong to two blocks of the table, one inside the other: the smaller one gives its type.
+- Write the IPv6 address in full, four digits per block, before taking the end of it: `::` and the
+  leading zeros hide digits. The MAC address is computed from the **group** you found, not from the
+  address of the host.
+""",
+    """
+**Indice 3.**
+
+- `{group}` : `01:00:5e`, puis {o2} − 128, {o3} et {o4} en hexadécimal, sur deux chiffres chacun
+  (`printf '%02x' N` fait la conversion).
+- Un groupe de même adresse MAC : gardez les trois derniers octets, {o2}, {o3} et {o4}, et remplacez le
+  premier par un autre nombre de 224 à 238.
+- `{scope_a}`, `{scope_b}`, `{scope_c}` : cherchez d'abord parmi les deux blocs en `/24`, puis avec le
+  premier octet (232, 233), puis, pour 239, avec le deuxième (`239.255.0.0/16`, et `239.192.0.0/14`, qui
+  va de 239.192 à 239.195).
+- `{v6_address}` : écrivez ses deux derniers blocs avec quatre chiffres chacun, gardez les **six** derniers
+  chiffres et placez-les après `ff02::1:ff`. L'adresse MAC est `33:33` suivi des **huit** derniers
+  chiffres du groupe, par paires.
+""": """
+**Hint 3.**
+
+- `{group}`: `01:00:5e`, then {o2} − 128, {o3} and {o4} in hexadecimal, two digits each
+  (`printf '%02x' N` does the conversion).
+- A group with the same MAC address: keep the last three bytes, {o2}, {o3} and {o4}, and replace the
+  first one with another number from 224 to 238.
+- `{scope_a}`, `{scope_b}`, `{scope_c}`: look first among the two `/24` blocks, then at the first byte
+  (232, 233), then, for 239, at the second one (`239.255.0.0/16`, and `239.192.0.0/14`, which goes from
+  239.192 to 239.195).
+- `{v6_address}`: write its last two blocks with four digits each, keep the last **six** digits and put
+  them after `ff02::1:ff`. The MAC address is `33:33` followed by the last **eight** digits of the group,
+  in pairs.
+""",
+    """
 **Solution.**
 
 - `{mac_group}` : ses 23 bits de poids faible donnent **`{mac}`** ;
@@ -3697,6 +4186,77 @@ multicast configuration yet (sections @@ref:igmp@@ and @@ref:frr@@).
 3. Force `igmp_h2` to use **IGMPv2** on `eth0` (section @@ref:host@@). Make `igmp_h2` join a
    group again while watching the IGMP traffic, then look at `show ip igmp groups` on
    `igmp_r1` (section @@ref:compat@@).
+""",
+    """
+**Indice 1.** Le rôle du querier est dans la section @@ref:querier@@ ; les commandes `ip igmp …` d'une interface et
+celles qui affichent son état, dans la section @@ref:frr@@ ; le réglage qui force la version d'IGMP d'un
+hôte, à la fin de la section @@ref:host@@.
+""": """
+**Hint 1.** The role of the querier is in section @@ref:querier@@; the `ip igmp …` commands of an interface and those
+that show its state are in section @@ref:frr@@; the setting that forces the IGMP version of a host is at
+the end of section @@ref:host@@.
+""",
+    """
+**Indice 2.**
+
+- Dans `show ip igmp interface`, la colonne `Querier` affiche `local` sur le routeur qui envoie les
+  requêtes, `other` sur les autres ; `QuerierIp` donne son adresse et `V` la version.
+- `show running-config` n'affiche pas `ip igmp version 3`, la valeur par défaut : ce n'est pas un oubli.
+- Forcez la version **avant** de lancer `iperf` sur `igmp_h2` : un groupe rejoint plus tôt reste en
+  version 3 dans la colonne `V` de `show ip igmp groups` jusqu'au rapport suivant.
+- Sur `igmp_h2`, la ligne `eth0` de `/proc/net/igmp` doit afficher `V2`.
+""": """
+**Hint 2.**
+
+- In `show ip igmp interface`, the `Querier` column shows `local` on the router that sends the queries,
+  `other` on the others; `QuerierIp` gives its address and `V` the version.
+- `show running-config` does not show `ip igmp version 3`, the default value: nothing is missing.
+- Force the version **before** starting `iperf` on `igmp_h2`: a group joined earlier stays at version 3 in
+  the `V` column of `show ip igmp groups` until the next report.
+- On `igmp_h2`, the `eth0` line of `/proc/net/igmp` must show `V2`.
+""",
+    """
+**Indice 3.** Sur `igmp_r1`, dans `vtysh` :
+
+```
+configure terminal
+ interface eth0
+  ip igmp
+  ip igmp version 3
+  ip igmp query-interval {query_interval}
+ exit
+end
+write
+```
+
+Sur `igmp_h2` :
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+```
+
+puis relancez `iperf -s -u -B {group}` sur `igmp_h2` et lisez `show ip igmp groups` sur `igmp_r1`.
+""": """
+**Hint 3.** On `igmp_r1`, in `vtysh`:
+
+```
+configure terminal
+ interface eth0
+  ip igmp
+  ip igmp version 3
+  ip igmp query-interval {query_interval}
+ exit
+end
+write
+```
+
+On `igmp_h2`:
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+```
+
+then start `iperf -s -u -B {group}` on `igmp_h2` again and read `show ip igmp groups` on `igmp_r1`.
 """,
     """
 **Solution.** Sur `igmp_r1` :
@@ -3764,6 +4324,63 @@ Grading: `igmp_enabled` (3: IGMP on `eth0` of `igmp_r1`), `igmp_query_interval` 
   @@{option:>Router Alert>>>router_alert|Record Route>>>record_route|Timestamp>>>timestamp|Strict Source Route>>>source_route|none>>>none}@@
 """,
     """
+**Indice 1.** Le querier d'avant votre configuration se lit dans la colonne `Querier` de `show ip igmp interface` sur
+`igmp_r2` (l'énoncé de la partie 2 le nomme aussi) ; la règle de l'élection est dans la section
+@@ref:querier@@. Les destinations, le TTL et l'option sont dans la section @@ref:igmpmsg@@, et dans ce
+qu'affiche `tcpdump -ni eth0 -v igmp` sur `igmp_h1`.
+""": """
+**Hint 1.** The querier before your configuration is read in the `Querier` column of `show ip igmp interface` on
+`igmp_r2` (the task of part 2 names it too); the rule of the election is in section @@ref:querier@@. The
+destinations, the TTL and the option are in section @@ref:igmpmsg@@, and in what
+`tcpdump -ni eth0 -v igmp` shows on `igmp_h1`.
+""",
+    """
+**Indice 2.**
+
+- Gardez l'option `-v` : sans elle, `tcpdump` n'affiche ni le TTL ni les options IP.
+- Le départ n'est émis qu'à l'arrêt d'`iperf` (Ctrl-C). En version 3, c'est encore un rapport ; un message
+  nommé `igmp leave` n'apparaît que si `igmp_h2` est forcé en **IGMPv2**.
+- L'adresse de destination est celle qui suit `>`. En version 2, le rapport et le départ ne vont pas à la
+  même adresse : ne lisez pas l'une pour l'autre.
+""": """
+**Hint 2.**
+
+- Keep the `-v` option: without it, `tcpdump` shows neither the TTL nor the IP options.
+- The leave is only sent when `iperf` stops (Ctrl-C). In version 3 it is still a report; a message named
+  `igmp leave` only appears if `igmp_h2` is forced to **IGMPv2**.
+- The destination address is the one after `>`. In version 2, the report and the leave do not go to the
+  same address: do not take one for the other.
+""",
+    """
+**Indice 3.** Laissez `tcpdump -ni eth0 -v igmp` tourner sur `igmp_h1`, et tapez sur `igmp_h2` (une adhésion de trois
+secondes en IGMPv3, puis une en IGMPv2) :
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=0
+timeout -s INT 3 iperf -s -u -B {group}
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+timeout -s INT 3 iperf -s -u -B {group}
+```
+
+Chaque message occupe deux lignes : la première donne `ttl` et, à la fin, `options (…)`, l'abréviation de
+l'option cherchée ; la seconde, la source, `>`, la destination et le nom du message. Lisez une ligne
+`igmp v3 report` et la ligne `igmp leave`.
+""": """
+**Hint 3.** Leave `tcpdump -ni eth0 -v igmp` running on `igmp_h1`, and type on `igmp_h2` (a membership of three
+seconds in IGMPv3, then one in IGMPv2):
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=0
+timeout -s INT 3 iperf -s -u -B {group}
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+timeout -s INT 3 iperf -s -u -B {group}
+```
+
+Each message takes two lines: the first one gives `ttl` and, at its end, `options (…)`, the abbreviation
+of the option you are looking for; the second one the source, `>`, the destination and the name of the
+message. Read an `igmp v3 report` line and the `igmp leave` line.
+""",
+    """
 **Solution.** Avant votre configuration, le querier était **`igmp_r2`**, le seul routeur IGMP ; le
 querier est le routeur de **plus petite adresse IP**. Rapports d'IGMPv3 vers **224.0.0.22**,
 *Leave* d'IGMPv2 vers **224.0.0.2**, **TTL 1**, option **Router Alert**.
@@ -3821,6 +4438,55 @@ this network. The bridge was created with snooping **off** (section @@ref:snoopi
    receive anything.
 4. Enable **fast leave** on the two ports of the hosts, `eth1` and `eth2`. Why must it not be
    enabled on a port that serves several hosts?
+""",
+    """
+**Indice 1.** Les commandes `ip link set … type bridge` et `bridge` du snooping, du querier et du départ rapide sont à
+la fin de la section @@ref:snooping@@ ; juste avant, elle dit ce que fait le pont de Linux tant qu'il ne
+connaît aucun querier.
+""": """
+**Hint 1.** The `ip link set … type bridge` and `bridge` commands of snooping, of the querier and of fast leave are
+at the end of section @@ref:snooping@@; just before them, it says what the Linux bridge does as long as
+it knows no querier.
+""",
+    """
+**Indice 2.**
+
+- `bridge mdb show` montre le groupe sur `eth1`, mais `snoop_h2` reçoit encore le flux : il manque un
+  querier. Après l'avoir activé, attendez une dizaine de secondes avant de refaire l'essai.
+- `ip -d link show br0` doit afficher `mcast_snooping 1`, `mcast_querier 1`, `mcast_igmp_version 3` et
+  `mcast_query_use_ifaddr 1` : une option oubliée garde sa valeur par défaut (la version 2, par exemple).
+- Le départ rapide est une option des **ports** : pour `br0`, la commande répond
+  `Operation not supported`. `bridge -d link show` affiche `fastleave on` sous chaque port réglé.
+""": """
+**Hint 2.**
+
+- `bridge mdb show` shows the group on `eth1`, but `snoop_h2` still receives the stream: a querier is
+  missing. After enabling it, wait about ten seconds before trying again.
+- `ip -d link show br0` must show `mcast_snooping 1`, `mcast_querier 1`, `mcast_igmp_version 3` and
+  `mcast_query_use_ifaddr 1`: a forgotten option keeps its default value (version 2, for instance).
+- Fast leave is an option of the **ports**: for `br0`, the command answers `Operation not supported`.
+  `bridge -d link show` shows `fastleave on` under each port that has it.
+""",
+    """
+**Indice 3.** Sur `snoop_sw` :
+
+```
+ip link set br0 type bridge mcast_snooping 1 mcast_querier 1 mcast_igmp_version 3 mcast_query_use_ifaddr 1
+bridge link set dev eth1 fastleave on
+bridge link set dev eth2 fastleave on
+```
+
+puis attendez une dizaine de secondes avant de refaire l'essai.
+""": """
+**Hint 3.** On `snoop_sw`:
+
+```
+ip link set br0 type bridge mcast_snooping 1 mcast_querier 1 mcast_igmp_version 3 mcast_query_use_ifaddr 1
+bridge link set dev eth1 fastleave on
+bridge link set dev eth2 fastleave on
+```
+
+then wait about ten seconds before trying again.
 """,
     """
 **Solution.** Snooping désactivé, le pont inonde le flux : `snoop_h2` le reçoit aussi. Avec le
@@ -3916,6 +4582,141 @@ one to the RP through `asm_l23`.
    tables again: which way does the stream go after a few seconds?
 """,
     """
+**Indice 1.** Le choix du RP et l'interface où PIM doit tourner sont dans la section @@ref:rp@@, les commandes et les
+tables à lire dans la section @@ref:frr@@, ce que font les routeurs à l'arrivée d'un récepteur puis d'une
+source dans les sections @@ref:join@@ à @@ref:spt@@. Les interfaces de chaque routeur sont dans le plan
+d'adressage de la question « Organisation du TP ».
+""": """
+**Hint 1.** The choice of the RP and the interface where PIM must run are in section @@ref:rp@@, the commands and the
+tables to read in section @@ref:frr@@, what the routers do when a receiver and then a source arrive in
+sections @@ref:join@@ to @@ref:spt@@. The interfaces of each router are in the addressing plan of the
+question about the organisation of the lab.
+""",
+    """
+**Indice 2.**
+
+- Sur `asm_r2`, `show ip pim rp-info` doit afficher `yes` dans la colonne `I am RP`. S'il affiche
+  `Unknown` et `no`, PIM manque sur l'interface qui porte l'adresse du RP.
+- `No Path to RP address specified` s'affiche tant que le routeur ne connaît pas de voisin PIM en direction
+  du RP, par exemple parce que l'autre n'est pas encore configuré : la commande est gardée. Relisez
+  `show ip pim rp-info` à la fin.
+- Après un essai manqué puis une correction, `asm_r1` peut rester jusqu'à 60 s sans rien envoyer au RP
+  (section @@ref:pimtimers@@) : attendez une minute, ou essayez avec un autre groupe de `{range}`.
+- L'interface `eth1` de `asm_r2` mène à `asm_r3` : on n'y voit pas ce que `asm_r1` et le RP s'envoient.
+  `tcpdump -ni any pim` montre les deux côtés.
+""": """
+**Hint 2.**
+
+- On `asm_r2`, `show ip pim rp-info` must show `yes` in the `I am RP` column. If it shows `Unknown` and
+  `no`, PIM is missing on the interface that holds the address of the RP.
+- `No Path to RP address specified` is displayed as long as the router knows no PIM neighbour towards the
+  RP, for instance because the other one is not configured yet: the command is kept. Read
+  `show ip pim rp-info` again at the end.
+- After a failed attempt and a correction, `asm_r1` may send nothing to the RP for up to 60 s (section
+  @@ref:pimtimers@@): wait a minute, or try with another group of `{range}`.
+- The interface `eth1` of `asm_r2` leads to `asm_r3`: what `asm_r1` and the RP send each other is not
+  seen there. `tcpdump -ni any pim` shows both sides.
+""",
+    """
+**Indice 3.** Dans `vtysh`, sur `asm_r1` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+Sur `asm_r2` :
+
+```
+configure terminal
+ interface lo
+  ip pim
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+Sur `asm_r3` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+  ip igmp
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+""": """
+**Hint 3.** In `vtysh`, on `asm_r1`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+On `asm_r2`:
+
+```
+configure terminal
+ interface lo
+  ip pim
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+On `asm_r3`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+  ip igmp
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+""",
+    """
 **Solution.** Sur `asm_r1` :
 
 ```
@@ -4001,6 +4802,53 @@ neighbours of the three links), `asm_source_lan` (1: PIM on `eth0` of `asm_r1`),
   @@{rp_answer:>Prune>>>prune|Register-Stop>>>register-stop|Graft>>>graft|Assert>>>assert}@@
 """,
     """
+**Indice 1.** L'interface RPF se lit sur `asm_r3`, dans la colonne `Input` de `show ip mroute` ou dans la colonne `OIF`
+de `show ip pim rp-info` (sections @@ref:rpf@@ et @@ref:frr@@). Les deux messages, dans l'ordre où ils sont
+échangés, sont dans la section @@ref:register@@.
+""": """
+**Hint 1.** The RPF interface is read on `asm_r3`, in the `Input` column of `show ip mroute` or in the `OIF` column of
+`show ip pim rp-info` (sections @@ref:rpf@@ and @@ref:frr@@). The two messages, in the order in which they
+are exchanged, are in section @@ref:register@@.
+""",
+    """
+**Indice 2.**
+
+- Dans `show ip mroute`, lisez la ligne dont la source est `*`, pas celle de l'adresse de `asm_src` : leurs
+  interfaces d'entrée sont différentes. La ligne `*` n'existe que si un récepteur est membre : laissez
+  `iperf -s` tourner sur `asm_h`.
+- Les deux messages ne passent qu'au début d'une source **nouvelle** pour le groupe : lancez `tcpdump` avant
+  l'émetteur, et prenez un groupe de `{range}` que vous n'avez pas encore utilisé (`asm_r1` se souvient
+  d'une source pendant 210 s).
+- Capturez sur `asm_r2` avec `-i any` : son interface `eth1` ne voit pas passer ces messages.
+""": """
+**Hint 2.**
+
+- In `show ip mroute`, read the line whose source is `*`, not the one of the address of `asm_src`: their
+  input interfaces are different. The `*` line only exists if a receiver is a member: leave `iperf -s`
+  running on `asm_h`.
+- The two messages only pass at the start of a **new** source for the group: start `tcpdump` before the
+  sender, and take a group of `{range}` that you have not used yet (`asm_r1` remembers a source for 210 s).
+- Capture on `asm_r2` with `-i any`: these messages do not pass through its interface `eth1`.
+""",
+    """
+**Indice 3.**
+
+- Sur `asm_r3`, `vtysh -c 'show ip pim rp-info'` : la colonne `OIF` de la ligne `{rp}`.
+- Laissez `tcpdump -ni any pim` tourner sur `asm_r2`, lancez `iperf -s -u -B {group}` sur `asm_h`, puis
+  `iperf -c {group} -u -T 16 -t 5 -b 50K` sur `asm_src`.
+- Le nom d'un message suit `PIMv2,`. Le premier demandé est sur les lignes de `asm_r1` **vers** `{rp}`,
+  dès le premier datagramme ; le second, sur la ligne qui part **de** `{rp}` vers `asm_r1` juste après.
+""": """
+**Hint 3.**
+
+- On `asm_r3`, `vtysh -c 'show ip pim rp-info'`: the `OIF` column of the `{rp}` line.
+- Leave `tcpdump -ni any pim` running on `asm_r2`, start `iperf -s -u -B {group}` on `asm_h`, then
+  `iperf -c {group} -u -T 16 -t 5 -b 50K` on `asm_src`.
+- The name of a message follows `PIMv2,`. The first one asked for is on the lines from `asm_r1` **to**
+  `{rp}`, from the first datagram on; the second one on the line that goes **from** `{rp}` to `asm_r1` just
+  after.
+""",
+    """
 **Solution.** Interface RPF vers le RP : **`{rpf}`** (la route statique vers `{rp}` passe par
 `asm_l23`). Les premiers datagrammes arrivent au RP dans des **Register**, le RP répond par un
 **Register-Stop**.
@@ -4050,6 +4898,102 @@ network). There is no RP (section @@ref:ssm@@).
    (`tcpdump -ni eth0 host {group}`).
 3. Also declare the groups `{extra}` as SSM groups, on both routers, without losing
    `{default}` (`show ip pim group-type`).
+""",
+    """
+**Indice 1.** Le SSM, sa plage de groupes et ce qu'il demande aux récepteurs sont dans la section @@ref:ssm@@ ; la liste
+de préfixes et les autres commandes, dans la section @@ref:frr@@ ; l'abonnement à une source avec `iperf`,
+dans la section @@ref:tools@@.
+""": """
+**Hint 1.** SSM, its range of groups and what it asks of the receivers are in section @@ref:ssm@@; the prefix list
+and the other commands are in section @@ref:frr@@; the subscription to a source with `iperf` is in
+section @@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- `{group}` n'apparaît pas dans `show ip igmp groups` de `ssm_r2` alors que `iperf` tourne : l'adhésion est
+  partie sans source (`-H` oublié), et le routeur l'ignore dans la plage SSM.
+- Votre liste de préfixes **remplace** la plage par défaut : `show ip pim group-type {group}` répond
+  `Group type : ASM` si `{default}` n'y est plus.
+- `show ip pim group-type` demande l'adresse d'un groupe : essayez-en un de chaque plage, sur **les deux**
+  routeurs.
+""": """
+**Hint 2.**
+
+- `{group}` does not appear in `show ip igmp groups` of `ssm_r2` although `iperf` is running: the join went
+  out without a source (`-H` forgotten), and the router ignores it in the SSM range.
+- Your prefix list **replaces** the default range: `show ip pim group-type {group}` answers
+  `Group type : ASM` if `{default}` is no longer in it.
+- `show ip pim group-type` needs the address of a group: try one of each range, on **both** routers.
+""",
+    """
+**Indice 3.** Dans `vtysh`, sur `ssm_r1` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
+
+Sur `ssm_r2` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+  ip igmp
+  ip igmp version 3
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
+""": """
+**Hint 3.** In `vtysh`, on `ssm_r1`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
+
+On `ssm_r2`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+  ip igmp
+  ip igmp version 3
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
 """,
     """
 **Solution.** Sur `ssm_r1` :
@@ -4145,6 +5089,87 @@ the receiver `msdp_h`), each for all groups (`{all}`). PIM runs on the link betw
    second does not.
 """,
     """
+**Indice 1.** Ce qu'un RP ignore des autres domaines, la commande de la session MSDP et celles qui l'affichent sont dans
+la section @@ref:msdp@@ ; la frontière, sa liste de préfixes et l'interface où la poser, dans la section
+@@ref:scoping@@.
+""": """
+**Hint 1.** What an RP does not know about the other domains, the command of the MSDP session and those that show it
+are in section @@ref:msdp@@; the boundary, its prefix list and the interface where it is set are in
+section @@ref:scoping@@.
+""",
+    """
+**Indice 2.**
+
+- La session se déclare sur les **deux** routeurs, les deux adresses échangées. `connecting` dans
+  `show ip msdp peer` : l'autre bout n'est pas configuré, ou vient de l'être ; comptez une trentaine de
+  secondes.
+- Une liste de préfixes refuse tout ce qu'elle ne cite pas : sans une ligne `permit` pour les autres
+  groupes, plus **aucun** flux ne sort. Et sans `le 32`, une ligne ne désigne pas les groupes contenus dans
+  la plage.
+- La frontière ne coupe pas un flux qui passait déjà : si `{scoped_group}` arrive encore, videz la table avec
+  `clear ip mroute` sur `msdp_r1` et relancez la source.
+""": """
+**Hint 2.**
+
+- The session is declared on **both** routers, with the two addresses swapped. `connecting` in
+  `show ip msdp peer`: the other end is not configured, or has just been; allow about thirty seconds.
+- A prefix list refuses everything it does not mention: without a `permit` line for the other groups, **no**
+  stream gets out any more. And without `le 32`, a line does not match the groups inside the range.
+- The boundary does not cut a stream that was already passing: if `{scoped_group}` still arrives, empty the
+  table with `clear ip mroute` on `msdp_r1` and start the source again.
+""",
+    """
+**Indice 3.** Dans `vtysh`, sur `msdp_r1` :
+
+```
+configure terminal
+ ip msdp peer {rp2} source {rp1}
+ ip prefix-list {plist} seq 5 deny {scoped} le 32
+ ip prefix-list {plist} seq 10 permit {all} le 32
+ interface {r1_link}
+  ip multicast boundary oil {plist}
+ exit
+end
+write
+```
+
+Sur `msdp_r2` :
+
+```
+configure terminal
+ ip msdp peer {rp1} source {rp2}
+end
+write
+```
+
+Attendez que `show ip msdp peer` affiche `established` (une trentaine de secondes).
+""": """
+**Hint 3.** In `vtysh`, on `msdp_r1`:
+
+```
+configure terminal
+ ip msdp peer {rp2} source {rp1}
+ ip prefix-list {plist} seq 5 deny {scoped} le 32
+ ip prefix-list {plist} seq 10 permit {all} le 32
+ interface {r1_link}
+  ip multicast boundary oil {plist}
+ exit
+end
+write
+```
+
+On `msdp_r2`:
+
+```
+configure terminal
+ ip msdp peer {rp1} source {rp2}
+end
+write
+```
+
+Wait until `show ip msdp peer` shows `established` (about thirty seconds).
+""",
+    """
 **Solution.** Chaque RP ignore les sources de l'autre domaine : `msdp_r2` a l'entrée (\\*,G) de
 son récepteur, `msdp_r1` l'entrée (S,G) de sa source, mais personne ne fait le lien. Sur
 `msdp_r1` :
@@ -4233,6 +5258,111 @@ section @@ref:diagnostic@@, from the receiver towards the source, and test with
 `fix_src`.
 """,
     """
+**Indice 1.** Outre la méthode et le tableau des symptômes de la section @@ref:diagnostic@@, relisez ce qu'un routeur
+exige de ses voisins (section @@ref:hello@@) et ce que devient un *Join* envoyé vers le RP (section
+@@ref:join@@). La configuration est dans `show running-config` ; tout ce qui peut arrêter un paquet n'y
+est pas.
+""": """
+**Hint 1.** Besides the method and the table of symptoms of section @@ref:diagnostic@@, read again what a router
+requires of its neighbours (section @@ref:hello@@) and what becomes of a *Join* sent towards the RP
+(section @@ref:join@@). The configuration is in `show running-config`; not everything that can stop a
+packet is in there.
+""",
+    """
+**Indice 2.**
+
+- Comparez `show ip pim neighbor` sur les deux routeurs : si l'un voit l'autre sans être vu, les *Hello*
+  arrivent mais sont jetés ; `nft list ruleset` compte ce que chaque règle jette. Après la correction, le
+  voisin n'apparaît qu'au *Hello* suivant (30 s au plus).
+- `show ip pim rp-info` doit donner le **même** RP, `{rp}`, sur les deux routeurs.
+- Sur `fix_r2`, l'interface indiquée par `ip route get {rp}` doit avoir un voisin PIM.
+- Pendant que `fix_src` émet, `show ip mroute` de `fix_r1` doit contenir sa source ; sinon, comparez
+  `show ip pim interface` avec la liste des interfaces du routeur.
+- Un seul RP par plage : retirez l'ancien (`no ip pim rp …`) **avant** de déclarer le nouveau, que FRR
+  refuse sinon (`Group range specified cannot exact match another`). Si `rp-info` reste ensuite vide,
+  retirez aussi le nouveau (`Unable to find specified RP`), puis déclarez-le encore une fois.
+""": """
+**Hint 2.**
+
+- Compare `show ip pim neighbor` on the two routers: if one sees the other without being seen, the
+  *Hellos* arrive but are dropped; `nft list ruleset` counts what each rule drops. After the correction,
+  the neighbour only appears at the next *Hello* (30 s at most).
+- `show ip pim rp-info` must give the **same** RP, `{rp}`, on both routers.
+- On `fix_r2`, the interface given by `ip route get {rp}` must have a PIM neighbour.
+- While `fix_src` is sending, `show ip mroute` on `fix_r1` must hold its source; otherwise compare
+  `show ip pim interface` with the list of the interfaces of the router.
+- Only one RP per range: remove the old one (`no ip pim rp …`) **before** declaring the new one, which FRR
+  otherwise refuses (`Group range specified cannot exact match another`). If `rp-info` then stays empty,
+  remove the new one too (`Unable to find specified RP`), then declare it once more.
+""",
+    """
+**Indice 3.** Sur `fix_r1`, dans `vtysh` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ exit
+end
+write
+```
+
+puis, dans un terminal de `fix_r1`, retirez la règle qui cite `pim` et rechargez le fichier :
+
+```
+sed -i '/pim/d' {nft}
+nft -f {nft}
+```
+
+Sur `fix_r2`, dans `vtysh` :
+
+```
+configure terminal
+ no ip route {rp}/32 {lb}
+ ip route {rp}/32 {la}
+ no ip pim rp {wrong} {range}
+ ip pim rp {rp} {range}
+end
+write
+```
+
+`No Path to RP address specified` peut s'afficher : la commande est tout de même gardée. Attendez une
+trentaine de secondes, puis relancez le récepteur et la source.
+""": """
+**Hint 3.** On `fix_r1`, in `vtysh`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ exit
+end
+write
+```
+
+then, in a terminal of `fix_r1`, remove the rule that mentions `pim` and load the file again:
+
+```
+sed -i '/pim/d' {nft}
+nft -f {nft}
+```
+
+On `fix_r2`, in `vtysh`:
+
+```
+configure terminal
+ no ip route {rp}/32 {lb}
+ ip route {rp}/32 {la}
+ no ip pim rp {wrong} {range}
+ ip pim rp {rp} {range}
+end
+write
+```
+
+`No Path to RP address specified` may be displayed: the command is kept all the same. Wait about thirty
+seconds, then start the receiver and the source again.
+""",
+    """
 **Solution.** Les quatre pannes :
 
 1. PIM n'est pas activé sur `eth0` de `fix_r1`, l'interface du réseau de la source : `fix_r1` ne
@@ -4294,6 +5424,45 @@ instructor will read it).
 
 @@{diagnosis:+6}@@
 """,
+    """
+**Indice 1.** Reprenez vos constats dans l'ordre de la méthode de la section @@ref:diagnostic@@, du récepteur vers la
+source ; son tableau associe les symptômes à leurs causes.
+""": """
+**Hint 1.** Take up your findings in the order of the method of section @@ref:diagnostic@@, from the receiver to the
+source; its table links the symptoms to their causes.
+""",
+    """
+**Indice 2.**
+
+- « `fix_h` ne reçoit rien » est la conséquence commune des quatre pannes : décrivez pour chacune la
+  **cause**, sur un routeur précis.
+- Une panne peut en cacher une autre : dites ce qui a changé après chaque correction (un voisin qui
+  apparaît, une entrée de plus dans `show ip mroute`), même quand le flux ne passait pas encore.
+""": """
+**Hint 2.**
+
+- "`fix_h` receives nothing" is the common consequence of the four faults: for each of them, describe the
+  **cause**, on a given router.
+- A fault may hide another one: say what changed after each correction (a neighbour that appears, one more
+  entry in `show ip mroute`), even when the stream did not get through yet.
+""",
+    """
+**Indice 3.** Une ligne par panne, sur ce modèle : le routeur, le réglage fautif, la commande qui le montre, la
+correction. Vérifiez que vos quatre lignes couvrent ces quatre lectures :
+
+- `show ip pim interface` de `fix_r1` : la liste des interfaces ;
+- `show ip pim neighbor` des deux routeurs, et `nft list ruleset` ;
+- `show ip pim rp-info` de `fix_r2` : l'adresse du RP ;
+- `ip route get {rp}` sur `fix_r2` : l'interface de sortie.
+""": """
+**Hint 3.** One line per fault, on this model: the router, the wrong setting, the command that shows it, the
+correction. Check that your four lines cover these four readings:
+
+- `show ip pim interface` of `fix_r1`: the list of the interfaces;
+- `show ip pim neighbor` of both routers, and `nft list ruleset`;
+- `show ip pim rp-info` of `fix_r2`: the address of the RP;
+- `ip route get {rp}` on `fix_r2`: the output interface.
+""",
     "fix_h reçoit le flux": "fix_h receives the stream",
     "fix_r1 voit fix_r2 comme voisin PIM": "fix_r1 sees fix_r2 as a PIM neighbour",
     "le bon RP sur fix_r2": "the right RP on fix_r2",
@@ -4324,6 +5493,85 @@ The `v6` site is IPv6 only; the `pim6d` daemon runs on `v6_r1` and `v6_r2`
    `iperf -c {group} -u -V -T 16 -t 30 -b 50K`. Read `show ipv6 mld groups` and
    `show ipv6 mroute` on `v6_r2`. Which other groups does `v6_r2` know on this network, and
    why?
+""",
+    """
+**Indice 1.** Les commandes de PIMv6 et de MLD, et l'adresse des voisins, sont dans la section @@ref:ipv6@@ ;
+l'origine des autres groupes d'un réseau IPv6, dans la section @@ref:ipv6addr@@.
+""": """
+**Hint 1.** The commands of PIMv6 and MLD, and the address of the neighbours, are in section @@ref:ipv6@@; where the
+other groups of an IPv6 network come from is in section @@ref:ipv6addr@@.
+""",
+    """
+**Indice 2.**
+
+- Les commandes commencent par `ipv6` : `ip pim` est accepté sur ces routeurs, mais ne concerne que l'IPv4.
+- `show ipv6 pim neighbor` reste vide tant que PIMv6 n'est pas activé aux **deux** bouts du lien.
+- `{group}` doit apparaître dans `show ipv6 mld groups` dès qu'`iperf` tourne sur `v6_h`, avant tout envoi.
+- L'entrée est dans `show ipv6 mroute` mais rien n'arrive : `-T 16` manque à la source, dont les
+  datagrammes ont par défaut une limite de sauts de 1.
+""": """
+**Hint 2.**
+
+- The commands start with `ipv6`: `ip pim` is accepted on these routers, but is only about IPv4.
+- `show ipv6 pim neighbor` stays empty as long as PIMv6 is not enabled at **both** ends of the link.
+- `{group}` must appear in `show ipv6 mld groups` as soon as `iperf` runs on `v6_h`, before anything is sent.
+- The entry is in `show ipv6 mroute` but nothing arrives: `-T 16` is missing at the source, whose datagrams
+  have a hop limit of 1 by default.
+""",
+    """
+**Indice 3.** Dans `vtysh`, sur `v6_r1` :
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+ exit
+end
+write
+```
+
+Sur `v6_r2` :
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+  ipv6 mld
+ exit
+end
+write
+```
+""": """
+**Hint 3.** In `vtysh`, on `v6_r1`:
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+ exit
+end
+write
+```
+
+On `v6_r2`:
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+  ipv6 mld
+ exit
+end
+write
+```
 """,
     """
 **Solution.** Sur `v6_r1` : `interface eth0` / `ipv6 pim`, `interface eth1` / `ipv6 pim`. Sur
@@ -5733,6 +6981,66 @@ Antworten Sie ohne Maschine, mit Hilfe von Abschnitt @@ref:addressing@@:
 - MAC-Adresse der an diese Gruppe gesendeten Frames: @@{{sn_mac:[0-9a-fA-F:.-]+}}@@
 """,
     """
+**Indice 1.** Le calcul de l'adresse MAC d'un groupe IPv4, et pourquoi plusieurs groupes la partagent, sont dans la
+section @@ref:mac@@ ; le groupe *solicited-node* et l'adresse MAC d'un groupe IPv6, dans la section
+@@ref:ipv6addr@@. La nature d'une adresse se lit dans le premier tableau de la section @@ref:addressing@@.
+""": """
+**Hinweis 1.** Wie die MAC-Adresse einer IPv4-Gruppe berechnet wird und warum mehrere Gruppen sie teilen, steht in
+Abschnitt @@ref:mac@@; die *Solicited-Node*-Gruppe und die MAC-Adresse einer IPv6-Gruppe stehen in
+Abschnitt @@ref:ipv6addr@@. Die Art einer Adresse lesen Sie in der ersten Tabelle von Abschnitt
+@@ref:addressing@@ ab.
+""",
+    """
+**Indice 2.**
+
+- Seuls les trois derniers octets du groupe passent dans l'adresse MAC, en **hexadécimal**, et le premier
+  des trois perd son bit de poids fort : s'il vaut 128 ou plus, retirez-lui 128.
+- L'autre adresse demandée ne change que des bits perdus : les deux derniers octets restent les mêmes.
+- Une adresse peut appartenir à deux blocs du tableau, l'un contenu dans l'autre : c'est le plus petit
+  qui donne sa nature.
+- Écrivez l'adresse IPv6 en entier, quatre chiffres par bloc, avant d'en prendre la fin : `::` et les
+  zéros de tête cachent des chiffres. L'adresse MAC, elle, se calcule sur le **groupe** trouvé, pas sur
+  l'adresse de l'hôte.
+""": """
+**Hinweis 2.**
+
+- Nur die letzten drei Bytes der Gruppe gehen in die MAC-Adresse ein, **hexadezimal**, und das erste der
+  drei verliert sein höchstwertiges Bit: Ist es 128 oder größer, ziehen Sie 128 ab.
+- Die andere gesuchte Adresse ändert nur verlorene Bits: Die letzten beiden Bytes bleiben gleich.
+- Eine Adresse kann zu zwei Blöcken der Tabelle gehören, von denen einer im anderen liegt: Der kleinere
+  bestimmt ihre Art.
+- Schreiben Sie die IPv6-Adresse vollständig aus, vier Ziffern pro Block, bevor Sie ihr Ende nehmen: `::`
+  und die führenden Nullen verbergen Ziffern. Die MAC-Adresse wird aus der gefundenen **Gruppe**
+  berechnet, nicht aus der Adresse des Hosts.
+""",
+    """
+**Indice 3.**
+
+- `{group}` : `01:00:5e`, puis {o2} − 128, {o3} et {o4} en hexadécimal, sur deux chiffres chacun
+  (`printf '%02x' N` fait la conversion).
+- Un groupe de même adresse MAC : gardez les trois derniers octets, {o2}, {o3} et {o4}, et remplacez le
+  premier par un autre nombre de 224 à 238.
+- `{scope_a}`, `{scope_b}`, `{scope_c}` : cherchez d'abord parmi les deux blocs en `/24`, puis avec le
+  premier octet (232, 233), puis, pour 239, avec le deuxième (`239.255.0.0/16`, et `239.192.0.0/14`, qui
+  va de 239.192 à 239.195).
+- `{v6_address}` : écrivez ses deux derniers blocs avec quatre chiffres chacun, gardez les **six** derniers
+  chiffres et placez-les après `ff02::1:ff`. L'adresse MAC est `33:33` suivi des **huit** derniers
+  chiffres du groupe, par paires.
+""": """
+**Hinweis 3.**
+
+- `{group}`: `01:00:5e`, dann {o2} − 128, {o3} und {o4} hexadezimal, jeweils mit zwei Ziffern
+  (`printf '%02x' N` rechnet um).
+- Eine Gruppe mit derselben MAC-Adresse: Behalten Sie die letzten drei Bytes, {o2}, {o3} und {o4}, und
+  ersetzen Sie das erste durch eine andere Zahl von 224 bis 238.
+- `{scope_a}`, `{scope_b}`, `{scope_c}`: Suchen Sie zuerst unter den beiden `/24`-Blöcken, dann mit dem
+  ersten Byte (232, 233), dann, bei 239, mit dem zweiten (`239.255.0.0/16`, und `239.192.0.0/14`, der von
+  239.192 bis 239.195 reicht).
+- `{v6_address}`: Schreiben Sie die letzten beiden Blöcke mit je vier Ziffern, behalten Sie die letzten
+  **sechs** Ziffern und setzen Sie sie hinter `ff02::1:ff`. Die MAC-Adresse ist `33:33`, gefolgt von den
+  letzten **acht** Ziffern der Gruppe, paarweise.
+""",
+    """
 **Solution.**
 
 - `{mac_group}` : ses 23 bits de poids faible donnent **`{mac}`** ;
@@ -5796,6 +7104,77 @@ keinerlei Multicast-Konfiguration (Abschnitte @@ref:igmp@@ und @@ref:frr@@).
 3. Zwingen Sie `igmp_h2`, auf `eth0` **IGMPv2** zu verwenden (Abschnitt @@ref:host@@). Lassen Sie
    `igmp_h2` erneut einer Gruppe beitreten und beobachten Sie dabei den IGMP-Verkehr; sehen Sie sich
    dann `show ip igmp groups` auf `igmp_r1` an (Abschnitt @@ref:compat@@).
+""",
+    """
+**Indice 1.** Le rôle du querier est dans la section @@ref:querier@@ ; les commandes `ip igmp …` d'une interface et
+celles qui affichent son état, dans la section @@ref:frr@@ ; le réglage qui force la version d'IGMP d'un
+hôte, à la fin de la section @@ref:host@@.
+""": """
+**Hinweis 1.** Die Rolle des Queriers steht in Abschnitt @@ref:querier@@; die `ip igmp …`-Befehle eines Interfaces und
+die Befehle, die seinen Zustand anzeigen, stehen in Abschnitt @@ref:frr@@; die Einstellung, die die
+IGMP-Version eines Hosts erzwingt, am Ende von Abschnitt @@ref:host@@.
+""",
+    """
+**Indice 2.**
+
+- Dans `show ip igmp interface`, la colonne `Querier` affiche `local` sur le routeur qui envoie les
+  requêtes, `other` sur les autres ; `QuerierIp` donne son adresse et `V` la version.
+- `show running-config` n'affiche pas `ip igmp version 3`, la valeur par défaut : ce n'est pas un oubli.
+- Forcez la version **avant** de lancer `iperf` sur `igmp_h2` : un groupe rejoint plus tôt reste en
+  version 3 dans la colonne `V` de `show ip igmp groups` jusqu'au rapport suivant.
+- Sur `igmp_h2`, la ligne `eth0` de `/proc/net/igmp` doit afficher `V2`.
+""": """
+**Hinweis 2.**
+
+- In `show ip igmp interface` zeigt die Spalte `Querier` auf dem Router, der die Anfragen sendet, `local`,
+  auf den anderen `other`; `QuerierIp` gibt seine Adresse an und `V` die Version.
+- `show running-config` zeigt `ip igmp version 3` nicht an, denn das ist der Standardwert: Es fehlt nichts.
+- Erzwingen Sie die Version, **bevor** Sie `iperf` auf `igmp_h2` starten: Eine früher beigetretene Gruppe
+  bleibt in der Spalte `V` von `show ip igmp groups` bis zum nächsten Report auf Version 3.
+- Auf `igmp_h2` muss die Zeile `eth0` von `/proc/net/igmp` `V2` anzeigen.
+""",
+    """
+**Indice 3.** Sur `igmp_r1`, dans `vtysh` :
+
+```
+configure terminal
+ interface eth0
+  ip igmp
+  ip igmp version 3
+  ip igmp query-interval {query_interval}
+ exit
+end
+write
+```
+
+Sur `igmp_h2` :
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+```
+
+puis relancez `iperf -s -u -B {group}` sur `igmp_h2` et lisez `show ip igmp groups` sur `igmp_r1`.
+""": """
+**Hinweis 3.** Auf `igmp_r1`, in `vtysh`:
+
+```
+configure terminal
+ interface eth0
+  ip igmp
+  ip igmp version 3
+  ip igmp query-interval {query_interval}
+ exit
+end
+write
+```
+
+Auf `igmp_h2`:
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+```
+
+Starten Sie dann `iperf -s -u -B {group}` auf `igmp_h2` neu und lesen Sie `show ip igmp groups` auf `igmp_r1`.
 """,
     """
 **Solution.** Sur `igmp_r1` :
@@ -5863,6 +7242,64 @@ Version), `igmp_group_v3` (1: `igmp_r1` kennt die Gruppe, der `igmp_h1` beitritt
   @@{option:>Router Alert>>>router_alert|Record Route>>>record_route|Timestamp>>>timestamp|Strict Source Route>>>source_route|keine>>>none}@@
 """,
     """
+**Indice 1.** Le querier d'avant votre configuration se lit dans la colonne `Querier` de `show ip igmp interface` sur
+`igmp_r2` (l'énoncé de la partie 2 le nomme aussi) ; la règle de l'élection est dans la section
+@@ref:querier@@. Les destinations, le TTL et l'option sont dans la section @@ref:igmpmsg@@, et dans ce
+qu'affiche `tcpdump -ni eth0 -v igmp` sur `igmp_h1`.
+""": """
+**Hinweis 1.** Den Querier vor Ihrer Konfiguration lesen Sie in der Spalte `Querier` von `show ip igmp interface` auf
+`igmp_r2` ab (die Aufgabe von Teil 2 nennt ihn auch); die Regel der Wahl steht in Abschnitt
+@@ref:querier@@. Die Ziele, die TTL und die Option stehen in Abschnitt @@ref:igmpmsg@@ und in der Ausgabe
+von `tcpdump -ni eth0 -v igmp` auf `igmp_h1`.
+""",
+    """
+**Indice 2.**
+
+- Gardez l'option `-v` : sans elle, `tcpdump` n'affiche ni le TTL ni les options IP.
+- Le départ n'est émis qu'à l'arrêt d'`iperf` (Ctrl-C). En version 3, c'est encore un rapport ; un message
+  nommé `igmp leave` n'apparaît que si `igmp_h2` est forcé en **IGMPv2**.
+- L'adresse de destination est celle qui suit `>`. En version 2, le rapport et le départ ne vont pas à la
+  même adresse : ne lisez pas l'une pour l'autre.
+""": """
+**Hinweis 2.**
+
+- Behalten Sie die Option `-v` bei: Ohne sie zeigt `tcpdump` weder die TTL noch die IP-Optionen an.
+- Der Austritt wird erst gesendet, wenn `iperf` beendet wird (Strg-C). In Version 3 ist er immer noch ein
+  Report; eine Nachricht mit dem Namen `igmp leave` erscheint nur, wenn `igmp_h2` auf **IGMPv2** gezwungen
+  ist.
+- Die Zieladresse ist die, die auf `>` folgt. In Version 2 gehen der Report und der Austritt nicht an
+  dieselbe Adresse: Verwechseln Sie die beiden nicht.
+""",
+    """
+**Indice 3.** Laissez `tcpdump -ni eth0 -v igmp` tourner sur `igmp_h1`, et tapez sur `igmp_h2` (une adhésion de trois
+secondes en IGMPv3, puis une en IGMPv2) :
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=0
+timeout -s INT 3 iperf -s -u -B {group}
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+timeout -s INT 3 iperf -s -u -B {group}
+```
+
+Chaque message occupe deux lignes : la première donne `ttl` et, à la fin, `options (…)`, l'abréviation de
+l'option cherchée ; la seconde, la source, `>`, la destination et le nom du message. Lisez une ligne
+`igmp v3 report` et la ligne `igmp leave`.
+""": """
+**Hinweis 3.** Lassen Sie `tcpdump -ni eth0 -v igmp` auf `igmp_h1` laufen und geben Sie auf `igmp_h2` ein (eine
+Mitgliedschaft von drei Sekunden in IGMPv3, dann eine in IGMPv2):
+
+```
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=0
+timeout -s INT 3 iperf -s -u -B {group}
+sysctl -w net.ipv4.conf.eth0.force_igmp_version=2
+timeout -s INT 3 iperf -s -u -B {group}
+```
+
+Jede Nachricht belegt zwei Zeilen: Die erste enthält `ttl` und am Ende `options (…)`, die Abkürzung der
+gesuchten Option; die zweite die Quelle, `>`, das Ziel und den Namen der Nachricht. Lesen Sie eine Zeile
+`igmp v3 report` und die Zeile `igmp leave`.
+""",
+    """
 **Solution.** Avant votre configuration, le querier était **`igmp_r2`**, le seul routeur IGMP ; le
 querier est le routeur de **plus petite adresse IP**. Rapports d'IGMPv3 vers **224.0.0.22**,
 *Leave* d'IGMPv2 vers **224.0.0.2**, **TTL 1**, option **Router Alert**.
@@ -5920,6 +7357,56 @@ Multicast-Router. Die Bridge wurde mit **deaktiviertem** Snooping erstellt (Absc
    `snoop_h2` darf nichts mehr empfangen.
 4. Aktivieren Sie das **schnelle Verlassen** (*fast leave*) auf den beiden Ports der Hosts, `eth1`
    und `eth2`. Warum darf man es nicht auf einem Port aktivieren, der mehrere Hosts bedient?
+""",
+    """
+**Indice 1.** Les commandes `ip link set … type bridge` et `bridge` du snooping, du querier et du départ rapide sont à
+la fin de la section @@ref:snooping@@ ; juste avant, elle dit ce que fait le pont de Linux tant qu'il ne
+connaît aucun querier.
+""": """
+**Hinweis 1.** Die Befehle `ip link set … type bridge` und `bridge` für das Snooping, den Querier und das schnelle
+Verlassen stehen am Ende von Abschnitt @@ref:snooping@@; kurz davor steht, was die Linux-Bridge tut,
+solange sie keinen Querier kennt.
+""",
+    """
+**Indice 2.**
+
+- `bridge mdb show` montre le groupe sur `eth1`, mais `snoop_h2` reçoit encore le flux : il manque un
+  querier. Après l'avoir activé, attendez une dizaine de secondes avant de refaire l'essai.
+- `ip -d link show br0` doit afficher `mcast_snooping 1`, `mcast_querier 1`, `mcast_igmp_version 3` et
+  `mcast_query_use_ifaddr 1` : une option oubliée garde sa valeur par défaut (la version 2, par exemple).
+- Le départ rapide est une option des **ports** : pour `br0`, la commande répond
+  `Operation not supported`. `bridge -d link show` affiche `fastleave on` sous chaque port réglé.
+""": """
+**Hinweis 2.**
+
+- `bridge mdb show` zeigt die Gruppe auf `eth1`, aber `snoop_h2` empfängt den Strom immer noch: Es fehlt
+  ein Querier. Warten Sie nach seiner Aktivierung etwa zehn Sekunden, bevor Sie den Versuch wiederholen.
+- `ip -d link show br0` muss `mcast_snooping 1`, `mcast_querier 1`, `mcast_igmp_version 3` und
+  `mcast_query_use_ifaddr 1` anzeigen: Eine vergessene Option behält ihren Standardwert (zum Beispiel
+  Version 2).
+- Das schnelle Verlassen ist eine Option der **Ports**: Für `br0` antwortet der Befehl
+  `Operation not supported`. `bridge -d link show` zeigt `fastleave on` unter jedem so eingestellten Port.
+""",
+    """
+**Indice 3.** Sur `snoop_sw` :
+
+```
+ip link set br0 type bridge mcast_snooping 1 mcast_querier 1 mcast_igmp_version 3 mcast_query_use_ifaddr 1
+bridge link set dev eth1 fastleave on
+bridge link set dev eth2 fastleave on
+```
+
+puis attendez une dizaine de secondes avant de refaire l'essai.
+""": """
+**Hinweis 3.** Auf `snoop_sw`:
+
+```
+ip link set br0 type bridge mcast_snooping 1 mcast_querier 1 mcast_igmp_version 3 mcast_query_use_ifaddr 1
+bridge link set dev eth1 fastleave on
+bridge link set dev eth2 fastleave on
+```
+
+Warten Sie dann etwa zehn Sekunden, bevor Sie den Versuch wiederholen.
 """,
     """
 **Solution.** Snooping désactivé, le pont inonde le flux : `snoop_h2` le reçoit aussi. Avec le
@@ -6016,6 +7503,141 @@ den kürzesten Weg von `asm_r3` zur Quelle über den direkten Link `asm_l13` und
    die Multicast-Tabellen erneut: Welchen Weg nimmt der Strom nach einigen Sekunden?
 """,
     """
+**Indice 1.** Le choix du RP et l'interface où PIM doit tourner sont dans la section @@ref:rp@@, les commandes et les
+tables à lire dans la section @@ref:frr@@, ce que font les routeurs à l'arrivée d'un récepteur puis d'une
+source dans les sections @@ref:join@@ à @@ref:spt@@. Les interfaces de chaque routeur sont dans le plan
+d'adressage de la question « Organisation du TP ».
+""": """
+**Hinweis 1.** Die Wahl des RP und das Interface, auf dem PIM laufen muss, stehen in Abschnitt @@ref:rp@@, die Befehle
+und die zu lesenden Tabellen in Abschnitt @@ref:frr@@, das Verhalten der Router bei der Ankunft eines
+Empfängers und dann einer Quelle in den Abschnitten @@ref:join@@ bis @@ref:spt@@. Die Interfaces jedes
+Routers stehen im Adressplan der Frage zur Organisation der Übung.
+""",
+    """
+**Indice 2.**
+
+- Sur `asm_r2`, `show ip pim rp-info` doit afficher `yes` dans la colonne `I am RP`. S'il affiche
+  `Unknown` et `no`, PIM manque sur l'interface qui porte l'adresse du RP.
+- `No Path to RP address specified` s'affiche tant que le routeur ne connaît pas de voisin PIM en direction
+  du RP, par exemple parce que l'autre n'est pas encore configuré : la commande est gardée. Relisez
+  `show ip pim rp-info` à la fin.
+- Après un essai manqué puis une correction, `asm_r1` peut rester jusqu'à 60 s sans rien envoyer au RP
+  (section @@ref:pimtimers@@) : attendez une minute, ou essayez avec un autre groupe de `{range}`.
+- L'interface `eth1` de `asm_r2` mène à `asm_r3` : on n'y voit pas ce que `asm_r1` et le RP s'envoient.
+  `tcpdump -ni any pim` montre les deux côtés.
+""": """
+**Hinweis 2.**
+
+- Auf `asm_r2` muss `show ip pim rp-info` in der Spalte `I am RP` `yes` anzeigen. Zeigt es `Unknown` und
+  `no`, fehlt PIM auf dem Interface, das die Adresse des RP trägt.
+- `No Path to RP address specified` erscheint, solange der Router keinen PIM-Nachbarn in Richtung des RP
+  kennt, zum Beispiel weil der andere noch nicht konfiguriert ist: Der Befehl bleibt erhalten. Lesen Sie
+  `show ip pim rp-info` am Ende erneut.
+- Nach einem misslungenen Versuch und einer Korrektur sendet `asm_r1` bis zu 60 s lang nichts an den RP
+  (Abschnitt @@ref:pimtimers@@): Warten Sie eine Minute oder nehmen Sie eine andere Gruppe aus `{range}`.
+- Das Interface `eth1` von `asm_r2` führt zu `asm_r3`: Was `asm_r1` und der RP einander senden, ist dort
+  nicht zu sehen. `tcpdump -ni any pim` zeigt beide Seiten.
+""",
+    """
+**Indice 3.** Dans `vtysh`, sur `asm_r1` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+Sur `asm_r2` :
+
+```
+configure terminal
+ interface lo
+  ip pim
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+Sur `asm_r3` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+  ip igmp
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+""": """
+**Hinweis 3.** In `vtysh`, auf `asm_r1`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+Auf `asm_r2`:
+
+```
+configure terminal
+ interface lo
+  ip pim
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+
+Auf `asm_r3`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ interface eth2
+  ip pim
+  ip igmp
+ exit
+ ip pim rp {rp} {range}
+end
+write
+```
+""",
+    """
 **Solution.** Sur `asm_r1` :
 
 ```
@@ -6100,6 +7722,53 @@ PIM-Nachbarschaften der drei Links), `asm_source_lan` (1: PIM auf `eth0` von `as
   @@{rp_answer:>Prune>>>prune|Register-Stop>>>register-stop|Graft>>>graft|Assert>>>assert}@@
 """,
     """
+**Indice 1.** L'interface RPF se lit sur `asm_r3`, dans la colonne `Input` de `show ip mroute` ou dans la colonne `OIF`
+de `show ip pim rp-info` (sections @@ref:rpf@@ et @@ref:frr@@). Les deux messages, dans l'ordre où ils sont
+échangés, sont dans la section @@ref:register@@.
+""": """
+**Hinweis 1.** Das RPF-Interface lesen Sie auf `asm_r3` ab, in der Spalte `Input` von `show ip mroute` oder in
+der Spalte `OIF` von `show ip pim rp-info` (Abschnitte @@ref:rpf@@ und @@ref:frr@@). Die beiden Nachrichten
+stehen in der Reihenfolge ihres Austauschs in Abschnitt @@ref:register@@.
+""",
+    """
+**Indice 2.**
+
+- Dans `show ip mroute`, lisez la ligne dont la source est `*`, pas celle de l'adresse de `asm_src` : leurs
+  interfaces d'entrée sont différentes. La ligne `*` n'existe que si un récepteur est membre : laissez
+  `iperf -s` tourner sur `asm_h`.
+- Les deux messages ne passent qu'au début d'une source **nouvelle** pour le groupe : lancez `tcpdump` avant
+  l'émetteur, et prenez un groupe de `{range}` que vous n'avez pas encore utilisé (`asm_r1` se souvient
+  d'une source pendant 210 s).
+- Capturez sur `asm_r2` avec `-i any` : son interface `eth1` ne voit pas passer ces messages.
+""": """
+**Hinweis 2.**
+
+- Lesen Sie in `show ip mroute` die Zeile mit der Quelle `*`, nicht die mit der Adresse von `asm_src`: Ihre
+  Eingangsinterfaces sind verschieden. Die Zeile `*` gibt es nur, wenn ein Empfänger Mitglied ist: Lassen
+  Sie `iperf -s` auf `asm_h` laufen.
+- Die beiden Nachrichten werden nur zu Beginn einer für die Gruppe **neuen** Quelle gesendet: Starten Sie
+  `tcpdump` vor dem Sender und nehmen Sie eine Gruppe aus `{range}`, die Sie noch nicht verwendet haben
+  (`asm_r1` merkt sich eine Quelle 210 s lang).
+- Zeichnen Sie auf `asm_r2` mit `-i any` auf: Durch sein Interface `eth1` gehen diese Nachrichten nicht.
+""",
+    """
+**Indice 3.**
+
+- Sur `asm_r3`, `vtysh -c 'show ip pim rp-info'` : la colonne `OIF` de la ligne `{rp}`.
+- Laissez `tcpdump -ni any pim` tourner sur `asm_r2`, lancez `iperf -s -u -B {group}` sur `asm_h`, puis
+  `iperf -c {group} -u -T 16 -t 5 -b 50K` sur `asm_src`.
+- Le nom d'un message suit `PIMv2,`. Le premier demandé est sur les lignes de `asm_r1` **vers** `{rp}`,
+  dès le premier datagramme ; le second, sur la ligne qui part **de** `{rp}` vers `asm_r1` juste après.
+""": """
+**Hinweis 3.**
+
+- Auf `asm_r3`, `vtysh -c 'show ip pim rp-info'`: die Spalte `OIF` der Zeile `{rp}`.
+- Lassen Sie `tcpdump -ni any pim` auf `asm_r2` laufen, starten Sie `iperf -s -u -B {group}` auf `asm_h`,
+  dann `iperf -c {group} -u -T 16 -t 5 -b 50K` auf `asm_src`.
+- Der Name einer Nachricht folgt auf `PIMv2,`. Die erste gesuchte steht in den Zeilen von `asm_r1` **an**
+  `{rp}`, ab dem ersten Datagramm; die zweite in der Zeile, die kurz danach **von** `{rp}` an `asm_r1` geht.
+""",
+    """
 **Solution.** Interface RPF vers le RP : **`{rpf}`** (la route statique vers `{rp}` passe par
 `asm_l23`). Les premiers datagrammes arrivent au RP dans des **Register**, le RP répond par un
 **Register-Stop**.
@@ -6149,6 +7818,103 @@ Es gibt keinen RP (Abschnitt @@ref:ssm@@).
    (`tcpdump -ni eth0 host {group}`).
 3. Deklarieren Sie auf beiden Routern auch die Gruppen `{extra}` als SSM-Gruppen, ohne
    `{default}` zu verlieren (`show ip pim group-type`).
+""",
+    """
+**Indice 1.** Le SSM, sa plage de groupes et ce qu'il demande aux récepteurs sont dans la section @@ref:ssm@@ ; la liste
+de préfixes et les autres commandes, dans la section @@ref:frr@@ ; l'abonnement à une source avec `iperf`,
+dans la section @@ref:tools@@.
+""": """
+**Hinweis 1.** SSM, sein Gruppenbereich und die Anforderungen an die Empfänger stehen in Abschnitt @@ref:ssm@@; die
+Präfixliste und die anderen Befehle in Abschnitt @@ref:frr@@; das Abonnieren einer Quelle mit `iperf` in
+Abschnitt @@ref:tools@@.
+""",
+    """
+**Indice 2.**
+
+- `{group}` n'apparaît pas dans `show ip igmp groups` de `ssm_r2` alors que `iperf` tourne : l'adhésion est
+  partie sans source (`-H` oublié), et le routeur l'ignore dans la plage SSM.
+- Votre liste de préfixes **remplace** la plage par défaut : `show ip pim group-type {group}` répond
+  `Group type : ASM` si `{default}` n'y est plus.
+- `show ip pim group-type` demande l'adresse d'un groupe : essayez-en un de chaque plage, sur **les deux**
+  routeurs.
+""": """
+**Hinweis 2.**
+
+- `{group}` erscheint nicht in `show ip igmp groups` von `ssm_r2`, obwohl `iperf` läuft: Der Beitritt ging
+  ohne Quelle hinaus (`-H` vergessen), und der Router ignoriert ihn im SSM-Bereich.
+- Ihre Präfixliste **ersetzt** den Standardbereich: `show ip pim group-type {group}` antwortet
+  `Group type : ASM`, wenn `{default}` nicht mehr darin steht.
+- `show ip pim group-type` verlangt die Adresse einer Gruppe: Probieren Sie eine aus jedem Bereich, auf
+  **beiden** Routern.
+""",
+    """
+**Indice 3.** Dans `vtysh`, sur `ssm_r1` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
+
+Sur `ssm_r2` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+  ip igmp
+  ip igmp version 3
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
+""": """
+**Hinweis 3.** In `vtysh`, auf `ssm_r1`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
+
+Auf `ssm_r2`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ interface eth1
+  ip pim
+  ip igmp
+  ip igmp version 3
+ exit
+ ip prefix-list {plist} seq 5 permit {default} le 32
+ ip prefix-list {plist} seq 10 permit {extra} le 32
+ ip pim ssm prefix-list {plist}
+end
+write
+```
 """,
     """
 **Solution.** Sur `ssm_r1` :
@@ -6244,6 +8010,89 @@ zwischen ihnen (Abschnitt @@ref:msdp@@).
    `{scoped_group}`: Der erste kommt durch, der zweite nicht.
 """,
     """
+**Indice 1.** Ce qu'un RP ignore des autres domaines, la commande de la session MSDP et celles qui l'affichent sont dans
+la section @@ref:msdp@@ ; la frontière, sa liste de préfixes et l'interface où la poser, dans la section
+@@ref:scoping@@.
+""": """
+**Hinweis 1.** Was ein RP von den anderen Domänen nicht weiß, der Befehl für die MSDP-Sitzung und die Befehle, die sie
+anzeigen, stehen in Abschnitt @@ref:msdp@@; die Grenze, ihre Präfixliste und das Interface, auf dem sie
+gesetzt wird, in Abschnitt @@ref:scoping@@.
+""",
+    """
+**Indice 2.**
+
+- La session se déclare sur les **deux** routeurs, les deux adresses échangées. `connecting` dans
+  `show ip msdp peer` : l'autre bout n'est pas configuré, ou vient de l'être ; comptez une trentaine de
+  secondes.
+- Une liste de préfixes refuse tout ce qu'elle ne cite pas : sans une ligne `permit` pour les autres
+  groupes, plus **aucun** flux ne sort. Et sans `le 32`, une ligne ne désigne pas les groupes contenus dans
+  la plage.
+- La frontière ne coupe pas un flux qui passait déjà : si `{scoped_group}` arrive encore, videz la table avec
+  `clear ip mroute` sur `msdp_r1` et relancez la source.
+""": """
+**Hinweis 2.**
+
+- Die Sitzung wird auf **beiden** Routern deklariert, mit vertauschten Adressen. `connecting` in
+  `show ip msdp peer`: Das andere Ende ist nicht konfiguriert oder wurde es gerade erst; rechnen Sie mit
+  etwa dreißig Sekunden.
+- Eine Präfixliste lehnt alles ab, was sie nicht nennt: Ohne eine `permit`-Zeile für die anderen Gruppen
+  geht **kein** Strom mehr hinaus. Und ohne `le 32` trifft eine Zeile die Gruppen innerhalb des Bereichs
+  nicht.
+- Die Grenze unterbricht keinen Strom, der schon durchging: Kommt `{scoped_group}` immer noch an, leeren Sie
+  die Tabelle mit `clear ip mroute` auf `msdp_r1` und starten Sie die Quelle neu.
+""",
+    """
+**Indice 3.** Dans `vtysh`, sur `msdp_r1` :
+
+```
+configure terminal
+ ip msdp peer {rp2} source {rp1}
+ ip prefix-list {plist} seq 5 deny {scoped} le 32
+ ip prefix-list {plist} seq 10 permit {all} le 32
+ interface {r1_link}
+  ip multicast boundary oil {plist}
+ exit
+end
+write
+```
+
+Sur `msdp_r2` :
+
+```
+configure terminal
+ ip msdp peer {rp1} source {rp2}
+end
+write
+```
+
+Attendez que `show ip msdp peer` affiche `established` (une trentaine de secondes).
+""": """
+**Hinweis 3.** In `vtysh`, auf `msdp_r1`:
+
+```
+configure terminal
+ ip msdp peer {rp2} source {rp1}
+ ip prefix-list {plist} seq 5 deny {scoped} le 32
+ ip prefix-list {plist} seq 10 permit {all} le 32
+ interface {r1_link}
+  ip multicast boundary oil {plist}
+ exit
+end
+write
+```
+
+Auf `msdp_r2`:
+
+```
+configure terminal
+ ip msdp peer {rp1} source {rp2}
+end
+write
+```
+
+Warten Sie, bis `show ip msdp peer` `established` anzeigt (etwa dreißig Sekunden).
+""",
+    """
 **Solution.** Chaque RP ignore les sources de l'autre domaine : `msdp_r2` a l'entrée (\\*,G) de
 son récepteur, `msdp_r1` l'entrée (S,G) de sa source, mais personne ne fait le lien. Sur
 `msdp_r1` :
@@ -6332,6 +8181,111 @@ der Methode aus Abschnitt @@ref:diagnostic@@, vom Empfänger zur Quelle hin, und
 `fix_src`.
 """,
     """
+**Indice 1.** Outre la méthode et le tableau des symptômes de la section @@ref:diagnostic@@, relisez ce qu'un routeur
+exige de ses voisins (section @@ref:hello@@) et ce que devient un *Join* envoyé vers le RP (section
+@@ref:join@@). La configuration est dans `show running-config` ; tout ce qui peut arrêter un paquet n'y
+est pas.
+""": """
+**Hinweis 1.** Lesen Sie neben der Methode und der Symptomtabelle von Abschnitt @@ref:diagnostic@@ noch einmal, was ein
+Router von seinen Nachbarn verlangt (Abschnitt @@ref:hello@@) und was aus einem *Join* zum RP wird
+(Abschnitt @@ref:join@@). Die Konfiguration steht in `show running-config`; nicht alles, was ein Paket
+aufhalten kann, steht dort.
+""",
+    """
+**Indice 2.**
+
+- Comparez `show ip pim neighbor` sur les deux routeurs : si l'un voit l'autre sans être vu, les *Hello*
+  arrivent mais sont jetés ; `nft list ruleset` compte ce que chaque règle jette. Après la correction, le
+  voisin n'apparaît qu'au *Hello* suivant (30 s au plus).
+- `show ip pim rp-info` doit donner le **même** RP, `{rp}`, sur les deux routeurs.
+- Sur `fix_r2`, l'interface indiquée par `ip route get {rp}` doit avoir un voisin PIM.
+- Pendant que `fix_src` émet, `show ip mroute` de `fix_r1` doit contenir sa source ; sinon, comparez
+  `show ip pim interface` avec la liste des interfaces du routeur.
+- Un seul RP par plage : retirez l'ancien (`no ip pim rp …`) **avant** de déclarer le nouveau, que FRR
+  refuse sinon (`Group range specified cannot exact match another`). Si `rp-info` reste ensuite vide,
+  retirez aussi le nouveau (`Unable to find specified RP`), puis déclarez-le encore une fois.
+""": """
+**Hinweis 2.**
+
+- Vergleichen Sie `show ip pim neighbor` auf beiden Routern: Sieht einer den anderen, ohne gesehen zu
+  werden, kommen die *Hellos* an, werden aber verworfen; `nft list ruleset` zählt, was jede Regel verwirft.
+  Nach der Korrektur erscheint der Nachbar erst beim nächsten *Hello* (höchstens 30 s).
+- `show ip pim rp-info` muss auf beiden Routern **denselben** RP angeben, `{rp}`.
+- Auf `fix_r2` muss das von `ip route get {rp}` genannte Interface einen PIM-Nachbarn haben.
+- Während `fix_src` sendet, muss `show ip mroute` auf `fix_r1` diese Quelle enthalten; vergleichen Sie sonst
+  `show ip pim interface` mit der Liste der Interfaces des Routers.
+- Nur ein RP pro Bereich: Entfernen Sie den alten (`no ip pim rp …`), **bevor** Sie den neuen deklarieren,
+  den FRR sonst ablehnt (`Group range specified cannot exact match another`). Bleibt `rp-info` danach leer,
+  entfernen Sie auch den neuen (`Unable to find specified RP`) und deklarieren Sie ihn noch einmal.
+""",
+    """
+**Indice 3.** Sur `fix_r1`, dans `vtysh` :
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ exit
+end
+write
+```
+
+puis, dans un terminal de `fix_r1`, retirez la règle qui cite `pim` et rechargez le fichier :
+
+```
+sed -i '/pim/d' {nft}
+nft -f {nft}
+```
+
+Sur `fix_r2`, dans `vtysh` :
+
+```
+configure terminal
+ no ip route {rp}/32 {lb}
+ ip route {rp}/32 {la}
+ no ip pim rp {wrong} {range}
+ ip pim rp {rp} {range}
+end
+write
+```
+
+`No Path to RP address specified` peut s'afficher : la commande est tout de même gardée. Attendez une
+trentaine de secondes, puis relancez le récepteur et la source.
+""": """
+**Hinweis 3.** Auf `fix_r1`, in `vtysh`:
+
+```
+configure terminal
+ interface eth0
+  ip pim
+ exit
+end
+write
+```
+
+Entfernen Sie dann in einem Terminal von `fix_r1` die Regel, die `pim` nennt, und laden Sie die Datei neu:
+
+```
+sed -i '/pim/d' {nft}
+nft -f {nft}
+```
+
+Auf `fix_r2`, in `vtysh`:
+
+```
+configure terminal
+ no ip route {rp}/32 {lb}
+ ip route {rp}/32 {la}
+ no ip pim rp {wrong} {range}
+ ip pim rp {rp} {range}
+end
+write
+```
+
+`No Path to RP address specified` kann erscheinen: Der Befehl bleibt trotzdem erhalten. Warten Sie etwa
+dreißig Sekunden und starten Sie dann den Empfänger und die Quelle neu.
+""",
+    """
 **Solution.** Les quatre pannes :
 
 1. PIM n'est pas activé sur `eth0` de `fix_r1`, l'interface du réseau de la source : `fix_r1` ne
@@ -6393,6 +8347,46 @@ Lehrkraft wird es lesen).
 
 @@{diagnosis:+6}@@
 """,
+    """
+**Indice 1.** Reprenez vos constats dans l'ordre de la méthode de la section @@ref:diagnostic@@, du récepteur vers la
+source ; son tableau associe les symptômes à leurs causes.
+""": """
+**Hinweis 1.** Greifen Sie Ihre Befunde in der Reihenfolge der Methode von Abschnitt @@ref:diagnostic@@ auf, vom
+Empfänger zur Quelle; dessen Tabelle ordnet den Symptomen ihre Ursachen zu.
+""",
+    """
+**Indice 2.**
+
+- « `fix_h` ne reçoit rien » est la conséquence commune des quatre pannes : décrivez pour chacune la
+  **cause**, sur un routeur précis.
+- Une panne peut en cacher une autre : dites ce qui a changé après chaque correction (un voisin qui
+  apparaît, une entrée de plus dans `show ip mroute`), même quand le flux ne passait pas encore.
+""": """
+**Hinweis 2.**
+
+- „`fix_h` empfängt nichts“ ist die gemeinsame Folge der vier Fehler: Beschreiben Sie für jeden die
+  **Ursache**, auf einem bestimmten Router.
+- Ein Fehler kann einen anderen verdecken: Sagen Sie, was sich nach jeder Korrektur geändert hat (ein
+  Nachbar, der erscheint, ein weiterer Eintrag in `show ip mroute`), auch wenn der Strom noch nicht
+  durchkam.
+""",
+    """
+**Indice 3.** Une ligne par panne, sur ce modèle : le routeur, le réglage fautif, la commande qui le montre, la
+correction. Vérifiez que vos quatre lignes couvrent ces quatre lectures :
+
+- `show ip pim interface` de `fix_r1` : la liste des interfaces ;
+- `show ip pim neighbor` des deux routeurs, et `nft list ruleset` ;
+- `show ip pim rp-info` de `fix_r2` : l'adresse du RP ;
+- `ip route get {rp}` sur `fix_r2` : l'interface de sortie.
+""": """
+**Hinweis 3.** Eine Zeile pro Fehler nach diesem Muster: der Router, die falsche Einstellung, der Befehl, der sie zeigt,
+die Korrektur. Prüfen Sie, ob Ihre vier Zeilen diese vier Ausgaben abdecken:
+
+- `show ip pim interface` von `fix_r1`: die Liste der Interfaces;
+- `show ip pim neighbor` beider Router und `nft list ruleset`;
+- `show ip pim rp-info` von `fix_r2`: die Adresse des RP;
+- `ip route get {rp}` auf `fix_r2`: das Ausgangsinterface.
+""",
     "fix_h reçoit le flux": "fix_h empfängt den Strom",
     "fix_r1 voit fix_r2 comme voisin PIM": "fix_r1 sieht fix_r2 als PIM-Nachbarn",
     "le bon RP sur fix_r2": "der richtige RP auf fix_r2",
@@ -6423,6 +8417,86 @@ Der Standort `v6` ist ein reines IPv6-Netz; der Daemon `pim6d` läuft auf `v6_r1
    `iperf -c {group} -u -V -T 16 -t 30 -b 50K`. Lesen Sie `show ipv6 mld groups` und
    `show ipv6 mroute` auf `v6_r2`. Welche anderen Gruppen kennt `v6_r2` in diesem Netz, und
    warum?
+""",
+    """
+**Indice 1.** Les commandes de PIMv6 et de MLD, et l'adresse des voisins, sont dans la section @@ref:ipv6@@ ;
+l'origine des autres groupes d'un réseau IPv6, dans la section @@ref:ipv6addr@@.
+""": """
+**Hinweis 1.** Die Befehle für PIMv6 und MLD und die Adresse der Nachbarn stehen in Abschnitt @@ref:ipv6@@; woher die
+anderen Gruppen eines IPv6-Netzes kommen, in Abschnitt @@ref:ipv6addr@@.
+""",
+    """
+**Indice 2.**
+
+- Les commandes commencent par `ipv6` : `ip pim` est accepté sur ces routeurs, mais ne concerne que l'IPv4.
+- `show ipv6 pim neighbor` reste vide tant que PIMv6 n'est pas activé aux **deux** bouts du lien.
+- `{group}` doit apparaître dans `show ipv6 mld groups` dès qu'`iperf` tourne sur `v6_h`, avant tout envoi.
+- L'entrée est dans `show ipv6 mroute` mais rien n'arrive : `-T 16` manque à la source, dont les
+  datagrammes ont par défaut une limite de sauts de 1.
+""": """
+**Hinweis 2.**
+
+- Die Befehle beginnen mit `ipv6`: `ip pim` wird auf diesen Routern angenommen, betrifft aber nur IPv4.
+- `show ipv6 pim neighbor` bleibt leer, solange PIMv6 nicht an **beiden** Enden des Links aktiviert ist.
+- `{group}` muss in `show ipv6 mld groups` erscheinen, sobald `iperf` auf `v6_h` läuft, noch bevor etwas
+  gesendet wird.
+- Der Eintrag steht in `show ipv6 mroute`, aber nichts kommt an: Bei der Quelle fehlt `-T 16`; ihre
+  Datagramme haben standardmäßig ein Hop-Limit von 1.
+""",
+    """
+**Indice 3.** Dans `vtysh`, sur `v6_r1` :
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+ exit
+end
+write
+```
+
+Sur `v6_r2` :
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+  ipv6 mld
+ exit
+end
+write
+```
+""": """
+**Hinweis 3.** In `vtysh`, auf `v6_r1`:
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+ exit
+end
+write
+```
+
+Auf `v6_r2`:
+
+```
+configure terminal
+ interface eth0
+  ipv6 pim
+ interface eth1
+  ipv6 pim
+  ipv6 mld
+ exit
+end
+write
+```
 """,
     """
 **Solution.** Sur `v6_r1` : `interface eth0` / `ipv6 pim`, `interface eth1` / `ipv6 pim`. Sur

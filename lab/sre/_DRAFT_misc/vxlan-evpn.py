@@ -31,7 +31,7 @@ from typing import Dict, List
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import NetConfigEntry, set_net_config_entry
@@ -1279,6 +1279,61 @@ interfaces de bouclage. Chaque VTEP a, sur `eth1`, un hôte du même sous-résea
 3. Essayez `ping -M do -s 1472` d'un hôte à l'autre. Que se passe-t-il, et pourquoi ? Faites passer
    ces paquets de 1500 octets **sans fragmentation**, sans changer la MTU des hôtes.
 """).format(subnet=net('st_net'), vni=d.st_vni)
+            + hint(tr("""
+**Indice 1.** L'exemple de la section @@ref:vxlan-linux@@ crée l'interface `vxlan` et son pont ; la
+liste d'inondation est dans la section @@ref:bum@@, la MTU et ses remèdes dans la section @@ref:mtu@@.
+Les adresses de bouclage des VTEP sont dans le plan d'adressage (*Organisation du TP*).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur chaque VTEP, `ip -d link show {vx}` doit montrer sa propre adresse de bouclage après `local`, et
+  le port de l'IANA après `dstport` (`8472` : l'option `dstport` a été oubliée).
+  `ip -br link show master {br}` doit lister `eth1` et `{vx}`.
+- La liste d'inondation se lit avec `bridge fdb show dev {vx}` : une ligne `00:00:00:00:00:00` par VTEP
+  distant, sur **chacun** des trois VTEP.
+- `Frag needed and DF set`, puis `Message too long` : l'hôte a retenu une MTU plus petite, pour une
+  dizaine de minutes. Après votre correction, faites-la-lui oublier avec `ip route flush cache` (réponse
+  `Read-only file system` : tapez d'abord `mount -o rw,remount /proc/sys`).
+- Changez la MTU aux **deux** bouts de chaque lien : tant qu'ils diffèrent, OSPF reste en `ExStart`
+  (`show ip ospf neighbor`) et plus rien ne passe. Il revient ensuite en moins d'une minute.
+""").format(vx=vx(d.st_vni), br=br(d.st_vni)), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `st_vtep1` :
+
+```
+{v1}
+```
+
+Sur `st_vtep2` :
+
+```
+{v2}
+```
+
+Sur `st_vtep3` :
+
+```
+{v3}
+```
+
+Puis, sur **chacun** des trois VTEP :
+
+```
+{all3}
+```
+
+et sur `st_r` :
+
+```
+{r}
+```
+""").format(v1="\n".join(c for c in ns.solution_static()['st_vtep1']['sh'] if 'dstport' in c or
+                  'fdb' in c), v2="\n".join(c for c in ns.solution_static()['st_vtep2']['sh'] if 'dstport'
+                  in c or 'fdb' in c), v3="\n".join(c for c in ns.solution_static()['st_vtep3']['sh'] if
+                  'dstport' in c or 'fdb' in c), all3="\n".join(c for c in
+                  ns.solution_static()['st_vtep1']['sh'] if 'dstport' not in c and 'fdb' not in c),
+                  r="\n".join(ns.solution_static()['st_r']['sh'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1308,6 +1363,39 @@ de 1500 octets avec DF de `st_h1` vers `st_h2` et `st_h3`, sans fragment créé 
 - nombre de paquets VXLAN que `st_vtep1` envoie pour une requête ARP de `st_h1` :
   @@{copies:>deux, un par VTEP distant>>>two|un seul, en broadcast>>>one|un par lien de st_r>>>three|aucun : st_vtep1 répond lui-même>>>none}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les en-têtes d'un paquet VXLAN, avec leurs tailles, sont dans le schéma de la section
+@@ref:vxlan-header@@ ; ce qu'un VTEP fait d'une trame diffusée, dans la section @@ref:bum@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans une capture sur `st_r`, chaque adresse est suivie d'un point et du port. Des deux ports, un seul
+  reste le même d'un flux à l'autre et dans les deux sens : c'est celui de destination.
+- Le surcoût se calcule en additionnant les en-têtes placés devant la trame d'origine, et se vérifie sur
+  la capture : la première ligne donne la longueur (`length`) de la trame extérieure, la suivante celle
+  de la trame intérieure.
+- Pas de requête ARP dans la capture ? `st_h1` connaît déjà l'adresse MAC de l'autre hôte : videz sa
+  table. Ne comptez que les paquets qui portent **la même** requête, et qui viennent de `st_vtep1`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `st_r`, dont l'interface `eth0` mène à `st_vtep1` :
+
+```
+tcpdump -nei eth0 udp
+```
+
+Sur `st_h1`, pendant la capture :
+
+```
+ip neigh flush all
+ping -c 1 st_h2
+```
+
+Le port est le nombre qui précède `: VXLAN`. Le surcoût est la différence entre les deux `length` d'un
+même paquet. Pour les copies, comptez les paquets de `st_vtep1` suivis d'une ligne
+`ARP … Request who-has`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** **4789** ; **50** ; deux, un par VTEP distant.
 
@@ -1386,6 +1474,38 @@ existent ; aucune liste d'inondation n'est configurée (sections @@ref:evpn@@ à
 3. Vérifiez que `l2_a1` joint `l2_a2` et que `l2_b2` joint `l2_b3`, mais que `l2_a1` ne joint pas
    l'adresse de `l2_b2`, pourtant dans le même sous-réseau.
 """).format(subnet=net('l2_net'), a=d.l2_vni_a, b=d.l2_vni_b)
+            + hint(tr("""
+**Indice 1.** La section @@ref:evpn-frr@@ donne la configuration d'un leaf, puis celle du spine, et le
+tableau des commandes de contrôle ; les adresses de bouclage sont dans le plan d'adressage
+(*Organisation du TP*).
+"""))
+            + hint(tr("""
+**Indice 2.** Contrôlez dans cet ordre :
+
+- la session : `show bgp l2vpn evpn summary` sur `l2_spine` doit lister les trois leaves, avec un nombre
+  dans la colonne `State/PfxRcd`. Sinon, vérifiez `update-source lo` et `activate` aux deux bouts ;
+- `0` dans cette colonne : le leaf n'annonce rien. `show bgp l2vpn evpn vni` y affiche
+  `Advertise All VNI flag: Disabled` tant qu'il manque une commande ;
+- un leaf ne voit que ses propres routes dans `show bgp l2vpn evpn route` : le spine ne les reflète pas.
+  La commande se donne pour **chaque** leaf, dans la famille `l2vpn evpn` ;
+- les adresses MAC (`extern_learn` dans `bridge fdb show dev {vx}`) n'arrivent qu'après une première
+  trame de l'hôte : lancez d'abord un `ping`.
+""").format(vx=vx(d.l2_vni_a)), level=2)
+            + hint(tr("""
+**Indice 3.** Sur **chacune** des trois leaves, dans `vtysh`, entre `configure terminal` et `end` (puis
+`write`) :
+
+```
+{leaf}
+```
+
+(`bgp router-id` est facultatif ici : FRR prend l'adresse de bouclage.) Sur `l2_spine`, de même :
+
+```
+{spine}
+```
+""").format(leaf="\n".join(c for c in ns.solution_l2()['l2_leaf1'] if 'router-id' not in c),
+                  spine="\n".join(ns.solution_l2()['l2_spine'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1418,6 +1538,37 @@ hôtes distants de ses VNI), `l2_ping` (4 : 2 par VNI), `l2_isolation` (2 : `l2_
 - le RD automatique d'un VNI est :
   @@{rd:>l'adresse du routeur suivie d'un numéro interne>>>rid_index|l'AS suivi du VNI>>>as_vni|l'adresse du routeur suivie du VNI>>>rid_vni|le même que la RT>>>rt}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le rôle de chaque type de route est dans le tableau de la section @@ref:evpn@@ ; la
+construction du RD et de la RT automatiques, dans la section @@ref:evpn-rd-rt@@ ; la règle de l'iBGP,
+dans la section @@ref:evpn-frr@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bgp l2vpn evpn vni` a une colonne pour le RD et deux pour les RT : ne les confondez pas.
+  Regardez-la sur `l2_leaf2`, qui a deux VNI, puis sur un autre leaf : cherchez ce qui change d'un VNI à
+  l'autre, et d'un leaf à l'autre.
+- Dans `show bgp l2vpn evpn route`, le type est le premier nombre entre crochets. Regardez ce que
+  contiennent les autres crochets : l'adresse d'un VTEP, ou l'adresse MAC d'un hôte (elle n'apparaît
+  qu'après un `ping`).
+- Pour le route reflector, comparez la table de `l2_leaf1` avant et après les lignes
+  `route-reflector-client` de `l2_spine`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `l2_leaf2`, après un `ping l2_a2` lancé depuis `l2_a1` :
+
+```
+vtysh -c 'show bgp l2vpn evpn vni'
+vtysh -c 'show bgp l2vpn evpn route'
+bridge fdb show dev {vx}
+```
+
+La RT est sur la ligne du VNI `{a}`, colonnes `Import RT` et `Export RT` ; le RD, dans la colonne `RD` :
+comparez le nombre qui suit les deux-points au VNI de la ligne. Dans la table des routes, cherchez celle
+qui porte l'adresse MAC de `l2_a1`, et celle qui porte l'adresse du VTEP que la dernière commande montre
+à côté de `00:00:00:00:00:00`.
+""").format(a=d.l2_vni_a, vx=vx(d.l2_vni_a)), level=3)
             + instructor(tr("""
 **Solution.** **`{rt}`** ; **3** ; **2** ; non : un routeur iBGP ne transmet pas à un voisin iBGP ce
 qu'il a appris d'un autre voisin iBGP ; l'adresse du routeur suivie d'un numéro interne.
@@ -1528,6 +1679,67 @@ statique vers le réseau extérieur `{ext}` de `irb_ext` (sections @@ref:arp-sup
 """).format(net_a=net('irb_net_a'), net_b=net('irb_net_b'), a=d.irb_vni_a, b=d.irb_vni_b, gw_a=d.ips.irb_gw_a.ip,
             gw_b=d.ips.irb_gw_b.ip, vrf=VRF, table=VRF_TABLE, l3=d.irb_l3vni, ext=net('irb_ext_net'),
             gw_mac=d.gw_mac, ext_addr=d.ips.irb_ext_addr.ip)
+            + hint(tr("""
+**Indice 1.** Les commandes du noyau, puis celles de FRR, sont dans la section @@ref:irb-linux@@ ;
+l'adresse commune de la passerelle dans la section @@ref:anycast-gw@@, la suppression ARP dans la
+section @@ref:arp-suppression@@, l'instance BGP de la VRF dans la section @@ref:type5@@.
+"""))
+            + hint(tr("""
+**Indice 2.** Avancez par étapes, en contrôlant chacune :
+
+- la passerelle : `irb_a1` joint `{gw}` ;
+- le L3VNI : `show evpn vni` doit donner le type `L3` au VNI {l3}. S'il affiche `L2`, FRR ne sait pas à
+  quelle VRF il appartient ; `show vrf vni` doit ensuite afficher `Up` ;
+- la suppression ARP : `bridge -d link show dev {vxa}` montre `neigh_suppress on` ; sur `irb_leaf2`,
+  elle se règle pour les **deux** VNI de niveau 2 ;
+- les routes : `Destination Net Unreachable` veut dire que la VRF du leaf n'a pas de route vers la
+  destination. Cherchez-la dans `ip route show vrf {vrf}` ;
+- le réseau extérieur : `irb_border` le connaît par une route **statique**. Avec
+  `redistribute connected`, il n'annoncerait que son lien vers `irb_ext`. Pour l'essai, visez `{ext}` :
+  le nom `irb_ext` désigne l'adresse du lien, qui reste injoignable.
+""").format(l3=d.irb_l3vni, vrf=VRF, vxa=vx(d.irb_vni_a), gw=d.ips.irb_gw_a.ip,
+                  ext=d.ips.irb_ext_addr.ip), level=2)
+            + hint(tr("""
+**Indice 3.** L'interface du L3VNI, sur `irb_leaf1` puis sur `irb_leaf2` :
+
+```
+{x1}
+```
+
+```
+{x2}
+```
+
+Puis, sur les **deux** leaves :
+
+```
+{both}
+```
+
+et, sur `irb_leaf2` seulement :
+
+```
+{only2}
+```
+
+Dans `vtysh` sur `irb_leaf1`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{f1}
+```
+
+Le même bloc sur `irb_leaf2`, avec `bgp router-id {lo2}`. Sur `irb_border` :
+
+```
+{fb}
+```
+""").format(x1="\n".join(c for c in ns.solution_irb()['irb_leaf1']['sh'] if 'dstport' in c),
+                  x2="\n".join(c for c in ns.solution_irb()['irb_leaf2']['sh'] if 'dstport' in c),
+                  both="\n".join(c for c in ns.solution_irb()['irb_leaf1']['sh'] if 'dstport' not in c),
+                  only2="\n".join(c for c in ns.solution_irb()['irb_leaf2']['sh'] if c not in
+                  ns.solution_irb()['irb_leaf1']['sh'] and 'dstport' not in c),
+                  f1="\n".join(ns.solution_irb()['irb_leaf1']['vtysh']), lo2=lo('irb_leaf2'),
+                  fb="\n".join(ns.solution_irb()['irb_border']['vtysh'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1564,6 +1776,48 @@ et le sous-réseau B par `irb_leaf2` ; sur `irb_border`, le sous-réseau A), `ir
 - en IRB symétrique, un leaf doit porter :
   @@{sym:>les VNI de ses hôtes, plus le L3VNI>>>own|tous les VNI de la fabrique>>>all|seulement le L3VNI>>>l3|un VNI par VTEP distant>>>per_vtep}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le trajet d'un paquet routé (quel VNI, quelles adresses MAC, quels VNI sur chaque leaf)
+est dans la section @@ref:irb@@ ; le cas d'un hôte silencieux, dans la section @@ref:type5@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans la capture, chaque paquet VXLAN prend deux lignes : le VNI est à la fin de la première, la trame
+  intérieure au début de la seconde (`source > destination`). Prenez une demande (`echo request`), pas
+  une réponse.
+- Une adresse MAC ne dit pas à qui elle appartient : comparez-la à celles des machines que proposent les
+  réponses.
+- Pour l'hôte silencieux, partez de ce qu'`irb_leaf1` sait de lui quand il n'a rien émis, et
+  demandez-vous si `irb_leaf1` porte le VNI du sous-réseau B.
+- Pour le dernier point, regardez combien d'interfaces `vxlan` a `irb_leaf1`, qui joint pourtant tous
+  les sous-réseaux.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `irb_spine`, pendant un `ping irb_b2` lancé depuis `irb_a1` :
+
+```
+tcpdump -nei eth0 udp port 4789
+```
+
+Les adresses MAC à comparer à celle de destination de la trame intérieure :
+
+```
+vtysh -c 'show evpn rmac vni all'      # sur irb_leaf1
+ip -br link show eth0                  # sur irb_b2
+ip -br link show {brb}                # sur irb_leaf2 : la passerelle
+```
+
+Sur `irb_leaf1`, les routes de la VRF et les VNI portés :
+
+```
+ip route show vrf {vrf}
+ip -br link show type vxlan
+```
+
+Dans la première liste, retirez ce que les routes de type 5 y ont mis, puis ce qui n'existe qu'après un
+paquet de l'hôte, et voyez ce qui reste pour le sous-réseau B.
+""").format(vrf=VRF, brb=br(d.irb_vni_b)), level=3)
             + instructor(tr("""
 **Solution.** **{l3}** ; la *router MAC* d'`irb_leaf2` ; injoignable : aucune route ne mène à lui
 depuis `irb_leaf1` ; les VNI de ses hôtes, plus le L3VNI.
@@ -1659,6 +1913,52 @@ configuration (section @@ref:evpn-debug@@).
 Trouvez et corrigez chaque panne sans tout reconfigurer : suivez le chemin d'une route EVPN et d'une
 trame d'un leaf à l'autre, dans les deux sens.
 """).format(vni=d.fix_vni, subnet=net('fix_net'))
+            + hint(tr("""
+**Indice 1.** La section @@ref:evpn-debug@@ donne les cinq étapes à vérifier, dans l'ordre, et un
+tableau des symptômes ; la configuration attendue d'un leaf et d'un spine est dans la section
+@@ref:evpn-frr@@.
+"""))
+            + hint(tr("""
+**Indice 2.** Les deux leaves devraient être le miroir l'un de l'autre : lancez chaque commande sur les
+deux, et cherchez la différence.
+
+- `ip -d link show {vx}` : le VNI est le nombre qui suit `vxlan id` ; le nom de l'interface ne prouve
+  rien.
+- `ip -br link show master {br}` : deux ports attendus, `eth1` et `{vx}`.
+- `show bgp l2vpn evpn vni` : `Advertise All VNI flag`, et le nombre de VNI que BGP connaît.
+- `show running-config` sur `fix_spine` : les mêmes lignes pour les deux voisins.
+
+Une panne en cache une autre, et un `ping` qui passe ne prouve pas que les quatre sont corrigées :
+comptez-les.
+""").format(vx=vx(d.fix_vni), br=br(d.fix_vni)), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_leaf1` :
+
+```
+{l1}
+```
+
+Sur `fix_leaf2` :
+
+```
+{l2}
+```
+
+puis dans `vtysh`, entre `configure terminal` et `end` (et `write`) :
+
+```
+{f2}
+```
+
+Sur `fix_spine`, de même dans `vtysh` :
+
+```
+{sp}
+```
+""").format(l1="\n".join(ns.solution_fix()['fix_leaf1']['sh']),
+                  l2="\n".join(ns.solution_fix()['fix_leaf2']['sh']),
+                  f2="\n".join(ns.solution_fix()['fix_leaf2']['vtysh']),
+                  sp="\n".join(ns.solution_fix()['fix_spine']['vtysh'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1682,6 +1982,34 @@ d'`eth1`), `fix_ping` (4), `fix_macs` (2 : `fix_leaf1` a installé l'adresse MAC
 - `fix_leaf2` recevait les routes de `fix_leaf1` :
   @@{rr:>non, tant que fix_leaf1 n'était pas client du route reflector>>>rr_client|oui, dès que la session était établie>>>yes|non, tant que les RT différaient>>>rt|non, tant que l'interface vxlan était hors du pont>>>bridge}@@
 """)
+            + hint(tr("""
+**Indice 1.** Ce que l'on peut changer sur une interface `vxlan` existante est dans la liste de la
+section @@ref:vxlan-linux@@ ; ce qu'un routeur iBGP transmet à ses voisins, dans la section
+@@ref:evpn-frr@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour le VNI, le noyau répond lui-même : essayez de changer celui d'une interface `vxlan`, et lisez son
+  message.
+- Pour les routes, suivez le chemin de l'une d'elles : `fix_leaf1` l'annonce au spine, puis le spine la
+  transmet, ou non, à `fix_leaf2`. Regardez quel rôle la configuration du spine donne à chaque voisin.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_leaf2`, la commande que propose l'une des réponses, avec un numéro quelconque :
+
+```
+ip link set {vx} type vxlan id 100
+```
+
+Sur `fix_spine`, le rôle donné à chaque voisin :
+
+```
+vtysh -c 'show running-config' | grep neighbor
+```
+
+Relisez alors le paragraphe de la section @@ref:evpn-frr@@ qui suit l'exemple du leaf.
+""").format(vx=vx(d.fix_vni)), level=3)
             + instructor(tr("""
 **Solution.** Il faut la supprimer et la recréer (« Cannot change VNI ») ; non, tant que `fix_leaf1`
 n'était pas client du route reflector.
@@ -1753,6 +2081,38 @@ de liste d'inondation : le trafic BUM du VNI **{vni}** doit passer par le groupe
 3. Vérifiez que les hôtes se joignent ; regardez `show ip mroute` sur `mc_r` et la table des
    interfaces `vxlan`.
 """).format(br=br(d.mc_vni), subnet=net('mc_net'), vni=d.mc_vni, group=d.mc_group)
+            + hint(tr("""
+**Indice 1.** La section @@ref:mcast-underlay@@ a tout : la création de l'interface avec un groupe, ses
+trois pièges, et la configuration du routeur.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `'group' requires 'dev' to be specified` : donnez l'interface qui mène à `mc_r`. N'ajoutez pas
+  `local`.
+- Tout semble en place, mais aucun `ping` ne passe : lisez le TTL dans `ip -d link show {vx}`.
+  `ttl auto` veut dire 1 pour un groupe, et `mc_r` ne route pas ces paquets. Il se change à chaud
+  (`ip link set {vx} type vxlan ttl …`).
+- Sur `mc_r`, `show ip igmp groups` doit lister `{group}` sur les **trois** interfaces, et
+  `show ip pim rp-info` répondre `yes` sous `I am RP`. N'oubliez pas `ip pim` sur `lo`, qui porte
+  l'adresse du RP ; le message `No Path to RP address specified`, affiché avant cette commande, est sans
+  gravité.
+- Les entrées `(S,G)` de `show ip mroute` n'apparaissent qu'après un premier paquet d'un hôte.
+""").format(vx=vx(d.mc_vni), group=d.mc_group), level=2)
+            + hint(tr("""
+**Indice 3.** Sur **chacun** des trois VTEP :
+
+```
+{v}
+```
+
+Sur `mc_r`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{r}
+```
+""").format(v="\n".join(ns.solution_mcast()['mc_vtep1']['sh']),
+                  r="\n".join(ns.solution_mcast()['mc_r']['vtysh'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2751,6 +3111,103 @@ loopback interfaces. Each VTEP has, on `eth1`, a host of the same subnet `{subne
    packets through **without fragmentation**, without changing the MTU of the hosts.
 """,
     """
+**Indice 1.** L'exemple de la section @@ref:vxlan-linux@@ crée l'interface `vxlan` et son pont ; la
+liste d'inondation est dans la section @@ref:bum@@, la MTU et ses remèdes dans la section @@ref:mtu@@.
+Les adresses de bouclage des VTEP sont dans le plan d'adressage (*Organisation du TP*).
+""": """
+**Hint 1.** The example of section @@ref:vxlan-linux@@ creates the `vxlan` interface and its bridge;
+the flood list is in section @@ref:bum@@, the MTU and its remedies in section @@ref:mtu@@. The loopback
+addresses of the VTEPs are in the addressing plan (*Organisation of the lab*).
+""",
+    """
+**Indice 2.**
+
+- Sur chaque VTEP, `ip -d link show {vx}` doit montrer sa propre adresse de bouclage après `local`, et
+  le port de l'IANA après `dstport` (`8472` : l'option `dstport` a été oubliée).
+  `ip -br link show master {br}` doit lister `eth1` et `{vx}`.
+- La liste d'inondation se lit avec `bridge fdb show dev {vx}` : une ligne `00:00:00:00:00:00` par VTEP
+  distant, sur **chacun** des trois VTEP.
+- `Frag needed and DF set`, puis `Message too long` : l'hôte a retenu une MTU plus petite, pour une
+  dizaine de minutes. Après votre correction, faites-la-lui oublier avec `ip route flush cache` (réponse
+  `Read-only file system` : tapez d'abord `mount -o rw,remount /proc/sys`).
+- Changez la MTU aux **deux** bouts de chaque lien : tant qu'ils diffèrent, OSPF reste en `ExStart`
+  (`show ip ospf neighbor`) et plus rien ne passe. Il revient ensuite en moins d'une minute.
+""": """
+**Hint 2.**
+
+- On each VTEP, `ip -d link show {vx}` must show its own loopback address after `local`, and the IANA
+  port after `dstport` (`8472`: the `dstport` option was forgotten). `ip -br link show master {br}` must
+  list `eth1` and `{vx}`.
+- The flood list is read with `bridge fdb show dev {vx}`: one `00:00:00:00:00:00` line per remote VTEP,
+  on **each** of the three VTEPs.
+- `Frag needed and DF set`, then `Message too long`: the host has remembered a smaller MTU, for about
+  ten minutes. After your correction, make it forget it with `ip route flush cache` (answer
+  `Read-only file system`: first type `mount -o rw,remount /proc/sys`).
+- Change the MTU at **both** ends of each link: as long as they differ, OSPF stays in `ExStart`
+  (`show ip ospf neighbor`) and nothing gets through any more. It then comes back in less than a minute.
+""",
+    """
+**Indice 3.** Sur `st_vtep1` :
+
+```
+{v1}
+```
+
+Sur `st_vtep2` :
+
+```
+{v2}
+```
+
+Sur `st_vtep3` :
+
+```
+{v3}
+```
+
+Puis, sur **chacun** des trois VTEP :
+
+```
+{all3}
+```
+
+et sur `st_r` :
+
+```
+{r}
+```
+""": """
+**Hint 3.** On `st_vtep1`:
+
+```
+{v1}
+```
+
+On `st_vtep2`:
+
+```
+{v2}
+```
+
+On `st_vtep3`:
+
+```
+{v3}
+```
+
+Then, on **each** of the three VTEPs:
+
+```
+{all3}
+```
+
+and on `st_r`:
+
+```
+{r}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2794,6 +3251,69 @@ ping with DF from `st_h1` to `st_h2` and `st_h3`, with no fragment created by `s
   the VXLAN header): @@{overhead:[0-9]+}@@
 - number of VXLAN packets that `st_vtep1` sends for an ARP request of `st_h1`:
   @@{copies:>two, one per remote VTEP>>>two|a single one, as a broadcast>>>one|one per link of st_r>>>three|none: st_vtep1 answers itself>>>none}@@
+""",
+    """
+**Indice 1.** Les en-têtes d'un paquet VXLAN, avec leurs tailles, sont dans le schéma de la section
+@@ref:vxlan-header@@ ; ce qu'un VTEP fait d'une trame diffusée, dans la section @@ref:bum@@.
+""": """
+**Hint 1.** The headers of a VXLAN packet, with their sizes, are in the diagram of section
+@@ref:vxlan-header@@; what a VTEP does with a broadcast frame, in section @@ref:bum@@.
+""",
+    """
+**Indice 2.**
+
+- Dans une capture sur `st_r`, chaque adresse est suivie d'un point et du port. Des deux ports, un seul
+  reste le même d'un flux à l'autre et dans les deux sens : c'est celui de destination.
+- Le surcoût se calcule en additionnant les en-têtes placés devant la trame d'origine, et se vérifie sur
+  la capture : la première ligne donne la longueur (`length`) de la trame extérieure, la suivante celle
+  de la trame intérieure.
+- Pas de requête ARP dans la capture ? `st_h1` connaît déjà l'adresse MAC de l'autre hôte : videz sa
+  table. Ne comptez que les paquets qui portent **la même** requête, et qui viennent de `st_vtep1`.
+""": """
+**Hint 2.**
+
+- In a capture on `st_r`, each address is followed by a dot and the port. Of the two ports, only one
+  stays the same from one flow to another and in both directions: it is the destination one.
+- The overhead is computed by adding up the headers placed in front of the original frame, and is
+  checked on the capture: the first line gives the length (`length`) of the outer frame, the next one
+  that of the inner frame.
+- No ARP request in the capture? `st_h1` already knows the MAC address of the other host: empty its
+  table. Count only the packets that carry **the same** request, and that come from `st_vtep1`.
+""",
+    """
+**Indice 3.** Sur `st_r`, dont l'interface `eth0` mène à `st_vtep1` :
+
+```
+tcpdump -nei eth0 udp
+```
+
+Sur `st_h1`, pendant la capture :
+
+```
+ip neigh flush all
+ping -c 1 st_h2
+```
+
+Le port est le nombre qui précède `: VXLAN`. Le surcoût est la différence entre les deux `length` d'un
+même paquet. Pour les copies, comptez les paquets de `st_vtep1` suivis d'une ligne
+`ARP … Request who-has`.
+""": """
+**Hint 3.** On `st_r`, whose interface `eth0` leads to `st_vtep1`:
+
+```
+tcpdump -nei eth0 udp
+```
+
+On `st_h1`, during the capture:
+
+```
+ip neigh flush all
+ping -c 1 st_h2
+```
+
+The port is the number before `: VXLAN`. The overhead is the difference between the two `length` values
+of one packet. For the copies, count the packets of `st_vtep1` followed by a line
+`ARP … Request who-has`.
 """,
     """
 **Solution.** **4789** ; **50** ; deux, un par VTEP distant.
@@ -2844,6 +3364,65 @@ configured (sections @@ref:evpn@@ to @@ref:evpn-frr@@).
    reach the address of `l2_b2`, although it is in the same subnet.
 """,
     """
+**Indice 1.** La section @@ref:evpn-frr@@ donne la configuration d'un leaf, puis celle du spine, et le
+tableau des commandes de contrôle ; les adresses de bouclage sont dans le plan d'adressage
+(*Organisation du TP*).
+""": """
+**Hint 1.** Section @@ref:evpn-frr@@ gives the configuration of a leaf, then that of the spine, and
+the table of the commands to check them; the loopback addresses are in the addressing plan
+(*Organisation of the lab*).
+""",
+    """
+**Indice 2.** Contrôlez dans cet ordre :
+
+- la session : `show bgp l2vpn evpn summary` sur `l2_spine` doit lister les trois leaves, avec un nombre
+  dans la colonne `State/PfxRcd`. Sinon, vérifiez `update-source lo` et `activate` aux deux bouts ;
+- `0` dans cette colonne : le leaf n'annonce rien. `show bgp l2vpn evpn vni` y affiche
+  `Advertise All VNI flag: Disabled` tant qu'il manque une commande ;
+- un leaf ne voit que ses propres routes dans `show bgp l2vpn evpn route` : le spine ne les reflète pas.
+  La commande se donne pour **chaque** leaf, dans la famille `l2vpn evpn` ;
+- les adresses MAC (`extern_learn` dans `bridge fdb show dev {vx}`) n'arrivent qu'après une première
+  trame de l'hôte : lancez d'abord un `ping`.
+""": """
+**Hint 2.** Check in this order:
+
+- the session: `show bgp l2vpn evpn summary` on `l2_spine` must list the three leaves, with a number in
+  the `State/PfxRcd` column. Otherwise, check `update-source lo` and `activate` at both ends;
+- `0` in this column: the leaf announces nothing. `show bgp l2vpn evpn vni` displays
+  `Advertise All VNI flag: Disabled` on it as long as a command is missing;
+- a leaf sees only its own routes in `show bgp l2vpn evpn route`: the spine does not reflect them. The
+  command is given for **each** leaf, in the `l2vpn evpn` family;
+- the MAC addresses (`extern_learn` in `bridge fdb show dev {vx}`) arrive only after a first frame of
+  the host: run a `ping` first.
+""",
+    """
+**Indice 3.** Sur **chacune** des trois leaves, dans `vtysh`, entre `configure terminal` et `end` (puis
+`write`) :
+
+```
+{leaf}
+```
+
+(`bgp router-id` est facultatif ici : FRR prend l'adresse de bouclage.) Sur `l2_spine`, de même :
+
+```
+{spine}
+```
+""": """
+**Hint 3.** On **each** of the three leaves, in `vtysh`, between `configure terminal` and `end` (then
+`write`):
+
+```
+{leaf}
+```
+
+(`bgp router-id` is optional here: FRR takes the loopback address.) On `l2_spine`, likewise:
+
+```
+{spine}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2892,6 +3471,63 @@ each).
   @@{rr:>no: an iBGP router does not pass on to an iBGP neighbour what it learned from another iBGP neighbour>>>ibgp|yes: the spine passes on every route>>>yes|no: the RTs differ>>>rt|yes, but without the type 3 routes>>>type3}@@
 - the automatic RD of a VNI is:
   @@{rd:>the address of the router followed by an internal number>>>rid_index|the AS followed by the VNI>>>as_vni|the address of the router followed by the VNI>>>rid_vni|the same as the RT>>>rt}@@
+""",
+    """
+**Indice 1.** Le rôle de chaque type de route est dans le tableau de la section @@ref:evpn@@ ; la
+construction du RD et de la RT automatiques, dans la section @@ref:evpn-rd-rt@@ ; la règle de l'iBGP,
+dans la section @@ref:evpn-frr@@.
+""": """
+**Hint 1.** The role of each route type is in the table of section @@ref:evpn@@; the construction of
+the automatic RD and RT, in section @@ref:evpn-rd-rt@@; the iBGP rule, in section @@ref:evpn-frr@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp l2vpn evpn vni` a une colonne pour le RD et deux pour les RT : ne les confondez pas.
+  Regardez-la sur `l2_leaf2`, qui a deux VNI, puis sur un autre leaf : cherchez ce qui change d'un VNI à
+  l'autre, et d'un leaf à l'autre.
+- Dans `show bgp l2vpn evpn route`, le type est le premier nombre entre crochets. Regardez ce que
+  contiennent les autres crochets : l'adresse d'un VTEP, ou l'adresse MAC d'un hôte (elle n'apparaît
+  qu'après un `ping`).
+- Pour le route reflector, comparez la table de `l2_leaf1` avant et après les lignes
+  `route-reflector-client` de `l2_spine`.
+""": """
+**Hint 2.**
+
+- `show bgp l2vpn evpn vni` has one column for the RD and two for the RTs: do not mix them up. Look at
+  it on `l2_leaf2`, which has two VNIs, then on another leaf: look for what changes from one VNI to the
+  other, and from one leaf to another.
+- In `show bgp l2vpn evpn route`, the type is the first number between brackets. Look at what the other
+  brackets hold: the address of a VTEP, or the MAC address of a host (it appears only after a `ping`).
+- For the route reflector, compare the table of `l2_leaf1` before and after the `route-reflector-client`
+  lines of `l2_spine`.
+""",
+    """
+**Indice 3.** Sur `l2_leaf2`, après un `ping l2_a2` lancé depuis `l2_a1` :
+
+```
+vtysh -c 'show bgp l2vpn evpn vni'
+vtysh -c 'show bgp l2vpn evpn route'
+bridge fdb show dev {vx}
+```
+
+La RT est sur la ligne du VNI `{a}`, colonnes `Import RT` et `Export RT` ; le RD, dans la colonne `RD` :
+comparez le nombre qui suit les deux-points au VNI de la ligne. Dans la table des routes, cherchez celle
+qui porte l'adresse MAC de `l2_a1`, et celle qui porte l'adresse du VTEP que la dernière commande montre
+à côté de `00:00:00:00:00:00`.
+""": """
+**Hint 3.** On `l2_leaf2`, after a `ping l2_a2` run from `l2_a1`:
+
+```
+vtysh -c 'show bgp l2vpn evpn vni'
+vtysh -c 'show bgp l2vpn evpn route'
+bridge fdb show dev {vx}
+```
+
+The RT is on the line of VNI `{a}`, columns `Import RT` and `Export RT`; the RD, in the `RD` column:
+compare the number after the colon with the VNI of the line. In the table of the routes, look for the
+one that carries the MAC address of `l2_a1`, and the one that carries the address of the VTEP that the
+last command shows beside `00:00:00:00:00:00`.
 """,
     """
 **Solution.** **`{rt}`** ; **3** ; **2** ; non : un routeur iBGP ne transmet pas à un voisin iBGP ce
@@ -2959,6 +3595,111 @@ network `{ext}` of `irb_ext` (sections @@ref:arp-suppression@@ to @@ref:type5@@)
    `irb_spine`): which VNI, which inner MAC addresses?
 """,
     """
+**Indice 1.** Les commandes du noyau, puis celles de FRR, sont dans la section @@ref:irb-linux@@ ;
+l'adresse commune de la passerelle dans la section @@ref:anycast-gw@@, la suppression ARP dans la
+section @@ref:arp-suppression@@, l'instance BGP de la VRF dans la section @@ref:type5@@.
+""": """
+**Hint 1.** The commands of the kernel, then those of FRR, are in section @@ref:irb-linux@@; the
+common address of the gateway in section @@ref:anycast-gw@@, the ARP suppression in section
+@@ref:arp-suppression@@, the BGP instance of the VRF in section @@ref:type5@@.
+""",
+    """
+**Indice 2.** Avancez par étapes, en contrôlant chacune :
+
+- la passerelle : `irb_a1` joint `{gw}` ;
+- le L3VNI : `show evpn vni` doit donner le type `L3` au VNI {l3}. S'il affiche `L2`, FRR ne sait pas à
+  quelle VRF il appartient ; `show vrf vni` doit ensuite afficher `Up` ;
+- la suppression ARP : `bridge -d link show dev {vxa}` montre `neigh_suppress on` ; sur `irb_leaf2`,
+  elle se règle pour les **deux** VNI de niveau 2 ;
+- les routes : `Destination Net Unreachable` veut dire que la VRF du leaf n'a pas de route vers la
+  destination. Cherchez-la dans `ip route show vrf {vrf}` ;
+- le réseau extérieur : `irb_border` le connaît par une route **statique**. Avec
+  `redistribute connected`, il n'annoncerait que son lien vers `irb_ext`. Pour l'essai, visez `{ext}` :
+  le nom `irb_ext` désigne l'adresse du lien, qui reste injoignable.
+""": """
+**Hint 2.** Go step by step, checking each one:
+
+- the gateway: `irb_a1` reaches `{gw}`;
+- the L3VNI: `show evpn vni` must give the type `L3` to VNI {l3}. If it displays `L2`, FRR does not know
+  to which VRF it belongs; `show vrf vni` must then display `Up`;
+- the ARP suppression: `bridge -d link show dev {vxa}` shows `neigh_suppress on`; on `irb_leaf2`, it is
+  set for the **two** layer-2 VNIs;
+- the routes: `Destination Net Unreachable` means that the VRF of the leaf has no route to the
+  destination. Look for it in `ip route show vrf {vrf}`;
+- the external network: `irb_border` knows it through a **static** route. With `redistribute connected`,
+  it would announce only its link to `irb_ext`. For the test, aim at `{ext}`: the name `irb_ext` means
+  the address of the link, which stays unreachable.
+""",
+    """
+**Indice 3.** L'interface du L3VNI, sur `irb_leaf1` puis sur `irb_leaf2` :
+
+```
+{x1}
+```
+
+```
+{x2}
+```
+
+Puis, sur les **deux** leaves :
+
+```
+{both}
+```
+
+et, sur `irb_leaf2` seulement :
+
+```
+{only2}
+```
+
+Dans `vtysh` sur `irb_leaf1`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{f1}
+```
+
+Le même bloc sur `irb_leaf2`, avec `bgp router-id {lo2}`. Sur `irb_border` :
+
+```
+{fb}
+```
+""": """
+**Hint 3.** The interface of the L3VNI, on `irb_leaf1` then on `irb_leaf2`:
+
+```
+{x1}
+```
+
+```
+{x2}
+```
+
+Then, on **both** leaves:
+
+```
+{both}
+```
+
+and, on `irb_leaf2` only:
+
+```
+{only2}
+```
+
+In `vtysh` on `irb_leaf1`, between `configure terminal` and `end` (then `write`):
+
+```
+{f1}
+```
+
+The same block on `irb_leaf2`, with `bgp router-id {lo2}`. On `irb_border`:
+
+```
+{fb}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3018,6 +3759,87 @@ and subnet B via `irb_leaf2`; on `irb_border`, subnet A), `irb_ping` (6: `irb_a1
   @@{sym:>the VNIs of its hosts, plus the L3VNI>>>own|every VNI of the fabric>>>all|only the L3VNI>>>l3|one VNI per remote VTEP>>>per_vtep}@@
 """,
     """
+**Indice 1.** Le trajet d'un paquet routé (quel VNI, quelles adresses MAC, quels VNI sur chaque leaf)
+est dans la section @@ref:irb@@ ; le cas d'un hôte silencieux, dans la section @@ref:type5@@.
+""": """
+**Hint 1.** The path of a routed packet (which VNI, which MAC addresses, which VNIs on each leaf) is
+in section @@ref:irb@@; the case of a silent host, in section @@ref:type5@@.
+""",
+    """
+**Indice 2.**
+
+- Dans la capture, chaque paquet VXLAN prend deux lignes : le VNI est à la fin de la première, la trame
+  intérieure au début de la seconde (`source > destination`). Prenez une demande (`echo request`), pas
+  une réponse.
+- Une adresse MAC ne dit pas à qui elle appartient : comparez-la à celles des machines que proposent les
+  réponses.
+- Pour l'hôte silencieux, partez de ce qu'`irb_leaf1` sait de lui quand il n'a rien émis, et
+  demandez-vous si `irb_leaf1` porte le VNI du sous-réseau B.
+- Pour le dernier point, regardez combien d'interfaces `vxlan` a `irb_leaf1`, qui joint pourtant tous
+  les sous-réseaux.
+""": """
+**Hint 2.**
+
+- In the capture, each VXLAN packet takes two lines: the VNI is at the end of the first one, the inner
+  frame at the beginning of the second one (`source > destination`). Take a request (`echo request`),
+  not a reply.
+- A MAC address does not say whose it is: compare it with those of the machines that the answers
+  propose.
+- For the silent host, start from what `irb_leaf1` knows about it when it has sent nothing, and ask
+  yourself whether `irb_leaf1` carries the VNI of subnet B.
+- For the last item, look at how many `vxlan` interfaces `irb_leaf1` has, although it reaches all the
+  subnets.
+""",
+    """
+**Indice 3.** Sur `irb_spine`, pendant un `ping irb_b2` lancé depuis `irb_a1` :
+
+```
+tcpdump -nei eth0 udp port 4789
+```
+
+Les adresses MAC à comparer à celle de destination de la trame intérieure :
+
+```
+vtysh -c 'show evpn rmac vni all'      # sur irb_leaf1
+ip -br link show eth0                  # sur irb_b2
+ip -br link show {brb}                # sur irb_leaf2 : la passerelle
+```
+
+Sur `irb_leaf1`, les routes de la VRF et les VNI portés :
+
+```
+ip route show vrf {vrf}
+ip -br link show type vxlan
+```
+
+Dans la première liste, retirez ce que les routes de type 5 y ont mis, puis ce qui n'existe qu'après un
+paquet de l'hôte, et voyez ce qui reste pour le sous-réseau B.
+""": """
+**Hint 3.** On `irb_spine`, during a `ping irb_b2` run from `irb_a1`:
+
+```
+tcpdump -nei eth0 udp port 4789
+```
+
+The MAC addresses to compare with the destination one of the inner frame:
+
+```
+vtysh -c 'show evpn rmac vni all'      # on irb_leaf1
+ip -br link show eth0                  # on irb_b2
+ip -br link show {brb}                # on irb_leaf2: the gateway
+```
+
+On `irb_leaf1`, the routes of the VRF and the VNIs it carries:
+
+```
+ip route show vrf {vrf}
+ip -br link show type vxlan
+```
+
+In the first list, take away what the type-5 routes have put there, then what exists only after a packet
+of the host, and see what is left for subnet B.
+""",
+    """
 **Solution.** **{l3}** ; la *router MAC* d'`irb_leaf2` ; injoignable : aucune route ne mène à lui
 depuis `irb_leaf1` ; les VNI de ses hôtes, plus le L3VNI.
 
@@ -3062,6 +3884,87 @@ Find and fix each fault without reconfiguring everything: follow the path of an 
 frame from one leaf to the other, in both directions.
 """,
     """
+**Indice 1.** La section @@ref:evpn-debug@@ donne les cinq étapes à vérifier, dans l'ordre, et un
+tableau des symptômes ; la configuration attendue d'un leaf et d'un spine est dans la section
+@@ref:evpn-frr@@.
+""": """
+**Hint 1.** Section @@ref:evpn-debug@@ gives the five steps to check, in order, and a table of the
+symptoms; the expected configuration of a leaf and of a spine is in section @@ref:evpn-frr@@.
+""",
+    """
+**Indice 2.** Les deux leaves devraient être le miroir l'un de l'autre : lancez chaque commande sur les
+deux, et cherchez la différence.
+
+- `ip -d link show {vx}` : le VNI est le nombre qui suit `vxlan id` ; le nom de l'interface ne prouve
+  rien.
+- `ip -br link show master {br}` : deux ports attendus, `eth1` et `{vx}`.
+- `show bgp l2vpn evpn vni` : `Advertise All VNI flag`, et le nombre de VNI que BGP connaît.
+- `show running-config` sur `fix_spine` : les mêmes lignes pour les deux voisins.
+
+Une panne en cache une autre, et un `ping` qui passe ne prouve pas que les quatre sont corrigées :
+comptez-les.
+""": """
+**Hint 2.** The two leaves should be the mirror of each other: run each command on both, and look for
+the difference.
+
+- `ip -d link show {vx}`: the VNI is the number after `vxlan id`; the name of the interface proves
+  nothing.
+- `ip -br link show master {br}`: two ports expected, `eth1` and `{vx}`.
+- `show bgp l2vpn evpn vni`: `Advertise All VNI flag`, and the number of VNIs that BGP knows.
+- `show running-config` on `fix_spine`: the same lines for the two neighbours.
+
+One fault hides another, and a `ping` that works does not prove that the four are corrected: count them.
+""",
+    """
+**Indice 3.** Sur `fix_leaf1` :
+
+```
+{l1}
+```
+
+Sur `fix_leaf2` :
+
+```
+{l2}
+```
+
+puis dans `vtysh`, entre `configure terminal` et `end` (et `write`) :
+
+```
+{f2}
+```
+
+Sur `fix_spine`, de même dans `vtysh` :
+
+```
+{sp}
+```
+""": """
+**Hint 3.** On `fix_leaf1`:
+
+```
+{l1}
+```
+
+On `fix_leaf2`:
+
+```
+{l2}
+```
+
+then in `vtysh`, between `configure terminal` and `end` (and `write`):
+
+```
+{f2}
+```
+
+On `fix_spine`, likewise in `vtysh`:
+
+```
+{sp}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3093,6 +3996,59 @@ bridge of `eth1`), `fix_ping` (4), `fix_macs` (2: `fix_leaf1` has installed the 
   @@{vni:>it must be deleted and created again>>>recreate|ip link set … type vxlan id N is enough>>>set|FRR must be restarted>>>frr|the name of the interface must be changed>>>name}@@
 - `fix_leaf2` received the routes of `fix_leaf1`:
   @@{rr:>no, as long as fix_leaf1 was not a client of the route reflector>>>rr_client|yes, as soon as the session was established>>>yes|no, as long as the RTs differed>>>rt|no, as long as the vxlan interface was outside the bridge>>>bridge}@@
+""",
+    """
+**Indice 1.** Ce que l'on peut changer sur une interface `vxlan` existante est dans la liste de la
+section @@ref:vxlan-linux@@ ; ce qu'un routeur iBGP transmet à ses voisins, dans la section
+@@ref:evpn-frr@@.
+""": """
+**Hint 1.** What can be changed on an existing `vxlan` interface is in the list of section
+@@ref:vxlan-linux@@; what an iBGP router passes on to its neighbours, in section @@ref:evpn-frr@@.
+""",
+    """
+**Indice 2.**
+
+- Pour le VNI, le noyau répond lui-même : essayez de changer celui d'une interface `vxlan`, et lisez son
+  message.
+- Pour les routes, suivez le chemin de l'une d'elles : `fix_leaf1` l'annonce au spine, puis le spine la
+  transmet, ou non, à `fix_leaf2`. Regardez quel rôle la configuration du spine donne à chaque voisin.
+""": """
+**Hint 2.**
+
+- For the VNI, the kernel answers by itself: try to change that of a `vxlan` interface, and read its
+  message.
+- For the routes, follow the path of one of them: `fix_leaf1` announces it to the spine, then the spine
+  passes it on, or not, to `fix_leaf2`. Look at which role the configuration of the spine gives to each
+  neighbour.
+""",
+    """
+**Indice 3.** Sur `fix_leaf2`, la commande que propose l'une des réponses, avec un numéro quelconque :
+
+```
+ip link set {vx} type vxlan id 100
+```
+
+Sur `fix_spine`, le rôle donné à chaque voisin :
+
+```
+vtysh -c 'show running-config' | grep neighbor
+```
+
+Relisez alors le paragraphe de la section @@ref:evpn-frr@@ qui suit l'exemple du leaf.
+""": """
+**Hint 3.** On `fix_leaf2`, the command that one of the answers proposes, with any number:
+
+```
+ip link set {vx} type vxlan id 100
+```
+
+On `fix_spine`, the role given to each neighbour:
+
+```
+vtysh -c 'show running-config' | grep neighbor
+```
+
+Then read again the paragraph of section @@ref:evpn-frr@@ that follows the example of the leaf.
 """,
     """
 **Solution.** Il faut la supprimer et la recréer (« Cannot change VNI ») ; non, tant que `fix_leaf1`
@@ -3138,6 +4094,64 @@ flood list: the BUM traffic of VNI **{vni}** must go through the group **{group}
    groups `239.0.0.0/8`.
 3. Check that the hosts reach each other; look at `show ip mroute` on `mc_r` and at the table of
    the `vxlan` interfaces.
+""",
+    """
+**Indice 1.** La section @@ref:mcast-underlay@@ a tout : la création de l'interface avec un groupe, ses
+trois pièges, et la configuration du routeur.
+""": """
+**Hint 1.** Section @@ref:mcast-underlay@@ has everything: the creation of the interface with a group,
+its three traps, and the configuration of the router.
+""",
+    """
+**Indice 2.**
+
+- `'group' requires 'dev' to be specified` : donnez l'interface qui mène à `mc_r`. N'ajoutez pas
+  `local`.
+- Tout semble en place, mais aucun `ping` ne passe : lisez le TTL dans `ip -d link show {vx}`.
+  `ttl auto` veut dire 1 pour un groupe, et `mc_r` ne route pas ces paquets. Il se change à chaud
+  (`ip link set {vx} type vxlan ttl …`).
+- Sur `mc_r`, `show ip igmp groups` doit lister `{group}` sur les **trois** interfaces, et
+  `show ip pim rp-info` répondre `yes` sous `I am RP`. N'oubliez pas `ip pim` sur `lo`, qui porte
+  l'adresse du RP ; le message `No Path to RP address specified`, affiché avant cette commande, est sans
+  gravité.
+- Les entrées `(S,G)` de `show ip mroute` n'apparaissent qu'après un premier paquet d'un hôte.
+""": """
+**Hint 2.**
+
+- `'group' requires 'dev' to be specified`: give the interface that leads to `mc_r`. Do not add `local`.
+- Everything seems in place, but no `ping` works: read the TTL in `ip -d link show {vx}`. `ttl auto`
+  means 1 for a group, and `mc_r` does not route these packets. It can be changed on a live interface
+  (`ip link set {vx} type vxlan ttl …`).
+- On `mc_r`, `show ip igmp groups` must list `{group}` on the **three** interfaces, and
+  `show ip pim rp-info` must answer `yes` under `I am RP`. Do not forget `ip pim` on `lo`, which holds
+  the address of the RP; the message `No Path to RP address specified`, displayed before this command,
+  is harmless.
+- The `(S,G)` entries of `show ip mroute` appear only after a first packet of a host.
+""",
+    """
+**Indice 3.** Sur **chacun** des trois VTEP :
+
+```
+{v}
+```
+
+Sur `mc_r`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{r}
+```
+""": """
+**Hint 3.** On **each** of the three VTEPs:
+
+```
+{v}
+```
+
+On `mc_r`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{r}
+```
 """,
     """
 **Solution.**

@@ -48,7 +48,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from docker_helpers import app_source
 from http_proxy import parse_reply, request_cmd
@@ -872,6 +872,31 @@ Sections @@ref:podman@@, @@ref:run@@ and @@ref:restart@@. On `host1`:
 
 Then look at the processes: who is the parent of nginx's main process, and the parent of that one?
 """).format(site=SITE_DIR, token=d.token, port=d.web_port, root=NGINX_ROOT)
+            + hint(tr("""
+**Hint 1.** The options that publish a port and mount a directory read-only are in section @@ref:run@@; the restart
+policy, and what starts the containers at boot, in section @@ref:restart@@; the program that stays behind
+each container in section @@ref:podman@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Both options read from left to right: host first, container second (`-p host:container`,
+  `-v host directory:{root}:ro`).
+- The policy `always` is not enough at boot: without a daemon, a systemd unit of host1 must be enabled too.
+- The options of a container do not change once it exists, and a second `podman run` answers that the name
+  `web` is already in use: `podman rm -f web`, then run the corrected command.
+- `403 Forbidden` from nginx: the directory is mounted but holds no `index.html`.
+- `ps -ef --forest` draws the tree of the processes; the third column is the pid of the parent.
+""").format(root=NGINX_ROOT), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`:
+
+```
+{code}
+```
+
+then `curl http://host1:{port}/` on `client`, and `ps -ef --forest` on `host1`.
+""").format(code="\n".join(sol_part1(d)), port=d.web_port), level=3)
             + instructor(tr("""
 **Solution.**
 {code}
@@ -921,6 +946,33 @@ Sections @@ref:names@@ and @@ref:registries@@. In a file of your own in
 Then start a container named `tool` from the short name `{alias}:{tag}` (it may stop at once: run
 `cat /etc/os-release` in it, for example). `podman info` shows your registries.
 """).format(registry=reg, alias=d.alias, tool=d.tool, tag=d.tool_tag, mirror_ns=d.mirror_ns)
+            + hint(tr("""
+**Hint 1.** The example of section @@ref:registries@@ has every piece you need: a registry without TLS, a mirror, an
+alias. What a short name is, and when Podman refuses it, is in section @@ref:names@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `http: server gave HTTP response to HTTPS client`: no entry for `{registry}` says `insecure = true`. The
+  mirror needs that line too, for itself, even when the registry already has it.
+- `[[registry.mirror]]` belongs to the `[[registry]]` written just before it: put it right after the one
+  of `docker.io`.
+- The alias names a repository, without a tag (`must not contain tag`): the tag is the one you type after
+  the short name.
+- Run `podman info` after each change: it shows your registries, or the file and the line of the error.
+""").format(registry=reg), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, in `{dropin}`:
+
+```toml
+{conf}```
+
+then:
+
+```
+{code}
+```
+""").format(dropin=REGISTRIES_DROPIN, conf=registries_dropin(d), code="\n".join(sol_part2(d))), level=3)
             + instructor(tr("""
 **Solution.** `{dropin}`:
 
@@ -969,6 +1021,29 @@ skopeo, from `host1` (no `podman pull`):
 3. Promote that tag: the tag `stable` of the same repository must name exactly the same image (the same
    manifest digest), copied registry to registry.
 """).format(registry=reg, catalog=d.catalog, label=REVISION_LABEL, tag=d.catalog_tag)
+            + hint(tr("""
+**Hint 1.** The three commands you need are in the list of section @@ref:skopeo@@, with the options that allow plain
+HTTP: they are not the same for a copy.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- An image of a registry is written `docker://{catalog}` for skopeo: without `docker://`, it answers
+  `does not specify a transport` or `unknown transport`.
+- `http: server gave HTTP response to HTTPS client`: the option for plain HTTP is missing. A copy has
+  two, one for the source and one for the destination.
+- Count the tags **before** the copy: afterwards the list holds `stable` too.
+- To check the copy, compare the `Digest` that `skopeo inspect` shows for both tags.
+""").format(catalog=d.ref(d.catalog, "TAG")), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`:
+
+```
+{code}
+```
+
+The first command lists the tags, the second shows the labels, the third makes the copy.
+""").format(code="\n".join(sol_part3(d))), level=3)
             + instructor(tr("""
 **Solution.**
 {code}
@@ -980,7 +1055,11 @@ The repository holds {count} tags before the copy ({tags}); the revision of `{ta
 
 - the number of tags of the repository, not counting `stable`: @@{tag_count:[0-9]*}@@
 - the value of the label: @@{revision:[0-9A-Za-z._-]*}@@
-"""),
+""")
+            + hint(tr("""
+**Hint 1.** The number is the length of the list `Tags` printed by `skopeo list-tags`; the label is the line
+`{label}` of `Labels` in what `skopeo inspect` prints for the tag `{tag}`.
+""").format(label=REVISION_LABEL, tag=d.catalog_tag)),
             cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
         )
         source = registry.image(f"{d.catalog}:{d.catalog_tag}")
@@ -1018,6 +1097,34 @@ only, listens on port {port}, answers `GET /health` with 200 when it works). Wri
 
 Push it to the lab registry, then check its configuration there with skopeo.
 """).format(app_dir=APP_DIR, port=APP_PORT, image=d.ref(d.app, d.app_tag), tag=d.app_tag, label=VERSION_LABEL)
+            + hint(tr("""
+**Hint 1.** The instructions of a `Containerfile`, the two image formats and what each keeps are in section
+@@ref:build@@, with the command that shows the configuration of a pushed image.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The image is an Alpine: a user is made there with `adduser -D`, in a `RUN` line. `USER` alone creates
+  nobody (`unable to find user` when the container starts).
+- The health check runs inside the container: use a command the image has. `wget` is there, `curl` is not.
+- `HEALTHCHECK is not supported for OCI image format and will be ignored` at the build: ask for the other
+  format, then build and push again.
+- The path of `COPY` starts from the directory given to `podman build`, here `{app_dir}`.
+- `skopeo inspect --tls-verify=false --raw --config docker://{image}` must show `User`, `Env`, `Labels`,
+  `ExposedPorts` and `Healthcheck`.
+""").format(app_dir=APP_DIR, image=d.ref(d.app, d.app_tag)), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, in `{app_dir}/Containerfile`:
+
+```dockerfile
+{containerfile}```
+
+then:
+
+```
+{code}
+```
+""").format(app_dir=APP_DIR, containerfile=containerfile(d), code="\n".join(sol_part4(d))), level=3)
             + instructor(tr("""
 **Solution.** `{app_dir}/Containerfile`:
 
@@ -1071,6 +1178,46 @@ Section @@ref:trust@@. Your team wants `host1` to run only signed images from th
 The image `{rogue}` of the registry is not signed: it must now be refused.
 """).format(registry=reg, ns=d.secure_ns, keys=KEYS_DIR, signed=d.ref(d.signed, d.signed_tag),
             policy=POLICY, rogue=d.ref(d.rogue, "1"))
+            + hint(tr("""
+**Hint 1.** Section @@ref:trust@@ has the four pieces, in the order of the task: the key pair, the file of
+`registries.d`, the signed push, the policy. The signing options are those of `podman push`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Neither `{keys}` nor `{registries_d}` exists: create them first.
+- Write the file of `{registries_d}` **before** the push: without it the image is pushed but not its signature
+  (`writing sigstore attachments is disabled by configuration`).
+- `/dev/null` as the passphrase file is an empty passphrase: give it to both commands, the one that makes
+  the key and the one that signs.
+- In `{policy}`, keep the `default` and add the namespace `{ns}`, without an image name. One comma too
+  many, and every pull stops with `invalid policy in "{policy}"`.
+- Test both ways, with `podman pull --tls-verify=false`: your image is accepted, the unsigned one refused.
+""").format(keys=KEYS_DIR, registries_d=REGISTRIES_D, ns=f"{reg}/{d.secure_ns}", policy=POLICY), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`, in this order:
+
+```
+{keys}
+```
+
+`{registries_d}/lab.yaml`:
+
+```yaml
+{yaml}```
+
+the signed push:
+
+```
+{push}
+```
+
+and the whole of `{policy}`:
+
+```json
+{policy_text}```
+""").format(keys="\n".join(sol_part5_keys(d)), registries_d=REGISTRIES_D, yaml=registries_d_file(d),
+                  push="\n".join(sol_part5_push(d)), policy=POLICY, policy_text=policy(d)), level=3)
             + instructor(tr("""
 **Solution.**
 {keys}
@@ -1123,6 +1270,29 @@ Look at `/proc/<pid>/uid_map` of its process (`podman inspect -f '{{{{.State.Pid
 `ps`: which uid of host1 runs `sleep`?
 """).format(count=d.userns_count, start=d.userns_start, size=d.userns_size, pids=d.pids_limit,
             memory=d.memory_mb)
+            + hint(tr("""
+**Hint 1.** The entry of `containers`, `--userns=auto` with a size, and the options that harden and limit a container
+are in section @@ref:userns@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The same line goes into `{subuid}` **and** `{subgid}`: name, first id, number of ids. `usermod` cannot
+  write it, since `containers` is not an account: add it yourself.
+- `not enough unused IDs in user namespace`: that line is missing in one of the two files, which the
+  message above it names.
+- Everything is chosen when the container is created: to correct an option, `podman rm -f sandbox` and
+  start again.
+- To check: the third number of `uid_map` is {size}, and the line `CapEff` of `/proc/<pid>/status` holds
+  zeros only.
+""").format(subuid=SUBUID, subgid=SUBGID, size=d.userns_size), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`:
+
+```
+{code}
+```
+""").format(code="\n".join(sol_part6(d))), level=3)
             + instructor(tr("""
 **Solution.**
 {code}
@@ -1166,6 +1336,25 @@ Section @@ref:scp@@. Tag `docker.io/library/alpine:latest` as `{image}` on `host
 root's store on `registry` **over SSH, without the registry**. root of host1 has a key (`{key}`) that root
 of registry accepts.
 """).format(image=d.bonus_image, key=SSH_KEY)
+            + hint(tr("""
+**Hint 1.** `podman image scp`, and the connection it needs, are in section @@ref:scp@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `ssh: handshake failed`: Podman does not look for your key by itself. Name it in a connection
+  (`--identity {key}`), and copy to that connection.
+- The destination is the name of the connection followed by **two** colons; with one, Podman answers
+  `$SUDO_USER must be defined`.
+- Check with `podman images` on `registry`: the name and the tag must be there.
+""").format(key=SSH_KEY), level=2)
+            + hint(tr("""
+**Hint 3.** On `host1`:
+
+```
+{code}
+```
+""").format(code="\n".join(sol_bonus(d))), level=3)
             + instructor(tr("""
 **Solution.**
 {code}
@@ -1747,6 +1936,54 @@ Regardez ensuite les processus : qui est le parent du processus principal de ngi
 celui-ci ?
 """,
     """
+**Hint 1.** The options that publish a port and mount a directory read-only are in section @@ref:run@@; the restart
+policy, and what starts the containers at boot, in section @@ref:restart@@; the program that stays behind
+each container in section @@ref:podman@@.
+""": """
+**Indice 1.** Les options qui publient un port et montent un répertoire en lecture seule sont dans la section
+@@ref:run@@ ; la politique de redémarrage, et ce qui lance les conteneurs au démarrage de l'hôte, dans la
+section @@ref:restart@@ ; le programme qui reste derrière chaque conteneur dans la section @@ref:podman@@.
+""",
+    """
+**Hint 2.**
+
+- Both options read from left to right: host first, container second (`-p host:container`,
+  `-v host directory:{root}:ro`).
+- The policy `always` is not enough at boot: without a daemon, a systemd unit of host1 must be enabled too.
+- The options of a container do not change once it exists, and a second `podman run` answers that the name
+  `web` is already in use: `podman rm -f web`, then run the corrected command.
+- `403 Forbidden` from nginx: the directory is mounted but holds no `index.html`.
+- `ps -ef --forest` draws the tree of the processes; the third column is the pid of the parent.
+""": """
+**Indice 2.**
+
+- Les deux options se lisent de gauche à droite : l'hôte d'abord, le conteneur ensuite
+  (`-p hôte:conteneur`, `-v répertoire de l'hôte:{root}:ro`).
+- La politique `always` ne suffit pas au démarrage de l'hôte : sans démon, il faut aussi activer une unité
+  systemd de host1.
+- Les options d'un conteneur ne changent plus une fois qu'il existe, et un second `podman run` répond que
+  le nom `web` est déjà pris (`already in use`) : `podman rm -f web`, puis relancez la commande corrigée.
+- `403 Forbidden` de la part de nginx : le répertoire est monté mais ne contient pas d'`index.html`.
+- `ps -ef --forest` dessine l'arbre des processus ; la troisième colonne est le pid du parent.
+""",
+    """
+**Hint 3.** On `host1`:
+
+```
+{code}
+```
+
+then `curl http://host1:{port}/` on `client`, and `ps -ef --forest` on `host1`.
+""": """
+**Indice 3.** Sur `host1` :
+
+```
+{code}
+```
+
+puis `curl http://host1:{port}/` sur `client`, et `ps -ef --forest` sur `host1`.
+""",
+    """
 **Solution.**
 {code}
 `ps -ef --forest` shows `conmon` (parent: pid 1) above nginx: no daemon.
@@ -1789,6 +2026,59 @@ Démarrez ensuite un conteneur nommé `tool` à partir du nom court `{alias}:{ta
 exécutez-y `cat /etc/os-release`, par exemple). `podman info` montre vos registres.
 """,
     """
+**Hint 1.** The example of section @@ref:registries@@ has every piece you need: a registry without TLS, a mirror, an
+alias. What a short name is, and when Podman refuses it, is in section @@ref:names@@.
+""": """
+**Indice 1.** L'exemple de la section @@ref:registries@@ contient tout ce qu'il vous faut : un registre sans TLS, un
+miroir, un alias. Ce qu'est un nom court, et quand Podman le refuse, est dans la section @@ref:names@@.
+""",
+    """
+**Hint 2.**
+
+- `http: server gave HTTP response to HTTPS client`: no entry for `{registry}` says `insecure = true`. The
+  mirror needs that line too, for itself, even when the registry already has it.
+- `[[registry.mirror]]` belongs to the `[[registry]]` written just before it: put it right after the one
+  of `docker.io`.
+- The alias names a repository, without a tag (`must not contain tag`): the tag is the one you type after
+  the short name.
+- Run `podman info` after each change: it shows your registries, or the file and the line of the error.
+""": """
+**Indice 2.**
+
+- `http: server gave HTTP response to HTTPS client` : aucune entrée pour `{registry}` ne dit
+  `insecure = true`. Le miroir a besoin de cette ligne lui aussi, pour lui-même, même si le registre l'a
+  déjà.
+- `[[registry.mirror]]` appartient au `[[registry]]` écrit juste avant lui : placez-le tout de suite après
+  celui de `docker.io`.
+- L'alias désigne un dépôt, sans tag (`must not contain tag`) : le tag est celui que vous tapez après le
+  nom court.
+- Lancez `podman info` après chaque modification : il montre vos registres, ou le fichier et la ligne de
+  l'erreur.
+""",
+    """
+**Hint 3.** On `host1`, in `{dropin}`:
+
+```toml
+{conf}```
+
+then:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `host1`, dans `{dropin}` :
+
+```toml
+{conf}```
+
+puis :
+
+```
+{code}
+```
+""",
+    """
 **Solution.** `{dropin}`:
 
 ```toml
@@ -1829,6 +2119,49 @@ skopeo, depuis `host1` (pas de `podman pull`) :
    manifeste), copiée de registre à registre.
 """,
     """
+**Hint 1.** The three commands you need are in the list of section @@ref:skopeo@@, with the options that allow plain
+HTTP: they are not the same for a copy.
+""": """
+**Indice 1.** Les trois commandes utiles sont dans la liste de la section @@ref:skopeo@@, avec les options qui
+autorisent le HTTP simple : ce ne sont pas les mêmes pour une copie.
+""",
+    """
+**Hint 2.**
+
+- An image of a registry is written `docker://{catalog}` for skopeo: without `docker://`, it answers
+  `does not specify a transport` or `unknown transport`.
+- `http: server gave HTTP response to HTTPS client`: the option for plain HTTP is missing. A copy has
+  two, one for the source and one for the destination.
+- Count the tags **before** the copy: afterwards the list holds `stable` too.
+- To check the copy, compare the `Digest` that `skopeo inspect` shows for both tags.
+""": """
+**Indice 2.**
+
+- Pour skopeo, une image d'un registre s'écrit `docker://{catalog}` : sans `docker://`, il répond
+  `does not specify a transport` ou `unknown transport`.
+- `http: server gave HTTP response to HTTPS client` : il manque l'option du HTTP simple. Une copie en a
+  deux, une pour la source et une pour la destination.
+- Comptez les tags **avant** la copie : après elle, la liste contient aussi `stable`.
+- Pour vérifier la copie, comparez le `Digest` que `skopeo inspect` montre pour les deux tags.
+""",
+    """
+**Hint 3.** On `host1`:
+
+```
+{code}
+```
+
+The first command lists the tags, the second shows the labels, the third makes the copy.
+""": """
+**Indice 3.** Sur `host1` :
+
+```
+{code}
+```
+
+La première commande liste les tags, la deuxième montre les labels, la troisième fait la copie.
+""",
+    """
 **Solution.**
 {code}
 The repository holds {count} tags before the copy ({tags}); the revision of `{tag}` is `{revision}`.
@@ -1847,6 +2180,13 @@ Le dépôt contient {count} tags avant la copie ({tags}) ; la révision de `{tag
 
 - le nombre de tags du dépôt, sans compter `stable` : @@{tag_count:[0-9]*}@@
 - la valeur du label : @@{revision:[0-9A-Za-z._-]*}@@
+""",
+    """
+**Hint 1.** The number is the length of the list `Tags` printed by `skopeo list-tags`; the label is the line
+`{label}` of `Labels` in what `skopeo inspect` prints for the tag `{tag}`.
+""": """
+**Indice 1.** Le nombre est la longueur de la liste `Tags` affichée par `skopeo list-tags` ; le label est la ligne
+`{label}` de `Labels` dans ce qu'affiche `skopeo inspect` pour le tag `{tag}`.
 """,
     "the number of tags": "le nombre de tags",
     "the revision label": "le label de révision",
@@ -1882,6 +2222,60 @@ standard seulement, écoute sur le port {port}, répond 200 à `GET /health` qua
   l'image.
 
 Poussez-la dans le registre du TP, puis vérifiez-y sa configuration avec skopeo.
+""",
+    """
+**Hint 1.** The instructions of a `Containerfile`, the two image formats and what each keeps are in section
+@@ref:build@@, with the command that shows the configuration of a pushed image.
+""": """
+**Indice 1.** Les instructions d'un `Containerfile`, les deux formats d'image et ce que chacun conserve sont dans la
+section @@ref:build@@, avec la commande qui montre la configuration d'une image poussée.
+""",
+    """
+**Hint 2.**
+
+- The image is an Alpine: a user is made there with `adduser -D`, in a `RUN` line. `USER` alone creates
+  nobody (`unable to find user` when the container starts).
+- The health check runs inside the container: use a command the image has. `wget` is there, `curl` is not.
+- `HEALTHCHECK is not supported for OCI image format and will be ignored` at the build: ask for the other
+  format, then build and push again.
+- The path of `COPY` starts from the directory given to `podman build`, here `{app_dir}`.
+- `skopeo inspect --tls-verify=false --raw --config docker://{image}` must show `User`, `Env`, `Labels`,
+  `ExposedPorts` and `Healthcheck`.
+""": """
+**Indice 2.**
+
+- L'image est une Alpine : on y crée un utilisateur avec `adduser -D`, dans une ligne `RUN`. `USER` seul
+  ne crée personne (`unable to find user` au démarrage du conteneur).
+- Le healthcheck s'exécute dans le conteneur : prenez une commande que l'image possède. `wget` y est,
+  `curl` n'y est pas.
+- `HEALTHCHECK is not supported for OCI image format and will be ignored` à la construction : demandez
+  l'autre format, puis construisez et poussez de nouveau.
+- Le chemin de `COPY` part du répertoire donné à `podman build`, ici `{app_dir}`.
+- `skopeo inspect --tls-verify=false --raw --config docker://{image}` doit montrer `User`, `Env`,
+  `Labels`, `ExposedPorts` et `Healthcheck`.
+""",
+    """
+**Hint 3.** On `host1`, in `{app_dir}/Containerfile`:
+
+```dockerfile
+{containerfile}```
+
+then:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `host1`, dans `{app_dir}/Containerfile` :
+
+```dockerfile
+{containerfile}```
+
+puis :
+
+```
+{code}
+```
 """,
     """
 **Solution.** `{app_dir}/Containerfile`:
@@ -1928,6 +2322,83 @@ registre du TP, que des images signées ; les autres images restent acceptées. 
 4. Exigez dans `{policy}` une signature valide de votre clé pour `{registry}/{ns}`.
 
 L'image `{rogue}` du registre n'est pas signée : elle doit désormais être refusée.
+""",
+    """
+**Hint 1.** Section @@ref:trust@@ has the four pieces, in the order of the task: the key pair, the file of
+`registries.d`, the signed push, the policy. The signing options are those of `podman push`.
+""": """
+**Indice 1.** La section @@ref:trust@@ donne les quatre éléments, dans l'ordre de l'énoncé : la paire de clés, le
+fichier de `registries.d`, l'envoi signé, la politique. Les options de signature sont celles de
+`podman push`.
+""",
+    """
+**Hint 2.**
+
+- Neither `{keys}` nor `{registries_d}` exists: create them first.
+- Write the file of `{registries_d}` **before** the push: without it the image is pushed but not its signature
+  (`writing sigstore attachments is disabled by configuration`).
+- `/dev/null` as the passphrase file is an empty passphrase: give it to both commands, the one that makes
+  the key and the one that signs.
+- In `{policy}`, keep the `default` and add the namespace `{ns}`, without an image name. One comma too
+  many, and every pull stops with `invalid policy in "{policy}"`.
+- Test both ways, with `podman pull --tls-verify=false`: your image is accepted, the unsigned one refused.
+""": """
+**Indice 2.**
+
+- Ni `{keys}` ni `{registries_d}` n'existent : créez-les d'abord.
+- Écrivez le fichier de `{registries_d}` **avant** l'envoi : sans lui, l'image est poussée mais pas sa
+  signature (`writing sigstore attachments is disabled by configuration`).
+- `/dev/null` comme fichier de phrase de passe donne une phrase vide : donnez-le aux deux commandes, celle
+  qui crée la clé et celle qui signe.
+- Dans `{policy}`, gardez le `default` et ajoutez l'espace de noms `{ns}`, sans nom d'image. Une
+  virgule de trop, et toute récupération d'image s'arrête sur `invalid policy in "{policy}"`.
+- Testez dans les deux sens, avec `podman pull --tls-verify=false` : votre image est acceptée, l'image non
+  signée refusée.
+""",
+    """
+**Hint 3.** On `host1`, in this order:
+
+```
+{keys}
+```
+
+`{registries_d}/lab.yaml`:
+
+```yaml
+{yaml}```
+
+the signed push:
+
+```
+{push}
+```
+
+and the whole of `{policy}`:
+
+```json
+{policy_text}```
+""": """
+**Indice 3.** Sur `host1`, dans cet ordre :
+
+```
+{keys}
+```
+
+`{registries_d}/lab.yaml` :
+
+```yaml
+{yaml}```
+
+l'envoi signé :
+
+```
+{push}
+```
+
+et `{policy}` en entier :
+
+```json
+{policy_text}```
 """,
     """
 **Solution.**
@@ -1990,6 +2461,50 @@ Regardez `/proc/<pid>/uid_map` de son processus (`podman inspect -f '{{{{.State.
 `ps` : quel uid de host1 exécute `sleep` ?
 """,
     """
+**Hint 1.** The entry of `containers`, `--userns=auto` with a size, and the options that harden and limit a container
+are in section @@ref:userns@@.
+""": """
+**Indice 1.** L'entrée de `containers`, `--userns=auto` avec une taille, et les options qui durcissent et limitent un
+conteneur sont dans la section @@ref:userns@@.
+""",
+    """
+**Hint 2.**
+
+- The same line goes into `{subuid}` **and** `{subgid}`: name, first id, number of ids. `usermod` cannot
+  write it, since `containers` is not an account: add it yourself.
+- `not enough unused IDs in user namespace`: that line is missing in one of the two files, which the
+  message above it names.
+- Everything is chosen when the container is created: to correct an option, `podman rm -f sandbox` and
+  start again.
+- To check: the third number of `uid_map` is {size}, and the line `CapEff` of `/proc/<pid>/status` holds
+  zeros only.
+""": """
+**Indice 2.**
+
+- La même ligne va dans `{subuid}` **et** dans `{subgid}` : nom, premier identifiant, nombre
+  d'identifiants. `usermod` ne peut pas l'écrire, car `containers` n'est pas un compte : ajoutez-la
+  vous-même.
+- `not enough unused IDs in user namespace` : cette ligne manque dans l'un des deux fichiers, que
+  nomme le message au-dessus.
+- Tout se choisit à la création du conteneur : pour corriger une option, `podman rm -f sandbox`, puis
+  recommencez.
+- Pour vérifier : le troisième nombre d'`uid_map` est {size}, et la ligne `CapEff` de
+  `/proc/<pid>/status` ne contient que des zéros.
+""",
+    """
+**Hint 3.** On `host1`:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `host1` :
+
+```
+{code}
+```
+""",
+    """
 **Solution.**
 {code}
 `uid_map` reads `0 <first id> {size}`, the first id taken in the range of `containers`; `ps` shows it.
@@ -2015,6 +2530,28 @@ of registry accepts.
 Section @@ref:scp@@. Taguez `docker.io/library/alpine:latest` en `{image}` sur `host1`, puis copiez-la dans le
 stockage de root sur `registry` **par SSH, sans passer par le registre**. root de host1 a une clé (`{key}`) que
 root de registry accepte.
+""",
+    """
+**Hint 1.** `podman image scp`, and the connection it needs, are in section @@ref:scp@@.
+""": """
+**Indice 1.** `podman image scp`, et la connexion dont elle a besoin, sont dans la section @@ref:scp@@.
+""",
+    """
+**Hint 2.**
+
+- `ssh: handshake failed`: Podman does not look for your key by itself. Name it in a connection
+  (`--identity {key}`), and copy to that connection.
+- The destination is the name of the connection followed by **two** colons; with one, Podman answers
+  `$SUDO_USER must be defined`.
+- Check with `podman images` on `registry`: the name and the tag must be there.
+""": """
+**Indice 2.**
+
+- `ssh: handshake failed` : Podman ne cherche pas votre clé tout seul. Nommez-la dans une connexion
+  (`--identity {key}`), et copiez vers cette connexion.
+- La destination est le nom de la connexion suivi de `::` ; avec un seul `:`, Podman répond
+  `$SUDO_USER must be defined`.
+- Vérifiez avec `podman images` sur `registry` : le nom et le tag doivent y être.
 """,
     """
 **Solution.**

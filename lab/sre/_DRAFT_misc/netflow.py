@@ -24,7 +24,7 @@ from ipaddress import IPv4Network
 from typing import Dict
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward
@@ -541,6 +541,37 @@ softflowd pour qu'elle :
 puis démarrez-la (et au démarrage de la machine). Vérifiez avec `softflowctl` (statistiques, délais)
 et, sur `collector`, avec `tcpdump -ni eth0 udp port {port}`.
 """).format(collector=collector_ip, port=d.collector_port)
+            + hint(tr("""
+**Indice 1.** Le fichier de l'instance, ses deux lignes (`interface=` et `options=`) et les options de
+softflowd sont dans la section @@ref:softflowd@@ ; le rôle de chaque délai est dans la section
+@@ref:timeouts@@, et leurs valeurs dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'interface va dans `interface=`, tout le reste sur l'unique ligne `options='…'`, avec un
+  `-t nom=valeur` par délai : huit en tout (`maxlife`, `expint` et les six délais d'inactivité).
+- `systemctl enable --now` ne redémarre pas un service qui tourne déjà : après une modification,
+  `systemctl restart`.
+- `softflowctl … timeouts` montre les délais en service : un délai oublié y garde sa valeur par défaut.
+- Dans `tcpdump`, rien ne passe pendant les 20 à 40 premières secondes : aucun flux n'a encore expiré.
+  Pendant ce temps, `Packets processed` dans `softflowctl … statistics` doit déjà augmenter.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `router`, dans `{conf_path}` :
+
+```
+{conf}```
+
+puis :
+
+```
+systemctl daemon-reload
+systemctl enable softflowd@default
+systemctl restart softflowd@default
+softflowctl -c /run/softflowd/default.ctl timeouts
+```
+""").format(conf_path=SOFTFLOWD_CONF, conf=self.net_scheme.solution_softflowd()), level=3)
             + instructor(
                 tr("""
 **Solution.** `{conf_path}` :
@@ -599,6 +630,47 @@ puis démarrez-la (et au démarrage de la machine). Si l'exporteur tournait déj
 pour qu'il renvoie ses gabarits. Après trois minutes, vérifiez : `ls -l {flowdir}`,
 `nfdump -R {flowdir} -c 10`.
 """).format(port=d.collector_port, flowdir=FLOW_DIR, rotation=ROTATION, ident=d.ident, retention=d.retention_hours)
+            + hint(tr("""
+**Indice 1.** Les options de `nfcapd`, son fichier de configuration et la commande `nfexpire` sont dans
+la section @@ref:nfcapd@@ ; la liste des points à vérifier quand aucun flux n'arrive, dans la section
+@@ref:troubleshooting@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La conservation demande **deux** réglages : `-e` dans les options, et la limite fixée une fois par
+  `nfexpire -u`. Dans `nfexpire -l {flowdir}`, la ligne `Max Life` doit donner `{seconds}` secondes.
+- `ss -ulnp` montre le port sur lequel `nfcapd` écoute : 2055 veut dire que le service tourne encore
+  avec l'ancienne ligne `options=`.
+- Un fichier `nfcapd.current.<pid>` est en cours d'écriture : attendez la minute suivante, et le fichier
+  qui porte une date.
+- Démarrez le collecteur d'abord, redémarrez l'exporteur ensuite ; ses premiers flux n'arrivent qu'après
+  leur expiration.
+""").format(flowdir=FLOW_DIR, seconds=d.retention_hours * 3600), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `collector`, dans `{conf_path}` :
+
+```
+{conf}```
+
+puis :
+
+```
+systemctl daemon-reload
+systemctl enable nfdump@default
+systemctl restart nfdump@default
+nfexpire -u {flowdir} -t {retention}H
+```
+
+Ensuite, sur `router`, si l'exporteur tournait déjà : `systemctl restart softflowd@default`. Trois
+minutes plus tard, sur `collector` :
+
+```
+ls -l {flowdir}
+nfdump -R {flowdir} -c 10
+```
+""").format(conf_path=NFCAPD_CONF, conf=self.net_scheme.solution_nfcapd(), flowdir=FLOW_DIR,
+                  retention=d.retention_hours), level=3)
             + instructor(
                 tr("""
 **Solution.** `{conf_path}` :
@@ -658,6 +730,36 @@ dernières minutes (attendez qu'un balayage complet soit passé : quelques minut
 3. une machine du `lan` contacte régulièrement un serveur du `wan` en UDP, avec des messages de taille
    fixe.
 """)
+            + hint(tr("""
+**Indice 1.** Les filtres, les statistiques (`-s`), l'agrégation (`-A`) et le tri (`-O`) sont dans le
+tableau de la section @@ref:nfdump@@ ; ce qui distingue les trois comportements est dans la section
+@@ref:patterns@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un flux n'a qu'un sens : filtrez sur `src net {lan}` pour ne voir que ce qui part du `lan`, sans les
+  réponses des serveurs.
+- Le balayage recommence en boucle : comptez les ports **différents**, pas les flux. Si le compte
+  augmente encore d'une minute à l'autre, le premier tour n'est pas fini.
+- Pour la balise, écartez le bruit de fond : en UDP, le `lan` n'envoie par ailleurs que des requêtes DNS
+  (port 53). Triez par date et mesurez l'écart entre les débuts de deux flux successifs, celui qui se
+  répète.
+- Le `bps` d'une statistique `-s` est une moyenne du premier au dernier paquet : un arrêt de l'exporteur
+  l'abaisse. En cas de doute, `-o extended` donne le `bps` de chaque flux.
+""").format(lan=d.nets.lan), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `collector`, en remplaçant A, B et C par les adresses trouvées au fur et à mesure (A :
+le gros émetteur ; B et C : l'auteur et la cible du balayage) :
+
+```
+nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'
+nfdump -R {flowdir} -s dstport/bytes 'src ip A'
+nfdump -R {flowdir} -A srcip,dstip -O flows 'src net {lan} and proto tcp'
+nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip B and dst ip C' | sort -u | wc -l
+nfdump -R {flowdir} -o long -O tstart 'src net {lan} and proto udp and not dst port 53'
+```
+""").format(flowdir=FLOW_DIR, lan=d.nets.lan), level=3)
             + instructor(
                 tr("""
 **Solution.** `nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'` donne `{heavy}`, puis
@@ -680,7 +782,15 @@ vers le port {bport} toutes les {period} s, de {count} paquets et {bytes} octets
   nombre de ports différents essayés : @@{scan_ports:[0-9]+}@@
 - port de destination de la balise : @@{beacon_port:[0-9]+}@@ ; période, en secondes :
   @@{beacon_period:[0-9]+}@@ ; octets d'un de ses flux : @@{beacon_bytes:[0-9]+}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** Gros émetteur : la première ligne de `-s srcip/bytes`, puis la première de
+`-s dstport/bytes` pour cette adresse, avec le débit dans sa colonne `bps` (en bits par seconde :
+divisez par 1 000). Balayage : la source et la destination qui ont des centaines de flux d'un paquet,
+puis le nombre de valeurs différentes du port de destination. Balise : sur les lignes d'un tri par date,
+le port après l'adresse de destination, l'écart entre deux dates de début, et la colonne `Bytes` d'une
+seule ligne.
+""")),
             cheat_answers={"final": q3_answers},
         )
         rate = _number(q3.get("top_rate"))
@@ -715,6 +825,36 @@ vers le port {bport} toutes les {period} s, de {count} paquets et {bytes} octets
 Sections @@ref:timeouts@@ et @@ref:formats@@. Sur `collector`, décodez quelques datagrammes d'export :
 `tshark -i eth0 -d udp.port==PORT,cflow -V -c 20` (remplacez PORT par le port du collecteur).
 """)
+            + hint(tr("""
+**Indice 1.** Les gabarits, les FlowSets et l'échantillonnage sont dans la section @@ref:formats@@ ; le
+délai actif et la somme des attentes dans la section @@ref:timeouts@@ ; la commande `tshark` dans la
+section @@ref:troubleshooting@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `tshark -V` affiche tout le datagramme : gardez les lignes `FlowSet Id` et `SrcAddr` avec `grep`. Les
+  20 datagrammes mettent une à deux minutes à passer, et les premiers ne montrent souvent aucune
+  adresse : attendez la fin.
+- Plusieurs FlowSets apparaissent : celui qui porte les flux est suivi de lignes `SrcAddr`.
+- Une connexion continue n'a jamais de silence : seul le délai actif la coupe, pas les délais
+  d'inactivité.
+- Pour le délai maximal, prenez le pire cas de chacune des trois attentes successives, dont le délai
+  d'inactivité `udp`.
+- 1:N veut dire qu'un seul paquet sur N a été compté.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `collector` :
+
+```
+tshark -i eth0 -d udp.port=={port},cflow -V -c 20 | grep -E 'FlowSet Id|SrcAddr'
+```
+
+L'identifiant cherché est celui du FlowSet de données (`(Data)`) suivi d'adresses IPv4.
+
+Les calculs : la durée de la connexion en secondes divisée par `maxlife` ; le délai `udp` + `expint` +
+l'intervalle de rotation ; les paquets comptés multipliés par le N de 1:N.
+""").format(port=d.collector_port), level=3)
             + instructor(
                 tr("""
 **Solution.** Les données IPv4 de softflowd sont dans un FlowSet d'identifiant {template} (celui de leur
@@ -738,7 +878,13 @@ délai maximal entre la fin d'un flux et sa présence dans un fichier : {inactiv
 - ce que NetFlow v5 ne sait pas transporter : @@{mcq_v5:>ipv6|udp|ports|bytes}@@
 - avec un échantillonnage 1:100, un flux compte 1 200 paquets : nombre réel estimé :
   @@{sampled_packets:[0-9 ]+}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** L'identifiant se lit dans la sortie de `tshark` ; les deux valeurs suivantes se calculent
+avec les délais de la question « Organisation du TP » (section @@ref:timeouts@@) ; les deux listes
+déroulantes ont leur réponse dans les points « NetFlow v9 » et « NetFlow v5 » de la section
+@@ref:formats@@, et la dernière valeur dans son dernier paragraphe.
+""")),
             cheat_answers={"final": q4_answers},
         )
         points4 = {"template_id": 4, "records_10min": 3, "max_delay": 3, "mcq_template": 2, "mcq_v5": 2,
@@ -1142,6 +1288,65 @@ then start it (and at machine boot). Check with `softflowctl` (statistics, timeo
 `collector`, with `tcpdump -ni eth0 udp port {port}`.
 """,
     """
+**Indice 1.** Le fichier de l'instance, ses deux lignes (`interface=` et `options=`) et les options de
+softflowd sont dans la section @@ref:softflowd@@ ; le rôle de chaque délai est dans la section
+@@ref:timeouts@@, et leurs valeurs dans la question « Organisation du TP ».
+""": """
+**Hint 1.** The file of the instance, its two lines (`interface=` and `options=`) and the options of
+softflowd are in section @@ref:softflowd@@; the role of each timeout is in section @@ref:timeouts@@, and
+their values in the question "Organisation of the lab".
+""",
+    """
+**Indice 2.**
+
+- L'interface va dans `interface=`, tout le reste sur l'unique ligne `options='…'`, avec un
+  `-t nom=valeur` par délai : huit en tout (`maxlife`, `expint` et les six délais d'inactivité).
+- `systemctl enable --now` ne redémarre pas un service qui tourne déjà : après une modification,
+  `systemctl restart`.
+- `softflowctl … timeouts` montre les délais en service : un délai oublié y garde sa valeur par défaut.
+- Dans `tcpdump`, rien ne passe pendant les 20 à 40 premières secondes : aucun flux n'a encore expiré.
+  Pendant ce temps, `Packets processed` dans `softflowctl … statistics` doit déjà augmenter.
+""": """
+**Hint 2.**
+
+- The interface goes into `interface=`, everything else on the single line `options='…'`, with one
+  `-t name=value` per timeout: eight in all (`maxlife`, `expint` and the six inactivity timeouts).
+- `systemctl enable --now` does not restart a service that is already running: after a change,
+  `systemctl restart`.
+- `softflowctl … timeouts` shows the timeouts in use: a forgotten one keeps its default value there.
+- In `tcpdump`, nothing passes for the first 20 to 40 seconds: no flow has expired yet. In the meantime
+  `Packets processed` in `softflowctl … statistics` must already increase.
+""",
+    """
+**Indice 3.** Sur `router`, dans `{conf_path}` :
+
+```
+{conf}```
+
+puis :
+
+```
+systemctl daemon-reload
+systemctl enable softflowd@default
+systemctl restart softflowd@default
+softflowctl -c /run/softflowd/default.ctl timeouts
+```
+""": """
+**Hint 3.** On `router`, in `{conf_path}`:
+
+```
+{conf}```
+
+then:
+
+```
+systemctl daemon-reload
+systemctl enable softflowd@default
+systemctl restart softflowd@default
+softflowctl -c /run/softflowd/default.ctl timeouts
+```
+""",
+    """
 **Solution.** `{conf_path}` :
 
 ```
@@ -1192,6 +1397,83 @@ that it sends its templates again. After three minutes, check: `ls -l {flowdir}`
 `nfdump -R {flowdir} -c 10`.
 """,
     """
+**Indice 1.** Les options de `nfcapd`, son fichier de configuration et la commande `nfexpire` sont dans
+la section @@ref:nfcapd@@ ; la liste des points à vérifier quand aucun flux n'arrive, dans la section
+@@ref:troubleshooting@@.
+""": """
+**Hint 1.** The options of `nfcapd`, its configuration file and the command `nfexpire` are in section
+@@ref:nfcapd@@; the list of the points to check when no flow arrives is in section
+@@ref:troubleshooting@@.
+""",
+    """
+**Indice 2.**
+
+- La conservation demande **deux** réglages : `-e` dans les options, et la limite fixée une fois par
+  `nfexpire -u`. Dans `nfexpire -l {flowdir}`, la ligne `Max Life` doit donner `{seconds}` secondes.
+- `ss -ulnp` montre le port sur lequel `nfcapd` écoute : 2055 veut dire que le service tourne encore
+  avec l'ancienne ligne `options=`.
+- Un fichier `nfcapd.current.<pid>` est en cours d'écriture : attendez la minute suivante, et le fichier
+  qui porte une date.
+- Démarrez le collecteur d'abord, redémarrez l'exporteur ensuite ; ses premiers flux n'arrivent qu'après
+  leur expiration.
+""": """
+**Hint 2.**
+
+- The retention needs **two** settings: `-e` in the options, and the limit set once by `nfexpire -u`. In
+  `nfexpire -l {flowdir}`, the line `Max Life` must give `{seconds}` seconds.
+- `ss -ulnp` shows the port `nfcapd` listens on: 2055 means that the service still runs with the old
+  line `options=`.
+- A file `nfcapd.current.<pid>` is being written: wait for the next minute, and for the file that bears
+  a date.
+- Start the collector first, restart the exporter afterwards; its first flows arrive only after they
+  have expired.
+""",
+    """
+**Indice 3.** Sur `collector`, dans `{conf_path}` :
+
+```
+{conf}```
+
+puis :
+
+```
+systemctl daemon-reload
+systemctl enable nfdump@default
+systemctl restart nfdump@default
+nfexpire -u {flowdir} -t {retention}H
+```
+
+Ensuite, sur `router`, si l'exporteur tournait déjà : `systemctl restart softflowd@default`. Trois
+minutes plus tard, sur `collector` :
+
+```
+ls -l {flowdir}
+nfdump -R {flowdir} -c 10
+```
+""": """
+**Hint 3.** On `collector`, in `{conf_path}`:
+
+```
+{conf}```
+
+then:
+
+```
+systemctl daemon-reload
+systemctl enable nfdump@default
+systemctl restart nfdump@default
+nfexpire -u {flowdir} -t {retention}H
+```
+
+Then, on `router`, if the exporter was already running: `systemctl restart softflowd@default`. Three
+minutes later, on `collector`:
+
+```
+ls -l {flowdir}
+nfdump -R {flowdir} -c 10
+```
+""",
+    """
 **Solution.** `{conf_path}` :
 
 ```
@@ -1235,6 +1517,62 @@ last few minutes (wait until a complete scan has gone by: a few minutes):
    fixed size.
 """,
     """
+**Indice 1.** Les filtres, les statistiques (`-s`), l'agrégation (`-A`) et le tri (`-O`) sont dans le
+tableau de la section @@ref:nfdump@@ ; ce qui distingue les trois comportements est dans la section
+@@ref:patterns@@.
+""": """
+**Hint 1.** The filters, the statistics (`-s`), the aggregation (`-A`) and the sort (`-O`) are in the
+table of section @@ref:nfdump@@; what tells the three behaviours apart is in section @@ref:patterns@@.
+""",
+    """
+**Indice 2.**
+
+- Un flux n'a qu'un sens : filtrez sur `src net {lan}` pour ne voir que ce qui part du `lan`, sans les
+  réponses des serveurs.
+- Le balayage recommence en boucle : comptez les ports **différents**, pas les flux. Si le compte
+  augmente encore d'une minute à l'autre, le premier tour n'est pas fini.
+- Pour la balise, écartez le bruit de fond : en UDP, le `lan` n'envoie par ailleurs que des requêtes DNS
+  (port 53). Triez par date et mesurez l'écart entre les débuts de deux flux successifs, celui qui se
+  répète.
+- Le `bps` d'une statistique `-s` est une moyenne du premier au dernier paquet : un arrêt de l'exporteur
+  l'abaisse. En cas de doute, `-o extended` donne le `bps` de chaque flux.
+""": """
+**Hint 2.**
+
+- A flow has one direction only: filter on `src net {lan}` to see only what leaves the `lan`, without
+  the answers of the servers.
+- The scan starts again in a loop: count the **different** ports, not the flows. If the count still
+  grows from one minute to the next, the first round is not over.
+- For the beacon, leave the background out: in UDP, the `lan` otherwise sends only DNS requests (port
+  53). Sort by time and measure the gap between the starts of two successive flows, the one that
+  repeats.
+- The `bps` of a `-s` statistic is an average from the first packet to the last: a stop of the exporter
+  lowers it. When in doubt, `-o extended` gives the `bps` of each flow.
+""",
+    """
+**Indice 3.** Sur `collector`, en remplaçant A, B et C par les adresses trouvées au fur et à mesure (A :
+le gros émetteur ; B et C : l'auteur et la cible du balayage) :
+
+```
+nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'
+nfdump -R {flowdir} -s dstport/bytes 'src ip A'
+nfdump -R {flowdir} -A srcip,dstip -O flows 'src net {lan} and proto tcp'
+nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip B and dst ip C' | sort -u | wc -l
+nfdump -R {flowdir} -o long -O tstart 'src net {lan} and proto udp and not dst port 53'
+```
+""": """
+**Hint 3.** On `collector`, replacing A, B and C by the addresses found on the way (A: the heavy
+talker; B and C: the source and the target of the scan):
+
+```
+nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'
+nfdump -R {flowdir} -s dstport/bytes 'src ip A'
+nfdump -R {flowdir} -A srcip,dstip -O flows 'src net {lan} and proto tcp'
+nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip B and dst ip C' | sort -u | wc -l
+nfdump -R {flowdir} -o long -O tstart 'src net {lan} and proto udp and not dst port 53'
+```
+""",
+    """
 **Solution.** `nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'` donne `{heavy}`, puis
 `nfdump -R {flowdir} -s dstport/bytes 'src ip {heavy}'` le port {heavy_port} et la colonne `bps` (environ
 {kbps} kbit/s de données, un peu plus avec les en-têtes) ; `nfdump -R {flowdir} -A srcip,dstip -O flows`
@@ -1268,6 +1606,20 @@ to port {bport} every {period} s, of {count} packets and {bytes} bytes
 - destination port of the beacon: @@{beacon_port:[0-9]+}@@; period, in seconds:
   @@{beacon_period:[0-9]+}@@; bytes of one of its flows: @@{beacon_bytes:[0-9]+}@@
 """,
+    """
+**Indice 1.** Gros émetteur : la première ligne de `-s srcip/bytes`, puis la première de
+`-s dstport/bytes` pour cette adresse, avec le débit dans sa colonne `bps` (en bits par seconde :
+divisez par 1 000). Balayage : la source et la destination qui ont des centaines de flux d'un paquet,
+puis le nombre de valeurs différentes du port de destination. Balise : sur les lignes d'un tri par date,
+le port après l'adresse de destination, l'écart entre deux dates de début, et la colonne `Bytes` d'une
+seule ligne.
+""": """
+**Hint 1.** Heavy talker: the first line of `-s srcip/bytes`, then the first one of `-s dstport/bytes`
+for this address, with the rate in its column `bps` (in bits per second: divide by 1,000). Scan: the
+source and the destination that have hundreds of one-packet flows, then the number of different values
+of the destination port. Beacon: on the lines of a sort by time, the port after the destination address,
+the gap between two start times, and the column `Bytes` of a single line.
+""",
     "le gros émetteur": "the heavy talker",
     "son port": "its port",
     "son débit": "its rate",
@@ -1285,6 +1637,61 @@ Sections @@ref:timeouts@@ et @@ref:formats@@. Sur `collector`, décodez quelques
 """: """
 Sections @@ref:timeouts@@ and @@ref:formats@@. On `collector`, decode a few export datagrams:
 `tshark -i eth0 -d udp.port==PORT,cflow -V -c 20` (replace PORT with the port of the collector).
+""",
+    """
+**Indice 1.** Les gabarits, les FlowSets et l'échantillonnage sont dans la section @@ref:formats@@ ; le
+délai actif et la somme des attentes dans la section @@ref:timeouts@@ ; la commande `tshark` dans la
+section @@ref:troubleshooting@@.
+""": """
+**Hint 1.** The templates, the FlowSets and the sampling are in section @@ref:formats@@; the active
+timeout and the sum of the waits in section @@ref:timeouts@@; the command `tshark` in section
+@@ref:troubleshooting@@.
+""",
+    """
+**Indice 2.**
+
+- `tshark -V` affiche tout le datagramme : gardez les lignes `FlowSet Id` et `SrcAddr` avec `grep`. Les
+  20 datagrammes mettent une à deux minutes à passer, et les premiers ne montrent souvent aucune
+  adresse : attendez la fin.
+- Plusieurs FlowSets apparaissent : celui qui porte les flux est suivi de lignes `SrcAddr`.
+- Une connexion continue n'a jamais de silence : seul le délai actif la coupe, pas les délais
+  d'inactivité.
+- Pour le délai maximal, prenez le pire cas de chacune des trois attentes successives, dont le délai
+  d'inactivité `udp`.
+- 1:N veut dire qu'un seul paquet sur N a été compté.
+""": """
+**Hint 2.**
+
+- `tshark -V` shows the whole datagram: keep the lines `FlowSet Id` and `SrcAddr` with `grep`. The 20
+  datagrams take one to two minutes to pass, and the first ones often show no address: wait for the end.
+- Several FlowSets appear: the one that carries the flows is followed by lines `SrcAddr`.
+- A continuous connection is never silent: only the active timeout cuts it, not the inactivity timeouts.
+- For the maximum delay, take the worst case of each of the three successive waits, one of which is the
+  inactivity timeout `udp`.
+- 1:N means that only one packet in N was counted.
+""",
+    """
+**Indice 3.** Sur `collector` :
+
+```
+tshark -i eth0 -d udp.port=={port},cflow -V -c 20 | grep -E 'FlowSet Id|SrcAddr'
+```
+
+L'identifiant cherché est celui du FlowSet de données (`(Data)`) suivi d'adresses IPv4.
+
+Les calculs : la durée de la connexion en secondes divisée par `maxlife` ; le délai `udp` + `expint` +
+l'intervalle de rotation ; les paquets comptés multipliés par le N de 1:N.
+""": """
+**Hint 3.** On `collector`:
+
+```
+tshark -i eth0 -d udp.port=={port},cflow -V -c 20 | grep -E 'FlowSet Id|SrcAddr'
+```
+
+The identifier to find is the one of the data FlowSet (`(Data)`) followed by IPv4 addresses.
+
+The computations: the duration of the connection in seconds divided by `maxlife`; the timeout `udp` +
+`expint` + the rotation interval; the packets counted multiplied by the N of 1:N.
 """,
     """
 **Solution.** Les données IPv4 de softflowd sont dans un FlowSet d'identifiant {template} (celui de leur
@@ -1323,6 +1730,17 @@ IPv6 (`ipv6`); 1 200 × 100 = 120 000 packets.
 - what NetFlow v5 cannot carry: @@{mcq_v5:>ipv6|udp|ports|bytes}@@
 - with 1:100 sampling, a flow counts 1 200 packets: estimated real number:
   @@{sampled_packets:[0-9 ]+}@@
+""",
+    """
+**Indice 1.** L'identifiant se lit dans la sortie de `tshark` ; les deux valeurs suivantes se calculent
+avec les délais de la question « Organisation du TP » (section @@ref:timeouts@@) ; les deux listes
+déroulantes ont leur réponse dans les points « NetFlow v9 » et « NetFlow v5 » de la section
+@@ref:formats@@, et la dernière valeur dans son dernier paragraphe.
+""": """
+**Hint 1.** The identifier is read in the output of `tshark`; the next two values are computed with
+the timeouts of the question "Organisation of the lab" (section @@ref:timeouts@@); the two drop-down
+lists have their answer in the items "NetFlow v9" and "NetFlow v5" of section @@ref:formats@@, and the
+last value in its last paragraph.
 """,
     "le gabarit des données": "the data template",
     "le délai de bout en bout": "the end-to-end delay",

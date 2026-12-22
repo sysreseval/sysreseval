@@ -40,7 +40,7 @@ import secrets
 from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from docker_helpers import app_document, app_source, blocks_cmd, parse_blocks
 from http_proxy import parse_reply, request_cmd
@@ -659,6 +659,39 @@ Then as `{user}`:
 
 With `ps` on host1 as root: which uid runs the nginx workers (uid 101 in the container)?
 """).format(user=user, range=subid_range(d.user_start), port=d.site_port, token=d.token)
+            + hint(tr("""
+**Hint 1.** The options that choose the range of a new user are in section @@ref:subids@@, what keeps containers
+alive after the logout in section @@ref:session@@, the store of each user in section @@ref:rootless@@; on
+host1, `man useradd` and `man usermod`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A plain `useradd` also gives a range of its own choice, and `usermod --add-subuids` adds a second one:
+  `grep {user} /etc/subuid /etc/subgid` must show **one** line per file.
+- Better to have the right range before the first `podman` of `{user}`: its images keep the ids of the old
+  one. To start again: `loginctl disable-linger {user}`, `loginctl terminate-user {user}` and, a few
+  seconds later, `userdel -r {user}`.
+- `podman ps -a` shows `site` as `Exited` when you come back as `{user}`: the linger is missing.
+- The store of `{user}` is empty at first, even if other users have the image: load it **as** `{user}`,
+  after `su - {user}`, not as root.
+- The workers: `ps -eo uid,args` as root shows the uids as numbers.
+""").format(user=user), level=2)
+            + hint(tr("""
+**Hint 3.** As root on `host1`:
+
+```
+{root}
+```
+
+then `su - {user}`, and as `{user}`:
+
+```
+{code}
+```
+
+As root again, `ps -eo uid,args | grep 'nginx: worker'` shows the uid of the workers.
+""").format(root="\n".join(sol_part1_root(d)), user=user, code="\n".join(sol_part1_user(d))), level=3)
             + instructor(tr("""
 **Solution.** As root:
 {root}
@@ -708,6 +741,34 @@ Section @@ref:network@@. As `{dev}`, start a container `front` from `docker.io/l
 publishes port **{port}** of host1. It fails: as root, allow it, now and at every boot (in a file of
 `{sysctl_d}/`), without letting users take ports below {port}. Then start `front` and check from `client`.
 """).format(dev=dev, port=d.low_port, sysctl_d=SYSCTL_D)
+            + hint(tr("""
+**Hint 1.** The kernel setting that decides which ports a user may take, how to change it now and the form of the file
+in `{sysctl_d}/` are at the end of section @@ref:network@@.
+""").format(sysctl_d=SYSCTL_D))
+            + hint(tr("""
+**Hint 2.**
+
+- The error to expect first is `Failed to bind port {port} (Permission denied)`.
+- The container of that first try still exists, as `Created`: once root has allowed the port,
+  `podman start front` is enough. A second `podman run` would answer that the name is already in use
+  (`podman rm front` first).
+- The value is the **first** port a user may take, so {port} itself.
+- A file in `{sysctl_d}/` alone changes nothing before the next boot, and `sysctl -w` alone is lost at the
+  next boot: do both, then read the value with `sysctl {key}`.
+""").format(port=d.low_port, sysctl_d=SYSCTL_D, key=PORT_KEY), level=2)
+            + hint(tr("""
+**Hint 3.** As root on `host1`:
+
+```
+{root}
+```
+
+then as `{dev}` (`podman rm front` first if an earlier try left it):
+
+```
+{code}
+```
+""").format(root="\n".join(sol_part2_root(d)), dev=dev, code="\n".join(sol_part2_dev(d))), level=3)
             + instructor(tr("""
 **Solution.** As root:
 {root}
@@ -746,6 +807,32 @@ Sections @@ref:subids@@ and @@ref:files@@. As `{dev}`:
 
 `podman unshare cat /proc/self/uid_map` shows {dev}'s mapping.
 """).format(dev=dev, uploads=d.uploads_uid, notes=d.notes_file)
+            + hint(tr("""
+**Hint 1.** Section @@ref:files@@ gives one way for each directory: the first one for `~/uploads`, the second one for
+`~/notes`. The arithmetic of the uids is in section @@ref:subids@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A plain `chown` by `{dev}` is refused (`Operation not permitted`): run it with `podman unshare`, where the
+  numbers are those of the containers.
+- `podman unshare ls -ln ~` shows the owners as the containers see them, `ls -ln ~` as host1 does: the same
+  directory, two numbers.
+- For `notes`, look at the process too: without an option, it runs as root of the container. The file then
+  belongs to `{dev}` as well, but that is not what is asked: it takes `--userns=keep-id`.
+- `notes` stops as soon as its command ends: that is normal, `podman ps -a` still shows it. To correct it,
+  `podman rm notes`, then run it again.
+""").format(dev=dev), level=2)
+            + hint(tr("""
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+
+For the two uids, `podman unshare cat /proc/self/uid_map`: its second line gives the first uid outside that
+matches the uid 1 of the containers. The others follow one by one.
+""").format(dev=dev, code="\n".join(sol_part3_dev(d))), level=3)
             + instructor(tr("""
 **Solution.** As {dev}:
 {code}
@@ -758,7 +845,12 @@ host1 is {back} in the containers.
 
 - the uid on host1 of the uid {inside} of {dev}'s containers: @@{{host_uid:[0-9]*}}@@
 - the uid in {dev}'s containers of a file that belongs to the uid {back_host} of host1: @@{{container_uid:[0-9]*}}@@
-""").format(dev=dev, inside=d.uid_in, back_host=d.host_uid(d.uid_back)),
+""").format(dev=dev, inside=d.uid_in, back_host=d.host_uid(d.uid_back))
+            + hint(tr("""
+**Hint 1.** Both follow from the second line of `uid_map` and the formula given under the example of section
+@@ref:subids@@: used as it is for the first value, turned round for the second one. Mind the `− 1`: the
+range starts at the uid 1 of the containers, not at 0.
+""")),
             cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
         )
         notes = snap_dev.container("notes")
@@ -798,6 +890,30 @@ Section @@ref:networks@@. As `{dev}`:
 From `client`, `curl http://host1:{port}/` answers a JSON line whose `store` is `redis`: the visits are
 counted by `db`.
 """).format(dev=dev, net=d.net_name, subnet=d.nets.apps, app=APP_PORT, port=d.app_port)
+            + hint(tr("""
+**Hint 1.** Section @@ref:networks@@ creates a network with its subnet, puts two containers on it and says on
+which networks a container is found by its name.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `{{"error": "cannot resolve db"}}`: `db` is stopped, or one of the two containers is not on `{net}`. The
+  default network does not know the names of the containers.
+- `podman network inspect {net}` lists the containers of the network: both must be there.
+- `subnet … is already used`: an earlier network has the same subnet. `podman network ls`, then
+  `podman network rm`.
+- A container does not change network or port by a second `podman run`: `podman rm -f app`, then run it
+  again.
+""").format(net=d.net_name), level=2)
+            + hint(tr("""
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+
+then `curl http://host1:{port}/` on `client`.
+""").format(dev=dev, code="\n".join(sol_part4_dev(d)), port=d.app_port), level=3)
             + instructor(tr("""
 **Solution.** As {dev}:
 {code}
@@ -838,6 +954,31 @@ host1, with two containers:
 From `client`, `curl http://host1:{port}/` answers with `"store": "redis"`. Check with `readlink` that the
 processes of the pod share one network namespace.
 """).format(dev=dev, pod=d.pod_name, app=APP_PORT, port=d.pod_port)
+            + hint(tr("""
+**Hint 1.** Section @@ref:pods@@: which command publishes the ports, how a container joins the pod, and at which
+address the containers of a pod find each other.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `published or exposed ports must be defined when the pod is created`: `-p` goes to `podman pod create`, not
+  to the containers.
+- The ports of a pod do not change afterwards: `podman pod rm -f {pod}` removes it with its containers, then
+  start again.
+- `{{"error": "[Errno 111] Connection refused"}}`: the application runs, but nothing listens on port 6379 of the
+  pod. Is `{pod}-cache` started, and in the pod?
+- `podman ps --pod` must show three containers: yours, and the infra container that Podman adds by itself.
+- `podman inspect -f '{{{{.State.Pid}}}}' <container>` gives the pid for `readlink /proc/<pid>/ns/net`.
+""").format(pod=d.pod_name), level=2)
+            + hint(tr("""
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+
+then `curl http://host1:{port}/` on `client`.
+""").format(dev=dev, code="\n".join(sol_part5_dev(d)), port=d.pod_port), level=3)
             + instructor(tr("""
 **Solution.** As {dev}:
 {code}
@@ -875,6 +1016,34 @@ Section @@ref:limits@@. As `{dev}`, start `cruncher` from `docker.io/library/bus
 `sleep infinity`) limited to **{memory} MiB** of memory, **{pids}** processes and **{cpus}** processor. Find
 the files of its cgroup and read the three limits there.
 """).format(dev=dev, memory=d.memory_mb, pids=d.pids_limit, cpus=d.cpus)
+            + hint(tr("""
+**Hint 1.** The three options, the three files and the path to them are in section @@ref:limits@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- As `{dev}`, `podman inspect -f '{{{{.State.Pid}}}}' cruncher` gives the pid. In `/proc/<pid>/cgroup`,
+  what follows `0::` is the path to add after `/sys/fs/cgroup`. Read it on host1: inside the container it
+  is only `/`.
+- The files do not use the units of the options: `memory.max` is in bytes, `cpu.max` gives two numbers in µs,
+  the time allowed and the period.
+- A wrong limit can be corrected without starting again: `podman update` takes the same options.
+""").format(dev=dev), level=2)
+            + hint(tr("""
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+
+then, to read the limits:
+
+```
+pid=$(podman inspect -f '{{{{.State.Pid}}}}' cruncher)
+cd /sys/fs/cgroup$(cut -d: -f3 /proc/$pid/cgroup)
+cat memory.max pids.max cpu.max
+```
+""").format(dev=dev, code="\n".join(sol_part6_dev(d))), level=3)
             + instructor(tr("""
 **Solution.** As {dev}:
 {code}
@@ -905,6 +1074,26 @@ the files of its cgroup and read the three limits there.
 Section @@ref:boot@@. As `{dev}`, start `{keeper}` from `docker.io/library/nginx:alpine` so that it is
 started again when host1 boots (its linger is already on).
 """).format(dev=dev, keeper=d.keeper)
+            + hint(tr("""
+**Hint 1.** Section @@ref:boot@@: one option of the container, and one unit of the user's systemd.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `Failed to enable unit: Interactive authentication required`: `--user` is missing. Do not do it as root
+  either: root's unit starts root's containers, not those of `{dev}`.
+- `systemctl --user is-enabled podman-restart.service` must answer `enabled`; you do not have to start the
+  unit.
+- `podman inspect -f '{{{{.HostConfig.RestartPolicy.Name}}}}' {keeper}` shows the policy. If it is wrong,
+  `podman rm -f {keeper}`, then start it again with the right option.
+""").format(dev=dev, keeper=d.keeper), level=2)
+            + hint(tr("""
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+""").format(dev=dev, code="\n".join(sol_bonus_dev(d))), level=3)
             + instructor(tr("""
 **Solution.** As {dev}:
 {code}
@@ -1340,6 +1529,70 @@ Puis en tant que `{user}` :
 Avec `ps` sur host1, en root : quel uid exécute les workers de nginx (uid 101 dans le conteneur) ?
 """,
     """
+**Hint 1.** The options that choose the range of a new user are in section @@ref:subids@@, what keeps containers
+alive after the logout in section @@ref:session@@, the store of each user in section @@ref:rootless@@; on
+host1, `man useradd` and `man usermod`.
+""": """
+**Indice 1.** Les options qui choisissent la plage d'un nouvel utilisateur sont dans la section @@ref:subids@@, ce qui
+garde les conteneurs en vie après la déconnexion dans la section @@ref:session@@, le stockage de chaque
+utilisateur dans la section @@ref:rootless@@ ; sur host1, `man useradd` et `man usermod`.
+""",
+    """
+**Hint 2.**
+
+- A plain `useradd` also gives a range of its own choice, and `usermod --add-subuids` adds a second one:
+  `grep {user} /etc/subuid /etc/subgid` must show **one** line per file.
+- Better to have the right range before the first `podman` of `{user}`: its images keep the ids of the old
+  one. To start again: `loginctl disable-linger {user}`, `loginctl terminate-user {user}` and, a few
+  seconds later, `userdel -r {user}`.
+- `podman ps -a` shows `site` as `Exited` when you come back as `{user}`: the linger is missing.
+- The store of `{user}` is empty at first, even if other users have the image: load it **as** `{user}`,
+  after `su - {user}`, not as root.
+- The workers: `ps -eo uid,args` as root shows the uids as numbers.
+""": """
+**Indice 2.**
+
+- Un simple `useradd` donne aussi une plage de son choix, et `usermod --add-subuids` en ajoute une
+  seconde : `grep {user} /etc/subuid /etc/subgid` doit montrer **une** ligne par fichier.
+- Mieux vaut avoir la bonne plage avant le premier `podman` de `{user}` : ses images gardent les
+  identifiants de l'ancienne. Pour repartir de zéro : `loginctl disable-linger {user}`,
+  `loginctl terminate-user {user}` et, quelques secondes plus tard, `userdel -r {user}`.
+- `podman ps -a` montre `site` à l'état `Exited` quand vous revenez en tant que `{user}` : il manque le
+  linger.
+- Le stockage de `{user}` est vide au départ, même si d'autres utilisateurs ont l'image : chargez-la **en
+  tant que** `{user}`, après `su - {user}`, pas en root.
+- Les workers : `ps -eo uid,args` en root montre les uid sous forme de nombres.
+""",
+    """
+**Hint 3.** As root on `host1`:
+
+```
+{root}
+```
+
+then `su - {user}`, and as `{user}`:
+
+```
+{code}
+```
+
+As root again, `ps -eo uid,args | grep 'nginx: worker'` shows the uid of the workers.
+""": """
+**Indice 3.** En root sur `host1` :
+
+```
+{root}
+```
+
+puis `su - {user}`, et en tant que `{user}` :
+
+```
+{code}
+```
+
+De nouveau en root, `ps -eo uid,args | grep 'nginx: worker'` montre l'uid des workers.
+""",
+    """
 **Solution.** As root:
 {root}
 then `su - {user}` and:
@@ -1370,6 +1623,59 @@ Section @@ref:network@@. En tant que `{dev}`, démarrez un conteneur `front` à 
 `docker.io/library/nginx:alpine` qui publie le port **{port}** de host1. Cela échoue : en root, autorisez-le,
 tout de suite et à chaque démarrage (dans un fichier de `{sysctl_d}/`), sans laisser les utilisateurs prendre des
 ports inférieurs à {port}. Démarrez ensuite `front` et vérifiez depuis `client`.
+""",
+    """
+**Hint 1.** The kernel setting that decides which ports a user may take, how to change it now and the form of the file
+in `{sysctl_d}/` are at the end of section @@ref:network@@.
+""": """
+**Indice 1.** Le réglage du noyau qui décide des ports qu'un utilisateur peut prendre, comment le changer tout de suite
+et la forme du fichier de `{sysctl_d}/` sont à la fin de la section @@ref:network@@.
+""",
+    """
+**Hint 2.**
+
+- The error to expect first is `Failed to bind port {port} (Permission denied)`.
+- The container of that first try still exists, as `Created`: once root has allowed the port,
+  `podman start front` is enough. A second `podman run` would answer that the name is already in use
+  (`podman rm front` first).
+- The value is the **first** port a user may take, so {port} itself.
+- A file in `{sysctl_d}/` alone changes nothing before the next boot, and `sysctl -w` alone is lost at the
+  next boot: do both, then read the value with `sysctl {key}`.
+""": """
+**Indice 2.**
+
+- L'erreur à laquelle s'attendre d'abord est `Failed to bind port {port} (Permission denied)`.
+- Le conteneur de ce premier essai existe toujours, à l'état `Created` : une fois le port autorisé par
+  root, `podman start front` suffit. Un second `podman run` répondrait que le nom est déjà pris
+  (`podman rm front` d'abord).
+- La valeur est le **premier** port qu'un utilisateur peut prendre, donc {port} lui-même.
+- Un fichier de `{sysctl_d}/` seul ne change rien avant le prochain démarrage, et `sysctl -w` seul est
+  perdu au prochain démarrage : faites les deux, puis lisez la valeur avec `sysctl {key}`.
+""",
+    """
+**Hint 3.** As root on `host1`:
+
+```
+{root}
+```
+
+then as `{dev}` (`podman rm front` first if an earlier try left it):
+
+```
+{code}
+```
+""": """
+**Indice 3.** En root sur `host1` :
+
+```
+{root}
+```
+
+puis en tant que `{dev}` (`podman rm front` d'abord si un essai précédent l'a laissé) :
+
+```
+{code}
+```
 """,
     """
 **Solution.** As root:
@@ -1409,6 +1715,55 @@ Sections @@ref:subids@@ et @@ref:files@@. En tant que `{dev}` :
 `podman unshare cat /proc/self/uid_map` montre la correspondance de {dev}.
 """,
     """
+**Hint 1.** Section @@ref:files@@ gives one way for each directory: the first one for `~/uploads`, the second one for
+`~/notes`. The arithmetic of the uids is in section @@ref:subids@@.
+""": """
+**Indice 1.** La section @@ref:files@@ donne une façon de faire par répertoire : la première pour `~/uploads`, la
+seconde pour `~/notes`. Le calcul des uid est dans la section @@ref:subids@@.
+""",
+    """
+**Hint 2.**
+
+- A plain `chown` by `{dev}` is refused (`Operation not permitted`): run it with `podman unshare`, where the
+  numbers are those of the containers.
+- `podman unshare ls -ln ~` shows the owners as the containers see them, `ls -ln ~` as host1 does: the same
+  directory, two numbers.
+- For `notes`, look at the process too: without an option, it runs as root of the container. The file then
+  belongs to `{dev}` as well, but that is not what is asked: it takes `--userns=keep-id`.
+- `notes` stops as soon as its command ends: that is normal, `podman ps -a` still shows it. To correct it,
+  `podman rm notes`, then run it again.
+""": """
+**Indice 2.**
+
+- Un simple `chown` par `{dev}` est refusé (`Operation not permitted`) : lancez-le avec `podman unshare`,
+  où les nombres sont ceux des conteneurs.
+- `podman unshare ls -ln ~` montre les propriétaires tels que les conteneurs les voient, `ls -ln ~` tels
+  que host1 les voit : le même répertoire, deux nombres.
+- Pour `notes`, regardez aussi le processus : sans option, il s'exécute en root du conteneur. Le fichier
+  appartient alors aussi à `{dev}`, mais ce n'est pas ce qui est demandé : il faut `--userns=keep-id`.
+- `notes` s'arrête dès que sa commande se termine : c'est normal, `podman ps -a` le montre encore. Pour le
+  corriger, `podman rm notes`, puis relancez-le.
+""",
+    """
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+
+For the two uids, `podman unshare cat /proc/self/uid_map`: its second line gives the first uid outside that
+matches the uid 1 of the containers. The others follow one by one.
+""": """
+**Indice 3.** En tant que `{dev}` :
+
+```
+{code}
+```
+
+Pour les deux uid, `podman unshare cat /proc/self/uid_map` : sa deuxième ligne donne le premier uid
+extérieur, celui qui correspond à l'uid 1 des conteneurs. Les autres suivent un par un.
+""",
+    """
 **Solution.** As {dev}:
 {code}
 The uid {inside} of {dev}'s containers is {host_uid} on host1 ({start} + {inside} − 1); the uid {back_host} of
@@ -1429,6 +1784,15 @@ host1 est {back} dans les conteneurs.
 
 - l'uid sur host1 de l'uid {inside} des conteneurs de {dev} : @@{{host_uid:[0-9]*}}@@
 - l'uid, dans les conteneurs de {dev}, d'un fichier qui appartient à l'uid {back_host} de host1 : @@{{container_uid:[0-9]*}}@@
+""",
+    """
+**Hint 1.** Both follow from the second line of `uid_map` and the formula given under the example of section
+@@ref:subids@@: used as it is for the first value, turned round for the second one. Mind the `− 1`: the
+range starts at the uid 1 of the containers, not at 0.
+""": """
+**Indice 1.** Les deux se déduisent de la deuxième ligne d'`uid_map` et de la formule donnée sous l'exemple de la
+section @@ref:subids@@ : telle quelle pour la première valeur, retournée pour la seconde. Attention au `− 1` : la
+plage commence à l'uid 1 des conteneurs, pas à 0.
 """,
     "a uid of the containers on the host": "un uid des conteneurs sur l'hôte",
     "a uid of the host in the containers": "un uid de l'hôte dans les conteneurs",
@@ -1457,6 +1821,51 @@ Section @@ref:networks@@. En tant que `{dev}` :
 
 Depuis `client`, `curl http://host1:{port}/` répond par une ligne JSON dont le champ `store` vaut `redis` : les
 visites sont comptées par `db`.
+""",
+    """
+**Hint 1.** Section @@ref:networks@@ creates a network with its subnet, puts two containers on it and says on
+which networks a container is found by its name.
+""": """
+**Indice 1.** La section @@ref:networks@@ crée un réseau avec son sous-réseau, y place deux conteneurs et dit sur
+quels réseaux un conteneur se trouve par son nom.
+""",
+    """
+**Hint 2.**
+
+- `{{"error": "cannot resolve db"}}`: `db` is stopped, or one of the two containers is not on `{net}`. The
+  default network does not know the names of the containers.
+- `podman network inspect {net}` lists the containers of the network: both must be there.
+- `subnet … is already used`: an earlier network has the same subnet. `podman network ls`, then
+  `podman network rm`.
+- A container does not change network or port by a second `podman run`: `podman rm -f app`, then run it
+  again.
+""": """
+**Indice 2.**
+
+- `{{"error": "cannot resolve db"}}` : `db` est arrêté, ou l'un des deux conteneurs n'est pas sur `{net}`. Le
+  réseau par défaut ne connaît pas les noms des conteneurs.
+- `podman network inspect {net}` liste les conteneurs du réseau : les deux doivent y être.
+- `subnet … is already used` : un réseau précédent a le même sous-réseau. `podman network ls`, puis
+  `podman network rm`.
+- Un second `podman run` ne change ni le réseau ni le port d'un conteneur : `podman rm -f app`, puis
+  relancez-le.
+""",
+    """
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+
+then `curl http://host1:{port}/` on `client`.
+""": """
+**Indice 3.** En tant que `{dev}` :
+
+```
+{code}
+```
+
+puis `curl http://host1:{port}/` sur `client`.
 """,
     """
 **Solution.** As {dev}:
@@ -1493,6 +1902,37 @@ host1, avec deux conteneurs :
 Depuis `client`, `curl http://host1:{port}/` répond avec `"store": "redis"`. Vérifiez avec `readlink` que les
 processus du pod partagent un même espace de noms réseau.
 """,
+    """
+**Hint 1.** Section @@ref:pods@@: which command publishes the ports, how a container joins the pod, and at which
+address the containers of a pod find each other.
+""": """
+**Indice 1.** Section @@ref:pods@@ : quelle commande publie les ports, comment un conteneur rejoint le pod, et à quelle
+adresse les conteneurs d'un pod se trouvent.
+""",
+    """
+**Hint 2.**
+
+- `published or exposed ports must be defined when the pod is created`: `-p` goes to `podman pod create`, not
+  to the containers.
+- The ports of a pod do not change afterwards: `podman pod rm -f {pod}` removes it with its containers, then
+  start again.
+- `{{"error": "[Errno 111] Connection refused"}}`: the application runs, but nothing listens on port 6379 of the
+  pod. Is `{pod}-cache` started, and in the pod?
+- `podman ps --pod` must show three containers: yours, and the infra container that Podman adds by itself.
+- `podman inspect -f '{{{{.State.Pid}}}}' <container>` gives the pid for `readlink /proc/<pid>/ns/net`.
+""": """
+**Indice 2.**
+
+- `published or exposed ports must be defined when the pod is created` : `-p` se donne à
+  `podman pod create`, pas aux conteneurs.
+- Les ports d'un pod ne changent plus ensuite : `podman pod rm -f {pod}` le supprime avec ses conteneurs,
+  puis recommencez.
+- `{{"error": "[Errno 111] Connection refused"}}` : l'application tourne, mais rien n'écoute sur le port 6379
+  du pod. `{pod}-cache` est-il démarré, et dans le pod ?
+- `podman ps --pod` doit montrer trois conteneurs : les vôtres, et le conteneur infra que Podman ajoute de
+  lui-même.
+- `podman inspect -f '{{{{.State.Pid}}}}' <conteneur>` donne le pid pour `readlink /proc/<pid>/ns/net`.
+""",
     "the pod runs and publishes the port asked": "le pod tourne et publie le port demandé",
     "its two containers": "ses deux conteneurs",
     "its infra container": "son conteneur infra",
@@ -1507,6 +1947,59 @@ the files of its cgroup and read the three limits there.
 Section @@ref:limits@@. En tant que `{dev}`, démarrez `cruncher` à partir de `docker.io/library/busybox:latest`
 (commande `sleep infinity`) limité à **{memory} Mio** de mémoire, **{pids}** processus et **{cpus}** processeur.
 Trouvez les fichiers de son cgroup et lisez-y les trois limites.
+""",
+    """
+**Hint 1.** The three options, the three files and the path to them are in section @@ref:limits@@.
+""": """
+**Indice 1.** Les trois options, les trois fichiers et le chemin qui y mène sont dans la section @@ref:limits@@.
+""",
+    """
+**Hint 2.**
+
+- As `{dev}`, `podman inspect -f '{{{{.State.Pid}}}}' cruncher` gives the pid. In `/proc/<pid>/cgroup`,
+  what follows `0::` is the path to add after `/sys/fs/cgroup`. Read it on host1: inside the container it
+  is only `/`.
+- The files do not use the units of the options: `memory.max` is in bytes, `cpu.max` gives two numbers in µs,
+  the time allowed and the period.
+- A wrong limit can be corrected without starting again: `podman update` takes the same options.
+""": """
+**Indice 2.**
+
+- En tant que `{dev}`, `podman inspect -f '{{{{.State.Pid}}}}' cruncher` donne le pid. Dans
+  `/proc/<pid>/cgroup`, ce qui suit `0::` est le chemin à ajouter après `/sys/fs/cgroup`. Lisez-le sur
+  host1 : dans le conteneur, ce n'est que `/`.
+- Les fichiers n'ont pas les unités des options : `memory.max` est en octets, `cpu.max` donne deux nombres
+  en µs, le temps autorisé et la période.
+- Une limite fausse se corrige sans recommencer : `podman update` prend les mêmes options.
+""",
+    """
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+
+then, to read the limits:
+
+```
+pid=$(podman inspect -f '{{{{.State.Pid}}}}' cruncher)
+cd /sys/fs/cgroup$(cut -d: -f3 /proc/$pid/cgroup)
+cat memory.max pids.max cpu.max
+```
+""": """
+**Indice 3.** En tant que `{dev}` :
+
+```
+{code}
+```
+
+puis, pour lire les limites :
+
+```
+pid=$(podman inspect -f '{{{{.State.Pid}}}}' cruncher)
+cd /sys/fs/cgroup$(cut -d: -f3 /proc/$pid/cgroup)
+cat memory.max pids.max cpu.max
+```
 """,
     """
 **Solution.** As {dev}:
@@ -1529,6 +2022,43 @@ started again when host1 boots (its linger is already on).
 """: """
 Section @@ref:boot@@. En tant que `{dev}`, démarrez `{keeper}` à partir de `docker.io/library/nginx:alpine` de
 sorte qu'il soit relancé au démarrage de host1 (son linger est déjà activé).
+""",
+    """
+**Hint 1.** Section @@ref:boot@@: one option of the container, and one unit of the user's systemd.
+""": """
+**Indice 1.** Section @@ref:boot@@ : une option du conteneur, et une unité du systemd de l'utilisateur.
+""",
+    """
+**Hint 2.**
+
+- `Failed to enable unit: Interactive authentication required`: `--user` is missing. Do not do it as root
+  either: root's unit starts root's containers, not those of `{dev}`.
+- `systemctl --user is-enabled podman-restart.service` must answer `enabled`; you do not have to start the
+  unit.
+- `podman inspect -f '{{{{.HostConfig.RestartPolicy.Name}}}}' {keeper}` shows the policy. If it is wrong,
+  `podman rm -f {keeper}`, then start it again with the right option.
+""": """
+**Indice 2.**
+
+- `Failed to enable unit: Interactive authentication required` : il manque `--user`. Ne le faites pas non
+  plus en root : l'unité de root démarre les conteneurs de root, pas ceux de `{dev}`.
+- `systemctl --user is-enabled podman-restart.service` doit répondre `enabled` ; vous n'avez pas à démarrer
+  l'unité.
+- `podman inspect -f '{{{{.HostConfig.RestartPolicy.Name}}}}' {keeper}` montre la politique. Si elle est
+  fausse, `podman rm -f {keeper}`, puis relancez-le avec la bonne option.
+""",
+    """
+**Hint 3.** As `{dev}`:
+
+```
+{code}
+```
+""": """
+**Indice 3.** En tant que `{dev}` :
+
+```
+{code}
+```
 """,
     "the restart policy always": "la politique de redémarrage always",
     "podman-restart.service of dev enabled": "podman-restart.service de dev activé",

@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Dict, List
 
 from SRE import params
-from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, instructor, make_tr, no_tr,
+from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, hint, instructor, make_tr, no_tr,
                          sre_state)
 from SRE.params import sre_docker_image
 from firewall import get_nft_json, input_policy, setup_banner_server, setup_http_server
@@ -1609,7 +1609,30 @@ ports (section @@ref:discovery@@) :
    de partage de fichiers : FTP, SSH, SMB, rsync, NFS...) ;
 3. enregistrez la découverte qui montre **toutes** les machines (une découverte seule, sans scan de
    ports) dans **`{file}`**.
-""").format(office=d.nets.office, file=SCAN_FILES['discovery']),
+""").format(office=d.nets.office, file=SCAN_FILES['discovery'])
+            + hint(tr("""
+**Indice 1.** Les sondes que nmap envoie par défaut à travers un routeur, et celles que l'on choisit,
+sont dans la section @@ref:discovery@@ ; l'enregistrement d'un résultat dans la section @@ref:output@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sondez plusieurs ports dans la même commande : un port que le pare-feu du NAS jette ne
+  donne aucune réponse, un seul port accepté suffit.
+- La liste des ports est collée à l'option : avec `-PS 21,22`, nmap répond `Failed to resolve "21,22"`
+  et ne sonde pas ces ports.
+- Vos sondes remplacent celles du défaut : vérifiez que la nouvelle liste contient encore les machines
+  de l'étape 1. L'adresse de plus est celle du NAS ; `--reason` montre ce que chaque machine a répondu.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker`, la découverte par défaut, puis celle qui vise les ports des services de
+partage de fichiers :
+
+```
+nmap -n -sn {office}
+nmap -n -sn --reason -PS21,22,445,873,2049 {office} -oX {file}
+```
+""").format(office=d.nets.office, file=SCAN_FILES['discovery']), level=3),
         )
         self.add_grade_element(
             title=no_tr("discovery_file"), max_grade=2, grade_part=part1, grade=2 * int(disc_ok),
@@ -1629,6 +1652,36 @@ ports (section @@ref:discovery@@) :
 - un port TCP qui l'a révélé : @@{port:[0-9]*}@@
 - pourquoi `nmap -sn` par défaut ne le voit pas ? @@{why:>il ne répond ni au ping ni aux sondes TCP vers 443 et 80 : son pare-feu jette tout sauf ses services>>>probes|il est éteint>>>off|nmap -sn ne sonde que les adresses paires>>>even|il n'a pas d'adresse IP>>>noip}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le tableau des sondes par défaut et le paragraphe sur une machine dont le pare-feu jette
+le reste sont dans la section @@ref:discovery@@.
+"""))
+            + hint(tr("""
+**Indice 1.** Le nombre : les lignes `Nmap scan report` de la découverte par défaut, sans celle de
+`gw`. L'adresse : celle que vos sondes choisies ajoutent à cette liste. Le port : scannez cette adresse
+avec `-Pn` et prenez une ligne `open`. Le « pourquoi » : le tableau des sondes de la section
+@@ref:discovery@@, à rapprocher de ce que l'énoncé dit du pare-feu.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Comparez deux listes d'adresses : celle d'un `nmap -sn` par défaut et celle de vos
+  sondes choisies.
+- Ne comptez pas `gw` : son adresse dans `office` est dans le tableau de la première question.
+- Pour savoir quels ports répondent, scannez ces ports sur la seule adresse nouvelle. Sans `-Pn`, nmap
+  écrit `Host seems down` et ne scanne rien.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker` :
+
+```
+nmap -n -sn {office}
+nmap -n -sn --reason -PS21,22,445,873,2049 {office}
+```
+
+puis `nmap -n -Pn --reason -p 21,22,445,873,2049 ADRESSE`, où `ADRESSE` est celle que seule la seconde
+liste contient.
+""").format(office=d.nets.office), level=3)
             + instructor(tr("""
 **Solution.** Un `nmap -sn {office}` trouve `desk` `{desk}`, `printer` `{printer}`, `server` `{server}` et
 `camera` `{camera}` (4 machines plus `gw`). Le NAS `{nas}` n'accepte que TCP 21, 873 et le passif FTP :
@@ -1659,7 +1712,29 @@ La machine `server` du bureau a l'adresse `{server}`. Depuis `attacker` (section
 1. scannez ses ports TCP **par défaut**, puis **tous** ses ports TCP (`-p-`) : comparez ;
 2. enregistrez le scan de **tous** les ports TCP (scan SYN) dans **`{file}`** ;
 3. scannez les ports UDP les plus fréquents (`-sU --top-ports 20`, section @@ref:udp@@).
-""").format(server=a['server'], file=SCAN_FILES['server_tcp']),
+""").format(server=a['server'], file=SCAN_FILES['server_tcp'])
+            + hint(tr("""
+**Indice 1.** Le choix des ports (`-p-`, le défaut) et le scan SYN sont dans la section @@ref:tcp@@, le
+scan UDP dans la section @@ref:udp@@, `-oX` dans la section @@ref:output@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- N'ajoutez pas `--open` au scan enregistré : les ports des autres états n'y seraient
+  plus nommés.
+- Un second scan enregistré sous le même nom remplace le premier : ne donnez `-oX` qu'au scan de tous
+  les ports.
+- Comparez les deux tableaux TCP : ce que `-p-` ajoute est hors des 1000 ports du scan par défaut.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker`, le scan par défaut, celui de tous les ports TCP, puis l'UDP :
+
+```
+nmap -n -Pn {server}
+{scan}
+nmap -n -Pn -sU --top-ports 20 {server}
+```
+""").format(server=a['server'], scan=self.net_scheme.recon_cmds()['server_tcp']), level=3),
         )
         self.add_grade_element(
             title=no_tr("tcp_file_all"), max_grade=3, grade_part=part2, grade=3 * int(tcp_all),
@@ -1681,6 +1756,35 @@ La machine `server` du bureau a l'adresse `{server}`. Depuis `attacker` (section
 - le port UDP ouvert de `server` parmi les 20 plus fréquents : @@{{udp:[0-9]*}}@@
 - le scan SYN (`-sS`) est dit « semi-ouvert » parce que : @@{{syn:>nmap répond RST au SYN-ACK : la connexion n'est jamais établie (et il faut des paquets bruts, donc root)>>>half|il n'envoie que la moitié des paquets>>>packets|il ne scanne qu'un port sur deux>>>ports}}@@
 """).format(filtered=d.server_filtered_port, closed=d.server_closed_port)
+            + hint(tr("""
+**Indice 1.** Les états d'un port et le déroulement du scan `-sS` sont dans la section @@ref:tcp@@, les
+réponses d'un port UDP dans la section @@ref:udp@@.
+"""))
+            + hint(tr("""
+**Indice 1.** Les ports ouverts : les lignes `open` du scan de tous les ports (`-p-`). Les deux états :
+la colonne `STATE`, avec `--reason`, puis le tableau de la section @@ref:tcp@@. Le port UDP : la ligne
+`open` du scan `-sU`. « Semi-ouvert » : le premier point de la section @@ref:tcp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Prenez les ports ouverts dans le scan de **tous** les ports ; le scan par défaut n'en
+  montre qu'une partie.
+- Un port absent du tableau est résumé dans la ligne `Not shown` : scannez-le seul, avec `-p`, pour lire
+  son état.
+- `--reason` ajoute la réponse reçue (`syn-ack`, `reset` ou `no-response`) : le tableau des états dit ce
+  qu'en conclut nmap.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker` :
+
+```
+grep -o 'portid="[0-9]*"><state state="open"' {file}
+nmap -n -Pn --reason -p {filtered},{closed} {server}
+nmap -n -Pn -sU --top-ports 20 {server}
+```
+""").format(server=a['server'], file=SCAN_FILES['server_tcp'], filtered=d.server_filtered_port,
+                  closed=d.server_closed_port), level=3)
             + instructor(tr("""
 **Solution.** Ports TCP ouverts : `{open}` ; le scan par défaut ne voit ni `{ssh_port}` ni `{high_port}`
 (hors des 1000 ports les plus fréquents). Le port `{filtered}` est jeté par le pare-feu de `server`
@@ -1714,7 +1818,31 @@ Les numéros de port ne disent pas quel service répond (section @@ref:versions@
 2. le service du port le plus haut n'est pas reconnu : lisez sa bannière (dans l'empreinte `SF:` de
    nmap, ou en vous connectant avec `nc`) ;
 3. identifiez le service du port 23 de la caméra du bureau, `camera` (`{camera}`).
-""").format(server=a['server'], file=SCAN_FILES['server_sv'], camera=a['camera']),
+""").format(server=a['server'], file=SCAN_FILES['server_sv'], camera=a['camera'])
+            + hint(tr("""
+**Indice 1.** `-sV`, les empreintes `SF:` et la lecture d'une bannière avec `nc` sont dans la section
+@@ref:versions@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Donnez à `-sV` **tous** les ports ouverts de `server`, pas ceux du scan par défaut :
+  `-p-` les trouve lui-même.
+- Sans `-sV`, la colonne `SERVICE` vient du seul numéro de port : elle ne dit pas quel programme répond.
+- Dans l'empreinte, `\\x20` est un espace et `\\r\\n` la fin de la ligne ; la bannière s'y répète pour
+  chaque sonde.
+- La détection sur le port 23 dure environ 45 secondes : laissez-la finir.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker` :
+
+```
+nmap -n -Pn -sV -p- -T4 {server} -oX {file}
+nmap -n -Pn -sV -p 23 {camera}
+```
+
+puis `nc -v {server} PORT`, où `PORT` est le port le plus haut du premier résultat.
+""").format(server=a['server'], camera=a['camera'], file=SCAN_FILES['server_sv']), level=3),
         )
         self.add_grade_element(
             title=no_tr("sv_file_ssh"), max_grade=2, grade_part=part3, grade=2 * int(sv_ssh_ok),
@@ -1736,6 +1864,35 @@ Les numéros de port ne disent pas quel service répond (section @@ref:versions@
 - le service du port 23 de `camera` : @@{telnet:>telnet : un accès à distance où tout, mot de passe compris, circule en clair>>>telnet|SSH : un accès à distance chiffré>>>ssh|un serveur web>>>http}@@
 - l'intérêt de connaître les versions lors d'un audit : @@{why:>les comparer aux bulletins de sécurité (CVE) pour savoir quoi corriger en premier>>>cve|nmap en a besoin pour scanner les ports>>>ports|elles donnent le mot de passe par défaut>>>password}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les réponses se lisent dans les résultats de la question précédente ; l'intérêt des
+versions est dans la section @@ref:versions@@.
+"""))
+            + hint(tr("""
+**Indice 1.** Le port SSH : la ligne dont le produit est un serveur SSH. Le port 443 : son produit et
+sa version, sur la même ligne. Le jeton : la bannière du port le plus haut. `camera` : la colonne
+`SERVICE` du port 23, puis ce que la section @@ref:surface@@ dit de ce protocole. L'intérêt des
+versions : l'avant-dernier paragraphe de la section @@ref:versions@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La colonne `VERSION` donne le produit **puis** sa version : il faut les deux.
+  `ssl/http` dans la colonne `SERVICE` signifie du HTTP dans TLS.
+- Le jeton s'arrête avant `\\r\\n` ; `token=` n'en fait pas partie.
+- Pour `camera`, la colonne `VERSION` reste vide et nmap affiche une empreinte : c'est la colonne
+  `SERVICE` qui répond.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker`, les produits et les versions de chaque port, le jeton, puis le port 23 de
+la caméra :
+
+```
+grep -oE 'portid="[0-9]+"|product="[^"]*"| version="[^"]*"' {file}
+grep -o 'token=[0-9a-f]*' {file} | sort -u
+nmap -n -Pn -sV -p 23 {camera}
+```
+""").format(file=SCAN_FILES['server_sv'], camera=a['camera']), level=3)
             + instructor(tr("""
 **Solution.** SSH sur `{ssh_port}` (OpenSSH 10.0), nginx 1.30 sur 80 et 443, le jeton `{token}` sur
 `{high_port}` (bannière `SRE-VAULT 2.1 ready token={token}`, visible par `nc {server} {high_port}`),
@@ -1771,7 +1928,30 @@ Les scripts NSE (section @@ref:nse@@) interrogent les services trouvés. Depuis 
    (`{camera}`) et le NAS de la partie 1. Pour SNMP (UDP 161) de `printer`, la communauté n'est pas
    `public` : elle figure dans `{wordlist}`.
 """).format(printer=a['printer'], server=a['server'], file=SCAN_FILES['office_default'], camera=a['camera'],
-            wordlist=WORDLIST),
+            wordlist=WORDLIST)
+            + hint(tr("""
+**Indice 1.** Les façons de lancer des scripts, le tableau des scripts utiles et le cas de SNMP
+(`snmp-brute` et sa liste) sont dans la section @@ref:nse@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `-sC` n'écrit rien sous un port `closed` : `printer` n'écoute que sur l'un des deux
+  ports, c'est normal.
+- SNMP est en UDP : sans `-sU`, nmap teste le port **TCP** 161 et ne lance aucun script.
+- `snmp-brute` sans sa liste, ou `snmp-sysdescr` tout seul, n'affichent rien, sans message d'erreur :
+  lancez les deux scripts dans la même commande, avec `snmp-brute.communitiesdb`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker`, les scripts par défaut, puis SNMP :
+
+```
+{scan}
+nmap -n -Pn -sU -p 161 --script snmp-brute,snmp-sysdescr \\
+     --script-args snmp-brute.communitiesdb={wordlist} {printer}
+```
+""").format(scan=self.net_scheme.recon_cmds()['office_default'], printer=a['printer'],
+                  wordlist=WORDLIST), level=3),
         )
         self.add_grade_element(
             title=no_tr("nse_file_title"), max_grade=2, grade_part=part4, grade=2 * int(dflt_title),
@@ -1796,6 +1976,39 @@ Les scripts NSE (section @@ref:nse@@) interrogent les services trouvés. Depuis 
 - la communauté SNMP de `printer` (`snmp-brute` et la liste) : @@{community:.*}@@
 - la version du micrologiciel (*firmware*) que donne la description SNMP de `printer` (`snmp-sysdescr`) : @@{firmware:.*}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le script de chaque ligne est donné entre parenthèses ; le tableau de la section
+@@ref:nse@@ dit ce qu'il montre, `nmap --script-help NOM` le détaille.
+"""))
+            + hint(tr("""
+**Indice 1.** Le titre : tout ce qui suit `http-title:`. Le nom commun : `commonName=` de la ligne
+`Subject:`, pas celui de la ligne `Issuer:`. Le chemin : la ligne sous `disallowed entry`. Le domaine :
+ce qui suit `realm=`. Le fichier : la fin de la ligne sous `Anonymous FTP login allowed`. La
+communauté : ce qui précède `Valid credentials`. Le micrologiciel : le nombre après `firmware` dans la
+ligne `snmp-sysdescr:`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lancez chaque script sur la machine **et** le port de son service : sur un autre port,
+  il n'affiche rien.
+- Les scripts par défaut lancés sur les ports 80 et 443 donnent déjà les trois premières réponses.
+- Le NAS ne répond pas aux sondes par défaut : sans `-Pn`, nmap écrit `Host seems down` et s'arrête là.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker` (la quatrième commande cherche les serveurs FTP de tout le réseau
+`office`) :
+
+```
+nmap -n -Pn -p 80 --script http-title {printer}
+nmap -n -Pn -p 80,443 --script ssl-cert,http-robots.txt {server}
+nmap -n -Pn -p 8080 --script http-auth {camera}
+nmap -n -Pn -p 21 --open --script ftp-anon {office}
+nmap -n -Pn -sU -p 161 --script snmp-brute,snmp-sysdescr \\
+     --script-args snmp-brute.communitiesdb={wordlist} {printer}
+```
+""").format(printer=a['printer'], server=a['server'], camera=a['camera'], office=d.nets.office,
+                  wordlist=WORDLIST), level=3)
             + instructor(tr("""
 **Solution.** Titre `{title}` ; commonName `{cn}` ; chemin `{robots}` ; realm `{realm}` ; fichier
 `{ftp}` ; communauté `{community}` ; description `{sysdescr}`. Les commandes :
@@ -1841,6 +2054,48 @@ administrateurs ; tout le reste est à fermer (section @@ref:surface@@).
    revenir au prochain démarrage) le FTP, le telnet, le démon rsync et le TFTP ; gardez SSH ;
 3. scannez à nouveau les mêmes ports dans **`{after}`** et comparez avec `ndiff` (section @@ref:output@@).
 """).format(legacy=a['legacy'], before=SCAN_FILES['legacy_before'], after=SCAN_FILES['legacy_after'])
+            + hint(tr("""
+**Indice 1.** L'inventaire, l'arrêt et la désactivation d'un service, et le cas d'`inetd`, sont dans la
+section @@ref:surface@@ ; `ndiff` dans la section @@ref:output@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le nom d'une unité n'est pas toujours celui du protocole :
+  `Unit telnet.service does not exist`. La dernière colonne de `ss -tulpn` nomme le programme qui tient
+  chaque port ; `systemctl list-unit-files --state=enabled` donne les unités.
+- `disable` seul laisse le port ouvert, `stop` seul laisse l'unité `enabled` : vérifiez avec `ss -tulpn`
+  **et** `systemctl is-enabled`.
+- Services fermés avant le scan « avant » ? Relancez-les (`systemctl enable --now`), scannez, fermez-les
+  de nouveau : le scan « après » doit être le plus récent.
+- Le port UDP du TFTP est `open|filtered` tant que le service tourne ; il change d'état une fois
+  celui-ci arrêté.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker`, d'abord :
+
+```
+{before_cmd}
+nmap -n -Pn -sU --top-ports 20 {legacy}
+```
+
+puis sur `legacy` :
+
+```
+{cmds}
+ss -tulpn
+```
+
+et de nouveau sur `attacker` :
+
+```
+{after_cmd}
+ndiff {before} {after}
+```
+""").format(legacy=a['legacy'], before_cmd=self.net_scheme.legacy_scan_cmd('before'),
+                  after_cmd=self.net_scheme.legacy_scan_cmd('after'),
+                  cmds="\n".join(self.net_scheme.legacy_cmds()), before=SCAN_FILES['legacy_before'],
+                  after=SCAN_FILES['legacy_after']), level=3)
             + instructor(tr("""
 **Solution.** Les services sont `vsftpd` (21), `inetd` qui lance telnet (23), `rsync` (873) et
 `tftpd-hpa` (69/udp). Sur `legacy` :
@@ -1876,6 +2131,38 @@ et sur `attacker`, avant et après :
 - parmi les services fermés, lesquels transmettent identifiants et données **en clair** ? @@{clear:>telnet et FTP (et TFTP, sans même d'authentification)>>>clear|aucun, ils chiffrent tous>>>none|seulement rsync>>>rsync}@@
 - `systemctl mask` par rapport à `systemctl disable` : @@{mask:>mask interdit tout démarrage, même à la main ou comme dépendance ; disable empêche seulement le démarrage automatique>>>mask|c'est la même chose>>>same|mask désinstalle le paquet>>>purge}@@
 """)
+            + hint(tr("""
+**Indice 1.** La fin de la section @@ref:surface@@ passe les protocoles en revue ; ses points sur
+`disable` et `mask` disent ce que chacun change.
+"""))
+            + hint(tr("""
+**Indice 1.** Les protocoles : le dernier paragraphe de la section @@ref:surface@@, service par
+service. `mask` et `disable` : le point sur `mask` de la même section, et la réponse de
+`systemctl start` sur un service masqué, puis sur un service seulement désactivé.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour chaque service fermé, demandez-vous si son contenu et ses identifiants seraient
+  lisibles dans une capture.
+- Comparez `mask` et `disable` sur un service déjà fermé : dans les deux cas, essayez de le démarrer **à
+  la main** et lisez la réponse de `systemctl start`.
+- Après l'essai, annulez le masquage (`unmask`) et arrêtez le service : son port ne doit pas rester
+  ouvert.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `legacy`, avec le FTP déjà arrêté et désactivé, une ligne à la fois :
+
+```
+systemctl mask vsftpd
+systemctl start vsftpd
+systemctl unmask vsftpd
+systemctl start vsftpd
+systemctl stop vsftpd
+```
+
+Le premier `start` est celui d'une unité masquée, le second celui d'une unité seulement désactivée.
+"""), level=3)
             + instructor(tr("""
 **Solution.** telnet et FTP circulent en clair (TFTP n'a même pas d'authentification) : on les remplace
 par SSH et SFTP. `disable` retire le démarrage automatique ; `mask` relie l'unité à `/dev/null` et
@@ -1909,6 +2196,45 @@ tout le monde peut lire la base, et la communauté SNMP est une valeur par défa
 
 Vérifiez de l'extérieur depuis `attacker`, et depuis `admin` pour SNMP.
 """).format(db=a['db'], password=d.redis_password, secret=d.snmp_secret, admin_net=d.nets.mgmt)
+            + hint(tr("""
+**Indice 1.** Les directives de Redis et de l'agent SNMP, leurs fichiers et les tests sont dans la
+section @@ref:bind@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Redis ne relit son fichier qu'au redémarrage : tant que `redis-cli ping` répond `PONG`
+  sans mot de passe, l'ancienne configuration tourne encore. Ensuite : `NOAUTH Authentication required.`
+- `ss -tlnp` sur `db` montre l'adresse d'écoute de Redis ; `# requirepass foobared` est un commentaire,
+  il faut une ligne à vous.
+- Il y a **deux** communautés à retirer de `snmpd.conf` : si la ligne `rwcommunity` reste, `private`
+  répond à tout le monde.
+- nmap montre le port UDP 161 `open` quelles que soient les communautés. Testez avec `snmpget` : un
+  refus s'affiche `Timeout: No Response from`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `db`, Redis :
+
+```
+{redis}
+systemctl restart redis-server
+```
+
+puis SNMP :
+
+```
+sed -i '/^r[ow]community/d' {snmpd_conf}
+echo 'rocommunity {secret} {admin_net}' >> {snmpd_conf}
+systemctl restart snmpd
+```
+
+Sur `admin` (la description du système), puis sur `attacker` (aucune réponse) :
+
+```
+snmpget -v2c -c {secret} {db} 1.3.6.1.2.1.1.1.0
+```
+""").format(redis=self.net_scheme.redis_cmd().replace("; echo", "\necho"), snmpd_conf=SNMPD_CONF,
+                  secret=d.snmp_secret, admin_net=d.nets.mgmt, db=a['db']), level=3)
             + instructor(tr("""
 **Solution.** Dans `{redis_conf}` (puis `systemctl restart redis-server`) :
 """).format(redis_conf=REDIS_CONF) + no_tr(_block(self.net_scheme.redis_cmd())) + tr("""
@@ -1937,6 +2263,37 @@ et `{snmpd_conf}` (puis `systemctl restart snmpd`) :
 - faire écouter Redis sur `127.0.0.1` plutôt que compter sur un pare-feu : @@{bind:>le port n'est même plus joignable du réseau, même si le pare-feu disparaît ; le pare-feu reste utile pour les services qui ont de vrais clients distants>>>both|c'est inutile si un pare-feu existe>>>useless|cela chiffre les échanges>>>encrypt}@@
 - une communauté SNMPv2c « secrète » protège-t-elle bien ? @@{community:>peu : elle circule en clair dans chaque requête, d'où la restriction par réseau source (ou SNMPv3)>>>clear|oui, elle est chiffrée>>>encrypted|oui, si elle est longue>>>long}@@
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:bind@@ compare l'écoute sur la boucle locale et le pare-feu, puis dit
+comment SNMP v2c authentifie une requête.
+"""))
+            + hint(tr("""
+**Indice 1.** Redis : le paragraphe de la section @@ref:bind@@ sur l'écoute sur la boucle locale et le
+pare-feu. La communauté : le début du paragraphe sur SNMP de la même section, et ce que montre
+`tcpdump -A` sur `db` pendant une requête `snmpget`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour Redis, imaginez que le pare-feu soit vidé par erreur (`nft flush ruleset`) : qui
+  pourrait encore joindre l'adresse d'écoute que montre `ss -tlnp` ?
+- Pour SNMP, capturez sur `db` une requête de `admin` et cherchez dans l'affichage ce qu'un observateur
+  du réseau apprendrait.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `db`, l'adresse d'écoute, puis une capture de deux paquets, à laisser tourner :
+
+```
+ss -tlnp | grep 6379
+tcpdump -lA -ni eth0 -c 2 udp port 161
+```
+
+et pendant ce temps sur `admin` :
+
+```
+snmpget -v2c -c {secret} {db} 1.3.6.1.2.1.1.1.0
+```
+""").format(secret=d.snmp_secret, db=a['db']), level=3)
             + instructor(tr("""
 **Solution.** Lier un service à la boucle locale le rend injoignable quoi qu'il arrive au pare-feu ; les
 deux se complètent. La communauté SNMPv2c circule en clair : la restriction par source limite les
@@ -1970,6 +2327,45 @@ puis sur `www` (section @@ref:ssh@@) :
 
 Vérifiez avec `sshd -T`, puis par un nouveau scan.
 """).format(www=a['www'])
+            + hint(tr("""
+**Indice 1.** Les directives, l'ordre de lecture des fichiers et la liste des algorithmes faibles sont
+dans la section @@ref:ssh@@ ; regardez ce que contiennent déjà les fichiers de
+`/etc/ssh/sshd_config.d/`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une directive ajoutée à la fin de `sshd_config` reste sans effet, `sshd -T` le montre :
+  un fichier de `sshd_config.d`, lu avant, la fixe déjà. C'est lui qu'il faut modifier.
+- Retirer les ajouts « de compatibilité » ne suffit pas pour les MAC : le scan montre encore deux noms
+  en `sha1`, qui viennent des valeurs par défaut.
+- `Bad SSH2 cipher spec` : un nom d'algorithme incomplet, par exemple `aes256-gcm` sans son
+  `@openssh.com`.
+- `sshd -T` lit les fichiers, pas le démon qui tourne : sans `systemctl reload ssh`, `ssh root@www`
+  marche encore.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `www`, remplacez tout le contenu de `{dropin}` par :
+
+```
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+MACs -hmac-sha1*,hmac-md5*
+```
+
+Les autres algorithmes reviennent alors à leurs valeurs par défaut. Puis :
+
+```
+sshd -t && systemctl reload ssh
+```
+
+et sur `attacker` :
+
+```
+nmap -n -Pn -p 22 --script ssh2-enum-algos,ssh-auth-methods --script-args ssh.user=deploy {www}
+```
+""").format(dropin=SSH_DROPIN, www=a['www']), level=3)
             + instructor(tr("""
 **Solution.** La directive est fixée par `{dropin}` (lu avant `sshd_config`) : on y remplace les ajouts
 par des listes explicites, puis `sshd -t && systemctl reload ssh` :
@@ -1999,6 +2395,39 @@ par des listes explicites, puis `sshd -t && systemctl reload ssh` :
 - l'intérêt de n'accepter que les clés : @@{keys:>plus aucun mot de passe à deviner ni à voler : la recherche de mots de passe devient inutile>>>guess|les connexions sont plus rapides>>>fast|les clés chiffrent mieux le trafic>>>cipher}@@
 - pourquoi retirer SHA-1 : @@{sha1:>on sait fabriquer des collisions SHA-1 : il ne garantit plus l'authenticité d'une signature>>>collisions|il est trop lent>>>slow|il n'existe pas dans OpenSSH 10>>>absent}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les directives d'authentification et le paragraphe sur les algorithmes sont dans la
+section @@ref:ssh@@.
+"""))
+            + hint(tr("""
+**Indice 1.** Les clés : le point de la section @@ref:ssh@@ sur `PasswordAuthentication no`. SHA-1 : la
+liste des algorithmes faibles de la même section dit où il sert ; `ssh -Q mac` et `ssh -Q kex` disent ce
+qu'OpenSSH 10 connaît.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les clés : comparez les méthodes que `ssh-auth-methods` montrait avant et après, et
+  demandez-vous ce que la catégorie de scripts `brute` pourrait encore essayer.
+- SHA-1 : `ssh -Q mac` et `ssh -Q kex` disent si OpenSSH 10 le connaît encore, ce qui peut écarter une
+  réponse.
+- Demandez-vous ensuite ce qu'une signature (`ssh-rsa`) exige de la fonction de hachage sur laquelle
+  elle repose.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker` :
+
+```
+nmap -n -Pn -p 22 --script ssh-auth-methods --script-args ssh.user=deploy {www}
+```
+
+Sur `www` :
+
+```
+ssh -Q mac | grep sha1
+ssh -Q kex | grep sha1
+```
+""").format(www=a['www']), level=3)
             + instructor(tr("""
 **Solution.** Sans mot de passe, la recherche en ligne (fail2ban ou non) ne mène à rien et un mot de
 passe volé ailleurs ne sert pas. Des collisions SHA-1 ont été produites (SHAttered, 2017) : ses
@@ -2032,6 +2461,47 @@ Le site de `www` (nginx, ports 80 et 443) doit rester en ligne. Scannez-le depui
 
 Le site est décrit par `{site}`.
 """).format(site=WWW_SITE)
+            + hint(tr("""
+**Indice 1.** Chaque point de l'énoncé a son paragraphe dans la section @@ref:web@@ ; les scripts qui
+les vérifient sont dans le tableau de la section @@ref:nse@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les deux blocs `server` (80 et 443) servent la même racine : ce que vous interdisez
+  dans un seul reste lisible par l'autre.
+- Sans `autoindex`, `/backup/` répond 403, mais l'archive répond encore 200 à qui connaît son nom :
+  sortez-la de la racine du site.
+- `least strength: F` avec TLS 1.2 et 1.3 seulement, et l'avertissement `Anonymous key exchange` :
+  `ssl_ciphers` accepte encore des suites sans authentification.
+- `nginx -t` avant chaque rechargement ; `unexpected end of file, expecting ";" or "}"` : il manque le
+  `;` à la fin du fichier que nomme le message.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `www`, dans les **deux** blocs `server` de `{site}`, à la place de la ligne
+`location /backup/` :
+
+```
+    location ~ /\\. {{ deny all; }}
+```
+
+Dans le bloc `listen 443`, à la place de `ssl_protocols` et de `ssl_ciphers` :
+
+```
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+```
+
+Puis la version, la sauvegarde et le rechargement :
+
+```
+echo 'server_tokens off;' > /etc/nginx/conf.d/hardening.conf
+mkdir -p /root/old-backups
+mv {root}/backup/* /root/old-backups/
+nginx -t && systemctl reload nginx
+```
+""").format(site=WWW_SITE, root=WWW_ROOT), level=3)
             + instructor(tr("""
 **Solution.** `server_tokens off;` dans `/etc/nginx/conf.d/hardening.conf`, le site réécrit :
 """) + no_tr(_block(NGINX_WWW_HARDENED.format(domain=DOMAIN, root=WWW_ROOT, tls=TLS_DIR))) + tr("""
@@ -2066,6 +2536,35 @@ et la sauvegarde sortie de la racine (`mv {root}/backup/* /root/old-backups/`), 
             description=tr("""
 - le message du dernier *commit* que `http-git` affichait : @@{commit:.*}@@
 """)
+            + hint(tr("""
+**Indice 1.** Ce que `http-git` tire d'un dépôt publié est dans la section @@ref:web@@ ; le message
+complet est dans le dépôt lui-même.
+"""))
+            + hint(tr("""
+**Indice 1.** Le message **entier**, que `http-git` coupe : il est dans le fichier `COMMIT_EDITMSG` du
+dépôt, et dans `git log` sur `www`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `http-git` coupe le message (il finit par `...`) et écrit les lettres accentuées en
+  octets (`\\xC3\\xA9`) : la réponse attendue est le message **entier**, avec ses accents.
+- Un dépôt git garde ce message dans un fichier, `COMMIT_EDITMSG`, que le site publiait comme le reste.
+- Dépôt déjà caché ? Il est toujours sur le disque de `www` : `git log` le lit là où vous l'avez laissé.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Tant que le site publie encore le dépôt, sur `attacker` :
+
+```
+curl -s http://www/.git/COMMIT_EDITMSG
+```
+
+Ensuite, sur `www` :
+
+```
+git -C {root} log -1 --format=%s
+```
+""").format(root=WWW_ROOT), level=3)
             + instructor(tr("""
 **Solution.** `{commit}` : un jeton de déploiement publié avec le site. En réalité il faudrait aussi
 révoquer ce jeton : le cacher ne suffit pas une fois qu'il a été lu.
@@ -2097,6 +2596,43 @@ pare-feu nftables (section @@ref:firewall@@) :
 
 Vérifiez depuis `attacker` et depuis `admin`.
 """).format(app=a['app'], metrics=METRICS_PORT, console=CONSOLE_PORT, admin_net=d.nets.mgmt, conf=NFT_CONF)
+            + hint(tr("""
+**Indice 1.** Le modèle de la chaîne `input`, `/etc/nftables.conf` et le service `nftables` sont dans
+la section @@ref:firewall@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Oublier `ct state established,related accept` ne se voit pas dans un scan : ce sont les
+  connexions que `app` ouvre elle-même (`curl -k https://www/`) qui n'aboutissent plus.
+- Gardez `flush ruleset` en tête du fichier : sans lui, chaque chargement ajoute les mêmes règles une
+  fois de plus.
+- `nft -f` ne vaut que jusqu'au prochain démarrage, `systemctl enable nftables` ne charge rien tout de
+  suite : il faut les deux.
+- Faites le **même** scan depuis `attacker` et depuis `admin` : les deux tableaux doivent différer sur
+  deux ports.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `app`, tout le fichier `{conf}` :
+
+```
+{rules}```
+
+puis :
+
+```
+nft -c -f {conf}
+nft -f {conf}
+systemctl enable nftables
+```
+
+et sur `attacker`, puis sur `admin` :
+
+```
+nmap -n -Pn -p 22,443,{console},{metrics} {app}
+```
+""").format(conf=NFT_CONF, rules=render_app_nftables(d), console=CONSOLE_PORT, metrics=METRICS_PORT,
+                  app=a['app']), level=3)
             + instructor(tr("""
 **Solution.** `{conf}`, puis `nft -f {conf}` et `systemctl enable nftables` :
 """).format(conf=NFT_CONF) + no_tr(_block(render_app_nftables(d)))),
@@ -2129,6 +2665,42 @@ Vérifiez depuis `attacker` et depuis `admin`.
 - avec la politique `drop`, les ports non autorisés de `app` apparaissent : @@{filtered:>filtered : plus aucune réponse, le scan ralentit et apprend moins>>>drop|closed : la machine répond RST>>>rst|open/filtered>>>openfiltered}@@
 - et avec `reject with tcp reset` à la place : @@{reject:>closed : un RST revient, comme sans service>>>closed|filtered>>>filtered|open>>>open}@@
 """)
+            + hint(tr("""
+**Indice 1.** Ce que voit nmap derrière chaque sorte de règle est dans la section @@ref:firewall@@, et
+à la fin de la section @@ref:tcp@@.
+"""))
+            + hint(tr("""
+**Indice 1.** La colonne `STATE` d'un scan de `app` depuis `attacker` : le port {metrics} avec la
+politique `drop`, puis le port {console} après avoir ajouté pour lui une règle `reject with tcp reset`.
+""").format(console=CONSOLE_PORT, metrics=METRICS_PORT))
+            + hint(tr("""
+**Indice 2.**
+
+- Faites l'essai : avec `--reason`, nmap affiche l'état du port et la réponse qui l'a
+  fait conclure.
+- Une règle `reject` ajoutée à la fin de la chaîne agit avant la politique : un seul port suffit pour
+  comparer.
+- Après l'essai, rechargez `/etc/nftables.conf` : la règle ajoutée à la main disparaît.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `app`, une règle pour le seul port {console} :
+
+```
+nft add rule inet filter input tcp dport {console} reject with tcp reset
+```
+
+Sur `attacker`, le port {metrics} est jeté par la politique, le port {console} par cette règle :
+
+```
+nmap -n -Pn --reason -p {console},{metrics} {app}
+```
+
+Puis sur `app` :
+
+```
+nft -f {conf}
+```
+""").format(console=CONSOLE_PORT, metrics=METRICS_PORT, app=a['app'], conf=NFT_CONF), level=3)
             + instructor(tr("""
 **Solution.** `drop` : aucune réponse, `filtered`. `reject with tcp reset` : un RST, `closed`, comme un
 port sans service (plus rapide pour les clients légitimes, plus bavard pour un scan).
@@ -2158,6 +2730,50 @@ port sans service (plus rapide pour les clients légitimes, plus bavard pour un 
 `discovery` et `safe`. Testez-le contre `printer`. L'évaluation le lance contre un service neuf, au
 numéro de série tiré à chaque fois.
 """).format(port=ASSET_PORT, script=NSE_SCRIPT)
+            + hint(tr("""
+**Indice 1.** Partez de l'exemple complet de la section @@ref:nse-write@@ : même structure, un autre
+port, un dialogue de plus.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Notez avec `nc` l'ordre des lignes : le service parle le premier. Le script lit donc la
+  ligne d'accueil **avant** d'envoyer sa commande.
+- Cinq secondes d'attente puis rien sous le port : la commande est partie sans fin de ligne (`\\r\\n`).
+- Rien, tout de suite : lancez avec `-d`. Sans ligne `NSE: Starting asset against`, `portrule` ne vise
+  pas ce port ; sinon c'est un motif : `SRE-ASSET` s'y écrit `SRE%-ASSET`.
+- `did not match a category, filename, or directory` : donnez le chemin du fichier.
+  `variable 'shortport' is not declared` : il manque un `require`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `attacker`, copiez dans `{script}` l'exemple de la section @@ref:nse-write@@, écrivez
+votre description, et changez la ligne `portrule` :
+
+```
+portrule = shortport.port_or_service({port}, "sre-asset", "tcp")
+```
+
+Dans `action`, tout ce qui suit le premier `if not ok then … end` devient :
+
+```
+  local ok1, greeting = socket:receive_lines(1)
+  socket:send("INVENTORY\\r\\n")
+  local ok2, line = socket:receive_lines(1)
+  socket:close()
+  if not ok1 or not ok2 then return nil end
+  local serial = line:match("serial=([^;\\r\\n]+)")
+  if not serial then return nil end
+  return "serial: " .. serial
+end
+```
+
+Puis testez :
+
+```
+nmap -n -Pn -p {port} --script {script} {printer}
+nmap --script-help {script}
+```
+""").format(script=NSE_SCRIPT, port=ASSET_PORT, printer=a['printer']), level=3)
             + instructor(tr("""
 **Solution.** Le script de référence :
 """) + no_tr(_block(NSE_REFERENCE))),
@@ -3217,6 +3833,49 @@ their ports (section @@ref:discovery@@):
 3. save the discovery that shows **all** the machines (a discovery alone, without a port scan) in
    **`{file}`**.
 """,
+        """
+**Indice 1.** Les sondes que nmap envoie par défaut à travers un routeur, et celles que l'on choisit,
+sont dans la section @@ref:discovery@@ ; l'enregistrement d'un résultat dans la section @@ref:output@@.
+""": """
+**Hint 1.** The probes that nmap sends by default across a router, and those you choose, are in
+section @@ref:discovery@@; how to save a result, in section @@ref:output@@.
+""",
+        """
+**Indice 2.**
+
+- Sondez plusieurs ports dans la même commande : un port que le pare-feu du NAS jette ne
+  donne aucune réponse, un seul port accepté suffit.
+- La liste des ports est collée à l'option : avec `-PS 21,22`, nmap répond `Failed to resolve "21,22"`
+  et ne sonde pas ces ports.
+- Vos sondes remplacent celles du défaut : vérifiez que la nouvelle liste contient encore les machines
+  de l'étape 1. L'adresse de plus est celle du NAS ; `--reason` montre ce que chaque machine a répondu.
+""": """
+**Hint 2.**
+
+- Probe several ports in the same command: a port that the firewall of the NAS drops
+  gives no answer, a single accepted port is enough.
+- The list of ports is attached to the option: with `-PS 21,22`, nmap answers
+  `Failed to resolve "21,22"` and does not probe these ports.
+- Your probes replace those of the default: check that the new list still holds the hosts of step 1. The
+  additional address is that of the NAS; `--reason` shows what each host answered.
+""",
+        """
+**Indice 3.** Sur `attacker`, la découverte par défaut, puis celle qui vise les ports des services de
+partage de fichiers :
+
+```
+nmap -n -sn {office}
+nmap -n -sn --reason -PS21,22,445,873,2049 {office} -oX {file}
+```
+""": """
+**Hint 3.** On `attacker`, the default discovery, then the one that aims at the ports of the file
+sharing services:
+
+```
+nmap -n -sn {office}
+nmap -n -sn --reason -PS21,22,445,873,2049 {office} -oX {file}
+```
+""",
         "discovery.xml : une découverte seule (-sn) qui trouve les machines de office": "discovery.xml: a discovery alone (-sn) that finds the machines of office",
         "discovery.xml montre aussi le NAS actif": "discovery.xml also shows the NAS up",
         "Résultats de la découverte": "Results of the discovery",
@@ -3230,6 +3889,62 @@ their ports (section @@ref:discovery@@):
 - address of the NAS: @@{nas:[0-9.]*}@@
 - a TCP port that revealed it: @@{port:[0-9]*}@@
 - why does a default `nmap -sn` not see it? @@{why:>it answers neither the ping nor the TCP probes to 443 and 80: its firewall drops everything but its services>>>probes|it is switched off>>>off|nmap -sn only probes the even addresses>>>even|it has no IP address>>>noip}@@
+""",
+        """
+**Indice 1.** Le tableau des sondes par défaut et le paragraphe sur une machine dont le pare-feu jette
+le reste sont dans la section @@ref:discovery@@.
+""": """
+**Hint 1.** The table of the default probes and the paragraph on a host whose firewall drops
+everything else are in section @@ref:discovery@@.
+""",
+        """
+**Indice 1.** Le nombre : les lignes `Nmap scan report` de la découverte par défaut, sans celle de
+`gw`. L'adresse : celle que vos sondes choisies ajoutent à cette liste. Le port : scannez cette adresse
+avec `-Pn` et prenez une ligne `open`. Le « pourquoi » : le tableau des sondes de la section
+@@ref:discovery@@, à rapprocher de ce que l'énoncé dit du pare-feu.
+""": """
+**Hint 1.** The number: the `Nmap scan report` lines of the default discovery, without that of `gw`.
+The address: the one that your chosen probes add to this list. The port: scan this address with `-Pn`
+and take an `open` line. The "why": the table of the probes of section @@ref:discovery@@, to compare
+with what the statement says of the firewall.
+""",
+        """
+**Indice 2.**
+
+- Comparez deux listes d'adresses : celle d'un `nmap -sn` par défaut et celle de vos
+  sondes choisies.
+- Ne comptez pas `gw` : son adresse dans `office` est dans le tableau de la première question.
+- Pour savoir quels ports répondent, scannez ces ports sur la seule adresse nouvelle. Sans `-Pn`, nmap
+  écrit `Host seems down` et ne scanne rien.
+""": """
+**Hint 2.**
+
+- Compare two lists of addresses: that of a default `nmap -sn` and that of your chosen
+  probes.
+- Do not count `gw`: its address in `office` is in the table of the first question.
+- To know which ports answer, scan these ports on the new address alone. Without `-Pn`, nmap prints
+  `Host seems down` and scans nothing.
+""",
+        """
+**Indice 3.** Sur `attacker` :
+
+```
+nmap -n -sn {office}
+nmap -n -sn --reason -PS21,22,445,873,2049 {office}
+```
+
+puis `nmap -n -Pn --reason -p 21,22,445,873,2049 ADRESSE`, où `ADRESSE` est celle que seule la seconde
+liste contient.
+""": """
+**Hint 3.** On `attacker`:
+
+```
+nmap -n -sn {office}
+nmap -n -sn --reason -PS21,22,445,873,2049 {office}
+```
+
+then `nmap -n -Pn --reason -p 21,22,445,873,2049 ADDRESS`, where `ADDRESS` is the one that only the
+second list holds.
 """,
         "4 machines au ping ; adresse du NAS ; port 21 ou 873 ; pare-feu qui jette les sondes": "4 machines with the ping; address of the NAS; port 21 or 873; a firewall dropping the probes",
         "Partie 2 — Scanner les ports et lire leurs états": "Part 2 — Scanning the ports and reading their states",
@@ -3249,6 +3964,47 @@ The office machine `server` has the address `{server}`. From `attacker` (section
 2. save the scan of **all** the TCP ports (SYN scan) in **`{file}`**;
 3. scan the most frequent UDP ports (`-sU --top-ports 20`, section @@ref:udp@@).
 """,
+        """
+**Indice 1.** Le choix des ports (`-p-`, le défaut) et le scan SYN sont dans la section @@ref:tcp@@, le
+scan UDP dans la section @@ref:udp@@, `-oX` dans la section @@ref:output@@.
+""": """
+**Hint 1.** The choice of the ports (`-p-`, the default) and the SYN scan are in section @@ref:tcp@@,
+the UDP scan in section @@ref:udp@@, `-oX` in section @@ref:output@@.
+""",
+        """
+**Indice 2.**
+
+- N'ajoutez pas `--open` au scan enregistré : les ports des autres états n'y seraient
+  plus nommés.
+- Un second scan enregistré sous le même nom remplace le premier : ne donnez `-oX` qu'au scan de tous
+  les ports.
+- Comparez les deux tableaux TCP : ce que `-p-` ajoute est hors des 1000 ports du scan par défaut.
+""": """
+**Hint 2.**
+
+- Do not add `--open` to the scan you save: the ports of the other states would no longer
+  be named in it.
+- A second scan saved under the same name replaces the first one: give `-oX` only to the scan of all the
+  ports.
+- Compare the two TCP tables: what `-p-` adds is outside the 1000 ports of the default scan.
+""",
+        """
+**Indice 3.** Sur `attacker`, le scan par défaut, celui de tous les ports TCP, puis l'UDP :
+
+```
+nmap -n -Pn {server}
+{scan}
+nmap -n -Pn -sU --top-ports 20 {server}
+```
+""": """
+**Hint 3.** On `attacker`, the default scan, that of all the TCP ports, then UDP:
+
+```
+nmap -n -Pn {server}
+{scan}
+nmap -n -Pn -sU --top-ports 20 {server}
+```
+""",
         "server-tcp.xml : les 65535 ports TCP de server, dont le port haut ouvert": "server-tcp.xml: the 65535 TCP ports of server, including the open high port",
         "server-tcp.xml montre le port filtré de server": "server-tcp.xml shows the filtered port of server",
         "États des ports de server": "States of the ports of server",
@@ -3264,6 +4020,58 @@ The office machine `server` has the address `{server}`. From `attacker` (section
 - the state of TCP port {closed} and what it means: @@{{cstate:>filtered: no answer, a firewall drops the probes>>>filtered|closed: the machine answers RST, no service listens>>>closed|open: a service listens>>>open}}@@
 - the open UDP port of `server` among the 20 most frequent: @@{{udp:[0-9]*}}@@
 - the SYN scan (`-sS`) is called "half-open" because: @@{{syn:>nmap answers the SYN-ACK with an RST: the connection is never established (and it needs raw packets, hence root)>>>half|it only sends half of the packets>>>packets|it only scans every other port>>>ports}}@@
+""",
+        """
+**Indice 1.** Les états d'un port et le déroulement du scan `-sS` sont dans la section @@ref:tcp@@, les
+réponses d'un port UDP dans la section @@ref:udp@@.
+""": """
+**Hint 1.** The states of a port and how the `-sS` scan proceeds are in section @@ref:tcp@@, the
+answers of a UDP port in section @@ref:udp@@.
+""",
+        """
+**Indice 1.** Les ports ouverts : les lignes `open` du scan de tous les ports (`-p-`). Les deux états :
+la colonne `STATE`, avec `--reason`, puis le tableau de la section @@ref:tcp@@. Le port UDP : la ligne
+`open` du scan `-sU`. « Semi-ouvert » : le premier point de la section @@ref:tcp@@.
+""": """
+**Hint 1.** The open ports: the `open` lines of the scan of all the ports (`-p-`). The two states:
+the `STATE` column, with `--reason`, then the table of section @@ref:tcp@@. The UDP port: the `open`
+line of the `-sU` scan. "Half-open": the first item of section @@ref:tcp@@.
+""",
+        """
+**Indice 2.**
+
+- Prenez les ports ouverts dans le scan de **tous** les ports ; le scan par défaut n'en
+  montre qu'une partie.
+- Un port absent du tableau est résumé dans la ligne `Not shown` : scannez-le seul, avec `-p`, pour lire
+  son état.
+- `--reason` ajoute la réponse reçue (`syn-ack`, `reset` ou `no-response`) : le tableau des états dit ce
+  qu'en conclut nmap.
+""": """
+**Hint 2.**
+
+- Take the open ports from the scan of **all** the ports; the default scan shows only
+  some of them.
+- A port that is not in the table is summed up in the `Not shown` line: scan it alone, with `-p`, to
+  read its state.
+- `--reason` adds the answer received (`syn-ack`, `reset` or `no-response`): the table of the states
+  says what nmap concludes from it.
+""",
+        """
+**Indice 3.** Sur `attacker` :
+
+```
+grep -o 'portid="[0-9]*"><state state="open"' {file}
+nmap -n -Pn --reason -p {filtered},{closed} {server}
+nmap -n -Pn -sU --top-ports 20 {server}
+```
+""": """
+**Hint 3.** On `attacker`:
+
+```
+grep -o 'portid="[0-9]*"><state state="open"' {file}
+nmap -n -Pn --reason -p {filtered},{closed} {server}
+nmap -n -Pn -sU --top-ports 20 {server}
+```
 """,
         "ports TCP ouverts ; filtered ; closed ; UDP 53 ; scan semi-ouvert": "open TCP ports; filtered; closed; UDP 53; half-open scan",
         "Partie 3 — Identifier les services et leurs versions": "Part 3 — Identifying the services and their versions",
@@ -3285,6 +4093,52 @@ Port numbers do not tell which service answers (section @@ref:versions@@). From 
    or by connecting with `nc`);
 3. identify the service of port 23 of the office camera, `camera` (`{camera}`).
 """,
+        """
+**Indice 1.** `-sV`, les empreintes `SF:` et la lecture d'une bannière avec `nc` sont dans la section
+@@ref:versions@@.
+""": """
+**Hint 1.** `-sV`, the `SF:` fingerprints and how to read a banner with `nc` are in section
+@@ref:versions@@.
+""",
+        """
+**Indice 2.**
+
+- Donnez à `-sV` **tous** les ports ouverts de `server`, pas ceux du scan par défaut :
+  `-p-` les trouve lui-même.
+- Sans `-sV`, la colonne `SERVICE` vient du seul numéro de port : elle ne dit pas quel programme répond.
+- Dans l'empreinte, `\\x20` est un espace et `\\r\\n` la fin de la ligne ; la bannière s'y répète pour
+  chaque sonde.
+- La détection sur le port 23 dure environ 45 secondes : laissez-la finir.
+""": """
+**Hint 2.**
+
+- Give `-sV` **all** the open ports of `server`, not those of the default scan: `-p-`
+  finds them itself.
+- Without `-sV`, the `SERVICE` column comes from the port number alone: it does not say which program
+  answers.
+- In the fingerprint, `\\x20` is a space and `\\r\\n` the end of the line; the banner is repeated there for
+  each probe.
+- The detection on port 23 takes about 45 seconds: let it finish.
+""",
+        """
+**Indice 3.** Sur `attacker` :
+
+```
+nmap -n -Pn -sV -p- -T4 {server} -oX {file}
+nmap -n -Pn -sV -p 23 {camera}
+```
+
+puis `nc -v {server} PORT`, où `PORT` est le port le plus haut du premier résultat.
+""": """
+**Hint 3.** On `attacker`:
+
+```
+nmap -n -Pn -sV -p- -T4 {server} -oX {file}
+nmap -n -Pn -sV -p 23 {camera}
+```
+
+then `nc -v {server} PORT`, where `PORT` is the highest port of the first result.
+""",
         "server-sv.xml : -sV identifie OpenSSH sur le port SSH de server": "server-sv.xml: -sV identifies OpenSSH on the SSH port of server",
         "server-sv.xml : -sV identifie nginx et sa version sur le port 443": "server-sv.xml: -sV identifies nginx and its version on port 443",
         "Services et versions": "Services and versions",
@@ -3300,6 +4154,60 @@ Port numbers do not tell which service answers (section @@ref:versions@@). From 
 - the token (`token=`) announced by the service of the high port of `server`: @@{token:.*}@@
 - the service of port 23 of `camera`: @@{telnet:>telnet: a remote access where everything, password included, travels in clear>>>telnet|SSH: an encrypted remote access>>>ssh|a web server>>>http}@@
 - the point of knowing the versions during an audit: @@{why:>comparing them with the security advisories (CVE) to know what to fix first>>>cve|nmap needs them to scan the ports>>>ports|they give the default password>>>password}@@
+""",
+        """
+**Indice 1.** Les réponses se lisent dans les résultats de la question précédente ; l'intérêt des
+versions est dans la section @@ref:versions@@.
+""": """
+**Hint 1.** The answers are in the results of the previous question; the point of knowing the
+versions is in section @@ref:versions@@.
+""",
+        """
+**Indice 1.** Le port SSH : la ligne dont le produit est un serveur SSH. Le port 443 : son produit et
+sa version, sur la même ligne. Le jeton : la bannière du port le plus haut. `camera` : la colonne
+`SERVICE` du port 23, puis ce que la section @@ref:surface@@ dit de ce protocole. L'intérêt des
+versions : l'avant-dernier paragraphe de la section @@ref:versions@@.
+""": """
+**Hint 1.** The SSH port: the line whose product is an SSH server. Port 443: its product and its
+version, on the same line. The token: the banner of the highest port. `camera`: the `SERVICE` column of
+port 23, then what section @@ref:surface@@ says of this protocol. The point of knowing the versions: the
+last paragraph but one of section @@ref:versions@@.
+""",
+        """
+**Indice 2.**
+
+- La colonne `VERSION` donne le produit **puis** sa version : il faut les deux.
+  `ssl/http` dans la colonne `SERVICE` signifie du HTTP dans TLS.
+- Le jeton s'arrête avant `\\r\\n` ; `token=` n'en fait pas partie.
+- Pour `camera`, la colonne `VERSION` reste vide et nmap affiche une empreinte : c'est la colonne
+  `SERVICE` qui répond.
+""": """
+**Hint 2.**
+
+- The `VERSION` column gives the product **then** its version: both are needed.
+  `ssl/http` in the `SERVICE` column means HTTP inside TLS.
+- The token stops before `\\r\\n`; `token=` is not part of it.
+- For `camera`, the `VERSION` column stays empty and nmap displays a fingerprint: the `SERVICE` column
+  is the one that answers.
+""",
+        """
+**Indice 3.** Sur `attacker`, les produits et les versions de chaque port, le jeton, puis le port 23 de
+la caméra :
+
+```
+grep -oE 'portid="[0-9]+"|product="[^"]*"| version="[^"]*"' {file}
+grep -o 'token=[0-9a-f]*' {file} | sort -u
+nmap -n -Pn -sV -p 23 {camera}
+```
+""": """
+**Hint 3.** On `attacker`, the products and versions of each port, the token, then port 23 of the
+camera:
+
+```
+grep -oE 'portid="[0-9]+"|product="[^"]*"| version="[^"]*"' {file}
+grep -o 'token=[0-9a-f]*' {file} | sort -u
+nmap -n -Pn -sV -p 23 {camera}
+```
 """,
         "port SSH ; nginx 1.30 ; jeton de la bannière ; telnet ; intérêt des versions": "SSH port; nginx 1.30; token of the banner; telnet; point of the versions",
         "Partie 4 — Les scripts NSE": "Part 4 — The NSE scripts",
@@ -3321,6 +4229,47 @@ The NSE scripts (section @@ref:nse@@) query the services found. From `attacker`:
    (`{camera}`) and the NAS of part 1. For the SNMP (UDP 161) of `printer`, the community is not
    `public`: it is in `{wordlist}`.
 """,
+        """
+**Indice 1.** Les façons de lancer des scripts, le tableau des scripts utiles et le cas de SNMP
+(`snmp-brute` et sa liste) sont dans la section @@ref:nse@@.
+""": """
+**Hint 1.** The ways to run scripts, the table of the useful scripts and the case of SNMP
+(`snmp-brute` and its list) are in section @@ref:nse@@.
+""",
+        """
+**Indice 2.**
+
+- `-sC` n'écrit rien sous un port `closed` : `printer` n'écoute que sur l'un des deux
+  ports, c'est normal.
+- SNMP est en UDP : sans `-sU`, nmap teste le port **TCP** 161 et ne lance aucun script.
+- `snmp-brute` sans sa liste, ou `snmp-sysdescr` tout seul, n'affichent rien, sans message d'erreur :
+  lancez les deux scripts dans la même commande, avec `snmp-brute.communitiesdb`.
+""": """
+**Hint 2.**
+
+- `-sC` writes nothing under a `closed` port: `printer` listens on only one of the two
+  ports, this is normal.
+- SNMP uses UDP: without `-sU`, nmap tests **TCP** port 161 and runs no script.
+- `snmp-brute` without its list, or `snmp-sysdescr` alone, display nothing, without an error message:
+  run both scripts in the same command, with `snmp-brute.communitiesdb`.
+""",
+        """
+**Indice 3.** Sur `attacker`, les scripts par défaut, puis SNMP :
+
+```
+{scan}
+nmap -n -Pn -sU -p 161 --script snmp-brute,snmp-sysdescr \\
+     --script-args snmp-brute.communitiesdb={wordlist} {printer}
+```
+""": """
+**Hint 3.** On `attacker`, the default scripts, then SNMP:
+
+```
+{scan}
+nmap -n -Pn -sU -p 161 --script snmp-brute,snmp-sysdescr \\
+     --script-args snmp-brute.communitiesdb={wordlist} {printer}
+```
+""",
         "office-default.xml : le script http-title sur le port 80 de printer": "office-default.xml: the http-title script on port 80 of printer",
         "office-default.xml : le script ssl-cert sur le port 443 de server": "office-default.xml: the ssl-cert script on port 443 of server",
         "Résultats des scripts": "Results of the scripts",
@@ -3340,6 +4289,67 @@ The NSE scripts (section @@ref:nse@@) query the services found. From `attacker`:
 - the file visible through anonymous FTP on the NAS (`ftp-anon`): @@{ftp:.*}@@
 - the SNMP community of `printer` (`snmp-brute` and the list): @@{community:.*}@@
 - the firmware version given by the SNMP description of `printer` (`snmp-sysdescr`): @@{firmware:.*}@@
+""",
+        """
+**Indice 1.** Le script de chaque ligne est donné entre parenthèses ; le tableau de la section
+@@ref:nse@@ dit ce qu'il montre, `nmap --script-help NOM` le détaille.
+""": """
+**Hint 1.** The script of each line is given between parentheses; the table of section @@ref:nse@@
+says what it shows, `nmap --script-help NAME` gives the details.
+""",
+        """
+**Indice 1.** Le titre : tout ce qui suit `http-title:`. Le nom commun : `commonName=` de la ligne
+`Subject:`, pas celui de la ligne `Issuer:`. Le chemin : la ligne sous `disallowed entry`. Le domaine :
+ce qui suit `realm=`. Le fichier : la fin de la ligne sous `Anonymous FTP login allowed`. La
+communauté : ce qui précède `Valid credentials`. Le micrologiciel : le nombre après `firmware` dans la
+ligne `snmp-sysdescr:`.
+""": """
+**Hint 1.** The title: everything after `http-title:`. The common name: `commonName=` of the
+`Subject:` line, not that of the `Issuer:` line. The path: the line under `disallowed entry`. The realm:
+what follows `realm=`. The file: the end of the line under `Anonymous FTP login allowed`. The community:
+what comes before `Valid credentials`. The firmware: the number after `firmware` in the `snmp-sysdescr:`
+line.
+""",
+        """
+**Indice 2.**
+
+- Lancez chaque script sur la machine **et** le port de son service : sur un autre port,
+  il n'affiche rien.
+- Les scripts par défaut lancés sur les ports 80 et 443 donnent déjà les trois premières réponses.
+- Le NAS ne répond pas aux sondes par défaut : sans `-Pn`, nmap écrit `Host seems down` et s'arrête là.
+""": """
+**Hint 2.**
+
+- Run each script on the host **and** the port of its service: on another port, it
+  displays nothing.
+- The default scripts run on ports 80 and 443 already give the first three answers.
+- The NAS does not answer the default probes: without `-Pn`, nmap prints `Host seems down` and stops
+  there.
+""",
+        """
+**Indice 3.** Sur `attacker` (la quatrième commande cherche les serveurs FTP de tout le réseau
+`office`) :
+
+```
+nmap -n -Pn -p 80 --script http-title {printer}
+nmap -n -Pn -p 80,443 --script ssl-cert,http-robots.txt {server}
+nmap -n -Pn -p 8080 --script http-auth {camera}
+nmap -n -Pn -p 21 --open --script ftp-anon {office}
+nmap -n -Pn -sU -p 161 --script snmp-brute,snmp-sysdescr \\
+     --script-args snmp-brute.communitiesdb={wordlist} {printer}
+```
+""": """
+**Hint 3.** On `attacker` (the fourth command looks for the FTP servers of the whole `office`
+network):
+
+```
+nmap -n -Pn -p 80 --script http-title {printer}
+nmap -n -Pn -p 80,443 --script ssl-cert,http-robots.txt {server}
+nmap -n -Pn -p 8080 --script http-auth {camera}
+nmap -n -Pn -p 21 --open --script ftp-anon {office}
+nmap -n -Pn -sU -p 161 --script snmp-brute,snmp-sysdescr \\
+     --script-args snmp-brute.communitiesdb={wordlist} {printer}
+```
 """,
         "http-title ; ssl-cert ; http-robots.txt ; http-auth ; ftp-anon ; snmp-brute ; snmp-sysdescr": "http-title; ssl-cert; http-robots.txt; http-auth; ftp-anon; snmp-brute; snmp-sysdescr",
         "Partie 5 — Réduire la surface d'attaque de legacy": "Part 5 — Reducing the attack surface of legacy",
@@ -3363,6 +4373,81 @@ administrators; everything else must be closed (section @@ref:surface@@).
    at the next boot) the FTP, the telnet, the rsync daemon and the TFTP; keep SSH;
 3. scan the same ports again into **`{after}`** and compare with `ndiff` (section @@ref:output@@).
 """,
+        """
+**Indice 1.** L'inventaire, l'arrêt et la désactivation d'un service, et le cas d'`inetd`, sont dans la
+section @@ref:surface@@ ; `ndiff` dans la section @@ref:output@@.
+""": """
+**Hint 1.** The inventory, how to stop and disable a service, and the case of `inetd`, are in section
+@@ref:surface@@; `ndiff` in section @@ref:output@@.
+""",
+        """
+**Indice 2.**
+
+- Le nom d'une unité n'est pas toujours celui du protocole :
+  `Unit telnet.service does not exist`. La dernière colonne de `ss -tulpn` nomme le programme qui tient
+  chaque port ; `systemctl list-unit-files --state=enabled` donne les unités.
+- `disable` seul laisse le port ouvert, `stop` seul laisse l'unité `enabled` : vérifiez avec `ss -tulpn`
+  **et** `systemctl is-enabled`.
+- Services fermés avant le scan « avant » ? Relancez-les (`systemctl enable --now`), scannez, fermez-les
+  de nouveau : le scan « après » doit être le plus récent.
+- Le port UDP du TFTP est `open|filtered` tant que le service tourne ; il change d'état une fois
+  celui-ci arrêté.
+""": """
+**Hint 2.**
+
+- The name of a unit is not always that of the protocol:
+  `Unit telnet.service does not exist`. The last column of `ss -tulpn` names the program that holds each
+  port; `systemctl list-unit-files --state=enabled` gives the units.
+- `disable` alone leaves the port open, `stop` alone leaves the unit `enabled`: check with `ss -tulpn`
+  **and** `systemctl is-enabled`.
+- Services closed before the "before" scan? Start them again (`systemctl enable --now`), scan, close
+  them again: the "after" scan must be the most recent one.
+- The UDP port of TFTP is `open|filtered` as long as the service runs; its state changes once the
+  service is stopped.
+""",
+        """
+**Indice 3.** Sur `attacker`, d'abord :
+
+```
+{before_cmd}
+nmap -n -Pn -sU --top-ports 20 {legacy}
+```
+
+puis sur `legacy` :
+
+```
+{cmds}
+ss -tulpn
+```
+
+et de nouveau sur `attacker` :
+
+```
+{after_cmd}
+ndiff {before} {after}
+```
+""": """
+**Hint 3.** On `attacker`, first:
+
+```
+{before_cmd}
+nmap -n -Pn -sU --top-ports 20 {legacy}
+```
+
+then on `legacy`:
+
+```
+{cmds}
+ss -tulpn
+```
+
+and again on `attacker`:
+
+```
+{after_cmd}
+ndiff {before} {after}
+```
+""",
         "le port {port} ({label}) de legacy n'est plus ouvert (SSH l'est toujours)": "port {port} ({label}) of legacy is no longer open (SSH still is)",
         "plus rien n'écoute sur le port UDP 69 (TFTP) de legacy": "nothing listens any more on UDP port 69 (TFTP) of legacy",
         "{unit} ne redémarrera pas au prochain démarrage": "{unit} will not start again at the next boot",
@@ -3374,6 +4459,65 @@ administrators; everything else must be closed (section @@ref:surface@@).
 """: """
 - among the closed services, which ones carry credentials and data **in clear**? @@{clear:>telnet and FTP (and TFTP, without even any authentication)>>>clear|none, they all encrypt>>>none|only rsync>>>rsync}@@
 - `systemctl mask` compared with `systemctl disable`: @@{mask:>mask forbids any start, even by hand or as a dependency; disable only prevents the automatic start>>>mask|it is the same thing>>>same|mask uninstalls the package>>>purge}@@
+""",
+        """
+**Indice 1.** La fin de la section @@ref:surface@@ passe les protocoles en revue ; ses points sur
+`disable` et `mask` disent ce que chacun change.
+""": """
+**Hint 1.** The end of section @@ref:surface@@ reviews the protocols; its items on `disable` and
+`mask` say what each one changes.
+""",
+        """
+**Indice 1.** Les protocoles : le dernier paragraphe de la section @@ref:surface@@, service par
+service. `mask` et `disable` : le point sur `mask` de la même section, et la réponse de
+`systemctl start` sur un service masqué, puis sur un service seulement désactivé.
+""": """
+**Hint 1.** The protocols: the last paragraph of section @@ref:surface@@, service by service. `mask`
+and `disable`: the item on `mask` of the same section, and the answer of `systemctl start` on a masked
+service, then on a service that is only disabled.
+""",
+        """
+**Indice 2.**
+
+- Pour chaque service fermé, demandez-vous si son contenu et ses identifiants seraient
+  lisibles dans une capture.
+- Comparez `mask` et `disable` sur un service déjà fermé : dans les deux cas, essayez de le démarrer **à
+  la main** et lisez la réponse de `systemctl start`.
+- Après l'essai, annulez le masquage (`unmask`) et arrêtez le service : son port ne doit pas rester
+  ouvert.
+""": """
+**Hint 2.**
+
+- For each closed service, ask yourself whether its content and its credentials would be
+  readable in a capture.
+- Compare `mask` and `disable` on a service already closed: in both cases, try to start it **by hand**
+  and read the answer of `systemctl start`.
+- After the trial, undo the masking (`unmask`) and stop the service: its port must not stay open.
+""",
+        """
+**Indice 3.** Sur `legacy`, avec le FTP déjà arrêté et désactivé, une ligne à la fois :
+
+```
+systemctl mask vsftpd
+systemctl start vsftpd
+systemctl unmask vsftpd
+systemctl start vsftpd
+systemctl stop vsftpd
+```
+
+Le premier `start` est celui d'une unité masquée, le second celui d'une unité seulement désactivée.
+""": """
+**Hint 3.** On `legacy`, with the FTP already stopped and disabled, one line at a time:
+
+```
+systemctl mask vsftpd
+systemctl start vsftpd
+systemctl unmask vsftpd
+systemctl start vsftpd
+systemctl stop vsftpd
+```
+
+The first `start` is that of a masked unit, the second one that of a unit that is only disabled.
 """,
         "protocoles en clair ; mask et disable": "cleartext protocols; mask and disable",
         "Partie 6 — Les services exposés de db": "Part 6 — The exposed services of db",
@@ -3401,6 +4545,80 @@ database, and the SNMP community is a default value. On `db` (section @@ref:bind
 
 Check from the outside, from `attacker`, and from `admin` for SNMP.
 """,
+        """
+**Indice 1.** Les directives de Redis et de l'agent SNMP, leurs fichiers et les tests sont dans la
+section @@ref:bind@@.
+""": """
+**Hint 1.** The directives of Redis and of the SNMP agent, their files and the tests are in section
+@@ref:bind@@.
+""",
+        """
+**Indice 2.**
+
+- Redis ne relit son fichier qu'au redémarrage : tant que `redis-cli ping` répond `PONG`
+  sans mot de passe, l'ancienne configuration tourne encore. Ensuite : `NOAUTH Authentication required.`
+- `ss -tlnp` sur `db` montre l'adresse d'écoute de Redis ; `# requirepass foobared` est un commentaire,
+  il faut une ligne à vous.
+- Il y a **deux** communautés à retirer de `snmpd.conf` : si la ligne `rwcommunity` reste, `private`
+  répond à tout le monde.
+- nmap montre le port UDP 161 `open` quelles que soient les communautés. Testez avec `snmpget` : un
+  refus s'affiche `Timeout: No Response from`.
+""": """
+**Hint 2.**
+
+- Redis reads its file again only when it restarts: as long as `redis-cli ping` answers
+  `PONG` without a password, the old configuration still runs. Afterwards:
+  `NOAUTH Authentication required.`
+- `ss -tlnp` on `db` shows the address Redis listens on; `# requirepass foobared` is a comment, you need
+  a line of your own.
+- There are **two** communities to remove from `snmpd.conf`: if the `rwcommunity` line stays, `private`
+  answers everyone.
+- nmap shows UDP port 161 `open` whatever the communities. Test with `snmpget`: a refusal is displayed
+  as `Timeout: No Response from`.
+""",
+        """
+**Indice 3.** Sur `db`, Redis :
+
+```
+{redis}
+systemctl restart redis-server
+```
+
+puis SNMP :
+
+```
+sed -i '/^r[ow]community/d' {snmpd_conf}
+echo 'rocommunity {secret} {admin_net}' >> {snmpd_conf}
+systemctl restart snmpd
+```
+
+Sur `admin` (la description du système), puis sur `attacker` (aucune réponse) :
+
+```
+snmpget -v2c -c {secret} {db} 1.3.6.1.2.1.1.1.0
+```
+""": """
+**Hint 3.** On `db`, Redis:
+
+```
+{redis}
+systemctl restart redis-server
+```
+
+then SNMP:
+
+```
+sed -i '/^r[ow]community/d' {snmpd_conf}
+echo 'rocommunity {secret} {admin_net}' >> {snmpd_conf}
+systemctl restart snmpd
+```
+
+On `admin` (the description of the system), then on `attacker` (no answer):
+
+```
+snmpget -v2c -c {secret} {db} 1.3.6.1.2.1.1.1.0
+```
+""",
         "Redis tourne mais le port 6379 n'est plus ouvert ni depuis wan ni depuis admin": "Redis runs but port 6379 is no longer open, neither from wan nor from admin",
         "en local, Redis répond PONG avec le mot de passe et NOAUTH sans": "locally, Redis answers PONG with the password and NOAUTH without it",
         "SNMP de db ne répond plus aux communautés public et private": "the SNMP of db no longer answers the communities public and private",
@@ -3412,6 +4630,64 @@ Check from the outside, from `attacker`, and from `admin` for SNMP.
 """: """
 - making Redis listen on `127.0.0.1` rather than relying on a firewall: @@{bind:>the port is not even reachable from the network any more, even if the firewall disappears; the firewall stays useful for the services that have real remote clients>>>both|it is useless if there is a firewall>>>useless|it encrypts the exchanges>>>encrypt}@@
 - does a "secret" SNMPv2c community protect well? @@{community:>hardly: it travels in clear in every request, hence the restriction by source network (or SNMPv3)>>>clear|yes, it is encrypted>>>encrypted|yes, if it is long>>>long}@@
+""",
+        """
+**Indice 1.** La section @@ref:bind@@ compare l'écoute sur la boucle locale et le pare-feu, puis dit
+comment SNMP v2c authentifie une requête.
+""": """
+**Hint 1.** Section @@ref:bind@@ compares listening on the loopback with a firewall, then says how
+SNMP v2c authenticates a request.
+""",
+        """
+**Indice 1.** Redis : le paragraphe de la section @@ref:bind@@ sur l'écoute sur la boucle locale et le
+pare-feu. La communauté : le début du paragraphe sur SNMP de la même section, et ce que montre
+`tcpdump -A` sur `db` pendant une requête `snmpget`.
+""": """
+**Hint 1.** Redis: the paragraph of section @@ref:bind@@ on listening on the loopback and the
+firewall. The community: the beginning of the paragraph on SNMP of the same section, and what
+`tcpdump -A` shows on `db` during a `snmpget` request.
+""",
+        """
+**Indice 2.**
+
+- Pour Redis, imaginez que le pare-feu soit vidé par erreur (`nft flush ruleset`) : qui
+  pourrait encore joindre l'adresse d'écoute que montre `ss -tlnp` ?
+- Pour SNMP, capturez sur `db` une requête de `admin` et cherchez dans l'affichage ce qu'un observateur
+  du réseau apprendrait.
+""": """
+**Hint 2.**
+
+- For Redis, imagine that the firewall is emptied by mistake (`nft flush ruleset`): who
+  could still reach the listening address that `ss -tlnp` shows?
+- For SNMP, capture on `db` a request of `admin` and look in the output for what an observer of the
+  network would learn.
+""",
+        """
+**Indice 3.** Sur `db`, l'adresse d'écoute, puis une capture de deux paquets, à laisser tourner :
+
+```
+ss -tlnp | grep 6379
+tcpdump -lA -ni eth0 -c 2 udp port 161
+```
+
+et pendant ce temps sur `admin` :
+
+```
+snmpget -v2c -c {secret} {db} 1.3.6.1.2.1.1.1.0
+```
+""": """
+**Hint 3.** On `db`, the listening address, then a capture of two packets, to leave running:
+
+```
+ss -tlnp | grep 6379
+tcpdump -lA -ni eth0 -c 2 udp port 161
+```
+
+and meanwhile on `admin`:
+
+```
+snmpget -v2c -c {secret} {db} 1.3.6.1.2.1.1.1.0
+```
 """,
         "boucle locale et pare-feu ; communauté en clair": "loopback and firewall; community in clear",
         "Partie 7 — Durcir SSH sur www": "Part 7 — Hardening SSH on www",
@@ -3441,6 +4717,80 @@ it with `ssh2-enum-algos` and `ssh-auth-methods` (`--script-args ssh.user=deploy
 
 Check with `sshd -T`, then with a new scan.
 """,
+        """
+**Indice 1.** Les directives, l'ordre de lecture des fichiers et la liste des algorithmes faibles sont
+dans la section @@ref:ssh@@ ; regardez ce que contiennent déjà les fichiers de
+`/etc/ssh/sshd_config.d/`.
+""": """
+**Hint 1.** The directives, the order in which the files are read and the list of the weak algorithms
+are in section @@ref:ssh@@; look at what the files of `/etc/ssh/sshd_config.d/` already hold.
+""",
+        """
+**Indice 2.**
+
+- Une directive ajoutée à la fin de `sshd_config` reste sans effet, `sshd -T` le montre :
+  un fichier de `sshd_config.d`, lu avant, la fixe déjà. C'est lui qu'il faut modifier.
+- Retirer les ajouts « de compatibilité » ne suffit pas pour les MAC : le scan montre encore deux noms
+  en `sha1`, qui viennent des valeurs par défaut.
+- `Bad SSH2 cipher spec` : un nom d'algorithme incomplet, par exemple `aes256-gcm` sans son
+  `@openssh.com`.
+- `sshd -T` lit les fichiers, pas le démon qui tourne : sans `systemctl reload ssh`, `ssh root@www`
+  marche encore.
+""": """
+**Hint 2.**
+
+- A directive added at the end of `sshd_config` has no effect, `sshd -T` shows it: a file
+  of `sshd_config.d`, read before, already sets it. That is the one to modify.
+- Removing the "compatibility" additions is not enough for the MACs: the scan still shows two names in
+  `sha1`, which come from the default values.
+- `Bad SSH2 cipher spec`: an incomplete algorithm name, for example `aes256-gcm` without its
+  `@openssh.com`.
+- `sshd -T` reads the files, not the running daemon: without `systemctl reload ssh`, `ssh root@www`
+  still works.
+""",
+        """
+**Indice 3.** Sur `www`, remplacez tout le contenu de `{dropin}` par :
+
+```
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+MACs -hmac-sha1*,hmac-md5*
+```
+
+Les autres algorithmes reviennent alors à leurs valeurs par défaut. Puis :
+
+```
+sshd -t && systemctl reload ssh
+```
+
+et sur `attacker` :
+
+```
+nmap -n -Pn -p 22 --script ssh2-enum-algos,ssh-auth-methods --script-args ssh.user=deploy {www}
+```
+""": """
+**Hint 3.** On `www`, replace the whole content of `{dropin}` with:
+
+```
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+MACs -hmac-sha1*,hmac-md5*
+```
+
+The other algorithms then go back to their default values. Then:
+
+```
+sshd -t && systemctl reload ssh
+```
+
+and on `attacker`:
+
+```
+nmap -n -Pn -p 22 --script ssh2-enum-algos,ssh-auth-methods --script-args ssh.user=deploy {www}
+```
+""",
         "deploy se connecte avec sa clé, root non (PermitRootLogin no)": "deploy logs in with its key, root does not (PermitRootLogin no)",
         "ssh-auth-methods : publickey seulement": "ssh-auth-methods: publickey only",
         "aucun chiffrement CBC, 3DES...": "no CBC, 3DES... encryption",
@@ -3455,6 +4805,67 @@ Check with `sshd -T`, then with a new scan.
 """: """
 - the point of accepting keys only: @@{keys:>no password left to guess or to steal: password guessing becomes useless>>>guess|the connections are faster>>>fast|keys encrypt the traffic better>>>cipher}@@
 - why remove SHA-1: @@{sha1:>SHA-1 collisions can be crafted: it no longer guarantees the authenticity of a signature>>>collisions|it is too slow>>>slow|it does not exist in OpenSSH 10>>>absent}@@
+""",
+        """
+**Indice 1.** Les directives d'authentification et le paragraphe sur les algorithmes sont dans la
+section @@ref:ssh@@.
+""": """
+**Hint 1.** The authentication directives and the paragraph on the algorithms are in section
+@@ref:ssh@@.
+""",
+        """
+**Indice 1.** Les clés : le point de la section @@ref:ssh@@ sur `PasswordAuthentication no`. SHA-1 : la
+liste des algorithmes faibles de la même section dit où il sert ; `ssh -Q mac` et `ssh -Q kex` disent ce
+qu'OpenSSH 10 connaît.
+""": """
+**Hint 1.** The keys: the item of section @@ref:ssh@@ on `PasswordAuthentication no`. SHA-1: the list
+of the weak algorithms of the same section says where it is used; `ssh -Q mac` and `ssh -Q kex` say what
+OpenSSH 10 knows.
+""",
+        """
+**Indice 2.**
+
+- Les clés : comparez les méthodes que `ssh-auth-methods` montrait avant et après, et
+  demandez-vous ce que la catégorie de scripts `brute` pourrait encore essayer.
+- SHA-1 : `ssh -Q mac` et `ssh -Q kex` disent si OpenSSH 10 le connaît encore, ce qui peut écarter une
+  réponse.
+- Demandez-vous ensuite ce qu'une signature (`ssh-rsa`) exige de la fonction de hachage sur laquelle
+  elle repose.
+""": """
+**Hint 2.**
+
+- The keys: compare the methods that `ssh-auth-methods` showed before and after, and ask
+  yourself what the scripts of the `brute` category could still try.
+- SHA-1: `ssh -Q mac` and `ssh -Q kex` say whether OpenSSH 10 still knows it, which may rule out an
+  answer.
+- Then ask yourself what a signature (`ssh-rsa`) requires of the hash function it relies on.
+""",
+        """
+**Indice 3.** Sur `attacker` :
+
+```
+nmap -n -Pn -p 22 --script ssh-auth-methods --script-args ssh.user=deploy {www}
+```
+
+Sur `www` :
+
+```
+ssh -Q mac | grep sha1
+ssh -Q kex | grep sha1
+```
+""": """
+**Hint 3.** On `attacker`:
+
+```
+nmap -n -Pn -p 22 --script ssh-auth-methods --script-args ssh.user=deploy {www}
+```
+
+On `www`:
+
+```
+ssh -Q mac | grep sha1
+ssh -Q kex | grep sha1
+```
 """,
         "clés seulement ; SHA-1": "keys only; SHA-1",
         "Partie 8 — Durcir le serveur web et TLS de www": "Part 8 — Hardening the web server and TLS of www",
@@ -3484,6 +4895,85 @@ The site of `www` (nginx, ports 80 and 443) must stay online. Scan it from `atta
 
 The site is described by `{site}`.
 """,
+        """
+**Indice 1.** Chaque point de l'énoncé a son paragraphe dans la section @@ref:web@@ ; les scripts qui
+les vérifient sont dans le tableau de la section @@ref:nse@@.
+""": """
+**Hint 1.** Each point of the statement has its paragraph in section @@ref:web@@; the scripts that
+check them are in the table of section @@ref:nse@@.
+""",
+        """
+**Indice 2.**
+
+- Les deux blocs `server` (80 et 443) servent la même racine : ce que vous interdisez
+  dans un seul reste lisible par l'autre.
+- Sans `autoindex`, `/backup/` répond 403, mais l'archive répond encore 200 à qui connaît son nom :
+  sortez-la de la racine du site.
+- `least strength: F` avec TLS 1.2 et 1.3 seulement, et l'avertissement `Anonymous key exchange` :
+  `ssl_ciphers` accepte encore des suites sans authentification.
+- `nginx -t` avant chaque rechargement ; `unexpected end of file, expecting ";" or "}"` : il manque le
+  `;` à la fin du fichier que nomme le message.
+""": """
+**Hint 2.**
+
+- The two `server` blocks (80 and 443) serve the same root: what you forbid in one only
+  can still be read through the other.
+- Without `autoindex`, `/backup/` answers 403, but the archive still answers 200 to whoever knows its
+  name: move it out of the root of the site.
+- `least strength: F` with TLS 1.2 and 1.3 only, and the warning `Anonymous key exchange`: `ssl_ciphers`
+  still accepts suites without authentication.
+- `nginx -t` before each reload; `unexpected end of file, expecting ";" or "}"`: the `;` is missing at
+  the end of the file that the message names.
+""",
+        """
+**Indice 3.** Sur `www`, dans les **deux** blocs `server` de `{site}`, à la place de la ligne
+`location /backup/` :
+
+```
+    location ~ /\\. {{ deny all; }}
+```
+
+Dans le bloc `listen 443`, à la place de `ssl_protocols` et de `ssl_ciphers` :
+
+```
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+```
+
+Puis la version, la sauvegarde et le rechargement :
+
+```
+echo 'server_tokens off;' > /etc/nginx/conf.d/hardening.conf
+mkdir -p /root/old-backups
+mv {root}/backup/* /root/old-backups/
+nginx -t && systemctl reload nginx
+```
+""": """
+**Hint 3.** On `www`, in the **two** `server` blocks of `{site}`, in place of the `location /backup/`
+line:
+
+```
+    location ~ /\\. {{ deny all; }}
+```
+
+In the `listen 443` block, in place of `ssl_protocols` and `ssl_ciphers`:
+
+```
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+```
+
+Then the version, the backup and the reload:
+
+```
+echo 'server_tokens off;' > /etc/nginx/conf.d/hardening.conf
+mkdir -p /root/old-backups
+mv {root}/backup/* /root/old-backups/
+nginx -t && systemctl reload nginx
+```
+""",
         "le site répond et l'en-tête Server ne donne plus de version (80 et 443)": "the site answers and the Server header no longer gives a version (80 and 443)",
         "ssl-enum-ciphers : ni SSLv3, ni TLS 1.0, ni TLS 1.1": "ssl-enum-ciphers: neither SSLv3, nor TLS 1.0, nor TLS 1.1",
         "ssl-enum-ciphers : least strength A": "ssl-enum-ciphers: least strength A",
@@ -3495,6 +4985,61 @@ The site is described by `{site}`.
 - le message du dernier *commit* que `http-git` affichait : @@{commit:.*}@@
 """: """
 - the message of the last *commit* that `http-git` showed: @@{commit:.*}@@
+""",
+        """
+**Indice 1.** Ce que `http-git` tire d'un dépôt publié est dans la section @@ref:web@@ ; le message
+complet est dans le dépôt lui-même.
+""": """
+**Hint 1.** What `http-git` gets from a published repository is in section @@ref:web@@; the whole
+message is in the repository itself.
+""",
+        """
+**Indice 1.** Le message **entier**, que `http-git` coupe : il est dans le fichier `COMMIT_EDITMSG` du
+dépôt, et dans `git log` sur `www`.
+""": """
+**Hint 1.** The **whole** message, which `http-git` cuts: it is in the file `COMMIT_EDITMSG` of the
+repository, and in `git log` on `www`.
+""",
+        """
+**Indice 2.**
+
+- `http-git` coupe le message (il finit par `...`) et écrit les lettres accentuées en
+  octets (`\\xC3\\xA9`) : la réponse attendue est le message **entier**, avec ses accents.
+- Un dépôt git garde ce message dans un fichier, `COMMIT_EDITMSG`, que le site publiait comme le reste.
+- Dépôt déjà caché ? Il est toujours sur le disque de `www` : `git log` le lit là où vous l'avez laissé.
+""": """
+**Hint 2.**
+
+- `http-git` cuts the message (it ends with `...`) and writes the accented letters as
+  bytes (`\\xC3\\xA9`): the expected answer is the **whole** message, with its accents.
+- A git repository keeps this message in a file, `COMMIT_EDITMSG`, which the site published like the
+  rest.
+- Repository already hidden? It is still on the disk of `www`: `git log` reads it where you left it.
+""",
+        """
+**Indice 3.** Tant que le site publie encore le dépôt, sur `attacker` :
+
+```
+curl -s http://www/.git/COMMIT_EDITMSG
+```
+
+Ensuite, sur `www` :
+
+```
+git -C {root} log -1 --format=%s
+```
+""": """
+**Hint 3.** As long as the site still publishes the repository, on `attacker`:
+
+```
+curl -s http://www/.git/COMMIT_EDITMSG
+```
+
+Afterwards, on `www`:
+
+```
+git -C {root} log -1 --format=%s
+```
 """,
         "message du dernier commit révélé par http-git": "message of the last commit revealed by http-git",
         "Partie 9 — Le pare-feu de app": "Part 9 — The firewall of app",
@@ -3522,6 +5067,73 @@ firewall (section @@ref:firewall@@):
 
 Check from `attacker` and from `admin`.
 """,
+        """
+**Indice 1.** Le modèle de la chaîne `input`, `/etc/nftables.conf` et le service `nftables` sont dans
+la section @@ref:firewall@@.
+""": """
+**Hint 1.** The model of the `input` chain, `/etc/nftables.conf` and the `nftables` service are in
+section @@ref:firewall@@.
+""",
+        """
+**Indice 2.**
+
+- Oublier `ct state established,related accept` ne se voit pas dans un scan : ce sont les
+  connexions que `app` ouvre elle-même (`curl -k https://www/`) qui n'aboutissent plus.
+- Gardez `flush ruleset` en tête du fichier : sans lui, chaque chargement ajoute les mêmes règles une
+  fois de plus.
+- `nft -f` ne vaut que jusqu'au prochain démarrage, `systemctl enable nftables` ne charge rien tout de
+  suite : il faut les deux.
+- Faites le **même** scan depuis `attacker` et depuis `admin` : les deux tableaux doivent différer sur
+  deux ports.
+""": """
+**Hint 2.**
+
+- Forgetting `ct state established,related accept` does not show in a scan: the
+  connections that `app` opens itself (`curl -k https://www/`) are the ones that no longer succeed.
+- Keep `flush ruleset` at the top of the file: without it, each load adds the same rules once more.
+- `nft -f` lasts only until the next boot, `systemctl enable nftables` loads nothing right now: both are
+  needed.
+- Run the **same** scan from `attacker` and from `admin`: the two tables must differ on two ports.
+""",
+        """
+**Indice 3.** Sur `app`, tout le fichier `{conf}` :
+
+```
+{rules}```
+
+puis :
+
+```
+nft -c -f {conf}
+nft -f {conf}
+systemctl enable nftables
+```
+
+et sur `attacker`, puis sur `admin` :
+
+```
+nmap -n -Pn -p 22,443,{console},{metrics} {app}
+```
+""": """
+**Hint 3.** On `app`, the whole file `{conf}`:
+
+```
+{rules}```
+
+then:
+
+```
+nft -c -f {conf}
+nft -f {conf}
+systemctl enable nftables
+```
+
+and on `attacker`, then on `admin`:
+
+```
+nmap -n -Pn -p 22,443,{console},{metrics} {app}
+```
+""",
         "443 ouvert pour tous ; 22 ouvert depuis admin et fermé depuis wan": "443 open for all; 22 open from admin and closed from wan",
         "le port des métriques ouvert depuis admin et fermé depuis wan": "the metrics port open from admin and closed from wan",
         "la console fermée depuis wan et depuis admin": "the console closed from wan and from admin",
@@ -3535,6 +5147,74 @@ Check from `attacker` and from `admin`.
 """: """
 - with the `drop` policy, the ports of `app` that are not allowed show up as: @@{filtered:>filtered: no answer any more, the scan slows down and learns less>>>drop|closed: the machine answers RST>>>rst|open/filtered>>>openfiltered}@@
 - and with `reject with tcp reset` instead: @@{reject:>closed: an RST comes back, as without a service>>>closed|filtered>>>filtered|open>>>open}@@
+""",
+        """
+**Indice 1.** Ce que voit nmap derrière chaque sorte de règle est dans la section @@ref:firewall@@, et
+à la fin de la section @@ref:tcp@@.
+""": """
+**Hint 1.** What nmap sees behind each kind of rule is in section @@ref:firewall@@, and at the end of
+section @@ref:tcp@@.
+""",
+        """
+**Indice 1.** La colonne `STATE` d'un scan de `app` depuis `attacker` : le port {metrics} avec la
+politique `drop`, puis le port {console} après avoir ajouté pour lui une règle `reject with tcp reset`.
+""": """
+**Hint 1.** The `STATE` column of a scan of `app` from `attacker`: port {metrics} with the `drop`
+policy, then port {console} after adding a `reject with tcp reset` rule for it.
+""",
+        """
+**Indice 2.**
+
+- Faites l'essai : avec `--reason`, nmap affiche l'état du port et la réponse qui l'a
+  fait conclure.
+- Une règle `reject` ajoutée à la fin de la chaîne agit avant la politique : un seul port suffit pour
+  comparer.
+- Après l'essai, rechargez `/etc/nftables.conf` : la règle ajoutée à la main disparaît.
+""": """
+**Hint 2.**
+
+- Try it: with `--reason`, nmap displays the state of the port and the answer that made
+  it conclude.
+- A `reject` rule added at the end of the chain acts before the policy: a single port is enough to
+  compare.
+- After the trial, load `/etc/nftables.conf` again: the rule added by hand disappears.
+""",
+        """
+**Indice 3.** Sur `app`, une règle pour le seul port {console} :
+
+```
+nft add rule inet filter input tcp dport {console} reject with tcp reset
+```
+
+Sur `attacker`, le port {metrics} est jeté par la politique, le port {console} par cette règle :
+
+```
+nmap -n -Pn --reason -p {console},{metrics} {app}
+```
+
+Puis sur `app` :
+
+```
+nft -f {conf}
+```
+""": """
+**Hint 3.** On `app`, a rule for port {console} alone:
+
+```
+nft add rule inet filter input tcp dport {console} reject with tcp reset
+```
+
+On `attacker`, port {metrics} is dropped by the policy, port {console} refused by this rule:
+
+```
+nmap -n -Pn --reason -p {console},{metrics} {app}
+```
+
+Then on `app`:
+
+```
+nft -f {conf}
+```
 """,
         "drop donne filtered ; reject with tcp reset donne closed": "drop gives filtered; reject with tcp reset gives closed",
         "Bonus — Écrire un script NSE": "Bonus — Writing an NSE script",
@@ -3557,6 +5237,92 @@ Write the script **`{script}`** on `attacker` (section @@ref:nse-write@@): it ap
 {port}, sends `INVENTORY` and shows **`serial: <number>`**; it has a description and the categories
 `discovery` and `safe`. Test it against `printer`. The evaluation runs it against a fresh service,
 with a serial number drawn each time.
+""",
+        """
+**Indice 1.** Partez de l'exemple complet de la section @@ref:nse-write@@ : même structure, un autre
+port, un dialogue de plus.
+""": """
+**Hint 1.** Start from the complete example of section @@ref:nse-write@@: same structure, another
+port, one more dialogue.
+""",
+        """
+**Indice 2.**
+
+- Notez avec `nc` l'ordre des lignes : le service parle le premier. Le script lit donc la
+  ligne d'accueil **avant** d'envoyer sa commande.
+- Cinq secondes d'attente puis rien sous le port : la commande est partie sans fin de ligne (`\\r\\n`).
+- Rien, tout de suite : lancez avec `-d`. Sans ligne `NSE: Starting asset against`, `portrule` ne vise
+  pas ce port ; sinon c'est un motif : `SRE-ASSET` s'y écrit `SRE%-ASSET`.
+- `did not match a category, filename, or directory` : donnez le chemin du fichier.
+  `variable 'shortport' is not declared` : il manque un `require`.
+""": """
+**Hint 2.**
+
+- Note with `nc` the order of the lines: the service speaks first. The script therefore
+  reads the greeting line **before** it sends its command.
+- Five seconds of waiting then nothing under the port: the command was sent without an end of line
+  (`\\r\\n`).
+- Nothing, at once: run it with `-d`. Without a line `NSE: Starting asset against`, `portrule` does not
+  aim at this port; otherwise it is a pattern: `SRE-ASSET` is written `SRE%-ASSET` there.
+- `did not match a category, filename, or directory`: give the path of the file.
+  `variable 'shortport' is not declared`: a `require` is missing.
+""",
+        """
+**Indice 3.** Sur `attacker`, copiez dans `{script}` l'exemple de la section @@ref:nse-write@@, écrivez
+votre description, et changez la ligne `portrule` :
+
+```
+portrule = shortport.port_or_service({port}, "sre-asset", "tcp")
+```
+
+Dans `action`, tout ce qui suit le premier `if not ok then … end` devient :
+
+```
+  local ok1, greeting = socket:receive_lines(1)
+  socket:send("INVENTORY\\r\\n")
+  local ok2, line = socket:receive_lines(1)
+  socket:close()
+  if not ok1 or not ok2 then return nil end
+  local serial = line:match("serial=([^;\\r\\n]+)")
+  if not serial then return nil end
+  return "serial: " .. serial
+end
+```
+
+Puis testez :
+
+```
+nmap -n -Pn -p {port} --script {script} {printer}
+nmap --script-help {script}
+```
+""": """
+**Hint 3.** On `attacker`, copy into `{script}` the example of section @@ref:nse-write@@, write your
+description, and change the `portrule` line:
+
+```
+portrule = shortport.port_or_service({port}, "sre-asset", "tcp")
+```
+
+In `action`, everything after the first `if not ok then … end` becomes:
+
+```
+  local ok1, greeting = socket:receive_lines(1)
+  socket:send("INVENTORY\\r\\n")
+  local ok2, line = socket:receive_lines(1)
+  socket:close()
+  if not ok1 or not ok2 then return nil end
+  local serial = line:match("serial=([^;\\r\\n]+)")
+  if not serial then return nil end
+  return "serial: " .. serial
+end
+```
+
+Then test:
+
+```
+nmap -n -Pn -p {port} --script {script} {printer}
+nmap --script-help {script}
+```
 """,
         "le script affiche le numéro de série d'un service d'inventaire neuf": "the script shows the serial number of a fresh asset service",
         "--script-help montre sa description et la catégorie safe ou discovery": "--script-help shows its description and the category safe or discovery",

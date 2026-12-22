@@ -30,7 +30,7 @@ from typing import Dict, List, Tuple
 from urllib.parse import urlsplit
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward
@@ -1063,6 +1063,36 @@ Sections @@ref:exposition@@ et @@ref:node@@ de l'onglet Informations.
    fichier `{backup_file}`, avec ses lignes `# HELP` et `# TYPE`. Vérifiez qu'elle apparaît dans
    `curl -s http://db1:9100/metrics`.
 """).format(port=APP_PORT, path=APP_METRICS_PATH, metric=BACKUP_METRIC, backup_file=BACKUP_FILE)
+            + hint(tr("""
+**Indice 1.** Les lignes `# HELP` et `# TYPE`, les séries et leurs étiquettes sont expliquées dans la section
+@@ref:exposition@@ ; le répertoire du collecteur textfile et l'écriture atomique d'un fichier, avec un
+exemple, dans la section @@ref:node@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `systemctl enable` seul ne démarre rien : ajoutez `--now`. Tant que l'exporteur ne tourne pas, `curl`
+  répond `Failed to connect to ... port 9100`.
+- La métrique n'apparaît pas et `node_textfile_scrape_error` vaut 1 : le fichier est mal formé.
+  `journalctl -u prometheus-node-exporter` donne la ligne et la raison.
+- Les deux erreurs habituelles : la valeur d'une étiquette sans guillemets doubles, et une dernière ligne
+  sans saut de ligne final.
+- Une grande valeur s'affiche sous la forme `4.59e+08` : c'est normal.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `web1` **et** sur `db1` : `systemctl enable --now prometheus-node-exporter`. Sur `db1`, dans
+`{backup_file}` :
+
+```
+{metric}```
+
+Il n'y a rien à relancer. Sur `prom`, pour les questions :
+
+```
+curl -s http://web1:{port}{path} | grep -E '^# TYPE|^shop_build_info'
+curl -s http://web1:{port}{path} | grep '^shop_http_requests_total'
+```
+""").format(metric=ns.backup_metric(), backup_file=BACKUP_FILE, port=APP_PORT, path=APP_METRICS_PATH), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `web1` et `db1` : `systemctl enable --now prometheus-node-exporter`. Sur `db1` :
@@ -1085,6 +1115,14 @@ boutique : `shop_http_requests_total` est un `counter`, `shop_queue_length` une 
 - version de l'application (métrique `shop_build_info`) : @@{app_version:[0-9.]+}@@
 - nombre de séries de la métrique `shop_http_requests_total` : @@{series_count:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Les types : le dernier mot de la ligne `# TYPE` de chaque métrique, dans la page lue avec `curl`.
+- La version : une étiquette de la série `shop_build_info`, dont la valeur est toujours 1.
+- Le nombre de séries : une ligne par combinaison d'étiquettes ; ne comptez pas les lignes `#`
+  (section @@ref:exposition@@).
+"""))
             + instructor(
                 tr("""
 **Réponses.** {type_requests} ; {type_queue} ; {type_duration} ; `{app_version}` ; {series_count}.
@@ -1140,6 +1178,42 @@ Section @@ref:scrape@@. Dans `/etc/prometheus/prometheus.yml` sur `prom` :
 Vérifiez le fichier avec `promtool check config`, appliquez, et contrôlez sur la page *Status →
 Targets* (ou `curl -s http://localhost:9090/api/v1/targets`) que les trois cibles sont `UP`.
 """).format(node_job=NODE_JOB, app_job=APP_JOB, port=APP_PORT, path=APP_METRICS_PATH, retention=d.retention_days)
+            + hint(tr("""
+**Indice 1.** Un job avec étiquettes et un job avec son propre chemin et sa propre fréquence sont dans l'exemple de la
+section @@ref:scrape@@, qui dit aussi ce qui se recharge et ce qui demande un redémarrage ; le fichier des
+options du serveur est dans la section @@ref:cheatsheet@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Deux valeurs de `role`, donc deux groupes `targets` dans le même job, chacun avec ses `labels`.
+- `promtool check config` répond `did not find expected key` : l'indentation. Chaque `- job_name` commence
+  à la même colonne que ceux du fichier de Debian.
+- `systemctl reload` ne dit rien quand le fichier est refusé, et l'ancienne configuration reste en service :
+  cherchez `Error reloading config` dans `journalctl -u prometheus`.
+- Cible `DOWN` : `404 Not Found` désigne le chemin (`metrics_path`), `connection refused` un service arrêté
+  sur la machine visée.
+- La durée de conservation est une option de la ligne de commande : après un simple `reload`, elle n'a pas
+  changé (page *Command-Line Flags*).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `prom`, à la fin de `/etc/prometheus/prometheus.yml`, supprimez le job `{node_job}` de Debian (sa
+ligne `- job_name` et les suivantes, jusqu'au prochain job ou à la fin du fichier) et mettez à sa place,
+avec cette indentation :
+
+```yaml
+{jobs}```
+
+Dans `{defaults}`, remplacez la ligne `ARGS=""` par :
+
+```
+ARGS="--storage.tsdb.retention.time={retention}d"
+```
+
+puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl restart prometheus`, qui relit
+aussi le fichier. Attendez une collecte (15 secondes) avant de regarder les cibles.
+""").format(node_job=NODE_JOB, jobs=to_yaml(ns.jobs(2)[1:], 2), retention=d.retention_days,
+                  defaults=PROMETHEUS_DEFAULTS), level=3)
             + instructor(
                 tr("""
 **Solution.** Les jobs `{node_job}` et `{app_job}` de `prometheus.yml` (le fichier complet de la
@@ -1199,6 +1273,44 @@ l'interface web (ou avec `promtool query instant`). Utilisez les séries du job 
 résultat de chaque requête à celui de la solution, **au même instant** : mêmes séries, mêmes valeurs à
 5 % près.
 """)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:promql@@ : les sélecteurs, `rate`, les agrégations, la division de deux
+vecteurs, `histogram_quantile` et les fonctions `..._over_time`. Son tableau d'exemples donne des requêtes
+proches des trois premières.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Construisez chaque requête de l'intérieur vers l'extérieur, en l'exécutant à chaque étape : le sélecteur,
+  puis `rate(...[1m])` pour un compteur, puis l'agrégation.
+- Comptez les séries du résultat et lisez leurs étiquettes : « un seul nombre » veut dire une série sans
+  étiquette, « une série par ... » dit quelle étiquette garder.
+- `histogram_quantile` sans agrégation donne une série par méthode HTTP. Avec une agrégation qui perd
+  l'étiquette `le`, elle ne peut plus rien calculer.
+- `rate` n'a de sens que sur un compteur : la ligne `# TYPE` de la métrique le dit.
+- Résultat vide : une faute dans un nom ou une étiquette, ou moins d'une minute de données.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `prom`, la brique commune aux premières requêtes, et les métriques des files :
+
+```
+promtool query instant http://localhost:9090 'rate(shop_http_requests_total{job="app"}[1m])'
+promtool query instant http://localhost:9090 '{__name__=~"shop_queue_.*",job="app"}'
+```
+
+Partez de ces résultats, une requête à la fois :
+
+1. par code : la somme des séries de la brique, en ne gardant que `status` ;
+2. part d'erreurs : une somme sans étiquette de la brique réduite aux codes 5xx (`status=~"5.."`), divisée
+   par la même somme sur tous les codes ;
+3. 95 % : la même brique sur la métrique des durées suivie de `_bucket`, sommée en ne gardant que `le`,
+   puis passée à la fonction des quantiles ;
+4. chemin : la somme par `path`, puis la fonction qui garde les plus grandes séries, ici une seule ;
+5. remplissage : la longueur divisée par la capacité, chacune sommée par `queue` ;
+6. débit reçu : le `rate` du compteur d'octets reçus du node exporter (section @@ref:node@@), filtré par
+   `job` et par `device`, sans agrégation ;
+7. plus grande longueur : la fonction du maximum dans le temps, sur 10 minutes de la file `orders`.
+"""), level=3)
             + tr("""
 - le nombre de requêtes servies **par seconde**, avec une série par code de retour (étiquette `status`) :
 
@@ -1224,6 +1336,11 @@ résultat de chaque requête à celui de la solution, **au même instant** : mê
 
   @@{q_maxqueue:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Tapez la requête elle-même, pas son résultat : recopiez-la telle qu'elle fonctionne sur la page *Graph*
+ou entre les apostrophes de `promtool query instant`. Les noms des métriques se lisent dans la page de
+la boutique (partie 1) et, pour la dernière du job `node`, dans la section @@ref:node@@.
+"""))
             + instructor(
                 tr("""
 **Solution.**
@@ -1287,6 +1404,37 @@ Section @@ref:blackbox@@. Sur `prom` :
 4. chaque job collecte l'exporteur (`localhost:9115`), la sonde gardant pour étiquette `instance`
    l'adresse sondée.
 """).format(module=HTTP_MODULE, health=HEALTH_URL, port=APP_PORT, bb_http=BLACKBOX_HTTP_JOB, bb_icmp=BLACKBOX_ICMP_JOB)
+            + hint(tr("""
+**Indice 1.** Un module HTTP qui vérifie le code et le début de la page, puis le job complet avec son *relabelling*,
+sont dans la section @@ref:blackbox@@ : les deux exemples sont à adapter, pas à inventer.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Unknown module "{module}"` : l'exporteur n'a pas relu son fichier, ou l'a refusé. Rechargez-le :
+  `systemctl reload prometheus-blackbox-exporter`, puis lisez son journal.
+- Une sonde échoue : ajoutez `&debug=true` à l'adresse. `Body did not match regular expression` est ce que
+  l'on attend de la page d'accueil, pas de `/health`.
+- `is not a valid hostname` dans `promtool check config` : il manque le *relabelling*. Ses trois règles vont
+  dans chacun des deux jobs.
+- La cible peut être `UP` alors que la sonde échoue : `up` dit que l'exporteur a répondu, seul
+  `probe_success` donne le résultat.
+""").format(module=HTTP_MODULE), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `prom`, à la fin de `{blackbox_yml}` (la liste `modules:`), avec cette indentation :
+
+```yaml
+{module}```
+
+puis `systemctl enable prometheus-blackbox-exporter` et `systemctl restart prometheus-blackbox-exporter`.
+À la fin de `/etc/prometheus/prometheus.yml` (la liste `scrape_configs:`) :
+
+```yaml
+{jobs}```
+
+puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl reload prometheus`.
+""").format(blackbox_yml=BLACKBOX_YML, module=to_yaml({HTTP_MODULE: ns.http_shop_module()}, 2),
+                  jobs=to_yaml(ns.jobs(4)[3:], 2)), level=3)
             + instructor(
                 tr("""
 **Solution.** Dans `{blackbox_yml}` (avec un éditeur : le fichier de Debian n'a pas de saut de ligne
@@ -1358,9 +1506,50 @@ Section @@ref:snmp@@. Sur `prom`, `{snmp_yml}` contient déjà un module `{modul
    (`{dmz_if}`), en **bits** par seconde, sur une minute.
 """).format(snmp_yml=SNMP_YML, module=SNMP_MODULE, router=d.ips.router_lan.ip, snmp_job=SNMP_JOB,
             dmz_if=ROUTER_DMZ_IF)
+            + hint(tr("""
+**Indice 1.** La place de la communauté dans `snmp.yml` et l'adresse à collecter sont dans la section @@ref:snmp@@ ;
+le *relabelling*, dans la section @@ref:blackbox@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La communauté est sous `auths:`, pas dans le module. Après l'avoir changée, rechargez **l'exporteur**, pas
+  Prometheus.
+- L'essai au `curl` reste muet une vingtaine de secondes, puis `request timeout (after 3 retries)` : la
+  communauté est mauvaise, ou l'exporteur ne l'a pas relue.
+- Par rapport à un job du blackbox exporter, trois choses changent : `metrics_path`, le module, et le port
+  de l'exporteur dans la dernière règle du *relabelling*.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `prom` :
+
+```
+sed -i 's/community: public/community: {community}/' {snmp_yml}
+systemctl enable prometheus-snmp-exporter
+systemctl restart prometheus-snmp-exporter
+```
+
+À la fin de `/etc/prometheus/prometheus.yml` (la liste `scrape_configs:`), avec cette indentation :
+
+```yaml
+{jobs}```
+
+puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl reload prometheus`. Une minute
+après, les compteurs à partir desquels écrire la requête, un par interface :
+
+```
+promtool query instant http://localhost:9090 'ifHCInOctets{{job="{snmp_job}"}}'
+```
+""").format(snmp_yml=SNMP_YML, community=d.snmp_community, jobs=to_yaml(ns.jobs(5)[5:], 2),
+                  snmp_job=SNMP_JOB), level=3)
             + tr("""
 Débit reçu sur l'interface dmz, en bit/s : @@{q_bitrate:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le dernier paragraphe de la section @@ref:snmp@@ donne le compteur à lire et la conversion des octets en
+bits ; une étiquette de ce compteur désigne l'interface. La pente d'un compteur et sa fenêtre sont dans la
+section @@ref:promql@@.
+"""))
             + instructor(
                 tr("""
 **Solution.** Dans `{snmp_yml}`, `community: {community}` ; `systemctl enable --now
@@ -1420,6 +1609,39 @@ Vérifiez avec `promtool check rules`, rechargez Prometheus, regardez les pages 
 L'évaluation fait jouer vos règles par `promtool test rules` sur des séries inventées : une cible qui
 tombe, une file qui monte, des compteurs de requêtes.
 """).format(rules_file=RULES_FILE, record=RECORD_NAME, node_job=NODE_JOB, threshold=d.queue_threshold)
+            + hint(tr("""
+**Indice 1.** Un fichier complet, avec une règle d'enregistrement, une règle d'alerte et la ligne `rule_files` qui le
+charge, est dans la section @@ref:rules@@, ainsi que l'expression d'un `Watchdog` ; la série qui dit si une
+cible répond, dans la section @@ref:scrape@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `promtool check rules` répond `did not find expected key` : en YAML, un texte qui commence par `{{{{`
+  doit être entre apostrophes.
+- `promtool check rules` accepte un fichier que Prometheus ne charge pas. C'est `promtool check config` qui
+  doit annoncer `1 rule files found` ; sinon la page *Rules* reste vide.
+- La durée n'est pas dans l'expression mais dans `for:`. « Dépasse strictement » : à la valeur exacte du
+  seuil, l'alerte ne doit pas partir.
+- Sans le filtre `job="{node_job}"`, `InstanceDown` surveillerait toutes les cibles.
+- La règle d'enregistrement garde l'étiquette `status` et aucune autre.
+""").format(node_job=NODE_JOB), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `prom`, `mkdir -p {rules_dir}`, puis dans `{rules_file}`, où `QUERY` est à remplacer par la première
+requête de la partie 3 :
+
+```yaml
+{rules}```
+
+Dans `/etc/prometheus/prometheus.yml`, juste sous la ligne `rule_files:` :
+
+```yaml
+  - {rules_dir}/*.yml
+```
+
+puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl reload prometheus`.
+""").format(rules_dir=RULES_DIR, rules_file=RULES_FILE,
+                  rules=ns.solution_rules().replace(REFERENCES["q_status"], "QUERY")), level=3)
             + instructor(
                 tr("""
 **Solution.** `mkdir -p {rules_dir}`, puis `{rules_file}` :
@@ -1501,6 +1723,49 @@ posez un silence (`amtool silence add instance=db1:9100 -d 1h -c maintenance`), 
 `amtool alert query`, levez le silence ; essayez `incident_queue` ; appliquez `repair` avant
 d'évaluer.
 """)
+            + hint(tr("""
+**Indice 1.** Un fichier complet (routes, inhibition, destinataires), l'option pour un serveur seul et les commandes
+`amtool` sont dans la section @@ref:alertmanager@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `undefined receiver "blackhole" used in route` : tout destinataire cité par une route doit exister dans
+  `receivers:`, même celui qui ne fait rien (son nom suffit).
+- `amtool config routes test` répond `team-X-mails` : le fichier de Debian est toujours en service. Un
+  `reload` ne dit rien quand le nouveau fichier est refusé : le journal contient
+  `Loading configuration file failed`.
+- L'option de la grappe est sur la ligne de commande : `systemctl restart`. Ensuite `ss -ltnup` ne doit plus
+  montrer le port 9094.
+- `amtool alert query` sans `Watchdog` juste après le démarrage : attendez un peu plus d'une minute,
+  Prometheus ne renvoie ses alertes que de temps en temps.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `prom`, dans `{defaults}`, remplacez la ligne `ARGS=""` par :
+
+```
+ARGS="--cluster.listen-address="
+```
+
+et tout le contenu de `{am_yml}` par :
+
+```yaml
+{alertmanager_yml}```
+
+Puis :
+
+```
+amtool check-config {am_yml}
+systemctl enable prometheus-alertmanager
+systemctl restart prometheus-alertmanager
+sleep 2
+amtool config routes test severity=critical
+amtool config routes test alertname=Watchdog severity=none
+```
+
+Un peu plus d'une minute après, `amtool alert query` doit montrer `Watchdog`, la règle de la partie 6.
+""").format(defaults=ALERTMANAGER_DEFAULTS, am_yml=ALERTMANAGER_YML,
+                  alertmanager_yml=render_alertmanager_yml(ns.solution_alertmanager())), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/default/prometheus-alertmanager` : `ARGS="--cluster.listen-address="`.
@@ -2429,6 +2694,63 @@ Sections @@ref:exposition@@ and @@ref:node@@ of the Informations tab.
    `curl -s http://db1:9100/metrics`.
 """,
     """
+**Indice 1.** Les lignes `# HELP` et `# TYPE`, les séries et leurs étiquettes sont expliquées dans la section
+@@ref:exposition@@ ; le répertoire du collecteur textfile et l'écriture atomique d'un fichier, avec un
+exemple, dans la section @@ref:node@@.
+""": """
+**Hint 1.** The lines `# HELP` and `# TYPE`, the series and their labels are explained in section
+@@ref:exposition@@; the directory of the textfile collector and the atomic writing of a file, with an
+example, are in section @@ref:node@@.
+""",
+    """
+**Indice 2.**
+
+- `systemctl enable` seul ne démarre rien : ajoutez `--now`. Tant que l'exporteur ne tourne pas, `curl`
+  répond `Failed to connect to ... port 9100`.
+- La métrique n'apparaît pas et `node_textfile_scrape_error` vaut 1 : le fichier est mal formé.
+  `journalctl -u prometheus-node-exporter` donne la ligne et la raison.
+- Les deux erreurs habituelles : la valeur d'une étiquette sans guillemets doubles, et une dernière ligne
+  sans saut de ligne final.
+- Une grande valeur s'affiche sous la forme `4.59e+08` : c'est normal.
+""": """
+**Hint 2.**
+
+- `systemctl enable` alone starts nothing: add `--now`. As long as the exporter does not run, `curl` answers
+  `Failed to connect to ... port 9100`.
+- The metric does not appear and `node_textfile_scrape_error` is 1: the file is malformed.
+  `journalctl -u prometheus-node-exporter` gives the line and the reason.
+- The two usual mistakes: the value of a label without double quotes, and a last line without its final
+  newline.
+- A large value is displayed as `4.59e+08`: this is normal.
+""",
+    """
+**Indice 3.** Sur `web1` **et** sur `db1` : `systemctl enable --now prometheus-node-exporter`. Sur `db1`, dans
+`{backup_file}` :
+
+```
+{metric}```
+
+Il n'y a rien à relancer. Sur `prom`, pour les questions :
+
+```
+curl -s http://web1:{port}{path} | grep -E '^# TYPE|^shop_build_info'
+curl -s http://web1:{port}{path} | grep '^shop_http_requests_total'
+```
+""": """
+**Hint 3.** On `web1` **and** on `db1`: `systemctl enable --now prometheus-node-exporter`. On `db1`, in
+`{backup_file}`:
+
+```
+{metric}```
+
+There is nothing to restart. On `prom`, for the questions:
+
+```
+curl -s http://web1:{port}{path} | grep -E '^# TYPE|^shop_build_info'
+curl -s http://web1:{port}{path} | grep '^shop_http_requests_total'
+```
+""",
+    """
 **Solution.** Sur `web1` et `db1` : `systemctl enable --now prometheus-node-exporter`. Sur `db1` :
 
 ```
@@ -2465,6 +2787,21 @@ shop: `shop_http_requests_total` is a `counter`, `shop_queue_length` a `gauge`,
 - type of `shop_http_request_duration_seconds`: @@{type_duration:>counter|gauge|histogram|summary}@@
 - version of the application (metric `shop_build_info`): @@{app_version:[0-9.]+}@@
 - number of series of the metric `shop_http_requests_total`: @@{series_count:[0-9]+}@@
+""",
+    """
+**Indice 1.**
+
+- Les types : le dernier mot de la ligne `# TYPE` de chaque métrique, dans la page lue avec `curl`.
+- La version : une étiquette de la série `shop_build_info`, dont la valeur est toujours 1.
+- Le nombre de séries : une ligne par combinaison d'étiquettes ; ne comptez pas les lignes `#`
+  (section @@ref:exposition@@).
+""": """
+**Hint 1.**
+
+- The types: the last word of the `# TYPE` line of each metric, in the page read with `curl`.
+- The version: a label of the series `shop_build_info`, whose value is always 1.
+- The number of series: one line per combination of labels; do not count the `#` lines (section
+  @@ref:exposition@@).
 """,
     """
 **Réponses.** {type_requests} ; {type_queue} ; {type_duration} ; `{app_version}` ; {series_count}.
@@ -2504,6 +2841,73 @@ Section @@ref:scrape@@. In `/etc/prometheus/prometheus.yml` on `prom`:
 
 Check the file with `promtool check config`, apply, and check on the *Status → Targets* page (or
 with `curl -s http://localhost:9090/api/v1/targets`) that the three targets are `UP`.
+""",
+    """
+**Indice 1.** Un job avec étiquettes et un job avec son propre chemin et sa propre fréquence sont dans l'exemple de la
+section @@ref:scrape@@, qui dit aussi ce qui se recharge et ce qui demande un redémarrage ; le fichier des
+options du serveur est dans la section @@ref:cheatsheet@@.
+""": """
+**Hint 1.** A job with labels and a job with its own path and its own interval are in the example of section
+@@ref:scrape@@, which also tells what can be reloaded and what needs a restart; the file of the server
+options is in section @@ref:cheatsheet@@.
+""",
+    """
+**Indice 2.**
+
+- Deux valeurs de `role`, donc deux groupes `targets` dans le même job, chacun avec ses `labels`.
+- `promtool check config` répond `did not find expected key` : l'indentation. Chaque `- job_name` commence
+  à la même colonne que ceux du fichier de Debian.
+- `systemctl reload` ne dit rien quand le fichier est refusé, et l'ancienne configuration reste en service :
+  cherchez `Error reloading config` dans `journalctl -u prometheus`.
+- Cible `DOWN` : `404 Not Found` désigne le chemin (`metrics_path`), `connection refused` un service arrêté
+  sur la machine visée.
+- La durée de conservation est une option de la ligne de commande : après un simple `reload`, elle n'a pas
+  changé (page *Command-Line Flags*).
+""": """
+**Hint 2.**
+
+- Two values of `role`, hence two `targets` groups in the same job, each with its `labels`.
+- `promtool check config` answers `did not find expected key`: the indentation. Each `- job_name` starts in
+  the same column as those of Debian's file.
+- `systemctl reload` says nothing when the file is refused, and the old configuration stays in use: look for
+  `Error reloading config` in `journalctl -u prometheus`.
+- Target `DOWN`: `404 Not Found` points to the path (`metrics_path`), `connection refused` to a service that
+  is stopped on the target machine.
+- The retention period is a command-line option: after a mere `reload`, it has not changed
+  (*Command-Line Flags* page).
+""",
+    """
+**Indice 3.** Sur `prom`, à la fin de `/etc/prometheus/prometheus.yml`, supprimez le job `{node_job}` de Debian (sa
+ligne `- job_name` et les suivantes, jusqu'au prochain job ou à la fin du fichier) et mettez à sa place,
+avec cette indentation :
+
+```yaml
+{jobs}```
+
+Dans `{defaults}`, remplacez la ligne `ARGS=""` par :
+
+```
+ARGS="--storage.tsdb.retention.time={retention}d"
+```
+
+puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl restart prometheus`, qui relit
+aussi le fichier. Attendez une collecte (15 secondes) avant de regarder les cibles.
+""": """
+**Hint 3.** On `prom`, at the end of `/etc/prometheus/prometheus.yml`, delete Debian's `{node_job}` job (its
+`- job_name` line and the next ones, up to the next job or to the end of the file) and put in its place,
+with this indentation:
+
+```yaml
+{jobs}```
+
+In `{defaults}`, replace the line `ARGS=""` with:
+
+```
+ARGS="--storage.tsdb.retention.time={retention}d"
+```
+
+then `promtool check config /etc/prometheus/prometheus.yml` and `systemctl restart prometheus`, which also
+reads the file again. Wait for one scrape (15 seconds) before looking at the targets.
 """,
     """
 **Solution.** Les jobs `{node_job}` et `{app_job}` de `prometheus.yml` (le fichier complet de la
@@ -2547,6 +2951,79 @@ web interface (or with `promtool query instant`). Use the series of the job `app
 `node` for the last one), and windows of **one minute** for the rates. The evaluation compares the
 result of each query with that of the solution, **at the same instant**: same series, same values
 within 5%.
+""",
+    """
+**Indice 1.** Tout est dans la section @@ref:promql@@ : les sélecteurs, `rate`, les agrégations, la division de deux
+vecteurs, `histogram_quantile` et les fonctions `..._over_time`. Son tableau d'exemples donne des requêtes
+proches des trois premières.
+""": """
+**Hint 1.** Everything is in section @@ref:promql@@: the selectors, `rate`, the aggregations, the division of two
+vectors, `histogram_quantile` and the `..._over_time` functions. Its table of examples gives queries close
+to the first three.
+""",
+    """
+**Indice 2.**
+
+- Construisez chaque requête de l'intérieur vers l'extérieur, en l'exécutant à chaque étape : le sélecteur,
+  puis `rate(...[1m])` pour un compteur, puis l'agrégation.
+- Comptez les séries du résultat et lisez leurs étiquettes : « un seul nombre » veut dire une série sans
+  étiquette, « une série par ... » dit quelle étiquette garder.
+- `histogram_quantile` sans agrégation donne une série par méthode HTTP. Avec une agrégation qui perd
+  l'étiquette `le`, elle ne peut plus rien calculer.
+- `rate` n'a de sens que sur un compteur : la ligne `# TYPE` de la métrique le dit.
+- Résultat vide : une faute dans un nom ou une étiquette, ou moins d'une minute de données.
+""": """
+**Hint 2.**
+
+- Build each query from the inside out, running it at each step: the selector, then `rate(...[1m])` for a
+  counter, then the aggregation.
+- Count the series of the result and read their labels: "a single number" means one series without any
+  label, "one series per ..." tells which label to keep.
+- `histogram_quantile` without an aggregation gives one series per HTTP method. With an aggregation that
+  loses the label `le`, it can no longer compute anything.
+- `rate` only makes sense on a counter: the `# TYPE` line of the metric tells it.
+- Empty result: a mistake in a name or a label, or less than a minute of data.
+""",
+    """
+**Indice 3.** Sur `prom`, la brique commune aux premières requêtes, et les métriques des files :
+
+```
+promtool query instant http://localhost:9090 'rate(shop_http_requests_total{job="app"}[1m])'
+promtool query instant http://localhost:9090 '{__name__=~"shop_queue_.*",job="app"}'
+```
+
+Partez de ces résultats, une requête à la fois :
+
+1. par code : la somme des séries de la brique, en ne gardant que `status` ;
+2. part d'erreurs : une somme sans étiquette de la brique réduite aux codes 5xx (`status=~"5.."`), divisée
+   par la même somme sur tous les codes ;
+3. 95 % : la même brique sur la métrique des durées suivie de `_bucket`, sommée en ne gardant que `le`,
+   puis passée à la fonction des quantiles ;
+4. chemin : la somme par `path`, puis la fonction qui garde les plus grandes séries, ici une seule ;
+5. remplissage : la longueur divisée par la capacité, chacune sommée par `queue` ;
+6. débit reçu : le `rate` du compteur d'octets reçus du node exporter (section @@ref:node@@), filtré par
+   `job` et par `device`, sans agrégation ;
+7. plus grande longueur : la fonction du maximum dans le temps, sur 10 minutes de la file `orders`.
+""": """
+**Hint 3.** On `prom`, the building block of the first queries, and the metrics of the queues:
+
+```
+promtool query instant http://localhost:9090 'rate(shop_http_requests_total{job="app"}[1m])'
+promtool query instant http://localhost:9090 '{__name__=~"shop_queue_.*",job="app"}'
+```
+
+Start from these results, one query at a time:
+
+1. by code: the sum of the series of the block, keeping only `status`;
+2. share of errors: a sum without any label of the block limited to the 5xx codes (`status=~"5.."`),
+   divided by the same sum over all the codes;
+3. 95%: the same block on the metric of the durations followed by `_bucket`, summed keeping only `le`,
+   then given to the function of the quantiles;
+4. path: the sum by `path`, then the function that keeps the largest series, here a single one;
+5. fill level: the length divided by the capacity, each summed by `queue`;
+6. received rate: the `rate` of the node exporter's counter of received bytes (section @@ref:node@@),
+   filtered by `job` and by `device`, without aggregation;
+7. greatest length: the function of the maximum over time, on 10 minutes of the `orders` queue.
 """,
     """
 - le nombre de requêtes servies **par seconde**, avec une série par code de retour (étiquette `status`) :
@@ -2596,6 +3073,15 @@ within 5%.
 - the greatest length reached by the queue `orders` during the last 10 minutes:
 
   @@{q_maxqueue:.+}@@
+""",
+    """
+**Indice 1.** Tapez la requête elle-même, pas son résultat : recopiez-la telle qu'elle fonctionne sur la page *Graph*
+ou entre les apostrophes de `promtool query instant`. Les noms des métriques se lisent dans la page de
+la boutique (partie 1) et, pour la dernière du job `node`, dans la section @@ref:node@@.
+""": """
+**Hint 1.** Type the query itself, not its result: copy it as it works on the *Graph* page or between the single
+quotes of `promtool query instant`. The names of the metrics are read in the page of the shop (part 1)
+and, for the one of the `node` job, in section @@ref:node@@.
 """,
     """
 **Solution.**
@@ -2669,6 +3155,63 @@ Section @@ref:blackbox@@. On `prom`:
    `instance` label.
 """,
     """
+**Indice 1.** Un module HTTP qui vérifie le code et le début de la page, puis le job complet avec son *relabelling*,
+sont dans la section @@ref:blackbox@@ : les deux exemples sont à adapter, pas à inventer.
+""": """
+**Hint 1.** An HTTP module that checks the code and the beginning of the page, then the complete job with its
+relabelling, are in section @@ref:blackbox@@: both examples are to be adapted, not invented.
+""",
+    """
+**Indice 2.**
+
+- `Unknown module "{module}"` : l'exporteur n'a pas relu son fichier, ou l'a refusé. Rechargez-le :
+  `systemctl reload prometheus-blackbox-exporter`, puis lisez son journal.
+- Une sonde échoue : ajoutez `&debug=true` à l'adresse. `Body did not match regular expression` est ce que
+  l'on attend de la page d'accueil, pas de `/health`.
+- `is not a valid hostname` dans `promtool check config` : il manque le *relabelling*. Ses trois règles vont
+  dans chacun des deux jobs.
+- La cible peut être `UP` alors que la sonde échoue : `up` dit que l'exporteur a répondu, seul
+  `probe_success` donne le résultat.
+""": """
+**Hint 2.**
+
+- `Unknown module "{module}"`: the exporter has not read its file again, or has refused it. Reload it:
+  `systemctl reload prometheus-blackbox-exporter`, then read its journal.
+- A probe fails: add `&debug=true` to the address. `Body did not match regular expression` is what is
+  expected of the home page, not of `/health`.
+- `is not a valid hostname` in `promtool check config`: the relabelling is missing. Its three rules go into
+  each of the two jobs.
+- The target can be `UP` although the probe fails: `up` says that the exporter answered, only
+  `probe_success` gives the result.
+""",
+    """
+**Indice 3.** Sur `prom`, à la fin de `{blackbox_yml}` (la liste `modules:`), avec cette indentation :
+
+```yaml
+{module}```
+
+puis `systemctl enable prometheus-blackbox-exporter` et `systemctl restart prometheus-blackbox-exporter`.
+À la fin de `/etc/prometheus/prometheus.yml` (la liste `scrape_configs:`) :
+
+```yaml
+{jobs}```
+
+puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl reload prometheus`.
+""": """
+**Hint 3.** On `prom`, at the end of `{blackbox_yml}` (the `modules:` list), with this indentation:
+
+```yaml
+{module}```
+
+then `systemctl enable prometheus-blackbox-exporter` and `systemctl restart prometheus-blackbox-exporter`.
+At the end of `/etc/prometheus/prometheus.yml` (the `scrape_configs:` list):
+
+```yaml
+{jobs}```
+
+then `promtool check config /etc/prometheus/prometheus.yml` and `systemctl reload prometheus`.
+""",
+    """
 **Solution.** Dans `{blackbox_yml}` (avec un éditeur : le fichier de Debian n'a pas de saut de ligne
 final), sous `modules:` :
 
@@ -2733,9 +3276,85 @@ community `public`.
    **bits** per second, over one minute.
 """,
     """
+**Indice 1.** La place de la communauté dans `snmp.yml` et l'adresse à collecter sont dans la section @@ref:snmp@@ ;
+le *relabelling*, dans la section @@ref:blackbox@@.
+""": """
+**Hint 1.** The place of the community in `snmp.yml` and the address to scrape are in section @@ref:snmp@@; the
+relabelling is in section @@ref:blackbox@@.
+""",
+    """
+**Indice 2.**
+
+- La communauté est sous `auths:`, pas dans le module. Après l'avoir changée, rechargez **l'exporteur**, pas
+  Prometheus.
+- L'essai au `curl` reste muet une vingtaine de secondes, puis `request timeout (after 3 retries)` : la
+  communauté est mauvaise, ou l'exporteur ne l'a pas relue.
+- Par rapport à un job du blackbox exporter, trois choses changent : `metrics_path`, le module, et le port
+  de l'exporteur dans la dernière règle du *relabelling*.
+""": """
+**Hint 2.**
+
+- The community is under `auths:`, not in the module. After changing it, reload **the exporter**, not
+  Prometheus.
+- The `curl` trial stays silent for about twenty seconds, then `request timeout (after 3 retries)`: the
+  community is wrong, or the exporter has not read it again.
+- Compared with a job of the blackbox exporter, three things change: `metrics_path`, the module, and the
+  port of the exporter in the last rule of the relabelling.
+""",
+    """
+**Indice 3.** Sur `prom` :
+
+```
+sed -i 's/community: public/community: {community}/' {snmp_yml}
+systemctl enable prometheus-snmp-exporter
+systemctl restart prometheus-snmp-exporter
+```
+
+À la fin de `/etc/prometheus/prometheus.yml` (la liste `scrape_configs:`), avec cette indentation :
+
+```yaml
+{jobs}```
+
+puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl reload prometheus`. Une minute
+après, les compteurs à partir desquels écrire la requête, un par interface :
+
+```
+promtool query instant http://localhost:9090 'ifHCInOctets{{job="{snmp_job}"}}'
+```
+""": """
+**Hint 3.** On `prom`:
+
+```
+sed -i 's/community: public/community: {community}/' {snmp_yml}
+systemctl enable prometheus-snmp-exporter
+systemctl restart prometheus-snmp-exporter
+```
+
+At the end of `/etc/prometheus/prometheus.yml` (the `scrape_configs:` list), with this indentation:
+
+```yaml
+{jobs}```
+
+then `promtool check config /etc/prometheus/prometheus.yml` and `systemctl reload prometheus`. One minute
+later, the counters from which to write the query, one per interface:
+
+```
+promtool query instant http://localhost:9090 'ifHCInOctets{{job="{snmp_job}"}}'
+```
+""",
+    """
 Débit reçu sur l'interface dmz, en bit/s : @@{q_bitrate:.+}@@
 """: """
 Receive rate on the dmz interface, in bit/s: @@{q_bitrate:.+}@@
+""",
+    """
+**Indice 1.** Le dernier paragraphe de la section @@ref:snmp@@ donne le compteur à lire et la conversion des octets en
+bits ; une étiquette de ce compteur désigne l'interface. La pente d'un compteur et sa fenêtre sont dans la
+section @@ref:promql@@.
+""": """
+**Hint 1.** The last paragraph of section @@ref:snmp@@ gives the counter to read and the conversion from bytes to
+bits; a label of this counter names the interface. The slope of a counter and its window are in section
+@@ref:promql@@.
 """,
     """
 **Solution.** Dans `{snmp_yml}`, `community: {community}` ; `systemctl enable --now
@@ -2794,6 +3413,67 @@ Section @@ref:rules@@. Write on `prom` the file **`{rules_file}`**, a group `sho
 Check with `promtool check rules`, reload Prometheus, look at the *Rules* and *Alerts* pages. The
 evaluation runs your rules through `promtool test rules` on made-up series: a target that goes
 down, a queue that grows, request counters.
+""",
+    """
+**Indice 1.** Un fichier complet, avec une règle d'enregistrement, une règle d'alerte et la ligne `rule_files` qui le
+charge, est dans la section @@ref:rules@@, ainsi que l'expression d'un `Watchdog` ; la série qui dit si une
+cible répond, dans la section @@ref:scrape@@.
+""": """
+**Hint 1.** A complete file, with a recording rule, an alerting rule and the `rule_files` line that loads it, is in
+section @@ref:rules@@, with the expression of a `Watchdog`; the series that tells whether a target
+answers is in section @@ref:scrape@@.
+""",
+    """
+**Indice 2.**
+
+- `promtool check rules` répond `did not find expected key` : en YAML, un texte qui commence par `{{{{`
+  doit être entre apostrophes.
+- `promtool check rules` accepte un fichier que Prometheus ne charge pas. C'est `promtool check config` qui
+  doit annoncer `1 rule files found` ; sinon la page *Rules* reste vide.
+- La durée n'est pas dans l'expression mais dans `for:`. « Dépasse strictement » : à la valeur exacte du
+  seuil, l'alerte ne doit pas partir.
+- Sans le filtre `job="{node_job}"`, `InstanceDown` surveillerait toutes les cibles.
+- La règle d'enregistrement garde l'étiquette `status` et aucune autre.
+""": """
+**Hint 2.**
+
+- `promtool check rules` answers `did not find expected key`: in YAML, a text that starts with `{{{{` must be
+  between single quotes.
+- `promtool check rules` accepts a file that Prometheus does not load. It is `promtool check config` that
+  must announce `1 rule files found`; otherwise the *Rules* page stays empty.
+- The duration is not in the expression but in `for:`. "Strictly exceeds": at the exact value of the
+  threshold, the alert must not fire.
+- Without the filter `job="{node_job}"`, `InstanceDown` would watch every target.
+- The recording rule keeps the label `status` and no other.
+""",
+    """
+**Indice 3.** Sur `prom`, `mkdir -p {rules_dir}`, puis dans `{rules_file}`, où `QUERY` est à remplacer par la première
+requête de la partie 3 :
+
+```yaml
+{rules}```
+
+Dans `/etc/prometheus/prometheus.yml`, juste sous la ligne `rule_files:` :
+
+```yaml
+  - {rules_dir}/*.yml
+```
+
+puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl reload prometheus`.
+""": """
+**Hint 3.** On `prom`, `mkdir -p {rules_dir}`, then in `{rules_file}`, where `QUERY` is to be replaced with the
+first query of part 3:
+
+```yaml
+{rules}```
+
+In `/etc/prometheus/prometheus.yml`, just under the line `rule_files:`:
+
+```yaml
+  - {rules_dir}/*.yml
+```
+
+then `promtool check config /etc/prometheus/prometheus.yml` and `systemctl reload prometheus`.
 """,
     """
 **Solution.** `mkdir -p {rules_dir}`, puis `{rules_file}` :
@@ -2883,6 +3563,86 @@ notifications arrive on `chat` (`tail -f /var/log/webhook.log`).
 follow `InstanceDown` on the *Alerts* page (inactive, pending, firing) and on `chat`; set a silence
 (`amtool silence add instance=db1:9100 -d 1h -c maintenance`), look at `amtool alert query`, lift
 the silence; try `incident_queue`; apply `repair` before evaluating.
+""",
+    """
+**Indice 1.** Un fichier complet (routes, inhibition, destinataires), l'option pour un serveur seul et les commandes
+`amtool` sont dans la section @@ref:alertmanager@@.
+""": """
+**Hint 1.** A complete file (routes, inhibition, receivers), the option for a single server and the `amtool`
+commands are in section @@ref:alertmanager@@.
+""",
+    """
+**Indice 2.**
+
+- `undefined receiver "blackhole" used in route` : tout destinataire cité par une route doit exister dans
+  `receivers:`, même celui qui ne fait rien (son nom suffit).
+- `amtool config routes test` répond `team-X-mails` : le fichier de Debian est toujours en service. Un
+  `reload` ne dit rien quand le nouveau fichier est refusé : le journal contient
+  `Loading configuration file failed`.
+- L'option de la grappe est sur la ligne de commande : `systemctl restart`. Ensuite `ss -ltnup` ne doit plus
+  montrer le port 9094.
+- `amtool alert query` sans `Watchdog` juste après le démarrage : attendez un peu plus d'une minute,
+  Prometheus ne renvoie ses alertes que de temps en temps.
+""": """
+**Hint 2.**
+
+- `undefined receiver "blackhole" used in route`: every receiver named by a route must exist in `receivers:`,
+  even the one that does nothing (its name is enough).
+- `amtool config routes test` answers `team-X-mails`: Debian's file is still in use. A `reload` says nothing
+  when the new file is refused: the journal holds `Loading configuration file failed`.
+- The option about the cluster is on the command line: `systemctl restart`. Then `ss -ltnup` must no longer
+  show port 9094.
+- `amtool alert query` without `Watchdog` just after the start: wait a little more than a minute, Prometheus
+  sends its alerts again only from time to time.
+""",
+    """
+**Indice 3.** Sur `prom`, dans `{defaults}`, remplacez la ligne `ARGS=""` par :
+
+```
+ARGS="--cluster.listen-address="
+```
+
+et tout le contenu de `{am_yml}` par :
+
+```yaml
+{alertmanager_yml}```
+
+Puis :
+
+```
+amtool check-config {am_yml}
+systemctl enable prometheus-alertmanager
+systemctl restart prometheus-alertmanager
+sleep 2
+amtool config routes test severity=critical
+amtool config routes test alertname=Watchdog severity=none
+```
+
+Un peu plus d'une minute après, `amtool alert query` doit montrer `Watchdog`, la règle de la partie 6.
+""": """
+**Hint 3.** On `prom`, in `{defaults}`, replace the line `ARGS=""` with:
+
+```
+ARGS="--cluster.listen-address="
+```
+
+and the whole content of `{am_yml}` with:
+
+```yaml
+{alertmanager_yml}```
+
+Then:
+
+```
+amtool check-config {am_yml}
+systemctl enable prometheus-alertmanager
+systemctl restart prometheus-alertmanager
+sleep 2
+amtool config routes test severity=critical
+amtool config routes test alertname=Watchdog severity=none
+```
+
+A little more than a minute later, `amtool alert query` must show `Watchdog`, the rule of part 6.
 """,
     """
 **Solution.** `/etc/default/prometheus-alertmanager` : `ARGS="--cluster.listen-address="`.

@@ -43,7 +43,7 @@ from typing import Dict, List
 
 import hidden_mirror
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from frr import get_bfd_peers, get_frr_route_candidates, parse_frr_config, transplant_frr_config_cmd
 from net_config import set_ip_forward
@@ -1218,6 +1218,41 @@ towards the LAN of `cli_h1` (`{lan}`), has no address yet.
 5. Save the configuration, and read `/etc/frr/frr.conf`.
 """).format(up=p.subnet('cli_up'), server=server, lan=p.subnet('cli_lan'), lan_addr=lan_addr, loopback=lo_addr,
             circuit=p.cli_circuit, isp=isp)
+            + hint(tr("""
+**Hint 1.** The modes of vtysh and their prompts are in the table of section @@ref:vtysh@@, the
+`interface` block with an address and a description in section @@ref:router@@, the line of a default
+route at the top of section @@ref:static@@, and `write memory` in section @@ref:save@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Look at the prompt before typing: `ip address` and `description` belong to one interface
+  (`(config-if)#`), the route to `(config)#`, `show` and `write memory` to `#`. `% Unknown command`
+  usually means the wrong mode.
+- `lo` is an interface like the others: `interface lo`.
+- An address given with `ip addr add` does not count: `show interface brief` shows it,
+  `show running-config` does not. Type it in vtysh.
+- After `write memory`, the two addresses, the description and the route must all be in
+  `/etc/frr/frr.conf`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `cli_r1`, in `vtysh`, after `configure terminal`:
+
+```
+interface eth0
+ description {circuit}
+exit
+interface eth1
+ ip address {lan_addr}
+exit
+interface lo
+ ip address {loopback}
+exit
+ip route 0.0.0.0/0 {isp}
+```
+
+then `end` and `write memory`.
+""").format(circuit=p.cli_circuit, lan_addr=lan_addr, loopback=lo_addr, isp=isp), level=3)
             + instructor(tr("""
 **Solution.** On `cli_r1`:
 
@@ -1300,6 +1335,40 @@ configuration.
 """).format(n1=p.rib_n1, n2=p.rib_n2, server=p.server('rib').ip, customers=", ".join(f"`{n}`" for n in p.rib_customers),
             summary=p.rib_summary, unused=p.rib_unused, n3=p.rib_n3, unused_host=p.rib_unused_host.ip,
             n1_host=p.lan_host(p.rib_n1).ip, n2_host=p.lan_host(p.rib_n2).ip)
+            + hint(tr("""
+**Hint 1.** Section @@ref:static@@ has the lines to type (a next hop, `blackhole`, `reject`), the key
+to `show ip route`, and at its end what a route added with `ip route add` does to FRR's.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Type the routes in FRR first and delete the others afterwards, in the shell: zebra replaces each one
+  at once. As long as one is left, FRR's route of that prefix stays `S` without `>*`.
+- When you have finished, every line of `ip route` with a `via` holds `proto static`: one without it is
+  still a route added by hand.
+- The `blackhole` route covers the whole block: the networks of the customers, more specific, keep
+  answering.
+- Test the two null routes from `rib_h1`, not from `rib_r1`, and only one ping at a time.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `rib_r1`, in `vtysh`, after `configure terminal`:
+
+```
+ip route {n1} {a}
+ip route {n2} {b}
+ip route 0.0.0.0/0 {a}
+ip route {summary} blackhole
+ip route {n3} reject
+```
+
+then `end` and `write memory`. In the shell:
+
+```
+ip route del {n1} via {a}
+ip route del {n2} via {b}
+ip route del default via {a}
+```
+""").format(n1=p.rib_n1, n2=p.rib_n2, a=a2, b=b2, summary=p.rib_summary, n3=p.rib_n3), level=3)
             + instructor(tr("""
 **Solution.** The `K>*` routes are the kernel's: absent from the configuration. FRR's routes of the same
 prefixes stay `S` without `>*` (distance 1 against 0) until the kernel routes are deleted. On `rib_r1`:
@@ -1384,6 +1453,33 @@ of `flt_r1`.
    (static routing 2).
 4. Save the configuration.
 """).format(u1=p.subnet('flt_u1'), u2=p.subnet('flt_u2'), srv=srv3, distance=d.flt_distance)
+            + hint(tr("""
+**Hint 1.** Section @@ref:floating@@ gives the two lines of a primary and of its backup, how
+`show ip route` shows the one that waits, and what each router sees when a link goes down.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The distance is the last word of the line, after the next hop. Without it both routes have the same
+  distance and are used together: two next hops under one `S>*`, not a backup.
+- A line typed without its distance is corrected by typing it again with it. A wrong next hop is not:
+  that line stays beside the new one until `no ip route` with the same words. Check
+  `show running-config`.
+- Step 2: the request and the reply do not have to take the same way. `ip route` on `flt_srv` tells
+  where the reply goes.
+- Before the evaluation, `eth1` is up again and `show ip route 0.0.0.0/0` marks the route through
+  `flt_isp1` as `best`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `flt_r1`, in `vtysh`, after `configure terminal`:
+
+```
+ip route 0.0.0.0/0 {isp1}
+ip route 0.0.0.0/0 {isp2} {distance}
+```
+
+then `end` and `write memory`.
+""").format(isp1=isp1, isp2=isp2, distance=d.flt_distance), level=3)
             + instructor(tr("""
 **Solution.** On `flt_r1`:
 
@@ -1443,6 +1539,40 @@ The LAN of `rec_r1` is on its `lo`: `{lan}`.
 4. Save the configuration.
 """).format(loopback=p.rec_loopback, n1=nets4[0], n2=nets4[1], lan=p.lan('rec'), lo_ip=loopback,
             n1_host=p.lan_host(nets4[0]).ip, n2_host=p.lan_host(nets4[1]).ip, lan_host=p.lan_host(p.lan('rec')).ip)
+            + hint(tr("""
+**Hint 1.** Section @@ref:recursive@@ starts with the very refusal of step 1, then shows the two kinds
+of lines in `show ip route`; `show ip nht` is described after them.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Three routes: one to `{loopback}` through a router of the link, and one per network of `rec_far` whose
+  next hop is that loopback, not a router of the link.
+- A network missing from `show ip route` although it is in `show running-config`: its next hop is not
+  resolved. Look at `show ip nht`, then at the route to `{loopback}`.
+- Step 3: adding the route through `rec_p2` is not enough, the one through `rec_p1` stays beside it and
+  both are used. Remove it with `no ip route`.
+- Ping with `-I {lan_host}`: without it the source is the address of the link to `rec_p2`, which
+  `rec_p1`, the router of the replies, does not know.
+""").format(loopback=p.rec_loopback, lan_host=p.lan_host(p.lan('rec')).ip), level=2)
+            + hint(tr("""
+**Hint 3.** On `rec_r1`, in `vtysh`, after `configure terminal`, for step 2:
+
+```
+ip route {lo_ip}/32 {p1}
+ip route {n1} {lo_ip}
+ip route {n2} {lo_ip}
+```
+
+and for step 3:
+
+```
+no ip route {lo_ip}/32 {p1}
+ip route {lo_ip}/32 {p2}
+```
+
+then `end` and `write memory`.
+""").format(lo_ip=loopback, p1=p1, p2=p2, n1=nets4[0], n2=nets4[1]), level=3)
             + instructor(tr("""
 **Solution.** Linux answers `Error: Nexthop has invalid gateway.`: `{lo_ip}` is on no link of `rec_r1`. On
 `rec_r1`:
@@ -1519,6 +1649,36 @@ Section @@ref:ecmp@@. `ecmp_r1` reaches the network `{far}` of the server `ecmp_
    `/etc/sysctl.d/`). Look at step 2 again.
 4. Save FRR's configuration.
 """).format(far=far5, srv=srv5, lan=p.lan('ecmp'))
+            + hint(tr("""
+**Hint 1.** Section @@ref:ecmp@@: what makes two routes be used together, how both tables show them,
+the setting that chooses the fields of the hash, and the file that keeps it.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two lines with the same prefix and no distance at the end. `ip route show {far}` must give one route
+  with two `nexthop` lines: a single `via` means that one of the two is missing or has another distance.
+- The setting is one of the kernel, not of FRR: `sysctl` in the shell, not a line of vtysh.
+- Two values of N may fall on the same path by chance: try about ten of them before concluding.
+- `sysctl -p` followed by the name of your file applies it, and shows at the same time that it is well
+  written.
+""").format(far=far5), level=2)
+            + hint(tr("""
+**Hint 3.** On `ecmp_r1`, in `vtysh`, after `configure terminal`:
+
+```
+ip route {far} {a}
+ip route {far} {b}
+```
+
+then `end` and `write memory`. In `/etc/sysctl.d/90-ecmp.conf`:
+
+```
+{sysctl} = 1
+```
+
+then, in the shell, `sysctl -p /etc/sysctl.d/90-ecmp.conf`.
+""").format(far=far5, a=a5, b=b5, sysctl=ECMP_SYSCTL), level=3)
             + instructor(tr("""
 **Solution.** On `ecmp_r1`:
 
@@ -1623,6 +1783,55 @@ during a series of {count} pings: at most {lost} may be lost.
 """).format(c=p.subnet('bfd_c1'), b=p.subnet('bfd_b12'), lan1=p.bfd_lan1, lan2=p.bfd_lan2,
             interval=d.bfd_interval, mult=d.bfd_multiplier, lan1_host=p.lan_host(p.bfd_lan1).ip,
             lan2_host=p.lan_host(p.bfd_lan2).ip, cut=CUT_SECONDS, count=SERIES_COUNT, lost=MAX_LOST)
+            + hint(tr("""
+**Hint 1.** The example of section @@ref:bfd@@ is this very configuration, with other values: the
+profile, the route that uses it, the backup. The values of your instance are in the question.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A session needs both ends: as long as only one router has its route with `bfd`, `show bfd peers` shows
+  `Status: down`. Configure both before looking for a fault.
+- `show bfd peers` must list your intervals and your multiplier. The default ones (300 ms, 3) mean that
+  the route does not use the profile: another name, or `bfd` without `profile`.
+- On each router, both routes have the prefix of the network **opposite**; the next hop of the primary
+  is the address of the other router on the carrier's side, that of the backup its address on `bfd_b12`.
+- `show ip route` must mark the primary `>*` and leave the backup waiting; after the cut, set `eth1` of
+  `bfd_carrier` up again and wait for the session to come back.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `bfd_r1`, in `vtysh`, after `configure terminal`:
+
+```
+bfd
+ profile {profile}
+  receive-interval {interval}
+  transmit-interval {interval}
+  detect-multiplier {mult}
+ exit
+exit
+ip route {lan2} {r2c} bfd profile {profile}
+ip route {lan2} {r2b} {distance}
+```
+
+then `end` and `write memory`. On `bfd_r2`, the same with its own routes:
+
+```
+bfd
+ profile {profile}
+  receive-interval {interval}
+  transmit-interval {interval}
+  detect-multiplier {mult}
+ exit
+exit
+ip route {lan1} {r1c} bfd profile {profile}
+ip route {lan1} {r1b} {distance}
+```
+
+then `end` and `write memory`.
+""").format(lan1=p.bfd_lan1, lan2=p.bfd_lan2, r1c=far6['bfd_r2'][1], r1b=far6['bfd_r2'][2],
+                  r2c=far6['bfd_r1'][1], r2b=far6['bfd_r1'][2], profile=BFD_PROFILE,
+                  interval=d.bfd_interval, mult=d.bfd_multiplier, distance=BFD_DISTANCE), level=3)
             + instructor(tr("""
 **Solution.** On `bfd_r1` (on `bfd_r2` the same with `{lan1}`, `{r1c}` and `{r1b}`):
 
@@ -1695,6 +1904,45 @@ Section @@ref:save@@. `cfg_r1` runs FRR; `cfg_x` (`{x}`) holds the networks `{a}
    `/usr/lib/frr/frr-reload.py --test /etc/frr/frr.conf` would change, then apply it with `systemctl reload frr`.
    Check `show running-config` and `ip route`.
 """).format(x=x7, a=p.cfg_a, b=p.cfg_b, lan=p.lan('cfg'))
+            + hint(tr("""
+**Hint 1.** All three steps are in section @@ref:save@@: where `write memory` writes with and without
+the integrated configuration, the file where that choice is kept, and what `systemctl reload frr` does
+with a `frr.conf` edited by hand.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Read what `write memory` prints: `Configuration saved to /etc/frr/zebra.conf` is the form to leave
+  behind, `Integrated configuration saved to /etc/frr/frr.conf` the one to obtain.
+- In `/etc/frr/vtysh.conf`, the line of the integrated configuration replaces the one that starts with
+  `no`. Then leave vtysh and open it again: it reads this file when it starts.
+- The restart of step 1 has lost the route to the first network: type it again before `write memory`.
+- `frr-reload.py --test` must list your new route alone under `Lines To Add`. A `no ip route …` there is
+  a route that runs but is missing from the file: the reload would remove it.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `cfg_r1`, in the shell:
+
+```
+echo '{integrated}' > /etc/frr/vtysh.conf
+rm -f {files}
+```
+
+in `vtysh`, after `configure terminal`:
+
+```
+ip route {a} {x}
+```
+
+then `end` and `write memory`. In `/etc/frr/frr.conf`, under the route to `{a}`:
+
+```
+ip route {b} {x}
+```
+
+then `systemctl reload frr`.
+""").format(integrated=INTEGRATED, a=p.cfg_a, b=p.cfg_b, x=x7, files=' '.join(f'/etc/frr/{f}' for f
+                  in SPLIT_FILES)), level=3)
             + instructor(tr("""
 **Solution.** Step 1: `write memory` prints `Can't save to configuration file, using vtysh.` and writes
 `zebra.conf` and `staticd.conf`; `frr.conf` is unchanged, so the route is gone after the restart. On `cfg_r1`:
@@ -1762,6 +2010,60 @@ Find and fix each fault on the router that holds it, **in FRR** (but the route a
 FRR's), and save the configuration of the three routers. Use the method of section @@ref:fix@@: the
 configuration, zebra's table, the kernel, then the packets.
 """)
+            + hint(tr("""
+**Hint 1.** Section @@ref:fix@@ says what to read, in which order; the letters and marks of
+`show ip route` (`K`, `S`, `>*`, `inactive`) are explained in section @@ref:static@@. The interfaces of
+each router and their addresses are in the addressing plan of the question "How the lab works".
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Read `show running-config` on the three routers first: a line that turns something off, a route that
+  drops packets, and for each `ip route` line: is the next hop on a link of this router, and on the
+  interface the line names?
+- Then compare with `show ip route`. A route of the configuration that is not listed: its next hop
+  resolves nowhere (`show ip nht`), or the interface it names is down. An `S` without `>*` beside a
+  `K>*` of the same prefix: a route added by hand hides it, and only `ip route del` in the shell removes
+  that one.
+- If an interface is shut down, bring it up before judging the routes that go through it.
+- To correct a route, type the old line after `no`, word for word, then the new one: with another next
+  hop or another interface, the new one does not replace the old one. Finish with `write memory` on the
+  three routers.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `fix_r1`, in `vtysh`, after `configure terminal`:
+
+```
+no ip route {lan3} {r3_l23}
+ip route {lan3} {r2_l12}
+```
+
+On `fix_r2`, in the shell:
+
+```
+ip route del {lan1} via {bad}
+```
+
+and in `vtysh`, after `configure terminal`:
+
+```
+ip forwarding
+no ip route {h3}/32 Null0
+```
+
+On `fix_r3`, in `vtysh`, after `configure terminal`:
+
+```
+interface eth0
+ no shutdown
+exit
+no ip route {lan1} {r2_l23} eth0
+ip route {lan1} {r2_l23}
+```
+
+On each of the three routers, `end` and `write memory`.
+""").format(lan1=lan1, lan3=lan3, r3_l23=r3_l23, r2_l12=r2_l12, r2_l23=r2_l23,
+                  bad=p.fix_bad_gateway.ip, h3=h3), level=3)
             + instructor(tr("""
 **Solution.** The six faults and their fix:
 
@@ -2466,6 +2768,73 @@ vers le LAN de `cli_h1` (`{lan}`), n'a pas encore d'adresse.
 5. Enregistrez la configuration, et lisez `/etc/frr/frr.conf`.
 """,
     """
+**Hint 1.** The modes of vtysh and their prompts are in the table of section @@ref:vtysh@@, the
+`interface` block with an address and a description in section @@ref:router@@, the line of a default
+route at the top of section @@ref:static@@, and `write memory` in section @@ref:save@@.
+""": """
+**Indice 1.** Les modes de vtysh et leurs invites sont dans le tableau de la section @@ref:vtysh@@, le
+bloc `interface` avec une adresse et une description dans la section @@ref:router@@, la ligne d'une
+route par défaut au début de la section @@ref:static@@, et `write memory` dans la section @@ref:save@@.
+""",
+    """
+**Hint 2.**
+
+- Look at the prompt before typing: `ip address` and `description` belong to one interface
+  (`(config-if)#`), the route to `(config)#`, `show` and `write memory` to `#`. `% Unknown command`
+  usually means the wrong mode.
+- `lo` is an interface like the others: `interface lo`.
+- An address given with `ip addr add` does not count: `show interface brief` shows it,
+  `show running-config` does not. Type it in vtysh.
+- After `write memory`, the two addresses, the description and the route must all be in
+  `/etc/frr/frr.conf`.
+""": """
+**Indice 2.**
+
+- Regardez l'invite avant de taper : `ip address` et `description` concernent une interface
+  (`(config-if)#`), la route se tape en `(config)#`, `show` et `write memory` en `#`.
+  `% Unknown command` veut souvent dire que vous n'êtes pas dans le bon mode.
+- `lo` est une interface comme les autres : `interface lo`.
+- Une adresse donnée avec `ip addr add` ne compte pas : `show interface brief` la montre,
+  `show running-config` non. Tapez-la dans vtysh.
+- Après `write memory`, les deux adresses, la description et la route doivent toutes être dans
+  `/etc/frr/frr.conf`.
+""",
+    """
+**Hint 3.** On `cli_r1`, in `vtysh`, after `configure terminal`:
+
+```
+interface eth0
+ description {circuit}
+exit
+interface eth1
+ ip address {lan_addr}
+exit
+interface lo
+ ip address {loopback}
+exit
+ip route 0.0.0.0/0 {isp}
+```
+
+then `end` and `write memory`.
+""": """
+**Indice 3.** Sur `cli_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+interface eth0
+ description {circuit}
+exit
+interface eth1
+ ip address {lan_addr}
+exit
+interface lo
+ ip address {loopback}
+exit
+ip route 0.0.0.0/0 {isp}
+```
+
+puis `end` et `write memory`.
+""",
+    """
 **Solution.** On `cli_r1`:
 
 ```
@@ -2551,6 +2920,72 @@ tourner FRR, avec une configuration vide.
 4. Sur `rib_r1`, une route `reject` pour `{n3}` : `rib_h1` doit obtenir *Destination Host Unreachable* de la part
    de `rib_r1`. Comparez `show ip route` et `ip route` pour les deux routes nulles.
 5. Enregistrez. `rib_h1` doit joindre `{n1_host}`, `{n2_host}` et `{server}`.
+""",
+    """
+**Hint 1.** Section @@ref:static@@ has the lines to type (a next hop, `blackhole`, `reject`), the key
+to `show ip route`, and at its end what a route added with `ip route add` does to FRR's.
+""": """
+**Indice 1.** La section @@ref:static@@ donne les lignes à taper (un prochain saut, `blackhole`,
+`reject`), la façon de lire `show ip route` et, à la fin, ce qu'une route ajoutée avec `ip route add`
+fait à celle de FRR.
+""",
+    """
+**Hint 2.**
+
+- Type the routes in FRR first and delete the others afterwards, in the shell: zebra replaces each one
+  at once. As long as one is left, FRR's route of that prefix stays `S` without `>*`.
+- When you have finished, every line of `ip route` with a `via` holds `proto static`: one without it is
+  still a route added by hand.
+- The `blackhole` route covers the whole block: the networks of the customers, more specific, keep
+  answering.
+- Test the two null routes from `rib_h1`, not from `rib_r1`, and only one ping at a time.
+""": """
+**Indice 2.**
+
+- Tapez d'abord les routes dans FRR, puis supprimez les autres dans le shell : zebra remplace chacune
+  aussitôt. Tant qu'il en reste une, la route de FRR du même préfixe reste `S` sans `>*`.
+- Quand vous avez fini, chaque ligne de `ip route` qui a un `via` contient `proto static` : une ligne
+  qui ne l'a pas est encore une route ajoutée à la main.
+- La route `blackhole` couvre tout le bloc : les réseaux des clients, plus spécifiques, répondent
+  toujours.
+- Testez les deux routes nulles depuis `rib_h1`, et non depuis `rib_r1`, un seul ping à la fois.
+""",
+    """
+**Hint 3.** On `rib_r1`, in `vtysh`, after `configure terminal`:
+
+```
+ip route {n1} {a}
+ip route {n2} {b}
+ip route 0.0.0.0/0 {a}
+ip route {summary} blackhole
+ip route {n3} reject
+```
+
+then `end` and `write memory`. In the shell:
+
+```
+ip route del {n1} via {a}
+ip route del {n2} via {b}
+ip route del default via {a}
+```
+""": """
+**Indice 3.** Sur `rib_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ip route {n1} {a}
+ip route {n2} {b}
+ip route 0.0.0.0/0 {a}
+ip route {summary} blackhole
+ip route {n3} reject
+```
+
+puis `end` et `write memory`. Dans le shell :
+
+```
+ip route del {n1} via {a}
+ip route del {n2} via {b}
+ip route del default via {a}
+```
 """,
     """
 **Solution.** The `K>*` routes are the kernel's: absent from the configuration. FRR's routes of the same
@@ -2644,6 +3079,59 @@ principal, et `flt_isp2` sur son `eth2` (`{u2}`), un lien de secours. Tous deux 
 4. Enregistrez la configuration.
 """,
     """
+**Hint 1.** Section @@ref:floating@@ gives the two lines of a primary and of its backup, how
+`show ip route` shows the one that waits, and what each router sees when a link goes down.
+""": """
+**Indice 1.** La section @@ref:floating@@ donne les deux lignes d'une route principale et de sa route de
+secours, la façon dont `show ip route` montre celle qui attend, et ce que voit chaque routeur quand un
+lien tombe.
+""",
+    """
+**Hint 2.**
+
+- The distance is the last word of the line, after the next hop. Without it both routes have the same
+  distance and are used together: two next hops under one `S>*`, not a backup.
+- A line typed without its distance is corrected by typing it again with it. A wrong next hop is not:
+  that line stays beside the new one until `no ip route` with the same words. Check
+  `show running-config`.
+- Step 2: the request and the reply do not have to take the same way. `ip route` on `flt_srv` tells
+  where the reply goes.
+- Before the evaluation, `eth1` is up again and `show ip route 0.0.0.0/0` marks the route through
+  `flt_isp1` as `best`.
+""": """
+**Indice 2.**
+
+- La distance est le dernier mot de la ligne, après le prochain saut. Sans elle, les deux routes ont la
+  même distance et sont utilisées ensemble : deux prochains sauts sous un seul `S>*`, et non une route
+  de secours.
+- Une ligne tapée sans sa distance se corrige en la retapant avec. Un mauvais prochain saut, non : cette
+  ligne reste à côté de la nouvelle jusqu'à un `no ip route` avec les mêmes mots. Vérifiez
+  `show running-config`.
+- Étape 2 : la requête et la réponse ne prennent pas forcément le même chemin. `ip route` sur `flt_srv`
+  dit où va la réponse.
+- Avant l'évaluation, `eth1` est de nouveau actif et `show ip route 0.0.0.0/0` marque `best` la route
+  par `flt_isp1`.
+""",
+    """
+**Hint 3.** On `flt_r1`, in `vtysh`, after `configure terminal`:
+
+```
+ip route 0.0.0.0/0 {isp1}
+ip route 0.0.0.0/0 {isp2} {distance}
+```
+
+then `end` and `write memory`.
+""": """
+**Indice 3.** Sur `flt_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ip route 0.0.0.0/0 {isp1}
+ip route 0.0.0.0/0 {isp2} {distance}
+```
+
+puis `end` et `write memory`.
+""",
+    """
 **Solution.** On `flt_r1`:
 
 ```
@@ -2708,6 +3196,71 @@ est sur son `lo` : `{lan}`.
    des deux réseaux**. Vérifiez qu'elles suivent (`ip route`), et faites un ping vers `{n1_host}` et `{n2_host}`
    depuis `rec_r1` (`ping -I {lan_host} …`).
 4. Enregistrez la configuration.
+""",
+    """
+**Hint 1.** Section @@ref:recursive@@ starts with the very refusal of step 1, then shows the two kinds
+of lines in `show ip route`; `show ip nht` is described after them.
+""": """
+**Indice 1.** La section @@ref:recursive@@ commence par le refus même de l'étape 1, puis montre les deux
+sortes de lignes dans `show ip route` ; `show ip nht` est décrit ensuite.
+""",
+    """
+**Hint 2.**
+
+- Three routes: one to `{loopback}` through a router of the link, and one per network of `rec_far` whose
+  next hop is that loopback, not a router of the link.
+- A network missing from `show ip route` although it is in `show running-config`: its next hop is not
+  resolved. Look at `show ip nht`, then at the route to `{loopback}`.
+- Step 3: adding the route through `rec_p2` is not enough, the one through `rec_p1` stays beside it and
+  both are used. Remove it with `no ip route`.
+- Ping with `-I {lan_host}`: without it the source is the address of the link to `rec_p2`, which
+  `rec_p1`, the router of the replies, does not know.
+""": """
+**Indice 2.**
+
+- Trois routes : une vers `{loopback}` par un routeur du lien, et une par réseau de `rec_far`, dont le
+  prochain saut est cette adresse de bouclage et non un routeur du lien.
+- Un réseau absent de `show ip route` alors qu'il est dans `show running-config` : son prochain saut
+  n'est pas résolu. Regardez `show ip nht`, puis la route vers `{loopback}`.
+- Étape 3 : ajouter la route par `rec_p2` ne suffit pas, celle par `rec_p1` reste à côté et les deux
+  sont utilisées. Retirez-la avec `no ip route`.
+- Faites le ping avec `-I {lan_host}` : sans cela, la source est l'adresse du lien vers `rec_p2`, que
+  `rec_p1`, le routeur des réponses, ne connaît pas.
+""",
+    """
+**Hint 3.** On `rec_r1`, in `vtysh`, after `configure terminal`, for step 2:
+
+```
+ip route {lo_ip}/32 {p1}
+ip route {n1} {lo_ip}
+ip route {n2} {lo_ip}
+```
+
+and for step 3:
+
+```
+no ip route {lo_ip}/32 {p1}
+ip route {lo_ip}/32 {p2}
+```
+
+then `end` and `write memory`.
+""": """
+**Indice 3.** Sur `rec_r1`, dans `vtysh`, après `configure terminal`, pour l'étape 2 :
+
+```
+ip route {lo_ip}/32 {p1}
+ip route {n1} {lo_ip}
+ip route {n2} {lo_ip}
+```
+
+et pour l'étape 3 :
+
+```
+no ip route {lo_ip}/32 {p1}
+ip route {lo_ip}/32 {p2}
+```
+
+puis `end` et `write memory`.
 """,
     """
 **Solution.** Linux answers `Error: Nexthop has invalid gateway.`: `{lo_ip}` is on no link of `rec_r1`. On
@@ -2795,6 +3348,64 @@ Section @@ref:ecmp@@. `ecmp_r1` joint le réseau `{far}` du serveur `ecmp_srv` (
 4. Enregistrez la configuration de FRR.
 """,
     """
+**Hint 1.** Section @@ref:ecmp@@: what makes two routes be used together, how both tables show them,
+the setting that chooses the fields of the hash, and the file that keeps it.
+""": """
+**Indice 1.** Section @@ref:ecmp@@ : ce qui fait que deux routes sont utilisées ensemble, comment les
+deux tables les montrent, le paramètre qui choisit les champs du hachage, et le fichier qui le conserve.
+""",
+    """
+**Hint 2.**
+
+- Two lines with the same prefix and no distance at the end. `ip route show {far}` must give one route
+  with two `nexthop` lines: a single `via` means that one of the two is missing or has another distance.
+- The setting is one of the kernel, not of FRR: `sysctl` in the shell, not a line of vtysh.
+- Two values of N may fall on the same path by chance: try about ten of them before concluding.
+- `sysctl -p` followed by the name of your file applies it, and shows at the same time that it is well
+  written.
+""": """
+**Indice 2.**
+
+- Deux lignes de même préfixe, sans distance à la fin. `ip route show {far}` doit donner une seule route
+  avec deux lignes `nexthop` : un seul `via` veut dire que l'une des deux manque ou a une autre
+  distance.
+- Le paramètre est celui du noyau, pas de FRR : `sysctl` dans le shell, et non une ligne de vtysh.
+- Deux valeurs de N peuvent tomber sur le même chemin par hasard : essayez-en une dizaine avant de
+  conclure.
+- `sysctl -p` suivi du nom de votre fichier l'applique, et montre en même temps qu'il est bien écrit.
+""",
+    """
+**Hint 3.** On `ecmp_r1`, in `vtysh`, after `configure terminal`:
+
+```
+ip route {far} {a}
+ip route {far} {b}
+```
+
+then `end` and `write memory`. In `/etc/sysctl.d/90-ecmp.conf`:
+
+```
+{sysctl} = 1
+```
+
+then, in the shell, `sysctl -p /etc/sysctl.d/90-ecmp.conf`.
+""": """
+**Indice 3.** Sur `ecmp_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+ip route {far} {a}
+ip route {far} {b}
+```
+
+puis `end` et `write memory`. Dans `/etc/sysctl.d/90-ecmp.conf` :
+
+```
+{sysctl} = 1
+```
+
+puis, dans le shell, `sysctl -p /etc/sysctl.d/90-ecmp.conf`.
+""",
+    """
 **Solution.** On `ecmp_r1`:
 
 ```
@@ -2873,6 +3484,99 @@ sens). `bfd_r1` porte `{lan1}` et `bfd_r2` `{lan2}`, chacun sur son `lo`. Les de
 
 L'évaluation copie vos configurations courantes sur une copie cachée du site et coupe son opérateur {cut} s durant
 une série de {count} pings : au plus {lost} peuvent être perdus.
+""",
+    """
+**Hint 1.** The example of section @@ref:bfd@@ is this very configuration, with other values: the
+profile, the route that uses it, the backup. The values of your instance are in the question.
+""": """
+**Indice 1.** L'exemple de la section @@ref:bfd@@ est cette configuration même, avec d'autres valeurs :
+le profil, la route qui l'utilise, la route de secours. Les valeurs de votre instance sont dans la
+question.
+""",
+    """
+**Hint 2.**
+
+- A session needs both ends: as long as only one router has its route with `bfd`, `show bfd peers` shows
+  `Status: down`. Configure both before looking for a fault.
+- `show bfd peers` must list your intervals and your multiplier. The default ones (300 ms, 3) mean that
+  the route does not use the profile: another name, or `bfd` without `profile`.
+- On each router, both routes have the prefix of the network **opposite**; the next hop of the primary
+  is the address of the other router on the carrier's side, that of the backup its address on `bfd_b12`.
+- `show ip route` must mark the primary `>*` and leave the backup waiting; after the cut, set `eth1` of
+  `bfd_carrier` up again and wait for the session to come back.
+""": """
+**Indice 2.**
+
+- Une session a besoin de ses deux extrémités : tant qu'un seul routeur a sa route avec `bfd`,
+  `show bfd peers` affiche `Status: down`. Configurez les deux avant de chercher une panne.
+- `show bfd peers` doit donner vos intervalles et votre multiplicateur. Ceux par défaut (300 ms, 3)
+  veulent dire que la route n'utilise pas le profil : un autre nom, ou `bfd` sans `profile`.
+- Sur chaque routeur, les deux routes ont le préfixe du réseau **d'en face** ; le prochain saut de la
+  route principale est l'adresse de l'autre routeur du côté de l'opérateur, celui de la route de secours
+  son adresse sur `bfd_b12`.
+- `show ip route` doit marquer `>*` la route principale et laisser l'autre en attente ; après la
+  coupure, réactivez `eth1` de `bfd_carrier` et attendez que la session revienne.
+""",
+    """
+**Hint 3.** On `bfd_r1`, in `vtysh`, after `configure terminal`:
+
+```
+bfd
+ profile {profile}
+  receive-interval {interval}
+  transmit-interval {interval}
+  detect-multiplier {mult}
+ exit
+exit
+ip route {lan2} {r2c} bfd profile {profile}
+ip route {lan2} {r2b} {distance}
+```
+
+then `end` and `write memory`. On `bfd_r2`, the same with its own routes:
+
+```
+bfd
+ profile {profile}
+  receive-interval {interval}
+  transmit-interval {interval}
+  detect-multiplier {mult}
+ exit
+exit
+ip route {lan1} {r1c} bfd profile {profile}
+ip route {lan1} {r1b} {distance}
+```
+
+then `end` and `write memory`.
+""": """
+**Indice 3.** Sur `bfd_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+bfd
+ profile {profile}
+  receive-interval {interval}
+  transmit-interval {interval}
+  detect-multiplier {mult}
+ exit
+exit
+ip route {lan2} {r2c} bfd profile {profile}
+ip route {lan2} {r2b} {distance}
+```
+
+puis `end` et `write memory`. Sur `bfd_r2`, la même chose avec ses propres routes :
+
+```
+bfd
+ profile {profile}
+  receive-interval {interval}
+  transmit-interval {interval}
+  detect-multiplier {mult}
+ exit
+exit
+ip route {lan1} {r1c} bfd profile {profile}
+ip route {lan1} {r1b} {distance}
+```
+
+puis `end` et `write memory`.
 """,
     """
 **Solution.** On `bfd_r1` (on `bfd_r2` the same with `{lan1}`, `{r1c}` and `{r1b}`):
@@ -2955,6 +3659,81 @@ Section @@ref:save@@. `cfg_r1` fait tourner FRR ; `cfg_x` (`{x}`) porte les rés
    `systemctl reload frr`. Vérifiez `show running-config` et `ip route`.
 """,
     """
+**Hint 1.** All three steps are in section @@ref:save@@: where `write memory` writes with and without
+the integrated configuration, the file where that choice is kept, and what `systemctl reload frr` does
+with a `frr.conf` edited by hand.
+""": """
+**Indice 1.** Les trois étapes sont dans la section @@ref:save@@ : où `write memory` écrit avec et sans
+la configuration intégrée, le fichier où ce choix est conservé, et ce que `systemctl reload frr` fait
+d'un `frr.conf` modifié à la main.
+""",
+    """
+**Hint 2.**
+
+- Read what `write memory` prints: `Configuration saved to /etc/frr/zebra.conf` is the form to leave
+  behind, `Integrated configuration saved to /etc/frr/frr.conf` the one to obtain.
+- In `/etc/frr/vtysh.conf`, the line of the integrated configuration replaces the one that starts with
+  `no`. Then leave vtysh and open it again: it reads this file when it starts.
+- The restart of step 1 has lost the route to the first network: type it again before `write memory`.
+- `frr-reload.py --test` must list your new route alone under `Lines To Add`. A `no ip route …` there is
+  a route that runs but is missing from the file: the reload would remove it.
+""": """
+**Indice 2.**
+
+- Lisez ce qu'affiche `write memory` : `Configuration saved to /etc/frr/zebra.conf` est la forme à
+  abandonner, `Integrated configuration saved to /etc/frr/frr.conf` celle à obtenir.
+- Dans `/etc/frr/vtysh.conf`, la ligne de la configuration intégrée remplace celle qui commence par
+  `no`. Quittez ensuite vtysh et ouvrez-le de nouveau : il lit ce fichier à son démarrage.
+- Le redémarrage de l'étape 1 a fait perdre la route vers le premier réseau : retapez-la avant
+  `write memory`.
+- `frr-reload.py --test` doit lister votre nouvelle route, seule, sous `Lines To Add`. Un
+  `no ip route …` à cet endroit est une route active mais absente du fichier : le rechargement la
+  retirerait.
+""",
+    """
+**Hint 3.** On `cfg_r1`, in the shell:
+
+```
+echo '{integrated}' > /etc/frr/vtysh.conf
+rm -f {files}
+```
+
+in `vtysh`, after `configure terminal`:
+
+```
+ip route {a} {x}
+```
+
+then `end` and `write memory`. In `/etc/frr/frr.conf`, under the route to `{a}`:
+
+```
+ip route {b} {x}
+```
+
+then `systemctl reload frr`.
+""": """
+**Indice 3.** Sur `cfg_r1`, dans le shell :
+
+```
+echo '{integrated}' > /etc/frr/vtysh.conf
+rm -f {files}
+```
+
+dans `vtysh`, après `configure terminal` :
+
+```
+ip route {a} {x}
+```
+
+puis `end` et `write memory`. Dans `/etc/frr/frr.conf`, sous la route vers `{a}` :
+
+```
+ip route {b} {x}
+```
+
+puis `systemctl reload frr`.
+""",
+    """
 **Solution.** Step 1: `write memory` prints `Can't save to configuration file, using vtysh.` and writes
 `zebra.conf` and `staticd.conf`; `frr.conf` is unchanged, so the route is gone after the restart. On `cfg_r1`:
 
@@ -3012,6 +3791,110 @@ FRR, une route liée à la mauvaise interface, et une route nulle oubliée.
 Trouvez et corrigez chaque panne sur le routeur qui la porte, **dans FRR** (sauf la route ajoutée à la main, qui
 n'est pas une route de FRR), et enregistrez la configuration des trois routeurs. Suivez la méthode de la section
 @@ref:fix@@ : la configuration, la table de zebra, le noyau, puis les paquets.
+""",
+    """
+**Hint 1.** Section @@ref:fix@@ says what to read, in which order; the letters and marks of
+`show ip route` (`K`, `S`, `>*`, `inactive`) are explained in section @@ref:static@@. The interfaces of
+each router and their addresses are in the addressing plan of the question "How the lab works".
+""": """
+**Indice 1.** La section @@ref:fix@@ dit quoi lire, et dans quel ordre ; les lettres et les marques de
+`show ip route` (`K`, `S`, `>*`, `inactive`) sont expliquées dans la section @@ref:static@@. Les
+interfaces de chaque routeur et leurs adresses sont dans le plan d'adressage de la question
+« Fonctionnement du TP ».
+""",
+    """
+**Hint 2.**
+
+- Read `show running-config` on the three routers first: a line that turns something off, a route that
+  drops packets, and for each `ip route` line: is the next hop on a link of this router, and on the
+  interface the line names?
+- Then compare with `show ip route`. A route of the configuration that is not listed: its next hop
+  resolves nowhere (`show ip nht`), or the interface it names is down. An `S` without `>*` beside a
+  `K>*` of the same prefix: a route added by hand hides it, and only `ip route del` in the shell removes
+  that one.
+- If an interface is shut down, bring it up before judging the routes that go through it.
+- To correct a route, type the old line after `no`, word for word, then the new one: with another next
+  hop or another interface, the new one does not replace the old one. Finish with `write memory` on the
+  three routers.
+""": """
+**Indice 2.**
+
+- Lisez d'abord `show running-config` sur les trois routeurs : une ligne qui désactive quelque chose,
+  une route qui jette les paquets, et pour chaque ligne `ip route` : le prochain saut est-il sur un lien
+  de ce routeur, et sur l'interface que nomme la ligne ?
+- Comparez ensuite avec `show ip route`. Une route de la configuration qui n'est pas listée : son
+  prochain saut n'est résolu par aucune route (`show ip nht`), ou l'interface qu'elle nomme est
+  désactivée. Un `S` sans `>*` à côté d'un `K>*` du même préfixe : une route ajoutée à la main la
+  masque, et seul `ip route del` dans le shell retire celle-là.
+- Réactivez une interface désactivée avant de juger les routes qui passent par elle.
+- Pour corriger une route, tapez l'ancienne ligne après `no`, mot pour mot, puis la nouvelle : avec un
+  autre prochain saut ou une autre interface, la nouvelle ne remplace pas l'ancienne. Terminez par
+  `write memory` sur les trois routeurs.
+""",
+    """
+**Hint 3.** On `fix_r1`, in `vtysh`, after `configure terminal`:
+
+```
+no ip route {lan3} {r3_l23}
+ip route {lan3} {r2_l12}
+```
+
+On `fix_r2`, in the shell:
+
+```
+ip route del {lan1} via {bad}
+```
+
+and in `vtysh`, after `configure terminal`:
+
+```
+ip forwarding
+no ip route {h3}/32 Null0
+```
+
+On `fix_r3`, in `vtysh`, after `configure terminal`:
+
+```
+interface eth0
+ no shutdown
+exit
+no ip route {lan1} {r2_l23} eth0
+ip route {lan1} {r2_l23}
+```
+
+On each of the three routers, `end` and `write memory`.
+""": """
+**Indice 3.** Sur `fix_r1`, dans `vtysh`, après `configure terminal` :
+
+```
+no ip route {lan3} {r3_l23}
+ip route {lan3} {r2_l12}
+```
+
+Sur `fix_r2`, dans le shell :
+
+```
+ip route del {lan1} via {bad}
+```
+
+et dans `vtysh`, après `configure terminal` :
+
+```
+ip forwarding
+no ip route {h3}/32 Null0
+```
+
+Sur `fix_r3`, dans `vtysh`, après `configure terminal` :
+
+```
+interface eth0
+ no shutdown
+exit
+no ip route {lan1} {r2_l23} eth0
+ip route {lan1} {r2_l23}
+```
+
+Sur chacun des trois routeurs, `end` et `write memory`.
 """,
     """
 **Solution.** The six faults and their fix:

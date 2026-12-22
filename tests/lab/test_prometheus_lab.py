@@ -21,7 +21,8 @@ from SRE import params
 from SRE.archive_summary import read_archive
 from SRE.common import TranslatedText
 from SRE.informations import resolve_informations, resolve_text
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html, strip_instructor
+from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -417,8 +418,8 @@ class TestTexts:
         assert [q.question_hash for q in g0.get_questions_ordered()] == \
                [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 8          # the organisation + one per part
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_solution(t)]
         assert len(with_fragment) == 8 and 'informations' not in with_fragment
         student = "\n".join(t for _, t in _all_texts(g0, ns0))
         for value in (data.snmp_community, str(data.backup_size), str(data.queue_threshold), str(data.ips.web1.ip)):
@@ -426,7 +427,9 @@ class TestTexts:
         # the solutions are not given to the students
         for reference in lab.REFERENCES.values():
             assert reference not in student
-        assert "group_wait: 10s" not in student and "group_wait: 10s" in "\n".join(t for _, t in _all_texts(g1, ns1))
+        # (the last hint of a question holds the files)
+        assert "group_wait: 10s" not in strip_instructor(student)
+        assert "group_wait: 10s" in "\n".join(t for _, t in _all_texts(g1, ns1))
 
     def test_texts_are_formatted_and_render(self, lab, data, tmp_pub_dir):
         g1, ns1 = _run(lab, data, {}, lambda m, c: None, instructor_mode=True)
@@ -474,7 +477,7 @@ class TestTexts:
         spec.loader.exec_module(module)
         grade, _ = _run(module, data, {}, lambda m, c: None, instructor_mode=True)
         assert _totals(grade) == (0, 100)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_english_identifiers(self, lab, data):
         french = re.compile(r'(routeur|serveur|sonde|reseau|cible|regle|seuil|alerte|sauvegarde|panne)', re.I)

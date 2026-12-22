@@ -32,6 +32,7 @@ sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 from SRE import form_spec, params  # noqa: E402
 from SRE.informations import resolve_informations, resolve_text  # noqa: E402
 from SRE.instructor_text import markdown_to_html, strip_instructor, unwrap_instructor  # noqa: E402
+from hint_helpers import has_solution  # noqa: E402
 import check_sre_translations  # noqa: E402
 import strip_instructor as strip_tool  # noqa: E402
 import pcap_gen  # noqa: E402
@@ -473,7 +474,7 @@ class TestTexts:
             assert not re.search(r"(?<![${%@])\{[a-z_][a-z0-9_]*\}", strip_instructor(text)), name
             for show in (False, True):
                 assert '```' not in markdown_to_html(text, show_instructor=show), (name, show)
-        with_solution = [q for q in questions if strip_instructor(_text(q.description, 'fr')) != _text(q.description, 'fr')]
+        with_solution = [q for q in questions if has_solution(_text(q.description, 'fr'))]
         assert len(with_solution) == 15
         for q in with_solution:
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')

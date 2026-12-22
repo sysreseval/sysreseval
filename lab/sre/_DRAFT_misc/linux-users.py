@@ -31,7 +31,7 @@ from ipaddress import IPv4Network
 from typing import Dict, List
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
@@ -783,6 +783,36 @@ Sections @@ref:accounts@@ and @@ref:manage@@. On `accounts`, create:
 Check with `id`, `getent passwd`, `getent group` and `ls -la /home`.
 """).format(g1=g1, gid1=d.p1_gids[0], g2=g2, gid2=d.p1_gids[1], u1=u1, uid1=d.p1_uids[0], fullname=d.fullname,
             u2=u2, uid2=d.p1_uids[1], shell2=d.u2_shell, svc=d.service, svc_home=svc_home)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:manage@@ has an example of each command, a system account
+included; what a primary group, a supplementary group and a system account are is in section
+@@ref:accounts@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Create the groups first: `useradd -G` refuses a group that does not exist
+  (`group '...' does not exist`) and creates nothing.
+- `useradd` creates no home directory by itself: `-m` is needed for the three accounts, the daemon's
+  too.
+- A full name has a space: put it between quotes, or `useradd` only prints its usage.
+- To correct an account, change it (`usermod -u`, `-c`, `-s`, `-aG`), or delete it with `userdel -r`
+  and create it again. `usermod -G` without `-a` replaces the list of the groups.
+- `id {u1}` must show the UID, then a primary group named `{u1}`, then the group asked for.
+""").format(u1=u1), level=2)
+            + hint(tr("""
+**Hint 3.** On `accounts`:
+
+```
+groupadd -g {gid1} {g1}
+groupadd -g {gid2} {g2}
+useradd -m -u {uid1} -c '{fullname}' -s /bin/bash -G {g1} {u1}
+useradd -m -u {uid2} -s {shell2} -G {g1},{g2} {u2}
+useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
+```
+""").format(g1=g1, gid1=d.p1_gids[0], g2=g2, gid2=d.p1_gids[1], u1=u1, uid1=d.p1_uids[0],
+                  fullname=d.fullname, u2=u2, uid2=d.p1_uids[1], shell2=d.u2_shell, svc=d.service,
+                  svc_home=svc_home), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -847,6 +877,39 @@ Check the logins with `su - user` **from an ordinary user** (for example `su - s
 `su - {pw_user}`): root is never asked a password.
 """).format(pw_user=d.pw_user, password=d.pw_password, max_days=d.max_days, newhire=NEWHIRE,
             contractor=CONTRACTOR, expire=d.expire_date, leaver=LEAVER, olduser=OLDUSER)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:passwords@@ has one line for each of these actions;
+deleting an account with its home is in the table of section @@ref:manage@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two different dates: the maximum age (`-M`) is about the **password**, the expiry date (`-E`)
+  about the **account**. `chage -l {pw_user}` and `chage -l {contractor}` show both.
+- You do not know the passwords of `{newhire}` and `{leaver}`: check them as root.
+  `chage -l {newhire}` must say `password must be changed`; in `getent shadow {leaver}`, the hash
+  must start with `!`.
+- `getent shadow {contractor}` shows the hash. A later `passwd {contractor}` or a `chpasswd` without
+  `-c` puts the default method back (`$y$`).
+- `userdel -r` may say that the mail spool is not found: this is no error. Without `-r` the account
+  is gone but its home stays: remove that directory yourself.
+""").format(newhire=NEWHIRE, contractor=CONTRACTOR, leaver=LEAVER, pw_user=d.pw_user), level=2)
+            + hint(tr("""
+**Hint 3.** On `accounts` (the password of `{contractor}` is an example):
+
+```
+echo '{pw_user}:{password}' | chpasswd
+chage -M {max_days} {pw_user}
+chage -d 0 {newhire}
+chage -E {expire} {contractor}
+echo '{contractor}:{contractor_password}' | chpasswd -c SHA512
+usermod -L {leaver}
+userdel -r {olduser}
+find {orphan_dir} -nouser
+```
+""").format(pw_user=d.pw_user, password=d.pw_password, max_days=d.max_days, newhire=NEWHIRE,
+                  contractor=CONTRACTOR, expire=d.expire_date, leaver=LEAVER, olduser=OLDUSER,
+                  orphan_dir=ORPHAN_DIR, contractor_password=contractor_password(d)), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -870,6 +933,10 @@ Question:
 
 - one file of `{orphan_dir}` belongs to a user that no longer exists: its path @@{{orphan:/.+}}@@
 """).format(orphan_dir=ORPHAN_DIR)
+            + hint(tr("""
+**Hint 1.** The end of section @@ref:perms@@ says what such a file looks like in `ls -l` and
+which test of `find` lists it. Run `find` on `{orphan_dir}` and copy the path it prints.
+""").format(orphan_dir=ORPHAN_DIR))
             + instructor(tr("""
 **Answer.** `{orphan}`.
 """).format(orphan=d.orphan_file)),
@@ -926,6 +993,49 @@ with `visudo -c` and `sudo -l -U user`. Test a rule with the absolute path of it
 stand-in of these machines, which the rule does not allow.
 """).format(webops=WEBOPS, cmd=webops_command(d), opslead=OPSLEAD, archiver=ARCHIVER,
             program=d.archiver_program, m1=m1)
+            + hint(tr("""
+**Hint 1.** Section @@ref:sudo@@ has an example of each kind of rule (a group and one command, a
+command without password), the way to write a rule file with `visudo`, and the group of the
+administrators of Debian.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `User {m1} is not allowed to run sudo` in the answer of `sudo -l -U {m1}`: the `%` before
+  `{webops}` is missing (the rule is then about a user of that name), or the name of your file has a
+  dot, and sudo ignores it without a word.
+- Messages of `visudo -c`: `expected a fully-qualified path name` (the command needs its absolute
+  path), `syntax error` (often the `:` after `NOPASSWD`), `bad permissions, should be mode 0440`
+  (`chmod` the file).
+- Write the arguments of the first command in the rule, up to the name of the service. Without
+  arguments the group could restart, or stop, every service.
+- `{opslead}` needs no rule file: only a group, **added** to theirs.
+""").format(webops=WEBOPS, m1=d.webops_members[0], opslead=OPSLEAD), level=2)
+            + hint(tr("""
+**Hint 3.** On `gateway`, `visudo -f /etc/sudoers.d/{webops}`:
+
+```
+%{webops} ALL=(root) {cmd}
+```
+
+and `visudo -f /etc/sudoers.d/{archiver}`:
+
+```
+{archiver} ALL=(root) NOPASSWD: {program}
+```
+
+then:
+
+```
+chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}
+usermod -aG sudo {opslead}
+visudo -c
+sudo -l -U {m1}
+sudo -l -U {archiver}
+sudo -l -U {opslead}
+```
+""").format(webops=WEBOPS, cmd=webops_command(d), archiver=ARCHIVER, program=d.archiver_program,
+                  opslead=OPSLEAD, m1=d.webops_members[0]), level=3)
             + instructor(tr("""
 **Solution.** `visudo -f /etc/sudoers.d/{webops}`:
 
@@ -999,6 +1109,39 @@ is not in it):
 Check from the point of view of the users: `su - {member} -c 'cat {report}'`.
 """).format(finance=FINANCE, owner=d.owner, member=d.member, outsider=d.outsider, reports=REPORTS, deploy=DEPLOY,
             key=KEY, public=PUBLIC, report=report, handouts=HANDOUTS, handout=HANDOUT)
+            + hint(tr("""
+**Hint 1.** The meaning of `r`, `w` and `x` on a file and on a directory is in the first table of
+section @@ref:perms@@, the commands (`chown`, `chmod`, `find ... -exec chmod`) in the second one;
+how to test as another user is in section @@ref:check@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A directory and its files need different modes: a directory without `x` can no longer be entered,
+  a file with `x` becomes a program. So no single `chmod -R`: treat the directories, then the files.
+- In the symbolic form, `=` sets exactly the rights you write and removes the others: `o=` leaves
+  nothing to the others.
+- Do not test as root, who reads everything: use `su - user -c '...'`. A refusal shows as
+  `Permission denied`.
+- For `{handouts}`, only one right of the others changes. Afterwards, as `{outsider}`,
+  `ls {handouts}` must be refused and `cat {handout}` must still work.
+""").format(handouts=HANDOUTS, handout=HANDOUT, outsider=d.outsider), level=2)
+            + hint(tr("""
+**Hint 3.** On `fileserver`:
+
+```
+chown -R {owner}:{finance} {reports}
+chmod u=rwx,g=rx,o= {reports}
+chmod u=rw,g=r,o= {reports}/*
+chown {owner}:{finance} {deploy}
+chmod u=rwx,g=rx,o= {deploy}
+chmod 600 {key}
+find {public} -type d -exec chmod 755 {{}} +
+find {public} -type f -exec chmod 644 {{}} +
+chmod o=x {handouts}
+```
+""").format(owner=d.owner, finance=FINANCE, reports=REPORTS, deploy=DEPLOY, key=KEY, public=PUBLIC,
+                  handouts=HANDOUTS), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1023,6 +1166,12 @@ Question:
 
 - the octal form of `rwxr-x---`: @@{octal:[0-7]+}@@
 """)
+            + hint(tr("""
+**Hint 1.** Cut the nine characters into three sets of three (owner, group, others). Each set
+gives one digit, the sum of the values written after `r`, `w` and `x` in the first table of section
+@@ref:perms@@; a `-` counts 0. `stat -c %a file` prints the octal mode of a file: use it to check
+your method.
+"""))
             + instructor(tr("""
 **Answer.** 750.
 """)),
@@ -1079,6 +1228,42 @@ Sections @@ref:special@@ and @@ref:umask@@. On `fileserver` (the group `{webdev}
    setuid bit (keep the file, for the investigation).
 """).format(webdev=WEBDEV, member=d.member, outsider=d.outsider, shared=SHARED, dropbox=DROPBOX,
             file_mode=umask_modes(d)[0], dir_mode=umask_modes(d)[1])
+            + hint(tr("""
+**Hint 1.** The three special bits, their values and the command that lists the setuid programs
+are in section @@ref:special@@; the umask and the file where to put it for one user in section
+@@ref:umask@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `ls -ld {shared} {dropbox}` must show an `s` in the rights of the group for the first one, a `t`
+  at the very end for the second one. A capital `S` or `T` means that the `x` below is missing.
+- The setgid bit passes on the group **of the directory**: give the directory to `{webdev}` first.
+  Test it with `su - {member} -c 'touch {shared}/test'`, then `ls -l {shared}`.
+- The umask is what is **removed**: compare the mode wanted for the directories with `rwxrwxrwx`,
+  set by set. Typed in your own terminal it only changes your shell: write it in the file read at
+  each login of `{outsider}`, then check with `su - {outsider} -c umask`.
+- The list of setuid programs has about twenty names. `dpkg -S path` names the package a program
+  comes from; for the one of the intruder it answers `no path found matching pattern`.
+""").format(shared=SHARED, dropbox=DROPBOX, webdev=WEBDEV, member=d.member, outsider=d.outsider), level=2)
+            + hint(tr("""
+**Hint 3.** On `fileserver`:
+
+```
+chgrp {webdev} {shared}
+chmod 2770 {shared}
+chmod 1777 {dropbox}
+echo 'umask {umask}' >> /home/{outsider}/.profile
+```
+
+Then list the setuid programs with the package of each one:
+
+```
+find / -xdev -perm -4000 -type f -exec dpkg -S {{}} \\; 2>&1
+```
+
+and run `chmod u-s` on the path that no package holds.
+""").format(webdev=WEBDEV, shared=SHARED, dropbox=DROPBOX, outsider=d.outsider, umask=d.umask), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1095,6 +1280,10 @@ chmod u-s {suid}
             + tr("""
 The path of the setuid program you found: @@{suid:/.+}@@
 """)
+            + hint(tr("""
+**Hint 1.** It is a line printed by the `find ... -perm -4000` of section @@ref:special@@, which
+also says in which places such a program is suspect. Give its full path.
+"""))
             + instructor(tr("""
 **Answer.** `{suid}`.
 """).format(suid=d.suid_binary)),
@@ -1136,6 +1325,31 @@ Section @@ref:acl@@. On `fileserver`, `{ledger}` belongs to `{owner}` and `{fina
 enter every directory), without being added to `{finance}` and without changing the owner, the group
 or the permissions of the others. `{outsider}` must still be kept out.
 """).format(ledger=LEDGER, owner=d.owner, finance=FINANCE, auditor=AUDITOR, outsider=d.outsider)
+            + hint(tr("""
+**Hint 1.** Section @@ref:acl@@ has the recursive command, with the difference between `x` and
+`X`, and an example of the output of `getfacl`; the tests as another user are in section
+@@ref:check@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Every directory **and** every file needs the entry. On `{ledger}` alone it lets `{auditor}` list
+  that directory, but the files and the sub-directories still answer `Permission denied`.
+- `getfacl` must show `user:{auditor}:r-x` on the directories and `user:{auditor}:r--` on the files.
+  With a small `x` in the command, the data files would become executable for `{auditor}`.
+- The owner, the group and the nine letters of `ls -l` must be as before, with a `+` after them. A
+  `chmod` on the group's rights now changes the mask, so do not use it here.
+- `setfacl -R -b {ledger}` removes every ACL if you want to start again.
+""").format(ledger=LEDGER, auditor=AUDITOR), level=2)
+            + hint(tr("""
+**Hint 3.** On `fileserver`:
+
+```
+setfacl -R -m u:{auditor}:rX {ledger}
+getfacl {ledger} {ledger}/2025/ledger.csv
+su - {auditor} -c 'cat {ledger}/2025/ledger.csv'
+```
+""").format(auditor=AUDITOR, ledger=LEDGER), level=3)
             + instructor(tr("""
 **Solution.** `setfacl -R -m u:{auditor}:rX {ledger}`, then `getfacl {ledger}/2025/ledger.csv` and
 `su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
@@ -1173,6 +1387,38 @@ or the permissions of the others. `{outsider}` must still be kept out.
 2. On `gateway`, `{docwriter}` may edit `{motd}` through sudo, with their own editor, and do nothing
    else as root: write the rule in the file `/etc/sudoers.d/{docwriter}`.
 """).format(owner=d.owner, ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD)
+            + hint(tr("""
+**Hint 1.** The default ACL (option `-d`) is in section @@ref:acl@@; `sudoedit` and the form of
+its rule are in section @@ref:sudo@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A default ACL is set on directories only, and is not passed on to the sub-directories that already
+  exist: put it on each of them (`find {ledger} -type d` lists them). It gives nothing on the
+  existing files, nor on the directories themselves: that is the work of the ACL of part 6.
+- `getfacl {ledger}` must show both `user:{auditor}:r-x` and `default:user:{auditor}:r-x`. Test it:
+  create a file with `runuser -u {owner} -- touch {ledger}/test`, read it as `{auditor}`, then
+  remove it.
+- In the sudo rule, the command is the word `sudoedit` followed by the path of the file. Allowing an
+  editor as root (`/usr/bin/vim {motd}`) would give much more: an editor can start a shell.
+- `sudo -l -U {docwriter}` must list `sudoedit {motd}` and nothing else.
+""").format(ledger=LEDGER, auditor=AUDITOR, owner=d.owner, docwriter=DOCWRITER, motd=MOTD), level=2)
+            + hint(tr("""
+**Hint 3.** On `fileserver`, once part 6 is done:
+
+```
+find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +
+```
+
+On `gateway`, `visudo -f /etc/sudoers.d/{docwriter}`:
+
+```
+{docwriter} ALL=(root) sudoedit {motd}
+```
+
+then `chmod 440 /etc/sudoers.d/{docwriter}`.
+""").format(ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD), level=3)
             + instructor(tr("""
 **Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on
 every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`,
@@ -1753,6 +1999,60 @@ Sections @@ref:accounts@@ et @@ref:manage@@. Sur `accounts`, créez :
 Vérifiez avec `id`, `getent passwd`, `getent group` et `ls -la /home`.
 """,
     """
+**Hint 1.** The table of section @@ref:manage@@ has an example of each command, a system account
+included; what a primary group, a supplementary group and a system account are is in section
+@@ref:accounts@@.
+""": """
+**Indice 1.** Le tableau de la section @@ref:manage@@ a un exemple de chaque commande, compte
+système compris ; ce que sont un groupe primaire, un groupe supplémentaire et un compte système est
+dans la section @@ref:accounts@@.
+""",
+    """
+**Hint 2.**
+
+- Create the groups first: `useradd -G` refuses a group that does not exist
+  (`group '...' does not exist`) and creates nothing.
+- `useradd` creates no home directory by itself: `-m` is needed for the three accounts, the daemon's
+  too.
+- A full name has a space: put it between quotes, or `useradd` only prints its usage.
+- To correct an account, change it (`usermod -u`, `-c`, `-s`, `-aG`), or delete it with `userdel -r`
+  and create it again. `usermod -G` without `-a` replaces the list of the groups.
+- `id {u1}` must show the UID, then a primary group named `{u1}`, then the group asked for.
+""": """
+**Indice 2.**
+
+- Créez d'abord les groupes : `useradd -G` refuse un groupe qui n'existe pas
+  (`group '...' does not exist`) et ne crée rien.
+- `useradd` ne crée pas de répertoire personnel de lui-même : il faut `-m` pour les trois comptes,
+  celui du démon aussi.
+- Un nom complet contient une espace : mettez-le entre apostrophes, sinon `useradd` affiche
+  seulement son mode d'emploi.
+- Pour corriger un compte, modifiez-le (`usermod -u`, `-c`, `-s`, `-aG`), ou supprimez-le avec
+  `userdel -r` et recréez-le. `usermod -G` sans `-a` remplace la liste des groupes.
+- `id {u1}` doit montrer l'UID, puis un groupe primaire nommé `{u1}`, puis le groupe demandé.
+""",
+    """
+**Hint 3.** On `accounts`:
+
+```
+groupadd -g {gid1} {g1}
+groupadd -g {gid2} {g2}
+useradd -m -u {uid1} -c '{fullname}' -s /bin/bash -G {g1} {u1}
+useradd -m -u {uid2} -s {shell2} -G {g1},{g2} {u2}
+useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
+```
+""": """
+**Indice 3.** Sur `accounts` :
+
+```
+groupadd -g {gid1} {g1}
+groupadd -g {gid2} {g2}
+useradd -m -u {uid1} -c '{fullname}' -s /bin/bash -G {g1} {u1}
+useradd -m -u {uid2} -s {shell2} -G {g1},{g2} {u2}
+useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
+```
+""",
+    """
 **Solution.**
 
 ```
@@ -1817,6 +2117,67 @@ Vérifiez les connexions avec `su - user` **depuis un utilisateur ordinaire** (p
 puis `su - {pw_user}`) : on ne demande jamais de mot de passe à root.
 """,
     """
+**Hint 1.** The table of section @@ref:passwords@@ has one line for each of these actions;
+deleting an account with its home is in the table of section @@ref:manage@@.
+""": """
+**Indice 1.** Le tableau de la section @@ref:passwords@@ a une ligne pour chacune de ces actions ;
+la suppression d'un compte avec son répertoire personnel est dans le tableau de la section
+@@ref:manage@@.
+""",
+    """
+**Hint 2.**
+
+- Two different dates: the maximum age (`-M`) is about the **password**, the expiry date (`-E`)
+  about the **account**. `chage -l {pw_user}` and `chage -l {contractor}` show both.
+- You do not know the passwords of `{newhire}` and `{leaver}`: check them as root.
+  `chage -l {newhire}` must say `password must be changed`; in `getent shadow {leaver}`, the hash
+  must start with `!`.
+- `getent shadow {contractor}` shows the hash. A later `passwd {contractor}` or a `chpasswd` without
+  `-c` puts the default method back (`$y$`).
+- `userdel -r` may say that the mail spool is not found: this is no error. Without `-r` the account
+  is gone but its home stays: remove that directory yourself.
+""": """
+**Indice 2.**
+
+- Deux dates différentes : l'âge maximal (`-M`) concerne le **mot de passe**, la date d'expiration
+  (`-E`) le **compte**. `chage -l {pw_user}` et `chage -l {contractor}` montrent les deux.
+- Vous ne connaissez pas les mots de passe de `{newhire}` et de `{leaver}` : vérifiez-les en root.
+  `chage -l {newhire}` doit dire `password must be changed` ; dans `getent shadow {leaver}`,
+  l'empreinte doit commencer par `!`.
+- `getent shadow {contractor}` montre l'empreinte. Un `passwd {contractor}` ou un `chpasswd` sans
+  `-c` lancé après remet la méthode par défaut (`$y$`).
+- `userdel -r` peut dire que la boîte aux lettres (*mail spool*) est introuvable : ce n'est pas une
+  erreur. Sans `-r`, le compte a disparu mais son répertoire personnel reste : supprimez ce
+  répertoire vous-même.
+""",
+    """
+**Hint 3.** On `accounts` (the password of `{contractor}` is an example):
+
+```
+echo '{pw_user}:{password}' | chpasswd
+chage -M {max_days} {pw_user}
+chage -d 0 {newhire}
+chage -E {expire} {contractor}
+echo '{contractor}:{contractor_password}' | chpasswd -c SHA512
+usermod -L {leaver}
+userdel -r {olduser}
+find {orphan_dir} -nouser
+```
+""": """
+**Indice 3.** Sur `accounts` (le mot de passe de `{contractor}` est un exemple) :
+
+```
+echo '{pw_user}:{password}' | chpasswd
+chage -M {max_days} {pw_user}
+chage -d 0 {newhire}
+chage -E {expire} {contractor}
+echo '{contractor}:{contractor_password}' | chpasswd -c SHA512
+usermod -L {leaver}
+userdel -r {olduser}
+find {orphan_dir} -nouser
+```
+""",
+    """
 **Solution.**
 
 ```
@@ -1857,6 +2218,13 @@ Question :
 - un fichier de `{orphan_dir}` appartient à un utilisateur qui n'existe plus : son chemin @@{{orphan:/.+}}@@
 """,
     """
+**Hint 1.** The end of section @@ref:perms@@ says what such a file looks like in `ls -l` and
+which test of `find` lists it. Run `find` on `{orphan_dir}` and copy the path it prints.
+""": """
+**Indice 1.** La fin de la section @@ref:perms@@ dit à quoi ressemble un tel fichier dans `ls -l`
+et quel test de `find` le trouve. Lancez `find` sur `{orphan_dir}` et copiez le chemin affiché.
+""",
+    """
 **Answer.** `{orphan}`.
 """: """
 **Réponse.** `{orphan}`.
@@ -1894,6 +2262,87 @@ Section @@ref:sudo@@. Sur `gateway` :
 tout avec `visudo -c` et `sudo -l -U user`. Testez une règle avec le chemin absolu de sa commande,
 `sudo -l -U {m1} {cmd}` : tapé sans son chemin, `systemctl` est `/usr/local/bin/systemctl`, le remplaçant
 installé dans ces machines, que la règle n'autorise pas.
+""",
+    """
+**Hint 1.** Section @@ref:sudo@@ has an example of each kind of rule (a group and one command, a
+command without password), the way to write a rule file with `visudo`, and the group of the
+administrators of Debian.
+""": """
+**Indice 1.** La section @@ref:sudo@@ a un exemple de chaque sorte de règle (un groupe et une seule
+commande, une commande sans mot de passe), la façon d'écrire un fichier de règles avec `visudo`, et
+le groupe des administrateurs de Debian.
+""",
+    """
+**Hint 2.**
+
+- `User {m1} is not allowed to run sudo` in the answer of `sudo -l -U {m1}`: the `%` before
+  `{webops}` is missing (the rule is then about a user of that name), or the name of your file has a
+  dot, and sudo ignores it without a word.
+- Messages of `visudo -c`: `expected a fully-qualified path name` (the command needs its absolute
+  path), `syntax error` (often the `:` after `NOPASSWD`), `bad permissions, should be mode 0440`
+  (`chmod` the file).
+- Write the arguments of the first command in the rule, up to the name of the service. Without
+  arguments the group could restart, or stop, every service.
+- `{opslead}` needs no rule file: only a group, **added** to theirs.
+""": """
+**Indice 2.**
+
+- `User {m1} is not allowed to run sudo` dans la réponse de `sudo -l -U {m1}` : il manque le `%`
+  devant `{webops}` (la règle concerne alors un utilisateur de ce nom), ou le nom de votre fichier
+  contient un point, et sudo l'ignore sans le dire.
+- Messages de `visudo -c` : `expected a fully-qualified path name` (il faut le chemin absolu de la
+  commande), `syntax error` (souvent le `:` après `NOPASSWD`),
+  `bad permissions, should be mode 0440` (corrigez le mode du fichier avec `chmod`).
+- Écrivez dans la règle les arguments de la première commande, jusqu'au nom du service. Sans
+  arguments, le groupe pourrait redémarrer, ou arrêter, tous les services.
+- `{opslead}` n'a pas besoin de fichier de règles : seulement d'un groupe, **ajouté** aux siens.
+""",
+    """
+**Hint 3.** On `gateway`, `visudo -f /etc/sudoers.d/{webops}`:
+
+```
+%{webops} ALL=(root) {cmd}
+```
+
+and `visudo -f /etc/sudoers.d/{archiver}`:
+
+```
+{archiver} ALL=(root) NOPASSWD: {program}
+```
+
+then:
+
+```
+chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}
+usermod -aG sudo {opslead}
+visudo -c
+sudo -l -U {m1}
+sudo -l -U {archiver}
+sudo -l -U {opslead}
+```
+""": """
+**Indice 3.** Sur `gateway`, `visudo -f /etc/sudoers.d/{webops}` :
+
+```
+%{webops} ALL=(root) {cmd}
+```
+
+et `visudo -f /etc/sudoers.d/{archiver}` :
+
+```
+{archiver} ALL=(root) NOPASSWD: {program}
+```
+
+puis :
+
+```
+chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}
+usermod -aG sudo {opslead}
+visudo -c
+sudo -l -U {m1}
+sudo -l -U {archiver}
+sudo -l -U {opslead}
+```
 """,
     """
 **Solution.** `visudo -f /etc/sudoers.d/{webops}`:
@@ -1965,6 +2414,68 @@ Section @@ref:perms@@. Sur `fileserver` (le groupe `{finance}` contient `{owner}
 Vérifiez du point de vue des utilisateurs : `su - {member} -c 'cat {report}'`.
 """,
     """
+**Hint 1.** The meaning of `r`, `w` and `x` on a file and on a directory is in the first table of
+section @@ref:perms@@, the commands (`chown`, `chmod`, `find ... -exec chmod`) in the second one;
+how to test as another user is in section @@ref:check@@.
+""": """
+**Indice 1.** Le sens de `r`, `w` et `x` sur un fichier et sur un répertoire est dans le premier
+tableau de la section @@ref:perms@@, les commandes (`chown`, `chmod`, `find ... -exec chmod`) dans
+le second ; la façon de tester en tant qu'un autre utilisateur est dans la section @@ref:check@@.
+""",
+    """
+**Hint 2.**
+
+- A directory and its files need different modes: a directory without `x` can no longer be entered,
+  a file with `x` becomes a program. So no single `chmod -R`: treat the directories, then the files.
+- In the symbolic form, `=` sets exactly the rights you write and removes the others: `o=` leaves
+  nothing to the others.
+- Do not test as root, who reads everything: use `su - user -c '...'`. A refusal shows as
+  `Permission denied`.
+- For `{handouts}`, only one right of the others changes. Afterwards, as `{outsider}`,
+  `ls {handouts}` must be refused and `cat {handout}` must still work.
+""": """
+**Indice 2.**
+
+- Un répertoire et ses fichiers demandent des modes différents : on ne peut plus entrer dans un
+  répertoire sans `x`, et un fichier avec `x` devient un programme. Donc pas de `chmod -R` unique :
+  traitez les répertoires, puis les fichiers.
+- Dans la forme symbolique, `=` donne exactement les droits écrits et retire les autres : `o=` ne
+  laisse rien aux autres.
+- Ne testez pas en root, qui lit tout : utilisez `su - utilisateur -c '...'`. Un refus s'affiche
+  `Permission denied`.
+- Pour `{handouts}`, un seul droit des autres change. Ensuite, en tant que `{outsider}`,
+  `ls {handouts}` doit être refusé et `cat {handout}` doit encore marcher.
+""",
+    """
+**Hint 3.** On `fileserver`:
+
+```
+chown -R {owner}:{finance} {reports}
+chmod u=rwx,g=rx,o= {reports}
+chmod u=rw,g=r,o= {reports}/*
+chown {owner}:{finance} {deploy}
+chmod u=rwx,g=rx,o= {deploy}
+chmod 600 {key}
+find {public} -type d -exec chmod 755 {{}} +
+find {public} -type f -exec chmod 644 {{}} +
+chmod o=x {handouts}
+```
+""": """
+**Indice 3.** Sur `fileserver` :
+
+```
+chown -R {owner}:{finance} {reports}
+chmod u=rwx,g=rx,o= {reports}
+chmod u=rw,g=r,o= {reports}/*
+chown {owner}:{finance} {deploy}
+chmod u=rwx,g=rx,o= {deploy}
+chmod 600 {key}
+find {public} -type d -exec chmod 755 {{}} +
+find {public} -type f -exec chmod 644 {{}} +
+chmod o=x {handouts}
+```
+""",
+    """
 **Solution.**
 
 ```
@@ -2009,6 +2520,17 @@ Question :
 - la forme octale de `rwxr-x---` : @@{octal:[0-7]+}@@
 """,
     """
+**Hint 1.** Cut the nine characters into three sets of three (owner, group, others). Each set
+gives one digit, the sum of the values written after `r`, `w` and `x` in the first table of section
+@@ref:perms@@; a `-` counts 0. `stat -c %a file` prints the octal mode of a file: use it to check
+your method.
+""": """
+**Indice 1.** Coupez les neuf caractères en trois groupes de trois (propriétaire, groupe, autres).
+Chacun donne un chiffre, la somme des valeurs écrites après `r`, `w` et `x` dans le premier tableau
+de la section @@ref:perms@@ ; un `-` compte 0. `stat -c %a fichier` affiche le mode octal d'un
+fichier : servez-vous-en pour vérifier votre méthode.
+""",
+    """
 **Answer.** 750.
 """: """
 **Réponse.** 750.
@@ -2048,6 +2570,76 @@ Sections @@ref:special@@ et @@ref:umask@@. Sur `fileserver` (le groupe `{webdev}
    son bit setuid (gardez le fichier, pour l'enquête).
 """,
     """
+**Hint 1.** The three special bits, their values and the command that lists the setuid programs
+are in section @@ref:special@@; the umask and the file where to put it for one user in section
+@@ref:umask@@.
+""": """
+**Indice 1.** Les trois bits spéciaux, leurs valeurs et la commande qui liste les programmes setuid
+sont dans la section @@ref:special@@ ; l'umask et le fichier où le mettre pour un seul utilisateur
+dans la section @@ref:umask@@.
+""",
+    """
+**Hint 2.**
+
+- `ls -ld {shared} {dropbox}` must show an `s` in the rights of the group for the first one, a `t`
+  at the very end for the second one. A capital `S` or `T` means that the `x` below is missing.
+- The setgid bit passes on the group **of the directory**: give the directory to `{webdev}` first.
+  Test it with `su - {member} -c 'touch {shared}/test'`, then `ls -l {shared}`.
+- The umask is what is **removed**: compare the mode wanted for the directories with `rwxrwxrwx`,
+  set by set. Typed in your own terminal it only changes your shell: write it in the file read at
+  each login of `{outsider}`, then check with `su - {outsider} -c umask`.
+- The list of setuid programs has about twenty names. `dpkg -S path` names the package a program
+  comes from; for the one of the intruder it answers `no path found matching pattern`.
+""": """
+**Indice 2.**
+
+- `ls -ld {shared} {dropbox}` doit montrer un `s` dans les droits du groupe pour le premier, un `t`
+  tout à la fin pour le second. Un `S` ou un `T` majuscule veut dire que le `x` en dessous manque.
+- Le bit setgid transmet le groupe **du répertoire** : donnez d'abord le répertoire à `{webdev}`.
+  Testez avec `su - {member} -c 'touch {shared}/test'`, puis `ls -l {shared}`.
+- L'umask est ce qu'on **retire** : comparez le mode voulu pour les répertoires à `rwxrwxrwx`,
+  groupe de trois par groupe de trois. Tapé dans votre terminal, il ne change que votre shell :
+  écrivez-le dans le fichier lu à chaque connexion de `{outsider}`, puis vérifiez avec
+  `su - {outsider} -c umask`.
+- La liste des programmes setuid a une vingtaine de noms. `dpkg -S chemin` donne le paquet dont
+  vient un programme ; pour celui de l'intrus, il répond `no path found matching pattern`.
+""",
+    """
+**Hint 3.** On `fileserver`:
+
+```
+chgrp {webdev} {shared}
+chmod 2770 {shared}
+chmod 1777 {dropbox}
+echo 'umask {umask}' >> /home/{outsider}/.profile
+```
+
+Then list the setuid programs with the package of each one:
+
+```
+find / -xdev -perm -4000 -type f -exec dpkg -S {{}} \\; 2>&1
+```
+
+and run `chmod u-s` on the path that no package holds.
+""": """
+**Indice 3.** Sur `fileserver` :
+
+```
+chgrp {webdev} {shared}
+chmod 2770 {shared}
+chmod 1777 {dropbox}
+echo 'umask {umask}' >> /home/{outsider}/.profile
+```
+
+Puis listez les programmes setuid avec le paquet de chacun :
+
+```
+find / -xdev -perm -4000 -type f -exec dpkg -S {{}} \\; 2>&1
+```
+
+et lancez `chmod u-s` sur le chemin qu'aucun paquet ne contient.
+""",
+    """
 **Solution.**
 
 ```
@@ -2076,6 +2668,13 @@ The path of the setuid program you found: @@{suid:/.+}@@
 Le chemin du programme setuid que vous avez trouvé : @@{suid:/.+}@@
 """,
     """
+**Hint 1.** It is a line printed by the `find ... -perm -4000` of section @@ref:special@@, which
+also says in which places such a program is suspect. Give its full path.
+""": """
+**Indice 1.** C'est une ligne affichée par le `find ... -perm -4000` de la section @@ref:special@@,
+qui dit aussi à quels endroits un tel programme est suspect. Donnez son chemin complet.
+""",
+    """
 **Answer.** `{suid}`.
 """: """
 **Réponse.** `{suid}`.
@@ -2101,6 +2700,56 @@ chaque répertoire), sans être ajouté à `{finance}` et sans changer le propri
 permissions des autres. `{outsider}` doit toujours rester dehors.
 """,
     """
+**Hint 1.** Section @@ref:acl@@ has the recursive command, with the difference between `x` and
+`X`, and an example of the output of `getfacl`; the tests as another user are in section
+@@ref:check@@.
+""": """
+**Indice 1.** La section @@ref:acl@@ a la commande récursive, avec la différence entre `x` et `X`,
+et un exemple de la sortie de `getfacl` ; les tests en tant qu'un autre utilisateur sont dans la
+section @@ref:check@@.
+""",
+    """
+**Hint 2.**
+
+- Every directory **and** every file needs the entry. On `{ledger}` alone it lets `{auditor}` list
+  that directory, but the files and the sub-directories still answer `Permission denied`.
+- `getfacl` must show `user:{auditor}:r-x` on the directories and `user:{auditor}:r--` on the files.
+  With a small `x` in the command, the data files would become executable for `{auditor}`.
+- The owner, the group and the nine letters of `ls -l` must be as before, with a `+` after them. A
+  `chmod` on the group's rights now changes the mask, so do not use it here.
+- `setfacl -R -b {ledger}` removes every ACL if you want to start again.
+""": """
+**Indice 2.**
+
+- Il faut l'entrée sur chaque répertoire **et** sur chaque fichier. Sur `{ledger}` seul, elle permet
+  à `{auditor}` de lister ce répertoire, mais les fichiers et les sous-répertoires répondent encore
+  `Permission denied`.
+- `getfacl` doit montrer `user:{auditor}:r-x` sur les répertoires et `user:{auditor}:r--` sur les
+  fichiers. Avec un petit `x` dans la commande, les fichiers de données deviendraient exécutables
+  pour `{auditor}`.
+- Le propriétaire, le groupe et les neuf lettres de `ls -l` doivent être les mêmes qu'avant, suivis
+  d'un `+`. Un `chmod` sur les droits du groupe modifie maintenant le masque : ne l'utilisez pas
+  ici.
+- `setfacl -R -b {ledger}` retire toutes les ACL si vous voulez recommencer.
+""",
+    """
+**Hint 3.** On `fileserver`:
+
+```
+setfacl -R -m u:{auditor}:rX {ledger}
+getfacl {ledger} {ledger}/2025/ledger.csv
+su - {auditor} -c 'cat {ledger}/2025/ledger.csv'
+```
+""": """
+**Indice 3.** Sur `fileserver` :
+
+```
+setfacl -R -m u:{auditor}:rX {ledger}
+getfacl {ledger} {ledger}/2025/ledger.csv
+su - {auditor} -c 'cat {ledger}/2025/ledger.csv'
+```
+""",
+    """
 **Solution.** `setfacl -R -m u:{auditor}:rX {ledger}`, then `getfacl {ledger}/2025/ledger.csv` and
 `su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
 """: """
@@ -2122,6 +2771,68 @@ permissions des autres. `{outsider}` doit toujours rester dehors.
    `{ledger}` doivent eux aussi pouvoir être lus par `{auditor}`, sans que personne ne relance `setfacl`.
 2. Sur `gateway`, `{docwriter}` peut modifier `{motd}` par sudo, avec son propre éditeur, et ne rien faire
    d'autre en root : écrivez la règle dans le fichier `/etc/sudoers.d/{docwriter}`.
+""",
+    """
+**Hint 1.** The default ACL (option `-d`) is in section @@ref:acl@@; `sudoedit` and the form of
+its rule are in section @@ref:sudo@@.
+""": """
+**Indice 1.** L'ACL par défaut (option `-d`) est dans la section @@ref:acl@@ ; `sudoedit` et la
+forme de sa règle sont dans la section @@ref:sudo@@.
+""",
+    """
+**Hint 2.**
+
+- A default ACL is set on directories only, and is not passed on to the sub-directories that already
+  exist: put it on each of them (`find {ledger} -type d` lists them). It gives nothing on the
+  existing files, nor on the directories themselves: that is the work of the ACL of part 6.
+- `getfacl {ledger}` must show both `user:{auditor}:r-x` and `default:user:{auditor}:r-x`. Test it:
+  create a file with `runuser -u {owner} -- touch {ledger}/test`, read it as `{auditor}`, then
+  remove it.
+- In the sudo rule, the command is the word `sudoedit` followed by the path of the file. Allowing an
+  editor as root (`/usr/bin/vim {motd}`) would give much more: an editor can start a shell.
+- `sudo -l -U {docwriter}` must list `sudoedit {motd}` and nothing else.
+""": """
+**Indice 2.**
+
+- Une ACL par défaut ne se met que sur des répertoires, et ne se transmet pas aux sous-répertoires
+  qui existent déjà : mettez-la sur chacun d'eux (`find {ledger} -type d` les liste). Elle ne donne
+  rien sur les fichiers existants, ni sur les répertoires eux-mêmes : c'est le rôle de l'ACL de la
+  partie 6.
+- `getfacl {ledger}` doit montrer à la fois `user:{auditor}:r-x` et `default:user:{auditor}:r-x`.
+  Testez : créez un fichier avec `runuser -u {owner} -- touch {ledger}/test`, lisez-le en tant que
+  `{auditor}`, puis supprimez-le.
+- Dans la règle sudo, la commande est le mot `sudoedit` suivi du chemin du fichier. Autoriser un
+  éditeur en root (`/usr/bin/vim {motd}`) donnerait beaucoup plus : un éditeur peut lancer un shell.
+- `sudo -l -U {docwriter}` doit afficher `sudoedit {motd}` et rien d'autre.
+""",
+    """
+**Hint 3.** On `fileserver`, once part 6 is done:
+
+```
+find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +
+```
+
+On `gateway`, `visudo -f /etc/sudoers.d/{docwriter}`:
+
+```
+{docwriter} ALL=(root) sudoedit {motd}
+```
+
+then `chmod 440 /etc/sudoers.d/{docwriter}`.
+""": """
+**Indice 3.** Sur `fileserver`, une fois la partie 6 faite :
+
+```
+find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +
+```
+
+Sur `gateway`, `visudo -f /etc/sudoers.d/{docwriter}` :
+
+```
+{docwriter} ALL=(root) sudoedit {motd}
+```
+
+puis `chmod 440 /etc/sudoers.d/{docwriter}`.
 """,
     """
 **Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on

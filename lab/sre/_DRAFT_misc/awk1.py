@@ -40,7 +40,7 @@ from datetime import datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
@@ -1252,6 +1252,38 @@ Sections @@ref:fields@@ and @@ref:patterns@@ of the Informations tab. On `server
 programs below in `/root/awk`, then check them with `awk-check`. The data of `server` are its own
 `/etc/passwd`, `/etc/hosts` and `/var/log/jobs.log`.
 """)
+            + hint(tr("""
+**Hint 1.** How a program is written in a file and run with `-f` is in section @@ref:awk@@; the
+separator in section @@ref:fields@@; the tests, `next` and the ranges in section @@ref:patterns@@; how
+to build a program step by step in section @@ref:method@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The file holds the rules only: neither the word `awk`, nor the single quotes
+  (`invalid char ''' in expression`), nor the name of the data file.
+- The command lines of the questions have no `-F`: the separator of `/etc/passwd` is set in the program,
+  in a `BEGIN` rule.
+- Read what `awk-check` prints: `missing (write …)` names the file it looks for; under `DIFFERENT`, the
+  lines with `-` are expected and not in your output, the lines with `+` are yours and not expected.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** The frame of a program (a rule you do not need is left out):
+
+```
+BEGIN { FS = ":" }
+$1 == "root" { print $1, $7 }
+END { print NR, "lines read" }
+```
+
+On `server`, look at a program on the data of the machine, then check it:
+
+```
+awk -f /root/awk/humans.awk /etc/passwd
+awk -f /root/awk/hosts.awk /etc/hosts
+awk-check
+```
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `server`: two passwd files (`humans`, `logins`), two hosts
 files (`hosts`), two job logs (`job`: one night, then two nights).
@@ -1276,6 +1308,29 @@ zoe /home/zoe
 The files of the evaluation have accounts of UID 999, 1000, 60000 or 59999, 60001 and 65534
 (`nobody`), and comments (fifth field) with spaces.
 """).format(low=UID_MIN, high=UID_MAX)
+            + hint(tr("""
+**Hint 1.** `FS` is in the table of section @@ref:fields@@, a condition made of two tests in the first
+table of section @@ref:patterns@@, and the way awk compares a field with a number in section
+@@ref:values@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Nothing is printed: the separator is not set in the program, and `$3` is not the UID.
+- `bin`, `sys` and other accounts with a small UID are printed: a limit is between quotes, and the UIDs
+  are compared as text.
+- The login and the directory are glued together: the comma of `print` is missing.
+- On `server`, the account `mirror` has the UID 60000 and `archive` the UID 60001: the first one must be
+  in your output, the second one not.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `server`, in `/root/awk/humans.awk`:
+
+```
+{program}```
+
+then `awk-check humans`.
+""").format(program=sol("humans")), level=3)
             + instructor(tr("""
 **Solution.** The separator is set in the program (the grader passes no `-F`); the third field is a
 numeric string, compared as a number:
@@ -1304,6 +1359,30 @@ root /bin/bash
 The files of the evaluation have the three refused shells, other shells such as `/bin/sync`, and empty
 shell fields.
 """)
+            + hint(tr("""
+**Hint 1.** Comparing a field with a string, `||` and `next` are in section @@ref:patterns@@; the
+empty field between two separators in section @@ref:fields@@, and the test of an empty value in section
+@@ref:values@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Two rules are enough: the first one drops the refused accounts with `next`, the second one prints the
+  others.
+- `/usr/sbin/nologin` and `/sbin/nologin` are two different strings: `$7 == "/usr/sbin/nologin"` alone
+  lets the account `scanner` through.
+- `awk -F: '$7 == ""' /etc/passwd` shows the account of `server` whose shell is empty. If `awk-check`
+  expects `/bin/sh` for it and you print its login alone, the empty field is not replaced: copy `$7`
+  into a variable, then change the variable when it is empty.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `server`, in `/root/awk/logins.awk`:
+
+```
+{program}```
+
+then `awk-check logins`.
+""").format(program=sol("logins")), level=3)
             + instructor(tr("""
 **Solution.** The refused shells are skipped first with `next`; an empty `$7` is replaced in a variable
 (`$7 !~ /nologin$|^\\/bin\\/false$/` is another way to write the test):
@@ -1332,6 +1411,29 @@ mail.example.com 192.0.2.25 2
 The files of the evaluation have tabs and runs of spaces between the fields, an entry indented by
 blanks, indented comments, lines of blanks, IPv6 entries and entries without alias.
 """)
+            + hint(tr("""
+**Hint 1.** What the default separator does with the blanks, and `NF`, are in section @@ref:fields@@;
+the test of a field with a regular expression, `^` and `next` in section @@ref:patterns@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Do not set `FS`: the default separator already accepts tabs, runs of spaces and blanks at the start of
+  the line.
+- A line such as `servers # 4` in your output is an indented comment: `/^#/` looks at the first
+  character of the line, blanks included. Test the first **field**.
+- A line that holds only `-2` is a line without any field: skip the lines whose `NF` is 0.
+- The aliases are what is left of the fields once the address and the name are taken away: no loop is
+  needed.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `server`, in `/root/awk/hosts.awk`:
+
+```
+{program}```
+
+then `awk-check hosts`.
+""").format(program=sol("hosts")), level=3)
             + instructor(tr("""
 **Solution.** With the default separator the blanks around and between the fields do not count, so an
 indented comment has `#` at the start of `$1`, and a line of blanks has no field:
@@ -1356,6 +1458,29 @@ both included, for every run of the job in the file. Other jobs write to the sam
 The files of the evaluation have one run of `{job}`, then two; another job finishes while `{job}` runs,
 and `{job}-check` runs before it.
 """).format(job=d.job)
+            + hint(tr("""
+**Hint 1.** The pattern `start, end` (a range) is in the first table of section @@ref:patterns@@, and
+what makes it start too soon or end too early in the last paragraph of the same section.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Number the fields of a line of the log: the word `job` is `$3`, the name of the job `$4`, `started` or
+  `finished` `$5`.
+- Compare `$4` with `==`: the regular expression `/{job}/` is also true for the lines of `{job}-check`,
+  and `awk-check` then shows lines of this other job with `+`.
+- The end of the range must name the job as well: with `/finished/` alone the range stops at the end of
+  another job, and the last lines of `{job}` are missing (`-`).
+- A range starts again by itself at the next `started`: no `exit`, and no counter of runs.
+""").format(job=d.job), level=2)
+            + hint(tr("""
+**Hint 3.** On `server`, in `/root/awk/job.awk`, a single rule, without an action:
+
+```
+{program}```
+
+then `awk-check job`.
+""").format(program=sol("job")), level=3)
             + instructor(tr("""
 **Solution.** A range whose two patterns compare the fields (a regex such as `/{job}/` would also start
 at `{job}-check`, and `/finished/` would end at the end of the other job):
@@ -1381,6 +1506,36 @@ line, such as `2025-03-14T06:15:00,rack-a1,24.5,41` (a temperature in degrees Ce
 a relative humidity in %). A cold store writes `/var/lib/sensors/freezer.csv` in the same format. Write the
 three programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
 """)
+            + hint(tr("""
+**Hint 1.** Numbers and comparisons are in section @@ref:values@@, the formats of `printf` in the
+table of section @@ref:printing@@, the header line, the average, the minimum and the maximum in section
+@@ref:computing@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The separator is the comma, set in the program: `$1` is the time, `$2` the sensor, `$3` the
+  temperature, `$4` the humidity.
+- Each program must treat the header apart: `stats.awk` and `alerts.awk` skip it, `fahrenheit.awk` keeps
+  and completes it.
+- `awk-check` alone gives four lines on `sensors`, for three programs: `stats.awk` is checked on both
+  files.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `sensors`, start from this command, which cuts the columns and skips the header, then
+replace its action by the one of each question:
+
+```
+awk 'BEGIN { FS = "," } NR > 1 { print $1, $2, $3, $4 }' /var/lib/sensors/readings.csv | head -n 3
+```
+
+Once a program is in its file:
+
+```
+awk -f /root/awk/stats.awk /var/lib/sensors/readings.csv
+awk-check
+```
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `sensors`: one file of every sensor whose temperatures are
 all above zero (it catches a minimum started at 0), with the limit values, 9.5 / 4.0 and a humidity of one
@@ -1407,6 +1562,28 @@ The header line is not a reading. One file of the evaluation has every temperatu
 every temperature below zero. `awk-check` runs the program on both files of `sensors`: `readings.csv`
 (`stats`) and `freezer.csv` (`stats-freezer`).
 """)
+            + hint(tr("""
+**Hint 1.** The count, the sum and the average are in the first example of section @@ref:computing@@,
+a maximum that starts from the first value in its second one; the format of a number with one decimal is
+in section @@ref:printing@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `min 0.0` for `stats`, or `max 0.0` for `stats-freezer`: the variable started at 0. The first reading
+  must replace it, whatever its value.
+- `max 0.0` for `stats` too, with one reading too many: the header was taken as a reading.
+- Count the readings in a variable of your own: in `END`, `NR` also counts the header.
+- `printf` adds no newline: end each of the four lines with `\\n`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `sensors`, in `/root/awk/stats.awk`:
+
+```
+{program}```
+
+then `awk-check stats stats-freezer`.
+""").format(program=sol("stats")), level=3)
             + instructor(tr("""
 **Solution.** The first reading starts the minimum and the maximum; `printf` rounds the three values:
 
@@ -1432,6 +1609,30 @@ the humidity right-aligned in 3 characters followed by `%`, one space between th
 The files of the evaluation have temperatures of exactly {hot}.0, humidities of exactly {dry} and of one
 digit, and temperatures such as 9.5 and 4.0 (compare numbers, not strings).
 """).format(hot=d.hot, dry=d.dry)
+            + hint(tr("""
+**Hint 1.** The widths, the alignment and the `%` sign of `printf` are in the table of section
+@@ref:printing@@, the comparison of numbers and of strings in section @@ref:values@@, `&&` and `||` in
+section @@ref:patterns@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Alerts at 9.5 or 4.0 °C with a normal humidity: the threshold is between quotes (`$3 > "{hot}"`
+  compares text).
+- A line that starts with `time sensor` is the header: a text compared with a number is compared as
+  text. Skip record 1 with `NR > 1 &&` in front of the two tests joined by `||`, which go between
+  parentheses.
+- Build the format column by column, with one space between two columns: `%s` for the time, then a width
+  for each of the three others (`-` before the width aligns on the left).
+""").format(hot=d.hot), level=2)
+            + hint(tr("""
+**Hint 3.** On `sensors`, in `/root/awk/alerts.awk`:
+
+```
+{program}```
+
+then `awk-check alerts`.
+""").format(program=sol("alerts")), level=3)
             + instructor(tr("""
 **Solution.** The constants of the test are not quoted, so the comparisons are numeric; `%-10s`, `%6.1f`
 and `%3d%%` give the columns:
@@ -1455,6 +1656,28 @@ time,sensor,celsius,humidity,fahrenheit
 2025-03-14T06:15:00,roof,-12.5,14,9.5
 ```
 """)
+            + hint(tr("""
+**Hint 1.** What happens to the line when a field beyond the last one is assigned is at the end of
+section @@ref:fields@@, with the role of `OFS`; `sprintf`, which rounds without printing, is at the end
+of section @@ref:printing@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Assign `$5`, then `print` alone: there is no need to write the five columns again.
+- The commas have become spaces: `FS` is set, but not `OFS`.
+- The header ends with `32.0`: its text counted as 0 in the formula. Give it a rule of its own, that
+  ends with `next`.
+- Values with two decimals, or without any: the result went into `$5` without `sprintf`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `sensors`, in `/root/awk/fahrenheit.awk`:
+
+```
+{program}```
+
+then `awk-check fahrenheit`.
+""").format(program=sol("fahrenheit")), level=3)
             + instructor(tr("""
 **Solution.** `OFS` must be a comma too, since assigning `$5` rebuilds the line with it:
 
@@ -1485,6 +1708,30 @@ With the default separator, `$1` is the address of the client, `$4` the date (`[
 sent). Write the four programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`. The
 lines of their output may come **in any order**, except for `top-page.awk`, which prints one line.
 """)
+            + hint(tr("""
+**Hint 1.** Counting and summing per value, the loop on the indexes and `!seen[k]++` are in section
+@@ref:arrays@@; `substr()` is with the functions on strings of section @@ref:values@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The rule of the lines only fills the array; the results are printed in `END`, once the whole log has
+  been read. Printed for each line, they are running totals: one line of output per request.
+- The index is what you want one line for (an address, a status, a path, a day); the value is what you
+  count or add.
+- Do not sort anything here: `awk-check` and the evaluation accept any order.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, look at the fields first, then at a complete count, here the requests of each
+method (`$6`, with the quote that precedes it in the log):
+
+```
+awk '{ print $1, $4, $7, $9, $10 }' /var/log/nginx/access.log | head -n 3
+awk '{ count[$6]++ } END { for (m in count) print m, count[m] }' /var/log/nginx/access.log
+```
+
+The four programs also fill an array line after line, then go over it in `END`; `awk-check` checks them.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `web`: two access logs of two and three days (about 60
 requests each), one path clearly in the lead, `304 -` responses, no request in the hours 03 and 04, the
@@ -1502,6 +1749,28 @@ Print each client address with its number of requests, separated by a space, one
 192.0.2.7 42
 ```
 """)
+            + hint(tr("""
+**Hint 1.** The first example of section @@ref:arrays@@ counts the processes of each user: the count
+of the requests of each client has the same shape.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Which field is the client, and what must be added to its element at each line? The element needs no
+  initial value.
+- In `END`, the loop gives the **index** (the address); the number is the element of the array at this
+  index.
+- The numbers of your output must add up to the number of lines of the log, given by
+  `wc -l /var/log/nginx/access.log`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, in `/root/awk/per-client.awk`:
+
+```
+{program}```
+
+then `awk-check per-client`.
+""").format(program=sol("per-client")), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1523,6 +1792,26 @@ Print each status code with the total number of bytes sent with it, separated by
 
 A `-` counts as 0 bytes: a status whose responses all sent `-` (such as `304`) is printed with `0`.
 """)
+            + hint(tr("""
+**Hint 1.** The second example of section @@ref:arrays@@ adds the memory of each command; what `-` is
+worth in an addition is in section @@ref:values@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- One status per element, and `+=` with the number of bytes: `++` would count the requests.
+- The line `304 0` is missing: a test such as `$10 != "-"` keeps the element from being created. No test
+  is needed.
+- To see the lines concerned: `awk '$10 == "-"' /var/log/nginx/access.log | head -n 3`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, in `/root/awk/bytes-per-status.awk`:
+
+```
+{program}```
+
+then `awk-check bytes-per-status`.
+""").format(program=sol("bytes-per-status")), level=3)
             + instructor(tr("""
 **Solution.** `-` is 0 when added: no test is needed, and the element exists, at 0, for a status that
 sent nothing:
@@ -1544,6 +1833,28 @@ Print the number of requests of the path requested most often, then the path, se
 57 /index.html
 ```
 """)
+            + hint(tr("""
+**Hint 1.** The count per value is in section @@ref:arrays@@, the search of a maximum in section
+@@ref:computing@@: here it goes over the elements of the array, in `END`. The `if` and its braces are in
+section @@ref:patterns@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- When a count is larger than the largest one so far, keep **two** things: the count and its path.
+- The right number with a wrong path: the `if` has no braces, and only its first statement depends on
+  the test.
+- Several lines of output: the `print` is in the loop. It goes after it.
+- To compare: `awk '{ print $7 }' /var/log/nginx/access.log | sort | uniq -c | sort -nr | head -n 3`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, in `/root/awk/top-page.awk`:
+
+```
+{program}```
+
+then `awk-check top-page`.
+""").format(program=sol("top-page")), level=3)
             + instructor(tr("""
 **Solution.** The counts, then the largest one in `END` (`most` starts at 0, and every count is at least
 1):
@@ -1567,6 +1878,28 @@ separated by a space:
 
 A client that comes back the same day counts once; a client that comes on two days counts on both.
 """)
+            + hint(tr("""
+**Hint 1.** `substr()` cuts the day out of the date (section @@ref:values@@); counting different
+values, with an index made of a pair, is the last example of section @@ref:arrays@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `$4` starts with `[`: check the day on its own,
+  `awk '{ print substr($4, 2, 11) }' /var/log/nginx/access.log | uniq -c` must give one line per day.
+- Two arrays: one remembers the pairs already met, the other one counts the visitors of each day.
+- Numbers as large as those of `uniq -c`: you count the requests, not the clients.
+- The first day right, the others much too small or missing: the pairs are reduced to the address, and a
+  client that comes back another day is not counted again.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, in `/root/awk/daily-visitors.awk`:
+
+```
+{program}```
+
+then `awk-check daily-visitors`.
+""").format(program=sol("daily-visitors")), level=3)
             + instructor(tr("""
 **Solution.** The day is the characters 2 to 12 of `$4`; a pair (day, address) counts the first time it
 is met:
@@ -1596,6 +1929,35 @@ Section @@ref:sorting@@. Two more programs on the access log of `web`, run as
    the number of requests made during that hour, all days together; an hour without request is printed
    with 0: `07 12`.
 """).format(n=d.top_n)
+            + hint(tr("""
+**Hint 1.** `print` into a command and the loop on indexes known in advance are in section
+@@ref:sorting@@; the hour is cut out of `$4` by `substr()` (section @@ref:values@@) and written on two
+digits by `sprintf` (section @@ref:printing@@).
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `top-clients.awk`: sort on the first field, numerically, decreasing. With `sort -r` alone the most
+  active client is not the first one: `9` comes after `1` in a text. `head` goes in the same command
+  string, after a `|`.
+- `hourly.awk`: the hours `00` to `09` all at 0 mean that the loop reads `requests[7]` where the log
+  gave `requests["07"]`: turn the counter into two digits before you use it as an index.
+- `awk-check hourly` expects `03 0` and you print `03` alone: the element is empty, `+ 0` makes a number
+  of it.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, in `/root/awk/top-clients.awk`:
+
+```
+{top}```
+
+and in `/root/awk/hourly.awk`:
+
+```
+{hourly}```
+
+then `awk-check top-clients hourly`.
+""").format(top=sol("top-clients"), hourly=sol("hourly")), level=3)
             + instructor(tr("""
 **Solution.** `top-clients.awk` prints into one `sort` (no `close()` needed: nothing comes after):
 
@@ -2309,6 +2671,69 @@ programmes ci-dessous dans `/root/awk`, puis vérifiez-les avec `awk-check`. Les
 propres `/etc/passwd`, `/etc/hosts` et `/var/log/jobs.log`.
 """,
     """
+**Hint 1.** How a program is written in a file and run with `-f` is in section @@ref:awk@@; the
+separator in section @@ref:fields@@; the tests, `next` and the ranges in section @@ref:patterns@@; how
+to build a program step by step in section @@ref:method@@.
+""": """
+**Indice 1.** La façon d'écrire un programme dans un fichier et de le lancer avec `-f` est dans la
+section @@ref:awk@@ ; le séparateur dans la section @@ref:fields@@ ; les tests, `next` et les
+intervalles dans la section @@ref:patterns@@ ; la construction d'un programme pas à pas dans la section
+@@ref:method@@.
+""",
+    """
+**Hint 2.**
+
+- The file holds the rules only: neither the word `awk`, nor the single quotes
+  (`invalid char ''' in expression`), nor the name of the data file.
+- The command lines of the questions have no `-F`: the separator of `/etc/passwd` is set in the program,
+  in a `BEGIN` rule.
+- Read what `awk-check` prints: `missing (write …)` names the file it looks for; under `DIFFERENT`, the
+  lines with `-` are expected and not in your output, the lines with `+` are yours and not expected.
+""": """
+**Indice 2.**
+
+- Le fichier ne contient que les règles : ni le mot `awk`, ni les apostrophes
+  (`invalid char ''' in expression`), ni le nom du fichier de données.
+- Les lignes de commande des questions n'ont pas de `-F` : le séparateur de `/etc/passwd` se fixe dans
+  le programme, dans une règle `BEGIN`.
+- Lisez ce qu'affiche `awk-check` : `missing (write …)` donne le nom du fichier cherché ; sous
+  `DIFFERENT`, les lignes en `-` sont attendues et absentes de votre sortie, les lignes en `+` sont de
+  vous et ne sont pas attendues.
+""",
+    """
+**Hint 3.** The frame of a program (a rule you do not need is left out):
+
+```
+BEGIN { FS = ":" }
+$1 == "root" { print $1, $7 }
+END { print NR, "lines read" }
+```
+
+On `server`, look at a program on the data of the machine, then check it:
+
+```
+awk -f /root/awk/humans.awk /etc/passwd
+awk -f /root/awk/hosts.awk /etc/hosts
+awk-check
+```
+""": """
+**Indice 3.** L'ossature d'un programme (une règle inutile ne s'écrit pas) :
+
+```
+BEGIN { FS = ":" }
+$1 == "root" { print $1, $7 }
+END { print NR, "lines read" }
+```
+
+Sur `server`, regardez un programme sur les données de la machine, puis vérifiez-le :
+
+```
+awk -f /root/awk/humans.awk /etc/passwd
+awk -f /root/awk/hosts.awk /etc/hosts
+awk-check
+```
+""",
+    """
 **For the instructor.** The hidden inputs of `server`: two passwd files (`humans`, `logins`), two hosts
 files (`hosts`), two job logs (`job`: one night, then two nights).
 """: """
@@ -2344,6 +2769,49 @@ zoe /home/zoe
 
 Les fichiers de l'évaluation ont des comptes d'UID 999, 1000, 60000 ou 59999, 60001 et 65534 (`nobody`), et des
 commentaires (cinquième champ) contenant des espaces.
+""",
+    """
+**Hint 1.** `FS` is in the table of section @@ref:fields@@, a condition made of two tests in the first
+table of section @@ref:patterns@@, and the way awk compares a field with a number in section
+@@ref:values@@.
+""": """
+**Indice 1.** `FS` est dans le tableau de la section @@ref:fields@@, une condition faite de deux tests
+dans le premier tableau de la section @@ref:patterns@@, et la façon dont awk compare un champ à un
+nombre dans la section @@ref:values@@.
+""",
+    """
+**Hint 2.**
+
+- Nothing is printed: the separator is not set in the program, and `$3` is not the UID.
+- `bin`, `sys` and other accounts with a small UID are printed: a limit is between quotes, and the UIDs
+  are compared as text.
+- The login and the directory are glued together: the comma of `print` is missing.
+- On `server`, the account `mirror` has the UID 60000 and `archive` the UID 60001: the first one must be
+  in your output, the second one not.
+""": """
+**Indice 2.**
+
+- Rien ne s'affiche : le séparateur n'est pas fixé dans le programme, et `$3` n'est pas l'UID.
+- `bin`, `sys` et d'autres comptes de petit UID s'affichent : une limite est entre guillemets, et les
+  UID sont comparés comme du texte.
+- Le nom et le répertoire sont collés : il manque la virgule de `print`.
+- Sur `server`, le compte `mirror` a l'UID 60000 et `archive` l'UID 60001 : le premier doit être dans
+  votre sortie, pas le second.
+""",
+    """
+**Hint 3.** On `server`, in `/root/awk/humans.awk`:
+
+```
+{program}```
+
+then `awk-check humans`.
+""": """
+**Indice 3.** Sur `server`, dans `/root/awk/humans.awk` :
+
+```
+{program}```
+
+puis `awk-check humans`.
 """,
     """
 **Solution.** The separator is set in the program (the grader passes no `-F`); the third field is a
@@ -2387,6 +2855,51 @@ root /bin/bash
 
 Les fichiers de l'évaluation ont les trois shells refusés, d'autres shells comme `/bin/sync`, et des champs de
 shell vides.
+""",
+    """
+**Hint 1.** Comparing a field with a string, `||` and `next` are in section @@ref:patterns@@; the
+empty field between two separators in section @@ref:fields@@, and the test of an empty value in section
+@@ref:values@@.
+""": """
+**Indice 1.** La comparaison d'un champ à une chaîne, `||` et `next` sont dans la section
+@@ref:patterns@@ ; le champ vide entre deux séparateurs dans la section @@ref:fields@@, et le test d'une
+valeur vide dans la section @@ref:values@@.
+""",
+    """
+**Hint 2.**
+
+- Two rules are enough: the first one drops the refused accounts with `next`, the second one prints the
+  others.
+- `/usr/sbin/nologin` and `/sbin/nologin` are two different strings: `$7 == "/usr/sbin/nologin"` alone
+  lets the account `scanner` through.
+- `awk -F: '$7 == ""' /etc/passwd` shows the account of `server` whose shell is empty. If `awk-check`
+  expects `/bin/sh` for it and you print its login alone, the empty field is not replaced: copy `$7`
+  into a variable, then change the variable when it is empty.
+""": """
+**Indice 2.**
+
+- Deux règles suffisent : la première écarte les comptes refusés avec `next`, la seconde affiche les
+  autres.
+- `/usr/sbin/nologin` et `/sbin/nologin` sont deux chaînes différentes : `$7 == "/usr/sbin/nologin"`
+  seul laisse passer le compte `scanner`.
+- `awk -F: '$7 == ""' /etc/passwd` montre le compte de `server` dont le shell est vide. Si `awk-check`
+  attend `/bin/sh` pour lui et que vous n'affichez que son nom, le champ vide n'est pas remplacé :
+  copiez `$7` dans une variable, puis changez la variable quand elle est vide.
+""",
+    """
+**Hint 3.** On `server`, in `/root/awk/logins.awk`:
+
+```
+{program}```
+
+then `awk-check logins`.
+""": """
+**Indice 3.** Sur `server`, dans `/root/awk/logins.awk` :
+
+```
+{program}```
+
+puis `awk-check logins`.
 """,
     """
 **Solution.** The refused shells are skipped first with `next`; an empty `$7` is replaced in a variable
@@ -2434,6 +2947,51 @@ Les fichiers de l'évaluation ont des tabulations et des suites d'espaces entre 
 par des blancs, des commentaires indentés, des lignes de blancs, des entrées IPv6 et des entrées sans alias.
 """,
     """
+**Hint 1.** What the default separator does with the blanks, and `NF`, are in section @@ref:fields@@;
+the test of a field with a regular expression, `^` and `next` in section @@ref:patterns@@.
+""": """
+**Indice 1.** Ce que le séparateur par défaut fait des blancs, et `NF`, sont dans la section
+@@ref:fields@@ ; le test d'un champ par une expression régulière, `^` et `next` dans la section
+@@ref:patterns@@.
+""",
+    """
+**Hint 2.**
+
+- Do not set `FS`: the default separator already accepts tabs, runs of spaces and blanks at the start of
+  the line.
+- A line such as `servers # 4` in your output is an indented comment: `/^#/` looks at the first
+  character of the line, blanks included. Test the first **field**.
+- A line that holds only `-2` is a line without any field: skip the lines whose `NF` is 0.
+- The aliases are what is left of the fields once the address and the name are taken away: no loop is
+  needed.
+""": """
+**Indice 2.**
+
+- Ne fixez pas `FS` : le séparateur par défaut accepte déjà les tabulations, les suites d'espaces et les
+  blancs du début de la ligne.
+- Une ligne comme `servers # 4` dans votre sortie est un commentaire indenté : `/^#/` regarde le premier
+  caractère de la ligne, blancs compris. Testez le premier **champ**.
+- Une ligne qui ne contient que `-2` est une ligne sans aucun champ : sautez les lignes dont `NF` vaut
+  0.
+- Les alias sont ce qui reste des champs une fois l'adresse et le nom retirés : aucune boucle n'est
+  nécessaire.
+""",
+    """
+**Hint 3.** On `server`, in `/root/awk/hosts.awk`:
+
+```
+{program}```
+
+then `awk-check hosts`.
+""": """
+**Indice 3.** Sur `server`, dans `/root/awk/hosts.awk` :
+
+```
+{program}```
+
+puis `awk-check hosts`.
+""",
+    """
 **Solution.** With the default separator the blanks around and between the fields do not count, so an
 indented comment has `#` at the start of `$1`, and a line of blanks has no field:
 
@@ -2469,6 +3027,50 @@ Les fichiers de l'évaluation ont une exécution de `{job}`, puis deux ; une aut
 `{job}` s'exécute, et `{job}-check` s'exécute avant `{job}`.
 """,
     """
+**Hint 1.** The pattern `start, end` (a range) is in the first table of section @@ref:patterns@@, and
+what makes it start too soon or end too early in the last paragraph of the same section.
+""": """
+**Indice 1.** Le motif `début, fin` (un intervalle) est dans le premier tableau de la section
+@@ref:patterns@@, et ce qui le fait commencer trop tôt ou finir trop tôt dans le dernier paragraphe de
+la même section.
+""",
+    """
+**Hint 2.**
+
+- Number the fields of a line of the log: the word `job` is `$3`, the name of the job `$4`, `started` or
+  `finished` `$5`.
+- Compare `$4` with `==`: the regular expression `/{job}/` is also true for the lines of `{job}-check`,
+  and `awk-check` then shows lines of this other job with `+`.
+- The end of the range must name the job as well: with `/finished/` alone the range stops at the end of
+  another job, and the last lines of `{job}` are missing (`-`).
+- A range starts again by itself at the next `started`: no `exit`, and no counter of runs.
+""": """
+**Indice 2.**
+
+- Numérotez les champs d'une ligne du journal : le mot `job` est `$3`, le nom de la tâche `$4`,
+  `started` ou `finished` `$5`.
+- Comparez `$4` avec `==` : l'expression régulière `/{job}/` est vraie aussi pour les lignes de
+  `{job}-check`, et `awk-check` montre alors des lignes de cette autre tâche en `+`.
+- La fin de l'intervalle doit elle aussi nommer la tâche : avec `/finished/` seul, l'intervalle s'arrête
+  à la fin d'une autre tâche, et les dernières lignes de `{job}` manquent (`-`).
+- Un intervalle recommence de lui-même au `started` suivant : ni `exit`, ni compteur d'exécutions.
+""",
+    """
+**Hint 3.** On `server`, in `/root/awk/job.awk`, a single rule, without an action:
+
+```
+{program}```
+
+then `awk-check job`.
+""": """
+**Indice 3.** Sur `server`, dans `/root/awk/job.awk`, une seule règle, sans action :
+
+```
+{program}```
+
+puis `awk-check job`.
+""",
+    """
 **Solution.** A range whose two patterns compare the fields (a regex such as `/{job}/` would also start
 at `{job}-check`, and `/finished/` would end at the end of the other job):
 
@@ -2495,6 +3097,63 @@ Sections @@ref:values@@ à @@ref:computing@@. Sur `sensors`, le collecteur des c
 ligne, comme `2025-03-14T06:15:00,rack-a1,24.5,41` (une température en degrés Celsius avec une décimale, une
 humidité relative en %). Une chambre froide écrit `/var/lib/sensors/freezer.csv` au même format. Écrivez les
 trois programmes ci-dessous dans `/root/awk` ; chacun est lancé par `awk -f /root/awk/NOM.awk FICHIER`.
+""",
+    """
+**Hint 1.** Numbers and comparisons are in section @@ref:values@@, the formats of `printf` in the
+table of section @@ref:printing@@, the header line, the average, the minimum and the maximum in section
+@@ref:computing@@.
+""": """
+**Indice 1.** Les nombres et les comparaisons sont dans la section @@ref:values@@, les formats de
+`printf` dans le tableau de la section @@ref:printing@@, la ligne d'en-tête, la moyenne, le minimum et
+le maximum dans la section @@ref:computing@@.
+""",
+    """
+**Hint 2.**
+
+- The separator is the comma, set in the program: `$1` is the time, `$2` the sensor, `$3` the
+  temperature, `$4` the humidity.
+- Each program must treat the header apart: `stats.awk` and `alerts.awk` skip it, `fahrenheit.awk` keeps
+  and completes it.
+- `awk-check` alone gives four lines on `sensors`, for three programs: `stats.awk` is checked on both
+  files.
+""": """
+**Indice 2.**
+
+- Le séparateur est la virgule, fixée dans le programme : `$1` est l'horodatage, `$2` le capteur, `$3`
+  la température, `$4` l'humidité.
+- Chaque programme doit traiter l'en-tête à part : `stats.awk` et `alerts.awk` le sautent,
+  `fahrenheit.awk` le garde et le complète.
+- `awk-check` seul donne quatre lignes sur `sensors`, pour trois programmes : `stats.awk` est vérifié
+  sur les deux fichiers.
+""",
+    """
+**Hint 3.** On `sensors`, start from this command, which cuts the columns and skips the header, then
+replace its action by the one of each question:
+
+```
+awk 'BEGIN { FS = "," } NR > 1 { print $1, $2, $3, $4 }' /var/lib/sensors/readings.csv | head -n 3
+```
+
+Once a program is in its file:
+
+```
+awk -f /root/awk/stats.awk /var/lib/sensors/readings.csv
+awk-check
+```
+""": """
+**Indice 3.** Sur `sensors`, partez de cette commande, qui découpe les colonnes et saute l'en-tête, puis
+remplacez son action par celle de chaque question :
+
+```
+awk 'BEGIN { FS = "," } NR > 1 { print $1, $2, $3, $4 }' /var/lib/sensors/readings.csv | head -n 3
+```
+
+Une fois un programme dans son fichier :
+
+```
+awk -f /root/awk/stats.awk /var/lib/sensors/readings.csv
+awk-check
+```
 """,
     """
 **For the instructor.** The hidden inputs of `sensors`: one file of every sensor whose temperatures are
@@ -2538,6 +3197,47 @@ l'autre toutes ses températures inférieures à zéro. `awk-check` lance le pro
 `sensors` : `readings.csv` (`stats`) et `freezer.csv` (`stats-freezer`).
 """,
     """
+**Hint 1.** The count, the sum and the average are in the first example of section @@ref:computing@@,
+a maximum that starts from the first value in its second one; the format of a number with one decimal is
+in section @@ref:printing@@.
+""": """
+**Indice 1.** Le compte, la somme et la moyenne sont dans le premier exemple de la section
+@@ref:computing@@, un maximum qui part de la première valeur dans le second ; le format d'un nombre à
+une décimale est dans la section @@ref:printing@@.
+""",
+    """
+**Hint 2.**
+
+- `min 0.0` for `stats`, or `max 0.0` for `stats-freezer`: the variable started at 0. The first reading
+  must replace it, whatever its value.
+- `max 0.0` for `stats` too, with one reading too many: the header was taken as a reading.
+- Count the readings in a variable of your own: in `END`, `NR` also counts the header.
+- `printf` adds no newline: end each of the four lines with `\\n`.
+""": """
+**Indice 2.**
+
+- `min 0.0` pour `stats`, ou `max 0.0` pour `stats-freezer` : la variable est partie de 0. Le premier
+  relevé doit la remplacer, quelle que soit sa valeur.
+- `max 0.0` pour `stats` aussi, avec un relevé de trop : l'en-tête a été pris pour un relevé.
+- Comptez les relevés dans une variable à vous : dans `END`, `NR` compte aussi l'en-tête.
+- `printf` n'ajoute pas de saut de ligne : terminez chacune des quatre lignes par `\\n`.
+""",
+    """
+**Hint 3.** On `sensors`, in `/root/awk/stats.awk`:
+
+```
+{program}```
+
+then `awk-check stats stats-freezer`.
+""": """
+**Indice 3.** Sur `sensors`, dans `/root/awk/stats.awk` :
+
+```
+{program}```
+
+puis `awk-check stats stats-freezer`.
+""",
+    """
 **Solution.** The first reading starts the minimum and the maximum; `printf` rounds the three values:
 
 ```
@@ -2577,6 +3277,51 @@ Les fichiers de l'évaluation ont des températures d'exactement {hot}.0, des hu
 seul chiffre, et des températures comme 9.5 et 4.0 (comparez des nombres, pas des chaînes).
 """,
     """
+**Hint 1.** The widths, the alignment and the `%` sign of `printf` are in the table of section
+@@ref:printing@@, the comparison of numbers and of strings in section @@ref:values@@, `&&` and `||` in
+section @@ref:patterns@@.
+""": """
+**Indice 1.** Les largeurs, l'alignement et le signe `%` de `printf` sont dans le tableau de la section
+@@ref:printing@@, la comparaison des nombres et des chaînes dans la section @@ref:values@@, `&&` et `||`
+dans la section @@ref:patterns@@.
+""",
+    """
+**Hint 2.**
+
+- Alerts at 9.5 or 4.0 °C with a normal humidity: the threshold is between quotes (`$3 > "{hot}"`
+  compares text).
+- A line that starts with `time sensor` is the header: a text compared with a number is compared as
+  text. Skip record 1 with `NR > 1 &&` in front of the two tests joined by `||`, which go between
+  parentheses.
+- Build the format column by column, with one space between two columns: `%s` for the time, then a width
+  for each of the three others (`-` before the width aligns on the left).
+""": """
+**Indice 2.**
+
+- Des alertes à 9.5 ou 4.0 °C avec une humidité normale : le seuil est entre guillemets (`$3 > "{hot}"`
+  compare du texte).
+- Une ligne qui commence par `time sensor` est l'en-tête : un texte comparé à un nombre l'est comme du
+  texte. Sautez l'enregistrement 1 avec `NR > 1 &&` devant les deux tests reliés par `||`, qui vont
+  entre parenthèses.
+- Construisez le format colonne par colonne, avec une espace entre deux colonnes : `%s` pour
+  l'horodatage, puis une largeur pour chacune des trois autres (`-` devant la largeur aligne à gauche).
+""",
+    """
+**Hint 3.** On `sensors`, in `/root/awk/alerts.awk`:
+
+```
+{program}```
+
+then `awk-check alerts`.
+""": """
+**Indice 3.** Sur `sensors`, dans `/root/awk/alerts.awk` :
+
+```
+{program}```
+
+puis `awk-check alerts`.
+""",
+    """
 **Solution.** The constants of the test are not quoted, so the comparisons are numeric; `%-10s`, `%6.1f`
 and `%3d%%` give the columns:
 
@@ -2609,6 +3354,47 @@ séparateur reste la virgule :
 time,sensor,celsius,humidity,fahrenheit
 2025-03-14T06:15:00,roof,-12.5,14,9.5
 ```
+""",
+    """
+**Hint 1.** What happens to the line when a field beyond the last one is assigned is at the end of
+section @@ref:fields@@, with the role of `OFS`; `sprintf`, which rounds without printing, is at the end
+of section @@ref:printing@@.
+""": """
+**Indice 1.** Ce que devient la ligne quand on affecte un champ au-delà du dernier est à la fin de la
+section @@ref:fields@@, avec le rôle d'`OFS` ; `sprintf`, qui arrondit sans afficher, est à la fin de la
+section @@ref:printing@@.
+""",
+    """
+**Hint 2.**
+
+- Assign `$5`, then `print` alone: there is no need to write the five columns again.
+- The commas have become spaces: `FS` is set, but not `OFS`.
+- The header ends with `32.0`: its text counted as 0 in the formula. Give it a rule of its own, that
+  ends with `next`.
+- Values with two decimals, or without any: the result went into `$5` without `sprintf`.
+""": """
+**Indice 2.**
+
+- Affectez `$5`, puis `print` seul : inutile d'écrire à nouveau les cinq colonnes.
+- Les virgules sont devenues des espaces : `FS` est fixé, mais pas `OFS`.
+- L'en-tête se termine par `32.0` : son texte a compté pour 0 dans la formule. Donnez-lui une règle à
+  lui, qui se termine par `next`.
+- Des valeurs à deux décimales, ou sans décimale : le résultat est allé dans `$5` sans `sprintf`.
+""",
+    """
+**Hint 3.** On `sensors`, in `/root/awk/fahrenheit.awk`:
+
+```
+{program}```
+
+then `awk-check fahrenheit`.
+""": """
+**Indice 3.** Sur `sensors`, dans `/root/awk/fahrenheit.awk` :
+
+```
+{program}```
+
+puis `awk-check fahrenheit`.
 """,
     """
 **Solution.** `OFS` must be a comma too, since assigning `$5` rebuilds the line with it:
@@ -2651,6 +3437,53 @@ lignes de leur sortie peuvent venir **dans n'importe quel ordre**, sauf pour `to
 ligne.
 """,
     """
+**Hint 1.** Counting and summing per value, the loop on the indexes and `!seen[k]++` are in section
+@@ref:arrays@@; `substr()` is with the functions on strings of section @@ref:values@@.
+""": """
+**Indice 1.** Compter et additionner par valeur, la boucle sur les indices et `!seen[k]++` sont dans la
+section @@ref:arrays@@ ; `substr()` est avec les fonctions sur les chaînes de la section @@ref:values@@.
+""",
+    """
+**Hint 2.**
+
+- The rule of the lines only fills the array; the results are printed in `END`, once the whole log has
+  been read. Printed for each line, they are running totals: one line of output per request.
+- The index is what you want one line for (an address, a status, a path, a day); the value is what you
+  count or add.
+- Do not sort anything here: `awk-check` and the evaluation accept any order.
+""": """
+**Indice 2.**
+
+- La règle des lignes ne fait que remplir le tableau ; les résultats s'affichent dans `END`, une fois
+  tout le journal lu. Affichés à chaque ligne, ce sont des totaux provisoires : une ligne de sortie par
+  requête.
+- L'indice est ce pour quoi vous voulez une ligne (une adresse, un code d'état, un chemin, un jour) ; la
+  valeur est ce que vous comptez ou additionnez.
+- Ne triez rien ici : `awk-check` et l'évaluation acceptent n'importe quel ordre.
+""",
+    """
+**Hint 3.** On `web`, look at the fields first, then at a complete count, here the requests of each
+method (`$6`, with the quote that precedes it in the log):
+
+```
+awk '{ print $1, $4, $7, $9, $10 }' /var/log/nginx/access.log | head -n 3
+awk '{ count[$6]++ } END { for (m in count) print m, count[m] }' /var/log/nginx/access.log
+```
+
+The four programs also fill an array line after line, then go over it in `END`; `awk-check` checks them.
+""": """
+**Indice 3.** Sur `web`, regardez d'abord les champs, puis un comptage complet, ici les requêtes de
+chaque méthode (`$6`, avec le guillemet qui la précède dans le journal) :
+
+```
+awk '{ print $1, $4, $7, $9, $10 }' /var/log/nginx/access.log | head -n 3
+awk '{ count[$6]++ } END { for (m in count) print m, count[m] }' /var/log/nginx/access.log
+```
+
+Les quatre programmes remplissent eux aussi un tableau ligne après ligne, puis le parcourent dans
+`END` ; `awk-check` les vérifie.
+""",
+    """
 **For the instructor.** The hidden inputs of `web`: two access logs of two and three days (about 60
 requests each), one path clearly in the lead, `304 -` responses, no request in the hours 03 and 04, the
 most active clients without tie (the bonus).
@@ -2672,6 +3505,47 @@ Affichez chaque adresse de client avec son nombre de requêtes, séparés par un
 ```
 192.0.2.7 42
 ```
+""",
+    """
+**Hint 1.** The first example of section @@ref:arrays@@ counts the processes of each user: the count
+of the requests of each client has the same shape.
+""": """
+**Indice 1.** Le premier exemple de la section @@ref:arrays@@ compte les processus de chaque
+utilisateur : le compte des requêtes de chaque client a la même forme.
+""",
+    """
+**Hint 2.**
+
+- Which field is the client, and what must be added to its element at each line? The element needs no
+  initial value.
+- In `END`, the loop gives the **index** (the address); the number is the element of the array at this
+  index.
+- The numbers of your output must add up to the number of lines of the log, given by
+  `wc -l /var/log/nginx/access.log`.
+""": """
+**Indice 2.**
+
+- Quel champ est le client, et que faut-il ajouter à son élément à chaque ligne ? L'élément n'a pas
+  besoin de valeur initiale.
+- Dans `END`, la boucle donne l'**indice** (l'adresse) ; le nombre est l'élément du tableau à cet
+  indice.
+- Les nombres de votre sortie doivent avoir pour somme le nombre de lignes du journal, donné par
+  `wc -l /var/log/nginx/access.log`.
+""",
+    """
+**Hint 3.** On `web`, in `/root/awk/per-client.awk`:
+
+```
+{program}```
+
+then `awk-check per-client`.
+""": """
+**Indice 3.** Sur `web`, dans `/root/awk/per-client.awk` :
+
+```
+{program}```
+
+puis `awk-check per-client`.
 """,
     """
 **Solution.**
@@ -2704,6 +3578,43 @@ Affichez chaque code d'état avec le nombre total d'octets envoyés avec lui, s�
 Un `-` compte pour 0 octet : un code dont toutes les réponses ont envoyé `-` (comme `304`) est affiché avec `0`.
 """,
     """
+**Hint 1.** The second example of section @@ref:arrays@@ adds the memory of each command; what `-` is
+worth in an addition is in section @@ref:values@@.
+""": """
+**Indice 1.** Le second exemple de la section @@ref:arrays@@ additionne la mémoire de chaque commande ;
+ce que vaut `-` dans une addition est dans la section @@ref:values@@.
+""",
+    """
+**Hint 2.**
+
+- One status per element, and `+=` with the number of bytes: `++` would count the requests.
+- The line `304 0` is missing: a test such as `$10 != "-"` keeps the element from being created. No test
+  is needed.
+- To see the lines concerned: `awk '$10 == "-"' /var/log/nginx/access.log | head -n 3`.
+""": """
+**Indice 2.**
+
+- Un code d'état par élément, et `+=` avec le nombre d'octets : `++` compterait les requêtes.
+- La ligne `304 0` manque : un test comme `$10 != "-"` empêche l'élément d'être créé. Aucun test n'est
+  nécessaire.
+- Pour voir les lignes concernées : `awk '$10 == "-"' /var/log/nginx/access.log | head -n 3`.
+""",
+    """
+**Hint 3.** On `web`, in `/root/awk/bytes-per-status.awk`:
+
+```
+{program}```
+
+then `awk-check bytes-per-status`.
+""": """
+**Indice 3.** Sur `web`, dans `/root/awk/bytes-per-status.awk` :
+
+```
+{program}```
+
+puis `awk-check bytes-per-status`.
+""",
+    """
 **Solution.** `-` is 0 when added: no test is needed, and the element exists, at 0, for a status that
 sent nothing:
 
@@ -2732,6 +3643,49 @@ chemin est en tête : il n'y a pas d'ex aequo) :
 ```
 57 /index.html
 ```
+""",
+    """
+**Hint 1.** The count per value is in section @@ref:arrays@@, the search of a maximum in section
+@@ref:computing@@: here it goes over the elements of the array, in `END`. The `if` and its braces are in
+section @@ref:patterns@@.
+""": """
+**Indice 1.** Le compte par valeur est dans la section @@ref:arrays@@, la recherche d'un maximum dans la
+section @@ref:computing@@ : elle parcourt ici les éléments du tableau, dans `END`. Le `if` et ses
+accolades sont dans la section @@ref:patterns@@.
+""",
+    """
+**Hint 2.**
+
+- When a count is larger than the largest one so far, keep **two** things: the count and its path.
+- The right number with a wrong path: the `if` has no braces, and only its first statement depends on
+  the test.
+- Several lines of output: the `print` is in the loop. It goes after it.
+- To compare: `awk '{ print $7 }' /var/log/nginx/access.log | sort | uniq -c | sort -nr | head -n 3`.
+""": """
+**Indice 2.**
+
+- Quand un compte dépasse le plus grand trouvé jusque-là, gardez **deux** choses : le compte et son
+  chemin.
+- Le bon nombre avec un mauvais chemin : le `if` n'a pas d'accolades, et seule sa première instruction
+  dépend du test.
+- Plusieurs lignes de sortie : le `print` est dans la boucle. Sa place est après elle.
+- Pour comparer : `awk '{ print $7 }' /var/log/nginx/access.log | sort | uniq -c | sort -nr | head -n
+  3`.
+""",
+    """
+**Hint 3.** On `web`, in `/root/awk/top-page.awk`:
+
+```
+{program}```
+
+then `awk-check top-page`.
+""": """
+**Indice 3.** Sur `web`, dans `/root/awk/top-page.awk` :
+
+```
+{program}```
+
+puis `awk-check top-page`.
 """,
     """
 **Solution.** The counts, then the largest one in `END` (`most` starts at 0, and every count is at least
@@ -2765,6 +3719,48 @@ visiteurs), séparés par une espace :
 
 Un client qui revient le même jour compte une fois ; un client qui vient deux jours différents compte pour chacun
 des deux.
+""",
+    """
+**Hint 1.** `substr()` cuts the day out of the date (section @@ref:values@@); counting different
+values, with an index made of a pair, is the last example of section @@ref:arrays@@.
+""": """
+**Indice 1.** `substr()` découpe le jour dans la date (section @@ref:values@@) ; compter des valeurs
+différentes, avec un indice formé d'une paire, est le dernier exemple de la section @@ref:arrays@@.
+""",
+    """
+**Hint 2.**
+
+- `$4` starts with `[`: check the day on its own,
+  `awk '{ print substr($4, 2, 11) }' /var/log/nginx/access.log | uniq -c` must give one line per day.
+- Two arrays: one remembers the pairs already met, the other one counts the visitors of each day.
+- Numbers as large as those of `uniq -c`: you count the requests, not the clients.
+- The first day right, the others much too small or missing: the pairs are reduced to the address, and a
+  client that comes back another day is not counted again.
+""": """
+**Indice 2.**
+
+- `$4` commence par `[` : vérifiez le jour seul,
+  `awk '{ print substr($4, 2, 11) }' /var/log/nginx/access.log | uniq -c` doit donner une ligne par
+  jour.
+- Deux tableaux : l'un retient les paires déjà rencontrées, l'autre compte les visiteurs de chaque jour.
+- Des nombres aussi grands que ceux de `uniq -c` : vous comptez les requêtes, pas les clients.
+- Le premier jour juste, les autres beaucoup trop petits ou absents : les paires sont réduites à
+  l'adresse, et un client qui revient un autre jour n'est pas compté à nouveau.
+""",
+    """
+**Hint 3.** On `web`, in `/root/awk/daily-visitors.awk`:
+
+```
+{program}```
+
+then `awk-check daily-visitors`.
+""": """
+**Indice 3.** Sur `web`, dans `/root/awk/daily-visitors.awk` :
+
+```
+{program}```
+
+puis `awk-check daily-visitors`.
 """,
     """
 **Solution.** The day is the characters 2 to 12 of `$4`; a pair (day, address) counts the first time it
@@ -2802,6 +3798,62 @@ Section @@ref:sorting@@. Deux programmes de plus sur le journal d'accès de `web
 2. `hourly.awk` : pour chaque heure de la journée de `00` à `23`, dans cet ordre, l'heure sur deux chiffres et le
    nombre de requêtes faites pendant cette heure, tous jours confondus ; une heure sans requête est affichée avec
    0 : `07 12`.
+""",
+    """
+**Hint 1.** `print` into a command and the loop on indexes known in advance are in section
+@@ref:sorting@@; the hour is cut out of `$4` by `substr()` (section @@ref:values@@) and written on two
+digits by `sprintf` (section @@ref:printing@@).
+""": """
+**Indice 1.** `print` vers une commande et la boucle sur des indices connus d'avance sont dans la
+section @@ref:sorting@@ ; l'heure se découpe dans `$4` avec `substr()` (section @@ref:values@@) et
+s'écrit sur deux chiffres avec `sprintf` (section @@ref:printing@@).
+""",
+    """
+**Hint 2.**
+
+- `top-clients.awk`: sort on the first field, numerically, decreasing. With `sort -r` alone the most
+  active client is not the first one: `9` comes after `1` in a text. `head` goes in the same command
+  string, after a `|`.
+- `hourly.awk`: the hours `00` to `09` all at 0 mean that the loop reads `requests[7]` where the log
+  gave `requests["07"]`: turn the counter into two digits before you use it as an index.
+- `awk-check hourly` expects `03 0` and you print `03` alone: the element is empty, `+ 0` makes a number
+  of it.
+""": """
+**Indice 2.**
+
+- `top-clients.awk` : triez sur le premier champ, numériquement, en ordre décroissant. Avec `sort -r`
+  seul, le client le plus actif n'est pas le premier : `9` vient après `1` dans un texte. `head` va dans
+  la même chaîne de commande, après un `|`.
+- `hourly.awk` : les heures `00` à `09` toutes à 0 veulent dire que la boucle lit `requests[7]` là où le
+  journal a donné `requests["07"]` : mettez le compteur sur deux chiffres avant de vous en servir comme
+  indice.
+- `awk-check hourly` attend `03 0` et vous affichez `03` seul : l'élément est vide, `+ 0` en fait un
+  nombre.
+""",
+    """
+**Hint 3.** On `web`, in `/root/awk/top-clients.awk`:
+
+```
+{top}```
+
+and in `/root/awk/hourly.awk`:
+
+```
+{hourly}```
+
+then `awk-check top-clients hourly`.
+""": """
+**Indice 3.** Sur `web`, dans `/root/awk/top-clients.awk` :
+
+```
+{top}```
+
+et dans `/root/awk/hourly.awk` :
+
+```
+{hourly}```
+
+puis `awk-check top-clients hourly`.
 """,
     """
 **Solution.** `top-clients.awk` prints into one `sort` (no `close()` needed: nothing comes after):

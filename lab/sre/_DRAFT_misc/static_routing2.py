@@ -38,7 +38,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict, List
 
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from net_config import REMOUNT_PROC_SYS_CMD, set_ip_forward
 from policy_routing import MAIN_TABLE, get_route_tables
 from server_echo_helpers import get_http_echo, install_echo_server
@@ -1015,6 +1015,30 @@ On `lpm_r1`, without changing its two routes:
 3. with **two routes** only. Check each case with `ip route get`, and ping `{srv}` and `{new_host}`.
 """).format(block=p.block('lpm'), srv=srv, new=p.lpm_new, far_other=p.lpm_far_other.ip, other=p.lpm_other.ip,
             new_host=p.lpm_new_host.ip)
+            + hint(tr("""
+**Hint 1.** The example table at the start of section @@ref:lpm@@ is the situation of `lpm_r1`; the
+*host route* and the three `ip route` commands to check with come right after it. The addresses of the
+neighbours are in the addressing plan of the question "How the lab works".
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `ip route show match {srv}` lists the routes that hold the address: the one you add must be more
+  specific than all of them, and hold nothing but what the step asks for.
+- A route to the whole of `{far}` would also move `{other}`: `ip route get {other}` must still give
+  `lpm_b`.
+- The next hop is the address of `lpm_a` on the link it shares with `lpm_r1`.
+  `Error: Nexthop has invalid gateway.` means that you took its address on another network.
+- A wrong route stays in the table beside the right one: remove it with `ip route del`.
+""").format(far=p.subnet('lpm_far'), other=p.lpm_far_other.ip, srv=srv), level=2)
+            + hint(tr("""
+**Hint 3.** On `lpm_r1`:
+
+```
+ip route add {srv}/32 via {a}
+ip route add {new} via {a}
+```
+""").format(srv=srv, a=a_la, new=p.lpm_new), level=3)
             + instructor(tr("""
 **Solution.** On `lpm_r1`:
 
@@ -1071,6 +1095,30 @@ On `sum_r1`:
 
 Check with `ping` from `sum_r1` (the first address of each network) and `ip route get`.
 """).format(nets=nets2, r3net=p.sum_r3_net)
+            + hint(tr("""
+**Hint 1.** The rule that merges two prefixes, with an example that merges and one that does not, is
+in the first paragraph of section @@ref:summary@@; the end of the section names a Python function that
+checks the result.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Merge by pairs, in the order of the third octet: two /24 give a /23 when the lower of their two third
+  octets is even, two /23 give a /22 when it is a multiple of 4. Stop when nothing merges any more.
+- Six is not a power of two: one prefix cannot hold exactly six /24. If yours also holds `{r3net}`, it
+  is too wide.
+- `Error: Invalid prefix for given prefix length.` means that the address you typed is not the first one
+  of a prefix of that length.
+""").format(r3net=p.sum_r3_net), level=2)
+            + hint(tr("""
+**Hint 3.** The first four networks make a /22, the last two a /23. On `sum_r1`:
+
+```
+ip route add {s1} via {r2}
+ip route add {s2} via {r2}
+ip route add {r3net} via {r3}
+```
+""").format(r3net=p.sum_r3_net, s1=p.sum_summaries[0], s2=p.sum_summaries[1], r2=r2_l12, r3=r3_l13), level=3)
             + instructor(tr("""
 **Solution.** The six /24 are a /22 and the /23 after it; a /21 would also hold `{r3net}` and the
 eighth /24. On `sum_r1`:
@@ -1133,6 +1181,37 @@ used yet.
    `traceroute` the router may stay silent for a few seconds: section @@ref:fix@@.
 """).format(summary=p.null_summary, lans=", ".join(f"`{n}`" for n in p.null_lans), unused=p.null_unused,
             unused_host=p.null_unused_host.ip, quarantined=p.null_quarantined, bogon=p.null_bogon)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:types@@ gives the command of each type and what the sender
+sees; its last paragraph describes this very loop and says on which router, and for which prefix, to
+stop it.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A null route has no next hop: the type, then the prefix, without `via`.
+- On `null_r2`, the route must be more specific than the default route and less than those of the three
+  networks in use: those keep winning. On `null_r1`, the route of the quarantined network only has to be
+  more specific than the summary, which stays in place.
+- Test from `null_h1`, not from the router that holds the route: there `ping` prints an error of its own
+  (`No route to host`, `Invalid argument`), not the message to obtain.
+- What follows `From` tells which router answered: `null_r2` for the unused network, `null_r1` for the
+  quarantined one.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `null_r2`:
+
+```
+ip route add unreachable {summary}
+```
+
+On `null_r1`:
+
+```
+ip route add prohibit {quarantined}
+ip route add blackhole {bogon}
+```
+""").format(summary=p.null_summary, quarantined=p.null_quarantined, bogon=p.null_bogon), level=3)
             + instructor(tr("""
 **Solution.** The ping gets `From {r2} icmp_seq=1 Time to live exceeded`: the request goes back and
 forth between `null_r1` and `null_r2` (`traceroute` shows them in turn) until its TTL, 64, reaches 0
@@ -1200,6 +1279,45 @@ address on `lo`: `{id2}` and `{id3}`.
 """).format(lan1=p.p2p_lan1, lan3=p.p2p_lan3, id2=p.p2p_id2, id3=p.p2p_id3, r1=p.p2p_r1, r2=p.p2p_r2,
             id3_ip=p.p2p_id3.ip, id2_ip=p.p2p_id2.ip, lan1_host=p.lan_host(p.p2p_lan1).ip,
             lan3_host=p.lan_host(p.p2p_lan3).ip)
+            + hint(tr("""
+**Hint 1.** Both links are in section @@ref:p2p@@: the two addresses of a /31 in its first paragraph,
+then the two ways of telling the kernel that a neighbour without a subnet is on the link.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The order matters on `p2p_r2` and `p2p_r3`: first the route that puts the neighbour's /32 on the
+  interface (`dev`, without `via`), then the routes through that neighbour. In the other order the
+  kernel answers `Error: Nexthop has invalid gateway.`
+- An unnumbered link needs its /32 route at **both** ends: with one end only, the ping gets no answer.
+- `p2p_r2`, in the middle, must know both networks. If a plain ping from `p2p_r1` works but the one with
+  `-I {lan1_host}` gets nothing, `p2p_r2` has no route back to `{lan1}`.
+""").format(lan1=p.p2p_lan1, lan1_host=p.lan_host(p.p2p_lan1).ip), level=2)
+            + hint(tr("""
+**Hint 3.** On `p2p_r1`:
+
+```
+ip addr add {r1} dev eth0
+ip route add {lan3} via {r2_ip}
+```
+
+On `p2p_r2`:
+
+```
+ip addr add {r2} dev eth0
+ip route add {id3_ip}/32 dev eth1
+ip route add {lan3} via {id3_ip}
+ip route add {lan1} via {r1_ip}
+```
+
+On `p2p_r3`:
+
+```
+ip route add {id2_ip}/32 dev eth0
+ip route add default via {id2_ip}
+```
+""").format(r1=p.p2p_r1, r2=p.p2p_r2, r1_ip=p.p2p_r1.ip, r2_ip=p.p2p_r2.ip, lan1=p.p2p_lan1,
+                  lan3=p.p2p_lan3, id2_ip=p.p2p_id2.ip, id3_ip=p.p2p_id3.ip), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1271,6 +1389,47 @@ gateway.
    `lan_dev` stores which MAC address for `{x1}`?
 5. Make the settings of steps 3 and 4 permanent in a file of `/etc/sysctl.d/` on `lan_r1`.
 """).format(x1=x1, lab=lab, x2=x2, dev=p.lan_dev)
+            + hint(tr("""
+**Hint 1.** Redirects, proxy ARP and the files of `/etc/sysctl.d/` are, in this order, in section
+@@ref:lan@@. The line that adds a route in `/etc/network/interfaces` is at the end of section
+@@ref:backup@@ (*Making the routes permanent*).
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Do step 1 before step 2: once `lan_h1` has its own route, `lan_r1` no longer sees these packets and
+  sends no redirect.
+- Test the file and not only the command: `ifdown eth0; ifup eth0` on `lan_h1`, then `ip route`. The
+  `up` line must stand in the stanza of `eth0`, under its `address`.
+- Read both redirect settings again (`all` **and** `eth0`): one left at 1 is enough for `lan_r1` to go
+  on sending them.
+- To test proxy ARP without opening `lan_dev`, ping `{dev}` from `lan_x1`: the reply of the appliance
+  needs the same ARP answer. `tcpdump -eni eth0 arp` on `lan_r1` shows who answers, and with which MAC
+  address.
+""").format(dev=p.lan_dev.ip), level=2)
+            + hint(tr("""
+**Hint 3.** On `lan_h1`:
+
+```
+ip route add {lab} via {r2}
+```
+
+and, in `/etc/network/interfaces`, at the end of the stanza of `eth0`:
+
+```
+    up ip route add {lab} via {r2}
+```
+
+On `lan_r1`, in `/etc/sysctl.d/90-lan.conf`:
+
+```
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.eth0.send_redirects = 0
+net.ipv4.conf.eth0.proxy_arp = 1
+```
+
+then `sysctl -p /etc/sysctl.d/90-lan.conf`, which applies the three settings at once.
+""").format(lab=lab, r2=r2_lan), level=3)
             + instructor(tr("""
 **Solution.** The first reply is followed by `From {r1} icmp_seq=… Redirect Host(New nexthop: {r2})`;
 `ip route get {x2}` then shows `via {r2} … cache <redirected> expires 300sec`. `lan_dev` asks its ARP for
@@ -1313,7 +1472,7 @@ and `eth0` at 0), `lan_proxy_arp` (3: `lan_dev` pings `{x1}`), `lan_route_saved`
         mgmt, mon = p.src_mgmt.ip, ip('src_mon', 'src_net').ip
         mgmt_answers = ping('src_mon', mgmt)
         echo = get_http_echo(self, 'src_r1', mon, port=80)
-        hint = get_route_get(self, 'src_r1', mon).get('prefsrc')
+        src_hint = get_route_get(self, 'src_r1', mon).get('prefsrc')
         lan_answers = ping('src_mon', ip('src_r1', 'src_lan').ip)
         self.question_dummy(
             section=self.section(0),
@@ -1328,6 +1487,36 @@ on `src_mon` prints the address it sees: `curl http://{mon}/` on `src_r1` (line 
 1. Make `src_mon` reach the management address and the network `src_lan` of `src_r1` (`{lan}`).
 2. Make every packet `src_r1` sends to `src_mon` leave with the management address as source.
 """).format(mon=mon, mgmt=mgmt, lan=p.subnet('src_lan'))
+            + hint(tr("""
+**Hint 1.** The `src` hint and its command are in section @@ref:src@@, whose last paragraph says what
+the neighbours need for such an address to be reachable.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Start with `src_r2`: as long as it has no route to the management address, `curl` stays stuck as soon
+  as `src_r1` uses that address (the replies are lost).
+- On `src_r1`, change the default route it already has with `replace`: `add` answers
+  `RTNETLINK answers: File exists`.
+- `Error: Invalid prefsrc address.` means that the address after `src` is not one of `src_r1`'s.
+- `ip route get {mon}` on `src_r1` shows the source before any packet leaves; the ping that proves step
+  1 is made from `src_mon`.
+""").format(mon=mon), level=2)
+            + hint(tr("""
+**Hint 3.** On `src_r2`:
+
+```
+ip route add {mgmt}/32 via {l12}
+ip route add {lan} via {l12}
+```
+
+On `src_r1`:
+
+```
+ip route replace default via {r2} src {mgmt}
+```
+""").format(l12=ip('src_r1', 'src_l12').ip, mgmt=mgmt, lan=p.subnet('src_lan'), r2=ip('src_r2',
+                  'src_l12').ip), level=3)
             + instructor(tr("""
 **Solution.** Without a hint `src_r1` uses the address of its outgoing interface, `{l12}`. On `src_r2`:
 
@@ -1347,7 +1536,7 @@ On `src_r1`: `ip route replace default via {r2} src {mgmt}`. Grading: `src_mgmt_
                                grade=4 * int(echo.get('client_ip') == str(mgmt)),
                                description=tr("src_mon sees src_r1 under its management address"))
         self.add_grade_element(title=no_tr("src_route_hint"), max_grade=1, grade_part=part6,
-                               grade=int(hint == str(mgmt)), description=tr("the src of src_r1's route"))
+                               grade=int(src_hint == str(mgmt)), description=tr("the src of src_r1's route"))
         self.add_grade_element(title=no_tr("src_lan_reachable"), max_grade=3, grade_part=part6,
                                grade=3 * int(lan_answers), description=tr("src_mon reaches src_lan"))
 
@@ -1399,6 +1588,46 @@ way). Their interfaces are configured by ifupdown (`/etc/network/interfaces`).
 5. Against a cable pulled out of the routers' own `eth1`: make both routers ignore the routes of
    `eth1` when it loses its carrier.
 """).format(c=p.subnet('bak_c1'), b=p.subnet('bak_b12'))
+            + hint(tr("""
+**Hint 1.** Section @@ref:backup@@ has it all: the two routes with their metrics, the three kinds of
+failure in the order of steps 2, 5 and 3 (the setting of step 5 is in the second one), and at its end
+the `up` lines of `/etc/network/interfaces`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- On each router, both routes have the prefix of the **other** LAN; only the next hop (the address of
+  the other router on the link used) and the metric change. `RTNETLINK answers: File exists` for the
+  second one means that it has the same metric as the first.
+- Step 2: follow the reply as well as the request. `ip route get <address of bak_h1>` on `bak_r2` tells
+  by which link the reply leaves.
+- After an `ip link set eth1 down` then `up`, `ifup eth1` alone adds nothing (`already configured`):
+  `ifdown eth1; ifup eth1`, and look at `ip route` on both routers.
+- Before the evaluation, `eth1` of `bak_carrier` is up again, and `ip route get` gives the address on
+  the carrier's side on `bak_r1` **and** on `bak_r2`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `bak_r1`:
+
+```
+ip route add {lan2} via {r2c} metric 10
+ip route add {lan2} via {r2b} metric 100
+sysctl -w net.ipv4.conf.eth1.ignore_routes_with_linkdown=1
+```
+
+On `bak_r2`:
+
+```
+ip route add {lan1} via {r1c} metric 10
+ip route add {lan1} via {r1b} metric 100
+sysctl -w net.ipv4.conf.eth1.ignore_routes_with_linkdown=1
+```
+
+In `/etc/network/interfaces` of each router, the same two routes, each on a line `up ip route add …`:
+the one with `metric 10` at the end of the stanza of `eth1`, the one with `metric 100` at the end of
+that of `eth2`.
+""").format(lan1=p.subnet('bak_lan1'), lan2=p.subnet('bak_lan2'), r1c=far7['bak_r2'][1],
+                  r1b=far7['bak_r2'][2], r2c=far7['bak_r1'][1], r2b=far7['bak_r1'][2]), level=3)
             + instructor(tr("""
 **Solution.** On `bak_r1` (on `bak_r2` the same with `{lan1}`, `{r1c}` and `{r1b}`):
 
@@ -1476,6 +1705,64 @@ forgotten null route, a wrong default route, and a route whose prefix is too sho
 Find and fix each fault, on the machine that holds it. Use the method of section @@ref:fix@@: what
 `ping` prints, then `ip route get`, `ip neigh` and `tcpdump` hop by hop, in both directions.
 """)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:fix@@ goes from what `ping` prints to the place to look at, and
+the list of commands under it is what to run on each machine. The prefix that each network should have
+is in the column *prefix* of the addressing plan of the question "How the lab works".
+"""))
+            + hint(tr("""
+**Hint 2.** Fix one thing at a time, then ping again: a fault hides the next one. For each machine of
+the path:
+
+- *Hosts*: is the mask of `ip -br addr` the one of the LAN? is the next hop of the default route an
+  address that exists in the plan? `From <the host itself> … Destination Host Unreachable` points to one
+  or the other.
+- *Routers*: `sysctl net.ipv4.ip_forward`, then `ip route`, line by line: a type at the start of a line
+  (`unreachable`, `blackhole`), a next hop that nobody has (`FAILED` in `ip neigh`), a prefix that does
+  not hold the whole LAN, a LAN that has no line.
+- When the ping prints nothing, `tcpdump -ni any icmp` on one machine of the path after the other: a
+  request that enters a router and does not leave it is dropped there; a request that reaches the
+  destination, and whose reply never comes back, is a fault of the **way back**.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `fix_h1`:
+
+```
+ip route replace default via {r1_lan1}
+```
+
+On `fix_h2`:
+
+```
+ip addr del {h2_wrong} dev eth0
+ip addr add {h2_ok} dev eth0
+ip route replace default via {r2_lan2}
+```
+
+On `fix_r1`:
+
+```
+ip route replace {lan3} via {r2_l12}
+```
+
+On `fix_r2`:
+
+```
+sysctl -w net.ipv4.ip_forward=1
+ip route del blackhole {h3}/32
+ip route del {low}
+ip route add {lan3} via {r3_l23}
+```
+
+On `fix_r3`:
+
+```
+ip route add {lan1} via {r2_l23}
+```
+""").format(h2_wrong=p.fix_h2_wrong, h2_ok=ip('fix_h2', 'fix_lan2'), r2_lan2=ip('fix_r2',
+                  'fix_lan2').ip, lan3=p.subnet('fix_lan3'), r2_l12=r1_l12, lan1=p.subnet('fix_lan1'),
+                  r2_l23=r2_l23, h3=h3, r1_lan1=ip('fix_r1', 'fix_lan1').ip, low=p.fix_lan3_low,
+                  r3_l23=r3_l23), level=3)
             + instructor(tr("""
 **Solution.** The seven faults and their fix:
 
@@ -2069,6 +2356,51 @@ Sur `lpm_r1`, sans modifier ses deux routes :
    `{new_host}`.
 """,
     """
+**Hint 1.** The example table at the start of section @@ref:lpm@@ is the situation of `lpm_r1`; the
+*host route* and the three `ip route` commands to check with come right after it. The addresses of the
+neighbours are in the addressing plan of the question "How the lab works".
+""": """
+**Indice 1.** Le tableau d'exemple au début de la section @@ref:lpm@@ est la situation de `lpm_r1` ; la
+*route d'hôte* et les trois commandes `ip route` de vérification viennent juste après. Les adresses des
+voisins sont dans le plan d'adressage de la question « Fonctionnement du TP ».
+""",
+    """
+**Hint 2.**
+
+- `ip route show match {srv}` lists the routes that hold the address: the one you add must be more
+  specific than all of them, and hold nothing but what the step asks for.
+- A route to the whole of `{far}` would also move `{other}`: `ip route get {other}` must still give
+  `lpm_b`.
+- The next hop is the address of `lpm_a` on the link it shares with `lpm_r1`.
+  `Error: Nexthop has invalid gateway.` means that you took its address on another network.
+- A wrong route stays in the table beside the right one: remove it with `ip route del`.
+""": """
+**Indice 2.**
+
+- `ip route show match {srv}` liste les routes qui contiennent l'adresse : celle que vous ajoutez doit
+  être plus spécifique que toutes, et ne contenir que ce que demande l'étape.
+- Une route vers tout `{far}` déplacerait aussi `{other}` : `ip route get {other}` doit toujours donner
+  `lpm_b`.
+- Le prochain saut est l'adresse de `lpm_a` sur le lien qu'il partage avec `lpm_r1`.
+  `Error: Nexthop has invalid gateway.` veut dire que vous avez pris son adresse sur un autre réseau.
+- Une route fausse reste dans la table à côté de la bonne : retirez-la avec `ip route del`.
+""",
+    """
+**Hint 3.** On `lpm_r1`:
+
+```
+ip route add {srv}/32 via {a}
+ip route add {new} via {a}
+```
+""": """
+**Indice 3.** Sur `lpm_r1` :
+
+```
+ip route add {srv}/32 via {a}
+ip route add {new} via {a}
+```
+""",
+    """
 **Solution.** On `lpm_r1`:
 
 ```
@@ -2123,6 +2455,52 @@ Sur `sum_r1` :
 2. joignez le réseau de `sum_r3` par `sum_r3`.
 
 Vérifiez avec `ping` depuis `sum_r1` (la première adresse de chaque réseau) et avec `ip route get`.
+""",
+    """
+**Hint 1.** The rule that merges two prefixes, with an example that merges and one that does not, is
+in the first paragraph of section @@ref:summary@@; the end of the section names a Python function that
+checks the result.
+""": """
+**Indice 1.** La règle qui fusionne deux préfixes, avec un exemple qui fusionne et un qui ne fusionne
+pas, est dans le premier paragraphe de la section @@ref:summary@@ ; la fin de la section nomme une
+fonction Python qui vérifie le résultat.
+""",
+    """
+**Hint 2.**
+
+- Merge by pairs, in the order of the third octet: two /24 give a /23 when the lower of their two third
+  octets is even, two /23 give a /22 when it is a multiple of 4. Stop when nothing merges any more.
+- Six is not a power of two: one prefix cannot hold exactly six /24. If yours also holds `{r3net}`, it
+  is too wide.
+- `Error: Invalid prefix for given prefix length.` means that the address you typed is not the first one
+  of a prefix of that length.
+""": """
+**Indice 2.**
+
+- Fusionnez deux par deux, dans l'ordre du troisième octet : deux /24 donnent un /23 quand le plus petit
+  de leurs deux troisièmes octets est pair, deux /23 donnent un /22 quand c'est un multiple de 4.
+  Arrêtez-vous quand plus rien ne fusionne.
+- Six n'est pas une puissance de deux : un seul préfixe ne peut pas contenir exactement six /24. Si le
+  vôtre contient aussi `{r3net}`, il est trop large.
+- `Error: Invalid prefix for given prefix length.` veut dire que l'adresse tapée n'est pas la première
+  d'un préfixe de cette longueur.
+""",
+    """
+**Hint 3.** The first four networks make a /22, the last two a /23. On `sum_r1`:
+
+```
+ip route add {s1} via {r2}
+ip route add {s2} via {r2}
+ip route add {r3net} via {r3}
+```
+""": """
+**Indice 3.** Les quatre premiers réseaux font un /22, les deux derniers un /23. Sur `sum_r1` :
+
+```
+ip route add {s1} via {r2}
+ip route add {s2} via {r2}
+ip route add {r3net} via {r3}
+```
 """,
     """
 **Solution.** The six /24 are a /22 and the /23 after it; a /21 would also hold `{r3net}` and the
@@ -2183,6 +2561,65 @@ Sections @@ref:types@@ et @@ref:lpm@@. Le routeur de cœur `null_r1` joint le si
 4. Le réseau `{bogon}` ne doit jamais recevoir de réponse : sur `null_r1`, une route de type `blackhole` pour lui
    (avant, `null_h1` obtient *Destination Net Unreachable* ; après, rien). Juste après un `traceroute`, le routeur
    peut rester muet quelques secondes : section @@ref:fix@@.
+""",
+    """
+**Hint 1.** The table of section @@ref:types@@ gives the command of each type and what the sender
+sees; its last paragraph describes this very loop and says on which router, and for which prefix, to
+stop it.
+""": """
+**Indice 1.** Le tableau de la section @@ref:types@@ donne la commande de chaque type et ce que voit
+l'émetteur ; son dernier paragraphe décrit exactement cette boucle et dit sur quel routeur, et pour quel
+préfixe, l'arrêter.
+""",
+    """
+**Hint 2.**
+
+- A null route has no next hop: the type, then the prefix, without `via`.
+- On `null_r2`, the route must be more specific than the default route and less than those of the three
+  networks in use: those keep winning. On `null_r1`, the route of the quarantined network only has to be
+  more specific than the summary, which stays in place.
+- Test from `null_h1`, not from the router that holds the route: there `ping` prints an error of its own
+  (`No route to host`, `Invalid argument`), not the message to obtain.
+- What follows `From` tells which router answered: `null_r2` for the unused network, `null_r1` for the
+  quarantined one.
+""": """
+**Indice 2.**
+
+- Une route nulle n'a pas de prochain saut : le type, puis le préfixe, sans `via`.
+- Sur `null_r2`, la route doit être plus spécifique que la route par défaut et moins que celles des
+  trois réseaux utilisés : ceux-ci continuent de l'emporter. Sur `null_r1`, il suffit que la route du
+  réseau en quarantaine soit plus spécifique que le résumé, qui reste en place.
+- Testez depuis `null_h1`, et non depuis le routeur qui porte la route : là, `ping` affiche une erreur à
+  lui (`No route to host`, `Invalid argument`), pas le message à obtenir.
+- Ce qui suit `From` dit quel routeur a répondu : `null_r2` pour le réseau inutilisé, `null_r1` pour
+  celui en quarantaine.
+""",
+    """
+**Hint 3.** On `null_r2`:
+
+```
+ip route add unreachable {summary}
+```
+
+On `null_r1`:
+
+```
+ip route add prohibit {quarantined}
+ip route add blackhole {bogon}
+```
+""": """
+**Indice 3.** Sur `null_r2` :
+
+```
+ip route add unreachable {summary}
+```
+
+Sur `null_r1` :
+
+```
+ip route add prohibit {quarantined}
+ip route add blackhole {bogon}
+```
 """,
     """
 **Solution.** The ping gets `From {r2} icmp_seq=1 Time to live exceeded`: the request goes back and
@@ -2248,6 +2685,81 @@ routeur sur `lo` : `{id2}` et `{id3}`.
    Faites en sorte que `p2p_r2` joigne `{id3_ip}` et que `p2p_r3` joigne `{id2_ip}`.
 3. `p2p_r3` joint tout par une route par défaut via `{id2_ip}`.
 4. Les deux réseaux se joignent : `ping -I {lan1_host} {lan3_host}` sur `p2p_r1`.
+""",
+    """
+**Hint 1.** Both links are in section @@ref:p2p@@: the two addresses of a /31 in its first paragraph,
+then the two ways of telling the kernel that a neighbour without a subnet is on the link.
+""": """
+**Indice 1.** Les deux liens sont dans la section @@ref:p2p@@ : les deux adresses d'un /31 dans son
+premier paragraphe, puis les deux façons de dire au noyau qu'un voisin sans sous-réseau est sur le lien.
+""",
+    """
+**Hint 2.**
+
+- The order matters on `p2p_r2` and `p2p_r3`: first the route that puts the neighbour's /32 on the
+  interface (`dev`, without `via`), then the routes through that neighbour. In the other order the
+  kernel answers `Error: Nexthop has invalid gateway.`
+- An unnumbered link needs its /32 route at **both** ends: with one end only, the ping gets no answer.
+- `p2p_r2`, in the middle, must know both networks. If a plain ping from `p2p_r1` works but the one with
+  `-I {lan1_host}` gets nothing, `p2p_r2` has no route back to `{lan1}`.
+""": """
+**Indice 2.**
+
+- L'ordre compte sur `p2p_r2` et `p2p_r3` : d'abord la route qui place le /32 du voisin sur l'interface
+  (`dev`, sans `via`), puis les routes par ce voisin. Dans l'autre ordre, le noyau répond
+  `Error: Nexthop has invalid gateway.`
+- Un lien non numéroté demande sa route /32 aux **deux** extrémités : avec une seule, le ping reste sans
+  réponse.
+- `p2p_r2`, au milieu, doit connaître les deux réseaux. Si un simple ping depuis `p2p_r1` fonctionne
+  mais que celui avec `-I {lan1_host}` n'obtient rien, `p2p_r2` n'a pas de route de retour vers
+  `{lan1}`.
+""",
+    """
+**Hint 3.** On `p2p_r1`:
+
+```
+ip addr add {r1} dev eth0
+ip route add {lan3} via {r2_ip}
+```
+
+On `p2p_r2`:
+
+```
+ip addr add {r2} dev eth0
+ip route add {id3_ip}/32 dev eth1
+ip route add {lan3} via {id3_ip}
+ip route add {lan1} via {r1_ip}
+```
+
+On `p2p_r3`:
+
+```
+ip route add {id2_ip}/32 dev eth0
+ip route add default via {id2_ip}
+```
+""": """
+**Indice 3.** Sur `p2p_r1` :
+
+```
+ip addr add {r1} dev eth0
+ip route add {lan3} via {r2_ip}
+```
+
+Sur `p2p_r2` :
+
+```
+ip addr add {r2} dev eth0
+ip route add {id3_ip}/32 dev eth1
+ip route add {lan3} via {id3_ip}
+ip route add {lan1} via {r1_ip}
+```
+
+Sur `p2p_r3` :
+
+```
+ip route add {id2_ip}/32 dev eth0
+ip route add default via {id2_ip}
+```
 """,
     """
 **Solution.**
@@ -2323,6 +2835,85 @@ passerelle.
 5. Rendez permanents les paramètres des étapes 3 et 4 dans un fichier de `/etc/sysctl.d/` sur `lan_r1`.
 """,
     """
+**Hint 1.** Redirects, proxy ARP and the files of `/etc/sysctl.d/` are, in this order, in section
+@@ref:lan@@. The line that adds a route in `/etc/network/interfaces` is at the end of section
+@@ref:backup@@ (*Making the routes permanent*).
+""": """
+**Indice 1.** Les redirections, le proxy ARP et les fichiers de `/etc/sysctl.d/` sont, dans cet ordre,
+dans la section @@ref:lan@@. La ligne qui ajoute une route dans `/etc/network/interfaces` est à la fin
+de la section @@ref:backup@@ (*Rendre les routes permanentes*).
+""",
+    """
+**Hint 2.**
+
+- Do step 1 before step 2: once `lan_h1` has its own route, `lan_r1` no longer sees these packets and
+  sends no redirect.
+- Test the file and not only the command: `ifdown eth0; ifup eth0` on `lan_h1`, then `ip route`. The
+  `up` line must stand in the stanza of `eth0`, under its `address`.
+- Read both redirect settings again (`all` **and** `eth0`): one left at 1 is enough for `lan_r1` to go
+  on sending them.
+- To test proxy ARP without opening `lan_dev`, ping `{dev}` from `lan_x1`: the reply of the appliance
+  needs the same ARP answer. `tcpdump -eni eth0 arp` on `lan_r1` shows who answers, and with which MAC
+  address.
+""": """
+**Indice 2.**
+
+- Faites l'étape 1 avant l'étape 2 : une fois que `lan_h1` a sa propre route, `lan_r1` ne voit plus ces
+  paquets et n'envoie plus de redirection.
+- Testez le fichier et pas seulement la commande : `ifdown eth0; ifup eth0` sur `lan_h1`, puis
+  `ip route`. La ligne `up` doit être dans le bloc de `eth0`, sous son `address`.
+- Relisez les deux paramètres des redirections (`all` **et** `eth0`) : un seul resté à 1 suffit pour que
+  `lan_r1` continue d'en envoyer.
+- Pour tester le proxy ARP sans ouvrir `lan_dev`, faites un ping vers `{dev}` depuis `lan_x1` : la
+  réponse du boîtier a besoin de la même réponse ARP. `tcpdump -eni eth0 arp` sur `lan_r1` montre qui
+  répond, et avec quelle adresse MAC.
+""",
+    """
+**Hint 3.** On `lan_h1`:
+
+```
+ip route add {lab} via {r2}
+```
+
+and, in `/etc/network/interfaces`, at the end of the stanza of `eth0`:
+
+```
+    up ip route add {lab} via {r2}
+```
+
+On `lan_r1`, in `/etc/sysctl.d/90-lan.conf`:
+
+```
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.eth0.send_redirects = 0
+net.ipv4.conf.eth0.proxy_arp = 1
+```
+
+then `sysctl -p /etc/sysctl.d/90-lan.conf`, which applies the three settings at once.
+""": """
+**Indice 3.** Sur `lan_h1` :
+
+```
+ip route add {lab} via {r2}
+```
+
+et, dans `/etc/network/interfaces`, à la fin du bloc de `eth0` :
+
+```
+    up ip route add {lab} via {r2}
+```
+
+Sur `lan_r1`, dans `/etc/sysctl.d/90-lan.conf` :
+
+```
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.eth0.send_redirects = 0
+net.ipv4.conf.eth0.proxy_arp = 1
+```
+
+puis `sysctl -p /etc/sysctl.d/90-lan.conf`, qui applique aussitôt les trois paramètres.
+""",
+    """
 **Solution.** The first reply is followed by `From {r1} icmp_seq=… Redirect Host(New nexthop: {r2})`;
 `ip route get {x2}` then shows `via {r2} … cache <redirected> expires 300sec`. `lan_dev` asks its ARP for
 `{x1}`, and `lan_r1` answers with the MAC of its `eth0`.
@@ -2389,6 +2980,62 @@ l'adresse qu'il voit : `curl http://{mon}/` sur `src_r1` (ligne `CLIENT_IP`).
 2. Faites en sorte que tout paquet que `src_r1` envoie à `src_mon` parte avec l'adresse de gestion comme source.
 """,
     """
+**Hint 1.** The `src` hint and its command are in section @@ref:src@@, whose last paragraph says what
+the neighbours need for such an address to be reachable.
+""": """
+**Indice 1.** L'indication `src` et sa commande sont dans la section @@ref:src@@, dont le dernier
+paragraphe dit ce qu'il faut aux voisins pour qu'une telle adresse soit joignable.
+""",
+    """
+**Hint 2.**
+
+- Start with `src_r2`: as long as it has no route to the management address, `curl` stays stuck as soon
+  as `src_r1` uses that address (the replies are lost).
+- On `src_r1`, change the default route it already has with `replace`: `add` answers
+  `RTNETLINK answers: File exists`.
+- `Error: Invalid prefsrc address.` means that the address after `src` is not one of `src_r1`'s.
+- `ip route get {mon}` on `src_r1` shows the source before any packet leaves; the ping that proves step
+  1 is made from `src_mon`.
+""": """
+**Indice 2.**
+
+- Commencez par `src_r2` : tant qu'il n'a pas de route vers l'adresse de gestion, `curl` reste bloqué
+  dès que `src_r1` utilise cette adresse (les réponses se perdent).
+- Sur `src_r1`, modifiez la route par défaut qu'il a déjà avec `replace` : `add` répond
+  `RTNETLINK answers: File exists`.
+- `Error: Invalid prefsrc address.` veut dire que l'adresse qui suit `src` n'est pas une adresse de
+  `src_r1`.
+- `ip route get {mon}` sur `src_r1` montre la source avant qu'aucun paquet ne parte ; le ping qui prouve
+  l'étape 1 se fait depuis `src_mon`.
+""",
+    """
+**Hint 3.** On `src_r2`:
+
+```
+ip route add {mgmt}/32 via {l12}
+ip route add {lan} via {l12}
+```
+
+On `src_r1`:
+
+```
+ip route replace default via {r2} src {mgmt}
+```
+""": """
+**Indice 3.** Sur `src_r2` :
+
+```
+ip route add {mgmt}/32 via {l12}
+ip route add {lan} via {l12}
+```
+
+Sur `src_r1` :
+
+```
+ip route replace default via {r2} src {mgmt}
+```
+""",
+    """
 **Solution.** Without a hint `src_r1` uses the address of its outgoing interface, `{l12}`. On `src_r2`:
 
 ```
@@ -2450,6 +3097,81 @@ sens). Leurs interfaces sont configurées par ifupdown (`/etc/network/interfaces
    sort. `ifdown eth1; ifup eth1` rétablit alors la route principale.
 5. Contre un câble débranché de l'interface `eth1` des routeurs eux-mêmes : faites en sorte que les deux routeurs
    ignorent les routes de `eth1` quand elle perd sa porteuse.
+""",
+    """
+**Hint 1.** Section @@ref:backup@@ has it all: the two routes with their metrics, the three kinds of
+failure in the order of steps 2, 5 and 3 (the setting of step 5 is in the second one), and at its end
+the `up` lines of `/etc/network/interfaces`.
+""": """
+**Indice 1.** Tout est dans la section @@ref:backup@@ : les deux routes avec leurs métriques, les trois
+sortes de panne dans l'ordre des étapes 2, 5 et 3 (le paramètre de l'étape 5 est dans la deuxième), et à
+la fin les lignes `up` de `/etc/network/interfaces`.
+""",
+    """
+**Hint 2.**
+
+- On each router, both routes have the prefix of the **other** LAN; only the next hop (the address of
+  the other router on the link used) and the metric change. `RTNETLINK answers: File exists` for the
+  second one means that it has the same metric as the first.
+- Step 2: follow the reply as well as the request. `ip route get <address of bak_h1>` on `bak_r2` tells
+  by which link the reply leaves.
+- After an `ip link set eth1 down` then `up`, `ifup eth1` alone adds nothing (`already configured`):
+  `ifdown eth1; ifup eth1`, and look at `ip route` on both routers.
+- Before the evaluation, `eth1` of `bak_carrier` is up again, and `ip route get` gives the address on
+  the carrier's side on `bak_r1` **and** on `bak_r2`.
+""": """
+**Indice 2.**
+
+- Sur chaque routeur, les deux routes ont le préfixe de l'**autre** LAN ; seuls changent le prochain
+  saut (l'adresse de l'autre routeur sur le lien utilisé) et la métrique.
+  `RTNETLINK answers: File exists` pour la seconde veut dire qu'elle a la même métrique que la première.
+- Étape 2 : suivez la réponse autant que la requête. `ip route get <adresse de bak_h1>` sur `bak_r2` dit
+  par quel lien la réponse part.
+- Après un `ip link set eth1 down` puis `up`, `ifup eth1` seul n'ajoute rien (`already configured`) :
+  `ifdown eth1; ifup eth1`, puis regardez `ip route` sur les deux routeurs.
+- Avant l'évaluation, `eth1` de `bak_carrier` est de nouveau actif, et `ip route get` donne l'adresse du
+  côté de l'opérateur sur `bak_r1` **et** sur `bak_r2`.
+""",
+    """
+**Hint 3.** On `bak_r1`:
+
+```
+ip route add {lan2} via {r2c} metric 10
+ip route add {lan2} via {r2b} metric 100
+sysctl -w net.ipv4.conf.eth1.ignore_routes_with_linkdown=1
+```
+
+On `bak_r2`:
+
+```
+ip route add {lan1} via {r1c} metric 10
+ip route add {lan1} via {r1b} metric 100
+sysctl -w net.ipv4.conf.eth1.ignore_routes_with_linkdown=1
+```
+
+In `/etc/network/interfaces` of each router, the same two routes, each on a line `up ip route add …`:
+the one with `metric 10` at the end of the stanza of `eth1`, the one with `metric 100` at the end of
+that of `eth2`.
+""": """
+**Indice 3.** Sur `bak_r1` :
+
+```
+ip route add {lan2} via {r2c} metric 10
+ip route add {lan2} via {r2b} metric 100
+sysctl -w net.ipv4.conf.eth1.ignore_routes_with_linkdown=1
+```
+
+Sur `bak_r2` :
+
+```
+ip route add {lan1} via {r1c} metric 10
+ip route add {lan1} via {r1b} metric 100
+sysctl -w net.ipv4.conf.eth1.ignore_routes_with_linkdown=1
+```
+
+Dans `/etc/network/interfaces` de chaque routeur, les deux mêmes routes, chacune sur une ligne
+`up ip route add …` : celle avec `metric 10` à la fin du bloc de `eth1`, celle avec `metric 100` à la
+fin de celui de `eth2`.
 """,
     """
 **Solution.** On `bak_r1` (on `bak_r2` the same with `{lan1}`, `{r1c}` and `{r1b}`):
@@ -2524,6 +3246,114 @@ court.
 
 Trouvez et corrigez chaque panne, sur la machine qui la porte. Appliquez la méthode de la section @@ref:fix@@ : ce
 qu'affiche `ping`, puis `ip route get`, `ip neigh` et `tcpdump` saut par saut, dans les deux sens.
+""",
+    """
+**Hint 1.** The table of section @@ref:fix@@ goes from what `ping` prints to the place to look at, and
+the list of commands under it is what to run on each machine. The prefix that each network should have
+is in the column *prefix* of the addressing plan of the question "How the lab works".
+""": """
+**Indice 1.** Le tableau de la section @@ref:fix@@ mène de ce qu'affiche `ping` à l'endroit où regarder,
+et la liste de commandes qui le suit est ce qu'il faut lancer sur chaque machine. Le préfixe que devrait
+avoir chaque réseau est dans la colonne *préfixe* du plan d'adressage de la question « Fonctionnement du
+TP ».
+""",
+    """
+**Hint 2.** Fix one thing at a time, then ping again: a fault hides the next one. For each machine of
+the path:
+
+- *Hosts*: is the mask of `ip -br addr` the one of the LAN? is the next hop of the default route an
+  address that exists in the plan? `From <the host itself> … Destination Host Unreachable` points to one
+  or the other.
+- *Routers*: `sysctl net.ipv4.ip_forward`, then `ip route`, line by line: a type at the start of a line
+  (`unreachable`, `blackhole`), a next hop that nobody has (`FAILED` in `ip neigh`), a prefix that does
+  not hold the whole LAN, a LAN that has no line.
+- When the ping prints nothing, `tcpdump -ni any icmp` on one machine of the path after the other: a
+  request that enters a router and does not leave it is dropped there; a request that reaches the
+  destination, and whose reply never comes back, is a fault of the **way back**.
+""": """
+**Indice 2.** Corrigez une seule chose à la fois, puis refaites le ping : une panne cache la suivante.
+Pour chaque machine du chemin :
+
+- *Hôtes* : le masque de `ip -br addr` est-il celui du LAN ? le prochain saut de la route par défaut
+  est-il une adresse qui existe dans le plan ? `From <l'hôte lui-même> … Destination Host Unreachable`
+  désigne l'un ou l'autre.
+- *Routeurs* : `sysctl net.ipv4.ip_forward`, puis `ip route`, ligne par ligne : un type en début de
+  ligne (`unreachable`, `blackhole`), un prochain saut que personne ne porte (`FAILED` dans `ip neigh`),
+  un préfixe qui ne contient pas tout le LAN, un LAN qui n'a pas de ligne.
+- Quand le ping n'affiche rien, `tcpdump -ni any icmp` sur une machine du chemin après l'autre : une
+  requête qui entre dans un routeur et n'en sort pas y est jetée ; une requête qui atteint la
+  destination, et dont la réponse ne revient jamais, est une panne du **chemin du retour**.
+""",
+    """
+**Hint 3.** On `fix_h1`:
+
+```
+ip route replace default via {r1_lan1}
+```
+
+On `fix_h2`:
+
+```
+ip addr del {h2_wrong} dev eth0
+ip addr add {h2_ok} dev eth0
+ip route replace default via {r2_lan2}
+```
+
+On `fix_r1`:
+
+```
+ip route replace {lan3} via {r2_l12}
+```
+
+On `fix_r2`:
+
+```
+sysctl -w net.ipv4.ip_forward=1
+ip route del blackhole {h3}/32
+ip route del {low}
+ip route add {lan3} via {r3_l23}
+```
+
+On `fix_r3`:
+
+```
+ip route add {lan1} via {r2_l23}
+```
+""": """
+**Indice 3.** Sur `fix_h1` :
+
+```
+ip route replace default via {r1_lan1}
+```
+
+Sur `fix_h2` :
+
+```
+ip addr del {h2_wrong} dev eth0
+ip addr add {h2_ok} dev eth0
+ip route replace default via {r2_lan2}
+```
+
+Sur `fix_r1` :
+
+```
+ip route replace {lan3} via {r2_l12}
+```
+
+Sur `fix_r2` :
+
+```
+sysctl -w net.ipv4.ip_forward=1
+ip route del blackhole {h3}/32
+ip route del {low}
+ip route add {lan3} via {r3_l23}
+```
+
+Sur `fix_r3` :
+
+```
+ip route add {lan1} via {r2_l23}
+```
 """,
     """
 **Solution.** The seven faults and their fix:

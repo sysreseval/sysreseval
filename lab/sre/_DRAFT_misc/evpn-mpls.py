@@ -31,7 +31,7 @@ from typing import Dict, List
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import NetConfigEntry, set_net_config_entry, remount_proc_sys
@@ -1200,6 +1200,48 @@ apprentissage) dans un pont avec `eth1`, vers son hôte (`st_h1`, `st_h2`, sous-
 3. Faites passer les paquets de 1500 octets des hôtes (`ping -M do -s 1472`) **sans fragmentation**,
    sans changer la MTU des hôtes.
 """).format(dci=VRF_DCI, vni=d.st_vni, subnet=net('st_net'))
+            + hint(tr("""
+**Indice 1.** Le modèle complet de la session est dans la section @@ref:ebgp-evpn@@, avec les trois points à régler. Les
+tailles à prévoir sur chaque lien et les commandes de mesure sont dans la section @@ref:mtu@@. Les adresses
+de bouclage sont sur la ligne `st_lo` du plan d'adressage.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bgp l2vpn evpn summary` sur les **deux** VTEP : `Active`, vérifiez `ebgp-multihop` et
+  `update-source lo` des deux côtés ; `(Policy)`, il manque une route-map. Une session qui reste `Active`,
+  `Idle` ou `OpenSent` alors que tout y est attend plusieurs minutes : `clear bgp *` sur les deux.
+- Session établie mais aucune route de type 3 de l'autre VTEP : il lui manque `advertise-all-vni`.
+- `Frag needed and DF set` : le lien du VTEP est trop petit. Le `ping` passe, mais `IpFragCreates` augmente
+  sur un PE : c'est l'un de ses deux liens. Un lien du cœur changé d'un seul côté coupe tout : OSPF reste en
+  `Exchange` (`show ip ospf neighbor`). Changez les deux bouts, puis attendez jusqu'à une minute.
+- Après un échec, l'hôte garde la petite MTU dix minutes (`ip route get {h2}`). Si `ip route flush cache`
+  répond `Read-only file system`, faites `ip link set eth0 down` puis `up` sur l'hôte.
+""").format(h2=ip('st_h2')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `st_dc1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `st_dc2`, le même bloc avec les deux AS échangés ({as1} et {as2}) et `{lo1}` à la place de `{lo2}`.
+
+Pour la MTU, sur `st_dc1` et sur `st_dc2` :
+
+```
+{dc}
+```
+
+puis sur `st_pe1`, `st_p` et `st_pe2` :
+
+```
+{core}
+```
+""").format(conf="\n".join(ns.solution_stretch()['st_dc1']['vtysh']),
+                  dc="\n".join(ns.solution_stretch()['st_dc1']['sh']),
+                  core="\n".join(ns.solution_stretch()['st_p']['sh']), lo1=lo('st_dc1'), lo2=lo('st_dc2'),
+                  as1=DC_AS['dc1'], as2=DC_AS['dc2']), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1235,6 +1277,43 @@ pour l'enseignant seulement : `st_q_import`, `st_q_core`, `st_q_policy` (1 chacu
 - sans route-map sur la session EVPN, les deux VTEP :
   @@{policy:>établissent la session mais n'échangent rien>>>nothing|n'établissent pas la session>>>down|échangent tout>>>all|n'échangent que les routes de type 3>>>type3}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Labels et octets ajoutés : `tcpdump -nei eth0 mpls` sur `st_p`, et le schéma des en-têtes de la section
+  @@ref:vxlan-over-l3vpn@@ ; la première ligne de la liste qui le suit parle du cœur.
+- Route target : `show bgp l2vpn evpn` sur `st_dc1`. Pourquoi ces routes sont importées, et l'effet d'une
+  politique absente : section @@ref:ebgp-evpn@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez un paquet qui **part** de `st_h1` (`echo request`) : dans l'autre sens, `st_p` a déjà retiré un
+  label. Chaque label a sa parenthèse, `(label …, ttl 63)`.
+- Octets ajoutés : tout ce qui est entre l'en-tête Ethernet du lien et le paquet IP de `st_h1`, y compris
+  l'en-tête Ethernet de la trame de l'hôte.
+- `st_dc1` montre aussi ses propres routes : prenez la RT sous le *Route Distinguisher* de `st_dc2`.
+  Comparez-la ensuite, morceau par morceau, avec celle des routes de `st_dc1`.
+- Pour la politique, demandez-vous ce que disent `Up/Down` et `State/PfxRcd` dans le résumé de la session
+  tant que la route-map manque.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `st_h1`, `ping st_h2` ; en même temps, sur `st_p` :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Un paquet y prend deux lignes. Prenez celui dont la seconde dit `{h1} > {h2}`, et sur sa première ligne
+comptez les mots `label`. Octets ajoutés : le premier `length` de la première ligne (la trame du lien) moins
+le premier `length` de la seconde (la trame de l'hôte) ; chacun compte un en-tête Ethernet, qui s'annule.
+
+Sur `st_dc1`, la valeur qui suit `RT:` sous une route dont le *Next Hop* est `{lo2}` :
+
+```
+vtysh -c "show bgp l2vpn evpn"
+```
+""").format(h1=ip('st_h1'), h2=ip('st_h2'), lo2=lo('st_dc2')), level=3)
             + instructor(tr("""
 **Solution.** **2** ; **58** ; **`{rt}`** ; FRR ne compare que le VNI d'une RT automatique ; rien ;
 ils établissent la session mais n'échangent rien (RFC 8212).
@@ -1318,6 +1397,29 @@ L3VNI. `gw_pe` a la VRF `{vrf}` du site distant (sous-réseau `{remote}`, hôte 
    paquets sur `gw_u1` et `gw_l1`.
 """).format(dc=net('gw_net'), vrf=VRF, l3=d.gw_l3vni, remote=net('gw_remote_net'), rt_t=rt(d.rt_tenant),
             rd_b=rt(d.rd_border))
+            + hint(tr("""
+**Indice 1.** Le modèle de l'instance BGP de la VRF et le tableau des commandes de vérification sont dans la section
+@@ref:gateway@@. La session VPNv4 s'écrit comme la session EVPN déjà présente sur `gw_border` (`show
+running-config`), dans une autre famille d'adresses.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bgp ipv4 vpn summary` sur `gw_border` : `No BGP neighbors found` tant que le voisin n'est pas activé
+  dans `address-family ipv4 vpn` ; un nombre dans `State/PfxRcd` une fois la session établie.
+- Vérifiez un sens après l'autre : le sous-réseau distant dans `ip route show vrf {vrf}` de `gw_border`
+  (`encap mpls`), puis dans celle de `gw_leaf` ; le sous-réseau du data centre dans celle de `gw_pe`.
+- `gw_h1` reçoit `Destination Net Unreachable` de sa passerelle alors que `gw_border` a la route : elle
+  n'est pas annoncée en EVPN. La commande se met dans la famille `l2vpn evpn` de l'instance **de la VRF**.
+- Pas de `redistribute` ici : les routes à exporter viennent d'EVPN.
+""").format(vrf=VRF), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gw_border`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+""").format(conf="\n".join(ns.solution_gateway()['gw_border']['vtysh'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1349,6 +1451,49 @@ centre en VPNv4 par `gw_border`, et sa route dans la VRF avec deux labels), `gw_
 - ce que `gw_p` sait des sous-réseaux du client :
   @@{core:>rien : il commute des labels vers les PE>>>none|il les apprend par OSPF>>>ospf|il les apprend en EVPN>>>evpn|il les apprend en VPNv4>>>vpnv4}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Labels : `tcpdump -nei eth0 mpls` sur `gw_p` ; VNI : `tcpdump -nei eth0 udp port 4789` sur `gw_border`.
+- Ce que reçoit `gw_leaf` : `show bgp l2vpn evpn route type prefix` sur `gw_leaf`, et la section
+  @@ref:gateway@@.
+- Ce que sait `gw_p` : ses tables, `ip route` et `ip -f mpls route`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez les demandes de `gw_h1` (`echo request`) : dans l'autre sens, `gw_p` a déjà retiré un label.
+- Le data centre a deux VNI. Ici, le paquet est **routé** d'un sous-réseau à un autre : la section
+  @@ref:reminders@@ dit lequel sert alors, et `tcpdump` le confirme.
+- Pour la route annoncée à `gw_leaf`, lisez deux choses : le chiffre entre les premiers crochets du préfixe,
+  et l'adresse de *Next Hop*, à chercher dans la ligne `gw_lo` du plan d'adressage.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Pendant un `ping gw_h2` lancé depuis `gw_h1`, sur `gw_p`, comptez les mots `label` d'une ligne
+`{h1} > {h2}` :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+et sur `gw_border`, lisez le nombre qui suit `vni` :
+
+```
+tcpdump -nei eth0 udp port 4789
+```
+
+Sur `gw_leaf`, la route de `{remote}` et son *Next Hop* :
+
+```
+vtysh -c "show bgp l2vpn evpn route type prefix"
+```
+
+Sur `gw_p`, cherchez `{dc}` et `{remote}` :
+
+```
+ip route
+```
+""").format(h1=ip('gw_h1'), h2=ip('gw_h2'), dc=net('gw_net'), remote=net('gw_remote_net')), level=3)
             + instructor(tr("""
 **Solution.** **2** ; **{l3}** (le L3VNI) ; une route de type 5, avec sa propre adresse de VTEP comme
 prochain saut ; rien.
@@ -1422,6 +1567,48 @@ data centres et côté opérateur (section @@ref:debug@@).
 Trouvez et corrigez chaque panne sans tout reconfigurer : vérifiez de bas en haut, des interfaces
 de bouclage des VTEP jusqu'aux routes EVPN.
 """).format(dci=VRF_DCI, vni=d.fix_vni, subnet=net('fix_net'))
+            + hint(tr("""
+**Indice 1.** La liste de la section @@ref:debug@@ donne l'ordre des vérifications et leurs commandes. Une configuration
+saine de la session : le modèle de la section @@ref:ebgp-evpn@@ ; celle des sites voisins : `show
+running-config` sur `st_dc1` et `st_dc2`, qui annoncent bien leur interface de bouclage.
+"""))
+            + hint(tr("""
+**Indice 2.** Commencez par le cœur : tant qu'il perd des paquets, même les routes échangées par les PE se perdent.
+
+- `sysctl net.mpls.conf | grep input` sur `fix_p` : ses deux interfaces du cœur doivent être à 1.
+- `ip route` sur `fix_dc1` et sur `fix_dc2` : chacun doit avoir l'interface de bouclage de l'autre. Sinon,
+  `show running-config` sur celui qui n'est **pas** connu : que dit-il à son PE ?
+- `show running-config` des deux VTEP côte à côte : pour la session EVPN, les mêmes lignes `neighbor`
+  doivent être des deux côtés, dans les deux sens.
+- Une session qui reste `Idle` ou `OpenSent` après la correction : `clear bgp *` sur les **deux** VTEP.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_p` :
+
+```
+{p}
+```
+
+Sur `fix_dc1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{dc1}
+```
+
+Sur `fix_dc2`, de la même façon :
+
+```
+{dc2}
+```
+
+Quelques secondes plus tard, sur `fix_dc1` **et** sur `fix_dc2` :
+
+```
+vtysh -c "clear bgp *"
+```
+""").format(p="\n".join(ns.solution_fix()['fix_p']['sh']),
+                  dc1="\n".join(ns.solution_fix()['fix_dc1']['vtysh']),
+                  dc2="\n".join(ns.solution_fix()['fix_dc2']['vtysh'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1447,6 +1634,44 @@ EVPN établie, avec politique), `fix_ping` (4) ; pour l'enseignant seulement : `
 - les paquets étiquetés reçus par `fix_p` sur l'interface dont l'entrée MPLS est désactivée sont :
   @@{input:>comptés en réception puis jetés>>>dropped|routés sans leurs labels>>>popped|renvoyés au PE>>>returned|rejetés avec un ICMP>>>icmp}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le rôle d'`ebgp-multihop` est le premier des trois points de la section @@ref:ebgp-evpn@@. Le sort des
+paquets étiquetés se lit dans les compteurs MPLS de `fix_p`, dont la commande est au point 2 de la section
+@@ref:debug@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sur `fix_dc1`, `show bgp neighbors` dit pour chaque voisin : `External BGP neighbor may be up to … hops
+  away`. Comparez le nombre pour le PE, qui n'a pas l'option, et pour `fix_dc2` une fois réparé ; puis
+  demandez-vous où se trouve `fix_dc2`.
+- Sur `fix_p`, regardez les compteurs de l'interface deux fois, avant et après quelques paquets : quelles
+  colonnes de la ligne `RX` ont augmenté ?
+- Un ICMP ou un paquet renvoyé se verrait dans `tcpdump` sur cette même interface.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Une fois le site réparé, remettez la panne un instant sur `fix_p` :
+
+```
+sysctl -w net.mpls.conf.{dev}.input=0
+ip stats show dev {dev} group afstats subgroup mpls
+```
+
+Sur `fix_dc1`, envoyez cinq paquets, dont les réponses arrivent étiquetées par cette interface :
+
+```
+ping -c 5 -W 1 -I {dc1} {dc2}
+```
+
+Sur `fix_p`, relisez les compteurs, comparez, et réparez aussitôt :
+
+```
+ip stats show dev {dev} group afstats subgroup mpls
+sysctl -w net.mpls.conf.{dev}.input=1
+```
+
+Pour `ebgp-multihop`, la phrase du cours suffit.
+""").format(dev=iface('fix_p', 'fix_l2'), dc1=lo('fix_dc1'), dc2=lo('fix_dc2')), level=3)
             + instructor(tr("""
 **Solution.** Il refuse un voisin eBGP qui n'est pas directement connecté ; comptés en réception puis
 jetés (`rx_dropped` des compteurs MPLS).
@@ -1511,6 +1736,26 @@ centre, une route /32 par hôte connu de `ag_leaf` (section @@ref:leak@@).
 2. Sur `ag_border`, n'exportez plus vers le VPN que les préfixes plus courts qu'un /32, sans toucher
    à `ag_leaf` ni à `ag_pe`. `ag_h1` doit toujours joindre `ag_h2`.
 """).format(dc=net('ag_net'))
+            + hint(tr("""
+**Indice 1.** Le modèle est dans la section @@ref:leak@@ : une liste de préfixes, une route-map qui la lit, et la ligne
+de l'instance BGP de la VRF qui l'applique à l'export. La vérification : `show bgp ipv4 vpn` sur `ag_pe`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La route /32 n'existe que si l'hôte vient de parler : faites `ping {gw}` depuis `ag_h1`, attendez
+  quelques secondes, puis regardez `ag_pe`. Sans cela, le filtre semble marcher avant d'être écrit.
+- Le sous-réseau `{dc}` a disparu lui aussi ? Une liste de préfixes refuse tout ce qu'elle ne cite pas : il
+  faut une seconde ligne `permit`. Une route-map nommée mais pas encore créée donne le même effet.
+- `ge 32` ne retient que les /32 ; `le 32` retient toutes les longueurs. L'ordre des `seq` compte.
+""").format(gw=d.ips.ag_leaf_gw.ip, dc=net('ag_net')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ag_border`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+""").format(conf="\n".join(ns.solution_aggregate()['ag_border'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2169,6 +2414,81 @@ already reach each other through the VPN. Each VTEP has the `vxlan` interface of
    without changing the MTU of the hosts.
 """,
     """
+**Indice 1.** Le modèle complet de la session est dans la section @@ref:ebgp-evpn@@, avec les trois points à régler. Les
+tailles à prévoir sur chaque lien et les commandes de mesure sont dans la section @@ref:mtu@@. Les adresses
+de bouclage sont sur la ligne `st_lo` du plan d'adressage.
+""": """
+**Hint 1.** The complete model of the session is in section @@ref:ebgp-evpn@@, with the three points to settle. The
+sizes to allow on each link and the commands to measure them are in section @@ref:mtu@@. The loopback
+addresses are on the line `st_lo` of the addressing plan.
+""",
+    """
+**Indice 2.**
+
+- `show bgp l2vpn evpn summary` sur les **deux** VTEP : `Active`, vérifiez `ebgp-multihop` et
+  `update-source lo` des deux côtés ; `(Policy)`, il manque une route-map. Une session qui reste `Active`,
+  `Idle` ou `OpenSent` alors que tout y est attend plusieurs minutes : `clear bgp *` sur les deux.
+- Session établie mais aucune route de type 3 de l'autre VTEP : il lui manque `advertise-all-vni`.
+- `Frag needed and DF set` : le lien du VTEP est trop petit. Le `ping` passe, mais `IpFragCreates` augmente
+  sur un PE : c'est l'un de ses deux liens. Un lien du cœur changé d'un seul côté coupe tout : OSPF reste en
+  `Exchange` (`show ip ospf neighbor`). Changez les deux bouts, puis attendez jusqu'à une minute.
+- Après un échec, l'hôte garde la petite MTU dix minutes (`ip route get {h2}`). Si `ip route flush cache`
+  répond `Read-only file system`, faites `ip link set eth0 down` puis `up` sur l'hôte.
+""": """
+**Hint 2.**
+
+- `show bgp l2vpn evpn summary` on **both** VTEPs: `Active`, check `ebgp-multihop` and `update-source lo` on
+  both sides; `(Policy)`, a route-map is missing. A session that stays `Active`, `Idle` or `OpenSent`
+  although everything is there waits for several minutes: `clear bgp *` on both.
+- Session established but no type-3 route of the other VTEP: `advertise-all-vni` is missing on that one.
+- `Frag needed and DF set`: the link of the VTEP is too small. The `ping` goes through, but `IpFragCreates`
+  increases on a PE: it is one of its two links. A core link changed on one side only cuts everything:
+  OSPF stays in `Exchange` (`show ip ospf neighbor`). Change both ends, then wait up to a minute.
+- After a failure, the host keeps the small MTU for ten minutes (`ip route get {h2}`). If
+  `ip route flush cache` answers `Read-only file system`, do `ip link set eth0 down` then `up` on the host.
+""",
+    """
+**Indice 3.** Sur `st_dc1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `st_dc2`, le même bloc avec les deux AS échangés ({as1} et {as2}) et `{lo1}` à la place de `{lo2}`.
+
+Pour la MTU, sur `st_dc1` et sur `st_dc2` :
+
+```
+{dc}
+```
+
+puis sur `st_pe1`, `st_p` et `st_pe2` :
+
+```
+{core}
+```
+""": """
+**Hint 3.** On `st_dc1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+On `st_dc2`, the same block with the two ASes exchanged ({as1} and {as2}) and `{lo1}` in place of `{lo2}`.
+
+For the MTU, on `st_dc1` and on `st_dc2`:
+
+```
+{dc}
+```
+
+then on `st_pe1`, `st_p` and `st_pe2`:
+
+```
+{core}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2222,6 +2542,77 @@ DF, without any fragment created by `st_pe1` or `st_pe2`); `st_q_labels`, `st_q_
   @@{core:>nothing: it switches labels towards the egress PE>>>none|it knows the VNI through EVPN>>>evpn|it learns the MAC addresses>>>mac|it knows the addresses of the VTEPs>>>vtep}@@
 - without a route-map on the EVPN session, the two VTEPs:
   @@{policy:>establish the session but exchange nothing>>>nothing|do not establish the session>>>down|exchange everything>>>all|only exchange the type-3 routes>>>type3}@@
+""",
+    """
+**Indice 1.**
+
+- Labels et octets ajoutés : `tcpdump -nei eth0 mpls` sur `st_p`, et le schéma des en-têtes de la section
+  @@ref:vxlan-over-l3vpn@@ ; la première ligne de la liste qui le suit parle du cœur.
+- Route target : `show bgp l2vpn evpn` sur `st_dc1`. Pourquoi ces routes sont importées, et l'effet d'une
+  politique absente : section @@ref:ebgp-evpn@@.
+""": """
+**Hint 1.**
+
+- Labels and bytes added: `tcpdump -nei eth0 mpls` on `st_p`, and the diagram of the headers of section
+  @@ref:vxlan-over-l3vpn@@; the first line of the list that follows it speaks of the core.
+- Route target: `show bgp l2vpn evpn` on `st_dc1`. Why these routes are imported, and the effect of a
+  missing policy: section @@ref:ebgp-evpn@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez un paquet qui **part** de `st_h1` (`echo request`) : dans l'autre sens, `st_p` a déjà retiré un
+  label. Chaque label a sa parenthèse, `(label …, ttl 63)`.
+- Octets ajoutés : tout ce qui est entre l'en-tête Ethernet du lien et le paquet IP de `st_h1`, y compris
+  l'en-tête Ethernet de la trame de l'hôte.
+- `st_dc1` montre aussi ses propres routes : prenez la RT sous le *Route Distinguisher* de `st_dc2`.
+  Comparez-la ensuite, morceau par morceau, avec celle des routes de `st_dc1`.
+- Pour la politique, demandez-vous ce que disent `Up/Down` et `State/PfxRcd` dans le résumé de la session
+  tant que la route-map manque.
+""": """
+**Hint 2.**
+
+- Read a packet that **leaves** `st_h1` (`echo request`): in the other direction, `st_p` has already removed
+  one label. Each label has its own parenthesis, `(label …, ttl 63)`.
+- Bytes added: all that is between the Ethernet header of the link and the IP packet of `st_h1`, including
+  the Ethernet header of the frame of the host.
+- `st_dc1` also shows its own routes: take the RT under the *Route Distinguisher* of `st_dc2`. Then compare
+  it, piece by piece, with that of the routes of `st_dc1`.
+- For the policy, ask yourself what `Up/Down` and `State/PfxRcd` say in the summary of the session as long
+  as the route-map is missing.
+""",
+    """
+**Indice 3.** Sur `st_h1`, `ping st_h2` ; en même temps, sur `st_p` :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Un paquet y prend deux lignes. Prenez celui dont la seconde dit `{h1} > {h2}`, et sur sa première ligne
+comptez les mots `label`. Octets ajoutés : le premier `length` de la première ligne (la trame du lien) moins
+le premier `length` de la seconde (la trame de l'hôte) ; chacun compte un en-tête Ethernet, qui s'annule.
+
+Sur `st_dc1`, la valeur qui suit `RT:` sous une route dont le *Next Hop* est `{lo2}` :
+
+```
+vtysh -c "show bgp l2vpn evpn"
+```
+""": """
+**Hint 3.** On `st_h1`, `ping st_h2`; at the same time, on `st_p`:
+
+```
+tcpdump -nei eth0 mpls
+```
+
+A packet takes two lines there. Take the one whose second line says `{h1} > {h2}`, and on its first line
+count the words `label`. Bytes added: the first `length` of the first line (the frame of the link) minus the
+first `length` of the second (the frame of the host); each counts one Ethernet header, which cancels out.
+
+On `st_dc1`, the value that follows `RT:` under a route whose *Next Hop* is `{lo2}`:
+
+```
+vtysh -c "show bgp l2vpn evpn"
+```
 """,
     """
 **Solution.** **2** ; **58** ; **`{rt}`** ; FRR ne compare que le VNI d'une RT automatique ; rien ;
@@ -2280,6 +2671,49 @@ with the same L3VNI. `gw_pe` has the VRF `{vrf}` of the remote site (subnet `{re
    packets on `gw_u1` and `gw_l1`.
 """,
     """
+**Indice 1.** Le modèle de l'instance BGP de la VRF et le tableau des commandes de vérification sont dans la section
+@@ref:gateway@@. La session VPNv4 s'écrit comme la session EVPN déjà présente sur `gw_border` (`show
+running-config`), dans une autre famille d'adresses.
+""": """
+**Hint 1.** The model of the BGP instance of the VRF and the table of the commands to check it are in section
+@@ref:gateway@@. The VPNv4 session is written like the EVPN session already present on `gw_border` (`show
+running-config`), in another address family.
+""",
+    """
+**Indice 2.**
+
+- `show bgp ipv4 vpn summary` sur `gw_border` : `No BGP neighbors found` tant que le voisin n'est pas activé
+  dans `address-family ipv4 vpn` ; un nombre dans `State/PfxRcd` une fois la session établie.
+- Vérifiez un sens après l'autre : le sous-réseau distant dans `ip route show vrf {vrf}` de `gw_border`
+  (`encap mpls`), puis dans celle de `gw_leaf` ; le sous-réseau du data centre dans celle de `gw_pe`.
+- `gw_h1` reçoit `Destination Net Unreachable` de sa passerelle alors que `gw_border` a la route : elle
+  n'est pas annoncée en EVPN. La commande se met dans la famille `l2vpn evpn` de l'instance **de la VRF**.
+- Pas de `redistribute` ici : les routes à exporter viennent d'EVPN.
+""": """
+**Hint 2.**
+
+- `show bgp ipv4 vpn summary` on `gw_border`: `No BGP neighbors found` as long as the neighbour is not
+  activated in `address-family ipv4 vpn`; a number in `State/PfxRcd` once the session is established.
+- Check one direction after the other: the remote subnet in `ip route show vrf {vrf}` of `gw_border`
+  (`encap mpls`), then in that of `gw_leaf`; the subnet of the data centre in that of `gw_pe`.
+- `gw_h1` gets `Destination Net Unreachable` from its gateway although `gw_border` has the route: it is not
+  announced in EVPN. The command goes in the family `l2vpn evpn` of the instance **of the VRF**.
+- No `redistribute` here: the routes to export come from EVPN.
+""",
+    """
+**Indice 3.** Sur `gw_border`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+""": """
+**Hint 3.** On `gw_border`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2329,6 +2763,89 @@ data centre as VPNv4 through `gw_border`, and its route in the VRF with two labe
   @@{core:>nothing: it switches labels towards the PEs>>>none|it learns them through OSPF>>>ospf|it learns them through EVPN>>>evpn|it learns them through VPNv4>>>vpnv4}@@
 """,
     """
+**Indice 1.**
+
+- Labels : `tcpdump -nei eth0 mpls` sur `gw_p` ; VNI : `tcpdump -nei eth0 udp port 4789` sur `gw_border`.
+- Ce que reçoit `gw_leaf` : `show bgp l2vpn evpn route type prefix` sur `gw_leaf`, et la section
+  @@ref:gateway@@.
+- Ce que sait `gw_p` : ses tables, `ip route` et `ip -f mpls route`.
+""": """
+**Hint 1.**
+
+- Labels: `tcpdump -nei eth0 mpls` on `gw_p`; VNI: `tcpdump -nei eth0 udp port 4789` on `gw_border`.
+- What `gw_leaf` receives: `show bgp l2vpn evpn route type prefix` on `gw_leaf`, and section
+  @@ref:gateway@@.
+- What `gw_p` knows: its tables, `ip route` and `ip -f mpls route`.
+""",
+    """
+**Indice 2.**
+
+- Lisez les demandes de `gw_h1` (`echo request`) : dans l'autre sens, `gw_p` a déjà retiré un label.
+- Le data centre a deux VNI. Ici, le paquet est **routé** d'un sous-réseau à un autre : la section
+  @@ref:reminders@@ dit lequel sert alors, et `tcpdump` le confirme.
+- Pour la route annoncée à `gw_leaf`, lisez deux choses : le chiffre entre les premiers crochets du préfixe,
+  et l'adresse de *Next Hop*, à chercher dans la ligne `gw_lo` du plan d'adressage.
+""": """
+**Hint 2.**
+
+- Read the requests of `gw_h1` (`echo request`): in the other direction, `gw_p` has already removed one
+  label.
+- The data centre has two VNIs. Here, the packet is **routed** from one subnet to another: section
+  @@ref:reminders@@ says which one is then used, and `tcpdump` confirms it.
+- For the route announced to `gw_leaf`, read two things: the figure between the first brackets of the
+  prefix, and the *Next Hop* address, to look for in the line `gw_lo` of the addressing plan.
+""",
+    """
+**Indice 3.** Pendant un `ping gw_h2` lancé depuis `gw_h1`, sur `gw_p`, comptez les mots `label` d'une ligne
+`{h1} > {h2}` :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+et sur `gw_border`, lisez le nombre qui suit `vni` :
+
+```
+tcpdump -nei eth0 udp port 4789
+```
+
+Sur `gw_leaf`, la route de `{remote}` et son *Next Hop* :
+
+```
+vtysh -c "show bgp l2vpn evpn route type prefix"
+```
+
+Sur `gw_p`, cherchez `{dc}` et `{remote}` :
+
+```
+ip route
+```
+""": """
+**Hint 3.** During a `ping gw_h2` run from `gw_h1`, on `gw_p`, count the words `label` of a line `{h1} > {h2}`:
+
+```
+tcpdump -nei eth0 mpls
+```
+
+and on `gw_border`, read the number that follows `vni`:
+
+```
+tcpdump -nei eth0 udp port 4789
+```
+
+On `gw_leaf`, the route of `{remote}` and its *Next Hop*:
+
+```
+vtysh -c "show bgp l2vpn evpn route type prefix"
+```
+
+On `gw_p`, look for `{dc}` and `{remote}`:
+
+```
+ip route
+```
+""",
+    """
 **Solution.** **2** ; **{l3}** (le L3VNI) ; une route de type 5, avec sa propre adresse de VTEP comme
 prochain saut ; rien.
 
@@ -2370,6 +2887,83 @@ Find and fix each fault without reconfiguring everything: check from the bottom 
 loopback interfaces of the VTEPs up to the EVPN routes.
 """,
     """
+**Indice 1.** La liste de la section @@ref:debug@@ donne l'ordre des vérifications et leurs commandes. Une configuration
+saine de la session : le modèle de la section @@ref:ebgp-evpn@@ ; celle des sites voisins : `show
+running-config` sur `st_dc1` et `st_dc2`, qui annoncent bien leur interface de bouclage.
+""": """
+**Hint 1.** The list of section @@ref:debug@@ gives the order of the checks and their commands. A healthy configuration
+of the session: the model of section @@ref:ebgp-evpn@@; that of the neighbouring sites: `show
+running-config` on `st_dc1` and `st_dc2`, which do announce their loopback interface.
+""",
+    """
+**Indice 2.** Commencez par le cœur : tant qu'il perd des paquets, même les routes échangées par les PE se perdent.
+
+- `sysctl net.mpls.conf | grep input` sur `fix_p` : ses deux interfaces du cœur doivent être à 1.
+- `ip route` sur `fix_dc1` et sur `fix_dc2` : chacun doit avoir l'interface de bouclage de l'autre. Sinon,
+  `show running-config` sur celui qui n'est **pas** connu : que dit-il à son PE ?
+- `show running-config` des deux VTEP côte à côte : pour la session EVPN, les mêmes lignes `neighbor`
+  doivent être des deux côtés, dans les deux sens.
+- Une session qui reste `Idle` ou `OpenSent` après la correction : `clear bgp *` sur les **deux** VTEP.
+""": """
+**Hint 2.** Begin with the core: as long as it loses packets, even the routes exchanged by the PEs are lost.
+
+- `sysctl net.mpls.conf | grep input` on `fix_p`: its two core interfaces must be at 1.
+- `ip route` on `fix_dc1` and on `fix_dc2`: each must have the loopback interface of the other. If not,
+  `show running-config` on the one that is **not** known: what does it tell its PE?
+- `show running-config` of the two VTEPs side by side: for the EVPN session, the same `neighbor` lines must
+  be on both sides, in both directions.
+- A session that stays `Idle` or `OpenSent` after the fix: `clear bgp *` on **both** VTEPs.
+""",
+    """
+**Indice 3.** Sur `fix_p` :
+
+```
+{p}
+```
+
+Sur `fix_dc1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{dc1}
+```
+
+Sur `fix_dc2`, de la même façon :
+
+```
+{dc2}
+```
+
+Quelques secondes plus tard, sur `fix_dc1` **et** sur `fix_dc2` :
+
+```
+vtysh -c "clear bgp *"
+```
+""": """
+**Hint 3.** On `fix_p`:
+
+```
+{p}
+```
+
+On `fix_dc1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{dc1}
+```
+
+On `fix_dc2`, in the same way:
+
+```
+{dc2}
+```
+
+A few seconds later, on `fix_dc1` **and** on `fix_dc2`:
+
+```
+vtysh -c "clear bgp *"
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2405,6 +2999,79 @@ session established, with policy), `fix_ping` (4); for the instructor only: `fix
   @@{multihop:>refuses an eBGP neighbour that is not directly connected>>>connected|establishes the session without exchanging routes>>>policy|establishes the session normally>>>ok|waits for an iBGP session>>>ibgp}@@
 - the labelled packets received by `fix_p` on the interface whose MPLS input is disabled are:
   @@{input:>counted as received then dropped>>>dropped|routed without their labels>>>popped|sent back to the PE>>>returned|rejected with an ICMP message>>>icmp}@@
+""",
+    """
+**Indice 1.** Le rôle d'`ebgp-multihop` est le premier des trois points de la section @@ref:ebgp-evpn@@. Le sort des
+paquets étiquetés se lit dans les compteurs MPLS de `fix_p`, dont la commande est au point 2 de la section
+@@ref:debug@@.
+""": """
+**Hint 1.** The role of `ebgp-multihop` is the first of the three points of section @@ref:ebgp-evpn@@. What becomes of
+the labelled packets is read in the MPLS counters of `fix_p`, whose command is in point 2 of section
+@@ref:debug@@.
+""",
+    """
+**Indice 2.**
+
+- Sur `fix_dc1`, `show bgp neighbors` dit pour chaque voisin : `External BGP neighbor may be up to … hops
+  away`. Comparez le nombre pour le PE, qui n'a pas l'option, et pour `fix_dc2` une fois réparé ; puis
+  demandez-vous où se trouve `fix_dc2`.
+- Sur `fix_p`, regardez les compteurs de l'interface deux fois, avant et après quelques paquets : quelles
+  colonnes de la ligne `RX` ont augmenté ?
+- Un ICMP ou un paquet renvoyé se verrait dans `tcpdump` sur cette même interface.
+""": """
+**Hint 2.**
+
+- On `fix_dc1`, `show bgp neighbors` says for each neighbour: `External BGP neighbor may be up to … hops
+  away`. Compare the number for the PE, which does not have the option, and for `fix_dc2` once repaired; then
+  ask yourself where `fix_dc2` is.
+- On `fix_p`, look at the counters of the interface twice, before and after a few packets: which columns of
+  the `RX` line have increased?
+- An ICMP message or a packet sent back would be seen in `tcpdump` on this same interface.
+""",
+    """
+**Indice 3.** Une fois le site réparé, remettez la panne un instant sur `fix_p` :
+
+```
+sysctl -w net.mpls.conf.{dev}.input=0
+ip stats show dev {dev} group afstats subgroup mpls
+```
+
+Sur `fix_dc1`, envoyez cinq paquets, dont les réponses arrivent étiquetées par cette interface :
+
+```
+ping -c 5 -W 1 -I {dc1} {dc2}
+```
+
+Sur `fix_p`, relisez les compteurs, comparez, et réparez aussitôt :
+
+```
+ip stats show dev {dev} group afstats subgroup mpls
+sysctl -w net.mpls.conf.{dev}.input=1
+```
+
+Pour `ebgp-multihop`, la phrase du cours suffit.
+""": """
+**Hint 3.** Once the site is repaired, put the fault back for a moment on `fix_p`:
+
+```
+sysctl -w net.mpls.conf.{dev}.input=0
+ip stats show dev {dev} group afstats subgroup mpls
+```
+
+On `fix_dc1`, send five packets, whose replies arrive labelled through this interface:
+
+```
+ping -c 5 -W 1 -I {dc1} {dc2}
+```
+
+On `fix_p`, read the counters again, compare, and repair at once:
+
+```
+ip stats show dev {dev} group afstats subgroup mpls
+sysctl -w net.mpls.conf.{dev}.input=1
+```
+
+For `ebgp-multihop`, the sentence of the course is enough.
 """,
     """
 **Solution.** Il refuse un voisin eBGP qui n'est pas directement connecté ; comptés en réception puis
@@ -2443,6 +3110,43 @@ one /32 route per host known to `ag_leaf` (section @@ref:leak@@).
 1. Look at the VPNv4 table of `ag_pe` after a `ping` from `ag_h1` to its gateway.
 2. On `ag_border`, export to the VPN only the prefixes shorter than a /32, without touching
    `ag_leaf` or `ag_pe`. `ag_h1` must still reach `ag_h2`.
+""",
+    """
+**Indice 1.** Le modèle est dans la section @@ref:leak@@ : une liste de préfixes, une route-map qui la lit, et la ligne
+de l'instance BGP de la VRF qui l'applique à l'export. La vérification : `show bgp ipv4 vpn` sur `ag_pe`.
+""": """
+**Hint 1.** The model is in section @@ref:leak@@: a prefix list, a route-map that reads it, and the line of the BGP
+instance of the VRF that applies it to the export. The check: `show bgp ipv4 vpn` on `ag_pe`.
+""",
+    """
+**Indice 2.**
+
+- La route /32 n'existe que si l'hôte vient de parler : faites `ping {gw}` depuis `ag_h1`, attendez
+  quelques secondes, puis regardez `ag_pe`. Sans cela, le filtre semble marcher avant d'être écrit.
+- Le sous-réseau `{dc}` a disparu lui aussi ? Une liste de préfixes refuse tout ce qu'elle ne cite pas : il
+  faut une seconde ligne `permit`. Une route-map nommée mais pas encore créée donne le même effet.
+- `ge 32` ne retient que les /32 ; `le 32` retient toutes les longueurs. L'ordre des `seq` compte.
+""": """
+**Hint 2.**
+
+- The /32 route exists only if the host has just spoken: do `ping {gw}` from `ag_h1`, wait a few seconds,
+  then look at `ag_pe`. Without this, the filter seems to work before it is written.
+- The subnet `{dc}` has disappeared too? A prefix list refuses all that it does not mention: a second line,
+  `permit`, is needed. A route-map that is named but not created yet has the same effect.
+- `ge 32` keeps only the /32s; `le 32` keeps every length. The order of the `seq` numbers matters.
+""",
+    """
+**Indice 3.** Sur `ag_border`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+""": """
+**Hint 3.** On `ag_border`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
 """,
     """
 **Solution.**

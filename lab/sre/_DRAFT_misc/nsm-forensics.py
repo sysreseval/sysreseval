@@ -34,7 +34,7 @@ from typing import Dict, List, Optional
 from urllib.parse import quote_plus, unquote_plus
 
 from SRE import params
-from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, instructor, make_tr, no_tr,
+from SRE.lib_sre import (Data0, Grade0, NetScheme0, info_subtitle, info_toc, hint, instructor, make_tr, no_tr,
                          sre_state)
 from SRE.params import sre_docker_image
 import cowrie as hp
@@ -1609,6 +1609,65 @@ Depuis `attacker`, visitez `http://www/` et faites une requête DNS (`dig @www w
 `analyst` aussi, puis lisez `/opt/zeek/logs/current/` (`conn.log`, `http.log`, `dns.log`) : retrouvez
 vos requêtes et le sens que Zeek leur donne (`local_orig`, `local_resp`). L'évaluation fait de même.
 """).format(dmz=d.nets.dmz, lan=d.nets.lan, wan=d.nets.wan)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:zeekctl@@ : le contenu de `node.cfg`, celui de
+`networks.cfg` et l'avertissement sur les adresses privées, la ligne des journaux JSON, puis le tableau
+des commandes de `zeekctl`. La politique du site est `{local}`. Le sens de `local_orig` et `local_resp`
+est dans la section @@ref:zeek-logs@@, la lecture d'un journal avec `jq` dans la section
+@@ref:zeek-cut@@.
+""").format(local=zeek.LOCAL_ZEEK))
+            + hint(tr("""
+**Indice 2.**
+
+- `zeekctl status` affiche `running` même si Zeek écoute la mauvaise interface : au départ `node.cfg`
+  contient `eth0`. L'interface est écrite dans `/opt/zeek/logs/current/stderr.log` (`listening on ...`).
+- L'état `crashed` : `zeekctl diag` en donne la raison (`No such device exists` pour une interface qui
+  n'existe pas).
+- `zeek scripts failed` : la configuration est refusée et l'ancienne sonde continue sans changement. Si
+  l'erreur nomme un fichier que vous n'avez pas écrit (`controllee.zeek`, `at or near "module"`), il
+  manque le `;` à la fin de la dernière ligne de `local.zeek`.
+- `jq` répond `parse error: Invalid numeric literal` : le journal est encore en colonnes. Zeek
+  n'applique une modification qu'après `zeekctl deploy`, qui commence aussi de nouveaux journaux.
+- Une connexion n'apparaît dans `conn.log` que quelques secondes après sa fin, et un journal n'existe
+  qu'à partir de sa première ligne.
+- `local_orig` vaut `true` pour `attacker` : la plage de `wan` est encore tenue pour locale.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sensor`, le contenu de `{node}` (sans les commentaires) :
+
+```
+{node_text}
+```
+
+à la fin de `{nets}` :
+
+```
+{nets_text}
+```
+
+à la fin de `{local}` :
+
+```
+{load}
+{private}
+```
+
+puis :
+
+```
+zeekctl deploy
+zeekctl status
+```
+
+Après les requêtes de `attacker` et de `analyst`, et une dizaine de secondes :
+
+```
+jq -c '[."id.orig_h", ."id.resp_h", ."id.resp_p", .local_orig, .local_resp]' /opt/zeek/logs/current/conn.log
+```
+""").format(node=zeek.NODE_CFG, node_text=zeek.render_node_cfg(SENSOR_IFACE).strip(),
+                  nets=zeek.NETWORKS_CFG,
+                  nets_text=zeek.render_networks_cfg(self.net_scheme.sensor_networks()).strip(),
+                  local=zeek.LOCAL_ZEEK, load=JSON_LOAD, private=PRIVATE_NOT_LOCAL), level=3)
             + instructor(tr("""
 **Solution.** `{node}` :
 """).format(node=zeek.NODE_CFG) + no_tr(_block(zeek.render_node_cfg(SENSOR_IFACE))) + tr("`{nets}` :").format(
@@ -1641,6 +1700,46 @@ est local : `local_orig` vaut T pour la sonde cachée), et `zeekctl deploy`. L'�
 - à quoi sert `networks.cfg` ? @@{networks:>dire quels réseaux sont locaux : Zeek en déduit le sens des connexions (local_orig, local_resp)>>>direction|choisir les réseaux à capturer>>>capture|exclure des réseaux de l'analyse>>>exclude}@@
 - que voit Zeek d'une session HTTPS ? @@{https:>les métadonnées : nom du serveur (SNI), certificat, versions, volumes, pas les URL ni le contenu>>>metadata|tout, il déchiffre TLS>>>everything|rien du tout>>>nothing}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- `uid` : le paragraphe qui suit le tableau des journaux, dans la section @@ref:zeek-logs@@.
+- `networks.cfg` : son point dans la liste des fichiers de la section @@ref:zeekctl@@.
+- HTTPS : la fin de la section @@ref:zeek@@, et la ligne `ssl.log` du tableau de la section
+  @@ref:zeek-logs@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `uid` : prenez celui d'une ligne de `http.log` et cherchez-le dans les autres journaux. Que décrivent
+  les lignes trouvées ? Change-t-il quand le même client recommence sa requête ?
+- `networks.cfg` : analysez deux fois la même capture avec deux listes de réseaux. Le nombre de lignes
+  de `conn.log` change-t-il ? Quelles colonnes changent ?
+- HTTPS : la sonde reçoit une copie des paquets, et rien d'autre. Demandez-vous ce qui y circule en
+  clair avant que le chiffrement commence, et ce que seule la clé de session permettrait de lire.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sensor`, sans la sonde de la question précédente, avec la capture d'entraînement :
+
+```
+cd $(mktemp -d)
+zeek -C -r {training}
+grep -l "$(zeek-cut uid < http.log | head -1)" *.log
+zeek-cut uid id.orig_h id.orig_p uri < http.log | head -8
+```
+
+`grep` nomme les journaux où cet `uid` figure ; la dernière commande montre s'il change d'une requête du
+même client à la suivante. Puis deux listes de réseaux :
+
+```
+zeek-cut id.orig_h local_orig local_resp < conn.log | sort | uniq -c
+zeek -C -r {training} Site::private_address_space_is_local=F 'Site::local_nets+={nets}'
+zeek-cut id.orig_h local_orig local_resp < conn.log | sort | uniq -c
+```
+
+Comparez les nombres, puis les colonnes, des deux affichages. Pour HTTPS, comparez dans le tableau de la
+section @@ref:zeek-logs@@ les champs de `ssl.log` et ceux de `http.log`.
+""").format(training=TRAINING_PCAP, nets="{" + str(d.nets.dmz) + "}"), level=3)
             + instructor(tr("""
 **Solution.** L'`uid` identifie une connexion et relie ses lignes dans tous les journaux.
 `networks.cfg` remplit `Site::local_nets` : `local_orig` / `local_resp`, donc le sens de chaque connexion.
@@ -1684,6 +1783,53 @@ cd $(mktemp -d) && zeek -C -r {training} {dir}/web-scan.zeek && jq -c . notice.l
 L'évaluation rejoue **chaque script seul**, hors ligne, sur une autre capture des mêmes cas (d'autres
 adresses), avec des journaux JSON : elle ne dépend pas de la partie 1.
 """).format(dir=SCRIPT_DIR, n=d.scan_threshold, below=d.scan_threshold - 1, hp=hp_ip, training=TRAINING_PCAP)
+            + hint(tr("""
+**Indice 1.** Les événements disponibles, les tables et la durée de vie de leurs entrées sont dans la
+section @@ref:scripting@@, avec un script complet qui compte par client ; la déclaration d'un type de
+notice et les champs de `NOTICE` dans la section @@ref:notice@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `web-scan.zeek` : l'événement des réponses HTTP, une table indexée par le client, une notice quand le
+  compte **atteint** le seuil. Avec `>=`, il en part une à chaque réponse suivante ; avec `>`, le client
+  qui reçoit juste assez de 404 est oublié.
+- La fenêtre part de la première 404 : c'est la durée de vie de l'entrée de la table. Si le client aux
+  404 espacées de 40 s a une notice, l'attribut choisi prolonge l'entrée à chaque écriture.
+- `honeypot.zeek` : l'événement du **premier paquet** de toute connexion. `connection_established` ne
+  voit pas la requête DNS du pot de miel ; dans la capture d'entraînement, le script juste donne une
+  notice en TCP et une en UDP.
+- `unknown identifier Web_Scan` : le type n'est pas déclaré dans un bloc `export`. Une notice `Web_Scan`
+  sans `SRE::` : la ligne `module` manque. `no such index` : la table n'a pas de `&default`.
+  `type clash in comparison` : une adresse s'écrit sans guillemets.
+  `use of undeclared alternate prototype` : les paramètres de l'événement ne sont pas ceux du cours.
+- Pas de `notice.log` : aucune notice n'est partie. Affichez vos valeurs avec `print`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** `{web}` :
+
+```
+{web_text}
+```
+
+`{hpf}` :
+
+```
+{hp_text}
+```
+
+L'essai de chacun, seul (`src` puis `id.orig_h` : le client du premier, le pot de miel du second) :
+
+```
+cd $(mktemp -d)
+zeek -C -r {training} {dir}/web-scan.zeek
+zeek-cut note src id.orig_h id.resp_h id.resp_p < notice.log
+zeek -C -r {training} {dir}/honeypot.zeek
+zeek-cut note src id.orig_h id.resp_h id.resp_p < notice.log
+```
+""").format(web=WEB_SCAN_SCRIPT, web_text=self.net_scheme.web_scan_text().strip(),
+                  hpf=HONEYPOT_SCRIPT, hp_text=self.net_scheme.honeypot_script_text().strip(),
+                  training=TRAINING_PCAP, dir=SCRIPT_DIR), level=3)
             + instructor(tr("""
 **Solution** (`{web}`) :
 """).format(web=WEB_SCAN_SCRIPT) + no_tr(_block(self.net_scheme.web_scan_text())) + tr("""
@@ -1739,6 +1885,50 @@ Les machines de la capture : le serveur de fichiers `files` (`{files}`), l'appli
 `{lan}` ; les adresses de `{wan}` et les autres sont « Internet ».
 """).format(pcap=INCIDENT_PCAP, files=inc["files"], intranet=inc["intranet"], resolver=inc["resolver"],
             lan=d.nets.lan, wan=d.nets.wan)
+            + hint(tr("""
+**Indice 1.** La méthode en quatre étapes et ses commandes sont dans la section @@ref:pcap@@, les règles
+à respecter avec une preuve dans la section @@ref:response@@, l'allure de chaque type d'attaque dans le
+tableau de la section @@ref:patterns@@, les champs des journaux dans la section @@ref:zeek-logs@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le fichier `.sha256` nomme la capture sans son répertoire : lancez `sha256sum -c` depuis
+  `/root/evidence`, sinon il répond `FAILED open or read`, ce qui ne dit rien de la preuve.
+- Zeek écrit ses journaux dans le répertoire courant : créez-en un pour l'enquête, à côté de la copie.
+  Sans `local`, `files.log` n'a pas les empreintes.
+- Sur `analyst`, ces journaux sont en colonnes : lisez-les avec `zeek-cut`. `jq` répond
+  `parse error: Invalid numeric literal` ; pour l'utiliser, relancez Zeek avec
+  `local policy/tuning/json-logs`.
+- Commencez par compter (`sort | uniq -c | sort -rn`) : qui parle à qui, avec quel état, quels hôtes et
+  quelles réponses en HTTP, quels noms en DNS. La navigation des postes est variée ; ce qui se répète à
+  l'identique mérite un zoom.
+- Notez les dates en UTC (`zeek-cut -u ts ...`) : les questions suivantes suivent l'ordre de l'incident.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `analyst`, l'intégrité, la copie et les journaux :
+
+```
+cd /root/evidence
+sha256sum -c incident.pcap.sha256
+mkdir -p /root/work/zeek
+cp incident.pcap /root/work/
+cd /root/work/zeek
+zeek -C -r ../incident.pcap local
+ls
+```
+
+puis la vue d'ensemble, depuis ce répertoire (les indices des questions suivantes en partent aussi) :
+
+```
+capinfos ../incident.pcap
+zeek-cut id.orig_h id.resp_h conn_state < conn.log | sort | uniq -c | sort -rn | head -15
+zeek-cut id.orig_h method host uri status_code < http.log | sort | uniq -c | sort -rn | head -15
+zeek-cut query rcode_name < dns.log | sort | uniq -c | sort -rn
+```
+
+Pour dater un événement, ajoutez `-u ts` en tête des colonnes et enlevez les comptes.
+"""), level=3)
             + instructor(tr("""
 **Pour l'enseignant.** La chronologie de la capture (`{pcap}`, générée par `lib/incident_pcap.py`) :
 balayage SYN de `files` par `{scanner}` à +60 s ; {count} `POST /login` sur `intranet` (User-Agent
@@ -1759,6 +1949,36 @@ DNS. Le reste est du trafic de fond (navigation des postes).
 - l'adresse de la machine qui a balayé les ports de `files` : @@{scanner:[0-9.]+}@@
 - les ports **ouverts** que ce balayage a trouvés, séparés par des virgules (par exemple `25,110`) : @@{ports:[0-9, ]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le journal est `conn.log` : une ligne par connexion, même refusée. Ses colonnes
+`conn_state` et `history` sont expliquées dans la section @@ref:zeek-logs@@ ; la ligne « scan de ports »
+du tableau de la section @@ref:patterns@@ dit à quoi ressemblent un port fermé et un port ouvert.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La source : pour chaque couple (source, cible), comptez les ports de destination **différents**. Un
+  poste en utilise un ou deux vers une même machine, un balayage des dizaines.
+- Les ports : gardez les connexions vers l'adresse de `files` et comptez leurs valeurs de `history`. Il
+  y en a deux sortes : un refus, et un port qui a répondu avant que la source coupe.
+- Ne concluez pas d'un numéro de port connu : seul le déroulement de la connexion dit s'il était ouvert.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans le répertoire des journaux de Zeek, le nombre de ports différents par couple (source,
+cible), le plus grand en tête :
+
+```
+zeek-cut id.orig_h id.resp_h id.resp_p < conn.log | sort -u | cut -f1,2 | uniq -c | sort -rn | head -5
+```
+
+La première colonne d'adresses est la source. Puis les états vus par `files`, et les ports dont
+l'histoire est un SYN-ACK suivi d'un RST de la source :
+
+```
+zeek-cut id.resp_h conn_state history < conn.log | grep '^{files}' | sort | uniq -c
+zeek-cut id.resp_h history id.resp_p < conn.log | awk '$1 == "{files}" && $2 == "ShR" {{print $3}}' | sort -n
+```
+""").format(files=inc["files"]), level=3)
             + instructor(tr("""
 **Solution.** `{scanner}` ; ports ouverts : `{ports}`. Dans `conn.log`, les connexions de `{scanner}` vers
 `{files}` : les ports fermés sont en `REJ`, les ouverts ont l'histoire `ShR` (le SYN-ACK de `files` puis
@@ -1783,6 +2003,38 @@ le RST du scanner) :
 - le compte visé par la recherche de mots de passe sur `intranet` : @@{account:.+}@@
 - le mot de passe finalement trouvé (décodé) : @@{password:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** `http.log` donne la méthode, l'URI et le code de chaque réponse, mais pas ce qui a été
+tapé : le compte et le mot de passe sont dans le corps des requêtes. La section @@ref:pcap@@ a la
+commande `tshark` qui affiche les champs des formulaires envoyés, et la section @@ref:patterns@@ dit
+comment reconnaître l'essai qui réussit.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le compte est le même dans tous les essais ; le mot de passe change. Il faut associer à chaque essai
+  sa réponse, et garder celui dont le code de réponse n'est pas celui des autres.
+- Chaque essai est une connexion TCP : le champ `tcp.stream` de `tshark` a la même valeur pour la
+  requête et pour sa réponse.
+- `tshark` affiche `http.file_data` en hexadécimal, et le contenu brut d'un flux (`follow`) montre les
+  caractères spéciaux encodés (`%` suivi de deux chiffres hexadécimaux). `urlencoded-form.value` les
+  décode : c'est la forme demandée.
+- Le message `Running as user "root"` de `tshark` n'est pas une erreur.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans le répertoire des journaux de Zeek, les codes des réponses, comptés, puis chaque
+essai et sa réponse :
+
+```
+zeek-cut id.orig_h id.resp_h method uri status_code < http.log | grep POST | sort | uniq -c
+tshark -r ../incident.pcap -Y 'ip.addr == {intranet} && (urlencoded-form || http.response)' \\
+  -T fields -e tcp.stream -e http.response.code -e urlencoded-form.value
+```
+
+Un essai prend deux lignes de même numéro (`tcp.stream`) : les valeurs envoyées, le compte puis le mot
+de passe, séparées par une virgule ; puis le code de la réponse. Cherchez le numéro dont le code est
+celui que la première commande compte une seule fois pour l'URI des essais.
+""").format(intranet=inc["intranet"]), level=3)
             + instructor(tr("""
 **Solution.** Le compte `{account}`, le mot de passe `{password}` : la seule requête `POST /login`
 suivie d'une réponse 302 (les autres reçoivent 401). Dans `http.log` : `status_code` 302 ; les champs du
@@ -1812,6 +2064,50 @@ L'attaquant a déposé un fichier sur `intranet`, qu'un poste interne a ensuite 
 Extrayez aussi le fichier de la capture dans `/root/evidence/extracted/` (sous le nom de votre choix) :
 l'évaluation y cherche un fichier de cette empreinte.
 """)
+            + hint(tr("""
+**Indice 1.** Deux journaux se complètent : `http.log` (qui a demandé quelle URI, avec quel
+`user_agent`) et `files.log` (le type, le nom et les empreintes de chaque fichier transféré). Leurs
+champs sont dans la section @@ref:zeek-logs@@, l'extraction des fichiers avec `tshark` à la fin de la
+section @@ref:pcap@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `files.log`, écartez les pages et les textes (`mime_type`) et regardez ce qui reste. Un même
+  fichier passé deux fois porte deux fois la même empreinte : le dépôt, puis le téléchargement. Les deux
+  sources (`id.orig_h`) ne jouent pas le même rôle.
+- Le nom (`filename`) n'est rempli que si l'émetteur l'a annoncé ; sinon, il est à la fin de l'`uri` de
+  la requête, dans `http.log`.
+- La colonne `sha256` vide (`-`) : Zeek a été lancé sans `local`.
+- À l'extraction, `tshark` nomme chaque objet d'après la fin de son URI. L'objet du dépôt est le
+  formulaire entier, avec ses en-têtes : son empreinte n'est pas celle du fichier. Vérifiez avec
+  `sha256sum` avant de copier.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans le répertoire des journaux de Zeek :
+
+```
+zeek-cut id.orig_h mime_type filename sha256 < files.log | grep -v -E 'text/(html|plain)' | sort | uniq -c
+zeek-cut id.orig_h method host uri user_agent < http.log | grep intranet.{domain} | grep -v /login
+```
+
+La première commande montre deux lignes de même `sha256` : leur source est l'attaquant pour l'une, le
+poste pour l'autre. La seconde donne l'URI demandée par ce poste, dont la fin est le nom du fichier.
+Puis l'extraction :
+
+```
+mkdir -p /tmp/objects
+tshark -r ../incident.pcap -q --export-objects http,/tmp/objects
+sha256sum /tmp/objects/*
+```
+
+et la copie de l'objet qui a cette empreinte, `FILE` étant son nom :
+
+```
+cp /tmp/objects/FILE {dir}/
+sha256sum {dir}/*
+```
+""").format(domain=DOMAIN, dir=EXTRACTED_DIR), level=3)
             + instructor(tr("""
 **Solution.** `{victim}` a téléchargé `{file}` (SHA-256 `{sha}`) : `http.log` (un `GET /uploads/...`
 avec le User-Agent `Wget`), `files.log` (`sha256`, avec `local`). Extraction :
@@ -1842,6 +2138,45 @@ Le poste compromis contacte ensuite régulièrement un serveur de commande et co
 - son adresse IP : @@{c2_ip:[0-9.]+}@@
 - la période de ses requêtes, en secondes (à une seconde près) : @@{period:[0-9.,]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** La ligne « balise de C2 » du tableau de la section @@ref:patterns@@ dit à quoi la
+reconnaître, et la fin de cette section donne la commande `awk` qui mesure un intervalle. Les champs
+utiles sont `ts`, `id.resp_h` et `host` de `http.log`, ou `query` et `answers` de `dns.log` (section
+@@ref:zeek-logs@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Comptez les requêtes HTTP par couple (poste, `host`) : la navigation se répartit entre plusieurs sites
+  et plusieurs postes, une balise revient toujours au même endroit depuis le même poste.
+- Un compte élevé ne suffit pas : mesurez les écarts entre les requêtes de chaque candidat. Ceux d'une
+  personne n'ont aucune régularité ; ceux d'un programme sont presque égaux.
+- Ne regardez qu'un `host` à la fois : mélangés à d'autres requêtes, les écarts n'ont plus de sens.
+- La période demandée est l'écart moyen, à une seconde près ; la petite variation d'un écart à l'autre
+  est la gigue.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans le répertoire des journaux de Zeek, les requêtes comptées par poste, destination et
+nom :
+
+```
+zeek-cut id.orig_h id.resp_h host < http.log | sort | uniq -c | sort -rn | head -6
+```
+
+puis, pour chaque nom de cette liste dont la source est un poste interne (à la place de `HOST`), les
+écarts entre ses requêtes, en secondes :
+
+```
+zeek-cut ts host < http.log | awk '$2 == "HOST" {if (p) print $1 - p; p = $1}'
+```
+
+La balise est le nom dont tous les écarts sont voisins : arrondissez leur moyenne. Son adresse est sur
+sa ligne dans la première liste, avant le nom ; la réponse du DNS doit être la même :
+
+```
+zeek-cut query answers < dns.log | grep HOST | sort -u
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** `{domain}` (`{ip}`, la réponse de `dns.log`), une requête `GET /api/v2/ping` toutes les
 {period} s (User-Agent `{ua}`) :
@@ -1868,6 +2203,40 @@ Des données sont sorties du réseau sans connexion HTTP.
 - le domaine qui reçoit les données : @@{exfil_domain:.+}@@
 - la valeur de `code=` dans les données exfiltrées : @@{code:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le journal est `dns.log`, colonne `query`. La ligne « exfiltration par DNS » du tableau de
+la section @@ref:patterns@@ dit où sont les données, et la fin de cette section donne la commande qui
+décode de l'hexadécimal.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Triez les noms demandés par longueur : ceux d'une exfiltration sont bien plus longs que ceux de la
+  navigation. Comparez-les entre eux : la fin, commune, est le domaine ; le début, toujours différent,
+  porte les données.
+- Un nom DNS est fait d'étiquettes séparées par des points : `cut -d. -f1` garde la première. Collez-les
+  toutes (`tr -d '\\n'`) avant de décoder.
+- Un texte décodé dont les morceaux sont mêlés : ils ne sont pas dans l'ordre des requêtes. Gardez
+  l'ordre du journal, sans `sort`.
+- Une sortie illisible : il reste dans les données autre chose que des chiffres hexadécimaux (le
+  domaine, un numéro).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans le répertoire des journaux de Zeek, les noms les plus longs en tête :
+
+```
+zeek-cut id.orig_h query < dns.log | awk '{print length($2), $0}' | sort -rn | head
+```
+
+Les noms du haut finissent tous par le même domaine : ses deux dernières étiquettes sont la première
+réponse. Mettez ce domaine à la place de `DOMAIN` pour décoder les données :
+
+```
+zeek-cut query < dns.log | grep 'DOMAIN$' | cut -d. -f1 | tr -d '\\n' | xxd -r -p; echo
+```
+
+Le texte obtenu est une suite de champs séparés par `;` : lisez celui que la question demande.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Le domaine `{domain}` : des requêtes DNS `<hexadécimal>.<n>.{domain}` (réponses
 NXDOMAIN). Les données : `{secret}`, donc le code `{code}` :
@@ -1910,6 +2279,75 @@ Testez depuis `attacker` (`ssh root@honeypot`, puis `hostname`, `uname -a`, `ls`
 `wan` aux ports 22 et {admin} avec des comptes justes et faux, et depuis `analyst` au port {admin}.
 """).format(admin=ADMIN_PORT, lan=d.nets.lan, hostname=hpd["hostname"], banner=FAKE_BANNER, kernel=hpd["kernel"],
             sensor=hpd["sensor"], p1=p1, p2=p2, p3=p3, user2=hpd["user2"], refused=hpd["user2_refused"])
+            + hint(tr("""
+**Indice 1.** La section @@ref:cowrie@@ a tout ce qu'il faut : le tableau des fichiers, un `cowrie.cfg`
+avec les clés à changer, les règles de `userdb.txt`, la redirection nftables et le déplacement du vrai
+`sshd`, le service. Pour fermer un port à un réseau, une règle de la chaîne `input` suffit ; les
+précautions de la section @@ref:honeypot@@ disent pourquoi.
+"""))
+            + hint(tr("""
+**Indice 2.** Dans l'ordre : `sshd` déplacé et redémarré (`ss -ltnp` montre son port), le pare-feu, les
+deux fichiers de Cowrie, le service. Entre la redirection et le démarrage de Cowrie, le port 22 répond
+`Connection refused`.
+
+- Le service ne démarre pas et `journalctl -u cowrie` finit par `Unknown command: cowrie` : une section
+  est écrite deux fois dans `cowrie.cfg`. Changez les clés dans la section qui existe, ou gardez un
+  fichier qui ne contient que les vôtres.
+- Un nom d'hôte suivi de votre commentaire : dans `cowrie.cfg`, un commentaire a sa propre ligne.
+- Tout compte est accepté : `userdb.txt` n'existe pas. Tout est refusé :
+  `Permission denied: 'etc/userdb.txt'` dans `cowrie.log` (Cowrie ne peut pas lire le fichier), des
+  lignes sans leur `x`, ou un refus général placé avant les mots de passe acceptés : la première règle
+  qui correspond décide.
+- `REMOTE HOST IDENTIFICATION HAS CHANGED` sur `attacker` : normal, un autre serveur répond désormais
+  sur le port 22. `ssh-keygen -R honeypot` oublie l'ancienne clé.
+- Cowrie ne relit ses fichiers qu'au redémarrage du service.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `honeypot`, `{dropin}` :
+
+```
+Port {admin}
+```
+
+`{nft}`, à la place de son contenu :
+
+```
+{nft_text}
+```
+
+`{cfg}`, à la place de son contenu (Cowrie lit ses valeurs par défaut ailleurs) :
+
+```
+{cfg_text}
+```
+
+`{userdb}` :
+
+```
+{userdb_text}
+```
+
+puis :
+
+```
+systemctl restart ssh
+nft -f {nft}
+systemctl enable nftables
+systemctl enable cowrie
+systemctl restart cowrie
+```
+
+Quelques secondes plus tard, depuis `attacker`, la première commande doit afficher la bannière de Cowrie
+et la seconde rien ; depuis `analyst`, la seconde affiche celle du vrai serveur :
+
+```
+nc -w 3 honeypot 22 | head -1
+nc -w 3 honeypot {admin} | head -1
+```
+""").format(dropin=SSHD_DROPIN, admin=ADMIN_PORT, nft=NFT_CONF,
+                  nft_text=self.net_scheme.nft_text().strip(), cfg=hp.COWRIE_CFG,
+                  cfg_text=self.net_scheme.cowrie_cfg_text().strip(), userdb=hp.USERDB,
+                  userdb_text=self.net_scheme.userdb_text().strip()), level=3)
             + instructor(tr("""
 **Solution.** Le vrai `sshd` : `{dropin}` contenant `Port {admin}`, puis `systemctl restart ssh`. Le pare-feu
 `{nft}` (puis `nft -f {nft}` et `systemctl enable nftables`) :
@@ -1960,6 +2398,41 @@ refusée : `root:x:!*` ne fait que le dire explicitement. Sans `userdb.txt`, Cow
 - pourquoi toute connexion à un pot de miel est-elle suspecte ? @@{suspicious:>il n'offre aucun service légitime : personne n'a de raison de s'y connecter>>>no-use|son adresse est secrète>>>secret|il n'accepte que les attaquants>>>attackers}@@
 - le principal risque d'un pot de miel mal isolé ? @@{risk:>servir de rebond vers d'autres machines : filtrer ses connexions sortantes>>>pivot|qu'il soit trop lent>>>slow|qu'il refuse les attaquants>>>refuse}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le niveau d'interaction : la liste des trois niveaux de la section @@ref:honeypot@@.
+- Pourquoi toute connexion est suspecte : le premier paragraphe de cette section.
+- Le risque : le premier point de ses précautions.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Première question : l'attaquant obtient-il une invite et des réponses à ses commandes ? Et ces
+  commandes ont-elles un effet sur la vraie machine ? Les deux réponses ensemble désignent le niveau.
+- Deuxième question : faites la liste des personnes et des programmes qui ont une raison de se connecter
+  au port 22 de `honeypot`, une fois le vrai serveur SSH déplacé.
+- Troisième question : mettez-vous à la place d'un attaquant qui a pris le contrôle de la machine
+  elle-même. Que cherche-t-il à faire ensuite, et quelle règle de pare-feu l'en empêcherait ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Si votre Cowrie tourne, faites l'essai depuis `attacker`, avec le mot de passe `{p1}` :
+
+```
+ssh root@honeypot 'touch /tmp/sre-test; ls /tmp; uname -a'
+```
+
+puis cherchez sur `honeypot` la trace de ces commandes, dans le système et dans le journal :
+
+```
+ls /tmp/sre-test
+jq -r 'select(.eventid == "cowrie.command.input") | [.src_ip, .input] | @tsv' {log}
+```
+
+La première dit si le fichier a été créé pour de bon, la seconde ce que Cowrie retient. Comparez avec la
+définition de chacun des trois niveaux. Pour les deux autres questions, relisez dans la section
+@@ref:honeypot@@ la définition d'un pot de miel et le premier point de ses précautions.
+""").format(log=hp.COWRIE_JSON, p1=p1), level=3)
             + instructor(tr("""
 **Solution.** Interaction moyenne (un shell et un système de fichiers émulés). Aucun usage légitime :
 toute connexion est suspecte, d'où l'absence de faux positif. Le risque : un rebond, d'où le filtrage
@@ -1989,7 +2462,40 @@ journal Cowrie de la journée, et `{conn}` le `conn.log` de la sonde Zeek de la 
 (format JSON). Répondez avec `jq` (sections @@ref:cowrie-logs@@ et @@ref:correlation@@) : le premier
 journal raconte les sessions, le second les connexions, et seul le croisement des deux répond aux
 dernières questions.
-""").format(sensor=hist["sensor"], cowrie=HISTORY_COWRIE, conn=HISTORY_CONN),
+""").format(sensor=hist["sensor"], cowrie=HISTORY_COWRIE, conn=HISTORY_CONN)
+            + hint(tr("""
+**Indice 1.** Les événements de Cowrie et leurs champs sont dans le tableau de la section
+@@ref:cowrie-logs@@, avec trois exemples de `jq` ; les colonnes de `conn.log` dans la section
+@@ref:zeek-logs@@ ; ce qui relie les deux journaux, et la requête qui passe de l'un à l'autre, dans la
+section @@ref:correlation@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ici les deux journaux sont en JSON, un objet par ligne : `jq` les lit, `zeek-cut` ne donne que des
+  lignes vides.
+- Avant de chercher une réponse, faites l'inventaire : combien d'événements de chaque type, et la forme
+  d'une ligne de chaque journal.
+- Une question sur ce que l'attaquant a tapé se lit dans `cowrie.json` ; une question sur une connexion,
+  dans `conn.log`. Cowrie nomme une session par `session`, Zeek par `uid` : aucun des deux journaux ne
+  contient l'identifiant de l'autre.
+- Cowrie écrit ses dates en clair (UTC), Zeek en secondes depuis 1970 : `(.ts | todate)` les rend
+  comparables.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `analyst`, l'inventaire des deux journaux :
+
+```
+cd {dir}
+jq -r .eventid cowrie.json | sort | uniq -c
+jq -c 'select(.eventid == "cowrie.session.connect")' cowrie.json | head -2
+head -1 conn.log | jq .
+jq -r '[."id.resp_h", ."id.resp_p", .conn_state] | @tsv' conn.log | sort | uniq -c | sort -rn
+```
+
+Comparez les champs de la troisième commande et ceux de la quatrième : ce sont eux qui relieront une
+session à sa connexion. Les indices des questions suivantes partent de ce répertoire.
+""").format(dir=HISTORY_DIR), level=3),
         )
 
         q5a_answers = {"n_ips": str(ans["n_ips"]), "top_ip": ans["top_ip"], "top_version": ans["top_version"]}
@@ -2002,6 +2508,38 @@ dernières questions.
 - l'adresse qui a échoué le plus souvent : @@{top_ip:[0-9.]+}@@
 - le logiciel client qu'elle utilisait (le champ `version`, tel quel) : @@{top_version:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Tout est dans `cowrie.json`. Le tableau de la section @@ref:cowrie-logs@@ dit quel
+`eventid` note une tentative d'authentification, réussie ou non, et lequel porte la `version` du
+client ; le dernier exemple de cette section compte des lignes par adresse.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Se connecter n'est pas s'authentifier : certaines adresses ouvrent une connexion et s'en vont. Le
+  compte des adresses de `cowrie.session.connect` est donc trop grand.
+- Une même adresse revient sur de nombreuses lignes, et dans plusieurs sessions : comptez les adresses
+  **différentes** (`sort -u`), et parmi les échecs comme parmi les succès.
+- Pour l'adresse la plus active, comptez les échecs seulement, une ligne par essai.
+- La version du client est dans un autre événement que les essais, de la même `src_ip`. Recopiez-la
+  telle quelle, préfixe `SSH-2.0-` compris.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `analyst`, le nombre d'adresses qui ont tenté une authentification, puis les échecs
+par adresse :
+
+```
+cd {dir}
+jq -r 'select(.eventid | startswith("cowrie.login")) | .src_ip' cowrie.json | sort -u | wc -l
+jq -r 'select(.eventid == "cowrie.login.failed") | .src_ip' cowrie.json | sort | uniq -c | sort -rn
+```
+
+L'adresse cherchée est sur la première ligne du second affichage. Mettez-la à la place de `IP` :
+
+```
+jq -r 'select(.src_ip == "IP" and .eventid == "cowrie.client.version") | .version' cowrie.json | sort -u
+```
+""").format(dir=HISTORY_DIR), level=3)
             + instructor(tr("""
 **Solution.** {n} adresses (les deux autres ne font que lire la bannière) :
 `jq -r 'select(.eventid | startswith("cowrie.login")) | .src_ip' {cowrie} | sort -u | wc -l`.
@@ -2032,6 +2570,53 @@ Un attaquant a réussi à se connecter, a téléchargé un programme et s'est m�
 - l'`uid` Zeek de la connexion SSH de cette session : @@{ssh_uid:C[0-9A-Za-z]+}@@
 - l'`uid` Zeek de la connexion que le pot de miel a ouverte pour télécharger le programme : @@{out_uid:C[0-9A-Za-z]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- L'URL, l'empreinte et les commandes tapées : les événements `cowrie.session.file_download` et
+  `cowrie.command.input` de `cowrie.json` (tableau de la section @@ref:cowrie-logs@@).
+- Les deux `uid` : `conn.log`. La section @@ref:correlation@@ donne la clé qui relie une session à sa
+  connexion, l'avertissement sur le port noté par le pot de miel, et la requête à adapter.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une connexion réussie ne suffit pas à désigner la session : plusieurs attaquants sont entrés. Partez
+  du téléchargement, notez sa `session`, puis lisez toutes les commandes de cette session-là.
+- La clé SSH est dans une des commandes : son commentaire est le dernier mot de la ligne de la clé,
+  avant le guillemet fermant.
+- L'`uid` de la session : son adresse seule peut désigner plusieurs connexions de `conn.log`. Ajoutez
+  son port source (`src_port` d'un côté, `id.orig_p` de l'autre) ; les ports de destination, eux,
+  diffèrent.
+- Dans `jq`, un port est un nombre, sans guillemets : `== "51234"` ne trouve rien. Un nom de champ qui
+  contient un point, lui, en prend.
+- L'`uid` du téléchargement : cette fois le pot de miel est l'**origine** de la connexion (`id.orig_h`),
+  et la destination est l'hôte de l'URL.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `analyst`, le téléchargement (sa session, l'URL, l'empreinte) :
+
+```
+cd {dir}
+jq -r 'select(.eventid == "cowrie.session.file_download") | [.session, .url, .shasum] | @tsv' cowrie.json
+```
+
+Avec cette session à la place de `SESSION`, les commandes tapées, puis l'adresse et le port source :
+
+```
+jq -r 'select(.session == "SESSION" and .eventid == "cowrie.command.input") | .input' cowrie.json
+jq -r 'select(.session == "SESSION" and .eventid == "cowrie.session.connect") | [.src_ip, .src_port] | @tsv' cowrie.json
+```
+
+Le commentaire de la clé est dans la commande qui écrit `authorized_keys`. Avec l'adresse et le port à
+la place de `IP` et de `PORT`, la connexion SSH vue par Zeek, puis les connexions ouvertes par le pot de
+miel :
+
+```
+jq -r 'select(."id.orig_h" == "IP" and ."id.orig_p" == PORT) | [.uid, ."id.resp_p", .conn_state] | @tsv' conn.log
+jq -r 'select(."id.orig_h" == "{hp}") | [(.ts | todate), .uid, ."id.resp_h", ."id.resp_p"] | @tsv' conn.log
+```
+""").format(dir=HISTORY_DIR, hp=hp_ip), level=3)
             + instructor(tr("""
 **Solution.** La session `{session}` : `{url}` (SHA-256 `{sha}`,
 `select(.eventid == "cowrie.session.file_download")`), la clé de commentaire `{comment}` (les
@@ -2074,6 +2659,64 @@ Si la sonde de la partie 1 tourne, `zeekctl deploy` : une requête `dig @www {do
 doit apparaître dans `intel.log`. L'évaluation rejoue hors ligne une capture contenant les trois
 indicateurs, avec `zeek --pseudo-realtime=1 -r ... local` : elle ne dépend pas de la partie 1.
 """).format(domain=indicators[0][0], addr=indicators[1][0], url=indicators[2][0], intel=INTEL_FILE)
+            + hint(tr("""
+**Indice 1.** La section @@ref:intel@@ montre un fichier d'indicateurs complet, la liste des types et
+les deux lignes à charger ; elle dit aussi comment s'écrit une URL et pourquoi une capture se relit avec
+`--pseudo-realtime=1`.
+"""))
+            + hint(tr("""
+**Indice 2.** Le fichier se vérifie avec `cat -A` : chaque tabulation s'y affiche `^I`. S'il est mal lu,
+Zeek n'arrête rien : il le dit dans `reporter.log`.
+
+- `Did not find requested field indicator` : la ligne `#fields` est écrite avec des espaces.
+- `Not enough fields in line` : c'est un des indicateurs qui l'est.
+- `is not a valid enum` : le type n'a pas son préfixe `Intel::`.
+- `Init: cannot open` : le chemin donné à `Intel::read_files` n'est pas celui du fichier.
+- Ni `intel.log`, ni message : `frameworks/intel/seen` n'est pas chargé, ou la capture a été relue sans
+  `--pseudo-realtime=1`.
+
+L'URL s'écrit sans `http://`. Pour l'essai, une requête DNS du domaine suffit, même sans la sonde de la
+partie 1 : capturez-la sur `eth1` avec `tcpdump`, puis relisez la capture.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sensor`, le fichier, où `printf` écrit les tabulations (`\\t`) :
+
+```
+printf '#fields\\tindicator\\tindicator_type\\tmeta.source\\tmeta.desc\\n' > {intel}
+printf '%s\\t%s\\tCERT\\tCERT\\n' '{domain}' Intel::DOMAIN '{addr}' Intel::ADDR \\
+  '{url}' Intel::URL >> {intel}
+cat -A {intel}
+```
+
+À la fin de `{local}` :
+
+```
+{lines}
+```
+
+L'essai hors ligne : pendant que cette capture tourne sur `sensor`,
+
+```
+timeout 15 tcpdump -U -n -i eth1 -w /tmp/intel.pcap
+```
+
+sur `analyst` :
+
+```
+curl -s -o /dev/null http://www/; sleep 5; dig @www {domain}
+```
+
+puis sur `sensor` :
+
+```
+cd $(mktemp -d)
+zeek -C --pseudo-realtime=1 -r /tmp/intel.pcap local
+grep -h {domain} intel.log
+```
+
+Si la sonde de la partie 1 tourne, terminez par `zeekctl deploy`.
+""").format(intel=INTEL_FILE, domain=indicators[0][0], addr=indicators[1][0], url=indicators[2][0],
+                  local=zeek.LOCAL_ZEEK, lines="\n".join(self.net_scheme.intel_lines())), level=3)
             + instructor(tr("""
 **Solution.** `{intel}` (des tabulations entre les champs) :
 """).format(intel=INTEL_FILE) + no_tr(_block(self.net_scheme.intel_text())) + tr("et à la fin de `{local}` :").format(
@@ -3364,6 +4007,114 @@ From `attacker`, visit `http://www/` and make a DNS query (`dig @www www.corp.la
 too, then read `/opt/zeek/logs/current/` (`conn.log`, `http.log`, `dns.log`): find your requests and
 the direction Zeek gives them (`local_orig`, `local_resp`). The evaluation does the same.
 """,
+        """
+**Indice 1.** Tout est dans la section @@ref:zeekctl@@ : le contenu de `node.cfg`, celui de
+`networks.cfg` et l'avertissement sur les adresses privées, la ligne des journaux JSON, puis le tableau
+des commandes de `zeekctl`. La politique du site est `{local}`. Le sens de `local_orig` et `local_resp`
+est dans la section @@ref:zeek-logs@@, la lecture d'un journal avec `jq` dans la section
+@@ref:zeek-cut@@.
+""": """
+**Hint 1.** Everything is in section @@ref:zeekctl@@: the content of `node.cfg`, the one of
+`networks.cfg` and the warning about private addresses, the line for the JSON logs, then the table of
+the `zeekctl` commands. The site policy is `{local}`. The meaning of `local_orig` and `local_resp` is in
+section @@ref:zeek-logs@@, reading a log with `jq` in section @@ref:zeek-cut@@.
+""",
+        """
+**Indice 2.**
+
+- `zeekctl status` affiche `running` même si Zeek écoute la mauvaise interface : au départ `node.cfg`
+  contient `eth0`. L'interface est écrite dans `/opt/zeek/logs/current/stderr.log` (`listening on ...`).
+- L'état `crashed` : `zeekctl diag` en donne la raison (`No such device exists` pour une interface qui
+  n'existe pas).
+- `zeek scripts failed` : la configuration est refusée et l'ancienne sonde continue sans changement. Si
+  l'erreur nomme un fichier que vous n'avez pas écrit (`controllee.zeek`, `at or near "module"`), il
+  manque le `;` à la fin de la dernière ligne de `local.zeek`.
+- `jq` répond `parse error: Invalid numeric literal` : le journal est encore en colonnes. Zeek
+  n'applique une modification qu'après `zeekctl deploy`, qui commence aussi de nouveaux journaux.
+- Une connexion n'apparaît dans `conn.log` que quelques secondes après sa fin, et un journal n'existe
+  qu'à partir de sa première ligne.
+- `local_orig` vaut `true` pour `attacker` : la plage de `wan` est encore tenue pour locale.
+""": """
+**Hint 2.**
+
+- `zeekctl status` shows `running` even if Zeek listens on the wrong interface: at the start `node.cfg`
+  holds `eth0`. The interface is written in `/opt/zeek/logs/current/stderr.log` (`listening on ...`).
+- The state `crashed`: `zeekctl diag` gives the reason (`No such device exists` for an interface that
+  does not exist).
+- `zeek scripts failed`: the configuration is refused and the former sensor goes on unchanged. If the
+  error names a file you did not write (`controllee.zeek`, `at or near "module"`), the `;` at the end of
+  the last line of `local.zeek` is missing.
+- `jq` answers `parse error: Invalid numeric literal`: the log is still in columns. Zeek applies a
+  change only after `zeekctl deploy`, which also begins new logs.
+- A connection only appears in `conn.log` a few seconds after its end, and a log only exists from its
+  first line on.
+- `local_orig` is `true` for `attacker`: the range of `wan` is still taken as local.
+""",
+        """
+**Indice 3.** Sur `sensor`, le contenu de `{node}` (sans les commentaires) :
+
+```
+{node_text}
+```
+
+à la fin de `{nets}` :
+
+```
+{nets_text}
+```
+
+à la fin de `{local}` :
+
+```
+{load}
+{private}
+```
+
+puis :
+
+```
+zeekctl deploy
+zeekctl status
+```
+
+Après les requêtes de `attacker` et de `analyst`, et une dizaine de secondes :
+
+```
+jq -c '[."id.orig_h", ."id.resp_h", ."id.resp_p", .local_orig, .local_resp]' /opt/zeek/logs/current/conn.log
+```
+""": """
+**Hint 3.** On `sensor`, the content of `{node}` (without the comments):
+
+```
+{node_text}
+```
+
+at the end of `{nets}`:
+
+```
+{nets_text}
+```
+
+at the end of `{local}`:
+
+```
+{load}
+{private}
+```
+
+then:
+
+```
+zeekctl deploy
+zeekctl status
+```
+
+After the requests of `attacker` and of `analyst`, and about ten seconds:
+
+```
+jq -c '[."id.orig_h", ."id.resp_h", ."id.resp_p", .local_orig, .local_resp]' /opt/zeek/logs/current/conn.log
+```
+""",
         "Zeek tourne sur sensor et capture sur eth1": "Zeek runs on sensor and captures on eth1",
         "la requête HTTP de l'évaluation est dans http.log, au format JSON": "the evaluation's HTTP request is in http.log, in JSON format",
         "conn.log : wan → www entrante (local_orig F, local_resp T), analyst → www interne (T, T)": "conn.log: wan → www inbound (local_orig F, local_resp T), analyst → www internal (T, T)",
@@ -3377,6 +4128,83 @@ the direction Zeek gives them (`local_orig`, `local_resp`). The evaluation does 
 - what does the field `uid`, present in `conn.log`, `http.log`, `dns.log`..., identify? @@{uid:>a connection: every line about it carries the same uid>>>connection|the sensor that wrote the line>>>sensor|the user logged in to the server>>>user}@@
 - what is `networks.cfg` for? @@{networks:>saying which networks are local: Zeek derives the direction of the connections from it (local_orig, local_resp)>>>direction|choosing the networks to capture>>>capture|excluding networks from the analysis>>>exclude}@@
 - what does Zeek see of an HTTPS session? @@{https:>the metadata: server name (SNI), certificate, versions, volumes, but neither the URLs nor the content>>>metadata|everything, it decrypts TLS>>>everything|nothing at all>>>nothing}@@
+""",
+        """
+**Indice 1.**
+
+- `uid` : le paragraphe qui suit le tableau des journaux, dans la section @@ref:zeek-logs@@.
+- `networks.cfg` : son point dans la liste des fichiers de la section @@ref:zeekctl@@.
+- HTTPS : la fin de la section @@ref:zeek@@, et la ligne `ssl.log` du tableau de la section
+  @@ref:zeek-logs@@.
+""": """
+**Hint 1.**
+
+- `uid`: the paragraph that follows the table of the logs, in section @@ref:zeek-logs@@.
+- `networks.cfg`: its item in the list of files of section @@ref:zeekctl@@.
+- HTTPS: the end of section @@ref:zeek@@, and the `ssl.log` line of the table of section
+  @@ref:zeek-logs@@.
+""",
+        """
+**Indice 2.**
+
+- `uid` : prenez celui d'une ligne de `http.log` et cherchez-le dans les autres journaux. Que décrivent
+  les lignes trouvées ? Change-t-il quand le même client recommence sa requête ?
+- `networks.cfg` : analysez deux fois la même capture avec deux listes de réseaux. Le nombre de lignes
+  de `conn.log` change-t-il ? Quelles colonnes changent ?
+- HTTPS : la sonde reçoit une copie des paquets, et rien d'autre. Demandez-vous ce qui y circule en
+  clair avant que le chiffrement commence, et ce que seule la clé de session permettrait de lire.
+""": """
+**Hint 2.**
+
+- `uid`: take the one of a line of `http.log` and look for it in the other logs. What do the lines you
+  find describe? Does it change when the same client sends its request again?
+- `networks.cfg`: analyse the same capture twice with two lists of networks. Does the number of lines of
+  `conn.log` change? Which columns change?
+- HTTPS: the sensor receives a copy of the packets, and nothing else. Ask yourself what travels in clear
+  before the encryption begins, and what only the session key would allow to read.
+""",
+        """
+**Indice 3.** Sur `sensor`, sans la sonde de la question précédente, avec la capture d'entraînement :
+
+```
+cd $(mktemp -d)
+zeek -C -r {training}
+grep -l "$(zeek-cut uid < http.log | head -1)" *.log
+zeek-cut uid id.orig_h id.orig_p uri < http.log | head -8
+```
+
+`grep` nomme les journaux où cet `uid` figure ; la dernière commande montre s'il change d'une requête du
+même client à la suivante. Puis deux listes de réseaux :
+
+```
+zeek-cut id.orig_h local_orig local_resp < conn.log | sort | uniq -c
+zeek -C -r {training} Site::private_address_space_is_local=F 'Site::local_nets+={nets}'
+zeek-cut id.orig_h local_orig local_resp < conn.log | sort | uniq -c
+```
+
+Comparez les nombres, puis les colonnes, des deux affichages. Pour HTTPS, comparez dans le tableau de la
+section @@ref:zeek-logs@@ les champs de `ssl.log` et ceux de `http.log`.
+""": """
+**Hint 3.** On `sensor`, without the sensor of the previous question, with the training capture:
+
+```
+cd $(mktemp -d)
+zeek -C -r {training}
+grep -l "$(zeek-cut uid < http.log | head -1)" *.log
+zeek-cut uid id.orig_h id.orig_p uri < http.log | head -8
+```
+
+`grep` names the logs that hold this `uid`; the last command shows whether it changes from one request
+of the same client to the next. Then two lists of networks:
+
+```
+zeek-cut id.orig_h local_orig local_resp < conn.log | sort | uniq -c
+zeek -C -r {training} Site::private_address_space_is_local=F 'Site::local_nets+={nets}'
+zeek-cut id.orig_h local_orig local_resp < conn.log | sort | uniq -c
+```
+
+Compare the counts, then the columns, of the two outputs. For HTTPS, compare in the table of section
+@@ref:zeek-logs@@ the fields of `ssl.log` with those of `http.log`.
 """,
         "uid = une connexion ; networks.cfg = le sens ; HTTPS = les métadonnées": "uid = a connection; networks.cfg = the direction; HTTPS = the metadata",
         "Partie 2 — Écrire des scripts de détection": "Part 2 — Writing detection scripts",
@@ -3422,6 +4250,94 @@ cd $(mktemp -d) && zeek -C -r {training} {dir}/web-scan.zeek && jq -c . notice.l
 replays **each script alone**, offline, on another capture of the same cases (other addresses), with
 JSON logs: it does not depend on part 1.
 """,
+        """
+**Indice 1.** Les événements disponibles, les tables et la durée de vie de leurs entrées sont dans la
+section @@ref:scripting@@, avec un script complet qui compte par client ; la déclaration d'un type de
+notice et les champs de `NOTICE` dans la section @@ref:notice@@.
+""": """
+**Hint 1.** The available events, the tables and the lifetime of their entries are in section
+@@ref:scripting@@, with a complete script that counts per client; the declaration of a notice type and
+the fields of `NOTICE` are in section @@ref:notice@@.
+""",
+        """
+**Indice 2.**
+
+- `web-scan.zeek` : l'événement des réponses HTTP, une table indexée par le client, une notice quand le
+  compte **atteint** le seuil. Avec `>=`, il en part une à chaque réponse suivante ; avec `>`, le client
+  qui reçoit juste assez de 404 est oublié.
+- La fenêtre part de la première 404 : c'est la durée de vie de l'entrée de la table. Si le client aux
+  404 espacées de 40 s a une notice, l'attribut choisi prolonge l'entrée à chaque écriture.
+- `honeypot.zeek` : l'événement du **premier paquet** de toute connexion. `connection_established` ne
+  voit pas la requête DNS du pot de miel ; dans la capture d'entraînement, le script juste donne une
+  notice en TCP et une en UDP.
+- `unknown identifier Web_Scan` : le type n'est pas déclaré dans un bloc `export`. Une notice `Web_Scan`
+  sans `SRE::` : la ligne `module` manque. `no such index` : la table n'a pas de `&default`.
+  `type clash in comparison` : une adresse s'écrit sans guillemets.
+  `use of undeclared alternate prototype` : les paramètres de l'événement ne sont pas ceux du cours.
+- Pas de `notice.log` : aucune notice n'est partie. Affichez vos valeurs avec `print`.
+""": """
+**Hint 2.**
+
+- `web-scan.zeek`: the event of the HTTP answers, a table indexed by the client, a notice when the count
+  **reaches** the threshold. With `>=`, one leaves at each following answer; with `>`, the client that
+  gets just enough 404 is missed.
+- The window starts at the first 404: it is the lifetime of the entry of the table. If the client whose
+  404 are 40 s apart gets a notice, the attribute you chose extends the entry at each write.
+- `honeypot.zeek`: the event of the **first packet** of any connection. `connection_established` does
+  not see the DNS request of the honeypot; in the training capture, the right script gives one notice in
+  TCP and one in UDP.
+- `unknown identifier Web_Scan`: the type is not declared in an `export` block. A notice `Web_Scan`
+  without `SRE::`: the `module` line is missing. `no such index`: the table has no `&default`.
+  `type clash in comparison`: an address is written without quotes.
+  `use of undeclared alternate prototype`: the parameters of the event are not those of the course.
+- No `notice.log`: no notice was raised. Show your values with `print`.
+""",
+        """
+**Indice 3.** `{web}` :
+
+```
+{web_text}
+```
+
+`{hpf}` :
+
+```
+{hp_text}
+```
+
+L'essai de chacun, seul (`src` puis `id.orig_h` : le client du premier, le pot de miel du second) :
+
+```
+cd $(mktemp -d)
+zeek -C -r {training} {dir}/web-scan.zeek
+zeek-cut note src id.orig_h id.resp_h id.resp_p < notice.log
+zeek -C -r {training} {dir}/honeypot.zeek
+zeek-cut note src id.orig_h id.resp_h id.resp_p < notice.log
+```
+""": """
+**Hint 3.** `{web}`:
+
+```
+{web_text}
+```
+
+`{hpf}`:
+
+```
+{hp_text}
+```
+
+The trial of each one, alone (`src` then `id.orig_h`: the client of the first, the honeypot of the
+second):
+
+```
+cd $(mktemp -d)
+zeek -C -r {training} {dir}/web-scan.zeek
+zeek-cut note src id.orig_h id.resp_h id.resp_p < notice.log
+zeek -C -r {training} {dir}/honeypot.zeek
+zeek-cut note src id.orig_h id.resp_h id.resp_p < notice.log
+```
+""",
         "SRE::Web_Scan pour le client aux nombreuses 404 (2), une seule fois (1)": "SRE::Web_Scan for the client with many 404s (2), only once (1)",
         "SRE::Web_Scan dès le seuil atteint exactement": "SRE::Web_Scan as soon as the threshold is reached exactly",
         "aucune notice sous le seuil, pour des réponses 200, ni pour des 404 étalées (fenêtre de 2 min)": "no notice below the threshold, for 200 answers, nor for spread-out 404s (2 min window)",
@@ -3451,6 +4367,91 @@ The machines of the capture: the file server `files` (`{files}`), the applicatio
 (`{intranet}`, `intranet.corp.lab`), the DNS resolver `{resolver}`, workstations of the internal network
 `{lan}`; the addresses of `{wan}` and the others are the "Internet".
 """,
+        """
+**Indice 1.** La méthode en quatre étapes et ses commandes sont dans la section @@ref:pcap@@, les règles
+à respecter avec une preuve dans la section @@ref:response@@, l'allure de chaque type d'attaque dans le
+tableau de la section @@ref:patterns@@, les champs des journaux dans la section @@ref:zeek-logs@@.
+""": """
+**Hint 1.** The method in four steps and its commands are in section @@ref:pcap@@, the rules to follow
+with evidence in section @@ref:response@@, what each type of attack looks like in the table of section
+@@ref:patterns@@, the fields of the logs in section @@ref:zeek-logs@@.
+""",
+        """
+**Indice 2.**
+
+- Le fichier `.sha256` nomme la capture sans son répertoire : lancez `sha256sum -c` depuis
+  `/root/evidence`, sinon il répond `FAILED open or read`, ce qui ne dit rien de la preuve.
+- Zeek écrit ses journaux dans le répertoire courant : créez-en un pour l'enquête, à côté de la copie.
+  Sans `local`, `files.log` n'a pas les empreintes.
+- Sur `analyst`, ces journaux sont en colonnes : lisez-les avec `zeek-cut`. `jq` répond
+  `parse error: Invalid numeric literal` ; pour l'utiliser, relancez Zeek avec
+  `local policy/tuning/json-logs`.
+- Commencez par compter (`sort | uniq -c | sort -rn`) : qui parle à qui, avec quel état, quels hôtes et
+  quelles réponses en HTTP, quels noms en DNS. La navigation des postes est variée ; ce qui se répète à
+  l'identique mérite un zoom.
+- Notez les dates en UTC (`zeek-cut -u ts ...`) : les questions suivantes suivent l'ordre de l'incident.
+""": """
+**Hint 2.**
+
+- The `.sha256` file names the capture without its directory: run `sha256sum -c` from `/root/evidence`,
+  otherwise it answers `FAILED open or read`, which says nothing about the evidence.
+- Zeek writes its logs in the current directory: create one for the investigation, beside the copy.
+  Without `local`, `files.log` does not have the hashes.
+- On `analyst`, these logs are in columns: read them with `zeek-cut`. `jq` answers
+  `parse error: Invalid numeric literal`; to use it, run Zeek again with
+  `local policy/tuning/json-logs`.
+- Begin by counting (`sort | uniq -c | sort -rn`): who talks to whom, with which state, which hosts and
+  which answers in HTTP, which names in DNS. The browsing of the workstations is varied; what repeats
+  itself identically deserves a zoom.
+- Note the dates in UTC (`zeek-cut -u ts ...`): the next questions follow the order of the incident.
+""",
+        """
+**Indice 3.** Sur `analyst`, l'intégrité, la copie et les journaux :
+
+```
+cd /root/evidence
+sha256sum -c incident.pcap.sha256
+mkdir -p /root/work/zeek
+cp incident.pcap /root/work/
+cd /root/work/zeek
+zeek -C -r ../incident.pcap local
+ls
+```
+
+puis la vue d'ensemble, depuis ce répertoire (les indices des questions suivantes en partent aussi) :
+
+```
+capinfos ../incident.pcap
+zeek-cut id.orig_h id.resp_h conn_state < conn.log | sort | uniq -c | sort -rn | head -15
+zeek-cut id.orig_h method host uri status_code < http.log | sort | uniq -c | sort -rn | head -15
+zeek-cut query rcode_name < dns.log | sort | uniq -c | sort -rn
+```
+
+Pour dater un événement, ajoutez `-u ts` en tête des colonnes et enlevez les comptes.
+""": """
+**Hint 3.** On `analyst`, the integrity, the copy and the logs:
+
+```
+cd /root/evidence
+sha256sum -c incident.pcap.sha256
+mkdir -p /root/work/zeek
+cp incident.pcap /root/work/
+cd /root/work/zeek
+zeek -C -r ../incident.pcap local
+ls
+```
+
+then the overview, from this directory (the hints of the next questions start from it too):
+
+```
+capinfos ../incident.pcap
+zeek-cut id.orig_h id.resp_h conn_state < conn.log | sort | uniq -c | sort -rn | head -15
+zeek-cut id.orig_h method host uri status_code < http.log | sort | uniq -c | sort -rn | head -15
+zeek-cut query rcode_name < dns.log | sort | uniq -c | sort -rn
+```
+
+To date an event, add `-u ts` before the columns and remove the counts.
+""",
         "Le balayage": "The scan",
         """
 - l'adresse de la machine qui a balayé les ports de `files` : @@{scanner:[0-9.]+}@@
@@ -3458,6 +4459,64 @@ The machines of the capture: the file server `files` (`{files}`), the applicatio
 """: """
 - the address of the machine that scanned the ports of `files`: @@{scanner:[0-9.]+}@@
 - the **open** ports that this scan found, separated by commas (for example `25,110`): @@{ports:[0-9, ]+}@@
+""",
+        """
+**Indice 1.** Le journal est `conn.log` : une ligne par connexion, même refusée. Ses colonnes
+`conn_state` et `history` sont expliquées dans la section @@ref:zeek-logs@@ ; la ligne « scan de ports »
+du tableau de la section @@ref:patterns@@ dit à quoi ressemblent un port fermé et un port ouvert.
+""": """
+**Hint 1.** The log is `conn.log`: one line per connection, even a refused one. Its columns
+`conn_state` and `history` are explained in section @@ref:zeek-logs@@; the "port scan" line of the table
+of section @@ref:patterns@@ says what a closed port and an open port look like.
+""",
+        """
+**Indice 2.**
+
+- La source : pour chaque couple (source, cible), comptez les ports de destination **différents**. Un
+  poste en utilise un ou deux vers une même machine, un balayage des dizaines.
+- Les ports : gardez les connexions vers l'adresse de `files` et comptez leurs valeurs de `history`. Il
+  y en a deux sortes : un refus, et un port qui a répondu avant que la source coupe.
+- Ne concluez pas d'un numéro de port connu : seul le déroulement de la connexion dit s'il était ouvert.
+""": """
+**Hint 2.**
+
+- The source: for each pair (source, target), count the **different** destination ports. A workstation
+  uses one or two of them to a given machine, a scan dozens.
+- The ports: keep the connections to the address of `files` and count their values of `history`. There
+  are two kinds: a refusal, and a port that answered before the source cut the connection.
+- Do not conclude from a well-known port number: only the course of the connection tells whether it was
+  open.
+""",
+        """
+**Indice 3.** Dans le répertoire des journaux de Zeek, le nombre de ports différents par couple (source,
+cible), le plus grand en tête :
+
+```
+zeek-cut id.orig_h id.resp_h id.resp_p < conn.log | sort -u | cut -f1,2 | uniq -c | sort -rn | head -5
+```
+
+La première colonne d'adresses est la source. Puis les états vus par `files`, et les ports dont
+l'histoire est un SYN-ACK suivi d'un RST de la source :
+
+```
+zeek-cut id.resp_h conn_state history < conn.log | grep '^{files}' | sort | uniq -c
+zeek-cut id.resp_h history id.resp_p < conn.log | awk '$1 == "{files}" && $2 == "ShR" {{print $3}}' | sort -n
+```
+""": """
+**Hint 3.** In the directory of the Zeek logs, the number of different ports per pair (source,
+target), the largest first:
+
+```
+zeek-cut id.orig_h id.resp_h id.resp_p < conn.log | sort -u | cut -f1,2 | uniq -c | sort -rn | head -5
+```
+
+The first column of addresses is the source. Then the states seen by `files`, and the ports whose
+history is a SYN-ACK followed by an RST of the source:
+
+```
+zeek-cut id.resp_h conn_state history < conn.log | grep '^{files}' | sort | uniq -c
+zeek-cut id.resp_h history id.resp_p < conn.log | awk '$1 == "{files}" && $2 == "ShR" {{print $3}}' | sort -n
+```
 """,
         "l'adresse du scanner (2) et les ports ouverts trouvés (2)": "the scanner's address (2) and the open ports found (2)",
         "La recherche de mots de passe": "The password guessing",
@@ -3467,6 +4526,67 @@ The machines of the capture: the file server `files` (`{files}`), the applicatio
 """: """
 - the account targeted by the password guessing on `intranet`: @@{account:.+}@@
 - the password eventually found (decoded): @@{password:.+}@@
+""",
+        """
+**Indice 1.** `http.log` donne la méthode, l'URI et le code de chaque réponse, mais pas ce qui a été
+tapé : le compte et le mot de passe sont dans le corps des requêtes. La section @@ref:pcap@@ a la
+commande `tshark` qui affiche les champs des formulaires envoyés, et la section @@ref:patterns@@ dit
+comment reconnaître l'essai qui réussit.
+""": """
+**Hint 1.** `http.log` gives the method, the URI and the code of each answer, but not what was typed:
+the account and the password are in the body of the requests. Section @@ref:pcap@@ has the `tshark`
+command that shows the fields of the forms sent, and section @@ref:patterns@@ says how to recognise the
+attempt that succeeds.
+""",
+        """
+**Indice 2.**
+
+- Le compte est le même dans tous les essais ; le mot de passe change. Il faut associer à chaque essai
+  sa réponse, et garder celui dont le code de réponse n'est pas celui des autres.
+- Chaque essai est une connexion TCP : le champ `tcp.stream` de `tshark` a la même valeur pour la
+  requête et pour sa réponse.
+- `tshark` affiche `http.file_data` en hexadécimal, et le contenu brut d'un flux (`follow`) montre les
+  caractères spéciaux encodés (`%` suivi de deux chiffres hexadécimaux). `urlencoded-form.value` les
+  décode : c'est la forme demandée.
+- Le message `Running as user "root"` de `tshark` n'est pas une erreur.
+""": """
+**Hint 2.**
+
+- The account is the same in every attempt; the password changes. You must match each attempt with its
+  answer, and keep the one whose answer code is not the one of the others.
+- Each attempt is a TCP connection: the `tcp.stream` field of `tshark` has the same value for the
+  request and for its answer.
+- `tshark` shows `http.file_data` in hexadecimal, and the raw content of a stream (`follow`) shows the
+  special characters encoded (`%` followed by two hexadecimal digits). `urlencoded-form.value` decodes
+  them: it is the form asked for.
+- The message `Running as user "root"` of `tshark` is not an error.
+""",
+        """
+**Indice 3.** Dans le répertoire des journaux de Zeek, les codes des réponses, comptés, puis chaque
+essai et sa réponse :
+
+```
+zeek-cut id.orig_h id.resp_h method uri status_code < http.log | grep POST | sort | uniq -c
+tshark -r ../incident.pcap -Y 'ip.addr == {intranet} && (urlencoded-form || http.response)' \\
+  -T fields -e tcp.stream -e http.response.code -e urlencoded-form.value
+```
+
+Un essai prend deux lignes de même numéro (`tcp.stream`) : les valeurs envoyées, le compte puis le mot
+de passe, séparées par une virgule ; puis le code de la réponse. Cherchez le numéro dont le code est
+celui que la première commande compte une seule fois pour l'URI des essais.
+""": """
+**Hint 3.** In the directory of the Zeek logs, the codes of the answers, counted, then each attempt
+and its answer:
+
+```
+zeek-cut id.orig_h id.resp_h method uri status_code < http.log | grep POST | sort | uniq -c
+tshark -r ../incident.pcap -Y 'ip.addr == {intranet} && (urlencoded-form || http.response)' \\
+  -T fields -e tcp.stream -e http.response.code -e urlencoded-form.value
+```
+
+An attempt takes two lines with the same number (`tcp.stream`): the values sent, the account then the
+password, separated by a comma; then the code of the answer. Look for the number whose code is the one
+the first command counts only once for the URI of the attempts.
 """,
         "le compte visé (2) et le mot de passe trouvé (2)": "the targeted account (2) and the password found (2)",
         "Le fichier malveillant": "The malicious file",
@@ -3489,6 +4609,90 @@ The attacker dropped a file on `intranet`, which an internal workstation then do
 Also extract the file from the capture into `/root/evidence/extracted/` (under any name you like): the
 evaluation looks there for a file with this hash.
 """,
+        """
+**Indice 1.** Deux journaux se complètent : `http.log` (qui a demandé quelle URI, avec quel
+`user_agent`) et `files.log` (le type, le nom et les empreintes de chaque fichier transféré). Leurs
+champs sont dans la section @@ref:zeek-logs@@, l'extraction des fichiers avec `tshark` à la fin de la
+section @@ref:pcap@@.
+""": """
+**Hint 1.** Two logs complete each other: `http.log` (who asked for which URI, with which
+`user_agent`) and `files.log` (the type, the name and the hashes of each file transferred). Their fields
+are in section @@ref:zeek-logs@@, extracting the files with `tshark` at the end of section @@ref:pcap@@.
+""",
+        """
+**Indice 2.**
+
+- Dans `files.log`, écartez les pages et les textes (`mime_type`) et regardez ce qui reste. Un même
+  fichier passé deux fois porte deux fois la même empreinte : le dépôt, puis le téléchargement. Les deux
+  sources (`id.orig_h`) ne jouent pas le même rôle.
+- Le nom (`filename`) n'est rempli que si l'émetteur l'a annoncé ; sinon, il est à la fin de l'`uri` de
+  la requête, dans `http.log`.
+- La colonne `sha256` vide (`-`) : Zeek a été lancé sans `local`.
+- À l'extraction, `tshark` nomme chaque objet d'après la fin de son URI. L'objet du dépôt est le
+  formulaire entier, avec ses en-têtes : son empreinte n'est pas celle du fichier. Vérifiez avec
+  `sha256sum` avant de copier.
+""": """
+**Hint 2.**
+
+- In `files.log`, leave out the pages and the texts (`mime_type`) and look at what remains. A file that
+  went by twice bears the same hash twice: the upload, then the download. The two sources (`id.orig_h`)
+  do not play the same role.
+- The name (`filename`) is only filled in if the sender announced it; otherwise it is at the end of the
+  `uri` of the request, in `http.log`.
+- An empty `sha256` column (`-`): Zeek was run without `local`.
+- When it extracts, `tshark` names each object after the end of its URI. The object of the upload is the
+  whole form, with its headers: its hash is not the one of the file. Check with `sha256sum` before you
+  copy.
+""",
+        """
+**Indice 3.** Dans le répertoire des journaux de Zeek :
+
+```
+zeek-cut id.orig_h mime_type filename sha256 < files.log | grep -v -E 'text/(html|plain)' | sort | uniq -c
+zeek-cut id.orig_h method host uri user_agent < http.log | grep intranet.{domain} | grep -v /login
+```
+
+La première commande montre deux lignes de même `sha256` : leur source est l'attaquant pour l'une, le
+poste pour l'autre. La seconde donne l'URI demandée par ce poste, dont la fin est le nom du fichier.
+Puis l'extraction :
+
+```
+mkdir -p /tmp/objects
+tshark -r ../incident.pcap -q --export-objects http,/tmp/objects
+sha256sum /tmp/objects/*
+```
+
+et la copie de l'objet qui a cette empreinte, `FILE` étant son nom :
+
+```
+cp /tmp/objects/FILE {dir}/
+sha256sum {dir}/*
+```
+""": """
+**Hint 3.** In the directory of the Zeek logs:
+
+```
+zeek-cut id.orig_h mime_type filename sha256 < files.log | grep -v -E 'text/(html|plain)' | sort | uniq -c
+zeek-cut id.orig_h method host uri user_agent < http.log | grep intranet.{domain} | grep -v /login
+```
+
+The first command shows two lines with the same `sha256`: their source is the attacker for one, the
+workstation for the other. The second gives the URI this workstation asked for, whose end is the name of
+the file. Then the extraction:
+
+```
+mkdir -p /tmp/objects
+tshark -r ../incident.pcap -q --export-objects http,/tmp/objects
+sha256sum /tmp/objects/*
+```
+
+and the copy of the object that has this hash, `FILE` being its name:
+
+```
+cp /tmp/objects/FILE {dir}/
+sha256sum {dir}/*
+```
+""",
         "le poste (1), le nom du fichier (1), son SHA-256 (3)": "the workstation (1), the file name (1), its SHA-256 (3)",
         "un fichier de /root/evidence/extracted a le SHA-256 du fichier malveillant": "a file of /root/evidence/extracted has the SHA-256 of the malicious file",
         "La balise": "The beacon",
@@ -3505,6 +4709,81 @@ The compromised workstation then regularly contacts a command and control (C2) s
 - its IP address: @@{c2_ip:[0-9.]+}@@
 - the period of its requests, in seconds (to within one second): @@{period:[0-9.,]+}@@
 """,
+        """
+**Indice 1.** La ligne « balise de C2 » du tableau de la section @@ref:patterns@@ dit à quoi la
+reconnaître, et la fin de cette section donne la commande `awk` qui mesure un intervalle. Les champs
+utiles sont `ts`, `id.resp_h` et `host` de `http.log`, ou `query` et `answers` de `dns.log` (section
+@@ref:zeek-logs@@).
+""": """
+**Hint 1.** The "C2 beacon" line of the table of section @@ref:patterns@@ says how to recognise it,
+and the end of that section gives the `awk` command that measures an interval. The useful fields are
+`ts`, `id.resp_h` and `host` of `http.log`, or `query` and `answers` of `dns.log` (section
+@@ref:zeek-logs@@).
+""",
+        """
+**Indice 2.**
+
+- Comptez les requêtes HTTP par couple (poste, `host`) : la navigation se répartit entre plusieurs sites
+  et plusieurs postes, une balise revient toujours au même endroit depuis le même poste.
+- Un compte élevé ne suffit pas : mesurez les écarts entre les requêtes de chaque candidat. Ceux d'une
+  personne n'ont aucune régularité ; ceux d'un programme sont presque égaux.
+- Ne regardez qu'un `host` à la fois : mélangés à d'autres requêtes, les écarts n'ont plus de sens.
+- La période demandée est l'écart moyen, à une seconde près ; la petite variation d'un écart à l'autre
+  est la gigue.
+""": """
+**Hint 2.**
+
+- Count the HTTP requests per pair (workstation, `host`): the browsing is spread over several sites and
+  several workstations, a beacon always comes back to the same place from the same workstation.
+- A high count is not enough: measure the gaps between the requests of each candidate. Those of a person
+  have no regularity; those of a program are almost equal.
+- Look at one `host` at a time: mixed with other requests, the gaps no longer have a meaning.
+- The period asked for is the average gap, to within one second; the small variation from one gap to the
+  next is the jitter.
+""",
+        """
+**Indice 3.** Dans le répertoire des journaux de Zeek, les requêtes comptées par poste, destination et
+nom :
+
+```
+zeek-cut id.orig_h id.resp_h host < http.log | sort | uniq -c | sort -rn | head -6
+```
+
+puis, pour chaque nom de cette liste dont la source est un poste interne (à la place de `HOST`), les
+écarts entre ses requêtes, en secondes :
+
+```
+zeek-cut ts host < http.log | awk '$2 == "HOST" {if (p) print $1 - p; p = $1}'
+```
+
+La balise est le nom dont tous les écarts sont voisins : arrondissez leur moyenne. Son adresse est sur
+sa ligne dans la première liste, avant le nom ; la réponse du DNS doit être la même :
+
+```
+zeek-cut query answers < dns.log | grep HOST | sort -u
+```
+""": """
+**Hint 3.** In the directory of the Zeek logs, the requests counted per workstation, destination and
+name:
+
+```
+zeek-cut id.orig_h id.resp_h host < http.log | sort | uniq -c | sort -rn | head -6
+```
+
+then, for each name of this list whose source is an internal workstation (in place of `HOST`), the gaps
+between its requests, in seconds:
+
+```
+zeek-cut ts host < http.log | awk '$2 == "HOST" {if (p) print $1 - p; p = $1}'
+```
+
+The beacon is the name whose gaps are all close to one another: round their average. Its address is on
+its line in the first list, before the name; the answer of the DNS must be the same:
+
+```
+zeek-cut query answers < dns.log | grep HOST | sort -u
+```
+""",
         "le domaine du C2 (2), son adresse (1), la période (2)": "the C2 domain (2), its address (1), the period (2)",
         "L'exfiltration": "The exfiltration",
         """
@@ -3517,6 +4796,71 @@ Data left the network without any HTTP connection.
 
 - the domain that receives the data: @@{exfil_domain:.+}@@
 - the value of `code=` in the exfiltrated data: @@{code:.+}@@
+""",
+        """
+**Indice 1.** Le journal est `dns.log`, colonne `query`. La ligne « exfiltration par DNS » du tableau de
+la section @@ref:patterns@@ dit où sont les données, et la fin de cette section donne la commande qui
+décode de l'hexadécimal.
+""": """
+**Hint 1.** The log is `dns.log`, column `query`. The "exfiltration over DNS" line of the table of
+section @@ref:patterns@@ says where the data are, and the end of that section gives the command that
+decodes hexadecimal.
+""",
+        """
+**Indice 2.**
+
+- Triez les noms demandés par longueur : ceux d'une exfiltration sont bien plus longs que ceux de la
+  navigation. Comparez-les entre eux : la fin, commune, est le domaine ; le début, toujours différent,
+  porte les données.
+- Un nom DNS est fait d'étiquettes séparées par des points : `cut -d. -f1` garde la première. Collez-les
+  toutes (`tr -d '\\n'`) avant de décoder.
+- Un texte décodé dont les morceaux sont mêlés : ils ne sont pas dans l'ordre des requêtes. Gardez
+  l'ordre du journal, sans `sort`.
+- Une sortie illisible : il reste dans les données autre chose que des chiffres hexadécimaux (le
+  domaine, un numéro).
+""": """
+**Hint 2.**
+
+- Sort the requested names by length: those of an exfiltration are much longer than those of the
+  browsing. Compare them with one another: the end, common, is the domain; the beginning, always
+  different, bears the data.
+- A DNS name is made of labels separated by dots: `cut -d. -f1` keeps the first one. Join them all
+  (`tr -d '\\n'`) before you decode.
+- A decoded text whose pieces are mixed up: they are not in the order of the requests. Keep the order of
+  the log, without `sort`.
+- An unreadable output: something other than hexadecimal digits is left in the data (the domain, a
+  number).
+""",
+        """
+**Indice 3.** Dans le répertoire des journaux de Zeek, les noms les plus longs en tête :
+
+```
+zeek-cut id.orig_h query < dns.log | awk '{print length($2), $0}' | sort -rn | head
+```
+
+Les noms du haut finissent tous par le même domaine : ses deux dernières étiquettes sont la première
+réponse. Mettez ce domaine à la place de `DOMAIN` pour décoder les données :
+
+```
+zeek-cut query < dns.log | grep 'DOMAIN$' | cut -d. -f1 | tr -d '\\n' | xxd -r -p; echo
+```
+
+Le texte obtenu est une suite de champs séparés par `;` : lisez celui que la question demande.
+""": """
+**Hint 3.** In the directory of the Zeek logs, the longest names first:
+
+```
+zeek-cut id.orig_h query < dns.log | awk '{print length($2), $0}' | sort -rn | head
+```
+
+The names at the top all end with the same domain: its last two labels are the first answer. Put this
+domain in place of `DOMAIN` to decode the data:
+
+```
+zeek-cut query < dns.log | grep 'DOMAIN$' | cut -d. -f1 | tr -d '\\n' | xxd -r -p; echo
+```
+
+The text you get is a sequence of fields separated by `;`: read the one the question asks for.
 """,
         "le domaine de l'exfiltration (2), le code (2)": "the exfiltration domain (2), the code (2)",
         "Partie 4 — Le pot de miel Cowrie": "Part 4 — The Cowrie honeypot",
@@ -3556,6 +4900,135 @@ Test from `attacker` (`ssh root@honeypot`, then `hostname`, `uname -a`, `ls`...)
 `cowrie.json`, and from `analyst`: `ssh -p {admin} student@honeypot`. The evaluation connects from
 `wan` to ports 22 and {admin} with right and wrong accounts, and from `analyst` to port {admin}.
 """,
+        """
+**Indice 1.** La section @@ref:cowrie@@ a tout ce qu'il faut : le tableau des fichiers, un `cowrie.cfg`
+avec les clés à changer, les règles de `userdb.txt`, la redirection nftables et le déplacement du vrai
+`sshd`, le service. Pour fermer un port à un réseau, une règle de la chaîne `input` suffit ; les
+précautions de la section @@ref:honeypot@@ disent pourquoi.
+""": """
+**Hint 1.** Section @@ref:cowrie@@ has all you need: the table of the files, a `cowrie.cfg` with the
+keys to change, the rules of `userdb.txt`, the nftables redirection and moving the real `sshd`, the
+service. To close a port to a network, one rule in the `input` chain is enough; the precautions of
+section @@ref:honeypot@@ say why.
+""",
+        """
+**Indice 2.** Dans l'ordre : `sshd` déplacé et redémarré (`ss -ltnp` montre son port), le pare-feu, les
+deux fichiers de Cowrie, le service. Entre la redirection et le démarrage de Cowrie, le port 22 répond
+`Connection refused`.
+
+- Le service ne démarre pas et `journalctl -u cowrie` finit par `Unknown command: cowrie` : une section
+  est écrite deux fois dans `cowrie.cfg`. Changez les clés dans la section qui existe, ou gardez un
+  fichier qui ne contient que les vôtres.
+- Un nom d'hôte suivi de votre commentaire : dans `cowrie.cfg`, un commentaire a sa propre ligne.
+- Tout compte est accepté : `userdb.txt` n'existe pas. Tout est refusé :
+  `Permission denied: 'etc/userdb.txt'` dans `cowrie.log` (Cowrie ne peut pas lire le fichier), des
+  lignes sans leur `x`, ou un refus général placé avant les mots de passe acceptés : la première règle
+  qui correspond décide.
+- `REMOTE HOST IDENTIFICATION HAS CHANGED` sur `attacker` : normal, un autre serveur répond désormais
+  sur le port 22. `ssh-keygen -R honeypot` oublie l'ancienne clé.
+- Cowrie ne relit ses fichiers qu'au redémarrage du service.
+""": """
+**Hint 2.** In this order: `sshd` moved and restarted (`ss -ltnp` shows its port), the firewall, the
+two files of Cowrie, the service. Between the redirection and the start of Cowrie, port 22 answers
+`Connection refused`.
+
+- The service does not start and `journalctl -u cowrie` ends with `Unknown command: cowrie`: a section
+  is written twice in `cowrie.cfg`. Change the keys in the section that exists, or keep a file that only
+  holds yours.
+- A hostname followed by your comment: in `cowrie.cfg`, a comment has a line of its own.
+- Every account is accepted: `userdb.txt` does not exist. Everything is refused:
+  `Permission denied: 'etc/userdb.txt'` in `cowrie.log` (Cowrie cannot read the file), lines without
+  their `x`, or a general refusal placed before the accepted passwords: the first rule that matches
+  decides.
+- `REMOTE HOST IDENTIFICATION HAS CHANGED` on `attacker`: normal, another server now answers on port 22.
+  `ssh-keygen -R honeypot` forgets the former key.
+- Cowrie only reads its files again when the service restarts.
+""",
+        """
+**Indice 3.** Sur `honeypot`, `{dropin}` :
+
+```
+Port {admin}
+```
+
+`{nft}`, à la place de son contenu :
+
+```
+{nft_text}
+```
+
+`{cfg}`, à la place de son contenu (Cowrie lit ses valeurs par défaut ailleurs) :
+
+```
+{cfg_text}
+```
+
+`{userdb}` :
+
+```
+{userdb_text}
+```
+
+puis :
+
+```
+systemctl restart ssh
+nft -f {nft}
+systemctl enable nftables
+systemctl enable cowrie
+systemctl restart cowrie
+```
+
+Quelques secondes plus tard, depuis `attacker`, la première commande doit afficher la bannière de Cowrie
+et la seconde rien ; depuis `analyst`, la seconde affiche celle du vrai serveur :
+
+```
+nc -w 3 honeypot 22 | head -1
+nc -w 3 honeypot {admin} | head -1
+```
+""": """
+**Hint 3.** On `honeypot`, `{dropin}`:
+
+```
+Port {admin}
+```
+
+`{nft}`, in place of its content:
+
+```
+{nft_text}
+```
+
+`{cfg}`, in place of its content (Cowrie reads its default values elsewhere):
+
+```
+{cfg_text}
+```
+
+`{userdb}`:
+
+```
+{userdb_text}
+```
+
+then:
+
+```
+systemctl restart ssh
+nft -f {nft}
+systemctl enable nftables
+systemctl enable cowrie
+systemctl restart cowrie
+```
+
+A few seconds later, from `attacker`, the first command must show the banner of Cowrie and the second
+nothing; from `analyst`, the second shows the one of the real server:
+
+```
+nc -w 3 honeypot 22 | head -1
+nc -w 3 honeypot {admin} | head -1
+```
+""",
         "le vrai serveur SSH répond sur le port 22222 depuis lan": "the real SSH server answers on port 22222 from lan",
         "le port 22222 est fermé depuis wan": "port 22222 is closed from wan",
         "le port 22 envoie la bannière demandée (Cowrie)": "port 22 sends the requested banner (Cowrie)",
@@ -3570,6 +5043,73 @@ Test from `attacker` (`ssh root@honeypot`, then `hostname`, `uname -a`, `ls`...)
 - Cowrie's level of interaction is... @@{level:>medium: it emulates a shell, nothing is really executed>>>medium|high: it is a real system>>>high|low: it only records the connections>>>low}@@
 - why is every connection to a honeypot suspicious? @@{suspicious:>it offers no legitimate service: nobody has any reason to connect to it>>>no-use|its address is secret>>>secret|it only accepts attackers>>>attackers}@@
 - the main risk of a poorly isolated honeypot? @@{risk:>serving as a pivot towards other machines: filter its outgoing connections>>>pivot|being too slow>>>slow|refusing the attackers>>>refuse}@@
+""",
+        """
+**Indice 1.**
+
+- Le niveau d'interaction : la liste des trois niveaux de la section @@ref:honeypot@@.
+- Pourquoi toute connexion est suspecte : le premier paragraphe de cette section.
+- Le risque : le premier point de ses précautions.
+""": """
+**Hint 1.**
+
+- The level of interaction: the list of the three levels in section @@ref:honeypot@@.
+- Why any connection is suspicious: the first paragraph of that section.
+- The risk: the first item of its precautions.
+""",
+        """
+**Indice 2.**
+
+- Première question : l'attaquant obtient-il une invite et des réponses à ses commandes ? Et ces
+  commandes ont-elles un effet sur la vraie machine ? Les deux réponses ensemble désignent le niveau.
+- Deuxième question : faites la liste des personnes et des programmes qui ont une raison de se connecter
+  au port 22 de `honeypot`, une fois le vrai serveur SSH déplacé.
+- Troisième question : mettez-vous à la place d'un attaquant qui a pris le contrôle de la machine
+  elle-même. Que cherche-t-il à faire ensuite, et quelle règle de pare-feu l'en empêcherait ?
+""": """
+**Hint 2.**
+
+- First question: does the attacker get a prompt and answers to their commands? And do these commands
+  have an effect on the real machine? The two answers together designate the level.
+- Second question: list the people and the programs that have a reason to connect to port 22 of
+  `honeypot`, once the real SSH server is moved.
+- Third question: put yourself in the place of an attacker who took control of the machine itself. What
+  do they try to do next, and which firewall rule would prevent it?
+""",
+        """
+**Indice 3.** Si votre Cowrie tourne, faites l'essai depuis `attacker`, avec le mot de passe `{p1}` :
+
+```
+ssh root@honeypot 'touch /tmp/sre-test; ls /tmp; uname -a'
+```
+
+puis cherchez sur `honeypot` la trace de ces commandes, dans le système et dans le journal :
+
+```
+ls /tmp/sre-test
+jq -r 'select(.eventid == "cowrie.command.input") | [.src_ip, .input] | @tsv' {log}
+```
+
+La première dit si le fichier a été créé pour de bon, la seconde ce que Cowrie retient. Comparez avec la
+définition de chacun des trois niveaux. Pour les deux autres questions, relisez dans la section
+@@ref:honeypot@@ la définition d'un pot de miel et le premier point de ses précautions.
+""": """
+**Hint 3.** If your Cowrie is running, try it from `attacker`, with the password `{p1}`:
+
+```
+ssh root@honeypot 'touch /tmp/sre-test; ls /tmp; uname -a'
+```
+
+then look on `honeypot` for the trace of these commands, in the system and in the log:
+
+```
+ls /tmp/sre-test
+jq -r 'select(.eventid == "cowrie.command.input") | [.src_ip, .input] | @tsv' {log}
+```
+
+The first says whether the file was really created, the second what Cowrie keeps. Compare with the
+definition of each of the three levels. For the other two questions, read again in section
+@@ref:honeypot@@ the definition of a honeypot and the first of its precautions.
 """,
         "interaction moyenne ; aucun usage légitime ; risque de rebond": "medium interaction; no legitimate use; risk of pivoting",
         "Partie 5 — Corréler les journaux du pot de miel": "Part 5 — Correlating the honeypot logs",
@@ -3587,6 +5127,67 @@ format). Answer with `jq` (sections @@ref:cowrie-logs@@ and @@ref:correlation@@)
 the story of the sessions, the second that of the connections, and only cross-referencing the two
 answers the last questions.
 """,
+        """
+**Indice 1.** Les événements de Cowrie et leurs champs sont dans le tableau de la section
+@@ref:cowrie-logs@@, avec trois exemples de `jq` ; les colonnes de `conn.log` dans la section
+@@ref:zeek-logs@@ ; ce qui relie les deux journaux, et la requête qui passe de l'un à l'autre, dans la
+section @@ref:correlation@@.
+""": """
+**Hint 1.** The events of Cowrie and their fields are in the table of section @@ref:cowrie-logs@@,
+with three examples of `jq`; the columns of `conn.log` in section @@ref:zeek-logs@@; what links the two
+logs, and the query that goes from one to the other, in section @@ref:correlation@@.
+""",
+        """
+**Indice 2.**
+
+- Ici les deux journaux sont en JSON, un objet par ligne : `jq` les lit, `zeek-cut` ne donne que des
+  lignes vides.
+- Avant de chercher une réponse, faites l'inventaire : combien d'événements de chaque type, et la forme
+  d'une ligne de chaque journal.
+- Une question sur ce que l'attaquant a tapé se lit dans `cowrie.json` ; une question sur une connexion,
+  dans `conn.log`. Cowrie nomme une session par `session`, Zeek par `uid` : aucun des deux journaux ne
+  contient l'identifiant de l'autre.
+- Cowrie écrit ses dates en clair (UTC), Zeek en secondes depuis 1970 : `(.ts | todate)` les rend
+  comparables.
+""": """
+**Hint 2.**
+
+- Here both logs are in JSON, one object per line: `jq` reads them, `zeek-cut` only gives empty lines.
+- Before you look for an answer, make the inventory: how many events of each type, and what a line of
+  each log looks like.
+- A question about what the attacker typed is read in `cowrie.json`; a question about a connection, in
+  `conn.log`. Cowrie names a session by `session`, Zeek by `uid`: neither log holds the identifier of
+  the other.
+- Cowrie writes its dates in clear (UTC), Zeek in seconds since 1970: `(.ts | todate)` makes them
+  comparable.
+""",
+        """
+**Indice 3.** Sur `analyst`, l'inventaire des deux journaux :
+
+```
+cd {dir}
+jq -r .eventid cowrie.json | sort | uniq -c
+jq -c 'select(.eventid == "cowrie.session.connect")' cowrie.json | head -2
+head -1 conn.log | jq .
+jq -r '[."id.resp_h", ."id.resp_p", .conn_state] | @tsv' conn.log | sort | uniq -c | sort -rn
+```
+
+Comparez les champs de la troisième commande et ceux de la quatrième : ce sont eux qui relieront une
+session à sa connexion. Les indices des questions suivantes partent de ce répertoire.
+""": """
+**Hint 3.** On `analyst`, the inventory of the two logs:
+
+```
+cd {dir}
+jq -r .eventid cowrie.json | sort | uniq -c
+jq -c 'select(.eventid == "cowrie.session.connect")' cowrie.json | head -2
+head -1 conn.log | jq .
+jq -r '[."id.resp_h", ."id.resp_p", .conn_state] | @tsv' conn.log | sort | uniq -c | sort -rn
+```
+
+Compare the fields of the third command with those of the fourth: they are the ones that will link a
+session to its connection. The hints of the next questions start from this directory.
+""",
         "Les attaquants": "The attackers",
         """
 - combien d'adresses différentes ont tenté au moins une authentification ? @@{n_ips:[0-9]+}@@
@@ -3596,6 +5197,67 @@ answers the last questions.
 - how many different addresses attempted at least one authentication? @@{n_ips:[0-9]+}@@
 - the address that failed most often: @@{top_ip:[0-9.]+}@@
 - the client software it was using (the field `version`, as is): @@{top_version:.+}@@
+""",
+        """
+**Indice 1.** Tout est dans `cowrie.json`. Le tableau de la section @@ref:cowrie-logs@@ dit quel
+`eventid` note une tentative d'authentification, réussie ou non, et lequel porte la `version` du
+client ; le dernier exemple de cette section compte des lignes par adresse.
+""": """
+**Hint 1.** Everything is in `cowrie.json`. The table of section @@ref:cowrie-logs@@ says which
+`eventid` records an authentication attempt, successful or not, and which one bears the `version` of the
+client; the last example of that section counts lines per address.
+""",
+        """
+**Indice 2.**
+
+- Se connecter n'est pas s'authentifier : certaines adresses ouvrent une connexion et s'en vont. Le
+  compte des adresses de `cowrie.session.connect` est donc trop grand.
+- Une même adresse revient sur de nombreuses lignes, et dans plusieurs sessions : comptez les adresses
+  **différentes** (`sort -u`), et parmi les échecs comme parmi les succès.
+- Pour l'adresse la plus active, comptez les échecs seulement, une ligne par essai.
+- La version du client est dans un autre événement que les essais, de la même `src_ip`. Recopiez-la
+  telle quelle, préfixe `SSH-2.0-` compris.
+""": """
+**Hint 2.**
+
+- To connect is not to authenticate: some addresses open a connection and go away. The count of the
+  addresses of `cowrie.session.connect` is therefore too large.
+- The same address comes back on many lines, and in several sessions: count the **different** addresses
+  (`sort -u`), among the failures as well as among the successes.
+- For the most active address, count the failures only, one line per attempt.
+- The version of the client is in another event than the attempts, with the same `src_ip`. Copy it as it
+  is, prefix `SSH-2.0-` included.
+""",
+        """
+**Indice 3.** Sur `analyst`, le nombre d'adresses qui ont tenté une authentification, puis les échecs
+par adresse :
+
+```
+cd {dir}
+jq -r 'select(.eventid | startswith("cowrie.login")) | .src_ip' cowrie.json | sort -u | wc -l
+jq -r 'select(.eventid == "cowrie.login.failed") | .src_ip' cowrie.json | sort | uniq -c | sort -rn
+```
+
+L'adresse cherchée est sur la première ligne du second affichage. Mettez-la à la place de `IP` :
+
+```
+jq -r 'select(.src_ip == "IP" and .eventid == "cowrie.client.version") | .version' cowrie.json | sort -u
+```
+""": """
+**Hint 3.** On `analyst`, the number of addresses that tried to authenticate, then the failures per
+address:
+
+```
+cd {dir}
+jq -r 'select(.eventid | startswith("cowrie.login")) | .src_ip' cowrie.json | sort -u | wc -l
+jq -r 'select(.eventid == "cowrie.login.failed") | .src_ip' cowrie.json | sort | uniq -c | sort -rn
+```
+
+The address you look for is on the first line of the second output. Put it in place of `IP`:
+
+```
+jq -r 'select(.src_ip == "IP" and .eventid == "cowrie.client.version") | .version' cowrie.json | sort -u
+```
 """,
         "le nombre d'adresses (3), l'adresse la plus active (2) et son client (2)": "the number of addresses (3), the most active address (2) and its client (2)",
         "La compromission": "The compromise",
@@ -3615,6 +5277,95 @@ An attacker managed to log in, downloaded a program and set up persistent access
 - the comment of the SSH key added by the attacker (the last word of the key): @@{key_comment:.+}@@
 - the Zeek `uid` of the SSH connection of this session: @@{ssh_uid:C[0-9A-Za-z]+}@@
 - the Zeek `uid` of the connection that the honeypot opened to download the program: @@{out_uid:C[0-9A-Za-z]+}@@
+""",
+        """
+**Indice 1.**
+
+- L'URL, l'empreinte et les commandes tapées : les événements `cowrie.session.file_download` et
+  `cowrie.command.input` de `cowrie.json` (tableau de la section @@ref:cowrie-logs@@).
+- Les deux `uid` : `conn.log`. La section @@ref:correlation@@ donne la clé qui relie une session à sa
+  connexion, l'avertissement sur le port noté par le pot de miel, et la requête à adapter.
+""": """
+**Hint 1.**
+
+- The URL, the hash and the commands typed: the events `cowrie.session.file_download` and
+  `cowrie.command.input` of `cowrie.json` (table of section @@ref:cowrie-logs@@).
+- The two `uid`: `conn.log`. Section @@ref:correlation@@ gives the key that links a session to its
+  connection, the warning about the port recorded by the honeypot, and the query to adapt.
+""",
+        """
+**Indice 2.**
+
+- Une connexion réussie ne suffit pas à désigner la session : plusieurs attaquants sont entrés. Partez
+  du téléchargement, notez sa `session`, puis lisez toutes les commandes de cette session-là.
+- La clé SSH est dans une des commandes : son commentaire est le dernier mot de la ligne de la clé,
+  avant le guillemet fermant.
+- L'`uid` de la session : son adresse seule peut désigner plusieurs connexions de `conn.log`. Ajoutez
+  son port source (`src_port` d'un côté, `id.orig_p` de l'autre) ; les ports de destination, eux,
+  diffèrent.
+- Dans `jq`, un port est un nombre, sans guillemets : `== "51234"` ne trouve rien. Un nom de champ qui
+  contient un point, lui, en prend.
+- L'`uid` du téléchargement : cette fois le pot de miel est l'**origine** de la connexion (`id.orig_h`),
+  et la destination est l'hôte de l'URL.
+""": """
+**Hint 2.**
+
+- A successful login is not enough to designate the session: several attackers got in. Start from the
+  download, note its `session`, then read all the commands of that session.
+- The SSH key is in one of the commands: its comment is the last word of the line of the key, before the
+  closing quote.
+- The `uid` of the session: its address alone may designate several connections of `conn.log`. Add its
+  source port (`src_port` on one side, `id.orig_p` on the other); the destination ports do differ.
+- In `jq`, a port is a number, without quotes: `== "51234"` finds nothing. A field name that contains a
+  dot does take them.
+- The `uid` of the download: this time the honeypot is the **origin** of the connection (`id.orig_h`),
+  and the destination is the host of the URL.
+""",
+        """
+**Indice 3.** Sur `analyst`, le téléchargement (sa session, l'URL, l'empreinte) :
+
+```
+cd {dir}
+jq -r 'select(.eventid == "cowrie.session.file_download") | [.session, .url, .shasum] | @tsv' cowrie.json
+```
+
+Avec cette session à la place de `SESSION`, les commandes tapées, puis l'adresse et le port source :
+
+```
+jq -r 'select(.session == "SESSION" and .eventid == "cowrie.command.input") | .input' cowrie.json
+jq -r 'select(.session == "SESSION" and .eventid == "cowrie.session.connect") | [.src_ip, .src_port] | @tsv' cowrie.json
+```
+
+Le commentaire de la clé est dans la commande qui écrit `authorized_keys`. Avec l'adresse et le port à
+la place de `IP` et de `PORT`, la connexion SSH vue par Zeek, puis les connexions ouvertes par le pot de
+miel :
+
+```
+jq -r 'select(."id.orig_h" == "IP" and ."id.orig_p" == PORT) | [.uid, ."id.resp_p", .conn_state] | @tsv' conn.log
+jq -r 'select(."id.orig_h" == "{hp}") | [(.ts | todate), .uid, ."id.resp_h", ."id.resp_p"] | @tsv' conn.log
+```
+""": """
+**Hint 3.** On `analyst`, the download (its session, the URL, the hash):
+
+```
+cd {dir}
+jq -r 'select(.eventid == "cowrie.session.file_download") | [.session, .url, .shasum] | @tsv' cowrie.json
+```
+
+With this session in place of `SESSION`, the commands typed, then the address and the source port:
+
+```
+jq -r 'select(.session == "SESSION" and .eventid == "cowrie.command.input") | .input' cowrie.json
+jq -r 'select(.session == "SESSION" and .eventid == "cowrie.session.connect") | [.src_ip, .src_port] | @tsv' cowrie.json
+```
+
+The comment of the key is in the command that writes `authorized_keys`. With the address and the port in
+place of `IP` and `PORT`, the SSH connection seen by Zeek, then the connections opened by the honeypot:
+
+```
+jq -r 'select(."id.orig_h" == "IP" and ."id.orig_p" == PORT) | [.uid, ."id.resp_p", .conn_state] | @tsv' conn.log
+jq -r 'select(."id.orig_h" == "{hp}") | [(.ts | todate), .uid, ."id.resp_h", ."id.resp_p"] | @tsv' conn.log
+```
 """,
         "l'URL (2), le SHA-256 (2), le commentaire de la clé (2), l'uid SSH (2), l'uid sortant (2)": "the URL (2), the SHA-256 (2), the key comment (2), the SSH uid (2), the outgoing uid (2)",
         "Bonus — Le cadre Intel": "Bonus — The Intel framework",
@@ -3639,6 +5390,117 @@ URL `http://{url}`. On `sensor` (section @@ref:intel@@):
 If the sensor of part 1 is running, `zeekctl deploy`: a query `dig @www {domain}` from `analyst` must
 show up in `intel.log`. The evaluation replays offline a capture containing the three indicators, with
 `zeek --pseudo-realtime=1 -r ... local`: it does not depend on part 1.
+""",
+        """
+**Indice 1.** La section @@ref:intel@@ montre un fichier d'indicateurs complet, la liste des types et
+les deux lignes à charger ; elle dit aussi comment s'écrit une URL et pourquoi une capture se relit avec
+`--pseudo-realtime=1`.
+""": """
+**Hint 1.** Section @@ref:intel@@ shows a complete file of indicators, the list of the types and the
+two lines to load; it also says how a URL is written and why a capture is read again with
+`--pseudo-realtime=1`.
+""",
+        """
+**Indice 2.** Le fichier se vérifie avec `cat -A` : chaque tabulation s'y affiche `^I`. S'il est mal lu,
+Zeek n'arrête rien : il le dit dans `reporter.log`.
+
+- `Did not find requested field indicator` : la ligne `#fields` est écrite avec des espaces.
+- `Not enough fields in line` : c'est un des indicateurs qui l'est.
+- `is not a valid enum` : le type n'a pas son préfixe `Intel::`.
+- `Init: cannot open` : le chemin donné à `Intel::read_files` n'est pas celui du fichier.
+- Ni `intel.log`, ni message : `frameworks/intel/seen` n'est pas chargé, ou la capture a été relue sans
+  `--pseudo-realtime=1`.
+
+L'URL s'écrit sans `http://`. Pour l'essai, une requête DNS du domaine suffit, même sans la sonde de la
+partie 1 : capturez-la sur `eth1` avec `tcpdump`, puis relisez la capture.
+""": """
+**Hint 2.** The file is checked with `cat -A`: each tab shows as `^I`. If it is badly read, Zeek stops
+nothing: it says so in `reporter.log`.
+
+- `Did not find requested field indicator`: the `#fields` line is written with spaces.
+- `Not enough fields in line`: one of the indicators is.
+- `is not a valid enum`: the type does not have its prefix `Intel::`.
+- `Init: cannot open`: the path given to `Intel::read_files` is not the one of the file.
+- Neither `intel.log` nor a message: `frameworks/intel/seen` is not loaded, or the capture was read
+  without `--pseudo-realtime=1`.
+
+The URL is written without `http://`. For the trial, one DNS request for the domain is enough, even
+without the sensor of part 1: capture it on `eth1` with `tcpdump`, then read the capture.
+""",
+        """
+**Indice 3.** Sur `sensor`, le fichier, où `printf` écrit les tabulations (`\\t`) :
+
+```
+printf '#fields\\tindicator\\tindicator_type\\tmeta.source\\tmeta.desc\\n' > {intel}
+printf '%s\\t%s\\tCERT\\tCERT\\n' '{domain}' Intel::DOMAIN '{addr}' Intel::ADDR \\
+  '{url}' Intel::URL >> {intel}
+cat -A {intel}
+```
+
+À la fin de `{local}` :
+
+```
+{lines}
+```
+
+L'essai hors ligne : pendant que cette capture tourne sur `sensor`,
+
+```
+timeout 15 tcpdump -U -n -i eth1 -w /tmp/intel.pcap
+```
+
+sur `analyst` :
+
+```
+curl -s -o /dev/null http://www/; sleep 5; dig @www {domain}
+```
+
+puis sur `sensor` :
+
+```
+cd $(mktemp -d)
+zeek -C --pseudo-realtime=1 -r /tmp/intel.pcap local
+grep -h {domain} intel.log
+```
+
+Si la sonde de la partie 1 tourne, terminez par `zeekctl deploy`.
+""": """
+**Hint 3.** On `sensor`, the file, in which `printf` writes the tabs (`\\t`):
+
+```
+printf '#fields\\tindicator\\tindicator_type\\tmeta.source\\tmeta.desc\\n' > {intel}
+printf '%s\\t%s\\tCERT\\tCERT\\n' '{domain}' Intel::DOMAIN '{addr}' Intel::ADDR \\
+  '{url}' Intel::URL >> {intel}
+cat -A {intel}
+```
+
+At the end of `{local}`:
+
+```
+{lines}
+```
+
+The offline trial: while this capture runs on `sensor`,
+
+```
+timeout 15 tcpdump -U -n -i eth1 -w /tmp/intel.pcap
+```
+
+on `analyst`:
+
+```
+curl -s -o /dev/null http://www/; sleep 5; dig @www {domain}
+```
+
+then on `sensor`:
+
+```
+cd $(mktemp -d)
+zeek -C --pseudo-realtime=1 -r /tmp/intel.pcap local
+grep -h {domain} intel.log
+```
+
+If the sensor of part 1 is running, end with `zeekctl deploy`.
 """,
         "intel.log reconnaît l'indicateur {kind}": "intel.log recognises the indicator {kind}",
     },

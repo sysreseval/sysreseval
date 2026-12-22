@@ -42,7 +42,7 @@ from datetime import datetime
 from ipaddress import IPv4Network
 from typing import Dict
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from dns import (
     NAMED_LOCAL, NAMED_OPTIONS, NAMED_ROOT_HINTS, NO_HINT_ZONE, REFERENCE_ROOT_HINTS, REFERENCE_UNBOUND_CONF,
@@ -1319,6 +1319,39 @@ Sections @@ref:root@@ et @@ref:unbound@@. Sur **`resolver`** (`{resolver_ip}`) :
    le résolveur demande-t-il à la racine ? (minimisation du nom, section @@ref:cache@@)
 """).format(resolver_ip=ip('resolver'), root_hints=ROOT_HINTS, root_ns=ROOT_NS, root_ip=ip('root'),
             unbound_conf=UNBOUND_CONF, net1=d.nets.net1, partner=PARTNER)
+            + hint(tr("""
+**Indice 1.** La racine privée et son fichier de *root hints* sont dans la section @@ref:root@@, les options de la
+clause `server:` et les commandes de vérification dans la section @@ref:unbound@@ ; `man unbound.conf`
+décrit chaque option.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `unbound-checkconf` d'abord : il nomme le fichier et la ligne d'une faute de frappe. Après plusieurs
+  démarrages ratés, systemd refuse même une configuration corrigée (`Start request repeated too
+  quickly`) : `systemctl reset-failed unbound`, puis `systemctl restart unbound`.
+- `dig @{resolver_ip} www.{partner}` depuis `m1` : `REFUSED` veut dire qu'aucun `access-control` ne
+  couvre `m1`, `SERVFAIL` que les *root hints* ne mènent pas à `{root_ip}`.
+- `REFUSED` depuis `m2` est le résultat attendu : n'ouvrez pas le résolveur à `net2`.
+""").format(root_ip=ip('root'), partner=PARTNER, resolver_ip=ip('resolver')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `resolver`, dans `{root_hints}` :
+
+```
+{hints}```
+
+et dans `{unbound_conf}` :
+
+```
+server:
+    interface: 0.0.0.0
+    access-control: 127.0.0.0/8 allow
+    access-control: {net1} allow
+    root-hints: "{root_hints}"
+```
+
+puis `unbound-checkconf` et `systemctl restart unbound`.
+""").format(root_hints=ROOT_HINTS, hints=ns.root_hints(), unbound_conf=UNBOUND_CONF, net1=d.nets.net1), level=3)
             + instructor(tr("""
 **Solution.** `{root_hints}` :
 
@@ -1344,6 +1377,34 @@ autorité (`dig +norecurse @{tld_ip} nexistepas.{partner}`).
 - pendant combien de secondes le résolveur garde-t-il en cache une réponse `NXDOMAIN` pour un nom de
   `{partner}` ? @@{{negative_ttl:[0-9]+}}@@
 """).format(partner=PARTNER, tld_ip=ip('tld'))
+            + hint(tr("""
+**Indice 1.** La section @@ref:cache@@ dit de quels deux nombres du `SOA` dépend cette durée ; l'ordre des champs du
+`SOA` est dans la section @@ref:basics@@. Lisez la ligne `SOA` de la section `AUTHORITY` : le nombre
+qui suit `{partner}.` est son TTL, et les données finissent par cinq nombres, du serial au TTL
+négatif.
+""").format(partner=PARTNER))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez la valeur chez le serveur qui fait autorité, pas chez le résolveur : dans une réponse servie
+  depuis le cache, le TTL a déjà diminué (relancez la commande, il baisse encore).
+- Le résolveur n'est pas indispensable pour répondre : le serveur du partenaire répond directement à
+  `dig +norecurse @…`, même si la question précédente n'est pas finie.
+- Ne confondez pas les cinq nombres : *refresh*, *retry* et *expire* concernent les serveurs
+  secondaires, pas le cache des résolveurs.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+dig +norecurse @{tld_ip} {partner} SOA
+dig +norecurse @{tld_ip} nexistepas.{partner}
+```
+
+Dans la première réponse, relevez le TTL de la ligne `SOA` et le **dernier** nombre de ses données : la
+durée cherchée est le plus petit des deux. La seconde réponse permet de vérifier : le TTL du `SOA`
+joint en `AUTHORITY` doit être le même nombre.
+""").format(tld_ip=ip('tld'), partner=PARTNER), level=3)
             + instructor(tr("""
 **Réponse.** {ttl} : le dernier champ du `SOA` de `{partner}` (plus petit que le TTL du `SOA`,
 3600), qui est aussi le TTL du `SOA` joint à la réponse du serveur autoritatif.
@@ -1375,6 +1436,38 @@ Sections @@ref:localzones@@, @@ref:stub@@ et @@ref:rpz@@. Toujours sur `resolver
 """).format(partner_net=d.nets.partner, partner_reverse=ns.partner_reverse, partner_host=_ip(d.ips.partner_host),
             internal_zone=d.internal_zone, intra=ip('intra'), internal_name=internal_name, blocked=blocked,
             rpz_file=RPZ_FILE, rpz_zone=RPZ_ZONE, unbound_conf=UNBOUND_CONF, rpz_log=RPZ_LOG_NAME, partner=PARTNER)
+            + hint(tr("""
+**Indice 1.** La zone locale par défaut à lever selon le réseau est à la fin de la section @@ref:localzones@@, la
+clause `stub-zone:` dans la section @@ref:stub@@, la clause `rpz:`, le module à ajouter et un exemple
+de zone RPZ dans la section @@ref:rpz@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `NXDOMAIN` avec `SOA localhost. nobody.invalid.` : c'est unbound lui-même qui répond. La zone à
+  lever est celle que montre `unbound-control list_local_zones`, plus large que `{partner_reverse}` :
+  pour cette dernière, `unbound-checkconf` avertit `there is no such default local-zone`.
+- Les clauses `stub-zone:` et `rpz:` sont au même niveau que `server:`, alors que `local-zone` et
+  `module-config` vont **dans** `server:`. `unbound-control list_stubs` doit montrer
+  `{internal_zone}.`.
+- Dans le fichier RPZ, `{blocked}` s'écrit **sans** point final : le nom est relatif à l'origine de la
+  zone. Un oubli fréquent : `RPZ requires the respip module`. Le blocage n'apparaît dans le journal
+  qu'après une requête bloquée.
+""").format(partner_reverse=ns.partner_reverse, blocked=blocked, internal_zone=d.internal_zone), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `resolver`, `{unbound_conf}` en entier, avec les options de la première question :
+
+```
+{conf}```
+
+et `{rpz_file}` :
+
+```
+{rpz}```
+
+puis `unbound-checkconf`, `systemctl restart unbound`, et `dig {blocked}` depuis `m1`.
+""").format(unbound_conf=UNBOUND_CONF, conf=ns.resolver_conf(), rpz_file=RPZ_FILE,
+                  rpz=ns.rpz_zone(), blocked=blocked), level=3)
             + instructor(tr("""
 **Solution.** Avant la correction, `dig -x` répond `NXDOMAIN` avec `SOA localhost. nobody.invalid.` :
 c'est la *default local zone* `{default_rev}` d'unbound. Avant la `stub-zone`, la racine répond
@@ -1463,6 +1556,41 @@ Sections @@ref:bind@@ et @@ref:reverse@@. Sur **`ns1`** (`{ns1_ip}`) :
             mail=d.mail_ip, txt=d.txt_code, alias=d.alias_label, srv=d.srv_service, port=d.srv_port, rev=rev,
             rev_file=ns.reverse_file, l_ns1=reverse_label(d.ips.ns1, d.nets.net1),
             l_resolver=reverse_label(d.ips.resolver, d.nets.net1), l_m1=reverse_label(d.ips.m1, d.nets.net1))
+            + hint(tr("""
+**Indice 1.** La déclaration d'une zone, un fichier de zone complet et le répertoire où le mettre sont dans la section
+@@ref:bind@@, le nom d'une zone inverse et ses `PTR` dans la section @@ref:reverse@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le point final : `mail.{domain}` sans point devient `mail.{domain}.{domain}.`. Vérifiez les valeurs du
+  `MX`, du `CNAME`, du `SRV` et des `PTR` avec `dig @{ns1_ip}` : la réponse montre le nom complet.
+- `named-checkconf` ne lit pas les fichiers de zone ; `named-checkconf -z` les charge tous et nomme la
+  ligne fautive. Dans le journal, une zone chargée donne `loaded serial`.
+- `SERVFAIL` : la zone est déclarée mais n'est pas chargée (`journalctl -u named`). `REFUSED` : le nom
+  demandé n'est dans aucune zone déclarée (faute de frappe dans `zone "…"`).
+- `named` doit pouvoir lire les fichiers de `{zone_dir}` : `ls -l`.
+""").format(domain=DOMAIN, zone_dir=ZONE_DIR, ns1_ip=ip('ns1')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns1`, dans `{named_local}` :
+
+```
+{conf}```
+
+dans `{zone_file}` :
+
+```
+{zone}```
+
+et dans `{rev_file}` :
+
+```
+{rev_zone}```
+
+puis `named-checkconf -z` et `systemctl restart named`.
+""").format(named_local=NAMED_LOCAL, conf=ns.ns1_conf(), zone_file=EXAMPLE_FILE,
+                  zone=ns._zone(DOMAIN, f"ns1.{DOMAIN}", ns.example_records()), rev_file=ns.reverse_file,
+                  rev_zone=ns._zone(rev, f"ns1.{DOMAIN}", ns.reverse_records())), level=3)
             + instructor(tr("""
 **Solution.** `{named_local}` :
 
@@ -1495,6 +1623,28 @@ Section @@ref:delegation@@.
 2. Vérifiez avec `dig +norecurse @{tld_ip} {domain} NS` (renvoi, colle), puis depuis `m2` :
    `dig www.{domain}`, `dig +trace www.{domain}`, `dig -x {ns1_ip}`.
 """).format(key_registry=KEY_REGISTRY, tld_ip=ip('tld'), tld=TLD, domain=DOMAIN, ns1_ip=ip('ns1'))
+            + hint(tr("""
+**Indice 1.** Un dialogue `nsupdate` complet avec un registre, et la même chose en une ligne, sont dans la section
+@@ref:delegation@@ ; le secret de la clé est dans le tableau des valeurs de votre instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La zone à modifier est celle du **parent**, `{tld}.`, chez `{tld_ip}`. Avec `zone {domain}`, le registre
+  répond `update failed: NOTAUTH` : il ne sert pas cette zone.
+- Rien n'est transmis avant `send` ; ensuite, `nsupdate` reste muet quand la mise à jour est acceptée.
+- Un enregistrement faux déjà envoyé reste publié à côté du bon : retirez-le par `update delete`.
+- Si `m2` a demandé `www.{domain}` trop tôt, son résolveur garde la réponse négative une minute :
+  interrogez le registre directement, ou patientez.
+""").format(tld=TLD, domain=DOMAIN, tld_ip=ip('tld')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, en une ligne (les deux `update delete` effacent un essai précédent) :
+
+```
+{cmd}
+```
+""").format(cmd=nsupdate_cmd(ip('tld'), TLD, ns.registration_ops(), key=(KEY_REGISTRY,
+                  d.registry_secret)).replace(" 2>&1", "")), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1561,6 +1711,47 @@ hébergeur, pas encore configuré). Le registre publie déjà les deux.
    l'incrémentant. Observez le `NOTIFY` dans les journaux des deux serveurs.
 """).format(shop=SHOP, ns3_ip=ip('ns3'), shop_file=SHOP_FILE, ns4_ip=ip('ns4'), key_transfer=KEY_TRANSFER,
             named_local=NAMED_LOCAL, hand=d.hand_label, hand_ip=d.hand_ip)
+            + hint(tr("""
+**Indice 1.** Les blocs `zone` du primaire et du secondaire, le serial et le `NOTIFY` sont dans la section
+@@ref:transfer@@, le bloc `key` et les messages des journaux dans la section @@ref:tsig@@ ; le secret
+de la clé est dans le tableau des valeurs de votre instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le bloc `key` est au premier niveau du fichier, **hors** du bloc `zone`, avec le même nom et le même
+  secret sur les deux serveurs. `named-checkconf` avant chaque rechargement.
+- Le journal de `ns4` dit pourquoi un transfert échoue : `Transfer status: REFUSED`, `ns3` ne
+  l'autorise pas encore ; `tsig indicates error`, la clé n'est pas la même des deux côtés. Une fois
+  l'erreur corrigée, `rndc retransfer {shop}` sur `ns4` relance le transfert.
+- `; Transfer failed.` est la réponse attendue à un `AXFR` sans clé. Avec la clé, la zone entière
+  s'affiche, du `SOA` au `SOA`.
+- `{hand}` servi par `ns3` et pas par `ns4` : comparez les serials (`dig @… {shop} SOA`). Le journal de
+  `ns3` signale un serial oublié par `zone serial (…) unchanged`.
+""").format(shop=SHOP, hand=d.hand_label), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns3`, dans `{named_local}`, puis `rndc reconfig` :
+
+```
+{ns3_conf}```
+
+Sur `ns4`, dans `{named_local}`, puis `systemctl restart named` :
+
+```
+{ns4_conf}```
+
+Sur `ns3`, dans `{shop_file}`, remplacez le serial `{serial}` par `{next_serial}` et ajoutez la ligne :
+
+```
+{hand}  IN  A  {hand_ip}
+```
+
+puis `rndc reload {shop}`. (Si la zone est déjà dynamique : `rndc freeze {shop}` avant d'éditer, un
+serial plus grand que celui du fichier, et `rndc thaw {shop}` à la place de `rndc reload`.)
+""").format(named_local=NAMED_LOCAL, ns3_conf=render_tsig_key(KEY_TRANSFER, d.transfer_secret) +
+                  render_zone_block(SHOP, file=SHOP_FILE, allow_transfer=(f"key {KEY_TRANSFER}",)),
+                  ns4_conf=ns.ns4_conf(), shop=SHOP, shop_file=SHOP_FILE, hand=d.hand_label,
+                  hand_ip=d.hand_ip, serial=d.serial, next_serial=d.serial + 1), level=3)
             + instructor(tr("""
 **Solution.** `{named_local}` de `ns4` :
 
@@ -1587,6 +1778,33 @@ Section @@ref:ddns@@.
 3. La zone est maintenant dynamique : pour l'éditer à la main, `rndc freeze {shop}`, éditer,
    incrémenter le serial, `rndc thaw {shop}`.
 """).format(key_ddns=KEY_DDNS, shop=SHOP, host=d.host_label, host_ip=d.host_ip, ns3_ip=ip('ns3'), zone_dir=ZONE_DIR)
+            + hint(tr("""
+**Indice 1.** `update-policy`, les réponses d'un serveur à une mise à jour et un `nsupdate` en une ligne sont dans la
+section @@ref:ddns@@ ; le secret de la clé est dans le tableau des valeurs de votre instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `update failed: REFUSED` : requête sans clé, clé que `update-policy` ne nomme pas, `rndc reconfig`
+  oublié ou zone gelée. `NOTAUTH(BADKEY)` : `ns3` ne connaît aucune clé de ce nom.
+- `update-policy` va dans le bloc `zone "{shop}"`, à côté de `allow-transfer` : les deux clés ont chacune
+  leur rôle, gardez-les toutes les deux.
+- La zone est à vous **et** à `named` désormais : `rndc reload {shop}` répond `'reload' failed: dynamic
+  zone`. Éditez entre `rndc freeze {shop}` et `rndc thaw {shop}`, sans oublier le `thaw`.
+""").format(shop=SHOP), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns3`, `{named_local}` en entier, avec la clé des transferts, puis `rndc reconfig` :
+
+```
+{ns3_conf}```
+
+Sur `m1`, en une ligne :
+
+```
+{cmd}
+```
+""").format(named_local=NAMED_LOCAL, ns3_conf=ns.ns3_conf(), cmd=nsupdate_cmd(ip('ns3'), SHOP,
+                  ns.host_ops(), key=(KEY_DDNS, d.ddns_secret)).replace(" 2>&1", "")), level=3)
             + instructor(tr("""
 **Solution.** `{named_local}` de `ns3` (questions 1 des deux parties) :
 
@@ -1661,6 +1879,47 @@ du monde, et que **`{only}.{portal}`** → `{only_ip}` n'existe que pour le site
             www_ext=d.portal_www_ext, only=d.intra_only_label, only_ip=_ip(d.ips.portal_only), named_local=NAMED_LOCAL,
             view_int=VIEW_INT, view_ext=VIEW_EXT, file_int=PORTAL_INT_FILE, file_ext=PORTAL_EXT_FILE,
             root_hints=NAMED_ROOT_HINTS)
+            + hint(tr("""
+**Indice 1.** Deux vues complètes, l'ordre dans lequel elles sont examinées et le cas de la zone d'amorce sont dans la
+section @@ref:views@@ ; la forme d'un fichier de zone est dans la section @@ref:bind@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `when using 'view' statements, all zones must be in views` : il reste une zone hors des vues, celle de
+  `{root_hints}`. Videz le fichier, mais ne le supprimez pas : `named.conf` l'inclut.
+- `m1` reçoit l'adresse publique : la vue `{view_int}` doit être la **première**, et son `match-clients`
+  contenir le réseau du site.
+- Une zone `{portal}` par vue, et un fichier par zone. `named-checkconf -z` les charge les deux ;
+  `SERVFAIL` depuis une seule des deux machines : c'est le fichier de cette vue qui est faux.
+""").format(root_hints=NAMED_ROOT_HINTS, portal=PORTAL, view_int=VIEW_INT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `split`, dans `{named_local}` :
+
+```
+{conf}```
+
+dans `{file_int}` :
+
+```
+{zone_int}```
+
+dans `{file_ext}` :
+
+```
+{zone_ext}```
+
+puis :
+
+```
+truncate -s 0 {root_hints}
+named-checkconf -z
+systemctl restart named
+```
+""").format(named_local=NAMED_LOCAL, conf=ns.split_conf(), file_int=PORTAL_INT_FILE,
+                  zone_int=ns._zone(PORTAL, f"ns.{PORTAL}", ns.portal_records(VIEW_INT)),
+                  file_ext=PORTAL_EXT_FILE, zone_ext=ns._zone(PORTAL, f"ns.{PORTAL}",
+                  ns.portal_records(VIEW_EXT)), root_hints=NAMED_ROOT_HINTS), level=3)
             + instructor(tr("""
 **Solution.** `{named_local}` :
 
@@ -1730,6 +1989,52 @@ Pistes : `journalctl -u named`, `named-checkconf -z`, `named-checkzone`, `rndc z
 `dig +norecurse @{tld_ip} {oldsite} NS`, `dig +trace www.{oldsite}` depuis `m2`.
 """).format(legacy_ip=ip('legacy'), oldsite=OLDSITE, www=d.oldsite_www, mail=d.oldsite_mail, file=OLDSITE_FILE,
             key=KEY_OLDSITE, zone_dir=ZONE_DIR, tld_ip=ip('tld'))
+            + hint(tr("""
+**Indice 1.** La méthode, étape par étape, et les pannes classiques sont dans la section @@ref:diagnosis@@. Sur
+`legacy`, trois fichiers à lire : `{options}`, `{named_local}` et le fichier de zone (sections
+@@ref:bind@@ pour leur forme, @@ref:delegation@@ pour ce que publie le registre).
+""").format(options=NAMED_OPTIONS, named_local=NAMED_LOCAL))
+            + hint(tr("""
+**Indice 2.** Une erreur en cache une autre : cherchez-les dans cet ordre.
+
+- **Chargement**, sur `legacy` : `dig @127.0.0.1 {oldsite} SOA` répond `SERVFAIL` tant que la zone n'est
+  pas chargée ; la ligne de `journalctl -u named` qui nomme `{oldsite}` dit pourquoi. Si
+  `named-checkzone` lancé par root ne trouve rien, comparez les droits du fichier à l'utilisateur
+  `bind`.
+- **Service**, depuis `m2`, une fois la zone chargée : `dig @{legacy_ip} {oldsite} SOA` donne `REFUSED`
+  si un `allow-query` écarte `m2`, et `connection refused` si `named` n'écoute pas sur cette adresse
+  (`ss -ulnp`).
+- **Données** : le `MX` que sert `legacy`, puis la colle que publie le registre
+  (`dig +norecurse @{tld_ip} {oldsite} NS`), comparés au tableau. Un nom répété deux fois dans une
+  réponse est un point final oublié.
+""").format(oldsite=OLDSITE, legacy_ip=ip('legacy'), tld_ip=ip('tld')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `legacy`, comparez chaque fichier à ce qu'il doit être :
+
+- dans `{options}` : `listen-on {{ any; }};` ;
+- dans `{named_local}`, le bloc de la zone n'a que `type` et `file` : pas d'`allow-query` ;
+- `{file}`, sans autre ligne que celles-ci :
+
+```
+{zone}```
+
+puis, le fichier de zone rendu à `bind` :
+
+```
+chown bind:bind {file}
+chmod 644 {file}
+named-checkconf -z
+systemctl restart named
+```
+
+Pour la colle, sur `m1` ou `m2`, en une ligne :
+
+```
+{cmd}
+```
+""").format(options=NAMED_OPTIONS, named_local=NAMED_LOCAL, file=OLDSITE_FILE,
+                  zone=ns.legacy_files()[OLDSITE_FILE], cmd=nsupdate_cmd(ip('tld'), TLD,
+                  ns.oldsite_glue_ops(), key=(KEY_OLDSITE, d.oldsite_secret)).replace(" 2>&1", "")), level=3)
             + instructor(
                 tr("""
 **Solution.** Les erreurs de ce projet :
@@ -1804,6 +2109,43 @@ L'équipe `{child}` veut son propre serveur, `ns7` (`{ns7_ip}`).
 3. Depuis `m2` : `dig +norecurse @{ns6_ip} www.{child}` (un renvoi), `dig +trace www.{child}`.
 """).format(branch=BRANCH, ns6_ip=ip('ns6'), branch_file=BRANCH_FILE, child=d.child_zone, ns7_ip=ip('ns7'),
             www=d.child_www)
+            + hint(tr("""
+**Indice 1.** Les deux lignes à ajouter dans la zone parente, et ce que répond alors le parent, sont dans la section
+@@ref:subdelegation@@ ; la déclaration et le fichier d'une zone, dans la section @@ref:bind@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Commencez par `ns7` et vérifiez-le seul : `dig @{ns7_ip} {child} SOA` doit répondre avec `aa`.
+- Dans le fichier de `{branch}`, `{label}` et `ns.{label}` sans point final sont relatifs à la zone : c'est
+  ce qu'il faut à gauche. À droite du `NS`, le nom complet avec son point.
+- `dig +norecurse @{ns6_ip} www.{child}` : `NXDOMAIN` avec `aa`, `ns6` n'a pas relu son fichier ou la
+  délégation y manque ; un renvoi sans `ADDITIONAL`, c'est la colle qui manque.
+- Le résolveur de `m2` garde une minute en cache un nom demandé avant que la délégation existe.
+""").format(child=d.child_zone, label=d.child_label, branch=BRANCH, ns6_ip=ip('ns6'), ns7_ip=ip('ns7')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns7`, dans `{named_local}` :
+
+```
+{conf}```
+
+et dans `{child_file}`, puis `systemctl restart named` :
+
+```
+{child_zone}```
+
+Sur `ns6`, dans `{branch_file}`, remplacez le serial `{serial}` par `{next_serial}` et ajoutez :
+
+```
+{label}     IN  NS  ns.{child}.
+ns.{label}  IN  A   {ns7_ip}
+```
+
+puis `rndc reload {branch}`.
+""").format(named_local=NAMED_LOCAL, conf=render_zone_block(d.child_zone, file=ns.child_file()),
+                  child_file=ns.child_file(), child_zone=ns._zone(d.child_zone, f"ns.{d.child_zone}",
+                  ns.child_records()), branch=BRANCH, branch_file=BRANCH_FILE, child=d.child_zone,
+                  label=d.child_label, ns7_ip=ip('ns7'), serial=d.serial, next_serial=d.serial + 1), level=3)
             + instructor(tr("""
 **Solution.** Sur `ns7`, `{named_local}` : `zone "{child}" {{ type primary; file "{child_file}"; }};` et
 `{child_file}` :
@@ -2670,6 +3012,69 @@ Sections @@ref:root@@ and @@ref:unbound@@. On **`resolver`** (`{resolver_ip}`):
    name does the resolver ask the root for? (QNAME minimisation, section @@ref:cache@@)
 """,
     """
+**Indice 1.** La racine privée et son fichier de *root hints* sont dans la section @@ref:root@@, les options de la
+clause `server:` et les commandes de vérification dans la section @@ref:unbound@@ ; `man unbound.conf`
+décrit chaque option.
+""": """
+**Hint 1.** The private root and its *root hints* file are in section @@ref:root@@, the options of the `server:`
+clause and the checking commands in section @@ref:unbound@@; `man unbound.conf` describes each
+option.
+""",
+    """
+**Indice 2.**
+
+- `unbound-checkconf` d'abord : il nomme le fichier et la ligne d'une faute de frappe. Après plusieurs
+  démarrages ratés, systemd refuse même une configuration corrigée (`Start request repeated too
+  quickly`) : `systemctl reset-failed unbound`, puis `systemctl restart unbound`.
+- `dig @{resolver_ip} www.{partner}` depuis `m1` : `REFUSED` veut dire qu'aucun `access-control` ne
+  couvre `m1`, `SERVFAIL` que les *root hints* ne mènent pas à `{root_ip}`.
+- `REFUSED` depuis `m2` est le résultat attendu : n'ouvrez pas le résolveur à `net2`.
+""": """
+**Hint 2.**
+
+- `unbound-checkconf` first: it names the file and the line of a typing mistake. After several failed
+  starts, systemd refuses even a corrected configuration (`Start request repeated too quickly`):
+  `systemctl reset-failed unbound`, then `systemctl restart unbound`.
+- `dig @{resolver_ip} www.{partner}` from `m1`: `REFUSED` means that no `access-control` covers `m1`,
+  `SERVFAIL` that the *root hints* do not lead to `{root_ip}`.
+- `REFUSED` from `m2` is the expected result: do not open the resolver to `net2`.
+""",
+    """
+**Indice 3.** Sur `resolver`, dans `{root_hints}` :
+
+```
+{hints}```
+
+et dans `{unbound_conf}` :
+
+```
+server:
+    interface: 0.0.0.0
+    access-control: 127.0.0.0/8 allow
+    access-control: {net1} allow
+    root-hints: "{root_hints}"
+```
+
+puis `unbound-checkconf` et `systemctl restart unbound`.
+""": """
+**Hint 3.** On `resolver`, in `{root_hints}`:
+
+```
+{hints}```
+
+and in `{unbound_conf}`:
+
+```
+server:
+    interface: 0.0.0.0
+    access-control: 127.0.0.0/8 allow
+    access-control: {net1} allow
+    root-hints: "{root_hints}"
+```
+
+then `unbound-checkconf` and `systemctl restart unbound`.
+""",
+    """
 **Solution.** `{root_hints}` :
 
 ```
@@ -2707,6 +3112,59 @@ directly (`dig +norecurse @{tld_ip} nexistepas.{partner}`).
 
 - for how many seconds does the resolver keep an `NXDOMAIN` answer for a name of `{partner}` in
   its cache? @@{{negative_ttl:[0-9]+}}@@
+""",
+    """
+**Indice 1.** La section @@ref:cache@@ dit de quels deux nombres du `SOA` dépend cette durée ; l'ordre des champs du
+`SOA` est dans la section @@ref:basics@@. Lisez la ligne `SOA` de la section `AUTHORITY` : le nombre
+qui suit `{partner}.` est son TTL, et les données finissent par cinq nombres, du serial au TTL
+négatif.
+""": """
+**Hint 1.** Section @@ref:cache@@ says on which two numbers of the `SOA` this duration depends; the order of the
+fields of the `SOA` is in section @@ref:basics@@. Read the `SOA` line of the `AUTHORITY` section: the
+number after `{partner}.` is its TTL, and the data end with five numbers, from the serial to the
+negative TTL.
+""",
+    """
+**Indice 2.**
+
+- Lisez la valeur chez le serveur qui fait autorité, pas chez le résolveur : dans une réponse servie
+  depuis le cache, le TTL a déjà diminué (relancez la commande, il baisse encore).
+- Le résolveur n'est pas indispensable pour répondre : le serveur du partenaire répond directement à
+  `dig +norecurse @…`, même si la question précédente n'est pas finie.
+- Ne confondez pas les cinq nombres : *refresh*, *retry* et *expire* concernent les serveurs
+  secondaires, pas le cache des résolveurs.
+""": """
+**Hint 2.**
+
+- Read the value at the authoritative server, not at the resolver: in an answer served from the cache,
+  the TTL has already decreased (run the command again, it goes down further).
+- The resolver is not needed to answer: the server of the partner answers `dig +norecurse @…`
+  directly, even if the previous question is not finished.
+- Do not mix up the five numbers: *refresh*, *retry* and *expire* are for the secondary servers, not
+  for the cache of the resolvers.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+dig +norecurse @{tld_ip} {partner} SOA
+dig +norecurse @{tld_ip} nexistepas.{partner}
+```
+
+Dans la première réponse, relevez le TTL de la ligne `SOA` et le **dernier** nombre de ses données : la
+durée cherchée est le plus petit des deux. La seconde réponse permet de vérifier : le TTL du `SOA`
+joint en `AUTHORITY` doit être le même nombre.
+""": """
+**Hint 3.** On `m1`:
+
+```
+dig +norecurse @{tld_ip} {partner} SOA
+dig +norecurse @{tld_ip} nexistepas.{partner}
+```
+
+In the first answer, note the TTL of the `SOA` line and the **last** number of its data: the duration
+you are looking for is the smaller of the two. The second answer lets you check: the TTL of the `SOA`
+attached in `AUTHORITY` must be the same number.
 """,
     """
 **Réponse.** {ttl} : le dernier champ du `SOA` de `{partner}` (plus petit que le TTL du `SOA`,
@@ -2750,6 +3208,64 @@ Sections @@ref:localzones@@, @@ref:stub@@ and @@ref:rpz@@. Still on `resolver`:
    `rpz-log-name: "{rpz_log}"`). `unbound-checkconf`, `systemctl restart unbound`, then from `m1`
    `dig {blocked}` (`NXDOMAIN`) and `dig www.{partner}` (still served);
    `journalctl -u unbound | grep rpz`.
+""",
+    """
+**Indice 1.** La zone locale par défaut à lever selon le réseau est à la fin de la section @@ref:localzones@@, la
+clause `stub-zone:` dans la section @@ref:stub@@, la clause `rpz:`, le module à ajouter et un exemple
+de zone RPZ dans la section @@ref:rpz@@.
+""": """
+**Hint 1.** The default local zone to lift for each network is at the end of section @@ref:localzones@@, the
+`stub-zone:` clause in section @@ref:stub@@, the `rpz:` clause, the module to add and an example of
+RPZ zone in section @@ref:rpz@@.
+""",
+    """
+**Indice 2.**
+
+- `NXDOMAIN` avec `SOA localhost. nobody.invalid.` : c'est unbound lui-même qui répond. La zone à
+  lever est celle que montre `unbound-control list_local_zones`, plus large que `{partner_reverse}` :
+  pour cette dernière, `unbound-checkconf` avertit `there is no such default local-zone`.
+- Les clauses `stub-zone:` et `rpz:` sont au même niveau que `server:`, alors que `local-zone` et
+  `module-config` vont **dans** `server:`. `unbound-control list_stubs` doit montrer
+  `{internal_zone}.`.
+- Dans le fichier RPZ, `{blocked}` s'écrit **sans** point final : le nom est relatif à l'origine de la
+  zone. Un oubli fréquent : `RPZ requires the respip module`. Le blocage n'apparaît dans le journal
+  qu'après une requête bloquée.
+""": """
+**Hint 2.**
+
+- `NXDOMAIN` with `SOA localhost. nobody.invalid.`: unbound itself is answering. The zone to lift is
+  the one that `unbound-control list_local_zones` shows, wider than `{partner_reverse}`: for the latter,
+  `unbound-checkconf` warns `there is no such default local-zone`.
+- The `stub-zone:` and `rpz:` clauses are at the same level as `server:`, while `local-zone` and
+  `module-config` go **inside** `server:`. `unbound-control list_stubs` must show `{internal_zone}.`.
+- In the RPZ file, `{blocked}` is written **without** a final dot: the name is relative to the origin
+  of the zone. A frequent omission: `RPZ requires the respip module`. The blocking appears in the log
+  only after a blocked query.
+""",
+    """
+**Indice 3.** Sur `resolver`, `{unbound_conf}` en entier, avec les options de la première question :
+
+```
+{conf}```
+
+et `{rpz_file}` :
+
+```
+{rpz}```
+
+puis `unbound-checkconf`, `systemctl restart unbound`, et `dig {blocked}` depuis `m1`.
+""": """
+**Hint 3.** On `resolver`, the whole of `{unbound_conf}`, with the options of the first question:
+
+```
+{conf}```
+
+and `{rpz_file}`:
+
+```
+{rpz}```
+
+then `unbound-checkconf`, `systemctl restart unbound`, and `dig {blocked}` from `m1`.
 """,
     """
 **Solution.** Avant la correction, `dig -x` répond `NXDOMAIN` avec `SOA localhost. nobody.invalid.` :
@@ -2847,6 +3363,70 @@ Sections @@ref:bind@@ and @@ref:reverse@@. On **`ns1`** (`{ns1_ip}`):
    `dig @{ns1_ip} {domain} SOA` from `m1` (`aa` flag).
 """,
     """
+**Indice 1.** La déclaration d'une zone, un fichier de zone complet et le répertoire où le mettre sont dans la section
+@@ref:bind@@, le nom d'une zone inverse et ses `PTR` dans la section @@ref:reverse@@.
+""": """
+**Hint 1.** The declaration of a zone, a complete zone file and the directory where to put it are in section
+@@ref:bind@@, the name of a reverse zone and its `PTR` records in section @@ref:reverse@@.
+""",
+    """
+**Indice 2.**
+
+- Le point final : `mail.{domain}` sans point devient `mail.{domain}.{domain}.`. Vérifiez les valeurs du
+  `MX`, du `CNAME`, du `SRV` et des `PTR` avec `dig @{ns1_ip}` : la réponse montre le nom complet.
+- `named-checkconf` ne lit pas les fichiers de zone ; `named-checkconf -z` les charge tous et nomme la
+  ligne fautive. Dans le journal, une zone chargée donne `loaded serial`.
+- `SERVFAIL` : la zone est déclarée mais n'est pas chargée (`journalctl -u named`). `REFUSED` : le nom
+  demandé n'est dans aucune zone déclarée (faute de frappe dans `zone "…"`).
+- `named` doit pouvoir lire les fichiers de `{zone_dir}` : `ls -l`.
+""": """
+**Hint 2.**
+
+- The final dot: `mail.{domain}` without a dot becomes `mail.{domain}.{domain}.`. Check the values of
+  the `MX`, the `CNAME`, the `SRV` and the `PTR` records with `dig @{ns1_ip}`: the answer shows the full
+  name.
+- `named-checkconf` does not read the zone files; `named-checkconf -z` loads them all and names the
+  faulty line. In the log, a loaded zone gives `loaded serial`.
+- `SERVFAIL`: the zone is declared but not loaded (`journalctl -u named`). `REFUSED`: the name queried
+  is in no declared zone (a typing mistake in `zone "…"`).
+- `named` must be able to read the files of `{zone_dir}`: `ls -l`.
+""",
+    """
+**Indice 3.** Sur `ns1`, dans `{named_local}` :
+
+```
+{conf}```
+
+dans `{zone_file}` :
+
+```
+{zone}```
+
+et dans `{rev_file}` :
+
+```
+{rev_zone}```
+
+puis `named-checkconf -z` et `systemctl restart named`.
+""": """
+**Hint 3.** On `ns1`, in `{named_local}`:
+
+```
+{conf}```
+
+in `{zone_file}`:
+
+```
+{zone}```
+
+and in `{rev_file}`:
+
+```
+{rev_zone}```
+
+then `named-checkconf -z` and `systemctl restart named`.
+""",
+    """
 **Solution.** `{named_local}` :
 
 ```
@@ -2894,6 +3474,45 @@ Section @@ref:delegation@@.
    `ns1.{domain}.` (TTL 300). Also try to add a `TXT` to `{tld}.` with this key.
 2. Check with `dig +norecurse @{tld_ip} {domain} NS` (referral, glue), then from `m2`:
    `dig www.{domain}`, `dig +trace www.{domain}`, `dig -x {ns1_ip}`.
+""",
+    """
+**Indice 1.** Un dialogue `nsupdate` complet avec un registre, et la même chose en une ligne, sont dans la section
+@@ref:delegation@@ ; le secret de la clé est dans le tableau des valeurs de votre instance.
+""": """
+**Hint 1.** A complete `nsupdate` dialogue with a registry, and the same on one line, are in section
+@@ref:delegation@@; the secret of the key is in the table of the values of your instance.
+""",
+    """
+**Indice 2.**
+
+- La zone à modifier est celle du **parent**, `{tld}.`, chez `{tld_ip}`. Avec `zone {domain}`, le registre
+  répond `update failed: NOTAUTH` : il ne sert pas cette zone.
+- Rien n'est transmis avant `send` ; ensuite, `nsupdate` reste muet quand la mise à jour est acceptée.
+- Un enregistrement faux déjà envoyé reste publié à côté du bon : retirez-le par `update delete`.
+- Si `m2` a demandé `www.{domain}` trop tôt, son résolveur garde la réponse négative une minute :
+  interrogez le registre directement, ou patientez.
+""": """
+**Hint 2.**
+
+- The zone to change is the one of the **parent**, `{tld}.`, at `{tld_ip}`. With `zone {domain}`, the
+  registry answers `update failed: NOTAUTH`: it does not serve that zone.
+- Nothing is sent before `send`; then `nsupdate` prints nothing when the update is accepted.
+- A wrong record already sent stays published beside the good one: remove it with `update delete`.
+- If `m2` asked for `www.{domain}` too early, its resolver keeps the negative answer for one minute:
+  query the registry directly, or wait.
+""",
+    """
+**Indice 3.** Sur `m1`, en une ligne (les deux `update delete` effacent un essai précédent) :
+
+```
+{cmd}
+```
+""": """
+**Hint 3.** On `m1`, on one line (the two `update delete` erase a previous attempt):
+
+```
+{cmd}
+```
 """,
     """
 **Solution.**
@@ -2963,6 +3582,79 @@ hosting provider, not configured yet). The registry already publishes both.
    incrementing it. Observe the `NOTIFY` in the logs of both servers.
 """,
     """
+**Indice 1.** Les blocs `zone` du primaire et du secondaire, le serial et le `NOTIFY` sont dans la section
+@@ref:transfer@@, le bloc `key` et les messages des journaux dans la section @@ref:tsig@@ ; le secret
+de la clé est dans le tableau des valeurs de votre instance.
+""": """
+**Hint 1.** The `zone` blocks of the primary and of the secondary, the serial and the `NOTIFY` are in section
+@@ref:transfer@@, the `key` block and the log messages in section @@ref:tsig@@; the secret of the key
+is in the table of the values of your instance.
+""",
+    """
+**Indice 2.**
+
+- Le bloc `key` est au premier niveau du fichier, **hors** du bloc `zone`, avec le même nom et le même
+  secret sur les deux serveurs. `named-checkconf` avant chaque rechargement.
+- Le journal de `ns4` dit pourquoi un transfert échoue : `Transfer status: REFUSED`, `ns3` ne
+  l'autorise pas encore ; `tsig indicates error`, la clé n'est pas la même des deux côtés. Une fois
+  l'erreur corrigée, `rndc retransfer {shop}` sur `ns4` relance le transfert.
+- `; Transfer failed.` est la réponse attendue à un `AXFR` sans clé. Avec la clé, la zone entière
+  s'affiche, du `SOA` au `SOA`.
+- `{hand}` servi par `ns3` et pas par `ns4` : comparez les serials (`dig @… {shop} SOA`). Le journal de
+  `ns3` signale un serial oublié par `zone serial (…) unchanged`.
+""": """
+**Hint 2.**
+
+- The `key` block is at the top level of the file, **outside** the `zone` block, with the same name and
+  the same secret on both servers. `named-checkconf` before each reload.
+- The log of `ns4` says why a transfer fails: `Transfer status: REFUSED`, `ns3` does not allow it yet;
+  `tsig indicates error`, the key is not the same on both sides. Once the error is corrected,
+  `rndc retransfer {shop}` on `ns4` starts the transfer again.
+- `; Transfer failed.` is the expected answer to an `AXFR` without a key. With the key, the whole zone
+  is displayed, from `SOA` to `SOA`.
+- `{hand}` served by `ns3` and not by `ns4`: compare the serials (`dig @… {shop} SOA`). The log of `ns3`
+  reports a forgotten serial with `zone serial (…) unchanged`.
+""",
+    """
+**Indice 3.** Sur `ns3`, dans `{named_local}`, puis `rndc reconfig` :
+
+```
+{ns3_conf}```
+
+Sur `ns4`, dans `{named_local}`, puis `systemctl restart named` :
+
+```
+{ns4_conf}```
+
+Sur `ns3`, dans `{shop_file}`, remplacez le serial `{serial}` par `{next_serial}` et ajoutez la ligne :
+
+```
+{hand}  IN  A  {hand_ip}
+```
+
+puis `rndc reload {shop}`. (Si la zone est déjà dynamique : `rndc freeze {shop}` avant d'éditer, un
+serial plus grand que celui du fichier, et `rndc thaw {shop}` à la place de `rndc reload`.)
+""": """
+**Hint 3.** On `ns3`, in `{named_local}`, then `rndc reconfig`:
+
+```
+{ns3_conf}```
+
+On `ns4`, in `{named_local}`, then `systemctl restart named`:
+
+```
+{ns4_conf}```
+
+On `ns3`, in `{shop_file}`, replace the serial `{serial}` with `{next_serial}` and add the line:
+
+```
+{hand}  IN  A  {hand_ip}
+```
+
+then `rndc reload {shop}`. (If the zone is already dynamic: `rndc freeze {shop}` before editing, a
+serial greater than the one of the file, and `rndc thaw {shop}` instead of `rndc reload`.)
+""",
+    """
 **Solution.** `{named_local}` de `ns4` :
 
 ```
@@ -3002,6 +3694,55 @@ Section @@ref:ddns@@.
    `journalctl -u named`; try the same update **without** a key.
 3. The zone is now dynamic: to edit it by hand, `rndc freeze {shop}`, edit,
    increment the serial, `rndc thaw {shop}`.
+""",
+    """
+**Indice 1.** `update-policy`, les réponses d'un serveur à une mise à jour et un `nsupdate` en une ligne sont dans la
+section @@ref:ddns@@ ; le secret de la clé est dans le tableau des valeurs de votre instance.
+""": """
+**Hint 1.** `update-policy`, the answers of a server to an update and a one-line `nsupdate` are in section
+@@ref:ddns@@; the secret of the key is in the table of the values of your instance.
+""",
+    """
+**Indice 2.**
+
+- `update failed: REFUSED` : requête sans clé, clé que `update-policy` ne nomme pas, `rndc reconfig`
+  oublié ou zone gelée. `NOTAUTH(BADKEY)` : `ns3` ne connaît aucune clé de ce nom.
+- `update-policy` va dans le bloc `zone "{shop}"`, à côté de `allow-transfer` : les deux clés ont chacune
+  leur rôle, gardez-les toutes les deux.
+- La zone est à vous **et** à `named` désormais : `rndc reload {shop}` répond `'reload' failed: dynamic
+  zone`. Éditez entre `rndc freeze {shop}` et `rndc thaw {shop}`, sans oublier le `thaw`.
+""": """
+**Hint 2.**
+
+- `update failed: REFUSED`: a request without a key, a key that `update-policy` does not name, a
+  forgotten `rndc reconfig` or a frozen zone. `NOTAUTH(BADKEY)`: `ns3` knows no key of that name.
+- `update-policy` goes into the `zone "{shop}"` block, beside `allow-transfer`: each of the two keys has
+  its own role, keep them both.
+- The zone now belongs to you **and** to `named`: `rndc reload {shop}` answers `'reload' failed: dynamic
+  zone`. Edit between `rndc freeze {shop}` and `rndc thaw {shop}`, without forgetting the `thaw`.
+""",
+    """
+**Indice 3.** Sur `ns3`, `{named_local}` en entier, avec la clé des transferts, puis `rndc reconfig` :
+
+```
+{ns3_conf}```
+
+Sur `m1`, en une ligne :
+
+```
+{cmd}
+```
+""": """
+**Hint 3.** On `ns3`, the whole of `{named_local}`, with the key of the transfers, then `rndc reconfig`:
+
+```
+{ns3_conf}```
+
+On `m1`, on one line:
+
+```
+{cmd}
+```
 """,
     """
 **Solution.** `{named_local}` de `ns3` (questions 1 des deux parties) :
@@ -3073,6 +3814,79 @@ of the world, and **`{only}.{portal}`** → `{only_ip}` to exist for the site on
 2. `named-checkconf`: what does it say about the hint zone of `{root_hints}`? Empty that file.
 3. `systemctl restart named`, then `dig @{split_ip} www.{portal}` and `dig @{split_ip} {only}.{portal}`
    from `m1` and from `m2`.
+""",
+    """
+**Indice 1.** Deux vues complètes, l'ordre dans lequel elles sont examinées et le cas de la zone d'amorce sont dans la
+section @@ref:views@@ ; la forme d'un fichier de zone est dans la section @@ref:bind@@.
+""": """
+**Hint 1.** Two complete views, the order in which they are examined and the case of the hint zone are in section
+@@ref:views@@; the form of a zone file is in section @@ref:bind@@.
+""",
+    """
+**Indice 2.**
+
+- `when using 'view' statements, all zones must be in views` : il reste une zone hors des vues, celle de
+  `{root_hints}`. Videz le fichier, mais ne le supprimez pas : `named.conf` l'inclut.
+- `m1` reçoit l'adresse publique : la vue `{view_int}` doit être la **première**, et son `match-clients`
+  contenir le réseau du site.
+- Une zone `{portal}` par vue, et un fichier par zone. `named-checkconf -z` les charge les deux ;
+  `SERVFAIL` depuis une seule des deux machines : c'est le fichier de cette vue qui est faux.
+""": """
+**Hint 2.**
+
+- `when using 'view' statements, all zones must be in views`: one zone is left outside the views, the one
+  of `{root_hints}`. Empty the file, but do not delete it: `named.conf` includes it.
+- `m1` gets the public address: the view `{view_int}` must be the **first** one, and its `match-clients`
+  must hold the network of the site.
+- One zone `{portal}` per view, and one file per zone. `named-checkconf -z` loads both of them;
+  `SERVFAIL` from only one of the two machines: the file of that view is the wrong one.
+""",
+    """
+**Indice 3.** Sur `split`, dans `{named_local}` :
+
+```
+{conf}```
+
+dans `{file_int}` :
+
+```
+{zone_int}```
+
+dans `{file_ext}` :
+
+```
+{zone_ext}```
+
+puis :
+
+```
+truncate -s 0 {root_hints}
+named-checkconf -z
+systemctl restart named
+```
+""": """
+**Hint 3.** On `split`, in `{named_local}`:
+
+```
+{conf}```
+
+in `{file_int}`:
+
+```
+{zone_int}```
+
+in `{file_ext}`:
+
+```
+{zone_ext}```
+
+then:
+
+```
+truncate -s 0 {root_hints}
+named-checkconf -z
+systemctl restart named
+```
 """,
     """
 **Solution.** `{named_local}` :
@@ -3160,6 +3974,90 @@ Hints: `journalctl -u named`, `named-checkconf -z`, `named-checkzone`, `rndc zon
 `dig +norecurse @{tld_ip} {oldsite} NS`, `dig +trace www.{oldsite}` from `m2`.
 """,
     """
+**Indice 1.** La méthode, étape par étape, et les pannes classiques sont dans la section @@ref:diagnosis@@. Sur
+`legacy`, trois fichiers à lire : `{options}`, `{named_local}` et le fichier de zone (sections
+@@ref:bind@@ pour leur forme, @@ref:delegation@@ pour ce que publie le registre).
+""": """
+**Hint 1.** The method, step by step, and the classic failures are in section @@ref:diagnosis@@. On `legacy`, three
+files to read: `{options}`, `{named_local}` and the zone file (sections @@ref:bind@@ for their form,
+@@ref:delegation@@ for what the registry publishes).
+""",
+    """
+**Indice 2.** Une erreur en cache une autre : cherchez-les dans cet ordre.
+
+- **Chargement**, sur `legacy` : `dig @127.0.0.1 {oldsite} SOA` répond `SERVFAIL` tant que la zone n'est
+  pas chargée ; la ligne de `journalctl -u named` qui nomme `{oldsite}` dit pourquoi. Si
+  `named-checkzone` lancé par root ne trouve rien, comparez les droits du fichier à l'utilisateur
+  `bind`.
+- **Service**, depuis `m2`, une fois la zone chargée : `dig @{legacy_ip} {oldsite} SOA` donne `REFUSED`
+  si un `allow-query` écarte `m2`, et `connection refused` si `named` n'écoute pas sur cette adresse
+  (`ss -ulnp`).
+- **Données** : le `MX` que sert `legacy`, puis la colle que publie le registre
+  (`dig +norecurse @{tld_ip} {oldsite} NS`), comparés au tableau. Un nom répété deux fois dans une
+  réponse est un point final oublié.
+""": """
+**Hint 2.** One error hides another: look for them in this order.
+
+- **Loading**, on `legacy`: `dig @127.0.0.1 {oldsite} SOA` answers `SERVFAIL` as long as the zone is not
+  loaded; the line of `journalctl -u named` that names `{oldsite}` says why. If `named-checkzone` run by
+  root finds nothing, compare the permissions of the file with the user `bind`.
+- **Service**, from `m2`, once the zone is loaded: `dig @{legacy_ip} {oldsite} SOA` gives `REFUSED` if an
+  `allow-query` leaves `m2` out, and `connection refused` if `named` does not listen on that address
+  (`ss -ulnp`).
+- **Data**: the `MX` that `legacy` serves, then the glue that the registry publishes
+  (`dig +norecurse @{tld_ip} {oldsite} NS`), compared with the table. A name repeated twice in an answer
+  is a forgotten final dot.
+""",
+    """
+**Indice 3.** Sur `legacy`, comparez chaque fichier à ce qu'il doit être :
+
+- dans `{options}` : `listen-on {{ any; }};` ;
+- dans `{named_local}`, le bloc de la zone n'a que `type` et `file` : pas d'`allow-query` ;
+- `{file}`, sans autre ligne que celles-ci :
+
+```
+{zone}```
+
+puis, le fichier de zone rendu à `bind` :
+
+```
+chown bind:bind {file}
+chmod 644 {file}
+named-checkconf -z
+systemctl restart named
+```
+
+Pour la colle, sur `m1` ou `m2`, en une ligne :
+
+```
+{cmd}
+```
+""": """
+**Hint 3.** On `legacy`, compare each file with what it must be:
+
+- in `{options}`: `listen-on {{ any; }};`;
+- in `{named_local}`, the block of the zone has only `type` and `file`: no `allow-query`;
+- `{file}`, with no other line than these:
+
+```
+{zone}```
+
+then, with the zone file given back to `bind`:
+
+```
+chown bind:bind {file}
+chmod 644 {file}
+named-checkconf -z
+systemctl restart named
+```
+
+For the glue, on `m1` or `m2`, on one line:
+
+```
+{cmd}
+```
+""",
+    """
 **Solution.** Les erreurs de ce projet :
 
 """: """
@@ -3212,6 +4110,71 @@ The `{child}` team wants its own server, `ns7` (`{ns7_ip}`).
 2. On `ns6`, delegate `{child}` to `ns.{child}` in the file of `{branch}` (the `NS` and the glue),
    increment the serial, `rndc reload {branch}`.
 3. From `m2`: `dig +norecurse @{ns6_ip} www.{child}` (a referral), `dig +trace www.{child}`.
+""",
+    """
+**Indice 1.** Les deux lignes à ajouter dans la zone parente, et ce que répond alors le parent, sont dans la section
+@@ref:subdelegation@@ ; la déclaration et le fichier d'une zone, dans la section @@ref:bind@@.
+""": """
+**Hint 1.** The two lines to add to the parent zone, and what the parent then answers, are in section
+@@ref:subdelegation@@; the declaration and the file of a zone, in section @@ref:bind@@.
+""",
+    """
+**Indice 2.**
+
+- Commencez par `ns7` et vérifiez-le seul : `dig @{ns7_ip} {child} SOA` doit répondre avec `aa`.
+- Dans le fichier de `{branch}`, `{label}` et `ns.{label}` sans point final sont relatifs à la zone : c'est
+  ce qu'il faut à gauche. À droite du `NS`, le nom complet avec son point.
+- `dig +norecurse @{ns6_ip} www.{child}` : `NXDOMAIN` avec `aa`, `ns6` n'a pas relu son fichier ou la
+  délégation y manque ; un renvoi sans `ADDITIONAL`, c'est la colle qui manque.
+- Le résolveur de `m2` garde une minute en cache un nom demandé avant que la délégation existe.
+""": """
+**Hint 2.**
+
+- Start with `ns7` and check it alone: `dig @{ns7_ip} {child} SOA` must answer with `aa`.
+- In the file of `{branch}`, `{label}` and `ns.{label}` without a final dot are relative to the zone: this
+  is what you need on the left. On the right of the `NS`, the full name with its dot.
+- `dig +norecurse @{ns6_ip} www.{child}`: `NXDOMAIN` with `aa`, `ns6` has not read its file again or the
+  delegation is missing from it; a referral without `ADDITIONAL`, the glue is missing.
+- The resolver of `m2` keeps in its cache for one minute a name queried before the delegation exists.
+""",
+    """
+**Indice 3.** Sur `ns7`, dans `{named_local}` :
+
+```
+{conf}```
+
+et dans `{child_file}`, puis `systemctl restart named` :
+
+```
+{child_zone}```
+
+Sur `ns6`, dans `{branch_file}`, remplacez le serial `{serial}` par `{next_serial}` et ajoutez :
+
+```
+{label}     IN  NS  ns.{child}.
+ns.{label}  IN  A   {ns7_ip}
+```
+
+puis `rndc reload {branch}`.
+""": """
+**Hint 3.** On `ns7`, in `{named_local}`:
+
+```
+{conf}```
+
+and in `{child_file}`, then `systemctl restart named`:
+
+```
+{child_zone}```
+
+On `ns6`, in `{branch_file}`, replace the serial `{serial}` with `{next_serial}` and add:
+
+```
+{label}     IN  NS  ns.{child}.
+ns.{label}  IN  A   {ns7_ip}
+```
+
+then `rndc reload {branch}`.
 """,
     """
 **Solution.** Sur `ns7`, `{named_local}` : `zone "{child}" {{ type primary; file "{child_file}"; }};` et

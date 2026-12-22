@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Network
 from typing import Dict, List, Optional
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
@@ -999,6 +999,31 @@ Sections @@ref:hierarchy@@ et @@ref:packet@@.
    l'horloge GPS sans rien configurer : `chronyd -Q 'server gps.{domain} iburst'`. Lisez la précision
    que `gps` annonce.
 """).format(t1=hms(d.t1), t2=hms(d.t2), t3=hms(d.t3), t4=hms(d.t4), domain=DOMAIN)
+            + hint(tr("""
+**Indice 1.** Les deux formules, avec un exemple chiffré, sont à la fin de la section @@ref:packet@@, le champ
+*precision* dans son tableau ; `chronyd -Q` est décrit à la fin de la section @@ref:container@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Comptez tout en millisecondes à partir de T1 (T1 = 0) : les heures et les minutes disparaissent du
+  calcul.
+- Le délai est une durée, toujours positive. Le décalage a un signe : si T2 est avant T1 alors que le
+  paquet a voyagé, l'horloge du serveur retarde sur celle du client.
+- Lancez `tcpdump` dans un premier terminal de `pc1` **avant** la commande `chronyd -Q` du second, et
+  lisez un paquet qui **vient de** `gps` (`Server`) : la requête du client a sa propre précision.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans cet échange, T4 − T1 = {rtt} ms et T3 − T2 = {proc} ms : le délai est leur différence.
+Pour le décalage, calculez T2 − T1 et T3 − T4 en gardant leur signe, puis la moyenne des deux.
+
+Sur `pc1`, dans deux terminaux :
+
+```
+tcpdump -v -n udp port 123
+chronyd -Q 'server gps.{domain} iburst'
+```
+""").format(rtt=d.t4 - d.t1, proc=d.t3 - d.t2, domain=DOMAIN), level=3)
             + instructor(
                 tr("""
 **Solution.** δ = (T4 − T1) − (T3 − T2) = {rtt} − {proc} = **{delay} ms** ;
@@ -1017,6 +1042,11 @@ réponse de `gps` (`precision {precision}`), ou avec `chronyc ntpdata`.
 - année de l'origine des horodatages NTP : @@{epoch:[0-9]+}@@
 - précision annoncée par `gps` (l'exposant, un entier négatif) : @@{precision:[-−]?[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** La strate se déduit du tableau de la section @@ref:hierarchy@@, qui donne aussi le port ; l'origine des
+horodatages est dans la section @@ref:packet@@ ; la précision est le nombre qui suit `precision` dans la
+réponse de `gps` décodée par `tcpdump -v`.
+"""))
             + instructor(
                 tr("""
 **Réponses.** {delay} ; {offset} ; 3 ; 123 ; 1900 ; {precision}.
@@ -1054,6 +1084,29 @@ interroger Internet.
    serveurs donne une heure fausse, un autre n'est pas synchronisé : `border` doit les écarter
    d'eux-mêmes et se synchroniser sur un des deux autres.
 """).format(pub=PUBLIC_DOMAIN)
+            + hint(tr("""
+**Indice 1.** La directive `server` et l'option de démarrage rapide sont dans la section @@ref:chrony@@, les symboles
+de `chronyc sources` dans la section @@ref:chronyc@@, et la raison pour laquelle une source est écartée
+dans la section @@ref:selection@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un fichier de `/etc/chrony/conf.d/` n'est lu que si son nom finit par `.conf` ; après chaque
+  changement, `systemctl restart chrony`, puis une dizaine de secondes d'attente.
+- `chronyd -p` montre la configuration lue : les quatre serveurs doivent y être. `506 Cannot talk to
+  daemon` veut dire que `chronyd` ne tourne pas : la raison est dans `{log}`.
+- Ne retirez pas les mauvais serveurs : c'est `chronyd` qui les écarte. Il lui faut plusieurs sources
+  pour savoir laquelle a tort.
+""").format(log=CHRONY_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `border`, dans `/etc/chrony/conf.d/sources.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart chrony`, et une dizaine de secondes plus tard `chronyc sources -v`.
+""").format(conf=self.net_scheme.sol_border()), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/chrony/conf.d/sources.conf` sur `border` :
@@ -1074,7 +1127,12 @@ l'offset de la source elle-même, {offset:+d} s.
 - de combien de secondes son horloge avance-t-elle sur la bonne heure (négatif si elle retarde,
   à une seconde près) : @@{false_offset:[-−]?[0-9.,]+}@@
 - serveur qui n'est pas synchronisé : @@{unsync_server:.+}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** Dans `chronyc sources`, le serveur à l'heure fausse est marqué `x` et le serveur non synchronisé `?`
+(Reach 0). Pour le signe du décalage, lisez la ligne *Offset* de `chronyc ntpdata <adresse>` : la
+colonne *Last sample* de `chronyc sources` donne la valeur **opposée** (section @@ref:chronyc@@).
+""")),
             cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
         b = snap["border"]
@@ -1120,6 +1178,34 @@ Section @@ref:serve@@.
 
 Vérifiez sur `ts1` avec `chronyc clients`.
 """).format(domain=DOMAIN, srv=d.nets.srv, lan=d.nets.lan, local=LOCAL_STRATUM)
+            + hint(tr("""
+**Indice 1.** Les directives `allow` et `local` sont dans la section @@ref:serve@@ ; la ligne `server` des clients est
+la même que dans la partie 2 (section @@ref:chrony@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une ligne `allow` par réseau. `allow` sans adresse ouvrirait le serveur à tout le monde : les autres
+  réseaux ne doivent recevoir **aucune** réponse.
+- Synchronisez `ts1` d'abord (`chronyc tracking` : `Leap status : Normal`), puis redémarrez chrony sur
+  `pc1` et `pc2` : un client qui interroge un serveur pas encore synchronisé l'écarte, et ne le
+  réinterroge qu'une minute plus tard.
+- `local` ne remplace pas la source : tant que `gps` répond, `ts1` reste synchronisé sur lui.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ts1`, dans `/etc/chrony/conf.d/lab.conf` :
+
+```
+{ts1}```
+
+puis `systemctl restart chrony`. Une dizaine de secondes après, sur `pc1` et sur `pc2`, dans
+`/etc/chrony/conf.d/lab.conf` :
+
+```
+{pc}```
+
+et `systemctl restart chrony`.
+""").format(ts1=self.net_scheme.sol_ts1(), pc=self.net_scheme.sol_pc()), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/chrony/conf.d/lab.conf` sur `ts1` :
@@ -1178,6 +1264,40 @@ Section @@ref:keys@@. La caméra `cam1` n'accepte que l'heure d'un serveur qui c
 Vérifiez sur `cam1` avec `chronyc authdata` et `chronyc ntpdata`. Que montre `chronyc sources` si les
 deux valeurs de la clé diffèrent ?
 """).format(key_id=d.key_id, domain=DOMAIN, iot=d.nets.iot)
+            + hint(tr("""
+**Indice 1.** Le fichier des clés, sa syntaxe, ses droits et l'option de la ligne `server` sont dans la section
+@@ref:keys@@ ; le numéro et la valeur de la clé, dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La **même** ligne de clé va dans `/etc/chrony/chrony.keys` des deux machines : numéro, type, puis la
+  valeur précédée de `HEX:`.
+- `ts2` n'a rien à exiger : c'est `cam1` qui demande la clé, sur sa ligne `server`. N'oubliez pas
+  d'autoriser le réseau `iot` sur `ts2`.
+- Une source qui reste à `?` avec Reach 0 sur `cam1` : clés différentes, ou réseau non autorisé.
+  `chronyc authdata` doit montrer le mode `SK` et le numéro de la clé.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ts2` **et** sur `cam1`, dans `/etc/chrony/chrony.keys` :
+
+```
+{keys}
+```
+
+Dans `/etc/chrony/conf.d/lab.conf`, sur `ts2` :
+
+```
+{ts2}```
+
+et sur `cam1` :
+
+```
+{cam1}```
+
+puis `systemctl restart chrony` sur `ts2` et, une dizaine de secondes après, sur `cam1`.
+""").format(keys=key_line(d.key_id, d.key_secret, KEY_HASH), ts2=self.net_scheme.sol_ts2(),
+                  cam1=self.net_scheme.sol_cam1()), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `ts2` et sur `cam1`, `/etc/chrony/chrony.keys` (propriétaire `root:_chrony`, mode
@@ -1234,6 +1354,40 @@ Section @@ref:nts@@. Le certificat de `ts3`, au nom `ts3.{domain}`, et sa clé s
 
 Vérifiez sur `web1` avec `chronyc authdata` ; en cas d'échec, lisez `{log}` sur les deux machines.
 """).format(domain=DOMAIN, cert=TS3_CERT, key=TS3_KEY, ca=NTS_CA, dmz=d.nets.dmz, log=CHRONY_LOG)
+            + hint(tr("""
+**Indice 1.** Les directives du serveur et du client NTS sont dans la section @@ref:nts@@, ainsi que l'utilisateur qui
+doit pouvoir lire la clé privée.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Regardez `ls -l {key}` sur `ts3` : `chronyd` n'est plus root quand il lit la clé. Changez le groupe
+  du fichier, sans le rendre lisible par tous.
+- Sur `web1`, visez le serveur par son nom complet, `ts3.{domain}`, celui du certificat ; l'autorité de
+  l'entreprise n'est pas dans le magasin du système : il faut la déclarer.
+- `{log}` sur `web1` distingue les deux pannes : `The certificate is NOT trusted` (l'autorité manque) et
+  une connexion TLS interrompue (`ts3` ne lit pas sa clé).
+""").format(key=TS3_KEY, domain=DOMAIN, log=CHRONY_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ts3` :
+
+```
+chgrp _chrony {key}
+chmod 640 {key}
+```
+
+et dans `/etc/chrony/conf.d/lab.conf` :
+
+```
+{ts3}```
+
+Sur `web1`, dans `/etc/chrony/conf.d/lab.conf` :
+
+```
+{web1}```
+
+puis `systemctl restart chrony` sur `ts3` et, une dizaine de secondes après, sur `web1`.
+""").format(key=TS3_KEY, ts3=self.net_scheme.sol_ts3(), web1=self.net_scheme.sol_web1()), level=3)
             + instructor(
                 tr("""
 **Solution.** Sur `ts3` : `chgrp _chrony {key} && chmod 640 {key}` (la clé était lisible par root
@@ -1253,7 +1407,11 @@ puis `systemctl restart chrony`, `ts3` d'abord. `chronyc authdata` sur `web1` : 
             )
             + tr("""
 Port TCP de l'établissement des clés NTS (NTS-KE) : @@{nts_port:[0-9]+}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** Le port est donné avec la première étape de NTS (NTS-KE) dans la section @@ref:nts@@ ; sur `ts3`,
+`ss -ltnp` le montre aussi une fois le serveur NTS actif.
+""")),
             cheat_answers={"final": q5_answers, "solve_part5": q5_answers},
         )
         self.add_grade_element(title=no_tr("ts3_nts"), max_grade=5, grade_part=part5,
@@ -1285,6 +1443,34 @@ empêche de choisir la source. Trouvez-les et corrigez-les, sans réinstaller.
 Pistes : `{log}`, `chronyd -p`, `chronyc sources`, `chronyc ntpdata`, `nft list ruleset`,
 `tcpdump -n udp port 123`.
 """).format(domain=DOMAIN, log=CHRONY_LOG)
+            + hint(tr("""
+**Indice 1.** Cherchez les erreurs dans cet ordre : `chronyd` tourne-t-il (`{log}`, `{defaults}`, section
+@@ref:container@@) ? les paquets reviennent-ils (colonne Reach) ? la source est-elle choisie (colonne S,
+section @@ref:chronyc@@) ?
+""").format(defaults=CHRONY_DEFAULTS, log=CHRONY_LOG))
+            + hint(tr("""
+**Indice 2.**
+
+- `506 Cannot talk to daemon` : `chronyd` est arrêté. La fin de `{log}` dit pourquoi : une directive
+  inconnue (le fichier et la ligne sont nommés), ou `Operation not permitted`, qui renvoie aux options
+  de `{defaults}`.
+- Reach 0 : la requête part-elle vers le bon port (ligne `server` de `/etc/chrony/sources.d/`) ? un
+  filtre la jette-t-il (`nft list ruleset`) ?
+- Reach différent de 0 mais ni `*` ni `+` : une option de la ligne `server` ou une directive de
+  `/etc/chrony/conf.d/` empêche le choix. Relisez tout ce que montre `chronyd -p`.
+""").format(defaults=CHRONY_DEFAULTS, log=CHRONY_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Comparez `legacy` à une machine saine, fichier par fichier :
+
+- `{defaults}` doit contenir `DAEMON_OPTS="{opts}"` ;
+- `{sources}` ne doit contenir que `server gps.{domain} iburst` ;
+- `{conf}` n'apporte rien d'utile : supprimez-le ;
+- `nft list ruleset` doit être vide : `nft delete table inet filter` si la table existe, et videz
+  `/etc/nftables.conf` pour qu'elle ne revienne pas.
+
+Puis `systemctl restart chrony`.
+""").format(defaults=CHRONY_DEFAULTS, opts=DAEMON_OPTS, sources=LEGACY_SOURCES, conf=LEGACY_CONF,
+                  domain=DOMAIN), level=3)
             + instructor(
                 tr("""
 **Solution.** Les erreurs de ce projet :
@@ -1326,6 +1512,26 @@ rester valable.
 
 Vérifiez avec `chronyc serverstats` (l'évaluation envoie une rafale de {count} requêtes).
 """).format(wan=d.nets.wan, every=2 ** RATE_INTERVAL, interval=RATE_INTERVAL, burst=RATE_BURST, count=BURST_COUNT)
+            + hint(tr("""
+**Indice 1.** Le partage de l'heure avec un réseau est dans la section @@ref:serve@@, la limitation du débit dans la
+section @@ref:security@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ajoutez un fichier à `/etc/chrony/conf.d/` sans toucher aux quatre lignes `server` de la partie 2 :
+  un serveur non synchronisé répondrait, mais ses clients l'écarteraient.
+- `interval` est un exposant : la durée moyenne entre deux réponses est 2 puissance `interval` secondes.
+- Après une rafale, `chronyc serverstats` doit compter des paquets jetés (`NTP packets dropped`).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `border`, dans `/etc/chrony/conf.d/public.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart chrony`.
+""").format(conf=self.net_scheme.sol_border_public()), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/chrony/conf.d/public.conf` sur `border` :
@@ -1339,7 +1545,11 @@ dizaine. Réponse : Kiss-o'-Death (KoD).
             )
             + tr("""
 Nom du paquet par lequel un serveur NTP demande à un client de ralentir : @@{kod:.+}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** Le nom de ce paquet est dans le point « Limitation du débit » de la section @@ref:security@@, avec
+l'option de `ratelimit` qui l'active.
+""")),
             cheat_answers={"final": qb_answers, "solve_bonus": qb_answers},
         )
         serves_wan = answered(probe.get("border_wan"))
@@ -2161,6 +2371,53 @@ Sections @@ref:hierarchy@@ and @@ref:packet@@.
    that `gps` announces.
 """,
     """
+**Indice 1.** Les deux formules, avec un exemple chiffré, sont à la fin de la section @@ref:packet@@, le champ
+*precision* dans son tableau ; `chronyd -Q` est décrit à la fin de la section @@ref:container@@.
+""": """
+**Hint 1.** The two formulas, with a worked example, are at the end of section @@ref:packet@@, the *precision*
+field in its table; `chronyd -Q` is described at the end of section @@ref:container@@.
+""",
+    """
+**Indice 2.**
+
+- Comptez tout en millisecondes à partir de T1 (T1 = 0) : les heures et les minutes disparaissent du
+  calcul.
+- Le délai est une durée, toujours positive. Le décalage a un signe : si T2 est avant T1 alors que le
+  paquet a voyagé, l'horloge du serveur retarde sur celle du client.
+- Lancez `tcpdump` dans un premier terminal de `pc1` **avant** la commande `chronyd -Q` du second, et
+  lisez un paquet qui **vient de** `gps` (`Server`) : la requête du client a sa propre précision.
+""": """
+**Hint 2.**
+
+- Count everything in milliseconds from T1 (T1 = 0): the hours and the minutes drop out of the
+  computation.
+- The delay is a duration, always positive. The offset has a sign: if T2 is before T1 although the
+  packet has travelled, the clock of the server is behind the client's.
+- Start `tcpdump` in a first terminal of `pc1` **before** the `chronyd -Q` command of the second one,
+  and read a packet that **comes from** `gps` (`Server`): the client's request has its own precision.
+""",
+    """
+**Indice 3.** Dans cet échange, T4 − T1 = {rtt} ms et T3 − T2 = {proc} ms : le délai est leur différence.
+Pour le décalage, calculez T2 − T1 et T3 − T4 en gardant leur signe, puis la moyenne des deux.
+
+Sur `pc1`, dans deux terminaux :
+
+```
+tcpdump -v -n udp port 123
+chronyd -Q 'server gps.{domain} iburst'
+```
+""": """
+**Hint 3.** In this exchange, T4 − T1 = {rtt} ms and T3 − T2 = {proc} ms: the delay is their difference.
+For the offset, compute T2 − T1 and T3 − T4, keeping their signs, then the mean of the two.
+
+On `pc1`, in two terminals:
+
+```
+tcpdump -v -n udp port 123
+chronyd -Q 'server gps.{domain} iburst'
+```
+""",
+    """
 **Solution.** δ = (T4 − T1) − (T3 − T2) = {rtt} − {proc} = **{delay} ms** ;
 θ = ((T2 − T1) + (T3 − T4)) / 2 = ({a} + {b}) / 2 = **{offset} ms**. La précision se lit dans la
 réponse de `gps` (`precision {precision}`), ou avec `chronyc ntpdata`.
@@ -2187,6 +2444,15 @@ reply of `gps` (`precision {precision}`), or with `chronyc ntpdata`.
 - UDP port of NTP: @@{port:[0-9]+}@@
 - year of the origin of NTP timestamps: @@{epoch:[0-9]+}@@
 - precision announced by `gps` (the exponent, a negative integer): @@{precision:[-−]?[0-9]+}@@
+""",
+    """
+**Indice 1.** La strate se déduit du tableau de la section @@ref:hierarchy@@, qui donne aussi le port ; l'origine des
+horodatages est dans la section @@ref:packet@@ ; la précision est le nombre qui suit `precision` dans la
+réponse de `gps` décodée par `tcpdump -v`.
+""": """
+**Hint 1.** The stratum follows from the table of section @@ref:hierarchy@@, which also gives the port; the origin
+of the timestamps is in section @@ref:packet@@; the precision is the number after `precision` in the
+reply of `gps` decoded by `tcpdump -v`.
 """,
     """
 **Réponses.** {delay} ; {offset} ; 3 ; 123 ; 1900 ; {precision}.
@@ -2219,6 +2485,49 @@ to query the Internet.
 2. observe the selection: `chronyc sources -v`, `chronyc ntpdata`, `chronyc tracking`. One of the
    servers gives a wrong time, another one is not synchronised: `border` must discard them by
    itself and synchronise to one of the other two.
+""",
+    """
+**Indice 1.** La directive `server` et l'option de démarrage rapide sont dans la section @@ref:chrony@@, les symboles
+de `chronyc sources` dans la section @@ref:chronyc@@, et la raison pour laquelle une source est écartée
+dans la section @@ref:selection@@.
+""": """
+**Hint 1.** The `server` directive and the option for a fast start are in section @@ref:chrony@@, the symbols of
+`chronyc sources` in section @@ref:chronyc@@, and why a source is discarded in section
+@@ref:selection@@.
+""",
+    """
+**Indice 2.**
+
+- Un fichier de `/etc/chrony/conf.d/` n'est lu que si son nom finit par `.conf` ; après chaque
+  changement, `systemctl restart chrony`, puis une dizaine de secondes d'attente.
+- `chronyd -p` montre la configuration lue : les quatre serveurs doivent y être. `506 Cannot talk to
+  daemon` veut dire que `chronyd` ne tourne pas : la raison est dans `{log}`.
+- Ne retirez pas les mauvais serveurs : c'est `chronyd` qui les écarte. Il lui faut plusieurs sources
+  pour savoir laquelle a tort.
+""": """
+**Hint 2.**
+
+- A file of `/etc/chrony/conf.d/` is read only if its name ends with `.conf`; after each change,
+  `systemctl restart chrony`, then wait about ten seconds.
+- `chronyd -p` shows the configuration as it is read: the four servers must be in it. `506 Cannot talk
+  to daemon` means that `chronyd` is not running: the reason is in `{log}`.
+- Do not remove the bad servers: `chronyd` itself discards them. It needs several sources to know which
+  one is wrong.
+""",
+    """
+**Indice 3.** Sur `border`, dans `/etc/chrony/conf.d/sources.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart chrony`, et une dizaine de secondes plus tard `chronyc sources -v`.
+""": """
+**Hint 3.** On `border`, in `/etc/chrony/conf.d/sources.conf`:
+
+```
+{conf}```
+
+then `systemctl restart chrony`, and about ten seconds later `chronyc sources -v`.
 """,
     """
 **Solution.** `/etc/chrony/conf.d/sources.conf` sur `border` :
@@ -2256,6 +2565,16 @@ gives the offset of the source itself, {offset:+d} s.
   one second): @@{false_offset:[-−]?[0-9.,]+}@@
 - server that is not synchronised: @@{unsync_server:.+}@@
 """,
+    """
+**Indice 1.** Dans `chronyc sources`, le serveur à l'heure fausse est marqué `x` et le serveur non synchronisé `?`
+(Reach 0). Pour le signe du décalage, lisez la ligne *Offset* de `chronyc ntpdata <adresse>` : la
+colonne *Last sample* de `chronyc sources` donne la valeur **opposée** (section @@ref:chronyc@@).
+""": """
+**Hint 1.** In `chronyc sources`, the server with the wrong time is marked `x` and the server that is not
+synchronised `?` (Reach 0). For the sign of the offset, read the *Offset* line of `chronyc ntpdata
+<address>`: the *Last sample* column of `chronyc sources` gives the **opposite** value (section
+@@ref:chronyc@@).
+""",
     "les quatre serveurs publics sont des sources de border": "the four public servers are sources of border",
     "border est synchronisé sur un bon serveur": "border is synchronised to a good server",
     "le faux-ticker est écarté": "the falseticker is discarded",
@@ -2284,6 +2603,59 @@ Section @@ref:serve@@.
 4. on `pc1` and `pc2`, use `ts1.{domain}`.
 
 Check on `ts1` with `chronyc clients`.
+""",
+    """
+**Indice 1.** Les directives `allow` et `local` sont dans la section @@ref:serve@@ ; la ligne `server` des clients est
+la même que dans la partie 2 (section @@ref:chrony@@).
+""": """
+**Hint 1.** The `allow` and `local` directives are in section @@ref:serve@@; the `server` line of the clients is the
+same as in part 2 (section @@ref:chrony@@).
+""",
+    """
+**Indice 2.**
+
+- Une ligne `allow` par réseau. `allow` sans adresse ouvrirait le serveur à tout le monde : les autres
+  réseaux ne doivent recevoir **aucune** réponse.
+- Synchronisez `ts1` d'abord (`chronyc tracking` : `Leap status : Normal`), puis redémarrez chrony sur
+  `pc1` et `pc2` : un client qui interroge un serveur pas encore synchronisé l'écarte, et ne le
+  réinterroge qu'une minute plus tard.
+- `local` ne remplace pas la source : tant que `gps` répond, `ts1` reste synchronisé sur lui.
+""": """
+**Hint 2.**
+
+- One `allow` line per network. `allow` without an address would open the server to everyone: the other
+  networks must get **no** answer at all.
+- Synchronise `ts1` first (`chronyc tracking`: `Leap status : Normal`), then restart chrony on `pc1` and
+  `pc2`: a client that asks a server not yet synchronised discards it, and asks it again only a minute
+  later.
+- `local` does not replace the source: as long as `gps` answers, `ts1` stays synchronised to it.
+""",
+    """
+**Indice 3.** Sur `ts1`, dans `/etc/chrony/conf.d/lab.conf` :
+
+```
+{ts1}```
+
+puis `systemctl restart chrony`. Une dizaine de secondes après, sur `pc1` et sur `pc2`, dans
+`/etc/chrony/conf.d/lab.conf` :
+
+```
+{pc}```
+
+et `systemctl restart chrony`.
+""": """
+**Hint 3.** On `ts1`, in `/etc/chrony/conf.d/lab.conf`:
+
+```
+{ts1}```
+
+then `systemctl restart chrony`. About ten seconds later, on `pc1` and on `pc2`, in
+`/etc/chrony/conf.d/lab.conf`:
+
+```
+{pc}```
+
+and `systemctl restart chrony`.
 """,
     """
 **Solution.** `/etc/chrony/conf.d/lab.conf` sur `ts1` :
@@ -2338,6 +2710,69 @@ Section @@ref:keys@@. The camera `cam1` only accepts the time from a server that
 
 Check on `cam1` with `chronyc authdata` and `chronyc ntpdata`. What does `chronyc sources` show if
 the two values of the key differ?
+""",
+    """
+**Indice 1.** Le fichier des clés, sa syntaxe, ses droits et l'option de la ligne `server` sont dans la section
+@@ref:keys@@ ; le numéro et la valeur de la clé, dans la question « Organisation du TP ».
+""": """
+**Hint 1.** The file of the keys, its syntax, its permissions and the option of the `server` line are in section
+@@ref:keys@@; the number and the value of the key are in the question about the organisation of the lab.
+""",
+    """
+**Indice 2.**
+
+- La **même** ligne de clé va dans `/etc/chrony/chrony.keys` des deux machines : numéro, type, puis la
+  valeur précédée de `HEX:`.
+- `ts2` n'a rien à exiger : c'est `cam1` qui demande la clé, sur sa ligne `server`. N'oubliez pas
+  d'autoriser le réseau `iot` sur `ts2`.
+- Une source qui reste à `?` avec Reach 0 sur `cam1` : clés différentes, ou réseau non autorisé.
+  `chronyc authdata` doit montrer le mode `SK` et le numéro de la clé.
+""": """
+**Hint 2.**
+
+- The **same** key line goes into `/etc/chrony/chrony.keys` on both machines: number, type, then the
+  value preceded by `HEX:`.
+- `ts2` has nothing to require: it is `cam1` that asks for the key, on its `server` line. Do not forget
+  to allow the `iot` network on `ts2`.
+- A source that stays at `?` with Reach 0 on `cam1`: different keys, or a network that is not allowed.
+  `chronyc authdata` must show the mode `SK` and the number of the key.
+""",
+    """
+**Indice 3.** Sur `ts2` **et** sur `cam1`, dans `/etc/chrony/chrony.keys` :
+
+```
+{keys}
+```
+
+Dans `/etc/chrony/conf.d/lab.conf`, sur `ts2` :
+
+```
+{ts2}```
+
+et sur `cam1` :
+
+```
+{cam1}```
+
+puis `systemctl restart chrony` sur `ts2` et, une dizaine de secondes après, sur `cam1`.
+""": """
+**Hint 3.** On `ts2` **and** on `cam1`, in `/etc/chrony/chrony.keys`:
+
+```
+{keys}
+```
+
+In `/etc/chrony/conf.d/lab.conf`, on `ts2`:
+
+```
+{ts2}```
+
+and on `cam1`:
+
+```
+{cam1}```
+
+then `systemctl restart chrony` on `ts2` and, about ten seconds later, on `cam1`.
 """,
     """
 **Solution.** Sur `ts2` et sur `cam1`, `/etc/chrony/chrony.keys` (propriétaire `root:_chrony`, mode
@@ -2403,6 +2838,71 @@ Section @@ref:nts@@. The certificate of `ts3`, in the name `ts3.{domain}`, and i
 Check on `web1` with `chronyc authdata`; if it fails, read `{log}` on both machines.
 """,
     """
+**Indice 1.** Les directives du serveur et du client NTS sont dans la section @@ref:nts@@, ainsi que l'utilisateur qui
+doit pouvoir lire la clé privée.
+""": """
+**Hint 1.** The directives of the NTS server and client are in section @@ref:nts@@, with the user who must be able
+to read the private key.
+""",
+    """
+**Indice 2.**
+
+- Regardez `ls -l {key}` sur `ts3` : `chronyd` n'est plus root quand il lit la clé. Changez le groupe
+  du fichier, sans le rendre lisible par tous.
+- Sur `web1`, visez le serveur par son nom complet, `ts3.{domain}`, celui du certificat ; l'autorité de
+  l'entreprise n'est pas dans le magasin du système : il faut la déclarer.
+- `{log}` sur `web1` distingue les deux pannes : `The certificate is NOT trusted` (l'autorité manque) et
+  une connexion TLS interrompue (`ts3` ne lit pas sa clé).
+""": """
+**Hint 2.**
+
+- Look at `ls -l {key}` on `ts3`: `chronyd` is no longer root when it reads the key. Change the group of
+  the file, without making it readable by everyone.
+- On `web1`, name the server by its full name, `ts3.{domain}`, the one of the certificate; the authority
+  of the company is not in the store of the system: it must be declared.
+- `{log}` on `web1` tells the two failures apart: `The certificate is NOT trusted` (the authority is
+  missing) and a TLS connection cut short (`ts3` cannot read its key).
+""",
+    """
+**Indice 3.** Sur `ts3` :
+
+```
+chgrp _chrony {key}
+chmod 640 {key}
+```
+
+et dans `/etc/chrony/conf.d/lab.conf` :
+
+```
+{ts3}```
+
+Sur `web1`, dans `/etc/chrony/conf.d/lab.conf` :
+
+```
+{web1}```
+
+puis `systemctl restart chrony` sur `ts3` et, une dizaine de secondes après, sur `web1`.
+""": """
+**Hint 3.** On `ts3`:
+
+```
+chgrp _chrony {key}
+chmod 640 {key}
+```
+
+and in `/etc/chrony/conf.d/lab.conf`:
+
+```
+{ts3}```
+
+On `web1`, in `/etc/chrony/conf.d/lab.conf`:
+
+```
+{web1}```
+
+then `systemctl restart chrony` on `ts3` and, about ten seconds later, on `web1`.
+""",
+    """
 **Solution.** Sur `ts3` : `chgrp _chrony {key} && chmod 640 {key}` (la clé était lisible par root
 seulement : l'établissement TLS échouait), et `/etc/chrony/conf.d/lab.conf` :
 
@@ -2436,6 +2936,13 @@ Port TCP de l'établissement des clés NTS (NTS-KE) : @@{nts_port:[0-9]+}@@
 """: """
 TCP port of the NTS key establishment (NTS-KE): @@{nts_port:[0-9]+}@@
 """,
+    """
+**Indice 1.** Le port est donné avec la première étape de NTS (NTS-KE) dans la section @@ref:nts@@ ; sur `ts3`,
+`ss -ltnp` le montre aussi une fois le serveur NTS actif.
+""": """
+**Hint 1.** The port is given with the first step of NTS (NTS-KE) in section @@ref:nts@@; on `ts3`, `ss -ltnp` shows
+it too once the NTS server is active.
+""",
     "ts3 sert l'heure en NTS": "ts3 serves the time with NTS",
     "web1 est synchronisé sur ts3 en NTS": "web1 is synchronised to ts3 with NTS",
     "port de NTS-KE": "NTS-KE port",
@@ -2457,6 +2964,57 @@ that prevents the source from being chosen. Find them and fix them, without rein
 
 Hints: `{log}`, `chronyd -p`, `chronyc sources`, `chronyc ntpdata`, `nft list ruleset`,
 `tcpdump -n udp port 123`.
+""",
+    """
+**Indice 1.** Cherchez les erreurs dans cet ordre : `chronyd` tourne-t-il (`{log}`, `{defaults}`, section
+@@ref:container@@) ? les paquets reviennent-ils (colonne Reach) ? la source est-elle choisie (colonne S,
+section @@ref:chronyc@@) ?
+""": """
+**Hint 1.** Look for the errors in this order: does `chronyd` run (`{log}`, `{defaults}`, section
+@@ref:container@@)? do the packets come back (column Reach)? is the source selected (column S, section
+@@ref:chronyc@@)?
+""",
+    """
+**Indice 2.**
+
+- `506 Cannot talk to daemon` : `chronyd` est arrêté. La fin de `{log}` dit pourquoi : une directive
+  inconnue (le fichier et la ligne sont nommés), ou `Operation not permitted`, qui renvoie aux options
+  de `{defaults}`.
+- Reach 0 : la requête part-elle vers le bon port (ligne `server` de `/etc/chrony/sources.d/`) ? un
+  filtre la jette-t-il (`nft list ruleset`) ?
+- Reach différent de 0 mais ni `*` ni `+` : une option de la ligne `server` ou une directive de
+  `/etc/chrony/conf.d/` empêche le choix. Relisez tout ce que montre `chronyd -p`.
+""": """
+**Hint 2.**
+
+- `506 Cannot talk to daemon`: `chronyd` is stopped. The end of `{log}` says why: an unknown directive
+  (the file and the line are named), or `Operation not permitted`, which points to the options of
+  `{defaults}`.
+- Reach 0: does the request go to the right port (the `server` line in `/etc/chrony/sources.d/`)? does a
+  filter drop it (`nft list ruleset`)?
+- Reach other than 0 but neither `*` nor `+`: an option of the `server` line or a directive of
+  `/etc/chrony/conf.d/` prevents the selection. Read again all that `chronyd -p` shows.
+""",
+    """
+**Indice 3.** Comparez `legacy` à une machine saine, fichier par fichier :
+
+- `{defaults}` doit contenir `DAEMON_OPTS="{opts}"` ;
+- `{sources}` ne doit contenir que `server gps.{domain} iburst` ;
+- `{conf}` n'apporte rien d'utile : supprimez-le ;
+- `nft list ruleset` doit être vide : `nft delete table inet filter` si la table existe, et videz
+  `/etc/nftables.conf` pour qu'elle ne revienne pas.
+
+Puis `systemctl restart chrony`.
+""": """
+**Hint 3.** Compare `legacy` with a healthy machine, file by file:
+
+- `{defaults}` must hold `DAEMON_OPTS="{opts}"`;
+- `{sources}` must hold only `server gps.{domain} iburst`;
+- `{conf}` brings nothing useful: remove it;
+- `nft list ruleset` must be empty: `nft delete table inet filter` if the table exists, and empty
+  `/etc/nftables.conf` so that it does not come back.
+
+Then `systemctl restart chrony`.
 """,
     """
 **Solution.** Les erreurs de ce projet :
@@ -2495,6 +3053,42 @@ remain valid.
 Check with `chronyc serverstats` (the evaluation sends a burst of {count} requests).
 """,
     """
+**Indice 1.** Le partage de l'heure avec un réseau est dans la section @@ref:serve@@, la limitation du débit dans la
+section @@ref:security@@.
+""": """
+**Hint 1.** Serving the time to a network is in section @@ref:serve@@, the rate limit in section @@ref:security@@.
+""",
+    """
+**Indice 2.**
+
+- Ajoutez un fichier à `/etc/chrony/conf.d/` sans toucher aux quatre lignes `server` de la partie 2 :
+  un serveur non synchronisé répondrait, mais ses clients l'écarteraient.
+- `interval` est un exposant : la durée moyenne entre deux réponses est 2 puissance `interval` secondes.
+- Après une rafale, `chronyc serverstats` doit compter des paquets jetés (`NTP packets dropped`).
+""": """
+**Hint 2.**
+
+- Add a file to `/etc/chrony/conf.d/` without touching the four `server` lines of part 2: a server that
+  is not synchronised would answer, but its clients would discard it.
+- `interval` is an exponent: the mean time between two answers is 2 to the power `interval` seconds.
+- After a burst, `chronyc serverstats` must count dropped packets (`NTP packets dropped`).
+""",
+    """
+**Indice 3.** Sur `border`, dans `/etc/chrony/conf.d/public.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart chrony`.
+""": """
+**Hint 3.** On `border`, in `/etc/chrony/conf.d/public.conf`:
+
+```
+{conf}```
+
+then `systemctl restart chrony`.
+""",
+    """
 **Solution.** `/etc/chrony/conf.d/public.conf` sur `border` :
 
 ```
@@ -2515,6 +3109,13 @@ about ten. Answer: Kiss-o'-Death (KoD).
 Nom du paquet par lequel un serveur NTP demande à un client de ralentir : @@{kod:.+}@@
 """: """
 Name of the packet by which an NTP server asks a client to slow down: @@{kod:.+}@@
+""",
+    """
+**Indice 1.** Le nom de ce paquet est dans le point « Limitation du débit » de la section @@ref:security@@, avec
+l'option de `ratelimit` qui l'active.
+""": """
+**Hint 1.** The name of this packet is in the item about the rate limit of section @@ref:security@@, with the option
+of `ratelimit` that enables it.
 """,
     "border répond au réseau wan": "border answers the wan network",
     "une rafale de requêtes est limitée": "a burst of requests is limited",

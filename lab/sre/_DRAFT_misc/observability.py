@@ -61,7 +61,7 @@ import random
 from dataclasses import dataclass
 
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry
@@ -973,6 +973,49 @@ The access logs have the format of nginx's *combined* followed by the duration o
 Then write the two LogQL queries below. Each is evaluated on Loki and compared with the solution's, at one
 instant: same series, same values.
 """)
+            + hint(tr("""
+**Hint 1.** The components of Alloy, and where the labels of a line come from, are in section
+@@ref:alloy@@; the labels Loki adds by itself in section @@ref:loki@@; the parsers, the label filters and
+the functions on a window in section @@ref:logql@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `alloy fmt` only checks the syntax: `missing ',' in expression list` is a target without its final
+  comma. A wrong name of component gets through; `alloy validate /etc/alloy/config.alloy` finds it
+  (`component "…" does not exist or is out of scope`).
+- `systemctl reload alloy` says nothing when the file is wrong: Alloy keeps the former configuration and
+  writes `failed to reload config` in `journalctl -u alloy`.
+- Queries: a `path` that reads `/cart HTTP/1.1` or `GET` shows a template of `pattern` that skips the
+  wrong fields; with `| json`, these lines only get `__error__="JSONParserErr"`.
+- `status = "5.."` compares two texts and finds nothing. `syntax error: unexpected |`: a filter is written
+  after the window; the whole pipeline comes before `[…]`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`, `/etc/alloy/config.alloy`:
+
+```
+{conf}```
+
+then:
+
+```
+systemctl enable alloy
+systemctl restart alloy
+```
+
+For the queries, first look at what the parser takes from one line (on `obs`, or in *Explore*):
+
+```
+curl -s -G http://obs:3100/loki/api/v1/query_range --data-urlencode 'limit=1' \\
+     --data-urlencode 'query={{job="nginx"}} | pattern `<_> "<method> <path> <_>" <status> <_>`'
+```
+
+Then add to this pipeline a filter that keeps the statuses from 500 up, compared as numbers, and close it
+with the window of the question. The first query puts all this in the function that counts lines **per
+second**, the second in the one that **counts** them, with the virtual host in its stream selector; each
+one then sums by the label asked.
+""").format(conf=o.alloy_web("obs")), level=3)
             + instructor(tr("""
 **Solution.** `/etc/alloy/config.alloy` on `web`, then `systemctl enable alloy; systemctl restart alloy`:
 
@@ -1000,7 +1043,15 @@ source; `host` from `external_labels` or the targets. A label `status` or `path`
   series per path (label `path`):
 
   @@{q_5xx_paths:.+}@@
-"""),
+""")
+            + hint(tr("""
+**Hint 1.**
+
+- Both queries are built like the last example of section @@ref:logql@@ (the 404 per path); its table of
+  functions tells which one gives lines per second and which one gives a number of lines.
+- The window and the label to keep are in each question. Try the query in *Explore*: a virtual host or a
+  path without any 5xx answer in the window shows no series.
+""")),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
         typed1 = {k: str(q1.get(k) or "").strip() for k in q1_answers}
@@ -1065,6 +1116,39 @@ so that its lines reach Loki on `obs`:
 Start Alloy and have it start at boot. Then write the LogQL query below; it is compared with the solution's at
 one instant.
 """)
+            + hint(tr("""
+**Hint 1.** The stages of `loki.process` (JSON, drop, time, labels, counter) are listed in section
+@@ref:alloy@@; `unwrap`, the label `__error__` and the quantile function in section @@ref:logql@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The stages run in the order of the file, and only see the values that `stage.json` has already
+  extracted: the time and the level both have to be there.
+- A `format` that does not fit the field `ts` gives no error: the line is stored at the time it was read.
+  A forgotten one stops Alloy at its start (`missing required attribute "format"`).
+- Without a `value`, the counter counts every line that has a level. It only appears at the first `error`
+  line: append one to the log, then `curl -s http://localhost:12345/metrics | grep loki_process_custom`.
+- Query: without a parser, `unwrap` finds nothing; without `by (…)`, there is one series per customer and
+  per order; a quantile written 95 gives `+Inf`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `api`, `/etc/alloy/config.alloy`:
+
+```
+{conf}```
+
+then:
+
+```
+systemctl enable alloy
+systemctl restart alloy
+```
+
+The query, from the inside out: the stream selector, the parser of JSON lines, the filter that keeps the
+lines without `__error__`, `unwrap` of the duration, the window; all this in the quantile function, whose
+first argument is the quantile as a fraction of 1; then, after the closing parenthesis, the label to keep.
+""").format(conf=o.alloy_api("obs")), level=3)
             + instructor(tr("""
 **Solution.** `/etc/alloy/config.alloy` on `api`, then `systemctl enable alloy; systemctl restart alloy`:
 
@@ -1082,7 +1166,12 @@ The drop comes before the counter, so that the counter never sees a debug line. 
   per route (label `route`):
 
   @@{q_p95:.+}@@
-"""),
+""")
+            + hint(tr("""
+**Hint 1.** The last row of the table of functions of section @@ref:logql@@ has the shape of this query;
+the parser, the field, the quantile, the window and the label are those of your question. In *Explore*, it
+must draw one series per route.
+""")),
             cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
         logql2 = o.compare_logql(self, "obs", LOKI_LOCAL, [
@@ -1151,6 +1240,45 @@ as given (not `$__rate_interval`). Restart `grafana-server`, then open the dashb
 reads the data sources and the dashboard through the API, and evaluates each query (with every virtual host)
 against the solution's.
 """).format(threshold=d.stat_threshold)
+            + hint(tr("""
+**Hint 1.** The two YAML files, the shape of the JSON of a dashboard and the addresses of the API are in
+section @@ref:grafana@@; the ratio of two `rate()` in section @@ref:slo@@. A quick way to get the JSON:
+draw the panels in the interface, then *Export as JSON*.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- An error in the file of the data sources stops Grafana: `systemctl is-active grafana-server` answers
+  `failed`, and the journal gives the reason after `Datasource provisioning error:`.
+- An error in the dashboard does not stop it: look for `failed to load dashboard from` in
+  `journalctl -u grafana-server`. `python3 -m json.tool FILE` checks the JSON;
+  `Dashboard title cannot be empty`: the dashboard is wrapped in another object, `title` must be at the
+  first level.
+- The directory of the dashboards does not exist yet (`no such file or directory`), and the user `grafana`
+  must be able to read its files (`permission denied`).
+- The p95 is one series only if the buckets are summed `by (le)` before `histogram_quantile`; otherwise
+  there is one per virtual host.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `grafana`, `/etc/grafana/provisioning/datasources/obs.yaml`:
+
+```
+{ds}```
+
+`/etc/grafana/provisioning/dashboards/shop.yaml`:
+
+```
+{provider}```
+
+then `install -d -o grafana -g grafana /var/lib/grafana/dashboards`, and in that directory
+`shop-overview.json`:
+
+```
+{dashboard}```
+
+and last `systemctl restart grafana-server`.
+""").format(ds=o.grafana_datasources("obs"), provider=o.GRAFANA_PROVIDER_YAML,
+                  dashboard=o.grafana_dashboard_json(d.stat_threshold)), level=3)
             + instructor(_by_language(tr("""
 **Solution.** `/etc/grafana/provisioning/datasources/obs.yaml`:
 
@@ -1263,6 +1391,38 @@ Metrics: `shop_http_requests_total` (labels `vhost`, `path`, `code`) and the his
 `promtool check rules`, then on the page *Status → Rules* of `http://slo:9090/`. Each series is compared with the
 solution's expression at the instant of its last evaluation.
 """), target=_percent(d.slo_target, ".1%"), target_value=d.slo_target, le=d.latency_le)
+            + hint(tr("""
+**Hint 1.** Section @@ref:slo@@ has the two SLIs, the formula of the budget left and a complete file of
+recording rules. The bounds `le` of the histogram: `curl -s http://web:9102/metrics | grep bucket`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `rule_files:` is a key of the first level of `prometheus.yml`, at the left margin: indented, it gives
+  `did not find expected '-' indicator`. `promtool check config /etc/prometheus/prometheus.yml` checks
+  this file and its rules.
+- `systemctl reload prometheus` says nothing when the file is wrong; the journal then has
+  `Error reloading config`. If `http://slo:9090/api/v1/rules` answers `"groups":[]`, the file of rules is
+  not listed.
+- Write `sum(…)` on **both** sides of the division: without it Prometheus divides the series one by one,
+  and each one gives 1.
+- `le` is compared as a text: write it exactly as the metrics of `web` do, or the rule stays empty.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `slo`, `/etc/prometheus/rules/shop-slo.yml`:
+
+```
+{rules}```
+
+at the end of `/etc/prometheus/prometheus.yml`:
+
+```
+rule_files:
+  - /etc/prometheus/rules/shop-slo.yml
+```
+
+then `systemctl reload prometheus`.
+""").format(rules=o.slo_rules(d.slo_target, d.latency_le)), level=3)
             + instructor(_by_language(tr("""
 **Solution.** `/etc/prometheus/rules/shop-slo.yml` on `slo`:
 
@@ -1321,6 +1481,37 @@ go pending then firing on `http://alerting:9090/alerts` (allow 20 to 30 minutes)
 `promtool test rules` with seven scenarios of synthetic traffic (a healthy month, a 30-minute outage, a medium
 burn, a slow burn, a one-minute spike…) on your file, and reads the rules loaded.
 """)
+            + hint(tr("""
+**Hint 1.** The table of the windows and an alert with its two conditions are in section @@ref:burn@@;
+the file of recording rules, and `rule_files`, in section @@ref:slo@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- In a condition, the two windows are joined by `and`, inside parentheses; the two conditions of an alert
+  by `or`: without it, `promtool check rules` answers `parse error: unexpected "("`.
+- `promtool check rules` accepts a misspelled series (`rate5M`): the alert would then never fire. Ask for
+  each name with `promtool query instant http://localhost:9090 orders:error_ratio:rate5m`: a healthy API
+  gives 0, not an empty answer.
+- The long window alone would keep the page firing long after the end of an outage: the short one ends it.
+- After the reload, `http://alerting:9090/alerts` must show two alerts of the same name; only their labels
+  differ.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `alerting`, `/etc/prometheus/rules/orders-slo.yml`:
+
+```
+{rules}```
+
+at the end of `/etc/prometheus/prometheus.yml`:
+
+```
+rule_files:
+  - /etc/prometheus/rules/orders-slo.yml
+```
+
+then `systemctl reload prometheus`.
+""").format(rules=o.burn_rules("obs")), level=3)
             + instructor(tr("""
 **Solution.** `/etc/prometheus/rules/orders-slo.yml` on `alerting`:
 
@@ -1393,6 +1584,53 @@ service). For now they export nothing, and a checkout takes more than half a sec
    find the setting of that service that makes it slow (each setting is described in the file, with its two
    values) and give it its other value, so that a checkout takes well under 300 ms.
 """).format(environment=d.environment)
+            + hint(tr("""
+**Hint 1.** The file of the collector is in section @@ref:collector@@; the `OTEL_*` variables and the
+propagation in section @@ref:tracing@@. The comments of `/etc/store/*.env` describe the settings of each
+service.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `otelcol validate --config=/etc/otelcol/config.yaml` names what the pipeline uses without declaring it
+  (`references processor "…" which is not configured`). It says nothing of a missing `tls:`; the journal
+  of `otelcol` then has `first record does not look like a TLS handshake`.
+- A service reads its file at its start: restart its unit after each change. As long as
+  `journalctl -u store-cart` says `spans are not exported`, its exporter is still `none`.
+- A checkout cut in several traces: `grep PROPAGATORS /etc/store/*.env` shows the service that does not
+  speak like the two others.
+- A span lasts as long as what it waits for: the slow one is long and has no long span under it.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `store`, `/etc/otelcol/config.yaml`:
+
+```
+{conf}```
+
+then:
+
+```
+systemctl enable otelcol
+systemctl restart otelcol
+```
+
+In **each** of the three files `/etc/store/<service>.env`, these lines (the first two replace those of the
+file, the third one is new; the protocol stays `http/json`):
+
+```
+OTEL_TRACES_EXPORTER=otlp
+OTEL_PROPAGATORS=tracecontext
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+then `systemctl restart store-frontend store-cart store-payment`. Read the slow span in Jaeger **now**.
+The fast value of every setting is below: correct the one that has its other value, then restart the three
+services again.
+
+- `frontend.env`: `RECOMMENDATIONS_FETCH=deferred`
+- `cart.env`: `CART_QUERY_PLAN=index`, `PRICE_CACHE=on`
+- `payment.env`: `FRAUD_CHECK=async`, `VAULT_POOL_SIZE=8`
+""").format(conf=o.otelcol_config("obs", d.environment)), level=3)
             + instructor(tr("""
 **Solution.** `/etc/otelcol/config.yaml`:
 
@@ -1413,7 +1651,12 @@ instead of `b3`. The slow span is `{span}` of `{service}`: in `/etc/store/{servi
 
 - the service of the slow span: @@{slow_service:[a-z]*}@@
 - the name of the slow span (as Jaeger shows it): @@{slow_span:.*}@@
-"""),
+""")
+            + hint(tr("""
+**Hint 1.** In Jaeger, open a checkout of the `frontend`, made before you change the setting. The column
+*Service & Operation* of the timeline gives the service, then the name of each span: take the line of the
+long bar that has no long bar under it.
+""")),
             cheat_answers={"final": q6_answers, "solve_part6": q6_answers},
         )
         otel_active, otel_enabled = o.unit_ok(store_units, "otelcol")
@@ -1464,6 +1707,36 @@ Check it with `amtool check-config`, then restart Alertmanager. The evaluation a
 ticket go, then posts a page and a ticket of one SLO and a ticket of another one, and reads what the receiver
 got.
 """)
+            + hint(tr("""
+**Hint 1.** Section @@ref:alertmanager@@ has a complete file with a route, two receivers and an
+inhibition rule, and the commands of `amtool`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `undefined receiver "…" used in route`: the route names a receiver that `receivers` does not declare;
+  with such a file, Alertmanager does not start again.
+- `amtool config routes test severity=ticket slo=x` asks the Alertmanager that is **running**. To try the
+  file before the restart, add `--config.file=/etc/prometheus/alertmanager.yml`.
+- `amtool check-config` accepts an inhibition rule without `equal`: a page then mutes the tickets of
+  **every** SLO.
+- Try it without waiting for Prometheus:
+  `amtool --alertmanager.url=http://localhost:9093 alert add alertname=T1 severity=page slo=a`, the same
+  with a ticket, then `… alert query -i` lists the alerts held back.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `alerting`, `/etc/prometheus/alertmanager.yml` (it replaces the one there):
+
+```
+{conf}```
+
+then:
+
+```
+amtool check-config /etc/prometheus/alertmanager.yml
+systemctl restart prometheus-alertmanager
+```
+""").format(conf=o.alertmanager_yml("pc")), level=3)
             + instructor(tr("""
 **Solution.** `/etc/prometheus/alertmanager.yml`:
 
@@ -2388,6 +2661,89 @@ Les journaux d'accès ont le format *combined* de nginx, suivi de la durée de l
 solution, à un même instant : mêmes séries, mêmes valeurs.
 """,
     """
+**Hint 1.** The components of Alloy, and where the labels of a line come from, are in section
+@@ref:alloy@@; the labels Loki adds by itself in section @@ref:loki@@; the parsers, the label filters and
+the functions on a window in section @@ref:logql@@.
+""": """
+**Indice 1.** Les composants d'Alloy, et d'où viennent les étiquettes d'une ligne, sont dans la section
+@@ref:alloy@@ ; les étiquettes que Loki ajoute de lui-même dans la section @@ref:loki@@ ; les analyseurs,
+les filtres d'étiquettes et les fonctions sur une fenêtre dans la section @@ref:logql@@.
+""",
+    """
+**Hint 2.**
+
+- `alloy fmt` only checks the syntax: `missing ',' in expression list` is a target without its final
+  comma. A wrong name of component gets through; `alloy validate /etc/alloy/config.alloy` finds it
+  (`component "…" does not exist or is out of scope`).
+- `systemctl reload alloy` says nothing when the file is wrong: Alloy keeps the former configuration and
+  writes `failed to reload config` in `journalctl -u alloy`.
+- Queries: a `path` that reads `/cart HTTP/1.1` or `GET` shows a template of `pattern` that skips the
+  wrong fields; with `| json`, these lines only get `__error__="JSONParserErr"`.
+- `status = "5.."` compares two texts and finds nothing. `syntax error: unexpected |`: a filter is written
+  after the window; the whole pipeline comes before `[…]`.
+""": """
+**Indice 2.**
+
+- `alloy fmt` ne vérifie que la syntaxe : `missing ',' in expression list` signale une cible sans sa
+  virgule finale. Un mauvais nom de composant passe ; `alloy validate /etc/alloy/config.alloy` le trouve
+  (`component "…" does not exist or is out of scope`).
+- `systemctl reload alloy` ne dit rien quand le fichier est faux : Alloy garde l'ancienne configuration et
+  écrit `failed to reload config` dans `journalctl -u alloy`.
+- Requêtes : un `path` qui vaut `/cart HTTP/1.1` ou `GET` révèle un modèle de `pattern` qui saute les
+  mauvais champs ; avec `| json`, ces lignes ne reçoivent que `__error__="JSONParserErr"`.
+- `status = "5.."` compare deux textes et ne trouve rien. `syntax error: unexpected |` : un filtre est
+  écrit après la fenêtre ; tout le pipeline vient avant `[…]`.
+""",
+    """
+**Hint 3.** On `web`, `/etc/alloy/config.alloy`:
+
+```
+{conf}```
+
+then:
+
+```
+systemctl enable alloy
+systemctl restart alloy
+```
+
+For the queries, first look at what the parser takes from one line (on `obs`, or in *Explore*):
+
+```
+curl -s -G http://obs:3100/loki/api/v1/query_range --data-urlencode 'limit=1' \\
+     --data-urlencode 'query={{job="nginx"}} | pattern `<_> "<method> <path> <_>" <status> <_>`'
+```
+
+Then add to this pipeline a filter that keeps the statuses from 500 up, compared as numbers, and close it
+with the window of the question. The first query puts all this in the function that counts lines **per
+second**, the second in the one that **counts** them, with the virtual host in its stream selector; each
+one then sums by the label asked.
+""": """
+**Indice 3.** Sur `web`, `/etc/alloy/config.alloy` :
+
+```
+{conf}```
+
+puis :
+
+```
+systemctl enable alloy
+systemctl restart alloy
+```
+
+Pour les requêtes, regardez d'abord ce que l'analyseur tire d'une ligne (sur `obs`, ou dans *Explore*) :
+
+```
+curl -s -G http://obs:3100/loki/api/v1/query_range --data-urlencode 'limit=1' \\
+     --data-urlencode 'query={{job="nginx"}} | pattern `<_> "<method> <path> <_>" <status> <_>`'
+```
+
+Ajoutez ensuite à ce pipeline un filtre qui garde les codes d'état à partir de 500, comparés comme des
+nombres, et fermez-le par la fenêtre de la question. La première requête met le tout dans la fonction qui
+compte les lignes **par seconde**, la seconde dans celle qui les **compte**, avec l'hôte virtuel dans son
+sélecteur de flux ; chacune fait ensuite la somme selon l'étiquette demandée.
+""",
+    """
 **Solution.** `/etc/alloy/config.alloy` on `web`, then `systemctl enable alloy; systemctl restart alloy`:
 
 ```
@@ -2441,6 +2797,22 @@ source ; `host`, de `external_labels` ou des cibles. Une étiquette `status` ou 
 
   @@{q_5xx_paths:.+}@@
 """,
+    """
+**Hint 1.**
+
+- Both queries are built like the last example of section @@ref:logql@@ (the 404 per path); its table of
+  functions tells which one gives lines per second and which one gives a number of lines.
+- The window and the label to keep are in each question. Try the query in *Explore*: a virtual host or a
+  path without any 5xx answer in the window shows no series.
+""": """
+**Indice 1.**
+
+- Les deux requêtes se construisent comme le dernier exemple de la section @@ref:logql@@ (les 404 par
+  chemin) ; son tableau des fonctions dit laquelle donne des lignes par seconde et laquelle donne un
+  nombre de lignes.
+- La fenêtre et l'étiquette à garder sont dans chaque question. Essayez la requête dans *Explore* : un
+  hôte virtuel ou un chemin sans aucune réponse 5xx dans la fenêtre n'a pas de série.
+""",
     "Alloy runs on web": "Alloy tourne sur web",
     "Alloy starts at boot on web": "Alloy démarre au boot sur web",
     "access log of shop.example.test in Loki, with its labels": "journal d'accès de shop.example.test dans Loki, avec ses étiquettes",
@@ -2491,6 +2863,72 @@ Démarrez Alloy et faites-le démarrer au boot. Écrivez ensuite la requête Log
 celle de la solution à un même instant.
 """,
     """
+**Hint 1.** The stages of `loki.process` (JSON, drop, time, labels, counter) are listed in section
+@@ref:alloy@@; `unwrap`, the label `__error__` and the quantile function in section @@ref:logql@@.
+""": """
+**Indice 1.** Les étapes de `loki.process` (JSON, rejet, heure, étiquettes, compteur) sont listées dans la
+section @@ref:alloy@@ ; `unwrap`, l'étiquette `__error__` et la fonction de quantile dans la section
+@@ref:logql@@.
+""",
+    """
+**Hint 2.**
+
+- The stages run in the order of the file, and only see the values that `stage.json` has already
+  extracted: the time and the level both have to be there.
+- A `format` that does not fit the field `ts` gives no error: the line is stored at the time it was read.
+  A forgotten one stops Alloy at its start (`missing required attribute "format"`).
+- Without a `value`, the counter counts every line that has a level. It only appears at the first `error`
+  line: append one to the log, then `curl -s http://localhost:12345/metrics | grep loki_process_custom`.
+- Query: without a parser, `unwrap` finds nothing; without `by (…)`, there is one series per customer and
+  per order; a quantile written 95 gives `+Inf`.
+""": """
+**Indice 2.**
+
+- Les étapes (*stages*) s'exécutent dans l'ordre du fichier, et ne voient que les valeurs déjà extraites
+  par `stage.json` : l'heure et le niveau doivent tous deux y être.
+- Un `format` qui ne correspond pas au champ `ts` ne donne aucune erreur : la ligne est rangée à l'heure
+  de sa lecture. Un `format` oublié arrête Alloy à son démarrage (`missing required attribute "format"`).
+- Sans `value`, le compteur compte toutes les lignes qui ont un niveau. Il n'apparaît qu'à la première
+  ligne `error` : ajoutez-en une au journal, puis
+  `curl -s http://localhost:12345/metrics | grep loki_process_custom`.
+- Requête : sans analyseur, `unwrap` ne trouve rien ; sans `by (…)`, il y a une série par client et par
+  commande ; un quantile écrit 95 donne `+Inf`.
+""",
+    """
+**Hint 3.** On `api`, `/etc/alloy/config.alloy`:
+
+```
+{conf}```
+
+then:
+
+```
+systemctl enable alloy
+systemctl restart alloy
+```
+
+The query, from the inside out: the stream selector, the parser of JSON lines, the filter that keeps the
+lines without `__error__`, `unwrap` of the duration, the window; all this in the quantile function, whose
+first argument is the quantile as a fraction of 1; then, after the closing parenthesis, the label to keep.
+""": """
+**Indice 3.** Sur `api`, `/etc/alloy/config.alloy` :
+
+```
+{conf}```
+
+puis :
+
+```
+systemctl enable alloy
+systemctl restart alloy
+```
+
+La requête, de l'intérieur vers l'extérieur : le sélecteur de flux, l'analyseur des lignes JSON, le filtre
+qui garde les lignes sans `__error__`, `unwrap` sur la durée, la fenêtre ; le tout dans la fonction de
+quantile, dont le premier argument est le quantile en fraction de 1 ; puis, après la parenthèse fermante,
+l'étiquette à garder.
+""",
+    """
 **Solution.** `/etc/alloy/config.alloy` on `api`, then `systemctl enable alloy; systemctl restart alloy`:
 
 ```
@@ -2523,6 +2961,15 @@ pas le champ).
   par route (étiquette `route`) :
 
   @@{q_p95:.+}@@
+""",
+    """
+**Hint 1.** The last row of the table of functions of section @@ref:logql@@ has the shape of this query;
+the parser, the field, the quantile, the window and the label are those of your question. In *Explore*, it
+must draw one series per route.
+""": """
+**Indice 1.** La dernière ligne du tableau des fonctions de la section @@ref:logql@@ a la forme de cette
+requête ; l'analyseur, le champ, le quantile, la fenêtre et l'étiquette sont ceux de votre question. Dans
+*Explore*, elle doit tracer une série par route.
 """,
     "Alloy runs on api and starts at boot": "Alloy tourne sur api et démarre au boot",
     "lines of the orders API in Loki (job, host)": "lignes de l'API des commandes dans Loki (job, host)",
@@ -2584,6 +3031,79 @@ Utilisez les métriques `shop_http_requests_total` (étiquettes `vhost`, `path`,
 les fenêtres telles qu'elles sont données (pas `$__rate_interval`). Redémarrez `grafana-server`, puis ouvrez le
 tableau de bord depuis `pc`. L'évaluation lit les sources de données et le tableau de bord par l'API, et compare
 le résultat de chaque requête (avec tous les hôtes virtuels) à celui de la requête de la solution.
+""",
+    """
+**Hint 1.** The two YAML files, the shape of the JSON of a dashboard and the addresses of the API are in
+section @@ref:grafana@@; the ratio of two `rate()` in section @@ref:slo@@. A quick way to get the JSON:
+draw the panels in the interface, then *Export as JSON*.
+""": """
+**Indice 1.** Les deux fichiers YAML, la forme du JSON d'un tableau de bord et les adresses de l'API sont
+dans la section @@ref:grafana@@ ; le rapport de deux `rate()` dans la section @@ref:slo@@. Pour obtenir le
+JSON rapidement : dessinez les panneaux dans l'interface, puis *Export as JSON*.
+""",
+    """
+**Hint 2.**
+
+- An error in the file of the data sources stops Grafana: `systemctl is-active grafana-server` answers
+  `failed`, and the journal gives the reason after `Datasource provisioning error:`.
+- An error in the dashboard does not stop it: look for `failed to load dashboard from` in
+  `journalctl -u grafana-server`. `python3 -m json.tool FILE` checks the JSON;
+  `Dashboard title cannot be empty`: the dashboard is wrapped in another object, `title` must be at the
+  first level.
+- The directory of the dashboards does not exist yet (`no such file or directory`), and the user `grafana`
+  must be able to read its files (`permission denied`).
+- The p95 is one series only if the buckets are summed `by (le)` before `histogram_quantile`; otherwise
+  there is one per virtual host.
+""": """
+**Indice 2.**
+
+- Une erreur dans le fichier des sources de données arrête Grafana : `systemctl is-active grafana-server`
+  répond `failed`, et le journal donne la raison après `Datasource provisioning error:`.
+- Une erreur dans le tableau de bord ne l'arrête pas : cherchez `failed to load dashboard from` dans
+  `journalctl -u grafana-server`. `python3 -m json.tool FICHIER` vérifie le JSON ;
+  `Dashboard title cannot be empty` : le tableau de bord est enveloppé dans un autre objet, `title` doit
+  être au premier niveau.
+- Le répertoire des tableaux de bord n'existe pas encore (`no such file or directory`), et l'utilisateur
+  `grafana` doit pouvoir lire ses fichiers (`permission denied`).
+- Le p95 ne fait une seule série que si les seaux (*buckets*) de l'histogramme sont sommés `by (le)` avant
+  `histogram_quantile` ; sinon il y en a une par hôte virtuel.
+""",
+    """
+**Hint 3.** On `grafana`, `/etc/grafana/provisioning/datasources/obs.yaml`:
+
+```
+{ds}```
+
+`/etc/grafana/provisioning/dashboards/shop.yaml`:
+
+```
+{provider}```
+
+then `install -d -o grafana -g grafana /var/lib/grafana/dashboards`, and in that directory
+`shop-overview.json`:
+
+```
+{dashboard}```
+
+and last `systemctl restart grafana-server`.
+""": """
+**Indice 3.** Sur `grafana`, `/etc/grafana/provisioning/datasources/obs.yaml` :
+
+```
+{ds}```
+
+`/etc/grafana/provisioning/dashboards/shop.yaml` :
+
+```
+{provider}```
+
+puis `install -d -o grafana -g grafana /var/lib/grafana/dashboards`, et dans ce répertoire
+`shop-overview.json` :
+
+```
+{dashboard}```
+
+et enfin `systemctl restart grafana-server`.
 """,
     """
 **Solution.** `/etc/grafana/provisioning/datasources/obs.yaml`:
@@ -2749,6 +3269,67 @@ permettent de voir l'alerte page passer en pending, puis en firing sur `http://a
 minute…), et lit les règles chargées.
 """,
     """
+**Hint 1.** The table of the windows and an alert with its two conditions are in section @@ref:burn@@;
+the file of recording rules, and `rule_files`, in section @@ref:slo@@.
+""": """
+**Indice 1.** Le tableau des fenêtres et une alerte avec ses deux conditions sont dans la section
+@@ref:burn@@ ; le fichier de règles d'enregistrement, et `rule_files`, dans la section @@ref:slo@@.
+""",
+    """
+**Hint 2.**
+
+- In a condition, the two windows are joined by `and`, inside parentheses; the two conditions of an alert
+  by `or`: without it, `promtool check rules` answers `parse error: unexpected "("`.
+- `promtool check rules` accepts a misspelled series (`rate5M`): the alert would then never fire. Ask for
+  each name with `promtool query instant http://localhost:9090 orders:error_ratio:rate5m`: a healthy API
+  gives 0, not an empty answer.
+- The long window alone would keep the page firing long after the end of an outage: the short one ends it.
+- After the reload, `http://alerting:9090/alerts` must show two alerts of the same name; only their labels
+  differ.
+""": """
+**Indice 2.**
+
+- Dans une condition, les deux fenêtres sont jointes par `and`, entre parenthèses ; les deux conditions
+  d'une alerte par `or` : sans lui, `promtool check rules` répond `parse error: unexpected "("`.
+- `promtool check rules` accepte une série mal orthographiée (`rate5M`) : l'alerte ne se déclencherait
+  alors jamais. Demandez chaque nom avec
+  `promtool query instant http://localhost:9090 orders:error_ratio:rate5m` : une API en bonne santé donne
+  0, pas une réponse vide.
+- La fenêtre longue seule laisserait l'alerte active longtemps après la fin d'une panne : c'est la courte
+  qui l'arrête.
+- Après le rechargement, `http://alerting:9090/alerts` doit montrer deux alertes de même nom ; seules
+  leurs étiquettes diffèrent.
+""",
+    """
+**Hint 3.** On `alerting`, `/etc/prometheus/rules/orders-slo.yml`:
+
+```
+{rules}```
+
+at the end of `/etc/prometheus/prometheus.yml`:
+
+```
+rule_files:
+  - /etc/prometheus/rules/orders-slo.yml
+```
+
+then `systemctl reload prometheus`.
+""": """
+**Indice 3.** Sur `alerting`, `/etc/prometheus/rules/orders-slo.yml` :
+
+```
+{rules}```
+
+à la fin de `/etc/prometheus/prometheus.yml` :
+
+```
+rule_files:
+  - /etc/prometheus/rules/orders-slo.yml
+```
+
+puis `systemctl reload prometheus`.
+""",
+    """
 **Solution.** `/etc/prometheus/rules/orders-slo.yml` on `alerting`:
 
 ```
@@ -2824,6 +3405,98 @@ plus d'une demi-seconde.
    300 ms.
 """,
     """
+**Hint 1.** The file of the collector is in section @@ref:collector@@; the `OTEL_*` variables and the
+propagation in section @@ref:tracing@@. The comments of `/etc/store/*.env` describe the settings of each
+service.
+""": """
+**Indice 1.** Le fichier du collecteur est dans la section @@ref:collector@@ ; les variables `OTEL_*` et
+la propagation dans la section @@ref:tracing@@. Les commentaires de `/etc/store/*.env` décrivent les
+réglages de chaque service.
+""",
+    """
+**Hint 2.**
+
+- `otelcol validate --config=/etc/otelcol/config.yaml` names what the pipeline uses without declaring it
+  (`references processor "…" which is not configured`). It says nothing of a missing `tls:`; the journal
+  of `otelcol` then has `first record does not look like a TLS handshake`.
+- A service reads its file at its start: restart its unit after each change. As long as
+  `journalctl -u store-cart` says `spans are not exported`, its exporter is still `none`.
+- A checkout cut in several traces: `grep PROPAGATORS /etc/store/*.env` shows the service that does not
+  speak like the two others.
+- A span lasts as long as what it waits for: the slow one is long and has no long span under it.
+""": """
+**Indice 2.**
+
+- `otelcol validate --config=/etc/otelcol/config.yaml` nomme ce que le pipeline utilise sans le déclarer
+  (`references processor "…" which is not configured`). Il ne dit rien d'un `tls:` manquant ; le journal
+  d'`otelcol` contient alors `first record does not look like a TLS handshake`.
+- Un service lit son fichier à son démarrage : redémarrez son unité après chaque modification. Tant que
+  `journalctl -u store-cart` dit `spans are not exported`, son exporteur est encore `none`.
+- Un passage en caisse coupé en plusieurs traces : `grep PROPAGATORS /etc/store/*.env` montre le service
+  qui ne parle pas comme les deux autres.
+- Un span dure aussi longtemps que ce qu'il attend : le span lent est long et n'a aucun span long sous
+  lui.
+""",
+    """
+**Hint 3.** On `store`, `/etc/otelcol/config.yaml`:
+
+```
+{conf}```
+
+then:
+
+```
+systemctl enable otelcol
+systemctl restart otelcol
+```
+
+In **each** of the three files `/etc/store/<service>.env`, these lines (the first two replace those of the
+file, the third one is new; the protocol stays `http/json`):
+
+```
+OTEL_TRACES_EXPORTER=otlp
+OTEL_PROPAGATORS=tracecontext
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+then `systemctl restart store-frontend store-cart store-payment`. Read the slow span in Jaeger **now**.
+The fast value of every setting is below: correct the one that has its other value, then restart the three
+services again.
+
+- `frontend.env`: `RECOMMENDATIONS_FETCH=deferred`
+- `cart.env`: `CART_QUERY_PLAN=index`, `PRICE_CACHE=on`
+- `payment.env`: `FRAUD_CHECK=async`, `VAULT_POOL_SIZE=8`
+""": """
+**Indice 3.** Sur `store`, `/etc/otelcol/config.yaml` :
+
+```
+{conf}```
+
+puis :
+
+```
+systemctl enable otelcol
+systemctl restart otelcol
+```
+
+Dans **chacun** des trois fichiers `/etc/store/<service>.env`, ces lignes (les deux premières remplacent
+celles du fichier, la troisième est nouvelle ; le protocole reste `http/json`) :
+
+```
+OTEL_TRACES_EXPORTER=otlp
+OTEL_PROPAGATORS=tracecontext
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+puis `systemctl restart store-frontend store-cart store-payment`. Lisez **maintenant** le span lent dans
+Jaeger. La valeur rapide de chaque réglage est ci-dessous : corrigez celui qui a son autre valeur, puis
+redémarrez encore les trois services.
+
+- `frontend.env` : `RECOMMENDATIONS_FETCH=deferred`
+- `cart.env` : `CART_QUERY_PLAN=index`, `PRICE_CACHE=on`
+- `payment.env` : `FRAUD_CHECK=async`, `VAULT_POOL_SIZE=8`
+""",
+    """
 **Solution.** `/etc/otelcol/config.yaml`:
 
 ```
@@ -2858,6 +3531,15 @@ au lieu de `b3`. Le span lent est `{span}` de `{service}` : dans `/etc/store/{se
 
 - le service du span lent : @@{slow_service:[a-z]*}@@
 - le nom du span lent (tel que Jaeger l'affiche) : @@{slow_span:.*}@@
+""",
+    """
+**Hint 1.** In Jaeger, open a checkout of the `frontend`, made before you change the setting. The column
+*Service & Operation* of the timeline gives the service, then the name of each span: take the line of the
+long bar that has no long bar under it.
+""": """
+**Indice 1.** Dans Jaeger, ouvrez un passage en caisse du `frontend`, fait avant de changer le réglage. La
+colonne *Service & Operation* de la chronologie donne le service, puis le nom de chaque span : prenez la
+ligne de la longue barre qui n'a aucune longue barre sous elle.
 """,
     "collector valid, running and enabled": "collecteur valide, en marche et activé",
     "traces of the frontend in Jaeger": "traces du frontend dans Jaeger",
@@ -2894,6 +3576,63 @@ vont une alerte page et un ticket, puis envoie une alerte page et un ticket d'un
 SLO, et lit ce que le récepteur a reçu.
 """,
     """
+**Hint 1.** Section @@ref:alertmanager@@ has a complete file with a route, two receivers and an
+inhibition rule, and the commands of `amtool`.
+""": """
+**Indice 1.** La section @@ref:alertmanager@@ donne un fichier complet avec une route, deux destinataires
+et une règle d'inhibition, et les commandes d'`amtool`.
+""",
+    """
+**Hint 2.**
+
+- `undefined receiver "…" used in route`: the route names a receiver that `receivers` does not declare;
+  with such a file, Alertmanager does not start again.
+- `amtool config routes test severity=ticket slo=x` asks the Alertmanager that is **running**. To try the
+  file before the restart, add `--config.file=/etc/prometheus/alertmanager.yml`.
+- `amtool check-config` accepts an inhibition rule without `equal`: a page then mutes the tickets of
+  **every** SLO.
+- Try it without waiting for Prometheus:
+  `amtool --alertmanager.url=http://localhost:9093 alert add alertname=T1 severity=page slo=a`, the same
+  with a ticket, then `… alert query -i` lists the alerts held back.
+""": """
+**Indice 2.**
+
+- `undefined receiver "…" used in route` : la route nomme un destinataire que `receivers` ne déclare pas ;
+  avec un tel fichier, Alertmanager ne redémarre pas.
+- `amtool config routes test severity=ticket slo=x` interroge l'Alertmanager **en marche**. Pour essayer
+  le fichier avant le redémarrage, ajoutez `--config.file=/etc/prometheus/alertmanager.yml`.
+- `amtool check-config` accepte une règle d'inhibition sans `equal` : une alerte `page` fait alors taire
+  les tickets de **tous** les SLO.
+- Essayez sans attendre Prometheus :
+  `amtool --alertmanager.url=http://localhost:9093 alert add alertname=T1 severity=page slo=a`, de même
+  avec un ticket, puis `… alert query -i` donne la liste des alertes retenues.
+""",
+    """
+**Hint 3.** On `alerting`, `/etc/prometheus/alertmanager.yml` (it replaces the one there):
+
+```
+{conf}```
+
+then:
+
+```
+amtool check-config /etc/prometheus/alertmanager.yml
+systemctl restart prometheus-alertmanager
+```
+""": """
+**Indice 3.** Sur `alerting`, `/etc/prometheus/alertmanager.yml` (il remplace celui qui s'y trouve) :
+
+```
+{conf}```
+
+puis :
+
+```
+amtool check-config /etc/prometheus/alertmanager.yml
+systemctl restart prometheus-alertmanager
+```
+""",
+    """
 **Solution.** `/etc/prometheus/alertmanager.yml`:
 
 ```
@@ -2911,4 +3650,67 @@ puis `systemctl restart prometheus-alertmanager`.
     "page to oncall, ticket to team": "alerte page vers oncall, ticket vers team",
     "notifications received on pc": "notifications reçues sur pc",
     "a page inhibits the tickets of its SLO": "une alerte page inhibe les tickets de son SLO",
+    """
+**Hint 1.** Section @@ref:slo@@ has the two SLIs, the formula of the budget left and a complete file of
+recording rules. The bounds `le` of the histogram: `curl -s http://web:9102/metrics | grep bucket`.
+""": """
+**Indice 1.** La section @@ref:slo@@ donne les deux SLI, la formule du budget restant et un fichier de
+règles d'enregistrement complet. Les bornes `le` de l'histogramme :
+`curl -s http://web:9102/metrics | grep bucket`.
+""",
+    """
+**Hint 2.**
+
+- `rule_files:` is a key of the first level of `prometheus.yml`, at the left margin: indented, it gives
+  `did not find expected '-' indicator`. `promtool check config /etc/prometheus/prometheus.yml` checks
+  this file and its rules.
+- `systemctl reload prometheus` says nothing when the file is wrong; the journal then has
+  `Error reloading config`. If `http://slo:9090/api/v1/rules` answers `"groups":[]`, the file of rules is
+  not listed.
+- Write `sum(…)` on **both** sides of the division: without it Prometheus divides the series one by one,
+  and each one gives 1.
+- `le` is compared as a text: write it exactly as the metrics of `web` do, or the rule stays empty.
+""": """
+**Indice 2.**
+
+- `rule_files:` est une clé du premier niveau de `prometheus.yml`, contre la marge gauche : indentée, elle
+  donne `did not find expected '-' indicator`. `promtool check config /etc/prometheus/prometheus.yml`
+  vérifie ce fichier et ses règles.
+- `systemctl reload prometheus` ne dit rien quand le fichier est faux ; le journal contient alors
+  `Error reloading config`. Si `http://slo:9090/api/v1/rules` répond `"groups":[]`, le fichier de règles
+  n'est pas listé.
+- Écrivez `sum(…)` des **deux** côtés de la division : sans `sum`, Prometheus divise les séries une à une,
+  et chacune donne 1.
+- `le` est comparé comme un texte : écrivez-le exactement comme dans les métriques de `web`, sinon la
+  règle reste vide.
+""",
+    """
+**Hint 3.** On `slo`, `/etc/prometheus/rules/shop-slo.yml`:
+
+```
+{rules}```
+
+at the end of `/etc/prometheus/prometheus.yml`:
+
+```
+rule_files:
+  - /etc/prometheus/rules/shop-slo.yml
+```
+
+then `systemctl reload prometheus`.
+""": """
+**Indice 3.** Sur `slo`, `/etc/prometheus/rules/shop-slo.yml` :
+
+```
+{rules}```
+
+à la fin de `/etc/prometheus/prometheus.yml` :
+
+```
+rule_files:
+  - /etc/prometheus/rules/shop-slo.yml
+```
+
+puis `systemctl reload prometheus`.
+""",
 }}

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Network
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s, random_mac_address
 from net_config import get_ip_addresses, set_net_config_entry
@@ -962,6 +962,44 @@ Deux VLAN : **users** (VLAN **{vu}**, réseau {users1}) et **servers** (VLAN **{
    (`ovs-appctl fdb/show br0`) : dans quel VLAN chaque adresse est-elle apprise ?
 """).format(vu=vu, vs=vs, users1=d.nets.users1, servers1=d.nets.servers1, gwu=ip("gw_users"),
             gws=ip("gw_servers"))
+            + hint(tr("""
+**Indice 1.** Les commandes d'un port d'accès, d'un trunk limité et d'un port `internal` avec son adresse
+sont dans la section @@ref:vlan@@ ; relire ou modifier une colonne d'un port déjà créé, dans la section
+@@ref:ovsdb@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `cannot create a port named eth0 because a port named eth0 already exists` : le port est déjà là.
+  Changez sa colonne avec `ovs-vsctl set port`, ou retirez-le avec `ovs-vsctl del-port br0 eth0`.
+- `could not open network device gw-users (No such device)` : OVS a cherché une interface existante. Le
+  type se donne dans la même commande que `add-port`, après `--`.
+- Un port interne est éteint à sa création : après l'adresse, `ip link set … up`.
+- Lisez `ovs-vsctl list port eth0` sur les **deux** switchs : `tag` doit être vide et `trunks` contenir
+  exactement les deux VLAN.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw1a` **et** sur `sw1b` :
+
+```
+ovs-vsctl add-br br0
+ovs-vsctl add-port br0 eth0 trunks={trunks}
+ovs-vsctl add-port br0 eth1 tag={vu}
+ovs-vsctl add-port br0 eth2 tag={vs}
+```
+
+Sur `sw1a` seulement :
+
+```
+ovs-vsctl add-port br0 gw-users tag={vu} -- set interface gw-users type=internal
+ovs-vsctl add-port br0 gw-servers tag={vs} -- set interface gw-servers type=internal
+ip addr add {gwu} dev gw-users
+ip addr add {gws} dev gw-servers
+ip link set gw-users up
+ip link set gw-servers up
+```
+""").format(trunks=",".join(str(v) for v in sorted((vu, vs))), vu=vu, vs=vs, gwu=d.ips.gw_users,
+                  gws=d.ips.gw_servers), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -1044,6 +1082,32 @@ Sections @@ref:ovsdb@@, @@ref:porttypes@@ et @@ref:vlan@@.
 - le type de l'interface qui donne au switch une adresse IP dans un VLAN : @@{type:>system>>>system|patch>>>patch|internal>>>internal|vxlan>>>vxlan}@@
 - le numéro OpenFlow (colonne `ofport`) de l'interface qui porte le nom du pont (`br0`) : @@{local:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux premières réponses sont dans la section @@ref:vlan@@ : le tableau des colonnes et
+le paragraphe sur `vlan_mode` qui le suit. Le type est dans le tableau de la section @@ref:porttypes@@.
+Le numéro se lit sur `sw1a`, dans la colonne `ofport` de l'interface `br0` (section @@ref:ovsdb@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour le premier port, cherchez la ligne du tableau où aucune des deux colonnes n'est remplie.
+- Pour le deuxième, ne vous arrêtez pas à la ligne du tableau qui a `tag` et `trunks` : elle a aussi un
+  `vlan_mode`. Le cas où il manque est décrit juste après le tableau.
+- `ofport` est une colonne de la table Interface, pas de la table Port : `ovs-vsctl get port br0 ofport`
+  est refusé.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw1a`, la première commande donne le numéro demandé ; dans la seconde, la ligne
+`type:` de vos ports `gw-users` et `gw-servers`, qui portent les adresses, donne le type :
+
+```
+ovs-vsctl get interface br0 ofport
+ovs-vsctl show
+```
+
+Les deux autres réponses se lisent dans la section @@ref:vlan@@ : la deuxième ligne du tableau, puis la
+phrase qui commence par « Sans `vlan_mode` ».
+"""), level=3)
             + instructor(tr("**Réponses.** Achemine tous les VLAN ; port d'accès du VLAN 10 (`trunks` ignoré, "
                             "avec un avertissement dans le journal) ; `internal` ; 65534 (le port `LOCAL`).")),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
@@ -1077,6 +1141,39 @@ actif**, en mode **`balance-tcp`**, avec des LACPDU **rapides** ; `nas2` est der
 4. Coupez un lien (`ip link set eth1 down` sur `hv2`) : que deviennent l'agrégat et un ping en cours ?
    Remettez-le (`ip link set eth1 up`).
 """)
+            + hint(tr("""
+**Indice 1.** La commande `add-bond`, les modes, les options de LACP et les deux commandes de
+vérification sont dans la section @@ref:bond@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `cannot create an interface named eth0 because a port named eth0 already exists` : vous avez déjà
+  ajouté `eth0` au pont. Retirez-le (`ovs-vsctl del-port br0 eth0`, de même pour `eth1`) avant
+  l'agrégat.
+- `lacp_status: off` dans `bond/show` : le mode est donné, mais LACP n'est pas activé sur le port. Le
+  ping vers `nas2` peut répondre quelques secondes, puis s'arrête.
+- `lacp_time: slow` dans `lacp/show` : il manque l'option des LACPDU rapides. Elle va dans la colonne
+  `other_config` du port `bond0`.
+- Après l'essai de coupure, remettez `eth1` : les deux membres doivent être `enabled`, et
+  `current attached` dans `lacp/show`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `hv2`, une seule commande crée l'agrégat ; les deux autres le vérifient :
+
+```
+ovs-vsctl add-bond br0 bond0 eth0 eth1 bond_mode=balance-tcp lacp=active other_config:lacp-time=fast
+ovs-appctl bond/show bond0
+ovs-appctl lacp/show bond0
+```
+
+Juste après la création, les membres sont encore `disabled` : relancez les deux vérifications quelques
+secondes plus tard. Si `bond0` existe déjà, complétez-le sur place :
+
+```
+ovs-vsctl set port bond0 bond_mode=balance-tcp lacp=active other_config:lacp-time=fast
+```
+"""), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -1124,6 +1221,31 @@ Section @@ref:bond@@.
 - le mode d'agrégat qui exige LACP : @@{lacp_mode:>active-backup>>>ab|balance-slb>>>slb|balance-tcp>>>tcp}@@
 - le nombre de ports OpenFlow (`ovs-ofctl -O OpenFlow13 show br0`) qu'occupe `bond0` : @@{ofports:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'identifiant est dans `ovs-appctl lacp/show`, sur `hv2` ; le mode, dans le tableau des
+`bond_mode` de la section @@ref:bond@@. Pour les ports OpenFlow, lisez la commande donnée dans la
+question et la dernière phrase de la même section.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `lacp/show` montre plusieurs `sys_id` : celui du début et ceux des lignes `actor` sont les vôtres ;
+  celui de `tor2` est sur les lignes `partner`.
+- Le tableau des modes a une colonne « exige LACP ».
+- `ovs-ofctl show br0` ne contient pas le nom `bond0`. `ovs-vsctl show` donne les interfaces de ce
+  port : cherchez-les dans la première commande.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `hv2` :
+
+```
+ovs-appctl lacp/show bond0 | grep 'partner sys_id'
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+La première commande affiche l'identifiant demandé, le même pour chaque membre. Dans la seconde, chaque
+ligne est un port OpenFlow, avec son interface entre parenthèses : comptez les interfaces de `bond0`.
+"""), level=3)
             + instructor(tr("**Réponses.** `{sysid}` (`partner sys_id` de `lacp/show`) ; `balance-tcp` ; 2 (un par "
                             "membre).").format(sysid=d.lacp_sysid)),
             cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
@@ -1167,6 +1289,53 @@ IP {tenant3}.
    vérifiez (section @@ref:mtu@@).
 """).format(hv3a=ip("hv3a"), hv3b=ip("hv3b"), tenant3=d.nets.tenant3, vr=d.vni_red, vb=d.vni_blue,
             rta=d.tag_red_a, rtb=d.tag_red_b, bta=d.tag_blue_a, btb=d.tag_blue_b, df=DF_SIZE, mtu=UNDERLAY_MTU)
+            + hint(tr("""
+**Indice 1.** La commande d'un port de tunnel et ses options `remote_ip` et `key` sont dans la section
+@@ref:encaps@@, le rôle du `tag` posé sur ce port dans la section @@ref:neutron@@, et le test de la MTU
+dans la section @@ref:mtu@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- D'un hyperviseur à l'autre, seule la clé est la même : `remote_ip` est l'adresse de **l'autre**, et le
+  `tag` est le VLAN local, différent de chaque côté.
+- Un ping sans réponse : capturez sur `core3`. Le `vni` affiché (en hexadécimal pour Geneve) doit être
+  le même dans les deux sens ; si aucun paquet ne part, comparez le `tag` du port de tunnel et celui du
+  port de la machine (`ovs-vsctl show`).
+- `ping: sendmsg: Message too long` alors que la MTU est corrigée : la machine garde la valeur réduite
+  en cache. Videz-le comme l'indique la section @@ref:mtu@@ ; sans le `mount`, la commande répond
+  `Read-only file system`.
+- Le ping de 1500 octets se perd sans aucun message : un seul hyperviseur a sa nouvelle MTU, et la
+  réponse est perdue sur l'autre.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `hv3a` :
+
+```
+ovs-vsctl add-br br-int
+ovs-vsctl add-port br-int eth1 tag={rta}
+ovs-vsctl add-port br-int eth2 tag={bta}
+ovs-vsctl add-port br-int vxlan-red tag={rta} \\
+          -- set interface vxlan-red type=vxlan options:remote_ip={hv3b} options:key={vr}
+ovs-vsctl add-port br-int geneve-blue tag={bta} \\
+          -- set interface geneve-blue type=geneve options:remote_ip={hv3b} options:key={vb}
+ip link set eth0 mtu {mtu}
+```
+
+Sur `hv3b` :
+
+```
+ovs-vsctl add-br br-int
+ovs-vsctl add-port br-int eth1 tag={rtb}
+ovs-vsctl add-port br-int eth2 tag={btb}
+ovs-vsctl add-port br-int vxlan-red tag={rtb} \\
+          -- set interface vxlan-red type=vxlan options:remote_ip={hv3a} options:key={vr}
+ovs-vsctl add-port br-int geneve-blue tag={btb} \\
+          -- set interface geneve-blue type=geneve options:remote_ip={hv3a} options:key={vb}
+ip link set eth0 mtu {mtu}
+```
+""").format(rta=d.tag_red_a, bta=d.tag_blue_a, rtb=d.tag_red_b, btb=d.tag_blue_b, hv3a=ip("hv3a"),
+                  hv3b=ip("hv3b"), vr=d.vni_red, vb=d.vni_blue, mtu=UNDERLAY_MTU), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -1230,6 +1399,39 @@ Sections @@ref:encaps@@ et @@ref:mtu@@.
 - le surcoût de l'encapsulation VXLAN sur IPv4, en octets : @@{overhead:[0-9]+}@@
 - le nom de l'interface du noyau qu'Open vSwitch a créée sur `hv3a` pour les ports VXLAN (`ip link`) : @@{device:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux ports se lisent dans une capture sur `core3` et dans le tableau de la section
+@@ref:encaps@@, qui détaille aussi le surcoût. Le nom de l'interface se lit avec `ip link` sur `hv3a` ;
+le dernier point de la même section dit à quoi elle sert.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lancez `tcpdump` avant le ping. Une ligne se lit `source.port > destination.port` : prenez le nombre
+  collé à l'adresse qui suit `>`. Celui de la source varie d'un flux à l'autre.
+- Pinguez d'abord entre les machines rouges, puis entre les bleues : la capture nomme l'encapsulation de
+  chaque paquet.
+- Le surcoût est la somme des quatre en-têtes du tableau. C'est aussi l'écart entre 1500 et la MTU
+  annoncée par le *fragmentation needed* de la question précédente.
+- Dans `ip link`, écartez `ovs-system`, qui est le datapath, et les ports du pont.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `core3`, pendant un `ping red3b` lancé depuis `red3a`, puis un `ping blue3b` lancé
+depuis `blue3a` :
+
+```
+tcpdump -n -i eth0 udp
+```
+
+Sur `hv3a`, le nom demandé est entre le numéro et les deux-points :
+
+```
+ip link show type vxlan
+```
+
+Pour le surcoût, additionnez les en-têtes Ethernet, IP, UDP et VXLAN du tableau de la section
+@@ref:encaps@@.
+"""), level=3)
             + instructor(tr("**Réponses.** 4789 ; 6081 ; 50 (14 + 20 + 8 + 8) ; `vxlan_sys_4789`.")),
             cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
         )
@@ -1273,6 +1475,53 @@ qui le fait repasser dans la table 1 ; la table 1 décide selon l'état.
    sans connexion ouverte : passe-t-il ? Passerait-il avec une règle sans état qui autorise ce qui vient
    du port {web} ?
 """).format(client4=ip("client4"), web4=ip("web4"), web=WEB_PORT, cport=CLIENT_PORT)
+            + hint(tr("""
+**Indice 1.** La syntaxe des entrées et `replace-flows` sont dans la section @@ref:pipeline@@. L'action
+`ct`, les drapeaux de `ct_state` et un schéma de quatre lignes à compléter sont dans la section
+@@ref:conntrack@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une entrée avec `nw_src` ou `tp_dst` doit nommer le protocole (`ip`, `tcp`, `icmp`). Sinon `ovs-ofctl`
+  affiche `normalization changed ofp_match`, oublie l'adresse, et l'entrée laisse tout passer.
+- `replace-flows` remplace toute la table ; `add-flows` laisserait l'entrée `priority=0 actions=NORMAL`
+  du départ.
+- `curl http://web4/` se termine par `Connection timed out` et `dump-conntrack` est vide : la connexion
+  n'est pas enregistrée. Relisez les trois formes de l'action `ct` dans la section @@ref:conntrack@@.
+- Le sens des connexions se décide sur l'entrée des paquets sans connexion connue : elle n'accepte que
+  ce qui part de `client4`. Les réponses de `web4` n'ont pas besoin d'une entrée à elles.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fw4`, copiez dans `{file}` les quatre lignes du schéma de la section
+@@ref:conntrack@@. La ligne qui contient `<ce qui est autorisé>` s'écrit deux fois, avec à cette place :
+
+```
+tcp,nw_src={c},nw_dst={w},tp_dst={web}
+icmp,nw_src={c},nw_dst={w}
+```
+
+Ajoutez deux lignes, pour l'ARP et pour le reste :
+
+```
+table=0,priority=200,arp,actions=NORMAL
+table=0,priority=0,actions=drop
+```
+
+puis chargez le fichier et relisez la table :
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 {file}
+ovs-ofctl -O OpenFlow13 dump-flows br0
+```
+
+La simulation du SYN+ACK de `web4` ; son sort est sur la dernière ligne `Datapath actions:` :
+
+```
+ovs-appctl ofproto/trace br0 \\
+  "in_port={port},tcp,nw_src={w},nw_dst={c},tcp_src={web},tcp_dst=40000,tcp_flags=0x012" --ct-next trk,new
+```
+""").format(c=ip("client4"), w=ip("web4"), web=WEB_PORT, port=SW4_PORTS["web4"], file=FW_FILE), level=3)
             + instructor(
                 tr("""
 **Solution.** `/root/fw.flows`, puis `ovs-ofctl -O OpenFlow13 replace-flows br0 /root/fw.flows` :
@@ -1325,6 +1574,31 @@ Section @@ref:conntrack@@.
 - le drapeau que portent ensuite les paquets de la connexion, dans les deux sens : @@{flag:>rpl>>>rpl|new>>>new|rel>>>rel|est>>>est}@@
 - l'argument de l'action `ct` qui fait retenir la connexion par le noyau : @@{commit:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le tableau des drapeaux de `ct_state` et, avant lui, la liste des formes de l'action `ct`
+sont dans la section @@ref:conntrack@@. Vos propres entrées de la table 1 contiennent aussi les trois
+réponses.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour le premier paquet, demandez-vous ce que le noyau sait de la connexion au moment où il la juge.
+- Pour le deuxième, plusieurs drapeaux concernent une connexion enregistrée. Lisez dans le tableau
+  lequel vaut dans les deux sens, et non pour les seules réponses.
+- Pour le troisième, cherchez ce qui manque à `ct(table=1)` pour que le noyau retienne la connexion.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Observez les compteurs de vos entrées. Sur `fw4`, avant et après un `curl http://web4/`
+lancé depuis `client4` :
+
+```
+ovs-ofctl -O OpenFlow13 dump-flows br0
+```
+
+Dans la table 1, l'entrée dont `n_packets` augmente d'un seul paquet par connexion a l'état du premier
+paquet dans son `ct_state` ; l'argument de son action `ct(…)` est la troisième réponse. L'entrée qui
+compte tous les autres paquets, demandes et réponses, porte le drapeau demandé.
+"""), level=3)
             + instructor(tr("**Réponses.** `+trk+new` ; `est` (`rpl` ne marque que le sens de la réponse) ; `commit`.")),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
@@ -1353,6 +1627,41 @@ Sections @@ref:mirror@@ et @@ref:policing@@. Le pont `br0` de `sw5` est un switc
    switch, avec une rafale d'un dixième de ce débit. Mesurez avant et après : `iperf3 -c srv5 -p {gport} -u
    -b {sent}k` depuis `guest5` (le débit reçu est à la fin).
 """).format(rate=d.police_rate, gport=IPERF_GUEST_PORT, sent=IPERF_FACTOR * d.police_rate)
+            + hint(tr("""
+**Indice 1.** Les colonnes d'un miroir et la transaction qui le crée sont dans la section
+@@ref:mirror@@ ; les deux colonnes de la limitation, avec leur commande, dans la section
+@@ref:policing@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La capture ne montre que les demandes, ou que les réponses : il manque l'une des deux colonnes
+  `select_src_port` et `select_dst_port`. Relisez le miroir avec `ovs-vsctl list mirror`.
+- `applying "create" command to table Mirror without --id option will have no effect` : une ligne que le
+  pont ne référence pas est aussitôt effacée. `set bridge br0 mirrors=…` va dans la **même**
+  transaction.
+- `ids5` ne répond plus aux pings une fois le miroir en place : c'est normal, son port ne sert plus
+  qu'aux copies.
+- `Port does not contain a column whose name matches "ingress_policing_rate"` : la limitation est une
+  propriété de l'**interface**.
+- Dans `iperf3`, lisez la ligne `receiver` : la ligne `sender` donne toujours le débit envoyé.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw5`, le miroir en une transaction, puis la limitation de `guest5` :
+
+```
+ovs-vsctl -- --id=@a get port eth0 -- --id=@ids get port eth2 \\
+          -- --id=@m create mirror name=span select_src_port=@a select_dst_port=@a output_port=@ids \\
+          -- set bridge br0 mirrors=@m
+ovs-vsctl set interface eth3 ingress_policing_rate={rate} ingress_policing_burst={burst}
+```
+
+Pour vérifier, sur `ids5`, pendant un `ping h5a` lancé depuis `h5b` :
+
+```
+tcpdump -n -i eth0 icmp
+```
+""").format(rate=d.police_rate, burst=d.police_rate // 10), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -1401,6 +1710,37 @@ Sections @@ref:policing@@ et @@ref:htb@@.
 - l'unité de `ingress_policing_rate` : @@{policing_unit:>bit/s>>>bps|octets/s>>>Bps|kbit/s>>>kbps|paquets/s>>>pps}@@
 - l'unité de `other_config:max-rate` d'une QoS ou d'une file : @@{qos_unit:>kbit/s>>>kbps|Mbit/s>>>mbps|bit/s>>>bps|octets/s>>>Bps}@@
 """)
+            + hint(tr("""
+**Indice 1.** Chaque unité est écrite là où la colonne est décrite : la première dans la section
+@@ref:policing@@, la seconde dans la section @@ref:htb@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- OVS confie les deux réglages au noyau, et `tc` les affiche avec leur unité : comparez ce qu'il montre
+  au nombre écrit dans la base.
+- Dans `tc`, `Kbit` et `Mbit` sont des kbit/s et des Mbit/s.
+- Traitez les deux colonnes séparément : elles sont dans deux tables différentes de la base.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw5`, une fois `guest5` limité, comparez le nombre de la première commande au `rate`
+de la seconde :
+
+```
+ovs-vsctl get interface eth3 ingress_policing_rate
+tc filter show dev eth3 ingress
+```
+
+Pour `max-rate`, une fois faite la QoS de la question suivante, comparez de même les `max-rate` de la
+base aux `ceil` des classes :
+
+```
+ovs-vsctl list queue
+tc class show dev eth4
+```
+
+Sans elle, lisez dans la section @@ref:htb@@ le point sur `other_config:max-rate`.
+"""), level=3)
             + instructor(tr("**Réponses.** kbit/s ; bit/s.")),
             cheat_answers={"final": q5_answers, "solve_part5": q5_answers},
         )
@@ -1425,6 +1765,34 @@ reste du trafic restant traité en `NORMAL`. Mesurez : `iperf3 -c srv5 -p {qport
 `h5b`, puis depuis `h5a`.
 """).format(maxm=QOS_MAX_RATE // 1_000_000, qid=QUEUE_ID, qrate=d.queue_rate, qport=IPERF_QUEUE_PORT,
             qsent=IPERF_FACTOR * d.queue_rate)
+            + hint(tr("""
+**Indice 1.** La transaction qui crée la QoS et ses files, l'entrée avec `set_queue` et la façon de tout
+effacer sont dans la section @@ref:htb@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les noms `@q`, `@q0`, `@q1` n'existent que dans la transaction : la QoS, ses deux files et le port se
+  règlent en une seule commande.
+- Écrivez `ip` devant `nw_src`. Sinon `ovs-ofctl` affiche `normalization changed ofp_match`, oublie
+  l'adresse, et toutes les machines passent par la file.
+- `h5b` garde tout son débit : regardez `n_packets` de votre entrée (`dump-flows`), puis les compteurs
+  de la file (`ovs-appctl qos/show eth4`).
+- Une seconde QoS ne remplace pas la première dans la base : avant de recommencer, effacez-la comme
+  l'indique la fin de la section.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw5` :
+
+```
+ovs-vsctl -- set port eth4 qos=@q \\
+          -- --id=@q create qos type=linux-htb other_config:max-rate={maxr} queues:0=@q0 queues:{qid}=@q1 \\
+          -- --id=@q0 create queue other_config:max-rate={maxr} \\
+          -- --id=@q1 create queue other_config:max-rate={qbps}
+ovs-ofctl -O OpenFlow13 add-flow br0 "{flow}"
+```
+""").format(maxr=QOS_MAX_RATE, qid=QUEUE_ID, qbps=d.queue_rate * 1000,
+                  flow=self.net_scheme.queue_flow()), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -2449,6 +2817,77 @@ Two VLANs: **users** (VLAN **{vu}**, network {users1}) and **servers** (VLAN **{
 4. Look at `ovs-vsctl show`, the row of the trunk (`ovs-vsctl list port eth0`) and the MAC table
    (`ovs-appctl fdb/show br0`): in which VLAN is each address learned?
 """,
+        """
+**Indice 1.** Les commandes d'un port d'accès, d'un trunk limité et d'un port `internal` avec son adresse
+sont dans la section @@ref:vlan@@ ; relire ou modifier une colonne d'un port déjà créé, dans la section
+@@ref:ovsdb@@.
+""": """
+**Hint 1.** The commands for an access port, a limited trunk and an `internal` port with its address
+are in section @@ref:vlan@@; reading or changing a column of an existing port is in section
+@@ref:ovsdb@@.
+""",
+        """
+**Indice 2.**
+
+- `cannot create a port named eth0 because a port named eth0 already exists` : le port est déjà là.
+  Changez sa colonne avec `ovs-vsctl set port`, ou retirez-le avec `ovs-vsctl del-port br0 eth0`.
+- `could not open network device gw-users (No such device)` : OVS a cherché une interface existante. Le
+  type se donne dans la même commande que `add-port`, après `--`.
+- Un port interne est éteint à sa création : après l'adresse, `ip link set … up`.
+- Lisez `ovs-vsctl list port eth0` sur les **deux** switchs : `tag` doit être vide et `trunks` contenir
+  exactement les deux VLAN.
+""": """
+**Hint 2.**
+
+- `cannot create a port named eth0 because a port named eth0 already exists`: the port is already there.
+  Change its column with `ovs-vsctl set port`, or remove it with `ovs-vsctl del-port br0 eth0`.
+- `could not open network device gw-users (No such device)`: OVS looked for an existing interface. The
+  type is given in the same command as `add-port`, after `--`.
+- An internal port is down when it is created: after the address, `ip link set … up`.
+- Read `ovs-vsctl list port eth0` on **both** switches: `tag` must be empty and `trunks` hold exactly
+  the two VLANs.
+""",
+        """
+**Indice 3.** Sur `sw1a` **et** sur `sw1b` :
+
+```
+ovs-vsctl add-br br0
+ovs-vsctl add-port br0 eth0 trunks={trunks}
+ovs-vsctl add-port br0 eth1 tag={vu}
+ovs-vsctl add-port br0 eth2 tag={vs}
+```
+
+Sur `sw1a` seulement :
+
+```
+ovs-vsctl add-port br0 gw-users tag={vu} -- set interface gw-users type=internal
+ovs-vsctl add-port br0 gw-servers tag={vs} -- set interface gw-servers type=internal
+ip addr add {gwu} dev gw-users
+ip addr add {gws} dev gw-servers
+ip link set gw-users up
+ip link set gw-servers up
+```
+""": """
+**Hint 3.** On `sw1a` **and** on `sw1b`:
+
+```
+ovs-vsctl add-br br0
+ovs-vsctl add-port br0 eth0 trunks={trunks}
+ovs-vsctl add-port br0 eth1 tag={vu}
+ovs-vsctl add-port br0 eth2 tag={vs}
+```
+
+On `sw1a` only:
+
+```
+ovs-vsctl add-port br0 gw-users tag={vu} -- set interface gw-users type=internal
+ovs-vsctl add-port br0 gw-servers tag={vs} -- set interface gw-servers type=internal
+ip addr add {gwu} dev gw-users
+ip addr add {gws} dev gw-servers
+ip link set gw-users up
+ip link set gw-servers up
+```
+""",
         "sw1a et sw1b ont chacun un pont avec eth0, eth1 et eth2": "sw1a and sw1b each have a bridge with eth0, eth1 and eth2",
         "les ports d'accès sont dans les bons VLAN": "the access ports are in the right VLANs",
         "eth0 est un trunk limité aux deux VLAN, des deux côtés": "eth0 is a trunk limited to the two VLANs, on both sides",
@@ -2470,6 +2909,55 @@ Sections @@ref:ovsdb@@, @@ref:porttypes@@ and @@ref:vlan@@.
 - a port with `tag=10 trunks=20,30` and no `vlan_mode`: @@{both:>trunk of VLANs 10, 20 and 30>>>trunk|trunk of VLANs 20 and 30, VLAN 10 untagged>>>native|access port of VLAN 10, trunks ignored>>>access|refused: configuration error>>>error}@@
 - the type of the interface that gives the switch an IP address in a VLAN: @@{type:>system>>>system|patch>>>patch|internal>>>internal|vxlan>>>vxlan}@@
 - the OpenFlow number (`ofport` column) of the interface bearing the name of the bridge (`br0`): @@{local:[0-9]+}@@
+""",
+        """
+**Indice 1.** Les deux premières réponses sont dans la section @@ref:vlan@@ : le tableau des colonnes et
+le paragraphe sur `vlan_mode` qui le suit. Le type est dans le tableau de la section @@ref:porttypes@@.
+Le numéro se lit sur `sw1a`, dans la colonne `ofport` de l'interface `br0` (section @@ref:ovsdb@@).
+""": """
+**Hint 1.** The first two answers are in section @@ref:vlan@@: the table of the columns and the
+paragraph on `vlan_mode` that follows it. The type is in the table of section @@ref:porttypes@@. The
+number is read on `sw1a`, in the `ofport` column of the interface `br0` (section @@ref:ovsdb@@).
+""",
+        """
+**Indice 2.**
+
+- Pour le premier port, cherchez la ligne du tableau où aucune des deux colonnes n'est remplie.
+- Pour le deuxième, ne vous arrêtez pas à la ligne du tableau qui a `tag` et `trunks` : elle a aussi un
+  `vlan_mode`. Le cas où il manque est décrit juste après le tableau.
+- `ofport` est une colonne de la table Interface, pas de la table Port : `ovs-vsctl get port br0 ofport`
+  est refusé.
+""": """
+**Hint 2.**
+
+- For the first port, look for the row of the table where neither of the two columns is filled.
+- For the second one, do not stop at the row of the table that has `tag` and `trunks`: it also has a
+  `vlan_mode`. The case where it is missing is described just after the table.
+- `ofport` is a column of the Interface table, not of the Port table: `ovs-vsctl get port br0 ofport` is
+  refused.
+""",
+        """
+**Indice 3.** Sur `sw1a`, la première commande donne le numéro demandé ; dans la seconde, la ligne
+`type:` de vos ports `gw-users` et `gw-servers`, qui portent les adresses, donne le type :
+
+```
+ovs-vsctl get interface br0 ofport
+ovs-vsctl show
+```
+
+Les deux autres réponses se lisent dans la section @@ref:vlan@@ : la deuxième ligne du tableau, puis la
+phrase qui commence par « Sans `vlan_mode` ».
+""": """
+**Hint 3.** On `sw1a`, the first command gives the number asked for; in the second one, the `type:`
+line of your ports `gw-users` and `gw-servers`, which hold the addresses, gives the type:
+
+```
+ovs-vsctl get interface br0 ofport
+ovs-vsctl show
+```
+
+The two other answers are read in section @@ref:vlan@@: the second row of the table, then the sentence
+that begins with "Without `vlan_mode`".
 """,
         "un trunk sans liste": "a trunk without a list",
         "tag et trunks sans vlan_mode": "tag and trunks without vlan_mode",
@@ -2500,6 +2988,69 @@ in **`balance-tcp`** mode, with **fast** LACPDUs; `nas2` is behind it.
 4. Cut a link (`ip link set eth1 down` on `hv2`): what happens to the bond and to a running ping?
    Bring it back (`ip link set eth1 up`).
 """,
+        """
+**Indice 1.** La commande `add-bond`, les modes, les options de LACP et les deux commandes de
+vérification sont dans la section @@ref:bond@@.
+""": """
+**Hint 1.** The `add-bond` command, the modes, the LACP options and the two commands to check are in
+section @@ref:bond@@.
+""",
+        """
+**Indice 2.**
+
+- `cannot create an interface named eth0 because a port named eth0 already exists` : vous avez déjà
+  ajouté `eth0` au pont. Retirez-le (`ovs-vsctl del-port br0 eth0`, de même pour `eth1`) avant
+  l'agrégat.
+- `lacp_status: off` dans `bond/show` : le mode est donné, mais LACP n'est pas activé sur le port. Le
+  ping vers `nas2` peut répondre quelques secondes, puis s'arrête.
+- `lacp_time: slow` dans `lacp/show` : il manque l'option des LACPDU rapides. Elle va dans la colonne
+  `other_config` du port `bond0`.
+- Après l'essai de coupure, remettez `eth1` : les deux membres doivent être `enabled`, et
+  `current attached` dans `lacp/show`.
+""": """
+**Hint 2.**
+
+- `cannot create an interface named eth0 because a port named eth0 already exists`: you have already
+  added `eth0` to the bridge. Remove it (`ovs-vsctl del-port br0 eth0`, the same for `eth1`) before the
+  bond.
+- `lacp_status: off` in `bond/show`: the mode is given, but LACP is not enabled on the port. The ping to
+  `nas2` may answer for a few seconds, then stops.
+- `lacp_time: slow` in `lacp/show`: the option for fast LACPDUs is missing. It goes in the
+  `other_config` column of the port `bond0`.
+- After the test with the cut link, bring `eth1` back: both members must be `enabled`, and
+  `current attached` in `lacp/show`.
+""",
+        """
+**Indice 3.** Sur `hv2`, une seule commande crée l'agrégat ; les deux autres le vérifient :
+
+```
+ovs-vsctl add-bond br0 bond0 eth0 eth1 bond_mode=balance-tcp lacp=active other_config:lacp-time=fast
+ovs-appctl bond/show bond0
+ovs-appctl lacp/show bond0
+```
+
+Juste après la création, les membres sont encore `disabled` : relancez les deux vérifications quelques
+secondes plus tard. Si `bond0` existe déjà, complétez-le sur place :
+
+```
+ovs-vsctl set port bond0 bond_mode=balance-tcp lacp=active other_config:lacp-time=fast
+```
+""": """
+**Hint 3.** On `hv2`, a single command creates the bond; the two others check it:
+
+```
+ovs-vsctl add-bond br0 bond0 eth0 eth1 bond_mode=balance-tcp lacp=active other_config:lacp-time=fast
+ovs-appctl bond/show bond0
+ovs-appctl lacp/show bond0
+```
+
+Just after the creation, the members are still `disabled`: run the two checks again a few seconds later.
+If `bond0` already exists, complete it in place:
+
+```
+ovs-vsctl set port bond0 bond_mode=balance-tcp lacp=active other_config:lacp-time=fast
+```
+""",
         "un port de hv2 réunit eth0 et eth1": "a port of hv2 joins eth0 and eth1",
         "LACP est négocié avec tor2 sur les deux liens": "LACP is negotiated with tor2 on both links",
         "l'agrégat répartit par flux (balance-tcp)": "the bond shares the load by flow (balance-tcp)",
@@ -2518,6 +3069,53 @@ Section @@ref:bond@@.
 - the LACP system ID (`sys_id`) of `tor2`, the partner of your bond: @@{partner:.+}@@
 - the bond mode that requires LACP: @@{lacp_mode:>active-backup>>>ab|balance-slb>>>slb|balance-tcp>>>tcp}@@
 - the number of OpenFlow ports (`ovs-ofctl -O OpenFlow13 show br0`) that `bond0` takes up: @@{ofports:[0-9]+}@@
+""",
+        """
+**Indice 1.** L'identifiant est dans `ovs-appctl lacp/show`, sur `hv2` ; le mode, dans le tableau des
+`bond_mode` de la section @@ref:bond@@. Pour les ports OpenFlow, lisez la commande donnée dans la
+question et la dernière phrase de la même section.
+""": """
+**Hint 1.** The system ID is in `ovs-appctl lacp/show`, on `hv2`; the mode, in the table of the
+`bond_mode` values of section @@ref:bond@@. For the OpenFlow ports, read the command given in the
+question and the last sentence of the same section.
+""",
+        """
+**Indice 2.**
+
+- `lacp/show` montre plusieurs `sys_id` : celui du début et ceux des lignes `actor` sont les vôtres ;
+  celui de `tor2` est sur les lignes `partner`.
+- Le tableau des modes a une colonne « exige LACP ».
+- `ovs-ofctl show br0` ne contient pas le nom `bond0`. `ovs-vsctl show` donne les interfaces de ce
+  port : cherchez-les dans la première commande.
+""": """
+**Hint 2.**
+
+- `lacp/show` prints several `sys_id`: the one at the beginning and those of the `actor` lines are
+  yours; the one of `tor2` is on the `partner` lines.
+- The table of the modes has a "requires LACP" column.
+- `ovs-ofctl show br0` does not contain the name `bond0`. `ovs-vsctl show` gives the interfaces of this
+  port: look for them in the first command.
+""",
+        """
+**Indice 3.** Sur `hv2` :
+
+```
+ovs-appctl lacp/show bond0 | grep 'partner sys_id'
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+La première commande affiche l'identifiant demandé, le même pour chaque membre. Dans la seconde, chaque
+ligne est un port OpenFlow, avec son interface entre parenthèses : comptez les interfaces de `bond0`.
+""": """
+**Hint 3.** On `hv2`:
+
+```
+ovs-appctl lacp/show bond0 | grep 'partner sys_id'
+ovs-ofctl -O OpenFlow13 show br0 | grep addr
+```
+
+The first command prints the system ID asked for, the same for each member. In the second one, each line
+is an OpenFlow port, with its interface in parentheses: count the interfaces of `bond0`.
 """,
         "l'identifiant système de tor2": "the system ID of tor2",
         "le mode qui exige LACP": "the mode that requires LACP",
@@ -2565,6 +3163,95 @@ of the **red** tenant (on `eth1`) and one of the **blue** tenant (on `eth2`), al
    `core3` accepts jumbo frames: raise the MTU of `eth0` of both hypervisors to **{mtu}** and check
    (section @@ref:mtu@@).
 """,
+        """
+**Indice 1.** La commande d'un port de tunnel et ses options `remote_ip` et `key` sont dans la section
+@@ref:encaps@@, le rôle du `tag` posé sur ce port dans la section @@ref:neutron@@, et le test de la MTU
+dans la section @@ref:mtu@@.
+""": """
+**Hint 1.** The command for a tunnel port and its options `remote_ip` and `key` are in section
+@@ref:encaps@@, the role of the `tag` set on this port in section @@ref:neutron@@, and the MTU test in
+section @@ref:mtu@@.
+""",
+        """
+**Indice 2.**
+
+- D'un hyperviseur à l'autre, seule la clé est la même : `remote_ip` est l'adresse de **l'autre**, et le
+  `tag` est le VLAN local, différent de chaque côté.
+- Un ping sans réponse : capturez sur `core3`. Le `vni` affiché (en hexadécimal pour Geneve) doit être
+  le même dans les deux sens ; si aucun paquet ne part, comparez le `tag` du port de tunnel et celui du
+  port de la machine (`ovs-vsctl show`).
+- `ping: sendmsg: Message too long` alors que la MTU est corrigée : la machine garde la valeur réduite
+  en cache. Videz-le comme l'indique la section @@ref:mtu@@ ; sans le `mount`, la commande répond
+  `Read-only file system`.
+- Le ping de 1500 octets se perd sans aucun message : un seul hyperviseur a sa nouvelle MTU, et la
+  réponse est perdue sur l'autre.
+""": """
+**Hint 2.**
+
+- From one hypervisor to the other, only the key is the same: `remote_ip` is the address of
+  **the other one**, and the `tag` is the local VLAN, different on each side.
+- A ping without an answer: capture on `core3`. The `vni` displayed (in hexadecimal for Geneve) must be
+  the same in both directions; if no packet leaves, compare the `tag` of the tunnel port and that of the
+  port of the machine (`ovs-vsctl show`).
+- `ping: sendmsg: Message too long` although the MTU is corrected: the machine keeps the reduced value
+  in its cache. Empty it as section @@ref:mtu@@ says; without the `mount`, the command answers
+  `Read-only file system`.
+- The 1500-byte ping is lost without any message: only one hypervisor has its new MTU, and the reply is
+  lost on the other one.
+""",
+        """
+**Indice 3.** Sur `hv3a` :
+
+```
+ovs-vsctl add-br br-int
+ovs-vsctl add-port br-int eth1 tag={rta}
+ovs-vsctl add-port br-int eth2 tag={bta}
+ovs-vsctl add-port br-int vxlan-red tag={rta} \\
+          -- set interface vxlan-red type=vxlan options:remote_ip={hv3b} options:key={vr}
+ovs-vsctl add-port br-int geneve-blue tag={bta} \\
+          -- set interface geneve-blue type=geneve options:remote_ip={hv3b} options:key={vb}
+ip link set eth0 mtu {mtu}
+```
+
+Sur `hv3b` :
+
+```
+ovs-vsctl add-br br-int
+ovs-vsctl add-port br-int eth1 tag={rtb}
+ovs-vsctl add-port br-int eth2 tag={btb}
+ovs-vsctl add-port br-int vxlan-red tag={rtb} \\
+          -- set interface vxlan-red type=vxlan options:remote_ip={hv3a} options:key={vr}
+ovs-vsctl add-port br-int geneve-blue tag={btb} \\
+          -- set interface geneve-blue type=geneve options:remote_ip={hv3a} options:key={vb}
+ip link set eth0 mtu {mtu}
+```
+""": """
+**Hint 3.** On `hv3a`:
+
+```
+ovs-vsctl add-br br-int
+ovs-vsctl add-port br-int eth1 tag={rta}
+ovs-vsctl add-port br-int eth2 tag={bta}
+ovs-vsctl add-port br-int vxlan-red tag={rta} \\
+          -- set interface vxlan-red type=vxlan options:remote_ip={hv3b} options:key={vr}
+ovs-vsctl add-port br-int geneve-blue tag={bta} \\
+          -- set interface geneve-blue type=geneve options:remote_ip={hv3b} options:key={vb}
+ip link set eth0 mtu {mtu}
+```
+
+On `hv3b`:
+
+```
+ovs-vsctl add-br br-int
+ovs-vsctl add-port br-int eth1 tag={rtb}
+ovs-vsctl add-port br-int eth2 tag={btb}
+ovs-vsctl add-port br-int vxlan-red tag={rtb} \\
+          -- set interface vxlan-red type=vxlan options:remote_ip={hv3a} options:key={vr}
+ovs-vsctl add-port br-int geneve-blue tag={btb} \\
+          -- set interface geneve-blue type=geneve options:remote_ip={hv3a} options:key={vb}
+ip link set eth0 mtu {mtu}
+```
+""",
         "les tunnels VXLAN et Geneve de {hv} : extrémité et clé": "the VXLAN and Geneve tunnels of {hv}: remote end and key",
         "red3a joint red3b à travers le tunnel": "red3a reaches red3b through the tunnel",
         "blue3a joint blue3b à travers le tunnel": "blue3a reaches blue3b through the tunnel",
@@ -2585,6 +3272,67 @@ Sections @@ref:encaps@@ and @@ref:mtu@@.
 - that of the packets of the blue tenant: @@{geneve_port:[0-9]+}@@
 - the overhead of VXLAN encapsulation over IPv4, in bytes: @@{overhead:[0-9]+}@@
 - the name of the kernel interface Open vSwitch created on `hv3a` for the VXLAN ports (`ip link`): @@{device:.+}@@
+""",
+        """
+**Indice 1.** Les deux ports se lisent dans une capture sur `core3` et dans le tableau de la section
+@@ref:encaps@@, qui détaille aussi le surcoût. Le nom de l'interface se lit avec `ip link` sur `hv3a` ;
+le dernier point de la même section dit à quoi elle sert.
+""": """
+**Hint 1.** Both ports are read in a capture on `core3` and in the table of section @@ref:encaps@@,
+which also details the overhead. The name of the interface is read with `ip link` on `hv3a`; the last
+item of the same section says what it is for.
+""",
+        """
+**Indice 2.**
+
+- Lancez `tcpdump` avant le ping. Une ligne se lit `source.port > destination.port` : prenez le nombre
+  collé à l'adresse qui suit `>`. Celui de la source varie d'un flux à l'autre.
+- Pinguez d'abord entre les machines rouges, puis entre les bleues : la capture nomme l'encapsulation de
+  chaque paquet.
+- Le surcoût est la somme des quatre en-têtes du tableau. C'est aussi l'écart entre 1500 et la MTU
+  annoncée par le *fragmentation needed* de la question précédente.
+- Dans `ip link`, écartez `ovs-system`, qui est le datapath, et les ports du pont.
+""": """
+**Hint 2.**
+
+- Start `tcpdump` before the ping. A line reads `source.port > destination.port`: take the number
+  attached to the address after `>`. The one of the source varies from one flow to another.
+- Ping between the red machines first, then between the blue ones: the capture names the encapsulation
+  of each packet.
+- The overhead is the sum of the four headers of the table. It is also the gap between 1500 and the MTU
+  announced by the *fragmentation needed* of the previous question.
+- In `ip link`, leave out `ovs-system`, which is the datapath, and the ports of the bridge.
+""",
+        """
+**Indice 3.** Sur `core3`, pendant un `ping red3b` lancé depuis `red3a`, puis un `ping blue3b` lancé
+depuis `blue3a` :
+
+```
+tcpdump -n -i eth0 udp
+```
+
+Sur `hv3a`, le nom demandé est entre le numéro et les deux-points :
+
+```
+ip link show type vxlan
+```
+
+Pour le surcoût, additionnez les en-têtes Ethernet, IP, UDP et VXLAN du tableau de la section
+@@ref:encaps@@.
+""": """
+**Hint 3.** On `core3`, during a `ping red3b` run from `red3a`, then a `ping blue3b` run from `blue3a`:
+
+```
+tcpdump -n -i eth0 udp
+```
+
+On `hv3a`, the name asked for is between the number and the colon:
+
+```
+ip link show type vxlan
+```
+
+For the overhead, add up the Ethernet, IP, UDP and VXLAN headers of the table of section @@ref:encaps@@.
 """,
         "le port de VXLAN": "the port of VXLAN",
         "le port de Geneve": "the port of Geneve",
@@ -2636,6 +3384,96 @@ which sends it through table 1 again; table 1 decides according to the state.
    without an open connection: does it get through? Would it get through with a stateless rule that
    allows what comes from port {web}?
 """,
+        """
+**Indice 1.** La syntaxe des entrées et `replace-flows` sont dans la section @@ref:pipeline@@. L'action
+`ct`, les drapeaux de `ct_state` et un schéma de quatre lignes à compléter sont dans la section
+@@ref:conntrack@@.
+""": """
+**Hint 1.** The syntax of the entries and `replace-flows` are in section @@ref:pipeline@@. The `ct`
+action, the flags of `ct_state` and a four-line pattern to complete are in section @@ref:conntrack@@.
+""",
+        """
+**Indice 2.**
+
+- Une entrée avec `nw_src` ou `tp_dst` doit nommer le protocole (`ip`, `tcp`, `icmp`). Sinon `ovs-ofctl`
+  affiche `normalization changed ofp_match`, oublie l'adresse, et l'entrée laisse tout passer.
+- `replace-flows` remplace toute la table ; `add-flows` laisserait l'entrée `priority=0 actions=NORMAL`
+  du départ.
+- `curl http://web4/` se termine par `Connection timed out` et `dump-conntrack` est vide : la connexion
+  n'est pas enregistrée. Relisez les trois formes de l'action `ct` dans la section @@ref:conntrack@@.
+- Le sens des connexions se décide sur l'entrée des paquets sans connexion connue : elle n'accepte que
+  ce qui part de `client4`. Les réponses de `web4` n'ont pas besoin d'une entrée à elles.
+""": """
+**Hint 2.**
+
+- An entry with `nw_src` or `tp_dst` must name the protocol (`ip`, `tcp`, `icmp`). Otherwise `ovs-ofctl`
+  prints `normalization changed ofp_match`, forgets the address, and the entry lets everything through.
+- `replace-flows` replaces the whole table; `add-flows` would leave the initial
+  `priority=0 actions=NORMAL` entry.
+- `curl http://web4/` ends with `Connection timed out` and `dump-conntrack` is empty: the connection is
+  not recorded. Read again the three forms of the `ct` action in section @@ref:conntrack@@.
+- The direction of the connections is decided on the entry for the packets without a known connection:
+  it only accepts what comes from `client4`. The replies of `web4` do not need an entry of their own.
+""",
+        """
+**Indice 3.** Sur `fw4`, copiez dans `{file}` les quatre lignes du schéma de la section
+@@ref:conntrack@@. La ligne qui contient `<ce qui est autorisé>` s'écrit deux fois, avec à cette place :
+
+```
+tcp,nw_src={c},nw_dst={w},tp_dst={web}
+icmp,nw_src={c},nw_dst={w}
+```
+
+Ajoutez deux lignes, pour l'ARP et pour le reste :
+
+```
+table=0,priority=200,arp,actions=NORMAL
+table=0,priority=0,actions=drop
+```
+
+puis chargez le fichier et relisez la table :
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 {file}
+ovs-ofctl -O OpenFlow13 dump-flows br0
+```
+
+La simulation du SYN+ACK de `web4` ; son sort est sur la dernière ligne `Datapath actions:` :
+
+```
+ovs-appctl ofproto/trace br0 \\
+  "in_port={port},tcp,nw_src={w},nw_dst={c},tcp_src={web},tcp_dst=40000,tcp_flags=0x012" --ct-next trk,new
+```
+""": """
+**Hint 3.** On `fw4`, copy the four lines of the pattern of section @@ref:conntrack@@ into `{file}`.
+The line that contains `<what is allowed>` is written twice, with in this place:
+
+```
+tcp,nw_src={c},nw_dst={w},tp_dst={web}
+icmp,nw_src={c},nw_dst={w}
+```
+
+Add two lines, for ARP and for the rest:
+
+```
+table=0,priority=200,arp,actions=NORMAL
+table=0,priority=0,actions=drop
+```
+
+then load the file and read the table again:
+
+```
+ovs-ofctl -O OpenFlow13 replace-flows br0 {file}
+ovs-ofctl -O OpenFlow13 dump-flows br0
+```
+
+The simulation of the SYN+ACK from `web4`; its fate is on the last `Datapath actions:` line:
+
+```
+ovs-appctl ofproto/trace br0 \\
+  "in_port={port},tcp,nw_src={w},nw_dst={c},tcp_src={web},tcp_dst=40000,tcp_flags=0x012" --ct-next trk,new
+```
+""",
         "client4 atteint le site web de web4, le reste étant filtré": "client4 reaches the web site of web4, the rest being filtered",
         "client4 pingue web4, le reste étant filtré": "client4 pings web4, the rest being filtered",
         "web4 n'ouvre rien vers client4 (ni TCP, ni ping)": "web4 opens nothing towards client4 (neither TCP nor ping)",
@@ -2655,6 +3493,52 @@ Section @@ref:conntrack@@.
 - the state (`ct_state`) of the first packet of a connection, after `ct()`: @@{first:>-trk>>>untracked|+trk+est>>>est|+trk+new>>>new|+trk+inv>>>inv}@@
 - the flag the packets of the connection then carry, in both directions: @@{flag:>rpl>>>rpl|new>>>new|rel>>>rel|est>>>est}@@
 - the argument of the `ct` action that makes the kernel remember the connection: @@{commit:.+}@@
+""",
+        """
+**Indice 1.** Le tableau des drapeaux de `ct_state` et, avant lui, la liste des formes de l'action `ct`
+sont dans la section @@ref:conntrack@@. Vos propres entrées de la table 1 contiennent aussi les trois
+réponses.
+""": """
+**Hint 1.** The table of the `ct_state` flags and, before it, the list of the forms of the `ct` action
+are in section @@ref:conntrack@@. Your own entries of table 1 also hold the three answers.
+""",
+        """
+**Indice 2.**
+
+- Pour le premier paquet, demandez-vous ce que le noyau sait de la connexion au moment où il la juge.
+- Pour le deuxième, plusieurs drapeaux concernent une connexion enregistrée. Lisez dans le tableau
+  lequel vaut dans les deux sens, et non pour les seules réponses.
+- Pour le troisième, cherchez ce qui manque à `ct(table=1)` pour que le noyau retienne la connexion.
+""": """
+**Hint 2.**
+
+- For the first packet, ask yourself what the kernel knows of the connection when it judges the packet.
+- For the second one, several flags concern a recorded connection. Read in the table which one holds in
+  both directions, and not for the replies only.
+- For the third one, look for what `ct(table=1)` lacks for the kernel to remember the connection.
+""",
+        """
+**Indice 3.** Observez les compteurs de vos entrées. Sur `fw4`, avant et après un `curl http://web4/`
+lancé depuis `client4` :
+
+```
+ovs-ofctl -O OpenFlow13 dump-flows br0
+```
+
+Dans la table 1, l'entrée dont `n_packets` augmente d'un seul paquet par connexion a l'état du premier
+paquet dans son `ct_state` ; l'argument de son action `ct(…)` est la troisième réponse. L'entrée qui
+compte tous les autres paquets, demandes et réponses, porte le drapeau demandé.
+""": """
+**Hint 3.** Watch the counters of your entries. On `fw4`, before and after a `curl http://web4/` run
+from `client4`:
+
+```
+ovs-ofctl -O OpenFlow13 dump-flows br0
+```
+
+In table 1, the entry whose `n_packets` grows by a single packet per connection has the state of the
+first packet in its `ct_state`; the argument of its `ct(…)` action is the third answer. The entry that
+counts all the other packets, requests and replies, has the flag asked for.
 """,
         "l'état du premier paquet": "the state of the first packet",
         "le drapeau est": "the est flag",
@@ -2680,6 +3564,72 @@ Sections @@ref:mirror@@ and @@ref:policing@@. The bridge `br0` of `sw5` is a cla
    switch, with a burst of one tenth of that rate. Measure before and after: `iperf3 -c srv5 -p {gport} -u
    -b {sent}k` from `guest5` (the received rate is at the end).
 """,
+        """
+**Indice 1.** Les colonnes d'un miroir et la transaction qui le crée sont dans la section
+@@ref:mirror@@ ; les deux colonnes de la limitation, avec leur commande, dans la section
+@@ref:policing@@.
+""": """
+**Hint 1.** The columns of a mirror and the transaction that creates it are in section @@ref:mirror@@;
+the two columns of policing, with their command, in section @@ref:policing@@.
+""",
+        """
+**Indice 2.**
+
+- La capture ne montre que les demandes, ou que les réponses : il manque l'une des deux colonnes
+  `select_src_port` et `select_dst_port`. Relisez le miroir avec `ovs-vsctl list mirror`.
+- `applying "create" command to table Mirror without --id option will have no effect` : une ligne que le
+  pont ne référence pas est aussitôt effacée. `set bridge br0 mirrors=…` va dans la **même**
+  transaction.
+- `ids5` ne répond plus aux pings une fois le miroir en place : c'est normal, son port ne sert plus
+  qu'aux copies.
+- `Port does not contain a column whose name matches "ingress_policing_rate"` : la limitation est une
+  propriété de l'**interface**.
+- Dans `iperf3`, lisez la ligne `receiver` : la ligne `sender` donne toujours le débit envoyé.
+""": """
+**Hint 2.**
+
+- The capture shows only the requests, or only the replies: one of the two columns `select_src_port` and
+  `select_dst_port` is missing. Read the mirror again with `ovs-vsctl list mirror`.
+- `applying "create" command to table Mirror without --id option will have no effect`: a row that the
+  bridge does not reference is deleted at once. `set bridge br0 mirrors=…` goes in the **same**
+  transaction.
+- `ids5` no longer answers pings once the mirror is in place: this is normal, its port only serves the
+  copies.
+- `Port does not contain a column whose name matches "ingress_policing_rate"`: policing is a property of
+  the **interface**.
+- In `iperf3`, read the `receiver` line: the `sender` line always gives the rate sent.
+""",
+        """
+**Indice 3.** Sur `sw5`, le miroir en une transaction, puis la limitation de `guest5` :
+
+```
+ovs-vsctl -- --id=@a get port eth0 -- --id=@ids get port eth2 \\
+          -- --id=@m create mirror name=span select_src_port=@a select_dst_port=@a output_port=@ids \\
+          -- set bridge br0 mirrors=@m
+ovs-vsctl set interface eth3 ingress_policing_rate={rate} ingress_policing_burst={burst}
+```
+
+Pour vérifier, sur `ids5`, pendant un `ping h5a` lancé depuis `h5b` :
+
+```
+tcpdump -n -i eth0 icmp
+```
+""": """
+**Hint 3.** On `sw5`, the mirror in one transaction, then the policing of `guest5`:
+
+```
+ovs-vsctl -- --id=@a get port eth0 -- --id=@ids get port eth2 \\
+          -- --id=@m create mirror name=span select_src_port=@a select_dst_port=@a output_port=@ids \\
+          -- set bridge br0 mirrors=@m
+ovs-vsctl set interface eth3 ingress_policing_rate={rate} ingress_policing_burst={burst}
+```
+
+To check, on `ids5`, during a `ping h5a` run from `h5b`:
+
+```
+tcpdump -n -i eth0 icmp
+```
+""",
         "un miroir copie vers ids5 ce qu'émet et reçoit h5a": "a mirror copies to ids5 what h5a sends and receives",
         "ids5 voit le ping de h5b vers h5a (capture)": "ids5 sees the ping from h5b to h5a (capture)",
         "l'entrée de guest5 est limitée au débit demandé": "the input of guest5 is policed at the requested rate",
@@ -2695,6 +3645,65 @@ Sections @@ref:policing@@ and @@ref:htb@@.
 
 - the unit of `ingress_policing_rate`: @@{policing_unit:>bit/s>>>bps|bytes/s>>>Bps|kbit/s>>>kbps|packets/s>>>pps}@@
 - the unit of `other_config:max-rate` of a QoS or of a queue: @@{qos_unit:>kbit/s>>>kbps|Mbit/s>>>mbps|bit/s>>>bps|bytes/s>>>Bps}@@
+""",
+        """
+**Indice 1.** Chaque unité est écrite là où la colonne est décrite : la première dans la section
+@@ref:policing@@, la seconde dans la section @@ref:htb@@.
+""": """
+**Hint 1.** Each unit is written where the column is described: the first one in section
+@@ref:policing@@, the second one in section @@ref:htb@@.
+""",
+        """
+**Indice 2.**
+
+- OVS confie les deux réglages au noyau, et `tc` les affiche avec leur unité : comparez ce qu'il montre
+  au nombre écrit dans la base.
+- Dans `tc`, `Kbit` et `Mbit` sont des kbit/s et des Mbit/s.
+- Traitez les deux colonnes séparément : elles sont dans deux tables différentes de la base.
+""": """
+**Hint 2.**
+
+- OVS hands both settings to the kernel, and `tc` prints them with their unit: compare what it shows
+  with the number written in the database.
+- In `tc`, `Kbit` and `Mbit` are kbit/s and Mbit/s.
+- Deal with the two columns separately: they are in two different tables of the database.
+""",
+        """
+**Indice 3.** Sur `sw5`, une fois `guest5` limité, comparez le nombre de la première commande au `rate`
+de la seconde :
+
+```
+ovs-vsctl get interface eth3 ingress_policing_rate
+tc filter show dev eth3 ingress
+```
+
+Pour `max-rate`, une fois faite la QoS de la question suivante, comparez de même les `max-rate` de la
+base aux `ceil` des classes :
+
+```
+ovs-vsctl list queue
+tc class show dev eth4
+```
+
+Sans elle, lisez dans la section @@ref:htb@@ le point sur `other_config:max-rate`.
+""": """
+**Hint 3.** On `sw5`, once `guest5` is policed, compare the number of the first command with the `rate`
+of the second one:
+
+```
+ovs-vsctl get interface eth3 ingress_policing_rate
+tc filter show dev eth3 ingress
+```
+
+For `max-rate`, once the QoS of the next question is done, compare in the same way the `max-rate` values
+of the database with the `ceil` of the classes:
+
+```
+ovs-vsctl list queue
+tc class show dev eth4
+```
+
+Without it, read the item on `other_config:max-rate` in section @@ref:htb@@.
 """,
         "l'unité de la limitation": "the unit of policing",
         "l'unité d'une QoS": "the unit of a QoS",
@@ -2712,6 +3721,57 @@ of {maxm} Mbit/s and two queues: queue 0 ({maxm} Mbit/s) and queue {qid}, limite
 Send the IP traffic sent by `h5b` through queue {qid} (a flow entry with `set_queue`), the rest of the
 traffic still being processed by `NORMAL`. Measure: `iperf3 -c srv5 -p {qport} -u -b {qsent}k` from
 `h5b`, then from `h5a`.
+""",
+        """
+**Indice 1.** La transaction qui crée la QoS et ses files, l'entrée avec `set_queue` et la façon de tout
+effacer sont dans la section @@ref:htb@@.
+""": """
+**Hint 1.** The transaction that creates the QoS and its queues, the entry with `set_queue` and the way
+to delete everything are in section @@ref:htb@@.
+""",
+        """
+**Indice 2.**
+
+- Les noms `@q`, `@q0`, `@q1` n'existent que dans la transaction : la QoS, ses deux files et le port se
+  règlent en une seule commande.
+- Écrivez `ip` devant `nw_src`. Sinon `ovs-ofctl` affiche `normalization changed ofp_match`, oublie
+  l'adresse, et toutes les machines passent par la file.
+- `h5b` garde tout son débit : regardez `n_packets` de votre entrée (`dump-flows`), puis les compteurs
+  de la file (`ovs-appctl qos/show eth4`).
+- Une seconde QoS ne remplace pas la première dans la base : avant de recommencer, effacez-la comme
+  l'indique la fin de la section.
+""": """
+**Hint 2.**
+
+- The names `@q`, `@q0`, `@q1` exist only in the transaction: the QoS, its two queues and the port are
+  set in a single command.
+- Write `ip` before `nw_src`. Otherwise `ovs-ofctl` prints `normalization changed ofp_match`, forgets
+  the address, and every machine goes through the queue.
+- `h5b` keeps its full rate: look at `n_packets` of your entry (`dump-flows`), then at the counters of
+  the queue (`ovs-appctl qos/show eth4`).
+- A second QoS does not replace the first one in the database: before starting again, delete it as the
+  end of the section says.
+""",
+        """
+**Indice 3.** Sur `sw5` :
+
+```
+ovs-vsctl -- set port eth4 qos=@q \\
+          -- --id=@q create qos type=linux-htb other_config:max-rate={maxr} queues:0=@q0 queues:{qid}=@q1 \\
+          -- --id=@q0 create queue other_config:max-rate={maxr} \\
+          -- --id=@q1 create queue other_config:max-rate={qbps}
+ovs-ofctl -O OpenFlow13 add-flow br0 "{flow}"
+```
+""": """
+**Hint 3.** On `sw5`:
+
+```
+ovs-vsctl -- set port eth4 qos=@q \\
+          -- --id=@q create qos type=linux-htb other_config:max-rate={maxr} queues:0=@q0 queues:{qid}=@q1 \\
+          -- --id=@q0 create queue other_config:max-rate={maxr} \\
+          -- --id=@q1 create queue other_config:max-rate={qbps}
+ovs-ofctl -O OpenFlow13 add-flow br0 "{flow}"
+```
 """,
         "une QoS linux-htb sur le port de srv5, avec une file au débit demandé": "a linux-htb QoS on the port of srv5, with a queue at the requested rate",
         "une entrée de flux envoie le trafic de h5b dans cette file": "a flow entry sends the traffic of h5b into this queue",

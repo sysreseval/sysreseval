@@ -29,7 +29,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict
 
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from firewall import find_rules, get_nft_json, get_ruleset, hook_rules, input_policy, ruleset_mentions
 from ips import random_ipv4networks, random_ipv4s
@@ -1132,6 +1132,30 @@ Ces SA et politiques **restent en place** jusqu'à la fin du TP (elles ne gênen
 tunnels auront leurs propres SA, en mode tunnel, sur d'autres sélecteurs).
 """).format(gwa_wan=gwa_wan, gwb_wan=gwb_wan, spi_ab=d.spi_ab, spi_ba=d.spi_ba, key_ab=d.key_ab, key_ba=d.key_ba,
             reqid=MANUAL_REQID)
+            + hint(tr("""
+**Indice 1.** Le SPI, les deux SA et les deux modes sont dans la section @@ref:arch@@ ; la syntaxe de
+`ip xfrm`, le rôle du `reqid` et les compteurs de `/proc/net/xfrm_stat` dans la section @@ref:xfrm@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `gwb` reçoit les deux lignes `ip xfrm state add` de `gwa` sans rien échanger : une SA
+  se décrit par `src` et `dst`, pas par « entrant » ou « sortant ». Seules les politiques changent.
+- Le compteur qui monte dans `/proc/net/xfrm_stat` dit ce qui manque : `XfrmInNoStates`, un SPI sans SA
+  sur cette machine ; `XfrmInStateProtoError`, deux clés différentes ; `XfrmInTmplMismatch`, un paquet
+  arrivé en clair alors qu'une politique exige de l'ESP : l'autre passerelle n'a pas de politique `out`.
+- `RTNETLINK answers: File exists` : la SA ou la politique est déjà là. Pour en corriger une, effacez
+  tout (`ip xfrm state flush ; ip xfrm policy flush`) et recommencez, avant la partie 2 : ces commandes
+  effacent aussi les SA d'IKE.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gwa`, les quatre commandes de l'énoncé, telles quelles. Sur `gwb` :
+
+```
+{cmds}```
+
+puis `ping {gwb_wan}` depuis `gwa` et `ping {gwa_wan}` depuis `gwb`.
+""").format(cmds=self.net_scheme.xfrm_manual_cmds('gwb'), gwa_wan=gwa_wan, gwb_wan=gwb_wan), level=3)
             + tr("""
 - ce que `tcpdump` montre sur le `wan` pendant le `ping` : @@{proto:>ESP, protocole IP 50 (pas de port)|de l'UDP sur le port 500|de l'ICMP chiffré|de l'UDP sur le port 4500}@@
 - à quoi sert le SPI ? @@{spi:>retrouver la SA (donc la clé et l'algorithme) qui déchiffre un paquet reçu|numéroter les paquets contre le rejeu|identifier le protocole transporté|chiffrer la clé}@@
@@ -1139,6 +1163,12 @@ tunnels auront leurs propres SA, en mode tunnel, sur d'autres sélecteurs).
 - une seule SA suffirait-elle pour les deux sens ? @@{oneway:>non : il faut une SA par sens, avec son propre SPI et sa propre clé|oui : les deux côtés ont la même clé|oui, si les deux machines utilisent le même SPI}@@
 - ce qui manque à cette configuration manuelle : @@{manual:>les clés ne changent jamais, rien n'authentifie le pair, pas de PFS : c'est le travail d'IKE|le chiffrement : ESP n'authentifie que l'intégrité|un numéro de séquence contre le rejeu|une interface réseau pour le tunnel}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le protocole se lit dans la ligne de `tcpdump -ni eth0 -v` pendant le `ping`. Le rôle du
+SPI et le nombre de SA sont dans la section @@ref:arch@@, avec le tableau des deux modes, qui dit aussi
+ce qu'un observateur voit encore. Pour ce qui manque à une configuration manuelle, relisez ce que la
+section @@ref:xfrm@@ dit des clés posées à la main, puis le début de la section @@ref:ike@@.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Sur `gwa` :
 
@@ -1266,6 +1296,42 @@ en observant `tcpdump -ni eth0` sur `inet` (le fournisseur d'accès) et `swanctl
 sur `gwa` pendant un `tcpdump -ni eth0 udp` sur `gwb` : les deux échanges d'IKEv2.
 """).format(lana=lana, lanb=lanb, gwa_wan=gwa_wan, gwb_wan=gwb_wan, id_gwa=ID_GWA, id_gwb=ID_GWB,
             ike_proposals=IKE_PROPOSALS, esp_proposals=ESP_PROPOSALS, m2=d.ips.m2.ip)
+            + hint(tr("""
+**Indice 1.** La syntaxe du fichier et les commandes de `swanctl` sont dans la section
+@@ref:strongswan@@ (et dans `man swanctl.conf`), les deux échanges dans la section @@ref:ike@@, les
+messages du journal et leurs causes dans la section @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `swanctl --load-all` doit écrire `loaded ike secret` et `loaded connection`.
+  `invalid config file` : il manque une accolade, et **aucune** connexion n'est chargée.
+  `invalid section: ike-gwb` : la section `secrets` est écrite à l'intérieur de `connections` au lieu
+  d'être à côté.
+- `AUTHENTICATION_FAILED` : la raison est dans le journal de l'**autre** passerelle, `MAC mismatched`
+  (les clés diffèrent) ou `no matching peer config found` (les deux `id` ne sont pas inversés).
+  `TS_UNACCEPTABLE` : ce sont `local_ts` et `remote_ts` qui ne le sont pas.
+- Si vous n'avez corrigé que la clé, `--load-all` ne relance rien : `swanctl --initiate --child lans`.
+- Des compteurs qui restent à 0 dans `swanctl --list-sas` pendant le `ping` de `m1` : rien n'entre dans
+  le tunnel ; cherchez avant lui, sur la passerelle de `m1`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gwa`, le fichier de l'énoncé avec `secret = "{psk}"`. Sur `gwb`, dans
+`/etc/swanctl/conf.d/sitea.conf` :
+
+```
+{conf}```
+
+puis, sur `gwa` et sur `gwb` :
+
+```
+chmod 600 /etc/swanctl/conf.d/*.conf
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+sysctl -p /etc/sysctl.d/99-vpn.conf
+systemctl enable --now strongswan
+swanctl --load-all
+```
+""").format(conf=self.net_scheme.site_conf('gwb', part=2), psk=d.psk), level=3)
             + tr("""
 - les deux échanges qui montent le tunnel : @@{exchanges:>IKE_SA_INIT (algorithmes, Diffie-Hellman, nonces) puis IKE_AUTH (identités, preuve d'identité, première CHILD_SA)|SYN puis SYN-ACK|CREATE_CHILD_SA puis INFORMATIONAL|une poignée de main TLS puis l'échange des clés}@@
 - port UDP du premier message IKE : @@{port:[0-9]+}@@
@@ -1274,6 +1340,13 @@ sur `gwa` pendant un `tcpdump -ni eth0 udp` sur `gwb` : les deux échanges d'IKE
 - ce que voit `inet` quand `m1` parle à `m2` : @@{wan_sees:>de l'ESP entre les adresses publiques des passerelles : rien des réseaux internes|de l'ESP entre m1 et m2|de l'ICMP et du HTTP entre m1 et m2|de l'UDP 500 entre les passerelles}@@
 - pourquoi fallait-il activer `ip_forward` ? @@{forward:>les paquets déchiffrés doivent être relayés vers le LAN : la passerelle doit router|pour que charon puisse envoyer de l'ESP|pour que les politiques XFRM soient actives|pour que tcpdump voie le trafic}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les échanges, ce qui est chiffré et la CHILD_SA sont dans la section @@ref:ike@@. Le port
+est celui des lignes `ikev2_init` de la capture sur `gwb` (étape 3). Pour `inet`, lisez dans sa capture
+le protocole et les deux adresses de chaque ligne. Pour `ip_forward`, partez de la ligne « tunnel
+`INSTALLED`, `ping` muet » du tableau de la section @@ref:diagnostic@@ et suivez un paquet de `m2` à
+`m1`.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `/etc/swanctl/conf.d/siteb.conf` sur `gwa` (fin de partie 2, avec la clé partagée de
 l'énoncé) :
@@ -1399,6 +1472,72 @@ authentication`), `journalctl -u strongswan` (`authentication of 'gwb.lab' with 
 successful`), le `ping` `m1` ↔ `m2`. Que se passe-t-il si `gwa` demande `id = gwb.lab` alors que
 le certificat de `gwb` porte un autre nom ? Et si `remote` n'a pas d'`id` du tout ?
 """).format(id_gwa=ID_GWA, id_gwb=ID_GWB)
+            + hint(tr("""
+**Indice 1.** Les commandes `pki`, les fichiers à copier et leurs répertoires sont dans la section
+@@ref:pki@@ ; une connexion `auth = pubkey` complète est dans la section @@ref:strongswan@@.
+`pki --issue --help` donne les options à mettre à la place des « … » de l'étape 2.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les lignes `TPM 2.0 - could not load …` et `plugin 'tpm': failed to load` de `pki` sont
+  sans conséquence.
+- Copiez les fichiers avant de changer la connexion : sans `x509/gwb.pem`, `swanctl --load-all` la
+  refuse (`No such file or directory`).
+- `swanctl --list-certs` doit montrer, sur chaque passerelle, son certificat avec `has private key` et
+  la CA. `no private key found for 'gwb.lab'` : la clé de `private/` a été régénérée après le
+  certificat.
+- `no trusted ED25519 public key found for 'gwb.lab'` : la machine qui l'écrit n'a pas la CA, ou le
+  certificat reçu a été émis sans `--san`. Après une correction des seuls fichiers de certificats :
+  `swanctl --load-all`, puis `swanctl --initiate --child lans`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Après les commandes de l'étape 1 sur `gwa`, la clé de `gwb`, sur `gwb` :
+
+```
+pki --gen --type ed25519 --outform pem > /etc/swanctl/private/gwb.key
+pki --pub --in /etc/swanctl/private/gwb.key --outform pem > /shared/gwb.pub
+```
+
+son certificat, sur `gwa` :
+
+```
+cd /etc/swanctl
+pki --issue --cacert x509ca/ca.pem --cakey private/ca.key --in /shared/gwb.pub \\
+    --dn "C=FR, O=Lab, CN=gwb.lab" --san gwb.lab --lifetime 1825 --outform pem > /shared/gwb.pem
+cp x509ca/ca.pem /shared/
+```
+
+et de nouveau sur `gwb` :
+
+```
+cp /shared/gwb.pem /etc/swanctl/x509/
+cp /shared/ca.pem /etc/swanctl/x509ca/
+```
+
+Dans `siteb.conf` (`gwa`), supprimez la section `secrets` ; `local` et `remote` deviennent :
+
+```
+        local {
+            auth = pubkey
+            certs = gwa.pem
+            id = gwa.lab
+        }
+        remote {
+            auth = pubkey
+            id = gwb.lab
+        }
+```
+
+Dans `sitea.conf` (`gwb`), les mêmes changements, avec `certs = gwb.pem` et sans toucher aux deux `id`.
+Puis `swanctl --load-all` sur `gwb`, et sur `gwa` :
+
+```
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+"""), level=3)
             + tr("""
 - ce que les passerelles doivent partager : @@{share:>le certificat de la CA seulement : chaque machine garde sa clé privée|la clé privée de la CA|leurs clés privées respectives|rien : les certificats sont auto-signés}@@
 - où IKE cherche-t-il l'identité d'un pair qui s'authentifie par certificat ? @@{identity:>dans le subjectAltName du certificat : l'id IKE doit y figurer|dans l'adresse IP source|dans le nom du fichier .pem|dans la section secrets}@@
@@ -1406,6 +1545,11 @@ le certificat de `gwb` porte un autre nom ? Et si `remote` n'a pas d'`id` du tou
 - ajouter une troisième passerelle : @@{newgw:>lui émettre un certificat signé par la CA : rien à changer sur les autres passerelles|copier la clé privée de gwa|ajouter son certificat dans x509ca/ de toutes les autres|générer une nouvelle CA}@@
 - sans `id` dans `remote` : @@{noid:>n'importe quelle machine ayant un certificat de la CA est acceptée comme gwb|la connexion est refusée|gwa utilise l'adresse IP comme identité|le certificat n'est plus vérifié}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les quatre premières réponses sont dans la section @@ref:pki@@ : le premier paragraphe
+dit ce qui est public, ce que chaque côté vérifie et ce que coûte une machine de plus. Pour `remote`
+sans `id`, lisez le point « Identités » de la section @@ref:security@@.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Sur `gwa` (la CA, le certificat de `gwa`, celui de `gwb` à partir de `/shared/gwb.pub`) :
 
@@ -1509,6 +1653,49 @@ page affiche l'adresse du client vue par `m1`). Observez `tcpdump -ni eth0` sur 
 `ping` (`UDP-encap: ESP`), et `swanctl --list-pools --leases` sur `gwa`. Vérifiez avec un
 mauvais mot de passe dans `secrets` de `laptop` ce que dit le journal de chaque côté.
 """).format(pool=pool, id_gwa=ID_GWA, lana=lana, gwa_wan=gwa_wan, m1=d.ips.m1.ip)
+            + hint(tr("""
+**Indice 1.** La connexion des nomades, le pool et l'adresse virtuelle sont dans la section
+@@ref:roadwarrior@@ ; la forme des sections `pools` et `secrets`, dans l'exemple de la section
+@@ref:strongswan@@ ; les messages d'échec, dans la section @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `pools` et `secrets` sont à côté de `connections`, pas dedans. Dans la connexion `rw`,
+  `pools = rw_pool` ne donne que le nom : sans cette ligne, `laptop` reçoit `INTERNAL_ADDRESS_FAILURE`
+  et une IKE_SA sans CHILD_SA.
+- `no issuer certificate found` sur `laptop` : `ca.pem` n'est pas dans `x509ca/`, ou n'est pas chargé.
+- `received EAP_FAILURE` sur `laptop` : la raison est dans le journal de `gwa`, `no EAP key found`
+  (compte absent de `secrets`) ou `EAP-MD5 verification failed` (mot de passe faux).
+- Une CA copiée ou un mot de passe corrigé ne relancent pas la connexion : sur `laptop`,
+  `swanctl --load-all`, puis `swanctl --initiate --child gwa`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gwa`, dans `/etc/swanctl/conf.d/rw.conf` :
+
+```
+{gwa}```
+
+puis :
+
+```
+swanctl --load-all
+cp /etc/swanctl/x509ca/ca.pem /shared/
+```
+
+Sur `laptop`, dans `/etc/swanctl/conf.d/gwa.conf` :
+
+```
+{laptop}```
+
+puis :
+
+```
+cp /shared/ca.pem /etc/swanctl/x509ca/
+systemctl enable --now strongswan
+swanctl --load-all
+```
+""").format(gwa=self.net_scheme.rw_conf_gwa(part=4), laptop=self.net_scheme.rw_conf_laptop(part=4)), level=3)
             + tr("""
 - phrase lue dans `http://m1/secret.txt` : @@{secret:.+}@@
 - dans quel ordre les deux côtés s'authentifient-ils ? @@{order:>la passerelle d'abord, par son certificat ; le poste ensuite, par EAP dans l'échange chiffré|le poste d'abord, par son mot de passe ; la passerelle ensuite|les deux en même temps dans IKE_SA_INIT|seul le poste s'authentifie}@@
@@ -1517,6 +1704,14 @@ mauvais mot de passe dans `secrets` de `laptop` ce que dit le journal de chaque 
 - l'adresse « client » affichée par `http://m1/` : @@{src_seen:>l'adresse virtuelle du nomade|l'adresse publique de la box|l'adresse de laptop dans le réseau de l'hôtel|l'adresse de gwa sur lana}@@
 - l'adresse et le port du nomade vus par `gwa` (`swanctl --list-sas`) : @@{endpoint:>l'adresse publique de la box et un port choisi par son NAT|l'adresse de laptop à l'hôtel et le port 500|l'adresse virtuelle et le port 4500|l'adresse de la box et le port 500}@@
 """)
+            + hint(tr("""
+**Indice 1.** La phrase est la réponse du premier `curl` de `laptop`. L'ordre des authentifications est
+dans la section @@ref:roadwarrior@@ et dans le journal de `laptop` ; la traversée du NAT, dans la
+section @@ref:ike@@ (« Derrière un NAT »). Pour l'adresse virtuelle, lisez `ip addr` et `ip route get`
+sur `laptop`. Pour les deux derniers champs, la ligne `client=` de `http://m1/`, puis la ligne `remote`
+de la connexion `rw` dans `swanctl --list-sas` sur `gwa` : comparez chaque adresse à celles de `ip addr`
+et au tableau de la première question.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `/etc/swanctl/conf.d/rw.conf` sur `gwa` (fin de partie 4) :
 
@@ -1638,6 +1833,53 @@ nft add rule ip nat postrouting oifname eth0 ip saddr {pool} rt ipsec missing ma
 que `ping {m2}` passe toujours. Essayez la même règle **sans** `rt ipsec missing` : que devient
 le `ping` vers `m2` ?
 """).format(m2=d.ips.m2.ip, lana=lana, lanb=lanb, pool=pool, web=d.ips.web.ip)
+            + hint(tr("""
+**Indice 1.** Les traffic selectors sont à la fin de la section @@ref:ike@@, le tunnel complet à la fin
+de la section @@ref:roadwarrior@@, la règle de NAT et `rt ipsec` dans la section @@ref:firewall@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `swanctl --list-sas` montre les réseaux **communs** aux deux côtés au moment de la
+  négociation. Un réseau absent manque d'un côté, ou la CHILD_SA date d'avant votre changement :
+  `--load-all` des deux côtés d'abord, `--terminate` et `--initiate` ensuite.
+- Le `curl` vers `web` échoue dans le tunnel complet : `tcpdump -ni eth0` sur `web` montre la requête
+  qui arrive ; regardez sa source.
+- `nft add rule` ajoute à la fin de la chaîne : la règle de l'essai sans `rt ipsec missing` reste devant
+  et agit toujours. Repartez d'un fichier qui commence par `flush ruleset`.
+- Un `ping` vers `m2` qui répond ne prouve pas que le tunnel est pris : pendant ce `ping`,
+  `tcpdump -ni eth0 icmp` sur `inet` ne doit rien montrer.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Une seule ligne change dans chacun des quatre fichiers :
+
+- `gwa`, `rw.conf`, enfant `rw` : `local_ts = 0.0.0.0/0` ;
+- `gwa`, `siteb.conf`, enfant `lans` : `local_ts = {lana}, {pool}` ;
+- `gwb`, `sitea.conf`, enfant `lans` : `remote_ts = {lana}, {pool}` ;
+- `laptop`, `gwa.conf`, enfant `gwa` : `remote_ts = 0.0.0.0/0`.
+
+Sur `gwa`, dans `/etc/nftables.conf` :
+
+```
+{nft}```
+
+`swanctl --load-all` sur `gwb`, puis sur `gwa` :
+
+```
+nft -f /etc/nftables.conf
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+
+et sur `laptop` :
+
+```
+swanctl --load-all
+swanctl --terminate --ike gwa
+swanctl --initiate --child gwa
+```
+""").format(nft=self.net_scheme.nft_gwa(part=5), lana=lana, pool=pool), level=3)
             + tr("""
 - phrase lue dans `http://m2/secret.txt` depuis `laptop` : @@{secret:.+}@@
 - pourquoi fallait-il ajouter le pool dans le tunnel site à site ? @@{pool_ts:>le trafic du nomade a pour source son adresse virtuelle : les deux passerelles doivent l'accepter dans les TS du tunnel site à site|parce que gwb doit connaître le mot de passe du nomade|pour que gwb attribue aussi des adresses virtuelles|parce que le pool est routé par inet}@@
@@ -1645,6 +1887,12 @@ le `ping` vers `m2` ?
 - adresse client affichée par `http://web/` depuis `laptop` une fois le tunnel complet et le NAT en place : @@{web_sees:[0-9.]+}@@
 - pourquoi `rt ipsec missing` dans la règle de NAT ? @@{nat_rule:>le NAT s'applique au paquet interne avant son chiffrement : il faut exclure ce qui part dans un tunnel (rt ipsec missing)|pour que les paquets ESP ne soient pas traduits|pour accélérer le chiffrement|parce que nftables ne sait pas traduire de l'UDP 4500}@@
 """)
+            + hint(tr("""
+**Indice 1.** La phrase : `curl http://m2/secret.txt` sur `laptop`, une fois le pool dans les deux
+fichiers. L'adresse vue par `web` : la ligne `client=` de `curl http://web/` sur `laptop`, lue **après**
+la règle de NAT. Les deux « pourquoi » se déduisent du dernier paragraphe de la section @@ref:ike@@ et
+de la fin de la section @@ref:firewall@@ ; le tunnel complet est l'étape 2 de l'énoncé.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Fin de partie 5 : sur `laptop`, `remote_ts = 0.0.0.0/0` ; sur `gwa`, `local_ts =
 0.0.0.0/0` pour l'enfant `rw`, et `local_ts = {lana}, {pool}` pour l'enfant `lans` de `siteb.conf` ;
@@ -1748,12 +1996,51 @@ ni ne relaie du trafic en clair vers `lana` (`ip route add {lana} via {gwa_wan}`
 `ping {m1}` depuis `gwb`). Retirez la règle `meta ipsec exists` de `forward` et regardez ce que
 devient le `ping` de `laptop` vers `m1`, et `swanctl --list-sas`.
 """).format(gwa_wan=gwa_wan, lana=lana, m1=d.ips.m1.ip)
+            + hint(tr("""
+**Indice 1.** Le modèle des deux chaînes est dans la section @@ref:firewall@@, avec ce que testent
+`meta ipsec` et `rt ipsec`. `nft -c -f /etc/nftables.conf` vérifie le fichier sans le charger.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un seul fichier, qui commence par `flush ruleset` et garde la table `nat` de la partie
+  5.
+- Faites les deux essais en clair depuis `inet`. Depuis `gwb`, les deux `ping` répondent toujours :
+  celui vers `gwa` est protégé par les SA de la partie 1, celui vers `m1` prend le tunnel
+  (`ip route get` montre la table 220).
+- Remontez un tunnel depuis `laptop`, pas depuis `gwa` : les réponses à un échange commencé par `gwa`
+  passent par `ct state established`, même sans la règle d'IKE.
+- Faites le `ping` entre `m1` et `m2` dans les deux sens : chacune des deux règles `ipsec` de `forward`
+  n'en sert qu'un. `nft add rule inet filter forward counter` compte, en fin de chaîne, ce que la
+  politique va jeter.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gwa`, tout le fichier `/etc/nftables.conf` :
+
+```
+{nft}```
+
+puis `nft -f /etc/nftables.conf`. Sur `inet`, les deux `ping` doivent rester sans réponse :
+
+```
+ping -c 2 {gwa_wan}
+ip route add {lana} via {gwa_wan}
+ping -c 2 {m1}
+ip route del {lana} via {gwa_wan}
+```
+""").format(nft=self.net_scheme.nft_gwa(part=6), gwa_wan=gwa_wan, lana=lana, m1=d.ips.m1.ip), level=3)
             + tr("""
 - ESP, pour nftables, c'est : @@{esp:>un protocole IP (50), sans port : meta l4proto esp, pas udp dport|udp dport 50|tcp dport 500|meta ipsec exists}@@
 - `meta ipsec exists` désigne : @@{ipsec_exists:>les paquets qui viennent d'être déchiffrés : ils repassent dans input ou forward avec leur adresse interne|les paquets ESP eux-mêmes|les paquets IKE|les paquets qui vont être chiffrés}@@
 - sans la règle `meta ipsec exists` dans `forward` : @@{symptom:>les tunnels montent (SA INSTALLED), les compteurs in augmentent, mais rien ne répond : les paquets déchiffrés sont jetés|IKE ne s'établit plus|les SA ne s'installent plus|le ping marche mais pas le web}@@
 - une machine du `wan` qui scanne `gwa` : @@{probe:>il n'obtient aucune réponse : gwa ne répond qu'à IKE, ESP et au trafic sorti d'un tunnel|voit les ports 500 et 4500 ouverts et le reste fermé par un reset|ne voit rien car ESP chiffre tout|voit les ports des services de lana}@@
 """)
+            + hint(tr("""
+**Indice 1.** Ce qu'est ESP et ce que désigne `meta ipsec exists` : le premier et le deuxième
+paragraphe de la section @@ref:firewall@@, avant et après l'exemple. Le symptôme : faites le dernier
+essai de l'énoncé et lisez `swanctl --list-sas` sur `gwa` pendant le `ping`. Ce que voit un scanner :
+essayez depuis `inet` un `ping` et `nc -vz -w 2 gwa_wan 22`.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `/etc/nftables.conf` sur `gwa` (fin de partie 6, NAT de la partie 5 compris) :
 
@@ -1826,12 +2113,73 @@ observez `swanctl --list-sas` sur `gwa` dans les minutes qui suivent (et `swanct
 `secrets` sur `gwa` et rechargez. Vérifiez que `laptop` et `colleague` sont toujours acceptés
 (l'évaluation essaie les deux comptes depuis le `wan`).
 """)
+            + hint(tr("""
+**Indice 1.** `rekey_time`, `dpd_delay` et le retrait d'un compte sont dans la section
+@@ref:security@@, l'échange qui renouvelle les clés et MOBIKE dans la section @@ref:ike@@ ;
+`man swanctl.conf` dit à quel niveau s'écrit chaque option.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `rekey_time` existe à deux niveaux : dans la connexion il ne concerne que l'IKE_SA, et
+  rien ne le signale. `swanctl --list-conns` doit afficher `rekeying every 600s` sur la ligne de
+  l'enfant `lans`, et `dpd delay 30s` sur celle de la connexion `rw`.
+- `dpd_delay` écrit dans l'enfant fait refuser toute la connexion :
+  `unknown option: dpd_delay, config discarded`.
+- Pour voir un renouvellement sans attendre : `swanctl --rekey --child lans` sur `gwa`, et
+  `ip xfrm state` avant et après.
+- `systemctl stop strongswan` ferme la session proprement : `gwa` l'apprend tout de suite. Pour une
+  vraie coupure, jetez ce que `laptop` émet (niveau suivant), et comptez environ trois minutes.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.**
+
+- `siteb.conf` (`gwa`) et `sitea.conf` (`gwb`), dans l'enfant `lans` :
+  `rekey_time = {rekey}` ;
+- `rw.conf` (`gwa`), dans la connexion `rw`, et `gwa.conf` (`laptop`), dans la connexion `gwa`, sous
+  `version = 2` : `dpd_delay = {dpd}` ;
+- `rw.conf` (`gwa`), dans `secrets` : supprimez toute la section `eap-oldpc`.
+
+`swanctl --load-all` sur `gwb`, puis sur `gwa` :
+
+```
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+
+et sur `laptop` :
+
+```
+swanctl --load-all
+swanctl --terminate --ike gwa
+swanctl --initiate --child gwa
+```
+
+Pour couper `laptop` sans prévenir, puis le rétablir :
+
+```
+nft add table inet cut
+nft 'add chain inet cut out {{ type filter hook output priority 0; policy drop; }}'
+```
+
+```
+nft delete table inet cut
+systemctl restart strongswan
+```
+""").format(rekey=REKEY_CHILD, dpd=DPD_DELAY), level=3)
             + tr("""
 - que change un *rekeying* de CHILD_SA ? @@{rekey:>de nouvelles clés (nouveau Diffie-Hellman) et de nouveaux SPI, sans couper le trafic : le secret d'une période ne sert pas à la suivante|rien de visible : les clés sont réutilisées|une nouvelle IKE_SA et une coupure de quelques secondes|les traffic selectors}@@
 - `dpd_delay = 30s` provoque : @@{dpd:>des échanges INFORMATIONAL vides toutes les 30 s pour détecter un pair disparu et libérer ses SA et son adresse virtuelle|un renouvellement des clés toutes les 30 s|une réauthentification toutes les 30 s|des keepalives UDP de la box}@@
 - pour interdire l'accès à un compte EAP : @@{remove:>retirer son compte de secrets et recharger : la session en cours continue, swanctl --terminate la coupe|publier une CRL|changer la clé partagée|retirer le certificat de la CA}@@
 - MOBIKE sert à : @@{mobike:>garder l'IKE_SA et les tunnels quand le nomade change d'adresse (Wi-Fi → 4G) : il prévient la passerelle de sa nouvelle adresse|chiffrer IKE_SA_INIT|traverser les NAT|renouveler les clés plus souvent}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le renouvellement : comparez les SPI de `ip xfrm state` avant et après, et lisez « PFS »
+et « Durées de vie » dans la section @@ref:security@@. `dpd_delay` et le compte retiré : les points
+« DPD » et « Révocation » de la même section, et la capture sur `laptop` sans trafic. MOBIKE : la
+section @@ref:ike@@.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `rekey_time = {rekey}` dans l'enfant `lans` de `siteb.conf` (`gwa`) et `sitea.conf`
 (`gwb`) ; `dpd_delay = {dpd}` dans la connexion `rw` de `gwa` et `gwa` de `laptop` ; la section
@@ -2904,6 +3252,51 @@ These SAs and policies **stay in place** until the end of the lab (they do not g
 way: the tunnels will have their own SAs, in tunnel mode, on other selectors).
 """,
     """
+**Indice 1.** Le SPI, les deux SA et les deux modes sont dans la section @@ref:arch@@ ; la syntaxe de
+`ip xfrm`, le rôle du `reqid` et les compteurs de `/proc/net/xfrm_stat` dans la section @@ref:xfrm@@.
+""": """
+**Hint 1.** The SPI, the two SAs and the two modes are in section @@ref:arch@@; the syntax of
+`ip xfrm`, the role of the `reqid` and the counters of `/proc/net/xfrm_stat` in section @@ref:xfrm@@.
+""",
+    """
+**Indice 2.**
+
+- `gwb` reçoit les deux lignes `ip xfrm state add` de `gwa` sans rien échanger : une SA
+  se décrit par `src` et `dst`, pas par « entrant » ou « sortant ». Seules les politiques changent.
+- Le compteur qui monte dans `/proc/net/xfrm_stat` dit ce qui manque : `XfrmInNoStates`, un SPI sans SA
+  sur cette machine ; `XfrmInStateProtoError`, deux clés différentes ; `XfrmInTmplMismatch`, un paquet
+  arrivé en clair alors qu'une politique exige de l'ESP : l'autre passerelle n'a pas de politique `out`.
+- `RTNETLINK answers: File exists` : la SA ou la politique est déjà là. Pour en corriger une, effacez
+  tout (`ip xfrm state flush ; ip xfrm policy flush`) et recommencez, avant la partie 2 : ces commandes
+  effacent aussi les SA d'IKE.
+""": """
+**Hint 2.**
+
+- `gwb` gets the two `ip xfrm state add` lines of `gwa` with nothing swapped: an SA is
+  described by `src` and `dst`, not by "incoming" or "outgoing". Only the policies change.
+- The counter that grows in `/proc/net/xfrm_stat` says what is missing: `XfrmInNoStates`, an SPI without
+  an SA on this machine; `XfrmInStateProtoError`, two different keys; `XfrmInTmplMismatch`, a packet
+  that came in clear although a policy requires ESP: the other gateway has no `out` policy.
+- `RTNETLINK answers: File exists`: the SA or the policy is already there. To correct one, erase
+  everything (`ip xfrm state flush ; ip xfrm policy flush`) and start again, before part 2: these
+  commands erase the SAs of IKE too.
+""",
+    """
+**Indice 3.** Sur `gwa`, les quatre commandes de l'énoncé, telles quelles. Sur `gwb` :
+
+```
+{cmds}```
+
+puis `ping {gwb_wan}` depuis `gwa` et `ping {gwa_wan}` depuis `gwb`.
+""": """
+**Hint 3.** On `gwa`, the four commands of the statement, as they are. On `gwb`:
+
+```
+{cmds}```
+
+then `ping {gwb_wan}` from `gwa` and `ping {gwa_wan}` from `gwb`.
+""",
+    """
 - ce que `tcpdump` montre sur le `wan` pendant le `ping` : @@{proto:>ESP, protocole IP 50 (pas de port)|de l'UDP sur le port 500|de l'ICMP chiffré|de l'UDP sur le port 4500}@@
 - à quoi sert le SPI ? @@{spi:>retrouver la SA (donc la clé et l'algorithme) qui déchiffre un paquet reçu|numéroter les paquets contre le rejeu|identifier le protocole transporté|chiffrer la clé}@@
 - ce qu'un observateur du `wan` voit en clair : @@{clear:>les deux adresses IP des passerelles et le SPI : l'en-tête IP d'origine reste en clair en mode transport|rien : tout le paquet est chiffré|le type ICMP et les adresses|les adresses et la clé}@@
@@ -2915,6 +3308,17 @@ way: the tunnels will have their own SAs, in tunnel mode, on other selectors).
 - what an observer of the `wan` sees in clear: @@{clear:>the two IP addresses of the gateways and the SPI: the original IP header stays in clear in transport mode>>>les deux adresses IP des passerelles et le SPI : l'en-tête IP d'origine reste en clair en mode transport|nothing: the whole packet is encrypted>>>rien : tout le paquet est chiffré|the ICMP type and the addresses>>>le type ICMP et les adresses|the addresses and the key>>>les adresses et la clé}@@
 - would a single SA be enough for both directions? @@{oneway:>no: one SA per direction is needed, with its own SPI and its own key>>>non : il faut une SA par sens, avec son propre SPI et sa propre clé|yes: both sides have the same key>>>oui : les deux côtés ont la même clé|yes, if both machines use the same SPI>>>oui, si les deux machines utilisent le même SPI}@@
 - what this manual configuration lacks: @@{manual:>the keys never change, nothing authenticates the peer, no PFS: that is IKE's job>>>les clés ne changent jamais, rien n'authentifie le pair, pas de PFS : c'est le travail d'IKE|encryption: ESP only authenticates the integrity>>>le chiffrement : ESP n'authentifie que l'intégrité|a sequence number against replay>>>un numéro de séquence contre le rejeu|a network interface for the tunnel>>>une interface réseau pour le tunnel}@@
+""",
+    """
+**Indice 1.** Le protocole se lit dans la ligne de `tcpdump -ni eth0 -v` pendant le `ping`. Le rôle du
+SPI et le nombre de SA sont dans la section @@ref:arch@@, avec le tableau des deux modes, qui dit aussi
+ce qu'un observateur voit encore. Pour ce qui manque à une configuration manuelle, relisez ce que la
+section @@ref:xfrm@@ dit des clés posées à la main, puis le début de la section @@ref:ike@@.
+""": """
+**Hint 1.** The protocol is in the line of `tcpdump -ni eth0 -v` during the `ping`. The role of the
+SPI and the number of SAs are in section @@ref:arch@@, with the table of the two modes, which also says
+what an observer still sees. For what a manual configuration lacks, read again what section @@ref:xfrm@@
+says about keys set by hand, then the beginning of section @@ref:ike@@.
 """,
     """
 **Solution.** Sur `gwa` :
@@ -3073,6 +3477,75 @@ counters). Try `swanctl --terminate --ike siteb` then `swanctl --initiate --chil
 `gwa` during a `tcpdump -ni eth0 udp` on `gwb`: the two exchanges of IKEv2.
 """,
     """
+**Indice 1.** La syntaxe du fichier et les commandes de `swanctl` sont dans la section
+@@ref:strongswan@@ (et dans `man swanctl.conf`), les deux échanges dans la section @@ref:ike@@, les
+messages du journal et leurs causes dans la section @@ref:diagnostic@@.
+""": """
+**Hint 1.** The syntax of the file and the commands of `swanctl` are in section @@ref:strongswan@@
+(and in `man swanctl.conf`), the two exchanges in section @@ref:ike@@, the messages of the log and their
+causes in section @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- `swanctl --load-all` doit écrire `loaded ike secret` et `loaded connection`.
+  `invalid config file` : il manque une accolade, et **aucune** connexion n'est chargée.
+  `invalid section: ike-gwb` : la section `secrets` est écrite à l'intérieur de `connections` au lieu
+  d'être à côté.
+- `AUTHENTICATION_FAILED` : la raison est dans le journal de l'**autre** passerelle, `MAC mismatched`
+  (les clés diffèrent) ou `no matching peer config found` (les deux `id` ne sont pas inversés).
+  `TS_UNACCEPTABLE` : ce sont `local_ts` et `remote_ts` qui ne le sont pas.
+- Si vous n'avez corrigé que la clé, `--load-all` ne relance rien : `swanctl --initiate --child lans`.
+- Des compteurs qui restent à 0 dans `swanctl --list-sas` pendant le `ping` de `m1` : rien n'entre dans
+  le tunnel ; cherchez avant lui, sur la passerelle de `m1`.
+""": """
+**Hint 2.**
+
+- `swanctl --load-all` must print `loaded ike secret` and `loaded connection`.
+  `invalid config file`: a brace is missing, and **no** connection is loaded.
+  `invalid section: ike-gwb`: the `secrets` section is written inside `connections` instead of beside
+  it.
+- `AUTHENTICATION_FAILED`: the reason is in the log of the **other** gateway, `MAC mismatched` (the keys
+  differ) or `no matching peer config found` (the two `id`s are not swapped). `TS_UNACCEPTABLE`:
+  `local_ts` and `remote_ts` are the ones not swapped.
+- If you corrected the key only, `--load-all` starts nothing again: `swanctl --initiate --child lans`.
+- Counters that stay at 0 in `swanctl --list-sas` during the `ping` of `m1`: nothing enters the tunnel;
+  look before it, on the gateway of `m1`.
+""",
+    """
+**Indice 3.** Sur `gwa`, le fichier de l'énoncé avec `secret = "{psk}"`. Sur `gwb`, dans
+`/etc/swanctl/conf.d/sitea.conf` :
+
+```
+{conf}```
+
+puis, sur `gwa` et sur `gwb` :
+
+```
+chmod 600 /etc/swanctl/conf.d/*.conf
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+sysctl -p /etc/sysctl.d/99-vpn.conf
+systemctl enable --now strongswan
+swanctl --load-all
+```
+""": """
+**Hint 3.** On `gwa`, the file of the statement with `secret = "{psk}"`. On `gwb`, in
+`/etc/swanctl/conf.d/sitea.conf`:
+
+```
+{conf}```
+
+then, on `gwa` and on `gwb`:
+
+```
+chmod 600 /etc/swanctl/conf.d/*.conf
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf
+sysctl -p /etc/sysctl.d/99-vpn.conf
+systemctl enable --now strongswan
+swanctl --load-all
+```
+""",
+    """
 - les deux échanges qui montent le tunnel : @@{exchanges:>IKE_SA_INIT (algorithmes, Diffie-Hellman, nonces) puis IKE_AUTH (identités, preuve d'identité, première CHILD_SA)|SYN puis SYN-ACK|CREATE_CHILD_SA puis INFORMATIONAL|une poignée de main TLS puis l'échange des clés}@@
 - port UDP du premier message IKE : @@{port:[0-9]+}@@
 - quel échange est chiffré, et pourquoi est-ce possible ? @@{encrypted:>IKE_AUTH : les identités et l'authentification sont chiffrées grâce au secret Diffie-Hellman d'IKE_SA_INIT|aucun : IKE négocie en clair, seul ESP chiffre|IKE_SA_INIT : il est chiffré avec la clé partagée|les deux, avec la clé partagée}@@
@@ -3086,6 +3559,18 @@ counters). Try `swanctl --terminate --ike siteb` then `swanctl --initiate --chil
 - a CHILD_SA is: @@{childsa:>the pair of ESP SAs of a tunnel (one per direction), negotiated within the IKE_SA>>>la paire de SA ESP d'un tunnel (une par sens), négociée dans l'IKE_SA|the IKE channel itself>>>le canal IKE lui-même|the SA of a road warrior>>>la SA d'un nomade|a backup SA>>>une SA de secours}@@
 - what `inet` sees when `m1` talks to `m2`: @@{wan_sees:>ESP between the public addresses of the gateways: nothing of the internal networks>>>de l'ESP entre les adresses publiques des passerelles : rien des réseaux internes|ESP between m1 and m2>>>de l'ESP entre m1 et m2|ICMP and HTTP between m1 and m2>>>de l'ICMP et du HTTP entre m1 et m2|UDP 500 between the gateways>>>de l'UDP 500 entre les passerelles}@@
 - why did `ip_forward` have to be enabled? @@{forward:>the decrypted packets must be relayed to the LAN: the gateway must route>>>les paquets déchiffrés doivent être relayés vers le LAN : la passerelle doit router|so that charon can send ESP>>>pour que charon puisse envoyer de l'ESP|so that the XFRM policies are active>>>pour que les politiques XFRM soient actives|so that tcpdump sees the traffic>>>pour que tcpdump voie le trafic}@@
+""",
+    """
+**Indice 1.** Les échanges, ce qui est chiffré et la CHILD_SA sont dans la section @@ref:ike@@. Le port
+est celui des lignes `ikev2_init` de la capture sur `gwb` (étape 3). Pour `inet`, lisez dans sa capture
+le protocole et les deux adresses de chaque ligne. Pour `ip_forward`, partez de la ligne « tunnel
+`INSTALLED`, `ping` muet » du tableau de la section @@ref:diagnostic@@ et suivez un paquet de `m2` à
+`m1`.
+""": """
+**Hint 1.** The exchanges, what is encrypted and the CHILD_SA are in section @@ref:ike@@. The port is
+the one of the `ikev2_init` lines of the capture on `gwb` (step 3). For `inet`, read in its capture the
+protocol and the two addresses of each line. For `ip_forward`, start from the line "tunnel `INSTALLED`,
+silent `ping`" of the table of section @@ref:diagnostic@@ and follow a packet from `m2` to `m1`.
 """,
     """
 **Solution.** `/etc/swanctl/conf.d/siteb.conf` sur `gwa` (fin de partie 2, avec la clé partagée de
@@ -3224,6 +3709,134 @@ successful`), the `ping` `m1` ↔ `m2`. What happens if `gwa` asks for `id = gwb
 certificate of `gwb` carries another name? And if `remote` has no `id` at all?
 """,
     """
+**Indice 1.** Les commandes `pki`, les fichiers à copier et leurs répertoires sont dans la section
+@@ref:pki@@ ; une connexion `auth = pubkey` complète est dans la section @@ref:strongswan@@.
+`pki --issue --help` donne les options à mettre à la place des « … » de l'étape 2.
+""": """
+**Hint 1.** The `pki` commands, the files to copy and their directories are in section @@ref:pki@@; a
+complete `auth = pubkey` connection is in section @@ref:strongswan@@. `pki --issue --help` gives the
+options that replace the "…" of step 2.
+""",
+    """
+**Indice 2.**
+
+- Les lignes `TPM 2.0 - could not load …` et `plugin 'tpm': failed to load` de `pki` sont
+  sans conséquence.
+- Copiez les fichiers avant de changer la connexion : sans `x509/gwb.pem`, `swanctl --load-all` la
+  refuse (`No such file or directory`).
+- `swanctl --list-certs` doit montrer, sur chaque passerelle, son certificat avec `has private key` et
+  la CA. `no private key found for 'gwb.lab'` : la clé de `private/` a été régénérée après le
+  certificat.
+- `no trusted ED25519 public key found for 'gwb.lab'` : la machine qui l'écrit n'a pas la CA, ou le
+  certificat reçu a été émis sans `--san`. Après une correction des seuls fichiers de certificats :
+  `swanctl --load-all`, puis `swanctl --initiate --child lans`.
+""": """
+**Hint 2.**
+
+- The lines `TPM 2.0 - could not load …` and `plugin 'tpm': failed to load` of `pki` do
+  not matter.
+- Copy the files before you change the connection: without `x509/gwb.pem`, `swanctl --load-all` refuses
+  it (`No such file or directory`).
+- `swanctl --list-certs` must show, on each gateway, its certificate with `has private key` and the CA.
+  `no private key found for 'gwb.lab'`: the key of `private/` was generated again after the certificate.
+- `no trusted ED25519 public key found for 'gwb.lab'`: the machine that prints it does not have the CA,
+  or the certificate it received was issued without `--san`. After a correction of the certificate files
+  only: `swanctl --load-all`, then `swanctl --initiate --child lans`.
+""",
+    """
+**Indice 3.** Après les commandes de l'étape 1 sur `gwa`, la clé de `gwb`, sur `gwb` :
+
+```
+pki --gen --type ed25519 --outform pem > /etc/swanctl/private/gwb.key
+pki --pub --in /etc/swanctl/private/gwb.key --outform pem > /shared/gwb.pub
+```
+
+son certificat, sur `gwa` :
+
+```
+cd /etc/swanctl
+pki --issue --cacert x509ca/ca.pem --cakey private/ca.key --in /shared/gwb.pub \\
+    --dn "C=FR, O=Lab, CN=gwb.lab" --san gwb.lab --lifetime 1825 --outform pem > /shared/gwb.pem
+cp x509ca/ca.pem /shared/
+```
+
+et de nouveau sur `gwb` :
+
+```
+cp /shared/gwb.pem /etc/swanctl/x509/
+cp /shared/ca.pem /etc/swanctl/x509ca/
+```
+
+Dans `siteb.conf` (`gwa`), supprimez la section `secrets` ; `local` et `remote` deviennent :
+
+```
+        local {
+            auth = pubkey
+            certs = gwa.pem
+            id = gwa.lab
+        }
+        remote {
+            auth = pubkey
+            id = gwb.lab
+        }
+```
+
+Dans `sitea.conf` (`gwb`), les mêmes changements, avec `certs = gwb.pem` et sans toucher aux deux `id`.
+Puis `swanctl --load-all` sur `gwb`, et sur `gwa` :
+
+```
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+""": """
+**Hint 3.** After the commands of step 1 on `gwa`, the key of `gwb`, on `gwb`:
+
+```
+pki --gen --type ed25519 --outform pem > /etc/swanctl/private/gwb.key
+pki --pub --in /etc/swanctl/private/gwb.key --outform pem > /shared/gwb.pub
+```
+
+its certificate, on `gwa`:
+
+```
+cd /etc/swanctl
+pki --issue --cacert x509ca/ca.pem --cakey private/ca.key --in /shared/gwb.pub \\
+    --dn "C=FR, O=Lab, CN=gwb.lab" --san gwb.lab --lifetime 1825 --outform pem > /shared/gwb.pem
+cp x509ca/ca.pem /shared/
+```
+
+and again on `gwb`:
+
+```
+cp /shared/gwb.pem /etc/swanctl/x509/
+cp /shared/ca.pem /etc/swanctl/x509ca/
+```
+
+In `siteb.conf` (`gwa`), delete the `secrets` section; `local` and `remote` become:
+
+```
+        local {
+            auth = pubkey
+            certs = gwa.pem
+            id = gwa.lab
+        }
+        remote {
+            auth = pubkey
+            id = gwb.lab
+        }
+```
+
+In `sitea.conf` (`gwb`), the same changes, with `certs = gwb.pem` and without touching the two `id`s.
+Then `swanctl --load-all` on `gwb`, and on `gwa`:
+
+```
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+""",
+    """
 - ce que les passerelles doivent partager : @@{share:>le certificat de la CA seulement : chaque machine garde sa clé privée|la clé privée de la CA|leurs clés privées respectives|rien : les certificats sont auto-signés}@@
 - où IKE cherche-t-il l'identité d'un pair qui s'authentifie par certificat ? @@{identity:>dans le subjectAltName du certificat : l'id IKE doit y figurer|dans l'adresse IP source|dans le nom du fichier .pem|dans la section secrets}@@
 - ce que vérifie `gwa` quand `gwb` se présente : @@{verify:>la signature du certificat reçu par la CA de x509ca/, et l'identité annoncée dans ce certificat|que le certificat de gwb est dans son x509/|la clé partagée|l'empreinte du certificat dans secrets}@@
@@ -3235,6 +3848,15 @@ certificate of `gwb` carries another name? And if `remote` has no `id` at all?
 - what `gwa` checks when `gwb` presents itself: @@{verify:>the signature of the received certificate by the CA of x509ca/, and the identity stated in that certificate>>>la signature du certificat reçu par la CA de x509ca/, et l'identité annoncée dans ce certificat|that the certificate of gwb is in its x509/>>>que le certificat de gwb est dans son x509/|the pre-shared key>>>la clé partagée|the fingerprint of the certificate in secrets>>>l'empreinte du certificat dans secrets}@@
 - adding a third gateway: @@{newgw:>issue it a certificate signed by the CA: nothing to change on the other gateways>>>lui émettre un certificat signé par la CA : rien à changer sur les autres passerelles|copy the private key of gwa>>>copier la clé privée de gwa|add its certificate to the x509ca/ of all the others>>>ajouter son certificat dans x509ca/ de toutes les autres|generate a new CA>>>générer une nouvelle CA}@@
 - without an `id` in `remote`: @@{noid:>any machine with a certificate from the CA is accepted as gwb>>>n'importe quelle machine ayant un certificat de la CA est acceptée comme gwb|the connection is refused>>>la connexion est refusée|gwa uses the IP address as identity>>>gwa utilise l'adresse IP comme identité|the certificate is no longer checked>>>le certificat n'est plus vérifié}@@
+""",
+    """
+**Indice 1.** Les quatre premières réponses sont dans la section @@ref:pki@@ : le premier paragraphe
+dit ce qui est public, ce que chaque côté vérifie et ce que coûte une machine de plus. Pour `remote`
+sans `id`, lisez le point « Identités » de la section @@ref:security@@.
+""": """
+**Hint 1.** The first four answers are in section @@ref:pki@@: its first paragraph says what is
+public, what each side checks and what one more machine costs. For `remote` without an `id`, read the
+item "Identities" of section @@ref:security@@.
 """,
     """
 **Solution.** Sur `gwa` (la CA, le certificat de `gwa`, celui de `gwb` à partir de `/shared/gwb.pub`) :
@@ -3351,6 +3973,89 @@ during the `ping` (`UDP-encap: ESP`), and `swanctl --list-pools --leases` on `gw
 wrong password in the `secrets` of `laptop`, check what the log says on each side.
 """,
     """
+**Indice 1.** La connexion des nomades, le pool et l'adresse virtuelle sont dans la section
+@@ref:roadwarrior@@ ; la forme des sections `pools` et `secrets`, dans l'exemple de la section
+@@ref:strongswan@@ ; les messages d'échec, dans la section @@ref:diagnostic@@.
+""": """
+**Hint 1.** The connection of the road warriors, the pool and the virtual address are in section
+@@ref:roadwarrior@@; the form of the `pools` and `secrets` sections, in the example of section
+@@ref:strongswan@@; the failure messages, in section @@ref:diagnostic@@.
+""",
+    """
+**Indice 2.**
+
+- `pools` et `secrets` sont à côté de `connections`, pas dedans. Dans la connexion `rw`,
+  `pools = rw_pool` ne donne que le nom : sans cette ligne, `laptop` reçoit `INTERNAL_ADDRESS_FAILURE`
+  et une IKE_SA sans CHILD_SA.
+- `no issuer certificate found` sur `laptop` : `ca.pem` n'est pas dans `x509ca/`, ou n'est pas chargé.
+- `received EAP_FAILURE` sur `laptop` : la raison est dans le journal de `gwa`, `no EAP key found`
+  (compte absent de `secrets`) ou `EAP-MD5 verification failed` (mot de passe faux).
+- Une CA copiée ou un mot de passe corrigé ne relancent pas la connexion : sur `laptop`,
+  `swanctl --load-all`, puis `swanctl --initiate --child gwa`.
+""": """
+**Hint 2.**
+
+- `pools` and `secrets` are beside `connections`, not inside it. In the connection `rw`,
+  `pools = rw_pool` gives the name only: without this line, `laptop` receives `INTERNAL_ADDRESS_FAILURE`
+  and an IKE_SA without a CHILD_SA.
+- `no issuer certificate found` on `laptop`: `ca.pem` is not in `x509ca/`, or is not loaded.
+- `received EAP_FAILURE` on `laptop`: the reason is in the log of `gwa`, `no EAP key found` (account
+  missing from `secrets`) or `EAP-MD5 verification failed` (wrong password).
+- A CA copied or a password corrected does not start the connection again: on `laptop`,
+  `swanctl --load-all`, then `swanctl --initiate --child gwa`.
+""",
+    """
+**Indice 3.** Sur `gwa`, dans `/etc/swanctl/conf.d/rw.conf` :
+
+```
+{gwa}```
+
+puis :
+
+```
+swanctl --load-all
+cp /etc/swanctl/x509ca/ca.pem /shared/
+```
+
+Sur `laptop`, dans `/etc/swanctl/conf.d/gwa.conf` :
+
+```
+{laptop}```
+
+puis :
+
+```
+cp /shared/ca.pem /etc/swanctl/x509ca/
+systemctl enable --now strongswan
+swanctl --load-all
+```
+""": """
+**Hint 3.** On `gwa`, in `/etc/swanctl/conf.d/rw.conf`:
+
+```
+{gwa}```
+
+then:
+
+```
+swanctl --load-all
+cp /etc/swanctl/x509ca/ca.pem /shared/
+```
+
+On `laptop`, in `/etc/swanctl/conf.d/gwa.conf`:
+
+```
+{laptop}```
+
+then:
+
+```
+cp /shared/ca.pem /etc/swanctl/x509ca/
+systemctl enable --now strongswan
+swanctl --load-all
+```
+""",
+    """
 - phrase lue dans `http://m1/secret.txt` : @@{secret:.+}@@
 - dans quel ordre les deux côtés s'authentifient-ils ? @@{order:>la passerelle d'abord, par son certificat ; le poste ensuite, par EAP dans l'échange chiffré|le poste d'abord, par son mot de passe ; la passerelle ensuite|les deux en même temps dans IKE_SA_INIT|seul le poste s'authentifie}@@
 - comment le tunnel traverse-t-il le NAT de la box ? @@{natt:>IKE et ESP passent en UDP 4500 : la box peut traduire des ports, pas de l'ESP|la box laisse passer l'ESP tel quel|le poste ouvre un port sur la box avec UPnP|IKE utilise TCP 443}@@
@@ -3364,6 +4069,21 @@ wrong password in the `secrets` of `laptop`, check what the log says on each sid
 - the virtual address is: @@{vip:>an address of the pool, set on eth0 and used as source thanks to routing table 220>>>une adresse du pool, posée sur eth0 et utilisée comme source grâce à la table de routage 220|the address of the box as seen by gwa>>>l'adresse de la box vue par gwa|an address of a tun0 interface>>>une adresse d'une interface tun0|the address of gwa on lana>>>l'adresse de gwa sur lana}@@
 - the "client" address shown by `http://m1/`: @@{src_seen:>the virtual address of the road warrior>>>l'adresse virtuelle du nomade|the public address of the box>>>l'adresse publique de la box|the address of laptop in the hotel network>>>l'adresse de laptop dans le réseau de l'hôtel|the address of gwa on lana>>>l'adresse de gwa sur lana}@@
 - the address and port of the road warrior as seen by `gwa` (`swanctl --list-sas`): @@{endpoint:>the public address of the box and a port chosen by its NAT>>>l'adresse publique de la box et un port choisi par son NAT|the address of laptop at the hotel and port 500>>>l'adresse de laptop à l'hôtel et le port 500|the virtual address and port 4500>>>l'adresse virtuelle et le port 4500|the address of the box and port 500>>>l'adresse de la box et le port 500}@@
+""",
+    """
+**Indice 1.** La phrase est la réponse du premier `curl` de `laptop`. L'ordre des authentifications est
+dans la section @@ref:roadwarrior@@ et dans le journal de `laptop` ; la traversée du NAT, dans la
+section @@ref:ike@@ (« Derrière un NAT »). Pour l'adresse virtuelle, lisez `ip addr` et `ip route get`
+sur `laptop`. Pour les deux derniers champs, la ligne `client=` de `http://m1/`, puis la ligne `remote`
+de la connexion `rw` dans `swanctl --list-sas` sur `gwa` : comparez chaque adresse à celles de `ip addr`
+et au tableau de la première question.
+""": """
+**Hint 1.** The sentence is the reply of the first `curl` of `laptop`. The order of the
+authentications is in section @@ref:roadwarrior@@ and in the log of `laptop`; how the NAT is crossed, in
+section @@ref:ike@@ ("Behind a NAT"). For the virtual address, read `ip addr` and `ip route get` on
+`laptop`. For the last two fields, the `client=` line of `http://m1/`, then the `remote` line of the
+connection `rw` in `swanctl --list-sas` on `gwa`: compare each address with those of `ip addr` and with
+the table of the first question.
 """,
     """
 **Solution.** `/etc/swanctl/conf.d/rw.conf` sur `gwa` (fin de partie 4) :
@@ -3485,6 +4205,97 @@ that `ping {m2}` still gets through. Try the same rule **without** `rt ipsec mis
 becomes of the `ping` to `m2`?
 """,
     """
+**Indice 1.** Les traffic selectors sont à la fin de la section @@ref:ike@@, le tunnel complet à la fin
+de la section @@ref:roadwarrior@@, la règle de NAT et `rt ipsec` dans la section @@ref:firewall@@.
+""": """
+**Hint 1.** The traffic selectors are at the end of section @@ref:ike@@, the full tunnel at the end
+of section @@ref:roadwarrior@@, the NAT rule and `rt ipsec` in section @@ref:firewall@@.
+""",
+    """
+**Indice 2.**
+
+- `swanctl --list-sas` montre les réseaux **communs** aux deux côtés au moment de la
+  négociation. Un réseau absent manque d'un côté, ou la CHILD_SA date d'avant votre changement :
+  `--load-all` des deux côtés d'abord, `--terminate` et `--initiate` ensuite.
+- Le `curl` vers `web` échoue dans le tunnel complet : `tcpdump -ni eth0` sur `web` montre la requête
+  qui arrive ; regardez sa source.
+- `nft add rule` ajoute à la fin de la chaîne : la règle de l'essai sans `rt ipsec missing` reste devant
+  et agit toujours. Repartez d'un fichier qui commence par `flush ruleset`.
+- Un `ping` vers `m2` qui répond ne prouve pas que le tunnel est pris : pendant ce `ping`,
+  `tcpdump -ni eth0 icmp` sur `inet` ne doit rien montrer.
+""": """
+**Hint 2.**
+
+- `swanctl --list-sas` shows the networks **common** to both sides at the time of the
+  negotiation. A network that is not there is missing on one side, or the CHILD_SA is older than your
+  change: `--load-all` on both sides first, `--terminate` and `--initiate` next.
+- The `curl` to `web` fails in the full tunnel: `tcpdump -ni eth0` on `web` shows the request coming in;
+  look at its source.
+- `nft add rule` adds at the end of the chain: the rule of the trial without `rt ipsec missing` stays in
+  front and still acts. Start again from a file that begins with `flush ruleset`.
+- A `ping` to `m2` that is answered does not prove that the tunnel is used: during this `ping`,
+  `tcpdump -ni eth0 icmp` on `inet` must show nothing.
+""",
+    """
+**Indice 3.** Une seule ligne change dans chacun des quatre fichiers :
+
+- `gwa`, `rw.conf`, enfant `rw` : `local_ts = 0.0.0.0/0` ;
+- `gwa`, `siteb.conf`, enfant `lans` : `local_ts = {lana}, {pool}` ;
+- `gwb`, `sitea.conf`, enfant `lans` : `remote_ts = {lana}, {pool}` ;
+- `laptop`, `gwa.conf`, enfant `gwa` : `remote_ts = 0.0.0.0/0`.
+
+Sur `gwa`, dans `/etc/nftables.conf` :
+
+```
+{nft}```
+
+`swanctl --load-all` sur `gwb`, puis sur `gwa` :
+
+```
+nft -f /etc/nftables.conf
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+
+et sur `laptop` :
+
+```
+swanctl --load-all
+swanctl --terminate --ike gwa
+swanctl --initiate --child gwa
+```
+""": """
+**Hint 3.** A single line changes in each of the four files:
+
+- `gwa`, `rw.conf`, child `rw`: `local_ts = 0.0.0.0/0`;
+- `gwa`, `siteb.conf`, child `lans`: `local_ts = {lana}, {pool}`;
+- `gwb`, `sitea.conf`, child `lans`: `remote_ts = {lana}, {pool}`;
+- `laptop`, `gwa.conf`, child `gwa`: `remote_ts = 0.0.0.0/0`.
+
+On `gwa`, in `/etc/nftables.conf`:
+
+```
+{nft}```
+
+`swanctl --load-all` on `gwb`, then on `gwa`:
+
+```
+nft -f /etc/nftables.conf
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+
+and on `laptop`:
+
+```
+swanctl --load-all
+swanctl --terminate --ike gwa
+swanctl --initiate --child gwa
+```
+""",
+    """
 - phrase lue dans `http://m2/secret.txt` depuis `laptop` : @@{secret:.+}@@
 - pourquoi fallait-il ajouter le pool dans le tunnel site à site ? @@{pool_ts:>le trafic du nomade a pour source son adresse virtuelle : les deux passerelles doivent l'accepter dans les TS du tunnel site à site|parce que gwb doit connaître le mot de passe du nomade|pour que gwb attribue aussi des adresses virtuelles|parce que le pool est routé par inet}@@
 - tunnel complet, côté configuration : @@{full:>remote_ts = 0.0.0.0/0 sur le poste et local_ts = 0.0.0.0/0 sur gwa|une route par défaut vers une interface ipsec0|AllowedIPs = 0.0.0.0/0|redirect-gateway def1}@@
@@ -3496,6 +4307,17 @@ becomes of the `ping` to `m2`?
 - full tunnel, on the configuration side: @@{full:>remote_ts = 0.0.0.0/0 on the host and local_ts = 0.0.0.0/0 on gwa>>>remote_ts = 0.0.0.0/0 sur le poste et local_ts = 0.0.0.0/0 sur gwa|a default route to an ipsec0 interface>>>une route par défaut vers une interface ipsec0|AllowedIPs = 0.0.0.0/0|redirect-gateway def1}@@
 - client address shown by `http://web/` from `laptop` once the full tunnel and the NAT are in place: @@{web_sees:[0-9.]+}@@
 - why `rt ipsec missing` in the NAT rule? @@{nat_rule:>NAT applies to the inner packet before its encryption: what goes into a tunnel must be excluded (rt ipsec missing)>>>le NAT s'applique au paquet interne avant son chiffrement : il faut exclure ce qui part dans un tunnel (rt ipsec missing)|so that the ESP packets are not translated>>>pour que les paquets ESP ne soient pas traduits|to speed up the encryption>>>pour accélérer le chiffrement|because nftables cannot translate UDP 4500>>>parce que nftables ne sait pas traduire de l'UDP 4500}@@
+""",
+    """
+**Indice 1.** La phrase : `curl http://m2/secret.txt` sur `laptop`, une fois le pool dans les deux
+fichiers. L'adresse vue par `web` : la ligne `client=` de `curl http://web/` sur `laptop`, lue **après**
+la règle de NAT. Les deux « pourquoi » se déduisent du dernier paragraphe de la section @@ref:ike@@ et
+de la fin de la section @@ref:firewall@@ ; le tunnel complet est l'étape 2 de l'énoncé.
+""": """
+**Hint 1.** The sentence: `curl http://m2/secret.txt` on `laptop`, once the pool is in the two files.
+The address seen by `web`: the `client=` line of `curl http://web/` on `laptop`, read **after** the NAT
+rule. The two "why" follow from the last paragraph of section @@ref:ike@@ and from the end of section
+@@ref:firewall@@; the full tunnel is step 2 of the statement.
 """,
     """
 **Solution.** Fin de partie 5 : sur `laptop`, `remote_ts = 0.0.0.0/0` ; sur `gwa`, `local_ts =
@@ -3597,6 +4419,68 @@ Check that everything still works (`ping` `m1` ↔ `m2`, `laptop` → `m1`, `m2`
 becomes of the `ping` from `laptop` to `m1`, and at `swanctl --list-sas`.
 """,
     """
+**Indice 1.** Le modèle des deux chaînes est dans la section @@ref:firewall@@, avec ce que testent
+`meta ipsec` et `rt ipsec`. `nft -c -f /etc/nftables.conf` vérifie le fichier sans le charger.
+""": """
+**Hint 1.** The model of the two chains is in section @@ref:firewall@@, with what `meta ipsec` and
+`rt ipsec` test. `nft -c -f /etc/nftables.conf` checks the file without loading it.
+""",
+    """
+**Indice 2.**
+
+- Un seul fichier, qui commence par `flush ruleset` et garde la table `nat` de la partie
+  5.
+- Faites les deux essais en clair depuis `inet`. Depuis `gwb`, les deux `ping` répondent toujours :
+  celui vers `gwa` est protégé par les SA de la partie 1, celui vers `m1` prend le tunnel
+  (`ip route get` montre la table 220).
+- Remontez un tunnel depuis `laptop`, pas depuis `gwa` : les réponses à un échange commencé par `gwa`
+  passent par `ct state established`, même sans la règle d'IKE.
+- Faites le `ping` entre `m1` et `m2` dans les deux sens : chacune des deux règles `ipsec` de `forward`
+  n'en sert qu'un. `nft add rule inet filter forward counter` compte, en fin de chaîne, ce que la
+  politique va jeter.
+""": """
+**Hint 2.**
+
+- A single file, which begins with `flush ruleset` and keeps the `nat` table of part 5.
+- Make the two trials in clear from `inet`. From `gwb`, both `ping`s are still answered: the one to
+  `gwa` is protected by the SAs of part 1, the one to `m1` takes the tunnel (`ip route get` shows table
+  220).
+- Bring up a tunnel from `laptop`, not from `gwa`: the replies to an exchange that `gwa` starts pass
+  through `ct state established`, even without the rule of IKE.
+- Run the `ping` between `m1` and `m2` in both directions: each of the two `ipsec` rules of `forward`
+  serves one only. `nft add rule inet filter forward counter` counts, at the end of the chain, what the
+  policy will drop.
+""",
+    """
+**Indice 3.** Sur `gwa`, tout le fichier `/etc/nftables.conf` :
+
+```
+{nft}```
+
+puis `nft -f /etc/nftables.conf`. Sur `inet`, les deux `ping` doivent rester sans réponse :
+
+```
+ping -c 2 {gwa_wan}
+ip route add {lana} via {gwa_wan}
+ping -c 2 {m1}
+ip route del {lana} via {gwa_wan}
+```
+""": """
+**Hint 3.** On `gwa`, the whole file `/etc/nftables.conf`:
+
+```
+{nft}```
+
+then `nft -f /etc/nftables.conf`. On `inet`, both `ping`s must stay without a reply:
+
+```
+ping -c 2 {gwa_wan}
+ip route add {lana} via {gwa_wan}
+ping -c 2 {m1}
+ip route del {lana} via {gwa_wan}
+```
+""",
+    """
 - ESP, pour nftables, c'est : @@{esp:>un protocole IP (50), sans port : meta l4proto esp, pas udp dport|udp dport 50|tcp dport 500|meta ipsec exists}@@
 - `meta ipsec exists` désigne : @@{ipsec_exists:>les paquets qui viennent d'être déchiffrés : ils repassent dans input ou forward avec leur adresse interne|les paquets ESP eux-mêmes|les paquets IKE|les paquets qui vont être chiffrés}@@
 - sans la règle `meta ipsec exists` dans `forward` : @@{symptom:>les tunnels montent (SA INSTALLED), les compteurs in augmentent, mais rien ne répond : les paquets déchiffrés sont jetés|IKE ne s'établit plus|les SA ne s'installent plus|le ping marche mais pas le web}@@
@@ -3606,6 +4490,17 @@ becomes of the `ping` from `laptop` to `m1`, and at `swanctl --list-sas`.
 - `meta ipsec exists` designates: @@{ipsec_exists:>the packets that have just been decrypted: they go through input or forward again with their internal address>>>les paquets qui viennent d'être déchiffrés : ils repassent dans input ou forward avec leur adresse interne|the ESP packets themselves>>>les paquets ESP eux-mêmes|the IKE packets>>>les paquets IKE|the packets about to be encrypted>>>les paquets qui vont être chiffrés}@@
 - without the `meta ipsec exists` rule in `forward`: @@{symptom:>the tunnels come up (SAs INSTALLED), the in counters grow, but nothing answers: the decrypted packets are dropped>>>les tunnels montent (SA INSTALLED), les compteurs in augmentent, mais rien ne répond : les paquets déchiffrés sont jetés|IKE is no longer established>>>IKE ne s'établit plus|the SAs are no longer installed>>>les SA ne s'installent plus|ping works but not the web>>>le ping marche mais pas le web}@@
 - a machine of the `wan` that scans `gwa`: @@{probe:>gets no answer at all: gwa only answers IKE, ESP and the traffic coming out of a tunnel>>>il n'obtient aucune réponse : gwa ne répond qu'à IKE, ESP et au trafic sorti d'un tunnel|sees ports 500 and 4500 open and the rest closed by a reset>>>voit les ports 500 et 4500 ouverts et le reste fermé par un reset|sees nothing because ESP encrypts everything>>>ne voit rien car ESP chiffre tout|sees the ports of the services of lana>>>voit les ports des services de lana}@@
+""",
+    """
+**Indice 1.** Ce qu'est ESP et ce que désigne `meta ipsec exists` : le premier et le deuxième
+paragraphe de la section @@ref:firewall@@, avant et après l'exemple. Le symptôme : faites le dernier
+essai de l'énoncé et lisez `swanctl --list-sas` sur `gwa` pendant le `ping`. Ce que voit un scanner :
+essayez depuis `inet` un `ping` et `nc -vz -w 2 gwa_wan 22`.
+""": """
+**Hint 1.** What ESP is and what `meta ipsec exists` means: the first and the second paragraph of
+section @@ref:firewall@@, before and after the example. The symptom: make the last trial of the
+statement and read `swanctl --list-sas` on `gwa` during the `ping`. What a scanner sees: try from `inet`
+a `ping` and `nc -vz -w 2 gwa_wan 22`.
 """,
     """
 **Solution.** `/etc/nftables.conf` sur `gwa` (fin de partie 6, NAT de la partie 5 compris) :
@@ -3680,6 +4575,113 @@ following minutes (and `swanctl --list-pools --leases`). Restart `strongswan` on
 evaluation tries both accounts from the `wan`).
 """,
     """
+**Indice 1.** `rekey_time`, `dpd_delay` et le retrait d'un compte sont dans la section
+@@ref:security@@, l'échange qui renouvelle les clés et MOBIKE dans la section @@ref:ike@@ ;
+`man swanctl.conf` dit à quel niveau s'écrit chaque option.
+""": """
+**Hint 1.** `rekey_time`, `dpd_delay` and the removal of an account are in section @@ref:security@@,
+the exchange that renews the keys and MOBIKE in section @@ref:ike@@; `man swanctl.conf` says at which
+level each option is written.
+""",
+    """
+**Indice 2.**
+
+- `rekey_time` existe à deux niveaux : dans la connexion il ne concerne que l'IKE_SA, et
+  rien ne le signale. `swanctl --list-conns` doit afficher `rekeying every 600s` sur la ligne de
+  l'enfant `lans`, et `dpd delay 30s` sur celle de la connexion `rw`.
+- `dpd_delay` écrit dans l'enfant fait refuser toute la connexion :
+  `unknown option: dpd_delay, config discarded`.
+- Pour voir un renouvellement sans attendre : `swanctl --rekey --child lans` sur `gwa`, et
+  `ip xfrm state` avant et après.
+- `systemctl stop strongswan` ferme la session proprement : `gwa` l'apprend tout de suite. Pour une
+  vraie coupure, jetez ce que `laptop` émet (niveau suivant), et comptez environ trois minutes.
+""": """
+**Hint 2.**
+
+- `rekey_time` exists at two levels: in the connection it concerns the IKE_SA only, and
+  nothing tells you. `swanctl --list-conns` must show `rekeying every 600s` on the line of the child
+  `lans`, and `dpd delay 30s` on that of the connection `rw`.
+- `dpd_delay` written in the child makes the whole connection refused:
+  `unknown option: dpd_delay, config discarded`.
+- To see a renewal without waiting: `swanctl --rekey --child lans` on `gwa`, and `ip xfrm state` before
+  and after.
+- `systemctl stop strongswan` closes the session properly: `gwa` knows it at once. For a real cut, drop
+  what `laptop` sends (next level), and allow about three minutes.
+""",
+    """
+**Indice 3.**
+
+- `siteb.conf` (`gwa`) et `sitea.conf` (`gwb`), dans l'enfant `lans` :
+  `rekey_time = {rekey}` ;
+- `rw.conf` (`gwa`), dans la connexion `rw`, et `gwa.conf` (`laptop`), dans la connexion `gwa`, sous
+  `version = 2` : `dpd_delay = {dpd}` ;
+- `rw.conf` (`gwa`), dans `secrets` : supprimez toute la section `eap-oldpc`.
+
+`swanctl --load-all` sur `gwb`, puis sur `gwa` :
+
+```
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+
+et sur `laptop` :
+
+```
+swanctl --load-all
+swanctl --terminate --ike gwa
+swanctl --initiate --child gwa
+```
+
+Pour couper `laptop` sans prévenir, puis le rétablir :
+
+```
+nft add table inet cut
+nft 'add chain inet cut out {{ type filter hook output priority 0; policy drop; }}'
+```
+
+```
+nft delete table inet cut
+systemctl restart strongswan
+```
+""": """
+**Hint 3.**
+
+- `siteb.conf` (`gwa`) and `sitea.conf` (`gwb`), in the child `lans`:
+  `rekey_time = {rekey}`;
+- `rw.conf` (`gwa`), in the connection `rw`, and `gwa.conf` (`laptop`), in the connection `gwa`, under
+  `version = 2`: `dpd_delay = {dpd}`;
+- `rw.conf` (`gwa`), in `secrets`: delete the whole section `eap-oldpc`.
+
+`swanctl --load-all` on `gwb`, then on `gwa`:
+
+```
+swanctl --load-all
+swanctl --terminate --ike siteb
+swanctl --initiate --child lans
+```
+
+and on `laptop`:
+
+```
+swanctl --load-all
+swanctl --terminate --ike gwa
+swanctl --initiate --child gwa
+```
+
+To cut `laptop` off without a warning, then bring it back:
+
+```
+nft add table inet cut
+nft 'add chain inet cut out {{ type filter hook output priority 0; policy drop; }}'
+```
+
+```
+nft delete table inet cut
+systemctl restart strongswan
+```
+""",
+    """
 - que change un *rekeying* de CHILD_SA ? @@{rekey:>de nouvelles clés (nouveau Diffie-Hellman) et de nouveaux SPI, sans couper le trafic : le secret d'une période ne sert pas à la suivante|rien de visible : les clés sont réutilisées|une nouvelle IKE_SA et une coupure de quelques secondes|les traffic selectors}@@
 - `dpd_delay = 30s` provoque : @@{dpd:>des échanges INFORMATIONAL vides toutes les 30 s pour détecter un pair disparu et libérer ses SA et son adresse virtuelle|un renouvellement des clés toutes les 30 s|une réauthentification toutes les 30 s|des keepalives UDP de la box}@@
 - pour interdire l'accès à un compte EAP : @@{remove:>retirer son compte de secrets et recharger : la session en cours continue, swanctl --terminate la coupe|publier une CRL|changer la clé partagée|retirer le certificat de la CA}@@
@@ -3689,6 +4691,17 @@ evaluation tries both accounts from the `wan`).
 - `dpd_delay = 30s` causes: @@{dpd:>empty INFORMATIONAL exchanges every 30 s to detect a vanished peer and free its SAs and its virtual address>>>des échanges INFORMATIONAL vides toutes les 30 s pour détecter un pair disparu et libérer ses SA et son adresse virtuelle|a rekeying every 30 s>>>un renouvellement des clés toutes les 30 s|a reauthentication every 30 s>>>une réauthentification toutes les 30 s|UDP keepalives from the box>>>des keepalives UDP de la box}@@
 - to deny access to an EAP account: @@{remove:>remove its account from secrets and reload: the current session goes on, swanctl --terminate cuts it>>>retirer son compte de secrets et recharger : la session en cours continue, swanctl --terminate la coupe|publish a CRL>>>publier une CRL|change the pre-shared key>>>changer la clé partagée|remove the certificate of the CA>>>retirer le certificat de la CA}@@
 - MOBIKE is used to: @@{mobike:>keep the IKE_SA and the tunnels when the road warrior changes address (Wi-Fi → 4G): it tells the gateway its new address>>>garder l'IKE_SA et les tunnels quand le nomade change d'adresse (Wi-Fi → 4G) : il prévient la passerelle de sa nouvelle adresse|encrypt IKE_SA_INIT>>>chiffrer IKE_SA_INIT|cross NATs>>>traverser les NAT|renew the keys more often>>>renouveler les clés plus souvent}@@
+""",
+    """
+**Indice 1.** Le renouvellement : comparez les SPI de `ip xfrm state` avant et après, et lisez « PFS »
+et « Durées de vie » dans la section @@ref:security@@. `dpd_delay` et le compte retiré : les points
+« DPD » et « Révocation » de la même section, et la capture sur `laptop` sans trafic. MOBIKE : la
+section @@ref:ike@@.
+""": """
+**Hint 1.** The renewal: compare the SPIs of `ip xfrm state` before and after, and read "PFS" and
+"Lifetimes" in section @@ref:security@@. `dpd_delay` and the removed account: the items "DPD" and
+"Revocation" of the same section, and the capture on `laptop` without traffic. MOBIKE: section
+@@ref:ike@@.
 """,
     """
 **Solution.** `rekey_time = {rekey}` dans l'enfant `lans` de `siteb.conf` (`gwa`) et `sitea.conf`

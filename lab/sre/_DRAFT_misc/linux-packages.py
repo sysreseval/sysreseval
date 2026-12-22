@@ -39,7 +39,7 @@ from ipaddress import IPv4Network
 from typing import Dict, List
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from debpkg import (
     DebPackage,
@@ -729,6 +729,30 @@ Section @@ref:dpkg@@. On `query`, find with `dpkg`:
 
 Answer below.
 """).format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3], std=d.std_command)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:dpkg@@ has the command for each question: from a file to its
+package, from a package to its status or to its files.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `dpkg -S` wants the **whole path** of the file: a word alone is searched in the middle of every path,
+  and gives many lines.
+- `dpkg -L` lists everything a package installed, directories and documentation included: `dpkg -s`
+  shows its configuration files apart, under `Conffiles:`.
+- `dpkg -s` shows the package you name, never those it depends on: read its `Depends:` line.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `query`, in the order of the questions:
+
+```
+dpkg -S /usr/bin/{cmd}
+dpkg -s {version_pkg} | grep '^Version'
+dpkg -s {conf_pkg} | grep -A 1 '^Conffiles'
+dpkg -s {dep_pkg} | grep '^Depends'
+dpkg -S {std}
+```
+""").format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3], std=d.std_command), level=3)
             + instructor(tr("""
 **Solution.** `dpkg -S /usr/bin/{cmd}`; `dpkg -s {version_pkg}` (or `dpkg -l {version_pkg}`);
 `dpkg -L {conf_pkg}` (or the Conffiles of `dpkg -s`); `dpkg -s {dep_pkg} | grep Depends`;
@@ -741,6 +765,11 @@ Answer below.
 - the dependency of `{dep_pkg}`: @@{{dependency:.+}}@@
 - the package of `{std}`: @@{{ssh:.+}}@@
 """).format(cmd=cmds[0], version_pkg=names[1], conf_pkg=names[2], dep_pkg=names[3], std=d.std_command)
+            + hint(tr("""
+**Hint 1.** `dpkg -S` writes the package before the colon and the path after it. The version and the
+dependency are the `Version:` and `Depends:` lines of `dpkg -s`. Under `Conffiles:`, the path is
+followed by a checksum: type the path only (section @@ref:dpkg@@).
+"""))
             + instructor(tr("""
 **Answers.** `{owner}`; `{version}`; `{conffile}`; `{dependency}`; `{ssh}`.
 """).format(**q1_answers)),
@@ -769,6 +798,33 @@ Section @@ref:local@@. On `localdeb`, `{local}` holds two packages. Look at `{gr
 installing it: which package does it need? Then install the command `corp-greet` (and what it needs),
 run it, and leave no package half installed.
 """).format(local=LOCAL_DEBS, greet_file=greet.filename)
+            + hint(tr("""
+**Hint 1.** Section @@ref:local@@ installs local files in two ways, with `dpkg` and with `apt`, and says
+how to finish a half-done installation. The command that shows the metadata of a `.deb` file that is not
+installed is in the table of section @@ref:dpkg@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Give the two files to the same command. `dpkg -i` with the file of `{greet}` alone ends with
+  `dependency problems - leaving unconfigured`, and `dpkg -l {greet}` shows the state `iU`.
+- In that case, install the other file, then `dpkg --configure -a`. Not `apt -f install`: with no
+  repository to find the missing package, it would remove `{greet}`.
+- With `apt install`, write a path (`./FILE.deb`): a name without `/` is searched in the repositories
+  (`Unable to locate package`).
+- `dpkg --audit` prints nothing when no package is half installed.
+""").format(greet=greet.name), level=2)
+            + hint(tr("""
+**Hint 3.** On `localdeb`:
+
+```
+cd {local}
+dpkg -I {greet_file}
+apt install ./*.deb
+corp-greet
+dpkg --audit
+```
+""").format(local=LOCAL_DEBS, greet_file=greet.filename), level=3)
             + instructor(tr("""
 **Solution.** `dpkg -I {local}/{greet_file}` (the line `Depends:`), then
 `apt install {local}/{lib_file} {local}/{greet_file}` (or `dpkg -i` of both; after a failed
@@ -778,6 +834,10 @@ run it, and leave no package half installed.
             + tr("""
 The package that `{greet}` needs: @@{{needs:.+}}@@
 """).format(greet=greet.name)
+            + hint(tr("""
+**Hint 1.** It is on the `Depends:` line of the metadata of `{greet_file}`: type the name of the
+package, without the version between parentheses (section @@ref:dpkg@@).
+""").format(greet_file=greet.filename))
             + instructor(tr("""
 **Answer.** `{needs}`.
 """).format(**q2_answers)),
@@ -814,6 +874,42 @@ Section @@ref:sources@@. On `client`:
 
 Then look at how `{common}` came in (`apt-mark showauto | grep corp`: the whole list is long).
 """).format(key=KEY_URL, repo=REPO_URL, tools=TOOLS, common=COMMON)
+            + hint(tr("""
+**Hint 1.** Section @@ref:sources@@: the example of a deb822 source, then the items on the flat
+repositories and on the keys, with the command that fetches a key. Updating the lists and installing are
+in the table of section @@ref:apt@@; `man sources.list` describes both formats.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The name of the file decides its format: `.sources` for the lines `Types:`, `URIs:`..., `.list` for
+  one line starting with `deb`. APT ignores a file with another extension.
+- A flat repository has no `Components:` line.
+- `Signed-By` holds the path of the key **file**, not its address (`not a fingerprint`).
+  `gpg --show-keys` on that file must show a key: if not, the download went wrong.
+- Read the end of `apt update` before you install: `is not signed` sends you back to the key,
+  `does not have a Release file` to the address or to the suite.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `client`:
+
+```
+mkdir -p /etc/apt/keyrings
+curl -fsSL {key} -o /etc/apt/keyrings/corp.asc
+```
+
+the file `/etc/apt/sources.list.d/corp.sources`:
+
+```
+{sources}```
+
+then:
+
+```
+apt update
+apt install {tools}
+```
+""").format(key=KEY_URL, sources=corp_sources(), tools=TOOLS), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -874,6 +970,30 @@ Section @@ref:versions@@. On `upgrade` (the repository is configured), `corp-age
 Use `apt-cache policy` to see the versions.
 """).format(held=d.held_pkg, upgraded=d.upgraded_pkg, downgraded=d.downgraded_pkg, start=d.downgraded_versions[-1],
             target=d.downgrade_target)
+            + hint(tr("""
+**Hint 1.** The commands to hold a package and to install a given version are at the beginning of
+section @@ref:versions@@; section @@ref:further@@ explains how to read `apt-cache policy`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The order matters: the hold first, then the upgrade, and `{downgraded}` last.
+- Before you confirm `apt upgrade`, look for `{held}` in its summary: it must be under `Not upgrading`.
+- APT asks for a confirmation before it goes back to an older version; with `-y`, it refuses unless you
+  add `--allow-downgrades`.
+- `apt-mark showhold` lists the packages on hold, and the `Installed:` line of `apt-cache policy` gives
+  the version in place.
+""").format(held=d.held_pkg, downgraded=d.downgraded_pkg), level=2)
+            + hint(tr("""
+**Hint 3.** On `upgrade`, in this order:
+
+```
+apt-mark hold {held}
+apt update
+apt upgrade
+apt install {downgraded}={target}
+```
+""").format(held=d.held_pkg, downgraded=d.downgraded_pkg, target=d.downgrade_target), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -918,6 +1038,30 @@ Section @@ref:remove@@. On `cleanup`:
 3. remove `{viewer}`, and then the packages that were installed only for it (and nothing else:
    `{keep}` stays).
 """).format(legacy=d.removed_pkg, old=d.purged_pkg, viewer=VIEWER, keep=KEEP)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:remove@@ tells what each command leaves behind; how APT remembers
+the packages that came as dependencies is under the table of section @@ref:apt@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `apt remove {viewer}` leaves its library: APT only says that it is `no longer required`. It takes one
+  more command, and only **after** the viewer is gone.
+- That command removes automatic packages only: `apt-mark showauto | grep corp` shows which ones are.
+- At the end, `dpkg -l 'corp-*'` must show `rc` for `{legacy}` and no line at all for `{old}`. If
+  `{old}` is still there with `rc`, its configuration is kept: `apt purge` works on it too.
+""").format(legacy=d.removed_pkg, old=d.purged_pkg, viewer=VIEWER), level=2)
+            + hint(tr("""
+**Hint 3.** On `cleanup`:
+
+```
+apt remove {legacy}
+apt purge {old}
+apt remove {viewer}
+apt autoremove
+dpkg -l 'corp-*'
+```
+""").format(legacy=d.removed_pkg, old=d.purged_pkg, viewer=VIEWER), level=3)
             + instructor(tr("""
 **Solution.** `apt remove {legacy}`; `apt purge {old}`; `apt remove {viewer}` then `apt autoremove`
 (it removes `{libview}`, marked automatic). Check with `dpkg -l 'corp-*'`.
@@ -952,6 +1096,60 @@ Sections @@ref:build@@ and @@ref:versions@@.
 2. On `client`, once part 3 is done: give every package of the company repository the priority
    **{priority}** (check with `apt-cache policy {tools}`).
 """).format(hello=HELLO, version=d.hello_version, bin=HELLO_BIN, tools=TOOLS, priority=d.priority)
+            + hint(tr("""
+**Hint 1.** The example of section @@ref:build@@ builds a package that is almost the one asked for. The
+file that gives a priority to a repository is in section @@ref:versions@@; `man apt_preferences`
+describes its fields.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The directory you build is a small copy of `/`: the script goes to `DIR{bin}`, next to `DIR/DEBIAN/`.
+  Before you install, `dpkg -c` on the file must show that path, with the `x` of an executable.
+- `control` is one field per line, and its last line ends with a newline too (`missing final newline`).
+- In the preferences, `origin` takes the name of the host only, as in the address of the repository,
+  without `http://`.
+- `apt-cache policy {tools}` applies the file at once, with no `apt update`: the priority is the number
+  before `{origin}`.
+""").format(bin=HELLO_BIN, tools=TOOLS, origin=REPO_ORIGIN), level=2)
+            + hint(tr("""
+**Hint 3.** On `localdeb`:
+
+```
+cd /root
+mkdir -p {hello}/DEBIAN {hello}{bindir}
+printf '#!/bin/sh\\necho hello\\n' > {hello}{bin}
+chmod 755 {hello}{bin}
+```
+
+the file `/root/{hello}/DEBIAN/control`:
+
+```
+Package: {hello}
+Version: {version}
+Architecture: all
+Maintainer: Me <me@example.org>
+Description: says hello
+```
+
+then:
+
+```
+cd /root
+dpkg-deb --build --root-owner-group {hello} {hello}_{version}_all.deb
+dpkg -i {hello}_{version}_all.deb
+{hello}
+```
+
+On `client`, the file `/etc/apt/preferences.d/corp`:
+
+```
+Package: *
+Pin: origin mirror
+Pin-Priority: {priority}
+```
+""").format(hello=HELLO, version=d.hello_version, bin=HELLO_BIN,
+                  bindir=posixpath.dirname(HELLO_BIN), priority=d.priority), level=3)
             + instructor(tr("""
 **Solution.** On `localdeb`:
 
@@ -1510,6 +1708,51 @@ Section @@ref:dpkg@@. Sur `query`, trouvez avec `dpkg` :
 Répondez ci-dessous.
 """,
     """
+**Hint 1.** The table of section @@ref:dpkg@@ has the command for each question: from a file to its
+package, from a package to its status or to its files.
+""": """
+**Indice 1.** Le tableau de la section @@ref:dpkg@@ a la commande de chaque question : d'un fichier vers
+son paquet, d'un paquet vers son état ou vers ses fichiers.
+""",
+    """
+**Hint 2.**
+
+- `dpkg -S` wants the **whole path** of the file: a word alone is searched in the middle of every path,
+  and gives many lines.
+- `dpkg -L` lists everything a package installed, directories and documentation included: `dpkg -s`
+  shows its configuration files apart, under `Conffiles:`.
+- `dpkg -s` shows the package you name, never those it depends on: read its `Depends:` line.
+""": """
+**Indice 2.**
+
+- `dpkg -S` veut le **chemin complet** du fichier : un mot seul est cherché au milieu de tous les
+  chemins, et donne beaucoup de lignes.
+- `dpkg -L` liste tout ce qu'un paquet a installé, répertoires et documentation compris : `dpkg -s`
+  montre à part ses fichiers de configuration, sous `Conffiles:`.
+- `dpkg -s` montre le paquet que vous nommez, jamais ceux dont il dépend : lisez sa ligne `Depends:`.
+""",
+    """
+**Hint 3.** On `query`, in the order of the questions:
+
+```
+dpkg -S /usr/bin/{cmd}
+dpkg -s {version_pkg} | grep '^Version'
+dpkg -s {conf_pkg} | grep -A 1 '^Conffiles'
+dpkg -s {dep_pkg} | grep '^Depends'
+dpkg -S {std}
+```
+""": """
+**Indice 3.** Sur `query`, dans l'ordre des questions :
+
+```
+dpkg -S /usr/bin/{cmd}
+dpkg -s {version_pkg} | grep '^Version'
+dpkg -s {conf_pkg} | grep -A 1 '^Conffiles'
+dpkg -s {dep_pkg} | grep '^Depends'
+dpkg -S {std}
+```
+""",
+    """
 **Solution.** `dpkg -S /usr/bin/{cmd}`; `dpkg -s {version_pkg}` (or `dpkg -l {version_pkg}`);
 `dpkg -L {conf_pkg}` (or the Conffiles of `dpkg -s`); `dpkg -s {dep_pkg} | grep Depends`;
 `dpkg -S {std}`.
@@ -1530,6 +1773,15 @@ Répondez ci-dessous.
 - le fichier de configuration de `{conf_pkg}` (chemin absolu) : @@{{conffile:/.+}}@@
 - la dépendance de `{dep_pkg}` : @@{{dependency:.+}}@@
 - le paquet de `{std}` : @@{{ssh:.+}}@@
+""",
+    """
+**Hint 1.** `dpkg -S` writes the package before the colon and the path after it. The version and the
+dependency are the `Version:` and `Depends:` lines of `dpkg -s`. Under `Conffiles:`, the path is
+followed by a checksum: type the path only (section @@ref:dpkg@@).
+""": """
+**Indice 1.** `dpkg -S` écrit le paquet avant les deux-points et le chemin après. La version et la
+dépendance sont les lignes `Version:` et `Depends:` de `dpkg -s`. Sous `Conffiles:`, le chemin est suivi
+d'une somme de contrôle : ne tapez que le chemin (section @@ref:dpkg@@).
 """,
     """
 **Answers.** `{owner}`; `{version}`; `{conffile}`; `{dependency}`; `{ssh}`.
@@ -1553,6 +1805,57 @@ l'installer : de quel paquet a-t-il besoin ? Installez ensuite la commande `corp
 besoin), lancez-la, et ne laissez aucun paquet à moitié installé.
 """,
     """
+**Hint 1.** Section @@ref:local@@ installs local files in two ways, with `dpkg` and with `apt`, and says
+how to finish a half-done installation. The command that shows the metadata of a `.deb` file that is not
+installed is in the table of section @@ref:dpkg@@.
+""": """
+**Indice 1.** La section @@ref:local@@ installe des fichiers locaux de deux façons, avec `dpkg` et avec
+`apt`, et dit comment finir une installation faite à moitié. La commande qui montre les métadonnées d'un
+fichier `.deb` non installé est dans le tableau de la section @@ref:dpkg@@.
+""",
+    """
+**Hint 2.**
+
+- Give the two files to the same command. `dpkg -i` with the file of `{greet}` alone ends with
+  `dependency problems - leaving unconfigured`, and `dpkg -l {greet}` shows the state `iU`.
+- In that case, install the other file, then `dpkg --configure -a`. Not `apt -f install`: with no
+  repository to find the missing package, it would remove `{greet}`.
+- With `apt install`, write a path (`./FILE.deb`): a name without `/` is searched in the repositories
+  (`Unable to locate package`).
+- `dpkg --audit` prints nothing when no package is half installed.
+""": """
+**Indice 2.**
+
+- Donnez les deux fichiers à la même commande. `dpkg -i` avec le seul fichier de `{greet}` se termine
+  par `dependency problems - leaving unconfigured`, et `dpkg -l {greet}` montre l'état `iU`.
+- Dans ce cas, installez l'autre fichier, puis `dpkg --configure -a`. Pas `apt -f install` : sans dépôt
+  où trouver le paquet manquant, il supprimerait `{greet}`.
+- Avec `apt install`, écrivez un chemin (`./FILE.deb`) : un nom sans `/` est cherché dans les dépôts
+  (`Unable to locate package`).
+- `dpkg --audit` n'affiche rien quand aucun paquet n'est installé à moitié.
+""",
+    """
+**Hint 3.** On `localdeb`:
+
+```
+cd {local}
+dpkg -I {greet_file}
+apt install ./*.deb
+corp-greet
+dpkg --audit
+```
+""": """
+**Indice 3.** Sur `localdeb` :
+
+```
+cd {local}
+dpkg -I {greet_file}
+apt install ./*.deb
+corp-greet
+dpkg --audit
+```
+""",
+    """
 **Solution.** `dpkg -I {local}/{greet_file}` (the line `Depends:`), then
 `apt install {local}/{lib_file} {local}/{greet_file}` (or `dpkg -i` of both; after a failed
 `dpkg -i {greet_file}` alone: `dpkg -i {lib_file}` then `dpkg --configure -a`), `corp-greet`,
@@ -1567,6 +1870,13 @@ besoin), lancez-la, et ne laissez aucun paquet à moitié installé.
 The package that `{greet}` needs: @@{{needs:.+}}@@
 """: """
 Le paquet dont `{greet}` a besoin : @@{{needs:.+}}@@
+""",
+    """
+**Hint 1.** It is on the `Depends:` line of the metadata of `{greet_file}`: type the name of the
+package, without the version between parentheses (section @@ref:dpkg@@).
+""": """
+**Indice 1.** Il est sur la ligne `Depends:` des métadonnées de `{greet_file}` : tapez le nom du paquet,
+sans la version entre parenthèses (section @@ref:dpkg@@).
 """,
     """
 **Answer.** `{needs}`.
@@ -1598,6 +1908,76 @@ Section @@ref:sources@@. Sur `client` :
 
 Regardez ensuite comment `{common}` est arrivé (`apt-mark showauto | grep corp` : la liste complète est
 longue).
+""",
+    """
+**Hint 1.** Section @@ref:sources@@: the example of a deb822 source, then the items on the flat
+repositories and on the keys, with the command that fetches a key. Updating the lists and installing are
+in the table of section @@ref:apt@@; `man sources.list` describes both formats.
+""": """
+**Indice 1.** Section @@ref:sources@@ : l'exemple d'une source deb822, puis les points sur les dépôts
+plats et sur les clés, avec la commande qui récupère une clé. La mise à jour des listes et
+l'installation sont dans le tableau de la section @@ref:apt@@ ; `man sources.list` décrit les deux
+formats.
+""",
+    """
+**Hint 2.**
+
+- The name of the file decides its format: `.sources` for the lines `Types:`, `URIs:`..., `.list` for
+  one line starting with `deb`. APT ignores a file with another extension.
+- A flat repository has no `Components:` line.
+- `Signed-By` holds the path of the key **file**, not its address (`not a fingerprint`).
+  `gpg --show-keys` on that file must show a key: if not, the download went wrong.
+- Read the end of `apt update` before you install: `is not signed` sends you back to the key,
+  `does not have a Release file` to the address or to the suite.
+""": """
+**Indice 2.**
+
+- Le nom du fichier décide de son format : `.sources` pour les lignes `Types:`, `URIs:`..., `.list` pour
+  une seule ligne qui commence par `deb`. APT ignore un fichier d'une autre extension.
+- Un dépôt plat n'a pas de ligne `Components:`.
+- `Signed-By` contient le chemin du **fichier** de la clé, pas son adresse (`not a fingerprint`).
+  `gpg --show-keys` sur ce fichier doit montrer une clé : sinon, le téléchargement s'est mal passé.
+- Lisez la fin d'`apt update` avant d'installer : `is not signed` vous renvoie à la clé,
+  `does not have a Release file` à l'adresse ou à la suite.
+""",
+    """
+**Hint 3.** On `client`:
+
+```
+mkdir -p /etc/apt/keyrings
+curl -fsSL {key} -o /etc/apt/keyrings/corp.asc
+```
+
+the file `/etc/apt/sources.list.d/corp.sources`:
+
+```
+{sources}```
+
+then:
+
+```
+apt update
+apt install {tools}
+```
+""": """
+**Indice 3.** Sur `client` :
+
+```
+mkdir -p /etc/apt/keyrings
+curl -fsSL {key} -o /etc/apt/keyrings/corp.asc
+```
+
+le fichier `/etc/apt/sources.list.d/corp.sources` :
+
+```
+{sources}```
+
+puis :
+
+```
+apt update
+apt install {tools}
+```
 """,
     """
 **Solution.**
@@ -1658,6 +2038,52 @@ installés :
 Utilisez `apt-cache policy` pour voir les versions.
 """,
     """
+**Hint 1.** The commands to hold a package and to install a given version are at the beginning of
+section @@ref:versions@@; section @@ref:further@@ explains how to read `apt-cache policy`.
+""": """
+**Indice 1.** Les commandes pour geler un paquet et pour installer une version donnée sont au début de
+la section @@ref:versions@@ ; la section @@ref:further@@ explique comment lire `apt-cache policy`.
+""",
+    """
+**Hint 2.**
+
+- The order matters: the hold first, then the upgrade, and `{downgraded}` last.
+- Before you confirm `apt upgrade`, look for `{held}` in its summary: it must be under `Not upgrading`.
+- APT asks for a confirmation before it goes back to an older version; with `-y`, it refuses unless you
+  add `--allow-downgrades`.
+- `apt-mark showhold` lists the packages on hold, and the `Installed:` line of `apt-cache policy` gives
+  the version in place.
+""": """
+**Indice 2.**
+
+- L'ordre compte : le gel d'abord, puis la mise à jour, et `{downgraded}` en dernier.
+- Avant de confirmer `apt upgrade`, cherchez `{held}` dans son résumé : il doit être sous
+  `Not upgrading`.
+- APT demande une confirmation avant de revenir à une version plus ancienne ; avec `-y`, il refuse, sauf
+  si vous ajoutez `--allow-downgrades`.
+- `apt-mark showhold` liste les paquets gelés, et la ligne `Installed:` d'`apt-cache policy` donne la
+  version en place.
+""",
+    """
+**Hint 3.** On `upgrade`, in this order:
+
+```
+apt-mark hold {held}
+apt update
+apt upgrade
+apt install {downgraded}={target}
+```
+""": """
+**Indice 3.** Sur `upgrade`, dans cet ordre :
+
+```
+apt-mark hold {held}
+apt update
+apt upgrade
+apt install {downgraded}={target}
+```
+""",
+    """
 **Solution.**
 
 ```
@@ -1703,6 +2129,53 @@ Section @@ref:remove@@. Sur `cleanup` :
    `{keep}` reste).
 """,
     """
+**Hint 1.** The table of section @@ref:remove@@ tells what each command leaves behind; how APT remembers
+the packages that came as dependencies is under the table of section @@ref:apt@@.
+""": """
+**Indice 1.** Le tableau de la section @@ref:remove@@ dit ce que chaque commande laisse derrière elle ;
+la façon dont APT se souvient des paquets venus comme dépendances est sous le tableau de la section
+@@ref:apt@@.
+""",
+    """
+**Hint 2.**
+
+- `apt remove {viewer}` leaves its library: APT only says that it is `no longer required`. It takes one
+  more command, and only **after** the viewer is gone.
+- That command removes automatic packages only: `apt-mark showauto | grep corp` shows which ones are.
+- At the end, `dpkg -l 'corp-*'` must show `rc` for `{legacy}` and no line at all for `{old}`. If
+  `{old}` is still there with `rc`, its configuration is kept: `apt purge` works on it too.
+""": """
+**Indice 2.**
+
+- `apt remove {viewer}` laisse sa bibliothèque : APT dit seulement qu'elle n'est plus nécessaire
+  (`no longer required`). Il faut une commande de plus, et seulement **après** le départ du visualiseur.
+- Cette commande ne supprime que des paquets automatiques : `apt-mark showauto | grep corp` montre
+  lesquels le sont.
+- À la fin, `dpkg -l 'corp-*'` doit montrer `rc` pour `{legacy}` et aucune ligne pour `{old}`. Si
+  `{old}` est encore là avec `rc`, sa configuration est gardée : `apt purge` marche aussi sur lui.
+""",
+    """
+**Hint 3.** On `cleanup`:
+
+```
+apt remove {legacy}
+apt purge {old}
+apt remove {viewer}
+apt autoremove
+dpkg -l 'corp-*'
+```
+""": """
+**Indice 3.** Sur `cleanup` :
+
+```
+apt remove {legacy}
+apt purge {old}
+apt remove {viewer}
+apt autoremove
+dpkg -l 'corp-*'
+```
+""",
+    """
 **Solution.** `apt remove {legacy}`; `apt purge {old}`; `apt remove {viewer}` then `apt autoremove`
 (it removes `{libview}`, marked automatic). Check with `dpkg -l 'corp-*'`.
 """: """
@@ -1728,6 +2201,111 @@ Sections @@ref:build@@ et @@ref:versions@@.
    (il affiche `hello`), et installez-le.
 2. Sur `client`, une fois la partie 3 faite : donnez à chaque paquet du dépôt de l'entreprise la priorité
    **{priority}** (vérifiez avec `apt-cache policy {tools}`).
+""",
+    """
+**Hint 1.** The example of section @@ref:build@@ builds a package that is almost the one asked for. The
+file that gives a priority to a repository is in section @@ref:versions@@; `man apt_preferences`
+describes its fields.
+""": """
+**Indice 1.** L'exemple de la section @@ref:build@@ construit un paquet qui est presque celui demandé.
+Le fichier qui donne une priorité à un dépôt est dans la section @@ref:versions@@ ;
+`man apt_preferences` décrit ses champs.
+""",
+    """
+**Hint 2.**
+
+- The directory you build is a small copy of `/`: the script goes to `DIR{bin}`, next to `DIR/DEBIAN/`.
+  Before you install, `dpkg -c` on the file must show that path, with the `x` of an executable.
+- `control` is one field per line, and its last line ends with a newline too (`missing final newline`).
+- In the preferences, `origin` takes the name of the host only, as in the address of the repository,
+  without `http://`.
+- `apt-cache policy {tools}` applies the file at once, with no `apt update`: the priority is the number
+  before `{origin}`.
+""": """
+**Indice 2.**
+
+- Le répertoire que vous construisez est une petite copie de `/` : le script va dans `DIR{bin}`, à côté
+  de `DIR/DEBIAN/`. Avant d'installer, `dpkg -c` sur le fichier doit montrer ce chemin, avec le `x` d'un
+  exécutable.
+- `control` a un champ par ligne, et sa dernière ligne finit aussi par un retour à la ligne
+  (`missing final newline`).
+- Dans les préférences, `origin` prend seulement le nom de la machine, comme dans l'adresse du dépôt,
+  sans `http://`.
+- `apt-cache policy {tools}` applique le fichier tout de suite, sans `apt update` : la priorité est le
+  nombre devant `{origin}`.
+""",
+    """
+**Hint 3.** On `localdeb`:
+
+```
+cd /root
+mkdir -p {hello}/DEBIAN {hello}{bindir}
+printf '#!/bin/sh\\necho hello\\n' > {hello}{bin}
+chmod 755 {hello}{bin}
+```
+
+the file `/root/{hello}/DEBIAN/control`:
+
+```
+Package: {hello}
+Version: {version}
+Architecture: all
+Maintainer: Me <me@example.org>
+Description: says hello
+```
+
+then:
+
+```
+cd /root
+dpkg-deb --build --root-owner-group {hello} {hello}_{version}_all.deb
+dpkg -i {hello}_{version}_all.deb
+{hello}
+```
+
+On `client`, the file `/etc/apt/preferences.d/corp`:
+
+```
+Package: *
+Pin: origin mirror
+Pin-Priority: {priority}
+```
+""": """
+**Indice 3.** Sur `localdeb` :
+
+```
+cd /root
+mkdir -p {hello}/DEBIAN {hello}{bindir}
+printf '#!/bin/sh\\necho hello\\n' > {hello}{bin}
+chmod 755 {hello}{bin}
+```
+
+le fichier `/root/{hello}/DEBIAN/control` :
+
+```
+Package: {hello}
+Version: {version}
+Architecture: all
+Maintainer: Me <me@example.org>
+Description: says hello
+```
+
+puis :
+
+```
+cd /root
+dpkg-deb --build --root-owner-group {hello} {hello}_{version}_all.deb
+dpkg -i {hello}_{version}_all.deb
+{hello}
+```
+
+Sur `client`, le fichier `/etc/apt/preferences.d/corp` :
+
+```
+Package: *
+Pin: origin mirror
+Pin-Priority: {priority}
+```
 """,
     """
 **Solution.** On `localdeb`:

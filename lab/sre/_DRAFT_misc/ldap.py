@@ -34,7 +34,7 @@ from ipaddress import IPv4Network
 from typing import Dict, List
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ips_from_topology
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward, get_net_config_from_topology
@@ -1194,6 +1194,36 @@ base (`ldapsearch -x -b dc=corp,dc=lan` : que répond-elle ?). Regardez aussi
 - Schéma qui définit la classe `posixAccount` (`olcObjectClasses` des entrées `cn={N}nom`) : @@{schema:>core|cosine|nis|inetorgperson}@@
 - Le mot de passe de l'administrateur (`olcRootPW`) est stocké : @@{rootpw:>en clair>>>clear|haché (SSHA)>>>hashed|absent>>>absent}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le tableau des entrées de `cn=config` et les commandes qui les lisent sont dans la section
+@@ref:openldap@@ ; le rôle des schémas et des classes, dans la section @@ref:ldap@@ (« objectClass et
+schémas »).
+"""))
+            + hint(tr("""
+**Indice 1.** Pour les champs : dans l'entrée de la base de l'annuaire, l'administrateur est la valeur de `olcRootDN`,
+le type est le mot qui suit `{1}` dans `olcDatabase`, le répertoire est `olcDbDirectory`, et le début
+de `olcRootPW` dit sous quelle forme le mot de passe est stocké (section @@ref:posix@@). Le schéma est
+le nom qui suit `{N}` dans le DN trouvé par le filtre sur `olcObjectClasses`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `-Y EXTERNAL` et `-x` s'excluent : `cn=config` se lit avec `-Y EXTERNAL -H ldapi:///`, en root sur
+  `ldap1` ; en anonyme (`-x`), la même recherche répond `No such object (32)`.
+- Le filtre `(olcDatabase=*)` rend trois entrées. Celle de l'annuaire est la seule qui a un attribut
+  `olcSuffix` : ne lisez pas le `olcRootDN` d'une autre.
+- Un schéma est une entrée `cn={N}nom,cn=schema,cn=config` ; ses classes sont les valeurs de son
+  attribut `olcObjectClasses`, dans lequel un filtre peut chercher un mot.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldap1`, la base de l'annuaire, le schéma cherché, puis le contenu de la base :
+
+```
+ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=config -LLL "(olcSuffix={suffix})"
+ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=schema,cn=config -LLL "(olcObjectClasses=*posixAccount*)" dn
+ldapsearch -x -b {suffix}
+```
+""").format(suffix=SUFFIX), level=3)
             + instructor(tr("""
 **Solution.** `ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=config -LLL "(olcDatabase=*)"` montre
 `olcDatabase: {{1}}mdb`, `olcSuffix: {suffix}`, `olcRootDN: {admin}`, `olcDbDirectory: /var/lib/ldap`,
@@ -1230,6 +1260,37 @@ et `organization`, attributs `dc: corp` et `o: {org}`), puis `ou=people,{suffix}
 et rechargez (une entrée déjà créée répond `Already exists (68)` : supprimez-la ou retirez-la
 du fichier).
 """).format(suffix=SUFFIX, org=ORGANIZATION, admin=ADMIN_DN)
+            + hint(tr("""
+**Indice 1.** Le format LDIF et le tableau des classes avec leurs attributs obligatoires sont dans la section
+@@ref:ldap@@ ; les options de `ldapadd`, dans la section @@ref:openldap@@ ; le mot de passe de
+l'administrateur, dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Trois entrées séparées par une ligne vide, la racine en premier : une unité dont le parent n'existe
+  pas encore est refusée avec `No such object (32)`.
+- L'attribut du RDN doit être dans l'entrée : `dc: corp` pour la racine, `ou: people` pour l'unité des
+  personnes.
+- `ldapadd` s'arrête à la première erreur, mais les entrées d'avant sont créées : retirez-les du
+  fichier avant de recommencer, ou ajoutez `-c`, qui continue après une erreur.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldap1`, dans `/root/base.ldif` :
+
+```
+{ldif}
+```
+
+puis :
+
+```
+ldapadd -x -D {admin} -w {admin_pw} -f /root/base.ldif
+ldapsearch -x -LLL -b {suffix}
+```
+""").format(ldif=(render_base_ldif(SUFFIX, ORGANIZATION) + render_ou_ldif(SUFFIX, PEOPLE_OU) +
+                  render_ou_ldif(SUFFIX, GROUPS_OU)).rstrip(), admin=ADMIN_DN, admin_pw=d.admin_password,
+                  suffix=SUFFIX), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1281,6 +1342,65 @@ avec `ldapwhoami -x -D uid=<login>,ou=people,{suffix} -W` et regardez ce que l'a
 recherche anonyme : `ldapsearch -x -b ou=people,{suffix} uid userPassword`, puis la même en `-D`
 d'une personne et en `-D` de l'administrateur.
 """).format(suffix=SUFFIX)
+            + hint(tr("""
+**Indice 1.** Un modèle complet d'une personne est dans « Le format LDIF » de la section @@ref:ldap@@, les classes et
+leurs attributs dans le tableau de la même section ; les groupes et les mots de passe hachés sont dans
+la section @@ref:posix@@. Les valeurs sont dans les deux tableaux de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Object class violation (65)` : la ligne `additional info` nomme l'attribut obligatoire qui manque ;
+  `sn` et `homeDirectory` sont les plus oubliés.
+- `memberUid` contient un login (`uid`), pas un DN, une ligne par membre. Le groupe primaire d'une
+  personne est son `gidNumber`, le même pour les cinq.
+- `ldapsearch` affiche `userPassword::` en base64 : passez la valeur à `base64 -d`, le résultat doit
+  commencer par `{SSHA}`. Un mot de passe en clair accepte aussi le bind, mais il n'est pas haché.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldap1`, une boucle du shell écrit les cinq personnes dans `/root/people.ldif` (vous pouvez aussi
+les taper une par une) :
+
+```
+while IFS=, read -r login first last uid password; do
+cat <<END
+dn: uid=$login,ou=people,{suffix}
+objectClass: inetOrgPerson
+objectClass: posixAccount
+objectClass: shadowAccount
+uid: $login
+cn: $first $last
+sn: $last
+givenName: $first
+uidNumber: $uid
+gidNumber: {gid}
+homeDirectory: /home/$login
+loginShell: /bin/bash
+mail: $login@{domain}
+userPassword: $(slappasswd -s $password)
+
+END
+done > /root/people.ldif <<LIST
+{rows}
+LIST
+```
+
+Les groupes, dans `/root/groups.ldif` :
+
+```
+{groups}
+```
+
+puis :
+
+```
+ldapadd -x -D {admin} -w {admin_pw} -f /root/people.ldif
+ldapadd -x -D {admin} -w {admin_pw} -f /root/groups.ldif
+```
+""").format(suffix=SUFFIX, domain=DOMAIN, gid=d.gid("staff"),
+                  rows="\n".join("{login},{first},{last},{uid},{password}".format(**p) for p in d.people),
+                  groups="".join(render_posix_group_ldif(SUFFIX, g, d.gid(g), d.group_members(g)) for g in
+                  GROUPS).rstrip(), admin=ADMIN_DN, admin_pw=d.admin_password), level=3)
             + instructor(tr("""
 **Solution.** Une entrée par personne sur le modèle de l'onglet Informations, par exemple
 `{login}` :
@@ -1353,6 +1473,38 @@ en clair), `group_staff`, `group_dev`, `group_helpdesk` (2 chacun : `gidNumber` 
    administrateur) : `ldappasswd` ; nouveau mot de passe **`{new_pw}`**. Vérifiez avec `ldapwhoami`
    que l'ancien est refusé (`Invalid credentials (49)`) et le nouveau accepté.
 """).format(leaver=leaver["login"], dev1=dev1["login"], new_pw=d.new_password)
+            + hint(tr("""
+**Indice 1.** `ldapdelete`, `ldapmodify` et `ldappasswd` ont chacun un exemple dans la section @@ref:openldap@@ ; la
+forme d'une modification (`changetype: modify`) est à la fin de « Le format LDIF », section
+@@ref:ldap@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Supprimer l'entrée ne touche pas aux groupes : la recherche `(memberUid={leaver})` sous
+  `ou=groups,{suffix}` montre ceux qui la citent encore.
+- Sous `delete: memberUid`, donnez la valeur à retirer. Sans cette ligne, **tous** les membres du groupe
+  disparaissent.
+- `ldappasswd` sans DN à la fin change le mot de passe de l'identité donnée à `-D` ; l'ancien mot de
+  passe est celui de `-w` (ou `-W`), le nouveau celui de `-s`.
+""").format(leaver=leaver["login"], suffix=SUFFIX), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldap1` :
+
+```
+ldapdelete -x -D {admin} -w {admin_pw} "{leaver_dn}"
+ldapmodify -x -D {admin} -w {admin_pw} <<EOF
+dn: {staff_dn}
+changetype: modify
+delete: memberUid
+memberUid: {leaver}
+EOF
+ldappasswd -x -D {dev1_dn} -w {old_pw} -s {new_pw}
+ldapwhoami -x -D {dev1_dn} -w {new_pw}
+```
+""").format(admin=ADMIN_DN, admin_pw=d.admin_password, leaver_dn=person_dn(leaver["login"]),
+                  leaver=leaver["login"], staff_dn=group_dn("staff"), dev1_dn=person_dn(dev1["login"]),
+                  old_pw=dev1["password"], new_pw=d.new_password), level=3)
             + instructor(tr("""
 **Solution.** `ldapdelete -x -D {admin} -W "uid={leaver},ou=people,{suffix}"`, puis
 
@@ -1391,6 +1543,39 @@ Sur `m1` (section @@ref:client@@) : configurez `/etc/nslcd.conf` (`uri ldap://ld
 `passwd`, `group` et `shadow` de `/etc/nsswitch.conf`. Vérifiez : `getent passwd {dev2}`,
 `getent group dev`, `id {dev2}`, `getent shadow {dev2}`. Que donne `getent passwd {leaver}` ?
 """).format(suffix=SUFFIX, dev2=dev2["login"], leaver=leaver["login"])
+            + hint(tr("""
+**Indice 1.** Les lignes de `/etc/nsswitch.conf`, un `/etc/nslcd.conf` complet et les vérifications sont dans
+« NSS : getent, id, les sources de nsswitch.conf » de la section @@ref:client@@ ; les options de
+`nslcd`, dans `man nslcd.conf`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- **Remplacez** les lignes `uri` et `base` d'exemple au lieu d'en ajouter : avec deux lignes `uri`,
+  `nslcd` a deux serveurs.
+- Sur `m1` tourne aussi `nscd`, le cache de `getent`, qui garde même les réponses vides :
+  `getent -s ldap passwd {dev2}` interroge toujours l'annuaire, `nscd -i passwd` et `nscd -i group`
+  vident le cache.
+- Toujours rien : arrêtez le service, lancez `nslcd -d` dans un terminal et ce `getent -s ldap` dans un
+  autre. Les lignes affichées montrent la base (`myldap_search`), le serveur (`ldap_initialize`) et
+  l'erreur ; `No such object` vient d'une mauvaise `base`.
+""").format(dev2=dev2["login"]), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, dans `/etc/nslcd.conf` :
+
+```
+{conf}```
+
+puis, une seule fois :
+
+```
+sed -i -E '/^(passwd|group|shadow):/ s/$/ ldap/' /etc/nsswitch.conf
+grep ldap /etc/nsswitch.conf
+systemctl restart nslcd
+nscd -i passwd; nscd -i group
+getent passwd {dev2}
+```
+""").format(conf=render_nslcd_conf(f"ldap://{fqdn('ldap1')}/", SUFFIX), dev2=dev2["login"]), level=3)
             + instructor(tr("""
 **Solution.** `/etc/nslcd.conf` : `uid nslcd`, `gid nslcd`, `uri ldap://ldap1.corp.lan/`,
 `base {suffix}` ; `systemctl start nslcd` ; dans `/etc/nsswitch.conf` : `passwd: files systemd ldap`,
@@ -1431,6 +1616,33 @@ des quatre comptes), `getent_group_dev` (2 : ses membres).
    recommencez le `su` et vérifiez `/home/{dev2}`.
 4. Depuis `ldap1` (ou `ldap2`) : `ssh {dev2}@m1`. Regardez `/var/log/auth.log` sur `m1`.
 """).format(dev2=dev2["login"])
+            + hint(tr("""
+**Indice 1.** `pam-auth-update`, les fichiers `common-*` et le profil `mkhomedir` complet sont dans « PAM :
+authentifier, ouvrir la session, créer le home » de la section @@ref:client@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `su` lancé par root ne demande aucun mot de passe et ne prouve rien : passez par `student`.
+- Dans le profil, la ligne qui suit `Session:` commence par une tabulation. Ensuite,
+  `/etc/pam.d/common-session` doit contenir une ligne `pam_mkhomedir.so` écrite par `pam-auth-update`.
+- Il n'y a rien à redémarrer : les fichiers de PAM sont relus à chaque connexion. `/home/{dev2}`
+  n'apparaît qu'à la connexion suivante.
+""").format(dev2=dev2["login"]), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, dans `/usr/share/pam-configs/mkhomedir` (une tabulation au début de la dernière ligne) :
+
+```
+{profile}```
+
+puis :
+
+```
+pam-auth-update --enable ldap
+pam-auth-update --enable mkhomedir
+grep -E "ldap|mkhomedir" /etc/pam.d/common-*
+```
+""").format(profile=PAM_MKHOMEDIR_PROFILE), level=3)
             + instructor(tr("""
 **Solution.** `pam-auth-update --enable ldap` ajoute `pam_ldap.so minimum_uid=1000 use_first_pass`
 dans `common-auth` (après `pam_unix.so`, dont le `success=2` saute maintenant deux lignes) et des
@@ -1482,6 +1694,64 @@ Les ACL par défaut laissent tout le monde, anonymes compris, lire tout l'annuai
 Testez chaque règle avec `ldapsearch` / `ldapmodify` en anonyme, en `-D` de `{dev2}`, de
 `{helpdesk}` et du compte `nslcd` (depuis `m1`, par exemple).
 """).format(helpdesk=helpdesk["login"], nslcd_dn=NSLCD_DN, nslcd_pw=d.nslcd_password, dev2=dev2["login"])
+            + hint(tr("""
+**Indice 1.** La syntaxe de `olcAccess`, l'ordre d'évaluation, la clause `set=…` et le LDIF qui remplace toute la
+liste sont dans la section @@ref:acl@@ ; les classes du compte de service, dans le tableau de la section
+@@ref:ldap@@ ; `binddn` et `bindpw`, dans la section @@ref:client@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Créez le compte `nslcd` et déclarez-le sur `m1` **avant** de fermer l'annuaire aux anonymes : dans
+  l'autre ordre, `m1` perd ses comptes entre les deux. `getent -s ldap passwd {dev2}` interroge l'annuaire
+  sans passer par le cache de `m1` (`nscd`).
+- La règle la plus précise d'abord : `userPassword`, puis les attributs que le *helpdesk* modifie, puis
+  `to *`. Seule la première clause `to` qui convient est lue : chacune doit donc donner tous les droits
+  utiles sur ses attributs, `by users read` compris pour le téléphone.
+- Sur `userPassword`, sans `by anonymous auth`, plus personne ne s'authentifie : tous les binds
+  répondent `Invalid credentials (49)`, sauf celui de l'administrateur.
+- En anonyme, la recherche doit répondre `No such object (32)` ; une modification du téléphone d'un
+  autre en `-D` de `{dev2}`, `Insufficient access (50)`.
+""").format(dev2=dev2["login"]), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldap1`, le compte de service :
+
+```
+ldapadd -x -D {admin} -w {admin_pw} <<EOF
+dn: {nslcd_dn}
+objectClass: simpleSecurityObject
+objectClass: organizationalRole
+cn: nslcd
+userPassword: $(slappasswd -s {nslcd_pw})
+EOF
+```
+
+Sur `m1`, à la fin de `/etc/nslcd.conf` :
+
+```
+binddn {nslcd_dn}
+bindpw {nslcd_pw}
+```
+
+puis `systemctl restart nslcd`. Enfin, sur `ldap1`, les règles (la première commande cherche le DN de la
+base ; la clause de `{repl_dn}` ne sert qu'au bonus) :
+
+```
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+replace: olcAccess
+olcAccess: {{0}}{acl0}
+olcAccess: {{1}}{acl1}
+olcAccess: {{2}}{acl2}
+olcAccess: {{3}}{acl3}
+EOF
+```
+""").format(admin=ADMIN_DN, admin_pw=d.admin_password, nslcd_dn=NSLCD_DN, nslcd_pw=d.nslcd_password,
+                  suffix=SUFFIX, acl0=solution_access()[0], acl1=solution_access()[1],
+                  acl2=solution_access()[2], acl3=solution_access()[3], repl_dn=REPLICATOR_DN), level=3)
             + instructor(tr("""
 **Solution** (`ldapmodify -Y EXTERNAL -H ldapi:///`, `replace: olcAccess` sur
 `olcDatabase={{1}}mdb,cn=config`) :
@@ -1560,6 +1830,74 @@ Sur `ldap1` (section @@ref:tls@@) :
 5. Sur `m1`, passez `nslcd` en LDAPS (`uri ldaps://ldap1.corp.lan/`, `tls_cacertfile /etc/ldap/ca.crt`)
    ou en STARTTLS (`ssl start_tls`), redémarrez-le et vérifiez `getent passwd {dev2}` et un `su`.
 """).format(dev2=dev2["login"])
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:tls@@ : les commandes `openssl`, le LDIF des trois attributs, l'adresse
+d'écoute, `olcSecurity`, les réglages des clients et le sens des messages d'erreur ; les lignes TLS de
+`/etc/nslcd.conf` sont aussi dans la section @@ref:client@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Other (e.g., implementation specific) error (80)` au `ldapmodify` : la clé n'est pas celle du
+  certificat, ou `openldap` ne peut pas lire un des trois fichiers (droits, ou fichier sous `/root`).
+- Le nom du certificat est le nom complet, `ldap1.corp.lan` : demandez-le ainsi, pas `ldap1` ni
+  l'adresse.
+- `Can't contact LDAP server (-1)` en LDAPS : `ss -tlnp` montre-t-il 636 (`SLAPD_SERVICES`, puis
+  redémarrage) ? `TLS_CACERT` nomme-t-il un fichier lisible ? L'option `-d 1` donne la raison.
+- Posez `olcSecurity` en **dernier**, quand `nslcd` passe déjà par TLS : sinon son bind est refusé et
+  `m1` perd ses comptes.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldap1`, le certificat, sa déclaration et le port 636 :
+
+```
+mkdir -p /etc/ldap/tls && cd /etc/ldap/tls && cp /root/ca/ca.crt .
+openssl genrsa -out ldap1.key 2048
+openssl req -new -key ldap1.key -subj "/CN=ldap1.corp.lan" \\
+  -addext "subjectAltName=DNS:ldap1.corp.lan" -out ldap1.csr
+openssl x509 -req -in ldap1.csr -CA /root/ca/ca.crt -CAkey /root/ca/ca.key -CAcreateserial \\
+  -days 365 -copy_extensions copy -out ldap1.crt
+chown root:openldap ldap1.key && chmod 640 ldap1.key
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: cn=config
+changetype: modify
+replace: olcTLSCACertificateFile
+olcTLSCACertificateFile: /etc/ldap/tls/ca.crt
+-
+replace: olcTLSCertificateFile
+olcTLSCertificateFile: /etc/ldap/tls/ldap1.crt
+-
+replace: olcTLSCertificateKeyFile
+olcTLSCertificateKeyFile: /etc/ldap/tls/ldap1.key
+EOF
+sed -i 's|^SLAPD_SERVICES=.*|SLAPD_SERVICES="ldap:/// ldaps:/// ldapi:///"|' /etc/default/slapd
+systemctl restart slapd
+echo "TLS_CACERT /etc/ldap/tls/ca.crt" >> /etc/ldap/ldap.conf
+```
+
+Sur `m1`, `nslcd` en LDAPS :
+
+```
+echo "TLS_CACERT /etc/ldap/ca.crt" >> /etc/ldap/ldap.conf
+sed -i 's|^uri .*|uri ldaps://ldap1.corp.lan/|' /etc/nslcd.conf
+echo "tls_cacertfile /etc/ldap/ca.crt" >> /etc/nslcd.conf
+systemctl restart nslcd
+getent passwd {dev2}
+```
+
+Enfin, sur `ldap1`, les binds en clair refusés :
+
+```
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+replace: olcSecurity
+olcSecurity: simple_bind=128
+EOF
+```
+""").format(suffix=SUFFIX, dev2=dev2["login"]), level=3)
             + instructor(tr("""
 **Solution.** `mkdir /etc/ldap/tls && cd /etc/ldap/tls && cp /root/ca/ca.crt .`,
 `openssl genrsa -out ldap1.key 2048`,
@@ -1618,6 +1956,81 @@ vide). Faites-en une copie de `ldap1` tenue à jour en permanence (section @@ref
 3. Vérifiez : les entrées sur `ldap2`, le `contextCSN` des deux serveurs, une modification faite sur
    `ldap1` visible sur `ldap2` dans la seconde ; le journal de `ldap2` en cas d'échec.
 """).format(repl_dn=REPLICATOR_DN, repl_pw=d.replicator_password)
+            + hint(tr("""
+**Indice 1.** Les trois étapes et leurs LDIF sont dans la section @@ref:replication@@ ; la syntaxe de la règle de
+`userPassword` à compléter, dans la section @@ref:acl@@ ; le compte se crée comme celui de `nslcd` (partie 4).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Depuis la partie 5, `ldapadd` sur `ldap1` répond `Confidentiality required (13)` : ajoutez
+  `-H ldapi:///` (la socket locale est déclarée sûre) ou `-ZZ`.
+- Dans la règle de `userPassword`, la clause du compte de réplication se place avant `by * none` : la
+  première clause `by` qui convient est la seule lue.
+- Copiez le certificat de la CA dans `/etc/ldap/tls/` de `ldap2` avant de déclarer `olcSyncrepl` :
+  c'est `slapd`, sous l'utilisateur `openldap`, qui le lit.
+- `ldap2` reste vide : `/var/log/syslog` de `ldap2` donne la raison à chaque essai, toutes les 5
+  secondes (`retry`). `ldap_start_tls failed (-11)` : le certificat de la CA manque ou n'est pas
+  lisible ; `ldap_sasl_bind_s failed (49)` : le compte ou son mot de passe.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ldap1`, le compte, le module, l'*overlay*, puis la règle `{{0}}` (celle de `userPassword`)
+remplacée :
+
+```
+ldapadd -x -H ldapi:/// -D {admin} -w {admin_pw} <<EOF
+dn: {repl_dn}
+objectClass: simpleSecurityObject
+objectClass: organizationalRole
+cn: replicator
+userPassword: $(slappasswd -s {repl_pw})
+EOF
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: cn=module{{0}},cn=config
+changetype: modify
+add: olcModuleLoad
+olcModuleLoad: syncprov
+
+dn: olcOverlay=syncprov,$base
+changetype: add
+objectClass: olcOverlayConfig
+objectClass: olcSyncProvConfig
+olcOverlay: syncprov
+olcSpCheckpoint: 100 10
+olcSpSessionLog: 100
+
+dn: $base
+changetype: modify
+delete: olcAccess
+olcAccess: {{0}}
+-
+add: olcAccess
+olcAccess: {{0}}{rule}
+EOF
+```
+
+Sur `ldap2` :
+
+```
+mkdir -p /etc/ldap/tls && cp /root/ca/ca.crt /etc/ldap/tls/
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+add: olcSyncrepl
+olcSyncrepl: {syncrepl}
+-
+add: olcUpdateRef
+olcUpdateRef: ldap://ldap1.corp.lan
+EOF
+```
+""").format(admin=ADMIN_DN, admin_pw=d.admin_password, repl_dn=REPLICATOR_DN,
+                  repl_pw=d.replicator_password, suffix=SUFFIX, rule=solution_access()[0],
+                  syncrepl=render_syncrepl(1, f"ldap://{fqdn('ldap1')}", REPLICATOR_DN,
+                  d.replicator_password, SUFFIX, starttls="critical", tls_cacert=f"{TLS_DIR}/ca.crt")), level=3)
             + instructor(tr("""
 **Solution.** Sur `ldap1` : l'entrée `{repl_dn}` (`simpleSecurityObject` + `organizationalRole`),
 `by dn.exact="{repl_dn}" read` dans la règle `userPassword` (déjà dans la solution de la partie 4),
@@ -2755,6 +3168,57 @@ in `common-session`. `su - {dev2}` from `student` opens the session and creates 
 4. From `ldap1` (or `ldap2`): `ssh {dev2}@m1`. Look at `/var/log/auth.log` on `m1`.
 """,
         """
+**Indice 1.** `pam-auth-update`, les fichiers `common-*` et le profil `mkhomedir` complet sont dans « PAM :
+authentifier, ouvrir la session, créer le home » de la section @@ref:client@@.
+""": """
+**Hint 1.** `pam-auth-update`, the `common-*` files and the complete `mkhomedir` profile are in "PAM:
+authenticating, opening the session, creating the home" of section @@ref:client@@.
+""",
+        """
+**Indice 2.**
+
+- `su` lancé par root ne demande aucun mot de passe et ne prouve rien : passez par `student`.
+- Dans le profil, la ligne qui suit `Session:` commence par une tabulation. Ensuite,
+  `/etc/pam.d/common-session` doit contenir une ligne `pam_mkhomedir.so` écrite par `pam-auth-update`.
+- Il n'y a rien à redémarrer : les fichiers de PAM sont relus à chaque connexion. `/home/{dev2}`
+  n'apparaît qu'à la connexion suivante.
+""": """
+**Hint 2.**
+
+- `su` run by root asks for no password and proves nothing: go through `student`.
+- In the profile, the line after `Session:` starts with a tab. After that, `/etc/pam.d/common-session`
+  must hold a line `pam_mkhomedir.so` written by `pam-auth-update`.
+- There is nothing to restart: the files of PAM are read again at each login. `/home/{dev2}` appears
+  only at the next login.
+""",
+        """
+**Indice 3.** Sur `m1`, dans `/usr/share/pam-configs/mkhomedir` (une tabulation au début de la dernière ligne) :
+
+```
+{profile}```
+
+puis :
+
+```
+pam-auth-update --enable ldap
+pam-auth-update --enable mkhomedir
+grep -E "ldap|mkhomedir" /etc/pam.d/common-*
+```
+""": """
+**Hint 3.** On `m1`, in `/usr/share/pam-configs/mkhomedir` (a tab at the beginning of the last line):
+
+```
+{profile}```
+
+then:
+
+```
+pam-auth-update --enable ldap
+pam-auth-update --enable mkhomedir
+grep -E "ldap|mkhomedir" /etc/pam.d/common-*
+```
+""",
+        """
 1. `{leaver}` quitte l'entreprise : supprimez son entrée (`ldapdelete`) et retirez-la des groupes
    dont elle est membre (`ldapmodify`, `delete: memberUid`).
 2. `{dev1}` change son mot de passe **elle-même** (en `-D` de sa propre entrée, pas en
@@ -2766,6 +3230,62 @@ in `common-session`. `su - {dev2}` from `student` opens the session and creates 
 2. `{dev1}` changes their password **themselves** (as `-D` of their own entry, not as the
    administrator): `ldappasswd`; new password **`{new_pw}`**. Check with `ldapwhoami` that the
    old one is refused (`Invalid credentials (49)`) and the new one accepted.
+""",
+        """
+**Indice 1.** `ldapdelete`, `ldapmodify` et `ldappasswd` ont chacun un exemple dans la section @@ref:openldap@@ ; la
+forme d'une modification (`changetype: modify`) est à la fin de « Le format LDIF », section
+@@ref:ldap@@.
+""": """
+**Hint 1.** `ldapdelete`, `ldapmodify` and `ldappasswd` each have an example in section @@ref:openldap@@; the form
+of a modification (`changetype: modify`) is at the end of "The LDIF format", section @@ref:ldap@@.
+""",
+        """
+**Indice 2.**
+
+- Supprimer l'entrée ne touche pas aux groupes : la recherche `(memberUid={leaver})` sous
+  `ou=groups,{suffix}` montre ceux qui la citent encore.
+- Sous `delete: memberUid`, donnez la valeur à retirer. Sans cette ligne, **tous** les membres du groupe
+  disparaissent.
+- `ldappasswd` sans DN à la fin change le mot de passe de l'identité donnée à `-D` ; l'ancien mot de
+  passe est celui de `-w` (ou `-W`), le nouveau celui de `-s`.
+""": """
+**Hint 2.**
+
+- Deleting the entry does not touch the groups: the search `(memberUid={leaver})` under
+  `ou=groups,{suffix}` shows those that still name it.
+- Under `delete: memberUid`, give the value to remove. Without that line, **all** the members of the
+  group disappear.
+- `ldappasswd` without a DN at the end changes the password of the identity given to `-D`; the old
+  password is the one of `-w` (or `-W`), the new one that of `-s`.
+""",
+        """
+**Indice 3.** Sur `ldap1` :
+
+```
+ldapdelete -x -D {admin} -w {admin_pw} "{leaver_dn}"
+ldapmodify -x -D {admin} -w {admin_pw} <<EOF
+dn: {staff_dn}
+changetype: modify
+delete: memberUid
+memberUid: {leaver}
+EOF
+ldappasswd -x -D {dev1_dn} -w {old_pw} -s {new_pw}
+ldapwhoami -x -D {dev1_dn} -w {new_pw}
+```
+""": """
+**Hint 3.** On `ldap1`:
+
+```
+ldapdelete -x -D {admin} -w {admin_pw} "{leaver_dn}"
+ldapmodify -x -D {admin} -w {admin_pw} <<EOF
+dn: {staff_dn}
+changetype: modify
+delete: memberUid
+memberUid: {leaver}
+EOF
+ldappasswd -x -D {dev1_dn} -w {old_pw} -s {new_pw}
+ldapwhoami -x -D {dev1_dn} -w {new_pw}
+```
 """,
         """
 Créez les cinq personnes du tableau de l'organisation du TP (entrées `uid=<login>,ou=people,{suffix}`,
@@ -2783,6 +3303,115 @@ the members as `memberUid`). The passwords must be **hashed** in the LDIF (`slap
 Check every password with `ldapwhoami -x -D uid=<login>,ou=people,{suffix} -W` and look at what the
 directory answers to an anonymous search: `ldapsearch -x -b ou=people,{suffix} uid userPassword`,
 then the same as `-D` of a person and as `-D` of the administrator.
+""",
+        """
+**Indice 1.** Un modèle complet d'une personne est dans « Le format LDIF » de la section @@ref:ldap@@, les classes et
+leurs attributs dans le tableau de la même section ; les groupes et les mots de passe hachés sont dans
+la section @@ref:posix@@. Les valeurs sont dans les deux tableaux de la question « Organisation du TP ».
+""": """
+**Hint 1.** A complete model of a person is in "The LDIF format" of section @@ref:ldap@@, the classes and their
+attributes in the table of the same section; the groups and the hashed passwords are in section
+@@ref:posix@@. The values are in the two tables of the question about the organisation of the lab.
+""",
+        """
+**Indice 2.**
+
+- `Object class violation (65)` : la ligne `additional info` nomme l'attribut obligatoire qui manque ;
+  `sn` et `homeDirectory` sont les plus oubliés.
+- `memberUid` contient un login (`uid`), pas un DN, une ligne par membre. Le groupe primaire d'une
+  personne est son `gidNumber`, le même pour les cinq.
+- `ldapsearch` affiche `userPassword::` en base64 : passez la valeur à `base64 -d`, le résultat doit
+  commencer par `{SSHA}`. Un mot de passe en clair accepte aussi le bind, mais il n'est pas haché.
+""": """
+**Hint 2.**
+
+- `Object class violation (65)`: the `additional info` line names the mandatory attribute that is
+  missing; `sn` and `homeDirectory` are the ones most often forgotten.
+- `memberUid` holds a login (`uid`), not a DN, one line per member. The primary group of a person is
+  their `gidNumber`, the same for the five.
+- `ldapsearch` prints `userPassword::` in base64: give the value to `base64 -d`, the result must start
+  with `{SSHA}`. A password in clear text accepts the bind too, but it is not hashed.
+""",
+        """
+**Indice 3.** Sur `ldap1`, une boucle du shell écrit les cinq personnes dans `/root/people.ldif` (vous pouvez aussi
+les taper une par une) :
+
+```
+while IFS=, read -r login first last uid password; do
+cat <<END
+dn: uid=$login,ou=people,{suffix}
+objectClass: inetOrgPerson
+objectClass: posixAccount
+objectClass: shadowAccount
+uid: $login
+cn: $first $last
+sn: $last
+givenName: $first
+uidNumber: $uid
+gidNumber: {gid}
+homeDirectory: /home/$login
+loginShell: /bin/bash
+mail: $login@{domain}
+userPassword: $(slappasswd -s $password)
+
+END
+done > /root/people.ldif <<LIST
+{rows}
+LIST
+```
+
+Les groupes, dans `/root/groups.ldif` :
+
+```
+{groups}
+```
+
+puis :
+
+```
+ldapadd -x -D {admin} -w {admin_pw} -f /root/people.ldif
+ldapadd -x -D {admin} -w {admin_pw} -f /root/groups.ldif
+```
+""": """
+**Hint 3.** On `ldap1`, a shell loop writes the five people into `/root/people.ldif` (you can also type them one by
+one):
+
+```
+while IFS=, read -r login first last uid password; do
+cat <<END
+dn: uid=$login,ou=people,{suffix}
+objectClass: inetOrgPerson
+objectClass: posixAccount
+objectClass: shadowAccount
+uid: $login
+cn: $first $last
+sn: $last
+givenName: $first
+uidNumber: $uid
+gidNumber: {gid}
+homeDirectory: /home/$login
+loginShell: /bin/bash
+mail: $login@{domain}
+userPassword: $(slappasswd -s $password)
+
+END
+done > /root/people.ldif <<LIST
+{rows}
+LIST
+```
+
+The groups, in `/root/groups.ldif`:
+
+```
+{groups}
+```
+
+then:
+
+```
+ldapadd -x -D {admin} -w {admin_pw} -f /root/people.ldif
+ldapadd -x -D {admin} -w {admin_pw} -f /root/groups.ldif
+```
 """,
         """
 Les ACL par défaut laissent tout le monde, anonymes compris, lire tout l'annuaire. Écrivez les
@@ -2820,6 +3449,115 @@ The default ACLs let everybody, anonymous included, read the whole directory. Wr
 
 Test every rule with `ldapsearch` / `ldapmodify` anonymously, as `-D` of `{dev2}`, of
 `{helpdesk}` and of the `nslcd` account (from `m1`, for instance).
+""",
+        """
+**Indice 1.** La syntaxe de `olcAccess`, l'ordre d'évaluation, la clause `set=…` et le LDIF qui remplace toute la
+liste sont dans la section @@ref:acl@@ ; les classes du compte de service, dans le tableau de la section
+@@ref:ldap@@ ; `binddn` et `bindpw`, dans la section @@ref:client@@.
+""": """
+**Hint 1.** The syntax of `olcAccess`, the order of evaluation, the `set=…` clause and the LDIF that replaces the
+whole list are in section @@ref:acl@@; the classes of the service account in the table of section
+@@ref:ldap@@; `binddn` and `bindpw` in section @@ref:client@@.
+""",
+        """
+**Indice 2.**
+
+- Créez le compte `nslcd` et déclarez-le sur `m1` **avant** de fermer l'annuaire aux anonymes : dans
+  l'autre ordre, `m1` perd ses comptes entre les deux. `getent -s ldap passwd {dev2}` interroge l'annuaire
+  sans passer par le cache de `m1` (`nscd`).
+- La règle la plus précise d'abord : `userPassword`, puis les attributs que le *helpdesk* modifie, puis
+  `to *`. Seule la première clause `to` qui convient est lue : chacune doit donc donner tous les droits
+  utiles sur ses attributs, `by users read` compris pour le téléphone.
+- Sur `userPassword`, sans `by anonymous auth`, plus personne ne s'authentifie : tous les binds
+  répondent `Invalid credentials (49)`, sauf celui de l'administrateur.
+- En anonyme, la recherche doit répondre `No such object (32)` ; une modification du téléphone d'un
+  autre en `-D` de `{dev2}`, `Insufficient access (50)`.
+""": """
+**Hint 2.**
+
+- Create the `nslcd` account and declare it on `m1` **before** you close the directory to anonymous
+  clients: in the other order, `m1` loses its accounts between the two. `getent -s ldap passwd {dev2}`
+  asks the directory without the cache of `m1` (`nscd`).
+- The most specific rule first: `userPassword`, then the attributes the *helpdesk* modifies, then
+  `to *`. Only the first `to` clause that matches is read: each one must therefore give every right
+  needed on its attributes, `by users read` included for the phone.
+- On `userPassword`, without `by anonymous auth`, nobody can authenticate any more: every bind answers
+  `Invalid credentials (49)`, except the administrator's.
+- Anonymously, the search must answer `No such object (32)`; a change of somebody else's phone as `-D`
+  of `{dev2}`, `Insufficient access (50)`.
+""",
+        """
+**Indice 3.** Sur `ldap1`, le compte de service :
+
+```
+ldapadd -x -D {admin} -w {admin_pw} <<EOF
+dn: {nslcd_dn}
+objectClass: simpleSecurityObject
+objectClass: organizationalRole
+cn: nslcd
+userPassword: $(slappasswd -s {nslcd_pw})
+EOF
+```
+
+Sur `m1`, à la fin de `/etc/nslcd.conf` :
+
+```
+binddn {nslcd_dn}
+bindpw {nslcd_pw}
+```
+
+puis `systemctl restart nslcd`. Enfin, sur `ldap1`, les règles (la première commande cherche le DN de la
+base ; la clause de `{repl_dn}` ne sert qu'au bonus) :
+
+```
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+replace: olcAccess
+olcAccess: {{0}}{acl0}
+olcAccess: {{1}}{acl1}
+olcAccess: {{2}}{acl2}
+olcAccess: {{3}}{acl3}
+EOF
+```
+""": """
+**Hint 3.** On `ldap1`, the service account:
+
+```
+ldapadd -x -D {admin} -w {admin_pw} <<EOF
+dn: {nslcd_dn}
+objectClass: simpleSecurityObject
+objectClass: organizationalRole
+cn: nslcd
+userPassword: $(slappasswd -s {nslcd_pw})
+EOF
+```
+
+On `m1`, at the end of `/etc/nslcd.conf`:
+
+```
+binddn {nslcd_dn}
+bindpw {nslcd_pw}
+```
+
+then `systemctl restart nslcd`. Last, on `ldap1`, the rules (the first command looks up the DN of the
+database; the clause of `{repl_dn}` is only for the bonus):
+
+```
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+replace: olcAccess
+olcAccess: {{0}}{acl0}
+olcAccess: {{1}}{acl1}
+olcAccess: {{2}}{acl2}
+olcAccess: {{3}}{acl3}
+EOF
+```
 """,
         """
 Les droits sont décrits par les valeurs **`olcAccess`** de la base (`olcDatabase={1}mdb`), chacune
@@ -3001,6 +3739,139 @@ On `ldap1` (section @@ref:tls@@):
    or to STARTTLS (`ssl start_tls`), restart it and check `getent passwd {dev2}` and a `su`.
 """,
         """
+**Indice 1.** Tout est dans la section @@ref:tls@@ : les commandes `openssl`, le LDIF des trois attributs, l'adresse
+d'écoute, `olcSecurity`, les réglages des clients et le sens des messages d'erreur ; les lignes TLS de
+`/etc/nslcd.conf` sont aussi dans la section @@ref:client@@.
+""": """
+**Hint 1.** Everything is in section @@ref:tls@@: the `openssl` commands, the LDIF of the three attributes, the
+listening address, `olcSecurity`, the settings of the clients and what the error messages mean; the TLS
+lines of `/etc/nslcd.conf` are also in section @@ref:client@@.
+""",
+        """
+**Indice 2.**
+
+- `Other (e.g., implementation specific) error (80)` au `ldapmodify` : la clé n'est pas celle du
+  certificat, ou `openldap` ne peut pas lire un des trois fichiers (droits, ou fichier sous `/root`).
+- Le nom du certificat est le nom complet, `ldap1.corp.lan` : demandez-le ainsi, pas `ldap1` ni
+  l'adresse.
+- `Can't contact LDAP server (-1)` en LDAPS : `ss -tlnp` montre-t-il 636 (`SLAPD_SERVICES`, puis
+  redémarrage) ? `TLS_CACERT` nomme-t-il un fichier lisible ? L'option `-d 1` donne la raison.
+- Posez `olcSecurity` en **dernier**, quand `nslcd` passe déjà par TLS : sinon son bind est refusé et
+  `m1` perd ses comptes.
+""": """
+**Hint 2.**
+
+- `Other (e.g., implementation specific) error (80)` from `ldapmodify`: the key is not the one of the
+  certificate, or `openldap` cannot read one of the three files (permissions, or a file under `/root`).
+- The name of the certificate is the full name, `ldap1.corp.lan`: ask for it that way, not `ldap1` nor
+  the address.
+- `Can't contact LDAP server (-1)` over LDAPS: does `ss -tlnp` show 636 (`SLAPD_SERVICES`, then a
+  restart)? does `TLS_CACERT` name a readable file? The option `-d 1` gives the reason.
+- Set `olcSecurity` **last**, once `nslcd` already goes through TLS: otherwise its bind is refused and
+  `m1` loses its accounts.
+""",
+        """
+**Indice 3.** Sur `ldap1`, le certificat, sa déclaration et le port 636 :
+
+```
+mkdir -p /etc/ldap/tls && cd /etc/ldap/tls && cp /root/ca/ca.crt .
+openssl genrsa -out ldap1.key 2048
+openssl req -new -key ldap1.key -subj "/CN=ldap1.corp.lan" \\
+  -addext "subjectAltName=DNS:ldap1.corp.lan" -out ldap1.csr
+openssl x509 -req -in ldap1.csr -CA /root/ca/ca.crt -CAkey /root/ca/ca.key -CAcreateserial \\
+  -days 365 -copy_extensions copy -out ldap1.crt
+chown root:openldap ldap1.key && chmod 640 ldap1.key
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: cn=config
+changetype: modify
+replace: olcTLSCACertificateFile
+olcTLSCACertificateFile: /etc/ldap/tls/ca.crt
+-
+replace: olcTLSCertificateFile
+olcTLSCertificateFile: /etc/ldap/tls/ldap1.crt
+-
+replace: olcTLSCertificateKeyFile
+olcTLSCertificateKeyFile: /etc/ldap/tls/ldap1.key
+EOF
+sed -i 's|^SLAPD_SERVICES=.*|SLAPD_SERVICES="ldap:/// ldaps:/// ldapi:///"|' /etc/default/slapd
+systemctl restart slapd
+echo "TLS_CACERT /etc/ldap/tls/ca.crt" >> /etc/ldap/ldap.conf
+```
+
+Sur `m1`, `nslcd` en LDAPS :
+
+```
+echo "TLS_CACERT /etc/ldap/ca.crt" >> /etc/ldap/ldap.conf
+sed -i 's|^uri .*|uri ldaps://ldap1.corp.lan/|' /etc/nslcd.conf
+echo "tls_cacertfile /etc/ldap/ca.crt" >> /etc/nslcd.conf
+systemctl restart nslcd
+getent passwd {dev2}
+```
+
+Enfin, sur `ldap1`, les binds en clair refusés :
+
+```
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+replace: olcSecurity
+olcSecurity: simple_bind=128
+EOF
+```
+""": """
+**Hint 3.** On `ldap1`, the certificate, its declaration and port 636:
+
+```
+mkdir -p /etc/ldap/tls && cd /etc/ldap/tls && cp /root/ca/ca.crt .
+openssl genrsa -out ldap1.key 2048
+openssl req -new -key ldap1.key -subj "/CN=ldap1.corp.lan" \\
+  -addext "subjectAltName=DNS:ldap1.corp.lan" -out ldap1.csr
+openssl x509 -req -in ldap1.csr -CA /root/ca/ca.crt -CAkey /root/ca/ca.key -CAcreateserial \\
+  -days 365 -copy_extensions copy -out ldap1.crt
+chown root:openldap ldap1.key && chmod 640 ldap1.key
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: cn=config
+changetype: modify
+replace: olcTLSCACertificateFile
+olcTLSCACertificateFile: /etc/ldap/tls/ca.crt
+-
+replace: olcTLSCertificateFile
+olcTLSCertificateFile: /etc/ldap/tls/ldap1.crt
+-
+replace: olcTLSCertificateKeyFile
+olcTLSCertificateKeyFile: /etc/ldap/tls/ldap1.key
+EOF
+sed -i 's|^SLAPD_SERVICES=.*|SLAPD_SERVICES="ldap:/// ldaps:/// ldapi:///"|' /etc/default/slapd
+systemctl restart slapd
+echo "TLS_CACERT /etc/ldap/tls/ca.crt" >> /etc/ldap/ldap.conf
+```
+
+On `m1`, `nslcd` over LDAPS:
+
+```
+echo "TLS_CACERT /etc/ldap/ca.crt" >> /etc/ldap/ldap.conf
+sed -i 's|^uri .*|uri ldaps://ldap1.corp.lan/|' /etc/nslcd.conf
+echo "tls_cacertfile /etc/ldap/ca.crt" >> /etc/nslcd.conf
+systemctl restart nslcd
+getent passwd {dev2}
+```
+
+Last, on `ldap1`, the clear-text binds refused:
+
+```
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+replace: olcSecurity
+olcSecurity: simple_bind=128
+EOF
+```
+""",
+        """
 Sur `ldap1`, en root, explorez `cn=config` avec `ldapsearch -Y EXTERNAL -H ldapi:///` (section
 @@ref:openldap@@ de l'onglet Informations) : la base de données de l'annuaire
 (`"(olcDatabase=*)"`), les schémas chargés (`-b cn=schema,cn=config -s one`), et le contenu de la
@@ -3026,6 +3897,62 @@ database (`ldapsearch -x -b dc=corp,dc=lan`: what does it answer?). Look also at
 - The password of the administrator (`olcRootPW`) is stored: @@{rootpw:>in the clear>>>clear|hashed (SSHA)>>>hashed|absent>>>absent}@@
 """,
         """
+**Indice 1.** Le tableau des entrées de `cn=config` et les commandes qui les lisent sont dans la section
+@@ref:openldap@@ ; le rôle des schémas et des classes, dans la section @@ref:ldap@@ (« objectClass et
+schémas »).
+""": """
+**Hint 1.** The table of the entries of `cn=config` and the commands that read them are in section
+@@ref:openldap@@; what the schemas and the classes are for, in section @@ref:ldap@@ ("objectClass and
+schemas").
+""",
+        """
+**Indice 1.** Pour les champs : dans l'entrée de la base de l'annuaire, l'administrateur est la valeur de `olcRootDN`,
+le type est le mot qui suit `{1}` dans `olcDatabase`, le répertoire est `olcDbDirectory`, et le début
+de `olcRootPW` dit sous quelle forme le mot de passe est stocké (section @@ref:posix@@). Le schéma est
+le nom qui suit `{N}` dans le DN trouvé par le filtre sur `olcObjectClasses`.
+""": """
+**Hint 1.** For the fields: in the entry of the database of the directory, the administrator is the value of
+`olcRootDN`, the type is the word after `{1}` in `olcDatabase`, the directory is `olcDbDirectory`, and
+the beginning of `olcRootPW` tells in which form the password is stored (section @@ref:posix@@). The
+schema is the name after `{N}` in the DN found by the filter on `olcObjectClasses`.
+""",
+        """
+**Indice 2.**
+
+- `-Y EXTERNAL` et `-x` s'excluent : `cn=config` se lit avec `-Y EXTERNAL -H ldapi:///`, en root sur
+  `ldap1` ; en anonyme (`-x`), la même recherche répond `No such object (32)`.
+- Le filtre `(olcDatabase=*)` rend trois entrées. Celle de l'annuaire est la seule qui a un attribut
+  `olcSuffix` : ne lisez pas le `olcRootDN` d'une autre.
+- Un schéma est une entrée `cn={N}nom,cn=schema,cn=config` ; ses classes sont les valeurs de son
+  attribut `olcObjectClasses`, dans lequel un filtre peut chercher un mot.
+""": """
+**Hint 2.**
+
+- `-Y EXTERNAL` and `-x` exclude each other: `cn=config` is read with `-Y EXTERNAL -H ldapi:///`, as
+  root on `ldap1`; anonymously (`-x`), the same search answers `No such object (32)`.
+- The filter `(olcDatabase=*)` returns three entries. The one of the directory is the only one with an
+  `olcSuffix` attribute: do not read the `olcRootDN` of another one.
+- A schema is an entry `cn={N}name,cn=schema,cn=config`; its classes are the values of its attribute
+  `olcObjectClasses`, in which a filter can look for a word.
+""",
+        """
+**Indice 3.** Sur `ldap1`, la base de l'annuaire, le schéma cherché, puis le contenu de la base :
+
+```
+ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=config -LLL "(olcSuffix={suffix})"
+ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=schema,cn=config -LLL "(olcObjectClasses=*posixAccount*)" dn
+ldapsearch -x -b {suffix}
+```
+""": """
+**Hint 3.** On `ldap1`, the database of the directory, the schema looked for, then the content of the database:
+
+```
+ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=config -LLL "(olcSuffix={suffix})"
+ldapsearch -Y EXTERNAL -H ldapi:/// -b cn=schema,cn=config -LLL "(olcObjectClasses=*posixAccount*)" dn
+ldapsearch -x -b {suffix}
+```
+""",
+        """
 Sur `m1` (section @@ref:client@@) : configurez `/etc/nslcd.conf` (`uri ldap://ldap1.corp.lan/`,
 `base {suffix}`), démarrez `nslcd` (`systemctl start nslcd`), ajoutez la source `ldap` aux bases
 `passwd`, `group` et `shadow` de `/etc/nsswitch.conf`. Vérifiez : `getent passwd {dev2}`,
@@ -3035,6 +3962,69 @@ On `m1` (section @@ref:client@@): configure `/etc/nslcd.conf` (`uri ldap://ldap1
 `base {suffix}`), start `nslcd` (`systemctl start nslcd`), add the `ldap` source to the
 `passwd`, `group` and `shadow` databases of `/etc/nsswitch.conf`. Check: `getent passwd {dev2}`,
 `getent group dev`, `id {dev2}`, `getent shadow {dev2}`. What does `getent passwd {leaver}` give?
+""",
+        """
+**Indice 1.** Les lignes de `/etc/nsswitch.conf`, un `/etc/nslcd.conf` complet et les vérifications sont dans
+« NSS : getent, id, les sources de nsswitch.conf » de la section @@ref:client@@ ; les options de
+`nslcd`, dans `man nslcd.conf`.
+""": """
+**Hint 1.** The lines of `/etc/nsswitch.conf`, a complete `/etc/nslcd.conf` and the checks are in "NSS: getent, id,
+the sources of nsswitch.conf" of section @@ref:client@@; the options of `nslcd` are in
+`man nslcd.conf`.
+""",
+        """
+**Indice 2.**
+
+- **Remplacez** les lignes `uri` et `base` d'exemple au lieu d'en ajouter : avec deux lignes `uri`,
+  `nslcd` a deux serveurs.
+- Sur `m1` tourne aussi `nscd`, le cache de `getent`, qui garde même les réponses vides :
+  `getent -s ldap passwd {dev2}` interroge toujours l'annuaire, `nscd -i passwd` et `nscd -i group`
+  vident le cache.
+- Toujours rien : arrêtez le service, lancez `nslcd -d` dans un terminal et ce `getent -s ldap` dans un
+  autre. Les lignes affichées montrent la base (`myldap_search`), le serveur (`ldap_initialize`) et
+  l'erreur ; `No such object` vient d'une mauvaise `base`.
+""": """
+**Hint 2.**
+
+- **Replace** the example lines `uri` and `base` instead of adding some: with two `uri` lines, `nslcd`
+  has two servers.
+- `nscd`, the cache of `getent`, also runs on `m1` and keeps even the empty answers:
+  `getent -s ldap passwd {dev2}` always asks the directory, `nscd -i passwd` and `nscd -i group` empty
+  the cache.
+- Still nothing: stop the service, run `nslcd -d` in one terminal and this `getent -s ldap` in another.
+  The lines printed show the base (`myldap_search`), the server (`ldap_initialize`) and the error;
+  `No such object` comes from a wrong `base`.
+""",
+        """
+**Indice 3.** Sur `m1`, dans `/etc/nslcd.conf` :
+
+```
+{conf}```
+
+puis, une seule fois :
+
+```
+sed -i -E '/^(passwd|group|shadow):/ s/$/ ldap/' /etc/nsswitch.conf
+grep ldap /etc/nsswitch.conf
+systemctl restart nslcd
+nscd -i passwd; nscd -i group
+getent passwd {dev2}
+```
+""": """
+**Hint 3.** On `m1`, in `/etc/nslcd.conf`:
+
+```
+{conf}```
+
+then, once only:
+
+```
+sed -i -E '/^(passwd|group|shadow):/ s/$/ ldap/' /etc/nsswitch.conf
+grep ldap /etc/nsswitch.conf
+systemctl restart nslcd
+nscd -i passwd; nscd -i group
+getent passwd {dev2}
+```
 """,
         """
 Un compte Unix est défini par les champs de `/etc/passwd` (`login:x:uid:gid:gecos:home:shell`),
@@ -3192,6 +4182,147 @@ database). Make it a copy of `ldap1` kept up to date permanently (section @@ref:
    `ldap1` visible on `ldap2` within the second; the log of `ldap2` on failure.
 """,
         """
+**Indice 1.** Les trois étapes et leurs LDIF sont dans la section @@ref:replication@@ ; la syntaxe de la règle de
+`userPassword` à compléter, dans la section @@ref:acl@@ ; le compte se crée comme celui de `nslcd` (partie 4).
+""": """
+**Hint 1.** The three steps and their LDIF are in section @@ref:replication@@; the syntax of the rule of
+`userPassword` to complete in section @@ref:acl@@; the account is created like the one of `nslcd` (part 4).
+""",
+        """
+**Indice 2.**
+
+- Depuis la partie 5, `ldapadd` sur `ldap1` répond `Confidentiality required (13)` : ajoutez
+  `-H ldapi:///` (la socket locale est déclarée sûre) ou `-ZZ`.
+- Dans la règle de `userPassword`, la clause du compte de réplication se place avant `by * none` : la
+  première clause `by` qui convient est la seule lue.
+- Copiez le certificat de la CA dans `/etc/ldap/tls/` de `ldap2` avant de déclarer `olcSyncrepl` :
+  c'est `slapd`, sous l'utilisateur `openldap`, qui le lit.
+- `ldap2` reste vide : `/var/log/syslog` de `ldap2` donne la raison à chaque essai, toutes les 5
+  secondes (`retry`). `ldap_start_tls failed (-11)` : le certificat de la CA manque ou n'est pas
+  lisible ; `ldap_sasl_bind_s failed (49)` : le compte ou son mot de passe.
+""": """
+**Hint 2.**
+
+- Since part 5, `ldapadd` on `ldap1` answers `Confidentiality required (13)`: add `-H ldapi:///` (the
+  local socket is declared safe) or `-ZZ`.
+- In the rule of `userPassword`, the clause of the replication account goes before `by * none`: the
+  first `by` clause that matches is the only one read.
+- Copy the certificate of the CA into `/etc/ldap/tls/` of `ldap2` before you declare `olcSyncrepl`: it
+  is `slapd`, as the user `openldap`, that reads it.
+- `ldap2` stays empty: `/var/log/syslog` of `ldap2` gives the reason at each try, every 5 seconds
+  (`retry`). `ldap_start_tls failed (-11)`: the certificate of the CA is missing or not readable;
+  `ldap_sasl_bind_s failed (49)`: the account or its password.
+""",
+        """
+**Indice 3.** Sur `ldap1`, le compte, le module, l'*overlay*, puis la règle `{{0}}` (celle de `userPassword`)
+remplacée :
+
+```
+ldapadd -x -H ldapi:/// -D {admin} -w {admin_pw} <<EOF
+dn: {repl_dn}
+objectClass: simpleSecurityObject
+objectClass: organizationalRole
+cn: replicator
+userPassword: $(slappasswd -s {repl_pw})
+EOF
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: cn=module{{0}},cn=config
+changetype: modify
+add: olcModuleLoad
+olcModuleLoad: syncprov
+
+dn: olcOverlay=syncprov,$base
+changetype: add
+objectClass: olcOverlayConfig
+objectClass: olcSyncProvConfig
+olcOverlay: syncprov
+olcSpCheckpoint: 100 10
+olcSpSessionLog: 100
+
+dn: $base
+changetype: modify
+delete: olcAccess
+olcAccess: {{0}}
+-
+add: olcAccess
+olcAccess: {{0}}{rule}
+EOF
+```
+
+Sur `ldap2` :
+
+```
+mkdir -p /etc/ldap/tls && cp /root/ca/ca.crt /etc/ldap/tls/
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+add: olcSyncrepl
+olcSyncrepl: {syncrepl}
+-
+add: olcUpdateRef
+olcUpdateRef: ldap://ldap1.corp.lan
+EOF
+```
+""": """
+**Hint 3.** On `ldap1`, the account, the module, the *overlay*, then the rule `{{0}}` (the one of `userPassword`)
+replaced:
+
+```
+ldapadd -x -H ldapi:/// -D {admin} -w {admin_pw} <<EOF
+dn: {repl_dn}
+objectClass: simpleSecurityObject
+objectClass: organizationalRole
+cn: replicator
+userPassword: $(slappasswd -s {repl_pw})
+EOF
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: cn=module{{0}},cn=config
+changetype: modify
+add: olcModuleLoad
+olcModuleLoad: syncprov
+
+dn: olcOverlay=syncprov,$base
+changetype: add
+objectClass: olcOverlayConfig
+objectClass: olcSyncProvConfig
+olcOverlay: syncprov
+olcSpCheckpoint: 100 10
+olcSpSessionLog: 100
+
+dn: $base
+changetype: modify
+delete: olcAccess
+olcAccess: {{0}}
+-
+add: olcAccess
+olcAccess: {{0}}{rule}
+EOF
+```
+
+On `ldap2`:
+
+```
+mkdir -p /etc/ldap/tls && cp /root/ca/ca.crt /etc/ldap/tls/
+base=$(ldapsearch -Q -Y EXTERNAL -H ldapi:/// -b cn=config -LLL \\
+       "(olcSuffix={suffix})" dn | sed -n 's/^dn: //p')
+ldapmodify -Y EXTERNAL -H ldapi:/// <<EOF
+dn: $base
+changetype: modify
+add: olcSyncrepl
+olcSyncrepl: {syncrepl}
+-
+add: olcUpdateRef
+olcUpdateRef: ldap://ldap1.corp.lan
+EOF
+```
+""",
+        """
 | login (`uid`) | prénom nom (`givenName`, `sn`) | `uidNumber` | `gidNumber` | groupes | mot de passe |
 |---------------|--------------------------------|-------------|-------------|---------|--------------|
 """: """
@@ -3278,6 +4409,61 @@ and `organization`, attributes `dc: corp` and `o: {org}`), then `ou=people,{suff
 `ldapsearch -x -b {suffix}` and in `/var/log/syslog`; on an error (`Object class violation`,
 `No such object`), fix the LDIF and load it again (an entry already created answers
 `Already exists (68)`: delete it or drop it from the file).
+""",
+        """
+**Indice 1.** Le format LDIF et le tableau des classes avec leurs attributs obligatoires sont dans la section
+@@ref:ldap@@ ; les options de `ldapadd`, dans la section @@ref:openldap@@ ; le mot de passe de
+l'administrateur, dans la question « Organisation du TP ».
+""": """
+**Hint 1.** The LDIF format and the table of the classes with their mandatory attributes are in section
+@@ref:ldap@@; the options of `ldapadd` in section @@ref:openldap@@; the password of the administrator
+in the question about the organisation of the lab.
+""",
+        """
+**Indice 2.**
+
+- Trois entrées séparées par une ligne vide, la racine en premier : une unité dont le parent n'existe
+  pas encore est refusée avec `No such object (32)`.
+- L'attribut du RDN doit être dans l'entrée : `dc: corp` pour la racine, `ou: people` pour l'unité des
+  personnes.
+- `ldapadd` s'arrête à la première erreur, mais les entrées d'avant sont créées : retirez-les du
+  fichier avant de recommencer, ou ajoutez `-c`, qui continue après une erreur.
+""": """
+**Hint 2.**
+
+- Three entries separated by an empty line, the root first: a unit whose parent does not exist yet is
+  refused with `No such object (32)`.
+- The attribute of the RDN must be in the entry: `dc: corp` for the root, `ou: people` for the unit of
+  the people.
+- `ldapadd` stops at the first error, but the entries before it are created: take them out of the file
+  before you try again, or add `-c`, which goes on after an error.
+""",
+        """
+**Indice 3.** Sur `ldap1`, dans `/root/base.ldif` :
+
+```
+{ldif}
+```
+
+puis :
+
+```
+ldapadd -x -D {admin} -w {admin_pw} -f /root/base.ldif
+ldapsearch -x -LLL -b {suffix}
+```
+""": """
+**Hint 3.** On `ldap1`, in `/root/base.ldif`:
+
+```
+{ldif}
+```
+
+then:
+
+```
+ldapadd -x -D {admin} -w {admin_pw} -f /root/base.ldif
+ldapsearch -x -LLL -b {suffix}
+```
 """,
         "Solution de référence : les deux serveurs sont reconstruits à neuf, puis l'annuaire complet, les ACL, TLS, la réplication et le client m1 (nslcd, NSS, PAM) sont configurés ; le travail en cours sur les serveurs est perdu": 'Reference solution: both servers are rebuilt from scratch, then the whole directory, the ACLs, TLS, replication and the client m1 (nslcd, NSS, PAM) are configured; the work in progress on the servers is lost',
         """

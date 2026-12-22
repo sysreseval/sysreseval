@@ -33,7 +33,7 @@ from datetime import datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Dict, List
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from fakelog import fakelog_content
 from ips import random_ipv4networks, random_ipv4s
@@ -1002,6 +1002,37 @@ Sections @@ref:shell@@ to @@ref:read@@ of the Informations tab. On `explore`:
 
 Answer below.
 """).format(manual=MANUAL, reports=REPORTS, blob=BLOB, budget=BUDGET)
+            + hint(tr("""
+**Hint 1.** The options of `ls` (hidden files, long format, sort by date) and the arrow of a
+symbolic link are in section @@ref:tree@@; printing one line of a file is at the end of section
+@@ref:read@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `ls` alone does not show the names that start with a dot. Every home directory also holds
+  `.bashrc`, `.profile` and `.bash_logout`, which are normal: look for a hidden file that only one
+  of them has.
+- In `ls -l`, the third column is the owner, the fourth the group, the fifth the size in bytes. With
+  `-h` the size is rounded: it is no longer the exact number.
+- `ls -lt` puts the newest file first, `ls -ltr` last. The names of the reports tell nothing about
+  their dates.
+- `cat -n` prints the line numbers in front of the lines: the number is not a part of the line.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `explore`:
+
+```
+ls -la /home/*
+sed -n {n}p {manual}
+ls -l /srv/current
+ls -lt {reports} | head -n 2
+ls -l {blob} {budget}
+```
+
+then `cat` on the hidden file that the first command shows in one home directory only (its full
+path, for example `cat /home/zoe/.name`).
+""").format(n=d.manual_line_no, manual=MANUAL, reports=REPORTS, blob=BLOB, budget=BUDGET), level=3)
             + instructor(tr("""
 **Solution.** `ls -la /home/*` shows `/home/{user}/{hidden}`, read with `cat`; `sed -n {n}p {manual}`;
 `ls -l /srv/current` (or `readlink /srv/current`); `ls -lt {reports} | head -n 2`; `ls -l {blob}` or
@@ -1016,6 +1047,16 @@ Answer below.
 - the size of `{blob}` in bytes: @@{{size:[0-9]+}}@@
 - the owner (login) of `{budget}`: @@{{owner:.+}}@@
 """).format(n=d.manual_line_no, manual=MANUAL, reports=REPORTS, blob=BLOB, budget=BUDGET)
+            + hint(tr("""
+**Hint 1.**
+
+- The code word: the last word of the hidden file.
+- The line of `{manual}`: `sed -n` with its number and `p` prints it alone, ready to be copied
+  whole.
+- The release: what `ls -l /srv/current` writes after the arrow `->`, without `releases/`.
+- The newest report: the first file of `ls -lt`.
+- The size and the owner: the fifth and the third columns of `ls -l`.
+""").format(manual=MANUAL))
             + instructor(tr("""
 **Answers.** `{token}`; `{line}`; `{release}`; `{newest}`; {size}; `{owner}`.
 """).format(**q1_answers)),
@@ -1043,6 +1084,33 @@ Section @@ref:find@@. On `explore`, the archive `{archive}` holds about 150 file
 directories: looking at them one by one would take too long, `find` does it. Answer with absolute
 paths.
 """).format(archive=ARCHIVE)
+            + hint(tr("""
+**Hint 1.** Section @@ref:find@@ has one example for each test (name, type, size, date, owner,
+permissions); the command that tells the type of a file from its content is in the table of section
+@@ref:read@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- One question, one `find`: its first argument is the directory to walk, then come the tests.
+- The sign counts: `+` means more than, `-` less than, a number without a sign exactly that number.
+- Directories have a name and a date too, and may pass the same test: when files are asked for, add
+  `-type f`.
+- Quote the pattern of `-name`. Without quotes the shell may replace it first, and `find` then
+  answers `paths must precede expression`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `explore`, one command per answer, in the order of the form:
+
+```
+find {archive} -type f -size +5M
+find {archive} -type f -name '*.conf' | wc -l
+find {archive} -type f -mtime -7
+find {archive} -type f -user {user}
+find {archive} -type f -perm -o=w
+file {notes}/*
+```
+""").format(archive=ARCHIVE, user=d.owner_user, notes=NOTES), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1063,6 +1131,15 @@ file {notes}/*
 - the only file that everybody may write: @@{{writable:/.+}}@@
 - among the `.txt` files of `{notes}`, the one that is really a compressed file: @@{{disguised:/.+}}@@
 """).format(user=d.owner_user, notes=NOTES)
+            + hint(tr("""
+**Hint 1.**
+
+- The files: when the tests are right, `find` prints a single line, the absolute path to copy.
+  Several lines mean that a test is missing (`-type f`) or that its sign is wrong.
+- The number: add `| wc -l` to the command instead of counting by hand.
+- The compressed file: `file` prints one line per name; look for the one that does not say `text`,
+  and write its full path.
+"""))
             + instructor(tr("""
 **Answers.** `{big}`; {confs}; `{recent}`; `{owned}`; `{writable}`; `{disguised}`.
 """).format(**q2_answers)),
@@ -1096,6 +1173,38 @@ Sections @@ref:grep@@ and @@ref:pipes@@. On `explore`:
 
 Build each answer with a command or a pipeline (try it step by step).
 """).format(access=ACCESS_LOG, auth=AUTH_LOG, app=APP_LOG, archive=ARCHIVE, word=d.token_word)
+            + hint(tr("""
+**Hint 1.** The options of `grep` that count and that search a whole tree are in section
+@@ref:grep@@, with the characters that have a special meaning in a pattern. The pipeline that gives
+the most frequent values is at the end of section @@ref:pipes@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `uniq -c` only counts **consecutive** identical lines. Without a `sort` before it, the same
+  address comes back on several lines, each with a small count.
+- `grep -c 404` counts too many lines: 404 may also be a part of the size that follows (`14041`).
+  Search for the status with what surrounds it in the line, the quote and the space before, the
+  space after.
+- For the failed logins, the account is the word after `for`, except in `for invalid user ...`:
+  remove these two words first, or a false account named `invalid` comes out on top.
+- In a pattern, `[ERROR]` means one letter among E, R and O: `grep -c '[ERROR]' {app}` counts nearly
+  every line. Write a backslash before each bracket.
+""").format(app=APP_LOG), level=2)
+            + hint(tr("""
+**Hint 3.** On `explore`, one command per answer, in the order of the form:
+
+```
+awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
+grep -c '" 404 ' {access}
+grep 'Failed password' {auth} | sed 's/invalid user //' | awk '{{print $9}}' | sort | uniq -c | sort -rn | head -n 3
+grep -rl {word} {archive}
+grep -c '\\[ERROR\\]' {app}
+```
+
+In the third one, `sed` removes the two words `invalid user`: the account is then always the 9th
+field.
+""").format(access=ACCESS_LOG, auth=AUTH_LOG, app=APP_LOG, archive=ARCHIVE, word=d.token_word), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1114,6 +1223,14 @@ grep -c '\\[ERROR\\]' {app}
 - the file that mentions `{word}`: @@{{codefile:/.+}}@@
 - the number of `[ERROR]` lines of `{app}`: @@{{errors:[0-9]+}}@@
 """).format(word=d.token_word, app=APP_LOG)
+            + hint(tr("""
+**Hint 1.**
+
+- The address and the account: the first line of the sorted pipeline, its second column (the first
+  one is the count).
+- The two numbers: what `grep -c` prints.
+- The file: what `grep -rl` prints, an absolute path if you gave it an absolute directory.
+"""))
             + instructor(tr("""
 **Answers.** `{client}`; {notfound}; `{failed}`; `{codefile}`; {errors}.
 """).format(**q3_answers)),
@@ -1144,6 +1261,27 @@ Section @@ref:system@@. On `explore`:
 
 Answer below.
 """).format(inventory=INVENTORY, uid_user=d.uid_user, shell_user=d.shell_user)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:system@@ has a command for each of these questions.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `ls -l` does not tell what a directory holds: it shows the size of the directory itself. One big
+  file may also weigh less than many small ones. `du -s` adds up everything below the directory.
+- With `du -h`, look at the unit before the number: `1.1M` is more than `900K`.
+- `getent passwd` prints one line of seven fields separated by `:`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `explore`:
+
+```
+du -sh {inventory}/*
+cat /etc/os-release
+id {uid_user}
+getent passwd {shell_user}
+```
+""").format(inventory=INVENTORY, uid_user=d.uid_user, shell_user=d.shell_user), level=3)
             + instructor(tr("""
 **Solution.** `du -sh {inventory}/*` (not `ls -l`: the directory with the biggest single file is not
 the one that takes the most space); `grep CODENAME /etc/os-release`; `id {uid_user}`;
@@ -1155,6 +1293,14 @@ the one that takes the most space); `grep CODENAME /etc/os-release`; `id {uid_us
 - the UID of `{uid_user}`: @@{{uid:[0-9]+}}@@
 - the login shell of `{shell_user}` (a path): @@{{shell:/.+}}@@
 """).format(inventory=INVENTORY, uid_user=d.uid_user, shell_user=d.shell_user)
+            + hint(tr("""
+**Hint 1.**
+
+- The sub-directory: the name at the end of the line of `du -sh` with the largest size.
+- The code name: the value of the line `VERSION_CODENAME` of `/etc/os-release`.
+- The UID: the number after `uid=` in the output of `id`.
+- The login shell: the last field of the line of `getent passwd`.
+"""))
             + instructor(tr("""
 **Answers.** `{largest}`; `{codename}`; {uid}; `{shell}`.
 """).format(**q4_answers)),
@@ -1187,6 +1333,36 @@ Section @@ref:handle@@. On `workbench`, in `{work}` (the files to use are in `{i
 
 Check each step with `ls -l`, `ls -li` (inode numbers) and `ls -la --time-style=long-iso`.
 """).format(work=WORK, inbox=INBOX, site=SITE, draft=d.draft, link=LINK, hardlink=HARDLINK)
+            + hint(tr("""
+**Hint 1.** The commands and their options are in the table of section @@ref:handle@@, the two
+kinds of links below it; creating several directories with one pair of braces is at the end of
+section @@ref:shell@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `cp` alone gives the copy the date of now. If you forgot the option, run the command again with
+  it.
+- `readlink -f {link}` must print the full path of the directory of the site. Do not run `ln -s` a
+  second time when the link exists: it follows the link and creates another link **inside** the
+  directory. Remove the first one before (`rm {link}`, without a final `/`).
+- `ls -li {inbox}/notes.txt {hardlink}` must show the same inode number twice, and `2` as the number
+  of links. A copy or a symbolic link has another inode number.
+- `ls {inbox}/*.tmp` before `rm`: `*.tmp*` or `*tmp*` would also match files that must stay.
+""").format(link=LINK, inbox=INBOX, hardlink=HARDLINK), level=2)
+            + hint(tr("""
+**Hint 3.** On `workbench`:
+
+```
+cd {work}
+mkdir -p site/{{css,js,img}}
+cp -p inbox/logo.png site/img/
+mv inbox/{draft} site/index.html
+ln -s site current
+ln inbox/notes.txt notes-link.txt
+rm inbox/*.tmp
+```
+""").format(work=WORK, draft=d.draft), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1252,6 +1428,39 @@ Sections @@ref:pipes@@ and @@ref:script@@. On `workbench`:
 
 Each evaluation runs your script on two directories of its own.
 """).format(lists=LISTS, data=DATA, nowhere=NOWHERE, script=SCRIPT)
+            + hint(tr("""
+**Hint 1.** The redirections of the output and of the errors, and the options of `sort`, are in
+the two tables of section @@ref:pipes@@; the shebang, `$1` and `chmod +x` in section @@ref:script@@;
+the test on the type of a file in section @@ref:find@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `>` alone only takes the normal output: the message `No such file or directory` still shows on the
+  screen. When both redirections are right the command prints nothing, and that message is in
+  `{lists}/errors.txt`.
+- `ls` cannot count here: it does not go down the sub-directories, and it counts the directories
+  too. Write the `find` command in the terminal for `/etc/apt` first, then put it in the script with
+  `"$1"` in the place of the directory.
+- `Permission denied` when you run the script by its name: it is not executable.
+- Test it on a directory of your own that holds a hidden file, a sub-directory with a file in it and
+  a symbolic link: the answer must be 2.
+""").format(lists=LISTS), level=2)
+            + hint(tr("""
+**Hint 3.** On `workbench`:
+
+```
+sort -u {lists}/words.txt > {lists}/words-sorted.txt
+find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
+```
+
+In the file `{script}` (`nano {script}`):
+
+```
+{solution}```
+
+then `chmod +x {script}`.
+""").format(lists=LISTS, data=DATA, nowhere=NOWHERE, script=SCRIPT, solution=SCRIPT_PART6), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1306,6 +1515,38 @@ find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 2. On `workbench`, `{oldlogs}` holds logs of various ages: compress with `gzip`, in **one** `find`
    command, every `.log` file modified more than {days} days ago; the recent ones stay as they are.
 """).format(oldlogs=OLDLOGS, days=d.old_log_days)
+            + hint(tr("""
+**Hint 1.** The number of arguments, the test of a directory, the message on the error output and
+the exit status are in section @@ref:script@@; the test on the date and the action on each result
+(`-exec`) in section @@ref:find@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The check goes **before** the `find` of the script, and it must end the script: without `exit`,
+  the `find` below still prints a number.
+- Two different cases: no argument at all, and an argument that is a file. Try
+  `count-files > /tmp/out` and `count-files /etc/passwd > /tmp/out`: the message must still show on
+  the screen, `/tmp/out` must be empty, and `echo $?` typed just after must not print 0.
+- Run the `find` command without `-exec` first: the list must hold only the old logs.
+- `-exec` ends with `{}` and `\\;`: the message `find: missing argument to` means that `\\;` is
+  missing.
+- `gzip` replaces `x.log` by `x.log.gz`; if you compressed a recent log by mistake,
+  `gunzip x.log.gz` gives it back.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `workbench`, the whole file `{script}`:
+
+```
+{solution}```
+
+Then:
+
+```
+chmod +x {script}
+find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;
+```
+""").format(script=SCRIPT, solution=SCRIPT_SOLUTION, oldlogs=OLDLOGS, days=d.old_log_days), level=3)
             + instructor(tr("""
 **Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, still
 executable):
@@ -1885,6 +2126,65 @@ Sections @@ref:shell@@ à @@ref:read@@ de l'onglet Informations. Sur `explore` :
 Répondez ci-dessous.
 """,
     """
+**Hint 1.** The options of `ls` (hidden files, long format, sort by date) and the arrow of a
+symbolic link are in section @@ref:tree@@; printing one line of a file is at the end of section
+@@ref:read@@.
+""": """
+**Indice 1.** Les options de `ls` (fichiers cachés, format long, tri par date) et la flèche d'un
+lien symbolique sont dans la section @@ref:tree@@ ; l'affichage d'une seule ligne d'un fichier est à
+la fin de la section @@ref:read@@.
+""",
+    """
+**Hint 2.**
+
+- `ls` alone does not show the names that start with a dot. Every home directory also holds
+  `.bashrc`, `.profile` and `.bash_logout`, which are normal: look for a hidden file that only one
+  of them has.
+- In `ls -l`, the third column is the owner, the fourth the group, the fifth the size in bytes. With
+  `-h` the size is rounded: it is no longer the exact number.
+- `ls -lt` puts the newest file first, `ls -ltr` last. The names of the reports tell nothing about
+  their dates.
+- `cat -n` prints the line numbers in front of the lines: the number is not a part of the line.
+""": """
+**Indice 2.**
+
+- `ls` seul ne montre pas les noms qui commencent par un point. Chaque répertoire personnel contient
+  aussi `.bashrc`, `.profile` et `.bash_logout`, qui sont normaux : cherchez un fichier caché que
+  l'un d'eux est le seul à avoir.
+- Dans `ls -l`, la troisième colonne est le propriétaire, la quatrième le groupe, la cinquième la
+  taille en octets. Avec `-h`, la taille est arrondie : ce n'est plus le nombre exact.
+- `ls -lt` met le fichier le plus récent en premier, `ls -ltr` en dernier. Les noms des rapports ne
+  disent rien de leurs dates.
+- `cat -n` affiche les numéros devant les lignes : le numéro ne fait pas partie de la ligne.
+""",
+    """
+**Hint 3.** On `explore`:
+
+```
+ls -la /home/*
+sed -n {n}p {manual}
+ls -l /srv/current
+ls -lt {reports} | head -n 2
+ls -l {blob} {budget}
+```
+
+then `cat` on the hidden file that the first command shows in one home directory only (its full
+path, for example `cat /home/zoe/.name`).
+""": """
+**Indice 3.** Sur `explore` :
+
+```
+ls -la /home/*
+sed -n {n}p {manual}
+ls -l /srv/current
+ls -lt {reports} | head -n 2
+ls -l {blob} {budget}
+```
+
+puis `cat` sur le fichier caché que la première commande ne montre que dans un seul répertoire
+personnel (son chemin complet, par exemple `cat /home/zoe/.nom`).
+""",
+    """
 **Solution.** `ls -la /home/*` shows `/home/{user}/{hidden}`, read with `cat`; `sed -n {n}p {manual}`;
 `ls -l /srv/current` (or `readlink /srv/current`); `ls -lt {reports} | head -n 2`; `ls -l {blob}` or
 `stat -c %s {blob}`; `ls -l {budget}`.
@@ -1909,6 +2209,25 @@ Répondez ci-dessous.
 - le propriétaire (identifiant) de `{budget}` : @@{{owner:.+}}@@
 """,
     """
+**Hint 1.**
+
+- The code word: the last word of the hidden file.
+- The line of `{manual}`: `sed -n` with its number and `p` prints it alone, ready to be copied
+  whole.
+- The release: what `ls -l /srv/current` writes after the arrow `->`, without `releases/`.
+- The newest report: the first file of `ls -lt`.
+- The size and the owner: the fifth and the third columns of `ls -l`.
+""": """
+**Indice 1.**
+
+- Le mot de code : le dernier mot du fichier caché.
+- La ligne de `{manual}` : `sed -n` avec son numéro et `p` l'affiche seule, prête à être copiée
+  entière.
+- La version : ce que `ls -l /srv/current` écrit après la flèche `->`, sans `releases/`.
+- Le rapport le plus récent : le premier fichier de `ls -lt`.
+- La taille et le propriétaire : la cinquième et la troisième colonnes de `ls -l`.
+""",
+    """
 **Answers.** `{token}`; `{line}`; `{release}`; `{newest}`; {size}; `{owner}`.
 """: """
 **Réponses.** `{token}` ; `{line}` ; `{release}` ; `{newest}` ; {size} ; `{owner}`.
@@ -1929,6 +2248,58 @@ paths.
 Section @@ref:find@@. Sur `explore`, l'archive `{archive}` contient environ 150 fichiers répartis dans de
 nombreux répertoires : les regarder un par un serait trop long, `find` le fait. Répondez avec des chemins
 absolus.
+""",
+    """
+**Hint 1.** Section @@ref:find@@ has one example for each test (name, type, size, date, owner,
+permissions); the command that tells the type of a file from its content is in the table of section
+@@ref:read@@.
+""": """
+**Indice 1.** La section @@ref:find@@ a un exemple pour chaque test (nom, type, taille, date,
+propriétaire, permissions) ; la commande qui donne le type d'un fichier d'après son contenu est dans
+le tableau de la section @@ref:read@@.
+""",
+    """
+**Hint 2.**
+
+- One question, one `find`: its first argument is the directory to walk, then come the tests.
+- The sign counts: `+` means more than, `-` less than, a number without a sign exactly that number.
+- Directories have a name and a date too, and may pass the same test: when files are asked for, add
+  `-type f`.
+- Quote the pattern of `-name`. Without quotes the shell may replace it first, and `find` then
+  answers `paths must precede expression`.
+""": """
+**Indice 2.**
+
+- Une question, un `find` : son premier argument est le répertoire à parcourir, puis viennent les
+  tests.
+- Le signe compte : `+` veut dire plus de, `-` moins de, un nombre sans signe exactement ce nombre.
+- Les répertoires ont aussi un nom et une date, et peuvent passer le même test : quand on demande
+  des fichiers, ajoutez `-type f`.
+- Mettez le motif de `-name` entre apostrophes. Sans elles, le shell peut le remplacer avant, et
+  `find` répond alors `paths must precede expression`.
+""",
+    """
+**Hint 3.** On `explore`, one command per answer, in the order of the form:
+
+```
+find {archive} -type f -size +5M
+find {archive} -type f -name '*.conf' | wc -l
+find {archive} -type f -mtime -7
+find {archive} -type f -user {user}
+find {archive} -type f -perm -o=w
+file {notes}/*
+```
+""": """
+**Indice 3.** Sur `explore`, une commande par réponse, dans l'ordre du formulaire :
+
+```
+find {archive} -type f -size +5M
+find {archive} -type f -name '*.conf' | wc -l
+find {archive} -type f -mtime -7
+find {archive} -type f -user {user}
+find {archive} -type f -perm -o=w
+file {notes}/*
+```
 """,
     """
 **Solution.**
@@ -1969,6 +2340,23 @@ file {notes}/*
 - parmi les fichiers `.txt` de `{notes}`, celui qui est en réalité un fichier compressé : @@{{disguised:/.+}}@@
 """,
     """
+**Hint 1.**
+
+- The files: when the tests are right, `find` prints a single line, the absolute path to copy.
+  Several lines mean that a test is missing (`-type f`) or that its sign is wrong.
+- The number: add `| wc -l` to the command instead of counting by hand.
+- The compressed file: `file` prints one line per name; look for the one that does not say `text`,
+  and write its full path.
+""": """
+**Indice 1.**
+
+- Les fichiers : quand les tests sont justes, `find` affiche une seule ligne, le chemin absolu à
+  copier. Plusieurs lignes veulent dire qu'il manque un test (`-type f`) ou que son signe est faux.
+- Le nombre : ajoutez `| wc -l` à la commande au lieu de compter à la main.
+- Le fichier compressé : `file` affiche une ligne par nom ; cherchez celle qui ne dit pas `text`, et
+  écrivez le chemin complet du fichier.
+""",
+    """
 **Answers.** `{big}`; {confs}; `{recent}`; `{owned}`; `{writable}`; `{disguised}`.
 """: """
 **Réponses.** `{big}` ; {confs} ; `{recent}` ; `{owned}` ; `{writable}` ; `{disguised}`.
@@ -2002,6 +2390,68 @@ Sections @@ref:grep@@ et @@ref:pipes@@. Sur `explore` :
 - quelque part sous `{archive}`, un fichier mentionne le code `{word}`.
 
 Construisez chaque réponse avec une commande ou un tube (essayez-le étape par étape).
+""",
+    """
+**Hint 1.** The options of `grep` that count and that search a whole tree are in section
+@@ref:grep@@, with the characters that have a special meaning in a pattern. The pipeline that gives
+the most frequent values is at the end of section @@ref:pipes@@.
+""": """
+**Indice 1.** Les options de `grep` qui comptent et qui cherchent dans toute une arborescence sont
+dans la section @@ref:grep@@, avec les caractères qui ont un sens particulier dans un motif. Le tube
+qui donne les valeurs les plus fréquentes est à la fin de la section @@ref:pipes@@.
+""",
+    """
+**Hint 2.**
+
+- `uniq -c` only counts **consecutive** identical lines. Without a `sort` before it, the same
+  address comes back on several lines, each with a small count.
+- `grep -c 404` counts too many lines: 404 may also be a part of the size that follows (`14041`).
+  Search for the status with what surrounds it in the line, the quote and the space before, the
+  space after.
+- For the failed logins, the account is the word after `for`, except in `for invalid user ...`:
+  remove these two words first, or a false account named `invalid` comes out on top.
+- In a pattern, `[ERROR]` means one letter among E, R and O: `grep -c '[ERROR]' {app}` counts nearly
+  every line. Write a backslash before each bracket.
+""": """
+**Indice 2.**
+
+- `uniq -c` ne compte que les lignes identiques **consécutives**. Sans un `sort` avant lui, la même
+  adresse revient sur plusieurs lignes, chacune avec un petit nombre.
+- `grep -c 404` compte trop de lignes : 404 peut aussi être un morceau de la taille qui suit
+  (`14041`). Cherchez le code avec ce qui l'entoure dans la ligne, le guillemet et l'espace avant,
+  l'espace après.
+- Pour les connexions échouées, le compte est le mot qui suit `for`, sauf dans
+  `for invalid user ...` : retirez d'abord ces deux mots, sinon un faux compte nommé `invalid`
+  arrive en tête.
+- Dans un motif, `[ERROR]` veut dire une lettre parmi E, R et O : `grep -c '[ERROR]' {app}` compte
+  presque toutes les lignes. Mettez une barre oblique inverse devant chaque crochet.
+""",
+    """
+**Hint 3.** On `explore`, one command per answer, in the order of the form:
+
+```
+awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
+grep -c '" 404 ' {access}
+grep 'Failed password' {auth} | sed 's/invalid user //' | awk '{{print $9}}' | sort | uniq -c | sort -rn | head -n 3
+grep -rl {word} {archive}
+grep -c '\\[ERROR\\]' {app}
+```
+
+In the third one, `sed` removes the two words `invalid user`: the account is then always the 9th
+field.
+""": """
+**Indice 3.** Sur `explore`, une commande par réponse, dans l'ordre du formulaire :
+
+```
+awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
+grep -c '" 404 ' {access}
+grep 'Failed password' {auth} | sed 's/invalid user //' | awk '{{print $9}}' | sort | uniq -c | sort -rn | head -n 3
+grep -rl {word} {archive}
+grep -c '\\[ERROR\\]' {app}
+```
+
+Dans la troisième, `sed` retire les deux mots `invalid user` : le compte est alors toujours le 9e
+champ.
 """,
     """
 **Solution.**
@@ -2038,6 +2488,22 @@ grep -c '\\[ERROR\\]' {app}
 - le nombre de lignes `[ERROR]` de `{app}` : @@{{errors:[0-9]+}}@@
 """,
     """
+**Hint 1.**
+
+- The address and the account: the first line of the sorted pipeline, its second column (the first
+  one is the count).
+- The two numbers: what `grep -c` prints.
+- The file: what `grep -rl` prints, an absolute path if you gave it an absolute directory.
+""": """
+**Indice 1.**
+
+- L'adresse et le compte : la première ligne du tube trié, sa deuxième colonne (la première est le
+  nombre).
+- Les deux nombres : ce qu'affiche `grep -c`.
+- Le fichier : ce qu'affiche `grep -rl`, un chemin absolu si vous lui avez donné un répertoire
+  absolu.
+""",
+    """
 **Answers.** `{client}`; {notfound}; `{failed}`; `{codefile}`; {errors}.
 """: """
 **Réponses.** `{client}` ; {notfound} ; `{failed}` ; `{codefile}` ; {errors}.
@@ -2066,6 +2532,46 @@ Section @@ref:system@@. Sur `explore` :
 Répondez ci-dessous.
 """,
     """
+**Hint 1.** The table of section @@ref:system@@ has a command for each of these questions.
+""": """
+**Indice 1.** Le tableau de la section @@ref:system@@ a une commande pour chacune de ces questions.
+""",
+    """
+**Hint 2.**
+
+- `ls -l` does not tell what a directory holds: it shows the size of the directory itself. One big
+  file may also weigh less than many small ones. `du -s` adds up everything below the directory.
+- With `du -h`, look at the unit before the number: `1.1M` is more than `900K`.
+- `getent passwd` prints one line of seven fields separated by `:`.
+""": """
+**Indice 2.**
+
+- `ls -l` ne dit pas ce que contient un répertoire : il montre la taille du répertoire lui-même. Un
+  gros fichier peut aussi peser moins que beaucoup de petits. `du -s` additionne tout ce qui est
+  sous le répertoire.
+- Avec `du -h`, regardez l'unité avant le nombre : `1.1M` est plus que `900K`.
+- `getent passwd` affiche une ligne de sept champs séparés par `:`.
+""",
+    """
+**Hint 3.** On `explore`:
+
+```
+du -sh {inventory}/*
+cat /etc/os-release
+id {uid_user}
+getent passwd {shell_user}
+```
+""": """
+**Indice 3.** Sur `explore` :
+
+```
+du -sh {inventory}/*
+cat /etc/os-release
+id {uid_user}
+getent passwd {shell_user}
+```
+""",
+    """
 **Solution.** `du -sh {inventory}/*` (not `ls -l`: the directory with the biggest single file is not
 the one that takes the most space); `grep CODENAME /etc/os-release`; `id {uid_user}`;
 `getent passwd {shell_user}` (the last field).
@@ -2084,6 +2590,21 @@ celui qui prend le plus de place) ; `grep CODENAME /etc/os-release` ; `id {uid_u
 - le nom de code de la version : @@{{codename:.+}}@@
 - l'UID de `{uid_user}` : @@{{uid:[0-9]+}}@@
 - le shell de connexion de `{shell_user}` (un chemin) : @@{{shell:/.+}}@@
+""",
+    """
+**Hint 1.**
+
+- The sub-directory: the name at the end of the line of `du -sh` with the largest size.
+- The code name: the value of the line `VERSION_CODENAME` of `/etc/os-release`.
+- The UID: the number after `uid=` in the output of `id`.
+- The login shell: the last field of the line of `getent passwd`.
+""": """
+**Indice 1.**
+
+- Le sous-répertoire : le nom à la fin de la ligne de `du -sh` qui a la plus grande taille.
+- Le nom de code : la valeur de la ligne `VERSION_CODENAME` de `/etc/os-release`.
+- L'UID : le nombre qui suit `uid=` dans la sortie de `id`.
+- Le shell de connexion : le dernier champ de la ligne de `getent passwd`.
 """,
     """
 **Answers.** `{largest}`; `{codename}`; {uid}; `{shell}`.
@@ -2120,6 +2641,64 @@ Section @@ref:handle@@. Sur `workbench`, dans `{work}` (les fichiers à utiliser
 6. supprimez tous les fichiers de `{inbox}` dont le nom se **termine** par `.tmp`, et seulement ceux-là.
 
 Vérifiez chaque étape avec `ls -l`, `ls -li` (numéros d'inode) et `ls -la --time-style=long-iso`.
+""",
+    """
+**Hint 1.** The commands and their options are in the table of section @@ref:handle@@, the two
+kinds of links below it; creating several directories with one pair of braces is at the end of
+section @@ref:shell@@.
+""": """
+**Indice 1.** Les commandes et leurs options sont dans le tableau de la section @@ref:handle@@, les
+deux sortes de liens juste après ; la création de plusieurs répertoires avec une paire d'accolades
+est à la fin de la section @@ref:shell@@.
+""",
+    """
+**Hint 2.**
+
+- `cp` alone gives the copy the date of now. If you forgot the option, run the command again with
+  it.
+- `readlink -f {link}` must print the full path of the directory of the site. Do not run `ln -s` a
+  second time when the link exists: it follows the link and creates another link **inside** the
+  directory. Remove the first one before (`rm {link}`, without a final `/`).
+- `ls -li {inbox}/notes.txt {hardlink}` must show the same inode number twice, and `2` as the number
+  of links. A copy or a symbolic link has another inode number.
+- `ls {inbox}/*.tmp` before `rm`: `*.tmp*` or `*tmp*` would also match files that must stay.
+""": """
+**Indice 2.**
+
+- `cp` seul donne à la copie la date du moment. Si vous avez oublié l'option, relancez la commande
+  avec elle.
+- `readlink -f {link}` doit afficher le chemin complet du répertoire du site. Ne lancez pas `ln -s`
+  une deuxième fois quand le lien existe : il suit le lien et crée un autre lien **dans** le
+  répertoire. Supprimez d'abord le premier (`rm {link}`, sans `/` final).
+- `ls -li {inbox}/notes.txt {hardlink}` doit montrer deux fois le même numéro d'inode, et `2` comme
+  nombre de liens. Une copie ou un lien symbolique a un autre numéro d'inode.
+- `ls {inbox}/*.tmp` avant `rm` : `*.tmp*` ou `*tmp*` correspondraient aussi à des fichiers qui
+  doivent rester.
+""",
+    """
+**Hint 3.** On `workbench`:
+
+```
+cd {work}
+mkdir -p site/{{css,js,img}}
+cp -p inbox/logo.png site/img/
+mv inbox/{draft} site/index.html
+ln -s site current
+ln inbox/notes.txt notes-link.txt
+rm inbox/*.tmp
+```
+""": """
+**Indice 3.** Sur `workbench` :
+
+```
+cd {work}
+mkdir -p site/{{css,js,img}}
+cp -p inbox/logo.png site/img/
+mv inbox/{draft} site/index.html
+ln -s site current
+ln inbox/notes.txt notes-link.txt
+rm inbox/*.tmp
+```
 """,
     """
 **Solution.**
@@ -2184,6 +2763,69 @@ Sections @@ref:pipes@@ et @@ref:script@@. Sur `workbench` :
 Chaque évaluation lance votre script sur deux répertoires qu'elle crée.
 """,
     """
+**Hint 1.** The redirections of the output and of the errors, and the options of `sort`, are in
+the two tables of section @@ref:pipes@@; the shebang, `$1` and `chmod +x` in section @@ref:script@@;
+the test on the type of a file in section @@ref:find@@.
+""": """
+**Indice 1.** Les redirections de la sortie et des erreurs, et les options de `sort`, sont dans les
+deux tableaux de la section @@ref:pipes@@ ; le shebang, `$1` et `chmod +x` dans la section
+@@ref:script@@ ; le test sur le type d'un fichier dans la section @@ref:find@@.
+""",
+    """
+**Hint 2.**
+
+- `>` alone only takes the normal output: the message `No such file or directory` still shows on the
+  screen. When both redirections are right the command prints nothing, and that message is in
+  `{lists}/errors.txt`.
+- `ls` cannot count here: it does not go down the sub-directories, and it counts the directories
+  too. Write the `find` command in the terminal for `/etc/apt` first, then put it in the script with
+  `"$1"` in the place of the directory.
+- `Permission denied` when you run the script by its name: it is not executable.
+- Test it on a directory of your own that holds a hidden file, a sub-directory with a file in it and
+  a symbolic link: the answer must be 2.
+""": """
+**Indice 2.**
+
+- `>` seul ne prend que la sortie normale : le message `No such file or directory` s'affiche encore
+  à l'écran. Quand les deux redirections sont justes, la commande n'affiche rien, et ce message est
+  dans `{lists}/errors.txt`.
+- `ls` ne peut pas compter ici : il ne descend pas dans les sous-répertoires, et il compte aussi les
+  répertoires. Écrivez d'abord la commande `find` dans le terminal pour `/etc/apt`, puis mettez-la
+  dans le script avec `"$1"` à la place du répertoire.
+- `Permission denied` quand vous lancez le script par son nom : il n'est pas exécutable.
+- Essayez-le sur un répertoire à vous qui contient un fichier caché, un sous-répertoire avec un
+  fichier dedans et un lien symbolique : la réponse doit être 2.
+""",
+    """
+**Hint 3.** On `workbench`:
+
+```
+sort -u {lists}/words.txt > {lists}/words-sorted.txt
+find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
+```
+
+In the file `{script}` (`nano {script}`):
+
+```
+{solution}```
+
+then `chmod +x {script}`.
+""": """
+**Indice 3.** Sur `workbench` :
+
+```
+sort -u {lists}/words.txt > {lists}/words-sorted.txt
+find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
+```
+
+Dans le fichier `{script}` (`nano {script}`) :
+
+```
+{solution}```
+
+puis `chmod +x {script}`.
+""",
+    """
 **Solution.**
 
 ```
@@ -2228,6 +2870,69 @@ find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 2. Sur `workbench`, `{oldlogs}` contient des journaux de différents âges : compressez avec `gzip`, en **une
    seule** commande `find`, tous les fichiers `.log` modifiés il y a plus de {days} jours ; les récents
    restent tels quels.
+""",
+    """
+**Hint 1.** The number of arguments, the test of a directory, the message on the error output and
+the exit status are in section @@ref:script@@; the test on the date and the action on each result
+(`-exec`) in section @@ref:find@@.
+""": """
+**Indice 1.** Le nombre d'arguments, le test d'un répertoire, le message sur la sortie d'erreur et
+le code de retour sont dans la section @@ref:script@@ ; le test sur la date et l'action sur chaque
+résultat (`-exec`) dans la section @@ref:find@@.
+""",
+    """
+**Hint 2.**
+
+- The check goes **before** the `find` of the script, and it must end the script: without `exit`,
+  the `find` below still prints a number.
+- Two different cases: no argument at all, and an argument that is a file. Try
+  `count-files > /tmp/out` and `count-files /etc/passwd > /tmp/out`: the message must still show on
+  the screen, `/tmp/out` must be empty, and `echo $?` typed just after must not print 0.
+- Run the `find` command without `-exec` first: the list must hold only the old logs.
+- `-exec` ends with `{}` and `\\;`: the message `find: missing argument to` means that `\\;` is
+  missing.
+- `gzip` replaces `x.log` by `x.log.gz`; if you compressed a recent log by mistake,
+  `gunzip x.log.gz` gives it back.
+""": """
+**Indice 2.**
+
+- La vérification se place **avant** le `find` du script, et doit terminer le script : sans `exit`,
+  le `find` qui suit affiche quand même un nombre.
+- Deux cas différents : aucun argument, et un argument qui est un fichier. Essayez
+  `count-files > /tmp/out` et `count-files /etc/passwd > /tmp/out` : le message doit encore
+  s'afficher à l'écran, `/tmp/out` doit être vide, et `echo $?` tapé juste après ne doit pas
+  afficher 0.
+- Lancez d'abord la commande `find` sans `-exec` : la liste ne doit contenir que les anciens
+  journaux.
+- `-exec` se termine par `{}` et `\\;` : le message `find: missing argument to` veut dire que `\\;`
+  manque.
+- `gzip` remplace `x.log` par `x.log.gz` ; si vous avez compressé un journal récent par erreur,
+  `gunzip x.log.gz` le rétablit.
+""",
+    """
+**Hint 3.** On `workbench`, the whole file `{script}`:
+
+```
+{solution}```
+
+Then:
+
+```
+chmod +x {script}
+find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;
+```
+""": """
+**Indice 3.** Sur `workbench`, le fichier `{script}` entier :
+
+```
+{solution}```
+
+Puis :
+
+```
+chmod +x {script}
+find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;
+```
 """,
     """
 **Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, still

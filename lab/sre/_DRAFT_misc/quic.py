@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Network
 
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from dns import dig_query, render_zone_file
 from http_proxy import http_request
@@ -1274,6 +1274,37 @@ tshark -r /tmp/h3.pcapng -Y 'tls.handshake.type == 1' -V | grep -E 'server_name|
 0 Initial, 1 0-RTT, 2 Handshake, 3 Retry.) Wireshark (`wireshark &` sur `client`) montre la même
 chose avec le filtre `quic`.
 """)
+            + hint(tr("""
+**Indice 1.** Les options de curl sont dans la section @@ref:tools@@, les types de paquets et les deux formes d'en-tête
+dans la section @@ref:packets@@, l'échange complet dans le schéma de la section @@ref:handshake@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- En HTTP/2, `/h3-secret.txt` répond `HTTP/3 only` (code 426) : c'est voulu, seule la commande avec
+  `--http3-only` donne la phrase.
+- Lancez `tshark` **avant** curl et arrêtez-le après : une capture commencée trop tard n'a plus les
+  premiers paquets, ceux qu'on vous demande de lire.
+- Une ligne de `tshark -T fields` est un **datagramme** : deux valeurs séparées par une virgule dans la
+  dernière colonne sont deux paquets QUIC mis dans le même datagramme. Une dernière colonne vide : un
+  en-tête court, qui n'a pas de type.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Tout sur `client`, dans un seul terminal (`tshark` tourne dix secondes en arrière-plan) :
+
+```
+curl -sS --http3-only https://www.news.tp/h3-secret.txt
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/h3.pcapng &
+sleep 2
+curl -sS --http3-only -o /dev/null https://www.news.tp/
+wait
+tshark -r /tmp/h3.pcapng -T fields -e frame.number -e ip.src -e udp.length -e quic.header_form -e quic.long.packet_type
+tshark -r /tmp/h3.pcapng -Y 'tls.handshake.type == 1' -V | grep -E 'server_name|ALPN Next'
+```
+
+La première commande affiche la phrase. Dans la liste des paquets, les lignes de votre machine portent
+l'adresse `{client}` ; lisez les deux dernières colonnes de haut en bas.
+""").format(client=d.ips.client.ip), level=3)
             + tr(f"""
 - la phrase servie par `/h3-secret.txt` : @@{{secret:.+}}@@
 - protocole et port de transport de HTTP/3 : {_dd('transport')}
@@ -1291,6 +1322,18 @@ chose avec le filtre `quic`.
 - round trips before the request leaves, for a new connection: {_dd('rtt', 'en')}
 - the packets of the connection set-up, in order: {_dd('order', 'en')}
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- La phrase : la réponse de `curl --http3-only` à `/h3-secret.txt`, recopiée entière.
+- Le transport : section @@ref:layers@@ ; l'ALPN : la ligne `ALPN Next Protocol` du ClientHello.
+- La taille : `udp.length` des premières lignes de `client`, moins les 8 octets de l'en-tête UDP ; la
+  règle est dans la section @@ref:validation@@.
+- Le SNI : ce qu'affiche la dernière commande, lancée sans aucune clé, et l'explication dans la section
+  @@ref:handshake@@.
+- Les allers-retours : comptez, dans le schéma de cette même section, les flèches qui précèdent la
+  requête ; l'ordre des paquets : ce schéma, ou la dernière colonne de votre capture.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `curl -v` en TCP montre `alt-svc: h3=":443"; ma=86400` ; en QUIC, `using HTTP/3` et
 `[HTTP/3] [0] OPENED stream` (flux 0). La phrase est « {secret} » ; en HTTP/2, `ref` répond 426.
@@ -1357,6 +1400,39 @@ tshark -r /shared/quic.pcapng -o tls.keylog_file:/shared/quic.keys -Y 'tls.hands
 Ou dans Wireshark : *Édition > Préférences > Protocols > TLS > (Pre)-Master-Secret log filename*.
 Laissez les deux fichiers dans `/shared` : l'évaluation vérifie qu'ils se déchiffrent l'un par l'autre.
 """).format(ref=d.ips.ref.ip)
+            + hint(tr("""
+**Indice 1.** Le journal des clés, les filtres d'affichage et les options de tshark sont dans la section
+@@ref:decrypt@@ ; les flux d'une connexion HTTP/3, dans la section @@ref:streams@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `tshark` doit déjà tourner quand curl part, sinon les paquets Initial manquent : l'évaluation les
+  cherche dans la capture.
+- La variable se place devant `curl`, dans la **même** commande. `cut -d' ' -f1 /shared/quic.keys` doit
+  montrer, entre autres, `CLIENT_TRAFFIC_SECRET_0`.
+- `-Y http3` n'affiche rien alors que `-Y quic` montre des paquets : les clés sont celles d'une autre
+  connexion. curl **ajoute** ses secrets au fichier à chaque lancement : refaites la capture et le curl
+  ensemble, sans effacer le journal entre les deux.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `client`, dans un seul terminal :
+
+```
+tshark -q -i eth0 -f "udp port 443 and host {ref}" -a duration:10 -w /shared/quic.pcapng &
+sleep 2
+SSLKEYLOGFILE=/shared/quic.keys curl -sS --http3-only https://www.news.tp/h3-secret.txt
+wait
+```
+
+Une fois `tshark` terminé, relisez la capture avec les clés :
+
+```
+K="-o tls.keylog_file:/shared/quic.keys"
+tshark -r /shared/quic.pcapng $K -Y http3
+tshark -r /shared/quic.pcapng $K -Y 'tls.handshake.type == 8' -V | grep -E 'max_streams_bidi|max_idle_timeout'
+```
+""").format(ref=d.ips.ref.ip), level=3)
             + tr(f"""
 Les paramètres de transport du serveur (dans son EncryptedExtensions, lisible seulement avec les clés) :
 
@@ -1378,6 +1454,16 @@ In the decrypted traffic:
 - the stream of the first request: {_dd('req_stream', 'en')}
 - stream 3, the first unidirectional stream opened by the server: {_dd('ctrl_stream', 'en')}
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Les deux paramètres : les lignes `Parameter:` du message de type 8 (la dernière commande) ; la valeur
+  est le nombre **après** la parenthèse, `(len=…)` n'étant que sa longueur.
+- Le flux de la requête : le numéro entre parenthèses dans `STREAM(…)`, sur la ligne qui porte
+  `HEADERS: GET`, puis le tableau des identifiants de la section @@ref:streams@@.
+- Le flux 3 : ce qui suit `STREAM(3)` sur la ligne de `ref`, et le sens des types de flux unidirectionnels
+  à la fin de la même section.
+"""))
             + instructor(tr("""
 **Solution.** Le journal des clés contient `CLIENT_HANDSHAKE_TRAFFIC_SECRET`,
 `SERVER_HANDSHAKE_TRAFFIC_SECRET`, `CLIENT_TRAFFIC_SECRET_0`, `SERVER_TRAFFIC_SECRET_0`. Avec lui,
@@ -1448,6 +1534,35 @@ rm -f /tmp/as; for i in 1 2; do curl -sS --alt-svc /tmp/as -o /dev/null -w '%{{h
 
 (la seconde boucle montre curl qui passe de HTTP/2 à HTTP/3 grâce à l'Alt-Svc mémorisé.)
 """).format(cert=_cert(WWW), key=_key(WWW), root=WEB_ROOT, conf=WEB_CONF)
+            + hint(tr("""
+**Indice 1.** La section @@ref:nginx@@ donne un bloc `server` complet, le rôle de chaque directive et les commandes de
+vérification ; les chemins du certificat, de la clé et du site sont dans l'énoncé.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `unknown directive "ma=86400"` : la valeur de l'en-tête Alt-Svc contient un point-virgule et des
+  guillemets, il faut l'entourer d'apostrophes.
+- `duplicate listen options for 0.0.0.0:443` : `reuseport` ne s'écrit qu'une fois par port ; cherchez un
+  second fichier ou un second bloc qui le répète.
+- `Connection refused` avec `--http3-only` : rien n'écoute sur l'UDP 443 (`ss -ulnp`). Il faut **deux**
+  lignes `listen`, l'une en `quic`, l'autre en `ssl`.
+- `curl --http2` qui répond `HTTP/1.1` : il manque la ligne qui active HTTP/2, l'évaluation la demande.
+- Après une correction, `systemctl reload nginx` ; `nginx.service is not active, cannot reload` veut dire
+  que nginx n'a pas encore été démarré.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `web`, dans `{conf}` :
+
+```
+{block}```
+
+puis :
+
+```
+nginx -t && systemctl enable --now nginx && systemctl reload nginx
+```
+""").format(conf=WEB_CONF, block=web_conf()), level=3)
             + tr(f"""
 - pourquoi garder l'écoute TCP 443 ? {_dd('keep_tcp')}
 - que signifie `ma=86400` dans l'en-tête Alt-Svc ? {_dd('ma')}
@@ -1457,6 +1572,10 @@ rm -f /tmp/as; for i in 1 2; do curl -sS --alt-svc /tmp/as -o /dev/null -w '%{{h
 - what does `ma=86400` mean in the Alt-Svc header? {_dd('ma', 'en')}
 - version of TLS used by QUIC: {_dd('tls_version', 'en')}
 """)
+            + hint(tr("""
+**Indice 1.** L'écoute TCP : la fin de la section @@ref:discovery@@ ; `ma` : la première puce de la même section ; la
+version de TLS : le début de la section @@ref:handshake@@.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** `{conf}` :
 
@@ -1520,6 +1639,37 @@ rndc reload quic.tp
 dig @{ns} www.quic.tp HTTPS
 ```
 """).format(zone=ZONE_QUIC, ns=d.ips.ns.ip)
+            + hint(tr("""
+**Indice 1.** La forme de l'enregistrement est dans la section @@ref:discovery@@ ; `/etc/bind/db.news.tp` de `ns` en
+contient un que `dig www.news.tp HTTPS` vous a montré. Les autres noms de `{zone}` indiquent comment écrire
+le vôtre.
+""").format(zone=ZONE_QUIC))
+            + hint(tr("""
+**Indice 2.**
+
+- Écrivez `www`, comme pour l'enregistrement `A`. `www.quic.tp` sans point final devient
+  `www.quic.tp.quic.tp` : `named-checkzone` répond `OK`, mais `dig` ne trouve rien.
+- L'ordre est : priorité, cible, paramètres. La cible oubliée donne `unexpected token` et `not loaded due
+  to errors`.
+- `rndc reload` répond `zone reload queued` même si la zone est refusée ; le résultat est dans
+  `journalctl -u named -n 5`, où `zone serial (…) unchanged` rappelle un numéro de série oublié (le premier
+  nombre de la parenthèse du `SOA`).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns`, dans `{zone}` : sur la ligne `SOA`, remplacez `2026111801` par `2026111802`, et ajoutez à la fin
+du fichier :
+
+```
+www	IN	HTTPS	1 . alpn="h3,h2"
+```
+
+puis :
+
+```
+named-checkzone quic.tp {zone} && rndc reload quic.tp
+sleep 1; dig @{ns} www.quic.tp HTTPS +short
+```
+""").format(zone=ZONE_QUIC, ns=d.ips.ns.ip), level=3)
             + tr(f"""
 - que signifie la priorité 0 de l'enregistrement HTTPS de `news.tp` ? {_dd('alias')}
 - ce que l'enregistrement HTTPS apporte par rapport à Alt-Svc : {_dd('https_gain')}
@@ -1529,6 +1679,11 @@ dig @{ns} www.quic.tp HTTPS
 - what the HTTPS record brings compared with Alt-Svc: {_dd('https_gain', 'en')}
 - number of the HTTPS record type: @@{{rrtype:[0-9]+}}@@
 """)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:discovery@@ : le numéro du type est au début de la puce sur
+l'enregistrement HTTPS, son intérêt dans la phrase suivante (comparez avec la première puce, sur Alt-Svc),
+le sens des priorités après l'exemple.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Dans `{zone}`, augmenter le numéro de série et ajouter :
 
@@ -1592,6 +1747,37 @@ curl -sS --http3-only --max-time 3 https://www.news.tp:{alt}/
 conntrack -L -p udp          # sur fw
 ```
 """).format(conf=FW_CONF, alt=NEWS_QUIC_ONLY_PORT)
+            + hint(tr("""
+**Indice 1.** Une règle presque prête est à la fin de la section @@ref:middleboxes@@ ; les règles de la chaîne `forward`
+de `{conf}` montrent le sens à respecter. `--http3` et `--http3-only` sont comparés dans la section
+@@ref:discovery@@.
+""").format(conf=FW_CONF))
+            + hint(tr("""
+**Indice 2.**
+
+- La règle va dans la chaîne `forward`, dans le sens de la règle TCP (entrée `eth1`, sortie `eth0`) : les
+  réponses passent déjà par `ct state established,related`. Avec le sens inverse, `--http3-only` finit
+  toujours par `Connection timed out`.
+- N'ouvrez qu'un port : une règle sans numéro de port, ou avec {alt}, laisserait passer ce qui doit rester
+  fermé.
+- Une règle ajoutée par `nft add rule` marche tout de suite, mais disparaît au prochain
+  `nft -f {conf}`, qui commence par `flush ruleset` : c'est le fichier qui est noté.
+""").format(conf=FW_CONF, alt=NEWS_QUIC_ONLY_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fw`, dans `{conf}`, juste après la règle `tcp dport` de la chaîne `forward`, ajoutez :
+
+```
+		iifname "eth1" oifname "eth0" udp dport 443 accept
+```
+
+puis `nft -f {conf}`. Sur `pc`, la première commande doit afficher `3`, la seconde échouer après trois
+secondes :
+
+```
+curl -sS --http3-only -o /dev/null -w '%{{http_version}}\\n' https://www.news.tp/
+curl -sS --http3-only --max-time 3 https://www.news.tp:{alt}/
+```
+""").format(conf=FW_CONF, alt=NEWS_QUIC_ONLY_PORT), level=3)
             + tr(f"""
 - avec la règle initiale, `curl --http3` : {_dd('fallback')}
 - ce que le pare-feu voit d'une connexion QUIC établie : {_dd('fw_sees')}
@@ -1603,6 +1789,15 @@ conntrack -L -p udp          # sur fw
 - how does `conntrack` track this UDP flow? {_dd('ct_track', 'en')}
 - why a `reject` rather than a `drop` of UDP 443 speeds up the fallback: {_dd('reject', 'en')}
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le premier curl : la ligne `using …` et la dernière ligne de sa trace, avant toute modification de `fw`.
+- Ce que voit le pare-feu : la liste au début de la section @@ref:middleboxes@@, pour l'en-tête court.
+- Le suivi : le paragraphe suivant de cette section ; dans `conntrack -L -p udp`, comparez la troisième
+  colonne de deux lancements successifs.
+- `reject` et `drop` : le dernier paragraphe de la section.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Avant la règle, `curl --http3` se replie sur HTTP/2 (TCP) et `--http3-only` échoue au
 bout du délai ; `conntrack -L` ne montre que la connexion TCP du repli : les datagrammes UDP jetés par
@@ -1677,6 +1872,35 @@ principal de `/etc/nginx/nginx.conf`, ou un seul worker), redémarrez nginx et r
 (curl ne sert pas ici : son client QUIC ne donne au serveur aucun identifiant de rechange, et nginx
 refuse alors tout nouveau chemin.)
 """).format(workers=EDGE_WORKERS)
+            + hint(tr("""
+**Indice 1.** La fin de la section @@ref:cid@@ explique ce qui se passe entre plusieurs workers et donne les deux
+remèdes ; le contexte de la directive est dans le tableau de la section @@ref:nginx@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le contexte principal est **hors** de toute accolade, avant `events {`. Dans `http` ou dans un fichier de
+  `conf.d`, `nginx -t` répond `"quic_bpf" directive is not allowed here`.
+- Une connexion perdue se termine par `TimeoutError` après `after rebinding #1`. Avant la correction, le
+  total change d'un lancement à l'autre ; après, la dernière ligne doit donner 5/5 à chaque fois.
+- Le téléchargement dure une vingtaine de secondes : videz la table de `fw` après quatre ou cinq secondes,
+  puis attendez une dizaine de secondes avant de conclure. `--progress` affiche les octets reçus à chaque
+  seconde et signale le moment où le serveur vérifie la nouvelle adresse.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge`, ajoutez la directive en première ligne du fichier principal, puis redémarrez nginx :
+
+```
+sed -i '1i quic_bpf on;' /etc/nginx/nginx.conf
+nginx -t && systemctl restart nginx
+```
+
+Sur `client`, lisez la dernière ligne :
+
+```
+quic-client migrate --connections 5 https://cdn.quic.tp/
+```
+"""), level=3)
             + tr(f"""
 - ce qui permet au serveur de rattacher à la connexion les paquets venant du nouveau port : {_dd('mig_cid')}
 - la trame envoyée par le serveur pour vérifier la nouvelle adresse : {_dd('mig_frame')}
@@ -1688,6 +1912,17 @@ refuse alors tout nouveau chemin.)
 - the HTTP/2 download after `conntrack -F`: {_dd('mig_tcp', 'en')}
 - why migration failed with {EDGE_WORKERS} workers: {_dd('mig_workers', 'en')}
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le rattachement à la connexion : le premier paragraphe de la section @@ref:cid@@.
+- La trame de vérification : `quic-client migrate` la nomme à chaque connexion ; son échange est décrit
+  dans la même section.
+- Le téléchargement en HTTP/2 : le nombre d'octets reçus par curl après `conntrack -F` ; l'explication est
+  dans la puce « Rebinding NAT ».
+- Les workers : comptez les lignes de `ss -ulnp | grep nginx` sur `edge`, puis relisez le paragraphe de la
+  section @@ref:cid@@ sur ce qui répartit les datagrammes.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Avant correction, `quic-client migrate` donne 0 ou 1 connexion survivante sur 5 : `ss
 -ulnp` montre {workers} sockets UDP 443 (une par worker, `reuseport`). Ajouter en tête de
@@ -1749,6 +1984,47 @@ curl -sS --http3-only -o /dev/null https://cdn.quic.tp/
 tshark -r /tmp/retry.pcapng -T fields -e frame.number -e ip.src -e quic.long.packet_type -e quic.token_length -e quic.dcid -e quic.scid
 ```
 """).format(conf=CDN_CONF, key=HOST_KEY, edge=d.ips.edge.ip)
+            + hint(tr("""
+**Indice 1.** Le Retry, son jeton et la raison d'une clé fixe sont dans la section @@ref:validation@@ ; les deux
+directives et leur contexte, dans le tableau de la section @@ref:nginx@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Créez la clé avant d'écrire les directives, sinon `nginx -t` répond
+  `open() "{key}" failed (2: No such file or directory)`.
+- `systemctl reload nginx` ne dit rien quand la configuration est fausse : nginx garde l'ancienne, et
+  `quic-client get` continue d'afficher `Retry received: no`. Lancez toujours `nginx -t` avant.
+- `openssl rand` crée un fichier que tout le monde peut lire : vérifiez avec `ls -l {key}` que vous avez
+  bien fait le `chmod`.
+""").format(key=HOST_KEY), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge` :
+
+```
+openssl rand -out {key} 80
+chmod 600 {key}
+```
+
+Dans `{conf}`, sous la ligne `http3 on;` du bloc `server` :
+
+```
+    quic_retry on;
+    quic_host_key {key};
+```
+
+puis `nginx -t && systemctl reload nginx`. Sur `client`, dans un seul terminal :
+
+```
+quic-client get https://cdn.quic.tp/
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/retry.pcapng &
+sleep 2
+curl -sS --http3-only -o /dev/null https://cdn.quic.tp/
+wait
+tshark -r /tmp/retry.pcapng -T fields -e frame.number -e ip.src -e quic.long.packet_type \\
+       -e quic.token_length -e quic.dcid -e quic.scid
+```
+""").format(conf=CDN_CONF, key=HOST_KEY), level=3)
             + tr(f"""
 - à quoi sert le Retry ? {_dd('retry_why')}
 - avant la validation de l'adresse, le serveur peut envoyer au plus : {_dd('amplification')}
@@ -1762,6 +2038,15 @@ tshark -r /tmp/retry.pcapng -T fields -e frame.number -e ip.src -e quic.long.pac
 - what the second Initial of the client holds: {_dd('second_initial', 'en')}
 - what is the NEW_TOKEN frame for? {_dd('new_token', 'en')}
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le rôle, la limite avant validation, le coût et NEW_TOKEN : la section @@ref:validation@@, dans l'ordre du
+  texte.
+- Le second Initial : dans votre capture, comparez les lignes de `{client}` qui précèdent la ligne de type 3
+  de `edge` avec la première qui la suit : la colonne `quic.token_length`, puis la colonne `quic.dcid`, à
+  rapprocher de la dernière colonne de la ligne de type 3.
+""").format(client=d.ips.client.ip))
             + instructor(_with_answers(tr("""
 **Solution.** Dans `{conf}` (bloc `server`) :
 
@@ -1817,6 +2102,45 @@ ajoutez à chaque réponse l'en-tête `Early-Data` qui vaut `$ssl_early_data`, e
 **3.** Avec `quic-client resume --keylog /tmp/0rtt.keys` et une capture, retrouvez les paquets 0-RTT
 (`quic.long.packet_type == 1`) dans tshark.
 """).format(conf=CDN_CONF)
+            + hint(tr("""
+**Indice 1.** Le bloc nginx à la fin de la section @@ref:zerortt@@ contient les trois changements demandés ; la page
+`/order` a déjà son bloc `location` dans la configuration de `edge`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez le **second** bloc de `quic-client resume` : `session resumed: yes; 0-RTT: rejected` veut dire que
+  le ticket marche mais que nginx refuse les données précoces.
+- Dans `location = /order`, le test se place **avant** `return 200` : après, il n'est jamais atteint, et
+  `/order` répond 200 même en 0-RTT. Un `return 425` sans condition ferait échouer aussi la première
+  connexion, où la page doit répondre 200.
+- Écrivez `add_header` dans le bloc `server`, à côté de celui d'Alt-Svc : dans une `location`, il ne vaut
+  que pour elle, et lui fait perdre ceux du `server`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `edge`, dans `{conf}`, sous la ligne `http3 on;` du bloc `server` :
+
+```
+    ssl_early_data on;
+    add_header Early-Data $ssl_early_data always;
+```
+
+et en première ligne du bloc `location = /order` :
+
+```
+        if ($ssl_early_data) {{ return 425; }}
+```
+
+puis `nginx -t && systemctl reload nginx`. Sur `client`, dans un seul terminal :
+
+```
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/0rtt.pcapng &
+sleep 2
+quic-client resume -i --keylog /tmp/0rtt.keys https://cdn.quic.tp/ https://cdn.quic.tp/order
+wait
+tshark -r /tmp/0rtt.pcapng -o tls.keylog_file:/tmp/0rtt.keys -Y 'quic.long.packet_type == 1'
+```
+""").format(conf=CDN_CONF), level=3)
             + tr(f"""
 - risque propre aux données 0-RTT : {_dd('replay')}
 - requêtes acceptables en 0-RTT : {_dd('zr_safe')}
@@ -1828,6 +2152,11 @@ ajoutez à chaque réponse l'en-tête `Early-Data` qui vaut `$ssl_early_data`, e
 - meaning of the 425 response: {_dd('code_425', 'en')}
 - condition for sending 0-RTT: {_dd('zr_need', 'en')}
 """)
+            + hint(tr("""
+**Indice 1.** Les quatre réponses sont dans la section @@ref:zerortt@@ : ce que le client doit avoir obtenu auparavant
+au premier paragraphe, le risque dans la première puce, les requêtes acceptables et le code 425 dans le
+paragraphe qui suit les puces.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Le bloc `server` de `{conf}` après les parties 7 et 8 :
 
@@ -1877,6 +2206,43 @@ curl -sSI https://www.quic.tp:{port}/ | grep -i alt-svc
 
 **2. Négociation de version.** Depuis `client` : `quic-client vn www.news.tp`, et capturez l'échange.
 """).format(port=CADDY_PORT)
+            + hint(tr("""
+**Indice 1.** Un `Caddyfile` complet est à la fin de la section @@ref:nginx@@, avec l'utilisateur qui doit lire la clé ;
+le paquet Version Negotiation est décrit avec les en-têtes longs dans la section @@ref:packets@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `systemctl` dit seulement que le service a échoué : la raison est dans `journalctl -u caddy -n 5`.
+- `open /etc/caddy/www.quic.tp.key: permission denied` : la copie appartient à root. `caddy validate` lancé
+  par root répond pourtant `Valid configuration`.
+- `listen tcp :80: bind: address already in use` : Caddy veut aussi le port 80, que nginx occupe. Il
+  manque le bloc global `auto_https off`, ou le site `:80` du fichier d'origine est resté : remplacez tout
+  le contenu de `/etc/caddy/Caddyfile`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `web` :
+
+```
+cp {cert} {key} /etc/caddy/
+chown caddy:caddy /etc/caddy/www.quic.tp.*
+```
+
+Tout le contenu de `/etc/caddy/Caddyfile` :
+
+```
+{caddyfile}```
+
+puis `systemctl enable caddy && systemctl restart caddy`. Sur `client`, dans un seul terminal :
+
+```
+tshark -q -i eth0 -f "udp port 443" -a duration:6 -w /tmp/vn.pcapng &
+sleep 2
+quic-client vn www.news.tp
+wait
+tshark -r /tmp/vn.pcapng
+```
+""").format(cert=_cert(WWW), key=_key(WWW), caddyfile=caddyfile()), level=3)
             + tr(f"""
 - les versions annoncées par `www.news.tp` : {_dd('vn_versions')}
 - pourquoi `quic-client vn` envoie-t-il la version `0x1a2a3a4a` ? {_dd('vn_grease')}
@@ -1884,6 +2250,11 @@ curl -sSI https://www.quic.tp:{port}/ | grep -i alt-svc
 - the versions announced by `www.news.tp`: {_dd('vn_versions', 'en')}
 - why does `quic-client vn` send the version `0x1a2a3a4a`? {_dd('vn_grease', 'en')}
 """)
+            + hint(tr("""
+**Indice 1.** Les versions annoncées sont les lignes qui commencent par `0x` dans la réponse affichée par
+`quic-client vn`. Pour la version envoyée, comparez-la à cette liste, regardez la forme de ses huit chiffres
+hexadécimaux, et cherchez « reserved » dans la section 15 de la RFC 9000.
+"""))
             + instructor(_with_answers(tr("""
 **Solution.** Sur `web` :
 
@@ -3289,6 +3660,87 @@ tshark -r /tmp/h3.pcapng -Y 'tls.handshake.type == 1' -V | grep -E 'server_name|
 0 Initial, 1 0-RTT, 2 Handshake, 3 Retry.) Wireshark (`wireshark &` on `client`) shows the same
 thing with the filter `quic`.
 """,
+        """
+**Indice 1.** Les options de curl sont dans la section @@ref:tools@@, les types de paquets et les deux formes d'en-tête
+dans la section @@ref:packets@@, l'échange complet dans le schéma de la section @@ref:handshake@@.
+""": """
+**Hint 1.** The options of curl are in section @@ref:tools@@, the packet types and the two forms of header in section
+@@ref:packets@@, the whole exchange in the diagram of section @@ref:handshake@@.
+""",
+        """
+**Indice 2.**
+
+- En HTTP/2, `/h3-secret.txt` répond `HTTP/3 only` (code 426) : c'est voulu, seule la commande avec
+  `--http3-only` donne la phrase.
+- Lancez `tshark` **avant** curl et arrêtez-le après : une capture commencée trop tard n'a plus les
+  premiers paquets, ceux qu'on vous demande de lire.
+- Une ligne de `tshark -T fields` est un **datagramme** : deux valeurs séparées par une virgule dans la
+  dernière colonne sont deux paquets QUIC mis dans le même datagramme. Une dernière colonne vide : un
+  en-tête court, qui n'a pas de type.
+""": """
+**Hint 2.**
+
+- Over HTTP/2, `/h3-secret.txt` answers `HTTP/3 only` (code 426): this is on purpose, only the command
+  with `--http3-only` gives the sentence.
+- Start `tshark` **before** curl and stop it after: a capture started too late no longer has the first
+  packets, the ones you are asked to read.
+- One line of `tshark -T fields` is one **datagram**: two values separated by a comma in the last column
+  are two QUIC packets put in the same datagram. An empty last column: a short header, which has no type.
+""",
+        """
+**Indice 3.** Tout sur `client`, dans un seul terminal (`tshark` tourne dix secondes en arrière-plan) :
+
+```
+curl -sS --http3-only https://www.news.tp/h3-secret.txt
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/h3.pcapng &
+sleep 2
+curl -sS --http3-only -o /dev/null https://www.news.tp/
+wait
+tshark -r /tmp/h3.pcapng -T fields -e frame.number -e ip.src -e udp.length -e quic.header_form -e quic.long.packet_type
+tshark -r /tmp/h3.pcapng -Y 'tls.handshake.type == 1' -V | grep -E 'server_name|ALPN Next'
+```
+
+La première commande affiche la phrase. Dans la liste des paquets, les lignes de votre machine portent
+l'adresse `{client}` ; lisez les deux dernières colonnes de haut en bas.
+""": """
+**Hint 3.** All of it on `client`, in a single terminal (`tshark` runs ten seconds in the background):
+
+```
+curl -sS --http3-only https://www.news.tp/h3-secret.txt
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/h3.pcapng &
+sleep 2
+curl -sS --http3-only -o /dev/null https://www.news.tp/
+wait
+tshark -r /tmp/h3.pcapng -T fields -e frame.number -e ip.src -e udp.length -e quic.header_form -e quic.long.packet_type
+tshark -r /tmp/h3.pcapng -Y 'tls.handshake.type == 1' -V | grep -E 'server_name|ALPN Next'
+```
+
+The first command prints the sentence. In the list of packets, the lines of your machine carry the address
+`{client}`; read the last two columns from top to bottom.
+""",
+        """
+**Indice 1.**
+
+- La phrase : la réponse de `curl --http3-only` à `/h3-secret.txt`, recopiée entière.
+- Le transport : section @@ref:layers@@ ; l'ALPN : la ligne `ALPN Next Protocol` du ClientHello.
+- La taille : `udp.length` des premières lignes de `client`, moins les 8 octets de l'en-tête UDP ; la
+  règle est dans la section @@ref:validation@@.
+- Le SNI : ce qu'affiche la dernière commande, lancée sans aucune clé, et l'explication dans la section
+  @@ref:handshake@@.
+- Les allers-retours : comptez, dans le schéma de cette même section, les flèches qui précèdent la
+  requête ; l'ordre des paquets : ce schéma, ou la dernière colonne de votre capture.
+""": """
+**Hint 1.**
+
+- The sentence: the answer of `curl --http3-only` for `/h3-secret.txt`, copied whole.
+- The transport: section @@ref:layers@@; the ALPN: the line `ALPN Next Protocol` of the ClientHello.
+- The size: `udp.length` in the first lines of `client`, minus the 8 bytes of the UDP header; the rule is
+  in section @@ref:validation@@.
+- The SNI: what the last command prints, run without any key, and the explanation in section
+  @@ref:handshake@@.
+- The round trips: count, in the diagram of that same section, the arrows that come before the request;
+  the order of the packets: this diagram, or the last column of your capture.
+""",
         "ref a servi /h3-secret.txt en HTTP/3 à client": "ref served /h3-secret.txt over HTTP/3 to client",
         "la phrase servie en HTTP/3 seulement": "the sentence served over HTTP/3 only",
         "UDP 443, ALPN h3, Initial de 1200 octets, SNI lisible, 1 RTT, ordre des paquets": "UDP 443, ALPN h3, 1200-byte Initial, readable SNI, 1 RTT, order of the packets",
@@ -3344,6 +3796,88 @@ tshark -r /shared/quic.pcapng -o tls.keylog_file:/shared/quic.keys -Y 'tls.hands
 
 Or in Wireshark: *Edit > Preferences > Protocols > TLS > (Pre)-Master-Secret log filename*.
 Leave both files in `/shared`: the evaluation checks that one decrypts the other.
+""",
+        """
+**Indice 1.** Le journal des clés, les filtres d'affichage et les options de tshark sont dans la section
+@@ref:decrypt@@ ; les flux d'une connexion HTTP/3, dans la section @@ref:streams@@.
+""": """
+**Hint 1.** The key log, the display filters and the options of tshark are in section @@ref:decrypt@@; the streams of
+an HTTP/3 connection, in section @@ref:streams@@.
+""",
+        """
+**Indice 2.**
+
+- `tshark` doit déjà tourner quand curl part, sinon les paquets Initial manquent : l'évaluation les
+  cherche dans la capture.
+- La variable se place devant `curl`, dans la **même** commande. `cut -d' ' -f1 /shared/quic.keys` doit
+  montrer, entre autres, `CLIENT_TRAFFIC_SECRET_0`.
+- `-Y http3` n'affiche rien alors que `-Y quic` montre des paquets : les clés sont celles d'une autre
+  connexion. curl **ajoute** ses secrets au fichier à chaque lancement : refaites la capture et le curl
+  ensemble, sans effacer le journal entre les deux.
+""": """
+**Hint 2.**
+
+- `tshark` must already be running when curl starts, otherwise the Initial packets are missing: the
+  evaluation looks for them in the capture.
+- The variable goes in front of `curl`, in the **same** command. `cut -d' ' -f1 /shared/quic.keys` must
+  show, among others, `CLIENT_TRAFFIC_SECRET_0`.
+- `-Y http3` prints nothing although `-Y quic` shows packets: the keys are those of another connection.
+  curl **appends** its secrets to the file each time it runs: do the capture and the curl again together,
+  without erasing the log between the two.
+""",
+        """
+**Indice 3.** Sur `client`, dans un seul terminal :
+
+```
+tshark -q -i eth0 -f "udp port 443 and host {ref}" -a duration:10 -w /shared/quic.pcapng &
+sleep 2
+SSLKEYLOGFILE=/shared/quic.keys curl -sS --http3-only https://www.news.tp/h3-secret.txt
+wait
+```
+
+Une fois `tshark` terminé, relisez la capture avec les clés :
+
+```
+K="-o tls.keylog_file:/shared/quic.keys"
+tshark -r /shared/quic.pcapng $K -Y http3
+tshark -r /shared/quic.pcapng $K -Y 'tls.handshake.type == 8' -V | grep -E 'max_streams_bidi|max_idle_timeout'
+```
+""": """
+**Hint 3.** On `client`, in a single terminal:
+
+```
+tshark -q -i eth0 -f "udp port 443 and host {ref}" -a duration:10 -w /shared/quic.pcapng &
+sleep 2
+SSLKEYLOGFILE=/shared/quic.keys curl -sS --http3-only https://www.news.tp/h3-secret.txt
+wait
+```
+
+Once `tshark` has ended, read the capture again with the keys:
+
+```
+K="-o tls.keylog_file:/shared/quic.keys"
+tshark -r /shared/quic.pcapng $K -Y http3
+tshark -r /shared/quic.pcapng $K -Y 'tls.handshake.type == 8' -V | grep -E 'max_streams_bidi|max_idle_timeout'
+```
+""",
+        """
+**Indice 1.**
+
+- Les deux paramètres : les lignes `Parameter:` du message de type 8 (la dernière commande) ; la valeur
+  est le nombre **après** la parenthèse, `(len=…)` n'étant que sa longueur.
+- Le flux de la requête : le numéro entre parenthèses dans `STREAM(…)`, sur la ligne qui porte
+  `HEADERS: GET`, puis le tableau des identifiants de la section @@ref:streams@@.
+- Le flux 3 : ce qui suit `STREAM(3)` sur la ligne de `ref`, et le sens des types de flux unidirectionnels
+  à la fin de la même section.
+""": """
+**Hint 1.**
+
+- The two parameters: the `Parameter:` lines of the message of type 8 (the last command); the value is the
+  number **after** the parenthesis, `(len=…)` being only its length.
+- The stream of the request: the number in parentheses in `STREAM(…)`, on the line that carries
+  `HEADERS: GET`, then the table of the identifiers in section @@ref:streams@@.
+- Stream 3: what follows `STREAM(3)` on the line of `ref`, and the meaning of the types of unidirectional
+  streams at the end of the same section.
 """,
         "/shared/quic.pcapng : une connexion QUIC entre client et ref": "/shared/quic.pcapng: a QUIC connection between client and ref",
         "/shared/quic.keys déchiffre la capture : requêtes HTTP/3 lisibles": "/shared/quic.keys decrypts the capture: HTTP/3 requests readable",
@@ -3403,6 +3937,69 @@ rm -f /tmp/as; for i in 1 2; do curl -sS --alt-svc /tmp/as -o /dev/null -w '%{{h
 
 (the second loop shows curl switching from HTTP/2 to HTTP/3 thanks to the remembered Alt-Svc.)
 """,
+        """
+**Indice 1.** La section @@ref:nginx@@ donne un bloc `server` complet, le rôle de chaque directive et les commandes de
+vérification ; les chemins du certificat, de la clé et du site sont dans l'énoncé.
+""": """
+**Hint 1.** Section @@ref:nginx@@ gives a complete `server` block, the role of each directive and the commands to check
+it; the paths of the certificate, the key and the site are in the task.
+""",
+        """
+**Indice 2.**
+
+- `unknown directive "ma=86400"` : la valeur de l'en-tête Alt-Svc contient un point-virgule et des
+  guillemets, il faut l'entourer d'apostrophes.
+- `duplicate listen options for 0.0.0.0:443` : `reuseport` ne s'écrit qu'une fois par port ; cherchez un
+  second fichier ou un second bloc qui le répète.
+- `Connection refused` avec `--http3-only` : rien n'écoute sur l'UDP 443 (`ss -ulnp`). Il faut **deux**
+  lignes `listen`, l'une en `quic`, l'autre en `ssl`.
+- `curl --http2` qui répond `HTTP/1.1` : il manque la ligne qui active HTTP/2, l'évaluation la demande.
+- Après une correction, `systemctl reload nginx` ; `nginx.service is not active, cannot reload` veut dire
+  que nginx n'a pas encore été démarré.
+""": """
+**Hint 2.**
+
+- `unknown directive "ma=86400"`: the value of the Alt-Svc header holds a semicolon and double quotes, it
+  must be put between single quotes.
+- `duplicate listen options for 0.0.0.0:443`: `reuseport` is written once per port only; look for a second
+  file or a second block that repeats it.
+- `Connection refused` with `--http3-only`: nothing listens on UDP 443 (`ss -ulnp`). **Two** `listen` lines
+  are needed, one with `quic`, the other with `ssl`.
+- `curl --http2` that answers `HTTP/1.1`: the line that enables HTTP/2 is missing, the evaluation asks for
+  it.
+- After a correction, `systemctl reload nginx`; `nginx.service is not active, cannot reload` means that
+  nginx has not been started yet.
+""",
+        """
+**Indice 3.** Sur `web`, dans `{conf}` :
+
+```
+{block}```
+
+puis :
+
+```
+nginx -t && systemctl enable --now nginx && systemctl reload nginx
+```
+""": """
+**Hint 3.** On `web`, in `{conf}`:
+
+```
+{block}```
+
+then:
+
+```
+nginx -t && systemctl enable --now nginx && systemctl reload nginx
+```
+""",
+        """
+**Indice 1.** L'écoute TCP : la fin de la section @@ref:discovery@@ ; `ma` : la première puce de la même section ; la
+version de TLS : le début de la section @@ref:handshake@@.
+""": """
+**Hint 1.** The TCP listener: the end of section @@ref:discovery@@; `ma`: the first item of the same section; the
+version of TLS: the beginning of section @@ref:handshake@@.
+""",
         "nginx écoute sur l'UDP 443 de web": "nginx listens on UDP 443 of web",
         "https://www.quic.tp/ en HTTP/3 seulement, certificat vérifié, page du site": "https://www.quic.tp/ over HTTP/3 only, certificate verified, page of the site",
         "https://www.quic.tp/ toujours servi en HTTP/2 sur TCP": "https://www.quic.tp/ still served over HTTP/2 on TCP",
@@ -3447,6 +4044,73 @@ named-checkzone quic.tp {zone}
 rndc reload quic.tp
 dig @{ns} www.quic.tp HTTPS
 ```
+""",
+        """
+**Indice 1.** La forme de l'enregistrement est dans la section @@ref:discovery@@ ; `/etc/bind/db.news.tp` de `ns` en
+contient un que `dig www.news.tp HTTPS` vous a montré. Les autres noms de `{zone}` indiquent comment écrire
+le vôtre.
+""": """
+**Hint 1.** The form of the record is in section @@ref:discovery@@; `/etc/bind/db.news.tp` on `ns` holds one, which
+`dig www.news.tp HTTPS` has shown you. The other names of `{zone}` show how to write yours.
+""",
+        """
+**Indice 2.**
+
+- Écrivez `www`, comme pour l'enregistrement `A`. `www.quic.tp` sans point final devient
+  `www.quic.tp.quic.tp` : `named-checkzone` répond `OK`, mais `dig` ne trouve rien.
+- L'ordre est : priorité, cible, paramètres. La cible oubliée donne `unexpected token` et `not loaded due
+  to errors`.
+- `rndc reload` répond `zone reload queued` même si la zone est refusée ; le résultat est dans
+  `journalctl -u named -n 5`, où `zone serial (…) unchanged` rappelle un numéro de série oublié (le premier
+  nombre de la parenthèse du `SOA`).
+""": """
+**Hint 2.**
+
+- Write `www`, as for the `A` record. `www.quic.tp` without a final dot becomes `www.quic.tp.quic.tp`:
+  `named-checkzone` answers `OK`, but `dig` finds nothing.
+- The order is: priority, target, parameters. A forgotten target gives `unexpected token` and `not loaded
+  due to errors`.
+- `rndc reload` answers `zone reload queued` even if the zone is refused; the result is in
+  `journalctl -u named -n 5`, where `zone serial (…) unchanged` recalls a forgotten serial number (the first
+  number in the parenthesis of the `SOA`).
+""",
+        """
+**Indice 3.** Sur `ns`, dans `{zone}` : sur la ligne `SOA`, remplacez `2026111801` par `2026111802`, et ajoutez à la fin
+du fichier :
+
+```
+www	IN	HTTPS	1 . alpn="h3,h2"
+```
+
+puis :
+
+```
+named-checkzone quic.tp {zone} && rndc reload quic.tp
+sleep 1; dig @{ns} www.quic.tp HTTPS +short
+```
+""": """
+**Hint 3.** On `ns`, in `{zone}`: on the `SOA` line, replace `2026111801` with `2026111802`, and add at the end of the
+file:
+
+```
+www	IN	HTTPS	1 . alpn="h3,h2"
+```
+
+then:
+
+```
+named-checkzone quic.tp {zone} && rndc reload quic.tp
+sleep 1; dig @{ns} www.quic.tp HTTPS +short
+```
+""",
+        """
+**Indice 1.** Tout est dans la section @@ref:discovery@@ : le numéro du type est au début de la puce sur
+l'enregistrement HTTPS, son intérêt dans la phrase suivante (comparez avec la première puce, sur Alt-Svc),
+le sens des priorités après l'exemple.
+""": """
+**Hint 1.** Everything is in section @@ref:discovery@@: the number of the type is at the beginning of the item on the
+HTTPS record, its benefit in the next sentence (compare with the first item, on Alt-Svc), the meaning of
+the priorities after the example.
 """,
         "ns répond pour www.quic.tp un enregistrement HTTPS en mode service avec h3": "ns answers for www.quic.tp an HTTPS record in service mode with h3",
         "mode alias, apport par rapport à Alt-Svc, type 65": "alias mode, gain over Alt-Svc, type 65",
@@ -3508,6 +4172,81 @@ curl -sS --http3-only -o /dev/null -w '%{{http_version}}\\n' https://www.news.tp
 curl -sS --http3-only --max-time 3 https://www.news.tp:{alt}/
 conntrack -L -p udp          # on fw
 ```
+""",
+        """
+**Indice 1.** Une règle presque prête est à la fin de la section @@ref:middleboxes@@ ; les règles de la chaîne `forward`
+de `{conf}` montrent le sens à respecter. `--http3` et `--http3-only` sont comparés dans la section
+@@ref:discovery@@.
+""": """
+**Hint 1.** A rule almost ready to use is at the end of section @@ref:middleboxes@@; the rules of the `forward` chain in
+`{conf}` show the direction to follow. `--http3` and `--http3-only` are compared in section
+@@ref:discovery@@.
+""",
+        """
+**Indice 2.**
+
+- La règle va dans la chaîne `forward`, dans le sens de la règle TCP (entrée `eth1`, sortie `eth0`) : les
+  réponses passent déjà par `ct state established,related`. Avec le sens inverse, `--http3-only` finit
+  toujours par `Connection timed out`.
+- N'ouvrez qu'un port : une règle sans numéro de port, ou avec {alt}, laisserait passer ce qui doit rester
+  fermé.
+- Une règle ajoutée par `nft add rule` marche tout de suite, mais disparaît au prochain
+  `nft -f {conf}`, qui commence par `flush ruleset` : c'est le fichier qui est noté.
+""": """
+**Hint 2.**
+
+- The rule goes in the `forward` chain, in the direction of the TCP rule (in by `eth1`, out by `eth0`): the
+  replies already pass thanks to `ct state established,related`. With the opposite direction,
+  `--http3-only` still ends with `Connection timed out`.
+- Open one port only: a rule without a port number, or with {alt}, would let through what must stay
+  closed.
+- A rule added by `nft add rule` works at once, but disappears at the next `nft -f {conf}`, which starts
+  with `flush ruleset`: the file is what is graded.
+""",
+        """
+**Indice 3.** Sur `fw`, dans `{conf}`, juste après la règle `tcp dport` de la chaîne `forward`, ajoutez :
+
+```
+		iifname "eth1" oifname "eth0" udp dport 443 accept
+```
+
+puis `nft -f {conf}`. Sur `pc`, la première commande doit afficher `3`, la seconde échouer après trois
+secondes :
+
+```
+curl -sS --http3-only -o /dev/null -w '%{{http_version}}\\n' https://www.news.tp/
+curl -sS --http3-only --max-time 3 https://www.news.tp:{alt}/
+```
+""": """
+**Hint 3.** On `fw`, in `{conf}`, just after the `tcp dport` rule of the `forward` chain, add:
+
+```
+		iifname "eth1" oifname "eth0" udp dport 443 accept
+```
+
+then `nft -f {conf}`. On `pc`, the first command must print `3`, the second one fail after three seconds:
+
+```
+curl -sS --http3-only -o /dev/null -w '%{{http_version}}\\n' https://www.news.tp/
+curl -sS --http3-only --max-time 3 https://www.news.tp:{alt}/
+```
+""",
+        """
+**Indice 1.**
+
+- Le premier curl : la ligne `using …` et la dernière ligne de sa trace, avant toute modification de `fw`.
+- Ce que voit le pare-feu : la liste au début de la section @@ref:middleboxes@@, pour l'en-tête court.
+- Le suivi : le paragraphe suivant de cette section ; dans `conntrack -L -p udp`, comparez la troisième
+  colonne de deux lancements successifs.
+- `reject` et `drop` : le dernier paragraphe de la section.
+""": """
+**Hint 1.**
+
+- The first curl: the line `using …` and the last line of its trace, before any change on `fw`.
+- What the firewall sees: the list at the beginning of section @@ref:middleboxes@@, for the short header.
+- The tracking: the next paragraph of that section; in `conntrack -L -p udp`, compare the third column
+  between two runs, one after the other.
+- `reject` and `drop`: the last paragraph of the section.
 """,
         "pc joint www.news.tp en HTTP/3 à travers fw": "pc reaches www.news.tp over HTTP/3 through fw",
         "l'UDP {alt} reste bloqué (seul l'UDP 443 est ouvert)": "UDP {alt} stays blocked (only UDP 443 is open)",
@@ -3573,6 +4312,82 @@ conntrack -F                                                              # on f
 (curl is no use here: its QUIC client gives the server no spare ID, and nginx then refuses any new
 path.)
 """,
+        """
+**Indice 1.** La fin de la section @@ref:cid@@ explique ce qui se passe entre plusieurs workers et donne les deux
+remèdes ; le contexte de la directive est dans le tableau de la section @@ref:nginx@@.
+""": """
+**Hint 1.** The end of section @@ref:cid@@ explains what happens between several workers and gives the two remedies; the
+context of the directive is in the table of section @@ref:nginx@@.
+""",
+        """
+**Indice 2.**
+
+- Le contexte principal est **hors** de toute accolade, avant `events {`. Dans `http` ou dans un fichier de
+  `conf.d`, `nginx -t` répond `"quic_bpf" directive is not allowed here`.
+- Une connexion perdue se termine par `TimeoutError` après `after rebinding #1`. Avant la correction, le
+  total change d'un lancement à l'autre ; après, la dernière ligne doit donner 5/5 à chaque fois.
+- Le téléchargement dure une vingtaine de secondes : videz la table de `fw` après quatre ou cinq secondes,
+  puis attendez une dizaine de secondes avant de conclure. `--progress` affiche les octets reçus à chaque
+  seconde et signale le moment où le serveur vérifie la nouvelle adresse.
+""": """
+**Hint 2.**
+
+- The main context is **outside** any braces, before `events {`. In `http` or in a file of `conf.d`,
+  `nginx -t` answers `"quic_bpf" directive is not allowed here`.
+- A lost connection ends with `TimeoutError` after `after rebinding #1`. Before the correction, the total
+  changes from one run to the next; after it, the last line must give 5/5 every time.
+- The download lasts about twenty seconds: empty the table of `fw` after four or five seconds, then wait
+  about ten seconds before you conclude. `--progress` prints the bytes received every second and tells when
+  the server checks the new address.
+""",
+        """
+**Indice 3.** Sur `edge`, ajoutez la directive en première ligne du fichier principal, puis redémarrez nginx :
+
+```
+sed -i '1i quic_bpf on;' /etc/nginx/nginx.conf
+nginx -t && systemctl restart nginx
+```
+
+Sur `client`, lisez la dernière ligne :
+
+```
+quic-client migrate --connections 5 https://cdn.quic.tp/
+```
+""": """
+**Hint 3.** On `edge`, add the directive as the first line of the main file, then restart nginx:
+
+```
+sed -i '1i quic_bpf on;' /etc/nginx/nginx.conf
+nginx -t && systemctl restart nginx
+```
+
+On `client`, read the last line:
+
+```
+quic-client migrate --connections 5 https://cdn.quic.tp/
+```
+""",
+        """
+**Indice 1.**
+
+- Le rattachement à la connexion : le premier paragraphe de la section @@ref:cid@@.
+- La trame de vérification : `quic-client migrate` la nomme à chaque connexion ; son échange est décrit
+  dans la même section.
+- Le téléchargement en HTTP/2 : le nombre d'octets reçus par curl après `conntrack -F` ; l'explication est
+  dans la puce « Rebinding NAT ».
+- Les workers : comptez les lignes de `ss -ulnp | grep nginx` sur `edge`, puis relisez le paragraphe de la
+  section @@ref:cid@@ sur ce qui répartit les datagrammes.
+""": """
+**Hint 1.**
+
+- The link with the connection: the first paragraph of section @@ref:cid@@.
+- The frame that checks the address: `quic-client migrate` names it for each connection; its exchange is
+  described in the same section.
+- The HTTP/2 download: the number of bytes received by curl after `conntrack -F`; the explanation is in the
+  item about the NAT rebinding.
+- The workers: count the lines of `ss -ulnp | grep nginx` on `edge`, then read again the paragraph of
+  section @@ref:cid@@ on what spreads the datagrams.
+""",
         "{n} connexions vers edge survivent chacune à une migration": "{n} connections to edge each survive a migration",
         "DCID, PATH_CHALLENGE, échec de TCP, sockets par worker": "DCID, PATH_CHALLENGE, failure of TCP, sockets per worker",
         "Partie 7 — Retry et validation d'adresse": "Part 7 — Retry and address validation",
@@ -3620,6 +4435,102 @@ curl -sS --http3-only -o /dev/null https://cdn.quic.tp/
 tshark -r /tmp/retry.pcapng -T fields -e frame.number -e ip.src -e quic.long.packet_type -e quic.token_length -e quic.dcid -e quic.scid
 ```
 """,
+        """
+**Indice 1.** Le Retry, son jeton et la raison d'une clé fixe sont dans la section @@ref:validation@@ ; les deux
+directives et leur contexte, dans le tableau de la section @@ref:nginx@@.
+""": """
+**Hint 1.** The Retry, its token and the reason for a fixed key are in section @@ref:validation@@; the two directives
+and their context, in the table of section @@ref:nginx@@.
+""",
+        """
+**Indice 2.**
+
+- Créez la clé avant d'écrire les directives, sinon `nginx -t` répond
+  `open() "{key}" failed (2: No such file or directory)`.
+- `systemctl reload nginx` ne dit rien quand la configuration est fausse : nginx garde l'ancienne, et
+  `quic-client get` continue d'afficher `Retry received: no`. Lancez toujours `nginx -t` avant.
+- `openssl rand` crée un fichier que tout le monde peut lire : vérifiez avec `ls -l {key}` que vous avez
+  bien fait le `chmod`.
+""": """
+**Hint 2.**
+
+- Create the key before you write the directives, otherwise `nginx -t` answers
+  `open() "{key}" failed (2: No such file or directory)`.
+- `systemctl reload nginx` says nothing when the configuration is wrong: nginx keeps the old one, and
+  `quic-client get` goes on printing `Retry received: no`. Always run `nginx -t` first.
+- `openssl rand` creates a file that everyone can read: check with `ls -l {key}` that the `chmod` has been
+  done.
+""",
+        """
+**Indice 3.** Sur `edge` :
+
+```
+openssl rand -out {key} 80
+chmod 600 {key}
+```
+
+Dans `{conf}`, sous la ligne `http3 on;` du bloc `server` :
+
+```
+    quic_retry on;
+    quic_host_key {key};
+```
+
+puis `nginx -t && systemctl reload nginx`. Sur `client`, dans un seul terminal :
+
+```
+quic-client get https://cdn.quic.tp/
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/retry.pcapng &
+sleep 2
+curl -sS --http3-only -o /dev/null https://cdn.quic.tp/
+wait
+tshark -r /tmp/retry.pcapng -T fields -e frame.number -e ip.src -e quic.long.packet_type \\
+       -e quic.token_length -e quic.dcid -e quic.scid
+```
+""": """
+**Hint 3.** On `edge`:
+
+```
+openssl rand -out {key} 80
+chmod 600 {key}
+```
+
+In `{conf}`, under the line `http3 on;` of the `server` block:
+
+```
+    quic_retry on;
+    quic_host_key {key};
+```
+
+then `nginx -t && systemctl reload nginx`. On `client`, in a single terminal:
+
+```
+quic-client get https://cdn.quic.tp/
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/retry.pcapng &
+sleep 2
+curl -sS --http3-only -o /dev/null https://cdn.quic.tp/
+wait
+tshark -r /tmp/retry.pcapng -T fields -e frame.number -e ip.src -e quic.long.packet_type \\
+       -e quic.token_length -e quic.dcid -e quic.scid
+```
+""",
+        """
+**Indice 1.**
+
+- Le rôle, la limite avant validation, le coût et NEW_TOKEN : la section @@ref:validation@@, dans l'ordre du
+  texte.
+- Le second Initial : dans votre capture, comparez les lignes de `{client}` qui précèdent la ligne de type 3
+  de `edge` avec la première qui la suit : la colonne `quic.token_length`, puis la colonne `quic.dcid`, à
+  rapprocher de la dernière colonne de la ligne de type 3.
+""": """
+**Hint 1.**
+
+- The role, the limit before the validation, the cost and NEW_TOKEN: section @@ref:validation@@, in the order
+  of the text.
+- The second Initial: in your capture, compare the lines of `{client}` that come before the line of type 3
+  sent by `edge` with the first one that comes after it: the column `quic.token_length`, then the column
+  `quic.dcid`, to be set against the last column of the line of type 3.
+""",
         "edge répond par un Retry, puis la connexion aboutit": "edge answers with a Retry, then the connection completes",
         "quic_host_key : un fichier de clé non vide, lisible par root seul": "quic_host_key: a non-empty key file, readable by root only",
         "rôle du Retry, limite d'amplification, coût, jeton, NEW_TOKEN": "role of Retry, amplification limit, cost, token, NEW_TOKEN",
@@ -3656,6 +4567,90 @@ every response the header `Early-Data` set to `$ssl_early_data`, and make the pa
 **3.** With `quic-client resume --keylog /tmp/0rtt.keys` and a capture, find the 0-RTT packets
 (`quic.long.packet_type == 1`) in tshark.
 """,
+        """
+**Indice 1.** Le bloc nginx à la fin de la section @@ref:zerortt@@ contient les trois changements demandés ; la page
+`/order` a déjà son bloc `location` dans la configuration de `edge`.
+""": """
+**Hint 1.** The nginx block at the end of section @@ref:zerortt@@ holds the three changes asked for; the page `/order`
+already has its `location` block in the configuration of `edge`.
+""",
+        """
+**Indice 2.**
+
+- Lisez le **second** bloc de `quic-client resume` : `session resumed: yes; 0-RTT: rejected` veut dire que
+  le ticket marche mais que nginx refuse les données précoces.
+- Dans `location = /order`, le test se place **avant** `return 200` : après, il n'est jamais atteint, et
+  `/order` répond 200 même en 0-RTT. Un `return 425` sans condition ferait échouer aussi la première
+  connexion, où la page doit répondre 200.
+- Écrivez `add_header` dans le bloc `server`, à côté de celui d'Alt-Svc : dans une `location`, il ne vaut
+  que pour elle, et lui fait perdre ceux du `server`.
+""": """
+**Hint 2.**
+
+- Read the **second** block of `quic-client resume`: `session resumed: yes; 0-RTT: rejected` means that the
+  ticket works but that nginx refuses the early data.
+- In `location = /order`, the test goes **before** `return 200`: after it, it is never reached, and `/order`
+  answers 200 even in 0-RTT. A `return 425` without a condition would also make the first connection fail,
+  where the page must answer 200.
+- Write `add_header` in the `server` block, beside the one of Alt-Svc: in a `location` it holds for that
+  location only, which then loses those of the `server` block.
+""",
+        """
+**Indice 3.** Sur `edge`, dans `{conf}`, sous la ligne `http3 on;` du bloc `server` :
+
+```
+    ssl_early_data on;
+    add_header Early-Data $ssl_early_data always;
+```
+
+et en première ligne du bloc `location = /order` :
+
+```
+        if ($ssl_early_data) {{ return 425; }}
+```
+
+puis `nginx -t && systemctl reload nginx`. Sur `client`, dans un seul terminal :
+
+```
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/0rtt.pcapng &
+sleep 2
+quic-client resume -i --keylog /tmp/0rtt.keys https://cdn.quic.tp/ https://cdn.quic.tp/order
+wait
+tshark -r /tmp/0rtt.pcapng -o tls.keylog_file:/tmp/0rtt.keys -Y 'quic.long.packet_type == 1'
+```
+""": """
+**Hint 3.** On `edge`, in `{conf}`, under the line `http3 on;` of the `server` block:
+
+```
+    ssl_early_data on;
+    add_header Early-Data $ssl_early_data always;
+```
+
+and as the first line of the block `location = /order`:
+
+```
+        if ($ssl_early_data) {{ return 425; }}
+```
+
+then `nginx -t && systemctl reload nginx`. On `client`, in a single terminal:
+
+```
+tshark -q -i eth0 -f "udp port 443" -a duration:10 -w /tmp/0rtt.pcapng &
+sleep 2
+quic-client resume -i --keylog /tmp/0rtt.keys https://cdn.quic.tp/ https://cdn.quic.tp/order
+wait
+tshark -r /tmp/0rtt.pcapng -o tls.keylog_file:/tmp/0rtt.keys -Y 'quic.long.packet_type == 1'
+```
+""",
+        """
+**Indice 1.** Les quatre réponses sont dans la section @@ref:zerortt@@ : ce que le client doit avoir obtenu auparavant
+au premier paragraphe, le risque dans la première puce, les requêtes acceptables et le code 425 dans le
+paragraphe qui suit les puces.
+""": """
+**Hint 1.** The four answers are in section @@ref:zerortt@@: what the client must have obtained beforehand in the first
+paragraph, the risk in the first item, the acceptable requests and code 425 in the paragraph that follows
+the items.
+""",
         "edge accepte le 0-RTT et le signale par Early-Data: 1": "edge accepts 0-RTT and flags it with Early-Data: 1",
         "/order : 425 en 0-RTT, 200 après la poignée de main": "/order: 425 in 0-RTT, 200 after the handshake",
         "rejeu, requêtes idempotentes, 425 Too Early, ticket de session": "replay, idempotent requests, 425 Too Early, session ticket",
@@ -3685,6 +4680,86 @@ curl -sSI https://www.quic.tp:{port}/ | grep -i alt-svc
 ```
 
 **2. Version negotiation.** From `client`: `quic-client vn www.news.tp`, and capture the exchange.
+""",
+        """
+**Indice 1.** Un `Caddyfile` complet est à la fin de la section @@ref:nginx@@, avec l'utilisateur qui doit lire la clé ;
+le paquet Version Negotiation est décrit avec les en-têtes longs dans la section @@ref:packets@@.
+""": """
+**Hint 1.** A complete `Caddyfile` is at the end of section @@ref:nginx@@, with the user who must be able to read
+the key; the Version Negotiation packet is described with the long headers in section @@ref:packets@@.
+""",
+        """
+**Indice 2.**
+
+- `systemctl` dit seulement que le service a échoué : la raison est dans `journalctl -u caddy -n 5`.
+- `open /etc/caddy/www.quic.tp.key: permission denied` : la copie appartient à root. `caddy validate` lancé
+  par root répond pourtant `Valid configuration`.
+- `listen tcp :80: bind: address already in use` : Caddy veut aussi le port 80, que nginx occupe. Il
+  manque le bloc global `auto_https off`, ou le site `:80` du fichier d'origine est resté : remplacez tout
+  le contenu de `/etc/caddy/Caddyfile`.
+""": """
+**Hint 2.**
+
+- `systemctl` only says that the service has failed: the reason is in `journalctl -u caddy -n 5`.
+- `open /etc/caddy/www.quic.tp.key: permission denied`: the copy belongs to root. Yet `caddy validate` run
+  by root answers `Valid configuration`.
+- `listen tcp :80: bind: address already in use`: Caddy also wants port 80, which nginx holds. The global
+  block `auto_https off` is missing, or the site `:80` of the original file is still there: replace the
+  whole content of `/etc/caddy/Caddyfile`.
+""",
+        """
+**Indice 3.** Sur `web` :
+
+```
+cp {cert} {key} /etc/caddy/
+chown caddy:caddy /etc/caddy/www.quic.tp.*
+```
+
+Tout le contenu de `/etc/caddy/Caddyfile` :
+
+```
+{caddyfile}```
+
+puis `systemctl enable caddy && systemctl restart caddy`. Sur `client`, dans un seul terminal :
+
+```
+tshark -q -i eth0 -f "udp port 443" -a duration:6 -w /tmp/vn.pcapng &
+sleep 2
+quic-client vn www.news.tp
+wait
+tshark -r /tmp/vn.pcapng
+```
+""": """
+**Hint 3.** On `web`:
+
+```
+cp {cert} {key} /etc/caddy/
+chown caddy:caddy /etc/caddy/www.quic.tp.*
+```
+
+The whole content of `/etc/caddy/Caddyfile`:
+
+```
+{caddyfile}```
+
+then `systemctl enable caddy && systemctl restart caddy`. On `client`, in a single terminal:
+
+```
+tshark -q -i eth0 -f "udp port 443" -a duration:6 -w /tmp/vn.pcapng &
+sleep 2
+quic-client vn www.news.tp
+wait
+tshark -r /tmp/vn.pcapng
+```
+""",
+        """
+**Indice 1.** Les versions annoncées sont les lignes qui commencent par `0x` dans la réponse affichée par
+`quic-client vn`. Pour la version envoyée, comparez-la à cette liste, regardez la forme de ses huit chiffres
+hexadécimaux, et cherchez « reserved » dans la section 15 de la RFC 9000.
+""": """
+**Hint 1.** The versions announced are the lines that start with `0x` in the answer printed by `quic-client vn`. For the
+version sent, compare it with this list, look at the pattern of its eight hexadecimal digits, and look for
+"reserved" in section 15 of RFC 9000.
 """,
         "Caddy sert www.quic.tp en HTTP/3 sur le port {port}": "Caddy serves www.quic.tp over HTTP/3 on port {port}",
         "versions de ref, version réservée": "versions of ref, reserved version",

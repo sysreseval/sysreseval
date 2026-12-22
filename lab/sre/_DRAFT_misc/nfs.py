@@ -43,7 +43,7 @@ from typing import Dict
 
 import utils
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from ips import random_ipv4networks, random_ips_from_topology
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward
 
@@ -909,6 +909,41 @@ Sur `srv` :
 4. vérifiez : `rpcinfo -p`, `ss -lntup`, `showmount -e localhost`, `exportfs -v`,
    `cat /var/lib/nfs/etab`, `cat /proc/fs/nfsd/threads`.
 """).format(lan=lan)
+            + hint(tr("""
+**Indice 1.** La forme d'une ligne de `/etc/exports` et le tableau des options sont dans la section
+@@ref:exports@@ ; l'ordre de démarrage des services et les commandes de contrôle dans la section
+@@ref:services@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Écrivez `/etc/exports` avant de démarrer `nfs-kernel-server` : tant que ce fichier n'exporte rien, ou
+  que `rpcbind` ne tourne pas, son script répond `Not starting`. Corrigez, puis relancez la même
+  commande.
+- Pas d'espace entre le réseau et la parenthèse : `exportfs -v` montrerait alors une ligne `<world>`,
+  c'est-à-dire un export ouvert à tout le monde.
+- `rpcinfo -p` doit citer `portmapper`, `status`, `nfs` et `mountd` : un nom absent désigne le service
+  qui n'a pas démarré.
+- Après une modification de `/etc/exports`, le serveur garde l'ancienne liste jusqu'à `exportfs -ra`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, la ligne à écrire dans `/etc/exports` :
+
+```
+/srv/nfs/commun  {lan}(rw,sync,no_subtree_check)
+```
+
+puis, dans un terminal de `srv` :
+
+```
+chmod 777 /srv/nfs/commun
+service rpcbind start
+service nfs-common start
+service nfs-kernel-server start
+rpcinfo -p
+exportfs -v
+```
+""").format(lan=lan), level=3)
             + instructor(tr("""
 **Solution.** Sur `srv` : `chmod 777 /srv/nfs/commun`, puis dans `/etc/exports` :
 
@@ -957,6 +992,38 @@ appartient).
 - le port de `mountd` est :
   @@{mountd_port:>toujours 2049>>>2049|toujours 111>>>111|attribué dynamiquement, et publié par rpcbind>>>dynamic}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Ports et numéros de programme : les colonnes `port` et `program` de `rpcinfo -p` sur `srv` ; le
+  tableau de la section @@ref:services@@ dit à quoi sert chaque service.
+- Nombre de threads : `cat /proc/fs/nfsd/threads`.
+- Option appliquée à `root` et UID anonyme : `exportfs -v` et `/var/lib/nfs/etab`, avec le tableau des
+  options de la section @@ref:exports@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `rpcinfo -p` écrit une ligne par version et par protocole : un même service y revient plusieurs fois,
+  avec le même numéro de programme.
+- L'option cherchée n'est pas dans votre `/etc/exports` : `exportfs -v` et `etab` ajoutent les options
+  par défaut à celles que vous avez écrites.
+- Pour `mountd`, comparez ses ports en TCP et en UDP, puis demandez-vous comment un client peut les
+  connaître.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv` :
+
+```
+rpcinfo -p | grep -E "program|portmapper|nfs|mountd"
+cat /proc/fs/nfsd/threads
+exportfs -v
+grep -o "anonuid=[0-9]*" /var/lib/nfs/etab
+```
+
+La première colonne de `rpcinfo -p` est le numéro de programme, la quatrième le port. Dans la parenthèse
+d'`exportfs -v`, une seule option contient le mot `squash`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `rpcinfo -p` donne, pour `nfs`, le programme **100003** sur le port TCP **2049** ;
 pour `portmapper`, le port **111** ; pour `mountd`, le programme **100005**, sur un port
@@ -1041,6 +1108,43 @@ Sur `pc1` :
    `tshark -i eth0 -f "host pc1 and tcp port 2049" -V | grep -E "Procedure|Credentials|Flavor|UID|GID|Machine Name"` ;
 6. consultez `/var/log/syslog` sur `srv` : `rpc.mountd` y note chaque demande de montage.
 """)
+            + hint(tr("""
+**Indice 1.** Les commandes de montage et d'observation sont dans la section @@ref:mount@@, ce que
+contient une requête NFS dans la section @@ref:identities@@, et le message du premier montage dans le
+tableau de la section @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- N'ajoutez pas `nolock` pour contourner le refus : le montage passerait, mais les services demandés sur
+  `pc1` manqueraient toujours. `rpcinfo -p` sur `pc1` montre ceux qui tournent.
+- `Permission denied` en créant un fichier : regardez `ls -ld /srv/nfs/commun` sur `srv` ; le
+  `chmod 777` de la question précédente se fait sur le serveur.
+- Rien dans la capture ? Lancez-la sur `srv` avant d'écrire, et écrivez dans un nouveau fichier. La
+  phrase se cherche dans la partie lisible des paquets les plus longs.
+- `tshark` met quelques secondes à démarrer : attendez la ligne `Capturing on 'eth0'` avant d'écrire sur
+  `pc1`, puis arrêtez-le par `Ctrl-C`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1` :
+
+```
+service rpcbind start
+service nfs-common start
+mkdir -p /mnt/commun
+mount -t nfs -o vers=3 srv:/srv/nfs/commun /mnt/commun
+echo "fichier de root" > /mnt/commun/de_root.txt
+su etudiant -c 'echo "fichier de etudiant" > /mnt/commun/de_etudiant.txt'
+ls -l /mnt/commun
+nfsstat -m
+```
+
+Sur `srv`, `tcpdump -i eth0 -A host pc1 and tcp port 2049`, et pendant ce temps sur `pc1` :
+
+```
+su etudiant -c 'echo "une phrase facile a retrouver" > /mnt/commun/phrase.txt'
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** Sur `pc1` :
 
@@ -1089,6 +1193,43 @@ d'après `/proc/mounts`) et `client_fichiers` (2 : sur `srv`, `de_root.txt` appa
   @@{flavor:>AUTH_NULL>>>null|AUTH_UNIX (AUTH_SYS)>>>unix|RPCSEC_GSS (Kerberos)>>>gss}@@
 - le texte écrit dans le fichier est-il lisible dans la capture ? @@{clear:>oui>>>yes|non>>>no}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Ce qui manquait : le message du premier `mount`, et le tableau de la section @@ref:diagnostic@@.
+- Propriétaire et UID : `ls -l` puis `ls -ln` sur `/srv/nfs/commun`, sur `srv`.
+- Transport : `proto=` dans `nfsstat -m` sur `pc1`.
+- Identification : les lignes `Flavor` de `tshark`, et la section @@ref:identities@@.
+- Lisibilité du texte : votre capture `tcpdump -A`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le premier `mount` nomme le programme qui lui manque ; pour revoir ce message sans rien démonter,
+  relisez votre terminal, ou essayez le même montage depuis `pc2`, où rien n'est démarré.
+- `ls -l` sur `srv` traduit les UID avec les comptes de `srv` ; `ls -ln` montre le numéro qui est
+  réellement enregistré.
+- Chaque appel contient deux champs d'identification : `Credentials`, puis `Verifier`. Seul le premier
+  est suivi d'un UID, et c'est son `Flavor` qui est demandé.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv` :
+
+```
+ls -l /srv/nfs/commun/de_root.txt
+ls -ln /srv/nfs/commun/de_root.txt
+tshark -i eth0 -f "host pc1 and tcp port 2049" -V | grep -A 8 Credentials
+```
+
+et, pendant que `tshark` tourne, sur `pc1` :
+
+```
+su etudiant -c 'echo "encore une phrase" > /mnt/commun/phrase2.txt'
+grep /mnt/commun /proc/mounts
+```
+
+Retenez les lignes `Credentials` dont l'`UID` est celui d'`etudiant` (`id etudiant`).
+"""), level=3)
             + instructor(tr("""
 **Solution.** Il manquait **`rpc.statd`** (verrous NFSv3) : `mount` l'écrit en toutes lettres.
 Vu du serveur, `de_root.txt` appartient à **`nobody`**, UID **{anon}** (`root_squash`, appliquée
@@ -1171,6 +1312,53 @@ Testez ensuite, en NFSv3 (créez les points de montage avec `mkdir` ; sur les ma
 - sur `pc1` et sur `pc3` : montez `/srv/nfs/depot` sur `/mnt/depot`, créez-y un fichier en tant
   que `root` et un autre en tant qu'`etudiant`, puis regardez `ls -ln /mnt/depot`.
 """).format(invites=invites)
+            + hint(tr("""
+**Indice 1.** La forme d'une ligne avec plusieurs clients, le tableau des options et `exportfs` sont
+dans la section @@ref:exports@@ ; les messages d'erreur dans celle du diagnostic, @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'espace commun garde une seule ligne : le second client s'ajoute après une espace, avec sa propre
+  parenthèse. Un client refusé alors que sa ligne est écrite ? `exportfs -ra` a été oublié : comparez
+  avec `exportfs -v`.
+- Sur `pc3`, le montage de l'espace commun réussit et `/proc/mounts` le dit `rw` : c'est l'essai
+  d'écriture qui montre ce que le serveur permet.
+- `Permission denied` dans la boîte de dépôt : regardez `ls -ld /srv/nfs/depot` sur `srv` ; tous les
+  clients y arrivent sous une seule identité, qui doit être propriétaire du répertoire.
+- Toujours refusé après le `chown` ? `exportfs -v` doit montrer `anonuid` et `anongid` avec les numéros
+  d'`id depot` : sans eux, `all_squash` donne une autre identité.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, `/etc/exports` contient ces trois lignes, où `XXXX` est l'UID, puis le GID,
+que donne `id depot` :
+
+```
+/srv/nfs/commun  {lan}(rw,sync,no_subtree_check) {invites}(ro,sync,no_subtree_check)
+/srv/nfs/admin   pc1(rw,sync,no_subtree_check,no_root_squash)
+/srv/nfs/depot   *(rw,sync,no_subtree_check,all_squash,anonuid=XXXX,anongid=XXXX)
+```
+
+puis, toujours sur `srv` :
+
+```
+chown depot:depot /srv/nfs/depot
+exportfs -ra
+exportfs -v
+```
+
+Sur `pc1`, puis de la même façon sur `pc3` pour `commun` et `depot` et sur `pc2` pour `admin` :
+
+```
+mkdir -p /mnt/admin /mnt/depot
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/admin /mnt/admin
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/depot /mnt/depot
+touch /mnt/admin/de_root /mnt/depot/de_root
+su etudiant -c 'touch /mnt/admin/essai'
+su etudiant -c 'touch /mnt/depot/de_etudiant'
+ls -ln /mnt/admin /mnt/depot
+```
+""").format(lan=lan, invites=invites), level=3)
             + instructor(tr("""
 **Solution.** Sur `srv` : `chown depot:depot /srv/nfs/depot` (`id depot` : UID = GID =
 {uid_depot}), puis `/etc/exports` devient :
@@ -1236,6 +1424,49 @@ d'`etudiant` appartiennent à l'UID {uid_depot} ; 1 point si un seul des deux r�
 - commande qui applique une modification de `/etc/exports` sans redémarrer le serveur :
   @@{reload:>exportfs -ra>>>exportfs|showmount -e localhost>>>showmount|rpcinfo -p>>>rpcinfo|mount -a>>>mount}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Les deux messages : la sortie de vos essais sur `pc3` et sur `pc2` ; le tableau de la section
+  @@ref:diagnostic@@ les explique.
+- Les deux UID : `ls -ln` sur `/mnt/admin` et sur `/mnt/depot`.
+- Le refus opposé à `etudiant` : `ls -ldn /srv/nfs/admin` sur `srv`, et la phrase qui suit le tableau
+  des options dans la section @@ref:exports@@.
+- La dernière commande : la fin de la même section.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Refaites chaque essai et lisez la fin de la ligne d'erreur : c'est elle qui figure dans la liste. Le
+  montage refusé laisse aussi une ligne `refused mount request` dans `/var/log/syslog` sur `srv`.
+- Pour les UID, préférez `ls -ln` à `ls -l` : le client ne connaît pas le compte `depot`.
+- Pour `etudiant`, procédez par élimination : relevez les options de l'export `admin` dans
+  `exportfs -v`, puis `ls -ldn /srv/nfs/admin`, et demandez-vous ce qui distingue `etudiant` de `root`,
+  qui a pu écrire depuis la même machine.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc3` :
+
+```
+touch /mnt/commun/essai
+```
+
+Sur `pc2` :
+
+```
+mkdir -p /mnt/admin
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/admin /mnt/admin
+```
+
+Sur `pc1` :
+
+```
+ls -ldn /mnt/admin
+ls -ln /mnt/admin /mnt/depot
+```
+
+La troisième colonne de `ls -ln` est l'UID du propriétaire.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Sur `pc3` : **Read-only file system** (l'export est `ro` pour `invites`, même si le
 montage se dit `rw`). Sur `pc2` : **access denied by server** (`pc2` n'est pas dans la liste de
@@ -1330,6 +1561,51 @@ dans une liste) : `options_q_messages` (1), `options_q_droits_unix` (1), `option
    un autre GID à `charlie` (par exemple {spare}). Vérifiez qu'`alice` lit maintenant son fichier
    et que `charlie` ne le peut plus.
 """).format(spare=SPARE_ID)
+            + hint(tr("""
+**Indice 1.** Ce qui circule entre le client et le serveur, et la différence entre `ls -l` et
+`ls -ln`, sont dans la section @@ref:identities@@ ; la ligne d'export dans la section @@ref:exports@@.
+Voir aussi `man usermod` et `man groupmod`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Notez `id alice` et `ls -l /mnt/home` sur `pc2` avant de corriger quoi que ce soit : la question
+  suivante demande ces valeurs, que la correction fait disparaître.
+- `usermod: UID '…' already exists` : le numéro est encore pris. Changez d'abord `charlie`, puis
+  `alice`, et chaque fois l'UID et le GID.
+- `usermod` et `groupmod` changent les comptes, pas le groupe des fichiers déjà créés :
+  `ls -ldn ~alice ~charlie` montre ce qu'il reste à rendre à chacun avec `chown -R`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, ajoutez à `/etc/exports` la ligne suivante, puis `exportfs -ra` :
+
+```
+/srv/nfs/home  {lan}(rw,sync,no_subtree_check)
+```
+
+Sur `pc1` :
+
+```
+mkdir -p /mnt/home
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/home /mnt/home
+useradd -m -s /bin/bash -u {uid_bob} bob
+su bob -c 'touch /mnt/home/bob/essai'
+```
+
+Sur `pc2`, après avoir noté `id alice`, avec à la place de `XXXX` l'UID d'`alice` sur `srv` :
+
+```
+mkdir -p /mnt/home
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/home /mnt/home
+usermod -u {spare} charlie
+groupmod -g {spare} charlie
+usermod -u XXXX alice
+groupmod -g XXXX alice
+chown -R charlie:charlie ~charlie
+chown -R alice:alice ~alice
+su alice -c 'cat /mnt/home/alice/secret.txt'
+```
+""").format(lan=lan, uid_bob=d.uid_bob, spare=SPARE_ID), level=3)
             + instructor(tr("""
 **Solution.** Sur `srv`, ajouter à `/etc/exports` la ligne suivante, puis `exportfs -ra` :
 
@@ -1395,6 +1671,47 @@ sur `pc2`, `su alice -c 'cat /mnt/home/alice/secret.txt'` rend le secret).
 - ce qui permet d'authentifier réellement les utilisateurs en NFS :
   @@{auth:>Kerberos (sec=krb5)>>>krb5|l'option all_squash>>>all_squash|l'option secure (port source inférieur à 1024)>>>secure}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Contenu de `secret.txt` : lu par un compte qui en a le droit, sur `pc1` ou sur `pc2`.
+- UID d'`alice` : `id alice` sur `srv`, et sur `pc2` avant toute correction.
+- Nom affiché par `ls -l` sur `pc2` : votre relevé d'avant la correction, et la section
+  @@ref:identities@@.
+- Les trois dernières questions : la section @@ref:identities@@, et le tableau des options de la section
+  @@ref:exports@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `pc2` est déjà corrigé ? Relisez la sortie d'`id alice` dans votre terminal. Sinon, si `groupmod` a
+  été votre dernière commande sur les comptes, `/etc/passwd-` garde l'ancien GID d'`alice` (quatrième
+  champ), qui était égal à son UID.
+- Pour le nom affiché : prenez l'UID du répertoire dans `ls -ln /mnt/home`, puis cherchez quel compte de
+  `pc2` portait ce numéro.
+- Pour la confiance, comparez sur `pc1` ce que `root` obtient en lisant le fichier directement, puis en
+  faisant précéder la même lecture de `su alice -c`, et ce qui lui est demandé dans chaque cas.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, `id alice`. Sur `pc1` :
+
+```
+cat /mnt/home/alice/secret.txt
+su alice -c 'cat /mnt/home/alice/secret.txt'
+```
+
+Sur `pc2`, avant la correction :
+
+```
+id alice
+ls -ln /mnt/home
+ls -l /mnt/home
+getent passwd
+```
+
+Dans `getent passwd`, le troisième champ est l'UID : cherchez-y le numéro que `ls -ln` donne au
+répertoire `alice`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Contenu de `secret.txt` : `{secret}`. UID d'`alice` sur le serveur : **{uid_alice}** ;
 sur `pc2` au début du TP : **{uid_alice_pc2}**. Avant correction, `ls -l /mnt/home` sur `pc2`
@@ -1492,6 +1809,49 @@ réellement les utilisateurs : `all_squash` et `secure` ne prouvent l'identité 
 5. Sur `pc3` (réseau `invites`), essayez `mkdir /mnt/test` puis
    `mount -t nfs4 srv:/depot /mnt/test` : l'export `depot` est pourtant ouvert à tous les clients...
 """)
+            + hint(tr("""
+**Indice 1.** La racine `fsid=0`, les chemins et les exports imbriqués sont dans la section
+@@ref:nfs4@@, avec un exemple de lignes d'`/etc/exports` ; les messages d'erreur dans la section
+@@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `No such file or directory` sur `pc2` : la ligne de `/srv/nfs` manque dans `exportfs -v`, ou le chemin
+  demandé est celui de NFSv3. En NFSv4, il part de la racine déclarée, pas de `/`.
+- Ajoutez une ligne sans toucher aux autres : chaque sous-répertoire garde la sienne, avec ses options.
+- Les sous-montages n'apparaissent dans `/proc/mounts` qu'une fois traversés : entrez dans
+  `/mnt/nfs4/commun` avant de les chercher.
+- `umount /mnt/test` à la fin, et gardez `/mnt/nfs4` monté : il est évalué.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, ajoutez à `/etc/exports` la ligne suivante, puis `exportfs -ra` :
+
+```
+/srv/nfs  {lan}(ro,sync,no_subtree_check,fsid=0)
+```
+
+Sur `pc2` :
+
+```
+mkdir -p /mnt/nfs4 /mnt/test
+mount -t nfs4 srv:/ /mnt/nfs4
+su etudiant -c 'touch /mnt/nfs4/commun/essai4'
+grep nfs4 /proc/mounts
+ls -la /mnt/nfs4/admin
+touch /mnt/nfs4/essai
+mount srv:/commun /mnt/test
+grep /mnt/test /proc/mounts
+umount /mnt/test
+```
+
+Sur `pc3` :
+
+```
+mkdir -p /mnt/test
+mount -t nfs4 srv:/depot /mnt/test
+```
+""").format(lan=lan), level=3)
             + instructor(tr("""
 **Solution.** Sur `srv`, ajouter à `/etc/exports` la ligne suivante, puis `exportfs -ra` :
 
@@ -1542,6 +1902,39 @@ racine échouent par `Read-only file system`), `nfs4_commun` (2 : `srv:/commun` 
 - pourquoi le montage NFSv4 échoue-t-il sur `pc3` ?
   @@{pc3:>la racine NFSv4 (fsid=0) n'est exportée qu'au lan>>>noroot|depot est exporté avec all_squash>>>squash|rpc.statd n'est pas démarré sur pc3>>>statd}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Version : `vers=` dans `/proc/mounts` ou `nfsstat -m` sur `pc2`.
+- Chemin, ports, contenu de `/mnt/nfs4/admin` : la section @@ref:nfs4@@ et vos essais sur `pc2`.
+- Échec sur `pc3` : le message obtenu, à chercher dans le tableau de la section @@ref:diagnostic@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `/proc/mounts` écrit la version complète : `nfs4` est le type du montage, pas la réponse attendue.
+- Pour le chemin, partez de celui que vous avez utilisé pour l'espace commun, et vérifiez le vôtre en le
+  montant sur `/mnt/test`.
+- Pour les ports, une capture sur `srv` pendant un montage (`tcpdump -n -i eth0 host pc2`) montre ceux
+  que le client contacte.
+- Pour `pc3`, relisez dans `/etc/exports` à quels clients s'adresse chacune des lignes concernées par ce
+  montage : le chemin `/depot` en traverse plus d'une.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, `tcpdump -n -i eth0 host pc2 and tcp`, puis sur `pc2` :
+
+```
+mkdir -p /mnt/test
+mount -t nfs4 srv:/commun /mnt/test
+grep nfs4 /proc/mounts
+umount /mnt/test
+ls -la /mnt/nfs4/admin
+```
+
+Recommencez ce montage avec le chemin que vous pensez être celui de `/srv/nfs/home` : s'il réussit et
+que `ls /mnt/test` montre `alice` et `bob`, c'est le bon. Dans la capture, le port du serveur est celui
+qui suit l'adresse de `srv`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Version négociée : **4.2** (`vers=4.2` dans `nfsstat -m` ou dans `/proc/mounts`).
 Chemin de `/srv/nfs/home` pour un client NFSv4 : **`srv:/home`**, relatif à la racine `fsid=0`
@@ -1628,6 +2021,63 @@ Sur `pc1` :
    sur `srv`) et observez les deux commandes. Une commande bloquée s'interrompt par `Ctrl-C`.
    Terminez en démontant `/mnt/essai`.
 """)
+            + hint(tr("""
+**Indice 1.** Le format de `/etc/fstab` et ses options sont dans la section @@ref:fstab@@, avec un
+exemple pour chaque version ; les options de montage et ce qui se passe quand le serveur ne répond plus
+dans la section @@ref:mount@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `device is busy` au démontage : un terminal est resté dans le répertoire ; sortez-en par `cd /`.
+- La boîte de dépôt est en NFSv4 : son chemin part de la racine NFSv4 (`srv:/depot`), alors que les deux
+  autres lignes portent le chemin complet.
+- `mount -a` ne dit rien quand tout va bien : comptez les lignes de `grep nfs /proc/mounts`. Un point de
+  montage absent donne `mount point … does not exist` ; `Operation not permitted` pour `etudiant`
+  signale que l'option `user` manque.
+- Pendant la panne, lancez les deux `ls` dans deux terminaux avant de rebrancher, et vérifiez à la fin
+  que `eth0` de `srv` est bien rallumée : sans elle, plus rien n'est évalué.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, ajoutez à la fin de `/etc/fstab` :
+
+```
+srv:/srv/nfs/commun  /mnt/commun  nfs   vers=3,rw,hard    0 0
+srv:/srv/nfs/home    /mnt/home    nfs   vers=3,rw         0 0
+srv:/depot           /mnt/depot   nfs4  noauto,user,soft  0 0
+```
+
+Toujours sur `pc1` :
+
+```
+umount -a -t nfs,nfs4
+mkdir -p /mnt/commun /mnt/home /mnt/depot /mnt/essai
+findmnt --verify
+mount -a
+su etudiant -c 'mount /mnt/depot'
+grep nfs /proc/mounts
+mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
+```
+
+Sur `srv`, coupez le réseau :
+
+```
+ip link set eth0 down
+```
+
+Sur `pc1`, `ls /mnt/essai` et, dans un second terminal, `ls /mnt/commun`. Une trentaine de secondes plus
+tard, sur `srv` :
+
+```
+ip link set eth0 up
+```
+
+Quand les deux commandes sont terminées, sur `pc1` :
+
+```
+umount /mnt/essai
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** Sur `pc1`, `umount -a -t nfs,nfs4`, puis ajouter à `/etc/fstab` (`timeo=30,retrans=2`
 est facultatif) :
@@ -1685,6 +2135,45 @@ le montage de `/mnt/depot` et l'essai de panne ne sont pas notés.
   @@{choice:>hard|soft}@@
 - option de `/etc/fstab` qui exclut une ligne de `mount -a` : @@{noauto:[a-z_-]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Les trois comportements : ce que vous avez vu dans les deux terminaux pendant la panne, et la fin de
+  la section @@ref:mount@@.
+- `timeo` et le choix pour des données importantes : le tableau des options de montage et le texte qui
+  le suit, dans la même section.
+- L'option de `/etc/fstab` : la section @@ref:fstab@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Mesurez au lieu d'estimer : `time ls /mnt/essai` affiche la durée de la commande, et `echo $?` dit
+  ensuite si elle a échoué.
+- Notez l'heure à laquelle vous rallumez `eth0` sur `srv`, et comparez-la à la fin de chacune des deux
+  commandes.
+- Pour `timeo`, relisez son unité dans le tableau des options de montage, puis faites le calcul pour 30.
+- Pour le choix, demandez-vous ce que devient une écriture dont le programme ne contrôle pas le
+  résultat, dans chacun des deux cas.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** L'essai complet, avec les durées. Sur `pc1` :
+
+```
+mkdir -p /mnt/essai
+mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
+```
+
+Sur `srv`, `ip link set eth0 down`, puis sur `pc1`, un terminal pour chaque ligne :
+
+```
+time ls /mnt/essai
+time ls /mnt/commun
+```
+
+Attendez une trentaine de secondes, tapez `ip link set eth0 up` sur `srv`, attendez que tout soit
+terminé, puis `umount /mnt/essai` sur `pc1`. Pour la dernière réponse, la boîte de dépôt n'a pas été
+montée par `mount -a` : cherchez chaque option de sa ligne dans la section @@ref:fstab@@.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Pendant la panne, `ls` sur le montage `soft` **échoue avec une erreur après quelques
 secondes** ; sur le montage `hard`, elle **reste bloquée jusqu'au retour du serveur**, puis
@@ -2199,6 +2688,77 @@ Documentation: `man exports`, `man nfs` (mount options), `man exportfs`, `man nf
 - is the text written to the file readable in the capture? @@{clear:>yes>>>yes|no>>>no}@@
 """,
         """
+**Indice 1.**
+
+- Ce qui manquait : le message du premier `mount`, et le tableau de la section @@ref:diagnostic@@.
+- Propriétaire et UID : `ls -l` puis `ls -ln` sur `/srv/nfs/commun`, sur `srv`.
+- Transport : `proto=` dans `nfsstat -m` sur `pc1`.
+- Identification : les lignes `Flavor` de `tshark`, et la section @@ref:identities@@.
+- Lisibilité du texte : votre capture `tcpdump -A`.
+""": """
+**Hint 1.**
+
+- What was missing: the message of the first `mount`, and the table of section @@ref:diagnostic@@.
+- Owner and UID: `ls -l` then `ls -ln` on `/srv/nfs/commun`, on `srv`.
+- Transport: `proto=` in `nfsstat -m` on `pc1`.
+- Identification: the `Flavor` lines of `tshark`, and section @@ref:identities@@.
+- Whether the text can be read: your `tcpdump -A` capture.
+""",
+        """
+**Indice 2.**
+
+- Le premier `mount` nomme le programme qui lui manque ; pour revoir ce message sans rien démonter,
+  relisez votre terminal, ou essayez le même montage depuis `pc2`, où rien n'est démarré.
+- `ls -l` sur `srv` traduit les UID avec les comptes de `srv` ; `ls -ln` montre le numéro qui est
+  réellement enregistré.
+- Chaque appel contient deux champs d'identification : `Credentials`, puis `Verifier`. Seul le premier
+  est suivi d'un UID, et c'est son `Flavor` qui est demandé.
+""": """
+**Hint 2.**
+
+- The first `mount` names the program it lacks; to see this message again without unmounting anything,
+  read your terminal again, or try the same mount from `pc2`, where nothing has been started.
+- `ls -l` on `srv` translates the UIDs with the accounts of `srv`; `ls -ln` shows the number that is
+  really recorded.
+- Each call contains two identification fields: `Credentials`, then `Verifier`. Only the first one is
+  followed by a UID, and its `Flavor` is the one asked for.
+""",
+        """
+**Indice 3.** Sur `srv` :
+
+```
+ls -l /srv/nfs/commun/de_root.txt
+ls -ln /srv/nfs/commun/de_root.txt
+tshark -i eth0 -f "host pc1 and tcp port 2049" -V | grep -A 8 Credentials
+```
+
+et, pendant que `tshark` tourne, sur `pc1` :
+
+```
+su etudiant -c 'echo "encore une phrase" > /mnt/commun/phrase2.txt'
+grep /mnt/commun /proc/mounts
+```
+
+Retenez les lignes `Credentials` dont l'`UID` est celui d'`etudiant` (`id etudiant`).
+""": """
+**Hint 3.** On `srv`:
+
+```
+ls -l /srv/nfs/commun/de_root.txt
+ls -ln /srv/nfs/commun/de_root.txt
+tshark -i eth0 -f "host pc1 and tcp port 2049" -V | grep -A 8 Credentials
+```
+
+and, while `tshark` is running, on `pc1`:
+
+```
+su etudiant -c 'echo "encore une phrase" > /mnt/commun/phrase2.txt'
+grep /mnt/commun /proc/mounts
+```
+
+Keep the `Credentials` lines whose `UID` is that of `etudiant` (`id etudiant`).
+""",
+        """
 - contenu du fichier `secret.txt` d'`alice` : @@{secret:.+}@@
 - UID d'`alice` sur le serveur : @@{uid_srv:[0-9]+}@@
 - UID qu'avait `alice` sur `pc2` au début du TP : @@{uid_pc2:[0-9]+}@@
@@ -2224,6 +2784,85 @@ Documentation: `man exports`, `man nfs` (mount options), `man exportfs`, `man nf
   @@{auth:>Kerberos (sec=krb5)>>>krb5|the all_squash option>>>all_squash|the secure option (source port below 1024)>>>secure}@@
 """,
         """
+**Indice 1.**
+
+- Contenu de `secret.txt` : lu par un compte qui en a le droit, sur `pc1` ou sur `pc2`.
+- UID d'`alice` : `id alice` sur `srv`, et sur `pc2` avant toute correction.
+- Nom affiché par `ls -l` sur `pc2` : votre relevé d'avant la correction, et la section
+  @@ref:identities@@.
+- Les trois dernières questions : la section @@ref:identities@@, et le tableau des options de la section
+  @@ref:exports@@.
+""": """
+**Hint 1.**
+
+- Content of `secret.txt`: read by an account that is allowed to, on `pc1` or on `pc2`.
+- UID of `alice`: `id alice` on `srv`, and on `pc2` before any correction.
+- Name displayed by `ls -l` on `pc2`: what you noted before the correction, and section
+  @@ref:identities@@.
+- The last three questions: section @@ref:identities@@, and the table of the options of section
+  @@ref:exports@@.
+""",
+        """
+**Indice 2.**
+
+- `pc2` est déjà corrigé ? Relisez la sortie d'`id alice` dans votre terminal. Sinon, si `groupmod` a
+  été votre dernière commande sur les comptes, `/etc/passwd-` garde l'ancien GID d'`alice` (quatrième
+  champ), qui était égal à son UID.
+- Pour le nom affiché : prenez l'UID du répertoire dans `ls -ln /mnt/home`, puis cherchez quel compte de
+  `pc2` portait ce numéro.
+- Pour la confiance, comparez sur `pc1` ce que `root` obtient en lisant le fichier directement, puis en
+  faisant précéder la même lecture de `su alice -c`, et ce qui lui est demandé dans chaque cas.
+""": """
+**Hint 2.**
+
+- `pc2` is already corrected? Read the output of `id alice` again in your terminal. Otherwise, if
+  `groupmod` was your last command on the accounts, `/etc/passwd-` keeps the former GID of `alice`
+  (fourth field), which was equal to her UID.
+- For the name displayed: take the UID of the directory in `ls -ln /mnt/home`, then look for the account
+  of `pc2` that had this number.
+- For trust, compare on `pc1` what `root` gets when reading the file directly, then with `su alice -c`
+  in front of the same reading, and what is asked of `root` in each case.
+""",
+        """
+**Indice 3.** Sur `srv`, `id alice`. Sur `pc1` :
+
+```
+cat /mnt/home/alice/secret.txt
+su alice -c 'cat /mnt/home/alice/secret.txt'
+```
+
+Sur `pc2`, avant la correction :
+
+```
+id alice
+ls -ln /mnt/home
+ls -l /mnt/home
+getent passwd
+```
+
+Dans `getent passwd`, le troisième champ est l'UID : cherchez-y le numéro que `ls -ln` donne au
+répertoire `alice`.
+""": """
+**Hint 3.** On `srv`, `id alice`. On `pc1`:
+
+```
+cat /mnt/home/alice/secret.txt
+su alice -c 'cat /mnt/home/alice/secret.txt'
+```
+
+On `pc2`, before the correction:
+
+```
+id alice
+ls -ln /mnt/home
+ls -l /mnt/home
+getent passwd
+```
+
+In `getent passwd`, the third field is the UID: look there for the number that `ls -ln` gives to the
+`alice` directory.
+""",
+        """
 - message obtenu sur `pc3` en créant un fichier dans `/mnt/commun` :
   @@{msg_ro:>Permission denied>>>eacces|Read-only file system>>>erofs|Stale file handle>>>estale|Input/output error>>>eio}@@
 - message obtenu sur `pc2` en montant `/srv/nfs/admin` :
@@ -2245,6 +2884,89 @@ Documentation: `man exports`, `man nfs` (mount options), `man exportfs`, `man nf
   @@{why_admin:>the Unix permissions of the directory (755, root) apply to that UID>>>perms|no_root_squash reserves the export to root>>>nrs|the export is read-only for etudiant>>>ro}@@
 - command that applies a change of `/etc/exports` without restarting the server:
   @@{reload:>exportfs -ra>>>exportfs|showmount -e localhost>>>showmount|rpcinfo -p>>>rpcinfo|mount -a>>>mount}@@
+""",
+        """
+**Indice 1.**
+
+- Les deux messages : la sortie de vos essais sur `pc3` et sur `pc2` ; le tableau de la section
+  @@ref:diagnostic@@ les explique.
+- Les deux UID : `ls -ln` sur `/mnt/admin` et sur `/mnt/depot`.
+- Le refus opposé à `etudiant` : `ls -ldn /srv/nfs/admin` sur `srv`, et la phrase qui suit le tableau
+  des options dans la section @@ref:exports@@.
+- La dernière commande : la fin de la même section.
+""": """
+**Hint 1.**
+
+- The two messages: the output of your tests on `pc3` and on `pc2`; the table of section
+  @@ref:diagnostic@@ explains them.
+- The two UIDs: `ls -ln` on `/mnt/admin` and on `/mnt/depot`.
+- The refusal met by `etudiant`: `ls -ldn /srv/nfs/admin` on `srv`, and the sentence after the table of
+  the options in section @@ref:exports@@.
+- The last command: the end of the same section.
+""",
+        """
+**Indice 2.**
+
+- Refaites chaque essai et lisez la fin de la ligne d'erreur : c'est elle qui figure dans la liste. Le
+  montage refusé laisse aussi une ligne `refused mount request` dans `/var/log/syslog` sur `srv`.
+- Pour les UID, préférez `ls -ln` à `ls -l` : le client ne connaît pas le compte `depot`.
+- Pour `etudiant`, procédez par élimination : relevez les options de l'export `admin` dans
+  `exportfs -v`, puis `ls -ldn /srv/nfs/admin`, et demandez-vous ce qui distingue `etudiant` de `root`,
+  qui a pu écrire depuis la même machine.
+""": """
+**Hint 2.**
+
+- Do each test again and read the end of the error line: that is what appears in the list. The refused
+  mount also leaves a `refused mount request` line in `/var/log/syslog` on `srv`.
+- For the UIDs, prefer `ls -ln` to `ls -l`: the client does not know the `depot` account.
+- For `etudiant`, proceed by elimination: note the options of the `admin` export in `exportfs -v`, then
+  `ls -ldn /srv/nfs/admin`, and ask yourself what distinguishes `etudiant` from `root`, who was able to
+  write from the same machine.
+""",
+        """
+**Indice 3.** Sur `pc3` :
+
+```
+touch /mnt/commun/essai
+```
+
+Sur `pc2` :
+
+```
+mkdir -p /mnt/admin
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/admin /mnt/admin
+```
+
+Sur `pc1` :
+
+```
+ls -ldn /mnt/admin
+ls -ln /mnt/admin /mnt/depot
+```
+
+La troisième colonne de `ls -ln` est l'UID du propriétaire.
+""": """
+**Hint 3.** On `pc3`:
+
+```
+touch /mnt/commun/essai
+```
+
+On `pc2`:
+
+```
+mkdir -p /mnt/admin
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/admin /mnt/admin
+```
+
+On `pc1`:
+
+```
+ls -ldn /mnt/admin
+ls -ln /mnt/admin /mnt/depot
+```
+
+The third column of `ls -ln` is the UID of the owner.
 """,
         """
 - pendant la panne, `ls` sur le montage `soft` :
@@ -2270,6 +2992,81 @@ Documentation: `man exports`, `man nfs` (mount options), `man exportfs`, `man nf
 - `/etc/fstab` option that excludes a line from `mount -a`: @@{noauto:[a-z_-]+}@@
 """,
         """
+**Indice 1.**
+
+- Les trois comportements : ce que vous avez vu dans les deux terminaux pendant la panne, et la fin de
+  la section @@ref:mount@@.
+- `timeo` et le choix pour des données importantes : le tableau des options de montage et le texte qui
+  le suit, dans la même section.
+- L'option de `/etc/fstab` : la section @@ref:fstab@@.
+""": """
+**Hint 1.**
+
+- The three behaviours: what you saw in the two terminals during the outage, and the end of section
+  @@ref:mount@@.
+- `timeo` and the choice for important data: the table of the mount options and the text that follows
+  it, in the same section.
+- The option of `/etc/fstab`: section @@ref:fstab@@.
+""",
+        """
+**Indice 2.**
+
+- Mesurez au lieu d'estimer : `time ls /mnt/essai` affiche la durée de la commande, et `echo $?` dit
+  ensuite si elle a échoué.
+- Notez l'heure à laquelle vous rallumez `eth0` sur `srv`, et comparez-la à la fin de chacune des deux
+  commandes.
+- Pour `timeo`, relisez son unité dans le tableau des options de montage, puis faites le calcul pour 30.
+- Pour le choix, demandez-vous ce que devient une écriture dont le programme ne contrôle pas le
+  résultat, dans chacun des deux cas.
+""": """
+**Hint 2.**
+
+- Measure instead of estimating: `time ls /mnt/essai` displays how long the command lasts, and `echo $?`
+  then says whether it failed.
+- Write down the time at which you turn `eth0` of `srv` on again, and compare it with the end of each of
+  the two commands.
+- For `timeo`, read its unit again in the table of the mount options, then do the calculation for 30.
+- For the choice, ask yourself what becomes of a write whose result the program does not check, in each
+  of the two cases.
+""",
+        """
+**Indice 3.** L'essai complet, avec les durées. Sur `pc1` :
+
+```
+mkdir -p /mnt/essai
+mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
+```
+
+Sur `srv`, `ip link set eth0 down`, puis sur `pc1`, un terminal pour chaque ligne :
+
+```
+time ls /mnt/essai
+time ls /mnt/commun
+```
+
+Attendez une trentaine de secondes, tapez `ip link set eth0 up` sur `srv`, attendez que tout soit
+terminé, puis `umount /mnt/essai` sur `pc1`. Pour la dernière réponse, la boîte de dépôt n'a pas été
+montée par `mount -a` : cherchez chaque option de sa ligne dans la section @@ref:fstab@@.
+""": """
+**Hint 3.** The complete test, with the durations. On `pc1`:
+
+```
+mkdir -p /mnt/essai
+mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
+```
+
+On `srv`, `ip link set eth0 down`, then on `pc1`, one terminal for each line:
+
+```
+time ls /mnt/essai
+time ls /mnt/commun
+```
+
+Wait about thirty seconds, type `ip link set eth0 up` on `srv`, wait until everything is finished, then
+`umount /mnt/essai` on `pc1`. For the last answer, the drop box was not mounted by `mount -a`: look up
+each option of its line in section @@ref:fstab@@.
+""",
+        """
 - port TCP du service `nfs` : @@{port_nfs:[0-9]+}@@
 - port du service `portmapper` (`rpcbind`) : @@{port_rpcbind:[0-9]+}@@
 - numéro de programme RPC du service `nfs` : @@{prog_nfs:[0-9]+}@@
@@ -2293,6 +3090,66 @@ Documentation: `man exports`, `man nfs` (mount options), `man exportfs`, `man nf
   @@{mountd_port:>always 2049>>>2049|always 111>>>111|assigned dynamically, and published by rpcbind>>>dynamic}@@
 """,
         """
+**Indice 1.**
+
+- Ports et numéros de programme : les colonnes `port` et `program` de `rpcinfo -p` sur `srv` ; le
+  tableau de la section @@ref:services@@ dit à quoi sert chaque service.
+- Nombre de threads : `cat /proc/fs/nfsd/threads`.
+- Option appliquée à `root` et UID anonyme : `exportfs -v` et `/var/lib/nfs/etab`, avec le tableau des
+  options de la section @@ref:exports@@.
+""": """
+**Hint 1.**
+
+- Ports and program numbers: the `port` and `program` columns of `rpcinfo -p` on `srv`; the table of
+  section @@ref:services@@ says what each service is for.
+- Number of threads: `cat /proc/fs/nfsd/threads`.
+- Option applied to `root` and anonymous UID: `exportfs -v` and `/var/lib/nfs/etab`, with the table of
+  the options of section @@ref:exports@@.
+""",
+        """
+**Indice 2.**
+
+- `rpcinfo -p` écrit une ligne par version et par protocole : un même service y revient plusieurs fois,
+  avec le même numéro de programme.
+- L'option cherchée n'est pas dans votre `/etc/exports` : `exportfs -v` et `etab` ajoutent les options
+  par défaut à celles que vous avez écrites.
+- Pour `mountd`, comparez ses ports en TCP et en UDP, puis demandez-vous comment un client peut les
+  connaître.
+""": """
+**Hint 2.**
+
+- `rpcinfo -p` writes one line per version and per protocol: the same service comes back several times,
+  with the same program number.
+- The option you are looking for is not in your `/etc/exports`: `exportfs -v` and `etab` add the default
+  options to those you wrote.
+- For `mountd`, compare its ports in TCP and in UDP, then ask yourself how a client can know them.
+""",
+        """
+**Indice 3.** Sur `srv` :
+
+```
+rpcinfo -p | grep -E "program|portmapper|nfs|mountd"
+cat /proc/fs/nfsd/threads
+exportfs -v
+grep -o "anonuid=[0-9]*" /var/lib/nfs/etab
+```
+
+La première colonne de `rpcinfo -p` est le numéro de programme, la quatrième le port. Dans la parenthèse
+d'`exportfs -v`, une seule option contient le mot `squash`.
+""": """
+**Hint 3.** On `srv`:
+
+```
+rpcinfo -p | grep -E "program|portmapper|nfs|mountd"
+cat /proc/fs/nfsd/threads
+exportfs -v
+grep -o "anonuid=[0-9]*" /var/lib/nfs/etab
+```
+
+The first column of `rpcinfo -p` is the program number, the fourth one the port. In the parenthesis of
+`exportfs -v`, only one option contains the word `squash`.
+""",
+        """
 - version négociée par `mount -t nfs4` (`vers=`) : @@{vers:[0-9.]+}@@
 - chemin à indiquer à un client NFSv4 pour monter `/srv/nfs/home` (`srv:...`) : @@{path:[a-z0-9:/._-]+}@@
 - ports du serveur utilisés par un client NFSv4 :
@@ -2310,6 +3167,69 @@ Documentation: `man exports`, `man nfs` (mount options), `man exportfs`, `man nf
   @@{admin:>an empty directory: the admin export is not open to pc2>>>empty|the files of the administrator>>>files|a Permission denied error>>>denied}@@
 - why does the NFSv4 mount fail on `pc3`?
   @@{pc3:>the NFSv4 root (fsid=0) is exported to the lan only>>>noroot|depot is exported with all_squash>>>squash|rpc.statd is not started on pc3>>>statd}@@
+""",
+        """
+**Indice 1.**
+
+- Version : `vers=` dans `/proc/mounts` ou `nfsstat -m` sur `pc2`.
+- Chemin, ports, contenu de `/mnt/nfs4/admin` : la section @@ref:nfs4@@ et vos essais sur `pc2`.
+- Échec sur `pc3` : le message obtenu, à chercher dans le tableau de la section @@ref:diagnostic@@.
+""": """
+**Hint 1.**
+
+- Version: `vers=` in `/proc/mounts` or `nfsstat -m` on `pc2`.
+- Path, ports, content of `/mnt/nfs4/admin`: section @@ref:nfs4@@ and your tests on `pc2`.
+- Failure on `pc3`: the message obtained, to look up in the table of section @@ref:diagnostic@@.
+""",
+        """
+**Indice 2.**
+
+- `/proc/mounts` écrit la version complète : `nfs4` est le type du montage, pas la réponse attendue.
+- Pour le chemin, partez de celui que vous avez utilisé pour l'espace commun, et vérifiez le vôtre en le
+  montant sur `/mnt/test`.
+- Pour les ports, une capture sur `srv` pendant un montage (`tcpdump -n -i eth0 host pc2`) montre ceux
+  que le client contacte.
+- Pour `pc3`, relisez dans `/etc/exports` à quels clients s'adresse chacune des lignes concernées par ce
+  montage : le chemin `/depot` en traverse plus d'une.
+""": """
+**Hint 2.**
+
+- `/proc/mounts` writes the complete version: `nfs4` is the type of the mount, not the expected answer.
+- For the path, start from the one you used for the shared space, and check yours by mounting it on
+  `/mnt/test`.
+- For the ports, a capture on `srv` during a mount (`tcpdump -n -i eth0 host pc2`) shows those the
+  client contacts.
+- For `pc3`, read again in `/etc/exports` which clients each of the lines involved in this mount is for:
+  the path `/depot` crosses more than one of them.
+""",
+        """
+**Indice 3.** Sur `srv`, `tcpdump -n -i eth0 host pc2 and tcp`, puis sur `pc2` :
+
+```
+mkdir -p /mnt/test
+mount -t nfs4 srv:/commun /mnt/test
+grep nfs4 /proc/mounts
+umount /mnt/test
+ls -la /mnt/nfs4/admin
+```
+
+Recommencez ce montage avec le chemin que vous pensez être celui de `/srv/nfs/home` : s'il réussit et
+que `ls /mnt/test` montre `alice` et `bob`, c'est le bon. Dans la capture, le port du serveur est celui
+qui suit l'adresse de `srv`.
+""": """
+**Hint 3.** On `srv`, `tcpdump -n -i eth0 host pc2 and tcp`, then on `pc2`:
+
+```
+mkdir -p /mnt/test
+mount -t nfs4 srv:/commun /mnt/test
+grep nfs4 /proc/mounts
+umount /mnt/test
+ls -la /mnt/nfs4/admin
+```
+
+Do this mount again with the path you think is that of `/srv/nfs/home`: if it succeeds and
+`ls /mnt/test` shows `alice` and `bob`, it is the right one. In the capture, the port of the server is
+the one that follows the address of `srv`.
 """,
         """
 1. Sur `srv`, déclarez la racine de l'arborescence NFSv4 : ajoutez dans `/etc/exports` le
@@ -2343,6 +3263,88 @@ Documentation: `man exports`, `man nfs` (mount options), `man exportfs`, `man nf
    `mount -t nfs4 srv:/depot /mnt/test`: yet the `depot` export is open to all clients...
 """,
         """
+**Indice 1.** La racine `fsid=0`, les chemins et les exports imbriqués sont dans la section
+@@ref:nfs4@@, avec un exemple de lignes d'`/etc/exports` ; les messages d'erreur dans la section
+@@ref:diagnostic@@.
+""": """
+**Hint 1.** The `fsid=0` root, the paths and the nested exports are in section @@ref:nfs4@@, with an
+example of `/etc/exports` lines; the error messages in section @@ref:diagnostic@@.
+""",
+        """
+**Indice 2.**
+
+- `No such file or directory` sur `pc2` : la ligne de `/srv/nfs` manque dans `exportfs -v`, ou le chemin
+  demandé est celui de NFSv3. En NFSv4, il part de la racine déclarée, pas de `/`.
+- Ajoutez une ligne sans toucher aux autres : chaque sous-répertoire garde la sienne, avec ses options.
+- Les sous-montages n'apparaissent dans `/proc/mounts` qu'une fois traversés : entrez dans
+  `/mnt/nfs4/commun` avant de les chercher.
+- `umount /mnt/test` à la fin, et gardez `/mnt/nfs4` monté : il est évalué.
+""": """
+**Hint 2.**
+
+- `No such file or directory` on `pc2`: the line of `/srv/nfs` is missing in `exportfs -v`, or the path
+  asked for is that of NFSv3. In NFSv4, it starts from the declared root, not from `/`.
+- Add a line without touching the others: each subdirectory keeps its own, with its options.
+- The submounts appear in `/proc/mounts` only once they have been crossed: enter `/mnt/nfs4/commun`
+  before looking for them.
+- `umount /mnt/test` at the end, and keep `/mnt/nfs4` mounted: it is graded.
+""",
+        """
+**Indice 3.** Sur `srv`, ajoutez à `/etc/exports` la ligne suivante, puis `exportfs -ra` :
+
+```
+/srv/nfs  {lan}(ro,sync,no_subtree_check,fsid=0)
+```
+
+Sur `pc2` :
+
+```
+mkdir -p /mnt/nfs4 /mnt/test
+mount -t nfs4 srv:/ /mnt/nfs4
+su etudiant -c 'touch /mnt/nfs4/commun/essai4'
+grep nfs4 /proc/mounts
+ls -la /mnt/nfs4/admin
+touch /mnt/nfs4/essai
+mount srv:/commun /mnt/test
+grep /mnt/test /proc/mounts
+umount /mnt/test
+```
+
+Sur `pc3` :
+
+```
+mkdir -p /mnt/test
+mount -t nfs4 srv:/depot /mnt/test
+```
+""": """
+**Hint 3.** On `srv`, add the following line to `/etc/exports`, then `exportfs -ra`:
+
+```
+/srv/nfs  {lan}(ro,sync,no_subtree_check,fsid=0)
+```
+
+On `pc2`:
+
+```
+mkdir -p /mnt/nfs4 /mnt/test
+mount -t nfs4 srv:/ /mnt/nfs4
+su etudiant -c 'touch /mnt/nfs4/commun/essai4'
+grep nfs4 /proc/mounts
+ls -la /mnt/nfs4/admin
+touch /mnt/nfs4/essai
+mount srv:/commun /mnt/test
+grep /mnt/test /proc/mounts
+umount /mnt/test
+```
+
+On `pc3`:
+
+```
+mkdir -p /mnt/test
+mount -t nfs4 srv:/depot /mnt/test
+```
+""",
+        """
 1. Sur `srv`, exportez `/srv/nfs/home` en lecture et écriture au réseau `lan` seulement. Il
    contient les répertoires personnels de `alice` et de `bob` (droits `700`) ; `alice` y possède
    un fichier `secret.txt`.
@@ -2374,6 +3376,93 @@ Documentation: `man exports`, `man nfs` (mount options), `man exportfs`, `man nf
    (`usermod -u`, `groupmod -g`). These numbers must first be freed by giving another UID
    and another GID to `charlie` (for instance {spare}). Check that `alice` can now read that
    file and that `charlie` no longer can.
+""",
+        """
+**Indice 1.** Ce qui circule entre le client et le serveur, et la différence entre `ls -l` et
+`ls -ln`, sont dans la section @@ref:identities@@ ; la ligne d'export dans la section @@ref:exports@@.
+Voir aussi `man usermod` et `man groupmod`.
+""": """
+**Hint 1.** What travels between the client and the server, and the difference between `ls -l` and
+`ls -ln`, are in section @@ref:identities@@; the export line in section @@ref:exports@@. See also
+`man usermod` and `man groupmod`.
+""",
+        """
+**Indice 2.**
+
+- Notez `id alice` et `ls -l /mnt/home` sur `pc2` avant de corriger quoi que ce soit : la question
+  suivante demande ces valeurs, que la correction fait disparaître.
+- `usermod: UID '…' already exists` : le numéro est encore pris. Changez d'abord `charlie`, puis
+  `alice`, et chaque fois l'UID et le GID.
+- `usermod` et `groupmod` changent les comptes, pas le groupe des fichiers déjà créés :
+  `ls -ldn ~alice ~charlie` montre ce qu'il reste à rendre à chacun avec `chown -R`.
+""": """
+**Hint 2.**
+
+- Write down `id alice` and `ls -l /mnt/home` on `pc2` before correcting anything: the next question
+  asks for these values, which the correction removes.
+- `usermod: UID '…' already exists`: the number is still taken. Change `charlie` first, then `alice`,
+  and each time both the UID and the GID.
+- `usermod` and `groupmod` change the accounts, not the group of the files already created:
+  `ls -ldn ~alice ~charlie` shows what is left to give back to each of them with `chown -R`.
+""",
+        """
+**Indice 3.** Sur `srv`, ajoutez à `/etc/exports` la ligne suivante, puis `exportfs -ra` :
+
+```
+/srv/nfs/home  {lan}(rw,sync,no_subtree_check)
+```
+
+Sur `pc1` :
+
+```
+mkdir -p /mnt/home
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/home /mnt/home
+useradd -m -s /bin/bash -u {uid_bob} bob
+su bob -c 'touch /mnt/home/bob/essai'
+```
+
+Sur `pc2`, après avoir noté `id alice`, avec à la place de `XXXX` l'UID d'`alice` sur `srv` :
+
+```
+mkdir -p /mnt/home
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/home /mnt/home
+usermod -u {spare} charlie
+groupmod -g {spare} charlie
+usermod -u XXXX alice
+groupmod -g XXXX alice
+chown -R charlie:charlie ~charlie
+chown -R alice:alice ~alice
+su alice -c 'cat /mnt/home/alice/secret.txt'
+```
+""": """
+**Hint 3.** On `srv`, add the following line to `/etc/exports`, then `exportfs -ra`:
+
+```
+/srv/nfs/home  {lan}(rw,sync,no_subtree_check)
+```
+
+On `pc1`:
+
+```
+mkdir -p /mnt/home
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/home /mnt/home
+useradd -m -s /bin/bash -u {uid_bob} bob
+su bob -c 'touch /mnt/home/bob/essai'
+```
+
+On `pc2`, after writing down `id alice`, with the UID of `alice` on `srv` in place of `XXXX`:
+
+```
+mkdir -p /mnt/home
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/home /mnt/home
+usermod -u {spare} charlie
+groupmod -g {spare} charlie
+usermod -u XXXX alice
+groupmod -g XXXX alice
+chown -R charlie:charlie ~charlie
+chown -R alice:alice ~alice
+su alice -c 'cat /mnt/home/alice/secret.txt'
+```
 """,
         """
 Complétez `/etc/exports` sur `srv` (une ligne par répertoire), appliquez avec `exportfs -ra`
@@ -2417,6 +3506,97 @@ Then test, in NFSv3 (create the mount points with `mkdir`; on the machines where
   as `etudiant`;
 - on `pc1` and on `pc3`: mount `/srv/nfs/depot` on `/mnt/depot`, create a file in it as
   `root` and another one as `etudiant`, then look at `ls -ln /mnt/depot`.
+""",
+        """
+**Indice 1.** La forme d'une ligne avec plusieurs clients, le tableau des options et `exportfs` sont
+dans la section @@ref:exports@@ ; les messages d'erreur dans celle du diagnostic, @@ref:diagnostic@@.
+""": """
+**Hint 1.** The form of a line with several clients, the table of the options and `exportfs` are in
+section @@ref:exports@@; the error messages in the section on diagnosis, @@ref:diagnostic@@.
+""",
+        """
+**Indice 2.**
+
+- L'espace commun garde une seule ligne : le second client s'ajoute après une espace, avec sa propre
+  parenthèse. Un client refusé alors que sa ligne est écrite ? `exportfs -ra` a été oublié : comparez
+  avec `exportfs -v`.
+- Sur `pc3`, le montage de l'espace commun réussit et `/proc/mounts` le dit `rw` : c'est l'essai
+  d'écriture qui montre ce que le serveur permet.
+- `Permission denied` dans la boîte de dépôt : regardez `ls -ld /srv/nfs/depot` sur `srv` ; tous les
+  clients y arrivent sous une seule identité, qui doit être propriétaire du répertoire.
+- Toujours refusé après le `chown` ? `exportfs -v` doit montrer `anonuid` et `anongid` avec les numéros
+  d'`id depot` : sans eux, `all_squash` donne une autre identité.
+""": """
+**Hint 2.**
+
+- The shared space keeps a single line: the second client is added after a space, with its own
+  parenthesis. A client refused although its line is written? `exportfs -ra` has been forgotten: compare
+  with `exportfs -v`.
+- On `pc3`, the mount of the shared space succeeds and `/proc/mounts` says it is `rw`: it is the attempt
+  to write that shows what the server allows.
+- `Permission denied` in the drop box: look at `ls -ld /srv/nfs/depot` on `srv`; all the clients arrive
+  there under a single identity, which must own the directory.
+- Still refused after the `chown`? `exportfs -v` must show `anonuid` and `anongid` with the numbers of
+  `id depot`: without them, `all_squash` gives another identity.
+""",
+        """
+**Indice 3.** Sur `srv`, `/etc/exports` contient ces trois lignes, où `XXXX` est l'UID, puis le GID,
+que donne `id depot` :
+
+```
+/srv/nfs/commun  {lan}(rw,sync,no_subtree_check) {invites}(ro,sync,no_subtree_check)
+/srv/nfs/admin   pc1(rw,sync,no_subtree_check,no_root_squash)
+/srv/nfs/depot   *(rw,sync,no_subtree_check,all_squash,anonuid=XXXX,anongid=XXXX)
+```
+
+puis, toujours sur `srv` :
+
+```
+chown depot:depot /srv/nfs/depot
+exportfs -ra
+exportfs -v
+```
+
+Sur `pc1`, puis de la même façon sur `pc3` pour `commun` et `depot` et sur `pc2` pour `admin` :
+
+```
+mkdir -p /mnt/admin /mnt/depot
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/admin /mnt/admin
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/depot /mnt/depot
+touch /mnt/admin/de_root /mnt/depot/de_root
+su etudiant -c 'touch /mnt/admin/essai'
+su etudiant -c 'touch /mnt/depot/de_etudiant'
+ls -ln /mnt/admin /mnt/depot
+```
+""": """
+**Hint 3.** On `srv`, `/etc/exports` holds these three lines, where `XXXX` is the UID, then the GID,
+given by `id depot`:
+
+```
+/srv/nfs/commun  {lan}(rw,sync,no_subtree_check) {invites}(ro,sync,no_subtree_check)
+/srv/nfs/admin   pc1(rw,sync,no_subtree_check,no_root_squash)
+/srv/nfs/depot   *(rw,sync,no_subtree_check,all_squash,anonuid=XXXX,anongid=XXXX)
+```
+
+then, still on `srv`:
+
+```
+chown depot:depot /srv/nfs/depot
+exportfs -ra
+exportfs -v
+```
+
+On `pc1`, then in the same way on `pc3` for `commun` and `depot` and on `pc2` for `admin`:
+
+```
+mkdir -p /mnt/admin /mnt/depot
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/admin /mnt/admin
+mount -t nfs -o vers=3,nolock srv:/srv/nfs/depot /mnt/depot
+touch /mnt/admin/de_root /mnt/depot/de_root
+su etudiant -c 'touch /mnt/admin/essai'
+su etudiant -c 'touch /mnt/depot/de_etudiant'
+ls -ln /mnt/admin /mnt/depot
+```
 """,
         """
 Ce TP met en œuvre **NFS** (*Network File System*) : le serveur `srv` **exporte** des répertoires
@@ -3214,6 +4394,117 @@ On `pc1`:
    by unmounting `/mnt/essai`.
 """,
         """
+**Indice 1.** Le format de `/etc/fstab` et ses options sont dans la section @@ref:fstab@@, avec un
+exemple pour chaque version ; les options de montage et ce qui se passe quand le serveur ne répond plus
+dans la section @@ref:mount@@.
+""": """
+**Hint 1.** The format of `/etc/fstab` and its options are in section @@ref:fstab@@, with an example
+for each version; the mount options and what happens when the server no longer answers in section
+@@ref:mount@@.
+""",
+        """
+**Indice 2.**
+
+- `device is busy` au démontage : un terminal est resté dans le répertoire ; sortez-en par `cd /`.
+- La boîte de dépôt est en NFSv4 : son chemin part de la racine NFSv4 (`srv:/depot`), alors que les deux
+  autres lignes portent le chemin complet.
+- `mount -a` ne dit rien quand tout va bien : comptez les lignes de `grep nfs /proc/mounts`. Un point de
+  montage absent donne `mount point … does not exist` ; `Operation not permitted` pour `etudiant`
+  signale que l'option `user` manque.
+- Pendant la panne, lancez les deux `ls` dans deux terminaux avant de rebrancher, et vérifiez à la fin
+  que `eth0` de `srv` est bien rallumée : sans elle, plus rien n'est évalué.
+""": """
+**Hint 2.**
+
+- `device is busy` when unmounting: a terminal is still in the directory; leave it with `cd /`.
+- The drop box is in NFSv4: its path starts from the NFSv4 root (`srv:/depot`), whereas the other two
+  lines have the complete path.
+- `mount -a` says nothing when all is well: count the lines of `grep nfs /proc/mounts`. A missing mount
+  point gives `mount point … does not exist`; `Operation not permitted` for `etudiant` means that the
+  `user` option is missing.
+- During the outage, start the two `ls` in two terminals before plugging the cable back in, and check at
+  the end that `eth0` of `srv` is up again: without it, nothing more is graded.
+""",
+        """
+**Indice 3.** Sur `pc1`, ajoutez à la fin de `/etc/fstab` :
+
+```
+srv:/srv/nfs/commun  /mnt/commun  nfs   vers=3,rw,hard    0 0
+srv:/srv/nfs/home    /mnt/home    nfs   vers=3,rw         0 0
+srv:/depot           /mnt/depot   nfs4  noauto,user,soft  0 0
+```
+
+Toujours sur `pc1` :
+
+```
+umount -a -t nfs,nfs4
+mkdir -p /mnt/commun /mnt/home /mnt/depot /mnt/essai
+findmnt --verify
+mount -a
+su etudiant -c 'mount /mnt/depot'
+grep nfs /proc/mounts
+mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
+```
+
+Sur `srv`, coupez le réseau :
+
+```
+ip link set eth0 down
+```
+
+Sur `pc1`, `ls /mnt/essai` et, dans un second terminal, `ls /mnt/commun`. Une trentaine de secondes plus
+tard, sur `srv` :
+
+```
+ip link set eth0 up
+```
+
+Quand les deux commandes sont terminées, sur `pc1` :
+
+```
+umount /mnt/essai
+```
+""": """
+**Hint 3.** On `pc1`, add at the end of `/etc/fstab`:
+
+```
+srv:/srv/nfs/commun  /mnt/commun  nfs   vers=3,rw,hard    0 0
+srv:/srv/nfs/home    /mnt/home    nfs   vers=3,rw         0 0
+srv:/depot           /mnt/depot   nfs4  noauto,user,soft  0 0
+```
+
+Still on `pc1`:
+
+```
+umount -a -t nfs,nfs4
+mkdir -p /mnt/commun /mnt/home /mnt/depot /mnt/essai
+findmnt --verify
+mount -a
+su etudiant -c 'mount /mnt/depot'
+grep nfs /proc/mounts
+mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
+```
+
+On `srv`, cut the network:
+
+```
+ip link set eth0 down
+```
+
+On `pc1`, `ls /mnt/essai` and, in a second terminal, `ls /mnt/commun`. About thirty seconds later, on
+`srv`:
+
+```
+ip link set eth0 up
+```
+
+When the two commands are finished, on `pc1`:
+
+```
+umount /mnt/essai
+```
+""",
+        """
 Sur `pc1` :
 
 1. listez les exports du serveur : `showmount -e srv` ;
@@ -3249,6 +4540,77 @@ On `pc1`:
 6. read `/var/log/syslog` on `srv`: `rpc.mountd` logs every mount request there.
 """,
         """
+**Indice 1.** Les commandes de montage et d'observation sont dans la section @@ref:mount@@, ce que
+contient une requête NFS dans la section @@ref:identities@@, et le message du premier montage dans le
+tableau de la section @@ref:diagnostic@@.
+""": """
+**Hint 1.** The commands to mount and to observe are in section @@ref:mount@@, what an NFS request
+contains in section @@ref:identities@@, and the message of the first mount in the table of section
+@@ref:diagnostic@@.
+""",
+        """
+**Indice 2.**
+
+- N'ajoutez pas `nolock` pour contourner le refus : le montage passerait, mais les services demandés sur
+  `pc1` manqueraient toujours. `rpcinfo -p` sur `pc1` montre ceux qui tournent.
+- `Permission denied` en créant un fichier : regardez `ls -ld /srv/nfs/commun` sur `srv` ; le
+  `chmod 777` de la question précédente se fait sur le serveur.
+- Rien dans la capture ? Lancez-la sur `srv` avant d'écrire, et écrivez dans un nouveau fichier. La
+  phrase se cherche dans la partie lisible des paquets les plus longs.
+- `tshark` met quelques secondes à démarrer : attendez la ligne `Capturing on 'eth0'` avant d'écrire sur
+  `pc1`, puis arrêtez-le par `Ctrl-C`.
+""": """
+**Hint 2.**
+
+- Do not add `nolock` to get round the refusal: the mount would succeed, but the services asked for on
+  `pc1` would still be missing. `rpcinfo -p` on `pc1` shows those that are running.
+- `Permission denied` when creating a file: look at `ls -ld /srv/nfs/commun` on `srv`; the `chmod 777`
+  of the previous question is done on the server.
+- Nothing in the capture? Start it on `srv` before writing, and write into a new file. Look for the
+  sentence in the readable part of the longest packets.
+- `tshark` takes a few seconds to start: wait for the `Capturing on 'eth0'` line before writing on
+  `pc1`, then stop it with `Ctrl-C`.
+""",
+        """
+**Indice 3.** Sur `pc1` :
+
+```
+service rpcbind start
+service nfs-common start
+mkdir -p /mnt/commun
+mount -t nfs -o vers=3 srv:/srv/nfs/commun /mnt/commun
+echo "fichier de root" > /mnt/commun/de_root.txt
+su etudiant -c 'echo "fichier de etudiant" > /mnt/commun/de_etudiant.txt'
+ls -l /mnt/commun
+nfsstat -m
+```
+
+Sur `srv`, `tcpdump -i eth0 -A host pc1 and tcp port 2049`, et pendant ce temps sur `pc1` :
+
+```
+su etudiant -c 'echo "une phrase facile a retrouver" > /mnt/commun/phrase.txt'
+```
+""": """
+**Hint 3.** On `pc1`:
+
+```
+service rpcbind start
+service nfs-common start
+mkdir -p /mnt/commun
+mount -t nfs -o vers=3 srv:/srv/nfs/commun /mnt/commun
+echo "fichier de root" > /mnt/commun/de_root.txt
+su etudiant -c 'echo "fichier de etudiant" > /mnt/commun/de_etudiant.txt'
+ls -l /mnt/commun
+nfsstat -m
+```
+
+On `srv`, `tcpdump -i eth0 -A host pc1 and tcp port 2049`, and meanwhile on `pc1`:
+
+```
+su etudiant -c 'echo "une phrase facile a retrouver" > /mnt/commun/phrase.txt'
+```
+""",
+        """
 Sur `srv` :
 
 1. donnez tous les droits à tous les utilisateurs sur l'espace commun :
@@ -3270,6 +4632,72 @@ On `srv`:
    `service nfs-kernel-server start`;
 4. check: `rpcinfo -p`, `ss -lntup`, `showmount -e localhost`, `exportfs -v`,
    `cat /var/lib/nfs/etab`, `cat /proc/fs/nfsd/threads`.
+""",
+        """
+**Indice 1.** La forme d'une ligne de `/etc/exports` et le tableau des options sont dans la section
+@@ref:exports@@ ; l'ordre de démarrage des services et les commandes de contrôle dans la section
+@@ref:services@@.
+""": """
+**Hint 1.** The form of a line of `/etc/exports` and the table of the options are in section
+@@ref:exports@@; the order in which the services start and the commands to check them in section
+@@ref:services@@.
+""",
+        """
+**Indice 2.**
+
+- Écrivez `/etc/exports` avant de démarrer `nfs-kernel-server` : tant que ce fichier n'exporte rien, ou
+  que `rpcbind` ne tourne pas, son script répond `Not starting`. Corrigez, puis relancez la même
+  commande.
+- Pas d'espace entre le réseau et la parenthèse : `exportfs -v` montrerait alors une ligne `<world>`,
+  c'est-à-dire un export ouvert à tout le monde.
+- `rpcinfo -p` doit citer `portmapper`, `status`, `nfs` et `mountd` : un nom absent désigne le service
+  qui n'a pas démarré.
+- Après une modification de `/etc/exports`, le serveur garde l'ancienne liste jusqu'à `exportfs -ra`.
+""": """
+**Hint 2.**
+
+- Write `/etc/exports` before starting `nfs-kernel-server`: as long as this file exports nothing, or
+  `rpcbind` is not running, its script answers `Not starting`. Correct, then run the same command again.
+- No space between the network and the parenthesis: `exportfs -v` would then show a `<world>` line, that
+  is to say an export open to everybody.
+- `rpcinfo -p` must name `portmapper`, `status`, `nfs` and `mountd`: a missing name points to the
+  service that has not started.
+- After a change of `/etc/exports`, the server keeps the former list until `exportfs -ra`.
+""",
+        """
+**Indice 3.** Sur `srv`, la ligne à écrire dans `/etc/exports` :
+
+```
+/srv/nfs/commun  {lan}(rw,sync,no_subtree_check)
+```
+
+puis, dans un terminal de `srv` :
+
+```
+chmod 777 /srv/nfs/commun
+service rpcbind start
+service nfs-common start
+service nfs-kernel-server start
+rpcinfo -p
+exportfs -v
+```
+""": """
+**Hint 3.** On `srv`, the line to write in `/etc/exports`:
+
+```
+/srv/nfs/commun  {lan}(rw,sync,no_subtree_check)
+```
+
+then, in a terminal of `srv`:
+
+```
+chmod 777 /srv/nfs/commun
+service rpcbind start
+service nfs-common start
+service nfs-kernel-server start
+rpcinfo -p
+exportfs -v
+```
 """,
         """
 | machine | réseau | adresse | rôle |

@@ -22,7 +22,8 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html
+from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -826,8 +827,8 @@ class TestTexts:
         assert len(hashes) == QUESTIONS and len(set(hashes)) == QUESTIONS
         source = _LAB_PATH.read_text()
         assert len(re.findall(r'\bhash="[0-9a-f]{16}"', source)) == QUESTIONS
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_solution(t)]
         assert len(with_fragment) == QUESTIONS and 'informations' not in with_fragment
 
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
@@ -906,7 +907,7 @@ class TestTexts:
         assert len(kept) == len(lab._TRANSLATIONS['en']) - len(set(_instructor_literals()))
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (REGULAR, BONUS)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_translations(self, lab, data, tmp_pub_dir):
         """The texts are French with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the
@@ -926,7 +927,7 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
-            assert has_instructor(fr) and has_instructor(en) and fr != en, _text(q.title)
+            assert has_solution(fr) and has_solution(en) and fr != en, _text(q.title)
             assert '**Solution.**' in en or '**For the instructor.**' in en, _text(q.title)
             # the values built in code read in the language of the text (the site table, the addressing plan,
             # the vtysh blocks of the solutions)
@@ -934,7 +935,7 @@ class TestTexts:
             assert "{'" not in en and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", en), _text(q.title)
             markdown_to_html(en, show_instructor=True)
             de = _text(q.description, 'de')
-            assert has_instructor(de) and de not in (fr, en), _text(q.title)
+            assert has_solution(de) and de not in (fr, en), _text(q.title)
             assert '**Lösung.**' in de or '**Für die Lehrkraft.**' in de, _text(q.title)
             assert 'à configurer' not in de and ' sans terminal' not in de and '` :\n' not in de, _text(q.title)
             assert "{'" not in de and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", de), _text(q.title)

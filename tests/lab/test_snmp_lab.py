@@ -24,7 +24,8 @@ import pytest
 from SRE import params
 from SRE.common import TranslatedText
 from SRE.informations import resolve_informations, resolve_text
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html
+from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -716,8 +717,8 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 8          # the organisation + one per part
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_solution(t)]
         assert len(with_fragment) == 8 and 'informations' not in with_fragment      # every question has its solution
         student = "\n".join(t for _, t in _all_texts(g0, ns0))
         # what the students need is in the organisation question; the grader's secrets are nowhere
@@ -788,7 +789,7 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
-            assert has_instructor(en) and fr != en
+            assert has_solution(en) and fr != en
             assert '**Solution.**' in en or '**For the instructor.**' in en, _text(q.title)
         for where, text in _all_texts(g1, ns1, 'en'):
             assert "{'" not in text, where
@@ -813,7 +814,7 @@ class TestTexts:
         assert len(kept) == len(lab._TRANSLATIONS['en']) - len(set(_instructor_literals()))
         grade, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True, module=module)
         assert _totals(grade) == (100, 100)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_english_identifiers(self, lab, data):
         """Machines, networks, states, data fields, grade elements and part keys are English."""

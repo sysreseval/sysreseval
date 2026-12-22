@@ -45,7 +45,7 @@ from datetime import datetime
 from ipaddress import IPv4Interface, IPv4Network
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
@@ -1798,6 +1798,38 @@ est une machine qui fait à la fois pont et filtrage.
 
 L'évaluation lit les nœuds (`kubectl get nodes`) et l'état du service sur `worker2`.
 """).format(node_token=NODE_TOKEN, zone=ZONE_LABEL, taint=CP_TAINT)
+            + hint(tr("""
+**Indice 1.** Le fichier `config.yaml`, le jeton, le service `k3s-agent` et ses journaux sont dans la section
+@@ref:k3s@@ ; les commandes `kubectl label node` et `kubectl taint node` dans la section
+@@ref:scheduling@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `systemctl start k3s-agent` ne signale rien même si `config.yaml` est faux : lisez
+  `journalctl -u k3s-agent` sur `worker2`. `--server is required` ou `--token is required` : la clé
+  manque dans le fichier ; `not authorized` : le jeton est mauvais.
+- Après une correction de `config.yaml`, `systemctl restart k3s-agent`.
+- `systemctl is-enabled k3s-agent` doit répondre `enabled` : démarrer un service ne suffit pas pour
+  qu'il revienne avec la machine.
+- `nodes "worker2" not found` : le nœud n'existe qu'une fois l'agent accepté. Donnez-lui son label
+  après.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `worker2` (ce jeton est la fin de la ligne lue sur `control` ; la ligne entière convient aussi) :
+{agent}
+Sur `control`, attendez que le nœud soit là et prêt :
+
+```
+kubectl wait --for=create node/worker2 --timeout=120s
+kubectl wait --for=condition=Ready node/worker2 --timeout=120s
+```
+
+puis :
+{cmds}
+""").format(agent=_code(["cat > /etc/rancher/k3s/config.yaml <<EOF", "server: https://control:6443",
+                  f"token: {d.token}", "EOF", "systemctl enable --now k3s-agent"]),
+                  cmds=_code(self.net_scheme.cmds_nodes())), level=3)
             + instructor(tr("""
 **Solution.** Sur `worker2` (le jeton : le contenu de `{node_token}` sur `control`, ou sa dernière
 partie, après `::server:`) :
@@ -1820,6 +1852,28 @@ puis, sur `control` :
 - Le composant de `worker2` qui demande au runtime (containerd) de créer les conteneurs des pods
   que le scheduler lui a attribués : @@{kubelet:>kube-proxy>>>kube-proxy|kubelet>>>kubelet|kube-scheduler>>>kube-scheduler|flannel>>>flannel}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le bloc se lit sur l'objet nœud : la commande est dans la liste sur flannel de la section
+@@ref:network@@. Le rôle de chaque composant est dans la section @@ref:architecture@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ne confondez pas ce bloc avec l'adresse du nœud (`INTERNAL-IP`) : c'est le réseau de ses **pods**.
+  `kubectl get pods -A -o wide` permet de vérifier : les adresses des pods de `worker1` en font partie.
+- Pour le composant, deux étapes se suivent : un premier choisit le nœud d'un pod, un second, sur ce
+  nœud, parle au runtime. La question porte sur la seconde.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control` :
+
+```
+kubectl get node worker1 -o jsonpath='{.spec.podCIDR}{"\\n"}'
+```
+
+Recopiez la valeur avec son masque. Pour le composant, relisez la liste « Sur chaque nœud » de la
+section @@ref:architecture@@ et cherchez celui dont la phrase contient **runtime de conteneurs**.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `kubectl get node worker1 -o jsonpath='{.spec.podCIDR}'` (`10.42.1.0/24` : le deuxième
 nœud arrivé, après `control`) ; le kubelet.
@@ -1874,6 +1928,33 @@ Dans l'espace de noms **`shop`** (à créer) :
 L'évaluation lit le Deployment, le Service et ses EndpointSlices, demande le nom du Service à
 CoreDNS et l'interroge huit fois depuis `control`.
 """).format(image=WHOAMI_OLD)
+            + hint(tr("""
+**Indice 1.** L'exemple de la section @@ref:objects@@ est un Deployment complet, celui de la section @@ref:services@@
+un Service : il reste à changer les noms, l'espace de noms, l'image, le nombre de réplicas et les ports.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `namespaces "shop" not found` : créez l'espace de noms d'abord (`kubectl create namespace shop`, ou un
+  objet `Namespace` en tête du fichier).
+- Le label `app: web` s'écrit à trois endroits : `selector` et `template` du Deployment, `selector` du
+  Service. `kubectl apply` refuse avec `does not match template` : les deux premiers diffèrent.
+- `curl` échoue tout de suite et `kubectl get endpointslices -n shop` montre `<unset>` : le sélecteur du
+  Service ne choisit aucun pod.
+- Les adresses sont là mais `curl` attend sans réponse : `targetPort` manque ou est faux. Sans lui, le
+  Service envoie vers le même numéro que `port`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/shop.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/shop.yaml
+kubectl rollout status deploy/web -n shop
+kubectl get svc,endpointslices -n shop
+```
+""").format(yaml=_code(self.net_scheme.yaml_shop(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f shop.yaml` avec :
 {yaml}
@@ -1890,6 +1971,39 @@ CoreDNS et l'interroge huit fois depuis `control`.
 - Un paquet envoyé à la ClusterIP de `web` atteint un pod parce que :
   @@{kubeproxy:>un pod proxy de kube-system écoute sur la ClusterIP>>>proxy|kube-proxy a mis sur chaque nœud des règles qui traduisent l'adresse de destination (DNAT) vers un pod prêt>>>dnat|CoreDNS renvoie l'adresse d'un pod à chaque requête>>>dns|flannel annonce la ClusterIP sur le réseau des nœuds>>>flannel}@@
 """)
+            + hint(tr("""
+**Indice 1.** La forme du nom est au premier point de la section @@ref:dns@@ ; ce que devient un paquet envoyé à une
+ClusterIP, dans le paragraphe qui suit l'exemple de la section @@ref:services@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le nom complet a cinq parties, séparées par des points : celui du Service, celui de l'espace de noms,
+  puis une fin commune à tous les Services du cluster. Vérifiez-le avec le `dig` de la section
+  @@ref:dns@@ : il doit donner la ClusterIP.
+- Écartez les explications fausses par l'essai, sur `control` : `ss -ltnp` (un processus écoute-t-il sur
+  le port du Service ?), `dig` répété (l'adresse change-t-elle ?), `ip addr` et `ip route` (la ClusterIP
+  y est-elle ?).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, demandez le nom court `web` depuis un pod de `shop` :
+
+```
+kubectl run lookup -n shop --image={busybox} --restart=Never -- nslookup web
+sleep 5
+kubectl logs lookup -n shop
+kubectl delete pod lookup -n shop
+```
+
+Le nom complet est celui de la ligne `Name:`. Pour la seconde réponse :
+
+```
+iptables-save -t nat | grep shop/web
+```
+
+Partez de la ligne `KUBE-SERVICES`, qui a la ClusterIP, suivez les chaînes `KUBE-SVC-...` puis
+`KUBE-SEP-...`, et lisez ce que la dernière fait de l'adresse de destination.
+""").format(busybox=BUSYBOX), level=3)
             + instructor(tr("""
 **Solution.** `{fqdn}` ; les règles de kube-proxy (DNAT vers un pod prêt, tiré au hasard).
 """).format(fqdn=service_fqdn('web', 'shop'))),
@@ -1954,6 +2068,39 @@ en service (section @@ref:rollout@@).
 
 (Si `api` est trop abîmé, l'état `reset_release` le recrée tel qu'au départ, sans historique.)
 """).format(old=WHOAMI_OLD, new=WHOAMI_NEW, bad=WHOAMI_BAD)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:rollout@@ : les deux réglages de la stratégie, la suite de commandes à
+adapter, ce que fait un retour arrière. `kubectl explain deployment.spec.strategy.rollingUpdate` donne
+la place des deux champs.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Réglez la stratégie **avant** la première mise à jour, avec `kubectl edit deploy/api -n release` ou
+  `kubectl patch`.
+- `unable to find container named "api"` : dans `kubectl set image`, le nom à gauche du signe égal est
+  celui du conteneur, pas celui du Deployment.
+- Pendant la mise à jour ratée, `kubectl rollout status` reste sur
+  `1 out of 4 new replicas have been updated...` : c'est attendu. Quittez-le par `Ctrl-C` et regardez
+  les pods.
+- Un seul `kubectl rollout undo` : un second ramènerait la mauvaise version. Sans nouvelle annotation,
+  une mise à jour garde dans l'historique la raison de la précédente.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control` :
+{update}
+Regardez les pods jusqu'à voir `ErrImagePull` ou `ImagePullBackOff` sur le nouveau, et notez la colonne
+`READY` du Deployment :
+
+```
+sleep 10
+kubectl -n release get deploy,pods
+```
+
+puis revenez en arrière :
+{back}
+""").format(update=_code(self.net_scheme.cmds_release()[:6]),
+                  back=_code(self.net_scheme.cmds_release()[7:])), level=3)
             + instructor(tr("""
 **Solution.** Sur `control` :
 {cmds}
@@ -1969,6 +2116,30 @@ en service (section @@ref:rollout@@).
   history`) : @@{revision:[0-9]+}@@
 - Le nombre de pods de `api` restés **prêts** pendant la mise à jour ratée : @@{serving:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le numéro que prend une version ramenée par un retour arrière est expliqué à la fin de la section
+@@ref:rollout@@, ainsi que l'effet de `maxUnavailable` sur les anciens pods.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans l'historique, un numéro a disparu : celui de la version ramenée, qui en a pris un autre. La
+  version actuelle est toujours la ligne du **plus grand** numéro.
+- Si vous relancez une mise à jour ou un retour arrière ensuite, ce numéro change : relisez l'historique
+  avant de répondre.
+- Pour les pods, comptez ceux qui étaient à `1/1`, sans le nouveau, qui n'a jamais démarré.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control` :
+
+```
+kubectl rollout history deploy/api -n release
+kubectl get deploy api -n release -o yaml | grep -E 'replicas:|maxUnavailable:'
+```
+
+La révision est le nombre de la dernière ligne de l'historique. Les pods restés prêts : le nombre
+`replicas`, moins ceux que `maxUnavailable` permettait d'arrêter.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Après 1 (`{old}`), 2 (`{new}`) et 3 (`{bad}`), le retour arrière réutilise le
 ReplicaSet de la révision 2, qui devient la révision **4**. Les **4** anciens pods restent prêts
@@ -2035,6 +2206,34 @@ Dans l'espace de noms **`config`** (section @@ref:config@@) :
 
 L'évaluation lit les objets et lance `env`, `cat` et `stat` dans le pod.
 """).format(message=d.message, motd=d.motd, password=d.db_password, busybox=BUSYBOX)
+            + hint(tr("""
+**Indice 1.** La section @@ref:config@@ donne les commandes qui créent les deux objets et les champs qui les donnent à
+un conteneur, en variables et en fichiers. `kubectl create ... --dry-run=client -o yaml` (section
+@@ref:kubectl@@) écrit un squelette à compléter.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans le manifeste du Secret, écrivez les valeurs sous `stringData:`, telles que l'énoncé les donne, et
+  non sous `data:`.
+- Le pod reste à `ContainerCreating` ou `CreateContainerConfigError` : `kubectl describe pod -n config`
+  dit quel objet (`configmap "app-settings" not found`) ou quelle clé (`couldn't find key MESSAGE`)
+  manque.
+- Le zéro de `defaultMode: 0400` compte : `400` est lu en décimal et donne `-rw--w----`.
+- Une variable est lue au démarrage : après un changement de la ConfigMap,
+  `kubectl rollout restart deploy/app -n config`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/config.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/config.yaml
+kubectl rollout status deploy/app -n config
+kubectl exec -n config deploy/app -- ls -lL /etc/app /etc/secret
+```
+""").format(yaml=_code(self.net_scheme.yaml_config(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f config.yaml` avec :
 {yaml}
@@ -2049,6 +2248,25 @@ L'évaluation lit les objets et lance `env`, `cat` et `stat` dans le pod.
 - Dans l'API (`kubectl get secret db-credentials -n config -o yaml`), la valeur de `password` est :
   @@{base64:>chiffrée avec la clé du cluster>>>encrypted|seulement encodée en base64>>>encoded|remplacée par son empreinte (hash)>>>hashed}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le dernier paragraphe de la section @@ref:config@@ le dit, avec les deux commandes pour le constater.
+"""))
+            + hint(tr("""
+**Indice 2.** Affichez l'objet et comparez `data.password` avec la valeur de l'énoncé. Puis posez-vous ces questions :
+
+- faut-il une clé pour revenir à la valeur de départ ?
+- y revient-on toujours, ou ne peut-on que comparer ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control` :
+
+```
+kubectl get secret db-credentials -n config -o jsonpath='{.data.password}{"\\n"}'
+```
+
+Donnez cette valeur à la seconde commande citée à la fin de la section @@ref:config@@ (elle lit son
+entrée standard, derrière un `|`) et regardez ce qui sort.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Seulement encodée en base64 (`... -o jsonpath='{.data.password}' | base64 -d`).
 """)),
@@ -2117,6 +2335,44 @@ Dans l'espace de noms **`health`** (section @@ref:health@@) :
 L'évaluation lit le Deployment, l'état des pods (prêts, redémarrages, classe de QoS) et les
 EndpointSlices.
 """).format(image=WHOAMI_NEW)
+            + hint(tr("""
+**Indice 1.** Les deux sondes, leurs réglages et `resources` sont dans la section @@ref:health@@, le Service dans la
+section @@ref:services@@. `kubectl explain deployment.spec.template.spec.containers.readinessProbe`
+donne le nom exact des champs.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les deux sondes et `resources` se placent dans le **conteneur**, au niveau de `image:`. Elles n'ont
+  pas le même type : `httpGet` pour l'une, `tcpSocket` pour l'autre.
+- Envoyez le `POST` à l'adresse d'un pod (`kubectl get pods -n health -o wide`), pas à celle du Service,
+  qui en choisirait un au hasard. Un `POST` de `200` guérit un pod rendu malade par erreur.
+- Au bout de quelques secondes, ce pod passe à `0/1` dans la colonne `READY` et reste `Running`.
+  `kubectl get endpointslices` affiche toujours les trois adresses : c'est avec `-o yaml` qu'on lit
+  `ready: false` pour l'une d'elles.
+- Rendez le pod malade en dernier : modifier le modèle du Deployment recrée les trois pods, tous sains.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/health.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/health.yaml
+kubectl rollout status deploy/probe -n health
+```
+
+Une fois les trois pods prêts, rendez le premier malade :
+{sick}
+et, quelques secondes plus tard :
+
+```
+sleep 8
+kubectl get pods -n health
+kubectl get endpointslices -n health -o yaml
+```
+""").format(yaml=_code(self.net_scheme.yaml_health(), 'yaml'),
+                  sick=_code(self.net_scheme.cmds_unready()[:2])), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f health.yaml` avec :
 {yaml}
@@ -2133,6 +2389,39 @@ puis :
 - Si la **livenessProbe** de `probe` interrogeait elle aussi `/health`, le pod rendu malade serait :
   @@{liveness:>retiré des EndpointSlices, sans autre effet>>>unready|redémarré par le kubelet, en boucle tant qu'il répond 500>>>restart|supprimé et recréé sur un autre nœud par le Deployment>>>rescheduled}@@
 """)
+            + hint(tr("""
+**Indice 1.** Comparez les deux premiers points de la section @@ref:health@@ : chacun a une phrase qui commence par
+« En échec ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ce que vous avez observé à la question précédente est l'effet de la **readinessProbe** : la
+  livenessProbe de `probe` ne teste que le port, qui répond toujours.
+- Qui agit quand une sonde échoue : le composant qui lance la sonde, ou le contrôleur du Deployment ?
+- Essayez sur un Deployment à part, pas sur `probe`, que l'évaluation lit.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, un Deployment d'essai, dans l'espace de noms `default`, avec cette livenessProbe :
+
+```
+kubectl create deployment trial --image={whoami}
+kubectl patch deploy trial --type=json -p '[{{"op":"add",
+  "path":"/spec/template/spec/containers/0/livenessProbe",
+  "value":{{"httpGet":{{"path":"/health","port":80}},"periodSeconds":2}}}}]'
+kubectl rollout status deploy/trial
+sleep 5
+kubectl get pods -l app=trial -o wide
+ip=$(kubectl get pods -l app=trial -o jsonpath='{{.items[0].status.podIP}}')
+curl -X POST -d 500 http://$ip/health
+sleep 12
+kubectl get pods -l app=trial -o wide
+kubectl describe pods -l app=trial | tail -5
+kubectl delete deploy trial
+```
+
+Entre les deux listes de pods, qu'est-ce qui a changé : `NAME`, `READY`, `RESTARTS`, `NODE` ?
+""").format(whoami=WHOAMI_NEW), level=3)
             + instructor(tr("""
 **Solution.** Redémarré par le kubelet (un redémarrage remet le code à 200 : il reviendrait prêt).
 """)),
@@ -2199,6 +2488,46 @@ Dans l'espace de noms **`expose`** (section @@ref:exposure@@) :
 L'évaluation lit les objets et fait les trois requêtes depuis `admin` (NodePort sur `worker1`,
 LoadBalancer sur `control`, Ingress sur `worker1`).
 """).format(image=WHOAMI_NEW, node_port=d.node_port, lb_port=d.lb_port, host=d.ingress_host)
+            + hint(tr("""
+**Indice 1.** La section @@ref:exposure@@ décrit les trois façons d'exposer et donne un Ingress complet ; le Service
+de base est dans la section @@ref:services@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un Service NodePort a trois numéros : `port` (le Service), `targetPort` (les pods) et `nodePort` (les
+  nœuds). Celui que l'énoncé impose est `nodePort:` ; l'Ingress, lui, veut le `port` du Service.
+- Juste après la création, le port de `front-lb` refuse les connexions quelques secondes : le pod
+  `svclb-...` de chaque nœud démarre (`kubectl get pods -n kube-system`).
+- `EXTERNAL-IP` qui reste à `<pending>` : le `port` demandé est déjà pris sur les nœuds, comme 80 et 443
+  par Traefik.
+- `404 page not found` vient de Traefik : aucune règle ne convient.
+  `kubectl describe ingress front -n expose` montre l'hôte attendu, et si le Service nommé existe.
+  `no available server` : la règle convient, mais Traefik n'a pas encore de pod prêt pour ce Service.
+  Réessayez, puis vérifiez son sélecteur.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/expose.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/expose.yaml
+kubectl rollout status deploy/front -n expose
+kubectl rollout status ds -n kube-system
+kubectl get svc,ingress -n expose
+```
+
+La troisième commande attend les pods `svclb-...` de `front-lb`. Quelques secondes plus tard, depuis
+`admin` :
+
+```
+curl http://worker1:{node_port}/
+curl http://control:{lb_port}/
+curl -H 'Host: {host}' http://worker1/
+```
+""").format(yaml=_code(self.net_scheme.yaml_expose(), 'yaml'), node_port=d.node_port,
+                  lb_port=d.lb_port, host=d.ingress_host), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f expose.yaml` avec :
 {yaml}
@@ -2213,6 +2542,23 @@ LoadBalancer sur `control`, Ingress sur `worker1`).
 - La plage dans laquelle Kubernetes prend, par défaut, les ports d'un Service NodePort :
   @@{range:>1-1023>>>1-1023|1024-65535>>>1024-65535|30000-32767>>>30000-32767|49152-65535>>>49152-65535}@@
 """)
+            + hint(tr("""
+**Indice 1.** La plage est entre parenthèses dans le premier point de la section @@ref:exposure@@.
+"""))
+            + hint(tr("""
+**Indice 2.** Un Service `LoadBalancer` reçoit aussi un port des nœuds, que Kubernetes tire dans cette plage. Regardez
+la colonne `PORT(S)` de `kubectl get svc -A` : c'est le nombre après les deux-points, pour `front-lb` et
+pour le Service `traefik` de `kube-system`. Quelle est la plage la plus étroite qui les contient tous ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, demandez un port hors de la plage :
+
+```
+kubectl create service nodeport trial --tcp=80 --node-port=1024
+```
+
+Le Service n'est pas créé : l'erreur de l'API server donne les ports permis.
+"""), level=3)
             + instructor(tr("""
 **Solution.** 30000-32767 (option `--service-node-port-range` de l'API server).
 """)),
@@ -2289,6 +2635,32 @@ Dans l'espace de noms **`data`** (sections @@ref:storage@@ et @@ref:statefulset@
 L'évaluation lit les objets, la valeur de la clé et la configuration de Redis, et demande à CoreDNS
 le nom de `redis-0`.
 """).format(redis=REDIS, key=REDIS_KEY, value=d.redis_value)
+            + hint(tr("""
+**Indice 1.** Le squelette du StatefulSet et de son modèle de PVC est dans la section @@ref:statefulset@@, le Service
+headless à la fin de la section @@ref:services@@, la StorageClass dans la section @@ref:storage@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `exec: "--appendonly": executable file not found` (`kubectl describe pod redis-0 -n data`) : les
+  arguments sont sous `command:`, qui remplace le programme de l'image. Il faut `args:`.
+- Le `name` du `volumeMounts` est celui du modèle de PVC : `data`.
+- `spec.volumeClaimTemplates: ... field is immutable` : ce modèle ne se modifie pas. Supprimez le
+  StatefulSet, puis sa PVC `data-redis-0`, qui lui survit, et appliquez de nouveau le fichier.
+- Écrivez la clé **avant** de supprimer le pod, et ne supprimez que le pod : c'est la PVC qui garde les
+  données.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/data.yaml` :
+{yaml}
+puis `kubectl apply -f /root/k8s/data.yaml` et :
+{cmds}
+La dernière commande doit rendre la valeur écrite. Le répertoire et le nœud :
+
+```
+kubectl get pv -o yaml | grep -E 'path:|- worker|- control'
+```
+""").format(yaml=_code(self.net_scheme.yaml_data(), 'yaml'), cmds=_code(self.net_scheme.cmds_data())), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f data.yaml` avec :
 {yaml}
@@ -2304,6 +2676,27 @@ puis :
             description=tr("""
 - Le nom de la StorageClass par défaut de ce cluster (`kubectl get storageclass`) : @@{storageclass:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Elle est nommée dans le point sur les StorageClass de la section @@ref:storage@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `kubectl get storageclass` n'a pas besoin de `-n` : une StorageClass n'appartient à aucun espace de
+  noms.
+- La classe par défaut porte une mention entre parenthèses à côté de son nom : cette mention ne fait pas
+  partie de la réponse, ni la colonne `PROVISIONER`, qui est le programme qui crée les volumes.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control` :
+
+```
+kubectl get storageclass -o name
+```
+
+La réponse est ce qui suit la barre oblique. Sans `-o name`, la mention `(default)` confirme que c'est
+la classe par défaut.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `local-path`, la seule StorageClass de k3s, marquée `(default)`.
 """)),
@@ -2379,6 +2772,40 @@ Vérifiez avec des `wget -T 2` depuis les pods (`kubectl exec -n secure deploy/f
 L'évaluation lit vos NetworkPolicy et lance des `wget` : frontend → backend, backend → db
 (autorisés), frontend → db, intruder → backend, intruder → db, frontend → intruder (refusés).
 """)
+            + hint(tr("""
+**Indice 1.** La politique du premier point est presque l'exemple de la section @@ref:netpol@@, qui dit aussi ce que
+mettre dans `from`, `to` et `ports`, et comment désigner un autre espace de noms. Les labels des pods
+sont dans `{given}/secure.yaml`.
+""").format(given=GIVEN_DIR))
+            + hint(tr("""
+**Indice 2.**
+
+- Commencez par la politique qui refuse tout, vérifiez que plus rien ne passe, puis ajoutez une
+  autorisation à la fois : les politiques s'additionnent.
+- Le `podSelector` placé sous `spec` choisit les pods **protégés** ; celui de `from` ou `to`, l'autre
+  bout.
+- `from:` et `ports:` vont dans le **même** élément de liste. Avec un tiret devant `ports:`, ce sont
+  deux règles, et la seconde ouvre le port à tout le monde, `intruder` compris.
+- Quand le `wget` de `frontend` échoue, refaites-le avec l'adresse du Service
+  (`kubectl get svc -n secure`) : vous saurez laquelle de ses deux règles de sortie corriger. `protocol`
+  vaut `TCP` quand il n'est pas écrit : la règle du DNS doit nommer `UDP` et `TCP`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/secure.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/secure.yaml
+sleep 5
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://db/
+kubectl exec -n guest deploy/intruder -- wget -T 2 -qO- http://backend.secure/
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://backend/
+kubectl exec -n secure deploy/backend -- wget -T 2 -qO- http://db/
+```
+
+Les deux premiers `wget` sont refusés, les deux derniers répondent.
+""").format(yaml=_code(self.net_scheme.yaml_secure(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f secure.yaml` avec :
 {yaml}
@@ -2395,6 +2822,41 @@ L'évaluation lit vos NetworkPolicy et lance des `wget` : frontend → backend, 
 - Sans la règle DNS de la politique de sortie de `frontend` :
   @@{dns:>rien ne change : le DNS n'est pas filtré>>>nothing|frontend ne résout plus aucun nom, `wget http://backend/` échoue>>>resolve|frontend ne joint plus backend même par son adresse>>>address}@@
 """)
+            + hint(tr("""
+**Indice 1.** La première phrase de la section @@ref:netpol@@ répond au premier point, le paragraphe qui suit son
+exemple au second.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `guest` n'a toujours aucune politique : `intruder` y est dans le cas de la première question. Qui peut
+  le joindre ?
+- Pour le DNS, séparez les deux étapes d'un `wget` : trouver l'adresse du nom, puis s'y connecter.
+  Quelle règle de la politique sert à chacune ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, un pod de `secure` vers `intruder`, qu'aucune politique ne choisit :
+
+```
+kubectl get networkpolicy -A
+kubectl exec -n secure deploy/backend -- wget -T 2 -qO- http://intruder.guest/
+```
+
+Puis retirez la règle du DNS (ici la seconde règle de sortie de la politique `frontend-egress` ; adaptez
+à la vôtre), essayez par le nom et par l'adresse, et remettez votre fichier :
+
+```
+kubectl patch networkpolicy frontend-egress -n secure --type=json \\
+  -p '[{"op":"remove","path":"/spec/egress/1"}]'
+sleep 5
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://backend/
+ip=$(kubectl get svc backend -n secure -o jsonpath='{.spec.clusterIP}')
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://$ip/
+kubectl apply -f /root/k8s/secure.yaml
+```
+
+Comparez les deux réponses.
+"""), level=3)
             + instructor(tr("""
 **Solution.** De tous les pods du cluster ; frontend ne résout plus aucun nom (CoreDNS est dans
 `kube-system`, hors des destinations autorisées).
@@ -2457,6 +2919,36 @@ Dans l'espace de noms **`ops`** (section @@ref:scheduling@@) :
 
 L'évaluation lit les objets et les nœuds des pods.
 """).format(busybox=BUSYBOX, whoami=WHOAMI_NEW, taint=CP_TAINT, hostname=HOSTNAME_KEY)
+            + hint(tr("""
+**Indice 1.** Les `tolerations`, `nodeSelector` et l'anti-affinité, avec le nom des champs, sont dans la section
+@@ref:scheduling@@. `kubectl explain daemonset.spec.template.spec.tolerations` détaille chaque champ, et
+de même pour les autres.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les trois réglages vont dans la `spec` du **pod** (`template.spec`), à côté de `containers:`.
+- `kubectl get ds -n ops` : `DESIRED` doit être le nombre de nœuds. Tant que `control` n'est pas marqué,
+  il y est même sans toleration : écrivez-la quand même.
+- `pinned` reste `Pending` avec `didn't match Pod's node affinity/selector` : aucun nœud disponible ne
+  porte le label. Seul `worker1` doit l'avoir (`kubectl get nodes -L disktype`).
+- L'anti-affinité de `spread` choisit ses **propres** pods, par `app: spread`. Un des deux reste
+  `Pending` s'il n'y a qu'un nœud qui l'accepte : `control` marqué et `worker2` pas encore dans le
+  cluster, par exemple.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, `kubectl label node worker1 disktype=ssd`, puis dans `/root/k8s/ops.yaml` :
+{yaml}
+et :
+
+```
+kubectl apply -f /root/k8s/ops.yaml
+kubectl rollout status ds/node-agent -n ops
+kubectl rollout status deploy/pinned -n ops
+kubectl rollout status deploy/spread -n ops
+kubectl get pods -n ops -o wide
+```
+""").format(yaml=_code(self.net_scheme.yaml_ops(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl label node worker1 disktype=ssd`, puis `kubectl apply -f ops.yaml` avec :
 {yaml}
@@ -2515,6 +3007,41 @@ Dans l'espace de noms **`team`** (section @@ref:rbac@@) :
 
 L'évaluation lance `kubectl auth can-i --as=...` sur `control`, et `kubectl` depuis `admin`.
 """).format(kubeconfig=ADMIN_KUBECONFIG)
+            + hint(tr("""
+**Indice 1.** La section @@ref:rbac@@ donne les trois parties d'un kubeconfig, les groupes d'API des ressources, les
+deux façons d'obtenir un jeton et la commande qui vérifie un droit.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `cannot list resource "deployments" in API group "apps"` : la règle est dans le groupe `""`, qui n'a
+  que les pods et leurs journaux. Il faut une règle par groupe.
+- Testez sur `control` avec l'identité entière :
+  `kubectl auth can-i list deployments -n team --as=system:serviceaccount:team:deployer`. Avec
+  `--as=deployer`, la réponse est toujours `no`.
+- Sur `admin`, `localhost:8080 was refused` : `kubectl` ne trouve pas de kubeconfig ;
+  `certificate signed by unknown authority` : `certificate-authority-data` manque.
+- `You must be logged in to the server (Unauthorized)` : le jeton est mal copié, ou lu dans le Secret
+  sans passer par `base64 -d`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/rbac.yaml` :
+{yaml}
+puis, pour appliquer ce fichier et afficher le certificat de l'autorité et le jeton, chacun sur une
+ligne :
+
+```
+kubectl apply -f /root/k8s/rbac.yaml
+sleep 2
+base64 -w0 /var/lib/rancher/k3s/server/tls/server-ca.crt; echo
+kubectl get secret deployer-token -n team -o jsonpath='{{.data.token}}' | base64 -d; echo
+```
+
+Sur `admin`, dans `{kubeconfig}`, avec la première ligne à la place de `CA_BASE64` et la seconde à celle
+de `TOKEN` :
+{config}
+""").format(yaml=_code(self.net_scheme.yaml_rbac(), 'yaml'), kubeconfig=ADMIN_KUBECONFIG,
+                  config=_code(self.net_scheme.admin_kubeconfig('CA_BASE64', 'TOKEN'), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f rbac.yaml` avec :
 {yaml}
@@ -2554,6 +3081,33 @@ Dans l'espace de noms **`scale`** (section @@ref:scaling@@) : un Deployment **`c
 **50 %**. Attendez que `kubectl get hpa -n scale` affiche une mesure (pas `<unknown>`) ;
 `kubectl top pods -n scale`.
 """).format(whoami=WHOAMI_NEW)
+            + hint(tr("""
+**Indice 1.** Le premier point de la section @@ref:scaling@@ dit d'où vient la mesure et ce qu'elle demande au
+conteneur ; `resources` est dans la section @@ref:health@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `<unknown>` est normal pendant la première minute : metrics-server n'a pas encore mesuré le nouveau
+  pod.
+- S'il reste, `kubectl describe hpa cpu -n scale` dit pourquoi.
+  `missing request for cpu in container whoami` : le pourcentage se calcule sur
+  `resources.requests.cpu`, qui manque.
+- `kubectl autoscale` crée le même objet sans manifeste. Avec le `kubectl` de ce TP, l'option s'écrit
+  `--cpu=50%` ; l'ancienne forme, `--cpu-percent=50`, marche encore, avec un avertissement.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/hpa.yaml` :
+{yaml}
+puis, en attendant la première mesure :
+
+```
+kubectl apply -f /root/k8s/hpa.yaml
+kubectl wait --for=condition=ScalingActive hpa/cpu -n scale --timeout=180s
+kubectl get hpa -n scale
+kubectl top pods -n scale
+```
+""").format(yaml=_code(self.net_scheme.yaml_hpa(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f hpa.yaml` avec :
 {yaml}
@@ -2591,6 +3145,34 @@ les **dix minutes** (`{schedule}`) un pod de `{busybox}` affichant la date, **sa
 Job tant que le précédent tourne**, et qui ne garde que les **2** derniers Jobs réussis. Puis lancez
 tout de suite un Job **`backup-now`** depuis ce CronJob, et lisez son journal.
 """).format(schedule=CRON_SCHEDULE, busybox=BUSYBOX)
+            + hint(tr("""
+**Indice 1.** Les champs du CronJob et la commande qui lance un Job depuis son modèle sont dans le dernier point de la
+section @@ref:scaling@@. `kubectl create cronjob ... --dry-run=client -o yaml` écrit un squelette
+(section @@ref:kubectl@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `did not find expected alphabetic or numeric character` : l'horaire commence par `*`, il lui faut des
+  guillemets.
+- `restartPolicy: Required value` : un Job n'accepte pas la valeur par défaut des pods. Écrivez
+  `OnFailure` ou `Never` à côté de `containers:`.
+- `unknown field "spec.jobTemplate.spec.concurrencyPolicy"` : ce champ et la limite d'historique vont
+  dans la `spec` du CronJob, au niveau de `schedule:`.
+- `jobs.batch "backup-now" already exists` : supprimez ce Job avant de le relancer.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/root/k8s/batch.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/batch.yaml
+kubectl create job backup-now --from=cronjob/backup -n batch
+kubectl wait --for=condition=complete job/backup-now -n batch --timeout=60s
+kubectl logs job/backup-now -n batch
+```
+""").format(yaml=_code(self.net_scheme.yaml_batch(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** Sur `control`, `kubectl apply -f batch.yaml` avec :
 {yaml}
@@ -3838,6 +4420,62 @@ L'évaluation lit les nœuds (`kubectl get nodes`) et l'état du service sur `wo
 
 The evaluation reads the nodes (`kubectl get nodes`) and the state of the service on `worker2`.
 """,
+    """
+**Indice 1.** Le fichier `config.yaml`, le jeton, le service `k3s-agent` et ses journaux sont dans la section
+@@ref:k3s@@ ; les commandes `kubectl label node` et `kubectl taint node` dans la section
+@@ref:scheduling@@.
+""": """
+**Hint 1.** The file `config.yaml`, the token, the `k3s-agent` service and its logs are in section @@ref:k3s@@; the
+commands `kubectl label node` and `kubectl taint node` are in section @@ref:scheduling@@.
+""",
+    """
+**Indice 2.**
+
+- `systemctl start k3s-agent` ne signale rien même si `config.yaml` est faux : lisez
+  `journalctl -u k3s-agent` sur `worker2`. `--server is required` ou `--token is required` : la clé
+  manque dans le fichier ; `not authorized` : le jeton est mauvais.
+- Après une correction de `config.yaml`, `systemctl restart k3s-agent`.
+- `systemctl is-enabled k3s-agent` doit répondre `enabled` : démarrer un service ne suffit pas pour
+  qu'il revienne avec la machine.
+- `nodes "worker2" not found` : le nœud n'existe qu'une fois l'agent accepté. Donnez-lui son label
+  après.
+""": """
+**Hint 2.**
+
+- `systemctl start k3s-agent` reports nothing even if `config.yaml` is wrong: read
+  `journalctl -u k3s-agent` on `worker2`. `--server is required` or `--token is required`: the key is
+  missing from the file; `not authorized`: the token is wrong.
+- After a correction of `config.yaml`, `systemctl restart k3s-agent`.
+- `systemctl is-enabled k3s-agent` must answer `enabled`: starting a service is not enough for it to
+  come back with the machine.
+- `nodes "worker2" not found`: the node only exists once the agent has been accepted. Give it its label
+  afterwards.
+""",
+    """
+**Indice 3.** Sur `worker2` (ce jeton est la fin de la ligne lue sur `control` ; la ligne entière convient aussi) :
+{agent}
+Sur `control`, attendez que le nœud soit là et prêt :
+
+```
+kubectl wait --for=create node/worker2 --timeout=120s
+kubectl wait --for=condition=Ready node/worker2 --timeout=120s
+```
+
+puis :
+{cmds}
+""": """
+**Hint 3.** On `worker2` (this token is the end of the line read on `control`; the whole line works too):
+{agent}
+On `control`, wait until the node is there and ready:
+
+```
+kubectl wait --for=create node/worker2 --timeout=120s
+kubectl wait --for=condition=Ready node/worker2 --timeout=120s
+```
+
+then:
+{cmds}
+""",
     "Le réseau des pods d'un nœud": "The pod network of a node",
     """
 - Le bloc d'adresses des pods attribué à `worker1` (`spec.podCIDR` du nœud, section
@@ -3849,6 +4487,48 @@ The evaluation reads the nodes (`kubectl get nodes`) and the state of the servic
   @@ref:network@@), in the form `a.b.c.d/n`: @@{podcidr:.+}@@
 - The component of `worker2` that asks the runtime (containerd) to create the containers of the
   pods the scheduler has assigned to it: @@{kubelet:>kube-proxy>>>kube-proxy|kubelet>>>kubelet|kube-scheduler>>>kube-scheduler|flannel>>>flannel}@@
+""",
+    """
+**Indice 1.** Le bloc se lit sur l'objet nœud : la commande est dans la liste sur flannel de la section
+@@ref:network@@. Le rôle de chaque composant est dans la section @@ref:architecture@@.
+""": """
+**Hint 1.** The block is read on the node object: the command is in the list about flannel of section
+@@ref:network@@. The role of each component is in section @@ref:architecture@@.
+""",
+    """
+**Indice 2.**
+
+- Ne confondez pas ce bloc avec l'adresse du nœud (`INTERNAL-IP`) : c'est le réseau de ses **pods**.
+  `kubectl get pods -A -o wide` permet de vérifier : les adresses des pods de `worker1` en font partie.
+- Pour le composant, deux étapes se suivent : un premier choisit le nœud d'un pod, un second, sur ce
+  nœud, parle au runtime. La question porte sur la seconde.
+""": """
+**Hint 2.**
+
+- Do not confuse this block with the address of the node (`INTERNAL-IP`): it is the network of its
+  **pods**. `kubectl get pods -A -o wide` lets you check: the addresses of the pods of `worker1` belong
+  to it.
+- For the component, two steps follow each other: a first one chooses the node of a pod, a second one,
+  on that node, talks to the runtime. The question is about the second.
+""",
+    """
+**Indice 3.** Sur `control` :
+
+```
+kubectl get node worker1 -o jsonpath='{.spec.podCIDR}{"\\n"}'
+```
+
+Recopiez la valeur avec son masque. Pour le composant, relisez la liste « Sur chaque nœud » de la
+section @@ref:architecture@@ et cherchez celui dont la phrase contient **runtime de conteneurs**.
+""": """
+**Hint 3.** On `control`:
+
+```
+kubectl get node worker1 -o jsonpath='{.spec.podCIDR}{"\\n"}'
+```
+
+Copy the value with its mask. For the component, read again the list "On each node" of section
+@@ref:architecture@@ and look for the one whose sentence contains **container runtime**.
 """,
     "worker2 a rejoint le cluster et est Ready": "worker2 has joined the cluster and is Ready",
     "le service k3s-agent démarre avec worker2": "the k3s-agent service starts with worker2",
@@ -3885,6 +4565,59 @@ In the **`shop`** namespace (to be created):
 The evaluation reads the Deployment, the Service and its EndpointSlices, asks CoreDNS for the name
 of the Service and queries the Service eight times from `control`.
 """,
+    """
+**Indice 1.** L'exemple de la section @@ref:objects@@ est un Deployment complet, celui de la section @@ref:services@@
+un Service : il reste à changer les noms, l'espace de noms, l'image, le nombre de réplicas et les ports.
+""": """
+**Hint 1.** The example of section @@ref:objects@@ is a complete Deployment, the one of section @@ref:services@@ a
+Service: what remains is to change the names, the namespace, the image, the number of replicas and the
+ports.
+""",
+    """
+**Indice 2.**
+
+- `namespaces "shop" not found` : créez l'espace de noms d'abord (`kubectl create namespace shop`, ou un
+  objet `Namespace` en tête du fichier).
+- Le label `app: web` s'écrit à trois endroits : `selector` et `template` du Deployment, `selector` du
+  Service. `kubectl apply` refuse avec `does not match template` : les deux premiers diffèrent.
+- `curl` échoue tout de suite et `kubectl get endpointslices -n shop` montre `<unset>` : le sélecteur du
+  Service ne choisit aucun pod.
+- Les adresses sont là mais `curl` attend sans réponse : `targetPort` manque ou est faux. Sans lui, le
+  Service envoie vers le même numéro que `port`.
+""": """
+**Hint 2.**
+
+- `namespaces "shop" not found`: create the namespace first (`kubectl create namespace shop`, or a
+  `Namespace` object at the top of the file).
+- The label `app: web` is written in three places: `selector` and `template` of the Deployment,
+  `selector` of the Service. `kubectl apply` refuses with `does not match template`: the first two
+  differ.
+- `curl` fails at once and `kubectl get endpointslices -n shop` shows `<unset>`: the selector of the
+  Service chooses no pod.
+- The addresses are there but `curl` waits without an answer: `targetPort` is missing or wrong. Without
+  it, the Service sends to the same number as `port`.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/shop.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/shop.yaml
+kubectl rollout status deploy/web -n shop
+kubectl get svc,endpointslices -n shop
+```
+""": """
+**Hint 3.** On `control`, in `/root/k8s/shop.yaml`:
+{yaml}
+then:
+
+```
+kubectl apply -f /root/k8s/shop.yaml
+kubectl rollout status deploy/web -n shop
+kubectl get svc,endpointslices -n shop
+```
+""",
     "Le nom et l'adresse du Service": "The name and the address of the Service",
     """
 - Le nom DNS complet du Service `web`, que CoreDNS résout depuis n'importe quel espace de noms
@@ -3896,6 +4629,69 @@ of the Service and queries the Service eight times from `control`.
   (section @@ref:dns@@): @@{fqdn:.+}@@
 - A packet sent to the ClusterIP of `web` reaches a pod because:
   @@{kubeproxy:>a proxy pod of kube-system listens on the ClusterIP>>>proxy|kube-proxy has put rules on every node that translate the destination address (DNAT) to a ready pod>>>dnat|CoreDNS returns the address of a pod for each query>>>dns|flannel announces the ClusterIP on the network of the nodes>>>flannel}@@
+""",
+    """
+**Indice 1.** La forme du nom est au premier point de la section @@ref:dns@@ ; ce que devient un paquet envoyé à une
+ClusterIP, dans le paragraphe qui suit l'exemple de la section @@ref:services@@.
+""": """
+**Hint 1.** The form of the name is in the first item of section @@ref:dns@@; what becomes of a packet sent to a
+ClusterIP is in the paragraph after the example of section @@ref:services@@.
+""",
+    """
+**Indice 2.**
+
+- Le nom complet a cinq parties, séparées par des points : celui du Service, celui de l'espace de noms,
+  puis une fin commune à tous les Services du cluster. Vérifiez-le avec le `dig` de la section
+  @@ref:dns@@ : il doit donner la ClusterIP.
+- Écartez les explications fausses par l'essai, sur `control` : `ss -ltnp` (un processus écoute-t-il sur
+  le port du Service ?), `dig` répété (l'adresse change-t-elle ?), `ip addr` et `ip route` (la ClusterIP
+  y est-elle ?).
+""": """
+**Hint 2.**
+
+- The full name has five parts, separated by dots: that of the Service, that of the namespace, then an
+  end common to all the Services of the cluster. Check it with the `dig` of section @@ref:dns@@: it must
+  give the ClusterIP.
+- Discard the wrong explanations by trying, on `control`: `ss -ltnp` (does a process listen on the port
+  of the Service?), `dig` repeated (does the address change?), `ip addr` and `ip route` (is the
+  ClusterIP there?).
+""",
+    """
+**Indice 3.** Sur `control`, demandez le nom court `web` depuis un pod de `shop` :
+
+```
+kubectl run lookup -n shop --image={busybox} --restart=Never -- nslookup web
+sleep 5
+kubectl logs lookup -n shop
+kubectl delete pod lookup -n shop
+```
+
+Le nom complet est celui de la ligne `Name:`. Pour la seconde réponse :
+
+```
+iptables-save -t nat | grep shop/web
+```
+
+Partez de la ligne `KUBE-SERVICES`, qui a la ClusterIP, suivez les chaînes `KUBE-SVC-...` puis
+`KUBE-SEP-...`, et lisez ce que la dernière fait de l'adresse de destination.
+""": """
+**Hint 3.** On `control`, ask for the short name `web` from a pod of `shop`:
+
+```
+kubectl run lookup -n shop --image={busybox} --restart=Never -- nslookup web
+sleep 5
+kubectl logs lookup -n shop
+kubectl delete pod lookup -n shop
+```
+
+The full name is the one of the `Name:` line. For the second answer:
+
+```
+iptables-save -t nat | grep shop/web
+```
+
+Start from the `KUBE-SERVICES` line, which has the ClusterIP, follow the chains `KUBE-SVC-...` then
+`KUBE-SEP-...`, and read what the last one does with the destination address.
 """,
     "web : 3 réplicas prêts de {image}": "web: 3 ready replicas of {image}",
     "les pods de web portent le label app: web": "the pods of web carry the label app: web",
@@ -3937,6 +4733,67 @@ already in service (section @@ref:rollout@@).
 (If `api` is too damaged, the state `reset_release` recreates it as it was at the start, without
 its history.)
 """,
+    """
+**Indice 1.** Tout est dans la section @@ref:rollout@@ : les deux réglages de la stratégie, la suite de commandes à
+adapter, ce que fait un retour arrière. `kubectl explain deployment.spec.strategy.rollingUpdate` donne
+la place des deux champs.
+""": """
+**Hint 1.** Everything is in section @@ref:rollout@@: the two settings of the strategy, the sequence of commands to
+adapt, what a rollback does. `kubectl explain deployment.spec.strategy.rollingUpdate` gives the place of
+the two fields.
+""",
+    """
+**Indice 2.**
+
+- Réglez la stratégie **avant** la première mise à jour, avec `kubectl edit deploy/api -n release` ou
+  `kubectl patch`.
+- `unable to find container named "api"` : dans `kubectl set image`, le nom à gauche du signe égal est
+  celui du conteneur, pas celui du Deployment.
+- Pendant la mise à jour ratée, `kubectl rollout status` reste sur
+  `1 out of 4 new replicas have been updated...` : c'est attendu. Quittez-le par `Ctrl-C` et regardez
+  les pods.
+- Un seul `kubectl rollout undo` : un second ramènerait la mauvaise version. Sans nouvelle annotation,
+  une mise à jour garde dans l'historique la raison de la précédente.
+""": """
+**Hint 2.**
+
+- Set the strategy **before** the first update, with `kubectl edit deploy/api -n release` or
+  `kubectl patch`.
+- `unable to find container named "api"`: in `kubectl set image`, the name on the left of the equals
+  sign is that of the container, not that of the Deployment.
+- During the failed update, `kubectl rollout status` stays on
+  `1 out of 4 new replicas have been updated...`: this is expected. Leave it with `Ctrl-C` and look at
+  the pods.
+- A single `kubectl rollout undo`: a second one would bring the wrong version back. Without a new
+  annotation, an update keeps the reason of the previous one in the history.
+""",
+    """
+**Indice 3.** Sur `control` :
+{update}
+Regardez les pods jusqu'à voir `ErrImagePull` ou `ImagePullBackOff` sur le nouveau, et notez la colonne
+`READY` du Deployment :
+
+```
+sleep 10
+kubectl -n release get deploy,pods
+```
+
+puis revenez en arrière :
+{back}
+""": """
+**Hint 3.** On `control`:
+{update}
+Watch the pods until the new one shows `ErrImagePull` or `ImagePullBackOff`, and note the `READY` column
+of the Deployment:
+
+```
+sleep 10
+kubectl -n release get deploy,pods
+```
+
+then go back:
+{back}
+""",
     "L'historique de api": "The history of api",
     """
 - Le numéro de révision de la version actuelle de `api`, après le retour arrière (`kubectl rollout
@@ -3946,6 +4803,51 @@ its history.)
 - The revision number of the current version of `api`, after the rollback
   (`kubectl rollout history`): @@{revision:[0-9]+}@@
 - The number of pods of `api` that stayed **ready** during the failed update: @@{serving:[0-9]+}@@
+""",
+    """
+**Indice 1.** Le numéro que prend une version ramenée par un retour arrière est expliqué à la fin de la section
+@@ref:rollout@@, ainsi que l'effet de `maxUnavailable` sur les anciens pods.
+""": """
+**Hint 1.** The number taken by a version brought back by a rollback is explained at the end of section
+@@ref:rollout@@, as well as the effect of `maxUnavailable` on the old pods.
+""",
+    """
+**Indice 2.**
+
+- Dans l'historique, un numéro a disparu : celui de la version ramenée, qui en a pris un autre. La
+  version actuelle est toujours la ligne du **plus grand** numéro.
+- Si vous relancez une mise à jour ou un retour arrière ensuite, ce numéro change : relisez l'historique
+  avant de répondre.
+- Pour les pods, comptez ceux qui étaient à `1/1`, sans le nouveau, qui n'a jamais démarré.
+""": """
+**Hint 2.**
+
+- In the history, a number has disappeared: that of the version brought back, which took another one.
+  The current version is always the line with the **largest** number.
+- If you run another update or rollback afterwards, this number changes: read the history again before
+  answering.
+- For the pods, count those that were at `1/1`, without the new one, which never started.
+""",
+    """
+**Indice 3.** Sur `control` :
+
+```
+kubectl rollout history deploy/api -n release
+kubectl get deploy api -n release -o yaml | grep -E 'replicas:|maxUnavailable:'
+```
+
+La révision est le nombre de la dernière ligne de l'historique. Les pods restés prêts : le nombre
+`replicas`, moins ceux que `maxUnavailable` permettait d'arrêter.
+""": """
+**Hint 3.** On `control`:
+
+```
+kubectl rollout history deploy/api -n release
+kubectl get deploy api -n release -o yaml | grep -E 'replicas:|maxUnavailable:'
+```
+
+The revision is the number of the last line of the history. The pods that stayed ready: the number
+`replicas`, minus those that `maxUnavailable` allowed to stop.
 """,
     "api : 4 pods prêts de {new}": "api: 4 ready pods of {new}",
     "stratégie : maxSurge 1, maxUnavailable 0": "strategy: maxSurge 1, maxUnavailable 0",
@@ -3989,6 +4891,59 @@ In the **`config`** namespace (section @@ref:config@@):
 
 The evaluation reads the objects and runs `env`, `cat` and `stat` in the pod.
 """,
+    """
+**Indice 1.** La section @@ref:config@@ donne les commandes qui créent les deux objets et les champs qui les donnent à
+un conteneur, en variables et en fichiers. `kubectl create ... --dry-run=client -o yaml` (section
+@@ref:kubectl@@) écrit un squelette à compléter.
+""": """
+**Hint 1.** Section @@ref:config@@ gives the commands that create both objects and the fields that hand them to a
+container, as variables and as files. `kubectl create ... --dry-run=client -o yaml` (section
+@@ref:kubectl@@) writes a skeleton to complete.
+""",
+    """
+**Indice 2.**
+
+- Dans le manifeste du Secret, écrivez les valeurs sous `stringData:`, telles que l'énoncé les donne, et
+  non sous `data:`.
+- Le pod reste à `ContainerCreating` ou `CreateContainerConfigError` : `kubectl describe pod -n config`
+  dit quel objet (`configmap "app-settings" not found`) ou quelle clé (`couldn't find key MESSAGE`)
+  manque.
+- Le zéro de `defaultMode: 0400` compte : `400` est lu en décimal et donne `-rw--w----`.
+- Une variable est lue au démarrage : après un changement de la ConfigMap,
+  `kubectl rollout restart deploy/app -n config`.
+""": """
+**Hint 2.**
+
+- In the manifest of the Secret, write the values under `stringData:`, as the question gives them, and
+  not under `data:`.
+- The pod stays at `ContainerCreating` or `CreateContainerConfigError`: `kubectl describe pod -n config`
+  says which object (`configmap "app-settings" not found`) or which key (`couldn't find key MESSAGE`) is
+  missing.
+- The zero of `defaultMode: 0400` matters: `400` is read as decimal and gives `-rw--w----`.
+- A variable is read at the start: after a change of the ConfigMap,
+  `kubectl rollout restart deploy/app -n config`.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/config.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/config.yaml
+kubectl rollout status deploy/app -n config
+kubectl exec -n config deploy/app -- ls -lL /etc/app /etc/secret
+```
+""": """
+**Hint 3.** On `control`, in `/root/k8s/config.yaml`:
+{yaml}
+then:
+
+```
+kubectl apply -f /root/k8s/config.yaml
+kubectl rollout status deploy/app -n config
+kubectl exec -n config deploy/app -- ls -lL /etc/app /etc/secret
+```
+""",
     "Ce que protège un Secret": "What a Secret protects",
     """
 - Dans l'API (`kubectl get secret db-credentials -n config -o yaml`), la valeur de `password` est :
@@ -3996,6 +4951,41 @@ The evaluation reads the objects and runs `env`, `cat` and `stat` in the pod.
 """: """
 - In the API (`kubectl get secret db-credentials -n config -o yaml`), the value of `password` is:
   @@{base64:>encrypted with the key of the cluster>>>encrypted|only encoded in base64>>>encoded|replaced by its digest (hash)>>>hashed}@@
+""",
+    """
+**Indice 1.** Le dernier paragraphe de la section @@ref:config@@ le dit, avec les deux commandes pour le constater.
+""": """
+**Hint 1.** The last paragraph of section @@ref:config@@ says it, with the two commands to see it for yourself.
+""",
+    """
+**Indice 2.** Affichez l'objet et comparez `data.password` avec la valeur de l'énoncé. Puis posez-vous ces questions :
+
+- faut-il une clé pour revenir à la valeur de départ ?
+- y revient-on toujours, ou ne peut-on que comparer ?
+""": """
+**Hint 2.** Display the object and compare `data.password` with the value of the question. Then ask yourself:
+
+- does going back to the original value take a key?
+- can one always go back, or only compare?
+""",
+    """
+**Indice 3.** Sur `control` :
+
+```
+kubectl get secret db-credentials -n config -o jsonpath='{.data.password}{"\\n"}'
+```
+
+Donnez cette valeur à la seconde commande citée à la fin de la section @@ref:config@@ (elle lit son
+entrée standard, derrière un `|`) et regardez ce qui sort.
+""": """
+**Hint 3.** On `control`:
+
+```
+kubectl get secret db-credentials -n config -o jsonpath='{.data.password}{"\\n"}'
+```
+
+Give this value to the second command quoted at the end of section @@ref:config@@ (it reads its standard
+input, after a `|`) and look at what comes out.
 """,
     "ConfigMap app-settings : MESSAGE et motd.txt": "ConfigMap app-settings: MESSAGE and motd.txt",
     "Secret db-credentials : username et password": "Secret db-credentials: username and password",
@@ -4041,6 +5031,78 @@ In the **`health`** namespace (section @@ref:health@@):
 The evaluation reads the Deployment, the state of the pods (ready, restarts, QoS class) and the
 EndpointSlices.
 """,
+    """
+**Indice 1.** Les deux sondes, leurs réglages et `resources` sont dans la section @@ref:health@@, le Service dans la
+section @@ref:services@@. `kubectl explain deployment.spec.template.spec.containers.readinessProbe`
+donne le nom exact des champs.
+""": """
+**Hint 1.** The two probes, their settings and `resources` are in section @@ref:health@@, the Service in section
+@@ref:services@@. `kubectl explain deployment.spec.template.spec.containers.readinessProbe` gives the
+exact names of the fields.
+""",
+    """
+**Indice 2.**
+
+- Les deux sondes et `resources` se placent dans le **conteneur**, au niveau de `image:`. Elles n'ont
+  pas le même type : `httpGet` pour l'une, `tcpSocket` pour l'autre.
+- Envoyez le `POST` à l'adresse d'un pod (`kubectl get pods -n health -o wide`), pas à celle du Service,
+  qui en choisirait un au hasard. Un `POST` de `200` guérit un pod rendu malade par erreur.
+- Au bout de quelques secondes, ce pod passe à `0/1` dans la colonne `READY` et reste `Running`.
+  `kubectl get endpointslices` affiche toujours les trois adresses : c'est avec `-o yaml` qu'on lit
+  `ready: false` pour l'une d'elles.
+- Rendez le pod malade en dernier : modifier le modèle du Deployment recrée les trois pods, tous sains.
+""": """
+**Hint 2.**
+
+- Both probes and `resources` go in the **container**, at the level of `image:`. They do not have the
+  same type: `httpGet` for one, `tcpSocket` for the other.
+- Send the `POST` to the address of a pod (`kubectl get pods -n health -o wide`), not to that of the
+  Service, which would choose one at random. A `POST` of `200` heals a pod made sick by mistake.
+- After a few seconds, this pod goes to `0/1` in the `READY` column and stays `Running`.
+  `kubectl get endpointslices` still displays the three addresses: it is with `-o yaml` that one reads
+  `ready: false` for one of them.
+- Make the pod sick last: changing the template of the Deployment creates the three pods again, all
+  healthy.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/health.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/health.yaml
+kubectl rollout status deploy/probe -n health
+```
+
+Une fois les trois pods prêts, rendez le premier malade :
+{sick}
+et, quelques secondes plus tard :
+
+```
+sleep 8
+kubectl get pods -n health
+kubectl get endpointslices -n health -o yaml
+```
+""": """
+**Hint 3.** On `control`, in `/root/k8s/health.yaml`:
+{yaml}
+then:
+
+```
+kubectl apply -f /root/k8s/health.yaml
+kubectl rollout status deploy/probe -n health
+```
+
+Once the three pods are ready, make the first one sick:
+{sick}
+and, a few seconds later:
+
+```
+sleep 8
+kubectl get pods -n health
+kubectl get endpointslices -n health -o yaml
+```
+""",
     "Readiness ou liveness": "Readiness or liveness",
     """
 - Si la **livenessProbe** de `probe` interrogeait elle aussi `/health`, le pod rendu malade serait :
@@ -4048,6 +5110,69 @@ EndpointSlices.
 """: """
 - If the **livenessProbe** of `probe` also queried `/health`, the pod made sick would be:
   @@{liveness:>removed from the EndpointSlices, with no other effect>>>unready|restarted by the kubelet, in a loop as long as it answers 500>>>restart|deleted and recreated on another node by the Deployment>>>rescheduled}@@
+""",
+    """
+**Indice 1.** Comparez les deux premiers points de la section @@ref:health@@ : chacun a une phrase qui commence par
+« En échec ».
+""": """
+**Hint 1.** Compare the first two items of section @@ref:health@@: each has a sentence that begins with "On
+failure".
+""",
+    """
+**Indice 2.**
+
+- Ce que vous avez observé à la question précédente est l'effet de la **readinessProbe** : la
+  livenessProbe de `probe` ne teste que le port, qui répond toujours.
+- Qui agit quand une sonde échoue : le composant qui lance la sonde, ou le contrôleur du Deployment ?
+- Essayez sur un Deployment à part, pas sur `probe`, que l'évaluation lit.
+""": """
+**Hint 2.**
+
+- What you observed in the previous question is the effect of the **readinessProbe**: the livenessProbe
+  of `probe` only tests the port, which still answers.
+- Who acts when a probe fails: the component that runs the probe, or the controller of the Deployment?
+- Try it on a separate Deployment, not on `probe`, which the evaluation reads.
+""",
+    """
+**Indice 3.** Sur `control`, un Deployment d'essai, dans l'espace de noms `default`, avec cette livenessProbe :
+
+```
+kubectl create deployment trial --image={whoami}
+kubectl patch deploy trial --type=json -p '[{{"op":"add",
+  "path":"/spec/template/spec/containers/0/livenessProbe",
+  "value":{{"httpGet":{{"path":"/health","port":80}},"periodSeconds":2}}}}]'
+kubectl rollout status deploy/trial
+sleep 5
+kubectl get pods -l app=trial -o wide
+ip=$(kubectl get pods -l app=trial -o jsonpath='{{.items[0].status.podIP}}')
+curl -X POST -d 500 http://$ip/health
+sleep 12
+kubectl get pods -l app=trial -o wide
+kubectl describe pods -l app=trial | tail -5
+kubectl delete deploy trial
+```
+
+Entre les deux listes de pods, qu'est-ce qui a changé : `NAME`, `READY`, `RESTARTS`, `NODE` ?
+""": """
+**Hint 3.** On `control`, a trial Deployment, in the `default` namespace, with this livenessProbe:
+
+```
+kubectl create deployment trial --image={whoami}
+kubectl patch deploy trial --type=json -p '[{{"op":"add",
+  "path":"/spec/template/spec/containers/0/livenessProbe",
+  "value":{{"httpGet":{{"path":"/health","port":80}},"periodSeconds":2}}}}]'
+kubectl rollout status deploy/trial
+sleep 5
+kubectl get pods -l app=trial -o wide
+ip=$(kubectl get pods -l app=trial -o jsonpath='{{.items[0].status.podIP}}')
+curl -X POST -d 500 http://$ip/health
+sleep 12
+kubectl get pods -l app=trial -o wide
+kubectl describe pods -l app=trial | tail -5
+kubectl delete deploy trial
+```
+
+Between the two lists of pods, what has changed: `NAME`, `READY`, `RESTARTS`, `NODE`?
 """,
     "probe : 3 pods de whoami en marche": "probe: 3 whoami pods running",
     "readinessProbe HTTP sur /health, période de 3 s au plus": "HTTP readinessProbe on /health, period of 3 s at most",
@@ -4089,6 +5214,79 @@ In the **`expose`** namespace (section @@ref:exposure@@):
 The evaluation reads the objects and makes the three requests from `admin` (NodePort on `worker1`,
 LoadBalancer on `control`, Ingress on `worker1`).
 """,
+    """
+**Indice 1.** La section @@ref:exposure@@ décrit les trois façons d'exposer et donne un Ingress complet ; le Service
+de base est dans la section @@ref:services@@.
+""": """
+**Hint 1.** Section @@ref:exposure@@ describes the three ways to expose and gives a complete Ingress; the basic
+Service is in section @@ref:services@@.
+""",
+    """
+**Indice 2.**
+
+- Un Service NodePort a trois numéros : `port` (le Service), `targetPort` (les pods) et `nodePort` (les
+  nœuds). Celui que l'énoncé impose est `nodePort:` ; l'Ingress, lui, veut le `port` du Service.
+- Juste après la création, le port de `front-lb` refuse les connexions quelques secondes : le pod
+  `svclb-...` de chaque nœud démarre (`kubectl get pods -n kube-system`).
+- `EXTERNAL-IP` qui reste à `<pending>` : le `port` demandé est déjà pris sur les nœuds, comme 80 et 443
+  par Traefik.
+- `404 page not found` vient de Traefik : aucune règle ne convient.
+  `kubectl describe ingress front -n expose` montre l'hôte attendu, et si le Service nommé existe.
+  `no available server` : la règle convient, mais Traefik n'a pas encore de pod prêt pour ce Service.
+  Réessayez, puis vérifiez son sélecteur.
+""": """
+**Hint 2.**
+
+- A NodePort Service has three numbers: `port` (the Service), `targetPort` (the pods) and `nodePort`
+  (the nodes). The one the question sets is `nodePort:`; the Ingress wants the `port` of the Service.
+- Just after the creation, the port of `front-lb` refuses the connections for a few seconds: the
+  `svclb-...` pod of each node is starting (`kubectl get pods -n kube-system`).
+- `EXTERNAL-IP` that stays at `<pending>`: the requested `port` is already taken on the nodes, like 80
+  and 443 by Traefik.
+- `404 page not found` comes from Traefik: no rule fits. `kubectl describe ingress front -n expose`
+  shows the expected host, and whether the named Service exists. `no available server`: the rule fits,
+  but Traefik has no ready pod yet for this Service. Try again, then check its selector.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/expose.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/expose.yaml
+kubectl rollout status deploy/front -n expose
+kubectl rollout status ds -n kube-system
+kubectl get svc,ingress -n expose
+```
+
+La troisième commande attend les pods `svclb-...` de `front-lb`. Quelques secondes plus tard, depuis
+`admin` :
+
+```
+curl http://worker1:{node_port}/
+curl http://control:{lb_port}/
+curl -H 'Host: {host}' http://worker1/
+```
+""": """
+**Hint 3.** On `control`, in `/root/k8s/expose.yaml`:
+{yaml}
+then:
+
+```
+kubectl apply -f /root/k8s/expose.yaml
+kubectl rollout status deploy/front -n expose
+kubectl rollout status ds -n kube-system
+kubectl get svc,ingress -n expose
+```
+
+The third command waits for the `svclb-...` pods of `front-lb`. A few seconds later, from `admin`:
+
+```
+curl http://worker1:{node_port}/
+curl http://control:{lb_port}/
+curl -H 'Host: {host}' http://worker1/
+```
+""",
     "Les ports des nœuds": "The ports of the nodes",
     """
 - La plage dans laquelle Kubernetes prend, par défaut, les ports d'un Service NodePort :
@@ -4096,6 +5294,37 @@ LoadBalancer on `control`, Ingress on `worker1`).
 """: """
 - The range from which Kubernetes takes, by default, the ports of a NodePort Service:
   @@{range:>1-1023>>>1-1023|1024-65535>>>1024-65535|30000-32767>>>30000-32767|49152-65535>>>49152-65535}@@
+""",
+    """
+**Indice 1.** La plage est entre parenthèses dans le premier point de la section @@ref:exposure@@.
+""": """
+**Hint 1.** The range is between parentheses in the first item of section @@ref:exposure@@.
+""",
+    """
+**Indice 2.** Un Service `LoadBalancer` reçoit aussi un port des nœuds, que Kubernetes tire dans cette plage. Regardez
+la colonne `PORT(S)` de `kubectl get svc -A` : c'est le nombre après les deux-points, pour `front-lb` et
+pour le Service `traefik` de `kube-system`. Quelle est la plage la plus étroite qui les contient tous ?
+""": """
+**Hint 2.** A `LoadBalancer` Service also receives a port of the nodes, which Kubernetes draws in this range. Look
+at the `PORT(S)` column of `kubectl get svc -A`: it is the number after the colon, for `front-lb` and
+for the `traefik` Service of `kube-system`. Which is the narrowest range that contains them all?
+""",
+    """
+**Indice 3.** Sur `control`, demandez un port hors de la plage :
+
+```
+kubectl create service nodeport trial --tcp=80 --node-port=1024
+```
+
+Le Service n'est pas créé : l'erreur de l'API server donne les ports permis.
+""": """
+**Hint 3.** On `control`, ask for a port outside the range:
+
+```
+kubectl create service nodeport trial --tcp=80 --node-port=1024
+```
+
+The Service is not created: the error of the API server gives the allowed ports.
 """,
     "front : 2 pods prêts de whoami": "front: 2 ready whoami pods",
     "Service front NodePort sur le port {port}": "Service front NodePort on port {port}",
@@ -4136,11 +5365,98 @@ In the **`data`** namespace (sections @@ref:storage@@ and @@ref:statefulset@@):
 The evaluation reads the objects, the value of the key and the configuration of Redis, and asks
 CoreDNS for the name of `redis-0`.
 """,
+    """
+**Indice 1.** Le squelette du StatefulSet et de son modèle de PVC est dans la section @@ref:statefulset@@, le Service
+headless à la fin de la section @@ref:services@@, la StorageClass dans la section @@ref:storage@@.
+""": """
+**Hint 1.** The skeleton of the StatefulSet and of its PVC template is in section @@ref:statefulset@@, the headless
+Service at the end of section @@ref:services@@, the StorageClass in section @@ref:storage@@.
+""",
+    """
+**Indice 2.**
+
+- `exec: "--appendonly": executable file not found` (`kubectl describe pod redis-0 -n data`) : les
+  arguments sont sous `command:`, qui remplace le programme de l'image. Il faut `args:`.
+- Le `name` du `volumeMounts` est celui du modèle de PVC : `data`.
+- `spec.volumeClaimTemplates: ... field is immutable` : ce modèle ne se modifie pas. Supprimez le
+  StatefulSet, puis sa PVC `data-redis-0`, qui lui survit, et appliquez de nouveau le fichier.
+- Écrivez la clé **avant** de supprimer le pod, et ne supprimez que le pod : c'est la PVC qui garde les
+  données.
+""": """
+**Hint 2.**
+
+- `exec: "--appendonly": executable file not found` (`kubectl describe pod redis-0 -n data`): the
+  arguments are under `command:`, which replaces the program of the image. `args:` is needed.
+- The `name` of the `volumeMounts` is that of the PVC template: `data`.
+- `spec.volumeClaimTemplates: ... field is immutable`: this template cannot be changed. Delete the
+  StatefulSet, then its PVC `data-redis-0`, which outlives it, and apply the file again.
+- Write the key **before** you delete the pod, and delete the pod only: it is the PVC that keeps the
+  data.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/data.yaml` :
+{yaml}
+puis `kubectl apply -f /root/k8s/data.yaml` et :
+{cmds}
+La dernière commande doit rendre la valeur écrite. Le répertoire et le nœud :
+
+```
+kubectl get pv -o yaml | grep -E 'path:|- worker|- control'
+```
+""": """
+**Hint 3.** On `control`, in `/root/k8s/data.yaml`:
+{yaml}
+then `kubectl apply -f /root/k8s/data.yaml` and:
+{cmds}
+The last command must return the value written. The directory and the node:
+
+```
+kubectl get pv -o yaml | grep -E 'path:|- worker|- control'
+```
+""",
     "Le provisionnement": "Provisioning",
     """
 - Le nom de la StorageClass par défaut de ce cluster (`kubectl get storageclass`) : @@{storageclass:.+}@@
 """: """
 - The name of the default StorageClass of this cluster (`kubectl get storageclass`): @@{storageclass:.+}@@
+""",
+    """
+**Indice 1.** Elle est nommée dans le point sur les StorageClass de la section @@ref:storage@@.
+""": """
+**Hint 1.** It is named in the item about the StorageClass of section @@ref:storage@@.
+""",
+    """
+**Indice 2.**
+
+- `kubectl get storageclass` n'a pas besoin de `-n` : une StorageClass n'appartient à aucun espace de
+  noms.
+- La classe par défaut porte une mention entre parenthèses à côté de son nom : cette mention ne fait pas
+  partie de la réponse, ni la colonne `PROVISIONER`, qui est le programme qui crée les volumes.
+""": """
+**Hint 2.**
+
+- `kubectl get storageclass` does not need `-n`: a StorageClass belongs to no namespace.
+- The default class carries a mention between parentheses beside its name: this mention is not part of
+  the answer, nor is the `PROVISIONER` column, which is the program that creates the volumes.
+""",
+    """
+**Indice 3.** Sur `control` :
+
+```
+kubectl get storageclass -o name
+```
+
+La réponse est ce qui suit la barre oblique. Sans `-o name`, la mention `(default)` confirme que c'est
+la classe par défaut.
+""": """
+**Hint 3.** On `control`:
+
+```
+kubectl get storageclass -o name
+```
+
+The answer is what follows the slash. Without `-o name`, the mention `(default)` confirms that it is the
+default class.
 """,
     "StatefulSet redis prêt, Service redis": "StatefulSet redis ready, Service redis",
     "Service redis headless": "Service redis is headless",
@@ -4190,6 +5506,71 @@ Check with `wget -T 2` from the pods (`kubectl exec -n secure deploy/frontend --
 The evaluation reads your NetworkPolicies and runs `wget`: frontend → backend, backend → db
 (allowed), frontend → db, intruder → backend, intruder → db, frontend → intruder (refused).
 """,
+    """
+**Indice 1.** La politique du premier point est presque l'exemple de la section @@ref:netpol@@, qui dit aussi ce que
+mettre dans `from`, `to` et `ports`, et comment désigner un autre espace de noms. Les labels des pods
+sont dans `{given}/secure.yaml`.
+""": """
+**Hint 1.** The policy of the first item is almost the example of section @@ref:netpol@@, which also says what to
+put in `from`, `to` and `ports`, and how to designate another namespace. The labels of the pods are in
+`{given}/secure.yaml`.
+""",
+    """
+**Indice 2.**
+
+- Commencez par la politique qui refuse tout, vérifiez que plus rien ne passe, puis ajoutez une
+  autorisation à la fois : les politiques s'additionnent.
+- Le `podSelector` placé sous `spec` choisit les pods **protégés** ; celui de `from` ou `to`, l'autre
+  bout.
+- `from:` et `ports:` vont dans le **même** élément de liste. Avec un tiret devant `ports:`, ce sont
+  deux règles, et la seconde ouvre le port à tout le monde, `intruder` compris.
+- Quand le `wget` de `frontend` échoue, refaites-le avec l'adresse du Service
+  (`kubectl get svc -n secure`) : vous saurez laquelle de ses deux règles de sortie corriger. `protocol`
+  vaut `TCP` quand il n'est pas écrit : la règle du DNS doit nommer `UDP` et `TCP`.
+""": """
+**Hint 2.**
+
+- Start with the policy that refuses everything, check that nothing passes any more, then add one
+  permission at a time: the policies add up.
+- The `podSelector` placed under `spec` chooses the **protected** pods; the one of `from` or `to`, the
+  other end.
+- `from:` and `ports:` go in the **same** list item. With a dash before `ports:`, they are two rules,
+  and the second one opens the port to everyone, `intruder` included.
+- When the `wget` of `frontend` fails, do it again with the address of the Service
+  (`kubectl get svc -n secure`): you will know which of its two egress rules to correct. `protocol` is
+  `TCP` when it is not written: the rule for the DNS must name `UDP` and `TCP`.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/secure.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/secure.yaml
+sleep 5
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://db/
+kubectl exec -n guest deploy/intruder -- wget -T 2 -qO- http://backend.secure/
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://backend/
+kubectl exec -n secure deploy/backend -- wget -T 2 -qO- http://db/
+```
+
+Les deux premiers `wget` sont refusés, les deux derniers répondent.
+""": """
+**Hint 3.** On `control`, in `/root/k8s/secure.yaml`:
+{yaml}
+then:
+
+```
+kubectl apply -f /root/k8s/secure.yaml
+sleep 5
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://db/
+kubectl exec -n guest deploy/intruder -- wget -T 2 -qO- http://backend.secure/
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://backend/
+kubectl exec -n secure deploy/backend -- wget -T 2 -qO- http://db/
+```
+
+The first two `wget` are refused, the last two answer.
+""",
     "Le comportement par défaut et le DNS": "The default behaviour and DNS",
     """
 - Sans aucune NetworkPolicy, un pod accepte le trafic :
@@ -4201,6 +5582,72 @@ The evaluation reads your NetworkPolicies and runs `wget`: frontend → backend,
   @@{default:>of every pod of the cluster, whatever its namespace>>>all|of the pods of its own namespace only>>>namespace|of nobody: a policy must allow it>>>none}@@
 - Without the DNS rule of the egress policy of `frontend`:
   @@{dns:>nothing changes: DNS is not filtered>>>nothing|frontend no longer resolves any name, `wget http://backend/` fails>>>resolve|frontend no longer reaches backend, even by its address>>>address}@@
+""",
+    """
+**Indice 1.** La première phrase de la section @@ref:netpol@@ répond au premier point, le paragraphe qui suit son
+exemple au second.
+""": """
+**Hint 1.** The first sentence of section @@ref:netpol@@ answers the first item, the paragraph after its example the
+second.
+""",
+    """
+**Indice 2.**
+
+- `guest` n'a toujours aucune politique : `intruder` y est dans le cas de la première question. Qui peut
+  le joindre ?
+- Pour le DNS, séparez les deux étapes d'un `wget` : trouver l'adresse du nom, puis s'y connecter.
+  Quelle règle de la politique sert à chacune ?
+""": """
+**Hint 2.**
+
+- `guest` still has no policy: `intruder` is there in the case of the first question. Who can reach it?
+- For the DNS, separate the two steps of a `wget`: finding the address of the name, then connecting to
+  it. Which rule of the policy serves each of them?
+""",
+    """
+**Indice 3.** Sur `control`, un pod de `secure` vers `intruder`, qu'aucune politique ne choisit :
+
+```
+kubectl get networkpolicy -A
+kubectl exec -n secure deploy/backend -- wget -T 2 -qO- http://intruder.guest/
+```
+
+Puis retirez la règle du DNS (ici la seconde règle de sortie de la politique `frontend-egress` ; adaptez
+à la vôtre), essayez par le nom et par l'adresse, et remettez votre fichier :
+
+```
+kubectl patch networkpolicy frontend-egress -n secure --type=json \\
+  -p '[{"op":"remove","path":"/spec/egress/1"}]'
+sleep 5
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://backend/
+ip=$(kubectl get svc backend -n secure -o jsonpath='{.spec.clusterIP}')
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://$ip/
+kubectl apply -f /root/k8s/secure.yaml
+```
+
+Comparez les deux réponses.
+""": """
+**Hint 3.** On `control`, a pod of `secure` towards `intruder`, which no policy chooses:
+
+```
+kubectl get networkpolicy -A
+kubectl exec -n secure deploy/backend -- wget -T 2 -qO- http://intruder.guest/
+```
+
+Then remove the rule for the DNS (here the second egress rule of the policy `frontend-egress`; adapt it
+to yours), try by the name and by the address, and put your file back:
+
+```
+kubectl patch networkpolicy frontend-egress -n secure --type=json \\
+  -p '[{"op":"remove","path":"/spec/egress/1"}]'
+sleep 5
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://backend/
+ip=$(kubectl get svc backend -n secure -o jsonpath='{.spec.clusterIP}')
+kubectl exec -n secure deploy/frontend -- wget -T 2 -qO- http://$ip/
+kubectl apply -f /root/k8s/secure.yaml
+```
+
+Compare the two answers.
 """,
     "une politique refuse par défaut le trafic entrant des pods de secure": "a policy refuses by default the incoming traffic of the pods of secure",
     "backend accepte frontend, refuse intruder": "backend accepts frontend, refuses intruder",
@@ -4232,6 +5679,63 @@ In the **`ops`** namespace (section @@ref:scheduling@@):
    **necessarily** on two different nodes (anti-affinity on `{hostname}`).
 
 The evaluation reads the objects and the nodes of the pods.
+""",
+    """
+**Indice 1.** Les `tolerations`, `nodeSelector` et l'anti-affinité, avec le nom des champs, sont dans la section
+@@ref:scheduling@@. `kubectl explain daemonset.spec.template.spec.tolerations` détaille chaque champ, et
+de même pour les autres.
+""": """
+**Hint 1.** The `tolerations`, `nodeSelector` and the anti-affinity, with the names of the fields, are in section
+@@ref:scheduling@@. `kubectl explain daemonset.spec.template.spec.tolerations` details each field, and
+likewise for the others.
+""",
+    """
+**Indice 2.**
+
+- Les trois réglages vont dans la `spec` du **pod** (`template.spec`), à côté de `containers:`.
+- `kubectl get ds -n ops` : `DESIRED` doit être le nombre de nœuds. Tant que `control` n'est pas marqué,
+  il y est même sans toleration : écrivez-la quand même.
+- `pinned` reste `Pending` avec `didn't match Pod's node affinity/selector` : aucun nœud disponible ne
+  porte le label. Seul `worker1` doit l'avoir (`kubectl get nodes -L disktype`).
+- L'anti-affinité de `spread` choisit ses **propres** pods, par `app: spread`. Un des deux reste
+  `Pending` s'il n'y a qu'un nœud qui l'accepte : `control` marqué et `worker2` pas encore dans le
+  cluster, par exemple.
+""": """
+**Hint 2.**
+
+- The three settings go in the `spec` of the **pod** (`template.spec`), beside `containers:`.
+- `kubectl get ds -n ops`: `DESIRED` must be the number of nodes. As long as `control` is not tainted,
+  it is there even without a toleration: write it all the same.
+- `pinned` stays `Pending` with `didn't match Pod's node affinity/selector`: no available node carries
+  the label. Only `worker1` must have it (`kubectl get nodes -L disktype`).
+- The anti-affinity of `spread` chooses its **own** pods, by `app: spread`. One of the two stays
+  `Pending` if only one node accepts it: `control` tainted and `worker2` not yet in the cluster, for
+  example.
+""",
+    """
+**Indice 3.** Sur `control`, `kubectl label node worker1 disktype=ssd`, puis dans `/root/k8s/ops.yaml` :
+{yaml}
+et :
+
+```
+kubectl apply -f /root/k8s/ops.yaml
+kubectl rollout status ds/node-agent -n ops
+kubectl rollout status deploy/pinned -n ops
+kubectl rollout status deploy/spread -n ops
+kubectl get pods -n ops -o wide
+```
+""": """
+**Hint 3.** On `control`, `kubectl label node worker1 disktype=ssd`, then in `/root/k8s/ops.yaml`:
+{yaml}
+and:
+
+```
+kubectl apply -f /root/k8s/ops.yaml
+kubectl rollout status ds/node-agent -n ops
+kubectl rollout status deploy/pinned -n ops
+kubectl rollout status deploy/spread -n ops
+kubectl get pods -n ops -o wide
+```
 """,
     "node-agent tourne sur chaque nœud prêt, control compris": "node-agent runs on every ready node, control included",
     "node-agent tolère la marque du plan de contrôle": "node-agent tolerates the taint of the control plane",
@@ -4267,6 +5771,70 @@ In the **`team`** namespace (section @@ref:rbac@@):
 
 The evaluation runs `kubectl auth can-i --as=...` on `control`, and `kubectl` from `admin`.
 """,
+    """
+**Indice 1.** La section @@ref:rbac@@ donne les trois parties d'un kubeconfig, les groupes d'API des ressources, les
+deux façons d'obtenir un jeton et la commande qui vérifie un droit.
+""": """
+**Hint 1.** Section @@ref:rbac@@ gives the three parts of a kubeconfig, the API groups of the resources, the two
+ways to get a token and the command that checks a right.
+""",
+    """
+**Indice 2.**
+
+- `cannot list resource "deployments" in API group "apps"` : la règle est dans le groupe `""`, qui n'a
+  que les pods et leurs journaux. Il faut une règle par groupe.
+- Testez sur `control` avec l'identité entière :
+  `kubectl auth can-i list deployments -n team --as=system:serviceaccount:team:deployer`. Avec
+  `--as=deployer`, la réponse est toujours `no`.
+- Sur `admin`, `localhost:8080 was refused` : `kubectl` ne trouve pas de kubeconfig ;
+  `certificate signed by unknown authority` : `certificate-authority-data` manque.
+- `You must be logged in to the server (Unauthorized)` : le jeton est mal copié, ou lu dans le Secret
+  sans passer par `base64 -d`.
+""": """
+**Hint 2.**
+
+- `cannot list resource "deployments" in API group "apps"`: the rule is in the group `""`, which only
+  has the pods and their logs. One rule per group is needed.
+- Test on `control` with the whole identity:
+  `kubectl auth can-i list deployments -n team --as=system:serviceaccount:team:deployer`. With
+  `--as=deployer`, the answer is always `no`.
+- On `admin`, `localhost:8080 was refused`: `kubectl` finds no kubeconfig;
+  `certificate signed by unknown authority`: `certificate-authority-data` is missing.
+- `You must be logged in to the server (Unauthorized)`: the token is badly copied, or read in the Secret
+  without going through `base64 -d`.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/rbac.yaml` :
+{yaml}
+puis, pour appliquer ce fichier et afficher le certificat de l'autorité et le jeton, chacun sur une
+ligne :
+
+```
+kubectl apply -f /root/k8s/rbac.yaml
+sleep 2
+base64 -w0 /var/lib/rancher/k3s/server/tls/server-ca.crt; echo
+kubectl get secret deployer-token -n team -o jsonpath='{{.data.token}}' | base64 -d; echo
+```
+
+Sur `admin`, dans `{kubeconfig}`, avec la première ligne à la place de `CA_BASE64` et la seconde à celle
+de `TOKEN` :
+{config}
+""": """
+**Hint 3.** On `control`, in `/root/k8s/rbac.yaml`:
+{yaml}
+then, to apply this file and display the certificate of the authority and the token, each on one line:
+
+```
+kubectl apply -f /root/k8s/rbac.yaml
+sleep 2
+base64 -w0 /var/lib/rancher/k3s/server/tls/server-ca.crt; echo
+kubectl get secret deployer-token -n team -o jsonpath='{{.data.token}}' | base64 -d; echo
+```
+
+On `admin`, in `{kubeconfig}`, with the first line in place of `CA_BASE64` and the second in place of
+`TOKEN`:
+{config}
+""",
     "deployer : Deployments et lecture des pods dans team, rien d'autre": "deployer: Deployments and reading pods in team, nothing else",
     "admin interroge l'API en tant que deployer": "admin queries the API as deployer",
     "les Secrets de team sont refusés à admin": "the Secrets of team are refused to admin",
@@ -4285,6 +5853,56 @@ In the **`scale`** namespace (section @@ref:scaling@@): a Deployment **`cpu`** (
 **50%**. Wait until `kubectl get hpa -n scale` shows a measurement (not `<unknown>`);
 `kubectl top pods -n scale`.
 """,
+    """
+**Indice 1.** Le premier point de la section @@ref:scaling@@ dit d'où vient la mesure et ce qu'elle demande au
+conteneur ; `resources` est dans la section @@ref:health@@.
+""": """
+**Hint 1.** The first item of section @@ref:scaling@@ says where the measurement comes from and what it requires of
+the container; `resources` is in section @@ref:health@@.
+""",
+    """
+**Indice 2.**
+
+- `<unknown>` est normal pendant la première minute : metrics-server n'a pas encore mesuré le nouveau
+  pod.
+- S'il reste, `kubectl describe hpa cpu -n scale` dit pourquoi.
+  `missing request for cpu in container whoami` : le pourcentage se calcule sur
+  `resources.requests.cpu`, qui manque.
+- `kubectl autoscale` crée le même objet sans manifeste. Avec le `kubectl` de ce TP, l'option s'écrit
+  `--cpu=50%` ; l'ancienne forme, `--cpu-percent=50`, marche encore, avec un avertissement.
+""": """
+**Hint 2.**
+
+- `<unknown>` is normal during the first minute: metrics-server has not measured the new pod yet.
+- If it stays, `kubectl describe hpa cpu -n scale` says why.
+  `missing request for cpu in container whoami`: the percentage is computed on `resources.requests.cpu`,
+  which is missing.
+- `kubectl autoscale` creates the same object without a manifest. With the `kubectl` of this lab, the
+  option is written `--cpu=50%`; the former one, `--cpu-percent=50`, still works, with a warning.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/hpa.yaml` :
+{yaml}
+puis, en attendant la première mesure :
+
+```
+kubectl apply -f /root/k8s/hpa.yaml
+kubectl wait --for=condition=ScalingActive hpa/cpu -n scale --timeout=180s
+kubectl get hpa -n scale
+kubectl top pods -n scale
+```
+""": """
+**Hint 3.** On `control`, in `/root/k8s/hpa.yaml`:
+{yaml}
+then, waiting for the first measurement:
+
+```
+kubectl apply -f /root/k8s/hpa.yaml
+kubectl wait --for=condition=ScalingActive hpa/cpu -n scale --timeout=180s
+kubectl get hpa -n scale
+kubectl top pods -n scale
+```
+""",
     "cpu demande 50m de CPU": "cpu requests 50m of CPU",
     "HPA cpu : 1 à 4 réplicas, 50 % de CPU": "HPA cpu: 1 to 4 replicas, 50% CPU",
     "l'HPA reçoit les mesures de metrics-server": "the HPA receives the metrics of metrics-server",
@@ -4300,6 +5918,59 @@ In the **`batch`** namespace (section @@ref:scaling@@): a CronJob **`backup`** t
 **ten minutes** (`{schedule}`) a pod of `{busybox}` printing the date, **never starting a Job
 while the previous one is still running**, and that keeps only the last **2** successful Jobs. Then
 start a Job **`backup-now`** from this CronJob right away, and read its log.
+""",
+    """
+**Indice 1.** Les champs du CronJob et la commande qui lance un Job depuis son modèle sont dans le dernier point de la
+section @@ref:scaling@@. `kubectl create cronjob ... --dry-run=client -o yaml` écrit un squelette
+(section @@ref:kubectl@@).
+""": """
+**Hint 1.** The fields of the CronJob and the command that starts a Job from its template are in the last item of
+section @@ref:scaling@@. `kubectl create cronjob ... --dry-run=client -o yaml` writes a skeleton
+(section @@ref:kubectl@@).
+""",
+    """
+**Indice 2.**
+
+- `did not find expected alphabetic or numeric character` : l'horaire commence par `*`, il lui faut des
+  guillemets.
+- `restartPolicy: Required value` : un Job n'accepte pas la valeur par défaut des pods. Écrivez
+  `OnFailure` ou `Never` à côté de `containers:`.
+- `unknown field "spec.jobTemplate.spec.concurrencyPolicy"` : ce champ et la limite d'historique vont
+  dans la `spec` du CronJob, au niveau de `schedule:`.
+- `jobs.batch "backup-now" already exists` : supprimez ce Job avant de le relancer.
+""": """
+**Hint 2.**
+
+- `did not find expected alphabetic or numeric character`: the schedule begins with `*`, it needs
+  quotes.
+- `restartPolicy: Required value`: a Job does not accept the default value of the pods. Write
+  `OnFailure` or `Never` beside `containers:`.
+- `unknown field "spec.jobTemplate.spec.concurrencyPolicy"`: this field and the history limit go in the
+  `spec` of the CronJob, at the level of `schedule:`.
+- `jobs.batch "backup-now" already exists`: delete this Job before you start it again.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/root/k8s/batch.yaml` :
+{yaml}
+puis :
+
+```
+kubectl apply -f /root/k8s/batch.yaml
+kubectl create job backup-now --from=cronjob/backup -n batch
+kubectl wait --for=condition=complete job/backup-now -n batch --timeout=60s
+kubectl logs job/backup-now -n batch
+```
+""": """
+**Hint 3.** On `control`, in `/root/k8s/batch.yaml`:
+{yaml}
+then:
+
+```
+kubectl apply -f /root/k8s/batch.yaml
+kubectl create job backup-now --from=cronjob/backup -n batch
+kubectl wait --for=condition=complete job/backup-now -n batch --timeout=60s
+kubectl logs job/backup-now -n batch
+```
 """,
     "CronJob backup toutes les dix minutes, sans chevauchement": "CronJob backup every ten minutes, without overlap",
     "2 Jobs réussis gardés": "2 successful Jobs kept",

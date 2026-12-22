@@ -30,7 +30,7 @@ from typing import Dict, List
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
@@ -1246,6 +1246,51 @@ Le validateur `rov_rpki` (`{rpki}`, réseau d'administration `rov_mgmt`) sert en
 """).format(as1=EXT_AS['rov_isp1'], as2=EXT_AS['rov_isp2'], asp=EXT_AS['rov_peer'], own=net('rov_own'),
             te=net('rov_te'), rpki=ns.rpki_addr(), port=RTR_PORT, roa_file=ROA_FILE, roa_rows=roa_rows,
             h=net('rov_h'), m24=net('rov_m24'), lp=VALID_LOCAL_PREF, our_as=d.our_as, refresh=STAYRTR_REFRESH)
+            + hint(tr("""
+**Indice 1.** Le bloc de configuration de la section @@ref:rpki-frr@@ sert de modèle pour le cache et
+la route-map ; la section @@ref:rov@@ dit quand une route est valide, invalide ou sans ROA. Le format de
+`{roa}` et ce que fait stayrtr quand le fichier change sont dans la section @@ref:validator@@.
+""").format(roa=ROA_FILE))
+            + hint(tr("""
+**Indice 2.**
+
+- `No connection to RPKI cache server.` : vérifiez l'adresse et le port de la ligne `rpki cache`, puis
+  tapez `rpki reset`. Une fois la connexion établie, `show bgp ipv4 unicast` met une lettre `V`, `I` ou
+  `N` devant chaque route.
+- Votre route-map prend la place de `FROM-PROVIDER` chez les deux fournisseurs. Elle a une séquence par
+  cas et se termine par un refus implicite : si `{n1}` a disparu de la table, il manque la dernière
+  séquence, `permit` sans `match`.
+- `show rpki prefix {te} {our_as}` n'affiche rien : aucune ROA n'autorise cette route. Cherchez dans
+  `show rpki prefix-table` celle qui contient ce préfixe et regardez ses longueurs, minimale et
+  maximale.
+- Après la correction du fichier, `{log}` de `rov_rpki` dit `New update` ou, si le JSON est faux,
+  `Error updating`.
+""").format(n1=net('rov_n1'), te=net('rov_te'), our_as=d.our_as, log=STAYRTR_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `rov_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `rov_rpki`, seule la longueur maximale de la ligne de `{own}` change, avec un éditeur ou ainsi :
+
+```
+sed -i 's|"{own}", "maxLength": 22|"{own}", "maxLength": 24|' {roa}
+grep '"{own}"' {roa}
+```
+
+{refresh} s plus tard, `tail -2 {log}` sur `rov_rpki` montre la mise à jour ; vérifiez alors sur
+`rov_r1` :
+
+```
+vtysh -c "show rpki prefix {te} {our_as}"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+La première commande affiche maintenant une ROA, et la seconde un `V` devant `{own}` et devant `{te}`.
+""").format(conf="\n".join(ns.solution_rov()['rov_r1']), our_as=d.our_as, own=net('rov_own'),
+                  te=net('rov_te'), roa=ROA_FILE, log=STAYRTR_LOG, refresh=STAYRTR_REFRESH), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1290,6 +1335,35 @@ par `rov_peer`).
 - après la correction d'une ROA, un routeur qui avait rejeté la route la récupère :
   @@{{refresh:>tout seul, dès la notification du cache>>>auto|avec clear bgp X soft in de son côté>>>softin|seulement après un redémarrage de bgpd>>>restart|jamais : il faut une nouvelle ROA>>>never}}@@
 """).format(h=net('rov_h'), m24=net('rov_m24'))
+            + hint(tr("""
+**Indice 1.** Le port et l'AS autorisé pour `{h}` sont dans l'énoncé de la question 1 (la phrase sur
+le validateur et le tableau des ROA). Les états et leurs conditions sont dans le tableau de la section
+@@ref:rov@@ ; ce qui arrive à une route déjà rejetée est dans le dernier point de la section
+@@ref:rpki-frr@@.
+""").format(h=net('rov_h')))
+            + hint(tr("""
+**Indice 2.**
+
+- L'AS d'origine est le dernier de l'AS_PATH. `{h}` a deux chemins : celui de `rov_isp1` est la ligne
+  dont le prochain saut est `{isp1}`.
+- Pour `{m24}`, cherchez dans les ROA celle dont le préfixe le contient, puis comparez séparément l'AS
+  d'origine et la longueur : un seul des deux ne convient pas.
+- Votre route-map retire les routes rejetées de la table. Avec `soft-reconfiguration inbound`, elles
+  restent visibles dans `received-routes`, avec leur AS_PATH.
+""").format(h=net('rov_h'), m24=net('rov_m24'), isp1=isp1), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `rov_r1`, une fois le cache connecté et `soft-reconfiguration inbound` en place :
+
+```
+vtysh -c "show rpki prefix-table"
+vtysh -c "show bgp ipv4 unicast neighbors {isp1} received-routes"
+```
+
+Pour `{h}`, puis pour `{m24}`, prenez dans la première sortie la ligne qui contient le préfixe (adresse,
+longueurs minimale et maximale, AS) et dans la seconde le dernier AS de la colonne `Path`, et appliquez
+le tableau de la section @@ref:rov@@. Pour la dernière réponse, qui a encore la route après un rejet :
+le routeur qui l'a refusée, ou son pair ?
+""").format(h=net('rov_h'), m24=net('rov_m24'), isp1=isp1), level=3)
             + instructor(tr("""
 **Solution.** **{port}** ; **{as2}** ; **invalid** ; **plus long que le maxLength** (origine {as2}
 forgée, mais la ROA de `{m}` dit 22) ; **avec `clear bgp X soft in`** (une route rejetée n'est plus
@@ -1395,6 +1469,37 @@ réannonce tout à son fournisseur.
 """).format(asi=EXT_AS['pfx_isp'], as1=EXT_AS['pfx_c1'], as2=EXT_AS['pfx_c2'], c1a=c1_prefixes[0],
             c1d=c1_prefixes[-1], c2a=net('pfx_c2a'), c2b=net('pfx_c2b'), isp=addr('pfx_isp', 'pfx_l1'),
             limit=d.pfx_limit, threshold=d.pfx_threshold)
+            + hint(tr("""
+**Indice 1.** Les quatre formes de `maximum-prefix`, avec l'effet de chacune, sont dans le bloc de la
+section @@ref:maxprefix@@ ; ce que montrent les commandes `show` et le journal une fois la limite
+dépassée est décrit juste en dessous.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La ligne porte sur un voisin : il en faut une par client. Elle se termine par deux nombres, la limite
+  puis le seuil en pourcentage, écrit sans le signe `%`.
+- La session de `pfx_c2` se ferme dès que la ligne est tapée : c'est le résultat demandé. Celle de
+  `pfx_c1` doit rester ouverte, avec ses quatre préfixes.
+- Dans le journal, cherchez le message `MAXPFXEXCEED`.
+- Pour voir l'effet chez le fournisseur, relancez la commande `advertised-routes` de l'étape 1 vers
+  `{isp}` : les préfixes de la fuite ont disparu, ceux de `pfx_c1` restent.
+""").format(isp=addr('pfx_isp', 'pfx_l1')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pfx_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Puis, dans un terminal de `pfx_r1` :
+
+```
+vtysh -c "show bgp ipv4 unicast summary"
+grep MAXPFX /var/log/frr/frr.log
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+""").format(conf="\n".join(ns.solution_pfx()['pfx_r1']), isp=addr('pfx_isp', 'pfx_l1')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1426,6 +1531,34 @@ aucune route de la fuite chez `pfx_isp`, les 4 de `pfx_c1` toujours là).
 - avec `warning-only` à la place, la fuite :
   @@{warning:>serait acceptée et réannoncée à pfx_isp>>>leak|serait refusée, la session restant ouverte>>>filtered|fermerait la session après 30 min>>>delayed}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'état est dans la colonne `State/PfxRcd` de la commande citée, le nombre de préfixes
+dans le message de `/var/log/frr/frr.log`. Le retour d'une session fermée et l'effet de `warning-only`
+sont dans la section @@ref:maxprefix@@ (le bloc et le deuxième point).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La colonne `State/PfxRcd` contient un nombre de préfixes quand la session est établie, un texte
+  sinon : recopiez ce texte en entier.
+- Le message `MAXPFXEXCEED` contient deux nombres après `{c2}(pfx_c2)` : ce que le pair a envoyé, puis
+  votre limite.
+- Pour le retour de la session, relisez votre ligne : a-t-elle le mot-clé qui rétablit tout seul ?
+- Pour `warning-only`, demandez-vous ce qui arrête encore les routes de `pfx_c2` entre `pfx_r1` et
+  `pfx_isp`.
+""").format(c2=c2), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pfx_r1`, une fois la limite en place :
+
+```
+vtysh -c "show bgp ipv4 unicast summary" | grep -E "State|{c2}"
+grep MAXPFXEXCEED /var/log/frr/frr.log | tail -1
+```
+
+Dans la première sortie, prenez ce qui est écrit sous `State/PfxRcd` pour `{c2}` ; dans la seconde, le
+nombre placé juste avant `exceed`. Pour les deux dernières réponses, comparez les commentaires des
+lignes du bloc de la section @@ref:maxprefix@@ : `warning-only` change-t-il autre chose que le journal ?
+""").format(c2=c2), level=3)
             + instructor(tr("""
 **Solution.** **`Idle (PfxCt)`** ; **{total}** ; **avec `clear bgp {c2}`** (la session reste fermée
 sans `restart`) ; avec `warning-only`, la fuite **serait acceptée et réannoncée** (une alerte au
@@ -1508,6 +1641,40 @@ sépare de `gtsm_r1`. Ils retentent d'ouvrir la session toutes les {retry} s.
    d'en face attend la fin de sa tentative précédente (`OpenSent`), restée sans réponse.
 """).format(asi=EXT_AS['gtsm_isp'], isp=gisp, asp=EXT_AS['gtsm_par'], r1lo=lo('gtsm_r1'), parlo=gpar,
             retry=CONNECT_RETRY, pisp=net('gtsm_isp'), ppar=net('gtsm_par'))
+            + hint(tr("""
+**Indice 1.** La commande, avec un exemple pour un pair directement connecté et un pour un pair joint
+par sa loopback, est dans la section @@ref:gtsm@@, comme la règle qui relie le nombre de sauts au TTL
+accepté. Lisez aussi le premier point sous l'exemple : il concerne `gtsm_par`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `% ebgp-multihop and ttl-security cannot be configured together` : la ligne `ttl-security` a été
+  refusée. Supprimez d'abord la ligne `ebgp-multihop` de `{par}`, avec `no`.
+- Le nombre de sauts n'est pas le même pour les deux pairs : comptez les liens à traverser jusqu'à
+  chacun, sur le schéma.
+- Un `0` dans la colonne `State/PfxRcd` pour `{par}` ne suffit pas : sans GTSM chez vous, la session
+  peut sembler ouverte de votre côté alors qu'aucun préfixe n'arrive.
+- Après une configuration juste, les sessions peuvent rester `Idle` environ trois minutes : attendez
+  avant de changer autre chose.
+""").format(par=gpar), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gtsm_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`), dans
+cet ordre :
+
+```
+{conf}
+```
+
+Environ trois minutes plus tard, dans un terminal de `gtsm_r1` :
+
+```
+vtysh -c "show running-config" | grep ttl-security
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+Les deux voisins ont alors `1` dans la colonne `State/PfxRcd` : chacun annonce un préfixe.
+""").format(conf="\n".join(ns.solution_gtsm()['gtsm_r1'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1535,6 +1702,33 @@ les paquets qui arrivent avec un TTL ≥ 254 : ceux de `gtsm_par` (255 − 1 sau
 - si un seul des deux pairs active GTSM, la session :
   @@{oneside:>ne s'établit pas (les paquets de l'autre sont jetés)>>>active|s'établit sans protection>>>open|s'établit puis se ferme toutes les 180 s>>>flap}@@
 """)
+            + hint(tr("""
+**Indice 1.** La règle du TTL minimal, le TTL émis avec GTSM et celui d'une session eBGP ordinaire
+sont dans les deux premiers points de la section @@ref:gtsm@@ ; le cas d'un seul côté configuré est dans
+le point sur les deux côtés. `tcpdump` sur `gtsm_r1` montre les TTL réels.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le TTL minimal dépend du nombre de sauts que vous avez configuré pour `{par}`, pas pour l'autre pair.
+- Un TTL capturé à l'arrivée a déjà été diminué par `gtsm_mid` : le TTL émis se lit sur les messages BGP
+  qui partent de `gtsm_r1`.
+- La question sur un seul côté est la situation de départ du site : seuls `gtsm_isp` et `gtsm_par`
+  exigeaient GTSM.
+""").format(par=gpar), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gtsm_r1`, une fois les sessions établies (un message passe toutes les minutes) :
+
+```
+timeout 70 tcpdump -nvi eth1 tcp port 179
+```
+
+Lisez les paquets suivis de `Keepalive Message`, pas ceux marqués `[R]`, restes d'une tentative
+précédente. Le `ttl` est sur la première ligne de chaque paquet, les adresses sur la suivante : `{r1}`
+est la source des paquets que vous émettez, `{par}` celle des paquets reçus. Pour le TTL minimal,
+appliquez la formule de la section @@ref:gtsm@@ avec le nombre de votre ligne `ttl-security` et comparez
+avec les paquets reçus. Pour le TTL sans GTSM, prenez la valeur entre parenthèses dans la même section.
+""").format(r1=lo('gtsm_r1'), par=gpar), level=3)
             + instructor(tr("""
 **Solution.** **254** (256 − 2) ; **255** ; **1** ; elle **ne s'établit pas**.
 
@@ -1606,6 +1800,45 @@ la même communauté : une adresse du réseau de `bh_isp`, qui n'est pas à lui.
 """).format(asc=EXT_AS['bh_cust'], cust=net('bh_cust'), victim=victim, control=control, asi=EXT_AS['bh_isp'],
             bogus=bogus, discard=DISCARD_IFACE, dnet=DISCARD_NET, nexthop=DISCARD_NEXT_HOP,
             cust_ip=addr('bh_cust', 'bh_l2'))
+            + hint(tr("""
+**Indice 1.** Le bloc de la section @@ref:rtbh@@ est le modèle : une community-list, une prefix-list
+et une séquence de route-map, à ajouter à la route-map `FROM-CUSTOMER` que `bh_r1` a déjà. Les points
+sous le bloc disent comment se combinent deux `match`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Si `show bgp ipv4 unicast neighbors {peer}` répond `% Command incomplete`, tapez
+  `show bgp neighbors {peer}` : `1 accepted prefixes` veut dire que seul le /24 du client est accepté
+  pour l'instant.
+- `% Network not in table` pour `{victim}/32` : la route est encore refusée. Une prefix-list
+  `permit {cust}` seule n'accepte que ce /24 exact : il faut `ge 32` pour les adresses qu'il contient.
+- Les deux `match` vont dans la même séquence : séparés, l'un d'eux laisserait passer `{bogus}/32`.
+- La route est dans la table mais le `ping` passe encore : regardez le prochain saut avec
+  `show bgp ipv4 unicast {victim}/32`, puis `ip route get {victim}`, qui doit dire `dev discard0`.
+""").format(cust=net('bh_cust'), victim=victim, bogus=bogus, peer=addr('bh_cust', 'bh_l2')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bh_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+La route-map `FROM-CUSTOMER` est déjà appliquée au client, sa séquence 10 ne change pas. Ensuite, dans
+un terminal de `bh_r1` :
+
+```
+vtysh -c "clear bgp {peer} soft in"; sleep 2
+vtysh -c "show bgp ipv4 unicast"
+ip route get {victim}
+ping -c 2 -W 1 {victim}; ping -c 2 -W 1 {control}
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+La table contient `{victim}/32`, que la dernière commande n'affiche pas ; seul le second `ping` a des
+réponses.
+""").format(conf="\n".join(ns.solution_bh()['bh_r1']), peer=addr('bh_cust', 'bh_l2'),
+                  isp=addr('bh_isp', 'bh_l1'), victim=victim, control=control), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1637,6 +1870,33 @@ répond), `bh_scope` (3 : `{bogus}/32` refusé, `bh_r1` joint toujours `{bogus}`
 - `bh_r1` doit limiter ces /32 à l'espace du client, sinon :
   @@{scope:>n'importe quel client pourrait faire jeter le trafic de n'importe qui>>>anyone|la table de routage déborderait>>>size|les sessions se fermeraient (maximum-prefix)>>>maxpfx}@@
 """)
+            + hint(tr("""
+**Indice 1.** La valeur de la communauté et sa RFC sont dans le premier point de la section
+@@ref:rtbh@@ ; ce que FRR ajoute, et pourquoi le fournisseur vérifie l'espace d'adresses, sont dans les
+autres points. Sur `bh_r1`, `show bgp ipv4 unicast {victim}/32` a une ligne `Community:`.
+""").format(victim=victim))
+            + hint(tr("""
+**Indice 2.**
+
+- FRR affiche les communautés connues par leur nom, pas par leur valeur : la forme `AS:valeur` se lit
+  dans le cours.
+- La section cite plusieurs RFC, dont celle de la technique du RTBH : prenez celle de la communauté.
+- `bh_cust` n'envoie que BLACKHOLE : l'autre nom de la ligne `Community:` a été ajouté par `bh_r1`.
+- Pour la dernière réponse, pensez à `{bogus}/32`, que `bh_cust` annonce par erreur : à qui est cette
+  adresse, et que deviendrait son trafic ?
+""").format(bogus=bogus), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bh_r1`, une fois la route acceptée :
+
+```
+vtysh -c "show bgp ipv4 unicast {victim}/32"
+```
+
+La ligne `Paths:` se termine par `inform peer to blackhole prefix` : FRR a reconnu la communauté.
+Cherchez cette phrase dans la section @@ref:rtbh@@ : le même point nomme ce que FRR ajoute alors de
+lui-même, avec ou sans votre ligne `set community`. La valeur et la RFC sont côte à côte, entre
+parenthèses et en gras, là où la section présente l'annonce du client.
+""").format(victim=victim), level=3)
             + instructor(tr("""
 **Solution.** **{community}** ; RFC **7999** ; **no-export** ; **n'importe quel client pourrait faire
 jeter le trafic de n'importe qui** (ici `{bogus}`).
@@ -1709,6 +1969,44 @@ l'interruption du trafic vers `{svc}` (un ping toutes les {step} s, depuis `{src
 """).format(svc=host('bfd_svc'), as1=EXT_AS['bfd_isp1'], lp=VALID_LOCAL_PREF, as2=EXT_AS['bfd_isp2'],
             cut=CUT_SECONDS, step=PING_INTERVAL, src=host('bfd_own'), profile=BFD_PROFILE, interval=d.bfd_interval,
             mult=d.bfd_multiplier, max_outage=int(MAX_OUTAGE))
+            + hint(tr("""
+**Indice 1.** Le profil et la ligne `neighbor` qui l'utilise sont dans le bloc de la section
+@@ref:bfd@@, avec le calcul du temps de détection et ce que fait BGP sans BFD. Le profil de `bfd_isp1`
+se lit dans son `show running-config`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bfd peers` vide sur `bfd_r1` : aucun voisin BGP n'utilise encore BFD. Définir le profil ne
+  suffit pas, il faut la ligne `neighbor … bfd profile`.
+- `Status: down` avec `Remote ID: 0` : l'autre côté ne répond pas. Il faut la même ligne sur `bfd_isp1`,
+  dans son propre `router bgp {as1}` (et non {our_as}), avec l'adresse de `bfd_r1` pour voisin.
+- Les deux intervalles du profil sont en millisecondes.
+- Lisez les intervalles en service dans `show bfd peers` (`Local timers`, `Remote timers`) :
+  `show bgp neighbors` affiche les valeurs par défaut même avec un profil.
+""").format(as1=EXT_AS['bfd_isp1'], our_as=d.our_as), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bfd_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{r1}
+```
+
+Sur `bfd_isp1`, qui a déjà le profil, de la même façon :
+
+```
+{isp1}
+```
+
+Quelques secondes plus tard, sur `bfd_r1` :
+
+```
+vtysh -c "show bfd peers" | grep -E "peer|Status|ultiplier|interval"
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+La session BFD doit être `Status: up` et la session BGP toujours établie. Lancez alors une évaluation.
+""").format(r1="\n".join(ns.solution_bfd()['bfd_r1']), isp1="\n".join(ns.solution_bfd()['bfd_isp1'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2470,6 +2768,90 @@ The validator `rov_rpki` (`{rpki}`, management network `rov_mgmt`) serves over R
    again every {refresh} s) so that your /22 **and** your /24 are valid.
 """,
     """
+**Indice 1.** Le bloc de configuration de la section @@ref:rpki-frr@@ sert de modèle pour le cache et
+la route-map ; la section @@ref:rov@@ dit quand une route est valide, invalide ou sans ROA. Le format de
+`{roa}` et ce que fait stayrtr quand le fichier change sont dans la section @@ref:validator@@.
+""": """
+**Hint 1.** The configuration block of section @@ref:rpki-frr@@ is the model for the cache and the
+route-map; section @@ref:rov@@ says when a route is valid, invalid or without a ROA. The format of
+`{roa}` and what stayrtr does when the file changes are in section @@ref:validator@@.
+""",
+    """
+**Indice 2.**
+
+- `No connection to RPKI cache server.` : vérifiez l'adresse et le port de la ligne `rpki cache`, puis
+  tapez `rpki reset`. Une fois la connexion établie, `show bgp ipv4 unicast` met une lettre `V`, `I` ou
+  `N` devant chaque route.
+- Votre route-map prend la place de `FROM-PROVIDER` chez les deux fournisseurs. Elle a une séquence par
+  cas et se termine par un refus implicite : si `{n1}` a disparu de la table, il manque la dernière
+  séquence, `permit` sans `match`.
+- `show rpki prefix {te} {our_as}` n'affiche rien : aucune ROA n'autorise cette route. Cherchez dans
+  `show rpki prefix-table` celle qui contient ce préfixe et regardez ses longueurs, minimale et
+  maximale.
+- Après la correction du fichier, `{log}` de `rov_rpki` dit `New update` ou, si le JSON est faux,
+  `Error updating`.
+""": """
+**Hint 2.**
+
+- `No connection to RPKI cache server.`: check the address and the port of the `rpki cache` line, then
+  type `rpki reset`. Once the connection is up, `show bgp ipv4 unicast` puts a letter `V`, `I` or `N` in
+  front of each route.
+- Your route-map takes the place of `FROM-PROVIDER` on both providers. It has one sequence per case and
+  ends with an implicit deny: if `{n1}` has disappeared from the table, the last sequence, `permit`
+  without `match`, is missing.
+- `show rpki prefix {te} {our_as}` shows nothing: no ROA authorises this route. In
+  `show rpki prefix-table`, find the one that contains this prefix and look at its lengths, minimum and
+  maximum.
+- After the correction of the file, `{log}` of `rov_rpki` says `New update` or, if the JSON is wrong,
+  `Error updating`.
+""",
+    """
+**Indice 3.** Sur `rov_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `rov_rpki`, seule la longueur maximale de la ligne de `{own}` change, avec un éditeur ou ainsi :
+
+```
+sed -i 's|"{own}", "maxLength": 22|"{own}", "maxLength": 24|' {roa}
+grep '"{own}"' {roa}
+```
+
+{refresh} s plus tard, `tail -2 {log}` sur `rov_rpki` montre la mise à jour ; vérifiez alors sur
+`rov_r1` :
+
+```
+vtysh -c "show rpki prefix {te} {our_as}"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+La première commande affiche maintenant une ROA, et la seconde un `V` devant `{own}` et devant `{te}`.
+""": """
+**Hint 3.** On `rov_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+On `rov_rpki`, only the maximum length on the line of `{own}` changes, with an editor or this way:
+
+```
+sed -i 's|"{own}", "maxLength": 22|"{own}", "maxLength": 24|' {roa}
+grep '"{own}"' {roa}
+```
+
+{refresh} s later, `tail -2 {log}` on `rov_rpki` shows the update; then check on `rov_r1`:
+
+```
+vtysh -c "show rpki prefix {te} {our_as}"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+The first command now shows a ROA, and the second one a `V` in front of `{own}` and of `{te}`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2539,6 +2921,60 @@ valid and accepted by `rov_peer`).
   @@{{refresh:>by itself, as soon as the cache notifies it>>>auto|with clear bgp X soft in on its side>>>softin|only after a restart of bgpd>>>restart|never: a new ROA is needed>>>never}}@@
 """,
     """
+**Indice 1.** Le port et l'AS autorisé pour `{h}` sont dans l'énoncé de la question 1 (la phrase sur
+le validateur et le tableau des ROA). Les états et leurs conditions sont dans le tableau de la section
+@@ref:rov@@ ; ce qui arrive à une route déjà rejetée est dans le dernier point de la section
+@@ref:rpki-frr@@.
+""": """
+**Hint 1.** The port and the AS allowed for `{h}` are in the text of question 1 (the sentence on the
+validator and the table of the ROAs). The states and their conditions are in the table of section
+@@ref:rov@@; what happens to a route already rejected is in the last item of section @@ref:rpki-frr@@.
+""",
+    """
+**Indice 2.**
+
+- L'AS d'origine est le dernier de l'AS_PATH. `{h}` a deux chemins : celui de `rov_isp1` est la ligne
+  dont le prochain saut est `{isp1}`.
+- Pour `{m24}`, cherchez dans les ROA celle dont le préfixe le contient, puis comparez séparément l'AS
+  d'origine et la longueur : un seul des deux ne convient pas.
+- Votre route-map retire les routes rejetées de la table. Avec `soft-reconfiguration inbound`, elles
+  restent visibles dans `received-routes`, avec leur AS_PATH.
+""": """
+**Hint 2.**
+
+- The origin AS is the last one of the AS_PATH. `{h}` has two paths: the one of `rov_isp1` is the line
+  whose next hop is `{isp1}`.
+- For `{m24}`, find the ROA whose prefix contains it, then compare the origin AS and the length
+  separately: only one of the two does not fit.
+- Your route-map removes the rejected routes from the table. With `soft-reconfiguration inbound`, they
+  stay visible in `received-routes`, with their AS_PATH.
+""",
+    """
+**Indice 3.** Sur `rov_r1`, une fois le cache connecté et `soft-reconfiguration inbound` en place :
+
+```
+vtysh -c "show rpki prefix-table"
+vtysh -c "show bgp ipv4 unicast neighbors {isp1} received-routes"
+```
+
+Pour `{h}`, puis pour `{m24}`, prenez dans la première sortie la ligne qui contient le préfixe (adresse,
+longueurs minimale et maximale, AS) et dans la seconde le dernier AS de la colonne `Path`, et appliquez
+le tableau de la section @@ref:rov@@. Pour la dernière réponse, qui a encore la route après un rejet :
+le routeur qui l'a refusée, ou son pair ?
+""": """
+**Hint 3.** On `rov_r1`, once the cache is connected and `soft-reconfiguration inbound` is in place:
+
+```
+vtysh -c "show rpki prefix-table"
+vtysh -c "show bgp ipv4 unicast neighbors {isp1} received-routes"
+```
+
+For `{h}`, then for `{m24}`, take in the first output the line that contains the prefix (address,
+minimum and maximum lengths, AS) and in the second one the last AS of the `Path` column, and apply the
+table of section @@ref:rov@@. For the last answer, who still has the route after a rejection: the router
+that refused it, or its peer?
+""",
+    """
 **Solution.** **{port}** ; **{as2}** ; **invalid** ; **plus long que le maxLength** (origine {as2}
 forgée, mais la ROA de `{m}` dit 22) ; **avec `clear bgp X soft in`** (une route rejetée n'est plus
 connue du routeur : il doit la redemander).
@@ -2601,6 +3037,65 @@ announces its four /24s (`{c1a}` to `{c1d}`), and `pfx_c2` (AS {as2}), which sho
    `pfx_isp` receives now.
 """,
     """
+**Indice 1.** Les quatre formes de `maximum-prefix`, avec l'effet de chacune, sont dans le bloc de la
+section @@ref:maxprefix@@ ; ce que montrent les commandes `show` et le journal une fois la limite
+dépassée est décrit juste en dessous.
+""": """
+**Hint 1.** The four forms of `maximum-prefix`, with the effect of each, are in the block of section
+@@ref:maxprefix@@; what the `show` commands and the log display once the limit is exceeded is described
+just below it.
+""",
+    """
+**Indice 2.**
+
+- La ligne porte sur un voisin : il en faut une par client. Elle se termine par deux nombres, la limite
+  puis le seuil en pourcentage, écrit sans le signe `%`.
+- La session de `pfx_c2` se ferme dès que la ligne est tapée : c'est le résultat demandé. Celle de
+  `pfx_c1` doit rester ouverte, avec ses quatre préfixes.
+- Dans le journal, cherchez le message `MAXPFXEXCEED`.
+- Pour voir l'effet chez le fournisseur, relancez la commande `advertised-routes` de l'étape 1 vers
+  `{isp}` : les préfixes de la fuite ont disparu, ceux de `pfx_c1` restent.
+""": """
+**Hint 2.**
+
+- The line is about one neighbour: one is needed per customer. It ends with two numbers, the limit then
+  the threshold as a percentage, written without the `%` sign.
+- The session of `pfx_c2` closes as soon as the line is typed: this is the result asked for. The one of
+  `pfx_c1` must stay open, with its four prefixes.
+- In the log, look for the message `MAXPFXEXCEED`.
+- To see the effect at the provider's, run the `advertised-routes` command of step 1 towards `{isp}`
+  again: the prefixes of the leak are gone, those of `pfx_c1` remain.
+""",
+    """
+**Indice 3.** Sur `pfx_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Puis, dans un terminal de `pfx_r1` :
+
+```
+vtysh -c "show bgp ipv4 unicast summary"
+grep MAXPFX /var/log/frr/frr.log
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+""": """
+**Hint 3.** On `pfx_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+Then, in a terminal of `pfx_r1`:
+
+```
+vtysh -c "show bgp ipv4 unicast summary"
+grep MAXPFX /var/log/frr/frr.log
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2646,6 +3141,60 @@ Evaluation: `pfx_conf_c1`, `pfx_conf_c2` (2 each: limit {limit}, threshold {thre
   @@{restore:>by itself after 120 s>>>auto|with clear bgp on pfx_r1>>>clear|just by removing maximum-prefix>>>remove|never>>>never}@@
 - with `warning-only` instead, the leak:
   @@{warning:>would be accepted and re-announced to pfx_isp>>>leak|would be refused, the session staying open>>>filtered|would close the session after 30 min>>>delayed}@@
+""",
+    """
+**Indice 1.** L'état est dans la colonne `State/PfxRcd` de la commande citée, le nombre de préfixes
+dans le message de `/var/log/frr/frr.log`. Le retour d'une session fermée et l'effet de `warning-only`
+sont dans la section @@ref:maxprefix@@ (le bloc et le deuxième point).
+""": """
+**Hint 1.** The state is in the `State/PfxRcd` column of the command quoted, the number of prefixes in
+the message of `/var/log/frr/frr.log`. The return of a closed session and the effect of `warning-only`
+are in section @@ref:maxprefix@@ (the block and the second item).
+""",
+    """
+**Indice 2.**
+
+- La colonne `State/PfxRcd` contient un nombre de préfixes quand la session est établie, un texte
+  sinon : recopiez ce texte en entier.
+- Le message `MAXPFXEXCEED` contient deux nombres après `{c2}(pfx_c2)` : ce que le pair a envoyé, puis
+  votre limite.
+- Pour le retour de la session, relisez votre ligne : a-t-elle le mot-clé qui rétablit tout seul ?
+- Pour `warning-only`, demandez-vous ce qui arrête encore les routes de `pfx_c2` entre `pfx_r1` et
+  `pfx_isp`.
+""": """
+**Hint 2.**
+
+- The `State/PfxRcd` column holds a number of prefixes when the session is established, a text
+  otherwise: copy this text in full.
+- The `MAXPFXEXCEED` message holds two numbers after `{c2}(pfx_c2)`: what the peer sent, then your
+  limit.
+- For the return of the session, read your line again: does it have the keyword that restores it on its
+  own?
+- For `warning-only`, ask yourself what still stops the routes of `pfx_c2` between `pfx_r1` and
+  `pfx_isp`.
+""",
+    """
+**Indice 3.** Sur `pfx_r1`, une fois la limite en place :
+
+```
+vtysh -c "show bgp ipv4 unicast summary" | grep -E "State|{c2}"
+grep MAXPFXEXCEED /var/log/frr/frr.log | tail -1
+```
+
+Dans la première sortie, prenez ce qui est écrit sous `State/PfxRcd` pour `{c2}` ; dans la seconde, le
+nombre placé juste avant `exceed`. Pour les deux dernières réponses, comparez les commentaires des
+lignes du bloc de la section @@ref:maxprefix@@ : `warning-only` change-t-il autre chose que le journal ?
+""": """
+**Hint 3.** On `pfx_r1`, once the limit is in place:
+
+```
+vtysh -c "show bgp ipv4 unicast summary" | grep -E "State|{c2}"
+grep MAXPFXEXCEED /var/log/frr/frr.log | tail -1
+```
+
+In the first output, take what is written under `State/PfxRcd` for `{c2}`; in the second one, the number
+just before `exceed`. For the last two answers, compare the comments of the lines in the block of
+section @@ref:maxprefix@@: does `warning-only` change anything other than the log?
 """,
     """
 **Solution.** **`Idle (PfxCt)`** ; **{total}** ; **avec `clear bgp {c2}`** (la session reste fermée
@@ -2707,6 +3256,71 @@ it from `gtsm_r1`. They retry opening the session every {retry} s.
    waits for the end of its previous attempt (`OpenSent`), which got no answer.
 """,
     """
+**Indice 1.** La commande, avec un exemple pour un pair directement connecté et un pour un pair joint
+par sa loopback, est dans la section @@ref:gtsm@@, comme la règle qui relie le nombre de sauts au TTL
+accepté. Lisez aussi le premier point sous l'exemple : il concerne `gtsm_par`.
+""": """
+**Hint 1.** The command, with one example for a directly connected peer and one for a peer reached
+through its loopback, is in section @@ref:gtsm@@, as is the rule that links the number of hops to the
+TTL accepted. Read the first item below the example too: it concerns `gtsm_par`.
+""",
+    """
+**Indice 2.**
+
+- `% ebgp-multihop and ttl-security cannot be configured together` : la ligne `ttl-security` a été
+  refusée. Supprimez d'abord la ligne `ebgp-multihop` de `{par}`, avec `no`.
+- Le nombre de sauts n'est pas le même pour les deux pairs : comptez les liens à traverser jusqu'à
+  chacun, sur le schéma.
+- Un `0` dans la colonne `State/PfxRcd` pour `{par}` ne suffit pas : sans GTSM chez vous, la session
+  peut sembler ouverte de votre côté alors qu'aucun préfixe n'arrive.
+- Après une configuration juste, les sessions peuvent rester `Idle` environ trois minutes : attendez
+  avant de changer autre chose.
+""": """
+**Hint 2.**
+
+- `% ebgp-multihop and ttl-security cannot be configured together`: the `ttl-security` line has been
+  refused. First remove the `ebgp-multihop` line of `{par}`, with `no`.
+- The number of hops is not the same for the two peers: count the links to cross to reach each of them,
+  on the diagram.
+- A `0` in the `State/PfxRcd` column for `{par}` is not enough: without GTSM on your router, the session
+  may look open on your side while no prefix arrives.
+- After a correct configuration, the sessions may stay `Idle` for about three minutes: wait before
+  changing anything else.
+""",
+    """
+**Indice 3.** Sur `gtsm_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`), dans
+cet ordre :
+
+```
+{conf}
+```
+
+Environ trois minutes plus tard, dans un terminal de `gtsm_r1` :
+
+```
+vtysh -c "show running-config" | grep ttl-security
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+Les deux voisins ont alors `1` dans la colonne `State/PfxRcd` : chacun annonce un préfixe.
+""": """
+**Hint 3.** On `gtsm_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`), in this
+order:
+
+```
+{conf}
+```
+
+About three minutes later, in a terminal of `gtsm_r1`:
+
+```
+vtysh -c "show running-config" | grep ttl-security
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+Both neighbours then have `1` in the `State/PfxRcd` column: each announces one prefix.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2747,6 +3361,57 @@ GTSM, `{ppar}` received).
 - TTL of the packets of an eBGP session without GTSM or `ebgp-multihop`: @@{default:[0-9]+}@@
 - if only one of the two peers enables GTSM, the session:
   @@{oneside:>does not come up (the packets of the other one are dropped)>>>active|comes up without protection>>>open|comes up, then closes every 180 s>>>flap}@@
+""",
+    """
+**Indice 1.** La règle du TTL minimal, le TTL émis avec GTSM et celui d'une session eBGP ordinaire
+sont dans les deux premiers points de la section @@ref:gtsm@@ ; le cas d'un seul côté configuré est dans
+le point sur les deux côtés. `tcpdump` sur `gtsm_r1` montre les TTL réels.
+""": """
+**Hint 1.** The rule of the minimum TTL, the TTL sent with GTSM and the one of an ordinary eBGP
+session are in the first two items of section @@ref:gtsm@@; the case of a single side configured is in
+the item about both sides. `tcpdump` on `gtsm_r1` shows the real TTLs.
+""",
+    """
+**Indice 2.**
+
+- Le TTL minimal dépend du nombre de sauts que vous avez configuré pour `{par}`, pas pour l'autre pair.
+- Un TTL capturé à l'arrivée a déjà été diminué par `gtsm_mid` : le TTL émis se lit sur les messages BGP
+  qui partent de `gtsm_r1`.
+- La question sur un seul côté est la situation de départ du site : seuls `gtsm_isp` et `gtsm_par`
+  exigeaient GTSM.
+""": """
+**Hint 2.**
+
+- The minimum TTL depends on the number of hops that you configured for `{par}`, not for the other peer.
+- A TTL captured on arrival has already been decreased by `gtsm_mid`: the TTL sent is read on the BGP
+  messages that leave `gtsm_r1`.
+- The question about a single side is the starting situation of the site: only `gtsm_isp` and `gtsm_par`
+  demanded GTSM.
+""",
+    """
+**Indice 3.** Sur `gtsm_r1`, une fois les sessions établies (un message passe toutes les minutes) :
+
+```
+timeout 70 tcpdump -nvi eth1 tcp port 179
+```
+
+Lisez les paquets suivis de `Keepalive Message`, pas ceux marqués `[R]`, restes d'une tentative
+précédente. Le `ttl` est sur la première ligne de chaque paquet, les adresses sur la suivante : `{r1}`
+est la source des paquets que vous émettez, `{par}` celle des paquets reçus. Pour le TTL minimal,
+appliquez la formule de la section @@ref:gtsm@@ avec le nombre de votre ligne `ttl-security` et comparez
+avec les paquets reçus. Pour le TTL sans GTSM, prenez la valeur entre parenthèses dans la même section.
+""": """
+**Hint 3.** On `gtsm_r1`, once the sessions are established (one message goes by every minute):
+
+```
+timeout 70 tcpdump -nvi eth1 tcp port 179
+```
+
+Read the packets followed by `Keepalive Message`, not those marked `[R]`, left over from an earlier
+attempt. The `ttl` is on the first line of each packet, the addresses on the next one: `{r1}` is the
+source of the packets you send, `{par}` that of the packets received. For the minimum TTL, apply the
+formula of section @@ref:gtsm@@ with the number of your `ttl-security` line and compare with the packets
+received. For the TTL without GTSM, take the value in parentheses in the same section.
 """,
     """
 **Solution.** **254** (256 − 2) ; **255** ; **1** ; elle **ne s'établit pas**.
@@ -2812,6 +3477,79 @@ disappears there.
    `bh_isp`.
 """,
     """
+**Indice 1.** Le bloc de la section @@ref:rtbh@@ est le modèle : une community-list, une prefix-list
+et une séquence de route-map, à ajouter à la route-map `FROM-CUSTOMER` que `bh_r1` a déjà. Les points
+sous le bloc disent comment se combinent deux `match`.
+""": """
+**Hint 1.** The block of section @@ref:rtbh@@ is the model: a community-list, a prefix-list and a
+route-map sequence, to be added to the route-map `FROM-CUSTOMER` that `bh_r1` already has. The items
+below the block say how two `match` clauses combine.
+""",
+    """
+**Indice 2.**
+
+- Si `show bgp ipv4 unicast neighbors {peer}` répond `% Command incomplete`, tapez
+  `show bgp neighbors {peer}` : `1 accepted prefixes` veut dire que seul le /24 du client est accepté
+  pour l'instant.
+- `% Network not in table` pour `{victim}/32` : la route est encore refusée. Une prefix-list
+  `permit {cust}` seule n'accepte que ce /24 exact : il faut `ge 32` pour les adresses qu'il contient.
+- Les deux `match` vont dans la même séquence : séparés, l'un d'eux laisserait passer `{bogus}/32`.
+- La route est dans la table mais le `ping` passe encore : regardez le prochain saut avec
+  `show bgp ipv4 unicast {victim}/32`, puis `ip route get {victim}`, qui doit dire `dev discard0`.
+""": """
+**Hint 2.**
+
+- If `show bgp ipv4 unicast neighbors {peer}` answers `% Command incomplete`, type
+  `show bgp neighbors {peer}`: `1 accepted prefixes` means that only the customer's /24 is accepted for
+  now.
+- `% Network not in table` for `{victim}/32`: the route is still refused. A prefix-list `permit {cust}`
+  alone accepts only this exact /24: `ge 32` is needed for the addresses it contains.
+- Both `match` clauses go in the same sequence: apart, one of them would let `{bogus}/32` through.
+- The route is in the table but the `ping` still gets through: look at the next hop with
+  `show bgp ipv4 unicast {victim}/32`, then at `ip route get {victim}`, which must say `dev discard0`.
+""",
+    """
+**Indice 3.** Sur `bh_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+La route-map `FROM-CUSTOMER` est déjà appliquée au client, sa séquence 10 ne change pas. Ensuite, dans
+un terminal de `bh_r1` :
+
+```
+vtysh -c "clear bgp {peer} soft in"; sleep 2
+vtysh -c "show bgp ipv4 unicast"
+ip route get {victim}
+ping -c 2 -W 1 {victim}; ping -c 2 -W 1 {control}
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+La table contient `{victim}/32`, que la dernière commande n'affiche pas ; seul le second `ping` a des
+réponses.
+""": """
+**Hint 3.** On `bh_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+The route-map `FROM-CUSTOMER` is already applied to the customer, its sequence 10 does not change. Then,
+in a terminal of `bh_r1`:
+
+```
+vtysh -c "clear bgp {peer} soft in"; sleep 2
+vtysh -c "show bgp ipv4 unicast"
+ip route get {victim}
+ping -c 2 -W 1 {victim}; ping -c 2 -W 1 {control}
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+The table holds `{victim}/32`, which the last command does not show; only the second `ping` gets
+replies.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2857,6 +3595,58 @@ answers), `bh_scope` (3: `{bogus}/32` refused, `bh_r1` still reaches `{bogus}`),
   @@{added:>no-export>>>noexport|no-advertise>>>noadvertise|local-AS>>>localas|graceful-shutdown>>>gshut}@@
 - `bh_r1` must limit these /32s to the customer's space, otherwise:
   @@{scope:>any customer could get anybody's traffic dropped>>>anyone|the routing table would overflow>>>size|the sessions would close (maximum-prefix)>>>maxpfx}@@
+""",
+    """
+**Indice 1.** La valeur de la communauté et sa RFC sont dans le premier point de la section
+@@ref:rtbh@@ ; ce que FRR ajoute, et pourquoi le fournisseur vérifie l'espace d'adresses, sont dans les
+autres points. Sur `bh_r1`, `show bgp ipv4 unicast {victim}/32` a une ligne `Community:`.
+""": """
+**Hint 1.** The value of the community and its RFC are in the first item of section @@ref:rtbh@@; what
+FRR adds, and why the provider checks the address space, are in the other items. On `bh_r1`,
+`show bgp ipv4 unicast {victim}/32` has a `Community:` line.
+""",
+    """
+**Indice 2.**
+
+- FRR affiche les communautés connues par leur nom, pas par leur valeur : la forme `AS:valeur` se lit
+  dans le cours.
+- La section cite plusieurs RFC, dont celle de la technique du RTBH : prenez celle de la communauté.
+- `bh_cust` n'envoie que BLACKHOLE : l'autre nom de la ligne `Community:` a été ajouté par `bh_r1`.
+- Pour la dernière réponse, pensez à `{bogus}/32`, que `bh_cust` annonce par erreur : à qui est cette
+  adresse, et que deviendrait son trafic ?
+""": """
+**Hint 2.**
+
+- FRR shows the well-known communities by their name, not by their value: the `AS:value` form is read in
+  the course.
+- The section quotes several RFCs, among them the one of the RTBH technique: take the one of the
+  community.
+- `bh_cust` sends BLACKHOLE only: the other name on the `Community:` line was added by `bh_r1`.
+- For the last answer, think of `{bogus}/32`, which `bh_cust` announces by mistake: whose address is it,
+  and what would become of its traffic?
+""",
+    """
+**Indice 3.** Sur `bh_r1`, une fois la route acceptée :
+
+```
+vtysh -c "show bgp ipv4 unicast {victim}/32"
+```
+
+La ligne `Paths:` se termine par `inform peer to blackhole prefix` : FRR a reconnu la communauté.
+Cherchez cette phrase dans la section @@ref:rtbh@@ : le même point nomme ce que FRR ajoute alors de
+lui-même, avec ou sans votre ligne `set community`. La valeur et la RFC sont côte à côte, entre
+parenthèses et en gras, là où la section présente l'annonce du client.
+""": """
+**Hint 3.** On `bh_r1`, once the route is accepted:
+
+```
+vtysh -c "show bgp ipv4 unicast {victim}/32"
+```
+
+The `Paths:` line ends with `inform peer to blackhole prefix`: FRR has recognised the community. Look
+for this phrase in section @@ref:rtbh@@: the same item names what FRR then adds on its own, with or
+without your `set community` line. The value and the RFC are side by side, in bold and in parentheses,
+where the section presents the customer's announcement.
 """,
     """
 **Solution.** **{community}** ; RFC **7999** ; **no-export** ; **n'importe quel client pourrait faire
@@ -2909,6 +3699,80 @@ interruption of the traffic to `{svc}` (one ping every {step} s, from `{src}`).
    profile on `bfd_r1` and enable BFD with this profile on the BGP session between `bfd_r1` and
    `bfd_isp1`, **on both sides**. Check `show bfd peers` and `show bgp neighbors`.
 3. Run an evaluation again: the interruption must last less than {max_outage} s.
+""",
+    """
+**Indice 1.** Le profil et la ligne `neighbor` qui l'utilise sont dans le bloc de la section
+@@ref:bfd@@, avec le calcul du temps de détection et ce que fait BGP sans BFD. Le profil de `bfd_isp1`
+se lit dans son `show running-config`.
+""": """
+**Hint 1.** The profile and the `neighbor` line that uses it are in the block of section @@ref:bfd@@,
+with the computation of the detection time and what BGP does without BFD. The profile of `bfd_isp1` can
+be read in its `show running-config`.
+""",
+    """
+**Indice 2.**
+
+- `show bfd peers` vide sur `bfd_r1` : aucun voisin BGP n'utilise encore BFD. Définir le profil ne
+  suffit pas, il faut la ligne `neighbor … bfd profile`.
+- `Status: down` avec `Remote ID: 0` : l'autre côté ne répond pas. Il faut la même ligne sur `bfd_isp1`,
+  dans son propre `router bgp {as1}` (et non {our_as}), avec l'adresse de `bfd_r1` pour voisin.
+- Les deux intervalles du profil sont en millisecondes.
+- Lisez les intervalles en service dans `show bfd peers` (`Local timers`, `Remote timers`) :
+  `show bgp neighbors` affiche les valeurs par défaut même avec un profil.
+""": """
+**Hint 2.**
+
+- `show bfd peers` empty on `bfd_r1`: no BGP neighbour uses BFD yet. Defining the profile is not enough,
+  the `neighbor … bfd profile` line is needed.
+- `Status: down` with `Remote ID: 0`: the other side does not answer. The same line is needed on
+  `bfd_isp1`, in its own `router bgp {as1}` (not {our_as}), with the address of `bfd_r1` as the
+  neighbour.
+- Both intervals of the profile are in milliseconds.
+- Read the intervals in use in `show bfd peers` (`Local timers`, `Remote timers`): `show bgp neighbors`
+  shows the default values even with a profile.
+""",
+    """
+**Indice 3.** Sur `bfd_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{r1}
+```
+
+Sur `bfd_isp1`, qui a déjà le profil, de la même façon :
+
+```
+{isp1}
+```
+
+Quelques secondes plus tard, sur `bfd_r1` :
+
+```
+vtysh -c "show bfd peers" | grep -E "peer|Status|ultiplier|interval"
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+La session BFD doit être `Status: up` et la session BGP toujours établie. Lancez alors une évaluation.
+""": """
+**Hint 3.** On `bfd_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{r1}
+```
+
+On `bfd_isp1`, which already has the profile, in the same way:
+
+```
+{isp1}
+```
+
+A few seconds later, on `bfd_r1`:
+
+```
+vtysh -c "show bfd peers" | grep -E "peer|Status|ultiplier|interval"
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+The BFD session must be `Status: up` and the BGP session still established. Then run an evaluation.
 """,
     """
 **Solution.**
@@ -3673,6 +4537,92 @@ Le validateur `rov_rpki` (`{rpki}`, réseau d'administration `rov_mgmt`) sert en
    **und** Ihr /24 gültig sind.
 """,
     """
+**Indice 1.** Le bloc de configuration de la section @@ref:rpki-frr@@ sert de modèle pour le cache et
+la route-map ; la section @@ref:rov@@ dit quand une route est valide, invalide ou sans ROA. Le format de
+`{roa}` et ce que fait stayrtr quand le fichier change sont dans la section @@ref:validator@@.
+""": """
+**Hinweis 1.** Der Konfigurationsblock in Abschnitt @@ref:rpki-frr@@ ist das Muster für den Cache und
+die Route-Map; Abschnitt @@ref:rov@@ sagt, wann eine Route gültig, ungültig oder ohne ROA ist. Das
+Format von `{roa}` und was stayrtr bei einer Änderung der Datei macht, stehen in Abschnitt
+@@ref:validator@@.
+""",
+    """
+**Indice 2.**
+
+- `No connection to RPKI cache server.` : vérifiez l'adresse et le port de la ligne `rpki cache`, puis
+  tapez `rpki reset`. Une fois la connexion établie, `show bgp ipv4 unicast` met une lettre `V`, `I` ou
+  `N` devant chaque route.
+- Votre route-map prend la place de `FROM-PROVIDER` chez les deux fournisseurs. Elle a une séquence par
+  cas et se termine par un refus implicite : si `{n1}` a disparu de la table, il manque la dernière
+  séquence, `permit` sans `match`.
+- `show rpki prefix {te} {our_as}` n'affiche rien : aucune ROA n'autorise cette route. Cherchez dans
+  `show rpki prefix-table` celle qui contient ce préfixe et regardez ses longueurs, minimale et
+  maximale.
+- Après la correction du fichier, `{log}` de `rov_rpki` dit `New update` ou, si le JSON est faux,
+  `Error updating`.
+""": """
+**Hinweis 2.**
+
+- `No connection to RPKI cache server.`: Prüfen Sie Adresse und Port der Zeile `rpki cache` und geben
+  Sie dann `rpki reset` ein. Sobald die Verbindung steht, setzt `show bgp ipv4 unicast` einen Buchstaben
+  `V`, `I` oder `N` vor jede Route.
+- Ihre Route-Map ersetzt `FROM-PROVIDER` bei beiden Providern. Sie hat eine Sequenz pro Fall und endet
+  mit einer impliziten Ablehnung: Ist `{n1}` aus der Tabelle verschwunden, fehlt die letzte Sequenz,
+  `permit` ohne `match`.
+- `show rpki prefix {te} {our_as}` zeigt nichts an: Keine ROA erlaubt diese Route. Suchen Sie in
+  `show rpki prefix-table` diejenige, die dieses Präfix enthält, und sehen Sie sich ihre Längen an, die
+  minimale und die maximale.
+- Nach der Korrektur der Datei meldet `{log}` auf `rov_rpki` `New update` oder, wenn das JSON falsch
+  ist, `Error updating`.
+""",
+    """
+**Indice 3.** Sur `rov_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `rov_rpki`, seule la longueur maximale de la ligne de `{own}` change, avec un éditeur ou ainsi :
+
+```
+sed -i 's|"{own}", "maxLength": 22|"{own}", "maxLength": 24|' {roa}
+grep '"{own}"' {roa}
+```
+
+{refresh} s plus tard, `tail -2 {log}` sur `rov_rpki` montre la mise à jour ; vérifiez alors sur
+`rov_r1` :
+
+```
+vtysh -c "show rpki prefix {te} {our_as}"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+La première commande affiche maintenant une ROA, et la seconde un `V` devant `{own}` et devant `{te}`.
+""": """
+**Hinweis 3.** Auf `rov_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{conf}
+```
+
+Auf `rov_rpki` ändert sich nur die maximale Länge in der Zeile von `{own}`, mit einem Editor oder so:
+
+```
+sed -i 's|"{own}", "maxLength": 22|"{own}", "maxLength": 24|' {roa}
+grep '"{own}"' {roa}
+```
+
+{refresh} s später zeigt `tail -2 {log}` auf `rov_rpki` die Aktualisierung; prüfen Sie dann auf
+`rov_r1`:
+
+```
+vtysh -c "show rpki prefix {te} {our_as}"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+Der erste Befehl zeigt nun eine ROA an und der zweite ein `V` vor `{own}` und vor `{te}`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3743,6 +4693,62 @@ Bewertung: `rov_cache_conf` (1), `rov_cache_up` (2), `rov_vrps` (1), `rov_hijack
   @@{{refresh:>von selbst, sobald der Cache ihn benachrichtigt>>>auto|mit clear bgp X soft in auf seiner Seite>>>softin|erst nach einem Neustart von bgpd>>>restart|nie: Es braucht eine neue ROA>>>never}}@@
 """,
     """
+**Indice 1.** Le port et l'AS autorisé pour `{h}` sont dans l'énoncé de la question 1 (la phrase sur
+le validateur et le tableau des ROA). Les états et leurs conditions sont dans le tableau de la section
+@@ref:rov@@ ; ce qui arrive à une route déjà rejetée est dans le dernier point de la section
+@@ref:rpki-frr@@.
+""": """
+**Hinweis 1.** Der Port und das für `{h}` erlaubte AS stehen im Text von Frage 1 (im Satz über den
+Validator und in der Tabelle der ROAs). Die Zustände und ihre Bedingungen stehen in der Tabelle von
+Abschnitt @@ref:rov@@; was mit einer bereits abgelehnten Route geschieht, steht im letzten Punkt von
+Abschnitt @@ref:rpki-frr@@.
+""",
+    """
+**Indice 2.**
+
+- L'AS d'origine est le dernier de l'AS_PATH. `{h}` a deux chemins : celui de `rov_isp1` est la ligne
+  dont le prochain saut est `{isp1}`.
+- Pour `{m24}`, cherchez dans les ROA celle dont le préfixe le contient, puis comparez séparément l'AS
+  d'origine et la longueur : un seul des deux ne convient pas.
+- Votre route-map retire les routes rejetées de la table. Avec `soft-reconfiguration inbound`, elles
+  restent visibles dans `received-routes`, avec leur AS_PATH.
+""": """
+**Hinweis 2.**
+
+- Das Ursprungs-AS ist das letzte des AS_PATH. `{h}` hat zwei Pfade: Der von `rov_isp1` ist die Zeile
+  mit dem Next Hop `{isp1}`.
+- Suchen Sie für `{m24}` die ROA, deren Präfix es enthält, und vergleichen Sie dann Ursprungs-AS und
+  Länge getrennt: Nur eines von beiden passt nicht.
+- Ihre Route-Map entfernt die abgelehnten Routen aus der Tabelle. Mit `soft-reconfiguration inbound`
+  bleiben sie in `received-routes` sichtbar, mit ihrem AS_PATH.
+""",
+    """
+**Indice 3.** Sur `rov_r1`, une fois le cache connecté et `soft-reconfiguration inbound` en place :
+
+```
+vtysh -c "show rpki prefix-table"
+vtysh -c "show bgp ipv4 unicast neighbors {isp1} received-routes"
+```
+
+Pour `{h}`, puis pour `{m24}`, prenez dans la première sortie la ligne qui contient le préfixe (adresse,
+longueurs minimale et maximale, AS) et dans la seconde le dernier AS de la colonne `Path`, et appliquez
+le tableau de la section @@ref:rov@@. Pour la dernière réponse, qui a encore la route après un rejet :
+le routeur qui l'a refusée, ou son pair ?
+""": """
+**Hinweis 3.** Auf `rov_r1`, sobald der Cache verbunden und `soft-reconfiguration inbound`
+eingerichtet ist:
+
+```
+vtysh -c "show rpki prefix-table"
+vtysh -c "show bgp ipv4 unicast neighbors {isp1} received-routes"
+```
+
+Nehmen Sie für `{h}` und dann für `{m24}` aus der ersten Ausgabe die Zeile, die das Präfix enthält
+(Adresse, minimale und maximale Länge, AS), und aus der zweiten das letzte AS der Spalte `Path`, und
+wenden Sie die Tabelle von Abschnitt @@ref:rov@@ an. Zur letzten Antwort: Wer hat die Route nach einer
+Ablehnung noch, der Router, der sie abgelehnt hat, oder sein Peer?
+""",
+    """
 **Solution.** **{port}** ; **{as2}** ; **invalid** ; **plus long que le maxLength** (origine {as2}
 forgée, mais la ROA de `{m}` dit 22) ; **avec `clear bgp X soft in`** (une route rejetée n'est plus
 connue du routeur : il doit la redemander).
@@ -3806,6 +4812,65 @@ und `pfx_r1` gibt alles an seinen Provider weiter.
    `pfx_isp` jetzt empfängt.
 """,
     """
+**Indice 1.** Les quatre formes de `maximum-prefix`, avec l'effet de chacune, sont dans le bloc de la
+section @@ref:maxprefix@@ ; ce que montrent les commandes `show` et le journal une fois la limite
+dépassée est décrit juste en dessous.
+""": """
+**Hinweis 1.** Die vier Formen von `maximum-prefix` mit ihrer jeweiligen Wirkung stehen im Block von
+Abschnitt @@ref:maxprefix@@; was die `show`-Befehle und das Log nach einer Überschreitung anzeigen, ist
+direkt darunter beschrieben.
+""",
+    """
+**Indice 2.**
+
+- La ligne porte sur un voisin : il en faut une par client. Elle se termine par deux nombres, la limite
+  puis le seuil en pourcentage, écrit sans le signe `%`.
+- La session de `pfx_c2` se ferme dès que la ligne est tapée : c'est le résultat demandé. Celle de
+  `pfx_c1` doit rester ouverte, avec ses quatre préfixes.
+- Dans le journal, cherchez le message `MAXPFXEXCEED`.
+- Pour voir l'effet chez le fournisseur, relancez la commande `advertised-routes` de l'étape 1 vers
+  `{isp}` : les préfixes de la fuite ont disparu, ceux de `pfx_c1` restent.
+""": """
+**Hinweis 2.**
+
+- Die Zeile gilt für einen Nachbarn: Es braucht eine pro Kunde. Sie endet mit zwei Zahlen, dem Limit und
+  dann der Schwelle in Prozent, ohne das Zeichen `%` geschrieben.
+- Die Sitzung von `pfx_c2` wird geschlossen, sobald die Zeile eingegeben ist: Das ist das verlangte
+  Ergebnis. Die von `pfx_c1` muss offen bleiben, mit ihren vier Präfixen.
+- Suchen Sie im Log die Meldung `MAXPFXEXCEED`.
+- Um die Wirkung beim Provider zu sehen, führen Sie den Befehl `advertised-routes` aus Schritt 1 zu
+  `{isp}` noch einmal aus: Die Präfixe des Lecks sind verschwunden, die von `pfx_c1` bleiben.
+""",
+    """
+**Indice 3.** Sur `pfx_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Puis, dans un terminal de `pfx_r1` :
+
+```
+vtysh -c "show bgp ipv4 unicast summary"
+grep MAXPFX /var/log/frr/frr.log
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+""": """
+**Hinweis 3.** Auf `pfx_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{conf}
+```
+
+Danach in einem Terminal von `pfx_r1`:
+
+```
+vtysh -c "show bgp ipv4 unicast summary"
+grep MAXPFX /var/log/frr/frr.log
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3853,6 +4918,60 @@ Bewertung: `pfx_conf_c1`, `pfx_conf_c2` (je 2: Limit {limit}, Schwelle {threshol
   @@{restore:>von selbst nach 120 s>>>auto|mit clear bgp auf pfx_r1>>>clear|allein durch Entfernen von maximum-prefix>>>remove|nie>>>never}@@
 - mit `warning-only` stattdessen würde das Leak:
   @@{warning:>angenommen und an pfx_isp weitergegeben werden>>>leak|abgelehnt werden, wobei die Sitzung offen bleibt>>>filtered|die Sitzung nach 30 min schließen>>>delayed}@@
+""",
+    """
+**Indice 1.** L'état est dans la colonne `State/PfxRcd` de la commande citée, le nombre de préfixes
+dans le message de `/var/log/frr/frr.log`. Le retour d'une session fermée et l'effet de `warning-only`
+sont dans la section @@ref:maxprefix@@ (le bloc et le deuxième point).
+""": """
+**Hinweis 1.** Der Zustand steht in der Spalte `State/PfxRcd` des genannten Befehls, die Anzahl der
+Präfixe in der Meldung von `/var/log/frr/frr.log`. Die Rückkehr einer geschlossenen Sitzung und die
+Wirkung von `warning-only` stehen in Abschnitt @@ref:maxprefix@@ (im Block und im zweiten Punkt).
+""",
+    """
+**Indice 2.**
+
+- La colonne `State/PfxRcd` contient un nombre de préfixes quand la session est établie, un texte
+  sinon : recopiez ce texte en entier.
+- Le message `MAXPFXEXCEED` contient deux nombres après `{c2}(pfx_c2)` : ce que le pair a envoyé, puis
+  votre limite.
+- Pour le retour de la session, relisez votre ligne : a-t-elle le mot-clé qui rétablit tout seul ?
+- Pour `warning-only`, demandez-vous ce qui arrête encore les routes de `pfx_c2` entre `pfx_r1` et
+  `pfx_isp`.
+""": """
+**Hinweis 2.**
+
+- Die Spalte `State/PfxRcd` enthält eine Anzahl von Präfixen, wenn die Sitzung aufgebaut ist, sonst
+  einen Text: Übernehmen Sie diesen Text vollständig.
+- Die Meldung `MAXPFXEXCEED` enthält nach `{c2}(pfx_c2)` zwei Zahlen: was der Peer gesendet hat, dann
+  Ihr Limit.
+- Lesen Sie zur Rückkehr der Sitzung Ihre Zeile noch einmal: Enthält sie das Schlüsselwort, das sie von
+  allein wiederherstellt?
+- Fragen Sie sich bei `warning-only`, was die Routen von `pfx_c2` zwischen `pfx_r1` und `pfx_isp` noch
+  aufhält.
+""",
+    """
+**Indice 3.** Sur `pfx_r1`, une fois la limite en place :
+
+```
+vtysh -c "show bgp ipv4 unicast summary" | grep -E "State|{c2}"
+grep MAXPFXEXCEED /var/log/frr/frr.log | tail -1
+```
+
+Dans la première sortie, prenez ce qui est écrit sous `State/PfxRcd` pour `{c2}` ; dans la seconde, le
+nombre placé juste avant `exceed`. Pour les deux dernières réponses, comparez les commentaires des
+lignes du bloc de la section @@ref:maxprefix@@ : `warning-only` change-t-il autre chose que le journal ?
+""": """
+**Hinweis 3.** Auf `pfx_r1`, sobald das Limit eingerichtet ist:
+
+```
+vtysh -c "show bgp ipv4 unicast summary" | grep -E "State|{c2}"
+grep MAXPFXEXCEED /var/log/frr/frr.log | tail -1
+```
+
+Nehmen Sie aus der ersten Ausgabe, was unter `State/PfxRcd` für `{c2}` steht, und aus der zweiten die
+Zahl direkt vor `exceed`. Vergleichen Sie für die letzten beiden Antworten die Kommentare der Zeilen im
+Block von Abschnitt @@ref:maxprefix@@: Ändert `warning-only` etwas anderes als das Log?
 """,
     """
 **Solution.** **`Idle (PfxCt)`** ; **{total}** ; **avec `clear bgp {c2}`** (la session reste fermée
@@ -3917,6 +5036,72 @@ von `gtsm_r1` trennt. Sie versuchen alle {retry} s erneut, die Sitzung zu öffne
    gebliebenen Versuchs ab (`OpenSent`).
 """,
     """
+**Indice 1.** La commande, avec un exemple pour un pair directement connecté et un pour un pair joint
+par sa loopback, est dans la section @@ref:gtsm@@, comme la règle qui relie le nombre de sauts au TTL
+accepté. Lisez aussi le premier point sous l'exemple : il concerne `gtsm_par`.
+""": """
+**Hinweis 1.** Der Befehl, mit einem Beispiel für einen direkt verbundenen und einem für einen über
+sein Loopback erreichten Peer, steht in Abschnitt @@ref:gtsm@@, ebenso die Regel, die die Anzahl der
+Hops mit dem akzeptierten TTL verbindet. Lesen Sie auch den ersten Punkt unter dem Beispiel: Er betrifft
+`gtsm_par`.
+""",
+    """
+**Indice 2.**
+
+- `% ebgp-multihop and ttl-security cannot be configured together` : la ligne `ttl-security` a été
+  refusée. Supprimez d'abord la ligne `ebgp-multihop` de `{par}`, avec `no`.
+- Le nombre de sauts n'est pas le même pour les deux pairs : comptez les liens à traverser jusqu'à
+  chacun, sur le schéma.
+- Un `0` dans la colonne `State/PfxRcd` pour `{par}` ne suffit pas : sans GTSM chez vous, la session
+  peut sembler ouverte de votre côté alors qu'aucun préfixe n'arrive.
+- Après une configuration juste, les sessions peuvent rester `Idle` environ trois minutes : attendez
+  avant de changer autre chose.
+""": """
+**Hinweis 2.**
+
+- `% ebgp-multihop and ttl-security cannot be configured together`: Die Zeile `ttl-security` wurde
+  abgelehnt. Entfernen Sie zuerst die Zeile `ebgp-multihop` von `{par}` mit `no`.
+- Die Anzahl der Hops ist für die beiden Peers nicht gleich: Zählen Sie auf dem Schema die Links bis zu
+  jedem von ihnen.
+- Eine `0` in der Spalte `State/PfxRcd` für `{par}` genügt nicht: Ohne GTSM auf Ihrem Router kann die
+  Sitzung auf Ihrer Seite offen aussehen, obwohl kein Präfix ankommt.
+- Nach einer richtigen Konfiguration können die Sitzungen etwa drei Minuten `Idle` bleiben: Warten Sie,
+  bevor Sie etwas anderes ändern.
+""",
+    """
+**Indice 3.** Sur `gtsm_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`), dans
+cet ordre :
+
+```
+{conf}
+```
+
+Environ trois minutes plus tard, dans un terminal de `gtsm_r1` :
+
+```
+vtysh -c "show running-config" | grep ttl-security
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+Les deux voisins ont alors `1` dans la colonne `State/PfxRcd` : chacun annonce un préfixe.
+""": """
+**Hinweis 3.** Auf `gtsm_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`), in
+dieser Reihenfolge:
+
+```
+{conf}
+```
+
+Etwa drei Minuten später in einem Terminal von `gtsm_r1`:
+
+```
+vtysh -c "show running-config" | grep ttl-security
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+Beide Nachbarn haben dann `1` in der Spalte `State/PfxRcd`: Jeder kündigt ein Präfix an.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3957,6 +5142,61 @@ Bewertung: `gtsm_isp_conf` (2), `gtsm_isp_up` (3: dank GTSM aufgebaut, `{pisp}` 
 - TTL der Pakete einer eBGP-Sitzung ohne GTSM und ohne `ebgp-multihop`: @@{default:[0-9]+}@@
 - wenn nur einer der beiden Peers GTSM aktiviert, gilt für die Sitzung:
   @@{oneside:>sie kommt nicht zustande (die Pakete des anderen werden verworfen)>>>active|sie kommt ohne Schutz zustande>>>open|sie kommt zustande und schließt sich dann alle 180 s>>>flap}@@
+""",
+    """
+**Indice 1.** La règle du TTL minimal, le TTL émis avec GTSM et celui d'une session eBGP ordinaire
+sont dans les deux premiers points de la section @@ref:gtsm@@ ; le cas d'un seul côté configuré est dans
+le point sur les deux côtés. `tcpdump` sur `gtsm_r1` montre les TTL réels.
+""": """
+**Hinweis 1.** Die Regel für den minimalen TTL, der mit GTSM gesendete TTL und der einer gewöhnlichen
+eBGP-Sitzung stehen in den ersten beiden Punkten von Abschnitt @@ref:gtsm@@; der Fall einer einzigen
+konfigurierten Seite steht im Punkt über beide Seiten. `tcpdump` auf `gtsm_r1` zeigt die tatsächlichen
+TTLs.
+""",
+    """
+**Indice 2.**
+
+- Le TTL minimal dépend du nombre de sauts que vous avez configuré pour `{par}`, pas pour l'autre pair.
+- Un TTL capturé à l'arrivée a déjà été diminué par `gtsm_mid` : le TTL émis se lit sur les messages BGP
+  qui partent de `gtsm_r1`.
+- La question sur un seul côté est la situation de départ du site : seuls `gtsm_isp` et `gtsm_par`
+  exigeaient GTSM.
+""": """
+**Hinweis 2.**
+
+- Der minimale TTL hängt von der Anzahl der Hops ab, die Sie für `{par}` konfiguriert haben, nicht für
+  den anderen Peer.
+- Ein bei der Ankunft mitgeschnittener TTL wurde von `gtsm_mid` bereits verringert: Den gesendeten TTL
+  liest man an den BGP-Nachrichten ab, die `gtsm_r1` verlassen.
+- Die Frage nach einer einzigen Seite beschreibt die Ausgangslage des Standorts: Nur `gtsm_isp` und
+  `gtsm_par` verlangten GTSM.
+""",
+    """
+**Indice 3.** Sur `gtsm_r1`, une fois les sessions établies (un message passe toutes les minutes) :
+
+```
+timeout 70 tcpdump -nvi eth1 tcp port 179
+```
+
+Lisez les paquets suivis de `Keepalive Message`, pas ceux marqués `[R]`, restes d'une tentative
+précédente. Le `ttl` est sur la première ligne de chaque paquet, les adresses sur la suivante : `{r1}`
+est la source des paquets que vous émettez, `{par}` celle des paquets reçus. Pour le TTL minimal,
+appliquez la formule de la section @@ref:gtsm@@ avec le nombre de votre ligne `ttl-security` et comparez
+avec les paquets reçus. Pour le TTL sans GTSM, prenez la valeur entre parenthèses dans la même section.
+""": """
+**Hinweis 3.** Auf `gtsm_r1`, sobald die Sitzungen aufgebaut sind (jede Minute kommt eine Nachricht
+vorbei):
+
+```
+timeout 70 tcpdump -nvi eth1 tcp port 179
+```
+
+Lesen Sie die Pakete, auf die `Keepalive Message` folgt, nicht die mit `[R]` markierten, Reste eines
+früheren Versuchs. Der `ttl` steht in der ersten Zeile jedes Pakets, die Adressen in der nächsten:
+`{r1}` ist die Quelle der Pakete, die Sie senden, `{par}` die der empfangenen Pakete. Wenden Sie für den
+minimalen TTL die Formel aus Abschnitt @@ref:gtsm@@ mit der Zahl Ihrer Zeile `ttl-security` an und
+vergleichen Sie mit den empfangenen Paketen. Nehmen Sie für den TTL ohne GTSM den Wert in Klammern im
+selben Abschnitt.
 """,
     """
 **Solution.** **254** (256 − 2) ; **255** ; **1** ; elle **ne s'établit pas**.
@@ -4023,6 +5263,81 @@ verschwindet dort.
    angekündigt wird.
 """,
     """
+**Indice 1.** Le bloc de la section @@ref:rtbh@@ est le modèle : une community-list, une prefix-list
+et une séquence de route-map, à ajouter à la route-map `FROM-CUSTOMER` que `bh_r1` a déjà. Les points
+sous le bloc disent comment se combinent deux `match`.
+""": """
+**Hinweis 1.** Der Block in Abschnitt @@ref:rtbh@@ ist das Muster: eine Community-List, eine
+Prefix-List und eine Route-Map-Sequenz, die zur bereits vorhandenen Route-Map `FROM-CUSTOMER` von
+`bh_r1` hinzukommt. Die Punkte unter dem Block sagen, wie zwei `match`-Klauseln zusammenwirken.
+""",
+    """
+**Indice 2.**
+
+- Si `show bgp ipv4 unicast neighbors {peer}` répond `% Command incomplete`, tapez
+  `show bgp neighbors {peer}` : `1 accepted prefixes` veut dire que seul le /24 du client est accepté
+  pour l'instant.
+- `% Network not in table` pour `{victim}/32` : la route est encore refusée. Une prefix-list
+  `permit {cust}` seule n'accepte que ce /24 exact : il faut `ge 32` pour les adresses qu'il contient.
+- Les deux `match` vont dans la même séquence : séparés, l'un d'eux laisserait passer `{bogus}/32`.
+- La route est dans la table mais le `ping` passe encore : regardez le prochain saut avec
+  `show bgp ipv4 unicast {victim}/32`, puis `ip route get {victim}`, qui doit dire `dev discard0`.
+""": """
+**Hinweis 2.**
+
+- Antwortet `show bgp ipv4 unicast neighbors {peer}` mit `% Command incomplete`, geben Sie
+  `show bgp neighbors {peer}` ein: `1 accepted prefixes` bedeutet, dass bisher nur das /24 des Kunden
+  akzeptiert wird.
+- `% Network not in table` für `{victim}/32`: Die Route wird noch abgelehnt. Eine Prefix-List mit nur
+  `permit {cust}` akzeptiert ausschließlich genau dieses /24: Für die darin enthaltenen Adressen braucht
+  es `ge 32`.
+- Beide `match`-Klauseln gehören in dieselbe Sequenz: Getrennt würde eine von ihnen `{bogus}/32`
+  durchlassen.
+- Die Route steht in der Tabelle, aber der `ping` kommt noch durch: Sehen Sie sich den Next Hop mit
+  `show bgp ipv4 unicast {victim}/32` an, dann `ip route get {victim}`, das `dev discard0` melden muss.
+""",
+    """
+**Indice 3.** Sur `bh_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+La route-map `FROM-CUSTOMER` est déjà appliquée au client, sa séquence 10 ne change pas. Ensuite, dans
+un terminal de `bh_r1` :
+
+```
+vtysh -c "clear bgp {peer} soft in"; sleep 2
+vtysh -c "show bgp ipv4 unicast"
+ip route get {victim}
+ping -c 2 -W 1 {victim}; ping -c 2 -W 1 {control}
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+La table contient `{victim}/32`, que la dernière commande n'affiche pas ; seul le second `ping` a des
+réponses.
+""": """
+**Hinweis 3.** Auf `bh_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{conf}
+```
+
+Die Route-Map `FROM-CUSTOMER` ist bereits auf den Kunden angewendet, ihre Sequenz 10 ändert sich nicht.
+Danach in einem Terminal von `bh_r1`:
+
+```
+vtysh -c "clear bgp {peer} soft in"; sleep 2
+vtysh -c "show bgp ipv4 unicast"
+ip route get {victim}
+ping -c 2 -W 1 {victim}; ping -c 2 -W 1 {control}
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+Die Tabelle enthält `{victim}/32`, das der letzte Befehl nicht anzeigt; nur der zweite `ping` erhält
+Antworten.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -4068,6 +5383,57 @@ Kernel-Route zu `{discard}`), `bh_drop` (3: von `bh_isp` aus antwortet `{victim}
   @@{added:>no-export>>>noexport|no-advertise>>>noadvertise|local-AS>>>localas|graceful-shutdown>>>gshut}@@
 - `bh_r1` muss diese /32 auf den Adressraum des Kunden begrenzen, sonst:
   @@{scope:>könnte jeder Kunde den Verkehr eines beliebigen anderen verwerfen lassen>>>anyone|würde die Routingtabelle überlaufen>>>size|würden sich die Sitzungen schließen (maximum-prefix)>>>maxpfx}@@
+""",
+    """
+**Indice 1.** La valeur de la communauté et sa RFC sont dans le premier point de la section
+@@ref:rtbh@@ ; ce que FRR ajoute, et pourquoi le fournisseur vérifie l'espace d'adresses, sont dans les
+autres points. Sur `bh_r1`, `show bgp ipv4 unicast {victim}/32` a une ligne `Community:`.
+""": """
+**Hinweis 1.** Der Wert der Community und ihre RFC stehen im ersten Punkt von Abschnitt @@ref:rtbh@@;
+was FRR hinzufügt und warum der Provider den Adressraum prüft, steht in den anderen Punkten. Auf `bh_r1`
+hat `show bgp ipv4 unicast {victim}/32` eine Zeile `Community:`.
+""",
+    """
+**Indice 2.**
+
+- FRR affiche les communautés connues par leur nom, pas par leur valeur : la forme `AS:valeur` se lit
+  dans le cours.
+- La section cite plusieurs RFC, dont celle de la technique du RTBH : prenez celle de la communauté.
+- `bh_cust` n'envoie que BLACKHOLE : l'autre nom de la ligne `Community:` a été ajouté par `bh_r1`.
+- Pour la dernière réponse, pensez à `{bogus}/32`, que `bh_cust` annonce par erreur : à qui est cette
+  adresse, et que deviendrait son trafic ?
+""": """
+**Hinweis 2.**
+
+- FRR zeigt die bekannten Communitys mit ihrem Namen an, nicht mit ihrem Wert: Die Form `AS:Wert` liest
+  man im Kurs.
+- Der Abschnitt nennt mehrere RFCs, darunter die der RTBH-Technik: Nehmen Sie die der Community.
+- `bh_cust` sendet nur BLACKHOLE: Den anderen Namen in der Zeile `Community:` hat `bh_r1` hinzugefügt.
+- Denken Sie bei der letzten Antwort an `{bogus}/32`, das `bh_cust` irrtümlich ankündigt: Wem gehört
+  diese Adresse, und was würde aus ihrem Verkehr?
+""",
+    """
+**Indice 3.** Sur `bh_r1`, une fois la route acceptée :
+
+```
+vtysh -c "show bgp ipv4 unicast {victim}/32"
+```
+
+La ligne `Paths:` se termine par `inform peer to blackhole prefix` : FRR a reconnu la communauté.
+Cherchez cette phrase dans la section @@ref:rtbh@@ : le même point nomme ce que FRR ajoute alors de
+lui-même, avec ou sans votre ligne `set community`. La valeur et la RFC sont côte à côte, entre
+parenthèses et en gras, là où la section présente l'annonce du client.
+""": """
+**Hinweis 3.** Auf `bh_r1`, sobald die Route akzeptiert ist:
+
+```
+vtysh -c "show bgp ipv4 unicast {victim}/32"
+```
+
+Die Zeile `Paths:` endet mit `inform peer to blackhole prefix`: FRR hat die Community erkannt. Suchen
+Sie diesen Satz in Abschnitt @@ref:rtbh@@: Derselbe Punkt nennt, was FRR dann von sich aus hinzufügt,
+mit oder ohne Ihre Zeile `set community`. Der Wert und die RFC stehen nebeneinander, fett und in
+Klammern, dort, wo der Abschnitt die Ankündigung des Kunden vorstellt.
 """,
     """
 **Solution.** **{community}** ; RFC **7999** ; **no-export** ; **n'importe quel client pourrait faire
@@ -4122,6 +5488,81 @@ aus die Unterbrechung des Verkehrs zu `{svc}` (ein Ping alle {step} s, von `{src
    zwischen `bfd_r1` und `bfd_isp1`, **auf beiden Seiten**. Prüfen Sie `show bfd peers` und
    `show bgp neighbors`.
 3. Starten Sie erneut eine Bewertung: Die Unterbrechung muss kürzer als {max_outage} s sein.
+""",
+    """
+**Indice 1.** Le profil et la ligne `neighbor` qui l'utilise sont dans le bloc de la section
+@@ref:bfd@@, avec le calcul du temps de détection et ce que fait BGP sans BFD. Le profil de `bfd_isp1`
+se lit dans son `show running-config`.
+""": """
+**Hinweis 1.** Das Profil und die `neighbor`-Zeile, die es verwendet, stehen im Block von Abschnitt
+@@ref:bfd@@, zusammen mit der Berechnung der Erkennungszeit und dem Verhalten von BGP ohne BFD. Das
+Profil von `bfd_isp1` liest man in dessen `show running-config`.
+""",
+    """
+**Indice 2.**
+
+- `show bfd peers` vide sur `bfd_r1` : aucun voisin BGP n'utilise encore BFD. Définir le profil ne
+  suffit pas, il faut la ligne `neighbor … bfd profile`.
+- `Status: down` avec `Remote ID: 0` : l'autre côté ne répond pas. Il faut la même ligne sur `bfd_isp1`,
+  dans son propre `router bgp {as1}` (et non {our_as}), avec l'adresse de `bfd_r1` pour voisin.
+- Les deux intervalles du profil sont en millisecondes.
+- Lisez les intervalles en service dans `show bfd peers` (`Local timers`, `Remote timers`) :
+  `show bgp neighbors` affiche les valeurs par défaut même avec un profil.
+""": """
+**Hinweis 2.**
+
+- `show bfd peers` ist auf `bfd_r1` leer: Noch verwendet kein BGP-Nachbar BFD. Das Profil zu definieren
+  genügt nicht, es braucht die Zeile `neighbor … bfd profile`.
+- `Status: down` mit `Remote ID: 0`: Die andere Seite antwortet nicht. Dieselbe Zeile ist auf `bfd_isp1`
+  nötig, in dessen eigenem `router bgp {as1}` (nicht {our_as}), mit der Adresse von `bfd_r1` als
+  Nachbar.
+- Beide Intervalle des Profils sind in Millisekunden angegeben.
+- Lesen Sie die verwendeten Intervalle in `show bfd peers` (`Local timers`, `Remote timers`):
+  `show bgp neighbors` zeigt auch mit einem Profil die Standardwerte an.
+""",
+    """
+**Indice 3.** Sur `bfd_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{r1}
+```
+
+Sur `bfd_isp1`, qui a déjà le profil, de la même façon :
+
+```
+{isp1}
+```
+
+Quelques secondes plus tard, sur `bfd_r1` :
+
+```
+vtysh -c "show bfd peers" | grep -E "peer|Status|ultiplier|interval"
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+La session BFD doit être `Status: up` et la session BGP toujours établie. Lancez alors une évaluation.
+""": """
+**Hinweis 3.** Auf `bfd_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{r1}
+```
+
+Auf `bfd_isp1`, das das Profil bereits hat, genauso:
+
+```
+{isp1}
+```
+
+Einige Sekunden später auf `bfd_r1`:
+
+```
+vtysh -c "show bfd peers" | grep -E "peer|Status|ultiplier|interval"
+vtysh -c "show bgp ipv4 unicast summary"
+```
+
+Die BFD-Sitzung muss `Status: up` sein und die BGP-Sitzung weiterhin aufgebaut. Starten Sie dann eine
+Bewertung.
 """,
     """
 **Solution.**

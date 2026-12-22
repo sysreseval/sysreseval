@@ -487,7 +487,7 @@ class TestTexts:
         for name, text in texts.items():
             assert "{'" not in text and not re.search(r"(?<![${%])\{[a-z_][a-z0-9_]*\}", strip_instructor(text)), name
             for show in (False, True):
-                rendered = markdown_to_html(text, show_instructor=show)
+                rendered = markdown_to_html(text, show_instructor=show, hints=None if show else 0)
                 assert '```' not in rendered, (name, show)
                 lost = _words_lost(unwrap_instructor(text) if show else strip_instructor(text), rendered)
                 assert lost is None, (name, show, lost)

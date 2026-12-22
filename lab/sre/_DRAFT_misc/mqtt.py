@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Network
 from typing import Dict, List, Optional
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
@@ -1425,6 +1425,45 @@ avec `broker`.
    Supprimez-la.
 """).format(line=d.filter_line, firmware_topic=FIRMWARE_TOPIC, notice_topic=NOTICE_TOPIC, notice=d.notice,
             stale=STALE_TOPIC)
+            + hint(tr("""
+**Indice 1.** Les jokers `+` et `#` et les topics `$SYS` sont dans la section @@ref:topics@@, les
+options de `mosquitto_sub` et de `mosquitto_pub` dans la section @@ref:clients@@, la publication et la
+suppression d'un message retenu dans la section @@ref:retained@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Mettez toujours un filtre entre apostrophes. Sans elles, le shell prend un `#` seul pour un
+  commentaire (`-t argument given but no topic specified`) et remplace `$SYS` par rien : plus aucun
+  message n'arrive.
+- `Invalid subscription topic` : un joker ne remplace pas un niveau entier, ou `#` n'est pas le dernier.
+- Essayez chaque filtre une dizaine de secondes avec `-v`, et comparez à ce que montre `plant/#` : les
+  topics de la ligne {line} n'ont pas tous le même nombre de niveaux, et l'un des topics de l'usine
+  parle de température sans en être la mesure.
+- Un message retenu se vérifie avec un **nouvel** abonnement : `-F '%r %t %p'` affiche 1 au début de sa
+  ligne. Un message vide publié sans `-r` ne supprime rien.
+""").format(line=d.filter_line), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ops`, pour lire (`-W 10` arrête l'écoute au bout de dix secondes) :
+
+```
+mosquitto_sub -h broker -t 'plant/#' -v -W 10
+mosquitto_sub -h broker -t {firmware_topic} -C 1
+mosquitto_sub -h broker -t '$SYS/broker/version' -C 1
+```
+
+Pour écrire un filtre, partez d'un topic réel : remplacez par `+` chaque niveau qui peut prendre
+n'importe quelle valeur, gardez les autres, et finissez par `#` si tout ce qui suit convient. Essayez-le
+avec `mosquitto_sub -h broker -t '<votre filtre>' -v -W 10`.
+
+Pour publier l'avis et supprimer l'alarme :
+
+```
+mosquitto_pub -h broker -r -t {notice_topic} -m '{notice}'
+mosquitto_pub -h broker -r -t {stale} -n
+```
+""").format(firmware_topic=FIRMWARE_TOPIC, notice_topic=NOTICE_TOPIC, notice=d.notice,
+                  stale=STALE_TOPIC), level=3)
             + instructor(tr("""
 **Solution.** `mosquitto_sub -h broker -t 'plant/#' -v` montre `{hidden}`. Filtres : `plant/+/+/temperature`
 (pas `plant/#/temperature`, invalide ; et `plant/+/+/temperature` laisse de côté `{setpoint}`, qui a cinq
@@ -1446,7 +1485,13 @@ mosquitto_pub -h broker -r -t {stale} -n
 - filtre de tout ce qui concerne la ligne {line} : @@{{filter_line:.+}}@@
 - version du micrologiciel de l'automate de la ligne 1 : @@{{firmware:.+}}@@
 - version du broker (telle que `$SYS` la donne) : @@{{version:.+}}@@
-""").format(line=d.filter_line),
+""").format(line=d.filter_line)
+            + hint(tr("""
+**Indice 1.** Le topic des vibrations est le premier mot d'une ligne que `mosquitto_sub -v` affiche pour
+`plant/#` ; les deux filtres sont ceux que vous avez essayés (tableau des jokers, section
+@@ref:topics@@). La version du micrologiciel est le contenu du message retenu de l'automate, celle du
+broker le contenu de `$SYS/broker/version`.
+""")),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
         self.add_grade_element(title=no_tr("answer_hidden_topic"), max_grade=2, grade_part=part1,
@@ -1498,6 +1543,41 @@ Sections @@ref:qos@@ et @@ref:sessions@@.
 L'évaluation publie deux alarmes en QoS 1, puis se connecte comme `{historian}` et s'attend à les
 trouver en attente (la session doit encore exister ensuite : elle se déconnecte sans la nettoyer).
 """).format(historian=HISTORIAN)
+            + hint(tr("""
+**Indice 1.** Les trois QoS et la règle qui fixe celle d'une livraison sont dans la section @@ref:qos@@,
+les options `-q`, `-F` et `-d` dans la section @@ref:clients@@, la session persistante et la commande
+qui la crée dans la section @@ref:sessions@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le broker livre à la plus faible des deux QoS : sans `-q 2`, tout arrive en QoS 0. Et `mosquitto_sub`
+  n'affiche la QoS que si vous la demandez (`%q` dans `-F`, ou `-d`).
+- `-c` ne va pas sans `-i` (`You must provide a client id`), et l'abonnement a besoin de `-q 1` : le
+  broker ne garde pas les messages de QoS 0.
+- Essayez : l'historien déconnecté, publiez une alarme avec `mosquitto_pub -q 1`, puis reconnectez-le
+  avec `-i`, `-c` et `-q 1`. L'alarme doit arriver aussitôt.
+- Une connexion avec ce client id mais **sans** `-c` efface la session : il faut alors la recréer.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ops`, la QoS est le premier mot de chaque ligne de :
+
+```
+mosquitto_sub -h broker -q 2 -t 'plant/line1/#' -F '%q %t %p' -W 10
+```
+
+Les paquets reçus (`received`) et envoyés (`sending`) autour de chaque message s'affichent avec `-d` :
+
+```
+mosquitto_sub -h broker -q 2 -t 'plant/line1/#' -d -W 10
+```
+
+La session de l'historien (`-E` termine la commande dès que l'abonnement est fait) :
+
+```
+mosquitto_sub -h broker -i {historian} -c -q 1 -t '{alarms}' -E
+```
+""").format(historian=HISTORIAN, alarms=ALARM_FILTER), level=3)
             + instructor(tr("""
 **Solution.** `mosquitto_sub -h broker -q 2 -t 'plant/line1/#' -F '%q %t %p'` affiche la QoS de chaque
 message : `{t1}` en QoS {q1}, `{t2}` en QoS {q2}, `{t3}` en QoS {q3}. Un PUBLISH de QoS 1 est acquitté
@@ -1516,7 +1596,13 @@ mosquitto_sub -h broker -i {historian} -c -q 1 -t '{alarms}' -E
 - QoS de `{t3}` : @@{{qos3:>{choices}}}@@
 - paquet qui acquitte un PUBLISH de QoS 1 : @@{{qos1_ack:>{acks}}}@@
 - les quatre paquets d'une publication de QoS 2, dans l'ordre : @@{{qos2_packets:.+}}@@
-""").format(t1=QOS_TOPICS[0], t2=QOS_TOPICS[1], t3=QOS_TOPICS[2], choices=qos_choices, acks="|".join(ACK_CHOICES)),
+""").format(t1=QOS_TOPICS[0], t2=QOS_TOPICS[1], t3=QOS_TOPICS[2], choices=qos_choices, acks="|".join(ACK_CHOICES))
+            + hint(tr("""
+**Indice 1.** La QoS de chaque topic est ce que `%q` affiche avec un abonnement en QoS 2. Les paquets
+d'une publication de QoS 1 et de QoS 2 sont dans le tableau de la section @@ref:qos@@ ;
+`mosquitto_sub -d` les montre aussi, après un PUBLISH marqué `q1` et après un PUBLISH marqué `q2`.
+Séparez les quatre noms par des espaces.
+""")),
             cheat_answers={"final": q2_answers, "solve_part2": q2_answers},
         )
         for k in range(3):
@@ -1566,6 +1652,44 @@ systemd comme service **`{unit}`** :
 testament, puis le service doit revenir et s'annoncer de nouveau `online`.
 """).format(sensor=d.sensor_id, script=SENSOR_SCRIPT, unit=SENSOR_UNIT, topic=d.sensor_topic,
             keepalive=d.keepalive, status=d.status_topic, restart=RESTART_SEC)
+            + hint(tr("""
+**Indice 1.** Le testament, le message de naissance et les lignes d'une unité systemd sont dans la
+section @@ref:will@@, avec une commande proche de celle qu'il vous faut ; les options de `mosquitto_pub`
+sont dans la section @@ref:clients@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un `|` écrit dans `ExecStart=` n'est pas un tube mais un argument du programme (`systemctl status`
+  montre `"|"`), et rien n'est publié : mettez le tube dans un script.
+- `status=203/EXEC` : le script n'est pas exécutable (`Permission denied`), ou il lui manque la première
+  ligne `#!/bin/sh` (`Exec format error`).
+- Un `mosquitto_pub` par mesure se déconnecte proprement à chaque fois : son testament ne serait jamais
+  publié. Avec `-l`, une seule connexion reste ouverte.
+- Essayez : `mosquitto_sub -h broker -t {status} -v` dans un terminal, puis, sur `sensor`,
+  `systemctl kill -s KILL {unit}`. Vous devez lire `offline`, puis `online` deux secondes plus tard :
+  `online` se publie donc à **chaque** démarrage du service (`ExecStartPre=`).
+""").format(status=d.status_topic, unit=SENSOR_UNIT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sensor`, dans `/usr/local/bin/sensor-mqtt` :
+
+```
+{script}```
+
+dans `/etc/systemd/system/{unit}` :
+
+```
+{unit_text}```
+
+puis :
+
+```
+chmod 755 /usr/local/bin/sensor-mqtt
+systemctl daemon-reload
+systemctl enable --now {unit}
+```
+""").format(script=self.net_scheme.sol_sensor_script(), unit=SENSOR_UNIT,
+                  unit_text=self.net_scheme.sol_sensor_unit()), level=3)
             + instructor(tr("""
 **Solution.** `/usr/local/bin/sensor-mqtt` (mode 755) :
 
@@ -1587,7 +1711,13 @@ PINGREQ.
 - avec votre keepalive, au bout de combien de secondes de silence au plus le broker déclare-t-il le
   capteur mort : @@{{dead_after:[0-9.,]+}}@@
 - paquet que le capteur envoie quand il n'a rien publié depuis un moment : @@{{idle_packet:>{choices}}}@@
-""").format(choices="|".join(IDLE_CHOICES)),
+""").format(choices="|".join(IDLE_CHOICES))
+            + hint(tr("""
+**Indice 1.** Le délai se calcule avec votre keepalive et la règle du premier paragraphe de la section
+@@ref:will@@ ; le nom du paquet y est aussi. Pour le voir passer :
+`mosquitto_sub -h broker -t rien -d -k 5 -W 10`, le paquet que le client envoie (`sending`) cinq
+secondes après son abonnement.
+""")),
             cheat_answers={"final": q3_answers, "solve_part3": q3_answers},
         )
         temperature = find_messages(res.get("p3_temperature"), topic=d.sensor_topic)
@@ -1644,6 +1774,48 @@ thermostats sur `bms`. Configurez-le pour que :
 
 Les thermostats de `hvac` se connectent déjà avec leurs comptes : ils doivent continuer de fonctionner.
 """).format(admin=pw["admin"], dashboard=pw["dashboard"], thermo1=pw["thermo1"], thermo2=pw["thermo2"])
+            + hint(tr("""
+**Indice 1.** `mosquitto_passwd`, le fichier d'ACL et les lignes `pattern` sont dans la section
+@@ref:auth@@ ; les fichiers de configuration, et qui doit pouvoir lire les mots de passe et l'ACL, dans
+la section @@ref:broker@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le broker ne redémarre pas et son journal finit par `Unable to open pwfile` ou
+  `Unable to open acl_file` : le fichier est réservé à root, `chown mosquitto:mosquitto` le donne au
+  broker.
+- `mosquitto_passwd -c` vide le fichier avant d'écrire : seulement pour le premier compte.
+- Changez la ligne `allow_anonymous` de `bms.conf`. Un second fichier avec un autre `listener 1883`
+  arrête le broker (`Address already in use`).
+- Jugez chaque règle par ce que reçoit un observateur, pas par ce qu'affiche `mosquitto_pub` :
+  `mosquitto_sub -h bms -u admin -P '{admin}' -t 'bms/#' -v` doit montrer les mesures de `hvac`, et ne
+  rien montrer de ce que `dashboard` publie sous `bms/thermo1/`.
+""").format(admin=pw["admin"]), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bms`, dans `/etc/mosquitto/acl` :
+
+```
+{acl}```
+
+dans `/etc/mosquitto/conf.d/bms.conf`, à la place de ce qu'il contient :
+
+```
+{conf}```
+
+puis :
+
+```
+mosquitto_passwd -c -b /etc/mosquitto/passwd admin '{admin}'
+mosquitto_passwd -b /etc/mosquitto/passwd dashboard '{dashboard}'
+mosquitto_passwd -b /etc/mosquitto/passwd thermo1 '{thermo1}'
+mosquitto_passwd -b /etc/mosquitto/passwd thermo2 '{thermo2}'
+chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
+systemctl restart mosquitto
+```
+""").format(acl=self.net_scheme.sol_bms_acl(), conf=self.net_scheme.sol_bms_auth_conf(),
+                  admin=pw["admin"], dashboard=pw["dashboard"], thermo1=pw["thermo1"],
+                  thermo2=pw["thermo2"]), level=3)
             + instructor(tr("""
 **Solution.** Sur `bms` :
 
@@ -1675,7 +1847,13 @@ PUBACK avec un code de succès.
 
 - dans une ligne `pattern`, `%c` désigne : @@{pct_c:>le nom d'utilisateur|l'identifiant de client|le topic|le nom d'hôte du client}@@
 - un client MQTT 3.1.1 publie en QoS 1 sur un topic que l'ACL interdit ; il reçoit : @@{denied_puback:>un PUBACK avec un code de succès|un PUBACK avec le code non autorisé|aucun PUBACK|un DISCONNECT}@@
-"""),
+""")
+            + hint(tr("""
+**Indice 1.** `%c` : le commentaire de l'exemple de fichier d'ACL, section @@ref:auth@@. La publication
+interdite : le paragraphe sur les refus de la même section, le cas de MQTT 3.1.1 ; pour le voir, publiez
+avec `mosquitto_pub -d -q 1` et un compte qui n'en a pas le droit, et lisez ce que le client reçoit
+après son PUBLISH.
+""")),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
         secured = refused(res.get("p4_anon"))
@@ -1740,6 +1918,55 @@ port 1883 tel quel :
 Émettez ensuite un certificat client pour le CN `{console}` et connectez-vous **une fois** avec lui au
 port 8884 (depuis `ops`, par exemple) : le journal de `bms` doit le montrer.
 """).format(ca_dir=FACTORY_CA, host=bms_host, console=CONSOLE_CN)
+            + hint(tr("""
+**Indice 1.** Les commandes `openssl`, le listener TLS et celui qui demande un certificat au client sont
+dans la section @@ref:tls@@ ; le propriétaire à donner à la clé, dans la section @@ref:broker@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `openssl x509 -in bms.crt -noout -ext subjectAltName` doit afficher `DNS:{host}`. S'il répond
+  `No extensions in certificate`, `-extfile` manquait à la signature. `mosquitto_pub` accepte pourtant
+  ce certificat (il lit le CN), l'évaluation non.
+- `Unable to load server key file` dans le journal : la clé copiée est encore réservée à root.
+- Les options appartiennent au `listener` qui les précède : écrivez `cafile`, `certfile` et `keyfile`
+  sous **chacun** des deux, `require_certificate true` sous le seul 8884.
+- La ligne de connexion du journal doit finir par `u'{console}'`. Si ce nom n'y est pas, ou si le client
+  est refusé (`not authorised`), le CN n'est pas devenu le nom d'utilisateur : il manque une option au
+  8884.
+""").format(host=bms_host, console=CONSOLE_CN), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `bms`, les deux certificats :
+
+```
+cd {ca_dir}
+openssl req -new -newkey rsa:2048 -nodes -keyout bms.key -subj "/CN={host}" -out bms.csr
+openssl x509 -req -in bms.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+        -extfile <(printf "subjectAltName=DNS:{host}") -out bms.crt
+cp ca.crt /etc/mosquitto/ca_certificates/factory-ca.crt
+cp bms.crt bms.key {certs}/
+chown mosquitto:mosquitto {certs}/bms.key
+openssl req -new -newkey rsa:2048 -nodes -keyout {console}.key -subj "/CN={console}" -out {console}.csr
+openssl x509 -req -in {console}.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -out {console}.crt
+```
+
+Dans `/etc/mosquitto/conf.d/tls.conf` :
+
+```
+{conf}```
+
+Ajoutez à la fin de ce fichier, donc sous le listener 8884, l'option qui fait du CN le nom
+d'utilisateur, avec la valeur `true` : elle est dans la section @@ref:tls@@. Puis, toujours sur `bms` :
+
+```
+systemctl restart mosquitto
+cd {ca_dir}
+mosquitto_pub -h {host} -p 8884 --cafile ca.crt --cert {console}.crt --key {console}.key \\
+        -t bms/{console}/hello -m hello
+grep {console} /var/log/mosquitto/mosquitto.log
+```
+""").format(ca_dir=FACTORY_CA, host=bms_host, certs=MOSQUITTO_CERTS, console=CONSOLE_CN,
+                  conf=self.net_scheme.sol_bms_tls_conf().replace("use_identity_as_username true\n", "")), level=3)
             + instructor(tr("""
 **Solution.** Sur `bms` (`cd {ca_dir}`) :
 
@@ -1769,7 +1996,11 @@ Le journal montre `u'{console}'`.
 
 - port habituel de MQTT sur TLS : @@{{tls_port:[0-9]+}}@@
 - l'option d'un listener qui fait du CN du certificat du client son nom d'utilisateur : @@{{identity_option:>{options}}}@@
-""").format(options="|".join(OPTION_CHOICES)),
+""").format(options="|".join(OPTION_CHOICES))
+            + hint(tr("""
+**Indice 1.** Le port est donné au début de la section @@ref:tls@@ ; l'option, dans son paragraphe
+« Certificats clients », qui dit ce que fait chacune de celles du listener 8884.
+""")),
             cheat_answers={"final": q5_answers, "solve_part5": q5_answers},
         )
         tls_ok = answered(res.get("p5_tls"))
@@ -1825,6 +2056,31 @@ Le compte ne peut publier que sous `factory/{site}/` et ne lire que `cmd/{site}/
 passe.
 """).format(site=d.site, cloud=CLOUD_HOST, tls_port=MQTTS_PORT, certs=MOSQUITTO_CERTS, user=d.site_user,
             password=d.site_password, bridge=d.bridge_id)
+            + hint(tr("""
+**Indice 1.** Un bloc `connection` complet et le rôle de chaque mot d'une ligne `topic` sont dans la
+section @@ref:bridge@@ ; le répertoire où l'écrire et la commande qui l'applique, dans la section
+@@ref:broker@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `out` et `in` se lisent depuis `gw`. Finissez chaque préfixe par `/` : le broker le colle au motif tel
+  quel. `""` est un préfixe vide.
+- `mosquitto_sub -h gw -t '$SYS/broker/connection/#' -v` doit afficher 1. À 0, la raison est dans
+  `{log}` de `gw` : `not authorised` pour un mauvais compte ; `Connecting bridge` qui revient sans aucun
+  refus si `bridge_cafile` manque (le port attend du TLS).
+- Un pont à 1 ne prouve pas les préfixes : ce que le compte n'a pas le droit de publier est jeté sans un
+  mot. Écrivez pour chaque ligne le topic local et le topic distant qu'elle donne, et comparez-les aux
+  exemples de l'énoncé.
+""").format(log=MOSQUITTO_LOG), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gw`, dans `/etc/mosquitto/conf.d/bridge.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart mosquitto`.
+""").format(conf=self.net_scheme.sol_bridge_conf()), level=3)
             + instructor(tr("""
 **Solution.** `/etc/mosquitto/conf.d/bridge.conf` sur `gw` :
 
@@ -1839,7 +2095,12 @@ puis `systemctl restart mosquitto` ; `mosquitto_sub -h gw -t '$SYS/broker/connec
 
 - topic sur le cloud du message local `meters/m2/energy` : @@{{remote_topic:.+}}@@
 - topic local du message du cloud `cmd/{site}/valve/open` : @@{{local_topic:.+}}@@
-""").format(site=d.site),
+""").format(site=d.site)
+            + hint(tr("""
+**Indice 1.** Appliquez la règle « préfixe + motif » de la section @@ref:bridge@@. Les deux exemples de
+l'énoncé (`meters/m1/power` et `cmd/{site}/valve`) montrent ce qui change dans un topic et ce qui
+reste : ici, la partie qui reste est différente.
+""").format(site=d.site)),
             cheat_answers={"final": q6_answers, "solve_part6": q6_answers},
         )
         state = find_messages(res.get("p6_state"), topic=f"$SYS/broker/connection/{d.bridge_id}/state", retain=True)
@@ -1887,6 +2148,56 @@ comptes et leurs rôles de clients. L'afficheur doit de nouveau recevoir la pres
 Pistes : `systemctl status`, `journalctl -u`, le journal du broker, `ss -ltn`, `nft list ruleset`,
 `mosquitto_sub -d`, `tail -f {panel_log}`.
 """).format(topic=PRESS_TOPIC, press_env=PRESS_ENV, panel_log=PANEL_LOG, panel_env=PANEL_ENV, admin=l2pw["admin"])
+            + hint(tr("""
+**Indice 1.** Suivez l'ordre de la section @@ref:troubleshooting@@ : le broker, les comptes et les
+droits, les clients. Les réglages à lire sont `/etc/mosquitto/conf.d/line2.conf` et `/etc/mosquitto/acl`
+sur `legacy`, `{press_env}` et `{panel_env}` sur `kiosk` ; le journal du broker est `{log}`.
+""").format(log=MOSQUITTO_LOG, press_env=PRESS_ENV, panel_env=PANEL_ENV))
+            + hint(tr("""
+**Indice 2.**
+
+- Le broker, depuis `kiosk` : `nc -vz -w 4 legacy 1883`. `Connection refused` : il n'écoute pas sur le
+  réseau (`ss -ltn` sur `legacy`). `timed out` : un filtre jette les paquets (`nft list ruleset`).
+- Les comptes : `journalctl -u press-gateway` dit `not authorised` si le mot de passe est faux. Sinon,
+  écoutez tout comme `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`) : la pression
+  n'arrive pas, `press` n'a pas le droit de la publier ; elle arrive, le défaut est dans les droits de
+  `panel` ou son filtre.
+- Les clients : `already connected, closing old connection` répété dans le journal de `legacy`, deux
+  programmes ont le même client id. Sinon, comparez lettre à lettre le topic publié et le `TOPIC` de
+  `panel`.
+- Redémarrez `press-gateway` après chaque correction. Refusé une fois, il reste `active` mais ne publie
+  plus : son journal ne montre plus que `Broken pipe`.
+""").format(admin=l2pw["admin"]), level=2)
+            + hint(tr("""
+**Indice 3.** Quelles que soient les erreurs de votre projet, les fichiers doivent finir ainsi. Sur
+`legacy`, `/etc/mosquitto/conf.d/line2.conf` :
+
+```
+{broker}```
+
+`/etc/mosquitto/acl` :
+
+```
+{acl}```
+
+Si `nft list ruleset` montre une règle sur le port 1883 : `nft delete table inet filter`, et supprimez
+`/etc/nftables.conf`. Puis `systemctl restart mosquitto`.
+
+Sur `kiosk`, `{press_env}` :
+
+```
+{press}```
+
+`{panel_env}` :
+
+```
+{panel}```
+
+puis `systemctl restart press-gateway panel`.
+""").format(broker=self.net_scheme.legacy_conf(fixed=True),
+                  acl=self.net_scheme.legacy_acl(fixed=True), press_env=PRESS_ENV,
+                  press=self.net_scheme.press_env(fixed=True), panel_env=PANEL_ENV,
+                  panel=self.net_scheme.panel_env(fixed=True)), level=3)
             + instructor(tr("""
 **Solution.** Les erreurs de ce projet :
 
@@ -1932,6 +2243,31 @@ Section @@ref:mqtt5@@. Sur `gw` :
    doit jeter au bout de **{expiry} s**, et qui porte la propriété utilisateur `owner` = `{owner}`.
 """).format(serial_topic=SERIAL_TOPIC, asset=d.asked_asset, maintenance=MAINTENANCE_TOPIC, expiry=d.expiry,
             owner=d.owner)
+            + hint(tr("""
+**Indice 1.** `mosquitto_rr`, les propriétés `-D publish …` et leurs exemples sont dans la section
+@@ref:mqtt5@@ ; le message retenu, dans la section @@ref:retained@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `mosquitto_rr` qui attend sans rien afficher : personne n'écoute sur le topic donné à `-t`.
+  `unknown asset` : le nom de l'équipement est mal écrit. Le topic de réponse (`-e`) est à votre choix.
+- Une option `-D publish` par propriété ; `user-property` prend **deux** mots, un nom et une valeur
+  (`not enough arguments specified` si l'un manque).
+- Relisez l'avis comme un nouvel abonné :
+  `mosquitto_sub -h gw -V 5 -t {maintenance} -F '%r | %E | %P | %p' -C 1` affiche 1 (retenu), les
+  secondes qui lui restent, la propriété et le texte.
+""").format(maintenance=MAINTENANCE_TOPIC), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gw` :
+
+```
+mosquitto_rr -h gw -t {serial_topic} -e reply/gw -m {asset}
+mosquitto_pub -h gw -V 5 -r -t {maintenance} -m maintenance \\
+    -D publish message-expiry-interval {expiry} -D publish user-property owner {owner}
+```
+""").format(serial_topic=SERIAL_TOPIC, asset=d.asked_asset, maintenance=MAINTENANCE_TOPIC,
+                  expiry=d.expiry, owner=d.owner), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -1950,7 +2286,12 @@ Le numéro de série est `{serial}` ; « not authorised » vaut 0x87 = 135 ; la 
 - numéro de série de `{asset}` : @@{{serial:.+}}@@
 - code de raison (en décimal) de « not authorised » en MQTT 5 : @@{{reason_code:(0[xX])?[0-9a-fA-F]+}}@@
 - propriété de MQTT 5 qui remplace le drapeau clean session : @@{{session_property:>{choices}}}@@
-""").format(asset=d.asked_asset, choices="|".join(SESSION_CHOICES)),
+""").format(asset=d.asked_asset, choices="|".join(SESSION_CHOICES))
+            + hint(tr("""
+**Indice 1.** Le numéro de série est la réponse affichée par `mosquitto_rr`. Le code de raison est dans
+le premier point de la section @@ref:mqtt5@@, la propriété dans la liste qui le suit : lisez ce que
+chacune remplace ou fixe (la fin de la section @@ref:sessions@@ en parle aussi).
+""")),
             cheat_answers={"final": qm_answers, "solve_mqtt5": qm_answers},
         )
         self.add_grade_element(title=no_tr("answer_serial"), max_grade=2, grade_part=bonus5, bonus=True,
@@ -1986,6 +2327,30 @@ Section @@ref:coap@@. `plc` fait aussi tourner un serveur CoAP (`coap://plc.{dom
    machine. Lisez-le.
 2. Créez dessus, par un PUT, la ressource `ops/{name}` dont le contenu est `{nonce}` (exactement).
 """).format(domain=DOMAIN, name=d.coap_name, nonce=d.coap_nonce)
+            + hint(tr("""
+**Indice 1.** La découverte, le GET et le PUT ont chacun leur commande `coap-client` à la fin de la
+section @@ref:coap@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La liste tient sur une seule ligne : chaque ressource est un chemin entre `<` et `>` suivi de ses
+  attributs, et une virgule la sépare de la suivante.
+- `4.04 Not Found` : le chemin est faux. Reprenez-le tel que la liste le donne, sans les chevrons.
+- Un PUT réussi n'affiche rien : ajoutez `-v 6` dès le **premier**, il montre le code de la réponse. Le
+  même PUT refait ne crée plus la ressource, et son code n'est plus le même.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ops` :
+
+```
+coap-client -m get coap://plc.{domain}/.well-known/core
+coap-client -m put -v 6 coap://plc.{domain}/ops/{name} -e {nonce}
+```
+
+puis `coap-client -m get coap://plc.{domain}/<chemin>`, avec le chemin de la liste qui commence par
+`plant/`.
+""").format(domain=DOMAIN, name=d.coap_name, nonce=d.coap_nonce), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -2004,7 +2369,13 @@ suivantes) ; CoAP est sur le port UDP 5683.
 - code d'étalonnage : @@{{calibration:.+}}@@
 - port UDP de CoAP (sans DTLS) : @@{{coap_port:[0-9]+}}@@
 - code de réponse du serveur au PUT qui a créé votre ressource : @@{{put_code:>{codes}}}@@
-""").format(codes="|".join(CODE_CHOICES)),
+""").format(codes="|".join(CODE_CHOICES))
+            + hint(tr("""
+**Indice 1.** Le code d'étalonnage est ce qu'affiche le GET de la ressource de `plant/`. Le port est au
+début de la section @@ref:coap@@. Le code de réponse suit `c:` dans la ligne `t:ACK` de
+`coap-client -v 6`, et la liste des codes de la même section donne son nom ; si votre ressource existait
+déjà, refaites un PUT sur un autre nom de `ops/`.
+""")),
             cheat_answers={"final": qc_answers, "solve_coap": qc_answers},
         )
         self.add_grade_element(title=no_tr("answer_calibration"), max_grade=2, grade_part=bonusc, bonus=True,
@@ -3055,6 +3426,78 @@ Sections @@ref:topics@@ to @@ref:retained@@. Work from `ops` (or any machine) ag
 5. A retained alarm, raised by mistake, is shown to everyone who subscribes to `{stale}`. Delete it.
 """,
     """
+**Indice 1.** Les jokers `+` et `#` et les topics `$SYS` sont dans la section @@ref:topics@@, les
+options de `mosquitto_sub` et de `mosquitto_pub` dans la section @@ref:clients@@, la publication et la
+suppression d'un message retenu dans la section @@ref:retained@@.
+""": """
+**Hint 1.** The wildcards `+` and `#` and the `$SYS` topics are in section @@ref:topics@@, the options
+of `mosquitto_sub` and `mosquitto_pub` in section @@ref:clients@@, how to publish and delete a retained
+message in section @@ref:retained@@.
+""",
+    """
+**Indice 2.**
+
+- Mettez toujours un filtre entre apostrophes. Sans elles, le shell prend un `#` seul pour un
+  commentaire (`-t argument given but no topic specified`) et remplace `$SYS` par rien : plus aucun
+  message n'arrive.
+- `Invalid subscription topic` : un joker ne remplace pas un niveau entier, ou `#` n'est pas le dernier.
+- Essayez chaque filtre une dizaine de secondes avec `-v`, et comparez à ce que montre `plant/#` : les
+  topics de la ligne {line} n'ont pas tous le même nombre de niveaux, et l'un des topics de l'usine
+  parle de température sans en être la mesure.
+- Un message retenu se vérifie avec un **nouvel** abonnement : `-F '%r %t %p'` affiche 1 au début de sa
+  ligne. Un message vide publié sans `-r` ne supprime rien.
+""": """
+**Hint 2.**
+
+- Always put a filter between single quotes. Without them, the shell takes a `#` alone for a comment
+  (`-t argument given but no topic specified`) and replaces `$SYS` with nothing: no message arrives.
+- `Invalid subscription topic`: a wildcard does not replace a whole level, or `#` is not the last one.
+- Try each filter for about ten seconds with `-v`, and compare with what `plant/#` shows: the topics of
+  line {line} do not all have the same number of levels, and one topic of the plant speaks of a
+  temperature without being its measure.
+- A retained message is checked with a **new** subscription: `-F '%r %t %p'` prints 1 at the start of
+  its line. An empty message published without `-r` deletes nothing.
+""",
+    """
+**Indice 3.** Sur `ops`, pour lire (`-W 10` arrête l'écoute au bout de dix secondes) :
+
+```
+mosquitto_sub -h broker -t 'plant/#' -v -W 10
+mosquitto_sub -h broker -t {firmware_topic} -C 1
+mosquitto_sub -h broker -t '$SYS/broker/version' -C 1
+```
+
+Pour écrire un filtre, partez d'un topic réel : remplacez par `+` chaque niveau qui peut prendre
+n'importe quelle valeur, gardez les autres, et finissez par `#` si tout ce qui suit convient. Essayez-le
+avec `mosquitto_sub -h broker -t '<votre filtre>' -v -W 10`.
+
+Pour publier l'avis et supprimer l'alarme :
+
+```
+mosquitto_pub -h broker -r -t {notice_topic} -m '{notice}'
+mosquitto_pub -h broker -r -t {stale} -n
+```
+""": """
+**Hint 3.** On `ops`, to read (`-W 10` stops listening after ten seconds):
+
+```
+mosquitto_sub -h broker -t 'plant/#' -v -W 10
+mosquitto_sub -h broker -t {firmware_topic} -C 1
+mosquitto_sub -h broker -t '$SYS/broker/version' -C 1
+```
+
+To write a filter, start from a real topic: replace with `+` each level that may take any value, keep
+the others, and end with `#` if everything that follows is wanted. Try it with
+`mosquitto_sub -h broker -t '<your filter>' -v -W 10`.
+
+To publish the notice and delete the alarm:
+
+```
+mosquitto_pub -h broker -r -t {notice_topic} -m '{notice}'
+mosquitto_pub -h broker -r -t {stale} -n
+```
+""",
+    """
 **Solution.** `mosquitto_sub -h broker -t 'plant/#' -v` montre `{hidden}`. Filtres : `plant/+/+/temperature`
 (pas `plant/#/temperature`, invalide ; et `plant/+/+/temperature` laisse de côté `{setpoint}`, qui a cinq
 niveaux) et `plant/line{line}/#` (`plant/line{line}/+/+` manque les topics à cinq niveaux de la ligne).
@@ -3094,6 +3537,17 @@ mosquitto_pub -h broker -r -t {stale} -n
 - firmware version of the controller of line 1: @@{{firmware:.+}}@@
 - version of the broker (as `$SYS` gives it): @@{{version:.+}}@@
 """,
+    """
+**Indice 1.** Le topic des vibrations est le premier mot d'une ligne que `mosquitto_sub -v` affiche pour
+`plant/#` ; les deux filtres sont ceux que vous avez essayés (tableau des jokers, section
+@@ref:topics@@). La version du micrologiciel est le contenu du message retenu de l'automate, celle du
+broker le contenu de `$SYS/broker/version`.
+""": """
+**Hint 1.** The topic of the vibrations is the first word of a line that `mosquitto_sub -v` prints for
+`plant/#`; the two filters are the ones you tried (table of the wildcards, section @@ref:topics@@). The
+firmware version is the payload of the retained message of the controller, the version of the broker the
+payload of `$SYS/broker/version`.
+""",
     "le topic des vibrations": "the topic of the vibrations",
     "un filtre de toutes les températures, et de rien d'autre": "a filter of every temperature, and nothing else",
     "un filtre de tout ce qui concerne une ligne": "a filter of everything of one line",
@@ -3131,6 +3585,74 @@ The evaluation publishes two alarms at QoS 1, then connects as `{historian}` and
 them waiting (the session must still exist afterwards: it disconnects without cleaning it).
 """,
     """
+**Indice 1.** Les trois QoS et la règle qui fixe celle d'une livraison sont dans la section @@ref:qos@@,
+les options `-q`, `-F` et `-d` dans la section @@ref:clients@@, la session persistante et la commande
+qui la crée dans la section @@ref:sessions@@.
+""": """
+**Hint 1.** The three QoS levels and the rule that sets the one of a delivery are in section
+@@ref:qos@@, the options `-q`, `-F` and `-d` in section @@ref:clients@@, the persistent session and the
+command that creates it in section @@ref:sessions@@.
+""",
+    """
+**Indice 2.**
+
+- Le broker livre à la plus faible des deux QoS : sans `-q 2`, tout arrive en QoS 0. Et `mosquitto_sub`
+  n'affiche la QoS que si vous la demandez (`%q` dans `-F`, ou `-d`).
+- `-c` ne va pas sans `-i` (`You must provide a client id`), et l'abonnement a besoin de `-q 1` : le
+  broker ne garde pas les messages de QoS 0.
+- Essayez : l'historien déconnecté, publiez une alarme avec `mosquitto_pub -q 1`, puis reconnectez-le
+  avec `-i`, `-c` et `-q 1`. L'alarme doit arriver aussitôt.
+- Une connexion avec ce client id mais **sans** `-c` efface la session : il faut alors la recréer.
+""": """
+**Hint 2.**
+
+- The broker delivers at the lower of the two QoS: without `-q 2`, everything arrives at QoS 0. And
+  `mosquitto_sub` prints the QoS only if you ask for it (`%q` in `-F`, or `-d`).
+- `-c` does not go without `-i` (`You must provide a client id`), and the subscription needs `-q 1`: the
+  broker does not keep the QoS 0 messages.
+- Try it: with the historian disconnected, publish an alarm with `mosquitto_pub -q 1`, then connect it
+  again with `-i`, `-c` and `-q 1`. The alarm must arrive at once.
+- A connection with this client id but **without** `-c` erases the session: it must then be created
+  again.
+""",
+    """
+**Indice 3.** Sur `ops`, la QoS est le premier mot de chaque ligne de :
+
+```
+mosquitto_sub -h broker -q 2 -t 'plant/line1/#' -F '%q %t %p' -W 10
+```
+
+Les paquets reçus (`received`) et envoyés (`sending`) autour de chaque message s'affichent avec `-d` :
+
+```
+mosquitto_sub -h broker -q 2 -t 'plant/line1/#' -d -W 10
+```
+
+La session de l'historien (`-E` termine la commande dès que l'abonnement est fait) :
+
+```
+mosquitto_sub -h broker -i {historian} -c -q 1 -t '{alarms}' -E
+```
+""": """
+**Hint 3.** On `ops`, the QoS is the first word of each line of:
+
+```
+mosquitto_sub -h broker -q 2 -t 'plant/line1/#' -F '%q %t %p' -W 10
+```
+
+The packets received (`received`) and sent (`sending`) around each message are printed with `-d`:
+
+```
+mosquitto_sub -h broker -q 2 -t 'plant/line1/#' -d -W 10
+```
+
+The session of the historian (`-E` ends the command as soon as the subscription is made):
+
+```
+mosquitto_sub -h broker -i {historian} -c -q 1 -t '{alarms}' -E
+```
+""",
+    """
 **Solution.** `mosquitto_sub -h broker -q 2 -t 'plant/line1/#' -F '%q %t %p'` affiche la QoS de chaque
 message : `{t1}` en QoS {q1}, `{t2}` en QoS {q2}, `{t3}` en QoS {q3}. Un PUBLISH de QoS 1 est acquitté
 par un PUBACK ; en QoS 2 : PUBLISH, PUBREC, PUBREL, PUBCOMP.
@@ -3163,6 +3685,16 @@ mosquitto_sub -h broker -i {historian} -c -q 1 -t '{alarms}' -E
 - QoS of `{t3}`: @@{{qos3:>{choices}}}@@
 - packet that acknowledges a QoS 1 PUBLISH: @@{{qos1_ack:>{acks}}}@@
 - the four packets of a QoS 2 publication, in order: @@{{qos2_packets:.+}}@@
+""",
+    """
+**Indice 1.** La QoS de chaque topic est ce que `%q` affiche avec un abonnement en QoS 2. Les paquets
+d'une publication de QoS 1 et de QoS 2 sont dans le tableau de la section @@ref:qos@@ ;
+`mosquitto_sub -d` les montre aussi, après un PUBLISH marqué `q1` et après un PUBLISH marqué `q2`.
+Séparez les quatre noms par des espaces.
+""": """
+**Hint 1.** The QoS of each topic is what `%q` prints with a subscription at QoS 2. The packets of a
+QoS 1 and of a QoS 2 publication are in the table of section @@ref:qos@@; `mosquitto_sub -d` shows them
+too, after a PUBLISH marked `q1` and after a PUBLISH marked `q2`. Separate the four names with spaces.
 """,
     "la QoS de {topic}": "the QoS of {topic}",
     "l'acquittement de la QoS 1": "the acknowledgement of QoS 1",
@@ -3199,6 +3731,77 @@ service **`{unit}`**:
 
 At each evaluation, the service is killed (`systemctl kill -s KILL {unit}`): the broker must publish
 the will, then the service must come back and announce itself `online` again.
+""",
+    """
+**Indice 1.** Le testament, le message de naissance et les lignes d'une unité systemd sont dans la
+section @@ref:will@@, avec une commande proche de celle qu'il vous faut ; les options de `mosquitto_pub`
+sont dans la section @@ref:clients@@.
+""": """
+**Hint 1.** The last will, the birth message and the lines of a systemd unit are in section
+@@ref:will@@, with a command close to the one you need; the options of `mosquitto_pub` are in section
+@@ref:clients@@.
+""",
+    """
+**Indice 2.**
+
+- Un `|` écrit dans `ExecStart=` n'est pas un tube mais un argument du programme (`systemctl status`
+  montre `"|"`), et rien n'est publié : mettez le tube dans un script.
+- `status=203/EXEC` : le script n'est pas exécutable (`Permission denied`), ou il lui manque la première
+  ligne `#!/bin/sh` (`Exec format error`).
+- Un `mosquitto_pub` par mesure se déconnecte proprement à chaque fois : son testament ne serait jamais
+  publié. Avec `-l`, une seule connexion reste ouverte.
+- Essayez : `mosquitto_sub -h broker -t {status} -v` dans un terminal, puis, sur `sensor`,
+  `systemctl kill -s KILL {unit}`. Vous devez lire `offline`, puis `online` deux secondes plus tard :
+  `online` se publie donc à **chaque** démarrage du service (`ExecStartPre=`).
+""": """
+**Hint 2.**
+
+- A `|` written in `ExecStart=` is not a pipe but an argument of the program (`systemctl status` shows
+  `"|"`), and nothing is published: put the pipe in a script.
+- `status=203/EXEC`: the script is not executable (`Permission denied`), or its first line `#!/bin/sh`
+  is missing (`Exec format error`).
+- One `mosquitto_pub` per measure disconnects cleanly every time: its last will would never be
+  published. With `-l`, a single connection stays open.
+- Try it: `mosquitto_sub -h broker -t {status} -v` in one terminal, then, on `sensor`,
+  `systemctl kill -s KILL {unit}`. You must read `offline`, then `online` two seconds later: `online` is
+  therefore published at **every** start of the service (`ExecStartPre=`).
+""",
+    """
+**Indice 3.** Sur `sensor`, dans `/usr/local/bin/sensor-mqtt` :
+
+```
+{script}```
+
+dans `/etc/systemd/system/{unit}` :
+
+```
+{unit_text}```
+
+puis :
+
+```
+chmod 755 /usr/local/bin/sensor-mqtt
+systemctl daemon-reload
+systemctl enable --now {unit}
+```
+""": """
+**Hint 3.** On `sensor`, in `/usr/local/bin/sensor-mqtt`:
+
+```
+{script}```
+
+in `/etc/systemd/system/{unit}`:
+
+```
+{unit_text}```
+
+then:
+
+```
+chmod 755 /usr/local/bin/sensor-mqtt
+systemctl daemon-reload
+systemctl enable --now {unit}
+```
 """,
     """
 **Solution.** `/usr/local/bin/sensor-mqtt` (mode 755) :
@@ -3239,6 +3842,17 @@ PINGREQ.
 - with your keepalive, after how many seconds of silence at most does the broker declare the sensor
   dead: @@{{dead_after:[0-9.,]+}}@@
 - packet the sensor sends when it has nothing to publish for a while: @@{{idle_packet:>{choices}}}@@
+""",
+    """
+**Indice 1.** Le délai se calcule avec votre keepalive et la règle du premier paragraphe de la section
+@@ref:will@@ ; le nom du paquet y est aussi. Pour le voir passer :
+`mosquitto_sub -h broker -t rien -d -k 5 -W 10`, le paquet que le client envoie (`sending`) cinq
+secondes après son abonnement.
+""": """
+**Hint 1.** The delay is computed with your keepalive and the rule of the first paragraph of section
+@@ref:will@@; the name of the packet is there too. To see it:
+`mosquitto_sub -h broker -t rien -d -k 5 -W 10`, the packet that the client sends (`sending`) five
+seconds after its subscription.
 """,
     "le capteur publie ses températures": "the sensor publishes its temperatures",
     "le capteur se connecte avec son client id et son keepalive": "the sensor connects with its client id and keepalive",
@@ -3285,6 +3899,82 @@ thermostats on `bms`. Configure it so that:
   next ones too), with a `pattern` and `%u`.
 
 The thermostats of `hvac` already log in with their accounts: they must keep working.
+""",
+    """
+**Indice 1.** `mosquitto_passwd`, le fichier d'ACL et les lignes `pattern` sont dans la section
+@@ref:auth@@ ; les fichiers de configuration, et qui doit pouvoir lire les mots de passe et l'ACL, dans
+la section @@ref:broker@@.
+""": """
+**Hint 1.** `mosquitto_passwd`, the ACL file and the `pattern` lines are in section @@ref:auth@@; the
+configuration files, and who must be able to read the passwords and the ACL, in section @@ref:broker@@.
+""",
+    """
+**Indice 2.**
+
+- Le broker ne redémarre pas et son journal finit par `Unable to open pwfile` ou
+  `Unable to open acl_file` : le fichier est réservé à root, `chown mosquitto:mosquitto` le donne au
+  broker.
+- `mosquitto_passwd -c` vide le fichier avant d'écrire : seulement pour le premier compte.
+- Changez la ligne `allow_anonymous` de `bms.conf`. Un second fichier avec un autre `listener 1883`
+  arrête le broker (`Address already in use`).
+- Jugez chaque règle par ce que reçoit un observateur, pas par ce qu'affiche `mosquitto_pub` :
+  `mosquitto_sub -h bms -u admin -P '{admin}' -t 'bms/#' -v` doit montrer les mesures de `hvac`, et ne
+  rien montrer de ce que `dashboard` publie sous `bms/thermo1/`.
+""": """
+**Hint 2.**
+
+- The broker does not restart and its log ends with `Unable to open pwfile` or
+  `Unable to open acl_file`: the file is reserved to root, `chown mosquitto:mosquitto` gives it to the
+  broker.
+- `mosquitto_passwd -c` empties the file before it writes: only for the first account.
+- Change the `allow_anonymous` line of `bms.conf`. A second file with another `listener 1883` stops the
+  broker (`Address already in use`).
+- Judge each rule by what an observer receives, not by what `mosquitto_pub` prints:
+  `mosquitto_sub -h bms -u admin -P '{admin}' -t 'bms/#' -v` must show the measures of `hvac`, and
+  nothing of what `dashboard` publishes under `bms/thermo1/`.
+""",
+    """
+**Indice 3.** Sur `bms`, dans `/etc/mosquitto/acl` :
+
+```
+{acl}```
+
+dans `/etc/mosquitto/conf.d/bms.conf`, à la place de ce qu'il contient :
+
+```
+{conf}```
+
+puis :
+
+```
+mosquitto_passwd -c -b /etc/mosquitto/passwd admin '{admin}'
+mosquitto_passwd -b /etc/mosquitto/passwd dashboard '{dashboard}'
+mosquitto_passwd -b /etc/mosquitto/passwd thermo1 '{thermo1}'
+mosquitto_passwd -b /etc/mosquitto/passwd thermo2 '{thermo2}'
+chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
+systemctl restart mosquitto
+```
+""": """
+**Hint 3.** On `bms`, in `/etc/mosquitto/acl`:
+
+```
+{acl}```
+
+in `/etc/mosquitto/conf.d/bms.conf`, in place of what it holds:
+
+```
+{conf}```
+
+then:
+
+```
+mosquitto_passwd -c -b /etc/mosquitto/passwd admin '{admin}'
+mosquitto_passwd -b /etc/mosquitto/passwd dashboard '{dashboard}'
+mosquitto_passwd -b /etc/mosquitto/passwd thermo1 '{thermo1}'
+mosquitto_passwd -b /etc/mosquitto/passwd thermo2 '{thermo2}'
+chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
+systemctl restart mosquitto
+```
 """,
     """
 **Solution.** Sur `bms` :
@@ -3346,6 +4036,17 @@ with a success code.
 - in a `pattern` line, `%c` stands for: @@{pct_c:>the user name>>>le nom d'utilisateur|the client id>>>l'identifiant de client|the topic>>>le topic|the host name of the client>>>le nom d'hôte du client}@@
 - an MQTT 3.1.1 client publishes at QoS 1 on a topic the ACL forbids; it receives: @@{denied_puback:>a PUBACK with a success code>>>un PUBACK avec un code de succès|a PUBACK with the code not authorised>>>un PUBACK avec le code non autorisé|no PUBACK at all>>>aucun PUBACK|a DISCONNECT>>>un DISCONNECT}@@
 """,
+    """
+**Indice 1.** `%c` : le commentaire de l'exemple de fichier d'ACL, section @@ref:auth@@. La publication
+interdite : le paragraphe sur les refus de la même section, le cas de MQTT 3.1.1 ; pour le voir, publiez
+avec `mosquitto_pub -d -q 1` et un compte qui n'en a pas le droit, et lisez ce que le client reçoit
+après son PUBLISH.
+""": """
+**Hint 1.** `%c`: the comment of the example of an ACL file, section @@ref:auth@@. The forbidden
+publication: the paragraph on denials of the same section, the case of MQTT 3.1.1; to see it, publish
+with `mosquitto_pub -d -q 1` and an account that has no right to, and read what the client receives
+after its PUBLISH.
+""",
     "les clients anonymes sont refusés": "anonymous clients are refused",
     "un mauvais mot de passe est refusé": "a wrong password is refused",
     "dashboard lit les mesures": "dashboard reads the measures",
@@ -3385,6 +4086,99 @@ port 1883 as it is:
 
 Then issue a client certificate for the CN `{console}` and connect **once** with it to the port
 8884 (from `ops`, for instance): the log of `bms` must show it.
+""",
+    """
+**Indice 1.** Les commandes `openssl`, le listener TLS et celui qui demande un certificat au client sont
+dans la section @@ref:tls@@ ; le propriétaire à donner à la clé, dans la section @@ref:broker@@.
+""": """
+**Hint 1.** The `openssl` commands, the TLS listener and the one that asks the client for a
+certificate are in section @@ref:tls@@; the owner to give to the key is in section @@ref:broker@@.
+""",
+    """
+**Indice 2.**
+
+- `openssl x509 -in bms.crt -noout -ext subjectAltName` doit afficher `DNS:{host}`. S'il répond
+  `No extensions in certificate`, `-extfile` manquait à la signature. `mosquitto_pub` accepte pourtant
+  ce certificat (il lit le CN), l'évaluation non.
+- `Unable to load server key file` dans le journal : la clé copiée est encore réservée à root.
+- Les options appartiennent au `listener` qui les précède : écrivez `cafile`, `certfile` et `keyfile`
+  sous **chacun** des deux, `require_certificate true` sous le seul 8884.
+- La ligne de connexion du journal doit finir par `u'{console}'`. Si ce nom n'y est pas, ou si le client
+  est refusé (`not authorised`), le CN n'est pas devenu le nom d'utilisateur : il manque une option au
+  8884.
+""": """
+**Hint 2.**
+
+- `openssl x509 -in bms.crt -noout -ext subjectAltName` must print `DNS:{host}`. If it answers
+  `No extensions in certificate`, `-extfile` was missing when it was signed. `mosquitto_pub` accepts
+  such a certificate all the same (it reads the CN), the evaluation does not.
+- `Unable to load server key file` in the log: the copied key is still reserved to root.
+- The options belong to the `listener` before them: write `cafile`, `certfile` and `keyfile` under
+  **each** of the two, `require_certificate true` under 8884 only.
+- The connection line of the log must end with `u'{console}'`. If this name is not there, or if the
+  client is refused (`not authorised`), the CN has not become the user name: an option is missing on
+  8884.
+""",
+    """
+**Indice 3.** Sur `bms`, les deux certificats :
+
+```
+cd {ca_dir}
+openssl req -new -newkey rsa:2048 -nodes -keyout bms.key -subj "/CN={host}" -out bms.csr
+openssl x509 -req -in bms.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+        -extfile <(printf "subjectAltName=DNS:{host}") -out bms.crt
+cp ca.crt /etc/mosquitto/ca_certificates/factory-ca.crt
+cp bms.crt bms.key {certs}/
+chown mosquitto:mosquitto {certs}/bms.key
+openssl req -new -newkey rsa:2048 -nodes -keyout {console}.key -subj "/CN={console}" -out {console}.csr
+openssl x509 -req -in {console}.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -out {console}.crt
+```
+
+Dans `/etc/mosquitto/conf.d/tls.conf` :
+
+```
+{conf}```
+
+Ajoutez à la fin de ce fichier, donc sous le listener 8884, l'option qui fait du CN le nom
+d'utilisateur, avec la valeur `true` : elle est dans la section @@ref:tls@@. Puis, toujours sur `bms` :
+
+```
+systemctl restart mosquitto
+cd {ca_dir}
+mosquitto_pub -h {host} -p 8884 --cafile ca.crt --cert {console}.crt --key {console}.key \\
+        -t bms/{console}/hello -m hello
+grep {console} /var/log/mosquitto/mosquitto.log
+```
+""": """
+**Hint 3.** On `bms`, the two certificates:
+
+```
+cd {ca_dir}
+openssl req -new -newkey rsa:2048 -nodes -keyout bms.key -subj "/CN={host}" -out bms.csr
+openssl x509 -req -in bms.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+        -extfile <(printf "subjectAltName=DNS:{host}") -out bms.crt
+cp ca.crt /etc/mosquitto/ca_certificates/factory-ca.crt
+cp bms.crt bms.key {certs}/
+chown mosquitto:mosquitto {certs}/bms.key
+openssl req -new -newkey rsa:2048 -nodes -keyout {console}.key -subj "/CN={console}" -out {console}.csr
+openssl x509 -req -in {console}.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -out {console}.crt
+```
+
+In `/etc/mosquitto/conf.d/tls.conf`:
+
+```
+{conf}```
+
+Add at the end of this file, so under the listener 8884, the option that makes the CN the user name,
+with the value `true`: it is in section @@ref:tls@@. Then, still on `bms`:
+
+```
+systemctl restart mosquitto
+cd {ca_dir}
+mosquitto_pub -h {host} -p 8884 --cafile ca.crt --cert {console}.crt --key {console}.key \\
+        -t bms/{console}/hello -m hello
+grep {console} /var/log/mosquitto/mosquitto.log
+```
 """,
     """
 **Solution.** Sur `bms` (`cd {ca_dir}`) :
@@ -3442,6 +4236,13 @@ The log shows `u'{console}'`.
 - usual port of MQTT over TLS: @@{{tls_port:[0-9]+}}@@
 - the option of a listener that makes the CN of the client's certificate its user name: @@{{identity_option:>{options}}}@@
 """,
+    """
+**Indice 1.** Le port est donné au début de la section @@ref:tls@@ ; l'option, dans son paragraphe
+« Certificats clients », qui dit ce que fait chacune de celles du listener 8884.
+""": """
+**Hint 1.** The port is given at the start of section @@ref:tls@@; the option, in its paragraph on
+client certificates, which says what each of those of the listener 8884 does.
+""",
     "8883 : TLS avec un certificat de l'AC de l'usine": "8883: TLS with a certificate of the factory's CA",
     "8883 : le certificat porte le nom de bms": "8883: the certificate carries the name of bms",
     "8884 : un certificat de l'usine est accepté": "8884: a certificate of the factory is accepted",
@@ -3483,6 +4284,53 @@ The account may publish only under `factory/{site}/` and read only `cmd/{site}/`
 gets through.
 """,
     """
+**Indice 1.** Un bloc `connection` complet et le rôle de chaque mot d'une ligne `topic` sont dans la
+section @@ref:bridge@@ ; le répertoire où l'écrire et la commande qui l'applique, dans la section
+@@ref:broker@@.
+""": """
+**Hint 1.** A complete `connection` block and the role of each word of a `topic` line are in section
+@@ref:bridge@@; the directory where to write it and the command that applies it, in section
+@@ref:broker@@.
+""",
+    """
+**Indice 2.**
+
+- `out` et `in` se lisent depuis `gw`. Finissez chaque préfixe par `/` : le broker le colle au motif tel
+  quel. `""` est un préfixe vide.
+- `mosquitto_sub -h gw -t '$SYS/broker/connection/#' -v` doit afficher 1. À 0, la raison est dans
+  `{log}` de `gw` : `not authorised` pour un mauvais compte ; `Connecting bridge` qui revient sans aucun
+  refus si `bridge_cafile` manque (le port attend du TLS).
+- Un pont à 1 ne prouve pas les préfixes : ce que le compte n'a pas le droit de publier est jeté sans un
+  mot. Écrivez pour chaque ligne le topic local et le topic distant qu'elle donne, et comparez-les aux
+  exemples de l'énoncé.
+""": """
+**Hint 2.**
+
+- `out` and `in` are read from `gw`. End each prefix with `/`: the broker sticks it to the pattern as it
+  is. `""` is an empty prefix.
+- `mosquitto_sub -h gw -t '$SYS/broker/connection/#' -v` must print 1. At 0, the reason is in `{log}` of
+  `gw`: `not authorised` for a wrong account; `Connecting bridge` coming back without any refusal if
+  `bridge_cafile` is missing (the port expects TLS).
+- A bridge at 1 does not prove the prefixes: what the account may not publish is dropped without a word.
+  Write down for each line the local topic and the remote topic it gives, and compare them with the
+  examples of the task.
+""",
+    """
+**Indice 3.** Sur `gw`, dans `/etc/mosquitto/conf.d/bridge.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart mosquitto`.
+""": """
+**Hint 3.** On `gw`, in `/etc/mosquitto/conf.d/bridge.conf`:
+
+```
+{conf}```
+
+then `systemctl restart mosquitto`.
+""",
+    """
 **Solution.** `/etc/mosquitto/conf.d/bridge.conf` sur `gw` :
 
 ```
@@ -3509,6 +4357,15 @@ then `systemctl restart mosquitto`; `mosquitto_sub -h gw -t '$SYS/broker/connect
 
 - topic on the cloud of the local message `meters/m2/energy`: @@{{remote_topic:.+}}@@
 - local topic of the cloud's message `cmd/{site}/valve/open`: @@{{local_topic:.+}}@@
+""",
+    """
+**Indice 1.** Appliquez la règle « préfixe + motif » de la section @@ref:bridge@@. Les deux exemples de
+l'énoncé (`meters/m1/power` et `cmd/{site}/valve`) montrent ce qui change dans un topic et ce qui
+reste : ici, la partie qui reste est différente.
+""": """
+**Hint 1.** Apply the rule "prefix + pattern" of section @@ref:bridge@@. The two examples of the task
+(`meters/m1/power` and `cmd/{site}/valve`) show what changes in a topic and what stays: here, the part
+that stays is different.
 """,
     "le pont {bridge} est connecté": "the bridge {bridge} is connected",
     "il se connecte au cloud avec le compte et le client id du site": "it logs in to the cloud with the site's account and client id",
@@ -3548,6 +4405,97 @@ Hints: `systemctl status`, `journalctl -u`, the broker's log, `ss -ltn`, `nft li
 `mosquitto_sub -d`, `tail -f {panel_log}`.
 """,
     """
+**Indice 1.** Suivez l'ordre de la section @@ref:troubleshooting@@ : le broker, les comptes et les
+droits, les clients. Les réglages à lire sont `/etc/mosquitto/conf.d/line2.conf` et `/etc/mosquitto/acl`
+sur `legacy`, `{press_env}` et `{panel_env}` sur `kiosk` ; le journal du broker est `{log}`.
+""": """
+**Hint 1.** Follow the order of section @@ref:troubleshooting@@: the broker, the accounts and rights,
+the clients. The settings to read are `/etc/mosquitto/conf.d/line2.conf` and `/etc/mosquitto/acl` on
+`legacy`, `{press_env}` and `{panel_env}` on `kiosk`; the log of the broker is `{log}`.
+""",
+    """
+**Indice 2.**
+
+- Le broker, depuis `kiosk` : `nc -vz -w 4 legacy 1883`. `Connection refused` : il n'écoute pas sur le
+  réseau (`ss -ltn` sur `legacy`). `timed out` : un filtre jette les paquets (`nft list ruleset`).
+- Les comptes : `journalctl -u press-gateway` dit `not authorised` si le mot de passe est faux. Sinon,
+  écoutez tout comme `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`) : la pression
+  n'arrive pas, `press` n'a pas le droit de la publier ; elle arrive, le défaut est dans les droits de
+  `panel` ou son filtre.
+- Les clients : `already connected, closing old connection` répété dans le journal de `legacy`, deux
+  programmes ont le même client id. Sinon, comparez lettre à lettre le topic publié et le `TOPIC` de
+  `panel`.
+- Redémarrez `press-gateway` après chaque correction. Refusé une fois, il reste `active` mais ne publie
+  plus : son journal ne montre plus que `Broken pipe`.
+""": """
+**Hint 2.**
+
+- The broker, from `kiosk`: `nc -vz -w 4 legacy 1883`. `Connection refused`: it does not listen on the
+  network (`ss -ltn` on `legacy`). `timed out`: a filter drops the packets (`nft list ruleset`).
+- The accounts: `journalctl -u press-gateway` says `not authorised` if the password is wrong. Otherwise,
+  listen to everything as `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`): the
+  pressure does not arrive, `press` has no right to publish it; it arrives, the fault is in the rights
+  of `panel` or its filter.
+- The clients: `already connected, closing old connection` repeated in the log of `legacy`, two programs
+  have the same client id. Otherwise, compare letter by letter the published topic and the `TOPIC` of
+  `panel`.
+- Restart `press-gateway` after each correction. Refused once, it stays `active` but no longer
+  publishes: its journal then shows only `Broken pipe`.
+""",
+    """
+**Indice 3.** Quelles que soient les erreurs de votre projet, les fichiers doivent finir ainsi. Sur
+`legacy`, `/etc/mosquitto/conf.d/line2.conf` :
+
+```
+{broker}```
+
+`/etc/mosquitto/acl` :
+
+```
+{acl}```
+
+Si `nft list ruleset` montre une règle sur le port 1883 : `nft delete table inet filter`, et supprimez
+`/etc/nftables.conf`. Puis `systemctl restart mosquitto`.
+
+Sur `kiosk`, `{press_env}` :
+
+```
+{press}```
+
+`{panel_env}` :
+
+```
+{panel}```
+
+puis `systemctl restart press-gateway panel`.
+""": """
+**Hint 3.** Whatever the errors of your project, the files must end up like this. On `legacy`,
+`/etc/mosquitto/conf.d/line2.conf`:
+
+```
+{broker}```
+
+`/etc/mosquitto/acl`:
+
+```
+{acl}```
+
+If `nft list ruleset` shows a rule on port 1883: `nft delete table inet filter`, and remove
+`/etc/nftables.conf`. Then `systemctl restart mosquitto`.
+
+On `kiosk`, `{press_env}`:
+
+```
+{press}```
+
+`{panel_env}`:
+
+```
+{panel}```
+
+then `systemctl restart press-gateway panel`.
+""",
+    """
 **Solution.** Les erreurs de ce projet :
 
 """: """
@@ -3576,6 +4524,51 @@ Section @@ref:mqtt5@@. On `gw`:
    number. Ask it the serial number of **`{asset}`**.
 2. Publish on `{maintenance}` a retained message of your choice announcing a maintenance, which the
    broker must drop after **{expiry} s**, and which carries the user property `owner` = `{owner}`.
+""",
+    """
+**Indice 1.** `mosquitto_rr`, les propriétés `-D publish …` et leurs exemples sont dans la section
+@@ref:mqtt5@@ ; le message retenu, dans la section @@ref:retained@@.
+""": """
+**Hint 1.** `mosquitto_rr`, the `-D publish …` properties and their examples are in section
+@@ref:mqtt5@@; the retained message is in section @@ref:retained@@.
+""",
+    """
+**Indice 2.**
+
+- `mosquitto_rr` qui attend sans rien afficher : personne n'écoute sur le topic donné à `-t`.
+  `unknown asset` : le nom de l'équipement est mal écrit. Le topic de réponse (`-e`) est à votre choix.
+- Une option `-D publish` par propriété ; `user-property` prend **deux** mots, un nom et une valeur
+  (`not enough arguments specified` si l'un manque).
+- Relisez l'avis comme un nouvel abonné :
+  `mosquitto_sub -h gw -V 5 -t {maintenance} -F '%r | %E | %P | %p' -C 1` affiche 1 (retenu), les
+  secondes qui lui restent, la propriété et le texte.
+""": """
+**Hint 2.**
+
+- `mosquitto_rr` waiting without printing anything: nobody listens on the topic given to `-t`.
+  `unknown asset`: the name of the asset is misspelt. The response topic (`-e`) is yours to choose.
+- One `-D publish` option per property; `user-property` takes **two** words, a name and a value
+  (`not enough arguments specified` if one is missing).
+- Read the notice again as a new subscriber:
+  `mosquitto_sub -h gw -V 5 -t {maintenance} -F '%r | %E | %P | %p' -C 1` prints 1 (retained), the
+  seconds it has left, the property and the text.
+""",
+    """
+**Indice 3.** Sur `gw` :
+
+```
+mosquitto_rr -h gw -t {serial_topic} -e reply/gw -m {asset}
+mosquitto_pub -h gw -V 5 -r -t {maintenance} -m maintenance \\
+    -D publish message-expiry-interval {expiry} -D publish user-property owner {owner}
+```
+""": """
+**Hint 3.** On `gw`:
+
+```
+mosquitto_rr -h gw -t {serial_topic} -e reply/gw -m {asset}
+mosquitto_pub -h gw -V 5 -r -t {maintenance} -m maintenance \\
+    -D publish message-expiry-interval {expiry} -D publish user-property owner {owner}
+```
 """,
     """
 **Solution.**
@@ -3611,6 +4604,15 @@ The serial number is `{serial}`; "not authorised" is 0x87 = 135; the session exp
 - reason code (in decimal) of "not authorised" in MQTT 5: @@{{reason_code:(0[xX])?[0-9a-fA-F]+}}@@
 - property of MQTT 5 that replaces the clean session flag: @@{{session_property:>{choices}}}@@
 """,
+    """
+**Indice 1.** Le numéro de série est la réponse affichée par `mosquitto_rr`. Le code de raison est dans
+le premier point de la section @@ref:mqtt5@@, la propriété dans la liste qui le suit : lisez ce que
+chacune remplace ou fixe (la fin de la section @@ref:sessions@@ en parle aussi).
+""": """
+**Hint 1.** The serial number is the answer printed by `mosquitto_rr`. The reason code is in the first
+item of section @@ref:mqtt5@@, the property in the list that follows it: read what each of them replaces
+or sets (the end of section @@ref:sessions@@ speaks of it too).
+""",
     "une requête / réponse avec mosquitto_rr": "a request / response with mosquitto_rr",
     "un message retenu avec une expiration": "a retained message with a message expiry",
     "une propriété utilisateur": "a user property",
@@ -3629,6 +4631,51 @@ Section @@ref:coap@@. `plc` also runs a CoAP server (`coap://plc.{domain}`).
 
 1. List its resources: one of them, under `plant/`, holds the **calibration** code of a machine. Read it.
 2. Create on it, with a PUT, the resource `ops/{name}` whose content is `{nonce}` (exactly).
+""",
+    """
+**Indice 1.** La découverte, le GET et le PUT ont chacun leur commande `coap-client` à la fin de la
+section @@ref:coap@@.
+""": """
+**Hint 1.** Discovery, GET and PUT each have their `coap-client` command at the end of section
+@@ref:coap@@.
+""",
+    """
+**Indice 2.**
+
+- La liste tient sur une seule ligne : chaque ressource est un chemin entre `<` et `>` suivi de ses
+  attributs, et une virgule la sépare de la suivante.
+- `4.04 Not Found` : le chemin est faux. Reprenez-le tel que la liste le donne, sans les chevrons.
+- Un PUT réussi n'affiche rien : ajoutez `-v 6` dès le **premier**, il montre le code de la réponse. Le
+  même PUT refait ne crée plus la ressource, et son code n'est plus le même.
+""": """
+**Hint 2.**
+
+- The list is a single line: each resource is a path between `<` and `>` followed by its attributes, and
+  a comma separates it from the next one.
+- `4.04 Not Found`: the path is wrong. Take it as the list gives it, without the angle brackets.
+- A PUT that succeeds prints nothing: add `-v 6` from the **first** one, it shows the code of the
+  response. The same PUT done again no longer creates the resource, and its code is not the same.
+""",
+    """
+**Indice 3.** Sur `ops` :
+
+```
+coap-client -m get coap://plc.{domain}/.well-known/core
+coap-client -m put -v 6 coap://plc.{domain}/ops/{name} -e {nonce}
+```
+
+puis `coap-client -m get coap://plc.{domain}/<chemin>`, avec le chemin de la liste qui commence par
+`plant/`.
+""": """
+**Hint 3.** On `ops`:
+
+```
+coap-client -m get coap://plc.{domain}/.well-known/core
+coap-client -m put -v 6 coap://plc.{domain}/ops/{name} -e {nonce}
+```
+
+then `coap-client -m get coap://plc.{domain}/<path>`, with the path of the list that starts with
+`plant/`.
 """,
     """
 **Solution.**
@@ -3665,6 +4712,17 @@ next times); CoAP is on UDP port 5683.
 - calibration code: @@{{calibration:.+}}@@
 - UDP port of CoAP (without DTLS): @@{{coap_port:[0-9]+}}@@
 - response code of the server to the PUT that created your resource: @@{{put_code:>{codes}}}@@
+""",
+    """
+**Indice 1.** Le code d'étalonnage est ce qu'affiche le GET de la ressource de `plant/`. Le port est au
+début de la section @@ref:coap@@. Le code de réponse suit `c:` dans la ligne `t:ACK` de
+`coap-client -v 6`, et la liste des codes de la même section donne son nom ; si votre ressource existait
+déjà, refaites un PUT sur un autre nom de `ops/`.
+""": """
+**Hint 1.** The calibration code is what the GET of the resource of `plant/` prints. The port is at
+the start of section @@ref:coap@@. The response code follows `c:` in the `t:ACK` line of
+`coap-client -v 6`, and the list of codes of the same section gives its name; if your resource existed
+already, do a PUT on another name of `ops/`.
 """,
     "découverte et GET": "discovery and GET",
     "une ressource créée par PUT": "a resource created by PUT",

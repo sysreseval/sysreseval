@@ -29,7 +29,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict, List, Sequence, Tuple
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_mac_address
 from bridging import normalize_mac
@@ -1577,6 +1577,51 @@ lui-même (le client `localhost`, secret `testing123`, **ne le supprimez pas** :
 
 À la fin, laissez FreeRADIUS tourner comme service (`systemctl start freeradius`).
 """).format(sw_ip=d.ip('sw'), secret=d.sw_secret, alice=P("alice"), bob=P("bob"), msg=d.reply_message)
+            + hint(tr("""
+**Indice 1.** Les fichiers `clients.conf` et `users`, avec un exemple de client et d'entrée, sont dans la section
+@@ref:freeradius@@, comme le mode debug et les options de `radtest`. Les valeurs de votre instance
+sont aussi dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Quand `radtest` n'obtient aucune réponse, `/var/log/freeradius/radius.log` dit pourquoi :
+  `unknown client` (adresse absente de `clients.conf`, ou service pas redémarré), ou
+  `Shared secret is incorrect`.
+- FreeRADIUS lit ses fichiers à son démarrage : redémarrez-le après chaque modification. Arrêtez le
+  service avant `freeradius -X`, qui sinon s'arrête sur `Address already in use`.
+- La ligne de `Reply-Message` est sous celle de `bob`, et indentée. Sinon FreeRADIUS ne démarre
+  plus : `freeradius -XC` donne le fichier, la ligne et l'erreur
+  (`Parse error (check) for entry Reply-Message`).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `radius`, à la fin de `/etc/freeradius/3.0/clients.conf` :
+
+```
+client sw {{
+	ipaddr = {sw}
+	secret = {secret}
+	shortname = sw
+}}
+```
+
+En tête de `/etc/freeradius/3.0/users` :
+
+```
+alice	Cleartext-Password := "{alice}"
+
+bob	Cleartext-Password := "{bob}"
+	Reply-Message := "{msg}"
+```
+
+Puis `systemctl restart freeradius` sur `radius`, et les essais depuis `sw` :
+
+```
+radtest alice {alice} radius.corp.lan 0 {secret}
+radtest -t chap alice {alice} radius.corp.lan 0 {secret}
+radtest bob {bob} radius.corp.lan 0 {secret}
+```
+""").format(sw=d.ip('sw'), secret=d.sw_secret, alice=P("alice"), bob=P("bob"), msg=d.reply_message), level=3)
             + instructor(tr("""
 **Solution.** À la fin de `clients.conf` :
 """) + code("""
@@ -1621,6 +1666,45 @@ Sur `radius`, capturez le trafic RADIUS (`tcpdump -i eth0 -n -vv udp port 1812 o
 - Code numérique d'un paquet `Access-Accept` : @@{accept_code:[0-9]+}@@
 - Dans la capture, l'attribut `User-Password` est : @@{password:>lisible en clair>>>clear|masqué (MD5 du secret et de l'authentificateur)>>>hidden|absent>>>absent}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les paquets de RADIUS, leurs attributs et la façon dont le mot de passe voyage sont dans la section
+@@ref:radius@@ ; `man tcpdump` donne le sens de `-n` et de `-vv`.
+"""))
+            + hint(tr("""
+**Indice 1.** Pour les champs : les deux ports sont dans `/etc/services` (`radius` et `radius-acct`) et à la fin de
+la sortie de `freeradius -X` (`Listening on auth address`, `Listening on acct address`) ; le code est
+le nombre entre parenthèses après le nom de la réponse, dans la capture ; pour `User-Password`,
+comparez ce que `tcpdump -vv` affiche au mot de passe que vous avez tapé.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lancez `tcpdump` avant `radtest`, avec `-vv` : c'est cette option qui détaille les attributs.
+- `radtest` n'envoie que des demandes d'authentification : aucun paquet de comptabilité ne passe
+  pendant ce test. Le second port se lit donc ailleurs, dans ce que FreeRADIUS écoute sur `radius`.
+- Lisez la réponse d'un essai réussi : avec un mauvais mot de passe, c'est un autre paquet, qui a un
+  autre code.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `radius`, la capture :
+
+```
+tcpdump -i eth0 -n -vv host {sw}
+```
+
+Pendant ce temps, depuis `sw`, un essai réussi :
+
+```
+radtest alice {alice} radius.corp.lan 0 {secret}
+```
+
+Dans la capture, la ligne qui suit les adresses donne le nom de chaque paquet et son code entre
+parenthèses ; les attributs viennent dessous, chacun avec sa valeur. Pour les ports, sur `radius` :
+
+```
+grep '^radius' /etc/services
+```
+""").format(sw=d.ip('sw'), alice=P("alice"), secret=d.sw_secret), level=3)
             + instructor(tr("""
 **Solution.** 1812, 1813, code 2 (`Access-Request` 1, `Access-Reject` 3) ; `User-Password` est masqué
 (XOR avec MD5(secret + Request Authenticator)), mais pas chiffré au sens moderne : qui connaît le secret
@@ -1655,6 +1739,65 @@ bases des personnes et des groupes, filtre d'appartenance aux groupes ; activez-
 authentifier les comptes trouvés dans l'annuaire **par un bind LDAP** (`Auth-Type LDAP`). Testez :
 `radtest emma MOT_DE_PASSE 127.0.0.1 0 testing123` doit répondre `Access-Accept`.
 """).format(dn=LDAP_RADIUS_DN, pw=d.ldap_radius_password)
+            + hint(tr("""
+**Indice 1.** Les réglages du module, le lien qui l'active et les deux blocs prévus en commentaire sont dans la
+section @@ref:rlm-ldap@@ ; les fichiers sont `mods-available/ldap` et `sites-available/default`, dans
+`/etc/freeradius/3.0`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `No Auth-Type found` en mode debug : cherchez plus haut. `Ignoring "ldap"`, le lien dans
+  `mods-enabled` manque ; `User object found at DN`, la personne est trouvée, mais le bloc
+  d'`authorize` est encore en commentaire.
+- `Unknown or invalid value "ldap" for attribute Auth-Type` au démarrage : il manque l'autre bloc,
+  celui d'`authenticate`. Les deux vont ensemble.
+- Un mauvais mot de passe du compte de service empêche FreeRADIUS de démarrer
+  (`Bind credentials incorrect`). `freeradius -XC` ne le voit pas : lancez `freeradius -X`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `/etc/freeradius/3.0/mods-available/ldap`, ces lignes à la place de celles du même nom (trois
+d'entre elles sont en commentaire), sans toucher au reste :
+
+```
+ldap {{
+	server = 'ldap.corp.lan'
+	identity = '{dn}'
+	password = '{pw}'
+	base_dn = 'dc=corp,dc=lan'
+	user {{
+		base_dn = "ou=people,${{..base_dn}}"
+	}}
+	group {{
+		base_dn = "ou=groups,${{..base_dn}}"
+		membership_filter = "(|(member=%{{control:${{..user_dn}}}})(memberUid=%{{%{{Stripped-User-Name}}:-%{{User-Name}}}}))"
+	}}
+}}
+```
+
+Dans `/etc/freeradius/3.0/sites-available/default`, enlevez les `#` de deux blocs : celui qui suit
+`-ldap` dans `authorize`, et `Auth-Type LDAP` dans `authenticate`. Ils deviennent :
+
+```
+	if ((ok || updated) && User-Password && !control:Auth-Type) {{
+		update control {{
+			&Auth-Type := ldap
+		}}
+	}}
+
+	Auth-Type LDAP {{
+		ldap
+	}}
+```
+
+Puis le lien, le redémarrage et l'essai :
+
+```
+ln -s ../mods-available/ldap /etc/freeradius/3.0/mods-enabled/ldap
+systemctl restart freeradius
+radtest emma {emma} 127.0.0.1 0 testing123
+```
+""").format(dn=LDAP_RADIUS_DN, pw=d.ldap_radius_password, emma=P("emma")), level=3)
             + instructor(tr("""
 **Solution.** `mods-available/ldap` (puis `ln -s ../mods-available/ldap mods-enabled/ldap`) :
 """) + code("""
@@ -1722,6 +1865,58 @@ poste son VLAN (section @@ref:rlm-ldap@@). Pour les comptes trouvés dans l'annu
 fichier `users` (partie 1) ne sont pas concernés.
 """).format(staff=STAFF_GROUP, guest=GUEST_GROUP, vlan_staff=d.vlan_staff, vlan_guest=d.vlan_guest,
             timeout=d.guest_timeout)
+            + hint(tr("""
+**Indice 1.** Les attributs du VLAN, le test `LDAP-Group` et la façon de refuser sont à la fin de la section
+@@ref:rlm-ldap@@ ; la syntaxe d'unlang (`if`, `elsif`, `update reply`), dans la section
+@@ref:freeradius@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La politique se place après `-ldap` dans `authorize` : avant, `control:LDAP-UserDn` n'existe pas
+  encore et rien n'est testé.
+- Entourez-la d'un `if (&control:LDAP-UserDn)` : sans lui, le `reject` final refuserait aussi les
+  utilisateurs du fichier `users`.
+- Si `emma` est refusée, cherchez dans le mode debug `Checking for user in group objects` : sans
+  cette ligne, `membership_filter` est encore en commentaire dans `mods-available/ldap`. Quand le
+  groupe est reconnu, `User found in group object` la suit.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans la section `authorize` de `/etc/freeradius/3.0/sites-available/default`, juste après le bloc qui
+pose `Auth-Type` (question précédente) :
+
+```
+	if (&control:LDAP-UserDn) {{
+		if (LDAP-Group == "{staff}") {{
+			update reply {{
+				&Tunnel-Type := VLAN
+				&Tunnel-Medium-Type := IEEE-802
+				&Tunnel-Private-Group-Id := "{vlan_staff}"
+			}}
+		}}
+		elsif (LDAP-Group == "{guest}") {{
+			update reply {{
+				&Tunnel-Type := VLAN
+				&Tunnel-Medium-Type := IEEE-802
+				&Tunnel-Private-Group-Id := "{vlan_guest}"
+				&Session-Timeout := {timeout}
+			}}
+		}}
+		else {{
+			reject
+		}}
+	}}
+```
+
+Puis, sur `radius` :
+
+```
+systemctl restart freeradius
+radtest hugo {hugo} 127.0.0.1 0 testing123
+radtest ines {ines} 127.0.0.1 0 testing123
+```
+""").format(staff=STAFF_GROUP, guest=GUEST_GROUP, vlan_staff=d.vlan_staff, vlan_guest=d.vlan_guest,
+                  timeout=d.guest_timeout, hugo=P("hugo"), ines=P("ines")), level=3)
             + instructor(tr("""
 **Solution.** Dans `authorize`, après le bloc `Auth-Type LDAP` de la question précédente :
 """) + code("""
@@ -1782,6 +1977,65 @@ le reste est le mot de passe ; les deux doivent être bons. Les autres utilisate
 Testez : `radtest remy "{pw}$(oathtool --totp -b {secret})" 127.0.0.1 0 testing123` → `Access-Accept`,
 le mot de passe seul → `Access-Reject`.
 """).format(pw=P("remy"), secret=d.totp_secret)
+            + hint(tr("""
+**Indice 1.** Le découpage du mot de passe et les attributs que compare le module `totp` sont dans la section
+@@ref:totp@@ ; le rôle d'`authorize` et d'`authenticate`, et le format du fichier `users`, dans la
+section @@ref:freeradius@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `totp` ne va pas dans `authorize` : au démarrage, FreeRADIUS répond
+  `"totp" modules aren't allowed in 'authorize' sections`. Il s'appelle dans `Auth-Type PAP`, après
+  `pap`.
+- Le découpage se place après `files`, qui lit le secret de `remy`, et avant `pap`, qui compare le
+  mot de passe.
+- `[pap] = ok` puis `[totp] = reject` en mode debug : le mot de passe est bon, pas le code. Dans ce
+  mode, un code accepté une fois est refusé la fois suivante : attendez que `oathtool` en affiche un
+  autre.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** En tête de `/etc/freeradius/3.0/users` :
+
+```
+remy	Cleartext-Password := "{pw}", TOTP-Secret := "{secret}"
+```
+
+Dans `/etc/freeradius/3.0/sites-available/default`, juste avant la ligne `pap` d'`authorize` :
+
+```
+	if (&control:TOTP-Secret) {{
+		if (&User-Password =~ /^(.*)([0-9]{{6}})$/) {{
+			update request {{
+				&User-Password := "%{{1}}"
+				&TOTP-Password := "%{{2}}"
+			}}
+		}}
+		else {{
+			reject
+		}}
+	}}
+```
+
+Dans `authenticate`, à la place du bloc `Auth-Type PAP` :
+
+```
+	Auth-Type PAP {{
+		pap
+		if (&control:TOTP-Secret) {{
+			totp
+		}}
+	}}
+```
+
+Puis, sur `radius` :
+
+```
+ln -s ../mods-available/totp /etc/freeradius/3.0/mods-enabled/totp
+systemctl restart freeradius
+radtest remy "{pw}$(oathtool --totp -b {secret})" 127.0.0.1 0 testing123
+```
+""").format(pw=P("remy"), secret=d.totp_secret), level=3)
             + instructor(tr("""
 **Solution.** Dans `users` :
 """) + code("""
@@ -1840,6 +2094,29 @@ D'après la section @@ref:totp@@ et `oathtool --totp -v -b SECRET` :
 - Durée de validité d'un code (pas de temps), en secondes : @@{step:[0-9]+}@@
 - Nombre de chiffres d'un code : @@{digits:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:totp@@ dit d'où vient un code ; `man oathtool` décrit `--totp`, `-b` et `-v`. Le
+secret de `remy` est dans la question précédente, mais n'importe quel secret en base32 convient.
+"""))
+            + hint(tr("""
+**Indice 1.** Pour les champs : ce sont les lignes `Step size (seconds)` et `Digits` de `oathtool --totp -v`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Sans `-v`, `oathtool` n'affiche que le code du moment ; avec `-v`, les paramètres du calcul le
+  précèdent.
+- Ne prenez pas `Counter` pour une durée : c'est le nombre de pas écoulés depuis 1970. Deux commandes
+  lancées pendant le même pas affichent le même code.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `radius`, la première commande donne les paramètres, la seconde compte les caractères d'un code :
+
+```
+oathtool --totp -v -b {secret}
+oathtool --totp -b {secret} | tr -d '\\n' | wc -c
+```
+""").format(secret=d.totp_secret), level=3)
             + instructor(tr("""
 **Solution.** 30 secondes, 6 chiffres (HMAC-SHA1 du compteur `temps // 30`, tronqué). Évaluation :
 `answer_totp_step`, `answer_totp_digits` (1 point chacun).
@@ -1869,6 +2146,57 @@ Sur `radius` :
    groupe tout autre utilisateur ; `auditor` reste accepté ailleurs (par exemple depuis `localhost`).
 """).format(ip=d.ip('router'), secret=d.router_secret, netadmin=P("netadmin"), auditor=P("auditor"),
             hg=DEVICES_HUNTGROUP)
+            + hint(tr("""
+**Indice 1.** La fin de la section @@ref:device-admin@@ décrit les *huntgroups* ; l'ordre des entrées de `users` et
+le sens de `==`, `:=` et `!~` sont dans la section @@ref:freeradius@@. Le fichier des groupes est
+`mods-config/preprocess/huntgroups`, dans `/etc/freeradius/3.0`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `auditor` accepté depuis `router` : la règle `DEFAULT` n'est pas la première du fichier, et
+  l'entrée d'`auditor` a terminé la recherche avant elle. En mode debug, `Matched entry … at line N`
+  nomme l'entrée retenue.
+- Sur une ligne de `users`, ce qui se compare s'écrit avec `==` ou `!~` (`Huntgroup-Name`,
+  `User-Name`), ce qui se pose avec `:=` (`Auth-Type`).
+- Essayez chaque compte de deux endroits : depuis `router` avec son secret, puis depuis `radius` avec
+  le client `localhost`. `radtest` met dans `NAS-IP-Address` l'adresse de la machine où il tourne.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `radius`, à la fin de `/etc/freeradius/3.0/clients.conf` :
+
+```
+client router {{
+	ipaddr = {ip}
+	secret = {secret}
+	shortname = router
+}}
+```
+
+À la fin de `/etc/freeradius/3.0/mods-config/preprocess/huntgroups` :
+
+```
+{hg}	NAS-IP-Address == {ip}
+```
+
+Tout en haut de `/etc/freeradius/3.0/users`, avant les autres entrées :
+
+```
+DEFAULT	Huntgroup-Name == "{hg}", User-Name !~ "^(netadmin)$", Auth-Type := Reject
+
+netadmin	Cleartext-Password := "{netadmin}"
+
+auditor	Cleartext-Password := "{auditor}"
+```
+
+Puis `systemctl restart freeradius`, et l'essai depuis `router` (accepté, puis refusé) :
+
+```
+radtest netadmin {netadmin} radius.corp.lan 0 {secret}
+radtest auditor {auditor} radius.corp.lan 0 {secret}
+```
+""").format(ip=d.ip('router'), secret=d.router_secret, hg=DEVICES_HUNTGROUP, netadmin=P("netadmin"),
+                  auditor=P("auditor")), level=3)
             + instructor(tr("""
 **Solution.** `clients.conf` : un bloc `client router` (adresse, secret, `shortname = router`) ;
 `mods-config/preprocess/huntgroups` :
@@ -1910,6 +2238,41 @@ local `{rescue}`) doit continuer à fonctionner, même si `radius` ne répond pa
 Testez depuis une autre machine (`ssh netadmin@router.corp.lan` depuis `srv`, par exemple) : `netadmin`
 entre avec son mot de passe RADIUS, `auditor` est refusé, `rescue` entre.
 """).format(rescue=P("rescue"))
+            + hint(tr("""
+**Indice 1.** Le format de `/etc/pam_radius_auth.conf`, la ligne de `/etc/pam.d/sshd` et l'effet de `sufficient`
+sont dans la section @@ref:device-admin@@. Le secret est celui de `router` sur `radius` (question
+précédente).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Remplacez tout le contenu de `/etc/pam_radius_auth.conf` : avec les serveurs d'exemple du fichier
+  installé, le module s'arrête sur `Failed bind to vrf-blue: No such device`.
+- Après un refus, lisez `/var/log/auth.log` sur `router`. `All RADIUS servers failed to respond` : le
+  secret n'est pas celui de `clients.conf`, ou `radius` ne répond pas.
+- PAM relit ses fichiers à chaque connexion : rien à redémarrer sur `router`.
+- Pour `rescue`, arrêtez FreeRADIUS un instant sur `radius` : la connexion prend quelques secondes de
+  plus, le délai du module, puis réussit.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `router`, tout le contenu de `/etc/pam_radius_auth.conf` :
+
+```
+radius.corp.lan	{secret}	3
+```
+
+Dans `/etc/pam.d/sshd`, cette ligne juste avant `@include common-auth` :
+
+```
+auth	sufficient	pam_radius_auth.so
+```
+
+Puis, sur `router` :
+
+```
+chmod 600 /etc/pam_radius_auth.conf
+```
+""").format(secret=d.router_secret), level=3)
             + instructor(tr("""
 **Solution.** `/etc/pam_radius_auth.conf` (mode 600) :
 """) + code("""
@@ -1955,6 +2318,79 @@ du système : rien de bon pour du 802.1X (section @@ref:eap@@). La CA de l'entre
    `carol`, en vérifiant le certificat du serveur (`ca_cert`, `domain_match="radius.corp.lan"`), et
    EAP-TLS avec un certificat client signé par la CA, que vous fabriquez aussi.
 """).format(carol=P("carol"))
+            + hint(tr("""
+**Indice 1.** Les réglages du module (`tls-config tls-common`, `default_eap_type`) et les fichiers d'`eapol_test`
+sont dans la section @@ref:eap@@ ; le module se règle dans `/etc/freeradius/3.0/mods-available/eap`.
+Pour le certificat : `openssl req`, puis `openssl x509 -req` avec la CA.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- FreeRADIUS ne démarre plus et `freeradius -X` finit par `Instantiation failed for module "eap"` :
+  la clé, créée par root en mode 600, n'est pas lisible par `freerad`.
+- `default_eap_type` est plusieurs fois dans le fichier : changez le premier, directement dans
+  `eap {`. Ceux de `ttls` et de `peap` choisissent la méthode à l'intérieur du tunnel.
+- Dans la sortie d'`eapol_test`, `CTRL-EVENT-EAP-TLS-CERT-ERROR` donne la raison d'un refus du
+  certificat : `self-signed certificate` (c'est encore l'ancien) ou `Domain mismatch` (le nom).
+- `FAILURE` sans cette ligne : le tunnel est établi, c'est l'utilisateur qui est refusé. `carol`
+  est-elle dans `users`, et FreeRADIUS redémarré ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `radius`, le certificat du serveur et celui d'un client :
+
+```
+cd /root/ca
+openssl req -new -newkey rsa:2048 -nodes -keyout radius.key -subj /CN=radius.corp.lan -out radius.csr
+printf 'subjectAltName=DNS:radius.corp.lan\\nextendedKeyUsage=serverAuth\\n' > server.ext
+openssl x509 -req -in radius.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+  -extfile server.ext -out radius.crt
+openssl req -new -newkey rsa:2048 -nodes -keyout client.key -subj /CN=client.corp.lan -out client.csr
+printf 'extendedKeyUsage=clientAuth\\n' > client.ext
+openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+  -extfile client.ext -out client.crt
+cp radius.crt radius.key ca.crt /etc/freeradius/3.0/certs/
+chown freerad:freerad /etc/freeradius/3.0/certs/radius.key
+```
+
+Dans `/etc/freeradius/3.0/mods-available/eap`, ces lignes à la place de celles du même nom :
+
+```
+eap {{
+	default_eap_type = peap
+	tls-config tls-common {{
+		private_key_file = ${{certdir}}/radius.key
+		certificate_file = ${{certdir}}/radius.crt
+		ca_file = ${{certdir}}/ca.crt
+	}}
+}}
+```
+
+En tête de `/etc/freeradius/3.0/users`, puis `systemctl restart freeradius` :
+
+```
+carol	Cleartext-Password := "{carol}"
+```
+
+Pour les essais, `/root/peap.conf` est celui de la section @@ref:eap@@, avec le mot de passe de
+`carol` ; `/root/tls.conf` :
+
+```
+network={{
+	key_mgmt=IEEE8021X
+	eap=TLS
+	identity="client.corp.lan"
+	ca_cert="/root/ca/ca.crt"
+	domain_match="radius.corp.lan"
+	client_cert="/root/ca/client.crt"
+	private_key="/root/ca/client.key"
+}}
+```
+
+```
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | tail -n 1
+eapol_test -c /root/tls.conf -a 127.0.0.1 -s testing123 | tail -n 1
+```
+""").format(carol=P("carol")), level=3)
             + instructor(tr("""
 **Solution.** Le certificat (dans `/root/ca`) :
 """) + code("""
@@ -1998,6 +2434,33 @@ D'après la section @@ref:eap@@ et la sortie de `eapol_test` (lignes `CTRL-EVENT
 - Numéro du type EAP de EAP-TLS : @@{tls:[0-9]+}@@
 - Méthode utilisée à l'intérieur du tunnel PEAP de `carol` : @@{inner:>PAP|CHAP|MSCHAPv2|GTC}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le tableau des méthodes de la section @@ref:eap@@ donne leur numéro et leur principe ; les fichiers
+`peap.conf` et `tls.conf` sont ceux de la question précédente.
+"""))
+            + hint(tr("""
+**Indice 1.** Pour les champs : un numéro est ce qui suit `method=` dans la ligne sans `-> NAK` de chaque essai ;
+la méthode du tunnel est nommée au début de la ligne qui se termine par `Authentication succeeded`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `eapol_test` écrit des centaines de lignes : filtrez avec `grep`, ou redirigez la sortie dans un
+  fichier.
+- Faites les deux essais, un par fichier. Avec `tls.conf`, deux méthodes sont proposées : celle qui
+  finit par `-> NAK` est refusée par le client, l'autre est la bonne.
+- Le tunnel a sa propre méthode, choisie après la vérification du certificat : cherchez-la dans les
+  lignes qui suivent `TLS done, proceed to Phase 2`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `radius`, la méthode retenue dans chaque essai, puis celle du tunnel :
+
+```
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | grep PROPOSED-METHOD
+eapol_test -c /root/tls.conf -a 127.0.0.1 -s testing123 | grep PROPOSED-METHOD
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | grep 'Authentication succeeded'
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** PEAP 25, EAP-TLS 13, MSCHAPv2 (type 26) dans le tunnel. Évaluation : `answer_eap_peap`,
 `answer_eap_tls`, `answer_eap_inner` (1 point chacun).
@@ -2034,6 +2497,60 @@ prêt : il connaît `sw` et les comptes des postes) :
 
 `pc3` n'a pas de supplicant : il doit rester sans accès au réseau.
 """).format(nac=d.ip('nac'), secret=d.nac_secret)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:dot1x@@ (« Un switch Linux authentificateur : hostapd ») : le fichier
+d'un port, la table nftables, les arguments que `hostapd_cli -a` donne au script et ce que montre
+`all_sta`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le script doit être exécutable, et donné à `-a` par son chemin complet : sinon rien ne s'affiche,
+  et le *set* reste vide.
+- `hostapd_cli` s'arrête quand son `hostapd` redémarre : relancez-le ensuite pour ce port
+  (`pgrep -a hostapd_cli` montre ceux qui tournent). Lancé avant hostapd, il répond
+  `Failed to connect to hostapd`.
+- Dans la chaîne `input`, l'exception pour EAPOL est indispensable : sans elle, hostapd ne voit aucun
+  poste et `all_sta` reste vide.
+- Vérifiez en deux temps, quand un supplicant tourne : `hostapd_cli -i eth1 all_sta` (hostapd
+  autorise le poste), puis `nft list set bridge …` (le script a ajouté l'adresse).
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw`, `/etc/hostapd/eth1.conf` (sans numéro de port, hostapd prend ceux de RADIUS) :
+
+```
+{conf}
+```
+
+`/etc/nftables-dot1x.nft` :
+
+```
+{nft}
+```
+
+`{path}`, avec un mode `SYNC` pour les postes déjà autorisés :
+
+```
+{script}
+```
+
+Puis les deux autres ports, et le lancement dans cet ordre :
+
+```
+for i in 2 3; do sed "s/^interface=.*/interface=eth$i/" /etc/hostapd/eth1.conf > /etc/hostapd/eth$i.conf; done
+chmod 755 {path}
+nft -f /etc/nftables-dot1x.nft
+systemctl start hostapd@eth1 hostapd@eth2 hostapd@eth3
+for i in 1 2 3; do
+  hostapd_cli -B -p /var/run/hostapd -i eth$i -a {path}
+  {path} eth$i SYNC
+done
+```
+""").format(conf="\n".join(line for line in render_hostapd_wired('eth1', d.ip('sw'), 'sw',
+                  d.ip('nac'), d.nac_secret, acct_server=d.ip('nac')).splitlines() if "_port=" not in
+                  line), nft=render_port_control_nft([ACCESS_PORTS[pc] for pc in PCS], PORT_TABLE,
+                  PORT_SET).rstrip(), script=render_action_script(PORT_TABLE, PORT_SET).rstrip(),
+                  path=ACTION_SCRIPT), level=3)
             + instructor(tr("""
 **Solution.** `/etc/hostapd/eth1.conf` (de même `eth2.conf` et `eth3.conf`) :
 """) + code(render_hostapd_wired('eth1', d.ip('sw'), 'sw', d.ip('nac'), d.nac_secret, acct_server=d.ip('nac')))
@@ -2067,6 +2584,49 @@ Après une déconnexion (`wpa_cli -i eth0 logoff`), le port doit se refermer, et
 Démarrez les supplicants **après** hostapd (sinon `wpa_cli -i eth0 logon` relance l'authentification).
 """).format(user=NAC_DOT1X_USER, pw=P(NAC_DOT1X_USER), ca=CLIENT_CA, cert=PC2_CERT, key=PC2_KEY,
             identity=PC2_IDENTITY)
+            + hint(tr("""
+**Indice 1.** Le fichier de `wpa_supplicant` et les commandes de `wpa_cli` sont dans la section @@ref:dot1x@@ (« Le
+supplicant : wpa_supplicant »), qui dit aussi quelles lignes changent pour EAP-TLS.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `EAP state=FAILURE` : lisez `journalctl -u wpa_supplicant-wired@eth0`. Un échec du certificat de
+  `nac` y apparaît (`certificate verify failed`) ; pour `pc2`, si tout semble bon, vérifiez
+  l'`identity`.
+- `suppPortStatus=Authorized` mais aucun `ping` ne passe : l'adresse n'est pas dans le *set* de `sw`.
+  C'est le script ou `hostapd_cli` qu'il faut revoir, pas le poste.
+- `Supplicant PAE state` reste à `AUTHENTICATING` : `nac` ne répond pas à `sw`, vérifiez le secret
+  des fichiers de hostapd. À `CONNECTING` : hostapd ne voit pas le poste, regardez la chaîne `input`.
+- Attendez cinq secondes entre `logoff` et `logon` : trop rapprochés, le port ne se rouvre qu'une
+  demi-minute plus tard.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `pc1`, `{conf}` :
+
+```
+{pc1}
+```
+
+Sur `pc2`, le même fichier :
+
+```
+{pc2}
+```
+
+Puis, sur chacun des deux, hostapd tournant déjà sur `sw` :
+
+```
+systemctl restart wpa_supplicant-wired@eth0
+sleep 3
+wpa_cli -i eth0 status | grep suppPortStatus
+ping -c 1 radius.corp.lan
+```
+""").format(pc1=render_wpa_supplicant_wired(render_network_block("PEAP", NAC_DOT1X_USER,
+                  password=P(NAC_DOT1X_USER), ca_cert=CLIENT_CA, domain_match=fqdn('nac'))).rstrip(),
+                  pc2=render_wpa_supplicant_wired(render_network_block("TLS", PC2_IDENTITY,
+                  ca_cert=CLIENT_CA, domain_match=fqdn('nac'), client_cert=PC2_CERT,
+                  private_key=PC2_KEY)).rstrip(), conf=WPA_CONF), level=3)
             + instructor(tr("""
 **Solution.** `pc1` :
 """) + code(render_wpa_supplicant_wired(render_network_block("PEAP", NAC_DOT1X_USER, password=P(NAC_DOT1X_USER),
@@ -2115,6 +2675,41 @@ Sur `sw`, capturez sur le port de `pc1` (`tcpdump -i eth1 -e -n -vv ether proto 
 - Adresse MAC de destination des trames envoyées par `pc1` : @@{dst_mac:.+}@@
 - Première trame envoyée par `pc1` pour lancer l'authentification : @@{first:>EAPOL-Start>>>start|EAP-Response/Identity>>>identity|EAPOL-Logoff>>>logoff|EAP-Success>>>success}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le déroulement d'une authentification, trame par trame, est au début de la section @@ref:dot1x@@ ;
+`man tcpdump` décrit `-e` et `-Q`.
+"""))
+            + hint(tr("""
+**Indice 1.** Pour les champs : l'EtherType est le nombre entre parenthèses après `ethertype` ; l'adresse de
+destination est celle qui suit le `>` dans les trames de `pc1`, la même pour toutes ; la première
+trame est le nom écrit en fin de ligne sur la première trame de `pc1` après son redémarrage.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans une capture sur `eth1`, les trames de `pc1` et celles du switch se mêlent : repérez l'adresse
+  MAC de `pc1` (`ip link` sur `pc1`), avant le `>`, ou ne gardez que les trames reçues avec `-Q in`.
+- `logoff` envoie aussi une trame : ne lisez, pour la dernière question, que ce qui suit `logon`.
+- Après un `logoff`, le switch a déjà une demande en cours : selon le moment du `logon`, l'échange
+  que vous voyez peut commencer en son milieu. Pour le voir en entier, relancez `wpa_supplicant` sur
+  `pc1`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sw`, seulement les trames reçues, donc envoyées par `pc1` :
+
+```
+tcpdump -Q in -i eth1 -e -n -vv ether proto 0x888e
+```
+
+Sur `pc1`, pendant la capture, un échange complet depuis le début :
+
+```
+systemctl restart wpa_supplicant-wired@eth0
+```
+
+Chaque trame commence par une ligne : l'heure, l'adresse source, `>`, la destination, `ethertype`,
+puis le nom de la trame.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `0x888e`, `01:80:c2:00:00:03` (l'adresse de groupe PAE, jamais relayée par un pont),
 `EAPOL-Start` (le switch répond par `EAP-Request/Identity`). Évaluation : `answer_ethertype`,
@@ -2151,6 +2746,44 @@ l'administrateur `admin/admin` et les comptes `dev1`, `dev2` et `leaver`. Sur `k
 Testez depuis `kdc` : `kinit nina`, `klist`, `kinit leaver`, `kadmin -p {helpdesk} -q "cpw dev1"`…
 """).format(realm=REALM, policy=STAFF_POLICY, length=POLICY_MIN_LENGTH, classes=POLICY_MIN_CLASSES,
             nina=P("nina"), omar=P("omar"), helpdesk=HELPDESK, hd=P(HELPDESK))
+            + hint(tr("""
+**Indice 1.** Les commandes de `kadmin.local` (politique, comptes, interdiction des tickets) et les lettres de
+droits de `kadm5.acl` sont dans la section @@ref:mit@@. Les fichiers du KDC sont dans `/etc/krb5kdc`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Créez la politique avant les comptes : `addprinc -policy` accepte un nom de politique inconnu, avec
+  un simple avertissement (`policy "staff" does not exist`). `kadmin.local -q "getprinc nina"`
+  montre la politique du compte.
+- `leaver` : `kinit` doit répondre `Client's credentials have been revoked`, et `getprinc leaver`
+  montrer `DISALLOW_ALL_TIX`.
+- `Operation requires … privilege` pour un droit que vous venez de donner : `kadmind` n'a pas relu
+  `kadm5.acl`, redémarrez-le. `Communication failure with server` juste après ce redémarrage :
+  attendez deux secondes, il n'écoute pas encore.
+- Donnez une cible à la ligne de `helpdesk` (troisième colonne) : essayez aussi ce qui doit lui être
+  refusé, `getprinc admin/admin` et `addprinc`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `kdc` :
+
+```
+kadmin.local -q "addpol -minlength {length} -minclasses {classes} {policy}"
+kadmin.local -q "addprinc -policy {policy} -pw {nina} nina"
+kadmin.local -q "addprinc -policy {policy} -pw {omar} omar"
+kadmin.local -q "modprinc -allow_tix leaver"
+kadmin.local -q "addprinc -pw {hd} {helpdesk}"
+echo "{helpdesk}@{realm} ci *@{realm}" >> /etc/krb5kdc/kadm5.acl
+systemctl restart krb5-admin-server
+sleep 2
+kadmin -p {helpdesk} -w {hd} -q "getprinc nina"
+kadmin -p {helpdesk} -w {hd} -q "getprinc admin/admin"
+```
+
+L'avant-dernière commande décrit le compte, la dernière est refusée. `helpdesk` n'a pas de droit sur
+les politiques : il lit `staff [does not exist]`, même quand la politique existe.
+""").format(length=POLICY_MIN_LENGTH, classes=POLICY_MIN_CLASSES, policy=STAFF_POLICY,
+                  nina=P("nina"), omar=P("omar"), hd=P(HELPDESK), helpdesk=HELPDESK, realm=REALM), level=3)
             + instructor(tr("""
 **Solution.**
 """) + code("""
@@ -2197,6 +2830,41 @@ Sur `kdc`, après `kinit dev1`, lisez `klist -e` ; capturez une demande de ticke
 - Type de chiffrement (*etype*) de ce ticket : @@{enctype:.+}@@
 - Port du KDC : @@{port:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les échanges et ce que contient un ticket sont dans la section @@ref:kerberos@@ ; `kinit` et les
+options de `klist`, dans la section @@ref:mit@@.
+"""))
+            + hint(tr("""
+**Indice 1.** Pour les champs : le principal est la colonne `Service principal` de `klist` ; l'*etype*, la seconde
+valeur de la ligne `Etype (skey, tkt)` de `klist -e` ; le port, le nombre qui suit l'adresse du KDC
+dans la capture.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le type de chiffrement n'est affiché qu'avec l'option `-e`.
+- Un `kinit` lancé sur `kdc` même ne passe pas par `eth0` mais par `lo` : capturez sur `lo`, et vous
+  n'avez besoin d'aucune autre machine.
+- `klist` montre un ticket par service demandé : juste après `kinit`, il n'y en a qu'un, celui que la
+  question décrit.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `kdc`, dans un premier terminal :
+
+```
+tcpdump -i lo -n port 88
+```
+
+Dans un second (`kinit` demande le mot de passe de `dev1`) :
+
+```
+kinit dev1
+klist -e
+```
+
+La ligne d'un ticket donne ses dates, puis son service. La ligne `Etype (skey, tkt)` donne deux
+types : celui de la clé de session, puis celui du ticket.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `krbtgt/CORP.LAN@CORP.LAN`, `aes256-cts-hmac-sha1-96`, port 88 (UDP, ou TCP pour les
 grandes réponses). Évaluation : `answer_tgt`, `answer_enctype`, `answer_kdc_port` (1 point chacun).
@@ -2230,6 +2898,44 @@ Sur `srv` (où `dev1` et `dev2` existent sans mot de passe local ; section @@ref
 Test, depuis `kdc` : `kinit dev2` puis `ssh -o GSSAPIAuthentication=yes dev2@srv.corp.lan` entre sans
 mot de passe.
 """).format(realm=REALM, kadmin=P("kadmin"))
+            + hint(tr("""
+**Indice 1.** Ce qu'il faut à un service, les options de `sshd` et celles du client sont dans la section
+@@ref:gssapi@@ ; le contenu de `krb5.conf`, `kadmin` et `ktadd`, dans la section @@ref:mit@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le refus de `ssh` dit d'abord où chercher : si `gssapi-with-mic` n'est pas dans la liste entre
+  parenthèses de `Permission denied`, `sshd` n'a pas l'option, ou n'a pas été redémarré.
+- S'il y est et que `klist` montre un ticket `host/srv.corp.lan`, la clé n'est pas acceptée : c'est
+  la vérification stricte du nom, `GSSAPIStrictAcceptorCheck`.
+- `Server host/srv@CORP.LAN not found in Kerberos database` (`ssh -v`) : appelez la machine par son
+  nom complet, `srv.corp.lan`.
+- Chaque `ktadd` renouvelle la clé : les tickets d'avant sont refusés. Refaites `kinit dev2`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, tout le contenu de `/etc/krb5.conf` :
+
+```
+{krb5}
+```
+
+`/etc/ssh/sshd_config.d/kerberos.conf` :
+
+```
+GSSAPIAuthentication yes
+GSSAPIStrictAcceptorCheck no
+```
+
+Le principal, sa clé, puis `sshd` :
+
+```
+kadmin -p admin/admin -w {kadmin} -q "addprinc -randkey host/srv.corp.lan"
+kadmin -p admin/admin -w {kadmin} -q "ktadd host/srv.corp.lan"
+klist -k /etc/krb5.keytab
+systemctl restart ssh
+```
+""").format(krb5=self.net_scheme.krb5_conf().rstrip(), kadmin=P("kadmin")), level=3)
             + instructor(tr("""
 **Solution.** `/etc/krb5.conf` :
 """) + code(self.net_scheme.krb5_conf()) + tr("""
@@ -2262,6 +2968,47 @@ Apache tourne sur `srv` ; la page `{url}` affiche l'utilisateur authentifié (`R
 Test, depuis `kdc` après `kinit dev2` : `curl --negotiate -u : {url}` affiche
 `REMOTE_USER=dev2@{realm}` ; sans ticket, `curl -i {url}` répond `401` avec `WWW-Authenticate: Negotiate`.
 """).format(url=PRIVATE_URL, realm=REALM)
+            + hint(tr("""
+**Indice 1.** Le bloc `<Location /private>`, les droits du keytab et le test avec `curl` sont dans la section
+@@ref:gssapi@@ ; `ktadd -k`, dans la section @@ref:mit@@. Un fichier de `/etc/apache2/conf-available`
+s'active avec `a2enconf`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Invalid command 'GssapiCredStore'` (`apachectl configtest`) : le module n'est pas activé, et
+  Apache ne démarre plus.
+- Un `401` malgré le ticket : `/var/log/apache2/error.log` dit `failed to get server creds` quand
+  Apache ne peut pas lire le keytab. `ktadd` le crée pour root seul, en mode 600.
+- Un keytab à part, qui ne contient que `HTTP/srv.corp.lan` : ne donnez pas `/etc/krb5.keytab` à Apache.
+- Testez avec le nom complet : `http://srv/private/` répond `401` même avec un ticket.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, avec le `/etc/krb5.conf` de la question précédente, le fichier
+`/etc/apache2/conf-available/private-gssapi.conf` :
+
+```
+<Location /private>
+    AuthType GSSAPI
+    AuthName "Corp"
+    GssapiCredStore keytab:{keytab}
+    GssapiAllowedMech krb5
+    Require valid-user
+</Location>
+```
+
+Puis la clé, ses droits et l'activation :
+
+```
+kadmin -p admin/admin -w {kadmin} -q "addprinc -randkey HTTP/srv.corp.lan"
+kadmin -p admin/admin -w {kadmin} -q "ktadd -k {keytab} HTTP/srv.corp.lan"
+chown root:www-data {keytab}
+chmod 640 {keytab}
+a2enmod auth_gssapi
+a2enconf private-gssapi
+systemctl restart apache2
+```
+""").format(keytab=HTTP_KEYTAB, kadmin=P("kadmin")), level=3)
             + instructor(tr("""
 **Solution.**
 """) + code("""
@@ -2306,6 +3053,35 @@ fichiers `common-*` (`pam-auth-update`). Une ouverture de session (`su - dev1` l
 `ssh dev2@ws.corp.lan` depuis une autre machine) avec le mot de passe Kerberos doit réussir **et**
 laisser un ticket (`klist` dans la session).
 """)
+            + hint(tr("""
+**Indice 1.** Le module, son profil Debian et la commande qui l'insère sont dans la section @@ref:pam-krb5@@ ; le
+contenu de `/etc/krb5.conf`, dans la section @@ref:mit@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Vérifiez d'abord `kinit dev1` sur `ws`. `Cannot find KDC for realm` : c'est `/etc/krb5.conf`, et
+  `su` ne vous le dirait pas (`Authentication failure`, sans plus).
+- Testez depuis le compte `student` : lancé par root, `su - dev1` ne demande aucun mot de passe et ne
+  donne donc aucun ticket (`No credentials cache found`).
+- `grep krb5 /etc/pam.d/common-*` montre le module dans `common-auth`, `common-account`,
+  `common-password` et `common-session` quand le profil est activé. Rien à redémarrer.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ws`, tout le contenu de `/etc/krb5.conf` :
+
+```
+{krb5}
+```
+
+Puis :
+
+```
+pam-auth-update --enable krb5
+```
+
+L'essai, depuis le compte `student` de `ws` : `su - dev1`, puis `klist`.
+""").format(krb5=self.net_scheme.krb5_conf().rstrip()), level=3)
             + instructor(tr("""
 **Solution.** Le même `/etc/krb5.conf` que sur `srv`, puis `pam-auth-update --enable krb5` (le profil
 « Kerberos authentication » de `libpam-krb5`). Évaluation : `pam_krb5_su` (2) et `pam_krb5_ticket` (1)
@@ -2339,6 +3115,63 @@ Le laboratoire veut son propre royaume, `{lab}`, sur `kdc2` (rien n'y est config
 Test, depuis une machine dont le `krb5.conf` connaît les deux royaumes : `kinit {researcher}@{lab}` puis
 `kvno host/kdc.corp.lan@{realm}`.
 """).format(lab=LAB_REALM, realm=REALM, researcher=RESEARCHER, pw=P(RESEARCHER))
+            + hint(tr("""
+**Indice 1.** Le principe de l'approbation, le nom de son principal et les étapes de la création d'un royaume sont
+dans la section @@ref:cross-realm@@ ; le modèle de `krb5.conf` et de `kadm5.acl`, dans la section
+@@ref:mit@@. `/etc/krb5kdc/kdc.conf` de `kdc` sert de modèle à celui de `kdc2`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les fichiers d'abord, puis la base, puis le service : sans base, `krb5-kdc` ne démarre pas et
+  `kadmin.local` répond `Cannot open DB2 database`.
+- `kvno` dit de quel côté manque l'approbation : `Server krbtgt/… not found`, son principal n'est pas
+  dans la base de `kdc2` ; `Server host/kdc.corp.lan@CORP.LAN not found`, il n'est pas dans celle de
+  `kdc`.
+- `Decrypt integrity check failed` : il est des deux côtés, avec deux mots de passe différents.
+  Supprimez-le et recréez-le : `cpw` d'un seul côté change aussi le numéro de version de la clé, et
+  `kvno` répond alors `KDC returned error string: PROCESS_TGS`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `kdc2`, tout le contenu de `/etc/krb5.conf` :
+
+```
+{krb5}
+```
+
+`/etc/krb5kdc/kdc.conf` :
+
+```
+{kdc}
+```
+
+`/etc/krb5kdc/kadm5.acl` :
+
+```
+*/admin@{lab} *
+```
+
+Puis la base, le service et les deux principaux (`MasterKey1` et `TrustKey1` : des mots de passe de
+votre choix) :
+
+```
+kdb5_util create -s -r {lab} -P MasterKey1
+systemctl restart krb5-kdc krb5-admin-server
+kadmin.local -q "addprinc -pw {pw} {researcher}"
+kadmin.local -q "addprinc -pw TrustKey1 krbtgt/{realm}@{lab}"
+```
+
+Sur `kdc`, le même principal avec le même mot de passe :
+
+```
+kadmin.local -q "addprinc -pw TrustKey1 krbtgt/{realm}@{lab}"
+```
+
+L'essai, sur `kdc2` : `kinit {researcher}@{lab}`, puis `kvno host/kdc.corp.lan@{realm}`.
+""").format(krb5=self.net_scheme.krb5_conf(default_realm=LAB_REALM, with_lab_realm=True).rstrip(),
+                  kdc="\n".join(line for line in render_kdc_conf(LAB_REALM).splitlines()[3:] if not
+                  any(word in line for word in ("ports", "enctypes", "master_key"))), lab=LAB_REALM,
+                  realm=REALM, researcher=RESEARCHER, pw=P(RESEARCHER)), level=3)
             + instructor(tr("""
 **Solution.** Sur `kdc2` : `/etc/krb5.conf` avec `default_realm = LAB.CORP.LAN` et les deux royaumes,
 `/etc/krb5kdc/kdc.conf` (comme celui de `kdc`, royaume `LAB.CORP.LAN`), puis :
@@ -4045,6 +4878,93 @@ On `radius`, FreeRADIUS runs with its original configuration (`/etc/freeradius/3
 
 At the end, leave FreeRADIUS running as a service (`systemctl start freeradius`).
 """,
+        """
+**Indice 1.** Les fichiers `clients.conf` et `users`, avec un exemple de client et d'entrée, sont dans la section
+@@ref:freeradius@@, comme le mode debug et les options de `radtest`. Les valeurs de votre instance
+sont aussi dans la question « Organisation du TP ».
+""": """
+**Hint 1.** The files `clients.conf` and `users`, with an example of a client and of an entry, are in section
+@@ref:freeradius@@, like the debug mode and the options of `radtest`. The values of your instance are
+also in the question "Organisation of the lab".
+""",
+        """
+**Indice 2.**
+
+- Quand `radtest` n'obtient aucune réponse, `/var/log/freeradius/radius.log` dit pourquoi :
+  `unknown client` (adresse absente de `clients.conf`, ou service pas redémarré), ou
+  `Shared secret is incorrect`.
+- FreeRADIUS lit ses fichiers à son démarrage : redémarrez-le après chaque modification. Arrêtez le
+  service avant `freeradius -X`, qui sinon s'arrête sur `Address already in use`.
+- La ligne de `Reply-Message` est sous celle de `bob`, et indentée. Sinon FreeRADIUS ne démarre
+  plus : `freeradius -XC` donne le fichier, la ligne et l'erreur
+  (`Parse error (check) for entry Reply-Message`).
+""": """
+**Hint 2.**
+
+- When `radtest` gets no answer, `/var/log/freeradius/radius.log` tells why: `unknown client` (an
+  address missing from `clients.conf`, or the service not restarted), or
+  `Shared secret is incorrect`.
+- FreeRADIUS reads its files when it starts: restart it after each change. Stop the service before
+  `freeradius -X`, which otherwise stops on `Address already in use`.
+- The line of `Reply-Message` is under the one of `bob`, and indented. Otherwise FreeRADIUS no longer
+  starts: `freeradius -XC` gives the file, the line and the error
+  (`Parse error (check) for entry Reply-Message`).
+""",
+        """
+**Indice 3.** Sur `radius`, à la fin de `/etc/freeradius/3.0/clients.conf` :
+
+```
+client sw {{
+	ipaddr = {sw}
+	secret = {secret}
+	shortname = sw
+}}
+```
+
+En tête de `/etc/freeradius/3.0/users` :
+
+```
+alice	Cleartext-Password := "{alice}"
+
+bob	Cleartext-Password := "{bob}"
+	Reply-Message := "{msg}"
+```
+
+Puis `systemctl restart freeradius` sur `radius`, et les essais depuis `sw` :
+
+```
+radtest alice {alice} radius.corp.lan 0 {secret}
+radtest -t chap alice {alice} radius.corp.lan 0 {secret}
+radtest bob {bob} radius.corp.lan 0 {secret}
+```
+""": """
+**Hint 3.** On `radius`, at the end of `/etc/freeradius/3.0/clients.conf`:
+
+```
+client sw {{
+	ipaddr = {sw}
+	secret = {secret}
+	shortname = sw
+}}
+```
+
+At the top of `/etc/freeradius/3.0/users`:
+
+```
+alice	Cleartext-Password := "{alice}"
+
+bob	Cleartext-Password := "{bob}"
+	Reply-Message := "{msg}"
+```
+
+Then `systemctl restart freeradius` on `radius`, and the tests from `sw`:
+
+```
+radtest alice {alice} radius.corp.lan 0 {secret}
+radtest -t chap alice {alice} radius.corp.lan 0 {secret}
+radtest bob {bob} radius.corp.lan 0 {secret}
+```
+""",
         "alice acceptée (PAP) depuis sw": "alice accepted (PAP) from sw",
         "alice acceptée (CHAP) depuis sw": "alice accepted (CHAP) from sw",
         "bob accepté avec son Reply-Message": "bob accepted with his Reply-Message",
@@ -4066,6 +4986,80 @@ On `radius`, capture the RADIUS traffic (`tcpdump -i eth0 -n -vv udp port 1812 o
 - UDP port of accounting: @@{acct_port:[0-9]+}@@
 - Numeric code of an `Access-Accept` packet: @@{accept_code:[0-9]+}@@
 - In the capture, the `User-Password` attribute is: @@{password:>readable in clear text>>>clear|masked (MD5 of the secret and of the authenticator)>>>hidden|absent>>>absent}@@
+""",
+        """
+**Indice 1.** Les paquets de RADIUS, leurs attributs et la façon dont le mot de passe voyage sont dans la section
+@@ref:radius@@ ; `man tcpdump` donne le sens de `-n` et de `-vv`.
+""": """
+**Hint 1.** The packets of RADIUS, their attributes and the way the password travels are in section
+@@ref:radius@@; `man tcpdump` tells what `-n` and `-vv` mean.
+""",
+        """
+**Indice 1.** Pour les champs : les deux ports sont dans `/etc/services` (`radius` et `radius-acct`) et à la fin de
+la sortie de `freeradius -X` (`Listening on auth address`, `Listening on acct address`) ; le code est
+le nombre entre parenthèses après le nom de la réponse, dans la capture ; pour `User-Password`,
+comparez ce que `tcpdump -vv` affiche au mot de passe que vous avez tapé.
+""": """
+**Hint 1.** For the fields: the two ports are in `/etc/services` (`radius` and `radius-acct`) and at the end of
+the output of `freeradius -X` (`Listening on auth address`, `Listening on acct address`); the code is
+the number in parentheses after the name of the answer, in the capture; for `User-Password`, compare
+what `tcpdump -vv` shows with the password you typed.
+""",
+        """
+**Indice 2.**
+
+- Lancez `tcpdump` avant `radtest`, avec `-vv` : c'est cette option qui détaille les attributs.
+- `radtest` n'envoie que des demandes d'authentification : aucun paquet de comptabilité ne passe
+  pendant ce test. Le second port se lit donc ailleurs, dans ce que FreeRADIUS écoute sur `radius`.
+- Lisez la réponse d'un essai réussi : avec un mauvais mot de passe, c'est un autre paquet, qui a un
+  autre code.
+""": """
+**Hint 2.**
+
+- Start `tcpdump` before `radtest`, with `-vv`: this option is the one that details the attributes.
+- `radtest` only sends authentication requests: no accounting packet passes during this test. So the
+  second port is read elsewhere, in what FreeRADIUS listens to on `radius`.
+- Read the answer of a successful test: with a wrong password it is another packet, which has another
+  code.
+""",
+        """
+**Indice 3.** Sur `radius`, la capture :
+
+```
+tcpdump -i eth0 -n -vv host {sw}
+```
+
+Pendant ce temps, depuis `sw`, un essai réussi :
+
+```
+radtest alice {alice} radius.corp.lan 0 {secret}
+```
+
+Dans la capture, la ligne qui suit les adresses donne le nom de chaque paquet et son code entre
+parenthèses ; les attributs viennent dessous, chacun avec sa valeur. Pour les ports, sur `radius` :
+
+```
+grep '^radius' /etc/services
+```
+""": """
+**Hint 3.** On `radius`, the capture:
+
+```
+tcpdump -i eth0 -n -vv host {sw}
+```
+
+Meanwhile, from `sw`, a successful test:
+
+```
+radtest alice {alice} radius.corp.lan 0 {secret}
+```
+
+In the capture, the line after the addresses gives the name of each packet and its code in
+parentheses; the attributes come below, each with its value. For the ports, on `radius`:
+
+```
+grep '^radius' /etc/services
+```
 """,
         "Partie 2 — FreeRADIUS sur l'annuaire LDAP": "Part 2 — FreeRADIUS on the LDAP directory",
         "Authentifier les comptes de l'annuaire": "Authenticating the accounts of the directory",
@@ -4092,6 +5086,121 @@ bases of the people and of the groups, group membership filter; enable it and ha
 found in the directory authenticated **by an LDAP bind** (`Auth-Type LDAP`). Test:
 `radtest emma PASSWORD 127.0.0.1 0 testing123` must answer `Access-Accept`.
 """,
+        """
+**Indice 1.** Les réglages du module, le lien qui l'active et les deux blocs prévus en commentaire sont dans la
+section @@ref:rlm-ldap@@ ; les fichiers sont `mods-available/ldap` et `sites-available/default`, dans
+`/etc/freeradius/3.0`.
+""": """
+**Hint 1.** The settings of the module, the link that enables it and the two blocks provided as comments are in
+section @@ref:rlm-ldap@@; the files are `mods-available/ldap` and `sites-available/default`, in
+`/etc/freeradius/3.0`.
+""",
+        """
+**Indice 2.**
+
+- `No Auth-Type found` en mode debug : cherchez plus haut. `Ignoring "ldap"`, le lien dans
+  `mods-enabled` manque ; `User object found at DN`, la personne est trouvée, mais le bloc
+  d'`authorize` est encore en commentaire.
+- `Unknown or invalid value "ldap" for attribute Auth-Type` au démarrage : il manque l'autre bloc,
+  celui d'`authenticate`. Les deux vont ensemble.
+- Un mauvais mot de passe du compte de service empêche FreeRADIUS de démarrer
+  (`Bind credentials incorrect`). `freeradius -XC` ne le voit pas : lancez `freeradius -X`.
+""": """
+**Hint 2.**
+
+- `No Auth-Type found` in debug mode: look further up. `Ignoring "ldap"`, the link in `mods-enabled`
+  is missing; `User object found at DN`, the person is found, but the block of `authorize` is still a
+  comment.
+- `Unknown or invalid value "ldap" for attribute Auth-Type` at the start: the other block is missing,
+  the one of `authenticate`. The two go together.
+- A wrong password of the service account keeps FreeRADIUS from starting
+  (`Bind credentials incorrect`). `freeradius -XC` does not see it: run `freeradius -X`.
+""",
+        """
+**Indice 3.** Dans `/etc/freeradius/3.0/mods-available/ldap`, ces lignes à la place de celles du même nom (trois
+d'entre elles sont en commentaire), sans toucher au reste :
+
+```
+ldap {{
+	server = 'ldap.corp.lan'
+	identity = '{dn}'
+	password = '{pw}'
+	base_dn = 'dc=corp,dc=lan'
+	user {{
+		base_dn = "ou=people,${{..base_dn}}"
+	}}
+	group {{
+		base_dn = "ou=groups,${{..base_dn}}"
+		membership_filter = "(|(member=%{{control:${{..user_dn}}}})(memberUid=%{{%{{Stripped-User-Name}}:-%{{User-Name}}}}))"
+	}}
+}}
+```
+
+Dans `/etc/freeradius/3.0/sites-available/default`, enlevez les `#` de deux blocs : celui qui suit
+`-ldap` dans `authorize`, et `Auth-Type LDAP` dans `authenticate`. Ils deviennent :
+
+```
+	if ((ok || updated) && User-Password && !control:Auth-Type) {{
+		update control {{
+			&Auth-Type := ldap
+		}}
+	}}
+
+	Auth-Type LDAP {{
+		ldap
+	}}
+```
+
+Puis le lien, le redémarrage et l'essai :
+
+```
+ln -s ../mods-available/ldap /etc/freeradius/3.0/mods-enabled/ldap
+systemctl restart freeradius
+radtest emma {emma} 127.0.0.1 0 testing123
+```
+""": """
+**Hint 3.** In `/etc/freeradius/3.0/mods-available/ldap`, these lines in place of those of the same name (three
+of them are comments), without touching the rest:
+
+```
+ldap {{
+	server = 'ldap.corp.lan'
+	identity = '{dn}'
+	password = '{pw}'
+	base_dn = 'dc=corp,dc=lan'
+	user {{
+		base_dn = "ou=people,${{..base_dn}}"
+	}}
+	group {{
+		base_dn = "ou=groups,${{..base_dn}}"
+		membership_filter = "(|(member=%{{control:${{..user_dn}}}})(memberUid=%{{%{{Stripped-User-Name}}:-%{{User-Name}}}}))"
+	}}
+}}
+```
+
+In `/etc/freeradius/3.0/sites-available/default`, take the `#` off two blocks: the one after `-ldap`
+in `authorize`, and `Auth-Type LDAP` in `authenticate`. They become:
+
+```
+	if ((ok || updated) && User-Password && !control:Auth-Type) {{
+		update control {{
+			&Auth-Type := ldap
+		}}
+	}}
+
+	Auth-Type LDAP {{
+		ldap
+	}}
+```
+
+Then the link, the restart and the test:
+
+```
+ln -s ../mods-available/ldap /etc/freeradius/3.0/mods-enabled/ldap
+systemctl restart freeradius
+radtest emma {emma} 127.0.0.1 0 testing123
+```
+""",
         "emma acceptée avec le mot de passe tout juste changé dans l'annuaire": "emma accepted with the password just changed in the directory",
         "Autoriser selon le groupe": "Authorising according to the group",
         """
@@ -4116,6 +5225,105 @@ gives the host its VLAN (section @@ref:rlm-ldap@@). For the accounts found in th
 
 `emma` is in `{staff}`, `hugo` in `{guest}`, `ines` in neither. The users of the `users` file
 (part 1) are not affected.
+""",
+        """
+**Indice 1.** Les attributs du VLAN, le test `LDAP-Group` et la façon de refuser sont à la fin de la section
+@@ref:rlm-ldap@@ ; la syntaxe d'unlang (`if`, `elsif`, `update reply`), dans la section
+@@ref:freeradius@@.
+""": """
+**Hint 1.** The attributes of the VLAN, the `LDAP-Group` test and the way to refuse are at the end of section
+@@ref:rlm-ldap@@; the syntax of unlang (`if`, `elsif`, `update reply`) is in section
+@@ref:freeradius@@.
+""",
+        """
+**Indice 2.**
+
+- La politique se place après `-ldap` dans `authorize` : avant, `control:LDAP-UserDn` n'existe pas
+  encore et rien n'est testé.
+- Entourez-la d'un `if (&control:LDAP-UserDn)` : sans lui, le `reject` final refuserait aussi les
+  utilisateurs du fichier `users`.
+- Si `emma` est refusée, cherchez dans le mode debug `Checking for user in group objects` : sans
+  cette ligne, `membership_filter` est encore en commentaire dans `mods-available/ldap`. Quand le
+  groupe est reconnu, `User found in group object` la suit.
+""": """
+**Hint 2.**
+
+- The policy goes after `-ldap` in `authorize`: before it, `control:LDAP-UserDn` does not exist yet
+  and nothing is tested.
+- Put it inside an `if (&control:LDAP-UserDn)`: without it, the final `reject` would also refuse the
+  users of the file `users`.
+- If `emma` is refused, look in the debug mode for `Checking for user in group objects`: without this
+  line, `membership_filter` is still a comment in `mods-available/ldap`. When the group is
+  recognised, `User found in group object` follows it.
+""",
+        """
+**Indice 3.** Dans la section `authorize` de `/etc/freeradius/3.0/sites-available/default`, juste après le bloc qui
+pose `Auth-Type` (question précédente) :
+
+```
+	if (&control:LDAP-UserDn) {{
+		if (LDAP-Group == "{staff}") {{
+			update reply {{
+				&Tunnel-Type := VLAN
+				&Tunnel-Medium-Type := IEEE-802
+				&Tunnel-Private-Group-Id := "{vlan_staff}"
+			}}
+		}}
+		elsif (LDAP-Group == "{guest}") {{
+			update reply {{
+				&Tunnel-Type := VLAN
+				&Tunnel-Medium-Type := IEEE-802
+				&Tunnel-Private-Group-Id := "{vlan_guest}"
+				&Session-Timeout := {timeout}
+			}}
+		}}
+		else {{
+			reject
+		}}
+	}}
+```
+
+Puis, sur `radius` :
+
+```
+systemctl restart freeradius
+radtest hugo {hugo} 127.0.0.1 0 testing123
+radtest ines {ines} 127.0.0.1 0 testing123
+```
+""": """
+**Hint 3.** In the section `authorize` of `/etc/freeradius/3.0/sites-available/default`, right after the block
+that sets `Auth-Type` (previous question):
+
+```
+	if (&control:LDAP-UserDn) {{
+		if (LDAP-Group == "{staff}") {{
+			update reply {{
+				&Tunnel-Type := VLAN
+				&Tunnel-Medium-Type := IEEE-802
+				&Tunnel-Private-Group-Id := "{vlan_staff}"
+			}}
+		}}
+		elsif (LDAP-Group == "{guest}") {{
+			update reply {{
+				&Tunnel-Type := VLAN
+				&Tunnel-Medium-Type := IEEE-802
+				&Tunnel-Private-Group-Id := "{vlan_guest}"
+				&Session-Timeout := {timeout}
+			}}
+		}}
+		else {{
+			reject
+		}}
+	}}
+```
+
+Then, on `radius`:
+
+```
+systemctl restart freeradius
+radtest hugo {hugo} 127.0.0.1 0 testing123
+radtest ines {ines} 127.0.0.1 0 testing123
+```
 """,
         "emma : VLAN du personnel": "emma: staff VLAN",
         "hugo : VLAN des invités et durée de session": "hugo: guest VLAN and session duration",
@@ -4144,6 +5352,120 @@ the password; both must be right. The other users do not change.
 Test: `radtest remy "{pw}$(oathtool --totp -b {secret})" 127.0.0.1 0 testing123` → `Access-Accept`,
 the password alone → `Access-Reject`.
 """,
+        """
+**Indice 1.** Le découpage du mot de passe et les attributs que compare le module `totp` sont dans la section
+@@ref:totp@@ ; le rôle d'`authorize` et d'`authenticate`, et le format du fichier `users`, dans la
+section @@ref:freeradius@@.
+""": """
+**Hint 1.** The splitting of the password and the attributes that the module `totp` compares are in section
+@@ref:totp@@; the roles of `authorize` and `authenticate`, and the format of the file `users`, in
+section @@ref:freeradius@@.
+""",
+        """
+**Indice 2.**
+
+- `totp` ne va pas dans `authorize` : au démarrage, FreeRADIUS répond
+  `"totp" modules aren't allowed in 'authorize' sections`. Il s'appelle dans `Auth-Type PAP`, après
+  `pap`.
+- Le découpage se place après `files`, qui lit le secret de `remy`, et avant `pap`, qui compare le
+  mot de passe.
+- `[pap] = ok` puis `[totp] = reject` en mode debug : le mot de passe est bon, pas le code. Dans ce
+  mode, un code accepté une fois est refusé la fois suivante : attendez que `oathtool` en affiche un
+  autre.
+""": """
+**Hint 2.**
+
+- `totp` does not go in `authorize`: when it starts, FreeRADIUS answers
+  `"totp" modules aren't allowed in 'authorize' sections`. It is called in `Auth-Type PAP`, after
+  `pap`.
+- The splitting goes after `files`, which reads the secret of `remy`, and before `pap`, which
+  compares the password.
+- `[pap] = ok` then `[totp] = reject` in debug mode: the password is right, the code is not. In this
+  mode, a code accepted once is refused the next time: wait until `oathtool` shows another one.
+""",
+        """
+**Indice 3.** En tête de `/etc/freeradius/3.0/users` :
+
+```
+remy	Cleartext-Password := "{pw}", TOTP-Secret := "{secret}"
+```
+
+Dans `/etc/freeradius/3.0/sites-available/default`, juste avant la ligne `pap` d'`authorize` :
+
+```
+	if (&control:TOTP-Secret) {{
+		if (&User-Password =~ /^(.*)([0-9]{{6}})$/) {{
+			update request {{
+				&User-Password := "%{{1}}"
+				&TOTP-Password := "%{{2}}"
+			}}
+		}}
+		else {{
+			reject
+		}}
+	}}
+```
+
+Dans `authenticate`, à la place du bloc `Auth-Type PAP` :
+
+```
+	Auth-Type PAP {{
+		pap
+		if (&control:TOTP-Secret) {{
+			totp
+		}}
+	}}
+```
+
+Puis, sur `radius` :
+
+```
+ln -s ../mods-available/totp /etc/freeradius/3.0/mods-enabled/totp
+systemctl restart freeradius
+radtest remy "{pw}$(oathtool --totp -b {secret})" 127.0.0.1 0 testing123
+```
+""": """
+**Hint 3.** At the top of `/etc/freeradius/3.0/users`:
+
+```
+remy	Cleartext-Password := "{pw}", TOTP-Secret := "{secret}"
+```
+
+In `/etc/freeradius/3.0/sites-available/default`, right before the line `pap` of `authorize`:
+
+```
+	if (&control:TOTP-Secret) {{
+		if (&User-Password =~ /^(.*)([0-9]{{6}})$/) {{
+			update request {{
+				&User-Password := "%{{1}}"
+				&TOTP-Password := "%{{2}}"
+			}}
+		}}
+		else {{
+			reject
+		}}
+	}}
+```
+
+In `authenticate`, in place of the block `Auth-Type PAP`:
+
+```
+	Auth-Type PAP {{
+		pap
+		if (&control:TOTP-Secret) {{
+			totp
+		}}
+	}}
+```
+
+Then, on `radius`:
+
+```
+ln -s ../mods-available/totp /etc/freeradius/3.0/mods-enabled/totp
+systemctl restart freeradius
+radtest remy "{pw}$(oathtool --totp -b {secret})" 127.0.0.1 0 testing123
+```
+""",
         "mot de passe + code accepté": "password + code accepted",
         "le mot de passe seul est refusé": "the password alone is rejected",
         "un code d'une autre heure est refusé": "a code from another time is rejected",
@@ -4158,6 +5480,48 @@ According to section @@ref:totp@@ and `oathtool --totp -v -b SECRET`:
 
 - Validity of a code (time step), in seconds: @@{step:[0-9]+}@@
 - Number of digits of a code: @@{digits:[0-9]+}@@
+""",
+        """
+**Indice 1.** La section @@ref:totp@@ dit d'où vient un code ; `man oathtool` décrit `--totp`, `-b` et `-v`. Le
+secret de `remy` est dans la question précédente, mais n'importe quel secret en base32 convient.
+""": """
+**Hint 1.** Section @@ref:totp@@ tells where a code comes from; `man oathtool` describes `--totp`, `-b` and `-v`.
+The secret of `remy` is in the previous question, but any base32 secret will do.
+""",
+        """
+**Indice 1.** Pour les champs : ce sont les lignes `Step size (seconds)` et `Digits` de `oathtool --totp -v`.
+""": """
+**Hint 1.** For the fields: they are the lines `Step size (seconds)` and `Digits` of `oathtool --totp -v`.
+""",
+        """
+**Indice 2.**
+
+- Sans `-v`, `oathtool` n'affiche que le code du moment ; avec `-v`, les paramètres du calcul le
+  précèdent.
+- Ne prenez pas `Counter` pour une durée : c'est le nombre de pas écoulés depuis 1970. Deux commandes
+  lancées pendant le même pas affichent le même code.
+""": """
+**Hint 2.**
+
+- Without `-v`, `oathtool` only shows the code of the moment; with `-v`, the parameters of the
+  computation come before it.
+- Do not take `Counter` for a duration: it is the number of steps gone by since 1970. Two commands
+  run during the same step show the same code.
+""",
+        """
+**Indice 3.** Sur `radius`, la première commande donne les paramètres, la seconde compte les caractères d'un code :
+
+```
+oathtool --totp -v -b {secret}
+oathtool --totp -b {secret} | tr -d '\\n' | wc -c
+```
+""": """
+**Hint 3.** On `radius`, the first command gives the parameters, the second one counts the characters of a code:
+
+```
+oathtool --totp -v -b {secret}
+oathtool --totp -b {secret} | tr -d '\\n' | wc -c
+```
 """,
         "Partie 4 — Administrer un équipement par RADIUS": "Part 4 — Administering a device through RADIUS",
         "Côté serveur : une politique par équipement": "Server side: a policy per device",
@@ -4182,6 +5546,103 @@ On `radius`:
    *huntgroup* `{hg}` (by the address of the NAS) and reject any other user on this group;
    `auditor` is still accepted elsewhere (for example from `localhost`).
 """,
+        """
+**Indice 1.** La fin de la section @@ref:device-admin@@ décrit les *huntgroups* ; l'ordre des entrées de `users` et
+le sens de `==`, `:=` et `!~` sont dans la section @@ref:freeradius@@. Le fichier des groupes est
+`mods-config/preprocess/huntgroups`, dans `/etc/freeradius/3.0`.
+""": """
+**Hint 1.** The end of section @@ref:device-admin@@ describes the huntgroups; the order of the entries of `users`
+and what `==`, `:=` and `!~` mean are in section @@ref:freeradius@@. The file of the groups is
+`mods-config/preprocess/huntgroups`, in `/etc/freeradius/3.0`.
+""",
+        """
+**Indice 2.**
+
+- `auditor` accepté depuis `router` : la règle `DEFAULT` n'est pas la première du fichier, et
+  l'entrée d'`auditor` a terminé la recherche avant elle. En mode debug, `Matched entry … at line N`
+  nomme l'entrée retenue.
+- Sur une ligne de `users`, ce qui se compare s'écrit avec `==` ou `!~` (`Huntgroup-Name`,
+  `User-Name`), ce qui se pose avec `:=` (`Auth-Type`).
+- Essayez chaque compte de deux endroits : depuis `router` avec son secret, puis depuis `radius` avec
+  le client `localhost`. `radtest` met dans `NAS-IP-Address` l'adresse de la machine où il tourne.
+""": """
+**Hint 2.**
+
+- `auditor` accepted from `router`: the `DEFAULT` rule is not the first one of the file, and the
+  entry of `auditor` ended the search before it. In debug mode, `Matched entry … at line N` names the
+  entry that was kept.
+- On a line of `users`, what is compared is written with `==` or `!~` (`Huntgroup-Name`,
+  `User-Name`), what is set with `:=` (`Auth-Type`).
+- Try each account from two places: from `router` with its secret, then from `radius` with the client
+  `localhost`. `radtest` puts in `NAS-IP-Address` the address of the machine it runs on.
+""",
+        """
+**Indice 3.** Sur `radius`, à la fin de `/etc/freeradius/3.0/clients.conf` :
+
+```
+client router {{
+	ipaddr = {ip}
+	secret = {secret}
+	shortname = router
+}}
+```
+
+À la fin de `/etc/freeradius/3.0/mods-config/preprocess/huntgroups` :
+
+```
+{hg}	NAS-IP-Address == {ip}
+```
+
+Tout en haut de `/etc/freeradius/3.0/users`, avant les autres entrées :
+
+```
+DEFAULT	Huntgroup-Name == "{hg}", User-Name !~ "^(netadmin)$", Auth-Type := Reject
+
+netadmin	Cleartext-Password := "{netadmin}"
+
+auditor	Cleartext-Password := "{auditor}"
+```
+
+Puis `systemctl restart freeradius`, et l'essai depuis `router` (accepté, puis refusé) :
+
+```
+radtest netadmin {netadmin} radius.corp.lan 0 {secret}
+radtest auditor {auditor} radius.corp.lan 0 {secret}
+```
+""": """
+**Hint 3.** On `radius`, at the end of `/etc/freeradius/3.0/clients.conf`:
+
+```
+client router {{
+	ipaddr = {ip}
+	secret = {secret}
+	shortname = router
+}}
+```
+
+At the end of `/etc/freeradius/3.0/mods-config/preprocess/huntgroups`:
+
+```
+{hg}	NAS-IP-Address == {ip}
+```
+
+At the very top of `/etc/freeradius/3.0/users`, before the other entries:
+
+```
+DEFAULT	Huntgroup-Name == "{hg}", User-Name !~ "^(netadmin)$", Auth-Type := Reject
+
+netadmin	Cleartext-Password := "{netadmin}"
+
+auditor	Cleartext-Password := "{auditor}"
+```
+
+Then `systemctl restart freeradius`, and the test from `router` (accepted, then refused):
+
+```
+radtest netadmin {netadmin} radius.corp.lan 0 {secret}
+radtest auditor {auditor} radius.corp.lan 0 {secret}
+```
+""",
         "netadmin accepté depuis router": "netadmin accepted from router",
         "auditor refusé sur router mais accepté ailleurs": "auditor rejected on router but accepted elsewhere",
         "Côté équipement : pam_radius_auth": "Device side: pam_radius_auth",
@@ -4203,6 +5664,73 @@ On `router`, have the passwords of the ssh logins checked by `radius` with the P
 
 Test from another machine (`ssh netadmin@router.corp.lan` from `srv`, for example): `netadmin` gets
 in with his RADIUS password, `auditor` is rejected, `rescue` gets in.
+""",
+        """
+**Indice 1.** Le format de `/etc/pam_radius_auth.conf`, la ligne de `/etc/pam.d/sshd` et l'effet de `sufficient`
+sont dans la section @@ref:device-admin@@. Le secret est celui de `router` sur `radius` (question
+précédente).
+""": """
+**Hint 1.** The format of `/etc/pam_radius_auth.conf`, the line of `/etc/pam.d/sshd` and the effect of
+`sufficient` are in section @@ref:device-admin@@. The secret is the one of `router` on `radius`
+(previous question).
+""",
+        """
+**Indice 2.**
+
+- Remplacez tout le contenu de `/etc/pam_radius_auth.conf` : avec les serveurs d'exemple du fichier
+  installé, le module s'arrête sur `Failed bind to vrf-blue: No such device`.
+- Après un refus, lisez `/var/log/auth.log` sur `router`. `All RADIUS servers failed to respond` : le
+  secret n'est pas celui de `clients.conf`, ou `radius` ne répond pas.
+- PAM relit ses fichiers à chaque connexion : rien à redémarrer sur `router`.
+- Pour `rescue`, arrêtez FreeRADIUS un instant sur `radius` : la connexion prend quelques secondes de
+  plus, le délai du module, puis réussit.
+""": """
+**Hint 2.**
+
+- Replace the whole content of `/etc/pam_radius_auth.conf`: with the example servers of the installed
+  file, the module stops on `Failed bind to vrf-blue: No such device`.
+- After a refusal, read `/var/log/auth.log` on `router`. `All RADIUS servers failed to respond`: the
+  secret is not the one of `clients.conf`, or `radius` does not answer.
+- PAM reads its files again at each login: nothing to restart on `router`.
+- For `rescue`, stop FreeRADIUS for a moment on `radius`: the login takes a few seconds more, the
+  timeout of the module, then succeeds.
+""",
+        """
+**Indice 3.** Sur `router`, tout le contenu de `/etc/pam_radius_auth.conf` :
+
+```
+radius.corp.lan	{secret}	3
+```
+
+Dans `/etc/pam.d/sshd`, cette ligne juste avant `@include common-auth` :
+
+```
+auth	sufficient	pam_radius_auth.so
+```
+
+Puis, sur `router` :
+
+```
+chmod 600 /etc/pam_radius_auth.conf
+```
+""": """
+**Hint 3.** On `router`, the whole content of `/etc/pam_radius_auth.conf`:
+
+```
+radius.corp.lan	{secret}	3
+```
+
+In `/etc/pam.d/sshd`, this line right before `@include common-auth`:
+
+```
+auth	sufficient	pam_radius_auth.so
+```
+
+Then, on `router`:
+
+```
+chmod 600 /etc/pam_radius_auth.conf
+```
 """,
         "connexion ssh de netadmin sur router": "ssh login of netadmin on router",
         "connexion ssh d'auditor refusée": "ssh login of auditor rejected",
@@ -4236,6 +5764,150 @@ system: nothing good for 802.1X (section @@ref:eap@@). The company CA is in `/ro
    checking the server certificate (`ca_cert`, `domain_match="radius.corp.lan"`), and EAP-TLS with a
    client certificate signed by the CA, which you make as well.
 """,
+        """
+**Indice 1.** Les réglages du module (`tls-config tls-common`, `default_eap_type`) et les fichiers d'`eapol_test`
+sont dans la section @@ref:eap@@ ; le module se règle dans `/etc/freeradius/3.0/mods-available/eap`.
+Pour le certificat : `openssl req`, puis `openssl x509 -req` avec la CA.
+""": """
+**Hint 1.** The settings of the module (`tls-config tls-common`, `default_eap_type`) and the files of
+`eapol_test` are in section @@ref:eap@@; the module is set in
+`/etc/freeradius/3.0/mods-available/eap`. For the certificate: `openssl req`, then
+`openssl x509 -req` with the CA.
+""",
+        """
+**Indice 2.**
+
+- FreeRADIUS ne démarre plus et `freeradius -X` finit par `Instantiation failed for module "eap"` :
+  la clé, créée par root en mode 600, n'est pas lisible par `freerad`.
+- `default_eap_type` est plusieurs fois dans le fichier : changez le premier, directement dans
+  `eap {`. Ceux de `ttls` et de `peap` choisissent la méthode à l'intérieur du tunnel.
+- Dans la sortie d'`eapol_test`, `CTRL-EVENT-EAP-TLS-CERT-ERROR` donne la raison d'un refus du
+  certificat : `self-signed certificate` (c'est encore l'ancien) ou `Domain mismatch` (le nom).
+- `FAILURE` sans cette ligne : le tunnel est établi, c'est l'utilisateur qui est refusé. `carol`
+  est-elle dans `users`, et FreeRADIUS redémarré ?
+""": """
+**Hint 2.**
+
+- FreeRADIUS no longer starts and `freeradius -X` ends with `Instantiation failed for module "eap"`:
+  the key, created by root with mode 600, is not readable by `freerad`.
+- `default_eap_type` is several times in the file: change the first one, directly in `eap {`. Those
+  of `ttls` and `peap` choose the method inside the tunnel.
+- In the output of `eapol_test`, `CTRL-EVENT-EAP-TLS-CERT-ERROR` gives the reason why the certificate
+  is refused: `self-signed certificate` (it is still the old one) or `Domain mismatch` (the name).
+- `FAILURE` without this line: the tunnel is up, the user is the one refused. Is `carol` in `users`,
+  and FreeRADIUS restarted?
+""",
+        """
+**Indice 3.** Sur `radius`, le certificat du serveur et celui d'un client :
+
+```
+cd /root/ca
+openssl req -new -newkey rsa:2048 -nodes -keyout radius.key -subj /CN=radius.corp.lan -out radius.csr
+printf 'subjectAltName=DNS:radius.corp.lan\\nextendedKeyUsage=serverAuth\\n' > server.ext
+openssl x509 -req -in radius.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+  -extfile server.ext -out radius.crt
+openssl req -new -newkey rsa:2048 -nodes -keyout client.key -subj /CN=client.corp.lan -out client.csr
+printf 'extendedKeyUsage=clientAuth\\n' > client.ext
+openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+  -extfile client.ext -out client.crt
+cp radius.crt radius.key ca.crt /etc/freeradius/3.0/certs/
+chown freerad:freerad /etc/freeradius/3.0/certs/radius.key
+```
+
+Dans `/etc/freeradius/3.0/mods-available/eap`, ces lignes à la place de celles du même nom :
+
+```
+eap {{
+	default_eap_type = peap
+	tls-config tls-common {{
+		private_key_file = ${{certdir}}/radius.key
+		certificate_file = ${{certdir}}/radius.crt
+		ca_file = ${{certdir}}/ca.crt
+	}}
+}}
+```
+
+En tête de `/etc/freeradius/3.0/users`, puis `systemctl restart freeradius` :
+
+```
+carol	Cleartext-Password := "{carol}"
+```
+
+Pour les essais, `/root/peap.conf` est celui de la section @@ref:eap@@, avec le mot de passe de
+`carol` ; `/root/tls.conf` :
+
+```
+network={{
+	key_mgmt=IEEE8021X
+	eap=TLS
+	identity="client.corp.lan"
+	ca_cert="/root/ca/ca.crt"
+	domain_match="radius.corp.lan"
+	client_cert="/root/ca/client.crt"
+	private_key="/root/ca/client.key"
+}}
+```
+
+```
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | tail -n 1
+eapol_test -c /root/tls.conf -a 127.0.0.1 -s testing123 | tail -n 1
+```
+""": """
+**Hint 3.** On `radius`, the certificate of the server and the one of a client:
+
+```
+cd /root/ca
+openssl req -new -newkey rsa:2048 -nodes -keyout radius.key -subj /CN=radius.corp.lan -out radius.csr
+printf 'subjectAltName=DNS:radius.corp.lan\\nextendedKeyUsage=serverAuth\\n' > server.ext
+openssl x509 -req -in radius.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+  -extfile server.ext -out radius.crt
+openssl req -new -newkey rsa:2048 -nodes -keyout client.key -subj /CN=client.corp.lan -out client.csr
+printf 'extendedKeyUsage=clientAuth\\n' > client.ext
+openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+  -extfile client.ext -out client.crt
+cp radius.crt radius.key ca.crt /etc/freeradius/3.0/certs/
+chown freerad:freerad /etc/freeradius/3.0/certs/radius.key
+```
+
+In `/etc/freeradius/3.0/mods-available/eap`, these lines in place of those of the same name:
+
+```
+eap {{
+	default_eap_type = peap
+	tls-config tls-common {{
+		private_key_file = ${{certdir}}/radius.key
+		certificate_file = ${{certdir}}/radius.crt
+		ca_file = ${{certdir}}/ca.crt
+	}}
+}}
+```
+
+At the top of `/etc/freeradius/3.0/users`, then `systemctl restart freeradius`:
+
+```
+carol	Cleartext-Password := "{carol}"
+```
+
+For the tests, `/root/peap.conf` is the one of section @@ref:eap@@, with the password of `carol`;
+`/root/tls.conf`:
+
+```
+network={{
+	key_mgmt=IEEE8021X
+	eap=TLS
+	identity="client.corp.lan"
+	ca_cert="/root/ca/ca.crt"
+	domain_match="radius.corp.lan"
+	client_cert="/root/ca/client.crt"
+	private_key="/root/ca/client.key"
+}}
+```
+
+```
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | tail -n 1
+eapol_test -c /root/tls.conf -a 127.0.0.1 -s testing123 | tail -n 1
+```
+""",
         "PEAP-MSCHAPv2 de carol, certificat du serveur vérifié": "PEAP-MSCHAPv2 of carol, server certificate checked",
         "PEAP avec un mauvais mot de passe refusé": "PEAP with a wrong password rejected",
         "EAP-TLS avec un certificat client de la CA": "EAP-TLS with a client certificate of the CA",
@@ -4253,6 +5925,55 @@ According to section @@ref:eap@@ and the output of `eapol_test` (lines `CTRL-EVE
 - EAP type number of PEAP: @@{peap:[0-9]+}@@
 - EAP type number of EAP-TLS: @@{tls:[0-9]+}@@
 - Method used inside the PEAP tunnel of `carol`: @@{inner:>PAP|CHAP|MSCHAPv2|GTC}@@
+""",
+        """
+**Indice 1.** Le tableau des méthodes de la section @@ref:eap@@ donne leur numéro et leur principe ; les fichiers
+`peap.conf` et `tls.conf` sont ceux de la question précédente.
+""": """
+**Hint 1.** The table of the methods in section @@ref:eap@@ gives their number and how they work; the files
+`peap.conf` and `tls.conf` are those of the previous question.
+""",
+        """
+**Indice 1.** Pour les champs : un numéro est ce qui suit `method=` dans la ligne sans `-> NAK` de chaque essai ;
+la méthode du tunnel est nommée au début de la ligne qui se termine par `Authentication succeeded`.
+""": """
+**Hint 1.** For the fields: a number is what follows `method=` in the line without `-> NAK` of each test; the
+method of the tunnel is named at the beginning of the line that ends with `Authentication succeeded`.
+""",
+        """
+**Indice 2.**
+
+- `eapol_test` écrit des centaines de lignes : filtrez avec `grep`, ou redirigez la sortie dans un
+  fichier.
+- Faites les deux essais, un par fichier. Avec `tls.conf`, deux méthodes sont proposées : celle qui
+  finit par `-> NAK` est refusée par le client, l'autre est la bonne.
+- Le tunnel a sa propre méthode, choisie après la vérification du certificat : cherchez-la dans les
+  lignes qui suivent `TLS done, proceed to Phase 2`.
+""": """
+**Hint 2.**
+
+- `eapol_test` writes hundreds of lines: filter them with `grep`, or send the output to a file.
+- Make both tests, one per file. With `tls.conf`, two methods are proposed: the one that ends with
+  `-> NAK` is refused by the client, the other one is the right one.
+- The tunnel has a method of its own, chosen after the certificate is verified: look for it in the
+  lines after `TLS done, proceed to Phase 2`.
+""",
+        """
+**Indice 3.** Sur `radius`, la méthode retenue dans chaque essai, puis celle du tunnel :
+
+```
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | grep PROPOSED-METHOD
+eapol_test -c /root/tls.conf -a 127.0.0.1 -s testing123 | grep PROPOSED-METHOD
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | grep 'Authentication succeeded'
+```
+""": """
+**Hint 3.** On `radius`, the method kept in each test, then the one of the tunnel:
+
+```
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | grep PROPOSED-METHOD
+eapol_test -c /root/tls.conf -a 127.0.0.1 -s testing123 | grep PROPOSED-METHOD
+eapol_test -c /root/peap.conf -a 127.0.0.1 -s testing123 | grep 'Authentication succeeded'
+```
 """,
         "Partie 6 — 802.1X sur le switch": "Part 6 — 802.1X on the switch",
         "L'authentificateur : hostapd sur sw": "The authenticator: hostapd on sw",
@@ -4289,6 +6010,103 @@ prêt : il connaît `sw` et les comptes des postes) :
 
 `pc3` has no supplicant: it must stay without access to the network.
 """,
+        """
+**Indice 1.** Tout est dans la section @@ref:dot1x@@ (« Un switch Linux authentificateur : hostapd ») : le fichier
+d'un port, la table nftables, les arguments que `hostapd_cli -a` donne au script et ce que montre
+`all_sta`.
+""": """
+**Hint 1.** Everything is in section @@ref:dot1x@@ ("A Linux switch as authenticator: hostapd"): the file of a
+port, the nftables table, the arguments that `hostapd_cli -a` gives to the script and what `all_sta`
+shows.
+""",
+        """
+**Indice 2.**
+
+- Le script doit être exécutable, et donné à `-a` par son chemin complet : sinon rien ne s'affiche,
+  et le *set* reste vide.
+- `hostapd_cli` s'arrête quand son `hostapd` redémarre : relancez-le ensuite pour ce port
+  (`pgrep -a hostapd_cli` montre ceux qui tournent). Lancé avant hostapd, il répond
+  `Failed to connect to hostapd`.
+- Dans la chaîne `input`, l'exception pour EAPOL est indispensable : sans elle, hostapd ne voit aucun
+  poste et `all_sta` reste vide.
+- Vérifiez en deux temps, quand un supplicant tourne : `hostapd_cli -i eth1 all_sta` (hostapd
+  autorise le poste), puis `nft list set bridge …` (le script a ajouté l'adresse).
+""": """
+**Hint 2.**
+
+- The script must be executable, and given to `-a` with its full path: otherwise nothing is
+  displayed, and the set stays empty.
+- `hostapd_cli` stops when its `hostapd` restarts: start it again afterwards for that port
+  (`pgrep -a hostapd_cli` shows those that run). Started before hostapd, it answers
+  `Failed to connect to hostapd`.
+- In the `input` chain, the exception for EAPOL is essential: without it, hostapd sees no station and
+  `all_sta` stays empty.
+- Check in two steps, once a supplicant runs: `hostapd_cli -i eth1 all_sta` (hostapd authorises the
+  station), then `nft list set bridge …` (the script added the address).
+""",
+        """
+**Indice 3.** Sur `sw`, `/etc/hostapd/eth1.conf` (sans numéro de port, hostapd prend ceux de RADIUS) :
+
+```
+{conf}
+```
+
+`/etc/nftables-dot1x.nft` :
+
+```
+{nft}
+```
+
+`{path}`, avec un mode `SYNC` pour les postes déjà autorisés :
+
+```
+{script}
+```
+
+Puis les deux autres ports, et le lancement dans cet ordre :
+
+```
+for i in 2 3; do sed "s/^interface=.*/interface=eth$i/" /etc/hostapd/eth1.conf > /etc/hostapd/eth$i.conf; done
+chmod 755 {path}
+nft -f /etc/nftables-dot1x.nft
+systemctl start hostapd@eth1 hostapd@eth2 hostapd@eth3
+for i in 1 2 3; do
+  hostapd_cli -B -p /var/run/hostapd -i eth$i -a {path}
+  {path} eth$i SYNC
+done
+```
+""": """
+**Hint 3.** On `sw`, `/etc/hostapd/eth1.conf` (without a port number, hostapd takes those of RADIUS):
+
+```
+{conf}
+```
+
+`/etc/nftables-dot1x.nft`:
+
+```
+{nft}
+```
+
+`{path}`, with a `SYNC` mode for the stations already authorised:
+
+```
+{script}
+```
+
+Then the two other ports, and the start in this order:
+
+```
+for i in 2 3; do sed "s/^interface=.*/interface=eth$i/" /etc/hostapd/eth1.conf > /etc/hostapd/eth$i.conf; done
+chmod 755 {path}
+nft -f /etc/nftables-dot1x.nft
+systemctl start hostapd@eth1 hostapd@eth2 hostapd@eth3
+for i in 1 2 3; do
+  hostapd_cli -B -p /var/run/hostapd -i eth$i -a {path}
+  {path} eth$i SYNC
+done
+```
+""",
         "Les supplicants : pc1 et pc2": "The supplicants: pc1 and pc2",
         """
 Configurez `wpa_supplicant` en mode filaire (`/etc/wpa_supplicant/wpa_supplicant-wired-eth0.conf` pour
@@ -4317,6 +6135,81 @@ After a disconnection (`wpa_cli -i eth0 logoff`), the port must close again, and
 `wpa_cli -i eth0 logon`. `nac` must have received from `sw` an accounting `Start` record.
 Start the supplicants **after** hostapd (otherwise `wpa_cli -i eth0 logon` restarts the authentication).
 """,
+        """
+**Indice 1.** Le fichier de `wpa_supplicant` et les commandes de `wpa_cli` sont dans la section @@ref:dot1x@@ (« Le
+supplicant : wpa_supplicant »), qui dit aussi quelles lignes changent pour EAP-TLS.
+""": """
+**Hint 1.** The file of `wpa_supplicant` and the commands of `wpa_cli` are in section @@ref:dot1x@@ ("The
+supplicant: wpa_supplicant"), which also tells which lines change for EAP-TLS.
+""",
+        """
+**Indice 2.**
+
+- `EAP state=FAILURE` : lisez `journalctl -u wpa_supplicant-wired@eth0`. Un échec du certificat de
+  `nac` y apparaît (`certificate verify failed`) ; pour `pc2`, si tout semble bon, vérifiez
+  l'`identity`.
+- `suppPortStatus=Authorized` mais aucun `ping` ne passe : l'adresse n'est pas dans le *set* de `sw`.
+  C'est le script ou `hostapd_cli` qu'il faut revoir, pas le poste.
+- `Supplicant PAE state` reste à `AUTHENTICATING` : `nac` ne répond pas à `sw`, vérifiez le secret
+  des fichiers de hostapd. À `CONNECTING` : hostapd ne voit pas le poste, regardez la chaîne `input`.
+- Attendez cinq secondes entre `logoff` et `logon` : trop rapprochés, le port ne se rouvre qu'une
+  demi-minute plus tard.
+""": """
+**Hint 2.**
+
+- `EAP state=FAILURE`: read `journalctl -u wpa_supplicant-wired@eth0`. A failure of the certificate
+  of `nac` shows there (`certificate verify failed`); for `pc2`, if all seems right, check the
+  `identity`.
+- `suppPortStatus=Authorized` but no `ping` passes: the address is not in the set of `sw`. The script
+  or `hostapd_cli` is what to look at again, not the station.
+- `Supplicant PAE state` stays at `AUTHENTICATING`: `nac` does not answer `sw`, check the secret of
+  the hostapd files. At `CONNECTING`: hostapd does not see the station, look at the `input` chain.
+- Wait five seconds between `logoff` and `logon`: too close together, the port only reopens half a
+  minute later.
+""",
+        """
+**Indice 3.** Sur `pc1`, `{conf}` :
+
+```
+{pc1}
+```
+
+Sur `pc2`, le même fichier :
+
+```
+{pc2}
+```
+
+Puis, sur chacun des deux, hostapd tournant déjà sur `sw` :
+
+```
+systemctl restart wpa_supplicant-wired@eth0
+sleep 3
+wpa_cli -i eth0 status | grep suppPortStatus
+ping -c 1 radius.corp.lan
+```
+""": """
+**Hint 3.** On `pc1`, `{conf}`:
+
+```
+{pc1}
+```
+
+On `pc2`, the same file:
+
+```
+{pc2}
+```
+
+Then, on each of the two, with hostapd already running on `sw`:
+
+```
+systemctl restart wpa_supplicant-wired@eth0
+sleep 3
+wpa_cli -i eth0 status | grep suppPortStatus
+ping -c 1 radius.corp.lan
+```
+""",
         "pc1 authentifié en PEAP, port autorisé": "pc1 authenticated with PEAP, port authorised",
         "pc2 authentifié en EAP-TLS, port autorisé": "pc2 authenticated with EAP-TLS, port authorised",
         "pc1 joignable": "pc1 reachable",
@@ -4340,6 +6233,72 @@ On `sw`, capture on the port of `pc1` (`tcpdump -i eth1 -e -n -vv ether proto 0x
 - EtherType of the EAPOL frames (in hexadecimal): @@{ethertype:.+}@@
 - Destination MAC address of the frames sent by `pc1`: @@{dst_mac:.+}@@
 - First frame sent by `pc1` to start the authentication: @@{first:>EAPOL-Start>>>start|EAP-Response/Identity>>>identity|EAPOL-Logoff>>>logoff|EAP-Success>>>success}@@
+""",
+        """
+**Indice 1.** Le déroulement d'une authentification, trame par trame, est au début de la section @@ref:dot1x@@ ;
+`man tcpdump` décrit `-e` et `-Q`.
+""": """
+**Hint 1.** The course of an authentication, frame by frame, is at the beginning of section @@ref:dot1x@@;
+`man tcpdump` describes `-e` and `-Q`.
+""",
+        """
+**Indice 1.** Pour les champs : l'EtherType est le nombre entre parenthèses après `ethertype` ; l'adresse de
+destination est celle qui suit le `>` dans les trames de `pc1`, la même pour toutes ; la première
+trame est le nom écrit en fin de ligne sur la première trame de `pc1` après son redémarrage.
+""": """
+**Hint 1.** For the fields: the EtherType is the number in parentheses after `ethertype`; the destination address
+is the one after the `>` in the frames of `pc1`, the same for all of them; the first frame is the
+name written at the end of the line of the first frame of `pc1` after its restart.
+""",
+        """
+**Indice 2.**
+
+- Dans une capture sur `eth1`, les trames de `pc1` et celles du switch se mêlent : repérez l'adresse
+  MAC de `pc1` (`ip link` sur `pc1`), avant le `>`, ou ne gardez que les trames reçues avec `-Q in`.
+- `logoff` envoie aussi une trame : ne lisez, pour la dernière question, que ce qui suit `logon`.
+- Après un `logoff`, le switch a déjà une demande en cours : selon le moment du `logon`, l'échange
+  que vous voyez peut commencer en son milieu. Pour le voir en entier, relancez `wpa_supplicant` sur
+  `pc1`.
+""": """
+**Hint 2.**
+
+- In a capture on `eth1`, the frames of `pc1` and those of the switch are mixed: look for the MAC
+  address of `pc1` (`ip link` on `pc1`), before the `>`, or only keep the frames received, with
+  `-Q in`.
+- `logoff` sends a frame too: for the last question, only read what follows `logon`.
+- After a `logoff`, the switch already has a request pending: depending on when the `logon` comes,
+  the exchange you see may start in its middle. To see it whole, restart `wpa_supplicant` on `pc1`.
+""",
+        """
+**Indice 3.** Sur `sw`, seulement les trames reçues, donc envoyées par `pc1` :
+
+```
+tcpdump -Q in -i eth1 -e -n -vv ether proto 0x888e
+```
+
+Sur `pc1`, pendant la capture, un échange complet depuis le début :
+
+```
+systemctl restart wpa_supplicant-wired@eth0
+```
+
+Chaque trame commence par une ligne : l'heure, l'adresse source, `>`, la destination, `ethertype`,
+puis le nom de la trame.
+""": """
+**Hint 3.** On `sw`, only the frames received, so sent by `pc1`:
+
+```
+tcpdump -Q in -i eth1 -e -n -vv ether proto 0x888e
+```
+
+On `pc1`, during the capture, a whole exchange from its beginning:
+
+```
+systemctl restart wpa_supplicant-wired@eth0
+```
+
+Each frame begins with one line: the time, the source address, `>`, the destination, `ethertype`,
+then the name of the frame.
 """,
         "Partie 7 — Administrer le royaume Kerberos": "Part 7 — Administering the Kerberos realm",
         "Comptes, politique et droits": "Accounts, policy and rights",
@@ -4372,6 +6331,77 @@ the administrator `admin/admin` and the accounts `dev1`, `dev2` and `leaver`. On
 
 Test from `kdc`: `kinit nina`, `klist`, `kinit leaver`, `kadmin -p {helpdesk} -q "cpw dev1"`…
 """,
+        """
+**Indice 1.** Les commandes de `kadmin.local` (politique, comptes, interdiction des tickets) et les lettres de
+droits de `kadm5.acl` sont dans la section @@ref:mit@@. Les fichiers du KDC sont dans `/etc/krb5kdc`.
+""": """
+**Hint 1.** The commands of `kadmin.local` (policy, accounts, forbidding the tickets) and the letters of the
+rights of `kadm5.acl` are in section @@ref:mit@@. The files of the KDC are in `/etc/krb5kdc`.
+""",
+        """
+**Indice 2.**
+
+- Créez la politique avant les comptes : `addprinc -policy` accepte un nom de politique inconnu, avec
+  un simple avertissement (`policy "staff" does not exist`). `kadmin.local -q "getprinc nina"`
+  montre la politique du compte.
+- `leaver` : `kinit` doit répondre `Client's credentials have been revoked`, et `getprinc leaver`
+  montrer `DISALLOW_ALL_TIX`.
+- `Operation requires … privilege` pour un droit que vous venez de donner : `kadmind` n'a pas relu
+  `kadm5.acl`, redémarrez-le. `Communication failure with server` juste après ce redémarrage :
+  attendez deux secondes, il n'écoute pas encore.
+- Donnez une cible à la ligne de `helpdesk` (troisième colonne) : essayez aussi ce qui doit lui être
+  refusé, `getprinc admin/admin` et `addprinc`.
+""": """
+**Hint 2.**
+
+- Create the policy before the accounts: `addprinc -policy` accepts an unknown policy name, with a
+  mere warning (`policy "staff" does not exist`). `kadmin.local -q "getprinc nina"`
+  shows the policy of the account.
+- `leaver`: `kinit` must answer `Client's credentials have been revoked`, and `getprinc leaver` show
+  `DISALLOW_ALL_TIX`.
+- `Operation requires … privilege` for a right you have just given: `kadmind` has not read
+  `kadm5.acl` again, restart it. `Communication failure with server` right after this restart: wait
+  two seconds, it does not listen yet.
+- Give a target to the line of `helpdesk` (third column): also try what it must be refused,
+  `getprinc admin/admin` and `addprinc`.
+""",
+        """
+**Indice 3.** Sur `kdc` :
+
+```
+kadmin.local -q "addpol -minlength {length} -minclasses {classes} {policy}"
+kadmin.local -q "addprinc -policy {policy} -pw {nina} nina"
+kadmin.local -q "addprinc -policy {policy} -pw {omar} omar"
+kadmin.local -q "modprinc -allow_tix leaver"
+kadmin.local -q "addprinc -pw {hd} {helpdesk}"
+echo "{helpdesk}@{realm} ci *@{realm}" >> /etc/krb5kdc/kadm5.acl
+systemctl restart krb5-admin-server
+sleep 2
+kadmin -p {helpdesk} -w {hd} -q "getprinc nina"
+kadmin -p {helpdesk} -w {hd} -q "getprinc admin/admin"
+```
+
+L'avant-dernière commande décrit le compte, la dernière est refusée. `helpdesk` n'a pas de droit sur
+les politiques : il lit `staff [does not exist]`, même quand la politique existe.
+""": """
+**Hint 3.** On `kdc`:
+
+```
+kadmin.local -q "addpol -minlength {length} -minclasses {classes} {policy}"
+kadmin.local -q "addprinc -policy {policy} -pw {nina} nina"
+kadmin.local -q "addprinc -policy {policy} -pw {omar} omar"
+kadmin.local -q "modprinc -allow_tix leaver"
+kadmin.local -q "addprinc -pw {hd} {helpdesk}"
+echo "{helpdesk}@{realm} ci *@{realm}" >> /etc/krb5kdc/kadm5.acl
+systemctl restart krb5-admin-server
+sleep 2
+kadmin -p {helpdesk} -w {hd} -q "getprinc nina"
+kadmin -p {helpdesk} -w {hd} -q "getprinc admin/admin"
+```
+
+The last but one command describes the account, the last one is refused. `helpdesk` has no right on
+the policies: it reads `staff [does not exist]`, even when the policy exists.
+""",
         "kinit de nina et d'omar": "kinit of nina and omar",
         "politique staff définie": "staff policy defined",
         "politique staff appliquée à nina et omar": "staff policy applied to nina and omar",
@@ -4395,6 +6425,72 @@ On `kdc`, after `kinit dev1`, read `klist -e`; capture a ticket request
 - Service principal of the first ticket obtained (the TGT): @@{tgt:.+}@@
 - Encryption type (*etype*) of this ticket: @@{enctype:.+}@@
 - Port of the KDC: @@{port:[0-9]+}@@
+""",
+        """
+**Indice 1.** Les échanges et ce que contient un ticket sont dans la section @@ref:kerberos@@ ; `kinit` et les
+options de `klist`, dans la section @@ref:mit@@.
+""": """
+**Hint 1.** The exchanges and what a ticket contains are in section @@ref:kerberos@@; `kinit` and the options of
+`klist` are in section @@ref:mit@@.
+""",
+        """
+**Indice 1.** Pour les champs : le principal est la colonne `Service principal` de `klist` ; l'*etype*, la seconde
+valeur de la ligne `Etype (skey, tkt)` de `klist -e` ; le port, le nombre qui suit l'adresse du KDC
+dans la capture.
+""": """
+**Hint 1.** For the fields: the principal is the column `Service principal` of `klist`; the etype, the second
+value of the line `Etype (skey, tkt)` of `klist -e`; the port, the number after the address of the
+KDC in the capture.
+""",
+        """
+**Indice 2.**
+
+- Le type de chiffrement n'est affiché qu'avec l'option `-e`.
+- Un `kinit` lancé sur `kdc` même ne passe pas par `eth0` mais par `lo` : capturez sur `lo`, et vous
+  n'avez besoin d'aucune autre machine.
+- `klist` montre un ticket par service demandé : juste après `kinit`, il n'y en a qu'un, celui que la
+  question décrit.
+""": """
+**Hint 2.**
+
+- The encryption type is only shown with the option `-e`.
+- A `kinit` run on `kdc` itself does not pass through `eth0` but through `lo`: capture on `lo`, and
+  you need no other machine.
+- `klist` shows one ticket per service asked: right after `kinit` there is only one, the one the
+  question describes.
+""",
+        """
+**Indice 3.** Sur `kdc`, dans un premier terminal :
+
+```
+tcpdump -i lo -n port 88
+```
+
+Dans un second (`kinit` demande le mot de passe de `dev1`) :
+
+```
+kinit dev1
+klist -e
+```
+
+La ligne d'un ticket donne ses dates, puis son service. La ligne `Etype (skey, tkt)` donne deux
+types : celui de la clé de session, puis celui du ticket.
+""": """
+**Hint 3.** On `kdc`, in a first terminal:
+
+```
+tcpdump -i lo -n port 88
+```
+
+In a second one (`kinit` asks for the password of `dev1`):
+
+```
+kinit dev1
+klist -e
+```
+
+The line of a ticket gives its dates, then its service. The line `Etype (skey, tkt)` gives two types:
+the one of the session key, then the one of the ticket.
 """,
         "Partie 8 — Des services kerberisés": "Part 8 — Kerberized services",
         "ssh sans mot de passe": "ssh without a password",
@@ -4423,6 +6519,79 @@ On `srv` (where `dev1` and `dev2` exist without a local password; section @@ref:
 Test, from `kdc`: `kinit dev2` then `ssh -o GSSAPIAuthentication=yes dev2@srv.corp.lan` gets in
 without a password.
 """,
+        """
+**Indice 1.** Ce qu'il faut à un service, les options de `sshd` et celles du client sont dans la section
+@@ref:gssapi@@ ; le contenu de `krb5.conf`, `kadmin` et `ktadd`, dans la section @@ref:mit@@.
+""": """
+**Hint 1.** What a service needs, the options of `sshd` and those of the client are in section @@ref:gssapi@@;
+the content of `krb5.conf`, `kadmin` and `ktadd` are in section @@ref:mit@@.
+""",
+        """
+**Indice 2.**
+
+- Le refus de `ssh` dit d'abord où chercher : si `gssapi-with-mic` n'est pas dans la liste entre
+  parenthèses de `Permission denied`, `sshd` n'a pas l'option, ou n'a pas été redémarré.
+- S'il y est et que `klist` montre un ticket `host/srv.corp.lan`, la clé n'est pas acceptée : c'est
+  la vérification stricte du nom, `GSSAPIStrictAcceptorCheck`.
+- `Server host/srv@CORP.LAN not found in Kerberos database` (`ssh -v`) : appelez la machine par son
+  nom complet, `srv.corp.lan`.
+- Chaque `ktadd` renouvelle la clé : les tickets d'avant sont refusés. Refaites `kinit dev2`.
+""": """
+**Hint 2.**
+
+- The refusal of `ssh` first tells where to look: if `gssapi-with-mic` is not in the list in
+  parentheses of `Permission denied`, `sshd` does not have the option, or was not restarted.
+- If it is there and `klist` shows a ticket `host/srv.corp.lan`, the key is not accepted: it is the
+  strict check of the name, `GSSAPIStrictAcceptorCheck`.
+- `Server host/srv@CORP.LAN not found in Kerberos database` (`ssh -v`): call the machine by its full
+  name, `srv.corp.lan`.
+- Each `ktadd` renews the key: the tickets of before are refused. Run `kinit dev2` again.
+""",
+        """
+**Indice 3.** Sur `srv`, tout le contenu de `/etc/krb5.conf` :
+
+```
+{krb5}
+```
+
+`/etc/ssh/sshd_config.d/kerberos.conf` :
+
+```
+GSSAPIAuthentication yes
+GSSAPIStrictAcceptorCheck no
+```
+
+Le principal, sa clé, puis `sshd` :
+
+```
+kadmin -p admin/admin -w {kadmin} -q "addprinc -randkey host/srv.corp.lan"
+kadmin -p admin/admin -w {kadmin} -q "ktadd host/srv.corp.lan"
+klist -k /etc/krb5.keytab
+systemctl restart ssh
+```
+""": """
+**Hint 3.** On `srv`, the whole content of `/etc/krb5.conf`:
+
+```
+{krb5}
+```
+
+`/etc/ssh/sshd_config.d/kerberos.conf`:
+
+```
+GSSAPIAuthentication yes
+GSSAPIStrictAcceptorCheck no
+```
+
+The principal, its key, then `sshd`:
+
+```
+kadmin -p admin/admin -w {kadmin} -q "addprinc -randkey host/srv.corp.lan"
+kadmin -p admin/admin -w {kadmin} -q "ktadd host/srv.corp.lan"
+klist -k /etc/krb5.keytab
+systemctl restart ssh
+```
+""",
         "clé de host/srv.corp.lan dans /etc/krb5.keytab": "key of host/srv.corp.lan in /etc/krb5.keytab",
         "ssh de dev2 sur srv avec son ticket": "ssh of dev2 on srv with their ticket",
         "Un site web protégé par Kerberos": "A website protected by Kerberos",
@@ -4441,6 +6610,86 @@ Apache runs on `srv`; the page `{url}` shows the authenticated user (`REMOTE_USE
 Test, from `kdc` after `kinit dev2`: `curl --negotiate -u : {url}` shows
 `REMOTE_USER=dev2@{realm}`; without a ticket, `curl -i {url}` answers `401` with `WWW-Authenticate: Negotiate`.
 """,
+        """
+**Indice 1.** Le bloc `<Location /private>`, les droits du keytab et le test avec `curl` sont dans la section
+@@ref:gssapi@@ ; `ktadd -k`, dans la section @@ref:mit@@. Un fichier de `/etc/apache2/conf-available`
+s'active avec `a2enconf`.
+""": """
+**Hint 1.** The block `<Location /private>`, the permissions of the keytab and the test with `curl` are in
+section @@ref:gssapi@@; `ktadd -k` is in section @@ref:mit@@. A file of `/etc/apache2/conf-available`
+is enabled with `a2enconf`.
+""",
+        """
+**Indice 2.**
+
+- `Invalid command 'GssapiCredStore'` (`apachectl configtest`) : le module n'est pas activé, et
+  Apache ne démarre plus.
+- Un `401` malgré le ticket : `/var/log/apache2/error.log` dit `failed to get server creds` quand
+  Apache ne peut pas lire le keytab. `ktadd` le crée pour root seul, en mode 600.
+- Un keytab à part, qui ne contient que `HTTP/srv.corp.lan` : ne donnez pas `/etc/krb5.keytab` à Apache.
+- Testez avec le nom complet : `http://srv/private/` répond `401` même avec un ticket.
+""": """
+**Hint 2.**
+
+- `Invalid command 'GssapiCredStore'` (`apachectl configtest`): the module is not enabled, and Apache
+  no longer starts.
+- A `401` in spite of the ticket: `/var/log/apache2/error.log` says `failed to get server creds` when
+  Apache cannot read the keytab. `ktadd` creates it for root only, with mode 600.
+- A keytab of its own, which only contains `HTTP/srv.corp.lan`: do not give `/etc/krb5.keytab` to
+  Apache.
+- Test with the full name: `http://srv/private/` answers `401` even with a ticket.
+""",
+        """
+**Indice 3.** Sur `srv`, avec le `/etc/krb5.conf` de la question précédente, le fichier
+`/etc/apache2/conf-available/private-gssapi.conf` :
+
+```
+<Location /private>
+    AuthType GSSAPI
+    AuthName "Corp"
+    GssapiCredStore keytab:{keytab}
+    GssapiAllowedMech krb5
+    Require valid-user
+</Location>
+```
+
+Puis la clé, ses droits et l'activation :
+
+```
+kadmin -p admin/admin -w {kadmin} -q "addprinc -randkey HTTP/srv.corp.lan"
+kadmin -p admin/admin -w {kadmin} -q "ktadd -k {keytab} HTTP/srv.corp.lan"
+chown root:www-data {keytab}
+chmod 640 {keytab}
+a2enmod auth_gssapi
+a2enconf private-gssapi
+systemctl restart apache2
+```
+""": """
+**Hint 3.** On `srv`, with the `/etc/krb5.conf` of the previous question, the file
+`/etc/apache2/conf-available/private-gssapi.conf`:
+
+```
+<Location /private>
+    AuthType GSSAPI
+    AuthName "Corp"
+    GssapiCredStore keytab:{keytab}
+    GssapiAllowedMech krb5
+    Require valid-user
+</Location>
+```
+
+Then the key, its permissions and the activation:
+
+```
+kadmin -p admin/admin -w {kadmin} -q "addprinc -randkey HTTP/srv.corp.lan"
+kadmin -p admin/admin -w {kadmin} -q "ktadd -k {keytab} HTTP/srv.corp.lan"
+chown root:www-data {keytab}
+chmod 640 {keytab}
+a2enmod auth_gssapi
+a2enconf private-gssapi
+systemctl restart apache2
+```
+""",
         "page /private avec le ticket de dev2": "page /private with the ticket of dev2",
         "sans ticket : 401 Negotiate": "without a ticket: 401 Negotiate",
         "keytab HTTP protégé": "HTTP keytab protected",
@@ -4458,6 +6707,61 @@ by the KDC (section @@ref:pam-krb5@@): `/etc/krb5.conf`, then the `pam_krb5` mod
 `common-*` files (`pam-auth-update`). A login (`su - dev1` run by `student`, or
 `ssh dev2@ws.corp.lan` from another machine) with the Kerberos password must succeed **and** leave
 a ticket (`klist` in the session).
+""",
+        """
+**Indice 1.** Le module, son profil Debian et la commande qui l'insère sont dans la section @@ref:pam-krb5@@ ; le
+contenu de `/etc/krb5.conf`, dans la section @@ref:mit@@.
+""": """
+**Hint 1.** The module, its Debian profile and the command that inserts it are in section @@ref:pam-krb5@@; the
+content of `/etc/krb5.conf` is in section @@ref:mit@@.
+""",
+        """
+**Indice 2.**
+
+- Vérifiez d'abord `kinit dev1` sur `ws`. `Cannot find KDC for realm` : c'est `/etc/krb5.conf`, et
+  `su` ne vous le dirait pas (`Authentication failure`, sans plus).
+- Testez depuis le compte `student` : lancé par root, `su - dev1` ne demande aucun mot de passe et ne
+  donne donc aucun ticket (`No credentials cache found`).
+- `grep krb5 /etc/pam.d/common-*` montre le module dans `common-auth`, `common-account`,
+  `common-password` et `common-session` quand le profil est activé. Rien à redémarrer.
+""": """
+**Hint 2.**
+
+- First check `kinit dev1` on `ws`. `Cannot find KDC for realm`: it is `/etc/krb5.conf`, and `su`
+  would not tell you (`Authentication failure`, no more).
+- Test from the account `student`: run by root, `su - dev1` asks for no password and so gives no
+  ticket (`No credentials cache found`).
+- `grep krb5 /etc/pam.d/common-*` shows the module in `common-auth`, `common-account`,
+  `common-password` and `common-session` once the profile is enabled. Nothing to restart.
+""",
+        """
+**Indice 3.** Sur `ws`, tout le contenu de `/etc/krb5.conf` :
+
+```
+{krb5}
+```
+
+Puis :
+
+```
+pam-auth-update --enable krb5
+```
+
+L'essai, depuis le compte `student` de `ws` : `su - dev1`, puis `klist`.
+""": """
+**Hint 3.** On `ws`, the whole content of `/etc/krb5.conf`:
+
+```
+{krb5}
+```
+
+Then:
+
+```
+pam-auth-update --enable krb5
+```
+
+The test, from the account `student` of `ws`: `su - dev1`, then `klist`.
 """,
         "su - dev1 avec le mot de passe Kerberos": "su - dev1 with the Kerberos password",
         "un ticket dans la session": "a ticket in the session",
@@ -4486,6 +6790,111 @@ section @@ref:cross-realm@@):
 
 Test, from a machine whose `krb5.conf` knows both realms: `kinit {researcher}@{lab}` then
 `kvno host/kdc.corp.lan@{realm}`.
+""",
+        """
+**Indice 1.** Le principe de l'approbation, le nom de son principal et les étapes de la création d'un royaume sont
+dans la section @@ref:cross-realm@@ ; le modèle de `krb5.conf` et de `kadm5.acl`, dans la section
+@@ref:mit@@. `/etc/krb5kdc/kdc.conf` de `kdc` sert de modèle à celui de `kdc2`.
+""": """
+**Hint 1.** How the trust works, the name of its principal and the steps to create a realm are in section
+@@ref:cross-realm@@; the model of `krb5.conf` and of `kadm5.acl` is in section @@ref:mit@@.
+`/etc/krb5kdc/kdc.conf` of `kdc` is a model for the one of `kdc2`.
+""",
+        """
+**Indice 2.**
+
+- Les fichiers d'abord, puis la base, puis le service : sans base, `krb5-kdc` ne démarre pas et
+  `kadmin.local` répond `Cannot open DB2 database`.
+- `kvno` dit de quel côté manque l'approbation : `Server krbtgt/… not found`, son principal n'est pas
+  dans la base de `kdc2` ; `Server host/kdc.corp.lan@CORP.LAN not found`, il n'est pas dans celle de
+  `kdc`.
+- `Decrypt integrity check failed` : il est des deux côtés, avec deux mots de passe différents.
+  Supprimez-le et recréez-le : `cpw` d'un seul côté change aussi le numéro de version de la clé, et
+  `kvno` répond alors `KDC returned error string: PROCESS_TGS`.
+""": """
+**Hint 2.**
+
+- The files first, then the database, then the service: without a database, `krb5-kdc` does not start
+  and `kadmin.local` answers `Cannot open DB2 database`.
+- `kvno` tells on which side the trust is missing: `Server krbtgt/… not found`, its principal is not
+  in the database of `kdc2`; `Server host/kdc.corp.lan@CORP.LAN not found`, it is not in the one of
+  `kdc`.
+- `Decrypt integrity check failed`: it is on both sides, with two different passwords. Delete it and
+  create it again: `cpw` on one side only also changes the version number of the key, and `kvno` then
+  answers `KDC returned error string: PROCESS_TGS`.
+""",
+        """
+**Indice 3.** Sur `kdc2`, tout le contenu de `/etc/krb5.conf` :
+
+```
+{krb5}
+```
+
+`/etc/krb5kdc/kdc.conf` :
+
+```
+{kdc}
+```
+
+`/etc/krb5kdc/kadm5.acl` :
+
+```
+*/admin@{lab} *
+```
+
+Puis la base, le service et les deux principaux (`MasterKey1` et `TrustKey1` : des mots de passe de
+votre choix) :
+
+```
+kdb5_util create -s -r {lab} -P MasterKey1
+systemctl restart krb5-kdc krb5-admin-server
+kadmin.local -q "addprinc -pw {pw} {researcher}"
+kadmin.local -q "addprinc -pw TrustKey1 krbtgt/{realm}@{lab}"
+```
+
+Sur `kdc`, le même principal avec le même mot de passe :
+
+```
+kadmin.local -q "addprinc -pw TrustKey1 krbtgt/{realm}@{lab}"
+```
+
+L'essai, sur `kdc2` : `kinit {researcher}@{lab}`, puis `kvno host/kdc.corp.lan@{realm}`.
+""": """
+**Hint 3.** On `kdc2`, the whole content of `/etc/krb5.conf`:
+
+```
+{krb5}
+```
+
+`/etc/krb5kdc/kdc.conf`:
+
+```
+{kdc}
+```
+
+`/etc/krb5kdc/kadm5.acl`:
+
+```
+*/admin@{lab} *
+```
+
+Then the database, the service and the two principals (`MasterKey1` and `TrustKey1`: passwords of
+your choice):
+
+```
+kdb5_util create -s -r {lab} -P MasterKey1
+systemctl restart krb5-kdc krb5-admin-server
+kadmin.local -q "addprinc -pw {pw} {researcher}"
+kadmin.local -q "addprinc -pw TrustKey1 krbtgt/{realm}@{lab}"
+```
+
+On `kdc`, the same principal with the same password:
+
+```
+kadmin.local -q "addprinc -pw TrustKey1 krbtgt/{realm}@{lab}"
+```
+
+The test, on `kdc2`: `kinit {researcher}@{lab}`, then `kvno host/kdc.corp.lan@{realm}`.
 """,
         "kinit de researcher@LAB.CORP.LAN": "kinit of researcher@LAB.CORP.LAN",
         "ticket de service de CORP.LAN pour researcher": "CORP.LAN service ticket for researcher",

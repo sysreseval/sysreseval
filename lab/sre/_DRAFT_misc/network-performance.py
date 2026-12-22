@@ -42,7 +42,7 @@ import tc
 import tcp
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from ips import random_ipv4networks, random_ipv4s, random_ips_from_topology
 from net_config import NetConfigEntry, remount_proc_sys, set_ip_forward, set_net_config_entry
 
@@ -937,6 +937,57 @@ to `server`:
 4. The **capacity of the other WAN link**, the one that is not the bottleneck (a UDP test that does not
    cross the bottleneck).
 """)
+            + hint(tr("""
+**Hint 1.** `ping`, `iperf3` in UDP and the method segment by segment are in section @@ref:tools@@;
+what the receiver of a UDP test tells is there too. How a bottleneck is found is in section
+@@ref:bottleneck@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `iperf3: error - unable to connect to server … Connection refused`: no server runs on that machine. A
+  server only answers one test at a time: `the server is busy running a test` means that another one is
+  not over.
+- Ping while nothing else runs: a transfer in progress fills the queues and the minimum is no longer the
+  RTT of the path.
+- In a UDP test, the `sender` line only repeats what you asked for (`-b`). If the `receiver` line gives
+  almost the same rate, the segment was not filled: its capacity is at least that.
+- A test between two neighbours crosses their link only, whichever one runs the client. For the other WAN
+  link, start from the router between the two links.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `gw`, `isp`, `dc` and `server`:
+
+```
+iperf3 -s -D
+```
+
+On `client`, the RTTs, then the whole path, then its first two segments:
+
+```
+ping -c 20 -i 0.2 isp
+ping -c 20 -i 0.2 server
+iperf3 -c server -u -b 40M -t 10
+iperf3 -c gw -u -b 40M -t 10
+iperf3 -c isp -u -b 40M -t 10
+```
+
+On `isp`, link2 alone:
+
+```
+iperf3 -c dc -u -b 40M -t 10
+```
+
+On `dc`, the last segment:
+
+```
+iperf3 -c server -u -b 40M -t 10
+```
+
+Write down the rate of each `receiver` line. The office LAN carries what you send: the test toward `isp`
+therefore measures link1. The bottleneck is the segment whose rate is that of the whole path; the other
+WAN link is the other one of link1 and link2.
+"""), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Nothing to configure, only measurements.
 
@@ -961,6 +1012,43 @@ to `server`:
 - The segment of the bottleneck: @@{segment:>client-gw|gw-isp|isp-dc|dc-server}@@
 - Capacity of the other WAN link (UDP), in Mbit/s: @@{other_capacity:[0-9]+([.,][0-9]+)?}@@
 """)
+            + hint(tr("""
+**Hint 1.** The RTTs are in the summary of `ping`, the capacities in the last line of the UDP tests of
+`iperf3`: section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- In `rtt min/avg/max/mdev`, take the first number: the first echo waits for the ARP resolutions and
+  raises the average.
+- Take the rate of the `receiver` line, neither the sender's nor the one printed each second; the unit is
+  the megabit per second.
+- The capacity asked for is the one you **measured**, in data received, slightly below the rate of the
+  link: do not round it to a rate found in a catalogue.
+- An RTT toward `server` smaller than the one toward `isp`, or two WAN links with the same rate: a
+  transfer was running, or the wrong machine answered. Measure again.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `client`, one line per value (a server runs on `server` and on `isp`):
+
+```
+ping -c 20 -i 0.2 isp | tail -1 | cut -d/ -f4
+ping -c 20 -i 0.2 server | tail -1 | cut -d/ -f4
+iperf3 -c server -u -b 40M -t 10 | grep receiver
+iperf3 -c isp -u -b 40M -t 10 | grep receiver
+```
+
+On `isp` (a server runs on `dc`):
+
+```
+iperf3 -c dc -u -b 40M -t 10 | grep receiver
+```
+
+In the first two lines, the number after `mdev =` is the minimum of `ping`, the RTT. In the last two
+tests, the one that gives the rate of the first test (toward `server`) crosses the bottleneck: `gw-isp`
+for the test toward `isp`, `isp-dc` for the test toward `dc`; the rate of the other one is the last
+value.
+"""), level=3)
             + instructor(_by_language(tr("""
 **Solution.** {rtt_isp} ms, {rtt_server} ms, {udp} Mbit/s, `{seg}`, {udp_o} Mbit/s.
 
@@ -1009,6 +1097,44 @@ an embedded system with little memory": `sysctl net.ipv4.tcp_rmem net.ipv4.tcp_w
    `iperf3 -w`): change the **maximum** of the parameters that matter, on the machines where they matter.
 4. **Bonus.** Make these values survive a reboot (a file of `/etc/sysctl.d/`).
 """), **v)
+            + hint(tr("""
+**Hint 1.** The window, the BDP and its rule of thumb, `tcp_rmem` / `tcp_wmem` and the files of
+`/etc/sysctl.d/` are in section @@ref:bdp@@; what `ss -ti` shows is in section @@ref:tools@@.
+`man sysctl.d` describes the files.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- In `ss -ti`, on the machine that sends, look for `rwnd_limited` and `sndbuf_limited`: the percentage is
+  the share of the time lost for each of the two reasons.
+- Four maxima count, two per machine: test the upload **and** the download (`-R`). If one direction only
+  stays slow, one of its two buffers was forgotten.
+- The three numbers go between quotes, `min default max` (`invalid syntax, continuing...`: the quotes are
+  missing); only the third one has to change. Read the value back with
+  `sysctl net.ipv4.tcp_rmem net.ipv4.tcp_wmem`.
+- The change only holds for the new connections: start the test again. A file of `/etc/sysctl.d/` must
+  end with `.conf`, and its values are written without quotes.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** Any maximum of at least twice your BDP, in bytes, will do; the values of the kernel's
+defaults (section @@ref:bdp@@) are far above it. On `client` **and** on `server`, the file for the bonus,
+then its application:
+
+```
+cat > {file} <<'END'
+net.ipv4.tcp_rmem = 4096 131072 6291456
+net.ipv4.tcp_wmem = 4096 16384 4194304
+END
+sysctl -p {file}
+```
+
+Then on `client` (`iperf3 -s -D` on `server`), both directions:
+
+```
+iperf3 -c server -t 10
+iperf3 -c server -t 10 -R
+```
+""").format(file=SYSCTL_FILE), level=3)
             + instructor(_by_language(tr("""
 **Solution.** BDP = {R} Mbit/s × {rtt_server} ms = 10⁶ × {R} × {rtt_server} / 1000 / 8 = **{bdp} bytes**
 (about {bdp_kb} KB). The initial maximum ({initial_max} bytes) allows at most {initial_rate} Mbit/s, less in
@@ -1042,6 +1168,30 @@ machines, `sysctl -p {file}`. Then `iperf3 -c server` and `iperf3 -c server -R` 
 
   Answer: @@{upload_limit:>A|B|C|D}@@
 """)
+            + hint(tr("""
+**Hint 1.** The formula and an example with its units are at the beginning of section @@ref:bdp@@; its
+part on the socket buffers in Linux says which buffers each direction uses.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The RTT is the one toward `server`, not toward `isp`, and in **seconds** in the formula.
+- The capacity is in bits per second, the answer in thousands of bytes: divide by 8.
+- For the parameters, take the two machines one after the other: which one sends in an upload from
+  `client`, which one receives, and which of `tcp_rmem` / `tcp_wmem` belongs to each role?
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** With the capacity `C` in Mbit/s and the RTT `T` in ms, both from part 1, the BDP in KB is
+`C × T / 8`: the 10⁶ of the megabits, the 1000 of the milliseconds and the 1000 of the KB cancel out. On
+any machine, with your two values in place of the letters:
+
+```
+awk -v C=... -v T=... 'BEGIN { print C * T / 8 }'
+```
+
+For the second answer, check on the machines: set one of the four maxima back to 32768 and run the upload
+again; the two that make it slow are the ones asked for. Then put your values back.
+"""), level=3)
             + instructor(_by_language(tr("""
 **Solution.** {bdp_kb} KB; **B**: the sender keeps the data until it is acknowledged (its send buffer), the
 receiver advertises the free space of its receive buffer. Evaluation: `bdp_answer` (2 points, within
@@ -1060,7 +1210,42 @@ receiver advertises the free space of its receive buffer. Evaluation: `bdp_answe
             title=tr("The throughput with the initial buffers"),
             hash="d211ee6d3e897d2c",
             description=tr("Before changing the buffers: the TCP throughput from `client` to `server`, the window "
-                           "it implies (throughput × RTT), and what `ss -ti` shows during the transfer."),
+                           "it implies (throughput × RTT), and what `ss -ti` shows during the transfer.")
+            + hint(tr("""
+**Hint 1.** The relation between window, RTT and throughput is in section @@ref:bdp@@, the fields of
+`ss -ti` in section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The buffers must be the initial ones: `sysctl net.ipv4.tcp_rmem` ends with `32768`. If you have already
+  changed them, put the three initial numbers back for the time of the test.
+- Compare the window you compute with the maximum of the buffers: it is smaller. The end of section
+  @@ref:bdp@@ says why.
+- Copy the fields that explain the rate: `cwnd`, `snd_wnd`, `rwnd_limited`, `sndbuf_limited`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `client` and on `server`, the initial buffers (nothing to do if you have not changed
+them):
+
+```
+sysctl -w net.ipv4.tcp_rmem="{initial}" net.ipv4.tcp_wmem="{initial}"
+```
+
+On `client` (`iperf3 -s -D` on `server`), the transfer in one terminal, the connection in another one
+while it runs:
+
+```
+iperf3 -c server -t 15
+```
+
+```
+ss -ti dst server
+```
+
+The window, in bytes, is the rate of the `receiver` line in bit/s × the RTT in seconds / 8. Put your own
+buffers back afterwards: `sysctl -p` with the file of the previous question.
+""").format(initial=INITIAL_BUFFERS), level=3),
         )
         maxima = {h: {k: _max_of(t.values.get(k)) for k in (RMEM, WMEM)} for h, t in bufs.items()}
         need = 2 * bdp
@@ -1120,6 +1305,38 @@ crawls; the buffers of both machines are Linux's defaults, large enough for this
    `nas`, so that the copy reaches at least **{bbr_min} % of the goodput** of link3 (about {G3} Mbit/s).
 5. **Bonus.** Make it survive a reboot.
 """), **v)
+            + hint(tr("""
+**Hint 1.** The loss-based algorithms, BBR and how to choose one in Linux are in section
+@@ref:congestion@@; the files of `/etc/sysctl.d/` in section @@ref:bdp@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `-C bbr` only holds for that test: after it, `sysctl net.ipv4.tcp_congestion_control` on `nas` still
+  answers the old name. The evaluation reads this parameter.
+- `sysctl: setting key "net.ipv4.tcp_congestion_control": No such file or directory`: the kernel does not
+  know an algorithm of that name. Check the spelling against `net.ipv4.tcp_available_congestion_control`.
+- The machine that sends decides: a change on `backup` has no effect on the copy.
+- To check, run `iperf3 -c backup` **without** `-C`: the second line of `ss -ti dst backup` must start
+  with `bbr`, on a connection opened after the change.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** `iperf3 -s -D` on `backup`. On `nas`, the measurements with each algorithm:
+
+```
+ping -c 20 -i 0.2 backup
+iperf3 -c backup -t 20
+iperf3 -c backup -t 20 -C bbr
+```
+
+then BBR by default, now and after a reboot:
+
+```
+echo "net.ipv4.tcp_congestion_control = bbr" > {file}
+sysctl -p {file}
+iperf3 -c backup -t 20
+```
+""").format(file=SYSCTL_FILE), level=3)
             + instructor(_by_language(tr("""
 **Solution.** RTT ≈ {rtt3} ms (2 × {d3} ms); with CUBIC about the Mathis bound or less, with retransmissions
 and a `cwnd` that collapses at each loss. Mathis: {mss} × 8 / {rtt3_s} s × 1.22 / √{p_frac} ≈
@@ -1151,6 +1368,37 @@ lists `bbr` once the module is loaded (by the first use).
 
   Answer: @@{{why_bbr:>A|B|C|D}}@@
 """).format(p=d.loss3_pct)
+            + hint(tr("""
+**Hint 1.** The Mathis formula, with a worked example, and what BBR measures are in section
+@@ref:congestion@@; the MSS is in section @@ref:overhead@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The RTT is the one from `nas` to `backup`, without any transfer, in seconds.
+- The loss rate is a fraction, not a percentage (3 % is 0.03), and it is its **square root** that
+  divides.
+- The MSS is in bytes: multiply by 8 to get bits. The result is of the same order as what you measured
+  with the default algorithm, far below the rate of the link: if not, look for a unit.
+- For BBR, read again what makes its rate change, and what makes the window of a loss-based algorithm
+  change.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `nas`, the RTT (its minimum):
+
+```
+ping -c 20 -i 0.2 backup
+```
+
+then the formula, with the RTT in **seconds** in place of the dots of `T` and the loss rate, as a
+**fraction**, in place of those of `p`:
+
+```
+awk -v T=... -v p=... 'BEGIN {{ print {mss} * 8 / T * 1.22 / sqrt(p) / 1000000 }}'
+```
+
+The number printed is in Mbit/s. The answer about BBR is in the last sentences of the paragraph on BBR.
+""").format(mss=MSS), level=3)
             + instructor(_by_language(tr("""
 **Solution.** About {mathis} Mbit/s; **B**. Evaluation: `mathis_answer` (3 points, within 25 %),
 `why_bbr` (1 point, instructor's evaluation only).
@@ -1168,7 +1416,40 @@ lists `bbr` once the module is loaded (by the first use).
             title=tr("CUBIC and BBR on the lossy link"),
             hash="9f0e0aa4116b4602",
             description=tr("The throughputs measured from `nas` to `backup` with CUBIC and with BBR, and what "
-                           "`ss -ti` shows of each (cwnd, retransmissions, pacing rate)."),
+                           "`ss -ti` shows of each (cwnd, retransmissions, pacing rate).")
+            + hint(tr("""
+**Hint 1.** The fields of `ss -ti` are in section @@ref:tools@@, the behaviour of each algorithm after
+a loss in section @@ref:congestion@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Take the three fields several times during the transfer: `cwnd` moves, one reading says little.
+- `retrans:<now>/<total>`: keep the total. A larger number with BBR does not mean that it works worse:
+  relate it to the amount of data sent.
+- `pacing_rate` with BBR: compare it with the rate of the link, then with the throughput of the
+  `receiver` line.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `nas` (`iperf3 -s -D` on `backup`), one transfer per algorithm:
+
+```
+iperf3 -c backup -t 20 -C cubic
+iperf3 -c backup -t 20 -C bbr
+```
+
+and, in a second terminal, during each of them:
+
+```
+for i in 1 2 3 4 5; do
+  ss -ti dst backup | grep -oE ' (cubic|bbr) |cwnd:[0-9]+| retrans:[0-9/]+|pacing_rate [0-9.]+[KMG]?bps' | xargs
+  sleep 3
+done
+```
+
+`iperf3` opens two connections: the one whose values change is the transfer. Give, for each algorithm,
+the rate of the `receiver` line, the range of `cwnd`, the total of `retrans` and `pacing_rate`.
+"""), level=3),
         )
         self.add_grade_element(title=no_tr("bbr_default"), max_grade=2, grade_part=part3,
                                grade=2 * int(_norm(congestion.values.get(CC)) == 'bbr'),
@@ -1209,6 +1490,52 @@ the access line `dsl` ({U} Mbit/s up, {Dn} Mbit/s down). The modem of the provid
    redirected to an `ifb` device, shaped below {Dn} Mbit/s with an AQM; the RTT under download load at most
    {lat_d} ms above the idle RTT, at least {gpd_min} % of the goodput (about {GD} Mbit/s).
 """), **v)
+            + hint(tr("""
+**Hint 1.** The queueing delay, the AQMs, `cake`, SQM and the redirection toward an `ifb` device are in
+section @@ref:bufferbloat@@. Manuals: `man tc-cake`, `man tc-mirred`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Do the measurements of steps 1 and 2 before you touch `cpe`: they are asked for in the next question.
+- The RTT under load has not come down? Run `tc -s qdisc show dev {dev}` twice on `cpe` during an upload:
+  `dropped` must grow from one to the next. If it hardly moves, your rate is not below that of the line:
+  the queue still forms in the modem.
+- A qdisc acts on what **leaves** its interface: the other interface of `cpe` would shape what goes
+  toward `laptop`.
+- `RTNETLINK answers: File exists` on `ip link add ifb0`: the device is already there.
+  `Error: Exclusivity flag on, cannot modify.` on the `ingress` line: that qdisc is already there too; go
+  on with the next line.
+- After the redirection, `laptop` still reaches `cpe` but nothing beyond it: `ifb0` is not up
+  (`ip link set ifb0 up`).
+""").format(dev=dev), level=2)
+            + hint(tr("""
+**Hint 3.** `iperf3 -s -D` on `speedtest`. Once the measurements are done, on `cpe`, the upload at 90 %
+of the line:
+
+```
+tc qdisc replace dev {dev} root cake bandwidth {up}kbit
+```
+
+and, for the bonus, the download through `ifb0`, at 90 % too:
+
+```
+ip link add ifb0 type ifb
+ip link set ifb0 up
+tc qdisc add dev {dev} handle ffff: ingress
+tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred egress redirect dev ifb0
+tc qdisc replace dev ifb0 root cake bandwidth {down}kbit
+```
+
+On `laptop`, the check of the upload, then the same with `-R` for the download:
+
+```
+iperf3 -c speedtest -t 25 &
+sleep 10
+ping -c 20 -i 0.5 speedtest
+wait
+```
+""").format(dev=dev, up=d.sqm_kbit(U), down=d.sqm_kbit(Dn)), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Idle RTT ≈ **{dsl_rtt} ms** (2 × {ds} ms). Under upload load the modem's buffer fills: RTT ≈
 **{loaded} ms** (+ {lup} ms of queue), a buffer of {U} Mbit/s × {lup} ms = **{buf_kb} KB**. On `cpe`:
@@ -1247,6 +1574,45 @@ Measured **before** any configuration of `cpe` (remove yours to measure again: `
 
   Answer: @@{{sqm_where:>A|B|C|D}}@@
 """).format(dev=dev)
+            + hint(tr("""
+**Hint 1.** The queueing delay and its formula, and where a shaper must act, are in section
+@@ref:bufferbloat@@; reading `ping` is in section @@ref:tools@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `tc qdisc show dev {dev}` on `cpe` must show neither `cake`, nor `htb`, nor `tbf` during these
+  measurements: remove yours, and put it back afterwards.
+- Idle: the **minimum** of `ping`, without a transfer. Under load: the **average**, while the upload
+  runs, after its first ten seconds; a `ping` started at the same time as the upload sees the queue fill
+  and gives too small a value.
+- The buffer only holds the **added** delay: take the idle RTT off before you multiply by the rate, that
+  of the upload, not of the download.
+- For the last answer, look for the device in which the queue must form, then for the condition
+  on the rate that makes it form there.
+""").format(dev=dev), level=2)
+            + hint(tr("""
+**Hint 3.** On `cpe`, only if you have already configured it: `tc qdisc del dev {dev} root`. On
+`laptop` (`iperf3 -s -D` on `speedtest`):
+
+```
+ping -c 20 -i 0.2 speedtest
+iperf3 -c speedtest -t 40 &
+sleep 12
+ping -c 20 -i 0.5 speedtest
+wait
+```
+
+The first value is the `min` of the first summary, the second one the `avg` of the second summary. With
+`D` the difference between the two, in ms, and `U` the upload rate of the line in Mbit/s (given in the
+previous question), the buffer in KB is `D × U / 8`:
+
+```
+awk -v D=... -v U=... 'BEGIN {{ print D * U / 8 }}'
+```
+
+Then put the qdisc of `cpe` back.
+""").format(dev=dev), level=3)
             + instructor(_by_language(tr("""
 **Solution.** {dsl_rtt} ms, about {loaded} ms (the median sits a little lower: TCP lets the buffer empty
 by a third after each loss), {buf_kb} KB, **B**. Evaluation: `sqm_idle_rtt` (1 point, within 10 % + 3 ms),
@@ -2016,6 +2382,106 @@ Sections @@ref:metrics@@ à @@ref:bottleneck@@. Avant de changer quoi que ce soi
    goulot).
 """,
     """
+**Hint 1.** `ping`, `iperf3` in UDP and the method segment by segment are in section @@ref:tools@@;
+what the receiver of a UDP test tells is there too. How a bottleneck is found is in section
+@@ref:bottleneck@@.
+""": """
+**Indice 1.** `ping`, `iperf3` en UDP et la méthode tronçon par tronçon sont dans la section
+@@ref:tools@@ ; elle dit aussi ce qu'indique le récepteur d'un test UDP. La recherche d'un goulot est
+dans la section @@ref:bottleneck@@.
+""",
+    """
+**Hint 2.**
+
+- `iperf3: error - unable to connect to server … Connection refused`: no server runs on that machine. A
+  server only answers one test at a time: `the server is busy running a test` means that another one is
+  not over.
+- Ping while nothing else runs: a transfer in progress fills the queues and the minimum is no longer the
+  RTT of the path.
+- In a UDP test, the `sender` line only repeats what you asked for (`-b`). If the `receiver` line gives
+  almost the same rate, the segment was not filled: its capacity is at least that.
+- A test between two neighbours crosses their link only, whichever one runs the client. For the other WAN
+  link, start from the router between the two links.
+""": """
+**Indice 2.**
+
+- `iperf3: error - unable to connect to server … Connection refused` : aucun serveur ne tourne sur cette
+  machine. Un serveur ne répond qu'à un test à la fois : `the server is busy running a test` signifie
+  qu'un autre n'est pas fini.
+- Lancez `ping` quand rien d'autre ne tourne : un transfert en cours remplit les files et le minimum
+  n'est plus le RTT du chemin.
+- Dans un test UDP, la ligne `sender` ne fait que répéter ce que vous avez demandé (`-b`). Si la ligne
+  `receiver` donne presque le même débit, le tronçon n'a pas été rempli : sa capacité est au moins
+  celle-là.
+- Un test entre deux voisins ne traverse que leur lien, quel que soit celui qui lance le client. Pour
+  l'autre lien WAN, partez du routeur situé entre les deux liens.
+""",
+    """
+**Hint 3.** On `gw`, `isp`, `dc` and `server`:
+
+```
+iperf3 -s -D
+```
+
+On `client`, the RTTs, then the whole path, then its first two segments:
+
+```
+ping -c 20 -i 0.2 isp
+ping -c 20 -i 0.2 server
+iperf3 -c server -u -b 40M -t 10
+iperf3 -c gw -u -b 40M -t 10
+iperf3 -c isp -u -b 40M -t 10
+```
+
+On `isp`, link2 alone:
+
+```
+iperf3 -c dc -u -b 40M -t 10
+```
+
+On `dc`, the last segment:
+
+```
+iperf3 -c server -u -b 40M -t 10
+```
+
+Write down the rate of each `receiver` line. The office LAN carries what you send: the test toward `isp`
+therefore measures link1. The bottleneck is the segment whose rate is that of the whole path; the other
+WAN link is the other one of link1 and link2.
+""": """
+**Indice 3.** Sur `gw`, `isp`, `dc` et `server` :
+
+```
+iperf3 -s -D
+```
+
+Sur `client`, les RTT, puis le chemin entier, puis ses deux premiers tronçons :
+
+```
+ping -c 20 -i 0.2 isp
+ping -c 20 -i 0.2 server
+iperf3 -c server -u -b 40M -t 10
+iperf3 -c gw -u -b 40M -t 10
+iperf3 -c isp -u -b 40M -t 10
+```
+
+Sur `isp`, link2 seul :
+
+```
+iperf3 -c dc -u -b 40M -t 10
+```
+
+Sur `dc`, le dernier tronçon :
+
+```
+iperf3 -c server -u -b 40M -t 10
+```
+
+Notez le débit de chaque ligne `receiver`. Le LAN des bureaux transporte ce que vous envoyez : le test
+vers `isp` mesure donc link1. Le goulot est le tronçon dont le débit est celui du chemin entier ; l'autre
+lien WAN est l'autre des deux liens link1 et link2.
+""",
+    """
 **Solution.** Nothing to configure, only measurements.
 
 - `ping -c 20 -i 0.2 isp` from `client`: about **{rtt_isp} ms** (2 × {d1} ms of link1); `ping server`:
@@ -2053,6 +2519,76 @@ Sections @@ref:metrics@@ à @@ref:bottleneck@@. Avant de changer quoi que ce soi
 - Capacité du chemin client → server mesurée en UDP, en Mbit/s : @@{capacity:[0-9]+([.,][0-9]+)?}@@
 - Le tronçon du goulot : @@{segment:>client-gw|gw-isp|isp-dc|dc-server}@@
 - Capacité de l'autre lien WAN (UDP), en Mbit/s : @@{other_capacity:[0-9]+([.,][0-9]+)?}@@
+""",
+    """
+**Hint 1.** The RTTs are in the summary of `ping`, the capacities in the last line of the UDP tests of
+`iperf3`: section @@ref:tools@@.
+""": """
+**Indice 1.** Les RTT sont dans le résumé de `ping`, les capacités dans la dernière ligne des tests UDP
+d'`iperf3` : section @@ref:tools@@.
+""",
+    """
+**Hint 2.**
+
+- In `rtt min/avg/max/mdev`, take the first number: the first echo waits for the ARP resolutions and
+  raises the average.
+- Take the rate of the `receiver` line, neither the sender's nor the one printed each second; the unit is
+  the megabit per second.
+- The capacity asked for is the one you **measured**, in data received, slightly below the rate of the
+  link: do not round it to a rate found in a catalogue.
+- An RTT toward `server` smaller than the one toward `isp`, or two WAN links with the same rate: a
+  transfer was running, or the wrong machine answered. Measure again.
+""": """
+**Indice 2.**
+
+- Dans `rtt min/avg/max/mdev`, prenez le premier nombre : le premier écho attend les résolutions ARP et
+  augmente la moyenne.
+- Prenez le débit de la ligne `receiver`, ni celui de l'émetteur, ni celui affiché chaque seconde ;
+  l'unité est le mégabit par seconde.
+- La capacité demandée est celle que vous avez **mesurée**, en données reçues, un peu en dessous du débit
+  du lien : ne l'arrondissez pas à un débit de catalogue.
+- Un RTT vers `server` plus petit que celui vers `isp`, ou deux liens WAN de même débit : un transfert
+  tournait, ou ce n'est pas la bonne machine qui a répondu. Mesurez de nouveau.
+""",
+    """
+**Hint 3.** On `client`, one line per value (a server runs on `server` and on `isp`):
+
+```
+ping -c 20 -i 0.2 isp | tail -1 | cut -d/ -f4
+ping -c 20 -i 0.2 server | tail -1 | cut -d/ -f4
+iperf3 -c server -u -b 40M -t 10 | grep receiver
+iperf3 -c isp -u -b 40M -t 10 | grep receiver
+```
+
+On `isp` (a server runs on `dc`):
+
+```
+iperf3 -c dc -u -b 40M -t 10 | grep receiver
+```
+
+In the first two lines, the number after `mdev =` is the minimum of `ping`, the RTT. In the last two
+tests, the one that gives the rate of the first test (toward `server`) crosses the bottleneck: `gw-isp`
+for the test toward `isp`, `isp-dc` for the test toward `dc`; the rate of the other one is the last
+value.
+""": """
+**Indice 3.** Sur `client`, une ligne par valeur (un serveur tourne sur `server` et sur `isp`) :
+
+```
+ping -c 20 -i 0.2 isp | tail -1 | cut -d/ -f4
+ping -c 20 -i 0.2 server | tail -1 | cut -d/ -f4
+iperf3 -c server -u -b 40M -t 10 | grep receiver
+iperf3 -c isp -u -b 40M -t 10 | grep receiver
+```
+
+Sur `isp` (un serveur tourne sur `dc`) :
+
+```
+iperf3 -c dc -u -b 40M -t 10 | grep receiver
+```
+
+Dans les deux premières lignes, le nombre après `mdev =` est le minimum de `ping`, le RTT. Des deux
+derniers tests, celui qui donne le débit du premier (vers `server`) traverse le goulot : `gw-isp` pour le
+test vers `isp`, `isp-dc` pour le test vers `dc` ; le débit de l'autre est la dernière valeur.
 """,
     """
 **Solution.** {rtt_isp} ms, {rtt_server} ms, {udp} Mbit/s, `{seg}`, {udp_o} Mbit/s.
@@ -2157,6 +2693,51 @@ sysctl -w net.ipv4.tcp_rmem="4096 131072 {bufmax}" net.ipv4.tcp_wmem="4096 16384
   Réponse : @@{upload_limit:>A|B|C|D}@@
 """,
     """
+**Hint 1.** The formula and an example with its units are at the beginning of section @@ref:bdp@@; its
+part on the socket buffers in Linux says which buffers each direction uses.
+""": """
+**Indice 1.** La formule et un exemple avec ses unités sont au début de la section @@ref:bdp@@ ; sa
+partie sur les tampons des sockets sous Linux dit quels tampons chaque sens utilise.
+""",
+    """
+**Hint 2.**
+
+- The RTT is the one toward `server`, not toward `isp`, and in **seconds** in the formula.
+- The capacity is in bits per second, the answer in thousands of bytes: divide by 8.
+- For the parameters, take the two machines one after the other: which one sends in an upload from
+  `client`, which one receives, and which of `tcp_rmem` / `tcp_wmem` belongs to each role?
+""": """
+**Indice 2.**
+
+- Le RTT est celui vers `server`, pas vers `isp`, et en **secondes** dans la formule.
+- La capacité est en bits par seconde, la réponse en milliers d'octets : divisez par 8.
+- Pour les paramètres, prenez les deux machines l'une après l'autre : laquelle émet dans un envoi de
+  `client`, laquelle reçoit, et lequel de `tcp_rmem` / `tcp_wmem` correspond à chaque rôle ?
+""",
+    """
+**Hint 3.** With the capacity `C` in Mbit/s and the RTT `T` in ms, both from part 1, the BDP in KB is
+`C × T / 8`: the 10⁶ of the megabits, the 1000 of the milliseconds and the 1000 of the KB cancel out. On
+any machine, with your two values in place of the letters:
+
+```
+awk -v C=... -v T=... 'BEGIN { print C * T / 8 }'
+```
+
+For the second answer, check on the machines: set one of the four maxima back to 32768 and run the upload
+again; the two that make it slow are the ones asked for. Then put your values back.
+""": """
+**Indice 3.** Avec la capacité `C` en Mbit/s et le RTT `T` en ms, tous deux de la partie 1, le produit en
+ko vaut `C × T / 8` : le 10⁶ des mégabits, le 1000 des millisecondes et le 1000 des ko se simplifient.
+Sur n'importe quelle machine, avec vos deux valeurs à la place des lettres :
+
+```
+awk -v C=... -v T=... 'BEGIN { print C * T / 8 }'
+```
+
+Pour la seconde réponse, vérifiez sur les machines : remettez un des quatre maxima à 32768 et refaites
+l'envoi ; les deux qui le ralentissent sont ceux demandés. Remettez ensuite vos valeurs.
+""",
+    """
 **Solution.** {bdp_kb} KB; **B**: the sender keeps the data until it is acknowledged (its send buffer), the
 receiver advertises the free space of its receive buffer. Evaluation: `bdp_answer` (2 points, within
 15 %), `bdp_upload_limit` (1 point, instructor's evaluation only).
@@ -2170,6 +2751,73 @@ d'émission), le récepteur annonce l'espace libre de son tampon de réception. 
     "The throughput with the initial buffers": "Le débit avec les tampons initiaux",
     "Before changing the buffers: the TCP throughput from `client` to `server`, the window "
                            "it implies (throughput × RTT), and what `ss -ti` shows during the transfer.": "Avant de modifier les tampons : le débit TCP de `client` vers `server`, la fenêtre qu'il implique (débit × RTT), et ce que `ss -ti` montre pendant le transfert.",
+    """
+**Hint 1.** The relation between window, RTT and throughput is in section @@ref:bdp@@, the fields of
+`ss -ti` in section @@ref:tools@@.
+""": """
+**Indice 1.** La relation entre fenêtre, RTT et débit est dans la section @@ref:bdp@@, les champs de
+`ss -ti` dans la section @@ref:tools@@.
+""",
+    """
+**Hint 2.**
+
+- The buffers must be the initial ones: `sysctl net.ipv4.tcp_rmem` ends with `32768`. If you have already
+  changed them, put the three initial numbers back for the time of the test.
+- Compare the window you compute with the maximum of the buffers: it is smaller. The end of section
+  @@ref:bdp@@ says why.
+- Copy the fields that explain the rate: `cwnd`, `snd_wnd`, `rwnd_limited`, `sndbuf_limited`.
+""": """
+**Indice 2.**
+
+- Les tampons doivent être ceux du départ : `sysctl net.ipv4.tcp_rmem` finit par `32768`. Si vous les
+  avez déjà changés, remettez les trois nombres initiaux le temps du test.
+- Comparez la fenêtre calculée au maximum des tampons : elle est plus petite. La fin de la section
+  @@ref:bdp@@ dit pourquoi.
+- Recopiez les champs qui expliquent le débit : `cwnd`, `snd_wnd`, `rwnd_limited`, `sndbuf_limited`.
+""",
+    """
+**Hint 3.** On `client` and on `server`, the initial buffers (nothing to do if you have not changed
+them):
+
+```
+sysctl -w net.ipv4.tcp_rmem="{initial}" net.ipv4.tcp_wmem="{initial}"
+```
+
+On `client` (`iperf3 -s -D` on `server`), the transfer in one terminal, the connection in another one
+while it runs:
+
+```
+iperf3 -c server -t 15
+```
+
+```
+ss -ti dst server
+```
+
+The window, in bytes, is the rate of the `receiver` line in bit/s × the RTT in seconds / 8. Put your own
+buffers back afterwards: `sysctl -p` with the file of the previous question.
+""": """
+**Indice 3.** Sur `client` et sur `server`, les tampons du départ (rien à faire si vous ne les avez pas
+changés) :
+
+```
+sysctl -w net.ipv4.tcp_rmem="{initial}" net.ipv4.tcp_wmem="{initial}"
+```
+
+Sur `client` (`iperf3 -s -D` sur `server`), le transfert dans un terminal, la connexion dans un autre
+pendant qu'il dure :
+
+```
+iperf3 -c server -t 15
+```
+
+```
+ss -ti dst server
+```
+
+La fenêtre, en octets, est le débit de la ligne `receiver` en bit/s × le RTT en secondes / 8. Remettez
+ensuite vos propres tampons : `sysctl -p` avec le fichier de la question précédente.
+""",
     "upload: tcp_wmem max of client and tcp_rmem max of server ≥ 2 × BDP ({need} bytes)": "envoi : maximum de tcp_wmem de client et maximum de tcp_rmem de server ≥ 2 × BDP ({need} octets)",
     "download: tcp_wmem max of server and tcp_rmem max of client ≥ 2 × BDP": "téléchargement : maximum de tcp_wmem de server et maximum de tcp_rmem de client ≥ 2 × BDP",
     "measured upload client → server ≥ {up_min} % of {G} Mbit/s (measured: {m} Mbit/s)": "envoi mesuré client → server ≥ {up_min} % de {G} Mbit/s (mesuré : {m} Mbit/s)",
@@ -2257,6 +2905,66 @@ liste `bbr` une fois le module chargé (par la première utilisation).
   Réponse : @@{{why_bbr:>A|B|C|D}}@@
 """,
     """
+**Hint 1.** The Mathis formula, with a worked example, and what BBR measures are in section
+@@ref:congestion@@; the MSS is in section @@ref:overhead@@.
+""": """
+**Indice 1.** La formule de Mathis, avec un exemple calculé, et ce que mesure BBR sont dans la section
+@@ref:congestion@@ ; le MSS est dans la section @@ref:overhead@@.
+""",
+    """
+**Hint 2.**
+
+- The RTT is the one from `nas` to `backup`, without any transfer, in seconds.
+- The loss rate is a fraction, not a percentage (3 % is 0.03), and it is its **square root** that
+  divides.
+- The MSS is in bytes: multiply by 8 to get bits. The result is of the same order as what you measured
+  with the default algorithm, far below the rate of the link: if not, look for a unit.
+- For BBR, read again what makes its rate change, and what makes the window of a loss-based algorithm
+  change.
+""": """
+**Indice 2.**
+
+- Le RTT est celui de `nas` vers `backup`, sans transfert en cours, en secondes.
+- Le taux de pertes est une fraction, pas un pourcentage (3 % s'écrit 0,03), et c'est sa
+  **racine carrée** qui divise.
+- Le MSS est en octets : multipliez par 8 pour avoir des bits. Le résultat est du même ordre que ce que
+  vous avez mesuré avec l'algorithme par défaut, très en dessous du débit du lien : sinon, cherchez une
+  unité.
+- Pour BBR, relisez ce qui fait changer son débit, et ce qui fait changer la fenêtre d'un algorithme
+  fondé sur les pertes.
+""",
+    """
+**Hint 3.** On `nas`, the RTT (its minimum):
+
+```
+ping -c 20 -i 0.2 backup
+```
+
+then the formula, with the RTT in **seconds** in place of the dots of `T` and the loss rate, as a
+**fraction**, in place of those of `p`:
+
+```
+awk -v T=... -v p=... 'BEGIN {{ print {mss} * 8 / T * 1.22 / sqrt(p) / 1000000 }}'
+```
+
+The number printed is in Mbit/s. The answer about BBR is in the last sentences of the paragraph on BBR.
+""": """
+**Indice 3.** Sur `nas`, le RTT (son minimum) :
+
+```
+ping -c 20 -i 0.2 backup
+```
+
+puis la formule, avec le RTT en **secondes** à la place des points de `T` et le taux de pertes, sous
+forme de **fraction**, à la place de ceux de `p` :
+
+```
+awk -v T=... -v p=... 'BEGIN {{ print {mss} * 8 / T * 1.22 / sqrt(p) / 1000000 }}'
+```
+
+Le nombre affiché est en Mbit/s. La réponse sur BBR est dans les dernières phrases du paragraphe sur BBR.
+""",
+    """
 **Solution.** About {mathis} Mbit/s; **B**. Evaluation: `mathis_answer` (3 points, within 25 %),
 `why_bbr` (1 point, instructor's evaluation only).
 """: """
@@ -2268,6 +2976,70 @@ liste `bbr` une fois le module chargé (par la première utilisation).
     "CUBIC and BBR on the lossy link": "CUBIC et BBR sur le lien avec pertes",
     "The throughputs measured from `nas` to `backup` with CUBIC and with BBR, and what "
                            "`ss -ti` shows of each (cwnd, retransmissions, pacing rate).": "Les débits mesurés de `nas` vers `backup` avec CUBIC et avec BBR, et ce que `ss -ti` montre de chacun (cwnd, retransmissions, débit de cadencement).",
+    """
+**Hint 1.** The fields of `ss -ti` are in section @@ref:tools@@, the behaviour of each algorithm after
+a loss in section @@ref:congestion@@.
+""": """
+**Indice 1.** Les champs de `ss -ti` sont dans la section @@ref:tools@@, le comportement de chaque
+algorithme après une perte dans la section @@ref:congestion@@.
+""",
+    """
+**Hint 2.**
+
+- Take the three fields several times during the transfer: `cwnd` moves, one reading says little.
+- `retrans:<now>/<total>`: keep the total. A larger number with BBR does not mean that it works worse:
+  relate it to the amount of data sent.
+- `pacing_rate` with BBR: compare it with the rate of the link, then with the throughput of the
+  `receiver` line.
+""": """
+**Indice 2.**
+
+- Relevez les trois champs plusieurs fois pendant le transfert : `cwnd` bouge, une seule lecture dit peu
+  de choses.
+- `retrans:<en cours>/<total>` : retenez le total. Un nombre plus grand avec BBR ne veut pas dire qu'il
+  marche moins bien : rapportez-le à la quantité de données envoyées.
+- `pacing_rate` avec BBR : comparez-le au débit du lien, puis au débit de la ligne `receiver`.
+""",
+    """
+**Hint 3.** On `nas` (`iperf3 -s -D` on `backup`), one transfer per algorithm:
+
+```
+iperf3 -c backup -t 20 -C cubic
+iperf3 -c backup -t 20 -C bbr
+```
+
+and, in a second terminal, during each of them:
+
+```
+for i in 1 2 3 4 5; do
+  ss -ti dst backup | grep -oE ' (cubic|bbr) |cwnd:[0-9]+| retrans:[0-9/]+|pacing_rate [0-9.]+[KMG]?bps' | xargs
+  sleep 3
+done
+```
+
+`iperf3` opens two connections: the one whose values change is the transfer. Give, for each algorithm,
+the rate of the `receiver` line, the range of `cwnd`, the total of `retrans` and `pacing_rate`.
+""": """
+**Indice 3.** Sur `nas` (`iperf3 -s -D` sur `backup`), un transfert par algorithme :
+
+```
+iperf3 -c backup -t 20 -C cubic
+iperf3 -c backup -t 20 -C bbr
+```
+
+et, dans un second terminal, pendant chacun d'eux :
+
+```
+for i in 1 2 3 4 5; do
+  ss -ti dst backup | grep -oE ' (cubic|bbr) |cwnd:[0-9]+| retrans:[0-9/]+|pacing_rate [0-9.]+[KMG]?bps' | xargs
+  sleep 3
+done
+```
+
+`iperf3` ouvre deux connexions : celle dont les valeurs changent est le transfert. Donnez, pour chaque
+algorithme, le débit de la ligne `receiver`, l'intervalle de `cwnd`, le total de `retrans` et
+`pacing_rate`.
+""",
     "nas: net.ipv4.tcp_congestion_control = bbr": "nas : net.ipv4.tcp_congestion_control = bbr",
     "measured replication nas → backup ≥ {bbr_min} % of {G3} Mbit/s (measured: {m} Mbit/s)": "réplication mesurée nas → backup ≥ {bbr_min} % de {G3} Mbit/s (mesuré : {m} Mbit/s)",
     "bonus: BBR in /etc/sysctl.d on nas": "bonus : BBR dans /etc/sysctl.d sur nas",
@@ -2379,6 +3151,81 @@ Mesures faites **avant** toute configuration de `cpe` (supprimez la vôtre pour 
   Réponse : @@{{sqm_where:>A|B|C|D}}@@
 """,
     """
+**Hint 1.** The queueing delay and its formula, and where a shaper must act, are in section
+@@ref:bufferbloat@@; reading `ping` is in section @@ref:tools@@.
+""": """
+**Indice 1.** Le délai d'attente et sa formule, et l'endroit où un régulateur doit agir, sont dans la
+section @@ref:bufferbloat@@ ; la lecture de `ping`, dans la section @@ref:tools@@.
+""",
+    """
+**Hint 2.**
+
+- `tc qdisc show dev {dev}` on `cpe` must show neither `cake`, nor `htb`, nor `tbf` during these
+  measurements: remove yours, and put it back afterwards.
+- Idle: the **minimum** of `ping`, without a transfer. Under load: the **average**, while the upload
+  runs, after its first ten seconds; a `ping` started at the same time as the upload sees the queue fill
+  and gives too small a value.
+- The buffer only holds the **added** delay: take the idle RTT off before you multiply by the rate, that
+  of the upload, not of the download.
+- For the last answer, look for the device in which the queue must form, then for the condition
+  on the rate that makes it form there.
+""": """
+**Indice 2.**
+
+- `tc qdisc show dev {dev}` sur `cpe` ne doit montrer ni `cake`, ni `htb`, ni `tbf` pendant ces mesures :
+  retirez la vôtre, et remettez-la ensuite.
+- À vide : le **minimum** de `ping`, sans transfert. Sous charge : la **moyenne**, pendant l'envoi, après
+  ses dix premières secondes ; un `ping` lancé en même temps que l'envoi voit la file se remplir et donne
+  une valeur trop petite.
+- Le tampon ne contient que le délai **ajouté** : retirez le RTT à vide avant de multiplier par le débit,
+  celui de l'envoi, pas du téléchargement.
+- Pour la dernière réponse, cherchez l'équipement dans lequel la file doit se former, puis la condition
+  sur le débit qui la fait se former là.
+""",
+    """
+**Hint 3.** On `cpe`, only if you have already configured it: `tc qdisc del dev {dev} root`. On
+`laptop` (`iperf3 -s -D` on `speedtest`):
+
+```
+ping -c 20 -i 0.2 speedtest
+iperf3 -c speedtest -t 40 &
+sleep 12
+ping -c 20 -i 0.5 speedtest
+wait
+```
+
+The first value is the `min` of the first summary, the second one the `avg` of the second summary. With
+`D` the difference between the two, in ms, and `U` the upload rate of the line in Mbit/s (given in the
+previous question), the buffer in KB is `D × U / 8`:
+
+```
+awk -v D=... -v U=... 'BEGIN {{ print D * U / 8 }}'
+```
+
+Then put the qdisc of `cpe` back.
+""": """
+**Indice 3.** Sur `cpe`, seulement si vous l'avez déjà configuré : `tc qdisc del dev {dev} root`. Sur
+`laptop` (`iperf3 -s -D` sur `speedtest`) :
+
+```
+ping -c 20 -i 0.2 speedtest
+iperf3 -c speedtest -t 40 &
+sleep 12
+ping -c 20 -i 0.5 speedtest
+wait
+```
+
+La première valeur est le `min` du premier résumé, la deuxième l'`avg` du second. Avec `D` la différence
+entre les deux, en ms, et `U` le débit montant de la ligne en Mbit/s (donné dans la question précédente),
+le tampon en ko vaut `D × U / 8` :
+
+```
+awk -v D=... -v U=... 'BEGIN {{ print D * U / 8 }}'
+```
+
+Remettez ensuite la qdisc de `cpe`.
+""",
+    """
 **Solution.** {dsl_rtt} ms, about {loaded} ms (the median sits a little lower: TCP lets the buffer empty
 by a third after each loss), {buf_kb} KB, **B**. Evaluation: `sqm_idle_rtt` (1 point, within 10 % + 3 ms),
 `sqm_loaded_rtt` (2 points, between {loaded_lo} and {loaded_hi} ms), `sqm_buffer` (1 point, within 35 %),
@@ -2399,4 +3246,229 @@ vider d'un tiers après chaque perte), {buf_kb} ko, **B**. Évaluation : `sqm_id
     "measured upload ≥ {gp_min} % of {GU} Mbit/s (measured: {m} Mbit/s)": "envoi mesuré ≥ {gp_min} % de {GU} Mbit/s (mesuré : {m} Mbit/s)",
     "bonus: download through an ifb, shaped with an AQM: RTT under load ≤ {base} + {lat} ms "
                            "and ≥ {gpd_min} % of {GD} Mbit/s (measured: {m} ms, {r} Mbit/s)": "bonus : sens descendant par une ifb, régulé avec une AQM : RTT sous charge ≤ {base} + {lat} ms et ≥ {gpd_min} % de {GD} Mbit/s (mesuré : {m} ms, {r} Mbit/s)",
+    """
+**Hint 1.** The window, the BDP and its rule of thumb, `tcp_rmem` / `tcp_wmem` and the files of
+`/etc/sysctl.d/` are in section @@ref:bdp@@; what `ss -ti` shows is in section @@ref:tools@@.
+`man sysctl.d` describes the files.
+""": """
+**Indice 1.** La fenêtre, le produit débit × délai et sa règle pratique, `tcp_rmem` / `tcp_wmem` et les
+fichiers de `/etc/sysctl.d/` sont dans la section @@ref:bdp@@ ; ce que montre `ss -ti`, dans la section
+@@ref:tools@@. `man sysctl.d` décrit les fichiers.
+""",
+    """
+**Hint 2.**
+
+- In `ss -ti`, on the machine that sends, look for `rwnd_limited` and `sndbuf_limited`: the percentage is
+  the share of the time lost for each of the two reasons.
+- Four maxima count, two per machine: test the upload **and** the download (`-R`). If one direction only
+  stays slow, one of its two buffers was forgotten.
+- The three numbers go between quotes, `min default max` (`invalid syntax, continuing...`: the quotes are
+  missing); only the third one has to change. Read the value back with
+  `sysctl net.ipv4.tcp_rmem net.ipv4.tcp_wmem`.
+- The change only holds for the new connections: start the test again. A file of `/etc/sysctl.d/` must
+  end with `.conf`, and its values are written without quotes.
+""": """
+**Indice 2.**
+
+- Dans `ss -ti`, sur la machine qui émet, cherchez `rwnd_limited` et `sndbuf_limited` : le pourcentage
+  est la part du temps perdue pour chacune des deux raisons.
+- Quatre maxima comptent, deux par machine : testez l'envoi **et** le téléchargement (`-R`). Si un seul
+  sens reste lent, un de ses deux tampons a été oublié.
+- Les trois nombres se mettent entre guillemets, `min défaut max` (`invalid syntax, continuing...` : les
+  guillemets manquent) ; seul le troisième doit changer. Relisez la valeur avec
+  `sysctl net.ipv4.tcp_rmem net.ipv4.tcp_wmem`.
+- Le changement ne vaut que pour les nouvelles connexions : relancez le test. Un fichier de
+  `/etc/sysctl.d/` doit finir par `.conf`, et ses valeurs s'écrivent sans guillemets.
+""",
+    """
+**Hint 3.** Any maximum of at least twice your BDP, in bytes, will do; the values of the kernel's
+defaults (section @@ref:bdp@@) are far above it. On `client` **and** on `server`, the file for the bonus,
+then its application:
+
+```
+cat > {file} <<'END'
+net.ipv4.tcp_rmem = 4096 131072 6291456
+net.ipv4.tcp_wmem = 4096 16384 4194304
+END
+sysctl -p {file}
+```
+
+Then on `client` (`iperf3 -s -D` on `server`), both directions:
+
+```
+iperf3 -c server -t 10
+iperf3 -c server -t 10 -R
+```
+""": """
+**Indice 3.** Tout maximum d'au moins deux fois votre produit débit × délai, en octets, convient ; les
+valeurs par défaut du noyau (section @@ref:bdp@@) sont bien au-dessus. Sur `client` **et** sur `server`,
+le fichier du bonus, puis son application :
+
+```
+cat > {file} <<'END'
+net.ipv4.tcp_rmem = 4096 131072 6291456
+net.ipv4.tcp_wmem = 4096 16384 4194304
+END
+sysctl -p {file}
+```
+
+Puis sur `client` (`iperf3 -s -D` sur `server`), les deux sens :
+
+```
+iperf3 -c server -t 10
+iperf3 -c server -t 10 -R
+```
+""",
+    """
+**Hint 1.** The loss-based algorithms, BBR and how to choose one in Linux are in section
+@@ref:congestion@@; the files of `/etc/sysctl.d/` in section @@ref:bdp@@.
+""": """
+**Indice 1.** Les algorithmes fondés sur les pertes, BBR et le choix sous Linux sont dans la section
+@@ref:congestion@@ ; les fichiers de `/etc/sysctl.d/`, dans la section @@ref:bdp@@.
+""",
+    """
+**Hint 2.**
+
+- `-C bbr` only holds for that test: after it, `sysctl net.ipv4.tcp_congestion_control` on `nas` still
+  answers the old name. The evaluation reads this parameter.
+- `sysctl: setting key "net.ipv4.tcp_congestion_control": No such file or directory`: the kernel does not
+  know an algorithm of that name. Check the spelling against `net.ipv4.tcp_available_congestion_control`.
+- The machine that sends decides: a change on `backup` has no effect on the copy.
+- To check, run `iperf3 -c backup` **without** `-C`: the second line of `ss -ti dst backup` must start
+  with `bbr`, on a connection opened after the change.
+""": """
+**Indice 2.**
+
+- `-C bbr` ne vaut que pour ce test : ensuite, `sysctl net.ipv4.tcp_congestion_control` sur `nas` répond
+  toujours l'ancien nom. C'est ce paramètre que lit l'évaluation.
+- `sysctl: setting key "net.ipv4.tcp_congestion_control": No such file or directory` : le noyau ne
+  connaît pas d'algorithme de ce nom. Comparez l'orthographe avec
+  `net.ipv4.tcp_available_congestion_control`.
+- C'est la machine qui émet qui décide : un changement sur `backup` est sans effet sur la copie.
+- Pour vérifier, lancez `iperf3 -c backup` **sans** `-C` : la seconde ligne de `ss -ti dst backup` doit
+  commencer par `bbr`, sur une connexion ouverte après le changement.
+""",
+    """
+**Hint 3.** `iperf3 -s -D` on `backup`. On `nas`, the measurements with each algorithm:
+
+```
+ping -c 20 -i 0.2 backup
+iperf3 -c backup -t 20
+iperf3 -c backup -t 20 -C bbr
+```
+
+then BBR by default, now and after a reboot:
+
+```
+echo "net.ipv4.tcp_congestion_control = bbr" > {file}
+sysctl -p {file}
+iperf3 -c backup -t 20
+```
+""": """
+**Indice 3.** `iperf3 -s -D` sur `backup`. Sur `nas`, les mesures avec chaque algorithme :
+
+```
+ping -c 20 -i 0.2 backup
+iperf3 -c backup -t 20
+iperf3 -c backup -t 20 -C bbr
+```
+
+puis BBR par défaut, maintenant et après un redémarrage :
+
+```
+echo "net.ipv4.tcp_congestion_control = bbr" > {file}
+sysctl -p {file}
+iperf3 -c backup -t 20
+```
+""",
+    """
+**Hint 1.** The queueing delay, the AQMs, `cake`, SQM and the redirection toward an `ifb` device are in
+section @@ref:bufferbloat@@. Manuals: `man tc-cake`, `man tc-mirred`.
+""": """
+**Indice 1.** Le délai d'attente, les AQM, `cake`, la gestion intelligente des files et la redirection
+vers une interface `ifb` sont dans la section @@ref:bufferbloat@@. Manuels : `man tc-cake`,
+`man tc-mirred`.
+""",
+    """
+**Hint 2.**
+
+- Do the measurements of steps 1 and 2 before you touch `cpe`: they are asked for in the next question.
+- The RTT under load has not come down? Run `tc -s qdisc show dev {dev}` twice on `cpe` during an upload:
+  `dropped` must grow from one to the next. If it hardly moves, your rate is not below that of the line:
+  the queue still forms in the modem.
+- A qdisc acts on what **leaves** its interface: the other interface of `cpe` would shape what goes
+  toward `laptop`.
+- `RTNETLINK answers: File exists` on `ip link add ifb0`: the device is already there.
+  `Error: Exclusivity flag on, cannot modify.` on the `ingress` line: that qdisc is already there too; go
+  on with the next line.
+- After the redirection, `laptop` still reaches `cpe` but nothing beyond it: `ifb0` is not up
+  (`ip link set ifb0 up`).
+""": """
+**Indice 2.**
+
+- Faites les mesures des étapes 1 et 2 avant de toucher à `cpe` : la question suivante les demande.
+- Le RTT sous charge n'a pas baissé ? Lancez deux fois `tc -s qdisc show dev {dev}` sur `cpe` pendant un
+  envoi : `dropped` doit augmenter de l'une à l'autre. S'il ne bouge presque pas, votre débit n'est pas
+  en dessous de celui de la ligne : la file se forme toujours dans le modem.
+- Une qdisc agit sur ce qui **sort** de son interface : l'autre interface de `cpe` régulerait ce qui va
+  vers `laptop`.
+- `RTNETLINK answers: File exists` sur `ip link add ifb0` : l'interface existe déjà.
+  `Error: Exclusivity flag on, cannot modify.` sur la ligne `ingress` : cette qdisc est déjà là, elle
+  aussi ; passez à la ligne suivante.
+- Après la redirection, `laptop` atteint encore `cpe` mais plus rien au-delà : `ifb0` n'est pas active
+  (`ip link set ifb0 up`).
+""",
+    """
+**Hint 3.** `iperf3 -s -D` on `speedtest`. Once the measurements are done, on `cpe`, the upload at 90 %
+of the line:
+
+```
+tc qdisc replace dev {dev} root cake bandwidth {up}kbit
+```
+
+and, for the bonus, the download through `ifb0`, at 90 % too:
+
+```
+ip link add ifb0 type ifb
+ip link set ifb0 up
+tc qdisc add dev {dev} handle ffff: ingress
+tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred egress redirect dev ifb0
+tc qdisc replace dev ifb0 root cake bandwidth {down}kbit
+```
+
+On `laptop`, the check of the upload, then the same with `-R` for the download:
+
+```
+iperf3 -c speedtest -t 25 &
+sleep 10
+ping -c 20 -i 0.5 speedtest
+wait
+```
+""": """
+**Indice 3.** `iperf3 -s -D` sur `speedtest`. Une fois les mesures faites, sur `cpe`, le sens montant à
+90 % de la ligne :
+
+```
+tc qdisc replace dev {dev} root cake bandwidth {up}kbit
+```
+
+et, pour le bonus, le sens descendant par `ifb0`, à 90 % aussi :
+
+```
+ip link add ifb0 type ifb
+ip link set ifb0 up
+tc qdisc add dev {dev} handle ffff: ingress
+tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred egress redirect dev ifb0
+tc qdisc replace dev ifb0 root cake bandwidth {down}kbit
+```
+
+Sur `laptop`, la vérification de l'envoi, puis la même avec `-R` pour le téléchargement :
+
+```
+iperf3 -c speedtest -t 25 &
+sleep 10
+ping -c 20 -i 0.5 speedtest
+wait
+```
+""",
 }}

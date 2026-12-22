@@ -30,7 +30,7 @@ from typing import Dict, List
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import NetConfigEntry, set_net_config_entry, remount_proc_sys
@@ -1174,6 +1174,40 @@ interfaces vers des clients : `eth0` vers le client **A** (`l3_a1`, `l3_a2`), `e
    l'adresse de `l3_b2`. Regardez la table VPNv4 (`show bgp ipv4 vpn`), la table de chaque VRF, et
    les labels sur `l3_p` (`tcpdump -nei eth0 mpls`).
 """).format(site1=site1, site2=site2)
+            + hint(tr("""
+**Indice 1.** Les trois commandes qui créent une VRF sont dans la section @@ref:vrf-linux@@, le modèle complet de la
+configuration de FRR (la session, puis l'instance d'une VRF) dans la section @@ref:l3vpn-frr@@, avec les
+commandes de vérification. Les tables, les RD et les RT sont dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Créez les VRF dans le noyau **avant** leur instance BGP. Dans l'autre ordre, `show bgp ipv4 vpn` montre
+  un RD fait d'une adresse (`192.168…:1`) au lieu du vôtre : `no rd vpn export …`, puis retapez les lignes
+  `rd` et `rt`.
+- `show bgp ipv4 vpn summary` : un nombre dans `State/PfxRcd`, la session est établie ; `Active`, les PE
+  ne se parlent pas (`update-source lo`, ou voisin non activé dans la famille chez l'autre).
+- Suivez une route : dans `show bgp ipv4 vpn` du PE qui l'annonce, dans celui de l'autre PE, puis dans
+  `ip route show vrf CUST_A` de ce dernier, avec `encap mpls`. L'étape où elle disparaît dit quoi relire.
+- Depuis un PE, `ping` ne joint un client que dans sa VRF : `ping -I CUST_A l3_a1`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `l3_pe1` et sur `l3_pe2`, dans un terminal :
+
+```
+{sh}
+```
+
+Puis, sur `l3_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `l3_pe2`, le même bloc, où les deux adresses de bouclage sont échangées : `{lo2}` partout où il y a
+`{lo1}`, et l'inverse.
+""").format(sh="\n".join(ns.solution_l3()['l3_pe1']['sh']),
+                  conf="\n".join(ns.solution_l3()['l3_pe1']['vtysh']), lo1=lo('l3_pe1'), lo2=lo('l3_pe2')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1203,6 +1237,36 @@ avec deux labels), `l3_ping` (4 : 2 par client), `l3_isolation` (2 : `l3_a1` ne 
 - ce qui décide dans quelle VRF une route VPNv4 est importée :
   @@{rt:>la route target>>>rt|le route distinguisher>>>rd|le label VPN>>>label|le nom de la VRF>>>name}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le nombre de labels se lit dans `tcpdump -nei eth0 mpls` sur `l3_p`, pendant un `ping` entre les deux
+hôtes ; la section @@ref:label-stack@@ l'explique. Les deux autres réponses sont dans la section
+@@ref:rd-rt@@, qui dit à quoi sert chacun des deux attributs.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `tcpdump`, chaque label a sa parenthèse, `(label …, ttl 63)`. Lisez les demandes (`echo request`) :
+  sur ce lien, `l3_p` a déjà retiré un label aux réponses.
+- Dans `show bgp ipv4 vpn`, le même préfixe apparaît dans deux blocs : regardez la ligne qui ouvre chacun.
+- Pour l'importation, demandez-vous quelle commande de l'instance d'une VRF parle des routes qu'elle
+  **reçoit**.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `l3_a1`, `ping l3_a2` ; en même temps, sur `l3_p`, comptez les mots `label` d'une ligne `echo
+request` :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Sur l'un des PE, la table où les deux clients ont le même préfixe, puis les lignes `rd vpn export` et
+`rt vpn` de chaque VRF :
+
+```
+vtysh -c "show bgp ipv4 vpn"
+vtysh -c "show running-config bgpd"
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** **2** (transport puis VPN) ; le **RD** ; la **RT**.
 
@@ -1277,6 +1341,31 @@ session VPNv4 entre les PE sont en place (section @@ref:pe-ce@@).
    chez `ce_c2` ? Pourquoi (`show bgp neighbors` sur le PE, *AS path*) ?
 3. Corrigez sur les PE, sans toucher aux CE, pour que les deux sites se joignent.
 """).format(s1=ce_site1, s2=ce_site2, cas=CUSTOMER_AS)
+            + hint(tr("""
+**Indice 1.** La section @@ref:pe-ce@@ dit où déclarer le voisin, pourquoi FRR n'échange rien sans politique et quels
+sont les deux remèdes quand les sites ont le même AS ; un seul des deux se règle sur le PE. Les adresses
+des CE sont sur les lignes `ce_link1` et `ce_link2` du plan d'adressage.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La session se regarde dans la VRF : `show bgp vrf CUST_C ipv4 unicast summary`. `(Policy)` à la place
+  d'un nombre : la session est établie, mais il manque une route-map, en entrée ou en sortie.
+- Une route-map nommée mais jamais créée ne laisse pas tout passer : créez-la d'abord, avec `permit 10`.
+- La table de la VRF du PE a les deux réseaux, et `ce_c2` n'en a toujours qu'un ? Le PE annonce la route,
+  c'est le CE qui la refuse : lisez son *AS path* dans la table du PE, en pensant à l'AS de `ce_c2`.
+- Le remède est à poser sur **les deux** PE : chaque PE corrige ce qu'il annonce à son propre CE.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ce_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `ce_pe2`, le même bloc avec l'adresse de `ce_c2`, `{c2}`, à la place de `{c1}`.
+""").format(conf="\n".join(ns.solution_ce()['ce_pe1']), c1=addr('ce_c1', 'ce_link1'),
+                  c2=addr('ce_c2', 'ce_link2')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1303,6 +1392,34 @@ pour l'enseignant seulement : `ce_q_loop`, `ce_q_core` (1 chacun).
 - ce que `ce_p` sait des réseaux du client C :
   @@{core:>rien : il ne commute que des labels vers les PE>>>none|il les apprend par OSPF>>>ospf|il les apprend par BGP>>>bgp|il les apprend par LDP>>>ldp}@@
 """)
+            + hint(tr("""
+**Indice 1.** L'AS path et la raison du refus sont dans la section @@ref:pe-ce@@ ; ce que sait le cœur, à la fin de la
+section @@ref:l3vpn@@, et sur `ce_p` lui-même (`ip route`, `ip -f mpls route`).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ce_c2` n'a pas de terminal : son AS path se **calcule**. Dans la table de la VRF de `ce_pe2`, la route
+  n'a encore que l'AS du client ; `advertised-routes` la montre aussi avant les changements de l'envoi.
+- À l'envoi, il se passe deux choses : le remède de la question précédente, puis ce que tout routeur fait
+  de son propre AS quand il annonce une route en eBGP.
+- Sur `ce_p`, cherchez les deux réseaux du client C dans la table de routage.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.**
+
+1. Sur `ce_pe2`, relevez l'AS path de `{s1}` : `vtysh -c "show bgp vrf CUST_C ipv4 unicast"`.
+2. Remplacez-y chaque numéro d'AS du client ({cas}) par celui de l'opérateur ({pas}).
+3. Ajoutez devant l'AS de `ce_pe2` : c'est ce que reçoit `ce_c2`, les numéros séparés par un espace.
+
+Refaites le calcul sans l'étape 2, puis cherchez dans le résultat ce qui arrête `ce_c2`. Sur `ce_p`,
+`{s1}` et `{s2}` sont-ils dans l'une de ces tables ?
+
+```
+ip route
+ip -f mpls route
+```
+""").format(s1=ce_site1, s2=ce_site2, cas=CUSTOMER_AS, pas=PROVIDER_AS), level=3)
             + instructor(tr("""
 **Solution.** **`{aspath}`** ; son propre AS est dans l'AS path ; rien : le cœur est sans BGP.
 
@@ -1359,6 +1476,35 @@ VRF `SERVICES` (le serveur `ex_s`). Chaque VRF exporte et importe pour l'instant
 2. Regardez la table de chaque VRF. Pourquoi `CUST_A` ne reçoit-elle pas les routes de `CUST_B` par
    l'intermédiaire de `SERVICES` ?
 """).format(a=rt(d.rt_a), b=rt(d.rt_b), s=rt(d.rt_s))
+            + hint(tr("""
+**Indice 1.** Le point « extranet » de la section @@ref:vpn-topologies@@ décrit exactement ce cas ; la forme de `rt vpn
+import` avec une liste est dans la section @@ref:l3vpn-frr@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un `ping` a besoin de deux routes : celle de la demande et celle de la réponse. `Destination Net
+  Unreachable` : la VRF de l'hôte n'a pas la route ; aucune réponse du tout : c'est le retour qui manque.
+- `rt vpn import` remplace la liste précédente : donnez toutes les RT sur **une seule** ligne. Deux
+  commandes de suite ne gardent que la seconde.
+- `ex_a` joint `ex_b` ? L'une des deux VRF des clients importe la RT de l'autre.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Pour chacune des trois VRF, sur son PE, dans `vtysh`, entre `configure terminal` et `end` (puis `write`),
+avec le nom de la VRF à la place de `VRF` :
+
+```
+router bgp {asn} vrf VRF
+address-family ipv4 unicast
+rt vpn import RTS
+exit-address-family
+exit
+```
+
+`RTS` : la RT de la VRF elle-même, puis la RT d'export de chaque VRF dont elle doit avoir les routes,
+séparées par des espaces. `CUST_A` et `CUST_B` (sur `ex_pe1`) doivent avoir la route de `ex_s` ;
+`SERVICES` (sur `ex_pe2`) doit avoir celles de `ex_a` et de `ex_b`, pour leur répondre.
+""").format(asn=PROVIDER_AS), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1387,6 +1533,34 @@ pas `ex_b`) ; `ex_q_services`, `ex_q_cust_a` (2 chacun) ; pour l'enseignant seul
 - la topologie où tous les sites ne joignent qu'un site central :
   @@{hub:>hub-and-spoke>>>hub|extranet>>>extranet|VPN complet>>>full|VPN de niveau 2>>>l2}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux listes sont dans votre configuration : les lignes `rt vpn` de chaque VRF, dans `show
+running-config` sur `ex_pe2` et sur `ex_pe1`. Les deux autres réponses sont dans la section
+@@ref:vpn-topologies@@ : le point sur l'extranet, puis le suivant.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une ligne `rt vpn both X` compte aussi : `X` est importée **et** exportée. N'oubliez pas, dans la liste,
+  la RT de la VRF elle-même.
+- L'ordre des RT n'a pas d'importance, seul leur ensemble compte.
+- Pour la réexportation, regardez `show bgp ipv4 vpn` sur `ex_pe1` : sous le RD de `SERVICES`, y a-t-il
+  d'autres réseaux que celui de `ex_s` ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ex_pe2` pour `SERVICES`, sur `ex_pe1` pour `CUST_A` : recopiez toutes les RT de la ligne `rt vpn
+import` du bloc `router bgp … vrf …` de la VRF :
+
+```
+vtysh -c "show running-config bgpd"
+```
+
+Sur `ex_pe1`, tout ce qu'annonce l'autre PE, rangé par RD :
+
+```
+vtysh -c "show bgp ipv4 vpn"
+```
+"""), level=3)
             + instructor(tr("""
 **Solution.** **`{services}`** ; **`{cust_a}`** (dans n'importe quel ordre) ; non ; hub-and-spoke.
 
@@ -1449,6 +1623,39 @@ et index dans l'organisation du TP) ; les réseaux des hôtes sont annoncés dan
    pile la plus courte possible.
 4. Vérifiez avec `tcpdump -nei ethX mpls` sur `te_r3` et `te_r2`.
 """)
+            + hint(tr("""
+**Indice 1.** La route statique avec une pile de labels est à la fin de la section @@ref:sr-te@@, et la règle sur le
+node-SID d'un voisin direct dans sa liste. Les index, les coûts et les adresses des voisins sont dans la
+question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le voisin à qui envoyer est celui par lequel passe **déjà** le plus court chemin vers `te_r3` :
+  `show ip route` sur `te_pe1` le donne.
+- Dans FRR, le sommet de la pile s'écrit en premier, les labels sont séparés par `/`.
+- La route statique remplace celle d'OSPF sans rien retirer : `show ip route <réseau>` montre les deux,
+  `static` (distance 1) étant choisie.
+- Une fois les deux sens posés, un `ping` entre les hôtes ne doit plus rien montrer sur `te_r2`, et
+  `te_r3` doit recevoir des paquets étiquetés par ses **deux** interfaces.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Dans `vtysh`, après `configure terminal` (finissez par `end` puis `write`), sur `te_pe1` :
+
+```
+ip route {lan5} {r4} label S1/S2
+```
+
+et sur `te_pe5` :
+
+```
+ip route {lan1} {r3} label S3
+```
+
+Remplacez `S1`, `S2` et `S3` par {base} + l'index, donné dans la question « Organisation du TP », de
+`te_r3` pour `S1`, de `te_pe5` pour `S2`, de `te_pe1` pour `S3`.
+""").format(lan1=net('te_lan1'), lan5=net('te_lan5'), r4=addr('te_r4', 'te_l14'), r3=addr('te_r3',
+                  'te_l35'), base=SRGB_BASE), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1474,6 +1681,30 @@ de `te_pe5` : il suffit de lui envoyer le paquet avec le node-SID de `te_pe1` ({
 - label imposé par `te_pe5` vers le réseau de `te_h1` : @@{back:[0-9]+}@@
 - label des paquets de `te_h1` vers `te_h5` sur le lien `te_l34` : @@{l34:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Un label est la base du SRGB plus un index (section @@ref:sr-te@@) ; les index sont dans la question
+« Organisation du TP ». Pour vérifier : `encap mpls` dans `ip route` sur `te_pe1` et sur `te_pe5`, et
+`tcpdump -nei eth0 mpls` sur `te_r3`, qui est sur le lien `te_l34`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La pile s'écrit comme dans la route : le premier segment d'abord.
+- Sur `te_l34`, le paquet est déjà passé par `te_r4`, l'avant-dernier routeur du premier segment :
+  demandez-vous ce qu'il a fait du label du sommet.
+- Sur ce lien, `tcpdump` montre les deux sens : lisez les paquets qui vont de `te_h1` vers `te_h5`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Chaque label vaut {base} + l'index du routeur où finit son segment : pour la pile de `te_pe1`, le
+routeur de passage, puis le PE de sortie ; pour `te_pe5`, le PE de l'autre bout. Comparez avec les routes
+(`ip route` sur les deux PE), puis, pendant un `ping te_h5` lancé depuis `te_h1`, sur `te_r3` :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Lisez une ligne `{h1} > {h5}` : le nombre qui suit `label` est celui du lien `te_l34`.
+""").format(base=SRGB_BASE, h1=ip('te_h1'), h5=ip('te_h5')), level=3)
             + instructor(tr("""
 **Solution.** **`{out}`** ; **{back}** ; **{l34}** (`te_r4` a retiré le node-SID de `te_r3`, son
 voisin : PHP).
@@ -1531,6 +1762,44 @@ configuration des PE (section @@ref:l3vpn-debug@@).
 Trouvez et corrigez chaque panne sans tout reconfigurer : suivez le chemin d'une route d'un site à
 l'autre, dans les deux sens.
 """).format(a=rt(d.rt_a))
+            + hint(tr("""
+**Indice 1.** La section @@ref:l3vpn-debug@@ suit une route étape par étape et donne la commande de chaque étape ; un PE
+sain ressemble au modèle de la section @@ref:l3vpn-frr@@.
+"""))
+            + hint(tr("""
+**Indice 2.** Comparez toujours les deux PE, ligne à ligne, pour chacune de ces commandes :
+
+- `show bgp ipv4 vpn summary` : si l'un dit `Active` et l'autre `No BGP neighbors found`, c'est le second
+  qui n'a pas activé son voisin dans cette famille ;
+- `ip -br link show master CUST_A` : l'interface du client doit y être sur les deux ;
+- `show bgp ipv4 vpn` : sous chaque route, `EC{…}` est sa RT et `label=` son label VPN. Un label de VRF
+  n'est jamais plus petit que 16 ;
+- `show running-config bgpd` : la RT importée par l'un doit être celle qu'exporte l'autre.
+
+Une panne en cache une autre : recommencez après chaque correction, jusqu'à la route `encap mpls` vers le
+site distant dans `ip route show vrf CUST_A`, sur les **deux** PE.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{pe1}
+```
+
+Sur `fix_pe2`, dans un terminal :
+
+```
+{sh}
+```
+
+puis dans `vtysh`, de la même façon :
+
+```
+{pe2}
+```
+""").format(pe1="\n".join(ns.solution_fix()['fix_pe1']['vtysh']),
+                  sh="\n".join(ns.solution_fix()['fix_pe2']['sh']),
+                  pe2="\n".join(ns.solution_fix()['fix_pe2']['vtysh'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1553,6 +1822,31 @@ pendant le ping) ; pour l'enseignant seulement : `fix_q_label`, `fix_q_interface
 - le réseau d'une interface laissée hors de la VRF est :
   @@{interface:>dans la table principale du PE, que la VRF ignore>>>main_table|dans la VRF, sans label>>>no_label|annoncé en VPNv4 sous le RD 0:0>>>rd_zero|perdu>>>lost}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le rôle de `label vpn export` est dans la liste qui suit le modèle de la section @@ref:l3vpn-frr@@ ; ce
+que devient le réseau d'une interface hors de la VRF, à la fin de la section @@ref:vrf-linux@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Première ligne : lisez la parenthèse du cours à côté de `label vpn export auto`, et la ligne du tableau
+  des symptômes (section @@ref:l3vpn-debug@@) qui cite cette commande.
+- Seconde ligne : comparez `ip route` et `ip route show vrf CUST_A` sur un PE. Une route connectée est
+  toujours dans la table de son interface.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_pe2`, sortez l'interface de la VRF un instant, cherchez `{lan}` dans les deux tables, puis
+remettez-la :
+
+```
+ip link set eth0 nomaster
+ip route
+ip route show vrf CUST_A
+ip link set eth0 master CUST_A
+```
+
+Pour le label, la phrase du cours suffit : aucune commande n'est à taper.
+""").format(lan=net('fix_a2_lan')), level=3)
             + instructor(tr("""
 **Solution.** Il n'exporte pas les routes de la VRF ; dans la table principale du PE, que la VRF
 ignore.
@@ -1614,6 +1908,36 @@ pas `sv_a2` (section @@ref:vpn-over-sr@@).
 2. Activez le segment routing dans OSPF sur les trois routeurs (SRGB 16000 à 23999, index donnés
    dans l'organisation du TP), sans toucher à BGP. Regardez à nouveau la route.
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:vpn-over-sr@@ dit ce qui manque au cœur, la section @@ref:label-stack@@ ce que devient un
+paquet sans label de transport. Un modèle de la configuration : `show running-config ospfd` sur un routeur
+du site `te`, où le segment routing fonctionne déjà.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ip stats show dev eth0 group afstats subgroup mpls` sur `sv_p`, pendant un `ping` de `sv_a1` : la
+  colonne `noroute` compte les paquets dont il ne connaît pas le label.
+- L'ordre compte : `% OSPF SR is not turned on` veut dire que `segment-routing prefix` est venu avant
+  `segment-routing on`. `capability opaque` est nécessaire sur les **trois** routeurs.
+- Laissez une vingtaine de secondes à OSPF, puis regardez à nouveau la route de la VRF : un label s'est
+  ajouté devant celui du VPN.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `sv_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Le même bloc sur les deux autres routeurs, où une seule ligne change :
+
+| routeur | sa ligne `segment-routing prefix` |
+|---------|-----------------------------------|
+| `sv_p` | `{p}` |
+| `sv_pe2` | `{pe2}` |
+""").format(conf="\n".join(ns.solution_sv()['sv_pe1']), p=ns.solution_sv()['sv_p'][4],
+                  pe2=ns.solution_sv()['sv_pe2'][4]), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2246,6 +2570,70 @@ customer **B** (`l3_b1`, `l3_b2`). Both customers use the same prefixes: `{site1
    VRF, and the labels on `l3_p` (`tcpdump -nei eth0 mpls`).
 """,
     """
+**Indice 1.** Les trois commandes qui créent une VRF sont dans la section @@ref:vrf-linux@@, le modèle complet de la
+configuration de FRR (la session, puis l'instance d'une VRF) dans la section @@ref:l3vpn-frr@@, avec les
+commandes de vérification. Les tables, les RD et les RT sont dans la question « Organisation du TP ».
+""": """
+**Hint 1.** The three commands that create a VRF are in section @@ref:vrf-linux@@, the complete model of the FRR
+configuration (the session, then the instance of a VRF) in section @@ref:l3vpn-frr@@, with the commands to
+check it. The tables, the RDs and the RTs are in *Organisation of the lab*.
+""",
+    """
+**Indice 2.**
+
+- Créez les VRF dans le noyau **avant** leur instance BGP. Dans l'autre ordre, `show bgp ipv4 vpn` montre
+  un RD fait d'une adresse (`192.168…:1`) au lieu du vôtre : `no rd vpn export …`, puis retapez les lignes
+  `rd` et `rt`.
+- `show bgp ipv4 vpn summary` : un nombre dans `State/PfxRcd`, la session est établie ; `Active`, les PE
+  ne se parlent pas (`update-source lo`, ou voisin non activé dans la famille chez l'autre).
+- Suivez une route : dans `show bgp ipv4 vpn` du PE qui l'annonce, dans celui de l'autre PE, puis dans
+  `ip route show vrf CUST_A` de ce dernier, avec `encap mpls`. L'étape où elle disparaît dit quoi relire.
+- Depuis un PE, `ping` ne joint un client que dans sa VRF : `ping -I CUST_A l3_a1`.
+""": """
+**Hint 2.**
+
+- Create the VRFs in the kernel **before** their BGP instance. In the other order, `show bgp ipv4 vpn`
+  shows an RD made of an address (`192.168…:1`) instead of yours: `no rd vpn export …`, then type the lines
+  `rd` and `rt` again.
+- `show bgp ipv4 vpn summary`: a number in `State/PfxRcd`, the session is established; `Active`, the PEs
+  do not talk to each other (`update-source lo`, or neighbour not activated in the family on the other).
+- Follow a route: in `show bgp ipv4 vpn` of the PE that announces it, in that of the other PE, then in
+  `ip route show vrf CUST_A` of the latter, with `encap mpls`. The step where it disappears says what to
+  read again.
+- From a PE, `ping` reaches a customer only in its VRF: `ping -I CUST_A l3_a1`.
+""",
+    """
+**Indice 3.** Sur `l3_pe1` et sur `l3_pe2`, dans un terminal :
+
+```
+{sh}
+```
+
+Puis, sur `l3_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `l3_pe2`, le même bloc, où les deux adresses de bouclage sont échangées : `{lo2}` partout où il y a
+`{lo1}`, et l'inverse.
+""": """
+**Hint 3.** On `l3_pe1` and on `l3_pe2`, in a terminal:
+
+```
+{sh}
+```
+
+Then, on `l3_pe1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+On `l3_pe2`, the same block, where the two loopback addresses are exchanged: `{lo2}` wherever there is
+`{lo1}`, and the reverse.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2291,6 +2679,62 @@ site with two labels), `l3_ping` (4: 2 per customer), `l3_isolation` (2: `l3_a1`
   @@{rt:>the route target>>>rt|the route distinguisher>>>rd|the VPN label>>>label|the name of the VRF>>>name}@@
 """,
     """
+**Indice 1.** Le nombre de labels se lit dans `tcpdump -nei eth0 mpls` sur `l3_p`, pendant un `ping` entre les deux
+hôtes ; la section @@ref:label-stack@@ l'explique. Les deux autres réponses sont dans la section
+@@ref:rd-rt@@, qui dit à quoi sert chacun des deux attributs.
+""": """
+**Hint 1.** The number of labels is read in `tcpdump -nei eth0 mpls` on `l3_p`, during a `ping` between the two hosts;
+section @@ref:label-stack@@ explains it. The two other answers are in section @@ref:rd-rt@@, which says
+what each of the two attributes is for.
+""",
+    """
+**Indice 2.**
+
+- Dans `tcpdump`, chaque label a sa parenthèse, `(label …, ttl 63)`. Lisez les demandes (`echo request`) :
+  sur ce lien, `l3_p` a déjà retiré un label aux réponses.
+- Dans `show bgp ipv4 vpn`, le même préfixe apparaît dans deux blocs : regardez la ligne qui ouvre chacun.
+- Pour l'importation, demandez-vous quelle commande de l'instance d'une VRF parle des routes qu'elle
+  **reçoit**.
+""": """
+**Hint 2.**
+
+- In `tcpdump`, each label has its own parenthesis, `(label …, ttl 63)`. Read the requests (`echo
+  request`): on this link, `l3_p` has already removed one label from the replies.
+- In `show bgp ipv4 vpn`, the same prefix appears in two blocks: look at the line that opens each one.
+- For the import, ask yourself which command of the instance of a VRF speaks of the routes that it
+  **receives**.
+""",
+    """
+**Indice 3.** Sur `l3_a1`, `ping l3_a2` ; en même temps, sur `l3_p`, comptez les mots `label` d'une ligne `echo
+request` :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Sur l'un des PE, la table où les deux clients ont le même préfixe, puis les lignes `rd vpn export` et
+`rt vpn` de chaque VRF :
+
+```
+vtysh -c "show bgp ipv4 vpn"
+vtysh -c "show running-config bgpd"
+```
+""": """
+**Hint 3.** On `l3_a1`, `ping l3_a2`; at the same time, on `l3_p`, count the words `label` of an `echo request` line:
+
+```
+tcpdump -nei eth0 mpls
+```
+
+On one of the PEs, the table where the two customers have the same prefix, then the lines `rd vpn export`
+and `rt vpn` of each VRF:
+
+```
+vtysh -c "show bgp ipv4 vpn"
+vtysh -c "show running-config bgpd"
+```
+""",
+    """
 **Solution.** **2** (transport puis VPN) ; le **RD** ; la **RT**.
 
 Évaluation : `l3_q_stack` (1) ; pour l'enseignant seulement : `l3_q_rd`, `l3_q_rt` (1 chacun).
@@ -2334,6 +2778,53 @@ VPNv4 session between the PEs are in place (section @@ref:pe-ce@@).
 3. Fix it on the PEs, without touching the CEs, so that the two sites reach each other.
 """,
     """
+**Indice 1.** La section @@ref:pe-ce@@ dit où déclarer le voisin, pourquoi FRR n'échange rien sans politique et quels
+sont les deux remèdes quand les sites ont le même AS ; un seul des deux se règle sur le PE. Les adresses
+des CE sont sur les lignes `ce_link1` et `ce_link2` du plan d'adressage.
+""": """
+**Hint 1.** Section @@ref:pe-ce@@ says where to declare the neighbour, why FRR exchanges nothing without a policy and
+what the two remedies are when the sites have the same AS; only one of the two is set on the PE. The
+addresses of the CEs are on the lines `ce_link1` and `ce_link2` of the addressing plan.
+""",
+    """
+**Indice 2.**
+
+- La session se regarde dans la VRF : `show bgp vrf CUST_C ipv4 unicast summary`. `(Policy)` à la place
+  d'un nombre : la session est établie, mais il manque une route-map, en entrée ou en sortie.
+- Une route-map nommée mais jamais créée ne laisse pas tout passer : créez-la d'abord, avec `permit 10`.
+- La table de la VRF du PE a les deux réseaux, et `ce_c2` n'en a toujours qu'un ? Le PE annonce la route,
+  c'est le CE qui la refuse : lisez son *AS path* dans la table du PE, en pensant à l'AS de `ce_c2`.
+- Le remède est à poser sur **les deux** PE : chaque PE corrige ce qu'il annonce à son propre CE.
+""": """
+**Hint 2.**
+
+- The session is looked at in the VRF: `show bgp vrf CUST_C ipv4 unicast summary`. `(Policy)` in place of a
+  number: the session is established, but a route-map is missing, inbound or outbound.
+- A route-map that is named but never created does not let everything through: create it first, with
+  `permit 10`.
+- The table of the VRF on the PE has both networks, and `ce_c2` still has only one? The PE announces the
+  route, it is the CE that refuses it: read its *AS path* in the table of the PE, with the AS of `ce_c2` in
+  mind.
+- The remedy is to be set on **both** PEs: each PE corrects what it announces to its own CE.
+""",
+    """
+**Indice 3.** Sur `ce_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Sur `ce_pe2`, le même bloc avec l'adresse de `ce_c2`, `{c2}`, à la place de `{c1}`.
+""": """
+**Hint 3.** On `ce_pe1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+On `ce_pe2`, the same block with the address of `ce_c2`, `{c2}`, in place of `{c1}`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2369,6 +2860,59 @@ that has the route of the other site with the AS path `{pas} {pas}`), `ce_ping` 
   @@{loop:>its own AS is in the AS path>>>own_as|the next hop is unreachable>>>nexthop|it has no RT>>>no_rt|the session has no policy>>>policy}@@
 - what `ce_p` knows about the networks of customer C:
   @@{core:>nothing: it only switches labels towards the PEs>>>none|it learns them through OSPF>>>ospf|it learns them through BGP>>>bgp|it learns them through LDP>>>ldp}@@
+""",
+    """
+**Indice 1.** L'AS path et la raison du refus sont dans la section @@ref:pe-ce@@ ; ce que sait le cœur, à la fin de la
+section @@ref:l3vpn@@, et sur `ce_p` lui-même (`ip route`, `ip -f mpls route`).
+""": """
+**Hint 1.** The AS path and the reason of the refusal are in section @@ref:pe-ce@@; what the core knows, at the end of
+section @@ref:l3vpn@@, and on `ce_p` itself (`ip route`, `ip -f mpls route`).
+""",
+    """
+**Indice 2.**
+
+- `ce_c2` n'a pas de terminal : son AS path se **calcule**. Dans la table de la VRF de `ce_pe2`, la route
+  n'a encore que l'AS du client ; `advertised-routes` la montre aussi avant les changements de l'envoi.
+- À l'envoi, il se passe deux choses : le remède de la question précédente, puis ce que tout routeur fait
+  de son propre AS quand il annonce une route en eBGP.
+- Sur `ce_p`, cherchez les deux réseaux du client C dans la table de routage.
+""": """
+**Hint 2.**
+
+- `ce_c2` has no terminal: its AS path is **computed**. In the table of the VRF of `ce_pe2`, the route still
+  has only the AS of the customer; `advertised-routes` also shows it before the changes made on sending.
+- On sending, two things happen: the remedy of the previous question, then what every router does with its
+  own AS when it announces a route over eBGP.
+- On `ce_p`, look for the two networks of customer C in the routing table.
+""",
+    """
+**Indice 3.**
+
+1. Sur `ce_pe2`, relevez l'AS path de `{s1}` : `vtysh -c "show bgp vrf CUST_C ipv4 unicast"`.
+2. Remplacez-y chaque numéro d'AS du client ({cas}) par celui de l'opérateur ({pas}).
+3. Ajoutez devant l'AS de `ce_pe2` : c'est ce que reçoit `ce_c2`, les numéros séparés par un espace.
+
+Refaites le calcul sans l'étape 2, puis cherchez dans le résultat ce qui arrête `ce_c2`. Sur `ce_p`,
+`{s1}` et `{s2}` sont-ils dans l'une de ces tables ?
+
+```
+ip route
+ip -f mpls route
+```
+""": """
+**Hint 3.**
+
+1. On `ce_pe2`, note the AS path of `{s1}`: `vtysh -c "show bgp vrf CUST_C ipv4 unicast"`.
+2. Replace in it each AS number of the customer ({cas}) with that of the provider ({pas}).
+3. Add the AS of `ce_pe2` in front: this is what `ce_c2` receives, the numbers separated by a space.
+
+Do the computation again without step 2, then look in the result for what stops `ce_c2`. On `ce_p`, are
+`{s1}` and `{s2}` in one of these tables?
+
+```
+ip route
+ip -f mpls route
+```
 """,
     """
 **Solution.** **`{aspath}`** ; son propre AS est dans l'AS path ; rien : le cœur est sans BGP.
@@ -2407,6 +2951,61 @@ RT: `CUST_A` **{a}**, `CUST_B` **{b}**, `SERVICES` **{s}**; nobody reaches anybo
    other. Change neither the RDs nor the export RTs.
 2. Look at the table of each VRF. Why does `CUST_A` not receive the routes of `CUST_B` by way of
    `SERVICES`?
+""",
+    """
+**Indice 1.** Le point « extranet » de la section @@ref:vpn-topologies@@ décrit exactement ce cas ; la forme de `rt vpn
+import` avec une liste est dans la section @@ref:l3vpn-frr@@.
+""": """
+**Hint 1.** The item "extranet" of section @@ref:vpn-topologies@@ describes exactly this case; the form of `rt vpn
+import` with a list is in section @@ref:l3vpn-frr@@.
+""",
+    """
+**Indice 2.**
+
+- Un `ping` a besoin de deux routes : celle de la demande et celle de la réponse. `Destination Net
+  Unreachable` : la VRF de l'hôte n'a pas la route ; aucune réponse du tout : c'est le retour qui manque.
+- `rt vpn import` remplace la liste précédente : donnez toutes les RT sur **une seule** ligne. Deux
+  commandes de suite ne gardent que la seconde.
+- `ex_a` joint `ex_b` ? L'une des deux VRF des clients importe la RT de l'autre.
+""": """
+**Hint 2.**
+
+- A `ping` needs two routes: that of the request and that of the reply. `Destination Net Unreachable`: the
+  VRF of the host does not have the route; no answer at all: it is the return that is missing.
+- `rt vpn import` replaces the previous list: give all the RTs on **a single** line. Two commands in a row
+  keep only the second.
+- `ex_a` reaches `ex_b`? One of the two VRFs of the customers imports the RT of the other.
+""",
+    """
+**Indice 3.** Pour chacune des trois VRF, sur son PE, dans `vtysh`, entre `configure terminal` et `end` (puis `write`),
+avec le nom de la VRF à la place de `VRF` :
+
+```
+router bgp {asn} vrf VRF
+address-family ipv4 unicast
+rt vpn import RTS
+exit-address-family
+exit
+```
+
+`RTS` : la RT de la VRF elle-même, puis la RT d'export de chaque VRF dont elle doit avoir les routes,
+séparées par des espaces. `CUST_A` et `CUST_B` (sur `ex_pe1`) doivent avoir la route de `ex_s` ;
+`SERVICES` (sur `ex_pe2`) doit avoir celles de `ex_a` et de `ex_b`, pour leur répondre.
+""": """
+**Hint 3.** For each of the three VRFs, on its PE, in `vtysh`, between `configure terminal` and `end` (then `write`),
+with the name of the VRF in place of `VRF`:
+
+```
+router bgp {asn} vrf VRF
+address-family ipv4 unicast
+rt vpn import RTS
+exit-address-family
+exit
+```
+
+`RTS`: the RT of the VRF itself, then the export RT of each VRF whose routes it must have, separated by
+spaces. `CUST_A` and `CUST_B` (on `ex_pe1`) must have the route of `ex_s`; `SERVICES` (on `ex_pe2`) must
+have those of `ex_a` and of `ex_b`, to answer them.
 """,
     """
 **Solution.**
@@ -2448,6 +3047,59 @@ does not reach `ex_b`); `ex_q_services`, `ex_q_cust_a` (2 each); for the instruc
   @@{reexport:>no>>>no|yes, with the RT of the VRF that imports it>>>yes|yes, with its original RT>>>origin}@@
 - the topology where all the sites reach only a central site:
   @@{hub:>hub-and-spoke>>>hub|extranet>>>extranet|full-mesh VPN>>>full|layer 2 VPN>>>l2}@@
+""",
+    """
+**Indice 1.** Les deux listes sont dans votre configuration : les lignes `rt vpn` de chaque VRF, dans `show
+running-config` sur `ex_pe2` et sur `ex_pe1`. Les deux autres réponses sont dans la section
+@@ref:vpn-topologies@@ : le point sur l'extranet, puis le suivant.
+""": """
+**Hint 1.** The two lists are in your configuration: the `rt vpn` lines of each VRF, in `show running-config` on
+`ex_pe2` and on `ex_pe1`. The two other answers are in section @@ref:vpn-topologies@@: the item about the
+extranet, then the next one.
+""",
+    """
+**Indice 2.**
+
+- Une ligne `rt vpn both X` compte aussi : `X` est importée **et** exportée. N'oubliez pas, dans la liste,
+  la RT de la VRF elle-même.
+- L'ordre des RT n'a pas d'importance, seul leur ensemble compte.
+- Pour la réexportation, regardez `show bgp ipv4 vpn` sur `ex_pe1` : sous le RD de `SERVICES`, y a-t-il
+  d'autres réseaux que celui de `ex_s` ?
+""": """
+**Hint 2.**
+
+- A line `rt vpn both X` counts too: `X` is imported **and** exported. Do not forget, in the list, the RT of
+  the VRF itself.
+- The order of the RTs does not matter, only the set counts.
+- For the export of an imported route, look at `show bgp ipv4 vpn` on `ex_pe1`: under the RD of `SERVICES`,
+  are there other networks than that of `ex_s`?
+""",
+    """
+**Indice 3.** Sur `ex_pe2` pour `SERVICES`, sur `ex_pe1` pour `CUST_A` : recopiez toutes les RT de la ligne `rt vpn
+import` du bloc `router bgp … vrf …` de la VRF :
+
+```
+vtysh -c "show running-config bgpd"
+```
+
+Sur `ex_pe1`, tout ce qu'annonce l'autre PE, rangé par RD :
+
+```
+vtysh -c "show bgp ipv4 vpn"
+```
+""": """
+**Hint 3.** On `ex_pe2` for `SERVICES`, on `ex_pe1` for `CUST_A`: copy all the RTs of the `rt vpn import` line of the
+`router bgp … vrf …` block of the VRF:
+
+```
+vtysh -c "show running-config bgpd"
+```
+
+On `ex_pe1`, all that the other PE announces, sorted by RD:
+
+```
+vtysh -c "show bgp ipv4 vpn"
+```
 """,
     """
 **Solution.** **`{services}`** ; **`{cust_a}`** (dans n'importe quel ordre) ; non ; hub-and-spoke.
@@ -2496,6 +3148,67 @@ without a SID (section @@ref:sr-te@@).
 4. Check with `tcpdump -nei ethX mpls` on `te_r3` and `te_r2`.
 """,
     """
+**Indice 1.** La route statique avec une pile de labels est à la fin de la section @@ref:sr-te@@, et la règle sur le
+node-SID d'un voisin direct dans sa liste. Les index, les coûts et les adresses des voisins sont dans la
+question « Organisation du TP ».
+""": """
+**Hint 1.** The static route with a label stack is at the end of section @@ref:sr-te@@, and the rule about the node-SID
+of a direct neighbour in its list. The indexes, the costs and the addresses of the neighbours are in
+*Organisation of the lab*.
+""",
+    """
+**Indice 2.**
+
+- Le voisin à qui envoyer est celui par lequel passe **déjà** le plus court chemin vers `te_r3` :
+  `show ip route` sur `te_pe1` le donne.
+- Dans FRR, le sommet de la pile s'écrit en premier, les labels sont séparés par `/`.
+- La route statique remplace celle d'OSPF sans rien retirer : `show ip route <réseau>` montre les deux,
+  `static` (distance 1) étant choisie.
+- Une fois les deux sens posés, un `ping` entre les hôtes ne doit plus rien montrer sur `te_r2`, et
+  `te_r3` doit recevoir des paquets étiquetés par ses **deux** interfaces.
+""": """
+**Hint 2.**
+
+- The neighbour to send to is the one through which the shortest path to `te_r3` **already** goes:
+  `show ip route` on `te_pe1` gives it.
+- In FRR, the top of the stack is written first, the labels are separated by `/`.
+- The static route replaces that of OSPF without removing anything: `show ip route <network>` shows both,
+  `static` (distance 1) being chosen.
+- Once both directions are in place, a `ping` between the hosts must no longer show anything on `te_r2`, and
+  `te_r3` must receive labelled packets through its **two** interfaces.
+""",
+    """
+**Indice 3.** Dans `vtysh`, après `configure terminal` (finissez par `end` puis `write`), sur `te_pe1` :
+
+```
+ip route {lan5} {r4} label S1/S2
+```
+
+et sur `te_pe5` :
+
+```
+ip route {lan1} {r3} label S3
+```
+
+Remplacez `S1`, `S2` et `S3` par {base} + l'index, donné dans la question « Organisation du TP », de
+`te_r3` pour `S1`, de `te_pe5` pour `S2`, de `te_pe1` pour `S3`.
+""": """
+**Hint 3.** In `vtysh`, after `configure terminal` (finish with `end` then `write`), on `te_pe1`:
+
+```
+ip route {lan5} {r4} label S1/S2
+```
+
+and on `te_pe5`:
+
+```
+ip route {lan1} {r3} label S3
+```
+
+Replace `S1`, `S2` and `S3` with {base} + the index, given in *Organisation of the lab*, of `te_r3` for
+`S1`, of `te_pe5` for `S2`, of `te_pe1` for `S3`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2535,6 +3248,51 @@ labelled packets received by `te_r3` during the ping); `te_q_out` (2), `te_q_bac
 - label of the packets from `te_h1` to `te_h5` on the link `te_l34`: @@{l34:[0-9]+}@@
 """,
     """
+**Indice 1.** Un label est la base du SRGB plus un index (section @@ref:sr-te@@) ; les index sont dans la question
+« Organisation du TP ». Pour vérifier : `encap mpls` dans `ip route` sur `te_pe1` et sur `te_pe5`, et
+`tcpdump -nei eth0 mpls` sur `te_r3`, qui est sur le lien `te_l34`.
+""": """
+**Hint 1.** A label is the base of the SRGB plus an index (section @@ref:sr-te@@); the indexes are in *Organisation of
+the lab*. To check: `encap mpls` in `ip route` on `te_pe1` and on `te_pe5`, and `tcpdump -nei eth0 mpls` on
+`te_r3`, which is on the link `te_l34`.
+""",
+    """
+**Indice 2.**
+
+- La pile s'écrit comme dans la route : le premier segment d'abord.
+- Sur `te_l34`, le paquet est déjà passé par `te_r4`, l'avant-dernier routeur du premier segment :
+  demandez-vous ce qu'il a fait du label du sommet.
+- Sur ce lien, `tcpdump` montre les deux sens : lisez les paquets qui vont de `te_h1` vers `te_h5`.
+""": """
+**Hint 2.**
+
+- The stack is written as in the route: the first segment first.
+- On `te_l34`, the packet has already gone through `te_r4`, the penultimate router of the first segment: ask
+  yourself what it did with the label at the top.
+- On this link, `tcpdump` shows both directions: read the packets that go from `te_h1` to `te_h5`.
+""",
+    """
+**Indice 3.** Chaque label vaut {base} + l'index du routeur où finit son segment : pour la pile de `te_pe1`, le
+routeur de passage, puis le PE de sortie ; pour `te_pe5`, le PE de l'autre bout. Comparez avec les routes
+(`ip route` sur les deux PE), puis, pendant un `ping te_h5` lancé depuis `te_h1`, sur `te_r3` :
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Lisez une ligne `{h1} > {h5}` : le nombre qui suit `label` est celui du lien `te_l34`.
+""": """
+**Hint 3.** Each label is {base} + the index of the router where its segment ends: for the stack of `te_pe1`, the
+waypoint, then the egress PE; for `te_pe5`, the PE of the other end. Compare with the routes (`ip route` on
+the two PEs), then, during a `ping te_h5` run from `te_h1`, on `te_r3`:
+
+```
+tcpdump -nei eth0 mpls
+```
+
+Read a line `{h1} > {h5}`: the number that follows `label` is that of the link `te_l34`.
+""",
+    """
 **Solution.** **`{out}`** ; **{back}** ; **{l34}** (`te_r4` a retiré le node-SID de `te_r3`, son
 voisin : PHP).
 
@@ -2572,6 +3330,75 @@ Find and fix each fault without reconfiguring everything: follow the path of a r
 to the other, in both directions.
 """,
     """
+**Indice 1.** La section @@ref:l3vpn-debug@@ suit une route étape par étape et donne la commande de chaque étape ; un PE
+sain ressemble au modèle de la section @@ref:l3vpn-frr@@.
+""": """
+**Hint 1.** Section @@ref:l3vpn-debug@@ follows a route step by step and gives the command of each step; a healthy PE
+looks like the model of section @@ref:l3vpn-frr@@.
+""",
+    """
+**Indice 2.** Comparez toujours les deux PE, ligne à ligne, pour chacune de ces commandes :
+
+- `show bgp ipv4 vpn summary` : si l'un dit `Active` et l'autre `No BGP neighbors found`, c'est le second
+  qui n'a pas activé son voisin dans cette famille ;
+- `ip -br link show master CUST_A` : l'interface du client doit y être sur les deux ;
+- `show bgp ipv4 vpn` : sous chaque route, `EC{…}` est sa RT et `label=` son label VPN. Un label de VRF
+  n'est jamais plus petit que 16 ;
+- `show running-config bgpd` : la RT importée par l'un doit être celle qu'exporte l'autre.
+
+Une panne en cache une autre : recommencez après chaque correction, jusqu'à la route `encap mpls` vers le
+site distant dans `ip route show vrf CUST_A`, sur les **deux** PE.
+""": """
+**Hint 2.** Always compare the two PEs, line by line, for each of these commands:
+
+- `show bgp ipv4 vpn summary`: if one says `Active` and the other `No BGP neighbors found`, it is the second
+  that has not activated its neighbour in this family;
+- `ip -br link show master CUST_A`: the interface of the customer must be there on both;
+- `show bgp ipv4 vpn`: under each route, `EC{…}` is its RT and `label=` its VPN label. The label of a VRF is
+  never smaller than 16;
+- `show running-config bgpd`: the RT imported by one must be the one that the other exports.
+
+One fault hides another: start again after each fix, up to the `encap mpls` route towards the remote site
+in `ip route show vrf CUST_A`, on **both** PEs.
+""",
+    """
+**Indice 3.** Sur `fix_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{pe1}
+```
+
+Sur `fix_pe2`, dans un terminal :
+
+```
+{sh}
+```
+
+puis dans `vtysh`, de la même façon :
+
+```
+{pe2}
+```
+""": """
+**Hint 3.** On `fix_pe1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{pe1}
+```
+
+On `fix_pe2`, in a terminal:
+
+```
+{sh}
+```
+
+then in `vtysh`, in the same way:
+
+```
+{pe2}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2601,6 +3428,53 @@ during the ping); for the instructor only: `fix_q_label`, `fix_q_interface` (1 e
   @@{label:>does not export the routes of the VRF>>>not_exported|exports them with label 3>>>implicit|exports them with the transport label>>>transport|exports them without an RT>>>no_rt}@@
 - the network of an interface left outside the VRF is:
   @@{interface:>in the main table of the PE, which the VRF ignores>>>main_table|in the VRF, without a label>>>no_label|announced in VPNv4 under the RD 0:0>>>rd_zero|lost>>>lost}@@
+""",
+    """
+**Indice 1.** Le rôle de `label vpn export` est dans la liste qui suit le modèle de la section @@ref:l3vpn-frr@@ ; ce
+que devient le réseau d'une interface hors de la VRF, à la fin de la section @@ref:vrf-linux@@.
+""": """
+**Hint 1.** The role of `label vpn export` is in the list that follows the model of section @@ref:l3vpn-frr@@; what
+becomes of the network of an interface outside the VRF, at the end of section @@ref:vrf-linux@@.
+""",
+    """
+**Indice 2.**
+
+- Première ligne : lisez la parenthèse du cours à côté de `label vpn export auto`, et la ligne du tableau
+  des symptômes (section @@ref:l3vpn-debug@@) qui cite cette commande.
+- Seconde ligne : comparez `ip route` et `ip route show vrf CUST_A` sur un PE. Une route connectée est
+  toujours dans la table de son interface.
+""": """
+**Hint 2.**
+
+- First line: read the parenthesis of the course next to `label vpn export auto`, and the line of the table
+  of symptoms (section @@ref:l3vpn-debug@@) that mentions this command.
+- Second line: compare `ip route` and `ip route show vrf CUST_A` on a PE. A connected route is always in the
+  table of its interface.
+""",
+    """
+**Indice 3.** Sur `fix_pe2`, sortez l'interface de la VRF un instant, cherchez `{lan}` dans les deux tables, puis
+remettez-la :
+
+```
+ip link set eth0 nomaster
+ip route
+ip route show vrf CUST_A
+ip link set eth0 master CUST_A
+```
+
+Pour le label, la phrase du cours suffit : aucune commande n'est à taper.
+""": """
+**Hint 3.** On `fix_pe2`, take the interface out of the VRF for a moment, look for `{lan}` in the two tables, then put
+it back:
+
+```
+ip link set eth0 nomaster
+ip route
+ip route show vrf CUST_A
+ip link set eth0 master CUST_A
+```
+
+For the label, the sentence of the course is enough: there is no command to type.
 """,
     """
 **Solution.** Il n'exporte pas les routes de la VRF ; dans la table principale du PE, que la VRF
@@ -2641,6 +3515,61 @@ does not reach `sv_a2` (section @@ref:vpn-over-sr@@).
    labels? What does `sv_p` do with the packet?
 2. Enable segment routing in OSPF on the three routers (SRGB 16000 to 23999, indexes given in
    *Organisation of the lab*), without touching BGP. Look at the route again.
+""",
+    """
+**Indice 1.** La section @@ref:vpn-over-sr@@ dit ce qui manque au cœur, la section @@ref:label-stack@@ ce que devient un
+paquet sans label de transport. Un modèle de la configuration : `show running-config ospfd` sur un routeur
+du site `te`, où le segment routing fonctionne déjà.
+""": """
+**Hint 1.** Section @@ref:vpn-over-sr@@ says what the core lacks, section @@ref:label-stack@@ what becomes of a packet
+without a transport label. A model of the configuration: `show running-config ospfd` on a router of the
+site `te`, where segment routing already works.
+""",
+    """
+**Indice 2.**
+
+- `ip stats show dev eth0 group afstats subgroup mpls` sur `sv_p`, pendant un `ping` de `sv_a1` : la
+  colonne `noroute` compte les paquets dont il ne connaît pas le label.
+- L'ordre compte : `% OSPF SR is not turned on` veut dire que `segment-routing prefix` est venu avant
+  `segment-routing on`. `capability opaque` est nécessaire sur les **trois** routeurs.
+- Laissez une vingtaine de secondes à OSPF, puis regardez à nouveau la route de la VRF : un label s'est
+  ajouté devant celui du VPN.
+""": """
+**Hint 2.**
+
+- `ip stats show dev eth0 group afstats subgroup mpls` on `sv_p`, during a `ping` from `sv_a1`: the `noroute`
+  column counts the packets whose label it does not know.
+- The order matters: `% OSPF SR is not turned on` means that `segment-routing prefix` came before
+  `segment-routing on`. `capability opaque` is needed on the **three** routers.
+- Leave OSPF about twenty seconds, then look at the route of the VRF again: a label has been added in front
+  of that of the VPN.
+""",
+    """
+**Indice 3.** Sur `sv_pe1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Le même bloc sur les deux autres routeurs, où une seule ligne change :
+
+| routeur | sa ligne `segment-routing prefix` |
+|---------|-----------------------------------|
+| `sv_p` | `{p}` |
+| `sv_pe2` | `{pe2}` |
+""": """
+**Hint 3.** On `sv_pe1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+The same block on the two other routers, where a single line changes:
+
+| router | its `segment-routing prefix` line |
+|--------|-----------------------------------|
+| `sv_p` | `{p}` |
+| `sv_pe2` | `{pe2}` |
 """,
     """
 **Solution.**

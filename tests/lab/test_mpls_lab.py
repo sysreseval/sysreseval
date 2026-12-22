@@ -22,7 +22,8 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html, strip_instructor
+from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -758,8 +759,8 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 10
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_solution(t)]
         assert len(with_fragment) == 10 and 'informations' not in with_fragment
 
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
@@ -795,8 +796,8 @@ class TestTexts:
                       f"`sr_r4` **{data.sr_index4}**", str(data.nets.ldp_l2), f"`{data.ips.fix_h2.ip}`",
                       f"`sr_r2` `{data.ips.sr_r2_lo.ip}/32`"):
             assert value in first, value
-        # the faults are for the instructor only
-        everything = "\n".join(t for _w, t in _all_texts(g0, ns))
+        # the faults are for the instructor only (the student finds them, or takes the hints)
+        everything = "\n".join(strip_instructor(t) for _w, t in _all_texts(g0, ns))
         for value in ('platform_labels=0', 'input=0', 'hors d\'OSPF'):
             assert value not in everything, value
 
@@ -824,13 +825,13 @@ class TestTexts:
         spec.loader.exec_module(module)
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (100, 6)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
         # the English of the instructor texts goes with them, the rest stays
         literals = _instructor_literals()
         kept = module._TRANSLATIONS['en']
         assert len(literals) == len(set(literals)) == 10 and not set(kept) & set(literals)
         assert len(kept) == len(lab._TRANSLATIONS['en']) - len(literals)
-        assert not any(has_instructor(_text(q.description, 'en')) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description, 'en')) for q in grade.get_questions_ordered())
 
     def test_translations(self, lab, data, tmp_pub_dir):
         """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
@@ -848,7 +849,7 @@ class TestTexts:
         g1, _ns = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
-            assert fr != en and has_instructor(en), _text(q.title)
+            assert fr != en and has_solution(en), _text(q.title)
             assert "{'" not in en and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", en), _text(q.title)
             markdown_to_html(en, show_instructor=True)
         # the table of the sites (built in code, one per language) and the values of the instance

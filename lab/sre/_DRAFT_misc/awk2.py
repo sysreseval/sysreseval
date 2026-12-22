@@ -43,7 +43,7 @@ from datetime import datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List, Tuple
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
@@ -1307,6 +1307,32 @@ Sections @@ref:strings@@ to @@ref:parsing@@ of the Informations tab. On `app`, a
 log, reads an INI configuration and logs what its users do. Write the three programs below in
 `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
 """)
+            + hint(tr("""
+**Hint 1.** The functions that cut and change a string are in the table of section @@ref:strings@@,
+the regular expressions in section @@ref:regex@@, and the four techniques to cut a line (several
+separators, a table, `key=value`, a state kept from line to line) in section @@ref:parsing@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `sub()` and `gsub()` change their target in place and return a **number**: `v = gsub(/x/, "y", v)`
+  puts this number in `v`.
+- Between the slashes of a regular expression, `/` and `[` themselves are written `\\/` and `\\[`.
+- Try each function on the data of the machine, on the command line, before you put it in the program:
+  print the pieces one by one.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `app`, the pieces the first two programs work on (the date and the path; the text
+before the first `=`):
+
+```
+awk '{ n = split($4, t, /[\\[\\/:]/); print n, t[2], t[3], t[4], t[5], $7 }' /var/log/shop/access.log | head -n 3
+awk '{ i = index($0, "="); if (i > 0) print i, substr($0, 1, i - 1) }' /etc/shop/shop.ini
+grep -n '@' /var/log/shop/app.log | head -n 3
+```
+
+Once the programs are in their files, `awk-check` checks the three of them.
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `app`: two access logs of a whole year (every month), two INI
 files with every case of the question, two application logs (12 and 18 lines).
@@ -1332,6 +1358,29 @@ requested, in the order of the file:
 
 The files of the evaluation cover the twelve months of a year.
 """)
+            + hint(tr("""
+**Hint 1.** Cutting at several separators at once and the table built in `BEGIN` are the first two
+techniques of section @@ref:parsing@@; `split()` and `sprintf()` are in the table of section
+@@ref:strings@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `$4` starts with `[`: if you cut there too, the first piece is empty and the day is the second one.
+- `split()` gives a number → name table, and you need name → number: the loop of the course turns it
+  round. An empty month (`2025--14`) means that you look for a name in the first of the two tables.
+- The month has two digits: `2025-3-14` means that the number went into the table without
+  `sprintf("%02d", …)`.
+- The day and the time already have two digits: copy them as they are.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `app`, in `/root/awk/iso-dates.awk`:
+
+```
+{program}```
+
+then `awk-check iso-dates`.
+""").format(program=sol("iso-dates")), level=3)
             + instructor(tr("""
 **Solution.** A table of the months built in `BEGIN`, and one `split()` of `$4` at `[`, `/` and `:`:
 
@@ -1361,6 +1410,31 @@ gives `database.port=3306`. Rules:
 - the value is everything after the **first** `=` (it may hold other `=`), and it may be empty;
 - comments may be indented; empty lines and lines of blanks are skipped.
 """)
+            + hint(tr("""
+**Hint 1.** The `key=value` text (`index()`, `substr()`, the blanks removed at both ends) and the
+state kept from line to line are the last two techniques of section @@ref:parsing@@; the bracket
+expressions, `^` and `$` are in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The order of the rules matters: comments and empty lines first (`next`), then the section lines
+  (`next`), then what is left, the settings.
+- A setting cut short, such as `database.dsn=mysql:host`: `=` was used as a separator. Look for the
+  first one with `index()`.
+- A line such as `.currency=EUR`: the dot is printed although no section was met yet. Print the section
+  **and** its dot, or neither.
+- Remove the blanks at both ends only: those inside a value (`name`) stay. And a section line has its
+  `[` as first character that is not a blank: `subject_prefix` holds one too.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `app`, in `/root/awk/ini.awk`:
+
+```
+{program}```
+
+then `awk-check ini`.
+""").format(program=sol("ini")), level=3)
             + instructor(tr("""
 **Solution.** Comments and empty lines first, then the sections (a variable read by the lines after), then
 `index()` and `substr()` around the first `=`, `gsub()` for the blanks:
@@ -1392,6 +1466,28 @@ ends at the next space, or at the end of the line), and the part before `@` of e
 
 The other words stay. A line may hold both keys, a key twice, or a key at its end.
 """).format(key1=d.keys[0], key2=d.keys[1])
+            + hint(tr("""
+**Hint 1.** `gsub()` is in section @@ref:strings@@; a set of characters and its opposite, and why a
+match takes as much text as it can, are in section @@ref:regex@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The second value of a line stays readable: `sub()` replaces one match only, `gsub()` all of them.
+- The end of the line disappears after `***`: `.*` goes on to the end. The value is a run of characters
+  other than a space.
+- The word `{key}=` must still be there: write it again in the replacement.
+- `***@example.org` without `mail=`, or without the `<` in front of an address: the text before `@` was
+  described as anything but a space. List the characters of the question between brackets, `-` last.
+""").format(key=d.keys[0]), level=2)
+            + hint(tr("""
+**Hint 3.** On `app`, in `/root/awk/mask.awk`:
+
+```
+{program}```
+
+then `awk-check mask`.
+""").format(program=sol("mask")), level=3)
             + instructor(tr("""
 **Solution.** One `gsub()` per key, then one for the addresses:
 
@@ -1414,6 +1510,33 @@ Sections @@ref:files@@ to @@ref:records@@. On `admin`, the administrators keep a
 addresses, the log of the firewall, the outputs of `df -P` collected on the servers and an export of
 the directory. Write the three programs below in `/root/awk`.
 """)
+            + hint(tr("""
+**Hint 1.** `FNR`, `FILENAME` and the table loaded from a first file are in section @@ref:files@@,
+`-v` in section @@ref:params@@, the paragraph mode in section @@ref:records@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- When a program does something else than you expect, first look at what awk reads: `NR`, `FNR`,
+  `FILENAME`, `NF` and `$1` of each record.
+- The order of the files on the command line counts: the inventory is read before the log.
+- `awk-check` also names `assets` on `admin`: it is a program of the bonus.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `admin`, what awk reads in the files of `over.awk` (the numbers of the lines), then in
+the one of `ldif.awk` (one record per entry, one field per line):
+
+```
+awk '{ print NR, FNR, FILENAME, $1 }' /srv/inventory/df/*.txt
+awk 'BEGIN { RS = ""; FS = "\\n" } { print NR, NF, $1 }' /var/backups/ldap/people.ldif
+```
+
+Once the programs are in their files:
+
+```
+awk-check drops-by-name over ldif
+```
+"""), level=3)
             + instructor(tr("""
 **For the instructor.** The hidden inputs of `admin`: two pairs inventory + firewall log, three `df` files
 in `df/` run with two limits drawn for the project, two LDIF exports.
@@ -1445,6 +1568,28 @@ web1 12
 in the inventory: its drops are counted together. An address of the inventory that dropped nothing is not
 printed.
 """)
+            + hint(tr("""
+**Hint 1.** `NR == FNR` and what to do with a key the table does not have are in section
+@@ref:files@@; finding a word `KEY=value` anywhere in a line is in section @@ref:parsing@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A line of output made of a number only has two causes: the lines of the inventory also reached the
+  rule of the log (end the rule of the first file with `next`), or `name[source]` was read for an
+  address the inventory does not know (test `(source in name)` first).
+- Pieces of MAC addresses (`52:54:00:…`) in your output: `$5` is not always `SRC=…`. Look for the word
+  in a loop over the fields.
+- Count under the **name**, not under the address: a machine with two addresses would give two lines.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `admin`, in `/root/awk/drops-by-name.awk`:
+
+```
+{program}```
+
+then `awk-check drops-by-name`.
+""").format(program=sol("drops-by-name")), level=3)
             + instructor(tr("""
 **Solution.** The inventory loaded while `NR == FNR`, then the word `SRC=...` found by a loop over the
 fields:
@@ -1474,6 +1619,29 @@ The evaluation gives the files with a directory (`df/web1.txt`), and runs the pr
 The files have uses of exactly the limit, of 100 %, and of one digit (compare numbers, not strings).
 `awk-check` runs it with `-v limit=80` on `/srv/inventory/df/*.txt`.
 """)
+            + hint(tr("""
+**Hint 1.** `FNR == 1`, `FILENAME` and the way to remove its directory are in section @@ref:files@@;
+`-v limit=…` and the use read as a number are in the last example of section @@ref:params@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `9%` in your output, or `100%` missing: the use is compared as text, because of its `%`. Make a number
+  of it before you compare.
+- A line that ends with `Mounted Capacity` is a header: `NR > 1` skips the one of the first file only,
+  and each file has its own line 1.
+- A use of exactly `N` % counts.
+- Copy `FILENAME` into a variable, then two `sub()`: one for what comes before the last `/`, one for
+  `.txt` at the end (the dot is written `\\.`).
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `admin`, in `/root/awk/over.awk`:
+
+```
+{program}```
+
+then `awk-check over`.
+""").format(program=sol("over")), level=3)
             + instructor(tr("""
 **Solution.** `FNR == 1` skips each header and notes its server; `$5 + 0` is the use as a number (`93%`
 alone is a string, and `"9%" >= 80` compares text):
@@ -1508,6 +1676,31 @@ The attributes come in any order, `uidNumber` may come before `uid`, some entrie
 are not accounts (groups with `memberUid` lines, contacts without `posixAccount`), and some blocks start
 with a comment line.
 """)
+            + hint(tr("""
+**Hint 1.** The paragraph mode, where each line of the entry is a field, and the loop over these
+fields are in section @@ref:records@@; `^` is in section @@ref:regex@@, `substr()` in section
+@@ref:strings@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- An entry shows the `mail` of the one before it: the variables keep their value from one record to the
+  next. Give them their starting value (`-` for the mail) at the start of each record.
+- `mber: 2001` in place of a login: `/^uid/` is also true for `uidNumber: 2001`. Write the regular
+  expression up to the space after the colon.
+- The attributes come in any order: print **after** the loop, once every line of the entry has been
+  read.
+- A contact has a `mail` but no `posixAccount`: note in a variable that the line was met, and test it at
+  the end.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `admin`, in `/root/awk/ldif.awk`:
+
+```
+{program}```
+
+then `awk-check ldif`.
+""").format(program=sol("ldif")), level=3)
             + instructor(tr("""
 **Solution.** The paragraph mode makes each entry one record, and `FS = "\\n"` one field per line; the
 regexes are anchored with the space after the colon (`/^uid/` would take `uidNumber`):
@@ -1560,6 +1753,39 @@ points). One of the two logs has no accepted login and no address at the limit. 
 name on `/var/log/auth.log` (`ssh-report`) and on the older log `/var/log/auth.log.1` (`ssh-report-rotated`:
 no accepted login, no address at the limit).
 """).format(limit=d.fail_limit)
+            + hint(tr("""
+**Hint 1.** The shebang, the execute bit, `exit` in `END` and `close()` are in section
+@@ref:scripts@@; `$NF`, the counts per value and the sorted output are in the table of section
+@@ref:reminder@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `grep 'Failed password' {log} | head -n 3`: the start of the line differs between the two forms of a
+  failure, its end does not. Count the fields from the last one, `$NF`.
+- `accepted logins` with nothing after it (`ssh-report-rotated`): a variable never set is empty; add 0
+  to it.
+- In your terminal, `accepted logins` comes before the addresses (`awk-check` does not show it): the
+  sorted lines come out when `sort` ends. End it with `close()`, with exactly the same string as after
+  the `|`.
+- `exit status …` in `awk-check` is looked at before the report. `0 (expected 1)`: the `exit` of `END`
+  is missing or wrong. `127` with `Permission denied`: the execute bit is missing. `2` with
+  `Syntax error`: line 1 is not the shebang, and the shell reads the program.
+""").format(log=AUTH_LOG), level=2)
+            + hint(tr("""
+**Hint 3.** On `bastion`, in `{report}`:
+
+```
+{program}```
+
+then:
+
+```
+chmod +x {report}
+ssh-report {log}; echo $?
+awk-check ssh-report ssh-report-rotated
+```
+""").format(program=sol("ssh-report"), report=REPORT, log=AUTH_LOG), level=3)
             + instructor(tr("""
 **Solution.** The address is the fourth field from the end in both forms of failure, the invalid name the
 sixth; the sorted lines go through `sort` and `close()` puts them before the last two lines. Then
@@ -1607,6 +1833,34 @@ Section @@ref:gawk@@. Two programs that need gawk, run as `awk -f /root/awk/NAME
    still open at the end of the file does not count, nor a `disconnect` without its `connect` in the file;
    a user without a closed session is not printed.
 """)
+            + hint(tr("""
+**Hint 1.** `FPAT`, `mktime()`, `gensub()` and `PROCINFO["sorted_in"]` are in section @@ref:gawk@@, a
+function of your own in section @@ref:scripts@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `assets.awk`: a location that is a model or a date means that the columns moved: `FS = ","` also cuts
+  inside the quotes, and a `FPAT` written with `[^,]+` skips the empty fields. `FPAT` keeps the quotes:
+  remove them at both ends of the field.
+- `sessions.awk`: `mktime()` wants six numbers separated by spaces; it returns -1 for any other text.
+  Replace the `-` and the `:` first.
+- A user with hundreds of thousands of hours: a `disconnect` without its `connect` was counted from
+  1970. Test that the user is in the array of the open sessions, and take them out of it after the
+  count.
+- Hours, minutes and seconds come from the total by divisions and remainders; `%02d` for the last two.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `admin`, in `/root/awk/assets.awk`, then `awk-check assets`:
+
+```
+{assets}```
+
+On `bastion`, in `/root/awk/sessions.awk`, then `awk-check sessions`:
+
+```
+{sessions}```
+""").format(assets=sol("assets"), sessions=sol("sessions")), level=3)
             + instructor(tr("""
 **Solution.** `FPAT` describes a field: text without comma, or text between quotes:
 
@@ -2163,6 +2417,56 @@ journal d'accès, lit une configuration INI et journalise ce que font ses utilis
 programmes ci-dessous dans `/root/awk` ; chacun est lancé par `awk -f /root/awk/NOM.awk FICHIER`.
 """,
     """
+**Hint 1.** The functions that cut and change a string are in the table of section @@ref:strings@@,
+the regular expressions in section @@ref:regex@@, and the four techniques to cut a line (several
+separators, a table, `key=value`, a state kept from line to line) in section @@ref:parsing@@.
+""": """
+**Indice 1.** Les fonctions qui découpent et modifient une chaîne sont dans le tableau de la section
+@@ref:strings@@, les expressions régulières dans la section @@ref:regex@@, et les quatre techniques pour
+découper une ligne (plusieurs séparateurs, une table, `key=value`, un état gardé de ligne en ligne) dans
+la section @@ref:parsing@@.
+""",
+    """
+**Hint 2.**
+
+- `sub()` and `gsub()` change their target in place and return a **number**: `v = gsub(/x/, "y", v)`
+  puts this number in `v`.
+- Between the slashes of a regular expression, `/` and `[` themselves are written `\\/` and `\\[`.
+- Try each function on the data of the machine, on the command line, before you put it in the program:
+  print the pieces one by one.
+""": """
+**Indice 2.**
+
+- `sub()` et `gsub()` modifient leur cible sur place et renvoient un **nombre** :
+  `v = gsub(/x/, "y", v)` met ce nombre dans `v`.
+- Entre les barres obliques d'une expression régulière, `/` et `[` eux-mêmes s'écrivent `\\/` et `\\[`.
+- Essayez chaque fonction sur les données de la machine, sur la ligne de commande, avant de la mettre
+  dans le programme : affichez les morceaux un par un.
+""",
+    """
+**Hint 3.** On `app`, the pieces the first two programs work on (the date and the path; the text
+before the first `=`):
+
+```
+awk '{ n = split($4, t, /[\\[\\/:]/); print n, t[2], t[3], t[4], t[5], $7 }' /var/log/shop/access.log | head -n 3
+awk '{ i = index($0, "="); if (i > 0) print i, substr($0, 1, i - 1) }' /etc/shop/shop.ini
+grep -n '@' /var/log/shop/app.log | head -n 3
+```
+
+Once the programs are in their files, `awk-check` checks the three of them.
+""": """
+**Indice 3.** Sur `app`, les morceaux sur lesquels travaillent les deux premiers programmes (la date et
+le chemin ; le texte avant le premier `=`) :
+
+```
+awk '{ n = split($4, t, /[\\[\\/:]/); print n, t[2], t[3], t[4], t[5], $7 }' /var/log/shop/access.log | head -n 3
+awk '{ i = index($0, "="); if (i > 0) print i, substr($0, 1, i - 1) }' /etc/shop/shop.ini
+grep -n '@' /var/log/shop/app.log | head -n 3
+```
+
+Une fois les programmes dans leurs fichiers, `awk-check` vérifie les trois.
+""",
+    """
 **For the instructor.** The hidden inputs of `app`: two access logs of a whole year (every month), two INI
 files with every case of the question, two application logs (12 and 18 lines).
 """: """
@@ -2200,6 +2504,50 @@ demandé, dans l'ordre du fichier :
 ```
 
 Les fichiers de l'évaluation couvrent les douze mois d'une année.
+""",
+    """
+**Hint 1.** Cutting at several separators at once and the table built in `BEGIN` are the first two
+techniques of section @@ref:parsing@@; `split()` and `sprintf()` are in the table of section
+@@ref:strings@@.
+""": """
+**Indice 1.** Découper à plusieurs séparateurs à la fois et construire une table dans `BEGIN` sont les
+deux premières techniques de la section @@ref:parsing@@ ; `split()` et `sprintf()` sont dans le tableau
+de la section @@ref:strings@@.
+""",
+    """
+**Hint 2.**
+
+- `$4` starts with `[`: if you cut there too, the first piece is empty and the day is the second one.
+- `split()` gives a number → name table, and you need name → number: the loop of the course turns it
+  round. An empty month (`2025--14`) means that you look for a name in the first of the two tables.
+- The month has two digits: `2025-3-14` means that the number went into the table without
+  `sprintf("%02d", …)`.
+- The day and the time already have two digits: copy them as they are.
+""": """
+**Indice 2.**
+
+- `$4` commence par `[` : si vous découpez là aussi, le premier morceau est vide et le jour est le
+  deuxième.
+- `split()` donne une table numéro → nom, et il vous faut nom → numéro : la boucle du cours la retourne.
+  Un mois vide (`2025--14`) veut dire que vous cherchez un nom dans la première des deux tables.
+- Le mois a deux chiffres : `2025-3-14` veut dire que le numéro est entré dans la table sans
+  `sprintf("%02d", …)`.
+- Le jour et l'heure ont déjà deux chiffres : recopiez-les tels quels.
+""",
+    """
+**Hint 3.** On `app`, in `/root/awk/iso-dates.awk`:
+
+```
+{program}```
+
+then `awk-check iso-dates`.
+""": """
+**Indice 3.** Sur `app`, dans `/root/awk/iso-dates.awk` :
+
+```
+{program}```
+
+puis `awk-check iso-dates`.
 """,
     """
 **Solution.** A table of the months built in `BEGIN`, and one `split()` of `$4` at `[`, `/` and `:`:
@@ -2248,6 +2596,53 @@ donne `database.port=3306`. Règles :
 - la valeur est tout ce qui suit le **premier** `=` (elle peut contenir d'autres `=`), et elle peut être
   vide ;
 - les commentaires peuvent être indentés ; les lignes vides et les lignes de blancs sont ignorées.
+""",
+    """
+**Hint 1.** The `key=value` text (`index()`, `substr()`, the blanks removed at both ends) and the
+state kept from line to line are the last two techniques of section @@ref:parsing@@; the bracket
+expressions, `^` and `$` are in section @@ref:regex@@.
+""": """
+**Indice 1.** Le texte `key=value` (`index()`, `substr()`, les blancs retirés aux deux bouts) et l'état
+gardé de ligne en ligne sont les deux dernières techniques de la section @@ref:parsing@@ ; les
+expressions entre crochets, `^` et `$` sont dans la section @@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- The order of the rules matters: comments and empty lines first (`next`), then the section lines
+  (`next`), then what is left, the settings.
+- A setting cut short, such as `database.dsn=mysql:host`: `=` was used as a separator. Look for the
+  first one with `index()`.
+- A line such as `.currency=EUR`: the dot is printed although no section was met yet. Print the section
+  **and** its dot, or neither.
+- Remove the blanks at both ends only: those inside a value (`name`) stay. And a section line has its
+  `[` as first character that is not a blank: `subject_prefix` holds one too.
+""": """
+**Indice 2.**
+
+- L'ordre des règles compte : d'abord les commentaires et les lignes vides (`next`), puis les lignes de
+  section (`next`), puis ce qui reste, les réglages.
+- Un réglage coupé trop court, comme `database.dsn=mysql:host` : `=` a servi de séparateur. Cherchez le
+  premier avec `index()`.
+- Une ligne comme `.currency=EUR` : le point est affiché alors qu'aucune section n'a encore été
+  rencontrée. Affichez la section **et** son point, ou aucun des deux.
+- Ne retirez les blancs qu'aux deux bouts : ceux de l'intérieur d'une valeur (`name`) restent. Et une
+  ligne de section a son `[` comme premier caractère non blanc : `subject_prefix` en contient un aussi.
+""",
+    """
+**Hint 3.** On `app`, in `/root/awk/ini.awk`:
+
+```
+{program}```
+
+then `awk-check ini`.
+""": """
+**Indice 3.** Sur `app`, dans `/root/awk/ini.awk` :
+
+```
+{program}```
+
+puis `awk-check ini`.
 """,
     """
 **Solution.** Comments and empty lines first, then the sections (a variable read by the lines after), then
@@ -2301,6 +2696,50 @@ Les autres mots restent tels quels. Une ligne peut contenir les deux clés, deux
 clé à sa fin.
 """,
     """
+**Hint 1.** `gsub()` is in section @@ref:strings@@; a set of characters and its opposite, and why a
+match takes as much text as it can, are in section @@ref:regex@@.
+""": """
+**Indice 1.** `gsub()` est dans la section @@ref:strings@@ ; un ensemble de caractères et son contraire,
+et la raison pour laquelle une correspondance prend autant de texte que possible, sont dans la section
+@@ref:regex@@.
+""",
+    """
+**Hint 2.**
+
+- The second value of a line stays readable: `sub()` replaces one match only, `gsub()` all of them.
+- The end of the line disappears after `***`: `.*` goes on to the end. The value is a run of characters
+  other than a space.
+- The word `{key}=` must still be there: write it again in the replacement.
+- `***@example.org` without `mail=`, or without the `<` in front of an address: the text before `@` was
+  described as anything but a space. List the characters of the question between brackets, `-` last.
+""": """
+**Indice 2.**
+
+- La seconde valeur d'une ligne reste lisible : `sub()` ne remplace qu'une correspondance, `gsub()` les
+  remplace toutes.
+- La fin de la ligne disparaît après `***` : `.*` va jusqu'au bout. La valeur est une suite de
+  caractères autres qu'une espace.
+- Le mot `{key}=` doit rester : écrivez-le à nouveau dans le texte de remplacement.
+- `***@example.org` sans `mail=`, ou sans le `<` qui précède une adresse : le texte avant `@` a été
+  décrit comme tout sauf une espace. Énumérez entre crochets les caractères de la question, `-` en
+  dernier.
+""",
+    """
+**Hint 3.** On `app`, in `/root/awk/mask.awk`:
+
+```
+{program}```
+
+then `awk-check mask`.
+""": """
+**Indice 3.** Sur `app`, dans `/root/awk/mask.awk` :
+
+```
+{program}```
+
+puis `awk-check mask`.
+""",
+    """
 **Solution.** One `gsub()` per key, then one for the addresses:
 
 ```
@@ -2322,6 +2761,57 @@ the directory. Write the three programs below in `/root/awk`.
 Sections @@ref:files@@ à @@ref:records@@. Sur `admin`, les administrateurs tiennent un inventaire des
 adresses, le journal du pare-feu, les sorties de `df -P` collectées sur les serveurs et un export de
 l'annuaire. Écrivez les trois programmes ci-dessous dans `/root/awk`.
+""",
+    """
+**Hint 1.** `FNR`, `FILENAME` and the table loaded from a first file are in section @@ref:files@@,
+`-v` in section @@ref:params@@, the paragraph mode in section @@ref:records@@.
+""": """
+**Indice 1.** `FNR`, `FILENAME` et la table chargée depuis un premier fichier sont dans la section
+@@ref:files@@, `-v` dans la section @@ref:params@@, le mode paragraphe dans la section @@ref:records@@.
+""",
+    """
+**Hint 2.**
+
+- When a program does something else than you expect, first look at what awk reads: `NR`, `FNR`,
+  `FILENAME`, `NF` and `$1` of each record.
+- The order of the files on the command line counts: the inventory is read before the log.
+- `awk-check` also names `assets` on `admin`: it is a program of the bonus.
+""": """
+**Indice 2.**
+
+- Quand un programme fait autre chose que prévu, regardez d'abord ce qu'awk lit : `NR`, `FNR`,
+  `FILENAME`, `NF` et `$1` de chaque enregistrement.
+- L'ordre des fichiers sur la ligne de commande compte : l'inventaire est lu avant le journal.
+- `awk-check` nomme aussi `assets` sur `admin` : c'est un programme du bonus.
+""",
+    """
+**Hint 3.** On `admin`, what awk reads in the files of `over.awk` (the numbers of the lines), then in
+the one of `ldif.awk` (one record per entry, one field per line):
+
+```
+awk '{ print NR, FNR, FILENAME, $1 }' /srv/inventory/df/*.txt
+awk 'BEGIN { RS = ""; FS = "\\n" } { print NR, NF, $1 }' /var/backups/ldap/people.ldif
+```
+
+Once the programs are in their files:
+
+```
+awk-check drops-by-name over ldif
+```
+""": """
+**Indice 3.** Sur `admin`, ce qu'awk lit dans les fichiers de `over.awk` (les numéros des lignes), puis
+dans celui de `ldif.awk` (un enregistrement par entrée, un champ par ligne) :
+
+```
+awk '{ print NR, FNR, FILENAME, $1 }' /srv/inventory/df/*.txt
+awk 'BEGIN { RS = ""; FS = "\\n" } { print NR, NF, $1 }' /var/backups/ldap/people.ldif
+```
+
+Une fois les programmes dans leurs fichiers :
+
+```
+awk-check drops-by-name over ldif
+```
 """,
     """
 **For the instructor.** The hidden inputs of `admin`: two pairs inventory + firewall log, three `df` files
@@ -2375,6 +2865,48 @@ adresses dans l'inventaire : ses paquets jetés sont comptés ensemble. Une adre
 paquet n'a été jeté n'est pas affichée.
 """,
     """
+**Hint 1.** `NR == FNR` and what to do with a key the table does not have are in section
+@@ref:files@@; finding a word `KEY=value` anywhere in a line is in section @@ref:parsing@@.
+""": """
+**Indice 1.** `NR == FNR` et ce qu'il faut faire d'une clé absente de la table sont dans la section
+@@ref:files@@ ; trouver un mot `KEY=value` n'importe où dans une ligne est dans la section
+@@ref:parsing@@.
+""",
+    """
+**Hint 2.**
+
+- A line of output made of a number only has two causes: the lines of the inventory also reached the
+  rule of the log (end the rule of the first file with `next`), or `name[source]` was read for an
+  address the inventory does not know (test `(source in name)` first).
+- Pieces of MAC addresses (`52:54:00:…`) in your output: `$5` is not always `SRC=…`. Look for the word
+  in a loop over the fields.
+- Count under the **name**, not under the address: a machine with two addresses would give two lines.
+""": """
+**Indice 2.**
+
+- Une ligne de sortie faite d'un nombre seul a deux causes : les lignes de l'inventaire sont arrivées
+  aussi à la règle du journal (terminez la règle du premier fichier par `next`), ou `name[source]` a été
+  lu pour une adresse que l'inventaire ne connaît pas (testez d'abord `(source in name)`).
+- Des morceaux d'adresses MAC (`52:54:00:…`) dans votre sortie : `$5` n'est pas toujours `SRC=…`.
+  Cherchez le mot dans une boucle sur les champs.
+- Comptez sous le **nom**, pas sous l'adresse : une machine qui a deux adresses donnerait deux lignes.
+""",
+    """
+**Hint 3.** On `admin`, in `/root/awk/drops-by-name.awk`:
+
+```
+{program}```
+
+then `awk-check drops-by-name`.
+""": """
+**Indice 3.** Sur `admin`, dans `/root/awk/drops-by-name.awk` :
+
+```
+{program}```
+
+puis `awk-check drops-by-name`.
+""",
+    """
 **Solution.** The inventory loaded while `NR == FNR`, then the word `SRC=...` found by a loop over the
 fields:
 
@@ -2421,6 +2953,50 @@ web1 /var 93%
 L'évaluation donne les fichiers avec un répertoire (`df/web1.txt`), et lance le programme avec deux seuils.
 Les fichiers ont des taux d'occupation égaux exactement au seuil, de 100 % et d'un seul chiffre (comparez
 des nombres, pas des chaînes). `awk-check` le lance avec `-v limit=80` sur `/srv/inventory/df/*.txt`.
+""",
+    """
+**Hint 1.** `FNR == 1`, `FILENAME` and the way to remove its directory are in section @@ref:files@@;
+`-v limit=…` and the use read as a number are in the last example of section @@ref:params@@.
+""": """
+**Indice 1.** `FNR == 1`, `FILENAME` et la façon d'en retirer le répertoire sont dans la section
+@@ref:files@@ ; `-v limit=…` et l'utilisation lue comme un nombre sont dans le dernier exemple de la
+section @@ref:params@@.
+""",
+    """
+**Hint 2.**
+
+- `9%` in your output, or `100%` missing: the use is compared as text, because of its `%`. Make a number
+  of it before you compare.
+- A line that ends with `Mounted Capacity` is a header: `NR > 1` skips the one of the first file only,
+  and each file has its own line 1.
+- A use of exactly `N` % counts.
+- Copy `FILENAME` into a variable, then two `sub()`: one for what comes before the last `/`, one for
+  `.txt` at the end (the dot is written `\\.`).
+""": """
+**Indice 2.**
+
+- `9%` dans votre sortie, ou `100%` absent : l'utilisation est comparée comme du texte, à cause de son
+  `%`. Faites-en un nombre avant de comparer.
+- Une ligne qui se termine par `Mounted Capacity` est un en-tête : `NR > 1` ne saute que celui du
+  premier fichier, et chaque fichier a sa propre ligne 1.
+- Une utilisation d'exactement `N` % compte.
+- Copiez `FILENAME` dans une variable, puis deux `sub()` : un pour ce qui précède le dernier `/`, un
+  pour `.txt` à la fin (le point s'écrit `\\.`).
+""",
+    """
+**Hint 3.** On `admin`, in `/root/awk/over.awk`:
+
+```
+{program}```
+
+then `awk-check over`.
+""": """
+**Indice 3.** Sur `admin`, dans `/root/awk/over.awk` :
+
+```
+{program}```
+
+puis `awk-check over`.
 """,
     """
 **Solution.** `FNR == 1` skips each header and notes its server; `$5 + 0` is the use as a number (`93%`
@@ -2477,6 +3053,53 @@ une espace, ou `-` pour une entrée sans `mail` : `zoe zoe.roux@example.org`. Da
 Les attributs viennent dans n'importe quel ordre, `uidNumber` peut précéder `uid`, certaines entrées n'ont
 pas de `mail`, certaines ne sont pas des comptes (des groupes avec des lignes `memberUid`, des contacts sans
 `posixAccount`), et certains blocs commencent par une ligne de commentaire.
+""",
+    """
+**Hint 1.** The paragraph mode, where each line of the entry is a field, and the loop over these
+fields are in section @@ref:records@@; `^` is in section @@ref:regex@@, `substr()` in section
+@@ref:strings@@.
+""": """
+**Indice 1.** Le mode paragraphe, où chaque ligne de l'entrée est un champ, et la boucle sur ces champs
+sont dans la section @@ref:records@@ ; `^` est dans la section @@ref:regex@@, `substr()` dans la section
+@@ref:strings@@.
+""",
+    """
+**Hint 2.**
+
+- An entry shows the `mail` of the one before it: the variables keep their value from one record to the
+  next. Give them their starting value (`-` for the mail) at the start of each record.
+- `mber: 2001` in place of a login: `/^uid/` is also true for `uidNumber: 2001`. Write the regular
+  expression up to the space after the colon.
+- The attributes come in any order: print **after** the loop, once every line of the entry has been
+  read.
+- A contact has a `mail` but no `posixAccount`: note in a variable that the line was met, and test it at
+  the end.
+""": """
+**Indice 2.**
+
+- Une entrée affiche le `mail` de la précédente : les variables gardent leur valeur d'un enregistrement
+  au suivant. Donnez-leur leur valeur de départ (`-` pour l'adresse) au début de chaque enregistrement.
+- `mber: 2001` à la place d'un nom : `/^uid/` est vraie aussi pour `uidNumber: 2001`. Écrivez
+  l'expression régulière jusqu'à l'espace qui suit le deux-points.
+- Les attributs viennent dans n'importe quel ordre : affichez **après** la boucle, une fois toutes les
+  lignes de l'entrée lues.
+- Un contact a un `mail` mais pas de `posixAccount` : notez dans une variable que la ligne a été vue, et
+  testez-la à la fin.
+""",
+    """
+**Hint 3.** On `admin`, in `/root/awk/ldif.awk`:
+
+```
+{program}```
+
+then `awk-check ldif`.
+""": """
+**Indice 3.** Sur `admin`, dans `/root/awk/ldif.awk` :
+
+```
+{program}```
+
+puis `awk-check ldif`.
 """,
     """
 **Solution.** The paragraph mode makes each entry one record, and `FS = "\\n"` one field per line; the
@@ -2565,6 +3188,69 @@ l'ancien journal `/var/log/auth.log.1` (`ssh-report-rotated` : aucune connexion 
 limite).
 """,
     """
+**Hint 1.** The shebang, the execute bit, `exit` in `END` and `close()` are in section
+@@ref:scripts@@; `$NF`, the counts per value and the sorted output are in the table of section
+@@ref:reminder@@.
+""": """
+**Indice 1.** Le shebang, le droit d'exécution, `exit` dans `END` et `close()` sont dans la section
+@@ref:scripts@@ ; `$NF`, les comptes par valeur et la sortie triée sont dans le tableau de la section
+@@ref:reminder@@.
+""",
+    """
+**Hint 2.**
+
+- `grep 'Failed password' {log} | head -n 3`: the start of the line differs between the two forms of a
+  failure, its end does not. Count the fields from the last one, `$NF`.
+- `accepted logins` with nothing after it (`ssh-report-rotated`): a variable never set is empty; add 0
+  to it.
+- In your terminal, `accepted logins` comes before the addresses (`awk-check` does not show it): the
+  sorted lines come out when `sort` ends. End it with `close()`, with exactly the same string as after
+  the `|`.
+- `exit status …` in `awk-check` is looked at before the report. `0 (expected 1)`: the `exit` of `END`
+  is missing or wrong. `127` with `Permission denied`: the execute bit is missing. `2` with
+  `Syntax error`: line 1 is not the shebang, and the shell reads the program.
+""": """
+**Indice 2.**
+
+- `grep 'Failed password' {log} | head -n 3` : le début de la ligne diffère entre les deux formes d'un
+  échec, pas sa fin. Comptez les champs à partir du dernier, `$NF`.
+- `accepted logins` sans rien derrière (`ssh-report-rotated`) : une variable jamais affectée est vide ;
+  ajoutez-lui 0.
+- Dans votre terminal, `accepted logins` vient avant les adresses (`awk-check` ne le montre pas) : les
+  lignes triées sortent quand `sort` se termine. Terminez-le avec `close()`, avec exactement la même
+  chaîne qu'après le `|`.
+- `exit status …` dans `awk-check` est regardé avant le rapport. `0 (expected 1)` : l'`exit` de `END`
+  manque ou est faux. `127` avec `Permission denied` : il manque le droit d'exécution. `2` avec
+  `Syntax error` : la ligne 1 n'est pas le shebang, et c'est le shell qui lit le programme.
+""",
+    """
+**Hint 3.** On `bastion`, in `{report}`:
+
+```
+{program}```
+
+then:
+
+```
+chmod +x {report}
+ssh-report {log}; echo $?
+awk-check ssh-report ssh-report-rotated
+```
+""": """
+**Indice 3.** Sur `bastion`, dans `{report}` :
+
+```
+{program}```
+
+puis :
+
+```
+chmod +x {report}
+ssh-report {log}; echo $?
+awk-check ssh-report ssh-report-rotated
+```
+""",
+    """
 **Solution.** The address is the fourth field from the end in both forms of failure, the invalid name the
 sixth; the sorted lines go through `sort` and `close()` puts them before the last two lines. Then
 `chmod +x /usr/local/bin/ssh-report`:
@@ -2612,6 +3298,60 @@ Section @@ref:gawk@@. Deux programmes qui ont besoin de gawk, lancés par `awk -
    `zoe 3:07:45`. Une session va d'un `connect` au `disconnect` suivant du même utilisateur, éventuellement
    le lendemain ; une session encore ouverte à la fin du fichier ne compte pas, pas plus qu'un `disconnect`
    sans son `connect` dans le fichier ; un utilisateur sans session fermée n'est pas affiché.
+""",
+    """
+**Hint 1.** `FPAT`, `mktime()`, `gensub()` and `PROCINFO["sorted_in"]` are in section @@ref:gawk@@, a
+function of your own in section @@ref:scripts@@.
+""": """
+**Indice 1.** `FPAT`, `mktime()`, `gensub()` et `PROCINFO["sorted_in"]` sont dans la section
+@@ref:gawk@@, une fonction à vous dans la section @@ref:scripts@@.
+""",
+    """
+**Hint 2.**
+
+- `assets.awk`: a location that is a model or a date means that the columns moved: `FS = ","` also cuts
+  inside the quotes, and a `FPAT` written with `[^,]+` skips the empty fields. `FPAT` keeps the quotes:
+  remove them at both ends of the field.
+- `sessions.awk`: `mktime()` wants six numbers separated by spaces; it returns -1 for any other text.
+  Replace the `-` and the `:` first.
+- A user with hundreds of thousands of hours: a `disconnect` without its `connect` was counted from
+  1970. Test that the user is in the array of the open sessions, and take them out of it after the
+  count.
+- Hours, minutes and seconds come from the total by divisions and remainders; `%02d` for the last two.
+""": """
+**Indice 2.**
+
+- `assets.awk` : un emplacement qui est un modèle ou une date veut dire que les colonnes se sont
+  décalées : `FS = ","` coupe aussi à l'intérieur des guillemets, et un `FPAT` écrit avec `[^,]+` saute
+  les champs vides. `FPAT` garde les guillemets : retirez-les aux deux bouts du champ.
+- `sessions.awk` : `mktime()` veut six nombres séparés par des espaces ; elle renvoie -1 pour tout autre
+  texte. Remplacez d'abord les `-` et les `:`.
+- Un utilisateur avec des centaines de milliers d'heures : un `disconnect` sans son `connect` a été
+  compté depuis 1970. Testez que l'utilisateur est dans le tableau des sessions ouvertes, et retirez-le
+  après le compte.
+- Les heures, les minutes et les secondes se tirent du total par des divisions et des restes ; `%02d`
+  pour les deux dernières.
+""",
+    """
+**Hint 3.** On `admin`, in `/root/awk/assets.awk`, then `awk-check assets`:
+
+```
+{assets}```
+
+On `bastion`, in `/root/awk/sessions.awk`, then `awk-check sessions`:
+
+```
+{sessions}```
+""": """
+**Indice 3.** Sur `admin`, dans `/root/awk/assets.awk`, puis `awk-check assets` :
+
+```
+{assets}```
+
+Sur `bastion`, dans `/root/awk/sessions.awk`, puis `awk-check sessions` :
+
+```
+{sessions}```
 """,
     """
 **Solution.** `FPAT` describes a field: text without comma, or text between quotes:

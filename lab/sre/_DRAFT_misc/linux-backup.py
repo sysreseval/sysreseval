@@ -38,7 +38,7 @@ from ipaddress import IPv4Network
 from typing import Dict, List
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from fakelog import fakelog_content
 from ips import random_ipv4networks, random_ipv4s
@@ -783,6 +783,30 @@ Sections @@ref:tar@@ and @@ref:compression@@. On `archive`:
 
 Check each archive with `tar -tvf`.
 """).format(www_archive=WWW_ARCHIVE, www=WWW, app_archive=APP_ARCHIVE, app=APP_CONF, log=BIG_LOG)
+            + hint(tr("""
+**Hint 1.** The first table of section @@ref:tar@@ has the letter of each compression and the use of
+`-C`; how to compress without losing the original is in the last column of the table of section
+@@ref:compression@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- The members get the names you give on the command line: go to the right directory with `-C`, then name
+  what you archive from there. In the list of `tar -tvf`, every name must start with `www/`, or with
+  `etc/app/`.
+- tar compresses according to its **letter**, not to the name of the file: without it, `gzip -t` answers
+  `not in gzip format`.
+- `gzip` alone removes the original. If `{log}` is gone, `gunzip` on the `.gz` file brings it back.
+""").format(log=BIG_LOG), level=2)
+            + hint(tr("""
+**Hint 3.** On `archive`:
+
+```
+tar -czf {www_archive} -C /srv www
+tar -cJf {app_archive} -C / etc/app
+gzip -k {log}
+```
+""").format(www_archive=WWW_ARCHIVE, app_archive=APP_ARCHIVE, log=BIG_LOG), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -836,6 +860,37 @@ Sections @@ref:tar@@ and @@ref:checksums@@. On `recover`:
 Answer below.
 """).format(shop_conf=SHOP_CONF, site=SITE_ARCHIVE, extra=EXTRA_CONF, uploads=UPLOADS, daily=DAILY,
             invoice=d.invoice, checked=CHECKED)
+            + hint(tr("""
+**Hint 1.** Extracting a few members only, and where they are written, are in the table of section
+@@ref:tar@@ and in the last paragraph under it; the command that checks a list of checksums is in
+section @@ref:checksums@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- List the archive first: the names to extract are those of the list, **without** the leading `/`
+  (otherwise `Not found in archive`).
+- Extract one file and one directory, nothing else: the archive also holds an old version of `{extra}`,
+  which would replace yours. Choose the directory where tar writes, so that the files land in place.
+- To search the daily archives, list them one after the other in a loop: there is nothing to extract.
+- The names of `SHA256SUMS` are relative: run the check from `{checked}`, otherwise every file is
+  missing (`No such file or directory`).
+""").format(extra=EXTRA_CONF, checked=CHECKED), level=2)
+            + hint(tr("""
+**Hint 3.** On `recover`, the restoration:
+
+```
+tar -xpzf {site} -C / etc/shop/shop.conf var/www/shop/uploads
+```
+
+and the searches, in the order of the questions:
+
+```
+for f in {daily}/*.tar.gz; do tar -tzf $f | grep -q {invoice} && echo $f; done
+cd {checked} && sha256sum -c SHA256SUMS
+tar -tvzf {site} etc/shop/shop.conf
+```
+""").format(site=SITE_ARCHIVE, daily=DAILY, invoice=d.invoice, checked=CHECKED), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -851,6 +906,12 @@ cd {checked} && sha256sum -c SHA256SUMS
 - the file whose checksum fails (its name): @@{{corrupted:.+}}@@
 - the date of `etc/shop/shop.conf` in `{site}` (YYYY-MM-DD): @@{{date:[0-9-]+}}@@
 """).format(invoice=d.invoice, site=SITE_ARCHIVE)
+            + hint(tr("""
+**Hint 1.** The daily archive is the one whose list (`tar -t`) holds the invoice. `sha256sum -c` writes
+one line per file: the name is before the colon, the verdict after it (section @@ref:checksums@@). The
+date is a column of the detailed list of the archive (`tar -tv`, section @@ref:tar@@): the file in place
+may have another one.
+"""))
             + instructor(tr("""
 **Answers.** `{invoice}`; `{corrupted}`; {date}.
 """).format(**q2_answers)),
@@ -889,6 +950,28 @@ it, in one `rsync` command: the same files and contents, the same modes and date
 file deleted from the source disappears from the mirror), except the temporary files (`*.{ext}`) and
 the directory `{cache}/`, which must not be copied.
 """).format(mirror=MIRROR, source=SOURCE, ext=d.scratch_ext, cache=d.cache_dir)
+            + hint(tr("""
+**Hint 1.** The example of section @@ref:rsync@@ has the same options; the items under it explain the
+`/` at the end of the source, `--delete` and the patterns of `--exclude`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Try the command with `-n --itemize-changes` first: it lists what would be copied, and `*deleting` in
+  front of what would be removed.
+- A directory `{mirror}/data` means that the source had no `/` at its end.
+- Quote the pattern (`'*.{ext}'`): without quotes, the shell replaces it by the names of the current
+  directory that match.
+- `--delete` spares what is excluded. If a first try copied the temporary files or the excluded
+  directory, they stay in the mirror: remove them by hand, or add `--delete-excluded` once.
+""").format(mirror=MIRROR, ext=d.scratch_ext), level=2)
+            + hint(tr("""
+**Hint 3.** On `sync`:
+
+```
+rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/
+```
+""").format(source=SOURCE, mirror=MIRROR, ext=d.scratch_ext, cache=d.cache_dir), level=3)
             + instructor(tr("""
 **Solution.** `rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (test it
 first with `-n --itemize-changes`).
@@ -928,6 +1011,41 @@ Section @@ref:remote@@. On `web`:
    there). It must work with no human in front of it.
 """).format(store=d.store_account, password=d.store_password, script=BACKUP_SCRIPT, site=SITE,
             vault_dir=VAULT_DIR, probe=PROBE)
+            + hint(tr("""
+**Hint 1.** Section @@ref:remote@@ creates the key, installs it on the other machine and tests it, in
+three commands; copying a tree to another machine is in the examples of section @@ref:rsync@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- A key with a passphrase would wait for somebody at night: leave it empty.
+- `ssh -o BatchMode=yes {store}@vault true` never asks anything: `Permission denied` means that the key
+  is not installed on `vault`.
+- The evaluation starts `{script}` by its path: it needs its first line `#!/bin/sh` and the execution
+  right. Run it yourself in the same way.
+- Then `ssh {store}@vault ls -A {vault_dir}` must show the files of the site themselves, not a directory
+  `site`: look at the `/` at the end of the source. A `*` in the source would forget the hidden files.
+""").format(store=d.store_account, script=BACKUP_SCRIPT, vault_dir=VAULT_DIR), level=2)
+            + hint(tr("""
+**Hint 3.** On `web` (accept the key of `vault`, then type the password of `{store}`):
+
+```
+ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
+ssh-copy-id {store}@vault
+```
+
+the file `{script}`:
+
+```
+{content}```
+
+then:
+
+```
+chmod 755 {script}
+{script}
+```
+""").format(store=d.store_account, script=BACKUP_SCRIPT, content=backup_script(d)), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -978,6 +1096,28 @@ Section @@ref:snapshots@@. On `snap`, `{snaps}/{old}` is yesterday's snapshot of
 snapshot `{snaps}/{new}`: a complete copy of `{docs}` in which every file unchanged since yesterday is
 a hard link to the file of `{old}` (it takes no space). Check with `ls -li` and `du -sh {snaps}/*`.
 """).format(snaps=SNAP_ROOT, old=d.snap_old, docs=DOCS, new=d.snap_new)
+            + hint(tr("""
+**Hint 1.** Section @@ref:snapshots@@ gives the command with an example of two days, and says when a
+file is linked.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `--link-dest` names yesterday's snapshot, with its absolute path. When the path is wrong, rsync only
+  says `--link-dest arg does not exist` and copies everything.
+- The first number of each line of `ls -li` is the inode: for an unchanged file it must be the same in
+  both snapshots, for a changed file it must not.
+- `{snaps}/{old}` is only read: do not copy anything into it.
+- A snapshot made without the links can be repaired: the right command, run again, replaces the
+  identical copies by links.
+""").format(snaps=SNAP_ROOT, old=d.snap_old), level=2)
+            + hint(tr("""
+**Hint 3.** On `snap`:
+
+```
+rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/
+```
+""").format(snaps=SNAP_ROOT, old=d.snap_old, docs=DOCS, new=d.snap_new), level=3)
             + instructor(tr("""
 **Solution.** `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/`.
 """).format(snaps=SNAP_ROOT, old=d.snap_old, docs=DOCS, new=d.snap_new)),
@@ -1011,6 +1151,35 @@ Sections @@ref:checksums@@ and @@ref:remote@@.
 2. On `web`, run `{script}` every night at **{hour}:00**, from the crontab of root.
 """).format(secret_archive=SECRET_ARCHIVE, secret=SECRET, passphrase=d.passphrase, script=BACKUP_SCRIPT,
             hour=d.cron_hour)
+            + hint(tr("""
+**Hint 1.** The end of section @@ref:checksums@@ has the pipe that archives and encrypts at once, and
+the one that lists the content of the result; a crontab line for a backup of every night is in section
+@@ref:remote@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Read your encrypted archive again with `gpg -d` and the passphrase of the task: a typing mistake is
+  seen only then (`Bad session key`).
+- `file` must say that the result is encrypted: a `.gpg` name proves nothing.
+- In the crontab line, the minute comes first, then the hour, and `{script}` has its whole path.
+  `crontab -l` must show the line; cron does not run on these machines, so do not wait for the backup.
+""").format(script=BACKUP_SCRIPT), level=2)
+            + hint(tr("""
+**Hint 3.** On `archive`:
+
+```
+tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback \\
+    --passphrase '{passphrase}' -c -o {secret_archive}
+```
+
+On `web`, the line to add with `crontab -e`:
+
+```
+0 {hour} * * * {script}
+```
+""").format(passphrase=d.passphrase, secret_archive=SECRET_ARCHIVE, hour=d.cron_hour,
+                  script=BACKUP_SCRIPT), level=3)
             + instructor(tr("""
 **Solution.**
 `tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}`;
@@ -1457,6 +1626,51 @@ Sections @@ref:tar@@ et @@ref:compression@@. Sur `archive` :
 Vérifiez chaque archive avec `tar -tvf`.
 """,
     """
+**Hint 1.** The first table of section @@ref:tar@@ has the letter of each compression and the use of
+`-C`; how to compress without losing the original is in the last column of the table of section
+@@ref:compression@@.
+""": """
+**Indice 1.** Le premier tableau de la section @@ref:tar@@ a la lettre de chaque compression et l'usage
+de `-C` ; la façon de compresser sans perdre l'original est dans la dernière colonne du tableau de la
+section @@ref:compression@@.
+""",
+    """
+**Hint 2.**
+
+- The members get the names you give on the command line: go to the right directory with `-C`, then name
+  what you archive from there. In the list of `tar -tvf`, every name must start with `www/`, or with
+  `etc/app/`.
+- tar compresses according to its **letter**, not to the name of the file: without it, `gzip -t` answers
+  `not in gzip format`.
+- `gzip` alone removes the original. If `{log}` is gone, `gunzip` on the `.gz` file brings it back.
+""": """
+**Indice 2.**
+
+- Les membres prennent les noms que vous donnez sur la ligne de commande : allez dans le bon répertoire
+  avec `-C`, puis nommez ce que vous archivez à partir de là. Dans la liste de `tar -tvf`, chaque nom
+  doit commencer par `www/`, ou par `etc/app/`.
+- tar compresse selon sa **lettre**, pas selon le nom du fichier : sans elle, `gzip -t` répond
+  `not in gzip format`.
+- `gzip` seul supprime l'original. Si `{log}` a disparu, `gunzip` sur le fichier `.gz` le fait revenir.
+""",
+    """
+**Hint 3.** On `archive`:
+
+```
+tar -czf {www_archive} -C /srv www
+tar -cJf {app_archive} -C / etc/app
+gzip -k {log}
+```
+""": """
+**Indice 3.** Sur `archive` :
+
+```
+tar -czf {www_archive} -C /srv www
+tar -cJf {app_archive} -C / etc/app
+gzip -k {log}
+```
+""",
+    """
 **Solution.**
 
 ```
@@ -1510,6 +1724,67 @@ Sections @@ref:tar@@ et @@ref:checksums@@. Sur `recover` :
 Répondez ci-dessous.
 """,
     """
+**Hint 1.** Extracting a few members only, and where they are written, are in the table of section
+@@ref:tar@@ and in the last paragraph under it; the command that checks a list of checksums is in
+section @@ref:checksums@@.
+""": """
+**Indice 1.** L'extraction de quelques membres seulement, et l'endroit où ils sont écrits, sont dans le
+tableau de la section @@ref:tar@@ et dans le dernier paragraphe sous ce tableau ; la commande qui
+vérifie une liste de sommes de contrôle est dans la section @@ref:checksums@@.
+""",
+    """
+**Hint 2.**
+
+- List the archive first: the names to extract are those of the list, **without** the leading `/`
+  (otherwise `Not found in archive`).
+- Extract one file and one directory, nothing else: the archive also holds an old version of `{extra}`,
+  which would replace yours. Choose the directory where tar writes, so that the files land in place.
+- To search the daily archives, list them one after the other in a loop: there is nothing to extract.
+- The names of `SHA256SUMS` are relative: run the check from `{checked}`, otherwise every file is
+  missing (`No such file or directory`).
+""": """
+**Indice 2.**
+
+- Listez d'abord l'archive : les noms à extraire sont ceux de la liste, **sans** le `/` du début (sinon
+  `Not found in archive`).
+- N'extrayez qu'un fichier et un répertoire : l'archive contient aussi une ancienne version de
+  `{extra}`, qui remplacerait la vôtre. Choisissez le répertoire où tar écrit, pour que les fichiers
+  arrivent en place.
+- Pour chercher dans les archives quotidiennes, listez-les l'une après l'autre dans une boucle : il n'y
+  a rien à extraire.
+- Les noms de `SHA256SUMS` sont relatifs : lancez la vérification depuis `{checked}`, sinon tous les
+  fichiers manquent (`No such file or directory`).
+""",
+    """
+**Hint 3.** On `recover`, the restoration:
+
+```
+tar -xpzf {site} -C / etc/shop/shop.conf var/www/shop/uploads
+```
+
+and the searches, in the order of the questions:
+
+```
+for f in {daily}/*.tar.gz; do tar -tzf $f | grep -q {invoice} && echo $f; done
+cd {checked} && sha256sum -c SHA256SUMS
+tar -tvzf {site} etc/shop/shop.conf
+```
+""": """
+**Indice 3.** Sur `recover`, la restauration :
+
+```
+tar -xpzf {site} -C / etc/shop/shop.conf var/www/shop/uploads
+```
+
+et les recherches, dans l'ordre des questions :
+
+```
+for f in {daily}/*.tar.gz; do tar -tzf $f | grep -q {invoice} && echo $f; done
+cd {checked} && sha256sum -c SHA256SUMS
+tar -tvzf {site} etc/shop/shop.conf
+```
+""",
+    """
 **Solution.**
 
 ```
@@ -1538,6 +1813,17 @@ cd {checked} && sha256sum -c SHA256SUMS
 - la date de `etc/shop/shop.conf` dans `{site}` (AAAA-MM-JJ) : @@{{date:[0-9-]+}}@@
 """,
     """
+**Hint 1.** The daily archive is the one whose list (`tar -t`) holds the invoice. `sha256sum -c` writes
+one line per file: the name is before the colon, the verdict after it (section @@ref:checksums@@). The
+date is a column of the detailed list of the archive (`tar -tv`, section @@ref:tar@@): the file in place
+may have another one.
+""": """
+**Indice 1.** L'archive quotidienne est celle dont la liste (`tar -t`) contient la facture.
+`sha256sum -c` écrit une ligne par fichier : le nom est avant les deux-points, le verdict après (section
+@@ref:checksums@@). La date est une colonne de la liste détaillée de l'archive (`tar -tv`, section
+@@ref:tar@@) : le fichier en place peut en avoir une autre.
+""",
+    """
 **Answers.** `{invoice}`; `{corrupted}`; {date}.
 """: """
 **Réponses.** `{invoice}` ; `{corrupted}` ; {date}.
@@ -1559,6 +1845,48 @@ Section @@ref:rsync@@. Sur `sync`, `{mirror}` est une ancienne copie de `{source
 en une seule commande `rsync` : les mêmes fichiers et contenus, les mêmes modes et dates, rien de plus (un
 fichier supprimé de la source disparaît du miroir), sauf les fichiers temporaires (`*.{ext}`) et le
 répertoire `{cache}/`, qui ne doivent pas être copiés.
+""",
+    """
+**Hint 1.** The example of section @@ref:rsync@@ has the same options; the items under it explain the
+`/` at the end of the source, `--delete` and the patterns of `--exclude`.
+""": """
+**Indice 1.** L'exemple de la section @@ref:rsync@@ a les mêmes options ; les points qui le suivent
+expliquent le `/` à la fin de la source, `--delete` et les motifs de `--exclude`.
+""",
+    """
+**Hint 2.**
+
+- Try the command with `-n --itemize-changes` first: it lists what would be copied, and `*deleting` in
+  front of what would be removed.
+- A directory `{mirror}/data` means that the source had no `/` at its end.
+- Quote the pattern (`'*.{ext}'`): without quotes, the shell replaces it by the names of the current
+  directory that match.
+- `--delete` spares what is excluded. If a first try copied the temporary files or the excluded
+  directory, they stay in the mirror: remove them by hand, or add `--delete-excluded` once.
+""": """
+**Indice 2.**
+
+- Essayez d'abord la commande avec `-n --itemize-changes` : elle liste ce qui serait copié, et
+  `*deleting` devant ce qui serait supprimé.
+- Un répertoire `{mirror}/data` veut dire que la source n'avait pas de `/` à la fin.
+- Mettez le motif entre apostrophes (`'*.{ext}'`) : sans elles, le shell le remplace par les noms du
+  répertoire courant qui correspondent.
+- `--delete` épargne ce qui est exclu. Si un premier essai a copié les fichiers temporaires ou le
+  répertoire exclu, ils restent dans le miroir : supprimez-les à la main, ou ajoutez une fois
+  `--delete-excluded`.
+""",
+    """
+**Hint 3.** On `sync`:
+
+```
+rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/
+```
+""": """
+**Indice 3.** Sur `sync` :
+
+```
+rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/
+```
 """,
     """
 **Solution.** `rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (test it
@@ -1591,6 +1919,75 @@ Section @@ref:remote@@. Sur `web` :
    fichier du site, fichiers cachés compris, à la même place sous `{vault_dir}` (`{site}/<fichier>` devient
    `{vault_dir}/<fichier>` ; chaque évaluation ajoute au site le fichier caché `{probe}` et l'y cherche).
    Il doit fonctionner sans personne devant.
+""",
+    """
+**Hint 1.** Section @@ref:remote@@ creates the key, installs it on the other machine and tests it, in
+three commands; copying a tree to another machine is in the examples of section @@ref:rsync@@.
+""": """
+**Indice 1.** La section @@ref:remote@@ crée la clé, l'installe sur l'autre machine et la teste, en
+trois commandes ; la copie d'un arbre vers une autre machine est dans les exemples de la section
+@@ref:rsync@@.
+""",
+    """
+**Hint 2.**
+
+- A key with a passphrase would wait for somebody at night: leave it empty.
+- `ssh -o BatchMode=yes {store}@vault true` never asks anything: `Permission denied` means that the key
+  is not installed on `vault`.
+- The evaluation starts `{script}` by its path: it needs its first line `#!/bin/sh` and the execution
+  right. Run it yourself in the same way.
+- Then `ssh {store}@vault ls -A {vault_dir}` must show the files of the site themselves, not a directory
+  `site`: look at the `/` at the end of the source. A `*` in the source would forget the hidden files.
+""": """
+**Indice 2.**
+
+- Une clé avec une phrase de passe attendrait quelqu'un la nuit : laissez-la vide.
+- `ssh -o BatchMode=yes {store}@vault true` ne demande jamais rien : `Permission denied` veut dire que
+  la clé n'est pas installée sur `vault`.
+- L'évaluation lance `{script}` par son chemin : il lui faut sa première ligne `#!/bin/sh` et le droit
+  d'exécution. Lancez-le vous-même de la même façon.
+- Ensuite, `ssh {store}@vault ls -A {vault_dir}` doit montrer les fichiers du site eux-mêmes, pas un
+  répertoire `site` : regardez le `/` à la fin de la source. Un `*` dans la source oublierait les
+  fichiers cachés.
+""",
+    """
+**Hint 3.** On `web` (accept the key of `vault`, then type the password of `{store}`):
+
+```
+ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
+ssh-copy-id {store}@vault
+```
+
+the file `{script}`:
+
+```
+{content}```
+
+then:
+
+```
+chmod 755 {script}
+{script}
+```
+""": """
+**Indice 3.** Sur `web` (acceptez la clé de `vault`, puis tapez le mot de passe de `{store}`) :
+
+```
+ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
+ssh-copy-id {store}@vault
+```
+
+le fichier `{script}` :
+
+```
+{content}```
+
+puis :
+
+```
+chmod 755 {script}
+{script}
+```
 """,
     """
 **Solution.**
@@ -1643,6 +2040,47 @@ depuis hier est un lien physique vers le fichier de `{old}` (il ne prend pas de 
 `ls -li` et `du -sh {snaps}/*`.
 """,
     """
+**Hint 1.** Section @@ref:snapshots@@ gives the command with an example of two days, and says when a
+file is linked.
+""": """
+**Indice 1.** La section @@ref:snapshots@@ donne la commande avec un exemple de deux jours, et dit quand
+un fichier est lié.
+""",
+    """
+**Hint 2.**
+
+- `--link-dest` names yesterday's snapshot, with its absolute path. When the path is wrong, rsync only
+  says `--link-dest arg does not exist` and copies everything.
+- The first number of each line of `ls -li` is the inode: for an unchanged file it must be the same in
+  both snapshots, for a changed file it must not.
+- `{snaps}/{old}` is only read: do not copy anything into it.
+- A snapshot made without the links can be repaired: the right command, run again, replaces the
+  identical copies by links.
+""": """
+**Indice 2.**
+
+- `--link-dest` nomme l'instantané d'hier, avec son chemin absolu. Quand le chemin est faux, rsync dit
+  seulement `--link-dest arg does not exist` et copie tout.
+- Le premier nombre de chaque ligne de `ls -li` est l'inode : pour un fichier inchangé il doit être le
+  même dans les deux instantanés, pour un fichier modifié il ne doit pas l'être.
+- `{snaps}/{old}` est seulement lu : n'y copiez rien.
+- Un instantané fait sans les liens se répare : la bonne commande, lancée à nouveau, remplace les copies
+  identiques par des liens.
+""",
+    """
+**Hint 3.** On `snap`:
+
+```
+rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/
+```
+""": """
+**Indice 3.** Sur `snap` :
+
+```
+rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/
+```
+""",
+    """
 **Solution.** `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/`.
 """: """
 **Solution.** `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/` (sur `snap`).
@@ -1664,6 +2102,60 @@ Sections @@ref:checksums@@ et @@ref:remote@@.
 1. Sur `archive`, créez `{secret_archive}` : une archive tar de `{secret}` compressée avec gzip, chiffrée
    avec `gpg` et la phrase de passe `{passphrase}`.
 2. Sur `web`, lancez `{script}` chaque nuit à **{hour}:00**, depuis la crontab de root.
+""",
+    """
+**Hint 1.** The end of section @@ref:checksums@@ has the pipe that archives and encrypts at once, and
+the one that lists the content of the result; a crontab line for a backup of every night is in section
+@@ref:remote@@.
+""": """
+**Indice 1.** La fin de la section @@ref:checksums@@ a le tube qui archive et chiffre à la fois, et
+celui qui liste le contenu du résultat ; une ligne de crontab pour une sauvegarde de chaque nuit est
+dans la section @@ref:remote@@.
+""",
+    """
+**Hint 2.**
+
+- Read your encrypted archive again with `gpg -d` and the passphrase of the task: a typing mistake is
+  seen only then (`Bad session key`).
+- `file` must say that the result is encrypted: a `.gpg` name proves nothing.
+- In the crontab line, the minute comes first, then the hour, and `{script}` has its whole path.
+  `crontab -l` must show the line; cron does not run on these machines, so do not wait for the backup.
+""": """
+**Indice 2.**
+
+- Relisez votre archive chiffrée avec `gpg -d` et la phrase de passe de l'énoncé : une faute de frappe
+  ne se voit qu'à ce moment-là (`Bad session key`).
+- `file` doit dire que le résultat est chiffré : un nom en `.gpg` ne prouve rien.
+- Dans la ligne de crontab, la minute vient d'abord, puis l'heure, et `{script}` a son chemin complet.
+  `crontab -l` doit montrer la ligne ; cron ne tourne pas sur ces machines, n'attendez donc pas la
+  sauvegarde.
+""",
+    """
+**Hint 3.** On `archive`:
+
+```
+tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback \\
+    --passphrase '{passphrase}' -c -o {secret_archive}
+```
+
+On `web`, the line to add with `crontab -e`:
+
+```
+0 {hour} * * * {script}
+```
+""": """
+**Indice 3.** Sur `archive` :
+
+```
+tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback \\
+    --passphrase '{passphrase}' -c -o {secret_archive}
+```
+
+Sur `web`, la ligne à ajouter avec `crontab -e` :
+
+```
+0 {hour} * * * {script}
+```
 """,
     """
 **Solution.**

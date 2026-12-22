@@ -47,7 +47,7 @@ from datetime import datetime, timedelta, timezone
 from ipaddress import IPv4Network
 from typing import Dict
 
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from dns import (
     NAMED_LOCAL, NAMED_OPTIONS, NAMED_ROOT_HINTS, NO_HINT_ZONE, REFERENCE_ROOT_HINTS, REFERENCE_UNBOUND_CONF,
@@ -1383,6 +1383,35 @@ site en clair (`{conf}`). Il doit aussi servir DoT et DoH sous le nom **`{name}`
    `kdig +tls` depuis `m1` : que lit-on dans chaque cas ?
 """).format(resolver_ip=ip('resolver'), conf=RESOLVER_CONF, name=d.resolver_name, ca_dir=CA_DIR, ca_cert=CA_CERT,
             ca_key=CA_KEY, key=RESOLVER_KEY, cert=RESOLVER_CERT, client_ca=CLIENT_CA, probe=PROBE_NAME, site=SITE_ZONE)
+            + hint(tr("""
+**Indice 1.** La clé, la demande et la signature, commande par commande, sont dans la section @@ref:openssl@@ ; le rôle
+du SAN dans la section @@ref:certificate@@ ; les lignes de la clause `server:` dans la section
+@@ref:unbound@@ ; les options de `kdig` dans la section @@ref:kdig@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les extensions sont ajoutées à la **signature** (`openssl x509 -req … -extfile`), pas à la demande.
+  `openssl x509 -in {cert} -noout -ext subjectAltName` doit montrer `DNS:` et `IP Address:`.
+- Gardez `interface: 0.0.0.0` : les machines du site utilisent encore le port 53.
+- unbound ne démarre pas : `journalctl -u unbound` ; `key values mismatch`, la clé et le certificat ne vont
+  pas ensemble. Après plusieurs échecs, `systemctl reset-failed unbound` avant le `restart`.
+- `handshake failed (Error in the certificate.)` alors que `kdig @{resolver_ip} +tls {probe}` répond : le
+  transport marche, c'est le certificat qui est refusé (nom absent du SAN, ou autre AC).
+""").format(cert=RESOLVER_CERT, resolver_ip=ip('resolver'), probe=PROBE_NAME), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `resolver` :
+
+```
+{commands}```
+
+puis `{conf}` en entier :
+
+```
+{unbound}```
+
+puis `unbound-checkconf` et `systemctl restart unbound`.
+""").format(commands=ns.shown(ns.resolver_commands()), conf=RESOLVER_CONF, unbound=ns.resolver_conf()), level=3)
             + instructor(tr("""
 **Solution.** Sur `resolver` :
 
@@ -1445,6 +1474,40 @@ l'utiliser pour toutes ses résolutions.
    `getent hosts {probe}` et `ss -tnp | grep :853`.
 """).format(isp_name=d.isp_name, isp_ip=ip('isp'), doh_url=d.doh_url, client_ca=CLIENT_CA, probe=PROBE_NAME,
             doh_path=d.doh_path, stubby_conf=STUBBY_CONF)
+            + hint(tr("""
+**Indice 1.** Un `stubby.yml` complet, avec le sens de chaque ligne, est dans la section @@ref:stubby@@ ; les options
+de `kdig` dans la section @@ref:kdig@@. L'adresse et le nom du serveur sont dans le tableau des valeurs
+de votre instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Remplacez le contenu de `{stubby_conf}` : le fichier du paquet désigne d'autres serveurs.
+- YAML : des espaces, jamais de tabulation ; `tls_port` et `tls_auth_name` sont alignés sous
+  `address_data`, qui suit le tiret. `stubby -i -C {stubby_conf}` donne la ligne d'une faute.
+- Commencez par la commande `kdig` avec `+tls-ca` et `+tls-hostname={isp_name}` : si elle répond, une panne
+  de stubby est dans son fichier. `stubby -l -C {stubby_conf}` au premier plan montre son journal
+  (`Verify failed` et la raison, si le certificat est refusé).
+- `Not starting because a running stubby was found` : l'ancien tourne toujours, avec l'ancienne
+  configuration ; `pkill -x stubby` avant de le relancer.
+- `getent hosts {probe}` n'affiche rien : `ss -tulnp | grep stubby` doit montrer `127.0.0.1:53`, et
+  `/etc/resolv.conf` une seule ligne `nameserver`.
+""").format(stubby_conf=STUBBY_CONF, isp_name=d.isp_name, probe=PROBE_NAME), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, `{stubby_conf}` en entier :
+
+```
+{stubby}```
+
+puis :
+
+```
+pkill -x stubby
+stubby -g -C {stubby_conf}
+echo nameserver 127.0.0.1 > /etc/resolv.conf
+getent hosts {probe}
+```
+""").format(stubby_conf=STUBBY_CONF, stubby=ns.stubby_conf(), probe=PROBE_NAME), level=3)
             + instructor(tr("""
 **Solution.** `{stubby_conf}` :
 
@@ -1476,6 +1539,44 @@ plus résoudre qu'en DoT, par le fournisseur d'accès.
    Que donne `resolvectl query` si l'AC n'est pas installée ?
 """).format(m3_ip=ip('m3'), client_ca=CLIENT_CA, system_ca=SYSTEM_CA, dropin=RESOLVED_DROPIN, isp_ip=ip('isp'),
             isp_name=d.isp_name, probe=PROBE_NAME)
+            + hint(tr("""
+**Indice 1.** Le fichier à écrire, le magasin du système et les commandes `resolvectl` sont dans la section
+@@ref:resolved@@ ; la différence entre les profils opportuniste et strict, dans la section
+@@ref:certificate@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `update-ca-certificates` doit dire `1 added` ; il ne lit que les fichiers en `.crt`.
+- Le répertoire `{dropin_dir}` n'existe pas encore : créez-le. Le fichier commence par la ligne `[Resolve]`
+  et il est relu par `systemctl restart systemd-resolved`.
+- `resolvectl status` doit montrer `+DNSOverTLS` et le serveur suivi de `#{isp_name}`.
+- `resolve call failed: All attempts to contact name servers or networks failed` alors que `status` est
+  bon : l'AC manque dans le magasin, ou le nom après `#` n'est pas celui du certificat.
+- `resolvectl query` réussit, mais `ss` ne montre pas le port 853 pour `getent` : `/etc/resolv.conf`
+  désigne encore `resolver`.
+""").format(isp_name=d.isp_name, dropin_dir=RESOLVED_DROPIN.rsplit('/', 1)[0]), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m3`, l'AC, et le répertoire du fichier à écrire :
+
+```
+{commands}```
+
+puis `{dropin}` :
+
+```
+{conf}```
+
+puis `/etc/resolv.conf` en entier :
+
+```
+nameserver 127.0.0.53
+options edns0 trust-ad
+```
+
+et `systemctl enable systemd-resolved`, `systemctl restart systemd-resolved`.
+""").format(commands=ns.shown([*ns.m3_commands(), "mkdir -p " + RESOLVED_DROPIN.rsplit('/', 1)[0]]),
+                  dropin=RESOLVED_DROPIN, conf=ns.resolved_dropin()), level=3)
             + instructor(tr("""
 **Solution.** Sur `m3` :
 
@@ -1509,6 +1610,24 @@ montre la politique déjà en place, qui installe l'AC du TP. Cette politique es
 2. Faites demander à Firefox un nom de `{tld}.` (par exemple `http://{probe}/`, même sans serveur
    web), puis ouvrez `about:networking#dns` : la colonne TRR dit si le nom a été résolu par DoH.
 """).format(policy=FIREFOX_POLICY, dist_policy=FIREFOX_DIST_POLICY, doh_url=d.doh_url, tld=TLD, probe=PROBE_NAME)
+            + hint(tr("""
+**Indice 1.** Un `policies.json` avec un certificat et DoH est à la fin de la section @@ref:firefox@@ ; l'URL du
+fournisseur est dans le tableau des valeurs de votre instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `DNSOverHTTPS` se place **dans** `policies`, à côté de `Certificates`, avec une virgule entre les deux.
+  `python3 -m json.tool {policy}` montre une faute de syntaxe et sa ligne.
+- Le chemin de l'URL est celui du fournisseur, `{doh_path}`, pas `/dns-query`.
+- Firefox lit la politique à son démarrage : fermez toutes ses fenêtres avant de le relancer.
+""").format(policy=FIREFOX_POLICY, doh_path=d.doh_path), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, `{policy}` en entier :
+
+```
+{json}```
+""").format(policy=FIREFOX_POLICY, json=ns.firefox_policy(doh=True)), level=3)
             + instructor(tr("""
 **Solution.** `{policy}` :
 
@@ -1558,6 +1677,30 @@ Section @@ref:forward@@. `branch` (`{branch_ip}`) est le résolveur d'une agence
    `dig @{branch_ip} {probe}` depuis `m2`.
 """).format(branch_ip=ip('branch'), conf=BRANCH_CONF, probe=PROBE_NAME, bundle=SYSTEM_BUNDLE, isp_ip=ip('isp'),
             isp_name=d.isp_name)
+            + hint(tr("""
+**Indice 1.** Les trois éléments d'un transfert en TLS (l'adresse avec son port et son nom, l'option qui demande TLS,
+les AC de confiance) sont dans la section @@ref:forward@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `tls-cert-bundle` va dans la clause `server:`, `forward-tls-upstream` dans `forward-zone:`.
+- `ADRESSE@853#NOM` s'écrit sans espace : après un espace, `#` commence un commentaire. Sans le nom,
+  unbound chiffre mais ne vérifie pas à qui il parle.
+- Toujours `SERVFAIL` : `journalctl -u unbound` sur `branch` donne la raison (`unable to get local issuer
+  certificate` : unbound ne connaît pas l'AC) ; depuis `m2`,
+  `kdig @{isp_ip} +tls-ca=/root/ca.tp.pem +tls-hostname={isp_name} …` dit si le fournisseur répond.
+- `unbound-control list_forwards` ne montre que l'adresse, ni le port ni TLS : `ss -tn | grep :853` sur
+  `branch`, juste après une question, montre la connexion.
+""").format(isp_name=d.isp_name, isp_ip=ip('isp')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `branch`, `{conf}` en entier :
+
+```
+{unbound}```
+
+puis `unbound-checkconf` et `systemctl restart unbound`.
+""").format(conf=BRANCH_CONF, unbound=ns.branch_conf()), level=3)
             + instructor(tr("""
 **Solution.** `{conf}` :
 
@@ -1605,6 +1748,40 @@ contenu de la zone passe en clair. Ils doivent passer en **XoT**, et seulement e
 """).format(shop=SHOP, ns3_ip=ip('ns3'), primary=SHOP_PRIMARY, ns4_ip=ip('ns4'), secondary=SHOP_SECONDARY,
             key=KEY_TRANSFER, named_local=NAMED_LOCAL, ca_dir=CA_DIR, xot_key=XOT_KEY, xot_cert=XOT_CERT,
             xot_tls=XOT_TLS, named_options=NAMED_OPTIONS, client_ca=CLIENT_CA)
+            + hint(tr("""
+**Indice 1.** Le bloc `tls`, l'écoute et l'`allow-transfer` du primaire sont dans la section @@ref:xot@@ ; le
+certificat s'émet comme dans la section @@ref:openssl@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `{tls_dir}/` n'existe pas encore sur `ns3` : créez-le avant de lancer `openssl`.
+- `listen-on {{ any; }};` reste : avec la seule ligne du port 853, `ns3` ne répondrait plus sur le port 53.
+- Un seul `allow-transfer` dans la zone : le nouveau remplace l'ancien (sinon `'allow-transfer' redefined`).
+- named ne démarre pas, et son journal dit `Permission denied` puis `TLS error` : la clé n'est pas lisible
+  par `bind`, ce que `named-checkconf` lancé par root ne voit pas.
+- `; Transfer failed.` pour le `dig` sur le port 53 est le résultat attendu ; `dig @{ns3_ip} {shop} SOA`
+  doit toujours répondre.
+""").format(tls_dir=BIND_TLS_DIR, ns3_ip=ip('ns3'), shop=SHOP), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns3`, le certificat :
+
+```
+{commands}```
+
+puis `{named_local}` en entier :
+
+```
+{conf}```
+
+`{named_options}` en entier :
+
+```
+{options}```
+
+puis `named-checkconf` et `systemctl restart named`.
+""").format(commands=ns.shown(ns.xot_commands()), named_local=NAMED_LOCAL, conf=ns.ns3_conf(),
+                  named_options=NAMED_OPTIONS, options=ns.ns3_options()), level=3)
             + instructor(tr("""
 **Solution.** Sur `ns3` :
 
@@ -1643,6 +1820,40 @@ Section @@ref:xot@@.
 3. Essayez un `remote-hostname` faux : que dit le journal de `ns4` ?
 """).format(ns4_ca=NS4_CA, ns4_tls=NS4_TLS, primary=SHOP_PRIMARY, ns3_ip=ip('ns3'), key=KEY_TRANSFER,
             shop_file=SHOP_FILE, record=d.xot_label, shop=SHOP, record_ip=d.xot_ip, ns4_ip=ip('ns4'))
+            + hint(tr("""
+**Indice 1.** La configuration du secondaire, les lignes de son journal et `rndc retransfer` sont dans la section
+@@ref:xot@@ ; l'enregistrement à ajouter est dans le tableau des valeurs de votre instance.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ns3` doit déjà servir le port 853 (question précédente).
+- `primaries` désigne le bloc par son nom, après le mot `tls` ; la nouvelle ligne remplace l'ancienne.
+- Dans le journal de `ns4`, lisez le port après `#` : `#53` est un transfert d'avant, `#853` un transfert
+  XoT. Rien de neuf ? `ns4` a déjà ce serial : `rndc retransfer {shop}`.
+- `TLS peer certificate verification failed` : `remote-hostname` n'est pas `{primary}`, ou `ca-file`
+  n'est pas l'AC du TP.
+- L'enregistrement n'arrive pas : le serial n'a pas augmenté (`zone serial (…) unchanged` dans le journal de
+  `ns3`), et `ns4` ne voit rien de neuf.
+""").format(shop=SHOP, primary=SHOP_PRIMARY), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ns4`, `{named_local}` en entier :
+
+```
+{conf}```
+
+puis `named-checkconf` et `systemctl restart named`. Sur `ns3`, l'enregistrement et le serial (celui du
+départ est {old}) :
+
+```
+echo '{record} IN A {record_ip}' >> {shop_file}
+sed -i 's/{old}/{new}/' {shop_file}
+rndc reload {shop}
+```
+
+Enfin, sur `ns4`, `rndc retransfer {shop}`.
+""").format(named_local=NAMED_LOCAL, conf=ns.ns4_conf(), shop=SHOP, record=d.xot_label,
+                  record_ip=d.xot_ip, old=d.serial, new=d.serial + 1, shop_file=SHOP_FILE), level=3)
             + instructor(tr("""
 **Solution.** `{named_local}` de `ns4` :
 
@@ -1703,6 +1914,46 @@ sur `oldres`, `systemctl status unbound`, `journalctl -u unbound`, `ss -tlnp`,
 `unbound-control get_option tls-port`.
 """).format(ip=ip('oldres'), name=d.oldres_name, conf=OLDRES_CONF, dir=UNBOUND_DIR, ca_cert=CA_CERT, ca_key=CA_KEY,
             client_ca=CLIENT_CA, probe=PROBE_NAME)
+            + hint(tr("""
+**Indice 1.** La méthode en quatre temps et le tableau « symptôme, cause probable » sont dans la section
+@@ref:diagnosis@@ ; ce qu'un client vérifie, dans la section @@ref:certificate@@ ; le renouvellement en
+gardant la clé, dans la section @@ref:openssl@@ ; les options des deux transports, dans la section
+@@ref:unbound@@.
+"""))
+            + hint(tr("""
+**Indice 2.** Séparez les deux erreurs : celle du certificat ou de la clé gêne les deux transports, l'autre un seul.
+
+- `systemctl is-active unbound` d'abord. S'il ne tourne pas, `journalctl -u unbound` dit pourquoi, un peu
+  au-dessus de la fin : comparez alors chaque clé de `{dir}/` au certificat (fin de la section
+  @@ref:diagnosis@@).
+- S'il tourne, lisez la fin d'`openssl s_client` (`Verify return code`) sur le port 853, ou sur le 443 si
+  le 853 reste muet : le certificat est le même. Le code 21 (`unable to verify the first certificate`) a la
+  même cause que le 20 du tableau.
+- Le transport : `kdig +tls` puis `kdig +https`, **sans** `+tls-ca` ni `+tls-hostname`, ne s'occupent pas
+  du certificat. Celui des deux qui échoue encore désigne la ligne à corriger dans `{conf}`.
+- Réémettre un certificat : gardez la clé en place et mettez le nom **et** l'adresse dans le SAN. Puis
+  `systemctl restart unbound` : il ne relit pas ses fichiers tout seul.
+""").format(dir=UNBOUND_DIR, conf=OLDRES_CONF), level=2)
+            + hint(tr("""
+**Indice 3.** Ces commandes, sur `oldres`, remettent tout en ordre, quelles que soient les erreurs. Un certificat signé
+directement par l'AC du TP, pour la clé `{key}` :
+
+```
+{commands}```
+
+puis les lignes de `{conf}` :
+
+```
+sed -i 's|tls-service-key:.*|tls-service-key: "{key}"|' {conf}
+sed -i 's|tls-service-pem:.*|tls-service-pem: "{cert}"|' {conf}
+sed -i 's|tls-port:.*|tls-port: 853|; s|http-endpoint:.*|http-endpoint: "/dns-query"|' {conf}
+unbound-checkconf
+systemctl reset-failed unbound
+systemctl restart unbound
+```
+""").format(commands=ns.shown(ns.issue_commands(d.oldres_name, ip('oldres'), OLDRES_KEY,
+                  OLDRES_CERT, "oldres", new_key=False)), key=OLDRES_KEY, cert=OLDRES_CERT,
+                  conf=OLDRES_CONF), level=3)
             + instructor(
                 tr("""
 **Solution.** Les erreurs de ce projet :
@@ -1750,6 +2001,40 @@ Section @@ref:pinning@@. Sur `m1` :
 3. Ajoutez-la à l'entrée du fournisseur dans `{stubby_conf}` (`tls_pubkey_pinset`), relancez stubby :
    `getent hosts {probe}` doit toujours répondre.
 """).format(isp_name=d.isp_name, isp_ip=ip('isp'), probe=PROBE_NAME, stubby_conf=STUBBY_CONF)
+            + hint(tr("""
+**Indice 1.** Le calcul de l'empreinte et l'entrée `tls_pubkey_pinset` sont dans la section @@ref:pinning@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une empreinte fait 44 caractères et finit par `=`. Toujours la même quel que soit le serveur :
+  `openssl s_client` n'a rien reçu, et vous avez l'empreinte d'un texte vide (relancez sans `2>/dev/null`).
+- `tls_pubkey_pinset:` s'aligne sur `tls_auth_name` : l'empreinte appartient à cette entrée, pas au fichier.
+- Gardez `tls_ca_file` et `GETDNS_AUTHENTICATION_REQUIRED`.
+- `getent` ne répond plus après l'ajout : `stubby -i -C {stubby_conf}` montre ce que stubby a lu ; comparez
+  l'empreinte avec celle que `kdig +tls-pin` accepte. Puis `pkill -x stubby` avant de le relancer.
+""").format(stubby_conf=STUBBY_CONF), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, l'empreinte :
+
+```
+PIN=$(openssl s_client -connect {isp_ip}:853 -servername {isp_name} < /dev/null 2>/dev/null \\
+  | openssl x509 -noout -pubkey | openssl pkey -pubin -outform DER \\
+  | openssl dgst -sha256 -binary | openssl base64)
+echo $PIN
+```
+
+puis, dans le même terminal, le fichier en entier et stubby relancé :
+
+```
+cat > {stubby_conf} <<EOF
+{stubby}EOF
+pkill -x stubby
+stubby -g -C {stubby_conf}
+echo nameserver 127.0.0.1 > /etc/resolv.conf
+```
+""").format(isp_ip=ip('isp'), isp_name=d.isp_name, stubby_conf=STUBBY_CONF,
+                  stubby=ns.stubby_conf(pin=True).replace(ns.isp_pin(), '$PIN')), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -2706,6 +2991,61 @@ the site in clear (`{conf}`). It must also serve DoT and DoH under the name **`{
    `kdig +tls` from `m1`: what can be read in each case?
 """,
     """
+**Indice 1.** La clé, la demande et la signature, commande par commande, sont dans la section @@ref:openssl@@ ; le rôle
+du SAN dans la section @@ref:certificate@@ ; les lignes de la clause `server:` dans la section
+@@ref:unbound@@ ; les options de `kdig` dans la section @@ref:kdig@@.
+""": """
+**Hint 1.** The key, the request and the signature, command by command, are in section @@ref:openssl@@; the role of
+the SAN in section @@ref:certificate@@; the lines of the `server:` clause in section @@ref:unbound@@; the
+options of `kdig` in section @@ref:kdig@@.
+""",
+    """
+**Indice 2.**
+
+- Les extensions sont ajoutées à la **signature** (`openssl x509 -req … -extfile`), pas à la demande.
+  `openssl x509 -in {cert} -noout -ext subjectAltName` doit montrer `DNS:` et `IP Address:`.
+- Gardez `interface: 0.0.0.0` : les machines du site utilisent encore le port 53.
+- unbound ne démarre pas : `journalctl -u unbound` ; `key values mismatch`, la clé et le certificat ne vont
+  pas ensemble. Après plusieurs échecs, `systemctl reset-failed unbound` avant le `restart`.
+- `handshake failed (Error in the certificate.)` alors que `kdig @{resolver_ip} +tls {probe}` répond : le
+  transport marche, c'est le certificat qui est refusé (nom absent du SAN, ou autre AC).
+""": """
+**Hint 2.**
+
+- The extensions are added at the **signature** (`openssl x509 -req … -extfile`), not in the request.
+  `openssl x509 -in {cert} -noout -ext subjectAltName` must show `DNS:` and `IP Address:`.
+- Keep `interface: 0.0.0.0`: the machines of the site still use port 53.
+- unbound does not start: `journalctl -u unbound`; `key values mismatch`, the key and the certificate do
+  not go together. After several failures, `systemctl reset-failed unbound` before the `restart`.
+- `handshake failed (Error in the certificate.)` while `kdig @{resolver_ip} +tls {probe}` answers: the
+  transport works, it is the certificate that is refused (name not in the SAN, or another CA).
+""",
+    """
+**Indice 3.** Sur `resolver` :
+
+```
+{commands}```
+
+puis `{conf}` en entier :
+
+```
+{unbound}```
+
+puis `unbound-checkconf` et `systemctl restart unbound`.
+""": """
+**Hint 3.** On `resolver`:
+
+```
+{commands}```
+
+then the whole of `{conf}`:
+
+```
+{unbound}```
+
+then `unbound-checkconf` and `systemctl restart unbound`.
+""",
+    """
 **Solution.** Sur `resolver` :
 
 ```
@@ -2782,6 +3122,71 @@ for all its resolutions.
    `getent hosts {probe}` and `ss -tnp | grep :853`.
 """,
     """
+**Indice 1.** Un `stubby.yml` complet, avec le sens de chaque ligne, est dans la section @@ref:stubby@@ ; les options
+de `kdig` dans la section @@ref:kdig@@. L'adresse et le nom du serveur sont dans le tableau des valeurs
+de votre instance.
+""": """
+**Hint 1.** A complete `stubby.yml`, with the meaning of each line, is in section @@ref:stubby@@; the options of
+`kdig` in section @@ref:kdig@@. The address and the name of the server are in the table of the values of
+your instance.
+""",
+    """
+**Indice 2.**
+
+- Remplacez le contenu de `{stubby_conf}` : le fichier du paquet désigne d'autres serveurs.
+- YAML : des espaces, jamais de tabulation ; `tls_port` et `tls_auth_name` sont alignés sous
+  `address_data`, qui suit le tiret. `stubby -i -C {stubby_conf}` donne la ligne d'une faute.
+- Commencez par la commande `kdig` avec `+tls-ca` et `+tls-hostname={isp_name}` : si elle répond, une panne
+  de stubby est dans son fichier. `stubby -l -C {stubby_conf}` au premier plan montre son journal
+  (`Verify failed` et la raison, si le certificat est refusé).
+- `Not starting because a running stubby was found` : l'ancien tourne toujours, avec l'ancienne
+  configuration ; `pkill -x stubby` avant de le relancer.
+- `getent hosts {probe}` n'affiche rien : `ss -tulnp | grep stubby` doit montrer `127.0.0.1:53`, et
+  `/etc/resolv.conf` une seule ligne `nameserver`.
+""": """
+**Hint 2.**
+
+- Replace the content of `{stubby_conf}`: the file of the package names other servers.
+- YAML: spaces, never a tab; `tls_port` and `tls_auth_name` are aligned under `address_data`, which follows
+  the dash. `stubby -i -C {stubby_conf}` gives the line of a mistake.
+- Begin with the `kdig` command with `+tls-ca` and `+tls-hostname={isp_name}`: if it answers, a failure of
+  stubby is in its file. `stubby -l -C {stubby_conf}` in the foreground shows its log (`Verify failed` and
+  the reason, if the certificate is refused).
+- `Not starting because a running stubby was found`: the old one still runs, with the old configuration;
+  `pkill -x stubby` before you start it again.
+- `getent hosts {probe}` prints nothing: `ss -tulnp | grep stubby` must show `127.0.0.1:53`, and
+  `/etc/resolv.conf` a single `nameserver` line.
+""",
+    """
+**Indice 3.** Sur `m1`, `{stubby_conf}` en entier :
+
+```
+{stubby}```
+
+puis :
+
+```
+pkill -x stubby
+stubby -g -C {stubby_conf}
+echo nameserver 127.0.0.1 > /etc/resolv.conf
+getent hosts {probe}
+```
+""": """
+**Hint 3.** On `m1`, the whole of `{stubby_conf}`:
+
+```
+{stubby}```
+
+then:
+
+```
+pkill -x stubby
+stubby -g -C {stubby_conf}
+echo nameserver 127.0.0.1 > /etc/resolv.conf
+getent hosts {probe}
+```
+""",
+    """
 **Solution.** `{stubby_conf}` :
 
 ```
@@ -2827,6 +3232,76 @@ only over DoT, through the access provider.
 3. `/etc/resolv.conf` = `nameserver 127.0.0.53` (and `options edns0 trust-ad`). Check with
    `resolvectl status`, `resolvectl query {probe}`, `getent hosts {probe}`, `ss -tnp | grep :853`.
    What does `resolvectl query` give when the CA is not installed?
+""",
+    """
+**Indice 1.** Le fichier à écrire, le magasin du système et les commandes `resolvectl` sont dans la section
+@@ref:resolved@@ ; la différence entre les profils opportuniste et strict, dans la section
+@@ref:certificate@@.
+""": """
+**Hint 1.** The file to write, the system store and the `resolvectl` commands are in section @@ref:resolved@@; the
+difference between the opportunistic and strict profiles, in section @@ref:certificate@@.
+""",
+    """
+**Indice 2.**
+
+- `update-ca-certificates` doit dire `1 added` ; il ne lit que les fichiers en `.crt`.
+- Le répertoire `{dropin_dir}` n'existe pas encore : créez-le. Le fichier commence par la ligne `[Resolve]`
+  et il est relu par `systemctl restart systemd-resolved`.
+- `resolvectl status` doit montrer `+DNSOverTLS` et le serveur suivi de `#{isp_name}`.
+- `resolve call failed: All attempts to contact name servers or networks failed` alors que `status` est
+  bon : l'AC manque dans le magasin, ou le nom après `#` n'est pas celui du certificat.
+- `resolvectl query` réussit, mais `ss` ne montre pas le port 853 pour `getent` : `/etc/resolv.conf`
+  désigne encore `resolver`.
+""": """
+**Hint 2.**
+
+- `update-ca-certificates` must say `1 added`; it only reads the files in `.crt`.
+- The directory `{dropin_dir}` does not exist yet: create it. The file begins with the line `[Resolve]` and
+  is read again by `systemctl restart systemd-resolved`.
+- `resolvectl status` must show `+DNSOverTLS` and the server followed by `#{isp_name}`.
+- `resolve call failed: All attempts to contact name servers or networks failed` while `status` is right:
+  the CA is missing in the store, or the name after `#` is not the one of the certificate.
+- `resolvectl query` succeeds, but `ss` does not show port 853 for `getent`: `/etc/resolv.conf` still names
+  `resolver`.
+""",
+    """
+**Indice 3.** Sur `m3`, l'AC, et le répertoire du fichier à écrire :
+
+```
+{commands}```
+
+puis `{dropin}` :
+
+```
+{conf}```
+
+puis `/etc/resolv.conf` en entier :
+
+```
+nameserver 127.0.0.53
+options edns0 trust-ad
+```
+
+et `systemctl enable systemd-resolved`, `systemctl restart systemd-resolved`.
+""": """
+**Hint 3.** On `m3`, the CA, and the directory of the file to write:
+
+```
+{commands}```
+
+then `{dropin}`:
+
+```
+{conf}```
+
+then the whole of `/etc/resolv.conf`:
+
+```
+nameserver 127.0.0.53
+options edns0 trust-ad
+```
+
+and `systemctl enable systemd-resolved`, `systemctl restart systemd-resolved`.
 """,
     """
 **Solution.** Sur `m3` :
@@ -2882,6 +3357,39 @@ shows the policy already in place, which installs the lab's CA. This policy is `
    server), then open `about:networking#dns`: the TRR column says whether DoH resolved the name.
 """,
     """
+**Indice 1.** Un `policies.json` avec un certificat et DoH est à la fin de la section @@ref:firefox@@ ; l'URL du
+fournisseur est dans le tableau des valeurs de votre instance.
+""": """
+**Hint 1.** A `policies.json` with a certificate and DoH is at the end of section @@ref:firefox@@; the URL of the
+provider is in the table of the values of your instance.
+""",
+    """
+**Indice 2.**
+
+- `DNSOverHTTPS` se place **dans** `policies`, à côté de `Certificates`, avec une virgule entre les deux.
+  `python3 -m json.tool {policy}` montre une faute de syntaxe et sa ligne.
+- Le chemin de l'URL est celui du fournisseur, `{doh_path}`, pas `/dns-query`.
+- Firefox lit la politique à son démarrage : fermez toutes ses fenêtres avant de le relancer.
+""": """
+**Hint 2.**
+
+- `DNSOverHTTPS` goes **inside** `policies`, beside `Certificates`, with a comma between the two.
+  `python3 -m json.tool {policy}` shows a syntax error and its line.
+- The path of the URL is the one of the provider, `{doh_path}`, not `/dns-query`.
+- Firefox reads the policy when it starts: close all its windows before you start it again.
+""",
+    """
+**Indice 3.** Sur `m1`, `{policy}` en entier :
+
+```
+{json}```
+""": """
+**Hint 3.** On `m1`, the whole of `{policy}`:
+
+```
+{json}```
+""",
+    """
 **Solution.** `{policy}` :
 
 ```
@@ -2929,6 +3437,51 @@ Section @@ref:forward@@. `branch` (`{branch_ip}`) is the resolver of a branch of
 2. Make it forward over DoT, checking the provider's certificate (`{isp_name}`):
    `unbound-checkconf`, `systemctl restart unbound`, `unbound-control list_forwards`, then
    `dig @{branch_ip} {probe}` from `m2`.
+""",
+    """
+**Indice 1.** Les trois éléments d'un transfert en TLS (l'adresse avec son port et son nom, l'option qui demande TLS,
+les AC de confiance) sont dans la section @@ref:forward@@.
+""": """
+**Hint 1.** The three elements of forwarding over TLS (the address with its port and its name, the option that asks
+for TLS, the trusted CAs) are in section @@ref:forward@@.
+""",
+    """
+**Indice 2.**
+
+- `tls-cert-bundle` va dans la clause `server:`, `forward-tls-upstream` dans `forward-zone:`.
+- `ADRESSE@853#NOM` s'écrit sans espace : après un espace, `#` commence un commentaire. Sans le nom,
+  unbound chiffre mais ne vérifie pas à qui il parle.
+- Toujours `SERVFAIL` : `journalctl -u unbound` sur `branch` donne la raison (`unable to get local issuer
+  certificate` : unbound ne connaît pas l'AC) ; depuis `m2`,
+  `kdig @{isp_ip} +tls-ca=/root/ca.tp.pem +tls-hostname={isp_name} …` dit si le fournisseur répond.
+- `unbound-control list_forwards` ne montre que l'adresse, ni le port ni TLS : `ss -tn | grep :853` sur
+  `branch`, juste après une question, montre la connexion.
+""": """
+**Hint 2.**
+
+- `tls-cert-bundle` goes in the `server:` clause, `forward-tls-upstream` in `forward-zone:`.
+- `ADDRESS@853#NAME` is written without a space: after a space, `#` begins a comment. Without the name,
+  unbound encrypts but does not check whom it talks to.
+- Still `SERVFAIL`: `journalctl -u unbound` on `branch` gives the reason (`unable to get local issuer
+  certificate`: unbound does not know the CA); from `m2`,
+  `kdig @{isp_ip} +tls-ca=/root/ca.tp.pem +tls-hostname={isp_name} …` says whether the provider answers.
+- `unbound-control list_forwards` shows the address only, neither the port nor TLS: `ss -tn | grep :853` on
+  `branch`, just after a query, shows the connection.
+""",
+    """
+**Indice 3.** Sur `branch`, `{conf}` en entier :
+
+```
+{unbound}```
+
+puis `unbound-checkconf` et `systemctl restart unbound`.
+""": """
+**Hint 3.** On `branch`, the whole of `{conf}`:
+
+```
+{unbound}```
+
+then `unbound-checkconf` and `systemctl restart unbound`.
 """,
     """
 **Solution.** `{conf}` :
@@ -2986,6 +3539,70 @@ content of the zone travels in clear. They must go over **XoT**, and over XoT on
    `ss -tlnp | grep named`.
 3. From `m2`: `dig -y hmac-sha256:{key}:SECRET @{ns3_ip} {shop} AXFR` (refused), then
    `kdig -y hmac-sha256:{key}:SECRET @{ns3_ip} +tls-ca={client_ca} +tls-hostname={primary} -t AXFR {shop}.`
+""",
+    """
+**Indice 1.** Le bloc `tls`, l'écoute et l'`allow-transfer` du primaire sont dans la section @@ref:xot@@ ; le
+certificat s'émet comme dans la section @@ref:openssl@@.
+""": """
+**Hint 1.** The `tls` block, the listener and the `allow-transfer` of the primary are in section @@ref:xot@@; the
+certificate is issued as in section @@ref:openssl@@.
+""",
+    """
+**Indice 2.**
+
+- `{tls_dir}/` n'existe pas encore sur `ns3` : créez-le avant de lancer `openssl`.
+- `listen-on {{ any; }};` reste : avec la seule ligne du port 853, `ns3` ne répondrait plus sur le port 53.
+- Un seul `allow-transfer` dans la zone : le nouveau remplace l'ancien (sinon `'allow-transfer' redefined`).
+- named ne démarre pas, et son journal dit `Permission denied` puis `TLS error` : la clé n'est pas lisible
+  par `bind`, ce que `named-checkconf` lancé par root ne voit pas.
+- `; Transfer failed.` pour le `dig` sur le port 53 est le résultat attendu ; `dig @{ns3_ip} {shop} SOA`
+  doit toujours répondre.
+""": """
+**Hint 2.**
+
+- `{tls_dir}/` does not exist yet on `ns3`: create it before you run `openssl`.
+- `listen-on {{ any; }};` stays: with the line of port 853 alone, `ns3` would no longer answer on port 53.
+- A single `allow-transfer` in the zone: the new one replaces the old one (otherwise `'allow-transfer'
+  redefined`).
+- named does not start, and its log says `Permission denied` then `TLS error`: the key is not readable by
+  `bind`, which `named-checkconf` run by root does not see.
+- `; Transfer failed.` for the `dig` on port 53 is the expected result; `dig @{ns3_ip} {shop} SOA` must
+  still answer.
+""",
+    """
+**Indice 3.** Sur `ns3`, le certificat :
+
+```
+{commands}```
+
+puis `{named_local}` en entier :
+
+```
+{conf}```
+
+`{named_options}` en entier :
+
+```
+{options}```
+
+puis `named-checkconf` et `systemctl restart named`.
+""": """
+**Hint 3.** On `ns3`, the certificate:
+
+```
+{commands}```
+
+then the whole of `{named_local}`:
+
+```
+{conf}```
+
+the whole of `{named_options}`:
+
+```
+{options}```
+
+then `named-checkconf` and `systemctl restart named`.
 """,
     """
 **Solution.** Sur `ns3` :
@@ -3047,6 +3664,69 @@ Section @@ref:xot@@.
    that its log shows a transfer through port 853 (`rndc retransfer {shop}` on `ns4` forces a
    transfer).
 3. Try a wrong `remote-hostname`: what does the log of `ns4` say?
+""",
+    """
+**Indice 1.** La configuration du secondaire, les lignes de son journal et `rndc retransfer` sont dans la section
+@@ref:xot@@ ; l'enregistrement à ajouter est dans le tableau des valeurs de votre instance.
+""": """
+**Hint 1.** The configuration of the secondary, the lines of its log and `rndc retransfer` are in section
+@@ref:xot@@; the record to add is in the table of the values of your instance.
+""",
+    """
+**Indice 2.**
+
+- `ns3` doit déjà servir le port 853 (question précédente).
+- `primaries` désigne le bloc par son nom, après le mot `tls` ; la nouvelle ligne remplace l'ancienne.
+- Dans le journal de `ns4`, lisez le port après `#` : `#53` est un transfert d'avant, `#853` un transfert
+  XoT. Rien de neuf ? `ns4` a déjà ce serial : `rndc retransfer {shop}`.
+- `TLS peer certificate verification failed` : `remote-hostname` n'est pas `{primary}`, ou `ca-file`
+  n'est pas l'AC du TP.
+- L'enregistrement n'arrive pas : le serial n'a pas augmenté (`zone serial (…) unchanged` dans le journal de
+  `ns3`), et `ns4` ne voit rien de neuf.
+""": """
+**Hint 2.**
+
+- `ns3` must already serve port 853 (previous question).
+- `primaries` refers to the block by its name, after the word `tls`; the new line replaces the old one.
+- In the log of `ns4`, read the port after `#`: `#53` is a transfer of before, `#853` an XoT transfer.
+  Nothing new? `ns4` already has this serial: `rndc retransfer {shop}`.
+- `TLS peer certificate verification failed`: `remote-hostname` is not `{primary}`, or `ca-file` is not
+  the CA of the lab.
+- The record does not arrive: the serial has not increased (`zone serial (…) unchanged` in the log of `ns3`),
+  and `ns4` sees nothing new.
+""",
+    """
+**Indice 3.** Sur `ns4`, `{named_local}` en entier :
+
+```
+{conf}```
+
+puis `named-checkconf` et `systemctl restart named`. Sur `ns3`, l'enregistrement et le serial (celui du
+départ est {old}) :
+
+```
+echo '{record} IN A {record_ip}' >> {shop_file}
+sed -i 's/{old}/{new}/' {shop_file}
+rndc reload {shop}
+```
+
+Enfin, sur `ns4`, `rndc retransfer {shop}`.
+""": """
+**Hint 3.** On `ns4`, the whole of `{named_local}`:
+
+```
+{conf}```
+
+then `named-checkconf` and `systemctl restart named`. On `ns3`, the record and the serial (the one at the
+start is {old}):
+
+```
+echo '{record} IN A {record_ip}' >> {shop_file}
+sed -i 's/{old}/{new}/' {shop_file}
+rndc reload {shop}
+```
+
+Last, on `ns4`, `rndc retransfer {shop}`.
 """,
     """
 **Solution.** `{named_local}` de `ns4` :
@@ -3118,6 +3798,78 @@ on `oldres`, `systemctl status unbound`, `journalctl -u unbound`, `ss -tlnp`,
 `unbound-control get_option tls-port`.
 """,
     """
+**Indice 1.** La méthode en quatre temps et le tableau « symptôme, cause probable » sont dans la section
+@@ref:diagnosis@@ ; ce qu'un client vérifie, dans la section @@ref:certificate@@ ; le renouvellement en
+gardant la clé, dans la section @@ref:openssl@@ ; les options des deux transports, dans la section
+@@ref:unbound@@.
+""": """
+**Hint 1.** The method in four steps and the table of the symptoms and their probable causes are in section
+@@ref:diagnosis@@; what a client checks, in section @@ref:certificate@@; the renewal that keeps the key, in
+section @@ref:openssl@@; the options of the two transports, in section @@ref:unbound@@.
+""",
+    """
+**Indice 2.** Séparez les deux erreurs : celle du certificat ou de la clé gêne les deux transports, l'autre un seul.
+
+- `systemctl is-active unbound` d'abord. S'il ne tourne pas, `journalctl -u unbound` dit pourquoi, un peu
+  au-dessus de la fin : comparez alors chaque clé de `{dir}/` au certificat (fin de la section
+  @@ref:diagnosis@@).
+- S'il tourne, lisez la fin d'`openssl s_client` (`Verify return code`) sur le port 853, ou sur le 443 si
+  le 853 reste muet : le certificat est le même. Le code 21 (`unable to verify the first certificate`) a la
+  même cause que le 20 du tableau.
+- Le transport : `kdig +tls` puis `kdig +https`, **sans** `+tls-ca` ni `+tls-hostname`, ne s'occupent pas
+  du certificat. Celui des deux qui échoue encore désigne la ligne à corriger dans `{conf}`.
+- Réémettre un certificat : gardez la clé en place et mettez le nom **et** l'adresse dans le SAN. Puis
+  `systemctl restart unbound` : il ne relit pas ses fichiers tout seul.
+""": """
+**Hint 2.** Separate the two errors: the one of the certificate or the key disturbs both transports, the other one a
+single one.
+
+- `systemctl is-active unbound` first. If it does not run, `journalctl -u unbound` says why, a little above
+  the end: then compare each key of `{dir}/` with the certificate (end of section @@ref:diagnosis@@).
+- If it runs, read the end of `openssl s_client` (`Verify return code`) on port 853, or on port 443 if 853
+  stays silent: the certificate is the same. Code 21 (`unable to verify the first certificate`) has the same
+  cause as code 20 of the table.
+- The transport: `kdig +tls` then `kdig +https`, **without** `+tls-ca` or `+tls-hostname`, do not care about
+  the certificate. The one that still fails points to the line to correct in `{conf}`.
+- Issuing a certificate again: keep the key in place and put the name **and** the address in the SAN. Then
+  `systemctl restart unbound`: it does not read its files again by itself.
+""",
+    """
+**Indice 3.** Ces commandes, sur `oldres`, remettent tout en ordre, quelles que soient les erreurs. Un certificat signé
+directement par l'AC du TP, pour la clé `{key}` :
+
+```
+{commands}```
+
+puis les lignes de `{conf}` :
+
+```
+sed -i 's|tls-service-key:.*|tls-service-key: "{key}"|' {conf}
+sed -i 's|tls-service-pem:.*|tls-service-pem: "{cert}"|' {conf}
+sed -i 's|tls-port:.*|tls-port: 853|; s|http-endpoint:.*|http-endpoint: "/dns-query"|' {conf}
+unbound-checkconf
+systemctl reset-failed unbound
+systemctl restart unbound
+```
+""": """
+**Hint 3.** These commands, on `oldres`, put everything in order, whatever the errors. A certificate signed directly by
+the CA of the lab, for the key `{key}`:
+
+```
+{commands}```
+
+then the lines of `{conf}`:
+
+```
+sed -i 's|tls-service-key:.*|tls-service-key: "{key}"|' {conf}
+sed -i 's|tls-service-pem:.*|tls-service-pem: "{cert}"|' {conf}
+sed -i 's|tls-port:.*|tls-port: 853|; s|http-endpoint:.*|http-endpoint: "/dns-query"|' {conf}
+unbound-checkconf
+systemctl reset-failed unbound
+systemctl restart unbound
+```
+""",
+    """
 **Solution.** Les erreurs de ce projet :
 
 """: """
@@ -3173,6 +3925,70 @@ Section @@ref:pinning@@. On `m1`:
 2. Check it: `kdig @{isp_ip} +tls-pin=FINGERPRINT {probe}`, then with a wrong fingerprint.
 3. Add it to the provider's entry in `{stubby_conf}` (`tls_pubkey_pinset`), restart stubby:
    `getent hosts {probe}` must still answer.
+""",
+    """
+**Indice 1.** Le calcul de l'empreinte et l'entrée `tls_pubkey_pinset` sont dans la section @@ref:pinning@@.
+""": """
+**Hint 1.** The computation of the pin and the `tls_pubkey_pinset` entry are in section @@ref:pinning@@.
+""",
+    """
+**Indice 2.**
+
+- Une empreinte fait 44 caractères et finit par `=`. Toujours la même quel que soit le serveur :
+  `openssl s_client` n'a rien reçu, et vous avez l'empreinte d'un texte vide (relancez sans `2>/dev/null`).
+- `tls_pubkey_pinset:` s'aligne sur `tls_auth_name` : l'empreinte appartient à cette entrée, pas au fichier.
+- Gardez `tls_ca_file` et `GETDNS_AUTHENTICATION_REQUIRED`.
+- `getent` ne répond plus après l'ajout : `stubby -i -C {stubby_conf}` montre ce que stubby a lu ; comparez
+  l'empreinte avec celle que `kdig +tls-pin` accepte. Puis `pkill -x stubby` avant de le relancer.
+""": """
+**Hint 2.**
+
+- A pin has 44 characters and ends with `=`. Always the same one whatever the server: `openssl s_client`
+  has received nothing, and you have the pin of an empty text (run it again without `2>/dev/null`).
+- `tls_pubkey_pinset:` is aligned with `tls_auth_name`: the pin belongs to this entry, not to the file.
+- Keep `tls_ca_file` and `GETDNS_AUTHENTICATION_REQUIRED`.
+- `getent` no longer answers after the addition: `stubby -i -C {stubby_conf}` shows what stubby has read;
+  compare the pin with the one that `kdig +tls-pin` accepts. Then `pkill -x stubby` before you start it
+  again.
+""",
+    """
+**Indice 3.** Sur `m1`, l'empreinte :
+
+```
+PIN=$(openssl s_client -connect {isp_ip}:853 -servername {isp_name} < /dev/null 2>/dev/null \\
+  | openssl x509 -noout -pubkey | openssl pkey -pubin -outform DER \\
+  | openssl dgst -sha256 -binary | openssl base64)
+echo $PIN
+```
+
+puis, dans le même terminal, le fichier en entier et stubby relancé :
+
+```
+cat > {stubby_conf} <<EOF
+{stubby}EOF
+pkill -x stubby
+stubby -g -C {stubby_conf}
+echo nameserver 127.0.0.1 > /etc/resolv.conf
+```
+""": """
+**Hint 3.** On `m1`, the pin:
+
+```
+PIN=$(openssl s_client -connect {isp_ip}:853 -servername {isp_name} < /dev/null 2>/dev/null \\
+  | openssl x509 -noout -pubkey | openssl pkey -pubin -outform DER \\
+  | openssl dgst -sha256 -binary | openssl base64)
+echo $PIN
+```
+
+then, in the same terminal, the whole file and stubby started again:
+
+```
+cat > {stubby_conf} <<EOF
+{stubby}EOF
+pkill -x stubby
+stubby -g -C {stubby_conf}
+echo nameserver 127.0.0.1 > /etc/resolv.conf
+```
 """,
     """
 **Solution.**

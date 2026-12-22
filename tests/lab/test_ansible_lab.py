@@ -22,13 +22,14 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
 sys.path.insert(0, str(_REPO / 'src' / 'tools'))
 
 from ansible_helpers import parse_runs  # noqa: E402
+from hint_helpers import has_solution  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'ansible.py'
 LIVE = json.loads((_REPO / 'tests' / 'mock_data' / 'ansible' / 'ansible_live.json').read_text())
@@ -417,7 +418,7 @@ class TestTexts:
                     html = markdown_to_html(s, show_instructor=mode)
                     assert '```' not in html
             texts = [_text(q.description) for q in grade.get_questions_ordered()]
-            assert sum(has_instructor(t) for t in texts) == (11 if mode else 0)
+            assert sum(has_solution(t) for t in texts) == (11 if mode else 0)
 
     def test_values_in_texts(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, instructor_mode=True)
@@ -467,7 +468,7 @@ class TestTexts:
         assert len(kept) == len(lab._TRANSLATIONS['en']) - len(set(_instructor_literals()))
         grade, _ = _simulate(module, data, instructor_mode=True)
         assert _totals(grade) == (95, 6)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_english_identifiers(self, lab, fresh, tmp_pub_dir):
         french = re.compile(r'(?:^|[_.:-])(routeur|reseau|partie|adresse|serveur|compte|cle|groupe|pare|'

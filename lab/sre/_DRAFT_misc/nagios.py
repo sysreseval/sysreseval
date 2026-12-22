@@ -29,7 +29,7 @@ from ipaddress import IPv4Network
 from typing import Dict
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from nagios import (
@@ -1147,6 +1147,43 @@ ligne et le code de retour (`echo $?`) :
 5. ouvrez `/etc/nagios4/nagios.cfg` et `/etc/nagios4/resource.cfg` : où Nagios lit-il ses objets, où
    range-t-il ce qu'il sait ? Ouvrez `/etc/nagios4/conf.d/lab-templates.cfg`.
 """).format(health=HEALTH_PATH, db_port=d.db_port, closed_port=d.closed_port)
+            + hint(tr("""
+**Indice 1.** Les codes de retour et les options des greffons sont dans la section @@ref:plugins@@ ; le
+tableau de la section @@ref:architecture@@ dit à quoi sert chaque fichier de Nagios ; l'unité des
+intervalles est dans la section @@ref:states@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `check_ssh: not found` : le répertoire des greffons n'est pas dans le `PATH`. Placez-vous-y avec `cd`,
+  puis tapez `./check_ssh web1`.
+- `echo $?` donne le code de la **dernière** commande : tapez-le aussitôt après le greffon, sans autre
+  commande ni barre verticale entre les deux.
+- Pour chercher un texte dans la page de santé, gardez `-u` avec `-s` ; le message d'échec cite l'adresse
+  de la page réellement lue.
+- Avec `-v`, la page elle-même vient après la ligne `**** CONTENT ****`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `monitor`, dans le répertoire des greffons (`cd`, puis le chemin donné plus haut) :
+
+```
+./check_ping -H web1 -w 100.0,20% -c 500.0,60%; echo $?
+./check_http -H web1 -u {health} -v
+./check_http -H web1 -u {health} -s xyz; echo $?
+./check_http -H web1 -u /absent; echo $?
+./check_tcp -H db1 -p {db_port}; echo $?
+./check_tcp -H db1 -p {closed_port}; echo $?
+./check_ssh web1; echo $?
+```
+
+puis les lignes utiles des trois fichiers :
+
+```
+grep -E '^(status_file|object_cache_file|command_file)=' /etc/nagios4/nagios.cfg
+grep '^.USER1' /etc/nagios4/resource.cfg
+grep check_interval /etc/nagios4/conf.d/lab-templates.cfg
+```
+""").format(health=HEALTH_PATH, db_port=d.db_port, closed_port=d.closed_port), level=3)
             + instructor(
                 tr("""
 **Solution.** `check_http -H web1 -u {health} -v` montre le corps de la page :
@@ -1170,6 +1207,15 @@ Les gabarits ont `check_interval 0.5`, soit 30 secondes.
 - intervalle, en **secondes**, entre deux contrôles normaux d'un service qui utilise `lab-service` :
   @@{interval_seconds:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Le jeton : dans la page affichée par `check_http … -v`, après `token=`.
+- Les codes de retour : le nombre affiché par `echo $?` juste après chaque commande.
+- Les deux fichiers et le tube : les directives `status_file`, `object_cache_file` et `command_file` de
+  `nagios.cfg` ; la macro : `resource.cfg`.
+- L'intervalle : `check_interval` du gabarit, qui n'est pas en secondes (section @@ref:states@@).
+"""))
             + instructor(
                 tr("""
 **Réponses.** `{health_token}` ; {rc_404} ; {rc_string} ; {rc_refused} ; `{status_file}` ;
@@ -1215,6 +1261,31 @@ Section @@ref:objects@@ et @@ref:states@@ de l'onglet Informations. Dans un fich
 4. vérifiez (`nagios4 -v …`), rechargez, puis regardez dans l'interface web (*Hosts*, *Map*) et dans
    `/var/lib/nagios4/status.dat` que les trois hôtes sont **UP**.
 """).format(router_lan=router_ips[0], host_template=HOST_TEMPLATE, hostgroup=HOSTGROUP)
+            + hint(tr("""
+**Indice 1.** Un hôte complet, le groupe d'hôtes et les gabarits sont dans la section @@ref:objects@@ ; la
+directive `parents` dans la section @@ref:states@@ ; les adresses dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `nagios4 -v` nomme l'objet en cause sur ses lignes `Error:`.
+  `Template '…' specified in host definition could not be not found` : le nom écrit après `use` est faux.
+  `'…' is not a valid parent for host '…'!` : `parents` attend le `host_name` d'un hôte déclaré, pas une
+  adresse.
+- Les avertissements `has no default contacts or contactgroups defined!` sont normaux jusqu'à la partie 7.
+- `systemctl reload` ne dit rien quand la configuration est fausse, et Nagios **s'arrête** :
+  `systemctl is-active nagios4` répond alors `failed`. Corrigez, puis `systemctl restart nagios4`.
+- Un hôte reste *PENDING* jusqu'à son premier contrôle, dans les 30 secondes.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `monitor`, dans `{lab_cfg}` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""").format(lab_cfg=LAB_CFG, conf=self.net_scheme._solution_lab_cfg(2).rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** `{lab_cfg}` :
@@ -1264,6 +1335,35 @@ services utilisent le gabarit `{service_template}`.
 6. vérifiez, rechargez ; suivez `tail -f /var/log/nagios4/nagios.log` et l'interface web (*Services*).
 """).format(service_template=SERVICE_TEMPLATE, ping_warn=d.ping_warn, ping_crit=d.ping_crit, db_port=d.db_port,
             health=HEALTH_PATH, servicegroup=SERVICEGROUP)
+            + hint(tr("""
+**Indice 1.** Le service, la commande et ses `$ARG1$`, `$ARG2$`, le groupe de services et `hostgroup_name`
+sont dans la section @@ref:objects@@ ; l'option de `check_http` qui cherche un texte dans la page, dans la
+section @@ref:plugins@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez la `command_line` de la commande fournie : l'ordre de ses `$ARGn$` est celui des valeurs que vous
+  séparez par `!` dans `check_command`. Pas de `!` pour `check_ssh`, qui n'a pas d'argument.
+- `check_http!-u /page -s texte` donne `HTTP WARNING: HTTP/1.1 400 Bad Request` : la commande de Debian
+  met tout son `$ARG1$` entre apostrophes, donc en une seule option. Dans la vôtre, écrivez `-u` et `-s`
+  et donnez à chacune son argument.
+- `Service check command '…' … not defined anywhere!` : le nom qui précède le premier `!` n'est celui
+  d'aucun `command_name`.
+- Un service est contrôlé pour la première fois dans les 30 secondes qui suivent le rechargement ; il est
+  *PENDING* d'ici là.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}`, en remplaçant `TOKEN` par la valeur du champ
+`token` trouvée à la partie 1 :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""").format(lab_cfg=LAB_CFG, conf=self.net_scheme._solution_added(3).replace(d.health_token,
+                  "TOKEN").rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** Ajouts à `{lab_cfg}` :
@@ -1324,6 +1424,45 @@ configuration de Debian.
    la commande `check_nrpe` fournie (`/etc/nagios-plugins/config/check_nrpe.cfg`).
 """).format(monitor=ip["monitor"], load_warn=d.load_warn, load_crit=d.load_crit, disk_warn=d.disk_warn,
             disk_crit=d.disk_crit)
+            + hint(tr("""
+**Indice 1.** Un fichier de `nrpe.d` (`allowed_hosts`, `command[…]`) et l'emploi de `check_nrpe` dans
+Nagios sont dans la section @@ref:nrpe@@ ; pour les processus, lisez les exemples à la fin de
+`check_procs --help`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Connection reset by peer` : l'agent refuse `monitor`. Le nom du fichier finit-il par `.cfg` ? l'agent
+  a-t-il été relancé ? À son démarrage, `journalctl -u nagios-nrpe-server` montre la liste qu'il a
+  vraiment lue (`Allowing connections from:`).
+- `NRPE: Command '…' not defined` : ce nom n'est dans aucun `command[…]` lu par l'agent.
+  `NRPE: Unable to read output` : le chemin du greffon est faux, ou l'utilisateur `nagios` ne peut pas
+  l'exécuter.
+- Le signe `%` se met après chacun des deux seuils de `check_disk` : sans lui, ce sont des mébioctets.
+- `-c` de `check_procs` est une **plage** : `-c 1` accepte au plus un processus
+  (`PROCS CRITICAL: … processes with command name 'nginx'`). Il faut la plage « au moins un ».
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `web1`, dans `{nrpe_d}/lab.cfg` :
+
+```
+{nrpe}
+```
+
+Sur `db1`, le même fichier avec `labdb` à la place de `nginx`. Sur les deux :
+`systemctl restart nagios-nrpe-server`.
+
+Sur `monitor`, à la suite de `{lab_cfg}` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""").format(nrpe_d=NRPE_D,
+                  nrpe="".join(self.net_scheme._solution_nrpe_conf("web1").splitlines(True)[:4]).rstrip(),
+                  lab_cfg=LAB_CFG, conf=self.net_scheme._solution_added(4).replace("dmz-service",
+                  SERVICE_TEMPLATE).rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** `{nrpe_d}/lab.cfg` sur `web1` (sur `db1` : `-C labdb`) :
@@ -1385,6 +1524,48 @@ qui répond à la communauté `{community}` (SNMPv2c).
    n'est pas *up*** ;
 4. définissez une commande Nagios pour ce test et le service **`IF-DMZ`** sur `router`.
 """).format(community=d.snmp_community, router_dmz=router_ips[1])
+            + hint(tr("""
+**Indice 1.** Les OID (emplacement, contact, noms, états, index d'après l'adresse), `check_snmp` et
+l'écriture d'une plage sont dans la section @@ref:snmp@@ ; la définition d'une commande, dans la section
+@@ref:objects@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'index se lit en une fois : l'OID de `ipAdEntIfIndex` suivi de l'adresse du routeur côté `dmz`. Ce
+  n'est pas le numéro qui figure dans le nom de l'interface.
+- Un service OK ne prouve rien ici : les autres interfaces du routeur sont *up* aussi. Vérifiez l'index.
+- Sans `-c`, `check_snmp` répond `SNMP OK` sans comparer la valeur à quoi que ce soit.
+- `No valid data returned (No Such Instance …)` : l'index ou l'OID est faux. `Plugin timed out` : la
+  communauté est fausse, le routeur ne répond pas.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `monitor`, l'emplacement et le contact, la liste des interfaces, puis l'index N (le
+nombre qui suit `INTEGER:`) :
+
+```
+snmpget -v2c -c {community} router .1.3.6.1.2.1.1.6.0 .1.3.6.1.2.1.1.4.0
+snmpwalk -v2c -c {community} router .1.3.6.1.2.1.2.2.1.2
+snmpget -v2c -c {community} router {index_oid}.{router_dmz}
+```
+
+Le greffon à la main, avec cet index à la place de N :
+
+```
+/usr/lib/nagios/plugins/check_snmp -H router -P 2c -C {community} -o {status_oid}.N -c 1:1 -l ifOperStatus
+```
+
+Puis, à la suite de `{lab_cfg}`, toujours avec l'index à la place de N à la fin de `check_command` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""").format(community=d.snmp_community, index_oid=IP_AD_ENT_IF_INDEX, router_dmz=router_ips[1],
+                  status_oid=IF_OPER_STATUS, lab_cfg=LAB_CFG,
+                  conf=self.net_scheme._solution_added(5).replace("dmz-service",
+                  SERVICE_TEMPLATE).replace("__IFINDEX__", "N").rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** `snmpget -v2c -c {community} router {index_oid}.{router_dmz}` donne l'index N, puis :
@@ -1418,6 +1599,11 @@ define service {{
 - emplacement annoncé par le routeur (`sysLocation`) : @@{syslocation:.+}@@
 - contact annoncé par le routeur (`sysContact`) : @@{syscontact:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux textes sont ceux qui suivent `STRING:` dans les réponses de `snmpget` ; les OID de
+`sysLocation` et de `sysContact` sont dans la première ligne du tableau de la section @@ref:snmp@@.
+Recopiez chaque texte en entier.
+"""))
             + instructor(tr("\n**Réponses.** `{syslocation}` ; `{syscontact}`.\n").format(**q5_answers)),
             cheat_answers={"final": q5_answers},
         )
@@ -1459,6 +1645,47 @@ Essayez-le avec des fichiers de test et `runuser -u nagios -- {plugin} -w 10 -c 
 1. publiez-le par NRPE sous le nom `check_queue`, avec les seuils {queue_warn} et {queue_crit} ;
 2. ajoutez le service **`QUEUE`** sur `db1` dans Nagios.
 """).format(queue_file=QUEUE_FILE, plugin=QUEUE_PLUGIN, queue_warn=d.queue_warn, queue_crit=d.queue_crit)
+            + hint(tr("""
+**Indice 1.** Le squelette d'un greffon et ses règles sont dans la section @@ref:writing@@, les codes de
+retour et la forme de la donnée de performance dans la section @@ref:plugins@@, la publication d'une
+commande dans la section @@ref:nrpe@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Traitez les cas UNKNOWN **d'abord** : un seuil absent, un fichier illisible, un contenu qui n'est pas un
+  entier. Sinon le test `-ge` écrit `Illegal number: abc` sur la sortie d'erreur, échoue, et le programme
+  continue jusqu'à `QUEUE OK - abc`.
+- Comparez ensuite avec C, puis avec W : dans l'autre ordre, une valeur critique sort en WARNING.
+- Essayez une valeur sous, sur et au-dessus de chaque seuil, puis un texte, un fichier absent et l'appel
+  sans seuil, avec `echo $?` à chaque fois.
+- `runuser: failed to execute … Permission denied`, ou `NRPE: Unable to read output` à travers l'agent :
+  le greffon n'est pas exécutable par `nagios`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `db1`, dans `{plugin}` :
+
+```
+{script}
+```
+
+puis `chmod 755 {plugin}`. À la suite du fichier `{nrpe_d}/lab.cfg` de `db1` (partie 4) :
+
+```
+command[check_queue]={plugin} -w {queue_warn} -c {queue_crit}
+```
+
+puis `systemctl restart nagios-nrpe-server`. Sur `monitor`, à la suite de `{lab_cfg}` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""").format(plugin=QUEUE_PLUGIN, script=render_check_queue(QUEUE_FILE).rstrip(), nrpe_d=NRPE_D,
+                  queue_warn=d.queue_warn, queue_crit=d.queue_crit, lab_cfg=LAB_CFG,
+                  conf=self.net_scheme._solution_added(6).replace("dmz-service",
+                  SERVICE_TEMPLATE).rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.** `{plugin}` (droits 755) :
@@ -1521,6 +1748,52 @@ avec la commande `{sms} NUMERO "message"` (essayez-la, puis lisez `{outbox}`).
 6. état **`incident_router`** : dans quel état passent `web1` et `db1` ? Combien de SMS recevez-vous ?
    Appliquez `repair`.
 """).format(sms=SMS_SEND, outbox=SMS_OUTBOX, contact=CONTACT, pager=d.oncall_pager, contactgroup=CONTACTGROUP)
+            + hint(tr("""
+**Indice 1.** Le contact, le groupe de contacts, une commande de notification complète, le tableau des
+filtres avec leurs lettres et la liste des macros sont dans la section @@ref:notifications@@ ; l'héritage
+par les gabarits, dans la section @@ref:objects@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Essayée en root, la passerelle crée `{outbox}` au nom de root, et Nagios ne peut plus y écrire : aucun
+  SMS n'arrive, et son journal cite `sms-send: … Permission denied`. Regardez `ls -l {outbox}`. L'essai
+  fidèle est `runuser -u nagios -- {sms} 0600000000 essai`.
+- `Contact '…' has no host notification commands defined!` : le contact a besoin des deux commandes, celle
+  des hôtes et celle des services.
+- Destinataires et `notification_options` s'héritent : écrits dans les gabarits que vos objets utilisent,
+  ils valent pour tous. `lab-host` et `lab-service` fixent déjà des options, plus larges que celles
+  demandées.
+- Une panne n'est notifiée qu'à l'état HARD, au troisième échec : comptez une minute entre `incident_db`
+  et le SMS, et suivez les lignes `SERVICE ALERT` du journal.
+""").format(sms=SMS_SEND, outbox=SMS_OUTBOX), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}` :
+
+```
+{conf}
+```
+
+Dans `{templates}`, remplacez la ligne `notification_options` du gabarit `{host_template}` par :
+
+```
+    notification_options      d,r
+    contact_groups            {contactgroup}
+```
+
+et celle du gabarit `{service_template}` par :
+
+```
+    notification_options      c,r
+    contact_groups            {contactgroup}
+```
+
+Si vous avez essayé la passerelle en root : `chown nagios: {outbox}`. Puis
+`nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""").format(conf=self.net_scheme._solution_lab_cfg(7).split("define host {", 1)[0].rstrip(),
+                  outbox=SMS_OUTBOX, lab_cfg=LAB_CFG, templates=TEMPLATES_CFG,
+                  host_template=HOST_TEMPLATE, service_template=SERVICE_TEMPLATE,
+                  contactgroup=CONTACTGROUP), level=3)
             + instructor(
                 tr("""
 **Solution.** Dans `{lab_cfg}` :
@@ -1547,6 +1820,12 @@ options).
 - pendant la panne du routeur, état de `web1` et `db1` dans Nagios :
   @@{unreachable:>UP>>>up|DOWN>>>down|UNREACHABLE>>>unreachable|PENDING>>>pending}@@
 """)
+            + hint(tr("""
+**Indice 1.** Appliquez `incident_router` et attendez environ deux minutes, puis lisez l'état des deux
+serveurs sur la page *Hosts* de l'interface, ou sur leurs lignes `HOST ALERT` du journal : celles qui
+portent HARD, les premières (SOFT) pouvant montrer un autre état. La section @@ref:states@@ explique le
+rôle de `parents` dans ce cas.
+"""))
             + instructor(tr("\n**Réponse.** UNREACHABLE.\n")),
             cheat_answers={"final": q7_answers},
         )
@@ -1589,6 +1868,34 @@ n'arrive pas.
    et observez le service dans l'interface ;
 3. attendez {freshness} secondes sans rien envoyer : que devient le service ? Que dit le journal ?
 """).format(freshness=d.freshness, pipe=COMMAND_FILE)
+            + hint(tr("""
+**Indice 1.** Les directives d'un service passif, celles de la fraîcheur et la commande de secours sont
+dans la section @@ref:passive@@ ; `check_dummy` est dans le tableau de la section @@ref:plugins@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le gabarit `lab-service` active les contrôles actifs : redéfinissez la directive dans le service. Sinon
+  Nagios lance la commande de secours toutes les 30 secondes, et `BACKUP` devient CRITICAL sans attendre.
+- Même passif, le service garde un `check_command`, celui que lance le contrôle de fraîcheur. Sans lui :
+  `Service description, host name, or check command is NULL`.
+- Mettez entre guillemets le message de `check_dummy`, qui contient des espaces.
+- `Passive check result was received for service '…' on host 'db1', but the service could not be found!`
+  dans le journal : le nom envoyé au tube n'est pas exactement celui du service.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`. Envoyez le résultat à la main
+avec la commande `printf` de l'énoncé, puis suivez `/var/log/nagios4/nagios.log` pendant {freshness}
+secondes.
+""").format(lab_cfg=LAB_CFG, freshness=d.freshness,
+                  conf=self.net_scheme._solution_added(8).replace("dmz-service",
+                  SERVICE_TEMPLATE).rstrip()), level=3)
             + instructor(
                 tr("""
 **Solution.**
@@ -2541,6 +2848,77 @@ the return code (`echo $?`):
    objects, where does it store what it knows? Open `/etc/nagios4/conf.d/lab-templates.cfg`.
 """,
     """
+**Indice 1.** Les codes de retour et les options des greffons sont dans la section @@ref:plugins@@ ; le
+tableau de la section @@ref:architecture@@ dit à quoi sert chaque fichier de Nagios ; l'unité des
+intervalles est dans la section @@ref:states@@.
+""": """
+**Hint 1.** The return codes and the options of the plugins are in section @@ref:plugins@@; the table of
+section @@ref:architecture@@ tells what each file of Nagios is for; the unit of the intervals is in
+section @@ref:states@@.
+""",
+    """
+**Indice 2.**
+
+- `check_ssh: not found` : le répertoire des greffons n'est pas dans le `PATH`. Placez-vous-y avec `cd`,
+  puis tapez `./check_ssh web1`.
+- `echo $?` donne le code de la **dernière** commande : tapez-le aussitôt après le greffon, sans autre
+  commande ni barre verticale entre les deux.
+- Pour chercher un texte dans la page de santé, gardez `-u` avec `-s` ; le message d'échec cite l'adresse
+  de la page réellement lue.
+- Avec `-v`, la page elle-même vient après la ligne `**** CONTENT ****`.
+""": """
+**Hint 2.**
+
+- `check_ssh: not found`: the directory of the plugins is not in the `PATH`. Go there with `cd`, then type
+  `./check_ssh web1`.
+- `echo $?` gives the code of the **last** command: type it right after the plugin, with no other command
+  and no pipe between the two.
+- To look for a text in the health page, keep `-u` together with `-s`; the failure message quotes the
+  address of the page that was really read.
+- With `-v`, the page itself comes after the line `**** CONTENT ****`.
+""",
+    """
+**Indice 3.** Sur `monitor`, dans le répertoire des greffons (`cd`, puis le chemin donné plus haut) :
+
+```
+./check_ping -H web1 -w 100.0,20% -c 500.0,60%; echo $?
+./check_http -H web1 -u {health} -v
+./check_http -H web1 -u {health} -s xyz; echo $?
+./check_http -H web1 -u /absent; echo $?
+./check_tcp -H db1 -p {db_port}; echo $?
+./check_tcp -H db1 -p {closed_port}; echo $?
+./check_ssh web1; echo $?
+```
+
+puis les lignes utiles des trois fichiers :
+
+```
+grep -E '^(status_file|object_cache_file|command_file)=' /etc/nagios4/nagios.cfg
+grep '^.USER1' /etc/nagios4/resource.cfg
+grep check_interval /etc/nagios4/conf.d/lab-templates.cfg
+```
+""": """
+**Hint 3.** On `monitor`, in the directory of the plugins (`cd`, then the path given above):
+
+```
+./check_ping -H web1 -w 100.0,20% -c 500.0,60%; echo $?
+./check_http -H web1 -u {health} -v
+./check_http -H web1 -u {health} -s xyz; echo $?
+./check_http -H web1 -u /absent; echo $?
+./check_tcp -H db1 -p {db_port}; echo $?
+./check_tcp -H db1 -p {closed_port}; echo $?
+./check_ssh web1; echo $?
+```
+
+then the useful lines of the three files:
+
+```
+grep -E '^(status_file|object_cache_file|command_file)=' /etc/nagios4/nagios.cfg
+grep '^.USER1' /etc/nagios4/resource.cfg
+grep check_interval /etc/nagios4/conf.d/lab-templates.cfg
+```
+""",
+    """
 **Solution.** `check_http -H web1 -u {health} -v` montre le corps de la page :
 `status=ok token={token}`. Une page absente (404) donne `HTTP WARNING` (code 1) ; une chaîne
 attendue absente, `HTTP CRITICAL` (code 2) ; un port fermé, `Connection refused` (code 2). Dans
@@ -2581,6 +2959,23 @@ string, `HTTP CRITICAL` (code 2); a closed port, `Connection refused` (code 2). 
   @@{interval_seconds:[0-9]+}@@
 """,
     """
+**Indice 1.**
+
+- Le jeton : dans la page affichée par `check_http … -v`, après `token=`.
+- Les codes de retour : le nombre affiché par `echo $?` juste après chaque commande.
+- Les deux fichiers et le tube : les directives `status_file`, `object_cache_file` et `command_file` de
+  `nagios.cfg` ; la macro : `resource.cfg`.
+- L'intervalle : `check_interval` du gabarit, qui n'est pas en secondes (section @@ref:states@@).
+""": """
+**Hint 1.**
+
+- The token: in the page shown by `check_http … -v`, after `token=`.
+- The return codes: the number printed by `echo $?` right after each command.
+- The two files and the pipe: the directives `status_file`, `object_cache_file` and `command_file` of
+  `nagios.cfg`; the macro: `resource.cfg`.
+- The interval: `check_interval` of the template, which is not in seconds (section @@ref:states@@).
+""",
+    """
 **Réponses.** `{health_token}` ; {rc_404} ; {rc_string} ; {rc_refused} ; `{status_file}` ;
 `{objects_cache}` ; `{command_file}` ; `{user1}` ; {interval_seconds}.
 """: """
@@ -2618,6 +3013,54 @@ Sections @@ref:objects@@ and @@ref:states@@ of the Informations tab. In a file o
 3. create the host group **`{hostgroup}`** containing `web1` and `db1`;
 4. verify (`nagios4 -v …`), reload, then check in the web interface (*Hosts*, *Map*) and in
    `/var/lib/nagios4/status.dat` that the three hosts are **UP**.
+""",
+    """
+**Indice 1.** Un hôte complet, le groupe d'hôtes et les gabarits sont dans la section @@ref:objects@@ ; la
+directive `parents` dans la section @@ref:states@@ ; les adresses dans la question « Organisation du TP ».
+""": """
+**Hint 1.** A complete host, the host group and the templates are in section @@ref:objects@@; the
+`parents` directive in section @@ref:states@@; the addresses in the question about the organisation of the
+lab.
+""",
+    """
+**Indice 2.**
+
+- `nagios4 -v` nomme l'objet en cause sur ses lignes `Error:`.
+  `Template '…' specified in host definition could not be not found` : le nom écrit après `use` est faux.
+  `'…' is not a valid parent for host '…'!` : `parents` attend le `host_name` d'un hôte déclaré, pas une
+  adresse.
+- Les avertissements `has no default contacts or contactgroups defined!` sont normaux jusqu'à la partie 7.
+- `systemctl reload` ne dit rien quand la configuration est fausse, et Nagios **s'arrête** :
+  `systemctl is-active nagios4` répond alors `failed`. Corrigez, puis `systemctl restart nagios4`.
+- Un hôte reste *PENDING* jusqu'à son premier contrôle, dans les 30 secondes.
+""": """
+**Hint 2.**
+
+- `nagios4 -v` names the object at fault on its `Error:` lines.
+  `Template '…' specified in host definition could not be not found`: the name written after `use` is
+  wrong. `'…' is not a valid parent for host '…'!`: `parents` expects the `host_name` of a declared host,
+  not an address.
+- The warnings `has no default contacts or contactgroups defined!` are normal until part 7.
+- `systemctl reload` says nothing when the configuration is wrong, and Nagios **stops**:
+  `systemctl is-active nagios4` then answers `failed`. Correct it, then `systemctl restart nagios4`.
+- A host stays *PENDING* until its first check, within 30 seconds.
+""",
+    """
+**Indice 3.** Sur `monitor`, dans `{lab_cfg}` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""": """
+**Hint 3.** On `monitor`, in `{lab_cfg}`:
+
+```
+{conf}
+```
+
+then `nagios4 -v /etc/nagios4/nagios.cfg` and `systemctl reload nagios4`.
 """,
     """
 **Solution.** `{lab_cfg}` :
@@ -2676,6 +3119,59 @@ services use the template `{service_template}`.
    **your own command**;
 5. create the service group **`{servicegroup}`** containing `HEALTH` of `web1` and `DB` of `db1`;
 6. verify, reload; follow `tail -f /var/log/nagios4/nagios.log` and the web interface (*Services*).
+""",
+    """
+**Indice 1.** Le service, la commande et ses `$ARG1$`, `$ARG2$`, le groupe de services et `hostgroup_name`
+sont dans la section @@ref:objects@@ ; l'option de `check_http` qui cherche un texte dans la page, dans la
+section @@ref:plugins@@.
+""": """
+**Hint 1.** The service, the command and its `$ARG1$`, `$ARG2$`, the service group and `hostgroup_name`
+are in section @@ref:objects@@; the option of `check_http` that looks for a text in the page, in section
+@@ref:plugins@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez la `command_line` de la commande fournie : l'ordre de ses `$ARGn$` est celui des valeurs que vous
+  séparez par `!` dans `check_command`. Pas de `!` pour `check_ssh`, qui n'a pas d'argument.
+- `check_http!-u /page -s texte` donne `HTTP WARNING: HTTP/1.1 400 Bad Request` : la commande de Debian
+  met tout son `$ARG1$` entre apostrophes, donc en une seule option. Dans la vôtre, écrivez `-u` et `-s`
+  et donnez à chacune son argument.
+- `Service check command '…' … not defined anywhere!` : le nom qui précède le premier `!` n'est celui
+  d'aucun `command_name`.
+- Un service est contrôlé pour la première fois dans les 30 secondes qui suivent le rechargement ; il est
+  *PENDING* d'ici là.
+""": """
+**Hint 2.**
+
+- Read the `command_line` of the provided command: the order of its `$ARGn$` is that of the values you
+  separate with `!` in `check_command`. No `!` for `check_ssh`, which has no argument.
+- `check_http!-u /page -s text` gives `HTTP WARNING: HTTP/1.1 400 Bad Request`: Debian's command puts its
+  whole `$ARG1$` between quotes, hence in a single option. In yours, write `-u` and `-s` and give each one
+  its argument.
+- `Service check command '…' … not defined anywhere!`: the name before the first `!` is not that of any
+  `command_name`.
+- A service is checked for the first time within the 30 seconds that follow the reload; it is *PENDING*
+  until then.
+""",
+    """
+**Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}`, en remplaçant `TOKEN` par la valeur du champ
+`token` trouvée à la partie 1 :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""": """
+**Hint 3.** On `monitor`, at the end of `{lab_cfg}`, with `TOKEN` replaced by the value of the `token`
+field found in part 1:
+
+```
+{conf}
+```
+
+then `nagios4 -v /etc/nagios4/nagios.cfg` and `systemctl reload nagios4`.
 """,
     """
 **Solution.** Ajouts à `{lab_cfg}` :
@@ -2745,6 +3241,72 @@ Section @@ref:nrpe@@ of the Informations tab. The NRPE agent is already running 
 3. try each command from `monitor`: `check_nrpe -H web1 -c check_load`…;
 4. in Nagios, add the services **`LOAD`**, **`ROOTFS`** and **`PROCS`** on `web1` and `db1`, with
    the provided `check_nrpe` command (`/etc/nagios-plugins/config/check_nrpe.cfg`).
+""",
+    """
+**Indice 1.** Un fichier de `nrpe.d` (`allowed_hosts`, `command[…]`) et l'emploi de `check_nrpe` dans
+Nagios sont dans la section @@ref:nrpe@@ ; pour les processus, lisez les exemples à la fin de
+`check_procs --help`.
+""": """
+**Hint 1.** A file of `nrpe.d` (`allowed_hosts`, `command[…]`) and the use of `check_nrpe` in Nagios are
+in section @@ref:nrpe@@; for the processes, read the examples at the end of `check_procs --help`.
+""",
+    """
+**Indice 2.**
+
+- `Connection reset by peer` : l'agent refuse `monitor`. Le nom du fichier finit-il par `.cfg` ? l'agent
+  a-t-il été relancé ? À son démarrage, `journalctl -u nagios-nrpe-server` montre la liste qu'il a
+  vraiment lue (`Allowing connections from:`).
+- `NRPE: Command '…' not defined` : ce nom n'est dans aucun `command[…]` lu par l'agent.
+  `NRPE: Unable to read output` : le chemin du greffon est faux, ou l'utilisateur `nagios` ne peut pas
+  l'exécuter.
+- Le signe `%` se met après chacun des deux seuils de `check_disk` : sans lui, ce sont des mébioctets.
+- `-c` de `check_procs` est une **plage** : `-c 1` accepte au plus un processus
+  (`PROCS CRITICAL: … processes with command name 'nginx'`). Il faut la plage « au moins un ».
+""": """
+**Hint 2.**
+
+- `Connection reset by peer`: the agent refuses `monitor`. Does the name of the file end with `.cfg`? was
+  the agent restarted? When it starts, `journalctl -u nagios-nrpe-server` shows the list it has really
+  read (`Allowing connections from:`).
+- `NRPE: Command '…' not defined`: this name is in no `command[…]` read by the agent.
+  `NRPE: Unable to read output`: the path of the plugin is wrong, or the user `nagios` cannot execute it.
+- The `%` sign goes after each of the two thresholds of `check_disk`: without it, they are mebibytes.
+- `-c` of `check_procs` is a **range**: `-c 1` accepts at most one process
+  (`PROCS CRITICAL: … processes with command name 'nginx'`). You need the range "at least one".
+""",
+    """
+**Indice 3.** Sur `web1`, dans `{nrpe_d}/lab.cfg` :
+
+```
+{nrpe}
+```
+
+Sur `db1`, le même fichier avec `labdb` à la place de `nginx`. Sur les deux :
+`systemctl restart nagios-nrpe-server`.
+
+Sur `monitor`, à la suite de `{lab_cfg}` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""": """
+**Hint 3.** On `web1`, in `{nrpe_d}/lab.cfg`:
+
+```
+{nrpe}
+```
+
+On `db1`, the same file with `labdb` in place of `nginx`. On both: `systemctl restart nagios-nrpe-server`.
+
+On `monitor`, at the end of `{lab_cfg}`:
+
+```
+{conf}
+```
+
+then `nagios4 -v /etc/nagios4/nagios.cfg` and `systemctl reload nagios4`.
 """,
     """
 **Solution.** `{nrpe_d}/lab.cfg` sur `web1` (sur `db1` : `-C labdb`) :
@@ -2819,6 +3381,80 @@ that answers the community `{community}` (SNMPv2c).
 4. define a Nagios command for this test and the service **`IF-DMZ`** on `router`.
 """,
     """
+**Indice 1.** Les OID (emplacement, contact, noms, états, index d'après l'adresse), `check_snmp` et
+l'écriture d'une plage sont dans la section @@ref:snmp@@ ; la définition d'une commande, dans la section
+@@ref:objects@@.
+""": """
+**Hint 1.** The OIDs (location, contact, names, states, index from the address), `check_snmp` and the
+way to write a range are in section @@ref:snmp@@; the definition of a command, in section @@ref:objects@@.
+""",
+    """
+**Indice 2.**
+
+- L'index se lit en une fois : l'OID de `ipAdEntIfIndex` suivi de l'adresse du routeur côté `dmz`. Ce
+  n'est pas le numéro qui figure dans le nom de l'interface.
+- Un service OK ne prouve rien ici : les autres interfaces du routeur sont *up* aussi. Vérifiez l'index.
+- Sans `-c`, `check_snmp` répond `SNMP OK` sans comparer la valeur à quoi que ce soit.
+- `No valid data returned (No Such Instance …)` : l'index ou l'OID est faux. `Plugin timed out` : la
+  communauté est fausse, le routeur ne répond pas.
+""": """
+**Hint 2.**
+
+- The index is read in one go: the OID of `ipAdEntIfIndex` followed by the address of the router on the
+  `dmz` side. It is not the number found in the name of the interface.
+- An OK service proves nothing here: the other interfaces of the router are *up* too. Check the index.
+- Without `-c`, `check_snmp` answers `SNMP OK` without comparing the value with anything.
+- `No valid data returned (No Such Instance …)`: the index or the OID is wrong. `Plugin timed out`: the
+  community is wrong, the router does not answer.
+""",
+    """
+**Indice 3.** Sur `monitor`, l'emplacement et le contact, la liste des interfaces, puis l'index N (le
+nombre qui suit `INTEGER:`) :
+
+```
+snmpget -v2c -c {community} router .1.3.6.1.2.1.1.6.0 .1.3.6.1.2.1.1.4.0
+snmpwalk -v2c -c {community} router .1.3.6.1.2.1.2.2.1.2
+snmpget -v2c -c {community} router {index_oid}.{router_dmz}
+```
+
+Le greffon à la main, avec cet index à la place de N :
+
+```
+/usr/lib/nagios/plugins/check_snmp -H router -P 2c -C {community} -o {status_oid}.N -c 1:1 -l ifOperStatus
+```
+
+Puis, à la suite de `{lab_cfg}`, toujours avec l'index à la place de N à la fin de `check_command` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""": """
+**Hint 3.** On `monitor`, the location and the contact, the list of the interfaces, then the index N
+(the number after `INTEGER:`):
+
+```
+snmpget -v2c -c {community} router .1.3.6.1.2.1.1.6.0 .1.3.6.1.2.1.1.4.0
+snmpwalk -v2c -c {community} router .1.3.6.1.2.1.2.2.1.2
+snmpget -v2c -c {community} router {index_oid}.{router_dmz}
+```
+
+The plugin by hand, with this index in place of N:
+
+```
+/usr/lib/nagios/plugins/check_snmp -H router -P 2c -C {community} -o {status_oid}.N -c 1:1 -l ifOperStatus
+```
+
+Then, at the end of `{lab_cfg}`, again with the index in place of N at the end of `check_command`:
+
+```
+{conf}
+```
+
+then `nagios4 -v /etc/nagios4/nagios.cfg` and `systemctl reload nagios4`.
+""",
+    """
 **Solution.** `snmpget -v2c -c {community} router {index_oid}.{router_dmz}` donne l'index N, puis :
 
 ```
@@ -2877,6 +3513,15 @@ define service {{
 - contact announced by the router (`sysContact`): @@{syscontact:.+}@@
 """,
     """
+**Indice 1.** Les deux textes sont ceux qui suivent `STRING:` dans les réponses de `snmpget` ; les OID de
+`sysLocation` et de `sysContact` sont dans la première ligne du tableau de la section @@ref:snmp@@.
+Recopiez chaque texte en entier.
+""": """
+**Hint 1.** The two texts are those that follow `STRING:` in the answers of `snmpget`; the OIDs of
+`sysLocation` and `sysContact` are in the first row of the table of section @@ref:snmp@@. Copy each text
+in full.
+""",
+    """
 **Réponses.** `{syslocation}` ; `{syscontact}`.
 """: """
 **Answers.** `{syslocation}`; `{syscontact}`.
@@ -2924,6 +3569,79 @@ Try it with test files and `runuser -u nagios -- {plugin} -w 10 -c 20 -f /tmp/te
 1. publish it through NRPE under the name `check_queue`, with the thresholds {queue_warn} and
    {queue_crit};
 2. add the service **`QUEUE`** on `db1` in Nagios.
+""",
+    """
+**Indice 1.** Le squelette d'un greffon et ses règles sont dans la section @@ref:writing@@, les codes de
+retour et la forme de la donnée de performance dans la section @@ref:plugins@@, la publication d'une
+commande dans la section @@ref:nrpe@@.
+""": """
+**Hint 1.** The skeleton of a plugin and its rules are in section @@ref:writing@@, the return codes and
+the form of the performance data in section @@ref:plugins@@, the publication of a command in section
+@@ref:nrpe@@.
+""",
+    """
+**Indice 2.**
+
+- Traitez les cas UNKNOWN **d'abord** : un seuil absent, un fichier illisible, un contenu qui n'est pas un
+  entier. Sinon le test `-ge` écrit `Illegal number: abc` sur la sortie d'erreur, échoue, et le programme
+  continue jusqu'à `QUEUE OK - abc`.
+- Comparez ensuite avec C, puis avec W : dans l'autre ordre, une valeur critique sort en WARNING.
+- Essayez une valeur sous, sur et au-dessus de chaque seuil, puis un texte, un fichier absent et l'appel
+  sans seuil, avec `echo $?` à chaque fois.
+- `runuser: failed to execute … Permission denied`, ou `NRPE: Unable to read output` à travers l'agent :
+  le greffon n'est pas exécutable par `nagios`.
+""": """
+**Hint 2.**
+
+- Handle the UNKNOWN cases **first**: a missing threshold, an unreadable file, a content that is not an
+  integer. Otherwise the test `-ge` writes `Illegal number: abc` on the error output, fails, and the
+  program goes on to `QUEUE OK - abc`.
+- Then compare with C, then with W: in the other order, a critical value comes out as WARNING.
+- Try a value below, on and above each threshold, then a text, a missing file and the call without a
+  threshold, with `echo $?` each time.
+- `runuser: failed to execute … Permission denied`, or `NRPE: Unable to read output` through the agent:
+  the plugin cannot be executed by `nagios`.
+""",
+    """
+**Indice 3.** Sur `db1`, dans `{plugin}` :
+
+```
+{script}
+```
+
+puis `chmod 755 {plugin}`. À la suite du fichier `{nrpe_d}/lab.cfg` de `db1` (partie 4) :
+
+```
+command[check_queue]={plugin} -w {queue_warn} -c {queue_crit}
+```
+
+puis `systemctl restart nagios-nrpe-server`. Sur `monitor`, à la suite de `{lab_cfg}` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""": """
+**Hint 3.** On `db1`, in `{plugin}`:
+
+```
+{script}
+```
+
+then `chmod 755 {plugin}`. At the end of the file `{nrpe_d}/lab.cfg` of `db1` (part 4):
+
+```
+command[check_queue]={plugin} -w {queue_warn} -c {queue_crit}
+```
+
+then `systemctl restart nagios-nrpe-server`. On `monitor`, at the end of `{lab_cfg}`:
+
+```
+{conf}
+```
+
+then `nagios4 -v /etc/nagios4/nagios.cfg` and `systemctl reload nagios4`.
 """,
     """
 **Solution.** `{plugin}` (droits 755) :
@@ -3002,6 +3720,88 @@ with the command `{sms} NUMBER "message"` (try it, then read `{outbox}`).
    receive? Apply `repair`.
 """,
     """
+**Indice 1.** Le contact, le groupe de contacts, une commande de notification complète, le tableau des
+filtres avec leurs lettres et la liste des macros sont dans la section @@ref:notifications@@ ; l'héritage
+par les gabarits, dans la section @@ref:objects@@.
+""": """
+**Hint 1.** The contact, the contact group, a complete notification command, the table of the filters
+with their letters and the list of the macros are in section @@ref:notifications@@; inheritance through
+the templates, in section @@ref:objects@@.
+""",
+    """
+**Indice 2.**
+
+- Essayée en root, la passerelle crée `{outbox}` au nom de root, et Nagios ne peut plus y écrire : aucun
+  SMS n'arrive, et son journal cite `sms-send: … Permission denied`. Regardez `ls -l {outbox}`. L'essai
+  fidèle est `runuser -u nagios -- {sms} 0600000000 essai`.
+- `Contact '…' has no host notification commands defined!` : le contact a besoin des deux commandes, celle
+  des hôtes et celle des services.
+- Destinataires et `notification_options` s'héritent : écrits dans les gabarits que vos objets utilisent,
+  ils valent pour tous. `lab-host` et `lab-service` fixent déjà des options, plus larges que celles
+  demandées.
+- Une panne n'est notifiée qu'à l'état HARD, au troisième échec : comptez une minute entre `incident_db`
+  et le SMS, et suivez les lignes `SERVICE ALERT` du journal.
+""": """
+**Hint 2.**
+
+- Tried as root, the gateway creates `{outbox}` in root's name, and Nagios can no longer write to it: no
+  SMS arrives, and its log quotes `sms-send: … Permission denied`. Look at `ls -l {outbox}`. The faithful
+  trial is `runuser -u nagios -- {sms} 0600000000 test`.
+- `Contact '…' has no host notification commands defined!`: the contact needs both commands, the one of
+  the hosts and the one of the services.
+- Recipients and `notification_options` are inherited: written in the templates your objects use, they
+  apply to all of them. `lab-host` and `lab-service` already set options, wider than the ones requested.
+- A failure is notified only in the HARD state, at the third failed check: allow one minute between
+  `incident_db` and the SMS, and follow the `SERVICE ALERT` lines of the log.
+""",
+    """
+**Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}` :
+
+```
+{conf}
+```
+
+Dans `{templates}`, remplacez la ligne `notification_options` du gabarit `{host_template}` par :
+
+```
+    notification_options      d,r
+    contact_groups            {contactgroup}
+```
+
+et celle du gabarit `{service_template}` par :
+
+```
+    notification_options      c,r
+    contact_groups            {contactgroup}
+```
+
+Si vous avez essayé la passerelle en root : `chown nagios: {outbox}`. Puis
+`nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+""": """
+**Hint 3.** On `monitor`, at the end of `{lab_cfg}`:
+
+```
+{conf}
+```
+
+In `{templates}`, replace the line `notification_options` of the template `{host_template}` with:
+
+```
+    notification_options      d,r
+    contact_groups            {contactgroup}
+```
+
+and that of the template `{service_template}` with:
+
+```
+    notification_options      c,r
+    contact_groups            {contactgroup}
+```
+
+If you tried the gateway as root: `chown nagios: {outbox}`. Then `nagios4 -v /etc/nagios4/nagios.cfg` and
+`systemctl reload nagios4`.
+""",
+    """
 **Solution.** Dans `{lab_cfg}` :
 
 ```
@@ -3046,6 +3846,17 @@ options).
   @@{unreachable:>UP>>>up|DOWN>>>down|UNREACHABLE>>>unreachable|PENDING>>>pending}@@
 """,
     """
+**Indice 1.** Appliquez `incident_router` et attendez environ deux minutes, puis lisez l'état des deux
+serveurs sur la page *Hosts* de l'interface, ou sur leurs lignes `HOST ALERT` du journal : celles qui
+portent HARD, les premières (SOFT) pouvant montrer un autre état. La section @@ref:states@@ explique le
+rôle de `parents` dans ce cas.
+""": """
+**Hint 1.** Apply `incident_router` and wait about two minutes, then read the state of the two servers
+on the *Hosts* page of the interface, or on their `HOST ALERT` lines of the log: those that carry HARD,
+since the first ones (SOFT) may show another state. Section @@ref:states@@ explains the role of `parents`
+in this case.
+""",
+    """
 **Réponse.** UNREACHABLE.
 """: """
 **Answer.** UNREACHABLE.
@@ -3084,6 +3895,54 @@ arrive.
    and watch the service in the interface;
 3. wait {freshness} seconds without sending anything: what happens to the service? What does the
    log say?
+""",
+    """
+**Indice 1.** Les directives d'un service passif, celles de la fraîcheur et la commande de secours sont
+dans la section @@ref:passive@@ ; `check_dummy` est dans le tableau de la section @@ref:plugins@@.
+""": """
+**Hint 1.** The directives of a passive service, those of the freshness and the fallback command are in
+section @@ref:passive@@; `check_dummy` is in the table of section @@ref:plugins@@.
+""",
+    """
+**Indice 2.**
+
+- Le gabarit `lab-service` active les contrôles actifs : redéfinissez la directive dans le service. Sinon
+  Nagios lance la commande de secours toutes les 30 secondes, et `BACKUP` devient CRITICAL sans attendre.
+- Même passif, le service garde un `check_command`, celui que lance le contrôle de fraîcheur. Sans lui :
+  `Service description, host name, or check command is NULL`.
+- Mettez entre guillemets le message de `check_dummy`, qui contient des espaces.
+- `Passive check result was received for service '…' on host 'db1', but the service could not be found!`
+  dans le journal : le nom envoyé au tube n'est pas exactement celui du service.
+""": """
+**Hint 2.**
+
+- The template `lab-service` enables the active checks: set the directive again in the service. Otherwise
+  Nagios runs the fallback command every 30 seconds, and `BACKUP` becomes CRITICAL without waiting.
+- Even passive, the service keeps a `check_command`, the one that the freshness check runs. Without it:
+  `Service description, host name, or check command is NULL`.
+- Put the message of `check_dummy` between double quotes: it contains spaces.
+- `Passive check result was received for service '…' on host 'db1', but the service could not be found!`
+  in the log: the name sent to the pipe is not exactly that of the service.
+""",
+    """
+**Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}` :
+
+```
+{conf}
+```
+
+puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`. Envoyez le résultat à la main
+avec la commande `printf` de l'énoncé, puis suivez `/var/log/nagios4/nagios.log` pendant {freshness}
+secondes.
+""": """
+**Hint 3.** On `monitor`, at the end of `{lab_cfg}`:
+
+```
+{conf}
+```
+
+then `nagios4 -v /etc/nagios4/nagios.cfg` and `systemctl reload nagios4`. Send the result by hand with the
+`printf` command of the question, then follow `/var/log/nagios4/nagios.log` for {freshness} seconds.
 """,
     """
 **Solution.**

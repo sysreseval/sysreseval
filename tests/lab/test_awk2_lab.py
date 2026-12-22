@@ -15,6 +15,7 @@ import pytest
 
 import linux_admin_helpers as h
 import program_check as pc
+from SRE.instructor_text import keep_fragments
 
 FILE = 'awk2.py'
 PARTS = {'part1': 10, 'part2': 12, 'part3': 10, 'bonus': 4}
@@ -373,7 +374,9 @@ class TestTexts:
     def test_solutions_shown_to_the_instructor_only(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=False)
         shown = ''.join(h.text(q.description) for q in grade.get_questions_ordered())
-        assert 'Solution' not in shown and 'For the instructor' not in shown and 'gsub(/^[ \\t]+' not in shown
+        assert 'Solution' not in shown and 'For the instructor' not in shown
+        # without the hints: the last level gives the program
+        assert 'gsub(/^[ \\t]+' not in keep_fragments(shown, instructor=True, hints=0)
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
         shown = ''.join(h.text(q.description) for q in grade.get_questions_ordered())
         assert all(lab.solution(p.name, data) in shown for p in lab.PROGRAMS)

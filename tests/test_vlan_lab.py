@@ -15,12 +15,13 @@ from pathlib import Path
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src' / 'tools'))
+sys.path.insert(0, str(Path(__file__).parent / 'lab'))
 
 import strip_instructor  # noqa: E402
+from hint_helpers import has_solution  # noqa: E402
 
 _LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / '_DRAFT_misc' / 'vlan.py'
 
@@ -372,7 +373,7 @@ def test_translations(lab, data, tmp_pub_dir):
     grade, ns = _simulate(lab, data, tmp_pub_dir, _synthetic, instructor_mode=True)
     for q in grade.get_questions_ordered():
         fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
-        assert has_instructor(fr) and has_instructor(en) and fr != en, _text(q.title)
+        assert has_solution(fr) and has_solution(en) and fr != en, _text(q.title)
         assert "{'" not in en and not re.search(r"(?<![{%$])\{[a-z_][a-z_0-9]*\}(?!\})", en), en[:80]
     for e in grade.get_grade_list():
         assert _text(e.description, 'en') != _text(e.description, 'fr'), _text(e.description)
@@ -543,7 +544,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     assert 'Plan du TP' not in info           # and so does the summary of the questions
     questions = list(grade.get_questions_ordered())
     assert len(questions) == 10
-    with_instructor = [q for q in questions if has_instructor(_text(q.description))]
+    with_instructor = [q for q in questions if has_solution(_text(q.description))]
     assert len(with_instructor) == 10
     all_text = info + "".join(_text(q.description) for q in questions)
     assert "{'" not in all_text and not re.search(r"\{[a-z_0-9]+\}", all_text)
@@ -556,7 +557,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
         assert "{'" not in desc and not re.search(r"\{[a-z_]+\}", desc)
     grade2, ns2 = _simulate(lab, data, tmp_pub_dir, _synthetic, instructor_mode=False)
     student_text = _text(ns2.informations) + "".join(_text(q.description) for q in grade2.get_questions_ordered())
-    assert not has_instructor(student_text) and 'Pour l\'enseignant' not in student_text
+    assert not has_solution(student_text) and 'Pour l\'enseignant' not in student_text
 
 
 def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):

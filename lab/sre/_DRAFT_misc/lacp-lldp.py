@@ -45,7 +45,7 @@ from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict, List, Optional
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_mac_address
 from net_config import set_ip_forward
@@ -1061,6 +1061,36 @@ LLDP (sections @@ref:lldp@@ et @@ref:lldpd@@).
 L'évaluation interroge les équipements d'en face : les deux switchs doivent vous voir avec cette
 description, le boîtier de l'opérateur ne doit pas vous voir.
 """).format(descr=d.srv_descr)
+            + hint(tr("""
+**Indice 1.** Les commandes de configuration de `lldpd`, et la façon de les écrire dans `/etc/lldpd.d/`,
+sont dans la section @@ref:lldpd@@ ; pourquoi se taire du côté de l'opérateur, à la fin de la section
+@@ref:lldp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans le fichier, une commande par ligne, sans le mot `lldpcli`, et la description entre guillemets.
+  Une ligne mal écrite n'arrête pas `lldpd` : il démarre sans elle, et annonce la description du
+  système.
+- Vérifiez ce que vous annoncez avec `lldpcli show interfaces` : `SysDescr` doit être le texte demandé,
+  et `Administrative status` doit être `RX only` pour `eth2`, `RX and TX` pour les deux autres.
+- `unable to connect to socket /run/lldpd.socket` : `lldpd` ne tourne pas.
+- Rien dans `lldpcli show neighbors` ? Attendez : chaque voisin n'apparaît qu'à sa prochaine annonce.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lldp_srv`, dans `/etc/lldpd.d/sre.conf` :
+
+```
+{conf}```
+
+puis (la première ligne ne sert que si `lldpd` tourne déjà) :
+
+```
+pkill -x lldpd
+sleep 1
+lldpd
+```
+""").format(conf=self.net_scheme.lldp_conf()), level=3)
             + instructor(tr("""
 **Solution.** Fichier `/etc/lldpd.d/sre.conf` sur `lldp_srv` :
 
@@ -1085,6 +1115,32 @@ Relevez dans `lldpcli show neighbors` ce que les switchs annoncent :
 - `eth0` de `lldp_srv` arrive sur le switch @@{core1_name:[A-Za-z0-9._-]+}@@, port @@{core1_port:[A-Za-z0-9/._-]+}@@ ; son adresse d'administration est @@{core1_mgmt:[0-9.]+}@@
 - `eth1` de `lldp_srv` arrive sur le switch @@{core2_name:[A-Za-z0-9._-]+}@@, port @@{core2_port:[A-Za-z0-9/._-]+}@@ ; son adresse d'administration est @@{core2_mgmt:[0-9.]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le sens de chaque information (nom du système, identifiant du port, adresse
+d'administration) est dans la liste des TLV de la section @@ref:lldp@@ ; les commandes pour les lire, au
+début de la section @@ref:lldpd@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Chaque voisin commence par une ligne `Interface:` : c'est **votre** interface, celle qui a reçu
+  l'annonce.
+- `PortDescr` n'est pas le port, mais un commentaire laissé par l'administrateur du switch. `ChassisID`
+  est une adresse MAC, pas une adresse d'administration.
+- Le mot qui précède l'identifiant du port (`local`, `mac`, `ifname`) dit seulement de quel type il
+  est : ne le recopiez pas.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lldp_srv`, un câble après l'autre :
+
+```
+lldpcli show neighbors ports eth0
+lldpcli show neighbors ports eth1
+```
+
+Le nom est sur la ligne `SysName`, le port sur la ligne `PortID` (ce qui suit `local`), l'adresse
+d'administration sur la ligne `MgmtIP`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `{core1}`, port `{port1}`, `{mgmt1}` ; `{core2}`, port `{port2}`, `{mgmt2}` (lignes
 `SysName`, `PortID` et `MgmtIP`).
@@ -1106,6 +1162,30 @@ d'attente) :
 - durée de vie (TTL) annoncée, en secondes : @@{ttl:[0-9]+}@@
 - intervalle entre deux LLDPDU d'un même switch, en secondes : @@{interval:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** La trame et les valeurs par défaut du protocole sont décrites dans la section
+@@ref:lldp@@ ; la capture les montre toutes les quatre.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Deux machines émettent sur ce câble, le switch et vous (si `lldpd` tourne) : la source est l'adresse
+  avant le `>`. La vôtre est celle de `ip link show eth0`.
+- L'option `-e` de `tcpdump` montre l'en-tête Ethernet, `-v` le détail des TLV : sans elles, il manque
+  des réponses.
+- Le TTL n'est pas l'intervalle : pour l'intervalle, comparez l'heure de deux trames **de la même
+  source**.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lldp_srv` (comptez une à deux minutes) :
+
+```
+tcpdump -n -e -v -c 4 -i eth0 ether proto 0x88cc
+```
+
+L'adresse de destination suit le `>`, l'EtherType est entre parenthèses juste après, le TTL est sur la
+ligne `Time to Live TLV`. L'intervalle est la différence entre les heures de deux trames du switch.
+"""), level=3)
             + instructor(tr("""
 **Solution.** `{mac}` (*nearest bridge*) ; `0x88cc` ; {ttl} s ; {interval} s (TTL = intervalle × 4).
 """).format(mac=LLDP_MAC, ttl=LLDP_TTL, interval=LLDP_TX_INTERVAL)),
@@ -1164,6 +1244,30 @@ Chaque évaluation coupe elle-même ce câble pendant {cut} s pendant que `ab_sr
 vers `ab_gw` toutes les 100 ms : moins de 2 s de pertes sont tolérées. Une coupure laissée en
 place par `ab_cut` n'est pas levée par l'évaluation.
 """).format(gw=d.ips.ab_gw.ip, gw_name='ab_gw', bond=BOND, srv=d.ips.ab_srv, arp=ARP_INTERVAL, cut=CUT_SECONDS)
+            + hint(tr("""
+**Indice 1.** La création d'un bond et l'ajout de ses membres sont dans la section @@ref:linux@@ ; le
+membre préféré, dans la section @@ref:modes@@ ; les deux surveillances, dans la section
+@@ref:monitoring@@. L'aide-mémoire (section @@ref:cheatsheet@@) donne la ligne de création complète.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Device can not be enslaved while up` : arrêtez l'interface juste avant de l'ajouter ; le bond la
+  remet en marche.
+- L'adresse se met sur `{bond}`, avec son préfixe, et `{bond}` doit être mis en marche.
+- Pendant une coupure, lisez dans `/proc/net/bonding/{bond}` la ligne `Currently Active Slave`, puis le
+  `MII Status` de chaque membre.
+- Vérifiez la surveillance en vigueur avec `ip -d link show {bond}` : `miimon 0`, puis l'intervalle et
+  la cible ARP. Vos essais finis, appliquez `ab_uncut` : l'évaluation ne lève pas votre coupure.
+""").format(bond=BOND), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ab_srv`, directement avec la surveillance ARP (si `{bond}` existe déjà avec `miimon`,
+la commande du point 3 suffit) :
+
+```
+{cmds}
+```
+""").format(cmds="\n".join(self.net_scheme.cmds_ab()), bond=BOND), level=3)
             + instructor(tr("""
 **Solution** (directement avec la surveillance ARP) sur `ab_srv` :
 {cmds}
@@ -1184,6 +1288,40 @@ requêtes ARP vers `ab_gw` restent sans réponse, `eth0` est déclarée en panne
 - pourquoi ? @@{why:>eth0 garde sa porteuse : miimon ne teste que le lien local, pas le chemin>>>carrier|miimon n'est pas actif par défaut>>>default|la coupure est trop courte pour miimon>>>short}@@
 - après une bascule sur `eth1`, l'adresse MAC de `bond0` : @@{mac:>ne change pas : tous les membres portent l'adresse du bond, un ARP gratuit annonce le nouveau chemin aux switchs>>>same|devient celle de eth1 : ab_gw doit refaire une requête ARP>>>eth1|est tirée au hasard>>>random}@@
 """)
+            + hint(tr("""
+**Indice 1.** Ce que `miimon` regarde, et ce qu'il ne regarde pas, est au début de la section
+@@ref:monitoring@@ ; l'adresse MAC d'un bond, à la fin de la section @@ref:modes@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Refaites la coupure en regardant trois choses en même temps : les réponses au `ping`, le membre actif
+  (`/proc/net/bonding/{bond}`), et l'état de `eth0` dans `ip -br link` (cherchez `LOWER_UP`).
+- `ab_cut` jette les trames dans le switch : demandez-vous ce que `ab_srv` peut en voir **sans rien
+  envoyer**.
+- Pour l'adresse MAC, il faut une vraie bascule, donc la surveillance ARP : comparez
+  `ip -br link show {bond}` avant et pendant la coupure.
+""").format(bond=BOND), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ab_srv`, revenez un moment à `miimon` seul :
+
+```
+ip link set {bond} type bond arp_interval 0 miimon 100
+```
+
+Lancez `ping ab_gw` dans un terminal, appliquez `ab_cut`, et lisez dans un autre :
+
+```
+grep -E 'Active Slave|MII Status' /proc/net/bonding/{bond}
+ip -br link
+```
+
+Appliquez `ab_uncut`, remettez la surveillance ARP, puis recommencez avec les deux mêmes lectures :
+
+```
+ip link set {bond} type bond miimon 0 arp_interval {arp} arp_ip_target {gw}
+```
+""").format(bond=BOND, arp=ARP_INTERVAL, gw=d.ips.ab_gw.ip), level=3)
             + instructor(tr("""
 **Solution.** Le bond reste sur `eth0` ; `eth0` garde sa porteuse (seul le lien local est testé) ;
 l'adresse MAC ne change pas (ARP gratuit par `eth1`).
@@ -1238,6 +1376,32 @@ switch, l'agrégat **`{sw_bond}`** est déjà configuré : mode `802.3ad`, `lacp
 L'évaluation vérifie l'agrégat aux deux bouts et envoie 64 flux UDP de `lacp_srv` vers `lacp_pc` :
 chacun des deux membres doit en transporter au moins {min_link}.
 """).format(sw_bond=SW_BOND, pc=d.ips.lacp_pc.ip, bond=BOND, srv=d.ips.lacp_srv, min_link=MIN_PER_LINK)
+            + hint(tr("""
+**Indice 1.** La création d'un bond LACP, de bout en bout, est l'exemple de la section @@ref:linux@@ ;
+le choix de la politique de répartition est dans le tableau de la section @@ref:hashing@@, le rythme des
+LACPDU et l'agrégateur dans la section @@ref:lacp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Donnez toutes les options à la création. `unable to set option because the bond is up` (pour
+  `lacp_rate`) : arrêtez le bond avant de changer l'option ; `because the bond device has slaves` (pour
+  le mode) : supprimez-le et recréez-le.
+- `ip -d link show {bond}` résume l'agrégat : `ad_num_ports` doit valoir 2, et `ad_partner_mac` être
+  l'adresse de `{sw_bond}` (`ip link show {sw_bond}` sur `lacp_sw`). Il faut quelques secondes.
+- Sans politique choisie, `ip -d link show {bond}` montre `xmit_hash_policy layer2` : quatre flux ne
+  vont alors pas plus vite qu'un seul. Cette option se change à chaud.
+- Après l'essai du point 3, n'oubliez pas de remettre `eth1` en marche.
+""").format(bond=BOND, sw_bond=SW_BOND), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lacp_srv` :
+
+```
+{cmds}
+```
+
+Quelques secondes plus tard, `ping lacp_pc` doit répondre.
+""").format(cmds="\n".join(self.net_scheme.cmds_lacp())), level=3)
             + instructor(tr("""
 **Solution** sur `lacp_srv` :
 {cmds}
@@ -1265,6 +1429,34 @@ source est le switch) :
 - clé de l'acteur : @@{key:[0-9]+}@@
 - intervalle entre deux LACPDU, en secondes : @@{interval:[0-9]+([.,][0-9]+)?}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le contenu d'une LACPDU (acteur, partenaire, identifiant système, clé) et le rythme des
+envois sont dans la section @@ref:lacp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Votre machine en émet aussi : gardez une trame dont l'acteur (`System`, sous *Actor Information*) n'a
+  pas l'adresse de `{bond}`.
+- L'**acteur** est toujours l'émetteur de la trame. Dans une trame du switch, le bloc *Partner
+  Information*, c'est vous.
+- La clé (`Key`) n'est ni le numéro du port (`Port`) ni sa priorité (`Port Priority`) ; la priorité
+  demandée est celle du système (`System Priority`).
+- L'intervalle se mesure entre deux trames de la même source.
+""").format(bond=BOND), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lacp_srv` :
+
+```
+ip -br link show {bond}
+tcpdump -n -e -vv -c 4 -i eth0 ether proto 0x8809
+```
+
+Dans une trame du switch (celle dont l'acteur n'est pas votre machine) : la destination suit le `>`,
+l'EtherType est entre parenthèses après `Slow Protocols`, et la première ligne sous
+`Actor Information TLV` donne `System`, `System Priority` et `Key`. L'intervalle est la différence entre
+les heures de deux trames du switch, arrondie à la seconde.
+""").format(bond=BOND), level=3)
             + instructor(tr("""
 **Solution.** `{dst}` (*slow protocols*) ; `0x8809` ; `{system}` (la MAC de `po1`, celle de `eth0`
 de `lacp_sw`, son premier membre), priorité {priority} ; clé {key} (10 Gbit/s, duplex intégral) ;
@@ -1281,6 +1473,45 @@ de `lacp_sw`, son premier membre), priorité {priority} ; clé {key} (10 Gbit/s,
 - débit d'un flux `iperf3`, en Mbit/s : @@{single:[0-9]+([.,][0-9]+)?}@@ ; de quatre flux (`-P 4`, ligne `SUM` du récepteur) : @@{multi:[0-9]+([.,][0-9]+)?}@@
 - `eth1` arrêtée sur `lacp_srv` seulement : au bout de combien de secondes environ `lacp_sw` la déclare-t-il non synchronisée (sa porteuse ne tombe pas de son côté) ? @@{seconds:[0-9]+([.,][0-9]+)?}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les mesures d'un et de quatre flux sont commentées à la fin de la section
+@@ref:hashing@@ ; l'expiration des informations du partenaire, selon le rythme des LACPDU, est dans la
+section @@ref:lacp@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Prenez la ligne `receiver` ; avec `-P 4`, la ligne `[SUM]`, pas celle d'un flux.
+- Quatre flux pas plus rapides qu'un seul : ils sont tombés sur le même membre, ou la politique de
+  répartition ne regarde pas les ports. Recommencez deux ou trois fois avant de conclure.
+- `the server is busy running a test` : l'essai précédent n'est pas terminé sur `lacp_pc`, attendez
+  quelques secondes.
+- Pour la panne, regardez `eth1` **sur `lacp_sw`**, avant d'arrêter celle de `lacp_srv` : son interface
+  reste `UP`, c'est l'état LACP qui change.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lacp_srv` :
+
+```
+iperf3 -c lacp_pc | grep receiver
+iperf3 -c lacp_pc -P 4 | grep SUM | tail -n 1
+```
+
+Pour la panne, lancez sur `lacp_sw` (Ctrl-C pour arrêter) :
+
+```
+while sleep 1; do date +%T; ip -d link show eth1 | grep -o 'ad_partner_oper_port_state_str <[^>]*>'; done
+```
+
+puis, sur `lacp_srv` :
+
+```
+date +%T; ip link set eth1 down
+```
+
+Comptez les secondes entre cette heure et la première ligne sans `in_sync`. Terminez par
+`ip link set eth1 up` sur `lacp_srv`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** ~19 Mbit/s et ~38 Mbit/s (deux membres de 20 Mbit/s ; recommencer si les quatre flux
 tombent sur le même membre) ; 3 s (expiration des informations du partenaire en *fast*), avant de la
@@ -1350,6 +1581,33 @@ Les switchs `isl_sw1` et `isl_sw2` sont reliés par deux câbles (`eth1` et `eth
 L'évaluation vérifie les deux agrégats, le pont, et envoie 64 flux UDP dans chaque sens : chacun
 des deux câbles doit en transporter au moins {min_link} dans chaque sens.
 """).format(bond=BOND, min_link=MIN_PER_LINK)
+            + hint(tr("""
+**Indice 1.** La place d'un agrégat dans un pont, et ce que STP en voit, sont dans la section
+@@ref:bridge@@ ; les options du bond, dans l'exemple de la section @@ref:linux@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Avant de rien changer, notez le port bloqué (`bridge link` sur les deux switchs) et le débit : la
+  question suivante les demande.
+- `eth1` et `eth2` quittent le pont et deviennent membres de `{bond}` ; c'est `{bond}`, et lui seul, qui
+  devient port de `br0`. Pas d'adresse IP ici.
+- `Device can not be enslaved while up` : chaque interface doit être arrêtée avant d'être ajoutée.
+- `bridge link show dev {bond}` passe par `listening`, puis `learning`, puis `forwarding` au bout de
+  trente secondes : d'ici là, `isl_pc1` et `isl_pc2` ne se joignent pas.
+- Faites la même chose des deux côtés, puis vérifiez `ad_num_ports 2` avec `ip -d link show {bond}` sur
+  chaque switch.
+""").format(bond=BOND), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `isl_sw1` **et** sur `isl_sw2` :
+
+```
+{cmds}
+```
+
+Attendez que `bridge link show dev {bond}` affiche `forwarding` sur les deux switchs (30 s) avant
+d'évaluer.
+""").format(cmds="\n".join(self.net_scheme.cmds_isl()), bond=BOND), level=3)
             + instructor(tr("""
 **Solution** sur `isl_sw1` **et** sur `isl_sw2` :
 {cmds}
@@ -1373,6 +1631,42 @@ n'est bloqué, quatre flux font ~38 Mbit/s.
             + tr("""- avec l'agrégat : @@{stp_view:>STP ne voit qu'un port (bond0) entre les deux switchs : rien n'est bloqué, les deux câbles servent>>>one_port|STP voit deux ports et en bloque toujours un>>>two_ports|il faut désactiver STP pour que l'agrégat fonctionne>>>stp_off}@@
 - débit de quatre flux de `isl_pc1` vers `isl_pc2`, en Mbit/s, avant l'agrégat : @@{before:[0-9]+([.,][0-9]+)?}@@ ; après : @@{after:[0-9]+([.,][0-9]+)?}@@
 """)
+            + hint(tr("""
+**Indice 1.** Quel lien STP bloque, et ce qu'il voit d'un agrégat, sont dans la section @@ref:bridge@@ ;
+la répartition de quatre flux, à la fin de la section @@ref:hashing@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un seul des quatre ports est bloqué : si `bridge link` ne montre que des ports `forwarding` sur un
+  switch, regardez l'autre.
+- Pour la deuxième réponse, comptez les ports de `br0` qui mènent à l'autre switch dans `bridge link`,
+  avant puis après.
+- Pour les débits, prenez la ligne `[SUM]` … `receiver`. Si l'agrégat est en place et que les quatre
+  flux ne gagnent rien, recommencez : ils ont pu tomber sur le même câble. Vérifiez aussi
+  `xmit_hash_policy` (`ip -d link show {bond}`) sur `isl_sw1`, qui répartit ce sens-là.
+""").format(bond=BOND), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `isl_sw1` et `isl_sw2`, le port dont l'état n'est pas `forwarding` :
+
+```
+bridge link
+```
+
+Sur `isl_pc1`, avant puis après :
+
+```
+iperf3 -c isl_pc2 -P 4 | grep SUM | tail -n 1
+```
+
+Si l'agrégat est déjà fait, défaites-le un moment sur **les deux** switchs, attendez 30 s, mesurez, puis
+refaites-le :
+
+```
+ip link del {bond}
+for i in eth1 eth2; do ip link set $i up; ip link set $i master br0; done
+```
+""").format(bond=BOND), level=3)
             + instructor(tr("""
 **Solution.** `{blocked}` ; STP ne voit qu'un port ; ~19 puis ~38 Mbit/s.
 """).format(blocked=isl_blocked_port(d).replace('_eth', ' eth'))),
@@ -1430,6 +1724,40 @@ tourne sur `fix_sw`), `ping`, `tcpdump`.
 L'évaluation vérifie la configuration, l'agrégat aux deux bouts, et envoie 64 flux UDP de `fix_srv`
 vers `fix_pc` : ils doivent tous arriver, répartis sur les deux câbles.
 """).format(pc=d.ips.fix_pc.ip, bond=BOND, srv=d.ips.fix_srv, sw_bond=SW_BOND)
+            + hint(tr("""
+**Indice 1.** Les commandes qui montrent les options d'un bond et l'état de ses membres sont dans la
+section @@ref:linux@@ ; ce qui fait entrer un membre dans un agrégateur, et ce qui donne sa porteuse au
+bond, dans la section @@ref:lacp@@ ; les modes, dans la section @@ref:modes@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Mettez côte à côte `ip -d link show {bond}` sur `fix_srv` et `ip -d link show {sw_bond}` sur `fix_sw`,
+  et comparez-les option par option à un agrégat LACP de deux membres. L'énoncé dit quels réglages sont
+  bons : inutile de les soupçonner.
+- Comptez les membres aux deux bouts : `ip -br link` marque `SLAVE` ceux qui sont dans un bond.
+- Une erreur en cache une autre, et un `ping` qui répond ne prouve pas que les deux câbles servent.
+  Jugez chaque correction sur `ip -d link show {sw_bond}` : la porteuse, `ad_num_ports`,
+  `ad_partner_mac`.
+- `unable to set option because the bond device has slaves` : cette option ne se change pas à chaud, il
+  faut supprimer le bond et le recréer, avec ses membres **et son adresse**.
+""").format(bond=BOND, sw_bond=SW_BOND), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_srv` :
+
+```
+{srv_cmds}
+```
+
+Sur `fix_sw` :
+
+```
+{sw_cmds}
+```
+
+Quelques secondes plus tard, `ping fix_pc` doit répondre depuis `fix_srv`.
+""").format(srv_cmds="\n".join(self.net_scheme.cmds_fix_srv()),
+                  sw_cmds="\n".join(self.net_scheme.cmds_fix_sw())), level=3)
             + instructor(tr("""
 **Solution.** Sur `fix_srv` (le mode ne change qu'en recréant le bond) :
 {srv_cmds}
@@ -1457,6 +1785,32 @@ agrégateur d'un seul port car `eth1` de `fix_sw` n'est pas membre de `po1`.
             + no_tr("}@@\n")
             + tr("- les deux bouts parlent LACP, mais l'agrégateur de `fix_sw` n'a qu'un port : @@{one_port:")
             + causes + no_tr("}@@\n")
+            + hint(tr("""
+**Indice 1.** La fin de la section @@ref:lacp@@ dit ce que devient un membre qui ne reçoit pas de
+LACPDU, et ce qui décide de la porteuse d'un bond ; la section @@ref:modes@@ dit quels modes parlent
+LACP.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Corrigez **une** erreur à la fois, attendez quelques secondes, et relisez `ip -d link show {sw_bond}`
+  sur `fix_sw` : ce qui vient de changer avait pour cause ce que vous venez de corriger.
+- Pour chaque symptôme, demandez-vous ce que `fix_sw` décide seul, et ce qu'il apprend de l'autre bout.
+- Quatre causes pour trois symptômes : relisez les réglages que l'énoncé de la question précédente donne
+  pour bons.
+""").format(sw_bond=SW_BOND), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `fix_sw`, avant la première correction puis après chacune, les trois symptômes en deux
+commandes :
+
+```
+ip -br link show {sw_bond}
+ip -d link show {sw_bond} | grep -oE 'min_links [0-9]+|ad_num_ports [0-9]+|ad_partner_mac [0-9a-f:]+'
+```
+
+`NO-CARRIER` est sur la ligne de la première, le partenaire et le nombre de ports de l'agrégateur sont
+dans la seconde.
+""").format(sw_bond=SW_BOND), level=3)
             + instructor(tr("""
 **Solution.** `min_links` ; `fix_srv` en `balance-xor` ; `eth1` hors de `po1`.
 """)),
@@ -1504,6 +1858,35 @@ vérifiez que vous joignez l'adresse d'administration du switch (relevée en par
 
 L'évaluation vérifie la sous-interface et lance un `ping` vers le switch.
 """).format(net=d.nets.lldp_mgmt, srv=d.ips.lldp_srv)
+            + hint(tr("""
+**Indice 1.** L'annonce des VLAN fait partie des TLV d'organisation de la section @@ref:lldp@@ ; la
+création d'une sous-interface VLAN est la dernière ligne de l'aide-mémoire (section @@ref:cheatsheet@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La ligne `VLAN` n'apparaît qu'avec le mot `details` : `lldpcli show neighbors` seul ne la montre pas.
+- Prenez le voisin de `eth0` : chaque câble a le sien. `unable to connect to socket` : `lldpd` ne tourne
+  pas, voyez la partie 1. Le VLAN se lit aussi dans une capture (`vlan id` d'une LLDPDU du switch).
+- L'adresse se met sur la sous-interface, pas sur `eth0` ; `ping: connect: Network is unreachable` veut
+  dire que la sous-interface n'est pas en marche, ou n'a pas d'adresse.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lldp_srv`, lisez le numéro qui suit `VLAN:` :
+
+```
+lldpcli show neighbors details ports eth0
+```
+
+puis, ce numéro à la place de `N` :
+
+```
+V=N
+ip link add link eth0 name eth0.$V type vlan id $V
+ip address add {srv} dev eth0.$V
+ip link set eth0.$V up
+```
+""").format(srv=d.ips.lldp_srv), level=3)
             + instructor(tr("""
 **Solution.** Le switch annonce `VLAN: {vlan}` ; sur `lldp_srv` :
 {cmds}
@@ -2199,6 +2582,62 @@ The evaluation queries the devices opposite: both switches must see you with thi
 the operator's box must not see you.
 """,
     """
+**Indice 1.** Les commandes de configuration de `lldpd`, et la façon de les écrire dans `/etc/lldpd.d/`,
+sont dans la section @@ref:lldpd@@ ; pourquoi se taire du côté de l'opérateur, à la fin de la section
+@@ref:lldp@@.
+""": """
+**Hint 1.** The configuration commands of `lldpd`, and how to write them in `/etc/lldpd.d/`, are in
+section @@ref:lldpd@@; why to stay silent on the operator's side, at the end of section @@ref:lldp@@.
+""",
+    """
+**Indice 2.**
+
+- Dans le fichier, une commande par ligne, sans le mot `lldpcli`, et la description entre guillemets.
+  Une ligne mal écrite n'arrête pas `lldpd` : il démarre sans elle, et annonce la description du
+  système.
+- Vérifiez ce que vous annoncez avec `lldpcli show interfaces` : `SysDescr` doit être le texte demandé,
+  et `Administrative status` doit être `RX only` pour `eth2`, `RX and TX` pour les deux autres.
+- `unable to connect to socket /run/lldpd.socket` : `lldpd` ne tourne pas.
+- Rien dans `lldpcli show neighbors` ? Attendez : chaque voisin n'apparaît qu'à sa prochaine annonce.
+""": """
+**Hint 2.**
+
+- In the file, one command per line, without the word `lldpcli`, and the description between quotes. A
+  badly written line does not stop `lldpd`: it starts without it, and announces the description of the
+  system.
+- Check what you announce with `lldpcli show interfaces`: `SysDescr` must be the text asked for, and
+  `Administrative status` must be `RX only` for `eth2`, `RX and TX` for the two others.
+- `unable to connect to socket /run/lldpd.socket`: `lldpd` is not running.
+- Nothing in `lldpcli show neighbors`? Wait: each neighbour appears only at its next announcement.
+""",
+    """
+**Indice 3.** Sur `lldp_srv`, dans `/etc/lldpd.d/sre.conf` :
+
+```
+{conf}```
+
+puis (la première ligne ne sert que si `lldpd` tourne déjà) :
+
+```
+pkill -x lldpd
+sleep 1
+lldpd
+```
+""": """
+**Hint 3.** On `lldp_srv`, in `/etc/lldpd.d/sre.conf`:
+
+```
+{conf}```
+
+then (the first line is useful only if `lldpd` is already running):
+
+```
+pkill -x lldpd
+sleep 1
+lldpd
+```
+""",
+    """
 **Solution.** Fichier `/etc/lldpd.d/sre.conf` sur `lldp_srv` :
 
 ```
@@ -2230,6 +2669,55 @@ Note in `lldpcli show neighbors` what the switches announce:
 - `eth1` of `lldp_srv` arrives on the switch @@{core2_name:[A-Za-z0-9._-]+}@@, port @@{core2_port:[A-Za-z0-9/._-]+}@@; its management address is @@{core2_mgmt:[0-9.]+}@@
 """,
     """
+**Indice 1.** Le sens de chaque information (nom du système, identifiant du port, adresse
+d'administration) est dans la liste des TLV de la section @@ref:lldp@@ ; les commandes pour les lire, au
+début de la section @@ref:lldpd@@.
+""": """
+**Hint 1.** The meaning of each piece of information (system name, port identifier, management
+address) is in the list of TLVs of section @@ref:lldp@@; the commands to read them, at the beginning of
+section @@ref:lldpd@@.
+""",
+    """
+**Indice 2.**
+
+- Chaque voisin commence par une ligne `Interface:` : c'est **votre** interface, celle qui a reçu
+  l'annonce.
+- `PortDescr` n'est pas le port, mais un commentaire laissé par l'administrateur du switch. `ChassisID`
+  est une adresse MAC, pas une adresse d'administration.
+- Le mot qui précède l'identifiant du port (`local`, `mac`, `ifname`) dit seulement de quel type il
+  est : ne le recopiez pas.
+""": """
+**Hint 2.**
+
+- Each neighbour starts with an `Interface:` line: it is **your** interface, the one that received the
+  announcement.
+- `PortDescr` is not the port, but a comment left by the administrator of the switch. `ChassisID` is a
+  MAC address, not a management address.
+- The word before the identifier of the port (`local`, `mac`, `ifname`) only says of which type it is:
+  do not copy it.
+""",
+    """
+**Indice 3.** Sur `lldp_srv`, un câble après l'autre :
+
+```
+lldpcli show neighbors ports eth0
+lldpcli show neighbors ports eth1
+```
+
+Le nom est sur la ligne `SysName`, le port sur la ligne `PortID` (ce qui suit `local`), l'adresse
+d'administration sur la ligne `MgmtIP`.
+""": """
+**Hint 3.** On `lldp_srv`, one cable after the other:
+
+```
+lldpcli show neighbors ports eth0
+lldpcli show neighbors ports eth1
+```
+
+The name is on the `SysName` line, the port on the `PortID` line (what follows `local`), the management
+address on the `MgmtIP` line.
+""",
+    """
 **Solution.** `{core1}`, port `{port1}`, `{mgmt1}` ; `{core2}`, port `{port2}`, `{mgmt2}` (lignes
 `SysName`, `PortID` et `MgmtIP`).
 """: """
@@ -2253,6 +2741,52 @@ waiting):
 - EtherType: @@{ethertype:(0x)?[0-9A-Fa-f]+}@@
 - announced lifetime (TTL), in seconds: @@{ttl:[0-9]+}@@
 - interval between two LLDPDUs of the same switch, in seconds: @@{interval:[0-9]+}@@
+""",
+    """
+**Indice 1.** La trame et les valeurs par défaut du protocole sont décrites dans la section
+@@ref:lldp@@ ; la capture les montre toutes les quatre.
+""": """
+**Hint 1.** The frame and the default values of the protocol are described in section @@ref:lldp@@;
+the capture shows all four of them.
+""",
+    """
+**Indice 2.**
+
+- Deux machines émettent sur ce câble, le switch et vous (si `lldpd` tourne) : la source est l'adresse
+  avant le `>`. La vôtre est celle de `ip link show eth0`.
+- L'option `-e` de `tcpdump` montre l'en-tête Ethernet, `-v` le détail des TLV : sans elles, il manque
+  des réponses.
+- Le TTL n'est pas l'intervalle : pour l'intervalle, comparez l'heure de deux trames **de la même
+  source**.
+""": """
+**Hint 2.**
+
+- Two machines send on this cable, the switch and you (if `lldpd` is running): the source is the address
+  before the `>`. Yours is the one of `ip link show eth0`.
+- The `-e` option of `tcpdump` shows the Ethernet header, `-v` the detail of the TLVs: without them,
+  some answers are missing.
+- The TTL is not the interval: for the interval, compare the time of two frames **from the same
+  source**.
+""",
+    """
+**Indice 3.** Sur `lldp_srv` (comptez une à deux minutes) :
+
+```
+tcpdump -n -e -v -c 4 -i eth0 ether proto 0x88cc
+```
+
+L'adresse de destination suit le `>`, l'EtherType est entre parenthèses juste après, le TTL est sur la
+ligne `Time to Live TLV`. L'intervalle est la différence entre les heures de deux trames du switch.
+""": """
+**Hint 3.** On `lldp_srv` (allow one to two minutes):
+
+```
+tcpdump -n -e -v -c 4 -i eth0 ether proto 0x88cc
+```
+
+The destination address follows the `>`, the EtherType is in parentheses just after it, the TTL is on
+the `Time to Live TLV` line. The interval is the difference between the times of two frames of the
+switch.
 """,
     """
 **Solution.** `{mac}` (*nearest bridge*) ; `0x88cc` ; {ttl} s ; {interval} s (TTL = intervalle × 4).
@@ -2306,6 +2840,51 @@ Each evaluation cuts this cable itself for {cut} s while `ab_srv` sends a `ping`
 evaluation.
 """,
     """
+**Indice 1.** La création d'un bond et l'ajout de ses membres sont dans la section @@ref:linux@@ ; le
+membre préféré, dans la section @@ref:modes@@ ; les deux surveillances, dans la section
+@@ref:monitoring@@. L'aide-mémoire (section @@ref:cheatsheet@@) donne la ligne de création complète.
+""": """
+**Hint 1.** The creation of a bond and the addition of its members are in section @@ref:linux@@; the
+preferred member, in section @@ref:modes@@; the two monitoring methods, in section @@ref:monitoring@@.
+The cheat sheet (section @@ref:cheatsheet@@) gives the complete creation line.
+""",
+    """
+**Indice 2.**
+
+- `Device can not be enslaved while up` : arrêtez l'interface juste avant de l'ajouter ; le bond la
+  remet en marche.
+- L'adresse se met sur `{bond}`, avec son préfixe, et `{bond}` doit être mis en marche.
+- Pendant une coupure, lisez dans `/proc/net/bonding/{bond}` la ligne `Currently Active Slave`, puis le
+  `MII Status` de chaque membre.
+- Vérifiez la surveillance en vigueur avec `ip -d link show {bond}` : `miimon 0`, puis l'intervalle et
+  la cible ARP. Vos essais finis, appliquez `ab_uncut` : l'évaluation ne lève pas votre coupure.
+""": """
+**Hint 2.**
+
+- `Device can not be enslaved while up`: stop the interface just before you add it; the bond starts it
+  again.
+- The address goes on `{bond}`, with its prefix, and `{bond}` must be brought up.
+- During a cut, read in `/proc/net/bonding/{bond}` the line `Currently Active Slave`, then the
+  `MII Status` of each member.
+- Check the monitoring in force with `ip -d link show {bond}`: `miimon 0`, then the interval and the ARP
+  target. Once your experiments are over, apply `ab_uncut`: the evaluation does not lift your cut.
+""",
+    """
+**Indice 3.** Sur `ab_srv`, directement avec la surveillance ARP (si `{bond}` existe déjà avec `miimon`,
+la commande du point 3 suffit) :
+
+```
+{cmds}
+```
+""": """
+**Hint 3.** On `ab_srv`, directly with the ARP monitoring (if `{bond}` already exists with `miimon`,
+the command of item 3 is enough):
+
+```
+{cmds}
+```
+""",
+    """
 **Solution** (directement avec la surveillance ARP) sur `ab_srv` :
 {cmds}
 Avec `miimon` seul, la coupure ne change rien à la porteuse de `eth0` : le bond reste sur `eth0`
@@ -2331,6 +2910,71 @@ takes over (measured: 0.6 s of loss); at the end of the cut, `eth0` becomes acti
 - with `miimon` alone, during the cut of `ab_cut`: @@{miimon_cut:>the bond stays on eth0: all the traffic is lost during the cut>>>stays|the bond fails over to eth1 in less than a second>>>switches|the bond keeps flapping between eth0 and eth1>>>flaps}@@
 - why? @@{why:>eth0 keeps its carrier: miimon only tests the local link, not the path>>>carrier|miimon is not active by default>>>default|the cut is too short for miimon>>>short}@@
 - after a failover to `eth1`, the MAC address of `bond0`: @@{mac:>does not change: every member carries the address of the bond, a gratuitous ARP announces the new path to the switches>>>same|becomes that of eth1: ab_gw must send a new ARP request>>>eth1|is drawn at random>>>random}@@
+""",
+    """
+**Indice 1.** Ce que `miimon` regarde, et ce qu'il ne regarde pas, est au début de la section
+@@ref:monitoring@@ ; l'adresse MAC d'un bond, à la fin de la section @@ref:modes@@.
+""": """
+**Hint 1.** What `miimon` looks at, and what it does not, is at the beginning of section
+@@ref:monitoring@@; the MAC address of a bond, at the end of section @@ref:modes@@.
+""",
+    """
+**Indice 2.**
+
+- Refaites la coupure en regardant trois choses en même temps : les réponses au `ping`, le membre actif
+  (`/proc/net/bonding/{bond}`), et l'état de `eth0` dans `ip -br link` (cherchez `LOWER_UP`).
+- `ab_cut` jette les trames dans le switch : demandez-vous ce que `ab_srv` peut en voir **sans rien
+  envoyer**.
+- Pour l'adresse MAC, il faut une vraie bascule, donc la surveillance ARP : comparez
+  `ip -br link show {bond}` avant et pendant la coupure.
+""": """
+**Hint 2.**
+
+- Do the cut again while you look at three things at once: the replies to the `ping`, the active member
+  (`/proc/net/bonding/{bond}`), and the state of `eth0` in `ip -br link` (look for `LOWER_UP`).
+- `ab_cut` drops the frames in the switch: ask yourself what `ab_srv` can see of it **without sending
+  anything**.
+- For the MAC address, a real failover is needed, hence the ARP monitoring: compare
+  `ip -br link show {bond}` before and during the cut.
+""",
+    """
+**Indice 3.** Sur `ab_srv`, revenez un moment à `miimon` seul :
+
+```
+ip link set {bond} type bond arp_interval 0 miimon 100
+```
+
+Lancez `ping ab_gw` dans un terminal, appliquez `ab_cut`, et lisez dans un autre :
+
+```
+grep -E 'Active Slave|MII Status' /proc/net/bonding/{bond}
+ip -br link
+```
+
+Appliquez `ab_uncut`, remettez la surveillance ARP, puis recommencez avec les deux mêmes lectures :
+
+```
+ip link set {bond} type bond miimon 0 arp_interval {arp} arp_ip_target {gw}
+```
+""": """
+**Hint 3.** On `ab_srv`, go back to `miimon` alone for a moment:
+
+```
+ip link set {bond} type bond arp_interval 0 miimon 100
+```
+
+Start `ping ab_gw` in one terminal, apply `ab_cut`, and read in another one:
+
+```
+grep -E 'Active Slave|MII Status' /proc/net/bonding/{bond}
+ip -br link
+```
+
+Apply `ab_uncut`, put the ARP monitoring back, then start again with the same two readings:
+
+```
+ip link set {bond} type bond miimon 0 arp_interval {arp} arp_ip_target {gw}
+```
 """,
     """
 **Solution.** Le bond reste sur `eth0` ; `eth0` garde sa porteuse (seul le lien local est testé) ;
@@ -2385,6 +3029,55 @@ The evaluation checks the aggregate at both ends and sends 64 UDP flows from `la
 `lacp_pc`: each of the two members must carry at least {min_link} of them.
 """,
     """
+**Indice 1.** La création d'un bond LACP, de bout en bout, est l'exemple de la section @@ref:linux@@ ;
+le choix de la politique de répartition est dans le tableau de la section @@ref:hashing@@, le rythme des
+LACPDU et l'agrégateur dans la section @@ref:lacp@@.
+""": """
+**Hint 1.** The creation of an LACP bond, from end to end, is the example of section @@ref:linux@@;
+the choice of the distribution policy is in the table of section @@ref:hashing@@, the pace of the
+LACPDUs and the aggregator in section @@ref:lacp@@.
+""",
+    """
+**Indice 2.**
+
+- Donnez toutes les options à la création. `unable to set option because the bond is up` (pour
+  `lacp_rate`) : arrêtez le bond avant de changer l'option ; `because the bond device has slaves` (pour
+  le mode) : supprimez-le et recréez-le.
+- `ip -d link show {bond}` résume l'agrégat : `ad_num_ports` doit valoir 2, et `ad_partner_mac` être
+  l'adresse de `{sw_bond}` (`ip link show {sw_bond}` sur `lacp_sw`). Il faut quelques secondes.
+- Sans politique choisie, `ip -d link show {bond}` montre `xmit_hash_policy layer2` : quatre flux ne
+  vont alors pas plus vite qu'un seul. Cette option se change à chaud.
+- Après l'essai du point 3, n'oubliez pas de remettre `eth1` en marche.
+""": """
+**Hint 2.**
+
+- Give all the options at the creation. `unable to set option because the bond is up` (for `lacp_rate`):
+  stop the bond before you change the option; `because the bond device has slaves` (for the mode):
+  delete it and create it again.
+- `ip -d link show {bond}` sums up the aggregate: `ad_num_ports` must be 2, and `ad_partner_mac` must be
+  the address of `{sw_bond}` (`ip link show {sw_bond}` on `lacp_sw`). It takes a few seconds.
+- Without a policy of your choice, `ip -d link show {bond}` shows `xmit_hash_policy layer2`: four flows
+  are then not faster than a single one. This option can be changed on a live bond.
+- After the experiment of item 3, do not forget to bring `eth1` up again.
+""",
+    """
+**Indice 3.** Sur `lacp_srv` :
+
+```
+{cmds}
+```
+
+Quelques secondes plus tard, `ping lacp_pc` doit répondre.
+""": """
+**Hint 3.** On `lacp_srv`:
+
+```
+{cmds}
+```
+
+A few seconds later, `ping lacp_pc` must get answers.
+""",
+    """
 **Solution** sur `lacp_srv` :
 {cmds}
 Avec la politique par défaut (`layer2`), tout le trafic vers `lacp_pc` prendrait le même membre :
@@ -2422,6 +3115,59 @@ source is the switch):
 - interval between two LACPDUs, in seconds: @@{interval:[0-9]+([.,][0-9]+)?}@@
 """,
     """
+**Indice 1.** Le contenu d'une LACPDU (acteur, partenaire, identifiant système, clé) et le rythme des
+envois sont dans la section @@ref:lacp@@.
+""": """
+**Hint 1.** The content of an LACPDU (actor, partner, system identifier, key) and the pace of the
+sending are in section @@ref:lacp@@.
+""",
+    """
+**Indice 2.**
+
+- Votre machine en émet aussi : gardez une trame dont l'acteur (`System`, sous *Actor Information*) n'a
+  pas l'adresse de `{bond}`.
+- L'**acteur** est toujours l'émetteur de la trame. Dans une trame du switch, le bloc *Partner
+  Information*, c'est vous.
+- La clé (`Key`) n'est ni le numéro du port (`Port`) ni sa priorité (`Port Priority`) ; la priorité
+  demandée est celle du système (`System Priority`).
+- L'intervalle se mesure entre deux trames de la même source.
+""": """
+**Hint 2.**
+
+- Your machine sends some too: keep a frame whose actor (`System`, under *Actor Information*) does not
+  have the address of `{bond}`.
+- The **actor** is always the sender of the frame. In a frame of the switch, the *Partner Information*
+  block is you.
+- The key (`Key`) is neither the number of the port (`Port`) nor its priority (`Port Priority`); the
+  priority asked for is that of the system (`System Priority`).
+- The interval is measured between two frames from the same source.
+""",
+    """
+**Indice 3.** Sur `lacp_srv` :
+
+```
+ip -br link show {bond}
+tcpdump -n -e -vv -c 4 -i eth0 ether proto 0x8809
+```
+
+Dans une trame du switch (celle dont l'acteur n'est pas votre machine) : la destination suit le `>`,
+l'EtherType est entre parenthèses après `Slow Protocols`, et la première ligne sous
+`Actor Information TLV` donne `System`, `System Priority` et `Key`. L'intervalle est la différence entre
+les heures de deux trames du switch, arrondie à la seconde.
+""": """
+**Hint 3.** On `lacp_srv`:
+
+```
+ip -br link show {bond}
+tcpdump -n -e -vv -c 4 -i eth0 ether proto 0x8809
+```
+
+In a frame of the switch (the one whose actor is not your machine): the destination follows the `>`, the
+EtherType is in parentheses after `Slow Protocols`, and the first line under `Actor Information TLV`
+gives `System`, `System Priority` and `Key`. The interval is the difference between the times of two
+frames of the switch, rounded to the second.
+""",
+    """
 **Solution.** `{dst}` (*slow protocols*) ; `0x8809` ; `{system}` (la MAC de `po1`, celle de `eth0`
 de `lacp_sw`, son premier membre), priorité {priority} ; clé {key} (10 Gbit/s, duplex intégral) ;
 1 s (`lacp_rate fast` des deux côtés).
@@ -2437,6 +3183,80 @@ of `lacp_sw`, its first member), priority {priority}; key {key} (10 Gbit/s, full
 """: """
 - throughput of one `iperf3` flow, in Mbit/s: @@{single:[0-9]+([.,][0-9]+)?}@@; of four flows (`-P 4`, `SUM` line of the receiver): @@{multi:[0-9]+([.,][0-9]+)?}@@
 - `eth1` set down on `lacp_srv` only: after about how many seconds does `lacp_sw` declare it out of sync (its carrier does not fail on its side)? @@{seconds:[0-9]+([.,][0-9]+)?}@@
+""",
+    """
+**Indice 1.** Les mesures d'un et de quatre flux sont commentées à la fin de la section
+@@ref:hashing@@ ; l'expiration des informations du partenaire, selon le rythme des LACPDU, est dans la
+section @@ref:lacp@@.
+""": """
+**Hint 1.** The measurements with one and four flows are commented at the end of section
+@@ref:hashing@@; the expiry of the information of the partner, depending on the pace of the LACPDUs, is
+in section @@ref:lacp@@.
+""",
+    """
+**Indice 2.**
+
+- Prenez la ligne `receiver` ; avec `-P 4`, la ligne `[SUM]`, pas celle d'un flux.
+- Quatre flux pas plus rapides qu'un seul : ils sont tombés sur le même membre, ou la politique de
+  répartition ne regarde pas les ports. Recommencez deux ou trois fois avant de conclure.
+- `the server is busy running a test` : l'essai précédent n'est pas terminé sur `lacp_pc`, attendez
+  quelques secondes.
+- Pour la panne, regardez `eth1` **sur `lacp_sw`**, avant d'arrêter celle de `lacp_srv` : son interface
+  reste `UP`, c'est l'état LACP qui change.
+""": """
+**Hint 2.**
+
+- Take the `receiver` line; with `-P 4`, the `[SUM]` line, not that of one flow.
+- Four flows not faster than a single one: they all fell on the same member, or the distribution policy
+  does not look at the ports. Try again two or three times before you conclude.
+- `the server is busy running a test`: the previous test is not over on `lacp_pc`, wait a few seconds.
+- For the failure, look at `eth1` **on `lacp_sw`**, before you stop the one of `lacp_srv`: its interface
+  stays `UP`, it is the LACP state that changes.
+""",
+    """
+**Indice 3.** Sur `lacp_srv` :
+
+```
+iperf3 -c lacp_pc | grep receiver
+iperf3 -c lacp_pc -P 4 | grep SUM | tail -n 1
+```
+
+Pour la panne, lancez sur `lacp_sw` (Ctrl-C pour arrêter) :
+
+```
+while sleep 1; do date +%T; ip -d link show eth1 | grep -o 'ad_partner_oper_port_state_str <[^>]*>'; done
+```
+
+puis, sur `lacp_srv` :
+
+```
+date +%T; ip link set eth1 down
+```
+
+Comptez les secondes entre cette heure et la première ligne sans `in_sync`. Terminez par
+`ip link set eth1 up` sur `lacp_srv`.
+""": """
+**Hint 3.** On `lacp_srv`:
+
+```
+iperf3 -c lacp_pc | grep receiver
+iperf3 -c lacp_pc -P 4 | grep SUM | tail -n 1
+```
+
+For the failure, start on `lacp_sw` (Ctrl-C to stop):
+
+```
+while sleep 1; do date +%T; ip -d link show eth1 | grep -o 'ad_partner_oper_port_state_str <[^>]*>'; done
+```
+
+then, on `lacp_srv`:
+
+```
+date +%T; ip link set eth1 down
+```
+
+Count the seconds between this time and the first line without `in_sync`. End with `ip link set eth1 up`
+on `lacp_srv`.
 """,
     """
 **Solution.** ~19 Mbit/s et ~38 Mbit/s (deux membres de 20 Mbit/s ; recommencer si les quatre flux
@@ -2487,6 +3307,56 @@ The evaluation checks both aggregates, the bridge, and sends 64 UDP flows in eac
 of the two cables must carry at least {min_link} of them in each direction.
 """,
     """
+**Indice 1.** La place d'un agrégat dans un pont, et ce que STP en voit, sont dans la section
+@@ref:bridge@@ ; les options du bond, dans l'exemple de la section @@ref:linux@@.
+""": """
+**Hint 1.** The place of an aggregate in a bridge, and what STP sees of it, are in section
+@@ref:bridge@@; the options of the bond, in the example of section @@ref:linux@@.
+""",
+    """
+**Indice 2.**
+
+- Avant de rien changer, notez le port bloqué (`bridge link` sur les deux switchs) et le débit : la
+  question suivante les demande.
+- `eth1` et `eth2` quittent le pont et deviennent membres de `{bond}` ; c'est `{bond}`, et lui seul, qui
+  devient port de `br0`. Pas d'adresse IP ici.
+- `Device can not be enslaved while up` : chaque interface doit être arrêtée avant d'être ajoutée.
+- `bridge link show dev {bond}` passe par `listening`, puis `learning`, puis `forwarding` au bout de
+  trente secondes : d'ici là, `isl_pc1` et `isl_pc2` ne se joignent pas.
+- Faites la même chose des deux côtés, puis vérifiez `ad_num_ports 2` avec `ip -d link show {bond}` sur
+  chaque switch.
+""": """
+**Hint 2.**
+
+- Before you change anything, note the blocked port (`bridge link` on the two switches) and the
+  throughput: the next question asks for them.
+- `eth1` and `eth2` leave the bridge and become members of `{bond}`; it is `{bond}`, and only it, that
+  becomes a port of `br0`. No IP address here.
+- `Device can not be enslaved while up`: each interface must be stopped before it is added.
+- `bridge link show dev {bond}` goes through `listening`, then `learning`, then `forwarding` after 30 s:
+  until then, `isl_pc1` and `isl_pc2` do not reach each other.
+- Do the same on both sides, then check `ad_num_ports 2` with `ip -d link show {bond}` on each switch.
+""",
+    """
+**Indice 3.** Sur `isl_sw1` **et** sur `isl_sw2` :
+
+```
+{cmds}
+```
+
+Attendez que `bridge link show dev {bond}` affiche `forwarding` sur les deux switchs (30 s) avant
+d'évaluer.
+""": """
+**Hint 3.** On `isl_sw1` **and** on `isl_sw2`:
+
+```
+{cmds}
+```
+
+Wait until `bridge link show dev {bond}` displays `forwarding` on the two switches (30 s) before you
+evaluate.
+""",
+    """
 **Solution** sur `isl_sw1` **et** sur `isl_sw2` :
 {cmds}
 Avant : `{root}` est la racine (plus petite adresse MAC à priorité égale) ; `{other}` reçoit les
@@ -2508,6 +3378,75 @@ blocked, four flows reach ~38 Mbit/s.
 - débit de quatre flux de `isl_pc1` vers `isl_pc2`, en Mbit/s, avant l'agrégat : @@{before:[0-9]+([.,][0-9]+)?}@@ ; après : @@{after:[0-9]+([.,][0-9]+)?}@@
 """: """- with the aggregate: @@{stp_view:>STP sees only one port (bond0) between the two switches: nothing is blocked, both cables are used>>>one_port|STP sees two ports and still blocks one of them>>>two_ports|STP must be disabled for the aggregate to work>>>stp_off}@@
 - throughput of four flows from `isl_pc1` to `isl_pc2`, in Mbit/s, before the aggregate: @@{before:[0-9]+([.,][0-9]+)?}@@; after: @@{after:[0-9]+([.,][0-9]+)?}@@
+""",
+    """
+**Indice 1.** Quel lien STP bloque, et ce qu'il voit d'un agrégat, sont dans la section @@ref:bridge@@ ;
+la répartition de quatre flux, à la fin de la section @@ref:hashing@@.
+""": """
+**Hint 1.** Which link STP blocks, and what it sees of an aggregate, are in section @@ref:bridge@@;
+the distribution of four flows, at the end of section @@ref:hashing@@.
+""",
+    """
+**Indice 2.**
+
+- Un seul des quatre ports est bloqué : si `bridge link` ne montre que des ports `forwarding` sur un
+  switch, regardez l'autre.
+- Pour la deuxième réponse, comptez les ports de `br0` qui mènent à l'autre switch dans `bridge link`,
+  avant puis après.
+- Pour les débits, prenez la ligne `[SUM]` … `receiver`. Si l'agrégat est en place et que les quatre
+  flux ne gagnent rien, recommencez : ils ont pu tomber sur le même câble. Vérifiez aussi
+  `xmit_hash_policy` (`ip -d link show {bond}`) sur `isl_sw1`, qui répartit ce sens-là.
+""": """
+**Hint 2.**
+
+- Only one of the four ports is blocked: if `bridge link` shows only `forwarding` ports on one switch,
+  look at the other one.
+- For the second answer, count the ports of `br0` that lead to the other switch in `bridge link`, before
+  then after.
+- For the throughputs, take the line `[SUM]` … `receiver`. If the aggregate is in place and the four
+  flows gain nothing, try again: they may have fallen on the same cable. Also check `xmit_hash_policy`
+  (`ip -d link show {bond}`) on `isl_sw1`, which distributes this direction.
+""",
+    """
+**Indice 3.** Sur `isl_sw1` et `isl_sw2`, le port dont l'état n'est pas `forwarding` :
+
+```
+bridge link
+```
+
+Sur `isl_pc1`, avant puis après :
+
+```
+iperf3 -c isl_pc2 -P 4 | grep SUM | tail -n 1
+```
+
+Si l'agrégat est déjà fait, défaites-le un moment sur **les deux** switchs, attendez 30 s, mesurez, puis
+refaites-le :
+
+```
+ip link del {bond}
+for i in eth1 eth2; do ip link set $i up; ip link set $i master br0; done
+```
+""": """
+**Hint 3.** On `isl_sw1` and `isl_sw2`, the port whose state is not `forwarding`:
+
+```
+bridge link
+```
+
+On `isl_pc1`, before then after:
+
+```
+iperf3 -c isl_pc2 -P 4 | grep SUM | tail -n 1
+```
+
+If the aggregate is already made, undo it for a moment on **both** switches, wait 30 s, measure, then
+make it again:
+
+```
+ip link del {bond}
+for i in eth1 eth2; do ip link set $i up; ip link set $i master br0; done
+```
 """,
     """
 **Solution.** `{blocked}` ; STP ne voit qu'un port ; ~19 puis ~38 Mbit/s.
@@ -2548,6 +3487,68 @@ The evaluation checks the configuration, the aggregate at both ends, and sends 6
 `fix_srv` to `fix_pc`: they must all arrive, spread over both cables.
 """,
     """
+**Indice 1.** Les commandes qui montrent les options d'un bond et l'état de ses membres sont dans la
+section @@ref:linux@@ ; ce qui fait entrer un membre dans un agrégateur, et ce qui donne sa porteuse au
+bond, dans la section @@ref:lacp@@ ; les modes, dans la section @@ref:modes@@.
+""": """
+**Hint 1.** The commands that show the options of a bond and the state of its members are in section
+@@ref:linux@@; what brings a member into an aggregator, and what gives the bond its carrier, in section
+@@ref:lacp@@; the modes, in section @@ref:modes@@.
+""",
+    """
+**Indice 2.**
+
+- Mettez côte à côte `ip -d link show {bond}` sur `fix_srv` et `ip -d link show {sw_bond}` sur `fix_sw`,
+  et comparez-les option par option à un agrégat LACP de deux membres. L'énoncé dit quels réglages sont
+  bons : inutile de les soupçonner.
+- Comptez les membres aux deux bouts : `ip -br link` marque `SLAVE` ceux qui sont dans un bond.
+- Une erreur en cache une autre, et un `ping` qui répond ne prouve pas que les deux câbles servent.
+  Jugez chaque correction sur `ip -d link show {sw_bond}` : la porteuse, `ad_num_ports`,
+  `ad_partner_mac`.
+- `unable to set option because the bond device has slaves` : cette option ne se change pas à chaud, il
+  faut supprimer le bond et le recréer, avec ses membres **et son adresse**.
+""": """
+**Hint 2.**
+
+- Put side by side `ip -d link show {bond}` on `fix_srv` and `ip -d link show {sw_bond}` on `fix_sw`,
+  and compare them option by option with an LACP aggregate of two members. The task says which settings
+  are right: no need to suspect them.
+- Count the members at both ends: `ip -br link` marks as `SLAVE` those that are in a bond.
+- One error hides another, and a `ping` that gets answers does not prove that the two cables are used.
+  Judge each correction by `ip -d link show {sw_bond}`: the carrier, `ad_num_ports`, `ad_partner_mac`.
+- `unable to set option because the bond device has slaves`: this option cannot be changed on a live
+  bond, you must delete the bond and create it again, with its members **and its address**.
+""",
+    """
+**Indice 3.** Sur `fix_srv` :
+
+```
+{srv_cmds}
+```
+
+Sur `fix_sw` :
+
+```
+{sw_cmds}
+```
+
+Quelques secondes plus tard, `ping fix_pc` doit répondre depuis `fix_srv`.
+""": """
+**Hint 3.** On `fix_srv`:
+
+```
+{srv_cmds}
+```
+
+On `fix_sw`:
+
+```
+{sw_cmds}
+```
+
+A few seconds later, `ping fix_pc` must get answers from `fix_srv`.
+""",
+    """
 **Solution.** Sur `fix_srv` (le mode ne change qu'en recréant le bond) :
 {srv_cmds}
 Sur `fix_sw` :
@@ -2581,6 +3582,54 @@ aggregator of a single port because `eth1` of `fix_sw` is not a member of `po1`.
     "- `/proc/net/bonding/po1` montre un partenaire `00:00:00:00:00:00` : @@{no_partner:": "- `/proc/net/bonding/po1` shows a partner `00:00:00:00:00:00`: @@{no_partner:",
     "- les deux bouts parlent LACP, mais l'agrégateur de `fix_sw` n'a qu'un port : @@{one_port:": "- both ends speak LACP, but the aggregator of `fix_sw` has only one port: @@{one_port:",
     """
+**Indice 1.** La fin de la section @@ref:lacp@@ dit ce que devient un membre qui ne reçoit pas de
+LACPDU, et ce qui décide de la porteuse d'un bond ; la section @@ref:modes@@ dit quels modes parlent
+LACP.
+""": """
+**Hint 1.** The end of section @@ref:lacp@@ says what becomes of a member that receives no LACPDU, and
+what decides of the carrier of a bond; section @@ref:modes@@ says which modes speak LACP.
+""",
+    """
+**Indice 2.**
+
+- Corrigez **une** erreur à la fois, attendez quelques secondes, et relisez `ip -d link show {sw_bond}`
+  sur `fix_sw` : ce qui vient de changer avait pour cause ce que vous venez de corriger.
+- Pour chaque symptôme, demandez-vous ce que `fix_sw` décide seul, et ce qu'il apprend de l'autre bout.
+- Quatre causes pour trois symptômes : relisez les réglages que l'énoncé de la question précédente donne
+  pour bons.
+""": """
+**Hint 2.**
+
+- Correct **one** error at a time, wait a few seconds, and read `ip -d link show {sw_bond}` again on
+  `fix_sw`: what has just changed was caused by what you have just corrected.
+- For each symptom, ask yourself what `fix_sw` decides alone, and what it learns from the other end.
+- Four causes for three symptoms: read again the settings that the task of the previous question gives
+  as right.
+""",
+    """
+**Indice 3.** Sur `fix_sw`, avant la première correction puis après chacune, les trois symptômes en deux
+commandes :
+
+```
+ip -br link show {sw_bond}
+ip -d link show {sw_bond} | grep -oE 'min_links [0-9]+|ad_num_ports [0-9]+|ad_partner_mac [0-9a-f:]+'
+```
+
+`NO-CARRIER` est sur la ligne de la première, le partenaire et le nombre de ports de l'agrégateur sont
+dans la seconde.
+""": """
+**Hint 3.** On `fix_sw`, before the first correction then after each one, the three symptoms in two
+commands:
+
+```
+ip -br link show {sw_bond}
+ip -d link show {sw_bond} | grep -oE 'min_links [0-9]+|ad_num_ports [0-9]+|ad_partner_mac [0-9a-f:]+'
+```
+
+`NO-CARRIER` is on the line of the first one, the partner and the number of ports of the aggregator are
+in the second one.
+""",
+    """
 **Solution.** `min_links` ; `fix_srv` en `balance-xor` ; `eth1` hors de `po1`.
 """: """
 **Solution.** `min_links`; `fix_srv` in `balance-xor`; `eth1` outside `po1`.
@@ -2612,6 +3661,61 @@ Create on `lldp_srv` the matching VLAN sub-interface (`eth0.<number>`) with this
 check that you reach the management address of the switch (noted in part 1).
 
 The evaluation checks the sub-interface and runs a `ping` to the switch.
+""",
+    """
+**Indice 1.** L'annonce des VLAN fait partie des TLV d'organisation de la section @@ref:lldp@@ ; la
+création d'une sous-interface VLAN est la dernière ligne de l'aide-mémoire (section @@ref:cheatsheet@@).
+""": """
+**Hint 1.** The announcement of the VLANs is one of the organisation TLVs of section @@ref:lldp@@; the
+creation of a VLAN sub-interface is the last line of the cheat sheet (section @@ref:cheatsheet@@).
+""",
+    """
+**Indice 2.**
+
+- La ligne `VLAN` n'apparaît qu'avec le mot `details` : `lldpcli show neighbors` seul ne la montre pas.
+- Prenez le voisin de `eth0` : chaque câble a le sien. `unable to connect to socket` : `lldpd` ne tourne
+  pas, voyez la partie 1. Le VLAN se lit aussi dans une capture (`vlan id` d'une LLDPDU du switch).
+- L'adresse se met sur la sous-interface, pas sur `eth0` ; `ping: connect: Network is unreachable` veut
+  dire que la sous-interface n'est pas en marche, ou n'a pas d'adresse.
+""": """
+**Hint 2.**
+
+- The `VLAN` line appears only with the word `details`: `lldpcli show neighbors` alone does not show it.
+- Take the neighbour of `eth0`: each cable has its own. `unable to connect to socket`: `lldpd` is not
+  running, see part 1. The VLAN can also be read in a capture (`vlan id` of an LLDPDU of the switch).
+- The address goes on the sub-interface, not on `eth0`; `ping: connect: Network is unreachable` means
+  that the sub-interface is not up, or has no address.
+""",
+    """
+**Indice 3.** Sur `lldp_srv`, lisez le numéro qui suit `VLAN:` :
+
+```
+lldpcli show neighbors details ports eth0
+```
+
+puis, ce numéro à la place de `N` :
+
+```
+V=N
+ip link add link eth0 name eth0.$V type vlan id $V
+ip address add {srv} dev eth0.$V
+ip link set eth0.$V up
+```
+""": """
+**Hint 3.** On `lldp_srv`, read the number that follows `VLAN:`:
+
+```
+lldpcli show neighbors details ports eth0
+```
+
+then, with this number in place of `N`:
+
+```
+V=N
+ip link add link eth0 name eth0.$V type vlan id $V
+ip address add {srv} dev eth0.$V
+ip link set eth0.$V up
+```
 """,
     """
 **Solution.** Le switch annonce `VLAN: {vlan}` ; sur `lldp_srv` :

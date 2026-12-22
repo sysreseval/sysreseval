@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from SRE import form_spec, params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html, strip_instructor
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -34,6 +34,7 @@ from frr import parse_frr_config  # noqa: E402
 from state_helpers import (  # noqa: E402
     restore_addresses_cmd, restore_sysctls_cmd, save_addresses_cmd, save_sysctls_cmd,
 )
+from hint_helpers import has_solution  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'anycast.py'
 _MOCK_DIR = _REPO / 'tests' / 'mock_data' / 'anycast'
@@ -994,8 +995,8 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 17
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_solution(t)]
         assert len(with_fragment) == 17 and 'informations' not in with_fragment
 
     def test_texts_are_formatted_and_numbered(self, lab, data, tmp_pub_dir):
@@ -1031,9 +1032,11 @@ class TestTexts:
         everything = "\n".join(questions)
         for value in (f"**{data.prim_metric1}**", f"**{data.prim_metric2}**", lab.HEALTH_SCRIPT):
             assert value in everything, value
-        # the faults are for the instructor only
-        for value in (str(data.ips.service_typo.ip), 'interface-automatic', 'blackhole` pour'):
-            assert not _mentions(everything, value), value
+        # the faults are for the instructor only (the hints, which the student takes, give the expected state)
+        without_hints = "\n".join(strip_instructor(q) for q in questions)
+        assert not _mentions(everything, str(data.ips.service_typo.ip))
+        for value in ('interface-automatic', 'blackhole` pour'):
+            assert not _mentions(without_hints, value), value
 
     def test_texts_of_the_review_of_2026_12_08(self, lab, data, tmp_pub_dir):
         """What the live run on s02 showed: the health check must be made executable, te_ispb receives one AS
@@ -1089,7 +1092,7 @@ class TestTexts:
         assert len(kept) == len(lab._TRANSLATIONS['en']) - len(set(_instructor_literals()))
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (REGULAR, BONUS)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
 
     def test_translations(self, lab, data, tmp_pub_dir):
         """The texts are French with every one translated in _TRANSLATIONS['en'] and _TRANSLATIONS['de'] (the
@@ -1114,7 +1117,7 @@ class TestTexts:
         questions = g1.get_questions_ordered()
         for q in questions:
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
-            assert fr != en and has_instructor(en), _text(q.title)
+            assert fr != en and has_solution(en), _text(q.title)
             # the stored answers do not depend on the language: same fields, same dropdown values
             assert form_spec.form_fields(fr) == form_spec.form_fields(en), _text(q.title)
             assert "{'" not in en and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", en), _text(q.title)
@@ -1129,7 +1132,7 @@ class TestTexts:
             assert english_text in everything, english_text
         for q in questions:
             fr, de = _text(q.description, 'fr'), _text(q.description, 'de')
-            assert fr != de and has_instructor(de), _text(q.title)
+            assert fr != de and has_solution(de), _text(q.title)
             assert form_spec.form_fields(fr) == form_spec.form_fields(de), _text(q.title)
             assert "{'" not in de and not re.search(r"(?<!\{)\{[a-z_0-9]+\}(?!\})", de), _text(q.title)
             markdown_to_html(de, show_instructor=True)

@@ -14,6 +14,7 @@ import linux_admin_helpers as h
 import program_check as pc
 from sed_helpers import (GNU_SED, SKIP_REASON, check_files_in_french, failing_cases, gnu_env, machine_cases,
                          program_of, responder, right_when, run_sed_check)
+from SRE.instructor_text import strip_instructor
 
 FILE = 'sed3.py'
 PARTS = {'part1': 10, 'part2': 10, 'part3': 8, 'bonus': 4}
@@ -453,7 +454,8 @@ class TestTexts:
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=False)
         shown = ''.join(h.text(q.description) for q in grade.get_questions_ordered())
         assert 'Solution' not in shown and 'For the instructor' not in shown
-        assert "sed -n 's/[\\/&]" not in shown and '1!G\nh\n$!d' not in shown
+        without_hints = strip_instructor(shown)  # the last hint of a question holds its script
+        assert "sed -n 's/[\\/&]" not in without_hints and '1!G\nh\n$!d' not in without_hints
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
         shown = ''.join(h.text(q.description) for q in grade.get_questions_ordered())
         assert all(lab.solution(p.name, data) in shown for p in lab.PROGRAMS)

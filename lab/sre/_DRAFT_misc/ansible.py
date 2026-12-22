@@ -48,7 +48,7 @@ from typing import Dict
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
@@ -1611,6 +1611,42 @@ inventaire avec `ansible-inventory --list` et votre configuration avec `ansible-
 --only-changed`.
 """).format(user=REMOTE_USER, workdir=WORKDIR, web=GROUP_WEB, lb=GROUP_LB, routers=GROUP_ROUTERS,
             prod=GROUP_PROD)
+            + hint(tr("""
+**Indice 1.** Le format INI, avec un groupe de groupes et les variables de tous les nœuds, est dans la section
+@@ref:inventory@@, `ansible.cfg` dans la section @@ref:config@@ ; les commandes `ssh-keygen` et `ssh-copy-id`
+sont dans la section @@ref:cheatsheet@@. Les adresses et le mot de passe du compte sont dans la question
+« Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ssh -o BatchMode=yes {user}@<adresse> true` ne demande jamais de mot de passe : aucun message, la clé est
+  acceptée ; `Permission denied (publickey,password)`, elle n'est pas installée sur ce nœud.
+- Dans `ansible-inventory --graph`, un groupe s'affiche avec `@`. Sous `@{prod}`, il faut lire
+  `@{web}` et `@{lb}`. Sans `@`, ce sont des nœuds : vous avez écrit `[{prod}]` au lieu de
+  `[{prod}:children]`.
+- Dans `ansible-config dump --only-changed`, `CONFIG_FILE() = None` veut dire qu'aucun `ansible.cfg` n'est
+  lu, par exemple parce que vous n'êtes pas dans `{workdir}`.
+- `Permission denied` pour `root@<adresse>` dans `ansible all -m ping` : `ansible_user` manque.
+""").format(user=REMOTE_USER, workdir=WORKDIR, prod=GROUP_PROD, web=GROUP_WEB, lb=GROUP_LB), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control` (`yes` à la question sur la clé de chaque nœud, puis le mot de passe du compte) :
+
+```
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+ssh-copy-id {user}@{web1}
+ssh-copy-id {user}@{web2}
+ssh-copy-id {user}@{lb}
+ssh-copy-id {user}@{gw}
+```
+
+Dans `{workdir}/inventory.ini` :
+{inventory}
+et dans `{workdir}/ansible.cfg` :
+{cfg}
+""").format(workdir=WORKDIR, inventory=_code(self.net_scheme.inventory_ini(), 'ini'),
+                  cfg=_code(self.net_scheme.ansible_cfg(), 'ini'), user=REMOTE_USER, web1=web_ips['web1'],
+                  web2=web_ips['web2'], lb=lb_ip, gw=gw_ip), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Sur `control` :
 {keys}
@@ -1644,6 +1680,29 @@ Chaque nœud géré porte un fait local, le fichier `/etc/ansible/facts.d/asset.
 - `lb` : @@{serial_lb:[A-Za-z0-9-]+}@@
 - `gw` : @@{serial_gw:[A-Za-z0-9-]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** La forme d'une commande ad hoc, le module `setup` avec un filtre et les faits locaux sont dans la section
+@@ref:adhoc@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le motif `all` désigne les quatre nœuds ; le filtre est un argument du module, donnez-le dans `-a "..."`.
+- La réponse a un bloc par nœud, qui commence par `<nœud> | SUCCESS` : le numéro de série est la clé `serial`
+  du fait `asset`.
+- `provided hosts list is empty, only localhost is available` : l'inventaire n'est pas trouvé, placez-vous
+  dans `{workdir}` ou ajoutez `-i`.
+""").format(workdir=WORKDIR), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control` :
+
+```
+cd {workdir}
+ansible all -m setup -a "filter=ansible_local"
+```
+
+Dans le bloc de chaque nœud, recopiez la valeur de `"serial"`, avec son préfixe.
+""").format(workdir=WORKDIR), level=3)
             + instructor(tr("""
 **Solution.** `ansible all -m setup -a "filter=ansible_local"` : `web1` {web1}, `web2` {web2}, `lb` {lb},
 `gw` {gw}.
@@ -1662,6 +1721,31 @@ Sans variable `ANSIBLE_CONFIG`, vous lancez `ansible-playbook` depuis un répert
 - le fichier lu : @@{which:>celui du répertoire courant>>>cwd|~/.ansible.cfg>>>home|/etc/ansible/ansible.cfg>>>etc|les trois>>>all}@@
 - les réglages des autres fichiers : @@{merged:>sont ignorés : un seul fichier est lu>>>no|complètent ceux du fichier lu>>>yes}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux réponses sont au début de la section @@ref:config@@ : la phrase qui précède la liste, et
+l'ordre de cette liste.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ansible --version` affiche `config file = ...` : le fichier lu depuis le répertoire où vous êtes.
+- Pour la seconde question, donnez un réglage inhabituel à `~/.ansible.cfg` seul, et cherchez-le dans
+  `ansible-config dump --only-changed` lancé depuis le projet.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Faites l'essai sur `control`, avec un `ansible.cfg` dans `{workdir}` :
+
+```
+printf '[defaults]\\nforks = 7\\n' > ~/.ansible.cfg
+cd {workdir}
+ansible-config dump --only-changed
+cd /
+ansible-config dump --only-changed
+rm ~/.ansible.cfg
+```
+
+Comparez les deux sorties : la ligne `CONFIG_FILE()`, et la présence ou l'absence de `DEFAULT_FORKS`.
+""").format(workdir=WORKDIR), level=3)
             + instructor(tr("""
 **Solution.** Celui du répertoire courant ; les autres sont ignorés (pas de fusion).
 """)),
@@ -1726,6 +1810,33 @@ Sans variable `ANSIBLE_CONFIG`, vous lancez `ansible-playbook` depuis un répert
 
 Exécutez-le (`ansible-playbook users.yml`), puis une seconde fois : rien ne doit changer.
 """).format(ops=OPS_GROUP, sudoers=SUDOERS_OPS, old=d.old_account)
+            + hint(tr("""
+**Indice 1.** Les modules `copy`, `group`, `user` et `authorized_key` sont dans le tableau de la section
+@@ref:modules@@, la tâche `user` avec sa boucle dans l'exemple de la section @@ref:loops@@, l'option
+`validate` à la fin de la section @@ref:templates@@. Les exemples de
+`ansible-doc ansible.posix.authorized_key` lisent la clé dans un fichier (`lookup`).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les tâches s'exécutent dans l'ordre : le groupe avant les comptes, sinon `Group {ops} does not exist`.
+- `Destination /etc not writable` : `become: true` manque au play.
+- Dans sudoers, un groupe s'écrit avec `%` : `%{ops}`. Mettez les droits entre guillemets (`"0440"`) et `%s`
+  dans `validate`.
+- `state: absent` seul laisse le répertoire personnel sur le disque : il faut aussi `remove: true`.
+- Sans la partie 1, écrivez au moins l'inventaire et ajoutez `-i inventory.ini -k` à `ansible-playbook`, avec
+  `host_key_checking = False` dans `ansible.cfg`.
+""").format(ops=OPS_GROUP), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `{workdir}/users.yml` :
+{playbook}
+puis, deux fois (la seconde doit finir avec `changed=0` partout) :
+
+```
+cd {workdir}
+ansible-playbook users.yml
+```
+""").format(workdir=WORKDIR, playbook=_code(self.net_scheme.users_yml(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** `{workdir}/users.yml` :
 {playbook}
@@ -1787,6 +1898,57 @@ L'évaluation cherche dans le journal une exécution où le handler du rôle a t
 exécution des tâches du rôle sans aucun changement.
 """).format(role=ROLE, workdir=WORKDIR, web=GROUP_WEB, root=SITE_ROOT, port=port, conf=SITE_CONF,
             site=d.site_name)
+            + hint(tr("""
+**Indice 1.** L'arborescence d'un rôle est dans la section @@ref:roles@@, un modèle de site nginx dans la section
+@@ref:templates@@, une tâche avec `notify` et son handler dans la section @@ref:handlers@@. Les variables du
+groupe vont dans `group_vars/{web}.yml`, à côté du playbook (section @@ref:inventory@@).
+""").format(web=GROUP_WEB))
+            + hint(tr("""
+**Indice 2.**
+
+- nginx écoute sur le port 80 au lieu de {port} : c'est la valeur par défaut du rôle, le fichier
+  `group_vars/{web}.yml` n'est pas lu (son nom doit être exactement celui du groupe).
+- Avec `state: link`, `src` est le fichier de configuration et `dest` le lien à créer dans `sites-enabled`.
+- `The requested handler '...' was not found` : `notify` doit reprendre exactement le `name:` du handler.
+- La seconde exécution montre encore `changed` : cherchez la tâche en cause. Un `state: reloaded` ou
+  `restarted` dans `tasks/main.yml` l'est toujours : sa place est dans `handlers/main.yml`.
+""").format(web=GROUP_WEB, port=port), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control` :
+
+```
+cd {workdir}
+ansible-galaxy role init roles/{role}
+mkdir -p group_vars
+```
+
+`group_vars/{web}.yml` :
+{vars}
+`web.yml` :
+{web_yml}
+Dans `roles/{role}/`, `defaults/main.yml` :
+{defaults}
+`tasks/main.yml` :
+{tasks}
+`handlers/main.yml` :
+{handlers}
+`templates/site.conf.j2` :
+{site_conf}
+`templates/index.html.j2` :
+{index}
+puis, deux fois :
+
+```
+cd {workdir}
+ansible-playbook web.yml
+```
+""").format(workdir=WORKDIR, role=ROLE, web=GROUP_WEB, vars=_code(self.net_scheme.webservers_vars(),
+                  'yaml'), web_yml=_code(self.net_scheme.web_yml(), 'yaml'),
+                  defaults=_code(self.net_scheme.role_files()['defaults/main.yml'], 'yaml'),
+                  tasks=_code(self.net_scheme.role_files()['tasks/main.yml'], 'yaml'),
+                  handlers=_code(self.net_scheme.role_files()['handlers/main.yml'], 'yaml'),
+                  site_conf=_code(self.net_scheme.role_files()['templates/site.conf.j2']),
+                  index=_code(self.net_scheme.role_files()['templates/index.html.j2'], 'html')), level=3)
             + instructor(tr("""
 **Solution.** `{workdir}/group_vars/{web}.yml` :
 {vars}
@@ -1820,6 +1982,36 @@ puis `ansible-playbook web.yml` deux fois (la seconde : `changed=0`, le handler 
 - un handler notifié par trois tâches d'un même play, toutes trois `changed`, s'exécute : @@{when:>une seule fois, à la fin du play>>>end_once|trois fois, juste après chaque tâche>>>each|une seule fois, juste après la première tâche>>>first}@@
 - une tâche qui porte `notify` mais dont le résultat est `ok` : @@{ok:>ne déclenche rien>>>nothing|déclenche quand même le handler>>>triggers|fait échouer le play>>>fails}@@
 """)
+            + hint(tr("""
+**Indice 1.** Les deux réponses sont dans les deux premiers points sous l'exemple de la section @@ref:handlers@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans la sortie de `ansible-playbook`, une tâche ordinaire commence par `TASK [...]`, un handler par
+  `RUNNING HANDLER [...]` : regardez combien de fois cette ligne apparaît, et où.
+- Un petit playbook sur `localhost` suffit : `ansible.builtin.debug` ne modifie rien, et `changed_when`
+  choisit son résultat.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans `/tmp/handlers.yml` :
+
+```yaml
+- hosts: localhost
+  gather_facts: false
+  tasks:
+    - { name: T1, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T2, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T3, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T4, ansible.builtin.debug: {msg: x}, changed_when: false, notify: H2 }
+  handlers:
+    - { name: H1, ansible.builtin.debug: {msg: x} }
+    - { name: H2, ansible.builtin.debug: {msg: x} }
+```
+
+puis `ansible-playbook /tmp/handlers.yml` : comptez et situez les lignes `RUNNING HANDLER`, pour `H1` puis
+pour `H2`.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Une seule fois, à la fin du play ; rien (seul `changed` notifie).
 """)),
@@ -1879,6 +2071,38 @@ L'évaluation lit la configuration chargée (`nginx -T`), puis envoie six requê
 regardant si `lb` ouvre des connexions vers **les deux** serveurs web, sur le port {port} (que
 nginx y réponde ou non : cette partie ne dépend pas de la partie 3).
 """).format(workdir=WORKDIR, conf=LB_CONF, web=GROUP_WEB, port=port)
+            + hint(tr("""
+**Indice 1.** `groups` et `hostvars` sont dans les variables magiques de la section @@ref:variables@@, la boucle
+`{% for ... %}` d'un modèle dans la section @@ref:templates@@, `notify` et le handler dans la section
+@@ref:handlers@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `groups['{web}']` est une liste de **noms** : `server web1:...` donnerait `host not found in upstream`, car
+  ces noms ne sont pas dans le DNS. Le nom sert de clé dans `hostvars`.
+- `has no attribute 'http_port'` : la variable du groupe manque dans `group_vars/{web}.yml`.
+- `{conf}` est inclus dans le bloc `http` de nginx : écrivez directement `upstream` puis `server`, sans
+  `http {{ }}` autour.
+- `502 Bad Gateway` sur `curl http://<lb>/` : `lb` transmet, mais aucun serveur web ne répond encore sur ce
+  port. Cela suffit pour cette partie.
+""").format(web=GROUP_WEB, conf=LB_CONF), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, si `{workdir}/group_vars/{web}.yml` ne contient pas encore la variable :
+
+```
+cd {workdir}
+mkdir -p group_vars templates
+grep -s http_port group_vars/{web}.yml || echo 'http_port: {port}' >> group_vars/{web}.yml
+```
+
+Dans `{workdir}/templates/lb.conf.j2` :
+{j2}
+Dans `{workdir}/lb.yml` :
+{playbook}
+puis `ansible-playbook lb.yml` depuis `{workdir}` (sans la partie 1, ajoutez `-i <votre inventaire> -k`).
+""").format(workdir=WORKDIR, web=GROUP_WEB, port=port, j2=_code(self.net_scheme.lb_conf_j2()),
+                  playbook=_code(self.net_scheme.lb_yml(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** `{workdir}/templates/lb.conf.j2` :
 {j2}
@@ -1931,6 +2155,44 @@ dans aucun fichier** du projet (section @@ref:vault@@).
 Vérifiez sur un nœud : `su - {archiver}` (depuis un compte autre que root) accepte le mot de passe.
 """).format(archiver=ARCHIVER, uid=d.archiver_uid, secret=d.archiver_password, workdir=WORKDIR, vault=VAULT_FILE,
             var=VAULT_VAR, vault_password=d.vault_password, vault_pass=VAULT_PASS_FILE)
+            + hint(tr("""
+**Indice 1.** Les commandes `ansible-vault`, le fichier du mot de passe et `no_log` sont dans la section
+@@ref:vault@@, le filtre `password_hash` et son sel dans la section @@ref:idempotence@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Écrivez d'abord `{vault_pass}` et la ligne de `ansible.cfg` : ensuite, `ansible-vault` ne demande plus rien.
+  N'ajoutez pas `--vault-password-file` en plus : `The vault-ids default,default are available to encrypt`.
+- `head -1 {vault}` doit montrer `$ANSIBLE_VAULT;1.1;AES256`, et `ansible-vault view {vault}` la variable.
+- L'option `password` du module `user` attend un **condensat**. L'avertissement `The input password appears
+  not to have been hashed` : la valeur a été écrite telle quelle dans `/etc/shadow`, et la connexion échoue.
+- `grep -rF '<le secret>' {workdir}` ne doit rien afficher : pas de copie de sauvegarde ni de brouillon.
+""").format(workdir=WORKDIR, vault=VAULT_FILE, vault_pass=VAULT_PASS_FILE), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, dans la section `[defaults]` de `{workdir}/ansible.cfg`, ajoutez :
+
+```ini
+vault_password_file = {vault_pass}
+```
+
+puis :
+
+```
+cd {workdir}
+echo '{vault_password}' > {vault_pass}
+chmod 600 {vault_pass}
+mkdir -p vars
+echo '{var}: "{secret}"' > {vault}
+ansible-vault encrypt {vault}
+```
+
+Dans `{workdir}/secrets.yml` :
+{playbook}
+et `ansible-playbook secrets.yml` depuis `{workdir}` (sans la partie 1, ajoutez `-i <votre inventaire> -k`).
+""").format(workdir=WORKDIR, vault=VAULT_FILE, var=VAULT_VAR, vault_pass=VAULT_PASS_FILE,
+                  vault_password=d.vault_password, secret=d.archiver_password,
+                  playbook=_code(self.net_scheme.secrets_yml(), 'yaml')), level=3)
             + instructor(_by_language(tr("""
 **Solution.** Sur `control`, dans `{workdir}` :
 {cmds}
@@ -1999,6 +2261,34 @@ de `lb` est joignable (un refus de connexion compte : nginx n'a pas besoin d'y t
 les ports 22 de `lb` et de `gw` ne répondent pas (paquets jetés), enfin que SSH vers `gw` marche
 depuis `control`.
 """).format(gw=d.ips.gw.ip, gw_ext=gw_ext_ip, client=client_ip, workdir=WORKDIR, routers=GROUP_ROUTERS)
+            + hint(tr("""
+**Indice 1.** Le routage, le modèle de `/etc/nftables.conf` et les variables d'un routeur sont dans la section
+@@ref:network@@, `validate` dans la section @@ref:templates@@, le handler dans la section @@ref:handlers@@.
+`ansible-doc ansible.posix.sysctl` décrit l'option `sysctl_file`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Avec la politique `drop` sur `input`, écrivez la règle SSH de `lan_if` avant d'appliquer le fichier : sans
+  elle, Ansible ne joint plus `gw` (`UNREACHABLE!`), et il faut taper `nft flush ruleset` dans un terminal de
+  `gw`.
+- Gardez `flush ruleset` en tête du fichier : sans lui, chaque rechargement **ajoute** ses règles à celles qui
+  sont déjà là.
+- `failed to validate` : `nft` a refusé le fichier rendu, l'ancien reste en place ; le message donne la ligne.
+- Vérifiez depuis `client` avec `nc -vz -w 3 <adresse> <port>` : `succeeded` ou `Connection refused` sur le
+  port 80 de `lb`, `timed out` sur le port 22 de `lb` et sur celui de `gw`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, après `mkdir -p host_vars templates` dans `{workdir}`, écrivez `host_vars/gw.yml` :
+{host_vars}
+`templates/nftables.conf.j2` :
+{j2}
+`gw.yml` :
+{playbook}
+puis `ansible-playbook gw.yml` depuis `{workdir}` (sans la partie 1, ajoutez `-i <votre inventaire> -k`).
+""").format(workdir=WORKDIR, host_vars=_code(self.net_scheme.gw_host_vars(), 'yaml'),
+                  j2=_code(self.net_scheme.nftables_j2()), playbook=_code(self.net_scheme.gw_yml(),
+                  'yaml')), level=3)
             + instructor(tr("""
 **Solution.** `{workdir}/host_vars/gw.yml` :
 {host_vars}
@@ -2049,6 +2339,29 @@ puis `ansible-playbook gw.yml`.
 (`run_once`) et **déléguée au nœud de contrôle** (`delegate_to: localhost`), parcourt
 `groups['all']` et `hostvars` (section @@ref:delegation@@).
 """).format(workdir=WORKDIR, report=REPORT)
+            + hint(tr("""
+**Indice 1.** L'exemple de la section @@ref:delegation@@ est presque la tâche demandée ; les faits de tous les nœuds
+(`hostvars`) et les faits locaux sont dans la section @@ref:variables@@, la boucle d'un modèle dans la section
+@@ref:templates@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le play vise `all`, pas `localhost` : `hostvars` ne contient que les faits des nœuds collectés pendant cette
+  exécution. `has no attribute 'eth0'` ou `'ansible_local'` : ils n'ont pas été collectés.
+- Dans la boucle, partez toujours de `hostvars[host][...]` : `ansible_facts` seul donnerait quatre fois les
+  faits du même nœud.
+- La tâche doit afficher une seule ligne, `<nœud> -> localhost` : une exécution, déléguée au nœud de contrôle.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `control`, après `mkdir -p templates` dans `{workdir}`, écrivez `templates/report.md.j2` :
+{j2}
+`report.yml` :
+{playbook}
+puis `ansible-playbook report.yml` depuis `{workdir}` (sans la partie 1, ajoutez `-i <votre inventaire> -k`), et lisez
+`{report}`.
+""").format(workdir=WORKDIR, report=REPORT, j2=_code(self.net_scheme.report_j2()),
+                  playbook=_code(self.net_scheme.report_yml(), 'yaml')), level=3)
             + instructor(tr("""
 **Solution.** `{workdir}/templates/report.md.j2` :
 {j2}
@@ -3146,6 +3459,71 @@ with `ansible-inventory --list` and your configuration with `ansible-config dump
 --only-changed`.
 """,
     """
+**Indice 1.** Le format INI, avec un groupe de groupes et les variables de tous les nœuds, est dans la section
+@@ref:inventory@@, `ansible.cfg` dans la section @@ref:config@@ ; les commandes `ssh-keygen` et `ssh-copy-id`
+sont dans la section @@ref:cheatsheet@@. Les adresses et le mot de passe du compte sont dans la question
+« Organisation du TP ».
+""": """
+**Hint 1.** The INI format, with a group of groups and the variables of all the nodes, is in section @@ref:inventory@@,
+`ansible.cfg` in section @@ref:config@@; the commands `ssh-keygen` and `ssh-copy-id` are in section
+@@ref:cheatsheet@@. The addresses and the password of the account are in the question "Organisation of the
+lab".
+""",
+    """
+**Indice 2.**
+
+- `ssh -o BatchMode=yes {user}@<adresse> true` ne demande jamais de mot de passe : aucun message, la clé est
+  acceptée ; `Permission denied (publickey,password)`, elle n'est pas installée sur ce nœud.
+- Dans `ansible-inventory --graph`, un groupe s'affiche avec `@`. Sous `@{prod}`, il faut lire
+  `@{web}` et `@{lb}`. Sans `@`, ce sont des nœuds : vous avez écrit `[{prod}]` au lieu de
+  `[{prod}:children]`.
+- Dans `ansible-config dump --only-changed`, `CONFIG_FILE() = None` veut dire qu'aucun `ansible.cfg` n'est
+  lu, par exemple parce que vous n'êtes pas dans `{workdir}`.
+- `Permission denied` pour `root@<adresse>` dans `ansible all -m ping` : `ansible_user` manque.
+""": """
+**Hint 2.**
+
+- `ssh -o BatchMode=yes {user}@<address> true` never asks for a password: no message, the key is accepted;
+  `Permission denied (publickey,password)`, it is not installed on that node.
+- In `ansible-inventory --graph`, a group is shown with `@`. Under `@{prod}`, you must read
+  `@{web}` and `@{lb}`. Without `@`, they are nodes: you wrote `[{prod}]` instead of
+  `[{prod}:children]`.
+- In `ansible-config dump --only-changed`, `CONFIG_FILE() = None` means that no `ansible.cfg` is read, for
+  example because you are not in `{workdir}`.
+- `Permission denied` for `root@<address>` in `ansible all -m ping`: `ansible_user` is missing.
+""",
+    """
+**Indice 3.** Sur `control` (`yes` à la question sur la clé de chaque nœud, puis le mot de passe du compte) :
+
+```
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+ssh-copy-id {user}@{web1}
+ssh-copy-id {user}@{web2}
+ssh-copy-id {user}@{lb}
+ssh-copy-id {user}@{gw}
+```
+
+Dans `{workdir}/inventory.ini` :
+{inventory}
+et dans `{workdir}/ansible.cfg` :
+{cfg}
+""": """
+**Hint 3.** On `control` (`yes` to the question about the key of each node, then the password of the account):
+
+```
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519
+ssh-copy-id {user}@{web1}
+ssh-copy-id {user}@{web2}
+ssh-copy-id {user}@{lb}
+ssh-copy-id {user}@{gw}
+```
+
+In `{workdir}/inventory.ini`:
+{inventory}
+and in `{workdir}/ansible.cfg`:
+{cfg}
+""",
+    """
 **Solution.** Sur `control` :
 {keys}
 `{workdir}/inventory.ini` :
@@ -3181,6 +3559,49 @@ Each managed node carries a local fact, the file `/etc/ansible/facts.d/asset.fac
 - `gw`: @@{serial_gw:[A-Za-z0-9-]+}@@
 """,
     """
+**Indice 1.** La forme d'une commande ad hoc, le module `setup` avec un filtre et les faits locaux sont dans la section
+@@ref:adhoc@@.
+""": """
+**Hint 1.** The form of an ad hoc command, the module `setup` with a filter and the local facts are in section
+@@ref:adhoc@@.
+""",
+    """
+**Indice 2.**
+
+- Le motif `all` désigne les quatre nœuds ; le filtre est un argument du module, donnez-le dans `-a "..."`.
+- La réponse a un bloc par nœud, qui commence par `<nœud> | SUCCESS` : le numéro de série est la clé `serial`
+  du fait `asset`.
+- `provided hosts list is empty, only localhost is available` : l'inventaire n'est pas trouvé, placez-vous
+  dans `{workdir}` ou ajoutez `-i`.
+""": """
+**Hint 2.**
+
+- The pattern `all` means the four nodes; the filter is an argument of the module, give it in `-a "..."`.
+- The answer has one block per node, which starts with `<node> | SUCCESS`: the serial number is the key
+  `serial` of the fact `asset`.
+- `provided hosts list is empty, only localhost is available`: the inventory is not found, go to `{workdir}`
+  or add `-i`.
+""",
+    """
+**Indice 3.** Sur `control` :
+
+```
+cd {workdir}
+ansible all -m setup -a "filter=ansible_local"
+```
+
+Dans le bloc de chaque nœud, recopiez la valeur de `"serial"`, avec son préfixe.
+""": """
+**Hint 3.** On `control`:
+
+```
+cd {workdir}
+ansible all -m setup -a "filter=ansible_local"
+```
+
+In the block of each node, copy the value of `"serial"`, with its prefix.
+""",
+    """
 **Solution.** `ansible all -m setup -a "filter=ansible_local"` : `web1` {web1}, `web2` {web2}, `lb` {lb},
 `gw` {gw}.
 """: """
@@ -3200,6 +3621,53 @@ Without an `ANSIBLE_CONFIG` variable, you run `ansible-playbook` from a director
 
 - the file read: @@{which:>the one in the current directory>>>cwd|~/.ansible.cfg>>>home|/etc/ansible/ansible.cfg>>>etc|all three>>>all}@@
 - the settings of the other files: @@{merged:>are ignored: a single file is read>>>no|add to those of the file read>>>yes}@@
+""",
+    """
+**Indice 1.** Les deux réponses sont au début de la section @@ref:config@@ : la phrase qui précède la liste, et
+l'ordre de cette liste.
+""": """
+**Hint 1.** Both answers are at the start of section @@ref:config@@: the sentence before the list, and the order
+of that list.
+""",
+    """
+**Indice 2.**
+
+- `ansible --version` affiche `config file = ...` : le fichier lu depuis le répertoire où vous êtes.
+- Pour la seconde question, donnez un réglage inhabituel à `~/.ansible.cfg` seul, et cherchez-le dans
+  `ansible-config dump --only-changed` lancé depuis le projet.
+""": """
+**Hint 2.**
+
+- `ansible --version` prints `config file = ...`: the file read from the directory you are in.
+- For the second question, give an unusual setting to `~/.ansible.cfg` only, and look for it in
+  `ansible-config dump --only-changed` run from the project.
+""",
+    """
+**Indice 3.** Faites l'essai sur `control`, avec un `ansible.cfg` dans `{workdir}` :
+
+```
+printf '[defaults]\\nforks = 7\\n' > ~/.ansible.cfg
+cd {workdir}
+ansible-config dump --only-changed
+cd /
+ansible-config dump --only-changed
+rm ~/.ansible.cfg
+```
+
+Comparez les deux sorties : la ligne `CONFIG_FILE()`, et la présence ou l'absence de `DEFAULT_FORKS`.
+""": """
+**Hint 3.** Try it on `control`, with an `ansible.cfg` in `{workdir}`:
+
+```
+printf '[defaults]\\nforks = 7\\n' > ~/.ansible.cfg
+cd {workdir}
+ansible-config dump --only-changed
+cd /
+ansible-config dump --only-changed
+rm ~/.ansible.cfg
+```
+
+Compare the two outputs: the `CONFIG_FILE()` line, and the presence or absence of `DEFAULT_FORKS`.
 """,
     """
 **Solution.** Celui du répertoire courant ; les autres sont ignorés (pas de fusion).
@@ -3258,6 +3726,57 @@ Exécutez-le (`ansible-playbook users.yml`), puis une seconde fois : rien ne doi
 5. the obsolete account **`{old}`** is removed, with its home directory.
 
 Run it (`ansible-playbook users.yml`), then a second time: nothing must change.
+""",
+    """
+**Indice 1.** Les modules `copy`, `group`, `user` et `authorized_key` sont dans le tableau de la section
+@@ref:modules@@, la tâche `user` avec sa boucle dans l'exemple de la section @@ref:loops@@, l'option
+`validate` à la fin de la section @@ref:templates@@. Les exemples de
+`ansible-doc ansible.posix.authorized_key` lisent la clé dans un fichier (`lookup`).
+""": """
+**Hint 1.** The modules `copy`, `group`, `user` and `authorized_key` are in the table of section @@ref:modules@@,
+the `user` task with its loop in the example of section @@ref:loops@@, the `validate` option at the end
+of section @@ref:templates@@. The examples of `ansible-doc ansible.posix.authorized_key` read the key
+from a file (`lookup`).
+""",
+    """
+**Indice 2.**
+
+- Les tâches s'exécutent dans l'ordre : le groupe avant les comptes, sinon `Group {ops} does not exist`.
+- `Destination /etc not writable` : `become: true` manque au play.
+- Dans sudoers, un groupe s'écrit avec `%` : `%{ops}`. Mettez les droits entre guillemets (`"0440"`) et `%s`
+  dans `validate`.
+- `state: absent` seul laisse le répertoire personnel sur le disque : il faut aussi `remove: true`.
+- Sans la partie 1, écrivez au moins l'inventaire et ajoutez `-i inventory.ini -k` à `ansible-playbook`, avec
+  `host_key_checking = False` dans `ansible.cfg`.
+""": """
+**Hint 2.**
+
+- The tasks run in order: the group before the accounts, otherwise `Group {ops} does not exist`.
+- `Destination /etc not writable`: `become: true` is missing in the play.
+- In sudoers, a group is written with `%`: `%{ops}`. Put the mode between quotes (`"0440"`) and `%s` in
+  `validate`.
+- `state: absent` alone leaves the home directory on the disk: `remove: true` is needed too.
+- Without part 1, write at least the inventory and add `-i inventory.ini -k` to `ansible-playbook`, with
+  `host_key_checking = False` in `ansible.cfg`.
+""",
+    """
+**Indice 3.** Sur `control`, dans `{workdir}/users.yml` :
+{playbook}
+puis, deux fois (la seconde doit finir avec `changed=0` partout) :
+
+```
+cd {workdir}
+ansible-playbook users.yml
+```
+""": """
+**Hint 3.** On `control`, in `{workdir}/users.yml`:
+{playbook}
+then, twice (the second run must end with `changed=0` everywhere):
+
+```
+cd {workdir}
+ansible-playbook users.yml
+```
 """,
     """
 **Solution.** `{workdir}/users.yml` :
@@ -3324,6 +3843,93 @@ time**: the recap must show `changed=0` on both servers. The evaluation looks in
 where the handler of the role ran, and for a run of the tasks of the role without any change.
 """,
     """
+**Indice 1.** L'arborescence d'un rôle est dans la section @@ref:roles@@, un modèle de site nginx dans la section
+@@ref:templates@@, une tâche avec `notify` et son handler dans la section @@ref:handlers@@. Les variables du
+groupe vont dans `group_vars/{web}.yml`, à côté du playbook (section @@ref:inventory@@).
+""": """
+**Hint 1.** The tree of a role is in section @@ref:roles@@, a template of an nginx site in section @@ref:templates@@, a
+task with `notify` and its handler in section @@ref:handlers@@. The variables of the group go into
+`group_vars/{web}.yml`, beside the playbook (section @@ref:inventory@@).
+""",
+    """
+**Indice 2.**
+
+- nginx écoute sur le port 80 au lieu de {port} : c'est la valeur par défaut du rôle, le fichier
+  `group_vars/{web}.yml` n'est pas lu (son nom doit être exactement celui du groupe).
+- Avec `state: link`, `src` est le fichier de configuration et `dest` le lien à créer dans `sites-enabled`.
+- `The requested handler '...' was not found` : `notify` doit reprendre exactement le `name:` du handler.
+- La seconde exécution montre encore `changed` : cherchez la tâche en cause. Un `state: reloaded` ou
+  `restarted` dans `tasks/main.yml` l'est toujours : sa place est dans `handlers/main.yml`.
+""": """
+**Hint 2.**
+
+- nginx listens on port 80 instead of {port}: it is the default value of the role, the file
+  `group_vars/{web}.yml` is not read (its name must be exactly the one of the group).
+- With `state: link`, `src` is the configuration file and `dest` the link to create in `sites-enabled`.
+- `The requested handler '...' was not found`: `notify` must repeat exactly the `name:` of the handler.
+- The second run still shows `changed`: look for the task that does it. A `state: reloaded` or `restarted` in
+  `tasks/main.yml` always does: its place is in `handlers/main.yml`.
+""",
+    """
+**Indice 3.** Sur `control` :
+
+```
+cd {workdir}
+ansible-galaxy role init roles/{role}
+mkdir -p group_vars
+```
+
+`group_vars/{web}.yml` :
+{vars}
+`web.yml` :
+{web_yml}
+Dans `roles/{role}/`, `defaults/main.yml` :
+{defaults}
+`tasks/main.yml` :
+{tasks}
+`handlers/main.yml` :
+{handlers}
+`templates/site.conf.j2` :
+{site_conf}
+`templates/index.html.j2` :
+{index}
+puis, deux fois :
+
+```
+cd {workdir}
+ansible-playbook web.yml
+```
+""": """
+**Hint 3.** On `control`:
+
+```
+cd {workdir}
+ansible-galaxy role init roles/{role}
+mkdir -p group_vars
+```
+
+`group_vars/{web}.yml`:
+{vars}
+`web.yml`:
+{web_yml}
+In `roles/{role}/`, `defaults/main.yml`:
+{defaults}
+`tasks/main.yml`:
+{tasks}
+`handlers/main.yml`:
+{handlers}
+`templates/site.conf.j2`:
+{site_conf}
+`templates/index.html.j2`:
+{index}
+then, twice:
+
+```
+cd {workdir}
+ansible-playbook web.yml
+```
+""",
+    """
 **Solution.** `{workdir}/group_vars/{web}.yml` :
 {vars}
 `roles/{role}/defaults/main.yml` :
@@ -3363,6 +3969,63 @@ then `ansible-playbook web.yml` twice (the second time: `changed=0`, the handler
 """: """
 - a handler notified by three tasks of the same play, all three `changed`, runs: @@{when:>only once, at the end of the play>>>end_once|three times, right after each task>>>each|only once, right after the first task>>>first}@@
 - a task that carries `notify` but whose result is `ok`: @@{ok:>triggers nothing>>>nothing|triggers the handler anyway>>>triggers|makes the play fail>>>fails}@@
+""",
+    """
+**Indice 1.** Les deux réponses sont dans les deux premiers points sous l'exemple de la section @@ref:handlers@@.
+""": """
+**Hint 1.** Both answers are in the first two items under the example of section @@ref:handlers@@.
+""",
+    """
+**Indice 2.**
+
+- Dans la sortie de `ansible-playbook`, une tâche ordinaire commence par `TASK [...]`, un handler par
+  `RUNNING HANDLER [...]` : regardez combien de fois cette ligne apparaît, et où.
+- Un petit playbook sur `localhost` suffit : `ansible.builtin.debug` ne modifie rien, et `changed_when`
+  choisit son résultat.
+""": """
+**Hint 2.**
+
+- In the output of `ansible-playbook`, an ordinary task starts with `TASK [...]`, a handler with
+  `RUNNING HANDLER [...]`: look how many times this line appears, and where.
+- A small playbook on `localhost` is enough: `ansible.builtin.debug` changes nothing, and `changed_when`
+  chooses its result.
+""",
+    """
+**Indice 3.** Sur `control`, dans `/tmp/handlers.yml` :
+
+```yaml
+- hosts: localhost
+  gather_facts: false
+  tasks:
+    - { name: T1, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T2, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T3, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T4, ansible.builtin.debug: {msg: x}, changed_when: false, notify: H2 }
+  handlers:
+    - { name: H1, ansible.builtin.debug: {msg: x} }
+    - { name: H2, ansible.builtin.debug: {msg: x} }
+```
+
+puis `ansible-playbook /tmp/handlers.yml` : comptez et situez les lignes `RUNNING HANDLER`, pour `H1` puis
+pour `H2`.
+""": """
+**Hint 3.** On `control`, in `/tmp/handlers.yml`:
+
+```yaml
+- hosts: localhost
+  gather_facts: false
+  tasks:
+    - { name: T1, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T2, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T3, ansible.builtin.debug: {msg: x}, changed_when: true, notify: H1 }
+    - { name: T4, ansible.builtin.debug: {msg: x}, changed_when: false, notify: H2 }
+  handlers:
+    - { name: H1, ansible.builtin.debug: {msg: x} }
+    - { name: H2, ansible.builtin.debug: {msg: x} }
+```
+
+then `ansible-playbook /tmp/handlers.yml`: count and locate the `RUNNING HANDLER` lines, for `H1` then for
+`H2`.
 """,
     """
 **Solution.** Une seule fois, à la fin du play ; rien (seul `changed` notifie).
@@ -3417,6 +4080,64 @@ watching whether `lb` opens connections to **both** web servers, on port {port} 
 answers there or not: this part does not depend on part 3).
 """,
     """
+**Indice 1.** `groups` et `hostvars` sont dans les variables magiques de la section @@ref:variables@@, la boucle
+`{% for ... %}` d'un modèle dans la section @@ref:templates@@, `notify` et le handler dans la section
+@@ref:handlers@@.
+""": """
+**Hint 1.** `groups` and `hostvars` are among the magic variables of section @@ref:variables@@, the `{% for ... %}` loop
+of a template in section @@ref:templates@@, `notify` and the handler in section @@ref:handlers@@.
+""",
+    """
+**Indice 2.**
+
+- `groups['{web}']` est une liste de **noms** : `server web1:...` donnerait `host not found in upstream`, car
+  ces noms ne sont pas dans le DNS. Le nom sert de clé dans `hostvars`.
+- `has no attribute 'http_port'` : la variable du groupe manque dans `group_vars/{web}.yml`.
+- `{conf}` est inclus dans le bloc `http` de nginx : écrivez directement `upstream` puis `server`, sans
+  `http {{ }}` autour.
+- `502 Bad Gateway` sur `curl http://<lb>/` : `lb` transmet, mais aucun serveur web ne répond encore sur ce
+  port. Cela suffit pour cette partie.
+""": """
+**Hint 2.**
+
+- `groups['{web}']` is a list of **names**: `server web1:...` would give `host not found in upstream`, because
+  these names are not in the DNS. The name is the key to use in `hostvars`.
+- `has no attribute 'http_port'`: the variable of the group is missing in `group_vars/{web}.yml`.
+- `{conf}` is included in the `http` block of nginx: write `upstream` then `server` directly, without
+  `http {{ }}` around them.
+- `502 Bad Gateway` on `curl http://<lb>/`: `lb` forwards, but no web server answers on this port yet. This is
+  enough for this part.
+""",
+    """
+**Indice 3.** Sur `control`, si `{workdir}/group_vars/{web}.yml` ne contient pas encore la variable :
+
+```
+cd {workdir}
+mkdir -p group_vars templates
+grep -s http_port group_vars/{web}.yml || echo 'http_port: {port}' >> group_vars/{web}.yml
+```
+
+Dans `{workdir}/templates/lb.conf.j2` :
+{j2}
+Dans `{workdir}/lb.yml` :
+{playbook}
+puis `ansible-playbook lb.yml` depuis `{workdir}` (sans la partie 1, ajoutez `-i <votre inventaire> -k`).
+""": """
+**Hint 3.** On `control`, if `{workdir}/group_vars/{web}.yml` does not contain the variable yet:
+
+```
+cd {workdir}
+mkdir -p group_vars templates
+grep -s http_port group_vars/{web}.yml || echo 'http_port: {port}' >> group_vars/{web}.yml
+```
+
+In `{workdir}/templates/lb.conf.j2`:
+{j2}
+In `{workdir}/lb.yml`:
+{playbook}
+then `ansible-playbook lb.yml` from `{workdir}` (without part 1, add `-i <your inventory> -k`).
+""",
+    """
 **Solution.** `{workdir}/templates/lb.conf.j2` :
 {j2}
 `{workdir}/lb.yml` :
@@ -3467,6 +4188,75 @@ file** of the project (section @@ref:vault@@).
    must show nothing of the secret (`no_log`).
 
 Check on a node: `su - {archiver}` (from an account other than root) accepts the password.
+""",
+    """
+**Indice 1.** Les commandes `ansible-vault`, le fichier du mot de passe et `no_log` sont dans la section
+@@ref:vault@@, le filtre `password_hash` et son sel dans la section @@ref:idempotence@@.
+""": """
+**Hint 1.** The `ansible-vault` commands, the password file and `no_log` are in section @@ref:vault@@, the
+`password_hash` filter and its salt in section @@ref:idempotence@@.
+""",
+    """
+**Indice 2.**
+
+- Écrivez d'abord `{vault_pass}` et la ligne de `ansible.cfg` : ensuite, `ansible-vault` ne demande plus rien.
+  N'ajoutez pas `--vault-password-file` en plus : `The vault-ids default,default are available to encrypt`.
+- `head -1 {vault}` doit montrer `$ANSIBLE_VAULT;1.1;AES256`, et `ansible-vault view {vault}` la variable.
+- L'option `password` du module `user` attend un **condensat**. L'avertissement `The input password appears
+  not to have been hashed` : la valeur a été écrite telle quelle dans `/etc/shadow`, et la connexion échoue.
+- `grep -rF '<le secret>' {workdir}` ne doit rien afficher : pas de copie de sauvegarde ni de brouillon.
+""": """
+**Hint 2.**
+
+- Write `{vault_pass}` and the line of `ansible.cfg` first: after that, `ansible-vault` asks for nothing. Do
+  not add `--vault-password-file` as well: `The vault-ids default,default are available to encrypt`.
+- `head -1 {vault}` must show `$ANSIBLE_VAULT;1.1;AES256`, and `ansible-vault view {vault}` the variable.
+- The `password` option of the `user` module expects a **hash**. The warning `The input password appears not
+  to have been hashed`: the value was written as it is in `/etc/shadow`, and the login fails.
+- `grep -rF '<the secret>' {workdir}` must print nothing: no backup copy and no draft.
+""",
+    """
+**Indice 3.** Sur `control`, dans la section `[defaults]` de `{workdir}/ansible.cfg`, ajoutez :
+
+```ini
+vault_password_file = {vault_pass}
+```
+
+puis :
+
+```
+cd {workdir}
+echo '{vault_password}' > {vault_pass}
+chmod 600 {vault_pass}
+mkdir -p vars
+echo '{var}: "{secret}"' > {vault}
+ansible-vault encrypt {vault}
+```
+
+Dans `{workdir}/secrets.yml` :
+{playbook}
+et `ansible-playbook secrets.yml` depuis `{workdir}` (sans la partie 1, ajoutez `-i <votre inventaire> -k`).
+""": """
+**Hint 3.** On `control`, in the `[defaults]` section of `{workdir}/ansible.cfg`, add:
+
+```ini
+vault_password_file = {vault_pass}
+```
+
+then:
+
+```
+cd {workdir}
+echo '{vault_password}' > {vault_pass}
+chmod 600 {vault_pass}
+mkdir -p vars
+echo '{var}: "{secret}"' > {vault}
+ansible-vault encrypt {vault}
+```
+
+In `{workdir}/secrets.yml`:
+{playbook}
+and `ansible-playbook secrets.yml` from `{workdir}` (without part 1, add `-i <your inventory> -k`).
 """,
     """
 **Solution.** Sur `control`, dans `{workdir}` :
@@ -3538,6 +4328,56 @@ ports 22 of `lb` and of `gw` do not answer (packets dropped), finally that SSH t
 from `control`.
 """,
     """
+**Indice 1.** Le routage, le modèle de `/etc/nftables.conf` et les variables d'un routeur sont dans la section
+@@ref:network@@, `validate` dans la section @@ref:templates@@, le handler dans la section @@ref:handlers@@.
+`ansible-doc ansible.posix.sysctl` décrit l'option `sysctl_file`.
+""": """
+**Hint 1.** The routing, the template of `/etc/nftables.conf` and the variables of a router are in section
+@@ref:network@@, `validate` in section @@ref:templates@@, the handler in section @@ref:handlers@@.
+`ansible-doc ansible.posix.sysctl` describes the `sysctl_file` option.
+""",
+    """
+**Indice 2.**
+
+- Avec la politique `drop` sur `input`, écrivez la règle SSH de `lan_if` avant d'appliquer le fichier : sans
+  elle, Ansible ne joint plus `gw` (`UNREACHABLE!`), et il faut taper `nft flush ruleset` dans un terminal de
+  `gw`.
+- Gardez `flush ruleset` en tête du fichier : sans lui, chaque rechargement **ajoute** ses règles à celles qui
+  sont déjà là.
+- `failed to validate` : `nft` a refusé le fichier rendu, l'ancien reste en place ; le message donne la ligne.
+- Vérifiez depuis `client` avec `nc -vz -w 3 <adresse> <port>` : `succeeded` ou `Connection refused` sur le
+  port 80 de `lb`, `timed out` sur le port 22 de `lb` et sur celui de `gw`.
+""": """
+**Hint 2.**
+
+- With the policy `drop` on `input`, write the SSH rule of `lan_if` before applying the file: without it,
+  Ansible no longer reaches `gw` (`UNREACHABLE!`), and `nft flush ruleset` must be typed in a terminal of
+  `gw`.
+- Keep `flush ruleset` at the top of the file: without it, each reload **adds** its rules to those already
+  there.
+- `failed to validate`: `nft` refused the rendered file, the old one stays in place; the message gives the
+  line.
+- Check from `client` with `nc -vz -w 3 <address> <port>`: `succeeded` or `Connection refused` on port 80 of
+  `lb`, `timed out` on port 22 of `lb` and on the one of `gw`.
+""",
+    """
+**Indice 3.** Sur `control`, après `mkdir -p host_vars templates` dans `{workdir}`, écrivez `host_vars/gw.yml` :
+{host_vars}
+`templates/nftables.conf.j2` :
+{j2}
+`gw.yml` :
+{playbook}
+puis `ansible-playbook gw.yml` depuis `{workdir}` (sans la partie 1, ajoutez `-i <votre inventaire> -k`).
+""": """
+**Hint 3.** On `control`, after `mkdir -p host_vars templates` in `{workdir}`, write `host_vars/gw.yml`:
+{host_vars}
+`templates/nftables.conf.j2`:
+{j2}
+`gw.yml`:
+{playbook}
+then `ansible-playbook gw.yml` from `{workdir}` (without part 1, add `-i <your inventory> -k`).
+""",
+    """
 **Solution.** `{workdir}/host_vars/gw.yml` :
 {host_vars}
 `{workdir}/templates/nftables.conf.j2` :
@@ -3579,6 +4419,47 @@ writes **on `control`** the file `{workdir}/{report}`: a Markdown table, **one r
 fact) and its system (distribution and version). A **single** `template` task, run **only once**
 (`run_once`) and **delegated to the control node** (`delegate_to: localhost`), goes through
 `groups['all']` and `hostvars` (section @@ref:delegation@@).
+""",
+    """
+**Indice 1.** L'exemple de la section @@ref:delegation@@ est presque la tâche demandée ; les faits de tous les nœuds
+(`hostvars`) et les faits locaux sont dans la section @@ref:variables@@, la boucle d'un modèle dans la section
+@@ref:templates@@.
+""": """
+**Hint 1.** The example of section @@ref:delegation@@ is almost the task you are asked for; the facts of all the nodes
+(`hostvars`) and the local facts are in section @@ref:variables@@, the loop of a template in section
+@@ref:templates@@.
+""",
+    """
+**Indice 2.**
+
+- Le play vise `all`, pas `localhost` : `hostvars` ne contient que les faits des nœuds collectés pendant cette
+  exécution. `has no attribute 'eth0'` ou `'ansible_local'` : ils n'ont pas été collectés.
+- Dans la boucle, partez toujours de `hostvars[host][...]` : `ansible_facts` seul donnerait quatre fois les
+  faits du même nœud.
+- La tâche doit afficher une seule ligne, `<nœud> -> localhost` : une exécution, déléguée au nœud de contrôle.
+""": """
+**Hint 2.**
+
+- The play targets `all`, not `localhost`: `hostvars` only holds the facts of the nodes gathered during this
+  run. `has no attribute 'eth0'` or `'ansible_local'`: they were not gathered.
+- In the loop, always start from `hostvars[host][...]`: `ansible_facts` alone would give the facts of the same
+  node four times.
+- The task must print a single line, `<node> -> localhost`: one run, delegated to the control node.
+""",
+    """
+**Indice 3.** Sur `control`, après `mkdir -p templates` dans `{workdir}`, écrivez `templates/report.md.j2` :
+{j2}
+`report.yml` :
+{playbook}
+puis `ansible-playbook report.yml` depuis `{workdir}` (sans la partie 1, ajoutez `-i <votre inventaire> -k`), et lisez
+`{report}`.
+""": """
+**Hint 3.** On `control`, after `mkdir -p templates` in `{workdir}`, write `templates/report.md.j2`:
+{j2}
+`report.yml`:
+{playbook}
+then `ansible-playbook report.yml` from `{workdir}` (without part 1, add `-i <your inventory> -k`), and read
+`{report}`.
 """,
     """
 **Solution.** `{workdir}/templates/report.md.j2` :

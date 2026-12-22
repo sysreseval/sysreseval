@@ -31,7 +31,7 @@ from ipaddress import IPv4Network
 from typing import Dict
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from http_proxy import (
     BACKEND_SICK_FILE,
@@ -1672,6 +1672,31 @@ l'onglet Informations) :
    par `POST` ;
 6. comparez la page de santé `/health` de `web1` et celle de `web4`.
 """)
+            + hint(tr("""
+**Indice 1.** Les méthodes, les codes et les options de `curl` sont dans la section @@ref:http@@, ainsi que les hôtes
+virtuels ; le code à envoyer au formulaire est dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `curl` seul n'affiche que le corps de la réponse : `-i` ajoute la ligne d'état et les en-têtes, où se
+  trouvent presque toutes les réponses.
+- `curl http://intranet.shop.tp/` répond `Could not resolve host` : adressez-vous à `web1` et donnez le nom
+  du site dans l'en-tête `Host` (`-H`).
+- `-d` envoie un `POST`. `ERROR=bad code` : le champ doit s'appeler `code`, sous la forme `nom=valeur`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy` :
+
+```
+curl -i http://web1:8080/old-page
+curl -sI http://web1:8080/ | grep -i x-powered-by
+curl -s -H 'Host: intranet.shop.tp' http://web1:8080/ | grep SECRET
+curl -i http://web1:8080/form
+curl -s -d 'code={code}' http://web1:8080/form | grep TOKEN
+curl -i http://web4:8080/health
+```
+""").format(code=d.form_code), level=3)
             + tr("""
 **Questions.**
 
@@ -1683,6 +1708,14 @@ l'onglet Informations) :
 - jeton (`TOKEN=`) renvoyé quand le code est envoyé par `POST` : @@{form_token:[0-9a-f]+}@@
 - code de la page de santé de `web4` : @@{health_web4:>200|404|500|502|503}@@
 """)
+            + hint(tr("""
+**Indice 1.**
+
+- Les trois codes : le nombre de la première ligne de la réponse (`HTTP/1.1 …`), affichée par `curl -i`.
+- `Location` : la valeur entière de cet en-tête, telle que `web1` l'envoie.
+- La version : dans l'en-tête `X-Powered-By`, ce qui suit la barre oblique.
+- Le mot et le jeton : les lignes `SECRET=` et `TOKEN=` du corps de la réponse.
+"""))
             + instructor(
                 tr("""
 **Solution.** Sur `proxy` :
@@ -1768,6 +1801,48 @@ Sur `proxy`, faites de nginx le reverse proxy du site **`www.shop.tp`** (section
    (`X-Powered-By:`) ne doivent apparaître ;
 6. regardez le journal du serveur d'application : `curl http://web1:8080/_log` depuis `proxy`.
 """)
+            + hint(tr("""
+**Indice 1.** La place des fichiers, le serveur par défaut et les directives à écrire sont dans la section
+@@ref:nginx@@ ; le contenu des en-têtes `X-Forwarded-*` et `X-Real-IP`, à la fin de la section
+@@ref:proxies@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Donnez à `ln -s` le chemin **complet** du fichier : avec un chemin relatif, `nginx -t` répond
+  `open() "/etc/nginx/sites-enabled/shop" failed`.
+- `a duplicate default server for 0.0.0.0:80` : le site `default` est toujours dans `sites-enabled/`.
+- nginx est arrêté au départ (`nginx.service is not active, cannot reload`) : `systemctl start nginx` la
+  première fois, `systemctl reload nginx` ensuite.
+- Si `HOST=web1:8080` revient pour une partie du site, son `location` contient un `proxy_set_header` à lui :
+  il perd alors tous ceux du `server`.
+- `Empty reply from server` pour un nom inconnu : c'est ce qu'on attend du serveur par défaut.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, dans `/etc/nginx/snippets/shop-proxy.conf` :
+
+```
+{snippet}```
+
+dans `/etc/nginx/conf.d/shop.conf` :
+
+```
+{http}```
+
+et dans `/etc/nginx/sites-available/shop` :
+
+```
+{site}```
+
+puis :
+
+```
+rm -f /etc/nginx/sites-enabled/default
+ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop
+nginx -t && systemctl restart nginx
+```
+""").format(snippet=ns._solution_nginx_snippet(2), http=ns._solution_nginx_http(2),
+                  site=ns._solution_nginx_site(2)), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/nginx/snippets/shop-proxy.conf` :
@@ -1858,6 +1933,59 @@ Le reverse proxy est le point d'entrée de tout ce que publie l'entreprise (sect
 5. **`old.shop.tp`** est l'ancien nom du site : toute requête y est redirigée (`301`) vers la même
    page de `www.shop.tp`, chemin et paramètres compris.
 """)
+            + hint(tr("""
+**Indice 1.** Tout est dans la section @@ref:nginx@@ : un `server` par nom, le choix du `location`, l'effet d'une barre
+oblique après `proxy_pass`, puis `return`, `root` et `expires` au paragraphe « Sans mandater ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Deux nouveaux noms, donc deux nouveaux `server` ; les trois chemins sont des `location` du `server` de
+  `www.shop.tp`. `Empty reply from server` sur `api.shop.tp` : aucun `server` ne porte ce nom, c'est le
+  serveur par défaut qui a répondu.
+- Lisez `PATH=` dans la page : `/legacy/orders/42` au lieu de `/orders/42` veut dire qu'il manque la barre
+  oblique après `proxy_pass http://web1:8080`. Pour l'API au contraire, n'en mettez pas.
+- `404` sur `/static/style.css` : `/var/log/nginx/error.log` montre le fichier cherché. S'il contient
+  `static/static`, le `root` va un niveau trop loin : nginx lui ajoute le chemin de la requête.
+- `$request_uri` contient le chemin **et** les paramètres : c'est lui qu'il faut dans la redirection.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, dans `/etc/nginx/sites-available/shop`, sous la ligne `include` du `server` de
+`www.shop.tp` :
+
+```
+    location /api/ {
+        proxy_pass http://web2:8081;
+    }
+    location /static/ {
+        root /var/www/shop;
+        expires 1h;
+    }
+    location /legacy/ {
+        proxy_pass http://web1:8080/;
+    }
+```
+
+et à la fin du fichier :
+
+```
+server {
+    listen 80;
+    server_name old.shop.tp;
+    return 301 http://www.shop.tp$request_uri;
+}
+server {
+    listen 80;
+    server_name api.shop.tp;
+    include /etc/nginx/snippets/shop-proxy.conf;
+    location / {
+        proxy_pass http://web2:8081;
+    }
+}
+```
+
+puis `nginx -t && systemctl reload nginx`.
+"""), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/nginx/sites-available/shop` devient :
@@ -1928,6 +2056,46 @@ Un seul serveur d'application ne suffit plus (sections @@ref:lb@@ et @@ref:nginx
    la boucle : nginx constate l'échec et se rabat sur les autres serveurs (tests de vie **passifs**,
    section @@ref:health@@) ; lisez `/var/log/nginx/error.log`. Recommencez avec `web1` **et** `web2`.
 """)
+            + hint(tr("""
+**Indice 1.** Le bloc `upstream`, ses poids, le serveur de secours et les connexions gardées ouvertes sont à la fin de
+la section @@ref:lb@@ ; les tests de vie passifs, juste avant.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `host not found in upstream` : le nom écrit dans `proxy_pass` n'est pas celui de l'`upstream`, ou son
+  fichier de `/etc/nginx/conf.d/` ne finit pas par `.conf`.
+- Changez **tous** les `proxy_pass` de la boutique et de l'API, sans oublier `/legacy/`, qui garde sa barre
+  oblique finale.
+- Chaque processus de nginx a son propre tourniquet et ses propres connexions : une dizaine de requêtes
+  peuvent toutes aller à `web1` avec `CONN_REQUESTS=1`. Lancez la boucle sur `$(seq 40)` avant de conclure,
+  et affichez aussi `CONN_REQUESTS`.
+- Les deux lignes qui accompagnent `keepalive` sont des directives de mandataire : leur place est dans le
+  fichier de `snippets/`, pas dans l'`upstream`.
+- La panne simulée ne coupe pas les connexions déjà ouvertes : avec `keepalive`, `web1` et `web2` y répondent
+  encore. `systemctl restart nginx`, juste après, les ferme : le serveur de secours apparaît.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, tout le contenu de `/etc/nginx/conf.d/shop.conf` :
+
+```
+{http}```
+
+à la fin de `/etc/nginx/snippets/shop-proxy.conf` :
+
+```
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+```
+
+puis les `proxy_pass` du site, tous d'un coup :
+
+```
+sed -i 's|http://web1:8080|http://shop_app|; s|http://web2:8081|http://shop_api|' /etc/nginx/sites-available/shop
+grep -n proxy_pass /etc/nginx/sites-available/shop
+nginx -t && systemctl reload nginx
+```
+""").format(http=ns._solution_nginx_http(4)), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/nginx/conf.d/shop.conf` :
@@ -2000,6 +2168,52 @@ Le site doit être servi en HTTPS, les serveurs d'application restant en HTTP (s
 
 `api.shop.tp` reste en HTTP dans ce TP.
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:tls@@ donne les deux `server` à écrire (443, et 80 qui redirige) et la ligne de l'en-tête
+HSTS ; le serveur par défaut est celui de la section @@ref:nginx@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `conflicting server name "www.shop.tp"` : deux `server` portent ce nom sur le même port. Celui de la
+  boutique doit quitter le port 80, où il ne reste que la redirection.
+- `no "ssl_certificate" is defined for the "listen ... ssl" directive` : le serveur par défaut du port 443
+  n'a pas `ssl_reject_handshake on;`.
+- `the "listen ... http2" directive is deprecated` n'est qu'un avertissement : la configuration marche. La
+  forme récente est une ligne `http2 on;`.
+- `tlsv1 unrecognized name` pour un nom inconnu en HTTPS : c'est le refus attendu.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, dans `/etc/nginx/sites-available/shop` : dans le `server` de `www.shop.tp`, remplacez
+`listen 80;` par
+
+```
+    listen 443 ssl http2;
+    ssl_certificate     {cert};
+    ssl_certificate_key {key};
+    add_header Strict-Transport-Security "max-age=31536000" always;
+```
+
+sous `listen 80 default_server;`, ajoutez
+
+```
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+```
+
+à la fin du fichier
+
+```
+server {{
+    listen 80;
+    server_name www.shop.tp;
+    return 301 https://$host$request_uri;
+}}
+```
+
+et dans le `server` de `old.shop.tp`, écrivez `https://` au lieu de `http://`. Puis
+`nginx -t && systemctl reload nginx`.
+""").format(cert=CERT_FILE, key=KEY_FILE), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/nginx/sites-available/shop` devient :
@@ -2077,6 +2291,73 @@ Le reverse proxy protège les serveurs d'application (section @@ref:protect@@). 
    que répond le site pendant les dix secondes qui suivent, et pourquoi ? (`error.log`,
    section @@ref:nginx-lb@@)
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:protect@@ traite les points dans l'ordre de la question, avec un bloc à adapter pour
+chacun ; ce qui suit un délai dépassé est à la fin de la section @@ref:lb@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `/admin/` : `403` même avec le bon compte, le fichier `/etc/nginx/htpasswd` n'existe pas. L'option `-c`
+  de `htpasswd` le crée, et l'efface s'il existait.
+- `/nginx_status` : `403` aussi depuis `client`, `deny all;` est écrit avant `allow`.
+- API : des `503` au lieu des `429`, il manque `limit_req_status`. La zone se déclare une fois, au niveau
+  `http` (`conf.d/`) ; `limit_req` se met aux **deux** endroits qui publient l'API.
+- `/reports/monthly` affiche une page `404` de nginx : la page de maintenance n'est pas à l'endroit que
+  désignent `root` et son nom (`error.log`).
+- `/big` sans `Content-Encoding` : `gzip on;` seul ne compresse que le HTML.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy` :
+
+```
+htpasswd -bc /etc/nginx/htpasswd {user} '{password}'
+echo '<h1>{sentence}</h1>' > /var/www/shop/maintenance.html
+```
+
+À la fin de `/etc/nginx/conf.d/shop.conf` :
+
+```
+limit_req_zone $binary_remote_addr zone=api:10m rate=5r/s;
+```
+
+Dans `/etc/nginx/sites-available/shop`, sous `server_name api.shop.tp;` et sous `location /api/ {{` :
+
+```
+        limit_req zone=api burst=5 nodelay;
+        limit_req_status 429;
+```
+
+et sous la ligne `include` du `server` de `www.shop.tp` (sans la partie 4, `http://web1:8080` remplace
+`http://shop_app`) :
+
+```
+    gzip on;
+    gzip_types text/plain application/json;
+    proxy_read_timeout 3s;
+    error_page 502 503 504 /maintenance.html;
+    location = /maintenance.html {{
+        root /var/www/shop;
+        internal;
+    }}
+    location /admin/ {{
+        auth_basic "Shop administration";
+        auth_basic_user_file /etc/nginx/htpasswd;
+        proxy_pass http://shop_app;
+    }}
+    location = /nginx_status {{
+        stub_status;
+        allow {client};
+        deny all;
+    }}
+    location /reports/ {{
+        proxy_pass http://web3:8090;
+    }}
+```
+
+puis `nginx -t && systemctl reload nginx`.
+""").format(user=ADMIN_USER, password=d.admin_password, sentence=d.maintenance_sentence,
+                  client=client_ip), level=3)
             + instructor(
                 tr("""
 **Solution.** `htpasswd -bc /etc/nginx/htpasswd {user} '{password}'`, la page
@@ -2170,6 +2451,37 @@ plus simplement `curl -i -H 'Host: www.shop.tp' http://proxy:6081/...`.
 6. mesurez : `ab -n 200 -c 10 -H 'Host: www.shop.tp' http://proxy:6081/catalog/shoes` depuis `client`,
    puis la même page directement sur `web1` depuis `proxy`.
 """)
+            + hint(tr("""
+**Indice 1.** Un `default.vcl` complet est dans la section @@ref:cache@@, avec le rôle de chaque sous-routine ; le
+paragraphe qui le suit dit ce que fait le VCL intégré d'une requête ou d'une réponse qui porte un cookie.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `503 Backend fetch failed` : Varnish utilise encore le fichier livré, dont le backend n'existe pas ;
+  `varnishadm backend.list` doit montrer `web1` et `web2`, `healthy`.
+- `systemctl reload varnish` échoue : l'ancien VCL continue de servir. La ligne fautive (souvent un `;`
+  oublié) est montrée par `varnishd -C -f /etc/varnish/default.vcl > /dev/null`.
+- `REQUEST_ID` qui change et un seul numéro dans `X-Varnish` : il faut retirer **les deux** cookies, celui
+  de la requête (`vcl_recv`) et le `Set-Cookie` de la réponse (`vcl_backend_response`), sur `/catalog/`
+  seulement.
+- Un `405` à `PURGE` ne prouve rien tant que `Server: ShopApp` est dans la réponse : c'est l'application qui
+  refuse, votre VCL n'a pas traité la méthode.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, tout le contenu de `/etc/varnish/default.vcl` :
+
+```
+{vcl}```
+
+puis `systemctl restart varnish`, et une fois les sondes passées :
+
+```
+sleep 5; varnishadm backend.list
+for i in 1 2; do curl -s -i -H 'Host: www.shop.tp' -b tracking=1 http://localhost:6081/catalog/shoes; done
+curl -X PURGE -H 'Host: www.shop.tp' http://localhost:6081/catalog/shoes
+```
+""").format(vcl=ns._solution_vcl()), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/varnish/default.vcl`, puis `systemctl restart varnish` (`reload` ensuite) :
@@ -2251,6 +2563,35 @@ L'application est aussi publiée sous le nom **`app.shop.tp`** par une paire de 
    `echo "set server <backend>/web3 state drain" | socat stdio /run/haproxy/admin.sock`
    (puis `state ready`) ; `hatop -s /run/haproxy/admin.sock` montre la même chose en continu.
 """)
+            + hint(tr("""
+**Indice 1.** La section @@ref:haproxy@@ donne un `frontend`, un `backend` avec son test de vie et la section de la page
+de statistiques ; ce que mesure un test de vie est expliqué dans la section @@ref:lb@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'état des serveurs sans navigateur, cinq secondes après chaque `systemctl restart haproxy` :
+  `echo "show stat" | socat stdio /run/haproxy/admin.sock | cut -d, -f1,2,18,37`.
+- `no check` : le mot `check` manque sur les serveurs (ou sur `default-server`), les autres lignes du test
+  ne servent alors à rien.
+- `web4` reste `UP` avec `check` seul, et aussi avec `option httpchk` seul : son port et sa page d'accueil
+  répondent. Il faut nommer la page de santé.
+- Ne retirez pas `web4` de la liste : HAProxy doit le déclarer `DOWN` lui-même (`L7STS`).
+- `haproxy -c -f …` n'affiche rien quand le fichier est bon.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lb1`, à la fin de `/etc/haproxy/haproxy.cfg`, après la section `defaults` :
+
+```
+{sections}```
+
+puis :
+
+```
+haproxy -c -f /etc/haproxy/haproxy.cfg && systemctl restart haproxy
+sleep 5; echo "show stat" | socat stdio /run/haproxy/admin.sock | cut -d, -f1,2,18,37
+```
+""").format(sections=ns._solution_haproxy_sections(8)), level=3)
             + instructor(
                 tr("""
 **Solution.** À la suite des sections `global` et `defaults` de `/etc/haproxy/haproxy.cfg` :
@@ -2331,6 +2672,38 @@ Toujours sur `lb1` (sections @@ref:sticky@@, @@ref:haproxy-l7@@ et @@ref:haproxy
    certificat et clé dans un seul fichier, à construire dans `/etc/haproxy/certs/`), et indique au
    serveur d'application le protocole du client dans `X-Forwarded-Proto` (`https` ou `http`).
 """)
+            + hint(tr("""
+**Indice 1.** Les lignes du cookie, de l'ACL, du mode TCP et du HTTPS sont dans la section @@ref:haproxy@@
+(« Persistance et aiguillage », puis « Mode TCP et TLS ») ; les algorithmes de répartition, dans le tableau
+de la section @@ref:lb@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le cookie demande **deux** choses : la ligne `cookie SRV …` du `backend`, et une valeur `cookie web1` sur
+  chaque ligne `server`. Sans la seconde, HAProxy envoie un cookie vide, et `/account` répond encore `401`.
+- `No Private Key found` : le fichier donné à `crt` ne contient que le certificat ; mettez certificat et clé
+  dans un même fichier. `unable to stat SSL certificate` : ce fichier n'est pas à l'endroit écrit.
+- `'option httplog' not usable with proxy …` : simple avertissement, hérité de `defaults` ; `option tcplog`
+  dans la section TCP le fait disparaître.
+- `X-Forwarded-Proto` doit valoir `http` sur le port 80 aussi : deux lignes, avec des conditions contraires.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lb1` :
+
+```
+mkdir -p /etc/haproxy/certs
+cat {cert} {key} > /etc/haproxy/certs/shop.pem
+chmod 600 /etc/haproxy/certs/shop.pem
+```
+
+Dans `/etc/haproxy/haproxy.cfg`, ce qui suit la section `defaults` devient :
+
+```
+{sections}```
+
+puis `haproxy -c -f /etc/haproxy/haproxy.cfg && systemctl restart haproxy`.
+""").format(cert=CERT_FILE, key=KEY_FILE, sections=ns._solution_haproxy_sections(9)), level=3)
             + instructor(
                 tr("""
 **Solution.** `{pem}`, et les sections deviennent :
@@ -2406,6 +2779,46 @@ déjà l'adresse virtuelle dans `/etc/hosts`.
    `while sleep 1; do curl -s -m 1 http://app.shop.tp/ | grep SERVER || echo PANNE; done` ;
 5. recommencez en arrêtant keepalived sur `lb1`, puis remettez tout en service.
 """)
+            + hint(tr("""
+**Indice 1.** Un `keepalived.conf` complet est dans la section @@ref:vrrp@@, avec les commandes de vérification ;
+l'adresse, le numéro et le mot de passe sont dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- L'adresse arrive trois ou quatre secondes après le démarrage : `Entering MASTER STATE` dans
+  `journalctl -u keepalived`, puis `ip addr show eth0`.
+- L'adresse sur les **deux** machines et `received an invalid passwd from …` : les mots de passe diffèrent.
+- `script chk_… is not used` : le `vrrp_script` est défini, mais l'instance ne le cite pas dans
+  `track_script`. L'adresse reste alors sur `lb1` quand HAProxy est arrêté.
+- `Script user 'keepalived_script' does not exist` et `SECURITY VIOLATION` sont des avertissements : le
+  script tourne quand même ; `script_user root` dans `global_defs` le dit explicitement.
+- Relancez HAProxy sur `lb1` après vos essais : l'évaluation y attend l'adresse.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `lb1`, dans `/etc/keepalived/keepalived.conf` :
+
+```
+{lb1}```
+
+puis (`certs` n'existe qu'après la partie 9) :
+
+```
+cp -r /etc/haproxy/haproxy.cfg /etc/keepalived/keepalived.conf /etc/haproxy/certs /shared/
+systemctl restart keepalived
+```
+
+Sur `lb2` :
+
+```
+cp -r /shared/haproxy.cfg /shared/certs /etc/haproxy/
+cp /shared/keepalived.conf /etc/keepalived/
+rm -r /shared/certs
+cd /etc/keepalived
+sed -i 's/router_id lb1/router_id lb2/; s/MASTER/BACKUP/; s/priority 150/priority 100/' keepalived.conf
+systemctl restart haproxy keepalived
+```
+""").format(lb1=ns._solution_keepalived("lb1")), level=3)
             + instructor(
                 tr("""
 **Solution.** `/etc/keepalived/keepalived.conf` sur `lb1` :
@@ -2477,6 +2890,52 @@ Trois exercices facultatifs sur `proxy` (section @@ref:others@@), sans rien reti
 
 Testez depuis `client` : `curl -H 'Host: www.shop.tp' http://proxy:8088/`.
 """)
+            + hint(tr("""
+**Indice 1.** Les configurations d'Apache et de Caddy, à adapter, et la liste des modules sont dans la section
+@@ref:others@@ ; le troisième exercice n'est qu'un `location` de plus (section @@ref:nginx@@), devant le
+Varnish de la partie 7.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Invalid command 'ProxyPreserveHost'` : le module `proxy` n'est pas activé (`a2enmod`).
+- `could not bind to address 0.0.0.0:80` : Apache veut encore le port de nginx, la ligne est dans
+  `ports.conf`.
+- `systemctl restart apache2` qui reste bloqué une minute et demie : `/var/log/apache2/error.log` contient
+  `Cannot find LB Method: byrequests`, il manque un module.
+- Le `location /catalog/` va dans le `server` **du port 443** ; `X-Cache` doit passer de `MISS` à `HIT` sur
+  `https://www.shop.tp/catalog/shoes`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `proxy`, dans `/etc/apache2/sites-available/shop-balancer.conf` :
+
+```
+{apache}```
+
+puis :
+
+```
+a2enmod proxy proxy_http proxy_balancer lbmethod_byrequests
+sed -i 's/^Listen 80$/Listen 8088/' /etc/apache2/ports.conf
+a2dissite 000-default
+a2ensite shop-balancer
+systemctl restart apache2
+```
+
+Tout le contenu de `/etc/caddy/Caddyfile`, puis `systemctl restart caddy` :
+
+```
+{caddy}```
+
+Dans `/etc/nginx/sites-available/shop`, sous la ligne `include` du `server` de `www.shop.tp`, puis
+`nginx -t && systemctl reload nginx` :
+
+```
+    location /catalog/ {{
+        proxy_pass http://127.0.0.1:6081;
+    }}
+```
+""").format(apache=ns._solution_apache_site(), caddy=ns._solution_caddyfile()), level=3)
             + instructor(
                 tr("""
 **Solution.** Apache : `/etc/apache2/sites-available/shop-balancer.conf`
@@ -4372,6 +4831,53 @@ the Informations tab):
 6. compare the health page `/health` of `web1` with that of `web4`.
 """,
         """
+**Indice 1.** Les méthodes, les codes et les options de `curl` sont dans la section @@ref:http@@, ainsi que les hôtes
+virtuels ; le code à envoyer au formulaire est dans la question « Organisation du TP ».
+""": """
+**Hint 1.** The methods, the codes and the options of `curl` are in section @@ref:http@@, with the virtual hosts; the
+code to send to the form is in the question about the organisation of the lab.
+""",
+        """
+**Indice 2.**
+
+- `curl` seul n'affiche que le corps de la réponse : `-i` ajoute la ligne d'état et les en-têtes, où se
+  trouvent presque toutes les réponses.
+- `curl http://intranet.shop.tp/` répond `Could not resolve host` : adressez-vous à `web1` et donnez le nom
+  du site dans l'en-tête `Host` (`-H`).
+- `-d` envoie un `POST`. `ERROR=bad code` : le champ doit s'appeler `code`, sous la forme `nom=valeur`.
+""": """
+**Hint 2.**
+
+- `curl` alone prints only the body of the answer: `-i` adds the status line and the headers, where nearly
+  all the answers are.
+- `curl http://intranet.shop.tp/` answers `Could not resolve host`: talk to `web1` and give the name of the
+  site in the `Host` header (`-H`).
+- `-d` sends a `POST`. `ERROR=bad code`: the field must be called `code`, written `name=value`.
+""",
+        """
+**Indice 3.** Sur `proxy` :
+
+```
+curl -i http://web1:8080/old-page
+curl -sI http://web1:8080/ | grep -i x-powered-by
+curl -s -H 'Host: intranet.shop.tp' http://web1:8080/ | grep SECRET
+curl -i http://web1:8080/form
+curl -s -d 'code={code}' http://web1:8080/form | grep TOKEN
+curl -i http://web4:8080/health
+```
+""": """
+**Hint 3.** On `proxy`:
+
+```
+curl -i http://web1:8080/old-page
+curl -sI http://web1:8080/ | grep -i x-powered-by
+curl -s -H 'Host: intranet.shop.tp' http://web1:8080/ | grep SECRET
+curl -i http://web1:8080/form
+curl -s -d 'code={code}' http://web1:8080/form | grep TOKEN
+curl -i http://web4:8080/health
+```
+""",
+        """
 **Questions.**
 
 - code de la réponse à `GET /old-page` : @@{old_status:>200|301|302|404|405}@@
@@ -4391,6 +4897,21 @@ the Informations tab):
 - code of the response to `GET /form`: @@{form_get:>200|301|400|404|405}@@
 - token (`TOKEN=`) returned when the code is sent by `POST`: @@{form_token:[0-9a-f]+}@@
 - code of the health page of `web4`: @@{health_web4:>200|404|500|502|503}@@
+""",
+        """
+**Indice 1.**
+
+- Les trois codes : le nombre de la première ligne de la réponse (`HTTP/1.1 …`), affichée par `curl -i`.
+- `Location` : la valeur entière de cet en-tête, telle que `web1` l'envoie.
+- La version : dans l'en-tête `X-Powered-By`, ce qui suit la barre oblique.
+- Le mot et le jeton : les lignes `SECRET=` et `TOKEN=` du corps de la réponse.
+""": """
+**Hint 1.**
+
+- The three codes: the number in the first line of the answer (`HTTP/1.1 …`), printed by `curl -i`.
+- `Location`: the whole value of that header, as `web1` sends it.
+- The version: in the `X-Powered-By` header, what follows the slash.
+- The word and the token: the lines `SECRET=` and `TOKEN=` of the body of the answer.
 """,
         "la redirection de /old-page : en-tête Location": "the redirection of /old-page: Location header",
         "la redirection de /old-page : code": "the redirection of /old-page: code",
@@ -4442,6 +4963,84 @@ On `proxy`, make nginx the reverse proxy of the site **`www.shop.tp`** (sections
    (`X-Powered-By:`) may appear;
 6. look at the log of the application server: `curl http://web1:8080/_log` from `proxy`.
 """,
+        """
+**Indice 1.** La place des fichiers, le serveur par défaut et les directives à écrire sont dans la section
+@@ref:nginx@@ ; le contenu des en-têtes `X-Forwarded-*` et `X-Real-IP`, à la fin de la section
+@@ref:proxies@@.
+""": """
+**Hint 1.** Where the files go, the default server and the directives to write are in section @@ref:nginx@@; the
+content of the `X-Forwarded-*` and `X-Real-IP` headers is at the end of section @@ref:proxies@@.
+""",
+        """
+**Indice 2.**
+
+- Donnez à `ln -s` le chemin **complet** du fichier : avec un chemin relatif, `nginx -t` répond
+  `open() "/etc/nginx/sites-enabled/shop" failed`.
+- `a duplicate default server for 0.0.0.0:80` : le site `default` est toujours dans `sites-enabled/`.
+- nginx est arrêté au départ (`nginx.service is not active, cannot reload`) : `systemctl start nginx` la
+  première fois, `systemctl reload nginx` ensuite.
+- Si `HOST=web1:8080` revient pour une partie du site, son `location` contient un `proxy_set_header` à lui :
+  il perd alors tous ceux du `server`.
+- `Empty reply from server` pour un nom inconnu : c'est ce qu'on attend du serveur par défaut.
+""": """
+**Hint 2.**
+
+- Give `ln -s` the **full** path of the file: with a relative path, `nginx -t` answers
+  `open() "/etc/nginx/sites-enabled/shop" failed`.
+- `a duplicate default server for 0.0.0.0:80`: the site `default` is still in `sites-enabled/`.
+- nginx is stopped at the start (`nginx.service is not active, cannot reload`): `systemctl start nginx` the
+  first time, `systemctl reload nginx` after that.
+- If `HOST=web1:8080` comes back for one part of the site, its `location` holds a `proxy_set_header` of its
+  own: it then loses all those of the `server`.
+- `Empty reply from server` for an unknown name: this is what the default server is for.
+""",
+        """
+**Indice 3.** Sur `proxy`, dans `/etc/nginx/snippets/shop-proxy.conf` :
+
+```
+{snippet}```
+
+dans `/etc/nginx/conf.d/shop.conf` :
+
+```
+{http}```
+
+et dans `/etc/nginx/sites-available/shop` :
+
+```
+{site}```
+
+puis :
+
+```
+rm -f /etc/nginx/sites-enabled/default
+ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop
+nginx -t && systemctl restart nginx
+```
+""": """
+**Hint 3.** On `proxy`, in `/etc/nginx/snippets/shop-proxy.conf`:
+
+```
+{snippet}```
+
+in `/etc/nginx/conf.d/shop.conf`:
+
+```
+{http}```
+
+and in `/etc/nginx/sites-available/shop`:
+
+```
+{site}```
+
+then:
+
+```
+rm -f /etc/nginx/sites-enabled/default
+ln -s /etc/nginx/sites-available/shop /etc/nginx/sites-enabled/shop
+nginx -t && systemctl restart nginx
+```
+""",
         "www.shop.tp, sur proxy, renvoie une page de la boutique venue d'un serveur d'application": "www.shop.tp, on proxy, returns a page of the shop coming from an application server",
         "le serveur d'application reçoit l'en-tête Host du client": "the application server receives the client's Host header",
         "l'adresse du client est le dernier élément de X-Forwarded-For ; X-Real-IP ne peut pas être falsifié": "the client's address is the last item of X-Forwarded-For; X-Real-IP cannot be forged",
@@ -4481,6 +5080,110 @@ The reverse proxy is the entry point of everything the company publishes (sectio
 5. **`old.shop.tp`** is the former name of the site: every request to it is redirected (`301`) to the same
    page of `www.shop.tp`, path and parameters included.
 """,
+        """
+**Indice 1.** Tout est dans la section @@ref:nginx@@ : un `server` par nom, le choix du `location`, l'effet d'une barre
+oblique après `proxy_pass`, puis `return`, `root` et `expires` au paragraphe « Sans mandater ».
+""": """
+**Hint 1.** Everything is in section @@ref:nginx@@: one `server` per name, the choice of the `location`, the effect of a
+slash after `proxy_pass`, then `return`, `root` and `expires` in the paragraph about what nginx does without
+proxying.
+""",
+        """
+**Indice 2.**
+
+- Deux nouveaux noms, donc deux nouveaux `server` ; les trois chemins sont des `location` du `server` de
+  `www.shop.tp`. `Empty reply from server` sur `api.shop.tp` : aucun `server` ne porte ce nom, c'est le
+  serveur par défaut qui a répondu.
+- Lisez `PATH=` dans la page : `/legacy/orders/42` au lieu de `/orders/42` veut dire qu'il manque la barre
+  oblique après `proxy_pass http://web1:8080`. Pour l'API au contraire, n'en mettez pas.
+- `404` sur `/static/style.css` : `/var/log/nginx/error.log` montre le fichier cherché. S'il contient
+  `static/static`, le `root` va un niveau trop loin : nginx lui ajoute le chemin de la requête.
+- `$request_uri` contient le chemin **et** les paramètres : c'est lui qu'il faut dans la redirection.
+""": """
+**Hint 2.**
+
+- Two new names, hence two new `server` blocks; the three paths are `location` blocks of the `server` of
+  `www.shop.tp`. `Empty reply from server` on `api.shop.tp`: no `server` has that name, the default server
+  has answered.
+- Read `PATH=` in the page: `/legacy/orders/42` instead of `/orders/42` means that the slash after
+  `proxy_pass http://web1:8080` is missing. For the API, on the contrary, do not put one.
+- `404` on `/static/style.css`: `/var/log/nginx/error.log` shows the file nginx looked for. If it holds
+  `static/static`, the `root` goes one level too far: nginx appends the path of the request to it.
+- `$request_uri` holds the path **and** the parameters: it is the one to use in the redirection.
+""",
+        """
+**Indice 3.** Sur `proxy`, dans `/etc/nginx/sites-available/shop`, sous la ligne `include` du `server` de
+`www.shop.tp` :
+
+```
+    location /api/ {
+        proxy_pass http://web2:8081;
+    }
+    location /static/ {
+        root /var/www/shop;
+        expires 1h;
+    }
+    location /legacy/ {
+        proxy_pass http://web1:8080/;
+    }
+```
+
+et à la fin du fichier :
+
+```
+server {
+    listen 80;
+    server_name old.shop.tp;
+    return 301 http://www.shop.tp$request_uri;
+}
+server {
+    listen 80;
+    server_name api.shop.tp;
+    include /etc/nginx/snippets/shop-proxy.conf;
+    location / {
+        proxy_pass http://web2:8081;
+    }
+}
+```
+
+puis `nginx -t && systemctl reload nginx`.
+""": """
+**Hint 3.** On `proxy`, in `/etc/nginx/sites-available/shop`, under the `include` line of the `server` of
+`www.shop.tp`:
+
+```
+    location /api/ {
+        proxy_pass http://web2:8081;
+    }
+    location /static/ {
+        root /var/www/shop;
+        expires 1h;
+    }
+    location /legacy/ {
+        proxy_pass http://web1:8080/;
+    }
+```
+
+and at the end of the file:
+
+```
+server {
+    listen 80;
+    server_name old.shop.tp;
+    return 301 http://www.shop.tp$request_uri;
+}
+server {
+    listen 80;
+    server_name api.shop.tp;
+    include /etc/nginx/snippets/shop-proxy.conf;
+    location / {
+        proxy_pass http://web2:8081;
+    }
+}
+```
+
+then `nginx -t && systemctl reload nginx`.
+""",
         "api.shop.tp publie l'API, chemin transmis tel quel": "api.shop.tp publishes the API, path passed unchanged",
         "www.shop.tp/api/ publie l'API, chemin transmis tel quel": "www.shop.tp/api/ publishes the API, path passed unchanged",
         "/static/ est servi par nginx depuis /var/www/shop/static/, avec une durée de validité": "/static/ is served by nginx from /var/www/shop/static/, with an expiry time",
@@ -4519,6 +5222,83 @@ A single application server is no longer enough (sections @@ref:lb@@ and @@ref:n
    the loop again: nginx notices the failure and falls back on the other servers (**passive** health checks,
    section @@ref:health@@); read `/var/log/nginx/error.log`. Do it again with `web1` **and** `web2`.
 """,
+        """
+**Indice 1.** Le bloc `upstream`, ses poids, le serveur de secours et les connexions gardées ouvertes sont à la fin de
+la section @@ref:lb@@ ; les tests de vie passifs, juste avant.
+""": """
+**Hint 1.** The `upstream` block, its weights, the backup server and the connections kept open are at the end of section
+@@ref:lb@@; the passive health checks, just before.
+""",
+        """
+**Indice 2.**
+
+- `host not found in upstream` : le nom écrit dans `proxy_pass` n'est pas celui de l'`upstream`, ou son
+  fichier de `/etc/nginx/conf.d/` ne finit pas par `.conf`.
+- Changez **tous** les `proxy_pass` de la boutique et de l'API, sans oublier `/legacy/`, qui garde sa barre
+  oblique finale.
+- Chaque processus de nginx a son propre tourniquet et ses propres connexions : une dizaine de requêtes
+  peuvent toutes aller à `web1` avec `CONN_REQUESTS=1`. Lancez la boucle sur `$(seq 40)` avant de conclure,
+  et affichez aussi `CONN_REQUESTS`.
+- Les deux lignes qui accompagnent `keepalive` sont des directives de mandataire : leur place est dans le
+  fichier de `snippets/`, pas dans l'`upstream`.
+- La panne simulée ne coupe pas les connexions déjà ouvertes : avec `keepalive`, `web1` et `web2` y répondent
+  encore. `systemctl restart nginx`, juste après, les ferme : le serveur de secours apparaît.
+""": """
+**Hint 2.**
+
+- `host not found in upstream`: the name written in `proxy_pass` is not the one of the `upstream`, or its
+  file in `/etc/nginx/conf.d/` does not end with `.conf`.
+- Change **every** `proxy_pass` of the shop and of the API, and do not forget `/legacy/`, which keeps its
+  final slash.
+- Each process of nginx has its own round robin and its own connections: about ten requests may all go to
+  `web1` with `CONN_REQUESTS=1`. Run the loop over `$(seq 40)` before you conclude, and print
+  `CONN_REQUESTS` too.
+- The two lines that go with `keepalive` are proxy directives: their place is in the file of `snippets/`,
+  not in the `upstream`.
+- The simulated outage does not cut the connections already open: with `keepalive`, `web1` and `web2` still
+  answer on them. `systemctl restart nginx`, right after it, closes them: the backup server shows up.
+""",
+        """
+**Indice 3.** Sur `proxy`, tout le contenu de `/etc/nginx/conf.d/shop.conf` :
+
+```
+{http}```
+
+à la fin de `/etc/nginx/snippets/shop-proxy.conf` :
+
+```
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+```
+
+puis les `proxy_pass` du site, tous d'un coup :
+
+```
+sed -i 's|http://web1:8080|http://shop_app|; s|http://web2:8081|http://shop_api|' /etc/nginx/sites-available/shop
+grep -n proxy_pass /etc/nginx/sites-available/shop
+nginx -t && systemctl reload nginx
+```
+""": """
+**Hint 3.** On `proxy`, the whole content of `/etc/nginx/conf.d/shop.conf`:
+
+```
+{http}```
+
+at the end of `/etc/nginx/snippets/shop-proxy.conf`:
+
+```
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+```
+
+then the `proxy_pass` lines of the site, all at once:
+
+```
+sed -i 's|http://web1:8080|http://shop_app|; s|http://web2:8081|http://shop_api|' /etc/nginx/sites-available/shop
+grep -n proxy_pass /etc/nginx/sites-available/shop
+nginx -t && systemctl reload nginx
+```
+""",
         "web1 et web2 servent tous les deux la boutique (et jamais web4)": "web1 and web2 both serve the shop (and never web4)",
         "web1 a un poids double de celui de web2 et répond plus souvent": "web1 has twice the weight of web2 and answers more often",
         "web3 est un serveur de secours : déclaré backup, il ne répond pas": "web3 is a backup server: declared backup, it does not answer",
@@ -4555,6 +5335,95 @@ The site must be served over HTTPS, the application servers remaining on HTTP (s
    `https://www.shop.tp`.
 
 `api.shop.tp` stays on HTTP in this lab.
+""",
+        """
+**Indice 1.** La section @@ref:tls@@ donne les deux `server` à écrire (443, et 80 qui redirige) et la ligne de l'en-tête
+HSTS ; le serveur par défaut est celui de la section @@ref:nginx@@.
+""": """
+**Hint 1.** Section @@ref:tls@@ gives the two `server` blocks to write (443, and 80 which redirects) and the line of the
+HSTS header; the default server is the one of section @@ref:nginx@@.
+""",
+        """
+**Indice 2.**
+
+- `conflicting server name "www.shop.tp"` : deux `server` portent ce nom sur le même port. Celui de la
+  boutique doit quitter le port 80, où il ne reste que la redirection.
+- `no "ssl_certificate" is defined for the "listen ... ssl" directive` : le serveur par défaut du port 443
+  n'a pas `ssl_reject_handshake on;`.
+- `the "listen ... http2" directive is deprecated` n'est qu'un avertissement : la configuration marche. La
+  forme récente est une ligne `http2 on;`.
+- `tlsv1 unrecognized name` pour un nom inconnu en HTTPS : c'est le refus attendu.
+""": """
+**Hint 2.**
+
+- `conflicting server name "www.shop.tp"`: two `server` blocks have that name on the same port. The one of
+  the shop must leave port 80, where only the redirection stays.
+- `no "ssl_certificate" is defined for the "listen ... ssl" directive`: the default server of port 443 has no
+  `ssl_reject_handshake on;`.
+- `the "listen ... http2" directive is deprecated` is only a warning: the configuration works. The recent
+  form is a line `http2 on;`.
+- `tlsv1 unrecognized name` for an unknown name over HTTPS: this is the refusal you want.
+""",
+        """
+**Indice 3.** Sur `proxy`, dans `/etc/nginx/sites-available/shop` : dans le `server` de `www.shop.tp`, remplacez
+`listen 80;` par
+
+```
+    listen 443 ssl http2;
+    ssl_certificate     {cert};
+    ssl_certificate_key {key};
+    add_header Strict-Transport-Security "max-age=31536000" always;
+```
+
+sous `listen 80 default_server;`, ajoutez
+
+```
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+```
+
+à la fin du fichier
+
+```
+server {{
+    listen 80;
+    server_name www.shop.tp;
+    return 301 https://$host$request_uri;
+}}
+```
+
+et dans le `server` de `old.shop.tp`, écrivez `https://` au lieu de `http://`. Puis
+`nginx -t && systemctl reload nginx`.
+""": """
+**Hint 3.** On `proxy`, in `/etc/nginx/sites-available/shop`: in the `server` of `www.shop.tp`, replace `listen 80;`
+with
+
+```
+    listen 443 ssl http2;
+    ssl_certificate     {cert};
+    ssl_certificate_key {key};
+    add_header Strict-Transport-Security "max-age=31536000" always;
+```
+
+under `listen 80 default_server;`, add
+
+```
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+```
+
+at the end of the file
+
+```
+server {{
+    listen 80;
+    server_name www.shop.tp;
+    return 301 https://$host$request_uri;
+}}
+```
+
+and in the `server` of `old.shop.tp`, write `https://` instead of `http://`. Then
+`nginx -t && systemctl reload nginx`.
 """,
         "le port 443 de proxy présente le certificat fourni de www.shop.tp": "port 443 of proxy presents the provided certificate of www.shop.tp",
         "https://www.shop.tp/, certificat vérifié, renvoie une page de la boutique": "https://www.shop.tp/, certificate verified, returns a page of the shop",
@@ -4608,6 +5477,135 @@ The reverse proxy protects the application servers (section @@ref:protect@@). Th
    the wait to 3 s (`proxy_read_timeout`), try again, then immediately request the home page:
    what does the site answer during the next ten seconds, and why? (`error.log`,
    section @@ref:nginx-lb@@)
+""",
+        """
+**Indice 1.** La section @@ref:protect@@ traite les points dans l'ordre de la question, avec un bloc à adapter pour
+chacun ; ce qui suit un délai dépassé est à la fin de la section @@ref:lb@@.
+""": """
+**Hint 1.** Section @@ref:protect@@ deals with the points in the order of the question, with a block to adapt for each
+one; what follows a timeout is at the end of section @@ref:lb@@.
+""",
+        """
+**Indice 2.**
+
+- `/admin/` : `403` même avec le bon compte, le fichier `/etc/nginx/htpasswd` n'existe pas. L'option `-c`
+  de `htpasswd` le crée, et l'efface s'il existait.
+- `/nginx_status` : `403` aussi depuis `client`, `deny all;` est écrit avant `allow`.
+- API : des `503` au lieu des `429`, il manque `limit_req_status`. La zone se déclare une fois, au niveau
+  `http` (`conf.d/`) ; `limit_req` se met aux **deux** endroits qui publient l'API.
+- `/reports/monthly` affiche une page `404` de nginx : la page de maintenance n'est pas à l'endroit que
+  désignent `root` et son nom (`error.log`).
+- `/big` sans `Content-Encoding` : `gzip on;` seul ne compresse que le HTML.
+""": """
+**Hint 2.**
+
+- `/admin/`: `403` even with the right account, the file `/etc/nginx/htpasswd` does not exist. The option
+  `-c` of `htpasswd` creates it, and erases it if it was there.
+- `/nginx_status`: `403` from `client` too, `deny all;` is written before `allow`.
+- API: `503` instead of `429`, `limit_req_status` is missing. The zone is declared once, at the `http` level
+  (`conf.d/`); `limit_req` goes in the **two** places that publish the API.
+- `/reports/monthly` shows a `404` page of nginx: the maintenance page is not in the place given by `root`
+  and its name (`error.log`).
+- `/big` without `Content-Encoding`: `gzip on;` alone compresses only HTML.
+""",
+        """
+**Indice 3.** Sur `proxy` :
+
+```
+htpasswd -bc /etc/nginx/htpasswd {user} '{password}'
+echo '<h1>{sentence}</h1>' > /var/www/shop/maintenance.html
+```
+
+À la fin de `/etc/nginx/conf.d/shop.conf` :
+
+```
+limit_req_zone $binary_remote_addr zone=api:10m rate=5r/s;
+```
+
+Dans `/etc/nginx/sites-available/shop`, sous `server_name api.shop.tp;` et sous `location /api/ {{` :
+
+```
+        limit_req zone=api burst=5 nodelay;
+        limit_req_status 429;
+```
+
+et sous la ligne `include` du `server` de `www.shop.tp` (sans la partie 4, `http://web1:8080` remplace
+`http://shop_app`) :
+
+```
+    gzip on;
+    gzip_types text/plain application/json;
+    proxy_read_timeout 3s;
+    error_page 502 503 504 /maintenance.html;
+    location = /maintenance.html {{
+        root /var/www/shop;
+        internal;
+    }}
+    location /admin/ {{
+        auth_basic "Shop administration";
+        auth_basic_user_file /etc/nginx/htpasswd;
+        proxy_pass http://shop_app;
+    }}
+    location = /nginx_status {{
+        stub_status;
+        allow {client};
+        deny all;
+    }}
+    location /reports/ {{
+        proxy_pass http://web3:8090;
+    }}
+```
+
+puis `nginx -t && systemctl reload nginx`.
+""": """
+**Hint 3.** On `proxy`:
+
+```
+htpasswd -bc /etc/nginx/htpasswd {user} '{password}'
+echo '<h1>{sentence}</h1>' > /var/www/shop/maintenance.html
+```
+
+At the end of `/etc/nginx/conf.d/shop.conf`:
+
+```
+limit_req_zone $binary_remote_addr zone=api:10m rate=5r/s;
+```
+
+In `/etc/nginx/sites-available/shop`, under `server_name api.shop.tp;` and under `location /api/ {{`:
+
+```
+        limit_req zone=api burst=5 nodelay;
+        limit_req_status 429;
+```
+
+and under the `include` line of the `server` of `www.shop.tp` (without part 4, `http://web1:8080` replaces
+`http://shop_app`):
+
+```
+    gzip on;
+    gzip_types text/plain application/json;
+    proxy_read_timeout 3s;
+    error_page 502 503 504 /maintenance.html;
+    location = /maintenance.html {{
+        root /var/www/shop;
+        internal;
+    }}
+    location /admin/ {{
+        auth_basic "Shop administration";
+        auth_basic_user_file /etc/nginx/htpasswd;
+        proxy_pass http://shop_app;
+    }}
+    location = /nginx_status {{
+        stub_status;
+        allow {client};
+        deny all;
+    }}
+    location /reports/ {{
+        proxy_pass http://web3:8090;
+    }}
+```
+
+then `nginx -t && systemctl reload nginx`.
 """,
         "/admin/ demande une authentification Basic et accepte le compte donné": "/admin/ asks for Basic authentication and accepts the given account",
         "/nginx_status : la page d'état pour client seulement": "/nginx_status: the status page for client only",
@@ -4665,6 +5663,65 @@ more simply `curl -i -H 'Host: www.shop.tp' http://proxy:6081/...`.
 6. measure: `ab -n 200 -c 10 -H 'Host: www.shop.tp' http://proxy:6081/catalog/shoes` from `client`,
    then the same page directly on `web1` from `proxy`.
 """,
+        """
+**Indice 1.** Un `default.vcl` complet est dans la section @@ref:cache@@, avec le rôle de chaque sous-routine ; le
+paragraphe qui le suit dit ce que fait le VCL intégré d'une requête ou d'une réponse qui porte un cookie.
+""": """
+**Hint 1.** A complete `default.vcl` is in section @@ref:cache@@, with the role of each subroutine; the paragraph after
+it says what the built-in VCL does with a request or an answer that carries a cookie.
+""",
+        """
+**Indice 2.**
+
+- `503 Backend fetch failed` : Varnish utilise encore le fichier livré, dont le backend n'existe pas ;
+  `varnishadm backend.list` doit montrer `web1` et `web2`, `healthy`.
+- `systemctl reload varnish` échoue : l'ancien VCL continue de servir. La ligne fautive (souvent un `;`
+  oublié) est montrée par `varnishd -C -f /etc/varnish/default.vcl > /dev/null`.
+- `REQUEST_ID` qui change et un seul numéro dans `X-Varnish` : il faut retirer **les deux** cookies, celui
+  de la requête (`vcl_recv`) et le `Set-Cookie` de la réponse (`vcl_backend_response`), sur `/catalog/`
+  seulement.
+- Un `405` à `PURGE` ne prouve rien tant que `Server: ShopApp` est dans la réponse : c'est l'application qui
+  refuse, votre VCL n'a pas traité la méthode.
+""": """
+**Hint 2.**
+
+- `503 Backend fetch failed`: Varnish still uses the file it came with, whose backend does not exist;
+  `varnishadm backend.list` must show `web1` and `web2`, `healthy`.
+- `systemctl reload varnish` fails: the former VCL goes on serving. The faulty line (often a forgotten `;`)
+  is shown by `varnishd -C -f /etc/varnish/default.vcl > /dev/null`.
+- `REQUEST_ID` that changes and a single number in `X-Varnish`: **both** cookies must be removed, the one of
+  the request (`vcl_recv`) and the `Set-Cookie` of the answer (`vcl_backend_response`), for `/catalog/`
+  only.
+- A `405` to `PURGE` proves nothing as long as `Server: ShopApp` is in the answer: the application refuses
+  it, your VCL has not handled the method.
+""",
+        """
+**Indice 3.** Sur `proxy`, tout le contenu de `/etc/varnish/default.vcl` :
+
+```
+{vcl}```
+
+puis `systemctl restart varnish`, et une fois les sondes passées :
+
+```
+sleep 5; varnishadm backend.list
+for i in 1 2; do curl -s -i -H 'Host: www.shop.tp' -b tracking=1 http://localhost:6081/catalog/shoes; done
+curl -X PURGE -H 'Host: www.shop.tp' http://localhost:6081/catalog/shoes
+```
+""": """
+**Hint 3.** On `proxy`, the whole content of `/etc/varnish/default.vcl`:
+
+```
+{vcl}```
+
+then `systemctl restart varnish`, and once the probes have passed:
+
+```
+sleep 5; varnishadm backend.list
+for i in 1 2; do curl -s -i -H 'Host: www.shop.tp' -b tracking=1 http://localhost:6081/catalog/shoes; done
+curl -X PURGE -H 'Host: www.shop.tp' http://localhost:6081/catalog/shoes
+```
+""",
         "Varnish, sur le port 6081 de proxy, renvoie les pages de la boutique": "Varnish, on port 6081 of proxy, returns the pages of the shop",
         "web1 et web2 en tourniquet, surveillés par une sonde": "web1 and web2 in round robin, watched by a probe",
         "les pages /catalog/ sont mises en cache malgré les cookies, sans Set-Cookie": "the /catalog/ pages are cached despite the cookies, without Set-Cookie",
@@ -4716,6 +5773,61 @@ The application is also published under the name **`app.shop.tp`** by a pair of 
    `echo "set server <backend>/web3 state drain" | socat stdio /run/haproxy/admin.sock`
    (then `state ready`); `hatop -s /run/haproxy/admin.sock` shows the same thing continuously.
 """,
+        """
+**Indice 1.** La section @@ref:haproxy@@ donne un `frontend`, un `backend` avec son test de vie et la section de la page
+de statistiques ; ce que mesure un test de vie est expliqué dans la section @@ref:lb@@.
+""": """
+**Hint 1.** Section @@ref:haproxy@@ gives a `frontend`, a `backend` with its health check and the section of the
+statistics page; what a health check measures is explained in section @@ref:lb@@.
+""",
+        """
+**Indice 2.**
+
+- L'état des serveurs sans navigateur, cinq secondes après chaque `systemctl restart haproxy` :
+  `echo "show stat" | socat stdio /run/haproxy/admin.sock | cut -d, -f1,2,18,37`.
+- `no check` : le mot `check` manque sur les serveurs (ou sur `default-server`), les autres lignes du test
+  ne servent alors à rien.
+- `web4` reste `UP` avec `check` seul, et aussi avec `option httpchk` seul : son port et sa page d'accueil
+  répondent. Il faut nommer la page de santé.
+- Ne retirez pas `web4` de la liste : HAProxy doit le déclarer `DOWN` lui-même (`L7STS`).
+- `haproxy -c -f …` n'affiche rien quand le fichier est bon.
+""": """
+**Hint 2.**
+
+- The state of the servers without a browser, five seconds after each `systemctl restart haproxy`:
+  `echo "show stat" | socat stdio /run/haproxy/admin.sock | cut -d, -f1,2,18,37`.
+- `no check`: the word `check` is missing on the servers (or on `default-server`), the other lines of the
+  check are then of no use.
+- `web4` stays `UP` with `check` alone, and also with `option httpchk` alone: its port and its home page
+  answer. The health page must be named.
+- Do not remove `web4` from the list: HAProxy must declare it `DOWN` itself (`L7STS`).
+- `haproxy -c -f …` prints nothing when the file is right.
+""",
+        """
+**Indice 3.** Sur `lb1`, à la fin de `/etc/haproxy/haproxy.cfg`, après la section `defaults` :
+
+```
+{sections}```
+
+puis :
+
+```
+haproxy -c -f /etc/haproxy/haproxy.cfg && systemctl restart haproxy
+sleep 5; echo "show stat" | socat stdio /run/haproxy/admin.sock | cut -d, -f1,2,18,37
+```
+""": """
+**Hint 3.** On `lb1`, at the end of `/etc/haproxy/haproxy.cfg`, after the `defaults` section:
+
+```
+{sections}```
+
+then:
+
+```
+haproxy -c -f /etc/haproxy/haproxy.cfg && systemctl restart haproxy
+sleep 5; echo "show stat" | socat stdio /run/haproxy/admin.sock | cut -d, -f1,2,18,37
+```
+""",
         "HAProxy, sur le port 80 de lb1, renvoie les pages de la boutique": "HAProxy, on port 80 of lb1, returns the pages of the shop",
         "les serveurs se partagent les requêtes en tourniquet": "the servers share the requests in round robin",
         "test de vie HTTP sur /health : web4, en panne, reste déclaré et ne reçoit plus rien": "HTTP health check on /health: web4, which is sick, remains declared and no longer receives anything",
@@ -4762,6 +5874,68 @@ Still on `lb1` (sections @@ref:sticky@@, @@ref:haproxy-l7@@ and @@ref:haproxy-tc
    certificate and key in a single file, to be built in `/etc/haproxy/certs/`), and tells the
    application server the client's protocol in `X-Forwarded-Proto` (`https` or `http`).
 """,
+        """
+**Indice 1.** Les lignes du cookie, de l'ACL, du mode TCP et du HTTPS sont dans la section @@ref:haproxy@@
+(« Persistance et aiguillage », puis « Mode TCP et TLS ») ; les algorithmes de répartition, dans le tableau
+de la section @@ref:lb@@.
+""": """
+**Hint 1.** The lines of the cookie, of the ACL, of the TCP mode and of HTTPS are in section @@ref:haproxy@@
+("Persistence and routing", then "TCP mode and TLS"); the balancing algorithms, in the table of section
+@@ref:lb@@.
+""",
+        """
+**Indice 2.**
+
+- Le cookie demande **deux** choses : la ligne `cookie SRV …` du `backend`, et une valeur `cookie web1` sur
+  chaque ligne `server`. Sans la seconde, HAProxy envoie un cookie vide, et `/account` répond encore `401`.
+- `No Private Key found` : le fichier donné à `crt` ne contient que le certificat ; mettez certificat et clé
+  dans un même fichier. `unable to stat SSL certificate` : ce fichier n'est pas à l'endroit écrit.
+- `'option httplog' not usable with proxy …` : simple avertissement, hérité de `defaults` ; `option tcplog`
+  dans la section TCP le fait disparaître.
+- `X-Forwarded-Proto` doit valoir `http` sur le port 80 aussi : deux lignes, avec des conditions contraires.
+""": """
+**Hint 2.**
+
+- The cookie takes **two** things: the line `cookie SRV …` of the `backend`, and a value `cookie web1` on
+  each `server` line. Without the second one, HAProxy sends an empty cookie, and `/account` still answers
+  `401`.
+- `No Private Key found`: the file given to `crt` holds the certificate only; put the certificate and the key
+  in one file. `unable to stat SSL certificate`: this file is not where the line says.
+- `'option httplog' not usable with proxy …`: only a warning, inherited from `defaults`; `option tcplog` in
+  the TCP section makes it go away.
+- `X-Forwarded-Proto` must be `http` on port 80 too: two lines, with opposite conditions.
+""",
+        """
+**Indice 3.** Sur `lb1` :
+
+```
+mkdir -p /etc/haproxy/certs
+cat {cert} {key} > /etc/haproxy/certs/shop.pem
+chmod 600 /etc/haproxy/certs/shop.pem
+```
+
+Dans `/etc/haproxy/haproxy.cfg`, ce qui suit la section `defaults` devient :
+
+```
+{sections}```
+
+puis `haproxy -c -f /etc/haproxy/haproxy.cfg && systemctl restart haproxy`.
+""": """
+**Hint 3.** On `lb1`:
+
+```
+mkdir -p /etc/haproxy/certs
+cat {cert} {key} > /etc/haproxy/certs/shop.pem
+chmod 600 /etc/haproxy/certs/shop.pem
+```
+
+In `/etc/haproxy/haproxy.cfg`, what follows the `defaults` section becomes:
+
+```
+{sections}```
+
+then `haproxy -c -f /etc/haproxy/haproxy.cfg && systemctl restart haproxy`.
+""",
         "persistance par le cookie SRV : la session ouverte par /login reste utilisable": "persistence through the SRV cookie: the session opened by /login remains usable",
         "les chemins /api/ sont envoyés au backend de l'API": "the /api/ paths are sent to the backend of the API",
         "le service du port 2000 en mode TCP, réparti par hachage de l'adresse source": "the service of port 2000 in TCP mode, balanced by source address hashing",
@@ -4807,6 +5981,83 @@ points to the virtual address in `/etc/hosts`.
    `while sleep 1; do curl -s -m 1 http://app.shop.tp/ | grep SERVER || echo DOWN; done`;
 5. do it again by stopping keepalived on `lb1`, then put everything back in service.
 """,
+        """
+**Indice 1.** Un `keepalived.conf` complet est dans la section @@ref:vrrp@@, avec les commandes de vérification ;
+l'adresse, le numéro et le mot de passe sont dans la question « Organisation du TP ».
+""": """
+**Hint 1.** A complete `keepalived.conf` is in section @@ref:vrrp@@, with the commands to check it; the address, the
+number and the password are in the question about the organisation of the lab.
+""",
+        """
+**Indice 2.**
+
+- L'adresse arrive trois ou quatre secondes après le démarrage : `Entering MASTER STATE` dans
+  `journalctl -u keepalived`, puis `ip addr show eth0`.
+- L'adresse sur les **deux** machines et `received an invalid passwd from …` : les mots de passe diffèrent.
+- `script chk_… is not used` : le `vrrp_script` est défini, mais l'instance ne le cite pas dans
+  `track_script`. L'adresse reste alors sur `lb1` quand HAProxy est arrêté.
+- `Script user 'keepalived_script' does not exist` et `SECURITY VIOLATION` sont des avertissements : le
+  script tourne quand même ; `script_user root` dans `global_defs` le dit explicitement.
+- Relancez HAProxy sur `lb1` après vos essais : l'évaluation y attend l'adresse.
+""": """
+**Hint 2.**
+
+- The address arrives three or four seconds after the start: `Entering MASTER STATE` in
+  `journalctl -u keepalived`, then `ip addr show eth0`.
+- The address on **both** machines and `received an invalid passwd from …`: the passwords are different.
+- `script chk_… is not used`: the `vrrp_script` is defined, but the instance does not name it in
+  `track_script`. The address then stays on `lb1` when HAProxy is stopped.
+- `Script user 'keepalived_script' does not exist` and `SECURITY VIOLATION` are warnings: the script runs all
+  the same; `script_user root` in `global_defs` says so explicitly.
+- Start HAProxy again on `lb1` after your trials: the evaluation expects the address there.
+""",
+        """
+**Indice 3.** Sur `lb1`, dans `/etc/keepalived/keepalived.conf` :
+
+```
+{lb1}```
+
+puis (`certs` n'existe qu'après la partie 9) :
+
+```
+cp -r /etc/haproxy/haproxy.cfg /etc/keepalived/keepalived.conf /etc/haproxy/certs /shared/
+systemctl restart keepalived
+```
+
+Sur `lb2` :
+
+```
+cp -r /shared/haproxy.cfg /shared/certs /etc/haproxy/
+cp /shared/keepalived.conf /etc/keepalived/
+rm -r /shared/certs
+cd /etc/keepalived
+sed -i 's/router_id lb1/router_id lb2/; s/MASTER/BACKUP/; s/priority 150/priority 100/' keepalived.conf
+systemctl restart haproxy keepalived
+```
+""": """
+**Hint 3.** On `lb1`, in `/etc/keepalived/keepalived.conf`:
+
+```
+{lb1}```
+
+then (`certs` exists only after part 9):
+
+```
+cp -r /etc/haproxy/haproxy.cfg /etc/keepalived/keepalived.conf /etc/haproxy/certs /shared/
+systemctl restart keepalived
+```
+
+On `lb2`:
+
+```
+cp -r /shared/haproxy.cfg /shared/certs /etc/haproxy/
+cp /shared/keepalived.conf /etc/keepalived/
+rm -r /shared/certs
+cd /etc/keepalived
+sed -i 's/router_id lb1/router_id lb2/; s/MASTER/BACKUP/; s/priority 150/priority 100/' keepalived.conf
+systemctl restart haproxy keepalived
+```
+""",
         "lb2 répartit la boutique comme lb1": "lb2 balances the shop like lb1",
         "l'adresse virtuelle est portée par une seule machine : lb1 tant que son HAProxy fonctionne, lb2 sinon": "the virtual address is held by a single machine: lb1 as long as its HAProxy works, lb2 otherwise",
         "app.shop.tp, sur l'adresse virtuelle, renvoie les pages de la boutique": "app.shop.tp, on the virtual address, returns the pages of the shop",
@@ -4836,6 +6087,94 @@ Three optional exercises on `proxy` (section @@ref:others@@), without removing a
    port 6081 (HTTPS at nginx, cache at Varnish, application behind).
 
 Test from `client`: `curl -H 'Host: www.shop.tp' http://proxy:8088/`.
+""",
+        """
+**Indice 1.** Les configurations d'Apache et de Caddy, à adapter, et la liste des modules sont dans la section
+@@ref:others@@ ; le troisième exercice n'est qu'un `location` de plus (section @@ref:nginx@@), devant le
+Varnish de la partie 7.
+""": """
+**Hint 1.** The configurations of Apache and of Caddy, to adapt, and the list of the modules are in section
+@@ref:others@@; the third exercise is only one more `location` (section @@ref:nginx@@), in front of the
+Varnish of part 7.
+""",
+        """
+**Indice 2.**
+
+- `Invalid command 'ProxyPreserveHost'` : le module `proxy` n'est pas activé (`a2enmod`).
+- `could not bind to address 0.0.0.0:80` : Apache veut encore le port de nginx, la ligne est dans
+  `ports.conf`.
+- `systemctl restart apache2` qui reste bloqué une minute et demie : `/var/log/apache2/error.log` contient
+  `Cannot find LB Method: byrequests`, il manque un module.
+- Le `location /catalog/` va dans le `server` **du port 443** ; `X-Cache` doit passer de `MISS` à `HIT` sur
+  `https://www.shop.tp/catalog/shoes`.
+""": """
+**Hint 2.**
+
+- `Invalid command 'ProxyPreserveHost'`: the module `proxy` is not enabled (`a2enmod`).
+- `could not bind to address 0.0.0.0:80`: Apache still wants the port of nginx, the line is in `ports.conf`.
+- `systemctl restart apache2` that stays blocked for a minute and a half: `/var/log/apache2/error.log` holds
+  `Cannot find LB Method: byrequests`, a module is missing.
+- The `location /catalog/` goes in the `server` **of port 443**; `X-Cache` must go from `MISS` to `HIT` on
+  `https://www.shop.tp/catalog/shoes`.
+""",
+        """
+**Indice 3.** Sur `proxy`, dans `/etc/apache2/sites-available/shop-balancer.conf` :
+
+```
+{apache}```
+
+puis :
+
+```
+a2enmod proxy proxy_http proxy_balancer lbmethod_byrequests
+sed -i 's/^Listen 80$/Listen 8088/' /etc/apache2/ports.conf
+a2dissite 000-default
+a2ensite shop-balancer
+systemctl restart apache2
+```
+
+Tout le contenu de `/etc/caddy/Caddyfile`, puis `systemctl restart caddy` :
+
+```
+{caddy}```
+
+Dans `/etc/nginx/sites-available/shop`, sous la ligne `include` du `server` de `www.shop.tp`, puis
+`nginx -t && systemctl reload nginx` :
+
+```
+    location /catalog/ {{
+        proxy_pass http://127.0.0.1:6081;
+    }}
+```
+""": """
+**Hint 3.** On `proxy`, in `/etc/apache2/sites-available/shop-balancer.conf`:
+
+```
+{apache}```
+
+then:
+
+```
+a2enmod proxy proxy_http proxy_balancer lbmethod_byrequests
+sed -i 's/^Listen 80$/Listen 8088/' /etc/apache2/ports.conf
+a2dissite 000-default
+a2ensite shop-balancer
+systemctl restart apache2
+```
+
+The whole content of `/etc/caddy/Caddyfile`, then `systemctl restart caddy`:
+
+```
+{caddy}```
+
+In `/etc/nginx/sites-available/shop`, under the `include` line of the `server` of `www.shop.tp`, then
+`nginx -t && systemctl reload nginx`:
+
+```
+    location /catalog/ {{
+        proxy_pass http://127.0.0.1:6081;
+    }}
+```
 """,
         "Apache, port 8088 : répartition entre web1 et web2, Host et X-Forwarded-For": "Apache, port 8088: balancing between web1 and web2, Host and X-Forwarded-For",
         "Caddy, port 8089 : répartition entre web1 et web2, X-Forwarded-For": "Caddy, port 8089: balancing between web1 and web2, X-Forwarded-For",

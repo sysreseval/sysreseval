@@ -22,6 +22,7 @@ import re
 import pytest
 
 import linux_admin_helpers as h
+from SRE.instructor_text import keep_fragments
 import sysadmin  # noqa: E402  (lib/ is put on the path by the helpers)
 
 FILE = 'linux-scheduling.py'
@@ -126,8 +127,9 @@ class TestGrading:
 
     def test_question_texts(self, lab, data, tmp_pub_dir):
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
-        shown = {str(q.question_hash): {lang: h.text(q.description, lang) for lang in ('en', 'fr')}
-                 for q in grade.get_questions_ordered()}
+        # the question and its solution, without the hints (they name the same command)
+        shown = {str(q.question_hash): {lang: keep_fragments(h.text(q.description, lang), instructor=True, hints=0)
+                                        for lang in ('en', 'fr')} for q in grade.get_questions_ordered()}
         # the timers may run up to a minute late (AccuracySec=, measured on x06)
         for lang in ('en', 'fr'):
             assert '(`AccuracySec=`, 1 minute' in shown['975f29d97c777bff'][lang]

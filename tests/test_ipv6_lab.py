@@ -17,13 +17,15 @@ from pathlib import Path
 import pytest
 
 from SRE import form_spec, params
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import markdown_to_html
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src' / 'tools'))
+sys.path.insert(0, str(Path(__file__).parent / 'lab'))
 
 import ipv6  # noqa: E402
 import pmtu  # noqa: E402
+from hint_helpers import has_solution  # noqa: E402
 from net_config import get_net_config_from_topology, net_config_entry_family, render_persistent_net_config_entry  # noqa: E402
 
 _LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / '_DRAFT_misc' / 'ipv6.py'
@@ -467,8 +469,8 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         assert [q.question_hash for q in g0.get_questions_ordered()] == [q.question_hash for q in g1.get_questions_ordered()]
         assert len(g1.get_questions_ordered()) == 20
-        assert not any(has_instructor(t) for _, t in _all_texts(g0, ns0))
-        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_instructor(t)]
+        assert not any(has_solution(t) for _, t in _all_texts(g0, ns0))
+        with_fragment = [w for w, t in _all_texts(g1, ns1) if has_solution(t)]
         assert len(with_fragment) >= 15 and 'informations' not in with_fragment
 
     def test_texts_are_formatted(self, lab, data, tmp_pub_dir):
@@ -531,7 +533,7 @@ class TestTexts:
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
-            assert fr != en and has_instructor(fr) == has_instructor(en), _text(q.title)
+            assert fr != en and has_solution(fr) == has_solution(en), _text(q.title)
             outside_forms = re.sub(r'@@\{.*?\}@@', '', en)
             assert not [o for o in lab.ANSWERS_EN if o in outside_forms], _text(q.title)
             assert form_spec.form_fields(fr) == form_spec.form_fields(en), _text(q.title)
@@ -553,4 +555,4 @@ class TestTexts:
         assert len(kept) == len(lab._TRANSLATIONS['en']) - len(literals)
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (100, 100)
-        assert not any(has_instructor(_text(q.description)) for q in grade.get_questions_ordered())
+        assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())

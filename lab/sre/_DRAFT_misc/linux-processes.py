@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from ipaddress import IPv4Network
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry
@@ -754,6 +754,37 @@ Section @@ref:processes@@. On `proc`, several programs are running. Find out:
 
 Answer below.
 """).format(port=d.listener_port, child=d.child, cmdline=d.cmdline_agent, env=d.env_agent)
+            + hint(tr("""
+**Hint 1.** Each command (the listening sockets, the columns of `ps`, the tree of the processes)
+is in the table of section @@ref:processes@@; the environment of a process is in the paragraph about
+`/proc/PID/` just below it.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Go from one number to the next: `ss -ltnp` gives a port, a name and a PID, `ps` gives the user of
+  that PID.
+- `ps aux` does not show the parent. In `ps -ef`, the third column is the PPID: look for the process
+  that has this number as its PID. `pstree -p` shows the name of the parent on the left of
+  `{child}`.
+- These programs are scripts: `ps -ef` shows `/bin/bash /usr/local/bin/NAME`. The name of the
+  program is the last part, not `bash`.
+- `cat` on `/proc/PID/environ` prints all the variables stuck together: change the NUL bytes into
+  new lines.
+""").format(child=d.child), level=2)
+            + hint(tr("""
+**Hint 3.** On `proc`, one line per question; the first one shows the name of the program and its
+PID:
+
+```
+ss -ltnp | grep {port}
+ps -o pid,comm -p $(ps -o ppid= -p $(pgrep -x {child}))
+pgrep -a {cmdline}
+tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
+```
+
+then `ps -o user,pid,comm -p PID`, with the PID that `ss` shows after `pid=`.
+""").format(port=d.listener_port, child=d.child, cmdline=d.cmdline_agent, env=d.env_agent), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -772,6 +803,16 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 - the token on the command line of `{cmdline}`: @@{{token:.+}}@@
 - the value of `API_KEY` for `{env}`: @@{{apikey:.+}}@@
 """).format(port=d.listener_port, child=d.child, cmdline=d.cmdline_agent, env=d.env_agent)
+            + hint(tr("""
+**Hint 1.**
+
+- The program: the name between quotes at the end of the line of port {port} in `ss -ltnp`.
+- Its user: the first column of `ps -ef` on the line of its PID.
+- The parent of `{child}`: the name of the process one level above it in `pstree -p` or
+  `ps -ef --forest`.
+- The token: the word after `--token` on the command line of `{cmdline}`.
+- `API_KEY`: what follows the `=` in the `environ` file of the process.
+""").format(port=d.listener_port, child=d.child, cmdline=d.cmdline_agent))
             + instructor(tr("""
 **Answers.** `{program}`; `{user}`; `{parent}`; `{token}`; `{apikey}`.
 """).format(**q1_answers)),
@@ -807,6 +848,35 @@ Sections @@ref:signals@@ and @@ref:priority@@. On `proc`:
    stay the same). Its status is in `{status}`.
 """).format(rogue=d.rogue, renice=RENICE, nice=d.nice_value, confd=CONFD, conf=CONFD_CONF, level=d.confd_level,
             status=CONFD_STATUS)
+            + hint(tr("""
+**Hint 1.** The signal that no process can ignore and the one that reloads a configuration are in
+the table of section @@ref:signals@@; `renice` is in the example of section @@ref:priority@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `pgrep -a {rogue}` gives the PID, and tells afterwards whether the process is still there. `kill`
+  prints nothing even when the process ignores the signal. `pidof` alone finds none of these
+  programs, which are scripts.
+- `ps -o pid,ni,comm -p PID` shows the nice value of `{renice}`. `Permission denied` from `renice`:
+  the value you ask for is below the present one.
+- For `{confd}`, change the file first, then send the signal. Never forget `-HUP`: a plain `kill`
+  ends the daemon, and a new one would have another PID.
+- `cat {status}` must show the new level with the PID that `pgrep {confd}` gives.
+""").format(rogue=d.rogue, renice=RENICE, confd=CONFD, status=CONFD_STATUS), level=2)
+            + hint(tr("""
+**Hint 3.** On `proc`:
+
+```
+kill -9 $(pgrep -x {rogue})
+renice -n {nice} -p $(pgrep -x {renice})
+sed -i 's/^level.*/level = {level}/' {conf}
+kill -HUP $(pgrep -x {confd})
+```
+
+A second later, `cat {status}` shows the new level.
+""").format(rogue=d.rogue, renice=RENICE, nice=d.nice_value, level=d.confd_level, conf=CONFD_CONF,
+                  confd=CONFD, status=CONFD_STATUS), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -855,6 +925,33 @@ Section @@ref:systemd@@. On `web`:
 
 Check with `systemctl status`, `systemctl is-enabled`, `curl -I http://127.0.0.1/`.
 """).format(telemetry=TELEMETRY)
+            + hint(tr("""
+**Hint 1.** The table of section @@ref:systemd@@ has a command for each point; the paragraph
+below it explains the difference between "enabled" and "active", and what `mask` does.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- Stop Apache first. While it holds the port 80, nginx does not start:
+  `bind() to 0.0.0.0:80 failed (98: Address already in use)` in `systemctl status nginx`.
+- `enable` and `disable` alone only change what happens at boot, `start` and `stop` only what
+  happens now. The option `--now` does both at once.
+- `mask` alone does not stop a service that is running. Afterwards,
+  `systemctl is-enabled {telemetry}` must answer `masked` and `systemctl is-active {telemetry}`
+  `inactive`.
+- In the answer of `curl -I`, the line `Server:` names the server that replies.
+""").format(telemetry=TELEMETRY), level=2)
+            + hint(tr("""
+**Hint 3.** On `web`:
+
+```
+systemctl disable --now apache2
+systemctl enable --now nginx
+systemctl mask --now {telemetry}
+systemctl --failed
+systemctl status ssh
+```
+""").format(telemetry=TELEMETRY), level=3)
             + instructor(tr("""
 **Solution.**
 
@@ -870,6 +967,15 @@ systemctl status ssh          # the line Loaded: (or systemctl cat ssh)
 - the unit that failed (its name): @@{failed:.+}@@
 - the file of the unit `ssh.service` (absolute path): @@{unitfile:/.+}@@
 """)
+            + hint(tr("""
+**Hint 1.**
+
+- The failed unit: the column `UNIT` of `systemctl --failed`. If nginx is listed there too, that is
+  your own attempt while Apache was still running: the unit asked for failed before you touched
+  anything.
+- The file of `ssh.service`: the path in the line `Loaded:` of `systemctl status ssh`, or the first
+  line of `systemctl cat ssh`.
+"""))
             + instructor(tr("""
 **Answers.** `{failed}`; `{unitfile}` (`/lib/systemd/system/ssh.service` is the same file).
 """).format(**q3_answers)),
@@ -912,6 +1018,39 @@ environment variable `PORT`. Write the unit `inventory.service` (in `/etc/system
 Then check `curl http://127.0.0.1:{port}/` and read its log: at start, the program prints its build
 number.
 """).format(bin=INVENTORY_BIN, user=INVENTORY_USER, port=d.inventory_port)
+            + hint(tr("""
+**Hint 1.** Section @@ref:unit@@ has a complete unit file, with a comment on each line, and the
+commands to run after you have written yours. The usual causes of a failure are in section
+@@ref:debug@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `systemctl status inventory` names the mistake: `status=217/USER` (the user does not exist),
+  `status=203/EXEC` (wrong path in `ExecStart`).
+- `curl` is refused although the service runs: the program did not get `PORT` and listens on its
+  default port, which `ss -ltnp` shows.
+- `systemctl is-enabled inventory` answers `static`: the section `[Install]` is missing, and the
+  service will not start at boot.
+- After each change of the file, `systemctl daemon-reload`, then `systemctl restart inventory`.
+  `enable --now` does not restart a service that is already running.
+- Test the point 3 with `kill -9 $(systemctl show -p MainPID --value inventory)`: a few seconds
+  later the service must be `active (running)` with another PID, not `failed (Result: signal)`.
+"""), level=2)
+            + hint(tr("""
+**Hint 3.** On `app`, in `{unit}`:
+
+```
+{content}```
+
+then:
+
+```
+systemctl daemon-reload
+systemctl enable inventory
+systemctl restart inventory
+```
+""").format(unit=INVENTORY_UNIT, content=inventory_unit(d)), level=3)
             + instructor(tr("""
 **Solution.** `{unit}`:
 
@@ -923,6 +1062,10 @@ then `systemctl daemon-reload`, `systemctl enable --now inventory`, `journalctl 
             + tr("""
 The build number printed by the program at start: @@{build:.+}@@
 """)
+            + hint(tr("""
+**Hint 1.** What a service prints goes to the journal: in `journalctl -u inventory`, it is the
+last word of the line that says that the program is starting.
+"""))
             + instructor(tr("""
 **Answer.** `{build}`.
 """).format(build=d.inventory_build)),
@@ -959,6 +1102,34 @@ Sections @@ref:dropin@@ and @@ref:debug@@. On `legacy`, the package of the repor
 `journalctl`, and repair it: `report.service` must run, start at boot, and its program `{bin}` must
 write its heartbeat into `{heartbeat}`.
 """).format(vendor=REPORT_UNIT, bin=REPORT_BIN, heartbeat=HEARTBEAT)
+            + hint(tr("""
+**Hint 1.** The steps of the diagnosis and the usual causes are in section @@ref:debug@@; how to
+change a unit installed by a package is in section @@ref:dropin@@, with an example that replaces
+`ExecStart`; the directive that creates a directory in `/var/lib` for a service is at the end of
+section @@ref:unit@@.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `status=203/EXEC` means that systemd could not run the program: `journalctl -u report` names the
+  path it looked for. Compare it with `ls /usr/local/bin`.
+- There are **two** faults, and the second one shows only when the first is repaired. Look at the
+  status again: with another number, the program ran, and its own message in the journal says what
+  it lacks.
+- `Loaded: bad-setting` after your change: the drop-in has no empty `ExecStart=` before the new one,
+  so the unit has two.
+- The service tries again every 10 seconds only: `systemctl restart report` saves you the wait.
+  Repaired, it stays `active (running)`, and the number in `{heartbeat}` grows every 5 seconds.
+""").format(heartbeat=HEARTBEAT), level=2)
+            + hint(tr("""
+**Hint 3.** On `legacy`, `systemctl edit report`: write in the empty lines where the cursor is,
+above the comment `### Edits below this comment will be discarded`:
+
+```
+{dropin}```
+
+then `systemctl restart report`.
+""").format(dropin=REPORT_DROPIN), level=3)
             + instructor(tr("""
 **Solution.** Two faults: `ExecStart` names `{wrong}` (status `203/EXEC`), and once that is fixed the
 program stops because `/var/lib/report` does not exist. The clean fix is a drop-in
@@ -998,6 +1169,36 @@ vendor unit and running `mkdir /var/lib/report` repairs it too (part 5 only).
    must see the whole system read-only (`ProtectSystem=strict`) and must have its own `/tmp`; it must
    still work.
 """).format(vendor=REPORT_UNIT)
+            + hint(tr("""
+**Hint 1.** The drop-in is in section @@ref:dropin@@; the options that protect a service are in
+the last paragraph of section @@ref:unit@@, with the one that gives it its own `/tmp`.
+"""))
+            + hint(tr("""
+**Hint 2.**
+
+- `systemctl cat report` shows the file of the package, then your drop-in. If you changed `{vendor}`
+  in part 5, put its line `ExecStart={wrong}` back: only the drop-in must differ.
+- The three options go into the section `[Service]` of the unit: under `[Install]` they are ignored.
+- They take effect only after `systemctl daemon-reload` **and** `systemctl restart inventory`. Then
+  check them with `systemctl show inventory -p NoNewPrivileges -p ProtectSystem -p PrivateTmp`, and
+  that `curl` still gets an answer.
+""").format(vendor=REPORT_UNIT, wrong=REPORT_WRONG_BIN), level=2)
+            + hint(tr("""
+**Hint 3.** On `legacy`, the whole repair is in the drop-in (`systemctl edit report`):
+
+```
+{dropin}```
+
+then `systemctl restart report`. On `app`, in the section `[Service]` of `{unit}`:
+
+```
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+```
+
+then `systemctl daemon-reload` and `systemctl restart inventory`.
+""").format(dropin=REPORT_DROPIN, unit=INVENTORY_UNIT), level=3)
             + instructor(tr("""
 **Solution.** The drop-in shown in the solution of part 5; a student who edited the vendor unit
 puts its original lines back (with a real package: `apt install --reinstall`); `systemctl edit --full report` (a whole copy in
@@ -1525,6 +1726,64 @@ Section @@ref:processes@@. Sur `proc`, plusieurs programmes tournent. Trouvez :
 Répondez ci-dessous.
 """,
     """
+**Hint 1.** Each command (the listening sockets, the columns of `ps`, the tree of the processes)
+is in the table of section @@ref:processes@@; the environment of a process is in the paragraph about
+`/proc/PID/` just below it.
+""": """
+**Indice 1.** Chaque commande (les sockets en écoute, les colonnes de `ps`, l'arbre des processus)
+est dans le tableau de la section @@ref:processes@@ ; l'environnement d'un processus est dans le
+paragraphe sur `/proc/PID/`, juste après.
+""",
+    """
+**Hint 2.**
+
+- Go from one number to the next: `ss -ltnp` gives a port, a name and a PID, `ps` gives the user of
+  that PID.
+- `ps aux` does not show the parent. In `ps -ef`, the third column is the PPID: look for the process
+  that has this number as its PID. `pstree -p` shows the name of the parent on the left of
+  `{child}`.
+- These programs are scripts: `ps -ef` shows `/bin/bash /usr/local/bin/NAME`. The name of the
+  program is the last part, not `bash`.
+- `cat` on `/proc/PID/environ` prints all the variables stuck together: change the NUL bytes into
+  new lines.
+""": """
+**Indice 2.**
+
+- Passez d'un numéro au suivant : `ss -ltnp` donne un port, un nom et un PID, `ps` donne
+  l'utilisateur de ce PID.
+- `ps aux` ne montre pas le parent. Dans `ps -ef`, la troisième colonne est le PPID : cherchez le
+  processus dont ce numéro est le PID. `pstree -p` montre le nom du parent à gauche de `{child}`.
+- Ces programmes sont des scripts : `ps -ef` affiche `/bin/bash /usr/local/bin/NOM`. Le nom du
+  programme est la dernière partie, pas `bash`.
+- `cat` sur `/proc/PID/environ` affiche toutes les variables collées : remplacez les octets NUL par
+  des retours à la ligne.
+""",
+    """
+**Hint 3.** On `proc`, one line per question; the first one shows the name of the program and its
+PID:
+
+```
+ss -ltnp | grep {port}
+ps -o pid,comm -p $(ps -o ppid= -p $(pgrep -x {child}))
+pgrep -a {cmdline}
+tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
+```
+
+then `ps -o user,pid,comm -p PID`, with the PID that `ss` shows after `pid=`.
+""": """
+**Indice 3.** Sur `proc`, une ligne par question ; la première montre le nom du programme et son
+PID :
+
+```
+ss -ltnp | grep {port}
+ps -o pid,comm -p $(ps -o ppid= -p $(pgrep -x {child}))
+pgrep -a {cmdline}
+tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
+```
+
+puis `ps -o user,pid,comm -p PID`, avec le PID que `ss` montre après `pid=`.
+""",
+    """
 **Solution.**
 
 ```
@@ -1559,6 +1818,25 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 - la valeur d'`API_KEY` pour `{env}` : @@{{apikey:.+}}@@
 """,
     """
+**Hint 1.**
+
+- The program: the name between quotes at the end of the line of port {port} in `ss -ltnp`.
+- Its user: the first column of `ps -ef` on the line of its PID.
+- The parent of `{child}`: the name of the process one level above it in `pstree -p` or
+  `ps -ef --forest`.
+- The token: the word after `--token` on the command line of `{cmdline}`.
+- `API_KEY`: what follows the `=` in the `environ` file of the process.
+""": """
+**Indice 1.**
+
+- Le programme : le nom entre guillemets à la fin de la ligne du port {port} dans `ss -ltnp`.
+- Son utilisateur : la première colonne de `ps -ef` sur la ligne de son PID.
+- Le parent de `{child}` : le nom du processus un niveau au-dessus de lui dans `pstree -p` ou
+  `ps -ef --forest`.
+- Le jeton : le mot qui suit `--token` sur la ligne de commande de `{cmdline}`.
+- `API_KEY` : ce qui suit le `=` dans le fichier `environ` du processus.
+""",
+    """
 **Answers.** `{program}`; `{user}`; `{parent}`; `{token}`; `{apikey}`.
 """: """
 **Réponses.** `{program}` ; `{user}` ; `{parent}` ; `{token}` ; `{apikey}`.
@@ -1590,6 +1868,60 @@ Sections @@ref:signals@@ et @@ref:priority@@. Sur `proc` :
 3. `{confd}` lit sa configuration `{conf}` au démarrage et quand il reçoit le signal **HUP**. Mettez son
    niveau à **{level}**, puis faites-lui relire le fichier **sans le redémarrer** (son PID doit rester le
    même). Son état est dans `{status}`.
+""",
+    """
+**Hint 1.** The signal that no process can ignore and the one that reloads a configuration are in
+the table of section @@ref:signals@@; `renice` is in the example of section @@ref:priority@@.
+""": """
+**Indice 1.** Le signal qu'aucun processus ne peut ignorer et celui qui fait relire une
+configuration sont dans le tableau de la section @@ref:signals@@ ; `renice` est dans l'exemple de la
+section @@ref:priority@@.
+""",
+    """
+**Hint 2.**
+
+- `pgrep -a {rogue}` gives the PID, and tells afterwards whether the process is still there. `kill`
+  prints nothing even when the process ignores the signal. `pidof` alone finds none of these
+  programs, which are scripts.
+- `ps -o pid,ni,comm -p PID` shows the nice value of `{renice}`. `Permission denied` from `renice`:
+  the value you ask for is below the present one.
+- For `{confd}`, change the file first, then send the signal. Never forget `-HUP`: a plain `kill`
+  ends the daemon, and a new one would have another PID.
+- `cat {status}` must show the new level with the PID that `pgrep {confd}` gives.
+""": """
+**Indice 2.**
+
+- `pgrep -a {rogue}` donne le PID, et dit ensuite si le processus est encore là. `kill` n'affiche
+  rien, même quand le processus ignore le signal. `pidof` seul ne trouve aucun de ces programmes,
+  qui sont des scripts.
+- `ps -o pid,ni,comm -p PID` montre la valeur nice de `{renice}`. `Permission denied` de la part de
+  `renice` : la valeur demandée est inférieure à la valeur actuelle.
+- Pour `{confd}`, modifiez d'abord le fichier, puis envoyez le signal. N'oubliez jamais `-HUP` : un
+  `kill` simple arrête le démon, et un nouveau aurait un autre PID.
+- `cat {status}` doit montrer le nouveau niveau avec le PID que donne `pgrep {confd}`.
+""",
+    """
+**Hint 3.** On `proc`:
+
+```
+kill -9 $(pgrep -x {rogue})
+renice -n {nice} -p $(pgrep -x {renice})
+sed -i 's/^level.*/level = {level}/' {conf}
+kill -HUP $(pgrep -x {confd})
+```
+
+A second later, `cat {status}` shows the new level.
+""": """
+**Indice 3.** Sur `proc` :
+
+```
+kill -9 $(pgrep -x {rogue})
+renice -n {nice} -p $(pgrep -x {renice})
+sed -i 's/^level.*/level = {level}/' {conf}
+kill -HUP $(pgrep -x {confd})
+```
+
+Une seconde plus tard, `cat {status}` montre le nouveau niveau.
 """,
     """
 **Solution.**
@@ -1643,6 +1975,57 @@ Section @@ref:systemd@@. Sur `web` :
 Vérifiez avec `systemctl status`, `systemctl is-enabled`, `curl -I http://127.0.0.1/`.
 """,
     """
+**Hint 1.** The table of section @@ref:systemd@@ has a command for each point; the paragraph
+below it explains the difference between "enabled" and "active", and what `mask` does.
+""": """
+**Indice 1.** Le tableau de la section @@ref:systemd@@ a une commande pour chaque point ; le
+paragraphe qui le suit explique la différence entre « activé au démarrage » (*enabled*) et « actif
+», et ce que fait `mask`.
+""",
+    """
+**Hint 2.**
+
+- Stop Apache first. While it holds the port 80, nginx does not start:
+  `bind() to 0.0.0.0:80 failed (98: Address already in use)` in `systemctl status nginx`.
+- `enable` and `disable` alone only change what happens at boot, `start` and `stop` only what
+  happens now. The option `--now` does both at once.
+- `mask` alone does not stop a service that is running. Afterwards,
+  `systemctl is-enabled {telemetry}` must answer `masked` and `systemctl is-active {telemetry}`
+  `inactive`.
+- In the answer of `curl -I`, the line `Server:` names the server that replies.
+""": """
+**Indice 2.**
+
+- Arrêtez Apache d'abord. Tant qu'il occupe le port 80, nginx ne démarre pas :
+  `bind() to 0.0.0.0:80 failed (98: Address already in use)` dans `systemctl status nginx`.
+- `enable` et `disable` seuls ne changent que le démarrage de la machine, `start` et `stop` que
+  l'instant présent. L'option `--now` fait les deux à la fois.
+- `mask` seul n'arrête pas un service qui tourne. Ensuite, `systemctl is-enabled {telemetry}` doit
+  répondre `masked` et `systemctl is-active {telemetry}` `inactive`.
+- Dans la réponse de `curl -I`, la ligne `Server:` nomme le serveur qui répond.
+""",
+    """
+**Hint 3.** On `web`:
+
+```
+systemctl disable --now apache2
+systemctl enable --now nginx
+systemctl mask --now {telemetry}
+systemctl --failed
+systemctl status ssh
+```
+""": """
+**Indice 3.** Sur `web` :
+
+```
+systemctl disable --now apache2
+systemctl enable --now nginx
+systemctl mask --now {telemetry}
+systemctl --failed
+systemctl status ssh
+```
+""",
+    """
 **Solution.**
 
 ```
@@ -1669,6 +2052,23 @@ systemctl status ssh          # la ligne Loaded: (ou systemctl cat ssh)
 """: """
 - l'unité qui a échoué (son nom) : @@{failed:.+}@@
 - le fichier de l'unité `ssh.service` (chemin absolu) : @@{unitfile:/.+}@@
+""",
+    """
+**Hint 1.**
+
+- The failed unit: the column `UNIT` of `systemctl --failed`. If nginx is listed there too, that is
+  your own attempt while Apache was still running: the unit asked for failed before you touched
+  anything.
+- The file of `ssh.service`: the path in the line `Loaded:` of `systemctl status ssh`, or the first
+  line of `systemctl cat ssh`.
+""": """
+**Indice 1.**
+
+- L'unité en échec : la colonne `UNIT` de `systemctl --failed`. Si nginx y figure aussi, c'est votre
+  propre essai pendant qu'Apache tournait encore : l'unité demandée était en échec avant que vous ne
+  touchiez à quoi que ce soit.
+- Le fichier de `ssh.service` : le chemin de la ligne `Loaded:` de `systemctl status ssh`, ou la
+  première ligne de `systemctl cat ssh`.
 """,
     """
 **Answers.** `{failed}`; `{unitfile}` (`/lib/systemd/system/ssh.service` is the same file).
@@ -1709,6 +2109,70 @@ Vérifiez ensuite `curl http://127.0.0.1:{port}/` et lisez son journal : au dém
 son numéro de build.
 """,
     """
+**Hint 1.** Section @@ref:unit@@ has a complete unit file, with a comment on each line, and the
+commands to run after you have written yours. The usual causes of a failure are in section
+@@ref:debug@@.
+""": """
+**Indice 1.** La section @@ref:unit@@ a un fichier d'unité complet, avec un commentaire sur chaque
+ligne, et les commandes à lancer après avoir écrit le vôtre. Les causes habituelles d'un échec sont
+dans la section @@ref:debug@@.
+""",
+    """
+**Hint 2.**
+
+- `systemctl status inventory` names the mistake: `status=217/USER` (the user does not exist),
+  `status=203/EXEC` (wrong path in `ExecStart`).
+- `curl` is refused although the service runs: the program did not get `PORT` and listens on its
+  default port, which `ss -ltnp` shows.
+- `systemctl is-enabled inventory` answers `static`: the section `[Install]` is missing, and the
+  service will not start at boot.
+- After each change of the file, `systemctl daemon-reload`, then `systemctl restart inventory`.
+  `enable --now` does not restart a service that is already running.
+- Test the point 3 with `kill -9 $(systemctl show -p MainPID --value inventory)`: a few seconds
+  later the service must be `active (running)` with another PID, not `failed (Result: signal)`.
+""": """
+**Indice 2.**
+
+- `systemctl status inventory` nomme l'erreur : `status=217/USER` (l'utilisateur n'existe pas),
+  `status=203/EXEC` (mauvais chemin dans `ExecStart`).
+- `curl` est refusé alors que le service tourne : le programme n'a pas reçu `PORT` et écoute sur son
+  port par défaut, que `ss -ltnp` montre.
+- `systemctl is-enabled inventory` répond `static` : la section `[Install]` manque, et le service ne
+  démarrera pas avec la machine.
+- Après chaque modification du fichier, `systemctl daemon-reload`, puis
+  `systemctl restart inventory`. `enable --now` ne redémarre pas un service qui tourne déjà.
+- Testez le point 3 avec `kill -9 $(systemctl show -p MainPID --value inventory)` : quelques
+  secondes plus tard, le service doit être `active (running)` avec un autre PID, et non
+  `failed (Result: signal)`.
+""",
+    """
+**Hint 3.** On `app`, in `{unit}`:
+
+```
+{content}```
+
+then:
+
+```
+systemctl daemon-reload
+systemctl enable inventory
+systemctl restart inventory
+```
+""": """
+**Indice 3.** Sur `app`, dans `{unit}` :
+
+```
+{content}```
+
+puis :
+
+```
+systemctl daemon-reload
+systemctl enable inventory
+systemctl restart inventory
+```
+""",
+    """
 **Solution.** `{unit}`:
 
 ```
@@ -1727,6 +2191,13 @@ puis `systemctl daemon-reload`, `systemctl enable --now inventory`, `journalctl 
 The build number printed by the program at start: @@{build:.+}@@
 """: """
 Le numéro de build affiché par le programme au démarrage : @@{build:.+}@@
+""",
+    """
+**Hint 1.** What a service prints goes to the journal: in `journalctl -u inventory`, it is the
+last word of the line that says that the program is starting.
+""": """
+**Indice 1.** Ce qu'affiche un service va dans le journal : dans `journalctl -u inventory`, c'est
+le dernier mot de la ligne qui annonce le démarrage du programme.
 """,
     """
 **Answer.** `{build}`.
@@ -1750,6 +2221,59 @@ Sections @@ref:dropin@@ et @@ref:debug@@. Sur `legacy`, le paquet du générateu
 `report.service` (`{vendor}`), mais le service échoue. Trouvez pourquoi avec `systemctl status` et
 `journalctl`, et réparez-le : `report.service` doit tourner, démarrer au boot, et son programme `{bin}` doit
 écrire son battement de cœur (heartbeat) dans `{heartbeat}`.
+""",
+    """
+**Hint 1.** The steps of the diagnosis and the usual causes are in section @@ref:debug@@; how to
+change a unit installed by a package is in section @@ref:dropin@@, with an example that replaces
+`ExecStart`; the directive that creates a directory in `/var/lib` for a service is at the end of
+section @@ref:unit@@.
+""": """
+**Indice 1.** Les étapes du diagnostic et les causes habituelles sont dans la section
+@@ref:debug@@ ; la façon de modifier une unité installée par un paquet est dans la section
+@@ref:dropin@@, avec un exemple qui remplace `ExecStart` ; la directive qui crée un répertoire dans
+`/var/lib` pour un service est à la fin de la section @@ref:unit@@.
+""",
+    """
+**Hint 2.**
+
+- `status=203/EXEC` means that systemd could not run the program: `journalctl -u report` names the
+  path it looked for. Compare it with `ls /usr/local/bin`.
+- There are **two** faults, and the second one shows only when the first is repaired. Look at the
+  status again: with another number, the program ran, and its own message in the journal says what
+  it lacks.
+- `Loaded: bad-setting` after your change: the drop-in has no empty `ExecStart=` before the new one,
+  so the unit has two.
+- The service tries again every 10 seconds only: `systemctl restart report` saves you the wait.
+  Repaired, it stays `active (running)`, and the number in `{heartbeat}` grows every 5 seconds.
+""": """
+**Indice 2.**
+
+- `status=203/EXEC` veut dire que systemd n'a pas pu lancer le programme : `journalctl -u report`
+  donne le chemin qu'il a cherché. Comparez-le à `ls /usr/local/bin`.
+- Il y a **deux** pannes, et la seconde ne se voit qu'une fois la première réparée. Regardez de
+  nouveau l'état : avec un autre numéro, le programme a tourné, et son propre message dans le
+  journal dit ce qui lui manque.
+- `Loaded: bad-setting` après votre modification : le drop-in n'a pas de `ExecStart=` vide avant le
+  nouveau, et l'unité en a donc deux.
+- Le service ne réessaie que toutes les 10 secondes : `systemctl restart report` évite d'attendre.
+  Réparé, il reste `active (running)`, et le nombre de `{heartbeat}` augmente toutes les 5 secondes.
+""",
+    """
+**Hint 3.** On `legacy`, `systemctl edit report`: write in the empty lines where the cursor is,
+above the comment `### Edits below this comment will be discarded`:
+
+```
+{dropin}```
+
+then `systemctl restart report`.
+""": """
+**Indice 3.** Sur `legacy`, `systemctl edit report` : écrivez dans les lignes vides où se trouve le
+curseur, au-dessus du commentaire `### Edits below this comment will be discarded` :
+
+```
+{dropin}```
+
+puis `systemctl restart report`.
 """,
     """
 **Solution.** Two faults: `ExecStart` names `{wrong}` (status `203/EXEC`), and once that is fixed the
@@ -1789,6 +2313,67 @@ de l'éditeur et lancer `mkdir /var/lib/report` le répare aussi (partie 5 seule
 2. Sur `app`, durcissez `inventory.service` : le service ne doit pas gagner de privilèges
    (`NoNewPrivileges`), doit voir tout le système en lecture seule (`ProtectSystem=strict`) et doit avoir
    son propre `/tmp` ; il doit toujours fonctionner.
+""",
+    """
+**Hint 1.** The drop-in is in section @@ref:dropin@@; the options that protect a service are in
+the last paragraph of section @@ref:unit@@, with the one that gives it its own `/tmp`.
+""": """
+**Indice 1.** Le drop-in est dans la section @@ref:dropin@@ ; les options qui protègent un service
+sont dans le dernier paragraphe de la section @@ref:unit@@, avec celle qui lui donne son propre
+`/tmp`.
+""",
+    """
+**Hint 2.**
+
+- `systemctl cat report` shows the file of the package, then your drop-in. If you changed `{vendor}`
+  in part 5, put its line `ExecStart={wrong}` back: only the drop-in must differ.
+- The three options go into the section `[Service]` of the unit: under `[Install]` they are ignored.
+- They take effect only after `systemctl daemon-reload` **and** `systemctl restart inventory`. Then
+  check them with `systemctl show inventory -p NoNewPrivileges -p ProtectSystem -p PrivateTmp`, and
+  that `curl` still gets an answer.
+""": """
+**Indice 2.**
+
+- `systemctl cat report` montre le fichier du paquet, puis votre drop-in. Si vous avez modifié
+  `{vendor}` dans la partie 5, remettez sa ligne `ExecStart={wrong}` : seul le drop-in doit
+  différer.
+- Les trois options vont dans la section `[Service]` de l'unité : sous `[Install]`, elles sont
+  ignorées.
+- Elles n'agissent qu'après `systemctl daemon-reload` **et** `systemctl restart inventory`.
+  Vérifiez-les ensuite avec
+  `systemctl show inventory -p NoNewPrivileges -p ProtectSystem -p PrivateTmp`, et que `curl`
+  obtient toujours une réponse.
+""",
+    """
+**Hint 3.** On `legacy`, the whole repair is in the drop-in (`systemctl edit report`):
+
+```
+{dropin}```
+
+then `systemctl restart report`. On `app`, in the section `[Service]` of `{unit}`:
+
+```
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+```
+
+then `systemctl daemon-reload` and `systemctl restart inventory`.
+""": """
+**Indice 3.** Sur `legacy`, toute la réparation est dans le drop-in (`systemctl edit report`) :
+
+```
+{dropin}```
+
+puis `systemctl restart report`. Sur `app`, dans la section `[Service]` de `{unit}` :
+
+```
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+```
+
+puis `systemctl daemon-reload` et `systemctl restart inventory`.
 """,
     """
 **Solution.** The drop-in shown in the solution of part 5; a student who edited the vendor unit

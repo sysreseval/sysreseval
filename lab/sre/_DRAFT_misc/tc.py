@@ -29,7 +29,7 @@ import hidden_mirror
 import tc
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from ips import random_ipv4networks, random_ipv4s, random_ips_from_topology
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward
 from state_helpers import create_hosts_file
@@ -692,6 +692,46 @@ une configuration*) applique toute la solution et remplit les formulaires.
    puis ouverture sur le poste) et tracez *Statistiques → Graphique des flux TCP → Temps
    d'aller-retour*.
 """)
+            + hint(tr("""
+**Indice 1.** Les commandes de mesure (`ping`, `iperf3`, `ss -ti`) et le menu du graphique de Wireshark
+sont dans la section @@ref:measure@@ ; les adresses, dans la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Aucun serveur `iperf3` ne tourne au départ : `unable to connect to server … Connection refused` sur
+  `m1` veut dire qu'il manque le `iperf3 -s` de l'autre côté.
+- `ss -ti dst serveur2` ne montre que les connexions ouvertes : lancez-le **pendant** le transfert.
+- La capture se fait sur `m1`, l'émetteur des données. Pour le graphique, sélectionnez d'abord un
+  segment qui va de `m1` vers `serveur2` : dans l'autre sens, il n'y a que des acquittements.
+- Trente secondes de transfert font une grosse capture : `dumpcap -s 100` ne garde que les en-têtes, et
+  cela suffit. Le fichier appartient à `root` : `chmod a+r` avant de l'ouvrir sur le poste.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur1` et sur `serveur2` :
+
+```
+iperf3 -s
+```
+
+Sur `m1`, dans un premier terminal :
+
+```
+ping -c 20 -i 0.2 serveur1
+ping -c 20 -i 0.2 serveur2
+iperf3 -c serveur1 -t 10
+dumpcap -s 100 -i eth0 -a duration:35 -w /shared/capture.pcap &
+iperf3 -c serveur2 -t 30
+```
+
+et, pendant le dernier transfert, dans un second terminal de `m1` :
+
+```
+watch -n 0.5 "ss -ti dst serveur2"
+```
+
+La capture finie, `chmod a+r /shared/capture.pcap`, puis ouvrez le fichier dans Wireshark.
+"""), level=3)
             + instructor(tr("""
 **Solution.** Rien à configurer dans cette partie, seulement des mesures depuis `m1`.
 
@@ -719,6 +759,36 @@ une configuration*) applique toute la solution et remplit les formulaires.
 - Dans la sortie de `ss -ti`, le champ qui donne le RTT estimé par TCP et sa variation est :
   @@{ss_field:>cwnd|rtt|rto|bytes_acked}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le RTT moyen est dans la dernière ligne de `ping`, `rtt min/avg/max/mdev`. Ce que contient
+chaque champ de `ss -ti` est rappelé dans la section @@ref:measure@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Lisez le deuxième des quatre nombres (`avg`), et mesurez sur vingt échos : le premier est plus long
+  que les autres, la résolution ARP traverse elle aussi le WAN.
+- La mesure doit précéder la partie 2 : `tc qdisc show dev {dev}` sur `r1` ne doit pas afficher de
+  `netem`, sinon son délai s'ajoute à celui du WAN.
+- Dans `ss -ti`, chaque champ s'écrit `nom:valeur` ; celui qui est demandé a **deux** nombres, la moyenne
+  et la variation.
+""").format(dev=dev_netem), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1` :
+
+```
+ping -c 20 -i 0.2 serveur2
+```
+
+puis, pendant un `iperf3 -c serveur2 -t 30` :
+
+```
+ss -ti dst serveur2
+```
+
+et comparez les champs de la connexion avec le résultat du `ping` : un seul est du même ordre de
+grandeur et s'accompagne d'une variation.
+"""), level=3)
             + instructor(tr("""
 **Solution.** RTT : **{base}** ms, soit 2 × {wan} ms, le délai du WAN dans chaque sens (le reste
 du chemin n'ajoute presque rien). Champ **`rtt`** : `rtt:<moyenne>/<variation>`, en
@@ -746,6 +816,35 @@ fenêtre de congestion, `bytes_acked` le nombre d'octets acquittés.
             hash="9196eb6d697ce1b7",
             description=tr("Décrivez l'allure du graphique *Temps d'aller-retour* du transfert iperf3 "
                            "(valeur typique, variations) et comparez-la au `ping`.")
+            + hint(tr("""
+**Indice 1.** Le graphique est dans le menu *Statistiques → Graphique des flux TCP → Temps
+d'aller-retour* de Wireshark (section @@ref:measure@@) ; ce qui allonge le RTT d'un lien chargé, dans la
+section @@ref:bufferbloat@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un graphique vide ou presque : le segment sélectionné va de `serveur2` vers `m1`. Choisissez un segment
+  de données (de `m1` vers `serveur2`), ou inversez le sens dans la fenêtre du graphique.
+- Comparez trois choses : la valeur la plus basse de la courbe et le `ping` au repos, la valeur typique
+  pendant le transfert, et la forme (stable, en paliers, en dents de scie…).
+- Pour expliquer les variations, suivez en même temps `cwnd` dans `ss -ti` : plus il y a d'octets en vol,
+  plus il y a de paquets dans les files.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m1`, `iperf3 -s` tournant sur `serveur2` :
+
+```
+dumpcap -s 100 -i eth0 -a duration:35 -w /shared/capture.pcap &
+iperf3 -c serveur2 -t 30
+wait
+chmod a+r /shared/capture.pcap
+```
+
+Ouvrez le fichier (`wireshark /shared/capture.pcap` sur `m1`, ou sur votre poste), filtrez avec
+`tcp.dstport == 5201 && tcp.len > 0`, sélectionnez un segment et ouvrez le graphique. Refaites enfin
+`ping -c 20 -i 0.2 serveur2`, sans transfert, pour la comparaison.
+"""), level=3)
             + instructor(tr("""
 
 **Solution.** Réponse libre, non notée. Attendu : le RTT vu par TCP ne descend pas sous celui du
@@ -762,6 +861,28 @@ chemin vide.
             hash="b5daca9d2fd7fee2",
             description=tr("Débit obtenu par `iperf3` de `m1` vers `serveur1` sans aucune régulation (Mbit/s), "
                            "et ce que cela implique pour les débits à configurer dans ce TP.")
+            + hint(tr("""
+**Indice 1.** `iperf3` est décrit dans la section @@ref:measure@@ ; les débits que vous aurez à
+configurer sont dans le tableau de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- « Sans aucune régulation » : `tc qdisc show dev {dev}` sur `r1` ne doit montrer ni `htb` ni `ingress`.
+  Si les parties 4 et 5 sont déjà faites, c'est leur limite que vous mesurez.
+- Des deux lignes du résumé d'`iperf3`, retenez `receiver` : ce qui est arrivé, pas ce qui a été émis.
+- Demandez-vous ce qu'on verrait en configurant une limite **supérieure** à la valeur mesurée.
+""").format(dev=dev_prio), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `serveur1`, `iperf3 -s` ; sur `m1` :
+
+```
+iperf3 -c serveur1 -t 10
+```
+
+Notez le débit de la ligne `receiver`, puis comparez-le aux débits `tbf`, `htb` et `cake` du tableau de
+votre instance : de quel côté de la valeur mesurée sont-ils tous, et pourquoi ?
+"""), level=3)
             + instructor(tr("""
 
 **Solution.** Réponse libre, non notée. Attendu : environ **45 à 50 Mbit/s** (les liens sont des
@@ -802,6 +923,37 @@ vers `serveur2` (`ping`, `iperf3 -c serveur2`).
    `serveur2 eth0`, pertes **{rloss} %**.
 """).format(dev=dev_netem, delay=d.netem_delay_ms, jitter=d.netem_jitter_ms,
             loss=d.netem_loss_pct, rloss=d.reverse_loss_pct)
+            + hint(tr("""
+**Indice 1.** Les commandes `netem`, et le sens dans lequel elles agissent, sont dans la section
+@@ref:netem@@ et dans `man tc-netem` ; `add`, `replace` et `del`, dans la section @@ref:commands@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `Error: Exclusivity flag on, cannot modify.` : une qdisc est déjà configurée à la racine. Employez
+  `replace` au lieu de `add`, ou `del` d'abord.
+- `replace` ne complète pas la configuration précédente, il la remplace : un `replace … netem loss` seul
+  efface le délai et la gigue. La commande finale porte les trois réglages à la fois.
+- `tc qdisc show dev {dev}` sur `r1` doit afficher une seule ligne `netem`, avec `delay` (suivi de deux
+  valeurs, le délai puis la gigue) et `loss`.
+- N'oubliez pas `serveur2` : l'étape 5 lui demande une perte, sur sa propre interface.
+""").format(dev=dev_netem), level=2)
+            + hint(tr("""
+**Indice 3.** La configuration à laisser en place, sur `r1` :
+
+```
+tc qdisc replace dev {dev} root netem delay {delay}ms {jitter}ms loss {loss}%
+tc qdisc show dev {dev}
+```
+
+et sur `serveur2` :
+
+```
+tc qdisc replace dev {rdev} root netem loss {rloss}%
+tc qdisc show dev {rdev}
+```
+""").format(dev=dev_netem, rdev=dev_rev, delay=d.netem_delay_ms, jitter=d.netem_jitter_ms,
+                  loss=d.netem_loss_pct, rloss=d.reverse_loss_pct), level=3)
             + instructor(tr("""
 **Solution.** Configuration finale, celle qu'applique l'état `final`. Sur `r1` :
 
@@ -850,6 +1002,45 @@ au moins 8 réponses et un RTT médian de {rtt} ms à 25 % + 10 ms près).
 - Avec les pertes dans le sens retour (étape 4), le débit du transfert de `m1` vers `serveur2` :
   @@{{asym:>devient nul|s'effondre autant qu'avec des pertes de données|baisse peu : les acquittements sont cumulatifs}}@@
 """).format(delay=d.netem_delay_ms, loss=d.netem_loss_pct)
+            + hint(tr("""
+**Indice 1.** Le RTT est la valeur `avg` de la dernière ligne de `ping`, la proportion se lit dans
+Wireshark avec le filtre de l'énoncé (section @@ref:measure@@), et le sens de chaque perte est expliqué à
+la fin de la section @@ref:netem@@. Pour la dernière ligne, comparez deux débits `receiver` d'`iperf3`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Mesurez chaque effet **seul** : le RTT avec le délai seul, la proportion avec les pertes de `r1`
+  seules.
+- La proportion se calcule sur les segments de **données** : segments retransmis divisés par segments de
+  `m1` vers `serveur2`. Les acquittements de l'autre sens fausseraient le total.
+- Pour juger des pertes du sens retour, retirez celles de `r1`
+  (`tc qdisc del dev {dev} root`) : sinon ce sont elles qui fixent le débit. Comparez avec le débit
+  vers `serveur2` de la partie 1.
+- Demandez-vous ce que l'émetteur apprend de l'acquittement qui suit un acquittement perdu.
+""").format(dev=dev_netem), level=2)
+            + hint(tr("""
+**Indice 3.** Le RTT : sur `r1`, `tc qdisc replace dev {dev} root netem delay {delay}ms`, puis sur `m1`
+`ping -c 20 -i 0.2 serveur2`.
+
+La proportion : sur `r1`, `tc qdisc replace dev {dev} root netem loss {loss}%`, puis sur `m1`
+(`iperf3 -s` tournant sur `serveur2`) :
+
+```
+dumpcap -i eth0 -a duration:15 -w /shared/pertes.pcap &
+iperf3 -c serveur2 -t 10
+wait
+tshark -r /shared/pertes.pcap -Y 'tcp.analysis.retransmission' | wc -l
+tshark -r /shared/pertes.pcap -Y 'tcp.dstport == 5201 && tcp.len > 0' | wc -l
+```
+
+et divisez le premier nombre par le second.
+
+Le sens retour : sur `r1`, `tc qdisc del dev {dev} root`, sur `serveur2`
+`tc qdisc replace dev {rdev} root netem loss {rloss}%`, puis `iperf3 -c serveur2 -t 10` sur `m1`.
+Remettez ensuite la configuration finale de l'étape 5.
+""").format(dev=dev_netem, rdev=dev_rev, delay=d.netem_delay_ms, loss=d.netem_loss_pct,
+                  rloss=d.reverse_loss_pct), level=3)
             + instructor(tr("""
 **Solution.** RTT après l'ajout du délai : **{rtt}** ms ({base} + {delay}). Proportion de
 segments retransmis : environ **{loss}** %, chaque segment perdu étant retransmis. Avec les
@@ -875,6 +1066,39 @@ l'enseignant seulement).
             hash="b6545ec90580eedd",
             description=tr("Que constatez-vous sur le débit `iperf3` avec {loss} % de pertes ? Qu'indique `ss -ti` "
                            "(`cwnd`, `retrans`) ?").format(loss=d.netem_loss_pct)
+            + hint(tr("""
+**Indice 1.** `iperf3` et les champs de `ss -ti` sont dans la section @@ref:measure@@ ; la perte seule se
+configure comme à l'étape 3 de l'énoncé (section @@ref:netem@@).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Prenez comme référence le débit et le `cwnd` de la partie 1, sans pertes : c'est l'écart qui compte.
+- `retrans:` n'apparaît dans `ss -ti` que s'il y a eu des retransmissions ; de ses deux nombres, le
+  second est le total depuis le début de la connexion.
+- `iperf3` affiche chaque seconde le débit, les retransmissions (`Retr`) et la fenêtre (`Cwnd`) :
+  regardez si elle regrandit entre deux pertes.
+- Reliez les deux observations : que fait TCP de sa fenêtre quand il constate une perte, et que devient
+  un débit égal à fenêtre / RTT ?
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r1` :
+
+```
+tc qdisc replace dev {dev} root netem loss {loss}%
+```
+
+Sur `m1` (`iperf3 -s` tournant sur `serveur2`), `iperf3 -c serveur2 -t 30`, et pendant ce temps dans un
+second terminal :
+
+```
+watch -n 0.5 "ss -ti dst serveur2"
+```
+
+Décrivez le débit de la ligne `receiver`, puis `cwnd:` et `retrans:` de la connexion qui transporte les
+données (celle dont `bytes_acked` augmente), par rapport à la partie 1. Remettez ensuite la configuration
+finale de l'étape 5.
+""").format(dev=dev_netem, loss=d.netem_loss_pct), level=3)
             + instructor(_by_language(tr("""
 
 **Solution.** Réponse libre, non notée. Attendu : le débit s'effondre, de 45 à 50 Mbit/s à
@@ -963,6 +1187,39 @@ Sur `r2`, l'interface **`{dev}`** mène à `m2`. Lancez sur `m2` deux serveurs :
    Refaites un `ping` de `m1` vers `m2` pendant les transferts et comparez avec l'étape 1.
 """).format(dev=dev_shape, pa=PORT_A, pb=PORT_B, tbf=d.tbf_rate_mbit, burst=TBF_BURST, latency=TBF_LATENCY,
             R=R, hi=R_hi, lo=R_lo)
+            + hint(tr("""
+**Indice 1.** `tbf` est dans la section @@ref:tbf@@, `fq_codel` dans la section @@ref:bufferbloat@@, les
+classes `htb` dans la section @@ref:htb@@ et le filtre par port dans la section @@ref:u32@@. Manuels :
+`man tc-tbf`, `man tc-htb`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Créez les objets du haut vers le bas : qdisc racine, classe parente `1:1`, classes `1:10` et `1:20`,
+  leurs `fq_codel`, puis le filtre. `RTNETLINK answers: No such file or directory` : la qdisc `htb` n'est
+  pas encore là ; `Error: Exclusivity flag on, cannot modify.` : le `tbf` y est encore.
+- `tc` ne dit rien si la classe parente manque : dans `tc class show dev {dev}`, `1:10` et `1:20` doivent
+  afficher `parent 1:1`. Avec `root` à la place, elles n'ont personne à qui emprunter.
+- Dans `tc -s class show dev {dev}`, les compteurs `Sent` des **deux** classes doivent avancer pendant
+  les deux transferts. Si `1:10` reste à 0, c'est le filtre : tout va dans la classe par défaut.
+- Ne filtrez pas le port {pb} : « le reste » est tout ce qu'aucun filtre ne classe.
+""").format(dev=dev_shape, pb=PORT_B), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r2`, une fois le `tbf` de l'étape 1 supprimé (`tc qdisc del dev {dev} root`) :
+
+```
+tc qdisc add dev {dev} root handle 1: htb default 20
+tc class add dev {dev} parent 1: classid 1:1 htb rate {R}mbit ceil {R}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {R}mbit
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {R}mbit
+tc qdisc add dev {dev} parent 1:10 fq_codel
+tc qdisc add dev {dev} parent 1:20 fq_codel
+tc filter add dev {dev} protocol ip parent 1: prio 1 u32 match ip dport {pa} 0xffff flowid 1:10
+```
+
+Le premier `tc … del` répond `Error: Cannot delete qdisc with handle of zero.` quand il n'y a rien à
+supprimer : continuez.
+""").format(dev=dev_shape, pa=PORT_A, R=R, hi=R_hi, lo=R_lo), level=3)
             + instructor(tr("""
 **Solution.** Étape 1, sur `r2` :
 
@@ -1020,6 +1277,36 @@ htb à la racine, RTT moyen sous charge inférieur à 50 ms).
 - RTT de `m1` vers `m2` pendant le transfert avec le `tbf` (étape 1) :
   @@{{bloat:>environ 1 ms|environ 40 ms|environ 400 ms|plus de 4 s}}@@
 """).format(tbf=d.tbf_rate_mbit)
+            + hint(tr("""
+**Indice 1.** Le débit est celui de la ligne `receiver` d'`iperf3` ; le RTT, la valeur `avg` d'un `ping`
+lancé pendant le transfert. Ce que devient le RTT d'un lien chargé est expliqué dans la section
+@@ref:bufferbloat@@, le rôle de `latency` dans la section @@ref:tbf@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Ces deux mesures se font avec le `tbf` : `tc qdisc show dev {dev}` sur `r2` doit afficher `qdisc tbf`,
+  pas `htb`.
+- Laissez passer deux ou trois secondes de transfert avant de lancer le `ping` : la file doit avoir eu le
+  temps de se remplir. Le `ping` doit finir avant `iperf3`.
+- Faites le même `ping` sans transfert : la différence entre les deux est le temps passé dans la file.
+""").format(dev=dev_shape), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `m2`, `iperf3 -s -p {pa}` ; sur `r2`, le `tbf` de l'étape 1. Sur `m1`, dans un premier
+terminal :
+
+```
+iperf3 -c m2 -p {pa} -t 15
+```
+
+et, trois secondes plus tard, dans un second :
+
+```
+ping -c 20 -i 0.2 m2
+```
+
+Reportez le débit de la ligne `receiver`, puis choisissez l'ordre de grandeur de `avg`.
+""").format(pa=PORT_A), level=3)
             + instructor(tr("""
 **Solution.** Débit avec le `tbf` : environ **{tbf}** Mbit/s, le `rate` configuré. RTT pendant
 le transfert : **environ 400 ms** — le transfert maintient la file du `tbf` pleine, et tout
@@ -1123,6 +1410,42 @@ prioritaire et garanti **{hi} Mbit/s**, le reste (par exemple `m2`) **{lo} Mbit/
 3. Testez avec deux serveurs `iperf3` sur `serveur1` (ports {pa} et {pb}) et deux clients
    simultanés, l'un sur `m1`, l'autre sur `m2`. Observez `tc -s class show dev {dev}` sur `r1`.
 """).format(dev=dev_prio, T=T, hi=T_hi, lo=T_lo, netA=d.nets.netA, mark=M, pa=PORT_A, pb=PORT_B)
+            + hint(tr("""
+**Indice 1.** Le marquage nftables et le filtre `fw` sont dans la section @@ref:mark@@, les classes `htb`
+et leur `prio` dans la section @@ref:htb@@, `fq_codel` dans la section @@ref:bufferbloat@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La description de la chaîne va entre apostrophes : sans elles, le shell coupe la commande au `;` et
+  répond `syntax error near unexpected token`.
+- La marque s'affiche en hexadécimal : `{hexmark}` dans `tc filter show dev {dev}` est bien votre marque.
+- Pendant les deux transferts, `tc -s class show dev {dev}` sur `r1` doit faire avancer `1:10` pour `m1`
+  et `1:20` pour `m2`. Si tout va dans `1:20`, la marque n'est pas posée (réseau source, `tcp`) ou n'est
+  pas celle du filtre.
+- `Warning: sch_htb: quantum of class … is big` après un `tc class add` est sans conséquence ici.
+- N'employez pas `iptables` : l'évaluation ne reproduit que les règles nftables.
+""").format(dev=dev_prio, hexmark=hex(M)), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r1`, le marquage :
+
+```
+nft add table ip mangle
+nft add chain ip mangle prerouting '{{ type filter hook prerouting priority mangle; }}'
+nft add rule ip mangle prerouting ip saddr {netA} meta l4proto tcp meta mark set {mark}
+```
+
+puis les classes et le filtre :
+
+```
+tc qdisc add dev {dev} root handle 1: htb default 20
+tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc qdisc add dev {dev} parent 1:10 fq_codel
+tc qdisc add dev {dev} parent 1:20 fq_codel
+tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
+```
+""").format(dev=dev_prio, T=T, hi=T_hi, lo=T_lo, netA=d.nets.netA, mark=M), level=3)
             + instructor(tr("""
 **Solution.** Sur `r1` (ce qu'applique l'état `final`, qui supprime d'abord la table `mangle` et
 la qdisc racine déjà présentes pour pouvoir être rejoué) :
@@ -1176,6 +1499,38 @@ reste sous 115 %).
 - Pour marquer les paquets **routés** par `r1`, la chaîne nftables doit être accrochée au hook :
   @@{hook:>output|input|prerouting ou forward|postrouting uniquement}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le début de la section @@ref:mark@@ dit quels paquets passent par chaque *hook* ; le manuel
+est `man nft` (*ADDRESS FAMILIES*).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un paquet de `m1` vers `serveur1` n'est ni destiné à `r1`, ni émis par `r1` : éliminez les *hooks* qui
+  ne voient que ces deux cas.
+- Pour vérifier, posez une chaîne avec une règle `counter` sur chaque *hook* de `r1`, faites passer un
+  `ping` de `m1` vers `serveur1`, et regardez quels compteurs avancent.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r1`, une table d'essai qui ne fait que compter :
+
+```
+nft add table ip essai
+for h in prerouting input forward output postrouting; do
+  nft add chain ip essai $h "{ type filter hook $h priority 0; }"
+  nft add rule ip essai $h counter
+done
+```
+
+Puis `ping -c 5 serveur1` sur `m1`, et de nouveau sur `r1` :
+
+```
+nft list table ip essai
+nft delete table ip essai
+```
+
+Les chaînes dont `packets` n'est pas à 0 sont celles que traverse un paquet routé.
+"""), level=3)
             + instructor(tr("""
 **Solution.** **prerouting ou forward** : ce sont les hooks que traverse un paquet routé avant
 d'atteindre la file de sortie. `input` ne voit que les paquets destinés au routeur et `output`
@@ -1272,6 +1627,37 @@ tc qdisc add dev ifb0 root cake bandwidth {C}mbit
 Testez depuis `m1` en sens *descendant* : `iperf3 -c serveur1 -R -t 15` (le serveur envoie).
 Observez `tc -s qdisc show dev ifb0` sur `r1`.
 """).format(dev=dev_prio, C=C)
+            + hint(tr("""
+**Indice 1.** La redirection vers `ifb0` est expliquée ligne par ligne dans la section @@ref:ingress@@,
+`cake` dans la section @@ref:cake@@ et dans `man tc-cake`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Plus aucune réponse de `serveur1`, même au `ping` : `ifb0` n'est pas active, et les paquets redirigés
+  sont perdus. `ip -br link show ifb0` ne doit pas afficher `DOWN`.
+- Le débit ne baisse pas : vérifiez le `-R` d'`iperf3`. Sans lui, les données partent de `m1` et ne
+  traversent pas `ifb0`.
+- `tc -s qdisc show dev ifb0` sur `r1` : si `Sent` reste à 0 pendant le transfert, c'est la redirection
+  qui manque ; `tc filter show dev {dev} ingress` doit afficher
+  `mirred (Egress Redirect to device ifb0)`.
+- La racine de `{dev}` reste au `htb` de la partie 4 : ne supprimez que la qdisc `ingress` pour
+  recommencer.
+""").format(dev=dev_prio), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r1`, pour repartir de zéro après un essai (`tc qdisc del dev {dev} ingress`, puis
+`ip link del ifb0`), et dans cet ordre :
+
+```
+ip link add ifb0 type ifb
+ip link set ifb0 up
+tc qdisc add dev ifb0 root cake bandwidth {C}mbit
+tc qdisc add dev {dev} handle ffff: ingress
+tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred egress redirect dev ifb0
+```
+
+Puis, `iperf3 -s` tournant sur `serveur1`, `iperf3 -c serveur1 -R -t 15` sur `m1`.
+""").format(dev=dev_prio, C=C), level=3)
             + instructor(tr("""
 **Solution.** Sur `r1` : les commandes de l'énoncé. L'état `final` applique les mêmes, en
 supprimant d'abord la qdisc `ingress` déjà présente et en posant `cake` avec `replace`, pour
@@ -1311,6 +1697,32 @@ de cette interface), `ingress_cake_debit` (1 : `bandwidth {C}mbit` à 3 % près)
 - Pourquoi faut-il passer par une interface ifb pour réguler le trafic entrant ?
   @@{ifb:>ifb accélère le traitement des paquets|en entrée le noyau ne peut que jeter (policing) : les files d'attente n'existent qu'en sortie|le noyau interdit tc sur une interface physique|cake exige une interface virtuelle}@@
 """)
+            + hint(tr("""
+**Indice 1.** La réponse est dans les premières lignes de la section @@ref:ingress@@ ; ce que fait une
+qdisc, dans la section @@ref:qdisc@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Éliminez d'abord ce que le TP contredit : sur quelles interfaces avez-vous déjà employé `tc` ? `cake`
+  figure-t-elle dans la section @@ref:qdisc@@ parmi les qdisc réservées à un type d'interface ?
+- Demandez-vous ce que doit faire un routeur, pour ralentir un flux sans le détruire, d'un paquet arrivé
+  trop tôt, et si cela est possible du côté de l'entrée.
+- Vérifiez en essayant d'accrocher `cake` directement sous la qdisc `ingress` de `{dev}`.
+""").format(dev=dev_prio), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `r1`, la qdisc `ingress` de la partie 5 étant en place :
+
+```
+tc qdisc add dev {dev} parent ffff: cake bandwidth {C}mbit
+tc -s qdisc show dev {dev}
+tc -s qdisc show dev ifb0
+```
+
+Lisez ce que répond la première commande. Comparez ensuite, pendant un
+`iperf3 -c serveur1 -R -t 15` de `m1`, la ligne `backlog` de la qdisc `ingress` avec celle de `cake` :
+laquelle des deux garde des paquets ?
+""").format(dev=dev_prio, C=C), level=3)
             + instructor(tr("""
 **Solution.** « en entrée le noyau ne peut que jeter (policing) : les files d'attente
 n'existent qu'en sortie ». Rediriger le trafic reçu vers `ifb0` le fait passer par la **sortie**
@@ -1916,6 +2328,83 @@ tab) applies the whole solution and fills in the forms.
    Time*.
 """,
     """
+**Indice 1.** Les commandes de mesure (`ping`, `iperf3`, `ss -ti`) et le menu du graphique de Wireshark
+sont dans la section @@ref:measure@@ ; les adresses, dans la question « Organisation du TP ».
+""": """
+**Hint 1.** The measurement commands (`ping`, `iperf3`, `ss -ti`) and the menu of the Wireshark graph
+are in section @@ref:measure@@; the addresses are in the question about the organisation of the lab.
+""",
+    """
+**Indice 2.**
+
+- Aucun serveur `iperf3` ne tourne au départ : `unable to connect to server … Connection refused` sur
+  `m1` veut dire qu'il manque le `iperf3 -s` de l'autre côté.
+- `ss -ti dst serveur2` ne montre que les connexions ouvertes : lancez-le **pendant** le transfert.
+- La capture se fait sur `m1`, l'émetteur des données. Pour le graphique, sélectionnez d'abord un
+  segment qui va de `m1` vers `serveur2` : dans l'autre sens, il n'y a que des acquittements.
+- Trente secondes de transfert font une grosse capture : `dumpcap -s 100` ne garde que les en-têtes, et
+  cela suffit. Le fichier appartient à `root` : `chmod a+r` avant de l'ouvrir sur le poste.
+""": """
+**Hint 2.**
+
+- No `iperf3` server runs at the start: `unable to connect to server … Connection refused` on `m1` means
+  that the `iperf3 -s` of the other side is missing.
+- `ss -ti dst serveur2` shows open connections only: run it **during** the transfer.
+- Capture on `m1`, the sender of the data. For the graph, first select a segment that goes from `m1` to
+  `serveur2`: the other direction only holds acknowledgements.
+- Thirty seconds of transfer make a big capture: `dumpcap -s 100` keeps the headers only, and that is
+  enough. The file belongs to `root`: `chmod a+r` before you open it on the workstation.
+""",
+    """
+**Indice 3.** Sur `serveur1` et sur `serveur2` :
+
+```
+iperf3 -s
+```
+
+Sur `m1`, dans un premier terminal :
+
+```
+ping -c 20 -i 0.2 serveur1
+ping -c 20 -i 0.2 serveur2
+iperf3 -c serveur1 -t 10
+dumpcap -s 100 -i eth0 -a duration:35 -w /shared/capture.pcap &
+iperf3 -c serveur2 -t 30
+```
+
+et, pendant le dernier transfert, dans un second terminal de `m1` :
+
+```
+watch -n 0.5 "ss -ti dst serveur2"
+```
+
+La capture finie, `chmod a+r /shared/capture.pcap`, puis ouvrez le fichier dans Wireshark.
+""": """
+**Hint 3.** On `serveur1` and on `serveur2`:
+
+```
+iperf3 -s
+```
+
+On `m1`, in a first terminal:
+
+```
+ping -c 20 -i 0.2 serveur1
+ping -c 20 -i 0.2 serveur2
+iperf3 -c serveur1 -t 10
+dumpcap -s 100 -i eth0 -a duration:35 -w /shared/capture.pcap &
+iperf3 -c serveur2 -t 30
+```
+
+and, during the last transfer, in a second terminal of `m1`:
+
+```
+watch -n 0.5 "ss -ti dst serveur2"
+```
+
+Once the capture is over, `chmod a+r /shared/capture.pcap`, then open the file in Wireshark.
+""",
+    """
 **Solution.** Rien à configurer dans cette partie, seulement des mesures depuis `m1`.
 
 - `ping -c 20 -i 0.2 serveur1` : un RTT de l'ordre de la milliseconde ou moins, aucun délai
@@ -1960,6 +2449,63 @@ Grading: this statement carries no points; the elements of part 1 (`diag_rtt`,
   @@{ss_field:>cwnd|rtt|rto|bytes_acked}@@
 """,
     """
+**Indice 1.** Le RTT moyen est dans la dernière ligne de `ping`, `rtt min/avg/max/mdev`. Ce que contient
+chaque champ de `ss -ti` est rappelé dans la section @@ref:measure@@.
+""": """
+**Hint 1.** The average RTT is in the last line of `ping`, `rtt min/avg/max/mdev`. What each field of
+`ss -ti` holds is recalled in section @@ref:measure@@.
+""",
+    """
+**Indice 2.**
+
+- Lisez le deuxième des quatre nombres (`avg`), et mesurez sur vingt échos : le premier est plus long
+  que les autres, la résolution ARP traverse elle aussi le WAN.
+- La mesure doit précéder la partie 2 : `tc qdisc show dev {dev}` sur `r1` ne doit pas afficher de
+  `netem`, sinon son délai s'ajoute à celui du WAN.
+- Dans `ss -ti`, chaque champ s'écrit `nom:valeur` ; celui qui est demandé a **deux** nombres, la moyenne
+  et la variation.
+""": """
+**Hint 2.**
+
+- Read the second of the four numbers (`avg`), and measure over twenty echoes: the first one is longer
+  than the others, the ARP resolution crosses the WAN too.
+- Measure before part 2: `tc qdisc show dev {dev}` on `r1` must show no `netem`, or its delay is added to
+  that of the WAN.
+- In `ss -ti`, each field is written `name:value`; the one you are asked for has **two** numbers, the
+  average and the variation.
+""",
+    """
+**Indice 3.** Sur `m1` :
+
+```
+ping -c 20 -i 0.2 serveur2
+```
+
+puis, pendant un `iperf3 -c serveur2 -t 30` :
+
+```
+ss -ti dst serveur2
+```
+
+et comparez les champs de la connexion avec le résultat du `ping` : un seul est du même ordre de
+grandeur et s'accompagne d'une variation.
+""": """
+**Hint 3.** On `m1`:
+
+```
+ping -c 20 -i 0.2 serveur2
+```
+
+then, during an `iperf3 -c serveur2 -t 30`:
+
+```
+ss -ti dst serveur2
+```
+
+and compare the fields of the connection with the result of the `ping`: only one has the same order of
+magnitude and comes with a variation.
+""",
+    """
 **Solution.** RTT : **{base}** ms, soit 2 × {wan} ms, le délai du WAN dans chaque sens (le reste
 du chemin n'ajoute presque rien). Champ **`rtt`** : `rtt:<moyenne>/<variation>`, en
 millisecondes ; `rto` est la temporisation de retransmission que TCP en déduit, `cwnd` la
@@ -1981,6 +2527,60 @@ Grading: `diag_rtt` (2 points: an answer equal to {base} ms within 25% + 2 ms) a
     "Observations sur le graphique du RTT": "Observations on the RTT graph",
     "Décrivez l'allure du graphique *Temps d'aller-retour* du transfert iperf3 (valeur typique, variations) et comparez-la au `ping`.": "Describe the shape of the *Round Trip Time* graph of the iperf3 transfer (typical value, variations) and compare it with the `ping`.",
     """
+**Indice 1.** Le graphique est dans le menu *Statistiques → Graphique des flux TCP → Temps
+d'aller-retour* de Wireshark (section @@ref:measure@@) ; ce qui allonge le RTT d'un lien chargé, dans la
+section @@ref:bufferbloat@@.
+""": """
+**Hint 1.** The graph is in the menu *Statistics → TCP Stream Graphs → Round Trip Time* of Wireshark
+(section @@ref:measure@@); what makes the RTT of a loaded link longer is in section @@ref:bufferbloat@@.
+""",
+    """
+**Indice 2.**
+
+- Un graphique vide ou presque : le segment sélectionné va de `serveur2` vers `m1`. Choisissez un segment
+  de données (de `m1` vers `serveur2`), ou inversez le sens dans la fenêtre du graphique.
+- Comparez trois choses : la valeur la plus basse de la courbe et le `ping` au repos, la valeur typique
+  pendant le transfert, et la forme (stable, en paliers, en dents de scie…).
+- Pour expliquer les variations, suivez en même temps `cwnd` dans `ss -ti` : plus il y a d'octets en vol,
+  plus il y a de paquets dans les files.
+""": """
+**Hint 2.**
+
+- An empty graph, or nearly so: the selected segment goes from `serveur2` to `m1`. Pick a data segment
+  (from `m1` to `serveur2`), or switch the direction in the window of the graph.
+- Compare three things: the lowest value of the curve and the idle `ping`, the typical value during the
+  transfer, and the shape (steady, in steps, like a sawtooth…).
+- To explain the variations, follow `cwnd` in `ss -ti` at the same time: the more bytes in flight, the
+  more packets in the queues.
+""",
+    """
+**Indice 3.** Sur `m1`, `iperf3 -s` tournant sur `serveur2` :
+
+```
+dumpcap -s 100 -i eth0 -a duration:35 -w /shared/capture.pcap &
+iperf3 -c serveur2 -t 30
+wait
+chmod a+r /shared/capture.pcap
+```
+
+Ouvrez le fichier (`wireshark /shared/capture.pcap` sur `m1`, ou sur votre poste), filtrez avec
+`tcp.dstport == 5201 && tcp.len > 0`, sélectionnez un segment et ouvrez le graphique. Refaites enfin
+`ping -c 20 -i 0.2 serveur2`, sans transfert, pour la comparaison.
+""": """
+**Hint 3.** On `m1`, with `iperf3 -s` running on `serveur2`:
+
+```
+dumpcap -s 100 -i eth0 -a duration:35 -w /shared/capture.pcap &
+iperf3 -c serveur2 -t 30
+wait
+chmod a+r /shared/capture.pcap
+```
+
+Open the file (`wireshark /shared/capture.pcap` on `m1`, or on your workstation), filter with
+`tcp.dstport == 5201 && tcp.len > 0`, select a segment and open the graph. Finally run
+`ping -c 20 -i 0.2 serveur2` again, without any transfer, for the comparison.
+""",
+    """
 
 **Solution.** Réponse libre, non notée. Attendu : le RTT vu par TCP ne descend pas sous celui du
 `ping` au repos (environ {base} ms, le délai du WAN) et se tient nettement au-dessus pendant le
@@ -1998,6 +2598,47 @@ then shrinks. The idle `ping`, for its part, only measures the delay of the empt
 """,
     "Capacité brute d'un lien": "Raw capacity of a link",
     "Débit obtenu par `iperf3` de `m1` vers `serveur1` sans aucune régulation (Mbit/s), et ce que cela implique pour les débits à configurer dans ce TP.": "Rate obtained by `iperf3` from `m1` to `serveur1` without any shaping (Mbit/s), and what this implies for the rates to configure in this lab.",
+    """
+**Indice 1.** `iperf3` est décrit dans la section @@ref:measure@@ ; les débits que vous aurez à
+configurer sont dans le tableau de la question « Organisation du TP ».
+""": """
+**Hint 1.** `iperf3` is described in section @@ref:measure@@; the rates you will have to configure are
+in the table of the question about the organisation of the lab.
+""",
+    """
+**Indice 2.**
+
+- « Sans aucune régulation » : `tc qdisc show dev {dev}` sur `r1` ne doit montrer ni `htb` ni `ingress`.
+  Si les parties 4 et 5 sont déjà faites, c'est leur limite que vous mesurez.
+- Des deux lignes du résumé d'`iperf3`, retenez `receiver` : ce qui est arrivé, pas ce qui a été émis.
+- Demandez-vous ce qu'on verrait en configurant une limite **supérieure** à la valeur mesurée.
+""": """
+**Hint 2.**
+
+- "Without any regulation": `tc qdisc show dev {dev}` on `r1` must show neither `htb` nor `ingress`. If
+  parts 4 and 5 are already done, it is their limit that you measure.
+- Of the two lines of the summary of `iperf3`, keep `receiver`: what arrived, not what was sent.
+- Ask yourself what one would see with a limit configured **above** the value you measured.
+""",
+    """
+**Indice 3.** Sur `serveur1`, `iperf3 -s` ; sur `m1` :
+
+```
+iperf3 -c serveur1 -t 10
+```
+
+Notez le débit de la ligne `receiver`, puis comparez-le aux débits `tbf`, `htb` et `cake` du tableau de
+votre instance : de quel côté de la valeur mesurée sont-ils tous, et pourquoi ?
+""": """
+**Hint 3.** On `serveur1`, `iperf3 -s`; on `m1`:
+
+```
+iperf3 -c serveur1 -t 10
+```
+
+Write down the rate of the `receiver` line, then compare it with the `tbf`, `htb` and `cake` rates of the
+table of your instance: on which side of the measured value are they all, and why?
+""",
     """
 
 **Solution.** Réponse libre, non notée. Attendu : environ **45 à 50 Mbit/s** (les liens sont des
@@ -2055,6 +2696,63 @@ to `serveur2` (`ping`, `iperf3 -c serveur2`).
    **{jitter} ms** and loss **{loss}%** together
    (`tc qdisc replace dev {dev} root netem delay {delay}ms {jitter}ms loss {loss}%`); on
    `serveur2 eth0`, loss **{rloss}%**.
+""",
+    """
+**Indice 1.** Les commandes `netem`, et le sens dans lequel elles agissent, sont dans la section
+@@ref:netem@@ et dans `man tc-netem` ; `add`, `replace` et `del`, dans la section @@ref:commands@@.
+""": """
+**Hint 1.** The `netem` commands, and the direction in which they act, are in section @@ref:netem@@ and
+in `man tc-netem`; `add`, `replace` and `del` are in section @@ref:commands@@.
+""",
+    """
+**Indice 2.**
+
+- `Error: Exclusivity flag on, cannot modify.` : une qdisc est déjà configurée à la racine. Employez
+  `replace` au lieu de `add`, ou `del` d'abord.
+- `replace` ne complète pas la configuration précédente, il la remplace : un `replace … netem loss` seul
+  efface le délai et la gigue. La commande finale porte les trois réglages à la fois.
+- `tc qdisc show dev {dev}` sur `r1` doit afficher une seule ligne `netem`, avec `delay` (suivi de deux
+  valeurs, le délai puis la gigue) et `loss`.
+- N'oubliez pas `serveur2` : l'étape 5 lui demande une perte, sur sa propre interface.
+""": """
+**Hint 2.**
+
+- `Error: Exclusivity flag on, cannot modify.`: a qdisc is already configured at the root. Use `replace`
+  instead of `add`, or `del` first.
+- `replace` does not complete the previous configuration, it replaces it: a `replace … netem loss` alone
+  erases the delay and the jitter. The final command carries the three settings at once.
+- `tc qdisc show dev {dev}` on `r1` must show a single `netem` line, with `delay` (followed by two
+  values, the delay then the jitter) and `loss`.
+- Do not forget `serveur2`: step 5 asks for a loss there, on its own interface.
+""",
+    """
+**Indice 3.** La configuration à laisser en place, sur `r1` :
+
+```
+tc qdisc replace dev {dev} root netem delay {delay}ms {jitter}ms loss {loss}%
+tc qdisc show dev {dev}
+```
+
+et sur `serveur2` :
+
+```
+tc qdisc replace dev {rdev} root netem loss {rloss}%
+tc qdisc show dev {rdev}
+```
+""": """
+**Hint 3.** The configuration to leave in place, on `r1`:
+
+```
+tc qdisc replace dev {dev} root netem delay {delay}ms {jitter}ms loss {loss}%
+tc qdisc show dev {dev}
+```
+
+and on `serveur2`:
+
+```
+tc qdisc replace dev {rdev} root netem loss {rloss}%
+tc qdisc show dev {rdev}
+```
 """,
     """
 **Solution.** Configuration finale, celle qu'applique l'état `final`. Sur `r1` :
@@ -2133,6 +2831,80 @@ from `m1` to `serveur2`, at least 8 replies and a median RTT of {rtt} ms within 
   @@{{asym:>becomes zero>>>devient nul|collapses as much as with a loss of data>>>s'effondre autant qu'avec des pertes de données|drops only slightly: acknowledgements are cumulative>>>baisse peu : les acquittements sont cumulatifs}}@@
 """,
     """
+**Indice 1.** Le RTT est la valeur `avg` de la dernière ligne de `ping`, la proportion se lit dans
+Wireshark avec le filtre de l'énoncé (section @@ref:measure@@), et le sens de chaque perte est expliqué à
+la fin de la section @@ref:netem@@. Pour la dernière ligne, comparez deux débits `receiver` d'`iperf3`.
+""": """
+**Hint 1.** The RTT is the `avg` value of the last line of `ping`, the proportion is read in Wireshark
+with the filter of the instructions (section @@ref:measure@@), and the direction of each loss is
+explained at the end of section @@ref:netem@@. For the last line, compare two `receiver` rates of
+`iperf3`.
+""",
+    """
+**Indice 2.**
+
+- Mesurez chaque effet **seul** : le RTT avec le délai seul, la proportion avec les pertes de `r1`
+  seules.
+- La proportion se calcule sur les segments de **données** : segments retransmis divisés par segments de
+  `m1` vers `serveur2`. Les acquittements de l'autre sens fausseraient le total.
+- Pour juger des pertes du sens retour, retirez celles de `r1`
+  (`tc qdisc del dev {dev} root`) : sinon ce sont elles qui fixent le débit. Comparez avec le débit
+  vers `serveur2` de la partie 1.
+- Demandez-vous ce que l'émetteur apprend de l'acquittement qui suit un acquittement perdu.
+""": """
+**Hint 2.**
+
+- Measure each effect **alone**: the RTT with the delay alone, the proportion with the losses of `r1`
+  alone.
+- The proportion is computed on the **data** segments: retransmitted segments divided by the segments
+  from `m1` to `serveur2`. The acknowledgements of the other direction would distort the total.
+- To judge the losses of the return direction, remove those of `r1`
+  (`tc qdisc del dev {dev} root`): otherwise they are the ones that set the rate. Compare with the rate
+  towards `serveur2` of part 1.
+- Ask yourself what the sender learns from the acknowledgement that follows a lost one.
+""",
+    """
+**Indice 3.** Le RTT : sur `r1`, `tc qdisc replace dev {dev} root netem delay {delay}ms`, puis sur `m1`
+`ping -c 20 -i 0.2 serveur2`.
+
+La proportion : sur `r1`, `tc qdisc replace dev {dev} root netem loss {loss}%`, puis sur `m1`
+(`iperf3 -s` tournant sur `serveur2`) :
+
+```
+dumpcap -i eth0 -a duration:15 -w /shared/pertes.pcap &
+iperf3 -c serveur2 -t 10
+wait
+tshark -r /shared/pertes.pcap -Y 'tcp.analysis.retransmission' | wc -l
+tshark -r /shared/pertes.pcap -Y 'tcp.dstport == 5201 && tcp.len > 0' | wc -l
+```
+
+et divisez le premier nombre par le second.
+
+Le sens retour : sur `r1`, `tc qdisc del dev {dev} root`, sur `serveur2`
+`tc qdisc replace dev {rdev} root netem loss {rloss}%`, puis `iperf3 -c serveur2 -t 10` sur `m1`.
+Remettez ensuite la configuration finale de l'étape 5.
+""": """
+**Hint 3.** The RTT: on `r1`, `tc qdisc replace dev {dev} root netem delay {delay}ms`, then on `m1`
+`ping -c 20 -i 0.2 serveur2`.
+
+The proportion: on `r1`, `tc qdisc replace dev {dev} root netem loss {loss}%`, then on `m1`
+(`iperf3 -s` running on `serveur2`):
+
+```
+dumpcap -i eth0 -a duration:15 -w /shared/pertes.pcap &
+iperf3 -c serveur2 -t 10
+wait
+tshark -r /shared/pertes.pcap -Y 'tcp.analysis.retransmission' | wc -l
+tshark -r /shared/pertes.pcap -Y 'tcp.dstport == 5201 && tcp.len > 0' | wc -l
+```
+
+and divide the first number by the second.
+
+The return direction: on `r1`, `tc qdisc del dev {dev} root`, on `serveur2`
+`tc qdisc replace dev {rdev} root netem loss {rloss}%`, then `iperf3 -c serveur2 -t 10` on `m1`.
+Then put the final configuration of step 5 back.
+""",
+    """
 **Solution.** RTT après l'ajout du délai : **{rtt}** ms ({base} + {delay}). Proportion de
 segments retransmis : environ **{loss}** %, chaque segment perdu étant retransmis. Avec les
 pertes dans le sens retour, le débit **baisse peu : les acquittements sont cumulatifs** —
@@ -2155,6 +2927,70 @@ only).
 """,
     "Observations avec des pertes": "Observations with losses",
     "Que constatez-vous sur le débit `iperf3` avec {loss} % de pertes ? Qu'indique `ss -ti` (`cwnd`, `retrans`) ?": "What do you notice about the `iperf3` rate with {loss}% loss? What does `ss -ti` show (`cwnd`, `retrans`)?",
+    """
+**Indice 1.** `iperf3` et les champs de `ss -ti` sont dans la section @@ref:measure@@ ; la perte seule se
+configure comme à l'étape 3 de l'énoncé (section @@ref:netem@@).
+""": """
+**Hint 1.** `iperf3` and the fields of `ss -ti` are in section @@ref:measure@@; the loss alone is
+configured as in step 3 of the instructions (section @@ref:netem@@).
+""",
+    """
+**Indice 2.**
+
+- Prenez comme référence le débit et le `cwnd` de la partie 1, sans pertes : c'est l'écart qui compte.
+- `retrans:` n'apparaît dans `ss -ti` que s'il y a eu des retransmissions ; de ses deux nombres, le
+  second est le total depuis le début de la connexion.
+- `iperf3` affiche chaque seconde le débit, les retransmissions (`Retr`) et la fenêtre (`Cwnd`) :
+  regardez si elle regrandit entre deux pertes.
+- Reliez les deux observations : que fait TCP de sa fenêtre quand il constate une perte, et que devient
+  un débit égal à fenêtre / RTT ?
+""": """
+**Hint 2.**
+
+- Take the rate and the `cwnd` of part 1, without losses, as the reference: the difference is what
+  matters.
+- `retrans:` appears in `ss -ti` only once there have been retransmissions; of its two numbers, the
+  second one is the total since the start of the connection.
+- `iperf3` shows every second the rate, the retransmissions (`Retr`) and the window (`Cwnd`): see whether
+  it grows again between two losses.
+- Relate the two observations: what does TCP do with its window when it sees a loss, and what becomes of
+  a rate equal to window / RTT?
+""",
+    """
+**Indice 3.** Sur `r1` :
+
+```
+tc qdisc replace dev {dev} root netem loss {loss}%
+```
+
+Sur `m1` (`iperf3 -s` tournant sur `serveur2`), `iperf3 -c serveur2 -t 30`, et pendant ce temps dans un
+second terminal :
+
+```
+watch -n 0.5 "ss -ti dst serveur2"
+```
+
+Décrivez le débit de la ligne `receiver`, puis `cwnd:` et `retrans:` de la connexion qui transporte les
+données (celle dont `bytes_acked` augmente), par rapport à la partie 1. Remettez ensuite la configuration
+finale de l'étape 5.
+""": """
+**Hint 3.** On `r1`:
+
+```
+tc qdisc replace dev {dev} root netem loss {loss}%
+```
+
+On `m1` (`iperf3 -s` running on `serveur2`), `iperf3 -c serveur2 -t 30`, and meanwhile in a second
+terminal:
+
+```
+watch -n 0.5 "ss -ti dst serveur2"
+```
+
+Describe the rate of the `receiver` line, then `cwnd:` and `retrans:` of the connection that carries the
+data (the one whose `bytes_acked` grows), compared with part 1. Then put the final configuration of step
+5 back.
+""",
     """
 
 **Solution.** Réponse libre, non notée. Attendu : le débit s'effondre, de 45 à 50 Mbit/s à
@@ -2218,6 +3054,69 @@ On `r2`, interface **`{dev}`** leads to `m2`. Start two servers on `m2`:
 4. Test with two simultaneous clients on `m1` (`iperf3 -c m2 -p {pa} -t 15` and
    `iperf3 -c m2 -p {pb} -t 15`) and watch `watch -n 1 tc -s class show dev {dev}` on `r2`.
    Run a `ping` from `m1` to `m2` again during the transfers and compare with step 1.
+""",
+    """
+**Indice 1.** `tbf` est dans la section @@ref:tbf@@, `fq_codel` dans la section @@ref:bufferbloat@@, les
+classes `htb` dans la section @@ref:htb@@ et le filtre par port dans la section @@ref:u32@@. Manuels :
+`man tc-tbf`, `man tc-htb`.
+""": """
+**Hint 1.** `tbf` is in section @@ref:tbf@@, `fq_codel` in section @@ref:bufferbloat@@, the `htb`
+classes in section @@ref:htb@@ and the filter by port in section @@ref:u32@@. Manuals: `man tc-tbf`,
+`man tc-htb`.
+""",
+    """
+**Indice 2.**
+
+- Créez les objets du haut vers le bas : qdisc racine, classe parente `1:1`, classes `1:10` et `1:20`,
+  leurs `fq_codel`, puis le filtre. `RTNETLINK answers: No such file or directory` : la qdisc `htb` n'est
+  pas encore là ; `Error: Exclusivity flag on, cannot modify.` : le `tbf` y est encore.
+- `tc` ne dit rien si la classe parente manque : dans `tc class show dev {dev}`, `1:10` et `1:20` doivent
+  afficher `parent 1:1`. Avec `root` à la place, elles n'ont personne à qui emprunter.
+- Dans `tc -s class show dev {dev}`, les compteurs `Sent` des **deux** classes doivent avancer pendant
+  les deux transferts. Si `1:10` reste à 0, c'est le filtre : tout va dans la classe par défaut.
+- Ne filtrez pas le port {pb} : « le reste » est tout ce qu'aucun filtre ne classe.
+""": """
+**Hint 2.**
+
+- Create the objects from the top down: root qdisc, parent class `1:1`, classes `1:10` and `1:20`, their
+  `fq_codel`, then the filter. `RTNETLINK answers: No such file or directory`: the `htb` qdisc is not
+  there yet; `Error: Exclusivity flag on, cannot modify.`: the `tbf` still is.
+- `tc` says nothing if the parent class is missing: in `tc class show dev {dev}`, `1:10` and `1:20` must
+  show `parent 1:1`. With `root` instead, they have nobody to borrow from.
+- In `tc -s class show dev {dev}`, the `Sent` counters of **both** classes must advance during the two
+  transfers. If `1:10` stays at 0, the filter is the cause: everything goes to the default class.
+- Do not filter port {pb}: "the rest" is all that no filter classifies.
+""",
+    """
+**Indice 3.** Sur `r2`, une fois le `tbf` de l'étape 1 supprimé (`tc qdisc del dev {dev} root`) :
+
+```
+tc qdisc add dev {dev} root handle 1: htb default 20
+tc class add dev {dev} parent 1: classid 1:1 htb rate {R}mbit ceil {R}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {R}mbit
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {R}mbit
+tc qdisc add dev {dev} parent 1:10 fq_codel
+tc qdisc add dev {dev} parent 1:20 fq_codel
+tc filter add dev {dev} protocol ip parent 1: prio 1 u32 match ip dport {pa} 0xffff flowid 1:10
+```
+
+Le premier `tc … del` répond `Error: Cannot delete qdisc with handle of zero.` quand il n'y a rien à
+supprimer : continuez.
+""": """
+**Hint 3.** On `r2`, once the `tbf` of step 1 is deleted (`tc qdisc del dev {dev} root`):
+
+```
+tc qdisc add dev {dev} root handle 1: htb default 20
+tc class add dev {dev} parent 1: classid 1:1 htb rate {R}mbit ceil {R}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {R}mbit
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {R}mbit
+tc qdisc add dev {dev} parent 1:10 fq_codel
+tc qdisc add dev {dev} parent 1:20 fq_codel
+tc filter add dev {dev} protocol ip parent 1: prio 1 u32 match ip dport {pa} 0xffff flowid 1:10
+```
+
+The first `tc … del` answers `Error: Cannot delete qdisc with handle of zero.` when there is nothing to
+delete: go on.
 """,
     """
 **Solution.** Étape 1, sur `r2` :
@@ -2321,6 +3220,62 @@ the htb at the root, an average RTT under load below 50 ms).
   @@{{bloat:>about 1 ms>>>environ 1 ms|about 40 ms>>>environ 40 ms|about 400 ms>>>environ 400 ms|more than 4 s>>>plus de 4 s}}@@
 """,
     """
+**Indice 1.** Le débit est celui de la ligne `receiver` d'`iperf3` ; le RTT, la valeur `avg` d'un `ping`
+lancé pendant le transfert. Ce que devient le RTT d'un lien chargé est expliqué dans la section
+@@ref:bufferbloat@@, le rôle de `latency` dans la section @@ref:tbf@@.
+""": """
+**Hint 1.** The rate is that of the `receiver` line of `iperf3`; the RTT is the `avg` value of a `ping`
+run during the transfer. What becomes of the RTT of a loaded link is explained in section
+@@ref:bufferbloat@@, the role of `latency` in section @@ref:tbf@@.
+""",
+    """
+**Indice 2.**
+
+- Ces deux mesures se font avec le `tbf` : `tc qdisc show dev {dev}` sur `r2` doit afficher `qdisc tbf`,
+  pas `htb`.
+- Laissez passer deux ou trois secondes de transfert avant de lancer le `ping` : la file doit avoir eu le
+  temps de se remplir. Le `ping` doit finir avant `iperf3`.
+- Faites le même `ping` sans transfert : la différence entre les deux est le temps passé dans la file.
+""": """
+**Hint 2.**
+
+- These two measurements are made with the `tbf`: `tc qdisc show dev {dev}` on `r2` must show
+  `qdisc tbf`, not `htb`.
+- Let two or three seconds of transfer go by before you start the `ping`: the queue must have had the
+  time to fill. The `ping` must end before `iperf3`.
+- Run the same `ping` without a transfer: the difference between the two is the time spent in the queue.
+""",
+    """
+**Indice 3.** Sur `m2`, `iperf3 -s -p {pa}` ; sur `r2`, le `tbf` de l'étape 1. Sur `m1`, dans un premier
+terminal :
+
+```
+iperf3 -c m2 -p {pa} -t 15
+```
+
+et, trois secondes plus tard, dans un second :
+
+```
+ping -c 20 -i 0.2 m2
+```
+
+Reportez le débit de la ligne `receiver`, puis choisissez l'ordre de grandeur de `avg`.
+""": """
+**Hint 3.** On `m2`, `iperf3 -s -p {pa}`; on `r2`, the `tbf` of step 1. On `m1`, in a first terminal:
+
+```
+iperf3 -c m2 -p {pa} -t 15
+```
+
+and, three seconds later, in a second one:
+
+```
+ping -c 20 -i 0.2 m2
+```
+
+Write down the rate of the `receiver` line, then choose the order of magnitude of `avg`.
+""",
+    """
 **Solution.** Débit avec le `tbf` : environ **{tbf}** Mbit/s, le `rate` configuré. RTT pendant
 le transfert : **environ 400 ms** — le transfert maintient la file du `tbf` pleine, et tout
 paquet qui la traverse y attend jusqu'à la durée fixée par `latency {latency}` : c'est le
@@ -2377,6 +3332,75 @@ priority and is guaranteed **{hi} Mbit/s**, the rest (for example `m2`) **{lo} M
    `tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10`.
 3. Test with two `iperf3` servers on `serveur1` (ports {pa} and {pb}) and two simultaneous
    clients, one on `m1`, the other on `m2`. Watch `tc -s class show dev {dev}` on `r1`.
+""",
+    """
+**Indice 1.** Le marquage nftables et le filtre `fw` sont dans la section @@ref:mark@@, les classes `htb`
+et leur `prio` dans la section @@ref:htb@@, `fq_codel` dans la section @@ref:bufferbloat@@.
+""": """
+**Hint 1.** The nftables marking and the `fw` filter are in section @@ref:mark@@, the `htb` classes and
+their `prio` in section @@ref:htb@@, `fq_codel` in section @@ref:bufferbloat@@.
+""",
+    """
+**Indice 2.**
+
+- La description de la chaîne va entre apostrophes : sans elles, le shell coupe la commande au `;` et
+  répond `syntax error near unexpected token`.
+- La marque s'affiche en hexadécimal : `{hexmark}` dans `tc filter show dev {dev}` est bien votre marque.
+- Pendant les deux transferts, `tc -s class show dev {dev}` sur `r1` doit faire avancer `1:10` pour `m1`
+  et `1:20` pour `m2`. Si tout va dans `1:20`, la marque n'est pas posée (réseau source, `tcp`) ou n'est
+  pas celle du filtre.
+- `Warning: sch_htb: quantum of class … is big` après un `tc class add` est sans conséquence ici.
+- N'employez pas `iptables` : l'évaluation ne reproduit que les règles nftables.
+""": """
+**Hint 2.**
+
+- The description of the chain goes between single quotes: without them, the shell cuts the command at
+  the `;` and answers `syntax error near unexpected token`.
+- The mark is shown in hexadecimal: `{hexmark}` in `tc filter show dev {dev}` is indeed your mark.
+- During the two transfers, `tc -s class show dev {dev}` on `r1` must make `1:10` advance for `m1` and
+  `1:20` for `m2`. If everything goes to `1:20`, the mark is not set (source network, `tcp`) or is not
+  the one of the filter.
+- `Warning: sch_htb: quantum of class … is big` after a `tc class add` has no consequence here.
+- Do not use `iptables`: the evaluation reproduces the nftables rules only.
+""",
+    """
+**Indice 3.** Sur `r1`, le marquage :
+
+```
+nft add table ip mangle
+nft add chain ip mangle prerouting '{{ type filter hook prerouting priority mangle; }}'
+nft add rule ip mangle prerouting ip saddr {netA} meta l4proto tcp meta mark set {mark}
+```
+
+puis les classes et le filtre :
+
+```
+tc qdisc add dev {dev} root handle 1: htb default 20
+tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc qdisc add dev {dev} parent 1:10 fq_codel
+tc qdisc add dev {dev} parent 1:20 fq_codel
+tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
+```
+""": """
+**Hint 3.** On `r1`, the marking:
+
+```
+nft add table ip mangle
+nft add chain ip mangle prerouting '{{ type filter hook prerouting priority mangle; }}'
+nft add rule ip mangle prerouting ip saddr {netA} meta l4proto tcp meta mark set {mark}
+```
+
+then the classes and the filter:
+
+```
+tc qdisc add dev {dev} root handle 1: htb default 20
+tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc qdisc add dev {dev} parent 1:10 fq_codel
+tc qdisc add dev {dev} parent 1:20 fq_codel
+tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
+```
 """,
     """
 **Solution.** Sur `r1` (ce qu'applique l'état `final`, qui supprime d'abord la table `mangle` et
@@ -2474,6 +3498,67 @@ the total stays below 115%).
   @@{hook:>output|input|prerouting or forward>>>prerouting ou forward|postrouting only>>>postrouting uniquement}@@
 """,
     """
+**Indice 1.** Le début de la section @@ref:mark@@ dit quels paquets passent par chaque *hook* ; le manuel
+est `man nft` (*ADDRESS FAMILIES*).
+""": """
+**Hint 1.** The beginning of section @@ref:mark@@ says which packets go through each *hook*; the manual
+is `man nft` (*ADDRESS FAMILIES*).
+""",
+    """
+**Indice 2.**
+
+- Un paquet de `m1` vers `serveur1` n'est ni destiné à `r1`, ni émis par `r1` : éliminez les *hooks* qui
+  ne voient que ces deux cas.
+- Pour vérifier, posez une chaîne avec une règle `counter` sur chaque *hook* de `r1`, faites passer un
+  `ping` de `m1` vers `serveur1`, et regardez quels compteurs avancent.
+""": """
+**Hint 2.**
+
+- A packet from `m1` to `serveur1` is neither addressed to `r1` nor sent by `r1`: rule out the *hooks*
+  that only see these two cases.
+- To check, put a chain with a `counter` rule on each *hook* of `r1`, send a `ping` from `m1` to
+  `serveur1`, and see which counters advance.
+""",
+    """
+**Indice 3.** Sur `r1`, une table d'essai qui ne fait que compter :
+
+```
+nft add table ip essai
+for h in prerouting input forward output postrouting; do
+  nft add chain ip essai $h "{ type filter hook $h priority 0; }"
+  nft add rule ip essai $h counter
+done
+```
+
+Puis `ping -c 5 serveur1` sur `m1`, et de nouveau sur `r1` :
+
+```
+nft list table ip essai
+nft delete table ip essai
+```
+
+Les chaînes dont `packets` n'est pas à 0 sont celles que traverse un paquet routé.
+""": """
+**Hint 3.** On `r1`, a trial table that only counts:
+
+```
+nft add table ip essai
+for h in prerouting input forward output postrouting; do
+  nft add chain ip essai $h "{ type filter hook $h priority 0; }"
+  nft add rule ip essai $h counter
+done
+```
+
+Then `ping -c 5 serveur1` on `m1`, and on `r1` again:
+
+```
+nft list table ip essai
+nft delete table ip essai
+```
+
+The chains whose `packets` is not 0 are those a routed packet goes through.
+""",
+    """
 **Solution.** **prerouting ou forward** : ce sont les hooks que traverse un paquet routé avant
 d'atteindre la file de sortie. `input` ne voit que les paquets destinés au routeur et `output`
 que ceux qu'il émet lui-même. `postrouting` voit aussi le trafic routé, et l'évaluation de la
@@ -2529,6 +3614,63 @@ tc qdisc add dev ifb0 root cake bandwidth {C}mbit
 
 Test from `m1` in the *download* direction: `iperf3 -c serveur1 -R -t 15` (the server sends).
 Watch `tc -s qdisc show dev ifb0` on `r1`.
+""",
+    """
+**Indice 1.** La redirection vers `ifb0` est expliquée ligne par ligne dans la section @@ref:ingress@@,
+`cake` dans la section @@ref:cake@@ et dans `man tc-cake`.
+""": """
+**Hint 1.** The redirection to `ifb0` is explained line by line in section @@ref:ingress@@, `cake` in
+section @@ref:cake@@ and in `man tc-cake`.
+""",
+    """
+**Indice 2.**
+
+- Plus aucune réponse de `serveur1`, même au `ping` : `ifb0` n'est pas active, et les paquets redirigés
+  sont perdus. `ip -br link show ifb0` ne doit pas afficher `DOWN`.
+- Le débit ne baisse pas : vérifiez le `-R` d'`iperf3`. Sans lui, les données partent de `m1` et ne
+  traversent pas `ifb0`.
+- `tc -s qdisc show dev ifb0` sur `r1` : si `Sent` reste à 0 pendant le transfert, c'est la redirection
+  qui manque ; `tc filter show dev {dev} ingress` doit afficher
+  `mirred (Egress Redirect to device ifb0)`.
+- La racine de `{dev}` reste au `htb` de la partie 4 : ne supprimez que la qdisc `ingress` pour
+  recommencer.
+""": """
+**Hint 2.**
+
+- No answer from `serveur1` any more, not even to `ping`: `ifb0` is not up, and the redirected packets
+  are lost. `ip -br link show ifb0` must not show `DOWN`.
+- The rate does not go down: check the `-R` of `iperf3`. Without it, the data leaves from `m1` and does
+  not cross `ifb0`.
+- `tc -s qdisc show dev ifb0` on `r1`: if `Sent` stays at 0 during the transfer, the redirection is
+  missing; `tc filter show dev {dev} ingress` must show `mirred (Egress Redirect to device ifb0)`.
+- The root of `{dev}` stays with the `htb` of part 4: delete only the `ingress` qdisc to start again.
+""",
+    """
+**Indice 3.** Sur `r1`, pour repartir de zéro après un essai (`tc qdisc del dev {dev} ingress`, puis
+`ip link del ifb0`), et dans cet ordre :
+
+```
+ip link add ifb0 type ifb
+ip link set ifb0 up
+tc qdisc add dev ifb0 root cake bandwidth {C}mbit
+tc qdisc add dev {dev} handle ffff: ingress
+tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred egress redirect dev ifb0
+```
+
+Puis, `iperf3 -s` tournant sur `serveur1`, `iperf3 -c serveur1 -R -t 15` sur `m1`.
+""": """
+**Hint 3.** On `r1`, after a first attempt start from scratch (`tc qdisc del dev {dev} ingress`, then
+`ip link del ifb0`), and in this order:
+
+```
+ip link add ifb0 type ifb
+ip link set ifb0 up
+tc qdisc add dev ifb0 root cake bandwidth {C}mbit
+tc qdisc add dev {dev} handle ffff: ingress
+tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred egress redirect dev ifb0
+```
+
+Then, with `iperf3 -s` running on `serveur1`, `iperf3 -c serveur1 -R -t 15` on `m1`.
 """,
     """
 **Solution.** Sur `r1` : les commandes de l'énoncé. L'état `final` applique les mêmes, en
@@ -2596,6 +3738,54 @@ root of that interface), `ingress_cake_debit` (1: `bandwidth {C}mbit` within 3%)
 """: """
 - Why do you have to go through an ifb interface to shape incoming traffic?
   @@{ifb:>ifb speeds up packet processing>>>ifb accélère le traitement des paquets|on ingress the kernel can only drop (policing): queues exist only on egress>>>en entrée le noyau ne peut que jeter (policing) : les files d'attente n'existent qu'en sortie|the kernel forbids tc on a physical interface>>>le noyau interdit tc sur une interface physique|cake requires a virtual interface>>>cake exige une interface virtuelle}@@
+""",
+    """
+**Indice 1.** La réponse est dans les premières lignes de la section @@ref:ingress@@ ; ce que fait une
+qdisc, dans la section @@ref:qdisc@@.
+""": """
+**Hint 1.** The answer is in the first lines of section @@ref:ingress@@; what a qdisc does is in
+section @@ref:qdisc@@.
+""",
+    """
+**Indice 2.**
+
+- Éliminez d'abord ce que le TP contredit : sur quelles interfaces avez-vous déjà employé `tc` ? `cake`
+  figure-t-elle dans la section @@ref:qdisc@@ parmi les qdisc réservées à un type d'interface ?
+- Demandez-vous ce que doit faire un routeur, pour ralentir un flux sans le détruire, d'un paquet arrivé
+  trop tôt, et si cela est possible du côté de l'entrée.
+- Vérifiez en essayant d'accrocher `cake` directement sous la qdisc `ingress` de `{dev}`.
+""": """
+**Hint 2.**
+
+- First rule out what the lab contradicts: on which interfaces have you already used `tc`? Is `cake`
+  listed in section @@ref:qdisc@@ among qdiscs reserved for one kind of interface?
+- Ask yourself what a router must do, to slow a flow down without destroying it, with a packet that
+  arrives too early, and whether that is possible on the incoming side.
+- Check it by trying to attach `cake` directly under the `ingress` qdisc of `{dev}`.
+""",
+    """
+**Indice 3.** Sur `r1`, la qdisc `ingress` de la partie 5 étant en place :
+
+```
+tc qdisc add dev {dev} parent ffff: cake bandwidth {C}mbit
+tc -s qdisc show dev {dev}
+tc -s qdisc show dev ifb0
+```
+
+Lisez ce que répond la première commande. Comparez ensuite, pendant un
+`iperf3 -c serveur1 -R -t 15` de `m1`, la ligne `backlog` de la qdisc `ingress` avec celle de `cake` :
+laquelle des deux garde des paquets ?
+""": """
+**Hint 3.** On `r1`, with the `ingress` qdisc of part 5 in place:
+
+```
+tc qdisc add dev {dev} parent ffff: cake bandwidth {C}mbit
+tc -s qdisc show dev {dev}
+tc -s qdisc show dev ifb0
+```
+
+Read what the first command answers. Then compare, during an `iperf3 -c serveur1 -R -t 15` of
+`m1`, the `backlog` line of the `ingress` qdisc with that of `cake`: which of the two holds packets?
 """,
     """
 **Solution.** « en entrée le noyau ne peut que jeter (policing) : les files d'attente

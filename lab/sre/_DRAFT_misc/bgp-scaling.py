@@ -27,7 +27,7 @@ from typing import Dict, List
 
 from SRE import params
 from SRE.common import TranslatedText
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
 from net_config import set_net_config_entry, set_ip_forward
@@ -1112,6 +1112,51 @@ marqué **`no-advertise`** (sections @@ref:communities@@ et @@ref:well-known@@).
 """).format(asi=EXT_AS['ne_isp'], asf=EXT_AS['ne_far'], asc=EXT_AS['ne_cust'], own=net('ne_own'), c1=net('ne_c1'),
             c2=net('ne_c2'), c3=net('ne_c3'), isp=addr('ne_isp', 'ne_l1'), te1=net('ne_te1'), te2=net('ne_te2'),
             far_addr=host('ne_far'))
+            + hint(tr("""
+**Indice 1.** La liste de préfixes, la route-map de sortie et `set community` ont leur modèle dans la
+section @@ref:communities-frr@@ ; pourquoi une communauté ajoutée en sortie n'empêche pas l'annonce à ce
+pair est dans la section @@ref:well-known@@ (« Où s'applique la vérification »).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une route statique n'est pas annoncée d'elle-même : chaque /24 a besoin de sa ligne `network`.
+- Une route-map se termine par un refus implicite. Si `{own}` a disparu de `advertised-routes`, il
+  manque une dernière séquence `permit` sans `match`.
+- `advertised-routes` seul ne montre pas les communautés : ajoutez `detail` à la fin de la commande et
+  cherchez la ligne `Community:`.
+- Une fois dans la table BGP, les deux /24 partent aussi vers `ne_cust`, dont la route-map de sortie
+  `ALL` laisse tout passer : une autre route-map de sortie les arrête.
+""").format(own=net('ne_own')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ne_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+De même, pour ne pas annoncer les deux /24 à `ne_cust` :
+
+```
+route-map TO-CUST deny 10
+match ip address prefix-list TE
+exit
+route-map TO-CUST permit 20
+exit
+router bgp {our_as}
+address-family ipv4 unicast
+neighbor {cust} route-map TO-CUST out
+exit-address-family
+exit
+```
+
+Puis relisez ce qui part vers `ne_isp`, communautés comprises :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
+```
+""").format(conf="\n".join(ns.solution_ne()['ne_r1']), our_as=d.our_as, cust=addr('ne_cust',
+                  'ne_l2'), isp=addr('ne_isp', 'ne_l1')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1140,6 +1185,34 @@ a `{own}` mais aucun des /24), `ne_c1_isp` (2 : `{c1}` chez `ne_isp` avec `no-ex
 - `{c3}` :
   @@{{c3:>n'arrive jamais chez ne_r1>>>never|arrive chez ne_r1 qui ne le réannonce pas>>>stops|arrive chez ne_isp qui ne le réannonce pas>>>isp|est propagé partout>>>everywhere}}@@
 """).format(c2=net('ne_c2'), c3=net('ne_c3'))
+            + hint(tr("""
+**Indice 1.** La communauté de `{c2}` est celle que son propriétaire lui a donnée : la question
+précédente la nomme. Les préfixes annoncés à `ne_isp` se comptent sur `ne_r1` avec
+`show bgp ipv4 unicast neighbors {isp} advertised-routes`. La valeur et l'effet de chaque nom sont dans
+le tableau de la section @@ref:well-known@@.
+""").format(c2=net('ne_c2'), isp=addr('ne_isp', 'ne_l1')))
+            + hint(tr("""
+**Indice 2.**
+
+- Dans `advertised-routes`, les préfixes de `ne_cust` sont ceux dont la colonne `Path` contient l'AS
+  {asc} : ne comptez ni votre bloc, ni les préfixes de `ne_isp` et de `ne_far`.
+- `% Network not in table` veut dire que le préfixe n'est pas dans la table du routeur : il ne l'a pas
+  reçu, ou il l'a refusé à l'entrée. La route-map d'entrée `ALL` de `ne_r1` ne refuse rien.
+- Un routeur applique l'effet d'une communauté aux routes de **sa** table : commencez le raisonnement
+  par le routeur qui l'a posée.
+""").format(asc=EXT_AS['ne_cust']), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ne_r1` :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+vtysh -c "show bgp ipv4 unicast {c3}"
+```
+
+Dans la première sortie, comptez les lignes dont la colonne `Path` contient {asc}. La seconde dit si
+`{c3}` est arrivé dans la table de `ne_r1`. Pour la valeur, prenez la deuxième colonne du tableau de la
+section @@ref:well-known@@, sans ce qui est entre parenthèses.
+""").format(c3=net('ne_c3'), isp=addr('ne_isp', 'ne_l1'), asc=EXT_AS['ne_cust']), level=3)
             + instructor(tr("""
 **Solution.** **no-export** ; **1** (`{c1}` seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
 **n'arrive jamais chez `ne_r1`** (`no-advertise` : `ne_cust` ne l'annonce à aucun pair).
@@ -1217,6 +1290,46 @@ annoncé par chacun avec un AS_PATH d'un seul AS. L'hôte `mp_h1` (`{h1}`) est d
    façon durable (section @@ref:hash@@).
 """).format(as1=EXT_AS['mp_isp1'], as2=EXT_AS['mp_isp2'], q=net('mp_q'), p=net('mp_p'), h1=d.ips.mp_h1.ip,
             flows=FLOWS_SCRIPT, p_addr=host('mp_p'))
+            + hint(tr("""
+**Indice 1.** Les conditions d'équivalence de deux chemins, et la commande qui en lève une, sont dans
+la section @@ref:multipath@@. Les champs du hachage, la commande à effet immédiat et le fichier qui la
+rend durable sont dans la section @@ref:hash@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bgp ipv4 unicast {p}` détaille les trois chemins : comparez-les critère par critère, dans
+  l'ordre de la section @@ref:multipath@@. Selon l'ordre d'ouverture des sessions, le meilleur chemin
+  est celui de `mp_isp1` ou celui de `mp_isp2` : dans les deux cas, les trois ne sont pas installés
+  ensemble.
+- Vérifiez les deux réglages l'un après l'autre : `ip route show {p}` doit d'abord montrer trois
+  `nexthop` ; tant qu'il en manque un, le hachage n'y peut rien.
+- Les compteurs sont cumulés : lisez la ligne `TX` de `eth0`, `eth1` et `eth2` avant et après l'envoi,
+  et comparez les différences.
+- C'est `mp_r1` qui choisit le prochain saut : le réglage du noyau va sur lui, pas sur `mp_h1`.
+  `sysctl {sysctl}` montre la valeur en service ; un fichier de `/etc/sysctl.d/` ne la change pas tout
+  de suite.
+""").format(p=net('mp_p'), sysctl=ns.MP_SYSCTL), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mp_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Puis, dans un terminal de `mp_r1`, la valeur en service et le fichier lu au démarrage :
+
+```
+sysctl -w {sysctl}=1
+echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf
+```
+
+et la route, qui doit avoir trois lignes `nexthop` :
+
+```
+ip route show {p}
+```
+""").format(conf="\n".join(ns.solution_mp()['mp_r1']), sysctl=ns.MP_SYSCTL, p=net('mp_p')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1250,6 +1363,36 @@ trois liens porte au moins {min_flows} des {count} flux de l'évaluation).
 - avec FRR, le multichemin eBGP :
   @@{{default:>est actif sans configuration>>>on|demande maximum-paths>>>off|n'existe qu'entre deux AS voisins différents>>>relax}}@@
 """).format(q=net('mp_q'), p=net('mp_p'))
+            + hint(tr("""
+**Indice 1.** Les prochains sauts se comptent sur `mp_r1` dans `ip route show {q}`. Les critères de
+l'équivalence, et ce que FRR fait quand rien n'est configuré, sont dans la section @@ref:multipath@@ ;
+le choix du noyau, dans le tableau de la section @@ref:hash@@.
+""").format(q=net('mp_q')))
+            + hint(tr("""
+**Indice 2.**
+
+- Pour le chemin de `mp_isp2`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
+  combien de numéros d'AS dans chaque chemin ? une valeur `localpref` est-elle affichée ? combien de
+  chemins sont déjà installés vers l'autre préfixe ?
+- Pour le multichemin de FRR, cherchez `maximum-paths` dans `show running-config`, puis rapprochez ce
+  que vous trouvez du nombre de prochains sauts que vous avez compté.
+- Les questions portent sur l'état de départ : `bgp bestpath as-path multipath-relax` et la valeur 1 du
+  hachage n'y étaient pas encore.
+""").format(p=net('mp_p')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `mp_r1` :
+
+```
+ip route show {q}
+vtysh -c "show bgp ipv4 unicast {p}"
+vtysh -c "show running-config" | grep maximum-paths
+```
+
+Comptez les lignes `nexthop` de la première sortie. Dans la deuxième, comparez terme à terme un chemin
+de `mp_isp1` et celui de `mp_isp2` : ce qui diffère est la réponse. Si la troisième n'affiche rien,
+personne n'a réglé le nombre de chemins. Pour le noyau, lisez la ligne du tableau marquée comme valeur
+par défaut.
+""").format(q=net('mp_q'), p=net('mp_p')), level=3)
             + instructor(tr("""
 **Solution.** **2** ; **son AS voisin n'est pas celui du meilleur chemin** ; **les adresses source et
 destination** (`fib_multipath_hash_policy` 0) ; **actif sans configuration**.
@@ -1330,6 +1473,40 @@ de bouclage, session eBGP de confédération de `cf_r3` vers `cf_r2` (`{r2l23}`)
             e2=EXT_AS['cf_ext2'], pe2=net('cf_e2'), r2l23=addr('cf_r2', 'cf_l23'), lp=LOCAL_PREF_EXT2,
             s2net=net('cf_s2'), n=net('cf_n'), l=net('cf_l'), r3l23=addr('cf_r3', 'cf_l23'),
             ext1=addr('cf_ext1', 'cf_le1'), e1addr=host('cf_e1'), e2addr=host('cf_e2'))
+            + hint(tr("""
+**Indice 1.** Le bloc de configuration de la section @@ref:confed@@ est le modèle, une ligne par
+élément demandé ; `update-source` et `next-hop-self` sont rappelés dans la section @@ref:frr@@. Les
+adresses de bouclage sont dans le plan d'adressage de la question « Organisation du TP ».
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `BGP instance is already running; AS is …` : `router bgp` a déjà été tapé avec un autre numéro.
+  Retirez-le (`no router bgp …`) : le bon est celui de l'AS **membre**, l'autre ne va que dans
+  l'identifiant.
+- La session de `cf_r2` avec `cf_r3` reste en `Idle` : `bgp confederation peers` manque sur `cf_r2`. Son
+  numéro est celui de l'autre AS membre, pas du vôtre.
+- `(Policy)` à la place d'un nombre pour `cf_ext1` dans `show bgp ipv4 unicast summary` : cette session
+  attend une route-map en entrée **et** en sortie, et `ALL` n'existe pas encore sur `cf_r1`.
+- `{pe1}` sans `*` dans la table de `cf_r2` : son prochain saut est hors d'OSPF, il manque
+  `next-hop-self` sur `cf_r1`.
+""").format(pe1=net('cf_e1')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `cf_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{r1}
+```
+
+De même sur `cf_r2` :
+
+```
+{r2}
+```
+
+Une demi-minute plus tard, `show bgp ipv4 unicast summary` doit montrer, sur chacun des deux, un nombre
+de préfixes pour chaque voisin.
+""").format(r1="\n".join(ns.solution_cf()['cf_r1']), r2="\n".join(ns.solution_cf()['cf_r2'])), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1358,6 +1535,40 @@ membres) ; `cf_ext1` reçoit `{our_as} {e2}` : les AS membres disparaissent à l
 - le NEXT_HOP d'une route passée par une session eBGP de confédération :
   @@{{nexthop:>est conservé, comme en iBGP>>>unchanged|devient l'adresse du routeur qui l'annonce, comme en eBGP>>>self|est retiré>>>removed}}@@
 """).format(pe2=net('cf_e2'))
+            + hint(tr("""
+**Indice 1.** Ce que devient l'AS_PATH à la sortie d'une confédération, et les attributs qu'une
+session eBGP de confédération conserve, sont dans la section @@ref:confed@@.
+`show bgp ipv4 unicast {pe2}` montre ces attributs sur `cf_r1` et `cf_r2` ; `tcpdump` sur l'interface de
+`cf_r1` vers `cf_ext1` montre ceux qui partent vraiment.
+""").format(pe2=net('cf_e2')))
+            + hint(tr("""
+**Indice 2.**
+
+- Ne recopiez pas la colonne `Path` d'`advertised-routes` : elle donne le chemin de la table de `cf_r1`,
+  parenthèses comprises, avant ce que le routeur y change en l'envoyant à un AS externe.
+- Pour le NEXT_HOP, prenez l'adresse affichée pour `{pe2}` sur `cf_r2` et cherchez à qui elle
+  appartient : au voisin qui lui a envoyé la route, ou à un routeur plus loin ?
+- Pour l'attribut, comparez les deux sorties : ce qui est encore affiché avec la même valeur sur
+  `cf_r1`, et qui n'est pas dans le message envoyé à `cf_ext1`.
+""").format(pe2=net('cf_e2')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `cf_r1`, demandez un nouvel envoi des routes pendant une capture de dix secondes :
+
+```
+timeout 10 tcpdump -nvi eth0 tcp port 179 &
+sleep 2; vtysh -c "clear bgp {ext1} soft out"; wait
+```
+
+Dans le message `Update` qui se termine par `{pe2}`, recopiez les numéros de la ligne `AS Path`. Puis,
+sur `cf_r2` :
+
+```
+vtysh -c "show bgp ipv4 unicast {pe2}"
+grep cf_r /etc/hosts
+```
+
+L'adresse qui suit la ligne de l'AS_PATH est le NEXT_HOP : cherchez son nom dans la seconde liste.
+""").format(ext1=addr('cf_ext1', 'cf_le1'), pe2=net('cf_e2')), level=3)
             + instructor(tr("""
 **Solution.** **{path}** ; **LOCAL_PREF** ; **conservé, comme en iBGP**.
 
@@ -1455,6 +1666,39 @@ toutes les {half} s, et chaque changement repart vers `dmp_isp` et tout l'Intern
    reçoit plus alors que `{s}` reste annoncé.
 """).format(asi=EXT_AS['dmp_isp'], asc=EXT_AS['dmp_cust'], s=net('dmp_s'), f=net('dmp_f'),
             half=FLAP_HALF_PERIOD, h=h, r=r, s_=s, m=m)
+            + hint(tr("""
+**Indice 1.** La commande, l'ordre de ses quatre valeurs et les commandes `show` qui suivent la
+pénalité sont dans la section @@ref:dampening@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `show bgp ipv4 unicast dampening parameters` affiche les valeurs en service : comparez-les une à une
+  avec l'énoncé.
+- La pénalité part de zéro au moment où vous activez l'amortissement et ne monte qu'à chaque retrait :
+  il faut plusieurs oscillations pour franchir le seuil. La ligne `Dampinfo:` de
+  `show bgp ipv4 unicast {f}` la donne.
+- `dampened-paths` est vide chaque fois que le préfixe est retiré, même quand sa pénalité est au-dessus
+  du seuil : relancez la commande quelques secondes plus tard.
+""").format(f=net('dmp_f')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dmp_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Attendez une minute et demie sans y toucher, puis :
+
+```
+vtysh -c "show bgp ipv4 unicast {f}"
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+La pénalité de la ligne `Dampinfo:` doit dépasser le seuil de suppression, et la seconde liste contenir
+`{s}` mais plus `{f}`.
+""").format(conf="\n".join(ns.solution_dmp()['dmp_r1']), f=net('dmp_f'), s=net('dmp_s'),
+                  isp=addr('dmp_isp', 'dmp_l1')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -1483,6 +1727,33 @@ la route ne sera réutilisée qu'après {m} min au plus.
 - l'amortissement est déconseillé aujourd'hui car :
   @@{why:>un seul événement produit plusieurs mises à jour et une route stable peut être supprimée>>>convergence|il demande trop de mémoire>>>memory|il ne marche qu'en iBGP>>>ibgp|il est incompatible avec RPKI>>>rpki}@@
 """)
+            + hint(tr("""
+**Indice 1.** La pénalité d'un retrait, la définition de chaque paramètre et la critique de
+l'amortissement (le dernier point) sont dans la section @@ref:dampening@@. La lettre d'état est
+expliquée par la légende que `show bgp ipv4 unicast` affiche avant la table.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La pénalité affichée diminue sans cesse entre deux retraits : ce qu'un seul retrait ajoute se lit dans
+  le cours, pas sur le routeur.
+- La durée demandée est l'un des quatre nombres de votre commande `bgp dampening` : relisez la
+  définition de chacun, deux seulement sont en minutes.
+- Une route retirée et une route supprimée n'ont pas la même lettre. Lisez-la devant `{f}` à un moment
+  où `show bgp ipv4 unicast dampening dampened-paths` le contient.
+""").format(f=net('dmp_f')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `dmp_r1`, une fois l'amortissement en place :
+
+```
+vtysh -c "show bgp ipv4 unicast dampening dampened-paths"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+Recommencez jusqu'à ce que la première commande liste `{f}`. Dans la seconde, relevez la lettre au début
+de la ligne de `{f}` et cherchez-la dans la légende `Status codes`. Pour les autres réponses, relisez le
+premier point et le dernier de la section @@ref:dampening@@.
+""").format(f=net('dmp_f')), level=3)
             + instructor(tr("""
 **Solution.** **1000** ; **{h}** ; **d** (*damped* ; `h` = historique d'une route retirée) ; **un seul
 événement produit plusieurs mises à jour** (exploration des chemins de rechange) **et une route stable
@@ -1549,6 +1820,31 @@ Le lien vers `gs_isp1` doit passer en maintenance. **Sans fermer la session**, f
 trafic **sortant** de `gs_r1` vers `{inet}` **et** le trafic **entrant** de `gs_isp1` vers `{own}`
 passent par `gs_isp2` (section @@ref:gshut@@). `gs_isp1` applique la communauté GRACEFUL_SHUTDOWN.
 """).format(as1=EXT_AS['gs_isp1'], as2=EXT_AS['gs_isp2'], inet=net('gs_inet'), own=net('gs_own'))
+            + hint(tr("""
+**Indice 1.** Chaque sens a son réglage : la fin de la section @@ref:gshut@@ donne la commande qui
+agit sur les routes reçues d'un voisin, et ce qu'il faut ajouter pour les routes qu'on lui annonce.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `bgp graceful-shutdown`, pour tout le routeur, ne déplace rien : il baisse aussi la préférence des
+  routes de `gs_isp2`, et le chemin le plus court l'emporte encore.
+- Ne modifiez pas la route-map `ALL` : elle sert aussi vers `gs_isp2`. Il en faut une nouvelle, en
+  sortie vers `gs_isp1` seulement.
+- Pour voir chaque sens, lancez `ping -I {own} {inet}` sur `gs_r1` et, dans un second terminal,
+  `tcpdump -ni eth0 icmp` (le lien vers `gs_isp1`) : les `echo request` sont le trafic sortant, les
+  `echo reply` le trafic entrant. À la fin, il ne doit plus rien y passer : tout est sur `eth1`.
+""").format(own=host('gs_own'), inet=host('gs_inet')), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `gs_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Quelques secondes plus tard, `show bgp ipv4 unicast {inet}` doit donner le chemin de `gs_isp2` comme
+meilleur (`best`), et `show bgp ipv4 unicast summary` la session avec `gs_isp1` toujours établie.
+""").format(conf="\n".join(ns.solution_gs()['gs_r1']), inet=net('gs_inet')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
@@ -2198,6 +2494,91 @@ rest of the Internet"), and a customer, `ne_cust` (AS {asc}). It announces your 
    works).
 """,
     """
+**Indice 1.** La liste de préfixes, la route-map de sortie et `set community` ont leur modèle dans la
+section @@ref:communities-frr@@ ; pourquoi une communauté ajoutée en sortie n'empêche pas l'annonce à ce
+pair est dans la section @@ref:well-known@@ (« Où s'applique la vérification »).
+""": """
+**Hint 1.** The prefix-list, the outbound route-map and `set community` have their model in section
+@@ref:communities-frr@@; why a community added on the way out does not prevent the announcement to this
+peer is in section @@ref:well-known@@ (the paragraph on where the check applies).
+""",
+    """
+**Indice 2.**
+
+- Une route statique n'est pas annoncée d'elle-même : chaque /24 a besoin de sa ligne `network`.
+- Une route-map se termine par un refus implicite. Si `{own}` a disparu de `advertised-routes`, il
+  manque une dernière séquence `permit` sans `match`.
+- `advertised-routes` seul ne montre pas les communautés : ajoutez `detail` à la fin de la commande et
+  cherchez la ligne `Community:`.
+- Une fois dans la table BGP, les deux /24 partent aussi vers `ne_cust`, dont la route-map de sortie
+  `ALL` laisse tout passer : une autre route-map de sortie les arrête.
+""": """
+**Hint 2.**
+
+- A static route is not announced by itself: each /24 needs its own `network` line.
+- A route-map ends with an implicit deny. If `{own}` has disappeared from `advertised-routes`, a last
+  `permit` sequence without `match` is missing.
+- `advertised-routes` alone does not show the communities: add `detail` at the end of the command and
+  look for the `Community:` line.
+- Once in the BGP table, the two /24s also leave towards `ne_cust`, whose outbound route-map `ALL` lets
+  everything through: another outbound route-map stops them.
+""",
+    """
+**Indice 3.** Sur `ne_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+De même, pour ne pas annoncer les deux /24 à `ne_cust` :
+
+```
+route-map TO-CUST deny 10
+match ip address prefix-list TE
+exit
+route-map TO-CUST permit 20
+exit
+router bgp {our_as}
+address-family ipv4 unicast
+neighbor {cust} route-map TO-CUST out
+exit-address-family
+exit
+```
+
+Puis relisez ce qui part vers `ne_isp`, communautés comprises :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
+```
+""": """
+**Hint 3.** On `ne_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+In the same way, so as not to announce the two /24s to `ne_cust`:
+
+```
+route-map TO-CUST deny 10
+match ip address prefix-list TE
+exit
+route-map TO-CUST permit 20
+exit
+router bgp {our_as}
+address-family ipv4 unicast
+neighbor {cust} route-map TO-CUST out
+exit-address-family
+exit
+```
+
+Then read again what leaves towards `ne_isp`, communities included:
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2237,6 +2618,59 @@ has `{own}` but none of the /24s), `ne_c1_isp` (2: `{c1}` at `ne_isp` with `no-e
 - value of `no-export` (form `AS:value`): @@{{value:[0-9:]+}}@@
 - `{c3}`:
   @@{{c3:>never reaches ne_r1>>>never|reaches ne_r1, which does not re-announce it>>>stops|reaches ne_isp, which does not re-announce it>>>isp|is propagated everywhere>>>everywhere}}@@
+""",
+    """
+**Indice 1.** La communauté de `{c2}` est celle que son propriétaire lui a donnée : la question
+précédente la nomme. Les préfixes annoncés à `ne_isp` se comptent sur `ne_r1` avec
+`show bgp ipv4 unicast neighbors {isp} advertised-routes`. La valeur et l'effet de chaque nom sont dans
+le tableau de la section @@ref:well-known@@.
+""": """
+**Hint 1.** The community of `{c2}` is the one its owner gave it: the previous question names it. The
+prefixes announced to `ne_isp` are counted on `ne_r1` with `show bgp ipv4 unicast neighbors {isp}
+advertised-routes`. The value and the effect of each name are in the table of section
+@@ref:well-known@@.
+""",
+    """
+**Indice 2.**
+
+- Dans `advertised-routes`, les préfixes de `ne_cust` sont ceux dont la colonne `Path` contient l'AS
+  {asc} : ne comptez ni votre bloc, ni les préfixes de `ne_isp` et de `ne_far`.
+- `% Network not in table` veut dire que le préfixe n'est pas dans la table du routeur : il ne l'a pas
+  reçu, ou il l'a refusé à l'entrée. La route-map d'entrée `ALL` de `ne_r1` ne refuse rien.
+- Un routeur applique l'effet d'une communauté aux routes de **sa** table : commencez le raisonnement
+  par le routeur qui l'a posée.
+""": """
+**Hint 2.**
+
+- In `advertised-routes`, the prefixes of `ne_cust` are those whose `Path` column holds AS {asc}: count
+  neither your block, nor the prefixes of `ne_isp` and of `ne_far`.
+- `% Network not in table` means that the prefix is not in the table of the router: it has not received
+  it, or it has refused it on the way in. The inbound route-map `ALL` of `ne_r1` refuses nothing.
+- A router applies the effect of a community to the routes of **its own** table: start the reasoning
+  with the router that set it.
+""",
+    """
+**Indice 3.** Sur `ne_r1` :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+vtysh -c "show bgp ipv4 unicast {c3}"
+```
+
+Dans la première sortie, comptez les lignes dont la colonne `Path` contient {asc}. La seconde dit si
+`{c3}` est arrivé dans la table de `ne_r1`. Pour la valeur, prenez la deuxième colonne du tableau de la
+section @@ref:well-known@@, sans ce qui est entre parenthèses.
+""": """
+**Hint 3.** On `ne_r1`:
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+vtysh -c "show bgp ipv4 unicast {c3}"
+```
+
+In the first output, count the lines whose `Path` column holds {asc}. The second one says whether `{c3}`
+has reached the table of `ne_r1`. For the value, take the second column of the table of section
+@@ref:well-known@@, without what is in parentheses.
 """,
     """
 **Solution.** **no-export** ; **1** (`{c1}` seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
@@ -2288,6 +2722,81 @@ each of them with an AS_PATH of a single AS. The host `mp_h1` (`{h1}`) is behind
    flows spread? Make them spread over the three links, persistently (section @@ref:hash@@).
 """,
     """
+**Indice 1.** Les conditions d'équivalence de deux chemins, et la commande qui en lève une, sont dans
+la section @@ref:multipath@@. Les champs du hachage, la commande à effet immédiat et le fichier qui la
+rend durable sont dans la section @@ref:hash@@.
+""": """
+**Hint 1.** The conditions for two paths to be equivalent, and the command that lifts one of them, are
+in section @@ref:multipath@@. The fields of the hash, the command with an immediate effect and the file
+that makes it persistent are in section @@ref:hash@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp ipv4 unicast {p}` détaille les trois chemins : comparez-les critère par critère, dans
+  l'ordre de la section @@ref:multipath@@. Selon l'ordre d'ouverture des sessions, le meilleur chemin
+  est celui de `mp_isp1` ou celui de `mp_isp2` : dans les deux cas, les trois ne sont pas installés
+  ensemble.
+- Vérifiez les deux réglages l'un après l'autre : `ip route show {p}` doit d'abord montrer trois
+  `nexthop` ; tant qu'il en manque un, le hachage n'y peut rien.
+- Les compteurs sont cumulés : lisez la ligne `TX` de `eth0`, `eth1` et `eth2` avant et après l'envoi,
+  et comparez les différences.
+- C'est `mp_r1` qui choisit le prochain saut : le réglage du noyau va sur lui, pas sur `mp_h1`.
+  `sysctl {sysctl}` montre la valeur en service ; un fichier de `/etc/sysctl.d/` ne la change pas tout
+  de suite.
+""": """
+**Hint 2.**
+
+- `show bgp ipv4 unicast {p}` details the three paths: compare them criterion by criterion, in the order
+  of section @@ref:multipath@@. Depending on the order in which the sessions opened, the best path is
+  that of `mp_isp1` or that of `mp_isp2`: in both cases, the three are not installed together.
+- Check the two settings one after the other: `ip route show {p}` must first show three `nexthop`; as
+  long as one is missing, the hash can do nothing about it.
+- The counters are cumulative: read the `TX` line of `eth0`, `eth1` and `eth2` before and after sending,
+  and compare the differences.
+- It is `mp_r1` that chooses the next hop: the setting of the kernel goes on it, not on `mp_h1`.
+  `sysctl {sysctl}` shows the value in use; a file of `/etc/sysctl.d/` does not change it at once.
+""",
+    """
+**Indice 3.** Sur `mp_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Puis, dans un terminal de `mp_r1`, la valeur en service et le fichier lu au démarrage :
+
+```
+sysctl -w {sysctl}=1
+echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf
+```
+
+et la route, qui doit avoir trois lignes `nexthop` :
+
+```
+ip route show {p}
+```
+""": """
+**Hint 3.** On `mp_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+Then, in a terminal of `mp_r1`, the value in use and the file read at startup:
+
+```
+sysctl -w {sysctl}=1
+echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf
+```
+
+and the route, which must have three `nexthop` lines:
+
+```
+ip route show {p}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2337,6 +2846,62 @@ links carries at least {min_flows} of the {count} flows of the evaluation).
   @@{{hash:>the source and destination addresses>>>addresses|the addresses and the ports>>>ports|a random draw packet by packet>>>packet|always the first next hop>>>first}}@@
 - with FRR, eBGP multipath:
   @@{{default:>is active without any configuration>>>on|needs maximum-paths>>>off|only exists between two different neighbour ASes>>>relax}}@@
+""",
+    """
+**Indice 1.** Les prochains sauts se comptent sur `mp_r1` dans `ip route show {q}`. Les critères de
+l'équivalence, et ce que FRR fait quand rien n'est configuré, sont dans la section @@ref:multipath@@ ;
+le choix du noyau, dans le tableau de la section @@ref:hash@@.
+""": """
+**Hint 1.** The next hops are counted on `mp_r1` in `ip route show {q}`. The criteria of equivalence,
+and what FRR does when nothing is configured, are in section @@ref:multipath@@; the choice of the kernel
+is in the table of section @@ref:hash@@.
+""",
+    """
+**Indice 2.**
+
+- Pour le chemin de `mp_isp2`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
+  combien de numéros d'AS dans chaque chemin ? une valeur `localpref` est-elle affichée ? combien de
+  chemins sont déjà installés vers l'autre préfixe ?
+- Pour le multichemin de FRR, cherchez `maximum-paths` dans `show running-config`, puis rapprochez ce
+  que vous trouvez du nombre de prochains sauts que vous avez compté.
+- Les questions portent sur l'état de départ : `bgp bestpath as-path multipath-relax` et la valeur 1 du
+  hachage n'y étaient pas encore.
+""": """
+**Hint 2.**
+
+- For the path of `mp_isp2`, eliminate the proposals one by one with `show bgp ipv4 unicast {p}`: how
+  many AS numbers in each path? is a `localpref` value displayed? how many paths are already installed
+  towards the other prefix?
+- For the multipath of FRR, look for `maximum-paths` in `show running-config`, then set what you find
+  against the number of next hops you counted.
+- The questions are about the initial state: `bgp bestpath as-path multipath-relax` and the value 1 of
+  the hash were not there yet.
+""",
+    """
+**Indice 3.** Sur `mp_r1` :
+
+```
+ip route show {q}
+vtysh -c "show bgp ipv4 unicast {p}"
+vtysh -c "show running-config" | grep maximum-paths
+```
+
+Comptez les lignes `nexthop` de la première sortie. Dans la deuxième, comparez terme à terme un chemin
+de `mp_isp1` et celui de `mp_isp2` : ce qui diffère est la réponse. Si la troisième n'affiche rien,
+personne n'a réglé le nombre de chemins. Pour le noyau, lisez la ligne du tableau marquée comme valeur
+par défaut.
+""": """
+**Hint 3.** On `mp_r1`:
+
+```
+ip route show {q}
+vtysh -c "show bgp ipv4 unicast {p}"
+vtysh -c "show running-config" | grep maximum-paths
+```
+
+Count the `nexthop` lines of the first output. In the second one, compare a path of `mp_isp1` with that
+of `mp_isp2` term by term: what differs is the answer. If the third one displays nothing, nobody has set
+the number of paths. For the kernel, read the line of the table marked as the default value.
 """,
     """
 **Solution.** **2** ; **son AS voisin n'est pas celui du meilleur chemin** ; **les adresses source et
@@ -2406,6 +2971,71 @@ with `cf_ext2`. `cf_r4` gives a `local-preference` of {lp} to the routes of `cf_
    the evaluation does it).
 """,
     """
+**Indice 1.** Le bloc de configuration de la section @@ref:confed@@ est le modèle, une ligne par
+élément demandé ; `update-source` et `next-hop-self` sont rappelés dans la section @@ref:frr@@. Les
+adresses de bouclage sont dans le plan d'adressage de la question « Organisation du TP ».
+""": """
+**Hint 1.** The configuration block of section @@ref:confed@@ is the model, one line per item asked
+for; `update-source` and `next-hop-self` are recalled in section @@ref:frr@@. The loopback addresses are
+in the addressing plan of *Organisation of the lab*.
+""",
+    """
+**Indice 2.**
+
+- `BGP instance is already running; AS is …` : `router bgp` a déjà été tapé avec un autre numéro.
+  Retirez-le (`no router bgp …`) : le bon est celui de l'AS **membre**, l'autre ne va que dans
+  l'identifiant.
+- La session de `cf_r2` avec `cf_r3` reste en `Idle` : `bgp confederation peers` manque sur `cf_r2`. Son
+  numéro est celui de l'autre AS membre, pas du vôtre.
+- `(Policy)` à la place d'un nombre pour `cf_ext1` dans `show bgp ipv4 unicast summary` : cette session
+  attend une route-map en entrée **et** en sortie, et `ALL` n'existe pas encore sur `cf_r1`.
+- `{pe1}` sans `*` dans la table de `cf_r2` : son prochain saut est hors d'OSPF, il manque
+  `next-hop-self` sur `cf_r1`.
+""": """
+**Hint 2.**
+
+- `BGP instance is already running; AS is …`: `router bgp` has already been typed with another number.
+  Remove it (`no router bgp …`): the right one is that of the **member** AS, the other one goes only in
+  the identifier.
+- The session of `cf_r2` with `cf_r3` stays in `Idle`: `bgp confederation peers` is missing on `cf_r2`.
+  Its number is that of the other member AS, not of yours.
+- `(Policy)` in place of a number for `cf_ext1` in `show bgp ipv4 unicast summary`: this session waits
+  for an inbound **and** an outbound route-map, and `ALL` does not exist yet on `cf_r1`.
+- `{pe1}` without `*` in the table of `cf_r2`: its next hop is outside OSPF, `next-hop-self` is missing
+  on `cf_r1`.
+""",
+    """
+**Indice 3.** Sur `cf_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{r1}
+```
+
+De même sur `cf_r2` :
+
+```
+{r2}
+```
+
+Une demi-minute plus tard, `show bgp ipv4 unicast summary` doit montrer, sur chacun des deux, un nombre
+de préfixes pour chaque voisin.
+""": """
+**Hint 3.** On `cf_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{r1}
+```
+
+In the same way on `cf_r2`:
+
+```
+{r2}
+```
+
+Half a minute later, `show bgp ipv4 unicast summary` must show, on each of the two, a number of prefixes
+for each neighbour.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2446,6 +3076,71 @@ Evaluation: `cf_conf` (2: one per router), `cf_sessions` (3: iBGP `cf_r1`–`cf_
   @@{{attr:>LOCAL_PREF>>>localpref|ORIGIN>>>origin|AS_PATH>>>aspath|COMMUNITY>>>community}}@@
 - the NEXT_HOP of a route passed over a confederation eBGP session:
   @@{{nexthop:>is kept, as in iBGP>>>unchanged|becomes the address of the router announcing it, as in eBGP>>>self|is removed>>>removed}}@@
+""",
+    """
+**Indice 1.** Ce que devient l'AS_PATH à la sortie d'une confédération, et les attributs qu'une
+session eBGP de confédération conserve, sont dans la section @@ref:confed@@.
+`show bgp ipv4 unicast {pe2}` montre ces attributs sur `cf_r1` et `cf_r2` ; `tcpdump` sur l'interface de
+`cf_r1` vers `cf_ext1` montre ceux qui partent vraiment.
+""": """
+**Hint 1.** What becomes of the AS_PATH at the exit of a confederation, and the attributes that a
+confederation eBGP session keeps, are in section @@ref:confed@@. `show bgp ipv4 unicast {pe2}` shows
+these attributes on `cf_r1` and `cf_r2`; `tcpdump` on the interface of `cf_r1` towards `cf_ext1` shows
+those that really leave.
+""",
+    """
+**Indice 2.**
+
+- Ne recopiez pas la colonne `Path` d'`advertised-routes` : elle donne le chemin de la table de `cf_r1`,
+  parenthèses comprises, avant ce que le routeur y change en l'envoyant à un AS externe.
+- Pour le NEXT_HOP, prenez l'adresse affichée pour `{pe2}` sur `cf_r2` et cherchez à qui elle
+  appartient : au voisin qui lui a envoyé la route, ou à un routeur plus loin ?
+- Pour l'attribut, comparez les deux sorties : ce qui est encore affiché avec la même valeur sur
+  `cf_r1`, et qui n'est pas dans le message envoyé à `cf_ext1`.
+""": """
+**Hint 2.**
+
+- Do not copy the `Path` column of `advertised-routes`: it gives the path of the table of `cf_r1`,
+  parentheses included, before what the router changes in it when sending it to an external AS.
+- For the NEXT_HOP, take the address displayed for `{pe2}` on `cf_r2` and find out whose it is: that of
+  the neighbour that sent it the route, or of a router further away?
+- For the attribute, compare the two outputs: what is still displayed with the same value on `cf_r1`,
+  and is not in the message sent to `cf_ext1`.
+""",
+    """
+**Indice 3.** Sur `cf_r1`, demandez un nouvel envoi des routes pendant une capture de dix secondes :
+
+```
+timeout 10 tcpdump -nvi eth0 tcp port 179 &
+sleep 2; vtysh -c "clear bgp {ext1} soft out"; wait
+```
+
+Dans le message `Update` qui se termine par `{pe2}`, recopiez les numéros de la ligne `AS Path`. Puis,
+sur `cf_r2` :
+
+```
+vtysh -c "show bgp ipv4 unicast {pe2}"
+grep cf_r /etc/hosts
+```
+
+L'adresse qui suit la ligne de l'AS_PATH est le NEXT_HOP : cherchez son nom dans la seconde liste.
+""": """
+**Hint 3.** On `cf_r1`, ask for the routes to be sent again during a capture of ten seconds:
+
+```
+timeout 10 tcpdump -nvi eth0 tcp port 179 &
+sleep 2; vtysh -c "clear bgp {ext1} soft out"; wait
+```
+
+In the `Update` message that ends with `{pe2}`, copy the numbers of the `AS Path` line. Then, on
+`cf_r2`:
+
+```
+vtysh -c "show bgp ipv4 unicast {pe2}"
+grep cf_r /etc/hosts
+```
+
+The address that follows the line of the AS_PATH is the NEXT_HOP: look for its name in the second list.
 """,
     """
 **Solution.** **{path}** ; **LOCAL_PREF** ; **conservé, comme en iBGP**.
@@ -2498,6 +3193,67 @@ and disappears every {half} s, and each change travels on to `dmp_isp` and the w
    receives it while `{s}` is still announced.
 """,
     """
+**Indice 1.** La commande, l'ordre de ses quatre valeurs et les commandes `show` qui suivent la
+pénalité sont dans la section @@ref:dampening@@.
+""": """
+**Hint 1.** The command, the order of its four values and the `show` commands that follow the penalty
+are in section @@ref:dampening@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp ipv4 unicast dampening parameters` affiche les valeurs en service : comparez-les une à une
+  avec l'énoncé.
+- La pénalité part de zéro au moment où vous activez l'amortissement et ne monte qu'à chaque retrait :
+  il faut plusieurs oscillations pour franchir le seuil. La ligne `Dampinfo:` de
+  `show bgp ipv4 unicast {f}` la donne.
+- `dampened-paths` est vide chaque fois que le préfixe est retiré, même quand sa pénalité est au-dessus
+  du seuil : relancez la commande quelques secondes plus tard.
+""": """
+**Hint 2.**
+
+- `show bgp ipv4 unicast dampening parameters` displays the values in use: compare them one by one with
+  the task.
+- The penalty starts from zero when you enable dampening and goes up only at each withdrawal: several
+  oscillations are needed to cross the threshold. The `Dampinfo:` line of `show bgp ipv4 unicast {f}`
+  gives it.
+- `dampened-paths` is empty each time the prefix is withdrawn, even when its penalty is above the
+  threshold: run the command again a few seconds later.
+""",
+    """
+**Indice 3.** Sur `dmp_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Attendez une minute et demie sans y toucher, puis :
+
+```
+vtysh -c "show bgp ipv4 unicast {f}"
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+La pénalité de la ligne `Dampinfo:` doit dépasser le seuil de suppression, et la seconde liste contenir
+`{s}` mais plus `{f}`.
+""": """
+**Hint 3.** On `dmp_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+Wait for a minute and a half without touching it, then:
+
+```
+vtysh -c "show bgp ipv4 unicast {f}"
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+The penalty of the `Dampinfo:` line must exceed the suppress threshold, and the second list must hold
+`{s}` but no longer `{f}`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -2541,6 +3297,57 @@ Evaluation: `dmp_conf` (3: the four parameters), `dmp_suppressed` (4: `{f}` supp
   @@{why:>a single event produces several updates and a stable route may be suppressed>>>convergence|it needs too much memory>>>memory|it only works in iBGP>>>ibgp|it is incompatible with RPKI>>>rpki}@@
 """,
     """
+**Indice 1.** La pénalité d'un retrait, la définition de chaque paramètre et la critique de
+l'amortissement (le dernier point) sont dans la section @@ref:dampening@@. La lettre d'état est
+expliquée par la légende que `show bgp ipv4 unicast` affiche avant la table.
+""": """
+**Hint 1.** The penalty of a withdrawal, the definition of each parameter and the criticism of
+dampening (the last item) are in section @@ref:dampening@@. The status letter is explained by the legend
+that `show bgp ipv4 unicast` displays before the table.
+""",
+    """
+**Indice 2.**
+
+- La pénalité affichée diminue sans cesse entre deux retraits : ce qu'un seul retrait ajoute se lit dans
+  le cours, pas sur le routeur.
+- La durée demandée est l'un des quatre nombres de votre commande `bgp dampening` : relisez la
+  définition de chacun, deux seulement sont en minutes.
+- Une route retirée et une route supprimée n'ont pas la même lettre. Lisez-la devant `{f}` à un moment
+  où `show bgp ipv4 unicast dampening dampened-paths` le contient.
+""": """
+**Hint 2.**
+
+- The penalty displayed decreases all the time between two withdrawals: what a single withdrawal adds is
+  read in the course, not on the router.
+- The duration asked for is one of the four numbers of your `bgp dampening` command: read again the
+  definition of each of them, only two are in minutes.
+- A withdrawn route and a suppressed route do not have the same letter. Read it in front of `{f}` at a
+  time when `show bgp ipv4 unicast dampening dampened-paths` holds it.
+""",
+    """
+**Indice 3.** Sur `dmp_r1`, une fois l'amortissement en place :
+
+```
+vtysh -c "show bgp ipv4 unicast dampening dampened-paths"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+Recommencez jusqu'à ce que la première commande liste `{f}`. Dans la seconde, relevez la lettre au début
+de la ligne de `{f}` et cherchez-la dans la légende `Status codes`. Pour les autres réponses, relisez le
+premier point et le dernier de la section @@ref:dampening@@.
+""": """
+**Hint 3.** On `dmp_r1`, once dampening is in place:
+
+```
+vtysh -c "show bgp ipv4 unicast dampening dampened-paths"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+Start again until the first command lists `{f}`. In the second one, note the letter at the beginning of
+the line of `{f}` and look for it in the `Status codes` legend. For the other answers, read again the
+first item and the last one of section @@ref:dampening@@.
+""",
+    """
 **Solution.** **1000** ; **{h}** ; **d** (*damped* ; `h` = historique d'une route retirée) ; **un seul
 événement produit plusieurs mises à jour** (exploration des chemins de rechange) **et une route stable
 peut être supprimée** (RFC 7196).
@@ -2581,6 +3388,55 @@ The link to `gs_isp1` must go into maintenance. **Without closing the session**,
 **outgoing** traffic of `gs_r1` towards `{inet}` **and** the **incoming** traffic of `gs_isp1`
 towards `{own}` go through `gs_isp2` (section @@ref:gshut@@). `gs_isp1` applies the
 GRACEFUL_SHUTDOWN community.
+""",
+    """
+**Indice 1.** Chaque sens a son réglage : la fin de la section @@ref:gshut@@ donne la commande qui
+agit sur les routes reçues d'un voisin, et ce qu'il faut ajouter pour les routes qu'on lui annonce.
+""": """
+**Hint 1.** Each direction has its own setting: the end of section @@ref:gshut@@ gives the command
+that acts on the routes received from a neighbour, and what must be added for the routes announced to
+it.
+""",
+    """
+**Indice 2.**
+
+- `bgp graceful-shutdown`, pour tout le routeur, ne déplace rien : il baisse aussi la préférence des
+  routes de `gs_isp2`, et le chemin le plus court l'emporte encore.
+- Ne modifiez pas la route-map `ALL` : elle sert aussi vers `gs_isp2`. Il en faut une nouvelle, en
+  sortie vers `gs_isp1` seulement.
+- Pour voir chaque sens, lancez `ping -I {own} {inet}` sur `gs_r1` et, dans un second terminal,
+  `tcpdump -ni eth0 icmp` (le lien vers `gs_isp1`) : les `echo request` sont le trafic sortant, les
+  `echo reply` le trafic entrant. À la fin, il ne doit plus rien y passer : tout est sur `eth1`.
+""": """
+**Hint 2.**
+
+- `bgp graceful-shutdown`, for the whole router, moves nothing: it also lowers the preference of the
+  routes of `gs_isp2`, and the shorter path still wins.
+- Do not change the route-map `ALL`: it is also used towards `gs_isp2`. A new one is needed, outbound
+  towards `gs_isp1` only.
+- To see each direction, run `ping -I {own} {inet}` on `gs_r1` and, in a second terminal,
+  `tcpdump -ni eth0 icmp` (the link to `gs_isp1`): the `echo request` are the outgoing traffic, the
+  `echo reply` the incoming traffic. In the end, nothing must go through there any more: everything is
+  on `eth1`.
+""",
+    """
+**Indice 3.** Sur `gs_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Quelques secondes plus tard, `show bgp ipv4 unicast {inet}` doit donner le chemin de `gs_isp2` comme
+meilleur (`best`), et `show bgp ipv4 unicast summary` la session avec `gs_isp1` toujours établie.
+""": """
+**Hint 3.** On `gs_r1`, in `vtysh`, between `configure terminal` and `end` (then `write`):
+
+```
+{conf}
+```
+
+A few seconds later, `show bgp ipv4 unicast {inet}` must give the path of `gs_isp2` as the best one
+(`best`), and `show bgp ipv4 unicast summary` the session with `gs_isp1` still established.
 """,
     """
 **Solution.**
@@ -3224,6 +4080,93 @@ markiert mit **`no-advertise`** (Abschnitte @@ref:communities@@ und @@ref:well-k
    funktioniert weiterhin).
 """,
     """
+**Indice 1.** La liste de préfixes, la route-map de sortie et `set community` ont leur modèle dans la
+section @@ref:communities-frr@@ ; pourquoi une communauté ajoutée en sortie n'empêche pas l'annonce à ce
+pair est dans la section @@ref:well-known@@ (« Où s'applique la vérification »).
+""": """
+**Hinweis 1.** Für die Prefix-List, die ausgehende Route-Map und `set community` steht ein Muster in
+Abschnitt @@ref:communities-frr@@; warum eine ausgehend hinzugefügte Community die Ankündigung an diesen
+Peer nicht verhindert, steht in Abschnitt @@ref:well-known@@ (der Absatz darüber, wo die Prüfung
+stattfindet).
+""",
+    """
+**Indice 2.**
+
+- Une route statique n'est pas annoncée d'elle-même : chaque /24 a besoin de sa ligne `network`.
+- Une route-map se termine par un refus implicite. Si `{own}` a disparu de `advertised-routes`, il
+  manque une dernière séquence `permit` sans `match`.
+- `advertised-routes` seul ne montre pas les communautés : ajoutez `detail` à la fin de la commande et
+  cherchez la ligne `Community:`.
+- Une fois dans la table BGP, les deux /24 partent aussi vers `ne_cust`, dont la route-map de sortie
+  `ALL` laisse tout passer : une autre route-map de sortie les arrête.
+""": """
+**Hinweis 2.**
+
+- Eine statische Route wird nicht von selbst angekündigt: Jedes /24 braucht seine eigene
+  `network`-Zeile.
+- Eine Route-Map endet mit einer impliziten Ablehnung. Ist `{own}` aus `advertised-routes` verschwunden,
+  fehlt eine letzte `permit`-Sequenz ohne `match`.
+- `advertised-routes` allein zeigt die Communities nicht: Hängen Sie `detail` an das Ende des Befehls an
+  und suchen Sie die Zeile `Community:`.
+- Sobald die beiden /24 in der BGP-Tabelle stehen, gehen sie auch an `ne_cust`, dessen ausgehende
+  Route-Map `ALL` alles durchlässt: Eine andere ausgehende Route-Map hält sie auf.
+""",
+    """
+**Indice 3.** Sur `ne_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+De même, pour ne pas annoncer les deux /24 à `ne_cust` :
+
+```
+route-map TO-CUST deny 10
+match ip address prefix-list TE
+exit
+route-map TO-CUST permit 20
+exit
+router bgp {our_as}
+address-family ipv4 unicast
+neighbor {cust} route-map TO-CUST out
+exit-address-family
+exit
+```
+
+Puis relisez ce qui part vers `ne_isp`, communautés comprises :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
+```
+""": """
+**Hinweis 3.** Auf `ne_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{conf}
+```
+
+Ebenso, um die beiden /24 nicht an `ne_cust` anzukündigen:
+
+```
+route-map TO-CUST deny 10
+match ip address prefix-list TE
+exit
+route-map TO-CUST permit 20
+exit
+router bgp {our_as}
+address-family ipv4 unicast
+neighbor {cust} route-map TO-CUST out
+exit-address-family
+exit
+```
+
+Lesen Sie dann erneut, was an `ne_isp` geht, einschließlich der Communities:
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3263,6 +4206,60 @@ hat `{own}`, aber keines der /24), `ne_c1_isp` (2: `{c1}` bei `ne_isp` mit `no-e
 - Wert von `no-export` (Form `AS:Wert`): @@{{value:[0-9:]+}}@@
 - `{c3}`:
   @@{{c3:>erreicht ne_r1 nie>>>never|erreicht ne_r1, der es nicht weiter ankündigt>>>stops|erreicht ne_isp, der es nicht weiter ankündigt>>>isp|wird überall weitergegeben>>>everywhere}}@@
+""",
+    """
+**Indice 1.** La communauté de `{c2}` est celle que son propriétaire lui a donnée : la question
+précédente la nomme. Les préfixes annoncés à `ne_isp` se comptent sur `ne_r1` avec
+`show bgp ipv4 unicast neighbors {isp} advertised-routes`. La valeur et l'effet de chaque nom sont dans
+le tableau de la section @@ref:well-known@@.
+""": """
+**Hinweis 1.** Die Community von `{c2}` ist die, die sein Besitzer ihm gegeben hat: Die vorige Frage
+nennt sie. Die an `ne_isp` angekündigten Präfixe zählt man auf `ne_r1` mit
+`show bgp ipv4 unicast neighbors {isp} advertised-routes`. Wert und Wirkung jedes Namens stehen in der
+Tabelle von Abschnitt @@ref:well-known@@.
+""",
+    """
+**Indice 2.**
+
+- Dans `advertised-routes`, les préfixes de `ne_cust` sont ceux dont la colonne `Path` contient l'AS
+  {asc} : ne comptez ni votre bloc, ni les préfixes de `ne_isp` et de `ne_far`.
+- `% Network not in table` veut dire que le préfixe n'est pas dans la table du routeur : il ne l'a pas
+  reçu, ou il l'a refusé à l'entrée. La route-map d'entrée `ALL` de `ne_r1` ne refuse rien.
+- Un routeur applique l'effet d'une communauté aux routes de **sa** table : commencez le raisonnement
+  par le routeur qui l'a posée.
+""": """
+**Hinweis 2.**
+
+- In `advertised-routes` sind die Präfixe von `ne_cust` diejenigen, deren Spalte `Path` das AS {asc}
+  enthält: Zählen Sie weder Ihren Block noch die Präfixe von `ne_isp` und `ne_far` mit.
+- `% Network not in table` bedeutet, dass das Präfix nicht in der Tabelle des Routers steht: Er hat es
+  nicht empfangen oder es eingehend abgelehnt. Die eingehende Route-Map `ALL` von `ne_r1` lehnt nichts
+  ab.
+- Ein Router wendet die Wirkung einer Community auf die Routen **seiner eigenen** Tabelle an: Beginnen
+  Sie die Überlegung bei dem Router, der sie gesetzt hat.
+""",
+    """
+**Indice 3.** Sur `ne_r1` :
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+vtysh -c "show bgp ipv4 unicast {c3}"
+```
+
+Dans la première sortie, comptez les lignes dont la colonne `Path` contient {asc}. La seconde dit si
+`{c3}` est arrivé dans la table de `ne_r1`. Pour la valeur, prenez la deuxième colonne du tableau de la
+section @@ref:well-known@@, sans ce qui est entre parenthèses.
+""": """
+**Hinweis 3.** Auf `ne_r1`:
+
+```
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+vtysh -c "show bgp ipv4 unicast {c3}"
+```
+
+Zählen Sie in der ersten Ausgabe die Zeilen, deren Spalte `Path` {asc} enthält. Die zweite sagt, ob
+`{c3}` in der Tabelle von `ne_r1` angekommen ist. Für den Wert nehmen Sie die zweite Spalte der Tabelle
+von Abschnitt @@ref:well-known@@, ohne das, was in Klammern steht.
 """,
     """
 **Solution.** **no-export** ; **1** (`{c1}` seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
@@ -3316,6 +4313,82 @@ von jedem mit einem AS_PATH aus einem einzigen AS angekündigt. Der Host `mp_h1`
    (Abschnitt @@ref:hash@@).
 """,
     """
+**Indice 1.** Les conditions d'équivalence de deux chemins, et la commande qui en lève une, sont dans
+la section @@ref:multipath@@. Les champs du hachage, la commande à effet immédiat et le fichier qui la
+rend durable sont dans la section @@ref:hash@@.
+""": """
+**Hinweis 1.** Die Bedingungen, unter denen zwei Pfade gleichwertig sind, und der Befehl, der eine
+davon aufhebt, stehen in Abschnitt @@ref:multipath@@. Die Felder des Hashs, der sofort wirkende Befehl
+und die Datei, die ihn dauerhaft macht, stehen in Abschnitt @@ref:hash@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp ipv4 unicast {p}` détaille les trois chemins : comparez-les critère par critère, dans
+  l'ordre de la section @@ref:multipath@@. Selon l'ordre d'ouverture des sessions, le meilleur chemin
+  est celui de `mp_isp1` ou celui de `mp_isp2` : dans les deux cas, les trois ne sont pas installés
+  ensemble.
+- Vérifiez les deux réglages l'un après l'autre : `ip route show {p}` doit d'abord montrer trois
+  `nexthop` ; tant qu'il en manque un, le hachage n'y peut rien.
+- Les compteurs sont cumulés : lisez la ligne `TX` de `eth0`, `eth1` et `eth2` avant et après l'envoi,
+  et comparez les différences.
+- C'est `mp_r1` qui choisit le prochain saut : le réglage du noyau va sur lui, pas sur `mp_h1`.
+  `sysctl {sysctl}` montre la valeur en service ; un fichier de `/etc/sysctl.d/` ne la change pas tout
+  de suite.
+""": """
+**Hinweis 2.**
+
+- `show bgp ipv4 unicast {p}` zeigt die drei Pfade im Detail: Vergleichen Sie sie Kriterium für
+  Kriterium, in der Reihenfolge von Abschnitt @@ref:multipath@@. Je nachdem, in welcher Reihenfolge die
+  Sitzungen aufgebaut wurden, ist der beste Pfad der von `mp_isp1` oder der von `mp_isp2`: In beiden
+  Fällen sind die drei nicht gemeinsam installiert.
+- Prüfen Sie die beiden Einstellungen nacheinander: `ip route show {p}` muss zuerst drei `nexthop`
+  zeigen; solange einer fehlt, kann der Hash nichts daran ändern.
+- Die Zähler sind kumulativ: Lesen Sie die Zeile `TX` von `eth0`, `eth1` und `eth2` vor und nach dem
+  Senden und vergleichen Sie die Differenzen.
+- Den Next Hop wählt `mp_r1`: Die Einstellung des Kernels gehört auf ihn, nicht auf `mp_h1`.
+  `sysctl {sysctl}` zeigt den wirksamen Wert; eine Datei in `/etc/sysctl.d/` ändert ihn nicht sofort.
+""",
+    """
+**Indice 3.** Sur `mp_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Puis, dans un terminal de `mp_r1`, la valeur en service et le fichier lu au démarrage :
+
+```
+sysctl -w {sysctl}=1
+echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf
+```
+
+et la route, qui doit avoir trois lignes `nexthop` :
+
+```
+ip route show {p}
+```
+""": """
+**Hinweis 3.** Auf `mp_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{conf}
+```
+
+Dann in einem Terminal von `mp_r1` der wirksame Wert und die beim Start gelesene Datei:
+
+```
+sysctl -w {sysctl}=1
+echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf
+```
+
+und die Route, die drei Zeilen `nexthop` haben muss:
+
+```
+ip route show {p}
+```
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3365,6 +4438,63 @@ drei Links trägt mindestens {min_flows} der {count} Flows der Bewertung).
   @@{{hash:>der Quell- und Zieladresse>>>addresses|der Adressen und der Ports>>>ports|einer Zufallsauswahl Paket für Paket>>>packet|immer des ersten Next Hops>>>first}}@@
 - mit FRR ist eBGP-Multipath:
   @@{{default:>ohne Konfiguration aktiv>>>on|nur mit maximum-paths aktiv>>>off|nur zwischen zwei verschiedenen Nachbar-AS vorhanden>>>relax}}@@
+""",
+    """
+**Indice 1.** Les prochains sauts se comptent sur `mp_r1` dans `ip route show {q}`. Les critères de
+l'équivalence, et ce que FRR fait quand rien n'est configuré, sont dans la section @@ref:multipath@@ ;
+le choix du noyau, dans le tableau de la section @@ref:hash@@.
+""": """
+**Hinweis 1.** Die Next Hops zählt man auf `mp_r1` in `ip route show {q}`. Die Kriterien der
+Gleichwertigkeit und das, was FRR ohne Konfiguration macht, stehen in Abschnitt @@ref:multipath@@; die
+Auswahl durch den Kernel steht in der Tabelle von Abschnitt @@ref:hash@@.
+""",
+    """
+**Indice 2.**
+
+- Pour le chemin de `mp_isp2`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
+  combien de numéros d'AS dans chaque chemin ? une valeur `localpref` est-elle affichée ? combien de
+  chemins sont déjà installés vers l'autre préfixe ?
+- Pour le multichemin de FRR, cherchez `maximum-paths` dans `show running-config`, puis rapprochez ce
+  que vous trouvez du nombre de prochains sauts que vous avez compté.
+- Les questions portent sur l'état de départ : `bgp bestpath as-path multipath-relax` et la valeur 1 du
+  hachage n'y étaient pas encore.
+""": """
+**Hinweis 2.**
+
+- Schließen Sie für den Pfad von `mp_isp2` die Vorschläge mit `show bgp ipv4 unicast {p}` einen nach dem
+  anderen aus: Wie viele AS-Nummern hat jeder Pfad? Wird ein Wert `localpref` angezeigt? Wie viele Pfade
+  sind zum anderen Präfix bereits installiert?
+- Suchen Sie für das Multipath von FRR `maximum-paths` in `show running-config`, und vergleichen Sie das
+  Ergebnis mit der Anzahl der Next Hops, die Sie gezählt haben.
+- Die Fragen beziehen sich auf den Anfangszustand: `bgp bestpath as-path multipath-relax` und der Wert 1
+  des Hashs waren da noch nicht gesetzt.
+""",
+    """
+**Indice 3.** Sur `mp_r1` :
+
+```
+ip route show {q}
+vtysh -c "show bgp ipv4 unicast {p}"
+vtysh -c "show running-config" | grep maximum-paths
+```
+
+Comptez les lignes `nexthop` de la première sortie. Dans la deuxième, comparez terme à terme un chemin
+de `mp_isp1` et celui de `mp_isp2` : ce qui diffère est la réponse. Si la troisième n'affiche rien,
+personne n'a réglé le nombre de chemins. Pour le noyau, lisez la ligne du tableau marquée comme valeur
+par défaut.
+""": """
+**Hinweis 3.** Auf `mp_r1`:
+
+```
+ip route show {q}
+vtysh -c "show bgp ipv4 unicast {p}"
+vtysh -c "show running-config" | grep maximum-paths
+```
+
+Zählen Sie die Zeilen `nexthop` der ersten Ausgabe. Vergleichen Sie in der zweiten einen Pfad von
+`mp_isp1` Punkt für Punkt mit dem von `mp_isp2`: Der Unterschied ist die Antwort. Zeigt die dritte
+nichts an, hat niemand die Anzahl der Pfade eingestellt. Für den Kernel lesen Sie die Zeile der Tabelle,
+die als Standardwert gekennzeichnet ist.
 """,
     """
 **Solution.** **2** ; **son AS voisin n'est pas celui du meilleur chemin** ; **les adresses source et
@@ -3434,6 +4564,71 @@ Loopback-Adressen, Konföderations-eBGP-Sitzung von `cf_r3` zu `cf_r2` (`{r2l23}
    aus: Das erledigt die Bewertung).
 """,
     """
+**Indice 1.** Le bloc de configuration de la section @@ref:confed@@ est le modèle, une ligne par
+élément demandé ; `update-source` et `next-hop-self` sont rappelés dans la section @@ref:frr@@. Les
+adresses de bouclage sont dans le plan d'adressage de la question « Organisation du TP ».
+""": """
+**Hinweis 1.** Der Konfigurationsblock in Abschnitt @@ref:confed@@ ist das Muster, mit einer Zeile pro
+verlangtem Element; an `update-source` und `next-hop-self` erinnert Abschnitt @@ref:frr@@. Die
+Loopback-Adressen stehen im Adressplan der Frage „Aufbau des Labors“.
+""",
+    """
+**Indice 2.**
+
+- `BGP instance is already running; AS is …` : `router bgp` a déjà été tapé avec un autre numéro.
+  Retirez-le (`no router bgp …`) : le bon est celui de l'AS **membre**, l'autre ne va que dans
+  l'identifiant.
+- La session de `cf_r2` avec `cf_r3` reste en `Idle` : `bgp confederation peers` manque sur `cf_r2`. Son
+  numéro est celui de l'autre AS membre, pas du vôtre.
+- `(Policy)` à la place d'un nombre pour `cf_ext1` dans `show bgp ipv4 unicast summary` : cette session
+  attend une route-map en entrée **et** en sortie, et `ALL` n'existe pas encore sur `cf_r1`.
+- `{pe1}` sans `*` dans la table de `cf_r2` : son prochain saut est hors d'OSPF, il manque
+  `next-hop-self` sur `cf_r1`.
+""": """
+**Hinweis 2.**
+
+- `BGP instance is already running; AS is …`: `router bgp` wurde bereits mit einer anderen Nummer
+  eingegeben. Entfernen Sie sie (`no router bgp …`): Richtig ist die des **Mitglieds-AS**, die andere
+  gehört nur in die Kennung.
+- Die Sitzung von `cf_r2` mit `cf_r3` bleibt in `Idle`: Auf `cf_r2` fehlt `bgp confederation peers`.
+  Dessen Nummer ist die des anderen Mitglieds-AS, nicht die Ihres eigenen.
+- `(Policy)` statt einer Zahl für `cf_ext1` in `show bgp ipv4 unicast summary`: Diese Sitzung wartet auf
+  eine eingehende **und** eine ausgehende Route-Map, und `ALL` gibt es auf `cf_r1` noch nicht.
+- `{pe1}` ohne `*` in der Tabelle von `cf_r2`: Sein Next Hop liegt außerhalb von OSPF, auf `cf_r1` fehlt
+  `next-hop-self`.
+""",
+    """
+**Indice 3.** Sur `cf_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{r1}
+```
+
+De même sur `cf_r2` :
+
+```
+{r2}
+```
+
+Une demi-minute plus tard, `show bgp ipv4 unicast summary` doit montrer, sur chacun des deux, un nombre
+de préfixes pour chaque voisin.
+""": """
+**Hinweis 3.** Auf `cf_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{r1}
+```
+
+Ebenso auf `cf_r2`:
+
+```
+{r2}
+```
+
+Eine halbe Minute später muss `show bgp ipv4 unicast summary` auf jedem der beiden für jeden Nachbarn
+eine Anzahl von Präfixen zeigen.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3473,6 +4668,74 @@ Bewertung: `cf_conf` (2: einer pro Router), `cf_sessions` (3: iBGP `cf_r1`–`cf
   @@{{attr:>LOCAL_PREF>>>localpref|ORIGIN>>>origin|AS_PATH>>>aspath|COMMUNITY>>>community}}@@
 - der NEXT_HOP einer Route, die über eine Konföderations-eBGP-Sitzung weitergegeben wurde:
   @@{{nexthop:>wird beibehalten, wie bei iBGP>>>unchanged|wird zur Adresse des Routers, der sie ankündigt, wie bei eBGP>>>self|wird entfernt>>>removed}}@@
+""",
+    """
+**Indice 1.** Ce que devient l'AS_PATH à la sortie d'une confédération, et les attributs qu'une
+session eBGP de confédération conserve, sont dans la section @@ref:confed@@.
+`show bgp ipv4 unicast {pe2}` montre ces attributs sur `cf_r1` et `cf_r2` ; `tcpdump` sur l'interface de
+`cf_r1` vers `cf_ext1` montre ceux qui partent vraiment.
+""": """
+**Hinweis 1.** Was am Ausgang einer Konföderation aus dem AS_PATH wird und welche Attribute eine
+Konföderations-eBGP-Sitzung beibehält, steht in Abschnitt @@ref:confed@@. `show bgp ipv4 unicast {pe2}`
+zeigt diese Attribute auf `cf_r1` und `cf_r2`; `tcpdump` auf dem Interface von `cf_r1` zu `cf_ext1`
+zeigt die, die wirklich hinausgehen.
+""",
+    """
+**Indice 2.**
+
+- Ne recopiez pas la colonne `Path` d'`advertised-routes` : elle donne le chemin de la table de `cf_r1`,
+  parenthèses comprises, avant ce que le routeur y change en l'envoyant à un AS externe.
+- Pour le NEXT_HOP, prenez l'adresse affichée pour `{pe2}` sur `cf_r2` et cherchez à qui elle
+  appartient : au voisin qui lui a envoyé la route, ou à un routeur plus loin ?
+- Pour l'attribut, comparez les deux sorties : ce qui est encore affiché avec la même valeur sur
+  `cf_r1`, et qui n'est pas dans le message envoyé à `cf_ext1`.
+""": """
+**Hinweis 2.**
+
+- Übernehmen Sie nicht die Spalte `Path` von `advertised-routes`: Sie gibt den Pfad aus der Tabelle von
+  `cf_r1` an, einschließlich der Klammern, bevor der Router ihn beim Senden an ein externes AS ändert.
+- Nehmen Sie für den NEXT_HOP die Adresse, die auf `cf_r2` für `{pe2}` angezeigt wird, und finden Sie
+  heraus, wem sie gehört: dem Nachbarn, der ihm die Route geschickt hat, oder einem weiter entfernten
+  Router?
+- Vergleichen Sie für das Attribut die beiden Ausgaben: Gesucht ist, was auf `cf_r1` noch mit demselben
+  Wert angezeigt wird und in der Nachricht an `cf_ext1` nicht vorkommt.
+""",
+    """
+**Indice 3.** Sur `cf_r1`, demandez un nouvel envoi des routes pendant une capture de dix secondes :
+
+```
+timeout 10 tcpdump -nvi eth0 tcp port 179 &
+sleep 2; vtysh -c "clear bgp {ext1} soft out"; wait
+```
+
+Dans le message `Update` qui se termine par `{pe2}`, recopiez les numéros de la ligne `AS Path`. Puis,
+sur `cf_r2` :
+
+```
+vtysh -c "show bgp ipv4 unicast {pe2}"
+grep cf_r /etc/hosts
+```
+
+L'adresse qui suit la ligne de l'AS_PATH est le NEXT_HOP : cherchez son nom dans la seconde liste.
+""": """
+**Hinweis 3.** Lassen Sie auf `cf_r1` die Routen während eines Mitschnitts von zehn Sekunden erneut
+senden:
+
+```
+timeout 10 tcpdump -nvi eth0 tcp port 179 &
+sleep 2; vtysh -c "clear bgp {ext1} soft out"; wait
+```
+
+Übernehmen Sie aus der `Update`-Nachricht, die mit `{pe2}` endet, die Nummern der Zeile `AS Path`. Dann
+auf `cf_r2`:
+
+```
+vtysh -c "show bgp ipv4 unicast {pe2}"
+grep cf_r /etc/hosts
+```
+
+Die Adresse, die auf die Zeile des AS_PATH folgt, ist der NEXT_HOP: Suchen Sie ihren Namen in der
+zweiten Liste.
 """,
     """
 **Solution.** **{path}** ; **LOCAL_PREF** ; **conservé, comme en iBGP**.
@@ -3525,6 +4788,67 @@ alle {half} s, und jede Änderung wird an `dmp_isp` und das ganze Internet weite
    nicht mehr empfängt, während `{s}` weiterhin angekündigt wird.
 """,
     """
+**Indice 1.** La commande, l'ordre de ses quatre valeurs et les commandes `show` qui suivent la
+pénalité sont dans la section @@ref:dampening@@.
+""": """
+**Hinweis 1.** Der Befehl, die Reihenfolge seiner vier Werte und die `show`-Befehle, mit denen man den
+Strafwert verfolgt, stehen in Abschnitt @@ref:dampening@@.
+""",
+    """
+**Indice 2.**
+
+- `show bgp ipv4 unicast dampening parameters` affiche les valeurs en service : comparez-les une à une
+  avec l'énoncé.
+- La pénalité part de zéro au moment où vous activez l'amortissement et ne monte qu'à chaque retrait :
+  il faut plusieurs oscillations pour franchir le seuil. La ligne `Dampinfo:` de
+  `show bgp ipv4 unicast {f}` la donne.
+- `dampened-paths` est vide chaque fois que le préfixe est retiré, même quand sa pénalité est au-dessus
+  du seuil : relancez la commande quelques secondes plus tard.
+""": """
+**Hinweis 2.**
+
+- `show bgp ipv4 unicast dampening parameters` zeigt die wirksamen Werte an: Vergleichen Sie sie einzeln
+  mit der Aufgabe.
+- Der Strafwert beginnt bei null, wenn Sie das Dampening aktivieren, und steigt nur bei jedem
+  Zurückziehen: Es braucht mehrere Schwankungen, um die Schwelle zu überschreiten. Die Zeile `Dampinfo:`
+  von `show bgp ipv4 unicast {f}` gibt ihn an.
+- `dampened-paths` ist jedes Mal leer, wenn das Präfix zurückgezogen ist, auch wenn sein Strafwert über
+  der Schwelle liegt: Wiederholen Sie den Befehl einige Sekunden später.
+""",
+    """
+**Indice 3.** Sur `dmp_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Attendez une minute et demie sans y toucher, puis :
+
+```
+vtysh -c "show bgp ipv4 unicast {f}"
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+La pénalité de la ligne `Dampinfo:` doit dépasser le seuil de suppression, et la seconde liste contenir
+`{s}` mais plus `{f}`.
+""": """
+**Hinweis 3.** Auf `dmp_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{conf}
+```
+
+Warten Sie anderthalb Minuten, ohne etwas zu ändern, dann:
+
+```
+vtysh -c "show bgp ipv4 unicast {f}"
+vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes"
+```
+
+Der Strafwert der Zeile `Dampinfo:` muss die Unterdrückungsschwelle überschreiten, und die zweite Liste
+muss `{s}` enthalten, aber nicht mehr `{f}`.
+""",
+    """
 **Solution.**
 
 {solution}
@@ -3568,6 +4892,57 @@ Bewertung: `dmp_conf` (3: die vier Parameter), `dmp_suppressed` (4: `{f}` auf
   @@{why:>ein einziges Ereignis mehrere Updates erzeugt und eine stabile Route unterdrückt werden kann>>>convergence|es zu viel Speicher benötigt>>>memory|es nur bei iBGP funktioniert>>>ibgp|es mit RPKI unvereinbar ist>>>rpki}@@
 """,
     """
+**Indice 1.** La pénalité d'un retrait, la définition de chaque paramètre et la critique de
+l'amortissement (le dernier point) sont dans la section @@ref:dampening@@. La lettre d'état est
+expliquée par la légende que `show bgp ipv4 unicast` affiche avant la table.
+""": """
+**Hinweis 1.** Der Strafwert eines Zurückziehens, die Definition jedes Parameters und die Kritik am
+Dampening (der letzte Punkt) stehen in Abschnitt @@ref:dampening@@. Den Statusbuchstaben erklärt die
+Legende, die `show bgp ipv4 unicast` vor der Tabelle anzeigt.
+""",
+    """
+**Indice 2.**
+
+- La pénalité affichée diminue sans cesse entre deux retraits : ce qu'un seul retrait ajoute se lit dans
+  le cours, pas sur le routeur.
+- La durée demandée est l'un des quatre nombres de votre commande `bgp dampening` : relisez la
+  définition de chacun, deux seulement sont en minutes.
+- Une route retirée et une route supprimée n'ont pas la même lettre. Lisez-la devant `{f}` à un moment
+  où `show bgp ipv4 unicast dampening dampened-paths` le contient.
+""": """
+**Hinweis 2.**
+
+- Der angezeigte Strafwert sinkt zwischen zwei Rückzügen ständig: Was ein einzelnes Zurückziehen
+  addiert, liest man im Kurs, nicht auf dem Router.
+- Die gesuchte Dauer ist eine der vier Zahlen Ihres Befehls `bgp dampening`: Lesen Sie die Definition
+  jeder Zahl noch einmal, nur zwei sind in Minuten angegeben.
+- Eine zurückgezogene und eine unterdrückte Route haben nicht denselben Buchstaben. Lesen Sie ihn vor
+  `{f}` zu einem Zeitpunkt, zu dem `show bgp ipv4 unicast dampening dampened-paths` das Präfix enthält.
+""",
+    """
+**Indice 3.** Sur `dmp_r1`, une fois l'amortissement en place :
+
+```
+vtysh -c "show bgp ipv4 unicast dampening dampened-paths"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+Recommencez jusqu'à ce que la première commande liste `{f}`. Dans la seconde, relevez la lettre au début
+de la ligne de `{f}` et cherchez-la dans la légende `Status codes`. Pour les autres réponses, relisez le
+premier point et le dernier de la section @@ref:dampening@@.
+""": """
+**Hinweis 3.** Auf `dmp_r1`, sobald das Dampening eingerichtet ist:
+
+```
+vtysh -c "show bgp ipv4 unicast dampening dampened-paths"
+vtysh -c "show bgp ipv4 unicast"
+```
+
+Wiederholen Sie dies, bis der erste Befehl `{f}` auflistet. Notieren Sie im zweiten den Buchstaben am
+Anfang der Zeile von `{f}` und suchen Sie ihn in der Legende `Status codes`. Lesen Sie für die übrigen
+Antworten den ersten und den letzten Punkt von Abschnitt @@ref:dampening@@ noch einmal.
+""",
+    """
 **Solution.** **1000** ; **{h}** ; **d** (*damped* ; `h` = historique d'une route retirée) ; **un seul
 événement produit plusieurs mises à jour** (exploration des chemins de rechange) **et une route stable
 peut être supprimée** (RFC 7196).
@@ -3607,6 +4982,55 @@ Link `gs_r1`–`gs_isp1` (der Pfad über `gs_isp2` ist um ein AS länger).
 Der Link zu `gs_isp1` soll in Wartung gehen. Sorgen Sie **ohne Schließen der Sitzung** dafür, dass der
 **ausgehende** Verkehr von `gs_r1` in Richtung `{inet}` **und** der **eingehende** Verkehr von `gs_isp1` in Richtung `{own}`
 über `gs_isp2` laufen (Abschnitt @@ref:gshut@@). `gs_isp1` wendet die Community GRACEFUL_SHUTDOWN an.
+""",
+    """
+**Indice 1.** Chaque sens a son réglage : la fin de la section @@ref:gshut@@ donne la commande qui
+agit sur les routes reçues d'un voisin, et ce qu'il faut ajouter pour les routes qu'on lui annonce.
+""": """
+**Hinweis 1.** Jede Richtung hat ihre eigene Einstellung: Das Ende von Abschnitt @@ref:gshut@@ nennt
+den Befehl, der auf die von einem Nachbarn empfangenen Routen wirkt, und das, was für die ihm
+angekündigten Routen hinzukommen muss.
+""",
+    """
+**Indice 2.**
+
+- `bgp graceful-shutdown`, pour tout le routeur, ne déplace rien : il baisse aussi la préférence des
+  routes de `gs_isp2`, et le chemin le plus court l'emporte encore.
+- Ne modifiez pas la route-map `ALL` : elle sert aussi vers `gs_isp2`. Il en faut une nouvelle, en
+  sortie vers `gs_isp1` seulement.
+- Pour voir chaque sens, lancez `ping -I {own} {inet}` sur `gs_r1` et, dans un second terminal,
+  `tcpdump -ni eth0 icmp` (le lien vers `gs_isp1`) : les `echo request` sont le trafic sortant, les
+  `echo reply` le trafic entrant. À la fin, il ne doit plus rien y passer : tout est sur `eth1`.
+""": """
+**Hinweis 2.**
+
+- `bgp graceful-shutdown`, für den ganzen Router, verlagert nichts: Es senkt auch die Präferenz der
+  Routen von `gs_isp2`, und der kürzere Pfad gewinnt weiterhin.
+- Ändern Sie nicht die Route-Map `ALL`: Sie gilt auch in Richtung `gs_isp2`. Es braucht eine neue,
+  ausgehend nur zu `gs_isp1`.
+- Um jede Richtung zu sehen, starten Sie `ping -I {own} {inet}` auf `gs_r1` und in einem zweiten
+  Terminal `tcpdump -ni eth0 icmp` (der Link zu `gs_isp1`): Die `echo request` sind der ausgehende
+  Verkehr, die `echo reply` der eingehende. Am Ende darf dort nichts mehr durchgehen: Alles läuft über
+  `eth1`.
+""",
+    """
+**Indice 3.** Sur `gs_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
+
+```
+{conf}
+```
+
+Quelques secondes plus tard, `show bgp ipv4 unicast {inet}` doit donner le chemin de `gs_isp2` comme
+meilleur (`best`), et `show bgp ipv4 unicast summary` la session avec `gs_isp1` toujours établie.
+""": """
+**Hinweis 3.** Auf `gs_r1`, in `vtysh`, zwischen `configure terminal` und `end` (danach `write`):
+
+```
+{conf}
+```
+
+Einige Sekunden später muss `show bgp ipv4 unicast {inet}` den Pfad von `gs_isp2` als besten (`best`)
+zeigen und `show bgp ipv4 unicast summary` die Sitzung mit `gs_isp1` weiterhin als aufgebaut.
 """,
     """
 **Solution.**
