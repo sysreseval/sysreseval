@@ -388,7 +388,16 @@ Which one to take:
 - `@@@day@@@start`: one directory per project and per day it was evaluated on.
 - `@@@start` alone: one directory per project directly in the archive directory, which then grows by one name per project and is never emptied. Fine for the directory of one host; on a large shared directory prefer a day above (at each pass for the Archives page, every 30 seconds, the agent asks the modification time of every project directory found directly in the archive directory).
 
-Limits: the clock of the host and the one of the file server that holds a shared directory must agree to within a day (the agent compares the date in the name of an archive with the modification time of a directory, and allows one day between them); no script moves the archives of a directory from one layout to another.
+Limits: the clock of the host and the one of the file server that holds a shared directory must agree to within a day (the agent compares the date in the name of an archive with the modification time of a directory, and allows one day between them).
+
+To give the archives a directory already holds the layout of `@@@start`, set the suffix in `params.py`, restart `sre-agent` on the hosts that use the directory, then run, as root or as the owner of the directory:
+
+```bash
+/opt/sre/scripts/archives-by-project.py --dry-run /var/lib/sre/archives   # what it would move
+/opt/sre/scripts/archives-by-project.py /var/lib/sre/archives             # one or several directories
+```
+
+It moves the archives and the exam recordings found directly in the directory into the directory of their project, by renames only. It never overwrites a file, leaves everything else where it is (the directories of `@@@day` included), and may run while projects are evaluated; an interrupted run is finished by a second one. It is optional: the web agent finds the old archives without it. No script makes the other layouts.
 
 ### 5. Pre-loading Docker images
 
