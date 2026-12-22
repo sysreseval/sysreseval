@@ -395,9 +395,10 @@ To give the archives a directory already holds the layout of `@@@start`, set the
 ```bash
 /opt/sre/scripts/archives-by-project.py --dry-run /var/lib/sre/archives   # what it would move
 /opt/sre/scripts/archives-by-project.py /var/lib/sre/archives             # one or several directories
+/opt/sre/scripts/archives-by-project.py --days /var/lib/sre/archives      # and its days: the layout of @@@day@@@start
 ```
 
-It moves the archives and the exam recordings found directly in the directory into the directory of their project, by renames only. It never overwrites a file, leaves everything else where it is (the directories of `@@@day` included), and may run while projects are evaluated; an interrupted run is finished by a second one. It is optional: the web agent finds the old archives without it. No script makes the other layouts.
+It moves the archives and the exam recordings found directly in the directory into the directory of their project, by renames only. It never overwrites a file, leaves everything else where it is, and may run while projects are evaluated; an interrupted run is finished by a second one. It is optional: the web agent finds the old archives without it. Subdirectories are entered with an option only: `--days` for those of `@@@day`, `-r` for all of them at any depth (the web agent reads the days and the projects, nothing deeper). An archive stays under the subdirectory it was in, so the days are not merged; the directory of a project is never entered, and is refused as an argument. No script makes the layouts of `@@@day` or `@@@daystart`.
 
 ### 5. Pre-loading Docker images
 

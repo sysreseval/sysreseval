@@ -202,6 +202,99 @@ def test_another_account_is_refused(flat, monkeypatch):
     assert e.value.code == 2 and tree(flat) == before
 
 
+@pytest.fixture
+def nested(flat):
+    """An archive in a day, in a course, in a day of that course, and one in place in a project."""
+    for sub in ('2026-12-19', 'course', 'course/2026-12-18', ALICE):
+        (flat / sub).mkdir()
+        put(flat / sub, archive(ALICE, '20261219100000'))
+    return flat
+
+
+def below(directory):
+    return [p for p in tree(directory) if '20261219100000' in p]
+
+
+NAME = archive(ALICE, '20261219100000')
+
+
+@pytest.mark.parametrize('options, expected', [
+    ([], [f'2026-12-19/{NAME}', f'course/{NAME}', f'course/2026-12-18/{NAME}']),
+    (['--days'], [f'2026-12-19/{ALICE}/{NAME}', f'course/{NAME}', f'course/2026-12-18/{NAME}']),
+    (['-r'], [f'2026-12-19/{ALICE}/{NAME}', f'course/{ALICE}/{NAME}', f'course/2026-12-18/{ALICE}/{NAME}']),
+], ids=['none', 'days', 'recursive'])
+def test_the_subdirectories(nested, options, expected):
+    """Each file stays under the directory it was in, the directory of a project is not entered
+    (twice the same command: nothing goes one level deeper), the main directory is always done."""
+    for _ in range(2):
+        assert script.main(options + [str(nested)]) == 0
+        assert below(nested) == sorted(expected + [f'{ALICE}/{NAME}'])
+        assert (nested / BOB / archive(BOB, '20261221081000')).exists()
+
+
+def test_the_days_are_the_layout_of_day_and_project(nested):
+    script.main(['--days', str(nested)])
+    written = params.archive_write_dir(f'{nested}@@@day@@@start', datetime(2026, 12, 19, 10), ALICE)
+    assert (Path(written) / NAME).exists()
+
+
+def test_recursive_dry_run_and_output(nested, capsys):
+    (nested / 'empty').mkdir()
+    before = tree(nested)
+    assert script.main(['-r', '-n', str(nested)]) == 0
+    assert tree(nested) == before
+    assert capsys.readouterr().out.splitlines() == [
+        f'{nested}: 4 file(s) of 2 project(s) to move',
+        *(f'{nested}/{d}: 1 file(s) of 1 project(s) to move' for d in ('2026-12-19', 'course', 'course/2026-12-18'))]
+
+
+def test_a_link_to_a_directory_is_not_followed(flat, tmp_path):
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    put(outside, NAME)
+    (flat / '2026-12-19').symlink_to(outside)
+    for option in ('--days', '-r'):
+        assert script.main([option, str(flat)]) == 0
+    assert tree(outside) == [NAME]
+
+
+def test_the_directory_of_a_project_is_refused(nested, tmp_path):
+    (tmp_path / 'link').symlink_to(nested / ALICE)
+    before = tree(nested)
+    for path in (f'{nested / ALICE}', f'{nested / ALICE}/', str(tmp_path / 'link')):
+        with pytest.raises(SystemExit) as e:
+            script.main([str(nested), path])
+        assert e.value.code == 2 and tree(nested) == before
+
+
+def test_a_subdirectory_that_cannot_be_done(nested, monkeypatch, capsys):
+    """One that cannot be read, one of another account: reported, the rest done."""
+    scandir, stat = os.scandir, os.stat
+
+    def no_scandir(path):
+        if str(path).endswith('2026-12-18'):
+            raise PermissionError(13, 'Permission denied')
+        return scandir(path)
+
+    def other_owner(path, **kwargs):
+        st = stat(path, **kwargs)
+        return os.stat_result([*st[:4], st.st_uid + 1, *st[5:]]) if str(path).endswith('2026-12-19') else st
+    monkeypatch.setattr(os, 'scandir', no_scandir)
+    monkeypatch.setattr(os, 'stat', other_owner)
+    assert script.main(['-r', str(nested)]) == 1
+    monkeypatch.undo()
+    assert below(nested) == sorted([f'2026-12-19/{NAME}', f'course/{ALICE}/{NAME}', f'course/2026-12-18/{NAME}',
+                                    f'{ALICE}/{NAME}'])
+    err = capsys.readouterr().err
+    assert '2026-12-19: belongs to another account' in err and '2026-12-18: Permission denied' in err
+
+
+def test_days_and_recursive_exclude_each_other(flat):
+    with pytest.raises(SystemExit) as e:
+        script.main(['--days', '-r', str(flat)])
+    assert e.value.code == 2
+
+
 @pytest.mark.parametrize('broken', [False, True])
 def test_the_identity_root_takes_and_gives_back(flat, monkeypatch, broken):
     """The calls, in the only order that works (the user last, and first on the way back), also
