@@ -25,7 +25,7 @@ from sreweb.portal.ratelimit import RateLimiter
 from sreweb.portal.app import Portal
 from sreweb.portal.pool import Pool, PoolError, HostStatus, NO_ROOM_FRESH
 from sreweb.config import HostConfig
-from test_agent_api import display_user                      # noqa: E402  (the [display] user as root)
+from test_agent_api import FIRST_DISPLAY, display_user       # noqa: E402  (its display numbers, the [display] user as root)
 from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET, archives_suffix   # noqa: E402
 from web_server import ServerAsRun                              # noqa: E402
 
@@ -1446,8 +1446,8 @@ class TestDisplayThroughThePortal:
         script.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{MOCK_XVNC}" "$@"\n')
         script.chmod(0o755)
         return {'display': {'enabled': True, 'user': display_user(runtime_dir), 'xvnc_command': str(script),
-                            'window_manager_command': '', 'runtime_dir': str(runtime_dir), 'first_display': 93,
-                            'last_display': 94}}
+                            'window_manager_command': '', 'runtime_dir': str(runtime_dir),
+                            'first_display': FIRST_DISPLAY, 'last_display': FIRST_DISPLAY + 1}}
 
     def test_display_relayed(self, tmp_path):
         import shutil
@@ -1462,7 +1462,7 @@ class TestDisplayThroughThePortal:
                 project = (await (await h.client.get(base)).json())['project']
                 assert project['display'] == {'available': True} and 'display' in project['tabs']
                 status = await (await h.client.get(f'{base}/display')).json()
-                assert status['available'] is True and status['display'] == 93
+                assert status['available'] is True and status['display'] == FIRST_DISPLAY
                 resp = await h.client.post(f'{base}/display', headers=CSRF)
                 assert resp.status == 200 and (await resp.json())['running'] is True
                 ws = await h.client.ws_connect(f'{base}/display/ws', protocols=(DISPLAY_SUBPROTOCOL,))

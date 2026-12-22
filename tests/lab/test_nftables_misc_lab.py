@@ -485,7 +485,7 @@ def test_form_answers(lab, data, tmp_pub_dir):
     forms = _forms(grade)
     assert [[f['name'] for f in q.fields] for q in forms] == [['bad_code', 'user_code'], ['nc_message', 'others'],
                                                              ['reject_code', 'drop_code', 'drop_flags'],
-                                                             ['ping_flow', 'burst', 'log_source']]
+                                                             ['ping_flow', 'burst', 'log_mss']]
     cheat = grade.get_cheat_answers('final')
     for q in forms:
         answers = json.loads(cheat[q.question_hash])
@@ -507,7 +507,7 @@ def test_form_answers(lab, data, tmp_pub_dir):
     assert _regrade(grade, q2, others="rule")['q_whitelist'] == (1, 2)
     grades = _regrade(grade, q3, reject_code="28", drop_code="7", drop_flags="R.")
     assert grades['q_reject_typed'] == (0, 2) and grades['q_reject'] == (0, 1)
-    grades = _regrade(grade, q4, ping_flow="1", burst="1", log_source=str(data.ips.srv.ip))
+    grades = _regrade(grade, q4, ping_flow="1", burst="1", log_mss="1460")
     assert grades['q_limit_typed'] == (0, 2) and grades['q_log'] == (0, 1)
 
 
@@ -528,12 +528,42 @@ def test_the_flags_of_the_dropped_port(lab, data, tmp_pub_dir, answer, right):
     assert _regrade(grade, _forms(grade)[2], drop_flags=answer)['q_reject'] == (int(right), 1)
 
 
-def test_the_source_of_the_log(lab, data, tmp_pub_dir):
+def test_the_mss_of_the_logged_syn(lab, data, tmp_pub_dir):
+    """Drawn per project, set on the route of `bad` at the start (and by restore(), which runs the same commands), told
+    by no text a student reads: only the log gives it."""
+    drawn = {lab.Data.generate().log_mss for _ in range(150)}
+    assert len(drawn) > 5 and all(1200 <= mss <= 1440 for mss in drawn)
+    bad = data.ips.bad
+    ops = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), 'initial')
+    routes = [cmd for cmd in _cmds(ops, 1, 'bad') if 'advmss' in cmd]
+    assert routes == [f"ip route replace {bad.network} dev eth0 proto kernel scope link src {bad.ip} "
+                      f"advmss {data.log_mss}"]
     grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)))
-    bad, form = data.ips.bad, _forms(grade)[3]
-    for answer, right in ((str(bad.ip), True), (f' {bad} ', True), (str(data.ips.user.ip), False), ('bad', False),
-                          (f'{bad.ip}.51234', False), ('', False)):          # tcpdump writes the port after a dot
-        assert _regrade(grade, form, log_source=answer)['q_log'] == (int(right), 1), answer
+    form = _forms(grade)[3]
+    for answer, right in ((str(data.log_mss), True), (f' mss {data.log_mss}, ', True), ('1460', False),
+                          (str(data.log_mss + 1), False), (str(bad.ip), False), ('', False)):
+        assert _regrade(grade, form, log_mss=answer)['q_log'] == (int(right), 1), answer
+    for q in grade.get_questions_ordered():
+        for lang in HINT_LABELS:
+            assert str(data.log_mss) not in keep_fragments(_text(q.description, lang), instructor=False, hints=None)
+    assert all(str(data.log_mss) not in _text(lab.NetScheme(data=data, running_lab_name=_running_name()).informations, lang)
+               for lang in HINT_LABELS)
+
+
+def test_the_solutions_of_questions_1_and_4(lab, data, tmp_pub_dir):
+    """Question 1: a whole file for `nft -f` (without `flush ruleset` a second load would double its rules).
+    Question 4: the MSS of this project, which no student text holds."""
+    ns = _net_scheme(lab, data)
+    ns.instructor_texts = True
+    grade = lab.Grade(net_scheme=ns)
+    grade.reset_before_grade()
+    grade.grade()
+    for lang in HINT_LABELS:
+        solutions = [keep_fragments(_text(q.description, lang), instructor=True, hints=0).split('**Solution.**')[1]
+                     for q in _forms(grade)]
+        (conf,) = [block for block in re.findall(r'(?ms)^```\n(.*?)^```', solutions[0]) if 'table inet filter' in block]
+        assert conf.startswith('#!/usr/sbin/nft -f\nflush ruleset\ntable inet filter {'), lang
+        assert solutions[3].count(str(data.log_mss)) == 2 and f'options [mss {data.log_mss},' in solutions[3], lang
 
 
 def test_the_answers_of_the_former_dropdowns_score_nothing(lab, data, tmp_pub_dir):
@@ -559,7 +589,7 @@ def _with_seed(lab, data, seed):
     """The same project with another draw of the order; None: the data.json of a project started before it existed."""
     stored = json.loads(data.to_json())
     if seed is None:
-        del stored['data']['choice_seed']
+        del stored['data']['choice_seed'], stored['data']['log_mss']
     else:
         stored['data']['choice_seed'] = seed
     return lab.Data.from_json(json.dumps(stored))
@@ -589,9 +619,9 @@ def test_the_order_of_the_options_is_drawn_per_project(lab, data, tmp_pub_dir):
 
 
 def test_a_project_started_before_the_draw(lab, data, tmp_pub_dir):
-    """Its data.json has no choice_seed: it loads, keeps the order written, and is graded as any other."""
+    """Its data.json has neither choice_seed nor log_mss: it loads, keeps the order written, and is graded as any other."""
     old = _with_seed(lab, data, None)
-    assert old.choice_seed == 0 and old.ips.srv == data.ips.srv
+    assert (old.choice_seed, old.log_mss) == (0, 1460) and old.ips.srv == data.ips.srv
     assert _order(lab, old) == WRITTEN_ORDER
     assert _total(_simulate(lab, old, tmp_pub_dir, _outputs(Model(lab, old, **DONE)))) == 25
 
@@ -707,14 +737,13 @@ def test_no_hint_gives_an_answer(lab, data, tmp_pub_dir, questions):
             text = _text(q.description, lang)
             hints, shown = _hint_texts(text), without_fragments(text)
             for name, value in json.loads(answers[q.question_hash]).items():
-                if name in ('others', 'log_source'):     # a word of the text; an address the question shows
-                    assert name == 'others' or value in shown
+                if name == 'others':     # a word of the text
                     continue
                 assert not re.search(rf'(?<![\w./]){re.escape(value)}(?![\w./])', hints), (q.title, lang, name)
                 checked += 1
             for word in _ANSWER_WORDS:
                 assert word not in hints, (q.title, lang, word)
-    assert checked == 2 * 8
+    assert checked == 2 * 9
 
 
 def test_the_hints_cost_nothing(lab, data, tmp_pub_dir, questions):

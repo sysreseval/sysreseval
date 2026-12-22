@@ -6,6 +6,7 @@ Run with:
 """
 import errno
 import os
+import signal
 import stat
 import sys
 from pathlib import Path
@@ -16,6 +17,11 @@ import pytest
 # Make src/ and lib/ importable without installing.
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
+
+# A suite started in the background of a script (`pytest … &`) inherits SIGINT ignored, and so does every process it
+# starts: the tests that interrupt one would wait for it in vain.
+if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 
 # Stub out Kathara before any SRE import so tests work without Docker/pkg_resources.
 for _mod in [

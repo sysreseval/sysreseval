@@ -107,6 +107,9 @@ def render_table(sets: List[List[str]], rules: List[str], other_chains: bool = F
 class Data(Data0):
     # The order of the options of the dropdowns, drawn per project (0, a project started before: as written).
     choice_seed: int = 0
+    # The maximum segment size `bad` announces, drawn per project: question 4 reads it in the log of srv (1460, what an
+    # Ethernet interface announces: a project started before).
+    log_mss: int = 1460
 
     @classmethod
     def generate(cls):
@@ -119,6 +122,7 @@ class Data(Data0):
         random_ips_from_topology(data, _TOPOLOGY)
         hidden_mirror.copy_addressing(data, _TOPOLOGY)
         data.choice_seed = random.randint(1, 2**31)
+        data.log_mss = random.randint(1200, 1440)
         return data
 
 
@@ -1109,6 +1113,10 @@ pas jusqu'à la chaîne, ou c'est la politique qui l'a détruit. La trace
         for m in self.get_machine_names():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=self.net_config[m])
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=(m in self.routers))
+        # the route of its network as the kernel wrote it, with the MSS of this project (question 4)
+        bad = self.data.ips.bad
+        self.cmd("bad", f"ip route replace {bad.network} dev eth0 proto kernel scope link src {bad.ip} "
+                        f"advmss {self.data.log_mss}")
 
         firewall.flush_ruleset(self, "srv")
         firewall.flush_ruleset(self, "srv_h")
@@ -1181,14 +1189,6 @@ def _norm(s) -> str:
 
 def _is_int(answer, expected: int) -> bool:
     return ''.join(ch for ch in (answer or '') if ch.isdigit()) == str(expected)
-
-
-def _same_ip(answer, expected) -> bool:
-    """The address *expected* (an interface), typed alone or with a prefix length."""
-    try:
-        return ip_interface((answer or '').strip()).ip == expected.ip
-    except ValueError:
-        return False
 
 
 def _nc_timed_out(answer) -> bool:
@@ -1515,9 +1515,8 @@ d'être listée (sans effet sur l'évaluation, qui n'ouvre que des connexions no
   `srv` ayant la politique `drop`), `blacklist_set` (1 point : dans `nft -j list ruleset`, une règle
   `drop` consulte, sur l'adresse source, un ensemble nommé qui contient l'adresse de `bad`) et le
   formulaire (`q_blacklist_typed` et `q_blacklist`, 1 point chacun).
-""").format(conf=render_table([self.net_scheme.set_blacklist()],
-                              self.net_scheme.rules_base() + [self.net_scheme.rule_blacklist(),
-                                                              self.net_scheme.rule_http()]),
+""").format(conf=self.net_scheme.base_conf([self.net_scheme.set_blacklist()],
+                                       [self.net_scheme.rule_blacklist(), self.net_scheme.rule_http()]),
             bad=d.ips.bad.ip, user=d.ips.user.ip, srv=d.ips.srv.ip, http=HTTP_PORT)),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
@@ -1757,7 +1756,7 @@ après un `drop` plus général.
         # =====================================================================
         part4 = self.add_grade_part(no_tr("part4"), tr("Partie 4 — Limitation de débit, compteurs et journalisation "
                                                          "(question 4)"))
-        q4_answers = {"ping_flow": "10", "burst": "5", "log_source": str(d.ips.bad.ip)}
+        q4_answers = {"ping_flow": "10", "burst": "5", "log_mss": str(d.log_mss)}
         q4 = self.question_form(
             section=self.section(0),
             title=tr("Limitation de débit, compteurs et journalisation"),
@@ -1781,7 +1780,8 @@ acceptent (section @@ref:counters-log@@).
 
 **(d)** Relisez `nft list ruleset` (`counter packets … bytes …`), puis lisez le journal sur `srv`,
 avec `tcpdump -n -i nflog:0`, pendant que `bad` tente une connexion :
-`curl -s -m 3 http://{srv}/`. D'où viennent les paquets journalisés ?
+`curl -s -m 3 http://{srv}/`. Le SYN journalisé porte la taille maximale de segment (MSS) que
+`bad` annonce : relevez-la.
 """).format(srv=d.ips.srv.ip, bad=d.ips.bad.ip)
             + hint(tr("""
 **Indice 1.** La limite est décrite dans la section @@ref:token-bucket@@ et sa place dans la
@@ -1820,12 +1820,12 @@ complétez la règle de la liste noire : `{blacklist}`.
             + tr("""
 - Réponses reçues par `ping -c 10 -i 0.2` : @@{ping_flow:[0-9]+}@@
 - `ok` affichés avant le premier `perdu` : @@{burst:[0-9]+}@@
-- Adresse source des paquets journalisés pendant la connexion de `bad` : @@{log_source:[0-9./]+}@@
+- MSS du SYN de `bad` dans le journal (`options [mss …]`) : @@{log_mss:[0-9]+}@@
 """)
             + hint(tr("""
 **Indice 1.** Le nombre de réponses est dans le résumé que `ping` affiche à la fin (`received`). Pour la
-boucle, comptez les `ok` du début, jusqu'au premier `perdu`. Dans `tcpdump`, la source est à gauche
-du `>` ; le dernier nombre, après le quatrième point, est le port : ne le recopiez pas.
+boucle, comptez les `ok` du début, jusqu'au premier `perdu`. Dans `tcpdump`, prenez une ligne dont
+la source, à gauche du `>`, est `bad` : la MSS est le nombre qui suit `mss`, au début des `options`.
 """))
             + instructor(tr("""
 **Solution.** Dans le jeu de règles de référence, ces fonctions sont portées par les règles des
@@ -1852,7 +1852,7 @@ réponse. `nft list ruleset` affiche `counter packets … bytes …` sur les rè
 journal du noyau n'est pas lisible dans un conteneur (`dmesg` : `read kernel buffer failed:
 Operation not permitted`), d'où `group 0` : pendant que `bad` tente une connexion,
 `tcpdump -n -i nflog:0` sur `srv` montre son SYN, répété chaque seconde
-(`IP {bad}.<port> > {srv}.80: Flags [S]`).
+(`IP {bad}.<port> > {srv}.80: Flags [S], …, options [mss {mss},…]`).
 
 Pièges : une instruction placée après le verdict (`accept limit rate …`), que `nft` refuse ;
 `limit rate 1/second drop`, qui ne détruit qu'au rythme de la limite et laisse le surplus
@@ -1860,13 +1860,14 @@ continuer ; la règle de l'ICMP placée avant la règle à états (chaque écho 
 rencontre alors la limite) ; un `log` sans verdict, qui journalise mais ne décide rien ; tapée dans
 un shell, une règle qui contient `log prefix "…"` doit être entre apostrophes.
 
-- Réponses : 10 ; 5 ; {bad}, l'adresse de `bad`.
+- Réponses : 10 ; 5 ; {mss}, la MSS que `bad` annonce dans ce projet (tirée au sort, posée sur sa route
+  par `ip route … advmss`).
 - Évaluation : `rate_limit` (1 point : une règle de `nft -j list ruleset` porte une instruction
   `limit`), `counter_or_log` (1 point : une règle porte `counter` ou `log`) et le formulaire
   (`q_limit_typed` et `q_log`, 1 point par réponse).
 """).format(conf=render_table([], ["…", self.net_scheme.rule_blacklist(), self.net_scheme.rule_icmp(),
                                    self.net_scheme.rule_ssh(), self.net_scheme.rule_http(), "…"]),
-            srv=d.ips.srv.ip, bad=d.ips.bad.ip)),
+            srv=d.ips.srv.ip, bad=d.ips.bad.ip, mss=d.log_mss)),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
         self.add_grade_element(title=no_tr("rate_limit"), max_grade=1, grade_part=part4, grade=int(rate_limit),
@@ -1877,8 +1878,8 @@ un shell, une règle qui contient `log prefix "…"` doit être entre apostrophe
             grade=int(_is_int(q4.get("ping_flow"), 10)) + int(_is_int(q4.get("burst"), 5)),
             description=tr("Limitation : les réponses d'un même ping, la réserve du seau à jetons"))
         self.add_grade_element(title=no_tr("q_log"), max_grade=1, grade_part=part4, scope=CHOICE_SCOPE,
-            grade=int(_same_ip(q4.get("log_source"), d.ips.bad)),
-            description=tr("Journalisation : l'adresse source des paquets journalisés pendant l'essai de `bad`"))
+            grade=int(_is_int(q4.get("log_mss"), d.log_mss)),
+            description=tr("Journalisation : la MSS du SYN journalisé pendant l'essai de `bad`"))
 
 _TRANSLATIONS = {'en': {
     "nftables : aspects avancés (sets, limit, reject) (misc)": "nftables: advanced features (sets, limit, reject) (misc)",
@@ -3967,7 +3968,7 @@ réponse. `nft list ruleset` affiche `counter packets … bytes …` sur les rè
 journal du noyau n'est pas lisible dans un conteneur (`dmesg` : `read kernel buffer failed:
 Operation not permitted`), d'où `group 0` : pendant que `bad` tente une connexion,
 `tcpdump -n -i nflog:0` sur `srv` montre son SYN, répété chaque seconde
-(`IP {bad}.<port> > {srv}.80: Flags [S]`).
+(`IP {bad}.<port> > {srv}.80: Flags [S], …, options [mss {mss},…]`).
 
 Pièges : une instruction placée après le verdict (`accept limit rate …`), que `nft` refuse ;
 `limit rate 1/second drop`, qui ne détruit qu'au rythme de la limite et laisse le surplus
@@ -3975,7 +3976,8 @@ continuer ; la règle de l'ICMP placée avant la règle à états (chaque écho 
 rencontre alors la limite) ; un `log` sans verdict, qui journalise mais ne décide rien ; tapée dans
 un shell, une règle qui contient `log prefix "…"` doit être entre apostrophes.
 
-- Réponses : 10 ; 5 ; {bad}, l'adresse de `bad`.
+- Réponses : 10 ; 5 ; {mss}, la MSS que `bad` annonce dans ce projet (tirée au sort, posée sur sa route
+  par `ip route … advmss`).
 - Évaluation : `rate_limit` (1 point : une règle de `nft -j list ruleset` porte une instruction
   `limit`), `counter_or_log` (1 point : une règle porte `counter` ou `log`) et le formulaire
   (`q_limit_typed` et `q_log`, 1 point par réponse).
@@ -4003,7 +4005,7 @@ succession (`nc -z -w 2 {srv} 22`) succeed and the following ones stay without a
 ruleset` shows `counter packets … bytes …` on the rules of SSH and HTTP. The kernel log cannot be
 read in a container (`dmesg`: `read kernel buffer failed: Operation not permitted`), hence `group
 0`: while `bad` attempts a connection, `tcpdump -n -i nflog:0` on `srv` shows its SYN, repeated every
-second (`IP {bad}.<port> > {srv}.80: Flags [S]`).
+second (`IP {bad}.<port> > {srv}.80: Flags [S], …, options [mss {mss},…]`).
 
 Pitfalls: a statement placed after the verdict (`accept limit rate …`), which `nft` refuses;
 `limit rate 1/second drop`, which only drops at the rate of the limit and lets the surplus carry
@@ -4011,7 +4013,8 @@ on; the ICMP rule placed before the stateful rule (each echo of one `ping` then 
 `log` without a verdict, which logs but decides nothing; typed in a shell, a rule that contains
 `log prefix "…"` must be between single quotes.
 
-- Answers: 10; 5; {bad}, the address of `bad`.
+- Answers: 10; 5; {mss}, the MSS that `bad` announces in this project (drawn, set on its route by
+  `ip route … advmss`).
 - Evaluation: `rate_limit` (1 point: a rule of `nft -j list ruleset` carries a `limit` statement),
   `counter_or_log` (1 point: a rule carries `counter` or `log`) and the form (`q_limit_typed` and
   `q_log`, 1 point per answer).
@@ -4020,14 +4023,14 @@ on; the ICMP rule placed before the stateful rule (each echo of one `ping` then 
     """
 - Réponses reçues par `ping -c 10 -i 0.2` : @@{ping_flow:[0-9]+}@@
 - `ok` affichés avant le premier `perdu` : @@{burst:[0-9]+}@@
-- Adresse source des paquets journalisés pendant la connexion de `bad` : @@{log_source:[0-9./]+}@@
+- MSS du SYN de `bad` dans le journal (`options [mss …]`) : @@{log_mss:[0-9]+}@@
 """: """
 - Replies received by `ping -c 10 -i 0.2`: @@{ping_flow:[0-9]+}@@
 - `ok` printed before the first `lost`: @@{burst:[0-9]+}@@
-- Source address of the packets logged during the connection of `bad`: @@{log_source:[0-9./]+}@@
+- MSS of the SYN of `bad` in the log (`options [mss …]`): @@{log_mss:[0-9]+}@@
 """,
     "Liste blanche : une règle qui accepte le SSH consulte un ensemble nommé qui contient l'adresse de `admin`": "Whitelist: a rule accepting SSH looks up a named set holding the address of `admin`",
-    "Journalisation : l'adresse source des paquets journalisés pendant l'essai de `bad`": "Logging: the source address of the packets logged during the attempt of `bad`",
+    "Journalisation : la MSS du SYN journalisé pendant l'essai de `bad`": "Logging: the MSS of the SYN logged during the attempt of `bad`",
     "Partie 2 : le socle et la liste blanche SSH seuls, et le formulaire": "Part 2: the base and the SSH whitelist alone, and the form",
     "Partie 2 — Liste blanche SSH (question 2)": "Part 2 — SSH whitelist (question 2)",
     """
@@ -4049,7 +4052,8 @@ acceptent (section @@ref:counters-log@@).
 
 **(d)** Relisez `nft list ruleset` (`counter packets … bytes …`), puis lisez le journal sur `srv`,
 avec `tcpdump -n -i nflog:0`, pendant que `bad` tente une connexion :
-`curl -s -m 3 http://{srv}/`. D'où viennent les paquets journalisés ?
+`curl -s -m 3 http://{srv}/`. Le SYN journalisé porte la taille maximale de segment (MSS) que
+`bad` annonce : relevez-la.
 """: """
 On the base (section @@ref:base@@ of the Informations), add to the `input` chain of `srv`:
 
@@ -4068,7 +4072,7 @@ a rule for that address only, placed before those that accept (section @@ref:cou
 
 **(d)** Read `nft list ruleset` again (`counter packets … bytes …`), then read the log on `srv`,
 with `tcpdump -n -i nflog:0`, while `bad` attempts a connection: `curl -s -m 3 http://{srv}/`.
-Where do the logged packets come from?
+The logged SYN carries the maximum segment size (MSS) that `bad` announces: write it down.
 """,
     """
 **Solution.** Sur `srv`, dans `/etc/nftables.conf` : le socle (politique `drop`, règle à états,
@@ -4630,11 +4634,11 @@ blacklist: `{blacklist}`.
 """,
     """
 **Indice 1.** Le nombre de réponses est dans le résumé que `ping` affiche à la fin (`received`). Pour la
-boucle, comptez les `ok` du début, jusqu'au premier `perdu`. Dans `tcpdump`, la source est à gauche
-du `>` ; le dernier nombre, après le quatrième point, est le port : ne le recopiez pas.
+boucle, comptez les `ok` du début, jusqu'au premier `perdu`. Dans `tcpdump`, prenez une ligne dont
+la source, à gauche du `>`, est `bad` : la MSS est le nombre qui suit `mss`, au début des `options`.
 """: """
 **Hint 1.** The number of replies is in the summary `ping` prints at the end (`received`). For the loop,
-count the `ok` at the start, up to the first `lost`. In `tcpdump`, the source is on the left of the
-`>`; the last number, after the fourth dot, is the port: leave it out.
+count the `ok` at the start, up to the first `lost`. In `tcpdump`, take a line whose source, on the
+left of the `>`, is `bad`: the MSS is the number after `mss`, at the start of the `options`.
 """,
 }}

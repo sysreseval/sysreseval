@@ -23,9 +23,9 @@ from SRE.progress import PRELOAD_REASON_SPACE
 from sreweb.agent.app import (Agent, TERMINAL_SUBPROTOCOL, DISPLAY_SUBPROTOCOL, PROBE_DELAY, unit_of_cgroup,
                               activity_ago, ACTIVITY_FRAME_MAX, ACTIVITY_MAX_AGO)
 from sreweb.agent import preload as agent_preload
-from sreweb.agent.display import DisplayError, parse_xauthority, WS_DISPLAY_FAILED
+from sreweb.agent.display import DisplayError, parse_xauthority, port_free, WS_DISPLAY_FAILED, X11_BASE_PORT
 from sreweb.agent.registry import EVENT_EVALUATION_RUNNING
-from sreweb.config import agent_config_from_dict
+from sreweb.config import agent_config_from_dict, MAX_DISPLAY
 from sreweb.identity import Identity
 from sreweb import projectview
 
@@ -1477,6 +1477,21 @@ def display_user(runtime_dir) -> str:
     return DISPLAY_USER_AS_ROOT
 
 
+def _first_display(count: int = 3) -> int:
+    """The first of *count* display numbers in a row for the agents of this test process: its own, so that two runs of
+    the suite on one machine never look at the same number at the same moment (the agent tries the TCP port 6000 + N),
+    and nobody's when the run starts."""
+    slots = range(100, MAX_DISPLAY + 1 - count, count)
+    start = os.getpid() % len(slots)                # two runs started together have neighbouring pids
+    for first in (*slots[start:], *slots[:start]):
+        if all(port_free(X11_BASE_PORT + n) and not Path(f'/tmp/.X{n}-lock').exists() for n in range(first, first + count)):
+            return first
+    raise RuntimeError("no three free display numbers in a row on this machine")
+
+
+FIRST_DISPLAY = _first_display()
+
+
 def display_cfg(runtime_dir, *, fail: str = '', **over) -> dict:
     """The ``[display]`` section of a test agent: the fake X server (through a shell script giving
     it its log file, and ``MOCK_XVNC_FAIL`` when *fail* is set: the agent builds the environment of
@@ -1488,8 +1503,8 @@ def display_cfg(runtime_dir, *, fail: str = '', **over) -> dict:
                       + f'exec "{sys.executable}" "{MOCK_XVNC}" "$@"\n')
     script.chmod(0o755)
     return {'display': {'enabled': True, 'user': display_user(runtime_dir), 'xvnc_command': str(script),
-                        'window_manager_command': '', 'runtime_dir': str(runtime_dir), 'first_display': 90,
-                        'last_display': 92, 'start_timeout': 10, **over}}
+                        'window_manager_command': '', 'runtime_dir': str(runtime_dir),
+                        'first_display': FIRST_DISPLAY, 'last_display': FIRST_DISPLAY + 2, 'start_timeout': 10, **over}}
 
 
 def x11_env(**over) -> dict:
@@ -1561,9 +1576,9 @@ class TestDisplay:
                 rln = await h.started()
                 env = [e for e in h.entries() if 'start' in e['argv']][0]['env']
                 cookie = env['SRE_XAUTH_COOKIE']
-                assert len(cookie) == 32 and int(cookie, 16) >= 0 and env['SRE_X11_DISPLAY'] == '90'
+                assert len(cookie) == 32 and int(cookie, 16) >= 0 and env['SRE_X11_DISPLAY'] == str(FIRST_DISPLAY)
                 state = json.loads((tmp_path / 'web-agent' / f'{rln}.json').read_text())
-                assert state['display'] == {'number': 90, 'cookie': cookie}
+                assert state['display'] == {'number': FIRST_DISPLAY, 'cookie': cookie}
                 view = (await (await h.client.get(f'/v1/projects/{rln}', headers=headers())).json())['project']
                 assert view['display'] == {'available': True} and view['machines'][0]['x11_host'] is True
                 assert view['tabs'].index('display') == view['tabs'].index('terminals') + 1
@@ -1571,20 +1586,20 @@ class TestDisplay:
                 resp = await h.client.post(f'/v1/projects/{rln}/display', headers=headers())
                 assert resp.status == 200, await resp.text()
                 status = await resp.json()
-                assert status == {'available': True, 'running': True, 'display': 90, 'geometry': '1280x800', 'error': ''}
+                assert status == {'available': True, 'running': True, 'display': FIRST_DISPLAY, 'geometry': '1280x800', 'error': ''}
                 assert (await (await h.client.get(f'/v1/projects/{rln}/display', headers=headers())).json()) == status
                 host = await (await h.client.get('/v1/status', headers=headers())).json()
                 assert (host['displays'], host['display'], host['display_configured'], host['display_error']) == \
                     (1, True, True, '')
-                xauth = short_dir / 'display' / '90.xauth'
+                xauth = short_dir / 'display' / f'{FIRST_DISPLAY}.xauth'
                 assert xauth.stat().st_mode & 0o777 == 0o600
                 (family, address, number, name, data), = parse_xauthority(xauth.read_bytes())
-                assert (family, address, number, name, data.hex()) == (0xFFFF, b'', b'90', b'MIT-MAGIC-COOKIE-1', cookie)
+                assert (family, address, number, name, data.hex()) == (0xFFFF, b'', str(FIRST_DISPLAY).encode(), b'MIT-MAGIC-COOKIE-1', cookie)
                 runs = xvnc_runs(short_dir)
                 assert len(runs) == 1
                 argv = runs[0]['argv']
-                assert argv[0] == ':90' and argv[argv.index('-auth') + 1] == str(xauth)
-                assert argv[argv.index('-rfbunixpath') + 1] == str(short_dir / 'display' / '90.sock')
+                assert argv[0] == f':{FIRST_DISPLAY}' and argv[argv.index('-auth') + 1] == str(xauth)
+                assert argv[argv.index('-rfbunixpath') + 1] == str(short_dir / 'display' / f'{FIRST_DISPLAY}.sock')
                 assert '-listen' in argv and argv[argv.index('-SecurityTypes') + 1] == 'None'
                 # the RFB stream: the greeting of the server, then (the fake) echoes the bytes sent
                 ws = await h.client.ws_connect(f'/v1/projects/{rln}/display/ws', headers=headers(),
@@ -1614,7 +1629,7 @@ class TestDisplay:
                 # the files go after the server: the answer of the close does not always wait for
                 # them (the tick the registry runs by itself may be the one that sees the project
                 # gone, and the tick of the request then has nothing left to wait for)
-                await until(lambda: not xauth.exists() and not (short_dir / 'display' / '90.sock').exists())
+                await until(lambda: not xauth.exists() and not (short_dir / 'display' / f'{FIRST_DISPLAY}.sock').exists())
                 assert h.agent.displays.running_count() == 0
         run(go())
 
@@ -1623,7 +1638,7 @@ class TestDisplay:
             async with Harness(tmp_path, mock_env={}, **display_cfg(short_dir)) as h:
                 rln = await h.started()
                 env = [e for e in h.entries() if 'start' in e['argv']][0]['env']
-                assert env['SRE_X11_DISPLAY'] == '90' and len(env['SRE_XAUTH_COOKIE']) == 32
+                assert env['SRE_X11_DISPLAY'] == str(FIRST_DISPLAY) and len(env['SRE_XAUTH_COOKIE']) == 32
                 assert 'display' not in json.loads((tmp_path / 'web-agent' / f'{rln}.json').read_text())
                 view = (await (await h.client.get(f'/v1/projects/{rln}', headers=headers())).json())['project']
                 assert view['display'] == {'available': False} and 'display' not in view['tabs']
@@ -1636,7 +1651,7 @@ class TestDisplay:
                 assert msg.type == aiohttp.WSMsgType.CLOSE and msg.data == 4404
                 # the number was released: the next project gets it again
                 await h.started()
-                assert [e['env']['SRE_X11_DISPLAY'] for e in h.entries() if 'start' in e['argv']] == ['90', '90']
+                assert [e['env']['SRE_X11_DISPLAY'] for e in h.entries() if 'start' in e['argv']] == [str(FIRST_DISPLAY)] * 2
                 assert xvnc_runs(short_dir) == []
         run(go())
 
@@ -1737,9 +1752,9 @@ class TestDisplay:
                 status = await (await h.client.post(f'/v1/projects/{rln}/display', headers=headers())).json()
                 assert status['running'] is True and status['error'] == ''
                 runs = xvnc_runs(short_dir)
-                assert len(runs) == 2 and runs[1]['pid'] != first['pid'] and runs[1]['argv'][0] == ':90'
+                assert len(runs) == 2 and runs[1]['pid'] != first['pid'] and runs[1]['argv'][0] == f':{FIRST_DISPLAY}'
                 cookie = [e for e in h.entries() if 'start' in e['argv']][0]['env']['SRE_XAUTH_COOKIE']
-                records = parse_xauthority((short_dir / 'display' / '90.xauth').read_bytes())
+                records = parse_xauthority((short_dir / 'display' / f'{FIRST_DISPLAY}.xauth').read_bytes())
                 assert records[0][4].hex() == cookie
         run(go())
 
@@ -1768,7 +1783,7 @@ class TestDisplay:
                 assert xvnc_runs(short_dir) == []
                 del h.agent.displays.reserve                           # numbers free again: a desktop, the warning cleared
                 rln = await h.started(PROF)
-                assert json.loads((tmp_path / 'web-agent' / f'{rln}.json').read_text())['display']['number'] == 90
+                assert json.loads((tmp_path / 'web-agent' / f'{rln}.json').read_text())['display']['number'] == FIRST_DISPLAY
                 assert h.agent._display_warning == ''
         run(go())
 
@@ -1782,7 +1797,7 @@ class TestDisplay:
                                                protocols=(DISPLAY_SUBPROTOCOL,))
                 msg = await asyncio.wait_for(ws.receive(), 5)
                 assert msg.type == aiohttp.WSMsgType.CLOSE and msg.data == WS_DISPLAY_FAILED
-                assert not (short_dir / 'display' / '90.xauth').exists()
+                assert not (short_dir / 'display' / f'{FIRST_DISPLAY}.xauth').exists()
         run(go())
 
     def test_agent_restart_starts_the_same_display_again(self, tmp_path, short_dir):
@@ -1794,15 +1809,15 @@ class TestDisplay:
                 cookie = [e for e in h.entries() if 'start' in e['argv']][0]['env']['SRE_XAUTH_COOKIE']
             await until(lambda: not alive(first['pid']))
             async with Harness(tmp_path, mock_env=x11_env(), **display_cfg(short_dir)) as h2:
-                assert h2.agent.registry.get(rln).display == {'number': 90, 'cookie': cookie}
+                assert h2.agent.registry.get(rln).display == {'number': FIRST_DISPLAY, 'cookie': cookie}
                 status = await (await h2.client.post(f'/v1/projects/{rln}/display', headers=headers())).json()
-                assert status['running'] is True and status['display'] == 90
+                assert status['running'] is True and status['display'] == FIRST_DISPLAY
                 runs = xvnc_runs(short_dir)
-                assert len(runs) == 2 and runs[1]['argv'][0] == ':90'
-                assert parse_xauthority((short_dir / 'display' / '90.xauth').read_bytes())[0][4].hex() == cookie
+                assert len(runs) == 2 and runs[1]['argv'][0] == f':{FIRST_DISPLAY}'
+                assert parse_xauthority((short_dir / 'display' / f'{FIRST_DISPLAY}.xauth').read_bytes())[0][4].hex() == cookie
                 # a new project of the second agent takes the next free number
                 await h2.started()
-                assert [e['env']['SRE_X11_DISPLAY'] for e in h2.entries() if 'start' in e['argv']][-1] == '91'
+                assert [e['env']['SRE_X11_DISPLAY'] for e in h2.entries() if 'start' in e['argv']][-1] == str(FIRST_DISPLAY + 1)
         run(go())
 
 
@@ -2464,7 +2479,8 @@ class TestInstructor:
                 by_hand.write_bytes(archive.read_bytes())
                 last = await last_evaluations(h)
                 assert (last[rln], last[bob_rln], last[carol_rln]) == (archive.name, bob_archive.name, by_hand.name)
-                assert not any('2020' in d for d in listed)
+                # by its directory, not by '2020' in a name: the names of the projects hold the time
+                assert old.relative_to(base).parts[0] not in {Path(d).parts[0] for d in listed if d != '.'}
                 # the collector, from nothing: every archive, in the order of the names
                 del listed[:]
                 names = sorted([old_archive.name, archive.name, bob_archive.name, by_hand.name])

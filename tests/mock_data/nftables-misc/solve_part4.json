@@ -1,13 +1,13 @@
 {
  "answers": {
-  "0ec11492f80f849c": "{\"ping_flow\": \"10\", \"burst\": \"5\", \"log_source\": \"172.18.149.97\"}",
+  "0ec11492f80f849c": "{\"ping_flow\": \"10\", \"burst\": \"5\", \"log_mss\": \"1231\"}",
   "auto_eval_count": 0
  },
- "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"choice_seed\": 359102212, \"ips\": {\"srv\": \"172.18.149.63/24\", \"admin\": \"172.18.149.143/24\", \"user\": \"172.18.149.133/24\", \"bad\": \"172.18.149.97/24\", \"srv_h\": \"172.18.149.63/24\", \"admin_h\": \"172.18.149.143/24\", \"user_h\": \"172.18.149.133/24\", \"bad_h\": \"172.18.149.97/24\"}, \"nets\": {\"net1\": \"172.18.149.0/24\", \"net1_h\": \"172.18.149.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-nft/lab/sre/nftables-misc.py\"}}",
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"choice_seed\": 407286846, \"log_mss\": 1231, \"ips\": {\"srv\": \"192.168.252.55/24\", \"admin\": \"192.168.252.108/24\", \"user\": \"192.168.252.53/24\", \"bad\": \"192.168.252.68/24\", \"srv_h\": \"192.168.252.55/24\", \"admin_h\": \"192.168.252.108/24\", \"user_h\": \"192.168.252.53/24\", \"bad_h\": \"192.168.252.68/24\"}, \"nets\": {\"net1\": \"192.168.252.0/24\", \"net1_h\": \"192.168.252.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-nft/lab/sre/nftables-misc.py\"}}",
  "outputs": {
   "admin_h 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.18.149.143/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.252.108/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft list ruleset": [
@@ -16,14 +16,14 @@
    ]
   },
   "admin_h 3": {
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.18.149.63/22\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/192.168.252.55/22\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ]
   },
   "bad_h 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.18.149.97/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.252.68/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft list ruleset": [
@@ -32,14 +32,14 @@
    ]
   },
   "bad_h 3": {
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.18.149.63/80\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/192.168.252.55/80\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ]
   },
   "srv 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.18.149.63/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.252.55/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft -j list ruleset": [
@@ -53,7 +53,7 @@
   },
   "srv_h 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.18.149.63/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.252.55/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft list ruleset": [
@@ -73,7 +73,7 @@
   },
   "user_h 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.18.149.133/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.252.53/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft list ruleset": [
@@ -82,19 +82,19 @@
    ]
   },
   "user_h 3": {
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.18.149.63/22\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/192.168.252.55/22\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ],
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.18.149.63/80\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/192.168.252.55/80\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ],
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.18.149.63/8080\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/192.168.252.55/8080\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ],
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.18.149.63/9090\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/192.168.252.55/9090\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ]

@@ -1,16 +1,16 @@
 {
  "answers": {
-  "0ec11492f80f849c": "{\"ping_flow\": \"10\", \"burst\": \"5\", \"log_source\": \"10.96.210.166\"}",
+  "0ec11492f80f849c": "{\"ping_flow\": \"10\", \"burst\": \"5\", \"log_mss\": \"1255\"}",
   "298a27408cad4aba": "{\"nc_message\": \"timed out\", \"others\": \"policy\"}",
   "413ca79d34b9b10e": "{\"bad_code\": \"28\", \"user_code\": \"28\"}",
   "auto_eval_count": 0,
   "c3f5e4a10b0e4446": "{\"reject_code\": \"7\", \"drop_code\": \"28\", \"drop_flags\": \"S\"}"
  },
- "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"choice_seed\": 1053219227, \"ips\": {\"srv\": \"10.96.210.143/24\", \"admin\": \"10.96.210.163/24\", \"user\": \"10.96.210.68/24\", \"bad\": \"10.96.210.166/24\", \"srv_h\": \"10.96.210.143/24\", \"admin_h\": \"10.96.210.163/24\", \"user_h\": \"10.96.210.68/24\", \"bad_h\": \"10.96.210.166/24\"}, \"nets\": {\"net1\": \"10.96.210.0/24\", \"net1_h\": \"10.96.210.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-nft/lab/sre/nftables-misc.py\"}}",
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"choice_seed\": 1820681383, \"log_mss\": 1255, \"ips\": {\"srv\": \"172.16.211.1/24\", \"admin\": \"172.16.211.85/24\", \"user\": \"172.16.211.213/24\", \"bad\": \"172.16.211.74/24\", \"srv_h\": \"172.16.211.1/24\", \"admin_h\": \"172.16.211.85/24\", \"user_h\": \"172.16.211.213/24\", \"bad_h\": \"172.16.211.74/24\"}, \"nets\": {\"net1\": \"172.16.211.0/24\", \"net1_h\": \"172.16.211.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-nft/lab/sre/nftables-misc.py\"}}",
  "outputs": {
   "admin_h 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.96.210.163/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.211.85/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft list ruleset": [
@@ -19,14 +19,14 @@
    ]
   },
   "admin_h 3": {
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.96.210.143/22\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.211.1/22\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=0\n",
     0
    ]
   },
   "bad_h 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.96.210.166/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.211.74/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft list ruleset": [
@@ -35,28 +35,28 @@
    ]
   },
   "bad_h 3": {
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.96.210.143/80\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.211.1/80\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ]
   },
   "srv 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.96.210.143/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.211.1/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft -j list ruleset": [
-    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"inet\", \"name\": \"filter\", \"handle\": 1}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"input\", \"handle\": 1, \"type\": \"filter\", \"hook\": \"input\", \"prio\": 0, \"policy\": \"drop\"}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"forward\", \"handle\": 2, \"type\": \"filter\", \"hook\": \"forward\", \"prio\": 0, \"policy\": \"accept\"}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"output\", \"handle\": 3, \"type\": \"filter\", \"hook\": \"output\", \"prio\": 0, \"policy\": \"accept\"}}, {\"set\": {\"family\": \"inet\", \"name\": \"blacklist\", \"table\": \"filter\", \"type\": \"ipv4_addr\", \"handle\": 4, \"elem\": [\"10.96.210.166\"]}}, {\"set\": {\"family\": \"inet\", \"name\": \"admins\", \"table\": \"filter\", \"type\": \"ipv4_addr\", \"handle\": 5, \"elem\": [\"10.96.210.163\"]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 6, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": [\"established\", \"related\"]}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 7, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": \"invalid\"}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 8, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"iif\"}}, \"right\": \"lo\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 9, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"@blacklist\"}}, {\"log\": {\"prefix\": \"blacklist: \", \"group\": 0}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 10, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"protocol\"}}, \"right\": \"icmp\"}}, {\"limit\": {\"rate\": 1, \"burst\": 5, \"per\": \"second\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 11, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"@admins\"}}, {\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 22}}, {\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": \"new\"}}, {\"limit\": {\"rate\": 3, \"burst\": 5, \"per\": \"minute\"}}, {\"counter\": {\"packets\": 0, \"bytes\": 0}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 12, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 80}}, {\"counter\": {\"packets\": 0, \"bytes\": 0}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 13, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 8080}}, {\"reject\": {\"type\": \"tcp reset\"}}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 14, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 9090}}, {\"drop\": null}]}}]}\n",
+    "{\"nftables\": [{\"metainfo\": {\"version\": \"1.1.3\", \"release_name\": \"Commodore Bullmoose #4\", \"json_schema_version\": 1}}, {\"table\": {\"family\": \"inet\", \"name\": \"filter\", \"handle\": 1}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"input\", \"handle\": 1, \"type\": \"filter\", \"hook\": \"input\", \"prio\": 0, \"policy\": \"drop\"}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"forward\", \"handle\": 2, \"type\": \"filter\", \"hook\": \"forward\", \"prio\": 0, \"policy\": \"accept\"}}, {\"chain\": {\"family\": \"inet\", \"table\": \"filter\", \"name\": \"output\", \"handle\": 3, \"type\": \"filter\", \"hook\": \"output\", \"prio\": 0, \"policy\": \"accept\"}}, {\"set\": {\"family\": \"inet\", \"name\": \"blacklist\", \"table\": \"filter\", \"type\": \"ipv4_addr\", \"handle\": 4, \"elem\": [\"172.16.211.74\"]}}, {\"set\": {\"family\": \"inet\", \"name\": \"admins\", \"table\": \"filter\", \"type\": \"ipv4_addr\", \"handle\": 5, \"elem\": [\"172.16.211.85\"]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 6, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": [\"established\", \"related\"]}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 7, \"expr\": [{\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": \"invalid\"}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 8, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"meta\": {\"key\": \"iif\"}}, \"right\": \"lo\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 9, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"@blacklist\"}}, {\"log\": {\"prefix\": \"blacklist: \", \"group\": 0}}, {\"drop\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 10, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"protocol\"}}, \"right\": \"icmp\"}}, {\"limit\": {\"rate\": 1, \"burst\": 5, \"per\": \"second\"}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 11, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"ip\", \"field\": \"saddr\"}}, \"right\": \"@admins\"}}, {\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 22}}, {\"match\": {\"op\": \"in\", \"left\": {\"ct\": {\"key\": \"state\"}}, \"right\": \"new\"}}, {\"limit\": {\"rate\": 3, \"burst\": 5, \"per\": \"minute\"}}, {\"counter\": {\"packets\": 0, \"bytes\": 0}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 12, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 80}}, {\"counter\": {\"packets\": 0, \"bytes\": 0}}, {\"accept\": null}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 13, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 8080}}, {\"reject\": {\"type\": \"tcp reset\"}}]}}, {\"rule\": {\"family\": \"inet\", \"table\": \"filter\", \"chain\": \"input\", \"handle\": 14, \"expr\": [{\"match\": {\"op\": \"==\", \"left\": {\"payload\": {\"protocol\": \"tcp\", \"field\": \"dport\"}}, \"right\": 9090}}, {\"drop\": null}]}}]}\n",
     0
    ],
    "nft list ruleset": [
-    "table inet filter {\n\tset blacklist {\n\t\ttype ipv4_addr\n\t\telements = { 10.96.210.166 }\n\t}\n\n\tset admins {\n\t\ttype ipv4_addr\n\t\telements = { 10.96.210.163 }\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tct state established,related accept\n\t\tct state invalid drop\n\t\tiif \"lo\" accept\n\t\tip saddr @blacklist log prefix \"blacklist: \" group 0 drop\n\t\tip protocol icmp limit rate 1/second burst 5 packets accept\n\t\tip saddr @admins tcp dport 22 ct state new limit rate 3/minute burst 5 packets counter packets 0 bytes 0 accept\n\t\ttcp dport 80 counter packets 0 bytes 0 accept\n\t\ttcp dport 8080 reject with tcp reset\n\t\ttcp dport 9090 drop\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority filter; policy accept;\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n",
+    "table inet filter {\n\tset blacklist {\n\t\ttype ipv4_addr\n\t\telements = { 172.16.211.74 }\n\t}\n\n\tset admins {\n\t\ttype ipv4_addr\n\t\telements = { 172.16.211.85 }\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t\tct state established,related accept\n\t\tct state invalid drop\n\t\tiif \"lo\" accept\n\t\tip saddr @blacklist log prefix \"blacklist: \" group 0 drop\n\t\tip protocol icmp limit rate 1/second burst 5 packets accept\n\t\tip saddr @admins tcp dport 22 ct state new limit rate 3/minute burst 5 packets counter packets 0 bytes 0 accept\n\t\ttcp dport 80 counter packets 0 bytes 0 accept\n\t\ttcp dport 8080 reject with tcp reset\n\t\ttcp dport 9090 drop\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority filter; policy accept;\n\t}\n\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n",
     0
    ]
   },
   "srv_h 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.96.210.143/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.211.1/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft list ruleset": [
@@ -69,14 +69,14 @@
     "",
     0
    ],
-   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJc2V0IGJsYWNrbGlzdCB7CgkJdHlwZSBpcHY0X2FkZHIKCQllbGVtZW50cyA9IHsgMTAuOTYuMjEwLjE2NiB9Cgl9CgoJc2V0IGFkbWlucyB7CgkJdHlwZSBpcHY0X2FkZHIKCQllbGVtZW50cyA9IHsgMTAuOTYuMjEwLjE2MyB9Cgl9CgoJY2hhaW4gaW5wdXQgewoJCXR5cGUgZmlsdGVyIGhvb2sgaW5wdXQgcHJpb3JpdHkgZmlsdGVyOyBwb2xpY3kgZHJvcDsKCQljdCBzdGF0ZSBlc3RhYmxpc2hlZCxyZWxhdGVkIGFjY2VwdAoJCWN0IHN0YXRlIGludmFsaWQgZHJvcAoJCWlpZiAibG8iIGFjY2VwdAoJCWlwIHNhZGRyIEBibGFja2xpc3QgbG9nIHByZWZpeCAiYmxhY2tsaXN0OiAiIGdyb3VwIDAgZHJvcAoJCWlwIHByb3RvY29sIGljbXAgbGltaXQgcmF0ZSAxL3NlY29uZCBidXJzdCA1IHBhY2tldHMgYWNjZXB0CgkJaXAgc2FkZHIgQGFkbWlucyB0Y3AgZHBvcnQgMjIgY3Qgc3RhdGUgbmV3IGxpbWl0IHJhdGUgMy9taW51dGUgYnVyc3QgNSBwYWNrZXRzIGNvdW50ZXIgcGFja2V0cyAwIGJ5dGVzIDAgYWNjZXB0CgkJdGNwIGRwb3J0IDgwIGNvdW50ZXIgcGFja2V0cyAwIGJ5dGVzIDAgYWNjZXB0CgkJdGNwIGRwb3J0IDgwODAgcmVqZWN0IHdpdGggdGNwIHJlc2V0CgkJdGNwIGRwb3J0IDkwOTAgZHJvcAoJfQoKCWNoYWluIGZvcndhcmQgewoJCXR5cGUgZmlsdGVyIGhvb2sgZm9yd2FyZCBwcmlvcml0eSBmaWx0ZXI7IHBvbGljeSBhY2NlcHQ7Cgl9CgoJY2hhaW4gb3V0cHV0IHsKCQl0eXBlIGZpbHRlciBob29rIG91dHB1dCBwcmlvcml0eSBmaWx0ZXI7IHBvbGljeSBhY2NlcHQ7Cgl9Cn0K | base64 -d | nft -f -'": [
+   "sh -c 'nft flush ruleset; echo dGFibGUgaW5ldCBmaWx0ZXIgewoJc2V0IGJsYWNrbGlzdCB7CgkJdHlwZSBpcHY0X2FkZHIKCQllbGVtZW50cyA9IHsgMTcyLjE2LjIxMS43NCB9Cgl9CgoJc2V0IGFkbWlucyB7CgkJdHlwZSBpcHY0X2FkZHIKCQllbGVtZW50cyA9IHsgMTcyLjE2LjIxMS44NSB9Cgl9CgoJY2hhaW4gaW5wdXQgewoJCXR5cGUgZmlsdGVyIGhvb2sgaW5wdXQgcHJpb3JpdHkgZmlsdGVyOyBwb2xpY3kgZHJvcDsKCQljdCBzdGF0ZSBlc3RhYmxpc2hlZCxyZWxhdGVkIGFjY2VwdAoJCWN0IHN0YXRlIGludmFsaWQgZHJvcAoJCWlpZiAibG8iIGFjY2VwdAoJCWlwIHNhZGRyIEBibGFja2xpc3QgbG9nIHByZWZpeCAiYmxhY2tsaXN0OiAiIGdyb3VwIDAgZHJvcAoJCWlwIHByb3RvY29sIGljbXAgbGltaXQgcmF0ZSAxL3NlY29uZCBidXJzdCA1IHBhY2tldHMgYWNjZXB0CgkJaXAgc2FkZHIgQGFkbWlucyB0Y3AgZHBvcnQgMjIgY3Qgc3RhdGUgbmV3IGxpbWl0IHJhdGUgMy9taW51dGUgYnVyc3QgNSBwYWNrZXRzIGNvdW50ZXIgcGFja2V0cyAwIGJ5dGVzIDAgYWNjZXB0CgkJdGNwIGRwb3J0IDgwIGNvdW50ZXIgcGFja2V0cyAwIGJ5dGVzIDAgYWNjZXB0CgkJdGNwIGRwb3J0IDgwODAgcmVqZWN0IHdpdGggdGNwIHJlc2V0CgkJdGNwIGRwb3J0IDkwOTAgZHJvcAoJfQoKCWNoYWluIGZvcndhcmQgewoJCXR5cGUgZmlsdGVyIGhvb2sgZm9yd2FyZCBwcmlvcml0eSBmaWx0ZXI7IHBvbGljeSBhY2NlcHQ7Cgl9CgoJY2hhaW4gb3V0cHV0IHsKCQl0eXBlIGZpbHRlciBob29rIG91dHB1dCBwcmlvcml0eSBmaWx0ZXI7IHBvbGljeSBhY2NlcHQ7Cgl9Cn0K | base64 -d | nft -f -'": [
     "",
     0
    ]
   },
   "user_h 1": {
    "ip -4 addr": [
-    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.96.210.68/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.211.213/24 scope global eth0\n       valid_lft forever preferred_lft forever\n",
     0
    ],
    "nft list ruleset": [
@@ -85,19 +85,19 @@
    ]
   },
   "user_h 3": {
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.96.210.143/22\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.211.1/22\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ],
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.96.210.143/80\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.211.1/80\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=0\n",
     0
    ],
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.96.210.143/8080\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.211.1/8080\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=1\n",
     0
    ],
-   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/10.96.210.143/9090\" >/dev/null 2>&1; echo RC=$?'": [
+   "bash -c 'timeout 4 bash -c \"exec 3<>/dev/tcp/172.16.211.1/9090\" >/dev/null 2>&1; echo RC=$?'": [
     "RC=124\n",
     0
    ]
