@@ -42,8 +42,8 @@ from utils import random_password
 from http_proxy import parse_reply, parse_sequence, request_cmd, sequence_cmd
 from docker_helpers import (
     app_document, app_source, blocks_cmd, compose_ref, compose_up_cmd, config_files, depends_on, env,
-    healthcheck, has_subnet, ip_on, load_images, mount_at, networks_of, ns_dns_cmd, ns_ping_cmd, ns_tcp_cmd,
-    parse_blocks, parse_json_lines, parse_snapshot, proc_file_cmd, published, published_ports,
+    healthcheck, has_subnet, ip_on, load_images, mount_at, networks_of, normalize_ref, ns_dns_cmd, ns_ping_cmd,
+    ns_tcp_cmd, parse_blocks, parse_json_lines, parse_snapshot, proc_file_cmd, published, published_ports,
     replicas_probe_cmd, restart_policy, running, secrets_in, snapshot_cmd, start_docker, volume_grep_cmd,
 )
 
@@ -388,8 +388,9 @@ services:
       - "${APP_PORT}:8080"
 ```
 
-Pour écrire un `$` littéral dans le fichier (une commande shell), doublez-le : `$$`.
-`docker compose config` montre le résultat de l'interpolation.
+Compose remplace aussi `$VARIABLE` dans une commande shell : pour laisser le `$` au shell du conteneur,
+doublez-le (`$$VARIABLE`). Devant une parenthèse, `$(...)` et `$$(...)` donnent le même résultat.
+`docker compose config` montre le résultat de l'interpolation ; un `$` littéral y est écrit `$$`.
 """)
             + info_subtitle(tr("Secrets et configs"), tag="secrets")
             + tr("""
@@ -1234,7 +1235,11 @@ Redemandez ensuite deux fois `curl http://docker1:{port}/` depuis `client`.
         )
         app = _one(s1.compose_containers('counter', 'app'))
         redis = _one(s1.compose_containers('counter', 'redis'))
-        image = s1.image(f"counter-app:{d.counter_version}")
+        counter_ref = f"counter-app:{d.counter_version}"
+        image = s1.image(counter_ref)
+        # each build gives the name to an image with another id: app keeps the name it was started with
+        from_image = bool(app and image) and (app.get('Image') == image.get('Id') or normalize_ref(
+            (app.get('Config') or {}).get('Image')) == counter_ref)
         mount = mount_at(redis, '/data')
         volume_name = (mount or {}).get('Name') or ''
         docs = [app_document(r.body) if r.ok else {} for r in counter_replies]
@@ -1245,7 +1250,7 @@ Redemandez ensuite deux fois `curl http://docker1:{port}/` depuis `client`.
                                    (redis.get('Config') or {}).get('Image'))),
                                description=tr("les services app et redis du projet counter tournent"))
         self.add_grade_element(title=no_tr("counter_image"), max_grade=2, grade_part=part,
-                               grade=2 * int(bool(image) and running(app) and app.get('Image') == image.get('Id')),
+                               grade=2 * int(from_image and running(app)),
                                description=tr("app tourne sur l'image construite counter-app:{v}").format(
                                    v=d.counter_version))
         self.add_grade_element(title=no_tr("counter_appendonly"), max_grade=1, grade_part=part,
@@ -2382,8 +2387,9 @@ services:
       - "${APP_PORT}:8080"
 ```
 
-Pour écrire un `$` littéral dans le fichier (une commande shell), doublez-le : `$$`.
-`docker compose config` montre le résultat de l'interpolation.
+Compose remplace aussi `$VARIABLE` dans une commande shell : pour laisser le `$` au shell du conteneur,
+doublez-le (`$$VARIABLE`). Devant une parenthèse, `$(...)` et `$$(...)` donnent le même résultat.
+`docker compose config` montre le résultat de l'interpolation ; un `$` littéral y est écrit `$$`.
 """: """
 
 Two mechanisms not to be confused:
@@ -2405,8 +2411,9 @@ services:
       - "${APP_PORT}:8080"
 ```
 
-To write a literal `$` in the file (a shell command), double it: `$$`.
-`docker compose config` shows the result of the interpolation.
+Compose also replaces `$VARIABLE` in a shell command: to leave the `$` to the shell of the container,
+double it (`$$VARIABLE`). Before a parenthesis, `$(...)` and `$$(...)` give the same result.
+`docker compose config` shows the result of the interpolation; a literal `$` is written `$$` there.
 """,
         "Secrets et configs": "Secrets and configs",
         """

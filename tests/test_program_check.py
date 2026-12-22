@@ -1,12 +1,14 @@
 """lib/program_check.py: a student's program run on inputs the grader writes, its output compared with a
 reference, and the self-check command of the students.  The generated shell is run for real with ``sh`` in a
 temporary directory, with small stand-in programs (``cat``, ``sort``, ``sh -c``); ``timeout`` is a stand-in
-that runs its command when the host has none (the test of a real timeout is then skipped)."""
+that runs its command when the host has none (the test of a real timeout is then skipped), and ``script`` one that
+gives a pseudo-terminal when the host's is not the one of util-linux (macOS)."""
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,40 @@ sys.path.insert(0, str(_REPO / 'lib'))
 import program_check as pc  # noqa: E402
 
 REAL_TIMEOUT = shutil.which('timeout') is not None
+REAL_SCRIPT = shutil.which('script') is not None and b'util-linux' in subprocess.run(
+    ['script', '--version'], capture_output=True, stdin=subprocess.DEVNULL).stdout
+SCRIPT_STAND_IN = f'''#!{sys.executable}
+# script -qec COMMAND /dev/null: COMMAND on a pseudo-terminal, what it prints, its exit status
+import os
+import pty
+import sys
+assert sys.argv[1] == '-qec' and sys.argv[3:] == ['/dev/null']
+pid, fd = pty.fork()
+if pid == 0:
+    os.execl(os.environ['SHELL'], 'sh', '-c', sys.argv[2])
+while True:
+    try:
+        data = os.read(fd, 4096)
+    except OSError:  # Linux: the other end is closed
+        break
+    if not data:
+        break
+    os.write(1, data)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+'''
+# a report whose last line does not wait for the sort it started: the order of its lines depends on where it prints,
+# as for an awk program without close() (line by line on a terminal, at its end into a file)
+UNORDERED = '''import subprocess
+import sys
+sort = subprocess.Popen(['sort'], stdin=subprocess.PIPE, text=True)
+sort.stdin.write('b\\na\\n')
+print('last')
+if sys.stdout.isatty():
+    sys.stdout.flush()
+sort.communicate()
+sys.stderr.write('boom\\n')
+sys.exit(4)
+'''
 
 
 @pytest.fixture
@@ -29,6 +65,10 @@ def env(tmp_path):
         stand_in = bin_dir / 'timeout'
         stand_in.write_text('#!/bin/sh\nshift\nexec "$@"\n')
         stand_in.chmod(0o755)
+    if not REAL_SCRIPT:
+        stand_in = bin_dir / 'script'
+        stand_in.write_text(SCRIPT_STAND_IN)
+        stand_in.chmod(0o755)
     return dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", LC_ALL='C')
 
 
@@ -37,8 +77,9 @@ def run_sh(command, env, cwd=None):
     return proc.stdout, proc.returncode
 
 
-def leftover_work_dirs():
-    return set(Path('/tmp').glob('sre-check.*'))
+def leftover_work_dirs(name):
+    """The work directories left that hold the file *name* (another run of the tests may have its own at this moment)."""
+    return list(Path('/tmp').glob(f'sre-check.*/{name}'))
 
 
 class TestWriteFile:
@@ -75,12 +116,14 @@ class TestCheckCmd:
         ]
 
     def test_runs(self, env):
-        before = leftover_work_dirs()
-        command = pc.check_cmd(self.FILES, self.cases())
+        mine = f'mine.{uuid.uuid4().hex}'
+        command = pc.check_cmd({**self.FILES, mine: 'x\n'}, [
+            *self.cases(), pc.ProgramCase('mine', f"sh -c 'ls /tmp/sre-check.*/{mine} | wc -l | tr -d \" \"'", '1\n')])
         assert '\n' not in command and '@@@' not in command
         out, code = run_sh(command, env)
         assert code == 0
         runs = pc.parse_runs(out)
+        assert runs.pop('mine').out.strip() == '1'  # the inputs were there during the runs
         assert set(runs) == {c.key for c in self.cases()}
         assert runs['status'].status == 3 and runs['status'].out == 'out' and runs['status'].err == 'err'
         assert runs['missing'].status != 0 and 'nonexistent' in runs['missing'].err
@@ -89,7 +132,7 @@ class TestCheckCmd:
         assert verdicts == {'cat1': True, 'sorted': True, 'wrong': False, 'status': True, 'stdin': True,
                             'nonl': True, 'missing': False}
         assert pc.cases_passed(runs, self.cases()) == 5
-        assert leftover_work_dirs() == before  # the inputs never stay
+        assert leftover_work_dirs(mine) == []  # and never stay
 
     def test_deterministic(self):
         assert pc.check_cmd(self.FILES, self.cases()) == pc.check_cmd(dict(self.FILES), list(self.cases()))
@@ -139,6 +182,45 @@ class TestCheckCmd:
         assert verdicts == {'same': True, 'squeezed': False, 'no_trailing': False, 'blanks': False, 'nonl': True,
                             'empty': True, 'one_empty_line': True, 'lenient': True}
         assert not pc.case_ok({'same': pc.Run(out='a', err='', status=0)}, cases[0])  # the end mark is missing
+
+    def test_terminal_cases(self, env, tmp_path):
+        """A terminal case shows the lines in the order of a terminal, its error output apart, its status and its
+        standard input kept; the same program into a file prints another order."""
+        program = tmp_path / 'unordered.py'
+        program.write_text(UNORDERED)
+        command = f'{sys.executable} {program}'
+        cases = [
+            pc.ProgramCase('file', command, 'a\nb\nlast\n', status=4),
+            pc.ProgramCase('terminal', command, 'a\nb\nlast\n', status=4, terminal=True),
+            pc.ProgramCase('seen', command, 'last\na\nb\n', status=4, terminal=True),
+            pc.ProgramCase('is_a_terminal', "sh -c 'test -t 1 && echo yes'", 'yes\n', terminal=True),
+            pc.ProgramCase('stdin', 'cat', 'z\ny\n', stdin='in.2', terminal=True),
+            pc.ProgramCase('no_stdin', 'cat', '', terminal=True),
+            pc.ProgramCase('exact', 'cat in.1', 'a\n\nb  \n', exact=True, terminal=True),
+            pc.ProgramCase('missing', '/nonexistent/program', 'x\n', terminal=True),
+        ]
+        text = pc.check_cmd({'in.1': 'a\n\nb  \n', 'in.2': 'z\ny\n'}, cases)
+        assert '\n' not in text and '@@@' not in text
+        runs = pc.parse_runs(run_sh(text, env)[0])
+        assert {c.key: pc.case_ok(runs, c) for c in cases} == {
+            'file': True, 'terminal': False, 'seen': True, 'is_a_terminal': True, 'stdin': True, 'no_stdin': True,
+            'exact': True, 'missing': False}
+        assert runs['seen'].status == 4 and runs['seen'].err == 'boom' and 'boom' not in runs['seen'].out
+        assert runs['missing'].status == 127 and 'nonexistent' in runs['missing'].err
+
+    def test_only_a_terminal_case_asks_for_one(self):
+        assert 'script' not in pc.check_cmd(self.FILES, self.cases())
+        assert pc.run_cmd(pc.ProgramCase('a', 'prog in.1', 'x')).startswith(
+            f'ulimit -f {pc.FILE_SIZE_LIMIT}; timeout 5 prog in.1 < /dev/null > .a.out 2> .a.err; ')
+        assert pc.run_cmd(pc.ProgramCase('a', 'prog in.1', 'x', terminal=True)).startswith(
+            f"ulimit -f {pc.FILE_SIZE_LIMIT}; timeout 5 env SHELL=/bin/sh script -qec 'stty -opost; prog in.1 < /dev/null "
+            f"2>> .a.err' /dev/null < /dev/null > .a.out 2> .a.err; ")
+
+    @pytest.mark.skipif(not (REAL_TIMEOUT and REAL_SCRIPT), reason='no timeout command or no script of util-linux here')
+    def test_timeout_on_a_terminal(self, env):
+        case = pc.ProgramCase('slow', 'sleep 10', 'x\n', terminal=True)
+        runs = pc.parse_runs(run_sh(pc.check_cmd({}, [case], timeout=1), env)[0])
+        assert runs['slow'].status == 124 and not pc.case_ok(runs, case)
 
     def test_case_not_run(self):
         case = pc.ProgramCase('a', 'true', 'x\n')
@@ -251,6 +333,28 @@ class TestCheckScript:
                                                       '@@ -1,3 +1,2 @@', ' a', '-']
         mixed = pc.check_script(entries + [pc.CheckEntry('other', '/x', 'true', '/e')])
         assert 'are ignored' in mixed and 'Compared as they are (empty lines and blanks count): squeeze.' in mixed
+
+    def test_terminal_entries(self, tmp_path, env):
+        root = tmp_path / 'm'
+        (root / 'expected').mkdir(parents=True)
+        (root / 'expected' / 'report.out').write_text('a\nb\nlast\n')
+        (root / 'report.py').write_text(UNORDERED)
+        def entry(**options):
+            return pc.CheckEntry('report', f'{root}/report.py', f'{sys.executable} {root}/report.py',
+                                 f'{root}/expected/report.out', status=4, **options)
+        script = root / 'check'
+        script.write_text(pc.check_script([entry()], command_name='check'))
+        script.chmod(0o755)
+        assert 'script' not in script.read_text() and self.run(script, env=env) == ('report: OK\n', 0)
+        script.write_text(pc.check_script([entry(terminal=True)], command_name='check'))
+        out, code = self.run(script, env=env)
+        assert code == 1 and out.splitlines()[0] == 'report: DIFFERENT (- expected, + yours)'
+        assert {'+last', '-last', 'boom'} <= set(out.splitlines())
+        (root / 'report.py').write_text(UNORDERED.replace("print('last')\n", '').replace(
+            'sort.communicate()\n', "sort.communicate()\nprint('last')\n"))      # what close() does
+        assert self.run(script, env=env) == ('report: OK\n', 0)
+        with pytest.raises(ValueError):
+            pc.check_script([pc.CheckEntry('a', '/x', "sh -c 'x'", '/e', terminal=True)])
 
     def test_bad_names(self):
         with pytest.raises(ValueError):

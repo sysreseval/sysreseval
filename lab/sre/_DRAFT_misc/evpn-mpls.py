@@ -461,7 +461,8 @@ Une trame dont le paquet IP fait 1500 octets donne un paquet VXLAN de **1550** o
 cœur, **1558** octets avec ses deux labels. Ce qui arrive sur des liens à 1500 octets :
 
 - le **VTEP** répond à l'hôte par un ICMP *fragmentation needed* (l'hôte garde une PMTU de 1450
-  pendant une dizaine de minutes : `ip route flush cache` pour l'oublier) ;
+  pendant une dizaine de minutes : pour l'oublier, `ip route flush cache` ou, si `/proc/sys` est en
+  lecture seule, `ip link set eth0 down` puis `up`) ;
 - le **PE** fragmente le paquet VXLAN (son bit DF n'est pas mis) **avant** de l'étiqueter ; les
   fragments sont réassemblés par le VTEP d'arrivée ;
 - le **routeur P** ne fragmente pas un paquet étiqueté : il le **jette** si son lien de sortie est trop
@@ -588,8 +589,8 @@ Pour un VNI étendu au-dessus d'un L3VPN, de bas en haut :
 | un VTEP n'a pas de route vers l'autre | interface de bouclage non annoncée au PE, ou route non exportée par le PE |
 | les routes sont là, les paquets se perdent dans le cœur | entrée MPLS désactivée, LSP absent |
 
-Après une correction, une session BGP qui attendait peut mettre jusqu'à deux minutes à réessayer :
-`clear bgp *` la relance aussitôt.
+Après une correction, une session BGP qui attendait peut rester bloquée plusieurs minutes :
+`clear bgp *` sur les **deux** voisins la relance (sur un seul, cela ne suffit pas toujours).
 """)
         )
 
@@ -1156,7 +1157,8 @@ sur le schéma. L'opérateur est l'AS **{pas}** :
 - Enregistrez la configuration de FRR (`write` dans `vtysh`). Les commandes `ip` et `sysctl` ne sont
   pas enregistrées : ne redémarrez pas les machines.
 - Après un changement de MTU, OSPF met plusieurs dizaines de secondes à rétablir ses adjacences ;
-  une session BGP qui attendait peut mettre deux minutes à réessayer (`clear bgp *`).
+  une session BGP qui attendait peut rester bloquée plusieurs minutes (`clear bgp *` sur les deux
+  voisins).
 
 **Évaluation.** Chaque évaluation lit vos réponses, l'état de BGP (EVPN, VPNv4), les tables du noyau,
 les compteurs MPLS et de fragmentation, puis envoie des `ping`. Elle dure une vingtaine de secondes.
@@ -1614,7 +1616,7 @@ vtysh -c "clear bgp *"
 
 {solution}
 
-puis `clear bgp *` sur les VTEP (la session réessaie sinon au bout de deux minutes).
+puis `clear bgp *` sur les **deux** VTEP (la session peut sinon rester bloquée plusieurs minutes).
 
 Évaluation : `fix_multihop` (3 : `ebgp-multihop` sur `fix_dc1`), `fix_policy` (3 : route-map de sortie
 EVPN sur `fix_dc2`), `fix_loopback` (3 : `fix_dc1` a une route vers l'interface de bouclage de
@@ -1985,7 +1987,8 @@ Une trame dont le paquet IP fait 1500 octets donne un paquet VXLAN de **1550** o
 cœur, **1558** octets avec ses deux labels. Ce qui arrive sur des liens à 1500 octets :
 
 - le **VTEP** répond à l'hôte par un ICMP *fragmentation needed* (l'hôte garde une PMTU de 1450
-  pendant une dizaine de minutes : `ip route flush cache` pour l'oublier) ;
+  pendant une dizaine de minutes : pour l'oublier, `ip route flush cache` ou, si `/proc/sys` est en
+  lecture seule, `ip link set eth0 down` puis `up`) ;
 - le **PE** fragmente le paquet VXLAN (son bit DF n'est pas mis) **avant** de l'étiqueter ; les
   fragments sont réassemblés par le VTEP d'arrivée ;
 - le **routeur P** ne fragmente pas un paquet étiqueté : il le **jette** si son lien de sortie est trop
@@ -2010,7 +2013,8 @@ A frame whose IP packet is 1500 bytes long gives a VXLAN packet of **1550** byte
 **1558** bytes with its two labels. What happens on 1500-byte links:
 
 - the **VTEP** answers the host with an ICMP *fragmentation needed* (the host keeps a PMTU of 1450
-  for about ten minutes: `ip route flush cache` to forget it);
+  for about ten minutes: to forget it, `ip route flush cache` or, if `/proc/sys` is read-only,
+  `ip link set eth0 down` then `up`);
 - the **PE** fragments the VXLAN packet (its DF bit is not set) **before** labelling it; the
   fragments are reassembled by the receiving VTEP;
 - the **P router** does not fragment a labelled packet: it **drops** it if its outgoing link is too
@@ -2215,8 +2219,8 @@ Pour un VNI étendu au-dessus d'un L3VPN, de bas en haut :
 | un VTEP n'a pas de route vers l'autre | interface de bouclage non annoncée au PE, ou route non exportée par le PE |
 | les routes sont là, les paquets se perdent dans le cœur | entrée MPLS désactivée, LSP absent |
 
-Après une correction, une session BGP qui attendait peut mettre jusqu'à deux minutes à réessayer :
-`clear bgp *` la relance aussitôt.
+Après une correction, une session BGP qui attendait peut rester bloquée plusieurs minutes :
+`clear bgp *` sur les **deux** voisins la relance (sur un seul, cela ne suffit pas toujours).
 """: """
 For a VNI stretched over an L3VPN, from the bottom up:
 
@@ -2239,8 +2243,8 @@ For a VNI stretched over an L3VPN, from the bottom up:
 | a VTEP has no route to the other | loopback interface not announced to the PE, or route not exported by the PE |
 | the routes are there, the packets get lost in the core | MPLS input disabled, LSP missing |
 
-After a fix, a BGP session that was waiting may take up to two minutes to try again: `clear bgp *`
-restarts it at once.
+After a fix, a BGP session that was waiting may stay blocked for several minutes: `clear bgp *` on
+**both** neighbours restarts it (on one of them only, it is not always enough).
 """,
     "Partie 1 : solution (VNI étendu au-dessus du L3VPN)": "Part 1: solution (VNI stretched over the L3VPN)",
     "Partie 2 : solution (passerelle EVPN - L3VPN)": "Part 2: solution (EVPN - L3VPN gateway)",
@@ -2306,7 +2310,8 @@ sur le schéma. L'opérateur est l'AS **{pas}** :
 - Enregistrez la configuration de FRR (`write` dans `vtysh`). Les commandes `ip` et `sysctl` ne sont
   pas enregistrées : ne redémarrez pas les machines.
 - Après un changement de MTU, OSPF met plusieurs dizaines de secondes à rétablir ses adjacences ;
-  une session BGP qui attendait peut mettre deux minutes à réessayer (`clear bgp *`).
+  une session BGP qui attendait peut rester bloquée plusieurs minutes (`clear bgp *` sur les deux
+  voisins).
 
 **Évaluation.** Chaque évaluation lit vos réponses, l'état de BGP (EVPN, VPNv4), les tables du noyau,
 les compteurs MPLS et de fragmentation, puis envoie des `ping`. Elle dure une vingtaine de secondes.
@@ -2355,7 +2360,7 @@ the diagram. The operator is AS **{pas}**:
 - Save the FRR configuration (`write` in `vtysh`). The `ip` and `sysctl` commands are not saved: do
   not restart the machines.
 - After an MTU change, OSPF takes several tens of seconds to restore its adjacencies; a BGP session
-  that was waiting may take two minutes to try again (`clear bgp *`).
+  that was waiting may stay blocked for several minutes (`clear bgp *` on both neighbours).
 
 **Evaluation.** Each evaluation reads your answers, the state of BGP (EVPN, VPNv4), the kernel
 tables, the MPLS and fragmentation counters, then sends `ping`s. It lasts about twenty seconds.
@@ -2968,7 +2973,7 @@ vtysh -c "clear bgp *"
 
 {solution}
 
-puis `clear bgp *` sur les VTEP (la session réessaie sinon au bout de deux minutes).
+puis `clear bgp *` sur les **deux** VTEP (la session peut sinon rester bloquée plusieurs minutes).
 
 Évaluation : `fix_multihop` (3 : `ebgp-multihop` sur `fix_dc1`), `fix_policy` (3 : route-map de sortie
 EVPN sur `fix_dc2`), `fix_loopback` (3 : `fix_dc1` a une route vers l'interface de bouclage de
@@ -2980,7 +2985,7 @@ EVPN établie, avec politique), `fix_ping` (4) ; pour l'enseignant seulement : `
 
 {solution}
 
-then `clear bgp *` on the VTEPs (otherwise the session only tries again after two minutes).
+then `clear bgp *` on **both** VTEPs (otherwise the session may stay blocked for several minutes).
 
 Evaluation: `fix_multihop` (3: `ebgp-multihop` on `fix_dc1`), `fix_policy` (3: outbound EVPN
 route-map on `fix_dc2`), `fix_loopback` (3: `fix_dc1` has a route to the loopback interface of

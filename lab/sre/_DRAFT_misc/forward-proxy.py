@@ -420,7 +420,8 @@ pour du spam ou des attaques au nom de l'entreprise.
   authentification), d'où vient l'objet, type. Codes Squid fréquents : `TCP_MISS` (demandé au
   serveur), `TCP_HIT` / `TCP_MEM_HIT` (servi par le cache disque / mémoire), `TCP_DENIED` (refusé :
   `/403` par une règle, `/407` faute d'authentification), `TCP_TUNNEL` (un `CONNECT`),
-  `TCP_REDIRECT` (une redirection) ; `ORIGINAL_DST` signale une requête interceptée ;
+  `TCP_REDIRECT` (une redirection). `HIER_DIRECT` ou `ORIGINAL_DST` : connexion au serveur ouverte
+  pour une requête explicite ou interceptée, puis réutilisable pour les deux ;
 - `tail -f /var/log/squid/access.log` pendant vos tests est le meilleur outil de mise au point ;
 - `squidclient mgr:info` (ou `mgr:utilization`, `mgr:storedir`) interroge le **gestionnaire de
   cache** de Squid depuis la machine elle-même (`http_access allow localhost manager`).
@@ -547,8 +548,9 @@ Squid garde la réponse. Un groupe `posixGroup` liste ses membres par leur login
             + tr("""
 Le filtrage par `dstdomain` s'applique aussi au nom d'un `CONNECT` : on bloque un site HTTPS entier
 sans rien déchiffrer. Deux limites : un client peut demander `CONNECT <adresse IP>:443` et envoyer
-le vrai nom dans le SNI, et le proxy ne voit aucune URL (impossible de bloquer un seul chemin ou un
-type de fichier en HTTPS).
+le vrai nom dans le SNI (`dstdomain` ne compare alors que le nom donné par la résolution inverse de
+l'adresse, souvent celui d'un autre site du même serveur), et le proxy ne voit aucune URL (impossible
+de bloquer un seul chemin ou un type de fichier en HTTPS).
 
 La configuration Debian refuse déjà `CONNECT` vers d'autres ports que 443
 (`http_access deny CONNECT !SSL_ports`) : sinon le proxy ouvrirait des tunnels vers n'importe quel
@@ -1248,6 +1250,8 @@ class Grade(Grade0):
                            connect_port=443)
         casino = via("https://casino.tp/", insecure=True)
         casino_by_ip = via("https://casino.tp/", insecure=True, connect_ip=site_ip(d, "casino.tp"), connect_port=443)
+        # dstdomain looks up the name of an address: casino.tp for its own one, not for the one of another site
+        casino_by_sni = via("https://casino.tp/", insecure=True, connect_ip=site_ip(d, SITE_SECURE), connect_port=443)
         tunnel_8443 = via(f"https://{SITE_SECURE}:8443/check/port", insecure=True)
         betting = via(f"https://{SITE_SECURE}/betting/today", insecure=True)
         cert_secure = parse_cert_names(run(PROBE, proxied_cert_cmd(proxy_lan, EXPLICIT_PORT, SITE_SECURE, user=alice)))
@@ -1286,12 +1290,16 @@ class Grade(Grade0):
                                                                       prefix="dl-alice"), timeout=30))
         phish = via("http://phish.tp/login")
         phish_url = via(f"http://{SITE_NEWS}/fake-login")
-        guard_out = run("proxy", "pgrep -u proxy -x squidGuard | wc -l")
+        guard_count = "pgrep -u proxy -x squidGuard | wc -l"
+        guard_before = run("proxy", guard_count)
 
         # =====================================================================
         # step 2: the access log, once the requests of step 1 are in it
         # =====================================================================
         log = parse_access_log(run("proxy", access_log_cmd(600), step=2))
+        # Squid starts squidGuard with the first request it has to rewrite: after a restart of Squid, none
+        # may run yet when step 1 counts them (an archive without this second count keeps the first one)
+        guard_after = run("proxy", guard_count, step=2)
 
         def last_line(*needles, client=None):
             """The last line of this evaluation in the log holding every one of *needles* (sent
@@ -1360,7 +1368,7 @@ class Grade(Grade0):
         phish_ok = phish.code == 302 and phish.header("location").startswith(blocked_url) \
             and "phish.tp" in phish.header("location")
         phish_url_ok = phish_url.code == 302 and phish_url.header("location").startswith(blocked_url)
-        guard_ok = (_int(guard_out) or 0) >= 1 and phish_ok
+        guard_ok = max(_int(guard_before) or 0, _int(guard_after) or 0) >= 1 and phish_ok
 
         # =====================================================================
         # Organisation
@@ -1949,13 +1957,14 @@ Les sites HTTPS passent par des tunnels `CONNECT` (sections @@ref:connect@@ et @
 
 1. `https://{secure}/` fonctionne à travers le proxy ; aucun tunnel vers un autre port que 443 ;
 2. les sites de la catégorie `gambling` sont bloqués **par leur nom**, y compris quand un client
-   ouvre le tunnel vers l'**adresse IP** du site en envoyant son nom dans le SNI :
-   `curl -x ... --connect-to casino.tp:443:{casino_ip}:443 https://casino.tp/` doit échouer ;
+   ouvre le tunnel vers une **adresse IP** en envoyant ce nom dans le SNI :
+   `curl -x ... --connect-to casino.tp:443:{secure_ip}:443 https://casino.tp/` doit échouer, alors que
+   `{secure}`, dont c'est l'adresse, reste joignable (un seul serveur héberge tous les sites) ;
    pour l'instant le trafic HTTPS n'est **pas déchiffré** (`splice`).
 
 Pour SslBump, le port {port} doit être déclaré `ssl-bump` avec un certificat d'autorité : créez dès
 maintenant l'AC du proxy (section @@ref:sslbump-ca@@), certificat **`{ca}`**.
-""").format(secure=SITE_SECURE, casino_ip=site_ip(d, "casino.tp"), port=EXPLICIT_PORT, ca=PROXY_CA_CRT)
+""").format(secure=SITE_SECURE, secure_ip=site_ip(d, SITE_SECURE), port=EXPLICIT_PORT, ca=PROXY_CA_CRT)
             + hint(tr("""
 **Indice 1.** La section @@ref:https@@ donne, dans l'ordre, les lignes `ssl_bump`, la déclaration du port,
 l'initialisation du répertoire des certificats et la commande qui crée l'AC.
@@ -1967,8 +1976,8 @@ l'initialisation du répertoire des certificats et la commande qui crée l'AC.
   le certificat **et** la clé.
 - `Cannot create /var/lib/squid/ssl_db` : créez d'abord `/var/lib/squid`. Sans ce répertoire initialisé, Squid
   s'arrête : `The sslcrtd_program helpers are crashing too rapidly` dans `cache.log`.
-- `casino.tp` demandé par son adresse passe encore : il manque `ssl_bump peek step1`, sans quoi Squid décide
-  avant d'avoir lu le SNI.
+- `casino.tp` demandé par une adresse IP passe encore : il manque `ssl_bump peek step1`, sans quoi Squid décide
+  avant d'avoir lu le SNI. Un refus par `dstdomain` ne suffit pas : cette ACL ne lit pas le SNI.
 - Le résultat attendu pour `casino.tp` est `curl: (35) … unexpected eof while reading` : tunnel accepté, puis
   connexion TLS coupée.
 """), level=2)
@@ -2026,8 +2035,9 @@ ssl_bump splice all
 (`http_access deny CONNECT !SSL_ports` est dans la configuration Debian.)
 
 - Évaluation (depuis `probe`, `curl -k`) : `https://{secure}/` rapporte la page d'`internet` (2
-  points) ; `https://casino.tp/` échoue (2 points) ; le même par l'adresse IP échoue alors que
-  `{secure}` par son adresse IP passe (2 points) ; le même site sur le port 8443 (TLS, ouvert sur
+  points) ; `https://casino.tp/` échoue (2 points) ; le même par son adresse IP et par celle de
+  `{secure}` échoue, alors que `{secure}` par la sienne passe (2 points : un refus par `dstdomain` seul ne
+  les donne pas) ; `{secure}` sur le port 8443 (TLS, ouvert sur
   `internet`) n'est pas joint (1 point : Squid refuse le `CONNECT`, ou, sur un port `ssl-bump`, répond
   200 puis renvoie son erreur dans TLS).
 """).format(ssl=SSL_DIR, ca_name=PROXY_CA_NAME, ca_cmds="\n".join(self.net_scheme._solution_ca_commands()), port=EXPLICIT_PORT,
@@ -2040,7 +2050,8 @@ ssl_bump splice all
                                description=tr("casino.tp bloqué"))
         self.add_grade_element(title=no_tr("https_sni_blocked"), max_grade=2, grade_part=part6,
                                grade=2 * int(https_ok and _from_internet(secure_by_ip)
-                                             and (_blocked(casino_by_ip) or _tls_cut(casino_by_ip))),
+                                             and (_blocked(casino_by_ip) or _tls_cut(casino_by_ip))
+                                             and not _from_internet(casino_by_sni)),
                                description=tr("casino.tp bloqué par son SNI quand le tunnel vise son adresse"))
         self.add_grade_element(title=no_tr("https_ports"), max_grade=1, grade_part=part6,
                                grade=int(https_ok and not _from_internet(tunnel_8443)),
@@ -2937,8 +2948,9 @@ ssl_bump splice all
 (`http_access deny CONNECT !SSL_ports` est dans la configuration Debian.)
 
 - Évaluation (depuis `probe`, `curl -k`) : `https://{secure}/` rapporte la page d'`internet` (2
-  points) ; `https://casino.tp/` échoue (2 points) ; le même par l'adresse IP échoue alors que
-  `{secure}` par son adresse IP passe (2 points) ; le même site sur le port 8443 (TLS, ouvert sur
+  points) ; `https://casino.tp/` échoue (2 points) ; le même par son adresse IP et par celle de
+  `{secure}` échoue, alors que `{secure}` par la sienne passe (2 points : un refus par `dstdomain` seul ne
+  les donne pas) ; `{secure}` sur le port 8443 (TLS, ouvert sur
   `internet`) n'est pas joint (1 point : Squid refuse le `CONNECT`, ou, sur un port `ssl-bump`, répond
   200 puis renvoie son erreur dans TLS).
 """:
@@ -2968,8 +2980,9 @@ ssl_bump splice all
 (`http_access deny CONNECT !SSL_ports` is in the Debian configuration.)
 
 - Evaluation (from `probe`, `curl -k`): `https://{secure}/` brings back the page of `internet` (2
-  points); `https://casino.tp/` fails (2 points); the same by its IP address fails while `{secure}`
-  by its IP address goes through (2 points); the same site on port 8443 (TLS, open on `internet`) is
+  points); `https://casino.tp/` fails (2 points); the same by its IP address and by the one of
+  `{secure}` fails, while `{secure}` by its own goes through (2 points: a refusal by `dstdomain` alone
+  does not give them); `{secure}` on port 8443 (TLS, open on `internet`) is
   not reached (1 point: Squid refuses the `CONNECT`, or, on an `ssl-bump` port, answers 200 then sends
   its error inside TLS).
 """,
@@ -3458,7 +3471,8 @@ pour du spam ou des attaques au nom de l'entreprise.
   authentification), d'où vient l'objet, type. Codes Squid fréquents : `TCP_MISS` (demandé au
   serveur), `TCP_HIT` / `TCP_MEM_HIT` (servi par le cache disque / mémoire), `TCP_DENIED` (refusé :
   `/403` par une règle, `/407` faute d'authentification), `TCP_TUNNEL` (un `CONNECT`),
-  `TCP_REDIRECT` (une redirection) ; `ORIGINAL_DST` signale une requête interceptée ;
+  `TCP_REDIRECT` (une redirection). `HIER_DIRECT` ou `ORIGINAL_DST` : connexion au serveur ouverte
+  pour une requête explicite ou interceptée, puis réutilisable pour les deux ;
 - `tail -f /var/log/squid/access.log` pendant vos tests est le meilleur outil de mise au point ;
 - `squidclient mgr:info` (ou `mgr:utilization`, `mgr:storedir`) interroge le **gestionnaire de
   cache** de Squid depuis la machine elle-même (`http_access allow localhost manager`).
@@ -3516,7 +3530,8 @@ attacks in the company's name.
   authentication), where the object comes from, type. Frequent Squid codes: `TCP_MISS` (asked of the
   server), `TCP_HIT` / `TCP_MEM_HIT` (served by the disk / memory cache), `TCP_DENIED` (denied:
   `/403` by a rule, `/407` for lack of authentication), `TCP_TUNNEL` (a `CONNECT`),
-  `TCP_REDIRECT` (a redirection); `ORIGINAL_DST` marks an intercepted request;
+  `TCP_REDIRECT` (a redirection). `HIER_DIRECT` or `ORIGINAL_DST`: connection to the server opened
+  for an explicit or an intercepted request, then reusable for both;
 - `tail -f /var/log/squid/access.log` during your tests is the best debugging tool;
 - `squidclient mgr:info` (or `mgr:utilization`, `mgr:storedir`) queries the **cache manager** of
   Squid from the machine itself (`http_access allow localhost manager`).
@@ -3758,8 +3773,9 @@ answer. A `posixGroup` group lists its members by their login (`memberUid`).
         """
 Le filtrage par `dstdomain` s'applique aussi au nom d'un `CONNECT` : on bloque un site HTTPS entier
 sans rien déchiffrer. Deux limites : un client peut demander `CONNECT <adresse IP>:443` et envoyer
-le vrai nom dans le SNI, et le proxy ne voit aucune URL (impossible de bloquer un seul chemin ou un
-type de fichier en HTTPS).
+le vrai nom dans le SNI (`dstdomain` ne compare alors que le nom donné par la résolution inverse de
+l'adresse, souvent celui d'un autre site du même serveur), et le proxy ne voit aucune URL (impossible
+de bloquer un seul chemin ou un type de fichier en HTTPS).
 
 La configuration Debian refuse déjà `CONNECT` vers d'autres ports que 443
 (`http_access deny CONNECT !SSL_ports`) : sinon le proxy ouvrirait des tunnels vers n'importe quel
@@ -3832,8 +3848,9 @@ comme un secret majeur.
 """: """
 Filtering with `dstdomain` also applies to the name of a `CONNECT`: a whole HTTPS site is blocked
 without decrypting anything. Two limits: a client may ask for `CONNECT <IP address>:443` and send
-the real name in the SNI, and the proxy sees no URL (impossible to block a single path or a file
-type in HTTPS).
+the real name in the SNI (`dstdomain` then only compares the name given by the reverse lookup of the
+address, often the one of another site of the same server), and the proxy sees no URL (impossible to
+block a single path or a file type in HTTPS).
 
 The Debian configuration already denies `CONNECT` to ports other than 443
 (`http_access deny CONNECT !SSL_ports`): otherwise the proxy would open tunnels to any service
@@ -4864,8 +4881,9 @@ Les sites HTTPS passent par des tunnels `CONNECT` (sections @@ref:connect@@ et @
 
 1. `https://{secure}/` fonctionne à travers le proxy ; aucun tunnel vers un autre port que 443 ;
 2. les sites de la catégorie `gambling` sont bloqués **par leur nom**, y compris quand un client
-   ouvre le tunnel vers l'**adresse IP** du site en envoyant son nom dans le SNI :
-   `curl -x ... --connect-to casino.tp:443:{casino_ip}:443 https://casino.tp/` doit échouer ;
+   ouvre le tunnel vers une **adresse IP** en envoyant ce nom dans le SNI :
+   `curl -x ... --connect-to casino.tp:443:{secure_ip}:443 https://casino.tp/` doit échouer, alors que
+   `{secure}`, dont c'est l'adresse, reste joignable (un seul serveur héberge tous les sites) ;
    pour l'instant le trafic HTTPS n'est **pas déchiffré** (`splice`).
 
 Pour SslBump, le port {port} doit être déclaré `ssl-bump` avec un certificat d'autorité : créez dès
@@ -4875,8 +4893,9 @@ HTTPS sites go through `CONNECT` tunnels (sections @@ref:connect@@ and @@ref:ssl
 
 1. `https://{secure}/` works through the proxy; no tunnel to a port other than 443;
 2. the sites of the category `gambling` are blocked **by their name**, including when a client
-   opens the tunnel to the **IP address** of the site and sends its name in the SNI:
-   `curl -x ... --connect-to casino.tp:443:{casino_ip}:443 https://casino.tp/` must fail;
+   opens the tunnel to an **IP address** and sends that name in the SNI:
+   `curl -x ... --connect-to casino.tp:443:{secure_ip}:443 https://casino.tp/` must fail, while
+   `{secure}`, whose address it is, stays reachable (a single server hosts all the sites);
    for now the HTTPS traffic is **not decrypted** (`splice`).
 
 For SslBump, port {port} must be declared `ssl-bump` with an authority certificate: create the
@@ -4896,8 +4915,8 @@ initialisation of the directory of the certificates and the command that creates
   le certificat **et** la clé.
 - `Cannot create /var/lib/squid/ssl_db` : créez d'abord `/var/lib/squid`. Sans ce répertoire initialisé, Squid
   s'arrête : `The sslcrtd_program helpers are crashing too rapidly` dans `cache.log`.
-- `casino.tp` demandé par son adresse passe encore : il manque `ssl_bump peek step1`, sans quoi Squid décide
-  avant d'avoir lu le SNI.
+- `casino.tp` demandé par une adresse IP passe encore : il manque `ssl_bump peek step1`, sans quoi Squid décide
+  avant d'avoir lu le SNI. Un refus par `dstdomain` ne suffit pas : cette ACL ne lit pas le SNI.
 - Le résultat attendu pour `casino.tp` est `curl: (35) … unexpected eof while reading` : tunnel accepté, puis
   connexion TLS coupée.
 """: """
@@ -4907,8 +4926,8 @@ initialisation of the directory of the certificates and the command that creates
   certificate **and** the key.
 - `Cannot create /var/lib/squid/ssl_db`: create `/var/lib/squid` first. Without this directory initialised,
   Squid stops: `The sslcrtd_program helpers are crashing too rapidly` in `cache.log`.
-- `casino.tp` asked by its address still goes through: `ssl_bump peek step1` is missing, and Squid decides
-  before it has read the SNI.
+- `casino.tp` asked by an IP address still goes through: `ssl_bump peek step1` is missing, and Squid decides
+  before it has read the SNI. A refusal by `dstdomain` is not enough: that ACL does not read the SNI.
 - The result to expect for `casino.tp` is `curl: (35) … unexpected eof while reading`: tunnel accepted, then
   TLS connection cut.
 """,

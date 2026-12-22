@@ -26,7 +26,8 @@ directory (``lib/program_check.py``), runs every program with a timeout and comp
 reference of the lab. A program gets its points when both of its runs are right, half when one is. ``over.awk``
 runs on three ``df`` files in a sub-directory, with two limits. ``ssh-report``: the report on two logs (run with
 ``awk -f``; the second one has no accepted login), the exit status on each (counted where the report is right),
-and one run by its name (shebang and execute bit). Values drawn per
+and one run by its name (shebang and execute bit), the three on a terminal: without ``close()`` the sorted lines
+come last there, while a file holds them in the right order. Values drawn per
 instance: the two keys ``mask.awk`` hides, the failure limit of ``ssh-report``.
 
 Points: part 1 = 10, part 2 = 12, part 3 = 10, bonus 4 (32 + 4). The states ``solve_part1`` to ``solve_part3``,
@@ -676,7 +677,7 @@ def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCas
             cases.append(ProgramCase(key, _awk(name, f"people.{i}"), ref_ldif(files[f"people.{i}"])))
         elif name == "ssh-report":
             cases.append(ProgramCase(key, f"awk -f {REPORT} auth.{i}", ref_report(files[f"auth.{i}"], d),
-                                     status=None))
+                                     status=None, terminal=True))
         elif name == "assets":
             cases.append(ProgramCase(key, _awk(name, f"assets.{i}"), ref_assets(files[f"assets.{i}"])))
         elif name == "sessions":
@@ -686,7 +687,7 @@ def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCas
 
 def by_name_case(d, files: Dict[str, str]) -> ProgramCase:
     output, status = report_of(files["auth.1"], d)
-    return ProgramCase("ssh-report.name", "ssh-report auth.1", output, status=status)
+    return ProgramCase("ssh-report.name", "ssh-report auth.1", output, status=status, terminal=True)
 
 
 def machine_cases(d, machine: str):
@@ -892,10 +893,11 @@ def check_entries(d, machine: str) -> List[CheckEntry]:
             continue
         entries.append(CheckEntry(name=p.name, program=p.path, command=p.sample_command,
                                   expected=f"{EXPECTED_DIR}/{p.name}.out", ordered=p.ordered,
-                                  status=report_of(data[AUTH_LOG], d)[1] if p.name == "ssh-report" else 0))
+                                  status=report_of(data[AUTH_LOG], d)[1] if p.name == "ssh-report" else 0,
+                                  terminal=p.name == "ssh-report"))
         entries += [CheckEntry(name=name, program=p.path, command=f"ssh-report {sample}",
                                expected=f"{EXPECTED_DIR}/{name}.out", ordered=p.ordered,
-                               status=report_of(data[sample], d)[1])
+                               status=report_of(data[sample], d)[1], terminal=True)
                     for name, program, sample in EXTRA_CHECKS if program == p.name]
     return entries
 
@@ -1290,7 +1292,8 @@ all of them. Each evaluation runs one test per machine: it writes the hidden inp
 every program twice with `timeout 5`, compares the output with the Python reference of the lab (in any
 order for `drops-by-name`) and removes the directory. `over.awk` is run on three `df` files of a
 sub-directory `df/`, once with each of two limits; `ssh-report` twice with `awk -f` (the report, then the
-status; the second log has no accepted login and the status 0) and once by its name.
+status; the second log has no accepted login and the status 0) and once by its name, in a terminal (the
+command `script`): without `close()` the sorted lines come last there, not in a file.
 """)),
         )
 
@@ -1747,11 +1750,11 @@ invalid users 2
 - the number of **different** user names of the failed logins of invalid users.
 
 The script ends with the exit status **1** when an address has {limit} failed logins **or more**, else
-**0**. The evaluation runs it on two logs with `awk -f /usr/local/bin/ssh-report LOG` (the report: 6 points;
-its exit status: 2 points, counted for a log whose report is right), then once as `ssh-report LOG` (2
-points). One of the two logs has no accepted login and no address at the limit. `awk-check` runs it by its
-name on `/var/log/auth.log` (`ssh-report`) and on the older log `/var/log/auth.log.1` (`ssh-report-rotated`:
-no accepted login, no address at the limit).
+**0**. The evaluation runs it in a terminal, on two logs with `awk -f /usr/local/bin/ssh-report LOG` (the
+report: 6 points; its exit status: 2 points, counted for a log whose report is right), then once as
+`ssh-report LOG` (2 points). One of the two logs has no accepted login and no address at the limit.
+`awk-check` runs it by its name, in a terminal too, on `/var/log/auth.log` (`ssh-report`) and on the older
+log `/var/log/auth.log.1` (`ssh-report-rotated`: no accepted login, no address at the limit).
 """).format(limit=d.fail_limit)
             + hint(tr("""
 **Hint 1.** The shebang, the execute bit, `exit` in `END` and `close()` are in section
@@ -1765,9 +1768,9 @@ no accepted login, no address at the limit).
   failure, its end does not. Count the fields from the last one, `$NF`.
 - `accepted logins` with nothing after it (`ssh-report-rotated`): a variable never set is empty; add 0
   to it.
-- In your terminal, `accepted logins` comes before the addresses (`awk-check` does not show it): the
-  sorted lines come out when `sort` ends. End it with `close()`, with exactly the same string as after
-  the `|`.
+- `accepted logins` comes before the addresses, in your terminal and in `awk-check` (into a file, the same
+  program looks right): the sorted lines come out when `sort` ends. End it with `close()`, with exactly the
+  same string as after the `|`.
 - `exit status …` in `awk-check` is looked at before the report. `0 (expected 1)`: the `exit` of `END`
   is missing or wrong. `127` with `Permission denied`: the execute bit is missing. `2` with
   `Syntax error`: line 1 is not the shebang, and the shell reads the program.
@@ -2393,7 +2396,8 @@ all of them. Each evaluation runs one test per machine: it writes the hidden inp
 every program twice with `timeout 5`, compares the output with the Python reference of the lab (in any
 order for `drops-by-name`) and removes the directory. `over.awk` is run on three `df` files of a
 sub-directory `df/`, once with each of two limits; `ssh-report` twice with `awk -f` (the report, then the
-status; the second log has no accepted login and the status 0) and once by its name.
+status; the second log has no accepted login and the status 0) and once by its name, in a terminal (the
+command `script`): without `close()` the sorted lines come last there, not in a file.
 """: """
 **Pour l'enseignant.** Chaque question se termine par son programme de référence, écrit pour les valeurs de
 ce projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent les programmes d'une partie,
@@ -2403,7 +2407,8 @@ programme deux fois avec `timeout 5`, compare la sortie avec la référence Pyth
 ordre pour `drops-by-name`) et supprime le répertoire. `over.awk` est lancé sur trois fichiers `df` d'un
 sous-répertoire `df/`, une fois avec chacun de deux seuils ; `ssh-report` deux fois avec `awk -f` (le
 rapport, puis le code de retour ; le deuxième journal n'a aucune connexion acceptée et le code de retour 0) et
-une fois par son nom.
+une fois par son nom, dans un terminal (la commande `script`) : sans `close()`, les lignes triées y viennent
+en dernier, pas dans un fichier.
 """,
     "Part 1 - Strings and regular expressions": "Partie 1 - Chaînes et expressions régulières",
     "Strings and regular expressions (on app)": "Chaînes et expressions régulières (sur app)",
@@ -3146,11 +3151,11 @@ invalid users 2
 - the number of **different** user names of the failed logins of invalid users.
 
 The script ends with the exit status **1** when an address has {limit} failed logins **or more**, else
-**0**. The evaluation runs it on two logs with `awk -f /usr/local/bin/ssh-report LOG` (the report: 6 points;
-its exit status: 2 points, counted for a log whose report is right), then once as `ssh-report LOG` (2
-points). One of the two logs has no accepted login and no address at the limit. `awk-check` runs it by its
-name on `/var/log/auth.log` (`ssh-report`) and on the older log `/var/log/auth.log.1` (`ssh-report-rotated`:
-no accepted login, no address at the limit).
+**0**. The evaluation runs it in a terminal, on two logs with `awk -f /usr/local/bin/ssh-report LOG` (the
+report: 6 points; its exit status: 2 points, counted for a log whose report is right), then once as
+`ssh-report LOG` (2 points). One of the two logs has no accepted login and no address at the limit.
+`awk-check` runs it by its name, in a terminal too, on `/var/log/auth.log` (`ssh-report`) and on the older
+log `/var/log/auth.log.1` (`ssh-report-rotated`: no accepted login, no address at the limit).
 """: """
 Section @@ref:scripts@@. Sur `bastion`, le serveur SSH écrit `/var/log/auth.log`. Écrivez le script awk
 `/usr/local/bin/ssh-report`, une **commande** : `ssh-report FICHIER` (shebang, droit d'exécution).
@@ -3180,12 +3185,12 @@ invalid users 2
 - le nombre de noms d'utilisateur **différents** des connexions échouées d'utilisateurs invalides.
 
 Le script se termine avec le code de retour **1** quand une adresse a {limit} connexions échouées **ou
-plus**, sinon **0**. L'évaluation le lance sur deux journaux par `awk -f /usr/local/bin/ssh-report JOURNAL`
-(le rapport : 6 points ; son code de retour : 2 points, comptés pour un journal dont le rapport est juste),
-puis une fois par `ssh-report JOURNAL` (2 points). L'un des deux journaux n'a aucune connexion acceptée et
-aucune adresse à la limite. `awk-check` le lance par son nom sur `/var/log/auth.log` (`ssh-report`) et sur
-l'ancien journal `/var/log/auth.log.1` (`ssh-report-rotated` : aucune connexion acceptée, aucune adresse à la
-limite).
+plus**, sinon **0**. L'évaluation le lance dans un terminal, sur deux journaux par
+`awk -f /usr/local/bin/ssh-report JOURNAL` (le rapport : 6 points ; son code de retour : 2 points, comptés
+pour un journal dont le rapport est juste), puis une fois par `ssh-report JOURNAL` (2 points). L'un des deux
+journaux n'a aucune connexion acceptée et aucune adresse à la limite. `awk-check` le lance par son nom, dans un
+terminal aussi, sur `/var/log/auth.log` (`ssh-report`) et sur l'ancien journal `/var/log/auth.log.1`
+(`ssh-report-rotated` : aucune connexion acceptée, aucune adresse à la limite).
 """,
     """
 **Hint 1.** The shebang, the execute bit, `exit` in `END` and `close()` are in section
@@ -3203,9 +3208,9 @@ limite).
   failure, its end does not. Count the fields from the last one, `$NF`.
 - `accepted logins` with nothing after it (`ssh-report-rotated`): a variable never set is empty; add 0
   to it.
-- In your terminal, `accepted logins` comes before the addresses (`awk-check` does not show it): the
-  sorted lines come out when `sort` ends. End it with `close()`, with exactly the same string as after
-  the `|`.
+- `accepted logins` comes before the addresses, in your terminal and in `awk-check` (into a file, the same
+  program looks right): the sorted lines come out when `sort` ends. End it with `close()`, with exactly the
+  same string as after the `|`.
 - `exit status …` in `awk-check` is looked at before the report. `0 (expected 1)`: the `exit` of `END`
   is missing or wrong. `127` with `Permission denied`: the execute bit is missing. `2` with
   `Syntax error`: line 1 is not the shebang, and the shell reads the program.
@@ -3216,9 +3221,9 @@ limite).
   échec, pas sa fin. Comptez les champs à partir du dernier, `$NF`.
 - `accepted logins` sans rien derrière (`ssh-report-rotated`) : une variable jamais affectée est vide ;
   ajoutez-lui 0.
-- Dans votre terminal, `accepted logins` vient avant les adresses (`awk-check` ne le montre pas) : les
-  lignes triées sortent quand `sort` se termine. Terminez-le avec `close()`, avec exactement la même
-  chaîne qu'après le `|`.
+- `accepted logins` vient avant les adresses, dans votre terminal et dans `awk-check` (dans un fichier, le
+  même programme semble juste) : les lignes triées sortent quand `sort` se termine. Terminez-le avec
+  `close()`, avec exactement la même chaîne qu'après le `|`.
 - `exit status …` dans `awk-check` est regardé avant le rapport. `0 (expected 1)` : l'`exit` de `END`
   manque ou est faux. `127` avec `Permission denied` : il manque le droit d'exécution. `2` avec
   `Syntax error` : la ligne 1 n'est pas le shebang, et c'est le shell qui lit le programme.

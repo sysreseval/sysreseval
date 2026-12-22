@@ -638,7 +638,9 @@ class TestStates:
         # monitor: Nagios tuned, the fast templates, the SMS gateway, the CGI module; started at step 2
         cmds, files = _cmds(ops, 1, 'monitor'), _files(ops, 1, 'monitor')
         assert any('status_update_interval=5' in c and 'service_freshness_check_interval=15' in c for c in cmds)
-        assert any('a2enmod cgi' in c and 'chown nagios:nagios /var/spool/sms' in c for c in cmds)
+        # the outbox is there from the start and nagios owns it: the gateway tried as root must not take it over
+        assert any('a2enmod cgi' in c and f'touch {ng.SMS_OUTBOX};' in c
+                   and f'chown nagios:nagios /var/spool/sms {ng.SMS_OUTBOX};' in c for c in cmds)
         templates = dict(ng.parse_blocks(files[lab.TEMPLATES_CFG]))
         assert templates['host']['name'] == lab.HOST_TEMPLATE and templates['service']['name'] == lab.SERVICE_TEMPLATE
         assert files[ng.SMS_SEND].startswith('#!/bin/sh') and '/etc/nagios4/objects/localhost.cfg' in files
@@ -966,6 +968,20 @@ class TestTexts:
         for q in g1.get_questions_ordered():
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
             assert has_solution(en) and fr != en, _text(q.title)
+
+    def test_reference_objects_speak_the_language_of_the_text(self, lab, data, tmp_pub_dir):
+        """The aliases and the messages of the reference objects and of the plugin follow the language of the text;
+        the French text shows what the state `final` writes."""
+        g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
+        texts = {lang: "\n".join(_text(q.description, lang) for q in g1.get_questions_ordered()) for lang in ('fr', 'en')}
+        blocks = {lang: "\n".join(re.findall(r'^```\n(.*?)^```', text, re.S | re.M)) for lang, text in texts.items()}
+        words = ('Routeur', 'Serveur', 'donnees', 'metier', 'Astreinte', 'Administrateurs', 'sauvegarde', 'travaux',
+                 'seuil', 'illisible', 'contenu')
+        assert [w for w in words if w not in blocks['fr']] == [] and [w for w in words if w in blocks['en']] == []
+        for source in (ns1._solution_lab_cfg(2), ns1._solution_added(3), ns1._solution_added(8),
+                       ng.render_check_queue(lab.QUEUE_FILE)):
+            assert source.rstrip() in blocks['fr'] and source.rstrip() not in blocks['en']
+        assert 'No backup reported for $ARG1$ seconds' in blocks['en'] and '$N jobs waiting | $P' in blocks['en']
 
     def test_strip_instructor(self, lab, data, tmp_pub_dir, tmp_path):
         from strip_instructor import strip_source

@@ -443,6 +443,17 @@ class TestTexts:
         description = next(t for w, t in _all_texts(g1, ns1) if w.startswith('description:') and 'strictement' in t)
         assert '{{ $labels.instance }}' in description and '{{ $value }}' in description
 
+    def test_jobs_are_indented_as_in_debian_s_file(self, lab, data, tmp_pub_dir):
+        """A job shown to be added to Debian's prometheus.yml (hints and solutions) starts in the column of its own
+        jobs, the third one: elsewhere the file is refused ("did not find expected key")."""
+        g1, _ = _run(lab, data, {}, lambda m, c: None, instructor_mode=True)
+        for lang in ('fr', 'en'):
+            blocks = [b for q in g1.get_questions_ordered()
+                      for b in re.findall(r"^```yaml\n(.*?)^```", _text(q.description, lang), re.S | re.M)]
+            added = [b for b in blocks if 'job_name:' in b and 'scrape_configs:' not in b]
+            assert len(added) == 5                              # parts 2 and 4 twice, part 5 (its solution: the whole file)
+            assert all(re.match(r"  - job_name: ", b) and not re.search(r"^- ", b, re.M) for b in added)
+
     def test_course_is_numbered_and_generic(self, lab, data, tmp_pub_dir):
         g1, ns1 = _run(lab, data, {}, lambda m, c: None, instructor_mode=True)
         resolved, numbering = resolve_informations(ns1.informations)

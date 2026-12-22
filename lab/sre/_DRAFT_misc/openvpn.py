@@ -486,7 +486,8 @@ Le DNS suit la même logique : `push "dhcp-option DNS ADRESSE"` ; sous Linux un 
   entre les deux adresses publiques ; ni les adresses internes ni les protocoles transportés ne sont
   visibles. Wireshark décode l'en-tête OpenVPN (type de paquet : `P_CONTROL`, `P_DATA_V2`…) mais pas
   le contenu.
-- **Sur une extrémité** : `ip a show tun0` (adresse du tunnel), `ip route` (routes vers `tun0`,
+- **Sur une extrémité** : `ip a show tun0` (adresse du tunnel ; un second tunnel sur la même machine
+  s'appelle `tun1`, `ip -br -4 a` les montre tous), `ip route` (routes vers `tun0`,
   routes `0.0.0.0/1` et `128.0.0.0/1` d'un tunnel complet), `ss -ulnp` (le serveur écoute sur
   1194), `tcpdump -ni tun0` (le trafic **en clair** dans le tunnel).
 - **Le journal** (`journalctl -u openvpn-server@server`, ou la sortie d'`openvpn` lancé à la main) :
@@ -497,7 +498,7 @@ Le DNS suit la même logique : `push "dhcp-option DNS ADRESSE"` ; sous Linux un 
 | `Peer Connection Initiated with [AF_INET]A.B.C.D:port` | poignée de main TLS réussie avec ce pair |
 | `TLS Error: TLS key negotiation failed to occur within 60 seconds` | le pair ne répond pas : adresse, port, pare-feu, `ta.key` différente (`tls-crypt unwrap error`) |
 | `VERIFY ERROR: depth=0, error=unable to get local issuer certificate` | certificat signé par une autre CA |
-| `VERIFY ERROR: … error=certificate revoked` / `CRL CHECK FAILED` | certificat dans la CRL |
+| `VERIFY ERROR: … error=certificate revoked` | certificat dans la CRL |
 | `VERIFY ERROR: … remote-cert-tls` / `Certificate does not have key usage extension` | le pair n'a pas un certificat de serveur |
 | `Options error: …` | erreur de syntaxe ou fichier introuvable dans la configuration |
 | `Cannot ioctl TUNSETIFF tun: Operation not permitted` | pas de droit sur `/dev/net/tun` |
@@ -757,10 +758,10 @@ _DROPDOWN_RE = re.compile(r"@@\{\w+(?:~\d*)?:>([^}]*)\}@@")
 
 
 def _option_labels(lang: str) -> Dict[str, str]:
-    """{option: label} of the dropdowns of the *lang* texts of _TRANSLATIONS (`label>>>option`: the English
-    forms show the label and store the French option)."""
+    """{option: label} of the dropdowns of the *lang* texts (`label>>>option`: the forms show the label and
+    store the option, a French text); the French texts are the keys of _TRANSLATIONS['en']."""
     labels = {}
-    for text in _TRANSLATIONS.get(lang, {}).values():
+    for text in _TRANSLATIONS['en'] if lang == default_language else _TRANSLATIONS.get(lang, {}).values():
         for options in _DROPDOWN_RE.findall(text):
             for option in options.split('|'):
                 label, sep, value = option.rpartition('>>>')
@@ -771,11 +772,11 @@ def _option_labels(lang: str) -> Dict[str, str]:
 
 def _with_answers(text: TranslatedText, answers: Dict[str, str], **values) -> TranslatedText:
     """*text* (a tr() text) formatted with *values* and the right *answers* of a form (the French options),
-    in the language of each version: in English, an option is printed with its English label; a dict
+    in the language of each version: an option is printed with its label in that language; a dict
     value gives one value per language (the comments of a configuration file)."""
     result = {}
     for lang, version in text.items():
-        labels = _option_labels(lang) if lang != default_language else {}
+        labels = _option_labels(lang)
         result[lang] = version.format(**{k: v[lang] if isinstance(v, dict) else v for k, v in values.items()},
                                       **{k: labels.get(v, v) for k, v in answers.items()})
     return TranslatedText(result)
@@ -1407,7 +1408,8 @@ explicit-exit-notify 1
 ```
 
 Démarrez-le : `systemctl enable --now openvpn-server@server`, puis `journalctl -u
-openvpn-server@server`, `ip a show tun0`, `ss -ulnp`.
+openvpn-server@server`, `ss -ulnp` et `ip -br -4 a` (le serveur prend la première interface `tun` libre :
+`tun1` si le tunnel de la partie 1 tient déjà `tun0`).
 
 **2.** Depuis `ca`, transférez sur `nomade` (dans `/etc/openvpn/client/`) les fichiers `ca.crt`,
 `nomade.crt`, `nomade.key` et `ta.key`.
@@ -1509,11 +1511,13 @@ parties 4, 5 et 7 y ajoutent leurs directives) :
 ```
 {client_conf}```
 
-- `server` donne `{vpn_srv}` à `tun0` du serveur ; le nomade reçoit une adresse de `{vpn}` et une route
+- `server` donne `{vpn_srv}` à l'interface `tun` du serveur (`tun1` quand le tunnel de la partie 1 tient
+  `tun0`) ; le nomade reçoit une adresse de `{vpn}` et une route
   vers ce réseau par `tun0`. La ligne `status … 10` remplace celle de l'unité (toutes les 60 s) :
   le fichier d'état est à jour pour l'évaluation.
 - Évalué : `openvpn` écoute en UDP {vpn_port} ; les directives (`server`, `topology subnet`, `dh none`,
-  `tls-crypt`, `user`/`group`, `persist-*`, `keepalive`, `explicit-exit-notify`) ; `tun0` = `{vpn_srv}` ;
+  `tls-crypt`, `user`/`group`, `persist-*`, `keepalive`, `explicit-exit-notify`) ; `{vpn_srv}` sur
+  une interface `tun` de `srv` ;
   `nomade` dans le fichier d'état et une adresse de `{vpn}` sur son `tun0` ; `ping` du nomade vers
   `{vpn_srv}` ; la sonde (certificat `sre-sonde` signé par la CA + `ta.key` du serveur) obtient
   `Initialization Sequence Completed` ; sur le `wan`, du trafic UDP {vpn_port} du nomade vers `{srv_wan}`
@@ -1552,7 +1556,7 @@ parties 4, 5 et 7 y ajoutent leurs directives) :
         self.add_grade_element(
             title=no_tr("srv_tun0"), max_grade=1, grade_part=part3,
             grade=int(_has_tun_address(addrs['srv'], d.ips.vpn_srv.ip)),
-            description=tr("tun0 du serveur porte {ip}").format(ip=d.ips.vpn_srv.ip),
+            description=tr("une interface tun du serveur porte {ip}").format(ip=d.ips.vpn_srv.ip),
         )
         self.add_grade_element(
             title=no_tr("nomade_directives"), max_grade=2, grade_part=part3,
@@ -1655,7 +1659,7 @@ curl http://{m1}/
 - phrase lue dans `http://m1/secret.txt` : @@{secret:.+}@@
 - l'adresse « client » affichée par `http://m1/` est : @@{src_seen:>l'adresse VPN du nomade|l'adresse publique du nomade|l'adresse de srv sur lana}@@
 - pourquoi la réponse de `m1` retrouve-t-elle le nomade sans route ajoutée sur `m1` ?
-  @@{return:>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par tun0|srv fait du NAT vers lana|le nomade est directement sur lana}@@
+  @@{return:>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par son interface tun>>>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par tun0|srv fait du NAT vers lana|le nomade est directement sur lana}@@
 """)
             + hint(tr("""
 **Indice 1.** La phrase est le texte que renvoie le premier `curl`, à recopier en entier. Pour la
@@ -1667,9 +1671,10 @@ deuxième réponse, cherchez l'adresse de la ligne `client=` parmi celles qu'aff
 **Solution.** Dans `server.conf` : `push "route {lana_addr} {lana_mask}"`, puis sur `srv`
 `sysctl -w net.ipv4.ip_forward=1` et `echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf`.
 
-- Sans forwarding, `srv` reçoit les paquets du nomade pour `m1` sur `tun0` mais ne les transmet pas sur
+- Sans forwarding, `srv` reçoit les paquets du nomade pour `m1` par le tunnel (`ip route` dit laquelle de
+  ses interfaces `tun` porte `{vpn}` : `tun1` si celui de la partie 1 tourne) mais ne les transmet pas sur
   `eth1`. Le retour marche parce que `m1` envoie sa réponse à son routeur par défaut `srv`
-  ({srv_lana}), qui a une route vers `{vpn}` par `tun0` (ajoutée par `server`).
+  ({srv_lana}), qui a une route vers `{vpn}` par cette même interface (ajoutée par `server`).
 - `m1` voit l'adresse **VPN** du nomade (une adresse de `{vpn}`) : pas de NAT à cette étape.
 - Évalué : la directive `push route`, la route vers `{lana}` par `tun0` sur `nomade`, `ip_forward` sur
   `srv`, un `ping` de `nomade` vers `m1`, et la page `http://{m1}/` vue du nomade (adresse client dans `{vpn}`).
@@ -1818,8 +1823,8 @@ curl http://{m2}/secret.txt
                   lanb_mask=_mask(lanb), m2=d.ips.m2.ip), level=3)
             + tr("""
 - phrase lue dans `http://m2/secret.txt` depuis `nomade` : @@{secret:.+}@@
-- `iroute` dans `ccd/siteb` renseigne : @@{iroute:>OpenVPN : quel client est la passerelle de ce réseau|le noyau du serveur : envoyer ces paquets dans tun0|le client : la route à installer chez lui}@@
-- `route` dans `server.conf` renseigne : @@{route:>le noyau du serveur : envoyer ces paquets dans tun0|OpenVPN : quel client est la passerelle de ce réseau|le client : la route à installer chez lui}@@
+- `iroute` dans `ccd/siteb` renseigne : @@{iroute:>OpenVPN : quel client est la passerelle de ce réseau|le noyau du serveur : envoyer ces paquets dans le tunnel>>>le noyau du serveur : envoyer ces paquets dans tun0|le client : la route à installer chez lui}@@
+- `route` dans `server.conf` renseigne : @@{route:>le noyau du serveur : envoyer ces paquets dans le tunnel>>>le noyau du serveur : envoyer ces paquets dans tun0|OpenVPN : quel client est la passerelle de ce réseau|le client : la route à installer chez lui}@@
 - si la ligne `push "route …"` vers `lanb` était dans `server.conf` plutôt que dans `ccd/nomade` :
   @@{ccd_push:>gwb aurait une route vers son propre LAN par le tunnel|rien ne changerait|le nomade perdrait sa route vers lana}@@
 """)
@@ -1839,17 +1844,19 @@ Sur `srv`, dans `server.conf` : `client-config-dir ccd` et `route {lanb_addr} {l
 `/etc/openvpn/server/ccd/siteb` : `{ccd_siteb}` ; `/etc/openvpn/server/ccd/nomade` :
 `{ccd_nomade}` ; `sysctl -w net.ipv4.ip_forward=1` sur `gwb`.
 
-- `iroute` est le routage **interne** d'OpenVPN (vers quel client envoyer un paquet qui sort de `tun0`),
-  `route` celui du **noyau** (envoyer dans `tun0` les paquets pour `lanb`). Les deux sont nécessaires.
+- `iroute` est le routage **interne** d'OpenVPN (vers quel client envoyer un paquet que le noyau lui confie),
+  `route` celui du **noyau** (envoyer dans l'interface `tun` du serveur les paquets pour `lanb`). Les deux
+  sont nécessaires.
   Le fichier d'état montre alors `ROUTING_TABLE,{lanb},siteb,…`.
-- `m2` → `m1` : `gwb` (routeur par défaut de `m2`) a reçu la route vers `lana` par `tun0` (`push route`
+- `m2` → `m1` : `gwb` (routeur par défaut de `m2`) a reçu la route vers `lana` par le tunnel (`push route`
   de la partie 4), `srv` route vers `eth1`. `m1` → `m2` : `srv` (routeur par défaut de `m1`) envoie dans
-  `tun0` (`route`), OpenVPN choisit le client `siteb` (`iroute`), `gwb` route vers `eth1`.
+  le tunnel (`route`), OpenVPN choisit le client `siteb` (`iroute`), `gwb` route vers `eth1`.
+- Sur `srv` comme sur `gwb`, le tunnel de la partie 1 tient `tun0` : celui-ci est `tun1`.
 - `nomade` → `m2` : route poussée par `ccd/nomade`, puis `srv` route entre ses deux clients grâce à
   `ip_forward` (sans `client-to-client`).
 - Évalué : `siteb` dans le fichier d'état, `client-config-dir` + `iroute`, `route` + la route du noyau de
-  `srv` vers `{lanb}` par `tun0`, `ROUTING_TABLE`, `ip_forward` sur `gwb`, la route de `gwb` vers `lana`
-  par `tun0`, les trois `ping` (`m2`→`m1`, `m1`→`m2`, `nomade`→`m2`).
+  `srv` vers `{lanb}` par une interface `tun`, `ROUTING_TABLE`, `ip_forward` sur `gwb`, la route de `gwb`
+  vers `lana` par une interface `tun`, les trois `ping` (`m2`→`m1`, `m1`→`m2`, `nomade`→`m2`).
 - Phrase secrète de `m2` : « {secret} ».
 """).format(client_conf=self.net_scheme.client_conf('siteb'), lanb_addr=lanb.network_address, lanb_mask=_mask(lanb),
             ccd_siteb=self.net_scheme.ccd_siteb().strip(), ccd_nomade=self.net_scheme.ccd_nomade(part=5).strip(), lanb=lanb,
@@ -1874,7 +1881,7 @@ Sur `srv`, dans `server.conf` : `client-config-dir ccd` et `route {lanb_addr} {l
             title=no_tr("srv_route_lanb"), max_grade=2, grade_part=part5,
             grade=int(config_has(srv_conf, 'route', str(lanb.network_address), _mask(lanb)))
                   + int(_route_dev(routes['srv'], lanb).startswith('tun')),
-            description=tr("route {lanb} dans server.conf et dans la table de routage de srv (par tun0)").format(lanb=lanb),
+            description=tr("route {lanb} dans server.conf et dans la table de routage de srv (par son interface tun)").format(lanb=lanb),
         )
         self.add_grade_element(
             title=no_tr("status_routing_table"), max_grade=1, grade_part=part5,
@@ -1884,7 +1891,7 @@ Sur `srv`, dans `server.conf` : `client-config-dir ccd` et `route {lanb_addr} {l
         self.add_grade_element(
             title=no_tr("gwb_forward_route"), max_grade=2, grade_part=part5,
             grade=int(forward['gwb']) + int(_route_dev(routes['gwb'], lana).startswith('tun')),
-            description=tr("ip_forward sur gwb ; route de gwb vers lana par tun0 (poussée par le serveur)"),
+            description=tr("ip_forward sur gwb ; route de gwb vers lana par le tunnel (poussée par le serveur)"),
         )
         self.add_grade_element(
             title=no_tr("ping_site_a_site"), max_grade=6, grade_part=part5,
@@ -2086,7 +2093,9 @@ Le portable de l'utilisateur `ancien` a été volé : son certificat doit être 
    serveur tourne sous `nobody` et relit ce fichier — et ajoutez `crl-verify crl.pem` à
    `server.conf` ; relancez le serveur.
 3. Vérifiez que `nomade` et `siteb` se reconnectent, puis testez le certificat révoqué, par
-   exemple depuis `nomade` avec les fichiers `ancien.crt` / `ancien.key` copiés dans `/root` :
+   exemple depuis `nomade`, avec le certificat et la clé de `ancien` copiés dans `/root` sous les noms
+   `ancien.crt` et `ancien.key`. `revoke` a déplacé le certificat dans `pki/revoked/certs_by_serial/`,
+   sous son numéro de série ; la clé est restée dans `pki/private/`. Lancez :
    `openvpn --client --dev tun --proto udp --remote {srv_wan} {vpn_port} --nobind --ca
    /etc/openvpn/client/ca.crt --cert /root/ancien.crt --key /root/ancien.key --tls-crypt
    /etc/openvpn/client/ta.key --remote-cert-tls server --route-nopull --verb 3` (arrêt par
@@ -2102,8 +2111,9 @@ refusé sont dans la section @@ref:diagnostic@@.
 
 - L'ordre compte : une CRL créée **avant** la révocation ne contient pas le certificat. Le
   `Serial Number` qu'affiche `openssl crl` doit être celui de la ligne `ancien` de `pki/index.txt`.
-- `revoke` retire `ancien.crt` de `pki/issued` : il est désormais dans `pki/revoked/certs_by_serial/`,
-  sous son numéro de série. La clé reste dans `pki/private`.
+- `cp: cannot stat 'pki/issued/ancien.crt'` : `revoke` l'a retiré de ce répertoire. Si
+  `pki/revoked/certs_by_serial/` contient plusieurs fichiers, le bon porte le numéro de série de la ligne
+  `ancien` de `pki/index.txt`.
 - `--crl-verify fails with 'crl.pem': No such file or directory` : copiez le fichier avant de relancer
   le serveur.
 - Plus aucun client ne se connecte et le journal du serveur dit `CRL: cannot read: crl.pem` : le fichier
@@ -2151,7 +2161,7 @@ journalctl -u openvpn-server@server | grep ancien
 """).format(passphrase=d.ca_passphrase), level=3)
             + tr("""
 - lettre qui marque un certificat révoqué dans `pki/index.txt` : @@{letter:>V|R|E}@@
-- ce que le journal du **serveur** affiche pour le client révoqué : @@{log:>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
+- ce que le journal du **serveur** affiche pour le client révoqué : @@{log:>VERIFY ERROR … certificate revoked>>>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
 - faut-il redémarrer le serveur après avoir recopié une nouvelle CRL ? @@{restart:>non : la CRL est relue à chaque connexion si le fichier a changé|oui, toujours|oui, et redémarrer aussi les clients}@@
 - la révocation coupe-t-elle une session de `ancien` déjà ouverte ? @@{session:>non, à la prochaine renégociation TLS (reneg-sec) ou au redémarrage du serveur|oui, immédiatement|oui, au prochain paquet de données}@@
 """)
@@ -2170,8 +2180,9 @@ sur `srv` : `cp /shared/crl.pem /etc/openvpn/server/ && chmod 644 /etc/openvpn/s
   liste son numéro de série. Côté serveur : `VERIFY ERROR: depth=0, error=certificate revoked` puis
   `TLS Error`, et côté client la poignée de main échoue.
 - Le fichier `crl.pem` est relu à chaque nouvelle connexion quand son horodatage change : pas de
-  redémarrage, mais il faut recopier la CRL à chaque révocation. Lisible par `nobody` (mode 644), sinon
-  le serveur refuse **tous** les clients après le passage à `user nobody`.
+  redémarrage, mais il faut recopier la CRL à chaque révocation. Elle doit être lisible par `nobody`
+  (mode 644) : au démarrage, le serveur la lit encore en `root` ; mais dès que le fichier change pendant
+  qu'il tourne, il la relit sous `nobody` et, s'il ne peut pas, refuse **tous** les clients.
 - Évalué : `R` pour `ancien` dans `index.txt`, `crl.pem` signé par la CA contenant la série de `ancien`
   (sur `ca` et sur `srv`), `crl-verify` dans `server.conf`, et la sonde : refusée avec le certificat
   `ancien`, acceptée avec le sien.
@@ -2771,7 +2782,8 @@ DNS follows the same logic: `push "dhcp-option DNS ADDRESS"`; on Linux a script
   entre les deux adresses publiques ; ni les adresses internes ni les protocoles transportés ne sont
   visibles. Wireshark décode l'en-tête OpenVPN (type de paquet : `P_CONTROL`, `P_DATA_V2`…) mais pas
   le contenu.
-- **Sur une extrémité** : `ip a show tun0` (adresse du tunnel), `ip route` (routes vers `tun0`,
+- **Sur une extrémité** : `ip a show tun0` (adresse du tunnel ; un second tunnel sur la même machine
+  s'appelle `tun1`, `ip -br -4 a` les montre tous), `ip route` (routes vers `tun0`,
   routes `0.0.0.0/1` et `128.0.0.0/1` d'un tunnel complet), `ss -ulnp` (le serveur écoute sur
   1194), `tcpdump -ni tun0` (le trafic **en clair** dans le tunnel).
 - **Le journal** (`journalctl -u openvpn-server@server`, ou la sortie d'`openvpn` lancé à la main) :
@@ -2782,7 +2794,7 @@ DNS follows the same logic: `push "dhcp-option DNS ADDRESS"`; on Linux a script
 | `Peer Connection Initiated with [AF_INET]A.B.C.D:port` | poignée de main TLS réussie avec ce pair |
 | `TLS Error: TLS key negotiation failed to occur within 60 seconds` | le pair ne répond pas : adresse, port, pare-feu, `ta.key` différente (`tls-crypt unwrap error`) |
 | `VERIFY ERROR: depth=0, error=unable to get local issuer certificate` | certificat signé par une autre CA |
-| `VERIFY ERROR: … error=certificate revoked` / `CRL CHECK FAILED` | certificat dans la CRL |
+| `VERIFY ERROR: … error=certificate revoked` | certificat dans la CRL |
 | `VERIFY ERROR: … remote-cert-tls` / `Certificate does not have key usage extension` | le pair n'a pas un certificat de serveur |
 | `Options error: …` | erreur de syntaxe ou fichier introuvable dans la configuration |
 | `Cannot ioctl TUNSETIFF tun: Operation not permitted` | pas de droit sur `/dev/net/tun` |
@@ -2798,7 +2810,8 @@ UDP 1194, routage asymétrique (chemin du retour oublié), MTU (grands paquets p
   two public addresses; neither the inner addresses nor the carried protocols are visible.
   Wireshark decodes the OpenVPN header (packet type: `P_CONTROL`, `P_DATA_V2`…) but not the
   content.
-- **On an end point**: `ip a show tun0` (address of the tunnel), `ip route` (routes through `tun0`,
+- **On an end point**: `ip a show tun0` (address of the tunnel; a second tunnel on the same machine is
+  called `tun1`, `ip -br -4 a` shows them all), `ip route` (routes through `tun0`,
   routes `0.0.0.0/1` and `128.0.0.0/1` of a full tunnel), `ss -ulnp` (the server listens on 1194),
   `tcpdump -ni tun0` (the traffic **in the clear** inside the tunnel).
 - **The log** (`journalctl -u openvpn-server@server`, or the output of `openvpn` started by hand):
@@ -2809,7 +2822,7 @@ UDP 1194, routage asymétrique (chemin du retour oublié), MTU (grands paquets p
 | `Peer Connection Initiated with [AF_INET]A.B.C.D:port` | TLS handshake successful with this peer |
 | `TLS Error: TLS key negotiation failed to occur within 60 seconds` | the peer does not answer: address, port, firewall, different `ta.key` (`tls-crypt unwrap error`) |
 | `VERIFY ERROR: depth=0, error=unable to get local issuer certificate` | certificate signed by another CA |
-| `VERIFY ERROR: … error=certificate revoked` / `CRL CHECK FAILED` | certificate in the CRL |
+| `VERIFY ERROR: … error=certificate revoked` | certificate in the CRL |
 | `VERIFY ERROR: … remote-cert-tls` / `Certificate does not have key usage extension` | the peer does not have a server certificate |
 | `Options error: …` | syntax error or file not found in the configuration |
 | `Cannot ioctl TUNSETIFF tun: Operation not permitted` | no permission on `/dev/net/tun` |
@@ -3506,7 +3519,8 @@ explicit-exit-notify 1
 ```
 
 Démarrez-le : `systemctl enable --now openvpn-server@server`, puis `journalctl -u
-openvpn-server@server`, `ip a show tun0`, `ss -ulnp`.
+openvpn-server@server`, `ss -ulnp` et `ip -br -4 a` (le serveur prend la première interface `tun` libre :
+`tun1` si le tunnel de la partie 1 tient déjà `tun0`).
 
 **2.** Depuis `ca`, transférez sur `nomade` (dans `/etc/openvpn/client/`) les fichiers `ca.crt`,
 `nomade.crt`, `nomade.key` et `ta.key`.
@@ -3560,7 +3574,8 @@ explicit-exit-notify 1
 ```
 
 Start it: `systemctl enable --now openvpn-server@server`, then `journalctl -u
-openvpn-server@server`, `ip a show tun0`, `ss -ulnp`.
+openvpn-server@server`, `ss -ulnp` and `ip -br -4 a` (the server takes the first free `tun` interface:
+`tun1` if the tunnel of part 1 already holds `tun0`).
 
 **2.** From `ca`, transfer to `nomade` (into `/etc/openvpn/client/`) the files `ca.crt`,
 `nomade.crt`, `nomade.key` and `ta.key`.
@@ -3714,11 +3729,13 @@ parties 4, 5 et 7 y ajoutent leurs directives) :
 ```
 {client_conf}```
 
-- `server` donne `{vpn_srv}` à `tun0` du serveur ; le nomade reçoit une adresse de `{vpn}` et une route
+- `server` donne `{vpn_srv}` à l'interface `tun` du serveur (`tun1` quand le tunnel de la partie 1 tient
+  `tun0`) ; le nomade reçoit une adresse de `{vpn}` et une route
   vers ce réseau par `tun0`. La ligne `status … 10` remplace celle de l'unité (toutes les 60 s) :
   le fichier d'état est à jour pour l'évaluation.
 - Évalué : `openvpn` écoute en UDP {vpn_port} ; les directives (`server`, `topology subnet`, `dh none`,
-  `tls-crypt`, `user`/`group`, `persist-*`, `keepalive`, `explicit-exit-notify`) ; `tun0` = `{vpn_srv}` ;
+  `tls-crypt`, `user`/`group`, `persist-*`, `keepalive`, `explicit-exit-notify`) ; `{vpn_srv}` sur
+  une interface `tun` de `srv` ;
   `nomade` dans le fichier d'état et une adresse de `{vpn}` sur son `tun0` ; `ping` du nomade vers
   `{vpn_srv}` ; la sonde (certificat `sre-sonde` signé par la CA + `ta.key` du serveur) obtient
   `Initialization Sequence Completed` ; sur le `wan`, du trafic UDP {vpn_port} du nomade vers `{srv_wan}`
@@ -3736,11 +3753,13 @@ parts 4, 5 and 7 add their directives to it):
 ```
 {client_conf}```
 
-- `server` gives `{vpn_srv}` to the `tun0` of the server; `nomade` receives an address of `{vpn}`
+- `server` gives `{vpn_srv}` to the `tun` interface of the server (`tun1` when the tunnel of part 1 holds
+  `tun0`); `nomade` receives an address of `{vpn}`
   and a route to that network through `tun0`. The `status … 10` line replaces that of the unit
   (every 60 s): the status file is up to date for the evaluation.
 - Evaluated: `openvpn` listens on UDP {vpn_port}; the directives (`server`, `topology subnet`, `dh none`,
-  `tls-crypt`, `user`/`group`, `persist-*`, `keepalive`, `explicit-exit-notify`); `tun0` = `{vpn_srv}`;
+  `tls-crypt`, `user`/`group`, `persist-*`, `keepalive`, `explicit-exit-notify`); `{vpn_srv}` on a
+  `tun` interface of `srv`;
   `nomade` in the status file and an address of `{vpn}` on its `tun0`; `ping` from `nomade` to
   `{vpn_srv}`; the probe (certificate `sre-sonde` signed by the CA + the server's `ta.key`) gets
   `Initialization Sequence Completed`; on the `wan`, UDP {vpn_port} traffic from `nomade` to `{srv_wan}`
@@ -3749,7 +3768,7 @@ parts 4, 5 and 7 add their directives to it):
 """,
     "openvpn écoute en UDP {port} sur srv (openvpn-server@server)": "openvpn listens on UDP {port} on srv (openvpn-server@server)",
     "server.conf : server + topology subnet ; dh none + tls-crypt ; user/group + persist ; keepalive + explicit-exit-notify": "server.conf: server + topology subnet; dh none + tls-crypt; user/group + persist; keepalive + explicit-exit-notify",
-    "tun0 du serveur porte {ip}": "the tun0 of the server holds {ip}",
+    "une interface tun du serveur porte {ip}": "a tun interface of the server holds {ip}",
     "nomade.conf : client + remote ; remote-cert-tls server + tls-crypt + nobind": "nomade.conf: client + remote; remote-cert-tls server + tls-crypt + nobind",
     "nomade dans le fichier d'état du serveur ; son tun0 a une adresse du réseau du VPN": "nomade in the status file of the server; its tun0 has an address of the VPN network",
     "ping de nomade vers l'adresse VPN du serveur": "ping from nomade to the VPN address of the server",
@@ -3862,12 +3881,12 @@ curl http://{m1}/
 - phrase lue dans `http://m1/secret.txt` : @@{secret:.+}@@
 - l'adresse « client » affichée par `http://m1/` est : @@{src_seen:>l'adresse VPN du nomade|l'adresse publique du nomade|l'adresse de srv sur lana}@@
 - pourquoi la réponse de `m1` retrouve-t-elle le nomade sans route ajoutée sur `m1` ?
-  @@{return:>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par tun0|srv fait du NAT vers lana|le nomade est directement sur lana}@@
+  @@{return:>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par son interface tun>>>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par tun0|srv fait du NAT vers lana|le nomade est directement sur lana}@@
 """: """
 - sentence read in `http://m1/secret.txt`: @@{secret:.+}@@
 - the "client" address shown by `http://m1/` is: @@{src_seen:>the VPN address of nomade>>>l'adresse VPN du nomade|the public address of nomade>>>l'adresse publique du nomade|the address of srv on lana>>>l'adresse de srv sur lana}@@
 - why does the reply of `m1` find its way back to `nomade` without any route added on `m1`?
-  @@{return:>m1 has srv as its default router, which knows the VPN network through tun0>>>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par tun0|srv does NAT towards lana>>>srv fait du NAT vers lana|nomade is directly on lana>>>le nomade est directement sur lana}@@
+  @@{return:>m1 has srv as its default router, which knows the VPN network through its tun interface>>>m1 a srv pour routeur par défaut, qui connaît le réseau du VPN par tun0|srv does NAT towards lana>>>srv fait du NAT vers lana|nomade is directly on lana>>>le nomade est directement sur lana}@@
 """,
     """
 **Indice 1.** La phrase est le texte que renvoie le premier `curl`, à recopier en entier. Pour la
@@ -3884,9 +3903,10 @@ the next machine.
 **Solution.** Dans `server.conf` : `push "route {lana_addr} {lana_mask}"`, puis sur `srv`
 `sysctl -w net.ipv4.ip_forward=1` et `echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf`.
 
-- Sans forwarding, `srv` reçoit les paquets du nomade pour `m1` sur `tun0` mais ne les transmet pas sur
+- Sans forwarding, `srv` reçoit les paquets du nomade pour `m1` par le tunnel (`ip route` dit laquelle de
+  ses interfaces `tun` porte `{vpn}` : `tun1` si celui de la partie 1 tourne) mais ne les transmet pas sur
   `eth1`. Le retour marche parce que `m1` envoie sa réponse à son routeur par défaut `srv`
-  ({srv_lana}), qui a une route vers `{vpn}` par `tun0` (ajoutée par `server`).
+  ({srv_lana}), qui a une route vers `{vpn}` par cette même interface (ajoutée par `server`).
 - `m1` voit l'adresse **VPN** du nomade (une adresse de `{vpn}`) : pas de NAT à cette étape.
 - Évalué : la directive `push route`, la route vers `{lana}` par `tun0` sur `nomade`, `ip_forward` sur
   `srv`, un `ping` de `nomade` vers `m1`, et la page `http://{m1}/` vue du nomade (adresse client dans `{vpn}`).
@@ -3895,9 +3915,10 @@ the next machine.
 **Solution.** In `server.conf`: `push "route {lana_addr} {lana_mask}"`, then on `srv`
 `sysctl -w net.ipv4.ip_forward=1` and `echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf`.
 
-- Without forwarding, `srv` receives the packets of `nomade` for `m1` on `tun0` but does not pass
+- Without forwarding, `srv` receives the packets of `nomade` for `m1` through the tunnel (`ip route` tells
+  which of its `tun` interfaces holds `{vpn}`: `tun1` if that of part 1 is running) but does not pass
   them on to `eth1`. The return works because `m1` sends its reply to its default router `srv`
-  ({srv_lana}), which has a route to `{vpn}` through `tun0` (added by `server`).
+  ({srv_lana}), which has a route to `{vpn}` through that same interface (added by `server`).
 - `m1` sees the **VPN** address of `nomade` (an address of `{vpn}`): no NAT at this stage.
 - Evaluated: the `push route` directive, the route to `{lana}` through `tun0` on `nomade`, `ip_forward` on
   `srv`, a `ping` from `nomade` to `m1`, and the page `http://{m1}/` seen from `nomade` (client address in `{vpn}`).
@@ -4090,14 +4111,14 @@ curl http://{m2}/secret.txt
 """,
     """
 - phrase lue dans `http://m2/secret.txt` depuis `nomade` : @@{secret:.+}@@
-- `iroute` dans `ccd/siteb` renseigne : @@{iroute:>OpenVPN : quel client est la passerelle de ce réseau|le noyau du serveur : envoyer ces paquets dans tun0|le client : la route à installer chez lui}@@
-- `route` dans `server.conf` renseigne : @@{route:>le noyau du serveur : envoyer ces paquets dans tun0|OpenVPN : quel client est la passerelle de ce réseau|le client : la route à installer chez lui}@@
+- `iroute` dans `ccd/siteb` renseigne : @@{iroute:>OpenVPN : quel client est la passerelle de ce réseau|le noyau du serveur : envoyer ces paquets dans le tunnel>>>le noyau du serveur : envoyer ces paquets dans tun0|le client : la route à installer chez lui}@@
+- `route` dans `server.conf` renseigne : @@{route:>le noyau du serveur : envoyer ces paquets dans le tunnel>>>le noyau du serveur : envoyer ces paquets dans tun0|OpenVPN : quel client est la passerelle de ce réseau|le client : la route à installer chez lui}@@
 - si la ligne `push "route …"` vers `lanb` était dans `server.conf` plutôt que dans `ccd/nomade` :
   @@{ccd_push:>gwb aurait une route vers son propre LAN par le tunnel|rien ne changerait|le nomade perdrait sa route vers lana}@@
 """: """
 - sentence read in `http://m2/secret.txt` from `nomade`: @@{secret:.+}@@
-- `iroute` in `ccd/siteb` tells: @@{iroute:>OpenVPN: which client is the gateway of this network>>>OpenVPN : quel client est la passerelle de ce réseau|the kernel of the server: send these packets into tun0>>>le noyau du serveur : envoyer ces paquets dans tun0|the client: the route to install on its side>>>le client : la route à installer chez lui}@@
-- `route` in `server.conf` tells: @@{route:>the kernel of the server: send these packets into tun0>>>le noyau du serveur : envoyer ces paquets dans tun0|OpenVPN: which client is the gateway of this network>>>OpenVPN : quel client est la passerelle de ce réseau|the client: the route to install on its side>>>le client : la route à installer chez lui}@@
+- `iroute` in `ccd/siteb` tells: @@{iroute:>OpenVPN: which client is the gateway of this network>>>OpenVPN : quel client est la passerelle de ce réseau|the kernel of the server: send these packets into the tunnel>>>le noyau du serveur : envoyer ces paquets dans tun0|the client: the route to install on its side>>>le client : la route à installer chez lui}@@
+- `route` in `server.conf` tells: @@{route:>the kernel of the server: send these packets into the tunnel>>>le noyau du serveur : envoyer ces paquets dans tun0|OpenVPN: which client is the gateway of this network>>>OpenVPN : quel client est la passerelle de ce réseau|the client: the route to install on its side>>>le client : la route à installer chez lui}@@
 - if the `push "route …"` line to `lanb` were in `server.conf` rather than in `ccd/nomade`:
   @@{ccd_push:>gwb would have a route to its own LAN through the tunnel>>>gwb aurait une route vers son propre LAN par le tunnel|nothing would change>>>rien ne changerait|nomade would lose its route to lana>>>le nomade perdrait sa route vers lana}@@
 """,
@@ -4122,17 +4143,19 @@ Sur `srv`, dans `server.conf` : `client-config-dir ccd` et `route {lanb_addr} {l
 `/etc/openvpn/server/ccd/siteb` : `{ccd_siteb}` ; `/etc/openvpn/server/ccd/nomade` :
 `{ccd_nomade}` ; `sysctl -w net.ipv4.ip_forward=1` sur `gwb`.
 
-- `iroute` est le routage **interne** d'OpenVPN (vers quel client envoyer un paquet qui sort de `tun0`),
-  `route` celui du **noyau** (envoyer dans `tun0` les paquets pour `lanb`). Les deux sont nécessaires.
+- `iroute` est le routage **interne** d'OpenVPN (vers quel client envoyer un paquet que le noyau lui confie),
+  `route` celui du **noyau** (envoyer dans l'interface `tun` du serveur les paquets pour `lanb`). Les deux
+  sont nécessaires.
   Le fichier d'état montre alors `ROUTING_TABLE,{lanb},siteb,…`.
-- `m2` → `m1` : `gwb` (routeur par défaut de `m2`) a reçu la route vers `lana` par `tun0` (`push route`
+- `m2` → `m1` : `gwb` (routeur par défaut de `m2`) a reçu la route vers `lana` par le tunnel (`push route`
   de la partie 4), `srv` route vers `eth1`. `m1` → `m2` : `srv` (routeur par défaut de `m1`) envoie dans
-  `tun0` (`route`), OpenVPN choisit le client `siteb` (`iroute`), `gwb` route vers `eth1`.
+  le tunnel (`route`), OpenVPN choisit le client `siteb` (`iroute`), `gwb` route vers `eth1`.
+- Sur `srv` comme sur `gwb`, le tunnel de la partie 1 tient `tun0` : celui-ci est `tun1`.
 - `nomade` → `m2` : route poussée par `ccd/nomade`, puis `srv` route entre ses deux clients grâce à
   `ip_forward` (sans `client-to-client`).
 - Évalué : `siteb` dans le fichier d'état, `client-config-dir` + `iroute`, `route` + la route du noyau de
-  `srv` vers `{lanb}` par `tun0`, `ROUTING_TABLE`, `ip_forward` sur `gwb`, la route de `gwb` vers `lana`
-  par `tun0`, les trois `ping` (`m2`→`m1`, `m1`→`m2`, `nomade`→`m2`).
+  `srv` vers `{lanb}` par une interface `tun`, `ROUTING_TABLE`, `ip_forward` sur `gwb`, la route de `gwb`
+  vers `lana` par une interface `tun`, les trois `ping` (`m2`→`m1`, `m1`→`m2`, `nomade`→`m2`).
 - Phrase secrète de `m2` : « {secret} ».
 """: """
 **Solution.** `/etc/openvpn/client/siteb.conf` on `gwb`:
@@ -4144,24 +4167,25 @@ On `srv`, in `server.conf`: `client-config-dir ccd` and `route {lanb_addr} {lanb
 `/etc/openvpn/server/ccd/siteb`: `{ccd_siteb}`; `/etc/openvpn/server/ccd/nomade`:
 `{ccd_nomade}`; `sysctl -w net.ipv4.ip_forward=1` on `gwb`.
 
-- `iroute` is the **internal** routing of OpenVPN (to which client to send a packet read from
-  `tun0`), `route` that of the **kernel** (send the packets for `lanb` into `tun0`). Both are
-  needed. The status file then shows `ROUTING_TABLE,{lanb},siteb,…`.
-- `m2` → `m1`: `gwb` (default router of `m2`) received the route to `lana` through `tun0` (`push route`
+- `iroute` is the **internal** routing of OpenVPN (to which client to send a packet the kernel
+  hands over), `route` that of the **kernel** (send the packets for `lanb` into the `tun` interface of the
+  server). Both are needed. The status file then shows `ROUTING_TABLE,{lanb},siteb,…`.
+- `m2` → `m1`: `gwb` (default router of `m2`) received the route to `lana` through the tunnel (`push route`
   of part 4), `srv` routes to `eth1`. `m1` → `m2`: `srv` (default router of `m1`) sends into
-  `tun0` (`route`), OpenVPN picks the client `siteb` (`iroute`), `gwb` routes to `eth1`.
+  the tunnel (`route`), OpenVPN picks the client `siteb` (`iroute`), `gwb` routes to `eth1`.
+- On `srv` as on `gwb`, the tunnel of part 1 holds `tun0`: this one is `tun1`.
 - `nomade` → `m2`: route pushed by `ccd/nomade`, then `srv` routes between its two clients thanks
   to `ip_forward` (without `client-to-client`).
 - Evaluated: `siteb` in the status file, `client-config-dir` + `iroute`, `route` + the kernel route of
-  `srv` to `{lanb}` through `tun0`, `ROUTING_TABLE`, `ip_forward` on `gwb`, the route of `gwb` to `lana`
-  through `tun0`, the three `ping`s (`m2`→`m1`, `m1`→`m2`, `nomade`→`m2`).
+  `srv` to `{lanb}` through a `tun` interface, `ROUTING_TABLE`, `ip_forward` on `gwb`, the route of `gwb`
+  to `lana` through a `tun` interface, the three `ping`s (`m2`→`m1`, `m1`→`m2`, `nomade`→`m2`).
 - Secret sentence of `m2`: "{secret}".
 """,
     "siteb connecté (fichier d'état) ; siteb.conf : client, remote, remote-cert-tls server, tls-crypt": "siteb connected (status file); siteb.conf: client, remote, remote-cert-tls server, tls-crypt",
     "client-config-dir dans server.conf ; iroute {lanb} dans ccd/siteb": "client-config-dir in server.conf; iroute {lanb} in ccd/siteb",
-    "route {lanb} dans server.conf et dans la table de routage de srv (par tun0)": "route {lanb} in server.conf and in the routing table of srv (through tun0)",
+    "route {lanb} dans server.conf et dans la table de routage de srv (par son interface tun)": "route {lanb} in server.conf and in the routing table of srv (through its tun interface)",
     "la table de routage interne du serveur (fichier d'état) associe {lanb} à siteb": "the internal routing table of the server (status file) maps {lanb} to siteb",
-    "ip_forward sur gwb ; route de gwb vers lana par tun0 (poussée par le serveur)": "ip_forward on gwb; route of gwb to lana through tun0 (pushed by the server)",
+    "ip_forward sur gwb ; route de gwb vers lana par le tunnel (poussée par le serveur)": "ip_forward on gwb; route of gwb to lana through the tunnel (pushed by the server)",
     "ping m2 → m1, m1 → m2 et nomade → m2 à travers les tunnels": "ping m2 → m1, m1 → m2 and nomade → m2 through the tunnels",
     "phrase secrète de m2 ; iroute, route et push par client": "secret sentence of m2; iroute, route and per-client push",
     "Partie 6 — Tunnel complet pour le nomade et NAT": "Part 6 — Full tunnel for the roaming host and NAT",
@@ -4379,7 +4403,9 @@ Le portable de l'utilisateur `ancien` a été volé : son certificat doit être 
    serveur tourne sous `nobody` et relit ce fichier — et ajoutez `crl-verify crl.pem` à
    `server.conf` ; relancez le serveur.
 3. Vérifiez que `nomade` et `siteb` se reconnectent, puis testez le certificat révoqué, par
-   exemple depuis `nomade` avec les fichiers `ancien.crt` / `ancien.key` copiés dans `/root` :
+   exemple depuis `nomade`, avec le certificat et la clé de `ancien` copiés dans `/root` sous les noms
+   `ancien.crt` et `ancien.key`. `revoke` a déplacé le certificat dans `pki/revoked/certs_by_serial/`,
+   sous son numéro de série ; la clé est restée dans `pki/private/`. Lancez :
    `openvpn --client --dev tun --proto udp --remote {srv_wan} {vpn_port} --nobind --ca
    /etc/openvpn/client/ca.crt --cert /root/ancien.crt --key /root/ancien.key --tls-crypt
    /etc/openvpn/client/ta.key --remote-cert-tls server --route-nopull --verb 3` (arrêt par
@@ -4393,7 +4419,9 @@ The laptop of the user `ancien` has been stolen: their certificate must be refus
    server runs as `nobody` and reads this file again — and add `crl-verify crl.pem` to
    `server.conf`; restart the server.
 3. Check that `nomade` and `siteb` reconnect, then test the revoked certificate, for example from
-   `nomade` with the files `ancien.crt` / `ancien.key` copied into `/root`:
+   `nomade`, with the certificate and the key of `ancien` copied into `/root` under the names
+   `ancien.crt` and `ancien.key`. `revoke` moved the certificate to `pki/revoked/certs_by_serial/`, under
+   its serial number; the key stayed in `pki/private/`. Run:
    `openvpn --client --dev tun --proto udp --remote {srv_wan} {vpn_port} --nobind --ca
    /etc/openvpn/client/ca.crt --cert /root/ancien.crt --key /root/ancien.key --tls-crypt
    /etc/openvpn/client/ta.key --remote-cert-tls server --route-nopull --verb 3` (stop it with
@@ -4413,8 +4441,9 @@ in section @@ref:diagnostic@@.
 
 - L'ordre compte : une CRL créée **avant** la révocation ne contient pas le certificat. Le
   `Serial Number` qu'affiche `openssl crl` doit être celui de la ligne `ancien` de `pki/index.txt`.
-- `revoke` retire `ancien.crt` de `pki/issued` : il est désormais dans `pki/revoked/certs_by_serial/`,
-  sous son numéro de série. La clé reste dans `pki/private`.
+- `cp: cannot stat 'pki/issued/ancien.crt'` : `revoke` l'a retiré de ce répertoire. Si
+  `pki/revoked/certs_by_serial/` contient plusieurs fichiers, le bon porte le numéro de série de la ligne
+  `ancien` de `pki/index.txt`.
 - `--crl-verify fails with 'crl.pem': No such file or directory` : copiez le fichier avant de relancer
   le serveur.
 - Plus aucun client ne se connecte et le journal du serveur dit `CRL: cannot read: crl.pem` : le fichier
@@ -4426,8 +4455,9 @@ in section @@ref:diagnostic@@.
 
 - The order matters: a CRL created **before** the revocation does not contain the certificate. The
   `Serial Number` printed by `openssl crl` must be the one of the `ancien` line of `pki/index.txt`.
-- `revoke` removes `ancien.crt` from `pki/issued`: it is now in `pki/revoked/certs_by_serial/`, under
-  its serial number. The key stays in `pki/private`.
+- `cp: cannot stat 'pki/issued/ancien.crt'`: `revoke` removed it from that directory. If
+  `pki/revoked/certs_by_serial/` holds several files, the right one has the serial number of the `ancien`
+  line of `pki/index.txt`.
 - `--crl-verify fails with 'crl.pem': No such file or directory`: copy the file before you restart the
   server.
 - No client connects any more and the log of the server says `CRL: cannot read: crl.pem`: the file is
@@ -4512,12 +4542,12 @@ journalctl -u openvpn-server@server | grep ancien
 """,
     """
 - lettre qui marque un certificat révoqué dans `pki/index.txt` : @@{letter:>V|R|E}@@
-- ce que le journal du **serveur** affiche pour le client révoqué : @@{log:>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
+- ce que le journal du **serveur** affiche pour le client révoqué : @@{log:>VERIFY ERROR … certificate revoked>>>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
 - faut-il redémarrer le serveur après avoir recopié une nouvelle CRL ? @@{restart:>non : la CRL est relue à chaque connexion si le fichier a changé|oui, toujours|oui, et redémarrer aussi les clients}@@
 - la révocation coupe-t-elle une session de `ancien` déjà ouverte ? @@{session:>non, à la prochaine renégociation TLS (reneg-sec) ou au redémarrage du serveur|oui, immédiatement|oui, au prochain paquet de données}@@
 """: """
 - letter that marks a revoked certificate in `pki/index.txt`: @@{letter:>V|R|E}@@
-- what the log of the **server** shows for the revoked client: @@{log:>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
+- what the log of the **server** shows for the revoked client: @@{log:>VERIFY ERROR … certificate revoked>>>VERIFY ERROR … certificate revoked / CRL CHECK FAILED|AUTH_FAILED|Initialization Sequence Completed|Options error}@@
 - must the server be restarted after copying a new CRL? @@{restart:>no: the CRL is read again at every connection if the file has changed>>>non : la CRL est relue à chaque connexion si le fichier a changé|yes, always>>>oui, toujours|yes, and the clients must be restarted too>>>oui, et redémarrer aussi les clients}@@
 - does the revocation cut a session of `ancien` that is already open? @@{session:>no, only at the next TLS renegotiation (reneg-sec) or when the server restarts>>>non, à la prochaine renégociation TLS (reneg-sec) ou au redémarrage du serveur|yes, immediately>>>oui, immédiatement|yes, at the next data packet>>>oui, au prochain paquet de données}@@
 """,
@@ -4541,8 +4571,9 @@ sur `srv` : `cp /shared/crl.pem /etc/openvpn/server/ && chmod 644 /etc/openvpn/s
   liste son numéro de série. Côté serveur : `VERIFY ERROR: depth=0, error=certificate revoked` puis
   `TLS Error`, et côté client la poignée de main échoue.
 - Le fichier `crl.pem` est relu à chaque nouvelle connexion quand son horodatage change : pas de
-  redémarrage, mais il faut recopier la CRL à chaque révocation. Lisible par `nobody` (mode 644), sinon
-  le serveur refuse **tous** les clients après le passage à `user nobody`.
+  redémarrage, mais il faut recopier la CRL à chaque révocation. Elle doit être lisible par `nobody`
+  (mode 644) : au démarrage, le serveur la lit encore en `root` ; mais dès que le fichier change pendant
+  qu'il tourne, il la relit sous `nobody` et, s'il ne peut pas, refuse **tous** les clients.
 - Évalué : `R` pour `ancien` dans `index.txt`, `crl.pem` signé par la CA contenant la série de `ancien`
   (sur `ca` et sur `srv`), `crl-verify` dans `server.conf`, et la sonde : refusée avec le certificat
   `ancien`, acceptée avec le sien.
@@ -4556,8 +4587,9 @@ on `srv`: `cp /shared/crl.pem /etc/openvpn/server/ && chmod 644 /etc/openvpn/ser
   lists its serial number. On the server side: `VERIFY ERROR: depth=0, error=certificate revoked`
   then `TLS Error`, and on the client side the handshake fails.
 - The `crl.pem` file is read again at every new connection when its timestamp changes: no restart,
-  but the CRL must be copied again at every revocation. Readable by `nobody` (mode 644), otherwise
-  the server refuses **every** client after the switch to `user nobody`.
+  but the CRL must be copied again at every revocation. It must be readable by `nobody` (mode 644): when
+  it starts, the server still reads it as `root`; but as soon as the file changes while it runs, it reads
+  it again as `nobody` and, if it cannot, refuses **every** client.
 - Evaluated: `R` for `ancien` in `index.txt`, `crl.pem` signed by the CA containing the serial of
   `ancien` (on `ca` and on `srv`), `crl-verify` in `server.conf`, and the probe: refused with the
   certificate `ancien`, accepted with its own.

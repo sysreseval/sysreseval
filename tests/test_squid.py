@@ -1,9 +1,9 @@
 """Tests for lib/squid.py, the helpers of the forward proxy lab (lab/sre/_DRAFT_misc/forward-proxy.py).
 
-The fixtures of tests/mock_data/squid/ are outputs of the grader's own commands, taken from the
-evaluations of tests/mock_data/squid/lab/ (s16, 2026-11-25, image srefwp/proxy13:1.37 on the published
-init13:1.36: Squid 6.13 with OpenSSL, squidGuard 1.6.0, duktape 2.7, curl 8.14, OpenSSL 3.5; the lab
-after its ``final`` state)."""
+The fixtures of tests/mock_data/squid/ are outputs of the grader's own commands, taken from evaluations of
+one project of the lab after its ``final`` state (2026-11-25: Squid 6.13 with OpenSSL, squidGuard 1.6.0,
+duktape 2.7, curl 8.14, OpenSSL 3.5); :data:`ADDRESSES` are the addresses of that project.  The
+evaluations of tests/mock_data/squid/lab/ are of another one."""
 import base64
 import json
 import re
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 import squid  # noqa: E402
 
 MOCK = Path(__file__).parent / 'mock_data' / 'squid'
-FINAL = json.loads((MOCK / 'lab' / 'lab_eval_final.json').read_text())
+ADDRESSES = {'guest': '10.137.94.172', 'intranet': '192.168.139.133'}
 
 
 def fixture(name: str) -> str:
@@ -28,8 +28,8 @@ def fixture(name: str) -> str:
 
 
 def address(name: str) -> str:
-    """An address of the instance of the fixtures (``data.ips``, prefix left out)."""
-    return FINAL['data']['ips'][name].split('/')[0]
+    """An address of the instance of the fixtures."""
+    return ADDRESSES[name]
 
 
 # ---------------------------------------------------------------------------

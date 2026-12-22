@@ -451,8 +451,9 @@ server {
 }
 ```
 
-- Par défaut nginx envoie au backend `Host: <ce qui suit proxy_pass>` et `Connection: close`, en
-  HTTP/1.0 : `proxy_set_header Host $host;` transmet le nom demandé par le client.
+- Par défaut nginx envoie au backend `Host: <ce qui suit proxy_pass>`, en HTTP/1.1 (en HTTP/1.0, avec
+  `Connection: close`, avant nginx 1.29.7) : `proxy_set_header Host $host;` transmet le nom demandé par
+  le client.
 - `$remote_addr` est l'adresse du client ; `$proxy_add_x_forwarded_for` vaut l'en-tête
   `X-Forwarded-For` reçu suivi de `$remote_addr` ; `$scheme` vaut `http` ou `https` ; `$request_uri`
   est le chemin demandé avec ses paramètres.
@@ -519,7 +520,7 @@ upstream app {                      # contexte http (conf.d/)
 server {
     location / {
         proxy_pass http://app;
-        proxy_http_version 1.1;          # nécessaires pour keepalive
+        proxy_http_version 1.1;          # avec keepalive ; par défaut depuis nginx 1.29.7
         proxy_set_header Connection "";
     }
 }
@@ -1591,7 +1592,7 @@ répond en texte par des lignes `CLÉ=valeur` qui disent **quel serveur a répon
 | `/slow?ms=N`, `/big` | répond après N millisecondes ; 20 ko de texte |
 | `/_log?n=20` | les dernières lignes du journal d'accès du serveur |
 | `/_admin/health?state=down` (ou `up`) | met le serveur « en panne » (sa page de santé répond `503`) ou le répare |
-| `/_admin/down?seconds=30` | le serveur refuse toute connexion pendant 30 s |
+| `/_admin/down?seconds=30` | le serveur refuse les nouvelles connexions pendant 30 s ; celles déjà ouvertes servent encore |
 
 **`web4` est en panne** depuis le début : sa page de santé répond `503` (ses pages répondent encore).
 Laissez-le ainsi, sauf pour vos essais.
@@ -2050,11 +2051,15 @@ Un seul serveur d'application ne suffit plus (sections @@ref:lb@@ et @@ref:nginx
    indisponibles ; `web4`, en panne, n'en fait pas partie ;
 2. déclarez un second `upstream` pour l'API (port 8081 de `web2` et `web3`) ;
 3. depuis `client` : `for i in $(seq 12); do curl -s http://www.shop.tp/ | grep SERVER; done` ;
-4. par défaut nginx ouvre une connexion TCP vers le serveur d'application pour chaque requête
-   (`HTTP_VERSION=HTTP/1.0`, `CONN_REQUESTS=1`) : gardez des connexions ouvertes (`keepalive`) ;
-5. simulez une panne : `curl 'http://web1:8080/_admin/down?seconds=30'` depuis `proxy`, puis relancez
-   la boucle : nginx constate l'échec et se rabat sur les autres serveurs (tests de vie **passifs**,
-   section @@ref:health@@) ; lisez `/var/log/nginx/error.log`. Recommencez avec `web1` **et** `web2`.
+4. avec `proxy_pass http://web1:8080`, nginx ouvrait une connexion TCP vers le serveur d'application pour
+   chaque requête (`HTTP_VERSION=HTTP/1.1`, `CONN_REQUESTS=1`) ; vers un `upstream`, il garde des connexions
+   ouvertes et les réutilise. Écrivez ce réglage (`keepalive`), puis regardez `CONN_REQUESTS` augmenter sur
+   une boucle de 40 requêtes ;
+5. simulez une panne : sur `proxy`, `curl 'http://web1:8080/_admin/down?seconds=30'`, puis
+   `systemctl restart nginx`, qui ferme les connexions gardées ouvertes (`web1` ne refuse que les
+   nouvelles). Relancez la boucle : nginx constate l'échec et se rabat sur les autres serveurs (tests de vie
+   **passifs**, section @@ref:health@@) ; lisez `/var/log/nginx/error.log`. Recommencez avec `web1` **et**
+   `web2`.
 """)
             + hint(tr("""
 **Indice 1.** Le bloc `upstream`, ses poids, le serveur de secours et les connexions gardées ouvertes sont à la fin de
@@ -2072,8 +2077,8 @@ la section @@ref:lb@@ ; les tests de vie passifs, juste avant.
   et affichez aussi `CONN_REQUESTS`.
 - Les deux lignes qui accompagnent `keepalive` sont des directives de mandataire : leur place est dans le
   fichier de `snippets/`, pas dans l'`upstream`.
-- La panne simulée ne coupe pas les connexions déjà ouvertes : avec `keepalive`, `web1` et `web2` y répondent
-  encore. `systemctl restart nginx`, juste après, les ferme : le serveur de secours apparaît.
+- Si `web1` et `web2` répondent encore pendant la panne, nginx se sert des connexions qu'il gardait :
+  redémarrez-le après le dernier `/_admin/down`, et lancez la boucle dans les 30 secondes.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `proxy`, tout le contenu de `/etc/nginx/conf.d/shop.conf` :
@@ -2120,7 +2125,8 @@ et dans `/etc/nginx/sites-available/shop`, `proxy_pass http://shop_app;` (`http:
 - Évaluation, sur 24 requêtes : `web1` et `web2` répondent tous les deux (2 points) ; `web1` a un poids
   double de celui de `web2` dans `nginx -T` et répond plus souvent (2 points) ; `web3` est déclaré
   `backup` et ne répond jamais (2 points) ; une réponse au moins porte `HTTP_VERSION=HTTP/1.1` et
-  `CONN_REQUESTS` supérieur à 1 (2 points).
+  `CONN_REQUESTS` supérieur à 1 (2 points : un `upstream` suffit, nginx l'active par défaut depuis la
+  version 1.29.7).
 """).format(http=ns._solution_nginx_http(4).rstrip())
             ),
         )
@@ -3180,7 +3186,8 @@ et dans `/etc/nginx/sites-available/shop`, `proxy_pass http://shop_app;` (`http:
 - Évaluation, sur 24 requêtes : `web1` et `web2` répondent tous les deux (2 points) ; `web1` a un poids
   double de celui de `web2` dans `nginx -T` et répond plus souvent (2 points) ; `web3` est déclaré
   `backup` et ne répond jamais (2 points) ; une réponse au moins porte `HTTP_VERSION=HTTP/1.1` et
-  `CONN_REQUESTS` supérieur à 1 (2 points).
+  `CONN_REQUESTS` supérieur à 1 (2 points : un `upstream` suffit, nginx l'active par défaut depuis la
+  version 1.29.7).
 """: """
 **Solution.** `/etc/nginx/conf.d/shop.conf`:
 
@@ -3204,7 +3211,7 @@ and in `/etc/nginx/sites-available/shop`, `proxy_pass http://shop_app;` (`http:/
 - Evaluation, over 24 requests: `web1` and `web2` both answer (2 points); `web1` has twice the weight
   of `web2` in `nginx -T` and answers more often (2 points); `web3` is declared
   `backup` and never answers (2 points); at least one answer carries `HTTP_VERSION=HTTP/1.1` and
-  `CONN_REQUESTS` above 1 (2 points).
+  `CONN_REQUESTS` above 1 (2 points: an `upstream` is enough, nginx does it by default since version 1.29.7).
 """,
         """
 **Solution.** `/etc/nginx/sites-available/shop` devient :
@@ -3767,8 +3774,9 @@ server {
 }
 ```
 
-- Par défaut nginx envoie au backend `Host: <ce qui suit proxy_pass>` et `Connection: close`, en
-  HTTP/1.0 : `proxy_set_header Host $host;` transmet le nom demandé par le client.
+- Par défaut nginx envoie au backend `Host: <ce qui suit proxy_pass>`, en HTTP/1.1 (en HTTP/1.0, avec
+  `Connection: close`, avant nginx 1.29.7) : `proxy_set_header Host $host;` transmet le nom demandé par
+  le client.
 - `$remote_addr` est l'adresse du client ; `$proxy_add_x_forwarded_for` vaut l'en-tête
   `X-Forwarded-For` reçu suivi de `$remote_addr` ; `$scheme` vaut `http` ou `https` ; `$request_uri`
   est le chemin demandé avec ses paramètres.
@@ -3844,8 +3852,9 @@ server {
 }
 ```
 
-- By default nginx sends the backend `Host: <what follows proxy_pass>` and `Connection: close`, over
-  HTTP/1.0: `proxy_set_header Host $host;` passes on the name requested by the client.
+- By default nginx sends the backend `Host: <what follows proxy_pass>`, over HTTP/1.1 (over HTTP/1.0, with
+  `Connection: close`, before nginx 1.29.7): `proxy_set_header Host $host;` passes on the name requested by
+  the client.
 - `$remote_addr` is the client's address; `$proxy_add_x_forwarded_for` is the
   `X-Forwarded-For` header received followed by `$remote_addr`; `$scheme` is `http` or `https`; `$request_uri`
   is the requested path with its parameters.
@@ -3912,7 +3921,7 @@ upstream app {                      # contexte http (conf.d/)
 server {
     location / {
         proxy_pass http://app;
-        proxy_http_version 1.1;          # nécessaires pour keepalive
+        proxy_http_version 1.1;          # avec keepalive ; par défaut depuis nginx 1.29.7
         proxy_set_header Connection "";
     }
 }
@@ -3967,7 +3976,7 @@ upstream app {                      # http context (conf.d/)
 server {
     location / {
         proxy_pass http://app;
-        proxy_http_version 1.1;          # needed for keepalive
+        proxy_http_version 1.1;          # goes with keepalive; the default since nginx 1.29.7
         proxy_set_header Connection "";
     }
 }
@@ -4725,7 +4734,7 @@ répond en texte par des lignes `CLÉ=valeur` qui disent **quel serveur a répon
 | `/slow?ms=N`, `/big` | répond après N millisecondes ; 20 ko de texte |
 | `/_log?n=20` | les dernières lignes du journal d'accès du serveur |
 | `/_admin/health?state=down` (ou `up`) | met le serveur « en panne » (sa page de santé répond `503`) ou le répare |
-| `/_admin/down?seconds=30` | le serveur refuse toute connexion pendant 30 s |
+| `/_admin/down?seconds=30` | le serveur refuse les nouvelles connexions pendant 30 s ; celles déjà ouvertes servent encore |
 
 **`web4` est en panne** depuis le début : sa page de santé répond `503` (ses pages répondent encore).
 Laissez-le ainsi, sauf pour vos essais.
@@ -4773,7 +4782,7 @@ answers in text with `KEY=value` lines that tell **which server answered and wha
 | `/slow?ms=N`, `/big` | answers after N milliseconds; 20 kB of text |
 | `/_log?n=20` | the last lines of the server's access log |
 | `/_admin/health?state=down` (or `up`) | makes the server "sick" (its health page answers `503`) or repairs it |
-| `/_admin/down?seconds=30` | the server refuses every connection for 30 s |
+| `/_admin/down?seconds=30` | the server refuses the new connections for 30 s; the ones already open still work |
 
 **`web4` is sick** from the start: its health page answers `503` (its pages still answer).
 Leave it that way, except for your own tests.
@@ -5201,11 +5210,15 @@ Un seul serveur d'application ne suffit plus (sections @@ref:lb@@ et @@ref:nginx
    indisponibles ; `web4`, en panne, n'en fait pas partie ;
 2. déclarez un second `upstream` pour l'API (port 8081 de `web2` et `web3`) ;
 3. depuis `client` : `for i in $(seq 12); do curl -s http://www.shop.tp/ | grep SERVER; done` ;
-4. par défaut nginx ouvre une connexion TCP vers le serveur d'application pour chaque requête
-   (`HTTP_VERSION=HTTP/1.0`, `CONN_REQUESTS=1`) : gardez des connexions ouvertes (`keepalive`) ;
-5. simulez une panne : `curl 'http://web1:8080/_admin/down?seconds=30'` depuis `proxy`, puis relancez
-   la boucle : nginx constate l'échec et se rabat sur les autres serveurs (tests de vie **passifs**,
-   section @@ref:health@@) ; lisez `/var/log/nginx/error.log`. Recommencez avec `web1` **et** `web2`.
+4. avec `proxy_pass http://web1:8080`, nginx ouvrait une connexion TCP vers le serveur d'application pour
+   chaque requête (`HTTP_VERSION=HTTP/1.1`, `CONN_REQUESTS=1`) ; vers un `upstream`, il garde des connexions
+   ouvertes et les réutilise. Écrivez ce réglage (`keepalive`), puis regardez `CONN_REQUESTS` augmenter sur
+   une boucle de 40 requêtes ;
+5. simulez une panne : sur `proxy`, `curl 'http://web1:8080/_admin/down?seconds=30'`, puis
+   `systemctl restart nginx`, qui ferme les connexions gardées ouvertes (`web1` ne refuse que les
+   nouvelles). Relancez la boucle : nginx constate l'échec et se rabat sur les autres serveurs (tests de vie
+   **passifs**, section @@ref:health@@) ; lisez `/var/log/nginx/error.log`. Recommencez avec `web1` **et**
+   `web2`.
 """: """
 A single application server is no longer enough (sections @@ref:lb@@ and @@ref:nginx-lb@@). In
 `/etc/nginx/conf.d/`:
@@ -5216,11 +5229,14 @@ A single application server is no longer enough (sections @@ref:lb@@ and @@ref:n
    unavailable; `web4`, which is sick, is not part of it;
 2. declare a second `upstream` for the API (port 8081 of `web2` and `web3`);
 3. from `client`: `for i in $(seq 12); do curl -s http://www.shop.tp/ | grep SERVER; done`;
-4. by default nginx opens a TCP connection to the application server for each request
-   (`HTTP_VERSION=HTTP/1.0`, `CONN_REQUESTS=1`): keep connections open (`keepalive`);
-5. simulate a failure: `curl 'http://web1:8080/_admin/down?seconds=30'` from `proxy`, then run
-   the loop again: nginx notices the failure and falls back on the other servers (**passive** health checks,
-   section @@ref:health@@); read `/var/log/nginx/error.log`. Do it again with `web1` **and** `web2`.
+4. with `proxy_pass http://web1:8080`, nginx opened a TCP connection to the application server for each
+   request (`HTTP_VERSION=HTTP/1.1`, `CONN_REQUESTS=1`); towards an `upstream`, it keeps connections open and
+   uses them again. Write this setting (`keepalive`), then watch `CONN_REQUESTS` rise over a loop of
+   40 requests;
+5. simulate a failure: on `proxy`, `curl 'http://web1:8080/_admin/down?seconds=30'`, then
+   `systemctl restart nginx`, which closes the connections kept open (`web1` only refuses the new ones).
+   Run the loop again: nginx notices the failure and falls back on the other servers (**passive** health
+   checks, section @@ref:health@@); read `/var/log/nginx/error.log`. Do it again with `web1` **and** `web2`.
 """,
         """
 **Indice 1.** Le bloc `upstream`, ses poids, le serveur de secours et les connexions gardées ouvertes sont à la fin de
@@ -5241,8 +5257,8 @@ la section @@ref:lb@@ ; les tests de vie passifs, juste avant.
   et affichez aussi `CONN_REQUESTS`.
 - Les deux lignes qui accompagnent `keepalive` sont des directives de mandataire : leur place est dans le
   fichier de `snippets/`, pas dans l'`upstream`.
-- La panne simulée ne coupe pas les connexions déjà ouvertes : avec `keepalive`, `web1` et `web2` y répondent
-  encore. `systemctl restart nginx`, juste après, les ferme : le serveur de secours apparaît.
+- Si `web1` et `web2` répondent encore pendant la panne, nginx se sert des connexions qu'il gardait :
+  redémarrez-le après le dernier `/_admin/down`, et lancez la boucle dans les 30 secondes.
 """: """
 **Hint 2.**
 
@@ -5255,8 +5271,8 @@ la section @@ref:lb@@ ; les tests de vie passifs, juste avant.
   `CONN_REQUESTS` too.
 - The two lines that go with `keepalive` are proxy directives: their place is in the file of `snippets/`,
   not in the `upstream`.
-- The simulated outage does not cut the connections already open: with `keepalive`, `web1` and `web2` still
-  answer on them. `systemctl restart nginx`, right after it, closes them: the backup server shows up.
+- If `web1` and `web2` still answer during the outage, nginx is using the connections it kept: restart it
+  after the last `/_admin/down`, and run the loop within the 30 seconds.
 """,
         """
 **Indice 3.** Sur `proxy`, tout le contenu de `/etc/nginx/conf.d/shop.conf` :

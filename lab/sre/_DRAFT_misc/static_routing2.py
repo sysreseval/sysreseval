@@ -1700,7 +1700,7 @@ Grading: `bak_r1_routes` and `bak_r2_routes` (2 each: both routes, the primary w
 Section @@ref:fix@@. `fix_h1` — `fix_r1` — `fix_r2` (with `fix_h2`) — `fix_r3` — `fix_h3`: every host
 must ping the two others. Somebody configured the site, and **seven faults** keep it from working: a
 router that does not forward, a wrong mask, a next hop that does not exist, a missing return route, a
-forgotten null route, a wrong default route, and a route whose prefix is too short.
+forgotten null route, a wrong default route, and a route whose prefix is too long.
 
 Find and fix each fault, on the machine that holds it. Use the method of section @@ref:fix@@: what
 `ping` prints, then `ip route get`, `ip neigh` and `tcpdump` hop by hop, in both directions.
@@ -3233,7 +3233,7 @@ basse), `bak_hosts_reach` (2), `bak_primary_path` (2 : les deux routeurs passent
 Section @@ref:fix@@. `fix_h1` — `fix_r1` — `fix_r2` (with `fix_h2`) — `fix_r3` — `fix_h3`: every host
 must ping the two others. Somebody configured the site, and **seven faults** keep it from working: a
 router that does not forward, a wrong mask, a next hop that does not exist, a missing return route, a
-forgotten null route, a wrong default route, and a route whose prefix is too short.
+forgotten null route, a wrong default route, and a route whose prefix is too long.
 
 Find and fix each fault, on the machine that holds it. Use the method of section @@ref:fix@@: what
 `ping` prints, then `ip route get`, `ip neigh` and `tcpdump` hop by hop, in both directions.
@@ -3242,7 +3242,7 @@ Section @@ref:fix@@. `fix_h1` — `fix_r1` — `fix_r2` (avec `fix_h2`) — `fix
 joindre les deux autres par ping. Quelqu'un a configuré le site, et **sept pannes** l'empêchent de fonctionner : un
 routeur qui ne retransmet pas les paquets, un mauvais masque, un prochain saut qui n'existe pas, une route de
 retour manquante, une route nulle oubliée, une mauvaise route par défaut, et une route dont le préfixe est trop
-court.
+long.
 
 Trouvez et corrigez chaque panne, sur la machine qui la porte. Appliquez la méthode de la section @@ref:fix@@ : ce
 qu'affiche `ping`, puis `ip route get`, `ip neigh` et `tcpdump` saut par saut, dans les deux sens.

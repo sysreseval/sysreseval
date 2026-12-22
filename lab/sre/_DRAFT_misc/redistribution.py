@@ -557,10 +557,11 @@ non le coût interne).
 | OSPF | 20, externe de type 2 | `redistribute rip metric-type 1 metric 1000`, `default-metric`, `set metric`, `set metric-type` |
 | BGP | MED = métrique de la route dans la RIB, origine *incomplete* | `set metric` |
 
-- **RIP** : un routeur ajoute 1 à la métrique qu'il reçoit. Une métrique d'amorçage trop grande
-  rend les routes inaccessibles : annoncée à 15, une route arrive à 16 chez le voisin. Une métrique
-  trop petite fait croire qu'un réseau est tout proche, ce qui peut attirer le trafic dans un
-  détour par l'autre domaine (section @@ref:multipoint@@).
+- **RIP** : un routeur ajoute 1 à la métrique qu'il reçoit. Une métrique d'amorçage trop grande rend
+  les routes inaccessibles : annoncée à 15, une route arrive à 16 chez le voisin, qui ne la met pas
+  dans sa table (`show ip rip` ne l'affiche pas). Une métrique trop petite fait croire qu'un réseau
+  est tout proche, ce qui peut attirer le trafic dans un détour par l'autre domaine (section
+  @@ref:multipoint@@).
 - **OSPF** : une route externe de **type 2** (E2, le défaut) garde sa métrique externe dans tout le
   domaine ; entre deux routes E2 de même métrique, le coût jusqu'à l'ASBR départage. Une route de
   **type 1** (E1) reçoit en plus le coût du chemin jusqu'à l'ASBR, comme une route interne ; elle
@@ -625,9 +626,10 @@ moment de la redistribuer.
 """)
             + info_subtitle(tr("Réseaux connectés, routes statiques et routes du noyau"), tag="sources")
             + tr("""
-- `redistribute connected` : les réseaux des interfaces du routeur (code `C`), **tous** : ceux des
-  interfaces déjà couvertes par le protocole (une route externe de plus, inutile) comme ceux qui
-  doivent rester privés. On le filtre presque toujours avec une route-map.
+- `redistribute connected` : les réseaux des interfaces du routeur (code `C`), **tous**, même ceux
+  qui doivent rester privés. On le filtre presque toujours avec une route-map. Dans OSPF, FRR laisse
+  de côté les réseaux que le protocole couvre déjà (`network … area …`) : il n'en fait pas une route
+  externe en plus.
 - `redistribute static` : les routes statiques **de FRR** (`ip route …` dans vtysh, gérées par
   `staticd`, code `S`). Une route statique dont le prochain saut n'est joignable par aucune route
   est **inactive** : `show ip route` ne la marque pas comme choisie, elle n'est ni installée ni
@@ -745,7 +747,7 @@ routeur d'une aire stub qui redistribue n'annonce rien. L'aire **NSSA** (*Not-So
 
 Comme `stub`, le type `nssa` est un champ des Hello : **tous** les routeurs de l'aire doivent le
 déclarer (`area N nssa` sous `router ospf`), sinon l'adjacence ne se forme pas. Une aire est stub
-ou NSSA, pas les deux : on retire l'un (`no area N stub`) avant de déclarer l'autre.
+ou NSSA, pas les deux : dans FRR, `area N nssa` remplace la ligne `area N stub`.
 """)
             + info_subtitle(tr("FRR et vtysh"), tag="frr")
             + tr("""
@@ -792,7 +794,7 @@ Documentation : [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html
 | symptôme | causes à vérifier |
 |----------|-------------------|
 | la route n'arrive pas dans l'autre domaine | redistribution absente ou configurée dans le mauvais protocole ; route-map qui refuse tout (liste de préfixes sans `le`, route-map inexistante ou réduite à un `deny`) ; route non choisie dans la RIB du point de redistribution (source de distance plus faible, route du noyau, statique inactive) |
-| la route arrive dans RIP avec la métrique 16 | métrique d'amorçage de 15 ou plus |
+| le point de redistribution annonce la route dans RIP, son voisin ne l'a pas dans `show ip rip` | métrique d'amorçage de 15 ou plus : la route arrive à 16 (`tcpdump` montre la métrique annoncée) |
 | un réseau d'interconnexion manque | réseau connecté du point de redistribution : `redistribute connected` |
 | la route par défaut n'est pas annoncée | `redistribute static` ne la porte pas : `default-information originate` ; pas de route par défaut active sur le routeur |
 | les paquets tournent (`traceroute` répète les mêmes routeurs) | redistribution mutuelle en plusieurs points sans étiquettes ni distances adaptées |
@@ -2199,8 +2201,8 @@ Seule l'ancienne ligne `ip route {srv} …` reste à côté de la nouvelle : rec
             + instructor(_by_language(tr("""
 **Solution.** Les quatre pannes et leur correction :
 
-1. `redistribute ospf metric {bad}` sous `router rip` : `fix_rip1` reçoit les routes OSPF à 16,
-   inaccessibles ;
+1. `redistribute ospf metric {bad}` sous `router rip` : annoncées à {bad}, les routes OSPF arrivent à
+   16 chez `fix_rip1`, inaccessibles ; elles n'entrent pas dans son `show ip rip` ;
 2. `ip prefix-list RIP-NETS seq 10 permit {block}` sans `le` : la liste ne laisse passer que le
    préfixe `{block}` lui-même, la route-map `RIP-TO-OSPF` refuse tous les réseaux RIP ;
 3. `ip route {srv} {wrong}` : prochain saut injoignable (le bon est `{gw}`), la route est inactive
@@ -2223,7 +2225,8 @@ joint `fix_h1` et `{r1}`).
             title=tr("Les symptômes du site fix"),
             hash="f0e5caf2fd082f98",
             description=tr("""
-- avant correction, métrique de `fix_lan2` dans `show ip rip` de `fix_rip1` : @@{metric_before:[0-9]+}@@
+- avant correction, métrique de `fix_lan2` à son arrivée chez `fix_rip1` (son `show ip rip` n'a pas cette route : lisez la
+  métrique annoncée par `fix_b` avec `tcpdump -nvi eth1 udp port 520` sur `fix_rip1`, et ajoutez le saut) : @@{metric_before:[0-9]+}@@
 - la première panne de RIP vient de ce que :
   @@{seed:>annoncée avec la métrique 15, une route arrive à 16 chez le voisin : inaccessible>>>infinity|RIP refuse les routes redistribuées depuis OSPF>>>refused|la version 1 de RIP ne transporte pas les masques>>>version|l'horizon partagé (split horizon) bloque la route>>>split}@@
 - la liste de préfixes `RIP-NETS` refusait tout parce que :
@@ -2239,10 +2242,10 @@ dans l'ordre des champs, et le tableau de la section @@ref:diagnostic@@.
             + hint(tr("""
 **Indice 2.**
 
-- La ligne `fix_lan2` peut manquer dans `show ip rip` de `fix_rip1` : FRR n'y met pas une route refusée
-  dès son arrivée. Calculez alors la métrique à partir de ce que `fix_b` annonce.
-- Ce que `fix_b` annonce se lit dans sa configuration de départ, ou sur le lien `fix_lrb` avec
-  `tcpdump`. La colonne `Metric` de son propre `show ip rip` n'est pas la valeur annoncée.
+- Dans `tcpdump`, les deux routeurs envoient des réponses (`Response`) : l'adresse source dit lesquelles
+  viennent de `fix_b`, et chaque réseau y a sa `metric`.
+- Ce que `fix_b` annonce se lit aussi dans sa configuration de départ. La colonne `Metric` de son
+  propre `show ip rip` n'est pas la valeur annoncée.
 - Pour chaque choix, demandez-vous ce que la correction a changé dans la ligne fautive : c'est la cause.
 """), level=2)
             + hint(tr("""
@@ -2257,7 +2260,7 @@ qu'ajoute un routeur RIP qui reçoit une route (section @@ref:metrics@@). La pan
 valeur annoncée est celle qui suivait `redistribute ospf metric` sous `router rip`.
 """).format(i=iface('fix_rip1', 'fix_lrb'), lan2=net('fix_lan2')), level=3)
             + instructor(tr("""
-**Solution.** **16** ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
+**Solution.** **16** (15 annoncé, plus 1) ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
 
 Évaluation : `fix_q_metric` (1) et, pour l'enseignant seulement (choix dans une liste), `fix_q_seed`,
 `fix_q_filter`, `fix_q_static` (1 chacun).
@@ -2644,10 +2647,11 @@ non le coût interne).
 | OSPF | 20, externe de type 2 | `redistribute rip metric-type 1 metric 1000`, `default-metric`, `set metric`, `set metric-type` |
 | BGP | MED = métrique de la route dans la RIB, origine *incomplete* | `set metric` |
 
-- **RIP** : un routeur ajoute 1 à la métrique qu'il reçoit. Une métrique d'amorçage trop grande
-  rend les routes inaccessibles : annoncée à 15, une route arrive à 16 chez le voisin. Une métrique
-  trop petite fait croire qu'un réseau est tout proche, ce qui peut attirer le trafic dans un
-  détour par l'autre domaine (section @@ref:multipoint@@).
+- **RIP** : un routeur ajoute 1 à la métrique qu'il reçoit. Une métrique d'amorçage trop grande rend
+  les routes inaccessibles : annoncée à 15, une route arrive à 16 chez le voisin, qui ne la met pas
+  dans sa table (`show ip rip` ne l'affiche pas). Une métrique trop petite fait croire qu'un réseau
+  est tout proche, ce qui peut attirer le trafic dans un détour par l'autre domaine (section
+  @@ref:multipoint@@).
 - **OSPF** : une route externe de **type 2** (E2, le défaut) garde sa métrique externe dans tout le
   domaine ; entre deux routes E2 de même métrique, le coût jusqu'à l'ASBR départage. Une route de
   **type 1** (E1) reçoit en plus le coût du chemin jusqu'à l'ASBR, comme une route interne ; elle
@@ -2667,9 +2671,10 @@ in the destination protocol, chosen by the redistribution point; it then evolves
 | BGP | MED = metric of the route in the RIB, origin *incomplete* | `set metric` |
 
 - **RIP**: a router adds 1 to the metric it receives. A seed metric that is too large makes the
-  routes unreachable: advertised at 15, a route arrives at 16 at the neighbour. A metric that is too
-  small makes a network look very close, which can draw the traffic into a detour through the other
-  domain (section @@ref:multipoint@@).
+  routes unreachable: advertised at 15, a route arrives at 16 at the neighbour, which does not put
+  it in its table (`show ip rip` does not display it). A metric that is too small makes a network
+  look very close, which can draw the traffic into a detour through the other domain (section
+  @@ref:multipoint@@).
 - **OSPF**: an external route of **type 2** (E2, the default) keeps its external metric throughout
   the domain; between two E2 routes with the same metric, the cost to the ASBR decides. A route of
   **type 1** (E1) also receives the cost of the path to the ASBR, like an internal route; it is
@@ -2785,9 +2790,10 @@ another: it is used to recognise where a route comes from at the moment it is re
 """,
     "Réseaux connectés, routes statiques et routes du noyau": "Connected networks, static routes and kernel routes",
     """
-- `redistribute connected` : les réseaux des interfaces du routeur (code `C`), **tous** : ceux des
-  interfaces déjà couvertes par le protocole (une route externe de plus, inutile) comme ceux qui
-  doivent rester privés. On le filtre presque toujours avec une route-map.
+- `redistribute connected` : les réseaux des interfaces du routeur (code `C`), **tous**, même ceux
+  qui doivent rester privés. On le filtre presque toujours avec une route-map. Dans OSPF, FRR laisse
+  de côté les réseaux que le protocole couvre déjà (`network … area …`) : il n'en fait pas une route
+  externe en plus.
 - `redistribute static` : les routes statiques **de FRR** (`ip route …` dans vtysh, gérées par
   `staticd`, code `S`). Une route statique dont le prochain saut n'est joignable par aucune route
   est **inactive** : `show ip route` ne la marque pas comme choisie, elle n'est ni installée ni
@@ -2803,9 +2809,10 @@ routes `C` de sa RIB, pas des routes RIP ni OSPF : `redistribute rip` ne les emp
 RIP est activé sur ces interfaces. Pour que l'autre domaine les connaisse, il faut en plus
 `redistribute connected`, filtré sur ces réseaux.
 """: """
-- `redistribute connected`: the networks of the router's interfaces (code `C`), **all** of them:
-  those of the interfaces already covered by the protocol (one more external route, useless) as
-  well as those that must stay private. It is almost always filtered with a route-map.
+- `redistribute connected`: the networks of the router's interfaces (code `C`), **all** of them,
+  even those that must stay private. It is almost always filtered with a route-map. Into OSPF, FRR
+  leaves out the networks that the protocol already covers (`network … area …`): it does not make
+  one more external route of them.
 - `redistribute static`: the static routes **of FRR** (`ip route …` in vtysh, managed by
   `staticd`, code `S`). A static route whose next hop is reachable by no route is **inactive**:
   `show ip route` does not mark it as chosen, it is neither installed nor redistributed.
@@ -2999,7 +3006,7 @@ routeur d'une aire stub qui redistribue n'annonce rien. L'aire **NSSA** (*Not-So
 
 Comme `stub`, le type `nssa` est un champ des Hello : **tous** les routeurs de l'aire doivent le
 déclarer (`area N nssa` sous `router ospf`), sinon l'adjacence ne se forme pas. Une aire est stub
-ou NSSA, pas les deux : on retire l'un (`no area N stub`) avant de déclarer l'autre.
+ou NSSA, pas les deux : dans FRR, `area N nssa` remplace la ligne `area N stub`.
 """: """
 A **stub** area accepts no external LSA (type 5): it therefore cannot contain an ASBR; a router of
 a stub area that redistributes advertises nothing. The **NSSA** area (*Not-So-Stubby Area*, RFC
@@ -3016,7 +3023,7 @@ a stub area that redistributes advertises nothing. The **NSSA** area (*Not-So-St
 
 Like `stub`, the `nssa` type is a field of the Hellos: **all** the routers of the area must declare
 it (`area N nssa` under `router ospf`), otherwise the adjacency does not form. An area is stub or
-NSSA, not both: remove one (`no area N stub`) before declaring the other.
+NSSA, not both: in FRR, `area N nssa` replaces the line `area N stub`.
 """,
     "FRR et vtysh": "FRR and vtysh",
     """
@@ -3101,7 +3108,7 @@ Documentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html)
 | symptôme | causes à vérifier |
 |----------|-------------------|
 | la route n'arrive pas dans l'autre domaine | redistribution absente ou configurée dans le mauvais protocole ; route-map qui refuse tout (liste de préfixes sans `le`, route-map inexistante ou réduite à un `deny`) ; route non choisie dans la RIB du point de redistribution (source de distance plus faible, route du noyau, statique inactive) |
-| la route arrive dans RIP avec la métrique 16 | métrique d'amorçage de 15 ou plus |
+| le point de redistribution annonce la route dans RIP, son voisin ne l'a pas dans `show ip rip` | métrique d'amorçage de 15 ou plus : la route arrive à 16 (`tcpdump` montre la métrique annoncée) |
 | un réseau d'interconnexion manque | réseau connecté du point de redistribution : `redistribute connected` |
 | la route par défaut n'est pas annoncée | `redistribute static` ne la porte pas : `default-information originate` ; pas de route par défaut active sur le routeur |
 | les paquets tournent (`traceroute` répète les mêmes routeurs) | redistribution mutuelle en plusieurs points sans étiquettes ni distances adaptées |
@@ -3113,7 +3120,7 @@ Documentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html)
 | symptom | causes to check |
 |---------|-----------------|
 | the route does not reach the other domain | redistribution missing or configured in the wrong protocol; route-map that refuses everything (prefix list without `le`, route-map that does not exist or is reduced to a `deny`); route not chosen in the RIB of the redistribution point (source with a lower distance, kernel route, inactive static route) |
-| the route arrives in RIP with metric 16 | seed metric of 15 or more |
+| the redistribution point advertises the route in RIP, its neighbour does not have it in `show ip rip` | seed metric of 15 or more: the route arrives at 16 (`tcpdump` shows the metric advertised) |
 | an interconnection network is missing | connected network of the redistribution point: `redistribute connected` |
 | the default route is not advertised | `redistribute static` does not carry it: `default-information originate`; no active default route on the router |
 | the packets go round in circles (`traceroute` repeats the same routers) | mutual redistribution at several points without suitable tags or distances |
@@ -4357,8 +4364,8 @@ with `no` in front. Finish with `end` and `write`.
     """
 **Solution.** Les quatre pannes et leur correction :
 
-1. `redistribute ospf metric {bad}` sous `router rip` : `fix_rip1` reçoit les routes OSPF à 16,
-   inaccessibles ;
+1. `redistribute ospf metric {bad}` sous `router rip` : annoncées à {bad}, les routes OSPF arrivent à
+   16 chez `fix_rip1`, inaccessibles ; elles n'entrent pas dans son `show ip rip` ;
 2. `ip prefix-list RIP-NETS seq 10 permit {block}` sans `le` : la liste ne laisse passer que le
    préfixe `{block}` lui-même, la route-map `RIP-TO-OSPF` refuse tous les réseaux RIP ;
 3. `ip route {srv} {wrong}` : prochain saut injoignable (le bon est `{gw}`), la route est inactive
@@ -4375,8 +4382,8 @@ joint `fix_h1` et `{r1}`).
 """: """
 **Solution.** The four faults and their fix:
 
-1. `redistribute ospf metric {bad}` under `router rip`: `fix_rip1` receives the OSPF routes at 16,
-   unreachable;
+1. `redistribute ospf metric {bad}` under `router rip`: advertised at {bad}, the OSPF routes arrive at
+   16 at `fix_rip1`, unreachable; they do not enter its `show ip rip`;
 2. `ip prefix-list RIP-NETS seq 10 permit {block}` without `le`: the list only lets through the
    prefix `{block}` itself, the route-map `RIP-TO-OSPF` refuses all the RIP networks;
 3. `ip route {srv} {wrong}`: unreachable next hop (the right one is `{gw}`), the route is inactive
@@ -4393,7 +4400,8 @@ LSA of `fix_lan1` by `fix_b` seen from `fix_ospf1`), `fix_static` (3: LSA of `fi
 """,
     "Les symptômes du site fix": "The symptoms of the fix site",
     """
-- avant correction, métrique de `fix_lan2` dans `show ip rip` de `fix_rip1` : @@{metric_before:[0-9]+}@@
+- avant correction, métrique de `fix_lan2` à son arrivée chez `fix_rip1` (son `show ip rip` n'a pas cette route : lisez la
+  métrique annoncée par `fix_b` avec `tcpdump -nvi eth1 udp port 520` sur `fix_rip1`, et ajoutez le saut) : @@{metric_before:[0-9]+}@@
 - la première panne de RIP vient de ce que :
   @@{seed:>annoncée avec la métrique 15, une route arrive à 16 chez le voisin : inaccessible>>>infinity|RIP refuse les routes redistribuées depuis OSPF>>>refused|la version 1 de RIP ne transporte pas les masques>>>version|l'horizon partagé (split horizon) bloque la route>>>split}@@
 - la liste de préfixes `RIP-NETS` refusait tout parce que :
@@ -4401,7 +4409,8 @@ LSA of `fix_lan1` by `fix_b` seen from `fix_ospf1`), `fix_static` (3: LSA of `fi
 - la route statique vers `fix_srv` n'était pas redistribuée parce que :
   @@{static:>son prochain saut n'est joignable par aucune route : elle est inactive>>>inactive|une route statique ne se redistribue pas dans OSPF>>>never|fix_gw ne répond pas au ping>>>ping|il faudrait redistribute kernel>>>kernel}@@
 """: """
-- before the fix, metric of `fix_lan2` in `show ip rip` of `fix_rip1`: @@{metric_before:[0-9]+}@@
+- before the fix, metric of `fix_lan2` on its arrival at `fix_rip1` (its `show ip rip` does not have this route: read the
+  metric advertised by `fix_b` with `tcpdump -nvi eth1 udp port 520` on `fix_rip1`, and add the hop): @@{metric_before:[0-9]+}@@
 - the first RIP fault is caused by the fact that:
   @@{seed:>advertised with metric 15, a route arrives at 16 at the neighbour: unreachable>>>infinity|RIP refuses the routes redistributed from OSPF>>>refused|RIP version 1 does not carry the masks>>>version|split horizon blocks the route>>>split}@@
 - the prefix list `RIP-NETS` refused everything because:
@@ -4421,18 +4430,18 @@ fields, and the table of section @@ref:diagnostic@@.
     """
 **Indice 2.**
 
-- La ligne `fix_lan2` peut manquer dans `show ip rip` de `fix_rip1` : FRR n'y met pas une route refusée
-  dès son arrivée. Calculez alors la métrique à partir de ce que `fix_b` annonce.
-- Ce que `fix_b` annonce se lit dans sa configuration de départ, ou sur le lien `fix_lrb` avec
-  `tcpdump`. La colonne `Metric` de son propre `show ip rip` n'est pas la valeur annoncée.
+- Dans `tcpdump`, les deux routeurs envoient des réponses (`Response`) : l'adresse source dit lesquelles
+  viennent de `fix_b`, et chaque réseau y a sa `metric`.
+- Ce que `fix_b` annonce se lit aussi dans sa configuration de départ. La colonne `Metric` de son
+  propre `show ip rip` n'est pas la valeur annoncée.
 - Pour chaque choix, demandez-vous ce que la correction a changé dans la ligne fautive : c'est la cause.
 """: """
 **Hint 2.**
 
-- The line `fix_lan2` may be missing from `show ip rip` on `fix_rip1`: FRR does not put there a route
-  refused as soon as it arrives. Then compute the metric from what `fix_b` advertises.
-- What `fix_b` advertises is read in its configuration at the start, or on the link `fix_lrb` with
-  `tcpdump`. The column `Metric` of its own `show ip rip` is not the value advertised.
+- In `tcpdump`, both routers send responses (`Response`): the source address says which ones come from
+  `fix_b`, and each network has its `metric` there.
+- What `fix_b` advertises is also read in its configuration at the start. The column `Metric` of its own
+  `show ip rip` is not the value advertised.
 - For each choice, ask yourself what the correction changed in the faulty line: that is the cause.
 """,
     """
@@ -4457,12 +4466,12 @@ receives a route (section @@ref:metrics@@). Is the fault already corrected? The 
 one that followed `redistribute ospf metric` under `router rip`.
 """,
     """
-**Solution.** **16** ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
+**Solution.** **16** (15 annoncé, plus 1) ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
 
 Évaluation : `fix_q_metric` (1) et, pour l'enseignant seulement (choix dans une liste), `fix_q_seed`,
 `fix_q_filter`, `fix_q_static` (1 chacun).
 """: """
-**Solution.** **16**; **metric 15**; **the exact prefix**; **an inactive static route**.
+**Solution.** **16** (15 advertised, plus 1); **metric 15**; **the exact prefix**; **an inactive static route**.
 
 Evaluation: `fix_q_metric` (1) and, for the instructor only (choice from a list), `fix_q_seed`,
 `fix_q_filter`, `fix_q_static` (1 each).
@@ -4895,10 +4904,11 @@ non le coût interne).
 | OSPF | 20, externe de type 2 | `redistribute rip metric-type 1 metric 1000`, `default-metric`, `set metric`, `set metric-type` |
 | BGP | MED = métrique de la route dans la RIB, origine *incomplete* | `set metric` |
 
-- **RIP** : un routeur ajoute 1 à la métrique qu'il reçoit. Une métrique d'amorçage trop grande
-  rend les routes inaccessibles : annoncée à 15, une route arrive à 16 chez le voisin. Une métrique
-  trop petite fait croire qu'un réseau est tout proche, ce qui peut attirer le trafic dans un
-  détour par l'autre domaine (section @@ref:multipoint@@).
+- **RIP** : un routeur ajoute 1 à la métrique qu'il reçoit. Une métrique d'amorçage trop grande rend
+  les routes inaccessibles : annoncée à 15, une route arrive à 16 chez le voisin, qui ne la met pas
+  dans sa table (`show ip rip` ne l'affiche pas). Une métrique trop petite fait croire qu'un réseau
+  est tout proche, ce qui peut attirer le trafic dans un détour par l'autre domaine (section
+  @@ref:multipoint@@).
 - **OSPF** : une route externe de **type 2** (E2, le défaut) garde sa métrique externe dans tout le
   domaine ; entre deux routes E2 de même métrique, le coût jusqu'à l'ASBR départage. Une route de
   **type 1** (E1) reçoit en plus le coût du chemin jusqu'à l'ASBR, comme une route interne ; elle
@@ -4919,9 +4929,10 @@ oder nicht).
 | BGP | MED = Metrik der Route in der RIB, Origin *incomplete* | `set metric` |
 
 - **RIP**: Ein Router addiert 1 zu der Metrik, die er empfängt. Eine zu große Seed-Metrik macht die
-  Routen unerreichbar: mit 15 angekündigt, kommt eine Route beim Nachbarn mit 16 an. Eine zu kleine
-  Metrik lässt ein Netz ganz nah erscheinen, was den Verkehr auf einen Umweg durch die andere Domäne
-  ziehen kann (Abschnitt @@ref:multipoint@@).
+  Routen unerreichbar: mit 15 angekündigt, kommt eine Route beim Nachbarn mit 16 an, der sie nicht
+  in seine Tabelle aufnimmt (`show ip rip` zeigt sie nicht an). Eine zu kleine Metrik lässt ein Netz
+  ganz nah erscheinen, was den Verkehr auf einen Umweg durch die andere Domäne ziehen kann
+  (Abschnitt @@ref:multipoint@@).
 - **OSPF**: Eine externe Route vom **Typ 2** (E2, der Standard) behält ihre externe Metrik in der
   ganzen Domäne; zwischen zwei E2-Routen mit gleicher Metrik entscheiden die Kosten bis zum ASBR.
   Eine Route vom **Typ 1** (E1) erhält zusätzlich die Kosten des Pfads bis zum ASBR, wie eine interne
@@ -5041,9 +5052,10 @@ man beim Redistribuieren, woher eine Route kommt.
 """,
     "Réseaux connectés, routes statiques et routes du noyau": "Verbundene Netze, statische Routen und Kernel-Routen",
     """
-- `redistribute connected` : les réseaux des interfaces du routeur (code `C`), **tous** : ceux des
-  interfaces déjà couvertes par le protocole (une route externe de plus, inutile) comme ceux qui
-  doivent rester privés. On le filtre presque toujours avec une route-map.
+- `redistribute connected` : les réseaux des interfaces du routeur (code `C`), **tous**, même ceux
+  qui doivent rester privés. On le filtre presque toujours avec une route-map. Dans OSPF, FRR laisse
+  de côté les réseaux que le protocole couvre déjà (`network … area …`) : il n'en fait pas une route
+  externe en plus.
 - `redistribute static` : les routes statiques **de FRR** (`ip route …` dans vtysh, gérées par
   `staticd`, code `S`). Une route statique dont le prochain saut n'est joignable par aucune route
   est **inactive** : `show ip route` ne la marque pas comme choisie, elle n'est ni installée ni
@@ -5059,9 +5071,10 @@ routes `C` de sa RIB, pas des routes RIP ni OSPF : `redistribute rip` ne les emp
 RIP est activé sur ces interfaces. Pour que l'autre domaine les connaisse, il faut en plus
 `redistribute connected`, filtré sur ces réseaux.
 """: """
-- `redistribute connected`: die Netze der Interfaces des Routers (Code `C`), und zwar **alle**: die
-  der Interfaces, die das Protokoll schon abdeckt (eine externe Route mehr, nutzlos), ebenso wie die,
-  die privat bleiben müssen. Man filtert es fast immer mit einer Route-Map.
+- `redistribute connected`: die Netze der Interfaces des Routers (Code `C`), und zwar **alle**, auch
+  die, die privat bleiben müssen. Man filtert es fast immer mit einer Route-Map. In OSPF lässt FRR die
+  Netze aus, die das Protokoll schon abdeckt (`network … area …`): Es macht daraus keine zusätzliche
+  externe Route.
 - `redistribute static`: die statischen Routen **von FRR** (`ip route …` in vtysh, verwaltet von
   `staticd`, Code `S`). Eine statische Route, deren Next Hop über keine Route erreichbar ist, ist
   **inaktiv**: `show ip route` markiert sie nicht als ausgewählt, sie wird weder installiert noch
@@ -5261,7 +5274,7 @@ routeur d'une aire stub qui redistribue n'annonce rien. L'aire **NSSA** (*Not-So
 
 Comme `stub`, le type `nssa` est un champ des Hello : **tous** les routeurs de l'aire doivent le
 déclarer (`area N nssa` sous `router ospf`), sinon l'adjacence ne se forme pas. Une aire est stub
-ou NSSA, pas les deux : on retire l'un (`no area N stub`) avant de déclarer l'autre.
+ou NSSA, pas les deux : dans FRR, `area N nssa` remplace la ligne `area N stub`.
 """: """
 Eine **Stub**-Area akzeptiert keine externen LSAs (Typ 5): sie kann daher keinen ASBR enthalten; ein
 Router einer Stub-Area, der redistribuiert, kündigt nichts an. Die **NSSA**-Area (*Not-So-Stubby
@@ -5279,7 +5292,7 @@ der Domäne ab:
 
 Wie `stub` ist der Typ `nssa` ein Feld der Hellos: **alle** Router der Area müssen ihn deklarieren
 (`area N nssa` unter `router ospf`), sonst bildet sich die Nachbarschaft nicht. Eine Area ist Stub
-oder NSSA, nicht beides: man entfernt das eine (`no area N stub`), bevor man das andere deklariert.
+oder NSSA, nicht beides: In FRR ersetzt `area N nssa` die Zeile `area N stub`.
 """,
     "FRR et vtysh": "FRR und vtysh",
     """
@@ -5364,7 +5377,7 @@ Dokumentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html)
 | symptôme | causes à vérifier |
 |----------|-------------------|
 | la route n'arrive pas dans l'autre domaine | redistribution absente ou configurée dans le mauvais protocole ; route-map qui refuse tout (liste de préfixes sans `le`, route-map inexistante ou réduite à un `deny`) ; route non choisie dans la RIB du point de redistribution (source de distance plus faible, route du noyau, statique inactive) |
-| la route arrive dans RIP avec la métrique 16 | métrique d'amorçage de 15 ou plus |
+| le point de redistribution annonce la route dans RIP, son voisin ne l'a pas dans `show ip rip` | métrique d'amorçage de 15 ou plus : la route arrive à 16 (`tcpdump` montre la métrique annoncée) |
 | un réseau d'interconnexion manque | réseau connecté du point de redistribution : `redistribute connected` |
 | la route par défaut n'est pas annoncée | `redistribute static` ne la porte pas : `default-information originate` ; pas de route par défaut active sur le routeur |
 | les paquets tournent (`traceroute` répète les mêmes routeurs) | redistribution mutuelle en plusieurs points sans étiquettes ni distances adaptées |
@@ -5376,7 +5389,7 @@ Dokumentation: [FRR — OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html)
 | Symptom | zu prüfende Ursachen |
 |---------|----------------------|
 | die Route kommt nicht in der anderen Domäne an | Redistribution fehlt oder ist im falschen Protokoll konfiguriert; Route-Map, die alles ablehnt (Präfixliste ohne `le`, nicht existierende oder auf ein `deny` reduzierte Route-Map); Route in der RIB des Redistributionspunkts nicht ausgewählt (Quelle mit kleinerer Distanz, Kernel-Route, inaktive statische Route) |
-| die Route kommt in RIP mit der Metrik 16 an | Seed-Metrik von 15 oder mehr |
+| der Redistributionspunkt kündigt die Route in RIP an, sein Nachbar hat sie nicht in `show ip rip` | Seed-Metrik von 15 oder mehr: Die Route kommt mit 16 an (`tcpdump` zeigt die angekündigte Metrik) |
 | ein Transfernetz fehlt | verbundenes Netz des Redistributionspunkts: `redistribute connected` |
 | die Default-Route wird nicht angekündigt | `redistribute static` nimmt sie nicht mit: `default-information originate`; keine aktive Default-Route auf dem Router |
 | die Pakete kreisen (`traceroute` wiederholt dieselben Router) | gegenseitige Redistribution an mehreren Punkten ohne passende Tags oder Distanzen |
@@ -6631,8 +6644,8 @@ Nur die alte Zeile `ip route {srv} …` bleibt neben der neuen stehen: Übernehm
     """
 **Solution.** Les quatre pannes et leur correction :
 
-1. `redistribute ospf metric {bad}` sous `router rip` : `fix_rip1` reçoit les routes OSPF à 16,
-   inaccessibles ;
+1. `redistribute ospf metric {bad}` sous `router rip` : annoncées à {bad}, les routes OSPF arrivent à
+   16 chez `fix_rip1`, inaccessibles ; elles n'entrent pas dans son `show ip rip` ;
 2. `ip prefix-list RIP-NETS seq 10 permit {block}` sans `le` : la liste ne laisse passer que le
    préfixe `{block}` lui-même, la route-map `RIP-TO-OSPF` refuse tous les réseaux RIP ;
 3. `ip route {srv} {wrong}` : prochain saut injoignable (le bon est `{gw}`), la route est inactive
@@ -6649,8 +6662,8 @@ joint `fix_h1` et `{r1}`).
 """: """
 **Lösung.** Die vier Fehler und ihre Korrektur:
 
-1. `redistribute ospf metric {bad}` unter `router rip`: `fix_rip1` empfängt die OSPF-Routen mit 16,
-   unerreichbar;
+1. `redistribute ospf metric {bad}` unter `router rip`: Mit {bad} angekündigt, kommen die OSPF-Routen
+   bei `fix_rip1` mit 16 an, unerreichbar; sie erscheinen nicht in seinem `show ip rip`;
 2. `ip prefix-list RIP-NETS seq 10 permit {block}` ohne `le`: die Liste lässt nur das Präfix
    `{block}` selbst durch, die Route-Map `RIP-TO-OSPF` lehnt alle RIP-Netze ab;
 3. `ip route {srv} {wrong}`: Next Hop nicht erreichbar (der richtige ist `{gw}`), die Route ist
@@ -6667,7 +6680,8 @@ LSA von `fix_srv`), `fix_connected` (3: OSPF-Route von `fix_ospf1` nach `fix_lrb
 """,
     "Les symptômes du site fix": "Die Symptome des Standorts fix",
     """
-- avant correction, métrique de `fix_lan2` dans `show ip rip` de `fix_rip1` : @@{metric_before:[0-9]+}@@
+- avant correction, métrique de `fix_lan2` à son arrivée chez `fix_rip1` (son `show ip rip` n'a pas cette route : lisez la
+  métrique annoncée par `fix_b` avec `tcpdump -nvi eth1 udp port 520` sur `fix_rip1`, et ajoutez le saut) : @@{metric_before:[0-9]+}@@
 - la première panne de RIP vient de ce que :
   @@{seed:>annoncée avec la métrique 15, une route arrive à 16 chez le voisin : inaccessible>>>infinity|RIP refuse les routes redistribuées depuis OSPF>>>refused|la version 1 de RIP ne transporte pas les masques>>>version|l'horizon partagé (split horizon) bloque la route>>>split}@@
 - la liste de préfixes `RIP-NETS` refusait tout parce que :
@@ -6675,7 +6689,8 @@ LSA von `fix_srv`), `fix_connected` (3: OSPF-Route von `fix_ospf1` nach `fix_lrb
 - la route statique vers `fix_srv` n'était pas redistribuée parce que :
   @@{static:>son prochain saut n'est joignable par aucune route : elle est inactive>>>inactive|une route statique ne se redistribue pas dans OSPF>>>never|fix_gw ne répond pas au ping>>>ping|il faudrait redistribute kernel>>>kernel}@@
 """: """
-- vor der Korrektur, Metrik von `fix_lan2` in `show ip rip` von `fix_rip1`: @@{metric_before:[0-9]+}@@
+- vor der Korrektur, Metrik von `fix_lan2` bei der Ankunft auf `fix_rip1` (dessen `show ip rip` hat diese Route nicht: Lesen
+  Sie die von `fix_b` angekündigte Metrik mit `tcpdump -nvi eth1 udp port 520` auf `fix_rip1` ab, und addieren Sie den Hop): @@{metric_before:[0-9]+}@@
 - der erste RIP-Fehler hat folgende Ursache:
   @@{seed:>mit der Metrik 15 angekündigt, kommt eine Route beim Nachbarn mit 16 an: unerreichbar>>>infinity|RIP lehnt die aus OSPF redistribuierten Routen ab>>>refused|RIP Version 1 transportiert die Masken nicht>>>version|Split Horizon blockiert die Route>>>split}@@
 - die Präfixliste `RIP-NETS` lehnte alles ab, denn:
@@ -6695,18 +6710,18 @@ dans l'ordre des champs, et le tableau de la section @@ref:diagnostic@@.
     """
 **Indice 2.**
 
-- La ligne `fix_lan2` peut manquer dans `show ip rip` de `fix_rip1` : FRR n'y met pas une route refusée
-  dès son arrivée. Calculez alors la métrique à partir de ce que `fix_b` annonce.
-- Ce que `fix_b` annonce se lit dans sa configuration de départ, ou sur le lien `fix_lrb` avec
-  `tcpdump`. La colonne `Metric` de son propre `show ip rip` n'est pas la valeur annoncée.
+- Dans `tcpdump`, les deux routeurs envoient des réponses (`Response`) : l'adresse source dit lesquelles
+  viennent de `fix_b`, et chaque réseau y a sa `metric`.
+- Ce que `fix_b` annonce se lit aussi dans sa configuration de départ. La colonne `Metric` de son
+  propre `show ip rip` n'est pas la valeur annoncée.
 - Pour chaque choix, demandez-vous ce que la correction a changé dans la ligne fautive : c'est la cause.
 """: """
 **Hinweis 2.**
 
-- Die Zeile `fix_lan2` kann in `show ip rip` von `fix_rip1` fehlen: FRR nimmt dort keine Route auf, die
-  es schon beim Empfang ablehnt. Berechnen Sie die Metrik dann aus dem, was `fix_b` ankündigt.
-- Was `fix_b` ankündigt, lesen Sie in seiner ursprünglichen Konfiguration oder mit `tcpdump` auf dem
-  Link `fix_lrb`. Die Spalte `Metric` seines eigenen `show ip rip` ist nicht der angekündigte Wert.
+- In `tcpdump` senden beide Router Antworten (`Response`): Die Quelladresse sagt, welche von `fix_b`
+  kommen, und jedes Netz hat dort seine `metric`.
+- Was `fix_b` ankündigt, lesen Sie auch in seiner ursprünglichen Konfiguration. Die Spalte `Metric`
+  seines eigenen `show ip rip` ist nicht der angekündigte Wert.
 - Fragen Sie sich bei jedem Auswahlfeld, was die Korrektur in der fehlerhaften Zeile geändert hat: Das
   ist die Ursache.
 """,
@@ -6733,12 +6748,12 @@ schon behoben? Der angekündigte Wert ist der, der unter `router rip` auf `redis
 folgte.
 """,
     """
-**Solution.** **16** ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
+**Solution.** **16** (15 annoncé, plus 1) ; **la métrique 15** ; **le préfixe exact** ; **une route statique inactive**.
 
 Évaluation : `fix_q_metric` (1) et, pour l'enseignant seulement (choix dans une liste), `fix_q_seed`,
 `fix_q_filter`, `fix_q_static` (1 chacun).
 """: """
-**Lösung.** **16**; **die Metrik 15**; **das exakte Präfix**; **eine inaktive statische Route**.
+**Lösung.** **16** (15 angekündigt, plus 1); **die Metrik 15**; **das exakte Präfix**; **eine inaktive statische Route**.
 
 Bewertung: `fix_q_metric` (1) und, nur für die Lehrkraft (Auswahl aus einer Liste), `fix_q_seed`,
 `fix_q_filter`, `fix_q_static` (je 1).

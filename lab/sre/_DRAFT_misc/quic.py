@@ -153,7 +153,10 @@ CHOICES = {
                    "HANDSHAKE_DONE", "RETIRE_CONNECTION_ID"], 1),
     'mig_tcp': (["il continue sans interruption",
                  "il ralentit puis reprend",
-                 "il échoue : le serveur reçoit des segments d'un port inconnu et répond par un RST"], 2),
+                 # the label says what is seen; the answer stored is the one of the first projects (_stored())
+                 "il se fige puis échoue : les segments venus d'un nouveau port n'appartiennent à aucune connexion "
+                 "TCP, le serveur y répond par un RST"
+                 ">>>il échoue : le serveur reçoit des segments d'un port inconnu et répond par un RST"], 2),
     'mig_workers': (["chaque worker a sa propre socket UDP (reuseport) et le noyau répartit les datagrammes "
                      "selon les adresses et les ports : ceux du nouveau port arrivent chez un worker qui ne "
                      "connaît pas la connexion",
@@ -256,7 +259,8 @@ CHOICES_EN = {
                   "HANDSHAKE_DONE", "RETIRE_CONNECTION_ID"],
     'mig_tcp': ["it goes on without interruption",
                 "it slows down then resumes",
-                "it fails: the server receives segments from an unknown port and answers with an RST"],
+                "it freezes then fails: the segments from a new port belong to no TCP connection, the server "
+                "answers them with an RST"],
     'mig_workers': ["each worker has its own UDP socket (reuseport) and the kernel spreads the datagrams by "
                     "addresses and ports: those of the new port reach a worker that does not know the connection",
                     "nginx cannot do migration",
@@ -295,20 +299,27 @@ CHOICES_EN = {
 }
 
 
+def _stored(option: str) -> str:
+    """The answer stored for an option of CHOICES: its text, or what follows '>>>' when its label was reworded."""
+    return option.rpartition('>>>')[2]
+
+
 def _dd(name: str, lang: str = 'fr') -> str:
     """The dropdown marker of field *name*; in English, the English labels with the French options as
     values."""
     options, _ = CHOICES[name]
     if lang == 'en':
-        options = [option if label == option else f"{label}>>>{option}"
+        options = [label if label == _stored(option) else f"{label}>>>{_stored(option)}"
                    for label, option in zip(CHOICES_EN[name], options, strict=True)]
     return f"@@{{{name}:>{'|'.join(options)}}}@@"
 
 
-def _ok(name: str, lang: str = 'fr') -> str:
-    """The right option of field *name* (its English label with *lang* 'en')."""
+def _ok(name: str, lang: str | None = None) -> str:
+    """The right option of field *name*: the answer stored, or its label in *lang* ('fr' or 'en')."""
     options, index = CHOICES[name]
-    return CHOICES_EN[name][index] if lang == 'en' else options[index]
+    if lang is None:
+        return _stored(options[index])
+    return CHOICES_EN[name][index] if lang == 'en' else options[index].partition('>>>')[0]
 
 
 def _with_answers(text: TranslatedText, fields, **values) -> TranslatedText:
@@ -551,7 +562,10 @@ chaque paquet contient une suite de **trames**.
 - **En-tête long** (premier bit à 1), pendant l'établissement : version (32 bits), longueur et
   valeur de l'identifiant de connexion de destination (**DCID**), puis de source (**SCID**). Types
   de paquets longs (QUIC v1) : **Initial** (0), **0-RTT** (1), **Handshake** (2), **Retry** (3). Un
-  paquet **Version Negotiation** a le champ version à 0.
+  paquet **Version Negotiation** a le champ version à 0 : le serveur y donne la liste de ses versions, en
+  réponse à une version qu'il ne prend pas en charge. Celles de la forme `0x?a?a?a?a` (`?` : un chiffre
+  hexadécimal quelconque) sont réservées (RFC 9000, section 15) : aucun serveur ne les accepte, et un
+  client en propose une pour provoquer cette réponse.
 - **En-tête court** (premier bit à 0), une fois la connexion établie (paquets dits **1-RTT**) :
   seulement quelques bits (dont le *spin bit* et le *key phase*), le DCID (sans longueur : chaque
   extrémité connaît la longueur de ses propres identifiants) et le numéro de paquet.
@@ -698,8 +712,10 @@ choisis par chaque extrémité pour les paquets qu'elle **reçoit** : le serveur
 connexion au DCID des paquets du client, quels que soient l'adresse et le port d'où ils viennent.
 
 - **Rebinding NAT.** Un NAT oublie une correspondance (délai expiré, redémarrage) et en recrée une
-  avec un autre port : en TCP, le serveur reçoit des segments d'un quadruplet inconnu et répond par
-  un RST ; en QUIC, le serveur voit le même DCID depuis une nouvelle adresse.
+  avec un autre port, au premier paquet que le client envoie ensuite. En TCP, le serveur reçoit alors
+  des segments d'un quadruplet inconnu et répond par un RST ; d'ici là, ce qu'il envoie à l'ancien port
+  n'arrive plus, et un client qui ne fait que recevoir attend sans erreur. En QUIC, le serveur voit le
+  même DCID depuis une nouvelle adresse.
 - **Migration active.** Le client change de réseau (Wi-Fi vers 4G) et continue sa connexion depuis
   sa nouvelle adresse.
 
@@ -1884,8 +1900,8 @@ remèdes ; le contexte de la directive est dans le tableau de la section @@ref:n
 - Une connexion perdue se termine par `TimeoutError` après `after rebinding #1`. Avant la correction, le
   total change d'un lancement à l'autre ; après, la dernière ligne doit donner 5/5 à chaque fois.
 - Le téléchargement dure une vingtaine de secondes : videz la table de `fw` après quatre ou cinq secondes,
-  puis attendez une dizaine de secondes avant de conclure. `--progress` affiche les octets reçus à chaque
-  seconde et signale le moment où le serveur vérifie la nouvelle adresse.
+  puis laissez chaque commande se terminer seule : curl peut mettre un peu plus d'une minute. `--progress`
+  affiche les octets reçus à chaque seconde et signale le moment où le serveur vérifie la nouvelle adresse.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `edge`, ajoutez la directive en première ligne du fichier principal, puis redémarrez nginx :
@@ -1918,8 +1934,8 @@ quic-client migrate --connections 5 https://cdn.quic.tp/
 - Le rattachement à la connexion : le premier paragraphe de la section @@ref:cid@@.
 - La trame de vérification : `quic-client migrate` la nomme à chaque connexion ; son échange est décrit
   dans la même section.
-- Le téléchargement en HTTP/2 : le nombre d'octets reçus par curl après `conntrack -F` ; l'explication est
-  dans la puce « Rebinding NAT ».
+- Le téléchargement en HTTP/2 : le nombre d'octets reçus par curl après `conntrack -F`, puis son dernier
+  message ; l'explication est dans la puce « Rebinding NAT ».
 - Les workers : comptez les lignes de `ss -ulnp | grep nginx` sur `edge`, puis relisez le paragraphe de la
   section @@ref:cid@@ sur ce qui répartit les datagrammes.
 """))
@@ -1933,9 +1949,12 @@ quic_bpf on;
 ```
 
 (ou `worker_processes 1;`) puis `systemctl restart nginx` : 5 sur 5. Pendant le téléchargement depuis
-`pc`, `conntrack -F` sur `fw` : curl en HTTP/2 s'arrête (`Connection reset by peer`) ; `quic-client`
-affiche `2 PATH_CHALLENGE received` et continue jusqu'au bout (sans `quic_bpf`, il se bloque puis
-expire). Le journal de nginx (`error_log ... info`) montre `quic migrated to path`.
+`pc`, `conntrack -F` sur `fw` : curl en HTTP/2 se fige aussitôt, sans erreur (la suite part vers
+l'ancien port, que `fw` ne connaît plus : c'est `fw` qui répond à `edge` par un RST) ; une minute plus
+tard, curl vérifie sa connexion par un segment, qui sort d'un nouveau port, et le RST de `edge` y met fin :
+`curl: (56) Recv failure: Connection reset by peer` (avec `--max-time 10`, on ne voit que le blocage).
+`quic-client` affiche `2 PATH_CHALLENGE received` et continue jusqu'au bout (sans `quic_bpf`, le plus
+souvent, il se bloque puis expire). Le journal de nginx (`error_log ... info`) montre `quic migrated to path`.
 
 Réponses : {mig_cid} ; {mig_frame} ; {mig_tcp} ; {mig_workers}.
 
@@ -2253,7 +2272,7 @@ tshark -r /tmp/vn.pcapng
             + hint(tr("""
 **Indice 1.** Les versions annoncées sont les lignes qui commencent par `0x` dans la réponse affichée par
 `quic-client vn`. Pour la version envoyée, comparez-la à cette liste, regardez la forme de ses huit chiffres
-hexadécimaux, et cherchez « reserved » dans la section 15 de la RFC 9000.
+hexadécimaux, et cherchez cette forme dans la section @@ref:packets@@.
 """))
             + instructor(_with_answers(tr("""
 **Solution.** Sur `web` :
@@ -2475,9 +2494,12 @@ quic_bpf on;
 ```
 
 (ou `worker_processes 1;`) puis `systemctl restart nginx` : 5 sur 5. Pendant le téléchargement depuis
-`pc`, `conntrack -F` sur `fw` : curl en HTTP/2 s'arrête (`Connection reset by peer`) ; `quic-client`
-affiche `2 PATH_CHALLENGE received` et continue jusqu'au bout (sans `quic_bpf`, il se bloque puis
-expire). Le journal de nginx (`error_log ... info`) montre `quic migrated to path`.
+`pc`, `conntrack -F` sur `fw` : curl en HTTP/2 se fige aussitôt, sans erreur (la suite part vers
+l'ancien port, que `fw` ne connaît plus : c'est `fw` qui répond à `edge` par un RST) ; une minute plus
+tard, curl vérifie sa connexion par un segment, qui sort d'un nouveau port, et le RST de `edge` y met fin :
+`curl: (56) Recv failure: Connection reset by peer` (avec `--max-time 10`, on ne voit que le blocage).
+`quic-client` affiche `2 PATH_CHALLENGE received` et continue jusqu'au bout (sans `quic_bpf`, le plus
+souvent, il se bloque puis expire). Le journal de nginx (`error_log ... info`) montre `quic migrated to path`.
 
 Réponses : {mig_cid} ; {mig_frame} ; {mig_tcp} ; {mig_workers}.
 
@@ -2493,9 +2515,12 @@ quic_bpf on;
 ```
 
 (or `worker_processes 1;`) then `systemctl restart nginx`: 5 out of 5. During the download from `pc`,
-`conntrack -F` on `fw`: curl over HTTP/2 stops (`Connection reset by peer`); `quic-client` prints
-`2 PATH_CHALLENGE received` and goes on to the end (without `quic_bpf`, it stalls then times out).
-The nginx log (`error_log ... info`) shows `quic migrated to path`.
+`conntrack -F` on `fw`: curl over HTTP/2 freezes at once, without an error (what follows goes to the old
+port, which `fw` no longer knows: it is `fw` that answers `edge` with an RST); one minute later, curl
+checks its connection with a segment, which leaves from a new port, and the RST of `edge` ends it:
+`curl: (56) Recv failure: Connection reset by peer` (with `--max-time 10`, only the freeze is seen).
+`quic-client` prints `2 PATH_CHALLENGE received` and goes on to the end (without `quic_bpf`, it usually
+stalls then times out). The nginx log (`error_log ... info`) shows `quic migrated to path`.
 
 Answers: {mig_cid}; {mig_frame}; {mig_tcp}; {mig_workers}.
 
@@ -2723,7 +2748,10 @@ chaque paquet contient une suite de **trames**.
 - **En-tête long** (premier bit à 1), pendant l'établissement : version (32 bits), longueur et
   valeur de l'identifiant de connexion de destination (**DCID**), puis de source (**SCID**). Types
   de paquets longs (QUIC v1) : **Initial** (0), **0-RTT** (1), **Handshake** (2), **Retry** (3). Un
-  paquet **Version Negotiation** a le champ version à 0.
+  paquet **Version Negotiation** a le champ version à 0 : le serveur y donne la liste de ses versions, en
+  réponse à une version qu'il ne prend pas en charge. Celles de la forme `0x?a?a?a?a` (`?` : un chiffre
+  hexadécimal quelconque) sont réservées (RFC 9000, section 15) : aucun serveur ne les accepte, et un
+  client en propose une pour provoquer cette réponse.
 - **En-tête court** (premier bit à 0), une fois la connexion établie (paquets dits **1-RTT**) :
   seulement quelques bits (dont le *spin bit* et le *key phase*), le DCID (sans longueur : chaque
   extrémité connaît la longueur de ses propres identifiants) et le numéro de paquet.
@@ -2764,7 +2792,10 @@ packet holds a sequence of **frames**.
 - **Long header** (first bit set to 1), during connection set-up: version (32 bits), length and
   value of the destination connection ID (**DCID**), then of the source one (**SCID**). Long packet
   types (QUIC v1): **Initial** (0), **0-RTT** (1), **Handshake** (2), **Retry** (3). A **Version
-  Negotiation** packet has its version field set to 0.
+  Negotiation** packet has its version field set to 0: the server lists its versions in it, in answer to
+  a version it does not support. Those of the form `0x?a?a?a?a` (`?`: any hexadecimal digit) are
+  reserved (RFC 9000, section 15): no server accepts them, and a client offers one to trigger this
+  answer.
 - **Short header** (first bit set to 0), once the connection is established (so-called **1-RTT**
   packets): only a few bits (among them the *spin bit* and the *key phase*), the DCID (without a
   length: each end knows the length of its own IDs) and the packet number.
@@ -3007,8 +3038,10 @@ choisis par chaque extrémité pour les paquets qu'elle **reçoit** : le serveur
 connexion au DCID des paquets du client, quels que soient l'adresse et le port d'où ils viennent.
 
 - **Rebinding NAT.** Un NAT oublie une correspondance (délai expiré, redémarrage) et en recrée une
-  avec un autre port : en TCP, le serveur reçoit des segments d'un quadruplet inconnu et répond par
-  un RST ; en QUIC, le serveur voit le même DCID depuis une nouvelle adresse.
+  avec un autre port, au premier paquet que le client envoie ensuite. En TCP, le serveur reçoit alors
+  des segments d'un quadruplet inconnu et répond par un RST ; d'ici là, ce qu'il envoie à l'ancien port
+  n'arrive plus, et un client qui ne fait que recevoir attend sans erreur. En QUIC, le serveur voit le
+  même DCID depuis une nouvelle adresse.
 - **Migration active.** Le client change de réseau (Wi-Fi vers 4G) et continue sa connexion depuis
   sa nouvelle adresse.
 
@@ -3040,8 +3073,10 @@ it **receives**: the server recognises a connection by the DCID of the client's 
 the address and port they come from.
 
 - **NAT rebinding.** A NAT forgets a mapping (timeout, reboot) and creates a new one with another
-  port: with TCP, the server receives segments from an unknown 4-tuple and answers with an RST; with
-  QUIC, the server sees the same DCID from a new address.
+  port, at the next packet the client sends. With TCP, the server then receives segments from an
+  unknown 4-tuple and answers with an RST; until then, what it sends to the old port no longer
+  arrives, and a client that only receives waits without an error. With QUIC, the server sees the
+  same DCID from a new address.
 - **Active migration.** The client changes network (Wi-Fi to 4G) and goes on with its connection
   from its new address.
 
@@ -4327,8 +4362,8 @@ context of the directive is in the table of section @@ref:nginx@@.
 - Une connexion perdue se termine par `TimeoutError` après `after rebinding #1`. Avant la correction, le
   total change d'un lancement à l'autre ; après, la dernière ligne doit donner 5/5 à chaque fois.
 - Le téléchargement dure une vingtaine de secondes : videz la table de `fw` après quatre ou cinq secondes,
-  puis attendez une dizaine de secondes avant de conclure. `--progress` affiche les octets reçus à chaque
-  seconde et signale le moment où le serveur vérifie la nouvelle adresse.
+  puis laissez chaque commande se terminer seule : curl peut mettre un peu plus d'une minute. `--progress`
+  affiche les octets reçus à chaque seconde et signale le moment où le serveur vérifie la nouvelle adresse.
 """: """
 **Hint 2.**
 
@@ -4336,9 +4371,9 @@ context of the directive is in the table of section @@ref:nginx@@.
   `nginx -t` answers `"quic_bpf" directive is not allowed here`.
 - A lost connection ends with `TimeoutError` after `after rebinding #1`. Before the correction, the total
   changes from one run to the next; after it, the last line must give 5/5 every time.
-- The download lasts about twenty seconds: empty the table of `fw` after four or five seconds, then wait
-  about ten seconds before you conclude. `--progress` prints the bytes received every second and tells when
-  the server checks the new address.
+- The download lasts about twenty seconds: empty the table of `fw` after four or five seconds, then let each
+  command end by itself: curl may take a little more than a minute. `--progress` prints the bytes received
+  every second and tells when the server checks the new address.
 """,
         """
 **Indice 3.** Sur `edge`, ajoutez la directive en première ligne du fichier principal, puis redémarrez nginx :
@@ -4373,8 +4408,8 @@ quic-client migrate --connections 5 https://cdn.quic.tp/
 - Le rattachement à la connexion : le premier paragraphe de la section @@ref:cid@@.
 - La trame de vérification : `quic-client migrate` la nomme à chaque connexion ; son échange est décrit
   dans la même section.
-- Le téléchargement en HTTP/2 : le nombre d'octets reçus par curl après `conntrack -F` ; l'explication est
-  dans la puce « Rebinding NAT ».
+- Le téléchargement en HTTP/2 : le nombre d'octets reçus par curl après `conntrack -F`, puis son dernier
+  message ; l'explication est dans la puce « Rebinding NAT ».
 - Les workers : comptez les lignes de `ss -ulnp | grep nginx` sur `edge`, puis relisez le paragraphe de la
   section @@ref:cid@@ sur ce qui répartit les datagrammes.
 """: """
@@ -4383,8 +4418,8 @@ quic-client migrate --connections 5 https://cdn.quic.tp/
 - The link with the connection: the first paragraph of section @@ref:cid@@.
 - The frame that checks the address: `quic-client migrate` names it for each connection; its exchange is
   described in the same section.
-- The HTTP/2 download: the number of bytes received by curl after `conntrack -F`; the explanation is in the
-  item about the NAT rebinding.
+- The HTTP/2 download: the number of bytes received by curl after `conntrack -F`, then its last message; the
+  explanation is in the item about the NAT rebinding.
 - The workers: count the lines of `ss -ulnp | grep nginx` on `edge`, then read again the paragraph of
   section @@ref:cid@@ on what spreads the datagrams.
 """,
@@ -4755,11 +4790,11 @@ tshark -r /tmp/vn.pcapng
         """
 **Indice 1.** Les versions annoncées sont les lignes qui commencent par `0x` dans la réponse affichée par
 `quic-client vn`. Pour la version envoyée, comparez-la à cette liste, regardez la forme de ses huit chiffres
-hexadécimaux, et cherchez « reserved » dans la section 15 de la RFC 9000.
+hexadécimaux, et cherchez cette forme dans la section @@ref:packets@@.
 """: """
 **Hint 1.** The versions announced are the lines that start with `0x` in the answer printed by `quic-client vn`. For the
 version sent, compare it with this list, look at the pattern of its eight hexadecimal digits, and look for
-"reserved" in section 15 of RFC 9000.
+this pattern in section @@ref:packets@@.
 """,
         "Caddy sert www.quic.tp en HTTP/3 sur le port {port}": "Caddy serves www.quic.tp over HTTP/3 on port {port}",
         "versions de ref, version réservée": "versions of ref, reserved version",

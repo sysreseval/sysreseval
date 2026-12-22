@@ -268,6 +268,33 @@ class TestReplay:
         grade = _replay(lab, evaluation, answers='final', patch=patch(data))
         assert _lost(grade) == lost
 
+    @pytest.mark.parametrize('name, lost', [
+        # the image built again without starting app again: the same name, another id
+        ('counter-app:{version}', {}),
+        # a build of another version, a build without the name asked, another image
+        ('counter-app:0.1', {'counter_image': 2}),
+        ('counter-app', {'counter_image': 2}),
+        ('python:alpine', {'counter_image': 2}),
+    ])
+    def test_counter_on_a_former_build(self, lab, name, lost):
+        evaluation = _evaluation('final')
+        data = _data_of(lab, evaluation)
+        changed = []
+
+        def change(out):
+            lines = out.split('\n')
+            for i, line in enumerate(lines):
+                if line.startswith('{') and json.loads(line).get('Name') == 'counter-app-1':
+                    app = json.loads(line)
+                    app['Image'] = 'sha256:' + '1' * 64
+                    app['Config']['Image'] = name.format(version=data.counter_version)
+                    lines[i] = json.dumps(app)
+                    changed.append(i)
+            return '\n'.join(lines)
+
+        assert _lost(_replay(lab, evaluation, answers='final', patch=_snapshot(change))) == lost
+        assert changed
+
     @pytest.mark.parametrize('value, lost', [
         ('docker compose up -d --scale app=5', {}),
         ('docker compose up --scale app=5 -d', {}),

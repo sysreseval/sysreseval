@@ -45,8 +45,8 @@ from net_config import set_net_config_entry, set_ip_forward
 from http_proxy import parse_reply, request_cmd
 from docker_helpers import (
     app_document, app_source, blocks_cmd, command_line, depends_on, env, has_subnet, healthcheck, host_config,
-    ip_on, load_images, mac_on, mount_at, networks_of, ns_dns_cmd, ns_ping_cmd, ns_tcp_cmd, parse_blocks,
-    parse_cmdline, parse_snapshot, parse_uid, proc_status_cmd, published, restart_policy, rm_cmd, running,
+    ip_on, load_images, mac_on, mount_at, networks_of, normalize_ref, ns_dns_cmd, ns_ping_cmd, ns_tcp_cmd,
+    parse_blocks, parse_cmdline, parse_snapshot, parse_uid, proc_status_cmd, published, restart_policy, rm_cmd, running,
     snapshot_cmd, start_docker, subnets, volume_grep_cmd, wait_healthy_cmd,
 )
 
@@ -873,6 +873,17 @@ def _from_repo(snap, c, repo: str) -> bool:
     return any(_repo_of(r) == repo for r in refs)
 
 
+def _runs_app(c, image, version: str) -> bool:
+    """The container was created from ``sre/app:<version>``: from *image*, the image that has this name now, or from
+    a former build of it. Each ``docker build`` gives the name to an image with another id, even when no file has
+    changed; the container keeps the name it was started with and the environment of its own image."""
+    if not c or not image:
+        return False
+    name = normalize_ref((c.get('Config') or {}).get('Image'))
+    return c.get('Image') == image.get('Id') or (
+        name in (f"{APP_IMAGE}:{version}", f"{APP_IMAGE}:latest") and env(c).get('APP_VERSION') == version)
+
+
 def _dnat_rule(nat: str, port: int):
     """``(chain, target)`` of the DNAT rule of *port* in ``iptables-save -t nat``."""
     for line in (nat or '').splitlines():
@@ -1220,8 +1231,8 @@ shell, et celui sur le cache.
 - Dans la sortie de `docker build`, une étape reprise du cache porte le mot `CACHED`. Les instructions qui
   ne modifient que la configuration (`ENV`, `USER`, `CMD`...) n'y sont pas des étapes numérotées : pour
   voir ce qui arrive **après** `COPY`, il faut une étape de plus, un `RUN` par exemple.
-- Faites cet essai sur une copie du répertoire et sous un autre nom d'image : reconstruire
-  l'image de `app` sans relancer `app` défait la question précédente.
+- Faites cet essai sur une copie du répertoire et sous un autre nom d'image : le `Dockerfile`, `app.py` et
+  l'image de la question précédente restent ce qu'ils sont.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `docker1`, `docker exec app ps`, puis, pour le cache :
@@ -1272,7 +1283,7 @@ toutes les suivantes sont refaites.
                                          and any('app.py' in c for c in cmd)),
                                description=tr("CMD en forme exec"))
         self.add_grade_element(title=no_tr("app_running"), max_grade=2, grade_part=part,
-                               grade=int(running(app) and bool(image) and app.get('Image') == image.get('Id'))
+                               grade=int(running(app) and _runs_app(app, image, d.app_version))
                                + int(d.app_port in published(app, APP_PORT)),
                                description=tr("app tourne, depuis {img}, port {port} publié").format(
                                    img=f"{APP_IMAGE}:{d.app_version}", port=d.app_port))
@@ -3275,8 +3286,8 @@ one on the cache.
 - Dans la sortie de `docker build`, une étape reprise du cache porte le mot `CACHED`. Les instructions qui
   ne modifient que la configuration (`ENV`, `USER`, `CMD`...) n'y sont pas des étapes numérotées : pour
   voir ce qui arrive **après** `COPY`, il faut une étape de plus, un `RUN` par exemple.
-- Faites cet essai sur une copie du répertoire et sous un autre nom d'image : reconstruire
-  l'image de `app` sans relancer `app` défait la question précédente.
+- Faites cet essai sur une copie du répertoire et sous un autre nom d'image : le `Dockerfile`, `app.py` et
+  l'image de la question précédente restent ce qu'ils sont.
 """: """
 **Hint 2.**
 
@@ -3284,8 +3295,8 @@ one on the cache.
 - In the output of `docker build`, a step taken from the cache carries the word `CACHED`. The instructions
   that change only the configuration (`ENV`, `USER`, `CMD`...) are not numbered steps there: to see what
   happens **after** `COPY`, one more step is needed, a `RUN` for instance.
-- Make this trial on a copy of the directory and under another image name: building the image of `app`
-  again without starting `app` again undoes the previous question.
+- Make this trial on a copy of the directory and under another image name: the `Dockerfile`, `app.py` and
+  the image of the previous question stay what they are.
 """,
         """
 **Indice 3.** Sur `docker1`, `docker exec app ps`, puis, pour le cache :

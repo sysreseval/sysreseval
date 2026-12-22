@@ -114,7 +114,7 @@ class Data(Data0):
     reverse_loss_pct: int = 0    # part 1: netem loss on serveur2 eth0
     tbf_rate_mbit: int = 0       # part 2: intermediate tbf step (question only)
     htb_rate_mbit: int = 0       # part 2: total rate toward m2 (80 % / 20 % split by port)
-    prio_rate_mbit: int = 0      # part 3: total rate toward serveur1 (80 % / 20 % by mark), < VDE capacity
+    prio_rate_mbit: int = 0      # part 3: total rate toward serveur1 (80 % / 20 % by mark), < capacity of the links
     mark: int = 0                # part 3: packet mark of the netA traffic
     cake_mbit: int = 0           # part 4: ingress bandwidth from serveur1
 
@@ -128,8 +128,9 @@ class Data(Data0):
         data.reverse_loss_pct = random.choice([5, 8, 10, 12, 15])
         data.tbf_rate_mbit = random.choice([1, 2, 3, 4])
         data.htb_rate_mbit = random.choice([10, 20])
-        # The Kathara links are userspace VDE switches: ~45-50 Mbit/s of TCP at most, so every
-        # shaped rate stays well below that (an unshaped flow must visibly exceed the limit).
+        # The links are emulated by software: their capacity depends on the host and on their kind, from
+        # ~45-50 Mbit/s of TCP to several Gbit/s. Every shaped rate stays well below the lowest one (an
+        # unshaped flow must visibly exceed the limit).
         data.prio_rate_mbit = random.choice([20, 25, 30])
         data.mark = random.randint(11, 99)   # never 10, the value of the handout
         data.cake_mbit = random.choice([10, 15, 20, 25])
@@ -602,9 +603,9 @@ dans `/etc/hosts` (`ping serveur1` fonctionne), *offloads* GSO/GRO désactivés 
 la taille du MTU : pertes et débits réalistes). `m1` dispose aussi d'une interface vers votre
 poste de travail (`172.17.0.1`) : `wireshark` lancé sur `m1` s'affiche sur votre écran.
 
-Les liens de la maquette sont des commutateurs **VDE** en espace utilisateur : leur capacité
-plafonne vers **45 à 50 Mbit/s** (vous la mesurerez dans la partie 1). Les débits demandés sont
-donc tous inférieurs à 30 Mbit/s, sinon la limitation ne se verrait pas.
+Les liens de la maquette sont émulés par logiciel : leur capacité dépend du poste et du type de lien, de
+**quelques dizaines de Mbit/s à plusieurs Gbit/s** (vous la mesurerez dans la partie 1). Les débits
+demandés ne dépassent donc pas 30 Mbit/s, sinon la limitation pourrait ne pas se voir.
 
 **Les valeurs de votre instance** (délais, débits, marque) :
 """)
@@ -683,7 +684,7 @@ une configuration*) applique toute la solution et remplit les formulaires.
    Le lien `r1` ↔ `serveur2` traverse un « WAN » qui ajoute un délai inconnu : vous le
    retrouverez dans la différence entre les deux mesures.
 2. Lancez `iperf3 -s` sur `serveur1`, puis `iperf3 -c serveur1 -t 10` sur `m1` : c'est la
-   capacité brute d'un lien de la maquette (commutateurs VDE), à garder en tête pour la suite.
+   capacité brute des liens de la maquette, à garder en tête pour la suite.
 3. Lancez `iperf3 -s` sur `serveur2`, puis `iperf3 -c serveur2 -t 30` sur `m1`. Pendant le
    transfert, dans un second terminal de `m1`, observez `watch -n 0.5 "ss -ti dst serveur2"` :
    retrouvez le RTT estimé par TCP (`rtt:`), la fenêtre de congestion (`cwnd`) et les
@@ -739,7 +740,8 @@ La capture finie, `chmod a+r /shared/capture.pcap`, puis ouvrez le fichier dans 
   n'existant sur ce chemin. `ping -c 20 -i 0.2 serveur2` : environ **{base} ms**, soit {wan} ms
   ajoutés par le « WAN » dans chaque sens. Le premier écho vers `serveur2` dure à peu près le
   double : la résolution ARP traverse elle aussi le WAN.
-- `iperf3 -c serveur1 -t 10` : environ 45 à 50 Mbit/s, la capacité des commutateurs VDE.
+- `iperf3 -c serveur1 -t 10` : la capacité brute des liens, de quelques dizaines de Mbit/s à plusieurs
+  Gbit/s selon le poste.
 - `ss -ti dst serveur2` pendant le transfert : `rtt:<moyenne>/<variation>` en millisecondes,
   `cwnd:<segments>` et, dès qu'il y a eu des pertes, `retrans:<en cours>/<total>`.
 - Graphique du RTT : capturer sur `m1`, l'émetteur des données, et sélectionner un segment du
@@ -885,10 +887,11 @@ votre instance : de quel côté de la valeur mesurée sont-ils tous, et pourquoi
 """), level=3)
             + instructor(tr("""
 
-**Solution.** Réponse libre, non notée. Attendu : environ **45 à 50 Mbit/s** (les liens sont des
-commutateurs VDE en espace utilisateur ; la valeur dépend de la charge du poste). Conséquence :
+**Solution.** Réponse libre, non notée. Attendu : la valeur mesurée, de **quelques dizaines de Mbit/s à
+plusieurs Gbit/s** (les liens sont émulés par logiciel ; la valeur dépend du poste, de sa charge et du type
+de lien). Conséquence :
 une limitation ne se voit que si elle est nettement inférieure à cette capacité, d'où des débits
-demandés tous inférieurs à 30 Mbit/s ; un débit configuré au-dessus ne limiterait rien.
+demandés qui ne dépassent pas 30 Mbit/s ; un débit configuré au-dessus ne limiterait rien.
 """)),
         )
 
@@ -1101,7 +1104,7 @@ finale de l'étape 5.
 """).format(dev=dev_netem, loss=d.netem_loss_pct), level=3)
             + instructor(_by_language(tr("""
 
-**Solution.** Réponse libre, non notée. Attendu : le débit s'effondre, de 45 à 50 Mbit/s à
+**Solution.** Réponse libre, non notée. Attendu : le débit s'effondre par rapport à la partie 1, à
 quelques Mbit/s au plus : TCP prend chaque perte pour un signe de congestion et réduit sa
 fenêtre. Ordre de grandeur donné par la formule de Mathis, débit ≈ 1,22 × MSS / (RTT × √p) :
 avec un RTT de {base} ms et p = {loss} %, au plus {mathis} Mbit/s environ, et souvent
@@ -1671,7 +1674,7 @@ tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred
 tc qdisc replace dev ifb0 root cake bandwidth {C}mbit
 ```
 
-- `iperf3 -c serveur1 -R -t 15` depuis `m1` : environ **{C} Mbit/s** au lieu de 45 à 50, et
+- `iperf3 -c serveur1 -R -t 15` depuis `m1` : environ **{C} Mbit/s** au lieu de la capacité des liens, et
   les compteurs de `tc -s qdisc show dev ifb0` avancent pendant le transfert. Sans `-R`, les
   données vont de `m1` vers `serveur1` : c'est le `htb` de la partie 4 qui agit, pas `cake`.
 - `match u32 0 0` est vrai pour tout paquet : tout le trafic IPv4 reçu sur `{dev}` est redirigé.
@@ -2166,9 +2169,9 @@ dans `/etc/hosts` (`ping serveur1` fonctionne), *offloads* GSO/GRO désactivés 
 la taille du MTU : pertes et débits réalistes). `m1` dispose aussi d'une interface vers votre
 poste de travail (`172.17.0.1`) : `wireshark` lancé sur `m1` s'affiche sur votre écran.
 
-Les liens de la maquette sont des commutateurs **VDE** en espace utilisateur : leur capacité
-plafonne vers **45 à 50 Mbit/s** (vous la mesurerez dans la partie 1). Les débits demandés sont
-donc tous inférieurs à 30 Mbit/s, sinon la limitation ne se verrait pas.
+Les liens de la maquette sont émulés par logiciel : leur capacité dépend du poste et du type de lien, de
+**quelques dizaines de Mbit/s à plusieurs Gbit/s** (vous la mesurerez dans la partie 1). Les débits
+demandés ne dépassent donc pas 30 Mbit/s, sinon la limitation pourrait ne pas se voir.
 
 **Les valeurs de votre instance** (délais, débits, marque) :
 """: """
@@ -2177,9 +2180,9 @@ names in `/etc/hosts` (`ping serveur1` works), GSO/GRO *offloads* disabled (the 
 size of the MTU: realistic losses and rates). `m1` also has an interface to your workstation
 (`172.17.0.1`): `wireshark` started on `m1` is displayed on your screen.
 
-The links of the topology are userspace **VDE** switches: their capacity tops out at around
-**45 to 50 Mbit/s** (you will measure it in part 1). The rates asked for are therefore all below
-30 Mbit/s, otherwise the limitation would not be visible.
+The links of the topology are emulated by software: their capacity depends on the workstation and on the
+kind of link, from **a few tens of Mbit/s to several Gbit/s** (you will measure it in part 1). The rates
+asked for therefore never exceed 30 Mbit/s, otherwise the limitation might not be visible.
 
 **The values of your instance** (delays, rates, mark):
 """,
@@ -2305,7 +2308,7 @@ tab) applies the whole solution and fills in the forms.
    Le lien `r1` ↔ `serveur2` traverse un « WAN » qui ajoute un délai inconnu : vous le
    retrouverez dans la différence entre les deux mesures.
 2. Lancez `iperf3 -s` sur `serveur1`, puis `iperf3 -c serveur1 -t 10` sur `m1` : c'est la
-   capacité brute d'un lien de la maquette (commutateurs VDE), à garder en tête pour la suite.
+   capacité brute des liens de la maquette, à garder en tête pour la suite.
 3. Lancez `iperf3 -s` sur `serveur2`, puis `iperf3 -c serveur2 -t 30` sur `m1`. Pendant le
    transfert, dans un second terminal de `m1`, observez `watch -n 0.5 "ss -ti dst serveur2"` :
    retrouvez le RTT estimé par TCP (`rtt:`), la fenêtre de congestion (`cwnd`) et les
@@ -2318,7 +2321,7 @@ tab) applies the whole solution and fills in the forms.
    The link `r1` ↔ `serveur2` crosses a "WAN" that adds an unknown delay: you will find it in
    the difference between the two measurements.
 2. Start `iperf3 -s` on `serveur1`, then `iperf3 -c serveur1 -t 10` on `m1`: this is the raw
-   capacity of a link of the topology (VDE switches), to keep in mind for what follows.
+   capacity of the links of the topology, to keep in mind for what follows.
 3. Start `iperf3 -s` on `serveur2`, then `iperf3 -c serveur2 -t 30` on `m1`. During the
    transfer, in a second terminal of `m1`, watch `watch -n 0.5 "ss -ti dst serveur2"`:
    find the RTT estimated by TCP (`rtt:`), the congestion window (`cwnd`) and the
@@ -2411,7 +2414,8 @@ Once the capture is over, `chmod a+r /shared/capture.pcap`, then open the file i
   n'existant sur ce chemin. `ping -c 20 -i 0.2 serveur2` : environ **{base} ms**, soit {wan} ms
   ajoutés par le « WAN » dans chaque sens. Le premier écho vers `serveur2` dure à peu près le
   double : la résolution ARP traverse elle aussi le WAN.
-- `iperf3 -c serveur1 -t 10` : environ 45 à 50 Mbit/s, la capacité des commutateurs VDE.
+- `iperf3 -c serveur1 -t 10` : la capacité brute des liens, de quelques dizaines de Mbit/s à plusieurs
+  Gbit/s selon le poste.
 - `ss -ti dst serveur2` pendant le transfert : `rtt:<moyenne>/<variation>` en millisecondes,
   `cwnd:<segments>` et, dès qu'il y a eu des pertes, `retrans:<en cours>/<total>`.
 - Graphique du RTT : capturer sur `m1`, l'émetteur des données, et sélectionner un segment du
@@ -2427,7 +2431,8 @@ Once the capture is over, `chmod a+r /shared/capture.pcap`, then open the file i
   delay on this path. `ping -c 20 -i 0.2 serveur2`: about **{base} ms**, i.e. {wan} ms added by
   the "WAN" in each direction. The first echo to `serveur2` takes roughly twice as long: the ARP
   resolution also crosses the WAN.
-- `iperf3 -c serveur1 -t 10`: about 45 to 50 Mbit/s, the capacity of the VDE switches.
+- `iperf3 -c serveur1 -t 10`: the raw capacity of the links, from a few tens of Mbit/s to several Gbit/s
+  depending on the workstation.
 - `ss -ti dst serveur2` during the transfer: `rtt:<average>/<variation>` in milliseconds,
   `cwnd:<segments>` and, as soon as there have been losses, `retrans:<current>/<total>`.
 - RTT graph: capture on `m1`, the sender of the data, and select a segment of the
@@ -2641,16 +2646,18 @@ table of your instance: on which side of the measured value are they all, and wh
 """,
     """
 
-**Solution.** Réponse libre, non notée. Attendu : environ **45 à 50 Mbit/s** (les liens sont des
-commutateurs VDE en espace utilisateur ; la valeur dépend de la charge du poste). Conséquence :
+**Solution.** Réponse libre, non notée. Attendu : la valeur mesurée, de **quelques dizaines de Mbit/s à
+plusieurs Gbit/s** (les liens sont émulés par logiciel ; la valeur dépend du poste, de sa charge et du type
+de lien). Conséquence :
 une limitation ne se voit que si elle est nettement inférieure à cette capacité, d'où des débits
-demandés tous inférieurs à 30 Mbit/s ; un débit configuré au-dessus ne limiterait rien.
+demandés qui ne dépassent pas 30 Mbit/s ; un débit configuré au-dessus ne limiterait rien.
 """: """
 
-**Solution.** Free answer, not graded. Expected: about **45 to 50 Mbit/s** (the links are
-userspace VDE switches; the value depends on the load of the workstation). Consequence: a
-limitation is only visible if it is clearly below this capacity, hence the rates asked for are
-all below 30 Mbit/s; a rate configured above it would limit nothing.
+**Solution.** Free answer, not graded. Expected: the value measured, from **a few tens of Mbit/s to
+several Gbit/s** (the links are emulated by software; the value depends on the workstation, on its load and
+on the kind of link). Consequence: a
+limitation is only visible if it is clearly below this capacity, hence the rates asked for never
+exceed 30 Mbit/s; a rate configured above it would limit nothing.
 """,
     "Partie 2 — Émulation de latence et de pertes (netem)": "Part 2 — Emulating latency and losses (netem)",
     "netem sur r1 vers serveur2": "netem on r1 towards serveur2",
@@ -2993,7 +3000,7 @@ data (the one whose `bytes_acked` grows), compared with part 1. Then put the fin
 """,
     """
 
-**Solution.** Réponse libre, non notée. Attendu : le débit s'effondre, de 45 à 50 Mbit/s à
+**Solution.** Réponse libre, non notée. Attendu : le débit s'effondre par rapport à la partie 1, à
 quelques Mbit/s au plus : TCP prend chaque perte pour un signe de congestion et réduit sa
 fenêtre. Ordre de grandeur donné par la formule de Mathis, débit ≈ 1,22 × MSS / (RTT × √p) :
 avec un RTT de {base} ms et p = {loss} %, au plus {mathis} Mbit/s environ, et souvent
@@ -3002,7 +3009,7 @@ retransmissions rapides. `ss -ti` montre un `cwnd` qui reste à quelques segment
 `retrans:<en cours>/<total>` dont le total augmente sans cesse.
 """: """
 
-**Solution.** Free answer, not graded. Expected: the rate collapses, from 45 to 50 Mbit/s down to
+**Solution.** Free answer, not graded. Expected: the rate collapses compared with part 1, down to
 a few Mbit/s at most: TCP takes each loss as a sign of congestion and reduces its window. The
 Mathis formula gives the order of magnitude, rate ≈ 1.22 × MSS / (RTT × √p): with an RTT of
 {base} ms and p = {loss}%, about {mathis} Mbit/s at most, and often clearly less, because at
@@ -3685,7 +3692,7 @@ tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred
 tc qdisc replace dev ifb0 root cake bandwidth {C}mbit
 ```
 
-- `iperf3 -c serveur1 -R -t 15` depuis `m1` : environ **{C} Mbit/s** au lieu de 45 à 50, et
+- `iperf3 -c serveur1 -R -t 15` depuis `m1` : environ **{C} Mbit/s** au lieu de la capacité des liens, et
   les compteurs de `tc -s qdisc show dev ifb0` avancent pendant le transfert. Sans `-R`, les
   données vont de `m1` vers `serveur1` : c'est le `htb` de la partie 4 qui agit, pas `cake`.
 - `match u32 0 0` est vrai pour tout paquet : tout le trafic IPv4 reçu sur `{dev}` est redirigé.
@@ -3714,7 +3721,7 @@ tc filter add dev {dev} parent ffff: protocol ip u32 match u32 0 0 action mirred
 tc qdisc replace dev ifb0 root cake bandwidth {C}mbit
 ```
 
-- `iperf3 -c serveur1 -R -t 15` from `m1`: about **{C} Mbit/s** instead of 45 to 50, and
+- `iperf3 -c serveur1 -R -t 15` from `m1`: about **{C} Mbit/s** instead of the capacity of the links, and
   the counters of `tc -s qdisc show dev ifb0` advance during the transfer. Without `-R`, the
   data go from `m1` to `serveur1`: it is the `htb` of part 4 that acts, not `cake`.
 - `match u32 0 0` is true for every packet: all the IPv4 traffic received on `{dev}` is redirected.

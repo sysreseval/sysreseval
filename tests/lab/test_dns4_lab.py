@@ -794,6 +794,22 @@ class TestQuestions:
         assert len(hashes) == 10 and len(set(hashes)) == len(hashes)
         assert all(re.fullmatch(r'[0-9a-f]{16}', h) for h in hashes)
 
+    @pytest.mark.parametrize('lang', ['fr', 'en'])
+    def test_the_directories_to_create(self, lab, data, tmp_pub_dir, lang):
+        """Debian ships neither /etc/systemd/resolved.conf.d nor /etc/bind/tls: the statement says to create them, and
+        the solution of the first does it too (the one of the second is xot_commands())."""
+        from SRE.instructor_text import keep_fragments
+        marker = Path(params.instructor_mode_marker_filename(_running_name()))
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        questions = {q.question_hash: q.description.get(lang) for q in self._grade(lab, data).get_questions_ordered()}
+        for question_hash, directory in (('e331b5a1bd94e9c1', lab.RESOLVED_DROPIN.rsplit('/', 1)[0]),
+                                         ('af828fa1a786304b', lab.BIND_TLS_DIR)):
+            statement = keep_fragments(questions[question_hash], instructor=False, hints=0)
+            assert re.search(r'(répertoire|directory) `' + re.escape(directory) + '`', statement)
+        assert f"mkdir -p {lab.RESOLVED_DROPIN.rsplit('/', 1)[0]}\n" in keep_fragments(
+            questions['e331b5a1bd94e9c1'], instructor=True, hints=0)
+
     def test_no_form(self, lab, data, tmp_pub_dir):
         grade = self._grade(lab, data)
         assert not grade.get_cheat_answers('final')

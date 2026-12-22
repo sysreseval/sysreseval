@@ -770,6 +770,19 @@ remote Podman (`podman --connection web2 ps`, lab *Podman 3*).
 # ---------------------------------------------------------------------------
 
 
+def registry_entry(registries: dict, registry: str) -> dict:
+    """The entry of the ``registries`` of ``podman info`` (by prefix) that serves *registry* as a whole, ``{}`` when
+    none does.  Podman takes the longest prefix a name begins with, up to a ``:`` or a ``/``: ``registry`` covers
+    ``registry:5000``, ``registr`` does not.  What follows the prefix is added to the location, which must give the
+    same registry back."""
+    prefixes = [p for p, e in registries.items()
+                if isinstance(e, dict) and (registry + '/').startswith((p + ':', p + '/'))]
+    prefix = max(prefixes, key=len, default=None)
+    if prefix is None or f"{registries[prefix].get('Location')}{registry[len(prefix):]}" != registry:
+        return {}
+    return registries[prefix]
+
+
 def _norm(value) -> str:
     return str(value or '').strip()
 
@@ -985,7 +998,7 @@ then
         )
         tool_image = registry.image(f"{d.tool}:{d.tool_tag}")
         mirror_image = registry.image(f"{d.mirror_ns}/library/{d.mirror_image}:latest")
-        entry = host.registry(reg) or {}
+        entry = registry_entry(host.registries or {}, reg)
         self.add_grade_element(title=no_tr("registry_insecure"), max_grade=2, grade_part=part2,
                                grade=2 * int(entry.get("Insecure") is True),
                                description=tr("the lab registry marked insecure (plain HTTP)"))

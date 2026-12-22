@@ -212,6 +212,30 @@ class TestCommandsAreValidShell:
     def test_syn_flood_carries_the_target_ip(self):
         assert f" {IP} " in dos.syn_flood_probe_cmd(IP, SERVICE_PORT)
 
+    @pytest.mark.parametrize('source', [None, "198.51.100.8/24"])
+    def test_syn_flood_with_http_requests(self, source):
+        command = dos.syn_flood_probe_cmd(IP, SERVICE_PORT, http=True, source=source)
+        _sh_ok(command)
+        assert '\n' not in command and 'nc -z' not in command
+        assert command.count(f'http://{IP}:{SERVICE_PORT}/') == 3
+        assert command.count('--interface 198.51.100.8 ') == (3 if source else 0)
+
+    def test_syn_flood_connects_by_default(self):
+        command = dos.syn_flood_probe_cmd(IP, SERVICE_PORT)
+        assert command.count('nc -z') == 3 and 'curl' not in command
+
+    @pytest.mark.parametrize('code, served', [(0, True), (7, False), (28, False), (56, False)])
+    def test_http_requests_run(self, tmp_path, code, served):
+        """The command run by sh with stand-ins: a request counts when curl got its whole answer."""
+        for name, status in (('hping3', 0), ('sleep', 0), ('timeout', 0), ('curl', code)):
+            tool = tmp_path / name
+            tool.write_text(f'#!/bin/sh\nexit {status}\n')
+            tool.chmod(0o755)
+        done = subprocess.run(["sh", "-c", dos.syn_flood_probe_cmd(IP, SERVICE_PORT, http=True)], text=True,
+                              capture_output=True, env={'PATH': f'{tmp_path}:/usr/bin:/bin'})
+        assert dos.parse_served(done.stdout) == (3 if served else 0, 3)
+        assert dos.served(done.stdout, need=2) is served
+
 
 # ---------------------------------------------------------------------------
 # the embedded scripts compile

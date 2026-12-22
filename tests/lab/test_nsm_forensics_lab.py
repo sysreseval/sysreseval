@@ -396,7 +396,7 @@ class TestLab:
 
 
 def _instructor_literals():
-    """The tr() literals inside instructor() calls (15 calls, 23 literals)."""
+    """The tr() literals inside instructor() calls (16 calls, 24 literals)."""
     literals = []
     for node in ast.walk(ast.parse(_LAB_PATH.read_text())):
         if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'instructor':
@@ -445,8 +445,8 @@ class TestTexts:
         # only the two section titles that are names read the same in English
         assert {k for k in english if english[k] == k} == {'Zeek', 'Cowrie'}
         literals = set(_instructor_literals())
-        assert len(literals) == 23 and literals <= set(english)
-        assert sum(v.lstrip().startswith(('**Solution', '**For the instructor.**')) for v in english.values()) == 15
+        assert len(literals) == 24 and literals <= set(english)
+        assert sum(v.lstrip().startswith(('**Solution', '**For the instructor.**')) for v in english.values()) == 16
         assert lab.title.resolve('en') == "Network security monitoring and forensics: Zeek, a pcap investigation, Cowrie"
         for state in ALONE:
             description = getattr(lab.NetScheme, state)._sre_state_description
@@ -475,16 +475,55 @@ class TestTexts:
             for show in (False, True):
                 assert '```' not in markdown_to_html(text, show_instructor=show), (name, show)
         with_solution = [q for q in questions if has_solution(_text(q.description, 'fr'))]
-        assert len(with_solution) == 15
+        assert len(with_solution) == 16                       # every question
         for q in with_solution:
             fr, en = _text(q.description, 'fr'), _text(q.description, 'en')
             assert unwrap_instructor(fr) != unwrap_instructor(en), _text(q.title)
             assert form_spec.form_fields(fr) == form_spec.form_fields(en)
 
+    def test_capture_solutions_read_columns(self, lab, data, tmp_pub_dir):
+        """`zeek -C -r ... local` writes its logs in columns on analyst: jq cannot read them, zeek-cut does."""
+        _, _, grade = _texts(lab, data)
+        questions = {q.question_hash: q for q in grade.get_questions_ordered()}
+        for lang in ('fr', 'en'):
+            for question_hash, log in (('fcb3ee1f29e569d8', 'conn.log'), ('eea145e06b159e95', 'http.log'),
+                                       ('d8dacdbe7ba6a50c', 'dns.log')):
+                text = _text(questions[question_hash].description, lang)
+                solution = text[text.index('**Solution.**'):]
+                assert re.search(r'`zeek-cut [^`]* < ' + re.escape(log), solution), (question_hash, lang)
+                assert 'jq' not in solution, (question_hash, lang)
+            assert '`jq`' not in strip_instructor(_text(questions['d3d13cd4b5dce2ff'].description, lang)).split('**')[0]
+
+    def test_inventory_of_the_honeypot_logs(self, lab, data, tmp_pub_dir):
+        """The solution of "Les journaux d'hier" tells what the two generated logs hold."""
+        _, _, grade = _texts(lab, data)
+        question = next(q for q in grade.get_questions_ordered() if q.question_hash == 'f06ae5467eca938f')
+        events, conns, answers = lab.build_history(data.history, data)
+        sessions = {}
+        for e in events:
+            sessions.setdefault(e['src_ip'], {}).setdefault(e['session'], set()).add(e['eventid'])
+        succeeded = {ip for ip, s in sessions.items() if any('cowrie.login.success' in ids for ids in s.values())}
+        scanners = {ip for ip, s in sessions.items() if not any(i.startswith('cowrie.login') for ids in s.values() for i in ids)}
+        main = next(e['src_ip'] for e in events if e['session'] == answers['session'])
+        honeypot = str(data.ips.honeypot.ip)
+        for lang in ('fr', 'en'):
+            text = _text(question.description, lang)
+            text = text[text.index('**Pour' if lang == 'fr' else '**For'):]
+            assert f"{sum(len(s) for s in sessions.values())} sessions" in text
+            lines = [set(re.findall(r'`([0-9.]+)`', line)) for line in text.splitlines() if line.startswith('- ')]
+            assert lines == [{answers['top_ip']}, {main}, succeeded - {main},
+                             set(sessions) - succeeded - scanners - {answers['top_ip']}, scanners]
+            assert f"`{honeypot}`" in text and answers['session'] in text
+        assert len(sessions[answers['top_ip']]) == 4
+        others = set(sessions) - succeeded - scanners - {answers['top_ip']}
+        assert all(len(sessions[ip]) == 2 for ip in others)
+        refused = [c for c in conns if c['conn_state'] == 'REJ']
+        assert len(refused) == 4 and {c['id.resp_p'] for c in refused} <= {23, 2323}
+
     def test_stripped_lab_file(self, lab, tmp_path):
         result = strip_tool.strip_source(_LAB_PATH.read_bytes())
         assert b'instructor(' not in result.data and not result.warnings, result.warnings
-        assert result.calls == 15 and result.translations == 23
+        assert result.calls == 16 and result.translations == 24
         for text in (b'**Solution', b"Pour l'enseignant", b'For the instructor'):
             assert text not in result.data
         stripped = tmp_path / 'nsm_forensics_stripped.py'

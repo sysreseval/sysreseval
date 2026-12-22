@@ -1,14 +1,17 @@
 """Offline tests of lab/sre/_DRAFT_misc/forward-proxy.py (Squid: authentication and filtering), without Docker.
 
-tests/mock_data/squid/lab/ holds seven real evaluations of one project of the lab (s16, 2026-11-25, image
-srefwp/proxy13:1.37 built from images/proxy13 on the published init13:1.36: Squid 6.13 with OpenSSL,
-squidGuard 1.6.0, duktape 2.7), exported with ``sre cat --json``: the fresh project (``initial``, 0), the
+tests/mock_data/squid/lab/ holds ten real evaluations of the lab (2026-12-23, Podman engine, the proxy13
+image: Squid 6.13 with OpenSSL, squidGuard 1.6.0, duktape 2.7), nine of one project and ``restarted``
+of another, exported with ``sre cat --json``: the fresh project (``initial``, 0), the
 state ``final`` applied (``final``, 83 + 9 bonus), then the reference ``squid.conf`` with the htpasswd file
 instead of LDAP (``htpasswd_only``), with ``ssl_bump splice all`` instead of ``bump all`` (``no_bump``),
-without the refusals of part 3 (``no_filtering``), Squid stopped (``squid_stopped``) and ``final`` applied
-again (``final_again``).  The commands of the grader depend on the lab data only, so a replay with the data
-of an evaluation must register exactly its archived commands and give its archived grades.  After a
-deliberate change of the grader's commands, capture them again.
+without the refusals of part 3 (``no_filtering``), Squid stopped (``squid_stopped``), ``final`` applied
+again (``final_again``), then the reference file with casino.tp refused by an ``http_access`` rule on
+``dstdomain``, on an explicit port without ``ssl-bump`` (``plain_refusal``) and beside the reference
+SslBump rules (``refusal_and_bump``), and the reference file evaluated as soon as Squid is restarted: no
+squidGuard runs yet when step 1 counts them (``restarted``).  The commands of the grader depend on the lab
+data only, so a replay with the data of an evaluation must register exactly its archived commands and give
+its archived grades.  After a deliberate change of the grader's commands, capture them again.
 """
 import copy
 import importlib.util
@@ -141,10 +144,10 @@ def _lost(grade) -> dict:
     return {str(e.title): e.max_grade - e.grade for e in grade.get_grade_list() if e.grade != e.max_grade}
 
 
-def _patch_output(machine, step, needle, change):
-    """A patch replacing the output of the one command of *machine* at *step* holding *needle*."""
+def _patch_output(machine, step, needle, change, also=''):
+    """A patch replacing the output of the one command of *machine* at *step* holding *needle* (and *also*)."""
     def patch(outputs):
-        keys = [k for k in outputs if k[0] == machine and k[1] == step and needle in k[2]]
+        keys = [k for k in outputs if k[0] == machine and k[1] == step and needle in k[2] and also in k[2]]
         assert len(keys) == 1, [k[2][:80] for k in keys]
         output, code = outputs[keys[0]]
         outputs[keys[0]] = (change(output), code)
@@ -183,6 +186,55 @@ class TestReplay:
         parts = _parts(grade)
         assert parts[part] == 0, parts
         assert all(points == POINTS.get(p, BONUS) for p, points in parts.items() if p != part), parts
+
+    def test_plain_refusal(self, lab):
+        """A dstdomain refusal without SslBump blocks casino.tp by its name and at its own address (Squid looks up
+        the name of the address): it does not read the SNI, and earns nothing for it."""
+        evaluation = _evaluation('plain_refusal')
+        grade = _replay(lab, evaluation, answers='final')
+        assert _lost(grade) == {'https_sni_blocked': 2, 'bump_issuer': 3, 'bump_client_trust': 2, 'bump_url_filter': 2,
+                                'bump_bank_spliced': 2, 'bump_logged': 1}
+        casino = {command['command'].split('--connect-to ')[1].split()[0] if '--connect-to ' in command['command'] else '':
+                  command['output'] for batch in evaluation['tests'] for command in batch['commands']
+                  if 'https://casino.tp/' in command['command'] and batch['machine'] == 'probe'}
+        assert len(casino) == 3, list(casino)
+        ips = _data_of(lab, evaluation).ips
+        assert casino[f'::{ips.site_casino_tp.ip}:443'].count('403') and 'SERVER=internet' in casino[f'::{ips.site_secure_news_tp.ip}:443']
+
+    def test_refusal_and_bump(self, lab):
+        """The same refusal beside the reference SslBump rules: every point."""
+        grade = _replay(lab, _evaluation('refusal_and_bump'), answers='final')
+        assert _totals(grade) == (TOTAL, TOTAL, BONUS) and _lost(grade) == {}
+
+    @staticmethod
+    def _guard_counts(outputs) -> dict:
+        """{step: number of squidGuard processes} of an evaluation, the keys of the two commands with it."""
+        return {k[1]: (k, int(v[0])) for k, v in outputs.items() if k[0] == 'proxy' and 'squidGuard | wc -l' in k[2]}
+
+    def test_restarted(self, lab):
+        """Squid starts squidGuard with the first request it rewrites: none is there when step 1 counts them, the
+        count of step 2 gives the points."""
+        evaluation = _evaluation('restarted')
+        counts = self._guard_counts(_outputs(evaluation))
+        assert counts[1][1] == 0 and counts[2][1] >= 1
+        assert counts[1][0][2:] == counts[2][0][2:]             # the same command at both steps
+        grade = _replay(lab, evaluation, answers='final')
+        assert _totals(grade) == (TOTAL, TOTAL, BONUS) and _lost(grade) == {}
+
+    @pytest.mark.parametrize('before, after, lost', [
+        ('2', '0', {}), ('0', '1', {}),
+        # the count of step 2 is absent: an archive of before
+        ('2', '', {}), ('0', '', {'bonus_squidguard_url': 1, 'bonus_squidguard_helper': 1}),
+        # phish.tp redirected by Squid itself, without squidGuard
+        ('0', '0', {'bonus_squidguard_url': 1, 'bonus_squidguard_helper': 1}),
+    ])
+    def test_squidguard_counted_twice(self, lab, before, after, lost):
+        """Either count is enough; without a process at any step the redirections are not squidGuard's."""
+        def patch(outputs):
+            counts = self._guard_counts(outputs)
+            for step, value in ((1, before), (2, after)):
+                outputs[counts[step][0]] = (value and value + '\n', 0)
+        assert _lost(_replay(lab, _evaluation('final'), answers='final', patch=patch)) == lost
 
     def test_squid_stopped(self, lab):
         """What does not need Squid: apt and the PAC file on the clients, the log form."""
@@ -228,6 +280,11 @@ class TestReplay:
         # casino.tp reached through its IP address (no peek on the SNI)
         (lambda d: _patch_output('probe', 1, f'--connect-to ::{d.ips.site_casino_tp.ip}:443',
                                  lambda out: 'HTTP/1.1 200 OK\r\n\r\nSERVER=internet\n\n===SRE_META 1.1 0.01 200\n===SRE_CODE 200'),
+         {'https_sni_blocked': 2}),
+        # the SNI of casino.tp let through at the address of another site
+        (lambda d: _patch_output('probe', 1, f'--connect-to ::{d.ips.site_secure_news_tp.ip}:443',
+                                 lambda out: 'HTTP/1.1 200 OK\r\n\r\nSERVER=internet\n\n===SRE_META 1.1 0.01 200\n===SRE_CODE 200',
+                                 also='https://casino.tp/'),
          {'https_sni_blocked': 2}),
     ])
     def test_one_thing_wrong(self, lab, patch, lost):

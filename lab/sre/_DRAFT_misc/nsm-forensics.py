@@ -942,7 +942,8 @@ Une méthode :
 2. **vue d'ensemble** : `capinfos incident.pcap` (dates, durée, nombre de paquets),
    `tshark -r incident.pcap -q -z conv,ip` (les conversations), `-z io,phs` (les protocoles) ;
 3. **journaux** : `mkdir zeek && cd zeek && zeek -C -r ../incident.pcap local`, puis les questions par
-   `zeek-cut` ou `jq` : qui parle le plus, à qui, quels noms sont demandés, quels fichiers passent
+   `zeek-cut` (ou `jq`, si la commande finit par `local policy/tuning/json-logs`) : qui parle le plus,
+   à qui, quels noms sont demandés, quels fichiers passent
    (`local` charge la politique du site : les empreintes des fichiers, entre autres) ;
 4. **zoom** sur ce qui intrigue, avec `tshark` et un filtre d'affichage, ou Wireshark (*Follow TCP
    Stream*).
@@ -1878,7 +1879,7 @@ Il y a quelques jours, l'équipe d'exploitation a remarqué un trafic inhabituel
 alors tout le trafic de la DMZ et du réseau interne : la capture est sur `analyst`, dans `{pcap}`, avec
 son empreinte `{pcap}.sha256`. Reconstituez l'incident (sections @@ref:response@@, @@ref:pcap@@ et
 @@ref:patterns@@) : vérifiez d'abord l'intégrité de la preuve, puis travaillez sur une copie, avec Zeek
-(`zeek -C -r ... local`), `zeek-cut` ou `jq`, et `tshark`.
+(`zeek -C -r ... local`, dont les journaux sont ici en colonnes), `zeek-cut` et `tshark`.
 
 Les machines de la capture : le serveur de fichiers `files` (`{files}`), l'application `intranet`
 (`{intranet}`, `intranet.corp.lab`), le résolveur DNS `{resolver}`, des postes du réseau interne
@@ -1983,7 +1984,7 @@ zeek-cut id.resp_h history id.resp_p < conn.log | awk '$1 == "{files}" && $2 == 
 **Solution.** `{scanner}` ; ports ouverts : `{ports}`. Dans `conn.log`, les connexions de `{scanner}` vers
 `{files}` : les ports fermés sont en `REJ`, les ouverts ont l'histoire `ShR` (le SYN-ACK de `files` puis
 le RST du scanner) :
-`jq -r 'select(."id.resp_h" == "{files}" and .history == "ShR") | ."id.resp_p"' conn.log | sort -n`
+`zeek-cut id.resp_h history id.resp_p < conn.log | awk '$1 == "{files}" && $2 == "ShR" {{print $3}}' | sort -n`
 (avec tshark : `-Y 'tcp.flags.syn == 1 and tcp.flags.ack == 1 and ip.src == {files}'`).
 """).format(scanner=inc["scanner"], ports=q3a_answers["ports"], files=inc["files"])),
             cheat_answers={"final": q3a_answers, "part3_investigation": q3a_answers},
@@ -2180,7 +2181,7 @@ zeek-cut query answers < dns.log | grep HOST | sort -u
             + instructor(tr("""
 **Solution.** `{domain}` (`{ip}`, la réponse de `dns.log`), une requête `GET /api/v2/ping` toutes les
 {period} s (User-Agent `{ua}`) :
-`jq -r 'select(.host == "{domain}") | .ts' http.log | awk 'NR > 1 {{print $1 - p}} {{p = $1}}'`.
+`zeek-cut ts host < http.log | awk '$2 == "{domain}" {{if (p) print $1 - p; p = $1}}'`.
 """).format(domain=inc["c2_domain"], ip=inc["c2_ip"], period=inc["period"], ua=BEACON_UA)),
             cheat_answers={"final": q3d_answers, "part3_investigation": q3d_answers},
         )
@@ -2240,7 +2241,7 @@ Le texte obtenu est une suite de champs séparés par `;` : lisez celui que la q
             + instructor(tr("""
 **Solution.** Le domaine `{domain}` : des requêtes DNS `<hexadécimal>.<n>.{domain}` (réponses
 NXDOMAIN). Les données : `{secret}`, donc le code `{code}` :
-`jq -r 'select(.query | endswith("{domain}")) | .query' dns.log | cut -d. -f1 | tr -d '\\n' | xxd -r -p`.
+`zeek-cut query < dns.log | grep '{domain}$' | cut -d. -f1 | tr -d '\\n' | xxd -r -p`.
 """).format(domain=inc["exfil_domain"], secret=inc["secret"], code=inc["code"])),
             cheat_answers={"final": q3e_answers, "part3_investigation": q3e_answers},
         )
@@ -2495,7 +2496,25 @@ jq -r '[."id.resp_h", ."id.resp_p", .conn_state] | @tsv' conn.log | sort | uniq 
 
 Comparez les champs de la troisième commande et ceux de la quatrième : ce sont eux qui relieront une
 session à sa connexion. Les indices des questions suivantes partent de ce répertoire.
-""").format(dir=HISTORY_DIR), level=3),
+""").format(dir=HISTORY_DIR), level=3)
+            + instructor(tr("""
+**Pour l'enseignant.** L'inventaire des deux journaux (générés par `build_history()` de ce fichier). Dans
+`cowrie.json`, {sessions} sessions :
+
+- `{top}`, l'adresse la plus active : quatre sessions, que des échecs ;
+- `{main}` : la session `{session}`, réussie, la seule qui télécharge un programme ;
+- `{recon}` : entrées elles aussi, mais elles ne tapent que `uname -a`, `w` et `free -m` ;
+- `{others}` : que des échecs, en deux sessions chacune ;
+- `{scanners}` : lisent la bannière et s'en vont.
+
+Dans `conn.log`, chaque session est une connexion vers le port 22 de `{hp}`, reliée par l'adresse et le
+port source : `src_ip` et `src_port` d'un côté, `id.orig_h` et `id.orig_p` de l'autre. S'y ajoutent quatre
+essais refusés (`REJ`) sur les ports 23 ou 2323, la navigation du réseau interne vers `www`, et une seule
+connexion ouverte par le pot de miel, vers `{malhost}`.
+""").format(sessions=4 + 1 + 2 + 2 * len(hist["attackers"][4:]) + 2, top=hist["attackers"][0],
+            main=hist["attackers"][1], session=ans["session"], recon="`, `".join(hist["attackers"][2:4]),
+            others="`, `".join(hist["attackers"][4:]), scanners="`, `".join(hist["scanners"]), hp=hp_ip,
+            malhost=hist["malhost"])),
         )
 
         q5a_answers = {"n_ips": str(ans["n_ips"]), "top_ip": ans["top_ip"], "top_version": ans["top_version"]}
@@ -2827,14 +2846,14 @@ exfiltration. The rest is background traffic (the workstations browsing).
 **Solution.** `{scanner}` ; ports ouverts : `{ports}`. Dans `conn.log`, les connexions de `{scanner}` vers
 `{files}` : les ports fermés sont en `REJ`, les ouverts ont l'histoire `ShR` (le SYN-ACK de `files` puis
 le RST du scanner) :
-`jq -r 'select(."id.resp_h" == "{files}" and .history == "ShR") | ."id.resp_p"' conn.log | sort -n`
+`zeek-cut id.resp_h history id.resp_p < conn.log | awk '$1 == "{files}" && $2 == "ShR" {{print $3}}' | sort -n`
 (avec tshark : `-Y 'tcp.flags.syn == 1 and tcp.flags.ack == 1 and ip.src == {files}'`).
 """:
             """
 **Solution.** `{scanner}`; open ports: `{ports}`. In `conn.log`, the connections from `{scanner}` to
 `{files}`: the closed ports are `REJ`, the open ones have the history `ShR` (the SYN-ACK of `files`, then
 the scanner's RST):
-`jq -r 'select(."id.resp_h" == "{files}" and .history == "ShR") | ."id.resp_p"' conn.log | sort -n`
+`zeek-cut id.resp_h history id.resp_p < conn.log | awk '$1 == "{files}" && $2 == "ShR" {{print $3}}' | sort -n`
 (with tshark: `-Y 'tcp.flags.syn == 1 and tcp.flags.ack == 1 and ip.src == {files}'`).
 """,
         """
@@ -2864,22 +2883,22 @@ the upload `POST /admin/upload` is a multipart form, not the file alone).
         """
 **Solution.** `{domain}` (`{ip}`, la réponse de `dns.log`), une requête `GET /api/v2/ping` toutes les
 {period} s (User-Agent `{ua}`) :
-`jq -r 'select(.host == "{domain}") | .ts' http.log | awk 'NR > 1 {{print $1 - p}} {{p = $1}}'`.
+`zeek-cut ts host < http.log | awk '$2 == "{domain}" {{if (p) print $1 - p; p = $1}}'`.
 """:
             """
 **Solution.** `{domain}` (`{ip}`, the answer in `dns.log`), one `GET /api/v2/ping` request every
 {period} s (User-Agent `{ua}`):
-`jq -r 'select(.host == "{domain}") | .ts' http.log | awk 'NR > 1 {{print $1 - p}} {{p = $1}}'`.
+`zeek-cut ts host < http.log | awk '$2 == "{domain}" {{if (p) print $1 - p; p = $1}}'`.
 """,
         """
 **Solution.** Le domaine `{domain}` : des requêtes DNS `<hexadécimal>.<n>.{domain}` (réponses
 NXDOMAIN). Les données : `{secret}`, donc le code `{code}` :
-`jq -r 'select(.query | endswith("{domain}")) | .query' dns.log | cut -d. -f1 | tr -d '\\n' | xxd -r -p`.
+`zeek-cut query < dns.log | grep '{domain}$' | cut -d. -f1 | tr -d '\\n' | xxd -r -p`.
 """:
             """
 **Solution.** The domain `{domain}`: DNS queries `<hexadecimal>.<n>.{domain}` (NXDOMAIN answers). The
 data: `{secret}`, hence the code `{code}`:
-`jq -r 'select(.query | endswith("{domain}")) | .query' dns.log | cut -d. -f1 | tr -d '\\n' | xxd -r -p`.
+`zeek-cut query < dns.log | grep '{domain}$' | cut -d. -f1 | tr -d '\\n' | xxd -r -p`.
 """,
         """
 **Solution.** Le vrai `sshd` : `{dropin}` contenant `Port {admin}`, puis `systemctl restart ssh`. Le pare-feu
@@ -2916,6 +2935,36 @@ des connexions sortantes et la surveillance du pot de miel lui-même (partie 2).
 **Solution.** Medium interaction (an emulated shell and file system). No legitimate use: every
 connection is suspicious, hence no false positive. The risk: a pivot, hence the filtering of the outgoing
 connections and the monitoring of the honeypot itself (part 2).
+""",
+        """
+**Pour l'enseignant.** L'inventaire des deux journaux (générés par `build_history()` de ce fichier). Dans
+`cowrie.json`, {sessions} sessions :
+
+- `{top}`, l'adresse la plus active : quatre sessions, que des échecs ;
+- `{main}` : la session `{session}`, réussie, la seule qui télécharge un programme ;
+- `{recon}` : entrées elles aussi, mais elles ne tapent que `uname -a`, `w` et `free -m` ;
+- `{others}` : que des échecs, en deux sessions chacune ;
+- `{scanners}` : lisent la bannière et s'en vont.
+
+Dans `conn.log`, chaque session est une connexion vers le port 22 de `{hp}`, reliée par l'adresse et le
+port source : `src_ip` et `src_port` d'un côté, `id.orig_h` et `id.orig_p` de l'autre. S'y ajoutent quatre
+essais refusés (`REJ`) sur les ports 23 ou 2323, la navigation du réseau interne vers `www`, et une seule
+connexion ouverte par le pot de miel, vers `{malhost}`.
+""":
+            """
+**For the instructor.** The inventory of the two logs (generated by `build_history()` of this file). In
+`cowrie.json`, {sessions} sessions:
+
+- `{top}`, the most active address: four sessions, only failures;
+- `{main}`: the session `{session}`, successful, the only one that downloads a program;
+- `{recon}`: they got in too, but only type `uname -a`, `w` and `free -m`;
+- `{others}`: only failures, in two sessions each;
+- `{scanners}`: they read the banner and leave.
+
+In `conn.log`, each session is a connection to port 22 of `{hp}`, linked by the source address and port:
+`src_ip` and `src_port` on one side, `id.orig_h` and `id.orig_p` on the other. To these are added four
+refused attempts (`REJ`) on ports 23 or 2323, the browsing of the internal network to `www`, and a single
+connection opened by the honeypot, to `{malhost}`.
 """,
         """
 **Solution.** {n} adresses (les deux autres ne font que lire la bannière) :
@@ -3517,7 +3566,8 @@ Une méthode :
 2. **vue d'ensemble** : `capinfos incident.pcap` (dates, durée, nombre de paquets),
    `tshark -r incident.pcap -q -z conv,ip` (les conversations), `-z io,phs` (les protocoles) ;
 3. **journaux** : `mkdir zeek && cd zeek && zeek -C -r ../incident.pcap local`, puis les questions par
-   `zeek-cut` ou `jq` : qui parle le plus, à qui, quels noms sont demandés, quels fichiers passent
+   `zeek-cut` (ou `jq`, si la commande finit par `local policy/tuning/json-logs`) : qui parle le plus,
+   à qui, quels noms sont demandés, quels fichiers passent
    (`local` charge la politique du site : les empreintes des fichiers, entre autres) ;
 4. **zoom** sur ce qui intrigue, avec `tshark` et un filtre d'affichage, ou Wireshark (*Follow TCP
    Stream*).
@@ -3543,7 +3593,8 @@ A method:
 2. **overview**: `capinfos incident.pcap` (dates, duration, number of packets),
    `tshark -r incident.pcap -q -z conv,ip` (the conversations), `-z io,phs` (the protocols);
 3. **logs**: `mkdir zeek && cd zeek && zeek -C -r ../incident.pcap local`, then the questions through
-   `zeek-cut` or `jq`: who talks the most, to whom, which names are queried, which files go through
+   `zeek-cut` (or `jq`, if the command ends with `local policy/tuning/json-logs`): who talks the most, to
+   whom, which names are queried, which files go through
    (`local` loads the site policy: the file hashes, among other things);
 4. **zoom** in on what looks odd, with `tshark` and a display filter, or Wireshark (*Follow TCP
    Stream*).
@@ -4351,7 +4402,7 @@ Il y a quelques jours, l'équipe d'exploitation a remarqué un trafic inhabituel
 alors tout le trafic de la DMZ et du réseau interne : la capture est sur `analyst`, dans `{pcap}`, avec
 son empreinte `{pcap}.sha256`. Reconstituez l'incident (sections @@ref:response@@, @@ref:pcap@@ et
 @@ref:patterns@@) : vérifiez d'abord l'intégrité de la preuve, puis travaillez sur une copie, avec Zeek
-(`zeek -C -r ... local`), `zeek-cut` ou `jq`, et `tshark`.
+(`zeek -C -r ... local`, dont les journaux sont ici en colonnes), `zeek-cut` et `tshark`.
 
 Les machines de la capture : le serveur de fichiers `files` (`{files}`), l'application `intranet`
 (`{intranet}`, `intranet.corp.lab`), le résolveur DNS `{resolver}`, des postes du réseau interne
@@ -4361,7 +4412,7 @@ A few days ago, the operations team noticed unusual traffic. The sensor was then
 traffic of the DMZ and of the internal network: the capture is on `analyst`, in `{pcap}`, with its hash
 `{pcap}.sha256`. Reconstruct the incident (sections @@ref:response@@, @@ref:pcap@@ and
 @@ref:patterns@@): first check the integrity of the evidence, then work on a copy, with Zeek
-(`zeek -C -r ... local`), `zeek-cut` or `jq`, and `tshark`.
+(`zeek -C -r ... local`, whose logs are in columns here), `zeek-cut` and `tshark`.
 
 The machines of the capture: the file server `files` (`{files}`), the application `intranet`
 (`{intranet}`, `intranet.corp.lab`), the DNS resolver `{resolver}`, workstations of the internal network

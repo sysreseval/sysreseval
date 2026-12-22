@@ -247,6 +247,35 @@ class TestReplay:
         grade = _replay(lab, evaluation, answers='final', patch=patch(data))
         assert _lost(grade) == lost
 
+    @pytest.mark.parametrize('name, version, lost', [
+        # the image built again without starting app again: the same name, another id
+        ('{image}:{version}', '{version}', {}),
+        ('{image}:latest', '{version}', {}),
+        ('{image}', '{version}', {}),
+        # a former build under another version, or another image: not this one
+        ('{image}:latest', '0.1', {'app_running': 1}),
+        ('{image}:0.1', '{version}', {'app_running': 1}),
+        ('python:alpine', '{version}', {'app_running': 1}),
+        ('localhost:5000/{image}:{version}', '{version}', {'app_running': 1}),
+    ])
+    def test_app_on_a_former_build(self, lab, name, version, lost):
+        evaluation = _evaluation('final')
+        data = _data_of(lab, evaluation)
+        values = dict(image=lab.APP_IMAGE, version=data.app_version)
+
+        def change(out):
+            lines = out.split('\n')
+            index, = [i for i, line in enumerate(lines) if line.startswith('{') and json.loads(line).get('Name') == 'app']
+            app = json.loads(lines[index])
+            app['Image'] = 'sha256:' + '1' * 64
+            app['Config']['Image'] = name.format(**values)
+            app['Config']['Env'] = [f'APP_VERSION={version.format(**values)}' if e.startswith('APP_VERSION=') else e
+                                    for e in app['Config']['Env']]
+            lines[index] = json.dumps(app)
+            return '\n'.join(lines)
+
+        assert _lost(_replay(lab, evaluation, answers='final', patch=_snapshot(change))) == lost
+
     @pytest.mark.parametrize('answers, lost', [
         ({'logs': 'docker logs -f web'}, {}),
         ({'logs': 'docker container logs web'}, {}),

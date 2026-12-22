@@ -1975,7 +1975,7 @@ vers le RP par `asm_l23`.
 4. Faites rejoindre `{group}` à `asm_h` (`iperf -s -u -B {group} -i 1`), puis lisez
    `show ip mroute` et `show ip pim upstream` sur les trois routeurs : quelles entrées ont été
    créées, et jusqu'où ?
-5. Lancez un `tcpdump -ni eth1 pim` sur `asm_r2`, puis émettez depuis `asm_src`
+5. Lancez un `tcpdump -ni any pim` sur `asm_r2`, puis émettez depuis `asm_src`
    (`iperf -c {group} -u -T 16 -t 30 -b 50K`). Suivez les messages PIM, puis relisez les tables
    multicast : par où passe le flux au bout de quelques secondes ?
 """).format(rp=asm_rp, range=RP_RANGE, group=d.asm_group)
@@ -1995,8 +1995,8 @@ d'adressage de la question « Organisation du TP ».
   `show ip pim rp-info` à la fin.
 - Après un essai manqué puis une correction, `asm_r1` peut rester jusqu'à 60 s sans rien envoyer au RP
   (section @@ref:pimtimers@@) : attendez une minute, ou essayez avec un autre groupe de `{range}`.
-- L'interface `eth1` de `asm_r2` mène à `asm_r3` : on n'y voit pas ce que `asm_r1` et le RP s'envoient.
-  `tcpdump -ni any pim` montre les deux côtés.
+- `tcpdump -ni any pim` écrit le nom de l'interface après l'heure : sur `asm_r2`, `eth0` mène à `asm_r1`,
+  `eth1` à `asm_r3`. Ce que `asm_r1` et le RP s'envoient ne passe que par `eth0`.
 """).format(range=RP_RANGE), level=2)
             + hint(tr("""
 **Indice 3.** Dans `vtysh`, sur `asm_r1` :
@@ -4558,7 +4558,7 @@ vers le RP par `asm_l23`.
 4. Faites rejoindre `{group}` à `asm_h` (`iperf -s -u -B {group} -i 1`), puis lisez
    `show ip mroute` et `show ip pim upstream` sur les trois routeurs : quelles entrées ont été
    créées, et jusqu'où ?
-5. Lancez un `tcpdump -ni eth1 pim` sur `asm_r2`, puis émettez depuis `asm_src`
+5. Lancez un `tcpdump -ni any pim` sur `asm_r2`, puis émettez depuis `asm_src`
    (`iperf -c {group} -u -T 16 -t 30 -b 50K`). Suivez les messages PIM, puis relisez les tables
    multicast : par où passe le flux au bout de quelques secondes ?
 """: """
@@ -4577,7 +4577,7 @@ one to the RP through `asm_l23`.
 4. Make `asm_h` join `{group}` (`iperf -s -u -B {group} -i 1`), then read `show ip mroute`
    and `show ip pim upstream` on the three routers: which entries have been created, and how
    far?
-5. Start a `tcpdump -ni eth1 pim` on `asm_r2`, then send from `asm_src`
+5. Start a `tcpdump -ni any pim` on `asm_r2`, then send from `asm_src`
    (`iperf -c {group} -u -T 16 -t 30 -b 50K`). Follow the PIM messages, then read the multicast
    tables again: which way does the stream go after a few seconds?
 """,
@@ -4602,8 +4602,8 @@ question about the organisation of the lab.
   `show ip pim rp-info` à la fin.
 - Après un essai manqué puis une correction, `asm_r1` peut rester jusqu'à 60 s sans rien envoyer au RP
   (section @@ref:pimtimers@@) : attendez une minute, ou essayez avec un autre groupe de `{range}`.
-- L'interface `eth1` de `asm_r2` mène à `asm_r3` : on n'y voit pas ce que `asm_r1` et le RP s'envoient.
-  `tcpdump -ni any pim` montre les deux côtés.
+- `tcpdump -ni any pim` écrit le nom de l'interface après l'heure : sur `asm_r2`, `eth0` mène à `asm_r1`,
+  `eth1` à `asm_r3`. Ce que `asm_r1` et le RP s'envoient ne passe que par `eth0`.
 """: """
 **Hint 2.**
 
@@ -4614,8 +4614,8 @@ question about the organisation of the lab.
   `show ip pim rp-info` again at the end.
 - After a failed attempt and a correction, `asm_r1` may send nothing to the RP for up to 60 s (section
   @@ref:pimtimers@@): wait a minute, or try with another group of `{range}`.
-- The interface `eth1` of `asm_r2` leads to `asm_r3`: what `asm_r1` and the RP send each other is not
-  seen there. `tcpdump -ni any pim` shows both sides.
+- `tcpdump -ni any pim` writes the name of the interface after the time: on `asm_r2`, `eth0` leads to
+  `asm_r1`, `eth1` to `asm_r3`. What `asm_r1` and the RP send each other only goes through `eth0`.
 """,
     """
 **Indice 3.** Dans `vtysh`, sur `asm_r1` :
@@ -7479,7 +7479,7 @@ vers le RP par `asm_l23`.
 4. Faites rejoindre `{group}` à `asm_h` (`iperf -s -u -B {group} -i 1`), puis lisez
    `show ip mroute` et `show ip pim upstream` sur les trois routeurs : quelles entrées ont été
    créées, et jusqu'où ?
-5. Lancez un `tcpdump -ni eth1 pim` sur `asm_r2`, puis émettez depuis `asm_src`
+5. Lancez un `tcpdump -ni any pim` sur `asm_r2`, puis émettez depuis `asm_src`
    (`iperf -c {group} -u -T 16 -t 30 -b 50K`). Suivez les messages PIM, puis relisez les tables
    multicast : par où passe le flux au bout de quelques secondes ?
 """: """
@@ -7498,7 +7498,7 @@ den kürzesten Weg von `asm_r3` zur Quelle über den direkten Link `asm_l13` und
 4. Lassen Sie `asm_h` der Gruppe `{group}` beitreten (`iperf -s -u -B {group} -i 1`) und lesen Sie
    dann `show ip mroute` und `show ip pim upstream` auf den drei Routern: Welche Einträge wurden
    erstellt, und bis wohin?
-5. Starten Sie ein `tcpdump -ni eth1 pim` auf `asm_r2` und senden Sie dann von `asm_src` aus
+5. Starten Sie ein `tcpdump -ni any pim` auf `asm_r2` und senden Sie dann von `asm_src` aus
    (`iperf -c {group} -u -T 16 -t 30 -b 50K`). Verfolgen Sie die PIM-Nachrichten und lesen Sie dann
    die Multicast-Tabellen erneut: Welchen Weg nimmt der Strom nach einigen Sekunden?
 """,
@@ -7523,8 +7523,8 @@ Routers stehen im Adressplan der Frage zur Organisation der Übung.
   `show ip pim rp-info` à la fin.
 - Après un essai manqué puis une correction, `asm_r1` peut rester jusqu'à 60 s sans rien envoyer au RP
   (section @@ref:pimtimers@@) : attendez une minute, ou essayez avec un autre groupe de `{range}`.
-- L'interface `eth1` de `asm_r2` mène à `asm_r3` : on n'y voit pas ce que `asm_r1` et le RP s'envoient.
-  `tcpdump -ni any pim` montre les deux côtés.
+- `tcpdump -ni any pim` écrit le nom de l'interface après l'heure : sur `asm_r2`, `eth0` mène à `asm_r1`,
+  `eth1` à `asm_r3`. Ce que `asm_r1` et le RP s'envoient ne passe que par `eth0`.
 """: """
 **Hinweis 2.**
 
@@ -7535,8 +7535,8 @@ Routers stehen im Adressplan der Frage zur Organisation der Übung.
   `show ip pim rp-info` am Ende erneut.
 - Nach einem misslungenen Versuch und einer Korrektur sendet `asm_r1` bis zu 60 s lang nichts an den RP
   (Abschnitt @@ref:pimtimers@@): Warten Sie eine Minute oder nehmen Sie eine andere Gruppe aus `{range}`.
-- Das Interface `eth1` von `asm_r2` führt zu `asm_r3`: Was `asm_r1` und der RP einander senden, ist dort
-  nicht zu sehen. `tcpdump -ni any pim` zeigt beide Seiten.
+- `tcpdump -ni any pim` schreibt den Namen des Interfaces nach der Uhrzeit: Auf `asm_r2` führt `eth0` zu
+  `asm_r1`, `eth1` zu `asm_r3`. Was `asm_r1` und der RP einander senden, geht nur über `eth0`.
 """,
     """
 **Indice 3.** Dans `vtysh`, sur `asm_r1` :

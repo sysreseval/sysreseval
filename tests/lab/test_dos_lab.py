@@ -189,7 +189,8 @@ def _synthetic(lab, data, solved):
             if "hping3" in command and f" {ip1} " in command:
                 return (_served("part1" in solved), 0)
             if "hping3" in command and f" {ip2} " in command:
-                return (_served("part2" in solved), 0)
+                # behind synproxy without nf_conntrack_tcp_loose=0 ("handshake"), only the connects succeed
+                return (_served("part2" in solved and ("handshake" not in solved or "curl" not in command)), 0)
             if "SAME " in command:
                 return (("SAME DOWN\nOTHER UP\n" if "part3" in solved else "SAME UP\nOTHER UP\n"), 0)
             if "+bufsize" in command:
@@ -278,6 +279,15 @@ class TestInitial:
         # the provider forwards, the victim has a default route through it
         assert any('ip_forward=1' in c for c in _cmds(ops, 'provider'))
 
+    def test_the_flood_of_part_1_has_an_effect(self, ns, data):
+        """target1 can answer spoofed addresses: without a default route it drops their SYNs."""
+        ops = _state_ops(ns, 'initial')
+        gateway = str(data.ips.provider_lan.ip)
+        text = '\n'.join([*_cmds(ops, 'target1'), *_files(ops, 'target1').values()])
+        assert re.search(rf'(default|0\.0\.0\.0/0) via {re.escape(gateway)}\b', text)
+        for machine in ('target2', 'target3', 'target4', 'target5'):
+            assert gateway not in '\n'.join([*_cmds(ops, machine), *_files(ops, machine).values()])
+
     def test_no_defence_leaks_into_a_target(self, ns):
         """No target starts with the ruleset another part asks the student to write."""
         ops = _state_ops(ns, 'initial')
@@ -301,7 +311,11 @@ class TestStates:
 
     def test_each_solve_touches_only_its_defence(self, ns):
         assert any('tcp_syncookies=1' in c for c in _cmds(_state_ops(ns, 'solve_part1'), 'target1'))
-        assert any('synproxy' in c for c in _cmds(_state_ops(ns, 'solve_part2'), 'target2'))
+        part2 = _cmds(_state_ops(ns, 'solve_part2'), 'target2')
+        # the three settings synproxy needs, the one of conntrack once the ruleset is loaded
+        assert any('tcp_syncookies=1' in c for c in part2) and any('tcp_timestamps=1' in c for c in part2)
+        loaded = next(i for i, c in enumerate(part2) if 'synproxy' in c)
+        assert loaded < next(i for i, c in enumerate(part2) if 'nf_conntrack_tcp_loose=0' in c)
         assert any('ct count' in c for c in _cmds(_state_ops(ns, 'solve_part3'), 'target3'))
         assert 'limit_conn' in _files(_state_ops(ns, 'solve_part4'), 'target4')['/etc/nginx/nginx.conf']
         assert 'recursion no' in _files(_state_ops(ns, 'solve_part5'), 'target5')['/etc/bind/named.conf.options']
@@ -346,6 +360,23 @@ class TestGrade:
         non_bonus = NON_BONUS_TOTAL - (POINTS[part] if part not in BONUS_PARTS else 0)
         bonus = BONUS_TOTAL - (POINTS[part] if part in BONUS_PARTS else 0)
         assert _totals(grade) == (non_bonus, bonus)
+
+    def test_a_handshake_alone_is_not_a_service(self, lab, data, tmp_pub_dir):
+        """synproxy without nf_conntrack_tcp_loose=0: nc -z succeeds and every request is reset."""
+        grade = _simulate(lab, data, _synthetic(lab, data, {'part2', 'handshake'}))
+        assert _totals(grade) == (POINTS['part2'] - 8, 0)
+        assert _grades(grade)['synproxy_configured'] == (8, 8)
+        assert _grades(grade)['synproxy_survived'] == (0, 8)
+
+    def test_part2_names_the_three_settings(self, lab, data, tmp_pub_dir):
+        """The course, the task, the solution and the last hint, in both languages."""
+        settings = ('tcp_syncookies=1', 'tcp_timestamps=1', 'net.netfilter.nf_conntrack_tcp_loose=0')
+        source = lab._TRANSLATIONS['fr']
+        texts = [t for t in source if 'tcp_timestamps=1' in t]
+        assert len(texts) == 4
+        for text in texts:
+            for setting in settings:
+                assert setting in text and setting in source[text]
 
     def test_forms_have_their_final_cheat_answers(self, lab, data, tmp_pub_dir):
         grade = _simulate(lab, data, _nothing)

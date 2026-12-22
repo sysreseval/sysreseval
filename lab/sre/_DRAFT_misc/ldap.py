@@ -902,8 +902,10 @@ class Grade(Grade0):
         admin = dict(binddn=ADMIN_DN, password=d.admin_password)        # the rootdn: no ACL applies
         tree1 = ldap_search(self, 'ldap1', LDAPI_URI, SUFFIX, **admin)
         tree2 = ldap_search(self, 'ldap2', LDAPI_URI, SUFFIX, **admin)
-        csn1 = ldap_search(self, 'ldap1', LDAPI_URI, SUFFIX, attrs=("contextCSN",), scope="base", **admin)
-        csn2 = ldap_search(self, 'ldap2', LDAPI_URI, SUFFIX, attrs=("contextCSN",), scope="base", **admin)
+        # bonus: the contextCSN of both servers.  At step 1 the canary may be written between the two readings
+        # (the consumer then has a newer one): they are read again at step 4, when nothing is written any more.
+        csn = {(m, s): ldap_search(self, m, LDAPI_URI, SUFFIX, attrs=("contextCSN",), scope="base", step=s, **admin)
+               for s in (1, 4) for m in ('ldap1', 'ldap2')}
         ports1 = get_listen_ports(self, 'ldap1')
         db1 = cfg1.database(SUFFIX) or {}
         db2 = cfg2.database(SUFFIX) or {}
@@ -1068,9 +1070,9 @@ class Grade(Grade0):
                                and any(entry_values(e, "userPassword") for e in replicator_read.entries))
         syncprov_ok = "syncprov" in db1.get("overlays", []) and "syncprov" in cfg1.modules
         repl_entries_ok = all(find_entry(tree2.entries, person_dn(p["login"])) is not None for p in present)
-        csn_a = entry_values(csn1.entries[0] if csn1.entries else None, "contextCSN")
-        csn_b = entry_values(csn2.entries[0] if csn2.entries else None, "contextCSN")
-        csn_ok = bool(csn_a) and sorted(csn_a) == sorted(csn_b)
+        csn_values = {key: sorted(entry_values(r.entries[0] if r.entries else None, "contextCSN"))
+                      for key, r in csn.items()}
+        csn_ok = any(csn_values['ldap1', s] and csn_values['ldap1', s] == csn_values['ldap2', s] for s in (1, 4))
         canary_ok = bool(canary2.entries) and entry_value(canary2.entries[0], "description") == d.probe_token
 
         # ---------------- texts shared by the questions ---------------------------------

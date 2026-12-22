@@ -459,8 +459,8 @@ router bgp 64512
 ```
 
 - `show rpki cache-connection`, `show rpki cache-server` : l'état de la connexion au cache ;
-  `show rpki prefix-table` : les VRP reçues ; `show rpki prefix P [AS]` : les VRP qui couvrent un
-  préfixe.
+  `show rpki prefix-table` : les VRP reçues ; `show rpki prefix P [AS]` : les VRP qui **autorisent**
+  `P` (une VRP qui le couvre avec un `maxLength` trop court ou un autre AS n'est pas affichée).
 - `show bgp ipv4 unicast` marque chaque route `V` (valid), `I` (invalid) ou `N` (notfound) ;
   `show bgp ipv4 unicast P` affiche `rpki validation-state` ; `show bgp ipv4 unicast rpki invalid`
   liste les routes invalides.
@@ -590,8 +590,9 @@ router bgp 64512
 `bfdd` doit être lancé (`bfdd=yes` dans `/etc/frr/daemons`). `show bfd peers` affiche les sessions
 BFD, leur état et les intervalles négociés ; `show bgp neighbors A.B.C.D` la session BFD du pair. Quand
 BFD tombe, BGP ferme la session et retire ses routes : le trafic bascule aussitôt sur un autre chemin.
-BFD doit être activé **des deux côtés** : tant que sa session BFD n'est pas établie, FRR garde la
-session BGP en `Idle`.
+BFD doit être activé **des deux côtés**. Avec un seul côté, la session BFD reste `down` : une session
+BGP déjà établie le reste, mais sans cette surveillance ; une session BGP à ouvrir reste en `Idle`
+jusqu'à ce que la session BFD soit établie.
 """)
             + info_subtitle(tr("FRR et vtysh"), tag="frr")
             + tr("""
@@ -879,7 +880,7 @@ Documentation : [FRR — BGP](https://docs.frrouting.org/en/latest/bgp.html) (se
     def _apply_gtsm(self):
         self._apply(self.solution_gtsm())
         # the providers wait in OpenSent on their own attempt (the OPEN of gtsm_r1, sent with a TTL of
-        # 1, was dropped) and only accept a new connection after up to a minute: start again on both sides
+        # 1, was dropped) and only accept a new connection after up to three minutes: start again on both sides
         self.cmd('gtsm_r1', f"vtysh -c 'clear bgp {self.addr('gtsm_isp', 'gtsm_l1')}' "
                             f"-c 'clear bgp {self.lo('gtsm_par')}'", step=2)
         for r in ('gtsm_isp', 'gtsm_par'):
@@ -1240,9 +1241,10 @@ Le validateur `rov_rpki` (`{rpki}`, réseau d'administration `rov_mgmt`) sert en
    **{lp}**, garder les routes **notfound** telles quelles. Activez aussi `soft-reconfiguration
    inbound` sur ces deux sessions. Vérifiez la table de `rov_r1` et `ip route get` pour `{h}` et
    `{m24}`.
-4. **Votre ROA.** Votre `{te}` est rejeté par `rov_peer` : avec `show rpki prefix {te} {our_as}` sur
-   `rov_r1`, trouvez pourquoi. Corrigez la ROA de votre bloc dans `{roa_file}` sur `rov_rpki` (le
-   fichier est relu toutes les {refresh} s) pour que votre /22 **et** votre /24 soient valides.
+4. **Votre ROA.** Votre `{te}` est rejeté par `rov_peer` : avec `show rpki prefix {te} {our_as}` et
+   `show rpki prefix-table` sur `rov_r1`, trouvez pourquoi. Corrigez la ROA de votre bloc dans
+   `{roa_file}` sur `rov_rpki` (le fichier est relu toutes les {refresh} s) pour que votre /22
+   **et** votre /24 soient valides.
 """).format(as1=EXT_AS['rov_isp1'], as2=EXT_AS['rov_isp2'], asp=EXT_AS['rov_peer'], own=net('rov_own'),
             te=net('rov_te'), rpki=ns.rpki_addr(), port=RTR_PORT, roa_file=ROA_FILE, roa_rows=roa_rows,
             h=net('rov_h'), m24=net('rov_m24'), lp=VALID_LOCAL_PREF, our_as=d.our_as, refresh=STAYRTR_REFRESH)
@@ -1637,7 +1639,7 @@ sépare de `gtsm_r1`. Ils retentent d'ouvrir la session toutes les {retry} s.
    échangés : quels TTL ? Que montrent `show bgp ipv4 unicast summary` et `show bgp neighbors` ?
 2. **Configuration.** Activez GTSM sur les deux sessions de `gtsm_r1`, avec le bon nombre de sauts.
 3. Vérifiez que les deux sessions s'établissent et que les préfixes `{pisp}` et `{ppar}` sont reçus ;
-   observez à nouveau les TTL. Une session peut mettre jusqu'à une minute à s'établir : le routeur
+   observez à nouveau les TTL. Une session peut mettre jusqu'à trois minutes à s'établir : le routeur
    d'en face attend la fin de sa tentative précédente (`OpenSent`), restée sans réponse.
 """).format(asi=EXT_AS['gtsm_isp'], isp=gisp, asp=EXT_AS['gtsm_par'], r1lo=lo('gtsm_r1'), parlo=gpar,
             retry=CONNECT_RETRY, pisp=net('gtsm_isp'), ppar=net('gtsm_par'))
@@ -1790,7 +1792,7 @@ la même communauté : une adresse du réseau de `bh_isp`, qui n'est pas à lui.
 
 1. **Observation.** Sur `bh_r1`, que reçoit-on de `bh_cust` (`show bgp ipv4 unicast neighbors {cust_ip}
    received-routes` n'est pas disponible : regardez ce que `bh_cust` annonce avec les compteurs de
-   `show bgp ipv4 unicast summary` et `show bgp ipv4 unicast neighbors {cust_ip}`) ? `ping {victim}` et
+   `show bgp ipv4 unicast summary` et `show bgp neighbors {cust_ip}`) ? `ping {victim}` et
    `ping {control}` depuis `bh_r1` passent-ils ?
 2. **Configuration.** Sans toucher au reste de la politique, faites accepter par `bh_r1` les /32 que
    `bh_cust` marque avec BLACKHOLE, **uniquement dans `{cust}`**, avec `{nexthop}` comme prochain saut
@@ -1808,9 +1810,8 @@ sous le bloc disent comment se combinent deux `match`.
             + hint(tr("""
 **Indice 2.**
 
-- Si `show bgp ipv4 unicast neighbors {peer}` répond `% Command incomplete`, tapez
-  `show bgp neighbors {peer}` : `1 accepted prefixes` veut dire que seul le /24 du client est accepté
-  pour l'instant.
+- Dans `show bgp neighbors {peer}`, `1 accepted prefixes` veut dire que seul le /24 du client est
+  accepté pour l'instant.
 - `% Network not in table` pour `{victim}/32` : la route est encore refusée. Une prefix-list
   `permit {cust}` seule n'accepte que ce /24 exact : il faut `ge 32` pour les adresses qu'il contient.
 - Les deux `match` vont dans la même séquence : séparés, l'un d'eux laisserait passer `{bogus}/32`.
@@ -2013,10 +2014,12 @@ La session BFD doit être `Status: up` et la session BGP toujours établie. Lanc
 {solution}
 
 Sans BFD, la coupure de {cut} s est plus courte que le *hold time* (180 s) : la session reste
-établie et le trafic part dans le vide pendant toute la coupure. Tant qu'un seul côté a BFD, FRR
-garde la session BGP en `Idle` : il attend que la session BFD soit établie. Avec BFD, la session tombe au bout de
-{detection} ms ({mult} × {interval}), les routes de `bfd_isp1` sont retirées et le trafic passe par
-`bfd_isp2`. Après la coupure, la session revient en quelques secondes (`timers connect {retry}`).
+établie et le trafic part dans le vide pendant toute la coupure. Tant qu'un seul côté a BFD, la
+session BFD est `down` et rien ne change pour la session BGP, déjà établie ; si on la relance
+(`clear bgp`), elle reste en `Idle` jusqu'à ce que l'autre côté ait BFD. Avec BFD des deux côtés, la
+session tombe au bout de {detection} ms ({mult} × {interval}), les routes de `bfd_isp1` sont
+retirées et le trafic passe par `bfd_isp2`. Après la coupure, la session revient en quelques
+secondes (`timers connect {retry}`).
 
 Évaluation (bonus) : `bfd_conf` (1 : profil et session), `bfd_up` (2 : session BFD établie avec
 `bfd_isp1`), `bfd_failover` (3 : interruption de moins de {max_outage} s pendant la coupure).
@@ -2176,8 +2179,8 @@ router bgp 64512
 ```
 
 - `show rpki cache-connection`, `show rpki cache-server` : l'état de la connexion au cache ;
-  `show rpki prefix-table` : les VRP reçues ; `show rpki prefix P [AS]` : les VRP qui couvrent un
-  préfixe.
+  `show rpki prefix-table` : les VRP reçues ; `show rpki prefix P [AS]` : les VRP qui **autorisent**
+  `P` (une VRP qui le couvre avec un `maxLength` trop court ou un autre AS n'est pas affichée).
 - `show bgp ipv4 unicast` marque chaque route `V` (valid), `I` (invalid) ou `N` (notfound) ;
   `show bgp ipv4 unicast P` affiche `rpki validation-state` ; `show bgp ipv4 unicast rpki invalid`
   liste les routes invalides.
@@ -2264,8 +2267,8 @@ router bgp 64512
 ```
 
 - `show rpki cache-connection`, `show rpki cache-server`: the state of the connection to the cache;
-  `show rpki prefix-table`: the VRPs received; `show rpki prefix P [AS]`: the VRPs covering a
-  prefix.
+  `show rpki prefix-table`: the VRPs received; `show rpki prefix P [AS]`: the VRPs that **authorise**
+  `P` (a VRP that covers it with too short a `maxLength` or with another AS is not displayed).
 - `show bgp ipv4 unicast` marks each route `V` (valid), `I` (invalid) or `N` (notfound);
   `show bgp ipv4 unicast P` shows `rpki validation-state`; `show bgp ipv4 unicast rpki invalid`
   lists the invalid routes.
@@ -2483,8 +2486,9 @@ router bgp 64512
 `bfdd` doit être lancé (`bfdd=yes` dans `/etc/frr/daemons`). `show bfd peers` affiche les sessions
 BFD, leur état et les intervalles négociés ; `show bgp neighbors A.B.C.D` la session BFD du pair. Quand
 BFD tombe, BGP ferme la session et retire ses routes : le trafic bascule aussitôt sur un autre chemin.
-BFD doit être activé **des deux côtés** : tant que sa session BFD n'est pas établie, FRR garde la
-session BGP en `Idle`.
+BFD doit être activé **des deux côtés**. Avec un seul côté, la session BFD reste `down` : une session
+BGP déjà établie le reste, mais sans cette surveillance ; une session BGP à ouvrir reste en `Idle`
+jusqu'à ce que la session BFD soit établie.
 """: """
 BGP notices a **silent failure** (the link stays up but no longer carries anything: a failed
 intermediate switch, a piece of transmission equipment) only when the *hold time* expires,
@@ -2508,8 +2512,9 @@ router bgp 64512
 `bfdd` must be running (`bfdd=yes` in `/etc/frr/daemons`). `show bfd peers` shows the BFD sessions,
 their state and the negotiated intervals; `show bgp neighbors A.B.C.D` the BFD session of the peer.
 When BFD goes down, BGP closes the session and withdraws its routes: the traffic switches over to
-another path at once. BFD must be enabled **on both sides**: as long as its BFD session is not
-established, FRR keeps the BGP session in `Idle`.
+another path at once. BFD must be enabled **on both sides**. With one side only, the BFD session
+stays `down`: a BGP session already established stays up, but without this monitoring; a BGP session
+still to be opened stays in `Idle` until the BFD session is established.
 """,
     "FRR et vtysh": "FRR and vtysh",
     """
@@ -2738,9 +2743,10 @@ Le validateur `rov_rpki` (`{rpki}`, réseau d'administration `rov_mgmt`) sert en
    **{lp}**, garder les routes **notfound** telles quelles. Activez aussi `soft-reconfiguration
    inbound` sur ces deux sessions. Vérifiez la table de `rov_r1` et `ip route get` pour `{h}` et
    `{m24}`.
-4. **Votre ROA.** Votre `{te}` est rejeté par `rov_peer` : avec `show rpki prefix {te} {our_as}` sur
-   `rov_r1`, trouvez pourquoi. Corrigez la ROA de votre bloc dans `{roa_file}` sur `rov_rpki` (le
-   fichier est relu toutes les {refresh} s) pour que votre /22 **et** votre /24 soient valides.
+4. **Votre ROA.** Votre `{te}` est rejeté par `rov_peer` : avec `show rpki prefix {te} {our_as}` et
+   `show rpki prefix-table` sur `rov_r1`, trouvez pourquoi. Corrigez la ROA de votre bloc dans
+   `{roa_file}` sur `rov_rpki` (le fichier est relu toutes les {refresh} s) pour que votre /22
+   **et** votre /24 soient valides.
 """: """
 `rov_r1` has two providers, `rov_isp1` (AS {as1}) and `rov_isp2` (AS {as2}), and a peer,
 `rov_peer` (AS {asp}). It announces your block `{own}` and, for traffic engineering, the /24 `{te}`.
@@ -2763,9 +2769,10 @@ The validator `rov_rpki` (`{rpki}`, management network `rov_mgmt`) serves over R
    reject the **invalid** routes, give the **valid** routes a `local-preference` of **{lp}**, keep
    the **notfound** routes as they are. Also enable `soft-reconfiguration inbound` on these two
    sessions. Check the table of `rov_r1` and `ip route get` for `{h}` and `{m24}`.
-4. **Your ROA.** Your `{te}` is rejected by `rov_peer`: with `show rpki prefix {te} {our_as}` on
-   `rov_r1`, find out why. Fix the ROA of your block in `{roa_file}` on `rov_rpki` (the file is read
-   again every {refresh} s) so that your /22 **and** your /24 are valid.
+4. **Your ROA.** Your `{te}` is rejected by `rov_peer`: with `show rpki prefix {te} {our_as}` and
+   `show rpki prefix-table` on `rov_r1`, find out why. Fix the ROA of your block in `{roa_file}` on
+   `rov_rpki` (the file is read again every {refresh} s) so that your /22 **and** your /24 are
+   valid.
 """,
     """
 **Indice 1.** Le bloc de configuration de la section @@ref:rpki-frr@@ sert de modèle pour le cache et
@@ -3236,7 +3243,7 @@ sépare de `gtsm_r1`. Ils retentent d'ouvrir la session toutes les {retry} s.
    échangés : quels TTL ? Que montrent `show bgp ipv4 unicast summary` et `show bgp neighbors` ?
 2. **Configuration.** Activez GTSM sur les deux sessions de `gtsm_r1`, avec le bon nombre de sauts.
 3. Vérifiez que les deux sessions s'établissent et que les préfixes `{pisp}` et `{ppar}` sont reçus ;
-   observez à nouveau les TTL. Une session peut mettre jusqu'à une minute à s'établir : le routeur
+   observez à nouveau les TTL. Une session peut mettre jusqu'à trois minutes à s'établir : le routeur
    d'en face attend la fin de sa tentative précédente (`OpenSent`), restée sans réponse.
 """: """
 `gtsm_r1` has two eBGP sessions, which do not come up (`Active` or `Idle`):
@@ -3252,7 +3259,7 @@ it from `gtsm_r1`. They retry opening the session every {retry} s.
    exchanged: which TTLs? What do `show bgp ipv4 unicast summary` and `show bgp neighbors` show?
 2. **Configuration.** Enable GTSM on both sessions of `gtsm_r1`, with the right number of hops.
 3. Check that both sessions come up and that the prefixes `{pisp}` and `{ppar}` are received; look
-   at the TTLs again. A session may take up to a minute to come up: the router on the other side
+   at the TTLs again. A session may take up to three minutes to come up: the router on the other side
    waits for the end of its previous attempt (`OpenSent`), which got no answer.
 """,
     """
@@ -3446,7 +3453,7 @@ la même communauté : une adresse du réseau de `bh_isp`, qui n'est pas à lui.
 
 1. **Observation.** Sur `bh_r1`, que reçoit-on de `bh_cust` (`show bgp ipv4 unicast neighbors {cust_ip}
    received-routes` n'est pas disponible : regardez ce que `bh_cust` annonce avec les compteurs de
-   `show bgp ipv4 unicast summary` et `show bgp ipv4 unicast neighbors {cust_ip}`) ? `ping {victim}` et
+   `show bgp ipv4 unicast summary` et `show bgp neighbors {cust_ip}`) ? `ping {victim}` et
    `ping {control}` depuis `bh_r1` passent-ils ?
 2. **Configuration.** Sans toucher au reste de la politique, faites accepter par `bh_r1` les /32 que
    `bh_cust` marque avec BLACKHOLE, **uniquement dans `{cust}`**, avec `{nexthop}` comme prochain saut
@@ -3467,7 +3474,7 @@ disappears there.
 
 1. **Observation.** On `bh_r1`, what is received from `bh_cust` (`show bgp ipv4 unicast neighbors
    {cust_ip} received-routes` is not available: look at what `bh_cust` announces with the counters
-   of `show bgp ipv4 unicast summary` and `show bgp ipv4 unicast neighbors {cust_ip}`)? Do
+   of `show bgp ipv4 unicast summary` and `show bgp neighbors {cust_ip}`)? Do
    `ping {victim}` and `ping {control}` from `bh_r1` get through?
 2. **Configuration.** Without touching the rest of the policy, make `bh_r1` accept the /32s that
    `bh_cust` tags with BLACKHOLE, **only within `{cust}`**, with `{nexthop}` as the next hop and
@@ -3488,9 +3495,8 @@ below the block say how two `match` clauses combine.
     """
 **Indice 2.**
 
-- Si `show bgp ipv4 unicast neighbors {peer}` répond `% Command incomplete`, tapez
-  `show bgp neighbors {peer}` : `1 accepted prefixes` veut dire que seul le /24 du client est accepté
-  pour l'instant.
+- Dans `show bgp neighbors {peer}`, `1 accepted prefixes` veut dire que seul le /24 du client est
+  accepté pour l'instant.
 - `% Network not in table` pour `{victim}/32` : la route est encore refusée. Une prefix-list
   `permit {cust}` seule n'accepte que ce /24 exact : il faut `ge 32` pour les adresses qu'il contient.
 - Les deux `match` vont dans la même séquence : séparés, l'un d'eux laisserait passer `{bogus}/32`.
@@ -3499,9 +3505,8 @@ below the block say how two `match` clauses combine.
 """: """
 **Hint 2.**
 
-- If `show bgp ipv4 unicast neighbors {peer}` answers `% Command incomplete`, type
-  `show bgp neighbors {peer}`: `1 accepted prefixes` means that only the customer's /24 is accepted for
-  now.
+- In `show bgp neighbors {peer}`, `1 accepted prefixes` means that only the customer's /24 is accepted
+  for now.
 - `% Network not in table` for `{victim}/32`: the route is still refused. A prefix-list `permit {cust}`
   alone accepts only this exact /24: `ge 32` is needed for the addresses it contains.
 - Both `match` clauses go in the same sequence: apart, one of them would let `{bogus}/32` through.
@@ -3780,10 +3785,12 @@ The BFD session must be `Status: up` and the BGP session still established. Then
 {solution}
 
 Sans BFD, la coupure de {cut} s est plus courte que le *hold time* (180 s) : la session reste
-établie et le trafic part dans le vide pendant toute la coupure. Tant qu'un seul côté a BFD, FRR
-garde la session BGP en `Idle` : il attend que la session BFD soit établie. Avec BFD, la session tombe au bout de
-{detection} ms ({mult} × {interval}), les routes de `bfd_isp1` sont retirées et le trafic passe par
-`bfd_isp2`. Après la coupure, la session revient en quelques secondes (`timers connect {retry}`).
+établie et le trafic part dans le vide pendant toute la coupure. Tant qu'un seul côté a BFD, la
+session BFD est `down` et rien ne change pour la session BGP, déjà établie ; si on la relance
+(`clear bgp`), elle reste en `Idle` jusqu'à ce que l'autre côté ait BFD. Avec BFD des deux côtés, la
+session tombe au bout de {detection} ms ({mult} × {interval}), les routes de `bfd_isp1` sont
+retirées et le trafic passe par `bfd_isp2`. Après la coupure, la session revient en quelques
+secondes (`timers connect {retry}`).
 
 Évaluation (bonus) : `bfd_conf` (1 : profil et session), `bfd_up` (2 : session BFD établie avec
 `bfd_isp1`), `bfd_failover` (3 : interruption de moins de {max_outage} s pendant la coupure).
@@ -3793,8 +3800,9 @@ garde la session BGP en `Idle` : il attend que la session BFD soit établie. Ave
 {solution}
 
 Without BFD, the {cut} s cut is shorter than the *hold time* (180 s): the session stays established
-and the traffic goes into the void during the whole cut. As long as only one side has BFD, FRR keeps
-the BGP session in `Idle`: it waits for the BFD session to be established. With BFD, the session
+and the traffic goes into the void during the whole cut. As long as only one side has BFD, the BFD
+session is `down` and nothing changes for the BGP session, already established; restarted
+(`clear bgp`), it stays in `Idle` until the other side has BFD. With BFD on both sides, the session
 goes down after {detection} ms ({mult} × {interval}), the routes of `bfd_isp1` are withdrawn and the
 traffic goes through `bfd_isp2`. After the cut, the session comes back within a few seconds
 (`timers connect {retry}`).
@@ -3935,8 +3943,8 @@ router bgp 64512
 ```
 
 - `show rpki cache-connection`, `show rpki cache-server` : l'état de la connexion au cache ;
-  `show rpki prefix-table` : les VRP reçues ; `show rpki prefix P [AS]` : les VRP qui couvrent un
-  préfixe.
+  `show rpki prefix-table` : les VRP reçues ; `show rpki prefix P [AS]` : les VRP qui **autorisent**
+  `P` (une VRP qui le couvre avec un `maxLength` trop court ou un autre AS n'est pas affichée).
 - `show bgp ipv4 unicast` marque chaque route `V` (valid), `I` (invalid) ou `N` (notfound) ;
   `show bgp ipv4 unicast P` affiche `rpki validation-state` ; `show bgp ipv4 unicast rpki invalid`
   liste les routes invalides.
@@ -4024,8 +4032,9 @@ router bgp 64512
 ```
 
 - `show rpki cache-connection`, `show rpki cache-server`: der Zustand der Verbindung zum Cache;
-  `show rpki prefix-table`: die empfangenen VRPs; `show rpki prefix P [AS]`: die VRPs, die ein
-  Präfix abdecken.
+  `show rpki prefix-table`: die empfangenen VRPs; `show rpki prefix P [AS]`: die VRPs, die `P`
+  **erlauben** (eine VRP, die es mit zu kurzer `maxLength` oder einem anderen AS abdeckt, wird nicht
+  angezeigt).
 - `show bgp ipv4 unicast` markiert jede Route mit `V` (valid), `I` (invalid) oder `N` (notfound);
   `show bgp ipv4 unicast P` zeigt `rpki validation-state` an; `show bgp ipv4 unicast rpki invalid`
   listet die ungültigen Routen auf.
@@ -4249,8 +4258,9 @@ router bgp 64512
 `bfdd` doit être lancé (`bfdd=yes` dans `/etc/frr/daemons`). `show bfd peers` affiche les sessions
 BFD, leur état et les intervalles négociés ; `show bgp neighbors A.B.C.D` la session BFD du pair. Quand
 BFD tombe, BGP ferme la session et retire ses routes : le trafic bascule aussitôt sur un autre chemin.
-BFD doit être activé **des deux côtés** : tant que sa session BFD n'est pas établie, FRR garde la
-session BGP en `Idle`.
+BFD doit être activé **des deux côtés**. Avec un seul côté, la session BFD reste `down` : une session
+BGP déjà établie le reste, mais sans cette surveillance ; une session BGP à ouvrir reste en `Idle`
+jusqu'à ce que la session BFD soit établie.
 """: """
 BGP bemerkt einen **stillen Ausfall** (der Link bleibt aktiv, überträgt aber nichts mehr: ein
 ausgefallener Switch dazwischen, ein Übertragungsgerät) erst, wenn die *Hold Time* abläuft,
@@ -4274,8 +4284,9 @@ router bgp 64512
 `bfdd` muss laufen (`bfdd=yes` in `/etc/frr/daemons`). `show bfd peers` zeigt die BFD-Sitzungen,
 ihren Zustand und die ausgehandelten Intervalle; `show bgp neighbors A.B.C.D` die BFD-Sitzung des
 Peers. Wenn BFD ausfällt, schließt BGP die Sitzung und zieht ihre Routen zurück: Der Verkehr wechselt
-sofort auf einen anderen Pfad. BFD muss **auf beiden Seiten** aktiviert sein: Solange seine
-BFD-Sitzung nicht aufgebaut ist, hält FRR die BGP-Sitzung in `Idle`.
+sofort auf einen anderen Pfad. BFD muss **auf beiden Seiten** aktiviert sein. Mit nur einer Seite
+bleibt die BFD-Sitzung `down`: Eine bereits aufgebaute BGP-Sitzung bleibt bestehen, aber ohne diese
+Überwachung; eine noch zu öffnende BGP-Sitzung bleibt in `Idle`, bis die BFD-Sitzung aufgebaut ist.
 """,
     "FRR et vtysh": "FRR und vtysh",
     """
@@ -4505,9 +4516,10 @@ Le validateur `rov_rpki` (`{rpki}`, réseau d'administration `rov_mgmt`) sert en
    **{lp}**, garder les routes **notfound** telles quelles. Activez aussi `soft-reconfiguration
    inbound` sur ces deux sessions. Vérifiez la table de `rov_r1` et `ip route get` pour `{h}` et
    `{m24}`.
-4. **Votre ROA.** Votre `{te}` est rejeté par `rov_peer` : avec `show rpki prefix {te} {our_as}` sur
-   `rov_r1`, trouvez pourquoi. Corrigez la ROA de votre bloc dans `{roa_file}` sur `rov_rpki` (le
-   fichier est relu toutes les {refresh} s) pour que votre /22 **et** votre /24 soient valides.
+4. **Votre ROA.** Votre `{te}` est rejeté par `rov_peer` : avec `show rpki prefix {te} {our_as}` et
+   `show rpki prefix-table` sur `rov_r1`, trouvez pourquoi. Corrigez la ROA de votre bloc dans
+   `{roa_file}` sur `rov_rpki` (le fichier est relu toutes les {refresh} s) pour que votre /22
+   **et** votre /24 soient valides.
 """: """
 `rov_r1` hat zwei Provider, `rov_isp1` (AS {as1}) und `rov_isp2` (AS {as2}), und einen Peer,
 `rov_peer` (AS {asp}). Er kündigt Ihren Block `{own}` an und, für das Traffic Engineering, das /24
@@ -4532,9 +4544,9 @@ Le validateur `rov_rpki` (`{rpki}`, réseau d'administration `rov_mgmt`) sert en
    `soft-reconfiguration inbound`. Prüfen Sie die Tabelle von `rov_r1` und `ip route get` für `{h}`
    und `{m24}`.
 4. **Ihre ROA.** Ihr `{te}` wird von `rov_peer` abgelehnt: Finden Sie mit
-   `show rpki prefix {te} {our_as}` auf `rov_r1` heraus, warum. Korrigieren Sie die ROA Ihres Blocks
-   in `{roa_file}` auf `rov_rpki` (die Datei wird alle {refresh} s neu eingelesen), damit Ihr /22
-   **und** Ihr /24 gültig sind.
+   `show rpki prefix {te} {our_as}` und `show rpki prefix-table` auf `rov_r1` heraus, warum.
+   Korrigieren Sie die ROA Ihres Blocks in `{roa_file}` auf `rov_rpki` (die Datei wird alle
+   {refresh} s neu eingelesen), damit Ihr /22 **und** Ihr /24 gültig sind.
 """,
     """
 **Indice 1.** Le bloc de configuration de la section @@ref:rpki-frr@@ sert de modèle pour le cache et
@@ -5013,7 +5025,7 @@ sépare de `gtsm_r1`. Ils retentent d'ouvrir la session toutes les {retry} s.
    échangés : quels TTL ? Que montrent `show bgp ipv4 unicast summary` et `show bgp neighbors` ?
 2. **Configuration.** Activez GTSM sur les deux sessions de `gtsm_r1`, avec le bon nombre de sauts.
 3. Vérifiez que les deux sessions s'établissent et que les préfixes `{pisp}` et `{ppar}` sont reçus ;
-   observez à nouveau les TTL. Une session peut mettre jusqu'à une minute à s'établir : le routeur
+   observez à nouveau les TTL. Une session peut mettre jusqu'à trois minutes à s'établir : le routeur
    d'en face attend la fin de sa tentative précédente (`OpenSent`), restée sans réponse.
 """: """
 `gtsm_r1` hat zwei eBGP-Sitzungen, die nicht zustande kommen (`Active` oder `Idle`):
@@ -5031,7 +5043,7 @@ von `gtsm_r1` trennt. Sie versuchen alle {retry} s erneut, die Sitzung zu öffne
 2. **Konfiguration.** Aktivieren Sie GTSM auf beiden Sitzungen von `gtsm_r1`, mit der richtigen
    Anzahl von Hops.
 3. Prüfen Sie, ob beide Sitzungen zustande kommen und die Präfixe `{pisp}` und `{ppar}` empfangen
-   werden; beobachten Sie erneut die TTL-Werte. Eine Sitzung kann bis zu einer Minute brauchen, bis
+   werden; beobachten Sie erneut die TTL-Werte. Eine Sitzung kann bis zu drei Minuten brauchen, bis
    sie aufgebaut ist: Der Router gegenüber wartet das Ende seines vorherigen, unbeantwortet
    gebliebenen Versuchs ab (`OpenSent`).
 """,
@@ -5231,7 +5243,7 @@ la même communauté : une adresse du réseau de `bh_isp`, qui n'est pas à lui.
 
 1. **Observation.** Sur `bh_r1`, que reçoit-on de `bh_cust` (`show bgp ipv4 unicast neighbors {cust_ip}
    received-routes` n'est pas disponible : regardez ce que `bh_cust` annonce avec les compteurs de
-   `show bgp ipv4 unicast summary` et `show bgp ipv4 unicast neighbors {cust_ip}`) ? `ping {victim}` et
+   `show bgp ipv4 unicast summary` et `show bgp neighbors {cust_ip}`) ? `ping {victim}` et
    `ping {control}` depuis `bh_r1` passent-ils ?
 2. **Configuration.** Sans toucher au reste de la politique, faites accepter par `bh_r1` les /32 que
    `bh_cust` marque avec BLACKHOLE, **uniquement dans `{cust}`**, avec `{nexthop}` comme prochain saut
@@ -5253,7 +5265,7 @@ verschwindet dort.
 
 1. **Beobachtung.** Was empfängt `bh_r1` von `bh_cust` (`show bgp ipv4 unicast neighbors {cust_ip}
    received-routes` ist nicht verfügbar: Sehen Sie sich an, was `bh_cust` ankündigt, mit den Zählern
-   von `show bgp ipv4 unicast summary` und `show bgp ipv4 unicast neighbors {cust_ip}`)? Kommen
+   von `show bgp ipv4 unicast summary` und `show bgp neighbors {cust_ip}`)? Kommen
    `ping {victim}` und `ping {control}` von `bh_r1` aus durch?
 2. **Konfiguration.** Sorgen Sie, ohne den Rest der Policy anzutasten, dafür, dass `bh_r1` die /32
    annimmt, die `bh_cust` mit BLACKHOLE markiert, **nur innerhalb von `{cust}`**, mit `{nexthop}` als
@@ -5274,9 +5286,8 @@ Prefix-List und eine Route-Map-Sequenz, die zur bereits vorhandenen Route-Map `F
     """
 **Indice 2.**
 
-- Si `show bgp ipv4 unicast neighbors {peer}` répond `% Command incomplete`, tapez
-  `show bgp neighbors {peer}` : `1 accepted prefixes` veut dire que seul le /24 du client est accepté
-  pour l'instant.
+- Dans `show bgp neighbors {peer}`, `1 accepted prefixes` veut dire que seul le /24 du client est
+  accepté pour l'instant.
 - `% Network not in table` pour `{victim}/32` : la route est encore refusée. Une prefix-list
   `permit {cust}` seule n'accepte que ce /24 exact : il faut `ge 32` pour les adresses qu'il contient.
 - Les deux `match` vont dans la même séquence : séparés, l'un d'eux laisserait passer `{bogus}/32`.
@@ -5285,8 +5296,7 @@ Prefix-List und eine Route-Map-Sequenz, die zur bereits vorhandenen Route-Map `F
 """: """
 **Hinweis 2.**
 
-- Antwortet `show bgp ipv4 unicast neighbors {peer}` mit `% Command incomplete`, geben Sie
-  `show bgp neighbors {peer}` ein: `1 accepted prefixes` bedeutet, dass bisher nur das /24 des Kunden
+- In `show bgp neighbors {peer}` bedeutet `1 accepted prefixes`, dass bisher nur das /24 des Kunden
   akzeptiert wird.
 - `% Network not in table` für `{victim}/32`: Die Route wird noch abgelehnt. Eine Prefix-List mit nur
   `permit {cust}` akzeptiert ausschließlich genau dieses /24: Für die darin enthaltenen Adressen braucht
@@ -5570,10 +5580,12 @@ Bewertung.
 {solution}
 
 Sans BFD, la coupure de {cut} s est plus courte que le *hold time* (180 s) : la session reste
-établie et le trafic part dans le vide pendant toute la coupure. Tant qu'un seul côté a BFD, FRR
-garde la session BGP en `Idle` : il attend que la session BFD soit établie. Avec BFD, la session tombe au bout de
-{detection} ms ({mult} × {interval}), les routes de `bfd_isp1` sont retirées et le trafic passe par
-`bfd_isp2`. Après la coupure, la session revient en quelques secondes (`timers connect {retry}`).
+établie et le trafic part dans le vide pendant toute la coupure. Tant qu'un seul côté a BFD, la
+session BFD est `down` et rien ne change pour la session BGP, déjà établie ; si on la relance
+(`clear bgp`), elle reste en `Idle` jusqu'à ce que l'autre côté ait BFD. Avec BFD des deux côtés, la
+session tombe au bout de {detection} ms ({mult} × {interval}), les routes de `bfd_isp1` sont
+retirées et le trafic passe par `bfd_isp2`. Après la coupure, la session revient en quelques
+secondes (`timers connect {retry}`).
 
 Évaluation (bonus) : `bfd_conf` (1 : profil et session), `bfd_up` (2 : session BFD établie avec
 `bfd_isp1`), `bfd_failover` (3 : interruption de moins de {max_outage} s pendant la coupure).
@@ -5584,7 +5596,8 @@ garde la session BGP en `Idle` : il attend que la session BFD soit établie. Ave
 
 Ohne BFD ist die Trennung von {cut} s kürzer als die *Hold Time* (180 s): Die Sitzung bleibt
 aufgebaut, und der Verkehr geht während der gesamten Trennung ins Leere. Solange nur eine Seite BFD
-hat, hält FRR die BGP-Sitzung in `Idle`: Es wartet, bis die BFD-Sitzung aufgebaut ist. Mit BFD
+hat, ist die BFD-Sitzung `down`, und für die bereits aufgebaute BGP-Sitzung ändert sich nichts; neu
+gestartet (`clear bgp`), bleibt sie in `Idle`, bis auch die andere Seite BFD hat. Mit BFD auf beiden Seiten
 bricht die Sitzung nach {detection} ms ({mult} × {interval}) ab, die Routen von `bfd_isp1` werden
 zurückgezogen und der Verkehr läuft über `bfd_isp2`. Nach der Trennung kommt die Sitzung innerhalb
 weniger Sekunden wieder zustande (`timers connect {retry}`).

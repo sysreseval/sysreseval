@@ -505,9 +505,9 @@ quitter) ; `asterisk -rx "commande"` exécute une seule commande.
 
 | commande | effet |
 |---|---|
-| `pjsip reload`, `dialplan reload`, `voicemail reload` | relire le fichier correspondant |
+| `dialplan reload`, `voicemail reload` | relire `extensions.conf`, `voicemail.conf` |
 | `module reload res_rtp_asterisk.so` | relire `rtp.conf` (pour les nouveaux appels) |
-| `core reload` | tout relire |
+| `core reload` | tout relire, `pjsip.conf` compris |
 | `pjsip show endpoints`, `pjsip show endpoint 1001` | les comptes, toutes les options d'un compte |
 | `pjsip show contacts` | qui est enregistré, et à quelle adresse |
 | `pjsip show transports` | les ports d'écoute |
@@ -518,8 +518,8 @@ quitter) ; `asterisk -rx "commande"` exécute une seule commande.
 | `core show application Dial` | l'aide d'une application du plan de numérotation |
 | `channel originate PJSIP/1001 application Echo` | faire sonner un poste depuis la console |
 
-Un nouveau **transport** (un port d'écoute de plus, TLS) n'est pris en compte qu'au redémarrage
-du service.
+`core reload` ouvre un nouveau **transport** (un port d'écoute de plus, TLS) ; un transport déjà
+ouvert dont vous changez l'adresse ou le port n'est relu qu'au redémarrage du service.
 
 ### @@sec:pjsip@@ pjsip.conf : les comptes SIP
 
@@ -724,9 +724,10 @@ des fichiers wav au lieu d'être joué.
 Sa configuration est dans `~/.baresip/config` (elle est faite) et ses comptes dans
 `~/.baresip/accounts`, un par ligne :
 
-        <sip:1001@pbx.corp.tp>;auth_pass=secret;regint=120
+        <sip:1001@192.0.2.1>;auth_pass=secret;regint=120
 
-`regint` est la durée d'enregistrement demandée. Pour une signalisation et un média chiffrés,
+Écrivez l'**adresse** du PBX, pas son nom : baresip demande un nom à un serveur DNS, sans lire
+`/etc/hosts`. `regint` est la durée d'enregistrement demandée. Pour une signalisation et un média chiffrés,
 on ajoute `;transport=tls` dans l'URI (avec le port 5061) et `;mediaenc=srtp-mand` à la suite.
 
 On lance `baresip` dans un terminal ; il affiche `200 OK` quand le compte est enregistré. Une
@@ -871,7 +872,7 @@ anonyme accepté dans un contexte qui sort vers l'extérieur.
     def _pjsip_head(self) -> str:
         """What pjsip.conf holds when the lab starts: one transport and the demonstration account."""
         d = self.data
-        return f"""; SIP configuration of Asterisk (chan_pjsip).  After a change: asterisk -rx "pjsip reload"
+        return f"""; SIP configuration of Asterisk (chan_pjsip).  After a change: asterisk -rx "core reload"
 
 [global]
 type = global
@@ -1084,7 +1085,7 @@ exten => _1XXX,1,Dial(PJSIP/${{EXTEN}},15)
 
     @staticmethod
     def _baresip_accounts_template() -> str:
-        return ("# One account per line:\n"
+        return ("# One account per line (SERVER is an IP address: baresip does not read /etc/hosts):\n"
                 "#   <sip:NUMBER@SERVER>;auth_pass=PASSWORD;regint=120\n"
                 "# Other parameters: ;transport=tls  ;mediaenc=srtp-mand  ;answermode=auto  ;audio_codecs=pcma,pcmu\n")
 
@@ -1286,8 +1287,8 @@ table ip sre_nat {
     def final(self):
         """Reference solution: every grade element reaches its maximum (idempotent).
 
-        Step 1 writes the four configuration files of pbx and restarts Asterisk (a new transport
-        and the RTP port range are only read at start); step 2 starts baresip in the background
+        Step 1 writes the four configuration files of pbx and restarts Asterisk (a transport
+        changed since the start is only read again there); step 2 starts baresip in the background
         on the three softphones, with their accounts.  The hidden phones register by themselves
         (within 10 s, at once at the next evaluation).  The forms are filled through cheat_answers.
         """
@@ -1795,7 +1796,7 @@ ce sont trois sections nommées par son numéro : un endpoint, une section `auth
 
 Écrivez les options communes une seule fois, dans des modèles.
 
-1. Modifiez `/etc/asterisk/pjsip.conf`, rechargez-le (`asterisk -rx "pjsip reload"`) et vérifiez
+1. Modifiez `/etc/asterisk/pjsip.conf`, rechargez-le (`asterisk -rx "core reload"`) et vérifiez
    avec `pjsip show endpoints`.
 2. Sur `phone1` puis sur `phone2`, écrivez le compte dans `~/.baresip/accounts`, lancez `baresip`
    et attendez son `200 OK` (section @@ref:baresip@@). Laissez-le tourner.
@@ -1812,8 +1813,8 @@ dans la section @@ref:baresip@@.
             + hint(tr("""
 **Indice 2.**
 
-- `No such command 'pjsip reload'` : cet Asterisk ne connaît pas cette commande et n'a donc rien relu.
-  `asterisk -rx "core reload"` relit tous les fichiers, `pjsip.conf` compris.
+- `core reload` n'affiche rien, même quand Asterisk refuse le fichier : regardez toujours ce que montre
+  ensuite `pjsip show endpoints`.
 - Un compte qui n'apparaît pas dans `pjsip show endpoints` : la raison est dans
   `/var/log/asterisk/messages.log`. `Could not find option suitable` : une option mal écrite.
   `category 'phone' does not exist` : un modèle absent, ou écrit après les comptes qui l'utilisent ;
@@ -1862,7 +1863,7 @@ s'enregistrent d'eux-mêmes en dix secondes.
 {pjsip}
 ```
 
-puis `asterisk -rx "pjsip reload"`. Dans `~/.baresip/accounts`, sur `phone1` et sur `phone2` :
+puis `asterisk -rx "core reload"`. Dans `~/.baresip/accounts`, sur `phone1` et sur `phone2` :
 
 ```
 {phone1}{phone2}
@@ -1970,7 +1971,7 @@ et, dans `pjsip.conf`, une ligne `callerid` dans chaque endpoint :
 {callerids}
 ```
 
-puis `dialplan reload` et `pjsip reload`.
+puis `core reload`, qui relit les deux fichiers.
 
 - Évaluation : `internal_call` 5 (le 1004 appelle le 1003 : il décroche, chacun entend la note de
   l'autre), `caller_id` 3 (le 1003 voit le nom et le numéro fixés par le PBX, alors que l'appel de
@@ -2083,7 +2084,7 @@ et `rtp.conf` :
 {rtp}
 ```
 
-puis `pjsip reload` et `module reload res_rtp_asterisk.so`. Avec `direct_media = yes` (la valeur
+puis `core reload`, qui relit les deux fichiers. Avec `direct_media = yes` (la valeur
 par défaut), les deux téléphones reçoivent un *re-INVITE* juste après le décroché et le RTP
 circule de téléphone à téléphone : c'est ce que montre la capture de l'étape 3.
 
@@ -2490,19 +2491,21 @@ Chiffrez la signalisation et le média d'un poste (section @@ref:security@@ de l
 Informations).
 
 1. Ajoutez à `pbx` un transport TLS sur le port {port}. Son certificat, signé par l'autorité
-   interne de l'entreprise, vous est fourni : `{cert}` et `{key}`, au nom de `{name}`. Un nouveau
-   transport demande un redémarrage : `systemctl restart asterisk`.
+   interne de l'entreprise, vous est fourni : `{cert}` et `{key}`, au nom de `{name}`. `core reload`
+   ouvre le transport ; si vous le modifiez ensuite, redémarrez le service
+   (`systemctl restart asterisk`).
 2. Créez le compte {secure}, dont le média est obligatoirement chiffré (SRTP, clés échangées dans
    le SDP).
 
 Les téléphones font confiance à l'autorité de l'entreprise (`{ca}`). Pour essayer, arrêtez
 baresip sur `phone1`, remplacez provisoirement la ligne de `~/.baresip/accounts` par
 
-        <sip:{secure}@{name}:{port};transport=tls>;auth_pass=MOT_DE_PASSE;mediaenc=srtp-mand
+        <sip:{secure}@{pbx}:{port};transport=tls>;auth_pass=MOT_DE_PASSE;mediaenc=srtp-mand
 
 relancez-le et appelez le {echo}. Comparez avec `tcpdump -A` à un appel ordinaire : ni la
 signalisation ni le SDP ne sont plus lisibles. Remettez ensuite le compte 1001.
-""").format(port=TLS_PORT, cert=PBX_CERT, key=PBX_KEY, name=PBX_NAME, secure=SECURE, ca=CA_FILE, echo=ECHO)
+""").format(port=TLS_PORT, cert=PBX_CERT, key=PBX_KEY, name=PBX_NAME, secure=SECURE, pbx=pbx, ca=CA_FILE,
+            echo=ECHO)
             + hint(tr("""
 **Indice 1.** Le transport TLS et l'option de l'endpoint qui impose le SRTP sont dans la section
 @@ref:security@@ ; le compte se construit comme les autres, sur les modèles de la section
@@ -2511,8 +2514,8 @@ signalisation ni le SDP ne sont plus lisibles. Remettez ensuite le compte 1001.
             + hint(tr("""
 **Indice 2.**
 
-- Après le redémarrage, `pjsip show transports` doit montrer deux transports, dont un sur le port
-  {port}.
+- `pjsip show transports` doit montrer deux transports, dont un sur le port {port}. Le port ou l'adresse
+  corrigés après coup n'y changent qu'après un redémarrage du service.
 - `488 Not Acceptable Here` à l'appel du {secure} : le téléphone propose un média en clair, il manque
   `;mediaenc=srtp-mand` à son compte. C'est aussi la preuve que le chiffrement est obligatoire.
 - baresip n'affiche ni `200 OK` ni erreur : il ne trouve pas le nom du PBX, qu'il demande à un serveur
@@ -2975,9 +2978,9 @@ quitter) ; `asterisk -rx "commande"` exécute une seule commande.
 
 | commande | effet |
 |---|---|
-| `pjsip reload`, `dialplan reload`, `voicemail reload` | relire le fichier correspondant |
+| `dialplan reload`, `voicemail reload` | relire `extensions.conf`, `voicemail.conf` |
 | `module reload res_rtp_asterisk.so` | relire `rtp.conf` (pour les nouveaux appels) |
-| `core reload` | tout relire |
+| `core reload` | tout relire, `pjsip.conf` compris |
 | `pjsip show endpoints`, `pjsip show endpoint 1001` | les comptes, toutes les options d'un compte |
 | `pjsip show contacts` | qui est enregistré, et à quelle adresse |
 | `pjsip show transports` | les ports d'écoute |
@@ -2988,8 +2991,8 @@ quitter) ; `asterisk -rx "commande"` exécute une seule commande.
 | `core show application Dial` | l'aide d'une application du plan de numérotation |
 | `channel originate PJSIP/1001 application Echo` | faire sonner un poste depuis la console |
 
-Un nouveau **transport** (un port d'écoute de plus, TLS) n'est pris en compte qu'au redémarrage
-du service.
+`core reload` ouvre un nouveau **transport** (un port d'écoute de plus, TLS) ; un transport déjà
+ouvert dont vous changez l'adresse ou le port n'est relu qu'au redémarrage du service.
 
 ### @@sec:pjsip@@ pjsip.conf : les comptes SIP
 
@@ -3184,9 +3187,9 @@ it); `asterisk -rx "command"` runs a single command.
 
 | command | effect |
 |---|---|
-| `pjsip reload`, `dialplan reload`, `voicemail reload` | read the corresponding file again |
+| `dialplan reload`, `voicemail reload` | read `extensions.conf`, `voicemail.conf` again |
 | `module reload res_rtp_asterisk.so` | read `rtp.conf` again (for the new calls) |
-| `core reload` | read everything again |
+| `core reload` | read everything again, `pjsip.conf` included |
 | `pjsip show endpoints`, `pjsip show endpoint 1001` | the accounts, all the options of one account |
 | `pjsip show contacts` | who is registered, and at which address |
 | `pjsip show transports` | the listening ports |
@@ -3197,8 +3200,8 @@ it); `asterisk -rx "command"` runs a single command.
 | `core show application Dial` | the help of a dialplan application |
 | `channel originate PJSIP/1001 application Echo` | ring a phone from the console |
 
-A new **transport** (one more listening port, TLS) is only taken into account when the service
-restarts.
+`core reload` opens a new **transport** (one more listening port, TLS); a transport already open
+whose address or port you change is only read again when the service restarts.
 
 ### @@sec:pjsip@@ pjsip.conf: the SIP accounts
 
@@ -3418,9 +3421,10 @@ des fichiers wav au lieu d'être joué.
 Sa configuration est dans `~/.baresip/config` (elle est faite) et ses comptes dans
 `~/.baresip/accounts`, un par ligne :
 
-        <sip:1001@pbx.corp.tp>;auth_pass=secret;regint=120
+        <sip:1001@192.0.2.1>;auth_pass=secret;regint=120
 
-`regint` est la durée d'enregistrement demandée. Pour une signalisation et un média chiffrés,
+Écrivez l'**adresse** du PBX, pas son nom : baresip demande un nom à un serveur DNS, sans lire
+`/etc/hosts`. `regint` est la durée d'enregistrement demandée. Pour une signalisation et un média chiffrés,
 on ajoute `;transport=tls` dans l'URI (avec le port 5061) et `;mediaenc=srtp-mand` à la suite.
 
 On lance `baresip` dans un terminal ; il affiche `200 OK` quand le compte est enregistré. Une
@@ -3449,9 +3453,10 @@ instead of being played.
 Its configuration is in `~/.baresip/config` (it is done) and its accounts in
 `~/.baresip/accounts`, one per line:
 
-        <sip:1001@pbx.corp.tp>;auth_pass=secret;regint=120
+        <sip:1001@192.0.2.1>;auth_pass=secret;regint=120
 
-`regint` is the registration duration requested. For encrypted signalling and media, add
+Write the **address** of the PBX, not its name: baresip asks a DNS server for a name, without
+reading `/etc/hosts`. `regint` is the registration duration requested. For encrypted signalling and media, add
 `;transport=tls` to the URI (with port 5061) and `;mediaenc=srtp-mand` after it.
 
 Run `baresip` in a terminal; it prints `200 OK` once the account is registered. A command is
@@ -4066,7 +4071,7 @@ ce sont trois sections nommées par son numéro : un endpoint, une section `auth
 
 Écrivez les options communes une seule fois, dans des modèles.
 
-1. Modifiez `/etc/asterisk/pjsip.conf`, rechargez-le (`asterisk -rx "pjsip reload"`) et vérifiez
+1. Modifiez `/etc/asterisk/pjsip.conf`, rechargez-le (`asterisk -rx "core reload"`) et vérifiez
    avec `pjsip show endpoints`.
 2. Sur `phone1` puis sur `phone2`, écrivez le compte dans `~/.baresip/accounts`, lancez `baresip`
    et attendez son `200 OK` (section @@ref:baresip@@). Laissez-le tourner.
@@ -4087,7 +4092,7 @@ expected of them:
 
 Write the common options once, in templates.
 
-1. Edit `/etc/asterisk/pjsip.conf`, reload it (`asterisk -rx "pjsip reload"`) and check with
+1. Edit `/etc/asterisk/pjsip.conf`, reload it (`asterisk -rx "core reload"`) and check with
    `pjsip show endpoints`.
 2. On `phone1` then on `phone2`, write the account in `~/.baresip/accounts`, run `baresip` and
    wait for its `200 OK` (section @@ref:baresip@@). Leave it running.
@@ -4108,8 +4113,8 @@ in section @@ref:baresip@@.
         """
 **Indice 2.**
 
-- `No such command 'pjsip reload'` : cet Asterisk ne connaît pas cette commande et n'a donc rien relu.
-  `asterisk -rx "core reload"` relit tous les fichiers, `pjsip.conf` compris.
+- `core reload` n'affiche rien, même quand Asterisk refuse le fichier : regardez toujours ce que montre
+  ensuite `pjsip show endpoints`.
 - Un compte qui n'apparaît pas dans `pjsip show endpoints` : la raison est dans
   `/var/log/asterisk/messages.log`. `Could not find option suitable` : une option mal écrite.
   `category 'phone' does not exist` : un modèle absent, ou écrit après les comptes qui l'utilisent ;
@@ -4121,8 +4126,8 @@ in section @@ref:baresip@@.
 """: """
 **Hint 2.**
 
-- `No such command 'pjsip reload'`: this Asterisk does not know this command, so it has read nothing
-  again. `asterisk -rx "core reload"` reads every file again, `pjsip.conf` included.
+- `core reload` prints nothing, even when Asterisk refuses the file: always look at what
+  `pjsip show endpoints` shows afterwards.
 - An account missing from `pjsip show endpoints`: the reason is in `/var/log/asterisk/messages.log`.
   `Could not find option suitable`: a misspelt option. `category 'phone' does not exist`: a template
   that is missing, or written after the accounts that use it; the whole file is then ignored.
@@ -4196,7 +4201,7 @@ themselves within ten seconds.
 {pjsip}
 ```
 
-puis `asterisk -rx "pjsip reload"`. Dans `~/.baresip/accounts`, sur `phone1` et sur `phone2` :
+puis `asterisk -rx "core reload"`. Dans `~/.baresip/accounts`, sur `phone1` et sur `phone2` :
 
 ```
 {phone1}{phone2}
@@ -4213,7 +4218,7 @@ puis `asterisk -rx "pjsip reload"`. Dans `~/.baresip/accounts`, sur `phone1` et 
 {pjsip}
 ```
 
-then `asterisk -rx "pjsip reload"`. In `~/.baresip/accounts`, on `phone1` and on `phone2`:
+then `asterisk -rx "core reload"`. In `~/.baresip/accounts`, on `phone1` and on `phone2`:
 
 ```
 {phone1}{phone2}
@@ -4352,7 +4357,7 @@ et, dans `pjsip.conf`, une ligne `callerid` dans chaque endpoint :
 {callerids}
 ```
 
-puis `dialplan reload` et `pjsip reload`.
+puis `core reload`, qui relit les deux fichiers.
 
 - Évaluation : `internal_call` 5 (le 1004 appelle le 1003 : il décroche, chacun entend la note de
   l'autre), `caller_id` 3 (le 1003 voit le nom et le numéro fixés par le PBX, alors que l'appel de
@@ -4371,7 +4376,7 @@ and, in `pjsip.conf`, a `callerid` line in each endpoint:
 {callerids}
 ```
 
-then `dialplan reload` and `pjsip reload`.
+then `core reload`, which reads both files again.
 
 - Evaluation: `internal_call` 5 (1004 calls 1003: it answers, each one hears the tone of the
   other), `caller_id` 3 (1003 sees the name and number set by the PBX, while the test call
@@ -4527,7 +4532,7 @@ et `rtp.conf` :
 {rtp}
 ```
 
-puis `pjsip reload` et `module reload res_rtp_asterisk.so`. Avec `direct_media = yes` (la valeur
+puis `core reload`, qui relit les deux fichiers. Avec `direct_media = yes` (la valeur
 par défaut), les deux téléphones reçoivent un *re-INVITE* juste après le décroché et le RTP
 circule de téléphone à téléphone : c'est ce que montre la capture de l'étape 3.
 
@@ -4554,7 +4559,7 @@ and `rtp.conf`:
 {rtp}
 ```
 
-then `pjsip reload` and `module reload res_rtp_asterisk.so`. With `direct_media = yes` (the
+then `core reload`, which reads both files again. With `direct_media = yes` (the
 default), both phones receive a *re-INVITE* right after the answer and the RTP flows from phone
 to phone: that is what the capture of step 3 shows.
 
@@ -5147,15 +5152,16 @@ Chiffrez la signalisation et le média d'un poste (section @@ref:security@@ de l
 Informations).
 
 1. Ajoutez à `pbx` un transport TLS sur le port {port}. Son certificat, signé par l'autorité
-   interne de l'entreprise, vous est fourni : `{cert}` et `{key}`, au nom de `{name}`. Un nouveau
-   transport demande un redémarrage : `systemctl restart asterisk`.
+   interne de l'entreprise, vous est fourni : `{cert}` et `{key}`, au nom de `{name}`. `core reload`
+   ouvre le transport ; si vous le modifiez ensuite, redémarrez le service
+   (`systemctl restart asterisk`).
 2. Créez le compte {secure}, dont le média est obligatoirement chiffré (SRTP, clés échangées dans
    le SDP).
 
 Les téléphones font confiance à l'autorité de l'entreprise (`{ca}`). Pour essayer, arrêtez
 baresip sur `phone1`, remplacez provisoirement la ligne de `~/.baresip/accounts` par
 
-        <sip:{secure}@{name}:{port};transport=tls>;auth_pass=MOT_DE_PASSE;mediaenc=srtp-mand
+        <sip:{secure}@{pbx}:{port};transport=tls>;auth_pass=MOT_DE_PASSE;mediaenc=srtp-mand
 
 relancez-le et appelez le {echo}. Comparez avec `tcpdump -A` à un appel ordinaire : ni la
 signalisation ni le SDP ne sont plus lisibles. Remettez ensuite le compte 1001.
@@ -5164,15 +5170,16 @@ Encrypt the signalling and the media of a phone (section @@ref:security@@ of the
 tab).
 
 1. Add to `pbx` a TLS transport on port {port}. Its certificate, signed by the internal authority
-   of the company, is provided: `{cert}` and `{key}`, in the name of `{name}`. A new transport
-   requires a restart: `systemctl restart asterisk`.
+   of the company, is provided: `{cert}` and `{key}`, in the name of `{name}`. `core reload`
+   opens the transport; if you change it afterwards, restart the service
+   (`systemctl restart asterisk`).
 2. Create the account {secure}, whose media is encrypted, compulsorily (SRTP, keys exchanged in
    the SDP).
 
 The phones trust the authority of the company (`{ca}`). To try it, stop baresip on `phone1`,
 temporarily replace the line of `~/.baresip/accounts` with
 
-        <sip:{secure}@{name}:{port};transport=tls>;auth_pass=PASSWORD;mediaenc=srtp-mand
+        <sip:{secure}@{pbx}:{port};transport=tls>;auth_pass=PASSWORD;mediaenc=srtp-mand
 
 start it again and call {echo}. Compare with `tcpdump -A` to an ordinary call: neither the
 signalling nor the SDP are readable any more. Then put back the account 1001.
@@ -5189,8 +5196,8 @@ under "pjsip.conf: the SIP accounts".
         """
 **Indice 2.**
 
-- Après le redémarrage, `pjsip show transports` doit montrer deux transports, dont un sur le port
-  {port}.
+- `pjsip show transports` doit montrer deux transports, dont un sur le port {port}. Le port ou l'adresse
+  corrigés après coup n'y changent qu'après un redémarrage du service.
 - `488 Not Acceptable Here` à l'appel du {secure} : le téléphone propose un média en clair, il manque
   `;mediaenc=srtp-mand` à son compte. C'est aussi la preuve que le chiffrement est obligatoire.
 - baresip n'affiche ni `200 OK` ni erreur : il ne trouve pas le nom du PBX, qu'il demande à un serveur
@@ -5198,7 +5205,8 @@ under "pjsip.conf: the SIP accounts".
 """: """
 **Hint 2.**
 
-- After the restart, `pjsip show transports` must show two transports, one of them on port {port}.
+- `pjsip show transports` must show two transports, one of them on port {port}. A port or an address
+  corrected afterwards only changes there once the service is restarted.
 - `488 Not Acceptable Here` on a call by {secure}: the phone offers media in clear, its account lacks
   `;mediaenc=srtp-mand`. It is also the proof that encryption is compulsory.
 - baresip prints neither `200 OK` nor an error: it does not find the name of the PBX, which it asks a

@@ -22,7 +22,8 @@ State side (one target per part, each starting with the defence absent):
 
 Grade side (a command builder + a pure parser each):
 
-- :func:`syn_flood_probe_cmd` / :func:`parse_served` — SYN flood + legitimate connects;
+- :func:`syn_flood_probe_cmd` / :func:`parse_served` — SYN flood + legitimate connects, or whole
+  HTTP requests (``http=True``: a target behind ``synproxy``);
 - :func:`conn_limit_probe_cmd` / :func:`parse_conn_limit` — hold N connections from one source,
   then one more from that source and one from another;
 - :func:`slowloris_probe_cmd` / :func:`parse_served` — slowloris + a legitimate ``GET``;
@@ -265,7 +266,10 @@ def install_slowloris(net_scheme: NetScheme0, machine: str, step: int = 1) -> No
 
 def synproxy_ruleset(port: int) -> str:
     """A ``nft -f`` ruleset putting ``synproxy`` in front of TCP *port*: new SYNs are not tracked
-    (``raw`` hook) and ``synproxy`` validates them before the stack sees a connection."""
+    (``raw`` hook) and ``synproxy`` validates them before the stack sees a connection.  It needs
+    ``net.ipv4.tcp_syncookies=1``, ``net.ipv4.tcp_timestamps=1`` and
+    ``net.netfilter.nf_conntrack_tcp_loose=0`` (with 1, the last ACK of the handshake is not ``invalid``,
+    never reaches ``synproxy``, and every connection is reset once open)."""
     return (f"table ip synp {{\n"
             f"    chain prerouting {{\n"
             f"        type filter hook prerouting priority raw; policy accept;\n"
@@ -333,13 +337,24 @@ def _connect_test(target, port: int, label: str, source: Optional[str] = None,
             f"then echo '{label} {UP}'; else echo '{label} {DOWN}'; fi")
 
 
+def _http_test(target, port: int, label: str, source: Optional[str] = None, timeout: int = 2) -> str:
+    """One HTTP request to *target*:*port* printing ``<label> UP`` when it gets its whole answer,
+    ``<label> DOWN`` otherwise (bound to *source* when given)."""
+    ip = str(target).split('/')[0]
+    src = f"--interface {str(source).split('/')[0]} " if source else ""
+    return (f"if curl -s -o /dev/null -m {int(timeout)} {src}http://{ip}:{int(port)}/; "
+            f"then echo '{label} {UP}'; else echo '{label} {DOWN}'; fi")
+
+
 def syn_flood_probe_cmd(target, port: int = 80, seconds: int = 5, interval_us: int = 200,
-                        tries: int = 3, source: Optional[str] = None) -> str:
+                        tries: int = 3, source: Optional[str] = None, http: bool = False) -> str:
     """Run a capped SYN flood at *target*:*port* and, one second in, try *tries* legitimate
-    connects; the flood runs the whole time.  One line (a ``\\n``-joined command is split by the
-    test runner and runs empty): the background ``&`` is followed by a space, the rest by ``;``.
-    Parse with :func:`parse_served`."""
-    tests = "; ".join(_connect_test(target, port, "LEGIT", source) for _ in range(tries))
+    connects; the flood runs the whole time.  *http*: whole HTTP requests in place of the connects
+    (behind ``synproxy``, a handshake completes even when no data can follow it).  One line (a
+    ``\\n``-joined command is split by the test runner and runs empty): the background ``&`` is
+    followed by a space, the rest by ``;``.  Parse with :func:`parse_served`."""
+    test = _http_test if http else _connect_test
+    tests = "; ".join(test(target, port, "LEGIT", source) for _ in range(tries))
     return f"{_flood_prefix(target, port, seconds, interval_us)} sleep 1; {tests}; wait"
 
 

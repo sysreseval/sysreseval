@@ -575,6 +575,9 @@ setsid -f osken-manager --log-file /var/log/osken-manager.log /root/apps/mon_app
 - Pour recharger une application modifiée, arrêtez `osken-manager` (`kill $(pgrep -f osken-manager)`) et
   relancez-le : le switch se reconnecte de lui-même en quelques secondes. Les entrées installées restent
   (pont `secure`) ; l'événement `EventOFPSwitchFeatures` arrive de nouveau.
+- N'en laissez tourner qu'un (`pgrep -a -x osken-manager`) : un second `osken-manager` démarre sans erreur
+  et écoute aussi sur le port 6653. Un switch déjà connecté reste avec le premier, et votre nouvelle version
+  ne reçoit rien ; un switch qui se connecte va à l'un ou à l'autre.
 - Un message refusé par le switch (un prérequis oublié) n'arrête rien : le switch répond par un message
   ERROR, que l'application peut afficher (`EventOFPErrorMsg`).
 """)
@@ -1270,8 +1273,8 @@ sans entrée : `h3a` et `h3b` ne se joignent pas.
 
 Sur **chacun** des deux switchs :
 
-1. créez un groupe `fast_failover` dont le premier bucket émet sur `link3p` (et le surveille), le second
-   sur `link3s` ;
+1. créez un groupe qui émet sur `link3p` tant que ce lien est en marche, sur `link3s` sinon (son type est
+   à choisir : section @@ref:grouptypes@@) ;
 2. envoyez à ce groupe tout ce qui vient de l'hôte ; remettez à l'hôte ce qui arrive par l'un ou
    l'autre lien. Aucune entrée ne doit diffuser sur les deux liens à la fois (ils forment une boucle).
 3. Pinguez `h3b` depuis `h3a` en continu, et coupez `link3p` (`ip link set eth1 down` sur `sw3a`
@@ -2153,6 +2156,9 @@ setsid -f osken-manager --log-file /var/log/osken-manager.log /root/apps/mon_app
 - Pour recharger une application modifiée, arrêtez `osken-manager` (`kill $(pgrep -f osken-manager)`) et
   relancez-le : le switch se reconnecte de lui-même en quelques secondes. Les entrées installées restent
   (pont `secure`) ; l'événement `EventOFPSwitchFeatures` arrive de nouveau.
+- N'en laissez tourner qu'un (`pgrep -a -x osken-manager`) : un second `osken-manager` démarre sans erreur
+  et écoute aussi sur le port 6653. Un switch déjà connecté reste avec le premier, et votre nouvelle version
+  ne reçoit rien ; un switch qui se connecte va à l'un ou à l'autre.
 - Un message refusé par le switch (un prérequis oublié) n'arrête rien : le switch répond par un message
   ERROR, que l'application peut afficher (`EventOFPErrorMsg`).
 """:
@@ -2170,6 +2176,9 @@ setsid -f osken-manager --log-file /var/log/osken-manager.log /root/apps/mon_app
 - To reload a modified application, stop `osken-manager` (`kill $(pgrep -f osken-manager)`) and start
   it again: the switch reconnects by itself within a few seconds. The installed entries stay
   (`secure` bridge); the event `EventOFPSwitchFeatures` arrives again.
+- Let only one run (`pgrep -a -x osken-manager`): a second `osken-manager` starts without an error and
+  listens on port 6653 too. A switch that is already connected stays with the first one, and your new
+  version receives nothing; a switch that connects goes to either of them.
 - A message the switch refuses (a forgotten prerequisite) stops nothing: the switch answers with an
   ERROR message, which the application can show (`EventOFPErrorMsg`).
 """,
@@ -2815,7 +2824,7 @@ one from the others: "copy" for one, "live" for the other.
         'Partie 3 — Le secours rapide':
             'Part 3 — Fast failover',
         'Deux liens, un groupe de secours':
-            'Two links, a fast-failover group',
+            'Two links, a backup group',
         """
 Section @@ref:failover@@. `sw3a` et `sw3b` sont reliés par deux liens : `link3p` (le lien principal,
 `eth1` des deux côtés) et `link3s` (le lien de secours, `eth2`). Leurs ponts sont en mode `secure`,
@@ -2823,8 +2832,8 @@ sans entrée : `h3a` et `h3b` ne se joignent pas.
 
 Sur **chacun** des deux switchs :
 
-1. créez un groupe `fast_failover` dont le premier bucket émet sur `link3p` (et le surveille), le second
-   sur `link3s` ;
+1. créez un groupe qui émet sur `link3p` tant que ce lien est en marche, sur `link3s` sinon (son type est
+   à choisir : section @@ref:grouptypes@@) ;
 2. envoyez à ce groupe tout ce qui vient de l'hôte ; remettez à l'hôte ce qui arrive par l'un ou
    l'autre lien. Aucune entrée ne doit diffuser sur les deux liens à la fois (ils forment une boucle).
 3. Pinguez `h3b` depuis `h3a` en continu, et coupez `link3p` (`ip link set eth1 down` sur `sw3a`
@@ -2841,8 +2850,8 @@ without entries: `h3a` and `h3b` do not reach each other.
 
 On **each** of the two switches:
 
-1. create a `fast_failover` group whose first bucket sends on `link3p` (and watches it), the second
-   one on `link3s`;
+1. create a group that sends on `link3p` as long as this link is up, on `link3s` otherwise (its type is
+   yours to choose: section @@ref:grouptypes@@);
 2. send to this group everything that comes from the host; deliver to the host what arrives through
    either link. No entry may broadcast on both links at once (they form a loop).
 3. Ping `h3b` from `h3a` continuously, and cut `link3p` (`ip link set eth1 down` on `sw3a` **and** on

@@ -174,7 +174,10 @@ class NetScheme(NetScheme0):
         set_net_config_entry(self, "probe",
                              [([d.ips.probe, d.ips.probe2], [(d.nets.vnet, provider_lan)])])
         for name in ("target1", "target2", "target3", "target4", "target5"):
-            set_net_config_entry(self, name, [([getattr(d.ips, name)], [])])
+            # target1 has a default route: without it, the kernel drops the SYNs of spoofed addresses before
+            # the backlog (it has no route to answer them), and the flood of part 1 has no effect to see
+            routes = [(IPv4Network("0.0.0.0/0"), provider_lan)] if name == "target1" else []
+            set_net_config_entry(self, name, [([getattr(d.ips, name)], routes)])
         set_net_config_entry(self, "provider",
                              [([d.ips.provider_lan], []), ([d.ips.provider_vnet], [])])
         set_net_config_entry(self, "victim",
@@ -212,6 +215,8 @@ class NetScheme(NetScheme0):
     def _solve_part2(self):
         self._enable_syncookies("target2", timestamps=True)
         self.cmd("target2", dos.nft_load_cmd(dos.synproxy_ruleset(SERVICE_PORT)))
+        # after the ruleset: the key belongs to conntrack, which the ruleset loads if the host has not
+        self.cmd("target2", "sysctl -w net.netfilter.nf_conntrack_tcp_loose=0")
 
     def _solve_part3(self):
         self.cmd("target3", dos.nft_load_cmd(dos.conn_limit_ruleset(SERVICE_PORT, CONN_LIMIT)))
@@ -357,8 +362,12 @@ table ip synp {
 }
 ```
 
-`synproxy` needs `net.ipv4.tcp_syncookies=1` and `net.ipv4.tcp_timestamps=1`. It protects a server
-that cannot be changed, and a router can run it for the hosts behind it.
+`synproxy` needs three kernel settings: `net.ipv4.tcp_syncookies=1`, `net.ipv4.tcp_timestamps=1` and
+`net.netfilter.nf_conntrack_tcp_loose=0`. With the default value of the last one, 1, conntrack takes the
+final ACK of the handshake for a packet of a connection already open: it is not `invalid`, `synproxy`
+never sees it, and the client is connected, then reset before any data goes through.
+
+`synproxy` protects a server that cannot be changed, and a router can run it for the hosts behind it.
 """)
         + info_subtitle(tr("Connection limits per source"), tag="conn")
         + tr("""
@@ -485,7 +494,7 @@ class Grade(Grade0):
         # part 2: synproxy
         synproxy_present = dos.ruleset_has(self, "target2", "synproxy")
         syn2_out, _ = self.test("probe", dos.syn_flood_probe_cmd(
-            d.ips.target2.ip, SERVICE_PORT, FLOOD_SECONDS, FLOOD_INTERVAL_US),
+            d.ips.target2.ip, SERVICE_PORT, FLOOD_SECONDS, FLOOD_INTERVAL_US, http=True),
             timeout=FLOOD_SECONDS + 15, allow_error=True)
 
         # part 3: per-source connection limit
@@ -627,14 +636,16 @@ connect still completes: it does once cookies are on.
 defend it with **synproxy** at its own nftables firewall, so the handshake is validated before the
 stack sees a connection.
 
-Write the ruleset of section @@ref:synproxy@@ (and set `net.ipv4.tcp_syncookies=1` and
-`net.ipv4.tcp_timestamps=1`, which synproxy needs). Load it with `nft -f`.
+Write the ruleset of section @@ref:synproxy@@, load it with `nft -f`, and set the three kernel settings
+that synproxy needs: `net.ipv4.tcp_syncookies=1`, `net.ipv4.tcp_timestamps=1` and
+`net.netfilter.nf_conntrack_tcp_loose=0`. During a flood of `target2`, a whole request from `attacker`
+must still get its answer: `curl -m 3 http://{ip}:{port}/`.
 
 Section @@ref:synproxy@@.
 """).format(ip=d.ips.target2.ip, port=SERVICE_PORT)
             + hint(tr("""
 **Hint 1.** Section @@ref:synproxy@@ gives the whole ruleset, says what each chain does and names
-the two kernel settings it needs.
+the three kernel settings it needs.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -644,11 +655,12 @@ the two kernel settings it needs.
   it twice adds the rules a second time: `nft delete table ip synp` first.
 - Two chains are needed: without the `notrack` of `prerouting`, the SYNs are tracked as new connections
   and never match the `synproxy` rule.
-- Test as in part 1, from `attacker`, during a flood of `target2`:
-  `nc -z -w 3 {ip} {port} && echo served`.
+- Test from `attacker`, during a flood of `target2`, with `curl`: `nc -z` stops at the handshake, which
+  synproxy completes in every case. `curl` ending with `Connection reset by peer`: read
+  `net.netfilter.nf_conntrack_tcp_loose` on `target2`.
 """).format(ip=d.ips.target2.ip, port=SERVICE_PORT), level=2)
             + hint(tr("""
-**Hint 3.** On `target2`, the two settings:
+**Hint 3.** On `target2`, two of the settings:
 
 ```
 sysctl -w net.ipv4.tcp_syncookies=1
@@ -660,20 +672,22 @@ then a file `/etc/nftables.conf`:
 ```
 {rules}```
 
-loaded and read again:
+loaded and read again, with the third setting:
 
 ```
 nft -f /etc/nftables.conf
 nft list ruleset
+sysctl -w net.netfilter.nf_conntrack_tcp_loose=0
 ```
 
-From `attacker`, `nc -z -w 3 {ip} {port} && echo served` must still answer `served`.
+From `attacker`, `curl -m 3 http://{ip}:{port}/` must get its answer, also during a flood.
 """).format(rules=dos.synproxy_ruleset(SERVICE_PORT), ip=d.ips.target2.ip, port=SERVICE_PORT), level=3)
             + instructor(tr("""
 **Solution.** On `target2`, `sysctl -w net.ipv4.tcp_syncookies=1` and
 `net.ipv4.tcp_timestamps=1`, then load the synproxy ruleset of section @@ref:synproxy@@ for port
-{port}. The grader floods `target2` and checks a legitimate connect still completes, and that the
-ruleset uses `synproxy`.
+{port}, then `sysctl -w net.netfilter.nf_conntrack_tcp_loose=0`. The grader floods `target2` and checks
+that a legitimate HTTP request still gets its whole answer (without the third setting, every request is
+reset although `nc -z` succeeds), and that the ruleset uses `synproxy`.
 """).format(port=SERVICE_PORT)),
         )
         self.add_grade_element(title=no_tr("synproxy_configured"), max_grade=8, grade_part=part2,
@@ -1171,8 +1185,12 @@ table ip synp {
 }
 ```
 
-`synproxy` needs `net.ipv4.tcp_syncookies=1` and `net.ipv4.tcp_timestamps=1`. It protects a server
-that cannot be changed, and a router can run it for the hosts behind it.
+`synproxy` needs three kernel settings: `net.ipv4.tcp_syncookies=1`, `net.ipv4.tcp_timestamps=1` and
+`net.netfilter.nf_conntrack_tcp_loose=0`. With the default value of the last one, 1, conntrack takes the
+final ACK of the handshake for a packet of a connection already open: it is not `invalid`, `synproxy`
+never sees it, and the client is connected, then reset before any data goes through.
+
+`synproxy` protects a server that cannot be changed, and a router can run it for the hosts behind it.
 """: """
 `synproxy` est une fonction de nftables / conntrack qui répond à la poignée de main **au pare-feu** et
 ne remet à la pile réseau qu'une connexion entièrement établie. Les nouveaux SYN vers le port protégé
@@ -1194,8 +1212,13 @@ table ip synp {
 }
 ```
 
-`synproxy` exige `net.ipv4.tcp_syncookies=1` et `net.ipv4.tcp_timestamps=1`. Il protège un serveur
-que l'on ne peut pas modifier, et un routeur peut le faire tourner pour les hôtes situés derrière lui.
+`synproxy` exige trois réglages du noyau : `net.ipv4.tcp_syncookies=1`, `net.ipv4.tcp_timestamps=1` et
+`net.netfilter.nf_conntrack_tcp_loose=0`. Avec la valeur par défaut du dernier, 1, conntrack prend l'ACK
+final de la poignée de main pour un paquet d'une connexion déjà ouverte : il n'est pas `invalid`,
+`synproxy` ne le voit jamais, et le client est connecté, puis coupé par un RST avant tout échange de données.
+
+`synproxy` protège un serveur que l'on ne peut pas modifier, et un routeur peut le faire tourner pour les
+hôtes situés derrière lui.
 """,
     "Connection limits per source": "Limites de connexions par source",
     """
@@ -1527,8 +1550,10 @@ légitime aboutit encore : c'est le cas une fois les cookies activés.
 defend it with **synproxy** at its own nftables firewall, so the handshake is validated before the
 stack sees a connection.
 
-Write the ruleset of section @@ref:synproxy@@ (and set `net.ipv4.tcp_syncookies=1` and
-`net.ipv4.tcp_timestamps=1`, which synproxy needs). Load it with `nft -f`.
+Write the ruleset of section @@ref:synproxy@@, load it with `nft -f`, and set the three kernel settings
+that synproxy needs: `net.ipv4.tcp_syncookies=1`, `net.ipv4.tcp_timestamps=1` and
+`net.netfilter.nf_conntrack_tcp_loose=0`. During a flood of `target2`, a whole request from `attacker`
+must still get its answer: `curl -m 3 http://{ip}:{port}/`.
 
 Section @@ref:synproxy@@.
 """: """
@@ -1536,17 +1561,19 @@ Section @@ref:synproxy@@.
 désactivés. Cette fois, défendez-le avec **synproxy** dans son propre pare-feu nftables, pour que la
 poignée de main soit validée avant que la pile réseau ne voie une connexion.
 
-Écrivez le jeu de règles de la section @@ref:synproxy@@ (et réglez `net.ipv4.tcp_syncookies=1` et
-`net.ipv4.tcp_timestamps=1`, dont synproxy a besoin). Chargez-le avec `nft -f`.
+Écrivez le jeu de règles de la section @@ref:synproxy@@, chargez-le avec `nft -f`, et faites les trois
+réglages du noyau dont synproxy a besoin : `net.ipv4.tcp_syncookies=1`, `net.ipv4.tcp_timestamps=1` et
+`net.netfilter.nf_conntrack_tcp_loose=0`. Pendant un flot vers `target2`, une requête entière depuis
+`attacker` doit encore recevoir sa réponse : `curl -m 3 http://{ip}:{port}/`.
 
 Section @@ref:synproxy@@.
 """,
     """
 **Hint 1.** Section @@ref:synproxy@@ gives the whole ruleset, says what each chain does and names
-the two kernel settings it needs.
+the three kernel settings it needs.
 """: """
 **Indice 1.** La section @@ref:synproxy@@ donne tout le jeu de règles, dit ce que fait chaque chaîne
-et nomme les deux réglages du noyau dont il a besoin.
+et nomme les trois réglages du noyau dont il a besoin.
 """,
     """
 **Hint 2.**
@@ -1556,8 +1583,9 @@ et nomme les deux réglages du noyau dont il a besoin.
   it twice adds the rules a second time: `nft delete table ip synp` first.
 - Two chains are needed: without the `notrack` of `prerouting`, the SYNs are tracked as new connections
   and never match the `synproxy` rule.
-- Test as in part 1, from `attacker`, during a flood of `target2`:
-  `nc -z -w 3 {ip} {port} && echo served`.
+- Test from `attacker`, during a flood of `target2`, with `curl`: `nc -z` stops at the handshake, which
+  synproxy completes in every case. `curl` ending with `Connection reset by peer`: read
+  `net.netfilter.nf_conntrack_tcp_loose` on `target2`.
 """: """
 **Indice 2.**
 
@@ -1566,11 +1594,12 @@ et nomme les deux réglages du noyau dont il a besoin.
   Le charger deux fois ajoute les règles une seconde fois : `nft delete table ip synp` d'abord.
 - Il faut les deux chaînes : sans le `notrack` de `prerouting`, les SYN sont suivis comme de nouvelles
   connexions et ne correspondent jamais à la règle `synproxy`.
-- Testez comme dans la partie 1, depuis `attacker`, pendant un flot vers `target2` :
-  `nc -z -w 3 {ip} {port} && echo served`.
+- Testez depuis `attacker`, pendant un flot vers `target2`, avec `curl` : `nc -z` s'arrête à la poignée
+  de main, que synproxy termine dans tous les cas. Si `curl` finit par `Connection reset by peer`, lisez
+  `net.netfilter.nf_conntrack_tcp_loose` sur `target2`.
 """,
     """
-**Hint 3.** On `target2`, the two settings:
+**Hint 3.** On `target2`, two of the settings:
 
 ```
 sysctl -w net.ipv4.tcp_syncookies=1
@@ -1582,16 +1611,17 @@ then a file `/etc/nftables.conf`:
 ```
 {rules}```
 
-loaded and read again:
+loaded and read again, with the third setting:
 
 ```
 nft -f /etc/nftables.conf
 nft list ruleset
+sysctl -w net.netfilter.nf_conntrack_tcp_loose=0
 ```
 
-From `attacker`, `nc -z -w 3 {ip} {port} && echo served` must still answer `served`.
+From `attacker`, `curl -m 3 http://{ip}:{port}/` must get its answer, also during a flood.
 """: """
-**Indice 3.** Sur `target2`, les deux réglages :
+**Indice 3.** Sur `target2`, deux des réglages :
 
 ```
 sysctl -w net.ipv4.tcp_syncookies=1
@@ -1603,25 +1633,29 @@ puis un fichier `/etc/nftables.conf` :
 ```
 {rules}```
 
-chargé et relu :
+chargé et relu, avec le troisième réglage :
 
 ```
 nft -f /etc/nftables.conf
 nft list ruleset
+sysctl -w net.netfilter.nf_conntrack_tcp_loose=0
 ```
 
-Depuis `attacker`, `nc -z -w 3 {ip} {port} && echo served` doit toujours répondre `served`.
+Depuis `attacker`, `curl -m 3 http://{ip}:{port}/` doit recevoir sa réponse, aussi pendant un flot.
 """,
     """
 **Solution.** On `target2`, `sysctl -w net.ipv4.tcp_syncookies=1` and
 `net.ipv4.tcp_timestamps=1`, then load the synproxy ruleset of section @@ref:synproxy@@ for port
-{port}. The grader floods `target2` and checks a legitimate connect still completes, and that the
-ruleset uses `synproxy`.
+{port}, then `sysctl -w net.netfilter.nf_conntrack_tcp_loose=0`. The grader floods `target2` and checks
+that a legitimate HTTP request still gets its whole answer (without the third setting, every request is
+reset although `nc -z` succeeds), and that the ruleset uses `synproxy`.
 """: """
 **Solution.** Sur `target2`, `sysctl -w net.ipv4.tcp_syncookies=1` et
 `net.ipv4.tcp_timestamps=1`, puis chargez le jeu de règles synproxy de la section @@ref:synproxy@@
-pour le port {port}. L'évaluation inonde `target2` et vérifie qu'une connexion légitime aboutit
-encore, et que le jeu de règles utilise `synproxy`.
+pour le port {port}, puis `sysctl -w net.netfilter.nf_conntrack_tcp_loose=0`. L'évaluation inonde
+`target2` et vérifie qu'une requête HTTP légitime reçoit encore toute sa réponse (sans le troisième
+réglage, chaque requête est coupée par un RST alors que `nc -z` réussit), et que le jeu de règles utilise
+`synproxy`.
 """,
     "a synproxy rule is in place on target2": "une règle synproxy est en place sur target2",
     "target2 still serves clients under the SYN flood": "target2 sert encore les clients sous l'inondation SYN",

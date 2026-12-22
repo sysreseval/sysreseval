@@ -45,7 +45,7 @@ from firewall import get_nft_json, input_policy, setup_banner_server, setup_http
 from ips import random_ipv4networks
 from net_config import set_ip_forward
 import asset_service
-from nmap_scan import (covers_ports, hosts_up, http_server_header, is_host_discovery, nmap_cmd,
+from nmap_scan import (covers_ports, host_of, hosts_up, http_server_header, is_host_discovery, nmap_cmd,
                        parse_nmap_xml, port_info, port_state, script_of, ssh_algorithms,
                        ssh_auth_methods, tls_least_strength, tls_versions, weak_ssh_algorithms, xml_file_cmd)
 from snmp import OID, render_snmpd_conf, snmp_get, snmpd_start_cmd
@@ -105,6 +105,7 @@ UNUSED_APP_PORTS = (2049, 5000, 6000, 7000)     # part 9: a port nothing listens
 ASSET_PORT = 7070
 NAS_PASV = (30000, 30010)
 METRICS_PORT, CONSOLE_PORT = 9100, 8080
+HTTP_GIT_CUT = 60                               # http-git displays the first 60 bytes of a commit message
 
 SCANS_DIR = "/root/scans"
 NSE_DIR = "/root/nse"
@@ -815,6 +816,10 @@ sur **MD5** (`hmac-md5`), et les modes **CBC** (`aes128-cbc`, `3des-cbc`...). Le
 d'OpenSSH 10 sont saines : retirer les ajouts « de compatibilité » suffit presque, mais `hmac-sha1`
 figure encore dans les MAC par défaut.
 
+Pourquoi SHA-1 : depuis 2017, on sait produire deux contenus différents de même empreinte (une
+**collision**). Une signature porte sur l'empreinte : faite pour l'un des deux contenus, elle est aussi
+valable pour l'autre, et ne prouve donc plus lequel a été signé.
+
 Vérifier de l'extérieur : `nmap -p 22 --script ssh2-enum-algos,ssh-auth-methods --script-args
 ssh.user=UTILISATEUR HÔTE` ; côté client, `ssh -Q cipher` liste ce que le client sait faire.
 """)
@@ -1248,6 +1253,16 @@ def _norm(s) -> str:
     return " ".join(str(s or "").split()).lower()
 
 
+def _same_commit(answer, message: str) -> bool:
+    """The commit message, whole or as ``http-git`` displays it: cut at its first 60 bytes (then ``...``), the
+    accented letters written as bytes (``\\xC3\\xA9``)."""
+    def norm(raw: bytes) -> str:
+        return _norm(raw.decode(errors="ignore"))    # the cut may leave half of an accented letter
+    given = re.sub(rb"\\x([0-9A-Fa-f]{2})", lambda m: bytes.fromhex(m[1].decode()), str(answer or "").encode())
+    given = norm(re.sub(rb"(\.\.\.|\xe2\x80\xa6)\s*$", b"", given))
+    return given.startswith(norm(message.encode()[:HTTP_GIT_CUT])) and norm(message.encode()).startswith(given)
+
+
 def _int(answer):
     try:
         return int(str(answer or "").strip())
@@ -1400,7 +1415,8 @@ class Grade(Grade0):
         # ---------------- facts: recon files ------------------------------------------------
         disc = scans['discovery']
         visible_office = {a[m] for m in ('desk', 'printer', 'server', 'camera')}
-        disc_hosts = hosts_up(disc)
+        # -Pn probes nothing and declares every address up (reason "user-set"): not a discovery
+        disc_hosts = {h for h in hosts_up(disc) if host_of(disc, h)['reason'] != 'user-set'}
         disc_ok = is_host_discovery(disc) and visible_office <= disc_hosts
         disc_nas = is_host_discovery(disc) and a['nas'] in disc_hosts
 
@@ -1608,7 +1624,7 @@ ports (section @@ref:discovery@@) :
    pas ses services : il n'apparaît pas. Trouvez-le en choisissant vos sondes (les ports des services
    de partage de fichiers : FTP, SSH, SMB, rsync, NFS...) ;
 3. enregistrez la découverte qui montre **toutes** les machines (une découverte seule, sans scan de
-   ports) dans **`{file}`**.
+   ports, et sans `-Pn`, qui déclare actives toutes les adresses sans les sonder) dans **`{file}`**.
 """).format(office=d.nets.office, file=SCAN_FILES['discovery'])
             + hint(tr("""
 **Indice 1.** Les sondes que nmap envoie par défaut à travers un routeur, et celles que l'on choisit,
@@ -2401,8 +2417,8 @@ section @@ref:ssh@@.
 """))
             + hint(tr("""
 **Indice 1.** Les clés : le point de la section @@ref:ssh@@ sur `PasswordAuthentication no`. SHA-1 : la
-liste des algorithmes faibles de la même section dit où il sert ; `ssh -Q mac` et `ssh -Q kex` disent ce
-qu'OpenSSH 10 connaît.
+liste des algorithmes faibles de la même section dit où il sert, et le paragraphe suivant ce qu'on lui
+reproche ; `ssh -Q mac` et `ssh -Q kex` disent ce qu'OpenSSH 10 connaît.
 """))
             + hint(tr("""
 **Indice 2.**
@@ -2535,20 +2551,23 @@ et la sauvegarde sortie de la racine (`mv {root}/backup/* /root/old-backups/`), 
             hash="15b1829d13f92093",
             description=tr("""
 - le message du dernier *commit* que `http-git` affichait : @@{commit:.*}@@
+
+Le script coupe un message long et écrit les lettres accentuées en octets : recopiez ce qu'il affiche,
+ou le message entier, que garde le fichier `COMMIT_EDITMSG` du dépôt.
 """)
             + hint(tr("""
 **Indice 1.** Ce que `http-git` tire d'un dépôt publié est dans la section @@ref:web@@ ; le message
 complet est dans le dépôt lui-même.
 """))
             + hint(tr("""
-**Indice 1.** Le message **entier**, que `http-git` coupe : il est dans le fichier `COMMIT_EDITMSG` du
-dépôt, et dans `git log` sur `www`.
+**Indice 1.** Le message : la ligne `Last commit message` de `http-git`, ou, en entier, le fichier
+`COMMIT_EDITMSG` du dépôt et `git log` sur `www`.
 """))
             + hint(tr("""
 **Indice 2.**
 
 - `http-git` coupe le message (il finit par `...`) et écrit les lettres accentuées en
-  octets (`\\xC3\\xA9`) : la réponse attendue est le message **entier**, avec ses accents.
+  octets (`\\xC3\\xA9`) : recopiez-le jusqu'aux `...`, ou donnez le message **entier**, avec ses accents.
 - Un dépôt git garde ce message dans un fichier, `COMMIT_EDITMSG`, que le site publiait comme le reste.
 - Dépôt déjà caché ? Il est toujours sur le disque de `www` : `git log` le lit là où vous l'avez laissé.
 """), level=2)
@@ -2573,7 +2592,7 @@ révoquer ce jeton : le cacher ne suffit pas une fois qu'il a été lu.
         )
         self.add_grade_element(
             title=no_tr("q_web"), max_grade=2, grade_part=part8, scope=params.EXO_EVAL_SCOPE,
-            grade=2 * int(_norm(q8.get("commit")) == _norm(d.git_message)),
+            grade=2 * int(_same_commit(q8.get("commit"), d.git_message)),
             description=tr("message du dernier commit révélé par http-git"))
 
         # =====================================================================
@@ -3536,6 +3555,10 @@ sur **MD5** (`hmac-md5`), et les modes **CBC** (`aes128-cbc`, `3des-cbc`...). Le
 d'OpenSSH 10 sont saines : retirer les ajouts « de compatibilité » suffit presque, mais `hmac-sha1`
 figure encore dans les MAC par défaut.
 
+Pourquoi SHA-1 : depuis 2017, on sait produire deux contenus différents de même empreinte (une
+**collision**). Une signature porte sur l'empreinte : faite pour l'un des deux contenus, elle est aussi
+valable pour l'autre, et ne prouve donc plus lequel a été signé.
+
 Vérifier de l'extérieur : `nmap -p 22 --script ssh2-enum-algos,ssh-auth-methods --script-args
 ssh.user=UTILISATEUR HÔTE` ; côté client, `ssh -Q cipher` liste ce que le client sait faire.
 """: """
@@ -3561,6 +3584,10 @@ based on **SHA-1** (`diffie-hellman-group1-sha1`, `diffie-hellman-group14-sha1`,
 signature), on **MD5** (`hmac-md5`), and the **CBC** modes (`aes128-cbc`, `3des-cbc`...). The
 default values of OpenSSH 10 are sound: removing the "compatibility" additions almost suffices, but
 `hmac-sha1` is still among the default MACs.
+
+Why SHA-1: since 2017, two different contents with the same digest can be produced (a **collision**). A
+signature is made on the digest: made for one of the two contents, it is also valid for the other, and
+no longer proves which one was signed.
 
 Checking from the outside: `nmap -p 22 --script ssh2-enum-algos,ssh-auth-methods --script-args
 ssh.user=USER HOST`; on the client side, `ssh -Q cipher` lists what the client can do.
@@ -3821,7 +3848,7 @@ ports (section @@ref:discovery@@) :
    pas ses services : il n'apparaît pas. Trouvez-le en choisissant vos sondes (les ports des services
    de partage de fichiers : FTP, SSH, SMB, rsync, NFS...) ;
 3. enregistrez la découverte qui montre **toutes** les machines (une découverte seule, sans scan de
-   ports) dans **`{file}`**.
+   ports, et sans `-Pn`, qui déclare actives toutes les adresses sans les sonder) dans **`{file}`**.
 """: """
 From `attacker`, discover the live machines of the `office` network (`{office}`), without scanning
 their ports (section @@ref:discovery@@):
@@ -3830,8 +3857,8 @@ their ports (section @@ref:discovery@@):
 2. the office also has a **NAS** (file storage) whose firewall drops everything not aimed at its
    services: it does not show up. Find it by choosing your probes (the ports of the file-sharing
    services: FTP, SSH, SMB, rsync, NFS...);
-3. save the discovery that shows **all** the machines (a discovery alone, without a port scan) in
-   **`{file}`**.
+3. save the discovery that shows **all** the machines (a discovery alone, without a port scan and
+   without `-Pn`, which declares every address up without probing it) in **`{file}`**.
 """,
         """
 **Indice 1.** Les sondes que nmap envoie par défaut à travers un routeur, et celles que l'on choisit,
@@ -4815,12 +4842,12 @@ section @@ref:ssh@@.
 """,
         """
 **Indice 1.** Les clés : le point de la section @@ref:ssh@@ sur `PasswordAuthentication no`. SHA-1 : la
-liste des algorithmes faibles de la même section dit où il sert ; `ssh -Q mac` et `ssh -Q kex` disent ce
-qu'OpenSSH 10 connaît.
+liste des algorithmes faibles de la même section dit où il sert, et le paragraphe suivant ce qu'on lui
+reproche ; `ssh -Q mac` et `ssh -Q kex` disent ce qu'OpenSSH 10 connaît.
 """: """
 **Hint 1.** The keys: the item of section @@ref:ssh@@ on `PasswordAuthentication no`. SHA-1: the list
-of the weak algorithms of the same section says where it is used; `ssh -Q mac` and `ssh -Q kex` say what
-OpenSSH 10 knows.
+of the weak algorithms of the same section says where it is used, and the paragraph after it what is
+wrong with it; `ssh -Q mac` and `ssh -Q kex` say what OpenSSH 10 knows.
 """,
         """
 **Indice 2.**
@@ -4983,8 +5010,14 @@ nginx -t && systemctl reload nginx
         "Ce que le dépôt publié révélait": "What the published repository revealed",
         """
 - le message du dernier *commit* que `http-git` affichait : @@{commit:.*}@@
+
+Le script coupe un message long et écrit les lettres accentuées en octets : recopiez ce qu'il affiche,
+ou le message entier, que garde le fichier `COMMIT_EDITMSG` du dépôt.
 """: """
 - the message of the last *commit* that `http-git` showed: @@{commit:.*}@@
+
+The script cuts a long message and writes the accented letters as bytes: copy what it displays, or the
+whole message, which the file `COMMIT_EDITMSG` of the repository keeps.
 """,
         """
 **Indice 1.** Ce que `http-git` tire d'un dépôt publié est dans la section @@ref:web@@ ; le message
@@ -4994,24 +5027,24 @@ complet est dans le dépôt lui-même.
 message is in the repository itself.
 """,
         """
-**Indice 1.** Le message **entier**, que `http-git` coupe : il est dans le fichier `COMMIT_EDITMSG` du
-dépôt, et dans `git log` sur `www`.
+**Indice 1.** Le message : la ligne `Last commit message` de `http-git`, ou, en entier, le fichier
+`COMMIT_EDITMSG` du dépôt et `git log` sur `www`.
 """: """
-**Hint 1.** The **whole** message, which `http-git` cuts: it is in the file `COMMIT_EDITMSG` of the
-repository, and in `git log` on `www`.
+**Hint 1.** The message: the line `Last commit message` of `http-git`, or, whole, the file
+`COMMIT_EDITMSG` of the repository and `git log` on `www`.
 """,
         """
 **Indice 2.**
 
 - `http-git` coupe le message (il finit par `...`) et écrit les lettres accentuées en
-  octets (`\\xC3\\xA9`) : la réponse attendue est le message **entier**, avec ses accents.
+  octets (`\\xC3\\xA9`) : recopiez-le jusqu'aux `...`, ou donnez le message **entier**, avec ses accents.
 - Un dépôt git garde ce message dans un fichier, `COMMIT_EDITMSG`, que le site publiait comme le reste.
 - Dépôt déjà caché ? Il est toujours sur le disque de `www` : `git log` le lit là où vous l'avez laissé.
 """: """
 **Hint 2.**
 
 - `http-git` cuts the message (it ends with `...`) and writes the accented letters as
-  bytes (`\\xC3\\xA9`): the expected answer is the **whole** message, with its accents.
+  bytes (`\\xC3\\xA9`): copy it up to the `...`, or give the **whole** message, with its accents.
 - A git repository keeps this message in a file, `COMMIT_EDITMSG`, which the site published like the
   rest.
 - Repository already hidden? It is still on the disk of `www`: `git log` reads it where you left it.

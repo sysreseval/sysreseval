@@ -1,0 +1,8 @@
+PING 10.222.193.200 (10.222.193.200) 56(84) bytes of data.
+From 10.222.193.102 icmp_seq=1 Redirect Host(New nexthop: 10.222.193.200)
+64 bytes from 10.222.193.200: icmp_seq=1 ttl=64 time=0.570 ms
+From 10.222.193.102 icmp_seq=2 Redirect Host(New nexthop: 10.222.193.200)
+
+--- 10.222.193.200 ping statistics ---
+2 packets transmitted, 1 received, +2 errors, 50% packet loss, time 1003ms
+rtt min/avg/max/mdev = 0.570/0.570/0.570/0.000 ms

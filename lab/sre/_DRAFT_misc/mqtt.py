@@ -628,8 +628,8 @@ pattern read devices/%u/config
 
 `topic [read|write|readwrite|deny] filtre` (readwrite par défaut) s'applique à l'utilisateur de la
 dernière ligne `user` ; les lignes `pattern` s'appliquent à tous les clients, `%u` et `%c` remplacés :
-une seule ligne sert à tous les équipements, un nouvel équipement n'a besoin que d'un compte. Le filtre
-peut contenir des jokers ; `read` couvre ce qu'un client reçoit, `write` ce qu'il publie.
+une seule ligne sert à tous les équipements, un nouvel équipement n'a besoin que d'un compte. Une ligne
+`deny` d'un utilisateur l'emporte sur les `pattern`. Le filtre peut contenir des jokers ; `read` couvre ce qu'un client reçoit, `write` ce qu'il publie.
 
 Un refus est **silencieux** : un abonnement à un topic interdit est acquitté (SUBACK avec la QoS
 accordée) mais rien n'est jamais livré ; une publication interdite est acquittée elle aussi (PUBACK
@@ -652,8 +652,9 @@ keyfile  /etc/mosquitto/certs/server.key         # lisible par l'utilisateur mos
 
 Le client vérifie le certificat du serveur avec une AC de confiance (`--cafile ca.crt`) et vérifie le
 **nom** : le nom d'hôte utilisé par le client doit figurer dans le **subjectAltName** du certificat
-(`DNS:bms.factory.lan`) ; les clients actuels ne lisent plus le CN. `--insecure` saute la vérification
-du nom (pour un test seulement).
+(`DNS:bms.factory.lan`). Le CN ne suffit pas : `mosquitto_pub` ne le lit que si le certificat n'a aucun
+subjectAltName, et un client plus strict (celui de l'évaluation, par exemple) refuse alors le certificat.
+`--insecure` saute la vérification du nom (pour un test seulement).
 
 ```
 openssl req -new -newkey rsa:2048 -nodes -keyout server.key -subj "/CN=bms.factory.lan" -out server.csr
@@ -664,9 +665,9 @@ mosquitto_sub -h bms.factory.lan -p 8883 --cafile ca.crt -u user -P pass -t '#' 
 ```
 
 **Certificats clients.** Sur un listener avec `require_certificate true`, chaque client doit présenter
-un certificat signé par le `cafile` : sinon la négociation TLS échoue (`ssl/tls alert certificate
-unknown` dans le journal). Avec `use_identity_as_username true`, le **CN** du certificat devient le nom
-d'utilisateur du client (les ACL et les motifs `%u` s'y appliquent) et le fichier de mots de passe ne
+un certificat signé par le `cafile` : sinon la négociation TLS échoue (dans le journal, `peer did not
+return a certificate` sans certificat, `certificate verify failed` avec celui d'une autre AC). Avec
+`use_identity_as_username true`, le **CN** du certificat devient le nom d'utilisateur du client (les ACL et les motifs `%u` s'y appliquent) et le fichier de mots de passe ne
 sert pas sur ce listener : un équipement est authentifié par sa clé, qui ne le quitte jamais.
 
 ```
@@ -837,7 +838,7 @@ Remontez les couches :
     @staticmethod
     def sol_bms_acl() -> str:
         return ("user admin\ntopic readwrite #\n\n"
-                "user dashboard\ntopic read bms/#\n\n"
+                "user dashboard\ntopic read bms/#\ntopic deny bms/dashboard/#\n\n"
                 "# chaque thermostat : son propre sous-arbre, et sa seule consigne\n"
                 "pattern write bms/%u/#\npattern read bms/%u/setpoint\n")
 
@@ -1790,7 +1791,8 @@ la section @@ref:broker@@.
   arrête le broker (`Address already in use`).
 - Jugez chaque règle par ce que reçoit un observateur, pas par ce qu'affiche `mosquitto_pub` :
   `mosquitto_sub -h bms -u admin -P '{admin}' -t 'bms/#' -v` doit montrer les mesures de `hvac`, et ne
-  rien montrer de ce que `dashboard` publie sous `bms/thermo1/`.
+  rien montrer de ce que `dashboard` publie, ni sous `bms/thermo1/` ni sous `bms/dashboard/` : une ligne
+  `pattern` vaut pour tous les comptes, il faut une ligne `deny` à celui qui ne doit rien publier.
 """).format(admin=pw["admin"]), level=2)
             + hint(tr("""
 **Indice 3.** Sur `bms`, dans `/etc/mosquitto/acl` :
@@ -1838,8 +1840,9 @@ chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
 {conf}```
 
 puis `systemctl restart mosquitto`. Sans le `chown`, le broker ne démarre pas (`Unable to open
-pwfile`). `%c` est le client id ; une publication de QoS 1 interdite en MQTT 3.1.1 reçoit quand même un
-PUBACK avec un code de succès.
+pwfile`). Les lignes `pattern` valent aussi pour `dashboard` : sans sa ligne `deny`, il publierait sous
+`bms/dashboard/`. `%c` est le client id ; une publication de QoS 1 interdite en MQTT 3.1.1 reçoit quand
+même un PUBACK avec un code de succès.
 """).format(admin=pw["admin"], dashboard=pw["dashboard"], thermo1=pw["thermo1"], thermo2=pw["thermo2"],
             acl=ns.sol_bms_acl(), conf=ns.sol_bms_auth_conf()))
             + tr("""
@@ -2138,16 +2141,17 @@ Section @@ref:troubleshooting@@. Sur la ligne 2, la borne `kiosk` fait tourner d
 `press-gateway` publie la pression de la presse une fois par seconde sur `{topic}` (réglages dans
 `{press_env}`), et `panel` affiche ce qu'il reçoit sous `line2/press/`, une ligne par message dans
 `{panel_log}` (réglages dans `{panel_env}`). Tous deux utilisent le broker `legacy`, dont les comptes
-sont `press`, `panel` et `admin` (mot de passe `{admin}`).
+sont `press` (mot de passe `{press}`), `panel` (`{panel}`) et `admin` (`{admin}`).
 
 Depuis le déménagement de la ligne, l'afficheur reste vide. L'ancien technicien a laissé **trois
 erreurs** : une sur le broker lui-même, une dans les comptes et les droits, une dans les clients.
 Trouvez-les et corrigez-les, sans rien réinstaller ; les services et le broker doivent garder leurs
-comptes et leurs rôles de clients. L'afficheur doit de nouveau recevoir la pression, en continu.
+comptes, ces mots de passe et leurs rôles de clients. L'afficheur doit de nouveau recevoir la pression, en
+continu.
 
 Pistes : `systemctl status`, `journalctl -u`, le journal du broker, `ss -ltn`, `nft list ruleset`,
 `mosquitto_sub -d`, `tail -f {panel_log}`.
-""").format(topic=PRESS_TOPIC, press_env=PRESS_ENV, panel_log=PANEL_LOG, panel_env=PANEL_ENV, admin=l2pw["admin"])
+""").format(topic=PRESS_TOPIC, press_env=PRESS_ENV, panel_log=PANEL_LOG, panel_env=PANEL_ENV, **l2pw)
             + hint(tr("""
 **Indice 1.** Suivez l'ordre de la section @@ref:troubleshooting@@ : le broker, les comptes et les
 droits, les clients. Les réglages à lire sont `/etc/mosquitto/conf.d/line2.conf` et `/etc/mosquitto/acl`
@@ -2158,8 +2162,8 @@ sur `legacy`, `{press_env}` et `{panel_env}` sur `kiosk` ; le journal du broker 
 
 - Le broker, depuis `kiosk` : `nc -vz -w 4 legacy 1883`. `Connection refused` : il n'écoute pas sur le
   réseau (`ss -ltn` sur `legacy`). `timed out` : un filtre jette les paquets (`nft list ruleset`).
-- Les comptes : `journalctl -u press-gateway` dit `not authorised` si le mot de passe est faux. Sinon,
-  écoutez tout comme `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`) : la pression
+- Les comptes : `journalctl -u press-gateway` dit `not authorised` si le mot de passe n'est pas celui de
+  l'énoncé. Sinon, écoutez tout comme `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`) : la pression
   n'arrive pas, `press` n'a pas le droit de la publier ; elle arrive, le défaut est dans les droits de
   `panel` ou son filtre.
 - Les clients : `already connected, closing old connection` répété dans le journal de `legacy`, deux
@@ -2411,7 +2415,7 @@ déjà, refaites un PUT sur un autre nom de `ops/`.
 """),
             "bad_password": tr("""
 - **Comptes** : le mot de passe de `/etc/default/press-gateway` est faux (le journal : `not authorised`,
-  `journalctl -u press-gateway`). Correction : le bon mot de passe, puis `systemctl restart press-gateway`.
+  `journalctl -u press-gateway`). Correction : celui de l'énoncé, puis `systemctl restart press-gateway`.
 """),
             "panel_topic": tr("""
 - **Droits** : l'ACL donne à `panel` `topic read line2/press` (un seul topic, sans joker) : il ne reçoit
@@ -2917,8 +2921,8 @@ pattern read devices/%u/config
 
 `topic [read|write|readwrite|deny] filtre` (readwrite par défaut) s'applique à l'utilisateur de la
 dernière ligne `user` ; les lignes `pattern` s'appliquent à tous les clients, `%u` et `%c` remplacés :
-une seule ligne sert à tous les équipements, un nouvel équipement n'a besoin que d'un compte. Le filtre
-peut contenir des jokers ; `read` couvre ce qu'un client reçoit, `write` ce qu'il publie.
+une seule ligne sert à tous les équipements, un nouvel équipement n'a besoin que d'un compte. Une ligne
+`deny` d'un utilisateur l'emporte sur les `pattern`. Le filtre peut contenir des jokers ; `read` couvre ce qu'un client reçoit, `write` ce qu'il publie.
 
 Un refus est **silencieux** : un abonnement à un topic interdit est acquitté (SUBACK avec la QoS
 accordée) mais rien n'est jamais livré ; une publication interdite est acquittée elle aussi (PUBACK
@@ -2959,8 +2963,8 @@ pattern read devices/%u/config
 
 `topic [read|write|readwrite|deny] filter` (readwrite when omitted) applies to the user of the last
 `user` line; `pattern` lines apply to every client, with `%u` and `%c` replaced: one line serves all
-the devices, a new device needs an account only. The filter may hold wildcards; `read` covers what a
-client receives, `write` what it publishes.
+the devices, a new device needs an account only. A `deny` line of a user prevails over the `pattern`
+lines. The filter may hold wildcards; `read` covers what a client receives, `write` what it publishes.
 
 A denial is **silent**: a subscription to a forbidden topic is acknowledged (SUBACK with the QoS
 granted) but nothing is ever delivered; a forbidden publication is acknowledged too (PUBACK
@@ -2982,8 +2986,9 @@ keyfile  /etc/mosquitto/certs/server.key         # lisible par l'utilisateur mos
 
 Le client vérifie le certificat du serveur avec une AC de confiance (`--cafile ca.crt`) et vérifie le
 **nom** : le nom d'hôte utilisé par le client doit figurer dans le **subjectAltName** du certificat
-(`DNS:bms.factory.lan`) ; les clients actuels ne lisent plus le CN. `--insecure` saute la vérification
-du nom (pour un test seulement).
+(`DNS:bms.factory.lan`). Le CN ne suffit pas : `mosquitto_pub` ne le lit que si le certificat n'a aucun
+subjectAltName, et un client plus strict (celui de l'évaluation, par exemple) refuse alors le certificat.
+`--insecure` saute la vérification du nom (pour un test seulement).
 
 ```
 openssl req -new -newkey rsa:2048 -nodes -keyout server.key -subj "/CN=bms.factory.lan" -out server.csr
@@ -2994,9 +2999,9 @@ mosquitto_sub -h bms.factory.lan -p 8883 --cafile ca.crt -u user -P pass -t '#' 
 ```
 
 **Certificats clients.** Sur un listener avec `require_certificate true`, chaque client doit présenter
-un certificat signé par le `cafile` : sinon la négociation TLS échoue (`ssl/tls alert certificate
-unknown` dans le journal). Avec `use_identity_as_username true`, le **CN** du certificat devient le nom
-d'utilisateur du client (les ACL et les motifs `%u` s'y appliquent) et le fichier de mots de passe ne
+un certificat signé par le `cafile` : sinon la négociation TLS échoue (dans le journal, `peer did not
+return a certificate` sans certificat, `certificate verify failed` avec celui d'une autre AC). Avec
+`use_identity_as_username true`, le **CN** du certificat devient le nom d'utilisateur du client (les ACL et les motifs `%u` s'y appliquent) et le fichier de mots de passe ne
 sert pas sur ce listener : un équipement est authentifié par sa clé, qui ne le quitte jamais.
 
 ```
@@ -3027,8 +3032,9 @@ keyfile  /etc/mosquitto/certs/server.key         # readable by the user mosquitt
 
 The client checks the server's certificate against a CA it trusts (`--cafile ca.crt`) and checks
 the **name**: the host name the client used must be in the certificate's **subjectAltName**
-(`DNS:bms.factory.lan`); current clients no longer read the CN. `--insecure` skips the name check (a
-test only).
+(`DNS:bms.factory.lan`). The CN is not enough: `mosquitto_pub` only reads it when the certificate has no
+subjectAltName at all, and a stricter client (the one of the evaluation, for example) then refuses the
+certificate. `--insecure` skips the name check (a test only).
 
 ```
 openssl req -new -newkey rsa:2048 -nodes -keyout server.key -subj "/CN=bms.factory.lan" -out server.csr
@@ -3039,9 +3045,9 @@ mosquitto_sub -h bms.factory.lan -p 8883 --cafile ca.crt -u user -P pass -t '#' 
 ```
 
 **Client certificates.** On a listener with `require_certificate true` every client must show a
-certificate signed by the `cafile`: the TLS handshake fails otherwise (`ssl/tls alert certificate
-unknown` in the log). With `use_identity_as_username true` the **CN** of the certificate becomes
-the client's user name (the ACLs and the `%u` patterns apply to it) and the password file is not
+certificate signed by the `cafile`: the TLS handshake fails otherwise (in the log, `peer did not return
+a certificate` without one, `certificate verify failed` with one of another CA). With
+`use_identity_as_username true` the **CN** of the certificate becomes the client's user name (the ACLs and the `%u` patterns apply to it) and the password file is not
 used on that listener: a device is authenticated by its key, which never leaves it.
 
 ```
@@ -3919,7 +3925,8 @@ configuration files, and who must be able to read the passwords and the ACL, in 
   arrête le broker (`Address already in use`).
 - Jugez chaque règle par ce que reçoit un observateur, pas par ce qu'affiche `mosquitto_pub` :
   `mosquitto_sub -h bms -u admin -P '{admin}' -t 'bms/#' -v` doit montrer les mesures de `hvac`, et ne
-  rien montrer de ce que `dashboard` publie sous `bms/thermo1/`.
+  rien montrer de ce que `dashboard` publie, ni sous `bms/thermo1/` ni sous `bms/dashboard/` : une ligne
+  `pattern` vaut pour tous les comptes, il faut une ligne `deny` à celui qui ne doit rien publier.
 """: """
 **Hint 2.**
 
@@ -3931,7 +3938,8 @@ configuration files, and who must be able to read the passwords and the ACL, in 
   broker (`Address already in use`).
 - Judge each rule by what an observer receives, not by what `mosquitto_pub` prints:
   `mosquitto_sub -h bms -u admin -P '{admin}' -t 'bms/#' -v` must show the measures of `hvac`, and
-  nothing of what `dashboard` publishes under `bms/thermo1/`.
+  nothing of what `dashboard` publishes, neither under `bms/thermo1/` nor under `bms/dashboard/`: a
+  `pattern` line applies to every account, the one that must publish nothing needs a `deny` line.
 """,
     """
 **Indice 3.** Sur `bms`, dans `/etc/mosquitto/acl` :
@@ -3998,8 +4006,9 @@ chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
 {conf}```
 
 puis `systemctl restart mosquitto`. Sans le `chown`, le broker ne démarre pas (`Unable to open
-pwfile`). `%c` est le client id ; une publication de QoS 1 interdite en MQTT 3.1.1 reçoit quand même un
-PUBACK avec un code de succès.
+pwfile`). Les lignes `pattern` valent aussi pour `dashboard` : sans sa ligne `deny`, il publierait sous
+`bms/dashboard/`. `%c` est le client id ; une publication de QoS 1 interdite en MQTT 3.1.1 reçoit quand
+même un PUBACK avec un code de succès.
 """: """
 **Solution.** On `bms`:
 
@@ -4022,7 +4031,8 @@ chown mosquitto:mosquitto /etc/mosquitto/passwd /etc/mosquitto/acl
 {conf}```
 
 then `systemctl restart mosquitto`. Without the `chown`, the broker does not start (`Unable to open
-pwfile`). `%c` is the client id; a forbidden QoS 1 publication in MQTT 3.1.1 still gets a PUBACK
+pwfile`). The `pattern` lines apply to `dashboard` too: without its `deny` line, it would publish under
+`bms/dashboard/`. `%c` is the client id; a forbidden QoS 1 publication in MQTT 3.1.1 still gets a PUBACK
 with a success code.
 """,
     """
@@ -4380,12 +4390,13 @@ Section @@ref:troubleshooting@@. Sur la ligne 2, la borne `kiosk` fait tourner d
 `press-gateway` publie la pression de la presse une fois par seconde sur `{topic}` (réglages dans
 `{press_env}`), et `panel` affiche ce qu'il reçoit sous `line2/press/`, une ligne par message dans
 `{panel_log}` (réglages dans `{panel_env}`). Tous deux utilisent le broker `legacy`, dont les comptes
-sont `press`, `panel` et `admin` (mot de passe `{admin}`).
+sont `press` (mot de passe `{press}`), `panel` (`{panel}`) et `admin` (`{admin}`).
 
 Depuis le déménagement de la ligne, l'afficheur reste vide. L'ancien technicien a laissé **trois
 erreurs** : une sur le broker lui-même, une dans les comptes et les droits, une dans les clients.
 Trouvez-les et corrigez-les, sans rien réinstaller ; les services et le broker doivent garder leurs
-comptes et leurs rôles de clients. L'afficheur doit de nouveau recevoir la pression, en continu.
+comptes, ces mots de passe et leurs rôles de clients. L'afficheur doit de nouveau recevoir la pression, en
+continu.
 
 Pistes : `systemctl status`, `journalctl -u`, le journal du broker, `ss -ltn`, `nft list ruleset`,
 `mosquitto_sub -d`, `tail -f {panel_log}`.
@@ -4393,13 +4404,13 @@ Pistes : `systemctl status`, `journalctl -u`, le journal du broker, `ss -ltn`, `
 Section @@ref:troubleshooting@@. On line 2, the kiosk `kiosk` runs two services: `press-gateway`
 publishes the pressure of the press once a second on `{topic}` (settings in `{press_env}`), and
 `panel` displays what it receives under `line2/press/`, one line per message in `{panel_log}`
-(settings in `{panel_env}`). Both use the broker `legacy`, whose accounts are `press`, `panel` and
-`admin` (password `{admin}`).
+(settings in `{panel_env}`). Both use the broker `legacy`, whose accounts are `press` (password
+`{press}`), `panel` (`{panel}`) and `admin` (`{admin}`).
 
 Since the line was moved, the display stays empty. The former technician left **three errors**:
 one on the broker itself, one in the accounts and rights, one in the clients. Find and repair them,
-without reinstalling anything; the services and the broker must keep their accounts and client
-roles. The display must receive the pressure again, continuously.
+without reinstalling anything; the services and the broker must keep their accounts, these
+passwords and their client roles. The display must receive the pressure again, continuously.
 
 Hints: `systemctl status`, `journalctl -u`, the broker's log, `ss -ltn`, `nft list ruleset`,
 `mosquitto_sub -d`, `tail -f {panel_log}`.
@@ -4418,8 +4429,8 @@ the clients. The settings to read are `/etc/mosquitto/conf.d/line2.conf` and `/e
 
 - Le broker, depuis `kiosk` : `nc -vz -w 4 legacy 1883`. `Connection refused` : il n'écoute pas sur le
   réseau (`ss -ltn` sur `legacy`). `timed out` : un filtre jette les paquets (`nft list ruleset`).
-- Les comptes : `journalctl -u press-gateway` dit `not authorised` si le mot de passe est faux. Sinon,
-  écoutez tout comme `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`) : la pression
+- Les comptes : `journalctl -u press-gateway` dit `not authorised` si le mot de passe n'est pas celui de
+  l'énoncé. Sinon, écoutez tout comme `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`) : la pression
   n'arrive pas, `press` n'a pas le droit de la publier ; elle arrive, le défaut est dans les droits de
   `panel` ou son filtre.
 - Les clients : `already connected, closing old connection` répété dans le journal de `legacy`, deux
@@ -4432,8 +4443,8 @@ the clients. The settings to read are `/etc/mosquitto/conf.d/line2.conf` and `/e
 
 - The broker, from `kiosk`: `nc -vz -w 4 legacy 1883`. `Connection refused`: it does not listen on the
   network (`ss -ltn` on `legacy`). `timed out`: a filter drops the packets (`nft list ruleset`).
-- The accounts: `journalctl -u press-gateway` says `not authorised` if the password is wrong. Otherwise,
-  listen to everything as `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`): the
+- The accounts: `journalctl -u press-gateway` says `not authorised` if the password is not the one of
+  the statement. Otherwise, listen to everything as `admin` (`mosquitto_sub -h legacy -u admin -P '{admin}' -t '#' -v`): the
   pressure does not arrive, `press` has no right to publish it; it arrives, the fault is in the rights
   of `panel` or its filter.
 - The clients: `already connected, closing old connection` repeated in the log of `legacy`, two programs
@@ -4760,10 +4771,10 @@ already, do a PUT on another name of `ops/`.
 """,
     """
 - **Comptes** : le mot de passe de `/etc/default/press-gateway` est faux (le journal : `not authorised`,
-  `journalctl -u press-gateway`). Correction : le bon mot de passe, puis `systemctl restart press-gateway`.
+  `journalctl -u press-gateway`). Correction : celui de l'énoncé, puis `systemctl restart press-gateway`.
 """: """
 - **Accounts**: the password in `/etc/default/press-gateway` is wrong (the log: `not authorised`,
-  `journalctl -u press-gateway`). Fix: the right password, then `systemctl restart press-gateway`.
+  `journalctl -u press-gateway`). Fix: the one of the statement, then `systemctl restart press-gateway`.
 """,
     """
 - **Droits** : l'ACL donne à `panel` `topic read line2/press` (un seul topic, sans joker) : il ne reçoit

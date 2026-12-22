@@ -89,9 +89,10 @@ def _outputs(evaluation) -> dict:
             for batch in evaluation['tests'] for command in batch['commands']}
 
 
-def _replay(lab, evaluation, answers=None, patch=None):
+def _replay(lab, evaluation, answers=None, patch=None, forms=None):
     """grade() pass after pass like run_tests(), the results of each step taken from *evaluation*
-    (*patch*: a function changing the {key: (output, code)} table first)."""
+    (*patch*: a function changing the {key: (output, code)} table first; *forms*: question hash → answers put
+    in place of those of the state *answers*)."""
     outputs = _outputs(evaluation)
     if patch is not None:
         patch(outputs)
@@ -103,6 +104,7 @@ def _replay(lab, evaluation, answers=None, patch=None):
         grade.grade()
         if step == 1 and answers:
             grade._answers = dict(grade.get_cheat_answers(answers) or {})
+            grade._answers.update({key: json.dumps(value) for key, value in (forms or {}).items()})
         if step > grade.max_step:
             break
         for (machine, s), commands in grade.get_tests().items():
@@ -206,6 +208,10 @@ class TestReplay:
         # the discovery file misses the NAS
         (lambda lab, d: _patch_output('attacker', 1, 'discovery.xml',
                                       lambda out: _drop_host(out, str(d.ips.nas.ip))), {'discovery_nas': 2}),
+        # `nmap -sn -Pn`: every address declared up, none probed
+        (lambda lab, d: _patch_output('attacker', 1, 'discovery.xml',
+                                      lambda out: re.sub(r'(<status state="up" reason=)"[^"]*"', r'\1"user-set"', out)),
+         {'discovery_file': 2, 'discovery_nas': 2}),
         # a scan of the default ports instead of -p-
         (lambda lab, d: _patch_output('attacker', 1, 'server-tcp.xml',
                                       lambda out: re.sub(r'services="1-65535"', 'services="1-1000"', out)),
@@ -237,6 +243,24 @@ class TestReplay:
         data = _data_of(lab, evaluation)
         grade = _replay(lab, evaluation, answers='final', patch=patch(lab, data))
         assert _lost(grade) == lost
+
+    @pytest.mark.parametrize('answer, points', [
+        # what http-git displays: cut at 60 bytes, the accented letters written as bytes (as is, retyped, shortened)
+        (r'temporaire : jeton de d\xC3\xA9ploiement TOKEN pour la migr...', 2),
+        ('temporaire : jeton de déploiement TOKEN pour la migr...', 2),
+        (r'temporaire : jeton de d\xC3\xA9ploiement TOKEN pour la migr', 2),
+        ('MESSAGE', 2), (' MESSAGE ', 2),
+        # another message, a part of it, nothing
+        (r'temporaire : jeton de d\xC3\xA9ploiement 0123456789ab pour la migr...', 0),
+        ('temporaire : jeton de déploiement', 0), ('TOKEN', 0), ('MESSAGE encore', 0), ('...', 0), ('', 0),
+    ])
+    def test_commit_message(self, lab, answer, points):
+        evaluation = _evaluation('final')
+        message = _data_of(lab, evaluation).git_message
+        assert re.fullmatch(r'temporaire : jeton de déploiement [0-9a-f]{12} pour la migration \w+', message)
+        answer = answer.replace('TOKEN', message.split()[5]).replace('MESSAGE', message)
+        grade = _replay(lab, evaluation, answers='final', forms={'15b1829d13f92093': {'commit': answer}})
+        assert _lost(grade) == ({} if points else {'q_web': 2})
 
 
 # ---------------------------------------------------------------------------
@@ -371,6 +395,8 @@ class TestTexts:
         for value in (str(data.nets.office.network_address), str(data.ips.www.ip), data.redis_password,
                       data.snmp_secret, data.printer_community, data.server_cn, 'Partie 1', 'SRE-ASSET'):
             assert value not in text, value
+        # the reason that question "Pourquoi ces restrictions" asks for
+        assert 'collision' in text and 'collision' in _text(course, 'en')
 
     def test_translations(self, lab):
         """Every text is French with its English in _TRANSLATIONS['en'] (the markup kept: checked for every lab

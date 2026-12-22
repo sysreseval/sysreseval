@@ -468,9 +468,12 @@ outputs:
 Vérifier avant de lancer :
 
 ```
-suricata -T -c /etc/suricata/suricata.yaml -v        # teste la configuration et les règles
+suricata -T -S /etc/suricata/rules/local.rules       # teste la configuration et ce fichier de règles
 suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'   # ce que Suricata a compris
 ```
+
+Sans `-S`, `suricata -T` prend les fichiers de `rule-files`, mais s'arrête au premier qui n'existe pas (le jeu
+de règles téléchargé, par exemple), sans lire les suivants.
 
 Le service Debian lance `suricata -D --af-packet -c /etc/suricata/suricata.yaml` :
 
@@ -576,13 +579,14 @@ Suricata rejoue une capture : c'est la façon sûre de mettre une règle au poin
 
 ```
 mkdir -p /tmp/test
-suricata -r capture.pcap -S /etc/suricata/rules/local.rules -l /tmp/test -k none
+suricata -r capture.pcap -S /etc/suricata/rules/local.rules -l /tmp/test -k none --runmode single
 jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_ip]' /tmp/test/eve.json
 ```
 
 `-S` charge **ce seul** fichier de règles (à la place de `rule-files`), `-l` choisit le répertoire
-des journaux, `-k none` ne vérifie pas les sommes de contrôle. La configuration (`HOME_NET`...) reste
-celle de `suricata.yaml`. On fabrique une capture avec `tcpdump -i eth1 -w capture.pcap`.
+des journaux, `-k none` ne vérifie pas les sommes de contrôle, `--runmode single` traite les paquets dans
+un seul fil d'exécution, donc dans leur ordre : une règle qui compte des événements dans le temps en dépend.
+La configuration (`HOME_NET`...) reste celle de `suricata.yaml`. On fabrique une capture avec `tcpdump -i eth1 -w capture.pcap`.
 """)
             + info_subtitle(tr("Réduire les faux positifs"), tag="tuning")
             + tr("""
@@ -786,11 +790,11 @@ Prudence : bannir sur alerte donne à l'attaquant un moyen de faire bannir qui i
 
 | but | commande |
 |-----|----------|
-| tester la configuration et les règles | `suricata -T -c /etc/suricata/suricata.yaml -v` |
+| tester la configuration et un fichier de règles | `suricata -T -S /etc/suricata/rules/local.rules` |
 | configuration comprise par Suricata | `suricata --dump-config \\| grep HOME_NET` |
 | (re)démarrer, recharger les règles | `systemctl restart suricata`, `systemctl reload suricata` |
 | alertes | `tail -f /var/log/suricata/fast.log`, `jq -c 'select(.event_type=="alert")' /var/log/suricata/eve.json` |
-| rejouer une capture | `suricata -r f.pcap -S local.rules -l /tmp/test -k none` |
+| rejouer une capture | `suricata -r f.pcap -S local.rules -l /tmp/test -k none --runmode single` |
 | capturer | `tcpdump -i eth1 -w f.pcap` |
 | file NFQUEUE | `nft add rule inet ips forward queue flags bypass to 0` |
 | état de fail2ban | `fail2ban-client status [prison]`, `fail2ban-client get prison maxretry` |
@@ -1329,7 +1333,8 @@ l'interface `eth0` sur le réseau interne (gestion). Dans `/etc/suricata/suricat
 3. dans `rule-files`, ajoutez `{given}` (fourni : ne le modifiez pas) et `{local}` (vos règles de
    la partie 2 ; créez le fichier, même vide).
 
-Vérifiez avec `suricata -T`, puis démarrez le service (`systemctl enable --now suricata`). Depuis
+Vérifiez avec `suricata -T -S {local}`, puis démarrez le service
+(`systemctl enable --now suricata`). Depuis
 `attacker`, envoyez un ping « marqué », que reconnaît la règle {sid} de `{given}` :
 
 ```
@@ -1352,9 +1357,10 @@ montrés au début de la section @@ref:config@@, avec les commandes de vérifica
 - Les clés existent déjà : changez-les **sur place**, avec des espaces. Une tabulation donne
   `found a tab character that violates indentation`, un tiret mal aligné `did not find expected key`,
   avec le numéro de la ligne.
-- `suricata -T` s'arrête à `No rule files match the pattern /var/lib/suricata/rules/suricata.rules` : ce
-  jeu de règles téléchargé n'existe pas dans la maquette, et le service démarre quand même. Mais `-T` ne
-  lit alors pas les fichiers suivants : vérifiez-les un par un avec `suricata -T -S {local}`.
+- `suricata -T -S {local}` doit finir par `Configuration provided was successfully loaded`
+  (après `no rules were loaded!` tant que le fichier est vide). Sans `-S`, il s'arrête à
+  `No rule files match the pattern /var/lib/suricata/rules/suricata.rules` : ce jeu de règles téléchargé
+  n'existe pas dans la maquette, et le service démarre quand même.
 - L'alerte du ping apparaît aussi avec la `HOME_NET` d'origine, trop large : relisez la valeur comprise
   par Suricata avec `suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'`.
 - Un service `active` mais sans alerte écoute sans doute encore `eth0` : l'interface est écrite à la fin
@@ -1496,7 +1502,7 @@ attaques, les cas voisins à ne pas signaler et du trafic ordinaire) :
 
 ```
 mkdir -p /tmp/test
-suricata -r {training} -S {local} -l /tmp/test -k none
+suricata -r {training} -S {local} -l /tmp/test -k none --runmode single
 jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_ip]' /tmp/test/eve.json
 ```
 
@@ -1520,7 +1526,7 @@ forme encodée d'une URI est dans la section @@ref:normalization@@.
   .http.url]'` sur le même `eve.json`.
 - `eve.json` n'est pas effacé d'un essai à l'autre, les alertes s'y ajoutent : videz `/tmp/test` avant
   chaque essai.
-- Ajoutez `--runmode single` à la commande de test : sinon plusieurs fils d'exécution traitent les
+- Gardez `--runmode single` dans la commande de test : sans lui, plusieurs fils d'exécution traitent les
   paquets dans le désordre, et les 8 tentatives étalées sur trois minutes alertent au hasard.
 - Une règle fausse est ignorée, avec un message : `nocase needs preceding content option` (un
   modificateur se place après son `content`), `no terminating ";" found` (il manque le dernier `;`).
@@ -2731,9 +2737,12 @@ outputs:
 Vérifier avant de lancer :
 
 ```
-suricata -T -c /etc/suricata/suricata.yaml -v        # teste la configuration et les règles
+suricata -T -S /etc/suricata/rules/local.rules       # teste la configuration et ce fichier de règles
 suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'   # ce que Suricata a compris
 ```
+
+Sans `-S`, `suricata -T` prend les fichiers de `rule-files`, mais s'arrête au premier qui n'existe pas (le jeu
+de règles téléchargé, par exemple), sans lire les suivants.
 
 Le service Debian lance `suricata -D --af-packet -c /etc/suricata/suricata.yaml` :
 
@@ -2775,9 +2784,12 @@ outputs:
 Check before starting:
 
 ```
-suricata -T -c /etc/suricata/suricata.yaml -v        # tests the configuration and the rules
+suricata -T -S /etc/suricata/rules/local.rules       # tests the configuration and this rule file
 suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'   # what Suricata understood
 ```
+
+Without `-S`, `suricata -T` takes the files of `rule-files`, but stops at the first one that does not exist
+(the downloaded rule set, for example), without reading the next ones.
 
 The Debian service runs `suricata -D --af-packet -c /etc/suricata/suricata.yaml`:
 
@@ -2897,13 +2909,14 @@ Suricata rejoue une capture : c'est la façon sûre de mettre une règle au poin
 
 ```
 mkdir -p /tmp/test
-suricata -r capture.pcap -S /etc/suricata/rules/local.rules -l /tmp/test -k none
+suricata -r capture.pcap -S /etc/suricata/rules/local.rules -l /tmp/test -k none --runmode single
 jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_ip]' /tmp/test/eve.json
 ```
 
 `-S` charge **ce seul** fichier de règles (à la place de `rule-files`), `-l` choisit le répertoire
-des journaux, `-k none` ne vérifie pas les sommes de contrôle. La configuration (`HOME_NET`...) reste
-celle de `suricata.yaml`. On fabrique une capture avec `tcpdump -i eth1 -w capture.pcap`.
+des journaux, `-k none` ne vérifie pas les sommes de contrôle, `--runmode single` traite les paquets dans
+un seul fil d'exécution, donc dans leur ordre : une règle qui compte des événements dans le temps en dépend.
+La configuration (`HOME_NET`...) reste celle de `suricata.yaml`. On fabrique une capture avec `tcpdump -i eth1 -w capture.pcap`.
 """: """
 
 ### @@sec@@ Anatomy of a rule
@@ -2979,13 +2992,14 @@ Suricata replays a capture: this is the safe way to get a rule right.
 
 ```
 mkdir -p /tmp/test
-suricata -r capture.pcap -S /etc/suricata/rules/local.rules -l /tmp/test -k none
+suricata -r capture.pcap -S /etc/suricata/rules/local.rules -l /tmp/test -k none --runmode single
 jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_ip]' /tmp/test/eve.json
 ```
 
 `-S` loads **this single** rule file (instead of `rule-files`), `-l` chooses the log
-directory, `-k none` does not verify the checksums. The configuration (`HOME_NET`...) remains
-that of `suricata.yaml`. A capture is made with `tcpdump -i eth1 -w capture.pcap`.
+directory, `-k none` does not verify the checksums, `--runmode single` processes the packets in a single
+thread, hence in their order: a rule that counts events over time depends on it. The configuration
+(`HOME_NET`...) remains that of `suricata.yaml`. A capture is made with `tcpdump -i eth1 -w capture.pcap`.
 """,
         "Réduire les faux positifs": "Reducing false positives",
         """
@@ -3373,11 +3387,11 @@ Caution: banning on alerts gives the attacker a way to get anyone banned if they
 
 | but | commande |
 |-----|----------|
-| tester la configuration et les règles | `suricata -T -c /etc/suricata/suricata.yaml -v` |
+| tester la configuration et un fichier de règles | `suricata -T -S /etc/suricata/rules/local.rules` |
 | configuration comprise par Suricata | `suricata --dump-config \\| grep HOME_NET` |
 | (re)démarrer, recharger les règles | `systemctl restart suricata`, `systemctl reload suricata` |
 | alertes | `tail -f /var/log/suricata/fast.log`, `jq -c 'select(.event_type=="alert")' /var/log/suricata/eve.json` |
-| rejouer une capture | `suricata -r f.pcap -S local.rules -l /tmp/test -k none` |
+| rejouer une capture | `suricata -r f.pcap -S local.rules -l /tmp/test -k none --runmode single` |
 | capturer | `tcpdump -i eth1 -w f.pcap` |
 | file NFQUEUE | `nft add rule inet ips forward queue flags bypass to 0` |
 | état de fail2ban | `fail2ban-client status [prison]`, `fail2ban-client get prison maxretry` |
@@ -3389,11 +3403,11 @@ Caution: banning on alerts gives the attacker a way to get anyone banned if they
 
 | goal | command |
 |-----|----------|
-| test the configuration and the rules | `suricata -T -c /etc/suricata/suricata.yaml -v` |
+| test the configuration and a rule file | `suricata -T -S /etc/suricata/rules/local.rules` |
 | configuration as understood by Suricata | `suricata --dump-config \\| grep HOME_NET` |
 | (re)start, reload the rules | `systemctl restart suricata`, `systemctl reload suricata` |
 | alerts | `tail -f /var/log/suricata/fast.log`, `jq -c 'select(.event_type=="alert")' /var/log/suricata/eve.json` |
-| replay a capture | `suricata -r f.pcap -S local.rules -l /tmp/test -k none` |
+| replay a capture | `suricata -r f.pcap -S local.rules -l /tmp/test -k none --runmode single` |
 | capture | `tcpdump -i eth1 -w f.pcap` |
 | NFQUEUE queue | `nft add rule inet ips forward queue flags bypass to 0` |
 | fail2ban status | `fail2ban-client status [jail]`, `fail2ban-client get jail maxretry` |
@@ -3494,7 +3508,8 @@ l'interface `eth0` sur le réseau interne (gestion). Dans `/etc/suricata/suricat
 3. dans `rule-files`, ajoutez `{given}` (fourni : ne le modifiez pas) et `{local}` (vos règles de
    la partie 2 ; créez le fichier, même vide).
 
-Vérifiez avec `suricata -T`, puis démarrez le service (`systemctl enable --now suricata`). Depuis
+Vérifiez avec `suricata -T -S {local}`, puis démarrez le service
+(`systemctl enable --now suricata`). Depuis
 `attacker`, envoyez un ping « marqué », que reconnaît la règle {sid} de `{given}` :
 
 ```
@@ -3513,7 +3528,8 @@ On `ids`, the interface `eth1` (no address) is plugged into the hub of the DMZ a
 3. in `rule-files`, add `{given}` (provided: do not modify it) and `{local}` (your rules of
    part 2; create the file, even empty).
 
-Check with `suricata -T`, then start the service (`systemctl enable --now suricata`). From
+Check with `suricata -T -S {local}`, then start the service
+(`systemctl enable --now suricata`). From
 `attacker`, send a "marked" ping, which rule {sid} of `{given}` recognises:
 
 ```
@@ -3539,9 +3555,10 @@ the end of section @@ref:placement@@, reading the alerts in section @@ref:eve@@.
 - Les clés existent déjà : changez-les **sur place**, avec des espaces. Une tabulation donne
   `found a tab character that violates indentation`, un tiret mal aligné `did not find expected key`,
   avec le numéro de la ligne.
-- `suricata -T` s'arrête à `No rule files match the pattern /var/lib/suricata/rules/suricata.rules` : ce
-  jeu de règles téléchargé n'existe pas dans la maquette, et le service démarre quand même. Mais `-T` ne
-  lit alors pas les fichiers suivants : vérifiez-les un par un avec `suricata -T -S {local}`.
+- `suricata -T -S {local}` doit finir par `Configuration provided was successfully loaded`
+  (après `no rules were loaded!` tant que le fichier est vide). Sans `-S`, il s'arrête à
+  `No rule files match the pattern /var/lib/suricata/rules/suricata.rules` : ce jeu de règles téléchargé
+  n'existe pas dans la maquette, et le service démarre quand même.
 - L'alerte du ping apparaît aussi avec la `HOME_NET` d'origine, trop large : relisez la valeur comprise
   par Suricata avec `suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'`.
 - Un service `active` mais sans alerte écoute sans doute encore `eth0` : l'interface est écrite à la fin
@@ -3553,9 +3570,10 @@ the end of section @@ref:placement@@, reading the alerts in section @@ref:eve@@.
 - The keys already exist: change them **in place**, with spaces. A tab gives
   `found a tab character that violates indentation`, a dash that is not aligned
   `did not find expected key`, with the number of the line.
-- `suricata -T` stops at `No rule files match the pattern /var/lib/suricata/rules/suricata.rules`: this
-  downloaded rule set does not exist in the lab, and the service starts all the same. But `-T` then does
-  not read the files that follow: check them one by one with `suricata -T -S {local}`.
+- `suricata -T -S {local}` must end with `Configuration provided was successfully loaded`
+  (after `no rules were loaded!` as long as the file is empty). Without `-S`, it stops at
+  `No rule files match the pattern /var/lib/suricata/rules/suricata.rules`: this downloaded rule set does
+  not exist in the lab, and the service starts all the same.
 - The alert of the ping also appears with the original `HOME_NET`, which is too wide: read the value as
   Suricata understands it with `suricata --dump-config | grep -E 'HOME_NET|af-packet.0|rule-files'`.
 - A service that is `active` but gives no alert probably still listens on `eth0`: the interface is
@@ -3716,7 +3734,7 @@ attaques, les cas voisins à ne pas signaler et du trafic ordinaire) :
 
 ```
 mkdir -p /tmp/test
-suricata -r {training} -S {local} -l /tmp/test -k none
+suricata -r {training} -S {local} -l /tmp/test -k none --runmode single
 jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_ip]' /tmp/test/eve.json
 ```
 
@@ -3747,7 +3765,7 @@ neighbouring cases not to report and ordinary traffic):
 
 ```
 mkdir -p /tmp/test
-suricata -r {training} -S {local} -l /tmp/test -k none
+suricata -r {training} -S {local} -l /tmp/test -k none --runmode single
 jq -c 'select(.event_type=="alert") | [.alert.signature_id, .src_ip, .dest_ip]' /tmp/test/eve.json
 ```
 
@@ -3774,7 +3792,7 @@ form of a URI is in section @@ref:normalization@@.
   .http.url]'` sur le même `eve.json`.
 - `eve.json` n'est pas effacé d'un essai à l'autre, les alertes s'y ajoutent : videz `/tmp/test` avant
   chaque essai.
-- Ajoutez `--runmode single` à la commande de test : sinon plusieurs fils d'exécution traitent les
+- Gardez `--runmode single` dans la commande de test : sans lui, plusieurs fils d'exécution traitent les
   paquets dans le désordre, et les 8 tentatives étalées sur trois minutes alertent au hasard.
 - Une règle fausse est ignorée, avec un message : `nocase needs preceding content option` (un
   modificateur se place après son `content`), `no terminating ";" found` (il manque le dernier `;`).
@@ -3788,7 +3806,7 @@ form of a URI is in section @@ref:normalization@@.
   'select(.event_type=="http") | [.src_ip, .http.http_user_agent, .http.url]'` on the same `eve.json`.
 - `eve.json` is not erased between two tries, the alerts add up in it: empty `/tmp/test` before each
   try.
-- Add `--runmode single` to the test command: otherwise several threads process the packets out of
+- Keep `--runmode single` in the test command: without it, several threads process the packets out of
   order, and the 8 attempts spread over three minutes alert at random.
 - A wrong rule is ignored, with a message: `nocase needs preceding content option` (a modifier goes
   after its `content`), `no terminating ";" found` (the last `;` is missing).

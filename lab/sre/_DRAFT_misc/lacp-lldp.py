@@ -453,11 +453,13 @@ ip address add 192.0.2.10/24 dev bond0
 - Le **mode** ne change que sans membre : `ip link del bond0` (les membres sont libérés), puis
   recréer. Beaucoup d'options changent à chaud : `ip link set bond0 type bond min_links 1`,
   `arp_interval 200`, `primary eth0`... Retirer un membre : `ip link set eth1 nomaster`.
-- **Observer** : `cat /proc/net/bonding/bond0` (mode, membre actif, agrégateur actif : numéro,
-  nombre de ports, adresse MAC du partenaire ; pour chaque membre : son agrégateur, les LACPDU de
-  l'acteur et du partenaire), `ip -d link show bond0` (toutes les options), `ip -d link show eth0`
-  (état du membre), `ip -s link show eth0` (compteurs d'un membre), et les LACPDU elles-mêmes :
-  `tcpdump -n -e -vv -i eth0 ether proto 0x8809`.
+- **Observer** : `cat /proc/net/bonding/bond0` (mode, membre actif, état du lien de chaque membre),
+  `ip -d link show bond0` (toutes les options et, en LACP, l'agrégateur actif : numéro
+  `ad_aggregator`, nombre de ports `ad_num_ports`, adresse MAC du partenaire `ad_partner_mac`),
+  `ip -d link show eth0` (état du membre et, en LACP, son agrégateur `ad_aggregator_id` et les bits
+  d'état des LACPDU de l'acteur et du partenaire), `ip -s link show eth0` (compteurs d'un membre), et
+  les LACPDU elles-mêmes : `tcpdump -n -e -vv -i eth0 ether proto 0x8809`. Selon les droits du
+  conteneur, `/proc/net/bonding/bond0` peut taire l'agrégateur actif et les LACPDU.
 - En configuration permanente (paquet `ifenslave`), `/etc/network/interfaces` décrit le bond :
 
 ```
@@ -554,8 +556,9 @@ sous-interfaces VLAN d'un port ; un port passé en `rx-only` cesse d'émettre **
 | retirer un membre | `ip link set eth0 nomaster` |
 | changer une option | `ip link set bond0 type bond min_links 1` |
 | supprimer le bond | `ip link del bond0` |
-| état complet | `cat /proc/net/bonding/bond0` |
-| options du bond | `ip -d link show bond0` |
+| membre actif, état des liens | `cat /proc/net/bonding/bond0` |
+| options du bond, agrégateur LACP | `ip -d link show bond0` |
+| état LACP d'un membre | `ip -d link show eth0` |
 | compteurs d'un membre | `ip -s link show eth0` |
 | voir les LACPDU | `tcpdump -n -e -vv -i eth0 ether proto 0x8809` |
 | voir les LLDPDU | `tcpdump -n -e -v -i eth0 ether proto 0x88cc` |
@@ -984,7 +987,7 @@ le schéma. Chaque réseau du schéma est **un câble** entre deux machines.
             + tr("""
 - Les switchs (`ab_sw1`, `ab_sw2`, `lacp_sw`, `isl_sw1`, `isl_sw2`, `fix_sw`) sont des machines
   Linux dont un pont `br0` relie les ports. Ceux des sites `ab`, `lacp` et `fix` sont **déjà
-  configurés** : vous pouvez les observer (agrégat `po1`, `/proc/net/bonding/po1`, `bridge link`)
+  configurés** : vous pouvez les observer (agrégat `po1`, `ip -d link show po1`, `bridge link`)
   mais vous n'avez à les modifier qu'en partie 5. `lldpd` tourne sur tous les switchs.
 - Les adresses ci-dessus sont dans `/etc/hosts` de toutes les machines, sauf celles des serveurs
   et de l'agrégat, que vous poserez. Il n'y a pas de DNS.
@@ -1365,13 +1368,13 @@ switch, l'agrégat **`{sw_bond}`** est déjà configuré : mode `802.3ad`, `lacp
 
 1. Créez sur `lacp_srv` le bond **`{bond}`** en mode `802.3ad` avec `eth0` et `eth1`, en demandant
    des LACPDU rapides (`lacp_rate fast`) et une répartition par flux selon les adresses IP **et les
-   ports** ; donnez-lui l'adresse `{srv}`. Vérifiez dans `/proc/net/bonding/{bond}` que les deux
-   membres sont dans le **même agrégateur** et que le partenaire est bien `lacp_sw`, et que
-   `lacp_srv` joint `lacp_pc`.
+   ports** ; donnez-lui l'adresse `{srv}`. Vérifiez avec `ip -d link show {bond}` que les deux
+   membres sont dans le **même agrégateur** (`ad_num_ports`) et que le partenaire (`ad_partner_mac`)
+   est bien `lacp_sw`, et que `lacp_srv` joint `lacp_pc`.
 2. Mesurez le débit vers `lacp_pc` avec un flux (`iperf3 -c lacp_pc`) puis quatre (`iperf3 -c
    lacp_pc -P 4`) : chaque membre est bridé à 20 Mbit/s.
-3. Sur `lacp_srv`, arrêtez `eth1` (`ip link set eth1 down`) et observez `/proc/net/bonding/{sw_bond}`
-   sur `lacp_sw` pendant quelques secondes ; puis remettez `eth1` en marche.
+3. Sur `lacp_srv`, arrêtez `eth1` (`ip link set eth1 down`) et observez `ip -d link show {sw_bond}` et
+   `ip -d link show eth1` sur `lacp_sw` pendant quelques secondes ; puis remettez `eth1` en marche.
 
 L'évaluation vérifie l'agrégat aux deux bouts et envoie 64 flux UDP de `lacp_srv` vers `lacp_pc` :
 chacun des deux membres doit en transporter au moins {min_link}.
@@ -1409,7 +1412,7 @@ Avec la politique par défaut (`layer2`), tout le trafic vers `lacp_pc` prendrai
 un seul flux comme quatre plafonnent à ~19 Mbit/s. Avec `layer3+4`, quatre flux font ~38 Mbit/s.
 `eth1` arrêtée d'un seul côté : `lacp_sw` garde sa porteuse mais ne reçoit plus de LACPDU ; après
 3 s (3 × 1 s, `lacp_rate fast`), son `eth1` n'est plus synchronisée et elle quitte l'agrégateur
-quelques secondes plus tard (« Number of ports: 1 »). Un agrégat statique, lui, continuerait d'envoyer
+quelques secondes plus tard (`ad_num_ports 1`). Un agrégat statique, lui, continuerait d'envoyer
 la moitié des flux dans le câble mort.
 """).format(cmds=_code(self.net_scheme.cmds_lacp()))),
         )
@@ -1765,7 +1768,7 @@ Sur `fix_sw` :
 {sw_cmds}
 Les symptômes, dans l'ordre où on les rencontre : `po1` sans porteuse (`NO-CARRIER`, port `disabled`
 dans `bridge link`) car `min_links 3` avec au plus deux membres : coupure totale ; puis un
-partenaire `00:00:00:00:00:00` dans `/proc/net/bonding/po1` (le serveur en `balance-xor` n'envoie pas
+partenaire `00:00:00:00:00:00` dans `ip -d link show po1` (le serveur en `balance-xor` n'envoie pas
 de LACPDU) : chaque membre de `po1` est seul dans son agrégateur, les trames reçues hors de
 l'agrégateur actif sont jetées, une partie des flux (voire tout, ARP compris) disparaît ; enfin un
 agrégateur d'un seul port car `eth1` de `fix_sw` n'est pas membre de `po1`.
@@ -1781,7 +1784,7 @@ agrégateur d'un seul port car `eth1` de `fix_sw` n'est pas membre de `po1`.
             hash="3ba2317ee23f34a3",
             description=tr("Associez chaque symptôme à sa cause :\n\n")
             + tr("- `po1` de `fix_sw` n'a pas de porteuse (`NO-CARRIER`) : @@{outage:") + causes + no_tr("}@@\n")
-            + tr("- `/proc/net/bonding/po1` montre un partenaire `00:00:00:00:00:00` : @@{no_partner:") + causes
+            + tr("- `ip -d link show po1` montre un partenaire `00:00:00:00:00:00` : @@{no_partner:") + causes
             + no_tr("}@@\n")
             + tr("- les deux bouts parlent LACP, mais l'agrégateur de `fix_sw` n'a qu'un port : @@{one_port:")
             + causes + no_tr("}@@\n")
@@ -2176,11 +2179,13 @@ ip address add 192.0.2.10/24 dev bond0
 - Le **mode** ne change que sans membre : `ip link del bond0` (les membres sont libérés), puis
   recréer. Beaucoup d'options changent à chaud : `ip link set bond0 type bond min_links 1`,
   `arp_interval 200`, `primary eth0`... Retirer un membre : `ip link set eth1 nomaster`.
-- **Observer** : `cat /proc/net/bonding/bond0` (mode, membre actif, agrégateur actif : numéro,
-  nombre de ports, adresse MAC du partenaire ; pour chaque membre : son agrégateur, les LACPDU de
-  l'acteur et du partenaire), `ip -d link show bond0` (toutes les options), `ip -d link show eth0`
-  (état du membre), `ip -s link show eth0` (compteurs d'un membre), et les LACPDU elles-mêmes :
-  `tcpdump -n -e -vv -i eth0 ether proto 0x8809`.
+- **Observer** : `cat /proc/net/bonding/bond0` (mode, membre actif, état du lien de chaque membre),
+  `ip -d link show bond0` (toutes les options et, en LACP, l'agrégateur actif : numéro
+  `ad_aggregator`, nombre de ports `ad_num_ports`, adresse MAC du partenaire `ad_partner_mac`),
+  `ip -d link show eth0` (état du membre et, en LACP, son agrégateur `ad_aggregator_id` et les bits
+  d'état des LACPDU de l'acteur et du partenaire), `ip -s link show eth0` (compteurs d'un membre), et
+  les LACPDU elles-mêmes : `tcpdump -n -e -vv -i eth0 ether proto 0x8809`. Selon les droits du
+  conteneur, `/proc/net/bonding/bond0` peut taire l'agrégateur actif et les LACPDU.
 - En configuration permanente (paquet `ifenslave`), `/etc/network/interfaces` décrit le bond :
 
 ```
@@ -2210,11 +2215,14 @@ ip address add 192.0.2.10/24 dev bond0
 - The **mode** only changes without members: `ip link del bond0` (the members are released), then
   create it again. Many options change on the fly: `ip link set bond0 type bond min_links 1`,
   `arp_interval 200`, `primary eth0`... Removing a member: `ip link set eth1 nomaster`.
-- **Observing**: `cat /proc/net/bonding/bond0` (mode, active member, active aggregator: number,
-  number of ports, MAC address of the partner; for each member: its aggregator, the LACPDUs of
-  the actor and of the partner), `ip -d link show bond0` (every option), `ip -d link show eth0`
-  (state of the member), `ip -s link show eth0` (counters of a member), and the LACPDUs
-  themselves: `tcpdump -n -e -vv -i eth0 ether proto 0x8809`.
+- **Observing**: `cat /proc/net/bonding/bond0` (mode, active member, link state of each member),
+  `ip -d link show bond0` (every option and, with LACP, the active aggregator: number
+  `ad_aggregator`, number of ports `ad_num_ports`, MAC address of the partner `ad_partner_mac`),
+  `ip -d link show eth0` (state of the member and, with LACP, its aggregator `ad_aggregator_id` and
+  the state bits of the LACPDUs of the actor and of the partner), `ip -s link show eth0` (counters of
+  a member), and the LACPDUs themselves: `tcpdump -n -e -vv -i eth0 ether proto 0x8809`. Depending on
+  the rights of the container, `/proc/net/bonding/bond0` may leave out the active aggregator and the
+  LACPDUs.
 - In a permanent configuration (package `ifenslave`), `/etc/network/interfaces` describes the
   bond:
 
@@ -2378,8 +2386,9 @@ LLDPDU (the neighbour keeps the old information for up to 120 s), whereas stoppi
 | retirer un membre | `ip link set eth0 nomaster` |
 | changer une option | `ip link set bond0 type bond min_links 1` |
 | supprimer le bond | `ip link del bond0` |
-| état complet | `cat /proc/net/bonding/bond0` |
-| options du bond | `ip -d link show bond0` |
+| membre actif, état des liens | `cat /proc/net/bonding/bond0` |
+| options du bond, agrégateur LACP | `ip -d link show bond0` |
+| état LACP d'un membre | `ip -d link show eth0` |
 | compteurs d'un membre | `ip -s link show eth0` |
 | voir les LACPDU | `tcpdump -n -e -vv -i eth0 ether proto 0x8809` |
 | voir les LLDPDU | `tcpdump -n -e -v -i eth0 ether proto 0x88cc` |
@@ -2398,8 +2407,9 @@ LLDPDU (the neighbour keeps the old information for up to 120 s), whereas stoppi
 | remove a member | `ip link set eth0 nomaster` |
 | change an option | `ip link set bond0 type bond min_links 1` |
 | delete the bond | `ip link del bond0` |
-| full state | `cat /proc/net/bonding/bond0` |
-| options of the bond | `ip -d link show bond0` |
+| active member, link states | `cat /proc/net/bonding/bond0` |
+| options of the bond, LACP aggregator | `ip -d link show bond0` |
+| LACP state of a member | `ip -d link show eth0` |
 | counters of a member | `ip -s link show eth0` |
 | see the LACPDUs | `tcpdump -n -e -vv -i eth0 ether proto 0x8809` |
 | see the LLDPDUs | `tcpdump -n -e -v -i eth0 ether proto 0x88cc` |
@@ -2451,7 +2461,7 @@ the schema. Each network of the schema is **a cable** between two machines.
     """
 - Les switchs (`ab_sw1`, `ab_sw2`, `lacp_sw`, `isl_sw1`, `isl_sw2`, `fix_sw`) sont des machines
   Linux dont un pont `br0` relie les ports. Ceux des sites `ab`, `lacp` et `fix` sont **déjà
-  configurés** : vous pouvez les observer (agrégat `po1`, `/proc/net/bonding/po1`, `bridge link`)
+  configurés** : vous pouvez les observer (agrégat `po1`, `ip -d link show po1`, `bridge link`)
   mais vous n'avez à les modifier qu'en partie 5. `lldpd` tourne sur tous les switchs.
 - Les adresses ci-dessus sont dans `/etc/hosts` de toutes les machines, sauf celles des serveurs
   et de l'agrégat, que vous poserez. Il n'y a pas de DNS.
@@ -2479,7 +2489,7 @@ link`), les voisins LLDP vus **par les équipements d'en face**, lance des `ping
 """: """
 - The switches (`ab_sw1`, `ab_sw2`, `lacp_sw`, `isl_sw1`, `isl_sw2`, `fix_sw`) are Linux
   machines whose ports are joined by a bridge `br0`. Those of the sites `ab`, `lacp` and `fix` are
-  **already configured**: you can observe them (aggregate `po1`, `/proc/net/bonding/po1`,
+  **already configured**: you can observe them (aggregate `po1`, `ip -d link show po1`,
   `bridge link`) but you only have to modify them in part 5. `lldpd` runs on every switch.
 - The addresses above are in `/etc/hosts` of every machine, except those of the servers and of
   the aggregate, which you will set. There is no DNS.
@@ -2999,13 +3009,13 @@ switch, l'agrégat **`{sw_bond}`** est déjà configuré : mode `802.3ad`, `lacp
 
 1. Créez sur `lacp_srv` le bond **`{bond}`** en mode `802.3ad` avec `eth0` et `eth1`, en demandant
    des LACPDU rapides (`lacp_rate fast`) et une répartition par flux selon les adresses IP **et les
-   ports** ; donnez-lui l'adresse `{srv}`. Vérifiez dans `/proc/net/bonding/{bond}` que les deux
-   membres sont dans le **même agrégateur** et que le partenaire est bien `lacp_sw`, et que
-   `lacp_srv` joint `lacp_pc`.
+   ports** ; donnez-lui l'adresse `{srv}`. Vérifiez avec `ip -d link show {bond}` que les deux
+   membres sont dans le **même agrégateur** (`ad_num_ports`) et que le partenaire (`ad_partner_mac`)
+   est bien `lacp_sw`, et que `lacp_srv` joint `lacp_pc`.
 2. Mesurez le débit vers `lacp_pc` avec un flux (`iperf3 -c lacp_pc`) puis quatre (`iperf3 -c
    lacp_pc -P 4`) : chaque membre est bridé à 20 Mbit/s.
-3. Sur `lacp_srv`, arrêtez `eth1` (`ip link set eth1 down`) et observez `/proc/net/bonding/{sw_bond}`
-   sur `lacp_sw` pendant quelques secondes ; puis remettez `eth1` en marche.
+3. Sur `lacp_srv`, arrêtez `eth1` (`ip link set eth1 down`) et observez `ip -d link show {sw_bond}` et
+   `ip -d link show eth1` sur `lacp_sw` pendant quelques secondes ; puis remettez `eth1` en marche.
 
 L'évaluation vérifie l'agrégat aux deux bouts et envoie 64 flux UDP de `lacp_srv` vers `lacp_pc` :
 chacun des deux membres doit en transporter au moins {min_link}.
@@ -3017,13 +3027,13 @@ On the switch side, the aggregate **`{sw_bond}`** is already configured: mode `8
 
 1. Create on `lacp_srv` the bond **`{bond}`** in `802.3ad` mode with `eth0` and `eth1`, asking for
    fast LACPDUs (`lacp_rate fast`) and a per-flow spreading according to the IP addresses **and the
-   ports**; give it the address `{srv}`. Check in `/proc/net/bonding/{bond}` that both members are
-   in the **same aggregator** and that the partner is indeed `lacp_sw`, and that `lacp_srv` reaches
-   `lacp_pc`.
+   ports**; give it the address `{srv}`. Check with `ip -d link show {bond}` that both members are
+   in the **same aggregator** (`ad_num_ports`) and that the partner (`ad_partner_mac`) is indeed
+   `lacp_sw`, and that `lacp_srv` reaches `lacp_pc`.
 2. Measure the throughput towards `lacp_pc` with one flow (`iperf3 -c lacp_pc`) then four (`iperf3 -c
    lacp_pc -P 4`): each member is capped at 20 Mbit/s.
-3. On `lacp_srv`, set `eth1` down (`ip link set eth1 down`) and watch `/proc/net/bonding/{sw_bond}`
-   on `lacp_sw` for a few seconds; then bring `eth1` back up.
+3. On `lacp_srv`, set `eth1` down (`ip link set eth1 down`) and watch `ip -d link show {sw_bond}` and
+   `ip -d link show eth1` on `lacp_sw` for a few seconds; then bring `eth1` back up.
 
 The evaluation checks the aggregate at both ends and sends 64 UDP flows from `lacp_srv` to
 `lacp_pc`: each of the two members must carry at least {min_link} of them.
@@ -3084,7 +3094,7 @@ Avec la politique par défaut (`layer2`), tout le trafic vers `lacp_pc` prendrai
 un seul flux comme quatre plafonnent à ~19 Mbit/s. Avec `layer3+4`, quatre flux font ~38 Mbit/s.
 `eth1` arrêtée d'un seul côté : `lacp_sw` garde sa porteuse mais ne reçoit plus de LACPDU ; après
 3 s (3 × 1 s, `lacp_rate fast`), son `eth1` n'est plus synchronisée et elle quitte l'agrégateur
-quelques secondes plus tard (« Number of ports: 1 »). Un agrégat statique, lui, continuerait d'envoyer
+quelques secondes plus tard (`ad_num_ports 1`). Un agrégat statique, lui, continuerait d'envoyer
 la moitié des flux dans le câble mort.
 """: """
 **Solution** on `lacp_srv`:
@@ -3093,7 +3103,7 @@ With the default policy (`layer2`), all the traffic towards `lacp_pc` would take
 one flow and four flows alike top out at ~19 Mbit/s. With `layer3+4`, four flows reach ~38 Mbit/s.
 `eth1` set down on one side only: `lacp_sw` keeps its carrier but no longer receives LACPDUs; after
 3 s (3 × 1 s, `lacp_rate fast`), its `eth1` is no longer synchronised and it leaves the aggregator
-a few seconds later ("Number of ports: 1"). A static aggregate, on the other hand, would keep
+a few seconds later (`ad_num_ports 1`). A static aggregate, on the other hand, would keep
 sending half of the flows into the dead cable.
 """,
     "Les LACPDU": "The LACPDUs",
@@ -3555,7 +3565,7 @@ Sur `fix_sw` :
 {sw_cmds}
 Les symptômes, dans l'ordre où on les rencontre : `po1` sans porteuse (`NO-CARRIER`, port `disabled`
 dans `bridge link`) car `min_links 3` avec au plus deux membres : coupure totale ; puis un
-partenaire `00:00:00:00:00:00` dans `/proc/net/bonding/po1` (le serveur en `balance-xor` n'envoie pas
+partenaire `00:00:00:00:00:00` dans `ip -d link show po1` (le serveur en `balance-xor` n'envoie pas
 de LACPDU) : chaque membre de `po1` est seul dans son agrégateur, les trames reçues hors de
 l'agrégateur actif sont jetées, une partie des flux (voire tout, ARP compris) disparaît ; enfin un
 agrégateur d'un seul port car `eth1` de `fix_sw` n'est pas membre de `po1`.
@@ -3566,7 +3576,7 @@ On `fix_sw`:
 {sw_cmds}
 The symptoms, in the order in which they show up: `po1` without a carrier (`NO-CARRIER`, port
 `disabled` in `bridge link`) because of `min_links 3` with at most two members: total outage; then
-a partner `00:00:00:00:00:00` in `/proc/net/bonding/po1` (the server in `balance-xor` sends no
+a partner `00:00:00:00:00:00` in `ip -d link show po1` (the server in `balance-xor` sends no
 LACPDU): each member of `po1` is alone in its aggregator, the frames received outside the active
 aggregator are dropped, part of the flows (or even everything, ARP included) vanishes; finally an
 aggregator of a single port because `eth1` of `fix_sw` is not a member of `po1`.
@@ -3579,7 +3589,7 @@ aggregator of a single port because `eth1` of `fix_sw` is not a member of `po1`.
 
 """,
     "- `po1` de `fix_sw` n'a pas de porteuse (`NO-CARRIER`) : @@{outage:": "- `po1` of `fix_sw` has no carrier (`NO-CARRIER`): @@{outage:",
-    "- `/proc/net/bonding/po1` montre un partenaire `00:00:00:00:00:00` : @@{no_partner:": "- `/proc/net/bonding/po1` shows a partner `00:00:00:00:00:00`: @@{no_partner:",
+    "- `ip -d link show po1` montre un partenaire `00:00:00:00:00:00` : @@{no_partner:": "- `ip -d link show po1` shows a partner `00:00:00:00:00:00`: @@{no_partner:",
     "- les deux bouts parlent LACP, mais l'agrégateur de `fix_sw` n'a qu'un port : @@{one_port:": "- both ends speak LACP, but the aggregator of `fix_sw` has only one port: @@{one_port:",
     """
 **Indice 1.** La fin de la section @@ref:lacp@@ dit ce que devient un membre qui ne reçoit pas de

@@ -464,6 +464,38 @@ class TestGrade:
         assert grades['answer_tag_count'][0] == grades['answer_revision'][0] == 0
         assert grades['stable_same_digest'][0] == 6
 
+    @pytest.mark.parametrize('entries, points', [
+        # what `podman info` printed for drop-ins with which a pull from the registry works...
+        ({"{host}:{port}": ("{host}:{port}", True)}, 2),
+        ({"{host}": ("{host}", True)}, 2),
+        # ... and with which it fails, or works for one repository only
+        ({}, 0),
+        ({"{host}:{port}": ("{host}:{port}", False)}, 0),
+        ({"{host}": ("{host}", True), "{host}:{port}": ("{host}:{port}", False)}, 0),
+        ({"{short}": ("{short}", True)}, 0),
+        ({"docker.io": ("docker.io", True)}, 0),
+        ({"{host}": ("{host}:{port}", True)}, 0),
+        ({"{host}:{port}": ("localhost:5000", True)}, 0),
+        ({"*.{host}": ("", True)}, 0),
+        ({"{host}:{port}/{tool}": ("{host}:{port}/{tool}", True)}, 0),
+    ])
+    def test_the_drop_in_must_cover_the_registry(self, lab, data, entries, points, tmp_pub_dir):
+        host, _, port = data.registry.partition(':')
+        names = dict(host=host, port=port, short=host[:-1], tool=data.tool)
+        registries = {prefix.format(**names): {
+            "Prefix": prefix.format(**names), "Location": location.format(**names), "Insecure": insecure,
+            "PullFromMirror": "", "Mirrors": None, "Blocked": False, "MirrorByDigestOnly": False}
+            for prefix, (location, insecure) in entries.items()}
+        outputs = _synthetic(lab, data, {'part2'})
+
+        def with_registries(machine, command, step):
+            out, code = outputs(machine, command, step)
+            if machine == 'host1' and '=== registries' in out:
+                out = re.sub(r'(=== registries\n).*\n', lambda m: m[1] + json.dumps(registries) + '\n', out)
+            return out, code
+
+        assert _grades(_simulate(lab, data, with_registries))['registry_insecure'] == (points, 2)
+
     def test_forms_have_their_final_cheat_answers(self, lab, data, tmp_pub_dir):
         grade = _simulate(lab, data, _nothing)
         final = grade.get_cheat_answers('final')

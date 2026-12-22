@@ -661,8 +661,8 @@ class Grade(Grade0):
         mangle = ttl_rules(get_mangle_rules(self, 'b2'))
         default_ttl_m5 = get_sysctl_int(self, 'm5', 'net.ipv4.ip_default_ttl')
 
-        def ping(src, dest):
-            out, _ = self.test(src, f"ping -c 2 -w 4 {dest.ip}", allow_error=True)
+        def ping(src, dest, options="-c 2 -w 4"):
+            out, _ = self.test(src, f"ping {options} {dest.ip}", allow_error=True)
             return 'bytes from' in (out or '')
 
         p = {
@@ -672,7 +672,10 @@ class Grade(Grade0):
             'm1_m3': ping('m1', d.ips.m3), 'm1_m5': ping('m1', d.ips.m5),
             'm1_m2': ping('m1', d.ips.m2), 'm3_m6': ping('m3', d.ips.m6),
             'm7_m1': ping('m7', d.ips.m1), 'm7_m2': ping('m7', d.ips.m2),
-            'm3_router2': ping('m3', d.ips.router2_odd), 'm4_router2': ping('m4', d.ips.router2_even),
+            # b2 routes the packets of m3 (question 8) and sends it ICMP redirects, as router2 is on the network of
+            # m3: with -w, ping stops at the first one, before the reply
+            'm3_router2': ping('m3', d.ips.router2_odd, options="-c 3 -W 2"),
+            'm4_router2': ping('m4', d.ips.router2_even),
         }
         http, alt = HTTP_PORTS
         e = {
@@ -856,10 +859,10 @@ Sur l'interface `eth0` de `b1` et de `b2`, créez les deux sous-interfaces VLAN 
 - `{b2_odd}` à `eth0.{odd}` sur `b2`.
 
 Montez toutes les interfaces et vérifiez que `b1` et `b2` se joignent **à travers le VLAN
-{odd}** (`ping {b2_odd}` depuis `b1`). Pendant ces pings, capturez sur `b1` avec `tcpdump -e -n
+{odd}** (`ping {b2_odd_ip}` depuis `b1`). Pendant ces pings, capturez sur `b1` avec `tcpdump -e -n
 -i eth0 icmp`, puis avec `tcpdump -e -n -i eth0.{odd} icmp` (ou Wireshark). Quelle différence y
 a-t-il entre les deux captures ?
-""").format(odd=VLAN_ODD, even=VLAN_EVEN, b1_odd=d.ips.b1_odd, b2_odd=d.ips.b2_odd)
+""").format(odd=VLAN_ODD, even=VLAN_EVEN, b1_odd=d.ips.b1_odd, b2_odd=d.ips.b2_odd, b2_odd_ip=d.ips.b2_odd.ip)
             + hint(tr("""
 **Indice 1.** Les commandes, de la création de la sous-interface à son adresse, sont au début de la
 section @@ref:subinterfaces@@ ; la lecture d'une capture avec `tcpdump -e`, à sa fin.
@@ -915,8 +918,9 @@ trames qu'aux ports membres du VLAN {odd}.
 
 - Réponses : étiquette sur `eth0` seulement ; VLAN {odd} ; 4 octets.
 - L'évaluation vérifie `eth0.{odd}` / `eth0.{even}` (`ip -d link` : `vlan id`), le `ping` de `b1` vers
-  `{b2_odd}` et le formulaire.
-""").format(cmds=_lines(self.net_scheme.cmds_vlan('b1')), b2_odd=d.ips.b2_odd, odd=VLAN_ODD, even=VLAN_EVEN)),
+  `{b2_odd_ip}` et le formulaire.
+""").format(cmds=_lines(self.net_scheme.cmds_vlan('b1')), b2_odd=d.ips.b2_odd, b2_odd_ip=d.ips.b2_odd.ip,
+            odd=VLAN_ODD, even=VLAN_EVEN)),
             cheat_answers={"final": q2_answers},
         )
 
@@ -2357,7 +2361,7 @@ Sur l'interface `eth0` de `b1` et de `b2`, créez les deux sous-interfaces VLAN 
 - `{b2_odd}` à `eth0.{odd}` sur `b2`.
 
 Montez toutes les interfaces et vérifiez que `b1` et `b2` se joignent **à travers le VLAN
-{odd}** (`ping {b2_odd}` depuis `b1`). Pendant ces pings, capturez sur `b1` avec `tcpdump -e -n
+{odd}** (`ping {b2_odd_ip}` depuis `b1`). Pendant ces pings, capturez sur `b1` avec `tcpdump -e -n
 -i eth0 icmp`, puis avec `tcpdump -e -n -i eth0.{odd} icmp` (ou Wireshark). Quelle différence y
 a-t-il entre les deux captures ?
 """: """
@@ -2368,7 +2372,7 @@ On the `eth0` interface of `b1` and of `b2`, create the two VLAN sub-interfaces 
 - `{b2_odd}` to `eth0.{odd}` on `b2`.
 
 Bring all the interfaces up and check that `b1` and `b2` reach each other **through VLAN
-{odd}** (`ping {b2_odd}` from `b1`). During these pings, capture on `b1` with
+{odd}** (`ping {b2_odd_ip}` from `b1`). During these pings, capture on `b1` with
 `tcpdump -e -n -i eth0 icmp`, then with `tcpdump -e -n -i eth0.{odd} icmp` (or Wireshark). What
 is the difference between the two captures?
 """,
@@ -2461,7 +2465,7 @@ trames qu'aux ports membres du VLAN {odd}.
 
 - Réponses : étiquette sur `eth0` seulement ; VLAN {odd} ; 4 octets.
 - L'évaluation vérifie `eth0.{odd}` / `eth0.{even}` (`ip -d link` : `vlan id`), le `ping` de `b1` vers
-  `{b2_odd}` et le formulaire.
+  `{b2_odd_ip}` et le formulaire.
 """: """
 **Solution.** On `b1` (the same on `b2` with `{b2_odd}`):
 
@@ -2476,7 +2480,7 @@ frames only to the ports that are members of VLAN {odd}.
 
 - Answers: tag on `eth0` only; VLAN {odd}; 4 bytes.
 - The evaluation checks `eth0.{odd}` / `eth0.{even}` (`ip -d link`: `vlan id`), the `ping` from
-  `b1` to `{b2_odd}` and the form.
+  `b1` to `{b2_odd_ip}` and the form.
 """,
     "b1 joint toujours b2 et router sur le réseau trunk (trames non étiquetées) une fois les sous-interfaces VLAN créées": "b1 still reaches b2 and router on the trunk network (untagged frames) once the VLAN sub-interfaces are created",
     "eth0.{odd} et eth0.{even} (type vlan, bons identifiants, up) sur b1 et sur b2": "eth0.{odd} and eth0.{even} (type vlan, right identifiers, up) on b1 and on b2",

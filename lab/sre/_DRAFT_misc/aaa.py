@@ -22,7 +22,9 @@ EAP-TLS) on ``radius``; 6. 802.1X on ``sw`` with ``nac``; 7. administering the r
 ``LAB.CORP.LAN`` on ``kdc2`` and a one-way trust towards ``CORP.LAN``.
 """
 import random
+import re
 import secrets
+import shlex
 import string
 from dataclasses import dataclass, field
 from ipaddress import IPv4Interface, IPv4Network
@@ -39,13 +41,13 @@ from openldap import (
     render_slapd_config_ldif, ssha_hash,
 )
 from radius import (
-    CERT_DIR, CLIENTS_FILE, FREERADIUS_DIR, HUNTGROUPS_FILE, LOCALHOST_SECRET, USERS_FILE, Raw, auth_attrs,
-    get_detail_records, ldap_group_policy, normalize_station_id, radius_request, random_base32_secret,
-    render_client, render_default_site, render_eap_module, render_huntgroup, render_ldap_module,
+    CERT_DIR, CLIENTS_FILE, DETAIL_DIR, FREERADIUS_DIR, HUNTGROUPS_FILE, LOCALHOST_SECRET, USERS_FILE, Raw, auth_attrs,
+    get_detail_records, ldap_group_policy, normalize_station_id, parse_radclient, radclient_cmd, radius_request,
+    random_base32_secret, render_client, render_default_site, render_eap_module, render_huntgroup, render_ldap_module,
     render_users_entry, reset_cmd, restart_cmd, totp_shell,
 )
 from dot1x import (
-    PAE_GROUP_ADDRESS, eapol_test, get_all_sta, get_wpa_status, render_action_script, render_hostapd_wired,
+    PAE_GROUP_ADDRESS, WPA_CTRL, eapol_test, get_all_sta, get_wpa_status, render_action_script, render_hostapd_wired,
     render_network_block, render_port_control_nft, render_wpa_supplicant_wired, station_authorized,
     supplicant_authorized,
 )
@@ -104,6 +106,7 @@ PC2_KEY = "/etc/ssl/corp/pc2.key"
 PORT_TABLE, PORT_SET = "dot1x", "authorized"
 ACTION_SCRIPT = "/usr/local/sbin/dot1x-port"
 WPA_CONF = "/etc/wpa_supplicant/wpa_supplicant-wired-eth0.conf"
+DOT1X_WAIT = 40                          # seconds the states of part 6 wait at most for the ports to open
 PAM_RADIUS_CONF = "/etc/pam_radius_auth.conf"
 
 # LDAP (the reference directory of part 2) -----------------------------------------------------
@@ -1171,7 +1174,9 @@ Créer un royaume de zéro : `krb5.conf` et `kdc.conf` qui le nomment, `kadm5.ac
         """Part 6: hostapd on the three access ports of sw (nac for authentication and accounting),
         the nftables port control filled by the hostapd_cli action script, then (next step: the
         authenticators must listen before the supplicants send their EAPOL-Start) the supplicants of
-        pc1 (PEAP) and pc2 (EAP-TLS)."""
+        pc1 (PEAP) and pc2 (EAP-TLS).  The supplicant only starts the exchange about two seconds after its
+        restart: the state waits (at most DOT1X_WAIT seconds) for what an evaluation reads, the ports of
+        pc1 and pc2 open and the accounting Start of pc1 received by nac."""
         d, m = self.data, 'sw'
         ports = [ACCESS_PORTS[pc] for pc in PCS]
         self.cmd(m, "systemctl stop 'hostapd@*' 2>/dev/null; pkill -x hostapd_cli 2>/dev/null; "
@@ -1195,6 +1200,8 @@ Créer un royaume de zéro : `krb5.conf` et `kdc.conf` qui le nomment, `kadm5.ac
                                  client_cert=PC2_CERT, private_key=PC2_KEY)), permissions=0o600, step=step + 1)
         for pc in ('pc1', 'pc2'):
             self.cmd(pc, "systemctl restart wpa_supplicant-wired@eth0", step=step + 1)
+            self.cmd(pc, wait_until_cmd(port_open_condition(d.ip('radius'))), step=step + 1)
+        self.cmd('nac', wait_until_cmd(accounting_start_condition(mac_text(d.macs.pc1))), step=step + 1)
 
     def realm_admin_solution(self, step: int = 1) -> None:
         """Part 7: the policy, the two new users, the helpdesk and its rights, the leaver disabled."""
@@ -1322,6 +1329,25 @@ Créer un royaume de zéro : `krb5.conf` et `kdc.conf` qui le nomment, `kadm5.ac
         self.bonus_solution()
 
 
+def wait_until_cmd(condition: str, seconds: int = DOT1X_WAIT) -> str:
+    """Wait until the shell *condition* is true, *seconds* at most: always ends, and always with status 0."""
+    loop = f"until {condition}; do sleep 0.5; done"
+    return f"timeout -k 2 {seconds} sh -c {shlex.quote(loop)} >/dev/null 2>&1; true"
+
+
+def port_open_condition(target_ip: str) -> str:
+    """On pc1 / pc2: the supplicant authenticated, and *target_ip* answers through the port of the switch."""
+    return (f"wpa_cli -p {WPA_CTRL} -i eth0 status | grep -cE '^(suppPortStatus=Authorized|EAP state=SUCCESS)$' "
+            f"| grep -qx 2 && ping -c 1 -W 0.5 {target_ip}")
+
+
+def accounting_start_condition(mac: str) -> str:
+    """On nac: an accounting record (a paragraph of the detail files) is the ``Start`` of the station *mac*."""
+    station = mac.replace(':', '-').upper()
+    return (f"awk -v RS= '/Acct-Status-Type = Start/ && /Calling-Station-Id = \"{station}\"/ {{f = 1}} "
+            f"END {{exit !f}}' {DETAIL_DIR}/*/detail-*")
+
+
 # ---------------------------------------------------------------------------
 # Grade
 # ---------------------------------------------------------------------------
@@ -1360,16 +1386,29 @@ def _concat(first, parts):
     return text
 
 
-def logoff_cycle_cmd(target_ip: str) -> str:
+def logoff_cycle_cmd(target_ip: str, wait: int = 2, tries: int = 10) -> str:
     """On pc1: is the lan reachable, then after an EAPOL-Logoff, then after a new authentication
     (``logon``, which also puts the supplicant back whatever happens): three ``KEY=open|closed``
-    lines."""
+    lines.  The logon comes *wait* seconds + two pings after the logoff: when it comes too early, the
+    supplicant and hostapd miss each other and the port only opens half a minute later."""
+    loop = " ".join(str(i) for i in range(1, tries + 1))
     wpa = "wpa_cli -p /var/run/wpa_supplicant -i eth0"
     reach = f"ping -c 1 -W 1 {target_ip} >/dev/null 2>&1"
-    return (f"{reach} && echo BEFORE=open || echo BEFORE=closed; {wpa} logoff >/dev/null 2>&1; sleep 2; "
+    return (f"{reach} && echo BEFORE=open || echo BEFORE=closed; {wpa} logoff >/dev/null 2>&1; sleep {wait}; "
             f"ping -c 2 -W 1 {target_ip} >/dev/null 2>&1 && echo LOGOFF=open || echo LOGOFF=closed; "
-            f"{wpa} logon >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10; do {reach} && break; sleep 1; done; "
+            f"{wpa} logon >/dev/null 2>&1; for i in {loop}; do {reach} && break; sleep 1; done; "
             f"{reach} && echo LOGON=open || echo LOGON=closed")
+
+
+def totp_retry_cmd(attrs_now, attrs_previous, max_wait: int = 20) -> str:
+    """On radius: the requests of remy with codes that have not been used yet.  The ``totp`` module refuses a code
+    it has already accepted, so the code of the moment is refused to the grader when the student has just tried it:
+    here the code of the moment again (it may have changed), that of the previous step (still accepted), then, when
+    it comes within *max_wait* seconds, that of the next step.  Stops at the first Access-Accept."""
+    now, previous = (radclient_cmd('127.0.0.1', LOCALHOST_SECRET, attrs) for attrs in (attrs_now, attrs_previous))
+    stop = 'case "$r" in *"Received Access-Accept"*) exit 0;; esac'
+    return (f'r=$({now}); echo "$r"; {stop}; r=$({previous}); echo "$r"; {stop}; '
+            f's=$((30 - $(date +%s) % 30)); [ $s -le {max_wait} ] || exit 0; sleep $((s + 1)); {now}')
 
 
 def parse_marks(text: str) -> Dict[str, str]:
@@ -1418,9 +1457,10 @@ class Grade(Grade0):
         mac = {pc: mac_text(getattr(d.macs, pc)) for pc in PCS}
 
         # ---------------- diagnostics kept in the archive ------------------------------------
-        for c in ("freeradius -XC 2>&1 | tail -n 4", "tail -n 25 /var/log/freeradius/radius.log",
-                  f"ls -l {FREERADIUS_DIR}/mods-enabled/ {FREERADIUS_DIR}/certs/"):
+        for c in ("freeradius -XC 2>&1 | tail -n 4", "tail -n 25 /var/log/freeradius/radius.log"):
             self.test('radius', c, allow_error=True)
+        radius_files, _ = self.test('radius', f"ls -l {FREERADIUS_DIR}/mods-enabled/ {FREERADIUS_DIR}/certs/",
+                                    allow_error=True)
         for c in ("nft list ruleset", "systemctl is-active hostapd@eth1 hostapd@eth2 hostapd@eth3",
                   "pgrep -a hostapd_cli; pgrep -a hostapd", "journalctl -u 'hostapd@*' --no-pager | tail -n 20"):
             self.test('sw', c, allow_error=True)
@@ -1454,6 +1494,13 @@ class Grade(Grade0):
         r_totp_alone = radius_request(self, *local, auth_attrs("remy", P("remy")))
         r_totp_future = radius_request(self, *local, auth_attrs(
             "remy", (P("remy"), totp_shell(d.totp_secret, "now + 10 minutes"))))
+        # everything is in place and the code is refused: the student may have used it just before
+        if r_totp.rejected and r_totp_alone.rejected and re.search(r"(?m) totp( ->.*)?$", radius_files or ""):
+            out, _ = self.test('radius', totp_retry_cmd(
+                auth_attrs("remy", (P("remy"), totp_shell(d.totp_secret))),
+                auth_attrs("remy", (P("remy"), totp_shell(d.totp_secret, "now - 30 seconds")))),
+                step=3, timeout=45, allow_error=True)
+            r_totp = parse_radclient(out)
 
         # ---------------- part 4: router -------------------------------------------------------------
         nas = [("NAS-IP-Address", d.ip('router'))]
@@ -1529,6 +1576,13 @@ class Grade(Grade0):
         reach = {pc: pings[pc] == 0 for pc in PCS}
         cycle = parse_marks(cycle_out)
         logoff_closes = (dot1x_ok['pc1'] and cycle.get("BEFORE") == "open" and cycle.get("LOGOFF") == "closed")
+        logon_reopens = logoff_closes and cycle.get("LOGON") == "open"
+        if logoff_closes and cycle.get("LOGON") == "closed":
+            # the logon may have come too early: a second cycle, with a longer wait
+            out, _ = self.test('pc1', logoff_cycle_cmd(d.ip('radius'), wait=6, tries=5), step=3, timeout=40,
+                               allow_error=True)
+            retry = parse_marks(out)
+            logon_reopens = retry.get("LOGOFF") == "closed" and retry.get("LOGON") == "open"
         acct_start = any(_norm(r.get("acct-status-type")) == "start"
                          and normalize_station_id(r.get("calling-station-id", "")) == mac['pc1']
                          for r in accounting)
@@ -2073,7 +2127,8 @@ authenticate {
 }
 """) + tr("""
 Évaluation : `totp_accepted` (3), `totp_password_alone` (2), `totp_wrong_code` (1, le code d'une autre
-heure).
+heure). Quand le code du moment est refusé (le module refuse un code déjà accepté, par exemple celui que
+l'étudiant vient d'essayer), l'évaluation essaie aussi le code précédent, puis le suivant.
 """)),
         )
         self.add_grade_element(title=no_tr("totp_accepted"), max_grade=3, grade_part=part3,
@@ -2659,7 +2714,7 @@ l'adresse MAC de `pc1` dans `Calling-Station-Id`).
         self.add_grade_element(title=no_tr("dot1x_logoff_closes"), max_grade=2, grade_part=part6,
                                grade=2 * int(logoff_closes), description=tr("le port de pc1 se ferme après logoff"))
         self.add_grade_element(title=no_tr("dot1x_logon_reopens"), max_grade=1, grade_part=part6,
-                               grade=int(logoff_closes and cycle.get("LOGON") == "open"),
+                               grade=int(logon_reopens),
                                description=tr("le port de pc1 se rouvre après logon"))
         self.add_grade_element(title=no_tr("dot1x_accounting"), max_grade=3, grade_part=part6,
                                grade=3 * int(acct_start), description=tr("comptabilité : Start de pc1 reçu par nac"))
@@ -2668,12 +2723,13 @@ l'adresse MAC de `pc1` dans `Calling-Station-Id`).
             title=tr("Observer EAPOL"),
             hash="8ab543deeb952fb9",
             description=tr("""
-Sur `sw`, capturez sur le port de `pc1` (`tcpdump -i eth1 -e -n -vv ether proto 0x888e`) pendant un
-`wpa_cli -i eth0 logoff` puis `logon` sur `pc1` (section @@ref:dot1x@@).
+`pc1` étant authentifié, capturez sur `sw`, sur son port (`tcpdump -i eth1 -e -n -vv ether proto 0x888e`),
+pendant que vous relancez son supplicant (`systemctl restart wpa_supplicant-wired@eth0` ; section
+@@ref:dot1x@@).
 
 - EtherType des trames EAPOL (en hexadécimal) : @@{ethertype:.+}@@
 - Adresse MAC de destination des trames envoyées par `pc1` : @@{dst_mac:.+}@@
-- Première trame envoyée par `pc1` pour lancer l'authentification : @@{first:>EAPOL-Start>>>start|EAP-Response/Identity>>>identity|EAPOL-Logoff>>>logoff|EAP-Success>>>success}@@
+- Première trame envoyée par `pc1` après ce redémarrage, pour lancer l'authentification : @@{first:>EAPOL-Start>>>start|EAP-Response/Identity>>>identity|EAPOL-Logoff>>>logoff|EAP-Success>>>success}@@
 """)
             + hint(tr("""
 **Indice 1.** Le déroulement d'une authentification, trame par trame, est au début de la section @@ref:dot1x@@ ;
@@ -2689,10 +2745,10 @@ trame est le nom écrit en fin de ligne sur la première trame de `pc1` après s
 
 - Dans une capture sur `eth1`, les trames de `pc1` et celles du switch se mêlent : repérez l'adresse
   MAC de `pc1` (`ip link` sur `pc1`), avant le `>`, ou ne gardez que les trames reçues avec `-Q in`.
-- `logoff` envoie aussi une trame : ne lisez, pour la dernière question, que ce qui suit `logon`.
-- Après un `logoff`, le switch a déjà une demande en cours : selon le moment du `logon`, l'échange
-  que vous voyez peut commencer en son milieu. Pour le voir en entier, relancez `wpa_supplicant` sur
-  `pc1`.
+- Avant de relancer le supplicant, vérifiez que `pc1` est authentifié (`wpa_cli -i eth0 status`) : juste
+  après un `logoff`, le switch peut ne répondre qu'une demi-minute plus tard.
+- La capture est vide : `tcpdump` doit tourner avant le redémarrage, et l'échange ne commence que deux
+  secondes environ après lui. Il ne dure ensuite qu'un instant.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `sw`, seulement les trames reçues, donc envoyées par `pc1` :
@@ -3364,11 +3420,13 @@ only be used in `authenticate`):
 """,
         """
 Évaluation : `totp_accepted` (3), `totp_password_alone` (2), `totp_wrong_code` (1, le code d'une autre
-heure).
+heure). Quand le code du moment est refusé (le module refuse un code déjà accepté, par exemple celui que
+l'étudiant vient d'essayer), l'évaluation essaie aussi le code précédent, puis le suivant.
 """:
             """
 Grading: `totp_accepted` (3), `totp_password_alone` (2), `totp_wrong_code` (1, the code of another
-time).
+time). When the code of the moment is refused (the module refuses a code it has already accepted, for example
+the one the student has just tried), the evaluation also tries the previous code, then the next one.
 """,
         """
 **Solution.** 30 secondes, 6 chiffres (HMAC-SHA1 du compteur `temps // 30`, tronqué). Évaluation :
@@ -6220,19 +6278,20 @@ ping -c 1 radius.corp.lan
         "comptabilité : Start de pc1 reçu par nac": "accounting: Start of pc1 received by nac",
         "Observer EAPOL": "Observing EAPOL",
         """
-Sur `sw`, capturez sur le port de `pc1` (`tcpdump -i eth1 -e -n -vv ether proto 0x888e`) pendant un
-`wpa_cli -i eth0 logoff` puis `logon` sur `pc1` (section @@ref:dot1x@@).
+`pc1` étant authentifié, capturez sur `sw`, sur son port (`tcpdump -i eth1 -e -n -vv ether proto 0x888e`),
+pendant que vous relancez son supplicant (`systemctl restart wpa_supplicant-wired@eth0` ; section
+@@ref:dot1x@@).
 
 - EtherType des trames EAPOL (en hexadécimal) : @@{ethertype:.+}@@
 - Adresse MAC de destination des trames envoyées par `pc1` : @@{dst_mac:.+}@@
-- Première trame envoyée par `pc1` pour lancer l'authentification : @@{first:>EAPOL-Start>>>start|EAP-Response/Identity>>>identity|EAPOL-Logoff>>>logoff|EAP-Success>>>success}@@
+- Première trame envoyée par `pc1` après ce redémarrage, pour lancer l'authentification : @@{first:>EAPOL-Start>>>start|EAP-Response/Identity>>>identity|EAPOL-Logoff>>>logoff|EAP-Success>>>success}@@
 """: """
-On `sw`, capture on the port of `pc1` (`tcpdump -i eth1 -e -n -vv ether proto 0x888e`) during a
-`wpa_cli -i eth0 logoff` then `logon` on `pc1` (section @@ref:dot1x@@).
+`pc1` being authenticated, capture on `sw`, on its port (`tcpdump -i eth1 -e -n -vv ether proto 0x888e`),
+while you restart its supplicant (`systemctl restart wpa_supplicant-wired@eth0`; section @@ref:dot1x@@).
 
 - EtherType of the EAPOL frames (in hexadecimal): @@{ethertype:.+}@@
 - Destination MAC address of the frames sent by `pc1`: @@{dst_mac:.+}@@
-- First frame sent by `pc1` to start the authentication: @@{first:>EAPOL-Start>>>start|EAP-Response/Identity>>>identity|EAPOL-Logoff>>>logoff|EAP-Success>>>success}@@
+- First frame sent by `pc1` after this restart, to start the authentication: @@{first:>EAPOL-Start>>>start|EAP-Response/Identity>>>identity|EAPOL-Logoff>>>logoff|EAP-Success>>>success}@@
 """,
         """
 **Indice 1.** Le déroulement d'une authentification, trame par trame, est au début de la section @@ref:dot1x@@ ;
@@ -6255,19 +6314,20 @@ name written at the end of the line of the first frame of `pc1` after its restar
 
 - Dans une capture sur `eth1`, les trames de `pc1` et celles du switch se mêlent : repérez l'adresse
   MAC de `pc1` (`ip link` sur `pc1`), avant le `>`, ou ne gardez que les trames reçues avec `-Q in`.
-- `logoff` envoie aussi une trame : ne lisez, pour la dernière question, que ce qui suit `logon`.
-- Après un `logoff`, le switch a déjà une demande en cours : selon le moment du `logon`, l'échange
-  que vous voyez peut commencer en son milieu. Pour le voir en entier, relancez `wpa_supplicant` sur
-  `pc1`.
+- Avant de relancer le supplicant, vérifiez que `pc1` est authentifié (`wpa_cli -i eth0 status`) : juste
+  après un `logoff`, le switch peut ne répondre qu'une demi-minute plus tard.
+- La capture est vide : `tcpdump` doit tourner avant le redémarrage, et l'échange ne commence que deux
+  secondes environ après lui. Il ne dure ensuite qu'un instant.
 """: """
 **Hint 2.**
 
 - In a capture on `eth1`, the frames of `pc1` and those of the switch are mixed: look for the MAC
   address of `pc1` (`ip link` on `pc1`), before the `>`, or only keep the frames received, with
   `-Q in`.
-- `logoff` sends a frame too: for the last question, only read what follows `logon`.
-- After a `logoff`, the switch already has a request pending: depending on when the `logon` comes,
-  the exchange you see may start in its middle. To see it whole, restart `wpa_supplicant` on `pc1`.
+- Before you restart the supplicant, check that `pc1` is authenticated (`wpa_cli -i eth0 status`): just
+  after a `logoff`, the switch may only answer half a minute later.
+- The capture is empty: `tcpdump` must be running before the restart, and the exchange only starts about
+  two seconds after it. It then takes an instant.
 """,
         """
 **Indice 3.** Sur `sw`, seulement les trames reçues, donc envoyées par `pc1` :

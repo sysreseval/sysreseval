@@ -654,12 +654,13 @@ ou la raison du refus.
 |----------|----------------|
 | `Verify return code: 10 (certificate has expired)` | certificat expiré (`openssl x509 -noout -dates`) |
 | `Verify return code: 62 (hostname mismatch)` | le SAN ne contient pas le nom attendu |
-| `Verify return code: 20 (unable to get local issuer certificate)` | le serveur n'envoie pas l'intermédiaire, ou le client n'a pas l'AC |
-| kdig : `TLS, handshake failed (Error in the certificate.)` | l'une des trois causes précédentes |
+| `Verify return code: 21 (unable to verify the first certificate)` | le serveur n'envoie que son certificat : l'intermédiaire manque, ou le client n'a pas l'AC qui l'a signé |
+| `Verify return code: 20 (unable to get local issuer certificate)` | le serveur envoie aussi l'intermédiaire, mais le client n'a pas l'AC |
+| kdig : `TLS, handshake failed (Error in the certificate.)` | l'une des quatre causes précédentes |
 | unbound ne démarre pas : `key values mismatch` | la clé ne correspond pas au certificat |
 | kdig `+tls` : `TLS, peer took too long to respond` | le port sert du DNS en clair (`tls-port`) |
 | kdig `+https` : `(status: 404)` | mauvais chemin (`http-endpoint`) |
-| kdig : `connection refused` | rien n'écoute sur ce port |
+| kdig : `can't connect to IP@853(TLS)` | rien n'écoute sur ce port |
 | `resolve call failed` (resolvectl), `SERVFAIL` d'un résolveur qui transfère | client sans l'AC, mauvais nom, serveur qui refuse le client |
 
 Comparer une clé et un certificat : `openssl x509 -in CERT -noout -pubkey | sha256sum` et
@@ -1532,13 +1533,14 @@ plus résoudre qu'en DoT, par le fournisseur d'accès.
 
 1. Installez l'AC du TP (`{client_ca}`) dans le magasin du système de `m3` (`{system_ca}`, puis
    `update-ca-certificates`).
-2. Écrivez `{dropin}` : le serveur `{isp_ip}` avec son nom `{isp_name}`, DoT obligatoire, tous les
-   domaines (`Domains=~.`). `systemctl enable --now systemd-resolved` (`restart` ensuite).
+2. Créez le répertoire `{dropin_dir}`, puis écrivez `{dropin}` : le serveur `{isp_ip}` avec son nom
+   `{isp_name}`, DoT obligatoire, tous les domaines (`Domains=~.`).
+   `systemctl enable --now systemd-resolved` (`restart` ensuite).
 3. `/etc/resolv.conf` = `nameserver 127.0.0.53` (et `options edns0 trust-ad`). Vérifiez avec
    `resolvectl status`, `resolvectl query {probe}`, `getent hosts {probe}`, `ss -tnp | grep :853`.
    Que donne `resolvectl query` si l'AC n'est pas installée ?
-""").format(m3_ip=ip('m3'), client_ca=CLIENT_CA, system_ca=SYSTEM_CA, dropin=RESOLVED_DROPIN, isp_ip=ip('isp'),
-            isp_name=d.isp_name, probe=PROBE_NAME)
+""").format(m3_ip=ip('m3'), client_ca=CLIENT_CA, system_ca=SYSTEM_CA, dropin=RESOLVED_DROPIN,
+            dropin_dir=RESOLVED_DROPIN.rsplit('/', 1)[0], isp_ip=ip('isp'), isp_name=d.isp_name, probe=PROBE_NAME)
             + hint(tr("""
 **Indice 1.** Le fichier à écrire, le magasin du système et les commandes `resolvectl` sont dans la section
 @@ref:resolved@@ ; la différence entre les profils opportuniste et strict, dans la section
@@ -1548,7 +1550,7 @@ plus résoudre qu'en DoT, par le fournisseur d'accès.
 **Indice 2.**
 
 - `update-ca-certificates` doit dire `1 added` ; il ne lit que les fichiers en `.crt`.
-- Le répertoire `{dropin_dir}` n'existe pas encore : créez-le. Le fichier commence par la ligne `[Resolve]`
+- Le répertoire `{dropin_dir}` se crée avant le fichier. Celui-ci commence par la ligne `[Resolve]`
   et il est relu par `systemctl restart systemd-resolved`.
 - `resolvectl status` doit montrer `+DNSOverTLS` et le serveur suivi de `#{isp_name}`.
 - `resolve call failed: All attempts to contact name servers or networks failed` alors que `status` est
@@ -1593,7 +1595,8 @@ puis `systemctl enable --now systemd-resolved` (ou `restart`), et `/etc/resolv.c
 échoue et `resolvectl query` ne donne rien. Évaluation : `resolvectl status` montre `+DNSOverTLS` et
 le serveur `{isp_ip}#{isp_name}` ; `resolvectl query {probe}` donne `{www}` avec `encrypted transport:
 yes`, `/etc/resolv.conf` désigne `127.0.0.53` seul et `getent hosts {probe}` donne `{www}`.
-""").format(commands=ns.shown(ns.m3_commands()), dropin=RESOLVED_DROPIN, conf=ns.resolved_dropin(),
+""").format(commands=ns.shown([*ns.m3_commands(), "mkdir -p " + RESOLVED_DROPIN.rsplit('/', 1)[0]]),
+            dropin=RESOLVED_DROPIN, conf=ns.resolved_dropin(),
             isp_ip=ip('isp'), isp_name=d.isp_name, probe=PROBE_NAME, www=d.partner_www)),
         )
         self.question_dummy(
@@ -1735,9 +1738,9 @@ Section @@ref:xot@@. `{shop}` est servie par `ns3` (`{ns3_ip}`, `{primary}`, pri
 authentifiés par la clé TSIG `{key}` (déclarée dans `{named_local}` des deux serveurs), mais le
 contenu de la zone passe en clair. Ils doivent passer en **XoT**, et seulement en XoT.
 
-1. Sur `ns3`, dans `{ca_dir}` : une clé `{xot_key}` et un certificat `{xot_cert}` signé par l'AC du
-   TP pour `{primary}` (SAN `DNS:{primary}` et `IP:{ns3_ip}`, `serverAuth`), donnés à `bind`
-   (`chown bind:bind`, la clé en `640`).
+1. Sur `ns3`, créez le répertoire `{tls_dir}`. Puis, dans `{ca_dir}` : une clé `{xot_key}` et un
+   certificat `{xot_cert}` signé par l'AC du TP pour `{primary}` (SAN `DNS:{primary}` et
+   `IP:{ns3_ip}`, `serverAuth`), donnés à `bind` (`chown bind:bind`, la clé en `640`).
 2. Dans `{named_local}`, un bloc `tls "{xot_tls}"` avec ce certificat et cette clé ; dans
    `{named_options}`, `listen-on port 853 tls {xot_tls} {{ any; }};` en plus du
    `listen-on {{ any; }};` ; dans la zone, `allow-transfer port 853 transport tls {{ key {key}; }};`
@@ -1746,7 +1749,7 @@ contenu de la zone passe en clair. Ils doivent passer en **XoT**, et seulement e
 3. Depuis `m2` : `dig -y hmac-sha256:{key}:SECRET @{ns3_ip} {shop} AXFR` (refusé), puis
    `kdig -y hmac-sha256:{key}:SECRET @{ns3_ip} +tls-ca={client_ca} +tls-hostname={primary} -t AXFR {shop}.`
 """).format(shop=SHOP, ns3_ip=ip('ns3'), primary=SHOP_PRIMARY, ns4_ip=ip('ns4'), secondary=SHOP_SECONDARY,
-            key=KEY_TRANSFER, named_local=NAMED_LOCAL, ca_dir=CA_DIR, xot_key=XOT_KEY, xot_cert=XOT_CERT,
+            key=KEY_TRANSFER, named_local=NAMED_LOCAL, tls_dir=BIND_TLS_DIR, ca_dir=CA_DIR, xot_key=XOT_KEY, xot_cert=XOT_CERT,
             xot_tls=XOT_TLS, named_options=NAMED_OPTIONS, client_ca=CLIENT_CA)
             + hint(tr("""
 **Indice 1.** Le bloc `tls`, l'écoute et l'`allow-transfer` du primaire sont dans la section @@ref:xot@@ ; le
@@ -1755,7 +1758,7 @@ certificat s'émet comme dans la section @@ref:openssl@@.
             + hint(tr("""
 **Indice 2.**
 
-- `{tls_dir}/` n'existe pas encore sur `ns3` : créez-le avant de lancer `openssl`.
+- `{tls_dir}/` se crée sur `ns3` avant de lancer `openssl`, qui y écrit la clé et le certificat.
 - `listen-on {{ any; }};` reste : avec la seule ligne du port 853, `ns3` ne répondrait plus sur le port 53.
 - Un seul `allow-transfer` dans la zone : le nouveau remplace l'ancien (sinon `'allow-transfer' redefined`).
 - named ne démarre pas, et son journal dit `Permission denied` puis `TLS error` : la clé n'est pas lisible
@@ -1927,8 +1930,7 @@ gardant la clé, dans la section @@ref:openssl@@ ; les options des deux transpor
   au-dessus de la fin : comparez alors chaque clé de `{dir}/` au certificat (fin de la section
   @@ref:diagnosis@@).
 - S'il tourne, lisez la fin d'`openssl s_client` (`Verify return code`) sur le port 853, ou sur le 443 si
-  le 853 reste muet : le certificat est le même. Le code 21 (`unable to verify the first certificate`) a la
-  même cause que le 20 du tableau.
+  le 853 reste muet : le certificat est le même. Le tableau donne la cause de chaque code.
 - Le transport : `kdig +tls` puis `kdig +https`, **sans** `+tls-ca` ni `+tls-hostname`, ne s'occupent pas
   du certificat. Celui des deux qui échoue encore désigne la ligne à corriger dans `{conf}`.
 - Réémettre un certificat : gardez la clé en place et mettez le nom **et** l'adresse dans le SAN. Puis
@@ -2743,12 +2745,13 @@ ou la raison du refus.
 |----------|----------------|
 | `Verify return code: 10 (certificate has expired)` | certificat expiré (`openssl x509 -noout -dates`) |
 | `Verify return code: 62 (hostname mismatch)` | le SAN ne contient pas le nom attendu |
-| `Verify return code: 20 (unable to get local issuer certificate)` | le serveur n'envoie pas l'intermédiaire, ou le client n'a pas l'AC |
-| kdig : `TLS, handshake failed (Error in the certificate.)` | l'une des trois causes précédentes |
+| `Verify return code: 21 (unable to verify the first certificate)` | le serveur n'envoie que son certificat : l'intermédiaire manque, ou le client n'a pas l'AC qui l'a signé |
+| `Verify return code: 20 (unable to get local issuer certificate)` | le serveur envoie aussi l'intermédiaire, mais le client n'a pas l'AC |
+| kdig : `TLS, handshake failed (Error in the certificate.)` | l'une des quatre causes précédentes |
 | unbound ne démarre pas : `key values mismatch` | la clé ne correspond pas au certificat |
 | kdig `+tls` : `TLS, peer took too long to respond` | le port sert du DNS en clair (`tls-port`) |
 | kdig `+https` : `(status: 404)` | mauvais chemin (`http-endpoint`) |
-| kdig : `connection refused` | rien n'écoute sur ce port |
+| kdig : `can't connect to IP@853(TLS)` | rien n'écoute sur ce port |
 | `resolve call failed` (resolvectl), `SERVFAIL` d'un résolveur qui transfère | client sans l'AC, mauvais nom, serveur qui refuse le client |
 
 Comparer une clé et un certificat : `openssl x509 -in CERT -noout -pubkey | sha256sum` et
@@ -2770,12 +2773,13 @@ the reason of the refusal.
 |----------|----------------|
 | `Verify return code: 10 (certificate has expired)` | expired certificate (`openssl x509 -noout -dates`) |
 | `Verify return code: 62 (hostname mismatch)` | the SAN does not hold the expected name |
-| `Verify return code: 20 (unable to get local issuer certificate)` | the server does not send the intermediate, or the client lacks the CA |
-| kdig: `TLS, handshake failed (Error in the certificate.)` | one of the three causes above |
+| `Verify return code: 21 (unable to verify the first certificate)` | the server sends its certificate only: the intermediate is missing, or the client lacks the CA that signed it |
+| `Verify return code: 20 (unable to get local issuer certificate)` | the server sends the intermediate too, but the client lacks the CA |
+| kdig: `TLS, handshake failed (Error in the certificate.)` | one of the four causes above |
 | unbound does not start: `key values mismatch` | the key does not match the certificate |
 | kdig `+tls`: `TLS, peer took too long to respond` | the port serves DNS in clear (`tls-port`) |
 | kdig `+https`: `(status: 404)` | wrong path (`http-endpoint`) |
-| kdig: `connection refused` | nothing listens on this port |
+| kdig: `can't connect to IP@853(TLS)` | nothing listens on this port |
 | `resolve call failed` (resolvectl), `SERVFAIL` from a forwarding resolver | client without the CA, wrong name, server refusing the client |
 
 Comparing a key and a certificate: `openssl x509 -in CERT -noout -pubkey | sha256sum` and
@@ -3215,8 +3219,9 @@ plus résoudre qu'en DoT, par le fournisseur d'accès.
 
 1. Installez l'AC du TP (`{client_ca}`) dans le magasin du système de `m3` (`{system_ca}`, puis
    `update-ca-certificates`).
-2. Écrivez `{dropin}` : le serveur `{isp_ip}` avec son nom `{isp_name}`, DoT obligatoire, tous les
-   domaines (`Domains=~.`). `systemctl enable --now systemd-resolved` (`restart` ensuite).
+2. Créez le répertoire `{dropin_dir}`, puis écrivez `{dropin}` : le serveur `{isp_ip}` avec son nom
+   `{isp_name}`, DoT obligatoire, tous les domaines (`Domains=~.`).
+   `systemctl enable --now systemd-resolved` (`restart` ensuite).
 3. `/etc/resolv.conf` = `nameserver 127.0.0.53` (et `options edns0 trust-ad`). Vérifiez avec
    `resolvectl status`, `resolvectl query {probe}`, `getent hosts {probe}`, `ss -tnp | grep :853`.
    Que donne `resolvectl query` si l'AC n'est pas installée ?
@@ -3227,8 +3232,9 @@ only over DoT, through the access provider.
 
 1. Install the lab's CA (`{client_ca}`) in the system store of `m3` (`{system_ca}`, then
    `update-ca-certificates`).
-2. Write `{dropin}`: the server `{isp_ip}` with its name `{isp_name}`, DoT mandatory, every domain
-   (`Domains=~.`). `systemctl enable --now systemd-resolved` (`restart` afterwards).
+2. Create the directory `{dropin_dir}`, then write `{dropin}`: the server `{isp_ip}` with its name
+   `{isp_name}`, DoT mandatory, every domain (`Domains=~.`).
+   `systemctl enable --now systemd-resolved` (`restart` afterwards).
 3. `/etc/resolv.conf` = `nameserver 127.0.0.53` (and `options edns0 trust-ad`). Check with
    `resolvectl status`, `resolvectl query {probe}`, `getent hosts {probe}`, `ss -tnp | grep :853`.
    What does `resolvectl query` give when the CA is not installed?
@@ -3245,7 +3251,7 @@ difference between the opportunistic and strict profiles, in section @@ref:certi
 **Indice 2.**
 
 - `update-ca-certificates` doit dire `1 added` ; il ne lit que les fichiers en `.crt`.
-- Le répertoire `{dropin_dir}` n'existe pas encore : créez-le. Le fichier commence par la ligne `[Resolve]`
+- Le répertoire `{dropin_dir}` se crée avant le fichier. Celui-ci commence par la ligne `[Resolve]`
   et il est relu par `systemctl restart systemd-resolved`.
 - `resolvectl status` doit montrer `+DNSOverTLS` et le serveur suivi de `#{isp_name}`.
 - `resolve call failed: All attempts to contact name servers or networks failed` alors que `status` est
@@ -3256,7 +3262,7 @@ difference between the opportunistic and strict profiles, in section @@ref:certi
 **Hint 2.**
 
 - `update-ca-certificates` must say `1 added`; it only reads the files in `.crt`.
-- The directory `{dropin_dir}` does not exist yet: create it. The file begins with the line `[Resolve]` and
+- The directory `{dropin_dir}` is created before the file. The file begins with the line `[Resolve]` and
   is read again by `systemctl restart systemd-resolved`.
 - `resolvectl status` must show `+DNSOverTLS` and the server followed by `#{isp_name}`.
 - `resolve call failed: All attempts to contact name servers or networks failed` while `status` is right:
@@ -3513,9 +3519,9 @@ Section @@ref:xot@@. `{shop}` est servie par `ns3` (`{ns3_ip}`, `{primary}`, pri
 authentifiés par la clé TSIG `{key}` (déclarée dans `{named_local}` des deux serveurs), mais le
 contenu de la zone passe en clair. Ils doivent passer en **XoT**, et seulement en XoT.
 
-1. Sur `ns3`, dans `{ca_dir}` : une clé `{xot_key}` et un certificat `{xot_cert}` signé par l'AC du
-   TP pour `{primary}` (SAN `DNS:{primary}` et `IP:{ns3_ip}`, `serverAuth`), donnés à `bind`
-   (`chown bind:bind`, la clé en `640`).
+1. Sur `ns3`, créez le répertoire `{tls_dir}`. Puis, dans `{ca_dir}` : une clé `{xot_key}` et un
+   certificat `{xot_cert}` signé par l'AC du TP pour `{primary}` (SAN `DNS:{primary}` et
+   `IP:{ns3_ip}`, `serverAuth`), donnés à `bind` (`chown bind:bind`, la clé en `640`).
 2. Dans `{named_local}`, un bloc `tls "{xot_tls}"` avec ce certificat et cette clé ; dans
    `{named_options}`, `listen-on port 853 tls {xot_tls} {{ any; }};` en plus du
    `listen-on {{ any; }};` ; dans la zone, `allow-transfer port 853 transport tls {{ key {key}; }};`
@@ -3529,9 +3535,9 @@ Section @@ref:xot@@. `{shop}` is served by `ns3` (`{ns3_ip}`, `{primary}`, prima
 authenticated by the TSIG key `{key}` (declared in `{named_local}` of both servers), but the
 content of the zone travels in clear. They must go over **XoT**, and over XoT only.
 
-1. On `ns3`, in `{ca_dir}`: a key `{xot_key}` and a certificate `{xot_cert}` signed by the lab's CA
-   for `{primary}` (SAN `DNS:{primary}` and `IP:{ns3_ip}`, `serverAuth`), given to `bind`
-   (`chown bind:bind`, the key in `640`).
+1. On `ns3`, create the directory `{tls_dir}`. Then, in `{ca_dir}`: a key `{xot_key}` and a
+   certificate `{xot_cert}` signed by the lab's CA for `{primary}` (SAN `DNS:{primary}` and
+   `IP:{ns3_ip}`, `serverAuth`), given to `bind` (`chown bind:bind`, the key in `640`).
 2. In `{named_local}`, a block `tls "{xot_tls}"` with this certificate and this key; in
    `{named_options}`, `listen-on port 853 tls {xot_tls} {{ any; }};` besides the
    `listen-on {{ any; }};`; in the zone, `allow-transfer port 853 transport tls {{ key {key}; }};`
@@ -3550,7 +3556,7 @@ certificate is issued as in section @@ref:openssl@@.
     """
 **Indice 2.**
 
-- `{tls_dir}/` n'existe pas encore sur `ns3` : créez-le avant de lancer `openssl`.
+- `{tls_dir}/` se crée sur `ns3` avant de lancer `openssl`, qui y écrit la clé et le certificat.
 - `listen-on {{ any; }};` reste : avec la seule ligne du port 853, `ns3` ne répondrait plus sur le port 53.
 - Un seul `allow-transfer` dans la zone : le nouveau remplace l'ancien (sinon `'allow-transfer' redefined`).
 - named ne démarre pas, et son journal dit `Permission denied` puis `TLS error` : la clé n'est pas lisible
@@ -3560,7 +3566,7 @@ certificate is issued as in section @@ref:openssl@@.
 """: """
 **Hint 2.**
 
-- `{tls_dir}/` does not exist yet on `ns3`: create it before you run `openssl`.
+- `{tls_dir}/` is created on `ns3` before you run `openssl`, which writes the key and the certificate there.
 - `listen-on {{ any; }};` stays: with the line of port 853 alone, `ns3` would no longer answer on port 53.
 - A single `allow-transfer` in the zone: the new one replaces the old one (otherwise `'allow-transfer'
   redefined`).
@@ -3814,8 +3820,7 @@ section @@ref:openssl@@; the options of the two transports, in section @@ref:unb
   au-dessus de la fin : comparez alors chaque clé de `{dir}/` au certificat (fin de la section
   @@ref:diagnosis@@).
 - S'il tourne, lisez la fin d'`openssl s_client` (`Verify return code`) sur le port 853, ou sur le 443 si
-  le 853 reste muet : le certificat est le même. Le code 21 (`unable to verify the first certificate`) a la
-  même cause que le 20 du tableau.
+  le 853 reste muet : le certificat est le même. Le tableau donne la cause de chaque code.
 - Le transport : `kdig +tls` puis `kdig +https`, **sans** `+tls-ca` ni `+tls-hostname`, ne s'occupent pas
   du certificat. Celui des deux qui échoue encore désigne la ligne à corriger dans `{conf}`.
 - Réémettre un certificat : gardez la clé en place et mettez le nom **et** l'adresse dans le SAN. Puis
@@ -3827,8 +3832,7 @@ single one.
 - `systemctl is-active unbound` first. If it does not run, `journalctl -u unbound` says why, a little above
   the end: then compare each key of `{dir}/` with the certificate (end of section @@ref:diagnosis@@).
 - If it runs, read the end of `openssl s_client` (`Verify return code`) on port 853, or on port 443 if 853
-  stays silent: the certificate is the same. Code 21 (`unable to verify the first certificate`) has the same
-  cause as code 20 of the table.
+  stays silent: the certificate is the same. The table gives the cause of each code.
 - The transport: `kdig +tls` then `kdig +https`, **without** `+tls-ca` or `+tls-hostname`, do not care about
   the certificate. The one that still fails points to the line to correct in `{conf}`.
 - Issuing a certificate again: keep the key in place and put the name **and** the address in the SAN. Then

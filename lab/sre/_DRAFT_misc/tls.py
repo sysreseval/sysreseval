@@ -503,10 +503,12 @@ signature, vérifiée avec la clé publique du certificat, qui prouve l'identit�
   `ssl_verify_client on;`. Sans certificat valide, nginx termine la poignée de main puis répond
   **400 Bad Request** (*No required SSL certificate was sent*, ou *The SSL certificate error* pour
   un certificat refusé). Avec `ssl_verify_client optional;` un client sans certificat est accepté
-  et la variable `$ssl_client_verify` vaut `NONE` (`SUCCESS` avec un certificat valide,
-  `FAILED:raison` pour un certificat refusé) : à la configuration de décider, par exemple
-  `if ($ssl_client_verify != SUCCESS) { return 403; }`. La variable `$ssl_client_s_dn` donne le
-  sujet du certificat présenté.
+  et la variable `$ssl_client_verify` vaut `NONE` (`SUCCESS` avec un certificat valide) : à la
+  configuration de décider, par exemple `if ($ssl_client_verify != SUCCESS) { return 403; }`. Un
+  certificat présenté mais refusé reçoit encore 400, avant ce test : la variable, qui vaut alors
+  `FAILED:raison`, se lit dans un en-tête de la réponse
+  (`add_header X-Verify $ssl_client_verify always;`) ou dans un journal (`log_format`). La variable
+  `$ssl_client_s_dn` donne le sujet du certificat présenté.
 - **apache2** : `SSLCACertificateFile` et `SSLVerifyClient require`.
 - **Client** : `curl --cacert ca.pem --cert client.crt --key client.key https://www.example.org/`
   (`--cert` : le certificat du client, `--key` : sa clé privée, `--cacert` : la CA qui sert à
@@ -2527,9 +2529,10 @@ un certificat pour `pki.tp`, puis relaie `https://pki.tp/` (port 443) vers
 
 Pièges : le bloc global `acme_ca` / `acme_ca_root` est nécessaire sur `ca` aussi (sans lui, Caddy
 s'adresse à Let's Encrypt, hors de portée de la maquette) ; sans `tls_insecure_skip_verify`, le
-relais échoue (502) : Caddy ne peut pas vérifier le certificat que step-ca présente sur le port
-{step_port} ; après une réinitialisation de step-ca, vider `/var/lib/caddy/.local/share/caddy`
-(les certificats de l'ancienne racine).
+relais échoue (502) : le certificat que step-ca présente sur le port {step_port} est valable pour
+`pki.tp` et `ca.tp`, pas pour `localhost` (vers `pki.tp:{step_port}`, avec `tls` dans le bloc
+`transport http`, l'option ne sert à rien : la racine est installée) ; après une réinitialisation de step-ca, vider
+`/var/lib/caddy/.local/share/caddy` (les certificats de l'ancienne racine).
 
 Évaluation : `caddy_reverse_proxy` (3 points) : 2 si `https://pki.tp/health` répond `ok` à la
 sonde (`curl -k`) et si un processus `caddy` écoute le port 443 de `ca` ; 1 si la même requête
@@ -2547,7 +2550,7 @@ réussit en vérifiant le certificat avec la racine de step-ca et si le certific
 - défi ACME par lequel Caddy a prouvé qu'il contrôle `web3.tp` (voir le journal de step-ca) :
   @@{challenge:>http-01|dns-01|tls-alpn-01}@@
 - pourquoi `tls_insecure_skip_verify` est-il nécessaire dans le reverse proxy ?
-  @@{why_skip:>Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000|step-ca n'utilise pas TLS sur le port 9000|le port 9000 est filtré par un pare-feu}@@
+  @@{why_skip:>Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000|le certificat de step-ca est valable pour pki.tp, pas pour localhost|step-ca n'utilise pas TLS sur le port 9000|le port 9000 est filtré par un pare-feu}@@
 """)
             + hint(tr("""
 **Indice 1.** Les deux premières réponses se lisent dans `/root/web3.crt`, sur `serveur3`, avec
@@ -2561,8 +2564,8 @@ des deux CA, les défis et le relais de Caddy sont dans la section @@ref:acme@@.
   `notAfter`.
 - step-ca **propose** plusieurs défis à la fois, tous cités dans son journal : celui que vous cherchez
   est celui dont l'état est passé à `valid`.
-- Pour la dernière réponse, procédez par élimination : essayez de joindre le port 9000 depuis `ca`, en
-  HTTPS.
+- Pour la dernière réponse, faites depuis `ca` ce que ferait Caddy sans cette option : joignez le port
+  9000 en HTTPS sous le nom qu'écrit le `Caddyfile`, en vérifiant le certificat avec la racine.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `serveur3` :
@@ -2575,28 +2578,30 @@ Sur `ca` :
 
 ```
 journalctl -u step-ca | grep 'path=/acme/acme/challenge/'
-curl -k https://localhost:9000/health
+curl --cacert /etc/ssl/certs/root_ca.crt https://pki.tp:9000/health
+curl --cacert /etc/ssl/certs/root_ca.crt https://localhost:9000/health
 ```
 
 Le journal a une ligne par certificat obtenu par ACME : prenez celle qui date du démarrage de Caddy sur
-`serveur3`. Le défi est le `type` écrit dans `response`, à côté de `status`. Si `curl -k` répond, le
-port est joignable et parle TLS : que reste-t-il parmi les raisons proposées ?
+`serveur3`. Le défi est le `type` écrit dans `response`, à côté de `status`. Le premier
+`curl` répond `ok` : le port est joignable, il parle TLS et la racine est connue. Le second est refusé :
+son message donne la raison.
 """), level=3)
             + instructor(tr("""
 **Solution.** Émetteur : **ca tp Intermediate CA** (`openssl x509 -in /root/web3.crt -noout -issuer`
 sur `serveur3` : `O = ca tp, CN = ca tp Intermediate CA` ; la racine `ca tp Root CA` ne signe
 que l'intermédiaire) ; durée : **24 heures** (option `-dates`) ; défi : **http-01** (Caddy sait
 aussi utiliser `tls-alpn-01`, que l'évaluation accepte ; `dns-01` est impossible sans DNS) ;
-`tls_insecure_skip_verify` : **Caddy ne connaît pas la racine qui signe le certificat de step-ca
-sur le port {step_port}** — le relais s'adresse de plus à `localhost`, nom que ce certificat ne
-porte pas (`pki.tp`, `ca.tp`, `{ca_ip}`).
+`tls_insecure_skip_verify` : **le certificat de step-ca est valable pour `pki.tp`, pas pour
+`localhost`**, le nom auquel s'adresse le relais (il porte `pki.tp`, `ca.tp` et `{ca_ip}`) ; Caddy
+connaît bien la racine, installée dans `/etc/ssl/certs`.
 
 Évaluation : `q_stepca` (2 points) : 1 pour l'émetteur et la durée, 1 pour le défi (`http-01` ou
 `tls-alpn-01`) et la raison de `tls_insecure_skip_verify`.
 """).format(step_port=STEP_PORT, ca_ip=ip['ca'])),
             cheat_answers={"final": {"issuer": "ca tp Intermediate CA", "validity": "24 heures",
                                      "challenge": "http-01",
-                                     "why_skip": "Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000"}},
+                                     "why_skip": "le certificat de step-ca est valable pour pki.tp, pas pour localhost"}},
         )
 
         _, ca_user = self.test('ca', "id ca", allow_error=True)
@@ -2689,7 +2694,7 @@ porte pas (`pki.tp`, `ca.tp`, `{ca_ip}`).
             title=no_tr("q_stepca"), max_grade=2, grade_part=part5,
             grade=int("intermediate" in _norm(q5.get("issuer")) and "24" in _norm(q5.get("validity")))
                   + int(_norm(q5.get("challenge")) in ("http-01", "tls-alpn-01")
-                        and "racine" in _norm(q5.get("why_skip"))),
+                        and "localhost" in _norm(q5.get("why_skip"))),
             description=tr("émetteur, validité, défi ACME et vérification du reverse proxy"),
         )
 
@@ -3100,10 +3105,12 @@ signature, vérifiée avec la clé publique du certificat, qui prouve l'identit�
   `ssl_verify_client on;`. Sans certificat valide, nginx termine la poignée de main puis répond
   **400 Bad Request** (*No required SSL certificate was sent*, ou *The SSL certificate error* pour
   un certificat refusé). Avec `ssl_verify_client optional;` un client sans certificat est accepté
-  et la variable `$ssl_client_verify` vaut `NONE` (`SUCCESS` avec un certificat valide,
-  `FAILED:raison` pour un certificat refusé) : à la configuration de décider, par exemple
-  `if ($ssl_client_verify != SUCCESS) { return 403; }`. La variable `$ssl_client_s_dn` donne le
-  sujet du certificat présenté.
+  et la variable `$ssl_client_verify` vaut `NONE` (`SUCCESS` avec un certificat valide) : à la
+  configuration de décider, par exemple `if ($ssl_client_verify != SUCCESS) { return 403; }`. Un
+  certificat présenté mais refusé reçoit encore 400, avant ce test : la variable, qui vaut alors
+  `FAILED:raison`, se lit dans un en-tête de la réponse
+  (`add_header X-Verify $ssl_client_verify always;`) ou dans un journal (`log_format`). La variable
+  `$ssl_client_s_dn` donne le sujet du certificat présenté.
 - **apache2** : `SSLCACertificateFile` et `SSLVerifyClient require`.
 - **Client** : `curl --cacert ca.pem --cert client.crt --key client.key https://www.example.org/`
   (`--cert` : le certificat du client, `--key` : sa clé privée, `--cacert` : la CA qui sert à
@@ -3121,9 +3128,11 @@ the certificate, is what proves the identity.
   answers **400 Bad Request** (*No required SSL certificate was sent*, or *The SSL certificate
   error* for a rejected certificate). With `ssl_verify_client optional;` a client without a
   certificate is accepted and the variable `$ssl_client_verify` is `NONE` (`SUCCESS` with a
-  valid certificate, `FAILED:reason` for a rejected certificate): it is up to the configuration
-  to decide, for example `if ($ssl_client_verify != SUCCESS) { return 403; }`. The variable
-  `$ssl_client_s_dn` gives the subject of the certificate presented.
+  valid certificate): it is up to the configuration to decide, for example
+  `if ($ssl_client_verify != SUCCESS) { return 403; }`. A certificate presented but rejected still
+  gets 400, before this test: the variable, which is then `FAILED:reason`, is read in a header of
+  the answer (`add_header X-Verify $ssl_client_verify always;`) or in a log (`log_format`). The
+  variable `$ssl_client_s_dn` gives the subject of the certificate presented.
 - **apache2**: `SSLCACertificateFile` and `SSLVerifyClient require`.
 - **Client**: `curl --cacert ca.pem --cert client.crt --key client.key https://www.example.org/`
   (`--cert`: the client's certificate, `--key`: its private key, `--cacert`: the CA used to
@@ -5943,9 +5952,10 @@ un certificat pour `pki.tp`, puis relaie `https://pki.tp/` (port 443) vers
 
 Pièges : le bloc global `acme_ca` / `acme_ca_root` est nécessaire sur `ca` aussi (sans lui, Caddy
 s'adresse à Let's Encrypt, hors de portée de la maquette) ; sans `tls_insecure_skip_verify`, le
-relais échoue (502) : Caddy ne peut pas vérifier le certificat que step-ca présente sur le port
-{step_port} ; après une réinitialisation de step-ca, vider `/var/lib/caddy/.local/share/caddy`
-(les certificats de l'ancienne racine).
+relais échoue (502) : le certificat que step-ca présente sur le port {step_port} est valable pour
+`pki.tp` et `ca.tp`, pas pour `localhost` (vers `pki.tp:{step_port}`, avec `tls` dans le bloc
+`transport http`, l'option ne sert à rien : la racine est installée) ; après une réinitialisation de step-ca, vider
+`/var/lib/caddy/.local/share/caddy` (les certificats de l'ancienne racine).
 
 Évaluation : `caddy_reverse_proxy` (3 points) : 2 si `https://pki.tp/health` répond `ok` à la
 sonde (`curl -k`) et si un processus `caddy` écoute le port 443 de `ca` ; 1 si la même requête
@@ -5963,9 +5973,10 @@ ACME, for a certificate for `pki.tp`, then relays `https://pki.tp/` (port 443) t
 
 Pitfalls: the global block `acme_ca` / `acme_ca_root` is needed on `ca` too (without it, Caddy
 turns to Let's Encrypt, out of reach of the lab network); without `tls_insecure_skip_verify`,
-the relay fails (502): Caddy cannot verify the certificate that step-ca presents on port
-{step_port}; after a reinitialisation of step-ca, empty `/var/lib/caddy/.local/share/caddy`
-(the certificates of the old root).
+the relay fails (502): the certificate that step-ca presents on port {step_port} is valid for
+`pki.tp` and `ca.tp`, not for `localhost` (towards `pki.tp:{step_port}`, with `tls` in the
+`transport http` block, the option is useless: the root is installed); after a reinitialisation of step-ca, empty
+`/var/lib/caddy/.local/share/caddy` (the certificates of the old root).
 
 Evaluation: `caddy_reverse_proxy` (3 points): 2 if `https://pki.tp/health` answers `ok` to the
 probe (`curl -k`) and a `caddy` process listens on port 443 of `ca`; 1 if the same request
@@ -5979,14 +5990,14 @@ is issued by `ca tp`.
 - défi ACME par lequel Caddy a prouvé qu'il contrôle `web3.tp` (voir le journal de step-ca) :
   @@{challenge:>http-01|dns-01|tls-alpn-01}@@
 - pourquoi `tls_insecure_skip_verify` est-il nécessaire dans le reverse proxy ?
-  @@{why_skip:>Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000|step-ca n'utilise pas TLS sur le port 9000|le port 9000 est filtré par un pare-feu}@@
+  @@{why_skip:>Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000|le certificat de step-ca est valable pour pki.tp, pas pour localhost|step-ca n'utilise pas TLS sur le port 9000|le port 9000 est filtré par un pare-feu}@@
 """: """
 - issuer (*Issuer*) of the certificate `web3.crt`: @@{issuer:>ca tp Root CA|ca tp Intermediate CA|ca.tp|admin@ca.tp}@@
 - default validity period of a certificate issued by step-ca: @@{validity:>1 hour>>>1 heure|24 hours>>>24 heures|90 days>>>90 jours|1 year>>>1 an}@@
 - ACME challenge by which Caddy proved that it controls `web3.tp` (see the log of step-ca):
   @@{challenge:>http-01|dns-01|tls-alpn-01}@@
 - why is `tls_insecure_skip_verify` needed in the reverse proxy?
-  @@{why_skip:>Caddy does not know the root that signs the certificate of step-ca on port 9000>>>Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000|step-ca does not use TLS on port 9000>>>step-ca n'utilise pas TLS sur le port 9000|port 9000 is filtered by a firewall>>>le port 9000 est filtré par un pare-feu}@@
+  @@{why_skip:>Caddy does not know the root that signs the certificate of step-ca on port 9000>>>Caddy ne connaît pas la racine qui signe le certificat de step-ca sur le port 9000|the certificate of step-ca is valid for pki.tp, not for localhost>>>le certificat de step-ca est valable pour pki.tp, pas pour localhost|step-ca does not use TLS on port 9000>>>step-ca n'utilise pas TLS sur le port 9000|port 9000 is filtered by a firewall>>>le port 9000 est filtré par un pare-feu}@@
 """,
     """
 **Indice 1.** Les deux premières réponses se lisent dans `/root/web3.crt`, sur `serveur3`, avec
@@ -6004,8 +6015,8 @@ the challenges and the relay of Caddy are in section @@ref:acme@@.
   `notAfter`.
 - step-ca **propose** plusieurs défis à la fois, tous cités dans son journal : celui que vous cherchez
   est celui dont l'état est passé à `valid`.
-- Pour la dernière réponse, procédez par élimination : essayez de joindre le port 9000 depuis `ca`, en
-  HTTPS.
+- Pour la dernière réponse, faites depuis `ca` ce que ferait Caddy sans cette option : joignez le port
+  9000 en HTTPS sous le nom qu'écrit le `Caddyfile`, en vérifiant le certificat avec la racine.
 """: """
 **Hint 2.**
 
@@ -6013,7 +6024,8 @@ the challenges and the relay of Caddy are in section @@ref:acme@@.
   `notAfter`.
 - step-ca **offers** several challenges at once, all named in its log: the one you are looking for is
   the one whose state became `valid`.
-- For the last answer, proceed by elimination: try to reach port 9000 from `ca`, over HTTPS.
+- For the last answer, do from `ca` what Caddy would do without this option: reach port 9000 over HTTPS
+  under the name written in the `Caddyfile`, and verify the certificate with the root.
 """,
     """
 **Indice 3.** Sur `serveur3` :
@@ -6026,12 +6038,14 @@ Sur `ca` :
 
 ```
 journalctl -u step-ca | grep 'path=/acme/acme/challenge/'
-curl -k https://localhost:9000/health
+curl --cacert /etc/ssl/certs/root_ca.crt https://pki.tp:9000/health
+curl --cacert /etc/ssl/certs/root_ca.crt https://localhost:9000/health
 ```
 
 Le journal a une ligne par certificat obtenu par ACME : prenez celle qui date du démarrage de Caddy sur
-`serveur3`. Le défi est le `type` écrit dans `response`, à côté de `status`. Si `curl -k` répond, le
-port est joignable et parle TLS : que reste-t-il parmi les raisons proposées ?
+`serveur3`. Le défi est le `type` écrit dans `response`, à côté de `status`. Le premier
+`curl` répond `ok` : le port est joignable, il parle TLS et la racine est connue. Le second est refusé :
+son message donne la raison.
 """: """
 **Hint 3.** On `serveur3`:
 
@@ -6043,21 +6057,23 @@ On `ca`:
 
 ```
 journalctl -u step-ca | grep 'path=/acme/acme/challenge/'
-curl -k https://localhost:9000/health
+curl --cacert /etc/ssl/certs/root_ca.crt https://pki.tp:9000/health
+curl --cacert /etc/ssl/certs/root_ca.crt https://localhost:9000/health
 ```
 
 The log has one line per certificate obtained by ACME: take the one that dates from the start of Caddy
-on `serveur3`. The challenge is the `type` written in `response`, next to `status`. If `curl -k`
-answers, the port can be reached and speaks TLS: which of the reasons offered is left?
+on `serveur3`. The challenge is the `type` written in `response`, next to `status`. The first
+`curl` answers `ok`: the port can be reached, it speaks TLS and the root is known. The second one is
+refused: its message gives the reason.
 """,
     """
 **Solution.** Émetteur : **ca tp Intermediate CA** (`openssl x509 -in /root/web3.crt -noout -issuer`
 sur `serveur3` : `O = ca tp, CN = ca tp Intermediate CA` ; la racine `ca tp Root CA` ne signe
 que l'intermédiaire) ; durée : **24 heures** (option `-dates`) ; défi : **http-01** (Caddy sait
 aussi utiliser `tls-alpn-01`, que l'évaluation accepte ; `dns-01` est impossible sans DNS) ;
-`tls_insecure_skip_verify` : **Caddy ne connaît pas la racine qui signe le certificat de step-ca
-sur le port {step_port}** — le relais s'adresse de plus à `localhost`, nom que ce certificat ne
-porte pas (`pki.tp`, `ca.tp`, `{ca_ip}`).
+`tls_insecure_skip_verify` : **le certificat de step-ca est valable pour `pki.tp`, pas pour
+`localhost`**, le nom auquel s'adresse le relais (il porte `pki.tp`, `ca.tp` et `{ca_ip}`) ; Caddy
+connaît bien la racine, installée dans `/etc/ssl/certs`.
 
 Évaluation : `q_stepca` (2 points) : 1 pour l'émetteur et la durée, 1 pour le défi (`http-01` ou
 `tls-alpn-01`) et la raison de `tls_insecure_skip_verify`.
@@ -6066,9 +6082,9 @@ porte pas (`pki.tp`, `ca.tp`, `{ca_ip}`).
 on `serveur3`: `O = ca tp, CN = ca tp Intermediate CA`; the root `ca tp Root CA` signs only
 the intermediate); validity: **24 hours** (option `-dates`); challenge: **http-01** (Caddy can
 also use `tls-alpn-01`, which the evaluation accepts; `dns-01` is impossible without DNS);
-`tls_insecure_skip_verify`: **Caddy does not know the root that signs the certificate of
-step-ca on port {step_port}** — moreover the relay addresses `localhost`, a name this
-certificate does not carry (`pki.tp`, `ca.tp`, `{ca_ip}`).
+`tls_insecure_skip_verify`: **the certificate of step-ca is valid for `pki.tp`, not for
+`localhost`**, the name the relay addresses (it carries `pki.tp`, `ca.tp` and `{ca_ip}`); Caddy does
+know the root, installed in `/etc/ssl/certs`.
 
 Evaluation: `q_stepca` (2 points): 1 for the issuer and the validity, 1 for the challenge
 (`http-01` or `tls-alpn-01`) and the reason for `tls_insecure_skip_verify`.

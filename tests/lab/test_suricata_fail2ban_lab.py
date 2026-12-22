@@ -401,6 +401,17 @@ class TestTexts:
                       'sid 1000010', 'sqlmap'):
             assert value not in text, value
 
+    def test_commands_of_the_texts(self, lab, data, tmp_pub_dir):
+        """Offline, one thread: with several, the packets are read out of order and the rule that counts attempts
+        alerts at random. `suricata -T` reads the students' rules with -S only (suricata.rules does not exist)."""
+        course, _, grade = _texts(lab, data, tmp_pub_dir)
+        for lang in ('fr', 'en'):
+            text = '\n'.join([_text(course, lang)] + [_text(q.description, lang) for q in grade.get_questions_ordered()])
+            replays = re.findall(r'suricata -r [^\n`]*-l [^\n`]*', text)
+            assert len(replays) >= 7 and all('--runmode single' in command for command in replays), lang
+            assert f'suricata -T -S {lab.LOCAL_RULES}' in _text(course, lang)
+            assert not re.search(r'suricata -T -c|(Vérifiez|Check) (avec|with) `suricata -T`', text), lang
+
     def test_translations(self, lab):
         """The texts are French with every one translated in _TRANSLATIONS['en'] (the markup kept: checked for
         every lab of the directory by test_draft_misc_translations.py), the 25 instructor texts among them."""

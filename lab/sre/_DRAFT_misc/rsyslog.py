@@ -923,8 +923,9 @@ message **déclare** de ce que rsyslog constate sur la connexion ; on demande un
 Section @@ref:forward@@. Sur `web1` et sur `app1` :
 
 1. envoyez **tous** les messages au collecteur, en **TCP** sur le port 514, en visant `logsrv.{domain}` ;
-2. avec une **file d'attente sur disque**, réessayée indéfiniment : arrêtez rsyslog sur `logsrv`, envoyez
-   des messages depuis un client, redémarrez le collecteur : ils doivent arriver ;
+2. avec une **file d'attente sur disque**, réessayée indéfiniment : arrêtez rsyslog et sa socket sur
+   `logsrv` (`systemctl stop syslog.socket rsyslog`), envoyez des messages depuis un client, redémarrez le
+   collecteur (`systemctl start rsyslog`) : ils doivent arriver ;
 3. sans perdre les règles locales (la partie 1 reste valable sur `app1`).
 
 Vérifiez l'arrivée dans `{remote}/web1/` et `{remote}/app1/`, et les connexions avec
@@ -940,8 +941,8 @@ section @@ref:forward@@ ; l'ordre de lecture des fichiers, dans la section @@ref
 
 - Sur `app1`, l'envoi doit être lu **avant** la règle de la partie 1 (un numéro plus petit dans le nom du
   fichier) : sinon son `stop` empêche les messages de `shop` de partir, sans aucune erreur.
-- Pour l'essai de panne, `systemctl stop rsyslog` ne suffit pas : la socket le relance aussitôt. Sur
-  `logsrv`, `systemctl stop syslog.socket rsyslog`, puis plus tard `systemctl start rsyslog` ; les
+- Pour l'essai de panne, `systemctl is-active rsyslog syslog.socket` sur `logsrv` doit répondre deux fois
+  `inactive` : si vous n'arrêtez que le service, la socket le relance aussitôt. Après le redémarrage, les
   messages arrivent en quelques secondes, avec l'heure de leur envoi.
 - `cannot connect to logsrv.{domain}:514 ... Connection refused` dans `journalctl -u rsyslog` d'un
   client : le collecteur n'écoute pas.
@@ -1046,8 +1047,8 @@ et sur `app1` :
 {app1}```
 
 puis `systemctl restart rsyslog`. Recherche sur `logsrv` :
-`awk '{{print $5}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3` (le premier
-champ d'une ligne d'accès est le cinquième de la ligne du collecteur). Réponses : `{scanner_ip}`,
+`awk '{{print $4}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3` (le premier
+champ d'une ligne d'accès est le quatrième de la ligne du collecteur). Réponses : `{scanner_ip}`,
 {scanner_count}.
 """).format(web1=self.net_scheme.solution_files("web1"), app1=self.net_scheme.solution_files("app1"), remote=REMOTE_ROOT,
             scanner_ip=d.scanner_ip, scanner_count=d.scanner_count)
@@ -2091,8 +2092,9 @@ message **declares** from what rsyslog sees on the connection; an **address** is
 Section @@ref:forward@@. Sur `web1` et sur `app1` :
 
 1. envoyez **tous** les messages au collecteur, en **TCP** sur le port 514, en visant `logsrv.{domain}` ;
-2. avec une **file d'attente sur disque**, réessayée indéfiniment : arrêtez rsyslog sur `logsrv`, envoyez
-   des messages depuis un client, redémarrez le collecteur : ils doivent arriver ;
+2. avec une **file d'attente sur disque**, réessayée indéfiniment : arrêtez rsyslog et sa socket sur
+   `logsrv` (`systemctl stop syslog.socket rsyslog`), envoyez des messages depuis un client, redémarrez le
+   collecteur (`systemctl start rsyslog`) : ils doivent arriver ;
 3. sans perdre les règles locales (la partie 1 reste valable sur `app1`).
 
 Vérifiez l'arrivée dans `{remote}/web1/` et `{remote}/app1/`, et les connexions avec
@@ -2101,8 +2103,9 @@ Vérifiez l'arrivée dans `{remote}/web1/` et `{remote}/app1/`, et les connexion
 Section @@ref:forward@@. On `web1` and on `app1`:
 
 1. send **all** the messages to the collector, over **TCP** on port 514, addressing `logsrv.{domain}`;
-2. with a **queue on disk**, retried forever: stop rsyslog on `logsrv`, send
-   messages from a client, restart the collector: they must arrive;
+2. with a **queue on disk**, retried forever: stop rsyslog and its socket on `logsrv`
+   (`systemctl stop syslog.socket rsyslog`), send messages from a client, restart the collector
+   (`systemctl start rsyslog`): they must arrive;
 3. without losing the local rules (part 1 still holds on `app1`).
 
 Check the arrival in `{remote}/web1/` and `{remote}/app1/`, and the connections with
@@ -2122,8 +2125,8 @@ section @@ref:forward@@ ; l'ordre de lecture des fichiers, dans la section @@ref
 
 - Sur `app1`, l'envoi doit être lu **avant** la règle de la partie 1 (un numéro plus petit dans le nom du
   fichier) : sinon son `stop` empêche les messages de `shop` de partir, sans aucune erreur.
-- Pour l'essai de panne, `systemctl stop rsyslog` ne suffit pas : la socket le relance aussitôt. Sur
-  `logsrv`, `systemctl stop syslog.socket rsyslog`, puis plus tard `systemctl start rsyslog` ; les
+- Pour l'essai de panne, `systemctl is-active rsyslog syslog.socket` sur `logsrv` doit répondre deux fois
+  `inactive` : si vous n'arrêtez que le service, la socket le relance aussitôt. Après le redémarrage, les
   messages arrivent en quelques secondes, avec l'heure de leur envoi.
 - `cannot connect to logsrv.{domain}:514 ... Connection refused` dans `journalctl -u rsyslog` d'un
   client : le collecteur n'écoute pas.
@@ -2134,8 +2137,8 @@ section @@ref:forward@@ ; l'ordre de lecture des fichiers, dans la section @@ref
 
 - On `app1`, the forwarding must be read **before** the rule of part 1 (a smaller number in the file
   name): otherwise its `stop` keeps the messages of `shop` from leaving, without any error.
-- For the outage trial, `systemctl stop rsyslog` is not enough: the socket starts it again at once. On
-  `logsrv`, `systemctl stop syslog.socket rsyslog`, then later `systemctl start rsyslog`; the messages
+- For the outage trial, `systemctl is-active rsyslog syslog.socket` on `logsrv` must answer `inactive`
+  twice: if you stop the service alone, the socket starts it again at once. After the restart, the messages
   arrive within a few seconds, with the time they were sent.
 - `cannot connect to logsrv.{domain}:514 ... Connection refused` in `journalctl -u rsyslog` of a client:
   the collector is not listening.
@@ -2275,8 +2278,8 @@ et sur `app1` :
 {app1}```
 
 puis `systemctl restart rsyslog`. Recherche sur `logsrv` :
-`awk '{{print $5}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3` (le premier
-champ d'une ligne d'accès est le cinquième de la ligne du collecteur). Réponses : `{scanner_ip}`,
+`awk '{{print $4}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3` (le premier
+champ d'une ligne d'accès est le quatrième de la ligne du collecteur). Réponses : `{scanner_ip}`,
 {scanner_count}.
 """: """
 **Solution.** `/etc/rsyslog.d/20-files.conf` on `web1`:
@@ -2290,8 +2293,8 @@ and on `app1`:
 {app1}```
 
 then `systemctl restart rsyslog`. Search on `logsrv`:
-`awk '{{print $5}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3` (the first
-field of an access line is the fifth of the collector's line). Answers: `{scanner_ip}`,
+`awk '{{print $4}}' {remote}/web1/nginx-access.log | sort | uniq -c | sort -rn | head -3` (the first
+field of an access line is the fourth of the collector's line). Answers: `{scanner_ip}`,
 {scanner_count}.
 """,
     """

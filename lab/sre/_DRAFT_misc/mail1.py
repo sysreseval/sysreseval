@@ -253,7 +253,7 @@ DMARC) sont le sujet d'un second TP.
 
 SMTP est un protocole **texte** sur TCP : le client envoie des commandes, le serveur répond par un
 **code à trois chiffres** suivi d'un texte libre. Un envoi complet, tel qu'on peut le taper avec
-`nc mx2.beta.tp 25` (ou `telnet`) :
+`nc -C mx2.beta.tp 25` (ou `telnet`) ; `-C` termine chaque ligne par CRLF, comme SMTP le demande :
 
 ```
 S: 220 mx2.beta.tp ESMTP Postfix (Debian)
@@ -385,7 +385,9 @@ server:
     local-data: "alpha.tp. IN MX 10 mx1.alpha.tp."
 ```
 
-Après une modification : `unbound-control reload`, puis vérification avec `dig`.
+Après une modification : `unbound-checkconf`, `unbound-control reload`, puis vérification avec `dig`. Ne
+rechargez que si `unbound-checkconf` répond `no errors` : un enregistrement mal écrit arrête `unbound`,
+même quand `reload` a répondu `ok`.
 """)
             + info_subtitle(tr("Postfix"), tag="postfix")
             + tr(r"""
@@ -548,7 +550,8 @@ aboutir chez un administrateur réel (Postfix ne remet rien en tant que `root`).
 
 Un utilisateur redirige lui-même son courrier avec le fichier **`~/.forward`**, qui contient les
 adresses de destination (une par ligne ou séparées par des virgules, `\frank` pour garder aussi une
-copie locale) ; il doit appartenir à l'utilisateur. Le message redirigé repart avec l'**enveloppe
+copie locale) ; il doit appartenir à l'utilisateur (ou à `root`) et ne pas être modifiable par tous,
+sinon Postfix l'ignore et l'écrit dans son journal. Le message redirigé repart avec l'**enveloppe
 d'origine** : l'expéditeur réel reste `MAIL FROM`.
 
 **Adresses étendues.** Avec `recipient_delimiter = +`, l'adresse `erin+news@gamma.tp` est remise à
@@ -1405,7 +1408,7 @@ projet.
 Le serveur `mx2.beta.tp` reçoit le courrier de `beta.tp`. Depuis `pc1` :
 
 1. vérifiez que `dig +short MX beta.tp` puis `dig +short mx2.beta.tp` désignent bien `mx2` ;
-2. ouvrez une connexion SMTP **à la main** avec `nc mx2.beta.tp 25` et envoyez un message à
+2. ouvrez une connexion SMTP **à la main** avec `nc -C mx2.beta.tp 25` et envoyez un message à
    `bob@beta.tp` de la part de `alice@alpha.tp` (section @@ref:smtp@@ de l'onglet Informations). Le corps du
    message doit contenir la phrase secrète ci-dessous. Notez le code de chaque réponse ;
 3. essayez ensuite `RCPT TO:<inconnu@beta.tp>` puis `RCPT TO:<bob@alpha.tp>` et observez les réponses ;
@@ -1421,8 +1424,9 @@ après `DATA` (en-têtes, ligne vide, corps) est décrit au début de la section
             + hint(tr("""
 **Indice 2.**
 
-- Ouvrez la connexion avec `nc -C`, ou avec `telnet` : sans `-C`, `nc` termine chaque ligne par LF au
-  lieu de CRLF, `mx2` ne reconnaît pas le point final et ne répond plus après `DATA`.
+- `mx2` ne répond plus après le point final : le `-C` de `nc` a été oublié. Chaque ligne finit alors par
+  LF au lieu de CRLF, et `mx2` ne reconnaît pas le point. `Ctrl-C`, puis recommencez avec `nc -C`, ou
+  avec `telnet`.
 - Attendez la réponse à chaque commande avant de taper la suivante. Un `RCPT TO` refusé (étape 3) ne
   ferme pas le dialogue : tapez-en un autre aussitôt. Après le point final, en revanche, le serveur
   attend un nouvel expéditeur (`Error: need MAIL command`).
@@ -1456,7 +1460,7 @@ QUIT
                  en=f"\nSecret sentence to put in the body of the message: **`{d.secret1}`**\n")
             + instructor(
                 tr("""
-**Solution.** Sur `pc1`, `nc mx2.beta.tp 25` puis :
+**Solution.** Sur `pc1`, `nc -C mx2.beta.tp 25` puis :
 
 ```
 EHLO pc1.alpha.tp
@@ -1650,7 +1654,7 @@ Informations) :
    `/etc/mailname`), `mydestination` (le serveur reçoit le courrier de `alpha.tp`), `mynetworks`
    (les machines de `lan1` peuvent relayer) et `home_mailbox = Maildir/` ; `inet_interfaces` doit
    permettre d'écouter sur le réseau ;
-2. lancez Postfix (`systemctl enable --now postfix`), vérifiez le journal et `ss -tlnp` ;
+2. lancez Postfix (`systemctl restart postfix`), vérifiez le journal et `ss -tlnp` ;
 3. depuis `pc2`, envoyez avec `swaks` un message à `alice@alpha.tp` directement à `mx1`
    (`--server mx1.alpha.tp`), puis, si l'enregistrement MX de la partie 2 est en place, en passant
    par `mx2` (`--server mx2.beta.tp`). Suivez-les dans les journaux et retrouvez-les dans
@@ -1668,8 +1672,8 @@ changement sont dans la section @@ref:postfix@@ ; qui a le droit de relayer, dan
 
 - Écrivez `postconf -e '…'` entre apostrophes : entre guillemets doubles, le shell remplacerait
   `$mydomain` par du vide. `postconf -x mydestination` montre la valeur une fois les variables développées.
-- `systemctl enable --now postfix` qui répond `no runlevel symlinks to modify` n'a rien démarré (`ss -tlnp`
-  ne montre pas le port 25) : `systemctl restart postfix` le démarre.
+- `ss -tlnp` ne montre pas le port 25 : Postfix est encore arrêté. `systemctl restart postfix` le démarre,
+  et le relance s'il tournait déjà.
 - `Relay access denied` depuis `pc2` pour `alice@alpha.tp` : `mx1` ne sait pas que `alpha.tp` est son
   domaine (`mydestination`). Le même refus depuis `pc1` pour `bob@beta.tp` : `lan1` n'est pas dans
   `mynetworks`. Ne mettez pas `wan` dans `mynetworks` : `pc2` pourrait alors relayer.
@@ -1692,7 +1696,7 @@ systemctl restart postfix
 
 ```
 {postconf}
-systemctl enable --now postfix
+systemctl restart postfix
 ```
 
 - Évaluation : `h2` (wan) envoie un message à `alice@alpha.tp` sur `mx1` (il doit arriver dans
@@ -1793,8 +1797,8 @@ question), et ce relais n'accepte que des expéditeurs `@alpha.tp` (sections @@r
   réglez `myorigin`.
 
 Pour `inet_interfaces`, un `reload` ne suffit pas : `systemctl restart postfix`, puis `ss -tlnp` ne doit
-plus montrer que `127.0.0.1:25`. Cette commande démarre aussi Postfix quand `systemctl enable --now postfix`
-répond `no runlevel symlinks to modify`.
+plus montrer que `127.0.0.1:25`. Cette commande démarre aussi Postfix, encore arrêté au début de cette
+partie.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `pc1`, les deux tables :
@@ -1825,7 +1829,7 @@ echo '{generic}' > /etc/postfix/generic
 postmap /etc/postfix/sasl_passwd /etc/postfix/generic
 chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.db
 {postconf}
-systemctl enable --now postfix
+systemctl restart postfix
 ```
 
 Chez Bob : `Return-Path: <noreply@alpha.tp>`, `From: root <noreply@alpha.tp>` et `Received: from
@@ -1943,7 +1947,8 @@ Sur `mx3` (section @@ref:aliases@@ de l'onglet Informations) :
   pour `{alias}@gamma.tp` : la ligne est écrite, mais la table n'est pas compilée.
 - La même erreur pour `erin+news@gamma.tp` : `recipient_delimiter` est encore vide (`postconf
   recipient_delimiter`).
-- Un `.forward` créé par root n'appartient pas à `frank` : `ls -l /home/frank/.forward`. Quand il
+- Un message qui reste chez `frank` : le journal dit pourquoi Postfix ignore le `.forward` (`has bad owner
+  uid`, `is world writable`, `Permission denied`), comparez avec `ls -l /home/frank/.forward`. Quand il
   fonctionne, le journal montre `to=<dave@beta.tp>, orig_to=<frank@gamma.tp>`.
 """).format(alias=alias), level=2)
             + hint(tr("""
@@ -2098,7 +2103,7 @@ L'identifiant à donner à `postcat -q` est au début de la ligne du message dif
 `postqueue -p` avec cette raison) et `swaks --server 127.0.0.1 --from erin@gamma.tp --to inconnu@beta.tp`
 (journal : `status=bounced (host mx2.beta.tp said: 550 5.1.1 <inconnu@beta.tp>: Recipient address
 rejected: User unknown in local recipient table)` ; Erin reçoit *Undelivered Mail Returned to Sender*
-de `MAILER-DAEMON@mx3.gamma.tp`).
+de `MAILER-DAEMON@gamma.tp`).
 
 - Évaluation : `postqueue -j` de `mx3` doit contenir un message différé pour `delta.tp` avec la raison
   `Connection refused` ; la boîte d'`erin` doit contenir un rapport de non-remise (`multipart/report`)
@@ -2178,7 +2183,7 @@ Dovecot est installé sur `mx1` mais arrêté (section @@ref:imap@@ de l'onglet 
    (`listen = *`), boîtes au format **Maildir** dans le répertoire personnel, le même que Postfix
    (`mail_driver`, `mail_path` et `mail_inbox_path`) ; les comptes Unix et le TLS de Debian
    (`STARTTLS` avec le certificat auto-signé) conviennent tels quels ;
-2. lancez Dovecot (`systemctl enable --now dovecot`), vérifiez `doveconf -n`, `ss -tlnp`,
+2. lancez Dovecot (`systemctl restart dovecot`), vérifiez `doveconf -n`, `ss -tlnp`,
    `doveadm auth test alice` et `doveadm mailbox path -u alice INBOX` ;
 3. depuis `pc1`, essayez `nc mx1.alpha.tp 143` puis `a LOGIN alice ...` : observez la réponse ; dialoguez
    ensuite en TLS avec `openssl s_client -connect mx1.alpha.tp:143 -starttls imap` (`a LOGIN alice ...`,
@@ -2199,8 +2204,8 @@ Dovecot est installé sur `mx1` mais arrêté (section @@ref:imap@@ de l'onglet 
   `Unknown setting` : un nom de la version 2.3, trouvé dans une documentation plus ancienne.
 - `doveadm mailbox path -u alice INBOX` qui donne un chemin de `/var/mail` : `mail_inbox_path` manque, et
   Alice verrait une boîte vide.
-- `systemctl enable --now dovecot` qui répond `no runlevel symlinks to modify` n'a rien démarré :
-  `systemctl restart dovecot`, la première fois comme après chaque changement.
+- `ss -tlnp` ne montre pas le port 143 : Dovecot est encore arrêté. `systemctl restart dovecot`, la
+  première fois comme après chaque changement.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `mx1`, dans `/etc/dovecot/local.conf` :
@@ -2224,7 +2229,7 @@ doveadm mailbox path -u alice INBOX
 {dovecot}
 ```
 
-puis `systemctl enable --now dovecot`. `mail_path` et `mail_inbox_path` désignent le `home_mailbox =
+puis `systemctl restart dovecot`. `mail_path` et `mail_inbox_path` désignent le `home_mailbox =
 Maildir/` de Postfix (sans `mail_inbox_path`, la configuration Debian place `INBOX` dans
 `/var/mail/alice`) ; les comptes Unix passent par `passdb pam {{ }}` (configuration Debian).
 
@@ -2445,7 +2450,7 @@ project.
   messages for it stay deferred.
 """,
         """
-**Solution.** Sur `pc1`, `nc mx2.beta.tp 25` puis :
+**Solution.** Sur `pc1`, `nc -C mx2.beta.tp 25` puis :
 
 ```
 EHLO pc1.alpha.tp
@@ -2469,7 +2474,7 @@ Recipient address rejected: User unknown in local recipient table` ; `RCPT TO:<b
 - Évaluation : un message contenant la phrase dans la boîte de `bob` sur `mx2`, dont le premier
   `Received:` vient de `{pc1}` (`pc1`) ; s'il est passé par un autre serveur, la moitié des points.
 """: """
-**Solution.** On `pc1`, `nc mx2.beta.tp 25` then:
+**Solution.** On `pc1`, `nc -C mx2.beta.tp 25` then:
 
 ```
 EHLO pc1.alpha.tp
@@ -2533,7 +2538,7 @@ then `unbound-control reload`; `dig +short MX alpha.tp` must answer `10 mx1.alph
 
 ```
 {postconf}
-systemctl enable --now postfix
+systemctl restart postfix
 ```
 
 - Évaluation : `h2` (wan) envoie un message à `alice@alpha.tp` sur `mx1` (il doit arriver dans
@@ -2546,7 +2551,7 @@ systemctl enable --now postfix
 
 ```
 {postconf}
-systemctl enable --now postfix
+systemctl restart postfix
 ```
 
 - Evaluation: `h2` (wan) sends a message to `alice@alpha.tp` on `mx1` (it must reach
@@ -2565,7 +2570,7 @@ echo '{generic}' > /etc/postfix/generic
 postmap /etc/postfix/sasl_passwd /etc/postfix/generic
 chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.db
 {postconf}
-systemctl enable --now postfix
+systemctl restart postfix
 ```
 
 Chez Bob : `Return-Path: <noreply@alpha.tp>`, `From: root <noreply@alpha.tp>` et `Received: from
@@ -2588,7 +2593,7 @@ echo '{generic}' > /etc/postfix/generic
 postmap /etc/postfix/sasl_passwd /etc/postfix/generic
 chmod 600 /etc/postfix/sasl_passwd /etc/postfix/sasl_passwd.db
 {postconf}
-systemctl enable --now postfix
+systemctl restart postfix
 ```
 
 At Bob's: `Return-Path: <noreply@alpha.tp>`, `From: root <noreply@alpha.tp>` and `Received: from
@@ -2649,7 +2654,7 @@ postfix`.
 `postqueue -p` avec cette raison) et `swaks --server 127.0.0.1 --from erin@gamma.tp --to inconnu@beta.tp`
 (journal : `status=bounced (host mx2.beta.tp said: 550 5.1.1 <inconnu@beta.tp>: Recipient address
 rejected: User unknown in local recipient table)` ; Erin reçoit *Undelivered Mail Returned to Sender*
-de `MAILER-DAEMON@mx3.gamma.tp`).
+de `MAILER-DAEMON@gamma.tp`).
 
 - Évaluation : `postqueue -j` de `mx3` doit contenir un message différé pour `delta.tp` avec la raison
   `Connection refused` ; la boîte d'`erin` doit contenir un rapport de non-remise (`multipart/report`)
@@ -2660,7 +2665,7 @@ de `MAILER-DAEMON@mx3.gamma.tp`).
 `postqueue -p` with that reason) and `swaks --server 127.0.0.1 --from erin@gamma.tp --to inconnu@beta.tp`
 (log: `status=bounced (host mx2.beta.tp said: 550 5.1.1 <inconnu@beta.tp>: Recipient address
 rejected: User unknown in local recipient table)`; Erin receives *Undelivered Mail Returned to Sender*
-from `MAILER-DAEMON@mx3.gamma.tp`).
+from `MAILER-DAEMON@gamma.tp`).
 
 - Evaluation: `postqueue -j` of `mx3` must hold a deferred message for `delta.tp` with the reason
   `Connection refused`; `erin`'s mailbox must hold a non-delivery report (`multipart/report`) for a
@@ -2682,7 +2687,7 @@ unknown`); report sent by `{bounce_sender}`.
 {dovecot}
 ```
 
-puis `systemctl enable --now dovecot`. `mail_path` et `mail_inbox_path` désignent le `home_mailbox =
+puis `systemctl restart dovecot`. `mail_path` et `mail_inbox_path` désignent le `home_mailbox =
 Maildir/` de Postfix (sans `mail_inbox_path`, la configuration Debian place `INBOX` dans
 `/var/mail/alice`) ; les comptes Unix passent par `passdb pam {{ }}` (configuration Debian).
 
@@ -2696,7 +2701,7 @@ Maildir/` de Postfix (sans `mail_inbox_path`, la configuration Debian place `INB
 {dovecot}
 ```
 
-then `systemctl enable --now dovecot`. `mail_path` and `mail_inbox_path` name Postfix's `home_mailbox =
+then `systemctl restart dovecot`. `mail_path` and `mail_inbox_path` name Postfix's `home_mailbox =
 Maildir/` (without `mail_inbox_path`, Debian's configuration puts `INBOX` in `/var/mail/alice`); the Unix
 accounts go through `passdb pam {{ }}` (Debian's configuration).
 
@@ -2843,7 +2848,7 @@ Dovecot and the fight against spoofing and spam (SPF, DKIM, DMARC) are the subje
 
 SMTP est un protocole **texte** sur TCP : le client envoie des commandes, le serveur répond par un
 **code à trois chiffres** suivi d'un texte libre. Un envoi complet, tel qu'on peut le taper avec
-`nc mx2.beta.tp 25` (ou `telnet`) :
+`nc -C mx2.beta.tp 25` (ou `telnet`) ; `-C` termine chaque ligne par CRLF, comme SMTP le demande :
 
 ```
 S: 220 mx2.beta.tp ESMTP Postfix (Debian)
@@ -2907,7 +2912,7 @@ machine.
 
 SMTP is a **text** protocol over TCP: the client sends commands, the server answers with a
 **three-digit code** followed by free text. A complete send, as it can be typed with
-`nc mx2.beta.tp 25` (or `telnet`):
+`nc -C mx2.beta.tp 25` (or `telnet`); `-C` ends each line with CRLF, as SMTP requires:
 
 ```
 S: 220 mx2.beta.tp ESMTP Postfix (Debian)
@@ -3073,7 +3078,9 @@ server:
     local-data: "alpha.tp. IN MX 10 mx1.alpha.tp."
 ```
 
-Après une modification : `unbound-control reload`, puis vérification avec `dig`.
+Après une modification : `unbound-checkconf`, `unbound-control reload`, puis vérification avec `dig`. Ne
+rechargez que si `unbound-checkconf` répond `no errors` : un enregistrement mal écrit arrête `unbound`,
+même quand `reload` a répondu `ok`.
 """: """
 
 To deliver a message to `bob@beta.tp`, the server `mx1` asks the DNS **which server receives the mail
@@ -3107,7 +3114,9 @@ server:
     local-data: "alpha.tp. IN MX 10 mx1.alpha.tp."
 ```
 
-After a change: `unbound-control reload`, then check with `dig`.
+After a change: `unbound-checkconf`, `unbound-control reload`, then check with `dig`. Reload only if
+`unbound-checkconf` answers `no errors`: a badly written record stops `unbound`, even when `reload`
+answered `ok`.
 """,
         "Postfix": "Postfix",
         """
@@ -3400,7 +3409,8 @@ aboutir chez un administrateur réel (Postfix ne remet rien en tant que `root`).
 
 Un utilisateur redirige lui-même son courrier avec le fichier **`~/.forward`**, qui contient les
 adresses de destination (une par ligne ou séparées par des virgules, `\\frank` pour garder aussi une
-copie locale) ; il doit appartenir à l'utilisateur. Le message redirigé repart avec l'**enveloppe
+copie locale) ; il doit appartenir à l'utilisateur (ou à `root`) et ne pas être modifiable par tous,
+sinon Postfix l'ignore et l'écrit dans son journal. Le message redirigé repart avec l'**enveloppe
 d'origine** : l'expéditeur réel reste `MAIL FROM`.
 
 **Adresses étendues.** Avec `recipient_delimiter = +`, l'adresse `erin+news@gamma.tp` est remise à
@@ -3432,7 +3442,8 @@ reported; the mail of `root` must end up with a real administrator (Postfix deli
 
 A user forwards their own mail with the file **`~/.forward`**, which holds the destination addresses
 (one per line or separated by commas, `\\frank` to keep a local copy as well); it must belong to the
-user. The forwarded message leaves again with the **original envelope**: the real sender remains the
+user (or to `root`) and not be writable by everybody, otherwise Postfix ignores it and says so in its log.
+The forwarded message leaves again with the **original envelope**: the real sender remains the
 `MAIL FROM`.
 
 **Extended addresses.** With `recipient_delimiter = +`, the address `erin+news@gamma.tp` is delivered
@@ -3774,7 +3785,7 @@ started properly.
 Le serveur `mx2.beta.tp` reçoit le courrier de `beta.tp`. Depuis `pc1` :
 
 1. vérifiez que `dig +short MX beta.tp` puis `dig +short mx2.beta.tp` désignent bien `mx2` ;
-2. ouvrez une connexion SMTP **à la main** avec `nc mx2.beta.tp 25` et envoyez un message à
+2. ouvrez une connexion SMTP **à la main** avec `nc -C mx2.beta.tp 25` et envoyez un message à
    `bob@beta.tp` de la part de `alice@alpha.tp` (section @@ref:smtp@@ de l'onglet Informations). Le corps du
    message doit contenir la phrase secrète ci-dessous. Notez le code de chaque réponse ;
 3. essayez ensuite `RCPT TO:<inconnu@beta.tp>` puis `RCPT TO:<bob@alpha.tp>` et observez les réponses ;
@@ -3786,7 +3797,7 @@ Le serveur `mx2.beta.tp` reçoit le courrier de `beta.tp`. Depuis `pc1` :
 The server `mx2.beta.tp` receives the mail of `beta.tp`. From `pc1`:
 
 1. check that `dig +short MX beta.tp` then `dig +short mx2.beta.tp` do name `mx2`;
-2. open an SMTP connection **by hand** with `nc mx2.beta.tp 25` and send a message to
+2. open an SMTP connection **by hand** with `nc -C mx2.beta.tp 25` and send a message to
    `bob@beta.tp` on behalf of `alice@alpha.tp` (section @@ref:smtp@@ of the Informations tab). The body of
    the message must contain the secret sentence below. Note the code of each reply;
 3. then try `RCPT TO:<inconnu@beta.tp>` then `RCPT TO:<bob@alpha.tp>` and observe the replies;
@@ -3805,8 +3816,9 @@ après `DATA` (en-têtes, ligne vide, corps) est décrit au début de la section
         """
 **Indice 2.**
 
-- Ouvrez la connexion avec `nc -C`, ou avec `telnet` : sans `-C`, `nc` termine chaque ligne par LF au
-  lieu de CRLF, `mx2` ne reconnaît pas le point final et ne répond plus après `DATA`.
+- `mx2` ne répond plus après le point final : le `-C` de `nc` a été oublié. Chaque ligne finit alors par
+  LF au lieu de CRLF, et `mx2` ne reconnaît pas le point. `Ctrl-C`, puis recommencez avec `nc -C`, ou
+  avec `telnet`.
 - Attendez la réponse à chaque commande avant de taper la suivante. Un `RCPT TO` refusé (étape 3) ne
   ferme pas le dialogue : tapez-en un autre aussitôt. Après le point final, en revanche, le serveur
   attend un nouvel expéditeur (`Error: need MAIL command`).
@@ -3815,8 +3827,9 @@ après `DATA` (en-têtes, ligne vide, corps) est décrit au début de la section
 """: """
 **Hint 2.**
 
-- Open the connection with `nc -C`, or with `telnet`: without `-C`, `nc` ends each line with LF instead
-  of CRLF, `mx2` does not recognise the final dot and no longer answers after `DATA`.
+- `mx2` no longer answers after the final dot: the `-C` of `nc` was forgotten. Each line then ends with LF
+  instead of CRLF, and `mx2` does not recognise the dot. `Ctrl-C`, then start again with `nc -C`, or with
+  `telnet`.
 - Wait for the reply to each command before typing the next one. A refused `RCPT TO` (step 3) does not
   close the dialogue: type another one at once. After the final dot, however, the server expects a new
   sender (`Error: need MAIL command`).
@@ -4027,7 +4040,7 @@ Informations) :
    `/etc/mailname`), `mydestination` (le serveur reçoit le courrier de `alpha.tp`), `mynetworks`
    (les machines de `lan1` peuvent relayer) et `home_mailbox = Maildir/` ; `inet_interfaces` doit
    permettre d'écouter sur le réseau ;
-2. lancez Postfix (`systemctl enable --now postfix`), vérifiez le journal et `ss -tlnp` ;
+2. lancez Postfix (`systemctl restart postfix`), vérifiez le journal et `ss -tlnp` ;
 3. depuis `pc2`, envoyez avec `swaks` un message à `alice@alpha.tp` directement à `mx1`
    (`--server mx1.alpha.tp`), puis, si l'enregistrement MX de la partie 2 est en place, en passant
    par `mx2` (`--server mx2.beta.tp`). Suivez-les dans les journaux et retrouvez-les dans
@@ -4043,7 +4056,7 @@ Informations tab):
    `/etc/mailname`), `mydestination` (the server receives the mail of `alpha.tp`), `mynetworks`
    (the machines of `lan1` may relay) and `home_mailbox = Maildir/`; `inet_interfaces` must
    allow listening on the network;
-2. start Postfix (`systemctl enable --now postfix`), check the log and `ss -tlnp`;
+2. start Postfix (`systemctl restart postfix`), check the log and `ss -tlnp`;
 3. from `pc2`, send a message to `alice@alpha.tp` with `swaks` directly to `mx1`
    (`--server mx1.alpha.tp`), then, if the MX record of part 2 is in place, through
    `mx2` (`--server mx2.beta.tp`). Follow them in the logs and find them in
@@ -4064,8 +4077,8 @@ in section @@ref:postfix@@; who is allowed to relay, in section @@ref:relay@@.
 
 - Écrivez `postconf -e '…'` entre apostrophes : entre guillemets doubles, le shell remplacerait
   `$mydomain` par du vide. `postconf -x mydestination` montre la valeur une fois les variables développées.
-- `systemctl enable --now postfix` qui répond `no runlevel symlinks to modify` n'a rien démarré (`ss -tlnp`
-  ne montre pas le port 25) : `systemctl restart postfix` le démarre.
+- `ss -tlnp` ne montre pas le port 25 : Postfix est encore arrêté. `systemctl restart postfix` le démarre,
+  et le relance s'il tournait déjà.
 - `Relay access denied` depuis `pc2` pour `alice@alpha.tp` : `mx1` ne sait pas que `alpha.tp` est son
   domaine (`mydestination`). Le même refus depuis `pc1` pour `bob@beta.tp` : `lan1` n'est pas dans
   `mynetworks`. Ne mettez pas `wan` dans `mynetworks` : `pc2` pourrait alors relayer.
@@ -4078,8 +4091,8 @@ in section @@ref:postfix@@; who is allowed to relay, in section @@ref:relay@@.
 
 - Write `postconf -e '…'` between single quotes: between double quotes, the shell would replace
   `$mydomain` with nothing. `postconf -x mydestination` shows the value once the variables are expanded.
-- `systemctl enable --now postfix` that answers `no runlevel symlinks to modify` has started nothing
-  (`ss -tlnp` does not show port 25): `systemctl restart postfix` starts it.
+- `ss -tlnp` does not show port 25: Postfix is still stopped. `systemctl restart postfix` starts it, and
+  restarts it if it was already running.
 - `Relay access denied` from `pc2` for `alice@alpha.tp`: `mx1` does not know that `alpha.tp` is its domain
   (`mydestination`). The same refusal from `pc1` for `bob@beta.tp`: `lan1` is not in `mynetworks`. Do not
   put `wan` in `mynetworks`: `pc2` could then relay.
@@ -4175,8 +4188,8 @@ the organisation of the lab.
   réglez `myorigin`.
 
 Pour `inet_interfaces`, un `reload` ne suffit pas : `systemctl restart postfix`, puis `ss -tlnp` ne doit
-plus montrer que `127.0.0.1:25`. Cette commande démarre aussi Postfix quand `systemctl enable --now postfix`
-répond `no runlevel symlinks to modify`.
+plus montrer que `127.0.0.1:25`. Cette commande démarre aussi Postfix, encore arrêté au début de cette
+partie.
 """: """
 **Hint 2.** After each attempt, read the reason in parentheses at the end of `/var/log/mail.log` of `pc1`:
 
@@ -4188,8 +4201,7 @@ répond `no runlevel symlinks to modify`.
   set `myorigin`.
 
 For `inet_interfaces`, a `reload` is not enough: `systemctl restart postfix`, then `ss -tlnp` must show only
-`127.0.0.1:25`. This command also starts Postfix when `systemctl enable --now postfix` answers
-`no runlevel symlinks to modify`.
+`127.0.0.1:25`. This command also starts Postfix, still stopped at the beginning of this part.
 """,
         """
 **Indice 3.** Sur `pc1`, les deux tables :
@@ -4301,7 +4313,8 @@ On `mx3` (section @@ref:aliases@@ of the Informations tab):
   pour `{alias}@gamma.tp` : la ligne est écrite, mais la table n'est pas compilée.
 - La même erreur pour `erin+news@gamma.tp` : `recipient_delimiter` est encore vide (`postconf
   recipient_delimiter`).
-- Un `.forward` créé par root n'appartient pas à `frank` : `ls -l /home/frank/.forward`. Quand il
+- Un message qui reste chez `frank` : le journal dit pourquoi Postfix ignore le `.forward` (`has bad owner
+  uid`, `is world writable`, `Permission denied`), comparez avec `ls -l /home/frank/.forward`. Quand il
   fonctionne, le journal montre `to=<dave@beta.tp>, orig_to=<frank@gamma.tp>`.
 """: """
 **Hint 2.**
@@ -4312,7 +4325,8 @@ On `mx3` (section @@ref:aliases@@ of the Informations tab):
   for `{alias}@gamma.tp`: the line is written, but the table is not compiled.
 - The same error for `erin+news@gamma.tp`: `recipient_delimiter` is still empty (`postconf
   recipient_delimiter`).
-- A `.forward` created by root does not belong to `frank`: `ls -l /home/frank/.forward`. When it works, the
+- A message that stays with `frank`: the log says why Postfix ignores the `.forward` (`has bad owner uid`,
+  `is world writable`, `Permission denied`), compare with `ls -l /home/frank/.forward`. When it works, the
   log shows `to=<dave@beta.tp>, orig_to=<frank@gamma.tp>`.
 """,
         """
@@ -4514,7 +4528,7 @@ Dovecot est installé sur `mx1` mais arrêté (section @@ref:imap@@ de l'onglet 
    (`listen = *`), boîtes au format **Maildir** dans le répertoire personnel, le même que Postfix
    (`mail_driver`, `mail_path` et `mail_inbox_path`) ; les comptes Unix et le TLS de Debian
    (`STARTTLS` avec le certificat auto-signé) conviennent tels quels ;
-2. lancez Dovecot (`systemctl enable --now dovecot`), vérifiez `doveconf -n`, `ss -tlnp`,
+2. lancez Dovecot (`systemctl restart dovecot`), vérifiez `doveconf -n`, `ss -tlnp`,
    `doveadm auth test alice` et `doveadm mailbox path -u alice INBOX` ;
 3. depuis `pc1`, essayez `nc mx1.alpha.tp 143` puis `a LOGIN alice ...` : observez la réponse ; dialoguez
    ensuite en TLS avec `openssl s_client -connect mx1.alpha.tp:143 -starttls imap` (`a LOGIN alice ...`,
@@ -4529,7 +4543,7 @@ Dovecot is installed on `mx1` but stopped (section @@ref:imap@@ of the Informati
    (`listen = *`), mailboxes in **Maildir** format in the home directory, the same as Postfix's
    (`mail_driver`, `mail_path` and `mail_inbox_path`); the Unix accounts and Debian's TLS
    (`STARTTLS` with the self-signed certificate) are fine as they are;
-2. start Dovecot (`systemctl enable --now dovecot`), check `doveconf -n`, `ss -tlnp`,
+2. start Dovecot (`systemctl restart dovecot`), check `doveconf -n`, `ss -tlnp`,
    `doveadm auth test alice` and `doveadm mailbox path -u alice INBOX`;
 3. from `pc1`, try `nc mx1.alpha.tp 143` then `a LOGIN alice ...`: observe the reply; then talk
    over TLS with `openssl s_client -connect mx1.alpha.tp:143 -starttls imap` (`a LOGIN alice ...`,
@@ -4553,8 +4567,8 @@ Dovecot is installed on `mx1` but stopped (section @@ref:imap@@ of the Informati
   `Unknown setting` : un nom de la version 2.3, trouvé dans une documentation plus ancienne.
 - `doveadm mailbox path -u alice INBOX` qui donne un chemin de `/var/mail` : `mail_inbox_path` manque, et
   Alice verrait une boîte vide.
-- `systemctl enable --now dovecot` qui répond `no runlevel symlinks to modify` n'a rien démarré :
-  `systemctl restart dovecot`, la première fois comme après chaque changement.
+- `ss -tlnp` ne montre pas le port 143 : Dovecot est encore arrêté. `systemctl restart dovecot`, la
+  première fois comme après chaque changement.
 """: """
 **Hint 2.**
 
@@ -4563,8 +4577,8 @@ Dovecot is installed on `mx1` but stopped (section @@ref:imap@@ of the Informati
   setting`: a name of version 2.3, found in an older documentation.
 - `doveadm mailbox path -u alice INBOX` that gives a path in `/var/mail`: `mail_inbox_path` is missing, and
   Alice would see an empty mailbox.
-- `systemctl enable --now dovecot` that answers `no runlevel symlinks to modify` has started nothing:
-  `systemctl restart dovecot`, the first time as after each change.
+- `ss -tlnp` does not show port 143: Dovecot is still stopped. `systemctl restart dovecot`, the first time
+  as after each change.
 """,
         """
 **Indice 3.** Sur `mx1`, dans `/etc/dovecot/local.conf` :

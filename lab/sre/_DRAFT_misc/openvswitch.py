@@ -629,7 +629,8 @@ Les lignes QoS et Queue ne disparaissent pas d'elles-mêmes quand plus rien ne l
 - Les interfaces `ethN` des switchs n'ont pas d'adresse IP : ce sont leurs ports (sauf l'interface vers le
   réseau sous-jacent d'un hyperviseur).
 - Les « machines virtuelles » sont des conteneurs reliés aux ports des hyperviseurs.
-- Pour capturer : `tcpdump -n -i eth0` (`-e` affiche les adresses MAC et les étiquettes VLAN).
+- Pour capturer : `tcpdump -n -i eth0` (`-e` affiche les adresses MAC et les étiquettes VLAN). Il écrit le
+  VNI en décimal pour VXLAN, en hexadécimal (`0x...`) pour Geneve.
 """)
         )
 
@@ -1183,8 +1184,10 @@ ovs-vsctl add-bond br0 bond0 eth0 eth1 bond_mode=balance-tcp lacp=active other_c
 ```
 
 Deux ports ordinaires feraient deux chemins parallèles entre `hv2` et `tor2` : une boucle, sans STP. Ici
-`tor2`, qui attend LACP, laisse ses liens désactivés tant que la négociation n'a pas eu lieu (rien ne
-passe). Lien coupé : le membre passe `disabled`, le trafic continue sur l'autre.
+`tor2`, qui attend LACP, laisse ses liens désactivés tant qu'il ne reçoit pas de LACPDU : rien ne passe
+(essayés après l'agrégat, ils laissent encore passer le trafic pendant trois secondes environ, le temps
+que `tor2` ne voie plus de LACPDU). Lien coupé : le membre passe `disabled`, le trafic continue sur
+l'autre.
 """)
             ),
         )
@@ -1358,10 +1361,11 @@ ip link set eth0 mtu {mtu}
 ```
 
 La capture montre des paquets UDP entre les deux hyperviseurs, port 4789 (VXLAN, `vni {vr}`) et 6081
-(Geneve), qui contiennent les trames des machines virtuelles. Avec une MTU de 1500, le ping DF de 1500
-octets échoue : l'hyperviseur renvoie un *fragmentation needed* (MTU 1450).
+(Geneve, `vni {vb_hex}` : {vb} écrit en hexadécimal), qui contiennent les trames des machines
+virtuelles. Avec une MTU de 1500, le ping DF de 1500 octets échoue : l'hyperviseur renvoie un
+*fragmentation needed* (MTU 1450).
 """).format(rta=d.tag_red_a, bta=d.tag_blue_a, rtb=d.tag_red_b, btb=d.tag_blue_b, hv3a=ip("hv3a"),
-            hv3b=ip("hv3b"), vr=d.vni_red, vb=d.vni_blue, mtu=UNDERLAY_MTU)
+            hv3b=ip("hv3b"), vr=d.vni_red, vb=d.vni_blue, vb_hex=hex(d.vni_blue), mtu=UNDERLAY_MTU)
             ),
         )
 
@@ -1910,8 +1914,10 @@ ovs-vsctl add-bond br0 bond0 eth0 eth1 bond_mode=balance-tcp lacp=active other_c
 ```
 
 Deux ports ordinaires feraient deux chemins parallèles entre `hv2` et `tor2` : une boucle, sans STP. Ici
-`tor2`, qui attend LACP, laisse ses liens désactivés tant que la négociation n'a pas eu lieu (rien ne
-passe). Lien coupé : le membre passe `disabled`, le trafic continue sur l'autre.
+`tor2`, qui attend LACP, laisse ses liens désactivés tant qu'il ne reçoit pas de LACPDU : rien ne passe
+(essayés après l'agrégat, ils laissent encore passer le trafic pendant trois secondes environ, le temps
+que `tor2` ne voie plus de LACPDU). Lien coupé : le membre passe `disabled`, le trafic continue sur
+l'autre.
 """:
             """
 **Solution.**
@@ -1921,8 +1927,10 @@ ovs-vsctl add-bond br0 bond0 eth0 eth1 bond_mode=balance-tcp lacp=active other_c
 ```
 
 Two ordinary ports would make two parallel paths between `hv2` and `tor2`: a loop, without STP. Here
-`tor2`, which expects LACP, keeps its links disabled as long as the negotiation has not happened (nothing
-goes through). Link cut: the member becomes `disabled`, the traffic goes on over the other one.
+`tor2`, which expects LACP, keeps its links disabled as long as it receives no LACPDU: nothing goes through
+(tried after the bond, they still let the traffic through for about three seconds, until `tor2` notices
+that the LACPDUs have stopped). Link cut: the member becomes `disabled`, the traffic goes on over the
+other one.
 """,
         """**Réponses.** `{sysid}` (`partner sys_id` de `lacp/show`) ; `balance-tcp` ; 2 (un par membre).""":
             """**Answers.** `{sysid}` (`partner sys_id` of `lacp/show`); `balance-tcp`; 2 (one per member).""",
@@ -1947,8 +1955,9 @@ ip link set eth0 mtu {mtu}
 ```
 
 La capture montre des paquets UDP entre les deux hyperviseurs, port 4789 (VXLAN, `vni {vr}`) et 6081
-(Geneve), qui contiennent les trames des machines virtuelles. Avec une MTU de 1500, le ping DF de 1500
-octets échoue : l'hyperviseur renvoie un *fragmentation needed* (MTU 1450).
+(Geneve, `vni {vb_hex}` : {vb} écrit en hexadécimal), qui contiennent les trames des machines
+virtuelles. Avec une MTU de 1500, le ping DF de 1500 octets échoue : l'hyperviseur renvoie un
+*fragmentation needed* (MTU 1450).
 """:
             """
 **Solution.**
@@ -1971,8 +1980,9 @@ ip link set eth0 mtu {mtu}
 ```
 
 The capture shows UDP packets between the two hypervisors, port 4789 (VXLAN, `vni {vr}`) and 6081
-(Geneve), carrying the frames of the virtual machines. With an MTU of 1500, the DF ping of 1500 bytes
-fails: the hypervisor sends back a *fragmentation needed* (MTU 1450).
+(Geneve, `vni {vb_hex}`: {vb} written in hexadecimal), carrying the frames of the virtual machines.
+With an MTU of 1500, the DF ping of 1500 bytes fails: the hypervisor sends back a *fragmentation needed*
+(MTU 1450).
 """,
         """**Réponses.** 4789 ; 6081 ; 50 (14 + 20 + 8 + 8) ; `vxlan_sys_4789`.""":
             """**Answers.** 4789; 6081; 50 (14 + 20 + 8 + 8); `vxlan_sys_4789`.""",
@@ -2728,7 +2738,8 @@ The QoS and Queue rows do not disappear by themselves once nothing references th
 - Les interfaces `ethN` des switchs n'ont pas d'adresse IP : ce sont leurs ports (sauf l'interface vers le
   réseau sous-jacent d'un hyperviseur).
 - Les « machines virtuelles » sont des conteneurs reliés aux ports des hyperviseurs.
-- Pour capturer : `tcpdump -n -i eth0` (`-e` affiche les adresses MAC et les étiquettes VLAN).
+- Pour capturer : `tcpdump -n -i eth0` (`-e` affiche les adresses MAC et les étiquettes VLAN). Il écrit le
+  VNI en décimal pour VXLAN, en hexadécimal (`0x...`) pour Geneve.
 """: """
 
 - The switches and the hypervisors are containers running `ovsdb-server` and `ovs-vswitchd` (started
@@ -2737,7 +2748,8 @@ The QoS and Queue rows do not disappear by themselves once nothing references th
 - The `ethN` interfaces of the switches have no IP address: they are their ports (except the interface
   towards the underlay network of a hypervisor).
 - The "virtual machines" are containers connected to the ports of the hypervisors.
-- To capture: `tcpdump -n -i eth0` (`-e` shows the MAC addresses and the VLAN tags).
+- To capture: `tcpdump -n -i eth0` (`-e` shows the MAC addresses and the VLAN tags). It writes the VNI in
+  decimal for VXLAN, in hexadecimal (`0x...`) for Geneve.
 """,
         "Partie 1 : solution (trunk, VLAN et ports internes)": "Part 1: solution (trunk, VLANs and internal ports)",
         "Partie 2 : solution (agrégat LACP de hv2)": "Part 2: solution (LACP bond of hv2)",

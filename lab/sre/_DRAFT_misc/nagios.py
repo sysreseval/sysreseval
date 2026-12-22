@@ -29,6 +29,7 @@ from ipaddress import IPv4Network
 from typing import Dict
 
 from SRE import params
+from SRE.common import TranslatedText
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
@@ -742,7 +743,9 @@ le cache des objets ce que Nagios a réellement compris.
         self.file("monitor", TEMPLATES_CFG, render_lab_templates(HOST_TEMPLATE, SERVICE_TEMPLATE))
         self.file("monitor", "/etc/nagios4/objects/localhost.cfg", render_localhost_cfg())
         self.file("monitor", SMS_SEND, render_sms_send(), permissions=0o755)
-        self.cmd("monitor", "mkdir -p /var/spool/sms; chown nagios:nagios /var/spool/sms; a2enmod cgi >/dev/null 2>&1")
+        # the outbox exists from the start: a student who tries the gateway as root must not become its owner
+        self.cmd("monitor", f"mkdir -p /var/spool/sms; touch {SMS_OUTBOX}; chown nagios:nagios /var/spool/sms {SMS_OUTBOX};"
+                            " a2enmod cgi >/dev/null 2>&1")
         self.cmd("monitor", "systemctl restart apache2 nagios4", step=2)
 
     @sre_state(user_allowed=True,
@@ -797,6 +800,31 @@ le cache des objets ce que Nagios a réellement compris.
 
 def _norm(s) -> str:
     return " ".join(str(s or "").strip().lower().split())
+
+
+def _by_language(text: TranslatedText, **values) -> TranslatedText:
+    """*text* (a tr() text) formatted with *values*; a dict value gives one value per language (the
+    result of _in_each_language)."""
+    return TranslatedText({lang: version.format(**{k: v[lang] if isinstance(v, dict) else v
+                                                  for k, v in values.items()})
+                           for lang, version in text.items()})
+
+
+def _in_each_language(text: str) -> TranslatedText:
+    """*text*, objects or a plugin of the reference solution, as a text to read: what it says to people
+    (aliases, messages) in each language.  The state `final` writes the source text."""
+    words = [
+        tr("Routeur lan-dmz"), tr("Serveur web"), tr("Base de donnees"), tr("Serveurs de la DMZ"), tr("Services metier"),
+        tr("Astreinte DMZ"), tr("Administrateurs de la DMZ"),
+        tr("Aucune sauvegarde signalee depuis $ARG1$ secondes"),
+        tr("travaux en attente"), tr("seuil -w absent ou invalide"), tr("seuil -c absent ou invalide"),
+        tr("$FILE illisible"), tr("contenu de $FILE invalide"),
+    ]
+    result = {lang: text for lang in words[0]}
+    for word in words:
+        for lang in result:
+            result[lang] = result[lang].replace(word[default_language], word[lang])
+    return TranslatedText(result)
 
 
 def _args_after(command: str, *flags) -> list:
@@ -1277,7 +1305,7 @@ directive `parents` dans la section @@ref:states@@ ; les adresses dans la questi
   `systemctl is-active nagios4` répond alors `failed`. Corrigez, puis `systemctl restart nagios4`.
 - Un hôte reste *PENDING* jusqu'à son premier contrôle, dans les 30 secondes.
 """), level=2)
-            + hint(tr("""
+            + hint(_by_language(tr("""
 **Indice 3.** Sur `monitor`, dans `{lab_cfg}` :
 
 ```
@@ -1285,9 +1313,9 @@ directive `parents` dans la section @@ref:states@@ ; les adresses dans la questi
 ```
 
 puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
-""").format(lab_cfg=LAB_CFG, conf=self.net_scheme._solution_lab_cfg(2).rstrip()), level=3)
+"""), lab_cfg=LAB_CFG, conf=_in_each_language(self.net_scheme._solution_lab_cfg(2).rstrip())), level=3)
             + instructor(
-                tr("""
+                _by_language(tr("""
 **Solution.** `{lab_cfg}` :
 
 ```
@@ -1299,7 +1327,7 @@ Le gabarit `dmz-server` évite de répéter `parents` et `hostgroups`.
 - Évaluation : `host_router`, `host_web1`, `host_db1` (3 chacun : l'hôte existe avec la bonne adresse
   et il est UP après le contrôle forcé), `host_fast` (2, `check_interval` et `retry_interval` ≤ 1 pour
   les trois), `host_parents` (3), `hostgroup` (2, membres exactement `web1` et `db1`).
-""").format(lab_cfg=LAB_CFG, conf=self.net_scheme._solution_lab_cfg(2).rstrip())
+"""), lab_cfg=LAB_CFG, conf=_in_each_language(self.net_scheme._solution_lab_cfg(2).rstrip()))
             ),
         )
         for h in HOSTS:
@@ -1353,7 +1381,7 @@ section @@ref:plugins@@.
 - Un service est contrôlé pour la première fois dans les 30 secondes qui suivent le rechargement ; il est
   *PENDING* d'ici là.
 """), level=2)
-            + hint(tr("""
+            + hint(_by_language(tr("""
 **Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}`, en remplaçant `TOKEN` par la valeur du champ
 `token` trouvée à la partie 1 :
 
@@ -1362,10 +1390,10 @@ section @@ref:plugins@@.
 ```
 
 puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
-""").format(lab_cfg=LAB_CFG, conf=self.net_scheme._solution_added(3).replace(d.health_token,
-                  "TOKEN").rstrip()), level=3)
+"""), lab_cfg=LAB_CFG, conf=_in_each_language(self.net_scheme._solution_added(3).replace(d.health_token,
+                  "TOKEN").rstrip())), level=3)
             + instructor(
-                tr("""
+                _by_language(tr("""
 **Solution.** Ajouts à `{lab_cfg}` :
 
 ```
@@ -1378,8 +1406,8 @@ Un service déclaré avec `hostgroup_name` vaut pour tous les hôtes du groupe.
   (2), `cmd_http_string` (2, la commande de `HEALTH` appelle `check_http` avec `{health}`, le jeton et
   une option `-s` ou `-r`), `svc_health` (3), `svc_db` (3, OK sur le port `{db_port}`), `svc_fast` (2),
   `servicegroup` (3, membres exacts).
-""").format(lab_cfg=LAB_CFG, health=HEALTH_PATH, db_port=d.db_port,
-            conf=self.net_scheme._solution_added(3).rstrip())
+"""), lab_cfg=LAB_CFG, health=HEALTH_PATH, db_port=d.db_port,
+            conf=_in_each_language(self.net_scheme._solution_added(3).rstrip()))
             ),
         )
         self.add_grade_element(title=no_tr("svc_ping"), max_grade=3, grade_part=part3, grade=ping_ok,
@@ -1662,7 +1690,7 @@ commande dans la section @@ref:nrpe@@.
 - `runuser: failed to execute … Permission denied`, ou `NRPE: Unable to read output` à travers l'agent :
   le greffon n'est pas exécutable par `nagios`.
 """), level=2)
-            + hint(tr("""
+            + hint(_by_language(tr("""
 **Indice 3.** Sur `db1`, dans `{plugin}` :
 
 ```
@@ -1682,12 +1710,12 @@ puis `systemctl restart nagios-nrpe-server`. Sur `monitor`, à la suite de `{lab
 ```
 
 puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
-""").format(plugin=QUEUE_PLUGIN, script=render_check_queue(QUEUE_FILE).rstrip(), nrpe_d=NRPE_D,
+"""), plugin=QUEUE_PLUGIN, script=_in_each_language(render_check_queue(QUEUE_FILE).rstrip()), nrpe_d=NRPE_D,
                   queue_warn=d.queue_warn, queue_crit=d.queue_crit, lab_cfg=LAB_CFG,
                   conf=self.net_scheme._solution_added(6).replace("dmz-service",
                   SERVICE_TEMPLATE).rstrip()), level=3)
             + instructor(
-                tr("""
+                _by_language(tr("""
 **Solution.** `{plugin}` (droits 755) :
 
 ```
@@ -1703,7 +1731,7 @@ puis `systemctl restart nagios-nrpe-server` ; dans Nagios : `check_command check
   `queue=5;10;20`) ; le code de retour **et** le mot d'état de la ligne sont lus. `svc_queue` (2 : un
   point si `check_nrpe -c check_queue` renvoie la valeur du vrai fichier avec les seuils demandés, un
   si le service `QUEUE` est OK).
-""").format(plugin=QUEUE_PLUGIN, script=render_check_queue(QUEUE_FILE).rstrip(), nrpe_d=NRPE_D,
+"""), plugin=QUEUE_PLUGIN, script=_in_each_language(render_check_queue(QUEUE_FILE).rstrip()), nrpe_d=NRPE_D,
             queue_warn=d.queue_warn, queue_crit=d.queue_crit)
             ),
         )
@@ -1756,9 +1784,10 @@ par les gabarits, dans la section @@ref:objects@@.
             + hint(tr("""
 **Indice 2.**
 
-- Essayée en root, la passerelle crée `{outbox}` au nom de root, et Nagios ne peut plus y écrire : aucun
-  SMS n'arrive, et son journal cite `sms-send: … Permission denied`. Regardez `ls -l {outbox}`. L'essai
-  fidèle est `runuser -u nagios -- {sms} 0600000000 essai`.
+- Nagios lance la passerelle sous le compte `nagios` : l'essai fidèle est
+  `runuser -u nagios -- {sms} 0600000000 essai`. Le fichier `{outbox}` doit rester à ce compte : supprimé,
+  puis recréé par un essai en root, il fait échouer l'envoi, et le journal de Nagios cite
+  `sms-send: … Permission denied` (`ls -l {outbox}`).
 - `Contact '…' has no host notification commands defined!` : le contact a besoin des deux commandes, celle
   des hôtes et celle des services.
 - Destinataires et `notification_options` s'héritent : écrits dans les gabarits que vos objets utilisent,
@@ -1767,7 +1796,7 @@ par les gabarits, dans la section @@ref:objects@@.
 - Une panne n'est notifiée qu'à l'état HARD, au troisième échec : comptez une minute entre `incident_db`
   et le SMS, et suivez les lignes `SERVICE ALERT` du journal.
 """).format(sms=SMS_SEND, outbox=SMS_OUTBOX), level=2)
-            + hint(tr("""
+            + hint(_by_language(tr("""
 **Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}` :
 
 ```
@@ -1788,14 +1817,13 @@ et celle du gabarit `{service_template}` par :
     contact_groups            {contactgroup}
 ```
 
-Si vous avez essayé la passerelle en root : `chown nagios: {outbox}`. Puis
-`nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
-""").format(conf=self.net_scheme._solution_lab_cfg(7).split("define host {", 1)[0].rstrip(),
+Puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+"""), conf=_in_each_language(self.net_scheme._solution_lab_cfg(7).split("define host {", 1)[0].rstrip()),
                   outbox=SMS_OUTBOX, lab_cfg=LAB_CFG, templates=TEMPLATES_CFG,
                   host_template=HOST_TEMPLATE, service_template=SERVICE_TEMPLATE,
                   contactgroup=CONTACTGROUP), level=3)
             + instructor(
-                tr("""
+                _by_language(tr("""
 **Solution.** Dans `{lab_cfg}` :
 
 ```
@@ -1811,8 +1839,8 @@ options).
   services du TP le citent), `notif_options` (2), `notif_logged` (2, la notification `CUSTOM` envoyée par
   l'évaluation pour `db1`/`DB` est dans le journal pour `{contact}`), `notif_delivered` (2, un SMS au
   bon numéro la porte), `notif_host` (1, de même pour l'hôte `db1`), réponse (1).
-""").format(lab_cfg=LAB_CFG, contactgroup=CONTACTGROUP, contact=CONTACT,
-            conf=self.net_scheme._solution_lab_cfg(7).split("define host {", 1)[0].rstrip())
+"""), lab_cfg=LAB_CFG, contactgroup=CONTACTGROUP, contact=CONTACT,
+            conf=_in_each_language(self.net_scheme._solution_lab_cfg(7).split("define host {", 1)[0].rstrip()))
             )
             + tr("""
 **Question.**
@@ -1883,7 +1911,7 @@ dans la section @@ref:passive@@ ; `check_dummy` est dans le tableau de la sectio
 - `Passive check result was received for service '…' on host 'db1', but the service could not be found!`
   dans le journal : le nom envoyé au tube n'est pas exactement celui du service.
 """), level=2)
-            + hint(tr("""
+            + hint(_by_language(tr("""
 **Indice 3.** Sur `monitor`, à la suite de `{lab_cfg}` :
 
 ```
@@ -1893,11 +1921,11 @@ dans la section @@ref:passive@@ ; `check_dummy` est dans le tableau de la sectio
 puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`. Envoyez le résultat à la main
 avec la commande `printf` de l'énoncé, puis suivez `/var/log/nagios4/nagios.log` pendant {freshness}
 secondes.
-""").format(lab_cfg=LAB_CFG, freshness=d.freshness,
-                  conf=self.net_scheme._solution_added(8).replace("dmz-service",
-                  SERVICE_TEMPLATE).rstrip()), level=3)
+"""), lab_cfg=LAB_CFG, freshness=d.freshness,
+                  conf=_in_each_language(self.net_scheme._solution_added(8).replace("dmz-service",
+                  SERVICE_TEMPLATE).rstrip())), level=3)
             + instructor(
-                tr("""
+                _by_language(tr("""
 **Solution.**
 
 ```
@@ -1911,8 +1939,8 @@ I'm forcing an immediate check` et le service passe CRITICAL (HARD tout de suite
 - Évaluation : `passive_service` (3, contrôles actifs désactivés, passifs acceptés, fraîcheur à
   {freshness} s), `passive_result` (3, le résultat soumis par l'évaluation est dans `status.dat` :
   type passif, état OK, son texte), `stale_command` (2, la commande du service lance `check_dummy 2`).
-""").format(freshness=d.freshness,
-            conf=self.net_scheme._solution_added(8).rstrip())
+"""), freshness=d.freshness,
+            conf=_in_each_language(self.net_scheme._solution_added(8).rstrip()))
             ),
         )
         self.add_grade_element(title=no_tr("passive_service"), max_grade=3, grade_part=part8, grade=3 * int(passive_ok),
@@ -3731,9 +3759,10 @@ the templates, in section @@ref:objects@@.
     """
 **Indice 2.**
 
-- Essayée en root, la passerelle crée `{outbox}` au nom de root, et Nagios ne peut plus y écrire : aucun
-  SMS n'arrive, et son journal cite `sms-send: … Permission denied`. Regardez `ls -l {outbox}`. L'essai
-  fidèle est `runuser -u nagios -- {sms} 0600000000 essai`.
+- Nagios lance la passerelle sous le compte `nagios` : l'essai fidèle est
+  `runuser -u nagios -- {sms} 0600000000 essai`. Le fichier `{outbox}` doit rester à ce compte : supprimé,
+  puis recréé par un essai en root, il fait échouer l'envoi, et le journal de Nagios cite
+  `sms-send: … Permission denied` (`ls -l {outbox}`).
 - `Contact '…' has no host notification commands defined!` : le contact a besoin des deux commandes, celle
   des hôtes et celle des services.
 - Destinataires et `notification_options` s'héritent : écrits dans les gabarits que vos objets utilisent,
@@ -3744,9 +3773,10 @@ the templates, in section @@ref:objects@@.
 """: """
 **Hint 2.**
 
-- Tried as root, the gateway creates `{outbox}` in root's name, and Nagios can no longer write to it: no
-  SMS arrives, and its log quotes `sms-send: … Permission denied`. Look at `ls -l {outbox}`. The faithful
-  trial is `runuser -u nagios -- {sms} 0600000000 test`.
+- Nagios runs the gateway under the account `nagios`: the faithful trial is
+  `runuser -u nagios -- {sms} 0600000000 test`. The file `{outbox}` must keep belonging to this account:
+  deleted, then created again by a trial as root, it makes the sending fail, and the Nagios log quotes
+  `sms-send: … Permission denied` (`ls -l {outbox}`).
 - `Contact '…' has no host notification commands defined!`: the contact needs both commands, the one of
   the hosts and the one of the services.
 - Recipients and `notification_options` are inherited: written in the templates your objects use, they
@@ -3775,8 +3805,7 @@ et celle du gabarit `{service_template}` par :
     contact_groups            {contactgroup}
 ```
 
-Si vous avez essayé la passerelle en root : `chown nagios: {outbox}`. Puis
-`nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
+Puis `nagios4 -v /etc/nagios4/nagios.cfg` et `systemctl reload nagios4`.
 """: """
 **Hint 3.** On `monitor`, at the end of `{lab_cfg}`:
 
@@ -3798,8 +3827,7 @@ and that of the template `{service_template}` with:
     contact_groups            {contactgroup}
 ```
 
-If you tried the gateway as root: `chown nagios: {outbox}`. Then `nagios4 -v /etc/nagios4/nagios.cfg` and
-`systemctl reload nagios4`.
+Then `nagios4 -v /etc/nagios4/nagios.cfg` and `systemctl reload nagios4`.
 """,
     """
 **Solution.** Dans `{lab_cfg}` :
@@ -3866,6 +3894,19 @@ in this case.
     "options de notification demandées": "requested notification options",
     "une notification de service part vers le contact": "a service notification is sent to the contact",
     "elle arrive dans la boîte d'envoi des SMS": "it reaches the SMS outbox",
+    "Routeur lan-dmz": "Router lan-dmz",
+    "Serveur web": "Web server",
+    "Base de donnees": "Database",
+    "Serveurs de la DMZ": "Servers of the DMZ",
+    "Services metier": "Business services",
+    "Astreinte DMZ": "DMZ on-call staff",
+    "Administrateurs de la DMZ": "Administrators of the DMZ",
+    "Aucune sauvegarde signalee depuis $ARG1$ secondes": "No backup reported for $ARG1$ seconds",
+    "travaux en attente": "jobs waiting",
+    "seuil -w absent ou invalide": "threshold -w missing or invalid",
+    "seuil -c absent ou invalide": "threshold -c missing or invalid",
+    "$FILE illisible": "$FILE unreadable",
+    "contenu de $FILE invalide": "invalid content in $FILE",
     "une notification d'hôte aussi": "a host notification too",
     "état derrière un routeur en panne": "state behind a failed router",
     "Partie 8 — Un service passif": "Part 8 — A passive service",

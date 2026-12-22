@@ -365,7 +365,7 @@ par nom (`/` devient `-VAGRANTSLASH-`), version et fournisseur.
 | `vagrant global-status` | toutes les machines de l'utilisateur, tous projets confondus (`--prune` : oublie les entrées périmées) | |
 | `vagrant halt` | arrête proprement, le disque est gardé | `stopped` (`poweroff`) |
 | `vagrant suspend` / `resume` | met en veille / réveille (pas avec Docker) | `saved` |
-| `vagrant reload` | relit le Vagrantfile : arrêt puis démarrage | `running` |
+| `vagrant reload` | relit le Vagrantfile : arrêt puis démarrage de la même machine (avec Docker, voir la section @@ref:docker@@) | `running` |
 | `vagrant provision` | rejoue le provisionnement sur une machine qui tourne | |
 | `vagrant destroy` | supprime la machine (`-f` : sans confirmation) | `not_created` |
 | `vagrant snapshot save` / `restore` / `list` | instantanés (VirtualBox, libvirt) | |
@@ -407,6 +407,9 @@ end
 - `vagrant halt` arrête le conteneur (`docker stop`), `vagrant up` / `vagrant reload` le
   redémarrent (`docker start`, le même conteneur) ; `vagrant destroy` le supprime (`docker rm`).
   Pas de `suspend`, de `snapshot` ni de `package`.
+- Les ports publiés, les dossiers, le nom et les variables d'un conteneur sont fixés à sa **création** :
+  s'ils changent dans le Vagrantfile, `vagrant reload` garde les anciens, il faut supprimer la machine et la
+  recréer (`vagrant destroy -f`, puis `vagrant up`).
 - La traduction du réseau et des dossiers est donnée dans les sections @@ref:network@@ et
   @@ref:synced@@. Sur un poste sans Docker natif (macOS, Windows), le fournisseur démarre une
   machine virtuelle hôte (`d.vagrant_vagrantfile`) ; ici le démon Docker tourne sur `dev`.
@@ -1274,9 +1277,9 @@ Recopiez les trois nombres séparés par des points, après `docker,`.
             cheat_answers={"final": q_box_cheat, "solve_hello": q_box_cheat},
         )
         life_choices = no_tr("vagrant up>>>up|vagrant halt>>>halt|vagrant suspend>>>suspend|vagrant reload>>>reload|"
-                             "vagrant destroy>>>destroy|vagrant status>>>status|vagrant global-status>>>global|"
-                             "vagrant provision>>>provision")
-        q_life_cheat = {"stop": "halt", "reread": "reload", "delete": "destroy", "everywhere": "global"}
+                             "vagrant destroy>>>destroy|vagrant destroy -f && vagrant up>>>recreate|vagrant status>>>status|"
+                             "vagrant global-status>>>global|vagrant provision>>>provision")
+        q_life_cheat = {"stop": "halt", "reread": "recreate", "delete": "destroy", "everywhere": "global"}
         q_life = self.question_form(
             section=self.section(1),
             title=tr("Le cycle de vie"),
@@ -1285,13 +1288,13 @@ Recopiez les trois nombres séparés par des points, après `docker,`.
 Quelle commande, lancée dans le répertoire d'un projet :
 
 - arrête la machine **sans la supprimer** (elle redémarre ensuite telle quelle) : @@{{stop:>{c}}}@@
-- prend en compte une **modification du Vagrantfile** (un port ajouté) sur une machine qui tourne : @@{{reread:>{c}}}@@
+- publie un **port ajouté dans le Vagrantfile** d'une machine qui tourne (fournisseur `docker`) : @@{{reread:>{c}}}@@
 - **supprime** la machine : @@{{delete:>{c}}}@@
 - liste les machines de **tous vos projets** : @@{{everywhere:>{c}}}@@
 """).format(c=life_choices)
             + hint(tr("""
-**Indice 1.** Les quatre réponses sont dans le tableau de la section @@ref:lifecycle@@ : comparez ses colonnes
-« effet » et « état ensuite ».
+**Indice 1.** Le tableau de la section @@ref:lifecycle@@ dit ce que fait chaque commande : comparez ses colonnes
+« effet » et « état ensuite ». Pour le port ajouté, lisez aussi la section @@ref:docker@@.
 """))
             + hint(tr("""
 **Indice 2.**
@@ -1299,8 +1302,8 @@ Quelle commande, lancée dans le répertoire d'un projet :
 - Une machine arrêtée est encore dans `docker ps -a`, une machine supprimée n'y est plus.
 - `vagrant status` ne connaît que le projet du répertoire courant : la dernière question demande une
   commande qui marche depuis n'importe où.
-- Pour la modification du Vagrantfile, cherchez dans la colonne « effet » la commande qui relit ce fichier.
-  `vagrant up` ne redémarre pas une machine qui tourne déjà.
+- `docker ps` montre l'identifiant du conteneur et ses ports publiés, fixés à sa création. Un redémarrage
+  garde-t-il le même conteneur ?
 """), level=2)
             + hint(tr("""
 **Indice 3.** Essayez les commandes de la liste sur la machine `hello` ; après chacune, tapez sur `dev` :
@@ -1312,10 +1315,18 @@ docker ps -a
 ```
 
 Lisez l'état affiché par la première, et regardez si le conteneur de `hello` est encore dans la liste de la
-seconde. Terminez par `vagrant up` : la machine doit rester démarrée.
+seconde. Pour le port ajouté, écrivez dans `Vagrantfile`, sous la ligne `config.vm.box` :
+
+```
+  config.vm.network "forwarded_port", guest: 80, host: 9300
+```
+
+et cherchez `9300` dans la colonne `PORTS` après chaque essai. Terminez par `vagrant up` : la machine doit
+rester démarrée.
 """).format(root=ROOT), level=3)
             + instructor(tr("""
-**Solution.** `vagrant halt` ; `vagrant reload` ; `vagrant destroy` ; `vagrant global-status`.
+**Solution.** `vagrant halt` ; `vagrant destroy -f && vagrant up` ; `vagrant destroy` ; `vagrant global-status`.
+Avec Docker, `vagrant reload` redémarre le même conteneur, dont les ports sont fixés depuis sa création.
 """)),
             cheat_answers={"final": q_life_cheat, "solve_hello": q_life_cheat},
         )
@@ -1741,8 +1752,8 @@ La seconde liste doit échouer : `/vagrant` n'existe plus.
             + instructor(tr("""
 **Solution.** `{root}/sync/Vagrantfile` :
 {vf}
-Un changement de dossier ou de nom sur une machine existante demande `vagrant reload` (ou
-`vagrant destroy -f && vagrant up`).
+Un changement de dossier, de nom ou de variable sur une machine existante demande
+`vagrant destroy -f && vagrant up` : `vagrant reload` garde le même conteneur.
 """).format(root=ROOT, vf=_code(self.net_scheme.vf_sync(), 'ruby'))),
         )
         _m_sync, c_sync = vm(SYNC)
@@ -2447,7 +2458,7 @@ per name (`/` becomes `-VAGRANTSLASH-`), version and provider.
 | `vagrant global-status` | toutes les machines de l'utilisateur, tous projets confondus (`--prune` : oublie les entrées périmées) | |
 | `vagrant halt` | arrête proprement, le disque est gardé | `stopped` (`poweroff`) |
 | `vagrant suspend` / `resume` | met en veille / réveille (pas avec Docker) | `saved` |
-| `vagrant reload` | relit le Vagrantfile : arrêt puis démarrage | `running` |
+| `vagrant reload` | relit le Vagrantfile : arrêt puis démarrage de la même machine (avec Docker, voir la section @@ref:docker@@) | `running` |
 | `vagrant provision` | rejoue le provisionnement sur une machine qui tourne | |
 | `vagrant destroy` | supprime la machine (`-f` : sans confirmation) | `not_created` |
 | `vagrant snapshot save` / `restore` / `list` | instantanés (VirtualBox, libvirt) | |
@@ -2473,7 +2484,7 @@ per name (`/` becomes `-VAGRANTSLASH-`), version and provider.
 | `vagrant global-status` | all the user's machines, all projects together (`--prune`: forgets the stale entries) | |
 | `vagrant halt` | stops cleanly, the disk is kept | `stopped` (`poweroff`) |
 | `vagrant suspend` / `resume` | suspends / resumes (not with Docker) | `saved` |
-| `vagrant reload` | rereads the Vagrantfile: stop then start | `running` |
+| `vagrant reload` | rereads the Vagrantfile: stop then start of the same machine (with Docker, see section @@ref:docker@@) | `running` |
 | `vagrant provision` | replays the provisioning on a running machine | |
 | `vagrant destroy` | deletes the machine (`-f`: without confirmation) | `not_created` |
 | `vagrant snapshot save` / `restore` / `list` | snapshots (VirtualBox, libvirt) | |
@@ -2515,6 +2526,9 @@ end
 - `vagrant halt` arrête le conteneur (`docker stop`), `vagrant up` / `vagrant reload` le
   redémarrent (`docker start`, le même conteneur) ; `vagrant destroy` le supprime (`docker rm`).
   Pas de `suspend`, de `snapshot` ni de `package`.
+- Les ports publiés, les dossiers, le nom et les variables d'un conteneur sont fixés à sa **création** :
+  s'ils changent dans le Vagrantfile, `vagrant reload` garde les anciens, il faut supprimer la machine et la
+  recréer (`vagrant destroy -f`, puis `vagrant up`).
 - La traduction du réseau et des dossiers est donnée dans les sections @@ref:network@@ et
   @@ref:synced@@. Sur un poste sans Docker natif (macOS, Windows), le fournisseur démarre une
   machine virtuelle hôte (`d.vagrant_vagrantfile`) ; ici le démon Docker tourne sur `dev`.
@@ -2542,6 +2556,9 @@ end
 - `vagrant halt` stops the container (`docker stop`), `vagrant up` / `vagrant reload` start it
   again (`docker start`, the same container); `vagrant destroy` deletes it (`docker rm`).
   No `suspend`, `snapshot` or `package`.
+- The published ports, the folders, the name and the variables of a container are set when it is **created**:
+  if they change in the Vagrantfile, `vagrant reload` keeps the old ones, the machine must be deleted and
+  created again (`vagrant destroy -f`, then `vagrant up`).
 - How the network and the folders translate is given in sections @@ref:network@@ and
   @@ref:synced@@. On a workstation without native Docker (macOS, Windows), the provider starts a
   host virtual machine (`d.vagrant_vagrantfile`); here the Docker daemon runs on `dev`.
@@ -3226,23 +3243,23 @@ Copy the three numbers separated by dots, after `docker,`.
 Quelle commande, lancée dans le répertoire d'un projet :
 
 - arrête la machine **sans la supprimer** (elle redémarre ensuite telle quelle) : @@{{stop:>{c}}}@@
-- prend en compte une **modification du Vagrantfile** (un port ajouté) sur une machine qui tourne : @@{{reread:>{c}}}@@
+- publie un **port ajouté dans le Vagrantfile** d'une machine qui tourne (fournisseur `docker`) : @@{{reread:>{c}}}@@
 - **supprime** la machine : @@{{delete:>{c}}}@@
 - liste les machines de **tous vos projets** : @@{{everywhere:>{c}}}@@
 """: """
 Which command, run in the directory of a project:
 
 - stops the machine **without deleting it** (it then starts again as it was): @@{{stop:>{c}}}@@
-- takes a **change to the Vagrantfile** (an added port) into account on a running machine: @@{{reread:>{c}}}@@
+- publishes a **port added to the Vagrantfile** of a running machine (`docker` provider): @@{{reread:>{c}}}@@
 - **deletes** the machine: @@{{delete:>{c}}}@@
 - lists the machines of **all your projects**: @@{{everywhere:>{c}}}@@
 """,
     """
-**Indice 1.** Les quatre réponses sont dans le tableau de la section @@ref:lifecycle@@ : comparez ses colonnes
-« effet » et « état ensuite ».
+**Indice 1.** Le tableau de la section @@ref:lifecycle@@ dit ce que fait chaque commande : comparez ses colonnes
+« effet » et « état ensuite ». Pour le port ajouté, lisez aussi la section @@ref:docker@@.
 """: """
-**Hint 1.** The four answers are in the table of section @@ref:lifecycle@@: compare its columns "effect" and "state
-afterwards".
+**Hint 1.** The table of section @@ref:lifecycle@@ says what each command does: compare its columns "effect" and
+"state afterwards". For the added port, read section @@ref:docker@@ too.
 """,
     """
 **Indice 2.**
@@ -3250,16 +3267,16 @@ afterwards".
 - Une machine arrêtée est encore dans `docker ps -a`, une machine supprimée n'y est plus.
 - `vagrant status` ne connaît que le projet du répertoire courant : la dernière question demande une
   commande qui marche depuis n'importe où.
-- Pour la modification du Vagrantfile, cherchez dans la colonne « effet » la commande qui relit ce fichier.
-  `vagrant up` ne redémarre pas une machine qui tourne déjà.
+- `docker ps` montre l'identifiant du conteneur et ses ports publiés, fixés à sa création. Un redémarrage
+  garde-t-il le même conteneur ?
 """: """
 **Hint 2.**
 
 - A machine that is stopped is still in `docker ps -a`, a machine that is deleted is no longer there.
 - `vagrant status` only knows the project of the current directory: the last question asks for a command that
   works from anywhere.
-- For the change in the Vagrantfile, look in the "effect" column for the command that reads this file again.
-  `vagrant up` does not restart a machine that is already running.
+- `docker ps` shows the identifier of the container and its published ports, set when it was created. Does a
+  restart keep the same container?
 """,
     """
 **Indice 3.** Essayez les commandes de la liste sur la machine `hello` ; après chacune, tapez sur `dev` :
@@ -3271,7 +3288,14 @@ docker ps -a
 ```
 
 Lisez l'état affiché par la première, et regardez si le conteneur de `hello` est encore dans la liste de la
-seconde. Terminez par `vagrant up` : la machine doit rester démarrée.
+seconde. Pour le port ajouté, écrivez dans `Vagrantfile`, sous la ligne `config.vm.box` :
+
+```
+  config.vm.network "forwarded_port", guest: 80, host: 9300
+```
+
+et cherchez `9300` dans la colonne `PORTS` après chaque essai. Terminez par `vagrant up` : la machine doit
+rester démarrée.
 """: """
 **Hint 3.** Try the commands of the list on the `hello` machine; after each one, type on `dev`:
 
@@ -3282,12 +3306,21 @@ docker ps -a
 ```
 
 Read the state printed by the first one, and see whether the container of `hello` is still in the list of the
-second one. End with `vagrant up`: the machine must stay running.
+second one. For the added port, write in `Vagrantfile`, under the line `config.vm.box`:
+
+```
+  config.vm.network "forwarded_port", guest: 80, host: 9300
+```
+
+and look for `9300` in the `PORTS` column after each try. End with `vagrant up`: the machine must stay
+running.
 """,
     """
-**Solution.** `vagrant halt` ; `vagrant reload` ; `vagrant destroy` ; `vagrant global-status`.
+**Solution.** `vagrant halt` ; `vagrant destroy -f && vagrant up` ; `vagrant destroy` ; `vagrant global-status`.
+Avec Docker, `vagrant reload` redémarre le même conteneur, dont les ports sont fixés depuis sa création.
 """: """
-**Solution.** `vagrant halt`; `vagrant reload`; `vagrant destroy`; `vagrant global-status`.
+**Solution.** `vagrant halt`; `vagrant destroy -f && vagrant up`; `vagrant destroy`; `vagrant global-status`.
+With Docker, `vagrant reload` restarts the same container, whose ports have been set since its creation.
 """,
     "hello : une machine Vagrant démarrée, construite à partir de la box sre/debian13": "hello: a running Vagrant machine, built from the box sre/debian13",
     "nom d'hôte de la machine": "host name of the machine",
@@ -3698,13 +3731,13 @@ The second list must fail: `/vagrant` no longer exists.
     """
 **Solution.** `{root}/sync/Vagrantfile` :
 {vf}
-Un changement de dossier ou de nom sur une machine existante demande `vagrant reload` (ou
-`vagrant destroy -f && vagrant up`).
+Un changement de dossier, de nom ou de variable sur une machine existante demande
+`vagrant destroy -f && vagrant up` : `vagrant reload` garde le même conteneur.
 """: """
 **Solution.** `{root}/sync/Vagrantfile`:
 {vf}
-A change of folder or of name on an existing machine requires `vagrant reload` (or
-`vagrant destroy -f && vagrant up`).
+A change of folder, of name or of variable on an existing machine requires
+`vagrant destroy -f && vagrant up`: `vagrant reload` keeps the same container.
 """,
     "src/ du projet monté sous /srv/app": "src/ of the project mounted as /srv/app",
     "dossier /vagrant désactivé": "/vagrant folder disabled",

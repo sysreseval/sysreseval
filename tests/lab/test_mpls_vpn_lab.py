@@ -603,6 +603,10 @@ class TestGrading:
         assert regrade("Les labels du chemin choisi", out=out)['te_q_out'][0] == 2
         assert regrade("Les labels du chemin choisi", out=str(16000 + data.te_index5))['te_q_out'][0] == 0
         assert regrade("Observations sur le site ce", aspath="65000 65101")['ce_q_aspath'][0] == 0
+        # without 'label vpn export', FRR exports the routes with label 3 (seen on the machines)
+        assert regrade("Ce que montraient les pannes", label="implicit")['fix_q_label'][0] == 1
+        for wrong in ('not_exported', 'transport', 'no_rt', ''):
+            assert regrade("Ce que montraient les pannes", label=wrong)['fix_q_label'][0] == 0, wrong
 
     def test_cheat_answers_fill_every_form(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, tmp_pub_dir)
@@ -677,6 +681,12 @@ class TestTexts:
         for value in (str(data.nets.instance), f"65000:{data.rt_a}", str(data.nets.l3_a1_lan), 'Partie 1', 'l3_pe1',
                       'fix_pe2'):
             assert not _mentions(informations, value), value
+
+    def test_the_course_tells_what_a_missing_label_shows(self, lab, data):
+        course = _text(lab.NetScheme(data=data, running_lab_name=_running_name()).informations)
+        assert "rien n'est exporté" not in course and 'avec le label 3' in course
+        rows = [r for r in course.splitlines() if r.startswith('|') and 'label vpn export' in r]
+        assert len(rows) == 1 and 'label=3' in rows[0].split('|')[1], rows
 
     def test_values_of_the_instance_in_the_first_question(self, lab, data, tmp_pub_dir):
         g0, ns = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)

@@ -338,6 +338,16 @@ class TestLab:
         assert f'contact = sip:{ns.ip("pbx")}:5060' in pjsip and f'match = {ns.ip("pbx")}' in pjsip
         assert '_81.,1,Dial(PJSIP/${EXTEN:2}@site-a-noauth,10)' in extensions
 
+    def test_the_modules_of_the_reload_alias_are_loaded(self):
+        """`pjsip reload` is no command of Asterisk 22: the image gives it as an alias of `module reload`."""
+        etc = _REPO / 'images' / 'voip13' / 'etc-asterisk'
+        loaded = re.findall(r'^load = (\S+)', (etc / 'modules.conf').read_text(), re.M)
+        assert 'res_clialiases.so' in loaded
+        aliases = (etc / 'cli_aliases.conf').read_text()
+        template = re.search(r'^template = (\w+)$', aliases, re.M).group(1)
+        command = re.search(r'^\[' + template + r'\]\n(?:;.*\n)*pjsip reload = module reload (.+)$', aliases, re.M).group(1)
+        assert 'res_pjsip.so' in command.split() and set(command.split()) <= set(loaded)
+
     def test_english_identifiers(self, lab, data):
         french = re.compile(r'(telephone|poste|appel|messagerie|routeur|passerelle|sonde|serveur|reseau|boite|'
                             r'compte|numero|annonce|enregistr|repondeur|chiffr|bureau|maison|teletravail)', re.I)
@@ -433,6 +443,26 @@ class TestTexts:
                 _text(question.description, 'en'))
         assert sum(bool(form_spec.form_fields(_text(q.description))) for q in questions) == 2
         assert _text(lab.title, 'en') == "VoIP: SIP and RTP with Asterisk"
+
+    def test_the_reload_command_exists(self, lab, data, tmp_pub_dir):
+        """`core reload` reads pjsip.conf again in every Asterisk, `pjsip reload` only with the alias of the image."""
+        course, _, grade = _texts(lab, data, tmp_pub_dir)
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        files = [content for state in ('initial', 'final') for (step, machine) in _state_ops(ns, state)
+                 for content in _files(_state_ops(ns, state), step, machine).values()]
+        for lang in ('fr', 'en'):
+            texts = [_text(course, lang), *(_text(q.description, lang) for q in grade.get_questions_ordered()), *files]
+            assert not [t[max(0, t.index('pjsip reload') - 60):][:120] for t in texts if 'pjsip reload' in t]
+            assert 'core reload' in texts[0]
+        assert any('core reload' in content for content in files)
+
+    def test_baresip_accounts_hold_an_address(self, lab, data, tmp_pub_dir):
+        """baresip asks a DNS server for the name of the PBX and does not read /etc/hosts: it would never register."""
+        course, _, grade = _texts(lab, data, tmp_pub_dir)
+        for lang in ('fr', 'en'):
+            for text in (_text(course, lang), *(_text(q.description, lang) for q in grade.get_questions_ordered())):
+                for host in re.findall(r'<sip:[^@>\s]+@([^>:;\s]+)[^>]*>\S*;auth_pass=', html.unescape(text)):
+                    assert re.fullmatch(r'[0-9.]+', host), host
 
     @pytest.mark.parametrize('lang', ['fr', 'en'])
     def test_rendering(self, lab, data, tmp_pub_dir, lang):

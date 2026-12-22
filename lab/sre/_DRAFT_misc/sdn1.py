@@ -681,6 +681,9 @@ ERROR. Vérifiez avec `GET /stats/flow/<dpid>` et `GET /stats/errors/<dpid>`.
   14 FLOW_MOD).
 - Un contrôleur lancé dans un terminal s'arrête avec ce terminal : lancez-le en arrière-plan
   (`setsid -f osken-manager ...`, ou `nohup ... &`).
+- N'en laissez tourner qu'un par machine (`pgrep -a -x osken-manager`) : un second `osken-manager`
+  démarre sans erreur et écoute aussi sur le port 6653. Un switch déjà connecté reste avec le premier ;
+  un switch qui se connecte va à l'un ou à l'autre.
 """)
         )
 
@@ -1315,7 +1318,7 @@ tableau de la section @@ref:ovsflows@@, et à la ligne *priority* du premier tab
             hash="e48413390792cad9",
             description=tr("""
 Sections @@ref:messages@@, @@ref:failmode@@ et @@ref:learning@@. Le pont `br0` de `sw3` se comporte pour
-l'instant en switch classique (mode `standalone`, action `NORMAL`). Vous allez le confier au contrôleur
+l'instant en switch classique (mode `standalone`, sans contrôleur). Vous allez le confier au contrôleur
 OS-Ken de `ctl3`, joint par le réseau de contrôle hors bande `ctrl3`.
 
 1. Sur `ctl3`, lancez en arrière-plan le contrôleur avec l'application `os_ken.app.simple_switch_13`,
@@ -2693,6 +2696,9 @@ ERROR message. Check with `GET /stats/flow/<dpid>` and `GET /stats/errors/<dpid>
   14 FLOW_MOD).
 - Un contrôleur lancé dans un terminal s'arrête avec ce terminal : lancez-le en arrière-plan
   (`setsid -f osken-manager ...`, ou `nohup ... &`).
+- N'en laissez tourner qu'un par machine (`pgrep -a -x osken-manager`) : un second `osken-manager`
+  démarre sans erreur et écoute aussi sur le port 6653. Un switch déjà connecté reste avec le premier ;
+  un switch qui se connecte va à l'un ou à l'autre.
 """: """
 
 - The switches are containers running `ovsdb-server` and `ovs-vswitchd` (started for you). Their
@@ -2708,6 +2714,9 @@ ERROR message. Check with `GET /stats/flow/<dpid>` and `GET /stats/errors/<dpid>
   13 PACKET_OUT, 14 FLOW_MOD).
 - A controller started in a terminal stops with that terminal: start it in the background
   (`setsid -f osken-manager ...`, or `nohup ... &`).
+- Let only one run on a machine (`pgrep -a -x osken-manager`): a second `osken-manager` starts without
+  an error and listens on port 6653 too. A switch that is already connected stays with the first one; a
+  switch that connects goes to either of them.
 """,
         "Partie 1 : solution (le pont de sw1 et ses VLAN)": "Part 1: solution (the bridge of sw1 and its VLANs)",
         "Partie 2 : solution (la table de flux de sw2)": "Part 2: solution (the flow table of sw2)",
@@ -3095,7 +3104,7 @@ section @@ref:ovsflows@@, and in the *priority* row of the first table of sectio
         "Confier sw3 au contrôleur ctl3": "Hand sw3 over to the controller ctl3",
         """
 Sections @@ref:messages@@, @@ref:failmode@@ et @@ref:learning@@. Le pont `br0` de `sw3` se comporte pour
-l'instant en switch classique (mode `standalone`, action `NORMAL`). Vous allez le confier au contrôleur
+l'instant en switch classique (mode `standalone`, sans contrôleur). Vous allez le confier au contrôleur
 OS-Ken de `ctl3`, joint par le réseau de contrôle hors bande `ctrl3`.
 
 1. Sur `ctl3`, lancez en arrière-plan le contrôleur avec l'application `os_ken.app.simple_switch_13`,
@@ -3108,7 +3117,7 @@ OS-Ken de `ctl3`, joint par le réseau de contrôle hors bande `ctrl3`.
 5. Arrêtez le contrôleur un instant : un nouveau flux passe-t-il encore ? (Relancez-le ensuite.)
 """: """
 Sections @@ref:messages@@, @@ref:failmode@@ and @@ref:learning@@. For now the bridge `br0` of `sw3`
-behaves as a classic switch (`standalone` mode, `NORMAL` action). You are going to hand it over to the
+behaves as a classic switch (`standalone` mode, no controller). You are going to hand it over to the
 OS-Ken controller of `ctl3`, reached through the out-of-band control network `ctrl3`.
 
 1. On `ctl3`, start the controller in the background with the application `os_ken.app.simple_switch_13`,

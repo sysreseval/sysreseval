@@ -709,7 +709,8 @@ git push origin HEAD:refs/for/main -o topic=my-change -o title="My change"
 ```
 
 **Protected branches** (*Settings → Branches*, or `POST /repos/<owner>/<repo>/branch_protections`)
-enforce the rules on the server, for every account, owners included:
+enforce the rules on the server, for every account; an administrator of the repository may still merge a PR
+that lacks an approval or a check, unless the rule forbids it (*Enforce this rule for repository admins*):
 
 - *disable push*: no direct push to the branch, changes come through PRs (`git push` is refused
   with `Not allowed to push to protected branch main`);
@@ -959,8 +960,10 @@ error message (the next ones often follow from it). Frequent causes:
   no network;
 - the code is wrong: a test or the linter found something, which is what the pipeline is for.
 
-Reproduce the failing command on a workstation in a clean clone; repair the cause, never the
-symptom: a failing test is not deleted, a linter is not switched off to make the pipeline green.
+Reproduce the failing command in a clean clone, on a machine that has the tools of the job; here only the
+job image has `flake8` and `pytest` (`dev` has neither): push the correction, and the next run tells. Repair
+the cause, never the symptom: a failing test is not deleted, a linter is not switched off to make the
+pipeline green.
 """)
         )
 
@@ -1432,9 +1435,10 @@ git push -u origin docs/contributing
 ```
 
 Then *New pull request* (`docs/contributing` → `main`) in the interface; bob (private window):
-*Files changed → Review → Approve*; alice: *Create merge commit*. A direct `git push origin main` is
+*Files changed → Finish review → Approve*; alice: *Create merge commit*. A direct `git push origin main` is
 refused with `Not allowed to push to protected branch main`; the merge before bob's approval is
-refused (`Does not have enough approvals`), and alice cannot approve her own pull request.
+refused (`Does not have enough approvals`; the page still offers it to alice, an administrator of `acme`:
+it must not be used), and alice cannot approve her own pull request.
 """).format(line=CONTRIBUTING_LINE)),
         )
         rule = repo.rule("main")
@@ -1522,8 +1526,9 @@ The contexts of its jobs are `ci / lint (push)`, `ci / test (push)`, `ci / lint 
 API: `{{"rule_name": "main", "enable_status_check": true, "status_check_contexts": ["{context}"]}}`).
 Then *New pull request* `feature/rounding` → `main`, *Update branch by merge* (the branch was created
 before the workflow: without it the pull request runs nothing): `test_round_price` fails
-(`round(0.125, 2)` gives 0.12, Python rounds halves to even), the merge button stays disabled
-(`Not all required status checks successful`).
+(`round(0.125, 2)` gives 0.12, Python rounds halves to even), and bob cannot merge
+(`Not all required status checks successful`). The page still offers the merge to alice, an administrator of
+`acme`: it must not be used.
 """).format(workflow=_code(CALC_CI, "yaml"), context=CALC_REQUIRED_CONTEXT)),
         )
         events_ok = any({"push", "pull_request"} <= set(repo.workflow_events(path)) for path in repo.workflows)
@@ -1812,7 +1817,7 @@ curl -u alice:{alice} --json '{{"ref": "main", "inputs": {{"version": "v1.0.0"}}
 ```
 """).format(alice=self.get_data().alice_password, workflow=_code(SHOP_WORKFLOW, 'yaml')), level=3)
             + instructor(tr("""
-**Solution.** *Settings → Tags → New rule*: pattern `v*`, allowed: `bob` (API:
+**Solution.** *Settings → Tags → Add rule*: pattern `v*`, allowed: `bob` (API:
 `POST /repos/acme/shop/tag_protections` with `{{"name_pattern": "v*", "whitelist_usernames": ["bob"]}}`).
 `.forgejo/workflows/production.yml`:
 {workflow}
@@ -1917,7 +1922,7 @@ git add .forgejo && git commit -m 'Notify from the pipeline' && git push origin 
 """).format(alice=self.get_data().alice_password, bot=self.get_data().bot_password,
                   workflow=_code(NOTIFY_WORKFLOW, 'yaml')), level=3)
             + instructor(tr("""
-**Solution.** On `dev`: `git log -p` (or `git log --all -S token`) shows the commit *Configure the
+**Solution.** On `dev`: `git log -p` (or `git log --all -S 'token = '`) shows the commit *Configure the
 notifier* of {author} adding `{file}` with the token. As ci-bot (private window): *Settings →
 Applications → notifier → Delete*, then *Generate token* `notify-ci`, scope *repository: Read and
 write*; the secret `BOT_TOKEN` of `acme/notify` (as alice). The history:
@@ -2171,7 +2176,8 @@ git push origin HEAD:refs/for/main -o topic=my-change -o title="My change"
 ```
 
 **Protected branches** (*Settings → Branches*, or `POST /repos/<owner>/<repo>/branch_protections`)
-enforce the rules on the server, for every account, owners included:
+enforce the rules on the server, for every account; an administrator of the repository may still merge a PR
+that lacks an approval or a check, unless the rule forbids it (*Enforce this rule for repository admins*):
 
 - *disable push*: no direct push to the branch, changes come through PRs (`git push` is refused
   with `Not allowed to push to protected branch main`);
@@ -2204,7 +2210,9 @@ git push origin HEAD:refs/for/main -o topic=my-change -o title="My change"
 ```
 
 Les **branches protégées** (*Settings → Branches*, ou `POST /repos/<propriétaire>/<dépôt>/branch_protections`)
-imposent les règles sur le serveur, à tous les comptes, propriétaires compris :
+imposent les règles sur le serveur, à tous les comptes ; un administrateur du dépôt peut encore fusionner
+une PR à laquelle il manque une approbation ou une vérification, sauf si la règle l'interdit (*Enforce this
+rule for repository admins*) :
 
 - *disable push* : aucun push direct sur la branche, les modifications arrivent par des PR (`git push`
   est refusé avec `Not allowed to push to protected branch main`) ;
@@ -2699,8 +2707,10 @@ error message (the next ones often follow from it). Frequent causes:
   no network;
 - the code is wrong: a test or the linter found something, which is what the pipeline is for.
 
-Reproduce the failing command on a workstation in a clean clone; repair the cause, never the
-symptom: a failing test is not deleted, a linter is not switched off to make the pipeline green.
+Reproduce the failing command in a clean clone, on a machine that has the tools of the job; here only the
+job image has `flake8` and `pytest` (`dev` has neither): push the correction, and the next run tells. Repair
+the cause, never the symptom: a failing test is not deleted, a linter is not switched off to make the
+pipeline green.
 """:
         """
 Un pipeline rouge se lit depuis le haut : l'exécution, le job en échec, l'étape en échec, son journal,
@@ -2716,9 +2726,10 @@ le premier message d'erreur (les suivants en découlent souvent). Causes fréque
 - le code est faux : un test ou l'analyseur a trouvé quelque chose, ce qui est la raison d'être du
   pipeline.
 
-Reproduisez la commande en échec sur un poste de travail dans un clone propre ; réparez la cause, jamais
-le symptôme : on ne supprime pas un test qui échoue, on ne désactive pas un analyseur pour rendre le
-pipeline vert.
+Reproduisez la commande en échec dans un clone propre, sur une machine qui a les outils du job ; ici seule
+l'image des jobs a `flake8` et `pytest` (`dev` n'a ni l'un ni l'autre) : poussez la correction, et
+l'exécution suivante répond. Réparez la cause, jamais le symptôme : on ne supprime pas un test qui échoue,
+on ne désactive pas un analyseur pour rendre le pipeline vert.
 """,
     "Part 1: solution (main protected, a reviewed pull request merged)":
         "Partie 1 : solution (main protégée, une pull request relue fusionnée)",
@@ -2978,9 +2989,10 @@ git push -u origin docs/contributing
 ```
 
 Then *New pull request* (`docs/contributing` → `main`) in the interface; bob (private window):
-*Files changed → Review → Approve*; alice: *Create merge commit*. A direct `git push origin main` is
+*Files changed → Finish review → Approve*; alice: *Create merge commit*. A direct `git push origin main` is
 refused with `Not allowed to push to protected branch main`; the merge before bob's approval is
-refused (`Does not have enough approvals`), and alice cannot approve her own pull request.
+refused (`Does not have enough approvals`; the page still offers it to alice, an administrator of `acme`:
+it must not be used), and alice cannot approve her own pull request.
 """:
         """
 **Solution.** Sur `dev` :
@@ -2997,9 +3009,10 @@ git push -u origin docs/contributing
 ```
 
 Puis *New pull request* (`docs/contributing` → `main`) dans l'interface ; bob (fenêtre privée) :
-*Files changed → Review → Approve* ; alice : *Create merge commit*. Un `git push origin main` direct est
+*Files changed → Finish review → Approve* ; alice : *Create merge commit*. Un `git push origin main` direct est
 refusé avec `Not allowed to push to protected branch main` ; la fusion avant l'approbation de bob est
-refusée (`Does not have enough approvals`), et alice ne peut pas approuver sa propre pull request.
+refusée (`Does not have enough approvals` ; la page la propose encore à alice, administratrice de `acme` :
+il ne faut pas s'en servir), et alice ne peut pas approuver sa propre pull request.
 """,
     "main: direct pushes disabled":
         "main : push direct désactivé",
@@ -3129,8 +3142,9 @@ The contexts of its jobs are `ci / lint (push)`, `ci / test (push)`, `ci / lint 
 API: `{{"rule_name": "main", "enable_status_check": true, "status_check_contexts": ["{context}"]}}`).
 Then *New pull request* `feature/rounding` → `main`, *Update branch by merge* (the branch was created
 before the workflow: without it the pull request runs nothing): `test_round_price` fails
-(`round(0.125, 2)` gives 0.12, Python rounds halves to even), the merge button stays disabled
-(`Not all required status checks successful`).
+(`round(0.125, 2)` gives 0.12, Python rounds halves to even), and bob cannot merge
+(`Not all required status checks successful`). The page still offers the merge to alice, an administrator of
+`acme`: it must not be used.
 """:
         """
 **Solution.** `.forgejo/workflows/ci.yml` (poussé sur `main` depuis `dev`) :
@@ -3140,8 +3154,9 @@ Les contextes de ses jobs sont `ci / lint (push)`, `ci / test (push)`, `ci / lin
 `{{"rule_name": "main", "enable_status_check": true, "status_check_contexts": ["{context}"]}}`).
 Puis *New pull request* `feature/rounding` → `main`, *Update branch by merge* (la branche a été créée
 avant le workflow : sans cela la pull request n'exécute rien) : `test_round_price` échoue
-(`round(0.125, 2)` donne 0.12, Python arrondit les moitiés au pair), le bouton de fusion reste désactivé
-(`Not all required status checks successful`).
+(`round(0.125, 2)` donne 0.12, Python arrondit les moitiés au pair), et bob ne peut pas fusionner
+(`Not all required status checks successful`). La page propose encore la fusion à alice, administratrice
+de `acme` : il ne faut pas s'en servir.
 """,
     "a workflow on push and pull_request":
         "un workflow sur push et pull_request",
@@ -3568,7 +3583,7 @@ curl -u alice:{alice} --json '{{"ref": "main", "inputs": {{"version": "v1.0.0"}}
 ```
 """,
     """
-**Solution.** *Settings → Tags → New rule*: pattern `v*`, allowed: `bob` (API:
+**Solution.** *Settings → Tags → Add rule*: pattern `v*`, allowed: `bob` (API:
 `POST /repos/acme/shop/tag_protections` with `{{"name_pattern": "v*", "whitelist_usernames": ["bob"]}}`).
 `.forgejo/workflows/production.yml`:
 {workflow}
@@ -3580,7 +3595,7 @@ release*), then the same for `v1.1.0`: `/health` answers 500, `curl -f` fails th
 (`Tag v1.0.0 is protected`).
 """:
         """
-**Solution.** *Settings → Tags → New rule* : motif `v*`, autorisé : `bob` (API :
+**Solution.** *Settings → Tags → Add rule* : motif `v*`, autorisé : `bob` (API :
 `POST /repos/acme/shop/tag_protections` avec `{{"name_pattern": "v*", "whitelist_usernames": ["bob"]}}`).
 `.forgejo/workflows/production.yml` :
 {workflow}
@@ -3730,7 +3745,7 @@ git add .forgejo && git commit -m 'Notify from the pipeline' && git push origin 
 ```
 """,
     """
-**Solution.** On `dev`: `git log -p` (or `git log --all -S token`) shows the commit *Configure the
+**Solution.** On `dev`: `git log -p` (or `git log --all -S 'token = '`) shows the commit *Configure the
 notifier* of {author} adding `{file}` with the token. As ci-bot (private window): *Settings →
 Applications → notifier → Delete*, then *Generate token* `notify-ci`, scope *repository: Read and
 write*; the secret `BOT_TOKEN` of `acme/notify` (as alice). The history:
@@ -3745,7 +3760,7 @@ Then, in a new clone, `.forgejo/workflows/notify.yml`:
 {workflow}
 """:
         """
-**Solution.** Sur `dev` : `git log -p` (ou `git log --all -S token`) montre le commit *Configure the
+**Solution.** Sur `dev` : `git log -p` (ou `git log --all -S 'token = '`) montre le commit *Configure the
 notifier* de {author} ajoutant `{file}` avec le jeton. En tant que ci-bot (fenêtre privée) :
 *Settings → Applications → notifier → Delete*, puis *Generate token* `notify-ci`, portée *repository:
 Read and write* ; le secret `BOT_TOKEN` de `acme/notify` (en tant qu'alice). L'historique :

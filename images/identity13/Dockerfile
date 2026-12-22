@@ -130,8 +130,11 @@ RUN for u in hostapd@ wpa_supplicant-wired@ wpa_supplicant@ wpa_supplicant-nl802
             /lib/systemd/system/$u.service > /etc/systemd/system/$u.service; \
     done
 
-# Like the init13 image: no service starts by itself when the entrypoint is /sbin/init (nslcd
-# has a native unit on Debian 13, a SysV script on Debian 12: the /etc/rc* links below).
+# Like the init13 image: no service starts by itself when the entrypoint is /sbin/init (the labs'
+# states or the students start the daemons).  Only the systemd links go: the /etc/rc*.d links of
+# the SysV scripts these packages also ship start nothing under systemd (the native units win),
+# but `systemctl enable` hands them to update-rc.d, which aborts ("no runlevel symlinks to modify")
+# when they are missing.  The build checks that enable (then disable) works on each of them.
 RUN rm -f /etc/systemd/system/multi-user.target.wants/postfix.service \
     /etc/systemd/system/multi-user.target.wants/dovecot.service \
     /etc/systemd/system/multi-user.target.wants/opendkim.service \
@@ -142,10 +145,11 @@ RUN rm -f /etc/systemd/system/multi-user.target.wants/postfix.service \
     /etc/systemd/system/multi-user.target.wants/krb5-kdc.service \
     /etc/systemd/system/multi-user.target.wants/krb5-admin-server.service \
     /etc/systemd/system/multi-user.target.wants/wpa_supplicant.service \
-    /etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service
-
-RUN rm -f /etc/rc*/S*postfix* /etc/rc*/S*dovecot* /etc/rc*/S*opendkim* /etc/rc*/S*nslcd* /etc/rc*/S*slapd* \
-    /etc/rc*/S*freeradius* /etc/rc*/S*hostapd* /etc/rc*/S*krb5*
+    /etc/systemd/system/dbus-fi.w1.wpa_supplicant1.service \
+ && for unit in postfix dovecot opendkim nslcd freeradius hostapd krb5-kdc krb5-admin-server; do \
+        systemctl enable $unit >/dev/null 2>&1 && systemctl disable $unit >/dev/null 2>&1 || exit 1; \
+    done \
+ && test -z "$(ls /etc/systemd/system/*.wants/ | grep -E 'postfix|dovecot|opendkim|nslcd|radius|hostapd|krb5|wpa_')"
 
 WORKDIR /
 

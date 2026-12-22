@@ -7,6 +7,7 @@ The archives of tests/mock_data/rsyslog/lab/ are real evaluations of one running
 TestRealEvaluations replays what the grader's commands really printed, and changes one answer at a
 time to check that each part is graded on what it claims.
 """
+import copy
 import datetime
 import importlib.util
 import json
@@ -319,8 +320,17 @@ class TestTexts:
         student = "\n".join(t for _, t in _all_texts(g0, ns0))
         for value in (data.app_facility, data.ghost_udp, str(data.rotate_count), str(data.ips.app1.ip)):
             assert value in student
-        for secret in (data.attacker_ip, data.scanner_ip, str(data.attack_count)):
+        for secret in (data.attacker_ip, data.scanner_ip):
             assert secret not in student
+        # the counts to find are short numbers, which a text may hold by chance (a version, an address): the texts are
+        # the same with other counts
+        other = copy.deepcopy(data)
+        other.attack_count += 1
+        other.scanner_count += 1
+        g2, ns2 = _run(lab, other, {}, lambda m, c: None, instructor_mode=False)
+        assert "\n".join(t for _, t in _all_texts(g2, ns2)) == student
+        assert "\n".join(t for _, t in _all_texts(*_run(lab, other, {}, lambda m, c: None, instructor_mode=True))) != (
+            "\n".join(t for _, t in _all_texts(g1, ns1)))                        # the instructor's do hold them
         assert 'permittedPeer=["web1' not in strip_instructor(student)  # the last hint of a question holds the files
 
     def test_texts_are_formatted_and_render(self, lab, data, tmp_pub_dir):

@@ -1600,9 +1600,9 @@ snmptranslate -On 'NET-SNMP-EXTEND-MIB::nsExtendOutput1Line."{name}"'
 Section @@ref:traps@@ de l'onglet Informations.
 
 1. sur `nms`, démarrez `snmptrapd` (`systemctl start snmptrapd`) et lisez ce qu'il annonce dans
-   `journalctl -u snmptrapd` ; envoyez-lui une notification à la main depuis `nms` lui-même
+   `/var/log/snmptrapd.log` ; envoyez-lui une notification à la main depuis `nms` lui-même
    (`snmptrap -v2c -c {trap} localhost '' NET-SNMP-EXAMPLES-MIB::netSnmpExampleHeartbeatNotification netSnmpExampleHeartbeatRate i 42`) :
-   rien n'apparaît dans `/var/log/snmptrapd.log` ;
+   le fichier dit seulement qu'elle est abandonnée ;
 2. dans `/etc/snmp/snmptrapd.conf`, autorisez la **journalisation** des notifications de la
    communauté `{trap}`, relancez le service et recommencez : la notification est écrite dans
    `/var/log/snmptrapd.log`. Avec une autre communauté, elle est ignorée ;
@@ -3506,9 +3506,9 @@ snmptranslate -On 'NET-SNMP-EXTEND-MIB::nsExtendOutput1Line."{name}"'
 Section @@ref:traps@@ de l'onglet Informations.
 
 1. sur `nms`, démarrez `snmptrapd` (`systemctl start snmptrapd`) et lisez ce qu'il annonce dans
-   `journalctl -u snmptrapd` ; envoyez-lui une notification à la main depuis `nms` lui-même
+   `/var/log/snmptrapd.log` ; envoyez-lui une notification à la main depuis `nms` lui-même
    (`snmptrap -v2c -c {trap} localhost '' NET-SNMP-EXAMPLES-MIB::netSnmpExampleHeartbeatNotification netSnmpExampleHeartbeatRate i 42`) :
-   rien n'apparaît dans `/var/log/snmptrapd.log` ;
+   le fichier dit seulement qu'elle est abandonnée ;
 2. dans `/etc/snmp/snmptrapd.conf`, autorisez la **journalisation** des notifications de la
    communauté `{trap}`, relancez le service et recommencez : la notification est écrite dans
    `/var/log/snmptrapd.log`. Avec une autre communauté, elle est ignorée ;
@@ -3521,9 +3521,9 @@ Section @@ref:traps@@ de l'onglet Informations.
 Section @@ref:traps@@ of the **Informations** tab.
 
 1. on `nms`, start `snmptrapd` (`systemctl start snmptrapd`) and read what it announces in
-   `journalctl -u snmptrapd`; send it a notification by hand from `nms` itself
+   `/var/log/snmptrapd.log`; send it a notification by hand from `nms` itself
    (`snmptrap -v2c -c {trap} localhost '' NET-SNMP-EXAMPLES-MIB::netSnmpExampleHeartbeatNotification netSnmpExampleHeartbeatRate i 42`):
-   nothing appears in `/var/log/snmptrapd.log`;
+   the file only says that it is dropped;
 2. in `/etc/snmp/snmptrapd.conf`, allow the **logging** of the notifications of the
    community `{trap}`, restart the service and try again: the notification is written to
    `/var/log/snmptrapd.log`. With another community, it is ignored;

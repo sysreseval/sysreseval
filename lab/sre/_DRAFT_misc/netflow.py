@@ -312,10 +312,13 @@ Le fichier en cours s'appelle `nfcapd.current.<pid>` ; il n'est lisible qu'aprè
 | un filtre (syntaxe proche de tcpdump) | `nfdump -R ... 'proto udp and dst port 53'`, `'src net 10.1.2.0/24'`, `'flags S and not flags A'` |
 | le format long, trié par date | `nfdump -R ... -o long -O tstart 'src ip X'` |
 | les plus gros émetteurs | `nfdump -R ... -s srcip/bytes` (`-s dstport/flows`, `-s record/bytes`...) |
+| le débit de chaque flux | `nfdump -R ... -o extended 'src ip X'`, colonne `bps` |
 | agréger par champs | `nfdump -R ... -A srcip,dstip` |
 | les adresses telles quelles | `-N` (nombres bruts), `-n 20` (nombre de lignes des tops) |
 
-La colonne `bps` d'une statistique est le débit moyen du flux en bits par seconde.
+La colonne `bps` est un débit moyen, en bits par seconde, du premier au dernier paquet de la ligne : sur la
+ligne d'un flux, le débit de ce flux ; dans une statistique `-s`, une moyenne qui compte aussi les moments
+où rien n'a été mesuré.
 """)
             + info_subtitle(tr("Reconnaître des comportements"), tag="patterns")
             + tr("""
@@ -746,15 +749,16 @@ tableau de la section @@ref:nfdump@@ ; ce qui distingue les trois comportements 
   (port 53). Triez par date et mesurez l'écart entre les débuts de deux flux successifs, celui qui se
   répète.
 - Le `bps` d'une statistique `-s` est une moyenne du premier au dernier paquet : un arrêt de l'exporteur
-  l'abaisse. En cas de doute, `-o extended` donne le `bps` de chaque flux.
+  l'abaisse. Lisez celui des lignes de `-o extended`, une par flux.
 """).format(lan=d.nets.lan), level=2)
             + hint(tr("""
 **Indice 3.** Sur `collector`, en remplaçant A, B et C par les adresses trouvées au fur et à mesure (A :
-le gros émetteur ; B et C : l'auteur et la cible du balayage) :
+le gros émetteur ; B et C : l'auteur et la cible du balayage) et P par le port de A :
 
 ```
 nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'
 nfdump -R {flowdir} -s dstport/bytes 'src ip A'
+nfdump -R {flowdir} -o extended 'src ip A and dst port P'
 nfdump -R {flowdir} -A srcip,dstip -O flows 'src net {lan} and proto tcp'
 nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip B and dst ip C' | sort -u | wc -l
 nfdump -R {flowdir} -o long -O tstart 'src net {lan} and proto udp and not dst port 53'
@@ -763,8 +767,10 @@ nfdump -R {flowdir} -o long -O tstart 'src net {lan} and proto udp and not dst p
             + instructor(
                 tr("""
 **Solution.** `nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'` donne `{heavy}`, puis
-`nfdump -R {flowdir} -s dstport/bytes 'src ip {heavy}'` le port {heavy_port} et la colonne `bps` (environ
-{kbps} kbit/s de données, un peu plus avec les en-têtes) ; `nfdump -R {flowdir} -A srcip,dstip -O flows`
+`nfdump -R {flowdir} -s dstport/bytes 'src ip {heavy}'` le port {heavy_port}, et
+`nfdump -R {flowdir} -o extended 'src ip {heavy} and dst port {heavy_port}'` le débit de chacun de ses flux
+dans la colonne `bps` ({kbps} kbit/s de données, environ 5 % de plus avec les en-têtes ; 15 % d'écart
+acceptés). Celui de `-s dstport/bytes` est plus bas si l'exporteur a été arrêté. `nfdump -R {flowdir} -A srcip,dstip -O flows`
 montre `{scanner}` → `{target}` avec des centaines de flux d'un paquet, et
 `nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip {scanner} and dst ip {target}' | sort -u | wc -l` compte
 {ports} ports ; `nfdump -R {flowdir} -o long -O tstart 'src ip {beacon} and proto udp'` montre des flux
@@ -785,8 +791,8 @@ vers le port {bport} toutes les {period} s, de {count} paquets et {bytes} octets
 """)
             + hint(tr("""
 **Indice 1.** Gros émetteur : la première ligne de `-s srcip/bytes`, puis la première de
-`-s dstport/bytes` pour cette adresse, avec le débit dans sa colonne `bps` (en bits par seconde :
-divisez par 1 000). Balayage : la source et la destination qui ont des centaines de flux d'un paquet,
+`-s dstport/bytes` pour cette adresse ; le débit est dans la colonne `bps` des lignes de `-o extended` pour
+cette adresse et ce port (en bits par seconde : divisez par 1 000). Balayage : la source et la destination qui ont des centaines de flux d'un paquet,
 puis le nombre de valeurs différentes du port de destination. Balise : sur les lignes d'un tri par date,
 le port après l'adresse de destination, l'écart entre deux dates de début, et la colonne `Bytes` d'une
 seule ligne.
@@ -1101,10 +1107,13 @@ The current file is named `nfcapd.current.<pid>`; it can only be read after its 
 | un filtre (syntaxe proche de tcpdump) | `nfdump -R ... 'proto udp and dst port 53'`, `'src net 10.1.2.0/24'`, `'flags S and not flags A'` |
 | le format long, trié par date | `nfdump -R ... -o long -O tstart 'src ip X'` |
 | les plus gros émetteurs | `nfdump -R ... -s srcip/bytes` (`-s dstport/flows`, `-s record/bytes`...) |
+| le débit de chaque flux | `nfdump -R ... -o extended 'src ip X'`, colonne `bps` |
 | agréger par champs | `nfdump -R ... -A srcip,dstip` |
 | les adresses telles quelles | `-N` (nombres bruts), `-n 20` (nombre de lignes des tops) |
 
-La colonne `bps` d'une statistique est le débit moyen du flux en bits par seconde.
+La colonne `bps` est un débit moyen, en bits par seconde, du premier au dernier paquet de la ligne : sur la
+ligne d'un flux, le débit de ce flux ; dans une statistique `-s`, une moyenne qui compte aussi les moments
+où rien n'a été mesuré.
 """: """
 
 | need | command |
@@ -1114,10 +1123,13 @@ La colonne `bps` d'une statistique est le débit moyen du flux en bits par secon
 | a filter (syntax close to tcpdump's) | `nfdump -R ... 'proto udp and dst port 53'`, `'src net 10.1.2.0/24'`, `'flags S and not flags A'` |
 | the long format, sorted by time | `nfdump -R ... -o long -O tstart 'src ip X'` |
 | the top talkers | `nfdump -R ... -s srcip/bytes` (`-s dstport/flows`, `-s record/bytes`...) |
+| the rate of each flow | `nfdump -R ... -o extended 'src ip X'`, column `bps` |
 | aggregating by fields | `nfdump -R ... -A srcip,dstip` |
 | the values as they are | `-N` (raw numbers), `-n 20` (number of lines of the top lists) |
 
-The `bps` column of a statistic is the average rate of the flow in bits per second.
+The `bps` column is an average rate, in bits per second, from the first to the last packet of the line: on
+the line of a flow, the rate of this flow; in a `-s` statistic, an average that also counts the moments when
+nothing was measured.
 """,
     "Reconnaître des comportements": "Recognising behaviours",
     """
@@ -1535,7 +1547,7 @@ table of section @@ref:nfdump@@; what tells the three behaviours apart is in sec
   (port 53). Triez par date et mesurez l'écart entre les débuts de deux flux successifs, celui qui se
   répète.
 - Le `bps` d'une statistique `-s` est une moyenne du premier au dernier paquet : un arrêt de l'exporteur
-  l'abaisse. En cas de doute, `-o extended` donne le `bps` de chaque flux.
+  l'abaisse. Lisez celui des lignes de `-o extended`, une par flux.
 """: """
 **Hint 2.**
 
@@ -1547,26 +1559,28 @@ table of section @@ref:nfdump@@; what tells the three behaviours apart is in sec
   53). Sort by time and measure the gap between the starts of two successive flows, the one that
   repeats.
 - The `bps` of a `-s` statistic is an average from the first packet to the last: a stop of the exporter
-  lowers it. When in doubt, `-o extended` gives the `bps` of each flow.
+  lowers it. Read the one of the lines of `-o extended`, one per flow.
 """,
     """
 **Indice 3.** Sur `collector`, en remplaçant A, B et C par les adresses trouvées au fur et à mesure (A :
-le gros émetteur ; B et C : l'auteur et la cible du balayage) :
+le gros émetteur ; B et C : l'auteur et la cible du balayage) et P par le port de A :
 
 ```
 nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'
 nfdump -R {flowdir} -s dstport/bytes 'src ip A'
+nfdump -R {flowdir} -o extended 'src ip A and dst port P'
 nfdump -R {flowdir} -A srcip,dstip -O flows 'src net {lan} and proto tcp'
 nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip B and dst ip C' | sort -u | wc -l
 nfdump -R {flowdir} -o long -O tstart 'src net {lan} and proto udp and not dst port 53'
 ```
 """: """
 **Hint 3.** On `collector`, replacing A, B and C by the addresses found on the way (A: the heavy
-talker; B and C: the source and the target of the scan):
+talker; B and C: the source and the target of the scan) and P by the port of A:
 
 ```
 nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'
 nfdump -R {flowdir} -s dstport/bytes 'src ip A'
+nfdump -R {flowdir} -o extended 'src ip A and dst port P'
 nfdump -R {flowdir} -A srcip,dstip -O flows 'src net {lan} and proto tcp'
 nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip B and dst ip C' | sort -u | wc -l
 nfdump -R {flowdir} -o long -O tstart 'src net {lan} and proto udp and not dst port 53'
@@ -1574,8 +1588,10 @@ nfdump -R {flowdir} -o long -O tstart 'src net {lan} and proto udp and not dst p
 """,
     """
 **Solution.** `nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'` donne `{heavy}`, puis
-`nfdump -R {flowdir} -s dstport/bytes 'src ip {heavy}'` le port {heavy_port} et la colonne `bps` (environ
-{kbps} kbit/s de données, un peu plus avec les en-têtes) ; `nfdump -R {flowdir} -A srcip,dstip -O flows`
+`nfdump -R {flowdir} -s dstport/bytes 'src ip {heavy}'` le port {heavy_port}, et
+`nfdump -R {flowdir} -o extended 'src ip {heavy} and dst port {heavy_port}'` le débit de chacun de ses flux
+dans la colonne `bps` ({kbps} kbit/s de données, environ 5 % de plus avec les en-têtes ; 15 % d'écart
+acceptés). Celui de `-s dstport/bytes` est plus bas si l'exporteur a été arrêté. `nfdump -R {flowdir} -A srcip,dstip -O flows`
 montre `{scanner}` → `{target}` avec des centaines de flux d'un paquet, et
 `nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip {scanner} and dst ip {target}' | sort -u | wc -l` compte
 {ports} ports ; `nfdump -R {flowdir} -o long -O tstart 'src ip {beacon} and proto udp'` montre des flux
@@ -1583,8 +1599,10 @@ vers le port {bport} toutes les {period} s, de {count} paquets et {bytes} octets
 ({count} × ({payload} + 28 octets d'en-têtes IP et UDP)).
 """: """
 **Solution.** `nfdump -R {flowdir} -s srcip/bytes 'src net {lan}'` gives `{heavy}`, then
-`nfdump -R {flowdir} -s dstport/bytes 'src ip {heavy}'` gives port {heavy_port} and the `bps` column (about
-{kbps} kbit/s of data, a little more with the headers); `nfdump -R {flowdir} -A srcip,dstip -O flows`
+`nfdump -R {flowdir} -s dstport/bytes 'src ip {heavy}'` gives port {heavy_port}, and
+`nfdump -R {flowdir} -o extended 'src ip {heavy} and dst port {heavy_port}'` gives the rate of each of its
+flows in the `bps` column ({kbps} kbit/s of data, about 5% more with the headers; a difference of 15% is
+accepted). The one of `-s dstport/bytes` is lower if the exporter was stopped. `nfdump -R {flowdir} -A srcip,dstip -O flows`
 shows `{scanner}` → `{target}` with hundreds of one-packet flows, and
 `nfdump -R {flowdir} -q -o 'fmt:%dp' 'src ip {scanner} and dst ip {target}' | sort -u | wc -l` counts
 {ports} ports; `nfdump -R {flowdir} -o long -O tstart 'src ip {beacon} and proto udp'` shows flows
@@ -1608,14 +1626,15 @@ to port {bport} every {period} s, of {count} packets and {bytes} bytes
 """,
     """
 **Indice 1.** Gros émetteur : la première ligne de `-s srcip/bytes`, puis la première de
-`-s dstport/bytes` pour cette adresse, avec le débit dans sa colonne `bps` (en bits par seconde :
-divisez par 1 000). Balayage : la source et la destination qui ont des centaines de flux d'un paquet,
+`-s dstport/bytes` pour cette adresse ; le débit est dans la colonne `bps` des lignes de `-o extended` pour
+cette adresse et ce port (en bits par seconde : divisez par 1 000). Balayage : la source et la destination qui ont des centaines de flux d'un paquet,
 puis le nombre de valeurs différentes du port de destination. Balise : sur les lignes d'un tri par date,
 le port après l'adresse de destination, l'écart entre deux dates de début, et la colonne `Bytes` d'une
 seule ligne.
 """: """
 **Hint 1.** Heavy talker: the first line of `-s srcip/bytes`, then the first one of `-s dstport/bytes`
-for this address, with the rate in its column `bps` (in bits per second: divide by 1,000). Scan: the
+for this address; the rate is in the `bps` column of the lines of `-o extended` for this address and this
+port (in bits per second: divide by 1,000). Scan: the
 source and the destination that have hundreds of one-packet flows, then the number of different values
 of the destination port. Beacon: on the lines of a sort by time, the port after the destination address,
 the gap between two start times, and the column `Bytes` of a single line.

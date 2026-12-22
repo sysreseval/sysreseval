@@ -15,8 +15,12 @@ import copy
 import html
 import importlib.util
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -76,9 +80,10 @@ def _outputs(evaluation) -> dict:
             for batch in evaluation['tests'] for command in batch['commands']}
 
 
-def _replay(lab, evaluation, answers=None, patch=None, outputs=None):
+def _replay(lab, evaluation, answers=None, patch=None, outputs=None, second=None):
     """grade() pass after pass like run_tests(), the results of each step taken from *evaluation* (or
-    *outputs*; *patch*: a function changing the {key: (output, code)} table first).  Returns grade."""
+    *outputs*; *patch*: a function changing the {key: (output, code)} table first).  *second*:
+    ``{machine: output}`` of the second attempts, registered at step 3 when a first one failed.  Returns grade."""
     outputs = dict(outputs if outputs is not None else _outputs(evaluation))
     if patch is not None:
         patch(outputs)
@@ -97,6 +102,8 @@ def _replay(lab, evaluation, answers=None, patch=None, outputs=None):
                 continue
             for key in list(commands):
                 full = (machine, s, key[0], key[1])
+                if full not in outputs and s == 3 and second and machine in second:
+                    outputs[full] = (second[machine], 0)
                 assert full in outputs, f"not in the archived evaluation (capture it again?): {full[:2]} {key[0][:100]}"
                 commands[key] = outputs[full]
                 registered.add(full)
@@ -221,7 +228,9 @@ class TestIndependence:
     @pytest.mark.parametrize('part', PARTS)
     def test_all_but_one(self, lab, tmp_pub_dir, part):
         initial, final = _evaluation('lab_eval_initial'), _evaluation('lab_eval_final')
-        grade = _replay(lab, final, answers='final', outputs=self._mixed(final, initial, part))
+        # part 3 undone, the module still in place: the code is tried a second time, and refused again
+        second = {'radius': 'Received Access-Reject Id 1\n'} if part == 'part3' else None
+        grade = _replay(lab, final, answers='final', outputs=self._mixed(final, initial, part), second=second)
         lost = _lost(grade)
         assert lost, part
         by = {str(e.title): e for e in grade.get_grade_list()}
@@ -258,6 +267,31 @@ class TestChecks:
     def test_logoff_leaves_the_port_open(self, lab, tmp_pub_dir):
         lost = self._lost_after(lab, ('pc1', 'logoff', lambda out: out.replace('LOGOFF=closed', 'LOGOFF=open')))
         assert lost == {'dot1x_logoff_closes': 2, 'dot1x_logon_reopens': 1}
+
+    def test_logon_too_early(self, lab, tmp_pub_dir):
+        """The port did not reopen in time: a second cycle, with a longer wait, decides."""
+        def early(outputs):
+            _patch(outputs, 'pc1', 'logoff', lambda out: out.replace('LOGON=open', 'LOGON=closed'))
+        for output, expected in (('BEFORE=closed\nLOGOFF=closed\nLOGON=open\n', {}),
+                                 ('BEFORE=closed\nLOGOFF=closed\nLOGON=closed\n', {'dot1x_logon_reopens': 1}),
+                                 ('BEFORE=open\nLOGOFF=open\nLOGON=open\n', {'dot1x_logon_reopens': 1})):
+            grade = _replay(lab, _evaluation('lab_eval_final'), answers='final', patch=early, second={'pc1': output})
+            assert _lost(grade) == expected, output
+            command, = [key[0] for key in grade.get_tests()['pc1', 3]]
+            assert 'logoff >/dev/null 2>&1; sleep 6; ' in command
+
+    def test_code_already_used(self, lab, tmp_pub_dir):
+        """The student has just tried the code of the moment: another one decides."""
+        def used(outputs):
+            for key, (out, code) in list(outputs.items()):
+                if key[0] == 'radius' and 'radclient' in key[2] and 'User-Name = \\"remy\\"' in key[2] \
+                        and 'oathtool' in key[2] and 'now' not in key[2]:
+                    outputs[key] = (out.replace('Received Access-Accept', 'Received Access-Reject'), code)
+        refused, accepted = 'Received Access-Reject Id 1\n', 'Received Access-Accept Id 2\n'
+        for output, expected in ((refused + accepted, {}),
+                                 (refused * 3, {'totp_accepted': 3, 'totp_password_alone': 2, 'totp_wrong_code': 1})):
+            grade = _replay(lab, _evaluation('lab_eval_final'), answers='final', patch=used, second={'radius': output})
+            assert _lost(grade) == expected, output
 
     def test_wrong_vlan(self, lab, tmp_pub_dir):
         lost = self._lost_after(lab, ('radius', 'User-Name = \\"hugo\\", User-Password',
@@ -360,6 +394,23 @@ class TestLab:
         users = _files(ops, 1, 'radius')['/etc/freeradius/3.0/mods-config/files/authorize']
         assert users.startswith('DEFAULT\tHuntgroup-Name == "devices"')
 
+    @pytest.mark.parametrize('state', ['part6', 'final'])
+    def test_wait_for_the_ports(self, lab, data, state):
+        """An evaluation may follow at once: the state ends when the ports of pc1 and pc2 are open and nac has the
+        accounting Start of pc1."""
+        ops = _state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), state)
+        last = max(step for step, _ in ops)
+        for pc in ('pc1', 'pc2'):
+            restart, wait = _cmds(ops, last, pc)[-2:]
+            assert restart == 'systemctl restart wpa_supplicant-wired@eth0'
+            assert wait == lab.wait_until_cmd(lab.port_open_condition(data.ip('radius')))
+        station = lab.mac_text(data.macs.pc1).replace(':', '-').upper()
+        wait = _cmds(ops, last, 'nac')[-1]
+        assert wait == lab.wait_until_cmd(lab.accounting_start_condition(lab.mac_text(data.macs.pc1))) and station in wait
+        assert (last, 'pc3') not in ops
+        # within the time a command of a state has, whatever happens
+        assert 32 < lab.DOT1X_WAIT <= 60 < params.default_state_cmd_timeout
+
     def test_part_states(self, lab, data):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
         states = sorted(n for n, v in vars(lab.NetScheme).items() if getattr(v, '_is_sre_state', False))
@@ -444,6 +495,72 @@ def _english_entries(source: bytes) -> set:
             languages = ast.literal_eval(node.value)
             return set(languages['en'])
     return set()
+
+
+_STATUS = 'suppPortStatus={port}\nEAP state={eap}\nselectedMethod=25 (EAP-PEAP)\n'
+_RECORD = 'Tue Dec 22 23:00:00 2026\n\tAcct-Status-Type = {kind}\n\tCalling-Station-Id = "{mac}"\n\tTimestamp = 1\n\n'
+
+
+@pytest.mark.skipif(shutil.which('timeout') is None, reason='no timeout command here')
+class TestWait:
+    """The waits of the states of part 6, run by a real shell."""
+
+    @staticmethod
+    def _run(command, tmp_path, **programs):
+        """*command* with *programs* ({name: body of a shell script}) first in the PATH: (status, seconds)."""
+        for name, body in programs.items():
+            (tmp_path / name).write_text(f'#!/bin/sh\n{body}\n')
+            (tmp_path / name).chmod(0o755)
+        start = time.monotonic()
+        code = subprocess.run(['sh', '-c', command], env={**os.environ, 'PATH': f"{tmp_path}:{os.environ['PATH']}"},
+                              timeout=30).returncode
+        return code, time.monotonic() - start
+
+    @staticmethod
+    def _true(condition, tmp_path, **programs):
+        return TestWait._run(condition + ' >/dev/null 2>&1', tmp_path, **programs)[0] == 0
+
+    def test_ends_as_soon_as_it_is_true(self, lab, tmp_path):
+        flag = tmp_path / 'flag'
+        command = lab.wait_until_cmd(f"test -e {flag}", seconds=20)
+        code, seconds = self._run(f"(sleep 1; touch {flag}) & {command}", tmp_path)
+        assert code == 0 and flag.exists() and seconds < 15
+
+    @pytest.mark.parametrize('condition', ['false', 'no_such_command_here', 'sleep 60'])
+    def test_ends_at_the_bound_without_an_error(self, lab, tmp_path, condition):
+        code, seconds = self._run(lab.wait_until_cmd(condition, seconds=1), tmp_path)
+        assert code == 0 and 0.9 < seconds < 15
+
+    def test_port_open(self, lab, tmp_path):
+        condition = lab.port_open_condition('10.0.0.10')
+        opened = "cat <<'X'\n" + _STATUS.format(port='Authorized', eap='SUCCESS') + 'X'
+        assert self._true(condition, tmp_path, wpa_cli=opened, ping='test "$4" = 0.5 && test "$5" = 10.0.0.10')
+        assert not self._true(condition, tmp_path, wpa_cli=opened, ping='exit 1')          # the port of the switch
+        for port, eap in (('Unauthorized', 'SUCCESS'), ('Authorized', 'IDLE'), ('Unauthorized', 'IDENTITY')):
+            status = "cat <<'X'\n" + _STATUS.format(port=port, eap=eap) + 'X'
+            assert not self._true(condition, tmp_path, wpa_cli=status, ping='exit 0'), (port, eap)
+        assert not self._true(condition, tmp_path, wpa_cli='exit 255', ping='exit 0')      # no supplicant
+
+    def test_accounting_start(self, lab, tmp_path, monkeypatch):
+        monkeypatch.setattr(lab, 'DETAIL_DIR', str(tmp_path))
+        mine, other = '02-53-52-AA-BB-CC', '02-53-52-AA-BB-DD'
+        condition = lab.accounting_start_condition('02:53:52:aa:bb:cc')
+        assert not self._true(condition, tmp_path)                                         # no record at all
+        detail = tmp_path / '10.0.0.2' / 'detail-20261222'
+        detail.parent.mkdir()
+        # the Start of another station and another record of this one are not its Start
+        detail.write_text(_RECORD.format(kind='Start', mac=other) + _RECORD.format(kind='Stop', mac=mine))
+        assert not self._true(condition, tmp_path)
+        with detail.open('a') as f:
+            f.write(_RECORD.format(kind='Start', mac=mine))
+        assert self._true(condition, tmp_path)
+        # the records FreeRADIUS wrote on nac in the archived evaluation
+        evaluation = _evaluation('lab_eval_final')
+        records, = [out for key, (out, _) in _outputs(evaluation).items() if key[0] == 'nac' and 'detail-' in key[2]]
+        detail.write_text(records)
+        macs = _data_of(lab, evaluation).macs
+        assert self._true(lab.accounting_start_condition(lab.mac_text(macs.pc1)), tmp_path)
+        assert not self._true(lab.accounting_start_condition(lab.mac_text(macs.pc3)), tmp_path)
 
 
 class TestTexts:

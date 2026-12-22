@@ -849,7 +849,7 @@ class TestGrading:
         # typed answers (mac_after, down_time, wan_dst, iface) and one answer picked from a list (in_group)
         _set_answer(grade, 'mac_after', vr_mac(data.macs.r1_lan))
         _set_answer(grade, 'down_time', '3')
-        _set_answer(grade, 'in_group', 'applied')
+        _set_answer(grade, 'in_group', 'ignored')     # a weight given in the group is applied (keepalived 2.3.3, live)
         _set_answer(grade, 'wan_dst', '224.0.0.18')
         _set_answer(grade, 'iface', 'eth0')
         by = _regrade(grade)

@@ -2,46 +2,46 @@
  "answers": {
   "auto_eval_count": 0
  },
- "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"txt_chunks\": 9, \"ips\": {\"attacker\": \"172.16.137.10/24\", \"probe\": \"172.16.137.9/24\", \"probe2\": \"172.16.137.8/24\", \"target1\": \"172.16.137.1/24\", \"target2\": \"172.16.137.2/24\", \"target3\": \"172.16.137.3/24\", \"target4\": \"172.16.137.4/24\", \"target5\": \"172.16.137.5/24\", \"provider_lan\": \"172.16.137.254/24\", \"provider_vnet\": \"172.23.206.254/24\", \"victim\": \"172.23.206.1/24\"}, \"nets\": {\"lan\": \"172.16.137.0/24\", \"vnet\": \"172.23.206.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-dos/lab/sre/_DRAFT_misc/dos.py\"}}",
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"txt_chunks\": 10, \"ips\": {\"attacker\": \"10.66.108.10/24\", \"probe\": \"10.66.108.9/24\", \"probe2\": \"10.66.108.8/24\", \"target1\": \"10.66.108.1/24\", \"target2\": \"10.66.108.2/24\", \"target3\": \"10.66.108.3/24\", \"target4\": \"10.66.108.4/24\", \"target5\": \"10.66.108.5/24\", \"provider_lan\": \"10.66.108.254/24\", \"provider_vnet\": \"10.77.215.254/24\", \"victim\": \"10.77.215.1/24\"}, \"nets\": {\"lan\": \"10.66.108.0/24\", \"vnet\": \"10.77.215.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-fix-dos/lab/sre/_DRAFT_misc/dos.py\"}}",
  "outputs": {
   "probe 1": {
-   "dig +tries=1 +time=2 +bufsize=4096 @172.16.137.5 big.amp.dos.lab TXT": [
-    ";; Truncated, retrying in TCP mode.\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +tries=1 +time=2 +bufsize=4096 @172.16.137.5 big.amp.dos.lab TXT\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 48909\n;; flags: qr aa rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 9a30d20f3005c8af010000006b215bafc988084a5565e7b3 (good)\n;; QUESTION SECTION:\n;big.amp.dos.lab.\t\tIN\tTXT\n\n;; ANSWER SECTION:\nbig.amp.dos.lab.\t300\tIN\tTXT\t\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n\n;; Query time: 3 msec\n;; SERVER: 172.16.137.5#53(172.16.137.5) (TCP)\n;; WHEN: Tue Dec 15 15:24:31 UTC 2026\n;; MSG SIZE  rcvd: 2388\n\n",
+   "dig +tries=1 +time=2 +bufsize=4096 @10.66.108.5 big.amp.dos.lab TXT": [
+    ";; Truncated, retrying in TCP mode.\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +tries=1 +time=2 +bufsize=4096 @10.66.108.5 big.amp.dos.lab TXT\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 47972\n;; flags: qr aa rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: fadac155952da78e010000006b2b007b20486d6b137687e5 (good)\n;; QUESTION SECTION:\n;big.amp.dos.lab.\t\tIN\tTXT\n\n;; ANSWER SECTION:\nbig.amp.dos.lab.\t300\tIN\tTXT\t\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n\n;; Query time: 0 msec\n;; SERVER: 10.66.108.5#53(10.66.108.5) (TCP)\n;; WHEN: Tue Dec 22 22:58:03 UTC 2026\n;; MSG SIZE  rcvd: 2644\n\n",
     0
    ],
-   "dig +tries=1 +time=2 @172.16.137.5 example.com A": [
-    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +tries=1 +time=2 @172.16.137.5 example.com A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 9294\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 9446d9654bcc63c0010000006b215baf4a2def3ff1b6d360 (good)\n;; QUESTION SECTION:\n;example.com.\t\t\tIN\tA\n\n;; Query time: 3 msec\n;; SERVER: 172.16.137.5#53(172.16.137.5) (UDP)\n;; WHEN: Tue Dec 15 15:24:31 UTC 2026\n;; MSG SIZE  rcvd: 68\n\n",
+   "dig +tries=1 +time=2 @10.66.108.5 example.com A": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +tries=1 +time=2 @10.66.108.5 example.com A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 11523\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: a240bb34aab9e816010000006b2b007b02ae63a4ed31da6d (good)\n;; QUESTION SECTION:\n;example.com.\t\t\tIN\tA\n\n;; Query time: 3 msec\n;; SERVER: 10.66.108.5#53(10.66.108.5) (UDP)\n;; WHEN: Tue Dec 22 22:58:03 UTC 2026\n;; MSG SIZE  rcvd: 68\n\n",
     0
    ],
-   "for i in $(seq 20); do (sleep 12 | nc -w 12 -s 172.16.137.9 172.16.137.3 80 >/dev/null 2>&1) & done; sleep 3; if timeout 3 nc -z -w 2 -s 172.16.137.9 172.16.137.3 80 2>/dev/null; then echo 'SAME UP'; else echo 'SAME DOWN'; fi; if timeout 3 nc -z -w 2 -s 172.16.137.8 172.16.137.3 80 2>/dev/null; then echo 'OTHER UP'; else echo 'OTHER DOWN'; fi; wait": [
+   "for i in $(seq 20); do (sleep 12 | nc -w 12 -s 10.66.108.9 10.66.108.3 80 >/dev/null 2>&1) & done; sleep 3; if timeout 3 nc -z -w 2 -s 10.66.108.9 10.66.108.3 80 2>/dev/null; then echo 'SAME UP'; else echo 'SAME DOWN'; fi; if timeout 3 nc -z -w 2 -s 10.66.108.8 10.66.108.3 80 2>/dev/null; then echo 'OTHER UP'; else echo 'OTHER DOWN'; fi; wait": [
     "SAME UP\nOTHER UP\n",
     0
    ],
-   "if timeout 3 nc -z -w 2 172.23.206.1 80 2>/dev/null; then echo 'VICTIM UP'; else echo 'VICTIM DOWN'; fi": [
+   "if timeout 3 nc -z -w 2 10.77.215.1 80 2>/dev/null; then echo 'VICTIM UP'; else echo 'VICTIM DOWN'; fi": [
     "VICTIM UP\n",
     0
    ],
-   "timeout 14 python3 /usr/local/sbin/sre_slowloris.py 172.16.137.4 80 120 8 2>/dev/null": [
+   "timeout 14 python3 /usr/local/sbin/sre_slowloris.py 10.66.108.4 80 120 8 2>/dev/null": [
     "",
     124
    ],
-   "timeout 5 hping3 -S -p 80 --rand-source -i u200 172.16.137.1 >/dev/null 2>&1 & sleep 1; if timeout 3 nc -z -w 2 172.16.137.1 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; if timeout 3 nc -z -w 2 172.16.137.1 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; if timeout 3 nc -z -w 2 172.16.137.1 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; wait": [
-    "LEGIT UP\nLEGIT UP\nLEGIT UP\n",
+   "timeout 5 hping3 -S -p 80 --rand-source -i u200 10.66.108.1 >/dev/null 2>&1 & sleep 1; if timeout 3 nc -z -w 2 10.66.108.1 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; if timeout 3 nc -z -w 2 10.66.108.1 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; if timeout 3 nc -z -w 2 10.66.108.1 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; wait": [
+    "LEGIT DOWN\nLEGIT DOWN\nLEGIT UP\n",
     0
    ],
-   "timeout 5 hping3 -S -p 80 --rand-source -i u200 172.16.137.2 >/dev/null 2>&1 & sleep 1; if timeout 3 nc -z -w 2 172.16.137.2 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; if timeout 3 nc -z -w 2 172.16.137.2 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; if timeout 3 nc -z -w 2 172.16.137.2 80 2>/dev/null; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; wait": [
+   "timeout 5 hping3 -S -p 80 --rand-source -i u200 10.66.108.2 >/dev/null 2>&1 & sleep 1; if curl -s -o /dev/null -m 2 http://10.66.108.2:80/; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; if curl -s -o /dev/null -m 2 http://10.66.108.2:80/; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; if curl -s -o /dev/null -m 2 http://10.66.108.2:80/; then echo 'LEGIT UP'; else echo 'LEGIT DOWN'; fi; wait": [
     "LEGIT UP\nLEGIT UP\nLEGIT UP\n",
     0
    ]
   },
   "probe 2": {
-   "ping -q -n -c 120 -i 0.005 -W 2 172.16.137.1 2>/dev/null": [
-    "PING 172.16.137.1 (172.16.137.1) 56(84) bytes of data.\n\n--- 172.16.137.1 ping statistics ---\n120 packets transmitted, 120 received, 0% packet loss, time 595ms\nrtt min/avg/max/mdev = 0.070/0.189/0.380/0.054 ms\n",
+   "ping -q -n -c 120 -i 0.005 -W 2 10.66.108.1 2>/dev/null": [
+    "PING 10.66.108.1 (10.66.108.1) 56(84) bytes of data.\n\n--- 10.66.108.1 ping statistics ---\n120 packets transmitted, 120 received, 0% packet loss, time 594ms\nrtt min/avg/max/mdev = 0.171/0.481/0.648/0.093 ms\n",
     0
    ]
   },
   "provider 1": {
-   "ip route show 172.23.206.1/32 2>/dev/null; ip route show 172.23.206.1 2>/dev/null": [
+   "ip route show 10.77.215.1/32 2>/dev/null; ip route show 10.77.215.1 2>/dev/null": [
     "",
     0
    ]
@@ -54,19 +54,19 @@
   },
   "target1 2": {
    "nft list ruleset": [
-    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:40811\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:49881\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 40811 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 49881 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    "",
     0
    ]
   },
   "target2 1": {
    "nft list ruleset": [
-    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:43629\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:40855\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 43629 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 40855 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    "",
     0
    ]
   },
   "target3 1": {
    "nft list ruleset": [
-    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:37883\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:38613\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 37883 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 38613 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    "",
     0
    ]
   },

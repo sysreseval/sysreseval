@@ -685,7 +685,7 @@ kubectl auth whoami
   `minReplicas` et `maxReplicas` pour tenir une cible, par exemple une utilisation moyenne du CPU de
   60 % **des requests** (sans `resources.requests.cpu`, pas de pourcentage possible). Les mesures
   viennent de **metrics-server** (`kubectl top nodes`, `kubectl top pods`) ;
-  `kubectl get hpa` montre la mesure courante. `kubectl autoscale deploy/hello --cpu-percent=60
+  `kubectl get hpa` montre la mesure courante. `kubectl autoscale deploy/hello --cpu=60%
   --min=1 --max=5` en crée un.
 - **Job** : des pods qui doivent **se terminer** avec succès (`completions`, `parallelism`,
   `backoffLimit`), `restartPolicy: Never` ou `OnFailure`.
@@ -804,7 +804,7 @@ spec:
             f"{k} rollout status deploy/api",
             f"{k} set image deploy/api whoami={WHOAMI_BAD}",
             f"{k} annotate deploy/api kubernetes.io/change-cause='whoami 9.9.9' --overwrite",
-            f"{k} get pods        # ImagePullBackOff pour le nouveau pod, les 4 anciens restent prêts",
+            f"{k} get pods",
             f"{k} rollout undo deploy/api",
             f"{k} rollout status deploy/api",
             f"{k} rollout history deploy/api",
@@ -947,8 +947,8 @@ spec:
     def cmds_unready() -> list:
         return ["ip=$(kubectl -n health get pod -l app=probe -o jsonpath='{.items[0].status.podIP}')",
                 "curl -s -X POST -d 500 http://$ip/health",
-                "kubectl -n health get pods            # 0/1 READY pour ce pod, toujours Running",
-                "kubectl -n health get endpointslices -o yaml   # ready: false pour son adresse"]
+                "kubectl -n health get pods",
+                "kubectl -n health get endpointslices -o yaml"]
 
     def yaml_expose(self) -> str:
         d = self.data
@@ -2104,6 +2104,8 @@ puis revenez en arrière :
             + instructor(tr("""
 **Solution.** Sur `control` :
 {cmds}
+Pendant la mise à jour ratée, `get pods` montre `ImagePullBackOff` pour le nouveau pod ; les 4 anciens
+restent prêts.
 """).format(cmds=_code(self.net_scheme.cmds_release()))),
         )
         cheat = {"revision": "4", "serving": "4"}
@@ -2378,6 +2380,8 @@ kubectl get endpointslices -n health -o yaml
 {yaml}
 puis :
 {cmds}
+Ce pod passe à `0/1` dans la colonne `READY` et reste `Running` ; dans les EndpointSlices, son adresse a
+`ready: false`.
 """).format(yaml=_code(self.net_scheme.yaml_health(), 'yaml'), cmds=_code(self.net_scheme.cmds_unready()))),
         )
         cheat = {"liveness": "restart"}
@@ -2387,7 +2391,7 @@ puis :
             hash="e3654e04a903fd27",
             description=tr("""
 - Si la **livenessProbe** de `probe` interrogeait elle aussi `/health`, le pod rendu malade serait :
-  @@{liveness:>retiré des EndpointSlices, sans autre effet>>>unready|redémarré par le kubelet, en boucle tant qu'il répond 500>>>restart|supprimé et recréé sur un autre nœud par le Deployment>>>rescheduled}@@
+  @@{liveness:>retiré des EndpointSlices, sans autre effet>>>unready|redémarré sur place par le kubelet>>>restart|supprimé et recréé sur un autre nœud par le Deployment>>>rescheduled}@@
 """)
             + hint(tr("""
 **Indice 1.** Comparez les deux premiers points de la section @@ref:health@@ : chacun a une phrase qui commence par
@@ -2934,7 +2938,7 @@ de même pour les autres.
   porte le label. Seul `worker1` doit l'avoir (`kubectl get nodes -L disktype`).
 - L'anti-affinité de `spread` choisit ses **propres** pods, par `app: spread`. Un des deux reste
   `Pending` s'il n'y a qu'un nœud qui l'accepte : `control` marqué et `worker2` pas encore dans le
-  cluster, par exemple.
+  cluster, par exemple. Dans ce cas, l'évaluation se contente du pod placé.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `control`, `kubectl label node worker1 disktype=ssd`, puis dans `/root/k8s/ops.yaml` :
@@ -2969,8 +2973,16 @@ kubectl get pods -n ops -o wide
         spread_pods = [p for p in snap.pods_of(spread) if pod_running(p)]
         terms = ((((pod_spec(spread).get('affinity') or {}).get('podAntiAffinity') or {})
                   .get('requiredDuringSchedulingIgnoredDuringExecution')) or [])
-        spread_ok = (deployment_ready(spread, 2) and any(t.get('topologyKey') == HOSTNAME_KEY for t in terms)
-                     and len({node_of(p) for p in spread_pods}) == 2)
+        # part 1 half done (control tainted, worker2 not joined) leaves one node to these pods: one of the
+        # two then waits for a node of its own, which only the anti-affinity can make it do
+        free_nodes = [n for n in snap.items('Node') if node_ready(n)
+                      and not any(effect in ('NoSchedule', 'NoExecute') for _key, _value, effect in taints(n))]
+        spread_placed = [p for p in snap.pods_of(spread) if node_of(p)]
+        one_waits = (len(free_nodes) == 1 and ((spread or {}).get('spec') or {}).get('replicas') == 2
+                     and ((spread or {}).get('status') or {}).get('updatedReplicas') == 2
+                     and len(snap.pods_of(spread)) == 2 and len(spread_placed) == 1 and pod_ready(spread_placed[0]))
+        spread_ok = any(t.get('topologyKey') == HOSTNAME_KEY for t in terms) and (
+            one_waits or deployment_ready(spread, 2) and len({node_of(p) for p in spread_pods}) == 2)
         self.add_grade_element(title=no_tr("daemonset_everywhere"), max_grade=3, grade_part=part,
                                grade=3 * int(len(ready_nodes) >= 2 and ready_nodes <= ds_nodes and 'control' in ds_nodes),
                                description=tr("node-agent tourne sur chaque nœud prêt, control compris"))
@@ -3260,9 +3272,13 @@ to join, after `control`); the kubelet.
     """
 **Solution.** Sur `control` :
 {cmds}
+Pendant la mise à jour ratée, `get pods` montre `ImagePullBackOff` pour le nouveau pod ; les 4 anciens
+restent prêts.
 """: """
 **Solution.** On `control`:
 {cmds}
+During the failed update, `get pods` shows `ImagePullBackOff` for the new pod; the 4 old ones stay
+ready.
 """,
     """
 **Solution.** Après 1 (`{old}`), 2 (`{new}`) et 3 (`{bad}`), le retour arrière réutilise le
@@ -3290,11 +3306,15 @@ single new pod (`maxSurge: 1`) stays in `ImagePullBackOff`.
 {yaml}
 puis :
 {cmds}
+Ce pod passe à `0/1` dans la colonne `READY` et reste `Running` ; dans les EndpointSlices, son adresse a
+`ready: false`.
 """: """
 **Solution.** On `control`, `kubectl apply -f health.yaml` with:
 {yaml}
 then:
 {cmds}
+That pod goes to `0/1` in the `READY` column and stays `Running`; in the EndpointSlices, its address has
+`ready: false`.
 """,
     """
 **Solution.** Redémarré par le kubelet (un redémarrage remet le code à 200 : il reviendrait prêt).
@@ -4255,7 +4275,7 @@ kubectl auth whoami
   `minReplicas` et `maxReplicas` pour tenir une cible, par exemple une utilisation moyenne du CPU de
   60 % **des requests** (sans `resources.requests.cpu`, pas de pourcentage possible). Les mesures
   viennent de **metrics-server** (`kubectl top nodes`, `kubectl top pods`) ;
-  `kubectl get hpa` montre la mesure courante. `kubectl autoscale deploy/hello --cpu-percent=60
+  `kubectl get hpa` montre la mesure courante. `kubectl autoscale deploy/hello --cpu=60%
   --min=1 --max=5` en crée un.
 - **Job** : des pods qui doivent **se terminer** avec succès (`completions`, `parallelism`,
   `backoffLimit`), `restartPolicy: Never` ou `OnFailure`.
@@ -4270,7 +4290,7 @@ kubectl auth whoami
   of 60% **of the requests** (without `resources.requests.cpu`, no percentage is possible). The
   metrics come from **metrics-server** (`kubectl top nodes`, `kubectl top pods`);
   `kubectl get hpa` shows the current value.
-  `kubectl autoscale deploy/hello --cpu-percent=60 --min=1 --max=5` creates one.
+  `kubectl autoscale deploy/hello --cpu=60% --min=1 --max=5` creates one.
 - **Job**: pods that must **terminate** successfully (`completions`, `parallelism`,
   `backoffLimit`), `restartPolicy: Never` or `OnFailure`.
 - **CronJob**: creates a Job on a cron-format schedule (`schedule: "0 3 * * *"`);
@@ -5106,10 +5126,10 @@ kubectl get endpointslices -n health -o yaml
     "Readiness ou liveness": "Readiness or liveness",
     """
 - Si la **livenessProbe** de `probe` interrogeait elle aussi `/health`, le pod rendu malade serait :
-  @@{liveness:>retiré des EndpointSlices, sans autre effet>>>unready|redémarré par le kubelet, en boucle tant qu'il répond 500>>>restart|supprimé et recréé sur un autre nœud par le Deployment>>>rescheduled}@@
+  @@{liveness:>retiré des EndpointSlices, sans autre effet>>>unready|redémarré sur place par le kubelet>>>restart|supprimé et recréé sur un autre nœud par le Deployment>>>rescheduled}@@
 """: """
 - If the **livenessProbe** of `probe` also queried `/health`, the pod made sick would be:
-  @@{liveness:>removed from the EndpointSlices, with no other effect>>>unready|restarted by the kubelet, in a loop as long as it answers 500>>>restart|deleted and recreated on another node by the Deployment>>>rescheduled}@@
+  @@{liveness:>removed from the EndpointSlices, with no other effect>>>unready|restarted in place by the kubelet>>>restart|deleted and recreated on another node by the Deployment>>>rescheduled}@@
 """,
     """
 **Indice 1.** Comparez les deux premiers points de la section @@ref:health@@ : chacun a une phrase qui commence par
@@ -5699,7 +5719,7 @@ likewise for the others.
   porte le label. Seul `worker1` doit l'avoir (`kubectl get nodes -L disktype`).
 - L'anti-affinité de `spread` choisit ses **propres** pods, par `app: spread`. Un des deux reste
   `Pending` s'il n'y a qu'un nœud qui l'accepte : `control` marqué et `worker2` pas encore dans le
-  cluster, par exemple.
+  cluster, par exemple. Dans ce cas, l'évaluation se contente du pod placé.
 """: """
 **Hint 2.**
 
@@ -5710,7 +5730,7 @@ likewise for the others.
   the label. Only `worker1` must have it (`kubectl get nodes -L disktype`).
 - The anti-affinity of `spread` chooses its **own** pods, by `app: spread`. One of the two stays
   `Pending` if only one node accepts it: `control` tainted and `worker2` not yet in the cluster, for
-  example.
+  example. In that case, the evaluation is satisfied with the placed pod.
 """,
     """
 **Indice 3.** Sur `control`, `kubectl label node worker1 disktype=ssd`, puis dans `/root/k8s/ops.yaml` :

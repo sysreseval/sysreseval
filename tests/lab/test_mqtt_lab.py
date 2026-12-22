@@ -469,6 +469,15 @@ class TestStates:
         bridge = _files(ops, 'gw')[f"{lab.MOSQUITTO_CONF_DIR}/bridge.conf"]
         assert f'topic meters/# out 1 "" factory/{data.site}/' in bridge and f"remote_clientid {data.bridge_id}" in bridge
 
+    def test_dashboard_publishes_nothing(self, lab, data, tmp_pub_dir):
+        """`pattern write bms/%u/#` is for every account: the lines of dashboard refuse it its own subtree."""
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        for state in ('solve_part4', 'final'):
+            acl = _files(_state_ops(ns, state), 'bms')['/etc/mosquitto/acl']
+            dashboard = acl.split('user dashboard\n', 1)[1].split('\n\n', 1)[0]
+            assert dashboard.splitlines() == ['topic read bms/#', 'topic deny bms/dashboard/#']
+            assert 'pattern write bms/%u/#' in acl
+
     def test_final_is_the_union_of_the_parts(self, lab, data, tmp_pub_dir):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
 
@@ -590,6 +599,19 @@ class TestTexts:
         # the instructor's view: the solutions
         for value in (data.hidden_topic, data.firmware, data.serials[data.asked_asset], data.coap_secret):
             assert value in text, value
+
+    @pytest.mark.parametrize('lang', ['fr', 'en'])
+    def test_passwords_of_line2_in_the_statement(self, lab, tmp_pub_dir, lang):
+        """The fault bad_password is repaired with the password of `press`: the student must be given it."""
+        from SRE.instructor_text import keep_fragments
+        data = lab.Data.generate()
+        data.compute_post_generate()
+        assert 'bad_password' in lab.ACCESS_FAULTS + lab.CLIENT_FAULTS
+        data.faults[-1] = 'bad_password'
+        grade, _ = _simulate(lab, data, tmp_pub_dir)
+        statement = keep_fragments(_text(grade.get_questions_ordered()[7].description, lang), instructor=False, hints=0)
+        for user, password in data.line2_passwords.items():
+            assert f'`{user}`' in statement and password in statement, user
 
     def test_written_in_french_first(self, lab):
         assert lab.default_language == 'fr' and set(lab._TRANSLATIONS) == {'en'}

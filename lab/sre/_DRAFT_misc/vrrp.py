@@ -410,6 +410,10 @@ vrrp_instance VI_1 {
 }
 ```
 
+`vrrp_script` se déclare **avant** l'instance ou le groupe qui le suit : sinon, `keepalived -t` affiche
+`track script … not found, ignoring`. Le programme doit être **exécutable** : sinon keepalived le désactive,
+et rien ne le signale dans `keepalived -t` ; seul le journal le dit (`is not executable … - disabling`).
+
 Le **poids** (`weight`, dans `vrrp_script` ou après le nom dans `track_script`) fixe l'effet d'un
 échec :
 
@@ -419,8 +423,10 @@ Le **poids** (`weight`, dans `vrrp_script` ou après le nom dans `track_script`)
 | négatif (`weight -60`) | en cas d'échec, la priorité annoncée baisse d'autant ; l'instance reste secours ou maître selon les autres |
 | positif | la priorité augmente d'autant tant que le script réussit |
 
-**Dans un groupe de synchronisation, les poids sont ignorés** (keepalived les ramène à 0) : on y
-suit donc les scripts sans poids, et un échec met tout le groupe à l'état FAULT.
+**Dans un groupe de synchronisation, un poids donné dans le `track_script` du groupe s'applique à toutes ses
+instances** ; sans poids, un échec met tout le groupe à l'état FAULT. En revanche, un script suivi avec un poids
+par une instance **membre** d'un groupe est ignoré (`keepalived -t` affiche
+`ignoring tracked script … with weights due to SYNC group`) : dans un groupe, c'est le groupe qui suit les scripts.
 
 ### @@sec@@ Sécurité des scripts
 
@@ -1789,7 +1795,7 @@ pas de priorité : 0). Règle retirée, `r1` revient après {rise} succès et re
             rise=CHECK_RISE, name=CHECK_NAME, group=GROUP, log=NOTIFY_LOG)),
         )
 
-        q7_answers = {"effective": str(PRIORITY_MASTER - 60), "master": "r2", "in_group": "ignored", "state": "FAULT"}
+        q7_answers = {"effective": str(PRIORITY_MASTER - 60), "master": "r2", "in_group": "applied", "state": "FAULT"}
         q7 = self.question_form(
             section=self.section(0),
             title=tr("Poids d'un script et groupe de synchronisation"),
@@ -1826,13 +1832,14 @@ faites suivre le script par `{lan_name}` (déclarée après `vrrp_script`) :
 
 Rechargez, remettez sur `isp` la règle de l'essai précédent, et lisez `prio` dans
 `tcpdump -n -v -i eth0 vrrp` sur `pc1`, ou la ligne `Changing effective priority` du journal de `r1`.
-Retirez la règle et remettez la copie. Pour la dernière ligne du formulaire, relisez ce que l'essai
-précédent a écrit dans `{log}` sur `r1`.
+Retirez la règle et remettez la copie. Pour la troisième ligne du formulaire, le même essai se fait avec cette
+copie, `weight -60` ajouté après `{name}` dans le bloc `vrrp_sync_group`. Pour la dernière, relisez ce que
+l'essai précédent a écrit dans `{log}` sur `r1`.
 """).format(name=CHECK_NAME, lan_name=VI_LAN, log=NOTIFY_LOG, conf=KEEPALIVED_CONF), level=3)
             + tr("""
 - priorité que r1 annonce alors : @@{effective:[0-9]+}@@
 - qui est maître ? @@{master:>r1>>>r1|r2>>>r2}@@
-- et dans un groupe de synchronisation, le poids d'un script suivi est : @@{in_group:>appliqué comme hors groupe>>>applied|ignoré : keepalived le ramène à 0>>>ignored|refusé : keepalived ne démarre pas>>>refused}@@
+- et dans un groupe de synchronisation, un poids donné dans le `track_script` **du groupe** est : @@{in_group:>appliqué comme hors groupe>>>applied|ignoré : keepalived le ramène à 0>>>ignored|refusé : keepalived ne démarre pas>>>refused}@@
 - état des instances du groupe sur r1 quand le script, suivi sans poids, échoue : @@{state:>MASTER>>>MASTER|BACKUP>>>BACKUP|FAULT>>>FAULT}@@
 """)
             + hint(tr("""
@@ -1849,8 +1856,10 @@ précédent a écrit dans `{log}` sur `r1`.
 **Solution.** Hors groupe, un poids négatif est retranché de la priorité tant que le script
 échoue : `r1` annonce {master} − 60 = **{effective}**, inférieur à {backup} ; `r2` le préempte
 et devient maître, `r1` reste secours (il n'est pas en panne, seulement moins prioritaire). Dans un
-groupe, les poids sont ramenés à 0 : un script suivi sans poids met les instances à l'état
-**FAULT**. C'est la forme à utiliser dans un groupe.
+groupe, un poids donné dans le `track_script` du groupe agit de la même façon sur chacune de ses instances :
+le journal de `r1` affiche `Changing effective priority from {master} to {effective}` pour chacune, et tout le
+groupe passe secours. Sans poids, un échec met les instances à l'état **FAULT**. C'est un script suivi avec un
+poids par une **instance** du groupe que keepalived ignore.
 """).format(master=PRIORITY_MASTER, backup=PRIORITY_BACKUP, effective=PRIORITY_MASTER - 60)),
             cheat_answers={"final": q7_answers},
         )
@@ -1907,9 +1916,9 @@ groupe, les poids sont ramenés à 0 : un script suivi sans poids met les instan
         )
         self.add_grade_element(
             title=no_tr("check_form"), max_grade=1.5, grade_part=part3, scope=CHOICE_SCOPE,
-            grade=0.5 * (int(_norm(q7.get("master")) == "r2") + int(_norm(q7.get("in_group")) == "ignored")
+            grade=0.5 * (int(_norm(q7.get("master")) == "r2") + int(_norm(q7.get("in_group")) == "applied")
                          + int(_norm(q7.get("state")) == "fault")),
-            description=tr("poids d'un script : r2 maître hors groupe ; ignoré dans un groupe ; état FAULT sans poids"),
+            description=tr("poids d'un script : r2 maître hors groupe ; appliqué aussi dans un groupe ; état FAULT sans poids"),
         )
 
         # =====================================================================
@@ -2319,7 +2328,7 @@ nouveau maître la leur annonce par des ARP gratuits. Avec une **adresse MAC vir
 routeur virtuel, rien ne change pour eux (cf. section @@ref:vmac@@).
 
 1. Dans la deuxième instance (VRID {vrid}), sur `r1` et `r2`, ajoutez `use_vmac`, puis
-   **redémarrez** keepalived : `systemctl restart keepalived`.
+   rechargez keepalived : `keepalived -t && systemctl reload keepalived`.
 2. Observez : sur les deux routeurs, `ip -d link show` et `ip -br addr` (quelle interface est
    apparue, où est `{vip_ip}` ?) ; sur `pc2`, `ip neigh flush all`, `ping -c 2 {vip_ip}` puis
    `ip neigh show {vip_ip}` ; sur `pc1`, `tcpdump -e -n -i eth0 vrrp` (adresses MAC sources).
@@ -2355,7 +2364,7 @@ vrrp_instance {name} {{
 Puis, sur les deux routeurs :
 
 ```
-keepalived -t && systemctl restart keepalived
+keepalived -t && systemctl reload keepalived
 ```
 
 Cinq secondes plus tard, sur `pc2` :
@@ -2371,7 +2380,7 @@ Sur `r2`, `systemctl stop keepalived` ; relisez `ip neigh show {vip_ip}` sur `pc
 """).format(conf=KEEPALIVED_CONF, name=VI_LAN2, vip_ip=vip2), level=3)
             + instructor(tr("""
 **Solution.** Une ligne `use_vmac` dans l'instance `{name}` des deux routeurs, et
-`systemctl restart keepalived`. keepalived crée sur **chaque** routeur, maître ou secours,
+`systemctl reload keepalived`. keepalived crée sur **chaque** routeur, maître ou secours,
 l'interface `{iface}` (un macvlan sur `eth0`) d'adresse MAC `{vmac}` ; l'adresse `{vip_ip}` y est
 posée sur le maître, et les annonces de ce routeur virtuel partent avec cette adresse MAC pour
 source. `pc2` associe `{vip_ip}` à `{vmac}`, avant comme après la bascule, alors que l'entrée de
@@ -3108,6 +3117,10 @@ vrrp_instance VI_1 {
 }
 ```
 
+`vrrp_script` se déclare **avant** l'instance ou le groupe qui le suit : sinon, `keepalived -t` affiche
+`track script … not found, ignoring`. Le programme doit être **exécutable** : sinon keepalived le désactive,
+et rien ne le signale dans `keepalived -t` ; seul le journal le dit (`is not executable … - disabling`).
+
 Le **poids** (`weight`, dans `vrrp_script` ou après le nom dans `track_script`) fixe l'effet d'un
 échec :
 
@@ -3117,8 +3130,10 @@ Le **poids** (`weight`, dans `vrrp_script` ou après le nom dans `track_script`)
 | négatif (`weight -60`) | en cas d'échec, la priorité annoncée baisse d'autant ; l'instance reste secours ou maître selon les autres |
 | positif | la priorité augmente d'autant tant que le script réussit |
 
-**Dans un groupe de synchronisation, les poids sont ignorés** (keepalived les ramène à 0) : on y
-suit donc les scripts sans poids, et un échec met tout le groupe à l'état FAULT.
+**Dans un groupe de synchronisation, un poids donné dans le `track_script` du groupe s'applique à toutes ses
+instances** ; sans poids, un échec met tout le groupe à l'état FAULT. En revanche, un script suivi avec un poids
+par une instance **membre** d'un groupe est ignoré (`keepalived -t` affiche
+`ignoring tracked script … with weights due to SYNC group`) : dans un groupe, c'est le groupe qui suit les scripts.
 
 ### @@sec@@ Sécurité des scripts
 
@@ -3164,6 +3179,10 @@ vrrp_instance VI_1 {
 }
 ```
 
+Declare `vrrp_script` **before** the instance or the group that tracks it: otherwise, `keepalived -t` displays
+`track script … not found, ignoring`. The program must be **executable**: otherwise keepalived disables it, and
+`keepalived -t` says nothing about it; only the journal does (`is not executable … - disabling`).
+
 The **weight** (`weight`, in `vrrp_script` or after the name in `track_script`) sets the effect of
 a failure:
 
@@ -3173,8 +3192,10 @@ a failure:
 | negative (`weight -60`) | on failure, the advertised priority drops by that much; the instance stays backup or master depending on the others |
 | positive | the priority rises by that much while the script succeeds |
 
-**In a sync group, weights are ignored** (keepalived sets them to 0): scripts are therefore
-tracked without a weight there, and a failure puts the whole group in the FAULT state.
+**In a sync group, a weight given in the `track_script` of the group applies to all its instances**; without a
+weight, a failure puts the whole group in the FAULT state. A script tracked with a weight by an instance that is
+a **member** of a group, on the other hand, is ignored (`keepalived -t` displays
+`ignoring tracked script … with weights due to SYNC group`): in a group, it is the group that tracks the scripts.
 
 ### @@sec@@ Script security
 
@@ -4612,8 +4633,9 @@ faites suivre le script par `{lan_name}` (déclarée après `vrrp_script`) :
 
 Rechargez, remettez sur `isp` la règle de l'essai précédent, et lisez `prio` dans
 `tcpdump -n -v -i eth0 vrrp` sur `pc1`, ou la ligne `Changing effective priority` du journal de `r1`.
-Retirez la règle et remettez la copie. Pour la dernière ligne du formulaire, relisez ce que l'essai
-précédent a écrit dans `{log}` sur `r1`.
+Retirez la règle et remettez la copie. Pour la troisième ligne du formulaire, le même essai se fait avec cette
+copie, `weight -60` ajouté après `{name}` dans le bloc `vrrp_sync_group`. Pour la dernière, relisez ce que
+l'essai précédent a écrit dans `{log}` sur `r1`.
 """: """
 **Hint 3.** Add the weight, with its sign, to the priority of `r1`, and compare the result with the priority of
 `r2`. To see it, keep a copy of `{conf}` on both routers, remove the `vrrp_sync_group` block and have
@@ -4627,18 +4649,19 @@ the script tracked by `{lan_name}` (declared after `vrrp_script`):
 
 Reload, put the rule of the previous trial on `isp` again, and read `prio` in
 `tcpdump -n -v -i eth0 vrrp` on `pc1`, or the line `Changing effective priority` of the journal of `r1`.
-Remove the rule and put the copy back. For the last line of the form, read again what the previous trial
-wrote in `{log}` on `r1`.
+Remove the rule and put the copy back. For the third line of the form, the same trial is done with this copy,
+`weight -60` added after `{name}` in the `vrrp_sync_group` block. For the last one, read again what the previous
+trial wrote in `{log}` on `r1`.
 """,
         """
 - priorité que r1 annonce alors : @@{effective:[0-9]+}@@
 - qui est maître ? @@{master:>r1>>>r1|r2>>>r2}@@
-- et dans un groupe de synchronisation, le poids d'un script suivi est : @@{in_group:>appliqué comme hors groupe>>>applied|ignoré : keepalived le ramène à 0>>>ignored|refusé : keepalived ne démarre pas>>>refused}@@
+- et dans un groupe de synchronisation, un poids donné dans le `track_script` **du groupe** est : @@{in_group:>appliqué comme hors groupe>>>applied|ignoré : keepalived le ramène à 0>>>ignored|refusé : keepalived ne démarre pas>>>refused}@@
 - état des instances du groupe sur r1 quand le script, suivi sans poids, échoue : @@{state:>MASTER>>>MASTER|BACKUP>>>BACKUP|FAULT>>>FAULT}@@
 """: """
 - priority r1 then announces: @@{effective:[0-9]+}@@
 - who is master? @@{master:>r1>>>r1|r2>>>r2}@@
-- and in a sync group, the weight of a tracked script is: @@{in_group:>applied as outside a group>>>applied|ignored: keepalived sets it to 0>>>ignored|refused: keepalived does not start>>>refused}@@
+- and in a sync group, a weight given in the `track_script` **of the group** is: @@{in_group:>applied as outside a group>>>applied|ignored: keepalived sets it to 0>>>ignored|refused: keepalived does not start>>>refused}@@
 - state of the instances of the group on r1 when the script, tracked without a weight, fails: @@{state:>MASTER>>>MASTER|BACKUP>>>BACKUP|FAULT>>>FAULT}@@
 """,
         """
@@ -4664,21 +4687,25 @@ wrote in `{log}` on `r1`.
 **Solution.** Hors groupe, un poids négatif est retranché de la priorité tant que le script
 échoue : `r1` annonce {master} − 60 = **{effective}**, inférieur à {backup} ; `r2` le préempte
 et devient maître, `r1` reste secours (il n'est pas en panne, seulement moins prioritaire). Dans un
-groupe, les poids sont ramenés à 0 : un script suivi sans poids met les instances à l'état
-**FAULT**. C'est la forme à utiliser dans un groupe.
+groupe, un poids donné dans le `track_script` du groupe agit de la même façon sur chacune de ses instances :
+le journal de `r1` affiche `Changing effective priority from {master} to {effective}` pour chacune, et tout le
+groupe passe secours. Sans poids, un échec met les instances à l'état **FAULT**. C'est un script suivi avec un
+poids par une **instance** du groupe que keepalived ignore.
 """: """
 **Solution.** Outside a group, a negative weight is subtracted from the priority while the script
 fails: `r1` announces {master} − 60 = **{effective}**, lower than {backup}; `r2` preempts it and
 becomes master, `r1` stays a backup (it has not failed, it only has a lower priority). In a group,
-weights are set to 0: a script tracked without a weight puts the instances in the **FAULT**
-state. That is the form to use in a group.
+a weight given in the `track_script` of the group acts the same way on each of its instances: the journal of
+`r1` displays `Changing effective priority from {master} to {effective}` for each of them, and the whole group
+becomes a backup. Without a weight, a failure puts the instances in the **FAULT** state. What keepalived ignores
+is a script tracked with a weight by an **instance** of the group.
 """,
         'script {check} exécutable (r1, r2) ; vrrp_script toutes les {interval} s, {fall} échecs, {rise} succès ; suivi sans poids par le groupe': 'script {check} executable (r1, r2); vrrp_script every {interval} s, {fall} failures, {rise} successes; tracked without a weight by the group',
         'script de notification exécutable sous {dir}, appelé par le groupe (r1, r2)': 'notify script executable under {dir}, called by the group (r1, r2)',
         'copie cachée, isp ne répond plus aux ping de r1 : r2 prend {vip}, r1 la rend, r2 répond à pc1': 'hidden copy, isp no longer answers the pings of r1: r2 takes {vip}, r1 releases it, r2 answers pc1',
         'copie cachée : {log} contient la transition MASTER sur r2 et la transition FAULT sur r1': 'hidden copy: {log} holds the MASTER transition on r2 and the FAULT transition on r1',
         "poids d'un script : priorité annoncée hors groupe": 'weight of a script: priority advertised outside a group',
-        "poids d'un script : r2 maître hors groupe ; ignoré dans un groupe ; état FAULT sans poids": 'weight of a script: r2 master outside a group; ignored in a group; FAULT state without a weight',
+        "poids d'un script : r2 maître hors groupe ; appliqué aussi dans un groupe ; état FAULT sans poids": 'weight of a script: r2 master outside a group; applied in a group too; FAULT state without a weight',
         'Partie 4 — Authentification et homologues en unicast (questions 8 et 9)': 'Part 4 — Authentication and unicast peers (questions 8 and 9)',
         'Protéger les annonces': 'Protecting the advertisements',
         """
@@ -5179,7 +5206,7 @@ nouveau maître la leur annonce par des ARP gratuits. Avec une **adresse MAC vir
 routeur virtuel, rien ne change pour eux (cf. section @@ref:vmac@@).
 
 1. Dans la deuxième instance (VRID {vrid}), sur `r1` et `r2`, ajoutez `use_vmac`, puis
-   **redémarrez** keepalived : `systemctl restart keepalived`.
+   rechargez keepalived : `keepalived -t && systemctl reload keepalived`.
 2. Observez : sur les deux routeurs, `ip -d link show` et `ip -br addr` (quelle interface est
    apparue, où est `{vip_ip}` ?) ; sur `pc2`, `ip neigh flush all`, `ping -c 2 {vip_ip}` puis
    `ip neigh show {vip_ip}` ; sur `pc1`, `tcpdump -e -n -i eth0 vrrp` (adresses MAC sources).
@@ -5190,8 +5217,8 @@ At each failover, the clients must learn the new MAC address of their gateway: t
 tells them with gratuitous ARPs. With a **virtual MAC address**, belonging to the virtual router,
 nothing changes for them (see section @@ref:vmac@@).
 
-1. In the second instance (VRID {vrid}), on `r1` and `r2`, add `use_vmac`, then **restart**
-   keepalived: `systemctl restart keepalived`.
+1. In the second instance (VRID {vrid}), on `r1` and `r2`, add `use_vmac`, then reload
+   keepalived: `keepalived -t && systemctl reload keepalived`.
 2. Observe: on both routers, `ip -d link show` and `ip -br addr` (which interface appeared, where
    is `{vip_ip}`?); on `pc2`, `ip neigh flush all`, `ping -c 2 {vip_ip}` then
    `ip neigh show {vip_ip}`; on `pc1`, `tcpdump -e -n -i eth0 vrrp` (source MAC addresses).
@@ -5240,7 +5267,7 @@ vrrp_instance {name} {{
 Puis, sur les deux routeurs :
 
 ```
-keepalived -t && systemctl restart keepalived
+keepalived -t && systemctl reload keepalived
 ```
 
 Cinq secondes plus tard, sur `pc2` :
@@ -5266,7 +5293,7 @@ vrrp_instance {name} {{
 Then, on both routers:
 
 ```
-keepalived -t && systemctl restart keepalived
+keepalived -t && systemctl reload keepalived
 ```
 
 Five seconds later, on `pc2`:
@@ -5282,7 +5309,7 @@ On `r2`, `systemctl stop keepalived`; read `ip neigh show {vip_ip}` on `pc2` aga
 """,
         """
 **Solution.** Une ligne `use_vmac` dans l'instance `{name}` des deux routeurs, et
-`systemctl restart keepalived`. keepalived crée sur **chaque** routeur, maître ou secours,
+`systemctl reload keepalived`. keepalived crée sur **chaque** routeur, maître ou secours,
 l'interface `{iface}` (un macvlan sur `eth0`) d'adresse MAC `{vmac}` ; l'adresse `{vip_ip}` y est
 posée sur le maître, et les annonces de ce routeur virtuel partent avec cette adresse MAC pour
 source. `pc2` associe `{vip_ip}` à `{vmac}`, avant comme après la bascule, alors que l'entrée de
@@ -5290,7 +5317,7 @@ source. `pc2` associe `{vip_ip}` à `{vmac}`, avant comme après la bascule, alo
 `{vmac}` a changé de port à la première annonce du nouveau maître.
 """: """
 **Solution.** One line `use_vmac` in the instance `{name}` of both routers, and
-`systemctl restart keepalived`. keepalived creates on **each** router, master or backup, the
+`systemctl reload keepalived`. keepalived creates on **each** router, master or backup, the
 interface `{iface}` (a macvlan on `eth0`) with the MAC address `{vmac}`; the address `{vip_ip}` is
 put on it on the master, and the advertisements of this virtual router leave with that MAC
 address as their source. `pc2` associates `{vip_ip}` with `{vmac}`, before and after the failover

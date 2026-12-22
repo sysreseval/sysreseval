@@ -34,8 +34,8 @@ Facts (verified live on 2026-11-11, images 1.32):
   ``--web.enable-lifecycle`` (Alertmanager's answers 200);
 - ``systemctl reload prometheus`` with a broken file exits 0: the old configuration stays,
   ``prometheus_config_last_reload_successful 0`` and an ``Error reloading config`` line in the
-  journal; the same for the blackbox exporter.  **Debian's ``blackbox.yml`` has no final newline**:
-  ``cat >>`` glues the first appended line to ``ttl: 5`` and the reload fails silently;
+  journal; the same for the blackbox exporter.  Debian 12's ``blackbox.yml`` had no final newline
+  (``cat >>`` glued the first appended line to ``ttl: 5``, the reload failed silently); Debian 13's (0.26) has one;
 - a restart (not a reload) leaves the series of a target removed from the configuration without a
   staleness marker: ``up`` of the old target stays visible 5 minutes (an InstanceDown may fire for
   it);

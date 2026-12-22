@@ -502,7 +502,8 @@ write
 - `router bgp 65000` : l'instance principale, qui porte la session VPNv4 ;
 - `router bgp 65000 vrf X` : l'instance de la VRF ; `redistribute connected` (ou des sessions
   avec les CE) remplit sa table BGP ;
-- `label vpn export auto` (sans label, rien n'est exporté), `rd vpn export`, `rt vpn both`
+- `label vpn export auto` (sans lui, les routes partent quand même, avec le label 3, « aucun label » :
+  leur trafic revient au PE sans rien qui désigne la VRF), `rd vpn export`, `rt vpn both`
   (ou `rt vpn import ...` et `rt vpn export ...`, chacun avec une liste), `export vpn` (de la VRF
   vers VPNv4), `import vpn` (de VPNv4 vers la VRF).
 
@@ -600,8 +601,9 @@ Le chemin d'une route d'un site à l'autre, étape par étape :
 |----------|----------------|
 | aucune route dans `show bgp ipv4 vpn summary` | voisin non activé dans la famille VPNv4 |
 | le PE reçoit la route VPNv4 mais la VRF ne l'a pas | RT d'import différente de la RT d'export |
-| la route du site n'apparaît pas dans la table VPNv4 | pas de `label vpn export`, pas d'`export vpn`, ou réseau absent de la VRF |
-| un seul label dans `ip route show vrf X` | pas de LSP vers le PE de sortie |
+| la route du site n'apparaît pas dans la table VPNv4 | pas d'`export vpn`, ou réseau absent de la VRF |
+| la route du site y porte `label=3` | pas de `label vpn export` sur le PE qui l'annonce |
+| un seul label dans `ip route show vrf X` | si c'est le label VPN, pas de LSP vers le PE de sortie ; si c'est le label de transport, route annoncée avec `label=3` |
 """)
         )
 
@@ -695,7 +697,7 @@ Le chemin d'une route d'un site à l'autre, étape par étape :
             # fault 3: the VPNv4 neighbour of fix_pe2 is not activated
             lines += self.vpnv4_lines(router, activate=(router != 'fix_pe2'))
             if router == 'fix_pe1':
-                # fault 2: no VPN label, the routes of the VRF are not exported
+                # fault 2: no VPN label, the routes of the VRF are exported with label 3 (implicit null)
                 lines += self.vrf_bgp_lines(router, 'CUST_A', label=False)
             else:
                 # fault 1: the import route target of fix_pe2 is the wrong one
@@ -1141,7 +1143,8 @@ remplit tous les formulaires : une évaluation lancée dès son retour donne tou
 compris.
 
 Les pannes du site `fix` : RT d'import de `CUST_A` sur `fix_pe2` égale à {wrong} au lieu de
-{rt_a}, pas de `label vpn export` dans `CUST_A` sur `fix_pe1` (ses routes ne sont pas exportées),
+{rt_a}, pas de `label vpn export` dans `CUST_A` sur `fix_pe1` (ses routes sont exportées avec le
+label 3 : leur trafic revient à `fix_pe1` sans label, hors de la VRF, et il est jeté),
 voisin `fix_pe1` non activé dans la famille VPNv4 sur `fix_pe2`, `eth0` de `fix_pe2` hors de la VRF
 `CUST_A`. Sur le site `sv`, sans LDP, la route VPN est installée avec le seul label VPN : `sv_p`
 jette les paquets.
@@ -1811,7 +1814,7 @@ puis dans `vtysh`, de la même façon :
 pendant le ping) ; pour l'enseignant seulement : `fix_q_label`, `fix_q_interface` (1 chacun).
 """), solution=_per_language(lambda lang: _mixed_text(ns.solution_fix(), lang)))),
         )
-        cheat_fix = {'label': 'not_exported', 'interface': 'main_table'}
+        cheat_fix = {'label': 'implicit', 'interface': 'main_table'}
         q5 = self.question_form(
             section=self.section(1),
             title=tr("Ce que montraient les pannes"),
@@ -1829,8 +1832,8 @@ que devient le réseau d'une interface hors de la VRF, à la fin de la section @
             + hint(tr("""
 **Indice 2.**
 
-- Première ligne : lisez la parenthèse du cours à côté de `label vpn export auto`, et la ligne du tableau
-  des symptômes (section @@ref:l3vpn-debug@@) qui cite cette commande.
+- Première ligne : dans `show bgp ipv4 vpn`, lisez `label=` sous la route du site de `fix_pe1`, avant et
+  après la correction, puis cherchez cette valeur dans le tableau des symptômes (section @@ref:l3vpn-debug@@).
 - Seconde ligne : comparez `ip route` et `ip route show vrf CUST_A` sur un PE. Une route connectée est
   toujours dans la table de son interface.
 """), level=2)
@@ -1845,11 +1848,19 @@ ip route show vrf CUST_A
 ip link set eth0 master CUST_A
 ```
 
-Pour le label, la phrase du cours suffit : aucune commande n'est à taper.
-""").format(lan=net('fix_a2_lan')), level=3)
+Pour le label, sur `fix_pe1` déjà corrigé, retirez la commande un instant, lisez `label=` sous `{lan1}`,
+puis remettez-la :
+
+```
+vtysh -c "configure terminal" -c "router bgp {pas} vrf CUST_A" -c "address-family ipv4 unicast" -c "no label vpn export auto"
+vtysh -c "show bgp ipv4 vpn"
+vtysh -c "configure terminal" -c "router bgp {pas} vrf CUST_A" -c "address-family ipv4 unicast" -c "label vpn export auto"
+```
+""").format(lan=net('fix_a2_lan'), lan1=net('fix_a1_lan'), pas=PROVIDER_AS), level=3)
             + instructor(tr("""
-**Solution.** Il n'exporte pas les routes de la VRF ; dans la table principale du PE, que la VRF
-ignore.
+**Solution.** Il les exporte avec le label 3 (*implicit null*) : `fix_pe2` n'impose que le label de
+transport, le paquet arrive à `fix_pe1` sans label et il est cherché dans la table principale, qui ne
+connaît pas le site ; dans la table principale du PE, que la VRF ignore.
 
 Évaluation, pour l'enseignant seulement : `fix_q_label`, `fix_q_interface` (1 chacun).
 """)),
@@ -1883,7 +1894,7 @@ ignore.
         )
         self.add_grade_element(
             title=no_tr("fix_q_label"), max_grade=1, grade_part=part5, scope=CHOICE_SCOPE,
-            grade=int(_norm(q5.get('label')) == 'not_exported'), description=tr("routes sans label VPN"),
+            grade=int(_norm(q5.get('label')) == 'implicit'), description=tr("routes sans label VPN"),
         )
         self.add_grade_element(
             title=no_tr("fix_q_interface"), max_grade=1, grade_part=part5, scope=CHOICE_SCOPE,
@@ -2170,7 +2181,8 @@ write
 - `router bgp 65000` : l'instance principale, qui porte la session VPNv4 ;
 - `router bgp 65000 vrf X` : l'instance de la VRF ; `redistribute connected` (ou des sessions
   avec les CE) remplit sa table BGP ;
-- `label vpn export auto` (sans label, rien n'est exporté), `rd vpn export`, `rt vpn both`
+- `label vpn export auto` (sans lui, les routes partent quand même, avec le label 3, « aucun label » :
+  leur trafic revient au PE sans rien qui désigne la VRF), `rd vpn export`, `rt vpn both`
   (ou `rt vpn import ...` et `rt vpn export ...`, chacun avec une liste), `export vpn` (de la VRF
   vers VPNv4), `import vpn` (de VPNv4 vers la VRF).
 
@@ -2212,7 +2224,8 @@ write
 - `router bgp 65000`: the main instance, which carries the VPNv4 session;
 - `router bgp 65000 vrf X`: the instance of the VRF; `redistribute connected` (or sessions with the
   CEs) fills its BGP table;
-- `label vpn export auto` (without a label, nothing is exported), `rd vpn export`, `rt vpn both`
+- `label vpn export auto` (without it, the routes still leave, with label 3, "no label": their traffic
+  comes back to the PE with nothing that names the VRF), `rd vpn export`, `rt vpn both`
   (or `rt vpn import ...` and `rt vpn export ...`, each with a list), `export vpn` (from the VRF to
   VPNv4), `import vpn` (from VPNv4 to the VRF).
 
@@ -2369,8 +2382,9 @@ Le chemin d'une route d'un site à l'autre, étape par étape :
 |----------|----------------|
 | aucune route dans `show bgp ipv4 vpn summary` | voisin non activé dans la famille VPNv4 |
 | le PE reçoit la route VPNv4 mais la VRF ne l'a pas | RT d'import différente de la RT d'export |
-| la route du site n'apparaît pas dans la table VPNv4 | pas de `label vpn export`, pas d'`export vpn`, ou réseau absent de la VRF |
-| un seul label dans `ip route show vrf X` | pas de LSP vers le PE de sortie |
+| la route du site n'apparaît pas dans la table VPNv4 | pas d'`export vpn`, ou réseau absent de la VRF |
+| la route du site y porte `label=3` | pas de `label vpn export` sur le PE qui l'annonce |
+| un seul label dans `ip route show vrf X` | si c'est le label VPN, pas de LSP vers le PE de sortie ; si c'est le label de transport, route annoncée avec `label=3` |
 """: """
 The path of a route from one site to the other, step by step:
 
@@ -2389,8 +2403,9 @@ The path of a route from one site to the other, step by step:
 |---------|--------------|
 | no route in `show bgp ipv4 vpn summary` | neighbour not activated in the VPNv4 family |
 | the PE receives the VPNv4 route but the VRF does not have it | import RT different from the export RT |
-| the route of the site does not appear in the VPNv4 table | no `label vpn export`, no `export vpn`, or network missing from the VRF |
-| a single label in `ip route show vrf X` | no LSP to the egress PE |
+| the route of the site does not appear in the VPNv4 table | no `export vpn`, or network missing from the VRF |
+| the route of the site has `label=3` there | no `label vpn export` on the PE that announces it |
+| a single label in `ip route show vrf X` | if it is the VPN label, no LSP to the egress PE; if it is the transport label, a route announced with `label=3` |
 """,
     "Partie 1 : solution (L3VPN)": "Part 1: solution (L3VPN)",
     "Partie 2 : solution (eBGP entre PE et CE)": "Part 2: solution (eBGP between PE and CE)",
@@ -2517,7 +2532,8 @@ remplit tous les formulaires : une évaluation lancée dès son retour donne tou
 compris.
 
 Les pannes du site `fix` : RT d'import de `CUST_A` sur `fix_pe2` égale à {wrong} au lieu de
-{rt_a}, pas de `label vpn export` dans `CUST_A` sur `fix_pe1` (ses routes ne sont pas exportées),
+{rt_a}, pas de `label vpn export` dans `CUST_A` sur `fix_pe1` (ses routes sont exportées avec le
+label 3 : leur trafic revient à `fix_pe1` sans label, hors de la VRF, et il est jeté),
 voisin `fix_pe1` non activé dans la famille VPNv4 sur `fix_pe2`, `eth0` de `fix_pe2` hors de la VRF
 `CUST_A`. Sur le site `sv`, sans LDP, la route VPN est installée avec le seul label VPN : `sv_p`
 jette les paquets.
@@ -2529,7 +2545,8 @@ applies all of them, waits {wait} s (BGP sessions, VPN routes) then fills in all
 evaluation run as soon as it returns gives all the points, bonus included.
 
 The faults of the site `fix`: import RT of `CUST_A` on `fix_pe2` equal to {wrong} instead of
-{rt_a}, no `label vpn export` in `CUST_A` on `fix_pe1` (its routes are not exported), neighbour
+{rt_a}, no `label vpn export` in `CUST_A` on `fix_pe1` (its routes are exported with label 3: their
+traffic comes back to `fix_pe1` without a label, outside the VRF, and is dropped), neighbour
 `fix_pe1` not activated in the VPNv4 family on `fix_pe2`, `eth0` of `fix_pe2` outside the VRF
 `CUST_A`. On the site `sv`, without LDP, the VPN route is installed with the VPN label alone: `sv_p`
 drops the packets.
@@ -3439,15 +3456,15 @@ becomes of the network of an interface outside the VRF, at the end of section @@
     """
 **Indice 2.**
 
-- Première ligne : lisez la parenthèse du cours à côté de `label vpn export auto`, et la ligne du tableau
-  des symptômes (section @@ref:l3vpn-debug@@) qui cite cette commande.
+- Première ligne : dans `show bgp ipv4 vpn`, lisez `label=` sous la route du site de `fix_pe1`, avant et
+  après la correction, puis cherchez cette valeur dans le tableau des symptômes (section @@ref:l3vpn-debug@@).
 - Seconde ligne : comparez `ip route` et `ip route show vrf CUST_A` sur un PE. Une route connectée est
   toujours dans la table de son interface.
 """: """
 **Hint 2.**
 
-- First line: read the parenthesis of the course next to `label vpn export auto`, and the line of the table
-  of symptoms (section @@ref:l3vpn-debug@@) that mentions this command.
+- First line: in `show bgp ipv4 vpn`, read `label=` under the route of the site of `fix_pe1`, before and
+  after the fix, then look for this value in the table of symptoms (section @@ref:l3vpn-debug@@).
 - Second line: compare `ip route` and `ip route show vrf CUST_A` on a PE. A connected route is always in the
   table of its interface.
 """,
@@ -3462,7 +3479,14 @@ ip route show vrf CUST_A
 ip link set eth0 master CUST_A
 ```
 
-Pour le label, la phrase du cours suffit : aucune commande n'est à taper.
+Pour le label, sur `fix_pe1` déjà corrigé, retirez la commande un instant, lisez `label=` sous `{lan1}`,
+puis remettez-la :
+
+```
+vtysh -c "configure terminal" -c "router bgp {pas} vrf CUST_A" -c "address-family ipv4 unicast" -c "no label vpn export auto"
+vtysh -c "show bgp ipv4 vpn"
+vtysh -c "configure terminal" -c "router bgp {pas} vrf CUST_A" -c "address-family ipv4 unicast" -c "label vpn export auto"
+```
 """: """
 **Hint 3.** On `fix_pe2`, take the interface out of the VRF for a moment, look for `{lan}` in the two tables, then put
 it back:
@@ -3474,16 +3498,25 @@ ip route show vrf CUST_A
 ip link set eth0 master CUST_A
 ```
 
-For the label, the sentence of the course is enough: there is no command to type.
+For the label, on `fix_pe1` once fixed, remove the command for a moment, read `label=` under `{lan1}`, then
+put it back:
+
+```
+vtysh -c "configure terminal" -c "router bgp {pas} vrf CUST_A" -c "address-family ipv4 unicast" -c "no label vpn export auto"
+vtysh -c "show bgp ipv4 vpn"
+vtysh -c "configure terminal" -c "router bgp {pas} vrf CUST_A" -c "address-family ipv4 unicast" -c "label vpn export auto"
+```
 """,
     """
-**Solution.** Il n'exporte pas les routes de la VRF ; dans la table principale du PE, que la VRF
-ignore.
+**Solution.** Il les exporte avec le label 3 (*implicit null*) : `fix_pe2` n'impose que le label de
+transport, le paquet arrive à `fix_pe1` sans label et il est cherché dans la table principale, qui ne
+connaît pas le site ; dans la table principale du PE, que la VRF ignore.
 
 Évaluation, pour l'enseignant seulement : `fix_q_label`, `fix_q_interface` (1 chacun).
 """: """
-**Solution.** It does not export the routes of the VRF; in the main table of the PE, which the VRF
-ignores.
+**Solution.** It exports them with label 3 (*implicit null*): `fix_pe2` pushes only the transport
+label, the packet reaches `fix_pe1` without a label and is looked up in the main table, which does not
+know the site; in the main table of the PE, which the VRF ignores.
 
 Evaluation, for the instructor only: `fix_q_label`, `fix_q_interface` (1 each).
 """,

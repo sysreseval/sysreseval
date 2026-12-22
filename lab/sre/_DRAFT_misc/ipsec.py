@@ -518,7 +518,8 @@ table inet filter {
 non). Ce dernier sert aussi au **NAT** : `oifname "eth0" ip saddr POOL rt ipsec missing
 masquerade` traduit le trafic du pool vers Internet et laisse intact celui qui part dans un
 tunnel (sans cela, le masquerade s'applique au paquet interne avant son chiffrement et les
-sélecteurs ne correspondent plus : le tunnel vers l'autre site « ne marche plus »).
+sélecteurs ne correspondent plus : le paquet part **en clair** vers l'autre site, qui peut très bien
+répondre ; seule une capture sur le réseau public le montre).
 
 Sans ces règles, une passerelle à politique `drop` casse les tunnels de façon déroutante :
 IKE monte, les SA s'installent (`INSTALLED`), les compteurs `in` augmentent… et rien ne
@@ -531,8 +532,9 @@ répond : les paquets déchiffrés sont jetés par `forward`.
   bloqué, authentification : voir le journal) ; IKE_SA `ESTABLISHED` sans CHILD_SA = pas de
   tunnel (TS incompatibles, `start_action`) ; CHILD_SA `INSTALLED` avec des octets `out` qui
   augmentent et `in` à zéro = l'autre côté ne répond pas (pare-feu, routage du retour, TS de
-  l'autre côté) ; des octets dans les deux sens et pas de réponse applicative = pare-feu
-  `forward`, forwarding désactivé, ou le serveur interne n'a pas de route de retour.
+  l'autre côté) ; `in` qui augmente et `out` à zéro = les paquets sont déchiffrés mais rien ne
+  revient : pare-feu `forward`, forwarding désactivé, ou le serveur interne n'a pas de route de
+  retour ; les deux à zéro = rien n'entre dans le tunnel (forwarding désactivé côté émetteur).
 - `journalctl -u strongswan -f` pendant un `swanctl --initiate` : `no matching peer config
   found` (identités ou adresses), `AUTHENTICATION_FAILED` (clé partagée différente, certificat
   non signé par la CA attendue, identité absente du certificat), `EAP authentication failed`
@@ -557,7 +559,7 @@ répond : les paquets déchiffrés sont jetés par `forward`.
 | `EAP authentication failed` | compte inconnu ou mot de passe faux (`secrets`, pas rechargés ?) |
 | CHILD_SA absente, `TS_UNACCEPTABLE` | `local_ts` / `remote_ts` sans intersection entre les deux côtés |
 | tunnel `INSTALLED`, `ping` muet | forwarding désactivé, pare-feu, route de retour du LAN, TS trop étroits d'un côté |
-| ça marchait, plus après un `masquerade` | la règle de NAT traduit le paquet avant chiffrement : `rt ipsec missing` |
+| `ping` répond, mais en clair sur le réseau public après un `masquerade` | la règle de NAT traduit le paquet avant chiffrement : `rt ipsec missing` |
 """)
             + info_subtitle(tr("Sécurité et bonnes pratiques"), tag="security")
             + tr("""
@@ -1368,8 +1370,9 @@ démon tourne déjà), `sysctl -w net.ipv4.ip_forward=1` et `echo 'net.ipv4.ip_f
   (`IKE_SA siteb[1] established between …`) et la CHILD_SA `lans` (`INSTALLED, TUNNEL`). `ip xfrm
   state` montre deux SA en **mode tunnel** entre les adresses publiques avec les clés dérivées par IKE,
   `ip xfrm policy` les politiques `out`/`in`/`fwd` sur `{lana}` ↔ `{lanb}`.
-- Sans forwarding, `gwa` déchiffre les paquets de `m2` mais ne les relaie pas vers `eth1` (les
-  compteurs `in` montent, `ping` reste muet).
+- Sans forwarding, rien n'entre dans le tunnel : `gwb` ne relaie pas les paquets de `m2`, ni `gwa` ceux de
+  `m1` ; les compteurs restent à 0 et `ping` reste muet. Si seule `gwb` route, les paquets de `m2` arrivent
+  chiffrés à `gwa`, dont le compteur `in` monte, mais qui ne les relaie pas vers `eth1`.
 - `tcpdump` sur `gwb` : `isakmp: parent_sa ikev2_init[I]` / `[R]` sur UDP 500 (en clair : propositions,
   KE, nonces), puis `NONESP-encap: isakmp: child_sa ikev2_auth[I]` / `[R]` sur UDP **4500** (chiffré ;
   strongSwan passe sur 4500 dès IKE_AUTH à cause de MOBIKE, même sans NAT).
@@ -1566,8 +1569,9 @@ Sur `gwb` : `pki --gen --type ed25519 --outform pem > /etc/swanctl/private/gwb.k
 et le symétrique sur `gwb` (`certs = gwb.pem`), sans section `secrets` ; `swanctl --load-all` des deux
 côtés, `swanctl --terminate --ike siteb` puis `swanctl --initiate --child lans` sur `gwa`.
 
-- `id = gwb.lab` absent du certificat : `gwa` rejette (`no matching peer config found` /
-  `AUTHENTICATION_FAILED`) : l'identité IKE doit figurer dans le certificat. Sans `id` dans `remote`,
+- `id = gwb.lab` absent du certificat : `gwa` rejette (`no trusted ED25519 public key found for
+  'gwb.lab'` dans son journal, `received AUTHENTICATION_FAILED notify error` dans celui de `gwb`) :
+  l'identité IKE doit figurer dans le certificat. Sans `id` dans `remote`,
   tout certificat signé par la CA est accepté, quelle que soit la machine : pratique pour des nomades
   « machine », dangereux entre passerelles.
 - Évalué : sur `gwa`, une CA avec sa clé privée (`swanctl --list-certs`) et un certificat `gwa.lab`
@@ -1727,8 +1731,8 @@ et au tableau de la première question.
 - Journal du poste : `received end entity cert "C=FR, O=Lab, CN=gwa.lab"`, `using trusted ca
   certificate`, `authentication of 'gwa.lab' with ED25519 successful`, puis `server requested
   EAP_IDENTITY`, `EAP_MD5`, `EAP method EAP_MD5 succeeded`, `installing new virtual IP`. Avec un
-  mauvais mot de passe : `received EAP_FAILURE, EAP authentication failed` côté poste, `EAP_MD5
-  verification failed` côté passerelle.
+  mauvais mot de passe : `received EAP_FAILURE, EAP authentication failed` côté poste, `EAP-MD5
+  verification failed` puis `EAP method EAP_MD5 failed for peer laptop` côté passerelle.
 - IKE_SA_INIT détecte le NAT (`local host is behind NAT`) : IKE passe en UDP 4500 et l'ESP est encapsulé
   dans de l'UDP 4500 (`TUNNEL-in-UDP`, `encap type espinudp`) ; `gwa` voit le poste comme `{box_wan}[port]`.
 - Évalué : sur `gwa`, une connexion `%any` avec `pubkey` en local et EAP en distant, un enfant
@@ -1907,13 +1911,15 @@ sur `gwb`, `remote_ts = {lana}, {pool}` :
 {nft}```
 
 - Sans le pool dans le tunnel site à site, le paquet du nomade (source `{pool}`) arrive déchiffré sur
-  `gwa`, qui n'a aucune politique `out` pour `{pool}` → `{lanb}` : il part en clair vers `inet` et se
-  perd (ou `gwb` le jette : pas de politique `in` pour cette source).
+  `gwa`, qui n'a aucune politique `out` pour `{pool}` → `{lanb}` : il part en clair vers `gwb`, qui le
+  relaie. `m2` répond, mais `gwb` n'a pas non plus de politique pour `{pool}` : la réponse part en clair
+  vers `inet`, qui n'a pas de route vers `{pool}`, et se perd.
 - `ip route get {web}` sur `laptop` répond `table 220 src <vip>` : tout part dans le tunnel. `web`
   reçoit un paquet de source `{pool}` sans route de retour → le `masquerade` sur `gwa` lui fait voir
   `{gwa_wan}`. Sans `rt ipsec missing`, la règle traduit aussi les paquets du nomade pour `m2` **avant**
   leur chiffrement : leur source devient `{gwa_wan}`, la politique `{pool}` → `{lanb}` ne s'applique
-  plus, `ping {m2}` échoue.
+  plus. `ping {m2}` répond toujours, mais **en clair** entre `gwa` et `gwb` : `tcpdump -ni eth0 icmp` sur
+  `inet` montre `{gwa_wan} > {m2}: ICMP echo request`.
 - Évalué : `{pool}` dans les TS du tunnel site à site des deux côtés ; `ping` de `laptop` vers `m2`
   ; `0.0.0.0/0` dans `remote_ts` de `laptop` et `local_ts` de l'enfant `rw` sur `gwa` ; `ip route get
   {web}` par la table 220 ; une règle `masquerade` sur `gwa` ; `curl http://{web}/` depuis `laptop`
@@ -1991,9 +1997,9 @@ sur `gwb`, `remote_ts = {lana}, {pool}` :
 
 Vérifiez que tout marche encore (`ping` `m1` ↔ `m2`, `laptop` → `m1`, `m2`, `web`, et
 `swanctl --terminate` / `--initiate` pour remonter un tunnel à travers le pare-feu), puis que
-`gwa` ne répond plus à un `ping` venu du `wan` (depuis `gwb` sur `{gwa_wan}`, ou depuis `inet`)
-ni ne relaie du trafic en clair vers `lana` (`ip route add {lana} via {gwa_wan}` sur `gwb` puis
-`ping {m1}` depuis `gwb`). Retirez la règle `meta ipsec exists` de `forward` et regardez ce que
+`gwa` ne répond plus à un `ping` venu en clair du `wan` (depuis `inet`, sur `{gwa_wan}`) ni ne relaie
+du trafic en clair vers `lana` (sur `inet`, `ip route add {lana} via {gwa_wan}` puis `ping {m1}` ;
+retirez ensuite cette route avec `ip route del`). Retirez la règle `meta ipsec exists` de `forward` et regardez ce que
 devient le `ping` de `laptop` vers `m1`, et `swanctl --list-sas`.
 """).format(gwa_wan=gwa_wan, lana=lana, m1=d.ips.m1.ip)
             + hint(tr("""
@@ -2005,7 +2011,7 @@ devient le `ping` de `laptop` vers `m1`, et `swanctl --list-sas`.
 
 - Un seul fichier, qui commence par `flush ruleset` et garde la table `nat` de la partie
   5.
-- Faites les deux essais en clair depuis `inet`. Depuis `gwb`, les deux `ping` répondent toujours :
+- Pourquoi `inet` et pas `gwb` ? Depuis `gwb`, les deux `ping` répondent toujours :
   celui vers `gwa` est protégé par les SA de la partie 1, celui vers `m1` prend le tunnel
   (`ip route get` montre la table 220).
 - Remontez un tunnel depuis `laptop`, pas depuis `gwa` : les réponses à un échange commencé par `gwa`
@@ -2104,10 +2110,10 @@ au renouvellement ? Les SPI changent-ils ? Le trafic est-il coupé ?
 
 **2. Dead peer detection.** Sur `gwa` (connexion `rw`) et sur `laptop`, ajoutez `dpd_delay =
 30s` au niveau de la connexion. Rechargez et réinitiez, puis `tcpdump -ni eth0 udp port 4500`
-sur `laptop` pendant deux minutes sans trafic. Coupez brutalement le tunnel côté nomade
-(`systemctl stop strongswan` sur `laptop`, puis `ip xfrm state flush` pour tout oublier) et
-observez `swanctl --list-sas` sur `gwa` dans les minutes qui suivent (et `swanctl --list-pools
---leases`). Redémarrez `strongswan` sur `laptop`.
+sur `laptop` pendant deux minutes sans trafic. Coupez ensuite brutalement le nomade : sur `laptop`, une
+table nftables `cut` dont la chaîne `output` jette tout. Sur `gwa`, observez `swanctl --list-sas` et
+`swanctl --list-pools --leases` pendant environ trois minutes, puis `journalctl -u strongswan`. Supprimez
+la table et redémarrez `strongswan` sur `laptop`.
 
 **3. Un compte en moins.** Le vieux portable (`oldpc`) a été volé : retirez son compte de
 `secrets` sur `gwa` et rechargez. Vérifiez que `laptop` et `colleague` sont toujours acceptés
@@ -2128,8 +2134,8 @@ observez `swanctl --list-sas` sur `gwa` dans les minutes qui suivent (et `swanct
   `unknown option: dpd_delay, config discarded`.
 - Pour voir un renouvellement sans attendre : `swanctl --rekey --child lans` sur `gwa`, et
   `ip xfrm state` avant et après.
-- `systemctl stop strongswan` ferme la session proprement : `gwa` l'apprend tout de suite. Pour une
-  vraie coupure, jetez ce que `laptop` émet (niveau suivant), et comptez environ trois minutes.
+- `systemctl stop strongswan` ne remplace pas la coupure : il ferme la session proprement, et `gwa`
+  l'apprend tout de suite. La chaîne à politique `drop` est celle de la partie 6, sur le hook `output`.
 """), level=2)
             + hint(tr("""
 **Indice 3.**
@@ -2202,10 +2208,11 @@ et de `laptop` :
   renouvelée de même (toutes les 4 h par défaut).
 - Avec DPD, `tcpdump` montre un échange `inf2` vide toutes les 30 s en l'absence de trafic (et les
   keepalives NAT de 20 s). Quand `laptop` disparaît sans prévenir, `gwa` réémet ses requêtes DPD puis
-  supprime l'IKE_SA et les CHILD_SA (`giving up after 5 retransmits`), libérant l'adresse virtuelle ;
-  sans DPD elles vivraient jusqu'à `life_time`.
-- Retirer `eap-oldpc` et `swanctl --load-all` : la prochaine tentative de `oldpc` échoue (`EAP_MD5
-  verification failed`, `EAP authentication failed`) ; une session déjà ouverte continue jusqu'à
+  supprime l'IKE_SA et les CHILD_SA au bout d'environ trois minutes (`giving up after 5 retransmits`),
+  libérant l'adresse virtuelle (`offline` dans `--leases`) ; sans DPD elles vivraient jusqu'à `life_time`.
+  Un `systemctl stop strongswan` sur `laptop` ne montrerait rien de cela : il envoie un `DELETE`.
+- Retirer `eap-oldpc` et `swanctl --load-all` : la prochaine tentative de `oldpc` échoue (`EAP method
+  EAP_MD5 failed for peer oldpc` sur `gwa`, `EAP authentication failed` sur le poste) ; une session déjà ouverte continue jusqu'à
   `swanctl --terminate --ike rw --ike-id N`.
 - Évalué : `rekey_time` ≤ 10 min sur l'enfant du tunnel site à site des deux côtés ; `dpd_delay` sur la
   connexion des nomades de `gwa` et sur celle de `laptop` ; la sonde refusée avec le compte `oldpc`
@@ -2854,7 +2861,8 @@ table inet filter {
 non). Ce dernier sert aussi au **NAT** : `oifname "eth0" ip saddr POOL rt ipsec missing
 masquerade` traduit le trafic du pool vers Internet et laisse intact celui qui part dans un
 tunnel (sans cela, le masquerade s'applique au paquet interne avant son chiffrement et les
-sélecteurs ne correspondent plus : le tunnel vers l'autre site « ne marche plus »).
+sélecteurs ne correspondent plus : le paquet part **en clair** vers l'autre site, qui peut très bien
+répondre ; seule une capture sur le réseau public le montre).
 
 Sans ces règles, une passerelle à politique `drop` casse les tunnels de façon déroutante :
 IKE monte, les SA s'installent (`INSTALLED`), les compteurs `in` augmentent… et rien ne
@@ -2891,7 +2899,8 @@ table inet filter {
 not). The latter also serves for **NAT**: `oifname "eth0" ip saddr POOL rt ipsec missing
 masquerade` translates the traffic of the pool towards the Internet and leaves untouched the
 traffic that goes into a tunnel (without it, the masquerade applies to the inner packet before
-its encryption and the selectors no longer match: the tunnel to the other site "stops working").
+its encryption and the selectors no longer match: the packet leaves **in clear** for the other site, which
+may well answer; only a capture on the public network shows it).
 
 Without these rules, a gateway with a `drop` policy breaks the tunnels in a baffling way:
 IKE comes up, the SAs are installed (`INSTALLED`), the `in` counters grow… and nothing
@@ -2904,8 +2913,9 @@ answers: the decrypted packets are dropped by `forward`.
   bloqué, authentification : voir le journal) ; IKE_SA `ESTABLISHED` sans CHILD_SA = pas de
   tunnel (TS incompatibles, `start_action`) ; CHILD_SA `INSTALLED` avec des octets `out` qui
   augmentent et `in` à zéro = l'autre côté ne répond pas (pare-feu, routage du retour, TS de
-  l'autre côté) ; des octets dans les deux sens et pas de réponse applicative = pare-feu
-  `forward`, forwarding désactivé, ou le serveur interne n'a pas de route de retour.
+  l'autre côté) ; `in` qui augmente et `out` à zéro = les paquets sont déchiffrés mais rien ne
+  revient : pare-feu `forward`, forwarding désactivé, ou le serveur interne n'a pas de route de
+  retour ; les deux à zéro = rien n'entre dans le tunnel (forwarding désactivé côté émetteur).
 - `journalctl -u strongswan -f` pendant un `swanctl --initiate` : `no matching peer config
   found` (identités ou adresses), `AUTHENTICATION_FAILED` (clé partagée différente, certificat
   non signé par la CA attendue, identité absente du certificat), `EAP authentication failed`
@@ -2930,15 +2940,16 @@ answers: the decrypted packets are dropped by `forward`.
 | `EAP authentication failed` | compte inconnu ou mot de passe faux (`secrets`, pas rechargés ?) |
 | CHILD_SA absente, `TS_UNACCEPTABLE` | `local_ts` / `remote_ts` sans intersection entre les deux côtés |
 | tunnel `INSTALLED`, `ping` muet | forwarding désactivé, pare-feu, route de retour du LAN, TS trop étroits d'un côté |
-| ça marchait, plus après un `masquerade` | la règle de NAT traduit le paquet avant chiffrement : `rt ipsec missing` |
+| `ping` répond, mais en clair sur le réseau public après un `masquerade` | la règle de NAT traduit le paquet avant chiffrement : `rt ipsec missing` |
 """: """
 
 - `swanctl --list-sas`: the first reflex. No IKE_SA = IKE does not succeed (address, blocked
   port, authentication: see the log); IKE_SA `ESTABLISHED` without a CHILD_SA = no tunnel
   (incompatible TS, `start_action`); CHILD_SA `INSTALLED` with `out` bytes growing and `in` at
   zero = the other side does not answer (firewall, routing of the return path, TS of the other
-  side); bytes in both directions and no application answer = `forward` firewall, forwarding
-  disabled, or the internal server has no return route.
+  side); `in` growing and `out` at zero = the packets are decrypted but nothing comes back:
+  `forward` firewall, forwarding disabled, or the internal server has no return route; both at zero
+  = nothing enters the tunnel (forwarding disabled on the sending side).
 - `journalctl -u strongswan -f` during a `swanctl --initiate`: `no matching peer config
   found` (identities or addresses), `AUTHENTICATION_FAILED` (different pre-shared key,
   certificate not signed by the expected CA, identity missing from the certificate), `EAP
@@ -2963,7 +2974,7 @@ answers: the decrypted packets are dropped by `forward`.
 | `EAP authentication failed` | unknown account or wrong password (`secrets`, not reloaded?) |
 | CHILD_SA missing, `TS_UNACCEPTABLE` | `local_ts` / `remote_ts` without intersection between the two sides |
 | tunnel `INSTALLED`, silent `ping` | forwarding disabled, firewall, return route of the LAN, TS too narrow on one side |
-| it worked, no longer after a `masquerade` | the NAT rule translates the packet before encryption: `rt ipsec missing` |
+| `ping` answers, but in clear on the public network after a `masquerade` | the NAT rule translates the packet before encryption: `rt ipsec missing` |
 """,
     "Sécurité et bonnes pratiques": "Security and good practice",
     """
@@ -3593,8 +3604,9 @@ démon tourne déjà), `sysctl -w net.ipv4.ip_forward=1` et `echo 'net.ipv4.ip_f
   (`IKE_SA siteb[1] established between …`) et la CHILD_SA `lans` (`INSTALLED, TUNNEL`). `ip xfrm
   state` montre deux SA en **mode tunnel** entre les adresses publiques avec les clés dérivées par IKE,
   `ip xfrm policy` les politiques `out`/`in`/`fwd` sur `{lana}` ↔ `{lanb}`.
-- Sans forwarding, `gwa` déchiffre les paquets de `m2` mais ne les relaie pas vers `eth1` (les
-  compteurs `in` montent, `ping` reste muet).
+- Sans forwarding, rien n'entre dans le tunnel : `gwb` ne relaie pas les paquets de `m2`, ni `gwa` ceux de
+  `m1` ; les compteurs restent à 0 et `ping` reste muet. Si seule `gwb` route, les paquets de `m2` arrivent
+  chiffrés à `gwa`, dont le compteur `in` monte, mais qui ne les relaie pas vers `eth1`.
 - `tcpdump` sur `gwb` : `isakmp: parent_sa ikev2_init[I]` / `[R]` sur UDP 500 (en clair : propositions,
   KE, nonces), puis `NONESP-encap: isakmp: child_sa ikev2_auth[I]` / `[R]` sur UDP **4500** (chiffré ;
   strongSwan passe sur 4500 dès IKE_AUTH à cause de MOBIKE, même sans NAT).
@@ -3625,8 +3637,9 @@ the daemon is already running), `sysctl -w net.ipv4.ip_forward=1` and
   CHILD_SA `lans` (`INSTALLED, TUNNEL`). `ip xfrm state` shows two SAs in **tunnel mode**
   between the public addresses with the keys derived by IKE, `ip xfrm policy` the
   `out`/`in`/`fwd` policies on `{lana}` ↔ `{lanb}`.
-- Without forwarding, `gwa` decrypts the packets of `m2` but does not relay them to `eth1` (the
-  `in` counters grow, `ping` stays silent).
+- Without forwarding, nothing enters the tunnel: `gwb` does not relay the packets of `m2`, nor `gwa` those
+  of `m1`; the counters stay at 0 and `ping` stays silent. If only `gwb` routes, the packets of `m2` reach
+  `gwa` encrypted and its `in` counter grows, but it does not relay them to `eth1`.
 - `tcpdump` on `gwb`: `isakmp: parent_sa ikev2_init[I]` / `[R]` on UDP 500 (in clear: proposals,
   KE, nonces), then `NONESP-encap: isakmp: child_sa ikev2_auth[I]` / `[R]` on UDP **4500**
   (encrypted; strongSwan moves to 4500 from IKE_AUTH on because of MOBIKE, even without a NAT).
@@ -3874,8 +3887,9 @@ Sur `gwb` : `pki --gen --type ed25519 --outform pem > /etc/swanctl/private/gwb.k
 et le symétrique sur `gwb` (`certs = gwb.pem`), sans section `secrets` ; `swanctl --load-all` des deux
 côtés, `swanctl --terminate --ike siteb` puis `swanctl --initiate --child lans` sur `gwa`.
 
-- `id = gwb.lab` absent du certificat : `gwa` rejette (`no matching peer config found` /
-  `AUTHENTICATION_FAILED`) : l'identité IKE doit figurer dans le certificat. Sans `id` dans `remote`,
+- `id = gwb.lab` absent du certificat : `gwa` rejette (`no trusted ED25519 public key found for
+  'gwb.lab'` dans son journal, `received AUTHENTICATION_FAILED notify error` dans celui de `gwb`) :
+  l'identité IKE doit figurer dans le certificat. Sans `id` dans `remote`,
   tout certificat signé par la CA est accepté, quelle que soit la machine : pratique pour des nomades
   « machine », dangereux entre passerelles.
 - Évalué : sur `gwa`, une CA avec sa clé privée (`swanctl --list-certs`) et un certificat `gwa.lab`
@@ -3900,8 +3914,9 @@ on `gwa` (end of part 3):
 and the symmetric one on `gwb` (`certs = gwb.pem`), without a `secrets` section; `swanctl --load-all`
 on both sides, `swanctl --terminate --ike siteb` then `swanctl --initiate --child lans` on `gwa`.
 
-- `id = gwb.lab` missing from the certificate: `gwa` rejects it (`no matching peer config found` /
-  `AUTHENTICATION_FAILED`): the IKE identity must appear in the certificate. Without an `id` in
+- `id = gwb.lab` missing from the certificate: `gwa` rejects it (`no trusted ED25519 public key found
+  for 'gwb.lab'` in its log, `received AUTHENTICATION_FAILED notify error` in that of `gwb`): the IKE
+  identity must appear in the certificate. Without an `id` in
   `remote`, any certificate signed by the CA is accepted, whatever the machine: handy for
   "machine" road warriors, dangerous between gateways.
 - Graded: on `gwa`, a CA with its private key (`swanctl --list-certs`) and a `gwa.lab` certificate
@@ -4100,8 +4115,8 @@ the table of the first question.
 - Journal du poste : `received end entity cert "C=FR, O=Lab, CN=gwa.lab"`, `using trusted ca
   certificate`, `authentication of 'gwa.lab' with ED25519 successful`, puis `server requested
   EAP_IDENTITY`, `EAP_MD5`, `EAP method EAP_MD5 succeeded`, `installing new virtual IP`. Avec un
-  mauvais mot de passe : `received EAP_FAILURE, EAP authentication failed` côté poste, `EAP_MD5
-  verification failed` côté passerelle.
+  mauvais mot de passe : `received EAP_FAILURE, EAP authentication failed` côté poste, `EAP-MD5
+  verification failed` puis `EAP method EAP_MD5 failed for peer laptop` côté passerelle.
 - IKE_SA_INIT détecte le NAT (`local host is behind NAT`) : IKE passe en UDP 4500 et l'ESP est encapsulé
   dans de l'UDP 4500 (`TUNNEL-in-UDP`, `encap type espinudp`) ; `gwa` voit le poste comme `{box_wan}[port]`.
 - Évalué : sur `gwa`, une connexion `%any` avec `pubkey` en local et EAP en distant, un enfant
@@ -4127,8 +4142,8 @@ the table of the first question.
 - Log of the host: `received end entity cert "C=FR, O=Lab, CN=gwa.lab"`, `using trusted ca
   certificate`, `authentication of 'gwa.lab' with ED25519 successful`, then `server requested
   EAP_IDENTITY`, `EAP_MD5`, `EAP method EAP_MD5 succeeded`, `installing new virtual IP`. With a
-  wrong password: `received EAP_FAILURE, EAP authentication failed` on the host side, `EAP_MD5
-  verification failed` on the gateway side.
+  wrong password: `received EAP_FAILURE, EAP authentication failed` on the host side, `EAP-MD5
+  verification failed` then `EAP method EAP_MD5 failed for peer laptop` on the gateway side.
 - IKE_SA_INIT detects the NAT (`local host is behind NAT`): IKE moves to UDP 4500 and the ESP is
   encapsulated in UDP 4500 (`TUNNEL-in-UDP`, `encap type espinudp`); `gwa` sees the host as
   `{box_wan}[port]`.
@@ -4333,13 +4348,15 @@ sur `gwb`, `remote_ts = {lana}, {pool}` :
 {nft}```
 
 - Sans le pool dans le tunnel site à site, le paquet du nomade (source `{pool}`) arrive déchiffré sur
-  `gwa`, qui n'a aucune politique `out` pour `{pool}` → `{lanb}` : il part en clair vers `inet` et se
-  perd (ou `gwb` le jette : pas de politique `in` pour cette source).
+  `gwa`, qui n'a aucune politique `out` pour `{pool}` → `{lanb}` : il part en clair vers `gwb`, qui le
+  relaie. `m2` répond, mais `gwb` n'a pas non plus de politique pour `{pool}` : la réponse part en clair
+  vers `inet`, qui n'a pas de route vers `{pool}`, et se perd.
 - `ip route get {web}` sur `laptop` répond `table 220 src <vip>` : tout part dans le tunnel. `web`
   reçoit un paquet de source `{pool}` sans route de retour → le `masquerade` sur `gwa` lui fait voir
   `{gwa_wan}`. Sans `rt ipsec missing`, la règle traduit aussi les paquets du nomade pour `m2` **avant**
   leur chiffrement : leur source devient `{gwa_wan}`, la politique `{pool}` → `{lanb}` ne s'applique
-  plus, `ping {m2}` échoue.
+  plus. `ping {m2}` répond toujours, mais **en clair** entre `gwa` et `gwb` : `tcpdump -ni eth0 icmp` sur
+  `inet` montre `{gwa_wan} > {m2}: ICMP echo request`.
 - Évalué : `{pool}` dans les TS du tunnel site à site des deux côtés ; `ping` de `laptop` vers `m2`
   ; `0.0.0.0/0` dans `remote_ts` de `laptop` et `local_ts` de l'enfant `rw` sur `gwa` ; `ip route get
   {web}` par la table 220 ; une règle `masquerade` sur `gwa` ; `curl http://{web}/` depuis `laptop`
@@ -4361,12 +4378,15 @@ of `siteb.conf`; on `gwb`, `remote_ts = {lana}, {pool}`:
 
 - Without the pool in the site-to-site tunnel, the packet of the road warrior (source `{pool}`)
   arrives decrypted on `gwa`, which has no `out` policy for `{pool}` → `{lanb}`: it leaves in
-  clear towards `inet` and gets lost (or `gwb` drops it: no `in` policy for this source).
+  clear towards `gwb`, which relays it. `m2` answers, but `gwb` has no policy for `{pool}` either: the
+  answer leaves in clear towards `inet`, which has no route to `{pool}`, and gets lost.
 - `ip route get {web}` on `laptop` answers `table 220 src <vip>`: everything goes into the
   tunnel. `web` receives a packet with source `{pool}` and has no return route → the
   `masquerade` on `gwa` makes it see `{gwa_wan}`. Without `rt ipsec missing`, the rule also
   translates the packets of the road warrior for `m2` **before** their encryption: their source
-  becomes `{gwa_wan}`, the policy `{pool}` → `{lanb}` no longer applies, `ping {m2}` fails.
+  becomes `{gwa_wan}`, the policy `{pool}` → `{lanb}` no longer applies. `ping {m2}` still answers, but
+  **in clear** between `gwa` and `gwb`: `tcpdump -ni eth0 icmp` on `inet` shows
+  `{gwa_wan} > {m2}: ICMP echo request`.
 - Graded: `{pool}` in the TS of the site-to-site tunnel on both sides; `ping` from `laptop` to
   `m2`; `0.0.0.0/0` in the `remote_ts` of `laptop` and the `local_ts` of the child `rw` on `gwa`;
   `ip route get {web}` through table 220; a `masquerade` rule on `gwa`; `curl http://{web}/` from
@@ -4396,9 +4416,9 @@ of `siteb.conf`; on `gwb`, `remote_ts = {lana}, {pool}`:
 
 Vérifiez que tout marche encore (`ping` `m1` ↔ `m2`, `laptop` → `m1`, `m2`, `web`, et
 `swanctl --terminate` / `--initiate` pour remonter un tunnel à travers le pare-feu), puis que
-`gwa` ne répond plus à un `ping` venu du `wan` (depuis `gwb` sur `{gwa_wan}`, ou depuis `inet`)
-ni ne relaie du trafic en clair vers `lana` (`ip route add {lana} via {gwa_wan}` sur `gwb` puis
-`ping {m1}` depuis `gwb`). Retirez la règle `meta ipsec exists` de `forward` et regardez ce que
+`gwa` ne répond plus à un `ping` venu en clair du `wan` (depuis `inet`, sur `{gwa_wan}`) ni ne relaie
+du trafic en clair vers `lana` (sur `inet`, `ip route add {lana} via {gwa_wan}` puis `ping {m1}` ;
+retirez ensuite cette route avec `ip route del`). Retirez la règle `meta ipsec exists` de `forward` et regardez ce que
 devient le `ping` de `laptop` vers `m1`, et `swanctl --list-sas`.
 """: """
 `gwa` currently accepts everything that comes from the `wan`. Write an nftables firewall on
@@ -4413,9 +4433,9 @@ devient le `ping` de `laptop` vers `m1`, et `swanctl --list-sas`.
 
 Check that everything still works (`ping` `m1` ↔ `m2`, `laptop` → `m1`, `m2`, `web`, and
 `swanctl --terminate` / `--initiate` to bring a tunnel back up through the firewall), then that
-`gwa` no longer answers a `ping` coming from the `wan` (from `gwb` to `{gwa_wan}`, or from
-`inet`) nor relays clear traffic to `lana` (`ip route add {lana} via {gwa_wan}` on `gwb` then
-`ping {m1}` from `gwb`). Remove the `meta ipsec exists` rule from `forward` and look at what
+`gwa` no longer answers a `ping` that comes in clear from the `wan` (from `inet`, to `{gwa_wan}`) nor
+relays clear traffic to `lana` (on `inet`, `ip route add {lana} via {gwa_wan}` then `ping {m1}`; remove
+this route afterwards with `ip route del`). Remove the `meta ipsec exists` rule from `forward` and look at what
 becomes of the `ping` from `laptop` to `m1`, and at `swanctl --list-sas`.
 """,
     """
@@ -4430,7 +4450,7 @@ becomes of the `ping` from `laptop` to `m1`, and at `swanctl --list-sas`.
 
 - Un seul fichier, qui commence par `flush ruleset` et garde la table `nat` de la partie
   5.
-- Faites les deux essais en clair depuis `inet`. Depuis `gwb`, les deux `ping` répondent toujours :
+- Pourquoi `inet` et pas `gwb` ? Depuis `gwb`, les deux `ping` répondent toujours :
   celui vers `gwa` est protégé par les SA de la partie 1, celui vers `m1` prend le tunnel
   (`ip route get` montre la table 220).
 - Remontez un tunnel depuis `laptop`, pas depuis `gwa` : les réponses à un échange commencé par `gwa`
@@ -4442,7 +4462,7 @@ becomes of the `ping` from `laptop` to `m1`, and at `swanctl --list-sas`.
 **Hint 2.**
 
 - A single file, which begins with `flush ruleset` and keeps the `nat` table of part 5.
-- Make the two trials in clear from `inet`. From `gwb`, both `ping`s are still answered: the one to
+- Why `inet` and not `gwb`? From `gwb`, both `ping`s are still answered: the one to
   `gwa` is protected by the SAs of part 1, the one to `m1` takes the tunnel (`ip route get` shows table
   220).
 - Bring up a tunnel from `laptop`, not from `gwa`: the replies to an exchange that `gwa` starts pass
@@ -4549,10 +4569,10 @@ au renouvellement ? Les SPI changent-ils ? Le trafic est-il coupé ?
 
 **2. Dead peer detection.** Sur `gwa` (connexion `rw`) et sur `laptop`, ajoutez `dpd_delay =
 30s` au niveau de la connexion. Rechargez et réinitiez, puis `tcpdump -ni eth0 udp port 4500`
-sur `laptop` pendant deux minutes sans trafic. Coupez brutalement le tunnel côté nomade
-(`systemctl stop strongswan` sur `laptop`, puis `ip xfrm state flush` pour tout oublier) et
-observez `swanctl --list-sas` sur `gwa` dans les minutes qui suivent (et `swanctl --list-pools
---leases`). Redémarrez `strongswan` sur `laptop`.
+sur `laptop` pendant deux minutes sans trafic. Coupez ensuite brutalement le nomade : sur `laptop`, une
+table nftables `cut` dont la chaîne `output` jette tout. Sur `gwa`, observez `swanctl --list-sas` et
+`swanctl --list-pools --leases` pendant environ trois minutes, puis `journalctl -u strongswan`. Supprimez
+la table et redémarrez `strongswan` sur `laptop`.
 
 **3. Un compte en moins.** Le vieux portable (`oldpc`) a été volé : retirez son compte de
 `secrets` sur `gwa` et rechargez. Vérifiez que `laptop` et `colleague` sont toujours acceptés
@@ -4565,10 +4585,10 @@ rekeying? Do the SPIs change? Is the traffic interrupted?
 
 **2. Dead peer detection.** On `gwa` (connection `rw`) and on `laptop`, add `dpd_delay = 30s`
 at the level of the connection. Reload and initiate again, then run
-`tcpdump -ni eth0 udp port 4500` on `laptop` for two minutes without traffic. Cut the tunnel
-abruptly on the road warrior side (`systemctl stop strongswan` on `laptop`, then
-`ip xfrm state flush` to forget everything) and watch `swanctl --list-sas` on `gwa` in the
-following minutes (and `swanctl --list-pools --leases`). Restart `strongswan` on `laptop`.
+`tcpdump -ni eth0 udp port 4500` on `laptop` for two minutes without traffic. Then cut the
+road warrior abruptly: on `laptop`, an nftables table `cut` whose `output` chain drops everything. On
+`gwa`, watch `swanctl --list-sas` and `swanctl --list-pools --leases` for about three minutes, then
+`journalctl -u strongswan`. Delete the table and restart `strongswan` on `laptop`.
 
 **3. One account less.** The old laptop (`oldpc`) has been stolen: remove its account from
 `secrets` on `gwa` and reload. Check that `laptop` and `colleague` are still accepted (the
@@ -4593,8 +4613,8 @@ level each option is written.
   `unknown option: dpd_delay, config discarded`.
 - Pour voir un renouvellement sans attendre : `swanctl --rekey --child lans` sur `gwa`, et
   `ip xfrm state` avant et après.
-- `systemctl stop strongswan` ferme la session proprement : `gwa` l'apprend tout de suite. Pour une
-  vraie coupure, jetez ce que `laptop` émet (niveau suivant), et comptez environ trois minutes.
+- `systemctl stop strongswan` ne remplace pas la coupure : il ferme la session proprement, et `gwa`
+  l'apprend tout de suite. La chaîne à politique `drop` est celle de la partie 6, sur le hook `output`.
 """: """
 **Hint 2.**
 
@@ -4605,8 +4625,8 @@ level each option is written.
   `unknown option: dpd_delay, config discarded`.
 - To see a renewal without waiting: `swanctl --rekey --child lans` on `gwa`, and `ip xfrm state` before
   and after.
-- `systemctl stop strongswan` closes the session properly: `gwa` knows it at once. For a real cut, drop
-  what `laptop` sends (next level), and allow about three minutes.
+- `systemctl stop strongswan` does not replace the cut: it closes the session properly, and `gwa` knows
+  it at once. The chain with a `drop` policy is that of part 6, on the `output` hook.
 """,
     """
 **Indice 3.**
@@ -4725,10 +4745,11 @@ et de `laptop` :
   renouvelée de même (toutes les 4 h par défaut).
 - Avec DPD, `tcpdump` montre un échange `inf2` vide toutes les 30 s en l'absence de trafic (et les
   keepalives NAT de 20 s). Quand `laptop` disparaît sans prévenir, `gwa` réémet ses requêtes DPD puis
-  supprime l'IKE_SA et les CHILD_SA (`giving up after 5 retransmits`), libérant l'adresse virtuelle ;
-  sans DPD elles vivraient jusqu'à `life_time`.
-- Retirer `eap-oldpc` et `swanctl --load-all` : la prochaine tentative de `oldpc` échoue (`EAP_MD5
-  verification failed`, `EAP authentication failed`) ; une session déjà ouverte continue jusqu'à
+  supprime l'IKE_SA et les CHILD_SA au bout d'environ trois minutes (`giving up after 5 retransmits`),
+  libérant l'adresse virtuelle (`offline` dans `--leases`) ; sans DPD elles vivraient jusqu'à `life_time`.
+  Un `systemctl stop strongswan` sur `laptop` ne montrerait rien de cela : il envoie un `DELETE`.
+- Retirer `eap-oldpc` et `swanctl --load-all` : la prochaine tentative de `oldpc` échoue (`EAP method
+  EAP_MD5 failed for peer oldpc` sur `gwa`, `EAP authentication failed` sur le poste) ; une session déjà ouverte continue jusqu'à
   `swanctl --terminate --ike rw --ike-id N`.
 - Évalué : `rekey_time` ≤ 10 min sur l'enfant du tunnel site à site des deux côtés ; `dpd_delay` sur la
   connexion des nomades de `gwa` et sur celle de `laptop` ; la sonde refusée avec le compte `oldpc`
@@ -4756,10 +4777,11 @@ and of `laptop`:
   the same way (every 4 h by default).
 - With DPD, `tcpdump` shows an empty `inf2` exchange every 30 s when there is no traffic (and the
   NAT keepalives every 20 s). When `laptop` vanishes without warning, `gwa` retransmits its DPD
-  requests then deletes the IKE_SA and the CHILD_SAs (`giving up after 5 retransmits`), freeing
-  the virtual address; without DPD they would live until `life_time`.
-- Removing `eap-oldpc` and `swanctl --load-all`: the next attempt of `oldpc` fails (`EAP_MD5
-  verification failed`, `EAP authentication failed`); a session already open goes on until
+  requests then deletes the IKE_SA and the CHILD_SAs after about three minutes (`giving up after 5
+  retransmits`), freeing the virtual address (`offline` in `--leases`); without DPD they would live until
+  `life_time`. A `systemctl stop strongswan` on `laptop` would show none of this: it sends a `DELETE`.
+- Removing `eap-oldpc` and `swanctl --load-all`: the next attempt of `oldpc` fails (`EAP method
+  EAP_MD5 failed for peer oldpc` on `gwa`, `EAP authentication failed` on the host); a session already open goes on until
   `swanctl --terminate --ike rw --ike-id N`.
 - Graded: `rekey_time` ≤ 10 min on the child of the site-to-site tunnel on both sides;
   `dpd_delay` on the road warrior connection of `gwa` and on that of `laptop`; the probe refused

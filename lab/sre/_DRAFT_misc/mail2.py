@@ -340,9 +340,10 @@ Le serveur présente un **certificat** : une clé publique, le ou les **noms** d
 (`subjectAltName`, SAN ; le `CN` du sujet est un reste historique) et la **signature d'une autorité de
 certification** (CA). Le client vérifie trois choses : la signature vient d'une CA qu'il connaît, le
 nom qu'il a demandé figure dans le SAN, le certificat est dans sa période de validité. Un certificat
-**auto-signé** (comme le `ssl-cert-snakeoil.pem` que Debian installe) échoue à la première
-vérification : chaque client doit l'accepter à la main. Une entreprise a donc intérêt à une **CA
-interne** (ou à une CA publique comme Let's Encrypt) : sa CA signe les certificats de ses serveurs, et
+**auto-signé** échoue à la première vérification : chaque client doit l'accepter à la main. (Celui que
+Debian installe, `ssl-cert-snakeoil.pem`, est rangé dans `/etc/ssl/certs/`, où la machine cherche ses CA :
+elle s'y fie donc. Les machines du TP ont toutes le même, et l'acceptent les unes des autres.) Une
+entreprise a donc intérêt à une **CA interne** (ou à une CA publique comme Let's Encrypt) : sa CA signe les certificats de ses serveurs, et
 son certificat racine est installé une fois pour toutes sur ses machines
 (`/usr/local/share/ca-certificates/`, `update-ca-certificates` ; `/etc/ssl/certs/ca-certificates.crt`
 est le lot de confiance que lisent `openssl`, `curl`, `mutt`, Postfix...).
@@ -371,8 +372,10 @@ openssl verify -CAfile ca.crt -verify_hostname imap.firm.tp /etc/ssl/certs/mail.
 Sans `-copy_extensions copy`, `openssl x509 -req` ignore le SAN de la demande. La clé privée et le
 certificat doivent aller ensemble : `openssl x509 -in mail.crt -noout -pubkey` et `openssl pkey -in
 mail.key -pubout` donnent la même clé publique (sinon Postfix désactive TLS et Dovecot refuse de
-démarrer). Côté client, `openssl s_client` termine par `Verify return code: 0 (ok)` quand tout est bon,
-`18 (self-signed certificate)` ou `20 (unable to get local issuer certificate)` sinon ; `-showcerts`
+démarrer). Côté client, `openssl s_client` termine par `Verify return code: 0 (ok)` quand la signature et
+les dates sont bonnes, `18 (self-signed certificate)` ou `20 (unable to get local issuer certificate)`
+sinon ; il ne compare le nom que si on le lui demande (`-verify_hostname imap.firm.tp`), sinon lisez sa
+ligne `subject=` ; `-showcerts`
 affiche le certificat reçu, `openssl x509 -noout -fingerprint -sha256` son empreinte. Postfix et Dovecot
 lisent la clé en tant que `root` au démarrage : elle reste en mode 600, propriété de `root`.
 
@@ -633,9 +636,11 @@ InternalHosts   /etc/opendkim/TrustedHosts   # les clients dont on signe les mes
 
 `opendkim-genkey -b 2048 -d firm.tp -s k1 -D /etc/dkimkeys` crée la clé (`k1.private`, à donner à
 l'utilisateur `opendkim`) et l'enregistrement TXT à publier (`k1.txt`) ; `opendkim-testkey -d firm.tp
--s k1 -vvv` vérifie que la clé publiée correspond à la clé privée. OpenDKIM interroge le DNS avec son
-propre résolveur (il part de la racine) : dans un réseau fermé, indiquez-lui le serveur avec
-`Nameservers adresse`. Sans `InternalHosts`, OpenDKIM ne signe que ce qui vient de `localhost` ; avec
+-s k1 -vvv` vérifie que la clé publiée correspond à la clé privée (`key OK` ; `key not secure` dit
+seulement que la zone n'est pas signée par DNSSEC). OpenDKIM interroge le DNS avec son propre résolveur,
+qui part de la racine et vérifie DNSSEC : dans un réseau fermé comme celui du TP, `opendkim-testkey`
+échoue même avec une bonne clé tant que `/etc/opendkim.conf` n'indique pas le serveur (`Nameservers
+adresse`) et garde sa ligne `TrustAnchorFile`. Sans `InternalHosts`, OpenDKIM ne signe que ce qui vient de `localhost` ; avec
 `milter_default_action = accept`, un OpenDKIM arrêté ne bloque pas le courrier. Côté destinataire
 (`Mode v`), le résultat est noté dans `Authentication-Results: mx.other.tp; dkim=pass header.d=firm.tp`.
 
@@ -678,9 +683,9 @@ virtual_alias_maps = hash:/etc/postfix/virtual        postmaster@firm.tp   alice
 ```
 
 Le chemin de la table est relatif à `virtual_mailbox_base` ; une barre finale (`.../Maildir/`) demande le
-format Maildir. Toutes les boîtes appartiennent à un seul utilisateur système (`useradd -r -u 5000 -d
-/var/mail/vhosts vmail`, le répertoire lui appartenant). Les adresses `postmaster@` (RFC 5321) et
-`abuse@` (RFC 2142) de chaque domaine sont **obligatoires**.
+format Maildir. Toutes les boîtes appartiennent à un seul utilisateur système, le répertoire aussi
+(`groupadd -g 5000 vmail`, puis `useradd -r -u 5000 -g vmail -d /var/mail/vhosts vmail`).
+Les adresses `postmaster@` (RFC 5321) et `abuse@` (RFC 2142) de chaque domaine sont **obligatoires**.
 
 Côté Dovecot, les utilisateurs virtuels n'ont pas de compte Unix : un fichier `passwd-file` donne leur
 mot de passe, leur uid / gid et leur répertoire (avec `mail_path = ~/Maildir`, Dovecot trouve la boîte
@@ -1244,7 +1249,8 @@ postfix/qmgr[892]: 40F661880F0: removed
         self._dns_reload(step)
 
     def _solve_part6(self, step: int = 1):
-        self.cmd("mail", f"id vmail >/dev/null 2>&1 || useradd -r -u {VMAIL_UID} -d {VHOSTS} -s /usr/sbin/nologin vmail;"
+        self.cmd("mail", f"getent group vmail >/dev/null || groupadd -g {VMAIL_UID} vmail; id vmail >/dev/null 2>&1"
+                         f" || useradd -r -u {VMAIL_UID} -g vmail -d {VHOSTS} -s /usr/sbin/nologin vmail;"
                          f" mkdir -p {VHOSTS} && chown vmail:vmail {VHOSTS}", step=step)
         self.file("mail", "/etc/postfix/vmailbox", f"{VUSER}@{NEW_DOMAIN}  {NEW_DOMAIN}/{VUSER}/Maildir/\n", step=step)
         self.file("mail", "/etc/postfix/virtual", self._virtual_aliases(), step=step)
@@ -1771,8 +1777,8 @@ domaine **`firm.tp`**, une petite entreprise dont le service de courrier fonctio
   `relayhost = [mail.firm.tp]` ; rien d'autre n'est configuré) ; le poste **`pc`** d'Alice ; **`old`**, le
   serveur de `oldco.tp`, une société rachetée (en panne : le bonus) ; le routeur `gw` ;
 - sur `wan`, « l'Internet » : le serveur DNS public **`dns`** (unbound ; les enregistrements de
-  `firm.tp` sont les vôtres : fichier `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control
-  reload`), le serveur de courrier **`peermx`** = `mx.other.tp` du domaine voisin (Postfix, **déjà
+  `firm.tp` sont les vôtres : fichier `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-checkconf`
+  et, s'il répond `no errors`, `unbound-control reload`), le serveur de courrier **`peermx`** = `mx.other.tp` du domaine voisin (Postfix, **déjà
   configuré** : il note le résultat de SPF et de DKIM des messages qu'il reçoit ; vous pouvez y lire
   `/var/log/mail.log` et la boîte de Bob dans `/home/bob/Maildir`), et **`laptop`**, l'ordinateur
   portable d'Alice chez elle (`laptop.isp.tp`).
@@ -1848,7 +1854,7 @@ certificat du serveur doit être signé par l'autorité interne (section @@ref:t
 Informations) :
 
 1. sur `dns`, ajoutez le nom `imap.firm.tp` (un enregistrement A vers l'adresse de `mail`) ;
-   `unbound-control reload`, puis `dig imap.firm.tp` et `getent hosts imap.firm.tp` depuis `pc` ;
+   `unbound-checkconf`, `unbound-control reload`, puis `dig imap.firm.tp` et `getent hosts imap.firm.tp` depuis `pc` ;
 2. sur `mail`, créez une clé privée **`/etc/ssl/private/mail.key`** (mode 600, propriété de `root`) et une
    demande de certificat (CSR) pour `CN=mail.firm.tp` avec les noms alternatifs (SAN) `mail.firm.tp` et
    `imap.firm.tp` (`openssl req -new -newkey rsa:2048 -nodes -addext "subjectAltName=DNS:..."`) ;
@@ -2002,7 +2008,8 @@ depuis `pc` comme depuis `laptop`, **toujours chiffré** :
 2. déclarez les dossiers spéciaux `Drafts`, `Sent`, `Trash` et `Junk` créés et abonnés automatiquement
    (`auto = subscribe`, `special_use`) ;
 3. relancez Dovecot, vérifiez `doveconf -n`, puis depuis `pc` : `openssl s_client -connect
-   imap.firm.tp:993` (avec le certificat de la partie 1 : `Verify return code: 0 (ok)`) et un dialogue à
+   imap.firm.tp:993` (avec le certificat de la partie 1 : `subject=CN=mail.firm.tp` et `Verify return
+   code: 0 (ok)` ; celui de Debian donne aussi ce code, mais `subject=CN=localhost`) et un dialogue à
    la main (`a LOGIN alice ...`, `b LIST "" "*"`, `c SELECT INBOX`, `d FETCH 1 BODY[HEADER]`, `e LOGOUT`) ;
    avec `nc mail.firm.tp 143`, essayez `a LOGIN` sans TLS ;
 4. configurez `mutt` sur `pc` (`~/.muttrc` : `set folder = imaps://alice@imap.firm.tp/`, `set spoolfile =
@@ -2028,9 +2035,9 @@ Une fois démarré :
 
 - `doveadm mailbox list -u alice` sur `mail` doit montrer les quatre dossiers, sans qu'aucun client ne
   les ait créés.
-- `Verify return code: 0 (ok)` depuis `pc` ne suffit pas : dans ce TP, le certificat de Debian donne la
-  même réponse. Regardez aussi la ligne `subject=` : `CN=mail.firm.tp`, et non `CN=localhost`. Avec un
-  certificat auto-signé à vous, le code est 18.
+- `subject=CN=localhost` depuis `pc` : Dovecot présente encore le certificat de Debian. Il n'a pas lu
+  votre fichier, ou n'a pas été relancé depuis. Avec un certificat auto-signé à vous, le code est 18 au
+  lieu de 0.
 - Tant que `imap.firm.tp` n'existe pas (partie 1), `mail.firm.tp` désigne la même machine.
 """), level=2)
             + hint(tr("""
@@ -2275,7 +2282,7 @@ et dans `/etc/dovecot/local.conf` :
 ```
 
 puis `systemctl restart dovecot postfix`. Chez Bob, le message envoyé depuis `laptop` porte `Received:
-from laptop.isp.tp (laptop.isp.tp [{laptop_ip}]) ... by submit.firm.tp (Postfix) with ESMTPSA`, puis le
+from laptop (laptop.isp.tp [{laptop_ip}]) by submit.firm.tp (Postfix) with ESMTPSA`, puis le
 `Received:` de `mail.firm.tp` ; le refus de `--from carol@firm.tp` est `553 5.7.1 <carol@firm.tp>:
 Sender address rejected: not owned by user alice`.
 
@@ -2593,13 +2600,13 @@ un message reçu par Bob avant de commencer. Tout le courrier de `firm.tp` sort 
 
 1. **SPF** : publiez sur `dns` l'enregistrement TXT de `firm.tp` autorisant **le MX du domaine** et
    refusant tout le reste (`-all`) ; vérifiez avec `dig TXT firm.tp`, envoyez un message par `mail` et
-   lisez le `Received-SPF:` chez Bob ; envoyez-en un depuis `laptop` directement à `mx.other.tp` avec
-   `--from alice@firm.tp` et comparez ;
+   lisez le `Received-SPF:` chez Bob ; envoyez-en un depuis `pc` directement à `mx.other.tp`, sans passer
+   par `mail` (`swaks --server mx.other.tp --from alice@firm.tp --to bob@other.tp`), et comparez ;
 2. **DKIM** : sur `mail`, créez une clé pour le sélecteur **`{selector}`** avec `opendkim-genkey`
    (répertoire `/etc/dkimkeys`, propriétaire `opendkim`), configurez `/etc/opendkim.conf` (domaine,
    sélecteur, clé, socket `inet:8891@localhost`, mode signature, les machines de `lan` dans
    `InternalHosts`), branchez le milter dans Postfix (`smtpd_milters`, `non_smtpd_milters`,
-   `milter_default_action = accept`), lancez OpenDKIM et relancez Postfix ;
+   `milter_default_action = accept`), puis relancez les deux (`systemctl restart opendkim postfix`) ;
 3. publiez la clé publique (fichier `{selector}.txt`) dans le DNS sous `{selector}._domainkey.firm.tp`
    (une seule ligne `local-data` entre apostrophes) et vérifiez avec `dig TXT` ; un message envoyé par
    `mail` à Bob doit porter un `DKIM-Signature:` et `mx.other.tp` doit noter `dkim=pass` ;
@@ -2619,15 +2626,17 @@ l'enregistrement entre apostrophes, sa valeur entre guillemets.
   seulement ses chaînes entre guillemets, sur une ligne, sans parenthèses ni commentaire. Ne les
   réunissez pas en une seule : au-delà de 255 caractères, `unbound-checkconf` la refuse. Lancez-le avant
   chaque `reload`.
-- `systemctl enable --now opendkim` qui répond `no runlevel symlinks to modify` n'a rien démarré :
-  utilisez `systemctl restart opendkim`. `connect to Milter service ... Connection refused` dans
-  `/var/log/mail.log` de `mail` : il est arrêté, ou écoute encore sur le socket Unix de Debian.
+- `connect to Milter service ... Connection refused` dans `/var/log/mail.log` de `mail` : OpenDKIM est
+  arrêté (`systemctl status opendkim`), ou écoute encore sur le socket Unix de Debian, faute d'avoir été
+  relancé.
 - `external host pc.firm.tp attempted to send as firm.tp` : `lan` n'est pas dans `InternalHosts`. Un
   message signé donne `DKIM-Signature field added`. Chez Bob, `key not found in DNS` : la clé n'est pas
   publiée, ou pas sous ce nom.
-- Le message envoyé de `laptop` directement à `mx.other.tp` arrive sans `Received-SPF:` : ce serveur ne
-  contrôle pas les machines de `wan`. Et `opendkim-testkey` échoue dans ce TP même quand la clé est
-  bonne.
+- `Received-SPF: None` : l'enregistrement SPF n'est pas publié. Pas de `Received-SPF:` du tout : le message
+  vient d'une machine de `wan`, comme `laptop`, et `mx.other.tp` ne contrôle pas celles-là ; envoyez-le de
+  `pc`.
+- `opendkim-testkey` échoue alors que `dig` montre la bonne clé : il n'atteint pas le DNS du TP. La
+  section @@ref:spf-dkim@@ dit pourquoi ; votre signature n'en dépend pas.
 """).format(selector=sel), level=2)
             + hint(tr("""
 **Indice 3.** Sur `mail` :
@@ -2676,8 +2685,9 @@ dig +short TXT _dmarc.firm.tp
                   spf=render_unbound_records(ns._records_part5()[:1]).rstrip()), level=3)
             + instructor(
                 tr("""
-**Solution.** Sur `dns`, dans `/etc/unbound/unbound.conf.d/firm-tp.conf` (la clé publique de
-`{selector}.txt`, celle de ce projet ci-dessous), puis `unbound-control reload` :
+**Solution.** Sur `dns`, dans `/etc/unbound/unbound.conf.d/firm-tp.conf` (la clé publique à
+publier est celle de votre `{selector}.txt` ; ci-dessous, celle qu'installe l'état `final`), puis
+`unbound-control reload` :
 
 ```
 {records}
@@ -2692,11 +2702,12 @@ mkdir -p /etc/opendkim; printf '127.0.0.1\\nlocalhost\\n{lan}\\n' > {trusted}
 cat >> /etc/opendkim.conf <<EOF
 {opendkim}EOF
 {postconf}
-systemctl enable --now opendkim; systemctl restart postfix
+systemctl restart opendkim postfix
 ```
 
 Chez Bob : `Received-SPF: Pass (mailfrom) identity=mailfrom; client-ip={mail_ip}; ...` pour un message
-passé par `mail`, `Fail` pour celui envoyé directement de `laptop` ; `Authentication-Results:
+passé par `mail`, `Received-SPF: Fail` pour celui envoyé directement de `pc` (de `laptop`, il n'y aurait pas
+d'en-tête : `mx.other.tp` ne contrôle pas les machines de son réseau, `wan`) ; `Authentication-Results:
 mx.other.tp; dkim=pass ... header.d=firm.tp`.
 
 - Évaluation : `dig TXT` sur `dns` (`v=spf1` autorisant `mx` ou l'adresse de `mail`, terminé par `-all` ;
@@ -2868,7 +2879,8 @@ doveadm user paul@newco.tp
 Sur `mail` :
 
 ```
-useradd -r -u {uid} -d {vhosts} -s /usr/sbin/nologin vmail; mkdir -p {vhosts}; chown vmail:vmail {vhosts}
+groupadd -g {uid} vmail; useradd -r -u {uid} -g vmail -d {vhosts} -s /usr/sbin/nologin vmail
+mkdir -p {vhosts}; chown vmail:vmail {vhosts}
 echo '{vmailbox}' > /etc/postfix/vmailbox
 cat > /etc/postfix/virtual <<'EOF'
 {virtual}
@@ -3376,7 +3388,7 @@ et dans `/etc/dovecot/local.conf` :
 ```
 
 puis `systemctl restart dovecot postfix`. Chez Bob, le message envoyé depuis `laptop` porte `Received:
-from laptop.isp.tp (laptop.isp.tp [{laptop_ip}]) ... by submit.firm.tp (Postfix) with ESMTPSA`, puis le
+from laptop (laptop.isp.tp [{laptop_ip}]) by submit.firm.tp (Postfix) with ESMTPSA`, puis le
 `Received:` de `mail.firm.tp` ; le refus de `--from carol@firm.tp` est `553 5.7.1 <carol@firm.tp>:
 Sender address rejected: not owned by user alice`.
 
@@ -3413,7 +3425,7 @@ and in `/etc/dovecot/local.conf`:
 ```
 
 then `systemctl restart dovecot postfix`. At Bob's, the message sent from `laptop` carries `Received:
-from laptop.isp.tp (laptop.isp.tp [{laptop_ip}]) ... by submit.firm.tp (Postfix) with ESMTPSA`, then the
+from laptop (laptop.isp.tp [{laptop_ip}]) by submit.firm.tp (Postfix) with ESMTPSA`, then the
 `Received:` of `mail.firm.tp`; the refusal of `--from carol@firm.tp` is `553 5.7.1 <carol@firm.tp>:
 Sender address rejected: not owned by user alice`.
 
@@ -3502,8 +3514,9 @@ Log: `postfix/lmtp[...]: ...: to=<alice@firm.tp>, relay={relay}, ... status=sent
 **Answers.** `{lmtp_relay}`; {lmtp_why}; {sieve_when}; port `{managesieve_port}`.
 """,
         """
-**Solution.** Sur `dns`, dans `/etc/unbound/unbound.conf.d/firm-tp.conf` (la clé publique de
-`{selector}.txt`, celle de ce projet ci-dessous), puis `unbound-control reload` :
+**Solution.** Sur `dns`, dans `/etc/unbound/unbound.conf.d/firm-tp.conf` (la clé publique à
+publier est celle de votre `{selector}.txt` ; ci-dessous, celle qu'installe l'état `final`), puis
+`unbound-control reload` :
 
 ```
 {records}
@@ -3518,11 +3531,12 @@ mkdir -p /etc/opendkim; printf '127.0.0.1\\nlocalhost\\n{lan}\\n' > {trusted}
 cat >> /etc/opendkim.conf <<EOF
 {opendkim}EOF
 {postconf}
-systemctl enable --now opendkim; systemctl restart postfix
+systemctl restart opendkim postfix
 ```
 
 Chez Bob : `Received-SPF: Pass (mailfrom) identity=mailfrom; client-ip={mail_ip}; ...` pour un message
-passé par `mail`, `Fail` pour celui envoyé directement de `laptop` ; `Authentication-Results:
+passé par `mail`, `Received-SPF: Fail` pour celui envoyé directement de `pc` (de `laptop`, il n'y aurait pas
+d'en-tête : `mx.other.tp` ne contrôle pas les machines de son réseau, `wan`) ; `Authentication-Results:
 mx.other.tp; dkim=pass ... header.d=firm.tp`.
 
 - Évaluation : `dig TXT` sur `dns` (`v=spf1` autorisant `mx` ou l'adresse de `mail`, terminé par `-all` ;
@@ -3530,8 +3544,9 @@ mx.other.tp; dkim=pass ... header.d=firm.tp`.
   `mail` pour `probe1` (lan) tel qu'il arrive chez `sink@other.tp` : `Received-SPF: Pass`,
   `DKIM-Signature` avec `d=firm.tp` et `s={selector}`, `Authentication-Results` avec `dkim=pass`.
 """: """
-**Solution.** On `dns`, in `/etc/unbound/unbound.conf.d/firm-tp.conf` (the public key of
-`{selector}.txt`, the one of this project below), then `unbound-control reload`:
+**Solution.** On `dns`, in `/etc/unbound/unbound.conf.d/firm-tp.conf` (the public key to
+publish is that of your `{selector}.txt`; below, the one the `final` state installs), then
+`unbound-control reload`:
 
 ```
 {records}
@@ -3546,11 +3561,12 @@ mkdir -p /etc/opendkim; printf '127.0.0.1\\nlocalhost\\n{lan}\\n' > {trusted}
 cat >> /etc/opendkim.conf <<EOF
 {opendkim}EOF
 {postconf}
-systemctl enable --now opendkim; systemctl restart postfix
+systemctl restart opendkim postfix
 ```
 
 At Bob's: `Received-SPF: Pass (mailfrom) identity=mailfrom; client-ip={mail_ip}; ...` for a message
-that went through `mail`, `Fail` for the one sent directly from `laptop`; `Authentication-Results:
+that went through `mail`, `Received-SPF: Fail` for the one sent directly from `pc` (from `laptop` there would
+be no header: `mx.other.tp` does not check the machines of its network, `wan`); `Authentication-Results:
 mx.other.tp; dkim=pass ... header.d=firm.tp`.
 
 - Evaluation: `dig TXT` on `dns` (`v=spf1` authorising `mx` or the address of `mail`, ending with
@@ -3573,7 +3589,8 @@ mx.other.tp; dkim=pass ... header.d=firm.tp`.
 Sur `mail` :
 
 ```
-useradd -r -u {uid} -d {vhosts} -s /usr/sbin/nologin vmail; mkdir -p {vhosts}; chown vmail:vmail {vhosts}
+groupadd -g {uid} vmail; useradd -r -u {uid} -g vmail -d {vhosts} -s /usr/sbin/nologin vmail
+mkdir -p {vhosts}; chown vmail:vmail {vhosts}
 echo '{vmailbox}' > /etc/postfix/vmailbox
 cat > /etc/postfix/virtual <<'EOF'
 {virtual}
@@ -3607,7 +3624,8 @@ puis `systemctl restart dovecot`.
 On `mail`:
 
 ```
-useradd -r -u {uid} -d {vhosts} -s /usr/sbin/nologin vmail; mkdir -p {vhosts}; chown vmail:vmail {vhosts}
+groupadd -g {uid} vmail; useradd -r -u {uid} -g vmail -d {vhosts} -s /usr/sbin/nologin vmail
+mkdir -p {vhosts}; chown vmail:vmail {vhosts}
 echo '{vmailbox}' > /etc/postfix/vmailbox
 cat > /etc/postfix/virtual <<'EOF'
 {virtual}
@@ -3802,9 +3820,10 @@ Le serveur présente un **certificat** : une clé publique, le ou les **noms** d
 (`subjectAltName`, SAN ; le `CN` du sujet est un reste historique) et la **signature d'une autorité de
 certification** (CA). Le client vérifie trois choses : la signature vient d'une CA qu'il connaît, le
 nom qu'il a demandé figure dans le SAN, le certificat est dans sa période de validité. Un certificat
-**auto-signé** (comme le `ssl-cert-snakeoil.pem` que Debian installe) échoue à la première
-vérification : chaque client doit l'accepter à la main. Une entreprise a donc intérêt à une **CA
-interne** (ou à une CA publique comme Let's Encrypt) : sa CA signe les certificats de ses serveurs, et
+**auto-signé** échoue à la première vérification : chaque client doit l'accepter à la main. (Celui que
+Debian installe, `ssl-cert-snakeoil.pem`, est rangé dans `/etc/ssl/certs/`, où la machine cherche ses CA :
+elle s'y fie donc. Les machines du TP ont toutes le même, et l'acceptent les unes des autres.) Une
+entreprise a donc intérêt à une **CA interne** (ou à une CA publique comme Let's Encrypt) : sa CA signe les certificats de ses serveurs, et
 son certificat racine est installé une fois pour toutes sur ses machines
 (`/usr/local/share/ca-certificates/`, `update-ca-certificates` ; `/etc/ssl/certs/ca-certificates.crt`
 est le lot de confiance que lisent `openssl`, `curl`, `mutt`, Postfix...).
@@ -3833,8 +3852,10 @@ openssl verify -CAfile ca.crt -verify_hostname imap.firm.tp /etc/ssl/certs/mail.
 Sans `-copy_extensions copy`, `openssl x509 -req` ignore le SAN de la demande. La clé privée et le
 certificat doivent aller ensemble : `openssl x509 -in mail.crt -noout -pubkey` et `openssl pkey -in
 mail.key -pubout` donnent la même clé publique (sinon Postfix désactive TLS et Dovecot refuse de
-démarrer). Côté client, `openssl s_client` termine par `Verify return code: 0 (ok)` quand tout est bon,
-`18 (self-signed certificate)` ou `20 (unable to get local issuer certificate)` sinon ; `-showcerts`
+démarrer). Côté client, `openssl s_client` termine par `Verify return code: 0 (ok)` quand la signature et
+les dates sont bonnes, `18 (self-signed certificate)` ou `20 (unable to get local issuer certificate)`
+sinon ; il ne compare le nom que si on le lui demande (`-verify_hostname imap.firm.tp`), sinon lisez sa
+ligne `subject=` ; `-showcerts`
 affiche le certificat reçu, `openssl x509 -noout -fingerprint -sha256` son empreinte. Postfix et Dovecot
 lisent la clé en tant que `root` au démarrage : elle reste en mode 600, propriété de `root`.
 
@@ -3863,8 +3884,9 @@ The server presents a **certificate**: a public key, the **name(s)** of the serv
 (`subjectAltName`, SAN; the `CN` of the subject is a historical leftover) and the **signature of a
 certification authority** (CA). The client checks three things: the signature comes from a CA it knows,
 the name it asked for is in the SAN, the certificate is within its validity period. A **self-signed**
-certificate (like the `ssl-cert-snakeoil.pem` Debian installs) fails the first check: every client has
-to accept it by hand. A company is therefore better off with an **internal CA** (or a public CA such
+certificate fails the first check: every client has to accept it by hand. (The one Debian installs,
+`ssl-cert-snakeoil.pem`, is stored in `/etc/ssl/certs/`, where the machine looks for its CAs: it trusts it.
+The machines of this lab all have the same one, and accept it from each other.) A company is therefore better off with an **internal CA** (or a public CA such
 as Let's Encrypt): its CA signs the certificates of its servers, and its root certificate is installed
 once and for all on its machines (`/usr/local/share/ca-certificates/`, `update-ca-certificates`;
 `/etc/ssl/certs/ca-certificates.crt` is the trust bundle read by `openssl`, `curl`, `mutt`, Postfix...).
@@ -3892,7 +3914,9 @@ openssl verify -CAfile ca.crt -verify_hostname imap.firm.tp /etc/ssl/certs/mail.
 Without `-copy_extensions copy`, `openssl x509 -req` ignores the SAN of the request. The private key
 and the certificate must go together: `openssl x509 -in mail.crt -noout -pubkey` and `openssl pkey -in
 mail.key -pubout` give the same public key (otherwise Postfix disables TLS and Dovecot refuses to
-start). On the client side, `openssl s_client` ends with `Verify return code: 0 (ok)` when all is well,
+start). On the client side, `openssl s_client` ends with `Verify return code: 0 (ok)` when the signature
+and the dates are right (it only compares the name when asked to, with `-verify_hostname imap.firm.tp`:
+otherwise read its `subject=` line),
 `18 (self-signed certificate)` or `20 (unable to get local issuer certificate)` otherwise; `-showcerts`
 displays the certificate received, `openssl x509 -noout -fingerprint -sha256` its fingerprint. Postfix
 and Dovecot read the key as `root` when they start: it stays in mode 600, owned by `root`.
@@ -4340,9 +4364,11 @@ InternalHosts   /etc/opendkim/TrustedHosts   # les clients dont on signe les mes
 
 `opendkim-genkey -b 2048 -d firm.tp -s k1 -D /etc/dkimkeys` crée la clé (`k1.private`, à donner à
 l'utilisateur `opendkim`) et l'enregistrement TXT à publier (`k1.txt`) ; `opendkim-testkey -d firm.tp
--s k1 -vvv` vérifie que la clé publiée correspond à la clé privée. OpenDKIM interroge le DNS avec son
-propre résolveur (il part de la racine) : dans un réseau fermé, indiquez-lui le serveur avec
-`Nameservers adresse`. Sans `InternalHosts`, OpenDKIM ne signe que ce qui vient de `localhost` ; avec
+-s k1 -vvv` vérifie que la clé publiée correspond à la clé privée (`key OK` ; `key not secure` dit
+seulement que la zone n'est pas signée par DNSSEC). OpenDKIM interroge le DNS avec son propre résolveur,
+qui part de la racine et vérifie DNSSEC : dans un réseau fermé comme celui du TP, `opendkim-testkey`
+échoue même avec une bonne clé tant que `/etc/opendkim.conf` n'indique pas le serveur (`Nameservers
+adresse`) et garde sa ligne `TrustAnchorFile`. Sans `InternalHosts`, OpenDKIM ne signe que ce qui vient de `localhost` ; avec
 `milter_default_action = accept`, un OpenDKIM arrêté ne bloque pas le courrier. Côté destinataire
 (`Mode v`), le résultat est noté dans `Authentication-Results: mx.other.tp; dkim=pass header.d=firm.tp`.
 
@@ -4407,9 +4433,11 @@ InternalHosts   /etc/opendkim/TrustedHosts   # the clients whose messages are si
 
 `opendkim-genkey -b 2048 -d firm.tp -s k1 -D /etc/dkimkeys` creates the key (`k1.private`, to be given
 to the user `opendkim`) and the TXT record to publish (`k1.txt`); `opendkim-testkey -d firm.tp -s k1
--vvv` checks that the published key matches the private key. OpenDKIM queries the DNS with its own
-resolver (it starts from the root): in a closed network, give it the server with `Nameservers
-address`. Without `InternalHosts`, OpenDKIM only signs what comes from `localhost`; with
+-vvv` checks that the published key matches the private key (`key OK`; `key not secure` only says that the
+zone is not signed with DNSSEC). OpenDKIM queries the DNS with its own resolver, which starts from the root
+and checks DNSSEC: in a closed network like that of this lab, `opendkim-testkey` fails even with a right key
+as long as `/etc/opendkim.conf` does not give the server (`Nameservers address`) and keeps its
+`TrustAnchorFile` line. Without `InternalHosts`, OpenDKIM only signs what comes from `localhost`; with
 `milter_default_action = accept`, a stopped OpenDKIM does not block the mail. On the recipient side
 (`Mode v`), the result is recorded in `Authentication-Results: mx.other.tp; dkim=pass header.d=firm.tp`.
 
@@ -4453,9 +4481,9 @@ virtual_alias_maps = hash:/etc/postfix/virtual        postmaster@firm.tp   alice
 ```
 
 Le chemin de la table est relatif à `virtual_mailbox_base` ; une barre finale (`.../Maildir/`) demande le
-format Maildir. Toutes les boîtes appartiennent à un seul utilisateur système (`useradd -r -u 5000 -d
-/var/mail/vhosts vmail`, le répertoire lui appartenant). Les adresses `postmaster@` (RFC 5321) et
-`abuse@` (RFC 2142) de chaque domaine sont **obligatoires**.
+format Maildir. Toutes les boîtes appartiennent à un seul utilisateur système, le répertoire aussi
+(`groupadd -g 5000 vmail`, puis `useradd -r -u 5000 -g vmail -d /var/mail/vhosts vmail`).
+Les adresses `postmaster@` (RFC 5321) et `abuse@` (RFC 2142) de chaque domaine sont **obligatoires**.
 
 Côté Dovecot, les utilisateurs virtuels n'ont pas de compte Unix : un fichier `passwd-file` donne leur
 mot de passe, leur uid / gid et leur répertoire (avec `mail_path = ~/Maildir`, Dovecot trouve la boîte
@@ -4500,9 +4528,9 @@ virtual_alias_maps = hash:/etc/postfix/virtual        postmaster@firm.tp   alice
 ```
 
 The path in the table is relative to `virtual_mailbox_base`; a trailing slash (`.../Maildir/`) asks
-for the Maildir format. All the mailboxes belong to a single system user (`useradd -r -u 5000 -d
-/var/mail/vhosts vmail`, the directory belonging to it). The `postmaster@` (RFC 5321) and `abuse@`
-(RFC 2142) addresses of every domain are **mandatory**.
+for the Maildir format. All the mailboxes belong to a single system user, and so does the directory
+(`groupadd -g 5000 vmail`, then `useradd -r -u 5000 -g vmail -d /var/mail/vhosts vmail`).
+The `postmaster@` (RFC 5321) and `abuse@` (RFC 2142) addresses of every domain are **mandatory**.
 
 On the Dovecot side, the virtual users have no Unix account: a `passwd-file` gives their password,
 their uid / gid and their directory (with `mail_path = ~/Maildir`, Dovecot finds the mailbox Postfix
@@ -4702,8 +4730,8 @@ domaine **`firm.tp`**, une petite entreprise dont le service de courrier fonctio
   `relayhost = [mail.firm.tp]` ; rien d'autre n'est configuré) ; le poste **`pc`** d'Alice ; **`old`**, le
   serveur de `oldco.tp`, une société rachetée (en panne : le bonus) ; le routeur `gw` ;
 - sur `wan`, « l'Internet » : le serveur DNS public **`dns`** (unbound ; les enregistrements de
-  `firm.tp` sont les vôtres : fichier `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-control
-  reload`), le serveur de courrier **`peermx`** = `mx.other.tp` du domaine voisin (Postfix, **déjà
+  `firm.tp` sont les vôtres : fichier `/etc/unbound/unbound.conf.d/firm-tp.conf`, puis `unbound-checkconf`
+  et, s'il répond `no errors`, `unbound-control reload`), le serveur de courrier **`peermx`** = `mx.other.tp` du domaine voisin (Postfix, **déjà
   configuré** : il note le résultat de SPF et de DKIM des messages qu'il reçoit ; vous pouvez y lire
   `/var/log/mail.log` et la boîte de Bob dans `/home/bob/Maildir`), et **`laptop`**, l'ordinateur
   portable d'Alice chez elle (`laptop.isp.tp`).
@@ -4727,7 +4755,8 @@ a small company whose mail service works... in cleartext:
   to `mail` there, `relayhost = [mail.firm.tp]`; nothing else is configured); Alice's host **`pc`**;
   **`old`**, the server of `oldco.tp`, a company that was bought (broken: the bonus); the router `gw`;
 - on `wan`, "the Internet": the public DNS server **`dns`** (unbound; the records of `firm.tp` are
-  yours: file `/etc/unbound/unbound.conf.d/firm-tp.conf`, then `unbound-control reload`), the mail
+  yours: file `/etc/unbound/unbound.conf.d/firm-tp.conf`, then `unbound-checkconf` and, if it answers
+  `no errors`, `unbound-control reload`), the mail
   server **`peermx`** = `mx.other.tp` of the neighbouring domain (Postfix, **already configured**: it
   records the result of SPF and DKIM for the messages it receives; you can read `/var/log/mail.log`
   there and Bob's mailbox in `/home/bob/Maildir`), and **`laptop`**, Alice's laptop at home
@@ -4772,7 +4801,7 @@ certificat du serveur doit être signé par l'autorité interne (section @@ref:t
 Informations) :
 
 1. sur `dns`, ajoutez le nom `imap.firm.tp` (un enregistrement A vers l'adresse de `mail`) ;
-   `unbound-control reload`, puis `dig imap.firm.tp` et `getent hosts imap.firm.tp` depuis `pc` ;
+   `unbound-checkconf`, `unbound-control reload`, puis `dig imap.firm.tp` et `getent hosts imap.firm.tp` depuis `pc` ;
 2. sur `mail`, créez une clé privée **`/etc/ssl/private/mail.key`** (mode 600, propriété de `root`) et une
    demande de certificat (CSR) pour `CN=mail.firm.tp` avec les noms alternatifs (SAN) `mail.firm.tp` et
    `imap.firm.tp` (`openssl req -new -newkey rsa:2048 -nodes -addext "subjectAltName=DNS:..."`) ;
@@ -4787,7 +4816,7 @@ Alice's clients will reach the IMAP server under the **service name** `imap.firm
 certificate must be signed by the internal authority (section @@ref:tls@@ of the Informations tab):
 
 1. on `dns`, add the name `imap.firm.tp` (an A record pointing to the address of `mail`);
-   `unbound-control reload`, then `dig imap.firm.tp` and `getent hosts imap.firm.tp` from `pc`;
+   `unbound-checkconf`, `unbound-control reload`, then `dig imap.firm.tp` and `getent hosts imap.firm.tp` from `pc`;
 2. on `mail`, create a private key **`/etc/ssl/private/mail.key`** (mode 600, owned by `root`) and a
    certificate signing request (CSR) for `CN=mail.firm.tp` with the alternative names (SAN)
    `mail.firm.tp` and `imap.firm.tp` (`openssl req -new -newkey rsa:2048 -nodes -addext
@@ -4921,7 +4950,8 @@ depuis `pc` comme depuis `laptop`, **toujours chiffré** :
 2. déclarez les dossiers spéciaux `Drafts`, `Sent`, `Trash` et `Junk` créés et abonnés automatiquement
    (`auto = subscribe`, `special_use`) ;
 3. relancez Dovecot, vérifiez `doveconf -n`, puis depuis `pc` : `openssl s_client -connect
-   imap.firm.tp:993` (avec le certificat de la partie 1 : `Verify return code: 0 (ok)`) et un dialogue à
+   imap.firm.tp:993` (avec le certificat de la partie 1 : `subject=CN=mail.firm.tp` et `Verify return
+   code: 0 (ok)` ; celui de Debian donne aussi ce code, mais `subject=CN=localhost`) et un dialogue à
    la main (`a LOGIN alice ...`, `b LIST "" "*"`, `c SELECT INBOX`, `d FETCH 1 BODY[HEADER]`, `e LOGOUT`) ;
    avec `nc mail.firm.tp 143`, essayez `a LOGIN` sans TLS ;
 4. configurez `mutt` sur `pc` (`~/.muttrc` : `set folder = imaps://alice@imap.firm.tp/`, `set spoolfile =
@@ -4940,7 +4970,8 @@ self-signed certificate (section @@ref:imap@@ of the Informations tab). Alice mu
 2. declare the special folders `Drafts`, `Sent`, `Trash` and `Junk`, created and subscribed
    automatically (`auto = subscribe`, `special_use`);
 3. restart Dovecot, check `doveconf -n`, then from `pc`: `openssl s_client -connect
-   imap.firm.tp:993` (with the certificate of part 1: `Verify return code: 0 (ok)`) and a dialogue by
+   imap.firm.tp:993` (with the certificate of part 1: `subject=CN=mail.firm.tp` and `Verify return code:
+   0 (ok)`; Debian's certificate gives this code too, but `subject=CN=localhost`) and a dialogue by
    hand (`a LOGIN alice ...`, `b LIST "" "*"`, `c SELECT INBOX`, `d FETCH 1 BODY[HEADER]`, `e LOGOUT`);
    with `nc mail.firm.tp 143`, try `a LOGIN` without TLS;
 4. configure `mutt` on `pc` (`~/.muttrc`: `set folder = imaps://alice@imap.firm.tp/`, `set spoolfile =
@@ -4971,9 +5002,9 @@ Une fois démarré :
 
 - `doveadm mailbox list -u alice` sur `mail` doit montrer les quatre dossiers, sans qu'aucun client ne
   les ait créés.
-- `Verify return code: 0 (ok)` depuis `pc` ne suffit pas : dans ce TP, le certificat de Debian donne la
-  même réponse. Regardez aussi la ligne `subject=` : `CN=mail.firm.tp`, et non `CN=localhost`. Avec un
-  certificat auto-signé à vous, le code est 18.
+- `subject=CN=localhost` depuis `pc` : Dovecot présente encore le certificat de Debian. Il n'a pas lu
+  votre fichier, ou n'a pas été relancé depuis. Avec un certificat auto-signé à vous, le code est 18 au
+  lieu de 0.
 - Tant que `imap.firm.tp` n'existe pas (partie 1), `mail.firm.tp` désigne la même machine.
 """: """
 **Hint 2.** If Dovecot does not start, `journalctl -u dovecot` gives the file, the line and the
@@ -4988,9 +5019,9 @@ Once it has started:
 
 - `doveadm mailbox list -u alice` on `mail` must show the four folders, without any client having
   created them.
-- `Verify return code: 0 (ok)` from `pc` is not enough: in this lab, Debian's certificate gives the same
-  answer. Also look at the line `subject=`: `CN=mail.firm.tp`, and not `CN=localhost`. With a
-  self-signed certificate of your own, the code is 18.
+- `subject=CN=localhost` from `pc`: Dovecot still presents Debian's certificate. It has not read your file,
+  or has not been restarted since. With a self-signed certificate of your own, the code is 18 instead
+  of 0.
 - As long as `imap.firm.tp` does not exist (part 1), `mail.firm.tp` designates the same machine.
 """,
         """
@@ -5498,13 +5529,13 @@ un message reçu par Bob avant de commencer. Tout le courrier de `firm.tp` sort 
 
 1. **SPF** : publiez sur `dns` l'enregistrement TXT de `firm.tp` autorisant **le MX du domaine** et
    refusant tout le reste (`-all`) ; vérifiez avec `dig TXT firm.tp`, envoyez un message par `mail` et
-   lisez le `Received-SPF:` chez Bob ; envoyez-en un depuis `laptop` directement à `mx.other.tp` avec
-   `--from alice@firm.tp` et comparez ;
+   lisez le `Received-SPF:` chez Bob ; envoyez-en un depuis `pc` directement à `mx.other.tp`, sans passer
+   par `mail` (`swaks --server mx.other.tp --from alice@firm.tp --to bob@other.tp`), et comparez ;
 2. **DKIM** : sur `mail`, créez une clé pour le sélecteur **`{selector}`** avec `opendkim-genkey`
    (répertoire `/etc/dkimkeys`, propriétaire `opendkim`), configurez `/etc/opendkim.conf` (domaine,
    sélecteur, clé, socket `inet:8891@localhost`, mode signature, les machines de `lan` dans
    `InternalHosts`), branchez le milter dans Postfix (`smtpd_milters`, `non_smtpd_milters`,
-   `milter_default_action = accept`), lancez OpenDKIM et relancez Postfix ;
+   `milter_default_action = accept`), puis relancez les deux (`systemctl restart opendkim postfix`) ;
 3. publiez la clé publique (fichier `{selector}.txt`) dans le DNS sous `{selector}._domainkey.firm.tp`
    (une seule ligne `local-data` entre apostrophes) et vérifiez avec `dig TXT` ; un message envoyé par
    `mail` à Bob doit porter un `DKIM-Signature:` et `mx.other.tp` doit noter `dkim=pass` ;
@@ -5517,13 +5548,13 @@ message received by Bob before starting. All the mail of `firm.tp` leaves throug
 
 1. **SPF**: publish on `dns` the TXT record of `firm.tp` authorising **the MX of the domain** and
    refusing everything else (`-all`); check with `dig TXT firm.tp`, send a message through `mail` and
-   read the `Received-SPF:` at Bob's; send one from `laptop` directly to `mx.other.tp` with
-   `--from alice@firm.tp` and compare;
+   read the `Received-SPF:` at Bob's; send one from `pc` directly to `mx.other.tp`, without going through
+   `mail` (`swaks --server mx.other.tp --from alice@firm.tp --to bob@other.tp`), and compare;
 2. **DKIM**: on `mail`, create a key for the selector **`{selector}`** with `opendkim-genkey`
    (directory `/etc/dkimkeys`, owner `opendkim`), configure `/etc/opendkim.conf` (domain, selector,
    key, socket `inet:8891@localhost`, signing mode, the machines of `lan` in `InternalHosts`), plug the
-   milter into Postfix (`smtpd_milters`, `non_smtpd_milters`, `milter_default_action = accept`), start
-   OpenDKIM and restart Postfix;
+   milter into Postfix (`smtpd_milters`, `non_smtpd_milters`, `milter_default_action = accept`), then
+   restart both (`systemctl restart opendkim postfix`);
 3. publish the public key (file `{selector}.txt`) in the DNS under `{selector}._domainkey.firm.tp`
    (a single `local-data` line between single quotes) and check with `dig TXT`; a message sent by
    `mail` to Bob must carry a `DKIM-Signature:` and `mx.other.tp` must record `dkim=pass`;
@@ -5548,30 +5579,33 @@ between single quotes, its value between double quotes.
   seulement ses chaînes entre guillemets, sur une ligne, sans parenthèses ni commentaire. Ne les
   réunissez pas en une seule : au-delà de 255 caractères, `unbound-checkconf` la refuse. Lancez-le avant
   chaque `reload`.
-- `systemctl enable --now opendkim` qui répond `no runlevel symlinks to modify` n'a rien démarré :
-  utilisez `systemctl restart opendkim`. `connect to Milter service ... Connection refused` dans
-  `/var/log/mail.log` de `mail` : il est arrêté, ou écoute encore sur le socket Unix de Debian.
+- `connect to Milter service ... Connection refused` dans `/var/log/mail.log` de `mail` : OpenDKIM est
+  arrêté (`systemctl status opendkim`), ou écoute encore sur le socket Unix de Debian, faute d'avoir été
+  relancé.
 - `external host pc.firm.tp attempted to send as firm.tp` : `lan` n'est pas dans `InternalHosts`. Un
   message signé donne `DKIM-Signature field added`. Chez Bob, `key not found in DNS` : la clé n'est pas
   publiée, ou pas sous ce nom.
-- Le message envoyé de `laptop` directement à `mx.other.tp` arrive sans `Received-SPF:` : ce serveur ne
-  contrôle pas les machines de `wan`. Et `opendkim-testkey` échoue dans ce TP même quand la clé est
-  bonne.
+- `Received-SPF: None` : l'enregistrement SPF n'est pas publié. Pas de `Received-SPF:` du tout : le message
+  vient d'une machine de `wan`, comme `laptop`, et `mx.other.tp` ne contrôle pas celles-là ; envoyez-le de
+  `pc`.
+- `opendkim-testkey` échoue alors que `dig` montre la bonne clé : il n'atteint pas le DNS du TP. La
+  section @@ref:spf-dkim@@ dit pourquoi ; votre signature n'en dépend pas.
 """: """
 **Hint 2.**
 
 - Copied as it is, `{selector}.txt` breaks the configuration (`newline inside quoted string`): keep only
   its strings between double quotes, on one line, without parentheses or comment. Do not join them into
   one: beyond 255 characters, `unbound-checkconf` refuses it. Run it before each `reload`.
-- `systemctl enable --now opendkim` that answers `no runlevel symlinks to modify` has started nothing:
-  use `systemctl restart opendkim`. `connect to Milter service ... Connection refused` in
-  `/var/log/mail.log` of `mail`: it is stopped, or still listens on Debian's Unix socket.
+- `connect to Milter service ... Connection refused` in `/var/log/mail.log` of `mail`: OpenDKIM is stopped
+  (`systemctl status opendkim`), or still listens on Debian's Unix socket because it has not been
+  restarted.
 - `external host pc.firm.tp attempted to send as firm.tp`: `lan` is not in `InternalHosts`. A signed
   message gives `DKIM-Signature field added`. In Bob's mailbox, `key not found in DNS`: the key is not
   published, or not under this name.
-- The message sent from `laptop` directly to `mx.other.tp` arrives without `Received-SPF:`: this server
-  does not check the machines of `wan`. And `opendkim-testkey` fails in this lab even when the key is
-  right.
+- `Received-SPF: None`: the SPF record is not published. No `Received-SPF:` at all: the message comes from
+  a machine of `wan`, such as `laptop`, and `mx.other.tp` does not check those; send it from `pc`.
+- `opendkim-testkey` fails while `dig` shows the right key: it does not reach the DNS of this lab. Section
+  @@ref:spf-dkim@@ says why; your signature does not depend on it.
 """,
         """
 **Indice 3.** Sur `mail` :

@@ -4,6 +4,7 @@ grading contract (each program on its own runs, ssh-report's report, status and 
 half points, the order of the lines), the texts, and, where gawk is installed, the reference programs and the
 classic mistakes run for real.
 """
+import dataclasses
 import os
 import random
 import re
@@ -278,9 +279,11 @@ class TestStates:
         check = h.files(ops, 1, 'bastion')[lab.CHECK]
         status = lab.report_of(samples[lab.AUTH_LOG], data)[1]
         assert status == 1 and f"check ssh-report /usr/local/bin/ssh-report /root/awk/expected/ssh-report.out no 1 " \
-                               f"ssh-report {lab.AUTH_LOG}" in check
+                               f"on_terminal ssh-report {lab.AUTH_LOG}\n" in check
         assert ("check ssh-report-rotated /usr/local/bin/ssh-report /root/awk/expected/ssh-report-rotated.out no 0 "
-                f"ssh-report {lab.AUTH_LOG_OLD}") in check
+                f"on_terminal ssh-report {lab.AUTH_LOG_OLD}\n") in check
+        assert 'script -qec' in check and 'on_terminal awk' not in check                # ssh-report alone
+        assert not any('script -qec' in h.files(ops, 1, m)[lab.CHECK] for m in ('app', 'admin'))
         assert h.files(ops, 1, 'bastion')['/root/awk/expected/ssh-report-rotated.out'] == lab.ref_report(
             samples[lab.AUTH_LOG_OLD], data)
         assert [e.name for e in lab.check_entries(data, 'bastion')] == ['ssh-report', 'ssh-report-rotated', 'sessions']
@@ -434,6 +437,9 @@ MISTAKES = [
     ('ssh-report', lambda s: s.replace('(password|publickey)', 'publickey'), {1}),  # the second log: no login
     ('ssh-report', lambda s: s.replace('invalid[$(NF - 5)] = 1', 'invalid[n_invalid++] = 1'), {1, 2}),
     ('ssh-report', lambda s: s.replace('accepted + 0', 'accepted'), {2}),
+    # on a terminal the sorted lines come last (the same runs into a file are right)
+    ('ssh-report', lambda s: s.replace('    close("sort -k2,2nr")                    # the sorted lines before what follows\n',
+                                       ''), {1, 2}),
     ('assets', lambda s: s.replace('BEGIN { FPAT = "([^,]*)|(\\"[^\\"]*\\")" }', 'BEGIN { FS = "," }'), {1, 2}),
     ('sessions', lambda s: s.replace('$3 == "disconnect" && ($4 in since)', '$3 == "disconnect"'), {1, 2}),
 ]
@@ -457,8 +463,7 @@ class TestWithGawk:
 
     def runs(self, lab, tmp_path, d, machine):
         files, _, cases = lab.machine_cases(d, machine)
-        cases = [pc.ProgramCase(c.key, self.local(lab, tmp_path, c.command), c.expected, c.ordered, c.status)
-                 for c in cases]
+        cases = [dataclasses.replace(c, command=self.local(lab, tmp_path, c.command)) for c in cases]
         env = dict(os.environ, PATH=f"{tmp_path / 'bin'}:{os.path.dirname(GAWK)}:/usr/bin:/bin", LC_ALL='C')
         out = subprocess.run(['sh', '-c', pc.check_cmd(files, cases)], capture_output=True, text=True, env=env,
                              timeout=120).stdout
@@ -516,12 +521,14 @@ class TestSamples:
 
 class TestReplay:
     """Live captures of live_review.py (x08, 2026-12-19, sysreseval/base13:1.38 under the Podman engine, recorded
-    again when the second hidden auth.log lost its accepted logins; those of 2026-12-15 on x27 / x28 gave the same
-    verdicts with Kathara too): tests/mock_data/awk2/<kind>.json. variants.json: programs written another way
+    again when the second hidden auth.log lost its accepted logins, and on 2026-12-23 when ssh-report was run on a
+    terminal; those of 2026-12-15 on x27 / x28 gave the same verdicts with Kathara too):
+    tests/mock_data/awk2/<kind>.json. variants.json: programs written another way
     (index() for the month, sub() for the INI, match() for SRC=, split() of a record, PROCINFO and a function in
     ssh-report, FPAT with "[^"]+"), mask.awk with sub() for one key, over.awk comparing strings, ssh-report without
     its execute bit and printing the accepted logins without + 0 (the report of the second log and its status
-    lost), sessions.awk without the (user in since) test."""
+    lost), sessions.awk without the (user in since) test. noclose.json: the same with an executable ssh-report that
+    pipes into sort and never closes it."""
 
     def test_untouched(self, lab, tmp_pub_dir):
         grade, _, captured = h.replay_capture(lab, FILE, 'untouched')
@@ -542,6 +549,16 @@ class TestReplay:
         assert {e.title: e.grade for e in grade.get_grade_list() if e.grade != e.max_grade} == {
             'mask': 0, 'over': 0, 'report': 3, 'exit_status': 1, 'run_by_name': 0, 'sessions': 0}
         assert h.totals(grade) == (20, TOTAL, 2) and tuple(captured['total']) == (20, 2)
+
+    def test_a_report_without_close(self, lab, tmp_pub_dir):
+        # the programs of the variants, but an ssh-report that never closes its sort: on the terminal of the
+        # evaluation the sorted lines come last, no report is right
+        grade, _, captured = h.replay_capture(lab, FILE, 'noclose')
+        out = next(iter(captured['outputs']['bastion 1'].values()))[0]
+        assert re.search(r'failed logins by address\naccepted logins 2\ninvalid users 2\n[0-9.]+ \d+\n', out)
+        assert {e.title: e.grade for e in grade.get_grade_list() if e.grade != e.max_grade} == {
+            'mask': 0, 'over': 0, 'report': 0, 'exit_status': 0, 'run_by_name': 0, 'sessions': 0}
+        assert h.totals(grade) == tuple(captured['total'][:1]) + (TOTAL, captured['total'][1])
 
     def test_the_status_of_the_report(self, lab, tmp_pub_dir):
         # the report of the first log printed right but with the status 0: only that status is lost

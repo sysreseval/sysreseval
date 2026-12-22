@@ -881,8 +881,8 @@ workstation: `wireshark` started on `client` shows on your screen.
 - `iperf3` is installed everywhere; no server runs at the start: start one (`iperf3 -s -D`) wherever you
   need it, routers included.
 - **Measure before you configure**: some answers describe the network as it is at the start.
-- The links between the machines are software switches: about 40 to 50 Mbit/s at most, depending on the
-  load of your workstation. The rates of this network are all lower.
+- The links between the machines are emulated by software: from about 40 Mbit/s to several Gbit/s,
+  depending on your workstation and its load. The rates of this network are all lower.
 
 **What the evaluation does.** At each evaluation, the TCP buffer sizes of `client` and `server`, the
 congestion control of `nas` and the `tc` configuration of `cpe` are read, as they are at that moment, and
@@ -2240,8 +2240,8 @@ workstation: `wireshark` started on `client` shows on your screen.
 - `iperf3` is installed everywhere; no server runs at the start: start one (`iperf3 -s -D`) wherever you
   need it, routers included.
 - **Measure before you configure**: some answers describe the network as it is at the start.
-- The links between the machines are software switches: about 40 to 50 Mbit/s at most, depending on the
-  load of your workstation. The rates of this network are all lower.
+- The links between the machines are emulated by software: from about 40 Mbit/s to several Gbit/s,
+  depending on your workstation and its load. The rates of this network are all lower.
 
 **What the evaluation does.** At each evaluation, the TCP buffer sizes of `client` and `server`, the
 congestion control of `nas` and the `tc` configuration of `cpe` are read, as they are at that moment, and
@@ -2298,8 +2298,8 @@ une interface vers votre poste de travail : `wireshark` lancé sur `client` s'af
 - `iperf3` est installé partout ; aucun serveur ne tourne au départ : lancez-en un (`iperf3 -s -D`)
   partout où vous en avez besoin, routeurs compris.
 - **Mesurez avant de configurer** : certaines réponses décrivent le réseau tel qu'il est au départ.
-- Les liens entre les machines sont des commutateurs logiciels : 40 à 50 Mbit/s au plus environ, selon la
-  charge de votre poste. Les débits de ce réseau sont tous inférieurs.
+- Les liens entre les machines sont émulés par logiciel : d'environ 40 Mbit/s à plusieurs Gbit/s, selon
+  votre poste et sa charge. Les débits de ce réseau sont tous inférieurs.
 
 **Ce que fait l'évaluation.** À chaque évaluation, les tailles des tampons TCP de `client` et `server`, le
 contrôle de congestion de `nas` et la configuration `tc` de `cpe` sont lus, tels qu'ils sont à ce

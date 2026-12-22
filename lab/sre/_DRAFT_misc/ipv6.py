@@ -564,7 +564,8 @@ systemctl restart radvd                # relancer après CHAQUE modification
 pidof radvd                            # tourne-t-il ?
 ```
 
-radvd exige que le routage IPv6 soit actif (`net.ipv6.conf.all.forwarding=1`). Pour vérifier ce
+Activez aussi le routage IPv6 (`net.ipv6.conf.all.forwarding=1`) : sans lui, radvd s'annonce quand
+même, et les hôtes prennent une route par défaut vers une machine qui ne relaie rien. Pour vérifier ce
 qu'il annonce : `tcpdump -n -v -i eth2 'icmp6 and ip6[40] == 134'` sur le routeur, ou sur un hôte
 `ip -6 addr` / `ip -6 route` quelques secondes plus tard.
 """)
@@ -921,8 +922,8 @@ l'inspection : un pare-feu peut rejeter les fragments autres que le premier (`ex
 | `ping -6` : `Destination unreachable: Address unreachable` | la destination est sur le lien mais ne répond pas aux NS (adresse fausse, machine éteinte, interface sans adresse) | `ip -6 neigh` (`FAILED`), `ip -6 addr` sur la cible |
 | l'adresse ajoutée ne répond pas la première seconde | DAD en cours (`tentative`) | `ip -6 addr` |
 | adresse marquée `dadfailed` | une autre machine a déjà cette adresse | `ip -6 neigh`, captures de NA |
-| `Invalid argument` à `ip -6 route add default via fe80::…` | prochain saut de lien local sans `dev` | ajouter `dev ethN` |
-| `pc1` n'a pas d'adresse automatique | pas d'annonce (radvd arrêté, `forwarding=0` sur le routeur, préfixe sans drapeau A), ou `accept_ra` / `autoconf` à 0 | `pidof radvd`, `tcpdump icmp6` sur le routeur, `sysctl net.ipv6.conf.eth0` |
+| `Egress device not specified` à `ip -6 route add default via fe80::…` | prochain saut de lien local sans `dev` | ajouter `dev ethN` |
+| `pc1` n'a pas d'adresse automatique | pas d'annonce (radvd arrêté), préfixe sans drapeau A, ou `accept_ra` / `autoconf` à 0 | `pidof radvd`, `tcpdump icmp6` sur le routeur, `sysctl net.ipv6.conf.eth0` |
 | `pc1` a une adresse mais pas de route par défaut | durée de vie du routeur nulle (`AdvDefaultLifetime 0`) | capture du RA |
 | `pc1` a une adresse mais ne résout aucun nom | aucun système ne lit RDNSS ici ; DNS par DHCPv6 (drapeau O) | `/etc/resolv.conf` |
 | `dhcpd -6` ne démarre pas : `No subnet6 declaration for eth0` | l'interface n'a pas d'adresse globale dans un `subnet6` | `ip -6 addr` sur le serveur, `dhcpd6.conf` |
@@ -1709,8 +1710,9 @@ les échos et, en cas d'erreur, le type ICMPv6 que renvoie le routeur qui n'a pa
 
 Enfin, rendez la configuration IPv6 de `m1` et de `r1` **persistante** dans `/etc/network/interfaces`
 (bloc `iface ethN inet6 static`, voir le cours ; les blocs `inet` IPv4 y sont déjà), et vérifiez
-qu'elle s'applique : `ifdown eth0; ifup eth0` sur `m1` (sur `r1`, `ifdown eth1; ifup eth1`), puis
-`ip -6 addr` et `ip -6 route`.
+qu'elle s'applique : `ifdown --force eth0; ifup eth0` sur `m1` (sur `r1`, `ifdown --force eth1; ifup eth1`),
+puis `ip -6 addr` et `ip -6 route`. `--force` est nécessaire la première fois : les adresses ont été posées
+sans `ifup`, qui ne considère donc pas l'interface comme configurée.
 """)
             + hint(tr("""
 **Indice 1.** Les commandes, l'activation du routage et le fichier `/etc/network/interfaces` en double
@@ -1724,9 +1726,8 @@ pile sont dans la section @@ref:routing@@ ; les adresses, dans le plan d'adressa
   passerelle n'est dans aucun réseau connecté de la machine.
 - Si `m1` joint `r1_wan1` mais pas `wan_wan1`, `r1` ne route pas : vérifiez son `forwarding`. Un hôte,
   lui, doit garder le sien à 0.
-- Le premier `ifdown eth0` répond `interface eth0 not configured` et `ifup` échoue sur
-  `Address already assigned` : l'adresse a été posée à la main, `ifupdown` ne le sait pas. Lancez une
-  fois `ifdown --force eth0` avant `ifup eth0`.
+- `ifdown eth0` répond `interface eth0 not configured` et `ifup` échoue sur `Address already assigned` ?
+  Il manque `--force` à `ifdown` : l'adresse a été posée à la main, `ifupdown` ne le sait pas.
 - Le bloc `inet6` s'ajoute sous le bloc `inet`, sans second `auto`. Sur `r1` il en faut un par
   interface, mais une seule ligne `gateway` : celle de `eth1`.
 """), level=2)
@@ -2010,8 +2011,9 @@ Une dizaine de secondes plus tard, sur `pc1` : `ip -6 addr` et `ip -6 route`.
 {radvd}
 ```
 
-puis `radvd -c`, `systemctl restart radvd`, `pidof radvd` (le routage IPv6 de la partie 2 doit être
-actif : radvd refuse de fonctionner sans).
+puis `radvd -c`, `systemctl restart radvd`, `pidof radvd`. Le routage IPv6 de la partie 2 doit être
+actif sur `r2` : sans lui, radvd s'annonce quand même et `pc1` a son adresse et sa route par défaut, mais
+ne joint aucune machine hors de `lan3`.
 
 - `pc1` obtient `{pc1}/64` (EUI-64 de sa MAC `{mac_pc1}` : `ff:fe` au milieu, bit U/L inversé) marquée
   `dynamic mngtmpaddr`, et `default via {ll_r2} dev eth0 proto ra metric 1024 expires …` : le prochain
@@ -2348,8 +2350,8 @@ puis `systemctl restart isc-dhcp-server`. Enfin, sur `pc2`, `dhclient -6 -D LL -
 ```
 
 puis `systemctl restart radvd` sur `r2`, `systemctl restart isc-dhcp-server` sur `srv`, et sur `pc2`
-`dhclient -6 -D LL -v eth0` : `XMT: Solicit`, `RCV: Advertise`, `XMT: Request`, `RCV: Reply`, `bound to
-{pool_min}…` (une adresse de la plage, en `/128`, `valid_lft {lease6}sec`).
+`dhclient -6 -D LL -v eth0` : `XMT: Solicit`, `RCV: Advertise`, `XMT: Request`, `RCV: Reply`, `Bound to
+lease` ; `ip -6 addr` montre une adresse de la plage, en `/128`, `valid_lft {lease6}sec`.
 
 - La route par défaut de `pc2` est `via {ll_r2} … proto ra` : DHCPv6 n'en donne jamais.
 - DUID-LL de `pc2` : `{pc2_duid}` (`00:03` + `00:01` + MAC `{mac_pc2}`) ; le journal de `srv` l'écrit en
@@ -2429,8 +2431,9 @@ dans leur ordre : il y en a quatre.
 
 1. Sur `srv`, déclarez un bloc `host` identifié par le DUID de `pc2` (`host-identifier option
    dhcp6.client-id …`) avec `fixed-address6`, et relancez le service.
-2. Sur `pc2`, libérez l'adresse (`dhclient -6 -D LL -r eth0`) puis redemandez-en une
-   (`dhclient -6 -D LL -v eth0`) : vérifiez `ip -6 addr` et le journal de `srv`.
+2. Sur `pc2`, libérez l'adresse (`dhclient -6 -D LL -r eth0`), supprimez le fichier de baux
+   (`rm /var/lib/dhcp/dhclient6.leases` : le client y relit son ancienne adresse et la redemande), puis
+   demandez une adresse (`dhclient -6 -D LL -v eth0`) : vérifiez `ip -6 addr` et le journal de `srv`.
 """).format(pc2_fixe=d6.pc2_fixe.ip)
             + hint(tr("""
 **Indice 1.** Un bloc `host` complet est dans l'exemple de `dhcpd6.conf` de la section
@@ -2476,9 +2479,12 @@ dhclient -6 -D LL -v eth0
 {conf}
 ```
 
-puis `systemctl restart isc-dhcp-server` ; sur `pc2`, `dhclient -6 -D LL -r eth0` puis
-`dhclient -6 -D LL -v eth0` : `bound to {pc2_fixe}`.
+puis `systemctl restart isc-dhcp-server` ; sur `pc2`, `dhclient -6 -D LL -r eth0`,
+`rm /var/lib/dhcp/dhclient6.leases` puis `dhclient -6 -D LL -v eth0` : `ip -6 addr` montre
+`{pc2_fixe}/128`.
 
+- Piège : sans le `rm`, le client relit son ancienne adresse dans ce fichier, la redemande
+  (`Request address`) et l'obtient de nouveau.
 - Piège : le DUID est conservé dans `/var/lib/dhcp/dhclient6.leases` ; un client lancé une première fois
   sans `-D LL` garde son DUID-LLT et la réservation ne s'applique pas (le journal de `srv` montre le DUID
   reçu). Remède : libérer, `pkill dhclient`, supprimer le fichier de baux, relancer avec `-D LL`.
@@ -2605,7 +2611,8 @@ Les liens de l'opérateur (`wan`) ont un MTU inférieur à 1500. Dans cette part
    la demande) ? Comparez avec `ping -4 -c 2 -s 3000 m2` : en IPv4 `wan` refragmente ce que `m1` a
    déjà découpé en 1500 et le premier essai réussit.
 4. Déduisez-en le MSS TCP qu'un hôte devrait annoncer en IPv6 pour que ses segments traversent
-   l'opérateur, et vérifiez-le pendant un `iperf3 -6 -c m2` (`iperf3 -s` sur `m2`) avec `ss -ti` sur `m1`.
+   l'opérateur, et vérifiez-le pendant un `iperf3 -6 -c m2` (`iperf3 -s` sur `m2`) avec
+   `ss -6 -ti dst m2` sur `m1`.
 """)
             + hint(tr("""
 **Indice 1.** La section @@ref:mtu@@ décrit les deux messages d'erreur, le cache de PMTU, la
@@ -2621,7 +2628,7 @@ fragmentation par la source et le calcul du MSS ; son tableau compare les deux f
 - Pour la dichotomie en IPv6, partez de deux tailles sûres : 1232 passe toujours (tout lien IPv6 accepte
   1280 octets), 1452 échoue.
 - À l'étape 3, videz aussi le cache de `m2` : c'est sa réponse qui se perd au deuxième essai.
-- À l'étape 4, `ss -ti dst m2` ne montre que les connexions IPv4 : ajoutez `-6`.
+- À l'étape 4, n'oubliez pas `-6` : `ss -ti dst m2` ne montre que les connexions IPv4.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `m1`, le MTU de l'opérateur est écrit dans les deux messages d'erreur et par
@@ -2660,7 +2667,7 @@ ip -6 route get {m2v6}  # ... expires ...sec mtu {n}
 tracepath -6 -n m2  # Resume: pmtu {n} hops 4 back 4
 ping -6 -c 1 -M do -s {charge6} m2  # passe : {charge6} + 48 = {n} (IPv4 : {charge4} + 28 = {n})
 ping -6 -c 1 -M do -s {charge61} m2  # refusé
-ping -6 -c 4 -s 3000 m2  # deux essais perdus, puis des réponses
+ping -6 -c 4 -s 3000 m2  # un ou deux essais perdus, puis des réponses
 ping -4 -c 2 -s 3000 m2  # réussit dès le premier essai
 ```
 
@@ -2672,7 +2679,7 @@ ping -4 -c 2 -s 3000 m2  # réussit dès le premier essai
   de `m2`, aussi grosse, est perdue à son tour : `m2` doit lui aussi apprendre le PMTU. Les essais suivants
   passent.
 - En IPv4 `m1` découpe en 1500 puis `wan` refragmente : aucun apprentissage n'est nécessaire.
-- MSS IPv6 : {n} − 60 = **{mss6}** ; `ss -ti` affiche 12 octets de moins (option *timestamps*).
+- MSS IPv6 : {n} − 60 = **{mss6}** ; `ss -6 -ti dst m2` affiche 12 octets de moins (option *timestamps*).
 """).format(n=n, charge6=charge6, charge61=charge6 + 1, charge4=charge4, mss6=mss6,
             frag6=(n - pmtu.IPV6_HDR - 8) // 8 * 8, m2v6=d6.m2.ip, wan1v6=d6.wan_wan1.ip, wan1v4=d4.wan_wan1.ip)),
         )
@@ -2761,8 +2768,8 @@ Dans chaque famille le premier `ping` passe et le second est refusé. Pour les f
    les deux transferts passent.
 2. Appliquez l'état **`trou_noir`** (onglet *Appliquer une configuration*). Vérifiez que
    `ping -6 m2` et `ping -4 m2` passent toujours, puis relancez `timeout 20 iperf3 -6 -c m2 -t 5`
-   et la même chose en `-4` : observez le gel, `ss -ti dst m2` (retransmissions) et
-   `tcpdump -n -i eth1 'ip6 or icmp'` sur `r1`.
+   et la même chose en `-4` : observez le gel, `ss -6 -ti dst m2` ou `ss -4 -ti dst m2`
+   (retransmissions) et `tcpdump -n -i eth1 'ip6 or icmp'` sur `r1`.
 3. Corrigez le problème **sur `r1` et/ou `r2`, pour les deux familles** : MSS clamping nftables
    (`meta nfproto ipv4` / `ipv6`, ou une règle commune), ou MTU réduit sur les interfaces tournées
    vers l'opérateur. Vérifiez que les deux transferts passent de nouveau et, dans une capture des
@@ -2781,7 +2788,7 @@ fin de la section @@ref:mtu@@ ; les deux lignes sur `iperf3` du tableau de la se
 
 - Testez **chaque** famille : avec la seule règle `meta nfproto ipv4`, `iperf3 -4` repart et `iperf3 -6`
   reste à `0.00 Bytes`.
-- `ss -ti dst m2` ne montre que les connexions IPv4 : `ss -6 -ti dst m2` pour l'autre famille.
+- `ss -ti dst m2`, sans `-6`, ne montre que les connexions IPv4.
 - Dans la capture des SYN sur `eth1` de `r1`, seul le SYN de `m1` porte la nouvelle valeur ; la réponse
   de `m2` y passe avant la règle de `r1`, avec l'ancienne.
 - Une règle tapée deux fois est présente deux fois : relisez `nft list ruleset`, et repartez de
@@ -3650,7 +3657,8 @@ systemctl restart radvd                # relancer après CHAQUE modification
 pidof radvd                            # tourne-t-il ?
 ```
 
-radvd exige que le routage IPv6 soit actif (`net.ipv6.conf.all.forwarding=1`). Pour vérifier ce
+Activez aussi le routage IPv6 (`net.ipv6.conf.all.forwarding=1`) : sans lui, radvd s'annonce quand
+même, et les hôtes prennent une route par défaut vers une machine qui ne relaie rien. Pour vérifier ce
 qu'il annonce : `tcpdump -n -v -i eth2 'icmp6 and ip6[40] == 134'` sur le routeur, ou sur un hôte
 `ip -6 addr` / `ip -6 route` quelques secondes plus tard.
 """: """
@@ -3733,7 +3741,8 @@ systemctl restart radvd                # restart after EACH change
 pidof radvd                            # is it running?
 ```
 
-radvd requires IPv6 routing to be on (`net.ipv6.conf.all.forwarding=1`). To check what it
+Turn IPv6 routing on too (`net.ipv6.conf.all.forwarding=1`): without it, radvd advertises the router
+all the same, and the hosts take a default route to a machine that forwards nothing. To check what it
 advertises: `tcpdump -n -v -i eth2 'icmp6 and ip6[40] == 134'` on the router, or on a host
 `ip -6 addr` / `ip -6 route` a few seconds later.
 """,
@@ -4417,8 +4426,8 @@ firewall may reject the fragments other than the first one (`exthdr frag`).
 | `ping -6` : `Destination unreachable: Address unreachable` | la destination est sur le lien mais ne répond pas aux NS (adresse fausse, machine éteinte, interface sans adresse) | `ip -6 neigh` (`FAILED`), `ip -6 addr` sur la cible |
 | l'adresse ajoutée ne répond pas la première seconde | DAD en cours (`tentative`) | `ip -6 addr` |
 | adresse marquée `dadfailed` | une autre machine a déjà cette adresse | `ip -6 neigh`, captures de NA |
-| `Invalid argument` à `ip -6 route add default via fe80::…` | prochain saut de lien local sans `dev` | ajouter `dev ethN` |
-| `pc1` n'a pas d'adresse automatique | pas d'annonce (radvd arrêté, `forwarding=0` sur le routeur, préfixe sans drapeau A), ou `accept_ra` / `autoconf` à 0 | `pidof radvd`, `tcpdump icmp6` sur le routeur, `sysctl net.ipv6.conf.eth0` |
+| `Egress device not specified` à `ip -6 route add default via fe80::…` | prochain saut de lien local sans `dev` | ajouter `dev ethN` |
+| `pc1` n'a pas d'adresse automatique | pas d'annonce (radvd arrêté), préfixe sans drapeau A, ou `accept_ra` / `autoconf` à 0 | `pidof radvd`, `tcpdump icmp6` sur le routeur, `sysctl net.ipv6.conf.eth0` |
 | `pc1` a une adresse mais pas de route par défaut | durée de vie du routeur nulle (`AdvDefaultLifetime 0`) | capture du RA |
 | `pc1` a une adresse mais ne résout aucun nom | aucun système ne lit RDNSS ici ; DNS par DHCPv6 (drapeau O) | `/etc/resolv.conf` |
 | `dhcpd -6` ne démarre pas : `No subnet6 declaration for eth0` | l'interface n'a pas d'adresse globale dans un `subnet6` | `ip -6 addr` sur le serveur, `dhcpd6.conf` |
@@ -4439,8 +4448,8 @@ firewall may reject the fragments other than the first one (`exthdr frag`).
 | `ping -6`: `Destination unreachable: Address unreachable` | the destination is on the link but does not answer the NSs (wrong address, machine down, interface without an address) | `ip -6 neigh` (`FAILED`), `ip -6 addr` on the target |
 | the added address does not answer during the first second | DAD in progress (`tentative`) | `ip -6 addr` |
 | address marked `dadfailed` | another machine already has this address | `ip -6 neigh`, captures of NAs |
-| `Invalid argument` on `ip -6 route add default via fe80::…` | link-local next hop without `dev` | add `dev ethN` |
-| `pc1` has no automatic address | no advertisement (radvd stopped, `forwarding=0` on the router, prefix without the A flag), or `accept_ra` / `autoconf` at 0 | `pidof radvd`, `tcpdump icmp6` on the router, `sysctl net.ipv6.conf.eth0` |
+| `Egress device not specified` on `ip -6 route add default via fe80::…` | link-local next hop without `dev` | add `dev ethN` |
+| `pc1` has no automatic address | no advertisement (radvd stopped), prefix without the A flag, or `accept_ra` / `autoconf` at 0 | `pidof radvd`, `tcpdump icmp6` on the router, `sysctl net.ipv6.conf.eth0` |
 | `pc1` has an address but no default route | router lifetime zero (`AdvDefaultLifetime 0`) | capture of the RA |
 | `pc1` has an address but resolves no name | nothing reads RDNSS here; DNS through DHCPv6 (O flag) | `/etc/resolv.conf` |
 | `dhcpd -6` does not start: `No subnet6 declaration for eth0` | the interface has no global address in a `subnet6` | `ip -6 addr` on the server, `dhcpd6.conf` |
@@ -4950,8 +4959,9 @@ les échos et, en cas d'erreur, le type ICMPv6 que renvoie le routeur qui n'a pa
 
 Enfin, rendez la configuration IPv6 de `m1` et de `r1` **persistante** dans `/etc/network/interfaces`
 (bloc `iface ethN inet6 static`, voir le cours ; les blocs `inet` IPv4 y sont déjà), et vérifiez
-qu'elle s'applique : `ifdown eth0; ifup eth0` sur `m1` (sur `r1`, `ifdown eth1; ifup eth1`), puis
-`ip -6 addr` et `ip -6 route`.
+qu'elle s'applique : `ifdown --force eth0; ifup eth0` sur `m1` (sur `r1`, `ifdown --force eth1; ifup eth1`),
+puis `ip -6 addr` et `ip -6 route`. `--force` est nécessaire la première fois : les adresses ont été posées
+sans `ifup`, qui ne considère donc pas l'interface comme configurée.
 """: """
 Deploy IPv6 on the rest of the static machines, following the addressing plan:
 
@@ -4970,8 +4980,9 @@ the echoes and, in case of error, the ICMPv6 type sent back by the router that h
 
 Finally, make the IPv6 configuration of `m1` and `r1` **persistent** in `/etc/network/interfaces`
 (stanza `iface ethN inet6 static`, see the course; the IPv4 `inet` stanzas are already there), and check
-that it applies: `ifdown eth0; ifup eth0` on `m1` (on `r1`, `ifdown eth1; ifup eth1`), then
-`ip -6 addr` and `ip -6 route`.
+that it applies: `ifdown --force eth0; ifup eth0` on `m1` (on `r1`, `ifdown --force eth1; ifup eth1`),
+then `ip -6 addr` and `ip -6 route`. `--force` is needed the first time: the addresses were set without
+`ifup`, which therefore does not consider the interface as configured.
 """,
     """
 **Indice 1.** Les commandes, l'activation du routage et le fichier `/etc/network/interfaces` en double
@@ -4989,9 +5000,8 @@ organisation of the lab; the symptoms, in the table of section @@ref:troubleshoo
   passerelle n'est dans aucun réseau connecté de la machine.
 - Si `m1` joint `r1_wan1` mais pas `wan_wan1`, `r1` ne route pas : vérifiez son `forwarding`. Un hôte,
   lui, doit garder le sien à 0.
-- Le premier `ifdown eth0` répond `interface eth0 not configured` et `ifup` échoue sur
-  `Address already assigned` : l'adresse a été posée à la main, `ifupdown` ne le sait pas. Lancez une
-  fois `ifdown --force eth0` avant `ifup eth0`.
+- `ifdown eth0` répond `interface eth0 not configured` et `ifup` échoue sur `Address already assigned` ?
+  Il manque `--force` à `ifdown` : l'adresse a été posée à la main, `ifupdown` ne le sait pas.
 - Le bloc `inet6` s'ajoute sous le bloc `inet`, sans second `auto`. Sur `r1` il en faut un par
   interface, mais une seule ligne `gateway` : celle de `eth1`.
 """: """
@@ -5001,9 +5011,8 @@ organisation of the lab; the symptoms, in the table of section @@ref:troubleshoo
   is in none of the connected networks of the machine.
 - If `m1` reaches `r1_wan1` but not `wan_wan1`, `r1` does not route: check its `forwarding`. A host must
   keep its own at 0.
-- The first `ifdown eth0` answers `interface eth0 not configured` and `ifup` fails on
-  `Address already assigned`: the address was set by hand, `ifupdown` does not know it. Run
-  `ifdown --force eth0` once before `ifup eth0`.
+- `ifdown eth0` answers `interface eth0 not configured` and `ifup` fails on `Address already assigned`?
+  `ifdown` lacks `--force`: the address was set by hand, `ifupdown` does not know it.
 - The `inet6` stanza is added under the `inet` one, without a second `auto`. On `r1` there must be one
   per interface, but a single `gateway` line: that of `eth1`.
 """,
@@ -5401,8 +5410,9 @@ About ten seconds later, on `pc1`: `ip -6 addr` and `ip -6 route`.
 {radvd}
 ```
 
-puis `radvd -c`, `systemctl restart radvd`, `pidof radvd` (le routage IPv6 de la partie 2 doit être
-actif : radvd refuse de fonctionner sans).
+puis `radvd -c`, `systemctl restart radvd`, `pidof radvd`. Le routage IPv6 de la partie 2 doit être
+actif sur `r2` : sans lui, radvd s'annonce quand même et `pc1` a son adresse et sa route par défaut, mais
+ne joint aucune machine hors de `lan3`.
 
 - `pc1` obtient `{pc1}/64` (EUI-64 de sa MAC `{mac_pc1}` : `ff:fe` au milieu, bit U/L inversé) marquée
   `dynamic mngtmpaddr`, et `default via {ll_r2} dev eth0 proto ra metric 1024 expires …` : le prochain
@@ -5421,8 +5431,9 @@ actif : radvd refuse de fonctionner sans).
 {radvd}
 ```
 
-then `radvd -c`, `systemctl restart radvd`, `pidof radvd` (the IPv6 routing of part 2 must be
-on: radvd refuses to work without it).
+then `radvd -c`, `systemctl restart radvd`, `pidof radvd`. The IPv6 routing of part 2 must be on
+on `r2`: without it, radvd advertises all the same and `pc1` has its address and its default route, but
+reaches no machine outside `lan3`.
 
 - `pc1` gets `{pc1}/64` (EUI-64 of its MAC `{mac_pc1}`: `ff:fe` in the middle, U/L bit inverted) marked
   `dynamic mngtmpaddr`, and `default via {ll_r2} dev eth0 proto ra metric 1024 expires …`: the next
@@ -5874,8 +5885,8 @@ then `systemctl restart isc-dhcp-server`. Finally, on `pc2`, `dhclient -6 -D LL 
 ```
 
 puis `systemctl restart radvd` sur `r2`, `systemctl restart isc-dhcp-server` sur `srv`, et sur `pc2`
-`dhclient -6 -D LL -v eth0` : `XMT: Solicit`, `RCV: Advertise`, `XMT: Request`, `RCV: Reply`, `bound to
-{pool_min}…` (une adresse de la plage, en `/128`, `valid_lft {lease6}sec`).
+`dhclient -6 -D LL -v eth0` : `XMT: Solicit`, `RCV: Advertise`, `XMT: Request`, `RCV: Reply`, `Bound to
+lease` ; `ip -6 addr` montre une adresse de la plage, en `/128`, `valid_lft {lease6}sec`.
 
 - La route par défaut de `pc2` est `via {ll_r2} … proto ra` : DHCPv6 n'en donne jamais.
 - DUID-LL de `pc2` : `{pc2_duid}` (`00:03` + `00:01` + MAC `{mac_pc2}`) ; le journal de `srv` l'écrit en
@@ -5898,8 +5909,8 @@ puis `systemctl restart radvd` sur `r2`, `systemctl restart isc-dhcp-server` sur
 ```
 
 then `systemctl restart radvd` on `r2`, `systemctl restart isc-dhcp-server` on `srv`, and on `pc2`
-`dhclient -6 -D LL -v eth0`: `XMT: Solicit`, `RCV: Advertise`, `XMT: Request`, `RCV: Reply`, `bound to
-{pool_min}…` (an address of the range, as a `/128`, `valid_lft {lease6}sec`).
+`dhclient -6 -D LL -v eth0`: `XMT: Solicit`, `RCV: Advertise`, `XMT: Request`, `RCV: Reply`, `Bound to
+lease`; `ip -6 addr` shows an address of the range, as a `/128`, `valid_lft {lease6}sec`.
 
 - The default route of `pc2` is `via {ll_r2} … proto ra`: DHCPv6 never gives one.
 - DUID-LL of `pc2`: `{pc2_duid}` (`00:03` + `00:01` + MAC `{mac_pc2}`); the journal of `srv` writes it in
@@ -6011,15 +6022,17 @@ their order: there are four of them.
 
 1. Sur `srv`, déclarez un bloc `host` identifié par le DUID de `pc2` (`host-identifier option
    dhcp6.client-id …`) avec `fixed-address6`, et relancez le service.
-2. Sur `pc2`, libérez l'adresse (`dhclient -6 -D LL -r eth0`) puis redemandez-en une
-   (`dhclient -6 -D LL -v eth0`) : vérifiez `ip -6 addr` et le journal de `srv`.
+2. Sur `pc2`, libérez l'adresse (`dhclient -6 -D LL -r eth0`), supprimez le fichier de baux
+   (`rm /var/lib/dhcp/dhclient6.leases` : le client y relit son ancienne adresse et la redemande), puis
+   demandez une adresse (`dhclient -6 -D LL -v eth0`) : vérifiez `ip -6 addr` et le journal de `srv`.
 """: """
 `pc2` must always receive the address **`{pc2_fixe}`** (outside the range).
 
 1. On `srv`, declare a `host` block identified by the DUID of `pc2` (`host-identifier option
    dhcp6.client-id …`) with `fixed-address6`, and restart the service.
-2. On `pc2`, release the address (`dhclient -6 -D LL -r eth0`) then ask for one again
-   (`dhclient -6 -D LL -v eth0`): check `ip -6 addr` and the journal of `srv`.
+2. On `pc2`, release the address (`dhclient -6 -D LL -r eth0`), remove the lease file
+   (`rm /var/lib/dhcp/dhclient6.leases`: the client reads its former address there and asks for it again),
+   then ask for an address (`dhclient -6 -D LL -v eth0`): check `ip -6 addr` and the journal of `srv`.
 """,
     """
 **Indice 1.** Un bloc `host` complet est dans l'exemple de `dhcpd6.conf` de la section
@@ -6099,9 +6112,12 @@ dhclient -6 -D LL -v eth0
 {conf}
 ```
 
-puis `systemctl restart isc-dhcp-server` ; sur `pc2`, `dhclient -6 -D LL -r eth0` puis
-`dhclient -6 -D LL -v eth0` : `bound to {pc2_fixe}`.
+puis `systemctl restart isc-dhcp-server` ; sur `pc2`, `dhclient -6 -D LL -r eth0`,
+`rm /var/lib/dhcp/dhclient6.leases` puis `dhclient -6 -D LL -v eth0` : `ip -6 addr` montre
+`{pc2_fixe}/128`.
 
+- Piège : sans le `rm`, le client relit son ancienne adresse dans ce fichier, la redemande
+  (`Request address`) et l'obtient de nouveau.
 - Piège : le DUID est conservé dans `/var/lib/dhcp/dhclient6.leases` ; un client lancé une première fois
   sans `-D LL` garde son DUID-LLT et la réservation ne s'applique pas (le journal de `srv` montre le DUID
   reçu). Remède : libérer, `pkill dhclient`, supprimer le fichier de baux, relancer avec `-D LL`.
@@ -6114,9 +6130,12 @@ puis `systemctl restart isc-dhcp-server` ; sur `pc2`, `dhclient -6 -D LL -r eth0
 {conf}
 ```
 
-then `systemctl restart isc-dhcp-server`; on `pc2`, `dhclient -6 -D LL -r eth0` then
-`dhclient -6 -D LL -v eth0`: `bound to {pc2_fixe}`.
+then `systemctl restart isc-dhcp-server`; on `pc2`, `dhclient -6 -D LL -r eth0`,
+`rm /var/lib/dhcp/dhclient6.leases` then `dhclient -6 -D LL -v eth0`: `ip -6 addr` shows
+`{pc2_fixe}/128`.
 
+- Trap: without the `rm`, the client reads its former address in this file, asks for it again
+  (`Request address`) and gets it.
 - Trap: the DUID is kept in `/var/lib/dhcp/dhclient6.leases`; a client started a first time
   without `-D LL` keeps its DUID-LLT and the reservation does not apply (the journal of `srv` shows the
   DUID received). Remedy: release, `pkill dhclient`, delete the lease file, start again with `-D LL`.
@@ -6159,7 +6178,8 @@ Les liens de l'opérateur (`wan`) ont un MTU inférieur à 1500. Dans cette part
    la demande) ? Comparez avec `ping -4 -c 2 -s 3000 m2` : en IPv4 `wan` refragmente ce que `m1` a
    déjà découpé en 1500 et le premier essai réussit.
 4. Déduisez-en le MSS TCP qu'un hôte devrait annoncer en IPv6 pour que ses segments traversent
-   l'opérateur, et vérifiez-le pendant un `iperf3 -6 -c m2` (`iperf3 -s` sur `m2`) avec `ss -ti` sur `m1`.
+   l'opérateur, et vérifiez-le pendant un `iperf3 -6 -c m2` (`iperf3 -s` sur `m2`) avec
+   `ss -6 -ti dst m2` sur `m1`.
 """: """
 The links of the operator (`wan`) have an MTU below 1500. In this part and the next one,
 `m1`, `m2`, `r1` and `r2` are the machines of the two sites (course, sections @@ref:mtu@@ and @@ref:tunnels@@).
@@ -6178,7 +6198,7 @@ The links of the operator (`wan`) have an MTU below 1500. In this part and the n
    `ping -4 -c 2 -s 3000 m2`: in IPv4 `wan` re-fragments what `m1` has already cut into 1500 and
    the first attempt succeeds.
 4. Deduce from this the TCP MSS that a host should advertise in IPv6 for its segments to cross the
-   operator, and check it during an `iperf3 -6 -c m2` (`iperf3 -s` on `m2`) with `ss -ti` on `m1`.
+   operator, and check it during an `iperf3 -6 -c m2` (`iperf3 -s` on `m2`) with `ss -6 -ti dst m2` on `m1`.
 """,
     """
 **Indice 1.** La section @@ref:mtu@@ décrit les deux messages d'erreur, le cache de PMTU, la
@@ -6197,7 +6217,7 @@ the source and the calculation of the MSS; its table compares the two families.
 - Pour la dichotomie en IPv6, partez de deux tailles sûres : 1232 passe toujours (tout lien IPv6 accepte
   1280 octets), 1452 échoue.
 - À l'étape 3, videz aussi le cache de `m2` : c'est sa réponse qui se perd au deuxième essai.
-- À l'étape 4, `ss -ti dst m2` ne montre que les connexions IPv4 : ajoutez `-6`.
+- À l'étape 4, n'oubliez pas `-6` : `ss -ti dst m2` ne montre que les connexions IPv4.
 """: """
 **Hint 2.**
 
@@ -6209,7 +6229,7 @@ the source and the calculation of the MSS; its table compares the two families.
 - For the bisection in IPv6, start from two safe sizes: 1232 always gets through (every IPv6 link
   accepts 1280 bytes), 1452 fails.
 - In step 3, flush the cache of `m2` too: it is its reply that gets lost at the second attempt.
-- In step 4, `ss -ti dst m2` shows the IPv4 connections only: add `-6`.
+- In step 4, do not forget `-6`: `ss -ti dst m2` shows the IPv4 connections only.
 """,
     """
 **Indice 3.** Sur `m1`, le MTU de l'opérateur est écrit dans les deux messages d'erreur et par
@@ -6273,7 +6293,7 @@ ip -6 route get {m2v6}  # ... expires ...sec mtu {n}
 tracepath -6 -n m2  # Resume: pmtu {n} hops 4 back 4
 ping -6 -c 1 -M do -s {charge6} m2  # passe : {charge6} + 48 = {n} (IPv4 : {charge4} + 28 = {n})
 ping -6 -c 1 -M do -s {charge61} m2  # refusé
-ping -6 -c 4 -s 3000 m2  # deux essais perdus, puis des réponses
+ping -6 -c 4 -s 3000 m2  # un ou deux essais perdus, puis des réponses
 ping -4 -c 2 -s 3000 m2  # réussit dès le premier essai
 ```
 
@@ -6285,7 +6305,7 @@ ping -4 -c 2 -s 3000 m2  # réussit dès le premier essai
   de `m2`, aussi grosse, est perdue à son tour : `m2` doit lui aussi apprendre le PMTU. Les essais suivants
   passent.
 - En IPv4 `m1` découpe en 1500 puis `wan` refragmente : aucun apprentissage n'est nécessaire.
-- MSS IPv6 : {n} − 60 = **{mss6}** ; `ss -ti` affiche 12 octets de moins (option *timestamps*).
+- MSS IPv6 : {n} − 60 = **{mss6}** ; `ss -6 -ti dst m2` affiche 12 octets de moins (option *timestamps*).
 """: """
 **Solution.** On `m1`, caches flushed (`ip route flush cache; ip -6 route flush cache`):
 
@@ -6297,7 +6317,7 @@ ip -6 route get {m2v6}  # ... expires ...sec mtu {n}
 tracepath -6 -n m2  # Resume: pmtu {n} hops 4 back 4
 ping -6 -c 1 -M do -s {charge6} m2  # gets through: {charge6} + 48 = {n} (IPv4: {charge4} + 28 = {n})
 ping -6 -c 1 -M do -s {charge61} m2  # refused
-ping -6 -c 4 -s 3000 m2  # two attempts lost, then replies
+ping -6 -c 4 -s 3000 m2  # one or two attempts lost, then replies
 ping -4 -c 2 -s 3000 m2  # succeeds from the first attempt
 ```
 
@@ -6309,7 +6329,7 @@ ping -4 -c 2 -s 3000 m2  # succeeds from the first attempt
   of `m2`, just as big, is lost in turn: `m2` too must learn the PMTU. The following attempts
   get through.
 - In IPv4 `m1` cuts into 1500 then `wan` re-fragments: no learning is needed.
-- IPv6 MSS: {n} − 60 = **{mss6}**; `ss -ti` shows 12 bytes less (*timestamps* option).
+- IPv6 MSS: {n} − 60 = **{mss6}**; `ss -6 -ti dst m2` shows 12 bytes less (*timestamps* option).
 """,
     "Mesures": "Measurements",
     """
@@ -6424,8 +6444,8 @@ In each family the first `ping` gets through and the second one is refused. For 
    les deux transferts passent.
 2. Appliquez l'état **`trou_noir`** (onglet *Appliquer une configuration*). Vérifiez que
    `ping -6 m2` et `ping -4 m2` passent toujours, puis relancez `timeout 20 iperf3 -6 -c m2 -t 5`
-   et la même chose en `-4` : observez le gel, `ss -ti dst m2` (retransmissions) et
-   `tcpdump -n -i eth1 'ip6 or icmp'` sur `r1`.
+   et la même chose en `-4` : observez le gel, `ss -6 -ti dst m2` ou `ss -4 -ti dst m2`
+   (retransmissions) et `tcpdump -n -i eth1 'ip6 or icmp'` sur `r1`.
 3. Corrigez le problème **sur `r1` et/ou `r2`, pour les deux familles** : MSS clamping nftables
    (`meta nfproto ipv4` / `ipv6`, ou une règle commune), ou MTU réduit sur les interfaces tournées
    vers l'opérateur. Vérifiez que les deux transferts passent de nouveau et, dans une capture des
@@ -6438,8 +6458,8 @@ In each family the first `ping` gets through and the second one is refused. For 
    both transfers get through.
 2. Apply the state **`trou_noir`** (*Apply Configuration* tab). Check that
    `ping -6 m2` and `ping -4 m2` still work, then run `timeout 20 iperf3 -6 -c m2 -t 5` again
-   and the same with `-4`: observe the freeze, `ss -ti dst m2` (retransmissions) and
-   `tcpdump -n -i eth1 'ip6 or icmp'` on `r1`.
+   and the same with `-4`: observe the freeze, `ss -6 -ti dst m2` or `ss -4 -ti dst m2`
+   (retransmissions) and `tcpdump -n -i eth1 'ip6 or icmp'` on `r1`.
 3. Fix the problem **on `r1` and/or `r2`, for both families**: nftables MSS clamping
    (`meta nfproto ipv4` / `ipv6`, or a common rule), or reduced MTU on the interfaces facing
    the operator. Check that both transfers get through again and, in a capture of the
@@ -6462,7 +6482,7 @@ give its symptoms.
 
 - Testez **chaque** famille : avec la seule règle `meta nfproto ipv4`, `iperf3 -4` repart et `iperf3 -6`
   reste à `0.00 Bytes`.
-- `ss -ti dst m2` ne montre que les connexions IPv4 : `ss -6 -ti dst m2` pour l'autre famille.
+- `ss -ti dst m2`, sans `-6`, ne montre que les connexions IPv4.
 - Dans la capture des SYN sur `eth1` de `r1`, seul le SYN de `m1` porte la nouvelle valeur ; la réponse
   de `m2` y passe avant la règle de `r1`, avec l'ancienne.
 - Une règle tapée deux fois est présente deux fois : relisez `nft list ruleset`, et repartez de
@@ -6474,7 +6494,7 @@ give its symptoms.
 
 - Test **each** family: with the `meta nfproto ipv4` rule alone, `iperf3 -4` starts again and
   `iperf3 -6` stays at `0.00 Bytes`.
-- `ss -ti dst m2` shows the IPv4 connections only: `ss -6 -ti dst m2` for the other family.
+- `ss -ti dst m2`, without `-6`, shows the IPv4 connections only.
 - In the capture of the SYNs on `eth1` of `r1`, only the SYN of `m1` carries the new value; the answer
   of `m2` passes there before the rule of `r1`, with the old one.
 - A rule typed twice is there twice: read `nft list ruleset` again, and start over from

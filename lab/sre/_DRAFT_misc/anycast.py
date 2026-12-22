@@ -614,8 +614,9 @@ router ospf
  exit
 ```
 
-La route-map est indispensable : sans elle, `redistribute connected` annoncerait **tous** les
-réseaux connectés de l'instance. `show ip ospf database external` montre les LSA de type 5 (qui les
+La route-map est indispensable : elle fixe la métrique et le type, et sans elle `redistribute
+connected` annoncerait **tous** les réseaux connectés de l'instance qu'OSPF ne couvre pas déjà, pas
+seulement l'adresse du service. `show ip ospf database external` montre les LSA de type 5 (qui les
 émet, avec quelle métrique et quel type), `show ip ospf route` les routes choisies : `N E2 …
 [20/30]` se lit « coût jusqu'à l'ASBR 20, métrique externe 30 ».
 """)
@@ -3207,8 +3208,9 @@ router ospf
  exit
 ```
 
-La route-map est indispensable : sans elle, `redistribute connected` annoncerait **tous** les
-réseaux connectés de l'instance. `show ip ospf database external` montre les LSA de type 5 (qui les
+La route-map est indispensable : elle fixe la métrique et le type, et sans elle `redistribute
+connected` annoncerait **tous** les réseaux connectés de l'instance qu'OSPF ne couvre pas déjà, pas
+seulement l'adresse du service. `show ip ospf database external` montre les LSA de type 5 (qui les
 émet, avec quelle métrique et quel type), `show ip ospf route` les routes choisies : `N E2 …
 [20/30]` se lit « coût jusqu'à l'ASBR 20, métrique externe 30 ».
 """: """
@@ -3251,8 +3253,9 @@ router ospf
  exit
 ```
 
-The route-map is essential: without it, `redistribute connected` would announce **all** the
-connected networks of the instance. `show ip ospf database external` shows the type 5 LSAs (who
+The route-map is essential: it sets the metric and the type, and without it `redistribute connected`
+would announce **all** the connected networks of the instance that OSPF does not already cover, not
+only the address of the service. `show ip ospf database external` shows the type 5 LSAs (who
 originates them, with which metric and which type), `show ip ospf route` the chosen routes:
 `N E2 … [20/30]` reads "cost to the ASBR 20, external metric 30".
 """,
@@ -6063,8 +6066,9 @@ router ospf
  exit
 ```
 
-La route-map est indispensable : sans elle, `redistribute connected` annoncerait **tous** les
-réseaux connectés de l'instance. `show ip ospf database external` montre les LSA de type 5 (qui les
+La route-map est indispensable : elle fixe la métrique et le type, et sans elle `redistribute
+connected` annoncerait **tous** les réseaux connectés de l'instance qu'OSPF ne couvre pas déjà, pas
+seulement l'adresse du service. `show ip ospf database external` montre les LSA de type 5 (qui les
 émet, avec quelle métrique et quel type), `show ip ospf route` les routes choisies : `N E2 …
 [20/30]` se lit « coût jusqu'à l'ASBR 20, métrique externe 30 ».
 """: """
@@ -6107,8 +6111,9 @@ router ospf
  exit
 ```
 
-Die Route-Map ist unverzichtbar: Ohne sie würde `redistribute connected` **alle** direkt
-verbundenen Netze der Instanz ankündigen. `show ip ospf database external` zeigt die Typ-5-LSAs
+Die Route-Map ist unverzichtbar: Sie legt die Metrik und den Typ fest, und ohne sie würde
+`redistribute connected` **alle** direkt verbundenen Netze der Instanz ankündigen, die OSPF nicht
+schon abdeckt, nicht nur die Adresse des Dienstes. `show ip ospf database external` zeigt die Typ-5-LSAs
 (wer sie erzeugt, mit welcher Metrik und welchem Typ), `show ip ospf route` die gewählten Routen:
 `N E2 …
 [20/30]` liest sich als „Kosten bis zum ASBR 20, externe Metrik 30“.

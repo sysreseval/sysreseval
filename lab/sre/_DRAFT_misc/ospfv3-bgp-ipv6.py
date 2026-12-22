@@ -7,7 +7,7 @@ the others):
 - ``o1``: three routers in a triangle and two hosts; OSPFv3 in one area (router-ids, passive LANs,
   a cost that moves the traffic);
 - ``o2``: OSPFv3 in two areas: a backbone router that redistributes an outside LAN (ASBR), an ABR
-  that summarises area 1 (one /60) and makes it a stub area, an internal router of area 1;
+  that summarises area 1 (one /62) and makes it a stub area, an internal router of area 1;
 - ``eb``: eBGP / MP-BGP between the students' router (AS 65010) and a given ISP;
 - ``ib``: a line of three routers of AS 65020 with OSPFv3 given and the eBGP session of the border
   router given; the students build the iBGP full mesh between loopbacks, with next-hop-self;
@@ -136,7 +136,7 @@ BLOCKS = {
 NET6_PLAN = {
     'o1_lan1': ('o1', 0x1), 'o1_lan3': ('o1', 0x3), 'o1_l12': ('o1', 0x12), 'o1_l13': ('o1', 0x13),
     'o1_l23': ('o1', 0x23),
-    # area 1 of o2 (l1, lan1a, lan1b) = one /60: o2:10::/60
+    # area 1 of o2 (l1, lan1a, lan1b): O2_AREA1_NETS, one /62: o2:10::/62
     'o2_ext': ('o2', 0xe0), 'o2_l0': ('o2', 0x1), 'o2_l1': ('o2', 0x10), 'o2_lan1a': ('o2', 0x11),
     'o2_lan1b': ('o2', 0x12),
     'eb_lan': ('eb', 0x1), 'eb_link': ('eb_isp', 0xc1), 'eb_srv_lan': ('eb_isp', 0x1),
@@ -148,8 +148,7 @@ NET6_PLAN = {
     'au_link': ('au', 0x1),
     # un_link: no global address (link-local only: BGP unnumbered)
 }
-O2_AREA1_SUBNET = 0x10           # o2:10::/60 = the range of area 1
-O2_AREA1_PREFIXLEN = 60
+O2_AREA1_NETS = ('o2_l1', 'o2_lan1a', 'o2_lan1b')     # the longest prefix holding the three = the range of area 1
 LOOPBACK_SUBNET = 0xff           # loopbacks: <block>:ff::<n>/128
 LOOPBACKS = {'ib_r1': ('ib', 1), 'ib_r2': ('ib', 2), 'ib_r3': ('ib', 3), 'un_r1': ('un', 1), 'un_r2': ('un', 2)}
 # interface identifier of each router on its networks (the ISP side of a customer link is ::1)
@@ -265,6 +264,14 @@ def _subnet(block: IPv6Network, number: int, prefixlen: int = 64) -> IPv6Network
     return IPv6Network((int(block.network_address) + (number << (128 - prefixlen)), prefixlen))
 
 
+def _longest_common_prefix(networks) -> IPv6Network:
+    """The longest prefix that contains every network of *networks*."""
+    common = networks[0]
+    while not all(n.subnet_of(common) for n in networks):
+        common = common.supernet()
+    return common
+
+
 def _host(network: IPv6Network, identifier: int) -> IPv6Interface:
     return IPv6Interface((int(network.network_address) + identifier, network.prefixlen))
 
@@ -294,7 +301,7 @@ class Data(Data0):
             setattr(data.nets6, f"as_{name}", _subnet(data.nets6.instance, number, 48))
         for net, (block, number) in NET6_PLAN.items():
             setattr(data.nets6, net, _subnet(getattr(data.nets6, f"as_{block}"), number))
-        data.nets6.o2_area1 = _subnet(data.nets6.as_o2, O2_AREA1_SUBNET >> 4, O2_AREA1_PREFIXLEN)
+        data.nets6.o2_area1 = _longest_common_prefix([getattr(data.nets6, n) for n in O2_AREA1_NETS])
         for router, (block, number) in LOOPBACKS.items():
             loopbacks = _subnet(getattr(data.nets6, f"as_{block}"), LOOPBACK_SUBNET)
             setattr(data.ips6, f"{router}_lo", IPv6Interface((int(loopbacks.network_address) + number, 128)))
@@ -415,7 +422,8 @@ changements qui se voient dès les premières commandes :
   OSPFv3 comme en BGP. Il identifie le routeur, il n'est pas une adresse. FRR le prend d'habitude
   dans les adresses IPv4 du routeur ; sur un routeur **purement IPv6** il n'y en a pas : il faut
   le configurer à la main (`ospf6 router-id`, `bgp router-id`), unique dans le domaine. Sans
-  router-id, OSPFv3 ne démarre pas et une session BGP ne s'établit pas.
+  router-id, OSPFv3 tourne avec `0.0.0.0` : deux routeurs laissés ainsi ont le même identifiant et ne
+  deviennent pas voisins. Une session BGP, elle, ne s'établit pas.
 - **Multicast** : OSPFv3 envoie ses *Hello* à `ff02::5` (*AllSPFRouters*) et le DR et le BDR
   écoutent aussi `ff02::6` (*AllDRouters*), à portée lien.
 - Les routeurs doivent relayer les paquets IPv6 : `net.ipv6.conf.all.forwarding=1` (déjà actif
@@ -488,10 +496,13 @@ calculs. Un **ABR** (*Area Border Router*) a des interfaces dans la zone 0 et da
 zone ; il résume chaque zone pour les autres avec des **Inter-Area-Prefix-LSA** (un préfixe et
 un coût, sans topologie).
 
-- **Résumé** : `area 1 range 3fff:x:y:10::/60` sur l'ABR remplace, dans les autres zones, tous
-  les préfixes de la zone 1 compris dans ce /60 par **une seule** Inter-Area-Prefix-LSA. Pour que
+- **Résumé** : `area 1 range 3fff:x:y:40::/61` sur l'ABR remplace, dans les autres zones, tous
+  les préfixes de la zone 1 compris dans ce /61 par **une seule** Inter-Area-Prefix-LSA. Pour que
   le résumé marche, le plan d'adressage doit le permettre : tous les réseaux de la zone dans un
-  même bloc.
+  même bloc. Le préfixe le plus long qui les contient garde les **bits** qu'ils ont en commun, pas
+  seulement les chiffres : pour les /64 `3fff:x:y:41::`, `3fff:x:y:42::` et `3fff:x:y:45::`, le
+  quatrième groupe commence par les douze bits de `004`, puis `1`, `2` et `5` s'écrivent `0001`,
+  `0010` et `0101`, avec un seul premier bit commun : la longueur est 48 + 12 + 1 = 61.
 - **Zone terminale** (*stub*) : une zone qui n'a qu'une sortie n'a pas besoin des routes
   externes (AS-External-LSA) : `area 1 stub`, sur **tous** les routeurs de la zone (le type de
   zone fait partie des conditions du voisinage), et l'ABR y injecte à la place une **route par
@@ -544,7 +555,7 @@ commandes, `end`, puis `write` pour enregistrer.
 router ospf6
  ospf6 router-id 1.0.0.1
  area 1 stub
- area 1 range 3fff:x:y:10::/60
+ area 1 range 3fff:x:y:40::/61
  redistribute connected
  default-information originate always
 exit
@@ -746,7 +757,7 @@ une route BGP apprise d'un voisin direct passe par sa link-local.
 |----------|-------------------|
 | `show ipv6 ospf6` ne montre rien, ou un router-id `0.0.0.0` | `router ospf6` absent, pas de router-id sur un routeur sans IPv4, `ospf6d` non activé |
 | aucun voisin OSPFv3 sur une interface | interface hors OSPFv3 (pas de `ipv6 ospf6 area`), passive, zones différentes, intervalles *Hello* / *Dead* différents, zone terminale d'un côté seulement, authentification d'un côté seulement ou clés différentes, **router-id identique** des deux côtés (`Duplicate Router-ID` dans `/var/log/frr/frr.log`) |
-| voisin bloqué en `Init` | l'autre n'accepte pas nos *Hello* (authentification, filtre) |
+| voisin bloqué en `Init` | l'autre ne reçoit pas nos *Hello* (filtre) |
 | voisin bloqué en `ExStart` / `Exchange` | **MTU différents** (`MTU mismatch` dans le journal) |
 | voisin en `Twoway` depuis moins de 40 s | élection du DR en attente (`Waiting`) : patience |
 | route OSPFv3 absente | interface d'origine hors OSPF, zone terminale (pas d'externes), résumé `range` |
@@ -909,8 +920,12 @@ une route BGP apprise d'un voisin direct passe par sa link-local.
                                                          ('eth2', ["ipv6 ospf6 area 0"])]),
         }
 
+    def area1_range(self) -> IPv6Network:
+        """The range asked in part 2 (data.nets6.o2_area1 is a /60 in a project started before 2026-12-23)."""
+        return _longest_common_prefix([self.net(n) for n in O2_AREA1_NETS])
+
     def solution_areas(self) -> Dict[str, List[str]]:
-        area1 = self.data.nets6.o2_area1
+        area1 = self.area1_range()
         return {
             'o2_r0': self.ospf6_cmds('o2_r0', ["redistribute connected"], [('eth1', ["ipv6 ospf6 area 0"])]),
             'o2_abr': self.ospf6_cmds('o2_abr', ["area 1 stub", f"area 1 range {area1}"],
@@ -1593,7 +1608,7 @@ l'**Intra-Area-Prefix-LSA** d'`o1_r3` (les Router-LSA d'OSPFv3 ne contiennent pl
         # Part 2 — OSPFv3 in several areas (o2)
         # =====================================================================
         part2 = self.add_grade_part(no_tr("areas"), tr("Partie 2 — OSPFv3 dans plusieurs zones (site o2)"))
-        area1 = d.nets6.o2_area1
+        area1 = ns.area1_range()
         self.question_dummy(
             section=self.section(0),
             title=tr("Zones, résumé, zone terminale, routes externes"),
@@ -1627,8 +1642,9 @@ section @@ref:ospfv3-external@@ ; la place de chaque ligne, dans l'exemple de la
 - `o2_ext` doit apparaître en `E2` dans `show ipv6 ospf6 route` d'`o2_abr`. S'il y est en
   `IA`, l'interface `eth0` d'`o2_r0` est dans OSPFv3 : retirez-la.
 - Avant le résumé, `o2_r0` a trois lignes `IE` pour la zone 1 ; après, une seule. S'il en reste
-  plusieurs, le préfixe est trop étroit. Coupez-le entre deux chiffres hexadécimaux, comme dans
-  l'exemple de la section @@ref:ospfv3-areas@@.
+  plusieurs, le préfixe est trop étroit ; si un préfixe plus long d'un bit contient encore les trois
+  réseaux, il est trop large. Comptez en bits, pas en chiffres hexadécimaux, comme dans l'exemple de la
+  section @@ref:ospfv3-areas@@.
 - Dès que `stub` est mis d'un seul côté d'`o2_l1`, `show ipv6 ospf6 neighbor` d'`o2_r1` est vide : le
   voisinage revient quand les deux routeurs l'ont.
 - Le résumé ne se met que sur l'ABR ; `stub`, sur tous les routeurs de la zone.
@@ -1682,9 +1698,9 @@ exit
 puis `end` et `write` sur chacun.
 
 Le résumé se tape sur `o2_abr`, dans `router ospf6` : `area 1 range` suivi du préfixe, à calculer ainsi.
-Écrivez sur quatre chiffres hexadécimaux le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
-gardez les chiffres communs aux trois et remplacez les suivants par des zéros ; la longueur vaut 48 (les
-trois premiers groupes) plus 4 par chiffre gardé.
+Écrivez en binaire, sur seize bits, le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
+gardez les premiers bits, communs aux trois, et remplacez les suivants par des zéros ; la longueur vaut 48
+(les trois premiers groupes) plus le nombre de bits gardés.
 
 Enfin la zone terminale, sur `o2_abr` **et** sur `o2_r1` :
 
@@ -1701,12 +1717,13 @@ Une minute après, `show ipv6 ospf6 route` sur `o2_r0` et `o2_r1`, puis `ping o2
 
 {solution}
 
-Les trois réseaux de la zone 1 tiennent dans **`{area1}`**. `o2_r0` voit ce /60 (`IE`), `o2_abr`
+Le préfixe le plus long qui contient les trois réseaux de la zone 1 est **`{area1}`** : leurs
+quatrièmes groupes `0010`, `0011` et `0012` ont 14 bits en commun. `o2_r0` voit ce préfixe (`IE`), `o2_abr`
 voit `o2_ext` en `E2` ; dans la zone terminale, `o2_r1` n'a plus de route externe mais une route
 par défaut (`::/0`, `IE`) injectée par `o2_abr`.
 
 Évaluation : `o2_adjacencies` (2), `o2_abr` (2 : zones 0 et 1 sur les bonnes interfaces),
-`o2_range` (3 : le /60 et aucun des trois /64 dans la table d'`o2_r0`), `o2_external` (2 :
+`o2_range` (3 : ce préfixe et aucun des trois /64 dans la table d'`o2_r0`), `o2_external` (2 :
 `o2_ext` externe sur `o2_abr`), `o2_stub` (3 : zone terminale des deux côtés, route par défaut,
 plus de route externe sur `o2_r1`), `o2_ping` (2).
 """), solution=_vtysh_text(ns.solution_areas()), area1=area1)),
@@ -1786,12 +1803,14 @@ défaut** (`::/0`).
             description=tr("o2_abr est un ABR entre les zones 0 et 1"),
         )
         r0_routes = o2_routes['o2_r0']
-        area1_nets = [ns.net(n) for n in ('o2_l1', 'o2_lan1a', 'o2_lan1b')]
+        area1_nets = [ns.net(n) for n in O2_AREA1_NETS]
+        # the stored prefix differs in a project started before 2026-12-23 only: its /60 still counts there
+        area1_accepted = {area1, d.nets6.o2_area1}
         self.add_grade_element(
             title=no_tr("o2_range"), max_grade=3, grade_part=part2,
-            grade=3 * int((r0_routes.get(str(area1)) or {}).get('type') == 'inter-area'
+            grade=3 * int(any((r0_routes.get(str(p)) or {}).get('type') == 'inter-area' for p in area1_accepted)
                           and not any(str(n) in r0_routes for n in area1_nets)),
-            description=tr("la zone 1 résumée par un /60"),
+            description=tr("la zone 1 résumée par le préfixe le plus long qui contient ses trois réseaux"),
         )
         self.add_grade_element(
             title=no_tr("o2_external"), max_grade=2, grade_part=part2,
@@ -1814,7 +1833,7 @@ défaut** (`::/0`).
         )
         self.add_grade_element(
             title=no_tr("o2_q_range"), max_grade=1, grade_part=part2,
-            grade=int(_ipv6_net(q2.get('range')) == area1), description=tr("préfixe du résumé"),
+            grade=int(_ipv6_net(q2.get('range')) in area1_accepted), description=tr("préfixe du résumé"),
         )
         for field, title_ in (('summary_lsa', 'o2_q_summary_lsa'), ('stub_gets', 'o2_q_stub')):
             self.add_grade_element(
@@ -2756,8 +2775,9 @@ puis `end` et `write`. Une minute après, `show ipv6 ospf6 neighbor` montre `au_
 
 {solution}
 
-Sans le trailer, `au_r1` voit `au_r2` en `Init` (il reçoit ses *Hello*), et `au_r2` ignore les
-siens.
+Sans le trailer, la liste des voisins d'`au_r1` reste vide : les *Hello* d'`au_r2`, qui portent le
+trailer, arrivent bien (`tcpdump` les montre) mais `au_r1` les ignore, et `au_r2` rejette les siens
+(`Packet drop Rx` dans son `show ipv6 ospf6 interface eth0`).
 
 Évaluation (bonus) : `au_adjacency` (2 : voisinage `Full`), `au_auth` (1 : authentification
 configurée sur `eth0` d'`au_r1`).
@@ -2796,7 +2816,8 @@ changements qui se voient dès les premières commandes :
   OSPFv3 comme en BGP. Il identifie le routeur, il n'est pas une adresse. FRR le prend d'habitude
   dans les adresses IPv4 du routeur ; sur un routeur **purement IPv6** il n'y en a pas : il faut
   le configurer à la main (`ospf6 router-id`, `bgp router-id`), unique dans le domaine. Sans
-  router-id, OSPFv3 ne démarre pas et une session BGP ne s'établit pas.
+  router-id, OSPFv3 tourne avec `0.0.0.0` : deux routeurs laissés ainsi ont le même identifiant et ne
+  deviennent pas voisins. Une session BGP, elle, ne s'établit pas.
 - **Multicast** : OSPFv3 envoie ses *Hello* à `ff02::5` (*AllSPFRouters*) et le DR et le BDR
   écoutent aussi `ff02::6` (*AllDRouters*), à portée lien.
 - Les routeurs doivent relayer les paquets IPv6 : `net.ipv6.conf.all.forwarding=1` (déjà actif
@@ -2820,8 +2841,9 @@ that show from the very first commands:
 - **The router-id is still a 32-bit number**, written like an IPv4 address (`1.0.0.1`), in
   OSPFv3 as in BGP. It identifies the router; it is not an address. FRR usually takes it from
   the router's IPv4 addresses; a **pure IPv6** router has none: it must be configured by hand
-  (`ospf6 router-id`, `bgp router-id`), unique in the domain. Without a router-id, OSPFv3 does
-  not start and a BGP session does not come up.
+  (`ospf6 router-id`, `bgp router-id`), unique in the domain. Without a router-id, OSPFv3 runs
+  with `0.0.0.0`: two routers left that way have the same identifier and do not become neighbours. As for a
+  BGP session, it does not come up.
 - **Multicast**: OSPFv3 sends its *Hello* packets to `ff02::5` (*AllSPFRouters*), and the DR
   and the BDR also listen on `ff02::6` (*AllDRouters*), both with link scope.
 - Routers must forward IPv6 packets: `net.ipv6.conf.all.forwarding=1` (already on for the
@@ -2944,10 +2966,13 @@ calculs. Un **ABR** (*Area Border Router*) a des interfaces dans la zone 0 et da
 zone ; il résume chaque zone pour les autres avec des **Inter-Area-Prefix-LSA** (un préfixe et
 un coût, sans topologie).
 
-- **Résumé** : `area 1 range 3fff:x:y:10::/60` sur l'ABR remplace, dans les autres zones, tous
-  les préfixes de la zone 1 compris dans ce /60 par **une seule** Inter-Area-Prefix-LSA. Pour que
+- **Résumé** : `area 1 range 3fff:x:y:40::/61` sur l'ABR remplace, dans les autres zones, tous
+  les préfixes de la zone 1 compris dans ce /61 par **une seule** Inter-Area-Prefix-LSA. Pour que
   le résumé marche, le plan d'adressage doit le permettre : tous les réseaux de la zone dans un
-  même bloc.
+  même bloc. Le préfixe le plus long qui les contient garde les **bits** qu'ils ont en commun, pas
+  seulement les chiffres : pour les /64 `3fff:x:y:41::`, `3fff:x:y:42::` et `3fff:x:y:45::`, le
+  quatrième groupe commence par les douze bits de `004`, puis `1`, `2` et `5` s'écrivent `0001`,
+  `0010` et `0101`, avec un seul premier bit commun : la longueur est 48 + 12 + 1 = 61.
 - **Zone terminale** (*stub*) : une zone qui n'a qu'une sortie n'a pas besoin des routes
   externes (AS-External-LSA) : `area 1 stub`, sur **tous** les routeurs de la zone (le type de
   zone fait partie des conditions du voisinage), et l'ABR y injecte à la place une **route par
@@ -2962,10 +2987,13 @@ the computations. An **ABR** (*Area Border Router*) has interfaces in area 0 and
 area; it summarises each area for the others with **Inter-Area-Prefix-LSAs** (a prefix and a
 cost, without topology).
 
-- **Summary**: `area 1 range 3fff:x:y:10::/60` on the ABR replaces, in the other areas, all the
-  prefixes of area 1 contained in this /60 with **a single** Inter-Area-Prefix-LSA. For the
+- **Summary**: `area 1 range 3fff:x:y:40::/61` on the ABR replaces, in the other areas, all the
+  prefixes of area 1 contained in this /61 with **a single** Inter-Area-Prefix-LSA. For the
   summary to work, the addressing plan must allow it: all the networks of the area in the same
-  block.
+  block. The longest prefix that contains them keeps the **bits** they have in common, not only the
+  digits: for the /64s `3fff:x:y:41::`, `3fff:x:y:42::` and `3fff:x:y:45::`, the fourth group starts
+  with the twelve bits of `004`, then `1`, `2` and `5` are written `0001`, `0010` and `0101`, with
+  only the first bit in common: the length is 48 + 12 + 1 = 61.
 - **Stub area**: an area with a single exit does not need the external routes
   (AS-External-LSAs): `area 1 stub`, on **every** router of the area (the area type is one of
   the conditions of the adjacency), and the ABR injects a **default route** there instead
@@ -3049,7 +3077,7 @@ commandes, `end`, puis `write` pour enregistrer.
 router ospf6
  ospf6 router-id 1.0.0.1
  area 1 stub
- area 1 range 3fff:x:y:10::/60
+ area 1 range 3fff:x:y:40::/61
  redistribute connected
  default-information originate always
 exit
@@ -3085,7 +3113,7 @@ then `write` to save.
 router ospf6
  ospf6 router-id 1.0.0.1
  area 1 stub
- area 1 range 3fff:x:y:10::/60
+ area 1 range 3fff:x:y:40::/61
  redistribute connected
  default-information originate always
 exit
@@ -3443,7 +3471,7 @@ link-local address.
 |----------|-------------------|
 | `show ipv6 ospf6` ne montre rien, ou un router-id `0.0.0.0` | `router ospf6` absent, pas de router-id sur un routeur sans IPv4, `ospf6d` non activé |
 | aucun voisin OSPFv3 sur une interface | interface hors OSPFv3 (pas de `ipv6 ospf6 area`), passive, zones différentes, intervalles *Hello* / *Dead* différents, zone terminale d'un côté seulement, authentification d'un côté seulement ou clés différentes, **router-id identique** des deux côtés (`Duplicate Router-ID` dans `/var/log/frr/frr.log`) |
-| voisin bloqué en `Init` | l'autre n'accepte pas nos *Hello* (authentification, filtre) |
+| voisin bloqué en `Init` | l'autre ne reçoit pas nos *Hello* (filtre) |
 | voisin bloqué en `ExStart` / `Exchange` | **MTU différents** (`MTU mismatch` dans le journal) |
 | voisin en `Twoway` depuis moins de 40 s | élection du DR en attente (`Waiting`) : patience |
 | route OSPFv3 absente | interface d'origine hors OSPF, zone terminale (pas d'externes), résumé `range` |
@@ -3458,7 +3486,7 @@ link-local address.
 |----------|-------------------|
 | `show ipv6 ospf6` shows nothing, or a router-id `0.0.0.0` | `router ospf6` missing, no router-id on a router without IPv4, `ospf6d` not enabled |
 | no OSPFv3 neighbour on an interface | interface outside OSPFv3 (no `ipv6 ospf6 area`), passive, different areas, different *Hello* / *Dead* intervals, stub area on one side only, authentication on one side only or different keys, **identical router-id** on both sides (`Duplicate Router-ID` in `/var/log/frr/frr.log`) |
-| neighbour stuck in `Init` | the other one does not accept our *Hello* packets (authentication, filter) |
+| neighbour stuck in `Init` | the other one does not receive our *Hello* packets (filter) |
 | neighbour stuck in `ExStart` / `Exchange` | **different MTUs** (`MTU mismatch` in the log) |
 | neighbour in `Twoway` for less than 40 s | DR election pending (`Waiting`): be patient |
 | OSPFv3 route missing | originating interface outside OSPF, stub area (no external routes), `range` summary |
@@ -4043,8 +4071,9 @@ section @@ref:ospfv3-external@@; the place of each line, in the example of secti
 - `o2_ext` doit apparaître en `E2` dans `show ipv6 ospf6 route` d'`o2_abr`. S'il y est en
   `IA`, l'interface `eth0` d'`o2_r0` est dans OSPFv3 : retirez-la.
 - Avant le résumé, `o2_r0` a trois lignes `IE` pour la zone 1 ; après, une seule. S'il en reste
-  plusieurs, le préfixe est trop étroit. Coupez-le entre deux chiffres hexadécimaux, comme dans
-  l'exemple de la section @@ref:ospfv3-areas@@.
+  plusieurs, le préfixe est trop étroit ; si un préfixe plus long d'un bit contient encore les trois
+  réseaux, il est trop large. Comptez en bits, pas en chiffres hexadécimaux, comme dans l'exemple de la
+  section @@ref:ospfv3-areas@@.
 - Dès que `stub` est mis d'un seul côté d'`o2_l1`, `show ipv6 ospf6 neighbor` d'`o2_r1` est vide : le
   voisinage revient quand les deux routeurs l'ont.
 - Le résumé ne se met que sur l'ABR ; `stub`, sur tous les routeurs de la zone.
@@ -4054,8 +4083,8 @@ section @@ref:ospfv3-external@@; the place of each line, in the example of secti
 - `o2_ext` must appear as `E2` in `show ipv6 ospf6 route` of `o2_abr`. If it is there as
   `IA`, the interface `eth0` of `o2_r0` is in OSPFv3: take it out.
 - Before the summary, `o2_r0` has three `IE` lines for area 1; after it, only one. If several are left,
-  the prefix is too narrow. Cut it between two hexadecimal digits, as in the example of section
-  @@ref:ospfv3-areas@@.
+  the prefix is too narrow; if a prefix one bit longer still contains the three networks, it is too wide.
+  Count in bits, not in hexadecimal digits, as in the example of section @@ref:ospfv3-areas@@.
 - As soon as `stub` is set on one side only of `o2_l1`, `show ipv6 ospf6 neighbor` of `o2_r1` is empty:
   the adjacency comes back when both routers have it.
 - The summary goes on the ABR only; `stub`, on all the routers of the area.
@@ -4109,9 +4138,9 @@ exit
 puis `end` et `write` sur chacun.
 
 Le résumé se tape sur `o2_abr`, dans `router ospf6` : `area 1 range` suivi du préfixe, à calculer ainsi.
-Écrivez sur quatre chiffres hexadécimaux le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
-gardez les chiffres communs aux trois et remplacez les suivants par des zéros ; la longueur vaut 48 (les
-trois premiers groupes) plus 4 par chiffre gardé.
+Écrivez en binaire, sur seize bits, le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
+gardez les premiers bits, communs aux trois, et remplacez les suivants par des zéros ; la longueur vaut 48
+(les trois premiers groupes) plus le nombre de bits gardés.
 
 Enfin la zone terminale, sur `o2_abr` **et** sur `o2_r1` :
 
@@ -4171,9 +4200,9 @@ exit
 then `end` and `write` on each of them.
 
 The summary is typed on `o2_abr`, in `router ospf6`: `area 1 range` followed by the prefix, computed as
-follows. Write the fourth group of `o2_l1`, `o2_lan1a` and `o2_lan1b` with four hexadecimal digits; keep
-the digits common to the three and replace the next ones with zeros; the length is 48 (the first three
-groups) plus 4 for each digit kept.
+follows. Write the fourth group of `o2_l1`, `o2_lan1a` and `o2_lan1b` in binary, on sixteen bits; keep the
+first bits, common to the three, and replace the next ones with zeros; the length is 48 (the first three
+groups) plus the number of bits kept.
 
 Last, the stub area, on `o2_abr` **and** on `o2_r1`:
 
@@ -4190,12 +4219,13 @@ One minute later, `show ipv6 ospf6 route` on `o2_r0` and `o2_r1`, then `ping o2_
 
 {solution}
 
-Les trois réseaux de la zone 1 tiennent dans **`{area1}`**. `o2_r0` voit ce /60 (`IE`), `o2_abr`
+Le préfixe le plus long qui contient les trois réseaux de la zone 1 est **`{area1}`** : leurs
+quatrièmes groupes `0010`, `0011` et `0012` ont 14 bits en commun. `o2_r0` voit ce préfixe (`IE`), `o2_abr`
 voit `o2_ext` en `E2` ; dans la zone terminale, `o2_r1` n'a plus de route externe mais une route
 par défaut (`::/0`, `IE`) injectée par `o2_abr`.
 
 Évaluation : `o2_adjacencies` (2), `o2_abr` (2 : zones 0 et 1 sur les bonnes interfaces),
-`o2_range` (3 : le /60 et aucun des trois /64 dans la table d'`o2_r0`), `o2_external` (2 :
+`o2_range` (3 : ce préfixe et aucun des trois /64 dans la table d'`o2_r0`), `o2_external` (2 :
 `o2_ext` externe sur `o2_abr`), `o2_stub` (3 : zone terminale des deux côtés, route par défaut,
 plus de route externe sur `o2_r1`), `o2_ping` (2).
 """: """
@@ -4203,12 +4233,13 @@ plus de route externe sur `o2_r1`), `o2_ping` (2).
 
 {solution}
 
-The three networks of area 1 fit in **`{area1}`**. `o2_r0` sees this /60 (`IE`), `o2_abr` sees
+The longest prefix that contains the three networks of area 1 is **`{area1}`**: their fourth groups
+`0010`, `0011` and `0012` have 14 bits in common. `o2_r0` sees this prefix (`IE`), `o2_abr` sees
 `o2_ext` as `E2`; in the stub area, `o2_r1` no longer has any external route but a default route
 (`::/0`, `IE`) injected by `o2_abr`.
 
 Evaluation: `o2_adjacencies` (2), `o2_abr` (2: areas 0 and 1 on the right interfaces),
-`o2_range` (3: the /60 and none of the three /64s in the table of `o2_r0`), `o2_external` (2:
+`o2_range` (3: this prefix and none of the three /64s in the table of `o2_r0`), `o2_external` (2:
 `o2_ext` external on `o2_abr`), `o2_stub` (3: stub area on both sides, default route, no more
 external route on `o2_r1`), `o2_ping` (2).
 """,
@@ -4317,7 +4348,7 @@ Evaluation: `o2_q_range` (1); for the instructor only: `o2_q_summary_lsa`, `o2_q
 """,
     "voisinages OSPFv3 Full dans les deux zones": "OSPFv3 adjacencies Full in both areas",
     "o2_abr est un ABR entre les zones 0 et 1": "o2_abr is an ABR between areas 0 and 1",
-    "la zone 1 résumée par un /60": "area 1 summarised by a /60",
+    "la zone 1 résumée par le préfixe le plus long qui contient ses trois réseaux": "area 1 summarised by the longest prefix that contains its three networks",
     "o2_ext annoncé comme route externe": "o2_ext advertised as an external route",
     "zone 1 terminale : une route par défaut, aucune route externe": "area 1 stub: a default route, no external route",
     "o2_h1 joint o2_srv": "o2_h1 reaches o2_srv",
@@ -5626,8 +5657,9 @@ then `end` and `write`. One minute later, `show ipv6 ospf6 neighbor` shows `au_r
 
 {solution}
 
-Sans le trailer, `au_r1` voit `au_r2` en `Init` (il reçoit ses *Hello*), et `au_r2` ignore les
-siens.
+Sans le trailer, la liste des voisins d'`au_r1` reste vide : les *Hello* d'`au_r2`, qui portent le
+trailer, arrivent bien (`tcpdump` les montre) mais `au_r1` les ignore, et `au_r2` rejette les siens
+(`Packet drop Rx` dans son `show ipv6 ospf6 interface eth0`).
 
 Évaluation (bonus) : `au_adjacency` (2 : voisinage `Full`), `au_auth` (1 : authentification
 configurée sur `eth0` d'`au_r1`).
@@ -5636,8 +5668,9 @@ configurée sur `eth0` d'`au_r1`).
 
 {solution}
 
-Without the trailer, `au_r1` sees `au_r2` in `Init` (it receives its *Hello* packets), and
-`au_r2` ignores those of `au_r1`.
+Without the trailer, the neighbour list of `au_r1` stays empty: the *Hello* packets of `au_r2`, which
+carry the trailer, do arrive (`tcpdump` shows them) but `au_r1` ignores them, and `au_r2` rejects those of
+`au_r1` (`Packet drop Rx` in its `show ipv6 ospf6 interface eth0`).
 
 Evaluation (bonus): `au_adjacency` (2: `Full` adjacency), `au_auth` (1: authentication
 configured on `eth0` of `au_r1`).
@@ -5666,7 +5699,8 @@ changements qui se voient dès les premières commandes :
   OSPFv3 comme en BGP. Il identifie le routeur, il n'est pas une adresse. FRR le prend d'habitude
   dans les adresses IPv4 du routeur ; sur un routeur **purement IPv6** il n'y en a pas : il faut
   le configurer à la main (`ospf6 router-id`, `bgp router-id`), unique dans le domaine. Sans
-  router-id, OSPFv3 ne démarre pas et une session BGP ne s'établit pas.
+  router-id, OSPFv3 tourne avec `0.0.0.0` : deux routeurs laissés ainsi ont le même identifiant et ne
+  deviennent pas voisins. Une session BGP, elle, ne s'établit pas.
 - **Multicast** : OSPFv3 envoie ses *Hello* à `ff02::5` (*AllSPFRouters*) et le DR et le BDR
   écoutent aussi `ff02::6` (*AllDRouters*), à portée lien.
 - Les routeurs doivent relayer les paquets IPv6 : `net.ipv6.conf.all.forwarding=1` (déjà actif
@@ -5691,7 +5725,8 @@ Die Routing-Protokolle von IPv6 übernehmen die von IPv4 (OSPF, BGP, RIP, IS-IS)
   OSPFv3 wie in BGP. Sie identifiziert den Router, sie ist keine Adresse. FRR nimmt sie gewöhnlich
   aus den IPv4-Adressen des Routers; auf einem **reinen IPv6**-Router gibt es keine: Sie muss von
   Hand konfiguriert werden (`ospf6 router-id`, `bgp router-id`), eindeutig in der Domäne. Ohne
-  Router-ID startet OSPFv3 nicht, und eine BGP-Sitzung kommt nicht zustande.
+  Router-ID läuft OSPFv3 mit `0.0.0.0`: Zwei so belassene Router haben dieselbe Kennung und werden keine
+  Nachbarn. Eine BGP-Sitzung kommt gar nicht zustande.
 - **Multicast**: OSPFv3 sendet seine *Hello*-Pakete an `ff02::5` (*AllSPFRouters*), und DR und
   BDR hören zusätzlich auf `ff02::6` (*AllDRouters*), beide mit Geltungsbereich Link.
 - Die Router müssen IPv6-Pakete weiterleiten: `net.ipv6.conf.all.forwarding=1` (auf den Routern
@@ -5816,10 +5851,13 @@ calculs. Un **ABR** (*Area Border Router*) a des interfaces dans la zone 0 et da
 zone ; il résume chaque zone pour les autres avec des **Inter-Area-Prefix-LSA** (un préfixe et
 un coût, sans topologie).
 
-- **Résumé** : `area 1 range 3fff:x:y:10::/60` sur l'ABR remplace, dans les autres zones, tous
-  les préfixes de la zone 1 compris dans ce /60 par **une seule** Inter-Area-Prefix-LSA. Pour que
+- **Résumé** : `area 1 range 3fff:x:y:40::/61` sur l'ABR remplace, dans les autres zones, tous
+  les préfixes de la zone 1 compris dans ce /61 par **une seule** Inter-Area-Prefix-LSA. Pour que
   le résumé marche, le plan d'adressage doit le permettre : tous les réseaux de la zone dans un
-  même bloc.
+  même bloc. Le préfixe le plus long qui les contient garde les **bits** qu'ils ont en commun, pas
+  seulement les chiffres : pour les /64 `3fff:x:y:41::`, `3fff:x:y:42::` et `3fff:x:y:45::`, le
+  quatrième groupe commence par les douze bits de `004`, puis `1`, `2` et `5` s'écrivent `0001`,
+  `0010` et `0101`, avec un seul premier bit commun : la longueur est 48 + 12 + 1 = 61.
 - **Zone terminale** (*stub*) : une zone qui n'a qu'une sortie n'a pas besoin des routes
   externes (AS-External-LSA) : `area 1 stub`, sur **tous** les routeurs de la zone (le type de
   zone fait partie des conditions du voisinage), et l'ABR y injecte à la place une **route par
@@ -5834,10 +5872,13 @@ begrenzt. Ein **ABR** (*Area Border Router*) hat Interfaces in der Area 0 und in
 Area; er fasst jede Area für die anderen mit **Inter-Area-Prefix-LSAs** zusammen (ein Präfix und
 Kosten, ohne Topologie).
 
-- **Zusammenfassung**: `area 1 range 3fff:x:y:10::/60` auf dem ABR ersetzt in den anderen Areas
-  alle in diesem /60 enthaltenen Präfixe der Area 1 durch **eine einzige** Inter-Area-Prefix-LSA.
+- **Zusammenfassung**: `area 1 range 3fff:x:y:40::/61` auf dem ABR ersetzt in den anderen Areas
+  alle in diesem /61 enthaltenen Präfixe der Area 1 durch **eine einzige** Inter-Area-Prefix-LSA.
   Damit die Zusammenfassung funktioniert, muss der Adressplan sie zulassen: alle Netze der Area in
-  demselben Block.
+  demselben Block. Das längste Präfix, das sie alle enthält, behält die **Bits**, die ihnen gemeinsam
+  sind, nicht nur die Ziffern: Bei den /64 `3fff:x:y:41::`, `3fff:x:y:42::` und `3fff:x:y:45::` beginnt
+  die vierte Gruppe mit den zwölf Bits von `004`, dann werden `1`, `2` und `5` als `0001`, `0010` und
+  `0101` geschrieben, mit nur dem ersten Bit gemeinsam: Die Länge ist 48 + 12 + 1 = 61.
 - **Stub-Area** (*stub*): Eine Area mit nur einem Ausgang braucht die externen Routen
   (AS-External-LSA) nicht: `area 1 stub`, auf **allen** Routern der Area (der Area-Typ gehört zu
   den Bedingungen der Nachbarschaft), und der ABR speist dort stattdessen eine **Default-Route**
@@ -5922,7 +5963,7 @@ commandes, `end`, puis `write` pour enregistrer.
 router ospf6
  ospf6 router-id 1.0.0.1
  area 1 stub
- area 1 range 3fff:x:y:10::/60
+ area 1 range 3fff:x:y:40::/61
  redistribute connected
  default-information originate always
 exit
@@ -5958,7 +5999,7 @@ brauchen). Er wird wie der Rest von FRR in `vtysh` konfiguriert: `configure term
 router ospf6
  ospf6 router-id 1.0.0.1
  area 1 stub
- area 1 range 3fff:x:y:10::/60
+ area 1 range 3fff:x:y:40::/61
  redistribute connected
  default-information originate always
 exit
@@ -6324,7 +6365,7 @@ eine von einem direkten Nachbarn gelernte BGP-Route läuft über dessen Link-Loc
 |----------|-------------------|
 | `show ipv6 ospf6` ne montre rien, ou un router-id `0.0.0.0` | `router ospf6` absent, pas de router-id sur un routeur sans IPv4, `ospf6d` non activé |
 | aucun voisin OSPFv3 sur une interface | interface hors OSPFv3 (pas de `ipv6 ospf6 area`), passive, zones différentes, intervalles *Hello* / *Dead* différents, zone terminale d'un côté seulement, authentification d'un côté seulement ou clés différentes, **router-id identique** des deux côtés (`Duplicate Router-ID` dans `/var/log/frr/frr.log`) |
-| voisin bloqué en `Init` | l'autre n'accepte pas nos *Hello* (authentification, filtre) |
+| voisin bloqué en `Init` | l'autre ne reçoit pas nos *Hello* (filtre) |
 | voisin bloqué en `ExStart` / `Exchange` | **MTU différents** (`MTU mismatch` dans le journal) |
 | voisin en `Twoway` depuis moins de 40 s | élection du DR en attente (`Waiting`) : patience |
 | route OSPFv3 absente | interface d'origine hors OSPF, zone terminale (pas d'externes), résumé `range` |
@@ -6339,7 +6380,7 @@ eine von einem direkten Nachbarn gelernte BGP-Route läuft über dessen Link-Loc
 |----------|-------------------|
 | `show ipv6 ospf6` zeigt nichts oder eine Router-ID `0.0.0.0` | `router ospf6` fehlt, keine Router-ID auf einem Router ohne IPv4, `ospf6d` nicht aktiviert |
 | kein OSPFv3-Nachbar auf einem Interface | Interface außerhalb von OSPFv3 (kein `ipv6 ospf6 area`), passiv, verschiedene Areas, verschiedene *Hello*- / *Dead*-Intervalle, Stub-Area nur auf einer Seite, Authentifizierung nur auf einer Seite oder verschiedene Schlüssel, **identische Router-ID** auf beiden Seiten (`Duplicate Router-ID` in `/var/log/frr/frr.log`) |
-| Nachbar hängt in `Init` | der andere akzeptiert unsere *Hello*-Pakete nicht (Authentifizierung, Filter) |
+| Nachbar hängt in `Init` | der andere empfängt unsere *Hello*-Pakete nicht (Filter) |
 | Nachbar hängt in `ExStart` / `Exchange` | **verschiedene MTUs** (`MTU mismatch` im Log) |
 | Nachbar seit weniger als 40 s in `Twoway` | DR-Wahl steht noch aus (`Waiting`): Geduld |
 | OSPFv3-Route fehlt | Ursprungs-Interface außerhalb von OSPF, Stub-Area (keine externen Routen), Zusammenfassung `range` |
@@ -6929,8 +6970,9 @@ Beispiel im Abschnitt @@ref:frr-ospf6@@.
 - `o2_ext` doit apparaître en `E2` dans `show ipv6 ospf6 route` d'`o2_abr`. S'il y est en
   `IA`, l'interface `eth0` d'`o2_r0` est dans OSPFv3 : retirez-la.
 - Avant le résumé, `o2_r0` a trois lignes `IE` pour la zone 1 ; après, une seule. S'il en reste
-  plusieurs, le préfixe est trop étroit. Coupez-le entre deux chiffres hexadécimaux, comme dans
-  l'exemple de la section @@ref:ospfv3-areas@@.
+  plusieurs, le préfixe est trop étroit ; si un préfixe plus long d'un bit contient encore les trois
+  réseaux, il est trop large. Comptez en bits, pas en chiffres hexadécimaux, comme dans l'exemple de la
+  section @@ref:ospfv3-areas@@.
 - Dès que `stub` est mis d'un seul côté d'`o2_l1`, `show ipv6 ospf6 neighbor` d'`o2_r1` est vide : le
   voisinage revient quand les deux routeurs l'ont.
 - Le résumé ne se met que sur l'ABR ; `stub`, sur tous les routeurs de la zone.
@@ -6940,8 +6982,9 @@ Beispiel im Abschnitt @@ref:frr-ospf6@@.
 - `o2_ext` muss in `show ipv6 ospf6 route` von `o2_abr` als `E2` erscheinen. Steht es
   dort als `IA`, ist das Interface `eth0` von `o2_r0` in OSPFv3: Nehmen Sie es heraus.
 - Vor der Zusammenfassung hat `o2_r0` drei `IE`-Zeilen für die Area 1, danach nur noch eine. Bleiben
-  mehrere, ist das Präfix zu eng. Schneiden Sie es zwischen zwei Hexadezimalziffern ab, wie im Beispiel
-  des Abschnitts @@ref:ospfv3-areas@@.
+  mehrere, ist das Präfix zu eng; enthält ein um ein Bit längeres Präfix die drei Netze immer noch, ist es
+  zu weit. Zählen Sie in Bits, nicht in Hexadezimalziffern, wie im Beispiel des Abschnitts
+  @@ref:ospfv3-areas@@.
 - Sobald `stub` nur auf einer Seite von `o2_l1` gesetzt ist, ist `show ipv6 ospf6 neighbor` von `o2_r1`
   leer: Die Nachbarschaft kommt zurück, wenn beide Router es haben.
 - Die Zusammenfassung gehört nur auf den ABR, `stub` auf alle Router der Area.
@@ -6995,9 +7038,9 @@ exit
 puis `end` et `write` sur chacun.
 
 Le résumé se tape sur `o2_abr`, dans `router ospf6` : `area 1 range` suivi du préfixe, à calculer ainsi.
-Écrivez sur quatre chiffres hexadécimaux le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
-gardez les chiffres communs aux trois et remplacez les suivants par des zéros ; la longueur vaut 48 (les
-trois premiers groupes) plus 4 par chiffre gardé.
+Écrivez en binaire, sur seize bits, le quatrième groupe d'`o2_l1`, d'`o2_lan1a` et d'`o2_lan1b` ;
+gardez les premiers bits, communs aux trois, et remplacez les suivants par des zéros ; la longueur vaut 48
+(les trois premiers groupes) plus le nombre de bits gardés.
 
 Enfin la zone terminale, sur `o2_abr` **et** sur `o2_r1` :
 
@@ -7057,9 +7100,9 @@ exit
 dann auf jedem Router `end` und `write`.
 
 Die Zusammenfassung geben Sie auf `o2_abr` in `router ospf6` ein: `area 1 range`, gefolgt vom Präfix,
-das sich so berechnet: Schreiben Sie die vierte Gruppe von `o2_l1`, `o2_lan1a` und `o2_lan1b` mit vier
-Hexadezimalziffern; behalten Sie die allen drei gemeinsamen Ziffern und ersetzen Sie die folgenden durch
-Nullen; die Länge ist 48 (die ersten drei Gruppen) plus 4 für jede behaltene Ziffer.
+das sich so berechnet: Schreiben Sie die vierte Gruppe von `o2_l1`, `o2_lan1a` und `o2_lan1b` binär mit
+sechzehn Bits; behalten Sie die ersten, allen drei gemeinsamen Bits und ersetzen Sie die folgenden durch
+Nullen; die Länge ist 48 (die ersten drei Gruppen) plus die Anzahl der behaltenen Bits.
 
 Zuletzt die Stub-Area, auf `o2_abr` **und** auf `o2_r1`:
 
@@ -7076,12 +7119,13 @@ Eine Minute später `show ipv6 ospf6 route` auf `o2_r0` und `o2_r1`, dann `ping 
 
 {solution}
 
-Les trois réseaux de la zone 1 tiennent dans **`{area1}`**. `o2_r0` voit ce /60 (`IE`), `o2_abr`
+Le préfixe le plus long qui contient les trois réseaux de la zone 1 est **`{area1}`** : leurs
+quatrièmes groupes `0010`, `0011` et `0012` ont 14 bits en commun. `o2_r0` voit ce préfixe (`IE`), `o2_abr`
 voit `o2_ext` en `E2` ; dans la zone terminale, `o2_r1` n'a plus de route externe mais une route
 par défaut (`::/0`, `IE`) injectée par `o2_abr`.
 
 Évaluation : `o2_adjacencies` (2), `o2_abr` (2 : zones 0 et 1 sur les bonnes interfaces),
-`o2_range` (3 : le /60 et aucun des trois /64 dans la table d'`o2_r0`), `o2_external` (2 :
+`o2_range` (3 : ce préfixe et aucun des trois /64 dans la table d'`o2_r0`), `o2_external` (2 :
 `o2_ext` externe sur `o2_abr`), `o2_stub` (3 : zone terminale des deux côtés, route par défaut,
 plus de route externe sur `o2_r1`), `o2_ping` (2).
 """: """
@@ -7089,12 +7133,13 @@ plus de route externe sur `o2_r1`), `o2_ping` (2).
 
 {solution}
 
-Die drei Netze der Area 1 passen in **`{area1}`**. `o2_r0` sieht dieses /60 (`IE`), `o2_abr` sieht
+Das längste Präfix, das die drei Netze der Area 1 enthält, ist **`{area1}`**: Ihre vierten Gruppen
+`0010`, `0011` und `0012` haben 14 Bits gemeinsam. `o2_r0` sieht dieses Präfix (`IE`), `o2_abr` sieht
 `o2_ext` als `E2`; in der Stub-Area hat `o2_r1` keine externe Route mehr, sondern eine von
 `o2_abr` eingespeiste Default-Route (`::/0`, `IE`).
 
 Bewertung: `o2_adjacencies` (2), `o2_abr` (2: Areas 0 und 1 auf den richtigen Interfaces),
-`o2_range` (3: das /60 und keines der drei /64 in der Tabelle von `o2_r0`), `o2_external` (2:
+`o2_range` (3: dieses Präfix und keines der drei /64 in der Tabelle von `o2_r0`), `o2_external` (2:
 `o2_ext` extern auf `o2_abr`), `o2_stub` (3: Stub-Area auf beiden Seiten, Default-Route, keine
 externe Route mehr auf `o2_r1`), `o2_ping` (2).
 """,
@@ -7203,7 +7248,7 @@ Bewertung: `o2_q_range` (1); nur für die Lehrkraft: `o2_q_summary_lsa`, `o2_q_s
 """,
     "voisinages OSPFv3 Full dans les deux zones": "OSPFv3-Nachbarschaften Full in beiden Areas",
     "o2_abr est un ABR entre les zones 0 et 1": "o2_abr ist ein ABR zwischen den Areas 0 und 1",
-    "la zone 1 résumée par un /60": "Area 1 durch ein /60 zusammengefasst",
+    "la zone 1 résumée par le préfixe le plus long qui contient ses trois réseaux": "Area 1 durch das längste Präfix zusammengefasst, das ihre drei Netze enthält",
     "o2_ext annoncé comme route externe": "o2_ext als externe Route angekündigt",
     "zone 1 terminale : une route par défaut, aucune route externe": "Area 1 als Stub-Area: eine Default-Route, keine externe Route",
     "o2_h1 joint o2_srv": "o2_h1 erreicht o2_srv",
@@ -8522,8 +8567,9 @@ dann `end` und `write`. Eine Minute später zeigt `show ipv6 ospf6 neighbor` den
 
 {solution}
 
-Sans le trailer, `au_r1` voit `au_r2` en `Init` (il reçoit ses *Hello*), et `au_r2` ignore les
-siens.
+Sans le trailer, la liste des voisins d'`au_r1` reste vide : les *Hello* d'`au_r2`, qui portent le
+trailer, arrivent bien (`tcpdump` les montre) mais `au_r1` les ignore, et `au_r2` rejette les siens
+(`Packet drop Rx` dans son `show ipv6 ospf6 interface eth0`).
 
 Évaluation (bonus) : `au_adjacency` (2 : voisinage `Full`), `au_auth` (1 : authentification
 configurée sur `eth0` d'`au_r1`).
@@ -8532,8 +8578,9 @@ configurée sur `eth0` d'`au_r1`).
 
 {solution}
 
-Ohne den Trailer sieht `au_r1` den Router `au_r2` in `Init` (er empfängt dessen *Hello*-Pakete),
-und `au_r2` ignoriert die von `au_r1`.
+Ohne den Trailer bleibt die Nachbarliste von `au_r1` leer: Die *Hello*-Pakete von `au_r2`, die den
+Trailer tragen, kommen zwar an (`tcpdump` zeigt sie), aber `au_r1` ignoriert sie, und `au_r2` verwirft
+die von `au_r1` (`Packet drop Rx` in seinem `show ipv6 ospf6 interface eth0`).
 
 Bewertung (Bonus): `au_adjacency` (2: `Full`-Nachbarschaft), `au_auth` (1: Authentifizierung auf
 `eth0` von `au_r1` konfiguriert).

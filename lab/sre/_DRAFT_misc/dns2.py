@@ -534,9 +534,10 @@ secondaries` quand on a oublié d'incrémenter le serial.
 et reporte les changements dans le fichier plus tard (`rndc sync`). Il faut l'autoriser :
 `allow-update { key NOM; };` ou, plus fin, `update-policy { grant NOM zonesub ANY; };` (la clé peut
 tout modifier dans la zone). Une mise à jour non signée ou signée avec une autre clé est
-**`REFUSED`**, une zone sans aucune autorisation répond `NOTAUTH`. Pour éditer à la main le fichier
-d'une zone dynamique : `rndc freeze ZONE` (les mises à jour sont alors refusées), éditer, incrémenter
-le serial, `rndc thaw ZONE`. Un serveur DHCP (`ddns-update-style`) utilise exactement ce mécanisme
+**`REFUSED`**, comme toute mise à jour d'une zone sans aucune autorisation ; `NOTAUTH` vient d'un
+serveur qui ne sert pas la zone. Pour éditer à la main le fichier d'une zone dynamique :
+`rndc freeze ZONE` (les mises à jour sont alors refusées), éditer, incrémenter le serial,
+`rndc thaw ZONE`. Un serveur DHCP (`ddns-update-style`) utilise exactement ce mécanisme
 pour enregistrer les noms des clients.
 
 ```
@@ -1359,7 +1360,7 @@ puis `unbound-checkconf` et `systemctl restart unbound`.
 {hints}```
 
 Avec la minimisation du nom, la racine ne voit que `A? {tld}.` (et l'amorçage `NS? .`) ; `m2`
-obtient `REFUSED`. La configuration complète de la partie (questions 1 à 4) est à la fin de la
+obtient `REFUSED`. La configuration complète de la partie (questions 1 à 3) est à la fin de la
 partie.
 """).format(root_hints=ROOT_HINTS, hints=ns.root_hints(), tld=TLD)),
         )
@@ -2658,9 +2659,10 @@ secondaries` when the serial was not incremented.
 et reporte les changements dans le fichier plus tard (`rndc sync`). Il faut l'autoriser :
 `allow-update { key NOM; };` ou, plus fin, `update-policy { grant NOM zonesub ANY; };` (la clé peut
 tout modifier dans la zone). Une mise à jour non signée ou signée avec une autre clé est
-**`REFUSED`**, une zone sans aucune autorisation répond `NOTAUTH`. Pour éditer à la main le fichier
-d'une zone dynamique : `rndc freeze ZONE` (les mises à jour sont alors refusées), éditer, incrémenter
-le serial, `rndc thaw ZONE`. Un serveur DHCP (`ddns-update-style`) utilise exactement ce mécanisme
+**`REFUSED`**, comme toute mise à jour d'une zone sans aucune autorisation ; `NOTAUTH` vient d'un
+serveur qui ne sert pas la zone. Pour éditer à la main le fichier d'une zone dynamique :
+`rndc freeze ZONE` (les mises à jour sont alors refusées), éditer, incrémenter le serial,
+`rndc thaw ZONE`. Un serveur DHCP (`ddns-update-style`) utilise exactement ce mécanisme
 pour enregistrer les noms des clients.
 
 ```
@@ -2673,9 +2675,9 @@ printf '%s\\n' 'server 192.0.2.53' 'zone example.org' \\
 and carries the changes over into the file later (`rndc sync`). It must be allowed:
 `allow-update { key NAME; };` or, more finely, `update-policy { grant NAME zonesub ANY; };` (the key
 may change anything in the zone). An update that is unsigned or signed with another key is
-**`REFUSED`**, a zone without any permission answers `NOTAUTH`. To edit the file of a dynamic zone
-by hand: `rndc freeze ZONE` (updates are then refused), edit, increment the serial,
-`rndc thaw ZONE`. A DHCP server (`ddns-update-style`) uses exactly this mechanism to register the
+**`REFUSED`**, like any update of a zone without any permission; `NOTAUTH` comes from a server that
+does not serve the zone. To edit the file of a dynamic zone by hand: `rndc freeze ZONE` (updates are
+then refused), edit, increment the serial, `rndc thaw ZONE`. A DHCP server (`ddns-update-style`) uses exactly this mechanism to register the
 names of its clients.
 
 ```
@@ -3081,7 +3083,7 @@ then `unbound-checkconf` and `systemctl restart unbound`.
 {hints}```
 
 Avec la minimisation du nom, la racine ne voit que `A? {tld}.` (et l'amorçage `NS? .`) ; `m2`
-obtient `REFUSED`. La configuration complète de la partie (questions 1 à 4) est à la fin de la
+obtient `REFUSED`. La configuration complète de la partie (questions 1 à 3) est à la fin de la
 partie.
 """: """
 **Solution.** `{root_hints}`:
@@ -3090,7 +3092,7 @@ partie.
 {hints}```
 
 With QNAME minimisation, the root sees only `A? {tld}.` (and the priming query `NS? .`); `m2`
-gets `REFUSED`. The complete configuration of the part (questions 1 to 4) is at the end of the
+gets `REFUSED`. The complete configuration of the part (questions 1 to 3) is at the end of the
 part.
 """,
     "Le cache négatif": "The negative cache",

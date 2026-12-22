@@ -67,11 +67,15 @@ def lab():
     return module
 
 
-@pytest.fixture(scope='module')
-def data(lab):
+def _new_data(lab):
     d = lab.Data.generate()
     d.compute_post_generate()
     return d
+
+
+@pytest.fixture(scope='module')
+def data(lab):
+    return _new_data(lab)
 
 
 def _running_name():
@@ -581,7 +585,7 @@ class TestGrading:
                 parts[e.grade_part] = parts.get(e.grade_part, 0) + e.max_grade
         assert parts == {'part1': 17, 'part2': 25, 'part3': 22, 'part4': 16, 'part5': 20}
         assert all(e.grade_part == 'bonus' for e in grade.get_grade_list() if e.bonus)
-        assert grade.max_step == 3
+        assert grade.max_step == 4
         tests = {(m, s): [k[0] for k in cmds] for (m, s), cmds in grade.get_tests().items()}
         assert {(m, 1) for m in ('ldap1', 'ldap2', 'm1', 'probe')} <= set(tests)
         assert ('probe', 2) in tests and ('ldap2', 2) in tests and ('ldap1', 3) in tests
@@ -591,6 +595,37 @@ class TestGrading:
         assert any(c.startswith("ldappasswd -x -D cn=admin") for c in tests[('ldap1', 3)])
         assert any(c.startswith(f"ldapdelete -x -H ldapi:/// -D {lab.ADMIN_DN}") and lab.CANARY_DN in c
                    for c in tests[('ldap1', 3)])
+
+    def test_context_csn_read_when_nothing_is_written(self, lab, data, tmp_pub_dir):
+        """The evaluation writes on ldap1 at steps 1 (canary), 2 (probe) and 3 (what it changed put back): the
+        contextCSN of the two servers read at step 1 may differ on a replica in order; those of step 4 count too."""
+        grade, _ = _simulate(lab, data, tmp_pub_dir, everything=True)
+        tests = grade.get_tests()
+        keys = {(m, s): [k for k in tests[(m, s)] if "contextCSN" in k[0]] for m in ('ldap1', 'ldap2') for s in (1, 4)}
+        assert all(len(found) == 1 for found in keys.values())
+        # step 4 reads and nothing else
+        assert {m for m, s in tests if s == 4} == {'ldap1', 'ldap2'}
+        assert all(len(tests[(m, 4)]) == 1 for m in ('ldap1', 'ldap2'))
+
+        def give(step, machine, csn):
+            text = f"dn: {lab.SUFFIX}\ncontextCSN: {csn}\n\n" + RC0 if csn else NO_SUCH_OBJECT
+            tests[(machine, step)][keys[(machine, step)][0]] = (text, 0)
+
+        newer = CSN.replace("20261105002157", "20261105002158")
+        assert _regrade(grade)['repl_contextcsn'].grade == 1
+        give(1, 'ldap2', newer)                                   # the canary reached ldap2 between the two readings
+        assert _regrade(grade)['repl_contextcsn'].grade == 1
+        give(4, 'ldap2', CSN.replace("20261105", "20261104"))     # a replica that is late: refused
+        assert _regrade(grade)['repl_contextcsn'].grade == 0
+        for machine in ('ldap1', 'ldap2'):                        # an archive of before: step 1 alone
+            tests[(machine, 4)][keys[(machine, 4)][0]] = ("", -2)
+        assert _regrade(grade)['repl_contextcsn'].grade == 0
+        give(1, 'ldap2', CSN)
+        assert _regrade(grade)['repl_contextcsn'].grade == 1
+        for step in (1, 4):                                       # no replica
+            for machine in ('ldap1', 'ldap2'):
+                give(step, machine, None)
+        assert _regrade(grade)['repl_contextcsn'].grade == 0
 
     def test_nothing_done(self, lab, data, tmp_pub_dir):
         grade, ns = _simulate(lab, data, tmp_pub_dir, everything=False)
@@ -680,14 +715,19 @@ class TestTexts:
                 markdown_to_html(text, show_instructor=True)
                 markdown_to_html(text, show_instructor=False)
         resolved, numbering = resolve_informations(ns1.informations)
+        other_data = _new_data(lab)
+        assert other_data.admin_password != data.admin_password
+        _, other = _simulate(lab, other_data, tmp_pub_dir)
         for lang in ('fr', 'en'):
             assert [s.number for s in numbering.sections(lang) if s.level == 1] == [str(i) for i in range(1, 9)]
             assert [s.number for s in numbering.sections(lang) if s.level == 2] == [
                 '1.1', '1.2', '1.3', '1.4', '1.5', '2.1', '2.2', '2.3', '4.1', '4.2', '6.1', '6.2', '6.3']
             informations = _text(resolved, lang)
-            # the course holds neither the session specifics nor the passwords of the instance
+            # the course holds neither the session specifics nor the values of the instance: another project has the
+            # same one (a login drawn may be the one of its fixed example)
             assert '@@' not in informations and 'Organisation du TP' not in informations, lang
-            assert data.admin_password not in informations and data.person('dev1')['login'] not in informations
+            assert data.admin_password not in informations, lang
+            assert informations == _text(resolve_informations(other.informations)[0], lang), lang
         informations = _text(resolved)
         assert '## <a id="acl"></a>5. Le contrôle d\'accès (ACL)' in informations
         assert '### <a id="sec.2.2"></a>2.2. Qui administre cn=config ? ldapi et SASL EXTERNAL' in informations

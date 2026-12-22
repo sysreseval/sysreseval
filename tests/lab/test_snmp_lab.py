@@ -432,7 +432,8 @@ class TestData:
         assert d.frame_size() == d.traffic_payload + 42
         pps = traffic.cbr_pps(d.traffic_kbps, d.traffic_payload)
         assert pps * d.frame_size() * 8 == pytest.approx(d.traffic_kbps * 1000)
-        assert 50 < pps < 320                                    # a rate a Python sender keeps
+        assert pps < 320                                         # a rate a Python sender keeps
+        assert lab.RATE_SECONDS * pps > 200     # one frame more or less in the grader's sample: under 1 % of the rate
         assert d.wrap_seconds() == pytest.approx(2 ** 32 * 8 / (d.traffic_kbps * 1000))
 
     def test_oid_questions(self, lab):

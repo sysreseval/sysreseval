@@ -1833,7 +1833,8 @@ Pour la revoir après coup : `no ip ospf area 0` sous `interface lo` de `fix_pe2
 neighbor` sur `fix_p2`, une dizaine de secondes d'attente, puis remettez `ip ospf area 0`.
 """).format(pe2=lo('fix_pe2')), level=3)
             + instructor(tr("""
-**Solution.** Il **est jeté** (compté dans les erreurs de réception de l'interface) ; **une
+**Solution.** Il **est jeté** (compté dans `dropped`, à la ligne `RX` des compteurs MPLS de
+l'interface) ; **une
 adjacence Hello, mais pas de session** : `fix_p2` ne peut pas joindre l'adresse de transport de
 `fix_pe2`.
 
@@ -1896,7 +1897,8 @@ le segment routing y fonctionnent (SRGB par défaut, 16000 à 23999 ; l'index du
 
 1. Regardez la route de `tl_r1` vers l'interface de bouclage de `tl_r3` (`show ip route {r3}`).
 2. Activez sur `tl_r1` la protection TI-LFA **de nœud** : le secours doit éviter `tl_r2` tout
-   entier.
+   entier. Si vous avez d'abord activé la protection de lien, retirez-la (`no fast-reroute ti-lfa`)
+   et attendez que la route de secours ait disparu avant d'activer l'autre.
 3. Regardez à nouveau la route : par où passe le secours, avec quelle pile de labels ? Que
    désignent ces labels ?
 """).format(costs=costs, r3=r3)
@@ -1934,7 +1936,8 @@ show ip route {r3}
 
 Le secours vers `{r3}` part vers `tl_r4` (`eth1`) avec une pile de deux labels qui se termine par
 le node-SID de `tl_r3` (16003) ; le premier est un adjacency-SID, qui force le passage de `tl_r4`
-vers `tl_r3`.
+vers `tl_r3`. Activée par-dessus la protection de lien, celle de nœud laisse un secours sans pile de
+labels : il faut d'abord retirer la première.
 
 Évaluation (bonus) : `tl_backup` (3 : une route de secours vers `tl_r3`), `tl_node` (1 : protection
 de nœud), `tl_repair` (2 : secours par `tl_r4`, pile terminée par le node-SID de `tl_r3`).
@@ -3667,13 +3670,15 @@ To see it again afterwards: `no ip ospf area 0` under `interface lo` of `fix_pe2
 neighbor` on `fix_p2`, a wait of about ten seconds, then put `ip ospf area 0` back.
 """,
     """
-**Solution.** Il **est jeté** (compté dans les erreurs de réception de l'interface) ; **une
+**Solution.** Il **est jeté** (compté dans `dropped`, à la ligne `RX` des compteurs MPLS de
+l'interface) ; **une
 adjacence Hello, mais pas de session** : `fix_p2` ne peut pas joindre l'adresse de transport de
 `fix_pe2`.
 
 Évaluation, pour l'enseignant seulement : `fix_q_input`, `fix_q_session` (1 chacun).
 """: """
-**Solution.** It **is dropped** (counted in the receive errors of the interface); **a Hello
+**Solution.** It **is dropped** (counted in `dropped`, on the `RX` line of the MPLS counters of the
+interface); **a Hello
 adjacency, but no session**: `fix_p2` cannot reach the transport address of `fix_pe2`.
 
 Evaluation, for the instructor only: `fix_q_input`, `fix_q_session` (1 each).
@@ -3695,7 +3700,8 @@ le segment routing y fonctionnent (SRGB par défaut, 16000 à 23999 ; l'index du
 
 1. Regardez la route de `tl_r1` vers l'interface de bouclage de `tl_r3` (`show ip route {r3}`).
 2. Activez sur `tl_r1` la protection TI-LFA **de nœud** : le secours doit éviter `tl_r2` tout
-   entier.
+   entier. Si vous avez d'abord activé la protection de lien, retirez-la (`no fast-reroute ti-lfa`)
+   et attendez que la route de secours ait disparu avant d'activer l'autre.
 3. Regardez à nouveau la route : par où passe le secours, avec quelle pile de labels ? Que
    désignent ces labels ?
 """: """
@@ -3704,7 +3710,9 @@ segment routing work there (default SRGB, 16000 to 23999; the index of the prefi
 is N). Only `tl_r1` has a terminal; it reaches `tl_r3` through `tl_r2` (section @@ref:tilfa@@).
 
 1. Look at the route of `tl_r1` towards the loopback interface of `tl_r3` (`show ip route {r3}`).
-2. Enable **node** TI-LFA protection on `tl_r1`: the backup must avoid `tl_r2` as a whole.
+2. Enable **node** TI-LFA protection on `tl_r1`: the backup must avoid `tl_r2` as a whole. If you
+   enabled link protection first, remove it (`no fast-reroute ti-lfa`) and wait until the backup
+   route has disappeared before enabling the other one.
 3. Look at the route again: which way does the backup go, with which label stack? What do these
    labels designate?
 """,
@@ -3766,7 +3774,8 @@ show ip route {r3}
 
 Le secours vers `{r3}` part vers `tl_r4` (`eth1`) avec une pile de deux labels qui se termine par
 le node-SID de `tl_r3` (16003) ; le premier est un adjacency-SID, qui force le passage de `tl_r4`
-vers `tl_r3`.
+vers `tl_r3`. Activée par-dessus la protection de lien, celle de nœud laisse un secours sans pile de
+labels : il faut d'abord retirer la première.
 
 Évaluation (bonus) : `tl_backup` (3 : une route de secours vers `tl_r3`), `tl_node` (1 : protection
 de nœud), `tl_repair` (2 : secours par `tl_r4`, pile terminée par le node-SID de `tl_r3`).
@@ -3777,7 +3786,8 @@ de nœud), `tl_repair` (2 : secours par `tl_r4`, pile terminée par le node-SID 
 
 The backup towards `{r3}` leaves towards `tl_r4` (`eth1`) with a stack of two labels that ends
 with the node-SID of `tl_r3` (16003); the first one is an adjacency-SID, which forces the path from
-`tl_r4` to `tl_r3`.
+`tl_r4` to `tl_r3`. Enabled on top of link protection, node protection leaves a backup without a label
+stack: the former must be removed first.
 
 Evaluation (bonus): `tl_backup` (3: a backup route towards `tl_r3`), `tl_node` (1: node
 protection), `tl_repair` (2: backup through `tl_r4`, stack ending with the node-SID of `tl_r3`).

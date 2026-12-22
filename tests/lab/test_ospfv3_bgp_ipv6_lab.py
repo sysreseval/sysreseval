@@ -140,6 +140,7 @@ def _path(prefix, peer, aspath, nexthop_global, nexthop_ll=None, valid=True, bes
 
 
 class World:
+    area1_range = None      # the range of area 1 seen by o2_r0, when it is not the one of the data
     def __init__(self, lab, ns, features):
         self.lab, self.ns, self.d = lab, ns, ns.data
         self.f = set(features)
@@ -234,7 +235,7 @@ class World:
         area1 = [ns.net(n) for n in ('o2_l1', 'o2_lan1a', 'o2_lan1b')]
         if r == 'o2_r0':
             add(ns.net('o2_l0'), 'IA', '::', 'eth1')
-            for n in ([self.d.nets6.o2_area1] if 'o2_range' in f else area1):
+            for n in ([self.area1_range or self.d.nets6.o2_area1] if 'o2_range' in f else area1):
                 add(n, 'IE', 'fe80::2', 'eth1')
         elif r == 'o2_abr':
             add(ns.net('o2_l0'), 'IA', '::')
@@ -471,10 +472,12 @@ class TestData:
             assert block.prefixlen == 48 and block.subnet_of(instance)
         nets = [getattr(data.nets6, n) for n in lab.NET6_PLAN]
         assert len(set(nets)) == len(nets) and all(n.prefixlen == 64 for n in nets)
-        # the three networks of area 1 are exactly the /60 to configure
+        # the prefix to configure: the longest one that holds the three networks of area 1
         area1 = data.nets6.o2_area1
-        assert area1.prefixlen == 60 and area1.subnet_of(data.nets6.as_o2)
-        assert all(getattr(data.nets6, n).subnet_of(area1) for n in ('o2_l1', 'o2_lan1a', 'o2_lan1b'))
+        area1_nets = [getattr(data.nets6, n) for n in ('o2_l1', 'o2_lan1a', 'o2_lan1b')]
+        assert area1.prefixlen == 62 and area1.subnet_of(data.nets6.as_o2)
+        assert all(n.subnet_of(area1) for n in area1_nets)
+        assert not any(all(n.subnet_of(half) for n in area1_nets) for half in area1.subnets())
         assert not any(getattr(data.nets6, n).subnet_of(area1) for n in ('o2_l0', 'o2_ext'))
         # a customer link is in the ISP's /48, the ISP side is ::1
         assert data.nets6.eb_link.subnet_of(data.nets6.as_eb_isp)
@@ -703,6 +706,36 @@ class TestGrading:
     def test_stub_partly_scores(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, tmp_pub_dir, features=ALL_FEATURES - {'o2_stub'})
         assert _grades(grade)['o2_stub'] == (0, 3)
+
+    def _range_grades(self, lab, data, tmp_pub_dir, monkeypatch, prefix):
+        """(o2_range, o2_q_range) once *prefix* is configured on o2_abr and typed in the form."""
+        monkeypatch.setattr(World, 'area1_range', prefix)
+        grade, _ = _simulate(lab, data, tmp_pub_dir)
+        cheat = dict(grade.get_cheat_answers('final'))
+        for q in grade.get_questions_ordered():
+            if any(field['name'] == 'range' for field in getattr(q, 'fields', None) or []):
+                stored = cheat[q.question_hash]
+                answers = dict(json.loads(stored) if isinstance(stored, str) else stored, range=str(prefix))
+                cheat[q.question_hash] = json.dumps(answers) if isinstance(stored, str) else answers
+        grades = _grades(_simulate_with_answers(lab, data, tmp_pub_dir, cheat)[0])
+        return grades['o2_range'][0], grades['o2_q_range'][0]
+
+    def test_area1_range_is_the_longest_prefix(self, lab, data, tmp_pub_dir, monkeypatch):
+        longest = IPv6Network(f"{data.nets6.o2_l1.network_address}/62")      # groups 0010, 0011, 0012
+        assert self._range_grades(lab, data, tmp_pub_dir, monkeypatch, longest) == (3, 1)
+        for shorter in (longest.supernet(), longest.supernet(2)):
+            assert self._range_grades(lab, data, tmp_pub_dir, monkeypatch, shorter) == (0, 0)
+
+    def test_area1_range_of_a_project_started_before(self, lab, data, tmp_pub_dir, monkeypatch):
+        # its data.json holds the /60 of the lab of before: that range still counts, the longest one too
+        before = lab.Data.from_json(data.to_json())
+        longest = IPv6Network(f"{data.nets6.o2_l1.network_address}/62")
+        before.nets6.o2_area1 = longest.supernet(2)
+        assert self._range_grades(lab, before, tmp_pub_dir, monkeypatch, longest) == (3, 1)
+        assert self._range_grades(lab, before, tmp_pub_dir, monkeypatch, longest.supernet(2)) == (3, 1)
+        assert self._range_grades(lab, before, tmp_pub_dir, monkeypatch, longest.supernet()) == (0, 0)
+        ns = lab.NetScheme(data=before, running_lab_name=_running_name())
+        assert f"area 1 range {longest}" in ns.solution_areas()['o2_abr']
 
     def test_other_answer_spellings(self, lab, data, tmp_pub_dir):
         grade, ns = _simulate(lab, data, tmp_pub_dir)

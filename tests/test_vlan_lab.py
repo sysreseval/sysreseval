@@ -24,6 +24,7 @@ import strip_instructor  # noqa: E402
 from hint_helpers import has_solution  # noqa: E402
 
 _LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / '_DRAFT_misc' / 'vlan.py'
+_MOCK = Path(__file__).parent / 'mock_data' / 'vlan'
 
 
 @pytest.fixture(scope='module')
@@ -495,6 +496,21 @@ def test_grading_everything_done(lab, data, tmp_pub_dir):
     assert ('trunk', 1) in tests and {c for c, _ in tests[('trunk', 1)]} == {'port/allprint', 'vlan/allprint'}
     curls = [c for m in ('m3', 'm5', 'm4', 'b2', 'm7', 'm2', 'm1') for c, _ in tests.get((m, 1), []) if c.startswith('curl')]
     assert len(curls) == 10 and all(' -m 5 ' in c for c in curls)
+
+
+def test_grading_router2_joined_through_the_brouter(lab, data, tmp_pub_dir):
+    """Once b2 routes the packets of m3 (question 8), it sends m3 an ICMP redirect for router2, which is on the same
+    network: `ping -w` stops at it, before the reply (the two captures, live 2026-12-22, after 20 s of silence)."""
+    router2 = _ip(data.ips.router2_odd)
+
+    def redirected(lab_, ns, machine, command):
+        if machine == 'm3' and command.startswith('ping ') and command.split()[-1] == router2:
+            stopped = ' -w ' in command
+            return (_MOCK / f"ping_m3_router2_redirect{'_w' if stopped else ''}.txt").read_text(), int(stopped)
+        return _synthetic(lab_, ns, machine, command)
+
+    grade, _ = _simulate(lab, data, tmp_pub_dir, redirected)
+    assert _grades(grade)['router2_vlan_interfaces'] == (4, 4)
 
 
 def test_only_choice_answers_are_exo_only(lab, data, tmp_pub_dir):

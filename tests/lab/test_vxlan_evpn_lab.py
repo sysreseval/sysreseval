@@ -72,6 +72,13 @@ def data(lab):
     return d
 
 
+def _old_data(lab, data):
+    """The Data of a project started before the field fix_no_client: its data.json does not have it."""
+    stored = json.loads(data.to_json())
+    del stored['data']['fix_no_client']
+    return lab.Data.from_json(json.dumps(stored))
+
+
 def _running_name():
     return params.get_running_lab_name(lab_name=_LAB_PATH.name, instance_start_date=datetime.datetime(2000, 1, 1),
                                        username='check')
@@ -351,12 +358,15 @@ class World:
         f, ns = self.f, self.ns
         text = "Building configuration...\n!\nfrr version 10.3\n!\n"
         if m == 'fix_spine':
-            l1, l2 = ns.lo('fix_leaf1'), ns.lo('fix_leaf2')
-            text += (f"router bgp 65000\n neighbor {l1} remote-as 65000\n neighbor {l2} remote-as 65000\n !\n"
-                     f" address-family l2vpn evpn\n  neighbor {l1} activate\n")
-            if 'fix_rr' in f:
-                text += f"  neighbor {l1} route-reflector-client\n"
-            text += f"  neighbor {l2} activate\n  neighbor {l2} route-reflector-client\n exit-address-family\nexit\n!\n"
+            leaves = ('fix_leaf1', 'fix_leaf2')
+            text += "router bgp 65000\n" + "".join(f" neighbor {ns.lo(x)} remote-as 65000\n" for x in leaves)
+            text += " !\n address-family l2vpn evpn\n"
+            for leaf in leaves:
+                text += f"  neighbor {ns.lo(leaf)} activate\n"
+                # 'client:<leaf>': only that one made a client; an old project ships with fix_leaf2 as a client
+                if {'fix_rr', f'client:{leaf}'} & f or (leaf == 'fix_leaf2' and not ns.data.fix_no_client):
+                    text += f"  neighbor {ns.lo(leaf)} route-reflector-client\n"
+            text += " exit-address-family\nexit\n!\n"
         elif m == 'fix_leaf2':
             spine = ns.lo('fix_spine')
             text += f"router bgp 65000\n neighbor {spine} remote-as 65000\n !\n address-family l2vpn evpn\n" \
@@ -511,6 +521,13 @@ class TestData:
         assert data.ips.irb_gw_a.ip == data.nets.irb_net_a.network_address + 1
         assert data.ips.irb_a1.ip != data.ips.irb_gw_a.ip and data.ips.irb_b2.ip in data.nets.irb_net_b
 
+    def test_a_project_started_before_the_field(self, lab, data):
+        """Its data.json has no fix_no_client: fix_leaf2 is a client on its spine, and stays one."""
+        assert data.fix_no_client
+        old = _old_data(lab, data)
+        assert not old.fix_no_client and old.fix_vni == data.fix_vni and old.ips.fix_h1 == data.ips.fix_h1
+        assert lab.Data.from_json(old.to_json()).to_json() == old.to_json()
+
     def test_values(self, lab, data):
         vnis = [data.st_vni, data.l2_vni_a, data.l2_vni_b, data.irb_vni_a, data.irb_vni_b, data.fix_vni, data.mc_vni]
         assert len(set(vnis)) == 7 and all(1000 <= v < 10000 for v in vnis) and data.irb_l3vni >= 10000
@@ -556,9 +573,13 @@ class TestStates:
         assert evpn_family(conf['irb_leaf1']['router_bgp'])['advertise_all_vni']
         assert conf['irb_border']['vrfs'] == {'TENANT': {'vni': data.irb_l3vni}}
         assert conf['irb_leaf1']['vrfs'] == {}
+        # no route reflector client at all: with a single one, the spine would reflect the routes of both leaves
         spine = evpn_family(conf['fix_spine']['router_bgp'])['neighbors']
-        assert not spine[str(ns.lo('fix_leaf1'))].get('route_reflector_client')
-        assert spine[str(ns.lo('fix_leaf2'))]['route_reflector_client']
+        assert [bool(spine[str(ns.lo(x))].get('route_reflector_client')) for x in lab.LEAVES['fix']] == [False, False]
+        old = lab.NetScheme(data=_old_data(lab, data), running_lab_name=_running_name())
+        spine = evpn_family(parse_frr_config(_files(_state_ops(old, 'initial'), 1, 'fix_spine')['/etc/frr/frr.conf'])
+                            ['router_bgp'])['neighbors']
+        assert [bool(spine[str(ns.lo(x))].get('route_reflector_client')) for x in lab.LEAVES['fix']] == [False, True]
         assert not evpn_family(conf['fix_leaf2']['router_bgp'])['advertise_all_vni']
         assert evpn_family(conf['fix_leaf1']['router_bgp'])['advertise_all_vni']
         assert 'ip link set eth1 master TENANT' in _cmds(ops, 1, 'irb_border')
@@ -584,6 +605,9 @@ class TestStates:
         assert _cmds(l2, 1, 'l2_leaf1')[0].startswith('i=0; while ! ip route get')
         assert 'advertise-all-vni' in _vtysh_commands(_cmds(l2, 1, 'l2_leaf1')[1])
         assert f"neighbor {ns.lo('l2_leaf3')} route-reflector-client" in _vtysh_commands(_cmds(l2, 1, 'l2_spine')[1])
+        fix = _vtysh_commands(_cmds(_state_ops(ns, 'solve_fix'), 1, 'fix_spine')[0])
+        assert [c for c in fix if 'route-reflector-client' in c] == [
+            f"neighbor {ns.lo(leaf)} route-reflector-client" for leaf in lab.LEAVES['fix']]
         irb = _cmds(_state_ops(ns, 'solve_irb'), 1, 'irb_leaf2')
         assert f"ip link set br{data.irb_vni_b} address {data.gw_mac}" in irb
         assert f"ip link set vxlan{data.irb_vni_a} type bridge_slave neigh_suppress on" in irb
@@ -666,11 +690,40 @@ class TestGrading:
         ('irb_type5', {'irb_type5', 'irb_ping'}),
         ('irb_gateway', {'irb_gateway', 'irb_macip', 'irb_type5', 'irb_ping'}),
         ('fix_bridge', {'fix_bridge', 'fix_ping', 'fix_macs'}),
+        ('fix_rr', {'fix_rr', 'fix_ping', 'fix_macs'}),
         ('mc_pim', {'mc_mroute', 'mc_ping'}),
     ])
     def test_one_thing_missing(self, lab, data, tmp_pub_dir, missing, lost):
         grade, _ = _simulate(lab, data, tmp_pub_dir, features=ALL_FEATURES - {missing})
         assert _lost(grade) == lost
+
+    def test_one_route_reflector_client_is_enough(self, lab, data, tmp_pub_dir):
+        """With one client, the spine reflects the routes both ways (seen on the machines). A project started with
+        fix_leaf2 as a client still needs fix_leaf1: nothing for what it was given."""
+        old = _old_data(lab, data)
+        for d, features, points in ((data, set(), 0), (data, {'client:fix_leaf1'}, 3), (data, {'client:fix_leaf2'}, 3),
+                                    (data, {'fix_rr'}, 3), (old, set(), 0), (old, {'client:fix_leaf2'}, 0),
+                                    (old, {'client:fix_leaf1'}, 3)):
+            grade, _ = _simulate(lab, d, tmp_pub_dir, features=features, answers=None)
+            assert _grades(grade)['fix_rr'] == (points, 3), (d.fix_no_client, features)
+        assert _totals(_simulate(lab, old, tmp_pub_dir)[0]) == (88, 6)
+        assert _totals(_simulate(lab, old, tmp_pub_dir, features=set(), answers=None)[0]) == (0, 0)
+
+    def test_answers_on_the_reflected_routes(self, lab, data, tmp_pub_dir):
+        """On a project started before, fix_leaf2 was a client: the routes came with the bridge of fix_leaf1."""
+        old = _old_data(lab, data)
+        for d, right in ((data, {'rr_client'}), (old, {'rr_client', 'bridge'})):
+            grade, _ = _simulate(lab, d, tmp_pub_dir)
+            cheat = dict(grade.get_cheat_answers('final'))
+            form = next(q for q in grade.get_questions_ordered() if _text(q.title).endswith('Ce que montraient les pannes'))
+            offered = next(f['choices'] for f in form.fields if f['name'] == 'rr')
+            assert set(offered) - {''} == {'rr_client', 'yes', 'rt', 'advertise'}
+            stored = cheat[form.question_hash]
+            for value in ('rr_client', 'bridge', 'yes', 'rt', 'advertise', ''):
+                answers = dict(json.loads(stored) if isinstance(stored, str) else stored, rr=value)
+                changed = dict(cheat, **{form.question_hash: json.dumps(answers) if isinstance(stored, str) else answers})
+                got = _grades(_simulate_with_answers(lab, d, tmp_pub_dir, changed)[0])['fix_q_rr'][0]
+                assert got == int(value in right), (d.fix_no_client, value)
 
     def test_partial_grades(self, lab, data, tmp_pub_dir):
         grade, _ = _simulate(lab, data, tmp_pub_dir, features=ALL_FEATURES - {'irb_type5'})
@@ -793,7 +846,7 @@ class TestTexts:
                       f"groupe **{data.mc_group}**", data.gw_mac, str(data.nets.irb_ext_net), str(data.nets.l2_net)):
             assert value in first, value
         everything = "\n".join(t for _w, t in _all_texts(g0, ns))
-        for value in ('Les pannes du site', f"le VNI {data.fix_vni + 1}", 'pas client du route reflector sur'):
+        for value in ('Les pannes du site', f"le VNI {data.fix_vni + 1}", "n'est client du route reflector sur"):
             assert value not in everything, value
 
     def test_form_fields_are_well_formed(self, lab, data, tmp_pub_dir):

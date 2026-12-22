@@ -8,7 +8,10 @@ machine fails the edge cases the question announces.
 - :class:`ProgramCase`: one run (a shell command in the work directory, the expected output, any order or not,
   the expected exit status); an **exact** case (sed: the whole text transformed) is compared as printed, its empty
   lines and the blanks at the end of its lines included: its output is followed by :data:`EXACT_END`, so that the
-  lines read back keep a trailing empty line;
+  lines read back keep a trailing empty line; a **terminal** case runs on a terminal of its own (``script`` of
+  util-linux), where a program writes line by line: its lines and those of the commands it starts come in the order
+  a student sees, which a file can hide (awk writes the end of its report after the output of a ``sort`` that was
+  never closed);
 - :func:`check_cmd`: one shell command that writes the input files into a new temporary directory of the
   machine (base64 on one line: a test command must hold no newline and no ``@@@``), runs every case there with a
   timeout, a size limit and its standard input, prints each output behind markers and removes the directory;
@@ -37,6 +40,7 @@ FILE_SIZE_LIMIT = 4096        # ulimit -f of a run (blocks): a program that floo
 _KEY_RE = re.compile(r"[A-Za-z0-9_.:-]+")
 _NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")
 _PATH_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*(/[A-Za-z0-9_][A-Za-z0-9_.+-]*)*")
+_PLAIN_RE = re.compile(r"[A-Za-z0-9_./=+:, -]+")
 ERR_SUFFIX = ".err"
 EXACT_END = "[end of output]"  # printed after the output of an exact case (no newline of its own before it)
 
@@ -51,6 +55,7 @@ class ProgramCase:
     status: Optional[int] = 0      # the expected exit status (None: any)
     stdin: Optional[str] = None    # a file of the work directory read as standard input (else /dev/null)
     exact: bool = False            # compared as printed: empty lines and blanks at the end of a line count
+    terminal: bool = False         # run on a terminal (a pseudo-terminal), its lines in the order seen there
 
 
 @dataclass(frozen=True)
@@ -83,14 +88,25 @@ def write_file_cmd(name: str, text: str) -> str:
     return f"{mkdir}printf %s {data} | base64 -d > {name}"
 
 
+def on_terminal(command: str) -> str:
+    """*command* run on a terminal of its own by ``script`` (util-linux), which prints what it writes there and
+    ends with its exit status; ``stty -opost``: the ends of line stay plain newlines; ``SHELL``: the shell ``script``
+    starts, the same whoever asks."""
+    return f"env SHELL=/bin/sh script -qec {shlex.quote('stty -opost; ' + command)} /dev/null"
+
+
 def run_cmd(case: ProgramCase, timeout: int = DEFAULT_TIMEOUT, output_limit: int = DEFAULT_OUTPUT_LIMIT) -> str:
     """The shell command of one case, run from the work directory: its standard output limited to
     *output_limit* bytes (an exact case: followed by :data:`EXACT_END`), its error output kept in
-    ``.<key>.err``, its exit status (124: timeout) as the status of the command."""
+    ``.<key>.err`` (a terminal case too: only its standard output goes to the terminal), its exit status (124:
+    timeout) as the status of the command."""
     key = _check_key(case.key)
     stdin = _check_name(case.stdin) if case.stdin else "/dev/null"
     end = f"; printf '%s\\n' '{EXACT_END}'" if case.exact else ""
-    return (f"ulimit -f {FILE_SIZE_LIMIT}; timeout {int(timeout)} {case.command} < {stdin} > .{key}.out "
+    command = case.command
+    if case.terminal:
+        command, stdin = on_terminal(f"{command} < {stdin} 2>> .{key}.err"), "/dev/null"
+    return (f"ulimit -f {FILE_SIZE_LIMIT}; timeout {int(timeout)} {command} < {stdin} > .{key}.out "
             f"2> .{key}.err; s=$?; head -c {int(output_limit)} .{key}.out{end}; exit $s")
 
 
@@ -180,6 +196,7 @@ class CheckEntry:
     ordered: bool = True
     status: int = 0
     exact: bool = False            # compared as printed (empty lines and blanks at the end of a line count)
+    terminal: bool = False         # run on a terminal, as when the student types it (its output is not in a file)
 
 
 _CHECK_SCRIPT = r'''#!/bin/sh
@@ -191,7 +208,7 @@ tmp=$(mktemp -d) || exit 2
 trap 'rm -rf "$tmp"' EXIT
 failed=0
 wanted=" $* "
-check() {{
+{on_terminal}check() {{
     name=$1 program=$2 expected=$3 compare=$4 status=$5
     shift 5
     case "$wanted" in "  "|*" $name "*) ;; *) return ;; esac
@@ -236,19 +253,29 @@ exit $failed
 '''
 
 
+# only in the script of a machine that has a terminal entry; "$@" of check() calls it like a command
+_ON_TERMINAL = r'''on_terminal() {  # a program run on a terminal of its own: its lines in the order you see when you type it
+    SHELL=/bin/sh script -qec "stty -opost; $* < /dev/null 2>> '$tmp/err'" /dev/null
+}
+'''
+
+
 def check_script(entries: Sequence[CheckEntry], command_name: str = "awk-check",
                  expected_dir: str = "/root/awk/expected") -> str:
     """The text of the self-check command of a machine (POSIX sh).  With no argument it checks every entry,
     else the names given; it exits 1 when one is missing or different.  An exact entry is compared as it is
-    printed (a missing newline at the very end counts there, as ``cmp`` sees it)."""
+    printed (a missing newline at the very end counts there, as ``cmp`` sees it).  A terminal entry is run on a
+    terminal of its own: its command is plain words (nothing to quote)."""
     names = [e.name for e in entries]
     if len(set(names)) != len(names) or not all(_NAME_RE.fullmatch(n) for n in names):
         raise ValueError(f"bad names {names!r}")
+    if any(e.terminal and not _PLAIN_RE.fullmatch(e.command) for e in entries):
+        raise ValueError("the command of a terminal entry holds a character to quote")
     lines = []
     for e in entries:
         compare = "exact" if e.exact else "no" if e.ordered else "yes"  # no / yes: sorted (the first form)
         lines.append("check " + " ".join(shlex.quote(x) for x in (
-            e.name, e.program, e.expected, compare, str(int(e.status)))) + " " + e.command)
+            e.name, e.program, e.expected, compare, str(int(e.status)))) + " " + "on_terminal " * e.terminal + e.command)
     exact = [e.name for e in entries if e.exact]
     if exact and len(exact) == len(entries):
         comparison = "The outputs are compared as they are: empty lines and blanks at the end of a line count."
@@ -257,4 +284,5 @@ def check_script(entries: Sequence[CheckEntry], command_name: str = "awk-check",
         if exact:
             comparison += "\n# Compared as they are (empty lines and blanks count): " + " ".join(exact) + "."
     return _CHECK_SCRIPT.format(command_name=command_name, expected_dir=expected_dir, checks="\n".join(lines),
-                                names=" ".join(names), comparison=comparison)
+                                names=" ".join(names), comparison=comparison,
+                                on_terminal=_ON_TERMINAL if any(e.terminal for e in entries) else "")

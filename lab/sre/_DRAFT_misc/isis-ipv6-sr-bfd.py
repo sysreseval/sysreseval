@@ -1071,7 +1071,7 @@ route déjà IPv4 ; la métrique de `mt_l34` est {m34}. Le lien `mt_l14` passe p
 qui ne transporte que IPv4 : ses interfaces n'ont pas d'IPv6 du tout (sections @@ref:ipv6@@ et
 @@ref:topology@@).
 
-1. Vérifiez que `mt_h1` joint `mt_h4` en IPv4 (`traceroute -n`) mais pas en IPv6.
+1. Vérifiez que `mt_h1` joint `mt_h4` en IPv4 (`traceroute -4 -n mt_h4`) mais pas en IPv6.
 2. Activez IPv6 dans IS-IS sur les quatre routeurs, sur toutes les interfaces qui ont IPv6 (y
    compris les interfaces de bouclage et les réseaux des hôtes). Regardez les routes IPv6 (`show
    isis route`, `ip -6 route`) de chaque routeur vers `mt_lan4`, puis essayez `ping` et
@@ -2358,7 +2358,7 @@ route déjà IPv4 ; la métrique de `mt_l34` est {m34}. Le lien `mt_l14` passe p
 qui ne transporte que IPv4 : ses interfaces n'ont pas d'IPv6 du tout (sections @@ref:ipv6@@ et
 @@ref:topology@@).
 
-1. Vérifiez que `mt_h1` joint `mt_h4` en IPv4 (`traceroute -n`) mais pas en IPv6.
+1. Vérifiez que `mt_h1` joint `mt_h4` en IPv4 (`traceroute -4 -n mt_h4`) mais pas en IPv6.
 2. Activez IPv6 dans IS-IS sur les quatre routeurs, sur toutes les interfaces qui ont IPv6 (y
    compris les interfaces de bouclage et les réseaux des hôtes). Regardez les routes IPv6 (`show
    isis route`, `ip -6 route`) de chaque routeur vers `mt_lan4`, puis essayez `ping` et
@@ -2372,7 +2372,7 @@ already routes IPv4; the metric of `mt_l34` is {m34}. The link `mt_l14` goes thr
 that carries IPv4 only: its interfaces have no IPv6 at all (sections @@ref:ipv6@@ and
 @@ref:topology@@).
 
-1. Check that `mt_h1` reaches `mt_h4` over IPv4 (`traceroute -n`) but not over IPv6.
+1. Check that `mt_h1` reaches `mt_h4` over IPv4 (`traceroute -4 -n mt_h4`) but not over IPv6.
 2. Enable IPv6 in IS-IS on the four routers, on every interface that has IPv6 (loopback
    interfaces and host networks included). Look at the IPv6 routes (`show isis route`,
    `ip -6 route`) of each router towards `mt_lan4`, then try `ping` and `traceroute -n` from
@@ -3915,7 +3915,7 @@ route déjà IPv4 ; la métrique de `mt_l34` est {m34}. Le lien `mt_l14` passe p
 qui ne transporte que IPv4 : ses interfaces n'ont pas d'IPv6 du tout (sections @@ref:ipv6@@ et
 @@ref:topology@@).
 
-1. Vérifiez que `mt_h1` joint `mt_h4` en IPv4 (`traceroute -n`) mais pas en IPv6.
+1. Vérifiez que `mt_h1` joint `mt_h4` en IPv4 (`traceroute -4 -n mt_h4`) mais pas en IPv6.
 2. Activez IPv6 dans IS-IS sur les quatre routeurs, sur toutes les interfaces qui ont IPv6 (y
    compris les interfaces de bouclage et les réseaux des hôtes). Regardez les routes IPv6 (`show
    isis route`, `ip -6 route`) de chaque routeur vers `mt_lan4`, puis essayez `ping` et
@@ -3929,8 +3929,8 @@ IS-IS routet bereits IPv4; die Metrik von `mt_l34` ist {m34}. Der Link `mt_l14` 
 altes Gerät, das nur IPv4 transportiert: Die Interfaces dieses Links haben überhaupt kein IPv6
 (Abschnitte @@ref:ipv6@@ und @@ref:topology@@).
 
-1. Prüfen Sie, dass `mt_h1` den Host `mt_h4` über IPv4 erreicht (`traceroute -n`), aber nicht über
-   IPv6.
+1. Prüfen Sie, dass `mt_h1` den Host `mt_h4` über IPv4 erreicht (`traceroute -4 -n mt_h4`), aber
+   nicht über IPv6.
 2. Aktivieren Sie IPv6 in IS-IS auf den vier Routern, auf allen Interfaces, die IPv6 haben
    (einschließlich der Loopback-Interfaces und der Netze der Hosts). Sehen Sie sich die IPv6-Routen
    (`show isis route`, `ip -6 route`) jedes Routers zu `mt_lan4` an und versuchen Sie dann `ping`

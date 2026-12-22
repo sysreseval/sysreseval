@@ -362,7 +362,9 @@ démarrage : `systemctl enable --now wg-quick@wg0`. Deux pièges : `wg-quick up`
 interface qui existe déjà (`wg0' already exists`), et `systemctl start` échoue de même (unité
 *failed*) si l'interface a été montée à la main — démonter d'abord. Pour appliquer une
 modification du fichier **sans couper le tunnel** : `wg syncconf wg0 <(wg-quick strip wg0)` ;
-`systemctl restart wg-quick@wg0` coupe et remonte (nouvelles routes comprises).
+`systemctl restart wg-quick@wg0` coupe et remonte (nouvelles routes comprises). Sur une machine en
+tunnel complet, seul `restart` convient : `wg syncconf` efface la marque (`fwmark`) posée par `wg-quick`,
+et plus rien ne passe.
 """)
             + info_subtitle(tr("Routage : derrière le tunnel, site à site, tunnel complet"), tag="routing")
             + tr("""
@@ -473,7 +475,8 @@ toujours une affaire de clés, d'adresses ou d'`AllowedIPs`.
   dans la poignée de main, propre à chaque couple de pairs, distribuée hors ligne. Elle ajoute une
   couche que la cryptanalyse d'un futur ordinateur **quantique** (qui casserait Curve25519) ne
   lève pas. Un changement de clé pré-partagée ne coupe pas la session en cours : il agit à la
-  **prochaine poignée de main** (dans les deux minutes).
+  **prochaine poignée de main** (dans les deux minutes) ; si elle échoue, les clés de session en place
+  servent encore jusqu'à leurs 3 minutes.
 - **Révocation** = **retirer le pair** (`wg set wg0 peer CLÉ remove`, ou supprimer sa section et
   `wg syncconf`) : effet immédiat, la session est détruite. Il n'y a **ni liste de révocation ni
   date d'expiration** : une clé est valable tant qu'elle est configurée. À grande échelle, il faut
@@ -1578,8 +1581,9 @@ curl http://{m1}/
 wg-quick@wg0` (`wg-quick` ajoute `{lana} dev wg0`) ; sur `srv`, `sysctl -w net.ipv4.ip_forward=1` et
 `echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf`.
 
-- Avant : `ip route get {m1}` répond `via {box_hotel} dev eth0` — le paquet part vers la box, qui n'a
-  pas de route vers `{lana}` (réseau privé) : perdu. Après : `dev wg0`, et le pair `srv` a `{lana}`
+- Avant : `ip route get {m1}` répond `via {box_hotel} dev eth0` — le paquet part vers la box,
+  puis vers `inet`, qui n'a pas de route vers `{lana}` (réseau privé) : perdu, et `ping` affiche
+  `From {inet_wan} … Destination Net Unreachable`. Après : `dev wg0`, et le pair `srv` a `{lana}`
   dans ses `AllowedIPs` : chiffré vers `srv`.
 - Sans forwarding, `srv` reçoit les paquets du nomade pour `m1` sur `wg0` mais ne les transmet pas sur
   `eth1`. Le retour marche parce que `m1` envoie sa réponse à son routeur par défaut `srv` ({srv_lana}),
@@ -1591,7 +1595,7 @@ wg-quick@wg0` (`wg-quick` ajoute `{lana} dev wg0`) ; sur `srv`, `sysctl -w net.i
   (adresse client dans `{vpn}`).
 - Phrase secrète : « {secret} ».
 """).format(vpn=vpn, lana=lana, m1=d.ips.m1.ip, box_hotel=d.ips.box_hotel.ip, srv_lana=d.ips.srv_lana.ip,
-            vpn_laptop=d.ips.vpn_laptop.ip, secret=d.secret_m1)),
+            inet_wan=d.ips.inet_wan.ip, vpn_laptop=d.ips.vpn_laptop.ip, secret=d.secret_m1)),
             cheat_answers={"final": q4_answers},
         )
 
@@ -1967,7 +1971,8 @@ et sur `srv` (fichier `/etc/nftables.conf`, chargé par `nft -f /etc/nftables.co
 **1. Clé pré-partagée.** Sur `srv` : `wg genpsk`. Mettez cette clé dans le pair `laptop` de `srv`
 (`PresharedKey = …`) et appliquez (`wg syncconf wg0 <(wg-quick strip wg0)`) ; d'abord sans rien
 changer sur `laptop` : le `ping` passe-t-il encore ? Pendant combien de temps (`wg show`) ? Mettez
-ensuite la même clé dans le pair `srv` de `laptop`, appliquez, puis vérifiez
+ensuite la même clé dans le pair `srv` de `laptop`, appliquez-la avec `systemctl restart wg-quick@wg0`
+(le tunnel complet de la partie 6 ne supporte pas `wg syncconf`), puis vérifiez
 `wg show wg0 preshared-keys` des deux côtés et le `ping`.
 
 **2. Retrait d'un pair.** Le portable `oldpc` a été volé : retirez sa section de `wg0.conf` sur
@@ -1984,9 +1989,8 @@ commandes `wg genpsk`, `wg set … remove` et `wg syncconf` dans le tableau de l
 
 - La même ligne `PresharedKey` va dans la section `[Peer]` de `laptop` sur `srv` et dans celle de `srv`
   sur `laptop` ; dans `[Interface]`, elle donne `Line unrecognized`.
-- Sur `laptop`, une fois le tunnel complet en place, appliquez avec `systemctl restart wg-quick@wg0` :
-  `wg syncconf` y efface la marque posée par `wg-quick` (`wg show wg0 fwmark` répond `off`) et plus rien
-  ne passe.
+- Plus rien ne passe sur `laptop` et `wg show wg0 fwmark` y répond `off` ? `wg syncconf` a effacé la
+  marque posée par `wg-quick` : relancez l'unité.
 - Supprimez **toute** la section de `oldpc`, sa ligne `[Peer]` comprise : seule, cette ligne donne
   `A peer is missing a public key`, et rien n'est appliqué.
 - `wg set wg0 peer … remove` n'agit que sur `wg0` : si la section reste dans `wg0.conf`, le pair revient
@@ -2039,14 +2043,15 @@ ping -c 3 {vpn_srv}
             + instructor(_with_answers(tr("""
 **Solution.** Sur `srv`, `wg genpsk` donne une clé (celle de l'état `final` : `{psk}`) à mettre dans
 le pair `laptop` ; sur `laptop`, la même dans le pair `srv` ; `wg syncconf wg0 <(wg-quick strip wg0)`
-des deux côtés. `wg0.conf` de `srv` à la fin du TP (pair `oldpc` supprimé) :
+sur `srv`, `systemctl restart wg-quick@wg0` sur `laptop` (avec le tunnel complet, `wg syncconf` y efface
+la `fwmark` et coupe tout). `wg0.conf` de `srv` à la fin du TP (pair `oldpc` supprimé) :
 
 ```
 {conf_srv}```
 
-- Clé d'un seul côté : la session en cours (clés de session déjà négociées) continue jusqu'à la
-  prochaine poignée de main, au plus deux minutes avec du trafic ; ensuite les initiations sont
-  rejetées (`latest handshake` n'avance plus, `transfer` n'augmente qu'en émission).
+- Clé d'un seul côté : la session en cours (clés de session déjà négociées) continue. La poignée de main
+  suivante, deux minutes après la dernière, est rejetée : `latest handshake` n'avance plus, et le `ping`
+  s'arrête quand les clés de session ont trois minutes (`transfer` n'augmente plus qu'en émission).
 - `wg set wg0 peer {pub_oldpc} remove` détruit la session de `oldpc` sur-le-champ ; sans date
   d'expiration ni CRL, c'est la seule révocation possible, d'où l'importance d'un inventaire des clés.
 - Évalué : clé pré-partagée présente et identique des deux côtés (`wg show all dump`), `PresharedKey`
@@ -2395,7 +2400,9 @@ démarrage : `systemctl enable --now wg-quick@wg0`. Deux pièges : `wg-quick up`
 interface qui existe déjà (`wg0' already exists`), et `systemctl start` échoue de même (unité
 *failed*) si l'interface a été montée à la main — démonter d'abord. Pour appliquer une
 modification du fichier **sans couper le tunnel** : `wg syncconf wg0 <(wg-quick strip wg0)` ;
-`systemctl restart wg-quick@wg0` coupe et remonte (nouvelles routes comprises).
+`systemctl restart wg-quick@wg0` coupe et remonte (nouvelles routes comprises). Sur une machine en
+tunnel complet, seul `restart` convient : `wg syncconf` efface la marque (`fwmark`) posée par `wg-quick`,
+et plus rien ne passe.
 """: """
 
 **`wg`** configures and queries the kernel:
@@ -2442,7 +2449,9 @@ boot: `systemctl enable --now wg-quick@wg0`. Two traps: `wg-quick up` refuses an
 interface that already exists (`wg0' already exists`), and `systemctl start` fails likewise (unit
 *failed*) if the interface was brought up by hand — bring it down first. To apply a
 change to the file **without cutting the tunnel**: `wg syncconf wg0 <(wg-quick strip wg0)`;
-`systemctl restart wg-quick@wg0` takes it down and up again (new routes included).
+`systemctl restart wg-quick@wg0` takes it down and up again (new routes included). On a machine with a
+full tunnel, only `restart` will do: `wg syncconf` erases the mark (`fwmark`) set by `wg-quick`, and
+nothing passes any more.
 """,
     "Routage : derrière le tunnel, site à site, tunnel complet": "Routing: behind the tunnel, site to site, full tunnel",
     """
@@ -2646,7 +2655,8 @@ always a matter of keys, addresses or `AllowedIPs`.
   dans la poignée de main, propre à chaque couple de pairs, distribuée hors ligne. Elle ajoute une
   couche que la cryptanalyse d'un futur ordinateur **quantique** (qui casserait Curve25519) ne
   lève pas. Un changement de clé pré-partagée ne coupe pas la session en cours : il agit à la
-  **prochaine poignée de main** (dans les deux minutes).
+  **prochaine poignée de main** (dans les deux minutes) ; si elle échoue, les clés de session en place
+  servent encore jusqu'à leurs 3 minutes.
 - **Révocation** = **retirer le pair** (`wg set wg0 peer CLÉ remove`, ou supprimer sa section et
   `wg syncconf`) : effet immédiat, la session est détruite. Il n'y a **ni liste de révocation ni
   date d'expiration** : une clé est valable tant qu'elle est configurée. À grande échelle, il faut
@@ -2671,7 +2681,8 @@ always a matter of keys, addresses or `AllowedIPs`.
   into the handshake, specific to each pair of peers, distributed offline. It adds a
   layer that the cryptanalysis of a future **quantum** computer (which would break Curve25519) does
   not remove. A change of preshared key does not cut the current session: it takes effect at the
-  **next handshake** (within two minutes).
+  **next handshake** (within two minutes); if it fails, the session keys in place still serve until they
+  are 3 minutes old.
 - **Revocation** = **removing the peer** (`wg set wg0 peer KEY remove`, or deleting its section and
   `wg syncconf`): immediate effect, the session is destroyed. There is **neither a revocation list nor
   an expiry date**: a key is valid as long as it is configured. At large scale, you need
@@ -3802,8 +3813,9 @@ curl http://{m1}/
 wg-quick@wg0` (`wg-quick` ajoute `{lana} dev wg0`) ; sur `srv`, `sysctl -w net.ipv4.ip_forward=1` et
 `echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf`.
 
-- Avant : `ip route get {m1}` répond `via {box_hotel} dev eth0` — le paquet part vers la box, qui n'a
-  pas de route vers `{lana}` (réseau privé) : perdu. Après : `dev wg0`, et le pair `srv` a `{lana}`
+- Avant : `ip route get {m1}` répond `via {box_hotel} dev eth0` — le paquet part vers la box,
+  puis vers `inet`, qui n'a pas de route vers `{lana}` (réseau privé) : perdu, et `ping` affiche
+  `From {inet_wan} … Destination Net Unreachable`. Après : `dev wg0`, et le pair `srv` a `{lana}`
   dans ses `AllowedIPs` : chiffré vers `srv`.
 - Sans forwarding, `srv` reçoit les paquets du nomade pour `m1` sur `wg0` mais ne les transmet pas sur
   `eth1`. Le retour marche parce que `m1` envoie sa réponse à son routeur par défaut `srv` ({srv_lana}),
@@ -3819,8 +3831,9 @@ wg-quick@wg0` (`wg-quick` ajoute `{lana} dev wg0`) ; sur `srv`, `sysctl -w net.i
 wg-quick@wg0` (`wg-quick` adds `{lana} dev wg0`); on `srv`, `sysctl -w net.ipv4.ip_forward=1` and
 `echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-vpn.conf`.
 
-- Before: `ip route get {m1}` answers `via {box_hotel} dev eth0` — the packet goes to the box, which has
-  no route to `{lana}` (a private network): lost. After: `dev wg0`, and the peer `srv` has `{lana}`
+- Before: `ip route get {m1}` answers `via {box_hotel} dev eth0` — the packet goes to the box,
+  then to `inet`, which has no route to `{lana}` (a private network): lost, and `ping` shows
+  `From {inet_wan} … Destination Net Unreachable`. After: `dev wg0`, and the peer `srv` has `{lana}`
   in its `AllowedIPs`: encrypted to `srv`.
 - Without forwarding, `srv` receives the packets of the roaming host for `m1` on `wg0` but does not pass
   them on to `eth1`. The return works because `m1` sends its reply to its default router `srv` ({srv_lana}),
@@ -4255,7 +4268,8 @@ and on `srv` (file `/etc/nftables.conf`, loaded by `nft -f /etc/nftables.conf`):
 **1. Clé pré-partagée.** Sur `srv` : `wg genpsk`. Mettez cette clé dans le pair `laptop` de `srv`
 (`PresharedKey = …`) et appliquez (`wg syncconf wg0 <(wg-quick strip wg0)`) ; d'abord sans rien
 changer sur `laptop` : le `ping` passe-t-il encore ? Pendant combien de temps (`wg show`) ? Mettez
-ensuite la même clé dans le pair `srv` de `laptop`, appliquez, puis vérifiez
+ensuite la même clé dans le pair `srv` de `laptop`, appliquez-la avec `systemctl restart wg-quick@wg0`
+(le tunnel complet de la partie 6 ne supporte pas `wg syncconf`), puis vérifiez
 `wg show wg0 preshared-keys` des deux côtés et le `ping`.
 
 **2. Retrait d'un pair.** Le portable `oldpc` a été volé : retirez sa section de `wg0.conf` sur
@@ -4266,8 +4280,9 @@ toujours là.
 **1. Preshared key.** On `srv`: `wg genpsk`. Put this key in the peer `laptop` of `srv`
 (`PresharedKey = …`) and apply (`wg syncconf wg0 <(wg-quick strip wg0)`); first without changing
 anything on `laptop`: does the `ping` still get through? For how long (`wg show`)? Then put
-the same key in the peer `srv` of `laptop`, apply, then check
-`wg show wg0 preshared-keys` on both sides, and the `ping`.
+the same key in the peer `srv` of `laptop`, apply it with `systemctl restart wg-quick@wg0` (the full tunnel
+of part 6 does not stand `wg syncconf`), then check `wg show wg0 preshared-keys` on both sides, and the
+`ping`.
 
 **2. Removal of a peer.** The laptop `oldpc` has been stolen: remove its section from `wg0.conf` on
 `srv` and apply (`wg syncconf wg0 <(wg-quick strip wg0)`, or `wg set wg0 peer KEY_OF_OLDPC
@@ -4286,9 +4301,8 @@ commands `wg genpsk`, `wg set … remove` and `wg syncconf` in the table of sect
 
 - La même ligne `PresharedKey` va dans la section `[Peer]` de `laptop` sur `srv` et dans celle de `srv`
   sur `laptop` ; dans `[Interface]`, elle donne `Line unrecognized`.
-- Sur `laptop`, une fois le tunnel complet en place, appliquez avec `systemctl restart wg-quick@wg0` :
-  `wg syncconf` y efface la marque posée par `wg-quick` (`wg show wg0 fwmark` répond `off`) et plus rien
-  ne passe.
+- Plus rien ne passe sur `laptop` et `wg show wg0 fwmark` y répond `off` ? `wg syncconf` a effacé la
+  marque posée par `wg-quick` : relancez l'unité.
 - Supprimez **toute** la section de `oldpc`, sa ligne `[Peer]` comprise : seule, cette ligne donne
   `A peer is missing a public key`, et rien n'est appliqué.
 - `wg set wg0 peer … remove` n'agit que sur `wg0` : si la section reste dans `wg0.conf`, le pair revient
@@ -4298,9 +4312,8 @@ commands `wg genpsk`, `wg set … remove` and `wg syncconf` in the table of sect
 
 - The same `PresharedKey` line goes in the `[Peer]` section of `laptop` on `srv` and in the one of `srv`
   on `laptop`; in `[Interface]` it gives `Line unrecognized`.
-- On `laptop`, once the full tunnel is in place, apply with `systemctl restart wg-quick@wg0`: there
-  `wg syncconf` erases the mark set by `wg-quick` (`wg show wg0 fwmark` answers `off`) and nothing
-  passes any more.
+- Nothing passes any more on `laptop` and `wg show wg0 fwmark` answers `off` there? `wg syncconf` has
+  erased the mark set by `wg-quick`: restart the unit.
 - Delete the **whole** section of `oldpc`, its `[Peer]` line included: left alone, that line gives
   `A peer is missing a public key`, and nothing is applied.
 - `wg set wg0 peer … remove` only acts on `wg0`: if the section stays in `wg0.conf`, the peer comes back
@@ -4394,14 +4407,15 @@ ping -c 3 {vpn_srv}
     """
 **Solution.** Sur `srv`, `wg genpsk` donne une clé (celle de l'état `final` : `{psk}`) à mettre dans
 le pair `laptop` ; sur `laptop`, la même dans le pair `srv` ; `wg syncconf wg0 <(wg-quick strip wg0)`
-des deux côtés. `wg0.conf` de `srv` à la fin du TP (pair `oldpc` supprimé) :
+sur `srv`, `systemctl restart wg-quick@wg0` sur `laptop` (avec le tunnel complet, `wg syncconf` y efface
+la `fwmark` et coupe tout). `wg0.conf` de `srv` à la fin du TP (pair `oldpc` supprimé) :
 
 ```
 {conf_srv}```
 
-- Clé d'un seul côté : la session en cours (clés de session déjà négociées) continue jusqu'à la
-  prochaine poignée de main, au plus deux minutes avec du trafic ; ensuite les initiations sont
-  rejetées (`latest handshake` n'avance plus, `transfer` n'augmente qu'en émission).
+- Clé d'un seul côté : la session en cours (clés de session déjà négociées) continue. La poignée de main
+  suivante, deux minutes après la dernière, est rejetée : `latest handshake` n'avance plus, et le `ping`
+  s'arrête quand les clés de session ont trois minutes (`transfer` n'augmente plus qu'en émission).
 - `wg set wg0 peer {pub_oldpc} remove` détruit la session de `oldpc` sur-le-champ ; sans date
   d'expiration ni CRL, c'est la seule révocation possible, d'où l'importance d'un inventaire des clés.
 - Évalué : clé pré-partagée présente et identique des deux côtés (`wg show all dump`), `PresharedKey`
@@ -4411,14 +4425,15 @@ des deux côtés. `wg0.conf` de `srv` à la fin du TP (pair `oldpc` supprimé) :
 """: """
 **Solution.** On `srv`, `wg genpsk` gives a key (the one of the `final` state: `{psk}`) to put in
 the peer `laptop`; on `laptop`, the same key in the peer `srv`; `wg syncconf wg0 <(wg-quick strip wg0)`
-on both sides. `wg0.conf` of `srv` at the end of the lab (peer `oldpc` deleted):
+on `srv`, `systemctl restart wg-quick@wg0` on `laptop` (with the full tunnel, `wg syncconf` erases the
+`fwmark` there and cuts everything). `wg0.conf` of `srv` at the end of the lab (peer `oldpc` deleted):
 
 ```
 {conf_srv}```
 
-- Key on one side only: the current session (session keys already negotiated) goes on until the
-  next handshake, at most two minutes with traffic; after that the initiations are
-  rejected (`latest handshake` no longer moves, `transfer` grows only on the sending side).
+- Key on one side only: the current session (session keys already negotiated) goes on. The next
+  handshake, two minutes after the last one, is rejected: `latest handshake` no longer moves, and the
+  `ping` stops when the session keys are three minutes old (`transfer` then grows only on the sending side).
 - `wg set wg0 peer {pub_oldpc} remove` destroys the session of `oldpc` at once; with neither an expiry
   date nor a CRL, this is the only possible revocation, hence the importance of an inventory of the keys.
 - Evaluated: preshared key present and identical on both sides (`wg show all dump`), `PresharedKey`

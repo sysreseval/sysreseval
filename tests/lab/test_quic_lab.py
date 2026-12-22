@@ -374,6 +374,26 @@ class TestGrading:
         # the right answers are not all in the same position
         assert len({index for _, index in lab.CHOICES.values()}) >= 3
 
+    def test_the_answer_stored_for_the_tcp_download(self, lab, tmp_pub_dir):
+        """The label says what is seen (the download freezes, the error comes a minute later); the answer stored
+        is the one of the projects and archives of before, which count as they did."""
+        stored = "il échoue : le serveur reçoit des segments d'un port inconnu et répond par un RST"
+        for lang, seen in (('fr', 'il se fige puis échoue'), ('en', 'it freezes then fails')):
+            assert f">>>{stored}" in lab._dd('mig_tcp', lang) and lab._ok('mig_tcp', lang).startswith(seen)
+            assert '>>>' not in lab._ok('mig_tcp', lang)
+        assert lab._is({'mig_tcp': stored}, 'mig_tcp') and lab._ok('mig_tcp') == stored
+        assert not lab._is({'mig_tcp': "il ralentit puis reprend"}, 'mig_tcp') and not lab._is({}, 'mig_tcp')
+        grade, _, _ = _replay(lab, 'solved', tmp_pub_dir, instructor_mode=True)
+        cheat = grade.get_cheat_answers('final').values()
+        assert any(stored in str(json.loads(v) if isinstance(v, str) else v) for v in cheat)
+        for lang, frozen in (('fr', 'se fige aussitôt'), ('en', 'freezes at once')):
+            assert any(frozen in _text(q.description, lang) for q in grade.get_questions_ordered()), lang
+
+    def test_the_course_answers_the_reserved_version(self, lab):
+        """The version `quic-client vn` sends: its pattern is in the section of the packets."""
+        for course in (lab._TRANSLATIONS['en'], lab._TRANSLATIONS['en'].values()):
+            assert any('0x?a?a?a?a' in text and '15' in text and 'DCID' in text for text in course)
+
 
 # ---------------------------------------------------------------------------
 # texts
@@ -446,7 +466,7 @@ class TestTexts:
         kinds = {f['name']: f for q in g1.get_questions_ordered() for f in (getattr(q, 'fields', None) or [])}
         assert len(kinds) == 36
         for name, (options, _) in lab.CHOICES.items():
-            assert kinds[name] == {'name': name, 'choices': options}, name
+            assert kinds[name] == {'name': name, 'choices': [lab._stored(o) for o in options]}, name
         assert kinds['max_streams'] == {'name': 'max_streams', 'regex': '[0-9]+'}
 
     def test_strip_instructor(self, lab, tmp_pub_dir, tmp_path):

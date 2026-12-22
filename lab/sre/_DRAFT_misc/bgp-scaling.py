@@ -1099,11 +1099,11 @@ reste de l'Internet »), et un client, `ne_cust` (AS {asc}). Il annonce votre bl
 `ne_cust` annonce trois préfixes : `{c1}` sans communauté, `{c2}` marqué **`no-export`** et `{c3}`
 marqué **`no-advertise`** (sections @@ref:communities@@ et @@ref:well-known@@).
 
-1. **Observation.** Sur `ne_r1`, quels préfixes de `ne_cust` reçoit-on, avec quelles communautés
-   (`show bgp ipv4 unicast P`) ? Lesquels annonce-t-il à `ne_isp` (`show bgp ipv4 unicast neighbors
-   {isp} advertised-routes`) ? Pourquoi ?
-2. **Ingénierie de trafic.** Annoncez à `ne_isp` (et seulement à lui) les deux /24 `{te1}` et `{te2}`
-   de votre bloc, marqués **`no-export`** : `ne_isp` doit les recevoir, `ne_far` ne voir que `{own}`.
+1. **Observation.** Lesquels de ces trois préfixes sont dans la table de `ne_r1` (`show bgp ipv4
+   unicast`) ? Lesquels annonce-t-il à `ne_isp` (`show bgp ipv4 unicast neighbors {isp}
+   advertised-routes`) ? Pourquoi ?
+2. **Ingénierie de trafic.** Annoncez à `ne_isp` les deux /24 `{te1}` et `{te2}` de votre bloc,
+   marqués **`no-export`** : `ne_isp` doit les recevoir, `ne_far` ne voir que `{own}`.
    Les routes statiques vers `blackhole` de ces deux /24 existent déjà.
 3. **Demande du client.** `ne_cust` veut que `{c1}` ne soit pas propagé au-delà de votre fournisseur :
    marquez-le **`no-export`** vers `ne_isp`.
@@ -1125,8 +1125,6 @@ pair est dans la section @@ref:well-known@@ (« Où s'applique la vérification 
   manque une dernière séquence `permit` sans `match`.
 - `advertised-routes` seul ne montre pas les communautés : ajoutez `detail` à la fin de la commande et
   cherchez la ligne `Community:`.
-- Une fois dans la table BGP, les deux /24 partent aussi vers `ne_cust`, dont la route-map de sortie
-  `ALL` laisse tout passer : une autre route-map de sortie les arrête.
 """).format(own=net('ne_own')), level=2)
             + hint(tr("""
 **Indice 3.** Sur `ne_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
@@ -1135,37 +1133,21 @@ pair est dans la section @@ref:well-known@@ (« Où s'applique la vérification 
 {conf}
 ```
 
-De même, pour ne pas annoncer les deux /24 à `ne_cust` :
-
-```
-route-map TO-CUST deny 10
-match ip address prefix-list TE
-exit
-route-map TO-CUST permit 20
-exit
-router bgp {our_as}
-address-family ipv4 unicast
-neighbor {cust} route-map TO-CUST out
-exit-address-family
-exit
-```
-
 Puis relisez ce qui part vers `ne_isp`, communautés comprises :
 
 ```
 vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
 ```
-""").format(conf="\n".join(ns.solution_ne()['ne_r1']), our_as=d.our_as, cust=addr('ne_cust',
-                  'ne_l2'), isp=addr('ne_isp', 'ne_l1')), level=3)
+""").format(conf="\n".join(ns.solution_ne()['ne_r1']), isp=addr('ne_isp', 'ne_l1')), level=3)
             + instructor(_by_language(tr("""
 **Solution.**
 
 {solution}
 
 La route-map de sortie ajoute la communauté **après** la vérification des communautés bien connues
-par `ne_r1` : les routes partent chez `ne_isp`, qui les garde pour lui. `{c2}` (`no-export` posé par
-le client) n'est pas annoncé à `ne_isp` (session eBGP) ; `{c3}` (`no-advertise`) n'arrive même pas
-chez `ne_r1` : `ne_cust` ne l'annonce à personne.
+par `ne_r1` : les routes partent chez `ne_isp`, qui les garde pour lui. `{c2}` et `{c3}` n'arrivent
+pas chez `ne_r1` : `ne_cust`, qui les marque à l'origine, applique lui-même la communauté et
+n'annonce `{c2}` (`no-export`) à aucun autre AS, `{c3}` (`no-advertise`) à personne.
 
 Évaluation : `ne_te_isp` (3 : les deux /24 chez `ne_isp` avec `no-export`), `ne_te_far` (3 : `ne_far`
 a `{own}` mais aucun des /24), `ne_c1_isp` (2 : `{c1}` chez `ne_isp` avec `no-export`), `ne_c1_far`
@@ -1179,14 +1161,14 @@ a `{own}` mais aucun des /24), `ne_c1_isp` (2 : `{c1}` chez `ne_isp` avec `no-ex
             title=tr("Observations sur le site ne"),
             hash="4bb9ae680b14cf9e",
             description=tr("""
-- communauté de `{c2}` vue par `ne_r1` : @@{{c2:[a-zA-Z0-9:-]+}}@@
+- communauté qui empêche `{c2}` d'arriver dans la table de `ne_r1` : @@{{c2:[a-zA-Z0-9:-]+}}@@
 - au départ, nombre de préfixes de `ne_cust` que `ne_r1` annonce à `ne_isp` : @@{{count:[0-9]+}}@@
 - valeur de `no-export` (forme `AS:valeur`) : @@{{value:[0-9:]+}}@@
 - `{c3}` :
   @@{{c3:>n'arrive jamais chez ne_r1>>>never|arrive chez ne_r1 qui ne le réannonce pas>>>stops|arrive chez ne_isp qui ne le réannonce pas>>>isp|est propagé partout>>>everywhere}}@@
 """).format(c2=net('ne_c2'), c3=net('ne_c3'))
             + hint(tr("""
-**Indice 1.** La communauté de `{c2}` est celle que son propriétaire lui a donnée : la question
+**Indice 1.** La communauté qui retient `{c2}` est celle que son propriétaire lui a donnée : la question
 précédente la nomme. Les préfixes annoncés à `ne_isp` se comptent sur `ne_r1` avec
 `show bgp ipv4 unicast neighbors {isp} advertised-routes`. La valeur et l'effet de chaque nom sont dans
 le tableau de la section @@ref:well-known@@.
@@ -1214,7 +1196,8 @@ Dans la première sortie, comptez les lignes dont la colonne `Path` contient {as
 section @@ref:well-known@@, sans ce qui est entre parenthèses.
 """).format(c3=net('ne_c3'), isp=addr('ne_isp', 'ne_l1'), asc=EXT_AS['ne_cust']), level=3)
             + instructor(tr("""
-**Solution.** **no-export** ; **1** (`{c1}` seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
+**Solution.** **no-export** (`ne_cust` n'annonce pas ce préfixe à un autre AS) ; **1** (`{c1}`
+seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
 **n'arrive jamais chez `ne_r1`** (`no-advertise` : `ne_cust` ne l'annonce à aucun pair).
 
 Évaluation : `ne_q_c2`, `ne_q_count`, `ne_q_value` (1 chacun) et, pour l'enseignant seulement,
@@ -1281,8 +1264,8 @@ section @@ref:well-known@@, sans ce qui est entre parenthèses.
 annoncé par chacun avec un AS_PATH d'un seul AS. L'hôte `mp_h1` (`{h1}`) est derrière `mp_r1`.
 
 1. **Observation.** Sur `mp_r1` : combien de prochains sauts pour `{q}` et pour `{p}` (`ip route`,
-   `show bgp ipv4 unicast`, marque `=`) ? Pourquoi `mp_isp2` n'est-il pas utilisé pour `{p}` (section
-   @@ref:multipath@@) ?
+   `show bgp ipv4 unicast`, marque `=`) ? Pourquoi les trois chemins de `{p}` ne sont-ils pas installés
+   ensemble (section @@ref:multipath@@) ?
 2. **Multichemin entre fournisseurs.** Faites installer par `mp_r1` les trois chemins de `{p}`.
 3. **Répartition.** Depuis `mp_h1`, `python3 {flows} {p_addr} 60 40000` envoie un datagramme UDP depuis
    chacun de 60 ports source. Regardez les compteurs des interfaces de `mp_r1` (`ip -s link`) :
@@ -1338,8 +1321,10 @@ ip route show {p}
 et, sur `mp_r1` : `sysctl -w {sysctl}=1` et `echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf`.
 
 FRR installe déjà les deux chemins de `mp_isp1` (même AS voisin, multichemin actif par défaut) :
-`{q}` a deux prochains sauts. Pour `{p}`, le chemin de `mp_isp2` a un autre AS voisin : il n'entre
-dans le multichemin qu'avec `multipath-relax`. Avec le hachage par défaut (adresses seulement), les 60
+`{q}` a deux prochains sauts. Pour `{p}`, le chemin de `mp_isp2` n'a pas le même AS voisin que les deux
+de `mp_isp1` : seuls ceux qui ont l'AS voisin du meilleur chemin sont installés, donc les deux de
+`mp_isp1` ou celui de `mp_isp2`, selon la session ouverte la première. Avec `multipath-relax`, les
+trois le sont. Avec le hachage par défaut (adresses seulement), les 60
 flux de `mp_h1` vers la même adresse partent tous par le même lien ; avec `{sysctl}=1` (ports
 compris), environ 20 par lien.
 
@@ -1356,8 +1341,8 @@ trois liens porte au moins {min_flows} des {count} flux de l'évaluation).
             hash="c1955cf8e4e57b97",
             description=tr("""
 - au départ, nombre de prochains sauts de `mp_r1` vers `{q}` : @@{{q_paths:[0-9]+}}@@
-- au départ, le chemin de `mp_isp2` vers `{p}` n'est pas installé avec les deux autres car :
-  @@{{relax:>son AS voisin n'est pas celui du meilleur chemin>>>neighbor_as|son AS_PATH est plus long>>>longer|sa local-preference est plus basse>>>locpref|maximum-paths vaut 1 par défaut>>>maxpaths}}@@
+- au départ, les trois chemins vers `{p}` ne sont pas installés ensemble car :
+  @@{{relax:>ils n'ont pas tous le même AS voisin>>>neighbor_as|leurs AS_PATH n'ont pas la même longueur>>>longer|leurs local-preference sont différentes>>>locpref|maximum-paths vaut 1 par défaut>>>maxpaths}}@@
 - par défaut, le noyau choisit le prochain saut d'un paquet d'après :
   @@{{hash:>les adresses source et destination>>>addresses|les adresses et les ports>>>ports|un tirage paquet par paquet>>>packet|le premier prochain saut toujours>>>first}}@@
 - avec FRR, le multichemin eBGP :
@@ -1371,7 +1356,7 @@ le choix du noyau, dans le tableau de la section @@ref:hash@@.
             + hint(tr("""
 **Indice 2.**
 
-- Pour le chemin de `mp_isp2`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
+- Pour les trois chemins de `{p}`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
   combien de numéros d'AS dans chaque chemin ? une valeur `localpref` est-elle affichée ? combien de
   chemins sont déjà installés vers l'autre préfixe ?
 - Pour le multichemin de FRR, cherchez `maximum-paths` dans `show running-config`, puis rapprochez ce
@@ -1394,7 +1379,7 @@ personne n'a réglé le nombre de chemins. Pour le noyau, lisez la ligne du tabl
 par défaut.
 """).format(q=net('mp_q'), p=net('mp_p')), level=3)
             + instructor(tr("""
-**Solution.** **2** ; **son AS voisin n'est pas celui du meilleur chemin** ; **les adresses source et
+**Solution.** **2** ; **ils n'ont pas tous le même AS voisin** ; **les adresses source et
 destination** (`fib_multipath_hash_policy` 0) ; **actif sans configuration**.
 
 Évaluation : `mp_q_paths` (1) et, pour l'enseignant seulement, `mp_q_relax`, `mp_q_hash`,
@@ -1464,8 +1449,9 @@ de bouclage, session eBGP de confédération de `cf_r3` vers `cf_r2` (`{r2l23}`)
    de la confédération, session iBGP entre leurs adresses de bouclage (`next-hop-self` de `cf_r1` vers
    `cf_r2`), session eBGP de confédération de `cf_r2` vers `cf_r3` (`{r3l23}`), session de `cf_r1` avec
    `cf_ext1` (`{ext1}`).
-2. **Observation.** Comparez l'AS_PATH de `{pe2}` sur `cf_r1`, `cf_r2` et (d'après ce que reçoit
-   `cf_ext1` : `show bgp ipv4 unicast neighbors {ext1} advertised-routes` sur `cf_r1`) chez `cf_ext1`.
+2. **Observation.** Comparez l'AS_PATH de `{pe2}` sur `cf_r1`, sur `cf_r2` et dans le message que
+   reçoit `cf_ext1` (`tcpdump -nvi eth0 tcp port 179` sur `cf_r1`, pendant qu'un second terminal y tape
+   `clear bgp {ext1} soft out` dans `vtysh` ; `advertised-routes` affiche l'AS_PATH de la table de `cf_r1`).
    Que devient la `local-preference` posée par `cf_r4` ? Où vont `{n}` et `{l}` ?
 3. Vérifiez que `cf_ext1` et `cf_ext2` échangent leurs préfixes (`ping -I {e1addr} {e2addr}` depuis…
    l'évaluation le fait).
@@ -2465,11 +2451,11 @@ reste de l'Internet »), et un client, `ne_cust` (AS {asc}). Il annonce votre bl
 `ne_cust` annonce trois préfixes : `{c1}` sans communauté, `{c2}` marqué **`no-export`** et `{c3}`
 marqué **`no-advertise`** (sections @@ref:communities@@ et @@ref:well-known@@).
 
-1. **Observation.** Sur `ne_r1`, quels préfixes de `ne_cust` reçoit-on, avec quelles communautés
-   (`show bgp ipv4 unicast P`) ? Lesquels annonce-t-il à `ne_isp` (`show bgp ipv4 unicast neighbors
-   {isp} advertised-routes`) ? Pourquoi ?
-2. **Ingénierie de trafic.** Annoncez à `ne_isp` (et seulement à lui) les deux /24 `{te1}` et `{te2}`
-   de votre bloc, marqués **`no-export`** : `ne_isp` doit les recevoir, `ne_far` ne voir que `{own}`.
+1. **Observation.** Lesquels de ces trois préfixes sont dans la table de `ne_r1` (`show bgp ipv4
+   unicast`) ? Lesquels annonce-t-il à `ne_isp` (`show bgp ipv4 unicast neighbors {isp}
+   advertised-routes`) ? Pourquoi ?
+2. **Ingénierie de trafic.** Annoncez à `ne_isp` les deux /24 `{te1}` et `{te2}` de votre bloc,
+   marqués **`no-export`** : `ne_isp` doit les recevoir, `ne_far` ne voir que `{own}`.
    Les routes statiques vers `blackhole` de ces deux /24 existent déjà.
 3. **Demande du client.** `ne_cust` veut que `{c1}` ne soit pas propagé au-delà de votre fournisseur :
    marquez-le **`no-export`** vers `ne_isp`.
@@ -2482,12 +2468,12 @@ rest of the Internet"), and a customer, `ne_cust` (AS {asc}). It announces your 
 `ne_cust` announces three prefixes: `{c1}` without a community, `{c2}` tagged **`no-export`** and
 `{c3}` tagged **`no-advertise`** (sections @@ref:communities@@ and @@ref:well-known@@).
 
-1. **Observation.** On `ne_r1`, which prefixes of `ne_cust` are received, with which communities
-   (`show bgp ipv4 unicast P`)? Which ones does it announce to `ne_isp` (`show bgp ipv4 unicast
-   neighbors {isp} advertised-routes`)? Why?
-2. **Traffic engineering.** Announce to `ne_isp` (and only to it) the two /24s `{te1}` and `{te2}`
-   of your block, tagged **`no-export`**: `ne_isp` must receive them, `ne_far` must see only
-   `{own}`. The static routes to `blackhole` of these two /24s already exist.
+1. **Observation.** Which of these three prefixes are in the table of `ne_r1` (`show bgp ipv4
+   unicast`)? Which ones does it announce to `ne_isp` (`show bgp ipv4 unicast neighbors {isp}
+   advertised-routes`)? Why?
+2. **Traffic engineering.** Announce to `ne_isp` the two /24s `{te1}` and `{te2}` of your block,
+   tagged **`no-export`**: `ne_isp` must receive them, `ne_far` must see only `{own}`. The static
+   routes to `blackhole` of these two /24s already exist.
 3. **Customer request.** `ne_cust` wants `{c1}` not to be propagated beyond your provider: tag it
    **`no-export`** towards `ne_isp`.
 4. Check at `ne_isp` (`advertised-routes`) and at `ne_far` (`ping {far_addr}` from `ne_r1` still
@@ -2510,8 +2496,6 @@ peer is in section @@ref:well-known@@ (the paragraph on where the check applies)
   manque une dernière séquence `permit` sans `match`.
 - `advertised-routes` seul ne montre pas les communautés : ajoutez `detail` à la fin de la commande et
   cherchez la ligne `Community:`.
-- Une fois dans la table BGP, les deux /24 partent aussi vers `ne_cust`, dont la route-map de sortie
-  `ALL` laisse tout passer : une autre route-map de sortie les arrête.
 """: """
 **Hint 2.**
 
@@ -2520,29 +2504,12 @@ peer is in section @@ref:well-known@@ (the paragraph on where the check applies)
   `permit` sequence without `match` is missing.
 - `advertised-routes` alone does not show the communities: add `detail` at the end of the command and
   look for the `Community:` line.
-- Once in the BGP table, the two /24s also leave towards `ne_cust`, whose outbound route-map `ALL` lets
-  everything through: another outbound route-map stops them.
 """,
     """
 **Indice 3.** Sur `ne_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
 
 ```
 {conf}
-```
-
-De même, pour ne pas annoncer les deux /24 à `ne_cust` :
-
-```
-route-map TO-CUST deny 10
-match ip address prefix-list TE
-exit
-route-map TO-CUST permit 20
-exit
-router bgp {our_as}
-address-family ipv4 unicast
-neighbor {cust} route-map TO-CUST out
-exit-address-family
-exit
 ```
 
 Puis relisez ce qui part vers `ne_isp`, communautés comprises :
@@ -2557,21 +2524,6 @@ vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
 {conf}
 ```
 
-In the same way, so as not to announce the two /24s to `ne_cust`:
-
-```
-route-map TO-CUST deny 10
-match ip address prefix-list TE
-exit
-route-map TO-CUST permit 20
-exit
-router bgp {our_as}
-address-family ipv4 unicast
-neighbor {cust} route-map TO-CUST out
-exit-address-family
-exit
-```
-
 Then read again what leaves towards `ne_isp`, communities included:
 
 ```
@@ -2584,9 +2536,9 @@ vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
 {solution}
 
 La route-map de sortie ajoute la communauté **après** la vérification des communautés bien connues
-par `ne_r1` : les routes partent chez `ne_isp`, qui les garde pour lui. `{c2}` (`no-export` posé par
-le client) n'est pas annoncé à `ne_isp` (session eBGP) ; `{c3}` (`no-advertise`) n'arrive même pas
-chez `ne_r1` : `ne_cust` ne l'annonce à personne.
+par `ne_r1` : les routes partent chez `ne_isp`, qui les garde pour lui. `{c2}` et `{c3}` n'arrivent
+pas chez `ne_r1` : `ne_cust`, qui les marque à l'origine, applique lui-même la communauté et
+n'annonce `{c2}` (`no-export`) à aucun autre AS, `{c3}` (`no-advertise`) à personne.
 
 Évaluation : `ne_te_isp` (3 : les deux /24 chez `ne_isp` avec `no-export`), `ne_te_far` (3 : `ne_far`
 a `{own}` mais aucun des /24), `ne_c1_isp` (2 : `{c1}` chez `ne_isp` avec `no-export`), `ne_c1_far`
@@ -2597,9 +2549,9 @@ a `{own}` mais aucun des /24), `ne_c1_isp` (2 : `{c1}` chez `ne_isp` avec `no-ex
 {solution}
 
 The outbound route-map adds the community **after** `ne_r1` has checked the well-known
-communities: the routes go to `ne_isp`, which keeps them to itself. `{c2}` (`no-export` set by the
-customer) is not announced to `ne_isp` (eBGP session); `{c3}` (`no-advertise`) does not even reach
-`ne_r1`: `ne_cust` announces it to nobody.
+communities: the routes go to `ne_isp`, which keeps them to itself. `{c2}` and `{c3}` do not reach
+`ne_r1`: `ne_cust`, which tags them at origination, applies the community itself and announces
+`{c2}` (`no-export`) to no other AS, `{c3}` (`no-advertise`) to nobody.
 
 Evaluation: `ne_te_isp` (3: the two /24s at `ne_isp` with `no-export`), `ne_te_far` (3: `ne_far`
 has `{own}` but none of the /24s), `ne_c1_isp` (2: `{c1}` at `ne_isp` with `no-export`),
@@ -2607,25 +2559,25 @@ has `{own}` but none of the /24s), `ne_c1_isp` (2: `{c1}` at `ne_isp` with `no-e
 """,
     "Observations sur le site ne": "Observations on site ne",
     """
-- communauté de `{c2}` vue par `ne_r1` : @@{{c2:[a-zA-Z0-9:-]+}}@@
+- communauté qui empêche `{c2}` d'arriver dans la table de `ne_r1` : @@{{c2:[a-zA-Z0-9:-]+}}@@
 - au départ, nombre de préfixes de `ne_cust` que `ne_r1` annonce à `ne_isp` : @@{{count:[0-9]+}}@@
 - valeur de `no-export` (forme `AS:valeur`) : @@{{value:[0-9:]+}}@@
 - `{c3}` :
   @@{{c3:>n'arrive jamais chez ne_r1>>>never|arrive chez ne_r1 qui ne le réannonce pas>>>stops|arrive chez ne_isp qui ne le réannonce pas>>>isp|est propagé partout>>>everywhere}}@@
 """: """
-- community of `{c2}` seen by `ne_r1`: @@{{c2:[a-zA-Z0-9:-]+}}@@
+- community that keeps `{c2}` out of the table of `ne_r1`: @@{{c2:[a-zA-Z0-9:-]+}}@@
 - at the start, number of prefixes of `ne_cust` that `ne_r1` announces to `ne_isp`: @@{{count:[0-9]+}}@@
 - value of `no-export` (form `AS:value`): @@{{value:[0-9:]+}}@@
 - `{c3}`:
   @@{{c3:>never reaches ne_r1>>>never|reaches ne_r1, which does not re-announce it>>>stops|reaches ne_isp, which does not re-announce it>>>isp|is propagated everywhere>>>everywhere}}@@
 """,
     """
-**Indice 1.** La communauté de `{c2}` est celle que son propriétaire lui a donnée : la question
+**Indice 1.** La communauté qui retient `{c2}` est celle que son propriétaire lui a donnée : la question
 précédente la nomme. Les préfixes annoncés à `ne_isp` se comptent sur `ne_r1` avec
 `show bgp ipv4 unicast neighbors {isp} advertised-routes`. La valeur et l'effet de chaque nom sont dans
 le tableau de la section @@ref:well-known@@.
 """: """
-**Hint 1.** The community of `{c2}` is the one its owner gave it: the previous question names it. The
+**Hint 1.** The community that holds `{c2}` back is the one its owner gave it: the previous question names it. The
 prefixes announced to `ne_isp` are counted on `ne_r1` with `show bgp ipv4 unicast neighbors {isp}
 advertised-routes`. The value and the effect of each name are in the table of section
 @@ref:well-known@@.
@@ -2673,13 +2625,15 @@ has reached the table of `ne_r1`. For the value, take the second column of the t
 @@ref:well-known@@, without what is in parentheses.
 """,
     """
-**Solution.** **no-export** ; **1** (`{c1}` seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
+**Solution.** **no-export** (`ne_cust` n'annonce pas ce préfixe à un autre AS) ; **1** (`{c1}`
+seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
 **n'arrive jamais chez `ne_r1`** (`no-advertise` : `ne_cust` ne l'annonce à aucun pair).
 
 Évaluation : `ne_q_c2`, `ne_q_count`, `ne_q_value` (1 chacun) et, pour l'enseignant seulement,
 `ne_q_c3` (1).
 """: """
-**Solution.** **no-export**; **1** (`{c1}` only); **{value}** (0xFFFFFF01); `{c3}` **never reaches
+**Solution.** **no-export** (`ne_cust` does not announce this prefix to another AS); **1** (`{c1}`
+only); **{value}** (0xFFFFFF01); `{c3}` **never reaches
 `ne_r1`** (`no-advertise`: `ne_cust` announces it to no peer).
 
 Evaluation: `ne_q_c2`, `ne_q_count`, `ne_q_value` (1 each) and, for the instructor only, `ne_q_c3`
@@ -2702,8 +2656,8 @@ Evaluation: `ne_q_c2`, `ne_q_count`, `ne_q_value` (1 each) and, for the instruct
 annoncé par chacun avec un AS_PATH d'un seul AS. L'hôte `mp_h1` (`{h1}`) est derrière `mp_r1`.
 
 1. **Observation.** Sur `mp_r1` : combien de prochains sauts pour `{q}` et pour `{p}` (`ip route`,
-   `show bgp ipv4 unicast`, marque `=`) ? Pourquoi `mp_isp2` n'est-il pas utilisé pour `{p}` (section
-   @@ref:multipath@@) ?
+   `show bgp ipv4 unicast`, marque `=`) ? Pourquoi les trois chemins de `{p}` ne sont-ils pas installés
+   ensemble (section @@ref:multipath@@) ?
 2. **Multichemin entre fournisseurs.** Faites installer par `mp_r1` les trois chemins de `{p}`.
 3. **Répartition.** Depuis `mp_h1`, `python3 {flows} {p_addr} 60 40000` envoie un datagramme UDP depuis
    chacun de 60 ports source. Regardez les compteurs des interfaces de `mp_r1` (`ip -s link`) :
@@ -2715,7 +2669,8 @@ annoncé par chacun avec un AS_PATH d'un seul AS. L'hôte `mp_h1` (`{h1}`) est d
 each of them with an AS_PATH of a single AS. The host `mp_h1` (`{h1}`) is behind `mp_r1`.
 
 1. **Observation.** On `mp_r1`: how many next hops for `{q}` and for `{p}` (`ip route`, `show bgp
-   ipv4 unicast`, mark `=`)? Why is `mp_isp2` not used for `{p}` (section @@ref:multipath@@)?
+   ipv4 unicast`, mark `=`)? Why are the three paths of `{p}` not installed together (section
+   @@ref:multipath@@)?
 2. **Multipath between providers.** Make `mp_r1` install the three paths of `{p}`.
 3. **Load sharing.** From `mp_h1`, `python3 {flows} {p_addr} 60 40000` sends one UDP datagram from
    each of 60 source ports. Look at the interface counters of `mp_r1` (`ip -s link`): how are these
@@ -2804,8 +2759,10 @@ ip route show {p}
 et, sur `mp_r1` : `sysctl -w {sysctl}=1` et `echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf`.
 
 FRR installe déjà les deux chemins de `mp_isp1` (même AS voisin, multichemin actif par défaut) :
-`{q}` a deux prochains sauts. Pour `{p}`, le chemin de `mp_isp2` a un autre AS voisin : il n'entre
-dans le multichemin qu'avec `multipath-relax`. Avec le hachage par défaut (adresses seulement), les 60
+`{q}` a deux prochains sauts. Pour `{p}`, le chemin de `mp_isp2` n'a pas le même AS voisin que les deux
+de `mp_isp1` : seuls ceux qui ont l'AS voisin du meilleur chemin sont installés, donc les deux de
+`mp_isp1` ou celui de `mp_isp2`, selon la session ouverte la première. Avec `multipath-relax`, les
+trois le sont. Avec le hachage par défaut (adresses seulement), les 60
 flux de `mp_h1` vers la même adresse partent tous par le même lien ; avec `{sysctl}=1` (ports
 compris), environ 20 par lien.
 
@@ -2820,8 +2777,10 @@ trois liens porte au moins {min_flows} des {count} flux de l'évaluation).
 and, on `mp_r1`: `sysctl -w {sysctl}=1` and `echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf`.
 
 FRR already installs the two paths of `mp_isp1` (same neighbour AS, multipath active by default):
-`{q}` has two next hops. For `{p}`, the path of `mp_isp2` has another neighbour AS: it only joins
-the multipath set with `multipath-relax`. With the default hash (addresses only), the 60 flows of
+`{q}` has two next hops. For `{p}`, the path of `mp_isp2` does not have the same neighbour AS as the
+two of `mp_isp1`: only those with the neighbour AS of the best path are installed, hence the two of
+`mp_isp1` or that of `mp_isp2`, depending on the session that opened first. With `multipath-relax`,
+all three are. With the default hash (addresses only), the 60 flows of
 `mp_h1` to the same address all leave by the same link; with `{sysctl}=1` (ports included), about
 20 per link.
 
@@ -2832,16 +2791,16 @@ links carries at least {min_flows} of the {count} flows of the evaluation).
     "Observations sur le site mp": "Observations on site mp",
     """
 - au départ, nombre de prochains sauts de `mp_r1` vers `{q}` : @@{{q_paths:[0-9]+}}@@
-- au départ, le chemin de `mp_isp2` vers `{p}` n'est pas installé avec les deux autres car :
-  @@{{relax:>son AS voisin n'est pas celui du meilleur chemin>>>neighbor_as|son AS_PATH est plus long>>>longer|sa local-preference est plus basse>>>locpref|maximum-paths vaut 1 par défaut>>>maxpaths}}@@
+- au départ, les trois chemins vers `{p}` ne sont pas installés ensemble car :
+  @@{{relax:>ils n'ont pas tous le même AS voisin>>>neighbor_as|leurs AS_PATH n'ont pas la même longueur>>>longer|leurs local-preference sont différentes>>>locpref|maximum-paths vaut 1 par défaut>>>maxpaths}}@@
 - par défaut, le noyau choisit le prochain saut d'un paquet d'après :
   @@{{hash:>les adresses source et destination>>>addresses|les adresses et les ports>>>ports|un tirage paquet par paquet>>>packet|le premier prochain saut toujours>>>first}}@@
 - avec FRR, le multichemin eBGP :
   @@{{default:>est actif sans configuration>>>on|demande maximum-paths>>>off|n'existe qu'entre deux AS voisins différents>>>relax}}@@
 """: """
 - at the start, number of next hops of `mp_r1` towards `{q}`: @@{{q_paths:[0-9]+}}@@
-- at the start, the path of `mp_isp2` towards `{p}` is not installed with the other two because:
-  @@{{relax:>its neighbour AS is not that of the best path>>>neighbor_as|its AS_PATH is longer>>>longer|its local-preference is lower>>>locpref|maximum-paths is 1 by default>>>maxpaths}}@@
+- at the start, the three paths towards `{p}` are not installed together because:
+  @@{{relax:>they do not all have the same neighbour AS>>>neighbor_as|their AS_PATHs do not have the same length>>>longer|their local-preferences are different>>>locpref|maximum-paths is 1 by default>>>maxpaths}}@@
 - by default, the kernel chooses the next hop of a packet from:
   @@{{hash:>the source and destination addresses>>>addresses|the addresses and the ports>>>ports|a random draw packet by packet>>>packet|always the first next hop>>>first}}@@
 - with FRR, eBGP multipath:
@@ -2859,7 +2818,7 @@ is in the table of section @@ref:hash@@.
     """
 **Indice 2.**
 
-- Pour le chemin de `mp_isp2`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
+- Pour les trois chemins de `{p}`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
   combien de numéros d'AS dans chaque chemin ? une valeur `localpref` est-elle affichée ? combien de
   chemins sont déjà installés vers l'autre préfixe ?
 - Pour le multichemin de FRR, cherchez `maximum-paths` dans `show running-config`, puis rapprochez ce
@@ -2869,7 +2828,7 @@ is in the table of section @@ref:hash@@.
 """: """
 **Hint 2.**
 
-- For the path of `mp_isp2`, eliminate the proposals one by one with `show bgp ipv4 unicast {p}`: how
+- For the three paths of `{p}`, eliminate the proposals one by one with `show bgp ipv4 unicast {p}`: how
   many AS numbers in each path? is a `localpref` value displayed? how many paths are already installed
   towards the other prefix?
 - For the multipath of FRR, look for `maximum-paths` in `show running-config`, then set what you find
@@ -2904,13 +2863,13 @@ of `mp_isp2` term by term: what differs is the answer. If the third one displays
 the number of paths. For the kernel, read the line of the table marked as the default value.
 """,
     """
-**Solution.** **2** ; **son AS voisin n'est pas celui du meilleur chemin** ; **les adresses source et
+**Solution.** **2** ; **ils n'ont pas tous le même AS voisin** ; **les adresses source et
 destination** (`fib_multipath_hash_policy` 0) ; **actif sans configuration**.
 
 Évaluation : `mp_q_paths` (1) et, pour l'enseignant seulement, `mp_q_relax`, `mp_q_hash`,
 `mp_q_default` (1 chacun).
 """: """
-**Solution.** **2**; **its neighbour AS is not that of the best path**; **the source and
+**Solution.** **2**; **they do not all have the same neighbour AS**; **the source and
 destination addresses** (`fib_multipath_hash_policy` 0); **active without any configuration**.
 
 Evaluation: `mp_q_paths` (1) and, for the instructor only, `mp_q_relax`, `mp_q_hash`,
@@ -2943,8 +2902,9 @@ de bouclage, session eBGP de confédération de `cf_r3` vers `cf_r2` (`{r2l23}`)
    de la confédération, session iBGP entre leurs adresses de bouclage (`next-hop-self` de `cf_r1` vers
    `cf_r2`), session eBGP de confédération de `cf_r2` vers `cf_r3` (`{r3l23}`), session de `cf_r1` avec
    `cf_ext1` (`{ext1}`).
-2. **Observation.** Comparez l'AS_PATH de `{pe2}` sur `cf_r1`, `cf_r2` et (d'après ce que reçoit
-   `cf_ext1` : `show bgp ipv4 unicast neighbors {ext1} advertised-routes` sur `cf_r1`) chez `cf_ext1`.
+2. **Observation.** Comparez l'AS_PATH de `{pe2}` sur `cf_r1`, sur `cf_r2` et dans le message que
+   reçoit `cf_ext1` (`tcpdump -nvi eth0 tcp port 179` sur `cf_r1`, pendant qu'un second terminal y tape
+   `clear bgp {ext1} soft out` dans `vtysh` ; `advertised-routes` affiche l'AS_PATH de la table de `cf_r1`).
    Que devient la `local-preference` posée par `cf_r4` ? Où vont `{n}` et `{l}` ?
 3. Vérifiez que `cf_ext1` et `cf_ext2` échangent leurs préfixes (`ping -I {e1addr} {e2addr}` depuis…
    l'évaluation le fait).
@@ -2964,8 +2924,9 @@ with `cf_ext2`. `cf_r4` gives a `local-preference` of {lp} to the routes of `cf_
    of the confederation, an iBGP session between their loopback addresses (`next-hop-self` from
    `cf_r1` to `cf_r2`), a confederation eBGP session from `cf_r2` to `cf_r3` (`{r3l23}`), a session
    of `cf_r1` with `cf_ext1` (`{ext1}`).
-2. **Observation.** Compare the AS_PATH of `{pe2}` on `cf_r1`, on `cf_r2` and (from what `cf_ext1`
-   receives: `show bgp ipv4 unicast neighbors {ext1} advertised-routes` on `cf_r1`) at `cf_ext1`.
+2. **Observation.** Compare the AS_PATH of `{pe2}` on `cf_r1`, on `cf_r2` and in the message that
+   `cf_ext1` receives (`tcpdump -nvi eth0 tcp port 179` on `cf_r1`, while a second terminal there types
+   `clear bgp {ext1} soft out` in `vtysh`; `advertised-routes` shows the AS_PATH of the table of `cf_r1`).
    What becomes of the `local-preference` set by `cf_r4`? Where do `{n}` and `{l}` go?
 3. Check that `cf_ext1` and `cf_ext2` exchange their prefixes (`ping -I {e1addr} {e2addr}` from…
    the evaluation does it).
@@ -4051,11 +4012,11 @@ reste de l'Internet »), et un client, `ne_cust` (AS {asc}). Il annonce votre bl
 `ne_cust` annonce trois préfixes : `{c1}` sans communauté, `{c2}` marqué **`no-export`** et `{c3}`
 marqué **`no-advertise`** (sections @@ref:communities@@ et @@ref:well-known@@).
 
-1. **Observation.** Sur `ne_r1`, quels préfixes de `ne_cust` reçoit-on, avec quelles communautés
-   (`show bgp ipv4 unicast P`) ? Lesquels annonce-t-il à `ne_isp` (`show bgp ipv4 unicast neighbors
-   {isp} advertised-routes`) ? Pourquoi ?
-2. **Ingénierie de trafic.** Annoncez à `ne_isp` (et seulement à lui) les deux /24 `{te1}` et `{te2}`
-   de votre bloc, marqués **`no-export`** : `ne_isp` doit les recevoir, `ne_far` ne voir que `{own}`.
+1. **Observation.** Lesquels de ces trois préfixes sont dans la table de `ne_r1` (`show bgp ipv4
+   unicast`) ? Lesquels annonce-t-il à `ne_isp` (`show bgp ipv4 unicast neighbors {isp}
+   advertised-routes`) ? Pourquoi ?
+2. **Ingénierie de trafic.** Annoncez à `ne_isp` les deux /24 `{te1}` et `{te2}` de votre bloc,
+   marqués **`no-export`** : `ne_isp` doit les recevoir, `ne_far` ne voir que `{own}`.
    Les routes statiques vers `blackhole` de ces deux /24 existent déjà.
 3. **Demande du client.** `ne_cust` veut que `{c1}` ne soit pas propagé au-delà de votre fournisseur :
    marquez-le **`no-export`** vers `ne_isp`.
@@ -4068,11 +4029,11 @@ Rest des Internets“), und einen Kunden, `ne_cust` (AS {asc}). Er kündigt Ihre
 `ne_cust` kündigt drei Präfixe an: `{c1}` ohne Community, `{c2}` markiert mit **`no-export`** und `{c3}`
 markiert mit **`no-advertise`** (Abschnitte @@ref:communities@@ und @@ref:well-known@@).
 
-1. **Beobachtung.** Welche Präfixe von `ne_cust` empfängt man auf `ne_r1`, mit welchen Communities
-   (`show bgp ipv4 unicast P`)? Welche davon kündigt er `ne_isp` an (`show bgp ipv4 unicast neighbors
-   {isp} advertised-routes`)? Warum?
-2. **Traffic Engineering.** Kündigen Sie `ne_isp` (und nur ihm) die beiden /24 `{te1}` und `{te2}`
-   Ihres Blocks an, markiert mit **`no-export`**: `ne_isp` muss sie empfangen, `ne_far` darf nur `{own}` sehen.
+1. **Beobachtung.** Welche dieser drei Präfixe stehen in der Tabelle von `ne_r1` (`show bgp ipv4
+   unicast`)? Welche davon kündigt er `ne_isp` an (`show bgp ipv4 unicast neighbors {isp}
+   advertised-routes`)? Warum?
+2. **Traffic Engineering.** Kündigen Sie `ne_isp` die beiden /24 `{te1}` und `{te2}` Ihres Blocks an,
+   markiert mit **`no-export`**: `ne_isp` muss sie empfangen, `ne_far` darf nur `{own}` sehen.
    Die statischen Routen nach `blackhole` dieser beiden /24 existieren bereits.
 3. **Wunsch des Kunden.** `ne_cust` möchte, dass `{c1}` nicht über Ihren Provider hinaus weitergegeben wird:
    Markieren Sie es in Richtung `ne_isp` mit **`no-export`**.
@@ -4097,8 +4058,6 @@ stattfindet).
   manque une dernière séquence `permit` sans `match`.
 - `advertised-routes` seul ne montre pas les communautés : ajoutez `detail` à la fin de la commande et
   cherchez la ligne `Community:`.
-- Une fois dans la table BGP, les deux /24 partent aussi vers `ne_cust`, dont la route-map de sortie
-  `ALL` laisse tout passer : une autre route-map de sortie les arrête.
 """: """
 **Hinweis 2.**
 
@@ -4108,29 +4067,12 @@ stattfindet).
   fehlt eine letzte `permit`-Sequenz ohne `match`.
 - `advertised-routes` allein zeigt die Communities nicht: Hängen Sie `detail` an das Ende des Befehls an
   und suchen Sie die Zeile `Community:`.
-- Sobald die beiden /24 in der BGP-Tabelle stehen, gehen sie auch an `ne_cust`, dessen ausgehende
-  Route-Map `ALL` alles durchlässt: Eine andere ausgehende Route-Map hält sie auf.
 """,
     """
 **Indice 3.** Sur `ne_r1`, dans `vtysh`, entre `configure terminal` et `end` (puis `write`) :
 
 ```
 {conf}
-```
-
-De même, pour ne pas annoncer les deux /24 à `ne_cust` :
-
-```
-route-map TO-CUST deny 10
-match ip address prefix-list TE
-exit
-route-map TO-CUST permit 20
-exit
-router bgp {our_as}
-address-family ipv4 unicast
-neighbor {cust} route-map TO-CUST out
-exit-address-family
-exit
 ```
 
 Puis relisez ce qui part vers `ne_isp`, communautés comprises :
@@ -4145,21 +4087,6 @@ vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
 {conf}
 ```
 
-Ebenso, um die beiden /24 nicht an `ne_cust` anzukündigen:
-
-```
-route-map TO-CUST deny 10
-match ip address prefix-list TE
-exit
-route-map TO-CUST permit 20
-exit
-router bgp {our_as}
-address-family ipv4 unicast
-neighbor {cust} route-map TO-CUST out
-exit-address-family
-exit
-```
-
 Lesen Sie dann erneut, was an `ne_isp` geht, einschließlich der Communities:
 
 ```
@@ -4172,9 +4099,9 @@ vtysh -c "show bgp ipv4 unicast neighbors {isp} advertised-routes detail"
 {solution}
 
 La route-map de sortie ajoute la communauté **après** la vérification des communautés bien connues
-par `ne_r1` : les routes partent chez `ne_isp`, qui les garde pour lui. `{c2}` (`no-export` posé par
-le client) n'est pas annoncé à `ne_isp` (session eBGP) ; `{c3}` (`no-advertise`) n'arrive même pas
-chez `ne_r1` : `ne_cust` ne l'annonce à personne.
+par `ne_r1` : les routes partent chez `ne_isp`, qui les garde pour lui. `{c2}` et `{c3}` n'arrivent
+pas chez `ne_r1` : `ne_cust`, qui les marque à l'origine, applique lui-même la communauté et
+n'annonce `{c2}` (`no-export`) à aucun autre AS, `{c3}` (`no-advertise`) à personne.
 
 Évaluation : `ne_te_isp` (3 : les deux /24 chez `ne_isp` avec `no-export`), `ne_te_far` (3 : `ne_far`
 a `{own}` mais aucun des /24), `ne_c1_isp` (2 : `{c1}` chez `ne_isp` avec `no-export`), `ne_c1_far`
@@ -4185,9 +4112,9 @@ a `{own}` mais aucun des /24), `ne_c1_isp` (2 : `{c1}` chez `ne_isp` avec `no-ex
 {solution}
 
 Die ausgehende Route-Map fügt die Community **nach** der Prüfung der Well-known Communities
-durch `ne_r1` hinzu: Die Routen gehen zu `ne_isp`, der sie für sich behält. `{c2}` (`no-export`, vom
-Kunden gesetzt) wird `ne_isp` nicht angekündigt (eBGP-Sitzung); `{c3}` (`no-advertise`) kommt nicht einmal
-bei `ne_r1` an: `ne_cust` kündigt es niemandem an.
+durch `ne_r1` hinzu: Die Routen gehen zu `ne_isp`, der sie für sich behält. `{c2}` und `{c3}` kommen
+bei `ne_r1` nicht an: `ne_cust`, der sie beim Ursprung markiert, wendet die Community selbst an und
+kündigt `{c2}` (`no-export`) keinem anderen AS und `{c3}` (`no-advertise`) niemandem an.
 
 Bewertung: `ne_te_isp` (3: die beiden /24 bei `ne_isp` mit `no-export`), `ne_te_far` (3: `ne_far`
 hat `{own}`, aber keines der /24), `ne_c1_isp` (2: `{c1}` bei `ne_isp` mit `no-export`), `ne_c1_far`
@@ -4195,25 +4122,25 @@ hat `{own}`, aber keines der /24), `ne_c1_isp` (2: `{c1}` bei `ne_isp` mit `no-e
 """,
     "Observations sur le site ne": "Beobachtungen zu Standort ne",
     """
-- communauté de `{c2}` vue par `ne_r1` : @@{{c2:[a-zA-Z0-9:-]+}}@@
+- communauté qui empêche `{c2}` d'arriver dans la table de `ne_r1` : @@{{c2:[a-zA-Z0-9:-]+}}@@
 - au départ, nombre de préfixes de `ne_cust` que `ne_r1` annonce à `ne_isp` : @@{{count:[0-9]+}}@@
 - valeur de `no-export` (forme `AS:valeur`) : @@{{value:[0-9:]+}}@@
 - `{c3}` :
   @@{{c3:>n'arrive jamais chez ne_r1>>>never|arrive chez ne_r1 qui ne le réannonce pas>>>stops|arrive chez ne_isp qui ne le réannonce pas>>>isp|est propagé partout>>>everywhere}}@@
 """: """
-- Community von `{c2}`, wie sie `ne_r1` sieht: @@{{c2:[a-zA-Z0-9:-]+}}@@
+- Community, die verhindert, dass `{c2}` in die Tabelle von `ne_r1` gelangt: @@{{c2:[a-zA-Z0-9:-]+}}@@
 - zu Beginn: Anzahl der Präfixe von `ne_cust`, die `ne_r1` an `ne_isp` ankündigt: @@{{count:[0-9]+}}@@
 - Wert von `no-export` (Form `AS:Wert`): @@{{value:[0-9:]+}}@@
 - `{c3}`:
   @@{{c3:>erreicht ne_r1 nie>>>never|erreicht ne_r1, der es nicht weiter ankündigt>>>stops|erreicht ne_isp, der es nicht weiter ankündigt>>>isp|wird überall weitergegeben>>>everywhere}}@@
 """,
     """
-**Indice 1.** La communauté de `{c2}` est celle que son propriétaire lui a donnée : la question
+**Indice 1.** La communauté qui retient `{c2}` est celle que son propriétaire lui a donnée : la question
 précédente la nomme. Les préfixes annoncés à `ne_isp` se comptent sur `ne_r1` avec
 `show bgp ipv4 unicast neighbors {isp} advertised-routes`. La valeur et l'effet de chaque nom sont dans
 le tableau de la section @@ref:well-known@@.
 """: """
-**Hinweis 1.** Die Community von `{c2}` ist die, die sein Besitzer ihm gegeben hat: Die vorige Frage
+**Hinweis 1.** Die Community, die `{c2}` zurückhält, ist die, die sein Besitzer ihm gegeben hat: Die vorige Frage
 nennt sie. Die an `ne_isp` angekündigten Präfixe zählt man auf `ne_r1` mit
 `show bgp ipv4 unicast neighbors {isp} advertised-routes`. Wert und Wirkung jedes Namens stehen in der
 Tabelle von Abschnitt @@ref:well-known@@.
@@ -4262,13 +4189,15 @@ Zählen Sie in der ersten Ausgabe die Zeilen, deren Spalte `Path` {asc} enthält
 von Abschnitt @@ref:well-known@@, ohne das, was in Klammern steht.
 """,
     """
-**Solution.** **no-export** ; **1** (`{c1}` seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
+**Solution.** **no-export** (`ne_cust` n'annonce pas ce préfixe à un autre AS) ; **1** (`{c1}`
+seulement) ; **{value}** (0xFFFFFF01) ; `{c3}`
 **n'arrive jamais chez `ne_r1`** (`no-advertise` : `ne_cust` ne l'annonce à aucun pair).
 
 Évaluation : `ne_q_c2`, `ne_q_count`, `ne_q_value` (1 chacun) et, pour l'enseignant seulement,
 `ne_q_c3` (1).
 """: """
-**Lösung.** **no-export**; **1** (nur `{c1}`); **{value}** (0xFFFFFF01); `{c3}`
+**Lösung.** **no-export** (`ne_cust` kündigt dieses Präfix keinem anderen AS an); **1** (nur `{c1}`);
+**{value}** (0xFFFFFF01); `{c3}`
 **erreicht `ne_r1` nie** (`no-advertise`: `ne_cust` kündigt es keinem Peer an).
 
 Bewertung: `ne_q_c2`, `ne_q_count`, `ne_q_value` (je 1) und, nur für die Lehrkraft,
@@ -4291,8 +4220,8 @@ Bewertung: `ne_q_c2`, `ne_q_count`, `ne_q_value` (je 1) und, nur für die Lehrkr
 annoncé par chacun avec un AS_PATH d'un seul AS. L'hôte `mp_h1` (`{h1}`) est derrière `mp_r1`.
 
 1. **Observation.** Sur `mp_r1` : combien de prochains sauts pour `{q}` et pour `{p}` (`ip route`,
-   `show bgp ipv4 unicast`, marque `=`) ? Pourquoi `mp_isp2` n'est-il pas utilisé pour `{p}` (section
-   @@ref:multipath@@) ?
+   `show bgp ipv4 unicast`, marque `=`) ? Pourquoi les trois chemins de `{p}` ne sont-ils pas installés
+   ensemble (section @@ref:multipath@@) ?
 2. **Multichemin entre fournisseurs.** Faites installer par `mp_r1` les trois chemins de `{p}`.
 3. **Répartition.** Depuis `mp_h1`, `python3 {flows} {p_addr} 60 40000` envoie un datagramme UDP depuis
    chacun de 60 ports source. Regardez les compteurs des interfaces de `mp_r1` (`ip -s link`) :
@@ -4304,8 +4233,8 @@ annoncé par chacun avec un AS_PATH d'un seul AS. L'hôte `mp_h1` (`{h1}`) est d
 von jedem mit einem AS_PATH aus einem einzigen AS angekündigt. Der Host `mp_h1` (`{h1}`) befindet sich hinter `mp_r1`.
 
 1. **Beobachtung.** Auf `mp_r1`: Wie viele Next Hops gibt es für `{q}` und für `{p}` (`ip route`,
-   `show bgp ipv4 unicast`, Markierung `=`)? Warum wird `mp_isp2` für `{p}` nicht verwendet (Abschnitt
-   @@ref:multipath@@)?
+   `show bgp ipv4 unicast`, Markierung `=`)? Warum werden die drei Pfade von `{p}` nicht gemeinsam
+   installiert (Abschnitt @@ref:multipath@@)?
 2. **Multipath zwischen Providern.** Sorgen Sie dafür, dass `mp_r1` die drei Pfade von `{p}` installiert.
 3. **Verteilung.** Von `mp_h1` aus sendet `python3 {flows} {p_addr} 60 40000` ein UDP-Datagramm von
    jedem von 60 Quellports. Sehen Sie sich die Zähler der Interfaces von `mp_r1` an (`ip -s link`):
@@ -4396,8 +4325,10 @@ ip route show {p}
 et, sur `mp_r1` : `sysctl -w {sysctl}=1` et `echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf`.
 
 FRR installe déjà les deux chemins de `mp_isp1` (même AS voisin, multichemin actif par défaut) :
-`{q}` a deux prochains sauts. Pour `{p}`, le chemin de `mp_isp2` a un autre AS voisin : il n'entre
-dans le multichemin qu'avec `multipath-relax`. Avec le hachage par défaut (adresses seulement), les 60
+`{q}` a deux prochains sauts. Pour `{p}`, le chemin de `mp_isp2` n'a pas le même AS voisin que les deux
+de `mp_isp1` : seuls ceux qui ont l'AS voisin du meilleur chemin sont installés, donc les deux de
+`mp_isp1` ou celui de `mp_isp2`, selon la session ouverte la première. Avec `multipath-relax`, les
+trois le sont. Avec le hachage par défaut (adresses seulement), les 60
 flux de `mp_h1` vers la même adresse partent tous par le même lien ; avec `{sysctl}=1` (ports
 compris), environ 20 par lien.
 
@@ -4412,8 +4343,10 @@ trois liens porte au moins {min_flows} des {count} flux de l'évaluation).
 und, auf `mp_r1`: `sysctl -w {sysctl}=1` und `echo {sysctl}=1 > /etc/sysctl.d/90-ecmp.conf`.
 
 FRR installiert die beiden Pfade von `mp_isp1` bereits (dasselbe Nachbar-AS, Multipath standardmäßig aktiv):
-`{q}` hat zwei Next Hops. Für `{p}` hat der Pfad von `mp_isp2` ein anderes Nachbar-AS: Er wird nur
-mit `multipath-relax` in Multipath aufgenommen. Mit dem Standard-Hash (nur Adressen) verlassen die 60
+`{q}` hat zwei Next Hops. Für `{p}` hat der Pfad von `mp_isp2` nicht dasselbe Nachbar-AS wie die beiden
+von `mp_isp1`: Installiert werden nur die mit dem Nachbar-AS des besten Pfades, also die beiden von
+`mp_isp1` oder der von `mp_isp2`, je nachdem, welche Sitzung zuerst aufgebaut wurde. Mit
+`multipath-relax` werden alle drei installiert. Mit dem Standard-Hash (nur Adressen) verlassen die 60
 Flows von `mp_h1` zur selben Adresse alle über denselben Link; mit `{sysctl}=1` (Ports
 inbegriffen) etwa 20 pro Link.
 
@@ -4424,16 +4357,16 @@ drei Links trägt mindestens {min_flows} der {count} Flows der Bewertung).
     "Observations sur le site mp": "Beobachtungen zu Standort mp",
     """
 - au départ, nombre de prochains sauts de `mp_r1` vers `{q}` : @@{{q_paths:[0-9]+}}@@
-- au départ, le chemin de `mp_isp2` vers `{p}` n'est pas installé avec les deux autres car :
-  @@{{relax:>son AS voisin n'est pas celui du meilleur chemin>>>neighbor_as|son AS_PATH est plus long>>>longer|sa local-preference est plus basse>>>locpref|maximum-paths vaut 1 par défaut>>>maxpaths}}@@
+- au départ, les trois chemins vers `{p}` ne sont pas installés ensemble car :
+  @@{{relax:>ils n'ont pas tous le même AS voisin>>>neighbor_as|leurs AS_PATH n'ont pas la même longueur>>>longer|leurs local-preference sont différentes>>>locpref|maximum-paths vaut 1 par défaut>>>maxpaths}}@@
 - par défaut, le noyau choisit le prochain saut d'un paquet d'après :
   @@{{hash:>les adresses source et destination>>>addresses|les adresses et les ports>>>ports|un tirage paquet par paquet>>>packet|le premier prochain saut toujours>>>first}}@@
 - avec FRR, le multichemin eBGP :
   @@{{default:>est actif sans configuration>>>on|demande maximum-paths>>>off|n'existe qu'entre deux AS voisins différents>>>relax}}@@
 """: """
 - zu Beginn: Anzahl der Next Hops von `mp_r1` in Richtung `{q}`: @@{{q_paths:[0-9]+}}@@
-- zu Beginn wird der Pfad von `mp_isp2` in Richtung `{p}` nicht zusammen mit den beiden anderen installiert, weil:
-  @@{{relax:>sein Nachbar-AS nicht das des besten Pfades ist>>>neighbor_as|sein AS_PATH länger ist>>>longer|seine local-preference niedriger ist>>>locpref|maximum-paths standardmäßig 1 ist>>>maxpaths}}@@
+- zu Beginn werden die drei Pfade in Richtung `{p}` nicht gemeinsam installiert, weil:
+  @@{{relax:>sie nicht alle dasselbe Nachbar-AS haben>>>neighbor_as|ihre AS_PATHs nicht gleich lang sind>>>longer|ihre local-preference unterschiedlich ist>>>locpref|maximum-paths standardmäßig 1 ist>>>maxpaths}}@@
 - standardmäßig wählt der Kernel den Next Hop eines Pakets anhand:
   @@{{hash:>der Quell- und Zieladresse>>>addresses|der Adressen und der Ports>>>ports|einer Zufallsauswahl Paket für Paket>>>packet|immer des ersten Next Hops>>>first}}@@
 - mit FRR ist eBGP-Multipath:
@@ -4451,7 +4384,7 @@ Auswahl durch den Kernel steht in der Tabelle von Abschnitt @@ref:hash@@.
     """
 **Indice 2.**
 
-- Pour le chemin de `mp_isp2`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
+- Pour les trois chemins de `{p}`, éliminez les propositions une à une avec `show bgp ipv4 unicast {p}` :
   combien de numéros d'AS dans chaque chemin ? une valeur `localpref` est-elle affichée ? combien de
   chemins sont déjà installés vers l'autre préfixe ?
 - Pour le multichemin de FRR, cherchez `maximum-paths` dans `show running-config`, puis rapprochez ce
@@ -4461,7 +4394,7 @@ Auswahl durch den Kernel steht in der Tabelle von Abschnitt @@ref:hash@@.
 """: """
 **Hinweis 2.**
 
-- Schließen Sie für den Pfad von `mp_isp2` die Vorschläge mit `show bgp ipv4 unicast {p}` einen nach dem
+- Schließen Sie für die drei Pfade von `{p}` die Vorschläge mit `show bgp ipv4 unicast {p}` einen nach dem
   anderen aus: Wie viele AS-Nummern hat jeder Pfad? Wird ein Wert `localpref` angezeigt? Wie viele Pfade
   sind zum anderen Präfix bereits installiert?
 - Suchen Sie für das Multipath von FRR `maximum-paths` in `show running-config`, und vergleichen Sie das
@@ -4497,13 +4430,13 @@ nichts an, hat niemand die Anzahl der Pfade eingestellt. Für den Kernel lesen S
 die als Standardwert gekennzeichnet ist.
 """,
     """
-**Solution.** **2** ; **son AS voisin n'est pas celui du meilleur chemin** ; **les adresses source et
+**Solution.** **2** ; **ils n'ont pas tous le même AS voisin** ; **les adresses source et
 destination** (`fib_multipath_hash_policy` 0) ; **actif sans configuration**.
 
 Évaluation : `mp_q_paths` (1) et, pour l'enseignant seulement, `mp_q_relax`, `mp_q_hash`,
 `mp_q_default` (1 chacun).
 """: """
-**Lösung.** **2**; **sein Nachbar-AS nicht das des besten Pfades ist**; **der Quell- und
+**Lösung.** **2**; **sie nicht alle dasselbe Nachbar-AS haben**; **der Quell- und
 Zieladresse** (`fib_multipath_hash_policy` 0); **ohne Konfiguration aktiv**.
 
 Bewertung: `mp_q_paths` (1) und, nur für die Lehrkraft, `mp_q_relax`, `mp_q_hash`,
@@ -4536,8 +4469,9 @@ de bouclage, session eBGP de confédération de `cf_r3` vers `cf_r2` (`{r2l23}`)
    de la confédération, session iBGP entre leurs adresses de bouclage (`next-hop-self` de `cf_r1` vers
    `cf_r2`), session eBGP de confédération de `cf_r2` vers `cf_r3` (`{r3l23}`), session de `cf_r1` avec
    `cf_ext1` (`{ext1}`).
-2. **Observation.** Comparez l'AS_PATH de `{pe2}` sur `cf_r1`, `cf_r2` et (d'après ce que reçoit
-   `cf_ext1` : `show bgp ipv4 unicast neighbors {ext1} advertised-routes` sur `cf_r1`) chez `cf_ext1`.
+2. **Observation.** Comparez l'AS_PATH de `{pe2}` sur `cf_r1`, sur `cf_r2` et dans le message que
+   reçoit `cf_ext1` (`tcpdump -nvi eth0 tcp port 179` sur `cf_r1`, pendant qu'un second terminal y tape
+   `clear bgp {ext1} soft out` dans `vtysh` ; `advertised-routes` affiche l'AS_PATH de la table de `cf_r1`).
    Que devient la `local-preference` posée par `cf_r4` ? Où vont `{n}` et `{l}` ?
 3. Vérifiez que `cf_ext1` et `cf_ext2` échangent leurs préfixes (`ping -I {e1addr} {e2addr}` depuis…
    l'évaluation le fait).
@@ -4557,9 +4491,10 @@ Loopback-Adressen, Konföderations-eBGP-Sitzung von `cf_r3` zu `cf_r2` (`{r2l23}
    der Konföderation, iBGP-Sitzung zwischen ihren Loopback-Adressen (`next-hop-self` von `cf_r1` zu
    `cf_r2`), Konföderations-eBGP-Sitzung von `cf_r2` zu `cf_r3` (`{r3l23}`), Sitzung von `cf_r1` mit
    `cf_ext1` (`{ext1}`).
-2. **Beobachtung.** Vergleichen Sie den AS_PATH von `{pe2}` auf `cf_r1`, auf `cf_r2` und (anhand dessen, was
-   `cf_ext1` empfängt: `show bgp ipv4 unicast neighbors {ext1} advertised-routes` auf `cf_r1`) bei `cf_ext1`.
-   Was wird aus der von `cf_r4` gesetzten `local-preference`? Wohin gelangen `{n}` und `{l}`?
+2. **Beobachtung.** Vergleichen Sie den AS_PATH von `{pe2}` auf `cf_r1`, auf `cf_r2` und in der Nachricht,
+   die `cf_ext1` empfängt (`tcpdump -nvi eth0 tcp port 179` auf `cf_r1`, während dort in einem zweiten Terminal
+   in `vtysh` der Befehl `clear bgp {ext1} soft out` eingegeben wird; `advertised-routes` zeigt den AS_PATH der
+   Tabelle von `cf_r1`). Was wird aus der von `cf_r4` gesetzten `local-preference`? Wohin gelangen `{n}` und `{l}`?
 3. Prüfen Sie, dass `cf_ext1` und `cf_ext2` ihre Präfixe austauschen (`ping -I {e1addr} {e2addr}` von…
    aus: Das erledigt die Bewertung).
 """,

@@ -393,7 +393,7 @@ After a change: `apt update`, and read its messages. APT 3.0 checks the signatur
 - a key missing or wrong: `Missing key …, which is needed to verify signature`, `OpenPGP signature
   verification failed`, then `The repository '…' is not signed`;
 - a repository without signature: `The repository '…' is not signed`;
-- a wrong address: `404  File not found`, then `The repository '…' does not have a Release file`.
+- a wrong address: `404  Not Found [IP: …]`, then `The repository '…' does not have a Release file`.
 
 (The APT of Debian 12 and before said `NO_PUBKEY` for a missing key.)
 """)
@@ -1382,7 +1382,7 @@ After a change: `apt update`, and read its messages. APT 3.0 checks the signatur
 - a key missing or wrong: `Missing key …, which is needed to verify signature`, `OpenPGP signature
   verification failed`, then `The repository '…' is not signed`;
 - a repository without signature: `The repository '…' is not signed`;
-- a wrong address: `404  File not found`, then `The repository '…' does not have a Release file`.
+- a wrong address: `404  Not Found [IP: …]`, then `The repository '…' does not have a Release file`.
 
 (The APT of Debian 12 and before said `NO_PUBKEY` for a missing key.)
 """: """
@@ -1418,7 +1418,7 @@ Après une modification : `apt update`, et lisez ses messages. APT 3.0 vérifie 
 - une clé absente ou fausse : `Missing key …, which is needed to verify signature`, `OpenPGP signature
   verification failed`, puis `The repository '…' is not signed` ;
 - un dépôt sans signature : `The repository '…' is not signed` ;
-- une mauvaise adresse : `404  File not found`, puis `The repository '…' does not have a Release file`.
+- une mauvaise adresse : `404  Not Found [IP: …]`, puis `The repository '…' does not have a Release file`.
 
 (L'APT de Debian 12 et avant affichait `NO_PUBKEY` pour une clé absente.)
 """,

@@ -16,6 +16,7 @@ import ast
 import datetime
 import importlib.util
 import json
+import random
 import re
 import sys
 from ipaddress import IPv4Network
@@ -280,10 +281,13 @@ class TestData:
 
     @pytest.mark.parametrize('seed', range(20))
     def test_values(self, lab, seed):
-        import random
+        state = random.getstate()
         random.seed(seed)
-        d = lab.Data.generate()
-        d.compute_post_generate()
+        try:
+            d = lab.Data.generate()
+            d.compute_post_generate()
+        finally:
+            random.setstate(state)   # the tests that follow must not all draw the same values
         assert d.company in lab.COMPANIES and re.fullmatch(r'\d+\.\d+\.\d+', d.box_version)
         assert 8100 <= d.web_port <= 8499 and 8500 <= d.cluster_port <= 8899 and 5001 <= d.app_port <= 5999
         lan = d.nets.lan
@@ -453,6 +457,21 @@ class TestGrading:
         lost = {t for t, (g, m) in _grades(grade).items() if g != m}
         assert lost == {'q_box_version', 'q_lifecycle', 'q_provisioning', 'q_inventory', 'q_ansible_local', 'q_macvlan'}
 
+    def test_added_port_needs_a_new_container(self, lab, data, tmp_pub_dir):
+        """With the docker provider, ``vagrant reload`` starts the same container again, without the port added to the
+        Vagrantfile: the answer is to destroy the machine and create it again."""
+        grade, _ = _simulate(lab, data)
+        answers = dict(grade._answers)
+        key = next(k for k, v in answers.items() if 'reread' in v)
+        fields = json.loads(answers[key]) if isinstance(answers[key], str) else answers[key]
+        assert fields['reread'] == 'recreate'
+        for value, points in (('recreate', 4), ('reload', 3), ('up', 3), ('destroy', 3)):
+            changed = {**fields, 'reread': value}
+            grade._answers = {**answers, key: json.dumps(changed) if isinstance(answers[key], str) else changed}
+            grade.reset_before_grade()
+            grade.grade()
+            assert _grades(grade)['q_lifecycle'] == (points, 4), value
+
     def test_restart_needed(self, lab, data, tmp_pub_dir, monkeypatch):
         """A web container never restarted (the run "always" provisioner untested) loses that element."""
         original = World.output
@@ -555,6 +574,18 @@ class TestTexts:
         names = [f['name'] for q in grade.get_questions_ordered() for f in getattr(q, 'fields', None) or []]
         assert names == ['box_version', 'stop', 'reread', 'delete', 'everywhere', 'after_restart', 'rerun', 'inventory',
                          'local', 'why']
+
+    def test_choice_of_two_commands(self, lab, data, tmp_pub_dir):
+        """The option of two commands (its ``&&`` included) is offered in the two languages, with one value."""
+        grade, _ = _simulate(lab, data)
+        question = next(q for q in grade.get_questions_ordered() if 'reread' in
+                        [f['name'] for f in getattr(q, 'fields', None) or []])
+        for lang in ('fr', 'en'):
+            text = _text(question.description, lang)
+            field = re.search(r'@@\{reread:>([^}]*)\}@@', text).group(1)
+            options = dict(reversed(option.split('>>>')) for option in field.split('|'))
+            assert options['recreate'] == 'vagrant destroy -f && vagrant up'
+            assert options['reload'] == 'vagrant reload' and len(options) == 9
 
     def test_translations(self, lab, data, tmp_pub_dir):
         """Every tr() text has its English in _TRANSLATIONS['en'] (the markup kept: checked for every lab of

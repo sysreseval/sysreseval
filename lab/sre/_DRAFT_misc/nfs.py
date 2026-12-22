@@ -14,7 +14,8 @@ reposent sur le comportement observé et non sur le texte de ``/etc/exports``.  
 
 Particularités techniques (conteneurs Kathara non privilégiés ; vérifié sur un hôte Debian 13,
 Linux 6.12, image sysreseval/base12 = Debian 12, nfs-utils 2.6.2 ; le TP donne les mêmes résultats sur
-l'image sysreseval/base13 = Debian 13, nfs-utils 2.8.3, celle qu'il utilise) :
+l'image sysreseval/base13 = Debian 13, nfs-utils 2.8.3, celle qu'il utilise, sauf le nombre de threads
+``nfsd`` lancés par défaut : 16 au lieu de 8) :
 
 - la racine ``/`` d'un conteneur est un overlayfs, non exportable par NFS : ``initial()`` monte
   un tmpfs sur ``/srv/nfs`` et un tmpfs par partage.  Un système de fichiers par partage est
@@ -77,6 +78,7 @@ EXPORT_ROOT = "/srv/nfs"
 SHARES = ('commun', 'admin', 'depot', 'home')
 SHARE_SIZE = "16m"
 ANON_ID = 65534   # nobody / nogroup
+NFSD_THREADS = 16   # what rpc.nfsd starts by default (nfs-utils 2.8.3: "# threads=16" in /etc/nfs.conf)
 SPARE_ID = 1999   # UID/GID suggested for charlie on pc2 (never drawn by Data.generate)
 ETUDIANT_ID = 1000
 
@@ -410,9 +412,9 @@ service nfs-kernel-server start   # sur le serveur seulement
 ```
 
 Le dernier script monte `/proc/fs/nfsd`, exécute `exportfs -r`, lance les threads `nfsd`
-(`rpc.nfsd 8`) et `rpc.mountd` ; il ne démarre rien si `/etc/exports` est vide ou si `rpcbind`
-est absent. Avec `systemd`, les mêmes services sont des unités
-(`systemctl start nfs-kernel-server`). `rpc.mountd` inscrit chaque demande de montage NFSv3,
+(`rpc.nfsd` : 16 par défaut, sauf réglage `threads` dans `/etc/nfs.conf`) et `rpc.mountd` ; il ne
+démarre rien si `/etc/exports` est vide ou si `rpcbind` est absent. Avec `systemd`, les mêmes services
+sont des unités (`systemctl start nfs-kernel-server`). `rpc.mountd` inscrit chaque demande de montage NFSv3,
 acceptée ou refusée, dans le journal du système (`/var/log/syslog`).
 """)
             + info_subtitle(tr("Côté serveur : `/etc/exports`"), tag="exports")
@@ -1028,17 +1030,17 @@ d'`exportfs -v`, une seule option contient le mot `squash`.
 **Solution.** `rpcinfo -p` donne, pour `nfs`, le programme **100003** sur le port TCP **2049** ;
 pour `portmapper`, le port **111** ; pour `mountd`, le programme **100005**, sur un port
 **attribué dynamiquement** au démarrage de `rpc.mountd` et publié par `rpcbind`.
-`cat /proc/fs/nfsd/threads` : **8** threads (`rpc.nfsd 8`). `exportfs -v` affiche
-**`root_squash`** parmi les options de l'export, bien qu'elle ne soit pas écrite dans
+`cat /proc/fs/nfsd/threads` : **{threads}** threads (valeur par défaut de `rpc.nfsd`). `exportfs -v`
+affiche **`root_squash`** parmi les options de l'export, bien qu'elle ne soit pas écrite dans
 `/etc/exports`, et `/var/lib/nfs/etab` donne `anonuid={anon}` (`nobody`).
 
 Évaluation : `serveur_q_ports` (1 point : 2049 et 111), `serveur_q_programmes` (1 : 100003 et
-100005), `serveur_q_threads_anonuid` (1 : 8 et {anon}) ; pour l'enseignant seulement (choix dans
+100005), `serveur_q_threads_anonuid` (1 : {threads} et {anon}) ; pour l'enseignant seulement (choix dans
 une liste) : `serveur_q_squash` (1), `serveur_q_mountd` (1).
-""").format(anon=ANON_ID)),
+""").format(anon=ANON_ID, threads=NFSD_THREADS)),
             cheat_answers={"final": {
                 "port_nfs": "2049", "port_rpcbind": "111", "prog_nfs": "100003", "prog_mountd": "100005",
-                "threads": "8", "squash": "root_squash", "anonuid": str(ANON_ID), "mountd_port": "dynamic",
+                "threads": str(NFSD_THREADS), "squash": "root_squash", "anonuid": str(ANON_ID), "mountd_port": "dynamic",
             }},
         )
         services_ok = all(s in rpc_srv for s in ('portmapper', 'nfs', 'mountd')) and '3' in rpc_srv['nfs']['versions']
@@ -1068,7 +1070,7 @@ une liste) : `serveur_q_squash` (1), `serveur_q_mountd` (1).
         )
         self.add_grade_element(
             title=no_tr("serveur_q_threads_anonuid"), max_grade=1, grade_part=part1,
-            grade=int(_int(q1.get("threads")) == 8 and _int(q1.get("anonuid")) == ANON_ID),
+            grade=int(_int(q1.get("threads")) == NFSD_THREADS and _int(q1.get("anonuid")) == ANON_ID),
             description=tr("nombre de threads nfsd et UID anonyme par défaut"),
         )
         self.add_grade_element(
@@ -1392,7 +1394,7 @@ touch /mnt/depot/a ; su etudiant -c 'touch /mnt/depot/b' ; ls -ln /mnt/depot
 Dans `/mnt/depot`, `ls -ln` donne l'UID et le GID {uid_depot} à tous les fichiers, créés par
 `root` ou par `etudiant`, depuis `pc1` comme depuis `pc3`. Le refus opposé à `pc2` est inscrit
 par `rpc.mountd` dans `/var/log/syslog` de `srv` :
-`refused mount request from {pc2} for /srv/nfs/admin (/srv/nfs/admin): unmatched host`.
+`refused mount request from {pc2} for /srv/nfs/admin (/): not exported`.
 
 Pièges : oublier `exportfs -ra` ; un espace avant une parenthèse ; `pc1` est résolu par
 `/etc/hosts` de `srv` ; sans le `chown`, personne n'écrit dans `depot` (répertoire `755` à `root`,
@@ -1640,9 +1642,9 @@ su alice -c 'cat /mnt/home/alice/secret.txt'     # {secret}
 su charlie -c 'cat /mnt/home/alice/secret.txt'   # Permission denied
 ```
 
-Pièges : l'ordre (libérer {uid_alice} avant de le donner à `alice`) ; oublier le GID ; `usermod`
-refuse de modifier un compte qui a un processus en cours (fermer les `su alice` et `su charlie`
-restés ouverts) ; `groupmod -g` ne change pas le groupe des fichiers existants, d'où les
+Pièges : l'ordre (libérer {uid_alice} avant de le donner à `alice`) ; oublier le GID ; un
+`su alice` ou un `su charlie` resté ouvert garde l'ancien UID, sans que `usermod` ne dise rien (le
+fermer et le relancer) ; `groupmod -g` ne change pas le groupe des fichiers existants, d'où les
 `chown -R`.
 
 Évaluation : `identites_export_home` (2 points : `sonde1` monte `/srv/nfs/home`, `sonde2` est
@@ -2104,7 +2106,7 @@ mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
 
 puis `ip link set eth0 down` sur `srv`. `ls /mnt/essai` (`soft`) rend une erreur
 (`Stale file handle` ou `Input/output error`) au bout d'une vingtaine de secondes au plus ;
-`ls /mnt/commun` (`hard`) reste bloquée, puis se termine normalement une dizaine de secondes après
+`ls /mnt/commun` (`hard`) reste bloquée, puis se termine normalement dans la demi-minute qui suit
 `ip link set eth0 up`. Finir par `umount /mnt/essai`.
 
 Pièges : `soft` ou `noauto` sur la ligne de `commun` ; `nfs` sans `vers=4` au lieu de `nfs4` pour
@@ -2330,9 +2332,9 @@ service nfs-kernel-server start   # sur le serveur seulement
 ```
 
 Le dernier script monte `/proc/fs/nfsd`, exécute `exportfs -r`, lance les threads `nfsd`
-(`rpc.nfsd 8`) et `rpc.mountd` ; il ne démarre rien si `/etc/exports` est vide ou si `rpcbind`
-est absent. Avec `systemd`, les mêmes services sont des unités
-(`systemctl start nfs-kernel-server`). `rpc.mountd` inscrit chaque demande de montage NFSv3,
+(`rpc.nfsd` : 16 par défaut, sauf réglage `threads` dans `/etc/nfs.conf`) et `rpc.mountd` ; il ne
+démarre rien si `/etc/exports` est vide ou si `rpcbind` est absent. Avec `systemd`, les mêmes services
+sont des unités (`systemctl start nfs-kernel-server`). `rpc.mountd` inscrit chaque demande de montage NFSv3,
 acceptée ou refusée, dans le journal du système (`/var/log/syslog`).
 """: """
 | service | RPC program | port | role |
@@ -2368,8 +2370,9 @@ service nfs-kernel-server start   # on the server only
 ```
 
 The last script mounts `/proc/fs/nfsd`, runs `exportfs -r`, starts the `nfsd` threads
-(`rpc.nfsd 8`) and `rpc.mountd`; it starts nothing if `/etc/exports` is empty or if `rpcbind` is
-absent. With `systemd`, the same services are units (`systemctl start nfs-kernel-server`).
+(`rpc.nfsd`: 16 by default, unless `threads` is set in `/etc/nfs.conf`) and `rpc.mountd`; it starts
+nothing if `/etc/exports` is empty or if `rpcbind` is absent. With `systemd`, the same services are
+units (`systemctl start nfs-kernel-server`).
 `rpc.mountd` writes every NFSv3 mount request, accepted or refused, to the system log
 (`/var/log/syslog`).
 """,
@@ -3818,22 +3821,22 @@ that user).
 **Solution.** `rpcinfo -p` donne, pour `nfs`, le programme **100003** sur le port TCP **2049** ;
 pour `portmapper`, le port **111** ; pour `mountd`, le programme **100005**, sur un port
 **attribué dynamiquement** au démarrage de `rpc.mountd` et publié par `rpcbind`.
-`cat /proc/fs/nfsd/threads` : **8** threads (`rpc.nfsd 8`). `exportfs -v` affiche
-**`root_squash`** parmi les options de l'export, bien qu'elle ne soit pas écrite dans
+`cat /proc/fs/nfsd/threads` : **{threads}** threads (valeur par défaut de `rpc.nfsd`). `exportfs -v`
+affiche **`root_squash`** parmi les options de l'export, bien qu'elle ne soit pas écrite dans
 `/etc/exports`, et `/var/lib/nfs/etab` donne `anonuid={anon}` (`nobody`).
 
 Évaluation : `serveur_q_ports` (1 point : 2049 et 111), `serveur_q_programmes` (1 : 100003 et
-100005), `serveur_q_threads_anonuid` (1 : 8 et {anon}) ; pour l'enseignant seulement (choix dans
+100005), `serveur_q_threads_anonuid` (1 : {threads} et {anon}) ; pour l'enseignant seulement (choix dans
 une liste) : `serveur_q_squash` (1), `serveur_q_mountd` (1).
 """: """
 **Solution.** `rpcinfo -p` gives, for `nfs`, program **100003** on TCP port **2049**; for
 `portmapper`, port **111**; for `mountd`, program **100005**, on a port **assigned dynamically**
-when `rpc.mountd` starts and published by `rpcbind`. `cat /proc/fs/nfsd/threads`: **8** threads
-(`rpc.nfsd 8`). `exportfs -v` shows **`root_squash`** among the options of the export, although
+when `rpc.mountd` starts and published by `rpcbind`. `cat /proc/fs/nfsd/threads`: **{threads}** threads
+(the default of `rpc.nfsd`). `exportfs -v` shows **`root_squash`** among the options of the export, although
 it is not written in `/etc/exports`, and `/var/lib/nfs/etab` gives `anonuid={anon}` (`nobody`).
 
 Grading: `serveur_q_ports` (1 point: 2049 and 111), `serveur_q_programmes` (1: 100003 and
-100005), `serveur_q_threads_anonuid` (1: 8 and {anon}); instructor only (choice from a list):
+100005), `serveur_q_threads_anonuid` (1: {threads} and {anon}); instructor only (choice from a list):
 `serveur_q_squash` (1), `serveur_q_mountd` (1).
 """,
         """
@@ -3954,7 +3957,7 @@ touch /mnt/depot/a ; su etudiant -c 'touch /mnt/depot/b' ; ls -ln /mnt/depot
 Dans `/mnt/depot`, `ls -ln` donne l'UID et le GID {uid_depot} à tous les fichiers, créés par
 `root` ou par `etudiant`, depuis `pc1` comme depuis `pc3`. Le refus opposé à `pc2` est inscrit
 par `rpc.mountd` dans `/var/log/syslog` de `srv` :
-`refused mount request from {pc2} for /srv/nfs/admin (/srv/nfs/admin): unmatched host`.
+`refused mount request from {pc2} for /srv/nfs/admin (/): not exported`.
 
 Pièges : oublier `exportfs -ra` ; un espace avant une parenthèse ; `pc1` est résolu par
 `/etc/hosts` de `srv` ; sans le `chown`, personne n'écrit dans `depot` (répertoire `755` à `root`,
@@ -4001,7 +4004,7 @@ touch /mnt/depot/a ; su etudiant -c 'touch /mnt/depot/b' ; ls -ln /mnt/depot
 In `/mnt/depot`, `ls -ln` gives UID and GID {uid_depot} to all the files, created by `root` or by
 `etudiant`, from `pc1` as from `pc3`. The refusal met by `pc2` is logged by `rpc.mountd` in
 `/var/log/syslog` of `srv`:
-`refused mount request from {pc2} for /srv/nfs/admin (/srv/nfs/admin): unmatched host`.
+`refused mount request from {pc2} for /srv/nfs/admin (/): not exported`.
 
 Pitfalls: forgetting `exportfs -ra`; a space before a parenthesis; `pc1` is resolved by
 `/etc/hosts` of `srv`; without the `chown`, nobody can write in `depot` (directory `755` owned by
@@ -4075,9 +4078,9 @@ su alice -c 'cat /mnt/home/alice/secret.txt'     # {secret}
 su charlie -c 'cat /mnt/home/alice/secret.txt'   # Permission denied
 ```
 
-Pièges : l'ordre (libérer {uid_alice} avant de le donner à `alice`) ; oublier le GID ; `usermod`
-refuse de modifier un compte qui a un processus en cours (fermer les `su alice` et `su charlie`
-restés ouverts) ; `groupmod -g` ne change pas le groupe des fichiers existants, d'où les
+Pièges : l'ordre (libérer {uid_alice} avant de le donner à `alice`) ; oublier le GID ; un
+`su alice` ou un `su charlie` resté ouvert garde l'ancien UID, sans que `usermod` ne dise rien (le
+fermer et le relancer) ; `groupmod -g` ne change pas le groupe des fichiers existants, d'où les
 `chown -R`.
 
 Évaluation : `identites_export_home` (2 points : `sonde1` monte `/srv/nfs/home`, `sonde2` est
@@ -4120,9 +4123,9 @@ su alice -c 'cat /mnt/home/alice/secret.txt'     # {secret}
 su charlie -c 'cat /mnt/home/alice/secret.txt'   # Permission denied
 ```
 
-Pitfalls: the order (free {uid_alice} before giving it to `alice`); forgetting the GID; `usermod`
-refuses to change an account that has a running process (close the `su alice` and `su charlie`
-left open); `groupmod -g` does not change the group of the existing files, hence the `chown -R`.
+Pitfalls: the order (free {uid_alice} before giving it to `alice`); forgetting the GID; a `su alice` or
+a `su charlie` left open keeps the former UID, and `usermod` says nothing (close it and run it
+again); `groupmod -g` does not change the group of the existing files, hence the `chown -R`.
 
 Grading: `identites_export_home` (2 points: `sonde1` mounts `/srv/nfs/home`, `sonde2` is
 refused), `identites_montages_home` (1: `home` is mounted on `/mnt/home` on `pc1` and on `pc2`),
@@ -4276,7 +4279,7 @@ mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
 
 puis `ip link set eth0 down` sur `srv`. `ls /mnt/essai` (`soft`) rend une erreur
 (`Stale file handle` ou `Input/output error`) au bout d'une vingtaine de secondes au plus ;
-`ls /mnt/commun` (`hard`) reste bloquée, puis se termine normalement une dizaine de secondes après
+`ls /mnt/commun` (`hard`) reste bloquée, puis se termine normalement dans la demi-minute qui suit
 `ip link set eth0 up`. Finir par `umount /mnt/essai`.
 
 Pièges : `soft` ou `noauto` sur la ligne de `commun` ; `nfs` sans `vers=4` au lieu de `nfs4` pour
@@ -4315,7 +4318,7 @@ mount -t nfs -o vers=3,soft,timeo=30,retrans=2 srv:/srv/nfs/commun /mnt/essai
 
 then `ip link set eth0 down` on `srv`. `ls /mnt/essai` (`soft`) returns an error
 (`Stale file handle` or `Input/output error`) after about twenty seconds at most;
-`ls /mnt/commun` (`hard`) stays blocked, then ends normally about ten seconds after
+`ls /mnt/commun` (`hard`) stays blocked, then ends normally within half a minute after
 `ip link set eth0 up`. Finish with `umount /mnt/essai`.
 
 Pitfalls: `soft` or `noauto` on the line of `commun`; `nfs` without `vers=4` instead of `nfs4`

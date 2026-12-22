@@ -12,8 +12,8 @@ per part (completing a part gives all its points whatever the others):
 - ``irb``: two leaves and a border leaf with the layer-2 EVPN given; the students add symmetric IRB
   (VRF, L3VNI), a distributed anycast gateway, ARP suppression and type-5 routes (the subnets of
   the leaves, an external network behind the border);
-- ``fix``: a layer-2 EVPN shipped with four faults (wrong VNI, spine neighbour not a route
-  reflector client, no ``advertise-all-vni``, VXLAN device outside its bridge);
+- ``fix``: a layer-2 EVPN shipped with four faults (wrong VNI, no route reflector client on the
+  spine, no ``advertise-all-vni``, VXLAN device outside its bridge);
 - ``mcast`` (bonus): flood-and-learn VXLAN with a multicast group over a PIM-SM underlay.
 
 The ``vxlan``, ``vrf`` and ``bridge`` modules of the host are loaded by the kernel itself when a
@@ -234,6 +234,7 @@ class Data(Data0):
     mc_vni: int = 0
     mc_group: str = ''        # the multicast group of the bonus
     gw_mac: str = ''          # the MAC address of the anycast gateway (part 3)
+    fix_no_client: bool = False  # part 4: neither leaf is a route reflector client (False, a project started before: fix_leaf2 is)
 
     @classmethod
     def generate(cls):
@@ -243,6 +244,7 @@ class Data(Data0):
         data.irb_l3vni = random.randint(10000, 16000)
         data.mc_group = f"239.{random.randint(1, 254)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
         data.gw_mac = "02:00:5e:{:02x}:{:02x}:01".format(random.randint(0, 255), random.randint(0, 255))
+        data.fix_no_client = True
 
         data.nets.instance = random_ipv4networks(16, from_network=IPv4Network('10.0.0.0/8'))[0]
         (data.nets.st_net, data.nets.l2_net, data.nets.irb_net_a, data.nets.irb_net_b, data.nets.fix_net,
@@ -470,6 +472,7 @@ change rien pour les hôtes.
 ```
 ip link set eth0 mtu 1600                  # sur les deux extrémités de chaque lien
 ping -M do -s 1472 <dest>                  # un paquet de 1500 octets avec DF
+mount -o rw,remount /proc/sys              # sur l'hôte ; sinon, la suivante : Read-only file system
 ip route flush cache                       # oublier les PMTU apprises (sur l'hôte)
 nstat -az IpFragCreates                    # les fragments créés par un routeur
 ```
@@ -759,7 +762,7 @@ Le chemin d'une adresse MAC d'un leaf à l'autre, étape par étape :
 |----------|----------------|
 | `show bgp l2vpn evpn summary` vide | voisin non activé dans la famille EVPN |
 | la session est établie, aucune route de VNI | pas d'`advertise-all-vni` |
-| un leaf reçoit les routes de l'autre, pas l'inverse | un leaf n'est pas client du route reflector |
+| le spine a les routes de deux leaves, aucun des deux n'a celles de l'autre | ni l'un ni l'autre n'est client du route reflector |
 | les routes arrivent mais ne sont pas importées | VNI ou RT différents d'un leaf à l'autre |
 | les VTEP se connaissent, l'hôte local n'est pas appris | interface `vxlan` ou de l'hôte hors du pont |
 | les petits paquets passent, pas les gros | MTU de l'underlay trop petite |
@@ -825,8 +828,9 @@ Le chemin d'une adresse MAC d'un leaf à l'autre, étape par étape :
         elif router in LEAVES['irb']:
             lines += self.evpn_leaf_lines(router)
         elif router == 'fix_spine':
-            # fault 2: fix_leaf1 is not a route reflector client
-            lines += self.evpn_spine_lines('fix', rr_clients=['fix_leaf2'])
+            # fault 2: no route reflector client (a single one is enough for the spine to reflect the
+            # routes of both leaves)
+            lines += self.evpn_spine_lines('fix', rr_clients=[] if self.data.fix_no_client else ['fix_leaf2'])
         elif router in LEAVES['fix']:
             # fault 3: no advertise-all-vni on fix_leaf2
             lines += self.evpn_leaf_lines(router, advertise=(router != 'fix_leaf2'))
@@ -886,7 +890,8 @@ Le chemin d'une adresse MAC d'un leaf à l'autre, étape par étape :
         v = self.data.fix_vni
         return {
             'fix_spine': {'sh': [], 'vtysh': [f"router bgp {FABRIC_AS}", "address-family l2vpn evpn",
-                                              f"neighbor {self.lo('fix_leaf1')} route-reflector-client",
+                                              *(f"neighbor {self.lo(leaf)} route-reflector-client"
+                                                for leaf in LEAVES['fix']),
                                               "exit-address-family", "exit"]},
             'fix_leaf1': {'sh': [f"ip link set {vx(v)} master {br(v)}"], 'vtysh': []},
             'fix_leaf2': {'sh': [f"ip link del {vx(v)}"] + vxlan_cmds(vx(v), v, local=self.lo('fix_leaf2'), learning=False)
@@ -1252,7 +1257,7 @@ le changement de MTU) puis remplit tous les formulaires : une évaluation lancé
 tous les points, bonus compris.
 
 Les pannes du site `fix` : l'interface `{vx}` de `fix_leaf2` a le VNI {wrong} (son nom est juste),
-`fix_leaf1` n'est pas client du route reflector sur `fix_spine`, `fix_leaf2` n'a pas
+aucun leaf n'est client du route reflector sur `fix_spine`, `fix_leaf2` n'a pas
 `advertise-all-vni`, l'interface `{vx}` de `fix_leaf1` est hors du pont `{br}`.
 """).format(wait=OSPF_WAIT, vx=vx(d.fix_vni), br=br(d.fix_vni), wrong=d.fix_vni + 1)),
         )
@@ -1340,8 +1345,9 @@ et sur `st_r` :
 {solution}
 
 Sans changement de MTU, le VTEP répond par un ICMP *fragmentation needed* (MTU 1450) : l'hôte refuse
-ensuite d'envoyer (`Message too long`) pendant une dizaine de minutes (`ip route flush cache` sur
-l'hôte pour l'oublier). Si seule la MTU des VTEP augmente, `st_r` fragmente les paquets VXLAN.
+ensuite d'envoyer (`Message too long`) pendant une dizaine de minutes (`mount -o rw,remount /proc/sys`
+puis `ip route flush cache` sur l'hôte pour l'oublier). Si seule la MTU des VTEP augmente, leurs
+adjacences OSPF avec `st_r` restent en `ExStart` et plus rien ne passe.
 
 Évaluation : `st_vxlan` (6 : 2 par VTEP, une interface du bon VNI, adresse locale et port 4789, dans
 le pont d'`eth1`), `st_flood` (3 : 1 par VTEP dont la liste d'inondation contient exactement les
@@ -1926,10 +1932,10 @@ deux, et cherchez la différence.
   rien.
 - `ip -br link show master {br}` : deux ports attendus, `eth1` et `{vx}`.
 - `show bgp l2vpn evpn vni` : `Advertise All VNI flag`, et le nombre de VNI que BGP connaît.
-- `show running-config` sur `fix_spine` : les mêmes lignes pour les deux voisins.
+- `show running-config` sur `fix_spine` : comparez ses lignes `neighbor` à celles d'`irb_spine`, un spine qui
+  fonctionne.
 
-Une panne en cache une autre, et un `ping` qui passe ne prouve pas que les quatre sont corrigées :
-comptez-les.
+Une panne en cache une autre : `fix_h1` ne joint `fix_h2` qu'une fois les quatre corrigées.
 """).format(vx=vx(d.fix_vni), br=br(d.fix_vni)), level=2)
             + hint(tr("""
 **Indice 3.** Sur `fix_leaf1` :
@@ -1965,7 +1971,8 @@ Sur `fix_spine`, de même dans `vtysh` :
 {solution}
 
 Évaluation : `fix_vni` (3 : l'interface `vxlan` de `fix_leaf2` a le VNI {vni}, dans le pont
-d'`eth1`), `fix_rr` (3 : `fix_leaf1` client du route reflector sur `fix_spine`), `fix_advertise` (3 :
+d'`eth1`), `fix_rr` (3 : `fix_spine` a un client du route reflector ; un seul suffit pour que les routes
+passent dans les deux sens), `fix_advertise` (3 :
 `advertise-all-vni` sur `fix_leaf2`), `fix_bridge` (3 : l'interface `vxlan` de `fix_leaf1` dans le pont
 d'`eth1`), `fix_ping` (4), `fix_macs` (2 : `fix_leaf1` a installé l'adresse MAC de `fix_h2` derrière
 `fix_leaf2`) ; pour l'enseignant seulement : `fix_q_vni`, `fix_q_rr` (1 chacun).
@@ -1979,8 +1986,8 @@ d'`eth1`), `fix_ping` (4), `fix_macs` (2 : `fix_leaf1` a installé l'adresse MAC
             description=tr("""
 - pour corriger le VNI d'une interface `vxlan` :
   @@{vni:>il faut la supprimer et la recréer>>>recreate|ip link set … type vxlan id N suffit>>>set|il faut redémarrer FRR>>>frr|il faut changer le nom de l'interface>>>name}@@
-- `fix_leaf2` recevait les routes de `fix_leaf1` :
-  @@{rr:>non, tant que fix_leaf1 n'était pas client du route reflector>>>rr_client|oui, dès que la session était établie>>>yes|non, tant que les RT différaient>>>rt|non, tant que l'interface vxlan était hors du pont>>>bridge}@@
+- l'interface `vxlan` de `fix_leaf1` remise dans son pont, `fix_leaf2` recevait les routes de `fix_leaf1` :
+  @@{rr:>non, tant qu'aucun leaf n'était client du route reflector>>>rr_client|oui, dès que la session était établie>>>yes|non, tant que les RT différaient>>>rt|non, tant que fix_leaf2 n'annonçait pas ses VNI>>>advertise}@@
 """)
             + hint(tr("""
 **Indice 1.** Ce que l'on peut changer sur une interface `vxlan` existante est dans la liste de la
@@ -2011,8 +2018,9 @@ vtysh -c 'show running-config' | grep neighbor
 Relisez alors le paragraphe de la section @@ref:evpn-frr@@ qui suit l'exemple du leaf.
 """).format(vx=vx(d.fix_vni)), level=3)
             + instructor(tr("""
-**Solution.** Il faut la supprimer et la recréer (« Cannot change VNI ») ; non, tant que `fix_leaf1`
-n'était pas client du route reflector.
+**Solution.** Il faut la supprimer et la recréer (« Cannot change VNI ») ; non, tant qu'aucun leaf
+n'était client du route reflector : le spine avait la route et ne la transmettait pas. Un seul client
+suffit pour que les routes passent dans les deux sens.
 
 Évaluation, pour l'enseignant seulement : `fix_q_vni`, `fix_q_rr` (1 chacun).
 """)),
@@ -2022,7 +2030,13 @@ n'était pas client du route reflector.
         dev2 = vxlan_of_vni(fix_devices['fix_leaf2'], d.fix_vni)
         dev1 = vxlan_of_vni(fix_devices['fix_leaf1'], d.fix_vni)
         spine_af = evpn_family((fix_cfg['fix_spine'] or {}).get('router_bgp'))
-        rr_client = bool((spine_af['neighbors'].get(str(lo('fix_leaf1'))) or {}).get('route_reflector_client'))
+        clients = [leaf for leaf in LEAVES['fix']
+                   if (spine_af['neighbors'].get(str(lo(leaf))) or {}).get('route_reflector_client')]
+        # one client is enough: the spine reflects its routes to the other leaf, and those of the other
+        # to it.  A project started with fix_leaf2 as a client needs fix_leaf1; there, the routes of
+        # fix_leaf1 came with its bridge: the answer 'bridge' of its form was right too
+        rr_client = bool(clients) if d.fix_no_client else 'fix_leaf1' in clients
+        rr_answers = ('rr_client',) if d.fix_no_client else ('rr_client', 'bridge')
         self.add_grade_element(
             title=no_tr("fix_vni"), max_grade=3, grade_part=part4,
             grade=3 * int(_port_ok(fix_links['fix_leaf2'], fix_devices['fix_leaf2'], dev2, 'eth1')),
@@ -2030,7 +2044,7 @@ n'était pas client du route reflector.
         )
         self.add_grade_element(
             title=no_tr("fix_rr"), max_grade=3, grade_part=part4, grade=3 * int(rr_client),
-            description=tr("fix_leaf1 client du route reflector"),
+            description=tr("fix_spine reflète les routes des leaves"),
         )
         self.add_grade_element(
             title=no_tr("fix_advertise"), max_grade=3, grade_part=part4,
@@ -2058,7 +2072,7 @@ n'était pas client du route reflector.
         )
         self.add_grade_element(
             title=no_tr("fix_q_rr"), max_grade=1, grade_part=part4, scope=CHOICE_SCOPE,
-            grade=int(_norm(q4.get('rr')) == 'rr_client'), description=tr("client du route reflector"),
+            grade=int(_norm(q4.get('rr')) in rr_answers), description=tr("client du route reflector"),
         )
 
         # =====================================================================
@@ -2355,6 +2369,7 @@ change rien pour les hôtes.
 ```
 ip link set eth0 mtu 1600                  # sur les deux extrémités de chaque lien
 ping -M do -s 1472 <dest>                  # un paquet de 1500 octets avec DF
+mount -o rw,remount /proc/sys              # sur l'hôte ; sinon, la suivante : Read-only file system
 ip route flush cache                       # oublier les PMTU apprises (sur l'hôte)
 nstat -az IpFragCreates                    # les fragments créés par un routeur
 ```
@@ -2378,6 +2393,7 @@ hosts.
 ```
 ip link set eth0 mtu 1600                  # on both ends of every link
 ping -M do -s 1472 <dest>                  # a 1500-byte packet with DF
+mount -o rw,remount /proc/sys              # on the host; otherwise, the next one: Read-only file system
 ip route flush cache                       # forget the learned PMTUs (on the host)
 nstat -az IpFragCreates                    # the fragments created by a router
 ```
@@ -2912,7 +2928,7 @@ Le chemin d'une adresse MAC d'un leaf à l'autre, étape par étape :
 |----------|----------------|
 | `show bgp l2vpn evpn summary` vide | voisin non activé dans la famille EVPN |
 | la session est établie, aucune route de VNI | pas d'`advertise-all-vni` |
-| un leaf reçoit les routes de l'autre, pas l'inverse | un leaf n'est pas client du route reflector |
+| le spine a les routes de deux leaves, aucun des deux n'a celles de l'autre | ni l'un ni l'autre n'est client du route reflector |
 | les routes arrivent mais ne sont pas importées | VNI ou RT différents d'un leaf à l'autre |
 | les VTEP se connaissent, l'hôte local n'est pas appris | interface `vxlan` ou de l'hôte hors du pont |
 | les petits paquets passent, pas les gros | MTU de l'underlay trop petite |
@@ -2933,7 +2949,7 @@ The path of a MAC address from one leaf to the other, step by step:
 |----------|----------------|
 | `show bgp l2vpn evpn summary` empty | neighbour not activated in the EVPN family |
 | the session is established, no VNI route | no `advertise-all-vni` |
-| one leaf receives the routes of the other, not the reverse | one leaf is not a client of the route reflector |
+| the spine has the routes of two leaves, neither has those of the other | neither of them is a client of the route reflector |
 | the routes arrive but are not imported | VNI or RT different from one leaf to the other |
 | the VTEPs know each other, the local host is not learned | `vxlan` interface or host interface outside the bridge |
 | small packets get through, large ones do not | underlay MTU too small |
@@ -3068,7 +3084,7 @@ le changement de MTU) puis remplit tous les formulaires : une évaluation lancé
 tous les points, bonus compris.
 
 Les pannes du site `fix` : l'interface `{vx}` de `fix_leaf2` a le VNI {wrong} (son nom est juste),
-`fix_leaf1` n'est pas client du route reflector sur `fix_spine`, `fix_leaf2` n'a pas
+aucun leaf n'est client du route reflector sur `fix_spine`, `fix_leaf2` n'a pas
 `advertise-all-vni`, l'interface `{vx}` de `fix_leaf1` est hors du pont `{br}`.
 """: """
 **For the instructor.** Each question ends with its solution for the values of this instance. The
@@ -3078,7 +3094,7 @@ applies them all, waits {wait} s (the OSPF adjacencies restarted by the MTU chan
 every form: an evaluation started as soon as it returns gives all the points, bonus included.
 
 The faults of the `fix` site: the `{vx}` interface of `fix_leaf2` has VNI {wrong} (its name is
-right), `fix_leaf1` is not a client of the route reflector on `fix_spine`, `fix_leaf2` lacks
+right), no leaf is a client of the route reflector on `fix_spine`, `fix_leaf2` lacks
 `advertise-all-vni`, the `{vx}` interface of `fix_leaf1` is outside the `{br}` bridge.
 """,
     "Partie 1 — VXLAN statique (site st)": "Part 1 — static VXLAN (site st)",
@@ -3213,8 +3229,9 @@ and on `st_r`:
 {solution}
 
 Sans changement de MTU, le VTEP répond par un ICMP *fragmentation needed* (MTU 1450) : l'hôte refuse
-ensuite d'envoyer (`Message too long`) pendant une dizaine de minutes (`ip route flush cache` sur
-l'hôte pour l'oublier). Si seule la MTU des VTEP augmente, `st_r` fragmente les paquets VXLAN.
+ensuite d'envoyer (`Message too long`) pendant une dizaine de minutes (`mount -o rw,remount /proc/sys`
+puis `ip route flush cache` sur l'hôte pour l'oublier). Si seule la MTU des VTEP augmente, leurs
+adjacences OSPF avec `st_r` restent en `ExStart` et plus rien ne passe.
 
 Évaluation : `st_vxlan` (6 : 2 par VTEP, une interface du bon VNI, adresse locale et port 4789, dans
 le pont d'`eth1`), `st_flood` (3 : 1 par VTEP dont la liste d'inondation contient exactement les
@@ -3228,8 +3245,9 @@ de 1500 octets avec DF de `st_h1` vers `st_h2` et `st_h3`, sans fragment créé 
 {solution}
 
 Without an MTU change, the VTEP answers with an ICMP *fragmentation needed* (MTU 1450): the host then
-refuses to send (`Message too long`) for about ten minutes (`ip route flush cache` on the host to
-forget it). If only the MTU of the VTEPs is raised, `st_r` fragments the VXLAN packets.
+refuses to send (`Message too long`) for about ten minutes (`mount -o rw,remount /proc/sys` then
+`ip route flush cache` on the host to forget it). If only the MTU of the VTEPs is raised, their OSPF
+adjacencies with `st_r` stay in `ExStart` and nothing gets through any more.
 
 Evaluation: `st_vxlan` (6: 2 per VTEP, an interface with the right VNI, local address and port 4789,
 in the bridge of `eth1`), `st_flood` (3: 1 per VTEP whose flood list holds exactly the two others),
@@ -3899,10 +3917,10 @@ deux, et cherchez la différence.
   rien.
 - `ip -br link show master {br}` : deux ports attendus, `eth1` et `{vx}`.
 - `show bgp l2vpn evpn vni` : `Advertise All VNI flag`, et le nombre de VNI que BGP connaît.
-- `show running-config` sur `fix_spine` : les mêmes lignes pour les deux voisins.
+- `show running-config` sur `fix_spine` : comparez ses lignes `neighbor` à celles d'`irb_spine`, un spine qui
+  fonctionne.
 
-Une panne en cache une autre, et un `ping` qui passe ne prouve pas que les quatre sont corrigées :
-comptez-les.
+Une panne en cache une autre : `fix_h1` ne joint `fix_h2` qu'une fois les quatre corrigées.
 """: """
 **Hint 2.** The two leaves should be the mirror of each other: run each command on both, and look for
 the difference.
@@ -3911,9 +3929,10 @@ the difference.
   nothing.
 - `ip -br link show master {br}`: two ports expected, `eth1` and `{vx}`.
 - `show bgp l2vpn evpn vni`: `Advertise All VNI flag`, and the number of VNIs that BGP knows.
-- `show running-config` on `fix_spine`: the same lines for the two neighbours.
+- `show running-config` on `fix_spine`: compare its `neighbor` lines with those of `irb_spine`, a spine that
+  works.
 
-One fault hides another, and a `ping` that works does not prove that the four are corrected: count them.
+One fault hides another: `fix_h1` reaches `fix_h2` only once the four are corrected.
 """,
     """
 **Indice 3.** Sur `fix_leaf1` :
@@ -3970,7 +3989,8 @@ On `fix_spine`, likewise in `vtysh`:
 {solution}
 
 Évaluation : `fix_vni` (3 : l'interface `vxlan` de `fix_leaf2` a le VNI {vni}, dans le pont
-d'`eth1`), `fix_rr` (3 : `fix_leaf1` client du route reflector sur `fix_spine`), `fix_advertise` (3 :
+d'`eth1`), `fix_rr` (3 : `fix_spine` a un client du route reflector ; un seul suffit pour que les routes
+passent dans les deux sens), `fix_advertise` (3 :
 `advertise-all-vni` sur `fix_leaf2`), `fix_bridge` (3 : l'interface `vxlan` de `fix_leaf1` dans le pont
 d'`eth1`), `fix_ping` (4), `fix_macs` (2 : `fix_leaf1` a installé l'adresse MAC de `fix_h2` derrière
 `fix_leaf2`) ; pour l'enseignant seulement : `fix_q_vni`, `fix_q_rr` (1 chacun).
@@ -3980,7 +4000,8 @@ d'`eth1`), `fix_ping` (4), `fix_macs` (2 : `fix_leaf1` a installé l'adresse MAC
 {solution}
 
 Evaluation: `fix_vni` (3: the `vxlan` interface of `fix_leaf2` has VNI {vni}, in the bridge of
-`eth1`), `fix_rr` (3: `fix_leaf1` client of the route reflector on `fix_spine`), `fix_advertise` (3:
+`eth1`), `fix_rr` (3: `fix_spine` has a route reflector client; a single one is enough for the routes to
+go both ways), `fix_advertise` (3:
 `advertise-all-vni` on `fix_leaf2`), `fix_bridge` (3: the `vxlan` interface of `fix_leaf1` in the
 bridge of `eth1`), `fix_ping` (4), `fix_macs` (2: `fix_leaf1` has installed the MAC address of
 `fix_h2` behind `fix_leaf2`); for the instructor only: `fix_q_vni`, `fix_q_rr` (1 each).
@@ -3989,13 +4010,13 @@ bridge of `eth1`), `fix_ping` (4), `fix_macs` (2: `fix_leaf1` has installed the 
     """
 - pour corriger le VNI d'une interface `vxlan` :
   @@{vni:>il faut la supprimer et la recréer>>>recreate|ip link set … type vxlan id N suffit>>>set|il faut redémarrer FRR>>>frr|il faut changer le nom de l'interface>>>name}@@
-- `fix_leaf2` recevait les routes de `fix_leaf1` :
-  @@{rr:>non, tant que fix_leaf1 n'était pas client du route reflector>>>rr_client|oui, dès que la session était établie>>>yes|non, tant que les RT différaient>>>rt|non, tant que l'interface vxlan était hors du pont>>>bridge}@@
+- l'interface `vxlan` de `fix_leaf1` remise dans son pont, `fix_leaf2` recevait les routes de `fix_leaf1` :
+  @@{rr:>non, tant qu'aucun leaf n'était client du route reflector>>>rr_client|oui, dès que la session était établie>>>yes|non, tant que les RT différaient>>>rt|non, tant que fix_leaf2 n'annonçait pas ses VNI>>>advertise}@@
 """: """
 - to correct the VNI of a `vxlan` interface:
   @@{vni:>it must be deleted and created again>>>recreate|ip link set … type vxlan id N is enough>>>set|FRR must be restarted>>>frr|the name of the interface must be changed>>>name}@@
-- `fix_leaf2` received the routes of `fix_leaf1`:
-  @@{rr:>no, as long as fix_leaf1 was not a client of the route reflector>>>rr_client|yes, as soon as the session was established>>>yes|no, as long as the RTs differed>>>rt|no, as long as the vxlan interface was outside the bridge>>>bridge}@@
+- once the `vxlan` interface of `fix_leaf1` was back in its bridge, `fix_leaf2` received the routes of `fix_leaf1`:
+  @@{rr:>no, as long as no leaf was a client of the route reflector>>>rr_client|yes, as soon as the session was established>>>yes|no, as long as the RTs differed>>>rt|no, as long as fix_leaf2 did not announce its VNIs>>>advertise}@@
 """,
     """
 **Indice 1.** Ce que l'on peut changer sur une interface `vxlan` existante est dans la liste de la
@@ -4051,18 +4072,20 @@ vtysh -c 'show running-config' | grep neighbor
 Then read again the paragraph of section @@ref:evpn-frr@@ that follows the example of the leaf.
 """,
     """
-**Solution.** Il faut la supprimer et la recréer (« Cannot change VNI ») ; non, tant que `fix_leaf1`
-n'était pas client du route reflector.
+**Solution.** Il faut la supprimer et la recréer (« Cannot change VNI ») ; non, tant qu'aucun leaf
+n'était client du route reflector : le spine avait la route et ne la transmettait pas. Un seul client
+suffit pour que les routes passent dans les deux sens.
 
 Évaluation, pour l'enseignant seulement : `fix_q_vni`, `fix_q_rr` (1 chacun).
 """: """
-**Solution.** It must be deleted and created again ("Cannot change VNI"); no, as long as `fix_leaf1`
-was not a client of the route reflector.
+**Solution.** It must be deleted and created again ("Cannot change VNI"); no, as long as no leaf was
+a client of the route reflector: the spine had the route and did not pass it on. A single client is
+enough for the routes to go both ways.
 
 Evaluation, for the instructor only: `fix_q_vni`, `fix_q_rr` (1 each).
 """,
     "VNI de fix_leaf2": "VNI of fix_leaf2",
-    "fix_leaf1 client du route reflector": "fix_leaf1 client of the route reflector",
+    "fix_spine reflète les routes des leaves": "fix_spine reflects the routes of the leaves",
     "advertise-all-vni sur fix_leaf2": "advertise-all-vni on fix_leaf2",
     "interface vxlan de fix_leaf1 dans son pont": "vxlan interface of fix_leaf1 in its bridge",
     "fix_h1 joint fix_h2": "fix_h1 reaches fix_h2",

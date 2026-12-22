@@ -7,7 +7,9 @@ fresh project per part state (``lab_eval_solve_nodes`` ... ``lab_eval_solve_batc
 its answers, and ``lab_eval_mistakes``: the ``final`` project with one mistake per part (the zone of worker2
 removed, ``web`` scaled to 2, the strategy of ``api`` changed, ``MESSAGE`` given as a value, the readiness
 probe of ``probe`` removed, ``front-lb`` deleted, the Redis key deleted, the egress policy of ``frontend``
-deleted, the ``disktype`` label moved to worker2).  The commands of the grader depend on the lab data only,
+deleted, the ``disktype`` label moved to worker2).  ``lab_eval_ops_one_node`` (2026-12-22, Podman engine,
+k3s v1.37.2) is part 9 done while part 1 is half done: ``control`` tainted, worker2 not joined, so one pod of
+``spread`` has no node.  The commands of the grader depend on the lab data only,
 so a replay with the data of an evaluation must register exactly its archived commands and give its
 archived grades.  After a deliberate change of the grader's commands, capture them again.
 """
@@ -191,6 +193,35 @@ class TestReplay:
         parts = _parts(grade)
         assert parts[part] == sum(POINTS[part]), (parts, _lost(grade))
         assert all(points == 0 for name, points in parts.items() if name != part), parts
+
+    def test_spread_does_not_need_part_1(self, lab):
+        """control tainted (part 1) and worker2 not joined yet: worker1 is the only node open to the pods, the
+        anti-affinity leaves the second pod of spread Pending, and part 9 is complete all the same."""
+        evaluation = _evaluation('ops_one_node')
+        grade = _replay(lab, evaluation, answers='solve_ops')
+        assert _parts(grade) == {**{part: 0 for part in POINTS}, 'nodes': 2, 'ops': sum(POINTS['ops'])}
+        assert 'spread' not in _lost(grade)
+
+    @pytest.mark.parametrize('change', [
+        # no anti-affinity
+        lambda out: re.sub(r'"affinity":\{"podAntiAffinity":\{.*?\}\]\}\},', '', out),
+        # an anti-affinity on something else than the node
+        lambda out: out.replace('"topologyKey":"kubernetes.io/hostname"', '"topologyKey":"topology.kubernetes.io/zone"'),
+        # control open to the pods: a second node was there, something else keeps the pod waiting
+        lambda out: re.sub(r'"taints":\[.*?\]', '"taints":[]', out),
+        # the pod that has a node does not run
+        lambda out: re.sub(r'("name":"spread-[^"]*",(?:(?!"kind":"Pod").)*?"type":"Ready","status":|"status":)"True"(,"type":"Ready")',
+                           r'\1"False"\2', out),
+    ])
+    def test_a_waiting_pod_is_not_always_right(self, lab, change):
+        def patch(outputs):
+            def checked(out):
+                changed = change(out)
+                assert changed != out
+                return changed
+            _snapshot(checked)(outputs)
+        grade = _replay(lab, _evaluation('ops_one_node'), answers='solve_ops', patch=patch)
+        assert _lost(grade)['spread'] == 3
 
     def test_mistakes(self, lab):
         grade = _replay(lab, _evaluation('mistakes'), answers='final')

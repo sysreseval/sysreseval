@@ -506,8 +506,7 @@ modules:
     prober: icmp
 ```
 
-Le fichier de Debian **ne se termine pas par un saut de ligne** : un `cat >>` colle la première
-ligne ajoutée à la dernière ligne du fichier. Éditez-le avec un éditeur. Après
+Un module s'ajoute sous `modules:`, avec la même indentation que ceux du fichier de Debian. Après
 `systemctl reload prometheus-blackbox-exporter`, un fichier faux laisse l'ancienne liste de modules
 en service ; l'erreur n'apparaît que dans `journalctl -u prometheus-blackbox-exporter`. Les sondes
 ICMP demandent le droit d'envoyer des paquets bruts, que le paquet Debian donne au programme.
@@ -1225,7 +1224,7 @@ solution est dans la question de la partie 5) :
 puis `systemctl reload prometheus`. Dans `/etc/default/prometheus` :
 `ARGS="--storage.tsdb.retention.time={retention}d"`, puis `systemctl restart prometheus` (une
 option de la ligne de commande ne se recharge pas).
-""").format(node_job=NODE_JOB, app_job=APP_JOB, jobs=to_yaml(ns.jobs(2)[1:]), retention=d.retention_days)
+""").format(node_job=NODE_JOB, app_job=APP_JOB, jobs=to_yaml(ns.jobs(2)[1:], 2), retention=d.retention_days)
             ),
         )
         web_target = target_on(NODE_JOB, "web1", 9100)
@@ -1437,8 +1436,7 @@ puis `promtool check config /etc/prometheus/prometheus.yml` et `systemctl reload
                   jobs=to_yaml(ns.jobs(4)[3:], 2)), level=3)
             + instructor(
                 tr("""
-**Solution.** Dans `{blackbox_yml}` (avec un éditeur : le fichier de Debian n'a pas de saut de ligne
-final), sous `modules:` :
+**Solution.** Dans `{blackbox_yml}`, sous `modules:` :
 
 ```yaml
 {module}```
@@ -1451,7 +1449,7 @@ final), sous `modules:` :
 
 puis `systemctl reload prometheus`.
 """).format(blackbox_yml=BLACKBOX_YML, module=to_yaml({HTTP_MODULE: ns.http_shop_module()}, 2),
-            jobs=to_yaml(ns.jobs(4)[3:]))
+            jobs=to_yaml(ns.jobs(4)[3:], 2))
             ),
         )
         self.add_grade_element(title=no_tr("bb_module_ok"), max_grade=2, grade_part=part4,
@@ -2204,8 +2202,7 @@ modules:
     prober: icmp
 ```
 
-Le fichier de Debian **ne se termine pas par un saut de ligne** : un `cat >>` colle la première
-ligne ajoutée à la dernière ligne du fichier. Éditez-le avec un éditeur. Après
+Un module s'ajoute sous `modules:`, avec la même indentation que ceux du fichier de Debian. Après
 `systemctl reload prometheus-blackbox-exporter`, un fichier faux laisse l'ancienne liste de modules
 en service ; l'erreur n'apparaît que dans `journalctl -u prometheus-blackbox-exporter`. Les sondes
 ICMP demandent le droit d'envoyer des paquets bruts, que le paquet Debian donne au programme.
@@ -2248,9 +2245,8 @@ modules:
     prober: icmp
 ```
 
-Debian's file **does not end with a newline**: a `cat >>` glues the first added line to the last
-line of the file. Edit it with an editor. After `systemctl reload prometheus-blackbox-exporter`, a
-wrong file leaves the old list of modules in service; the error only shows in
+A module is added under `modules:`, with the same indentation as those of Debian's file. After
+`systemctl reload prometheus-blackbox-exporter`, a wrong file leaves the old list of modules in service; the error only shows in
 `journalctl -u prometheus-blackbox-exporter`. ICMP probes need the right to send raw packets, which
 the Debian package grants to the program.
 
@@ -3212,8 +3208,7 @@ At the end of `/etc/prometheus/prometheus.yml` (the `scrape_configs:` list):
 then `promtool check config /etc/prometheus/prometheus.yml` and `systemctl reload prometheus`.
 """,
     """
-**Solution.** Dans `{blackbox_yml}` (avec un éditeur : le fichier de Debian n'a pas de saut de ligne
-final), sous `modules:` :
+**Solution.** Dans `{blackbox_yml}`, sous `modules:` :
 
 ```yaml
 {module}```
@@ -3226,8 +3221,7 @@ final), sous `modules:` :
 
 puis `systemctl reload prometheus`.
 """: """
-**Solution.** In `{blackbox_yml}` (with an editor: Debian's file has no final newline), under
-`modules:`:
+**Solution.** In `{blackbox_yml}`, under `modules:`:
 
 ```yaml
 {module}```
