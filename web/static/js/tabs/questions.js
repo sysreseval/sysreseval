@@ -11,7 +11,7 @@
 //
 // The hints of a question (hint() texts of the lab): a question that has some tells how many
 // levels (`hints`) and how many its student took (`hints_used`), and its text holds the levels
-// taken and no other.  Under the question a button takes the next level (POST {api_base}/hints
+// taken and no other.  Above the question a button takes the next level (POST {api_base}/hints
 // {question, level}; the agent has sre write it, then the project comes back with the text),
 // after a question when the lab says what its hints cost (hint_dialog.js).  The students of
 // the project take its hints: its owner and the participants of a shared project; the button is
@@ -191,9 +191,9 @@ export function createQuestionsTab(ctx) {
     return !spectator && !ctx.helper && !(ctx.answersReadonly && ctx.answersReadonly());
   }
 
-  // The bar of the question shown, from the state alone: the level its button takes (or that
-  // none is left), disabled while a hint is asked for, and the refusal of the last one asked
-  // for this question.  Nothing for a question without hints.
+  // The bar of the question shown, above its text, from the state alone: the level its button
+  // takes (or that none is left), disabled while a hint is asked for, and the refusal of the
+  // last one asked for this question.  Nothing for a question without hints.
   function drawHintBar() {
     if (hintBar) {
       hintBar.remove();
@@ -213,7 +213,7 @@ export function createQuestionsTab(ctx) {
     button.addEventListener('click', () => takeHint(hash, counts.taken + 1, counts.levels));
     const message = hintError && hintError.hash === hash ? hintError.message : '';
     hintBar = el('div', {class: 'hint-bar'}, button, el('span', {class: 'hint-error error', hidden: !message}, message));
-    panel.append(hintBar);
+    panel.prepend(hintBar);
   }
 
   async function takeHint(hash, level, total) {

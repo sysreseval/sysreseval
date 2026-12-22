@@ -4398,6 +4398,13 @@ class TestHints:
         # the button takes the level after those taken, and no other
         assert "button.addEventListener('click', () => takeHint(hash, counts.taken + 1, counts.levels));" in questions
         assert 'button.disabled = !left || taking || !mayTakeHints();' in questions
+        # the bar is the first thing of the panel of the question, over its text: seen at once
+        assert 'panel.prepend(hintBar);' in questions and 'panel.append(hintBar)' not in questions
+        sheet = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        bar = sheet[sheet.index('.question-panel .hint-bar {'):]
+        bar = bar[:bar.index('}')]
+        assert 'flex: none;' in bar                                         # it does not scroll with the text
+        assert 'border-bottom: 1px solid var(--border);' in bar and 'border-top' not in bar
         project = (JS / 'project.js').read_text(encoding='utf-8')
         assert re.search(r'projectChanged\(project\) \{\s*applyProject\(project\);\s*\}', project)
         evaluation = (JS / 'tabs' / 'evaluation.js').read_text(encoding='utf-8')

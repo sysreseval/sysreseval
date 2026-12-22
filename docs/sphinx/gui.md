@@ -73,7 +73,7 @@ Both items are disabled in exam mode.
 
 ## Hints
 
-A question of a lab may have hints ([Hints](lab-authoring.md#hints--hint)). Under such a question the Questions tab shows a button, *Show hint 1 of 3*: a press shows the next level in the text of the question, in green on a light green background (a light green on a dark green in the dark theme), and the button then offers the level after it, until *All hints shown*. A question without hints has no button.
+A question of a lab may have hints ([Hints](lab-authoring.md#hints--hint)). Above the text of such a question the Questions tab shows a button, *Show hint 1 of 3*: a press shows the next level in the text of the question, in green on a light green background (a light green on a dark green in the dark theme), and the button then offers the level after it, until *All hints shown*. A question without hints has no button.
 
 - When the lab says what its hints do to the grade, the GUI first asks *Show hint 2 of 3?* with that text. *Cancel* is the default answer: `Enter` and `Esc` take no hint.
 - The button runs `sre-wrapper hint <project> <question> <level>`, one at a time, and is greyed meanwhile. The text of a level is in no file of the project before that command wrote it. A command that fails, or that has not answered after a minute, is told in red beside the button.

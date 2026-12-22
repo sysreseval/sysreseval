@@ -2794,10 +2794,10 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   where they were on that browser, with the last 64 KiB of output (a page the browser kept in
   its back/forward cache, brought back by the Back button, joins its sessions again by itself);
   after a disconnection, Reconnect joins the same session again.
-- **Hints**: a question of a lab may have hints ([Hints](lab-authoring.md#hints--hint)). Under
-  such a question the Questions tab has a button, *Show hint 1 of 3*: a click shows the next
-  level in the text of the question, in green (a light green on a dark green in the dark
-  theme), and the button then offers the level after it, until *All hints shown*. When the lab
+- **Hints**: a question of a lab may have hints ([Hints](lab-authoring.md#hints--hint)). Above
+  the text of such a question the Questions tab has a button, *Show hint 1 of 3*: a click shows
+  the next level in the text of the question, in green (a light green on a dark green in the
+  dark theme), and the button then offers the level after it, until *All hints shown*. When the lab
   says what its hints do to the grade, the page first asks *Show hint 2 of 3?* with that text
   (*Cancel* has the keyboard; Esc takes no hint). The Evaluation tab shows that text above its
   table, or without one *Hints taken: 1 of 3*; nothing for a lab without hints. A hint taken

@@ -103,7 +103,7 @@ class QuestionsView(QWidget):
 
         self._right_panel.addWidget(right_splitter)   # index 0
 
-        # Under the question displayed, when it has hints: the button that shows the next level
+        # Above the question displayed, when it has hints: the button that shows the next level
         # (and what went wrong with the last one asked)
         self._hint_bar = QWidget()
         hint_layout = QHBoxLayout(self._hint_bar)
@@ -125,8 +125,10 @@ class QuestionsView(QWidget):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(0)
-        right_layout.addWidget(self._right_panel, 1)
+        # the bar first: the keyboard meets its button before the answer, as the eye does (the
+        # Tab key follows the order in which the widgets joined the window)
         right_layout.addWidget(self._hint_bar)
+        right_layout.addWidget(self._right_panel, 1)
 
         splitter.addWidget(self.list_widget)
         splitter.addWidget(right)

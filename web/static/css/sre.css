@@ -814,7 +814,7 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
   font-size: var(--content-font-size);
 }
 .question-panel textarea.answer.nowrap { white-space: pre; overflow-x: auto; }
-/* the hints of a question: under the question, the button that takes the next level and the
+/* the hints of a question: above the question, the button that takes the next level and the
    refusal of the last one asked */
 .question-panel .hint-bar {
   flex: none;
@@ -822,7 +822,7 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
-  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 .question-panel .hint-bar .hint-error { font-size: 12px; }
 /* what the lab says of its hints, in the colours of a hint: above the evaluation table, and in

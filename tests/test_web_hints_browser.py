@@ -1,11 +1,11 @@
 """The hints of a lab on the project page, as a browser lives them: a headless Chrome
 (``web_browser.py``; skipped without Google Chrome / Chromium, ``SRE_TEST_CHROME`` names one) on
 the real pages of ``web/`` served by the portal of test_web_portal.py (proxy mode behind an
-identity proxy, a real agent on the fake ``sre`` whose stub lab has hints: ``MOCK_HINTS``).  Under
-a question that has hints a button shows them one level at a time, in the colours of a hint; the
-browser is not sent the text of a level before its student takes it; a lab that says what its
-hints cost is asked about first; the Evaluation tab tells what was taken; an instructor reads the
-hints taken and takes none, and the Watch page counts them."""
+identity proxy, a real agent on the fake ``sre`` whose stub lab has hints: ``MOCK_HINTS``).  Above
+the text of a question that has hints a button shows them one level at a time, in the colours of a
+hint; the browser is not sent the text of a level before its student takes it; a lab that says
+what its hints cost is asked about first; the Evaluation tab tells what was taken; an instructor
+reads the hints taken and takes none, and the Watch page counts them."""
 import asyncio
 import contextlib
 import json
@@ -52,6 +52,15 @@ ANSWER = '.question-panel textarea.answer'
 BAR = f"""(() => {{ const b = document.querySelector({HINT_BUTTON!r}); if (!b) {{ return null; }}
   const e = b.parentElement.querySelector('.hint-error');
   return {{text: b.textContent, disabled: b.disabled, title: b.title, error: e.hidden ? '' : e.textContent}}; }})()"""
+# where that bar is: the first thing of the panel of the question, at its top, over the text of the
+# question (the places compared with each other: the heights are those of the font of the machine)
+BAR_PLACE = """(() => { const panel = document.querySelector('.question-panel');
+  const bar = panel.querySelector('.hint-bar'), text = panel.querySelector('.question-text');
+  if (!bar || !text) { return null; }
+  const b = bar.getBoundingClientRect(), t = text.getBoundingClientRect(), p = panel.getBoundingClientRect();
+  return {first: panel.firstElementChild === bar, at_the_top: b.height > 0 && Math.abs(b.top - p.top) < 1,
+          above: b.bottom <= t.top + 0.5 && t.height > 0}; })()"""
+PLACED = {'first': True, 'at_the_top': True, 'above': True}
 # the hints drawn in the text of the question shown: their texts and the colours of the first
 HINTS_SHOWN = f"""(() => {{ const spans = [...document.querySelectorAll('.question-panel .question-text span.{HINT_CLASS}')];
   const style = spans.length ? getComputedStyle(spans[0]) : null;
@@ -161,6 +170,7 @@ class TestTheHintsOfAQuestion:
                 rln = await T.start_project(h, ALICE)
                 page = await questions_tab(browser, proxy, rln)
                 assert await page.evaluate(BAR) == {'text': 'Show hint 1 of 2', 'disabled': False, 'title': '', 'error': ''}
+                assert await page.evaluate(BAR_PLACE) == PLACED
                 assert (await page.evaluate(HINTS_SHOWN))['texts'] == []
                 # the browser was sent no hint: nothing to find in the page, its scripts or its sockets
                 assert proxy.answers and proxy.received('Gateway of m1')          # (the proxy does keep the answers)
@@ -175,6 +185,7 @@ class TestTheHintsOfAQuestion:
                 shown = await page.wait_for(f"({HINTS_SHOWN}).texts.length === 1 && {HINTS_SHOWN}", what="the first hint")
                 assert shown == {'texts': [FIRST], 'colours': LIGHT_PAIR}
                 assert await page.evaluate(BAR) == {'text': 'Show hint 2 of 2', 'disabled': False, 'title': '', 'error': ''}
+                assert await page.evaluate(BAR_PLACE) == PLACED               # the panel was drawn again
                 assert proxy.received(FIRST) and proxy.received(SECRET) == []
                 # what was being typed is still there, and so is the text of the question
                 assert await page.evaluate(f"document.querySelector({ANSWER!r}).value") == 'the gateway is 10.0.0.254'
@@ -196,6 +207,7 @@ class TestTheHintsOfAQuestion:
                 # the other question has its own hints
                 await page.evaluate("document.querySelectorAll('.question-list button')[1].click() || true")
                 await page.wait_for(f"(({BAR}) || {{}}).text === 'Show hint 1 of 1'", what="the bar of the form")
+                assert await page.evaluate(BAR_PLACE) == PLACED
                 assert (await page.evaluate(HINTS_SHOWN))['texts'] == [] and proxy.received(FORM) == []
                 await page.click(HINT_BUTTON)
                 shown = await page.wait_for(f"({HINTS_SHOWN}).texts.length === 1 && {HINTS_SHOWN}", what="the hint of the form")
@@ -253,7 +265,7 @@ class TestTheHintsOfAQuestion:
                 assert page.errors == []
         run(go())
 
-    def test_a_refusal_is_told_under_the_question(self, tmp_path):
+    def test_a_refusal_is_told_beside_the_button(self, tmp_path):
         async def go():
             async with browsing(tmp_path, ALICE, mock_env={'MOCK_FAIL': 'hint'}) as (h, browser, proxies):
                 rln = await T.start_project(h, ALICE)
@@ -262,6 +274,7 @@ class TestTheHintsOfAQuestion:
                 bar = await page.wait_for(f"(({BAR}) || {{}}).error && {BAR}", what="the refusal")
                 assert bar['error'].startswith('The hint could not be shown: ') and 'mock failure' in bar['error']
                 assert bar['text'] == 'Show hint 1 of 2' and bar['disabled'] is False       # to be asked again
+                assert await page.evaluate(BAR_PLACE) == PLACED               # the bar alone was drawn again
                 assert (await page.evaluate(HINTS_SHOWN))['texts'] == []
                 # the message is that of its question
                 await page.evaluate("document.querySelectorAll('.question-list button')[1].click() || true")

@@ -1178,7 +1178,7 @@ class Grade(Grade0):
                             .format(n=self.hints_used()))
 ```
 
-**What the student sees.** Under a question that has hints, the Questions tab of the GUI and of the web site has a button *Show hint 1 of 2*. Each press shows one more level, at the place of the description where the lab wrote it, in green on a light green background (a light green on a dark green in the dark theme); once every level is shown the button reads *All hints shown*. A hint that was taken stays shown: in every page and window of the project, after a reload, and in a project restored from a save made afterwards.
+**What the student sees.** Above the text of a question that has hints, the Questions tab of the GUI and of the web site has a button *Show hint 1 of 2*. Each press shows one more level, at the place of the description where the lab wrote it, in green on a light green background (a light green on a dark green in the dark theme); once every level is shown the button reads *All hints shown*. A hint that was taken stays shown: in every page and window of the project, after a reload, and in a project restored from a save made afterwards.
 
 **Levels.** `level=1` (the default) is what the first press shows, `level=2` what the second one adds, up to 99. Several texts may have the same level: they are shown together, each at its place. The levels of a question are 1, 2, … without a gap; `sre check` fails on a question with a level nobody could take. The levels are taken in order, and a level that was taken cannot be given back.
 

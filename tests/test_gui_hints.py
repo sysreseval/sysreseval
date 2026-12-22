@@ -1,6 +1,6 @@
 """The hints of a lab in the Qt GUI (offscreen): the Questions tab draws, in the text of a
 question, the levels its student took (every level in the instructor view of an instructor's
-project) and has under it the button that takes the next one: a `sre-wrapper hint` run as a
+project) and has above it the button that takes the next one: a `sre-wrapper hint` run as a
 process of the view, after a question when the lab says what its hints cost.  The Evaluation tab
 shows that text, or the number of hints taken.  The wrapper is a shell script."""
 import json
@@ -14,7 +14,7 @@ import pytest
 pytest.importorskip('PySide6')
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QCoreApplication, QEvent, QTimer, QTranslator  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QTimer, QTranslator  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QTabWidget, QWidget  # noqa: E402
 
 from SRE import params, theme_colors  # noqa: E402
@@ -162,6 +162,21 @@ def button(view) -> str | None:
     return None if view._hint_bar.isHidden() else view.hint_button.text()
 
 
+def top_and_bottom(view, widget) -> tuple:
+    """Where *widget* starts and ends, from the top of the view (the first row under it)."""
+    top = widget.mapTo(view, QPoint(0, 0)).y()
+    return top, top + widget.height()
+
+
+def focus_chain(view) -> list:
+    """The widgets of the view in the order the Tab key walks them."""
+    chain, widget = [], view
+    while widget not in chain and len(chain) < 1000:
+        chain.append(widget)
+        widget = widget.nextInFocusChain()
+    return chain
+
+
 # -- the text of a question ------------------------------------------------------------------------
 
 class TestTheText:
@@ -254,6 +269,31 @@ class TestTheButton:
     def test_a_lab_without_hints(self):
         plain = [{'question_hash': 'a', 'question_type': 1, 'title': 'A', 'description': 'a', 'order': 1}]
         assert button(view_on(plain)) is None and button(QuestionsView([], RLN)) is None
+
+    def test_above_the_question(self):
+        """The button is at the top of the panel of the question, over its text (a text question
+        and a form), where it is seen without looking for it; the Tab key meets it there too,
+        before the answer."""
+        view = view_on(questions())
+        layout = view._hint_bar.parentWidget().layout()
+        assert layout.indexOf(view._hint_bar) == 0 and layout.indexOf(view._right_panel) == 1
+        view.resize(900, 600)
+        view.show()
+        _app.processEvents()
+        for row, text in ((0, lambda: view.question_text), (1, lambda: view._current_form_widget)):
+            view.list_widget.setCurrentRow(row)
+            _app.processEvents()
+            assert view.hint_button.isVisible() and text().isVisible(), row
+            bar, shown = top_and_bottom(view, view._hint_bar), top_and_bottom(view, text())
+            assert bar[0] < bar[1] <= shown[0] < shown[1], (row, bar, shown)
+            # beside the list of the titles, over the whole width of the question
+            assert view._hint_bar.geometry().left() == view._right_panel.geometry().left(), row
+            assert view._hint_bar.geometry().right() == view._right_panel.geometry().right(), row
+        view.list_widget.setCurrentRow(0)
+        chain = focus_chain(view)
+        places = [chain.index(widget) for widget in (view.list_widget, view.hint_button, view.question_text,
+                                                     view.answer_text)]
+        assert places == sorted(places), places
 
     def test_a_lab_that_ignores_its_hints(self):
         """Nothing to take on any question; the instructor view still draws the texts."""
