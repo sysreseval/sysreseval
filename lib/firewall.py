@@ -383,6 +383,26 @@ def open_hook_chains(grade: Grade0, machine: str, parsed: Dict[str, Any], hook: 
     return opened
 
 
+def close_hook_chains(grade: Grade0, machine: str, parsed: Dict[str, Any], hook: str, step: int,
+                      families=IPV4_FAMILIES) -> List[Tuple[str, str, str]]:
+    """The counterpart of :func:`open_hook_chains`: register on *machine* (a hidden clone holding a
+    transplanted copy of *parsed*) the command that gives the policy ``drop`` to every **filter**
+    base chain of *hook*, its rules kept (``nft 'chain f t c { policy drop; }'``: nftables 1.1.3
+    changes the policy alone).  A part that writes ``accept`` rules is then graded the same way
+    whether the student has set the policy, asked by another part, or not.  Register it after the
+    load, at its step.  The chains of the other types are left alone (a packet the ``nat`` chain
+    drops was never asked for); the names are checked as in :func:`open_hook_chains`.  Returns the
+    ``(family, table, name)`` closed: ``[]`` when the student has no filter chain on the hook."""
+    closed = []
+    for chain in base_chains(parsed, hook=hook, families=families):
+        family, table, name = chain.get('family'), chain.get('table'), chain.get('name')
+        if family not in NFT_FAMILIES or not all(isinstance(x, str) and NFT_NAME_RE.fullmatch(x) for x in (table, name)):
+            continue
+        grade.test(machine, f"nft 'chain {family} {table} {name} {{ policy drop; }}'", step=step, allow_error=True)
+        closed.append((family, table, name))
+    return closed
+
+
 def chain_rules(parsed: Dict[str, Any], family: str, table: str, chain: str) -> List[Dict[str, Any]]:
     """The rules of one chain, in order."""
     return [rule for rule in parsed.get('rules', [])

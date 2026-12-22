@@ -4,9 +4,10 @@ private LANs on the Internet hosts, except on their hidden clones), the ops of t
 r2 / r5 / r6, test servers, the six reference files of `final`), the multi-pass grading contract with
 synthetic outputs (nothing done: 0, the reference solution: 100, each part alone, each part missing, one
 mistake at a time, a bare policy drop on the forward chain of r6), the solve states (one router each), the forms
-and their cheat answers, the numbered course, the questions and their instructor fragments, the HTML of every
-text, the stripped lab file, the English translations and the English identifiers, and the replay of the outputs
-of real evaluations (tests/mock_data/nftables-nat/, recorded on x03 on 2026-12-06).
+and their cheat answers, the order of the choices drawn per project, the hints (three free levels per question),
+the numbered course, the questions and their instructor fragments, the HTML of every text, the stripped lab file,
+the English translations and the English identifiers, and the replay of the outputs of real evaluations
+(tests/mock_data/nftables-nat/, recorded on 2026-12-22).
 
 No Docker: a model of the six routers answers the probes as the test HTTP servers / bash / ping do, from one
 flag per piece of work.  The lab gives each part its own router so that the parts are independent:
@@ -24,8 +25,10 @@ from pathlib import Path
 import pytest
 
 from SRE import params
+from SRE.form_spec import form_fields
 from SRE.informations import resolve_informations, resolve_text
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import HINT_CLASS, has_instructor, hint_levels, keep_fragments, markdown_to_html
+from SRE.instructor_text import strip_instructor as text_of_a_student
 
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -247,9 +250,10 @@ def _outputs(model):
 
 
 def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, answers=None, outputs=None,
-              **model_options):
+              hints=(), **model_options):
     """Multi-pass grade() like run_tests(), the probes answered by the model of *done* (or by *outputs*): returns
-    (grade, net_scheme).  The answers: *answers* when given, else the cheat answers of `final` (none with cheat=False)."""
+    (grade, net_scheme).  The answers: *answers* when given, else the cheat answers of `final` (none with cheat=False).
+    *hints*: the hints taken, as load_hints() reads them from the log of the project."""
     outputs = outputs or _outputs(Model(lab, data, **model_options, **done))
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
@@ -260,6 +264,7 @@ def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, a
         marker.unlink()
     ns = lab.NetScheme(data=data, running_lab_name=name)
     grade = lab.Grade(net_scheme=ns)
+    grade._hints = [dict(entry) for entry in hints]
     keys, step = None, 1
     while True:
         grade.reset_before_grade()
@@ -525,7 +530,7 @@ def test_parts_are_independent(lab, data, tmp_pub_dir, n):
     ({'filter': 'no_lan'}, {'lan_out': 3}),
     ({'filter': 'policy_accept'}, {'forward_policy': 2, 'intrusion_blocked': 5, 'lan_out': 3, 'published_kept': 4}),
     # a bare policy drop blocks the intrusion and everything else: the policy alone counts (it gave 7 / 18, live on
-    # x03 on 2026-12-06, before the intrusion was tied to a connection that must cross r6)
+    # 2026-12-06, before the intrusion was tied to a connection that must cross r6)
     ({'filter': 'policy_only'}, {'intrusion_blocked': 5, 'lan_out': 3, 'published_kept': 4}),
     ({'filter': None}, {'forward_policy': 2, 'intrusion_blocked': 5, 'lan_out': 3, 'published_kept': 4}),
 ])
@@ -545,15 +550,15 @@ def test_a_dead_service_is_not_a_blocked_intrusion(lab, data, tmp_pub_dir):
 # ---------------------------------------------------------------------------
 
 _FORMS = {
-    '1.1.': ['src_seen', 'outcome'],
+    '1.1.': ['src_seen', 'curl_code'],
     '1.3.': ['client_ip', 'src_lan', 'src_wan', 'return_rule'],
-    '2.2.': ['client_srv2', 'client_pc2', 'appended'],
+    '2.2.': ['client_appended', 'client_srv2', 'client_pc2'],
     '3.1.': ['server_ip', 'client_ip'],
     '3.3.': ['reply_src', 'client_after'],
-    '4.1.': ['unit', 'client_ip', 'failure'],
+    '4.1.': ['answers_web4a', 'client_ip', 'failed_requests'],
     '5.1.': ['client_before', 'server_ip', 'server_port'],
-    '5.2.': ['admin_server', 'position'],
-    '6.1.': ['intruder_server', 'nat_protects'],
+    '5.2.': ['appended_server', 'admin_server'],
+    '6.1.': ['intruder_server', 'intruder_client'],
     '6.2.': ['forward_daddr', 'forward_dport'],
 }
 
@@ -567,7 +572,7 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
     cheat = grade.get_cheat_answers('final')
     forms = _forms(grade)
     assert {number: [f['name'] for f in q.fields] for number, q in forms.items()} == _FORMS
-    first_choice = 0
+    lists = []
     for q in forms.values():
         answers = cheat[q.question_hash]
         answers = json.loads(answers) if isinstance(answers, str) else answers
@@ -577,10 +582,10 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
             assert isinstance(value, str)
             if 'choices' in f:
                 assert value in f['choices'], (f['name'], value)
-                first_choice += f['choices'][0] == value
+                lists.append(f['name'])
             else:
                 assert re.fullmatch(f['regex'], value), (f['name'], value)
-    assert first_choice == 0          # an untouched dropdown shows its first option: never the right answer
+    assert lists == ['return_rule']   # the other answers are observed and typed
 
 
 def test_each_solve_state_fills_the_forms_of_its_part(lab, data, tmp_pub_dir):
@@ -601,7 +606,7 @@ def test_a_solve_state_alone(lab, data, tmp_pub_dir, n):
 
 
 class TestReplay:
-    """The outputs the grader read on x03 (2026-12-06, Kathara on Docker, base13 1.38, nftables 1.1.3), extracted
+    """The outputs the grader read in real projects (2026-12-22, Podman, base13 1.38, nftables 1.1.3), extracted
     from the evaluation archives by live_review.py: tests/mock_data/nftables-nat/<run>.json = {"data": the project's
     data_json, "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "answers": by question hash,
     "total": [points, bonus]}."""
@@ -637,7 +642,7 @@ class TestReplay:
 
     @pytest.mark.parametrize('n', [1, 2, 3, 4, 5, 6])
     def test_solve_states(self, lab, tmp_pub_dir, n):
-        """Each solve state applied alone on a fresh project of x03: its own part full, the others at 0."""
+        """Each solve state applied alone on a fresh project: its own part full, the others at 0."""
         data, outputs, answers, captured = self._replay(lab, f'solve_part{n}')
         grade, _ = _simulate(lab, data, tmp_pub_dir, DONE, outputs=outputs, answers=answers)
         assert {m: _part(grade, m) for m in lab.SITES} == {m: (PART_POINTS[m] if m == n else 0) for m in lab.SITES}
@@ -661,28 +666,107 @@ def test_form_answers(lab, data, tmp_pub_dir):
     assert _total(grade) == sum(PART_POINTS[n] - PROBE_POINTS[n] for n in PARTS) == 25
     # an address typed with a prefix or spaces is the address; another one is not
     def split(grades, title):
-        """(typed answers, answers picked from a list) of a form split in two elements."""
+        """(the answers counted in both evaluations, those of the final one only) of a form split in two elements."""
         return grades[f'{title}_typed'], grades[title]
 
     assert split(regrade('1.1.', src_seen=f" {_ip(data.ips.pc1)}/24 "), 'q_without_nat') == ((1, 1), (1, 1))
-    assert split(regrade('1.1.', src_seen=_ip(data.ips.r1_wan), outcome='refused'), 'q_without_nat') == ((0, 1), (0, 1))
+    assert split(regrade('1.1.', src_seen=_ip(data.ips.r1_wan), curl_code='7'), 'q_without_nat') == ((0, 1), (0, 1))
+    assert split(regrade('1.1.', curl_code=' code 28 '), 'q_without_nat') == ((0, 1), (1, 1))      # as printed
     assert split(regrade('1.3.', src_lan=_ip(data.ips.r1_wan), return_rule='dnat'), 'q_masquerade') == ((2, 3), (0, 1))
     assert split(regrade('2.2.', client_srv2=_ip(data.ips.r2_wan)), 'q_static') == ((1, 2), (1, 1))   # the primary address
-    assert split(regrade('2.2.', appended='second'), 'q_static') == ((1, 2), (0, 1))
+    assert split(regrade('2.2.', client_appended=_ip(data.ips.r2_public)), 'q_static') == ((1, 2), (0, 1))
+    assert split(regrade('2.2.', client_appended=f"{_ip(data.ips.r2_wan)}/24"), 'q_static') == ((1, 2), (1, 1))
     assert regrade('3.3.', reply_src=_ip(data.ips.r3_wan))['q_hairpin'] == (1, 2)
-    assert split(regrade('4.1.', unit='packet', failure='detects'), 'q_balancing') == ((1, 1), (0, 2))
-    assert split(regrade('4.1.', client_ip=_ip(data.ips.r4_wan)), 'q_balancing') == ((0, 1), (0, 2))
+    assert split(regrade('4.1.', answers_web4a='8', failed_requests='0'), 'q_balancing') == ((1, 1), (0, 2))
+    assert split(regrade('4.1.', answers_web4a=' 4 '), 'q_balancing') == ((1, 1), (1, 2))
+    assert split(regrade('4.1.', client_ip=_ip(data.ips.r4_wan)), 'q_balancing') == ((0, 1), (1, 2))
     assert regrade('5.1.', server_port='80')['q_proxy'] == (2, 3)
-    assert split(regrade('5.2.', admin_server=' EXT1 ', position='after'), 'q_exception') == ((1, 1), (0, 1))
-    assert split(regrade('6.1.', nat_protects='yes'), 'q_intrusion') == ((1, 1), (0, 1))
-    assert split(regrade('6.1.', intruder_server='proxy'), 'q_intrusion') == ((0, 1), (0, 1))
+    assert split(regrade('5.2.', admin_server=' EXT1 ', appended_server='ext1'), 'q_exception') == ((1, 1), (0, 1))
+    assert split(regrade('5.2.', appended_server=' Proxy '), 'q_exception') == ((1, 1), (1, 1))
+    assert split(regrade('6.1.', intruder_client=_ip(data.ips.r6_wan)), 'q_intrusion') == ((1, 1), (0, 1))
+    assert split(regrade('6.1.', intruder_server='proxy', intruder_client=f"{_ip(data.ips.ext2)}/24"),
+                 'q_intrusion') == ((0, 1), (1, 1))
     assert regrade('6.2.', forward_daddr=_ip(data.ips.r6_wan), forward_dport='8080')['q_forward'] == (0, 2)
     assert lab._same_ip('x', data.ips.pc1) is False and lab._is_int('', 80) is False and lab._is_int('port 80', 80)
 
 
-def test_only_choice_answers_are_exo_only(lab, data, tmp_pub_dir):
-    # an answer picked from a short list is hidden from the self-evaluation (every choice could be
-    # tried), a typed answer is not
+#: the answers of the dropdowns replaced by typed fields on 2026-12-22, by question
+_FORMER_CHOICES = {
+    '1.1.': {'outcome': 'timeout'},
+    '2.2.': {'appended': 'primary'},
+    '4.1.': {'unit': 'connection', 'failure': 'keeps'},
+    '5.2.': {'position': 'before'},
+    '6.1.': {'nat_protects': 'no'},
+}
+
+
+def test_the_answers_of_the_former_lists_score_nothing(lab, data, tmp_pub_dir):
+    """A project started before the change: its typed answers still count, the value of a list that is gone
+    does not (nor is it shown in the new field, which has another name)."""
+    grade, _ = _simulate(lab, data, tmp_pub_dir, NOTHING)
+    answers = dict(grade._answers)
+    for number, former in _FORMER_CHOICES.items():
+        q = _forms(grade)[number]
+        names = [f['name'] for f in q.fields]
+        assert not set(former) & set(names)
+        given = json.loads(answers[q.question_hash])
+        answers[q.question_hash] = json.dumps({**{k: v for k, v in given.items() if k not in (
+            'curl_code', 'client_appended', 'answers_web4a', 'failed_requests', 'appended_server',
+            'intruder_client')}, **former})
+    grade, _ = _simulate(lab, data, tmp_pub_dir, DONE, answers=answers)
+    assert _lost(grade) == {'q_without_nat': 1, 'q_static': 1, 'q_balancing': 2, 'q_exception': 1, 'q_intrusion': 1}
+
+
+def _with_seed(lab, data, seed):
+    """The same project with another drawn order (None: a data.json of before the field)."""
+    stored = json.loads(data.to_json())
+    if seed is None:
+        del stored['data']['choice_seed']
+    else:
+        stored['data']['choice_seed'] = seed
+    return lab.Data.from_json(json.dumps(stored))
+
+
+def _return_rule(lab, data, tmp_pub_dir):
+    """The values of the one dropdown in the order shown, the same in both languages."""
+    grade, _ = _simulate(lab, data, tmp_pub_dir, NOTHING, cheat=False)
+    q = _forms(grade)['1.3.']
+    orders = {lang: [f['choices'] for f in form_fields(q.description.resolve(lang)) if 'choices' in f]
+              for lang in ('fr', 'en')}
+    assert orders['fr'] == orders['en'] == [f['choices'] for f in q.fields if 'choices' in f]
+    return orders['fr'][0]
+
+
+def test_the_order_of_the_choices_is_drawn_per_project(lab, data, tmp_pub_dir):
+    written = ['dnat', 'none', 'masquerade']
+    # drawn at start, kept by the project: the same order at each evaluation
+    assert 1 <= data.choice_seed <= 2**31 and lab.Data.from_json(data.to_json()).choice_seed == data.choice_seed
+    assert _return_rule(lab, data, tmp_pub_dir) == _return_rule(lab, data, tmp_pub_dir)
+    orders = {seed: _return_rule(lab, _with_seed(lab, data, seed), tmp_pub_dir) for seed in range(1, 25)}
+    assert all(sorted(order) == sorted(written) for order in orders.values())
+    assert len({tuple(order) for order in orders.values()}) == 6
+    assert {order.index('none') for order in orders.values()} == {0, 1, 2}
+    # the seed changes the order and nothing else: neither the hash of a question nor a grade
+    seeded, _ = _simulate(lab, _with_seed(lab, data, 3), tmp_pub_dir, DONE)
+    other, _ = _simulate(lab, _with_seed(lab, data, 4), tmp_pub_dir, DONE)
+    assert _total(seeded) == _total(other) == 100
+    assert [q.question_hash for q in seeded.get_questions_ordered()] == \
+        [q.question_hash for q in other.get_questions_ordered()]
+    seeds = {lab.Data.generate().choice_seed for _ in range(5)}
+    assert len(seeds) == 5
+
+
+def test_a_project_of_before_the_drawn_order(lab, data, tmp_pub_dir):
+    before = _with_seed(lab, data, None)
+    assert before.choice_seed == 0 and before.ips.pc1 == data.ips.pc1
+    assert _return_rule(lab, before, tmp_pub_dir) == ['dnat', 'none', 'masquerade']       # as the lab writes them
+    grade, _ = _simulate(lab, before, tmp_pub_dir, DONE)
+    assert _total(grade) == 100
+
+
+def test_the_answers_a_few_tries_would_find_are_exo_only(lab, data, tmp_pub_dir):
+    # an answer that a few tries would find (a choice in a list, an exit code, a count, one of two or
+    # three addresses) is hidden from the self-evaluation; the others are not
     choices = {'q_without_nat', 'q_masquerade', 'q_static', 'q_balancing', 'q_exception', 'q_intrusion'}
     grade, _ = _simulate(lab, data, tmp_pub_dir, DONE)
     for e in grade.get_grade_list():
@@ -762,8 +846,9 @@ def test_questions_and_instructor_fragments(lab, data, tmp_pub_dir):
 
     # the student's view: no instructor fragment, no hidden machine, the given rules shown
     grade2, ns2 = _simulate(lab, data, tmp_pub_dir, DONE, instructor_mode=False)
-    student = [_text(q.description) for q in grade2.get_questions_ordered()]
+    student = [keep_fragments(_text(q.description), instructor=False, hints=0) for q in grade2.get_questions_ordered()]
     student_text = "".join(student)
+    assert '**Indice' not in student_text
     assert not has_instructor(student_text) and 'Solution' not in student_text and "Pour l'enseignant" not in student_text
     assert '_h' not in student_text and 'q_' not in student_text
     for router in ('r2', 'r5', 'r6'):
@@ -773,6 +858,134 @@ def test_questions_and_instructor_fragments(lab, data, tmp_pub_dir):
         assert rule not in student_text, rule                      # the solutions are not given away
     # the questions of a student and of the instructor are the same ones (same hashes: the answers follow)
     assert [q.question_hash for q in grade2.get_questions_ordered()] == [q.question_hash for q in questions]
+
+
+# ---------------------------------------------------------------------------
+# the hints: three free levels on every question after the session question
+# ---------------------------------------------------------------------------
+
+HINT_LABELS = {'fr': 'Indice', 'en': 'Hint'}
+
+
+@pytest.fixture
+def hinted(lab, data, tmp_pub_dir):
+    """(grade, net_scheme, [the questions that carry hints: all but the first one])."""
+    grade, ns = _simulate(lab, data, tmp_pub_dir, DONE)
+    questions = list(grade.get_questions_ordered())
+    assert len(questions) == 20 and hint_levels(questions[0].description) == []
+    return grade, ns, questions[1:]
+
+
+def _labels(text, lang, level):
+    return text.count(f"**{HINT_LABELS[lang]} {level}.**")
+
+
+def test_each_question_has_three_levels_in_each_language(hinted):
+    _, _, questions = hinted
+    for q in questions:
+        for lang in HINT_LABELS:
+            text = q.description.resolve(lang)
+            assert hint_levels(text) == [1, 2, 3], (_text(q.title), lang)
+            # the task, then the form's own text (where to read each value) for a question with fields
+            assert _labels(text, lang, 1) == (2 if getattr(q, 'fields', None) else 1), (_text(q.title), lang)
+            assert _labels(text, lang, 2) == _labels(text, lang, 3) == 1
+
+
+def test_a_student_is_shown_the_levels_taken_only(hinted):
+    """What save_lab_info() writes in the info.json of a student's project."""
+    _, _, questions = hinted
+    for q in questions:
+        for lang in HINT_LABELS:
+            text = q.description.resolve(lang)
+            assert keep_fragments(text, instructor=False, hints=0) == text_of_a_student(text)
+            for taken in range(4):
+                shown = keep_fragments(text, instructor=False, hints=taken)
+                assert hint_levels(shown) == list(range(1, taken + 1))
+                assert 'Solution.' not in shown
+                for level in (1, 2, 3):
+                    expected = _labels(text, lang, level) if level <= taken else 0
+                    assert _labels(shown, lang, level) == expected, (_text(q.title), lang, taken, level)
+
+
+def _occurs(value, text):
+    return re.search(rf'(?<![\w.:]){re.escape(value)}(?![\w]|\.\d)', text) is not None
+
+
+def test_no_hint_gives_a_value_of_the_forms(hinted):
+    """A value a form asks for is in a hint only when the question itself shows it."""
+    grade, _, questions = hinted
+    cheat = grade.get_cheat_answers('final')
+    kept_back = {}
+    for q in questions:
+        if not getattr(q, 'fields', None):
+            continue
+        answers = json.loads(cheat[q.question_hash])
+        for lang in HINT_LABELS:
+            question = text_of_a_student(q.description.resolve(lang))
+            hints = keep_fragments(q.description.resolve(lang), instructor=False, hints=None)
+            for name, value in answers.items():
+                if name != 'return_rule' and not _occurs(value, question):
+                    assert not _occurs(value, hints), (_text(q.title), lang, name, value)
+                    kept_back.setdefault(lang, set()).add(name)
+    assert kept_back['fr'] == kept_back['en']
+    assert {'src_seen', 'curl_code', 'client_appended', 'client_ip', 'client_after', 'server_ip', 'intruder_server',
+            'intruder_client'} <= kept_back['fr']
+
+
+def test_a_hint_holds_no_field_of_the_form(hinted):
+    _, _, questions = hinted
+    for q in questions:
+        for lang in HINT_LABELS:
+            text = q.description.resolve(lang)
+            assert form_fields(keep_fragments(text, instructor=False, hints=None)) == form_fields(text_of_a_student(text))
+
+
+def test_the_hints_are_drawn_with_their_references_resolved(hinted):
+    _, ns, questions = hinted
+    _, numbering = resolve_informations(ns.informations)
+    for q in questions:
+        description = resolve_text(q.description, numbering)            # an unknown tag raises
+        for lang in HINT_LABELS:
+            text = description.resolve(lang)
+            html = markdown_to_html(text, hints=None)
+            assert '@@ref' not in html and '```' not in html, (_text(q.title), lang)
+            assert html.count(f'class="{HINT_CLASS}"') >= sum(_labels(text, lang, n) for n in (1, 2, 3))
+            assert not re.search(r"\{[a-z_0-9]+\}", text_of_a_student(keep_fragments(text, instructor=False, hints=None))
+                                 .replace('@@{', '')), (_text(q.title), lang)
+            _consistent_tables(html)
+            assert HINT_CLASS not in markdown_to_html(text)             # no level taken
+
+
+def test_the_third_level_is_enough_for_the_rules(lab, hinted):
+    """Every rule of the reference that is not given at start is in a last level of its part, and the last
+    level of the first question of a part lists all of them."""
+    _, ns, questions = hinted
+    by_part = {}
+    for q in questions:
+        by_part.setdefault(int(_text(q.title)[0]), []).append(q)
+    for n, router in enumerate(lab.ROUTERS, 1):
+        given = ns.given_tables(router)
+        wanted = [(table, chain, rule) for table, chains in ns.reference_tables(router).items()
+                  for chain, rules in chains.items() for rule in rules
+                  if rule not in given.get(table, {}).get(chain, [])]
+        for lang in HINT_LABELS:
+            third = [keep_fragments(q.description.resolve(lang), instructor=False, hints=None)
+                     .split(f"**{HINT_LABELS[lang]} 3.**")[1] for q in by_part[n]]
+            assert wanted and all(rule in third[0] for _, _, rule in wanted), (router, lang)
+            for table, chain, rule in wanted:
+                commands = [lab.nft_rule(table, chain, rule, verb=verb) for verb in ("add", "insert")]
+                assert any(command in text for command in commands for text in third[1:]), (router, lang, rule)
+
+
+def test_the_hints_are_free(lab, data, tmp_pub_dir, hinted):
+    _, _, questions = hinted
+    taken = [{"question": q.question_hash, "level": level, "at": "2026-12-22T10:00:00+01:00"}
+             for q in questions for level in (1, 2, 3)]
+    for done in (DONE, NOTHING, _only(3)):
+        without, _ = _simulate(lab, data, tmp_pub_dir, done)
+        every, _ = _simulate(lab, data, tmp_pub_dir, done, hints=taken)
+        assert every.hints_used() == 57 and without.hints_used() == 0
+        assert _grades(every) == _grades(without)
 
 
 def _consistent_tables(html):
@@ -819,7 +1032,7 @@ def test_course_and_questions_pdf(lab, data, tmp_pub_dir):
     resolved, numbering = resolve_informations(ns.informations)
     texts = [_text(resolved)]
     for q in grade.get_questions_ordered():
-        texts.append(re.sub(r'@@\{[^:}]+:[^}]*\}@@', '', _text(resolve_text(q.description, numbering))))
+        texts.append(re.sub(r'@@\{[^:}]+:[^}]*\}@@', '', text_of_a_student(_text(resolve_text(q.description, numbering)))))
     assert len(texts) == 21
     pdf = SrePDF()
     pdf.add_page()

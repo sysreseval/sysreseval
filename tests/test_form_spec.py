@@ -11,7 +11,7 @@ from SRE.common import QuestionForm, TranslatedText
 from SRE.form_spec import (
     FIELD_RE, PLACEHOLDER_VALUE, FieldChunk, FormRow, TextChunk, chunks_to_json, coerce_answers, default_answers,
     field_chunks, field_to_json, form_fields, layout_rows, parse_field_spec, parse_form_description,
-    placeholder_label, split_inline_name, validate_answers,
+    placeholder_label, shuffled_choices, split_inline_name, validate_answers,
 )
 from SRE.instructor_text import instructor, set_instructor_context
 from SRE.lib_sre import Grade0, make_tr
@@ -579,3 +579,78 @@ class TestInlineChunksToJson:
         items = chunks_to_json(parse_form_description(ICMP_FORM), show_instructor=False)
         assert items[2] == {"type": "text", "html": "<ul>\n<li>ICMP message: type</li>\n</ul>", "row": 1}
         assert items[4] == {"type": "text", "html": "<p>, code</p>", "row": 1}
+
+
+class TestShuffledChoices:
+    """`shuffled_choices()`: the options of the dropdowns in an order drawn per project."""
+
+    FORM = ("Why? @@{why:>first|second|third|fourth}@@\nN: @@{n:[0-9]+|none}@@ Text @@{t:+3}@@ Box @@{b:?true}@@\n"
+            "Which? @@{which~:Label A>>>a|Label B>>>b|Label C>>>c|Label D>>>d}@@ End")
+
+    @staticmethod
+    def options(text):
+        return {chunk.name: chunk.options for chunk in field_chunks(parse_form_description(text))
+                if chunk.kind == 'select'}
+
+    def test_seed_zero_is_the_order_written(self):
+        assert shuffled_choices(self.FORM, 0) == self.FORM
+        text = TranslatedText({'fr': self.FORM, 'en': 'x' + self.FORM})
+        assert shuffled_choices(text, 0) == text
+
+    def test_only_the_order_of_the_options_changes(self):
+        for seed in range(1, 40):
+            text = shuffled_choices(self.FORM, seed)
+            assert FIELD_RE.split(text)[0::3] == FIELD_RE.split(self.FORM)[0::3]
+            before, after = field_chunks(parse_form_description(self.FORM)), field_chunks(parse_form_description(text))
+            assert [(c.name, c.kind, c.inline, c.regex, c.lines, c.default) for c in after] == \
+                   [(c.name, c.kind, c.inline, c.regex, c.lines, c.default) for c in before]
+            for name, options in self.options(self.FORM).items():
+                assert sorted(self.options(text)[name]) == sorted(options)
+
+    def test_every_option_reaches_every_place(self):
+        texts = [self.options(shuffled_choices(self.FORM, seed)) for seed in range(1, 200)]
+        for name, options in self.options(self.FORM).items():
+            for place in range(len(options)):
+                assert {text[name][place] for text in texts} == set(options)
+
+    def test_two_fields_of_a_project_have_their_own_order(self):
+        form = "@@{x:>a|b|c|d|e}@@ @@{y:>a|b|c|d|e}@@"
+        texts = [self.options(shuffled_choices(form, seed)) for seed in range(1, 20)]
+        assert any(text['x'] != text['y'] for text in texts)
+
+    def test_the_same_order_at_every_call_and_in_every_language(self):
+        text = TranslatedText({'fr': "@@{w:>Un>>>1|Deux>>>2|Trois>>>3|Quatre>>>4}@@",
+                               'en': "@@{w:>One>>>1|Two>>>2|Three>>>3|Four>>>4}@@"})
+        orders = set()
+        for seed in range(1, 30):
+            shuffled = shuffled_choices(text, seed)
+            assert isinstance(shuffled, TranslatedText) and list(shuffled) == ['fr', 'en']
+            assert shuffled == shuffled_choices(text, seed)
+            values = {lang: [value for _, value in self.options(shuffled[lang])['w']] for lang in shuffled}
+            assert values['fr'] == values['en']
+            orders.add(tuple(values['fr']))
+        assert len(orders) > 5
+
+    def test_the_order_does_not_depend_on_the_inline_width(self):
+        order = [self.options(shuffled_choices(f"@@{{w{mark}:>a|b|c|d|e|f}}@@", 7))['w'] for mark in ('', '~', '~12')]
+        assert order[0] == order[1] == order[2]
+
+    def test_an_empty_value_stays_in_place(self):
+        form = "@@{w:Choose>>>|A>>>a|B>>>b|C>>>c}@@"
+        orders = {tuple(self.options(shuffled_choices(form, seed))['w']) for seed in range(1, 60)}
+        assert {order[0] for order in orders} == {('Choose', '')}
+        assert len(orders) == 6
+
+    def test_a_template_not_formatted_yet_has_no_field(self):
+        template = "@@{{w:>a|b|c|d}}@@ {x}"
+        assert shuffled_choices(template, 5) == template
+        assert shuffled_choices(template.format(x='{y}'), 5).endswith(' {y}')
+
+    def test_the_answers_are_graded_by_value(self):
+        for seed in range(1, 10):
+            chunks = parse_form_description(shuffled_choices(self.FORM, seed))
+            assert coerce_answers(chunks, {'why': 'third'})['why'] == 'third'
+
+    def test_the_labs_import_it_from_lib_sre(self):
+        from SRE import lib_sre
+        assert lib_sre.shuffled_choices is shuffled_choices

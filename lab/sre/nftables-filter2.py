@@ -48,9 +48,10 @@ the other chains kept) with its form; ``final``, the whole reference solution.  
 from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network, ip_address
 from typing import List
+import random
 
 from SRE import params
-from SRE.lib_sre import Data0, Grade0, NetScheme0, instructor, make_tr, no_tr, sre_state
+from SRE.lib_sre import Data0, Grade0, NetScheme0, hint, instructor, make_tr, no_tr, shuffled_choices, sre_state
 from SRE.lib_sre import info_subtitle, info_toc
 from grade_helpers import test_dig
 from ips import random_ipv4networks
@@ -94,6 +95,7 @@ RESOLVER = {'ext1': 'ext2', 'ext2': None, 'ext3': 'ext2', 'dmz1': None, 'dmz2': 
             ROUTER: 'dmz1'}
 HOST_DNS = RESOLVER[HOST]       # question 2: the only server whose DNS replies ext1 accepts
 MAIL_ALLOWED = 'ext2'           # question 4: the only server ext1 may reach on MAIL_PORT
+CURL_TIMED_OUT, CURL_NOT_CONNECTED = 28, 7          # … and the exit codes of curl after a drop, after a reject
 SSH_ADMIN = 'int1'              # question 5: the only machine allowed on the SSH server of the router
 ROUTER_DNS = RESOLVER[ROUTER]   # question 5: the DNS server the router asks
 INT_DNS = RESOLVER['int1']      # question 6: the DNS server of the internal machines at start…
@@ -132,8 +134,9 @@ _SPECS = {
     'int1': {}, 'int2': {},
 }
 _FULL_TOPOLOGY, _FULL_SPECS = hidden_mirror.expand_topology(_TOPOLOGY, _SPECS, suffix=MIRROR)
-# A form answer picked from a short list is graded for the instructor only: shown in a
-# self-evaluation, its grade would let a student try every choice. Typed answers count in both.
+# Elements of the forms graded for the instructor only: an answer picked from a list, or typed but
+# with few candidates (one of the addresses of the lab, an exit code, a state).  Shown in a
+# self-evaluation, their grade would let a student try them all.
 CHOICE_SCOPE = params.EXO_EVAL_SCOPE
 
 
@@ -154,6 +157,8 @@ def visible(machine: str) -> str:
 
 @dataclass(slots=True)
 class Data(Data0):
+    choice_seed: int = 0            # the order of the choices of a dropdown (0: a project started before this field)
+
     @classmethod
     def generate(cls):
         data = cls()
@@ -168,6 +173,7 @@ class Data(Data0):
             setattr(data.ips, machine, IPv4Interface(f"{network.network_address + HOST_PARTS[machine]}/{network.prefixlen}"))
         # the clones get the same subnets and addresses (persisted in data.json)
         hidden_mirror.copy_addressing(data, _TOPOLOGY, suffix=MIRROR)
+        data.choice_seed = random.randint(1, 2**31)
         return data
 
 
@@ -1655,7 +1661,8 @@ doivent détruire attendent leur délai), une ou deux secondes sans pare-feu.
         # =====================================================================
         part1 = self.add_grade_part(no_tr("part1"), tr("Partie 1 — Avant les pare-feux (question 1)"))
 
-        q1_answers = {"ttl": "63", "client_ip": str(int1.ip), "resolver": str(ext2.ip), "ruleset": "empty"}
+        q1_answers = {"ttl": "63", "client_ip": str(int1.ip), "resolver": str(ext2.ip),
+                      "router_resolver": str(dmz1.ip)}
         q1 = self.question_form(
             section=self.section(0),
             title=tr("Tests avant les pare-feux"),
@@ -1674,21 +1681,56 @@ Avant d'installer quoi que ce soit, vérifiez rapidement que :
 
 Lisez les lignes `TTL=` et `CLIENT_IP=` des réponses des serveurs web.
 """).format(alt=ALT_PORT, dmz1=dmz1.ip, dmz2=dmz2.ip)
+            # Hints (free): 1 the course, 2 the method and the pitfalls, 3 the key lines; the text
+            # after the fields of a form says where to read them, never the value.
+            + hint(tr("""
+**Indice 1.** Les commandes de test et ce que répondent les serveurs web (`SERVER=`, `CLIENT_IP=`,
+`TTL=`) sont dans la section @@ref:test-commands@@ de l'onglet Informations ; `nft list ruleset`
+dans la section @@ref:ruleset@@. Le serveur DNS par défaut d'une machine est inscrit dans son
+fichier `/etc/resolv.conf`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Il n'y a rien à configurer. Un `nft list ruleset` qui n'affiche **rien** est le résultat attendu :
+  aucune table, donc aucun filtrage.
+- Une réponse dépend de la machine où la commande est lancée : `CLIENT_IP=` est l'adresse du client
+  telle que le **serveur** la voit, `TTL=` ce qui reste du TTL à l'arrivée sur le serveur. Chaque
+  routeur traversé le diminue : suivez le trajet dans l'onglet Schéma.
+- `/etc/resolv.conf` n'est pas le même sur toutes les machines : lisez-le sur chacune.
+- `nft` et `cat` n'ont pas besoin du réseau ; si une commande donnée avec un nom échoue, essayez
+  avec l'adresse du tableau de la première question.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Les commandes, et la machine où lancer chacune :
+
+```
+curl -s http://dmz1/        # sur int1 : la ligne TTL=
+curl -s http://ext2/        # sur int1 : la ligne CLIENT_IP=
+cat /etc/resolv.conf        # sur ext1, puis sur router : la ligne nameserver
+nft list ruleset            # sur ext1, puis sur router : rien ne s'affiche
+```
+"""), level=3)
             + tr("""
 - `TTL=` dans la réponse de `dmz1` à `int1` : @@{ttl:[0-9]+}@@
 - `CLIENT_IP=` dans la réponse de `ext2` à `int1` (`curl http://ext2/`) : @@{client_ip:[0-9.]+}@@
 - adresse du serveur DNS par défaut de `ext1` : @@{resolver:[0-9.]+}@@
-- `nft list ruleset` sur `router` affiche : @@{ruleset:>rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont les chaînes ont la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
+- adresse du serveur DNS par défaut de `router` : @@{router_resolver:[0-9.]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** `TTL=` et `CLIENT_IP=` se lisent dans la réponse à un `curl` lancé sur **`int1`**, le
+premier vers `dmz1`, le second vers `ext2`. Les deux adresses de serveurs DNS sont celles de la
+ligne `nameserver` de `/etc/resolv.conf`, lu sur `ext1` puis sur `router`.
+"""))
             + instructor(tr("""
 **Solution.** Rien à configurer. `TTL=63` : la requête de `int1` a traversé un routeur.
 `CLIENT_IP={int1}` : `router` route sans traduction d'adresses, `ext2` voit l'adresse réelle de
-`int1`. `/etc/resolv.conf` de `ext1` nomme `{ext2}` (`ext2`). `nft list ruleset` n'affiche rien :
-aucun filtrage, tout passe.
+`int1`. `/etc/resolv.conf` de `ext1` nomme `{ext2}` (`ext2`), celui de `router` `{dmz1}` (`dmz1`).
+`nft list ruleset` n'affiche rien : aucun filtrage, tout passe.
 
-- Réponses : 63 ; `{int1}` ; `{ext2}` ; rien.
+- Réponses : 63 ; `{int1}` ; `{ext2}` ; `{dmz1}`.
 - Cette question n'est évaluée que par le formulaire.
-""").format(int1=int1.ip, ext2=ext2.ip)),
+""").format(int1=int1.ip, ext2=ext2.ip, dmz1=dmz1.ip)),
             cheat_answers={"final": q1_answers, "solve_part1": q1_answers},
         )
 
@@ -1701,8 +1743,8 @@ aucun filtrage, tout passe.
         )
         self.add_grade_element(
             title=no_tr("q_before"), max_grade=1, grade_part=part1, scope=CHOICE_SCOPE,
-            grade=int(_norm(q1.get("ruleset")) == "empty"),
-            description=tr("avant les pare-feux : jeu de règles vide"),
+            grade=int(_same_ip(q1.get("router_resolver"), dmz1)),
+            description=tr("avant les pare-feux : serveur DNS de router"),
         )
 
         # =====================================================================
@@ -1742,6 +1784,34 @@ Testez après chaque règle :
 
 Tant que (c) n'est pas faite, les noms ne sont plus résolus sur `ext1` : pourquoi ?
 """).format(ext2=ext2.ip, dmz1=dmz1.ip)
+            + hint(tr("""
+**Indice 1.** Créer la table et la chaîne de base : section @@ref:base-chains@@ des Informations.
+Les critères (`iif`, `ip saddr`, `udp sport`, `icmp type`) : section @@ref:selector-list@@. Les
+règles de (c) et de (d) suivent les deux exemples de la section @@ref:selective-replies@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La chaîne `input` voit ce qui **arrive** sur `ext1` : pour les échanges que `ext1` ouvre, ce sont
+  les **réponses**. Celle d'un serveur DNS a 53 pour port **source** (`udp sport`), pas pour port
+  destination.
+- Après (a), même les réponses DNS sont détruites : `Could not resolve host` avec un nom, un délai
+  dépassé avec une adresse. Faites (c), puis (d), et refaites les tests.
+- (c) réunit ses trois critères dans **une seule** règle. Sans l'adresse source, n'importe quel
+  serveur DNS serait accepté ; sans l'état, `ext2` pourrait interroger `ext1` depuis son port 53.
+- (d) : une règle à états **générale** laisserait aussi revenir les réponses de tous les serveurs
+  DNS, contre (c). Limitez-la à TCP (`meta l4proto tcp`).
+- (e) : deux types ICMP, la requête que `ext1` reçoit et la réponse à celles qu'elle envoie.
+- Dans un shell, une commande `nft` qui contient des accolades ou un point-virgule se met entre
+  apostrophes ; dans un fichier, non.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ext1`, dans l'ordre : la table, la chaîne (a), puis les règles (b), (c), (d) et
+(e) :
+
+```
+{cmds}```
+""").format(cmds=_lines(self.net_scheme.cmds_host_input())), level=3)
             + instructor(tr("""
 **Solution.** Sur `ext1` :
 
@@ -1799,7 +1869,7 @@ mais pas (c) : elle accepterait les réponses de n'importe quel serveur DNS.
         )
 
         # =====================================================================
-        # Part 3 — ext1, a server (question 3)
+        # Part 3 — ext3, a server (question 3)
         # =====================================================================
         part3 = self.add_grade_part(no_tr("part3"), tr("Partie 3 — Pare-feu d'un serveur (question 3)"))
 
@@ -1829,6 +1899,32 @@ Testez :
 - le SSH : `nc -v -w 3 ext3 {ssh}` ou `ssh root@ext3` depuis `int1` (la bannière `SSH-2.0-…` ou
   l'invite du mot de passe), puis depuis `ext2` et `dmz1` (délai).
 """).format(http=HTTP_PORT, alt=ALT_PORT, ssh=SSH_PORT, net_int=d.nets.int)
+            + hint(tr("""
+**Indice 1.** La chaîne `input` d'un serveur : l'exemple de la section @@ref:files@@ des
+Informations. Désigner un réseau entier avec `ip saddr` : sections @@ref:selector-list@@ et
+@@ref:values@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un serveur reçoit des **demandes** : le port du service est le port **destination** du paquet
+  (`tcp dport`), à l'inverse de la question 2.
+- Une règle par service ouvert suffit : ce qu'aucune règle n'accepte (le port 8080, le SSH des autres
+  réseaux) est détruit par la politique.
+- Pour (c), l'adresse source et le port vont dans **la même** règle ; deux règles séparées ouvriraient
+  le SSH à tous et tous les ports au réseau interne.
+- Un délai dépassé (`timed out`) est le résultat attendu pour ce qui est fermé. `Connection refused`
+  ne vient pas de la politique `drop` : un `reject`, ou aucun serveur sur ce port.
+- Une fois la politique en place, `ext3` ne résout plus les noms : lancez les tests depuis les autres
+  machines, comme le demande l'énoncé.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ext3` : la table, la chaîne et `lo` pour (a), puis une règle pour (b) et une pour
+(c) :
+
+```
+{cmds}```
+""").format(cmds=_lines(self.net_scheme.cmds_server())), level=3)
             + instructor(tr("""
 **Solution.** Sur `ext3` :
 
@@ -1877,7 +1973,7 @@ machine de son propre réseau peut falsifier ; sur le routeur, on exigera aussi 
         # =====================================================================
         part4 = self.add_grade_part(no_tr("part4"), tr("Partie 4 — La chaîne output (question 4)"))
 
-        q4_answers = {"with_drop": "timeout", "with_reject": "refused"}
+        q4_answers = {"drop_code": str(CURL_TIMED_OUT), "reject_code": str(CURL_NOT_CONNECTED)}
         q4 = self.question_form(
             section=self.section(0),
             title=tr("Filtrer ce qui sort : la chaîne output"),
@@ -1894,15 +1990,73 @@ Testez avec `nc -v -w 5 ext2 {mail}` et `nc -v -w 5 dmz1 {mail}` : que voit le p
 **(b)** Remplacez `drop` par **`reject`** dans cette règle (`nft -a list ruleset` puis `nft replace
 rule …`, ou videz la chaîne) et refaites les tests (section @@ref:verdicts@@ des Informations).
 
+Avec la règle `drop` de (a), puis avec la règle `reject` de (b), lancez aussi sur `ext1` :
+
+```
+curl -s -m 5 http://dmz1:{mail}/ ; echo "code $?"
+```
+
+`curl` ne parle pas le protocole du courrier, mais son code de sortie dit ce qu'est devenue la
+connexion TCP. Relevez les deux codes.
+
 **(c)** Autorisez à présent les connexions vers le port {mail} de **`ext2`** (`{ext2}`) et d'elle
 seule ; les autres restent refusées par `reject`.
 
 Attention à l'ordre des règles.
 """).format(mail=MAIL_PORT, ext2=ext2.ip)
+            + hint(tr("""
+**Indice 1.** La chaîne de base `output` et l'exception suivie de l'interdiction : section
+@@ref:output-policies@@ des Informations. Ce que voit le programme avec `drop` et avec `reject` :
+sections @@ref:output-view@@ et @@ref:output-reject@@. Remplacer une règle par son handle : section
+@@ref:rules@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La politique de cette chaîne est `accept` : seules vos règles arrêtent quelque chose. Le port 25 est
+  le port **destination** des paquets que `ext1` émet.
+- `nft -a list ruleset` affiche `# handle N` au bout de chaque règle : c'est le numéro qu'attend
+  `nft replace rule inet filter output handle N …`, suivi de la nouvelle règle entière.
+- Le message d'erreur d'un `reject` revient au programme par l'interface `lo` : la chaîne `input` de
+  `ext1` doit l'accepter (question 2 (b)). Si `nc` attend encore avec `reject`, c'est ce qui manque.
+- (c) : la première règle satisfaite décide. L'exception pour `ext2` doit donc **précéder** le refus :
+  `nft add rule` écrit à la fin de la chaîne, `nft insert rule` au début.
+- Contrôle : `nc` vers `ext2` affiche la bannière `220`, vers `dmz1` et `dmz2` il échoue aussitôt. Une
+  erreur sur le **nom** vient du DNS (question 2), pas de cette chaîne : essayez avec l'adresse.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `ext1` (la table est celle de la question 2 ; `nft add table inet filter` la crée si
+elle manque). Pour (a), puis (b) :
+
+```
+{chain}
+nft add rule inet filter output tcp dport {mail} drop
+nft flush chain inet filter output
+nft add rule inet filter output tcp dport {mail} reject
+```
+
+Faites les tests après la règle `drop`, puis après la règle `reject`. Pour (c), videz la chaîne
+(`nft flush chain inet filter output`) et écrivez l'exception avant le refus :
+
+```
+{cmds}```
+""").format(chain=self.net_scheme.cmds_host_output()[0], cmds=_lines(self.net_scheme.cmds_host_output()[1:]),
+                                       mail=MAIL_PORT), level=3)
             + tr("""
-- avec `drop`, `nc -v -w 5 dmz1 25` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter ext1, rien ne revient>>>timeout|échoue immédiatement, « Connection refused »>>>refused|affiche la bannière 220>>>works}@@
-- avec `reject`, `nc -v -w 5 dmz1 25` : @@{with_reject:>échoue immédiatement, « Connection refused » : le noyau prévient le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|affiche la bannière 220>>>works}@@
+- code de sortie de `curl` vers `dmz1`, avec la règle `drop` : @@{drop_code:[0-9]+}@@
+- code de sortie de `curl` vers `dmz1`, avec la règle `reject` : @@{reject_code:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Chaque code est le nombre qu'affiche `echo` après la fin de `curl` : une mesure avec la
+règle `drop` seule dans la chaîne, l'autre avec la règle `reject`. Deux autres codes disent que la
+mesure est à refaire :
+
+- 6 : le nom `dmz1` n'est pas résolu (le DNS de la question 2) ; remplacez-le par `{dmz1}` ;
+- 1 : la connexion s'est ouverte, aucune règle ne l'arrête.
+
+Si les deux codes relevés sont **les mêmes**, l'erreur du `reject` ne revient pas jusqu'à `curl` :
+voyez ce que la chaîne `input` de `ext1` accepte par `lo` (section @@ref:output-reject@@).
+""").format(dmz1=dmz1.ip))
             + instructor(tr("""
 **Solution.** (a) puis (b), sur `ext1` :
 
@@ -1925,14 +2079,15 @@ devient :
 
 (une seule règle `ip daddr != {ext2} tcp dport {mail} reject` convient aussi.)
 
-- Réponses : délai avec `drop` ; refus immédiat avec `reject`.
+- Réponses : {drop_code} avec `drop` (délai dépassé) ; {reject_code} avec `reject` (connexion impossible,
+  immédiatement).
 - L'évaluation, depuis la copie de `ext1`, ses chaînes `input` alors vidées et ouvertes (la
   question 2 n'y change rien) : connexion TCP vers le port {mail} de `ext2` (ouverte) et de `dmz1`
   (refusée immédiatement ; un simple délai, c'est-à-dire un `drop`, ne donne qu'une partie des
   points ; le blocage ne compte qu'avec une règle sur le port {mail}), et une règle `reject` ou
   `drop` sur `tcp dport {mail}` dans une chaîne du hook `output`.
 """).format(chain=self.net_scheme.cmds_host_output()[0], cmds=_lines(self.net_scheme.cmds_host_output()[1:]),
-            mail=MAIL_PORT, ext2=ext2.ip)),
+            mail=MAIL_PORT, ext2=ext2.ip, drop_code=CURL_TIMED_OUT, reject_code=CURL_NOT_CONNECTED)),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
 
@@ -1958,8 +2113,8 @@ devient :
         )
         self.add_grade_element(
             title=no_tr("q_output"), max_grade=2, grade_part=part4, scope=CHOICE_SCOPE,
-            grade=int(_norm(q4.get("with_drop")) == "timeout") + int(_norm(q4.get("with_reject")) == "refused"),
-            description=tr("drop ou reject dans output : ce que voit le programme"),
+            grade=int(_is_int(q4.get("drop_code"), CURL_TIMED_OUT)) + int(_is_int(q4.get("reject_code"), CURL_NOT_CONNECTED)),
+            description=tr("drop ou reject dans output : code de sortie de curl"),
         )
 
         # =====================================================================
@@ -1999,6 +2154,33 @@ Testez chaque point, et son contraire :
 Vérifiez aussi que ces règles ne changent rien à ce qui **traverse** le routeur :
 `curl -m 3 http://ext2/` depuis `int1` fonctionne toujours.
 """).format(dmz1=dmz1.ip, int1=int1.ip, r_int=r_int.ip, r_ext=r_ext.ip)
+            + hint(tr("""
+**Indice 1.** La chaîne `input` d'un routeur est décrite, règle par règle, dans la section
+@@ref:router-input@@ des Informations ; ce que voient `input` et `forward` dans la section
+@@ref:three-paths@@. `ip -br address` sur `router` dit quelle interface mène à quelle zone.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- (c) : la zone d'où vient un `ping` se lit sur l'**interface d'entrée** (`iifname`), pas sur l'adresse
+  visée : `router` répond sur toutes ses adresses. Aucune règle pour l'extérieur : la politique suffit.
+- (d) : ce qui revient d'un `ping` lancé par `router` est un `echo-reply`, d'où qu'il vienne.
+- (e) : comme aux points (c) et (d) de la question 2, avec le serveur DNS de `router`. Une règle à états
+  générale (`ct state established,related accept`) convient aussi ici, pour (d) et (e) à la fois.
+- (f) : l'interface, l'adresse source et le port dans **une seule** règle ; il n'y a pas de règle pour
+  les autres machines.
+- Testez avec les adresses de `router` : `nc` depuis `int2` doit attendre son délai, depuis `int1`
+  afficher `SSH-2.0-…`.
+- Ces règles n'agissent pas sur ce qui traverse `router`. Si `curl` de `int1` vers `ext2` échoue,
+  cherchez dans `nft list ruleset` une chaîne `forward` de politique `drop`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `router` : la table, la chaîne (a), `lo` (b), puis une règle pour (c), une pour (d),
+deux pour (e), une pour (f) :
+
+```
+{cmds}```
+""").format(cmds=_lines(self.net_scheme.cmds_router_input())), level=3)
             + instructor(tr("""
 **Solution.** Sur `router` :
 
@@ -2076,7 +2258,7 @@ ici. Ces règles ne concernent que les paquets destinés à `router` : ce qui le
         # =====================================================================
         part6 = self.add_grade_part(no_tr("part6"), tr("Partie 6 — Pare-feu du routeur (question 6)"))
 
-        q6_answers = {"stateless_hole": "any_port", "reply_state": "established"}
+        q6_answers = {"stateless_hole": "any_port", "reply_ct_state": "established"}
         q6 = self.question_form(
             section=self.section(0),
             title=tr("Le pare-feu du routeur : filtrer ce qui le traverse"),
@@ -2121,10 +2303,50 @@ autre serveur, l'autre sens).
 `tcpdump` sur `router` et des `counter` sur les règles disent où un paquet s'arrête
 (section @@ref:testing@@).
 """).format(ext2=ext2.ip, dmz1=dmz1.ip, dmz2=dmz2.ip, http=HTTP_PORT, alt=ALT_PORT)
-            + tr("""
+            + hint(tr("""
+**Indice 1.** La méthode en cinq étapes est dans la section @@ref:method@@ des Informations, un exemple
+complet dans la section @@ref:forward-example@@. La règle à états : section @@ref:stateful-rule@@.
+Trouver où un paquet s'arrête : section @@ref:locate@@.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une règle par flux autorisé, qui décrit son **ouverture** : interface d'entrée, interface de sortie,
+  serveur (`ip daddr`), service (`tcp dport`, `udp dport`, `icmp type echo-request`). Les réponses
+  reviennent toutes par la règle à états, la première de la chaîne.
+- Une règle ajoutée à `input` n'y change rien : ce qui traverse `router` ne passe que par `forward`.
+- (d) : le DNS va vers **une** adresse, HTTP vers toute la zone extérieure. (f) : deux interfaces
+  d'entrée, un seul serveur, un seul port.
+- (g) et (h) ne diffèrent que par le sens : dans (g), `dmz2` est la **source** (`ip saddr`), dans (h)
+  la **destination** (`ip daddr`).
+- (h) : dans `/etc/resolv.conf` de `int1`, changez l'adresse de la ligne `nameserver` ; les deux autres
+  lignes restent.
+- Un flux ne passe pas ? `dig @adresse ext1.lab +time=1 +tries=1` teste le DNS sans dépendre de
+  `/etc/resolv.conf` ; `tcpdump` sur l'interface d'entrée puis sur celle de sortie de `router` montre
+  si le paquet est arrêté entre les deux.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `router` (la table est celle de la question 5 ; `nft add table inet filter` la crée si
+elle manque) : la chaîne (b), la règle à états (e), puis (c), le DNS et HTTP de (d), (f), (g) et (h) :
+
+```
+{cmds}```
+
+Sur `int1`, le contenu de `/etc/resolv.conf` :
+
+```
+{resolv}```
+""").format(cmds=_lines(self.net_scheme.cmds_router_forward()), resolv=self.net_scheme.resolv_conf(DMZ_DNS)), level=3)
+            + shuffled_choices(tr("""
 - pour laisser revenir les réponses HTTP sans suivi de connexion, on écrirait `iifname eth0 oifname eth2 tcp sport 80 accept`. Que permet cette règle à une machine de l'extérieur ? @@{stateless_hole:>d'ouvrir une connexion vers n'importe quel port TCP d'une machine interne, pourvu qu'elle utilise 80 comme port source>>>any_port|rien de plus : seules les réponses à une requête interne ont 80 pour port source>>>nothing|d'interroger le port 80 des machines internes, et lui seul>>>port_80|de traverser le routeur dans les deux sens, sur tous les ports>>>everything}@@
-- `ping dmz1` fonctionne depuis `int1`, mais `ping int1` échoue depuis `dmz1`. Quel paquet de `dmz1` la règle à états laisse-t-elle passer vers `int1` ? @@{reply_state:>son echo-reply : il appartient à un échange ouvert par int1 (established)>>>established|son echo-request : il est dans l'état new>>>new|tous ses paquets ICMP : ICMP n'a pas d'état>>>all_icmp|aucun : la réponse passe par la chaîne input>>>none}@@
-""")
+- `ping dmz1` fonctionne depuis `int1`, mais `ping int1` échoue depuis `dmz1`. Dans quel état (`ct state`) est l'`echo-reply` de `dmz1` que la règle à états laisse passer vers `int1` ? @@{reply_ct_state:[a-z]+}@@
+"""), d.choice_seed)
+            + hint(tr("""
+**Indice 1.** Pour la première question, reprenez la règle critère par critère : qui choisit le port
+source d'un paquet, et que dit-elle du port destination ou de l'ouverture de la connexion (section
+@@ref:stateless@@) ? Pour la seconde, les états sont définis dans la section @@ref:ct-states@@ ;
+demandez-vous si `router` a déjà vu un paquet de cet échange, et dans quel sens.
+"""))
             + instructor(tr("""
 **Solution.** Sur `router` :
 
@@ -2144,7 +2366,7 @@ autorisés, et elles seules. (f) `iifname {{ eth0, eth2 }}` : `dmz2` est sur le 
 {resolv}```
 
 - Réponses : une connexion vers n'importe quel port interne depuis le port source 80 ;
-  l'`echo-reply`, `established`.
+  `established` (l'`echo-request` que `dmz1` enverrait à `int1` serait `new`).
 - L'évaluation, sur les copies cachées (celle de `ext1` n'a plus de pare-feu) : `ping` de `int1`
   vers `dmz1` (réponse) et vers `ext2` (aucune), de `dmz1` vers `int1`, de `ext2` vers `dmz1`, de
   `ext1` vers `int1` (aucune) ; `dig @{ext2}` depuis `int1` (réponse), `dig @{ext1}` depuis `int1`
@@ -2222,7 +2444,7 @@ autorisés, et elles seules. (f) `iifname {{ eth0, eth2 }}` : `dmz2` est sur le 
         )
         self.add_grade_element(
             title=no_tr("q_forward"), max_grade=2, grade_part=part6, scope=CHOICE_SCOPE,
-            grade=int(_norm(q6.get("stateless_hole")) == "any_port") + int(_norm(q6.get("reply_state")) == "established"),
+            grade=int(_norm(q6.get("stateless_hole")) == "any_port") + int(_norm(q6.get("reply_ct_state")) == "established"),
             description=tr("filtrage sans état : la faille du port source ; l'état de la réponse à un ping"),
         )
 
@@ -2231,7 +2453,7 @@ autorisés, et elles seules. (f) `iifname {{ eth0, eth2 }}` : `dmz2` est sur le 
         # =====================================================================
         part7 = self.add_grade_part(no_tr("part7"), tr("Partie 7 — Bonus : ensemble dynamique (question 7)"))
 
-        q7_answers = {"ban_effect": "ban_source"}
+        q7_answers = {"banned_address": str(ext1.ip)}
         q7 = self.question_form(
             section=self.section(0),
             title=tr("Bonus : bannir temporairement une machine"),
@@ -2253,12 +2475,53 @@ Testez ce dispositif :
 3. depuis `int1`, de nouveau `curl -m 3 http://{ext1}/`, puis `curl -m 3 http://{ext2}/` ;
 4. sur `router`, `nft list set inet filter {set}` ; attendez une minute et recommencez l'étape 3.
 
-À quoi sert-il ?
+Quelle machine est bannie, et quels paquets perd-elle pendant ce temps ?
 """).format(cmds=_lines(self.net_scheme.cmds_router_ban()), ext1=ext1.ip, ext2=ext2.ip, int1=int1.ip, ssh=SSH_PORT,
             set=BAN_SET)
+            + hint(tr("""
+**Indice 1.** Les ensembles que remplissent les règles, leur délai et la place des règles : section
+@@ref:dynamic-sets@@ des Informations.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Les deux règles doivent être **avant** la règle à états. Dans `nft list chain inet filter forward`,
+  l'ordre est : la règle `drop` sur l'ensemble, celle qui le remplit, puis la règle à états.
+- Dans `/etc/nftables.conf`, écrivez l'ensemble dans la table, avant les chaînes, et les deux règles
+  au-dessus de la règle à états. Recharger le fichier (`flush ruleset`) vide l'ensemble : refaites
+  alors la tentative de l'étape 2.
+- À l'étape 2, `nc` attend son délai : c'est normal, la politique détruit ce paquet, mais la règle l'a
+  vu passer.
+- Le bannissement ne dure que {seconds} s : enchaînez les étapes 2, 3 et 4.
+- `curl` vers `ext1` répond encore à l'étape 3 ? L'ensemble est vide (tentative trop ancienne, ou lancée
+  depuis une autre machine), ou bien les règles sont après la règle à états.
+""").format(seconds=BAN_SECONDS), level=2)
+            + hint(tr("""
+**Indice 3.** Les trois commandes de l'énoncé, telles quelles, sur `router`. Si la chaîne `forward`
+n'existe pas encore (question 6 non faite), créez-la d'abord :
+
+```
+nft add table inet filter
+nft 'add chain inet filter forward {{ type filter hook forward priority 0; }}'
+```
+
+Puis, à la suite et en moins d'une minute :
+
+```
+nc -v -w 2 {int1} {ssh}  # sur ext1 : la connexion échoue
+curl -m 3 http://{ext1}/  # sur int1 : délai dépassé
+curl -m 3 http://{ext2}/  # sur int1 : répond
+nft list set inet filter {set}  # sur router : la ligne elements = {{ … expires … }}
+```
+""").format(int1=int1.ip, ext1=ext1.ip, ext2=ext2.ip, ssh=SSH_PORT, set=BAN_SET), level=3)
             + tr("""
-- ce dispositif : @@{ban_effect:>détruit pendant 60 s tous les paquets vers la zone interne d'une machine de l'extérieur qui a tenté une connexion SSH vers cette zone, même les réponses aux connexions ouvertes par la zone interne>>>ban_source|interdit définitivement le SSH de l'extérieur vers la zone interne, et rien d'autre>>>ssh_only|limite l'extérieur à une connexion SSH par minute vers la zone interne>>>rate_limit|bannit pendant 60 s la machine interne visée par la tentative>>>ban_target}@@
+- adresse que contient l'ensemble à l'étape 4 : @@{banned_address:[0-9.]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Sur `router`, moins d'une minute après la tentative de l'étape 2 : dans ce qu'affiche
+`nft list set inet filter {set}`, l'adresse est entre les accolades de `elements`, devant `expires`.
+Pas de ligne `elements` : l'ensemble est vide, refaites l'étape 2.
+""").format(set=BAN_SET))
             + instructor(tr("""
 **Solution.** Les trois commandes de l'énoncé. La chaîne `forward` commence alors par la règle
 `ip saddr @{set} drop`, puis la règle `tcp dport {ssh} add @{set} {{ ip saddr }}`, puis la règle à
@@ -2272,7 +2535,7 @@ d'iptables (`--set`, puis `--rcheck --seconds 60`). Placées après la règle à
 ne changeraient rien de visible : les nouvelles connexions de l'extérieur vers la zone interne sont
 déjà détruites par la politique.
 
-- Réponse : la machine de l'extérieur est bannie 60 s.
+- Réponse : `{ext1}`, l'adresse source de la tentative ; `ext1` est bannie 60 s.
 - L'évaluation (bonus) : dans `nft -j list ruleset`, un ensemble alimenté par une règle de
   `forward` (`add` ou `update`, `ip saddr`, `tcp dport {ssh}`) dont les éléments expirent après
   {seconds} s, et une règle `drop` sur `ip saddr @…` placée avant la règle à états ; sur les copies
@@ -2280,7 +2543,7 @@ déjà détruites par la politique.
   HTTP de `int2` vers `ext1` ne répond plus alors que `ext2` répond toujours. L'ensemble de la
   copie est vidé au chargement : un bannissement en cours sur `router` ne fausse pas les autres
   sondes.
-""").format(set=BAN_SET, ssh=SSH_PORT, seconds=BAN_SECONDS)),
+""").format(set=BAN_SET, ssh=SSH_PORT, seconds=BAN_SECONDS, ext1=ext1.ip)),
             cheat_answers={"final": q7_answers, "solve_part7": q7_answers},
         )
 
@@ -2303,8 +2566,8 @@ déjà détruites par la politique.
         )
         self.add_grade_element(
             title=no_tr("q_ban"), max_grade=1, grade_part=part7, scope=CHOICE_SCOPE, bonus=True,
-            grade=int(_norm(q7.get("ban_effect")) == "ban_source"),
-            description=tr("à quoi sert l'ensemble dynamique"),
+            grade=int(_same_ip(q7.get("banned_address"), ext1)),
+            description=tr("l'adresse bannie par l'ensemble dynamique"),
         )
 
 
@@ -4094,7 +4357,8 @@ devient :
 
 (une seule règle `ip daddr != {ext2} tcp dport {mail} reject` convient aussi.)
 
-- Réponses : délai avec `drop` ; refus immédiat avec `reject`.
+- Réponses : {drop_code} avec `drop` (délai dépassé) ; {reject_code} avec `reject` (connexion impossible,
+  immédiatement).
 - L'évaluation, depuis la copie de `ext1`, ses chaînes `input` alors vidées et ouvertes (la
   question 2 n'y change rien) : connexion TCP vers le port {mail} de `ext2` (ouverte) et de `dmz1`
   (refusée immédiatement ; un simple délai, c'est-à-dire un `drop`, ne donne qu'une partie des
@@ -4122,7 +4386,7 @@ output`, the chain becomes:
 
 (a single rule `ip daddr != {ext2} tcp dport {mail} reject` does as well.)
 
-- Answers: a timeout with `drop`; an immediate refusal with `reject`.
+- Answers: {drop_code} with `drop` (timed out); {reject_code} with `reject` (could not connect, at once).
 - The evaluation, from the copy of `ext1`, its `input` chains then emptied and opened (question 2
   changes nothing there): a TCP connection to port {mail} of `ext2` (open) and of `dmz1` (refused
   at once; a mere timeout, that is a `drop`, only gives part of the points; the block only counts
@@ -4142,7 +4406,7 @@ d'iptables (`--set`, puis `--rcheck --seconds 60`). Placées après la règle à
 ne changeraient rien de visible : les nouvelles connexions de l'extérieur vers la zone interne sont
 déjà détruites par la politique.
 
-- Réponse : la machine de l'extérieur est bannie 60 s.
+- Réponse : `{ext1}`, l'adresse source de la tentative ; `ext1` est bannie 60 s.
 - L'évaluation (bonus) : dans `nft -j list ruleset`, un ensemble alimenté par une règle de
   `forward` (`add` ou `update`, `ip saddr`, `tcp dport {ssh}`) dont les éléments expirent après
   {seconds} s, et une règle `drop` sur `ip saddr @…` placée avant la règle à états ; sur les copies
@@ -4163,7 +4427,7 @@ shows the address of `ext1` and the time it has left (`expires …`). This is th
 rule, the two rules would change nothing visible: the new connections from the outside to the
 internal zone are already dropped by the policy.
 
-- Answer: the machine of the outside is banned for 60 s.
+- Answer: `{ext1}`, the source address of the attempt; `ext1` is banned for 60 s.
 - The evaluation (bonus): in `nft -j list ruleset`, a set fed by a rule of `forward` (`add` or
   `update`, `ip saddr`, `tcp dport {ssh}`) whose elements expire after {seconds} s, and a `drop`
   rule on `ip saddr @…` placed before the stateful rule; on the hidden copies: HTTP from `int2`
@@ -4174,18 +4438,18 @@ internal zone are already dropped by the policy.
         """
 **Solution.** Rien à configurer. `TTL=63` : la requête de `int1` a traversé un routeur.
 `CLIENT_IP={int1}` : `router` route sans traduction d'adresses, `ext2` voit l'adresse réelle de
-`int1`. `/etc/resolv.conf` de `ext1` nomme `{ext2}` (`ext2`). `nft list ruleset` n'affiche rien :
-aucun filtrage, tout passe.
+`int1`. `/etc/resolv.conf` de `ext1` nomme `{ext2}` (`ext2`), celui de `router` `{dmz1}` (`dmz1`).
+`nft list ruleset` n'affiche rien : aucun filtrage, tout passe.
 
-- Réponses : 63 ; `{int1}` ; `{ext2}` ; rien.
+- Réponses : 63 ; `{int1}` ; `{ext2}` ; `{dmz1}`.
 - Cette question n'est évaluée que par le formulaire.
 """: """
 **Solution.** Nothing to configure. `TTL=63`: the request of `int1` crossed one router.
 `CLIENT_IP={int1}`: `router` routes without address translation, `ext2` sees the real address of
-`int1`. `/etc/resolv.conf` of `ext1` names `{ext2}` (`ext2`). `nft list ruleset` prints nothing:
-no filtering, everything passes.
+`int1`. `/etc/resolv.conf` of `ext1` names `{ext2}` (`ext2`), the one of `router` `{dmz1}` (`dmz1`).
+`nft list ruleset` prints nothing: no filtering, everything passes.
 
-- Answers: 63; `{int1}`; `{ext2}`; nothing.
+- Answers: 63; `{int1}`; `{ext2}`; `{dmz1}`.
 - This question is only graded by the form.
 """,
         """
@@ -4289,7 +4553,7 @@ autorisés, et elles seules. (f) `iifname {{ eth0, eth2 }}` : `dmz2` est sur le 
 {resolv}```
 
 - Réponses : une connexion vers n'importe quel port interne depuis le port source 80 ;
-  l'`echo-reply`, `established`.
+  `established` (l'`echo-request` que `dmz1` enverrait à `int1` serait `new`).
 - L'évaluation, sur les copies cachées (celle de `ext1` n'a plus de pare-feu) : `ping` de `int1`
   vers `dmz1` (réponse) et vers `ext2` (aucune), de `dmz1` vers `int1`, de `ext2` vers `dmz1`, de
   `ext1` vers `int1` (aucune) ; `dig @{ext2}` depuis `int1` (réponse), `dig @{ext1}` depuis `int1`
@@ -4318,8 +4582,8 @@ other by its destination address. On `int1`, `/etc/resolv.conf` becomes:
 ```
 {resolv}```
 
-- Answers: a connection to any internal port from source port 80; the `echo-reply`,
-  `established`.
+- Answers: a connection to any internal port from source port 80; `established` (the
+  `echo-request` that `dmz1` would send to `int1` would be `new`).
 - The evaluation, on the hidden copies (the one of `ext1` has no firewall any more): `ping` from
   `int1` to `dmz1` (a reply) and to `ext2` (none), from `dmz1` to `int1`, from `ext2` to `dmz1`,
   from `ext1` to `int1` (none); `dig @{ext2}` from `int1` (an answer), `dig @{ext1}` from `int1`
@@ -4376,31 +4640,31 @@ here. These rules only concern the packets addressed to `router`: what crosses i
 - `TTL=` dans la réponse de `dmz1` à `int1` : @@{ttl:[0-9]+}@@
 - `CLIENT_IP=` dans la réponse de `ext2` à `int1` (`curl http://ext2/`) : @@{client_ip:[0-9.]+}@@
 - adresse du serveur DNS par défaut de `ext1` : @@{resolver:[0-9.]+}@@
-- `nft list ruleset` sur `router` affiche : @@{ruleset:>rien : aucune table ni règle, tout est accepté>>>empty|une table filter dont les chaînes ont la politique drop>>>drop|les règles installées par Docker>>>docker|une erreur : nft n'est pas installé>>>error}@@
+- adresse du serveur DNS par défaut de `router` : @@{router_resolver:[0-9.]+}@@
 """: """
 - `TTL=` in the answer of `dmz1` to `int1`: @@{ttl:[0-9]+}@@
 - `CLIENT_IP=` in the answer of `ext2` to `int1` (`curl http://ext2/`): @@{client_ip:[0-9.]+}@@
 - address of the default DNS server of `ext1`: @@{resolver:[0-9.]+}@@
-- `nft list ruleset` on `router` prints: @@{ruleset:>nothing: no table nor rule, everything is accepted>>>empty|a filter table whose chains have the drop policy>>>drop|the rules installed by Docker>>>docker|an error: nft is not installed>>>error}@@
+- address of the default DNS server of `router`: @@{router_resolver:[0-9.]+}@@
 """,
         """
-- avec `drop`, `nc -v -w 5 dmz1 25` : @@{with_drop:>attend puis abandonne au bout du délai : le SYN est détruit avant de quitter ext1, rien ne revient>>>timeout|échoue immédiatement, « Connection refused »>>>refused|affiche la bannière 220>>>works}@@
-- avec `reject`, `nc -v -w 5 dmz1 25` : @@{with_reject:>échoue immédiatement, « Connection refused » : le noyau prévient le programme>>>refused|attend puis abandonne au bout du délai>>>timeout|affiche la bannière 220>>>works}@@
+- code de sortie de `curl` vers `dmz1`, avec la règle `drop` : @@{drop_code:[0-9]+}@@
+- code de sortie de `curl` vers `dmz1`, avec la règle `reject` : @@{reject_code:[0-9]+}@@
 """: """
-- with `drop`, `nc -v -w 5 dmz1 25`: @@{with_drop:>waits then gives up after the timeout: the SYN is dropped before leaving ext1, nothing comes back>>>timeout|fails at once, "Connection refused">>>refused|prints the 220 banner>>>works}@@
-- with `reject`, `nc -v -w 5 dmz1 25`: @@{with_reject:>fails at once, "Connection refused": the kernel tells the program>>>refused|waits then gives up after the timeout>>>timeout|prints the 220 banner>>>works}@@
+- exit code of `curl` towards `dmz1`, with the `drop` rule: @@{drop_code:[0-9]+}@@
+- exit code of `curl` towards `dmz1`, with the `reject` rule: @@{reject_code:[0-9]+}@@
 """,
         """
-- ce dispositif : @@{ban_effect:>détruit pendant 60 s tous les paquets vers la zone interne d'une machine de l'extérieur qui a tenté une connexion SSH vers cette zone, même les réponses aux connexions ouvertes par la zone interne>>>ban_source|interdit définitivement le SSH de l'extérieur vers la zone interne, et rien d'autre>>>ssh_only|limite l'extérieur à une connexion SSH par minute vers la zone interne>>>rate_limit|bannit pendant 60 s la machine interne visée par la tentative>>>ban_target}@@
+- adresse que contient l'ensemble à l'étape 4 : @@{banned_address:[0-9.]+}@@
 """: """
-- this setup: @@{ban_effect:>drops for 60 s every packet towards the internal zone from a machine of the outside that tried an SSH connection to that zone, even the replies to the connections opened by the internal zone>>>ban_source|forbids SSH from the outside to the internal zone for good, and nothing else>>>ssh_only|limits the outside to one SSH connection per minute towards the internal zone>>>rate_limit|bans for 60 s the internal machine the attempt was aimed at>>>ban_target}@@
+- address the set holds at step 4: @@{banned_address:[0-9.]+}@@
 """,
         """
 - pour laisser revenir les réponses HTTP sans suivi de connexion, on écrirait `iifname eth0 oifname eth2 tcp sport 80 accept`. Que permet cette règle à une machine de l'extérieur ? @@{stateless_hole:>d'ouvrir une connexion vers n'importe quel port TCP d'une machine interne, pourvu qu'elle utilise 80 comme port source>>>any_port|rien de plus : seules les réponses à une requête interne ont 80 pour port source>>>nothing|d'interroger le port 80 des machines internes, et lui seul>>>port_80|de traverser le routeur dans les deux sens, sur tous les ports>>>everything}@@
-- `ping dmz1` fonctionne depuis `int1`, mais `ping int1` échoue depuis `dmz1`. Quel paquet de `dmz1` la règle à états laisse-t-elle passer vers `int1` ? @@{reply_state:>son echo-reply : il appartient à un échange ouvert par int1 (established)>>>established|son echo-request : il est dans l'état new>>>new|tous ses paquets ICMP : ICMP n'a pas d'état>>>all_icmp|aucun : la réponse passe par la chaîne input>>>none}@@
+- `ping dmz1` fonctionne depuis `int1`, mais `ping int1` échoue depuis `dmz1`. Dans quel état (`ct state`) est l'`echo-reply` de `dmz1` que la règle à états laisse passer vers `int1` ? @@{reply_ct_state:[a-z]+}@@
 """: """
 - to let the HTTP replies come back without connection tracking, one would write `iifname eth0 oifname eth2 tcp sport 80 accept`. What does this rule allow a machine of the outside to do? @@{stateless_hole:>open a connection to any TCP port of an internal machine, provided it uses 80 as its source port>>>any_port|nothing more: only the replies to an internal request have 80 as their source port>>>nothing|query port 80 of the internal machines, and that port only>>>port_80|cross the router in both directions, on every port>>>everything}@@
-- `ping dmz1` works from `int1`, but `ping int1` fails from `dmz1`. Which packet of `dmz1` does the stateful rule let through to `int1`? @@{reply_state:>its echo-reply: it belongs to an exchange opened by int1 (established)>>>established|its echo-request: it is in the new state>>>new|all its ICMP packets: ICMP has no state>>>all_icmp|none: the reply goes through the input chain>>>none}@@
+- `ping dmz1` works from `int1`, but `ping int1` fails from `dmz1`. In which state (`ct state`) is the `echo-reply` of `dmz1` that the stateful rule lets through to `int1`? @@{reply_ct_state:[a-z]+}@@
 """,
         """
 Avant d'installer quoi que ce soit, vérifiez rapidement que :
@@ -4779,6 +5043,15 @@ Testez avec `nc -v -w 5 ext2 {mail}` et `nc -v -w 5 dmz1 {mail}` : que voit le p
 **(b)** Remplacez `drop` par **`reject`** dans cette règle (`nft -a list ruleset` puis `nft replace
 rule …`, ou videz la chaîne) et refaites les tests (section @@ref:verdicts@@ des Informations).
 
+Avec la règle `drop` de (a), puis avec la règle `reject` de (b), lancez aussi sur `ext1` :
+
+```
+curl -s -m 5 http://dmz1:{mail}/ ; echo "code $?"
+```
+
+`curl` ne parle pas le protocole du courrier, mais son code de sortie dit ce qu'est devenue la
+connexion TCP. Relevez les deux codes.
+
 **(c)** Autorisez à présent les connexions vers le port {mail} de **`ext2`** (`{ext2}`) et d'elle
 seule ; les autres restent refusées par `reject`.
 
@@ -4795,6 +5068,15 @@ Test with `nc -v -w 5 ext2 {mail}` and `nc -v -w 5 dmz1 {mail}`: what does the p
 **(b)** Replace `drop` by **`reject`** in this rule (`nft -a list ruleset` then `nft replace
 rule …`, or flush the chain) and run the tests again (section @@ref:verdicts@@ of the
 Informations).
+
+With the `drop` rule of (a), then with the `reject` rule of (b), also run on `ext1`:
+
+```
+curl -s -m 5 http://dmz1:{mail}/ ; echo "code $?"
+```
+
+`curl` does not speak the mail protocol, but its exit code tells what became of the TCP
+connection. Note both codes.
 
 **(c)** Now allow the connections to port {mail} of **`ext2`** (`{ext2}`) and of it only; the
 others stay refused by `reject`.
@@ -4915,7 +5197,7 @@ Testez ce dispositif :
 3. depuis `int1`, de nouveau `curl -m 3 http://{ext1}/`, puis `curl -m 3 http://{ext2}/` ;
 4. sur `router`, `nft list set inet filter {set}` ; attendez une minute et recommencez l'étape 3.
 
-À quoi sert-il ?
+Quelle machine est bannie, et quels paquets perd-elle pendant ce temps ?
 """: """
 nftables can fill a set **from the traffic** and make its elements expire (section @@ref:sets@@
 of the Informations). On `router`, without removing anything of question 6:
@@ -4934,7 +5216,7 @@ Test this setup:
 3. from `int1`, again `curl -m 3 http://{ext1}/`, then `curl -m 3 http://{ext2}/`;
 4. on `router`, `nft list set inet filter {set}`; wait one minute and do step 3 again.
 
-What is it for?
+Which machine is banned, and which packets does it lose meanwhile?
 """,
         """
 | zone | réseau | interface de `router` | machines |
@@ -4992,9 +5274,9 @@ What is it for?
         'Verdicts : accept, drop, reject': 'Verdicts: accept, drop, reject',
         "après une tentative SSH de ext1 vers int2, int2 n'obtient plus de réponse de ext1 (mais toujours de ext2)": 'after an SSH attempt from ext1 to int2, int2 no longer gets an answer from ext1 (but still from ext2)',
         'avant les pare-feux : TTL à travers le routeur, CLIENT_IP vu par ext2, serveur DNS de ext1': 'before the firewalls: TTL across the router, CLIENT_IP seen by ext2, DNS server of ext1',
-        'avant les pare-feux : jeu de règles vide': 'before the firewalls: empty ruleset',
+        'avant les pare-feux : serveur DNS de router': 'before the firewalls: DNS server of router',
         "dmz2 interroge un serveur DNS de l'extérieur (ext2)": 'dmz2 queries a DNS server of the outside (ext2)',
-        'drop ou reject dans output : ce que voit le programme': 'drop or reject in output: what the program sees',
+        'drop ou reject dans output : code de sortie de curl': 'drop or reject in output: exit code of curl',
         'ext1 : curl http://127.0.0.1/ répond (interface lo acceptée)': 'ext1: curl http://127.0.0.1/ answers (interface lo accepted)',
         "ext1 : pas de réponse d'un autre serveur DNS, ext2 n'interroge pas le DNS de ext1, règle sur l'adresse du serveur, UDP et ct state established": 'ext1: no reply from another DNS server, ext2 cannot query the DNS of ext1, a rule on the address of the server, UDP and ct state established',
         'ext1 : une chaîne de base du hook input avec la politique drop': 'ext1: a base chain of the input hook with the drop policy',
@@ -5032,6 +5314,464 @@ What is it for?
         'un ensemble alimenté par une règle de forward (ip saddr, tcp dport 22), éléments expirant après 60 s': 'a set fed by a rule of forward (ip saddr, tcp dport 22), its elements expiring after 60 s',
         'une règle drop sur ip saddr @ensemble, placée avant la règle à états': 'a drop rule on ip saddr @set, placed before the stateful rule',
         "Écrire la politique d'un routeur": 'Writing the policy of a router',
-        "à quoi sert l'ensemble dynamique": 'what the dynamic set is for',
+        "l'adresse bannie par l'ensemble dynamique": 'the address banned by the dynamic set',
+        """
+**Indice 1.** Les commandes de test et ce que répondent les serveurs web (`SERVER=`, `CLIENT_IP=`,
+`TTL=`) sont dans la section @@ref:test-commands@@ de l'onglet Informations ; `nft list ruleset`
+dans la section @@ref:ruleset@@. Le serveur DNS par défaut d'une machine est inscrit dans son
+fichier `/etc/resolv.conf`.
+""": """
+**Hint 1.** The test commands and what the web servers answer (`SERVER=`, `CLIENT_IP=`, `TTL=`) are
+in section @@ref:test-commands@@ of the Informations tab; `nft list ruleset` is in section
+@@ref:ruleset@@. The default DNS server of a machine is written in its file `/etc/resolv.conf`.
+""",
+        """
+**Indice 2.**
+
+- Il n'y a rien à configurer. Un `nft list ruleset` qui n'affiche **rien** est le résultat attendu :
+  aucune table, donc aucun filtrage.
+- Une réponse dépend de la machine où la commande est lancée : `CLIENT_IP=` est l'adresse du client
+  telle que le **serveur** la voit, `TTL=` ce qui reste du TTL à l'arrivée sur le serveur. Chaque
+  routeur traversé le diminue : suivez le trajet dans l'onglet Schéma.
+- `/etc/resolv.conf` n'est pas le même sur toutes les machines : lisez-le sur chacune.
+- `nft` et `cat` n'ont pas besoin du réseau ; si une commande donnée avec un nom échoue, essayez
+  avec l'adresse du tableau de la première question.
+""": """
+**Hint 2.**
+
+- There is nothing to configure. A `nft list ruleset` that prints **nothing** is the expected
+  result: no table, hence no filtering.
+- An answer depends on the machine the command runs on: `CLIENT_IP=` is the address of the client as
+  the **server** sees it, `TTL=` what is left of the TTL on arrival at the server. Each router
+  crossed decreases it: follow the path in the Schema tab.
+- `/etc/resolv.conf` is not the same on every machine: read it on each of them.
+- `nft` and `cat` do not need the network; if a command given with a name fails, try the address in
+  the table of the first question.
+""",
+        """
+**Indice 3.** Les commandes, et la machine où lancer chacune :
+
+```
+curl -s http://dmz1/        # sur int1 : la ligne TTL=
+curl -s http://ext2/        # sur int1 : la ligne CLIENT_IP=
+cat /etc/resolv.conf        # sur ext1, puis sur router : la ligne nameserver
+nft list ruleset            # sur ext1, puis sur router : rien ne s'affiche
+```
+""": """
+**Hint 3.** The commands, and the machine each one runs on:
+
+```
+curl -s http://dmz1/        # on int1: the TTL= line
+curl -s http://ext2/        # on int1: the CLIENT_IP= line
+cat /etc/resolv.conf        # on ext1, then on router: the nameserver line
+nft list ruleset            # on ext1, then on router: nothing is printed
+```
+""",
+        """
+**Indice 1.** `TTL=` et `CLIENT_IP=` se lisent dans la réponse à un `curl` lancé sur **`int1`**, le
+premier vers `dmz1`, le second vers `ext2`. Les deux adresses de serveurs DNS sont celles de la
+ligne `nameserver` de `/etc/resolv.conf`, lu sur `ext1` puis sur `router`.
+""": """
+**Hint 1.** `TTL=` and `CLIENT_IP=` are read in the answer to a `curl` run on **`int1`**, the first
+one towards `dmz1`, the second one towards `ext2`. The two addresses of DNS servers are those of the
+`nameserver` line of `/etc/resolv.conf`, read on `ext1` then on `router`.
+""",
+        """
+**Indice 1.** Créer la table et la chaîne de base : section @@ref:base-chains@@ des Informations.
+Les critères (`iif`, `ip saddr`, `udp sport`, `icmp type`) : section @@ref:selector-list@@. Les
+règles de (c) et de (d) suivent les deux exemples de la section @@ref:selective-replies@@.
+""": """
+**Hint 1.** Creating the table and the base chain: section @@ref:base-chains@@ of the Informations.
+The selectors (`iif`, `ip saddr`, `udp sport`, `icmp type`): section @@ref:selector-list@@. The rules
+of (c) and (d) follow the two examples of section @@ref:selective-replies@@.
+""",
+        """
+**Indice 2.**
+
+- La chaîne `input` voit ce qui **arrive** sur `ext1` : pour les échanges que `ext1` ouvre, ce sont
+  les **réponses**. Celle d'un serveur DNS a 53 pour port **source** (`udp sport`), pas pour port
+  destination.
+- Après (a), même les réponses DNS sont détruites : `Could not resolve host` avec un nom, un délai
+  dépassé avec une adresse. Faites (c), puis (d), et refaites les tests.
+- (c) réunit ses trois critères dans **une seule** règle. Sans l'adresse source, n'importe quel
+  serveur DNS serait accepté ; sans l'état, `ext2` pourrait interroger `ext1` depuis son port 53.
+- (d) : une règle à états **générale** laisserait aussi revenir les réponses de tous les serveurs
+  DNS, contre (c). Limitez-la à TCP (`meta l4proto tcp`).
+- (e) : deux types ICMP, la requête que `ext1` reçoit et la réponse à celles qu'elle envoie.
+- Dans un shell, une commande `nft` qui contient des accolades ou un point-virgule se met entre
+  apostrophes ; dans un fichier, non.
+""": """
+**Hint 2.**
+
+- The `input` chain sees what **arrives** at `ext1`: for the exchanges `ext1` opens, these are the
+  **replies**. The one of a DNS server has 53 as its **source** port (`udp sport`), not as its
+  destination port.
+- After (a), even the DNS replies are dropped: `Could not resolve host` with a name, a timeout with
+  an address. Do (c), then (d), and run the tests again.
+- (c) puts its three selectors in **a single** rule. Without the source address, any DNS server would
+  be accepted; without the state, `ext2` could query `ext1` from its port 53.
+- (d): a **general** stateful rule would also let the replies of every DNS server come back, against
+  (c). Restrict it to TCP (`meta l4proto tcp`).
+- (e): two ICMP types, the request `ext1` receives and the reply to those it sends.
+- In a shell, an `nft` command with braces or a semicolon goes between single quotes; in a file, it
+  does not.
+""",
+        """
+**Indice 3.** Sur `ext1`, dans l'ordre : la table, la chaîne (a), puis les règles (b), (c), (d) et
+(e) :
+
+```
+{cmds}```
+""": """
+**Hint 3.** On `ext1`, in this order: the table, the chain (a), then the rules (b), (c), (d) and (e):
+
+```
+{cmds}```
+""",
+        """
+**Indice 1.** La chaîne `input` d'un serveur : l'exemple de la section @@ref:files@@ des
+Informations. Désigner un réseau entier avec `ip saddr` : sections @@ref:selector-list@@ et
+@@ref:values@@.
+""": """
+**Hint 1.** The `input` chain of a server: the example of section @@ref:files@@ of the Informations.
+Naming a whole network with `ip saddr`: sections @@ref:selector-list@@ and @@ref:values@@.
+""",
+        """
+**Indice 2.**
+
+- Un serveur reçoit des **demandes** : le port du service est le port **destination** du paquet
+  (`tcp dport`), à l'inverse de la question 2.
+- Une règle par service ouvert suffit : ce qu'aucune règle n'accepte (le port 8080, le SSH des autres
+  réseaux) est détruit par la politique.
+- Pour (c), l'adresse source et le port vont dans **la même** règle ; deux règles séparées ouvriraient
+  le SSH à tous et tous les ports au réseau interne.
+- Un délai dépassé (`timed out`) est le résultat attendu pour ce qui est fermé. `Connection refused`
+  ne vient pas de la politique `drop` : un `reject`, ou aucun serveur sur ce port.
+- Une fois la politique en place, `ext3` ne résout plus les noms : lancez les tests depuis les autres
+  machines, comme le demande l'énoncé.
+""": """
+**Hint 2.**
+
+- A server receives **requests**: the port of the service is the **destination** port of the packet
+  (`tcp dport`), the opposite of question 2.
+- One rule per open service is enough: what no rule accepts (port 8080, SSH from the other networks)
+  is dropped by the policy.
+- For (c), the source address and the port go into **the same** rule; two separate rules would open
+  SSH to everybody and every port to the internal network.
+- A timeout (`timed out`) is the expected result for what is closed. `Connection refused` does not
+  come from the `drop` policy: a `reject`, or no server on this port.
+- Once the policy is in place, `ext3` no longer resolves names: run the tests from the other machines,
+  as the question asks.
+""",
+        """
+**Indice 3.** Sur `ext3` : la table, la chaîne et `lo` pour (a), puis une règle pour (b) et une pour
+(c) :
+
+```
+{cmds}```
+""": """
+**Hint 3.** On `ext3`: the table, the chain and `lo` for (a), then one rule for (b) and one for (c):
+
+```
+{cmds}```
+""",
+        """
+**Indice 1.** La chaîne de base `output` et l'exception suivie de l'interdiction : section
+@@ref:output-policies@@ des Informations. Ce que voit le programme avec `drop` et avec `reject` :
+sections @@ref:output-view@@ et @@ref:output-reject@@. Remplacer une règle par son handle : section
+@@ref:rules@@.
+""": """
+**Hint 1.** The `output` base chain and the exception followed by the prohibition: section
+@@ref:output-policies@@ of the Informations. What the program sees with `drop` and with `reject`:
+sections @@ref:output-view@@ and @@ref:output-reject@@. Replacing a rule by its handle: section
+@@ref:rules@@.
+""",
+        """
+**Indice 2.**
+
+- La politique de cette chaîne est `accept` : seules vos règles arrêtent quelque chose. Le port 25 est
+  le port **destination** des paquets que `ext1` émet.
+- `nft -a list ruleset` affiche `# handle N` au bout de chaque règle : c'est le numéro qu'attend
+  `nft replace rule inet filter output handle N …`, suivi de la nouvelle règle entière.
+- Le message d'erreur d'un `reject` revient au programme par l'interface `lo` : la chaîne `input` de
+  `ext1` doit l'accepter (question 2 (b)). Si `nc` attend encore avec `reject`, c'est ce qui manque.
+- (c) : la première règle satisfaite décide. L'exception pour `ext2` doit donc **précéder** le refus :
+  `nft add rule` écrit à la fin de la chaîne, `nft insert rule` au début.
+- Contrôle : `nc` vers `ext2` affiche la bannière `220`, vers `dmz1` et `dmz2` il échoue aussitôt. Une
+  erreur sur le **nom** vient du DNS (question 2), pas de cette chaîne : essayez avec l'adresse.
+""": """
+**Hint 2.**
+
+- The policy of this chain is `accept`: only your rules stop something. Port 25 is the **destination**
+  port of the packets `ext1` sends.
+- `nft -a list ruleset` prints `# handle N` at the end of each rule: this is the number
+  `nft replace rule inet filter output handle N …` expects, followed by the whole new rule.
+- The error message of a `reject` comes back to the program through the `lo` interface: the `input`
+  chain of `ext1` must accept it (question 2 (b)). If `nc` still waits with `reject`, that is what is
+  missing.
+- (c): the first rule that matches decides. The exception for `ext2` must therefore come **before** the
+  refusal: `nft add rule` writes at the end of the chain, `nft insert rule` at the beginning.
+- Check: `nc` towards `ext2` prints the `220` banner, towards `dmz1` and `dmz2` it fails at once. An
+  error about the **name** comes from the DNS (question 2), not from this chain: try the address.
+""",
+        """
+**Indice 3.** Sur `ext1` (la table est celle de la question 2 ; `nft add table inet filter` la crée si
+elle manque). Pour (a), puis (b) :
+
+```
+{chain}
+nft add rule inet filter output tcp dport {mail} drop
+nft flush chain inet filter output
+nft add rule inet filter output tcp dport {mail} reject
+```
+
+Faites les tests après la règle `drop`, puis après la règle `reject`. Pour (c), videz la chaîne
+(`nft flush chain inet filter output`) et écrivez l'exception avant le refus :
+
+```
+{cmds}```
+""": """
+**Hint 3.** On `ext1` (the table is the one of question 2; `nft add table inet filter` creates it if it
+is missing). For (a), then (b):
+
+```
+{chain}
+nft add rule inet filter output tcp dport {mail} drop
+nft flush chain inet filter output
+nft add rule inet filter output tcp dport {mail} reject
+```
+
+Run the tests after the `drop` rule, then after the `reject` rule. For (c), flush the chain
+(`nft flush chain inet filter output`) and write the exception before the refusal:
+
+```
+{cmds}```
+""",
+        """
+**Indice 1.** Chaque code est le nombre qu'affiche `echo` après la fin de `curl` : une mesure avec la
+règle `drop` seule dans la chaîne, l'autre avec la règle `reject`. Deux autres codes disent que la
+mesure est à refaire :
+
+- 6 : le nom `dmz1` n'est pas résolu (le DNS de la question 2) ; remplacez-le par `{dmz1}` ;
+- 1 : la connexion s'est ouverte, aucune règle ne l'arrête.
+
+Si les deux codes relevés sont **les mêmes**, l'erreur du `reject` ne revient pas jusqu'à `curl` :
+voyez ce que la chaîne `input` de `ext1` accepte par `lo` (section @@ref:output-reject@@).
+""": """
+**Hint 1.** Each code is the number `echo` prints once `curl` has ended: one measure with the `drop`
+rule alone in the chain, the other with the `reject` rule. Two other codes say the measure is to be
+done again:
+
+- 6: the name `dmz1` is not resolved (the DNS of question 2); replace it with `{dmz1}`;
+- 1: the connection was opened, no rule stops it.
+
+If the two codes are **the same**, the error of the `reject` does not come back to `curl`: look at what
+the `input` chain of `ext1` accepts on `lo` (section @@ref:output-reject@@).
+""",
+        """
+**Indice 1.** La chaîne `input` d'un routeur est décrite, règle par règle, dans la section
+@@ref:router-input@@ des Informations ; ce que voient `input` et `forward` dans la section
+@@ref:three-paths@@. `ip -br address` sur `router` dit quelle interface mène à quelle zone.
+""": """
+**Hint 1.** The `input` chain of a router is described, rule by rule, in section @@ref:router-input@@ of
+the Informations; what `input` and `forward` see is in section @@ref:three-paths@@. `ip -br address` on
+`router` tells which interface leads to which zone.
+""",
+        """
+**Indice 2.**
+
+- (c) : la zone d'où vient un `ping` se lit sur l'**interface d'entrée** (`iifname`), pas sur l'adresse
+  visée : `router` répond sur toutes ses adresses. Aucune règle pour l'extérieur : la politique suffit.
+- (d) : ce qui revient d'un `ping` lancé par `router` est un `echo-reply`, d'où qu'il vienne.
+- (e) : comme aux points (c) et (d) de la question 2, avec le serveur DNS de `router`. Une règle à états
+  générale (`ct state established,related accept`) convient aussi ici, pour (d) et (e) à la fois.
+- (f) : l'interface, l'adresse source et le port dans **une seule** règle ; il n'y a pas de règle pour
+  les autres machines.
+- Testez avec les adresses de `router` : `nc` depuis `int2` doit attendre son délai, depuis `int1`
+  afficher `SSH-2.0-…`.
+- Ces règles n'agissent pas sur ce qui traverse `router`. Si `curl` de `int1` vers `ext2` échoue,
+  cherchez dans `nft list ruleset` une chaîne `forward` de politique `drop`.
+""": """
+**Hint 2.**
+
+- (c): the zone a `ping` comes from is read on the **input interface** (`iifname`), not on the address
+  it targets: `router` answers on all its addresses. No rule for the outside: the policy is enough.
+- (d): what comes back from a `ping` sent by `router` is an `echo-reply`, wherever it comes from.
+- (e): like points (c) and (d) of question 2, with the DNS server of `router`. A general stateful rule
+  (`ct state established,related accept`) also does here, for (d) and (e) together.
+- (f): the interface, the source address and the port in **a single** rule; there is no rule for the
+  other machines.
+- Test with the addresses of `router`: `nc` from `int2` must wait for its timeout, from `int1` it must
+  print `SSH-2.0-…`.
+- These rules do not act on what crosses `router`. If `curl` from `int1` to `ext2` fails, look in
+  `nft list ruleset` for a `forward` chain with the `drop` policy.
+""",
+        """
+**Indice 3.** Sur `router` : la table, la chaîne (a), `lo` (b), puis une règle pour (c), une pour (d),
+deux pour (e), une pour (f) :
+
+```
+{cmds}```
+""": """
+**Hint 3.** On `router`: the table, the chain (a), `lo` (b), then one rule for (c), one for (d), two for
+(e), one for (f):
+
+```
+{cmds}```
+""",
+        """
+**Indice 1.** La méthode en cinq étapes est dans la section @@ref:method@@ des Informations, un exemple
+complet dans la section @@ref:forward-example@@. La règle à états : section @@ref:stateful-rule@@.
+Trouver où un paquet s'arrête : section @@ref:locate@@.
+""": """
+**Hint 1.** The method in five steps is in section @@ref:method@@ of the Informations, a complete example
+in section @@ref:forward-example@@. The stateful rule: section @@ref:stateful-rule@@. Finding where a
+packet stops: section @@ref:locate@@.
+""",
+        """
+**Indice 2.**
+
+- Une règle par flux autorisé, qui décrit son **ouverture** : interface d'entrée, interface de sortie,
+  serveur (`ip daddr`), service (`tcp dport`, `udp dport`, `icmp type echo-request`). Les réponses
+  reviennent toutes par la règle à états, la première de la chaîne.
+- Une règle ajoutée à `input` n'y change rien : ce qui traverse `router` ne passe que par `forward`.
+- (d) : le DNS va vers **une** adresse, HTTP vers toute la zone extérieure. (f) : deux interfaces
+  d'entrée, un seul serveur, un seul port.
+- (g) et (h) ne diffèrent que par le sens : dans (g), `dmz2` est la **source** (`ip saddr`), dans (h)
+  la **destination** (`ip daddr`).
+- (h) : dans `/etc/resolv.conf` de `int1`, changez l'adresse de la ligne `nameserver` ; les deux autres
+  lignes restent.
+- Un flux ne passe pas ? `dig @adresse ext1.lab +time=1 +tries=1` teste le DNS sans dépendre de
+  `/etc/resolv.conf` ; `tcpdump` sur l'interface d'entrée puis sur celle de sortie de `router` montre
+  si le paquet est arrêté entre les deux.
+""": """
+**Hint 2.**
+
+- One rule per authorised flow, describing its **opening**: input interface, output interface, server
+  (`ip daddr`), service (`tcp dport`, `udp dport`, `icmp type echo-request`). The replies all come back
+  through the stateful rule, the first one of the chain.
+- A rule added to `input` changes nothing here: what crosses `router` only goes through `forward`.
+- (d): the DNS goes to **one** address, HTTP to the whole outside zone. (f): two input interfaces, a
+  single server, a single port.
+- (g) and (h) only differ by the direction: in (g), `dmz2` is the **source** (`ip saddr`), in (h) the
+  **destination** (`ip daddr`).
+- (h): in `/etc/resolv.conf` of `int1`, change the address of the `nameserver` line; the two other lines
+  stay.
+- A flow does not pass? `dig @address ext1.lab +time=1 +tries=1` tests the DNS without depending on
+  `/etc/resolv.conf`; `tcpdump` on the input interface then on the output interface of `router` shows
+  whether the packet is stopped between the two.
+""",
+        """
+**Indice 3.** Sur `router` (la table est celle de la question 5 ; `nft add table inet filter` la crée si
+elle manque) : la chaîne (b), la règle à états (e), puis (c), le DNS et HTTP de (d), (f), (g) et (h) :
+
+```
+{cmds}```
+
+Sur `int1`, le contenu de `/etc/resolv.conf` :
+
+```
+{resolv}```
+""": """
+**Hint 3.** On `router` (the table is the one of question 5; `nft add table inet filter` creates it if it
+is missing): the chain (b), the stateful rule (e), then (c), the DNS and HTTP of (d), (f), (g) and (h):
+
+```
+{cmds}```
+
+On `int1`, the content of `/etc/resolv.conf`:
+
+```
+{resolv}```
+""",
+        """
+**Indice 1.** Pour la première question, reprenez la règle critère par critère : qui choisit le port
+source d'un paquet, et que dit-elle du port destination ou de l'ouverture de la connexion (section
+@@ref:stateless@@) ? Pour la seconde, les états sont définis dans la section @@ref:ct-states@@ ;
+demandez-vous si `router` a déjà vu un paquet de cet échange, et dans quel sens.
+""": """
+**Hint 1.** For the first question, take the rule one selector at a time: who chooses the source port of
+a packet, and what does it say about the destination port or the opening of the connection (section
+@@ref:stateless@@)? For the second one, the states are defined in section @@ref:ct-states@@; ask
+yourself whether `router` has already seen a packet of this exchange, and in which direction.
+""",
+        """
+**Indice 1.** Les ensembles que remplissent les règles, leur délai et la place des règles : section
+@@ref:dynamic-sets@@ des Informations.
+""": """
+**Hint 1.** The sets fed by the rules, their timeout and the place of the rules: section
+@@ref:dynamic-sets@@ of the Informations.
+""",
+        """
+**Indice 2.**
+
+- Les deux règles doivent être **avant** la règle à états. Dans `nft list chain inet filter forward`,
+  l'ordre est : la règle `drop` sur l'ensemble, celle qui le remplit, puis la règle à états.
+- Dans `/etc/nftables.conf`, écrivez l'ensemble dans la table, avant les chaînes, et les deux règles
+  au-dessus de la règle à états. Recharger le fichier (`flush ruleset`) vide l'ensemble : refaites
+  alors la tentative de l'étape 2.
+- À l'étape 2, `nc` attend son délai : c'est normal, la politique détruit ce paquet, mais la règle l'a
+  vu passer.
+- Le bannissement ne dure que {seconds} s : enchaînez les étapes 2, 3 et 4.
+- `curl` vers `ext1` répond encore à l'étape 3 ? L'ensemble est vide (tentative trop ancienne, ou lancée
+  depuis une autre machine), ou bien les règles sont après la règle à états.
+""": """
+**Hint 2.**
+
+- The two rules must be **before** the stateful rule. In `nft list chain inet filter forward`, the order
+  is: the `drop` rule on the set, the one that feeds it, then the stateful rule.
+- In `/etc/nftables.conf`, write the set in the table, before the chains, and the two rules above the
+  stateful rule. Loading the file again (`flush ruleset`) empties the set: then make the attempt of
+  step 2 again.
+- At step 2, `nc` waits for its timeout: this is normal, the policy drops this packet, but the rule has
+  seen it pass.
+- The ban only lasts {seconds} s: run steps 2, 3 and 4 one after the other.
+- `curl` towards `ext1` still gets an answer at step 3? The set is empty (the attempt is too old, or was
+  made from another machine), or the rules are after the stateful rule.
+""",
+        """
+**Indice 3.** Les trois commandes de l'énoncé, telles quelles, sur `router`. Si la chaîne `forward`
+n'existe pas encore (question 6 non faite), créez-la d'abord :
+
+```
+nft add table inet filter
+nft 'add chain inet filter forward {{ type filter hook forward priority 0; }}'
+```
+
+Puis, à la suite et en moins d'une minute :
+
+```
+nc -v -w 2 {int1} {ssh}  # sur ext1 : la connexion échoue
+curl -m 3 http://{ext1}/  # sur int1 : délai dépassé
+curl -m 3 http://{ext2}/  # sur int1 : répond
+nft list set inet filter {set}  # sur router : la ligne elements = {{ … expires … }}
+```
+""": """
+**Hint 3.** The three commands of the question, as they are, on `router`. If the `forward` chain does not
+exist yet (question 6 not done), create it first:
+
+```
+nft add table inet filter
+nft 'add chain inet filter forward {{ type filter hook forward priority 0; }}'
+```
+
+Then, one after the other and within a minute:
+
+```
+nc -v -w 2 {int1} {ssh}  # on ext1: the connection fails
+curl -m 3 http://{ext1}/  # on int1: timed out
+curl -m 3 http://{ext2}/  # on int1: answers
+nft list set inet filter {set}  # on router: the line elements = {{ … expires … }}
+```
+""",
+        """
+**Indice 1.** Sur `router`, moins d'une minute après la tentative de l'étape 2 : dans ce qu'affiche
+`nft list set inet filter {set}`, l'adresse est entre les accolades de `elements`, devant `expires`.
+Pas de ligne `elements` : l'ensemble est vide, refaites l'étape 2.
+""": """
+**Hint 1.** On `router`, less than a minute after the attempt of step 2: in what
+`nft list set inet filter {set}` prints, the address is between the braces of `elements`, before
+`expires`. No `elements` line: the set is empty, do step 2 again.
+""",
     },
 }

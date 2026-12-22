@@ -435,6 +435,44 @@ def test_open_hook_chains():
     assert firewall.open_hook_chains(FakeGrade(), 'm4_h', {}, 'input', step=4) == []
 
 
+def test_close_hook_chains():
+    """The policy of every filter base chain of the hook becomes drop on the clone, its rules kept;
+    a chain of another type, another hook, IPv6 alone or with a name no shell command can hold is
+    left as it is."""
+    class FakeGrade:
+        def __init__(self):
+            self.calls = []
+
+        def test(self, machine, command, step=1, timeout=None, allow_error=False, **kw):
+            self.calls.append((machine, step, command, allow_error))
+            return '', 0
+
+    def chain(family, table, name, hook=None, kind='filter', policy='accept'):
+        entry = {'family': family, 'table': table, 'name': name}
+        return entry | ({'hook': hook, 'type': kind, 'policy': policy} if hook else {})
+
+    chains = [chain('inet', 'filter', 'input', 'input'),
+              chain('ip', 'other', 'in2', 'input', policy='drop'),
+              chain('ip', 'nat', 'in_nat', 'input', kind='nat'),
+              chain('inet', 'filter', 'output', 'output'),
+              chain('ip6', 'filter', 'input', 'input'),
+              chain('inet', 'filter', 'logdrop'),
+              chain('inet', 'x;reboot', 'input', 'input'),
+              chain('inet', 'filter', 'i n', 'input')]
+    parsed = {'chains': {(c['family'], c['table'], c['name']): c for c in chains}}
+    grade = FakeGrade()
+    assert firewall.close_hook_chains(grade, 'm1_h', parsed, 'input', step=2) == [
+        ('inet', 'filter', 'input'), ('ip', 'other', 'in2')]
+    assert grade.calls == [
+        ('m1_h', 2, "nft 'chain inet filter input { policy drop; }'", True),
+        ('m1_h', 2, "nft 'chain ip other in2 { policy drop; }'", True),
+    ]
+    for nothing in ({}, {'chains': {}}, {'chains': {('inet', 'filter', 'logdrop'): chains[5]}}):
+        grade = FakeGrade()
+        assert firewall.close_hook_chains(grade, 'm1_h', nothing, 'input', step=2) == []
+        assert grade.calls == []
+
+
 def test_expiring_sets_names():
     """The names of `expiring_sets()` end up in shell commands, like those of `updated_sets()`."""
     sets = {('inet', 'filter', 'banned'): {'flags': {'timeout'}, 'timeout': 60},

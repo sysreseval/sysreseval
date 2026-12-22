@@ -43,7 +43,12 @@ of the other inline fields of its source line.  The suffix is never part of the 
 counts for the ``line`` and ``select`` kinds.  :func:`layout_rows` gives the rows every renderer
 draws: an inline row is one source line, from the last newline before the label of its first
 field to the first newline after its last field.
+
+**The order of the options.**  The options are shown in the order the lab writes them.
+:func:`shuffled_choices` puts them in an order drawn per project, so that the place of the right
+answer says nothing; a lab calls it on the finished text of its form.
 """
+import random
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Literal
@@ -161,6 +166,42 @@ def _parse_kind(name: str, spec: str, *, allow_submit: bool = False) -> FieldChu
     if (lines := form_field_lines(spec)) is not None:
         return FieldChunk(name, 'multiline', lines=lines)
     return FieldChunk(name, 'line', regex=spec)
+
+
+def shuffled_choices(text, seed: int):
+    """*text* (the description of a question form, a ``str`` or a ``TranslatedText``) with the
+    options of each dropdown in an order drawn from *seed* and the name of the field: the same
+    order in every language (the options are the same ones, in the same order, in each) and at
+    every call, so a project keeps its order from one evaluation to the next.  *seed* is a value
+    the lab draws once per project and stores in its ``Data``; ``0`` leaves the text as written
+    (the default of the field, hence what a project started before it existed shows).
+
+    An option of value ``''`` stays where it is, and nothing else of the text changes.  The
+    answers are stored by value: the grading does not see the order.  Call it on the finished
+    text, after ``.format()`` (the doubled braces of a template are no field), and give the
+    question a fixed ``hash=``: its text now depends on the project."""
+    if isinstance(text, TranslatedText):
+        return TranslatedText({lang: shuffled_choices(value, seed) for lang, value in text.items()})
+    if not seed:
+        return text
+
+    def shuffled(match):
+        name, _, _ = split_inline_name(match[1])
+        spec = match[2]
+        if _parse_kind(name, spec).kind != 'select':
+            return match[0]
+        mark = '>' if spec.startswith('>') else ''
+        options = spec[len(mark):].split('|')
+        movable = [i for i, option in enumerate(options)
+                   if option.rpartition('>>>')[2].strip() != PLACEHOLDER_VALUE]
+        order = movable[:]
+        random.Random(f"{seed}/{name}").shuffle(order)
+        moved = options[:]
+        for place, source in zip(movable, order):
+            moved[place] = options[source]
+        return f"@@{{{match[1]}:{mark}{'|'.join(moved)}}}@@"
+
+    return FIELD_RE.sub(shuffled, text)
 
 
 def _as_text(description) -> str:

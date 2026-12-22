@@ -37,6 +37,7 @@ from ipaddress import (
 from . import params
 from .engine import get_engine, engine_name_of_project, EngineError, SwitchModesUnsupported
 from .form_spec import FIELD_RE as _FORM_SPEC_FIELD_RE, form_fields as _form_fields
+from .form_spec import shuffled_choices  # noqa: F401 (re-exported for the labs)
 from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoMachine, InfoLab, InfoInterface,
                      InfoSwitch, TranslatedText, _tt_hash_str)
 from .utils import log_error, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \

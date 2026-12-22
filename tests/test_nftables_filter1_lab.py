@@ -2,16 +2,17 @@
 with the hidden mirror, topology, the ops of the states (echo servers everywhere, flushed rulesets,
 the solve states), the multi-pass grading contract with synthetic outputs (nothing done: 0, the
 firewall of m1 alone: 100, that of m4 alone: 40 and the bonus, the reference solution: 140 and
-the bonus, each question of m4 alone, the "blocked" elements of m1 waiting for their witness, the
-two loads of m4, rule order, variants of the syntax, partial and wrong answers), texts, instructor
-fragments, the English translations, English identifiers, and the replay of live captures.
+the bonus, each question alone and each one left out, the "blocked" elements of m1 waiting for
+their witness, the three loads of m4, rule order, variants of the syntax, partial and wrong
+answers), the forms (typed answers, the order of the options), texts, instructor fragments, hints,
+the English translations, English identifiers, and the replay of live captures.
 
 No Docker.  A ruleset is a list of named rules per chain (`Firewall`, one for m1, one for m4): its
 `nft -j list ruleset` is built from the generated data in the JSON shape of nftables 1.0.6, and the
 probes are answered by walking the same named rules, packet by packet (request through one chain,
 reply through the other, with the conntrack state a real kernel gives each packet): what the
 grader reads and what it probes cannot disagree.  `World` runs the commands of the clones in
-their order: the loads of m4 on its clone, the chains they open, the sets they empty.
+their order: the loads of m4 on its clone, the chains they open or close, the sets they empty.
 """
 import datetime
 import importlib.util
@@ -24,7 +25,11 @@ from types import SimpleNamespace
 import pytest
 
 from SRE import params
-from SRE.instructor_text import has_instructor
+from SRE.form_spec import field_chunks, form_fields, parse_form_description
+from SRE.hints import entry as hint_entry
+from SRE.informations import resolve_informations, resolve_text
+from SRE.instructor_text import HINT_CLASS, has_instructor, hint_levels, keep_fragments, markdown_to_html
+from SRE.instructor_text import strip_instructor as without_fragments
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src' / 'tools'))
@@ -119,7 +124,8 @@ class Firewall:
     rules of the two base chains in order (`None`: no such chain), `table=False` an empty ruleset,
     the other arguments spell variants.  `json()` is its `nft -j list ruleset`; `tcp()` / `udp()` /
     `ping()` are what the probes observe.  `opened` holds the hooks whose chains the grader emptied
-    and opened on the clone, `banned` the addresses in the fed set of the clone."""
+    and opened on the clone, `closed` those it gave the policy drop, `banned` the addresses in the fed
+    set of the clone."""
 
     def __init__(self, lab, d, host, input=None, output=None, table=True, policy='drop', out_policy='drop',
                  family='inet', variants=False, ct_states=('established', 'related'),
@@ -137,12 +143,19 @@ class Firewall:
         self.banned_now = tuple(banned_now)         # banned on the real machine while it was listed
         self.banned = set()                         # banned on the clone
         self.opened = set()                         # hooks emptied and opened on the clone
+        self.closed = set()                         # hooks given the policy drop on the clone
+
+    def policy_of(self, hook):
+        """The policy of the base chain of *hook* where the ruleset is loaded now."""
+        if hook in self.opened:
+            return 'accept'
+        return 'drop' if hook in self.closed else self.policy if hook == 'input' else self.out_policy
 
     # -- behaviour: one packet through one chain ------------------------------------------
 
     def chain(self, hook, pkt):
         """'accept' / 'drop' / 'reject': the verdict of the chain of *hook* for *pkt*."""
-        rules, policy = (self.input, self.policy) if hook == 'input' else (self.output, self.out_policy)
+        rules = self.input if hook == 'input' else self.output
         if not self.table or rules is None or hook in self.opened:
             return 'accept'
         prefix = 'in_' if hook == 'input' else 'out_'
@@ -150,7 +163,7 @@ class Firewall:
             verdict = getattr(self, prefix + name)(pkt)
             if verdict is not None:
                 return verdict
-        return policy
+        return self.policy_of(hook)
 
     def in_ban_drop(self, p):
         return 'drop' if p.src in self.banned else None
@@ -183,6 +196,12 @@ class Firewall:
     def in_icmp(self, p):
         return 'accept' if p.proto == 'echo-reply' else None
 
+    def in_ping(self, p):
+        return 'accept' if p.proto in ('echo-request', 'echo-reply') else None      # too wide for question 4
+
+    def in_any(self, p):
+        return 'accept'
+
     def in_udp(self, p):
         return 'accept' if p.proto == 'udp' and p.src == self.lab.UDP_SERVER else None
 
@@ -212,6 +231,9 @@ class Firewall:
 
     def out_web_set(self, p):
         return 'accept' if p.proto == 'tcp' and p.dport in self.ports else None
+
+    def out_set_port(self, p):                      # the added port named by a rule, not by the set
+        return 'accept' if p.proto == 'tcp' and p.dport == self.lab.SET_PORT else None
 
     def out_udp(self, p):
         return 'accept' if p.proto == 'udp' and p.dport in self.lab.UDP_PORTS else None
@@ -260,8 +282,13 @@ class Firewall:
     # -- the listing ----------------------------------------------------------------------
 
     def listing(self):
-        """`nft list ruleset`: only its being empty or not matters to the grader."""
-        return f"table {self.family} filter {{\n}}\n" if self.table else ""
+        """`nft list ruleset`, without the rules: the grader reads the base chains and their policy."""
+        if not self.table:
+            return ""
+        chains = [f"\tchain {name} {{\n\t\ttype filter hook {hook} priority filter; policy {self.policy_of(hook)};\n\t}}\n"
+                  for hook, name, rules in (('input', self.lab.CHAIN, self.input), ('output', self.lab.OUT_CHAIN, self.output))
+                  if rules is not None]
+        return f"table {self.family} filter {{\n{''.join(chains)}}}\n"
 
     def _expr(self, hook, name):
         lab, d = self.lab, self.d
@@ -280,6 +307,8 @@ class Firewall:
                 'ct': [states(self.ct_states), accept],
                 'lo': [_match(_meta("iifname" if self.variants else "iif"), "lo"), accept],
                 'icmp': [_match(_payload("icmp", "type"), "echo-reply"), accept],
+                'ping': [_match(_payload("ip", "protocol"), "icmp"), accept],
+                'any': [{"counter": {"packets": 3, "bytes": 180}}, accept],
                 'udp': [_match(_payload("ip", "saddr"), ip(lab.UDP_SERVER)),
                         _match(_payload("ip", "protocol"), "udp") if self.variants else _match(_meta("l4proto"), "udp"), accept],
                 'reject': [_match(_payload("ip", "saddr"), ip(lab.REJECTED)),
@@ -294,6 +323,7 @@ class Firewall:
             'echo': [_match(_payload("icmp", "type"), "echo-request"), accept],
             'web': [_match(_payload("tcp", "dport"), lab.CLOSED_PORT), accept],
             'web_set': [_match(_payload("tcp", "dport"), "@" + lab.PORT_SET), accept],
+            'set_port': [_match(_payload("tcp", "dport"), lab.SET_PORT), accept],
             'udp': [_match(_payload("udp", "dport"), {"set": list(lab.UDP_PORTS)}), accept],
             'reject': [{"reject": {"type": "icmpx", "expr": "port-unreachable"}}],
         }[name]
@@ -399,7 +429,8 @@ _CURL = re.compile(r"curl -s -m \d+ http://([0-9.]+):(\d+)/")
 _NC = re.compile(r"printf x \| nc -u -w \d+ ([0-9.]+) (\d+)")
 _TCP = re.compile(r"/dev/tcp/([0-9.]+)/(\d+)")
 _PING = re.compile(r"ping -c \d+ -W \d+ ([0-9.]+)")
-_OPEN_CHAIN = re.compile(r"^nft flush chain inet filter (input|output)$")
+_OPEN_CHAIN = re.compile(r"^nft flush chain (?:inet|ip) filter (input|output)$")
+_CLOSE_CHAIN = re.compile(r"^nft 'chain (?:inet|ip) filter (input|output) \{ policy drop; \}'$")
 
 
 class World:
@@ -427,11 +458,15 @@ class World:
             if command == 'nft list ruleset':
                 return (fw.listing() if self.clone_loaded else ""), 0
             if 'base64 -d | nft -f -' in command:       # the transplant: the listing as it is
-                fw.opened, fw.banned = set(), set(fw.banned_now)
+                fw.opened, fw.closed, fw.banned = set(), set(), set(fw.banned_now)
                 return "", 0
             m = _OPEN_CHAIN.match(command)
             if m:
                 fw.opened.add(m.group(1))
+                return "", 0
+            m = _CLOSE_CHAIN.match(command)
+            if m:
+                fw.closed.add(m.group(1))
                 return "", 0
             if command.startswith('nft flush set '):
                 fw.banned = set()
@@ -473,8 +508,9 @@ class World:
         return None
 
 
-def _grade_passes(lab, data, run, cheat='final', instructor_mode=False):
-    """Multi-pass grade() like run_tests(): *run(machine, command, step)* gives each output."""
+def _grade_passes(lab, data, run, cheat='final', instructor_mode=False, answers=None, hints=()):
+    """Multi-pass grade() like run_tests(): *run(machine, command, step)* gives each output.  The
+    answers are those of the state *cheat*, or *answers*; *hints*: the hints taken."""
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
     if instructor_mode:
@@ -484,13 +520,16 @@ def _grade_passes(lab, data, run, cheat='final', instructor_mode=False):
         marker.unlink()
     ns = lab.NetScheme(data=data, running_lab_name=name)
     grade = lab.Grade(net_scheme=ns)
+    grade._hints = [dict(e) for e in hints]
     keys = None
     while grade.step <= grade.max_step:
         grade.reset_before_grade()
         grade.grade()
         current = {(m, s): list(cmds) for (m, s), cmds in grade.get_tests().items()}
         if keys is None:
-            if cheat:
+            if answers is not None:
+                grade._answers = dict(answers)
+            elif cheat:
                 grade._answers = dict(grade.get_cheat_answers(cheat) or {})
         else:
             # a command may join a later step once the ruleset is known (the load on the clone, the
@@ -507,13 +546,15 @@ def _grade_passes(lab, data, run, cheat='final', instructor_mode=False):
     return grade, ns
 
 
-def _simulate(lab, data, tmp_pub_dir, m1=None, m4=None, instructor_mode=False, cheat='final', clone_loaded=True):
+def _simulate(lab, data, tmp_pub_dir, m1=None, m4=None, instructor_mode=False, cheat='final', clone_loaded=True,
+              answers=None, hints=()):
     """The evaluation of a project whose firewalls are *m1* and *m4* (default: the reference
     solution; `empty(lab, data, host)` for a fresh machine): returns (grade, net_scheme, world)."""
     m1 = m1_fw(lab, data) if m1 is None else m1
     m4 = m4_fw(lab, data) if m4 is None else m4
     world = World(lab, data, m1, m4, clone_loaded=clone_loaded)
-    grade, ns = _grade_passes(lab, data, world.run, cheat=cheat, instructor_mode=instructor_mode)
+    grade, ns = _grade_passes(lab, data, world.run, cheat=cheat, instructor_mode=instructor_mode, answers=answers,
+                              hints=hints)
     return grade, ns, world
 
 
@@ -529,9 +570,13 @@ def _totals(grade):
 
 def _part(grade, number, forms=True):
     """The points of part *number* (without the form elements when *forms* is false: the forms are
-    filled by the cheat answers whatever the ruleset)."""
+    filled by the cheat answers whatever the ruleset; `q_port_set` is read on the machine)."""
     return sum(e.grade for e in grade.get_grade_list()
-               if str(e.grade_part) == f'part{number}' and (forms or not str(e.title).startswith('q_')))
+               if str(e.grade_part) == f'part{number}' and (forms or not _is_form(e)))
+
+
+def _is_form(element):
+    return str(element.title).startswith('q_') and str(element.title) != 'q_port_set'
 
 
 def _parts(grade, numbers, forms=True):
@@ -544,7 +589,9 @@ def _short(grade):
 
 EARLIER = range(1, 10)          # the parts of questions 1 to 9, on m1: 100 points
 LATER = range(10, 15)           # the parts of questions 10 to 14, on m4: 40 points and the bonus
-FULL = {10: 14, 11: 7, 12: 5, 13: 8, 14: 5}     # the points of each later part, its form left out
+FULL_9 = {1: 0, 2: 6, 3: 8, 4: 10, 5: 8, 6: 9, 7: 14, 8: 18, 9: 10}     # the points of each part of m1, its form left out
+FULL = {10: 14, 11: 7, 12: 6, 13: 8, 14: 5}                             # ... and of each part of m4
+ALONE = {3: ['lo'], 4: ['icmp'], 5: ['udp'], 6: ['reject'], 7: ['ct'], 8: ['open'], 9: ['jump']}    # question: its rules
 
 
 # ---------------------------------------------------------------------------
@@ -576,10 +623,26 @@ def test_data_generation_and_round_trip(lab, data):
         assert not other.nets.ext.overlaps(lab.IPv4Network("10.0.0.0/16"))
 
 
+def test_a_project_started_before_the_drawn_fields(lab, data, tmp_pub_dir):
+    """Its data.json has no ping size nor order of the options: ping's own size, the order written."""
+    stored = json.loads(data.to_json())
+    del stored['data']['log_ping_size'], stored['data']['choice_seed']
+    old = lab.Data.from_json(json.dumps(stored))
+    assert (old.log_ping_size, old.choice_seed) == (56, 0) and old.ips.m1 == data.ips.m1
+    grade, _, _ = _simulate(lab, old, tmp_pub_dir)
+    assert _totals(grade) == (140, 6) and _order_of_the_options(lab, old) == WRITTEN_ORDER
+    assert json.loads(grade.get_cheat_answers('solve_part9')[_form(grade, 'dropped_bytes').question_hash]) == {
+        "dropped_bytes": "1680"}
+    draws = [lab.Data.generate() for _ in range(5)]
+    assert all(100 <= d.log_ping_size <= 900 and d.choice_seed > 0 for d in draws)
+    assert len({d.log_ping_size for d in draws}) > 1 and len({d.choice_seed for d in draws}) > 1
+
+
 def test_constants(lab):
     """Two firewalls; the steps of the evaluation in order; the machines of questions 10 to 14."""
     assert (lab.FIREWALL, lab.SECOND_FIREWALL) == ('m1', 'm4')
-    assert 1 < lab.LOAD_STEP < lab.PROBE_STEP < lab.SET_LOAD_STEP < lab.SET_PROBE_STEP < lab.TRAP_STEP < lab.BAN_STEP
+    assert (1 < lab.LOAD_STEP < lab.PROBE_STEP < lab.SET_LOAD_STEP < lab.SET_PROBE_STEP < lab.TRAP_STEP < lab.BAN_STEP
+            < lab.PORT_LOAD_STEP < lab.PORT_PROBE_STEP)
     assert {lab.FORBIDDEN, lab.BLOCKED_HOST, lab.BLOCKED_NET_HOST}.isdisjoint({'m1', 'm4', 'gw'})
     assert lab.UDP_SERVER == 'ext1' and lab.REJECTED == 'm2'
     assert lab.SET_PORT not in (lab.OPEN_PORT, lab.CLOSED_PORT) and lab.SET_PORT in lab.HTTP_PORTS
@@ -691,25 +754,55 @@ def test_final_ops(lab, data):
 
 
 def test_solve_state_ops(lab, data):
-    """Each solve state writes one firewall: m1 for questions 1 to 9, m4 for one question of 10 to
-    14 (12 with the chain of 10), declaring again the table and chain it needs."""
+    """Each solve state writes the work of one question, declaring again the table and the chain it
+    needs; on m1 without a policy, so that the one in place is kept."""
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
     destroy = "nft destroy chain inet filter output"
+    before_the_jump = ("h=$(nft -a list chain inet filter input | awk '/jump logdrop/ {{print $NF; exit}}'); if [ -n \"$h\" ]; "
+                       "then nft insert rule inet filter input handle $h {rule}; else nft add rule inet filter input {rule}; fi")
+
+    def appended(commands):
+        return [before_the_jump.format(rule=c.removeprefix('nft add rule inet filter input ')) for c in commands]
+
+    assert ns.cmds_chain() == ["nft add table inet filter",
+                               "nft 'add chain inet filter input { type filter hook input priority 0; }'"]
     expected = {
-        'solve_part1_9': ('m1', ['nft flush ruleset'] + ns.cmds_m1()),
+        'solve_part2': ('m1', ns.cmds_policy()),
+        'solve_part3': ('m1', ns.cmds_chain() + appended(ns.cmds_lo())),
+        'solve_part4': ('m1', ns.cmds_chain() + appended(ns.cmds_icmp())),
+        'solve_part5': ('m1', ns.cmds_chain() + appended(ns.cmds_udp_server())),
+        'solve_part6': ('m1', ns.cmds_chain() + appended(ns.cmds_reject())),
+        'solve_part7': ('m1', ns.cmds_chain() + ns.cmds_established()),         # inserted at the head
+        'solve_part8': ('m1', ns.cmds_chain() + ns.cmds_open_port()),           # this one too
+        'solve_part9': ('m1', ns.cmds_chain() + ns.cmds_log()),
         'solve_part10': ('m4', ns.cmds_table() + [destroy] + ns.cmds_output()),
         'solve_part11': ('m4', ns.cmds_table() + ns.cmds_input_chain() + ns.cmds_blocklist()),
-        'solve_part12': ('m4', ns.cmds_table() + [destroy] + ns.cmds_output() + ns.cmds_port_set()),
+        'solve_part12': ('m4', ns.cmds_table() + ns.cmds_port_set_alone()),
         'solve_part13': ('m4', ns.cmds_table() + ns.cmds_input_chain() + ns.cmds_allowed()),
         'solve_part14': ('m4', ns.cmds_table() + ns.cmds_input_chain() + ns.cmds_ban()),
     }
+    assert not _state_ops(ns, 'solve_part1')            # a form alone: its cheat answers
     for state, (machine, cmds) in expected.items():
         ops = _state_ops(ns, state)
         assert list(ops) == [(1, machine)] and _cmds(ops, 1, machine) == cmds, state
+    for state in ['solve_part1', *expected]:
         method = getattr(lab.NetScheme, state)
         assert method._is_sre_state and not method._sre_state_user_allowed, state
         assert _text(method._sre_state_description) and _text(method._sre_state_description, 'en'), state
     assert _text(lab.NetScheme.final._sre_state_description, 'en').startswith('Complete solution')
+
+
+def test_the_port_set_with_or_without_question_10(lab, data):
+    """The commands of solve_part12: the chain without a policy, the set, then the rule of question 10
+    replaced where it is, a rule inserted where there is none, nothing when it is there already."""
+    chain, create, first, rule, second = lab.NetScheme(data=data, running_lab_name=_running_name()).cmds_port_set_alone()
+    assert chain == "nft 'add chain inet filter output { type filter hook output priority 0; }'"
+    assert (create, first, second) == ("nft 'add set inet filter web_ports { type inet_service; }'",
+                                       "nft 'add element inet filter web_ports { 80 }'",
+                                       "nft 'add element inet filter web_ports { 8888 }'")
+    assert rule.startswith("nft list chain inet filter output | grep -q 'tcp dport @web_ports accept' || {")
+    assert "then nft replace rule inet filter output handle $h tcp dport @web_ports accept" in rule
+    assert "else nft insert rule inet filter output tcp dport @web_ports accept" in rule
 
 
 # ---------------------------------------------------------------------------
@@ -733,6 +826,7 @@ def test_grading_nothing_done(lab, data, tmp_pub_dir):
     assert [c for c, _ in tests[('m1_h', 2)]] == ['nft flush ruleset']
     assert [c for c, _ in tests[('m4_h', 2)]] == ['nft flush ruleset']
     assert [c for c, _ in tests[('m4_h', 4)]] == ['nft flush ruleset']
+    assert [c for c, _ in tests[('m4_h', 8)]] == ['nft flush ruleset']
     assert grade.get_errors() == []
 
 
@@ -741,9 +835,11 @@ def test_grading_everything_done(lab, data, tmp_pub_dir):
     assert not _short(grade), _short(grade)
     assert _totals(grade) == (140, 6)
     tests = grade.get_tests()
-    assert grade.max_step == 7 and grade.get_errors() == []
+    assert grade.max_step == 9 and grade.get_errors() == []
     m1_load = [c for c, _ in tests[('m1_h', 2)]]
-    assert m1_load[0] == 'nft flush ruleset' and 'base64 -d | nft -f -' in m1_load[1] and len(m1_load) == 2
+    # m1: its input chain given the policy drop, whatever the one the student wrote
+    assert m1_load[0] == 'nft flush ruleset' and 'base64 -d | nft -f -' in m1_load[1]
+    assert m1_load[2:] == ["nft 'chain inet filter input { policy drop; }'"]
     # load A of m4: its input chains emptied and opened; load B: its output chains, and its fed set emptied
     load_a, load_b = [c for c, _ in tests[('m4_h', 2)]], [c for c, _ in tests[('m4_h', 4)]]
     assert load_a[0] == 'nft flush ruleset' and 'base64 -d | nft -f -' in load_a[1]
@@ -751,7 +847,10 @@ def test_grading_everything_done(lab, data, tmp_pub_dir):
     assert load_b[0] == 'nft flush ruleset' and load_b[1] == load_a[1]
     assert load_b[2:] == ['nft flush chain inet filter output', "nft 'chain inet filter output { policy accept; }'",
                           'nft flush set inet filter banned']
-    assert {m for (m, s) in tests if s in (2, 4)} == {'m1_h', 'm4_h'}
+    # load C (question 12 alone): its input chains opened, its output chains given the policy drop
+    load_c = [c for c, _ in tests[('m4_h', 8)]]
+    assert load_c == load_a + ["nft 'chain inet filter output { policy drop; }'"]
+    assert {m for (m, s) in tests if s in (2, 4, 8)} == {'m1_h', 'm4_h'}
     assert {m: len(c) for (m, s), c in tests.items() if s == 3} == {
         'm1_h': 9, 'm2_h': 3, 'm3_h': 3, 'ext1_h': 3, 'm4_h': 7, 'ext2_h': 1}
     assert {m: len(c) for (m, s), c in tests.items() if s == 5} == {
@@ -759,6 +858,7 @@ def test_grading_everything_done(lab, data, tmp_pub_dir):
     # the bonus: one connection to the trap port, then two probes (and the listing of the clone)
     assert {m: len(c) for (m, s), c in tests.items() if s == 6} == {'ext1_h': 1}
     assert {m: len(c) for (m, s), c in tests.items() if s == 7} == {'m4_h': 1, 'ext1_h': 1, 'm3_h': 1}
+    assert {m: len(c) for (m, s), c in tests.items() if s == 9} == {'m4_h': 2}          # the listing, the port of the set
     assert not any(m in lab.VISIBLE_MACHINES and m not in ('m1', 'm4') for (m, s) in tests)   # the firewalls are read, never probed
     # every probe of m1 aims at m1 or leaves it, every other one at m4 or leaves it
     for machine, step, command in world.commands:
@@ -775,9 +875,12 @@ def test_m1_alone_is_worth_100(lab, data, tmp_pub_dir):
     grade, _, _ = _simulate(lab, data, tmp_pub_dir, m4=empty(lab, data, 'm4'))
     assert _parts(grade, EARLIER) == 100
     assert [_part(grade, n, forms=False) for n in LATER] == [0, 0, 0, 0, 0]
-    assert _totals(grade) == (100 + 2 + 2 + 1 + 1, 1)            # the forms of questions 10 to 14
-    grade, _, _ = _simulate(lab, data, tmp_pub_dir, m4=empty(lab, data, 'm4'), cheat='solve_part1_9')
-    assert _totals(grade) == (100, 0)                             # the cheat answers of that state: forms 1 to 9
+    assert _totals(grade) == (100 + 2 + 2 + 1, 1)                # the forms of questions 10, 11, 13 and 14
+    answers = {}
+    for number in EARLIER:
+        answers.update(grade.get_cheat_answers(f'solve_part{number}') or {})
+    grade, _, _ = _simulate(lab, data, tmp_pub_dir, m4=empty(lab, data, 'm4'), answers=answers)
+    assert _totals(grade) == (100, 0)                             # the cheat answers of those states: forms 1 to 9
 
 
 def test_m4_alone_is_worth_40_and_the_bonus(lab, data, tmp_pub_dir):
@@ -787,12 +890,50 @@ def test_m4_alone_is_worth_40_and_the_bonus(lab, data, tmp_pub_dir):
     assert _parts(grade, EARLIER, forms=False) == 0
 
 
+def test_each_question_of_m1_alone(lab, data, tmp_pub_dir):
+    """Each question of m1 done alone gives its own points and nothing elsewhere, whatever the policy
+    of the chain its author created: the evaluation puts the policy drop on the copy."""
+    for number, rules in ALONE.items():
+        grade, _, _ = _simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, input=rules, policy='accept'), empty(lab, data, 'm4'))
+        assert {n: _part(grade, n, forms=False) for n in EARLIER} == \
+               {n: (FULL_9[n] if n == number else 0) for n in EARLIER}, (number, _grades(grade))
+        # the policy drop beside it: question 2 is done too
+        grade, _, _ = _simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, input=rules), empty(lab, data, 'm4'))
+        assert {n: _part(grade, n, forms=False) for n in EARLIER} == \
+               {n: (FULL_9[n] if n in (2, number) else 0) for n in EARLIER}, (number, _grades(grade))
+
+
+def test_one_question_of_m1_left_out_costs_only_its_part(lab, data, tmp_pub_dir):
+    for number, rules in ALONE.items():
+        m1 = m1_fw(lab, data, input=[r for r in INPUT_9 if r not in rules])
+        grade, _, _ = _simulate(lab, data, tmp_pub_dir, m1)
+        assert {n: _part(grade, n, forms=False) for n in EARLIER} == {**FULL_9, number: 0}, (number, _short(grade))
+    grade, _, _ = _simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, policy='accept'))
+    assert {n: _part(grade, n, forms=False) for n in EARLIER} == {**FULL_9, 2: 0}, _short(grade)
+    assert _grades(grade)['policy_drop'] == (0, 4) and _grades(grade)['base_chain'] == (0, 2)
+
+
+def test_the_stateful_rule_does_not_answer_questions_4_and_5(lab, data, tmp_pub_dir):
+    """`ct state established,related accept` lets in the replies to the pings and to the UDP of m1: the
+    points of questions 4 and 5 wait for a rule about their own protocol."""
+    grades = _grades(_simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, input=['ct']), empty(lab, data, 'm4'))[0])
+    for title in ('ping_out', 'ping_in_blocked', 'icmp_rule', 'udp_from_server', 'udp_rule'):
+        assert grades[title][0] == 0, title
+    # a rule on the whole protocol lets the replies in: the pings of m1 count, m1 answers those of m2
+    grades = _grades(_simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, input=['ping']), empty(lab, data, 'm4'))[0])
+    assert grades['ping_out'] == (5, 5) and grades['ping_in_blocked'] == (0, 3) and grades['icmp_rule'] == (0, 2)
+    # so does a rule without any protocol
+    grades = _grades(_simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, input=['any']), empty(lab, data, 'm4'))[0])
+    assert grades['ping_out'] == (5, 5) and grades['udp_from_server'] == (4, 4) and grades['udp_rule'] == (0, 2)
+
+
 def test_each_question_of_m4_alone(lab, data, tmp_pub_dir):
-    """Each question of m4 done alone (12 with the chain of 10) gives its own points and nothing
-    elsewhere: the parts the solve states prove live."""
+    """Each question of m4 done alone gives its own points and nothing elsewhere: the parts the solve
+    states prove live."""
     cases = [
         (dict(input=None, output=OUTPUT_10), {10}),
         (dict(input=['blocklist'], output=None), {11}),
+        (dict(input=None, output=['web_set'], out_policy='accept'), {12}),
         (dict(input=None, output=OUTPUT_FULL), {10, 12}),
         (dict(input=['allowed', 'ports_drop'], output=None), {13}),
         (dict(input=['ban_drop', 'trap'], output=None), {14}),
@@ -802,6 +943,43 @@ def test_each_question_of_m4_alone(lab, data, tmp_pub_dir):
         assert {n: _part(grade, n, forms=False) for n in LATER} == {n: (FULL[n] if n in parts else 0) for n in LATER}, \
             (arguments, _short(grade))
         assert _parts(grade, EARLIER, forms=False) == 0
+
+
+def test_question_12_without_question_10(lab, data, tmp_pub_dir):
+    """An output chain of policy accept refuses nothing: the port counts when the rule of the set lets it
+    through the copy, given the policy drop."""
+    def grades(**arguments):
+        return _grades(_simulate(lab, data, tmp_pub_dir, m1=empty(lab, data, 'm1'),
+                                 m4=m4_fw(lab, data, input=None, **arguments))[0])
+    alone = grades(output=['web_set'], out_policy='accept', ports=(80,))        # the port not added yet
+    assert alone['port_set_works'] == (0, 3) and alone['q_port_set'] == (0, 1)
+    empty_chain = grades(output=[], out_policy='accept')                        # everything goes out, no rule
+    assert empty_chain['port_set_works'] == (0, 3) and empty_chain['out_policy'] == (0, 2)
+    named = grades(output=['set_port'], out_policy='accept')                    # the port opened by a rule, no set
+    assert named['port_set_works'] == (0, 3) and named['q_port_set'] == (0, 1)
+    both = grades(output=['web_set', 'set_port'], out_policy='accept')          # by the set and by a rule
+    assert both['port_set_works'] == (3, 3) and both['q_port_set'] == (0, 1)
+    # a copy that could not be given the policy drop lets everything out: it proves nothing
+    world = World(lab, data, empty(lab, data, 'm1'), m4_fw(lab, data, input=None, output=['web_set'], out_policy='accept'))
+    grade, _ = _grade_passes(lab, data, lambda m, c, s: ("", 1) if 'policy drop' in c else world.run(m, c, s))
+    assert _grades(grade)['port_set_works'] == (0, 3)
+
+
+def test_an_archive_of_before_is_graded_as_before(lab, data, tmp_pub_dir):
+    """An archive has none of the commands added on 2026-12-22 (the policies set on the copies, the third
+    load of m4): the grader reads placeholders and the listing of the copy, as the student left it."""
+    def before(m1, m4):
+        world = World(lab, data, m1, m4)
+
+        def run(machine, command, step):
+            return ("", 0) if step >= lab.PORT_LOAD_STEP or 'policy drop' in command else world.run(machine, command, step)
+        return _grade_passes(lab, data, run, cheat=None, answers={})[0]
+
+    forms = {t: v for t, v in _short(before(m1_fw(lab, data), m4_fw(lab, data))).items()}
+    assert set(forms) == {t for t in _grades(before(empty(lab, data, 'm1'), empty(lab, data, 'm4')))
+                          if t.startswith('q_') and t != 'q_port_set'}
+    grades = _grades(before(m1_fw(lab, data, policy='accept'), m4_fw(lab, data)))
+    assert grades['lo_works'] == (0, 5) and grades['port_open'] == (0, 12) and grades['lo_rule'] == (3, 3)
 
 
 def test_the_two_loads_keep_the_questions_of_m4_apart(lab, data, tmp_pub_dir):
@@ -816,10 +994,10 @@ def test_the_two_loads_keep_the_questions_of_m4_apart(lab, data, tmp_pub_dir):
     assert {n: _part(grade, n, forms=False) for n in (11, 13, 14)} == {11: 7, 13: 8, 14: 5}, _short(grade)
     # ext2 blocklisted by mistake: its replies would no longer get in, but question 10 sees an open input
     grade, _, _ = _simulate(lab, data, tmp_pub_dir, m4=m4_fw(lab, data, blocklist=('ext3', 'guest', 'ext2')))
-    assert _part(grade, 10, forms=False) == 14 and _part(grade, 12, forms=False) == 5, _short(grade)
+    assert _part(grade, 10, forms=False) == 14 and _part(grade, 12, forms=False) == 6, _short(grade)
     # an input policy drop with nothing else: question 10 is whole
     grade, _, _ = _simulate(lab, data, tmp_pub_dir, m4=m4_fw(lab, data, input=[], policy='drop'))
-    assert _part(grade, 10, forms=False) == 14 and _part(grade, 12, forms=False) == 5, _short(grade)
+    assert _part(grade, 10, forms=False) == 14 and _part(grade, 12, forms=False) == 6, _short(grade)
     # ... and nothing of m4 reaches m1
     for m4 in (m4_fw(lab, data, output=[]), m4_fw(lab, data, input=[], policy='drop')):
         assert _parts(_simulate(lab, data, tmp_pub_dir, m4=m4)[0], EARLIER) == 100
@@ -859,9 +1037,9 @@ def test_each_blocked_element_waits_for_its_witness(lab, data, tmp_pub_dir):
     for name, rules, points in cases:
         grade, _, _ = _simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, input=rules), empty(lab, data, 'm4'))
         assert _grades(grade)[name] == (points, points), (name, rules)
-        # the witness without the drop policy: nothing is blocked, nothing counts
-        grade, _, _ = _simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, input=rules, policy='accept'), empty(lab, data, 'm4'))
-        assert _grades(grade)[name][0] == 0, (name, 'accept')
+        # a rule that lets everything in beside it: nothing is blocked, nothing counts
+        grade, _, _ = _simulate(lab, data, tmp_pub_dir, m1_fw(lab, data, input=rules + ['any']), empty(lab, data, 'm4'))
+        assert _grades(grade)[name][0] == 0, (name, 'any')
 
 
 def test_rule_order_matters(lab, data, tmp_pub_dir):
@@ -881,7 +1059,7 @@ def test_rule_order_matters(lab, data, tmp_pub_dir):
                                                                                'allowed']))
     grades = _grades(grade)
     assert grades['allowed_set'] == (2, 2) and grades['allowed_pairs'] == (0, 4) and grades['allowed_only'] == (0, 2)
-    assert {n: _part(grade, n, forms=False) for n in (10, 11, 12, 14)} == {10: 14, 11: 7, 12: 5, 14: 5}
+    assert {n: _part(grade, n, forms=False) for n in (10, 11, 12, 14)} == {10: 14, 11: 7, 12: 6, 14: 5}
     # the pairs without the drop: an open machine answers everybody, the pairs count for nothing
     grade, _, _ = _simulate(lab, data, tmp_pub_dir, m4=m4_fw(lab, data, input=['ban_drop', 'trap', 'blocklist', 'allowed']))
     grades = _grades(grade)
@@ -934,10 +1112,9 @@ def test_partial_rulesets(lab, data, tmp_pub_dir):
     order = ['open', 'ct', 'lo', 'icmp', 'udp', 'jump', 'reject']
     grades = _grades(_simulate(lab, data, tmp_pub_dir, m1_fw(lab, d, input=order))[0])
     assert grades['log_jump'] == (2, 3) and grades['reject_m2'] == (0, 4)
-    # policy accept with the same rules: the firewall does not filter, the positive probes do not count
-    grades = _grades(_simulate(lab, data, tmp_pub_dir, m1_fw(lab, d, policy='accept'))[0])
+    # the rules without a chain on the hook (a chain created without its `type` line): nothing filters
+    grades = _grades(_simulate(lab, data, tmp_pub_dir, m1_fw(lab, d, input=None))[0])
     assert grades['policy_drop'] == (0, 4) and grades['lo_works'] == (0, 5) and grades['port_open'] == (0, 12)
-    assert grades['lo_rule'] == (3, 3) and grades['reject_rule'] == (2, 2)
 
 
 def test_the_steps_of_question_10(lab, data, tmp_pub_dir):
@@ -951,7 +1128,8 @@ def test_the_steps_of_question_10(lab, data, tmp_pub_dir):
         (dict(output=OUTPUT_10, out_policy='accept'), dict(out_whitelist=(3, 3), out_policy=(0, 2), out_lo=(1, 1))),
         (dict(output=OUTPUT_10, out_policy='drop'), dict(out_whitelist=(3, 3), out_policy=(2, 2), out_lo=(1, 1))),
         (dict(output=OUTPUT_FULL, out_policy='accept'), dict(out_policy=(0, 2), out_lo=(1, 1), port_set_works=(3, 3))),
-        (dict(output=OUTPUT_FULL[:-1], out_policy='accept'), dict(out_lo=(0, 1), port_set_works=(0, 3))),   # filters nothing
+        # filters nothing: question 12 is graded with the policy drop of the copy
+        (dict(output=OUTPUT_FULL[:-1], out_policy='accept'), dict(out_lo=(0, 1), port_set_works=(3, 3))),
     ]
     for arguments, expected in states:
         grade, _, _ = _simulate(lab, data, tmp_pub_dir, m4=m4_fw(lab, data, **arguments))
@@ -994,52 +1172,129 @@ def test_one_later_feature_missing_costs_only_its_own_elements(lab, data, tmp_pu
 # ---------------------------------------------------------------------------
 
 
+def _form(grade, field):
+    """The question whose form holds *field*."""
+    return next(q for q in grade.get_questions_ordered() if any(f['name'] == field for f in getattr(q, 'fields', [])))
+
+
+def _regrade(grade, field, **answers):
+    """The grades once the form of *field* holds the cheat answers of `final` changed by *answers*."""
+    question = _form(grade, field)
+    cheat = json.loads(grade.get_cheat_answers('final')[question.question_hash])
+    assert set(answers) <= set(cheat)
+    grade._answers[question.question_hash] = json.dumps({**cheat, **answers})
+    grade.reset_before_grade()
+    grade.grade()
+    return _grades(grade)
+
+
 def test_form_answers(lab, data, tmp_pub_dir):
     grade, _, _ = _simulate(lab, data, tmp_pub_dir)
-    q1 = [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)][0]
-    answers = json.loads(grade._answers[q1.question_hash])
-    answers.update({"ttl_lan": " 64 ", "ttl_ext": "TTL=63", "client_ip": f"{_ip(data.ips.m1)}/24", "ruleset": "empty"})
-    grade._answers[q1.question_hash] = json.dumps(answers)
-    grade.reset_before_grade()
-    grade.grade()
-    assert _grades(grade)['q_before_typed'] == (4, 4) and _grades(grade)['q_before'] == (2, 2)
-    answers.update({"ttl_ext": "64", "client_ip": _ip(data.ips.gw_ext)})
-    grade._answers[q1.question_hash] = json.dumps(answers)
-    grade.reset_before_grade()
-    grade.grade()
-    assert _grades(grade)['q_before_typed'] == (1, 4) and _grades(grade)['q_before'] == (2, 2)
-    answers.update({"ruleset": "docker"})
-    grade._answers[q1.question_hash] = json.dumps(answers)
-    grade.reset_before_grade()
-    grade.grade()
-    assert _grades(grade)['q_before_typed'] == (1, 4) and _grades(grade)['q_before'] == (0, 2)
+    d = data
+    grades = _regrade(grade, 'ttl_lan', ttl_lan=" 64 ", ttl_ext="TTL=63", client_ip=f"{_ip(d.ips.m1)}/24")
+    assert grades['q_before_typed'] == (4, 4) and grades['q_before'] == (2, 2)
+    grades = _regrade(grade, 'ttl_lan', ttl_ext="64", client_ip=_ip(d.ips.gw_ext))
+    assert grades['q_before_typed'] == (1, 4) and grades['q_before'] == (2, 2)
+    grades = _regrade(grade, 'ttl_lan', client_ip_m2=_ip(d.ips.m1))
+    assert grades['q_before_typed'] == (4, 4) and grades['q_before'] == (0, 2)
+    # question 5: the address of ext1; `none` is what a client without an answer gets
+    for answer, points in ((f" {d.ips.ext1} ", 2), ("aucune", 0), ("none", 0), (_ip(d.ips.m1), 0), ("", 0)):
+        assert _regrade(grade, 'client_ip_ext1', client_ip_ext1=answer)['q_udp'] == (points, 2), answer
+    # question 6: a point for each exit code
+    for answers, points in ((dict(curl_from_m2="code 7"), 3), (dict(curl_from_m2="28"), 2), (dict(curl_from_m3="7"), 2),
+                            (dict(curl_from_m1="7"), 2), (dict(curl_from_m2="", curl_from_m3="", curl_from_m1=""), 0)):
+        assert _regrade(grade, 'curl_from_m2', **answers)['q_reject'] == (points, 3), answers
+    # question 10: the two exit codes go together, the third answer alone
+    for answers, points in ((dict(curl_drop="28", curl_reject="7"), 2), (dict(curl_drop="7"), 1), (dict(curl_reject="28"), 1),
+                            (dict(from_forbidden="no_route"), 1), (dict(curl_drop="7", from_forbidden=""), 0)):
+        assert _regrade(grade, 'curl_drop', **answers)['q_output'] == (points, 2), answers
+    # question 11: the element that holds the address of guest1, the replies the blocklist stops on m4
+    for answers, points in ((dict(guest_element=f" {d.nets.guest} "), 2), (dict(guest_element=_ip(d.ips.guest1)), 1),
+                            (dict(guest_element=str(d.ips.guest1)), 1), (dict(guest_element=str(d.nets.ext)), 1),
+                            (dict(curl_ext3="7"), 1), (dict(guest_element="x"), 1)):
+        assert _regrade(grade, 'guest_element', **answers)['q_blocklist'] == (points, 2), answers
+    assert _regrade(grade, 'curl_missing_pair', curl_missing_pair="0")['q_allowed'] == (0, 1)
+    for answer, points in ((str(d.ips.m3), 1), (_ip(d.ips.ext1), 0), ("m3", 0)):
+        assert _regrade(grade, 'banned_address', banned_address=answer)['q_ban'] == (points, 1), answer
     assert lab._same_ip('x', data.ips.m1) is False and lab._is_int('', 64) is False
-
-    def form(field):
-        return [q for q in grade.get_questions_ordered() if any(f['name'] == field for f in getattr(q, 'fields', []))][0]
-
-    # question 10: the two "what the program sees" answers go together, the third one alone
-    q10 = form('with_drop')
-    for answers, expected in (({"with_drop": "timeout", "with_reject": "refused", "from_forbidden": "synack_rejected"}, 2),
-                              ({"with_drop": "refused", "with_reject": "refused", "from_forbidden": "synack_rejected"}, 1),
-                              ({"with_drop": "timeout", "with_reject": "refused", "from_forbidden": "no_route"}, 1),
-                              ({}, 0)):
-        grade._answers[q10.question_hash] = json.dumps(answers)
-        grade.reset_before_grade()
-        grade.grade()
-        assert _grades(grade)['q_output'] == (expected, 2), answers
-    # question 11: the network without the flag, and the replies the blocklist stops on m4
-    q11 = form('own_connections')
-    for answers, expected in (({"no_interval": "refused", "own_connections": "replies_dropped"}, 2),
-                              ({"no_interval": "refused", "own_connections": "works"}, 1),
-                              ({"no_interval": "expanded", "own_connections": "replies_dropped"}, 1),
-                              ({"no_interval": "refused", "rule_place": "before_accept"}, 1)):    # the field of before
-        grade._answers[q11.question_hash] = json.dumps(answers)
-        grade.reset_before_grade()
-        grade.grade()
-        assert _grades(grade)['q_blocklist'] == (expected, 2), answers
     assert lab._set_pairs({'items': [{'concat': ['192.0.2.2', 80]}, {'concat': [8888, '192.0.2.3']}, {'concat': [1, 2]}, 7]}) == {
         ('192.0.2.2', 80), ('192.0.2.3', 8888)}
+
+
+@pytest.mark.parametrize('answer, right', [
+    ('S.', True), ('[S.]', True), ('Flags [S.]', True), ('Flags [S.],', True), (' s. ', True), ('SYN-ACK', True), ('SYN ACK', True),
+    ('S', False), ('[S]', False), ('R.', False), ('.', False), ('SYN', False), ('', False)])
+def test_the_flags_of_the_reply(lab, data, tmp_pub_dir, answer, right):
+    grade, _, _ = _simulate(lab, data, tmp_pub_dir)
+    assert _regrade(grade, 'reply_flags', reply_flags=answer)['q_policy'] == (4 * right, 4)
+
+
+def test_the_bytes_of_the_counter(lab, data, tmp_pub_dir):
+    """The 20 pings with their headers, and a few SYN of 60 bytes sent again meanwhile."""
+    grade, _, _ = _simulate(lab, data, tmp_pub_dir)
+    exact = 20 * (data.log_ping_size + 28)
+    for answer, right in ((exact, True), (f"{exact} bytes", True), (exact + 60, True), (exact + 300, True),
+                          (exact + 360, False), (exact + 1, False), (exact - 60, False), (20 * data.log_ping_size, False),
+                          (5 * (data.log_ping_size + 28), False), ('', False)):
+        assert _regrade(grade, 'dropped_bytes', dropped_bytes=str(answer))['q_log'] == (2 * right, 2), answer
+
+
+def test_the_answers_of_the_former_dropdowns_score_nothing(lab, data, tmp_pub_dir):
+    """A project started before the dropdowns became typed fields holds their answers under the former
+    names: the forms lose those points, the typed answers and the dropdown kept their own."""
+    grade, _, _ = _simulate(lab, data, tmp_pub_dir)
+    former = {
+        'ttl_lan': {"ttl_lan": "64", "ttl_ext": "63", "client_ip": _ip(data.ips.m1), "ruleset": "empty"},
+        'reply_flags': {"why": "replies_dropped"}, 'client_ip_ext1': {"ext1_queries": "yes"},
+        'curl_from_m2': {"from_m2": "refused", "from_m3": "timeout", "from_m1": "timeout"},
+        'dropped_bytes': {"where_logs": "nflog"},
+        'curl_drop': {"with_drop": "timeout", "with_reject": "refused", "from_forbidden": "synack_rejected"},
+        'guest_element': {"no_interval": "refused", "own_connections": "replies_dropped"},
+        'curl_missing_pair': {"pair_missing": "timeout"}, 'banned_address': {"ban_effect": "all_dropped"}}
+    answers = {_form(grade, field).question_hash: json.dumps(old) for field, old in former.items()}
+    grade, _, _ = _simulate(lab, data, tmp_pub_dir, answers=answers)
+    assert _short(grade) == {'q_before': (0, 2), 'q_policy': (0, 4), 'q_udp': (0, 2), 'q_reject': (0, 3), 'q_log': (0, 2),
+                             'q_output': (1, 2), 'q_blocklist': (0, 2), 'q_allowed': (0, 1), 'q_ban': (0, 1)}
+
+
+def test_the_policy_read_in_a_listing(lab):
+    chain = "\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n"
+    assert lab._policy_drop("table inet filter {\n" + chain + "}\n", 'input')
+    assert lab._policy_drop("table ip6 v6 {\n}\ntable ip filter {\n" + chain + "}\n", 'input')
+    assert not lab._policy_drop("table ip6 filter {\n" + chain + "}\n", 'input')                 # does not see IPv4
+    assert not lab._policy_drop("table inet filter {\n" + chain + "}\n", 'output')
+    assert not lab._policy_drop("table inet filter {\n" + chain.replace('policy drop', 'policy accept') + "}\n", 'input')
+    assert not lab._policy_drop('', 'input') and not lab._policy_drop(None, 'input')
+
+
+# the options of `from_forbidden` as the lab writes them
+WRITTEN_ORDER = ['synack_rejected', 'input_rejects', 'no_route']
+
+
+def _order_of_the_options(lab, data):
+    grade = lab.Grade(net_scheme=lab.NetScheme(data=data, running_lab_name=_running_name()))
+    grade.reset_before_grade()
+    grade.grade()
+    orders = []
+    for lang in ('fr', 'en'):
+        chunks = field_chunks(parse_form_description(_text(_form(grade, 'from_forbidden').description, lang)))
+        (select,) = [c for c in chunks if c.kind == 'select']
+        labels = {value: label for label, value in select.options}
+        assert 'SYN-ACK' in labels['synack_rejected']           # each label with its value
+        orders.append([value for _, value in select.options])
+    assert orders[0] == orders[1]                               # the same order in both languages
+    return orders[0]
+
+
+def test_the_order_of_the_options_is_drawn_per_project(lab, data):
+    def with_seed(seed):
+        stored = json.loads(data.to_json())
+        stored['data']['choice_seed'] = seed
+        return lab.Data.from_json(json.dumps(stored))
+    assert _order_of_the_options(lab, data) == _order_of_the_options(lab, data)     # from one evaluation to the next
+    orders = [_order_of_the_options(lab, with_seed(seed)) for seed in range(1, 25)]
+    assert all(sorted(order) == sorted(WRITTEN_ORDER) for order in orders)
+    assert {order.index('synack_rejected') for order in orders} == {0, 1, 2}
 
 
 def test_only_choice_answers_are_exo_only(lab, data, tmp_pub_dir):
@@ -1057,10 +1312,12 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
     grade, _, _ = _simulate(lab, data, tmp_pub_dir)
     cheat = grade.get_cheat_answers('final')
     forms = [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)]
-    assert len(forms) == 10
-    assert [f['name'] for q in forms[5:] for f in q.fields] == [
-        'with_drop', 'with_reject', 'from_forbidden', 'no_interval', 'own_connections', 'rules_changed', 'pair_missing',
-        'ban_effect']
+    assert [[f['name'] for f in q.fields] for q in forms] == [
+        ['ttl_lan', 'ttl_ext', 'client_ip', 'client_ip_m2'], ['reply_flags'], ['client_ip_ext1'],
+        ['curl_from_m2', 'curl_from_m3', 'curl_from_m1'], ['dropped_bytes'],
+        ['curl_drop', 'curl_reject', 'from_forbidden'], ['guest_element', 'curl_ext3'], ['curl_missing_pair'],
+        ['banned_address']]
+    assert [f['name'] for q in forms for f in q.fields if 'choices' in f] == ['from_forbidden']     # the one dropdown left
     for q in forms:
         answers = cheat[q.question_hash]
         answers = json.loads(answers) if isinstance(answers, str) else answers
@@ -1072,10 +1329,10 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
             elif 'regex' in field:
                 assert re.fullmatch(field['regex'], answers[field['name']]), (field['name'], answers[field['name']])
     # each solve state fills the forms of its own questions, and only those
-    by_state = {'solve_part1_9': forms[:5]}
-    by_state.update({f'solve_part{n}': [forms[n - 5]] for n in range(10, 15)})
-    for state, own in by_state.items():
-        assert set(grade.get_cheat_answers(state)) == {q.question_hash for q in own}, state
+    of_part = dict(zip((1, 2, 5, 6, 9, 10, 11, 13, 14), forms))
+    for number in (*EARLIER, *LATER):
+        own = {of_part[number].question_hash} if number in of_part else set()
+        assert set(grade.get_cheat_answers(f'solve_part{number}') or {}) == own, number
 
 
 # ---------------------------------------------------------------------------
@@ -1093,7 +1350,6 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     assert str(data.nets.lan) not in info     # instance data belongs to the first question
     # the examples of the course use the documentation ranges, never an address an instance could draw
     assert not re.search(r'\b(10\.\d+|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+\b', info)
-    from SRE.informations import resolve_informations, resolve_text
     resolved, numbering = resolve_informations(ns.informations)
     course = _text(resolved)
     sections = numbering.sections('fr')
@@ -1132,7 +1388,8 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
         "10. Filtrer ce qui sort : la chaîne output", "11. Ensembles nommés : une liste noire",
         "12. Un ensemble de ports pour la sortie", "13. Associations adresse . port : une liste blanche",
         "14. Bonus — ensemble dynamique : bannir les curieux"]
-    resolved_questions = [' '.join(_text(resolve_text(q.description, numbering)).split()) for q in questions]
+    # (without their hints, which name sections too)
+    resolved_questions = [' '.join(without_fragments(_text(resolve_text(q.description, numbering))).split()) for q in questions]
     assert all('@@ref' not in q and '@@sec' not in q for q in resolved_questions)
     assert 'section 13 des Informations' in resolved_questions[0] and 'section 3 des Informations' in resolved_questions[2]
     assert 'section 2 des' in resolved_questions[3] and 'sections 6 et 7 des Informations' in resolved_questions[7]
@@ -1149,7 +1406,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
                   data.ips.ext1.ip, data.ips.ext2.ip, data.ips.ext3.ip, data.ips.guest1.ip, data.ips.gw_ext.ip,
                   data.ips.gw_guest.ip):
         assert str(value) in first
-    assert '140/140' in first and 'Les parties sont indépendantes' in first and 'solve_part1_9' in first
+    assert '140/140' in first and 'Les parties sont indépendantes' in first and 'solve_part1' in first
     for cmd in ns.cmds_all():
         assert cmd in all_text, cmd                   # every command of the solution is in an instructor text
     for e in grade.get_grade_list():
@@ -1158,21 +1415,142 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     grade2, ns2, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)
     student_questions = [_text(q.description) for q in grade2.get_questions_ordered()]
     student_text = _text(ns2.informations) + "".join(student_questions)
-    assert not has_instructor(student_text) and "Pour l'enseignant" not in student_text
+    assert keep_fragments(student_text, instructor=False, hints=None) == student_text       # hints, no solution
+    assert "Pour l'enseignant" not in student_text and '**Solution.**' not in student_text
     assert '_h' not in student_text and 'm1_h' not in student_text     # the hidden mirror stays hidden
     assert 'nft insert rule' in student_text and 'handle N' in student_text
     # questions 10 to 14 are done on m4, with the instance values
-    flat = [' '.join(q.split()) for q in student_questions]
+    flat = [' '.join(without_fragments(q).split()) for q in student_questions]
     assert 'sur **`m4`**' in flat[10] and str(data.ips.m4.ip) in flat[10] and str(data.ips.ext2.ip) in flat[10]
     assert str(data.ips.ext3.ip) in flat[11] and str(data.nets.guest) in flat[11]
-    assert 'politique **`accept`**' in flat[11] and 'question 10 : faites celle-ci' in flat[12]
+    assert 'politique **`accept`**' in flat[11] and 'Si vous n\'avez pas fait la question 10, créez d\'abord' in flat[12]
     assert f"{data.ips.ext2.ip} . 80" in flat[13] and f"{data.ips.m3.ip} . 8888" in flat[13]
     assert 'tcp dport { 80, 8888 } drop' in flat[13]
     assert "**deux pare-feux**" in flat[0] and "Questions 1 à 9, sur `m1`".lower() in flat[0].lower()
-    # question 6 quotes curl 8.14, not curl 7.88 nor nc
-    assert '« Could not connect to server »' in student_questions[6] and 'Connection refused »' not in student_questions[6]
-    html = __import__('SRE.instructor_text', fromlist=['markdown_to_html']).markdown_to_html(info)
+    # question 6 asks for the exit codes of curl and does not give them
+    assert 'curl -m 5 http://m1/; echo "code $?"' in flat[6] and not re.search(r'\b(7|28)\b', flat[6].replace('question 7', ''))
+    # a question of m1 done alone says what to do first, and the evaluation closes the chain of the copy
+    assert all('créez-la d\'abord comme à la question 2' in q for q in flat[3:10])
+    assert not any('créez-la d\'abord comme à la question 2' in q for q in flat[:3] + flat[10:])
+    html = markdown_to_html(info)
     assert '<table>' in html and '<code>' in html and 'nc -u -w 1 m2 530</code>' in html
+
+
+# ---------------------------------------------------------------------------
+# the hints of the questions: three free levels on each part, never the value a form asks for
+# ---------------------------------------------------------------------------
+
+HINT_LABELS = {'fr': 'Indice', 'en': 'Hint'}
+FORM_PARTS = (1, 2, 5, 6, 9, 10, 11, 13, 14)        # the questions with a form: one more level-1 text after it
+
+
+@pytest.fixture
+def questions(lab, data, tmp_pub_dir):
+    """The fifteen questions of an untouched project: the session question, then one per part."""
+    grade = lab.Grade(net_scheme=lab.NetScheme(data=data, running_lab_name=_running_name()))
+    grade.reset_before_grade()
+    grade.grade()
+    questions = list(grade.get_questions_ordered())
+    assert len(questions) == 15
+    return questions
+
+
+def _labels(text, lang, level):
+    return text.count(f"**{HINT_LABELS[lang]} {level}.**")
+
+
+def _hint_texts(text):
+    """The hints alone: what is left of *text* with every level once its own lines are removed."""
+    own = set(without_fragments(text).splitlines())
+    lines = keep_fragments(text, instructor=False, hints=None).splitlines()
+    return '\n'.join(line for line in lines if line not in own)
+
+
+def test_each_part_has_three_levels_of_hints(questions):
+    assert hint_levels(questions[0].description) == []
+    for number, q in enumerate(questions[1:], 1):
+        for lang in HINT_LABELS:
+            text = _text(q.description, lang)
+            assert hint_levels(text) == [1, 2, 3], (number, lang)
+            expected = (1 + (number in FORM_PARTS), 1, 1)
+            assert tuple(_labels(text, lang, level) for level in (1, 2, 3)) == expected, (number, lang)
+            for taken in (0, 1, 2, 3):                  # what a student is shown: the levels taken only
+                shown = keep_fragments(text, instructor=False, hints=taken)
+                assert tuple(_labels(shown, lang, level) for level in (1, 2, 3)) == \
+                       tuple(n if level <= taken else 0 for level, n in enumerate(expected, 1)), (number, lang, taken)
+
+
+def test_the_hints_hold_no_field_and_their_references_exist(lab, data, questions):
+    _, numbering = resolve_informations(lab.NetScheme(data=data, running_lab_name=_running_name()).informations)
+    for number, q in enumerate(questions[1:], 1):
+        description = resolve_text(q.description, numbering)            # an unknown tag raises
+        for lang in HINT_LABELS:
+            text = _text(q.description, lang)
+            with_hints = keep_fragments(text, instructor=False, hints=None)
+            assert form_fields(with_hints) == form_fields(without_fragments(text)), (number, lang)
+            html = markdown_to_html(_text(description, lang), hints=None)
+            assert '@@ref' not in html and '```' not in html and html.count(f'class="{HINT_CLASS}"') >= 3, (number, lang)
+            assert HINT_CLASS not in markdown_to_html(_text(description, lang)), (number, lang)      # no level taken
+            assert not re.search(r'\{\w+\}|\{\{|\}\}', _hint_texts(text)), (number, lang)             # no format brace left
+
+
+def test_no_hint_gives_an_answer(lab, data, questions):
+    grade = lab.Grade(net_scheme=lab.NetScheme(data=data, running_lab_name=_running_name()))
+    grade.reset_before_grade()
+    grade.grade()
+    answers = grade.get_cheat_answers('final')
+    checked, shown_by_the_question = 0, set()
+    for q in questions[1:]:
+        for lang in HINT_LABELS:
+            text = _text(q.description, lang)
+            hints, shown = _hint_texts(text), without_fragments(text)
+            for word in ('SYN-ACK', '[S.]', 'synack', '(7)', '(28)', 'code 7', 'code 28'):
+                assert word not in hints, (q.title, lang, word)
+            if not form_fields(shown):
+                continue
+            for name, value in json.loads(answers[q.question_hash]).items():
+                if name == 'from_forbidden':                                # a word the student never sees
+                    continue
+                pattern = rf'(?<![\w./]){re.escape(value)}(?![\w./])'
+                if value in ('7', '28'):                # an exit code: "question 7" is no answer
+                    pattern = rf'(?<!question ){pattern}'
+                elif re.search(pattern, shown):
+                    shown_by_the_question.add(name)     # an address or a network of the task
+                    continue
+                assert not re.search(pattern, hints), (q.title, lang, name)
+                checked += 1
+    assert shown_by_the_question <= {'client_ip_ext1', 'guest_element', 'client_ip', 'client_ip_m2', 'banned_address'}
+    assert checked >= 2 * 10
+
+
+def test_the_hints_cost_nothing(lab, data, tmp_pub_dir, questions):
+    every = [hint_entry(q.question_hash, level) for q in questions[1:] for level in (1, 2, 3)]
+    for m1, m4 in ((m1_fw(lab, data), m4_fw(lab, data)),
+                   (m1_fw(lab, data, input=['ct', 'open'], policy='accept'), empty(lab, data, 'm4'))):
+        without, _, _ = _simulate(lab, data, tmp_pub_dir, m1, m4)
+        taken, _, _ = _simulate(lab, data, tmp_pub_dir, m1, m4, hints=every)
+        assert taken.hints_used() == 14 * 3 and without.hints_used() == 0
+        assert _grades(taken) == _grades(without)
+        assert taken._hints_text is None                 # no word about a cost beside the button
+
+
+def test_the_last_hint_is_enough(lab, data, questions):
+    """The lines of level 3 are the commands of the reference solution (checked live as written)."""
+    ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+    chain4 = ns.cmds_table() + ns.cmds_input_chain()
+    commands = {2: ns.cmds_policy(), 3: ns.cmds_lo(), 4: ns.cmds_icmp(), 5: ns.cmds_udp_server(), 6: ns.cmds_reject(),
+                7: ns.cmds_established(), 8: ns.cmds_open_port(), 9: ns.cmds_log(), 10: ns.cmds_output()[1:],
+                11: chain4 + ns.cmds_blocklist(), 12: ns.cmds_port_set(), 13: chain4 + ns.cmds_allowed(),
+                14: chain4 + ns.cmds_ban()}
+    for number, lines in commands.items():
+        for lang in HINT_LABELS:
+            text = keep_fragments(_text(questions[number].description, lang), instructor=False, hints=None)
+            level_3 = text.split(f"**{HINT_LABELS[lang]} 3.**")[1]
+            assert '```\n' + '\n'.join(lines) + '\n```' in level_3, (number, lang)
+    for lang in HINT_LABELS:                    # question 12 without question 10: the rule is added, not replaced
+        text = keep_fragments(_text(questions[12].description, lang), instructor=False, hints=None)
+        assert '\n'.join(ns.cmds_table() + ns.cmds_output()[:1] + ns.cmds_port_set()[:2]
+                         + ['nft add rule inet filter output tcp dport @web_ports accept'] + ns.cmds_port_set()[3:]) in text
 
 
 # ---------------------------------------------------------------------------
@@ -1181,8 +1559,8 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
 
 
 class TestReplay:
-    """The outputs the grader read on x02 on 2026-12-06 (sysreseval/base13:1.38, Kathara on Docker,
-    one fresh project per run, live_review.py --mock-dir: tests/mock_data/nftables-filter1/<run>.json =
+    """The outputs the grader read on a test host on 2026-12-22 (sysreseval/base13:1.38, Podman, one
+    fresh project per run, live_review.py --mock-dir: tests/mock_data/nftables-filter1/<run>.json =
     {"data": the project's data_json, "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}},
     "answers" (question hashes only), "total"}).  Every command the grader registers must be in the
     capture: a changed probe fails here."""
@@ -1211,21 +1589,17 @@ class TestReplay:
 
     def test_final_without_the_forms(self, lab, tmp_pub_dir):
         grade, _ = self._replay(lab, 'final', None)
-        assert set(_short(grade)) == {t for t in _grades(grade) if t.startswith('q_')}
-        assert _totals(grade) == (140 - 23, 6 - 1)
+        assert set(_short(grade)) == {t for t in _grades(grade) if t.startswith('q_') and t != 'q_port_set'}
+        assert _totals(grade) == (140 - 22, 6 - 1)
 
     def test_each_solve_state_gives_its_own_part(self, lab, tmp_pub_dir):
-        own = {'solve_part1_9': set(EARLIER), 'solve_part10': {10}, 'solve_part11': {11}, 'solve_part12': {10, 12},
-               'solve_part13': {13}, 'solve_part14': {14}}
         maxima = {n: sum(e.max_grade for e in self._replay(lab, 'final', 'final')[0].get_grade_list()
                          if str(e.grade_part) == f'part{n}') for n in range(1, 15)}
-        for state, parts in own.items():
+        for number in range(1, 15):
+            state = f'solve_part{number}'
             grade, captured = self._replay(lab, state, state)
             points = {n: _part(grade, n) for n in range(1, 15)}
-            expected = {n: (maxima[n] if n in parts else 0) for n in range(1, 15)}
-            if state == 'solve_part12':
-                expected[10] -= 2           # the form of question 10 belongs to solve_part10
-            assert points == expected, (state, _short(grade))
+            assert points == {n: (maxima[n] if n == number else 0) for n in range(1, 15)}, (state, _short(grade))
             assert sum(_totals(grade)) == sum(captured['total']), state
 
 
@@ -1273,7 +1647,7 @@ def test_translations(lab):
     assert sum(v.lstrip().startswith(('**Solution.**', '**For the instructor.**')) for v in english.values()) == 15
     assert lab.title.resolve('en') == "nftables: a host firewall"
     # the descriptions of the states, evaluated at import time, carry their English inline too
-    for name in ('final', 'solve_part1_9', 'solve_part10', 'solve_part14'):
+    for name in ('final', *(f'solve_part{n}' for n in range(1, 15))):
         description = getattr(lab.NetScheme, name)._sre_state_description
         assert description.resolve('en') == english[description.resolve('fr')], name
 
@@ -1296,8 +1670,7 @@ def test_english_identifiers(lab, data):
     bad = [n for n in names if french.search(n)]
     assert not bad, bad
     own_states = [n for n, v in vars(lab.NetScheme).items() if getattr(v, '_is_sre_state', False)]
-    assert sorted(own_states) == ['final', 'initial', 'restore', 'save', 'solve_part10', 'solve_part11', 'solve_part12',
-                                  'solve_part13', 'solve_part14', 'solve_part1_9']
+    assert set(own_states) == {'final', 'initial', 'restore', 'save', *(f'solve_part{n}' for n in range(1, 15))}
 
 
 # ---------------------------------------------------------------------------

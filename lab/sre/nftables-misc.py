@@ -10,7 +10,7 @@ the stateful rule, ``lo``) four independent pieces of work, one question and one
    ``tcpdump -i nflog:0``).
 
 Each question is guided (steps, tests, sections of the course) and ends with a short form of observations
-(typed values count in the self-evaluation, choices in the final evaluation only).  Grading uses the "hidden
+(an answer that a few tries would find counts in the final evaluation only).  Grading uses the "hidden
 mirror" of ``lib/hidden_mirror.py`` / ``lib/firewall.py``: the ruleset of ``srv`` is loaded on ``srv_h`` and
 probed by TCP connections from the hidden copies of ``admin``, ``user`` and ``bad``; what a question asks to
 write (the two named sets with their addresses, a limit, a counter or a log) is read from ``nft -j list
@@ -21,13 +21,14 @@ reference ruleset (25 / 25).  Texts are French (``tr()``) with their English in 
 English.
 """
 
+import random
 from dataclasses import dataclass
-from ipaddress import IPv4Network, ip_network
+from ipaddress import IPv4Network, ip_interface, ip_network
 from typing import List
 
 from SRE import params
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr
-from SRE.lib_sre import info_subtitle, info_toc, instructor
+from SRE.lib_sre import hint, info_subtitle, info_toc, instructor, shuffled_choices
 from ips import random_ipv4networks, random_ips_from_topology
 from net_config import set_net_config_entry, set_ip_forward, get_net_config_from_topology
 from state_helpers import restore_firewall, save_firewall
@@ -54,8 +55,8 @@ HTTP_PORT = 80
 REJECT_PORT = 8080   # must be *rejected* (an explicit refusal)
 DROP_PORT = 9090     # must be *dropped* (silently, by a rule or by the policy)
 CONF_FILE = "/etc/nftables.conf"
-# A form answer picked from a short list is graded for the instructor only: shown in a self-evaluation, its
-# grade would let a student try every choice. Typed answers count in both.
+# A form answer picked from a short list, or that a few tries would find, is graded for the instructor only:
+# shown in a self-evaluation, its grade would let a student try them all. The other answers count in both.
 CHOICE_SCOPE = params.EXO_EVAL_SCOPE
 
 # The declaration of the input chain of the reference solution: the text loaded by `final` and
@@ -104,6 +105,9 @@ def render_table(sets: List[List[str]], rules: List[str], other_chains: bool = F
 
 @dataclass(slots=True)
 class Data(Data0):
+    # The order of the options of the dropdowns, drawn per project (0, a project started before: as written).
+    choice_seed: int = 0
+
     @classmethod
     def generate(cls):
         data = cls()
@@ -114,6 +118,7 @@ class Data(Data0):
         )
         random_ips_from_topology(data, _TOPOLOGY)
         hidden_mirror.copy_addressing(data, _TOPOLOGY)
+        data.choice_seed = random.randint(1, 2**31)
         return data
 
 
@@ -1128,10 +1133,15 @@ pas jusqu'à la chaîne, ou c'est la politique qui l'a détruit. La trace
         state."""
         return "#!/usr/sbin/nft -f\nflush ruleset\n" + render_table(sets, self.rules_base() + rules)
 
+    def blacklist_conf(self) -> str:
+        """The file of `solve_part1`, which the last hint of question 1 shows."""
+        return self.base_conf([self.set_blacklist()],
+                              ["ip saddr @blacklist drop", f"tcp dport {HTTP_PORT} accept"])
+
     @sre_state(user_allowed=False, description=tr("Partie 1 : le socle et la liste noire seuls, et le formulaire",
                                                   en="Part 1: the base and the blacklist alone, and the form"))
     def solve_part1(self):
-        self._load(self.base_conf([self.set_blacklist()], ["ip saddr @blacklist drop", f"tcp dport {HTTP_PORT} accept"]))
+        self._load(self.blacklist_conf())
 
     @sre_state(user_allowed=False, description=tr("Partie 2 : le socle et la liste blanche SSH seuls, et le formulaire",
                                                   en="Part 2: the base and the SSH whitelist alone, and the form"))
@@ -1171,6 +1181,25 @@ def _norm(s) -> str:
 
 def _is_int(answer, expected: int) -> bool:
     return ''.join(ch for ch in (answer or '') if ch.isdigit()) == str(expected)
+
+
+def _same_ip(answer, expected) -> bool:
+    """The address *expected* (an interface), typed alone or with a prefix length."""
+    try:
+        return ip_interface((answer or '').strip()).ip == expected.ip
+    except ValueError:
+        return False
+
+
+def _nc_timed_out(answer) -> bool:
+    """The end of the message of nc for a connection without an answer: `timed out`, alone, with what follows it or in
+    the whole line."""
+    return ' '.join(_norm(answer).split('(tcp)')[-1].split()).startswith('timed out')
+
+
+def _syn_only(answer) -> bool:
+    """The flags of a SYN as tcpdump prints them: `S`, with or without the brackets and the word Flags."""
+    return ''.join(ch for ch in _norm(answer).replace('flags', '') if ch.isalnum() or ch == '.') in ('s', 'syn')
 
 
 def _set_rule(rules, sets, address, verdict: str, dport=None) -> bool:
@@ -1283,9 +1312,9 @@ règles des questions.
 3. **`reject` ou `drop`** : le port {rej} rejeté, le port {drp} détruit ;
 4. **limitation de débit, compteurs et journalisation**.
 
-Chaque question se termine par un court **formulaire** : notez-y ce que vous observez. Les valeurs
-que vous tapez comptent dans l'auto-évaluation ; les réponses choisies dans une liste n'y comptent
-pas, elles sont notées avec le reste à la fin du TP.
+Chaque question se termine par un court **formulaire** : notez-y ce que vous observez. Vos
+réponses comptent dans l'auto-évaluation, sauf quelques-unes, que l'on trouverait en quelques
+essais : celles-là ne sont notées qu'à la fin du TP, avec le reste.
 
 Règles valables pour tout le TP :
 
@@ -1392,7 +1421,7 @@ de règles vide vaut 0, une politique `drop` seule aussi.
         # Part 1 — the blacklist (question 1)
         # =====================================================================
         part1 = self.add_grade_part(no_tr("part1"), tr("Partie 1 — Liste noire (question 1)"))
-        q1_answers = {"bad_code": "28", "after_add": "at_once"}
+        q1_answers = {"bad_code": "28", "user_code": "28"}
         q1 = self.question_form(
             section=self.section(0),
             title=tr("Liste noire (ensemble nommé)"),
@@ -1412,14 +1441,47 @@ de règles vide vaut 0, une politique `drop` seule aussi.
 - depuis `user` et `admin` : la même commande affiche `SERVER=srv`.
 
 **(d)** Mettez `user` dans l'ensemble, sans toucher aux règles :
-`nft 'add element inet filter blacklist {{ {user} }}'`. Refaites la requête depuis `user`, puis
-retirez-le (`nft 'delete element inet filter blacklist {{ {user} }}'`) et vérifiez que `user`
-accède de nouveau au HTTP.
+`nft 'add element inet filter blacklist {{ {user} }}'`. Refaites depuis `user` la commande du (c) et
+notez le code affiché, puis retirez `user` de l'ensemble
+(`nft 'delete element inet filter blacklist {{ {user} }}'`) et vérifiez qu'il accède de nouveau au
+HTTP.
 """).format(bad=d.ips.bad.ip, user=d.ips.user.ip, srv=d.ips.srv.ip, http=HTTP_PORT)
+            + hint(tr("""
+**Indice 1.** Partez du fichier de la section @@ref:nft-files@@, à écrire dans `/etc/nftables.conf` :
+c'est le socle. La section @@ref:named-sets@@ montre une table qui contient un ensemble et la règle
+qui le consulte ; la section @@ref:lists@@ dit où placer cette règle.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Un ensemble ne filtre rien par lui-même : il faut une règle qui le consulte, par `@blacklist`.
+- Si `bad` accède encore au HTTP, relisez l'ordre des règles (`nft list chain inet filter input`) :
+  celle de la liste noire doit être avant celle qui ouvre le port {http}. `nft add rule` ajoute en
+  fin de chaîne, `nft insert rule` en tête.
+- Si `user` et `admin` n'accèdent plus au HTTP, il manque la règle qui ouvre le port {http} : le
+  socle n'ouvre aucun service.
+- En ligne de commande, une déclaration avec des accolades et un `;` se met entre apostrophes ; sinon
+  le shell la coupe au `;` et répond `syntax error near unexpected token`.
+- À l'étape (d), n'utilisez que `nft add element` et `nft delete element`. Pour voir qui est dans
+  l'ensemble : `nft list set inet filter blacklist`.
+""").format(http=HTTP_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, le fichier `/etc/nftables.conf` :
+
+```
+{conf}```
+
+à charger avec `nft -f /etc/nftables.conf`. Si d'autres questions sont déjà faites, n'ajoutez à votre
+fichier que le bloc `set` et les deux dernières règles, celle de la liste noire la première.
+""").format(conf=self.net_scheme.blacklist_conf()), level=3)
             + tr("""
 - Code de retour du `curl` lancé depuis `bad` : @@{bad_code:[0-9]+}@@
-- À l'étape (d), une fois `user` dans l'ensemble : @@{after_add:>user n'est bloqué qu'après un nouveau chargement des règles (nft -f)>>>after_reload|user est bloqué dès sa requête suivante, sans recharger les règles>>>at_once|user n'est pas bloqué : un ensemble ne change que lorsqu'on le déclare>>>never}@@
+- À l'étape (d), code de retour du `curl` lancé depuis `user`, une fois `user` dans l'ensemble : @@{user_code:[0-9]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le code est celui qu'affiche `echo "code $?"`, une fois le `curl` terminé. Relevez le
+second pendant que `user` est dans l'ensemble, avant de l'en retirer.
+"""))
             + instructor(tr("""
 **Solution.** Sur `srv`, dans `/etc/nftables.conf` : le socle (politique `drop`, règle à états,
 `lo`), l'ensemble nommé et sa règle, placée **avant** toute règle qui accepte, puis l'ouverture du
@@ -1446,7 +1508,7 @@ pas un ensemble nommé et ne se modifie pas sans changer la règle ; placée apr
 established,related accept`, la règle laisse vivre une connexion que `bad` aurait ouverte avant
 d'être listée (sans effet sur l'évaluation, qui n'ouvre que des connexions nouvelles).
 
-- Réponses : 28 ; bloqué dès sa requête suivante.
+- Réponses : 28 ; 28 (`user` est bloqué dès sa requête suivante, sans recharger les règles).
 - Évaluation : `blacklist_bad_blocked` (2 points : depuis la copie cachée de `bad`, une connexion
   TCP vers `{srv}:{http}` doit échouer **et** celle de la copie de `user` aboutir),
   `blacklist_user_ok` (1 point : depuis la copie de `user`, elle doit aboutir, la chaîne `input` de
@@ -1472,14 +1534,14 @@ d'être listée (sans effet sur l'évaluation, qui n'ouvre que des connexions no
             grade=int(_is_int(q1.get("bad_code"), 28)),
             description=tr("Liste noire : le code de retour de curl depuis `bad`"))
         self.add_grade_element(title=no_tr("q_blacklist"), max_grade=1, grade_part=part1, scope=CHOICE_SCOPE,
-            grade=int(_norm(q1.get("after_add")) == "at_once"),
+            grade=int(_is_int(q1.get("user_code"), 28)),
             description=tr("Liste noire : un élément ajouté agit sans recharger les règles"))
 
         # =====================================================================
         # Part 2 — the SSH whitelist (question 2)
         # =====================================================================
         part2 = self.add_grade_part(no_tr("part2"), tr("Partie 2 — Liste blanche SSH (question 2)"))
-        q2_answers = {"user_nc": "timeout", "others": "policy"}
+        q2_answers = {"nc_message": "timed out", "others": "policy"}
         q2 = self.question_form(
             section=self.section(0),
             title=tr("Liste blanche SSH (ensemble nommé)"),
@@ -1497,10 +1559,42 @@ Sur le socle (section @@ref:base@@ des Informations), dans la chaîne `input` de
 
 Aucune règle n'est à écrire pour les autres sources : pourquoi ?
 """).format(admin=d.ips.admin.ip, srv=d.ips.srv.ip, ssh=SSH_PORT)
-            + tr("""
-- Depuis `user`, `nc -vz -w 3` vers le port 22 de `srv` : @@{user_nc:>échoue aussitôt, « Connection refused »>>>refused|attend 3 secondes puis abandonne, « timed out »>>>timeout|réussit, comme depuis admin>>>succeeded}@@
+            + hint(tr("""
+**Indice 1.** La section @@ref:lists@@ donne la forme de la règle d'une liste blanche, la section
+@@ref:named-sets@@ la déclaration de l'ensemble. Tout se fait sur `srv`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- La règle porte deux critères, l'adresse source (dans l'ensemble) **et** le port, puis `accept`. Sans
+  `ip saddr @admins`, elle ouvre le SSH à tout le monde.
+- Une règle qui se contente d'interdire (`ip saddr != @admins tcp dport {ssh} drop`) n'ouvre le SSH à
+  personne : c'est une règle `accept` qu'il faut.
+- Si `admin` n'entre pas, vérifiez le contenu de l'ensemble (`nft list set inet filter admins`), puis
+  que la règle est bien chargée (`nft list chain inet filter input`).
+- Si vous travaillez avec le fichier `/etc/nftables.conf`, l'ensemble se déclare dans la table, à côté
+  de la chaîne et non dedans ; rechargez le fichier après la modification.
+""").format(ssh=SSH_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, le socle en place (section @@ref:nft-files@@) :
+
+```
+nft 'add set inet filter admins {{ type ipv4_addr; }}'
+nft 'add element inet filter admins {{ {admin} }}'
+nft add rule inet filter input ip saddr @admins tcp dport {ssh} accept
+```
+
+Dans le fichier : un bloc `set admins` dans la table, et la règle à la fin de la chaîne `input`.
+""").format(admin=d.ips.admin.ip, ssh=SSH_PORT), level=3)
+            + shuffled_choices(tr("""
+- Depuis `user`, ce que `nc -vz -w 3` affiche après `(tcp)` : @@{nc_message:.+}@@
 - Le SSH des autres sources est arrêté par : @@{others:>une règle ip saddr != @admins drop, qu'il faut ajouter>>>rule|la politique drop de la chaîne input>>>policy|nft, qui refuse ce qui n'est pas dans un ensemble>>>nft}@@
-""")
+"""), d.choice_seed)
+            + hint(tr("""
+**Indice 1.** `nc` écrit sur une ligne l'adresse, le port, `(tcp)`, puis ce qui est arrivé à la
+connexion : c'est cette fin de ligne que l'on demande. Pour la seconde réponse, cherchez ce que devient
+un paquet qu'aucune règle de la chaîne ne concerne (section @@ref:base-chains@@).
+"""))
             + instructor(tr("""
 **Solution.** L'ensemble `admins` et la règle qui n'ouvre le SSH qu'à ses membres (`…` : les
 autres règles ; le fichier complet est dans *Organisation du TP*) :
@@ -1526,7 +1620,7 @@ Pièges : `tcp dport {ssh} accept` sans `ip saddr @admins` (ouvert à tous) ;
 `ip saddr != @admins tcp dport {ssh} drop` seul, sans règle qui accepte (le SSH de `admin` tombe
 alors dans la politique) ; la règle placée après un `tcp dport {ssh} drop`.
 
-- Réponses : attend puis abandonne ; la politique `drop`.
+- Réponses : `timed out: Operation now in progress` (`timed out` suffit) ; la politique `drop`.
 - Évaluation : `whitelist_admin_ssh` (2 points : depuis la copie cachée de `admin`, une connexion
   TCP vers `{srv}:{ssh}` doit aboutir, la chaîne `input` de `srv` ayant la politique `drop`),
   `whitelist_user_ssh_blocked` (2 points : depuis la copie de `user`, elle doit échouer, par `drop`
@@ -1548,14 +1642,14 @@ alors dans la politique) ; la règle placée après un `tcp dport {ssh} drop`.
             description=tr("Liste blanche : une règle qui accepte le SSH consulte un ensemble nommé qui contient "
                            "l'adresse de `admin`"))
         self.add_grade_element(title=no_tr("q_whitelist"), max_grade=2, grade_part=part2, scope=CHOICE_SCOPE,
-            grade=int(_norm(q2.get("user_nc")) == "timeout") + int(_norm(q2.get("others")) == "policy"),
+            grade=int(_nc_timed_out(q2.get("nc_message"))) + int(_norm(q2.get("others")) == "policy"),
             description=tr("Liste blanche : ce que voit nc depuis `user`, ce qui arrête les autres sources"))
 
         # =====================================================================
         # Part 3 — reject or drop (question 3)
         # =====================================================================
         part3 = self.add_grade_part(no_tr("part3"), tr("Partie 3 — reject ou drop (question 3)"))
-        q3_answers = {"reject_code": "7", "drop_code": "28", "drop_capture": "retransmit"}
+        q3_answers = {"reject_code": "7", "drop_code": "28", "drop_flags": "S"}
         q3 = self.question_form(
             section=self.section(0),
             title=tr("reject vs drop"),
@@ -1576,11 +1670,41 @@ reçoit un refus immédiat (section @@ref:reject-drop@@) ;
 
 Comparez ce que la capture montre pour les deux ports (section @@ref:test-capture@@).
 """).format(srv=d.ips.srv.ip, rej=REJECT_PORT, drp=DROP_PORT)
+            + hint(tr("""
+**Indice 1.** Les deux règles sont dans la section @@ref:reject-forms@@ ; la section
+@@ref:client-view@@ compare ce que voit le client dans chaque cas. La section @@ref:test-capture@@ dit
+ce que `tcpdump` montre de chacun.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Il faut une règle par port, avec le port **et** le verdict. Si le `curl` vers le port {rej} n'échoue
+  pas aussitôt, sa règle manque ou se trouve après une règle `drop` qui couvre le même port.
+- Sur le socle, le port {drp} ne répond déjà plus, faute de règle qui l'accepte ; écrivez quand même sa
+  règle : elle dit ce que l'on veut et reste vraie si la politique change.
+- Lancez la capture sur `user` **avant** les `curl`, dans un second terminal de `user`, et arrêtez-la
+  par Ctrl-C une fois les deux `curl` terminés. L'expression de filtrage reste entre apostrophes.
+""").format(rej=REJECT_PORT, drp=DROP_PORT), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, le socle en place (section @@ref:nft-files@@) :
+
+```
+nft add rule inet filter input {reject}
+nft add rule inet filter input {drop}
+```
+
+Dans le fichier : ces deux règles, sans `nft add rule inet filter input`, à la fin de la chaîne.
+""").format(reject=self.net_scheme.rule_reject(), drop=self.net_scheme.rule_drop()), level=3)
             + tr("""
 - Code de retour du `curl` vers le port rejeté : @@{reject_code:[0-9]+}@@
 - Code de retour du `curl` vers le port détruit : @@{drop_code:[0-9]+}@@
-- Pour le port détruit, la capture montre : @@{drop_capture:>un RST (Flags [R.]) en réponse au SYN>>>rst|un message ICMP port unreachable>>>icmp|le SYN répété, sans aucune réponse>>>retransmit}@@
+- Pour le port détruit, les drapeaux que la capture affiche entre crochets (`Flags […]`) : @@{drop_flags:.+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le code est celui qu'affiche `echo "code $?"` après chaque `curl`. Dans la capture, chaque
+ligne donne la source, `>`, la destination, puis `Flags` et les drapeaux du segment entre crochets :
+lisez les lignes où figure le port {drp}, et regardez si `srv` en a envoyé une.
+""").format(drp=DROP_PORT))
             + instructor(tr("""
 **Solution.** Deux règles de la chaîne `input` de `srv` (`…` : les autres règles) :
 
@@ -1604,7 +1728,7 @@ sur chacun.
 Pièges : les deux règles placées après un `accept` qui couvre ces ports ; la règle `reject` placée
 après un `drop` plus général.
 
-- Réponses : 7 ; 28 ; le SYN répété, sans réponse.
+- Réponses : 7 ; 28 ; `S` (le SYN répété, sans réponse).
 - Évaluation : `port_reject` (2 points : depuis la copie cachée de `user`, la connexion TCP vers
   `{srv}:{rej}` doit être refusée immédiatement), `port_drop` (2 points : vers `{srv}:{drp}`, elle
   doit rester sans réponse pendant 4 s **et** le port {rej} être refusé : une politique `drop` sans
@@ -1625,7 +1749,7 @@ après un `drop` plus général.
             grade=int(_is_int(q3.get("reject_code"), 7)) + int(_is_int(q3.get("drop_code"), 28)),
             description=tr("reject ou drop : les codes de retour de curl"))
         self.add_grade_element(title=no_tr("q_reject"), max_grade=1, grade_part=part3, scope=CHOICE_SCOPE,
-            grade=int(_norm(q3.get("drop_capture")) == "retransmit"),
+            grade=int(_syn_only(q3.get("drop_flags"))),
             description=tr("reject ou drop : ce que montre la capture pour le port détruit"))
 
         # =====================================================================
@@ -1633,7 +1757,7 @@ après un `drop` plus général.
         # =====================================================================
         part4 = self.add_grade_part(no_tr("part4"), tr("Partie 4 — Limitation de débit, compteurs et journalisation "
                                                          "(question 4)"))
-        q4_answers = {"ping_flow": "10", "burst": "5", "log_reader": "nflog"}
+        q4_answers = {"ping_flow": "10", "burst": "5", "log_source": str(d.ips.bad.ip)}
         q4 = self.question_form(
             section=self.section(0),
             title=tr("Limitation de débit, compteurs et journalisation"),
@@ -1644,8 +1768,10 @@ Sur le socle (section @@ref:base@@ des Informations), ajoutez à la chaîne `inp
 **(a)** une **limitation de débit** : la règle qui accepte l'ICMP au plus une fois par seconde,
 `ip protocol icmp limit rate 1/second accept` (section @@ref:limit@@) ;
 
-**(b)** au moins un **compteur** (`counter`) sur une règle, et une règle de **journalisation**
-(`log … group 0`), par exemple sur la règle de la liste noire (section @@ref:counters-log@@).
+**(b)** au moins un **compteur** (`counter`) sur une règle, et la **journalisation**
+(`log … group 0`) de ce qui vient de **`bad`** ({bad}) : dans la règle de la liste noire si vous
+avez fait la question 1, sinon dans une règle propre à cette adresse, placée avant celles qui
+acceptent (section @@ref:counters-log@@).
 
 **(c)** Vérifiez la limite depuis `user` (section @@ref:test-limit@@) :
 
@@ -1653,14 +1779,54 @@ Sur le socle (section @@ref:base@@ des Informations), ajoutez à la chaîne `inp
 - `for i in $(seq 12); do ping -c 1 -W 1 {srv} >/dev/null && echo ok || echo perdu; done` :
   combien de `ok` avant le premier `perdu` ?
 
-**(d)** Relisez `nft list ruleset` (`counter packets … bytes …`), puis lisez le journal sur `srv`
-pendant que `bad` tente une connexion.
-""").format(srv=d.ips.srv.ip)
+**(d)** Relisez `nft list ruleset` (`counter packets … bytes …`), puis lisez le journal sur `srv`,
+avec `tcpdump -n -i nflog:0`, pendant que `bad` tente une connexion :
+`curl -s -m 3 http://{srv}/`. D'où viennent les paquets journalisés ?
+""").format(srv=d.ips.srv.ip, bad=d.ips.bad.ip)
+            + hint(tr("""
+**Indice 1.** La limite est décrite dans la section @@ref:token-bucket@@ et sa place dans la
+section @@ref:limit-place@@ ; le compteur dans la section @@ref:counters@@, les deux formes de `log`
+dans la section @@ref:log@@. La section @@ref:test-limit@@ explique les deux essais de l'étape (c).
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Le verdict termine la règle : `limit`, `counter` et `log` s'écrivent **avant** `accept` ou `drop`,
+  sinon `nft` répond `Statement after terminal statement has no effect`.
+- Laissez la règle à états en tête et la règle de l'ICMP après elle. Si tous les `ping` de la boucle
+  réussissent, une autre règle accepte l'ICMP, ou la politique n'est pas `drop`.
+- Si aucun `ping` de `user` ne passe, voyez s'il n'est pas resté dans l'ensemble `blacklist`
+  (étape (d) de la question 1).
+- Avant de relancer la boucle, attendez que la réserve se remplisse : elle regagne un jeton par
+  seconde.
+- Si `tcpdump -n -i nflog:0` n'affiche rien pendant l'essai de `bad`, il manque `group 0` après le
+  préfixe, ou la règle est placée après une règle qui a déjà accepté ou détruit ces paquets.
+- Une règle qui contient `log prefix "…"` se tape entre apostrophes ; sinon le shell retire les
+  guillemets et `nft` répond `syntax error, unexpected colon`.
+"""), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `srv`, le socle en place (section @@ref:nft-files@@), que la question 1 soit faite
+ou non :
+
+```
+nft add rule inet filter input ip protocol icmp limit rate 1/second counter accept
+nft 'insert rule inet filter input ip saddr {bad} log prefix "bad: " group 0'
+```
+
+La seconde règle est insérée en tête : elle journalise ce qui vient de `bad` et laisse les règles
+suivantes décider. Dans le fichier, écrivez-la la première de la chaîne ; ou bien, avec la question 1,
+complétez la règle de la liste noire : `{blacklist}`.
+""").format(bad=d.ips.bad.ip, blacklist=self.net_scheme.rule_blacklist()), level=3)
             + tr("""
 - Réponses reçues par `ping -c 10 -i 0.2` : @@{ping_flow:[0-9]+}@@
 - `ok` affichés avant le premier `perdu` : @@{burst:[0-9]+}@@
-- Dans ce TP, le journal se lit avec : @@{log_reader:>dmesg sur srv>>>dmesg|journalctl -k sur srv>>>journalctl|tcpdump -n -i nflog:0 sur srv>>>nflog}@@
+- Adresse source des paquets journalisés pendant la connexion de `bad` : @@{log_source:[0-9./]+}@@
 """)
+            + hint(tr("""
+**Indice 1.** Le nombre de réponses est dans le résumé que `ping` affiche à la fin (`received`). Pour la
+boucle, comptez les `ok` du début, jusqu'au premier `perdu`. Dans `tcpdump`, la source est à gauche
+du `>` ; le dernier nombre, après le quatrième point, est le port : ne le recopiez pas.
+"""))
             + instructor(tr("""
 **Solution.** Dans le jeu de règles de référence, ces fonctions sont portées par les règles des
 questions 1 et 2 et par une règle pour l'ICMP (`…` : les autres règles) :
@@ -1672,7 +1838,9 @@ questions 1 et 2 et par une règle pour l'ICMP (`…` : les autres règles) :
   politique `drop`) et `limit rate 3/minute` sur les **nouvelles** connexions SSH des membres de
   `admins` (`ct state new` ; les connexions établies passent par la règle à états) ;
 - **compteurs** : `counter` sur les règles du SSH et du HTTP ;
-- **journalisation** : `log prefix "blacklist: " group 0` sur la règle de la liste noire.
+- **journalisation** : `log prefix "blacklist: " group 0` sur la règle de la liste noire. Sans la
+  question 1, une règle suffit, insérée en tête de la chaîne :
+  `nft 'insert rule inet filter input ip saddr {bad} log prefix "bad: " group 0'`.
 
 Vérification : un même `ping` est un seul flux pour le suivi de connexion et seul son premier écho
 rencontre la limite (les suivants sont acceptés par la règle à états) : `ping -c 10 -i 0.2 {srv}`
@@ -1682,8 +1850,9 @@ affiche cinq `ok` (la réserve par défaut du seau à jetons : `nft list ruleset
 connexions SSH rapprochées (`nc -z -w 2 {srv} 22`) aboutissent et les suivantes restent sans
 réponse. `nft list ruleset` affiche `counter packets … bytes …` sur les règles du SSH et du HTTP. Le
 journal du noyau n'est pas lisible dans un conteneur (`dmesg` : `read kernel buffer failed:
-Operation not permitted`), d'où `group 0` : `tcpdump -n -i nflog:0` sur `srv` montre les paquets
-journalisés pendant que `bad` tente une connexion.
+Operation not permitted`), d'où `group 0` : pendant que `bad` tente une connexion,
+`tcpdump -n -i nflog:0` sur `srv` montre son SYN, répété chaque seconde
+(`IP {bad}.<port> > {srv}.80: Flags [S]`).
 
 Pièges : une instruction placée après le verdict (`accept limit rate …`), que `nft` refuse ;
 `limit rate 1/second drop`, qui ne détruit qu'au rythme de la limite et laisse le surplus
@@ -1691,13 +1860,13 @@ continuer ; la règle de l'ICMP placée avant la règle à états (chaque écho 
 rencontre alors la limite) ; un `log` sans verdict, qui journalise mais ne décide rien ; tapée dans
 un shell, une règle qui contient `log prefix "…"` doit être entre apostrophes.
 
-- Réponses : 10 ; 5 ; `tcpdump -n -i nflog:0`.
+- Réponses : 10 ; 5 ; {bad}, l'adresse de `bad`.
 - Évaluation : `rate_limit` (1 point : une règle de `nft -j list ruleset` porte une instruction
   `limit`), `counter_or_log` (1 point : une règle porte `counter` ou `log`) et le formulaire
   (`q_limit_typed` et `q_log`, 1 point par réponse).
 """).format(conf=render_table([], ["…", self.net_scheme.rule_blacklist(), self.net_scheme.rule_icmp(),
                                    self.net_scheme.rule_ssh(), self.net_scheme.rule_http(), "…"]),
-            srv=d.ips.srv.ip)),
+            srv=d.ips.srv.ip, bad=d.ips.bad.ip)),
             cheat_answers={"final": q4_answers, "solve_part4": q4_answers},
         )
         self.add_grade_element(title=no_tr("rate_limit"), max_grade=1, grade_part=part4, grade=int(rate_limit),
@@ -1708,8 +1877,8 @@ un shell, une règle qui contient `log prefix "…"` doit être entre apostrophe
             grade=int(_is_int(q4.get("ping_flow"), 10)) + int(_is_int(q4.get("burst"), 5)),
             description=tr("Limitation : les réponses d'un même ping, la réserve du seau à jetons"))
         self.add_grade_element(title=no_tr("q_log"), max_grade=1, grade_part=part4, scope=CHOICE_SCOPE,
-            grade=int(_norm(q4.get("log_reader")) == "nflog"),
-            description=tr("Journalisation : où se lit le journal dans ce TP"))
+            grade=int(_same_ip(q4.get("log_source"), d.ips.bad)),
+            description=tr("Journalisation : l'adresse source des paquets journalisés pendant l'essai de `bad`"))
 
 _TRANSLATIONS = {'en': {
     "nftables : aspects avancés (sets, limit, reject) (misc)": "nftables: advanced features (sets, limit, reject) (misc)",
@@ -3534,9 +3703,9 @@ règles des questions.
 3. **`reject` ou `drop`** : le port {rej} rejeté, le port {drp} détruit ;
 4. **limitation de débit, compteurs et journalisation**.
 
-Chaque question se termine par un court **formulaire** : notez-y ce que vous observez. Les valeurs
-que vous tapez comptent dans l'auto-évaluation ; les réponses choisies dans une liste n'y comptent
-pas, elles sont notées avec le reste à la fin du TP.
+Chaque question se termine par un court **formulaire** : notez-y ce que vous observez. Vos
+réponses comptent dans l'auto-évaluation, sauf quelques-unes, que l'on trouverait en quelques
+essais : celles-là ne sont notées qu'à la fin du TP, avec le reste.
 
 Règles valables pour tout le TP :
 
@@ -3602,9 +3771,9 @@ of the questions.
 3. **`reject` or `drop`**: port {rej} rejected, port {drp} dropped;
 4. **rate limiting, counters and logging**.
 
-Each question ends with a short **form**: note there what you observe. The values you type count
-in the self-evaluation; the answers picked from a list do not, they are graded with the rest at
-the end of the lab.
+Each question ends with a short **form**: note there what you observe. Your answers count in the
+self-evaluation, except a few that a handful of tries would find: those are graded at the end of
+the lab only, with the rest.
 
 Rules for the whole lab:
 
@@ -3784,7 +3953,9 @@ questions 1 et 2 et par une règle pour l'ICMP (`…` : les autres règles) :
   politique `drop`) et `limit rate 3/minute` sur les **nouvelles** connexions SSH des membres de
   `admins` (`ct state new` ; les connexions établies passent par la règle à états) ;
 - **compteurs** : `counter` sur les règles du SSH et du HTTP ;
-- **journalisation** : `log prefix "blacklist: " group 0` sur la règle de la liste noire.
+- **journalisation** : `log prefix "blacklist: " group 0` sur la règle de la liste noire. Sans la
+  question 1, une règle suffit, insérée en tête de la chaîne :
+  `nft 'insert rule inet filter input ip saddr {bad} log prefix "bad: " group 0'`.
 
 Vérification : un même `ping` est un seul flux pour le suivi de connexion et seul son premier écho
 rencontre la limite (les suivants sont acceptés par la règle à états) : `ping -c 10 -i 0.2 {srv}`
@@ -3794,8 +3965,9 @@ affiche cinq `ok` (la réserve par défaut du seau à jetons : `nft list ruleset
 connexions SSH rapprochées (`nc -z -w 2 {srv} 22`) aboutissent et les suivantes restent sans
 réponse. `nft list ruleset` affiche `counter packets … bytes …` sur les règles du SSH et du HTTP. Le
 journal du noyau n'est pas lisible dans un conteneur (`dmesg` : `read kernel buffer failed:
-Operation not permitted`), d'où `group 0` : `tcpdump -n -i nflog:0` sur `srv` montre les paquets
-journalisés pendant que `bad` tente une connexion.
+Operation not permitted`), d'où `group 0` : pendant que `bad` tente une connexion,
+`tcpdump -n -i nflog:0` sur `srv` montre son SYN, répété chaque seconde
+(`IP {bad}.<port> > {srv}.80: Flags [S]`).
 
 Pièges : une instruction placée après le verdict (`accept limit rate …`), que `nft` refuse ;
 `limit rate 1/second drop`, qui ne détruit qu'au rythme de la limite et laisse le surplus
@@ -3803,7 +3975,7 @@ continuer ; la règle de l'ICMP placée avant la règle à états (chaque écho 
 rencontre alors la limite) ; un `log` sans verdict, qui journalise mais ne décide rien ; tapée dans
 un shell, une règle qui contient `log prefix "…"` doit être entre apostrophes.
 
-- Réponses : 10 ; 5 ; `tcpdump -n -i nflog:0`.
+- Réponses : 10 ; 5 ; {bad}, l'adresse de `bad`.
 - Évaluation : `rate_limit` (1 point : une règle de `nft -j list ruleset` porte une instruction
   `limit`), `counter_or_log` (1 point : une règle porte `counter` ou `log`) et le formulaire
   (`q_limit_typed` et `q_log`, 1 point par réponse).
@@ -3818,7 +3990,9 @@ un shell, une règle qui contient `log prefix "…"` doit être entre apostrophe
   policy) and `limit rate 3/minute` on the **new** SSH connections of the members of `admins`
   (`ct state new`; the established connections go through the stateful rule);
 - **counters**: `counter` on the rules of SSH and HTTP;
-- **logging**: `log prefix "blacklist: " group 0` on the rule of the blacklist.
+- **logging**: `log prefix "blacklist: " group 0` on the rule of the blacklist. Without question 1,
+  one rule is enough, inserted at the top of the chain:
+  `nft 'insert rule inet filter input ip saddr {bad} log prefix "bad: " group 0'`.
 
 Check: one `ping` is a single flow for connection tracking and only its first echo meets the limit
 (the following ones are accepted by the stateful rule): `ping -c 10 -i 0.2 {srv}` gets its ten
@@ -3828,7 +4002,8 @@ packets`), then one echo out of two is lost. Likewise, from `admin`, five SSH co
 succession (`nc -z -w 2 {srv} 22`) succeed and the following ones stay without a reply. `nft list
 ruleset` shows `counter packets … bytes …` on the rules of SSH and HTTP. The kernel log cannot be
 read in a container (`dmesg`: `read kernel buffer failed: Operation not permitted`), hence `group
-0`: `tcpdump -n -i nflog:0` on `srv` shows the logged packets while `bad` attempts a connection.
+0`: while `bad` attempts a connection, `tcpdump -n -i nflog:0` on `srv` shows its SYN, repeated every
+second (`IP {bad}.<port> > {srv}.80: Flags [S]`).
 
 Pitfalls: a statement placed after the verdict (`accept limit rate …`), which `nft` refuses;
 `limit rate 1/second drop`, which only drops at the rate of the limit and lets the surplus carry
@@ -3836,7 +4011,7 @@ on; the ICMP rule placed before the stateful rule (each echo of one `ping` then 
 `log` without a verdict, which logs but decides nothing; typed in a shell, a rule that contains
 `log prefix "…"` must be between single quotes.
 
-- Answers: 10; 5; `tcpdump -n -i nflog:0`.
+- Answers: 10; 5; {bad}, the address of `bad`.
 - Evaluation: `rate_limit` (1 point: a rule of `nft -j list ruleset` carries a `limit` statement),
   `counter_or_log` (1 point: a rule carries `counter` or `log`) and the form (`q_limit_typed` and
   `q_log`, 1 point per answer).
@@ -3845,14 +4020,14 @@ on; the ICMP rule placed before the stateful rule (each echo of one `ping` then 
     """
 - Réponses reçues par `ping -c 10 -i 0.2` : @@{ping_flow:[0-9]+}@@
 - `ok` affichés avant le premier `perdu` : @@{burst:[0-9]+}@@
-- Dans ce TP, le journal se lit avec : @@{log_reader:>dmesg sur srv>>>dmesg|journalctl -k sur srv>>>journalctl|tcpdump -n -i nflog:0 sur srv>>>nflog}@@
+- Adresse source des paquets journalisés pendant la connexion de `bad` : @@{log_source:[0-9./]+}@@
 """: """
 - Replies received by `ping -c 10 -i 0.2`: @@{ping_flow:[0-9]+}@@
 - `ok` printed before the first `lost`: @@{burst:[0-9]+}@@
-- In this lab, the log is read with: @@{log_reader:>dmesg on srv>>>dmesg|journalctl -k on srv>>>journalctl|tcpdump -n -i nflog:0 on srv>>>nflog}@@
+- Source address of the packets logged during the connection of `bad`: @@{log_source:[0-9./]+}@@
 """,
     "Liste blanche : une règle qui accepte le SSH consulte un ensemble nommé qui contient l'adresse de `admin`": "Whitelist: a rule accepting SSH looks up a named set holding the address of `admin`",
-    "Journalisation : où se lit le journal dans ce TP": "Logging: where the log is read in this lab",
+    "Journalisation : l'adresse source des paquets journalisés pendant l'essai de `bad`": "Logging: the source address of the packets logged during the attempt of `bad`",
     "Partie 2 : le socle et la liste blanche SSH seuls, et le formulaire": "Part 2: the base and the SSH whitelist alone, and the form",
     "Partie 2 — Liste blanche SSH (question 2)": "Part 2 — SSH whitelist (question 2)",
     """
@@ -3861,8 +4036,10 @@ Sur le socle (section @@ref:base@@ des Informations), ajoutez à la chaîne `inp
 **(a)** une **limitation de débit** : la règle qui accepte l'ICMP au plus une fois par seconde,
 `ip protocol icmp limit rate 1/second accept` (section @@ref:limit@@) ;
 
-**(b)** au moins un **compteur** (`counter`) sur une règle, et une règle de **journalisation**
-(`log … group 0`), par exemple sur la règle de la liste noire (section @@ref:counters-log@@).
+**(b)** au moins un **compteur** (`counter`) sur une règle, et la **journalisation**
+(`log … group 0`) de ce qui vient de **`bad`** ({bad}) : dans la règle de la liste noire si vous
+avez fait la question 1, sinon dans une règle propre à cette adresse, placée avant celles qui
+acceptent (section @@ref:counters-log@@).
 
 **(c)** Vérifiez la limite depuis `user` (section @@ref:test-limit@@) :
 
@@ -3870,16 +4047,18 @@ Sur le socle (section @@ref:base@@ des Informations), ajoutez à la chaîne `inp
 - `for i in $(seq 12); do ping -c 1 -W 1 {srv} >/dev/null && echo ok || echo perdu; done` :
   combien de `ok` avant le premier `perdu` ?
 
-**(d)** Relisez `nft list ruleset` (`counter packets … bytes …`), puis lisez le journal sur `srv`
-pendant que `bad` tente une connexion.
+**(d)** Relisez `nft list ruleset` (`counter packets … bytes …`), puis lisez le journal sur `srv`,
+avec `tcpdump -n -i nflog:0`, pendant que `bad` tente une connexion :
+`curl -s -m 3 http://{srv}/`. D'où viennent les paquets journalisés ?
 """: """
 On the base (section @@ref:base@@ of the Informations), add to the `input` chain of `srv`:
 
 **(a)** a **rate limit**: the rule that accepts ICMP at most once per second,
 `ip protocol icmp limit rate 1/second accept` (section @@ref:limit@@);
 
-**(b)** at least one **counter** (`counter`) on a rule, and a **logging** rule (`log … group 0`),
-on the rule of the blacklist for instance (section @@ref:counters-log@@).
+**(b)** at least one **counter** (`counter`) on a rule, and the **logging** (`log … group 0`) of
+what comes from **`bad`** ({bad}): in the rule of the blacklist if you did question 1, otherwise in
+a rule for that address only, placed before those that accept (section @@ref:counters-log@@).
 
 **(c)** Check the limit from `user` (section @@ref:test-limit@@):
 
@@ -3887,8 +4066,9 @@ on the rule of the blacklist for instance (section @@ref:counters-log@@).
 - `for i in $(seq 12); do ping -c 1 -W 1 {srv} >/dev/null && echo ok || echo lost; done`:
   how many `ok` before the first `lost`?
 
-**(d)** Read `nft list ruleset` again (`counter packets … bytes …`), then read the log on `srv`
-while `bad` attempts a connection.
+**(d)** Read `nft list ruleset` again (`counter packets … bytes …`), then read the log on `srv`,
+with `tcpdump -n -i nflog:0`, while `bad` attempts a connection: `curl -s -m 3 http://{srv}/`.
+Where do the logged packets come from?
 """,
     """
 **Solution.** Sur `srv`, dans `/etc/nftables.conf` : le socle (politique `drop`, règle à états,
@@ -3916,7 +4096,7 @@ pas un ensemble nommé et ne se modifie pas sans changer la règle ; placée apr
 established,related accept`, la règle laisse vivre une connexion que `bad` aurait ouverte avant
 d'être listée (sans effet sur l'évaluation, qui n'ouvre que des connexions nouvelles).
 
-- Réponses : 28 ; bloqué dès sa requête suivante.
+- Réponses : 28 ; 28 (`user` est bloqué dès sa requête suivante, sans recharger les règles).
 - Évaluation : `blacklist_bad_blocked` (2 points : depuis la copie cachée de `bad`, une connexion
   TCP vers `{srv}:{http}` doit échouer **et** celle de la copie de `user` aboutir),
   `blacklist_user_ok` (1 point : depuis la copie de `user`, elle doit aboutir, la chaîne `input` de
@@ -3948,7 +4128,7 @@ named set and cannot change without changing the rule; placed after `ct state es
 accept`, the rule lets live a connection that `bad` opened before being listed (no effect on the
 evaluation, which only opens new connections).
 
-- Answers: 28; blocked from its next request on.
+- Answers: 28; 28 (`user` is blocked from its next request on, without reloading the rules).
 - Evaluation: `blacklist_bad_blocked` (2 points: from the hidden copy of `bad`, a TCP connection
   to `{srv}:{http}` must fail **and** the one of the copy of `user` succeed), `blacklist_user_ok`
   (1 point: from the copy of `user`, it must succeed, the `input` chain of `srv` having the policy
@@ -3981,7 +4161,7 @@ sur chacun.
 Pièges : les deux règles placées après un `accept` qui couvre ces ports ; la règle `reject` placée
 après un `drop` plus général.
 
-- Réponses : 7 ; 28 ; le SYN répété, sans réponse.
+- Réponses : 7 ; 28 ; `S` (le SYN répété, sans réponse).
 - Évaluation : `port_reject` (2 points : depuis la copie cachée de `user`, la connexion TCP vers
   `{srv}:{rej}` doit être refusée immédiatement), `port_drop` (2 points : vers `{srv}:{drp}`, elle
   doit rester sans réponse pendant 4 s **et** le port {rej} être refusé : une politique `drop` sans
@@ -4008,7 +4188,7 @@ without an answer. Without any rule, both ports answer: a service listens on eac
 Pitfalls: the two rules placed after an `accept` that covers these ports; the `reject` rule placed
 after a more general `drop`.
 
-- Answers: 7; 28; the SYN repeated, without an answer.
+- Answers: 7; 28; `S` (the SYN repeated, without an answer).
 - Evaluation: `port_reject` (2 points: from the hidden copy of `user`, the TCP connection to
   `{srv}:{rej}` must be refused at once), `port_drop` (2 points: to `{srv}:{drp}`, it must stay
   without an answer for 4 s **and** port {rej} be refused: a `drop` policy without any rule earns
@@ -4055,17 +4235,17 @@ Compare what the capture shows for the two ports (section @@ref:test-capture@@).
     """
 - Code de retour du `curl` vers le port rejeté : @@{reject_code:[0-9]+}@@
 - Code de retour du `curl` vers le port détruit : @@{drop_code:[0-9]+}@@
-- Pour le port détruit, la capture montre : @@{drop_capture:>un RST (Flags [R.]) en réponse au SYN>>>rst|un message ICMP port unreachable>>>icmp|le SYN répété, sans aucune réponse>>>retransmit}@@
+- Pour le port détruit, les drapeaux que la capture affiche entre crochets (`Flags […]`) : @@{drop_flags:.+}@@
 """: """
 - Exit code of the `curl` to the rejected port: @@{reject_code:[0-9]+}@@
 - Exit code of the `curl` to the dropped port: @@{drop_code:[0-9]+}@@
-- For the dropped port, the capture shows: @@{drop_capture:>an RST (Flags [R.]) answering the SYN>>>rst|an ICMP port unreachable message>>>icmp|the SYN repeated, without any answer>>>retransmit}@@
+- For the dropped port, the flags the capture prints between brackets (`Flags […]`): @@{drop_flags:.+}@@
 """,
     """
-- Depuis `user`, `nc -vz -w 3` vers le port 22 de `srv` : @@{user_nc:>échoue aussitôt, « Connection refused »>>>refused|attend 3 secondes puis abandonne, « timed out »>>>timeout|réussit, comme depuis admin>>>succeeded}@@
+- Depuis `user`, ce que `nc -vz -w 3` affiche après `(tcp)` : @@{nc_message:.+}@@
 - Le SSH des autres sources est arrêté par : @@{others:>une règle ip saddr != @admins drop, qu'il faut ajouter>>>rule|la politique drop de la chaîne input>>>policy|nft, qui refuse ce qui n'est pas dans un ensemble>>>nft}@@
 """: """
-- From `user`, `nc -vz -w 3` to port 22 of `srv`: @@{user_nc:>fails at once, "Connection refused">>>refused|waits 3 seconds then gives up, "timed out">>>timeout|succeeds, as from admin>>>succeeded}@@
+- From `user`, what `nc -vz -w 3` prints after `(tcp)`: @@{nc_message:.+}@@
 - The SSH of the other sources is stopped by: @@{others:>a rule ip saddr != @admins drop, which must be added>>>rule|the drop policy of the input chain>>>policy|nft, which refuses what is not in a set>>>nft}@@
 """,
     "Liste blanche : ce que voit nc depuis `user`, ce qui arrête les autres sources": "Whitelist: what nc shows from `user`, what stops the other sources",
@@ -4122,7 +4302,7 @@ Pièges : `tcp dport {ssh} accept` sans `ip saddr @admins` (ouvert à tous) ;
 `ip saddr != @admins tcp dport {ssh} drop` seul, sans règle qui accepte (le SSH de `admin` tombe
 alors dans la politique) ; la règle placée après un `tcp dport {ssh} drop`.
 
-- Réponses : attend puis abandonne ; la politique `drop`.
+- Réponses : `timed out: Operation now in progress` (`timed out` suffit) ; la politique `drop`.
 - Évaluation : `whitelist_admin_ssh` (2 points : depuis la copie cachée de `admin`, une connexion
   TCP vers `{srv}:{ssh}` doit aboutir, la chaîne `input` de `srv` ayant la politique `drop`),
   `whitelist_user_ssh_blocked` (2 points : depuis la copie de `user`, elle doit échouer, par `drop`
@@ -4153,7 +4333,7 @@ Pitfalls: `tcp dport {ssh} accept` without `ip saddr @admins` (open to everybody
 `ip saddr != @admins tcp dport {ssh} drop` alone, without a rule that accepts (the SSH of `admin`
 then falls into the policy); the rule placed after a `tcp dport {ssh} drop`.
 
-- Answers: waits then gives up; the `drop` policy.
+- Answers: `timed out: Operation now in progress` (`timed out` is enough); the `drop` policy.
 - Evaluation: `whitelist_admin_ssh` (2 points: from the hidden copy of `admin`, a TCP connection
   to `{srv}:{ssh}` must succeed, the `input` chain of `srv` having the policy `drop`),
   `whitelist_user_ssh_blocked` (2 points: from the copy of `user`, it must fail, by `drop` as by
@@ -4165,10 +4345,10 @@ then falls into the policy); the rule placed after a `tcp dport {ssh} drop`.
     "Liste noire : une règle drop consulte un ensemble nommé qui contient l'adresse de `bad`": "Blacklist: a drop rule looks up a named set holding the address of `bad`",
     """
 - Code de retour du `curl` lancé depuis `bad` : @@{bad_code:[0-9]+}@@
-- À l'étape (d), une fois `user` dans l'ensemble : @@{after_add:>user n'est bloqué qu'après un nouveau chargement des règles (nft -f)>>>after_reload|user est bloqué dès sa requête suivante, sans recharger les règles>>>at_once|user n'est pas bloqué : un ensemble ne change que lorsqu'on le déclare>>>never}@@
+- À l'étape (d), code de retour du `curl` lancé depuis `user`, une fois `user` dans l'ensemble : @@{user_code:[0-9]+}@@
 """: """
 - Exit code of the `curl` run from `bad`: @@{bad_code:[0-9]+}@@
-- At step (d), once `user` is in the set: @@{after_add:>user is blocked only after the rules are loaded again (nft -f)>>>after_reload|user is blocked from its next request on, without reloading the rules>>>at_once|user is not blocked: a set only changes when it is declared>>>never}@@
+- At step (d), exit code of the `curl` run from `user`, once `user` is in the set: @@{user_code:[0-9]+}@@
 """,
     "reject ou drop : ce que montre la capture pour le port détruit": "reject or drop: what the capture shows for the dropped port",
     "Liste noire : un élément ajouté agit sans recharger les règles": "Blacklist: an element added acts without reloading the rules",
@@ -4187,9 +4367,10 @@ then falls into the policy); the rule placed after a `tcp dport {ssh} drop`.
 - depuis `user` et `admin` : la même commande affiche `SERVER=srv`.
 
 **(d)** Mettez `user` dans l'ensemble, sans toucher aux règles :
-`nft 'add element inet filter blacklist {{ {user} }}'`. Refaites la requête depuis `user`, puis
-retirez-le (`nft 'delete element inet filter blacklist {{ {user} }}'`) et vérifiez que `user`
-accède de nouveau au HTTP.
+`nft 'add element inet filter blacklist {{ {user} }}'`. Refaites depuis `user` la commande du (c) et
+notez le code affiché, puis retirez `user` de l'ensemble
+(`nft 'delete element inet filter blacklist {{ {user} }}'`) et vérifiez qu'il accède de nouveau au
+HTTP.
 """: """
 **(a)** On `srv`, set up the base (section @@ref:base@@ of the Informations): policy `drop` on the
 `input` chain, the stateful rule, `lo`.
@@ -4204,8 +4385,256 @@ and @@ref:lists@@). The other machines keep access to the HTTP of `srv` (port {h
 - from `user` and `admin`: the same command prints `SERVER=srv`.
 
 **(d)** Put `user` in the set, without touching the rules:
-`nft 'add element inet filter blacklist {{ {user} }}'`. Send the request again from `user`, then
-remove it (`nft 'delete element inet filter blacklist {{ {user} }}'`) and check that `user` reaches
-HTTP again.
+`nft 'add element inet filter blacklist {{ {user} }}'`. Run the command of (c) again from `user` and
+note the code it prints, then remove `user` from the set
+(`nft 'delete element inet filter blacklist {{ {user} }}'`) and check that it reaches HTTP again.
+""",
+    """
+**Indice 1.** Partez du fichier de la section @@ref:nft-files@@, à écrire dans `/etc/nftables.conf` :
+c'est le socle. La section @@ref:named-sets@@ montre une table qui contient un ensemble et la règle
+qui le consulte ; la section @@ref:lists@@ dit où placer cette règle.
+""": """
+**Hint 1.** Start from the file of section @@ref:nft-files@@, to be written in `/etc/nftables.conf`:
+it is the base. Section @@ref:named-sets@@ shows a table that holds a set and the rule that looks it
+up; section @@ref:lists@@ says where to place this rule.
+""",
+    """
+**Indice 2.**
+
+- Un ensemble ne filtre rien par lui-même : il faut une règle qui le consulte, par `@blacklist`.
+- Si `bad` accède encore au HTTP, relisez l'ordre des règles (`nft list chain inet filter input`) :
+  celle de la liste noire doit être avant celle qui ouvre le port {http}. `nft add rule` ajoute en
+  fin de chaîne, `nft insert rule` en tête.
+- Si `user` et `admin` n'accèdent plus au HTTP, il manque la règle qui ouvre le port {http} : le
+  socle n'ouvre aucun service.
+- En ligne de commande, une déclaration avec des accolades et un `;` se met entre apostrophes ; sinon
+  le shell la coupe au `;` et répond `syntax error near unexpected token`.
+- À l'étape (d), n'utilisez que `nft add element` et `nft delete element`. Pour voir qui est dans
+  l'ensemble : `nft list set inet filter blacklist`.
+""": """
+**Hint 2.**
+
+- A set filters nothing by itself: it takes a rule that looks it up, with `@blacklist`.
+- If `bad` still reaches HTTP, read the order of the rules again (`nft list chain inet filter input`):
+  the one of the blacklist must come before the one that opens port {http}. `nft add rule` adds at
+  the end of the chain, `nft insert rule` at the top.
+- If `user` and `admin` no longer reach HTTP, the rule that opens port {http} is missing: the base
+  opens no service.
+- On the command line, a declaration with braces and a `;` goes between single quotes; otherwise the
+  shell cuts it at the `;` and answers `syntax error near unexpected token`.
+- At step (d), use `nft add element` and `nft delete element` only. To see who is in the set:
+  `nft list set inet filter blacklist`.
+""",
+    """
+**Indice 3.** Sur `srv`, le fichier `/etc/nftables.conf` :
+
+```
+{conf}```
+
+à charger avec `nft -f /etc/nftables.conf`. Si d'autres questions sont déjà faites, n'ajoutez à votre
+fichier que le bloc `set` et les deux dernières règles, celle de la liste noire la première.
+""": """
+**Hint 3.** On `srv`, the file `/etc/nftables.conf`:
+
+```
+{conf}```
+
+to be loaded with `nft -f /etc/nftables.conf`. If other questions are done already, add to your file
+the `set` block and the last two rules only, the one of the blacklist first.
+""",
+    """
+**Indice 1.** Le code est celui qu'affiche `echo "code $?"`, une fois le `curl` terminé. Relevez le
+second pendant que `user` est dans l'ensemble, avant de l'en retirer.
+""": """
+**Hint 1.** The code is the one `echo "code $?"` prints, once the `curl` is over. Note the second one
+while `user` is in the set, before you remove it.
+""",
+    """
+**Indice 1.** La section @@ref:lists@@ donne la forme de la règle d'une liste blanche, la section
+@@ref:named-sets@@ la déclaration de l'ensemble. Tout se fait sur `srv`.
+""": """
+**Hint 1.** Section @@ref:lists@@ gives the form of the rule of a whitelist, section
+@@ref:named-sets@@ the declaration of the set. Everything is done on `srv`.
+""",
+    """
+**Indice 2.**
+
+- La règle porte deux critères, l'adresse source (dans l'ensemble) **et** le port, puis `accept`. Sans
+  `ip saddr @admins`, elle ouvre le SSH à tout le monde.
+- Une règle qui se contente d'interdire (`ip saddr != @admins tcp dport {ssh} drop`) n'ouvre le SSH à
+  personne : c'est une règle `accept` qu'il faut.
+- Si `admin` n'entre pas, vérifiez le contenu de l'ensemble (`nft list set inet filter admins`), puis
+  que la règle est bien chargée (`nft list chain inet filter input`).
+- Si vous travaillez avec le fichier `/etc/nftables.conf`, l'ensemble se déclare dans la table, à côté
+  de la chaîne et non dedans ; rechargez le fichier après la modification.
+""": """
+**Hint 2.**
+
+- The rule has two criteria, the source address (in the set) **and** the port, then `accept`. Without
+  `ip saddr @admins`, it opens SSH to everybody.
+- A rule that only forbids (`ip saddr != @admins tcp dport {ssh} drop`) opens SSH to nobody: it takes
+  an `accept` rule.
+- If `admin` does not get in, check the content of the set (`nft list set inet filter admins`), then
+  that the rule is loaded (`nft list chain inet filter input`).
+- If you work with the file `/etc/nftables.conf`, the set is declared in the table, beside the chain
+  and not inside it; load the file again after the change.
+""",
+    """
+**Indice 3.** Sur `srv`, le socle en place (section @@ref:nft-files@@) :
+
+```
+nft 'add set inet filter admins {{ type ipv4_addr; }}'
+nft 'add element inet filter admins {{ {admin} }}'
+nft add rule inet filter input ip saddr @admins tcp dport {ssh} accept
+```
+
+Dans le fichier : un bloc `set admins` dans la table, et la règle à la fin de la chaîne `input`.
+""": """
+**Hint 3.** On `srv`, with the base in place (section @@ref:nft-files@@):
+
+```
+nft 'add set inet filter admins {{ type ipv4_addr; }}'
+nft 'add element inet filter admins {{ {admin} }}'
+nft add rule inet filter input ip saddr @admins tcp dport {ssh} accept
+```
+
+In the file: a `set admins` block in the table, and the rule at the end of the `input` chain.
+""",
+    """
+**Indice 1.** `nc` écrit sur une ligne l'adresse, le port, `(tcp)`, puis ce qui est arrivé à la
+connexion : c'est cette fin de ligne que l'on demande. Pour la seconde réponse, cherchez ce que devient
+un paquet qu'aucune règle de la chaîne ne concerne (section @@ref:base-chains@@).
+""": """
+**Hint 1.** `nc` writes on one line the address, the port, `(tcp)`, then what happened to the
+connection: this end of the line is the answer. For the second answer, look for what becomes of a
+packet that no rule of the chain is about (section @@ref:base-chains@@).
+""",
+    """
+**Indice 1.** Les deux règles sont dans la section @@ref:reject-forms@@ ; la section
+@@ref:client-view@@ compare ce que voit le client dans chaque cas. La section @@ref:test-capture@@ dit
+ce que `tcpdump` montre de chacun.
+""": """
+**Hint 1.** The two rules are in section @@ref:reject-forms@@; section @@ref:client-view@@ compares
+what the client sees in each case. Section @@ref:test-capture@@ says what `tcpdump` shows of each.
+""",
+    """
+**Indice 2.**
+
+- Il faut une règle par port, avec le port **et** le verdict. Si le `curl` vers le port {rej} n'échoue
+  pas aussitôt, sa règle manque ou se trouve après une règle `drop` qui couvre le même port.
+- Sur le socle, le port {drp} ne répond déjà plus, faute de règle qui l'accepte ; écrivez quand même sa
+  règle : elle dit ce que l'on veut et reste vraie si la politique change.
+- Lancez la capture sur `user` **avant** les `curl`, dans un second terminal de `user`, et arrêtez-la
+  par Ctrl-C une fois les deux `curl` terminés. L'expression de filtrage reste entre apostrophes.
+""": """
+**Hint 2.**
+
+- It takes one rule per port, with the port **and** the verdict. If the `curl` to port {rej} does not
+  fail at once, its rule is missing or comes after a `drop` rule that covers the same port.
+- On the base, port {drp} already gives no answer, for want of a rule that accepts it; write its rule
+  all the same: it says what is wanted and stays true if the policy changes.
+- Start the capture on `user` **before** the `curl` commands, in a second terminal of `user`, and stop
+  it with Ctrl-C once both `curl` are over. The filter expression stays between single quotes.
+""",
+    """
+**Indice 3.** Sur `srv`, le socle en place (section @@ref:nft-files@@) :
+
+```
+nft add rule inet filter input {reject}
+nft add rule inet filter input {drop}
+```
+
+Dans le fichier : ces deux règles, sans `nft add rule inet filter input`, à la fin de la chaîne.
+""": """
+**Hint 3.** On `srv`, with the base in place (section @@ref:nft-files@@):
+
+```
+nft add rule inet filter input {reject}
+nft add rule inet filter input {drop}
+```
+
+In the file: these two rules, without `nft add rule inet filter input`, at the end of the chain.
+""",
+    """
+**Indice 1.** Le code est celui qu'affiche `echo "code $?"` après chaque `curl`. Dans la capture, chaque
+ligne donne la source, `>`, la destination, puis `Flags` et les drapeaux du segment entre crochets :
+lisez les lignes où figure le port {drp}, et regardez si `srv` en a envoyé une.
+""": """
+**Hint 1.** The code is the one `echo "code $?"` prints after each `curl`. In the capture, each line
+gives the source, `>`, the destination, then `Flags` and the flags of the segment between brackets:
+read the lines where port {drp} appears, and see whether `srv` sent one of them.
+""",
+    """
+**Indice 1.** La limite est décrite dans la section @@ref:token-bucket@@ et sa place dans la
+section @@ref:limit-place@@ ; le compteur dans la section @@ref:counters@@, les deux formes de `log`
+dans la section @@ref:log@@. La section @@ref:test-limit@@ explique les deux essais de l'étape (c).
+""": """
+**Hint 1.** The limit is described in section @@ref:token-bucket@@ and its place in section
+@@ref:limit-place@@; the counter in section @@ref:counters@@, the two forms of `log` in section
+@@ref:log@@. Section @@ref:test-limit@@ explains the two attempts of step (c).
+""",
+    """
+**Indice 2.**
+
+- Le verdict termine la règle : `limit`, `counter` et `log` s'écrivent **avant** `accept` ou `drop`,
+  sinon `nft` répond `Statement after terminal statement has no effect`.
+- Laissez la règle à états en tête et la règle de l'ICMP après elle. Si tous les `ping` de la boucle
+  réussissent, une autre règle accepte l'ICMP, ou la politique n'est pas `drop`.
+- Si aucun `ping` de `user` ne passe, voyez s'il n'est pas resté dans l'ensemble `blacklist`
+  (étape (d) de la question 1).
+- Avant de relancer la boucle, attendez que la réserve se remplisse : elle regagne un jeton par
+  seconde.
+- Si `tcpdump -n -i nflog:0` n'affiche rien pendant l'essai de `bad`, il manque `group 0` après le
+  préfixe, ou la règle est placée après une règle qui a déjà accepté ou détruit ces paquets.
+- Une règle qui contient `log prefix "…"` se tape entre apostrophes ; sinon le shell retire les
+  guillemets et `nft` répond `syntax error, unexpected colon`.
+""": """
+**Hint 2.**
+
+- The verdict ends the rule: `limit`, `counter` and `log` are written **before** `accept` or `drop`,
+  otherwise `nft` answers `Statement after terminal statement has no effect`.
+- Leave the stateful rule at the top and the ICMP rule after it. If every `ping` of the loop succeeds,
+  another rule accepts ICMP, or the policy is not `drop`.
+- If no `ping` of `user` gets through, see whether it is still in the set `blacklist` (step (d) of
+  question 1).
+- Before you run the loop again, let the reserve fill up: it gains one token per second.
+- If `tcpdump -n -i nflog:0` prints nothing during the attempt of `bad`, `group 0` is missing after
+  the prefix, or the rule comes after one that has already accepted or dropped these packets.
+- A rule that contains `log prefix "…"` is typed between single quotes; otherwise the shell removes
+  the double quotes and `nft` answers `syntax error, unexpected colon`.
+""",
+    """
+**Indice 3.** Sur `srv`, le socle en place (section @@ref:nft-files@@), que la question 1 soit faite
+ou non :
+
+```
+nft add rule inet filter input ip protocol icmp limit rate 1/second counter accept
+nft 'insert rule inet filter input ip saddr {bad} log prefix "bad: " group 0'
+```
+
+La seconde règle est insérée en tête : elle journalise ce qui vient de `bad` et laisse les règles
+suivantes décider. Dans le fichier, écrivez-la la première de la chaîne ; ou bien, avec la question 1,
+complétez la règle de la liste noire : `{blacklist}`.
+""": """
+**Hint 3.** On `srv`, with the base in place (section @@ref:nft-files@@), whether question 1 is done
+or not:
+
+```
+nft add rule inet filter input ip protocol icmp limit rate 1/second counter accept
+nft 'insert rule inet filter input ip saddr {bad} log prefix "bad: " group 0'
+```
+
+The second rule is inserted at the top: it logs what comes from `bad` and lets the following rules
+decide. In the file, write it first in the chain; or, with question 1, complete the rule of the
+blacklist: `{blacklist}`.
+""",
+    """
+**Indice 1.** Le nombre de réponses est dans le résumé que `ping` affiche à la fin (`received`). Pour la
+boucle, comptez les `ok` du début, jusqu'au premier `perdu`. Dans `tcpdump`, la source est à gauche
+du `>` ; le dernier nombre, après le quatrième point, est le port : ne le recopiez pas.
+""": """
+**Hint 1.** The number of replies is in the summary `ping` prints at the end (`received`). For the loop,
+count the `ok` at the start, up to the first `lost`. In `tcpdump`, the source is on the left of the
+`>`; the last number, after the fourth dot, is the port: leave it out.
 """,
 }}

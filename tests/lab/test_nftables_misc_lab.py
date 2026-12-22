@@ -4,8 +4,9 @@ the markdown the GUI converts), the references of the questions to the course, t
 stripped lab file; the grading, from a model of the firewall of srv (one switch per question over the base:
 nothing done 0, a bare policy 0, the words of a feature without the feature, each part alone and each part left
 out, one mistake at a time, the reference 25), the solve states and the cheat answers of their forms, the
+order of the options of the dropdown, the hints of the questions (three free levels, no answer in them), the
 English identifiers, and the replay of the outputs of real evaluations (tests/mock_data/nftables-misc/,
-recorded on x03 on 2026-12-06).  No Docker.
+recorded with Podman on 2026-12-22).  No Docker.
 """
 import ast
 import datetime
@@ -18,8 +19,11 @@ from pathlib import Path
 import pytest
 
 from SRE import params
+from SRE.form_spec import field_chunks, form_fields, parse_form_description
+from SRE.hints import entry as hint_entry
 from SRE.informations import resolve_informations, resolve_text
-from SRE.instructor_text import has_instructor, markdown_to_html
+from SRE.instructor_text import HINT_CLASS, hint_levels, keep_fragments, markdown_to_html
+from SRE.instructor_text import strip_instructor as without_fragments
 
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -144,11 +148,14 @@ def test_questions_reference_the_course(lab, data, tmp_pub_dir):
     assert 'section 5 des Informations' in resolved[0] and 'section 13 des Informations' in resolved[0]
     assert 'section 5.1 des Informations' in resolved[0]          # the file method: the base firewall as a file
     # each guided question points to the base and to the sections of its subject
-    for text, sections in zip(resolved[1:], (['5', '6.2', '6.6'], ['5', '6.6'], ['5', '7', '13.4'], ['5', '8', '9', '13.3'])):
+    # (without its hints, which name sections too)
+    subjects = (['5', '6.2', '6.6'], ['5', '6.6'], ['5', '7', '13.4'], ['5', '8', '9', '13.3'])
+    for text, sections in zip(map(without_fragments, resolved[1:]), subjects):
         for number in sections:
             assert re.search(rf'sections?\s+(?:[0-9.]+\s+et\s+)?{re.escape(number)}\b', text), (number, text[:200])
     student_text = _text(ns.informations) + "".join(_text(q.description) for q in questions)
-    assert not has_instructor(student_text) and "Pour l'enseignant" not in student_text
+    assert keep_fragments(student_text, instructor=False, hints=None) == student_text       # hints, no solution
+    assert "Pour l'enseignant" not in student_text and 'Solution.' not in student_text
     for value in (data.nets.net1, data.ips.srv.ip, data.ips.admin.ip, data.ips.user.ip, data.ips.bad.ip):
         assert str(value) in first
 
@@ -341,11 +348,12 @@ def _outputs(model):
     return outputs
 
 
-def _simulate(lab, data, tmp_pub_dir, outputs, cheat=True, answers=None):
+def _simulate(lab, data, tmp_pub_dir, outputs, cheat=True, answers=None, hints=()):
     """Multi-pass grade() like run_tests(): returns the grade.  The answers: *answers* when given, else the cheat
-    answers of `final` (none with cheat=False)."""
+    answers of `final` (none with cheat=False).  *hints*: the hints taken, as load_hints() reads them."""
     ns = _net_scheme(lab, data)
     grade = lab.Grade(net_scheme=ns)
+    grade._hints = [dict(e) for e in hints]
     keys, step = None, 1
     while True:
         grade.reset_before_grade()
@@ -419,8 +427,8 @@ def test_nothing_done_and_everything_done(lab, data, tmp_pub_dir):
 
 def test_a_bare_policy_and_the_words_alone(lab, data, tmp_pub_dir):
     """A drop policy alone is worth nothing; the words of the questions without their features (a trace rule, a
-    limit with a counter on an unused port, HTTP open) no longer give the named set nor the dropped port: live on
-    x03 before the review they gave 6 / 14, among them ensembles_nommes and port_drop."""
+    limit with a counter on an unused port, HTTP open) no longer give the named set nor the dropped port: live,
+    before the review of 2026-12-06, they gave 6 / 14, among them ensembles_nommes and port_drop."""
     grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, base=True)), cheat=False)
     assert _total(grade) == 0
     model = Model(lab, data, base=True, words=True)
@@ -458,34 +466,134 @@ def test_one_thing_wrong(lab, data, tmp_pub_dir, change, lost):
     assert _lost(grade) == lost
 
 
+def _forms(grade):
+    return [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)]
+
+
+def _regrade(grade, form, **answers):
+    """The grades once the answers of the question *form* are the cheat answers of `final` changed by *answers*."""
+    cheat = json.loads(grade.get_cheat_answers('final')[form.question_hash])
+    assert set(answers) <= set(cheat)
+    grade._answers[form.question_hash] = json.dumps({**cheat, **answers})
+    grade.reset_before_grade()
+    grade.grade()
+    return _grades(grade)
+
+
 def test_form_answers(lab, data, tmp_pub_dir):
     grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)))
-    forms = [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)]
-    assert [[f['name'] for f in q.fields] for q in forms] == [['bad_code', 'after_add'], ['user_nc', 'others'],
-                                                             ['reject_code', 'drop_code', 'drop_capture'],
-                                                             ['ping_flow', 'burst', 'log_reader']]
+    forms = _forms(grade)
+    assert [[f['name'] for f in q.fields] for q in forms] == [['bad_code', 'user_code'], ['nc_message', 'others'],
+                                                             ['reject_code', 'drop_code', 'drop_flags'],
+                                                             ['ping_flow', 'burst', 'log_source']]
     cheat = grade.get_cheat_answers('final')
     for q in forms:
-        answers = json.loads(cheat[q.question_hash]) if isinstance(cheat[q.question_hash], str) else cheat[q.question_hash]
+        answers = json.loads(cheat[q.question_hash])
         assert set(answers) == {f['name'] for f in q.fields}
         for f in q.fields:
             if 'choices' in f:
-                assert answers[f['name']] in f['choices'] and f['choices'][0] != answers[f['name']], f['name']
+                assert f['name'] == 'others' and sorted(f['choices']) == ['nft', 'policy', 'rule']
+                assert answers[f['name']] in f['choices']
             else:
                 assert re.fullmatch(f['regex'], answers[f['name']]), f['name']
-    # typed answers count in the self-evaluation, choices only in the final one
-    choices = {'q_blacklist', 'q_whitelist', 'q_reject', 'q_log'}
+    # the answers that a few tries would find count in the final evaluation only
+    final_only = {'q_blacklist', 'q_whitelist', 'q_reject', 'q_log'}
     for e in grade.get_grade_list():
-        assert e.scope == (params.EXO_EVAL_SCOPE if str(e.title) in choices else params.BOTH_EVAL_SCOPE), e.title
+        assert e.scope == (params.EXO_EVAL_SCOPE if str(e.title) in final_only else params.BOTH_EVAL_SCOPE), e.title
     # wrong answers lose their points, a typed number is read through its digits
-    q1, q3 = forms[0], forms[2]
-    grade._answers[q1.question_hash] = json.dumps({"bad_code": "code 28", "after_add": "after_reload"})
-    grade._answers[q3.question_hash] = json.dumps({"reject_code": "28", "drop_code": "7", "drop_capture": "rst"})
+    q1, q2, q3, q4 = forms
+    grades = _regrade(grade, q1, bad_code="code 28", user_code="0")
+    assert grades['q_blacklist_typed'] == (1, 1) and grades['q_blacklist'] == (0, 1)
+    assert _regrade(grade, q2, others="rule")['q_whitelist'] == (1, 2)
+    grades = _regrade(grade, q3, reject_code="28", drop_code="7", drop_flags="R.")
+    assert grades['q_reject_typed'] == (0, 2) and grades['q_reject'] == (0, 1)
+    grades = _regrade(grade, q4, ping_flow="1", burst="1", log_source=str(data.ips.srv.ip))
+    assert grades['q_limit_typed'] == (0, 2) and grades['q_log'] == (0, 1)
+
+
+@pytest.mark.parametrize('answer, right', [
+    ('timed out', True), ('Timed  out ', True), ('timed out: Operation now in progress', True),
+    ('nc: connect to 192.0.2.1 port 22 (tcp) timed out: Operation now in progress', True),
+    ('failed: Connection refused', False), ('Connection refused timed out', False), ('succeeded!', False), ('', False)])
+def test_the_message_of_nc(lab, data, tmp_pub_dir, answer, right):
+    grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)))
+    assert _regrade(grade, _forms(grade)[1], nc_message=answer)['q_whitelist'] == (1 + right, 2)
+
+
+@pytest.mark.parametrize('answer, right', [
+    ('S', True), ('[S]', True), ('Flags [S]', True), (' s ', True), ('Flags [S], ', True), ('SYN', True),
+    ('S.', False), ('[R.]', False), ('S R', False), ('Flags', False), ('', False)])
+def test_the_flags_of_the_dropped_port(lab, data, tmp_pub_dir, answer, right):
+    grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)))
+    assert _regrade(grade, _forms(grade)[2], drop_flags=answer)['q_reject'] == (int(right), 1)
+
+
+def test_the_source_of_the_log(lab, data, tmp_pub_dir):
+    grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)))
+    bad, form = data.ips.bad, _forms(grade)[3]
+    for answer, right in ((str(bad.ip), True), (f' {bad} ', True), (str(data.ips.user.ip), False), ('bad', False),
+                          (f'{bad.ip}.51234', False), ('', False)):          # tcpdump writes the port after a dot
+        assert _regrade(grade, form, log_source=answer)['q_log'] == (int(right), 1), answer
+
+
+def test_the_answers_of_the_former_dropdowns_score_nothing(lab, data, tmp_pub_dir):
+    """A project started before the dropdowns became typed fields holds their answers under the former names."""
+    grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)))
+    former = ({"bad_code": "28", "after_add": "at_once"}, {"user_nc": "timeout", "others": "policy"},
+              {"reject_code": "7", "drop_code": "28", "drop_capture": "retransmit"},
+              {"ping_flow": "10", "burst": "5", "log_reader": "nflog"})
+    answers = {q.question_hash: json.dumps(old) for q, old in zip(_forms(grade), former)}
+    grade = _simulate(lab, data, tmp_pub_dir, _outputs(Model(lab, data, **DONE)), answers=answers)
+    assert _lost(grade) == {'q_blacklist': 1, 'q_whitelist': 1, 'q_reject': 1, 'q_log': 1}
+
+
+# ---------------------------------------------------------------------------
+# the order of the options of the dropdown
+# ---------------------------------------------------------------------------
+
+#: the options of `others` as the lab writes them
+WRITTEN_ORDER = ['rule', 'policy', 'nft']
+
+
+def _with_seed(lab, data, seed):
+    """The same project with another draw of the order; None: the data.json of a project started before it existed."""
+    stored = json.loads(data.to_json())
+    if seed is None:
+        del stored['data']['choice_seed']
+    else:
+        stored['data']['choice_seed'] = seed
+    return lab.Data.from_json(json.dumps(stored))
+
+
+def _order(lab, data):
+    grade = lab.Grade(net_scheme=_net_scheme(lab, data))
     grade.reset_before_grade()
     grade.grade()
-    grades = _grades(grade)
-    assert grades['q_blacklist_typed'] == (1, 1) and grades['q_blacklist'] == (0, 1)
-    assert grades['q_reject_typed'] == (0, 2) and grades['q_reject'] == (0, 1)
+    orders = []
+    for lang in ('fr', 'en'):
+        chunks = field_chunks(parse_form_description(_text(_forms(grade)[1].description, lang)))
+        (select,) = [c for c in chunks if c.kind == 'select']
+        labels = {value: label for label, value in select.options}
+        assert {'fr': 'politique', 'en': 'policy'}[lang] in labels['policy']         # each label with its value
+        orders.append([value for _, value in select.options])
+    assert orders[0] == orders[1]                       # the same order in both languages
+    return orders[0]
+
+
+def test_the_order_of_the_options_is_drawn_per_project(lab, data, tmp_pub_dir):
+    assert len({lab.Data.generate().choice_seed for _ in range(5)}) > 1 and data.choice_seed > 0
+    assert _order(lab, data) == _order(lab, data)       # stable from one evaluation to the next
+    orders = [_order(lab, _with_seed(lab, data, seed)) for seed in range(1, 31)]
+    assert all(sorted(order) == sorted(WRITTEN_ORDER) for order in orders)
+    assert {order.index('policy') for order in orders} == {0, 1, 2}
+
+
+def test_a_project_started_before_the_draw(lab, data, tmp_pub_dir):
+    """Its data.json has no choice_seed: it loads, keeps the order written, and is graded as any other."""
+    old = _with_seed(lab, data, None)
+    assert old.choice_seed == 0 and old.ips.srv == data.ips.srv
+    assert _order(lab, old) == WRITTEN_ORDER
+    assert _total(_simulate(lab, old, tmp_pub_dir, _outputs(Model(lab, old, **DONE)))) == 25
 
 
 def test_each_solve_state_fills_the_form_of_its_part(lab, data, tmp_pub_dir):
@@ -529,8 +637,114 @@ def test_english_identifiers(lab, data, tmp_pub_dir):
     assert sorted(own_states) == ['final', 'initial', 'restore', 'save'] + [f'solve_part{n}' for n in PART_POINTS]
 
 
+# ---------------------------------------------------------------------------
+# the hints of the questions: three free levels on each part, never the value a form asks for
+# ---------------------------------------------------------------------------
+
+HINT_LABELS = {'fr': 'Indice', 'en': 'Hint'}
+#: what a hint may not say: the words of an answer that are no value of the instance
+_ANSWER_WORDS = ('timed out', 'burst', '[S]', '[R.]', 'SYN')
+
+
+@pytest.fixture
+def questions(lab, data, tmp_pub_dir):
+    """The five questions of an untouched project: the session question, then one per part."""
+    grade = lab.Grade(net_scheme=_net_scheme(lab, data))
+    grade.reset_before_grade()
+    grade.grade()
+    questions = list(grade.get_questions_ordered())
+    assert len(questions) == 1 + len(PART_POINTS)
+    return questions
+
+
+def _labels(text, lang, level):
+    return text.count(f"**{HINT_LABELS[lang]} {level}.**")
+
+
+def _hint_texts(text):
+    """The hints alone: what is left of *text* with every level once its own lines are removed."""
+    own = set(without_fragments(text).splitlines())
+    lines = keep_fragments(text, instructor=False, hints=None).splitlines()
+    return '\n'.join(line for line in lines if line not in own)
+
+
+def test_each_part_has_three_levels_of_hints(questions):
+    assert hint_levels(questions[0].description) == []
+    for q in questions[1:]:
+        for lang in HINT_LABELS:
+            text = _text(q.description, lang)
+            assert hint_levels(text) == [1, 2, 3], (q.title, lang)
+            # level 1: where to read, for the task and for the form; then the method, then the lines
+            assert [_labels(text, lang, level) for level in (1, 2, 3)] == [2, 1, 1], (q.title, lang)
+            for taken in (0, 1, 2, 3):
+                shown = keep_fragments(text, instructor=False, hints=taken)
+                assert [_labels(shown, lang, level) for level in (1, 2, 3)] == \
+                       [n if level <= taken else 0 for level, n in ((1, 2), (2, 1), (3, 1))], (q.title, lang, taken)
+
+
+def test_the_hints_hold_no_field_and_their_references_exist(lab, data, questions):
+    _, numbering = resolve_informations(_net_scheme(lab, data).informations)
+    for q in questions[1:]:
+        description = resolve_text(q.description, numbering)            # an unknown tag raises
+        for lang in HINT_LABELS:
+            text = _text(q.description, lang)
+            with_hints = keep_fragments(text, instructor=False, hints=None)
+            assert form_fields(with_hints) == form_fields(without_fragments(text))
+            html = markdown_to_html(_text(description, lang), hints=None)
+            assert '@@ref' not in html and '```' not in html and html.count(f'class="{HINT_CLASS}"') >= 4
+            assert HINT_CLASS not in markdown_to_html(_text(description, lang))      # no level taken
+            assert not re.search(r'\{\w+\}|\{\{|\}\}', text), (q.title, lang)         # no brace of a format string
+
+
+def test_no_hint_gives_an_answer(lab, data, tmp_pub_dir, questions):
+    cheat = lab.Grade(net_scheme=_net_scheme(lab, data))
+    cheat.reset_before_grade()
+    cheat.grade()
+    answers = cheat.get_cheat_answers('final')
+    checked = 0
+    for q in questions[1:]:
+        for lang in HINT_LABELS:
+            text = _text(q.description, lang)
+            hints, shown = _hint_texts(text), without_fragments(text)
+            for name, value in json.loads(answers[q.question_hash]).items():
+                if name in ('others', 'log_source'):     # a word of the text; an address the question shows
+                    assert name == 'others' or value in shown
+                    continue
+                assert not re.search(rf'(?<![\w./]){re.escape(value)}(?![\w./])', hints), (q.title, lang, name)
+                checked += 1
+            for word in _ANSWER_WORDS:
+                assert word not in hints, (q.title, lang, word)
+    assert checked == 2 * 8
+
+
+def test_the_hints_cost_nothing(lab, data, tmp_pub_dir, questions):
+    every = [hint_entry(q.question_hash, level) for q in questions[1:] for level in (1, 2, 3)]
+    for switches in (DONE, _parts_done([1, 3])):
+        outputs = _outputs(Model(lab, data, **switches))
+        without = _simulate(lab, data, tmp_pub_dir, outputs)
+        taken = _simulate(lab, data, tmp_pub_dir, outputs, hints=every)
+        assert taken.hints_used() == 12 and without.hints_used() == 0
+        assert _grades(taken) == _grades(without)
+        assert taken._hints_text is None                 # no word about a cost beside the button
+
+
+def test_the_last_hint_is_enough(lab, data, questions):
+    """The lines of level 3 are those of the solve state of the part (question 1: the same file)."""
+    ns = _net_scheme(lab, data)
+    texts = [keep_fragments(_text(q.description), instructor=False, hints=None) for q in questions[1:]]
+    assert ns.blacklist_conf() in texts[0]
+    assert '        ip saddr @blacklist drop\n        tcp dport 80 accept\n    }\n' in texts[0]       # in this order
+    assert _files(_state_ops(ns, 'solve_part1'), 1, 'srv')[lab.CONF_FILE] == ns.blacklist_conf()
+    add = 'nft add rule inet filter input '
+    assert f"nft 'add element inet filter admins {{ {data.ips.admin.ip} }}'" in texts[1]
+    assert f'{add}ip saddr @admins tcp dport 22 accept' in texts[1]
+    assert f'{add}{ns.rule_reject()}\n{add}{ns.rule_drop()}\n' in texts[2]
+    assert f"nft 'insert rule inet filter input ip saddr {data.ips.bad.ip} log prefix \"bad: \" group 0'" in texts[3]
+    assert f'{add}ip protocol icmp limit rate 1/second counter accept' in texts[3]
+
+
 class TestReplay:
-    """The outputs the grader read on x03 (2026-12-06, Kathara on Docker, base13 1.38, nftables 1.1.3), extracted
+    """The outputs the grader read on a test host (2026-12-22, Podman, base13 1.38, nftables 1.1.3), extracted
     from the evaluation archives by live_review.py: tests/mock_data/nftables-misc/<run>.json = {"data": the
     project's data_json, "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "answers": by
     question hash, "total": [points, bonus]}."""
@@ -566,7 +780,7 @@ class TestReplay:
 
     @pytest.mark.parametrize('n', [1, 2, 3, 4])
     def test_solve_states(self, lab, tmp_pub_dir, n):
-        """Each solve state applied alone on a fresh project of x03: its own part full, the others at 0."""
+        """Each solve state applied alone on a fresh project: its own part full, the others at 0."""
         data, outputs, answers, captured = self._replay(lab, f'solve_part{n}')
         grade = _simulate(lab, data, tmp_pub_dir, outputs, answers=answers)
         assert _parts(grade) == {m: (PART_POINTS[m] if m == n else 0) for m in PART_POINTS}, _grades(grade)
