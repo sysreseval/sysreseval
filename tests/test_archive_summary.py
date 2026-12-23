@@ -679,7 +679,7 @@ class TestLabElements:
 
 class TestScanWithPacks:
     """The archives of a closed project replaced by one file, its pack (``SRE.archive_pack``,
-    scripts/archives-pack.py): a scan gives the paths they had, a reader reads them there."""
+    sbin/sre-archives): a scan gives the paths they had, a reader reads them there."""
 
     tree = TestScanWithProjectDirectories.tree
     listed = TestScanWithProjectDirectories.listed
@@ -822,7 +822,7 @@ class TestScanWithPacks:
 
 
 class TestTheCollectorOverPackedProjects(TestTheCollectorOverEveryLayout):
-    """The same walk once ``scripts/archives-pack.py`` packed the projects: it leaves the
+    """The same walk once ``sbin/sre-archives`` packed the projects: it leaves the
     directory of a project the time it had and gives a pack the time of its newest archive, so
     the walk from a cursor still gives what the whole scan gives."""
 

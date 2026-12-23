@@ -409,7 +409,7 @@ class TestPackedArchives:
 
     def test_a_pack_that_is_no_pack_gives_nothing(self, tmp_path):
         """Not even the names of its archives can be read: the project has no evaluation here
-        (`archives-pack.py --check` is what reports such a file)."""
+        (`sre-archives --check` is what reports such a file)."""
         base = self.packed(tmp_path)
         (base / archive_pack.pack_name(RLN)).write_bytes(b'damaged')
         idx = ArchiveIndex([str(base)], ttl=60)

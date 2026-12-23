@@ -23,7 +23,7 @@ recently modified ones (a project started after their listing).  A directory nam
 project is therefore never looked into for anything else than the archives of that project.
 
 The archives of a closed project may have been replaced by **one file, its pack**
-(``pack_<project>.tzst``, in the directory they were in; ``scripts/archives-pack.py`` of SRE): a
+(``pack_<project>.tzst``, in the directory they were in; ``sbin/sre-archives`` of SRE): a
 directory keeps the range of the projects of its packs as it does for the directories of
 projects, and an archive that is no file is looked for in the pack of its project, which is opened
 to see whether it lists the name.  A file is tried before a pack in the places the listings give.

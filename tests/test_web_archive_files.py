@@ -593,7 +593,7 @@ class TestDirectoriesOfProjects:
 
 class TestPacks:
     """The archives of a closed project replaced by one file, its pack (`pack_<project>.tzst` in
-    the directory they were in: scripts/archives-pack.py of SRE): an archive is still found by
+    the directory they were in: sbin/sre-archives of SRE): an archive is still found by
     its name, in the pack, which is opened to see whether it lists it."""
 
     def packed(self, directory: Path, names=(NAME, LATER), *, keep=False) -> Path:

@@ -20,7 +20,7 @@ not listed at all; and it is told the projects whose archives are wanted (*proje
 gives those of its registry), the subdirectories of the others not being listed either.
 
 The archives of a closed project may have been replaced by one file, its pack (``SRE.archive_pack``,
-``scripts/archives-pack.py``), in any directory: ``scan_archive_dirs`` gives the paths its archives
+``sbin/sre-archives``), in any directory: ``scan_archive_dirs`` gives the paths its archives
 had and ``read_archive`` reads them there.  A pack is opened to be listed, so *projects* spares
 the packs of the other projects too, in a plain directory as well; the stamp of a packed archive
 is the one of its pack.

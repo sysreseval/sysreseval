@@ -2586,7 +2586,7 @@ class TestInstructor:
 
     @pytest.mark.parametrize('suffix', ['', '@@@start', '@@@day@@@start'])
     def test_archives_once_packed(self, tmp_path, suffix):
-        """The archives of each project replaced by one file, its pack (scripts/archives-pack.py,
+        """The archives of each project replaced by one file, its pack (sbin/sre-archives,
         SRE.archive_pack): the collector, the last evaluation of the Watch page and the
         Evaluation tab answer as before, an evaluation made since is a file again, and a second
         run of the tool takes it into the pack."""

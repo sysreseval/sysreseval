@@ -1,6 +1,6 @@
 """The commands of `sre` that read archives (cat, sheet, outline, watch, re-eval, check-eval,
 start -d), once the archives of closed projects were replaced by their packs
-(SRE/archive_pack.py, scripts/archives-pack.py): the same results as before, under the same
+(SRE/archive_pack.py, sbin/sre-archives): the same results as before, under the same
 paths; a pack given as an argument stands for the archives it holds."""
 import json
 import os
@@ -282,7 +282,7 @@ class TestStartWithTheDataOfAPackedArchive:
 # -- the tool and the commands together ---------------------------------------------------------------
 
 def test_the_tool_then_the_commands(tmp_path, monkeypatch, capsys):
-    """What scripts/archives-pack.py leaves is what the commands read: the spreadsheet rows and
+    """What sbin/sre-archives leaves is what the commands read: the spreadsheet rows and
     the printed evaluations of a tree are the same before and after it ran, and after --unpack."""
     session(tmp_path)
 

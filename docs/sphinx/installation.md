@@ -402,7 +402,7 @@ It moves the archives and the exam recordings found directly in the directory in
 
 #### One file for the archives of a closed project
 
-The archives of one project are nearly the same file written again and again: a project nobody touches, evaluated every minute, writes the same few kilobytes each time, and each file takes at least one block of the disk. Nothing changes in what an evaluation writes, but once a project is closed `scripts/archives-pack.py` replaces its archives by **one file, its pack**, in the directory they were in:
+The archives of one project are nearly the same file written again and again: a project nobody touches, evaluated every minute, writes the same few kilobytes each time, and each file takes at least one block of the disk. Nothing changes in what an evaluation writes, but once a project is closed `sbin/sre-archives` replaces its archives by **one file, its pack**, in the directory they were in:
 
 ```
 20261222181027_20261222180746@@@sre@dhcp.py@@@alice.zst    an evaluation, as sre writes it
@@ -412,19 +412,19 @@ pack_20261222180746@@@sre@dhcp.py@@@alice.tzst             the pack of that proj
 Measured on the 135 archives of one student's exam: 686 kB in 135 files (1.1 MB on the disk) became one file of 21 kB; on a whole exam day, the 1947 archives of 19 projects, 12.4 MB (17 MB on the disk), became 19 files and 0.4 MB, in 3 seconds. A project evaluated a few times only gains little (three evaluations: about half).
 
 ```bash
-/opt/sre/scripts/archives-pack.py --dry-run /var/lib/sre/archives     # what it would pack
-/opt/sre/scripts/archives-pack.py /var/lib/sre/archives               # the projects not evaluated for 7 days
-/opt/sre/scripts/archives-pack.py --older-than 30 /var/lib/sre/archives /home/sre-archives
-/opt/sre/scripts/archives-pack.py --check /var/lib/sre/archives       # read every pack whole, change nothing
-/opt/sre/scripts/archives-pack.py --unpack /var/lib/sre/archives      # the archives back as files, the packs removed
+/opt/sre/sbin/sre-archives --dry-run /var/lib/sre/archives     # what it would pack
+/opt/sre/sbin/sre-archives /var/lib/sre/archives               # the projects not evaluated for 7 days
+/opt/sre/sbin/sre-archives --older-than 30 /var/lib/sre/archives /home/sre-archives
+/opt/sre/sbin/sre-archives --check /var/lib/sre/archives       # read every pack whole, change nothing
+/opt/sre/sbin/sre-archives --unpack /var/lib/sre/archives      # the archives back as files, the packs removed
 ```
 
 It is meant for `cron`, with a check of the packs now and then:
 
 ```
-# /etc/cron.d/sre-archives-pack
-30 3 * * *  root  /opt/sre/scripts/archives-pack.py -q /var/lib/sre/archives
-50 3 * * 0  root  /opt/sre/scripts/archives-pack.py -q --check /var/lib/sre/archives
+# /etc/cron.d/sre-archives
+30 3 * * *  root  /opt/sre/sbin/sre-archives -q /var/lib/sre/archives
+50 3 * * 0  root  /opt/sre/sbin/sre-archives -q --check /var/lib/sre/archives
 ```
 
 **Every reader of archives opens a pack**, and a packed archive keeps the path it had:

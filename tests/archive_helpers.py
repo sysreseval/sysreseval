@@ -100,7 +100,7 @@ def archive_bytes(path) -> bytes:
 
 def pack_archives(directory, *, keep=False, recursive=False, level=3) -> list:
     """Replace the archives found directly in *directory* (with *recursive*: in every directory
-    under it too) by one pack per project, what scripts/archives-pack.py leaves: the same file,
+    under it too) by one pack per project, what sbin/sre-archives leaves: the same file,
     made with the library alone (no age rule, no pack already there).  With *keep* the archives
     stay beside their pack.  The paths of the packs."""
     from SRE import archive_pack
@@ -134,14 +134,15 @@ _packing_tool = None
 
 
 def packing_tool():
-    """scripts/archives-pack.py as a module: ``packing_tool().main([...])`` is the command."""
+    """sbin/sre-archives as a module: ``packing_tool().main([...])`` is the command."""
     global _packing_tool
     if _packing_tool is None:
+        import importlib.machinery
         import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            'archives_pack', Path(__file__).resolve().parent.parent / 'scripts' / 'archives-pack.py')
-        _packing_tool = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_packing_tool)
+        loader = importlib.machinery.SourceFileLoader(      # a program without .py
+            'sre_archives', str(Path(__file__).resolve().parent.parent / 'sbin' / 'sre-archives'))
+        _packing_tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(_packing_tool)
     return _packing_tool
 
 

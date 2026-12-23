@@ -53,7 +53,7 @@ def is_project(name: str) -> bool:
 
 def project_of(name: str) -> str | None:
     """The running lab name in the name of an archive, of a recording or of a pack (the archives
-    of a closed project in one file, scripts/archives-pack.py: it goes with them, since a reader
+    of a closed project in one file, sbin/sre-archives: it goes with them, since a reader
     looks for the pack of an archive in the directory the archive was in); None for another
     file."""
     for pattern, group in ((RECORDS_NAME_PATTERN, 2), (params.archive_name_match_pattern, 2),

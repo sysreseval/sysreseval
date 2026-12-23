@@ -428,7 +428,7 @@ The other keys of `answers` are the hashes of the questions. A question hash is 
 
 ### The pack of a closed project
 
-An evaluation always writes the file above. Later, `scripts/archives-pack.py` (see [One file for the archives of a closed project](installation.md#4-sharing-evaluation-archives-for-sre-watch)) may replace the archives a project has in one directory by one file there, **`pack_{running_lab_name}.tzst`** (`params.archive_pack_name()`). The name matches neither `*.zst`, nor the pattern of an archive name, nor the one of the directory of a project: a reader older than the packs ignores the file.
+An evaluation always writes the file above. Later, `sbin/sre-archives` (see [One file for the archives of a closed project](installation.md#4-sharing-evaluation-archives-for-sre-watch)) may replace the archives a project has in one directory by one file there, **`pack_{running_lab_name}.tzst`** (`params.archive_pack_name()`). The name matches neither `*.zst`, nor the pattern of an archive name, nor the one of the directory of a project: a reader older than the packs ignores the file.
 
 ```
 pack_<project>.tzst

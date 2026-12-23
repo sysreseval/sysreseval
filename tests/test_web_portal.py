@@ -2120,7 +2120,7 @@ class TestArchives:
 
     @pytest.mark.parametrize('suffix', ['', '@@@day@@@start'])
     def test_archive_files_of_a_packed_project(self, tmp_path, suffix):
-        """The archives of a project replaced by one file, its pack (scripts/archives-pack.py):
+        """The archives of a project replaced by one file, its pack (sbin/sre-archives):
         the Archive file view of each evaluation is the same, the file sent is an archive of
         its own with the content it had, and the collector lists each archive once more."""
         import zstandard

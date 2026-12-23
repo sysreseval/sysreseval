@@ -767,7 +767,7 @@ directory = "/srv/sre-archives"
   minutes at most), so that rows whose files were purged cannot make the portal read a large NFS
   tree over and over: a file asked meanwhile and not found is answered *not found so far* with
   the delay, never *not there*, and the dialog has a **Retry** button.
-- **Packed projects.** Where `scripts/archives-pack.py` runs
+- **Packed projects.** Where `sbin/sre-archives` runs
   ([One file for the archives of a closed project](installation.md#4-sharing-evaluation-archives-for-sre-watch)),
   the archives of a closed project are one file, `pack_<project>.tzst`, in the directory they
   were in. The portal finds an evaluation there as it finds a file: the name of an archive

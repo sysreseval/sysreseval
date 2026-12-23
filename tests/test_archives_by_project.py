@@ -343,7 +343,7 @@ def test_run_as_a_command(flat):
 
 
 def test_the_pack_of_a_project_goes_with_its_archives(tmp_path):
-    """A flat directory whose closed projects were packed (scripts/archives-pack.py): the pack of
+    """A flat directory whose closed projects were packed (sbin/sre-archives): the pack of
     a project moves into its directory with what was written since, and the readers find the
     archives it holds under the paths of that directory."""
     from archive_helpers import pack_archives, write_archive

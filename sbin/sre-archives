@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""archives-pack: replace the evaluation archives of each closed project by one file, its pack.
+"""sre-archives: replace the evaluation archives of each closed project by one file, its pack.
 
 An evaluation writes one archive, and a project is evaluated every minute or two: the archives of
 one project are almost the same file a hundred times.  Once a project is closed, its archives
@@ -13,10 +13,10 @@ are replaced, in the directory they are in, by
 which is 20 to 50 times smaller and one file.  Every reader (the commands of ``sre``, the web
 agent, the portal) goes on reading an archive under the path it had.  Meant for cron:
 
-    /opt/sre/scripts/archives-pack.py [--older-than DAYS] [-r] [--keep-originals] [--level N]
-                                      [--dry-run] [-v | -q] DIRECTORY...
-    /opt/sre/scripts/archives-pack.py --unpack [-r] [--dry-run] [-v | -q] DIRECTORY_OR_PACK...
-    /opt/sre/scripts/archives-pack.py --check [-r] [-v | -q] DIRECTORY_OR_PACK...
+    /opt/sre/sbin/sre-archives [--older-than DAYS] [-r] [--keep-originals] [--level N]
+                               [--dry-run] [-v | -q] DIRECTORY...
+    /opt/sre/sbin/sre-archives --unpack [-r] [--dry-run] [-v | -q] DIRECTORY_OR_PACK...
+    /opt/sre/sbin/sre-archives --check [-r] [-v | -q] DIRECTORY_OR_PACK...
 
 **Which directories.**  DIRECTORY (what ``archive_dirs`` of ``params.py`` names, without its
 suffixes), its subdirectories named as a day, and the subdirectories named as a project of both:
@@ -86,16 +86,16 @@ try:
 except ImportError:
     # a checkout keeps its libraries in its venv: run again with that Python, once
     _venv = Path(__file__).resolve().parent.parent / 'venv' / 'bin' / 'python3'
-    if __name__ == '__main__' and _venv.is_file() and not os.environ.get('SRE_ARCHIVES_PACK_VENV'):
-        os.environ['SRE_ARCHIVES_PACK_VENV'] = '1'
+    if __name__ == '__main__' and _venv.is_file() and not os.environ.get('SRE_ARCHIVES_VENV'):
+        os.environ['SRE_ARCHIVES_VENV'] = '1'
         os.execv(str(_venv), [str(_venv), str(Path(__file__).resolve()), *sys.argv[1:]])
-    sys.exit("archives-pack: the Python libraries zstandard and msgpack are needed "
+    sys.exit("sre-archives: the Python libraries zstandard and msgpack are needed "
              "(python3-zstandard and python3-msgpack; in a checkout, run it with venv/bin/python3)")
 from SRE import archive_pack, params    # noqa: E402
 
-PROGRAM = 'archives-pack'
+PROGRAM = 'sre-archives'
 DEFAULT_DAYS = 7.0
-TEMPORARY_PREFIX = '.archives-pack.'    # a name no reader takes for an archive, a pack or a directory
+TEMPORARY_PREFIX = '.sre-archives.'     # a name no reader takes for an archive, a pack or a directory
 TEMPORARY_SUFFIX = '.tmp'
 STALE_AFTER = 86400.0                   # s after which a temporary file is one a killed run left
 MAX_DEPTH = 16                          # levels of subdirectories entered with -r

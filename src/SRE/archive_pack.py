@@ -2,7 +2,7 @@
 
 An evaluation writes one archive, ``<date>_<running lab name>.zst`` (zstandard + msgpack,
 ``Grade0.save_tests_on_file()``), and never touches it again.  The archives of one project are
-almost identical; once the project is closed, ``scripts/archives-pack.py`` replaces them, in the
+almost identical; once the project is closed, ``sbin/sre-archives`` replaces them, in the
 directory they were in, by one file::
 
     pack_<running lab name>.tzst

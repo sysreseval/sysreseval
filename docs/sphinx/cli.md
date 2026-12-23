@@ -467,7 +467,7 @@ Archives the `records/` directories of running projects as `.tar.gz` files in `<
 
 Reads and transforms `.zst` evaluation archives — see [Archive format](internals.md#archive-format) for the schema.
 
-**Packed archives.** On a site that runs `scripts/archives-pack.py` (see [One file for the archives of a closed project](installation.md#4-sharing-evaluation-archives-for-sre-watch)), the archives of a closed project are in one file of their directory, `pack_<project>.tzst`. The commands below read them as before:
+**Packed archives.** On a site that runs `sbin/sre-archives` (see [One file for the archives of a closed project](installation.md#4-sharing-evaluation-archives-for-sre-watch)), the archives of a closed project are in one file of their directory, `pack_<project>.tzst`. The commands below read them as before:
 
 - a packed archive keeps its path: `sre cat /var/lib/sre/archives/<date>_<project>.zst` reads it from the pack once the file is gone, and so do `check-eval` and `sre start -d`;
 - a directory gives the archives of its packs with its files (`sheet`, `outline`, `re-eval`, `watch`, with their options `-r`, `-S`, `-F` unchanged);

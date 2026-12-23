@@ -1,7 +1,8 @@
-"""scripts/archives-pack.py: the archives of each closed project replaced by one file, its pack,
+"""sbin/sre-archives: the archives of each closed project replaced by one file, its pack,
 which every reader of archives opens; and the way back."""
 import errno
 import fcntl
+import importlib.machinery
 import importlib.util
 import io
 import os
@@ -23,10 +24,10 @@ from SRE.utils import archives_of_directory
 
 from archive_helpers import archive_bytes, archive_name, rln, write_archive
 
-SCRIPT = Path(__file__).resolve().parent.parent / 'scripts' / 'archives-pack.py'
-spec = importlib.util.spec_from_file_location('archives_pack', SCRIPT)
-script = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(script)
+SCRIPT = Path(__file__).resolve().parent.parent / 'sbin' / 'sre-archives'
+loader = importlib.machinery.SourceFileLoader('sre_archives', str(SCRIPT))      # a program without .py
+script = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(script)
 
 # two projects of long ago: whenever the tests run, their archives are older than any delay
 ALICE = rln('20240516100000', 'sre@dhcp.py', 'alice')
@@ -67,7 +68,7 @@ def contents(directory):
 
 
 def temporaries(directory):
-    return [name for name in files(directory) if os.path.basename(name).startswith('.archives-pack.')]
+    return [name for name in files(directory) if os.path.basename(name).startswith('.sre-archives.')]
 
 
 def days_ago(days, seconds=0):
@@ -378,7 +379,7 @@ def test_a_file_with_another_content_than_the_archive_of_the_pack(flat, capsys):
     assert pack.read_bytes() == packed and other.exists() and new.exists()
     assert archive_pack.load(other)['total_grade_exo_eval'] == 77.0         # a file is read before a pack
     out, err = capsys.readouterr()
-    assert err == (f'archives-pack: {other}: a file and an archive of {pack.name} with another content: '
+    assert err == (f'sre-archives: {other}: a file and an archive of {pack.name} with another content: '
                    f'the project is left as it is\n')
     assert out == f'{flat}: nothing to pack\n'
 
@@ -412,7 +413,7 @@ def test_a_pack_that_cannot_be_used(flat, tmp_path, capsys, what, said):
     assert run(flat) == 1
     assert new.exists() and not other.exists() and (pack.lstat().st_ino, pack.lstat().st_size) == (state.st_ino, state.st_size)
     err = capsys.readouterr().err
-    assert err.startswith(f'archives-pack: {pack}: {said}') and len(err.splitlines()) == 1
+    assert err.startswith(f'sre-archives: {pack}: {said}') and len(err.splitlines()) == 1
     assert 'the archives of this project are left as they are' in err or 'the archives are left as they are' in err
     assert len(archive_pack.manifest(flat / pack_of(BOB))) == 3
 
@@ -437,7 +438,7 @@ def test_an_archive_that_cannot_be_read_stays_a_file(flat, capsys, content):
         assert bad.read_bytes() == content
         assert files(flat) == sorted(['notes.txt', bad.name, pack_of(ALICE), pack_of(BOB)])
         err = capsys.readouterr().err
-        assert err.startswith(f'archives-pack: {bad}: cannot be read (') and len(err.splitlines()) == 1
+        assert err.startswith(f'sre-archives: {bad}: cannot be read (') and len(err.splitlines()) == 1
         assert err.endswith('): left as a file of its own\n')
     assert len(archive_pack.manifest(flat / pack_of(ALICE))) == 3
 
@@ -524,7 +525,7 @@ def test_a_pack_that_could_not_be_made(flat, monkeypatch, capsys, step):
     assert {name: ((flat / name).stat().st_ino, (flat / name).stat().st_mtime_ns) for name in files(flat)} == state
     err = capsys.readouterr().err.splitlines()
     assert len(err) == 2 and all('cannot be made (' in line and 'are left as they are' in line for line in err)
-    assert err[0].startswith(f'archives-pack: {flat / pack_of(ALICE)}: ')
+    assert err[0].startswith(f'sre-archives: {flat / pack_of(ALICE)}: ')
     assert run(flat) == 0 and len(files(flat)) == 3
 
 
@@ -641,7 +642,7 @@ def test_an_archive_replaced_after_the_pack_was_made_is_not_removed(flat, monkey
     monkeypatch.undo()
     kept = flat / archive_name(ALICE, A_DATES[1])
     assert files(flat) == sorted(['notes.txt', kept.name, pack_of(ALICE), pack_of(BOB)])
-    assert f'archives-pack: {kept}: changed since it was read: left there\n' == capsys.readouterr().err
+    assert f'sre-archives: {kept}: changed since it was read: left there\n' == capsys.readouterr().err
     assert archive_pack.load(kept)['total_grade_exo_eval'] == 42.0
     assert len(archive_pack.manifest(flat / pack_of(ALICE))) == 3
 
@@ -686,10 +687,10 @@ def test_an_archive_gone_meanwhile(flat, monkeypatch):
 
 def test_the_temporary_file_of_a_killed_run(flat):
     """Removed by a later run once it is a day old; no reader takes it for anything."""
-    stale = flat / '.archives-pack.4242.0a1b2c3d.tmp'
-    fresh = flat / '.archives-pack.4243.0a1b2c3d.tmp'
-    link = flat / '.archives-pack.4244.0a1b2c3d.tmp'        # as old, and no file
-    other = flat / '.archives-pack.notes'                   # as old, other names
+    stale = flat / '.sre-archives.4242.0a1b2c3d.tmp'
+    fresh = flat / '.sre-archives.4243.0a1b2c3d.tmp'
+    link = flat / '.sre-archives.4244.0a1b2c3d.tmp'        # as old, and no file
+    other = flat / '.sre-archives.notes'                   # as old, other names
     foreign = flat / 'other.tmp'
     for path in (stale, fresh, other, foreign):
         path.write_bytes(b'x' * 100)
@@ -757,7 +758,7 @@ def test_quiet_and_verbose(flat, capsys):
     os.utime(bad, (OLD, OLD))
     assert run('-q', flat) == 1
     out, err = capsys.readouterr()
-    assert out == '' and err.startswith(f'archives-pack: {bad}: cannot be read')
+    assert out == '' and err.startswith(f'sre-archives: {bad}: cannot be read')
 
 
 def test_the_level_of_a_pack(flat, tmp_path, monkeypatch):
@@ -897,7 +898,7 @@ def test_a_subdirectory_that_cannot_be_read(nested, monkeypatch, capsys):
     finally:
         (nested / DAY).chmod(0o700)
     assert packed_in(nested) == ['', BOB]
-    assert capsys.readouterr().err == f'archives-pack: {nested / DAY}: {os.strerror(errno.EACCES)}\n'
+    assert capsys.readouterr().err == f'sre-archives: {nested / DAY}: {os.strerror(errno.EACCES)}\n'
 
 
 def test_a_subdirectory_of_another_account(nested, monkeypatch, capsys):
@@ -913,7 +914,7 @@ def test_a_subdirectory_of_another_account(nested, monkeypatch, capsys):
     assert run(nested) == 1
     monkeypatch.undo()
     assert packed_in(nested) == ['', f'{DAY}/{BOB}', BOB]
-    assert capsys.readouterr().err == (f'archives-pack: {nested / DAY}: belongs to another account than the directory '
+    assert capsys.readouterr().err == (f'sre-archives: {nested / DAY}: belongs to another account than the directory '
                                        f'given; name it itself\n')
 
 
@@ -934,7 +935,7 @@ def test_the_packs_of_a_subdirectory_of_another_account_are_not_unpacked(nested,
     assert run('--unpack', nested) == 1
     monkeypatch.undo()
     assert packed_in(nested) == [DAY]
-    assert capsys.readouterr().err == (f'archives-pack: {nested / DAY}: belongs to another account than the directory '
+    assert capsys.readouterr().err == (f'sre-archives: {nested / DAY}: belongs to another account than the directory '
                                        f'given; name it itself\n')
 
 
@@ -1007,7 +1008,7 @@ def test_two_runs_on_one_directory(flat, capsys):
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert run(flat) == 1
         assert files(flat) == before
-        assert capsys.readouterr().err == f'archives-pack: {flat}: another archives-pack is at work on it; nothing done there\n'
+        assert capsys.readouterr().err == f'sre-archives: {flat}: another sre-archives is at work on it; nothing done there\n'
         assert run('--dry-run', flat) == 0 and run('--check', flat) == 0
     finally:
         os.close(fd)
@@ -1125,7 +1126,7 @@ def test_unpack_never_writes_over_another_content(flat, capsys):
     assert (flat / pack_of(ALICE)).exists() and not (flat / pack_of(BOB)).exists()
     assert archive_pack.load(other)['total_grade_exo_eval'] == 77.0
     out, err = capsys.readouterr()
-    assert err == (f'archives-pack: {other}: a file with another content than the archive of {pack_of(ALICE)}: '
+    assert err == (f'sre-archives: {other}: a file with another content than the archive of {pack_of(ALICE)}: '
                    f'the pack is left as it is\n')
     assert out == f'{flat}: 2 archive(s) of 1 pack(s) unpacked\n'
 
@@ -1148,7 +1149,7 @@ def test_an_unpacking_that_fails_keeps_the_pack(flat, monkeypatch, capsys, step)
         packs if step != 'damaged' else {pack_of(ALICE): packs[pack_of(ALICE)]})
     assert not temporaries(flat)
     err = capsys.readouterr().err
-    assert f'archives-pack: {flat / pack_of(ALICE)}: ' in err
+    assert f'sre-archives: {flat / pack_of(ALICE)}: ' in err
     if step == 'read back':
         assert err.count('is not read back as it was written') == 2
         assert not [name for name in files(flat) if name.endswith(params.archive_suffix)]
@@ -1170,7 +1171,7 @@ def test_unpack_reads_every_archive_once_more_before_its_pack_goes(flat, monkeyp
     assert run('--unpack', flat) == 1
     monkeypatch.undo()
     assert (flat / pack_of(ALICE)).exists() and not (flat / pack_of(BOB)).exists()
-    assert capsys.readouterr().err == (f'archives-pack: {flat / pack_of(ALICE)}: {target} is not what the pack holds: '
+    assert capsys.readouterr().err == (f'sre-archives: {flat / pack_of(ALICE)}: {target} is not what the pack holds: '
                                        f'the pack is kept\n')
 
 
@@ -1191,7 +1192,7 @@ def test_a_pack_replaced_while_it_was_unpacked_is_kept(flat, monkeypatch, capsys
     assert run('--unpack', flat) == 1
     monkeypatch.undo()
     assert pack.exists() and all((flat / archive_name(ALICE, date)).exists() for date in A_DATES)
-    assert capsys.readouterr().err == f'archives-pack: {pack}: changed while it was unpacked: kept\n'
+    assert capsys.readouterr().err == f'sre-archives: {pack}: changed while it was unpacked: kept\n'
     assert run('--unpack', flat) == 0 and not pack.exists()
 
 
@@ -1205,7 +1206,7 @@ def test_unpack_refuses_a_pack_under_the_name_of_another_project(flat, capsys):
     assert wrong.read_bytes() == state and not (flat / pack_of(BOB)).exists()
     assert sorted(name for name in files(flat) if name.endswith(params.archive_suffix)) == [
         archive_name(BOB, date) for date in B_DATES]
-    assert capsys.readouterr().err == f'archives-pack: {wrong}: the pack of another project ({BOB})\n'
+    assert capsys.readouterr().err == f'sre-archives: {wrong}: the pack of another project ({BOB})\n'
 
 
 @pytest.mark.parametrize('unpack', [False, True])
@@ -1216,7 +1217,7 @@ def test_a_pack_gone_before_it_is_looked_at(flat, capsys, unpack):
     pack.unlink()
     capsys.readouterr()
     assert script.unpack_or_check(script.Run(), str(pack), unpack=unpack) is False
-    assert capsys.readouterr().err == f'archives-pack: {pack}: not a pack of archives\n'
+    assert capsys.readouterr().err == f'sre-archives: {pack}: not a pack of archives\n'
     assert (flat / pack_of(BOB)).exists()
 
 
@@ -1255,6 +1256,6 @@ def test_check_tells_a_damaged_pack(flat, capsys, damage):
     assert run('--check', flat) == 1
     out, err = capsys.readouterr()
     assert out == f'{flat}: 1 pack(s) checked, 2 archive(s)\n'
-    assert err.startswith(f'archives-pack: {pack}: ') and len(err.splitlines()) == 1
+    assert err.startswith(f'sre-archives: {pack}: ') and len(err.splitlines()) == 1
     assert pack.read_bytes() == state and len(files(flat)) == 3
     assert run('--check', flat / pack_of(BOB)) == 0 and run('--check', pack) == 1

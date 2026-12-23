@@ -1505,7 +1505,7 @@ def archive_write_dir(entry, date, running_lab_name) -> str:
     return os.path.join(directory, *names)
 
 
-# --- the pack of a project (SRE/archive_pack.py, scripts/archives-pack.py) ---
+# --- the pack of a project (SRE/archive_pack.py, sbin/sre-archives) ---
 # The archives of a closed project replaced by one file, in the directory they were in:
 #   pack_<running lab name>.tzst
 # a tar stream in one zstandard frame: the manifest first, then one member per archive (the name of
