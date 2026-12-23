@@ -1530,6 +1530,10 @@ archive_pack_name_key = "name"                      # the file name of the archi
 archive_pack_size_key = "size"                      # bytes of the archive once decompressed (the member)
 archive_pack_sha256_key = "sha256"                  # of those bytes, in hexadecimal
 archive_pack_mtime_key = "mtime"                    # the time of the file of the archive, seconds since the epoch
+# true in the manifest of a pack made in a directory named as its project (an entry of archive_dirs with
+# archive_dir_by_project_suffix), never written otherwise: the tool may then put the pack in the directory
+# above and remove that directory (--replace-directories), and gives the archives back in such a directory
+archive_pack_project_directory_key = "project_directory"
 archive_pack_level = 19                             # zstandard level of a pack
 archive_pack_window_log = 25                        # its window (32 MiB): what a reader must accept
 archive_pack_manifest_max_size = 16 << 20           # bytes of the manifest a reader takes at most

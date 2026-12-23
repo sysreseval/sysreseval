@@ -3,6 +3,7 @@ import errno
 import json
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import msgpack
 import pytest
@@ -820,11 +821,89 @@ class TestScanWithPacks:
             assert len(A.scan_archive_dirs([str(base)])) == 5
         assert len(read) == 2 and whole == []
 
+    # -- the directory of a project replaced by its pack (sre-archives --replace-directories) --
+
+    PER_PROJECT = ('@@@start', '@@@day@@@start', '@@@daystart@@@start')
+
+    def replaced(self, tmp_path, suffix):
+        """Two evaluations of ALICE and of BOB written under an entry with a directory per
+        project, then each directory replaced by its pack; one of CAROL written after that.
+        ``(base, entry, the archive names, the paths a scan gave before)``."""
+        base = tmp_path / 'archives'
+        entry = str(base) + suffix
+        names = [f'20261025100102_{ALICE}.zst', f'20261025110000_{ALICE}.zst', f'20261025090100_{BOB}.zst',
+                 f'20261025121500_{BOB}.zst']
+        for name in names:
+            where = params.archive_write_dir(entry, params.string_to_datetime(name[:14]), name[15:-4])
+            os.makedirs(where, exist_ok=True)
+            write_archive(Path(where), name, archive_dict())
+        before = A.scan_archive_dirs([entry])
+        assert run_packing_tool('--replace-directories', base) == 0
+        assert not [p for p in base.rglob('*') if p.is_dir() and A.PROJECT_DIR_RE.fullmatch(p.name)]
+        loose = f'20261027235959_{CAROL}.zst'
+        where = params.archive_write_dir(entry, params.string_to_datetime(loose[:14]), CAROL)
+        os.makedirs(where)
+        write_archive(Path(where), loose, archive_dict())
+        return base, entry, [*names, loose], before
+
+    @pytest.mark.parametrize('suffix', PER_PROJECT)
+    def test_a_directory_replaced_by_its_pack(self, tmp_path, suffix):
+        """Each evaluation once, in the directory above the one it was written in; read there
+        and under the path it had."""
+        base, entry, names, before = self.replaced(tmp_path, suffix)
+        paths = A.scan_archive_dirs([entry])
+        assert sorted(map(os.path.basename, paths)) == sorted(names) and len(set(paths)) == len(paths) == 5
+        packed = [path for path in paths if CAROL not in path]
+        assert sorted(packed) == sorted(os.path.join(os.path.dirname(os.path.dirname(path)), os.path.basename(path))
+                                        for path in before)
+        for path in [*paths, *before]:
+            assert A.summarize(A.read_archive(path), path).running_lab_name == RLN
+            assert A.read_archive(path, max_size=1 << 20)['tests'] == TESTS
+        newest = A.newest_by_running_lab_name(paths)
+        assert {rln: os.path.basename(path) for rln, path in newest.items()} == {
+            ALICE: names[1], BOB: names[3], CAROL: names[4]}
+
+    @pytest.mark.parametrize('suffix', PER_PROJECT)
+    def test_such_a_pack_under_the_filters_of_a_project_directory(self, tmp_path, suffix, opened):
+        """What the agent asks for the Watch page (the running projects) and the collector (what
+        was written since its cursor): the other packs are not opened."""
+        base, entry, names, _before = self.replaced(tmp_path, suffix)
+        of = {rln: [name for name in names if name.endswith(f'_{rln}.zst')] for rln in (ALICE, BOB, CAROL)}
+        for projects, wanted in (({ALICE}, [ALICE]), ({BOB, CAROL}, [BOB, CAROL]), (set(), []), (None, [ALICE, BOB, CAROL])):
+            del opened[:]
+            paths = A.scan_archive_dirs([entry], projects=projects)
+            assert sorted(map(os.path.basename, paths)) == sorted(name for rln in wanted for name in of[rln])
+            assert sorted(map(os.path.basename, opened)) == sorted(
+                archive_pack.pack_name(rln) for rln in wanted if rln != CAROL)
+        alice, bob = (next(base.rglob(archive_pack.pack_name(rln))) for rln in (ALICE, BOB))
+        os.utime(alice, (1000, 1000))
+        os.utime(bob, (3000, 3000))
+        for since, wanted in ((1000, [ALICE, BOB]), (1001, [BOB]), (3001, [])):
+            del opened[:]
+            paths = A.scan_archive_dirs([entry], modified_since=since)
+            assert sorted(map(os.path.basename, paths)) == sorted([*of[CAROL], *(name for rln in wanted for name in of[rln])])
+            assert len(opened) == len(wanted)
+
+    def test_the_same_pack_under_both_names(self, tmp_path):
+        """A run killed between the two: the evaluations of that project are listed in both
+        places until the next run finishes; every path is read."""
+        base, entry, names, _before = self.replaced(tmp_path, '@@@start')
+        (base / ALICE).mkdir()
+        os.link(base / archive_pack.pack_name(ALICE), base / ALICE / archive_pack.pack_name(ALICE))
+        paths = A.scan_archive_dirs([entry])
+        assert len(paths) == 7 and sorted(set(map(os.path.basename, paths))) == sorted(names)
+        assert all(A.read_archive(path)['tests'] == TESTS for path in paths)
+        assert len(A.newest_by_running_lab_name(paths)) == 3
+        assert run_packing_tool('--replace-directories', base) == 0
+        assert len(A.scan_archive_dirs([entry])) == 5
+
 
 class TestTheCollectorOverPackedProjects(TestTheCollectorOverEveryLayout):
     """The same walk once ``sbin/sre-archives`` packed the projects: it leaves the
     directory of a project the time it had and gives a pack the time of its newest archive, so
     the walk from a cursor still gives what the whole scan gives."""
+
+    OPTIONS = ()
 
     @pytest.fixture(autouse=True)
     def nothing_kept(self):
@@ -842,7 +921,7 @@ class TestTheCollectorOverPackedProjects(TestTheCollectorOverEveryLayout):
         for d, at in times.items():
             os.utime(d, (at, at))
         self.projects = {d: at for d, at in times.items() if A.PROJECT_DIR_RE.fullmatch(d.name)}
-        assert run_packing_tool(base) == 0
+        assert run_packing_tool(*self.OPTIONS, base) == 0
         return names
 
     @pytest.mark.parametrize('suffix', ('',) + SUFFIXES)
@@ -872,3 +951,25 @@ class TestTheCollectorOverPackedProjects(TestTheCollectorOverEveryLayout):
 
     test_what_a_late_cursor_spares = None
     test_the_time_of_the_day_is_what_the_walk_goes_by = None
+
+
+class TestTheCollectorOverReplacedDirectories(TestTheCollectorOverPackedProjects):
+    """The same walk once the directory of each project was replaced by its pack
+    (``sre-archives --replace-directories``): a pack found directly in the base or in a day
+    counts as the directory of its project, and the directory it is in now got the time of the
+    run, so a day named before the cursor is listed all the same."""
+
+    OPTIONS = ('--replace-directories',)
+
+    @pytest.mark.parametrize('suffix', ('',) + SUFFIXES)
+    def test_nothing_named_after_the_cursor_is_left_out(self, tmp_path, suffix):
+        TestTheCollectorOverEveryLayout.test_nothing_named_after_the_cursor_is_left_out(self, tmp_path, suffix)
+        base = tmp_path / 'archives'
+        packs = list(base.rglob('pack_*.tzst'))
+        loose = list(base.rglob('*.zst'))
+        assert packs and sum(len(archive_pack.manifest(p)) for p in packs) + len(loose) == 13
+        if params.split_archive_dir(str(base) + suffix).by_project:
+            # in its own directory the one archive of a project is packed too: no directory is left
+            assert self.projects and not loose and not any(d.exists() for d in self.projects)
+        else:
+            assert not self.projects

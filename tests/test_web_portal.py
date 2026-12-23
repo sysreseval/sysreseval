@@ -2118,11 +2118,14 @@ class TestArchives:
             assert not any(l['path'].startswith('/api/archives') for l in lines if l['event'] == 'denied')
         run(go())
 
-    @pytest.mark.parametrize('suffix', ['', '@@@day@@@start'])
-    def test_archive_files_of_a_packed_project(self, tmp_path, suffix):
+    @pytest.mark.parametrize('suffix, replace', [('', False), ('@@@day@@@start', False),
+                                                 ('@@@day@@@start', True), ('@@@start', True)])
+    def test_archive_files_of_a_packed_project(self, tmp_path, suffix, replace):
         """The archives of a project replaced by one file, its pack (sbin/sre-archives):
         the Archive file view of each evaluation is the same, the file sent is an archive of
-        its own with the content it had, and the collector lists each archive once more."""
+        its own with the content it had, and the collector lists each archive once more.
+        With *replace* the directory of the project is replaced by that pack
+        (``--replace-directories``): the same, the pack one level above."""
         import zstandard
         from archive_helpers import run_packing_tool
         from test_web_accessdb import FakeServer, Down
@@ -2180,9 +2183,14 @@ class TestArchives:
                 assert {found[2] for found in before.values()} == {where if where != '.' else ''}
                 assert len({found[0]['grades']['eval_date'] for found in before.values()}) == 3
 
-                assert run_packing_tool(pub / 'archives') == 0
+                assert run_packing_tool(*(['--replace-directories'] if replace else []), pub / 'archives') == 0
                 (pack,) = (pub / 'archives').rglob('pack_*.tzst')
-                assert not list((pub / 'archives').rglob('*.zst')) and pack.parent == paths[0].parent
+                assert not list((pub / 'archives').rglob('*.zst'))
+                if replace:
+                    assert paths[0].parent.name == rln and not paths[0].parent.exists()
+                    assert pack.parent == paths[0].parent.parent
+                else:
+                    assert pack.parent == paths[0].parent
                 after = await answers()
                 assert {name: found[:2] for name, found in after.items()} == {name: found[:2] for name, found in before.items()}
                 assert {found[2] for found in after.values()} == {str(pack.relative_to(pub / 'archives'))}

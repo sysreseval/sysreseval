@@ -782,6 +782,11 @@ directory = "/srv/sre-archives"
   asked: the limits below hold for the evaluation, and a pack whose archives take more than
   256 MiB once decompressed is refused (the script makes none). **Update the portal before
   the first pack is made**: an older portal answers *not there* for a packed evaluation.
+  Where the script also replaces the directory of a project by its pack
+  (`--replace-directories`), the pack is in the directory above, the base or the directory of
+  a day: the portal finds it there the same way, also when the directory went away after the
+  tree was read, and the evaluations of a project evaluated again later are found in both
+  places, the new files in its directory and the others in the pack.
 - **The rights.** The portal reads the files as `sre-web`. The evaluations write them mode 0600
   in a directory they keep at 0700 (the directories of the days are made 0700 too), all owned by
   `sre`: as they are, `sre-web` reads nothing.

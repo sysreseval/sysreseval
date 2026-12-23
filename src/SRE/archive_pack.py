@@ -23,6 +23,14 @@ module by ``tar --zstd -xf`` then ``zstd -6 <member> -o <name>.zst``.
 and :func:`load` given that path finds the member in ``<directory>/pack_<project>.tzst``.  A file
 that is there always wins over the member of the same name.
 
+**The directory of a project.**  Where each project has a directory of its own
+(``<base>/<project>/``), the manifest of its pack says so
+(``params.archive_pack_project_directory_key``), and the tool may then put the pack in the
+directory above and remove that directory.  The archives of such a pack are listed where the
+pack is (``<base>/<date>_<project>.zst``), and the path they had is still read: an archive asked
+for in a directory named as its project, when no pack beside it holds it, is looked for in the
+pack of that project in the directory above (:func:`pack_paths_of`).
+
 The readers may be root in a directory another account writes (the web agent): a pack is opened
 without following a link, the manifest and the bytes read are bounded, only regular members are
 read, by exact name, and nothing is ever extracted to a file by ``tarfile``.
@@ -105,6 +113,22 @@ def pack_path_of(archive_path) -> str | None:
     return None if project is None else os.path.join(directory, pack_name(project))
 
 
+def pack_paths_of(archive_path) -> list:
+    """Where the pack that may hold the archive *archive_path* is looked for, in this order: beside
+    it (:func:`pack_path_of`); then, when the directory of the archive is named as its project,
+    in the directory above, where the tool puts the pack of a project whose directory it removes.
+    Empty when the name is not the one of an archive."""
+    directory, name = os.path.split(os.fspath(archive_path))
+    project = project_of_archive(name)
+    if project is None:
+        return []
+    places = [os.path.join(directory, pack_name(project))]
+    above, named = os.path.split(directory)
+    if named == project:
+        places.append(os.path.join(above, pack_name(project)))
+    return places
+
+
 def member_name(archive_name: str) -> str:
     """The name of the member of a pack that holds the archive *archive_name*."""
     return archive_name[:-len(params.archive_suffix)] + params.archive_pack_member_suffix
@@ -121,23 +145,30 @@ def entry_of(name: str, data, mtime: float) -> Entry:
     return Entry(name, len(data), sha256_of(data), float(mtime))
 
 
-def manifest_bytes(project: str, entries) -> bytes:
-    """The manifest of a pack of *project* holding *entries*."""
-    return json.dumps({
+def manifest_bytes(project: str, entries, project_directory: bool = False) -> bytes:
+    """The manifest of a pack of *project* holding *entries*; with *project_directory*, of a pack
+    made in a directory named as its project (the key is written only then: a reader that does
+    not know it ignores it)."""
+    doc = {
         params.archive_pack_format_key: params.archive_pack_format,
         params.archive_pack_version_key: params.archive_pack_version,
         params.archive_pack_project_key: project,
-        params.archive_pack_archives_key: [{
-            params.archive_pack_name_key: e.name,
-            params.archive_pack_size_key: e.size,
-            params.archive_pack_sha256_key: e.sha256,
-            params.archive_pack_mtime_key: e.mtime,
-        } for e in entries],
-    }, ensure_ascii=False, indent=1).encode('utf-8')
+    }
+    if project_directory:
+        doc[params.archive_pack_project_directory_key] = True
+    doc[params.archive_pack_archives_key] = [{
+        params.archive_pack_name_key: e.name,
+        params.archive_pack_size_key: e.size,
+        params.archive_pack_sha256_key: e.sha256,
+        params.archive_pack_mtime_key: e.mtime,
+    } for e in entries]
+    return json.dumps(doc, ensure_ascii=False, indent=1).encode('utf-8')
 
 
 def _parse_manifest(text: bytes) -> tuple:
-    """``(project, entries)`` of the text of a manifest; `PackError` for anything else."""
+    """``(project, entries, project directory)`` of the text of a manifest (the last one: whether
+    it says the pack was made in a directory named as its project); `PackError` for anything
+    else."""
     try:
         doc = json.loads(text.decode('utf-8'))
     except (ValueError, RecursionError) as e:
@@ -170,7 +201,7 @@ def _parse_manifest(text: bytes) -> tuple:
             raise PackError(f"its manifest does not describe {name}")
         names.add(name)
         entries.append(Entry(name, size, digest, float(mtime)))
-    return project, tuple(entries)
+    return project, tuple(entries), doc.get(params.archive_pack_project_directory_key) is True
 
 
 def compression_params(level: int | None = None):
@@ -220,11 +251,12 @@ def _add(tar, name: str, data: bytes, mtime: float):
     tar.addfile(info, io.BytesIO(data))
 
 
-def write(f, project: str, entries, data_of, *, level: int | None = None):
+def write(f, project: str, entries, data_of, *, level: int | None = None, project_directory: bool = False):
     """Write to the binary file *f* the pack of *project* holding *entries* (in that order: the
     order of their names); *data_of(entry)* gives the decompressed bytes of each, which must be
-    what the entry tells (`PackError` otherwise: nothing valid is then in *f*).  *f* is left
-    open, its end flushed to it."""
+    what the entry tells (`PackError` otherwise: nothing valid is then in *f*).  With
+    *project_directory* its manifest says it was made in a directory named as its project.  *f*
+    is left open, its end flushed to it."""
     entries = list(entries)
     names = [e.name for e in entries]
     if names != sorted(set(names)) or any(project_of_archive(n) != project for n in names):
@@ -233,7 +265,7 @@ def write(f, project: str, entries, data_of, *, level: int | None = None):
     with cctx.stream_writer(f, closefd=False) as writer:
         with tarfile.open(fileobj=writer, mode='w|', format=tarfile.PAX_FORMAT) as tar:
             newest = max((e.mtime for e in entries), default=0.0)
-            _add(tar, params.archive_pack_manifest_name, manifest_bytes(project, entries), newest)
+            _add(tar, params.archive_pack_manifest_name, manifest_bytes(project, entries, project_directory), newest)
             for entry in entries:
                 data = data_of(entry)
                 if len(data) != entry.size or sha256_of(data) != entry.sha256:
@@ -258,12 +290,13 @@ def _whole_frame(f):
 
 
 def _members(f, *, wanted=None, strict: bool = False):
-    """A generator over the pack open on the binary file *f*: first ``(project, entries)`` (its
-    manifest), then ``(entry, data)`` for each archive, in the order of the stream, the bytes
-    checked against the manifest (size, SHA-256).  With *wanted* (names), the other archives are
-    passed without being read into memory.  With *strict* (*f* seekable), the file must be one
-    whole zstandard frame holding exactly the archives of the manifest, each once, in its order,
-    and nothing else.  `PackError` for a pack that is none or is damaged."""
+    """A generator over the pack open on the binary file *f*: first what its manifest tells,
+    ``(project, entries, project directory)``, then ``(entry, data)`` for each archive, in the
+    order of the stream, the bytes checked against the manifest (size, SHA-256).  With *wanted*
+    (names), the other archives are passed without being read into memory.  With *strict* (*f*
+    seekable), the file must be one whole zstandard frame holding exactly the archives of the
+    manifest, each once, in its order, and nothing else.  `PackError` for a pack that is none or
+    is damaged."""
     try:
         reader = _decompressor().stream_reader(f, closefd=False)
         limited = _Limited(reader, params.archive_pack_manifest_max_size + _MEMBER_ROOM + _SLACK)
@@ -273,9 +306,9 @@ def _members(f, *, wanted=None, strict: bool = False):
                 raise PackError("it does not begin with a manifest")
             if first.size > params.archive_pack_manifest_max_size:
                 raise PackError("its manifest is too big")
-            project, entries = _parse_manifest(tar.extractfile(first).read())
+            project, entries, project_directory = _parse_manifest(tar.extractfile(first).read())
             limited.allow(_room(entries))
-            yield project, entries
+            yield project, entries, project_directory
             by_member = {member_name(e.name): e for e in entries}
             order = iter(entries)
             seen = set()
@@ -325,7 +358,17 @@ def read_manifest(f) -> tuple:
     read."""
     stream = _members(f)
     try:
-        return next(stream)
+        return next(stream)[:2]
+    finally:
+        stream.close()
+
+
+def in_project_directory(f) -> bool:
+    """Whether the manifest of the pack open on the binary file *f* says it was made in a
+    directory named as its project (only its beginning is read)."""
+    stream = _members(f)
+    try:
+        return next(stream)[2]
     finally:
         stream.close()
 
@@ -338,14 +381,14 @@ def iter_archives(f, *, wanted=None):
     return stream
 
 
-def verify(f, project: str, entries):
+def verify(f, project: str, entries, project_directory: bool = False):
     """Read the whole pack open on the seekable file *f* and check it is the pack of *project*
     holding exactly *entries*, in that order, every byte as the entries tell, in one whole
-    zstandard frame (whose checksum is then checked) with nothing after it.  `PackError` when it
-    is not."""
+    zstandard frame (whose checksum is then checked) with nothing after it, its manifest saying
+    what *project_directory* tells.  `PackError` when it is not."""
     stream = _members(f, strict=True)
-    found_project, found = next(stream)
-    if found_project != project or list(found) != list(entries):
+    found_project, found, found_directory = next(stream)
+    if found_project != project or list(found) != list(entries) or found_directory != project_directory:
         raise PackError("its manifest is not what was written")
     for _ in stream:
         pass
@@ -358,7 +401,7 @@ def check(f) -> tuple:
     described = next(stream)
     for _ in stream:
         pass
-    return described
+    return described[:2]
 
 
 def compress_archive(data: bytes) -> bytes:
@@ -521,24 +564,26 @@ def _max_file_size() -> int:
 # -- archives by their path, packed or not -------------------------------------------------------
 
 def _packed_entry(path: str) -> tuple | None:
-    """``(pack path, entry)`` when the archive *path* is in the pack of its project beside it."""
-    pack = pack_path_of(path)
-    if pack is None:
-        return None
+    """``(pack path, entry)`` when the archive *path* is in a pack of its project: the one beside
+    it, else, for a path in a directory named as the project, the one of the directory above
+    (:func:`pack_paths_of`)."""
     name = os.path.basename(path)
-    try:
-        entry = next((e for e in manifest(pack) if e.name == name), None)
-    except FileNotFoundError:
-        return None
-    except OSError as e:
-        if e.errno in (errno.ELOOP, errno.EMLINK):      # a link named as a pack is none
-            return None
-        raise
-    return None if entry is None else (pack, entry)
+    for pack in pack_paths_of(path):
+        try:
+            entry = next((e for e in manifest(pack) if e.name == name), None)
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            if e.errno in (errno.ELOOP, errno.EMLINK):      # a link named as a pack is none
+                continue
+            raise
+        if entry is not None:
+            return pack, entry
+    return None
 
 
 def packed(path) -> bool:
-    """Whether the archive *path* is no file and is in the pack of its project beside it."""
+    """Whether the archive *path* is no file and is in a pack of its project (:func:`pack_paths_of`)."""
     path = os.fspath(path)
     return not os.path.lexists(path) and _packed_entry(path) is not None
 
@@ -551,8 +596,9 @@ def exists(path) -> bool:
 
 def read_bytes(path, max_size: int | None = None) -> bytes:
     """The decompressed bytes of the archive *path*: its file when there is one, else the member
-    of the pack of its project beside it, else the `FileNotFoundError` of the file.  With
-    *max_size*, `ValueError` for more bytes than that (a zstandard bomb is never read whole)."""
+    of the pack of its project (beside it, or above the directory of the project:
+    :func:`pack_paths_of`), else the `FileNotFoundError` of the file.  With *max_size*,
+    `ValueError` for more bytes than that (a zstandard bomb is never read whole)."""
     path = os.fspath(path)
     if is_pack(path):
         manifest(path)          # the error of a pack that is not there or cannot be read, first

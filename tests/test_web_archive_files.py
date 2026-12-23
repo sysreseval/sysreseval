@@ -26,7 +26,7 @@ from sreweb.config import ConfigError
 from sreweb.portal import archivefiles as F
 from sreweb.portal.archivefiles import ArchiveFiles, ArchiveFileStore, ArchiveFileError, Location
 
-from archive_helpers import pack_archives
+from archive_helpers import pack_archives, run_packing_tool
 
 
 def params_level() -> int:
@@ -743,6 +743,69 @@ class TestPacks:
         spent = delta(files, before)
         assert (spent['checks'], spent['listings'], spent['refreshes']) == (0, 0, 0) and 1 <= spent['probes'] <= 6
 
+    @pytest.mark.parametrize('day', ['', '2026-11-22'])
+    @pytest.mark.parametrize('hot_dirs', [F.HOT_DIRS, 0])
+    def test_the_directory_of_a_project_replaced_by_its_pack(self, tmp_path, day, hot_dirs):
+        """``sre-archives --replace-directories``: the pack is where the directory of its project
+        was, one level above its archives.  A portal that read the tree before finds them there:
+        at once in a directory among the last changed ones, else after one reading (the
+        directory above changed when the one of the project was removed)."""
+        above = tmp_path / day if day else tmp_path
+        for i, name in enumerate((NAME, LATER)):
+            file = write(above / RLN / name, archive(eval_date=name[:14]))
+            os.utime(file, (1_700_000_000 + i, 1_700_000_000 + i))
+        write(tmp_path / 'elsewhere' / OTHER)
+        old = time.time() - 2 * F.OLD_MTIME                      # as in test_packed_after_the_reading_of_the_tree
+        os.utime(above, (old, old))
+        files, clock = lookup(tmp_path, hot_dirs=hot_dirs)
+        settle(files, clock)
+        inside = f'{day}/{RLN}' if day else RLN
+        location = files.locate(NAME)
+        assert (location.status, location.directory, location.pack) == (F.FOUND, inside, '')
+        assert files._dirs[day].projects == 1 and files._dirs[day].packs == 0
+
+        assert run_packing_tool('--replace-directories', tmp_path) == 0
+        pack = above / F.pack_name(RLN)
+        assert pack.is_file() and not (above / RLN).exists() and above.stat().st_mtime > old + F.OLD_MTIME
+        before = dict(files.stats)
+        for name, mtime in ((NAME, 1_700_000_000), (LATER, 1_700_000_001)):
+            location, fd = files.open(name)
+            try:
+                assert (location.status, location.directory, location.pack, location.mtime) == \
+                    (F.FOUND, day, pack.name, mtime)
+                assert F.decode_archive(F.read_pack_member_fd(fd, name))['eval_date'] == name[:14]
+            finally:
+                os.close(fd)
+        assert delta(files, before)['refreshes'] == (0 if hot_dirs else 1)
+        files.refresh()
+        info = files._dirs[day]
+        assert (info.projects, info.packs, info.klo, info.khi) == (0, 1, RLN, RLN)
+        before = dict(files.stats)
+        assert files.locate(LATER).pack == pack.name
+        assert delta(files, before) == {'probes': 1, 'checks': 0, 'listings': 0, 'refreshes': 0}
+        assert files.locate(OTHER).status == F.FOUND and files.locate(GONE).status == F.MISSING
+
+    def test_a_project_evaluated_again_after_its_directory_was_replaced(self, tmp_path):
+        """The directory is made again by that evaluation, beside the pack of the earlier ones:
+        each archive is found where it is, then all in the pack once the directory is replaced
+        again."""
+        day = tmp_path / '2026-11-22'
+        write(day / RLN / NAME, archive(eval_date=NAME[:14]))
+        assert run_packing_tool('--replace-directories', tmp_path) == 0
+        pack = day / F.pack_name(RLN)
+        assert sorted(p.name for p in day.iterdir()) == [pack.name]
+        files, _clock = lookup(tmp_path)
+        assert (files.locate(NAME).directory, files.locate(NAME).pack) == ('2026-11-22', pack.name)
+        write(day / RLN / LATER, archive(eval_date=LATER[:14]))
+        location = files.locate(LATER)
+        assert (location.status, location.directory, location.pack) == (F.FOUND, f'2026-11-22/{RLN}', '')
+        assert files.locate(NAME).pack == pack.name
+        assert run_packing_tool('--replace-directories', tmp_path) == 0
+        assert sorted(p.name for p in day.iterdir()) == [pack.name]
+        for name in (NAME, LATER):
+            location = files.locate(name)
+            assert (location.status, location.directory, location.pack) == (F.FOUND, '2026-11-22', pack.name)
+
     def test_only_the_directories_whose_packs_may_be_the_one_of_the_project(self, tmp_path):
         """A directory whose packs are all of earlier projects is not asked: here the one named
         as the day of the archive, which would be asked first."""
@@ -1096,6 +1159,28 @@ class TestReading:
             again.write_bytes(F.archive_file_bytes(self.member(Path(pack), name)))
             assert archive_summary.read_archive(str(again)) == archive_summary.read_archive(str(tmp_path / name))
             assert again.read_bytes() == archive_pack.compress_archive(content)
+
+    def test_a_pack_made_in_the_directory_of_its_project(self, tmp_path):
+        """Its manifest says so with one more key (what ``sre-archives --unpack`` goes by to make
+        the directory again), which this reader has no use for: the same answers as for the pack
+        without it, made by hand or by the tool."""
+        from SRE import archive_pack, params
+        plain = self.pack_of(tmp_path)
+        expected = {name: (self.member(plain, name), self.entry(plain, name)) for name in (NAME, LATER)}
+        marked = self.pack_of(tmp_path, **{params.archive_pack_project_directory_key: True})
+        assert {name: (self.member(marked, name), self.entry(marked, name)) for name in (NAME, LATER)} == expected
+        assert self.entry(marked, GONE) is None
+
+        files = [write(tmp_path / 'p' / RLN / name, archive(eval_date=name[:14])) for name in (NAME, LATER)]
+        originals = {file.name: zstandard.ZstdDecompressor().decompress(file.read_bytes(), max_output_size=1 << 20)
+                     for file in files}
+        assert run_packing_tool(tmp_path / 'p') == 0
+        pack = tmp_path / 'p' / RLN / F.pack_name(RLN)
+        with open(pack, 'rb') as f:
+            assert archive_pack.in_project_directory(f)
+        for name, content in originals.items():
+            assert self.member(pack, name) == content == archive_pack.member(str(pack), name)
+            assert self.entry(pack, name)[:2] == (len(content), hashlib.sha256(content).hexdigest())
 
     @pytest.mark.parametrize('manifest, said', [
         ({'format': 'another'}, 'not the manifest of a pack'),

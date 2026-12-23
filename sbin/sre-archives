@@ -13,8 +13,8 @@ are replaced, in the directory they are in, by
 which is 20 to 50 times smaller and one file.  Every reader (the commands of ``sre``, the web
 agent, the portal) goes on reading an archive under the path it had.  Meant for cron:
 
-    /opt/sre/sbin/sre-archives [--older-than DAYS] [-r] [--keep-originals] [--level N]
-                               [--dry-run] [-v | -q] DIRECTORY...
+    /opt/sre/sbin/sre-archives [--older-than DAYS] [-r] [--keep-originals | --replace-directories]
+                               [--level N] [--dry-run] [-v | -q] DIRECTORY...
     /opt/sre/sbin/sre-archives --unpack [-r] [--dry-run] [-v | -q] DIRECTORY_OR_PACK...
     /opt/sre/sbin/sre-archives --check [-r] [-v | -q] DIRECTORY_OR_PACK...
 
@@ -49,6 +49,25 @@ project whose archives are more than 256 MiB once decompressed stays as separate
 without the option removes the files that are in the pack).  ``--unpack`` gives the archives back
 as files (written, read back and compared, then the pack is removed; never over a file with
 another content).  ``--check`` reads every pack whole against its own list and changes nothing.
+
+**The directory of a project** (an entry of ``archive_dirs`` with ``@@@start``).  A pack made in a
+directory named as its project says so in its manifest.  With ``--replace-directories``, such a
+directory that holds nothing but its pack, old enough by ``--older-than``, is replaced by it:
+
+    <directory>/<project>/pack_<project>.tzst   ->   <directory>/pack_<project>.tzst
+
+The pack is read whole first; it gets its second name in the directory above without ever
+replacing a file there, then loses the first one, and the directory is removed.  A directory that
+holds anything else (a recording of an exam, a note, an archive that could not be read) is left
+with its pack in it, and so is DIRECTORY itself.  With the option, the one archive of a project
+is packed too when it is in the directory of that project, so that the directory can go.
+
+The readers list the archives of such a pack in the directory above, and still read them under
+the path they had.  A project evaluated again gets its directory back from the evaluation: a
+later run packs what was written there, adds it to the pack above and removes the directory
+again.  ``--unpack`` does the reverse: a pack that says it comes from the directory of its
+project, and is not in one, gives its archives back in ``<project>/`` beside it, wherever it was
+moved.
 
 A pack is read without this program: ``tar --zstd -tvf pack_<project>.tzst`` lists it,
 ``tar --zstd -xf`` extracts the archives decompressed, and ``zstd -6 <member> -o <name>.zst``
@@ -148,9 +167,11 @@ class Run:
     """The options of a run, what it tells and what it counts."""
 
     def __init__(self, *, older_than: float = DEFAULT_DAYS, keep_originals: bool = False, level: int | None = None,
-                 dry_run: bool = False, verbose: bool = False, quiet: bool = False, now: datetime | None = None):
+                 dry_run: bool = False, verbose: bool = False, quiet: bool = False, now: datetime | None = None,
+                 replace_directories: bool = False):
         self.older_than = older_than
         self.keep_originals = keep_originals
+        self.replace_directories = replace_directories
         self.level = level
         self.dry_run = dry_run
         self.verbose = verbose
@@ -353,11 +374,15 @@ class Kept:
 class PackWriter:
     """What `write_file` writes and checks for the pack of *project*: *entries* in the order of
     their names, the bytes of each read again from its file (*loose*: name → identity of the
-    file read first) or taken from the pack that is already there (*old*: its open file)."""
+    file read first) or taken from a pack that is already there (*packs*: for each, its open
+    file and the names taken from it).  *marked*: its manifest says it was made in a directory
+    named as its project."""
 
-    def __init__(self, dfd: int, project: str, entries: list, loose: dict, old, level: int | None):
-        self.dfd, self.project, self.entries, self.loose, self.old, self.level = dfd, project, entries, loose, old, level
-        self._from_old = None
+    def __init__(self, dfd: int, project: str, entries: list, loose: dict, packs: list, level: int | None,
+                 marked: bool = False):
+        self.dfd, self.project, self.entries, self.loose, self.level = dfd, project, entries, loose, level
+        self.packs, self.marked = packs, marked
+        self._streams = {}
 
     def _data(self, entry) -> bytes:
         if entry.name in self.loose:
@@ -365,19 +390,23 @@ class PackWriter:
             if identity(st) != self.loose[entry.name]:
                 raise archive_pack.PackError(f"{entry.name} changed while it was packed")
             return data
-        if self._from_old is None:
-            self.old.seek(0)
-            self._from_old = archive_pack.iter_archives(self.old)
-        for found, data in self._from_old:      # both are in the order of the names
-            if found.name == entry.name:
-                return data
+        for number, (old, names) in enumerate(self.packs):
+            if entry.name not in names:
+                continue
+            if number not in self._streams:
+                old.seek(0)
+                self._streams[number] = archive_pack.iter_archives(old, wanted=names)
+            for found, data in self._streams[number]:       # both are in the order of the names
+                if found.name == entry.name:
+                    return data
+            break
         raise archive_pack.PackError(f"{entry.name} is not in the pack of before where its list tells")
 
     def __call__(self, f):
-        archive_pack.write(f, self.project, self.entries, self._data, level=self.level)
+        archive_pack.write(f, self.project, self.entries, self._data, level=self.level, project_directory=self.marked)
 
     def check(self, f):
-        archive_pack.verify(f, self.project, self.entries)
+        archive_pack.verify(f, self.project, self.entries, self.marked)
 
 
 def old_enough(run: Run, dfd: int, names: list) -> bool:
@@ -396,10 +425,12 @@ def old_enough(run: Run, dfd: int, names: list) -> bool:
     return True
 
 
-def pack_project(run: Run, dfd: int, where: str, project: str, names: list, kept: Kept) -> dict | None:
-    """Pack the archives *names* of *project* found in the directory *where*, open on *dfd*.
-    What was done (``archives`` packed, ``already`` in the pack, bytes ``before`` and ``after``),
-    or ``None`` when the project is left as it is."""
+def pack_project(run: Run, dfd: int, where: str, project: str, names: list, kept: Kept,
+                 marked: bool = False) -> dict | None:
+    """Pack the archives *names* of *project* found in the directory *where*, open on *dfd*
+    (*marked*: a directory named as the project, which the manifest of the pack then says, as it
+    does when the pack of before said it).  What was done (``archives`` packed, ``already`` in
+    the pack, bytes ``before`` and ``after``), or ``None`` when the project is left as it is."""
     pack = archive_pack.pack_name(project)
     label = os.path.join(where, pack)
     # 1. each archive read whole and decoded
@@ -432,6 +463,8 @@ def pack_project(run: Run, dfd: int, where: str, project: str, names: list, kept
         if old is not None:
             try:
                 found, in_pack = archive_pack.check(old)
+                old.seek(0)
+                marked = marked or archive_pack.in_project_directory(old)
             except (OSError, archive_pack.PackError) as e:
                 run.report(f"{label}: {reason(e)}: the archives of this project are left as they are")
                 return None
@@ -456,7 +489,8 @@ def pack_project(run: Run, dfd: int, where: str, project: str, names: list, kept
                          f"than a pack takes ({size_text(params.archive_pack_max_size)}): left as separate files")
                 return None
             # 3. written and synchronised; 4. read back and compared; 5. renamed
-            writer = PackWriter(dfd, project, entries, {name: loose[name] for name in new}, old, run.level)
+            writer = PackWriter(dfd, project, entries, {name: loose[name] for name in new},
+                                [(old, set(listed))] if old is not None else [], run.level, marked)
             try:
                 after = write_file(dfd, pack, max(entry.mtime for entry in entries), writer).st_size
             except (OSError, ValueError, UnicodeError) as e:
@@ -494,17 +528,19 @@ def pack_project(run: Run, dfd: int, where: str, project: str, names: list, kept
     return done
 
 
-def pack_directory(run: Run, dfd: int, where: str, kind: str, owner: int, totals: dict):
-    """Pack the projects of one directory, not of its subdirectories."""
+def pack_directory(run: Run, dfd: int, where: str, kind: str, named: str, owner: int, totals: dict):
+    """Pack the projects of one directory (whose own name is *named*), not of its subdirectories."""
     files, _subdirectories, names = listing(dfd)
     projects: dict = {}
     for name in files:
         project = archive_pack.project_of_archive(name)
         if project is not None:
             projects.setdefault(project, []).append(name)
-    # one archive and no pack yet: one file already, nothing to gain
+    # one archive and no pack yet: one file already, nothing to gain, but in the directory of its
+    # project when that directory is to be replaced by its pack
+    own = named if run.replace_directories and kind == PROJECT else None
     todo = [project for project in sorted(projects)
-            if (len(projects[project]) > 1 or archive_pack.pack_name(project) in names)
+            if (len(projects[project]) > 1 or archive_pack.pack_name(project) in names or project == own)
             and old_enough(run, dfd, projects[project])]
     if not todo:
         return
@@ -523,7 +559,8 @@ def pack_directory(run: Run, dfd: int, where: str, kind: str, owner: int, totals
     kept = Kept(dfd, names)
     for project in todo:
         try:
-            done = pack_project(run, dfd, where, project, projects[project], kept)
+            done = pack_project(run, dfd, where, project, projects[project], kept,
+                                marked=kind == PROJECT and named == project)
         except (OSError, ValueError) as e:
             run.report(f"{os.path.join(where, project)}: {reason(e)}")
             continue
@@ -534,6 +571,168 @@ def pack_directory(run: Run, dfd: int, where: str, kind: str, owner: int, totals
         totals['projects'] += bool(done['archives'])
     if kind == PROJECT:
         kept.restore()
+
+
+# -- the directory of a project replaced by its pack ----------------------------------------------------
+
+def aged(run: Run, dfd: int, name: str) -> bool:
+    """Whether the file *name* of the directory open on *dfd* is old enough for this run."""
+    return run.older_than <= 0 or os.stat(name, dir_fd=dfd, follow_symlinks=False).st_mtime <= run.cutoff
+
+
+def would_hold_its_pack_alone(run: Run, child: int, project: str) -> bool:
+    """For a run that changes nothing: whether the directory of *project* open on *child* would
+    hold nothing but the pack of that project, old enough, once this run had packed it."""
+    files, _subdirectories, names = listing(child)
+    pack = archive_pack.pack_name(project)
+    archives = [name for name in files if archive_pack.project_of_archive(name) == project]
+    if names - set(archives) - {pack} or (pack in names and not aged(run, child, pack)):
+        return False
+    return old_enough(run, child, archives) if archives else pack in names
+
+
+def merge_above(run: Run, parent: int, target: str, where: str, pack: str, project: str, f, entries) -> bool:
+    """A pack of *project* is already in the directory open on *parent* (*target*: its path), and
+    is another file than the one of the directory of the project (*where*, open on *f*, holding
+    *entries*): the pack above is written again with the archives of both.  Whether the archives
+    of *f* are all in the pack above now."""
+    try:
+        opened = open_pack(parent, pack)
+        if opened is None:
+            raise archive_pack.PackError("went away meanwhile")
+    except (OSError, ValueError) as e:
+        run.report(f"{target}: {reason(e)}: {where} is kept")
+        return False
+    above_pack, _st = opened
+    with above_pack:
+        try:
+            found, above_entries = archive_pack.check(above_pack)
+        except (OSError, archive_pack.PackError) as e:
+            run.report(f"{target}: {reason(e)}: {where} is kept")
+            return False
+        if found != project:
+            run.report(f"{target}: the pack of another project ({found}): {where} is kept")
+            return False
+        listed = {entry.name: entry for entry in above_entries}
+        differing = [entry.name for entry in entries
+                     if entry.name in listed and (listed[entry.name].size, listed[entry.name].sha256)
+                     != (entry.size, entry.sha256)]
+        if differing:
+            run.report(f"{os.path.join(where, pack)}: {differing[0]} is in {target} with another content"
+                       + (f" ({len(differing)} such archives)" if len(differing) > 1 else '')
+                       + ": the two packs are left as they are")
+            return False
+        new = [entry for entry in entries if entry.name not in listed]
+        if not new:
+            return True
+        merged = sorted([*above_entries, *new], key=lambda entry: entry.name)
+        total = sum(entry.size for entry in merged)
+        if total > params.archive_pack_max_size:
+            run.tell(f"{where}: {size_text(total)} of archives once decompressed with those of {target}, more "
+                     f"than a pack takes ({size_text(params.archive_pack_max_size)}): left as two packs")
+            return False
+        writer = PackWriter(parent, project, merged, {},
+                            [(above_pack, set(listed)), (f, {entry.name for entry in new})], run.level, True)
+        try:
+            write_file(parent, pack, max(entry.mtime for entry in merged), writer)
+        except (OSError, ValueError, UnicodeError) as e:
+            run.report(f"{target}: cannot be made ({reason(e)}): {where} is kept")
+            return False
+    return True
+
+
+def put_above(run: Run, parent: int, above: str, named: str, child: int, where: str) -> bool:
+    """Put the pack of the directory *named* (a project's name; open on *child*, its path *where*)
+    in the directory above (open on *parent*, its path *above*).  Whether it is there now and
+    no longer in its own directory.
+
+    The pack is read whole first, and written again when its manifest does not say yet that it
+    comes from the directory of its project.  It then gets a second name, in the directory
+    above, never in place of a file that is there; a pack of the project already there takes the
+    archives of this one instead (`merge_above`).  Only then does it lose the name it had, if it
+    is still the file that was read."""
+    pack = archive_pack.pack_name(named)
+    opened = open_pack(child, pack)
+    if opened is None:
+        return False
+    f, st = opened
+    try:
+        project, entries = archive_pack.check(f)
+        if project != named:
+            raise archive_pack.PackError(f"the pack of another project ({project})")
+        f.seek(0)
+        if not archive_pack.in_project_directory(f):
+            # made before a pack told where it comes from: written again, to say it (its directory
+            # keeps its time, should it stay)
+            kept = Kept(child, {pack})
+            writer = PackWriter(child, named, list(entries), {}, [(f, {entry.name for entry in entries})],
+                                run.level, True)
+            write_file(child, pack, st.st_mtime, writer)
+            kept.restore()
+            f.close()
+            opened = open_pack(child, pack)
+            if opened is None:
+                raise archive_pack.PackError("went away meanwhile")
+            f, st = opened
+        try:
+            there = os.stat(pack, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            try:
+                os.link(pack, pack, src_dir_fd=child, dst_dir_fd=parent, follow_symlinks=False)
+            except OSError as e:
+                raise archive_pack.PackError(f"cannot be put in {above} ({reason(e)})") from None
+            os.fsync(parent)
+        else:
+            # the same file: a run that was killed before the next step; another one: the project
+            # was evaluated again after its directory was replaced
+            if (there.st_dev, there.st_ino) != (st.st_dev, st.st_ino) \
+                    and not merge_above(run, parent, os.path.join(above, pack), where, pack, named, f, entries):
+                return False
+    finally:
+        f.close()
+    if identity(os.stat(pack, dir_fd=child, follow_symlinks=False)) != identity(st):
+        raise archive_pack.PackError("changed while its directory was replaced")
+    os.unlink(pack, dir_fd=child)
+    return True
+
+
+def replace_directory(run: Run, parent: int, above: str, named: str, child: int, where: str, owner: int,
+                      totals: dict):
+    """The directory *named* (a project's name; open on *child*, its path *where*) of the
+    directory open on *parent* (its path *above*): when it holds nothing but the pack of that
+    project, old enough, the pack is put in the directory above (`put_above`) and the directory
+    is removed, unless something was written in it meanwhile."""
+    pack = archive_pack.pack_name(named)
+    label, target = os.path.join(where, pack), os.path.join(above, pack)
+    if run.dry_run:
+        if not would_hold_its_pack_alone(run, child, named):
+            return
+    elif os.listdir(child) != [pack] or not aged(run, child, pack):
+        return
+    if os.fstat(child).st_uid != owner or os.fstat(parent).st_uid != owner:
+        run.report(f"{where}: this directory or the one above belongs to another account than the directory "
+                   f"given: kept")
+        return
+    if run.dry_run:
+        totals['replaced'] += 1
+        run.detail(f"{where}: to replace by its pack")
+        return
+    try:
+        if not put_above(run, parent, above, named, child, where):
+            return
+    except (OSError, ValueError) as e:
+        run.report(f"{label}: {reason(e)}: its directory is kept")
+        return
+    try:
+        os.rmdir(named, dir_fd=parent)
+    except OSError as e:
+        if e.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+            raise
+        run.detail(f"{where}: written in meanwhile: kept")      # an evaluation, which made it again
+        return
+    os.fsync(parent)
+    totals['replaced'] += 1
+    run.detail(f"{where}: replaced by {target}")
 
 
 # -- unpacking, checking ------------------------------------------------------------------------------
@@ -554,10 +753,60 @@ class ArchiveWriter:
             raise archive_pack.PackError(f"{self.entry.name} is not read back as it was written")
 
 
-def unpack_one(run: Run, dfd: int, where: str, pack: str, kept: Kept) -> int | None:
-    """Give the archives of the pack *pack* of the directory open on *dfd* back as files, then
-    remove the pack.  The number of archives, or ``None`` when the pack is left as it is."""
-    label = os.path.join(where, pack)
+def unpack_into(run: Run, dfd: int, where: str, pack: str, f, st, entries, kept: Kept,
+                tfd: int, there: str, inside: Kept) -> int | None:
+    """Give the archives *entries* of the pack *pack* (open on *f*, its `os.stat` *st*) of the
+    directory open on *dfd* back as files of the directory open on *tfd* (its path *there*; the
+    same directory, or the one of the project in it), then remove the pack.  The number of
+    archives, or ``None`` when the pack is left as it is."""
+    told = '' if there == where else f" in {there}"
+    missing = set()
+    for entry in entries:
+        try:
+            data, _st = read_archive(tfd, entry.name)
+        except FileNotFoundError:
+            missing.add(entry.name)
+            continue
+        except (OSError, ValueError) as e:
+            run.report(f"{os.path.join(there, entry.name)}: there, and cannot be read ({reason(e)}): "
+                       f"{pack} is left as it is")
+            return None
+        if (len(data), archive_pack.sha256_of(data)) != (entry.size, entry.sha256):
+            run.report(f"{os.path.join(there, entry.name)}: a file with another content than the archive of "
+                       f"{pack}: the pack is left as it is")
+            return None
+    if run.dry_run:
+        run.detail(f"{os.path.join(where, pack)}: {len(entries)} archive(s) to unpack{told}")
+        return len(entries)
+    if missing:
+        f.seek(0)
+        for entry, data in archive_pack.iter_archives(f, wanted=missing):
+            write_file(tfd, entry.name, entry.mtime, ArchiveWriter(entry, data))
+            inside.added(entry.name)
+            missing.discard(entry.name)
+    if missing:
+        raise archive_pack.PackError(f"{sorted(missing)[0]} is in its list and not in it")
+    # every archive is a file again, read back: the pack goes, if it is still the one that was read
+    for entry in entries:
+        data, _st = read_archive(tfd, entry.name)
+        if (len(data), archive_pack.sha256_of(data)) != (entry.size, entry.sha256):
+            raise archive_pack.PackError(f"{entry.name} is not what the pack holds: the pack is kept")
+    os.fsync(tfd)
+    if identity(os.stat(pack, dir_fd=dfd, follow_symlinks=False)) != identity(st):
+        raise archive_pack.PackError("changed while it was unpacked: kept")
+    os.unlink(pack, dir_fd=dfd)
+    kept.removed(pack)
+    run.detail(f"{os.path.join(where, pack)}: {len(entries)} archive(s) unpacked{told}")
+    return len(entries)
+
+
+def unpack_one(run: Run, dfd: int, where: str, named: str, pack: str, kept: Kept, owner: int) -> int | None:
+    """Give the archives of the pack *pack* of the directory open on *dfd* (its path *where*, its
+    own name *named*) back as files, then remove the pack: beside it, or, for a pack that says
+    it comes from the directory of its project and is not in a directory of that name, in
+    ``<project>/`` beside it, made when it is not there (the reverse of `replace_directory`,
+    wherever the pack was moved).  The number of archives, or ``None`` when the pack is left as
+    it is."""
     opened = open_pack(dfd, pack)
     if opened is None:
         return None
@@ -566,44 +815,48 @@ def unpack_one(run: Run, dfd: int, where: str, pack: str, kept: Kept) -> int | N
         project, entries = archive_pack.check(f)       # read whole before anything is written
         if project != archive_pack.project_of_pack(pack):
             raise archive_pack.PackError(f"the pack of another project ({project})")
-        missing = set()
-        for entry in entries:
-            try:
-                data, _st = read_archive(dfd, entry.name)
-            except FileNotFoundError:
-                missing.add(entry.name)
-                continue
-            except (OSError, ValueError) as e:
-                run.report(f"{os.path.join(where, entry.name)}: there, and cannot be read ({reason(e)}): "
-                           f"{pack} is left as it is")
+        f.seek(0)
+        if not archive_pack.in_project_directory(f) or named == project:
+            return unpack_into(run, dfd, where, pack, f, st, entries, kept, dfd, where, kept)
+        there, made = os.path.join(where, project), False
+        try:
+            if not run.dry_run:
+                try:
+                    os.mkdir(project, 0o700, dir_fd=dfd)
+                    made = True
+                except FileExistsError:
+                    pass
+            tfd = os.open(project, _DIR | os.O_NOFOLLOW, dir_fd=dfd)
+        except OSError as e:
+            if run.dry_run and e.errno == errno.ENOENT:     # to be made: nothing there to compare with
+                run.detail(f"{os.path.join(where, pack)}: {len(entries)} archive(s) to unpack in {there}")
+                return len(entries)
+            run.report(f"{there}: {reason(e)}: {pack} is left as it is")
+            return None
+        count = None
+        try:
+            if os.fstat(tfd).st_uid != owner:
+                run.report(f"{there}: belongs to another account than the directory given: {pack} is left as it is")
                 return None
-            if (len(data), archive_pack.sha256_of(data)) != (entry.size, entry.sha256):
-                run.report(f"{os.path.join(where, entry.name)}: a file with another content than the archive of "
-                           f"{pack}: the pack is left as it is")
-                return None
-        if run.dry_run:
-            run.detail(f"{label}: {len(entries)} archive(s) to unpack")
-            return len(entries)
-        if missing:
-            f.seek(0)
-            for entry, data in archive_pack.iter_archives(f, wanted=missing):
-                write_file(dfd, entry.name, entry.mtime, ArchiveWriter(entry, data))
-                kept.added(entry.name)
-                missing.discard(entry.name)
-        if missing:
-            raise archive_pack.PackError(f"{sorted(missing)[0]} is in its list and not in it")
-    # every archive is a file again, read back: the pack goes, if it is still the one that was read
-    for entry in entries:
-        data, _st = read_archive(dfd, entry.name)
-        if (len(data), archive_pack.sha256_of(data)) != (entry.size, entry.sha256):
-            raise archive_pack.PackError(f"{entry.name} is not what the pack holds: the pack is kept")
-    os.fsync(dfd)
-    if identity(os.stat(pack, dir_fd=dfd, follow_symlinks=False)) != identity(st):
-        raise archive_pack.PackError("changed while it was unpacked: kept")
-    os.unlink(pack, dir_fd=dfd)
-    kept.removed(pack)
-    run.detail(f"{label}: {len(entries)} archive(s) unpacked")
-    return len(entries)
+            inside = Kept(tfd, set(os.listdir(tfd)))
+            count = unpack_into(run, dfd, where, pack, f, st, entries, kept, tfd, there, inside)
+            if count is None or run.dry_run:
+                return count
+            if not made:
+                inside.restore()
+            elif entries:
+                # the time of its newest archive, as when the last evaluation wrote there: who looks
+                # for new archives decides by that time whether to list it
+                with contextlib.suppress(OSError):
+                    if set(os.listdir(tfd)) <= {entry.name for entry in entries}:
+                        newest = max(entry.mtime for entry in entries)
+                        os.utime(tfd, (newest, newest))
+            return count
+        finally:
+            os.close(tfd)
+            if made and not count:
+                with contextlib.suppress(OSError):
+                    os.rmdir(project, dir_fd=dfd)      # made for nothing: not kept when it is empty
 
 
 def check_one(run: Run, dfd: int, where: str, pack: str) -> int | None:
@@ -614,17 +867,20 @@ def check_one(run: Run, dfd: int, where: str, pack: str) -> int | None:
     f, _st = opened
     with f:
         project, entries = archive_pack.check(f)
+        f.seek(0)
+        marked = archive_pack.in_project_directory(f)
     if project != archive_pack.project_of_pack(pack):
         raise archive_pack.PackError(f"the pack of another project ({project})")
     run.detail(f"{os.path.join(where, pack)}: {len(entries)} archive(s), "
-               f"{size_text(sum(entry.size for entry in entries))} once decompressed")
+               f"{size_text(sum(entry.size for entry in entries))} once decompressed"
+               + (", from the directory of its project" if marked else ''))
     return len(entries)
 
 
-def packs_of_directory(run: Run, dfd: int, where: str, kind: str, owner: int, totals: dict, *, unpack: bool,
-                       only: str | None = None):
-    """Unpack (or check) the packs of one directory, not of its subdirectories; *only*: that pack
-    alone."""
+def packs_of_directory(run: Run, dfd: int, where: str, kind: str, named: str, owner: int, totals: dict, *,
+                       unpack: bool, only: str | None = None):
+    """Unpack (or check) the packs of one directory (whose own name is *named*), not of its
+    subdirectories; *only*: that pack alone."""
     files, _subdirectories, names = listing(dfd)
     packs = [name for name in files if archive_pack.project_of_pack(name) is not None
              and (only is None or name == only)]
@@ -641,7 +897,8 @@ def packs_of_directory(run: Run, dfd: int, where: str, kind: str, owner: int, to
     kept = Kept(dfd, names)
     for pack in packs:
         try:
-            count = unpack_one(run, dfd, where, pack, kept) if unpack else check_one(run, dfd, where, pack)
+            count = (unpack_one(run, dfd, where, named, pack, kept, owner) if unpack
+                     else check_one(run, dfd, where, pack))
         except (OSError, ValueError) as e:
             run.report(f"{os.path.join(where, pack)}: {reason(e)}")
             continue
@@ -654,12 +911,16 @@ def packs_of_directory(run: Run, dfd: int, where: str, kind: str, owner: int, to
 
 # -- the directories ----------------------------------------------------------------------------------
 
-def walk(run: Run, dfd: int, where: str, kind: str, visit, *, recursive: bool, depth: int = 0):
-    """Call *visit(dfd, where, kind)* for the directory open on *dfd* and for those under it that
-    are looked at: the days of the directory given and the projects of both, or, with *recursive*,
-    every subdirectory.  A link is never followed."""
+def walk(run: Run, dfd: int, where: str, kind: str, named: str, visit, *, recursive: bool, leave=None,
+         depth: int = 0):
+    """Call *visit(dfd, where, kind, named)* for the directory open on *dfd* (its path *where*,
+    its own name *named*) and for those under it that are looked at: the days of the directory
+    given and the projects of both, or, with *recursive*, every subdirectory.  A link is never
+    followed.  *leave(dfd, where, kind, name, child, path, below)* is called for each of these
+    subdirectories once everything under it was looked at, before its descriptor *child* is
+    closed."""
     try:
-        visit(dfd, where, kind)
+        visit(dfd, where, kind, named)
         _files, subdirectories, _names = listing(dfd)
     except OSError as e:
         run.report(f"{where}: {reason(e)}")
@@ -680,7 +941,9 @@ def walk(run: Run, dfd: int, where: str, kind: str, visit, *, recursive: bool, d
                 run.report(f"{path}: {reason(e)}")
             continue
         try:
-            walk(run, child, path, below, visit, recursive=recursive, depth=depth + 1)
+            walk(run, child, path, below, name, visit, recursive=recursive, leave=leave, depth=depth + 1)
+            if leave is not None:
+                leave(dfd, where, kind, name, child, path, below)
         finally:
             os.close(child)
 
@@ -702,23 +965,40 @@ def locked(run: Run, dfd: int, directory: str) -> bool:
 def pack(run: Run, directory: str, *, recursive: bool = False) -> bool:
     """Pack the closed projects of *directory*; whether everything could be done."""
     failures = run.failures
-    totals = dict.fromkeys(('archives', 'projects', 'already', 'before', 'after'), 0)
+    totals = dict.fromkeys(('archives', 'projects', 'already', 'before', 'after', 'replaced'), 0)
+
+    def replace(parent, above, kind, name, child, path, below):
+        """The directory of a project, once packed: replaced by its pack when it holds nothing
+        else.  Never in the directory of another project, which would then hold something else."""
+        if below != PROJECT or kind == PROJECT:
+            return
+        try:
+            replace_directory(run, parent, above, name, child, path, owner, totals)
+        except (OSError, ValueError) as e:
+            run.report(f"{path}: {reason(e)}")
+
     try:
         with as_owner_of(directory):
             dfd = os.open(directory, _DIR)
             try:
                 if run.dry_run or locked(run, dfd, directory):
                     owner = os.fstat(dfd).st_uid
-                    kind = kind_of(os.path.basename(os.path.realpath(directory)))
-                    walk(run, dfd, directory, BASE if kind == OTHER else kind,
-                         lambda fd, where, kind: pack_directory(run, fd, where, kind, owner, totals),
-                         recursive=recursive)
+                    named = os.path.basename(os.path.realpath(directory))
+                    kind = kind_of(named)
+                    walk(run, dfd, directory, BASE if kind == OTHER else kind, named,
+                         lambda fd, where, kind, named: pack_directory(run, fd, where, kind, named, owner, totals),
+                         recursive=recursive, leave=replace if run.replace_directories else None)
             finally:
                 os.close(dfd)
     except OSError as e:
         run.report(f"{directory}: {reason(e)}")
+    replaced = totals['replaced']
+    directories = f"{replaced} director{'y' if replaced == 1 else 'ies'}"
+    packs = 'its pack' if replaced == 1 else 'their packs'
     if run.dry_run:
-        run.tell(f"{directory}: {totals['archives']} archive(s) of {totals['projects']} project(s) to pack")
+        text = f"{directory}: {totals['archives']} archive(s) of {totals['projects']} project(s) to pack"
+        if replaced:
+            text += f", {directories} to replace by {packs}"
     elif totals['archives'] or totals['already']:
         text = f"{directory}: {totals['archives']} archive(s) of {totals['projects']} project(s) packed"
         if totals['archives']:
@@ -727,9 +1007,11 @@ def pack(run: Run, directory: str, *, recursive: bool = False) -> bool:
             text += " (the originals are kept)"
         elif totals['already']:
             text += f", {totals['already']} file(s) that were already in a pack removed"
-        run.tell(text)
     else:
-        run.tell(f"{directory}: nothing to pack")
+        text = f"{directory}: nothing to pack"
+    if replaced and not run.dry_run:
+        text += f", {directories} replaced by {packs}"
+    run.tell(text)
     return run.failures == failures
 
 
@@ -747,16 +1029,17 @@ def unpack_or_check(run: Run, target: str, *, unpack: bool, recursive: bool = Fa
             try:
                 if not changes or locked(run, dfd, directory):
                     owner = os.fstat(dfd).st_uid
-                    kind = kind_of(os.path.basename(os.path.realpath(directory)))
+                    named = os.path.basename(os.path.realpath(directory))
+                    kind = kind_of(named)
                     kind = BASE if kind == OTHER else kind
 
-                    def visit(fd, where, kind):
-                        packs_of_directory(run, fd, where, kind, owner, totals, unpack=unpack, only=only)
+                    def visit(fd, where, kind, named):
+                        packs_of_directory(run, fd, where, kind, named, owner, totals, unpack=unpack, only=only)
 
                     if only is None:
-                        walk(run, dfd, directory, kind, visit, recursive=recursive)
+                        walk(run, dfd, directory, kind, named, visit, recursive=recursive)
                     else:
-                        visit(dfd, directory, kind)
+                        visit(dfd, directory, kind, named)
             finally:
                 os.close(dfd)
     except OSError as e:
@@ -803,6 +1086,9 @@ def main(argv=None) -> int:
                         help="every subdirectory at any depth (default: the days of DIRECTORY and the projects of both)")
     parser.add_argument('--keep-originals', action='store_true',
                         help="leave the archives that were packed where they are")
+    parser.add_argument('--replace-directories', action='store_true',
+                        help="put the pack of a project that has a directory of its own (@@@start) in the directory "
+                             "above and remove that directory, when it holds nothing else")
     parser.add_argument('--level', type=level, default=None, metavar='N',
                         help=f"zstandard level of a pack (default: {params.archive_pack_level})")
     parser.add_argument('-n', '--dry-run', action='store_true', help="tell what would be done, change nothing")
@@ -812,11 +1098,14 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.unpack or args.check:
         for option, given in (('--older-than', args.older_than is not None), ('--keep-originals', args.keep_originals),
-                              ('--level', args.level is not None)):
+                              ('--level', args.level is not None),
+                              ('--replace-directories', args.replace_directories)):
             if given:
                 parser.error(f"{option}: not with {'--unpack' if args.unpack else '--check'}")
         if args.check and args.dry_run:
             parser.error("--dry-run: not with --check, which changes nothing")
+    if args.replace_directories and args.keep_originals:
+        parser.error("--replace-directories: not with --keep-originals, which leaves the archives in the directory")
     changes = not (args.check or args.dry_run)
     for target in args.targets:
         directory = target
@@ -831,7 +1120,7 @@ def main(argv=None) -> int:
             parser.error(f"{directory}: run this as root or as the owner of the directory")
     run = Run(older_than=DEFAULT_DAYS if args.older_than is None else args.older_than,
               keep_originals=args.keep_originals, level=args.level, dry_run=args.dry_run, verbose=args.verbose,
-              quiet=args.quiet)
+              quiet=args.quiet, replace_directories=args.replace_directories)
     # every target is done, whatever happened to the one before
     if args.unpack or args.check:
         results = [unpack_or_check(run, target, unpack=args.unpack, recursive=args.recursive) for target in args.targets]

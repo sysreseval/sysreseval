@@ -438,7 +438,7 @@ It is meant for `cron`, with a check of the packs now and then:
 Which projects are packed, and where:
 
 - A project whose archives **in that directory** are all at least `--older-than` days old (default 7; a fraction is accepted), by the date in their name and by the time of their file. `--older-than 0` packs every project, a running one included. The age is the only rule: nothing is asked of the agents.
-- A project with a single archive is left as it is: it is one file already.
+- A project with a single archive is left as it is: it is one file already (with `--replace-directories` it is packed when it is alone in the directory of its project: below).
 - The directory given (without suffix: the directory itself), its day subdirectories and the project subdirectories of both, that is every level a host writes with the suffixes above; `-r` enters every subdirectory at any depth (the dated directories of a file server). Links are not followed. The pack is made in the directory the archives are in, one per project and directory: a project spread over two day directories gets a pack in each.
 - A project that is evaluated again after it was packed gets new files beside its pack; a later run makes a new pack with all of them. A pack is never changed in place.
 - The recordings of the terminals of an exam (`…__records.tar.gz`) are not touched.
@@ -453,20 +453,41 @@ What a run does for one project, so that no evaluation is lost on the way:
 
 A failure at any step removes the temporary file and leaves the archives as they were. A run that is killed between steps 4 and 5 leaves the pack and the files, which is harmless (the readers take the file), and the next run removes the files after comparing them with the pack. `--keep-originals` stops after step 4: a way to try the script, or to keep the files until a backup has run. A file that has the name of a packed archive and another content is never removed: the project is left as it is and reported.
 
-Run it as root or as the owner of the directory. Root does the work as the owner of the directory given, so the packs belong to that account (mode 0600, like the archives), and a subdirectory of another account is reported and left alone. A second run on a directory another run is working on says so and does nothing there. The pack has the time of its newest archive, and the directory of a project keeps the time it had, so the web agent does not go through old projects again. The script needs the `zstandard` and `msgpack` libraries of Python (`python3-zstandard`, `python3-msgpack`); in a checkout it runs itself again with the Python of `venv/`. It is a file of the checkout (`scripts/`, so `/opt/sre/scripts` on a host installed from one): the Debian packages do not install it.
+Run it as root or as the owner of the directory. Root does the work as the owner of the directory given, so the packs belong to that account (mode 0600, like the archives), and a subdirectory of another account is reported and left alone. A second run on a directory another run is working on says so and does nothing there. The pack has the time of its newest archive, and the directory of a project keeps the time it had, so the web agent does not go through old projects again. The script needs the `zstandard` and `msgpack` libraries of Python (`python3-zstandard`, `python3-msgpack`); in a checkout it runs itself again with the Python of `venv/`. It is a file of the checkout (`sbin/`, so `/opt/sre/sbin` on a host installed from one): the Debian packages do not install it.
 
 | Option | |
 |---|---|
 | `--older-than DAYS` | Pack the projects whose archives are all at least this old (default 7; 0: every project). |
 | `-r`, `--recursive` | Every subdirectory at any depth. |
 | `--keep-originals` | Leave the archives that were packed where they are. |
+| `--replace-directories` | Put the pack of a project that has a directory of its own in the directory above, and remove that directory when it holds nothing else (below). Not with `--keep-originals`. |
 | `--level N` | zstandard level of a pack, 1 to 22 (default 19). |
 | `-n`, `--dry-run` | Tell what would be done, change nothing. |
 | `-v` / `-q` | One line per pack / the errors only. |
-| `--unpack` | Give the archives of the packs back as files (level 6, the time they had, never over a file with another content), each read back and compared, then remove the packs. Takes directories or packs. |
+| `--unpack` | Give the archives of the packs back as files (level 6, the time they had, never over a file with another content), each read back and compared, then remove the packs. A pack made in the directory of its project gives them back in such a directory (below). Takes directories or packs. |
 | `--check` | Read every pack whole against the list it holds; change nothing. Takes directories or packs. |
 
 It ends with status 0, with 1 when something could not be done or a pack is damaged (the reason on the error output, one line each; the rest is still done), with 2 for a wrong command line.
+
+**The directory of a project replaced by its pack.** Where each project has a directory of its own (an entry ending with `@@@start`), a packed project leaves a directory that holds one file. With `--replace-directories` the pack goes to the directory above and the directory of the project is removed:
+
+```
+p/20261222180746@@@sre@dhcp.py@@@alice/pack_20261222180746@@@sre@dhcp.py@@@alice.tzst      without the option
+p/pack_20261222180746@@@sre@dhcp.py@@@alice.tzst                                           with it
+```
+
+```
+30 3 * * *  root  /opt/sre/sbin/sre-archives -q --replace-directories /var/lib/sre/archives
+```
+
+- Only a directory **named as the project of the pack** that **holds nothing but that pack**, the pack being `--older-than` days old (its time is the one of its newest archive). A directory that holds anything else keeps its pack: the recordings of the terminals of an exam (`…__records.tar.gz`), a note, a hidden file, a subdirectory, an archive that could not be read. The directory given on the command line is never removed itself, nor one that belongs to another account, nor one that is inside the directory of another project.
+- With the option, a project that has a single archive is packed too when that archive is alone in the directory of its project, so that the directory can go. Anywhere else a single archive stays a file.
+- The pack made by an earlier run without the option is taken as it is: the option may be added to a cron line at any time, and the first run with it replaces the directories of every project packed before. (A pack made by a version of the script that did not yet write where it was made is first written again with that information, the same archives and the same time.)
+- **Nothing changes for who reads the archives.** The evaluations of such a pack are listed in the directory the pack is in (`p/<date>_<project>.zst`), and the path they had in the directory of the project (`p/<project>/<date>_<project>.zst`: a list of files kept from before, a line of an old report) is still read by every command. The web site shows them as before. One visible difference: a command given the whole directory now finds these archives in the order of their dates, no longer project by project, so `sre sheet -r` on a directory that holds several labs may put the tables of the labs in another order (the order it has for a directory without `@@@start`); the rows and the PDF reports are the same.
+- A project that is evaluated again gets its directory back (each evaluation makes it), with the new archive in it. The next run adds the archives of that directory to the pack above, which is written again as any pack is (a temporary file, read back, compared, renamed), and removes the directory again. An archive that is in both with two different contents is reported and both are left as they are.
+- **The way back is `--unpack`.** A pack made in the directory of its project says so in the list it holds (written by every run, with or without the option). Its archives are given back in `<project>/` beside the pack, made when it is not there (mode 0700, with the time of its newest archive, as when the last evaluation wrote in it), wherever the pack was moved meanwhile: a pack copied to another machine and unpacked there gives its directory too. A pack that is still in the directory of its project is unpacked there.
+
+How the directory goes, so that the pack is at every instant under a name the readers know: the pack gets a second name in the directory above (a hard link, which never takes the place of a file that is there), the directory above is synchronised, then the pack loses the name it had and the empty directory is removed. A run that is killed between the two leaves the pack under both names, which loses nothing: until the next run finishes the work, a command given the whole directory (`sre sheet -r`, `sre outline -r`) lists each evaluation of that project twice (the best grade of a student does not change), while the web site shows each once. An evaluation written in the directory at that very instant keeps the directory, with its archive, and the next run takes it. A file system without hard links keeps the directories, with one line that says so for each.
 
 Limits:
 

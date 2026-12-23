@@ -11,7 +11,7 @@ import pytest
 
 from SRE import archive_pack, params
 from sreweb.agent.results import ArchiveIndex
-from archive_helpers import pack_archives
+from archive_helpers import pack_archives, run_packing_tool
 from test_archive_summary import RLN, archive_dict, write_archive
 
 NAME = f'20261025100102_{RLN}.zst'
@@ -373,6 +373,53 @@ class TestPackedArchives:
             wanted.add(self.OTHER)                              # started again, say
             await idx.refresh()
             assert idx.summary(self.OTHER).grade == 2.5 and idx.scans == 2
+        run(go())
+
+    @pytest.mark.parametrize('suffix', ['@@@start', '@@@day@@@start', '@@@daystart@@@start'])
+    def test_a_project_whose_directory_was_replaced_by_its_pack(self, tmp_path, monkeypatch, suffix):
+        """``sre-archives --replace-directories``: the pack is in the directory above the one the
+        evaluations were written in.  The index finds the newest one there, then in the directory
+        a later evaluation made again, and never opens the pack of a project nobody asks for."""
+        base = tmp_path / 'archives'
+        entry = str(base) + suffix
+
+        def write(rln, stamp, grade):
+            where = Path(params.archive_write_dir(entry, params.string_to_datetime(stamp), rln))
+            where.mkdir(parents=True, exist_ok=True)
+            write_archive(where, f'{stamp}_{rln}.zst',
+                          archive_dict(total_grade_exo_eval=grade, **{params.running_lab_name_keyword: rln}))
+        for rln in (RLN, self.OTHER):
+            write(rln, '20261025100102', 1.0)
+            write(rln, '20261025100300', 2.5)
+        assert run_packing_tool('--replace-directories', base) == 0
+        assert not [p for p in base.rglob('*') if p.name in (RLN, self.OTHER)]
+        opened, original = [], archive_pack._open
+
+        def spy(path):
+            opened.append(os.path.basename(path))
+            return original(path)
+        monkeypatch.setattr(archive_pack, '_open', spy)
+        wanted = {RLN}
+        idx = ArchiveIndex([entry], ttl=60, projects=lambda: wanted)
+
+        async def go():
+            await idx.refresh()
+            assert idx.summary(RLN).grade == 2.5 and idx.summary(self.OTHER) is None
+            summary, raw = await idx.archive(RLN)
+            assert summary.to_json()['archive'] == f'20261025100300_{RLN}.zst'
+            assert raw['tests'] and raw[params.running_lab_name_keyword] == RLN
+            # evaluated again: its directory is back, with a file, the newest
+            write(RLN, '20261025100500', 3.0)
+            idx.invalidate()
+            await idx.refresh()
+            assert idx.summary(RLN).grade == 3.0
+            assert set(opened) == {archive_pack.pack_name(RLN)}
+            # which joins the pack above at the next run
+            assert run_packing_tool('--replace-directories', base) == 0
+            assert not [p for p in base.rglob('*') if p.name in (RLN, self.OTHER)]
+            idx.invalidate()
+            summary, _raw = await idx.archive(RLN)
+            assert summary.grade == 3.0 and summary.to_json()['archive'] == f'20261025100500_{RLN}.zst'
         run(go())
 
     def test_a_pack_that_cannot_be_read(self, tmp_path, caplog):

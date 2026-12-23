@@ -2584,14 +2584,21 @@ class TestInstructor:
                     del projects[name]
         run(go())
 
-    @pytest.mark.parametrize('suffix', ['', '@@@start', '@@@day@@@start'])
-    def test_archives_once_packed(self, tmp_path, suffix):
+    @pytest.mark.parametrize('suffix, replace', [('', False), ('@@@start', False), ('@@@day@@@start', False),
+                                                 ('@@@start', True), ('@@@day@@@start', True)])
+    def test_archives_once_packed(self, tmp_path, suffix, replace):
         """The archives of each project replaced by one file, its pack (sbin/sre-archives,
         SRE.archive_pack): the collector, the last evaluation of the Watch page and the
         Evaluation tab answer as before, an evaluation made since is a file again, and a second
-        run of the tool takes it into the pack."""
+        run of the tool takes it into the pack.  With *replace*, the directory of each project
+        is replaced by its pack (``--replace-directories``): the same answers, the evaluation
+        made since in the directory it made again, which the second run removes again."""
         base = tmp_path / 'pub' / 'archives'
         anonymous = headers(identity=None)
+        options = ['--replace-directories'] if replace else []
+
+        def project_directories() -> list:
+            return [p for p in base.rglob('*') if p.is_dir() and p.name.count('@@@') == 2]
 
         async def answers(h, rln) -> tuple:
             h.agent.results.invalidate()
@@ -2628,14 +2635,17 @@ class TestInstructor:
                                      bob_rln: max(n for n in names if n.endswith(f'_{bob_rln}.zst'))}
                 assert before[3]['archive'] == before[2][rln]
 
-                assert run_packing_tool(base) == 0
+                assert len(project_directories()) == (2 if suffix else 0)
+                assert run_packing_tool(*options, base) == 0
                 assert not list(base.rglob('*.zst')) and len(list(base.rglob('pack_*.tzst'))) == 2
+                assert len(project_directories()) == (0 if replace or not suffix else 2)
                 assert await answers(h, rln) == before
 
                 # an evaluation since: a file beside the pack, the newest of its project
                 await asyncio.sleep(1.1)
                 assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
                 (new,) = base.rglob('*.zst')
+                assert (new.parent.name == rln) is bool(suffix)
                 collected, pages, last, tab = await answers(h, rln)
                 assert [r['archive'] for r in collected['archives']] == [*names, new.name] == [r['archive'] for r in pages]
                 assert last == {rln: new.name, bob_rln: before[2][bob_rln]} and tab['archive'] == new.name
@@ -2643,8 +2653,9 @@ class TestInstructor:
                 page = await (await h.client.get('/v1/archives', headers=anonymous, params={'after': names[-1]})).json()
                 assert [r['archive'] for r in page['archives']] == [new.name] and page['more'] is False
                 # packed in its turn: nothing changes
-                assert run_packing_tool(base) == 0
+                assert run_packing_tool(*options, base) == 0
                 assert not list(base.rglob('*.zst')) and len(list(base.rglob('pack_*.tzst'))) == 2
+                assert len(project_directories()) == (0 if replace or not suffix else 2)
                 assert await answers(h, rln) == (collected, pages, last, tab)
         run(go())
 

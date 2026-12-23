@@ -475,6 +475,8 @@ Reads and transforms `.zst` evaluation archives — see [Archive format](interna
 
 A shell pattern only matches files that exist: `…/archives/*alice*.zst` no longer names the archives of a packed project, `…/archives/*alice*` names its pack (and the archives not packed yet).
 
+Where each project had a directory of its own (`@@@start`) and the site runs the script with `--replace-directories`, the pack is in the directory above and the directory of the project is gone. The path an archive had there, `…/archives/<project>/<date>_<project>.zst`, is still read by every command (`cat`, `check-eval`, `sre start -d`, `--extract-files`, `re-eval`); a command given the directory names the archive `…/archives/<date>_<project>.zst`, and reads the archives in the order of their dates rather than project by project (`sre sheet -r` on a directory that holds several labs may put their tables in another order).
+
 ### `sre cat [options] <file…>`
 
 Prints archive contents. Without a field option, all fields are shown.

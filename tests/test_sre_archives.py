@@ -22,7 +22,7 @@ import zstandard as zstd
 from SRE import archive_pack, archive_summary, params
 from SRE.utils import archives_of_directory
 
-from archive_helpers import archive_bytes, archive_name, rln, write_archive
+from archive_helpers import archive_bytes, archive_name, pack_archives, rln, write_archive
 
 SCRIPT = Path(__file__).resolve().parent.parent / 'sbin' / 'sre-archives'
 loader = importlib.machinery.SourceFileLoader('sre_archives', str(SCRIPT))      # a program without .py
@@ -782,7 +782,8 @@ def test_the_level_of_a_pack(flat, tmp_path, monkeypatch):
     ['--level', '23', '{flat}'], ['-v', '-q', '{flat}'], ['--unpack', '--check', '{flat}'],
     ['--unpack', '--older-than', '3', '{flat}'], ['--unpack', '--keep-originals', '{flat}'],
     ['--check', '--level', '3', '{flat}'], ['--check', '--dry-run', '{flat}'], ['--unpack', '{file}'],
-    ['--check', '{missing}'], ['{flat}', '{missing}']])
+    ['--check', '{missing}'], ['{flat}', '{missing}'], ['--unpack', '--replace-directories', '{flat}'],
+    ['--check', '--replace-directories', '{flat}'], ['--replace-directories', '--keep-originals', '{flat}']])
 def test_a_wrong_command_changes_nothing(flat, tmp_path, arguments, capsys):
     before = files(flat)
     places = {'flat': flat, 'missing': tmp_path / 'missing', 'file': flat / 'notes.txt'}
@@ -1231,9 +1232,17 @@ def test_check_reads_every_pack(tmp_path, capsys):
     assert run('--check', '-v', base) == 0
     out = capsys.readouterr().out.splitlines()
     assert len(out) == 4 and out[-1] == f'{base}: 3 pack(s) checked, 7 archive(s)'
-    assert re.fullmatch(re.escape(f'{base / DAY / ALICE / pack_of(ALICE)}: 3 archive(s), ') + r'[0-9.]+ (B|KiB) once decompressed',
-                        out[0])
+    assert re.fullmatch(re.escape(f'{base / DAY / ALICE / pack_of(ALICE)}: 3 archive(s), ')
+                        + r'[0-9.]+ (B|KiB) once decompressed, from the directory of its project', out[0])
     assert {name: (base / name).stat().st_mtime_ns for name in files(base)} == before
+
+
+def test_check_tells_a_pack_made_in_the_directory_of_its_project_only(flat, capsys):
+    assert run(flat) == 0
+    capsys.readouterr()
+    assert run('--check', '-v', flat) == 0
+    assert re.fullmatch(re.escape(f'{flat / pack_of(ALICE)}: 3 archive(s), ') + r'[0-9.]+ (B|KiB) once decompressed',
+                        capsys.readouterr().out.splitlines()[0])
 
 
 @pytest.mark.parametrize('damage', ['cut', 'bit', 'garbage', 'another project', 'longer'])
@@ -1259,3 +1268,820 @@ def test_check_tells_a_damaged_pack(flat, capsys, damage):
     assert err.startswith(f'sre-archives: {pack}: ') and len(err.splitlines()) == 1
     assert pack.read_bytes() == state and len(files(flat)) == 3
     assert run('--check', flat / pack_of(BOB)) == 0 and run('--check', pack) == 1
+
+
+# -- the directory of a project replaced by its pack ---------------------------------------------------
+
+REPLACED = ['@@@start', '@@@day@@@start', '@@@daystart@@@start']
+A_ALL = [*A_DATES, '20240517090000', '20240517090100']         # the evaluations of ALICE that `written` writes
+
+
+def project_directories(base):
+    return sorted(p for p in base.rglob('*') if p.is_dir() and not p.is_symlink() and script.is_project(p.name))
+
+
+def marked(pack) -> bool:
+    """Whether the pack says it was made in a directory named as its project."""
+    with open(pack, 'rb') as f:
+        return archive_pack.in_project_directory(f)
+
+
+def above(found):
+    """*found* (what `contents` gives) with each archive one directory above."""
+    return {os.path.join(os.path.dirname(os.path.dirname(name)), os.path.basename(name)): value
+            for name, value in found.items()}
+
+
+def tree(base):
+    """Every name under *base* with its file and its time: what a run that changes nothing leaves."""
+    return {str(p.relative_to(base)): (p.lstat().st_ino, p.lstat().st_mtime_ns) for p in [base, *base.rglob('*')]}
+
+
+def of_another_account(monkeypatch, path):
+    """Make `os.fstat` tell that *path* belongs to another account."""
+    target, fstat = os.stat(path), os.fstat
+
+    def other_owner(fd):
+        st = fstat(fd)
+        if (st.st_dev, st.st_ino) == (target.st_dev, target.st_ino):
+            return os.stat_result([*st[:4], st.st_uid + 1, *st[5:]])
+        return st
+    monkeypatch.setattr(os, 'fstat', other_owner)
+
+
+@pytest.mark.parametrize('suffix', LAYOUTS)
+def test_a_pack_made_in_the_directory_of_its_project_says_so(tmp_path, suffix):
+    """With or without the option; without it nothing moves."""
+    base, _entry = written(tmp_path, suffix)
+    where = {os.path.dirname(name) for name in files(base)}
+    assert run(base) == 0
+    packs = [base / name for name in files(base)]
+    assert packs and {str(pack.parent.relative_to(base)).replace('.', '', 1) if pack.parent == base
+                      else str(pack.parent.relative_to(base)) for pack in packs} == where
+    for pack in packs:
+        assert marked(pack) is (pack.parent.name == archive_pack.project_of_pack(pack.name))
+        assert marked(pack) is suffix.endswith('@@@start')
+
+
+def test_a_pack_in_the_directory_of_another_project_does_not_say_so(nested):
+    """Nor is such a directory ever replaced: its own pack is not what it holds."""
+    assert run('--replace-directories', nested) == 0
+    assert packed_in(nested) == sorted(LEVELS)
+    assert not any(marked(nested / where / pack_of(ALICE)) for where in LEVELS)
+
+
+def test_a_pack_keeps_what_it_says_when_archives_join_it(tmp_path):
+    """Also in a directory that is not the one of its project, where it was moved by hand."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run(base) == 0
+    elsewhere = tmp_path / 'elsewhere'
+    elsewhere.mkdir()
+    pack = elsewhere / pack_of(ALICE)
+    (base / ALICE / pack_of(ALICE)).rename(pack)
+    put(elsewhere, ALICE, '20240518100000')
+    assert run(elsewhere) == 0
+    assert files(elsewhere) == [pack.name] and marked(pack) and len(archive_pack.manifest(pack)) == 6
+
+
+@pytest.mark.parametrize('suffix', REPLACED)
+def test_the_directory_of_a_project_is_replaced_by_its_pack(tmp_path, suffix, capsys):
+    base, entry = written(tmp_path, suffix)
+    before = contents(base)
+    listed = sorted(map(os.path.basename, archive_summary.scan_archive_dirs([entry])))
+    directories = project_directories(base)
+    parents = {directory.parent for directory in directories}
+    assert len(directories) == (3 if suffix == '@@@day@@@start' else 2) and len(listed) == 7
+    for directory in (base, *parents):
+        os.utime(directory, (OLD, OLD))
+    assert run('--replace-directories', base) == 0
+    out, err = capsys.readouterr()
+    assert err == '' and re.fullmatch(
+        re.escape(f'{base}: 7 archive(s) of {len(directories)} project(s) packed, ') + r'[0-9.]+ (B|KiB) -> [0-9.]+ (B|KiB)'
+        + re.escape(f', {len(directories)} directories replaced by their packs\n'), out)
+    assert project_directories(base) == []
+    packs = [directory.parent / pack_of(directory.name) for directory in directories]
+    assert files(base) == sorted(str(pack.relative_to(base)) for pack in packs)
+    # each evaluation once, where its pack is, and under the path it had
+    assert contents(base) == above(before)
+    for name, (data, mtime) in before.items():
+        assert not (base / name).exists() and archive_pack.exists(base / name)
+        assert archive_pack.read_bytes(base / name) == data and archive_pack.getmtime(base / name) == mtime
+    assert sorted(map(os.path.basename, archive_summary.scan_archive_dirs([entry]))) == listed
+    # the pack: the file that was in the directory, as old as its newest archive
+    for pack in packs:
+        st = pack.stat()
+        assert marked(pack) and (st.st_mode & 0o7777, st.st_nlink, st.st_uid) == (0o600, 1, os.geteuid())
+        assert st.st_mtime == max(entry.mtime for entry in archive_pack.manifest(pack))
+    # the directory it is in now has the time of now: the portal reads it again and finds the pack
+    assert all(parent.stat().st_mtime > OLD + 1000 for parent in parents)
+    assert (base.stat().st_mtime == OLD) is (base not in parents)
+    assert run('--check', base) == 0 and not temporaries(base)
+
+
+def test_a_second_run_changes_nothing(tmp_path, capsys):
+    base, _entry = written(tmp_path, '@@@day@@@start')
+    assert run('--replace-directories', base) == 0
+    state = tree(base)
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 0
+    assert tree(base) == state
+    assert capsys.readouterr() == (f'{base}: nothing to pack\n', '')
+    assert run('--replace-directories', '-n', base) == 0 and tree(base) == state
+    assert capsys.readouterr() == (f'{base}: 0 archive(s) of 0 project(s) to pack\n', '')
+
+
+def test_the_pack_of_an_earlier_run_is_put_above_as_it_is(tmp_path, capsys):
+    """The same file under another name: nothing is written again."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run(base) == 0
+    before = contents(base)
+    made = {project: (base / project / pack_of(project)).stat().st_ino for project in (ALICE, BOB)}
+    capsys.readouterr()
+    assert run('--replace-directories', '-v', base) == 0
+    assert files(base) == sorted([pack_of(ALICE), pack_of(BOB)]) and project_directories(base) == []
+    assert {project: (base / pack_of(project)).stat().st_ino for project in (ALICE, BOB)} == made
+    assert contents(base) == above(before)
+    assert capsys.readouterr() == (
+        f'{base / ALICE}: replaced by {base / pack_of(ALICE)}\n{base / BOB}: replaced by {base / pack_of(BOB)}\n'
+        f'{base}: nothing to pack, 2 directories replaced by their packs\n', '')
+
+
+def test_one_directory_replaced(tmp_path, capsys):
+    base = tmp_path / 'archives'
+    put(base / ALICE, ALICE, A_DATES[0])
+    put(base / ALICE, ALICE, A_DATES[1])
+    assert run(base) == 0
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 0
+    assert capsys.readouterr() == (f'{base}: nothing to pack, 1 directory replaced by its pack\n', '')
+    assert os.listdir(base) == [pack_of(ALICE)]
+    assert run('--replace-directories', '-q', base) == 0 and capsys.readouterr() == ('', '')
+
+
+def test_a_pack_made_before_packs_told_their_directory(tmp_path, capsys):
+    """Written again once, to say it: `--unpack` could not give the directory back otherwise."""
+    base, _entry = written(tmp_path, '@@@start')
+    before = contents(base)
+    for directory in project_directories(base):
+        pack_archives(directory)                # made with the library alone, as before the key existed
+    assert files(base) == sorted([f'{ALICE}/{pack_of(ALICE)}', f'{BOB}/{pack_of(BOB)}'])
+    assert not marked(base / ALICE / pack_of(ALICE)) and not marked(base / BOB / pack_of(BOB))
+    times = {project: (base / project / pack_of(project)).stat().st_mtime for project in (ALICE, BOB)}
+    assert run('--replace-directories', base) == 0
+    assert files(base) == sorted([pack_of(ALICE), pack_of(BOB)]) and project_directories(base) == []
+    assert marked(base / pack_of(ALICE)) and marked(base / pack_of(BOB))
+    assert {project: (base / pack_of(project)).stat().st_mtime for project in (ALICE, BOB)} == times
+    assert contents(base) == above(before)
+    assert run('--check', base) == 0 and not temporaries(base)
+    assert capsys.readouterr().err == ''
+
+
+def test_without_the_option_such_a_pack_is_left_as_it_is(tmp_path):
+    base, _entry = written(tmp_path, '@@@start')
+    for directory in project_directories(base):
+        pack_archives(directory)
+    state = tree(base)
+    assert run(base) == 0 and tree(base) == state
+    assert run('--replace-directories', '--dry-run', base) == 0 and tree(base) == state
+
+
+@pytest.mark.parametrize('other', ['a note', 'a recording', 'a subdirectory', 'a hidden file', 'a link',
+                                   'the archive of another project', 'a temporary file', 'the pack of another project'])
+def test_a_directory_that_holds_anything_else_keeps_its_pack(tmp_path, other, capsys):
+    base, _entry = written(tmp_path, '@@@start')
+    directory, carol = base / ALICE, rln('20240516120000', 'sre@dhcp.py', 'carol')
+    name = {'a note': 'notes.txt', 'a recording': f'{A_DATES[0]}__{ALICE}__records.tar.gz', 'a subdirectory': 'sub',
+            'a hidden file': '.hidden', 'a link': 'link', 'the archive of another project': archive_name(BOB, B_DATES[0]),
+            'a temporary file': f'{script.TEMPORARY_PREFIX}1.abcd1234{script.TEMPORARY_SUFFIX}',
+            'the pack of another project': pack_of(carol)}[other]
+    if other == 'a subdirectory':
+        (directory / name).mkdir()
+    elif other == 'a link':
+        (directory / name).symlink_to(tmp_path)
+    elif other == 'the archive of another project':
+        put(directory, BOB, B_DATES[0])
+    elif other == 'the pack of another project':
+        put(tmp_path / 'made', carol, '20240516120500')
+        put(tmp_path / 'made', carol, '20240516120600')
+        pack_archives(tmp_path / 'made')
+        (tmp_path / 'made' / name).rename(directory / name)
+    else:
+        (directory / name).write_bytes(b'x')
+    assert run('--replace-directories', '-n', base) == 0
+    assert capsys.readouterr().out == f'{base}: 7 archive(s) of 2 project(s) to pack, 1 directory to replace by its pack\n'
+    assert run('--replace-directories', base) == 0
+    assert sorted(os.listdir(directory)) == sorted([name, pack_of(ALICE)]) and marked(directory / pack_of(ALICE))
+    assert sorted(os.listdir(base)) == sorted([ALICE, pack_of(BOB)])
+    out, err = capsys.readouterr()
+    assert err == '' and out.endswith(', 1 directory replaced by its pack\n')
+    assert len(contents(base)) == {'the archive of another project': 8, 'the pack of another project': 9}.get(other, 7)
+    assert run('--replace-directories', base) == 0
+    assert capsys.readouterr() == (f'{base}: nothing to pack\n', '')
+
+
+def test_an_archive_that_could_not_be_packed_keeps_the_directory(tmp_path, capsys):
+    base, _entry = written(tmp_path, '@@@start')
+    bad = base / ALICE / archive_name(ALICE, '20240516120000')
+    bad.write_bytes(b'')
+    os.utime(bad, (OLD, OLD))
+    assert run('--replace-directories', base) == 1
+    assert sorted(os.listdir(base / ALICE)) == sorted([bad.name, pack_of(ALICE)])
+    assert sorted(os.listdir(base)) == sorted([ALICE, pack_of(BOB)])
+    out, err = capsys.readouterr()
+    assert err.startswith(f'sre-archives: {bad}: cannot be read') and len(err.splitlines()) == 1
+    assert out.endswith(', 1 directory replaced by its pack\n')
+
+
+def test_a_pack_that_is_not_old_enough_keeps_its_directory(tmp_path, capsys):
+    """Its time is the one of its newest archive: the delay of the run counts from there."""
+    base = tmp_path / 'archives'
+    recent = rln(days_ago(3), 'sre@dhcp.py', 'recent')
+    then = datetime.now().timestamp() - 2 * 86400
+    put(base / recent, recent, days_ago(2, 60), mtime=then - 60)
+    put(base / recent, recent, days_ago(2), mtime=then)
+    put(base / ALICE, ALICE, A_DATES[0])
+    put(base / ALICE, ALICE, A_DATES[1])
+    assert run('--replace-directories', '-n', base) == 0
+    assert capsys.readouterr().out == f'{base}: 2 archive(s) of 1 project(s) to pack, 1 directory to replace by its pack\n'
+    assert run('--older-than', '1', base) == 0                  # packed by a run with a shorter delay
+    assert sorted(os.listdir(base / recent)) == [pack_of(recent)]
+    state = tree(base / recent)
+    for dry in (['-n'], []):
+        capsys.readouterr()
+        assert run('--replace-directories', *dry, base) == 0
+        assert tree(base / recent) == state and sorted(os.listdir(base)) == sorted([recent, pack_of(ALICE)] if not dry
+                                                                                    else [recent, ALICE])
+        if dry:                                                 # the directory of ALICE alone
+            assert capsys.readouterr().out == (f'{base}: 0 archive(s) of 0 project(s) to pack, '
+                                               f'1 directory to replace by its pack\n')
+    assert capsys.readouterr().out == f'{base}: nothing to pack, 1 directory replaced by its pack\n'
+    assert run('--replace-directories', '--older-than', '2.5', base) == 0 and tree(base / recent) == state
+    assert run('--replace-directories', '--older-than', '1.5', base) == 0
+    assert sorted(os.listdir(base)) == sorted([pack_of(recent), pack_of(ALICE)])
+
+
+def test_one_archive_alone_in_the_directory_of_its_project(tmp_path, capsys):
+    """Left as a file by a plain run (nothing to gain); packed with the option, for its
+    directory to go.  Anywhere else it stays a file."""
+    base = tmp_path / 'archives'
+    one = put(base / ALICE, ALICE, A_DATES[0], grade=3.0, mtime=OLD + 7)
+    elsewhere = put(base, BOB, B_DATES[0])
+    stranger = put(base / ALICE, BOB, B_DATES[1])               # not the project of this directory
+    assert run(base) == 0 and one.exists()
+    assert run('--replace-directories', base) == 0              # packed, and its directory kept for the other file
+    assert sorted(os.listdir(base / ALICE)) == sorted([pack_of(ALICE), stranger.name])
+    assert run('--unpack', base) == 0 and one.exists()
+    stranger.unlink()
+    capsys.readouterr()
+    assert run('--replace-directories', '-n', base) == 0
+    assert capsys.readouterr().out == f'{base}: 1 archive(s) of 1 project(s) to pack, 1 directory to replace by its pack\n'
+    assert run('--replace-directories', base) == 0
+    assert files(base) == sorted([pack_of(ALICE), elsewhere.name])
+    pack = base / pack_of(ALICE)
+    assert marked(pack) and [entry.name for entry in archive_pack.manifest(pack)] == [one.name]
+    assert pack.stat().st_mtime == OLD + 7 and archive_pack.load(one)['total_grade_exo_eval'] == 3.0
+    assert capsys.readouterr().out.endswith(', 1 directory replaced by its pack\n')
+
+
+def test_the_directory_given_is_never_replaced_itself(tmp_path, capsys):
+    """What is above it is not this run's to change."""
+    base, _entry = written(tmp_path, '@@@day@@@start')
+    directory = base / DAY / ALICE
+    assert run('--replace-directories', directory) == 0
+    assert os.listdir(directory) == [pack_of(ALICE)] and marked(directory / pack_of(ALICE))
+    assert 'replace' not in capsys.readouterr().out
+    assert run('--replace-directories', '-n', directory) == 0
+    assert capsys.readouterr().out == f'{directory}: 0 archive(s) of 0 project(s) to pack\n'
+    assert run('--replace-directories', base / DAY) == 0
+    assert sorted(os.listdir(base / DAY)) == sorted([pack_of(ALICE), pack_of(BOB)])
+    assert len(os.listdir(base / '2024-05-17' / ALICE)) == 2
+    assert capsys.readouterr().out.endswith(', 2 directories replaced by their packs\n')
+
+
+def test_at_any_depth_with_r_but_never_into_the_directory_of_another_project(tmp_path):
+    base = tmp_path / 'archives'
+    for where in (BOB, f'{BOB}/{ALICE}', f'course/{ALICE}', f'course/deeper/{DAY}/{ALICE}', f'.hidden/{ALICE}'):
+        project = BOB if where == BOB else ALICE
+        dates = B_DATES if where == BOB else A_DATES
+        put(base / where, project, dates[0])
+        put(base / where, project, dates[1])
+    assert run('--replace-directories', base) == 0
+    assert packed_in(base) == [BOB]                             # it holds another directory: kept
+    assert run('-r', '--replace-directories', base) == 0
+    assert packed_in(base) == sorted([BOB, f'{BOB}/{ALICE}', 'course', f'course/deeper/{DAY}'])
+    assert sorted(os.listdir(base / 'course')) == sorted(['deeper', pack_of(ALICE)])
+    assert len(os.listdir(base / '.hidden' / ALICE)) == 2
+    assert marked(base / BOB / ALICE / pack_of(ALICE)) and marked(base / 'course' / pack_of(ALICE))
+
+
+def test_dry_run_tells_the_directories_it_would_replace(tmp_path, capsys):
+    base, _entry = written(tmp_path, '@@@day@@@start')
+    (base / DAY / BOB / 'notes.txt').write_text('notes')
+    state = tree(base)
+    assert run('--dry-run', '--replace-directories', '-v', base) == 0
+    assert tree(base) == state
+    other = base / '2024-05-17' / ALICE
+    assert capsys.readouterr() == ('\n'.join([
+        f'{base / DAY / ALICE / pack_of(ALICE)}: 3 archive(s) to pack', f'{base / DAY / ALICE}: to replace by its pack',
+        f'{base / DAY / BOB / pack_of(BOB)}: 2 archive(s) to pack',
+        f'{other / pack_of(ALICE)}: 2 archive(s) to pack', f'{other}: to replace by its pack',
+        f'{base}: 7 archive(s) of 3 project(s) to pack, 2 directories to replace by their packs']) + '\n', '')
+    assert run(base) == 0
+    state = tree(base)
+    capsys.readouterr()
+    assert run('-n', '--replace-directories', base) == 0 and tree(base) == state
+    assert capsys.readouterr().out == f'{base}: 0 archive(s) of 0 project(s) to pack, 2 directories to replace by their packs\n'
+    assert run('--replace-directories', base) == 0
+    assert capsys.readouterr().out == f'{base}: nothing to pack, 2 directories replaced by their packs\n'
+
+
+@pytest.mark.parametrize('whose', ['of the project', 'above'])
+def test_a_directory_of_another_account_is_not_replaced(tmp_path, monkeypatch, capsys, whose):
+    """The pack would get a name in a directory of somebody else, or lose the one it has there."""
+    base, _entry = written(tmp_path, '@@@day@@@start')
+    assert run(base) == 0
+    of_another_account(monkeypatch, base / DAY / ALICE if whose == 'of the project' else base / DAY)
+    capsys.readouterr()
+    assert run('--replace-directories', '-n', base) == 1 and run('--replace-directories', base) == 1
+    monkeypatch.undo()
+    kept = [ALICE] if whose == 'of the project' else [ALICE, BOB]
+    assert files(base) == sorted([*(f'{DAY}/{project}/{pack_of(project)}' for project in kept),
+                                  *(f'{DAY}/{pack_of(project)}' for project in (ALICE, BOB) if project not in kept),
+                                  f'2024-05-17/{pack_of(ALICE)}'])
+    lines = [f'sre-archives: {base / DAY / project}: this directory or the one above belongs to another account '
+             f'than the directory given: kept' for project in kept]
+    assert capsys.readouterr().err.splitlines() == lines * 2
+
+
+def test_a_file_system_without_hard_links(tmp_path, monkeypatch, capsys):
+    """The pack gets its name above without ever replacing a file there: where that cannot be
+    done, the directory stays, with the time it had."""
+    base, _entry = written(tmp_path, '@@@start')
+    for directory in project_directories(base):
+        pack_archives(directory) if directory.name == ALICE else None
+    assert run(base) == 0
+    before, names = contents(base), files(base)
+    for directory in project_directories(base):
+        os.utime(directory, (OLD + 500, OLD + 500))
+
+    def refused(*args, **options):
+        raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+    monkeypatch.setattr(os, 'link', refused)
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 1
+    monkeypatch.undo()
+    assert files(base) == names and contents(base) == before and not temporaries(base)
+    assert [directory.stat().st_mtime for directory in project_directories(base)] == [OLD + 500, OLD + 500]
+    assert marked(base / ALICE / pack_of(ALICE))                # written again to say it, all the same
+    assert capsys.readouterr() == (f'{base}: nothing to pack\n', ''.join(
+        f'sre-archives: {base / project / pack_of(project)}: cannot be put in {base} ({os.strerror(errno.EPERM)}): '
+        f'its directory is kept\n' for project in (ALICE, BOB)))
+    assert run('--replace-directories', base) == 0 and files(base) == sorted([pack_of(ALICE), pack_of(BOB)])
+
+
+def test_a_run_killed_between_the_two_names_of_a_pack(tmp_path, monkeypatch, capsys):
+    """The pack is under both, the same file; the next run finishes."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run(base) == 0
+    before = contents(base)
+    link = os.link
+
+    def killed(*args, **options):
+        link(*args, **options)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(os, 'link', killed)
+    with pytest.raises(KeyboardInterrupt):
+        run('--replace-directories', base)
+    monkeypatch.undo()
+    pack = pack_of(ALICE)
+    assert files(base) == sorted([pack, f'{ALICE}/{pack}', f'{BOB}/{pack_of(BOB)}'])
+    assert (base / pack).stat().st_ino == (base / ALICE / pack).stat().st_ino
+    # until then a reader of the whole tree finds the evaluations of that project in both places
+    assert contents(base) == {**before, **above({name: value for name, value in before.items()
+                                                 if name.startswith(ALICE)})}
+    assert run(base) == 0 and (base / ALICE / pack).exists()            # not without the option
+    capsys.readouterr()
+    assert run('--replace-directories', '-v', base) == 0
+    assert files(base) == sorted([pack, pack_of(BOB)]) and contents(base) == above(before)
+    assert (base / pack).stat().st_nlink == 1
+    assert capsys.readouterr().out.splitlines()[-1] == f'{base}: nothing to pack, 2 directories replaced by their packs'
+
+
+def test_a_pack_replaced_while_its_directory_goes(tmp_path, monkeypatch, capsys):
+    """The name that goes is the one of the file that was read."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run(base) == 0
+    pack, link = base / ALICE / pack_of(ALICE), os.link
+
+    def then_replaced(*args, **options):
+        link(*args, **options)
+        if args[0] == pack.name:
+            content = pack.read_bytes()
+            pack.unlink()
+            pack.write_bytes(content)
+    monkeypatch.setattr(os, 'link', then_replaced)
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 1
+    monkeypatch.undo()
+    assert pack.exists() and (base / pack.name).exists() and not (base / BOB).exists()
+    assert capsys.readouterr().err == f'sre-archives: {pack}: changed while its directory was replaced: its directory is kept\n'
+
+
+def test_an_evaluation_while_the_directory_goes(tmp_path, monkeypatch, capsys):
+    """It found the directory, or made it again, and wrote there: the directory stays, with what
+    was written; the next run takes it."""
+    base, _entry = written(tmp_path, '@@@start')
+    before = contents(base)
+    rmdir, new = os.rmdir, archive_name(ALICE, '20240518100000')
+
+    def evaluated_first(path, **options):
+        if path == ALICE:
+            put(base / ALICE, ALICE, '20240518100000', grade=9.0)
+        return rmdir(path, **options)
+    monkeypatch.setattr(os, 'rmdir', evaluated_first)
+    assert run('--replace-directories', '-v', base) == 0
+    monkeypatch.undo()
+    assert files(base) == sorted([pack_of(ALICE), pack_of(BOB), f'{ALICE}/{new}'])
+    out, err = capsys.readouterr()
+    assert err == '' and f'{base / ALICE}: written in meanwhile: kept\n' in out
+    assert out.endswith(', 1 directory replaced by its pack\n')
+    found = contents(base)
+    assert len(found) == 8 and found[f'{ALICE}/{new}'][0] == archive_bytes(base / ALICE / new)
+    assert run('--replace-directories', base) == 0
+    assert files(base) == sorted([pack_of(ALICE), pack_of(BOB)])
+    assert contents(base) == above({**before, f'{ALICE}/{new}': found[f'{ALICE}/{new}']})
+    assert archive_pack.load(base / ALICE / new)['total_grade_exo_eval'] == 9.0
+
+
+def test_a_pack_above_of_the_same_size_is_another_file_all_the_same(tmp_path):
+    """Only the very file of the directory, under its second name, is "already above" (a run that
+    was killed); a pack of that size and time with other archives takes those of the directory."""
+    base = tmp_path / 'archives'
+    first = [put(base / ALICE, ALICE, date, grade=1.0, mtime=OLD) for date in A_DATES[:2]]
+    assert run('--replace-directories', base) == 0 and files(base) == [pack_of(ALICE)]
+    size = (base / pack_of(ALICE)).stat().st_size
+    for attempt in range(1, 200):               # the same archives but for a few bytes: the same size, soon
+        directory = tmp_path / f'attempt{attempt}' / ALICE
+        later = [put(directory, ALICE, date, grade=1.0 + attempt, mtime=OLD) for date in ('20240516100800', '20240516100900')]
+        assert run(directory) == 0
+        if (directory / pack_of(ALICE)).stat().st_size == size:
+            break
+    else:
+        pytest.fail('no pack of the size of the first one')
+    directory.rename(base / ALICE)
+    below, over = (base / ALICE / pack_of(ALICE)).stat(), (base / pack_of(ALICE)).stat()
+    assert (below.st_size, below.st_mtime) == (over.st_size, over.st_mtime) and below.st_ino != over.st_ino
+    assert run('--replace-directories', base) == 0
+    assert files(base) == [pack_of(ALICE)]
+    assert sorted(contents(base)) == sorted(path.name for path in [*first, *later])
+    assert archive_pack.load(base / later[1].name)['total_grade_exo_eval'] == 1.0 + attempt
+
+
+@pytest.mark.parametrize('suffix', ['@@@start', '@@@daystart@@@start'])
+@pytest.mark.parametrize('runs', [1, 2])
+def test_a_project_evaluated_again_after_its_directory_was_replaced(tmp_path, suffix, runs, capsys):
+    """The evaluation made the directory again; its archives join the pack above."""
+    base, entry = written(tmp_path, suffix)
+    assert run('--replace-directories', base) == 0
+    where = base if suffix == '@@@start' else base / DAY
+    pack = where / pack_of(ALICE)
+    first, untouched = pack.stat().st_ino, (where / pack_of(BOB)).stat().st_ino
+    put(where / ALICE, ALICE, '20240516100550', grade=9.0, mtime=OLD + 50)       # between two of the pack
+    put(where / ALICE, ALICE, '20240518100000', grade=8.0, mtime=OLD + 300)
+    before = contents(base)
+    listed = sorted(map(os.path.basename, archive_summary.scan_archive_dirs([entry])))
+    assert len(before) == 9 == len(listed)
+    if runs == 2:
+        # without the option: packed where they are, the two packs each with its own evaluations
+        assert run(base) == 0
+        assert os.listdir(where / ALICE) == [pack.name] and marked(where / ALICE / pack.name)
+        assert pack.stat().st_ino == first and contents(base) == before
+        assert sorted(map(os.path.basename, archive_summary.scan_archive_dirs([entry]))) == listed
+    capsys.readouterr()
+    assert run('--replace-directories', '-v', base) == 0
+    assert files(base) == sorted(str((where / pack_of(project)).relative_to(base)) for project in (ALICE, BOB))
+    assert project_directories(base) == []
+    found = contents(base)
+    assert {os.path.basename(name): value for name, value in found.items()} == {
+        os.path.basename(name): value for name, value in before.items()} and len(found) == 9
+    assert [entry.name for entry in archive_pack.manifest(pack)] == sorted(
+        archive_name(ALICE, date) for date in [*A_ALL, '20240516100550', '20240518100000'])
+    st = pack.stat()
+    assert st.st_ino != first and (where / pack_of(BOB)).stat().st_ino == untouched
+    assert marked(pack) and (st.st_mtime, st.st_mode & 0o7777) == (OLD + 300, 0o600)
+    assert archive_pack.load(where / ALICE / archive_name(ALICE, '20240518100000'))['total_grade_exo_eval'] == 8.0
+    assert sorted(map(os.path.basename, archive_summary.scan_archive_dirs([entry]))) == listed
+    out, err = capsys.readouterr()
+    assert err == '' and f'{where / ALICE}: replaced by {pack}\n' in out
+    assert out.splitlines()[-1].endswith('1 directory replaced by its pack')
+    assert run('--check', base) == 0 and not temporaries(base)
+
+
+def test_the_time_of_the_pack_above_never_goes_back(tmp_path):
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    newest = (base / pack_of(ALICE)).stat().st_mtime
+    put(base / ALICE, ALICE, '20240516100550', mtime=OLD - 500)
+    assert run('--replace-directories', base) == 0
+    assert os.listdir(base) != [] and not (base / ALICE).exists()
+    assert (base / pack_of(ALICE)).stat().st_mtime == newest and len(archive_pack.manifest(base / pack_of(ALICE))) == 6
+
+
+def test_an_archive_in_both_packs_with_another_content(tmp_path, capsys):
+    """Nobody can tell which is right: both packs are left, and it is said."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    again = archive_name(ALICE, A_DATES[1])
+    put(base / ALICE, ALICE, A_DATES[1], grade=77.0)
+    put(base / ALICE, ALICE, '20240518100000')
+    whole = (base / pack_of(ALICE)).read_bytes()
+    capsys.readouterr()
+    for _run in range(2):
+        assert run('--replace-directories', base) == 1
+        assert files(base) == sorted([pack_of(ALICE), pack_of(BOB), f'{ALICE}/{pack_of(ALICE)}'])
+        assert (base / pack_of(ALICE)).read_bytes() == whole and not temporaries(base)
+        out, err = capsys.readouterr()
+        assert err == (f'sre-archives: {base / ALICE / pack_of(ALICE)}: {again} is in {base / pack_of(ALICE)} with '
+                       f'another content: the two packs are left as they are\n')
+    # each path gives the evaluation of the pack that is nearest to it
+    assert archive_pack.load(base / ALICE / again)['total_grade_exo_eval'] == 77.0
+    assert archive_pack.load(base / again)['total_grade_exo_eval'] == 1.0
+
+
+def test_two_packs_too_big_for_one(tmp_path, monkeypatch, capsys):
+    """No error: both stay, and every evaluation is read from one of them."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    put(base / ALICE, ALICE, '20240518100000')
+    put(base / ALICE, ALICE, '20240518100100')
+    total = sum(entry.size for entry in archive_pack.manifest(base / pack_of(ALICE)))
+    monkeypatch.setattr(params, 'archive_pack_max_size', total + 10)
+    state = (base / pack_of(ALICE)).stat().st_ino
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 0
+    out, err = capsys.readouterr()
+    assert err == '' and f'{base / ALICE}: ' in out and 'left as two packs' in out
+    assert files(base) == sorted([pack_of(ALICE), pack_of(BOB), f'{ALICE}/{pack_of(ALICE)}'])
+    assert (base / pack_of(ALICE)).stat().st_ino == state and len(contents(base)) == 9
+    assert run('--replace-directories', '-q', base) == 0 and capsys.readouterr() == ('', '')
+
+
+def test_a_run_killed_once_the_pack_above_had_the_archives_of_both(tmp_path, monkeypatch, capsys):
+    """The pack of the directory is then a part of the one above: it goes, nothing is written."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    put(base / ALICE, ALICE, '20240518100000')
+    put(base / ALICE, ALICE, '20240518100100')
+    unlink = os.unlink
+
+    def killed(path, **options):
+        if path == pack_of(ALICE):
+            raise KeyboardInterrupt
+        return unlink(path, **options)
+    monkeypatch.setattr(os, 'unlink', killed)
+    with pytest.raises(KeyboardInterrupt):
+        run('--replace-directories', base)
+    monkeypatch.undo()
+    assert files(base) == sorted([pack_of(ALICE), pack_of(BOB), f'{ALICE}/{pack_of(ALICE)}'])
+    merged = (base / pack_of(ALICE)).stat().st_ino
+    assert len(archive_pack.manifest(base / pack_of(ALICE))) == 7
+    assert len(archive_pack.manifest(base / ALICE / pack_of(ALICE))) == 2
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 0
+    assert files(base) == sorted([pack_of(ALICE), pack_of(BOB)]) and len(contents(base)) == 9
+    assert (base / pack_of(ALICE)).stat().st_ino == merged
+    assert capsys.readouterr() == (f'{base}: nothing to pack, 1 directory replaced by its pack\n', '')
+
+
+@pytest.mark.parametrize('step', ['write', 'fsync', 'rename', 'verify', 'cut'])
+def test_a_pack_above_that_could_not_be_written_again(tmp_path, monkeypatch, capsys, step):
+    """Both packs are as they were, and no temporary file is left."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    put(base / ALICE, ALICE, '20240518100000')
+    put(base / ALICE, ALICE, '20240518100100')
+    assert run(base) == 0
+    state = {name: (base / name).read_bytes() for name in files(base)}
+    failing(monkeypatch, step)
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 1
+    monkeypatch.undo()
+    assert {name: (base / name).read_bytes() for name in files(base)} == state and len(state) == 3
+    err = capsys.readouterr().err
+    assert len(err.splitlines()) == 1 and err.startswith(f'sre-archives: {base / pack_of(ALICE)}: cannot be made (')
+    assert err.endswith(f'): {base / ALICE} is kept\n')
+    assert run('--replace-directories', base) == 0 and len(files(base)) == 2 and len(contents(base)) == 9
+
+
+@pytest.mark.parametrize('there', ['damaged', 'the pack of another project', 'a link', 'a directory'])
+def test_something_else_under_the_name_the_pack_would_take(tmp_path, capsys, there):
+    """Never replaced, never followed: the directory keeps its pack."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run(base) == 0
+    target, kept = base / pack_of(ALICE), base / ALICE / pack_of(ALICE)
+    elsewhere = tmp_path / 'elsewhere.tzst'
+    elsewhere.write_bytes((base / BOB / pack_of(BOB)).read_bytes())
+    if there == 'damaged':
+        target.write_bytes(b'damaged')
+    elif there == 'the pack of another project':
+        target.write_bytes(elsewhere.read_bytes())
+    elif there == 'a link':
+        target.symlink_to(elsewhere)
+    else:
+        target.mkdir()
+    state = kept.stat().st_ino
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 1
+    assert kept.stat().st_ino == state and sorted(os.listdir(base)) == sorted([ALICE, target.name, pack_of(BOB)])
+    assert target.is_symlink() is (there == 'a link') and target.is_dir() is (there == 'a directory')
+    assert elsewhere.read_bytes() == (base / pack_of(BOB)).read_bytes()
+    err = capsys.readouterr().err
+    assert len(err.splitlines()) == 1 and err.startswith(f'sre-archives: {target}: ')
+    assert err.endswith(f': {base / ALICE} is kept\n')
+    if there == 'the pack of another project':
+        assert f'the pack of another project ({BOB})' in err
+    for name in map(lambda date: archive_name(ALICE, date), A_ALL):
+        assert archive_pack.load(base / ALICE / name)
+
+
+def test_a_pack_under_the_name_of_another_project_keeps_its_directory(tmp_path, capsys):
+    base, _entry = written(tmp_path, '@@@start')
+    assert run(base) == 0
+    wrong = base / ALICE / pack_of(ALICE)
+    wrong.write_bytes((base / BOB / pack_of(BOB)).read_bytes())
+    os.utime(wrong, (OLD, OLD))
+    capsys.readouterr()
+    assert run('--replace-directories', base) == 1
+    assert sorted(os.listdir(base)) == sorted([ALICE, pack_of(BOB)]) and os.listdir(base / ALICE) == [wrong.name]
+    assert capsys.readouterr().err == (f'sre-archives: {wrong}: the pack of another project ({BOB}): its directory '
+                                       f'is kept\n')
+
+
+# -- and back: the directory of a project given back by --unpack ---------------------------------------
+
+@pytest.mark.parametrize('suffix', REPLACED)
+def test_unpack_gives_the_directories_back(tmp_path, suffix, capsys):
+    """The names, the bytes and the times of before; a directory as an evaluation makes it, with
+    the time of its newest archive."""
+    base, _entry = written(tmp_path, suffix)
+    before, names, directories = contents(base), files(base), project_directories(base)
+    assert run('--replace-directories', base) == 0 and project_directories(base) == []
+    capsys.readouterr()
+    old = os.umask(0)
+    try:
+        assert run('--unpack', base) == 0
+    finally:
+        os.umask(old)
+    assert files(base) == names and contents(base) == before and project_directories(base) == directories
+    for directory in directories:
+        st = directory.stat()
+        assert (st.st_mode & 0o7777, st.st_uid) == (0o700, os.geteuid())
+        assert st.st_mtime == max(path.stat().st_mtime for path in directory.iterdir())
+    for name in names:
+        assert (base / name).stat().st_mode & 0o7777 == 0o600
+        assert (base / name).read_bytes() == archive_pack.compress_archive(before[name][0])
+    assert capsys.readouterr() == (f'{base}: 7 archive(s) of {len(directories)} pack(s) unpacked\n', '')
+    assert not temporaries(base)
+    # there and back again
+    assert run('--replace-directories', base) == 0 and project_directories(base) == []
+    assert contents(base) == above(before)
+    assert run('--unpack', base) == 0 and files(base) == names and contents(base) == before
+
+
+def test_unpack_a_pack_still_in_the_directory_of_its_project(tmp_path):
+    """There, not in a directory below."""
+    base, _entry = written(tmp_path, '@@@start')
+    before, names = contents(base), files(base)
+    assert run(base) == 0 and marked(base / ALICE / pack_of(ALICE))
+    assert run('--unpack', base / ALICE / pack_of(ALICE)) == 0 and run('--unpack', base / BOB) == 0
+    assert files(base) == names and contents(base) == before
+
+
+def test_unpack_a_pack_moved_elsewhere(tmp_path, capsys):
+    """It says it comes from the directory of its project, not where that was: the directory is
+    made beside it."""
+    base, _entry = written(tmp_path, '@@@start')
+    before = contents(base)
+    assert run('--replace-directories', base) == 0
+    elsewhere = tmp_path / 'elsewhere'
+    elsewhere.mkdir()
+    pack = elsewhere / pack_of(ALICE)
+    (base / pack.name).rename(pack)
+    capsys.readouterr()
+    assert run('--unpack', '-v', pack) == 0
+    assert files(elsewhere) == sorted(f'{ALICE}/{archive_name(ALICE, date)}' for date in A_ALL)
+    assert contents(elsewhere) == {name: value for name, value in before.items() if name.startswith(ALICE)}
+    assert capsys.readouterr() == (f'{pack}: 5 archive(s) unpacked in {elsewhere / ALICE}\n'
+                                   f'{pack}: 5 archive(s) of 1 pack(s) unpacked\n', '')
+    assert os.listdir(base) == [pack_of(BOB)]
+
+
+def test_unpack_into_the_directory_an_evaluation_made_again(tmp_path):
+    """What is there stays, and the directory keeps its time."""
+    base, _entry = written(tmp_path, '@@@start')
+    before = contents(base)
+    assert run('--replace-directories', base) == 0
+    later = put(base / ALICE, ALICE, '20240518100000', grade=9.0, mtime=OLD + 300)
+    (base / ALICE / 'notes.txt').write_text('notes')
+    os.utime(base / ALICE, (OLD + 500, OLD + 500))
+    kept = later.stat().st_ino
+    assert run('--unpack', base) == 0
+    assert sorted(os.listdir(base / ALICE)) == sorted([*(archive_name(ALICE, date) for date in A_ALL), later.name,
+                                                       'notes.txt'])
+    assert later.stat().st_ino == kept and (base / ALICE).stat().st_mtime == OLD + 500
+    found = contents(base)
+    assert len(found) == 8 and {name: value for name, value in found.items() if name in before} == before
+
+
+def test_unpack_never_writes_over_another_content_in_the_directory(tmp_path, capsys):
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    other = put(base / ALICE, ALICE, A_DATES[1], grade=77.0)
+    capsys.readouterr()
+    assert run('--unpack', base) == 1
+    assert os.listdir(base / ALICE) == [other.name] and (base / pack_of(ALICE)).exists()
+    assert not (base / pack_of(BOB)).exists() and len(os.listdir(base / BOB)) == 2
+    assert archive_pack.load(other)['total_grade_exo_eval'] == 77.0
+    assert capsys.readouterr() == (
+        f'{base}: 2 archive(s) of 1 pack(s) unpacked\n',
+        f'sre-archives: {other}: a file with another content than the archive of {pack_of(ALICE)}: the pack is left '
+        f'as it is\n')
+
+
+@pytest.mark.parametrize('there', ['a link', 'a file', 'of another account'])
+def test_unpack_where_the_directory_of_the_project_cannot_be_used(tmp_path, monkeypatch, capsys, there):
+    """Nothing is written through a link nor in the directory of somebody else: the pack stays."""
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    place, elsewhere = base / ALICE, tmp_path / 'elsewhere'
+    elsewhere.mkdir()
+    if there == 'a link':
+        place.symlink_to(elsewhere, target_is_directory=True)
+    elif there == 'a file':
+        place.write_text('x')
+    else:
+        place.mkdir()
+        of_another_account(monkeypatch, place)
+    capsys.readouterr()
+    assert run('--unpack', '-n', base) == 1 and run('--unpack', base) == 1      # told by a run that changes nothing too
+    monkeypatch.undo()
+    assert (base / pack_of(ALICE)).is_file() and os.listdir(elsewhere) == []
+    assert not (base / pack_of(BOB)).exists() and len(os.listdir(base / BOB)) == 2
+    assert place.is_symlink() is (there == 'a link') and (there != 'of another account' or os.listdir(place) == [])
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 2 and lines[0] == lines[1]
+    assert lines[0].startswith(f'sre-archives: {place}: ') and lines[0].endswith(f': {pack_of(ALICE)} is left as it is')
+
+
+def test_unpack_dry_run_makes_no_directory(tmp_path, capsys):
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    (base / BOB).mkdir()                                        # one of the two is there
+    state = tree(base)
+    capsys.readouterr()
+    assert run('--unpack', '--dry-run', '-v', base) == 0
+    assert tree(base) == state
+    assert capsys.readouterr() == (
+        f'{base / pack_of(ALICE)}: 5 archive(s) to unpack in {base / ALICE}\n'
+        f'{base / pack_of(BOB)}: 2 archive(s) to unpack in {base / BOB}\n'
+        f'{base}: 7 archive(s) of 2 pack(s) to unpack\n', '')
+
+
+def test_an_evaluation_in_a_directory_that_unpack_is_making(tmp_path, monkeypatch):
+    """The directory then keeps the time of that evaluation, not the one of the newest archive
+    of the pack: who looks for new archives must list it."""
+    base, _entry = written(tmp_path, '@@@start')
+    before = contents(base)
+    assert run('--replace-directories', base) == 0
+    new, write_file, written_meanwhile = archive_name(ALICE, '20240518100000'), script.write_file, []
+
+    def evaluated_meanwhile(dfd, name, mtime, fill):
+        st = write_file(dfd, name, mtime, fill)
+        if name == archive_name(ALICE, A_ALL[-1]):              # the last archive of the pack is back
+            written_meanwhile.append(put(base / ALICE, ALICE, '20240518100000', grade=9.0, mtime=OLD + 5000))
+        return st
+    monkeypatch.setattr(script, 'write_file', evaluated_meanwhile)
+    started = datetime.now().timestamp() - 2
+    assert run('--unpack', base) == 0
+    monkeypatch.undo()
+    assert len(written_meanwhile) == 1
+    assert contents(base) == {**before, f'{ALICE}/{new}': contents(base)[f'{ALICE}/{new}']}
+    assert (base / ALICE).stat().st_mtime >= started            # the time of that write
+    assert (base / BOB).stat().st_mtime == max(path.stat().st_mtime for path in (base / BOB).iterdir()) < started
+
+
+@pytest.mark.parametrize('step', ['fsync', 'rename', 'read back'])
+def test_an_unpacking_that_fails_leaves_no_directory_it_made(tmp_path, monkeypatch, capsys, step):
+    base, _entry = written(tmp_path, '@@@start')
+    assert run('--replace-directories', base) == 0
+    (base / BOB).mkdir()                                        # this one was there: it stays
+    if step == 'read back':
+        monkeypatch.setattr(archive_pack, 'compress_archive', lambda data: zstd.ZstdCompressor().compress(data + b'\0'))
+    else:
+        failing(monkeypatch, step)
+    capsys.readouterr()
+    assert run('--unpack', base) == 1
+    monkeypatch.undo()
+    assert files(base) == sorted([pack_of(ALICE), pack_of(BOB)]) and project_directories(base) == [base / BOB]
+    assert not temporaries(base) and len(capsys.readouterr().err.splitlines()) == 2
+    assert run('--unpack', base) == 0 and len(project_directories(base)) == 2 and len(contents(base)) == 7

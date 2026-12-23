@@ -4,6 +4,7 @@ import fnmatch
 import io
 import json
 import os
+import random
 import re
 import tarfile
 
@@ -40,13 +41,13 @@ def content(name, filler=20):
                          use_bin_type=True)
 
 
-def pack_bytes(project=ALICE, names=None, *, data=None, level=3):
+def pack_bytes(project=ALICE, names=None, *, data=None, level=3, **options):
     """``(bytes of a pack, entries, {name: bytes})`` of the archives *names* of *project*."""
     names = names_of(project) if names is None else names
     data = {name: content(name) for name in names} if data is None else data
     entries = [archive_pack.entry_of(name, data[name], OLD + i) for i, name in enumerate(names)]
     f = io.BytesIO()
-    archive_pack.write(f, project, entries, lambda entry: data[entry.name], level=level)
+    archive_pack.write(f, project, entries, lambda entry: data[entry.name], level=level, **options)
     return f.getvalue(), entries, data
 
 
@@ -127,6 +128,18 @@ class TestNames:
                                       f'{DATES[0]}_{ALICE}.msgpack', f'{DATES[0]}__{ALICE}__records.tar.gz'])
     def test_other_names_are_no_archive(self, name):
         assert archive_pack.project_of_archive(name) is None and archive_pack.pack_path_of(f'/x/{name}') is None
+
+    def test_where_the_pack_of_an_archive_is_looked_for(self):
+        """Beside it, then above a directory named as its project: nowhere else."""
+        name, pack = names_of()[0], archive_pack.pack_name(ALICE)
+        assert archive_pack.pack_paths_of(f'/x/{name}') == [f'/x/{pack}'] == [archive_pack.pack_path_of(f'/x/{name}')]
+        assert archive_pack.pack_paths_of(f'/x/{ALICE}/{name}') == [f'/x/{ALICE}/{pack}', f'/x/{pack}']
+        assert archive_pack.pack_paths_of(f'/x/{BOB}/{name}') == [f'/x/{BOB}/{pack}']
+        assert archive_pack.pack_paths_of(f'/x/{ALICE}/sub/{name}') == [f'/x/{ALICE}/sub/{pack}']
+        assert archive_pack.pack_paths_of(f'{ALICE}/{name}') == [f'{ALICE}/{pack}', pack]
+        assert archive_pack.pack_paths_of(name) == [pack]
+        assert archive_pack.pack_paths_of(f'/x/{ALICE}/notes.zst') == []
+        assert archive_pack.pack_paths_of(f'/x/{ALICE}/{pack}') == []
 
     def test_a_name_without_project_cannot_be_packed(self):
         with pytest.raises(ValueError):
@@ -417,6 +430,76 @@ class TestTheManifest:
         assert archive_pack.read_manifest(io.BytesIO(pack)) == (ALICE, tuple(entries))
 
 
+class TestTheDirectoryOfItsProject:
+    """A pack made in a directory named as its project says so, in one key of its manifest."""
+
+    KEY = 'project_directory'
+
+    def test_the_key_is_written_only_for_such_a_pack(self):
+        """Any other pack is, byte for byte, what was written before the key existed."""
+        _pack, entries, _data = pack_bytes()
+        assert params.archive_pack_project_directory_key == self.KEY
+        plain = archive_pack.manifest_bytes(ALICE, entries)
+        assert plain == archive_pack.manifest_bytes(ALICE, entries, False)
+        assert list(json.loads(plain)) == ['format', 'version', 'running_lab_name', 'archives']
+        marked = json.loads(archive_pack.manifest_bytes(ALICE, entries, True))
+        assert list(marked) == ['format', 'version', 'running_lab_name', self.KEY, 'archives']
+        assert marked[self.KEY] is True and marked['version'] == 1
+        del marked[self.KEY]
+        assert marked == json.loads(plain)
+
+    @pytest.mark.parametrize('marked', [False, True])
+    def test_what_is_written_is_read_back(self, marked):
+        pack, entries, data = pack_bytes(project_directory=marked)
+        assert (self.KEY in json.loads(self.manifest_in(pack))) is marked
+        assert archive_pack.in_project_directory(io.BytesIO(pack)) is marked
+        assert archive_pack.read_manifest(io.BytesIO(pack)) == (ALICE, tuple(entries)) == archive_pack.check(io.BytesIO(pack))
+        assert [(e.name, d) for e, d in archive_pack.iter_archives(io.BytesIO(pack))] == list(data.items())
+        archive_pack.verify(io.BytesIO(pack), ALICE, entries, marked)
+        with pytest.raises(PackError, match='its manifest is not what was written'):
+            archive_pack.verify(io.BytesIO(pack), ALICE, entries, not marked)
+        if not marked:
+            archive_pack.verify(io.BytesIO(pack), ALICE, entries)
+            assert pack == pack_bytes()[0]
+
+    def manifest_in(self, pack: bytes) -> bytes:
+        with tarfile.open(fileobj=io.BytesIO(tar_of(pack))) as tar:
+            return tar.extractfile(tar.getmembers()[0]).read()
+
+    @pytest.mark.parametrize('value', [False, None, 1, 0, 'true', 'yes', [True], {'value': True}])
+    def test_only_true_says_it(self, value):
+        _pack, entries, _data = pack_bytes()
+        pack = pack_of([(params.archive_pack_manifest_name, manifest_of(entries, **{self.KEY: value}))])
+        assert archive_pack.in_project_directory(io.BytesIO(pack)) is False
+        assert archive_pack.read_manifest(io.BytesIO(pack)) == (ALICE, tuple(entries))
+
+    def test_it_is_read_in_the_beginning_of_the_pack_alone(self):
+        class Counted(io.BytesIO):
+            taken = 0
+
+            def read(self, size=-1):
+                data = super().read(size)
+                self.taken += len(data)
+                return data
+
+            def readinto(self, buffer):
+                count = super().readinto(buffer)
+                self.taken += count
+                return count
+        # each archive its own noise: nothing of it compresses
+        data = {name: msgpack.packb({'noise': random.Random(i).randbytes(400_000)})
+                for i, name in enumerate(names_of())}
+        pack, _entries, _data = pack_bytes(data=data, project_directory=True)
+        assert len(pack) > 1_500_000
+        f = Counted(pack)
+        assert archive_pack.in_project_directory(f) is True and 0 < f.taken < len(pack) // 2
+
+    def test_something_that_is_no_pack(self):
+        for data in (b'', b'not a pack', pack_of([('other', b'x')])):
+            with pytest.raises(PackError):
+                archive_pack.in_project_directory(io.BytesIO(data))
+
+
 class TestBounds:
     """A reader may be root in a directory another account writes."""
 
@@ -613,6 +696,157 @@ class TestAnArchiveByItsPath:
             assert archive_pack.read_bytes(directory / names_of()[1]) == data[names_of()[1]]
         with pytest.raises(PackError, match=re.escape(str(pack))):
             archive_pack.read_bytes(directory / names_of()[2])
+
+
+class TestThePathAnArchiveHadInTheDirectoryOfItsProject:
+    """The tool may put the pack of a project in the directory above the one of the project and
+    remove that directory: the path an archive had there is still read."""
+
+    READERS = (archive_pack.read_bytes, archive_pack.load, archive_pack.stamp, archive_pack.getmtime,
+               archive_pack.stat_of, archive_summary.read_archive)
+
+    @pytest.fixture
+    def replaced(self, tmp_path):
+        """The four archives of ALICE, written in ``<base>/<ALICE>/``, in a pack of ``<base>``;
+        ``(base, the directory they were in, {archive name: its decompressed bytes})``."""
+        base = tmp_path / 'archives'
+        directory = base / ALICE
+        directory.mkdir(parents=True)
+        data = {}
+        for i, name in enumerate(names_of()):
+            write_archive(directory / name, hostname='h1', login='alice', running_lab_name=ALICE, grade=float(i),
+                          mtime=OLD + 10 * i)
+            data[name] = archive_bytes(directory / name)
+        pack_archives(directory)
+        (directory / archive_pack.pack_name(ALICE)).rename(base / archive_pack.pack_name(ALICE))
+        directory.rmdir()
+        return base, directory, data
+
+    def is_read(self, directory, pack, data):
+        for i, name in enumerate(names_of()):
+            path = directory / name
+            assert not path.exists() and archive_pack.packed(path) and archive_pack.exists(path)
+            assert archive_pack.read_bytes(path) == data[name] == archive_pack.read_bytes(path, len(data[name]))
+            assert archive_pack.load(str(path))['total_grade_exo_eval'] == float(i)
+            assert archive_summary.read_archive(path) == archive_pack.load(path)
+            assert archive_pack.getmtime(path) == OLD + 10 * i
+            assert archive_pack.stamp(path) == (pack.stat().st_mtime_ns, pack.stat().st_size)
+            assert archive_pack.stat_of(path).st_ino == pack.stat().st_ino
+            with pytest.raises(ValueError, match='bigger than'):
+                archive_pack.read_bytes(path, len(data[name]) - 1)
+
+    def test_it_is_read_from_the_pack_above(self, replaced):
+        base, directory, data = replaced
+        assert os.listdir(base) == [archive_pack.pack_name(ALICE)]
+        self.is_read(directory, base / archive_pack.pack_name(ALICE), data)
+
+    def test_and_where_the_pack_is(self, replaced):
+        """The path a reader of the directory lists."""
+        base, _directory, data = replaced
+        assert archive_pack.archive_paths(base / archive_pack.pack_name(ALICE)) == [str(base / name) for name in names_of()]
+        self.is_read(base, base / archive_pack.pack_name(ALICE), data)
+
+    def test_with_the_directory_still_there(self, replaced):
+        """Made again by an evaluation, or kept for what else it holds."""
+        base, directory, data = replaced
+        directory.mkdir()
+        self.is_read(directory, base / archive_pack.pack_name(ALICE), data)
+        (directory / 'notes.txt').write_text('notes')
+        later = directory / archive_name(ALICE, '20261220230000')
+        write_archive(later, hostname='h1', login='alice', running_lab_name=ALICE, grade=9.0, mtime=OLD + 900)
+        archive_pack.forget()
+        self.is_read(directory, base / archive_pack.pack_name(ALICE), data)
+        assert archive_pack.load(later)['total_grade_exo_eval'] == 9.0 and not archive_pack.packed(later)
+
+    def test_a_file_then_the_pack_beside_it_win(self, replaced):
+        base, directory, data = replaced
+        directory.mkdir()
+        first, second, third = (directory / name for name in names_of()[:3])
+        # a pack beside, with the second and third archives, of another content
+        for path, grade in ((second, 55.0), (third, 66.0)):
+            write_archive(path, hostname='h1', login='alice', running_lab_name=ALICE, grade=grade, mtime=OLD + 700)
+        pack_archives(directory)
+        beside = directory / archive_pack.pack_name(ALICE)
+        assert sorted(os.listdir(directory)) == [beside.name]
+        assert archive_pack.load(second)['total_grade_exo_eval'] == 55.0 and archive_pack.getmtime(second) == OLD + 700
+        assert archive_pack.stat_of(second).st_ino == beside.stat().st_ino
+        # what the pack beside does not list is in the one above
+        assert archive_pack.load(first)['total_grade_exo_eval'] == 0.0 and archive_pack.getmtime(first) == OLD
+        assert archive_pack.stat_of(first).st_ino == (base / beside.name).stat().st_ino
+        assert archive_pack.read_bytes(first) == data[first.name]
+        # a file wins over both
+        write_archive(third, hostname='h1', login='alice', running_lab_name=ALICE, grade=77.0, mtime=OLD + 800)
+        assert archive_pack.load(third)['total_grade_exo_eval'] == 77.0 and not archive_pack.packed(third)
+        third.unlink()
+        assert archive_pack.load(third)['total_grade_exo_eval'] == 66.0
+        beside.unlink()
+        archive_pack.forget()
+        assert archive_pack.load(third)['total_grade_exo_eval'] == 2.0
+
+    def test_only_in_a_directory_named_as_the_project_and_one_level_up(self, replaced, tmp_path):
+        base, directory, _data = replaced
+        name = names_of()[0]
+        for path in (base / BOB / name,                         # the directory of another project
+                     base / 'course' / name,
+                     base / ALICE / 'sub' / name,
+                     base / ALICE / ALICE / name,               # two levels above
+                     base / '2026-12-20' / ALICE / name,        # the pack is not in the directory of that day
+                     directory / archive_name(ALICE, '20261220230000'),     # the pack above does not list it
+                     directory / archive_name(BOB, '20261221081000')):
+            assert not archive_pack.packed(path) and not archive_pack.exists(path)
+            for read in self.READERS:
+                with pytest.raises(FileNotFoundError):
+                    read(path)
+        for made in (base / BOB, base / ALICE / ALICE, base / '2026-12-20' / ALICE):
+            made.mkdir(parents=True)
+            assert not archive_pack.exists(made / name)
+
+    def test_a_link_named_as_the_pack_above_is_none(self, replaced, tmp_path):
+        base, directory, _data = replaced
+        pack = base / archive_pack.pack_name(ALICE)
+        elsewhere = tmp_path / 'elsewhere.tzst'
+        pack.rename(elsewhere)
+        pack.symlink_to(elsewhere)
+        path = directory / names_of()[0]
+        assert not archive_pack.packed(path) and not archive_pack.exists(path)
+        for read in self.READERS:
+            with pytest.raises(FileNotFoundError):
+                read(path)
+
+    def test_a_link_named_as_the_pack_beside_is_passed(self, replaced, tmp_path):
+        """No pack: the one above is still asked."""
+        base, directory, data = replaced
+        directory.mkdir()
+        (tmp_path / 'elsewhere.tzst').write_bytes(b'anything')
+        (directory / archive_pack.pack_name(ALICE)).symlink_to(tmp_path / 'elsewhere.tzst')
+        self.is_read(directory, base / archive_pack.pack_name(ALICE), data)
+
+    def test_a_pack_above_that_cannot_be_read(self, replaced):
+        """The error names it: not the one of an archive that is not there."""
+        base, directory, _data = replaced
+        pack = base / archive_pack.pack_name(ALICE)
+        pack.write_bytes(b'damaged')
+        path = directory / names_of()[0]
+        for read in (archive_pack.load, archive_pack.stamp, archive_pack.getmtime, archive_pack.packed):
+            with pytest.raises(PackError, match=re.escape(str(pack))):
+                read(path)
+        with pytest.raises(ValueError):
+            archive_summary.read_archive(path)
+
+    def test_a_pack_beside_that_cannot_be_read_hides_the_one_above(self, replaced):
+        """Nobody can tell then which of the two holds the archive."""
+        base, directory, _data = replaced
+        directory.mkdir()
+        beside = directory / archive_pack.pack_name(ALICE)
+        beside.write_bytes(b'damaged')
+        with pytest.raises(PackError, match=re.escape(str(beside))):
+            archive_pack.load(directory / names_of()[0])
+
+    def test_a_relative_path(self, replaced, monkeypatch):
+        base, _directory, data = replaced
+        monkeypatch.chdir(base)
+        name = names_of()[0]
+        assert archive_pack.read_bytes(os.path.join(ALICE, name)) == data[name] == archive_pack.read_bytes(name)
 
 
 class TestWhatIsKeptInMemory:

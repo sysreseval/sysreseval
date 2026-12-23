@@ -16,7 +16,8 @@ from SRE.command.check_eval import action_check_eval
 from SRE.command.re_eval import action_re_eval
 from SRE.utils import archives_named, archives_of_directory, collect_archive_paths
 
-from archive_helpers import archive_name, pack_archives, rln, run_packing_tool, write_archive, write_two_instances
+from archive_helpers import (archive_bytes, archive_name, pack_archives, rln, run_packing_tool, write_archive,
+                             write_two_instances)
 from test_cat import args_for
 from test_cat import write_archive as write_whole_archive
 from test_check_eval import _DEFAULT_TESTS, _LAB_PATH
@@ -304,3 +305,85 @@ def test_the_tool_then_the_commands(tmp_path, monkeypatch, capsys):
     tool = __import__('archive_helpers').packing_tool()
     assert tool.main(['--unpack', '-r', '-q', str(tmp_path)]) == 0
     assert len(names_under(tmp_path)) == 12 and results() == before
+
+
+@pytest.mark.parametrize('suffix', ['@@@start', '@@@day@@@start', '@@@daystart@@@start'])
+def test_the_directories_of_the_projects_replaced_then_the_commands(tmp_path, monkeypatch, capsys, suffix):
+    """``sre-archives --replace-directories``: the pack of each closed project is where the
+    directory of that project was.  The commands given the tree read the same evaluations; an
+    archive is printed under the path it had in that directory (a list of files kept from
+    before) as under the one it has now, a level above; a project evaluated again has both; and
+    ``--unpack`` gives the tree of before."""
+    base = tmp_path / 'archives'
+    entry = str(base) + suffix
+    projects = [rln(f'202609100{i}0000', 'lab@x.py', user) for i, user in enumerate(('alice', 'bob'))]
+
+    def evaluation(project, stamp, grade, mtime) -> str:
+        where = Path(params.archive_write_dir(entry, params.string_to_datetime(stamp), project))
+        return write_archive(where / archive_name(project, stamp), hostname='h', login=project.rsplit('@@@', 1)[1],
+                             running_lab_name=project, eval_date=params.string_to_datetime(stamp).isoformat(),
+                             grade=grade, max_grade=20.0, mtime=mtime)
+    paths = [evaluation(project, f'202609{day}{hour}00{i:02d}', float(hour + i), OLD + 100 * hour + i)
+             for i, project in enumerate(projects) for day, hour in ((10, 10), (10, 12), (11, 14))]
+    tree = {name: (os.stat(base / name).st_mtime, (base / name).read_bytes()) for name in names_under(base)}
+    assert len(tree) == 6 and all(Path(name).parent.name in projects for name in tree)
+
+    def printed(files, **flags) -> str:
+        archive_pack.forget()
+        monkeypatch.setattr(params.SRE, 'args', args_for([str(f) for f in files], **flags))
+        cat.action_cat()
+        out, err = capsys.readouterr()
+        assert err == ''
+        return out
+
+    def results() -> tuple:
+        """What the commands given the tree find, and each evaluation they print from it (in the
+        order of the dates: the paths of a directory are read in their own order, which is no
+        longer project by project once the archives are a level above)."""
+        archive_pack.forget()
+        args = types.SimpleNamespace(files=[str(base)], recursive=True)
+        found = archives_of_directory(base, recursive=True)
+        by_date = lambda record: (record['eval_date'], record['login'])      # noqa: E731
+        return (sorted(sheet._collect_archives(args), key=by_date), sorted(outline._collect_archives(args), key=by_date),
+                sorted(printed(found, json=True).splitlines()), sorted(path.name for path in found))
+    before = results()
+    assert len(before[0]) == 6 == len(before[3])
+    by_the_paths_of_before = [printed(paths, json=True), printed(paths, grades=True), printed(paths[4:5])]
+
+    assert run_packing_tool('--replace-directories', base) == 0
+    # one pack per directory a project had: with a directory per day of evaluation, two each (the
+    # one evaluation of the second day is packed too, alone in the directory of its project)
+    assert {Path(name).name for name in names_under(base)} == set(map(archive_pack.pack_name, projects))
+    assert len(names_under(base)) == (4 if suffix == '@@@day@@@start' else 2)
+    assert not [p for p in base.rglob('*') if p.name in projects]
+    assert results() == before
+    assert [printed(paths, json=True), printed(paths, grades=True), printed(paths[4:5])] == by_the_paths_of_before
+    assert archive_pack.packed(paths[0]) and archives_named(paths[0]) == [Path(paths[0])]
+    # the path it has now: the directory of its pack
+    now = [path for path in archives_of_directory(base, recursive=True) if path.name == os.path.basename(paths[4])]
+    assert len(now) == 1 and now[0].parent.name not in projects and printed(now) == by_the_paths_of_before[2]
+
+    # evaluated again: the directory of the project is back with that archive, beside the pack above
+    later = evaluation(projects[0], '20260911160000', 19.0, OLD + 2000)
+    again = results()
+    assert len(again[0]) == 7 and again[3] == sorted([*before[3], os.path.basename(later)])
+    assert [printed(paths, json=True), printed(paths, grades=True), printed(paths[4:5])] == by_the_paths_of_before
+    assert not archive_pack.packed(later) and json.loads(printed([later], json=True, grades=True))['grades'][
+        'total_grade_exo_eval'] == 19.0
+    assert run_packing_tool('--replace-directories', base) == 0
+    assert not [p for p in base.rglob('*') if p.name in projects] and results() == again
+    assert archive_pack.packed(later) and printed([*paths, later], json=True).startswith(by_the_paths_of_before[0])
+
+    tool = __import__('archive_helpers').packing_tool()
+    assert tool.main(['--unpack', '-r', '-q', str(base)]) == 0
+    assert results() == again
+    unpacked = {name: (os.stat(base / name).st_mtime, archive_bytes(base / name)) for name in names_under(base)}
+    expected = {name: (mtime, zstd_bytes(content)) for name, (mtime, content) in tree.items()}
+    expected[os.path.relpath(later, base)] = (OLD + 2000, unpacked[os.path.relpath(later, base)][1])
+    assert unpacked == expected
+
+
+def zstd_bytes(content: bytes) -> bytes:
+    """*content*, the bytes of an archive file, once decompressed."""
+    import zstandard
+    return zstandard.ZstdDecompressor().decompressobj().decompress(content)
