@@ -77,6 +77,7 @@ from mariadb import (
     normalize_gtid,
     option_bytes,
     option_true,
+    option_values,
     parse_accounts,
     parse_backup_run,
     parse_binlog_event,
@@ -160,6 +161,7 @@ P3_CHOICES = ("1048", "1062", "1364", "1451", "4025")
 P5_CHOICES = ("1044", "1045", "1142", "1227", "1370")
 P6_CHOICES = ("backup-my.cnf", "mariadb_backup_binlog_info", "mariadb_backup_checkpoints", "mariadb_backup_info",
               "ib_logfile0")
+P6_ANSWERS = ("mariadb_backup_binlog_info", "mariadb_backup_info")      # both give the position and the GTID
 P9_CHOICES = ("ALL", "index", "range", "ref", "const")
 
 FIRST_NAMES = ("Alice", "Bruno", "Chloé", "Dmitri", "Elena", "Farid", "Greta", "Hugo", "Inès", "Jonas", "Keiko",
@@ -620,8 +622,8 @@ by a restart.
 | `log_bin`, `server_id`, `read_only` | binary log, identity in a replication, read-only server | section @@ref:binlog@@ and @@ref:replication@@ |
 
 On Debian 13, `/var/log/mysql` does not exist: a log file there needs the directory, owned by `mysql`
-(`install -d -o mysql -g adm /var/log/mysql`); the server refuses to start or logs nothing when it cannot
-write its file (`journalctl -u mariadb` says why).
+(`install -d -o mysql -g adm /var/log/mysql`). A server that cannot open its slow query log starts all the
+same, without this log (`journalctl -u mariadb` says why).
 """)
             + info_subtitle(tr("Accounts and authentication"), tag="accounts")
             + tr("""
@@ -816,6 +818,7 @@ Without it, the name comes from a reverse lookup (`/etc/hosts` first: the first 
 | `ERROR 2002 (HY000): Can't connect to server on '...' (115)` | nothing listens there (`bind_address`, stopped, firewall) |
 | `ERROR 1130 (HY000): Host '...' is not allowed to connect` | no account at all for this client's host |
 | `ERROR 1045 (28000): Access denied for user ...` | wrong password, or no account of that user for this host |
+| `ERROR 1698 (28000): Access denied for user ...` | an account without a password to check (`root@localhost`: `unix_socket`), or no account of that user for this host |
 | `ERROR 1044 (42000): Access denied ... to database` | connected, but no privilege on that database |
 
 The 11.8 client starts TLS first: a server refusing the client before the end of the handshake shows as
@@ -858,7 +861,9 @@ password = S3cret-pass
 ```
 
 `mariadb-dump --defaults-extra-file=/etc/mysql/dump.cnf ...` (the option comes first). An account that
-only dumps needs `SELECT`, `SHOW VIEW`, `TRIGGER`, `LOCK TABLES` and `EVENT`.
+only dumps needs `SELECT`, `SHOW VIEW`, `TRIGGER`, `LOCK TABLES` and `EVENT` on `*.*`: with these privileges
+on one database only, `--routines` leaves the procedures out without any message (reading them takes the
+global `SELECT`, or `SHOW CREATE ROUTINE` on that database).
 
 **Automation.** A script that fails loudly:
 
@@ -1168,8 +1173,8 @@ that disables TLS (`--skip-ssl`) is then refused. In a session: `\\s`, or `SHOW 
         }
 
     def slow_log(self) -> str:
-        """Yesterday's slow query log of db1 (database history): three slow shapes, the first the
-        largest in total time, and a distractor."""
+        """Yesterday's slow query log of db1 (database history): the three slow shapes of
+        part 9, the first the largest in total time, and a fourth one that needs no index."""
         d = self.data
         rng = random.Random(d.seed + 3)
         shop = d.history()
@@ -1415,8 +1420,10 @@ that disables TLS (`--skip-ssl`) is then refused. In a session: `\\s`, or `SHOW 
 
     @staticmethod
     def sol_pitr_text(complete: bool) -> str:
+        # -B14: from the "# at" line of the GTID event; -A6: to the one of the next transaction
+        context = "-B14 -A6" if complete else "-B14"
         text = (f"zcat {BACKUP_DIR}/{FULL_DUMP} | grep -m1 'CHANGE MASTER TO'     # file and position of the backup\n"
-                f"mariadb-binlog {BINLOG_DIR}/{DAY_BINLOG} | grep -n -B12 'DELETE FROM movements'\n"
+                f"mariadb-binlog {BINLOG_DIR}/{DAY_BINLOG} | grep {context} 'DELETE FROM movements'\n"
                 f"zcat {BACKUP_DIR}/{FULL_DUMP} | mariadb\n"
                 f"mariadb-binlog --start-position=<backup position> --stop-position=<GTID event of the faulty "
                 f"transaction> \\\n    {BINLOG_DIR}/{DAY_BINLOG} | mariadb\n")
@@ -1961,7 +1968,8 @@ this setting on `stock`: the same query gives the default there.
         )
         mariadb1 = unit_state(db1_units, "mariadb")
         v1 = parse_variables(db1.get("vars"))
-        defaults1 = parse_print_defaults(db1_marked.get("defaults", ("", None))[0])
+        defaults1_out = db1_marked.get("defaults", ("", None))[0]
+        defaults1 = parse_print_defaults(defaults1_out)
         up1 = bool(v1)
 
         def both(name, runtime_ok, config_ok):
@@ -2090,7 +2098,8 @@ with which error number? @@{{p2_error:>{choices}}}@@
         plugin_table = db1.get("plugin_table")
         plugin_active = plugin is not None and plugin.first() == "ACTIVE"
         plugin_persistent = ((plugin_table is not None and bool(plugin_table.rows))
-                             or "simple_password_check" in (defaults1.get("plugin_load_add") or "")
+                             or any("simple_password_check" in value
+                                    for value in option_values(defaults1_out, "plugin_load_add"))
                              or "simple_password_check" in (defaults1.get("plugin_load") or ""))
         self.add_grade_element(title=no_tr("db1_no_anonymous"), max_grade=1, grade_part=part2,
                                grade=int(accounts_ok and not any(a.user == "" for a in accounts)),
@@ -2482,7 +2491,7 @@ database, the role is not active yet.
         self.add_grade_element(title=no_tr("shop_from_app"), max_grade=2, grade_part=part5, grade=2 * int(shop_ok),
                                description=tr("the account shop works from app"))
         self.add_grade_element(title=no_tr("shop_refused_elsewhere"), max_grade=1, grade_part=part5,
-                               grade=int(shop_ok and any(code in (1045, 1130) for code in shop_far.errors)),
+                               grade=int(shop_ok and shop_far.refused),
                                description=tr("the account shop is refused from another machine"))
         self.add_grade_element(title=no_tr("shop_least_privilege"), max_grade=2, grade_part=part5,
                                grade=2 * int(shop_ok and shop_privileges.only_on("libris", SHOP_PRIVILEGES)
@@ -2509,7 +2518,7 @@ database, the role is not active yet.
 
         # -- part 6 ---------------------------------------------------------------
         part6 = self.add_grade_part(no_tr("part6"), tr("Part 6 — Backups: logical and physical"))
-        q6_answers = {"p6_file": "mariadb_backup_binlog_info"}
+        q6_answers = {"p6_file": P6_ANSWERS[0]}
         q6 = self.question_form(
             section=self.section(0),
             title=tr("Backups: logical and physical"),
@@ -2518,7 +2527,7 @@ database, the role is not active yet.
 Section @@ref:backups@@. On `stock`, the warehouse server (database `warehouse`):
 
 1. Create the account `backup@localhost`, password `{pw}`, with only what `mariadb-dump` needs (`SELECT`,
-   `SHOW VIEW`, `TRIGGER`, `LOCK TABLES`, `EVENT`), and write its credentials in `{cnf}` (group
+   `SHOW VIEW`, `TRIGGER`, `LOCK TABLES`, `EVENT`, on `*.*`), and write its credentials in `{cnf}` (group
    `[mariadb-dump]`), readable by root only.
 2. Write the script `{script}`: a consistent dump of the database `warehouse` with its procedures and
    triggers, made as `backup` through that file, compressed into
@@ -2543,12 +2552,14 @@ cron, then the commands of mariabackup.
   `unknown variable`.
 - Put a wrong password in `{cnf}` for a moment and run `{script}; echo $?`: a script without `pipefail`
   says 0 although the dump failed, because `gzip` succeeded.
+- `zgrep -l PROCEDURE {dir}/*.sql.gz` must name your dump too. If it does not, look at `SHOW GRANTS FOR
+  'backup'@'localhost'`: privileges on `warehouse.*` only leave the procedure out, without any message.
 - It is the timer that is enabled, not the service: `systemctl list-timers` must show `{unit}.timer`
   with its next run at 02:30. The script needs the execution right.
 - `mariadb-backup --backup` refuses a directory that already holds a backup (`File exists`): empty it
   before a second try. Both commands end with `completed OK!`; without the second one the backup cannot
   be used.
-""").format(cnf=BACKUP_CNF, script=BACKUP_SCRIPT, unit=BACKUP_UNIT), level=2)
+""").format(cnf=BACKUP_CNF, script=BACKUP_SCRIPT, unit=BACKUP_UNIT, dir=BACKUP_DIR), level=2)
             + hint(tr("""
 **Hint 3.** On `stock`, in `mariadb`:
 
@@ -2620,7 +2631,8 @@ mariadb-backup --prepare --target-dir={physical}
 ```
 
 `mariadb_backup_checkpoints` then says `backup_type = log-applied`; `mariadb_backup_binlog_info` holds the
-binary log file, position and GTID of the backup.
+binary log file, position and GTID of the backup (`mariadb_backup_info` gives them too, on its line
+`binlog_pos`: both answers are accepted).
 """).format(sql=ns.sol_backup_sql().rstrip(), cnf=ns.sol_backup_cnf().rstrip(), cnf_path=BACKUP_CNF,
             script=ns.sol_backup_script().rstrip(), unit=BACKUP_UNIT, service=ns.sol_backup_service().rstrip(),
             timer=ns.sol_backup_timer().rstrip(), script_path=BACKUP_SCRIPT, physical=PHYSICAL_DIR))
@@ -2629,9 +2641,9 @@ binary log file, position and GTID of the backup.
 @@{{p6_file:>{choices}}}@@
 """).format(choices=_choices(P6_CHOICES))
             + hint(tr("""
-**Hint 1.** Open the small text files of `{physical}` with `cat` (end of section @@ref:backups@@). Two
-of them show the position: the one asked holds nothing else, a single line with the name of a binary log
-file, the position and the GTID.
+**Hint 1.** Open the small text files of `{physical}` with `cat` (end of section @@ref:backups@@) and look
+for the name of a binary log file, with a position and a GTID beside it. Two of them show the three: either
+one is a right answer.
 """).format(physical=PHYSICAL_DIR)),
             cheat_answers={"final": q6_answers, "solve_part6": q6_answers},
         )
@@ -2693,7 +2705,7 @@ file, the position and the GTID.
                                              and "HAS-WAREHOUSE" in physical),
                                description=tr("a prepared mariabackup backup"))
         self.add_grade_element(title=no_tr("answer_p6_file"), max_grade=1, grade_part=part6,
-                               grade=int((q6.get("p6_file") or "").strip() == "mariadb_backup_binlog_info"),
+                               grade=int((q6.get("p6_file") or "").strip() in P6_ANSWERS),
                                description=tr("the file of the binary log position"))
 
         # -- part 7 ---------------------------------------------------------------
@@ -2955,9 +2967,10 @@ Section @@ref:performance@@. The developers complain about slow pages. `{log}` o
 slow query log (database `history`).
 
 1. Summarize it with `mariadb-dumpslow`.
-2. Add the indexes that let the three slow queries of the log use an index (`EXPLAIN`): the orders of one
+2. Add the indexes that let three of its four queries use an index (`EXPLAIN`): the orders of one
    customer since a date (one index for both conditions), a customer by its email (an email belongs to one
-   customer only: let the index enforce it), the sales lines of one book.
+   customer only: let the index enforce it), the sales lines of one book. Leave the fourth one, the count of
+   the orders of a status, as it is.
 """).format(log=SLOW_EXTRACT)
             + hint(tr("""
 **Hint 1.** Section @@ref:performance@@: the options of `mariadb-dumpslow`, the columns of `EXPLAIN`,
@@ -2990,8 +3003,8 @@ The three indexes:
 """).format(log=SLOW_EXTRACT, sql=ns.sol_indexes_sql(), since=d.explain["since"]), level=3)
             + instructor(tr("""
 **Solution.** `mariadb-dumpslow -s t {log}`: the orders query comes first (Count: {count}), then the
-sales lines and the customers. Before the indexes, `EXPLAIN` gives `type: ALL` (every row read). In
-`history`:
+sales lines, the customers and the count by status (3 times, no index asked). Before the indexes, `EXPLAIN`
+gives `type: ALL` (every row read). In `history`:
 
 ```sql
 {sql}
@@ -3286,8 +3299,8 @@ by a restart.
 | `log_bin`, `server_id`, `read_only` | binary log, identity in a replication, read-only server | section @@ref:binlog@@ and @@ref:replication@@ |
 
 On Debian 13, `/var/log/mysql` does not exist: a log file there needs the directory, owned by `mysql`
-(`install -d -o mysql -g adm /var/log/mysql`); the server refuses to start or logs nothing when it cannot
-write its file (`journalctl -u mariadb` says why).
+(`install -d -o mysql -g adm /var/log/mysql`). A server that cannot open its slow query log starts all the
+same, without this log (`journalctl -u mariadb` says why).
 """:
         """
 **Fichiers d'options.** Le serveur lit ses options dans des groupes des fichiers d'options : `[mariadbd]`,
@@ -3338,8 +3351,8 @@ Certaines variables ne changent qu'avec un redémarrage.
 | `log_bin`, `server_id`, `read_only` | journal binaire, identité dans une réplication, serveur en lecture seule | sections @@ref:binlog@@ et @@ref:replication@@ |
 
 Sur Debian 13, `/var/log/mysql` n'existe pas : un fichier de journal à cet endroit demande le répertoire,
-appartenant à `mysql` (`install -d -o mysql -g adm /var/log/mysql`) ; le serveur refuse de démarrer ou
-n'écrit rien quand il ne peut pas écrire son fichier (`journalctl -u mariadb` dit pourquoi).
+appartenant à `mysql` (`install -d -o mysql -g adm /var/log/mysql`). Un serveur qui ne peut pas ouvrir son
+journal des requêtes lentes démarre quand même, sans ce journal (`journalctl -u mariadb` dit pourquoi).
 """,
     'Accounts and authentication':
         'Comptes et authentification',
@@ -3686,6 +3699,7 @@ Without it, the name comes from a reverse lookup (`/etc/hosts` first: the first 
 | `ERROR 2002 (HY000): Can't connect to server on '...' (115)` | nothing listens there (`bind_address`, stopped, firewall) |
 | `ERROR 1130 (HY000): Host '...' is not allowed to connect` | no account at all for this client's host |
 | `ERROR 1045 (28000): Access denied for user ...` | wrong password, or no account of that user for this host |
+| `ERROR 1698 (28000): Access denied for user ...` | an account without a password to check (`root@localhost`: `unix_socket`), or no account of that user for this host |
 | `ERROR 1044 (42000): Access denied ... to database` | connected, but no privilege on that database |
 
 The 11.8 client starts TLS first: a server refusing the client before the end of the handshake shows as
@@ -3740,6 +3754,7 @@ premier nom de la ligne).
 | `ERROR 2002 (HY000): Can't connect to server on '...' (115)` | rien n'écoute là (`bind_address`, arrêté, pare-feu) |
 | `ERROR 1130 (HY000): Host '...' is not allowed to connect` | aucun compte du tout pour l'hôte de ce client |
 | `ERROR 1045 (28000): Access denied for user ...` | mauvais mot de passe, ou aucun compte de cet utilisateur pour cet hôte |
+| `ERROR 1698 (28000): Access denied for user ...` | un compte sans mot de passe à vérifier (`root@localhost` : `unix_socket`), ou aucun compte de cet utilisateur pour cet hôte |
 | `ERROR 1044 (42000): Access denied ... to database` | connecté, mais aucun privilège sur cette base |
 
 Le client 11.8 commence par TLS : un serveur qui refuse le client avant la fin de la négociation apparaît
@@ -3783,7 +3798,9 @@ password = S3cret-pass
 ```
 
 `mariadb-dump --defaults-extra-file=/etc/mysql/dump.cnf ...` (the option comes first). An account that
-only dumps needs `SELECT`, `SHOW VIEW`, `TRIGGER`, `LOCK TABLES` and `EVENT`.
+only dumps needs `SELECT`, `SHOW VIEW`, `TRIGGER`, `LOCK TABLES` and `EVENT` on `*.*`: with these privileges
+on one database only, `--routines` leaves the procedures out without any message (reading them takes the
+global `SELECT`, or `SHOW CREATE ROUTINE` on that database).
 
 **Automation.** A script that fails loudly:
 
@@ -3850,7 +3867,9 @@ password = S3cret-pass
 ```
 
 `mariadb-dump --defaults-extra-file=/etc/mysql/dump.cnf ...` (l'option vient en premier). Un compte qui ne
-fait que des sauvegardes a besoin de `SELECT`, `SHOW VIEW`, `TRIGGER`, `LOCK TABLES` et `EVENT`.
+fait que des sauvegardes a besoin de `SELECT`, `SHOW VIEW`, `TRIGGER`, `LOCK TABLES` et `EVENT` sur `*.*` :
+avec ces privilèges sur une seule base, `--routines` omet les procédures sans aucun message (les lire demande
+le `SELECT` global, ou `SHOW CREATE ROUTINE` sur cette base).
 
 **Automatisation.** Un script qui échoue franchement :
 
@@ -5207,7 +5226,7 @@ le rôle n'est pas encore actif.
 Section @@ref:backups@@. On `stock`, the warehouse server (database `warehouse`):
 
 1. Create the account `backup@localhost`, password `{pw}`, with only what `mariadb-dump` needs (`SELECT`,
-   `SHOW VIEW`, `TRIGGER`, `LOCK TABLES`, `EVENT`), and write its credentials in `{cnf}` (group
+   `SHOW VIEW`, `TRIGGER`, `LOCK TABLES`, `EVENT`, on `*.*`), and write its credentials in `{cnf}` (group
    `[mariadb-dump]`), readable by root only.
 2. Write the script `{script}`: a consistent dump of the database `warehouse` with its procedures and
    triggers, made as `backup` through that file, compressed into
@@ -5223,7 +5242,7 @@ The evaluation runs your script, checks the dump it wrote, then removes it.
 Section @@ref:backups@@. Sur `stock`, le serveur de l'entrepôt (base `warehouse`) :
 
 1. Créez le compte `backup@localhost`, mot de passe `{pw}`, avec seulement ce dont `mariadb-dump` a besoin
-   (`SELECT`, `SHOW VIEW`, `TRIGGER`, `LOCK TABLES`, `EVENT`), et écrivez ses identifiants dans `{cnf}`
+   (`SELECT`, `SHOW VIEW`, `TRIGGER`, `LOCK TABLES`, `EVENT`, sur `*.*`), et écrivez ses identifiants dans `{cnf}`
    (groupe `[mariadb-dump]`), lisible par root seulement.
 2. Écrivez le script `{script}` : une sauvegarde cohérente de la base `warehouse` avec ses procédures et ses
    déclencheurs, faite en tant que `backup` grâce à ce fichier, compressée dans
@@ -5252,6 +5271,8 @@ timer et cron, puis les commandes de mariabackup.
   `unknown variable`.
 - Put a wrong password in `{cnf}` for a moment and run `{script}; echo $?`: a script without `pipefail`
   says 0 although the dump failed, because `gzip` succeeded.
+- `zgrep -l PROCEDURE {dir}/*.sql.gz` must name your dump too. If it does not, look at `SHOW GRANTS FOR
+  'backup'@'localhost'`: privileges on `warehouse.*` only leave the procedure out, without any message.
 - It is the timer that is enabled, not the service: `systemctl list-timers` must show `{unit}.timer`
   with its next run at 02:30. The script needs the execution right.
 - `mariadb-backup --backup` refuses a directory that already holds a backup (`File exists`): empty it
@@ -5264,6 +5285,9 @@ timer et cron, puis les commandes de mariabackup.
   `unknown variable`.
 - Mettez un instant un mauvais mot de passe dans `{cnf}` et lancez `{script}; echo $?` : un script sans
   `pipefail` donne 0 alors que la sauvegarde a échoué, parce que `gzip` a réussi.
+- `zgrep -l PROCEDURE {dir}/*.sql.gz` doit nommer aussi votre sauvegarde. Sinon, regardez `SHOW GRANTS FOR
+  'backup'@'localhost'` : des privilèges sur `warehouse.*` seulement laissent la procédure de côté, sans
+  aucun message.
 - C'est le timer qu'on active, pas le service : `systemctl list-timers` doit montrer `{unit}.timer` avec
   sa prochaine exécution à 02:30. Le script a besoin du droit d'exécution.
 - `mariadb-backup --backup` refuse un répertoire qui contient déjà une sauvegarde (`File exists`) :
@@ -5373,7 +5397,8 @@ mariadb-backup --prepare --target-dir={physical}
 ```
 
 `mariadb_backup_checkpoints` then says `backup_type = log-applied`; `mariadb_backup_binlog_info` holds the
-binary log file, position and GTID of the backup.
+binary log file, position and GTID of the backup (`mariadb_backup_info` gives them too, on its line
+`binlog_pos`: both answers are accepted).
 """:
         """
 **Solution.** Le compte et ses identifiants :
@@ -5409,7 +5434,8 @@ mariadb-backup --prepare --target-dir={physical}
 ```
 
 `mariadb_backup_checkpoints` indique alors `backup_type = log-applied` ; `mariadb_backup_binlog_info`
-contient le fichier, la position et le GTID du journal binaire au moment de la sauvegarde.
+contient le fichier, la position et le GTID du journal binaire au moment de la sauvegarde
+(`mariadb_backup_info` les donne aussi, sur sa ligne `binlog_pos` : les deux réponses sont acceptées).
 """,
     """
 **Question.** Which file of the physical backup gives the binary log position and the GTID of the backup?
@@ -5420,13 +5446,13 @@ contient le fichier, la position et le GTID du journal binaire au moment de la s
 sauvegarde ? @@{{p6_file:>{choices}}}@@
 """,
     """
-**Hint 1.** Open the small text files of `{physical}` with `cat` (end of section @@ref:backups@@). Two
-of them show the position: the one asked holds nothing else, a single line with the name of a binary log
-file, the position and the GTID.
+**Hint 1.** Open the small text files of `{physical}` with `cat` (end of section @@ref:backups@@) and look
+for the name of a binary log file, with a position and a GTID beside it. Two of them show the three: either
+one is a right answer.
 """: """
 **Indice 1.** Ouvrez les petits fichiers texte de `{physical}` avec `cat` (fin de la section
-@@ref:backups@@). Deux d'entre eux montrent la position : celui qui est demandé ne contient rien
-d'autre, une seule ligne avec le nom d'un fichier du journal binaire, la position et le GTID.
+@@ref:backups@@) et cherchez le nom d'un fichier du journal binaire, avec une position et un GTID à côté.
+Deux d'entre eux montrent les trois : l'un ou l'autre est une bonne réponse.
 """,
     'the script writes a complete compressed dump':
         'le script écrit une sauvegarde complète et compressée',
@@ -5825,18 +5851,20 @@ Section @@ref:performance@@. The developers complain about slow pages. `{log}` o
 slow query log (database `history`).
 
 1. Summarize it with `mariadb-dumpslow`.
-2. Add the indexes that let the three slow queries of the log use an index (`EXPLAIN`): the orders of one
+2. Add the indexes that let three of its four queries use an index (`EXPLAIN`): the orders of one
    customer since a date (one index for both conditions), a customer by its email (an email belongs to one
-   customer only: let the index enforce it), the sales lines of one book.
+   customer only: let the index enforce it), the sales lines of one book. Leave the fourth one, the count of
+   the orders of a status, as it is.
 """:
         """
 Section @@ref:performance@@. Les développeurs se plaignent de pages lentes. `{log}` sur `db1` est le journal
 des requêtes lentes d'hier (base `history`).
 
 1. Résumez-le avec `mariadb-dumpslow`.
-2. Ajoutez les index qui permettent aux trois requêtes lentes du journal d'utiliser un index (`EXPLAIN`) :
+2. Ajoutez les index qui permettent à trois de ses quatre requêtes d'utiliser un index (`EXPLAIN`) :
    les commandes d'un client depuis une date (un seul index pour les deux conditions), un client par son
    email (un email n'appartient qu'à un client : que l'index l'impose), les lignes de vente d'un livre.
+   Laissez la quatrième, le nombre de commandes d'un statut, comme elle est.
 """,
     """
 **Hint 1.** Section @@ref:performance@@: the options of `mariadb-dumpslow`, the columns of `EXPLAIN`,
@@ -5895,8 +5923,8 @@ Les trois index :
 """,
     """
 **Solution.** `mariadb-dumpslow -s t {log}`: the orders query comes first (Count: {count}), then the
-sales lines and the customers. Before the indexes, `EXPLAIN` gives `type: ALL` (every row read). In
-`history`:
+sales lines, the customers and the count by status (3 times, no index asked). Before the indexes, `EXPLAIN`
+gives `type: ALL` (every row read). In `history`:
 
 ```sql
 {sql}
@@ -5908,8 +5936,8 @@ query `ref`.
 """:
         """
 **Solution.** `mariadb-dumpslow -s t {log}` : la requête sur les commandes vient en premier (Count :
-{count}), puis les lignes de vente et les clients. Avant les index, `EXPLAIN` donne `type: ALL` (toutes les
-lignes lues). Dans `history` :
+{count}), puis les lignes de vente, les clients et le nombre par statut (3 fois, aucun index demandé). Avant
+les index, `EXPLAIN` donne `type: ALL` (toutes les lignes lues). Dans `history` :
 
 ```sql
 {sql}

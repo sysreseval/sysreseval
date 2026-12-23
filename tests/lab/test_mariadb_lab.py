@@ -89,9 +89,14 @@ def _files(ops, machine=None):
             if (machine is None or m == machine) and hasattr(op, 'filename')}
 
 
-def _simulate(lab, data, outputs, answers='final'):
+def _text(t, lang):
+    return t.resolve(lang) if hasattr(t, 'resolve') else str(t)
+
+
+def _simulate(lab, data, outputs, answers='final', fields=None):
     """Multi-pass grade() like run_tests(); *outputs*: (machine, command, step) → (stdout, code);
-    *answers*: the state whose cheat answers fill the forms (None: no answer)."""
+    *answers*: the state whose cheat answers fill the forms (None: no answer); *fields*: {field: value}
+    that replace some of them."""
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
     grade = lab.Grade(net_scheme=ns)
     grade._default_language = lab.default_language
@@ -103,6 +108,9 @@ def _simulate(lab, data, outputs, answers='final'):
         if keys is None:
             keys = current
             grade._answers = dict(grade.get_cheat_answers(answers) or {}) if answers else {}
+            for q_hash, stored in grade._answers.items():        # a form's answers are stored as JSON
+                form = json.loads(stored)
+                grade._answers[q_hash] = json.dumps({k: (fields or {}).get(k, v) for k, v in form.items()})
         else:
             assert current == keys, "the registered tests changed between two passes"
         if step > grade.max_step:
@@ -340,6 +348,92 @@ class TestGrade:
         assert len(calls) == len(hashes) == len(set(hashes)) == 12
 
 
+# mariadb-binlog around the faulty transaction of a project (0-3-37, from 10677 to 10944)
+DAY_BINLOG = """\
+# at 10520
+#261223 11:16:56 server id 3  end_log_pos 0 CRC32 0xda89e963  Query thread_id=8 exec_time=0 error_code=0 xid=0
+SET TIMESTAMP=1798024616/*!*/;
+UPDATE items SET quantity = quantity - 3 WHERE id = 30
+/*!*/;
+# at 10646
+#261223 11:16:56 server id 3  end_log_pos 10677 CRC32 0xff018e15  Xid = 190
+COMMIT/*!*/;
+# at 10677
+#261223 11:16:57 server id 3  end_log_pos 10719 CRC32 0x3d527daa  GTID 0-3-37 trans thread_id=9
+/*M!100001 SET @@session.gtid_seq_no=37*//*!*/;
+START TRANSACTION
+/*!*/;
+# at 10719
+#261223 11:16:57 server id 3  end_log_pos 0 CRC32 0xf1973537  Query thread_id=9 exec_time=0 error_code=0 xid=0
+SET TIMESTAMP=1798024617/*!*/;
+UPDATE items SET quantity = 0
+/*!*/;
+# at 10820
+#261223 11:16:57 server id 3  end_log_pos 0 CRC32 0x278af5af  Query thread_id=9 exec_time=0 error_code=0 xid=0
+SET TIMESTAMP=1798024617/*!*/;
+DELETE FROM movements
+/*!*/;
+# at 10913
+#261223 11:16:57 server id 3  end_log_pos 10944 CRC32 0x75dea0f3  Xid = 195
+COMMIT/*!*/;
+# at 10944
+#261223 11:16:59 server id 3  end_log_pos 10986 CRC32 0xf7d56639  GTID 0-3-38 trans thread_id=10
+/*M!100001 SET @@session.gtid_seq_no=38*//*!*/;
+START TRANSACTION
+/*!*/;
+# at 10986
+#261223 11:16:59 server id 3  end_log_pos 0 CRC32 0x6ca9b453  Query thread_id=10 exec_time=0 error_code=0 xid=0
+SET TIMESTAMP=1798024619/*!*/;
+INSERT INTO items VALUES (52,'WH-9298','Shipping box large',24,1.48)
+/*!*/;
+"""
+
+
+class TestTexts:
+    @staticmethod
+    def _questions(lab, data, lang):
+        """{hash: description} as an instructor reads it (hints and solutions included)."""
+        marker = Path(params.instructor_mode_marker_filename(_running_name()))
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        grade = _simulate(lab, data, _nothing, answers=None)
+        return {q.question_hash: _text(q.description, lang) for q in grade.get_questions_ordered()}
+
+    @staticmethod
+    def _greps(text):
+        """The options and the pattern of every `mariadb-binlog … | grep …` of *text*."""
+        return re.findall(r"mariadb-binlog \S+ \| (grep [-A-Z0-9 ]+'DELETE FROM movements')", text)
+
+    @staticmethod
+    def _positions(command):
+        """[(position, first words of the event)] of what *command* leaves of DAY_BINLOG."""
+        out = subprocess.run(['sh', '-c', command], input=DAY_BINLOG, capture_output=True, text=True).stdout
+        return re.findall(r'^# at (\d+)\n#.*?(GTID \S+|Query|Xid)', out, re.M)
+
+    @pytest.mark.parametrize('lang', ['en', 'fr'])
+    def test_the_commands_show_the_positions_of_the_recovery(self, lab, data, tmp_pub_dir, lang):
+        """The solutions and the last hints of part 7 and of its bonus: the position to stop at, and the one to
+        resume at, are in what their commands print."""
+        questions = self._questions(lab, data, lang)
+        part7, bonus = questions['242f92178aaccb46'], questions['dfec0a344838f438']
+        assert self._greps(part7) == ["grep -B14 'DELETE FROM movements'"] * 2          # the hint, the solution
+        assert len(self._greps(bonus)) == 2
+        for command in self._greps(part7):
+            assert self._positions(command)[0] == ('10677', 'GTID 0-3-37'), command
+        for command in self._greps(bonus):
+            assert self._positions(command)[-1] == ('10944', 'GTID 0-3-38'), command
+        solution = self._greps(lab.NetScheme.sol_pitr_text(True))
+        assert ('10677', 'GTID 0-3-37') in self._positions(solution[0])
+
+    @pytest.mark.parametrize('lang, level, queries', [
+        ('en', 'on `*.*`)', 'three of its four queries'), ('fr', 'sur `*.*`)', 'trois de ses quatre requêtes')])
+    def test_statements_say_what_the_grader_wants(self, lab, data, tmp_pub_dir, lang, level, queries):
+        """The level of the privileges of the dump account, the number of queries to look after."""
+        questions = self._questions(lab, data, lang)
+        assert level in questions['752e087f8940ef4e'].split('```')[0].split('2. ')[0]
+        assert queries in questions['63990e2896ec24d6'].split('```')[0]
+
+
 class TestReplay:
     """The outputs the grader read on s14 (tests/mock_data/mariadb/<kind>.json, extracted from the
     evaluation archives: {"data": the project's data_json, "outputs": {"<machine> <step>": {"<command>":
@@ -373,6 +467,48 @@ class TestReplay:
         grade = _simulate(lab, data, output)
         assert _lost(grade) == VARIANT_LOSSES
         assert _totals(grade) == (88, 0) == tuple(captured['total'])
+
+    @pytest.mark.parametrize('error, lost', [
+        # a leftover '%' account (or one dropped since the last restart): 1045 or 1698, from the names
+        ("ERROR 1698 (28000): Access denied for user 'shop'@'192.0.2.9'", set()),
+        ("ERROR 1045 (28000): Access denied for user 'shop'@'192.0.2.9' (using password: YES)", set()),
+        ("ERROR 2002 (HY000): Can't connect to server on '192.0.2.4' (115)", {'shop_refused_elsewhere'}),
+    ])
+    def test_the_refusals_of_the_server(self, lab, tmp_pub_dir, error, lost):
+        data, output, _ = self._replay(lab, 'final')
+
+        def changed(machine, command, step):
+            out, code = output(machine, command, step)
+            if machine == 'probe' and 'SELECT CURRENT_USER();' in command and ' -u shop ' in command:
+                assert '1130 - Host' in out
+                out = f"{error}\n\n===RC 1"
+            return out, code
+
+        assert _lost(_simulate(lab, data, changed)) == lost
+
+    @pytest.mark.parametrize('lines, lost', [
+        ('--plugin_load_add=simple_password_check\n--plugin_load_add=password_reuse_check\n', set()),
+        ('--plugin_load_add=password_reuse_check\n--plugin_load_add=simple_password_check\n', set()),
+        ('--plugin_load_add=password_reuse_check\n', {'db1_password_plugin'}),
+    ])
+    def test_two_password_plugins(self, lab, tmp_pub_dir, lines, lost):
+        data, output, _ = self._replay(lab, 'final')
+        line = '--plugin_load_add=simple_password_check\n'
+
+        def changed(machine, command, step):
+            out, code = output(machine, command, step)
+            return (out.replace(line, lines) if machine == 'db1' else out), code
+
+        assert _lost(_simulate(lab, data, changed)) == lost
+
+    @pytest.mark.parametrize('name, lost', [
+        ('mariadb_backup_binlog_info', set()), ('mariadb_backup_info', set()),
+        ('mariadb_backup_checkpoints', {'answer_p6_file'}), ('backup-my.cnf', {'answer_p6_file'}),
+    ])
+    def test_both_files_that_hold_the_position(self, lab, tmp_pub_dir, name, lost):
+        data, output, _ = self._replay(lab, 'final')
+        assert name in lab.P6_CHOICES
+        assert _lost(_simulate(lab, data, output, fields={'p6_file': name})) == lost
 
     def test_final_without_the_forms(self, lab, tmp_pub_dir):
         data, output, _ = self._replay(lab, 'final')

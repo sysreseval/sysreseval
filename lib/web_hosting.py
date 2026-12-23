@@ -219,6 +219,13 @@ _ERROR_RE = re.compile(r'^ERROR (\d+)(?: \([0-9A-Z]+\))?(?: at line \d+)?: ')
 _WRAPPED_RE = re.compile(r'cannot be verified: (\d+) - ')
 
 
+# How a server refuses an account on a machine it was not created for: 1130 when no account has the host of
+# the client; otherwise ('root'@'%' is there, or was dropped since the last restart or FLUSH PRIVILEGES) an
+# unknown account is refused as if it were another account of the server, picked from its name: 1045, or 1698
+# when that one has no password to check (unix_socket).
+REFUSED_ERRORS = (1045, 1130, 1698)
+
+
 @dataclass
 class SqlResult:
     """Rows of a query (lists of columns), the ``ERROR`` codes printed (a server error the client
@@ -231,6 +238,11 @@ class SqlResult:
     @property
     def ok(self) -> bool:
         return self.rc == 0 and not self.errors
+
+    @property
+    def refused(self) -> bool:
+        """Whether the server refused the account (:data:`REFUSED_ERRORS`)."""
+        return any(code in REFUSED_ERRORS for code in self.errors)
 
     def column(self, index: int = 0) -> List[str]:
         return [row[index] for row in self.rows if len(row) > index]

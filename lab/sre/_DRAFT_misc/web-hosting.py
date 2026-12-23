@@ -38,7 +38,7 @@ from typing import Dict, List
 
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
-from http_proxy import http_request
+from http_proxy import http_request, parse_nginx_upstreams
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from quic import nginx_directive_values
@@ -764,6 +764,7 @@ CREATE DATABASE shop CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 | `ERROR 2002 (HY000): Can't connect to server on '...'` (2003 on older clients) | nothing listens there (`bind-address`, stopped server, firewall) |
 | `ERROR 1130 (HY000): Host '...' is not allowed to connect` | no account at all for this client's host |
 | `ERROR 1045 (28000): Access denied for user` | wrong password, or an account of this host without this user |
+| `ERROR 1698 (28000): Access denied for user` | an account without a password to check (`root@localhost`: unix socket), or an account of this host without this user |
 | `ERROR 1044 / 1142` | connected, but no right on that database / table |
 
 Since MariaDB 11.4 the connections are encrypted by default: the server makes itself a certificate and the
@@ -918,7 +919,7 @@ the database (`mariadb -u ... -h ...` from the web server).
 | start now and at boot | `systemctl enable --now <unit>` |
 | apply a configuration | `apache2ctl configtest && systemctl reload apache2`, `nginx -t && systemctl reload nginx` |
 | enable a site / module / conf | `a2ensite`, `a2enmod`, `a2enconf` (and `a2dis*`) |
-| list the sites | `apache2ctl -S`, `nginx -T \\| grep server_name` |
+| list the sites | `apache2ctl -S`, `nginx -T | grep server_name` |
 | test a site | `curl -i http://www.example.test/`, `curl --connect-to ::192.0.2.10: ...` |
 | follow a log | `tail -f /var/log/apache2/error.log`, `journalctl -fu php8.4-fpm` |
 | PHP-FPM configuration test | `php-fpm8.4 -t` |
@@ -1211,6 +1212,25 @@ the database (`mariadb -u ... -h ...` from the web server).
                 f"CREATE DATABASE IF NOT EXISTS {SHOP_DB} CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;\n"
                 f"CREATE USER IF NOT EXISTS '{SHOP_USER}'@'{nginx}' IDENTIFIED BY '{d.shop_password}';\n"
                 f"GRANT SELECT, INSERT, UPDATE, DELETE ON {SHOP_DB}.* TO '{SHOP_USER}'@'{nginx}';\n")
+
+    def sol_nginx_blog(self) -> str:
+        return ("# /etc/nginx/conf.d/blog.conf\n"
+                "server {\n"
+                "    listen 80;\n"
+                f"    server_name {self.data.blog_host()};\n"
+                f"    root {BLOG_ROOT};\n"
+                "    index index.php;\n\n"
+                "    location / {\n"
+                "        try_files $uri $uri/ /index.php?$args;\n"
+                "    }\n"
+                "    location ~ \\.php$ {\n"
+                "        try_files $uri =404;\n"
+                f"        fastcgi_pass unix:/run/php/{FPM_UNIT}.sock;\n"
+                "        fastcgi_index index.php;\n"
+                "        include fastcgi_params;\n"
+                "        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n"
+                "    }\n"
+                "}\n")
 
     def sol_wp_sql(self) -> str:
         d = self.data
@@ -1868,8 +1888,9 @@ systemctl reload apache2
 {conf_a2}
 ```
 
-`a2ensite {a1} {a2}`, `apache2ctl configtest`, `systemctl reload apache2`; `apache2ctl -S` lists both names
-with their files. Test: `curl -i http://{a2}.test/about.html` (301 and `Location:`),
+`systemctl enable --now apache2` (if part 1 is not done), `a2ensite {a1} {a2}`, `apache2ctl configtest`,
+`systemctl reload apache2`; `apache2ctl -S` lists both names with their files. Test:
+`curl -i http://{a2}.test/about.html` (301 and `Location:`),
 `curl -i --connect-to ::{apache}: http://www.nosuchsite.test/` (the default site).
 """).format(conf_a1=ns.sol_apache_a1().rstrip(), conf_a2=ns.sol_apache_a2().rstrip(), a1=a1, a2=a2, apache=A)),
         )
@@ -2322,7 +2343,11 @@ this case too.
             cheat_answers={"final": q6_answers, "solve_part6": q6_answers},
         )
         php_n3 = r_n3.code == 200 and r_n3.field("HASH") == sha256_hex(d.salts["n3"])
-        socket_ok = any(values == [f"unix:{ns.fpm_socket()}"]
+        # fastcgi_pass to the socket itself, or to an upstream whose only server it is
+        pool_socket = [f"unix:{ns.fpm_socket()}"]
+        upstreams = {name: [member["address"] for member in members]
+                     for name, members in parse_nginx_upstreams(n_conf).items()}
+        socket_ok = any(pool_socket in (values, upstreams.get(" ".join(values)))
                         for values in nginx_directive_values(n_conf, "fastcgi_pass"))
         executed = sha256_hex(d.salts["shell"])
         self.add_grade_element(title=no_tr("app_php"), max_grade=2, grade_part=part6, grade=2 * int(php_n3),
@@ -2428,7 +2453,7 @@ SELECT user, host FROM mysql.user;
 
 `systemctl restart mariadb`; `ss -ltn` shows `0.0.0.0:3306`. From `nginx` the account works; from `cms`
 (another address) the client gets `1130 - Host '...' is not allowed to connect` once the leftovers are gone,
-inside an `ERROR 2002 ... before completion of TLS handshake` of the 11.8 client (`ERROR 1045` while
+inside an `ERROR 2002 ... before completion of TLS handshake` of the 11.8 client (`ERROR 1045` or `1698` while
 `root@'%'` exists: an account matches the host).
 """).format(sql=ns.sol_db_sql().rstrip(), cnf=ns.sol_db_cnf().rstrip(), db_name=SHOP_DB)),
         )
@@ -2472,7 +2497,7 @@ inside an `ERROR 2002 ... before completion of TLS handshake` of the 11.8 client
                                grade=2 * int(app_ok),
                                description=tr("the account {user} works from nginx").format(user=SHOP_USER))
         self.add_grade_element(title=no_tr("db_account_refused_elsewhere"), max_grade=2, grade_part=part7,
-                               grade=2 * int(app_ok and any(code in (1045, 1130) for code in far_sql.errors)),
+                               grade=2 * int(app_ok and far_sql.refused),
                                description=tr("the account {user} is refused from another machine")
                                .format(user=SHOP_USER))
         self.add_grade_element(title=no_tr("db_least_privilege"), max_grade=2, grade_part=part7,
@@ -2598,10 +2623,18 @@ rules). WordPress cannot write `.htaccess` in a directory owned by root: it prin
 {htaccess}
 ```
 
-With nginx: `root {root}; index index.php; location / {{ try_files $uri $uri/ /index.php?$args; }}` and the
-PHP location of section @@ref:nginx-php@@.
+With nginx (Apache stopped, no `.htaccess`):
+
+```nginx
+{nginx}
+```
+
+nginx runs as `nginx`, and the socket of Debian's pool belongs to `www-data`: the blog would answer **502**
+(section @@ref:nginx-php@@). In `{fpm_conf}/pool.d/www.conf`, set `listen.owner = nginx` and
+`listen.group = nginx`, then `systemctl enable {fpm} nginx`, `systemctl restart {fpm} nginx`.
 """).format(sql=ns.sol_wp_sql().rstrip(), root=BLOG_ROOT, conf=ns.sol_apache_blog().rstrip(), fpm=FPM_UNIT,
-            blog=blog, htaccess=ns.sol_wp_htaccess().rstrip())),
+            blog=blog, htaccess=ns.sol_wp_htaccess().rstrip(), nginx=ns.sol_nginx_blog().rstrip(),
+            fpm_conf=FPM_CONF)),
         )
         cms_mariadb = unit_state(cms_units, "mariadb")
         wp_privileges = parse_privileges(wp_sections, WP_USER)
@@ -3748,6 +3781,7 @@ CREATE DATABASE shop CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 | `ERROR 2002 (HY000): Can't connect to server on '...'` (2003 on older clients) | nothing listens there (`bind-address`, stopped server, firewall) |
 | `ERROR 1130 (HY000): Host '...' is not allowed to connect` | no account at all for this client's host |
 | `ERROR 1045 (28000): Access denied for user` | wrong password, or an account of this host without this user |
+| `ERROR 1698 (28000): Access denied for user` | an account without a password to check (`root@localhost`: unix socket), or an account of this host without this user |
 | `ERROR 1044 / 1142` | connected, but no right on that database / table |
 
 Since MariaDB 11.4 the connections are encrypted by default: the server makes itself a certificate and the
@@ -3820,6 +3854,7 @@ CREATE DATABASE shop CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 | `ERROR 2002 (HY000): Can't connect to server on '...'` (2003 avec les anciens clients) | rien n'écoute là (`bind-address`, serveur arrêté, pare-feu) |
 | `ERROR 1130 (HY000): Host '...' is not allowed to connect` | aucun compte pour l'hôte de ce client |
 | `ERROR 1045 (28000): Access denied for user` | mauvais mot de passe, ou un compte de cet hôte sans cet utilisateur |
+| `ERROR 1698 (28000): Access denied for user` | un compte sans mot de passe à vérifier (`root@localhost` : socket unix), ou un compte de cet hôte sans cet utilisateur |
 | `ERROR 1044 / 1142` | connecté, mais sans droit sur cette base / table |
 
 Depuis MariaDB 11.4 les connexions sont chiffrées par défaut : le serveur se fait un certificat et le client le
@@ -4092,7 +4127,7 @@ the database (`mariadb -u ... -h ...` from the web server).
 | start now and at boot | `systemctl enable --now <unit>` |
 | apply a configuration | `apache2ctl configtest && systemctl reload apache2`, `nginx -t && systemctl reload nginx` |
 | enable a site / module / conf | `a2ensite`, `a2enmod`, `a2enconf` (and `a2dis*`) |
-| list the sites | `apache2ctl -S`, `nginx -T \\| grep server_name` |
+| list the sites | `apache2ctl -S`, `nginx -T | grep server_name` |
 | test a site | `curl -i http://www.example.test/`, `curl --connect-to ::192.0.2.10: ...` |
 | follow a log | `tail -f /var/log/apache2/error.log`, `journalctl -fu php8.4-fpm` |
 | PHP-FPM configuration test | `php-fpm8.4 -t` |
@@ -4121,7 +4156,7 @@ le serveur web).
 | démarrer tout de suite et au boot | `systemctl enable --now <unité>` |
 | appliquer une configuration | `apache2ctl configtest && systemctl reload apache2`, `nginx -t && systemctl reload nginx` |
 | activer un site / module / conf | `a2ensite`, `a2enmod`, `a2enconf` (et `a2dis*`) |
-| lister les sites | `apache2ctl -S`, `nginx -T \\| grep server_name` |
+| lister les sites | `apache2ctl -S`, `nginx -T | grep server_name` |
 | tester un site | `curl -i http://www.example.test/`, `curl --connect-to ::192.0.2.10: ...` |
 | suivre un journal | `tail -f /var/log/apache2/error.log`, `journalctl -fu php8.4-fpm` |
 | tester la configuration de PHP-FPM | `php-fpm8.4 -t` |
@@ -4512,8 +4547,9 @@ systemctl reload apache2
 {conf_a2}
 ```
 
-`a2ensite {a1} {a2}`, `apache2ctl configtest`, `systemctl reload apache2`; `apache2ctl -S` lists both names
-with their files. Test: `curl -i http://{a2}.test/about.html` (301 and `Location:`),
+`systemctl enable --now apache2` (if part 1 is not done), `a2ensite {a1} {a2}`, `apache2ctl configtest`,
+`systemctl reload apache2`; `apache2ctl -S` lists both names with their files. Test:
+`curl -i http://{a2}.test/about.html` (301 and `Location:`),
 `curl -i --connect-to ::{apache}: http://www.nosuchsite.test/` (the default site).
 """: """
 **Solution.**
@@ -4526,8 +4562,9 @@ with their files. Test: `curl -i http://{a2}.test/about.html` (301 and `Location
 {conf_a2}
 ```
 
-`a2ensite {a1} {a2}`, `apache2ctl configtest`, `systemctl reload apache2` ; `apache2ctl -S` liste les deux noms
-avec leurs fichiers. Test : `curl -i http://{a2}.test/about.html` (301 et `Location:`),
+`systemctl enable --now apache2` (si la partie 1 n'est pas faite), `a2ensite {a1} {a2}`, `apache2ctl configtest`,
+`systemctl reload apache2` ; `apache2ctl -S` liste les deux noms avec leurs fichiers. Test :
+`curl -i http://{a2}.test/about.html` (301 et `Location:`),
 `curl -i --connect-to ::{apache}: http://www.nosuchsite.test/` (le site par défaut).
 """,
     "www.{a1}.test serves its site": "www.{a1}.test sert son site",
@@ -5267,7 +5304,7 @@ SELECT user, host FROM mysql.user;
 
 `systemctl restart mariadb`; `ss -ltn` shows `0.0.0.0:3306`. From `nginx` the account works; from `cms`
 (another address) the client gets `1130 - Host '...' is not allowed to connect` once the leftovers are gone,
-inside an `ERROR 2002 ... before completion of TLS handshake` of the 11.8 client (`ERROR 1045` while
+inside an `ERROR 2002 ... before completion of TLS handshake` of the 11.8 client (`ERROR 1045` or `1698` while
 `root@'%'` exists: an account matches the host).
 """: """
 **Solution.** `systemctl enable mariadb`, puis en root (`mariadb`, par la socket unix) :
@@ -5286,7 +5323,7 @@ SELECT user, host FROM mysql.user;
 `systemctl restart mariadb` ; `ss -ltn` montre `0.0.0.0:3306`. Depuis `nginx` le compte fonctionne ; depuis
 `cms` (une autre adresse) le client obtient `1130 - Host '...' is not allowed to connect` une fois les restes
 nettoyés, à l'intérieur d'un `ERROR 2002 ... before completion of TLS handshake` du client 11.8 (`ERROR 1045`
-tant que `root@'%'` existe : un compte correspond à l'hôte).
+ou `1698` tant que `root@'%'` existe : un compte correspond à l'hôte).
 """,
     "MariaDB is running and enabled at boot": "MariaDB tourne et est activé au boot",
     "MariaDB listens on the network": "MariaDB écoute sur le réseau",
@@ -5487,8 +5524,15 @@ rules). WordPress cannot write `.htaccess` in a directory owned by root: it prin
 {htaccess}
 ```
 
-With nginx: `root {root}; index index.php; location / {{ try_files $uri $uri/ /index.php?$args; }}` and the
-PHP location of section @@ref:nginx-php@@.
+With nginx (Apache stopped, no `.htaccess`):
+
+```nginx
+{nginx}
+```
+
+nginx runs as `nginx`, and the socket of Debian's pool belongs to `www-data`: the blog would answer **502**
+(section @@ref:nginx-php@@). In `{fpm_conf}/pool.d/www.conf`, set `listen.owner = nginx` and
+`listen.group = nginx`, then `systemctl enable {fpm} nginx`, `systemctl restart {fpm} nginx`.
 """: """
 **Solution** (Apache et PHP-FPM). `systemctl enable --now mariadb`, puis dans `mariadb` :
 
@@ -5516,8 +5560,15 @@ root : il affiche les règles à copier,
 {htaccess}
 ```
 
-Avec nginx : `root {root}; index index.php; location / {{ try_files $uri $uri/ /index.php?$args; }}` et la
-location PHP de la section @@ref:nginx-php@@.
+Avec nginx (Apache arrêté, pas de `.htaccess`) :
+
+```nginx
+{nginx}
+```
+
+nginx tourne sous `nginx`, et la socket du pool de Debian appartient à `www-data` : le blog répondrait **502**
+(section @@ref:nginx-php@@). Dans `{fpm_conf}/pool.d/www.conf`, mettez `listen.owner = nginx` et
+`listen.group = nginx`, puis `systemctl enable {fpm} nginx`, `systemctl restart {fpm} nginx`.
 """,
     "{wp_user}@localhost reaches the database {wp_db}": "{wp_user}@localhost atteint la base {wp_db}",
     "{wp_user} has rights on {wp_db} only": "{wp_user} n'a de droits que sur {wp_db}",

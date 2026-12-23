@@ -8,7 +8,7 @@ the standard input, ``-N -B``, the exit code after ``===RC``; :func:`web_hosting
 
 - passwords accepted by ``simple_password_check``: :func:`strong_password`;
 - option files: :data:`PRINT_DEFAULTS_CMD` (``my_print_defaults --mysqld``: what the server reads) →
-  :func:`parse_print_defaults`, :func:`option_true`, :func:`option_bytes`;
+  :func:`parse_print_defaults`, :func:`option_values`, :func:`option_true`, :func:`option_bytes`;
 - variables: :func:`variables_sql` → :func:`parse_variables`;
 - accounts: :data:`ACCOUNTS_SQL` → :func:`parse_accounts` (``mysql.global_priv``: plugin, empty
   authentication, locked accounts, roles); ``SHOW GRANTS``: :func:`parse_grants`;
@@ -33,7 +33,7 @@ import re
 import shlex
 import string
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from web_hosting import RC_SUFFIX, SqlResult, ini_bytes, split_rc, sql_str
 
@@ -95,17 +95,24 @@ def option_name(raw: str) -> str:
     return name[len("loose_"):] if name.startswith("loose_") else name
 
 
+def _option_lines(out: Optional[str]) -> Iterator[Tuple[str, Optional[str]]]:
+    for line in (out or "").splitlines():
+        line = line.strip()
+        if line.startswith("--"):
+            name, sep, value = line.partition("=")
+            yield option_name(name), value.strip() if sep else None
+
+
 def parse_print_defaults(out: Optional[str]) -> Dict[str, Optional[str]]:
     """``{option: value}`` of a :data:`PRINT_DEFAULTS_CMD` output (``None``: an option without value,
     such as ``--skip-name-resolve``); an option given twice keeps its last value, as the server does."""
-    options: Dict[str, Optional[str]] = {}
-    for line in (out or "").splitlines():
-        line = line.strip()
-        if not line.startswith("--"):
-            continue
-        name, sep, value = line.partition("=")
-        options[option_name(name)] = value.strip() if sep else None
-    return options
+    return dict(_option_lines(out))
+
+
+def option_values(out: Optional[str], name: str) -> List[str]:
+    """Every value the option *name* gets in a :data:`PRINT_DEFAULTS_CMD` output, in the order read: for an
+    option whose lines add up (``plugin_load_add``)."""
+    return [value for option, value in _option_lines(out) if option == name and value is not None]
 
 
 def option_true(options: Dict[str, Optional[str]], name: str) -> bool:

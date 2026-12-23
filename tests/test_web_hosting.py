@@ -183,6 +183,22 @@ class TestSql:
         unreachable = wh.parse_sql(_output('untouched', 'probe', 'SELECT name FROM products'))
         assert unreachable.errors == [2002]
 
+    @pytest.mark.parametrize('error, refused', [
+        ("ERROR 1045 (28000): Access denied for user 'shop'@'10.0.0.9' (using password: YES)", True),
+        ("ERROR 1698 (28000): Access denied for user 'shop'@'10.0.0.9'", True),
+        ("ERROR 1130 (HY000): Host '10.0.0.9' is not allowed to connect to this MariaDB server", True),
+        ("ERROR 2002 (HY000): Received error packet before completion of TLS handshake. The authenticity of the "
+         "following error cannot be verified: 1130 - Host '10.0.0.9' is not allowed to connect to this MariaDB "
+         "server", True),
+        ("ERROR 2002 (HY000): Can't connect to server on '10.0.0.4' (115)", False),
+        ("ERROR 1044 (42000): Access denied for user 'shop'@'10.0.0.9' to database 'shop'", False),
+    ])
+    def test_refused(self, error, refused):
+        assert wh.parse_sql(f"{error}\n\n===RC 1").refused is refused
+
+    def test_not_refused(self):
+        assert not wh.parse_sql("1\n\n===RC 0").refused and not wh.parse_sql('').refused
+
     def test_sections_captured(self):
         data = _data('final')
         nginx = data['ips']['nginx'].split('/')[0]

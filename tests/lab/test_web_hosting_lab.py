@@ -108,7 +108,10 @@ class World:
     """What the students did: *features* (``p1`` .. ``p8``, ``https``, ``hard``), plus variants for the
     negative tests: ``shop_anywhere`` (the account shop@'%'), ``socket_www_data`` (the pool's socket
     without listen.owner: 502), ``no_default_vhost`` (000-default.conf disabled), ``mod_php`` (part 4
-    without leaving mod_php), ``editor_allowed`` (no DISALLOW_FILE_EDIT)."""
+    without leaving mod_php), ``editor_allowed`` (no DISALLOW_FILE_EDIT); and for right work done otherwise:
+    ``refused_1698`` (the server names error 1698 to the account it does not know, as while 'root'@'%' is
+    remembered), ``upstream`` (fastcgi_pass to an upstream whose server is the socket of the pool;
+    ``upstream_www``: the one of Debian's pool)."""
 
     def __init__(self, ns, features, variants=()):
         self.ns = ns
@@ -298,6 +301,8 @@ class World:
                 return "ERROR 2002 (HY000): Can't connect to server on 'x' (115)\n\n===RC 1", 0
             if machine == 'nginx' or 'shop_anywhere' in self.v:
                 return d.token_product() + "\n" + RC0, 0
+            if 'refused_1698' in self.v:
+                return f"ERROR 1698 (28000): Access denied for user 'shop'@'{d.ip('probe')}'\n\n===RC 1", 0
             return ("ERROR 2002 (HY000): Received error packet before completion of TLS handshake. The authenticity "
                     f"of the following error cannot be verified: 1130 - Host '{d.ip('probe')}' is not allowed to "
                     "connect to this MariaDB server\n\n===RC 1"), 0
@@ -333,6 +338,10 @@ class World:
                     else 'tail: cannot open the file\n'), 0
         if machine == 'nginx' and command.startswith('nginx -T'):
             sock = self.ns.fpm_socket() if 'p6' in f else '/run/php/php8.4-fpm.sock'
+            if self.v & {'upstream', 'upstream_www'}:
+                server = sock if 'upstream' in self.v else '/run/php/php8.4-fpm.sock'
+                return f"nginx: configuration file /etc/nginx/nginx.conf test is successful\n" \
+                       f"upstream app {{\n    server unix:{server};\n}}\n        fastcgi_pass app;\n", 0
             return f"nginx: configuration file /etc/nginx/nginx.conf test is successful\n" \
                    f"        fastcgi_pass unix:{sock};\n", 0
         if machine == 'db' and command.startswith('ss '):
@@ -637,6 +646,9 @@ class TestGrading:
         ('mod_php', {'fpm_used', 'apache_mpm_event', 'fpm_memory_limit', 'fpm_upload_size', 'fpm_timezone',
                      'https_http2'}),
         ('editor_allowed', {'hardening_file_edit'}),
+        ('refused_1698', set()),
+        ('upstream', set()),
+        ('upstream_www', {'app_pool_socket'}),
     ])
     def test_variants(self, lab, data, tmp_pub_dir, variant, lost):
         grade, _ = _simulate(lab, data, tmp_pub_dir, variants={variant})
@@ -711,6 +723,32 @@ class TestTexts:
         course = _text(lab.NetScheme(data=lab.Data.generate(), running_lab_name=_running_name()).informations, lang)
         for name in lab.SITE_POOL:
             assert not re.search(rf'\b{name}\.test\b', course), name
+
+    @pytest.mark.parametrize('lang', ['en', 'fr'])
+    def test_commands_of_the_memo_can_be_copied(self, lab, data, lang):
+        """The rendered table: the pipe inside a command neither splits the row nor keeps a backslash."""
+        from SRE.instructor_text import markdown_to_html
+        course = _text(lab.NetScheme(data=data, running_lab_name=_running_name()).informations, lang)
+        html = markdown_to_html(course)
+        assert '<code>nginx -T | grep server_name</code>' in html and '\\|' not in html
+
+    @pytest.mark.parametrize('lang', ['en', 'fr'])
+    def test_solutions_that_stand_alone(self, lab, data, tmp_pub_dir, lang):
+        """Part 2 starts Apache before it reloads it; the blog served by nginx: a whole server block, and the
+        socket of Debian's pool given to nginx (502 otherwise)."""
+        grade, ns = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
+        texts = [_text(q.description, lang) for q in grade.get_questions_ordered()]
+        vhosts = next(t for t in texts if ns.sol_apache_a2().rstrip() in t)
+        solution = vhosts[vhosts.rindex('**Solution.**'):]
+        assert 0 < solution.index('systemctl enable --now apache2') < solution.index('systemctl reload apache2')
+        blog = next(t for t in texts if ns.sol_apache_blog().rstrip() in t)
+        solution = blog[blog.rindex(ns.sol_nginx_blog().rstrip()):]
+        for value in (f'{lab.FPM_CONF}/pool.d/www.conf', 'listen.owner = nginx', 'listen.group = nginx',
+                      f'systemctl restart {lab.FPM_UNIT} nginx'):
+            assert value in solution, value
+        config = ns.sol_nginx_blog()
+        assert config.count('{') == config.count('}') and f'server_name {data.blog_host()};' in config
+        assert f'fastcgi_pass unix:/run/php/{lab.FPM_UNIT}.sock;' in config
 
     def test_english_identifiers(self, lab):
         for name in [*lab.NetScheme._machine_specs, *lab.NetScheme._topology, *SOLVE_STATE.values(), 'final',

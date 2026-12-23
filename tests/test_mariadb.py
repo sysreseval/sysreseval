@@ -91,6 +91,14 @@ class TestOptionFiles:
         assert md.option_bytes(options, 'max_allowed_packet') == 32 * 1024 * 1024
         assert md.option_bytes(options, 'innodb_buffer_pool_size') is None
 
+    def test_an_option_whose_lines_add_up(self):
+        text = ("--plugin_load_add=simple_password_check\n--plugin-load-add=password_reuse_check\n"
+                "--skip_name_resolve\n--max_connections=375\n")
+        assert md.option_values(text, 'plugin_load_add') == ['simple_password_check', 'password_reuse_check']
+        assert md.parse_print_defaults(text)['plugin_load_add'] == 'password_reuse_check'
+        assert md.option_values(text, 'skip_name_resolve') == [] == md.option_values(text, 'plugin_load')
+        assert md.option_values('', 'plugin_load_add') == [] == md.option_values(None, 'plugin_load_add')
+
     def test_captured(self):
         options = md.parse_print_defaults(_output('final', 'db2', 'my_print_defaults'))
         assert options['server_id'] == '2' and md.option_true(options, 'read_only')
