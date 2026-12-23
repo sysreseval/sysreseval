@@ -6,7 +6,8 @@
 //   browser are one row; another browser, another device or a private window is another row)
 //   with the user, the kind of browser and its system, since when it is connected and the
 //   pages it shows — a project page as a link to that project, any other page as its path; a
-//   tab left open on a project that is closed, or whose host is off, is greyed, without a link.
+//   tab left open on a project that is closed, or whose host is off, says so in bold, without
+//   a link, and the row of its browser is red.
 //   The Address column (the client address) is for the administrators: the portal sends the
 //   addresses to nobody else, and the column is hidden for the other instructors.
 // The text filter and the group select of the page apply to both tables; each table is sorted
@@ -128,7 +129,7 @@ export function createClientsView(root, {groupsEnabled = false} = {}) {
       const label = pageLabel(page);
       const note = pageNote(page);
       if (note) {
-        cell.append(el('div', {class: 'muted', title: page.host}, `${label} – ${note}`));
+        cell.append(el('div', {class: 'gone', title: page.host}, `${label} – ${note}`));
         continue;
       }
       cell.append(el('div', {}, page.host && page.rln
@@ -140,7 +141,8 @@ export function createClientsView(root, {groupsEnabled = false} = {}) {
 
   function webRow(row) {
     const system = row.system ? (row.mobile ? format(_('{system} (mobile)'), {system: row.system}) : row.system) : '';
-    return el('tr', {},
+    const gone = Array.isArray(row.pages) && row.pages.some((page) => pageNote(page) !== '');
+    return el('tr', {class: gone ? 'row-gone' : ''},
       el('td', {}, row.login || ''),
       el('td', {}, row.fullname || ''),
       el('td', {hidden: !groupsEnabled}, row.group || ''),

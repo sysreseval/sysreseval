@@ -494,6 +494,7 @@ table.grid.watch td.actions, table.grid.pool td.actions { white-space: nowrap; }
 table.grid.watch td.actions .button, table.grid.watch td.actions button,
 table.grid.pool td.actions .button, table.grid.pool td.actions button { margin-right: 4px; }
 table.grid tr.row-errors td { background-color: var(--fail-bg); }
+table.grid tr.row-gone td { background-color: var(--fail-bg); }        /* a browser left on a project that is gone (the Clients view) */
 table.grid tr.row-stale td { background-color: var(--debug-bg); }
 table.grid tr.row-open td { background-color: var(--ok-light-bg); }   /* a session still open (the History page) */
 /* every other row lightly tinted (the tables of the Watch, Pool and History pages): a layer over
@@ -512,6 +513,7 @@ table.grid.striped tbody tr:nth-child(even) td { background-image: linear-gradie
 .watch-clients h2 { margin: 12px 8px 4px; font-size: 1.1em; }
 .watch-clients h2 .muted { font-weight: normal; font-size: 12px; }
 table.grid.clients td.pages a { white-space: nowrap; }
+table.grid.clients td.pages .gone { font-weight: bold; }
 /* the dialogs of the Watch page: the last evaluation of a project, the summary of a lab (for
    the rows shown, or for one student group) */
 table.grid.watch tbody tr[data-rln] { cursor: pointer; }

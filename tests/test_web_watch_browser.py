@@ -411,15 +411,25 @@ class TestClientsView:
 
 
 # the pages of the browsers that lead nowhere any more: their text and the links in them
-STALE_PAGES = ("[...document.querySelectorAll('#watch-web td.pages .muted')]"
+STALE_PAGES = ("[...document.querySelectorAll('#watch-web td.pages .gone')]"
                ".map((d) => [d.textContent, d.querySelectorAll('a').length])")
+# the colour of the row of each browser: {login: whether every cell is drawn in the red of the errors}
+RED_ROWS = """(() => {
+  const probe = document.createElement('div');
+  probe.style.backgroundColor = 'var(--fail-bg)';
+  document.body.append(probe);
+  const red = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return Object.fromEntries([...document.querySelectorAll('#watch-web tbody tr')].map((tr) =>
+    [tr.children[0].textContent, [...tr.children].every((td) => getComputedStyle(td).backgroundColor === red)]));
+})()"""
 
 
 class TestAPageLeftOnAClosedProject:
     def test_the_browser_stays_without_a_link(self, tmp_path):
         """The project of the page of a student is closed, then its host goes off, the tab left
-        open all the time: the browser stays in the Clients view, its page is greyed, says why
-        and links to nothing."""
+        open all the time: the browser stays in the Clients view, its row is red, its page says
+        why and links to nothing; the rows of the others keep their colour."""
         from urllib.parse import quote
 
         async def go():
@@ -432,6 +442,10 @@ class TestAPageLeftOnAClosedProject:
                 await page.wait_for(f"{TABS}.includes('informations')", what="the tabs of the project")
                 await watch.wait_for(f"{PAGE_LINKS}.length === 1", timeout=15.0, what="the link to the project")
                 assert await watch.evaluate(PAGE_LINKS) == [project_path] and await watch.evaluate(STALE_PAGES) == []
+                assert await watch.evaluate(RED_ROWS) == {'alice': False, 'prof': False}
+                # a second tab of her browser, on a page that stays good
+                other = await browser.page(f'{student_url}/projects', new_window=True)
+                await other.wait_for("document.getElementById('projects') !== null", what="the Projects page of alice")
 
                 resp = await h.client.delete(f'/api{project_path}', headers={**ALICE, **P.CSRF})
                 assert resp.status in (200, 204), await resp.text()
@@ -439,6 +453,7 @@ class TestAPageLeftOnAClosedProject:
                 await watch.wait_for(f"{STALE_PAGES}.length === 1", timeout=15.0, what="the page said closed")
                 assert await watch.evaluate(STALE_PAGES) == [['sre/dhcp.py (alice) – closed', 0]]
                 assert await watch.evaluate(PAGE_LINKS) == []
+                assert await watch.evaluate(RED_ROWS) == {'alice': True, 'prof': False}
                 assert sorted(row[0] for row in await watch.evaluate(WEB_ROWS)) == ['alice', 'prof']
                 # the text filter finds it by that word
                 await watch.evaluate(type_filter('closed'))
@@ -450,6 +465,11 @@ class TestAPageLeftOnAClosedProject:
                 await watch.wait_for(f"({STALE_PAGES}[0] || [''])[0] === 'sre/dhcp.py (alice) – a01 is off'",
                                      timeout=20.0, what="the page said its host is off")
                 assert await watch.evaluate(PAGE_LINKS) == []
+                assert await watch.evaluate(RED_ROWS) == {'alice': True, 'prof': False}
+                # the page is closed, the other tab stays: the row takes its colour back
+                await page.close()
+                await watch.wait_for(f"{STALE_PAGES}.length === 0", timeout=15.0, what="the stale tab closed")
+                assert await watch.evaluate(RED_ROWS) == {'alice': False, 'prof': False}
         P.run(go())
 
 
