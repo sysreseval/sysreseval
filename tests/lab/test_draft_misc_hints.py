@@ -35,7 +35,7 @@ _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
 
 _DIR = _REPO / 'lab' / 'sre' / '_DRAFT_misc'
-WITHOUT_HINTS = ('web-attacks.py',)                  # no hint written yet: a lab leaves this list with its hints
+WITHOUT_HINTS = ()                                   # every lab of the directory now has hints; a hint-less lab goes here
 LABS = sorted(p.name for p in _DIR.glob('*.py') if p.name not in WITHOUT_HINTS)
 LABELS = {'fr': 'Indice', 'en': 'Hint', 'de': 'Hinweis'}
 LEVELS = (1, 2, 3)
