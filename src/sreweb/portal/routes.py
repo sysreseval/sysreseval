@@ -7,6 +7,7 @@ import contextlib
 import hmac
 import json
 import logging
+import time
 import urllib.parse
 from dataclasses import replace
 
@@ -16,7 +17,7 @@ from aiohttp import web, WSMsgType
 from . import auth_anon, session as S
 from .accesslog import AccessLog, ACCESS_KEY, ALL_EVENTS, LOGIN_EVENTS, MAX_USER_AGENT
 from .basepath import route_pattern, strip_base
-from .clients import annotate_projects, local_clients, web_clients
+from .clients import annotate_projects, local_clients, page_state, web_clients
 from .accesshistory import (parse_filters, session_filters, session_of_row, session_of_visit, visit_matches, resolve_group,
                             UNLOGGED_FILTERS, HistoryError)
 from .accessstats import statistics_window, statistics_query, compute_statistics, MAX_ROWS
@@ -1174,12 +1175,18 @@ class Routes:
         """Instructors: who is connected (the Clients view of the Watch page).  ``local``: the
         users in the Qt GUI of a pool host, as the agents report them; ``web``: the browsers
         connected to the portal, one row per browser with its kind and the pages it shows
-        (``clients.py``).  The names and the groups are completed from the directory as for
+        (``clients.py``), a project page that leads nowhere any more told by its ``state``
+        (the project closed, its host off: a tab may stay open for days on one), from the last
+        status of the hosts.  The names and the groups are completed from the directory as for
         ``/api/watch``.  The client addresses (``addrs``) go to the administrators only, as
         those of the History page: the rows of another instructor do not carry the key."""
         identity = self._require_instructor(request)
         local = local_clients(self.pool.gui_users())
-        browsers = web_clients(self.presence.sockets(), visit_of=self.access.visits.get)
+        # the sockets are dated by the clock of the presence, the statuses by the monotonic one
+        behind = self.presence.clock() - time.monotonic()
+        browsers = web_clients(self.presence.sockets(), visit_of=self.access.visits.get,
+                               state_of=lambda host, rln, since: page_state(self.pool.status.get(host), rln,
+                                                                            since - behind))
         if not identity.administrator:
             for row in browsers:
                 del row['addrs']

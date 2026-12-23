@@ -689,6 +689,9 @@ msgstr "Die Seiten, die der Browser anzeigt, eine pro Reiter"
 msgid "{n} page(s) open"
 msgstr "{n} Seite(n) geöffnet"
 
+msgid "{host} is off"
+msgstr "{host} ist aus"
+
 msgid "{system} (mobile)"
 msgstr "{system} (mobil)"
 

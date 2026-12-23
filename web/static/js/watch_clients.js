@@ -5,7 +5,8 @@
 // - Web portal: the browsers connected to the portal, one row per browser (the tabs of one
 //   browser are one row; another browser, another device or a private window is another row)
 //   with the user, the kind of browser and its system, since when it is connected and the
-//   pages it shows — a project page as a link to that project, any other page as its path.
+//   pages it shows — a project page as a link to that project, any other page as its path; a
+//   tab left open on a project that is closed, or whose host is off, is greyed, without a link.
 //   The Address column (the client address) is for the administrators: the portal sends the
 //   addresses to nobody else, and the column is hidden for the other instructors.
 // The text filter and the group select of the page apply to both tables; each table is sorted
@@ -32,6 +33,16 @@ export function pageLabel(page) {
   return `${parts.slice(1, -1).join('@@@').replace(/@/g, '/')} (${parts[parts.length - 1]})`;
 }
 
+// Why a project page leads nowhere any more, as the portal tells it (page.state): the project
+// is closed, or its host is off; '' for every other page.
+export function pageNote(page) {
+  switch (page && page.state) {
+    case 'closed': return _('closed');
+    case 'host_off': return format(_('{host} is off'), {host: page.host});
+    default: return '';
+  }
+}
+
 // "Firefox 131", "Firefox" without a version, '' for an unknown program
 export function browserText(row) {
   if (!row.browser) {
@@ -43,7 +54,7 @@ export function browserText(row) {
 // the words a row is searched by the text filter
 export function clientHaystack(row) {
   const names = [...rowGroupKeys(row)].map((key) => parseKey(key).name);
-  const pages = Array.isArray(row.pages) ? row.pages.map(pageLabel) : [];
+  const pages = Array.isArray(row.pages) ? row.pages.flatMap((page) => [pageLabel(page), pageNote(page)]) : [];
   const addrs = Array.isArray(row.addrs) ? row.addrs : [];
   return [row.host, row.login, row.fullname, row.group, ...names, row.role, browserText(row), row.system,
           ...addrs, ...pages].filter(Boolean).join(' ').toLowerCase();
@@ -115,6 +126,11 @@ export function createClientsView(root, {groupsEnabled = false} = {}) {
       // a link only to a project page, built from its host and name: never from the raw path,
       // which is what the browser said
       const label = pageLabel(page);
+      const note = pageNote(page);
+      if (note) {
+        cell.append(el('div', {class: 'muted', title: page.host}, `${label} – ${note}`));
+        continue;
+      }
       cell.append(el('div', {}, page.host && page.rln
         ? el('a', {href: projectUrl(page.host, page.rln), title: page.host}, label)
         : label));

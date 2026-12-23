@@ -2988,7 +2988,10 @@ What an instructor gets:
     (login, name, group, role), the browser and its version, its system (with *mobile* for a
     phone or a tablet; the full `User-Agent` as the tooltip), since when it is connected (the
     start of its session) and the pages it shows — a project page as a link to that project,
-    named by its lab and its owner, any other page by its path. The tabs and windows of one
+    named by its lab and its owner, any other page by its path. A tab may stay open long after
+    its project: the page of a project that is closed, or whose host is off, is greyed and
+    says so, without a link (the browser is connected all the same, and the Projects view has
+    no such project). The tabs and windows of one
     browser are one row listing their pages; a second browser, another device or a private
     window is another row, so a user connected twice has two rows. The portal tells the
     browsers apart by a random identifier each one keeps in its local storage and sends with

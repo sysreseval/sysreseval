@@ -687,6 +687,9 @@ msgstr "Les pages affichées par le navigateur, une par onglet"
 msgid "{n} page(s) open"
 msgstr "{n} page(s) ouverte(s)"
 
+msgid "{host} is off"
+msgstr "{host} est éteinte"
+
 msgid "{system} (mobile)"
 msgstr "{system} (mobile)"
 

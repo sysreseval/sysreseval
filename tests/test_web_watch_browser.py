@@ -410,6 +410,49 @@ class TestClientsView:
         P.run(go())
 
 
+# the pages of the browsers that lead nowhere any more: their text and the links in them
+STALE_PAGES = ("[...document.querySelectorAll('#watch-web td.pages .muted')]"
+               ".map((d) => [d.textContent, d.querySelectorAll('a').length])")
+
+
+class TestAPageLeftOnAClosedProject:
+    def test_the_browser_stays_without_a_link(self, tmp_path):
+        """The project of the page of a student is closed, then its host goes off, the tab left
+        open all the time: the browser stays in the Clients view, its page is greyed, says why
+        and links to nothing."""
+        from urllib.parse import quote
+
+        async def go():
+            async with browser_of(tmp_path, ALICE) as (h, browser, url, student_url):
+                await start(h, ALICE)
+                rln = (await (await h.client.get('/api/watch', headers=PROF)).json())[0]['running_lab_name']
+                project_path = f'/projects/a01/{quote(rln, safe="")}'
+                watch = await browser.page(f'{url}/watch?view=clients')
+                page = await browser.page(f'{student_url}{project_path}', new_window=True)
+                await page.wait_for(f"{TABS}.includes('informations')", what="the tabs of the project")
+                await watch.wait_for(f"{PAGE_LINKS}.length === 1", timeout=15.0, what="the link to the project")
+                assert await watch.evaluate(PAGE_LINKS) == [project_path] and await watch.evaluate(STALE_PAGES) == []
+
+                resp = await h.client.delete(f'/api{project_path}', headers={**ALICE, **P.CSRF})
+                assert resp.status in (200, 204), await resp.text()
+                await page.wait_for("!document.getElementById('closed-banner').hidden", what="the page told of the close")
+                await watch.wait_for(f"{STALE_PAGES}.length === 1", timeout=15.0, what="the page said closed")
+                assert await watch.evaluate(STALE_PAGES) == [['sre/dhcp.py (alice) – closed', 0]]
+                assert await watch.evaluate(PAGE_LINKS) == []
+                assert sorted(row[0] for row in await watch.evaluate(WEB_ROWS)) == ['alice', 'prof']
+                # the text filter finds it by that word
+                await watch.evaluate(type_filter('closed'))
+                await watch.wait_for(f"{WEB_ROWS}.length === 1", what="the browser on a closed project")
+                assert (await watch.evaluate(WEB_ROWS))[0][0] == 'alice'
+                await watch.evaluate(type_filter(''))
+
+                await h.agent_server.close()
+                await watch.wait_for(f"({STALE_PAGES}[0] || [''])[0] === 'sre/dhcp.py (alice) – a01 is off'",
+                                     timeout=20.0, what="the page said its host is off")
+                assert await watch.evaluate(PAGE_LINKS) == []
+        P.run(go())
+
+
 # the owner and the Engine cell of each row, in the order of the table
 ENGINES = ("[...document.querySelectorAll('#watch tbody tr')].filter((tr) => tr.querySelector('td.engine'))"
            ".map((tr) => [tr.children[2].textContent, tr.querySelector('td.engine').textContent])")

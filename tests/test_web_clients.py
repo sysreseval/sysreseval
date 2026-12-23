@@ -8,6 +8,7 @@ import pytest
 
 from sreweb.identity import Identity
 from sreweb.portal import clients as C
+from sreweb.portal import pool as PO
 from sreweb.portal import presentation as PR
 
 from test_web_presentation import Clock, FakeWatcher
@@ -50,6 +51,41 @@ class TestPageProject:
                                       f'/present/{ALICE_RLN}', '/projects/a01/1@@@x%2Fy@@@alice'])
     def test_any_other_page(self, page):
         assert C.page_project(page) is None
+
+
+def status_of(*names, polled_at=100.0, **kwargs):
+    return PO.HostStatus(reachable=True, project_names=list(names), polled_at=polled_at, **kwargs)
+
+
+class TestPageState:
+    """Whether the page of a project still leads to it: what the host last told."""
+
+    def test_a_project_that_runs(self):
+        assert C.page_state(status_of(BOB_RLN, ALICE_RLN), ALICE_RLN, 50.0) == ''
+
+    def test_a_project_no_longer_on_its_host(self):
+        assert C.page_state(status_of(BOB_RLN), ALICE_RLN, 50.0) == C.PAGE_CLOSED
+        assert C.page_state(status_of(), ALICE_RLN, 50.0) == C.PAGE_CLOSED
+
+    def test_a_host_that_does_not_answer(self):
+        assert C.page_state(PO.HostStatus(error='refused', polled_at=100.0), ALICE_RLN, 50.0) == C.PAGE_HOST_OFF
+        assert C.page_state(PO.HostStatus(error='refused', polled_at=100.0), ALICE_RLN, 150.0) == C.PAGE_HOST_OFF
+
+    def test_a_host_gone_from_the_pool(self):
+        assert C.page_state(None, ALICE_RLN, 50.0) == C.PAGE_CLOSED
+
+    def test_a_page_newer_than_the_status(self):
+        """A project just created: the status asked before its page was opened does not name it."""
+        assert C.page_state(status_of(), ALICE_RLN, 100.0) == ''
+        assert C.page_state(status_of(), ALICE_RLN, 101.0) == ''
+        assert C.page_state(status_of(), ALICE_RLN, 99.9) == C.PAGE_CLOSED
+
+    def test_nothing_is_said_without_a_whole_list(self):
+        older = PO.HostStatus(reachable=True, polled_at=100.0)            # an agent that sends no names
+        assert older.project_names is None and C.page_state(older, ALICE_RLN, 50.0) == ''
+        names = [f'20261118091203@@@sre@dhcp.py@@@u{i}' for i in range(PO.MAX_PROJECT_NAMES)]
+        assert C.page_state(status_of(*names), ALICE_RLN, 50.0) == ''     # maybe cut there
+        assert C.page_state(status_of(*names[1:]), ALICE_RLN, 50.0) == C.PAGE_CLOSED
 
 
 class TestPresenceSockets:
@@ -146,6 +182,35 @@ class TestWebClients:
             add(presence, ALICE, '/projects', client=ID_A)
         row, = C.web_clients(presence.sockets())
         assert row['tabs'] == 2 and [page['path'] for page in row['pages']] == ['/projects']
+
+    def test_the_state_of_a_project_page(self):
+        """A project page that leads nowhere carries its state; the others keep their three keys."""
+        _clock, presence = presence_at()
+        for page in ('/projects', page_of('a01', ALICE_RLN), page_of('a02', BOB_RLN), page_of('a03', PROF_RLN)):
+            add(presence, ALICE, page, client=ID_A)
+        states = {('a01', ALICE_RLN): '', ('a02', BOB_RLN): C.PAGE_CLOSED, ('a03', PROF_RLN): C.PAGE_HOST_OFF}
+        row, = C.web_clients(presence.sockets(), state_of=lambda host, rln, since: states[(host, rln)])
+        assert row['tabs'] == 4 and row['pages'] == [
+            {'path': '/projects', 'host': None, 'rln': None},
+            {'path': page_of('a01', ALICE_RLN), 'host': 'a01', 'rln': ALICE_RLN},
+            {'path': page_of('a02', BOB_RLN), 'host': 'a02', 'rln': BOB_RLN, 'state': 'closed'},
+            {'path': page_of('a03', PROF_RLN), 'host': 'a03', 'rln': PROF_RLN, 'state': 'host_off'}]
+
+    def test_the_state_is_asked_for_the_newest_tab_of_a_page(self):
+        clock, presence = presence_at()
+        oldest = add(presence, ALICE, page_of('a01', ALICE_RLN), client=ID_A)
+        clock.now += 60
+        add(presence, ALICE, page_of('a01', ALICE_RLN), client=ID_A)
+        clock.now += 60
+        add(presence, ALICE, '/projects', client=ID_A)                    # newer, but another page
+        asked = []
+        C.web_clients(presence.sockets(), state_of=lambda *args: asked.append(args) or '')
+        assert asked == [('a01', ALICE_RLN, 1060.0)]
+        asked.clear()
+        presence.remove(oldest)                                           # whatever the order of the sockets
+        presence.add(ALICE, page_of('a01', ALICE_RLN), FakeWatcher(), client=ID_A).since = 1010.0
+        C.web_clients(presence.sockets(), state_of=lambda *args: asked.append(args) or '')
+        assert asked == [('a01', ALICE_RLN, 1060.0)]
 
     def test_away_pages(self):
         """A page left (kept by the browser in its back/forward cache) is not shown, and a

@@ -1807,6 +1807,59 @@ class TestInstructorThroughThePortal:
         before = [{'owner': 'alice', 'group': ''}, {'owner': 'alice', 'group': 'G', 'fullname': 'alice', 'managed': False}]
         assert run(complete_owners([dict(r) for r in before], failing)) == before
 
+    def test_a_client_left_on_a_project_that_is_gone(self, tmp_path):
+        """A tab left open on a project says so for ever: the Clients view tells that the project
+        is closed, then that its host is off, from the last status of the host, as the Projects
+        view, which lists neither; the browser stays listed."""
+        import urllib.parse
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=PROXY_OVER) as h:
+                pool = h.portal.pool
+                alice, prof = who('alice', 'Alice'), who('prof', 'Prof', groups=TEACHERS)
+
+                async def page_of_alice():
+                    rows = (await (await h.client.get('/api/watch/clients', headers=prof)).json())['web']
+                    row, = [r for r in rows if r['login'] == 'alice']
+                    page, = row['pages']
+                    return page
+
+                async def projects():
+                    return [r['running_lab_name'] for r in await (await h.client.get('/api/watch', headers=prof)).json()]
+
+                # the statuses asked by hand from here: the polls of the portal would come in between
+                asked = pool.refresh_host
+                host = pool.hosts['a01']
+
+                async def kept(host):
+                    return pool.status[host.name]
+                pool.refresh_host = kept
+                resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'}, headers={**alice, **CSRF})
+                rln = [json.loads(l) for l in (await resp.text()).splitlines()][-1]['running_lab_name']
+                page = {'path': f'/projects/a01/{urllib.parse.quote(rln, safe="")}', 'host': 'a01', 'rln': rln}
+                ws = await h.client.ws_connect('/api/presence/ws', params={'page': page['path']}, headers=alice)
+                while not h.portal.presence.sockets():
+                    await asyncio.sleep(0.02)
+                # just created: the last status does not name it, and was asked before the page was opened
+                assert rln not in pool.status['a01'].project_names
+                assert await page_of_alice() == page
+                await asked(host)
+                assert rln in pool.status['a01'].project_names
+                assert await page_of_alice() == page and await projects() == [rln]
+                # closed, its page still open in the browser
+                resp = await h.client.delete(f'/api/projects/a01/{urllib.parse.quote(rln, safe="")}',
+                                             headers={**alice, **CSRF})
+                assert resp.status in (200, 204), await resp.text()
+                await asked(host)
+                assert await page_of_alice() == {**page, 'state': 'closed'} and await projects() == []
+                # ... then the host goes off
+                await h.agent_server.close()
+                await asked(host)
+                assert not pool.status['a01'].reachable
+                assert await page_of_alice() == {**page, 'state': 'host_off'} and await projects() == []
+                await ws.close()
+        run(go())
+
     def test_clients_of_the_watch_page(self, tmp_path, monkeypatch):
         """The Clients view: one row per browser connected to the portal (the tabs of a browser
         are one row, told by the id it sends, else by its address and User-Agent), one per user

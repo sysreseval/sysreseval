@@ -8,7 +8,10 @@ hand them the presence sockets, the open sessions and the status of the hosts):
   sockets of one browser are told by the random id it keeps and sends (``?client=``, see
   ``base.js``: one per browser profile, a private window having its own), or, without an id
   (a blocked storage), by its address and ``User-Agent``.  A page that said it is being left
-  (``away``) is not a page shown, and a browser whose pages are all away is not listed;
+  (``away``) is not a page shown, and a browser whose pages are all away is not listed.
+  The page is the one the tab said when its socket opened: a tab left open for days on a
+  project that was closed since still says it, so each project page is compared with what the
+  hosts last told (:func:`page_state`);
 - the users in the **Qt GUI** of a pool host (:func:`local_clients`), as the agents report
   them in their status (``pool.Pool.gui_users()``).
 
@@ -22,6 +25,7 @@ The id of a browser stays here: it is neither logged nor sent to a page.
 """
 from urllib.parse import unquote
 
+from .pool import MAX_PROJECT_NAMES
 from .useragent import clean_user_agent, parse_user_agent
 from ..identity import running_lab_name_owner
 
@@ -29,6 +33,10 @@ from ..identity import running_lab_name_owner
 #: cannot flood the view.
 MAX_BROWSERS_PER_LOGIN = 20
 PROJECT_PAGE_PREFIX = '/projects/'
+#: The ``state`` of a project page that leads nowhere (:func:`page_state`): the project is no
+#: longer on its host, or the host does not answer.
+PAGE_CLOSED = 'closed'
+PAGE_HOST_OFF = 'host_off'
 
 
 def page_project(page: str) -> tuple | None:
@@ -43,6 +51,22 @@ def page_project(page: str) -> tuple | None:
     if running_lab_name_owner(rln) is None:
         return None
     return host, rln
+
+
+def page_state(status, rln: str, opened_at: float) -> str:
+    """Whether the page of the project *rln* still leads to it, from the last *status* of its
+    host (``pool.HostStatus``, ``None``: no such host in the pool): ``PAGE_CLOSED``,
+    ``PAGE_HOST_OFF``, or ``''`` when the project runs or when nothing says it does not — an
+    agent older than the list of the names, a list that may be cut, a page opened
+    (*opened_at*, monotonic) after that status was asked: the project may be newer than it."""
+    if status is None:
+        return PAGE_CLOSED
+    if not status.reachable:
+        return PAGE_HOST_OFF
+    names = status.project_names
+    if names is None or len(names) >= MAX_PROJECT_NAMES or rln in names or opened_at >= status.polled_at:
+        return ''
+    return PAGE_CLOSED
 
 
 def browser_key(socket) -> tuple:
@@ -64,15 +88,24 @@ def _browsers(sockets) -> dict:
     return browsers
 
 
-def _pages(sockets) -> list:
+def _pages(sockets, state_of) -> list:
+    opened = {}         # each page with the time its newest tab opened it
+    for socket in sockets:
+        if socket.page:
+            opened[socket.page] = max(socket.since, opened.get(socket.page, socket.since))
     pages = []
-    for path in sorted({socket.page for socket in sockets if socket.page}):
+    for path in sorted(opened):
         project = page_project(path)
-        pages.append({'path': path, 'host': project[0] if project else None, 'rln': project[1] if project else None})
+        page = {'path': path, 'host': project[0] if project else None, 'rln': project[1] if project else None}
+        state = state_of(*project, opened[path]) if project else ''
+        if state:
+            page['state'] = state
+        pages.append(page)
     return pages
 
 
-def web_clients(sockets, *, visit_of=lambda key: None, limit: int = MAX_BROWSERS_PER_LOGIN) -> list:
+def web_clients(sockets, *, visit_of=lambda key: None, state_of=lambda host, rln, since: '',
+                limit: int = MAX_BROWSERS_PER_LOGIN) -> list:
     """One row per browser connected to the portal, by login then age: the identity of its
     newest socket (``login``, ``fullname``, ``group``, ``role``), the browser (``browser``,
     ``version``, ``system``, ``mobile`` of ``useragent.parse_user_agent``, ``ua`` = the header
@@ -80,7 +113,9 @@ def web_clients(sockets, *, visit_of=lambda key: None, limit: int = MAX_BROWSERS
     start of the session of the login from one of those addresses — *visit_of((login, addr))*,
     the ``accesslog.Visit`` or ``None`` —, else the oldest socket: a navigation opens a new one),
     ``tabs`` (the pages open) and ``pages`` (``[{path, host, rln}]``, the distinct ones, *host*
-    and *rln* set for a project page).  At most *limit* browsers per login."""
+    and *rln* set for a project page; ``state`` too when the page leads nowhere any more:
+    *state_of(host, rln, since)*, :func:`page_state`, *since* being the time of its newest
+    socket).  At most *limit* browsers per login."""
     rows = []
     per_login = {}
     for key, group in _browsers(sockets).items():
@@ -91,7 +126,7 @@ def web_clients(sockets, *, visit_of=lambda key: None, limit: int = MAX_BROWSERS
         since = min(starts) if starts else min(socket.since for socket in group)
         rows.append({'login': identity.login, 'fullname': identity.fullname, 'group': identity.group,
                      'role': identity.role, **parse_user_agent(newest.ua), 'ua': clean_user_agent(newest.ua),
-                     'addrs': addrs, 'since': round(since, 3), 'tabs': len(group), 'pages': _pages(group)})
+                     'addrs': addrs, 'since': round(since, 3), 'tabs': len(group), 'pages': _pages(group, state_of)})
     rows.sort(key=lambda row: (row['login'], row['since'], row['browser'], row['ua']))
     kept = []
     for row in rows:

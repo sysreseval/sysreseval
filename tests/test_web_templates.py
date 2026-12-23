@@ -1826,11 +1826,12 @@ class TestLabCosts:
 
 
 WATCH_CLIENTS_RUNNER = """\
-import {pageLabel, browserText, clientHaystack} from './watch_clients.js';
+import {pageLabel, pageNote, browserText, clientHaystack} from './watch_clients.js';
 
 const input = JSON.parse(process.argv[2]);
 process.stdout.write(JSON.stringify({
   labels: input.pages.map(pageLabel),
+  notes: input.pages.map(pageNote),
   browsers: input.rows.map(browserText),
   haystacks: input.rows.map(clientHaystack),
 }));
@@ -1885,18 +1886,26 @@ class TestWatchClients:
         pages = [{'path': '/projects/a01/x', 'host': 'a01', 'rln': rln},        # a project page: lab (owner)
                  {'path': '/watch', 'host': None, 'rln': None}, {'path': '/open'},
                  {'path': '/projects/a01/x', 'host': 'a01', 'rln': 'broken'},    # no running lab name: the path
-                 {'path': '/projects/a01/x', 'host': '', 'rln': rln}, {}, None]
+                 {'path': '/projects/a01/x', 'host': '', 'rln': rln}, {}, None,
+                 # a tab left open on a project that is gone
+                 {'path': '/projects/a01/x', 'host': 'a01', 'rln': rln, 'state': 'closed'},
+                 {'path': '/projects/a16/x', 'host': 'a16', 'rln': rln, 'state': 'host_off'},
+                 {'path': '/projects/a01/x', 'host': 'a01', 'rln': rln, 'state': 'later'}]
         rows = [{'login': 'alice', 'fullname': 'Alice Liddell', 'group': 'INFO1', 'groups': ['custom:tp1'],
                  'role': 'student', 'browser': 'Firefox', 'version': '131', 'system': 'Linux', 'addrs': ['10.0.1.7'],
                  'pages': pages[:2]},
                 {'host': 'z02', 'login': 'bob', 'fullname': '', 'group': ''},    # a local GUI row
-                {'login': 'carol', 'browser': 'Chrome', 'version': ''}, {'login': 'dave', 'browser': '', 'version': '9'}]
+                {'login': 'carol', 'browser': 'Chrome', 'version': ''}, {'login': 'dave', 'browser': '', 'version': '9'},
+                {'login': 'erin', 'pages': pages[7:9]}]
         out = json.loads(js.run(tmp_path, runner, json.dumps({'pages': pages, 'rows': rows})))
-        assert out['labels'] == ['s3/r306/dhcp.py (alice)', '/watch', '/open', '/projects/a01/x', '/projects/a01/x', '', '']
-        assert out['browsers'] == ['Firefox 131', '', 'Chrome', '']
+        assert out['labels'] == ['s3/r306/dhcp.py (alice)', '/watch', '/open', '/projects/a01/x', '/projects/a01/x', '', '',
+                                 *['s3/r306/dhcp.py (alice)'] * 3]
+        assert out['notes'] == [''] * 7 + ['closed', 'a16 is off', '']
+        assert out['browsers'] == ['Firefox 131', '', 'Chrome', '', '']
         assert out['haystacks'] == [
             'alice alice liddell info1 tp1 info1 student firefox 131 linux 10.0.1.7 s3/r306/dhcp.py (alice) /watch',
-            'z02 bob', 'carol chrome', 'dave']
+            'z02 bob', 'carol chrome', 'dave',
+            'erin s3/r306/dhcp.py (alice) closed s3/r306/dhcp.py (alice) a16 is off']
 
 
 EXAMS_FORM_RUNNER = """\
