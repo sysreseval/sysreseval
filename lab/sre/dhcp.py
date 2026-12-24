@@ -1885,6 +1885,7 @@ destination de son `DHCPREQUEST` à celle du `DHCPREQUEST` qui a suivi la premi�
         q2 = self.question_form(
             section=self.section(0),
             title=tr("Serveur DHCP sur srv1"),
+            hash="d8dbf0e14f1872a7",
             description=tr("""
 Configurez `dhcpd` sur `srv1` pour le réseau `lan1` (`{lan1}`) :
 
@@ -2131,6 +2132,7 @@ fichier de baux de `ifup` (`option dhcp-lease-time`).
         q3 = self.question_form(
             section=self.section(0),
             title=tr("Adresse fixe pour m2"),
+            hash="3b0e1c804e40079a",
             description=tr("""
 La machine `m2` doit toujours recevoir l'adresse **`{m2}`** (en dehors de la plage dynamique).
 
@@ -2255,6 +2257,7 @@ adresse fixe.
         q4 = self.question_form(
             section=self.section(0),
             title=tr("Routes distribuées par DHCP"),
+            hash="7c5b586b2794a29d",
             description=tr("""
 Le réseau `lan1` a un second routeur, `r2` (`{r2}`), qui mène au réseau `lan3` (`{lan3}`) où se
 trouve le serveur `srv3`. Le routeur `r1` ne connaît pas `lan3` : avec leur seule route par
@@ -2443,6 +2446,7 @@ fois le nouveau bail obtenu.
         q5 = self.question_form(
             section=self.section(0),
             title=tr("Second serveur DHCP sur lan1"),
+            hash="bef863e1b39e4d86",
             description=tr("""
 Pour que `lan1` reste servi si `srv1` tombe en panne, configurez `srv2` comme second serveur
 DHCP **indépendant** du même réseau :
@@ -2629,6 +2633,7 @@ reçoit alors des offres supplémentaires (`giaddr` = `{giaddr}`), d'où la pré
         q6 = self.question_form(
             section=self.section(0),
             title=tr("Relais DHCP pour lan2"),
+            hash="a759c0c41d200f03",
             description=tr("""
 Le réseau `lan2` (`{lan2}`) n'a pas de serveur DHCP. Essayez `dhclient -v eth0` sur `m3` en
 capturant sur `m3` puis sur `m1` : les diffusions de `m3` ne sortent pas de `lan2`
@@ -2891,6 +2896,7 @@ question est traitée dans la section @@ref:relay@@ (ce que fait le serveur).
         q7 = self.question_form(
             section=self.section(0),
             title=tr("Failover pour lan2"),
+            hash="ebe7e824a52eb2fd",
             description=tr("""
 `lan2` ne dépend encore que de `srv1`. Plutôt que de découper sa plage, faites
 partager **la même plage** (`{c_min}` à `{c_max}`) à `srv1` et `srv2` par le protocole

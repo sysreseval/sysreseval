@@ -196,9 +196,8 @@ HINT_LABELS = {'fr': 'Indice', 'en': 'Hint', 'de': 'Hinweis'}
 PART_QUESTIONS = 7          # the parts 1 to 7, after the presentation of the lab (no hint)
 
 
-@pytest.fixture(scope='module')
-def graded(lab):
-    """The lab graded once offline, as sre check builds it: (grade, net_scheme)."""
+def _graded(lab):
+    """The lab graded once offline on data drawn now, as sre check builds it: (grade, net_scheme)."""
     with lab_module_as_srelab(lab):
         net_scheme = offline_net_scheme(lab, generate_default_data(lab), 'dhcp')
         grade = lab.Grade(net_scheme=net_scheme)
@@ -206,6 +205,11 @@ def graded(lab):
         grade.reset_before_grade()
         grade.grade()
     return grade, net_scheme
+
+
+@pytest.fixture(scope='module')
+def graded(lab):
+    return _graded(lab)
 
 
 @pytest.fixture(scope='module')
@@ -307,6 +311,24 @@ def test_the_hints_are_drawn_with_their_references_resolved(graded, questions):
             assert '@@ref' not in html and not any(m in html for m in marks), (q.title['fr'], lang)
             assert html.count(f'class="{HINT_CLASS}"') >= sum(_labels(description[lang], lang, n) for n in (1, 2, 3))
             assert HINT_CLASS not in markdown_to_html(description[lang])     # no level taken
+
+
+def test_every_question_keeps_its_hash_whatever_is_drawn(lab, questions):
+    """The hints a student takes follow them to their other projects of the lab by the hash of
+    the question.  The texts of the parts 2 to 7 hold values drawn for the project (networks,
+    addresses): a hash computed from them would name another question in each project."""
+    hashes = [q.question_hash for q in questions]
+    assert len(set(hashes)) == len(hashes)
+    assert all(re.fullmatch(r'[0-9a-f]{16}|[0-9a-f]{64}', h) for h in hashes)
+    another_text = set()
+    for _ in range(3):
+        grade, _ = _graded(lab)
+        others = grade.get_questions_ordered()
+        assert [q.question_hash for q in others] == hashes
+        assert all(q.legacy_hash is None for q in others)       # each a hash= of the lab, none from a text
+        another_text |= {n for n, (q, other) in enumerate(zip(questions, others))
+                         if q.description['fr'] != other.description['fr']}
+    assert another_text >= set(range(2, PART_QUESTIONS + 1))    # the draws did differ, in each of those parts
 
 
 def test_the_english_of_part_2_has_its_last_paragraph(questions):
