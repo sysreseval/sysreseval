@@ -1834,6 +1834,47 @@ Helpers of the ISP access lab (`lab/sre/_DRAFT_misc/isp-access.py`: a PPPoE serv
 
 Facts worth knowing (Debian 13, measured on a Kathara host): a client that offers PAP only to a server that requires CHAP ends with `LCP terminated by peer (peer refused to authenticate)`, and so does a client whose `user` has no line in its `chap-secrets`; a wrong password ends with pppd's status 19; `pppoe-server` reads its options file at each session (no restart after a change); without `noipv6` pppd logs `sif6addr_rtnetlink: Permission denied` on a machine without IPv6; `/var/run/radattr.pppN` exists only while the session is up; an `ip-up.d` script with a dot in its name is skipped by `run-parts`; FreeRADIUS 3.2.7 prints a BlastRADIUS warning at each request of pppd, which is harmless here; a session id reused while the former `pppd` is still closing fails with `Failed to connect PPPoE socket: 114`; with `INTERFACESv4=""` the unit `isc-dhcp-server` also starts a DHCPv6 server and ends as `failed`; Kea delegates a prefix and installs no route for it: the operator's router needs one.
 
+### 5G core helpers (from `/opt/sre/lib/fiveg.py` and `/opt/sre/lib/fiveg_probe.py`)
+
+```python
+from fiveg import (random_plmn, random_imsi, random_sd, random_nci, gnb_id, gnb_name, opc_from_op, home_network_key,
+                   to_yaml, amf_config, smf_config, upf_config, core_files, core_units, gnb_config, ue_config,
+                   subscriber, subscribers_js, load_subscribers_cmd, dbctl, install_probe, write_files,
+                   phone, ping_check, http_check, probe_spec, get_probe, get_nodes, get_sections, get_info,
+                   gnb_amf, ue_registered, ue_sessions, session_of, in_pool, parse_suci, nrf_cmd, nrf_profiles,
+                   profile_smf_info, parse_sctp, parse_udp_listeners, interface_addresses, route_device)
+```
+
+Helpers of the 5G core lab (`lab/sre/_DRAFT_misc/5g-core.py`: the subscribers of an operator, an AMF and its first cell, a phone with two PDU sessions, a UPF between N4, N3 and N6, a second slice with its own SMF and UPF, a cell and a phone that do not work, and as a bonus a phone that conceals its identity); image `sysreseval/mobile13` (init13 + Open5GS 2.8.0, MongoDB 9.0 with `mongosh`, `open5gs-dbctl`, UERANSIM 3.4.0 with the units `ueransim-gnb` and `ueransim-ue`; amd64 only). A 5G network is one chain, so each part of that lab has a seat of its own (one or two machines the students configure, as the packages ship them) and the rest of its chain on hidden machines: the helpers write those hidden cores, cells and phones, and read what a student's machine shows.
+
+**Phones the grader attaches (`fiveg_probe.py`, copied to a hidden machine as `/usr/local/sbin/sre-5g-probe` by `install_probe(net_scheme, machine)`):**
+
+- `get_probe(grade, machine, spec_path, timeout=60)` runs `sre-5g-probe attach`: every phone of the file is attached afresh (one `nr-ue` each), and the result is `{name: phone}` with `registered`, `refusal` (the cause of a reject), `sessions` (a list of `id`, `dnn`, `sst`, `sd`, `address`, `device`, `active`, `ambr_down` and `ambr_up` in kbit/s), `errors` (the last lines the phone logged) and `checks` (what each check got through the session of its DNN). Whatever the command printed, a phone is a dict and its `sessions` and `checks` are lists of dicts.
+- the file is `probe_spec([phone(name, imsi, mcc, mnc, key, op, gnb, sessions, op_type="OPC", checks=[...])], timeout=8)`; a check is `ping_check(dnn, target)` or `http_check(dnn, url)`. A name starts the names of the phone's TUN devices: a letter then at most ten of `a-z0-9_`, never twice in one file (a `ValueError`).
+- the other actions are units of the hidden machines (`probe_unit(description, args)`): `bench SPEC ADDRESS PORT` (a page that lists the phones and attaches the one asked for: what a student who provisions subscribers tests with), `beacon SPEC` (a phone that stays attached and asks a URL every few seconds: traffic to capture), `dn ADDRESS PORT WORD` (a data network that answers a code word and the address the request came from: NAT is told from routing), `gnb CONFIG NODE` (a cell started again until its NG Setup succeeds).
+
+**The files of a core:** `core_files(mcc, mnc, tacs, ngap_addresses, slices, smfs, upf=None, amf_name=, database=, scp_addresses=, hnet=)` gives every Open5GS file of a core in one machine (each function on the loopback address of the packages, the AMF also on the N2 addresses), `core_units(smfs, upf, database)` its units in starting order. `smfs` are the keyword arguments of `smf_config(sessions, upfs, info=, name=, address=, ...)`: a second SMF has a name and an address of its own and gets a unit; `info` (`(sst, sd, dnns)`) is what the NRF tells the AMF of it. `upf_config(sessions, gtpu_address, pfcp_address)`, `amf_config(...)`, `tun_netdev()` / `tun_network(gateways)` (the device `ogstun`) and `to_yaml(obj)` are also there for the solution of a part. A session is `(subnet, gateway, dnn)` or `(subnet, gateway, dnn, range)`.
+
+**The files of UERANSIM:** `gnb_config(mcc, mnc, nci, tac, link_ip, ngap_ip, gtp_ip, amf_addresses, slices)` and `ue_config(imsi, mcc, mnc, key, op, gnb_search_list, sessions, op_type="OPC", protection_scheme=0, home_public_key="", home_key_id=1)`; `gnb_id(nci)`, `gnb_name(mcc, mnc, nci)` and `ue_name(imsi)` give the names `nr-cli` knows the nodes by.
+
+**Subscribers:** `subscriber(imsi, key, opc=None, op=None, sessions=[{"dnn", "sst", "sd", "ipv4", "ambr"}])` is the document `open5gs-dbctl` writes, `subscribers_js(documents)` the `mongosh` script that makes the database hold exactly these, `load_subscribers_cmd()` waits for `mongod` and runs it; `dbctl(command, *args)` is one `open5gs-dbctl` command. `opc_from_op(key, op)` computes OPc (Milenage), `home_network_key(private_hex)` the public key of a home network key of profile A.
+
+**What an instance draws:** `random_plmn(used)` (a test MCC, never the PLMN of the shipped files), `random_imsi(mcc, mnc, used)`, `random_sd(used)`, `random_nci(used_gnb_ids)`.
+
+**Reading a machine:** `get_nodes(grade, machine, commands=("status",), amf_info=False)` runs the `nr-cli` commands on every node of the machine as one test and returns its sections (`nodes`, then one per node and command); `nodes(sections)` lists the nodes, `node_answer(sections, node, command)` parses an answer (`parse_nr_cli()`), `gnb_amf(sections, node)` is the AMF a cell is connected to, `ue_registered(status)`, `ue_sessions(ps_list)`, `session_of(sessions, dnn)`, `in_pool(address, pool)`, `parse_suci(suci)` (the scheme, the key id, the routing indicator and the scheme output of a stored SUCI). `get_sections(grade, machine, {name: command})` runs several commands as one test (`split_sections()`); `get_info(grade, machine, "gnb-info" | "ue-info" | "pdu-info")` reads an information page of the AMF or the SMF; `nrf_cmd("SMF")` + `nrf_profiles()` + `profile_smf_info()` read what a function registered in the NRF; `parse_sctp()` (`/proc/net/sctp/eps` and `assocs`), `parse_udp_listeners()` (`ss -Hlnu`), `parse_units()`, `interface_addresses()` and `route_device()` (the JSON of `ip`).
+
+Facts worth knowing (Debian 13, kernel 6.12, measured with the three engines):
+
+- The module `sctp` is loaded on demand by the first SCTP socket, also from a rootless machine. The device `ogstun` is made by systemd-networkd and must belong to the user of the UPF (`[Tun] User=open5gs` in the `.netdev` file); the UPF never sets its address.
+- An AMF answers NG Setup alone, without any other function. A cell of another PLMN or tracking area is refused with `NG Setup procedure is failed. Cause: misc/unknown-PLMN-or-SNPN`.
+- `nr-gnb` tries its AMF once: `is-ngap-up: true` of `status` stays after the AMF is gone, only `amf-info` (`state: CONNECTED`) proves the link. `gtpIp: 127.0.0.1` ends `nr-gnb` at once.
+- An SMF without `info` registers with no `smfInfo` and is then a candidate for every session of the core; among the UPFs it is associated with, an SMF takes the one of the DNN, and any of them when none has it.
+- An SMF gives a subscriber's static address without looking whether another phone holds it: `range` keeps the dynamic addresses of a pool away from the static ones.
+- **Several `nr-ue` processes in one machine race.** Each protects the set-up of its TUN devices against its own threads only: two processes whose sessions come up in the same millisecond pick the same device name (the first free `uesimtunN`) or the same route table id (the first one `/etc/iproute2/rt_tables` lacks), and the second fails to add its default route for good. The probe gives each phone a device prefix of its own (`tunName`) and writes the ids of its route tables before it starts, under a lock.
+- `nr-ue` sets the address of a TUN device before the link is up: a route added to it too early is refused. Its devices and routes go away at each restart of the phone.
+- A YAML error leaves an Open5GS unit `activating (auto-restart)`; the message is in `/var/log/open5gs/<function>.log`.
+- The information pages are `http://127.0.0.5:9090/gnb-info` and `/ue-info` (AMF) and `http://127.0.0.4:9090/pdu-info` (SMF); the NRF speaks HTTP/2 without TLS (`curl --http2-prior-knowledge`).
+
 ### SNMP helpers (from `/opt/sre/lib/snmp.py`)
 
 ```python

@@ -1,0 +1,15 @@
+Files dropped here are used by the build instead of being downloaded (see the header of ../Dockerfile): for a
+build host that cannot reach download.opensuse.org, repo.mongodb.org or GitHub.  The directory is otherwise empty;
+the files are not committed (.gitignore).  Take the versions the Dockerfile names (amd64 only).
+
+  open5gs-<function>_<version>_amd64.deb   https://download.opensuse.org/repositories/home:/acetcom:/open5gs:/latest/Debian_13/amd64/
+                                           the twelve packages the Dockerfile lists (common, nrf, scp, amf, smf, upf,
+                                           ausf, udm, udr, pcf, nssf, bsf): check them against the SHA256 of the
+                                           Packages index of the repository (its Release file is signed by the key
+                                           whose fingerprint the Dockerfile checks)
+  open5gs-dbctl                            https://raw.githubusercontent.com/open5gs/open5gs/v<version>/misc/db/open5gs-dbctl
+  mongodb-org-server_<version>_amd64.deb   https://repo.mongodb.org/apt/debian/dists/trixie/mongodb-org/9.0/main/binary-amd64/
+  mongodb-mongosh_<version>_amd64.deb      (same place)
+  UERANSIM-<version>.tar.gz                https://github.com/aligungr/UERANSIM/archive/refs/tags/v<version>.tar.gz
+
+The last four are checked against the SHA-256 of the Dockerfile.

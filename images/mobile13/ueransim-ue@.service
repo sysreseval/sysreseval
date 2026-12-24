@@ -1,0 +1,13 @@
+[Unit]
+Description=UERANSIM UE (5G phone simulator), configuration /etc/ueransim/%i.yaml
+Documentation=https://github.com/aligungr/UERANSIM/wiki
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/nr-ue -c /etc/ueransim/%i.yaml
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

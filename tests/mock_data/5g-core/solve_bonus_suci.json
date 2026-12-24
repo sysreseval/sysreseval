@@ -1,0 +1,108 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"p1\": {\"mcc\": \"999\", \"mnc\": \"16\", \"tac\": 6141, \"nci\": \"0x00005b565\", \"sd\": \"0bff3a\", \"dnn_a\": \"telemetry\", \"dnn_b\": \"library\", \"plain\": {\"imsi\": \"999164658774837\", \"k\": \"DF9B2D105C0DEE3078ED1F6B8F2C8A88\", \"opc\": \"CFD58F738D1C58E47F5F9263FCA27CD0\"}, \"static\": {\"imsi\": \"999167980058314\", \"k\": \"24D28E9E8CED45CBCD93380A816139D6\", \"opc\": \"ED1EFB572A9210DDDF49D390C2F30D47\"}, \"slice\": {\"imsi\": \"999164075746531\", \"k\": \"648DB1ACAC7CBCEE552A58E1BA3B25E7\", \"op\": \"BA66988FAA800F4C42D67597C1149001\"}, \"stolen\": {\"imsi\": \"999161452796988\", \"k\": \"B1F72306681119B39DE792AEC725CA2F\", \"opc\": \"9ECFA187E1EE82DB04833CFF4176D395\"}, \"other\": {\"imsi\": \"999167040970165\", \"k\": \"E58B2A4A539F0D423D2BF7F0CDA386D3\", \"opc\": \"BEDE6C3B7EB391EA28E0AE09A08F138E\"}, \"down\": 50, \"up\": 25}, \"p2\": {\"mcc\": \"001\", \"mnc\": \"90\", \"tac\": 556, \"tac_b\": 2234, \"amf_name\": \"amf-turin\", \"nci\": \"0x0000f36af\", \"nci_b\": \"0x0000a320b\"}, \"ref\": {\"mcc\": \"001\", \"mnc\": \"41\", \"tac\": 5735, \"nci\": \"0x0000dc71f\", \"nci_4\": \"0x000051b0c\"}, \"p3\": {\"sim\": {\"imsi\": \"001412008271394\", \"k\": \"95A4815AE0F27355F9AC8F9FB565BB1D\", \"opc\": \"5568293A5BC0638EF44FFCCDAF264B4D\"}, \"dnn_a\": \"campus\", \"dnn_b\": \"factory\", \"word_a\": \"violet-lynx-60\", \"word_b\": \"cobalt-raven-24\"}, \"p4\": {\"dnn\": \"depot\", \"phone\": {\"imsi\": \"001410319864213\", \"k\": \"3468A1BED4967B4663013DA84FB91A25\", \"opc\": \"C3430B2224079BEDB76B32249A42A388\"}, \"beacon\": {\"imsi\": \"001416096313646\", \"k\": \"43C141FC4EFE6865F394CF5228078222\", \"opc\": \"C35B63B279AEEA785F6AAEF18EB076B2\"}, \"word\": \"amber-tern-20\"}, \"p5\": {\"mcc\": \"001\", \"mnc\": \"12\", \"tac\": 2959, \"nci_a\": \"0x0000b0829\", \"nci_b\": \"0x0000fd53b\", \"sd_a\": \"b12f23\", \"sd_b\": \"5772d4\", \"dnn_a\": \"sensors\", \"dnn_b\": \"cameras\", \"phone_a\": {\"imsi\": \"001129945871628\", \"k\": \"C9EEC61976B1F8E9FD1D829077300D50\", \"opc\": \"C1EEF0FAE97030972D175EE8DF7610DE\"}, \"phone_b\": {\"imsi\": \"001124590268874\", \"k\": \"EEAEFF4D6367D79D5206213617904E22\", \"opc\": \"D06493C9B90C2121FEB309D82B9DDB92\"}, \"dns\": \"9.9.9.9\"}, \"p6\": {\"tac\": 3639, \"nci\": \"0x0000d1419\", \"sd\": \"4ee3a2\", \"dnn\": \"clinic\", \"sim\": {\"imsi\": \"001414809303401\", \"k\": \"10C7ECA7604215AA25D5563BAE9A5B7B\", \"op\": \"984564667BD79EB21C7B1783AAC75F72\"}, \"faults\": [\"tac\", \"key\", \"dnn\"], \"wrong_mnc\": \"82\", \"wrong_tac\": 8193, \"wrong_key\": \"10C7ECA7604215AA52D5563BAE9A5B7B\", \"wrong_dnn\": \"fleet\", \"wrong_sd\": \"51e0a3\"}, \"p7\": {\"sim\": {\"imsi\": \"001417406686077\", \"k\": \"A52A86532A5C8D05DB0840025ABC730A\", \"opc\": \"7DF268E4836D9C773A09C5F4C0B2094A\"}, \"dnn\": \"voice\", \"key_id\": 9, \"private\": \"9e7ccd2e30b230506c1566132e3d26e99874af18a94f37479805502e95851e52\", \"public\": \"32dc1c054ed484c6ef03218395c20fee1be5ef030521193c0bb84142acc93d5e\"}, \"ips\": {\"db1_db_1\": \"172.27.48.65/24\", \"db1_test_1\": \"192.168.56.176/24\", \"core1_db_1\": \"172.27.48.159/24\", \"core1_bh_1\": \"10.144.133.44/24\", \"ran1_test_1\": \"192.168.56.132/24\", \"ran1_bh_1\": \"10.144.133.233/24\", \"amf2\": \"10.26.123.244/24\", \"gnb2\": \"10.26.123.171/24\", \"cell2\": \"10.26.123.49/24\", \"ue3\": \"10.167.57.132/24\", \"ue7\": \"10.167.57.222/24\", \"ran_radio\": \"10.167.57.33/24\", \"ran_bh\": \"192.168.140.214/24\", \"ran_n3_4\": \"10.185.146.154/24\", \"core_bh\": \"192.168.140.67/24\", \"core_n4_4\": \"10.62.6.228/24\", \"core_n6_4\": \"172.21.251.121/24\", \"core_n2_6\": \"10.184.7.207/24\", \"upf4_n4_4\": \"10.62.6.204/24\", \"upf4_n3_4\": \"10.185.146.19/24\", \"upf4_n6_4\": \"172.21.251.146/24\", \"smf5_sbi_5\": \"10.164.66.198/24\", \"smf5_n4_5\": \"192.168.187.74/24\", \"core5_sbi_5\": \"10.164.66.103/24\", \"core5_bh_5\": \"10.73.1.194/24\", \"upf5_n4_5\": \"192.168.187.232/24\", \"upf5_n3_5\": \"172.22.254.202/24\", \"ran5_n3_5\": \"172.22.254.191/24\", \"ran5_bh_5\": \"10.73.1.191/24\", \"gnb6_n2_6\": \"10.184.7.230/24\", \"gnb6_radio_6\": \"172.16.83.172/24\", \"ue6\": \"172.16.83.141/24\", \"static_1\": \"192.168.217.145/24\", \"dn_3a\": \"172.19.91.47/24\", \"dn_3b\": \"10.205.2.40/24\", \"beacon_4\": \"172.22.209.197/24\", \"bench_4\": \"10.185.146.3/24\", \"wrong_amf_6\": \"10.184.7.198/24\"}, \"nets\": {\"db_1\": \"172.27.48.0/24\", \"test_1\": \"192.168.56.0/24\", \"bh_1\": \"10.144.133.0/24\", \"n2_2\": \"10.26.123.0/24\", \"radio\": \"10.167.57.0/24\", \"bh\": \"192.168.140.0/24\", \"n4_4\": \"10.62.6.0/24\", \"n3_4\": \"10.185.146.0/24\", \"n6_4\": \"172.21.251.0/24\", \"sbi_5\": \"10.164.66.0/24\", \"n4_5\": \"192.168.187.0/24\", \"n3_5\": \"172.22.254.0/24\", \"bh_5\": \"10.73.1.0/24\", \"n2_6\": \"10.184.7.0/24\", \"radio_6\": \"172.16.83.0/24\", \"pool_1a\": \"192.168.217.0/24\", \"pool_1b\": \"192.168.172.0/24\", \"pool_3a\": \"192.168.115.0/24\", \"pool_3b\": \"172.31.89.0/24\", \"pool_4\": \"172.22.209.0/24\", \"pool_5a\": \"10.140.182.0/24\", \"pool_5b\": \"172.31.135.0/24\", \"pool_6\": \"10.222.228.0/24\", \"pool_7\": \"10.216.203.0/24\", \"dn_3a\": \"172.19.91.0/24\", \"dn_3b\": \"10.205.2.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-5g-core/lab/sre/_DRAFT_misc/5g-core.py\"}}",
+ "outputs": {
+  "amf2 1": {
+   "echo '##### units'; ( echo $(systemctl is-active open5gs-amfd 2>/dev/null) $(systemctl is-enabled open5gs-amfd 2>/dev/null) ) 2>&1; echo '##### eps'; ( cat /proc/net/sctp/eps ) 2>&1": [
+    "##### units\ninactive disabled\n##### eps\n ENDPT     SOCK   STY SST HBKT LPORT   UID INODE LADDRS\n",
+    0
+   ]
+  },
+  "cell2 1": {
+   "echo '##### nodes'; nr-cli --dump 2>/dev/null; for n in $(nr-cli --dump 2>/dev/null); do for c in info; do echo \"##### $n $c\"; timeout 3 nr-cli \"$n\" -e \"$c\" 2>&1; done; for a in $(timeout 3 nr-cli \"$n\" -e amf-list 2>/dev/null | awk '/id:/ {print $NF}'); do echo \"##### $n amf-info\"; timeout 3 nr-cli \"$n\" -e \"amf-info $a\" 2>&1; done; done": [
+    "##### nodes\nUERANSIM-gnb-1-90-41760\n##### UERANSIM-gnb-1-90-41760 info\nname: UERANSIM-gnb-1-90-41760\nnci: 668171\nplmn: 001/90\ntac: 2234\nnssai: \n - sst: 0x01\n   sd: null\nngap-ip: 10.26.123.49\ngtp-ip: 10.26.123.49\npaging-drx: v128\nignore-sctp-id: true\n##### UERANSIM-gnb-1-90-41760 amf-info\nid: 2\nname: \naddress: 10.26.123.244:38412\nstate: NOT_CONNECTED\ncapacity: 0\nassociation: \n id: 0\n rx-num: 0\n tx-num: 0\nserved-guami: \nserved-plmn: \n\n",
+    0
+   ]
+  },
+  "core 1": {
+   "curl -s -m 3 'http://127.0.0.5:9090/ue-info?page_size=100'; echo": [
+    "{\"items\":[{\"supi\":\"imsi-001417406686077\",\"suci\":\"suci-0-001-41-0000-1-9-6588972edacd21a65d4227bec75540f8e5fff38fb65d973acd5555da1636fc1b9da2c5e019fdd57afc7dc3bf82\",\"pei\":\"imeisv-4370816125816151\",\"cm_state\":\"connected\",\"mm_state\":\"registered\",\"guti\":\"00141-020040-CC000001E\",\"m_tmsi\":3221225502,\"gnb\":{\"ostream_id\":1,\"amf_ue_ngap_id\":1,\"ran_ue_ngap_id\":1,\"gnb_id\":56433,\"cell_id\":15},\"location\":{\"timestamp\":1798138740952781,\"nr_tai\":{\"plmn\":\"00141\",\"tac_hex\":\"001667\",\"tac\":5735},\"nr_cgi\":{\"plmn\":\"00141\",\"nci\":902943,\"gnb_id\":56433,\"cell_id\":15},\"last_visited_plmn_id\":\"000000\"},\"msisdn\":[],\"security\":{\"valid\":1,\"enc\":\"nea0\",\"int\":\"nia2\"},\"ambr\":{\"downlink\":1000000000,\"uplink\":1000000000},\"pdu_sessions\":[{\"psi\":1,\"dnn\":\"voice\",\"snssai\":{\"sst\":1,\"sd\":\"ffffff\"},\"lbo_roaming_allowed\":false,\"resource_status\":0,\"n1_released\":false,\"n2_released\":false}],\"pdu_sessions_count\":1,\"requested_slices\":[{\"sst\":1,\"sd\":\"ffffff\"}],\"allowed_slices\":[{\"sst\":1,\"sd\":\"ffffff\"}],\"requested_slices_count\":1,\"allowed_slices_count\":1,\"am_policy_features\":4,\"am_policy_features_info\":{\"hex\":\"0x0000000000000004\",\"bits\":[2],\"labels\":[\"QoS Policy Control\"]}}],\"pager\":{\"page\":0,\"page_size\":100,\"count\":1}}\n",
+    0
+   ]
+  },
+  "core5 1": {
+   "for u in $(curl -s -m 3 --http2-prior-knowledge 'http://127.0.0.10:7777/nnrf-nfm/v1/nf-instances?nf-type=SMF' | grep -o 'nf-instances/[0-9a-f-]*'); do curl -s -m 3 --http2-prior-knowledge 'http://127.0.0.10:7777/nnrf-nfm/v1/'$u; echo; done": [
+    "{\"nfInstanceId\":\"0f78e190-ffcc-41f1-bfed-bbe2b45c843c\",\"nfType\":\"SMF\",\"nfStatus\":\"REGISTERED\",\"heartBeatTimer\":10,\"plmnList\":[{\"mcc\":\"001\",\"mnc\":\"12\"}],\"ipv4Addresses\":[\"127.0.0.4\"],\"allowedNfTypes\":[\"SCP\",\"AMF\",\"SMF\"],\"priority\":0,\"capacity\":100,\"load\":0,\"smfInfo\":{\"sNssaiSmfInfoList\":[{\"sNssai\":{\"sst\":1,\"sd\":\"b12f23\"},\"dnnSmfInfoList\":[{\"dnn\":\"sensors\"}]}]},\"nfServiceList\":{\"0f78f32e-ffcc-41f1-bfed-bbe2b45c843c\":{\"serviceInstanceId\":\"0f78f32e-ffcc-41f1-bfed-bbe2b45c843c\",\"serviceName\":\"nsmf-pdusession\",\"versions\":[{\"apiVersionInUri\":\"v1\",\"apiFullVersion\":\"1.0.0\"}],\"scheme\":\"http\",\"nfServiceStatus\":\"REGISTERED\",\"ipEndPoints\":[{\"ipv4Address\":\"127.0.0.4\",\"port\":7777}],\"allowedNfTypes\":[\"AMF\",\"SMF\"],\"priority\":0,\"capacity\":100,\"load\":0}}}\n",
+    0
+   ]
+  },
+  "gnb2 1": {
+   "echo '##### nodes'; nr-cli --dump 2>/dev/null; for n in $(nr-cli --dump 2>/dev/null); do for c in info; do echo \"##### $n $c\"; timeout 3 nr-cli \"$n\" -e \"$c\" 2>&1; done; for a in $(timeout 3 nr-cli \"$n\" -e amf-list 2>/dev/null | awk '/id:/ {print $NF}'); do echo \"##### $n amf-info\"; timeout 3 nr-cli \"$n\" -e \"amf-info $a\" 2>&1; done; done": [
+    "##### nodes\n",
+    0
+   ]
+  },
+  "gnb6 1": {
+   "echo '##### nodes'; nr-cli --dump 2>/dev/null; for n in $(nr-cli --dump 2>/dev/null); do for c in info; do echo \"##### $n $c\"; timeout 3 nr-cli \"$n\" -e \"$c\" 2>&1; done; for a in $(timeout 3 nr-cli \"$n\" -e amf-list 2>/dev/null | awk '/id:/ {print $NF}'); do echo \"##### $n amf-info\"; timeout 3 nr-cli \"$n\" -e \"amf-info $a\" 2>&1; done; done": [
+    "##### nodes\nUERANSIM-gnb-1-41-53569\n##### UERANSIM-gnb-1-41-53569 info\nname: UERANSIM-gnb-1-41-53569\nnci: 857113\nplmn: 001/41\ntac: 8193\nnssai: \n - sst: 0x01\n   sd: 0x4ee3a2\nngap-ip: 10.184.7.230\ngtp-ip: 10.184.7.230\npaging-drx: v128\nignore-sctp-id: true\n##### UERANSIM-gnb-1-41-53569 amf-info\nid: 2\nname: \naddress: 10.184.7.207:38412\nstate: NOT_CONNECTED\ncapacity: 0\nassociation: \n id: 0\n rx-num: 0\n tx-num: 0\nserved-guami: \nserved-plmn: \n\n",
+    0
+   ]
+  },
+  "ran 1": {
+   "/usr/local/sbin/sre-5g-probe attach /etc/sre-5g/phones.json": [
+    "{\"elapsed\": 8.4, \"phones\": {\"phone4\": {\"checks\": [{\"dnn\": \"depot\", \"ok\": false, \"output\": \"no session\", \"type\": \"http\", \"url\": \"http://172.21.251.121/\"}], \"errors\": [\"PDU Session Establishment Reject received [NETWORK_FAILURE]\", \"PDU Session Establishment Reject received [NETWORK_FAILURE]\", \"PDU Session Establishment Reject received [NETWORK_FAILURE]\", \"PDU Session Establishment Reject received [NETWORK_FAILURE]\"], \"imsi\": \"001410319864213\", \"refusal\": \"\", \"registered\": true, \"sessions\": []}}}\n",
+    0
+   ]
+  },
+  "ran1 1": {
+   "/usr/local/sbin/sre-5g-probe attach /etc/sre-5g/phones.json": [
+    "{\"elapsed\": 0.9, \"phones\": {\"other\": {\"checks\": [], \"errors\": [], \"imsi\": \"999167040970165\", \"refusal\": \"\", \"registered\": true, \"sessions\": [{\"active\": true, \"address\": \"192.168.217.3\", \"ambr_down\": 1000000, \"ambr_up\": 1000000, \"device\": \"other_0\", \"dnn\": \"telemetry\", \"id\": 1, \"sd\": null, \"sst\": 1}]}, \"sim1\": {\"checks\": [], \"errors\": [\"Initial Registration failed [FIVEG_SERVICES_NOT_ALLOWED]\"], \"imsi\": \"999164658774837\", \"refusal\": \"FIVEG_SERVICES_NOT_ALLOWED\", \"registered\": false, \"sessions\": []}, \"sim2\": {\"checks\": [], \"errors\": [\"Initial Registration failed [FIVEG_SERVICES_NOT_ALLOWED]\"], \"imsi\": \"999167980058314\", \"refusal\": \"FIVEG_SERVICES_NOT_ALLOWED\", \"registered\": false, \"sessions\": []}, \"sim3\": {\"checks\": [], \"errors\": [\"Initial Registration failed [FIVEG_SERVICES_NOT_ALLOWED]\"], \"imsi\": \"999164075746531\", \"refusal\": \"FIVEG_SERVICES_NOT_ALLOWED\", \"registered\": false, \"sessions\": []}, \"stolen\": {\"checks\": [], \"errors\": [], \"imsi\": \"999161452796988\", \"refusal\": \"\", \"registered\": true, \"sessions\": [{\"active\": true, \"address\": \"192.168.217.2\", \"ambr_down\": 1000000, \"ambr_up\": 1000000, \"device\": \"stolen_0\", \"dnn\": \"telemetry\", \"id\": 1, \"sd\": null, \"sst\": 1}]}}}\n",
+    0
+   ]
+  },
+  "ran5 1": {
+   "/usr/local/sbin/sre-5g-probe attach /etc/sre-5g/phones.json": [
+    "{\"elapsed\": 8.7, \"phones\": {\"slice_a\": {\"checks\": [], \"errors\": [], \"imsi\": \"001129945871628\", \"refusal\": \"\", \"registered\": true, \"sessions\": [{\"active\": true, \"address\": \"10.140.182.2\", \"ambr_down\": 1000000, \"ambr_up\": 1000000, \"device\": \"slice_a_0\", \"dnn\": \"sensors\", \"id\": 1, \"sd\": \"b12f23\", \"sst\": 1}]}, \"slice_b\": {\"checks\": [{\"dnn\": \"cameras\", \"ok\": false, \"output\": \"no session\", \"target\": \"172.31.135.1\", \"type\": \"ping\"}], \"errors\": [\"SM forwarding failure for message type[193] with cause[PAYLOAD_NOT_FORWARDED]\", \"SM forwarding failure for message type[193] with cause[PAYLOAD_NOT_FORWARDED]\", \"SM forwarding failure for message type[193] with cause[PAYLOAD_NOT_FORWARDED]\", \"SM forwarding failure for message type[193] with cause[PAYLOAD_NOT_FORWARDED]\"], \"imsi\": \"001124590268874\", \"refusal\": \"\", \"registered\": true, \"sessions\": []}}}\n",
+    0
+   ]
+  },
+  "ue3 1": {
+   "curl -s -m 3 http://10.205.2.40/": [
+    "",
+    7
+   ],
+   "curl -s -m 3 http://172.19.91.47/": [
+    "",
+    7
+   ],
+   "echo '##### nodes'; nr-cli --dump 2>/dev/null; for n in $(nr-cli --dump 2>/dev/null); do for c in status ps-list; do echo \"##### $n $c\"; timeout 3 nr-cli \"$n\" -e \"$c\" 2>&1; done; done": [
+    "##### nodes\n",
+    0
+   ]
+  },
+  "ue6 1": {
+   "D=$(ip -o -4 addr show | awk '$4 ~ /^10\\.222\\.228\\./ {print $2; exit}'); [ -n \"$D\" ] && for i in $(seq 4); do ping -c 1 -W 1 -I $D 10.222.228.1 > /dev/null 2>&1 && break; done": [
+    "",
+    1
+   ],
+   "echo '##### nodes'; nr-cli --dump 2>/dev/null; for n in $(nr-cli --dump 2>/dev/null); do for c in status ps-list; do echo \"##### $n $c\"; timeout 3 nr-cli \"$n\" -e \"$c\" 2>&1; done; done": [
+    "##### nodes\nimsi-001414809303401\n##### imsi-001414809303401 status\ncm-state: CM-IDLE\nrm-state: RM-DEREGISTERED\nmm-state: MM-DEREGISTERED/NO-CELL-AVAILABLE\n5u-state: 5U1-UPDATED\nsim-inserted: true\nselected-plmn: 001/41\ncurrent-cell: null\ncurrent-plmn: null\ncurrent-tac: null\nlast-tai: null\nstored-suci: no-identity\nstored-guti: no-identity\nhas-emergency: false\n##### imsi-001414809303401 ps-list\n\n",
+    0
+   ]
+  },
+  "ue7 1": {
+   "echo '##### nodes'; nr-cli --dump 2>/dev/null; for n in $(nr-cli --dump 2>/dev/null); do for c in status ps-list; do echo \"##### $n $c\"; timeout 3 nr-cli \"$n\" -e \"$c\" 2>&1; done; done": [
+    "##### nodes\nimsi-001417406686077\n##### imsi-001417406686077 status\ncm-state: CM-CONNECTED\nrm-state: RM-REGISTERED\nmm-state: MM-REGISTERED/NORMAL-SERVICE\n5u-state: 5U1-UPDATED\nsim-inserted: true\nselected-plmn: 001/41\ncurrent-cell: 2\ncurrent-plmn: 001/41\ncurrent-tac: 5735\nlast-tai: PLMN[001/41] TAC[5735]\nstored-suci: no-identity\nstored-guti: \n plmn: 001/41\n amf-region-id: 0x02\n amf-set-id: 1\n amf-pointer: 0\n tmsi: 0xc000001e\nhas-emergency: false\n##### imsi-001417406686077 ps-list\nPDU Session1: \n state: PS-ACTIVE\n session-type: IPv4\n apn: voice\n s-nssai: \n  sst: 0x01\n  sd: null\n emergency: false\n address: 10.216.203.2\n ambr: up[1000000Kb/s] down[1000000Kb/s]\n data-pending: false\n",
+    0
+   ]
+  },
+  "upf4 1": {
+   "echo '##### units'; ( echo $(systemctl is-active open5gs-upfd 2>/dev/null) $(systemctl is-enabled open5gs-upfd 2>/dev/null) ) 2>&1; echo '##### udp'; ( ss -lunp ) 2>&1; echo '##### tun'; ( ip -j addr show dev ogstun ) 2>&1": [
+    "##### units\ninactive disabled\n##### udp\nState  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nUNCONN 0      0         127.0.0.11:41997      0.0.0.0:*   \n##### tun\nDevice \"ogstun\" does not exist.\n",
+    1
+   ]
+  },
+  "upf5 1": {
+   "echo '##### units'; ( echo $(systemctl is-active open5gs-upfd 2>/dev/null) $(systemctl is-enabled open5gs-upfd 2>/dev/null) ) 2>&1; echo '##### udp'; ( ss -lunp ) 2>&1; echo '##### tun'; ( ip -j addr show dev ogstun ) 2>&1": [
+    "##### units\ninactive disabled\n##### udp\nState  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nUNCONN 0      0         127.0.0.11:46718      0.0.0.0:*   \n##### tun\nDevice \"ogstun\" does not exist.\n",
+    1
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  6.0
+ ]
+}

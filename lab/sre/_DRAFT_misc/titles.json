@@ -1,6 +1,7 @@
 {
   "@sort": "manual",
   "@weights": {
+    "5g-core.py": 428,
     "aaa.py": 130,
     "ansible.py": 50,
     "anycast.py": 235,
@@ -114,6 +115,9 @@
     ]
   },
   "@languages": {
+    "5g-core.py": [
+      "en"
+    ],
     "aaa.py": [
       "fr",
       "en"
@@ -618,6 +622,13 @@
   "sdwan.py": {
     "en": "SD-WAN: tunnels, control plane, application-aware routing and SLA",
     "fr": "SD-WAN : tunnels, contrôle, routage par application et SLA"
+  },
+  "@subtitle mobile-networks": {
+    "en": "Mobile networks",
+    "fr": "Réseaux mobiles"
+  },
+  "5g-core.py": {
+    "en": "5G core network: Open5GS and UERANSIM"
   },
   "@subtitle firewalls": {
     "en": "Firewalls and NAT",

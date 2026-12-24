@@ -1,0 +1,3 @@
+*.deb
+*.tar.gz
+open5gs-dbctl

@@ -285,6 +285,9 @@ image_weights = {
     "devops13": 45,                 # systemd, containerd and dockerd before any container: 170 MiB
     "nsm13": 28,                    # systemd and Cowrie: 109 MiB at an evaluation's peak (a Zeek sensor: 233 MiB
                                     # with the offline runs of the grader, say 'weight': 60 in its spec)
+    "mobile13": 15,                 # systemd and one function of a 5G network (an AMF, an SMF, a UPF, a UERANSIM gNB
+                                    # or UE: 45 to 70 MiB); a whole Open5GS core with its MongoDB weighs 290 MiB: the
+                                    # 5G core lab gives each machine its own weight
 }
 
 
@@ -462,7 +465,7 @@ default_docker_image_version = "1.38"
 # Version of the images that have their own, e.g. {"identity13": "1.35"}; the others take
 # default_docker_image_version.  Both lines are written by `make images` from images/Makefile
 # (VERSION and its VERSION_<image> lines): keep this one on a single line.
-docker_image_versions = {"web13": "1.41", "devops13": "1.45", "observability13": "1.43", "identity13": "1.47", "netdev13": "1.48"}
+docker_image_versions = {"web13": "1.41", "devops13": "1.45", "observability13": "1.43", "identity13": "1.47", "netdev13": "1.48", "mobile13": "1.49"}
 # The last version of the images renamed since: base → base12 and init → init12 (2026-11-18), frr →
 # routing-frr, and the images built on base13 / init13 took a 13 suffix (monitoring → monitoring13...,
 # 2026-11-25), some of them merged the same day (routing-frr, sdn, ntp → netdev13; ldap-mail, aaa →
