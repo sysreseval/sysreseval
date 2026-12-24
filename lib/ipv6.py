@@ -445,6 +445,14 @@ class PrefixInfo:
 
 
 @dataclass
+class Pref64:
+    """One PREF64 option of a Router Advertisement (RFC 8781): a NAT64 prefix and how long it
+    may be used, in seconds (the option carries multiples of 8 s)."""
+    prefix: IPv6Network
+    lifetime: int = 0
+
+
+@dataclass
 class RouterAdvertisement:
     """One Router Advertisement seen by the probe."""
     src: IPv6Address | None
@@ -458,11 +466,17 @@ class RouterAdvertisement:
     dnssl: list = field(default_factory=list)         # [str]
     source_mac: str | None = None
     raw: dict = field(default_factory=dict)
+    pref64: list = field(default_factory=list)        # [Pref64], the NAT64 prefixes (RFC 8781)
 
     def prefix(self, prefix) -> PrefixInfo | None:
         """The prefix information option announcing *prefix*."""
         net = IPv6Network(str(prefix), strict=False)
         return next((p for p in self.prefixes if p.prefix == net), None)
+
+    def nat64_prefix(self, prefix) -> 'Pref64 | None':
+        """The PREF64 option announcing the NAT64 prefix *prefix*."""
+        net = IPv6Network(str(prefix), strict=False)
+        return next((p for p in self.pref64 if p.prefix == net), None)
 
 
 @dataclass
@@ -541,6 +555,19 @@ def _probe_prefixes(values) -> list:
     return result
 
 
+def _probe_pref64(values) -> list:
+    result = []
+    for p in values if isinstance(values, list) else []:
+        if not isinstance(p, dict):
+            continue
+        try:
+            net = IPv6Network(p.get('prefix'), strict=False)
+        except (ValueError, TypeError):
+            continue
+        result.append(Pref64(prefix=net, lifetime=int(p.get('lifetime') or 0)))
+    return result
+
+
 def parse_ipv6_probe(output: str) -> tuple:
     """Parse the JSON printed by the probe into ``(ras, replies)``: the RouterAdvertisement list
     and ``{query_id: [Dhcp6Reply]}``.  ``([], {})`` on empty or malformed output."""
@@ -558,7 +585,8 @@ def parse_ipv6_probe(output: str) -> tuple:
             router_lifetime=int(r.get('router_lifetime') or 0), hop_limit=int(r.get('hop_limit') or 0),
             mtu=r.get('mtu') if isinstance(r.get('mtu'), int) else None,
             prefixes=_probe_prefixes(r.get('prefixes')), rdnss=_probe_ips(r.get('rdnss')),
-            dnssl=[str(d) for d in (r.get('dnssl') or [])], source_mac=r.get('source_mac'), raw=r))
+            dnssl=[str(d) for d in (r.get('dnssl') or [])], source_mac=r.get('source_mac'), raw=r,
+            pref64=_probe_pref64(r.get('pref64'))))
     replies = {}
     if isinstance(raw_replies, dict):
         for query_id, items in raw_replies.items():

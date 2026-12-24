@@ -28,6 +28,9 @@ VERSION_observability13 := 1.43
 # and the iPXE boot files for the file services lab (lab/sre/_DRAFT_misc/file-services.py), and the
 # /etc/rc*.d links of its mail and AAA units kept (2026-12-23); nothing is built FROM identity13
 VERSION_identity13 := 1.46
+# netdev13 1.48: tayga and clatd for the IPv6 transition lab (lab/sre/_DRAFT_misc/ipv6-transition.py);
+# nothing is built FROM netdev13
+VERSION_netdev13 := 1.48
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 base12 init12
 

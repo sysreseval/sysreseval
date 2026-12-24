@@ -19,6 +19,7 @@
     "file-services.py": 79,
     "forward-proxy.py": 23,
     "ipsec.py": 53,
+    "ipv6-transition.py": 45,
     "ipv6.py": 22,
     "isis-ipv6-sr-bfd.py": 101,
     "kubernetes.py": 457,
@@ -178,6 +179,9 @@
     ],
     "ipsec.py": [
       "fr",
+      "en"
+    ],
+    "ipv6-transition.py": [
       "en"
     ],
     "ipv6.py": [
@@ -495,6 +499,9 @@
   "ipv6.py": {
     "en": "IPv6: addressing, static routing, SLAAC, DHCPv6, MTU and 6in4 tunnel",
     "fr": "IPv6 : adressage, routage statique, SLAAC, DHCPv6, MTU et tunnel 6in4"
+  },
+  "ipv6-transition.py": {
+    "en": "IPv6 transition: dual stack, NAT64, DNS64, 464XLAT and DS-Lite"
   },
   "tcp.py": {
     "en": "TCP: connections, windows, Nagle, congestion, MPTCP",

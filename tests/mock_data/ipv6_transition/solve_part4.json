@@ -1,0 +1,183 @@
+{
+ "answers": {
+  "43f5b579f756a495": "{\"seen\": \"86.15.216.241\"}",
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"tld\": \"harbor\", \"host_v4only\": \"ledger\", \"host_dual\": \"www\", \"host_stale\": \"mirror\", \"child\": \"labs\", \"keys\": {\"zone\": {\"private\": \"dNYogdFvt9See56l+Mm5NCPyO7ZKWDXfVtbhDkGYOCI=\", \"public\": \"URs1kVOcRY4T5hQlZHcnykmqXvyfVWqBa6cotDXJgpcv1I3XK9mdjR1UMXKpeZzL/sFwnS/Gu4ZlY3rZmA7Wgg==\"}}, \"forged_ds\": \"56326 13 2 AC3570E037C371724AB1945DEF1E23BB9AC9E0D6D4889AFD223895D3CB34B178\", \"syn_retries\": 2, \"quiz_length\": 48, \"app_name\": \"stock-sync\", \"dns64_fault\": \"well-known\", \"pref64_lifetime\": 3008, \"ips\": {\"isp_core\": \"85.113.240.1/24\", \"isp_wan_a\": \"86.233.205.1/24\", \"isp_wan_b\": \"86.157.209.1/24\", \"isp_aftr\": \"82.179.164.1/24\", \"internet\": \"85.113.240.172/24\", \"a_gw_wan\": \"86.233.205.159/24\", \"b_gw_wan\": \"86.157.209.86/24\", \"e_aftr\": \"82.179.164.28/24\", \"a_gw_lan\": \"81.94.129.1/24\", \"d_cpe_lan\": \"192.168.69.1/24\", \"e_b4_lan\": \"10.206.53.1/24\", \"a_pc\": \"81.94.129.185/24\", \"a_old\": \"81.94.129.117/24\", \"a_probe\": \"81.94.129.156/24\", \"d_app\": \"192.168.69.43/24\", \"d_probe\": \"192.168.69.95/24\", \"e_pc\": \"10.206.53.27/24\", \"e_probe\": \"10.206.53.183/24\", \"quiz\": \"85.69.233.236/24\", \"plat_tayga\": \"86.15.216.1/24\", \"clat_public\": \"86.15.216.241/24\"}, \"nets\": {\"core\": \"85.113.240.0/24\", \"wan_a\": \"86.233.205.0/24\", \"lan_a\": \"81.94.129.0/24\", \"wan_b\": \"86.157.209.0/24\", \"aftr_e\": \"82.179.164.0/24\", \"plat_pool\": \"86.15.216.0/24\", \"quiz\": \"85.69.233.0/24\", \"lan_d\": \"192.168.69.0/24\", \"lan_e\": \"10.206.53.0/24\", \"b_pool\": \"10.66.42.0/24\"}, \"ips6\": {\"isp_core\": \"2001:db8:6a14:43::1/64\", \"isp_wan_a\": \"2001:db8:6a14:f8::1/64\", \"isp_wan_b\": \"2001:db8:6a14:7a::1/64\", \"isp_lan_c\": \"2001:db8:6a14:86::1/64\", \"isp_wan_d\": \"2001:db8:6a14:db::1/64\", \"isp_wan_e\": \"2001:db8:6a14:f6::1/64\", \"isp_aftr_e\": \"2001:db8:6a14:1f::1/64\", \"isp_wan_f\": \"2001:db8:6a14:13::1/64\", \"isp_wan_g\": \"2001:db8:6a14:78::1/64\", \"a_gw_wan\": \"2001:db8:6a14:f8::2/64\", \"a_gw_lan\": \"2001:db8:6a14:44::1/64\", \"b_gw_wan\": \"2001:db8:6a14:7a::2/64\", \"b_gw_lan\": \"2001:db8:6a14:65::1/64\", \"f_gw_wan\": \"2001:db8:6a14:13::2/64\", \"f_gw_lan\": \"2001:db8:6a14:51::1/64\", \"g_gw_wan\": \"2001:db8:6a14:78::2/64\", \"g_gw_lan\": \"2001:db8:6a14:85::1/64\", \"internet\": \"2001:db8:6a14:43::a4e/64\", \"a_pc\": \"2001:db8:6a14:44::805/64\", \"a_old\": \"2001:db8:6a14:44::5d3/64\", \"a_probe\": \"2001:db8:6a14:44::46e/64\", \"b_pc\": \"2001:db8:6a14:65::765/64\", \"b_probe\": \"2001:db8:6a14:65::50e/64\", \"b_tayga\": \"2001:db8:6a14:65::9e6/64\", \"c_dns\": \"2001:db8:6a14:86::fd3/64\", \"c_pc\": \"2001:db8:6a14:86::5f/64\", \"c_probe\": \"2001:db8:6a14:86::74a/64\", \"d_cpe\": \"2001:db8:6a14:db::2/64\", \"d_clat\": \"2001:db8:6a14:db::1c7/64\", \"e_b4\": \"2001:db8:6a14:f6::2/64\", \"e_aftr\": \"2001:db8:6a14:1f::f25/64\", \"f_dns\": \"2001:db8:6a14:51::44f/64\", \"f_pc\": \"2001:db8:6a14:51::1a7/64\", \"f_probe\": \"2001:db8:6a14:51::70/64\", \"f_dead\": \"2001:db8:6a14:51::a5e/64\", \"stale\": \"2001:db8:4f5a:12::a82/64\"}, \"nets6\": {\"core\": \"2001:db8:6a14:43::/64\", \"wan_a\": \"2001:db8:6a14:f8::/64\", \"lan_a\": \"2001:db8:6a14:44::/64\", \"wan_b\": \"2001:db8:6a14:7a::/64\", \"lan_b\": \"2001:db8:6a14:65::/64\", \"lan_c\": \"2001:db8:6a14:86::/64\", \"wan_d\": \"2001:db8:6a14:db::/64\", \"wan_e\": \"2001:db8:6a14:f6::/64\", \"aftr_e\": \"2001:db8:6a14:1f::/64\", \"wan_f\": \"2001:db8:6a14:13::/64\", \"lan_f\": \"2001:db8:6a14:51::/64\", \"wan_g\": \"2001:db8:6a14:78::/64\", \"lan_g\": \"2001:db8:6a14:85::/64\", \"site\": \"2001:db8:6a14::/48\", \"plat\": \"2001:db8:6a14:64::/96\", \"gone\": \"2001:db8:4f5a::/48\", \"quiz\": \"2001:db8:737d::/48\"}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-ipv6-transition/lab/sre/_DRAFT_misc/ipv6-transition.py\"}}",
+ "outputs": {
+  "a_old 1": {
+   "curl -g -s -S -6 --connect-timeout 4 -m 8 -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' http://www.harbor/ip 2>&1; echo \"SRE-RC=$?\"": [
+    "2001:db8:6a14:44::5d3\n\nSRE-HTTP code=200 time=0.004602 size=22 ip=2001:db8:6a14:43::a4e\nSRE-RC=0\n",
+    0
+   ],
+   "getent ahosts www.harbor": [
+    "2001:db8:6a14:43::a4e STREAM www.harbor\n2001:db8:6a14:43::a4e DGRAM  \n2001:db8:6a14:43::a4e RAW    \n85.113.240.172  STREAM \n85.113.240.172  DGRAM  \n85.113.240.172  RAW    \n",
+    0
+   ]
+  },
+  "a_probe 1": {
+   "S=$(date +%s%N); wget -q -T 5 -t 1 -O - http://mirror.harbor/ 2>/dev/null; RC=$?; E=$(date +%s%N); echo; echo \"SRE-WGET rc=$RC ms=$(( (E - S) / 1000000 ))\"": [
+    "portal of harbor\n\nSRE-WGET rc=0 ms=5013\n",
+    0
+   ],
+   "curl -g -s -S -6 --connect-timeout 4 -m 5 -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' 'http://[2001:db8:4f5a:12::a82]/' 2>&1; echo \"SRE-RC=$?\"": [
+    "curl: (28) Connection timed out after 4002 milliseconds\n\nSRE-HTTP code=000 time=4.002682 size=0 ip=\nSRE-RC=28\n",
+    0
+   ],
+   "curl -g -s -S -6 --connect-timeout 4 -m 8 -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' http://www.harbor/ip 2>&1; echo \"SRE-RC=$?\"": [
+    "2001:db8:6a14:44::46e\n\nSRE-HTTP code=200 time=0.004602 size=22 ip=2001:db8:6a14:43::a4e\nSRE-RC=0\n",
+    0
+   ]
+  },
+  "b_gw 1": {
+   "cat /etc/tayga.conf": [
+    "#\n# Sample configuration file for TAYGA 0.9.2\n#\n# Modify this to use your own addresses!!\n#\n\n#\n# TUN device that TAYGA will use to exchange IPv4 and IPv6 packets with the\n# kernel.  You may use any name you like, but `nat64' is recommended.\n#\n# This device may be created before starting the tayga daemon by running\n# `tayga --mktun`.  This allows routing and firewall rules to be set up prior\n# to commencement of packet translation.\n#\n# Mandatory.\n#\ntun-device nat64\n\n#\n# TAYGA's IPv4 address.  This is NOT your router's IPv4 address!  TAYGA\n# requires its own address because it acts as an IPv4 and IPv6 router, and\n# needs to be able to send ICMP messages.  TAYGA will also respond to ICMP\n# echo requests (ping) at this address.\n#\n# This address can safely be located inside the dynamic-pool prefix.\n#\n# Mandatory.\n#\nipv4-addr 192.168.255.1\n\n#\n# TAYGA's IPv6 address.  This is NOT your router's IPv6 address!  TAYGA\n# requires its own address because it acts as an IPv4 and IPv6 router, and\n# needs to be able to send ICMP messages.  TAYGA will also respond to ICMP\n# echo requests (ping6) at this address.\n#\n# You can leave ipv6-addr unspecified and TAYGA will construct its IPv6\n# address using ipv4-addr and the NAT64 prefix.\n#\n# Optional if the NAT64 prefix is specified, otherwise mandatory.  It is also\n# mandatory if the NAT64 prefix is 64:ff9b::/96 and ipv4-addr is a private\n# (RFC1918) address.\n# \n#ipv6-addr 2001:db8:1::2\n\n#\n# The NAT64 prefix.  The IPv4 address space is mapped into the IPv6 address\n# space by prepending this prefix to the IPv4 address.  Using a /96 prefix is\n# recommended in most situations, but all lengths specified in RFC 6052 are\n# supported.\n#\n# This must be a prefix selected from your organization's IPv6 address space\n# or the Well-Known Prefix 64:ff9b::/96.  Note that using the Well-Known\n# Prefix will prohibit IPv6 hosts from contacting IPv4 hosts that have private\n# (RFC1918) addresses, per RFC 6052.\n#\n# The NAT64 prefix need not be specified if all required address mappings are\n# listed in `map' directives.  (See below.)\n#\n# Optional.\n#\nprefix 2001:db8:1:ffff::/96\n# prefix 64:ff9b::/96\n\n#\n# Dynamic pool prefix.  IPv6 hosts which send traffic through TAYGA (and do\n# not correspond to a static map or an IPv4-translatable address in the NAT64\n# prefix) will be assigned an IPv4 address from the dynamic pool.  Dynamic\n# maps are valid for 124 minutes after the last matching packet is seen.\n#\n# If no unassigned addresses remain in the dynamic pool (or no dynamic pool is\n# configured), packets from unknown IPv6 hosts will be rejected with an ICMP\n# unreachable error.\n#\n# Optional.\n#\ndynamic-pool 192.168.255.0/24\n\n#\n# Persistent data storage directory.  The dynamic.map file, which saves the\n# dynamic maps that are created from dynamic-pool, is stored in this \n# directory.  Omit if you do not need these maps to be persistent between\n# instances of TAYGA.\n#\n# Optional.\n#\ndata-dir /var/spool/tayga\n\n#\n# Establishes a single-host map.  If an IPv6 host should be consistently\n# reachable at a specific IPv4 address, the mapping can be specified in a\n# `map' directive.  (IPv6 hosts numbered with an IPv4-translatable address do\n# not need map directives.)\n#\n# IPv4 addresses specified in the `map' directive can safely be located inside\n# the dynamic-pool prefix.\n#\n# Optional.\n#\n#map 192.168.5.42 2001:db8:1:4444::1\n#map 192.168.5.43 2001:db8:1:4444::2\n#map 192.168.255.2 2001:db8:1:569::143\n",
+    0
+   ],
+   "ip -j -6 route show": [
+    "[{\"dst\":\"2001:db8:6a14:65::/64\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"2001:db8:6a14:7a::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"fe80::/64\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"fe80::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"default\",\"gateway\":\"2001:db8:6a14:7a::1\",\"dev\":\"eth0\",\"metric\":1024,\"flags\":[],\"pref\":\"medium\"}]\n",
+    0
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"ip6tnl0\",\"flags\":[\"NOARP\"],\"mtu\":1452,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"tunnel6\",\"address\":\"::\",\"broadcast\":\"::\",\"permaddr\":\"64a:3662:5c7e::\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65535,\"linkinfo\":{\"info_kind\":\"ip6tnl\",\"info_data\":{\"proto\":\"ip6ip6\",\"remote\":\"any\",\"local\":\"any\",\"ttl\":0,\"encap_limit\":0,\"tclass\":\"0x00\",\"flowlabel\":\"0x00000\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1148,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"9e:52:04:ac:53:c5\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1158,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"06:04:73:00:f2:1c\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip -j route show": [
+    "[{\"dst\":\"default\",\"gateway\":\"86.157.209.1\",\"dev\":\"eth0\",\"flags\":[]},{\"dst\":\"86.157.209.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"86.157.209.86\",\"flags\":[]}]\n",
+    0
+   ],
+   "pidof tayga": [
+    "",
+    1
+   ]
+  },
+  "b_probe 1": {
+   "curl -g -s -S --connect-timeout 4 -m 8 -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' 'http://[64:ff9b::5571:f0ac]/ip' 2>&1; echo \"SRE-RC=$?\"": [
+    "curl: (7) Failed to connect to 64:ff9b::5571:f0ac port 80 after 0 ms: Could not connect to server\n\nSRE-HTTP code=000 time=0.000140 size=0 ip=\nSRE-RC=7\n",
+    0
+   ],
+   "ping -n -q -c 3 -i 0.3 -W 1 64:ff9b::5571:f0ac": [
+    "PING 64:ff9b::5571:f0ac (64:ff9b::5571:f0ac) 56 data bytes\n\n--- 64:ff9b::5571:f0ac ping statistics ---\n3 packets transmitted, 0 received, +3 errors, 100% packet loss, time 617ms\n\n",
+    1
+   ]
+  },
+  "c_probe 1": {
+   "curl -g -s -S --connect-timeout 4 -m 8 -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' http://ledger.harbor/ 2>&1; echo \"SRE-RC=$?\"": [
+    "curl: (7) Failed to connect to ledger.harbor port 80 after 1 ms: Could not connect to server\n\nSRE-HTTP code=000 time=0.001626 size=0 ip=\nSRE-RC=7\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @2001:db8:6a14:86::fd3 ledger.harbor AAAA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @2001:db8:6a14:86::fd3 ledger.harbor AAAA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 62564\n;; flags: qr rd ra; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;ledger.harbor.\t\t\tIN\tAAAA\n\n;; AUTHORITY SECTION:\nharbor.\t\t\t300\tIN\tSOA\tns.harbor. admin.harbor. 1 3600 900 604800 300\n\n;; Query time: 0 msec\n;; SERVER: 2001:db8:6a14:86::fd3#53(2001:db8:6a14:86::fd3) (UDP)\n;; WHEN: Thu Dec 24 18:56:01 UTC 2026\n;; MSG SIZE  rcvd: 87\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @2001:db8:6a14:86::fd3 mirror.harbor AAAA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @2001:db8:6a14:86::fd3 mirror.harbor AAAA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 12457\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;mirror.harbor.\t\t\tIN\tAAAA\n\n;; ANSWER SECTION:\nmirror.harbor.\t\t300\tIN\tAAAA\t2001:db8:4f5a:12::a82\n\n;; Query time: 0 msec\n;; SERVER: 2001:db8:6a14:86::fd3#53(2001:db8:6a14:86::fd3) (UDP)\n;; WHEN: Thu Dec 24 18:56:01 UTC 2026\n;; MSG SIZE  rcvd: 70\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @2001:db8:6a14:86::fd3 www.harbor A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @2001:db8:6a14:86::fd3 www.harbor A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 41786\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.harbor.\t\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.harbor.\t\t300\tIN\tA\t85.113.240.172\n\n;; Query time: 0 msec\n;; SERVER: 2001:db8:6a14:86::fd3#53(2001:db8:6a14:86::fd3) (UDP)\n;; WHEN: Thu Dec 24 18:56:01 UTC 2026\n;; MSG SIZE  rcvd: 55\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @2001:db8:6a14:86::fd3 www.harbor AAAA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @2001:db8:6a14:86::fd3 www.harbor AAAA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 39410\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.harbor.\t\t\tIN\tAAAA\n\n;; ANSWER SECTION:\nwww.harbor.\t\t300\tIN\tAAAA\t2001:db8:6a14:43::a4e\n\n;; Query time: 0 msec\n;; SERVER: 2001:db8:6a14:86::fd3#53(2001:db8:6a14:86::fd3) (UDP)\n;; WHEN: Thu Dec 24 18:56:01 UTC 2026\n;; MSG SIZE  rcvd: 67\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @2001:db8:6a14:86::fd3 www.labs.harbor A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @2001:db8:6a14:86::fd3 www.labs.harbor A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 5106\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;www.labs.harbor.\t\tIN\tA\n\n;; ANSWER SECTION:\nwww.labs.harbor.\t300\tIN\tA\t85.113.240.172\n\n;; Query time: 0 msec\n;; SERVER: 2001:db8:6a14:86::fd3#53(2001:db8:6a14:86::fd3) (UDP)\n;; WHEN: Thu Dec 24 18:56:01 UTC 2026\n;; MSG SIZE  rcvd: 60\n\n",
+    0
+   ]
+  },
+  "d_cpe 1": {
+   "cat /etc/clatd.conf": [
+    "clat-v6-addr=2001:db8:6a14:db::1c7\nplat-prefix=2001:db8:6a14:64::/96\n",
+    0
+   ],
+   "curl -g -s -S -4 --connect-timeout 4 -m 8 -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' http://85.113.240.172/ip 2>&1; echo \"SRE-RC=$?\"": [
+    "86.15.216.241\n\nSRE-HTTP code=200 time=0.629386 size=14 ip=85.113.240.172\nSRE-RC=0\n",
+    0
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"ip6tnl0\",\"flags\":[\"NOARP\"],\"mtu\":1452,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"tunnel6\",\"address\":\"::\",\"broadcast\":\"::\",\"permaddr\":\"eda:a6cf:1ed1::\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65535,\"linkinfo\":{\"info_kind\":\"ip6tnl\",\"info_data\":{\"proto\":\"ip6ip6\",\"remote\":\"any\",\"local\":\"any\",\"ttl\":0,\"encap_limit\":0,\"tclass\":\"0x00\",\"flowlabel\":\"0x00000\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":3,\"ifname\":\"clat\",\"flags\":[\"POINTOPOINT\",\"MULTICAST\",\"NOARP\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":500,\"link_type\":\"none\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65535,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tun\",\"pi\":true,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"random\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1177,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"ae:54:24:34:fd:18\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1181,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"8e:17:79:b7:62:44\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip -j route show": [
+    "[{\"dst\":\"default\",\"dev\":\"clat\",\"scope\":\"link\",\"metric\":2048,\"flags\":[],\"metrics\":[{\"mtu\":1260,\"advmss\":1220}]},{\"dst\":\"192.168.69.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"192.168.69.1\",\"flags\":[]}]\n",
+    0
+   ],
+   "pidof -x clatd": [
+    "76\n",
+    0
+   ]
+  },
+  "d_probe 1": {
+   "curl -g -s -S --connect-timeout 4 -m 8 -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' http://85.113.240.172/ip 2>&1; echo \"SRE-RC=$?\"": [
+    "86.15.216.241\n\nSRE-HTTP code=200 time=0.001159 size=14 ip=85.113.240.172\nSRE-RC=0\n",
+    0
+   ],
+   "ping -n -q -c 3 -i 0.3 -W 1 85.113.240.172": [
+    "PING 85.113.240.172 (85.113.240.172) 56(84) bytes of data.\n\n--- 85.113.240.172 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 640ms\nrtt min/avg/max/mdev = 1.108/320.686/640.529/261.042 ms, pipe 3\n",
+    0
+   ]
+  },
+  "e_aftr 1": {
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"ip6tnl0\",\"flags\":[\"NOARP\"],\"mtu\":1452,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"tunnel6\",\"address\":\"::\",\"broadcast\":\"::\",\"permaddr\":\"8ae0:3640:1368::\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65535,\"linkinfo\":{\"info_kind\":\"ip6tnl\",\"info_data\":{\"proto\":\"ip6ip6\",\"remote\":\"any\",\"local\":\"any\",\"ttl\":0,\"encap_limit\":0,\"tclass\":\"0x00\",\"flowlabel\":\"0x00000\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1169,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"7e:03:16:52:4d:33\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip -j route show": [
+    "[{\"dst\":\"default\",\"gateway\":\"82.179.164.1\",\"dev\":\"eth0\",\"flags\":[]},{\"dst\":\"82.179.164.0/24\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"82.179.164.28\",\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "e_b4 1": {
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"ip6tnl0\",\"flags\":[\"NOARP\"],\"mtu\":1452,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"tunnel6\",\"address\":\"::\",\"broadcast\":\"::\",\"permaddr\":\"c27c:867f:c582::\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65535,\"linkinfo\":{\"info_kind\":\"ip6tnl\",\"info_data\":{\"proto\":\"ip6ip6\",\"remote\":\"any\",\"local\":\"any\",\"ttl\":0,\"encap_limit\":0,\"tclass\":\"0x00\",\"flowlabel\":\"0x00000\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1174,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"ce:25:83:6a:aa:36\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1179,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"fa:30:8b:e3:c1:f6\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip -j route show": [
+    "[{\"dst\":\"10.206.53.0/24\",\"dev\":\"eth1\",\"protocol\":\"kernel\",\"scope\":\"link\",\"prefsrc\":\"10.206.53.1\",\"flags\":[]}]\n",
+    0
+   ]
+  },
+  "e_probe 1": {
+   "curl -g -s -S --connect-timeout 4 -m 8 -o /dev/null -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' http://85.113.240.172/big 2>&1; echo \"SRE-RC=$?\"": [
+    "curl: (7) Failed to connect to 85.113.240.172 port 80 after 1001 ms: Could not connect to server\n\nSRE-HTTP code=000 time=1.001829 size=0 ip=\nSRE-RC=7\n",
+    0
+   ],
+   "curl -g -s -S --connect-timeout 4 -m 8 -w '\\nSRE-HTTP code=%{http_code} time=%{time_total} size=%{size_download} ip=%{remote_ip}\\n' http://85.113.240.172/ip 2>&1; echo \"SRE-RC=$?\"": [
+    "curl: (7) Failed to connect to 85.113.240.172 port 80 after 0 ms: Could not connect to server\n\nSRE-HTTP code=000 time=0.000462 size=0 ip=\nSRE-RC=7\n",
+    0
+   ],
+   "ping -n -q -c 3 -i 0.3 -W 1 85.113.240.172": [
+    "PING 85.113.240.172 (85.113.240.172) 56(84) bytes of data.\n\n--- 85.113.240.172 ping statistics ---\n3 packets transmitted, 0 received, +1 errors, 100% packet loss, time 649ms\n\n",
+    1
+   ]
+  },
+  "f_pc 1": {
+   "/usr/local/bin/stock-sync 2>&1": [
+    "curl: (7) Failed to connect to 85.113.240.172 port 80 after 0 ms: Could not connect to server\n",
+    7
+   ]
+  },
+  "f_probe 1": {
+   "dig +time=3 +tries=1 @2001:db8:6a14:51::44f ledger.harbor AAAA 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @2001:db8:6a14:51::44f ledger.harbor AAAA\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 54570\n;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n; COOKIE: 041d221296ef89a8010000006b2d6ac2744b73e04f75fa6f (good)\n;; QUESTION SECTION:\n;ledger.harbor.\t\t\tIN\tAAAA\n\n;; ANSWER SECTION:\nledger.harbor.\t\t300\tIN\tAAAA\t64:ff9b::5571:f0ac\n\n;; Query time: 4 msec\n;; SERVER: 2001:db8:6a14:51::44f#53(2001:db8:6a14:51::44f) (UDP)\n;; WHEN: Thu Dec 24 18:56:02 UTC 2026\n;; MSG SIZE  rcvd: 98\n\n",
+    0
+   ],
+   "ping -n -q -c 3 -i 0.3 -W 1 2001:db8:6a14:64::5571:f0ac": [
+    "PING 2001:db8:6a14:64::5571:f0ac (2001:db8:6a14:64::5571:f0ac) 56 data bytes\n\n--- 2001:db8:6a14:64::5571:f0ac ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 650ms\n\n",
+    1
+   ]
+  },
+  "g_probe 1": {
+   "python3 /usr/local/sbin/ipv6_probe.py eyJpbnRlcmZhY2UiOiJldGgwIiwicXVlcmllcyI6W10sInJzIjp0cnVlLCJ3YWl0IjozLjB9": [
+    "{\"dhcp6\": {}, \"errors\": [], \"link_local\": \"fe80::ac06:7bff:fe0a:17f1\", \"ra\": [{\"delay\": 0.0, \"dnssl\": [], \"dnssl_lifetime\": null, \"hop_limit\": 64, \"managed\": false, \"mtu\": null, \"options\": [3, 1], \"other\": false, \"pref64\": [], \"prefixes\": [{\"autonomous\": true, \"on_link\": true, \"preferred\": 14400, \"prefix\": \"2001:db8:6a14:85::/64\", \"valid\": 86400}], \"rdnss\": [], \"rdnss_lifetime\": null, \"reachable_time\": 0, \"retrans_timer\": 0, \"router_lifetime\": 30, \"source_mac\": \"4e:c9:85:a8:7a:30\", \"src\": \"fe80::4cc9:85ff:fea8:7a30\"}]}\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  16.0,
+  0.0
+ ]
+}

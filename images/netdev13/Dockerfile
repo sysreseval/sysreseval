@@ -120,4 +120,15 @@ COPY os_ken_app/simple_switch_13.py os_ken_app/ofctl_rest.py /usr/lib/python3/di
 RUN python3 -c "import os_ken.app.simple_switch_13, os_ken.app.ofctl_rest" \
     && python3 -m compileall -q /usr/lib/python3/dist-packages/os_ken/app
 
+# The IPv6 transition lab (since 1.48): tayga, a stateless NAT64 in user space behind a TUN device
+# (with a NAT44 rule in front of it, a stateful NAT64; it is also the translator of a CLAT), and
+# clatd, which sets a tayga up as the CLAT of 464XLAT.  Neither starts by itself: a lab runs them
+# (`tayga`, `clatd`, or their units).  In a layer of its own, after the others.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tayga clatd \
+    && rm -f /etc/systemd/system/multi-user.target.wants/tayga.service /etc/rc*.d/S*tayga* \
+             /etc/systemd/system/multi-user.target.wants/clatd.service /etc/rc*.d/S*clatd* \
+    && apt-get clean \
+    && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
+
 WORKDIR /

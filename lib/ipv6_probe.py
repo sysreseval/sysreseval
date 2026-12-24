@@ -33,6 +33,7 @@ import time
 DEFAULT_WAIT = 4.0
 ND_ROUTER_SOLICIT = 133
 ND_ROUTER_ADVERT = 134
+PREF64_LENGTHS = {0: 96, 1: 64, 2: 56, 3: 48, 4: 40, 5: 32}     # prefix length code of the PREF64 option
 ALL_ROUTERS = 'ff02::2'
 ALL_DHCP_AGENTS = 'ff02::1:2'
 DHCP6_CLIENT_PORT, DHCP6_SERVER_PORT = 546, 547
@@ -117,7 +118,7 @@ def parse_ra(data, src=None):
         ra = {'src': src, 'hop_limit': hop_limit, 'managed': bool(flags & 0x80), 'other': bool(flags & 0x40),
               'router_lifetime': lifetime, 'reachable_time': reachable, 'retrans_timer': retrans,
               'prefixes': [], 'mtu': None, 'rdnss': [], 'rdnss_lifetime': None, 'dnssl': [],
-              'dnssl_lifetime': None, 'source_mac': None, 'options': []}
+              'dnssl_lifetime': None, 'source_mac': None, 'options': [], 'pref64': []}
         i = 16
         while i + 2 <= len(data):
             kind, units = data[i], data[i + 1]
@@ -144,6 +145,15 @@ def parse_ra(data, src=None):
             elif kind == 31 and units >= 2:
                 ra['dnssl_lifetime'] = struct.unpack('!I', opt[4:8])[0]
                 ra['dnssl'] += _dns_names(opt[8:])
+            elif kind == 38 and units == 2:
+                # PREF64 (RFC 8781): 13 bits of lifetime in units of 8 s, 3 bits of prefix length
+                # code, then the first 96 bits of the NAT64 prefix
+                word = struct.unpack('!H', opt[2:4])[0]
+                length = PREF64_LENGTHS.get(word & 0x7)
+                if length is not None:
+                    bits = int.from_bytes(opt[4:16] + bytes(4), 'big') >> (128 - length) << (128 - length)
+                    prefix = socket.inet_ntop(socket.AF_INET6, bits.to_bytes(16, 'big'))
+                    ra['pref64'].append({'prefix': f"{prefix}/{length}", 'lifetime': (word >> 3) * 8})
         return ra
     except (struct.error, IndexError, OSError, ValueError):
         return None

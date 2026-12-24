@@ -1586,6 +1586,54 @@ Pure functions first, then `(grade, machine, …)` wrappers; fixtures in `tests/
   identities in order. Command builders `dns_identity_cmd` / `dns_identities_cmd`, parsers
   `parse_dns_identity` / `parse_dns_identities`.
 
+### IPv6 transition helpers (from `/opt/sre/lib/nat64.py`)
+
+```python
+from nat64 import (WELL_KNOWN_PREFIX, embed_ipv4, extract_ipv4, dotted_form, well_known_prefix_allows,
+                   ipv4only_answers, prefix_from_ipv4only, render_tayga_conf, parse_tayga_conf, nat64_commands,
+                   install_nat64, masquerade_rules, MAKE_TUN_CMD, render_clatd_conf, parse_clatd_conf,
+                   clatd_value_is, dslite_commands, dslite_mtu, parse_ip6_tunnels, find_tunnel, link_is_up,
+                   has_route, routes_through, pref64_option, parse_pref64_option, add_nat64prefix,
+                   connect_timeout, delay_matches, get_http, get_wget, ahosts_families, install_web_server,
+                   render_named_options, render_named_defaults, NAMED_DEFAULTS, render_static_stub,
+                   parse_dns64_prefixes)
+```
+
+| Function | Returns |
+|----------|---------|
+| `embed_ipv4(prefix, ipv4)` / `extract_ipv4(prefix, address)` | the IPv4-embedded IPv6 address of RFC 6052 for the six prefix lengths (32, 40, 48, 56, 64, 96; octet 8 stays zero) and its reverse (`None` outside the prefix); `dotted_form(prefix, ipv4)` writes a /96 as `64:ff9b::192.0.2.33`; `well_known_prefix_allows(ipv4)` is false for the non-global addresses, which `64:ff9b::/96` must not carry (tayga refuses them) |
+| `ipv4only_answers(prefix)` / `prefix_from_ipv4only(addresses)` | what a DNS64 answers for `AAAA ipv4only.arpa` (RFC 7050) and the prefix a client deduces from it |
+| `render_tayga_conf(prefix, ipv4_addr, dynamic_pool=, ipv6_addr=, maps=, tun_device=, data_dir=)` / `parse_tayga_conf(text)` | `/etc/tayga.conf` and its reader (`TaygaConf`: `tun_device`, `ipv4_addr`, `ipv6_addr`, `prefix`, `dynamic_pool`, `maps`, `data_dir`, `errors` = the lines that hold no valid value) |
+| `nat64_commands(prefix, pool)` / `install_nat64(net_scheme, m, prefix=, ipv4_addr=, pool=, route_pool=, maps=)` | the commands of a NAT64 by hand (the `/dev/net/tun` node, `tayga --mktun`, the device up, the route of the pool and of the prefix, the daemon), and the whole of it for a given machine; `masquerade_rules(table, source, oifname)` is the nftables table that hides a pool or a LAN behind the address of an interface |
+| `render_clatd_conf(clat_v6_addr=, plat_prefix=, ...)` / `parse_clatd_conf(text)` / `clatd_value_is(conf, key, expected)` | `/etc/clatd.conf` (the CLAT of 464XLAT), its reader, and a comparison of one value as an address or a prefix |
+| `dslite_commands(device, local, remote, address)` / `dslite_mtu(link_mtu=1500, encaplimit=False)` | one end of a DS-Lite tunnel (`ip link add ... type ip6tnl mode ipip6`, up, `B4_ADDRESS` or `AFTR_ADDRESS`), and the MTU it carries (1460, or 1452 with the encapsulation limit option) |
+| `parse_ip6_tunnels(links_json)` / `find_tunnel(tunnels, local, remote)` | the `ip6tnl` devices of `ip -j -d link show` (`Ip6Tunnel`: `name`, `proto`, `local`, `remote`, `mtu`, `up`, `encap_limit`; `joins(local, remote)` for a tunnel that carries IPv4) |
+| `link_is_up(links_json, name, kind=None)`, `has_route(routes_json, destination, device=None)`, `routes_through(routes_json, dev)` | readers of `ip -j -d link show` and `ip -j [-6] route show`: a device that is administratively up (a TUN device nobody reads has no carrier and still counts), a route that leads somewhere (an `unreachable` or `blackhole` route does not count) |
+| `pref64_option(prefix, lifetime)` / `parse_pref64_option(data)` / `add_nat64prefix(radvd_conf, prefix, lifetime=)` | the PREF64 option of a Router Advertisement (RFC 8781, type 38) and the `nat64prefix` statement of radvd; the Router Advertisements a probe received carry it as `RouterAdvertisement.pref64` (`ra.nat64_prefix(prefix)` → `Pref64(prefix, lifetime)`, `lib/ipv6.py`) |
+| `connect_timeout(syn_retries, linear=0)` / `delay_matches(typed, syn_retries, tolerance=1.5)` | the seconds a TCP `connect()` waits when nothing answers, hence what a client without Happy Eyeballs loses on a dead IPv6 path before it tries IPv4; a typed delay compared with it (the kernel's default of four linear timeouts is accepted too) |
+| `get_http(grade, m, url, step=1, family=None, discard=False, connect_timeout=4, max_time=8)` | one `curl` fetch → `HttpFetch`: `ok`, `code`, `rc`, `time`, `size`, `remote_ip`, `body`, `address()` (the page read as an address), `refused_at_once` (an immediate error, not a time-out) |
+| `get_wget(grade, m, url, step=1, timeout=10)` / `ahosts_families(text)` | one `wget` fetch with its duration (`WgetFetch`: `ok`, `rc`, `seconds`, `body`), and the order of the families `getent ahosts` lists (`[4, 6]` once `/etc/gai.conf` prefers IPv4) |
+| `install_web_server(net_scheme, m, banner)` | nginx on both families: `/ip` answers the address the server sees (the client's, or the translator's), `/big` a file of 1 MiB, anything else the banner |
+| `render_named_options(recursion=, dns64_prefix=, dns64_clients=, ...)`, `render_static_stub(zone, addresses)`, `parse_dns64_prefixes(text)` | `named.conf.options` of a resolver, with a DNS64 for some clients only, the `static-stub` zone that sends a made-up top-level domain to its server, and the `dns64` prefixes of a configuration |
+| `render_named_defaults(threads=1)` (file `NAMED_DEFAULTS`) | Debian's `/etc/default/named` with `OPTIONS="-u bind -n <threads>"`, written before named is started: named starts one worker thread per processor of the host otherwise |
+
+tayga and clatd are in the image `sysreseval/netdev13` (`images/netdev13/Dockerfile`); neither starts by itself. A machine that runs one of them is not privileged: it needs the node `/dev/net/tun`, which `MAKE_TUN_CMD` makes when the engine has not. Measured on Debian 13 (tayga 0.9.2, clatd 2.1, kernel 6.12):
+
+- with the well-known prefix and a private `ipv4-addr`, tayga wants `ipv6-addr` (it cannot derive its own IPv6 address);
+  its `dynamic.map` file is written from time to time, not at each new pair;
+- clatd looks for an IPv4 default route for about ten seconds before it builds the CLAT, then adds the default route
+  through its `clat` device, proxy NDP for its address and IPv6 forwarding;
+- `ip -6 tunnel add` fails in a machine that is not root of the host while the module `ip6_tunnel` is not loaded
+  (`add tunnel "ip6tnl0" failed: No such device`); `ip link add ... type ip6tnl` makes the kernel load it, which is
+  why `dslite_commands()` uses that form;
+- a TCP `connect()` gives up at the first retransmission timer that fires at or after 2^(retries+1) − 1 seconds:
+  7, 15 and 31 s for `tcp_syn_retries` 2, 3 and 4 with `tcp_syn_linear_timeouts=0`; 7, 19 and 35 s with the default of
+  four linear timeouts;
+- unbound refuses the module order `validator dns64 iterator` (`dns64 validator iterator` is the one that validates,
+  then synthesises), and logs a validation failure only with `val-log-level: 1`;
+- named 9.20 with Debian's configuration takes 165 MiB on a host of 12 processors (38 threads), 33 MiB with
+  `-n 2` and 18 MiB with `-n 1`: a lab whose named serves a few machines gives it one worker.
+
 ### HTTP proxy helpers (from `/opt/sre/lib/http_proxy.py`)
 
 ```python

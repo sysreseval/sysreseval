@@ -438,3 +438,94 @@ class TestWrappers:
         assert ipv6.get_dhcpd6_interfaces(grade, 'srv') == ['eth0']
         assert ipv6.radvd_running(grade, 'r2')
         assert not ipv6.radvd_running(make_grade({'pidof radvd': ('', 1)}), 'r2')
+
+
+# ---------------------------------------------------------------------------
+# PREF64 (RFC 8781): the NAT64 prefix in a Router Advertisement
+# ---------------------------------------------------------------------------
+
+def pref64(prefix='2001:db8:6cad:64::', code=0, lifetime=1704):
+    """The 16 bytes of the option 38: type, length 2, 13 bits of lifetime / 8 and 3 bits of code,
+    the first 96 bits of the prefix."""
+    return bytes([38, 2]) + struct.pack('!H', (lifetime // 8) << 3 | code) + ip6(prefix)[:12]
+
+
+class TestPref64:
+    def test_the_option_beside_the_others(self):
+        ra = probe.parse_ra(make_ra() + pref64())
+        assert ra['pref64'] == [{'prefix': '2001:db8:6cad:64::/96', 'lifetime': 1704}]
+        assert ra['options'] == [1, 3, 5, 25, 31, 38]
+        assert ra['prefixes'][0]['prefix'] == 'fd12:3456:789a:2::/64'        # the prefix of the LAN is still read
+
+    def test_no_option(self):
+        assert probe.parse_ra(make_ra())['pref64'] == []
+
+    @pytest.mark.parametrize('code, length, text', [
+        (0, 96, '2001:db8:122:344::/96'), (1, 64, '2001:db8:122:344::/64'), (2, 56, '2001:db8:122:300::/56'),
+        (3, 48, '2001:db8:122::/48'), (4, 40, '2001:db8:100::/40'), (5, 32, '2001:db8::/32')])
+    def test_every_prefix_length(self, code, length, text):
+        """The bits after the announced length are dropped: a /48 is read from 96 bits on the wire."""
+        ra = probe.parse_ra(make_ra(mtu=None, rdnss=(), dnssl=()) + pref64('2001:db8:122:344::', code, 600))
+        assert ra['pref64'] == [{'prefix': text, 'lifetime': 600}]
+        assert probe.PREF64_LENGTHS[code] == length
+
+    def test_lifetime_bounds(self):
+        assert probe.parse_ra(make_ra() + pref64(lifetime=0))['pref64'][0]['lifetime'] == 0
+        assert probe.parse_ra(make_ra() + pref64(lifetime=65528))['pref64'][0]['lifetime'] == 65528
+
+    def test_an_unknown_code_or_another_size_is_not_a_prefix(self):
+        assert probe.parse_ra(make_ra() + pref64(code=6))['pref64'] == []
+        assert probe.parse_ra(make_ra() + pref64(code=7))['options'][-1] == 38      # seen, not decoded
+        longer = bytes([38, 3]) + pref64()[2:] + bytes(8)
+        assert probe.parse_ra(make_ra() + longer)['pref64'] == []
+        assert probe.parse_ra(make_ra() + pref64()[:10]) is not None                 # cut short: stops cleanly
+
+    def test_two_prefixes(self):
+        ra = probe.parse_ra(make_ra() + pref64() + pref64('64:ff9b::', 0, 1800))
+        assert [p['prefix'] for p in ra['pref64']] == ['2001:db8:6cad:64::/96', '64:ff9b::/96']
+
+    def test_the_same_bytes_as_the_renderer_of_the_transition_helpers(self):
+        import nat64
+        assert nat64.pref64_option('2001:db8:6cad:64::/96', 1704) == pref64()
+        assert nat64.parse_pref64_option(pref64('2001:db8:122:344::', 3, 600)) == \
+            {'prefix': '2001:db8:122::/48', 'lifetime': 600}
+
+    def test_what_the_wrapper_gives(self):
+        output = json.dumps({'ra': [probe.parse_ra(make_ra() + pref64(), 'fe80::1')], 'dhcp6': {}, 'errors': []})
+        ras, _ = ipv6.parse_ipv6_probe(output)
+        assert ras[0].pref64 == [ipv6.Pref64(prefix=IPv6Network('2001:db8:6cad:64::/96'), lifetime=1704)]
+        assert ras[0].nat64_prefix('2001:db8:6cad:64::/96').lifetime == 1704
+        assert ras[0].nat64_prefix('2001:db8:6cad:64::7/96') is ras[0].pref64[0]     # host bits ignored
+        assert ras[0].nat64_prefix('64:ff9b::/96') is None
+        assert ras[0].prefix('fd12:3456:789a:2::/64') is not None
+
+    def test_a_probe_output_without_the_key_or_with_garbage(self):
+        """An output of the probe of before (no `pref64` key), and values that are no prefix."""
+        ras, _ = ipv6.parse_ipv6_probe(load('probe_final.json'))
+        assert ras and all(ra.pref64 == [] and ra.nat64_prefix('64:ff9b::/96') is None for ra in ras)
+        ras, _ = ipv6.parse_ipv6_probe(json.dumps({'ra': [{'src': 'fe80::1', 'pref64': [
+            3, {'prefix': 'bad'}, {'lifetime': 8}, {'prefix': '64:ff9b::/96'}]}, {'src': 'fe80::2', 'pref64': 'x'}],
+            'dhcp6': {}}))
+        assert [ra.pref64 for ra in ras] == [[ipv6.Pref64(prefix=IPv6Network('64:ff9b::/96'), lifetime=0)], []]
+
+    def test_the_advertisement_of_a_real_radvd(self):
+        """What the hidden machine of the IPv6 transition lab received from radvd 2.20 with a
+        `nat64prefix` statement (tests/mock_data/ipv6_transition/final.json), and without it."""
+        mock = FIXTURES.parent / 'ipv6_transition'
+
+        def advertisements(kind):
+            captured = json.loads((mock / f'{kind}.json').read_text())
+            (output, _code), = captured['outputs']['g_probe 1'].values()
+            return ipv6.parse_ipv6_probe(output)[0], json.loads(captured['data'])['data']
+
+        ras, data = advertisements('final')        # one advertisement or more: radvd also sends some by itself
+        assert ras
+        for ra in ras:
+            assert len(ra.pref64) == 1
+            found = ra.nat64_prefix(data['nets6']['plat'])
+            assert found is not None and found.lifetime == data['pref64_lifetime']
+            assert ra.prefix(data['nets6']['lan_g']) is not None
+        ras, data = advertisements('untouched')
+        assert ras
+        for ra in ras:
+            assert ra.pref64 == [] and ra.prefix(data['nets6']['lan_g']) is not None
