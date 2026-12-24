@@ -8,7 +8,8 @@
 #
 # spec = {"interface": "eth0", "wait": 4.0, "rs": true,
 #         "queries": [{"id": "dyn", "type": "solicit", "duid": "00:03:00:01:02:53:52:00:00:01", "iaid": 1},
-#                     {"id": "info", "type": "information-request", "duid": "00:03:00:01:..."}]}
+#                     {"id": "info", "type": "information-request", "duid": "00:03:00:01:..."},
+#                     {"id": "pd", "type": "solicit", "duid": "00:03:00:01:...", "ia_na": false, "ia_pd": true}]}
 #
 # With "rs" a Router Solicitation is sent to ff02::2 from the link-local address of the
 # interface (raw ICMPv6 socket) and every Router Advertisement received during `wait` seconds
@@ -18,6 +19,9 @@
 # matched by transaction id and decoded (server DUID, IA_NA addresses and lifetimes, status,
 # DNS servers, domain search list, preference).  No REQUEST is ever sent: the servers only
 # advertise, no lease is committed.
+# A SOLICIT with "ia_pd": true also asks for a delegated prefix (an IA_PD, RFC 8415), as the
+# router of a subscriber does; "ia_na": false leaves the IA_NA out.  The prefixes of the reply are
+# decoded in "ia_pd" and "prefixes".
 #
 # Always prints one JSON document on stdout and exits 0:
 # {"errors": [...], "link_local": "fe80::...", "ra": [ra, ...], "dhcp6": {"dyn": [reply, ...], ...}}
@@ -163,14 +167,17 @@ def _option(code, value):
     return struct.pack('!HH', code, len(value)) + value
 
 
-def build_dhcp6(msg_type, xid, duid, ia_na=True, iaid=1):
+def build_dhcp6(msg_type, xid, duid, ia_na=True, iaid=1, ia_pd=False):
     """A DHCPv6 SOLICIT (1) or INFORMATION-REQUEST (11): client identifier *duid* (bytes),
-    elapsed time 0, option request (DNS servers, domain list) and, for a SOLICIT, one IA_NA."""
+    elapsed time 0, option request (DNS servers, domain list) and, for a SOLICIT, one IA_NA;
+    with *ia_pd* one IA_PD too (a delegated prefix is asked, same *iaid*)."""
     message = bytes([msg_type]) + int(xid).to_bytes(3, 'big')
     options = _option(1, bytes(duid)) + _option(8, b'\x00\x00')
     options += _option(6, b''.join(struct.pack('!H', code) for code in DHCP6_ORO))
     if ia_na:
         options += _option(3, struct.pack('!III', int(iaid), 0, 0))
+    if ia_pd:
+        options += _option(25, struct.pack('!III', int(iaid), 0, 0))
     return message + options
 
 
@@ -194,7 +201,7 @@ def parse_dhcp6(data, src=None):
         reply = {'msg_type': MSG_TYPES.get(msg_type, str(msg_type)), 'xid': int.from_bytes(data[1:4], 'big'),
                  'src': src, 'server_duid': None, 'client_duid': None, 'ia_na': [], 'addresses': [],
                  'status_code': None, 'status_message': None, 'dns_servers': [], 'domain_search': [],
-                 'preference': None, 'rapid_commit': False, 'options': []}
+                 'preference': None, 'rapid_commit': False, 'options': [], 'ia_pd': [], 'prefixes': []}
         for code, value in _iter_options(data[4:]):
             reply['options'].append(code)
             if code == 1:
@@ -215,6 +222,20 @@ def parse_dhcp6(data, src=None):
                         ia['status_code'] = struct.unpack('!H', sub[:2])[0]
                         ia['status_message'] = sub[2:].decode(errors='replace')
                 reply['ia_na'].append(ia)
+            elif code == 25 and len(value) >= 12:
+                iaid, t1, t2 = struct.unpack('!III', value[:12])
+                ia = {'iaid': iaid, 't1': t1, 't2': t2, 'prefixes': [], 'status_code': None, 'status_message': None}
+                for sub_code, sub in _iter_options(value[12:]):
+                    if sub_code == 26 and len(sub) >= 25:
+                        preferred, valid, length = struct.unpack('!IIB', sub[:9])
+                        prefix = {'prefix': f"{socket.inet_ntop(socket.AF_INET6, sub[9:25])}/{length}",
+                                  'preferred': preferred, 'valid': valid}
+                        ia['prefixes'].append(prefix)
+                        reply['prefixes'].append(prefix)
+                    elif sub_code == 13 and len(sub) >= 2:
+                        ia['status_code'] = struct.unpack('!H', sub[:2])[0]
+                        ia['status_message'] = sub[2:].decode(errors='replace')
+                reply['ia_pd'].append(ia)
             elif code == 7 and value:
                 reply['preference'] = value[0]
             elif code == 13 and len(value) >= 2:
@@ -297,7 +318,8 @@ def _dhcp6_exchange(iface, link_local, queries, wait, result, errors):
             by_xid[xid] = str(q.get('id'))
             msg_type = QUERY_TYPES[q.get('type', 'solicit')]
             duid = _hex_to_bytes(q['duid'])
-            packet = build_dhcp6(msg_type, xid, duid, ia_na=(msg_type == 1), iaid=q.get('iaid', 1))
+            packet = build_dhcp6(msg_type, xid, duid, ia_na=(msg_type == 1 and bool(q.get('ia_na', True))),
+                                 iaid=q.get('iaid', 1), ia_pd=(msg_type == 1 and bool(q.get('ia_pd', False))))
             sock.sendto(packet, (ALL_DHCP_AGENTS, DHCP6_SERVER_PORT, 0, ifindex))
         start = time.monotonic()
         while True:

@@ -21,7 +21,10 @@ LABEL org.opencontainers.image.authors="SysResEval"
 #   - the MIT Kerberos KDC, kadmind and clients, pam_krb5, pam_radius_auth, Apache's
 #     mod_auth_gssapi (SPNEGO), oathtool (TOTP codes);
 #   - since 1.46, the file services (the file services lab): Samba as a file server, smbclient and
-#     mount.cifs, vsftpd, lftp, tftpd-hpa, tftp-hpa and the iPXE boot files (the last RUN below).
+#     mount.cifs, vsftpd, lftp, tftpd-hpa, tftp-hpa and the iPXE boot files (a RUN of its own below);
+#   - since 1.47, the access network of an operator (the ISP access lab): pppd and its PPPoE and
+#     RADIUS plugins, pppoe-server, the Kea DHCPv6 server, dhcp6c and /etc/radiusclient (the layer
+#     after the file services).
 #
 # Declare the machines like the init ones:
 #
@@ -194,6 +197,54 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && test -f /usr/lib/ipxe/ipxe.efi \
  && smbd --version | grep -q "^Version 4\." \
  && test -x /sbin/mount.cifs
+
+# Since 1.47 (the ISP access lab, lab/sre/_DRAFT_misc/isp-access.py), in a layer of its own:
+#
+#   - ppp (pppd 2.5 with its plugins pppoe.so, radius.so and radattr.so) and pppoe (rp-pppoe 4.0:
+#     pppoe-server, the access concentrator of a BNG).  PPP needs /dev/ppp: a privileged machine
+#     of the Kathara engines (a rootless Podman machine cannot open it);
+#   - kea-dhcp6-server (the DHCPv6 server of an operator: prefix delegation) and
+#     wide-dhcpv6-client (dhcp6c, the client of a CPE, which puts the subnets of the prefix it was
+#     delegated on its LAN interfaces);
+#   - /etc/radiusclient, the files pppd's radius.so reads (radiusclient.conf, servers, the
+#     dictionary), which Debian's ppp package does not ship: those of the ppp 2.5.2 source, see
+#     radiusclient/README;
+#   - /etc/ppp/plugins/rp-pppoe.so, a link to pppd's own pppoe.so: `pppoe-server -k` (the
+#     kernel-mode sessions) gives pppd that path, which no Debian package provides (without it
+#     every session ends with "Couldn't load plugin").
+#
+# Nothing starts by itself, as above.  The systemd link of Kea goes, its /etc/rc*.d links stay, and
+# the build checks that enable (then disable) works.  dhcp6c has a SysV script only, which systemd
+# would start from its /etc/rc*.d links, on eth0 (the answer debconf gives by default):
+# `update-rc.d … disable` turns them into K links, so that `systemctl enable wide-dhcpv6-client`
+# still works.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ppp \
+    pppoe \
+    kea-dhcp6-server \
+    wide-dhcpv6-client \
+ && apt-get clean \
+ && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
+ && rm -f /etc/systemd/system/multi-user.target.wants/kea-dhcp6-server.service \
+ && systemctl enable kea-dhcp6-server >/dev/null 2>&1 \
+ && systemctl disable kea-dhcp6-server >/dev/null 2>&1 \
+ && update-rc.d wide-dhcpv6-client disable \
+ && test -z "$(ls /etc/systemd/system/*.wants/ | grep -E 'kea|dhcp6|ppp')" \
+ && test -z "$(ls /etc/rc2.d/ /etc/rc3.d/ /etc/rc4.d/ /etc/rc5.d/ | grep -E '^S[0-9]+wide-dhcpv6')" \
+ && test -x /usr/sbin/pppoe-server \
+ && test -x /usr/sbin/dhcp6c \
+ && test -n "$(ls /usr/lib/pppd/*/radius.so /usr/lib/pppd/*/radattr.so /usr/lib/pppd/*/pppoe.so)" \
+ && mkdir -p /etc/ppp/plugins \
+ && ln -s "$(ls /usr/lib/pppd/*/pppoe.so | head -n 1)" /etc/ppp/plugins/rp-pppoe.so \
+ && test -f /etc/ppp/plugins/rp-pppoe.so \
+ && kea-dhcp6 -V | grep -q "^2\."
+
+# servers holds the shared secrets: root alone reads it (pppd runs as root).
+COPY radiusclient/ /etc/radiusclient/
+RUN chmod 600 /etc/radiusclient/servers \
+ && test "$(grep -c '^ATTRIBUTE' /etc/radiusclient/dictionary)" -gt 50 \
+ && grep -q '^ATTRIBUTE[[:space:]]*Message-Authenticator[[:space:]]*80[[:space:]]' /etc/radiusclient/dictionary \
+ && grep -q '^dictionary[[:space:]]*/etc/radiusclient/dictionary$' /etc/radiusclient/radiusclient.conf
 
 WORKDIR /
 

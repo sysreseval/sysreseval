@@ -27,8 +27,10 @@ VERSION_devops13 := 1.45
 VERSION_observability13 := 1.43
 # identity13 1.46: Samba as a file server, smbclient, cifs-utils, vsftpd, lftp, tftpd-hpa, tftp-hpa
 # and the iPXE boot files for the file services lab (lab/sre/_DRAFT_misc/file-services.py), and the
-# /etc/rc*.d links of its mail and AAA units kept (2026-12-23); nothing is built FROM identity13
-VERSION_identity13 := 1.46
+# /etc/rc*.d links of its mail and AAA units kept (2026-12-23); 1.47: ppp, pppoe (pppoe-server),
+# kea-dhcp6-server, wide-dhcpv6-client and /etc/radiusclient for the ISP access lab
+# (lab/sre/_DRAFT_misc/isp-access.py); nothing is built FROM identity13
+VERSION_identity13 := 1.47
 # netdev13 1.48: tayga and clatd for the IPv6 transition lab (lab/sre/_DRAFT_misc/ipv6-transition.py);
 # nothing is built FROM netdev13
 VERSION_netdev13 := 1.48

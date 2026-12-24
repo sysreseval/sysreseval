@@ -1,0 +1,21 @@
+The files the RADIUS plugin of pppd reads (radius.so, radattr.so), installed in /etc/radiusclient of
+the identity13 image.
+
+Debian's ppp package ships the plugins but none of these files: without radiusclient.conf and the
+dictionary, `plugin radius.so` ends pppd at once.  They are the files of the ppp 2.5.2 source
+(https://github.com/ppp-project/ppp, tag v2.5.2, directory pppd/plugins/radius/etc), unchanged but
+for one line added to the dictionary:
+
+    dictionary, dictionary.microsoft   the attributes pppd knows (the first includes the second).
+                                       Added: Message-Authenticator (80), which FreeRADIUS 3.2 puts
+                                       in every answer; pppd logged "rc_avpair_gen: received unknown
+                                       attribute 80" for each session without it (it is only named:
+                                       pppd does not check it)
+    servers                            the RADIUS servers and their shared secrets (empty: a sample)
+    port-id-map, realms                read by the library, nothing to change in the labs
+    radiusclient.conf                  radiusclient.conf.in of the source with its two build
+                                       variables replaced (/etc/radiusclient, /usr/sbin)
+    COPYRIGHT                          the notices of pppd/plugins/radius, which cover these files
+
+A lab or a student sets `authserver` and `acctserver` in radiusclient.conf and writes one line
+`<server> <secret>` in servers.

@@ -487,6 +487,14 @@ class Dhcp6Address:
 
 
 @dataclass
+class Dhcp6Prefix:
+    """A delegated prefix of an IA_PD option."""
+    prefix: IPv6Network
+    preferred: int | None = None
+    valid: int | None = None
+
+
+@dataclass
 class Dhcp6Reply:
     """One ADVERTISE / REPLY seen by the probe for a given query."""
     query: str
@@ -500,6 +508,7 @@ class Dhcp6Reply:
     domain_search: list = field(default_factory=list)  # [str]
     preference: int | None = None
     raw: dict = field(default_factory=dict)
+    prefixes: list = field(default_factory=list)      # [Dhcp6Prefix] of the IA_PD options
 
 
 def install_ipv6_probe(net_scheme: NetScheme0, machine: str, step: int = 1) -> None:
@@ -508,14 +517,25 @@ def install_ipv6_probe(net_scheme: NetScheme0, machine: str, step: int = 1) -> N
     net_scheme.file(machine, IPV6_PROBE_PATH, script, permissions=0o755, step=step)
 
 
-def dhcp6_query(query_id: str, msg_type: str = 'solicit', duid=None, iaid: int = 1) -> dict:
+def dhcp6_query(query_id: str, msg_type: str = 'solicit', duid=None, iaid: int = 1, ia_pd: bool = False,
+                ia_na: bool = True) -> dict:
     """One DHCPv6 query of a probe spec: ``msg_type`` ``'solicit'`` (an IA_NA is asked) or
-    ``'information-request'``; *duid* is the client identifier announced (``duid_ll(mac)``)."""
+    ``'information-request'``; *duid* is the client identifier announced (``duid_ll(mac)``).
+    A solicit with *ia_pd* also asks for a delegated prefix, as the router of a subscriber does
+    (the prefixes offered: ``Dhcp6Reply.prefixes``); ``ia_na=False`` then asks for the prefix
+    alone.  A query without them is the dict of before (the command of a lab does not change)."""
     if msg_type not in ('solicit', 'information-request'):
         raise ValueError(f"dhcp6_query: unknown type {msg_type!r}")
     if not duid:
         raise ValueError("dhcp6_query: a DUID is required")
-    return {'id': query_id, 'type': msg_type, 'duid': normalize_duid(duid), 'iaid': int(iaid)}
+    if (ia_pd or not ia_na) and msg_type != 'solicit':
+        raise ValueError("dhcp6_query: ia_pd and ia_na are for a solicit")
+    query = {'id': query_id, 'type': msg_type, 'duid': normalize_duid(duid), 'iaid': int(iaid)}
+    if ia_pd:
+        query['ia_pd'] = True
+    if not ia_na:
+        query['ia_na'] = False
+    return query
 
 
 def ipv6_probe_spec(interface: str = 'eth0', *, rs: bool = True, queries=(), wait: float = 4.0) -> dict:
@@ -599,13 +619,20 @@ def parse_ipv6_probe(output: str) -> tuple:
                     ip = _probe_ip(a.get('address')) if isinstance(a, dict) else None
                     if ip is not None:
                         addresses.append(Dhcp6Address(address=ip, preferred=a.get('preferred'), valid=a.get('valid')))
+                prefixes = []
+                for p in r.get('prefixes') or []:
+                    try:
+                        net = IPv6Network(p.get('prefix'), strict=False)
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+                    prefixes.append(Dhcp6Prefix(prefix=net, preferred=p.get('preferred'), valid=p.get('valid')))
                 parsed.append(Dhcp6Reply(
                     query=query_id, msg_type=r.get('msg_type'), src=_probe_ip(r.get('src')),
                     server_duid=r.get('server_duid'), addresses=addresses,
                     status_code=r.get('status_code'), status_message=r.get('status_message'),
                     dns_servers=_probe_ips(r.get('dns_servers')),
                     domain_search=[str(d).rstrip('.') for d in (r.get('domain_search') or [])],
-                    preference=r.get('preference'), raw=r))
+                    preference=r.get('preference'), raw=r, prefixes=prefixes))
             replies[query_id] = parsed
     return ras, replies
 

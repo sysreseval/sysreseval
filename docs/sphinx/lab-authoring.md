@@ -1797,6 +1797,43 @@ Facts worth knowing (verified in the running lab on 2026-11-18, FreeRADIUS 3.2.1
 - `pam_radius_auth` sends the NAS-IP-Address of the device: a `huntgroups` line on it works;
 - sshd builds its GSSAPI acceptor name from the short hostname (`host/srv`): with a keytab for `host/srv.corp.lan`, `GSSAPIStrictAcceptorCheck no` is needed; `kadmind` restarted on the KDC while another machine runs `kadmin` gives `Communication failure with server` (put those commands in a later step).
 
+### ISP access helpers (from `/opt/sre/lib/isp_access.py` and `/opt/sre/lib/pppoe_probe.py`)
+
+```python
+from isp_access import (render_pppoe_server_options, pppoe_server_cmd, render_secrets, render_peer, get_ppp_links,
+                        install_pppoe_probe, pppoe_dial, echo_check, iperf3_check, pppoe_probe_spec, pppoe_probe,
+                        render_kea_dhcp6, parse_kea_leases, kea_prefix_holder, render_dhcp6c_conf, delegated_subnet,
+                        cgn_capacity, cgn_block, cgn_index, render_cgnat, cgnat_generator_script, abuse_login,
+                        render_shaping_script, rate_within, accounting_record, render_mss_clamp, download_cmd,
+                        render_dhcpd_option82, dhcrelay_option82_cmd)
+```
+
+Helpers of the ISP access lab (`lab/sre/_DRAFT_misc/isp-access.py`: a PPPoE server and a subscriber's box, subscribers authenticated and accounted by RADIUS, a prefix delegated by Kea to a router that numbers its LAN from it, carrier-grade NAT with one block of ports per subscriber, a rate per subscriber read from a RADIUS attribute, four faults to find, and as a bonus one DHCP pool per line chosen by option 82). The image `identity13` ships ppp 2.5.2 with the files of its RADIUS client, rp-pppoe 4.0, Kea's DHCPv6 server and `wide-dhcpv6-client`. A machine that runs `pppd` must be `privileged`, and the lab declares `container_engines = ("kathara", "kathara-kvm")`: a rootless Podman machine has no `/dev/ppp`.
+
+**A subscriber the grader dials (`pppoe_probe.py`, copied to a hidden privileged machine by `install_pppoe_probe(net_scheme, machine, dial_tool=False)`):**
+
+- `pppoe_probe(grade, machine, pppoe_probe_spec(dials, interface="eth0", timeout=12), timeout=60)` runs every dial of the spec at once, each a `pppd` of its own (kernel-mode PPPoE, its own unit `ppp40`, `ppp41`…, never the default route of the machine), then the checks of each session that came up through that session alone, then hangs everything up and waits until no `pppd` is left. The spec must be built from the data of the lab only: the command is the same on every pass of `grade()`.
+- `pppoe_dial(id, user, password, auth="chap", checks=())`: `auth="chap"` refuses PAP (the password never leaves in clear), `"pap"` refuses CHAP, MS-CHAP and EAP: what a server that requires CHAP must turn away.
+- checks: `echo_check(id, host, port=80)` (the page of `server_echo.py`: the address and port the server saw, i.e. after any NAT), `download_check(id, url)`, `ping_check(id, host)`, `iperf3_check(id, host, port, kbit=, reverse=, udp=True)` (a UDP run offering `kbit`, or TCP with `udp=False`; the result is the rate the receiving end measured).
+- the result is a `ProbeRun` (`errors`, `started`, `ended`, `dial(id)`); a `Dial` has `rc`, `connected` (an access concentrator answered), `up` (IPCP came up), `auth_failed` (pppd's status 19), `refused` (`connected and not up`), `local`, `peer`, `mtu`, `log` (the last lines of pppd) and `check(id)` / `ok(id)`.
+- with `dial_tool=True` the machine also gets the command `pppoe-dial LOGIN PASSWORD [--pap] [--interface ethN]`: a session in the foreground, for students to test a line with.
+
+**PPPoE files and commands:** `render_pppoe_server_options(radius=False, radattr=False)` (the options `pppoe-server` gives the `pppd` of each session), `pppoe_server_cmd(interface, local, first_remote, count, ac_name)` / `pppoe_server_restart_cmd(...)`, `render_secrets(accounts)` (`chap-secrets`), `render_peer(interface, login, extra=())`, `redial_cmd()`, `wait_ppp_cmd()`, and `get_ppp_links(grade, machine)` → `PppLink` objects (`name`, `mtu`, `local`, `peer`, `up`) from `ip -j addr show`.
+
+**RADIUS for subscribers** (with `radius.py`): `radiusclient_server_cmd(server)` and `render_radiusclient_servers(server, secret)` configure the client of pppd's `radius.so`; `accounting_record(records, status, login, address=None, since=None)` finds a Start or Stop record of `radius.get_detail_records()`; `plan_text(down, up)`, `render_shaping_script()` (an `ip-up.d` script that reads `Filter-Id` in the file `radattr.so` writes for the session and sets a `tbf` and an ingress policer) and `rate_within(measured, plan, low=0.7, high=1.15)`.
+
+**Prefix delegation:** `render_kea_dhcp6(interface, subnet, pool, delegated_len=56, reservations=[(duid, prefix)])`, `kea_leases_cmd()` + `parse_kea_leases()` (the lease file is a journal: the last row of a lease counts) + `kea_prefix_holder(leases, prefix)` (the DUID of an active lease), `render_dhcp6c_conf(wan, lan, sla_id)`, `dhcp6c_interface_cmd(wan)`, `duid_file_cmd(duid)` (gives `dhcp6c` a chosen DUID), `delegated_subnet(prefix, sla_id)`, `render_radvd_delegated(lan)`. The grader asks for a prefix itself with the IPv6 probe: `ipv6.dhcp6_query(id, duid=..., ia_pd=True, ia_na=False)`, whose replies carry `prefixes` (`Dhcp6Prefix`).
+
+**CGNAT with deterministic port blocks:** `cgn_capacity(block_size)`, `cgn_block(index, block_size)` → `(first, last)`, `cgn_index(port, block_size)`, `cgn_subscriber(network, index)`, `render_cgnat(network, public, block_size, count, oif)` (one nftables map `subscriber : public . first-last`, then the protocols without ports) and `cgnat_generator_script(...)`, a shell script that writes the same table byte for byte. The session log of an abuse report: `draw_line_sessions(rng, logins, indexes, day_start, shared)` (some addresses change hands twice in the day), `line_sessions(rows)`, `render_line_sessions(sessions, network)`, `session_holder(sessions, index, when)`, `abuse_login(sessions, block_size, port, when)`, `stamp(epoch)` (always UTC).
+
+**The path MTU black hole of a PPPoE line:** `render_mss_clamp(oif="ppp0", mss="rt mtu")`, and for the server side `render_www_nginx()`, `render_pmtu_blackhole()` (drops the ICMP errors path MTU discovery needs), `www_start_cmd()`, `download_cmd(host, port)` + `downloaded(output)`.
+
+**Fault families of a troubleshooting part:** `CPE_FAULTS` + `cpe_fault_files(fault, line, lan, login, password, wrong_password)`, `RADIUS_FAULTS` + `radius_fault_entry(fault, login, password, address, wrong_password, plan=None)`, `BNG_FAULTS` + `bng_fault(fault, address)` / `bng_fault_clear_cmd(address)`, `MSS_FAULTS` + `render_mss_fault(fault)`: each renders the working configuration with one thing wrong (`None`: nothing wrong).
+
+**IPoE and option 82:** `dhcrelay_option82_cmd(server, lines, uplink)` (`dhcrelay -a`: the circuit-id is the name of the interface the request came in by) and `render_dhcpd_option82(listen_net, subnet, router, lines)` (a class per circuit-id, a pool per class).
+
+Facts worth knowing (Debian 13, measured on a Kathara host): a client that offers PAP only to a server that requires CHAP ends with `LCP terminated by peer (peer refused to authenticate)`, and so does a client whose `user` has no line in its `chap-secrets`; a wrong password ends with pppd's status 19; `pppoe-server` reads its options file at each session (no restart after a change); without `noipv6` pppd logs `sif6addr_rtnetlink: Permission denied` on a machine without IPv6; `/var/run/radattr.pppN` exists only while the session is up; an `ip-up.d` script with a dot in its name is skipped by `run-parts`; FreeRADIUS 3.2.7 prints a BlastRADIUS warning at each request of pppd, which is harmless here; a session id reused while the former `pppd` is still closing fails with `Failed to connect PPPoE socket: 114`; with `INTERFACESv4=""` the unit `isc-dhcp-server` also starts a DHCPv6 server and ends as `failed`; Kea delegates a prefix and installs no route for it: the operator's router needs one.
+
 ### SNMP helpers (from `/opt/sre/lib/snmp.py`)
 
 ```python

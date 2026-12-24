@@ -22,6 +22,7 @@
     "ipv6-transition.py": 45,
     "ipv6.py": 22,
     "isis-ipv6-sr-bfd.py": 101,
+    "isp-access.py": 151,
     "kubernetes.py": 457,
     "lacp-lldp.py": 18,
     "lan-attacks.py": 7,
@@ -84,6 +85,10 @@
   },
   "@engines": {
     "file-services.py": [
+      "kathara",
+      "kathara-kvm"
+    ],
+    "isp-access.py": [
       "kathara",
       "kathara-kvm"
     ],
@@ -193,6 +198,9 @@
     "isis-ipv6-sr-bfd.py": [
       "fr",
       "de",
+      "en"
+    ],
+    "isp-access.py": [
       "en"
     ],
     "kubernetes.py": [
@@ -725,6 +733,9 @@
   "voip.py": {
     "en": "VoIP: SIP and RTP with Asterisk",
     "fr": "Voix sur IP : SIP et RTP avec Asterisk"
+  },
+  "isp-access.py": {
+    "en": "ISP access network: PPPoE, RADIUS, prefix delegation and CGNAT"
   },
   "mqtt.py": {
     "en": "MQTT: IoT messaging with Mosquitto (and CoAP)",
