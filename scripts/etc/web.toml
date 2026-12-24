@@ -414,6 +414,22 @@ allowed = "no-by-default"
 # request_timeout = "2m"
 # max_participants = 4
 
+# The hints of the labs follow the student: a level of the hints of a question taken in a project
+# is taken as well, shown and counted in the other projects of the same lab file the student
+# runs or starts later on any host of the pool, so that a second copy of a lab gives no free
+# view of the hints.  The portal learns the levels from the agents of the hosts (the projects of
+# the web site and those of the Qt GUI of a pool host alike) and remembers them per student and
+# lab in the directory hints/ beside [admin] state_file (in memory alone without one); each
+# lab says how long after a project was closed its hints still count (hint_transfer_period of
+# the lab, 4 hours by default, "infinity", 0 = this lab takes none).
+# transfer = false: nothing is passed on.  keep: what was not seen in a running project for
+# that long is forgotten ("0": never, so that a lab that says "infinity" means it); a cron line
+# may forget by hand: sre-web-tool forget-hints --all (or --user LOGIN, --lab sre/dhcp.py).
+# The pool hosts need an agent and an sre that know it; the others are left alone.
+[hints]
+transfer = true
+# keep = "0"
+
 [limits]
 eval_interval = 10        # seconds between two self-evaluations of one user
 start_interval = 30       # seconds between two starts of one user

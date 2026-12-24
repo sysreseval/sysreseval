@@ -1246,7 +1246,29 @@ An instructor still reads the hints: in a debug project and in a project in inst
 
 The lab file is read by every command, so the attribute also applies to a project that is already running: its `info.json` is written again, without the hints, at its next evaluation or state. The log of the hints taken is left as it is: once the attribute is gone, they are shown and counted again. An archive graded again (`sre re-eval`, `sre check-eval`) by a lab that ignores its hints now is graded with none, and keeps the list of the hints its student had taken.
 
-Limits: the hints belong to a running project. A student who closes the project and starts the lab again has taken none; a project restored from a save has those taken before that save (`sre check` notes it for a lab with `allow_save_restore = True`). A grade that depends on the hints should therefore not be the only reason to keep a project.
+**The hints of the other projects of the lab — `hint_transfer_period`.** The hints are taken per project, so a student who starts a lab twice could read every hint in one copy and answer in the other. On the web site, and on every host of its pool, the hints therefore follow the student: a hint taken in one project is taken in the other projects **of the same student and of the same lab file**, on whatever host they run, and in a project of that lab started later. The portal carries them from one host to the other ([Web front-end](web.md), *Hints*); the project that receives a hint writes it in its own log, and from then on it is a hint of that project like the others: shown in the question with the values of that project, counted by `self.hints_used()` and by the [cost of the hints](#the-cost-of-the-hints--hint_penalties), written in its archives. The Evaluation tab says how many levels came this way (*Taken in another project of this lab: 2*) and the reports mark them.
+
+How far back a project looks is the choice of the lab:
+
+```python
+hint_transfer_period = "4h"          # the default of the site (params.default_hint_transfer_period)
+hint_transfer_period = "30m"         # a number of seconds, or "90s", "30m", "4h", "2d"
+hint_transfer_period = "infinity"    # whenever the hint was taken
+hint_transfer_period = 0             # this lab takes no hint from another project
+```
+
+A project takes the hints its student still had before them **that long before the project started**. A hint stays on the screen of a project as long as that project runs, so what counts is the last time the hint was seen in a running project, not the time it was taken:
+
+- the hints of a project that still runs always count, however long ago they were taken;
+- the hints of a closed project count for the period after it was closed: with `"4h"`, a lab done again the next day starts without hints, a lab started again an hour after the first copy was closed starts with them;
+- a project that was given a hint shows it in its turn: as long as it runs, that hint counts for the other projects of the lab like one taken in it, and a project that gets it from there records that project and the time the hint reached it;
+- a project never loses a hint, and a hint taken in another project while this one runs always counts.
+
+Two projects are copies of one lab when they run the same lab file, links resolved (a lab reached through two directories is one lab); the flavor and the drawn values do not matter. A hint is found again by the hash of its question, so a question whose hash depends on the drawn values (a title or a text holding a value of `Data`) cannot be matched in another copy: `sre check` builds the lab twice and names such questions; give them a fixed `hash=` ([Questions](#questions)). Levels are passed on, not texts: the second copy shows its own text of that level.
+
+The attribute may be set for a directory of labs in its `titles.json` ([the attributes a directory gives its labs](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)): `"@attributes": {"*": {"hint_transfer_period": "infinity"}}` for a graded session, `0` for a directory of free exercises. `sre check` prints what the lab does (`ok  hint_transfer_period: a project of this lab takes the hints its student took in another project of the lab, since 4 h before its own start (the '4h' of the site)`) and fails on a value that is no period.
+
+Limits: the hints belong to a running project, and what follows the student is what the portal of the web site saw. A host that is not in the pool of a web site, or whose agent is stopped, passes nothing on: there, a student who closes the project and starts the lab again has taken none. A hint taken in the GUI of a pool host reaches the other projects a few seconds later (at the next status of its host), one taken on the web site at once. A project restored from a save has the hints taken before that save (`sre check` notes it for a lab with `allow_save_restore = True`) and is given those of the student's other projects of the lab like any project. Nothing follows a student from one account to another, nor from the screen of a classmate. A grade that depends on the hints should therefore not be the only reason to keep a project.
 
 ### The cost of the hints — `hint_penalties`
 
@@ -3364,6 +3386,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | `no_hints` | `bool` | `False` | If `True`, the [hints](#hints--hint) of the lab (its `hint()` texts) are ignored: no student is offered one, none is written in the `info.json` of a student's project, `sre hint` takes none, and `self.hints_used()` is 0 in `grade()`. An instructor still reads them with the *Instructor mode* button of a debug project or of a project in instructor mode. `sre check` refuses a value that is not a `bool` |
 | `hint_penalties` | `list` or `dict` | none | What the [hints](#hints--hint) of the lab cost: one value per level, the whole penalty once that level is taken, as percentages of the grade obtained (`["20%", "35%", "50%"]`) or as points (`[0.5, 1]`); `{"self": [...], "exo": [...]}` for other values in a self-evaluation and in the other evaluations. It applies to the grade elements that name a question (`add_grade_element(..., hints=)`). See [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `sre check` refuses a value that cannot be read |
 | `hint_penalties_by_order` | `bool` | `False` | If `True`, a grade element written without `hints=` takes the questions registered since the grade element before it. `sre check` refuses a value that is not a `bool` |
+| `hint_transfer_period` | `int`, `float` or `str` | none (`"4h"`, `params.default_hint_transfer_period`) | How far back a project of the lab takes the [hints its student took in another project of the same lab](#hints--hint) (*The hints of the other projects of the lab*), counted from its own start: a number of seconds, `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` (whenever), `0` (none). The hints of a project that still runs always count. `sre check` refuses a value that is no period |
 | `hide_potential_penalty_grades_in_self_grade` | `bool` | `False` | During a student-triggered evaluation, drop grade-list entries whose `grade` and `max_grade` are both `0` (i.e. penalty rubrics that have not yet fired). Has no effect on instructor-triggered evals |
 
 ### Automatic evaluation
@@ -3709,6 +3732,7 @@ So the lab of an exam listed without a preset starts with the flavor of its entr
 | a number above 0 | `maximum_mark` |
 | a list of non-empty strings | `archive_dirs` (the list replaces the one of the lab file) |
 | the penalties of the hints: a list, or a table of lists | `hint_penalties`, written as in a lab file: `["20%", "35%"]`, `[0.5, 1]`, `{"self": ["10%"], "exo": [1, 2]}`; `[]` makes the hints of a lab free again. With `hint_penalties_by_order` a directory can give a cost to the hints of a lab whose file declares none |
+| a period: a number of seconds, 0 or more, or `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `hint_transfer_period`: `"infinity"` for the labs of a graded session, `0` for a directory whose labs take no hint from another project |
 
 The value is set on the module of the lab right after its import, by every command that loads the lab, so the lab behaves as if its file said so. An attribute that the lab file reads itself while it is imported (in a class body, in a default argument) is not concerned: that code ran before. Any other attribute (`allow_save_restore`, `save_key`, `shared_path`, `title`, the images…) is refused there.
 

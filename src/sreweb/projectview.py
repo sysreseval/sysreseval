@@ -11,7 +11,9 @@ question descriptions of the forms are split into chunks the browser renders as 
 The hints of a question (``hint()`` in its description): the text of a question is rendered with
 the levels its student took and no other, whatever ``info.json`` holds (the one of a debug or
 instructor-mode project holds every level); every level only where the instructor view applies.
-A question that has hints tells how many (``hints``) and how many were taken (``hints_used``);
+A question that has hints tells how many (``hints``) and how many were taken (``hints_used``),
+and how many of those were taken in another project of the lab of the student
+(``hints_transferred``, when there is one: ``sre transfer-hints``);
 ``hints_text_html`` is what the lab says of its hints, ``''`` when it says nothing.  A question
 whose hints cost points (``hint_costs`` in info.json, ``SRE.hint_penalties``) also has
 ``hint_cost``: the text shown beside its button, what the next level costs and what those taken
@@ -110,6 +112,10 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
         if levels:
             entry[params.info_hints_keyword] = levels
             entry[params.info_hints_used_keyword] = taken
+            # those of them the student took in another project of the lab
+            transferred = hints_log.transferred_of(q)
+            if transferred:
+                entry[params.info_hints_transferred_keyword] = transferred
             cost = hint_penalties.cost_text(q.get(params.info_hint_costs_keyword), levels, taken, translate)
             if cost:
                 entry['hint_cost'] = cost

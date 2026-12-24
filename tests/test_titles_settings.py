@@ -43,14 +43,19 @@ class TestNames:
 
     def test_the_module_imports_params_and_the_grammar_of_the_hint_penalties(self):
         """It is read by every command before the lab code: nothing of the rest of ``SRE`` but
-        the module that reads the penalties of the hints, which imports ``params`` alone."""
+        the module that reads the penalties of the hints, which imports ``params`` alone, and
+        the one that reads a period, which imports nothing of ``SRE``."""
         tree = ast.parse(Path(titles_settings.__file__).read_text(encoding='utf-8'))
         ours = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.level]
         assert [(node.module, [alias.name for alias in node.names]) for node in ours] == [
-            (None, ['hint_penalties', 'params'])]
+            (None, ['hint_penalties', 'params', 'periods'])]
         grammar = ast.parse((Path(titles_settings.__file__).parent / 'hint_penalties.py').read_text(encoding='utf-8'))
         ours = [node for node in ast.walk(grammar) if isinstance(node, ast.ImportFrom) and node.level]
         assert [(node.module, [alias.name for alias in node.names]) for node in ours] == [(None, ['params'])]
+        periods = ast.parse((Path(titles_settings.__file__).parent / 'periods.py').read_text(encoding='utf-8'))
+        assert [node for node in ast.walk(periods) if isinstance(node, ast.ImportFrom)] == []
+        assert sorted(alias.name for node in ast.walk(periods) if isinstance(node, ast.Import)
+                      for alias in node.names) == ['math', 're']
 
     def test_the_attributes_that_may_be_set(self):
         kinds = params.titles_attribute_kinds
@@ -65,7 +70,9 @@ class TestNames:
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_strings} == {'archive_dirs'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_hint_penalties} == {
             'hint_penalties'}
-        assert len(kinds) == 20
+        assert {name for name, kind in kinds.items() if kind == params.titles_attribute_period} == {
+            'hint_transfer_period'}
+        assert len(kinds) == 21
 
     def test_the_names_of_the_attributes_that_have_a_constant(self):
         for name in (params.no_hints_attribute, params.show_link_states_attribute,
@@ -117,7 +124,11 @@ GOOD = [
     ('delay_between_self_grade', 0), ('delay_between_self_grade', 120), ('max_self_grades_in_exam', 3),
     ('eval_interval_without_exam_mode', 60), ('maximum_mark', 20), ('maximum_mark', 0.5), ('maximum_mark', 10.0),
     ('archive_dirs', []), ('archive_dirs', ['/a', '/b@@@day']),
+    ('hint_transfer_period', 0), ('hint_transfer_period', 3600), ('hint_transfer_period', '4h'),
+    ('hint_transfer_period', '30m'), ('hint_transfer_period', 'infinity'), ('hint_transfer_period', 0.5),
 ]
+
+A_PERIOD = 'a number of seconds, "90s", "30m", "4h", "2d" or "infinity" is expected'
 
 BAD = [
     ('no_hints', 1, "true or false is expected"),
@@ -139,6 +150,12 @@ BAD = [
     ('archive_dirs', ['/a', ' '], "a list of non-empty strings is expected"),
     ('archive_dirs', ['/a', 3], "a list of non-empty strings is expected"),
     ('archive_dirs', {'/a': 1}, "a list of non-empty strings is expected"),
+    ('hint_transfer_period', True, A_PERIOD),
+    ('hint_transfer_period', -1, A_PERIOD),
+    ('hint_transfer_period', '4 hours', A_PERIOD),
+    ('hint_transfer_period', None, A_PERIOD),
+    ('hint_transfer_period', ['4h'], A_PERIOD),
+    ('hint_transfer_period', math.nan, A_PERIOD),
 ]
 
 

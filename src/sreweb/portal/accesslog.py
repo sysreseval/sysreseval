@@ -72,6 +72,10 @@ EVENTS = {
     ('DELETE', '/api/pool/group-priorities'): 'admin',
     ('PUT', '/api/pool/group-priorities/{id}'): 'admin',
     ('DELETE', '/api/pool/group-priorities/{id}'): 'admin',
+    # sre-web-tool forget-hints: the hints of the students the portal remembers, forgotten
+    # (``action=forget_hints``, ``count`` levels, for how many ``logins`` and ``labs``: never a
+    # login, a lab nor a question)
+    ('DELETE', '/api/pool/hints'): 'admin',
     # presentations: the start, the audience changes and the end by the presenter, the page
     # opened by a spectator (the project calls of a spectator keep their own events, with
     # ``spectator=1`` on the close lines of their sockets)

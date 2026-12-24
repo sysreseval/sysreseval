@@ -39,7 +39,7 @@ from SRE.exam_self_evals import KEY_LEFT
 from SRE.instructor_text import markdown_to_html
 from SRE.utils import canonical_lab_name
 
-from . import access, hostexam, localgui, occupancy, reports
+from . import access, hinttransfer, hostexam, localgui, occupancy, reports
 from .access import AccessError
 from .answers import AnswersStore
 from .display import DisplayManager, DisplayError, WS_DISPLAY_FAILED, WS_DISPLAY_GONE
@@ -69,7 +69,8 @@ from .. import savestore
 from ..config import AgentConfig
 from ..identity import (Identity, IdentityError, IDENTITY_KEY, STATUS_PROJECT_NAMES, STATUS_ENGINES,
                         STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, START_ENGINE_KEY, STATUS_VM_MEM, STATUS_VM_USED,
-                        STATUS_VM_CACHE, STATUS_DISPLAYS, STATUS_NETWORK)
+                        STATUS_VM_CACHE, STATUS_DISPLAYS, STATUS_NETWORK, STATUS_HINTS_SERIAL, HINTS_SERIAL,
+                        HINTS_PROJECTS, HINTS_RLN, HINTS_GIVEN, HINTS_ADDED, HINTS_SKIPPED)
 from ..i18n import translator
 from ..projectview import sanitise, schema_svg, schema_pdf, lang_priority
 
@@ -99,6 +100,9 @@ WS_HEARTBEAT = 30.0
 #: ``GET /v1/archives``: archives read per call by default, and at most (``?limit=``).
 ARCHIVES_PAGE = 50
 ARCHIVES_PAGE_MAX = 200
+#: The LOGNAME of the privileged ``sre transfer-hints``: no user is behind it (the portal gives
+#: a project the hints of its student's other projects).
+TRANSFER_USER = 'root'
 #: The text frame of the events WebSocket by which the page of the owner reports a key, a click
 #: or a scroll (``{"t": "activity", "ago": <seconds since it>}``, ``activity.js``): its size cap
 #: (a longer frame is not parsed) and the oldest gesture it may report, in seconds (a frame kept
@@ -579,6 +583,8 @@ class Agent:
         app.router.add_post(f'{p}/saves/{{owner}}/{{id}}/restore', self.save_restore)
         app.router.add_put(f'{p}/saves/{{owner}}/{{id}}', self.save_update)
         app.router.add_delete(f'{p}/saves/{{owner}}/{{id}}', self.save_delete)
+        app.router.add_get(f'{p}/hints', self.hints_report)
+        app.router.add_post(f'{p}/hints', self.hints_given)
         app.on_startup.append(self._on_startup)
         app.on_shutdown.append(self._on_shutdown)
         return app
@@ -747,7 +753,7 @@ class Agent:
                             f'{API_PREFIX}/local-drain/cancel', f'{API_PREFIX}/local-drain/allow',
                             f'{API_PREFIX}/local-drain/forbid',
                             f'{API_PREFIX}/archives', f'{API_PREFIX}/archives/updates',
-                            f'{API_PREFIX}/saves'):
+                            f'{API_PREFIX}/saves', f'{API_PREFIX}/hints'):
             request[IDENTITY_KEY] = None   # the portal itself, no user behind it
             return await handler(request)
         try:
@@ -812,6 +818,9 @@ class Agent:
             # the running lab names: how the portal learns that a project is gone (its shared
             # projects, ``portal/sharing.py``), and that this agent knows the participants
             STATUS_PROJECT_NAMES: sorted(self.registry.projects),
+            # changes with the hints taken in the projects of the host: the portal then asks
+            # for them (GET /v1/hints) and passes them on to the student's other projects
+            STATUS_HINTS_SERIAL: hinttransfer.serial_of(self._hints_report()),
             'terminals': sum(p.terminal_count() for p in self.registry.projects.values()),
             STATUS_DISPLAYS: self.displays.running_count(),
             'exam_mode': self.exam_mode(),
@@ -1023,13 +1032,16 @@ class Agent:
     def _hint_events(raw: dict, priority: list) -> list | None:
         """The hints an archive records, for a page: ``[{question, title, level, levels, at}]``
         in the order they were taken, the title of each question in the first language of
-        *priority* it has (``''`` when the archive gives none); ``None`` for an archive without
-        the key (a lab without hints, an older sre)."""
+        *priority* it has (``''`` when the archive gives none); a hint the student took in
+        another project of the lab, which this one was given, also names that project
+        (``from``).  ``None`` for an archive without the key (a lab without hints, an older
+        sre)."""
         entries = hints_log.of_archive(raw)
         if entries is None:
             return None
         return [{'question': e[hints_log.QUESTION], 'title': common.resolve_text(e.get(hints_log.TITLE, ''), priority),
-                 'level': e[hints_log.LEVEL], 'levels': e.get(hints_log.LEVELS), 'at': e[hints_log.AT]}
+                 'level': e[hints_log.LEVEL], 'levels': e.get(hints_log.LEVELS), 'at': e[hints_log.AT],
+                 **({hints_log.FROM: e[hints_log.FROM]} if e.get(hints_log.FROM) else {})}
                 for e in entries]
 
     async def _read_json(self, request) -> dict:
@@ -1737,6 +1749,61 @@ class Agent:
         return web.json_response({'ok': True, 'question': question, 'level': level,
                                   'levels': said.get('levels'), 'revealed': said.get('revealed') is True,
                                   'project': self._view(project, identity)})
+
+    # -- the hints a student took in their other projects of a lab (the portal alone) ------------
+
+    def _hints_report(self) -> list:
+        """The levels of hints taken in each project of the host whose lab has hints, a project
+        of the Qt GUI as well as one of the web site (``hinttransfer.report``)."""
+        return hinttransfer.report(self.registry.projects.values())
+
+    async def hints_report(self, request):
+        """What the portal asks when the ``hints_serial`` of the status changed.  Hashes of
+        questions and numbers of levels, never a text."""
+        rows = self._hints_report()
+        return web.json_response({HINTS_SERIAL: hinttransfer.serial_of(rows), HINTS_PROJECTS: rows})
+
+    async def hints_given(self, request):
+        """The portal gives a project the hints its student took in their other projects of the
+        same lab: a privileged ``sre transfer-hints``, which writes in the log of the project
+        the levels it lacks among those the period of its lab allows, and nothing twice.  The
+        open pages follow (the ``info`` event, as after a hint).  Answers ``{added}``, or
+        ``{skipped: why}`` for a project that is given nothing: one no longer here, one being
+        closed, one whose exam is over (what its student did during the exam stays as it was).
+        One at a time per project, with the hints its own student takes."""
+        body = await self._read_json(request)
+        rln = body.get(HINTS_RLN)
+        if not isinstance(rln, str) or not rln:
+            raise AccessError(400, "rln must be a running lab name")
+        try:
+            given = hinttransfer.given_of(body.get(HINTS_GIVEN))
+        except ValueError as e:
+            raise AccessError(400, str(e))
+        project = self.registry.projects.get(rln)
+        if project is None:
+            return web.json_response({HINTS_SKIPPED: hinttransfer.SKIPPED_GONE})
+        if project.closing:
+            return web.json_response({HINTS_SKIPPED: hinttransfer.SKIPPED_CLOSING})
+        if project.exam_over:
+            return web.json_response({HINTS_SKIPPED: hinttransfer.SKIPPED_EXAM_OVER})
+        if not given:
+            return web.json_response({HINTS_ADDED: 0})
+        async with project.hints_lock:
+            try:
+                result = await self.runner.run(
+                    TRANSFER_USER, sre_args('transfer-hints', project.rln), privileged=True,
+                    stdin=json.dumps({HINTS_GIVEN: given}).encode('utf-8'), timeout=self.cfg.timeouts['hint'])
+            finally:
+                # also after a failure: the levels written before it are in the log
+                await self.registry.reload_info(project)
+        try:
+            said = json.loads(result.stdout.decode('utf-8', 'replace'))
+        except ValueError:
+            said = None
+        added = said.get(HINTS_ADDED) if isinstance(said, dict) else None
+        if isinstance(added, bool) or not isinstance(added, int) or added < 0:
+            raise CommandError(0, "sre transfer-hints gave no JSON", result.stderr)
+        return web.json_response({HINTS_ADDED: added})
 
     # -- the exam of a project -------------------------------------------------------------------
 

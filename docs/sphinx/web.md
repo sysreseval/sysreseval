@@ -236,6 +236,7 @@ root, write the file the link named.
 | `[groups]` | | the user groups of the Groups page (*User groups* below): `table` (`user_groups`: the custom groups the instructors create, in the database of `[access_log.database]`, their members in `<table>_members`; both created when missing), `directory_ttl` (`10m`: how long the people and groups read from the directory are kept), `refresh_interval` (`10s`: the least time between two reads forced by the *Refresh* button of the page; the clicks arriving during a read share it, `0` = none) |
 | `[exams]` | | the exams of the Exams page (*Exams* below; on iff `[access_log.database]` is set): the defaults of a new exam, each adjustable per exam — `lead` (`10m`: how long before the start the other projects of the students are hidden and the countdown shown), `pre_start` (`5m`: how long before the start their exam projects are started in the background), `eval_interval` (`60s`: the period of the evaluations the agents run during the exam) —, `close_after` (`1h`: how long after the end of a student's exam their exam projects are closed; `0` = never, an instructor closes them), `table` (`exams`, with `<table>_members`, both created when missing), `keep` (`0` = the past exams are kept forever; else days, purged daily); for the machines of the pool an exam lists, two more defaults per exam: `host_lead` (`10m`: how long before the start their agents write `exam.json`, which locks them) and `host_release` (`10m`: how long after the end-before time the file is removed and the exam projects of the machine closed; `0` = at the end) |
 | `[sharing]` | | the shared projects (*Shared projects* below): `allowed` (`"no-by-default"`: the owner of a running project may share it with other students only once an instructor allowed it on the Watch page; `"yes-by-default"`: unless an instructor forbade it there), `request_timeout` (`2m`: how long a request to join waits for the owner's answer), `max_participants` (`4`: the students a project takes beside its owner); nothing is shared in anonymous mode |
+| `[hints]` | | the hints a student took in a project, passed on to their other projects of the same lab (*The hints of the other projects of a lab* below): `transfer` (`true`; `false`: nothing is asked of the hosts, remembered nor passed on, and the files of a time when it was `true` are left as they are: neither read nor forgotten by `sre-web-tool forget-hints`), `keep` (`"0"`: how long what a student took is remembered after the project it was taken in was last seen running; `0` = for ever, which a lab whose `hint_transfer_period` is `"infinity"` needs; `"30d"` bounds the directory of a site whose labs keep the default period) |
 | `[site]` | none | the institution shown next to the SRE logo in the header of every page, the login page included: `logo` (the absolute path of an image file, JPG / PNG / SVG…, readable by `sre-web`, served at `/site/logo`), `name` (a string, or one per language: `{ fr = "IUT de Démo", en = "Demo Institute" }`, the first configured language when the page's one is missing), `url` (the page the two link to; none: plain text) |
 | `[bbb]` | none | the BigBlueButton server behind the **Webconf** button of the instructors (*Web conference* below): `url` (the server, or its `bigbluebutton/` / `bigbluebutton/api/` path) and `secret` (the shared secret of its API, `bbb-conf --secret`; both or none), `checksum` (`sha1`; `sha256` or `sha512` when the server is restricted to them), `welcome` (the welcome message of the client: a string, or one per language; the server's message by default), `record` (`false`), `mute_on_start` (`false`), `duration` (`0` = unlimited; a duration, `"2h"`: the server ends the meeting after it), `max_participants` (`0` = unlimited), `poll_interval` (`10s`: how often the participants and the ended meetings are read from the server), `[bbb.userdata]` (the `bbb_*` client settings sent with every join, e.g. `bbb_skip_check_audio = true`), `private_rooms` (`true`: the **Talk privately** button of an instructor on a student's project, *Private conversations* below; `false` removes it), `[bbb.private_userdata]` (the `bbb_*` client settings of the joins of a private conversation, over `[bbb.userdata]` and the portal's own) |
 | `[moodle]` | none | the Moodle servers of the **Moodle…** button of the Archives page (*Sending the reports to Moodle* below): `servers`, a list of `{ name = "…", url = "https://moodle.example.org" }` (the name shown to the instructors, 1 to 80 characters, and the address of the site, a path included when Moodle lives under one; `https` only, no user name, query or fragment; each name and each address once). The portal never contacts them: they are what the browser of an instructor may reach from that page. `files` (`false`): `true` adds the way *With files* to the button, for a Moodle that signs in through a single sign-on only (the grading worksheet of the assignment given to the dialog, a filled worksheet and a zip of the reports given back, uploaded in Moodle by hand); alone, without any server, it is the only way of the button |
@@ -461,7 +462,7 @@ session and the request following a logout opens another one. The other events:
   for a level asked out of order, 403 for somebody who is not a student of the project;
 - `denied`: a call answered 401, 403 or 429 (`method`, `path`), `login=-` when nobody was logged
   in; `admin`: a call of `sre-web-tool` changing the pool, or an action of the Pool page of an
-  instructor (their `login`; `priority`, the `group:order` asked, when it sets one; for the associations of *Group priority*, `action=group_priority_add` or `group_priority_change` with `group_priority`, the id of the association, `hosts`, how many hosts it has, and `restricted`; `group_priority_remove` with the id; `group_priority_remove_all` with `count`: neither the users nor the host names are written); `history`: an administrator read the log on the History page
+  instructor (their `login`; `priority`, the `group:order` asked, when it sets one; for the associations of *Group priority*, `action=group_priority_add` or `group_priority_change` with `group_priority`, the id of the association, `hosts`, how many hosts it has, and `restricted`; `group_priority_remove` with the id; `group_priority_remove_all` with `count`: neither the users nor the host names are written; `action=forget_hints` of `sre-web-tool forget-hints` with `count`, the levels forgotten, and `logins` and `labs`, how many of each were named: none is written); `history`: an administrator read the log on the History page
   (*Administrators* below; the filters asked come as `login_filter`, `addr_filter`,
   `event_filter`, `host_filter`, `rln_filter`, `lab_filter`, `group_filter` (the key of the
   group, `kind:name`), `since_filter`, `until_filter`, `before_filter`; `view=sessions` for
@@ -2203,6 +2204,7 @@ sre-web-tool remove-group-priorities --all | ID… | --group KEY…   # remove t
 sre-web-tool restart a03 | --all [--wait] [--timeout 180]   # the agents restart themselves (new code), the projects stay
 sre-web-tool preload a03 | --all | --failed   # the hosts pull the Docker images of the labs, max_preloads of them at a time
 sre-web-tool close-inactive-labs [--instructors] [--exams] [-n | --dry-run] 24h   # close the web projects whose owner has not acted for that long (below)
+sre-web-tool forget-hints --all | [--user LOGIN]… [--lab LAB]…   # forget the hints the students took, which the portal remembers to pass them on to their other projects of a lab (below)
 ```
 
 `list` shows `config` or `added` per host; a config host removed by hand comes back, enabled,
@@ -2251,6 +2253,67 @@ only speaks when it closes something or fails:
 The call is an `admin` line of the connection log with what was asked (`inactive`,
 `instructors`, `exams`, `dry_run`) and the numbers (`count`, `kept`), without a login or a lab;
 the token alone may make it (not the Pool page).
+
+**The hints of the other projects of a lab.** The hints of a lab are taken per project
+([Hints](lab-authoring.md#hints--hint)), so a student who starts a lab twice could read every
+hint in one copy and answer in the other. The portal is the one place that knows the projects of
+every host, so it carries the hints over (`[hints] transfer`, on by default):
+
+- the agent of each host tells the levels of hints taken in each of its projects whose lab has
+  hints, the projects of the web site and those of the Qt GUI of the host alike (`GET /v1/hints`,
+  asked again whenever the `hints_serial` of its status changes): hashes of questions and
+  numbers of levels, never a text;
+- the portal remembers them per student and per lab file: for each level, in which project it
+  was seen, when it was first seen there and when that project was last seen running with it.
+  Two projects are copies of one lab when they run the same lab file, links resolved, whatever
+  the host. A project is a host and a running lab name (two projects started in the same second
+  on two hosts have one name);
+- each project is then given what the other projects of its student and lab hold
+  (`POST /v1/hints`, one project per request), and the agent of its host runs `sre
+  transfer-hints` ([CLI](cli.md)), which writes in the log of the project the levels it lacks
+  among those its lab allows. The period is the lab's (`hint_transfer_period`, `"4h"` when the
+  lab says nothing): the portal applies none. The open pages of the project follow at once, as
+  after a hint taken on one of them.
+
+A hint taken on a page is passed on at once; one taken in the Qt GUI of a host, at the next
+status of that host (a few seconds). A project started or restored is given the hints of the
+others as soon as it exists, before its page is open. A project whose exam is over is given
+nothing, like a project being closed.
+
+What is remembered outlives the projects (a copy started after the first one was closed is given
+its hints) and the portal: one small JSON file per student in the directory `hints/` beside
+`[admin] state_file`, written through a temporary file renamed over it; without a state file it
+lives in memory and a restart forgets the hints of the projects that are closed. `[hints] keep`
+bounds how long a level is remembered after the project it was taken in was last seen running.
+`sre-web-tool forget-hints` forgets by hand: `--all` (for instance from a cron before a graded
+session, so that the hints of the practice sessions do not follow the students into it),
+`--user LOGIN` and `--lab sre/dhcp.py` (each may be given several times; both together: those
+students in those labs). It prints how many levels were forgotten and ends with status 0 when
+there was none. The hints of a project that still runs are learnt again at the next round: the
+command is for the hints of the projects that are closed. The call is an `admin` line of the
+connection log with the numbers only (`count`, `logins`, `labs`), and the token alone may make
+it.
+
+`sre-web-tool status` has one line about them: `hints: 12 level(s) taken by 5 student(s)
+remembered for ever, kept in /var/lib/sre-web/hints; 7 given to other projects since the portal
+started`, with the agents that do not tell their hints (older than this) named at its end, and
+`NOT SAVED in …` when the directory cannot be written.
+
+Limits:
+
+- only the hosts whose agent the portal reaches take part. While the portal is down nothing is
+  passed on; at its return it learns the levels of the projects that still run, as taken then;
+- the times are the portal's: a level is taken when the portal first sees it, and seen as long
+  as its project runs. The clocks of the portal and of the hosts are expected to agree (NTP):
+  the period of a lab is counted from the start of the project, which its host dates;
+- a question whose hash depends on the drawn values is another question in another copy: its
+  hints are not found again (`sre check` names such questions);
+- a hint a participant takes in a shared project is the owner's, as it is for the grade; a
+  shared account, the screen of a classmate and a second account are out of reach;
+- every agent must have this version: the hints of the projects of an older agent stay where
+  they were taken, and its projects are given none;
+- a pool host renamed in `web.toml` makes its running projects "another project" for
+  themselves: they are given their own hints once, which changes nothing.
 
 **Restarting the portal.** What is changed by hand, with the tool or on the Pool page, is kept in
 `[admin] state_file` (`pool.json`, written at every change through a temporary file renamed over
@@ -2830,7 +2893,12 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   appears at once on every open page of the project, and in the Qt GUI, without a reload; the
   answer being typed keeps the keyboard and its caret. The students of a shared project take
   its hints together. The text of a level is sent to the browser once it is taken, not before
-  (*Security* below). A lab whose file says `no_hints = True` offers no hint: no button,
+  (*Security* below). The hints follow the student from one project of a lab to the others
+  (*The hints of the other projects of a lab* above): a hint taken in another project of the
+  same lab, on the web site or in the Qt GUI of a pool host, appears in the question of this
+  one without a reload, with the text this project has for that level, and the Evaluation tab
+  then says *Taken in another project of this lab: 1* under the count or the text of the lab.
+  A lab whose file says `no_hints = True` offers no hint: no button,
   nothing in the Evaluation tab. When the hints of the lab **cost points** ([The cost of the
   hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties)), the cost is written beside the button
   before each level, in the language of the page: *Penalty with this hint: -20% of the points of
@@ -3242,9 +3310,12 @@ What an instructor gets:
   levels taken of the five the lab offers, live and sortable; it is shown only while a running
   project is of a lab that has hints. The evaluation detail of the Watch page, the detail of
   an evaluation of the Archives page and the view of an archive file (its *Hints (N)* tab)
-  list the hints taken when that evaluation ran: the question, the level, the time. The
-  reports of the Archives page have the `hints` columns and the *Hints taken* table of `sre
-  sheet` and `sre outline`. When the hints of a lab cost points, the evaluation an instructor
+  list the hints taken when that evaluation ran: the question, the level, the time. A hint the
+  student took in another project of the lab, passed on to this one (*The hints of the other
+  projects of a lab* above), has a `*` after its time, and a line under the table says *\*
+  taken in another project of this lab*; the column of the Watch page counts it like the
+  others. The reports of the Archives page have the `hints` columns and the *Hints taken*
+  table of `sre sheet` and `sre outline`. When the hints of a lab cost points, the evaluation an instructor
   runs on a student's project, the evaluation detail of the Watch page and the detail of an
   evaluation of the Archives page have the columns **Hints** and **Final grade** with the
   penalties of an evaluation by the instructor (those the marks of the reports count), and the
@@ -3618,6 +3689,22 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   end of an exam no hint is taken. For a lab that ignores its hints (`no_hints = True`) no
   text of a hint is in the `info.json` of a student's project, so none can be sent, and the
   agent answers 404 to a request for one.
+- **The hints passed on to the other projects of a lab.** What the agents tell the portal and
+  what the portal gives them holds hashes of questions, numbers of levels, times and the names
+  of projects: never the text of a hint, and no page is sent any of it before the project
+  itself holds the level. The two routes of an agent (`GET /v1/hints`, `POST /v1/hints`) are
+  the portal's own, with its token and no user identity: no browser reaches them. The agent
+  gives the hints to `sre transfer-hints`, a privileged command no student can run, which keeps
+  the questions the project has, never a level above those of a question, and what the period
+  of the lab allows. The files of the portal (`hints/`, mode 0700, one file 0600 per student)
+  hold logins, lab files, hashes, project names and times. Forgetting is asked with the
+  administration token, and its line of the connection log holds numbers, no login nor lab.
+  A pool host is believed about its own projects: a host that lied would give hints, and what
+  they cost, to the projects its students run on other hosts; it would learn nothing from
+  them, and it can already do as it likes with the projects it runs. The page of a student is
+  told how many of the levels of a question came from another project, nothing more; the name
+  of the project a hint was taken in (a running lab name of the same student) is sent with
+  the hints of an evaluation, which the instructors alone read.
 - **The saved projects.** A save is written by `sre save` and read by `sre restore` only; no
   file of a user ever reaches the directory, and the directory is closed to the local users of
   the hosts. Who may see, restore, share or delete a save is decided by the portal (it knows the

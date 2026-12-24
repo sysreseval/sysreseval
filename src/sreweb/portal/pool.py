@@ -25,6 +25,7 @@ from ..config import (HostConfig, Priority, host_config_from_dict, host_entry, c
                       check_usable_capacity, ConfigError, CAPACITY_PROJECTS, CAPACITY_RESOURCES,
                       DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY)
 from ..identity import (Identity, is_valid_login, running_lab_name_owner, ROLE_INSTRUCTOR, STATUS_PROJECT_NAMES,
+                        STATUS_HINTS_SERIAL,
                         STATUS_ENGINES, STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, LAB_ENGINES_KEY,
                         ENGINE_KATHARA_KVM, STATUS_VM_MEM, STATUS_VM_USED, STATUS_VM_CACHE, STATUS_DISPLAY,
                         STATUS_DISPLAY_CONFIGURED, STATUS_DISPLAY_ERROR, STATUS_DISPLAYS, STATUS_NETWORK,
@@ -293,6 +294,10 @@ class HostStatus:
     # (``sharing.py``) that one is gone; ``None`` = an agent older than the key, which does not
     # know the participants of a shared project either: nothing of it is offered for sharing
     project_names: list | None = None
+    # a word that changes with the hints taken in the projects of the host (``hints_serial_field``):
+    # the portal then asks the agent for them and passes them on to the other projects of each
+    # student (``hinttransfer.py``); ``None`` = an agent older than the key, never asked nor given
+    hints_serial: str | None = None
     # the container engines the host may run a project with, the default one first, and that
     # default (``engine_fields``); empty for an agent older than the keys: its engines are not
     # known, and the host is never left out of a placement for them
@@ -311,6 +316,7 @@ MAX_OCCUPIED_BY = 100
 MAX_GUI_USERS = 64
 MAX_USAGE = 256             # the projects kept from the ``usage`` of a status
 MAX_PROJECT_NAMES = 512     # the running lab names kept from a status
+MAX_HINTS_SERIAL = 64       # the longest ``hints_serial`` of a status that is kept
 
 
 def _number(value) -> float | None:
@@ -466,6 +472,15 @@ def project_name_fields(value) -> list | None:
     return list(names)
 
 
+def hints_serial_field(value) -> str | None:
+    """The ``hints_serial`` of a status as the portal keeps it: a short printable word, ``None``
+    for anything else (an agent older than the key: the hints of its projects are not passed on)."""
+    if not isinstance(value, str) or not 0 < len(value) <= MAX_HINTS_SERIAL or not value.isascii() \
+            or not value.isalnum():
+        return None
+    return value
+
+
 def usage_fields(value, cpus: int | None, mem_total_mb: int | None) -> list:
     """The ``usage`` of a status as the portal keeps it: one ``costs.Usage`` per entry that is
     an object naming a project and its lab (the lab in the form of the lab list), one per
@@ -613,6 +628,7 @@ def status_from_json(data, extra_projects: int = 0) -> HostStatus:
                       displays=_count(data.get(STATUS_DISPLAYS)),
                       network=network_fields(data.get(STATUS_NETWORK)),
                       project_names=project_name_fields(data.get(STATUS_PROJECT_NAMES)),
+                      hints_serial=hints_serial_field(data.get(STATUS_HINTS_SERIAL)),
                       **engine_fields(data),
                       **preload_fields(data.get('preload')),
                       **local_drain_fields(data.get('local_drain')))
@@ -1380,9 +1396,10 @@ class Pool:
                 **self._load_fields(h.name),
                 # the users in the Qt GUI are for the Watch page (``gui_users()``), the usage of
                 # each project for the costs of the labs (``costs_view()``), the names of the projects
-                # for the shared ones (``sharing.py``): not for the pool
+                # for the shared ones (``sharing.py``), the word of the hints for their transfer
+                # (``hinttransfer.py``): not for the pool
                 **{k: v for k, v in vars(st).items()
-                   if k not in ('updated', 'polled_at', 'gui_users', 'usage', 'project_names')},
+                   if k not in ('updated', 'polled_at', 'gui_users', 'usage', 'project_names', 'hints_serial')},
             })
         return rows
 

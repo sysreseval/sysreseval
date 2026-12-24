@@ -176,6 +176,12 @@ grade_scopes = (SELF_EVAL_SCOPE, EXO_EVAL_SCOPE, BOTH_EVAL_SCOPE)
 default_eval_interval_during_exams = 60  # default duration between two evaluations in exam mode
 default_eval_interval_without_exam_mode = 60  # default interval (seconds) for eval outside exam mode when the lab does not define eval_interval_without_exam_mode (0 for no periodic evals)
 default_save_record_interval_during_exams = 60     # use 0 to disable saving
+# The hints a project takes from the other projects of the same lab of its student (`sre transfer-hints`, which the
+# web agent runs for the portal): those the student still had before them that long before the start of the project
+# (a hint stays on the screen of a project as long as it runs: the hints of a project that still runs, and those of a
+# project closed less than that long before).  A number of seconds, "30m", "4h", "2d", or "infinity"; 0 = none.
+# The lab attribute hint_transfer_period wins over it.
+default_hint_transfer_period = "4h"
 
 default_exam_duration = 90  # default exam duration in minutes when "duration" is absent from exam.json
 
@@ -1081,6 +1087,19 @@ archive_hints_keyword = "hints"
 info_hints_keyword = "hints"
 info_hints_used_keyword = "hints_used"
 info_hints_text_keyword = "hints_text"
+# A hint taken in another project of the same lab of the student and given to this one (`sre transfer-hints`): the
+# key of its line of hints.log, and of its entry in an archive, that names the project it was taken in; what
+# that command reads ({"hints": [{question, level, taken, seen, from}]}: `taken` the time it was taken, `seen`
+# the last time it was seen in that project while it ran, both in seconds since the epoch, the second optional) and
+# prints ({"added": the lines the log gained}); and, in info.json, how many of the levels taken of a question came
+# that way (only when there is one)
+hint_from_keyword = "from"
+hint_taken_keyword = "taken"
+hint_seen_keyword = "seen"
+transfer_hints_keyword = "hints"
+transfer_hints_added_keyword = "added"
+transfer_hints_max_size = 1 << 20     # bytes read of what `sre transfer-hints` is given
+info_hints_transferred_keyword = "hints_transferred"
 # Hint penalties (SRE/hint_penalties.py): what the hints taken cost on a grade element.  The key of a grade
 # element, in the JSON of `sre eval` and in the grade_list of an archive, only for an element a rule applies
 # to: one entry per scope the rule holds in ({kind, value, points}: percent or points, the value of the levels
@@ -1234,6 +1253,10 @@ hint_penalties_attribute = "hint_penalties"
 # Lab attribute (False when the lab does not set it): True = a grade element that names no question
 # (add_grade_element(hints=)) takes the questions registered just before it
 hint_penalties_by_order_attribute = "hint_penalties_by_order"
+# Lab attribute (default_hint_transfer_period when the lab does not set it): a project of the lab takes the hints
+# its student had in another project of the same lab that still ran that long before its own start: a number of
+# seconds, "30m", "4h", "2d", "infinity"; 0 = it takes none (SRE/periods.py, `sre transfer-hints`)
+hint_transfer_period_attribute = "hint_transfer_period"
 
 # The attributes of a lab file that the titles.json of its directory may overwrite (titles_attributes_key),
 # each with the kind of value it takes there: any other name, or a value of another kind, is an error
@@ -1242,10 +1265,12 @@ titles_attribute_count = "count"          # a whole number, 0 or more
 titles_attribute_positive = "positive"    # a number above 0
 titles_attribute_strings = "strings"      # a list of non-empty strings
 titles_attribute_hint_penalties = "hint penalties"   # the penalties of the hints (SRE/hint_penalties.py)
+titles_attribute_period = "period"        # a number of seconds, "4h", "infinity" (SRE/periods.py)
 titles_attribute_kinds = {
     no_hints_attribute: titles_attribute_bool,
     hint_penalties_attribute: titles_attribute_hint_penalties,
     hint_penalties_by_order_attribute: titles_attribute_bool,
+    hint_transfer_period_attribute: titles_attribute_period,
     "no_mark_on_self_grade": titles_attribute_bool,
     "allow_self_grade": titles_attribute_bool,
     "hide_potential_penalty_grades_in_self_grade": titles_attribute_bool,

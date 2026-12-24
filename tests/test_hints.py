@@ -259,6 +259,18 @@ class TestQuestions:
         assert written['hints_text'] == {'en': 'Each hint costs a point.'}
         assert InfoLab.from_json(info.to_json()).hints_text == {'en': 'Each hint costs a point.'}
 
+    @pytest.mark.parametrize('stored, read', [(1, 1), (2, 2), (5, 2), (0, 0), (-1, 0), (True, 0), ('1', 0), (None, 0)])
+    def test_the_levels_taken_in_another_project_come_back_too(self, stored, read):
+        """Never more of them than were taken, and written again only when there is one."""
+        question = QuestionText('A', 'a')
+        question.hints, question.hints_used = 3, 2
+        values = json.loads(info_lab([question]).to_json())
+        assert params.info_hints_transferred_keyword not in values['questions'][0]
+        values['questions'][0][params.info_hints_transferred_keyword] = stored
+        back = InfoLab.from_json(json.dumps(values))
+        assert back.questions[0].hints_transferred == read
+        assert json.loads(back.to_json())['questions'][0].get(params.info_hints_transferred_keyword) == (read or None)
+
     def test_the_counts_come_back_from_info_json(self):
         """Who reads the file and writes it again (`sre export` reads it) keeps the hints."""
         kinds = (QuestionText('A', 'a'), QuestionDummy('B', 'b'),
@@ -736,6 +748,125 @@ class TestCheckCommand:
         code, said = check(lambda text: text + "\nno_hints = False\n")
         assert code == 0 and "ok  hints: 3 question(s) with hints, 5 level(s) in all" in said.out
         assert "no_hints" not in said.out and "--  hints with allow_save_restore = True" in said.out
+
+    # -- the hints a project takes from the other projects of the lab of its student --------------
+
+    TAKES = "ok  hint_transfer_period: a project of this lab takes the hints its student took in another project of the lab, "
+    NO_HINT_AT_ALL = ("\n\ndef drop(text, level=1):\n    return ''\n", ('hint(tr(', 'drop(tr('),
+                      ('self.set_hints_text', 'drop'))
+
+    def test_the_period_of_the_site(self, check, monkeypatch):
+        code, said = check()
+        assert code == 0 and self.TAKES + "since 4 h before its own start (the '4h' of the site)" in said.out
+        monkeypatch.setattr(params, 'default_hint_transfer_period', 'infinity')
+        code, said = check()
+        assert code == 0 and self.TAKES + "whenever they were taken (the 'infinity' of the site)" in said.out
+
+    @pytest.mark.parametrize('written, told', [('"2d"', 'since 2 d before its own start'),
+                                               ('1800', 'since 30 min before its own start'),
+                                               ('"infinity"', 'whenever they were taken')])
+    def test_the_period_of_the_lab(self, check, written, told):
+        code, said = check(lambda text: text + f"\nhint_transfer_period = {written}\n")
+        assert code == 0 and self.TAKES + told + " (set by the lab)" in said.out
+
+    def test_a_period_of_none_is_the_one_of_the_site(self, check):
+        code, said = check(lambda text: text + "\nhint_transfer_period = None\n")
+        assert code == 0 and self.TAKES + "since 4 h before its own start (the '4h' of the site)" in said.out
+
+    def test_a_lab_that_takes_none(self, check, monkeypatch):
+        none = "ok  hint_transfer_period: a project of this lab takes no hint from another project of its student "
+        code, said = check(lambda text: text + "\nhint_transfer_period = 0\n")
+        assert code == 0 and none + "(set by the lab)" in said.out and self.TAKES not in said.out
+        monkeypatch.setattr(params, 'default_hint_transfer_period', '0')
+        code, said = check()
+        assert code == 0 and none + "(the '0' of the site)" in said.out
+
+    @pytest.mark.parametrize('written, shown', [('"four hours"', "'four hours'"), ('True', 'True'), ('-5', '-5')])
+    def test_a_period_that_cannot_be_read_fails(self, check, written, shown):
+        code, said = check(lambda text: text + f"\nhint_transfer_period = {written}\n")
+        assert code == 1 and "All checks passed." not in said.out
+        assert (f"FAIL  hint_transfer_period = {shown} of the lab: a number of seconds, \"90s\", \"30m\", \"4h\", "
+                f"\"2d\" or \"infinity\" is expected") in said.out
+        assert "the period of the hints taken from another project of the lab cannot be read" in said.err
+
+    def test_the_period_of_a_site_that_cannot_be_read_fails(self, check, monkeypatch):
+        monkeypatch.setattr(params, 'default_hint_transfer_period', 'soon')
+        code, said = check()
+        assert code == 1 and "FAIL  default_hint_transfer_period = 'soon' of the parameters: " in said.out
+
+    def test_a_period_in_a_lab_without_hints(self, check):
+        tail, *swaps = self.NO_HINT_AT_ALL
+
+        def without(text):
+            for old, new in swaps:
+                text = text.replace(old, new)
+            return text + tail
+        code, said = check(lambda text: without(text) + "\nhint_transfer_period = '1h'\n")
+        assert code == 0 and "All checks passed." in said.out
+        assert "--  hint_transfer_period in a lab without hint(): there is no hint to take from another project" in said.out
+        assert "ok  hint_transfer_period" not in said.out
+        # and nothing of it when the lab does not set it: the check of before
+        code, said = check(without)
+        assert code == 0 and 'hint_transfer_period' not in said.out
+
+    def test_a_period_in_a_lab_that_ignores_its_hints(self, check):
+        code, said = check(lambda text: text + self.NO_HINTS + "\nhint_transfer_period = '1h'\n")
+        assert code == 0 and "ok  hint_transfer_period" not in said.out
+        assert ("--  hint_transfer_period in a lab that ignores its hints (no_hints = True): none is taken from "
+                "another project") in said.out
+        code, said = check(lambda text: text + self.NO_HINTS)
+        assert code == 0 and 'hint_transfer_period' not in said.out
+
+    # a lab whose first question has no fixed hash and a title that follows the data drawn
+    COUNTED = "\nimport itertools\nDRAWN = itertools.count(1)\n"
+
+    @staticmethod
+    def drawn(text: str) -> str:
+        return (text.replace('return cls(value=42)', 'return cls(value=next(DRAWN))')
+                .replace('title=tr("Gateway", fr="Passerelle")', 'title=tr("Gateway {v}").format(v=data.value)')
+                .replace('hash="gateway")', ')'))
+
+    LOST = ("--  question 'Gateway 1': its hash changes with the data drawn, so its hints are not taken from another "
+            "project of the lab (give it a fixed hash: hash=)")
+
+    def test_a_question_whose_hash_changes_with_the_data_drawn(self, check):
+        code, said = check(lambda text: self.drawn(text) + self.COUNTED)
+        assert code == 0 and "All checks passed." in said.out
+        assert self.LOST in said.out
+        assert said.out.count('its hash changes with the data drawn') == 1      # the other questions are fixed
+        assert said.out.index(self.LOST) < said.out.index("All checks passed.")
+
+    def test_fixed_hashes_get_no_remark(self, check):
+        code, said = check(lambda text: text.replace('return cls(value=42)', 'return cls(value=next(DRAWN))')
+                           + self.COUNTED)
+        assert code == 0 and 'changes with the data drawn' not in said.out and 'a second time' not in said.out
+
+    def test_the_second_draw_is_read_in_the_language_of_the_lab(self, check):
+        """A question without a fixed hash, whose text is the same at every draw, in a lab whose
+        language is not English: its hash is made of the text of that language both times."""
+        code, said = check(lambda text: text.replace('hash="gateway")', ')') + "\ndefault_language = 'fr'\n")
+        assert code == 0 and "ok  hint_transfer_period" in said.out
+        assert 'changes with the data drawn' not in said.out and 'a second time' not in said.out
+
+    def test_a_question_without_hints_may_change(self, check):
+        """Only the hints are looked for in another project."""
+        code, said = check(lambda text: text.replace('return cls(value=42)', 'return cls(value=next(DRAWN))')
+                           .replace('title=tr("Remark", fr="Remarque")', 'title=tr("Remark {v}").format(v=data.value)')
+                           .replace('hash="remark")', ')') + self.COUNTED)
+        assert code == 0 and 'changes with the data drawn' not in said.out
+
+    def test_a_lab_that_takes_none_is_not_drawn_again(self, check):
+        code, said = check(lambda text: self.drawn(text) + self.COUNTED + "\nhint_transfer_period = 0\n")
+        assert code == 0 and 'changes with the data drawn' not in said.out
+        code, said = check(lambda text: self.drawn(text) + self.COUNTED + self.NO_HINTS)
+        assert code == 0 and 'changes with the data drawn' not in said.out
+
+    def test_a_lab_that_cannot_be_built_a_second_time(self, check):
+        once = "\nimport itertools\nDRAWN = iter([1])\n"
+        code, said = check(lambda text: self.drawn(text) + once)
+        assert code == 0 and "All checks passed." in said.out
+        assert ("--  the lab could not be built a second time (StopIteration: ): whether the hash of a question with "
+                "hints changes with the data drawn was not looked at") in said.out
 
     def test_nothing_to_ignore(self, check):
         code, said = check(lambda text: text.replace('hint(tr(', 'drop(tr(').replace('self.set_hints_text', 'drop')

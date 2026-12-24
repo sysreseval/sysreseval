@@ -4,11 +4,12 @@ import os
 import sys
 from pathlib import Path
 
-from .. import hint_penalties, params, titles_settings
+from .. import hint_penalties, params, periods, titles_settings
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
                      normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
-                     cables_required, link_states_shown, hints_ignored, set_hint_settings)
+                     cables_required, link_states_shown, hints_ignored, set_hint_settings,
+                     lab_hint_transfer_period)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
@@ -137,6 +138,39 @@ def hint_findings(questions, *, informations='', hints_text=None, default_langua
         notes.append("hints with allow_save_restore = True: a project restored from an earlier save has only the "
                      "hints taken before that save")
     return failures, notes, (with_hints, levels_in_all)
+
+
+def hint_transfer_findings(module, period: float, *, with_hints: int, no_hints: bool) -> tuple[str | None, list]:
+    """What ``sre check`` says of the hints a project of the lab takes from the other projects of
+    the same lab of its student (``hint_transfer_period``, *period* in seconds as
+    ``utils.lab_hint_transfer_period()`` gives it): ``(the line of the lab, notes)``.  The line
+    is ``None`` for a lab nobody takes a hint in (without hints, or one that ignores them)."""
+    name = params.hint_transfer_period_attribute
+    set_by_the_lab = getattr(module, name, None) is not None
+    if not with_hints or no_hints:
+        if not set_by_the_lab:
+            return None, []
+        return None, [f"{name} in a lab without hint(): there is no hint to take from another project"
+                      if not with_hints else
+                      f"{name} in a lab that ignores its hints ({params.no_hints_attribute} = True): "
+                      f"none is taken from another project"]
+    whose = "set by the lab" if set_by_the_lab else f"the {params.default_hint_transfer_period!r} of the site"
+    if not period > 0:
+        return (f"{name}: a project of this lab takes no hint from another project of its student "
+                f"({whose})"), []
+    since = ("whenever they were taken" if period == float('inf')
+             else f"since {periods.period_text(period)} before its own start")
+    return (f"{name}: a project of this lab takes the hints its student took in another project of the lab, "
+            f"{since} ({whose})"), []
+
+
+def questions_another_draw_loses(first, second, default_language: str = 'en') -> list:
+    """The questions with hints of *first* (the questions of one build of the lab) whose hash no
+    question of *second* (those of a build with other drawn data) has, by their title: their
+    hints cannot be found again in another project of the lab, whose values differ."""
+    known = {q.question_hash for q in second}
+    return [repr(TranslatedText.from_value(strip_instructor(q.title), default_language).resolve(default_language))
+            for q in first if hint_levels(q.description) and q.question_hash not in known]
 
 
 def _cost_words(groups) -> str:
@@ -415,6 +449,11 @@ def action_check():
             _fail(f"{params.hint_penalties_attribute}: {e}")
             error_quit(f"the {params.hint_penalties_attribute} attribute of the lab does not give the "
                        f"penalties of its hints")
+    # how far back a project takes the hints of another project of the lab (`sre transfer-hints`)
+    transfer_period, fault = lab_hint_transfer_period(module)
+    if fault is not None:
+        _fail(fault)
+        error_quit("the period of the hints taken from another project of the lab cannot be read")
 
     if hasattr(module, params.max_self_grades_in_exam_attribute):
         value = getattr(module, params.max_self_grades_in_exam_attribute)
@@ -592,6 +631,13 @@ def action_check():
         _ok(f"hint penalties: the hints of {len(lines)} question(s) cost points"
             + (f" ({params.hint_penalties_by_order_attribute}: a grade element takes the questions "
                f"registered just before it)" if grade._hint_penalties_by_order else ""))
+    # the hints a project takes from the other projects of the lab of its student
+    line, notes = hint_transfer_findings(module, transfer_period, with_hints=with_hints, no_hints=no_hints)
+    for note in notes:
+        print(f"  --  {note}")
+    if line is not None:
+        _ok(line)
+    hints_taken_from_other_projects = line is not None and transfer_period > 0
 
     # ── Save files and the host ───────────────────────────────────────
     # Without save_key a save file is the student's to write: the Data and the host files
@@ -637,5 +683,24 @@ def action_check():
 
     elif hasattr(module, params.allow_local_save_restore_attribute):
         print(f"  --  {params.allow_local_save_restore_attribute} is only read with allow_save_restore = True")
+
+    if hints_taken_from_other_projects:
+        # A hint taken in another project is found again by the hash of its question: one that
+        # changes with the data drawn names another question there.  Seen on a second draw, the
+        # last thing done here: nothing above is looked at with it.
+        try:
+            other = module.Grade(net_scheme=offline_net_scheme(module, generate_default_data(module, flavor),
+                                                               lab_name))
+            other._default_language = default_language        # the hashes are those of that language
+            other.grade()
+            lost = questions_another_draw_loses(grade.get_questions_ordered(), other.get_questions_ordered(),
+                                                default_language)
+        except Exception as exc:
+            print(f"  --  the lab could not be built a second time ({type(exc).__name__}: {exc}): whether the "
+                  f"hash of a question with hints changes with the data drawn was not looked at")
+        else:
+            for title in lost:
+                print(f"  --  question {title}: its hash changes with the data drawn, so its hints are not "
+                      f"taken from another project of the lab (give it a fixed hash: hash=)")
 
     print("\nAll checks passed.")

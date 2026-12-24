@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import json
 import re
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -131,11 +132,13 @@ def choose_theme(name: str) -> str:
 
 
 @contextlib.asynccontextmanager
-async def browsing(tmp_path, *identities, mock_env=None):
+async def browsing(tmp_path, *identities, mock_env=None, web=None, **harness):
     """The harness (proxy mode, the real web directory, the fake ``sre`` with hints and
-    *mock_env*), one identity proxy per identity, keeping what the portal answers, and the
-    browser: ``(h, browser, {login: proxy})``."""
-    h = P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER, mock_env={'MOCK_HINTS': '1', **(mock_env or {})})
+    *mock_env*; *web*: more of its ``web.toml``, *harness*: more arguments of the harness), one
+    identity proxy per identity, keeping what the portal answers, and the browser:
+    ``(h, browser, {login: proxy})``."""
+    h = P.Harness(tmp_path, auth_mode='proxy', web_over={**P.PROXY_OVER, **(web or {})},
+                  mock_env={'MOCK_HINTS': '1', **(mock_env or {})}, **harness)
     h.web_dir = WEB
     async with h:
         proxies = {}
@@ -151,9 +154,9 @@ async def browsing(tmp_path, *identities, mock_env=None):
                 await proxy.close()
 
 
-async def questions_tab(browser, proxy, rln):
+async def questions_tab(browser, proxy, rln, host='a01'):
     """A page of the project, on its Questions tab (the first question shown: the text one)."""
-    page = await browser.page(f'{proxy.url}/projects/a01/{quote(rln, safe="")}')
+    page = await browser.page(f'{proxy.url}/projects/{host}/{quote(rln, safe="")}')
     await page.wait_for(TABBAR_SHOWN, what="the tab bar of the project page")
     await page.click(QUESTIONS_TAB)
     await page.wait_for(f"({BAR}) !== null", what="the bar of the hints of the first question")
@@ -284,6 +287,128 @@ class TestTheHintsOfAQuestion:
                 await page.evaluate("document.querySelectorAll('.question-list button')[1].click() || true")
                 await page.wait_for(f"(({BAR}) || {{}}).text === 'Show hint 1 of 1'", what="the bar of the form")
                 assert (await page.evaluate(BAR))['error'] == ''
+        run(go())
+
+
+# -- the hints of the other copies of a lab -------------------------------------------------------
+
+# two starts of one student in a row, on a pool of two hosts with room (each on a fake sre of its own)
+COPIES = {'web': {'limits': {'start_interval': 0, 'eval_interval': 0}}, 'host_over': {'max_projects': 9},
+          'second': {'MOCK_HINTS': '1'}}
+# what the Evaluation tab says of the hints: the count, and under it the levels taken in another project
+EVALUATION_COUNTS = """(() => { const e = document.querySelector('.evaluation-hints');
+  if (!e || e.hidden) { return null; }
+  const note = e.querySelector('p.hints-elsewhere');
+  return {count: e.firstChild.textContent.trim(), elsewhere: note ? note.textContent : '',
+          below: note ? note.getBoundingClientRect().top >= e.getBoundingClientRect().top : null}; })()"""
+ELSEWHERE = 'Taken in another project of this lab: {count}'
+
+
+def note_place(selector: str) -> str:
+    """Where the note about the other projects is drawn: its font size and the one of the box it
+    is in, its height, and the room between it and what is above it in that box."""
+    return ("(() => { const note = document.querySelector(" + json.dumps(selector) + ");"
+            " if (!note) { return null; }"
+            " const size = (e) => parseFloat(getComputedStyle(e).fontSize);"
+            " const above = document.createRange(); above.selectNode(note.previousSibling);"
+            " const box = note.getBoundingClientRect();"
+            " return {size: size(note), around: size(note.parentElement), height: box.height,"
+            "         gap: box.top - above.getBoundingClientRect().bottom}; })()")
+A_TIME = r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d'
+
+
+async def start_copy(h, identity) -> tuple:
+    """A project of the lab started by *identity*: ``(host, running lab name)``."""
+    resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'}, headers={**identity, **P.CSRF})
+    assert resp.status == 200, await resp.text()
+    result = [json.loads(line) for line in (await resp.text()).splitlines()][-1]
+    assert result['status'] == 'created', result
+    return result['host'], result['running_lab_name']
+
+
+async def another_second(rln):
+    """Wait until the clock has left the second *rln* was started in: the name of a project
+    holds that second, and a row of the Watch page is found by the name of its project."""
+    while time.strftime('%Y%m%d%H%M%S') <= rln.split('@@@')[0]:
+        await asyncio.sleep(0.05)
+
+
+class TestTheHintsOfTheOtherCopies:
+    """A student runs two copies of a lab: the hints taken in one are taken in the other (the
+    portal passes them on, ``test_web_hint_transfer.py``), and its open page follows without a
+    reload."""
+
+    def test_a_hint_taken_in_one_copy_is_shown_on_the_page_of_the_other(self, tmp_path):
+        async def go():
+            async with browsing(tmp_path, ALICE, PROF, **COPIES) as (h, browser, proxies):
+                proxy = proxies['alice']
+                one = await start_copy(h, ALICE)
+                await another_second(one[1])
+                two = await start_copy(h, ALICE)
+                assert (one[0], two[0]) == ('a01', 'a02') and one[1] != two[1]
+                first = await questions_tab(browser, proxy, one[1], one[0])
+                second = await questions_tab(browser, proxy, two[1], two[0])
+                for page in (first, second):
+                    assert (await page.evaluate(BAR))['text'] == 'Show hint 1 of 2'
+                    assert (await page.evaluate(HINTS_SHOWN))['texts'] == []
+                assert proxy.received(FIRST) == [] and proxy.received(SECRET) == []
+                await second.click(EVALUATION_TAB)
+                told = await second.wait_for(EVALUATION_COUNTS, what="the count of the second copy")
+                assert told == {'count': 'Hints taken: 0 of 3', 'elsewhere': '', 'below': None}
+                # the first level, taken in the first copy ...
+                await first.click(HINT_BUTTON)
+                await first.wait_for(f"({HINTS_SHOWN}).texts.length === 1", what="the hint on the page that asked")
+                # ... is taken in the second: its page says so, and where it was taken
+                told = await second.wait_for(f"(({EVALUATION_COUNTS}) || {{}}).elsewhere && {EVALUATION_COUNTS}",
+                                             what="the hint of the other copy counted on the page of the second")
+                assert told == {'count': 'Hints taken: 1 of 3', 'elsewhere': ELSEWHERE.format(count=1), 'below': True}
+                place = await second.evaluate(note_place('.evaluation-hints p.hints-elsewhere'))
+                # a note of the count above it: close under it, not a paragraph of its own
+                assert place['gap'] < place['height'] / 2, place
+                assert (await second.evaluate(EVALUATION_HINTS))['colours'] == LIGHT_PAIR
+                await second.click(QUESTIONS_TAB)
+                shown = await second.wait_for(f"({HINTS_SHOWN}).texts.length === 1 && {HINTS_SHOWN}",
+                                              what="the hint of the other copy in the question of the second")
+                assert shown == {'texts': [FIRST], 'colours': LIGHT_PAIR}
+                await second.wait_for(ASKABLE, what="the button of the second copy")
+                assert (await second.evaluate(BAR))['text'] == 'Show hint 2 of 2'
+                # the level nobody took was sent to no page
+                assert proxy.received(SECRET) == []
+                # the copy it was taken in counts it as its own
+                await first.click(EVALUATION_TAB)
+                told = await first.wait_for(EVALUATION_COUNTS, what="the count of the first copy")
+                assert told == {'count': 'Hints taken: 1 of 3', 'elsewhere': '', 'below': None}
+                # the second level, taken in the second copy, goes back to the first
+                await second.click(HINT_BUTTON)
+                await second.wait_for(f"({HINTS_SHOWN}).texts.length === 2", what="the second hint")
+                told = await first.wait_for(f"(({EVALUATION_COUNTS}) || {{}}).elsewhere && {EVALUATION_COUNTS}",
+                                            what="the hint of the second copy counted on the page of the first")
+                assert told == {'count': 'Hints taken: 2 of 3', 'elsewhere': ELSEWHERE.format(count=1), 'below': True}
+                await first.click(QUESTIONS_TAB)
+                shown = await first.wait_for(f"({HINTS_SHOWN}).texts.length === 2 && {HINTS_SHOWN}",
+                                             what="both hints in the question of the first")
+                assert shown['texts'] == [FIRST, SECRET]
+                assert (await first.evaluate(BAR))['text'] == 'All hints shown'
+                assert first.errors == [] and second.errors == []
+                # the evaluation of the second copy, as an instructor reads it on the Watch page:
+                # the hint that came from the other copy is marked, the copy's own is not
+                resp = await h.client.post(f'/api/projects/{two[0]}/{quote(two[1], safe="")}/eval',
+                                           headers={**ALICE, **P.CSRF})
+                assert resp.status == 200, await resp.text()
+                watch = await browser.page(f"{proxies['prof'].url}/watch")
+                await watch.wait_for(f"(({WATCH_HINTS}) || {{cells: []}}).cells.length === 2", what="both copies")
+                assert [cell['text'] for cell in (await watch.evaluate(WATCH_HINTS))['cells']] == ['2 / 3', '2 / 3']
+                await watch.click(f'#watch tbody tr[data-rln="{two[1]}"] td:nth-child(3)')
+                taken = await watch.wait_for(f"(({HINTS_TAKEN}) || {{rows: []}}).rows.length === 2 && {HINTS_TAKEN}",
+                                             timeout=20, what="the hints of the evaluation of the second copy")
+                given, own = taken['rows']
+                assert given[:2] == ['Gateway of m1', '1 / 2'] and re.fullmatch(A_TIME + r' \*', given[2])
+                assert own[:2] == ['Gateway of m1', '2 / 2'] and re.fullmatch(A_TIME, own[2])
+                assert (taken['shown'], taken['heading']) == (True, 'Hints taken')
+                assert taken['note'] == '* taken in another project of this lab'
+                place = await watch.evaluate(note_place('dialog.watch-detail[open] p.hints-elsewhere'))
+                assert place['size'] < place['around'], place       # a note: smaller than the text of the dialog
+                assert watch.errors == []
         run(go())
 
 

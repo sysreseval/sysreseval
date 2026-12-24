@@ -3702,6 +3702,12 @@ msgstr "Indices pris"
 msgid "No hint taken."
 msgstr "Aucun indice pris."
 
+msgid "taken in another project of this lab"
+msgstr "pris dans un autre projet de ce lab"
+
+msgid "Taken in another project of this lab: {count}"
+msgstr "Pris dans un autre projet de ce lab : {count}"
+
 msgid "Question"
 msgstr "Question"
 

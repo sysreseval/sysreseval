@@ -4277,16 +4277,22 @@ globalThis.document = {documentElement: {lang: input.lang}};
 globalThis.fetch = async () => ({ok: true, json: async () => input.catalog});
 const {init, resolveText} = await import('./i18n.js');
 await init();
-const {hintsOf, hintsOfProject, hintButtonText, hintsNote, watchHintsText, watchHintsRank, hintEntries} =
-  await import('./hints_model.js');
+const {hintsOf, hintsOfProject, hintButtonText, hintsNote, watchHintsText, watchHintsRank, hintEntries,
+       hintsElsewhere, hintsElsewhereNote} = await import('./hints_model.js');
 
 const questions = [{hints: 2, hints_used: 1}, {hints: 1, hints_used: 0}, {}, {hints: 3, hints_used: 3}];
 const taken = [
   {question: 'q1', level: 1, at: '2026-12-20T10:01:02+01:00', title: {en: 'Gateway', fr: 'Passerelle'}, levels: 2},
-  {question: 'q1', level: 2, at: '2026-12-20T10:05:00+01:00', title: 'Plain', levels: 2},
+  {question: 'q1', level: 2, at: '2026-12-20T10:05:00+01:00', title: 'Plain', levels: 2,
+   from: '20261220095000@@@sre@dhcp.py@@@alice'},                    // taken in another project of the lab
   {question: 'q2', level: 1, at: 7},                                 // an older list: no title, no count
   {question: 'q3', level: 0}, {level: '1'}, null, 'x', [],           // no entries
 ];
+// the levels a project was given, taken in another project of its lab
+const given = [{hints: 3, hints_used: 3, hints_transferred: 2}, {hints: 2, hints_used: 1, hints_transferred: 5},
+               {hints: 2, hints_used: 2}, {hints: 1, hints_used: 1, hints_transferred: 0},
+               {hints: 1, hints_used: 1, hints_transferred: '1'}, {hints: 1, hints_used: 1, hints_transferred: true},
+               {hints: 1, hints_used: 1, hints_transferred: 0.5}, {hints_transferred: 4}, null, 'q'];
 process.stdout.write(JSON.stringify({
   of: [{hints: 2, hints_used: 1}, {hints: 2, hints_used: 5}, {hints: 2}, {hints: 2, hints_used: -1},
        {hints: 2, hints_used: 1.5}, {hints: '2', hints_used: 1}, {hints: 0, hints_used: 1}, {hints: true, hints_used: true},
@@ -4302,6 +4308,10 @@ process.stdout.write(JSON.stringify({
   entries: hintEntries(taken, (text) => resolveText(text)),
   none: [hintEntries(null, String), hintEntries(undefined, String), hintEntries({}, String), hintEntries('x', String)],
   empty: hintEntries([], String),
+  origins: hintEntries(['20261220095000@@@sre@dhcp.py@@@alice', '', 7, true, null, ['x'], {a: 1}]
+    .map((from) => ({question: 'q', level: 1, from})), String).map((entry) => entry.elsewhere),
+  elsewhere: [{questions: given}, {questions}, {questions: []}, {}, null, {questions: 'x'}].map(hintsElsewhere),
+  elsewhereNote: [0, 1, 3, -1, 1.5, '2', null, undefined, true].map(hintsElsewhereNote),
 }));
 """
 
@@ -4310,9 +4320,11 @@ class TestHints:
     """The hints of a lab in the pages: the pure helpers of hints_model.js under the ``js``
     runtime, the words (those of the Qt GUI), and what the modules and templates rely on."""
 
-    MESSAGES = ('Show hint {level} of {total}', 'All hints shown', 'Hints taken: {taken} of {total}')
+    MESSAGES = ('Show hint {level} of {total}', 'All hints shown', 'Hints taken: {taken} of {total}',
+                'Taken in another project of this lab: {count}')
     SHARED_WITH_THE_GUI = ('Show hint {level} of {total}', 'All hints shown', 'Hints taken: {taken} of {total}',
-                           'Show hint {level} of {total}?', 'Show the hint', 'The hint could not be shown: {error}')
+                           'Show hint {level} of {total}?', 'Show the hint', 'The hint could not be shown: {error}',
+                           'Taken in another project of this lab: {count}')
 
     def run(self, tmp_path, js, lang: str) -> dict:
         import gettext
@@ -4339,22 +4351,33 @@ class TestHints:
         assert out['rank'] == [2, 0, 3, -1, -1, -1]
         # the hints an archive lists
         assert out['entries'] == [
-            {'question': 'q1', 'title': 'Gateway', 'level': 1, 'of': '1 / 2', 'at': '2026-12-20 10:01:02+01:00'},
-            {'question': 'q1', 'title': 'Plain', 'level': 2, 'of': '2 / 2', 'at': '2026-12-20 10:05:00+01:00'},
-            {'question': 'q2', 'title': 'q2', 'level': 1, 'of': '1', 'at': ''}]
+            {'question': 'q1', 'title': 'Gateway', 'level': 1, 'of': '1 / 2', 'at': '2026-12-20 10:01:02+01:00',
+             'elsewhere': False},
+            {'question': 'q1', 'title': 'Plain', 'level': 2, 'of': '2 / 2', 'at': '2026-12-20 10:05:00+01:00',
+             'elsewhere': True},
+            {'question': 'q2', 'title': 'q2', 'level': 1, 'of': '1', 'at': '', 'elsewhere': False}]
         assert out['none'] == [None, None, None, None] and out['empty'] == []      # no hints / none taken
+        # a hint taken in another project of the lab names it; anything else names none
+        assert out['origins'] == [True, False, False, False, False, False, False]
+        # how many levels a project was given: whole numbers, never more than the question has taken
+        assert out['elsewhere'] == [2 + 1, 0, 0, 0, 0, 0]
+        assert out['elsewhereNote'] == ['', 'Taken in another project of this lab: 1',
+                                        'Taken in another project of this lab: 3', '', '', '', '', '', '']
 
-    @pytest.mark.parametrize('lang, button, note, title', [
+    @pytest.mark.parametrize('lang, button, note, title, elsewhere', [
         ('fr', ["Afficher l'indice 1 sur 2", "Afficher l'indice 2 sur 2", 'Tous les indices sont affichés',
-                "Afficher l'indice 1 sur 1"], 'Indices pris : 2 sur 3', 'Passerelle'),
+                "Afficher l'indice 1 sur 1"], 'Indices pris : 2 sur 3', 'Passerelle',
+         'Pris dans un autre projet de ce lab : 3'),
         ('de', ['Hinweis 1 von 2 anzeigen', 'Hinweis 2 von 2 anzeigen', 'Alle Hinweise angezeigt',
-                'Hinweis 1 von 1 anzeigen'], 'Genutzte Hinweise: 2 von 3', 'Gateway'),
+                'Hinweis 1 von 1 anzeigen'], 'Genutzte Hinweise: 2 von 3', 'Gateway',
+         'In einem anderen Projekt dieses Labors genutzt: 3'),
     ])
-    def test_model_in_the_language_of_the_page(self, tmp_path, js, lang, button, note, title):
+    def test_model_in_the_language_of_the_page(self, tmp_path, js, lang, button, note, title, elsewhere):
         out = self.run(tmp_path, js, lang)
         assert out['button'] == button and out['note'][1] == note
         assert out['entries'][0]['title'] == title           # the title of the lab in that language, else English
         assert out['watch'][0] == '2 / 5'
+        assert out['elsewhereNote'][2] == elsewhere and out['elsewhereNote'][0] == ''
 
     @pytest.mark.parametrize('lang', ['fr', 'de'])
     def test_the_words_are_those_of_the_qt_gui(self, lang):
@@ -4427,6 +4450,14 @@ class TestHints:
         show = show[:show.index('\n  }\n')]
         assert 'hints.hidden = !counts.levels;' in show                    # nothing for a lab without hints
         assert 'setLabHtml(hints, project.hints_text_html);' in show and 'hints.textContent = hintsNote(counts);' in show
+        # under either, the levels the student took in another project of the lab, when there are some
+        assert ("import {hintsOfProject, hintsNote, hintsElsewhere, hintsElsewhereNote} from '../hints_model.js';"
+                in evaluation)
+        assert 'const elsewhere = hintsElsewhereNote(hintsElsewhere(project));' in show
+        told = show[show.index('const elsewhere ='):]
+        assert re.search(r"if \(elsewhere\) \{\s*hints\.append\(el\('p', \{class: 'hints-elsewhere'\}, elsewhere\)\);\s*\}",
+                         told)
+        assert show.index('hints.textContent = hintsNote(counts);') < show.index('hints.append(')
         for name in ('watch_detail.js', 'archive_detail.js'):
             assert "import {showHintsTaken} from './hints_list.js';" in (JS / name).read_text(encoding='utf-8'), name
         archive_file = (JS / 'archive_file.js').read_text(encoding='utf-8')
@@ -4435,6 +4466,21 @@ class TestHints:
         # hints holds is text
         hints_list = (JS / 'hints_list.js').read_text(encoding='utf-8')
         assert 'setLabHtml' not in hints_list
+        # a hint taken in another project of the lab has a mark after its time, and one line under
+        # the table says what the mark means, only when a line has it (the words of the report)
+        assert "const ELSEWHERE_MARK = '*';" in hints_list
+        assert "el('td', {}, entry.elsewhere ? `${entry.at} ${ELSEWHERE_MARK}` : entry.at)" in hints_list
+        assert 'elsewhere = elsewhere || entry.elsewhere;' in hints_list
+        assert re.search(r"elsewhere\s*\? el\('p', \{class: 'muted hints-elsewhere'\}, "
+                         r"`\$\{ELSEWHERE_MARK\} \$\{_\('taken in another project of this lab'\)\}`\)\s*: null\);",
+                         hints_list)
+        import gettext
+        from SRE.command import outline
+        assert outline.OTHER_PROJECT_MARK == '*'
+        for lang in ('fr', 'de'):
+            words = [gettext.translation(domain, localedir=str(ROOT / 'locale'), languages=[lang])
+                     .gettext('taken in another project of this lab') for domain in ('sreweb', 'sre')]
+            assert words[0] == words[1] != 'taken in another project of this lab', lang
         dialog = (JS / 'hint_dialog.js').read_text(encoding='utf-8')
         assert dialog.count('setLabHtml(') == 1 and 'window.confirm' not in dialog
 

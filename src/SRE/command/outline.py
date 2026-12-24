@@ -37,6 +37,10 @@ _ = _setup_i18n()
 # A4 effective width with default margins
 _PAGE_W = 190
 
+# In the table of the hints taken: the mark of a hint taken in another project of the lab and
+# given to this one (`sre transfer-hints`), after its time; one line below the table says so.
+OTHER_PROJECT_MARK = '*'
+
 # The names of the long date of the report header, translated by the catalog of the report's
 # language (``t``) rather than by the C library: the web agent runs ``sre report`` with
 # LC_ALL=C.UTF-8, whose names are English whatever ``--lang``.  The order of the words is a msgid
@@ -520,15 +524,25 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
                 pdf.cell(w, 7, h_txt, border=1, fill=True)
             pdf.ln()
             pdf.set_font(pdf.text_font, '', 9)
+            from_another_project = False
             for taken in best['hints']:
                 question = _tt_str(taken.get(hints_log.TITLE) or '', lang) or taken[hints_log.QUESTION]
                 level = str(taken[hints_log.LEVEL])
                 if taken.get(hints_log.LEVELS):
                     level += f" / {taken[hints_log.LEVELS]}"
+                at = _fmt_eval_dt(taken.get(hints_log.AT, ''), same_day)
+                if taken.get(hints_log.FROM):
+                    # taken in another project of the lab and given to this one (`sre transfer-hints`)
+                    from_another_project = True
+                    at += f" {OTHER_PROJECT_MARK}"
                 pdf.cell(w_question, 6, _pdf_fit(pdf, question, w_question), border=1)
                 pdf.cell(w_level, 6, level, border=1, align='C')
-                pdf.cell(w_at, 6, _fmt_eval_dt(taken.get(hints_log.AT, ''), same_day), border=1, align='C')
+                pdf.cell(w_at, 6, at, border=1, align='C')
                 pdf.ln()
+            if from_another_project:
+                pdf.set_font(pdf.text_font, 'I', 8)
+                pdf.cell(0, 5, f"{OTHER_PROJECT_MARK} " + t("taken in another project of this lab"),
+                         new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         else:
             pdf.set_font(pdf.text_font, 'I', 10)
             pdf.cell(0, 7, t('(no hint taken)'), new_x=XPos.LMARGIN, new_y=YPos.NEXT)

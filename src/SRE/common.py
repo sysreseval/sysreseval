@@ -138,6 +138,9 @@ class Question:
         # question that has hints, and for no other
         self.hints = 0
         self.hints_used = 0
+        # how many of the levels taken were taken in another project of the lab of the student
+        # (`sre transfer-hints`): in info.json only when there is one
+        self.hints_transferred = 0
         # what each level of its hints costs on the grade elements (hint_penalties.costs());
         # None: they are free.  No field either: in info.json only for a question whose hints cost
         self.hint_costs = None
@@ -147,6 +150,7 @@ class Question:
         constructor was given beyond its fields), and the costs of its hints."""
         self.hints = _count(values.get(params.info_hints_keyword))
         self.hints_used = _count(values.get(params.info_hints_used_keyword))
+        self.hints_transferred = min(_count(values.get(params.info_hints_transferred_keyword)), self.hints_used)
         costs = values.get(params.info_hint_costs_keyword)
         self.hint_costs = costs if isinstance(costs, dict) and costs else None
 
@@ -522,9 +526,11 @@ class InfoLab:
     def to_dict(self) -> dict:
         """The content of ``info.json``.  The keys about the hints are there only for a lab that
         has hints: per question that has some, how many levels it has and how many were taken
-        (``params.info_hints_keyword`` / ``info_hints_used_keyword``) and, when its hints have
-        a cost, what each level costs (``params.info_hint_costs_keyword``), and the text of the
-        lab (``params.info_hints_text_keyword``) when it gives one."""
+        (``params.info_hints_keyword`` / ``info_hints_used_keyword``), how many of those were
+        taken in another project of the lab (``params.info_hints_transferred_keyword``, when
+        there is one) and, when its hints have a cost, what each level costs
+        (``params.info_hint_costs_keyword``), and the text of the lab
+        (``params.info_hints_text_keyword``) when it gives one."""
         d = asdict(self)
         if d[params.info_hints_text_keyword] is None:
             del d[params.info_hints_text_keyword]
@@ -532,6 +538,8 @@ class InfoLab:
             if getattr(question, 'hints', 0):
                 item[params.info_hints_keyword] = question.hints
                 item[params.info_hints_used_keyword] = getattr(question, 'hints_used', 0)
+                if getattr(question, 'hints_transferred', 0):
+                    item[params.info_hints_transferred_keyword] = question.hints_transferred
                 if getattr(question, 'hint_costs', None):
                     item[params.info_hint_costs_keyword] = question.hint_costs
         return d

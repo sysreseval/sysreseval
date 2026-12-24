@@ -16,143 +16,148 @@
 <context>
     <name>EvaluationView</name>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="71"/>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="255"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="72"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="256"/>
         <source>Start evaluation</source>
         <translation>Lancer l&apos;évaluation</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="311"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="319"/>
         <source>Element</source>
         <translation>Élément</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="313"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="321"/>
         <source>Grade</source>
         <translation>Note</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="316"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="324"/>
         <source>Max grade</source>
         <translation>Note maximale</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="214"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="215"/>
         <source>Error: {error}</source>
         <translation>Erreur : {error}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="251"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="252"/>
         <source>Next evaluation allowed in {n} s</source>
         <translation>Prochaine évaluation autorisée dans {n} s</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="239"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="240"/>
         <source>Evaluation started at {time}, running for {n} s</source>
         <translation>Évaluation lancée à {time}, en cours depuis {n} s</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="244"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="245"/>
         <source>No evaluation left in this exam</source>
         <translation>Plus aucune évaluation disponible pour cet examen</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="256"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="257"/>
         <source>Start evaluation ({left} of {max} left)</source>
         <translation>Lancer l&apos;évaluation (reste {left} sur {max})</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="299"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="303"/>
         <source>Hints taken: {taken} of {total}</source>
         <translation>Indices pris : {taken} sur {total}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="312"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="307"/>
+        <source>Taken in another project of this lab: {count}</source>
+        <translation>Pris dans un autre projet de ce lab : {count}</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="320"/>
         <source>Scope</source>
         <translation>Portée</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="314"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="322"/>
         <source>self Grade</source>
         <translation>Note auto</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="315"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="323"/>
         <source>exo Grade</source>
         <translation>Note exo</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="317"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="325"/>
         <source>Hints</source>
         <translation>Indices</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="318"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="326"/>
         <source>Final grade</source>
         <translation>Note finale</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="319"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="327"/>
         <source>self Hints</source>
         <translation>Indices auto</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="320"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="328"/>
         <source>self Final</source>
         <translation>Finale auto</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="321"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="329"/>
         <source>exo Hints</source>
         <translation>Indices exo</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="322"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="330"/>
         <source>exo Final</source>
         <translation>Finale exo</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="323"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="331"/>
         <source>OK</source>
         <translation>OK</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="324"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="332"/>
         <source>MEH</source>
         <translation>BOF</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="325"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="333"/>
         <source>FAIL</source>
         <translation>ERREUR</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="326"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="334"/>
         <source>Bonus</source>
         <translation>Bonus</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="328"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="336"/>
         <source>Total</source>
         <translation>Total</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="331"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="339"/>
         <source>Mark</source>
         <translation>Note</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="329"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="337"/>
         <source>Total (self)</source>
         <translation>Total (auto)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="330"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="338"/>
         <source>Total (exo)</source>
         <translation>Total (exo)</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/evaluations_view.py" line="327"/>
+        <location filename="../src/sysreseval/view/evaluations_view.py" line="335"/>
         <source>Total for {part}</source>
         <translation>Total pour {part}</translation>
     </message>
@@ -692,7 +697,7 @@
     <message>
         <location filename="../src/sysreseval/view/questions_view.py" line="202"/>
         <source>-{value}% of the points of this question</source>
-        <translation>-{value} % des points de cette question</translation>
+        <translation>-{value}&#xa0;% des points de cette question</translation>
     </message>
     <message>
         <location filename="../src/sysreseval/view/questions_view.py" line="203"/>
@@ -707,7 +712,7 @@
     <message>
         <location filename="../src/sysreseval/view/questions_view.py" line="206"/>
         <source>-{value}% (graded elements: {count})</source>
-        <translation>-{value} % (éléments notés : {count})</translation>
+        <translation>-{value}&#xa0;% (éléments notés : {count})</translation>
     </message>
     <message>
         <location filename="../src/sysreseval/view/questions_view.py" line="207"/>

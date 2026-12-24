@@ -450,16 +450,22 @@ class SaveRoutes:
             if not may_change(entry, identity):
                 payload['via'] = via_group(entry, own_keys)
 
+            asked = []      # the hosts asked, in order: the last one restored the project
+
             def on_result(obj: dict):
                 nonlocal started
                 started = obj.get('status') == RESULT_CREATED
                 self._log(request, result=obj.get('status'), rln=obj.get('running_lab_name'))
+                if started and asked:
+                    # the hints its student took in other projects of the lab since the save
+                    self.r.hints.poke(asked[-1])
 
             def pick(but: tuple):
                 # the hosts associated with the user or one of their groups first, as for a start
                 return self.r.pool.pick(identity, wanted, lab=lab, need_saves=True, but=but, groups=own_keys)
 
             def on_host(host, reservation):
+                asked.append(host.name)
                 self._log(request, host=host.name, placement=reservation.placement)
 
             # as a start: a host without room for the project is followed by the next one that

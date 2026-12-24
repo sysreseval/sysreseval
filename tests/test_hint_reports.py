@@ -25,6 +25,9 @@ FIRST = {'question': 'gateway', 'level': 1, 'at': '2026-09-10T10:02:00', 'title'
 SECOND = {'question': 'gateway', 'level': 2, 'at': '2026-09-10T10:12:30', 'title': GATEWAY, 'levels': 3}
 MASK = {'question': 'mask', 'level': 1, 'at': '2026-09-10T10:13:00', 'title': 'Mask', 'levels': 1}
 GONE = {'question': '0f3a9c', 'level': 1, 'at': '2026-09-10T10:14:00'}           # a question the lab lost
+# taken in another project of the lab, and given to this one
+ELSEWHERE = {'question': 'gateway', 'level': 2, 'at': '2026-09-10T09:40:00', 'from': rln(start_ts='20260910093000'),
+             'title': GATEWAY, 'levels': 3}
 NO_KEY = object()
 
 SHEET_HEADER = ['login', 'fullname', 'email', 'hostname', 'project_start', 'eval_date', 'errors',
@@ -109,6 +112,19 @@ class TestRecord:
         assert rebuilt['hints'] == [FIRST, SECOND, GONE]
         assert sheet._record_of_raw(rebuilt)['hints'] == sheet._record_of_raw(raw)['hints'] == 3
         assert outline._record_of_raw(rebuilt)['hints'] == outline._record_of_raw(raw)['hints'] == [FIRST, SECOND, GONE]
+
+    def test_the_project_a_hint_was_taken_in(self, tmp_path):
+        """A hint taken in another project of the lab and given to this one names that project."""
+        path = write(tmp_path, '2026-09-10T10:20:00', 2.0, [FIRST, ELSEWHERE])
+        raw = read_archive(path)
+        record = archive_record(raw, path)
+        assert record['hints'] == [FIRST, ELSEWHERE] and 'from' not in record['hints'][0]
+        rebuilt = raw_from_record(json.loads(json.dumps(record)))
+        assert rebuilt['hints'] == [FIRST, ELSEWHERE]
+        assert outline._record_of_raw(rebuilt)['hints'] == outline._record_of_raw(raw)['hints'] == [FIRST, ELSEWHERE]
+        # a name that is none is left out, the hint stays
+        raw = read_archive(write(tmp_path / 'b', '2026-09-10T10:20:00', 2.0, [dict(ELSEWHERE, **{'from': 7})]))
+        assert archive_record(raw, 'x')['hints'] == [{k: v for k, v in ELSEWHERE.items() if k != 'from'}]
 
     def test_no_hint_taken_is_not_a_lab_without_hints(self, tmp_path):
         none_taken = read_archive(write(tmp_path / 'a', '2026-09-10T10:20:00', 2.0, []))
@@ -248,6 +264,29 @@ class TestOutlinePdf:
         pdf_of(tmp_path / 'a', tmp_path / 'bob.pdf')
         assert after(cells, 'Hints taken', 9)[3:] == ['Gateway', '1 / 3', '2026-09-09 23:50:00',
                                                       'Gateway', '2 / 3', '2026-09-10 10:12:30']
+
+    def test_a_hint_taken_in_another_project_is_marked(self, tmp_path, cells):
+        write(tmp_path / 'a', '2026-09-10T10:20:00', 2.0, [FIRST, ELSEWHERE, MASK])
+        pdf_of(tmp_path / 'a', tmp_path / 'bob.pdf')
+        assert after(cells, 'Hints taken', 13) == [
+            'Question', 'Level', 'Time', 'Gateway', '1 / 3', '10:02:00', 'Gateway', '2 / 3', '09:40:00 *',
+            'Mask', '1 / 1', '10:13:00', '* taken in another project of this lab']
+        assert cells.count('* taken in another project of this lab') == 1
+        cells.clear()
+        pdf_of(tmp_path / 'a', tmp_path / 'bob-fr.pdf', lang='fr')
+        assert '09:40:00 *' in cells and '* pris dans un autre projet de ce lab' in cells
+        cells.clear()
+        pdf_of(tmp_path / 'a', tmp_path / 'bob-de.pdf', lang='de')
+        assert '* in einem anderen Projekt dieses Labors genutzt' in cells
+
+    def test_no_mark_without_such_a_hint(self, three, tmp_path, cells):
+        pdf_of(three, tmp_path / 'bob.pdf')
+        assert not any('*' in text for text in cells)
+
+    def test_a_marked_hint_without_a_time(self, tmp_path, cells):
+        write(tmp_path / 'a', '2026-09-10T10:20:00', 2.0, [{'question': 'q', 'level': 1, 'from': 'p'}])
+        pdf_of(tmp_path / 'a', tmp_path / 'bob.pdf')
+        assert after(cells, 'Hints taken', 7)[3:] == ['q', '1', ' *', '* taken in another project of this lab']
 
     def test_a_hint_without_a_time(self, tmp_path, cells):
         write(tmp_path / 'a', '2026-09-10T10:20:00', 2.0, [{'question': 'q', 'level': 1}])

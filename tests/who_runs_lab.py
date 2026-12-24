@@ -437,6 +437,11 @@ def the_commands_of_a_project(host: Host, trace: Trace, tmp_path: Path):
         r = sre('hint', running_lab_name, 'no-such-question', '1')
         assert r.returncode == 1 and "no question 'no-such-question' in this project" in r.stderr, r.stderr[-3000:]
         _told(trace, OF_A_HINT, f'hint ({who})')
+    # the hints the student took in another project of the lab, given to this one (what the web
+    # agent runs for the portal, as root): the code of the lab tells its questions, as for a hint
+    r = _sre('transfer-hints', running_lab_name, input=json.dumps({'hints': []}))
+    assert r.returncode == 0 and json.loads(r.stdout) == {'added': 0}, r.stderr[-3000:]
+    _told(trace, OF_A_HINT, 'transfer-hints')
 
     r = _sre('eval', running_lab_name)
     assert r.returncode == 0, r.stderr[-3000:]

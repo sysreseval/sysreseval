@@ -33,6 +33,8 @@ from .pool import Pool, PoolError
 from .presentation import Presence, Presentations
 from .focus import Focuses
 from .sharing import Sharing, state_file_beside as sharing_file_beside
+from .hintstore import HintStore, state_dir_beside as hints_dir_beside
+from .hinttransfer import HintTransfer
 from .bbb import BbbClient
 from .webconf import Webconfs
 from .relay import Relay
@@ -160,12 +162,19 @@ class Portal:
                                max_participants=self.cfg.sharing.max_participants)
         if self.cfg.sharing_available and not self.sharing.state_file:
             log.info("shared projects: not kept across a restart ([admin] state_file is not set)")
+        # the hints a student took in a project, passed on to their other projects of the same
+        # lab: what the hosts tell, remembered in a directory beside the state file of the pool
+        self.hints = HintTransfer(self.pool, HintStore(hints_dir_beside(self.cfg.admin.state_file)
+                                                       if self.cfg.hints.transfer else '', keep=self.cfg.hints.keep),
+                                  enabled=self.cfg.hints.transfer)
+        if self.cfg.hints.transfer and not self.hints.store.directory:
+            log.info("hints taken in another project: not remembered across a restart ([admin] state_file is not set)")
         self.routes = Routes(self.cfg, self.pool, self.relay, localedirs=self.localedirs, manager=self.manager,
                              access=self.access, presentations=self.presentations, roles=self.roles,
                              focuses=self.focuses, archives=self.archives, archive_files=self.archive_files,
                              memberships=self.memberships,
                              exams=self.exams, exam_projects=self.exam_projects, exam_hosts=self.exam_hosts,
-                             webconfs=self.webconfs, sharing=self.sharing)
+                             webconfs=self.webconfs, sharing=self.sharing, hints=self.hints)
         self.routes.register(app)
         static = self.web_dir / 'static'
         if static.is_dir():
@@ -240,6 +249,7 @@ class Portal:
             self.bbb.open()      # its own plain session: the one above presents the client certificate of [pool]
         self.webconfs.start_loop()
         self.sharing.start_loop()
+        self.hints.start_loop()
         await self.exams.load()          # the exams of the database (tried again by the tick when it fails)
         self.exams.start_loop()
         if self.memberships.available:
@@ -270,6 +280,9 @@ class Portal:
         # the shared projects stay as they are (their state file): the pages of the participants
         # reconnect to the next portal; the bulk closes in flight are cancelled (the stops sent go on)
         await self.sharing.stop_loop()
+        # what the students took is in its files; a project that was being given hints is given
+        # them by the next portal, which reads the reports of the hosts again
+        await self.hints.stop_loop()
         await self.routes.bulk_close.shutdown()
         if self.exam_projects is not None:
             await self.exam_projects.shutdown()   # the running close jobs cancelled (the stops sent go on)

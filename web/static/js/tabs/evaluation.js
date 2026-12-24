@@ -31,7 +31,7 @@ import {_, format} from '../i18n.js';
 import {renderEvaluationTable} from '../evaluation_table.js';
 import {runningFrom, runningText, nextTick, selfEvalsFrom, startText} from '../evaluation_model.js';
 import {paneScroll} from '../scroll.js';
-import {hintsOfProject, hintsNote} from '../hints_model.js';
+import {hintsOfProject, hintsNote, hintsElsewhere, hintsElsewhereNote} from '../hints_model.js';
 import {setLabHtml} from '../lab_html.js';
 
 export function createEvaluationTab(ctx) {
@@ -131,6 +131,11 @@ export function createEvaluationTab(ctx) {
       setLabHtml(hints, project.hints_text_html);
     } else {
       hints.textContent = hintsNote(counts);
+    }
+    // the levels the student took in another project of this lab, which this one was given
+    const elsewhere = hintsElsewhereNote(hintsElsewhere(project));
+    if (elsewhere) {
+      hints.append(el('p', {class: 'hints-elsewhere'}, elsewhere));
     }
   }
 

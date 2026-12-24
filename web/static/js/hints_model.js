@@ -32,6 +32,26 @@ export function hintsOfProject(project) {
   return total;
 }
 
+// How many of the levels taken in a project its student took in another project of the same lab
+// (`hints_transferred` of a question, which its host gave it then: never more than the question
+// has taken); 0 for a project view that does not tell.
+export function hintsElsewhere(project) {
+  const questions = project && Array.isArray(project.questions) ? project.questions : [];
+  let total = 0;
+  for (const question of questions) {
+    const q = question && typeof question === 'object' ? question : {};
+    total += Math.min(count(q.hints_transferred), hintsOf(q).taken);
+  }
+  return total;
+}
+
+// the sentence of the Evaluation tab that says so; '' when there is none
+export function hintsElsewhereNote(elsewhere) {
+  return count(elsewhere)
+    ? format(_('Taken in another project of this lab: {count}'), {count: elsewhere})
+    : '';
+}
+
 // What the next hint of a question costs and what those taken cost, as the agent wrote it in
 // the language of the user (`hint_cost`); '' for a question whose hints are free, and for the
 // project view of an agent that does not tell.
@@ -66,11 +86,12 @@ export function watchHintsRank(hints) {
 }
 
 // The hints taken as a list tells them (an archive, or the agent for the last evaluation of a
-// project): [{question, title, level, of, at}] in the order taken, `title` through resolve() (a
-// text or a table of translations; the hash of the question when the list names none), `of` the
-// "2 / 3" of the level among those of the question (the level alone when the list does not tell
-// how many), `at` the time as the host wrote it, date and time apart.  null when *hints* is no
-// list: a lab without hints.
+// project): [{question, title, level, of, at, elsewhere}] in the order taken, `title` through
+// resolve() (a text or a table of translations; the hash of the question when the list names
+// none), `of` the "2 / 3" of the level among those of the question (the level alone when the
+// list does not tell how many), `at` the time as the host wrote it, date and time apart,
+// `elsewhere` whether the hint was taken in another project of the lab and given to this one (the
+// entry then names that project: `from`).  null when *hints* is no list: a lab without hints.
 export function hintEntries(hints, resolve) {
   if (!Array.isArray(hints)) {
     return null;
@@ -85,7 +106,8 @@ export function hintEntries(hints, resolve) {
     const levels = count(hint.levels);
     entries.push({question, title: title || question, level: hint.level,
                   of: levels ? `${hint.level} / ${levels}` : String(hint.level),
-                  at: typeof hint.at === 'string' ? hint.at.replace('T', ' ') : ''});
+                  at: typeof hint.at === 'string' ? hint.at.replace('T', ' ') : '',
+                  elsewhere: typeof hint.from === 'string' && hint.from !== ''});
   }
   return entries;
 }

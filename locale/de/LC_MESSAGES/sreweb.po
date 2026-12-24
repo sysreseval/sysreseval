@@ -3887,6 +3887,12 @@ msgstr "Genutzte Hinweise"
 msgid "No hint taken."
 msgstr "Kein Hinweis genutzt."
 
+msgid "taken in another project of this lab"
+msgstr "in einem anderen Projekt dieses Labors genutzt"
+
+msgid "Taken in another project of this lab: {count}"
+msgstr "In einem anderen Projekt dieses Labors genutzt: {count}"
+
 msgid "Question"
 msgstr "Frage"
 

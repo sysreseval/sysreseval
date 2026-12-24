@@ -2752,9 +2752,12 @@ class Grade0:
         # none in a lab that ignores its hints: no key about them is written, and below no text
         # of a hint is left in the project of a student)
         hint_costs = self._hint_costs()
+        transferred = hints_log.transferred_levels(self._hints)
         for q in questions:
             q.hints = self._hint_levels_of(q)
             q.hints_used = min(hints_log.used(self._hints, q.question_hash), q.hints)
+            # those of them that were taken in another project of the lab (`sre transfer-hints`)
+            q.hints_transferred = min(transferred.get(q.question_hash, 0), q.hints_used)
             # what each level costs on the grade elements: every level, taken or not (the cost
             # of a hint is told before it is taken)
             q.hint_costs = hint_costs.get(q.question_hash) if q.hints else None

@@ -50,6 +50,7 @@ from SRE.command.exec_ import action_exec
 from SRE.command.links import action_links
 from SRE.command.state import action_state
 from SRE.command.hint import action_hint
+from SRE.command.transfer_hints import action_transfer_hints
 from SRE.command.eval import action_eval
 from SRE.command.list import action_list
 from SRE.command.make_titles import action_make_titles
@@ -249,6 +250,12 @@ def parse_args():
     parser_hint.add_argument('running_lab', metavar='running_lab', help=_('running lab name'))
     parser_hint.add_argument('question', help=_('hash of the question'))
     parser_hint.add_argument('level', type=int, help=_('level to take: the next one of the question (1 first)'))
+
+    parser_transfer_hints = subparsers.add_parser(
+        'transfer-hints',
+        help=_('Give a running project the hints its student took in another project of the same lab, '
+               'read as JSON on the standard input (privileged only)'))
+    parser_transfer_hints.add_argument('running_lab', metavar='running_lab', help=_('running lab name'))
 
     parser_exec = subparsers.add_parser('exec', help=_('Execute a command in a device (privileged only)'))
     parser_exec.add_argument('--shell', metavar='shell', default=None,
@@ -622,7 +629,8 @@ if SRE.args.action in ('update', 'set-drain', 'status') or (
         params.allow_privileged_machines and SRE.args.action in ('start', 'start-exam', 'pre-start-exam', 'connect', 'exec',
                                                                  'links',
                                                                  'eval', 'eval-all',
-                                                                 'eval-exam', 'state', 'hint', 'stop', 'stop-all', 'wipe',
+                                                                 'eval-exam', 'state', 'hint', 'transfer-hints',
+                                                                 'stop', 'stop-all', 'wipe',
                                                                  'wipe-local', 'del-exam',
                                                                  'save', 'restore', 'saves',
                                                                  'set-instructor-mode', 'remove-instructor-mode')):
@@ -665,6 +673,8 @@ try:
             action_state()
         case 'hint':
             action_hint()
+        case 'transfer-hints':
+            action_transfer_hints()
         case 'eval':
             action_eval()
         case 'eval-all':

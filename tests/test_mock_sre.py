@@ -1533,6 +1533,93 @@ class TestHints:
 # ---------------------------------------------------------------------------------------------
 
 COSTLY = {'MOCK_HINTS': '1', 'MOCK_HINT_PENALTIES': '1'}
+ELSEWHERE = '20260101120000@@@sre@dhcp.py@@@testuser'       # another project of the student, on another host
+
+
+def given_hints(*hints, taken=None) -> bytes:
+    """The standard input of ``transfer-hints``: ``(question, level)`` pairs taken now (or at *taken*)."""
+    at = time.time() if taken is None else taken
+    return json.dumps({params.transfer_hints_keyword: [
+        {params.hint_question_keyword: question, params.hint_level_keyword: level, params.hint_taken_keyword: at,
+         params.hint_from_keyword: ELSEWHERE} for question, level in hints]}).encode()
+
+
+def transfer(pub, running_lab_name, given: bytes, user=False, env=HINTS):
+    return run_mock(pub, 'transfer-hints', running_lab_name, user=user, extra_env=env, input=given)
+
+
+def transferred(pub, running_lab_name) -> dict:
+    return {q['question_hash']: q.get(params.info_hints_transferred_keyword)
+            for q in info_of(pub, running_lab_name)['questions']}
+
+
+class TestHintTransfer:
+    """``transfer-hints`` of the fake: the real ``transfer()`` of ``sre`` on the stub lab, hence
+    the same lines in the log and the same counts in info.json."""
+
+    def test_the_hints_given_are_taken_shown_and_counted(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        info_file = project_dir(pub, project) / params.info_json_name
+        assert HINT_SECRET not in info_file.read_text()
+        completed = transfer(pub, project, given_hints((TEXT_QUESTION, 2)))
+        assert completed.returncode == 0, completed.stderr
+        assert json.loads(completed.stdout) == {params.transfer_hints_added_keyword: 2}
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 2), FORM_QUESTION: (1, 0)}
+        assert transferred(pub, project) == {TEXT_QUESTION: 2, FORM_QUESTION: None}
+        assert HINT_SECRET in info_file.read_text()
+        log = project_dir(pub, project) / params.private_dir_name / params.hints_log_name
+        assert [(e[params.hint_question_keyword], e[params.hint_level_keyword], e[params.hint_from_keyword])
+                for e in map(json.loads, log.read_text().splitlines())] == [(TEXT_QUESTION, 1, ELSEWHERE),
+                                                                           (TEXT_QUESTION, 2, ELSEWHERE)]
+        # again: nothing more
+        again = transfer(pub, project, given_hints((TEXT_QUESTION, 2)))
+        assert json.loads(again.stdout) == {params.transfer_hints_added_keyword: 0}
+        assert len(log.read_text().splitlines()) == 2
+
+    def test_a_level_the_student_took_here_is_not_one_given(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        assert hint(pub, project, TEXT_QUESTION, 1).returncode == 0
+        completed = transfer(pub, project, given_hints((TEXT_QUESTION, 2), (FORM_QUESTION, 1)))
+        assert json.loads(completed.stdout) == {params.transfer_hints_added_keyword: 2}
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 2), FORM_QUESTION: (1, 1)}
+        assert transferred(pub, project) == {TEXT_QUESTION: 1, FORM_QUESTION: 1}
+
+    def test_refused_to_a_student(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        completed = transfer(pub, project, given_hints((TEXT_QUESTION, 1)), user=True)
+        assert completed.returncode == 1 and b"you're not allowed to run this command" in completed.stderr
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 0), FORM_QUESTION: (1, 0)}
+
+    @pytest.mark.parametrize('period, age, added', [
+        (None, 3 * 3600, 1), (None, 5 * 3600, 0),           # four hours when the lab says nothing
+        ('30m', 20 * 60, 1), ('30m', 40 * 60, 0),
+        ('infinity', 400 * 86400, 1), ('0', 0, 0),
+    ])
+    def test_the_period_of_the_lab(self, pub, period, age, added):
+        env = dict(HINTS) if period is None else {**HINTS, 'MOCK_HINT_TRANSFER_PERIOD': period}
+        project = start_project(pub, FIRST_LAB, extra_env=env)
+        completed = transfer(pub, project, given_hints((FORM_QUESTION, 1), taken=time.time() - age), env=env)
+        assert completed.returncode == 0, completed.stderr
+        assert json.loads(completed.stdout) == {params.transfer_hints_added_keyword: added}
+
+    def test_a_lab_without_hints_takes_none(self, pub, project):
+        completed = transfer(pub, project, given_hints((TEXT_QUESTION, 1)), env=None)
+        assert completed.returncode == 0, completed.stderr
+        assert json.loads(completed.stdout) == {params.transfer_hints_added_keyword: 0}
+        assert not (project_dir(pub, project) / params.private_dir_name / params.hints_log_name).exists()
+
+    @pytest.mark.parametrize('given', [b'', b'not json', b'[]', b'{}', b'{"hints": 7}'])
+    def test_an_input_that_is_none(self, pub, given):
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        completed = transfer(pub, project, given)
+        assert completed.returncode == 1 and b'standard input' in completed.stderr
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 0), FORM_QUESTION: (1, 0)}
+
+    def test_an_unknown_project(self, pub):
+        completed = transfer(pub, '20260101000000@@@sre@dhcp.py@@@nobody', given_hints((TEXT_QUESTION, 1)))
+        assert completed.returncode == 1
+
+
 ELEMENT_KEYS = {'title', 'max_grade', 'grade', 'grade_letter', 'description', 'scope', 'grade_part', 'bonus'}
 
 

@@ -108,6 +108,38 @@ NETWORK_OUTDATED = (NETWORK_OLDER, NETWORK_UNVERSIONED)
 #: says nothing accepts them all), and the field of a start naming the engine of the project.
 LAB_ENGINES_KEY = 'engines'
 START_ENGINE_KEY = 'engine'
+#: The hints a student took in a project, passed on to their other projects of the same lab
+#: (``portal/hinttransfer.py``, ``agent/hinttransfer.py``).  The key of the agent's
+#: ``/v1/status`` that changes whenever the hints of the projects of its host do (a project
+#: more or less, a level more): the portal then asks ``GET /v1/hints``.  An agent that sends
+#: none (an older one) is never asked and never given hints.
+STATUS_HINTS_SERIAL = 'hints_serial'
+#: ``GET /v1/hints`` → ``{serial, projects: [{rln, lab, hints: {question hash: levels taken}}]}``:
+#: every project of the host whose lab has hints, ``lab`` being the lab file it really runs.
+HINTS_SERIAL = 'serial'
+HINTS_PROJECTS = 'projects'
+HINTS_RLN = 'rln'
+HINTS_LAB = 'lab'
+HINTS_LEVELS = 'hints'
+#: ``POST /v1/hints`` ``{rln, hints: [{question, level, taken, seen, from}]}`` → ``{added}`` or
+#: ``{skipped: <why>}``: the hints of the other projects given to one (``sre transfer-hints``,
+#: which keeps those its lab allows).  ``taken``: when the portal first saw the hint taken,
+#: ``seen``: when it last saw the project it was taken in still running with it, both in
+#: seconds since the epoch; ``from``: the running lab name of that project.  The five names of
+#: a hint are ``SRE.params.hint_*_keyword``, and ``added`` ``params.transfer_hints_added_keyword``,
+#: which the portal does not import: kept equal by tests/test_agent_hint_transfer.py.
+HINTS_GIVEN = 'hints'
+HINT_QUESTION = 'question'
+HINT_LEVEL = 'level'
+HINT_TAKEN = 'taken'
+HINT_SEEN = 'seen'
+HINT_FROM = 'from'
+HINTS_ADDED = 'added'
+HINTS_SKIPPED = 'skipped'
+#: The most levels a question has (``SRE.instructor_text.MAX_HINT_LEVEL``) and the longest hash
+#: of a question the portal passes on (its own bound of the hint route).
+HINT_MAX_LEVEL = 99
+HINT_MAX_QUESTION = 128
 
 #: Same as SRE.access._VALID_USERNAME (checked by tests/test_web_identity.py).
 VALID_LOGIN = re.compile(r'^[a-zA-Z0-9._-]+$')

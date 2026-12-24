@@ -16,12 +16,20 @@ take them back.
 The log is read, and grows, under a lock (:func:`locked`) that ``save_lab_info()`` holds until
 ``info.json`` is written, so that the file never tells an older state than a line already written.
 
+**The hints of another project.**  A student who runs the same lab twice took in the other
+project hints that count in this one too: ``sre transfer-hints`` (run by the web agent of the
+host, for the portal that knows the projects of every host) adds them to the log, each line with
+one more key, ``"from"``: the running lab name of the project the hint was taken in.  Such a line
+is a hint taken like any other (shown, counted, archived); the key only tells where it comes
+from.  :func:`to_transfer` says which lines a log lacks.
+
 This module imports nothing from SRE but ``params`` (the web agent reads the same entries).
 """
 import contextlib
 import datetime
 import fcntl
 import json
+import math
 import os
 import stat
 
@@ -32,19 +40,39 @@ LEVEL = params.hint_level_keyword
 AT = params.hint_at_keyword
 TITLE = params.hint_title_keyword
 LEVELS = params.hint_levels_keyword
+FROM = params.hint_from_keyword
+TAKEN = params.hint_taken_keyword
+SEEN = params.hint_seen_keyword
+
+#: The longest name of a project kept in a line (a running lab name is far shorter).
+MAX_FROM = 512
 
 
-def entry(question: str, level: int, at: str | None = None) -> dict:
+def entry(question: str, level: int, at: str | None = None, origin: str | None = None) -> dict:
     """One hint taken: level *level* of the question of hash *question*, at *at* (now by default;
-    local time, to the second)."""
-    return {QUESTION: question, LEVEL: level,
+    local time, to the second).  *origin*: the project it was taken in, for a hint that comes
+    from another project of the lab."""
+    made = {QUESTION: question, LEVEL: level,
             AT: at if at is not None else datetime.datetime.now().isoformat(timespec='seconds')}
+    if origin:
+        made[FROM] = origin
+    return made
+
+
+def _origin_of(value) -> str | None:
+    """The project a hint was taken in, as an entry tells it: a short non-empty string on one
+    line, else ``None``."""
+    origin = value.get(FROM)
+    if not isinstance(origin, str) or not origin or len(origin) > MAX_FROM or not origin.isprintable():
+        return None
+    return origin
 
 
 def clean_entry(value) -> dict | None:
     """*value* as an entry, ``None`` when it is not one: a dict with the hash of a question (a
     non-empty string) and a level (an integer from 1).  The time is kept when it is a string,
-    as are the title (a string or a dict of strings) and the number of levels an archive adds."""
+    as are the project the hint comes from (``"from"``), the title (a string or a dict of
+    strings) and the number of levels an archive adds."""
     if not isinstance(value, dict):
         return None
     question, level = value.get(QUESTION), value.get(LEVEL)
@@ -54,6 +82,9 @@ def clean_entry(value) -> dict | None:
         return None
     at = value.get(AT)
     result = {QUESTION: question, LEVEL: level, AT: at if isinstance(at, str) else ''}
+    origin = _origin_of(value)
+    if origin is not None:
+        result[FROM] = origin
     title = value.get(TITLE)
     if isinstance(title, str):
         result[TITLE] = title
@@ -75,6 +106,17 @@ def of_question(question) -> tuple:
         return 0, 0
     levels = number(question.get(params.info_hints_keyword))
     return levels, min(number(question.get(params.info_hints_used_keyword)), levels)
+
+
+def transferred_of(question) -> int:
+    """How many of the levels taken of a question of ``info.json`` were taken in another project
+    of the lab of the student (``sre transfer-hints``): never more than were taken, 0 for
+    anything that does not say so with a whole number."""
+    taken = of_question(question)[1]
+    if not taken:
+        return 0
+    value = question.get(params.info_hints_transferred_keyword)
+    return min(value, taken) if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
 def of_info(info) -> tuple:
@@ -138,10 +180,10 @@ def read_log(path) -> list:
     return parse_log(content.decode('utf-8', 'replace'))
 
 
-def append(path, question: str, level: int, at: str | None = None) -> dict:
+def append(path, question: str, level: int, at: str | None = None, origin: str | None = None) -> dict:
     """Add one entry to the log *path* (created 0600; given to the account when root writes it)
     and return it.  ``OSError`` when the log cannot be written: nothing was taken then."""
-    added = entry(question, level, at)
+    added = entry(question, level, at, origin)
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -156,8 +198,9 @@ def append(path, question: str, level: int, at: str | None = None) -> dict:
 
 def write_log(path, entries) -> None:
     """Create the log *path* (0600; it must not exist) with *entries*: the hash of the question,
-    the level and the time of each, nothing else of them."""
-    lines = ''.join(json.dumps({QUESTION: e[QUESTION], LEVEL: e[LEVEL], AT: e.get(AT, '')}, ensure_ascii=False)
+    the level and the time of each, and the project it comes from when it tells one; nothing
+    else of them."""
+    lines = ''.join(json.dumps(entry(e[QUESTION], e[LEVEL], e.get(AT, ''), _origin_of(e)), ensure_ascii=False)
                     + '\n' for e in entries)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
@@ -204,3 +247,90 @@ def used_levels(entries) -> dict:
 def used(entries, question: str) -> int:
     """The highest level taken of the question of hash *question*; 0 when none was."""
     return used_levels(entries).get(question, 0)
+
+
+#
+# The hints taken in another project of the same lab
+#
+
+def transferred_levels(entries) -> dict:
+    """``{question hash: how many of its levels come from another project}`` of *entries* (the
+    lines with ``"from"``, each level once); the questions without such a level are left out."""
+    levels = {}
+    for e in entries:
+        if e.get(FROM):
+            levels.setdefault(e[QUESTION], set()).add(e[LEVEL])
+    return {question: len(found) for question, found in levels.items()}
+
+
+def _a_time(value) -> bool:
+    """Whether *value* is a time in seconds since the epoch: a finite number from 0."""
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+
+
+def clean_given(value) -> list:
+    """The hints given to a project (``sre transfer-hints``), those that are none left out:
+    ``[{question, level, taken, from}]`` with the hash of a question, a level from 1, the time
+    the hint was taken (seconds since the epoch, a finite number from 0) and the running lab
+    name of the project it was taken in; and ``seen`` when the hint says so with such a time
+    that is later than ``taken``: the last time the hint was seen in that project while it
+    ran (a hint stays on the screen of a project as long as it runs).  ``[]`` for anything
+    that is no list."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    given = []
+    for item in value:
+        found = clean_entry(item)
+        if found is None or FROM not in found:
+            continue
+        taken = item.get(TAKEN)
+        if not _a_time(taken):
+            continue
+        hint = {QUESTION: found[QUESTION], LEVEL: found[LEVEL], TAKEN: taken, FROM: found[FROM]}
+        seen = item.get(SEEN)
+        if _a_time(seen) and seen > taken:
+            hint[SEEN] = seen
+        given.append(hint)
+    return given
+
+
+def to_transfer(entries, given, levels_of, *, since: float) -> list:
+    """The lines the log of a project lacks for the hints *given* to it (:func:`clean_given`),
+    as ``[(question, level, taken, from)]``: *entries* is what the log holds, ``levels_of(hash)``
+    the number of levels of hints the question of that hash has in this project (0 for a
+    question it does not have, or one without hints), *since* the time (seconds since the
+    epoch; ``-math.inf``: whenever) before which a hint is not taken into account.
+
+    Who gives the hints (the portal of the web site) leaves out those of the project itself.
+    The name of the project a hint comes from is not compared with the name of this one: two
+    projects of one student and lab started in the same second on two hosts have one name, and
+    each takes the hints of the other.
+
+    A hint is taken into account by the last time it was seen in the project it comes from
+    (``seen``: that project went on showing it as long as it ran), by the time it was taken
+    when nothing says more.  A level is never above the levels of its question.  The levels
+    below a level given are taken with it (a level shows the ones before it): one that is not
+    given itself, or does not count, gets the time and the project of the nearest level above
+    it that counts.  The time of a line is the time the hint was taken, the earliest among
+    those that count.  The questions in the order they are given, the levels of each in order."""
+    counted = {}                    # question -> {level: (taken, from)}, the earliest of each
+    for hint in given:
+        if hint.get(SEEN, hint[TAKEN]) < since:
+            continue
+        levels = levels_of(hint[QUESTION])
+        if levels < 1:
+            continue
+        level = min(hint[LEVEL], levels)
+        found = counted.setdefault(hint[QUESTION], {})
+        if level not in found or hint[TAKEN] < found[level][0]:
+            found[level] = (hint[TAKEN], hint[FROM])
+    taken_here = used_levels(entries)
+    lines = []
+    for question, found in counted.items():
+        source = None
+        added = []
+        for level in range(max(found), taken_here.get(question, 0), -1):
+            source = found.get(level, source)
+            added.append((question, level, *source))
+        lines.extend(reversed(added))
+    return lines

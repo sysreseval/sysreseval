@@ -136,6 +136,12 @@ Environment variables (all optional but the first):
                       info.json then tells the costs of each question (`hint_costs`), the
                       elements of `eval` and of its archive carry their `hint_penalty`, and the
                       totals and marks of each scope count it
+  MOCK_HINT_TRANSFER_PERIOD  the `hint_transfer_period` of the stub lab ("30m", "infinity", 0...;
+                      the default of the parameters without it): what `transfer-hints <project>`
+                      (privileged only; the hints on stdin, `transfer()` of
+                      SRE/command/transfer_hints.py itself) keeps of the hints the student took
+                      in other projects of the lab.  info.json then counts them per question
+                      (`hints_transferred`)
 
 `main(argv, env)` runs one invocation and returns its exit code (the script itself runs
 `main(sys.argv[1:], os.environ)`); `connect` replaces the process by a shell, so never call it
@@ -177,7 +183,7 @@ if __name__ == '__main__':
 import msgpack  # noqa: E402
 import zstandard as zstd  # noqa: E402
 
-from SRE import access, archive_summary, hint_penalties, link_states, params  # noqa: E402
+from SRE import access, archive_summary, hint_penalties, link_states, params, periods  # noqa: E402
 from SRE import hints as hints_log  # noqa: E402
 from SRE.answers import load_answers  # noqa: E402
 from SRE.origin import project_origin, write_origin  # noqa: E402
@@ -222,6 +228,7 @@ ENV_SAVE_BREAK = 'MOCK_SAVE_BREAK'  # set: a save fails half-way through its str
 ENV_HINTS = 'MOCK_HINTS'            # set: the stub lab has hints
 ENV_HINTS_TEXT = 'MOCK_HINTS_TEXT'  # set: and says what they cost
 ENV_HINT_PENALTIES = 'MOCK_HINT_PENALTIES'  # set: and its hints cost points
+ENV_HINT_TRANSFER_PERIOD = 'MOCK_HINT_TRANSFER_PERIOD'  # the hint_transfer_period of the stub lab
 SAVE_PAYLOAD_SIZE = 1024
 NO_SAVE_RESTORE_MESSAGE = "save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)"
 NO_LOCAL_RUN_MESSAGE = "this lab can only be started from the web site"
@@ -376,9 +383,12 @@ def questions_with_hints(taken: list, *, every_level: bool, penalties: bool = Fa
     and each question tells what (``hint_costs``)."""
     questions = stub_questions(hints=True)
     costs = stub_hint_costs() if penalties else {}
+    transferred = hints_log.transferred_levels(taken)
     for q in questions:
         q.hints = max(hint_levels(q.description), default=0)
         q.hints_used = min(hints_log.used(taken, q.question_hash), q.hints)
+        # the levels that came from another project of the lab (`transfer-hints`)
+        q.hints_transferred = min(transferred.get(q.question_hash, 0), q.hints_used)
         q.hint_costs = costs.get(q.question_hash)
         if not every_level:
             q.description = keep_fragments(q.description, instructor=False, hints=q.hints_used)
@@ -799,6 +809,32 @@ class Mock:
         with hints_log.locked(params.hints_lock_filename(running_lab_name)):
             self.write_hints_in_info(running_lab_name)
         print(json.dumps(result))
+
+    def action_transfer_hints(self):
+        """``sre transfer-hints`` (privileged only): the real ``read_given()`` and ``transfer()``
+        on the questions of the stub lab, with the period MOCK_HINT_TRANSFER_PERIOD (the default
+        of the parameters without it).  The same input, the same lines in the log, the same
+        JSON on stdout as the real command."""
+        from SRE.command.transfer_hints import TransferError, read_given, transfer   # the real rules
+        if self.user_mode:
+            error_quit("you're not allowed to run this command")
+        try:
+            given = read_given(sys.stdin.buffer)
+        except TransferError as e:
+            error_quit(str(e))
+        running_lab_name = self.require_project(self.args.running_lab)
+        questions = {q.question_hash: q for q in stub_questions(hints=self.has_hints())}
+        grade = type('Grade', (), {'_questions': questions, '_hint_levels_of': staticmethod(
+            lambda q: max(hint_levels(q.description), default=0))})()
+        period = periods.parse_period(self.env.get(ENV_HINT_TRANSFER_PERIOD) or params.default_hint_transfer_period)
+        try:
+            added = transfer(grade, running_lab_name, given, period)
+        except TransferError as e:
+            error_quit(str(e))
+        if added:
+            with hints_log.locked(params.hints_lock_filename(running_lab_name)):
+                self.write_hints_in_info(running_lab_name)
+        print(json.dumps({params.transfer_hints_added_keyword: added}))
 
     def hints_for_archive(self, running_lab_name: str) -> list | None:
         """The ``hints`` list of an archive (``Grade0._hints_for_archive()``): the entries of
@@ -1552,6 +1588,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser_hint.add_argument('running_lab', metavar='running_lab')
     parser_hint.add_argument('question')
     parser_hint.add_argument('level', type=int)
+
+    parser_transfer_hints = subparsers.add_parser('transfer-hints')
+    parser_transfer_hints.add_argument('running_lab', metavar='running_lab')
 
     parser_list = subparsers.add_parser('list')
     parser_list.add_argument('--with-titles', action='store_true')

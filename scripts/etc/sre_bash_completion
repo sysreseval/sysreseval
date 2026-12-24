@@ -31,7 +31,7 @@ _sre() {
     _init_completion || return
 
     local commands="start stop stop-all save restore wipe wipe-local status set-drain \
-remove-drain connect eval state hint exec \
+remove-drain connect eval state hint transfer-hints exec \
 set-instructor-mode remove-instructor-mode eval-all check \
 watch preload-images make-titles update set-exam del-exam save-records cat \
 check-eval re-eval sheet outline report list export eval-exam end-exam \
@@ -134,7 +134,7 @@ pre-start-exam start-exam"
                 [[ ${#COMPREPLY[@]} -eq 0 ]] && _filedir
             fi
             ;;
-        stop|set-instructor-mode|remove-instructor-mode)
+        stop|set-instructor-mode|remove-instructor-mode|transfer-hints)
             if [[ "$cur" == -* ]]; then
                 COMPREPLY=($(compgen -W "--help" -- "$cur"))
             else

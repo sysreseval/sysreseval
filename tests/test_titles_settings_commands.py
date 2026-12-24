@@ -631,6 +631,14 @@ class TestAFaultyAttribute:
         assert (code, err) == (
             1, f'sre: {path}: "@attributes", hints.py: hint_penalties_by_order = 1: true or false is expected\n')
 
+    @pytest.mark.parametrize('value', ['four hours', True, -1])
+    def test_a_period_that_cannot_be_read(self, tree, capsys, value):
+        path = settings(tree.course, attributes={'hints.py': {'hint_transfer_period': value}})
+        code, err = not_started(capsys, 'course/hints.py')
+        assert (code, err) == (
+            1, f'sre: {path}: "@attributes", hints.py: hint_transfer_period = {value!r}: a number of seconds, '
+               f'"90s", "30m", "4h", "2d" or "infinity" is expected\n')
+
     def test_a_student_reads_that_the_lab_cannot_be_used(self, tree, capsys):
         settings(tree.course, attributes={ALL: {'allow_save_restore': True}})
         code, err = not_started(capsys, 'course/hints.py', user=True)
@@ -715,6 +723,34 @@ class TestARunningProject:
         settings(tree.course)
         assert all(params.hint_penalty_keyword not in element for element in evaluate(rln)['grades'])
         assert 'hint_costs' not in keys_about_hints(rln)
+
+    def test_the_hints_taken_in_another_project_follow_the_file(self, tree, monkeypatch):
+        """`hint_transfer_period` of the directory a lab is named in: how far back a project of
+        it takes the hints of another project (`sre transfer-hints`), read at each run."""
+        import sys
+        from SRE.command import transfer_hints as transfer_cmd
+        for name in ('drop_privileges_permanently_if_not_needed', 'set_sudo_uid_for_username'):
+            monkeypatch.setattr(transfer_cmd, name, lambda _: None)
+
+        def give(rln, question, taken) -> int:
+            said = json.dumps({'hints': [{'question': question, 'level': 1, 'taken': taken, 'from': 'another'}]})
+            SRE.args.running_lab, SRE.args.user = rln, False
+            out = io.StringIO()
+            with patch.object(sys, 'stdin', SimpleNamespace(buffer=io.BytesIO(said.encode()))), redirect_stdout(out):
+                transfer_cmd.action_transfer_hints()
+            return json.loads(out.getvalue())['added']
+
+        settings(tree.course, attributes={ALL: {'hint_transfer_period': 0}})
+        rln, shipped = start('course/hints.py', user=True), start('shipped/hints.py', user=True)
+        began = transfer_cmd.started_at(rln)
+        assert give(rln, 'gateway', began) == 0
+        assert give(shipped, 'gateway', transfer_cmd.started_at(shipped)) == 1      # the other name of the file
+        settings(tree.course, attributes={'hints.py': {'hint_transfer_period': '30m'}})
+        assert give(rln, 'gateway', began - 1801) == 0
+        assert give(rln, 'gateway', began - 1800) == 1
+        settings(tree.course, attributes={ALL: {'hint_transfer_period': 'infinity'}})
+        assert give(rln, 'mask', 0) == 1
+        assert [q.get('hints_transferred') for q in info(rln)['questions']] == [1, 1, None, None]
 
     def test_the_file_removed(self, tree):
         """Its settings go with it: the directory changed, info.json is written again."""

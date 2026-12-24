@@ -64,6 +64,7 @@ class EvaluationView(QWidget):
         self._hint_columns = False  # the table shown has the hint columns
         self._hint_levels = 0       # the levels of hints of the questions of the lab, and those
         self._hints_taken = 0       # the student took
+        self._hints_elsewhere = 0   # those of them taken in another project of the lab (given to this one)
         self._hints_text = None     # what the lab says of its hints (info.json), None: nothing
 
         layout = QVBoxLayout(self)
@@ -283,8 +284,11 @@ class EvaluationView(QWidget):
         """The hints of the lab as info.json tells them: the *questions* (each with the number
         of levels it has and of those its student took) and *hints_text*, what the lab says of
         them (``None``: nothing).  The text is shown above the table, or without one the number
-        of hints taken; a lab without hints shows nothing."""
-        self._hint_levels, self._hints_taken = hints_log.of_info({'questions': list(questions or [])})
+        of hints taken, and under either how many of them were taken in another project of the
+        lab (``sre transfer-hints``), when some were; a lab without hints shows nothing."""
+        questions = list(questions or [])
+        self._hint_levels, self._hints_taken = hints_log.of_info({'questions': questions})
+        self._hints_elsewhere = sum(hints_log.transferred_of(question) for question in questions)
         self._hints_text = hints_text or None
         self._show_hints()
 
@@ -298,6 +302,10 @@ class EvaluationView(QWidget):
         else:
             shown = html.escape(self.tr("Hints taken: {taken} of {total}").format(
                 taken=self._hints_taken, total=self._hint_levels))
+        if self._hints_elsewhere:
+            # levels the student took in another project of this lab, which this one was given
+            shown += "<br>" + html.escape(self.tr("Taken in another project of this lab: {count}").format(
+                count=self._hints_elsewhere))
         self.hints_label.setText(shown)
         self.hints_label.setStyleSheet(
             f"color: {theme.color_name(theme_colors.HINT_TEXT)};"

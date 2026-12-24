@@ -581,9 +581,23 @@ class TestPrivilegeList:
                                       ['start', '--instructor-mode', 'mylab'],
                                       ['restore', '--instructor-mode', '-'],
                                       ['eval', 'PROJECT'], ['state', 'PROJECT', 'final'], ['stop-all'],
-                                      ['wipe-local'], ['hint', 'PROJECT', 'HASH', '1']])
+                                      ['wipe-local'], ['hint', 'PROJECT', 'HASH', '1'],
+                                      ['transfer-hints', 'PROJECT']])
     def test_temporary_drop(self, sre_cli, argv):
         assert sre_cli(argv).events[0] == 'temporary drop'
+
+    def test_transfer_hints(self, sre_cli, capsys, monkeypatch):
+        """`sre transfer-hints <project>`: one project, nothing else; it writes info.json again
+        (hence the temporary drop, as `hint`), and without privileged machines root goes for good."""
+        result = sre_cli(['transfer-hints', 'PROJECT'])
+        assert result.code == 0 and result.events == ['temporary drop', 'action_transfer_hints']
+        assert result.args.running_lab == 'PROJECT'
+        for argv in (['transfer-hints'], ['transfer-hints', 'PROJECT', 'MORE'], ['transfer-hints', '--from', 'X', 'P']):
+            result = sre_cli(argv)
+            assert result.code == 2 and 'action_transfer_hints' not in result.events
+        capsys.readouterr()
+        monkeypatch.setattr(params, 'allow_privileged_machines', False)
+        assert sre_cli(['transfer-hints', 'PROJECT']).events == ['permanent drop', 'action_transfer_hints']
 
     def test_hint(self, sre_cli, capsys, monkeypatch):
         """`sre hint <project> <question> <level>`: the level is a number; a student runs it too
@@ -648,7 +662,7 @@ class TestPrivilegeList:
 
 
 class TestRefusals:
-    @pytest.mark.parametrize('command', [SET, REMOVE, UPDATE, 'wipe-local'])
+    @pytest.mark.parametrize('command', [SET, REMOVE, UPDATE, 'wipe-local', 'transfer-hints'])
     def test_admin_users_are_refused(self, sre_cli, capsys, monkeypatch, command):
         """Admins only run the read-only archive tools (access.ADMIN_ACTIONS)."""
         monkeypatch.setattr(params, 'admin_uids', [4242])
@@ -674,6 +688,7 @@ class TestRefusals:
         ([UPDATE], 'action_update', "you're not allowed to run this command"),
         (['wipe'], 'action_wipe', "you're not allowed to run this command"),
         (['wipe-local'], 'action_wipe_local', "you're not allowed to run this command"),
+        (['transfer-hints', 'PROJECT'], 'action_transfer_hints', "you're not allowed to run this command"),
     ])
     def test_user_mode_is_refused_by_the_action(self, sre_cli, capsys, monkeypatch, tmp_pub_dir,
                                                 argv, action, message):

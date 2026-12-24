@@ -853,6 +853,9 @@ dialog.hint-dialog .hints-text { margin: 0; }
 /* (under the table of the evaluation, as wide: the margin of a grid would push it aside) */
 .hints-taken table.grid { width: 100%; margin: 0 0 8px; }
 .hints-taken table.grid td.num { text-align: center; white-space: nowrap; }
+/* what the mark of a hint taken in another project of the lab means, under that table (the same
+   told in the Evaluation tab is a paragraph of the box above, with its margins) */
+.hints-taken .hints-elsewhere { margin: 0 0 8px; font-size: 12px; }
 
 /* forms (form questions and the flavor form) */
 .form { padding: 4px 8px; font-size: var(--content-font-size); }

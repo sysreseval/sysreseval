@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .params import SRE
-from . import access, archive_pack, hint_penalties, params, titles_settings
+from . import access, archive_pack, hint_penalties, params, periods, titles_settings
 from .origin import project_origin
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
@@ -116,6 +116,29 @@ def lab_hint_penalties(module_rvlab):
     if hints_ignored(module_rvlab) or hint_penalties.is_free(penalties):
         return None, None
     return penalties, None
+
+
+def lab_hint_transfer_period(module_rvlab):
+    """How far back a project of the lab takes the hints its student took in another project of
+    the same lab, counted from its own start: ``(seconds, fault)``.  The attribute
+    ``hint_transfer_period`` of the lab, else ``params.default_hint_transfer_period``;
+    ``math.inf`` = whenever they were taken, 0 = none.  A value that cannot be read: the one of
+    the site and *fault* says why (``sre check`` fails on it); when the one of the site cannot
+    be read either, 0."""
+    def of_the_site():
+        try:
+            return periods.parse_period(params.default_hint_transfer_period), None
+        except ValueError:
+            return 0.0, (f"default_hint_transfer_period = {params.default_hint_transfer_period!r} of the "
+                         f"parameters: {periods.EXPECTED} is expected")
+    value = getattr(module_rvlab, params.hint_transfer_period_attribute, None)
+    if value is None:
+        return of_the_site()
+    try:
+        return periods.parse_period(value), None
+    except ValueError:
+        return of_the_site()[0], (f"{params.hint_transfer_period_attribute} = {value!r} of the lab: "
+                                  f"{periods.EXPECTED} is expected")
 
 
 def set_hint_settings(grade, module_rvlab) -> None:

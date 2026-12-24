@@ -50,6 +50,8 @@ from .sharing import Sharing, PARTICIPANT_KEY
 from .sharingroutes import SharingRoutes
 from .bulkclose import BulkClose
 from . import closeinactive as CI
+from . import hintstore as HS
+from .hinttransfer import HintTransfer
 from .roles import complete_owners
 from ..agent.runner import RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_CREATED, RESULT_FULL
 from ..config import (WebConfig, AUTH_LDAP, AUTH_ANONYMOUS, AUTH_PROXY, host_config_from_dict, check_priority,
@@ -243,7 +245,8 @@ class Routes:
                  archives: ArchiveStore | None = None, memberships: Memberships | None = None,
                  exams: Exams | None = None, exam_projects: ExamProjects | None = None,
                  exam_hosts: ExamHosts | None = None, webconfs: Webconfs | None = None,
-                 archive_files: ArchiveFileStore | None = None, sharing: Sharing | None = None):
+                 archive_files: ArchiveFileStore | None = None, sharing: Sharing | None = None,
+                 hints: HintTransfer | None = None):
         self.cfg = cfg
         self.csp, self.csp_framed = security_policies(cfg)
         self.csp_archives = archives_policy(cfg)
@@ -283,6 +286,10 @@ class Routes:
             bound=lambda login, group: self.exams.for_login(login, group) is not None)
         self.bulk_close = BulkClose(pool, relay, on_closed=self.sharing.project_closed)
         self.shares = SharingRoutes(self)
+        # the hints a student took, passed on to their other projects of the same lab
+        # (hinttransfer.HintTransfer: its rounds are the portal's; here it is told at once of a
+        # hint taken on a page and of a project created, and asked by sre-web-tool)
+        self.hints = hints if hints is not None else HintTransfer(pool, enabled=cfg.hints.transfer)
         # the read of the user groups the starts wait for (_placement_groups): one for all of them
         self._groups_refresh: asyncio.Task | None = None
         self.placement_groups_wait = PLACEMENT_GROUPS_WAIT
@@ -317,6 +324,7 @@ class Routes:
         r.add_post('/api/pool/reset-settings', self.api_pool_reset_settings)
         r.add_post('/api/pool/close-inactive', self.api_pool_close_inactive)
         r.add_get('/api/pool/close-inactive', self.api_pool_close_inactive_status)
+        r.add_delete(HS.HINTS_PATH, self.api_pool_forget_hints)
         r.add_get('/api/pool/group-priorities', self.api_group_priorities)
         r.add_post('/api/pool/group-priorities', self.api_group_priority_create)
         r.add_delete('/api/pool/group-priorities', self.api_group_priorities_clear)
@@ -915,7 +923,35 @@ class Routes:
 
     async def api_pool_status(self, request):
         self._require_pool_access(request)
-        return web.json_response(self.manager.status() if self.manager else {})
+        if not self.manager:
+            return web.json_response({})
+        # ... and how many hints of the students are remembered (hinttransfer.py): numbers, where
+        # they are kept and whether they could be written, never a login, a lab nor a question
+        return web.json_response({**self.manager.status(), HS.STATUS_KEY: self.hints.status()})
+
+    async def api_pool_forget_hints(self, request):
+        """``sre-web-tool forget-hints``: the hints the students took, which the portal remembers
+        to pass them on to their other projects of the same lab, are forgotten: all of them
+        (``{"all": true}``), or those of the students ``logins`` and / or of the lab files
+        ``labs``.  The admin token only.  The answer counts the levels forgotten; their number
+        alone goes into the connection log.  What a project that still runs holds is learnt
+        again at once: this is for the hints of the projects that are closed."""
+        self._require_admin(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            return json_error(400, "a JSON body is expected")
+        try:
+            logins, labs = HS.parse_forget(body)
+        except ValueError as e:
+            return json_error(400, str(e))
+        forgotten = self.hints.forget(logins=logins, labs=labs)
+        logged = request.get(ACCESS_KEY)
+        if logged is not None:
+            logged.update(action='forget_hints', count=forgotten, logins=len(logins), labs=len(labs))
+        log.info("hints: %d level(s) forgotten (%s)", forgotten,
+                 f"{len(logins)} student(s), {len(labs)} lab(s)" if logins or labs else "everything")
+        return web.json_response({HS.ANSWER_FORGOTTEN: forgotten})
 
     async def api_pool_costs(self, request):
         """What a project of each lab costs a host, as the pool learned it (``Pool.costs_view``):
@@ -1982,6 +2018,10 @@ class Routes:
                     row = {'lab_name': body['lab'].replace('/', '@'), 'running_lab_name': obj['running_lab_name'],
                            'host': asked[-1].name, 'owner': identity.login}
                     asyncio.ensure_future(self._exam_project_created(exam_member[0], identity, [row]))
+                if obj.get('status') == RESULT_CREATED and asked:
+                    # the hints its student took in other projects of the lab: given now, not at
+                    # the next status of the host
+                    self.hints.poke(asked[-1].name)
 
             # the hosts associated with the user or one of their groups first (an instructor
             # naming a host is not placed)
@@ -2144,8 +2184,13 @@ class Routes:
         logged = request.get(ACCESS_KEY)
         if logged is not None:
             logged.update(question=question, level=level)
-        return await self._relay_json(request, 'POST', '/hints', json_body={'question': question, 'level': level},
-                                      timeout=120, target=target)
+        response = await self._relay_json(request, 'POST', '/hints', json_body={'question': question, 'level': level},
+                                          timeout=120, target=target)
+        if response.status == 200:
+            # the other projects of this lab of the student take it too (hinttransfer.py): now,
+            # not at the next status of the host
+            self.hints.poke(target[0].name)
+        return response
 
     async def api_events(self, request):
         host, rln, identity = self._target(request)

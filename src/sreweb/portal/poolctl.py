@@ -23,6 +23,10 @@ through its administration API (``[admin] token`` of web.toml; stdlib ``urllib``
   sre-web-tool close-inactive-labs [--instructors] [--exams] [-n | --dry-run] [--timeout S] TIME
                                     close the web projects whose owner has not acted for TIME (24h, 90m,
                                     1d...): neither the instructors' projects nor the exam ones unless asked
+  sre-web-tool forget-hints --all | [--user LOGIN]... [--lab LAB]...
+                                    forget the hints the students took, which the portal remembers to pass
+                                    them on to their other projects of the same lab: all of them (a cron
+                                    before a session), those of these students, those of these labs
 """
 import argparse
 import json
@@ -37,10 +41,11 @@ from ..agent.runner import PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_FAILED
 from ..config import (load_web_config, check_priority, check_usable_capacity, parse_duration, Priority, ConfigError,
                       DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY)
 from . import closeinactive as CI
+from . import hintstore as HS
 from .grouppriority import (ID_RE, KEY_ID, KEY_LOGINS, KEY_GROUPS, KEY_HOSTS, KEY_RESTRICTED, KEY_CREATED_BY,
                             KEY_CREATED_AT)
 from .groups import group_key, parse_group_key
-from ..identity import NETWORK_VERDICT, NETWORK_HUBS, NETWORK_OUTDATED
+from ..identity import NETWORK_VERDICT, NETWORK_HUBS, NETWORK_OUTDATED, is_valid_login
 
 PROG = 'sre-web-tool'
 ERROR_WIDTH = 60
@@ -350,6 +355,41 @@ def remove_group_priorities(client: PoolClient, *, everything: bool, ids: list, 
     return 1 if failures else 0
 
 
+def hints_line(hints) -> str:
+    """The line of ``status`` about the hints the students took, which the portal passes on to
+    their other projects of the same lab (the key ``hints`` of the pool status); ``''`` for a
+    portal older than that."""
+    if not isinstance(hints, dict):
+        return ''
+    if not hints.get(HS.STATUS_TRANSFER):
+        return "hints: not passed on to the other projects of a lab ([hints] transfer = false)"
+    directory = hints.get(HS.STATUS_DIRECTORY) or ''
+    if hints.get(HS.STATUS_ERROR):
+        where = f"NOT SAVED in {directory or '?'}: {hints[HS.STATUS_ERROR]}"
+    else:
+        where = f"kept in {directory}" if directory else "not kept across a restart (no state file)"
+    keep = hints.get(HS.STATUS_KEEP) or 0
+    silent = hints.get(HS.STATUS_SILENT) or []
+    older = f"; agents that do not tell their hints: {', '.join(map(str, silent))}" if silent else ''
+    return (f"hints: {hints.get(HS.STATUS_LEVELS, 0)} level(s) taken by {hints.get(HS.STATUS_STUDENTS, 0)} student(s) "
+            f"remembered {'for ' + duration_text(keep) if keep else 'for ever'}, {where}; "
+            f"{hints.get(HS.STATUS_GIVEN, 0)} given to other projects since the portal started{older}")
+
+
+def forget_hints(client: PoolClient, *, everything: bool, logins: list, labs: list, as_json: bool) -> int:
+    """``forget-hints --all`` or ``... --user LOGIN --lab LAB``: the levels the portal no longer
+    remembers are counted (none is not a failure: the line of a cron stays quiet about nothing
+    but that)."""
+    body = {HS.KEY_ALL: True} if everything else {HS.KEY_LOGINS: logins, HS.KEY_LABS: labs}
+    answer = client.call('DELETE', HS.HINTS_PATH, body) or {}
+    if as_json:
+        print(json.dumps(answer, indent=2))
+    else:
+        forgotten = answer.get(HS.ANSWER_FORGOTTEN) or 0
+        print(f"{forgotten} hint level(s) forgotten" if forgotten else "no hint to forget")
+    return 0
+
+
 def duration_text(seconds) -> str:
     """``2d03h05`` (a day or more), ``5h07``, ``0h12``; ``-`` for what is no number."""
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds < 0:
@@ -579,6 +619,21 @@ def _group_priority_id(text: str) -> str:
     return text
 
 
+def _login(text: str) -> str:
+    """The login of a user (an argparse type)."""
+    if not is_valid_login(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a login")
+    return text
+
+
+def _lab_file(text: str) -> str:
+    """A lab as the lab list or a project names it, ``sre/dhcp.py`` or ``sre@dhcp.py`` (an
+    argparse type)."""
+    if not text.strip() or len(text) > HS.MAX_LAB or not text.isprintable():
+        raise argparse.ArgumentTypeError(f"{text!r} is not the name of a lab")
+    return text.strip()
+
+
 def _user_group(text: str) -> str:
     """A user group given on the command line, as the portal keeps it: its key ``kind:name``, a
     bare name being a department (an argparse type)."""
@@ -686,6 +741,18 @@ def main(argv, default_config: str) -> int:
                           help="close nothing: list what would be closed and what is kept, with the reason")
     inactive.add_argument('--timeout', type=float, default=CLOSE_WAIT_TIMEOUT,
                           help="seconds to wait for the closes (default: %(default)s)")
+    forget = sub.add_parser('forget-hints',
+                            help="forget the hints the students took, which the portal remembers to pass them on "
+                                 "to their other projects of the same lab: all of them (--all, e.g. from a cron "
+                                 "before a session), those of some students (--user), those of some labs (--lab), "
+                                 "or those of these students in these labs (both); the hints of a project that "
+                                 "still runs are learnt again at once", parents=[common])
+    forget.add_argument('--all', action='store_true', help="everything")
+    forget.add_argument('--user', action='append', default=[], type=_login, metavar='LOGIN', dest='logins',
+                        help="what this student took (may be given several times)")
+    forget.add_argument('--lab', action='append', default=[], type=_lab_file, metavar='LAB', dest='labs',
+                        help="what was taken in this lab, named as the lab list does: sre/dhcp.py (may be given "
+                             "several times)")
     args = parser.parse_args(argv)
     if args.command == 'restart' and bool(args.name) == args.all:
         restart.error("give a host name or --all")
@@ -693,6 +760,8 @@ def main(argv, default_config: str) -> int:
         preload.error("give a host name, --all or --failed")
     if args.command == 'remove-group-priorities' and (bool(args.ids), args.all, bool(args.groups)).count(True) != 1:
         ungroup.error("give --all, ids, or --group")
+    if args.command == 'forget-hints' and args.all == bool(args.logins or args.labs):
+        forget.error("give --all, or --user and / or --lab")
 
     url, token, cafile = args.url, args.token, ''
     if url is None or token is None:
@@ -759,6 +828,10 @@ def _dispatch(client: PoolClient, args) -> int:
                 names = f" ({', '.join(running)})" if running else ''
                 print(f"image preloads: {len(running)} running{names}, {status.get('preload_queued', 0)} queued, "
                       f"{status.get('preload_failed', 0)} failed (at most {status['max_preloads']} at a time)")
+            # the hints the students took, passed on to their other projects of the same lab (an
+            # older portal says nothing); the state of the pool stays the last line
+            if hints_line(status.get(HS.STATUS_KEY)):
+                print(hints_line(status.get(HS.STATUS_KEY)))
             # what is changed by hand, kept across the restarts of the portal (an older portal says nothing)
             if status.get('state_error'):
                 print(f"pool state: NOT SAVED in {status.get('state_file') or '?'}: {status['state_error']}")
@@ -816,6 +889,8 @@ def _dispatch(client: PoolClient, args) -> int:
     elif args.command == 'close-inactive-labs':
         return close_inactive(client, inactive=args.time, instructors=args.instructors, exams=args.exams,
                               dry_run=args.dry_run, timeout=args.timeout, as_json=args.json)
+    elif args.command == 'forget-hints':
+        return forget_hints(client, everything=args.all, logins=args.logins, labs=args.labs, as_json=args.json)
     else:
         row = client.call('POST', f"/api/pool/hosts/{args.name}/{args.command}")
         print(json.dumps(row, indent=2) if args.json else table([row]))

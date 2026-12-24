@@ -864,6 +864,40 @@ class TestEvaluationView:
         _app.processEvents()                      # the language change redraws it
         assert hints_of(view) == 'Genutzte Hinweise: 2 von 5'
 
+    def test_the_levels_taken_in_another_project_of_the_lab(self, view, translated):
+        """A project the student's other projects of the lab gave hints to (``sre transfer-hints``)
+        says how many of its levels came that way, under the count or under the text of the lab."""
+        def given(**transferred) -> list:
+            taken = questions(gateway=3, form=1)
+            for question in taken:
+                if question['question_hash'] in transferred:
+                    question[params.info_hints_transferred_keyword] = transferred[question['question_hash']]
+            return taken
+        view.set_hints(given(gateway=2, mask=1), None)
+        assert hints_of(view) == 'Hints taken: 4 of 5<br>Taken in another project of this lab: 3'
+        view.set_hints(given(gateway=2), COST)
+        assert 'Each hint costs <strong>one point</strong>.' in hints_of(view)
+        assert hints_of(view).endswith('<br>Taken in another project of this lab: 2')
+        # none given: the label of before
+        view.set_hints(questions(gateway=3, form=1), None)
+        assert hints_of(view) == 'Hints taken: 4 of 5'
+        # never more than the question has taken, and whole numbers only
+        view.set_hints(given(gateway=9, mask=True, remark=4, reading=1), None)
+        assert hints_of(view) == 'Hints taken: 4 of 5<br>Taken in another project of this lab: 3'
+        for none in (0, -1, '2', 1.5, None, [1]):
+            view.set_hints(given(gateway=none), None)
+            assert hints_of(view) == 'Hints taken: 4 of 5', none
+        view.set_hints(given(gateway=1), None)
+        translated('fr')
+        _app.processEvents()
+        assert hints_of(view) == 'Indices pris : 4 sur 5<br>Pris dans un autre projet de ce lab : 1'
+        translated('de')
+        _app.processEvents()
+        assert hints_of(view) == 'Genutzte Hinweise: 4 von 5<br>In einem anderen Projekt dieses Labors genutzt: 1'
+        # a lab without hints says nothing, whatever a question tells
+        view.set_hints([{'question_hash': 'a', 'title': 'A', params.info_hints_transferred_keyword: 2}], None)
+        assert hints_of(view) is None
+
     def test_the_colours_of_the_theme(self, view, monkeypatch):
         view.set_hints(questions(), None)
         style = view.hints_label.styleSheet()

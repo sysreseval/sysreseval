@@ -707,6 +707,21 @@ class TestHostsAndLabs:
                 assert resp.status == 200
         run(go())
 
+    def test_a_restored_project_is_told_to_the_rounds_of_the_hints(self, tmp_path):
+        """The hints its student took in other projects of the lab since the save are given to the
+        restored project now, not at the next status of its host (``portal/hinttransfer.py``)."""
+        async def go():
+            async with harness(tmp_path) as h:
+                await ready(h)
+                kept = await saved(h, ALICE, await start(h, ALICE))
+                told = []
+                h.portal.hints.poke = told.append
+                assert (await restore(h, CAROL, kept))[0] == 403        # refused: nothing is told
+                assert told == []
+                assert (await restore(h, ALICE, kept))[1]['status'] == 'created'
+                assert told == ['a01']
+        run(go())
+
     def test_names_are_checked(self, tmp_path):
         async def go():
             async with harness(tmp_path) as h:

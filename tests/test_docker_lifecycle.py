@@ -360,10 +360,12 @@ def labs_dir():
     shutil.rmtree(d, ignore_errors=True)
 
 
-def _sre(*args, timeout=600):
+def _sre(*args, timeout=600, input=None):
+    """A privileged `sre`; *input* is what it reads on its standard input (its own otherwise)."""
     env = dict(os.environ, LOGNAME='root')
+    feed = {'input': input} if input is not None else {}
     return subprocess.run([sys.executable, '-W', 'ignore', str(SRE_PY), *args],
-                          capture_output=True, text=True, timeout=timeout, env=env)
+                          capture_output=True, text=True, timeout=timeout, env=env, **feed)
 
 
 def _sre_new(command, *args, timeout=600):

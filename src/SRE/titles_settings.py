@@ -17,9 +17,10 @@ The directory is the one the lab is **named** in (:func:`entry_of`), links not r
 directory that links a lab of another one gives that lab its own settings.
 
 This module reads the dict of a ``titles.json`` and never the file (``utils.load_titles``
-does); of SRE it imports ``params`` and ``hint_penalties`` (the grammar of the attribute of that
-name, itself importing ``params`` alone).  A faulty entry is a :class:`SettingsError`, whose
-text names the option and the lab: the caller says which file.
+does); of SRE it imports ``params``, ``hint_penalties`` (the grammar of the attribute of that
+name, itself importing ``params`` alone) and ``periods`` (the grammar of a period, standard
+library only).  A faulty entry is a :class:`SettingsError`, whose text names the option and the
+lab: the caller says which file.
 """
 import copy
 import dataclasses
@@ -27,7 +28,7 @@ import math
 import os
 import typing
 
-from . import hint_penalties, params
+from . import hint_penalties, params, periods
 
 
 class SettingsError(ValueError):
@@ -108,6 +109,9 @@ def attribute_fault(name, value) -> str | None:
     if kind == params.titles_attribute_hint_penalties:
         # the grammar of the lab attribute, and its own words for what is wrong
         fault = hint_penalties.fault(value)
+        return None if fault is None else f"{name} = {value!r}: {fault}"
+    if kind == params.titles_attribute_period:
+        fault = periods.fault(value)
         return None if fault is None else f"{name} = {value!r}: {fault}"
     if not _of_kind(value, kind):
         return f"{name} = {value!r}: {_EXPECTED[kind]}"

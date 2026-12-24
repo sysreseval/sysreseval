@@ -663,6 +663,23 @@ def _check_sharing(cfg: SharingConfig, path: str):
 
 
 @dataclass
+class HintsConfig:
+    """``[hints]``: the hints a student took in a project, passed on to their other projects of
+    the same lab (``sreweb/portal/hinttransfer.py``), on whatever host of the pool they run.
+    ``transfer``: false = nothing is asked of the hosts, remembered nor passed on.  ``keep``:
+    how long what a student took is remembered after the project it was taken in was last seen
+    running; 0 = for ever, which a lab whose ``hint_transfer_period`` is ``"infinity"`` needs
+    (how long a hint counts for another project is the lab's matter: ``sre`` applies it)."""
+    transfer: bool = True
+    keep: float = 0.0                   # seconds; 0 = for ever
+
+
+def _check_hints(cfg: HintsConfig, path: str):
+    if not isinstance(cfg.transfer, bool):
+        raise ConfigError(f"{path}: hints.transfer must be true or false")
+
+
+@dataclass
 class GroupsConfig:
     """``[groups]``: the user groups of the Groups page (``sreweb/portal/groups.py``): the table
     of the groups the instructors create in the database of the connection log (their members in
@@ -1053,6 +1070,7 @@ class WebConfig:
     moodle: MoodleConfig = field(default_factory=MoodleConfig)
     saves: WebSavesConfig = field(default_factory=WebSavesConfig)
     sharing: SharingConfig = field(default_factory=SharingConfig)
+    hints: HintsConfig = field(default_factory=HintsConfig)
     hosts: list = field(default_factory=list)
 
     @property
@@ -1355,6 +1373,10 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
                      **({'request_timeout': parse_duration(sharing_data['request_timeout'], 'sharing.request_timeout')}
                         if 'request_timeout' in sharing_data else {}))
     _check_sharing(sharing, path)
+    hints_data = _section(data, 'hints', path)
+    hints = _build(HintsConfig, hints_data, f"{path}: [hints]",
+                   **({'keep': parse_duration(hints_data['keep'], 'hints.keep')} if 'keep' in hints_data else {}))
+    _check_hints(hints, path)
     site = _build(SiteConfig, _section(data, 'site', path), f"{path}: [site]")
     _check_site(site, path)
     bbb_data = _section(data, 'bbb', path)
@@ -1377,10 +1399,10 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
         raise ConfigError(f"{path}: host names must be unique")
     top = {k: v for k, v in data.items()
            if k not in ('auth', 'pool', 'limits', 'admin', 'access_log', 'archives', 'groups', 'exams', 'site', 'bbb',
-                        'moodle', 'saves', 'sharing', 'hosts')}
+                        'moodle', 'saves', 'sharing', 'hints', 'hosts')}
     cfg = _build(WebConfig, top, path, auth=auth, pool=pool, limits=limits, admin=admin, access_log=access_log,
                  archives=archives, groups=groups, exams=exams, site=site, bbb=bbb, moodle=moodle, saves=saves,
-                 sharing=sharing, hosts=hosts,
+                 sharing=sharing, hints=hints, hosts=hosts,
                  listen=parse_listen(top.get('listen', '127.0.0.1:8450')),
                  base_path=parse_base_path(top.get('base_path', ''), f'{path}: base_path'),
                  trusted_proxies=parse_networks(top.get('trusted_proxies', []), f'{path}: trusted_proxies'))

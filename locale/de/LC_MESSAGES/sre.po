@@ -95,6 +95,9 @@ msgstr "Hash der Frage"
 msgid "level to take: the next one of the question (1 first)"
 msgstr "zu nehmende Stufe: die nächste der Frage (zuerst 1)"
 
+msgid "Give a running project the hints its student took in another project of the same lab, read as JSON on the standard input (privileged only)"
+msgstr "Einem laufenden Projekt die Hinweise geben, die sein Student in einem anderen Projekt desselben Labors genommen hat, als JSON von der Standardeingabe gelesen (nur privilegierte Benutzer)"
+
 msgid "Evaluate the project"
 msgstr "Das Projekt bewerten"
 
@@ -505,6 +508,9 @@ msgstr "Zeit"
 
 msgid "(no hint taken)"
 msgstr "(kein Hinweis genutzt)"
+
+msgid "taken in another project of this lab"
+msgstr "in einem anderen Projekt dieses Labors genutzt"
 
 msgid "Hints"
 msgstr "Hinweise"
