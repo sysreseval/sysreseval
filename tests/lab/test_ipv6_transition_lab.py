@@ -121,6 +121,17 @@ def _en(text):
     return text.resolve('en') if hasattr(text, 'resolve') else str(text)
 
 
+LANGUAGES = ('en', 'fr')
+HINT_LABELS = {'en': 'Hint', 'fr': 'Indice'}
+INSTRUCTOR_LABELS = {'en': ('**Instructor.**', '**Solution'), 'fr': ("**Pour l'enseignant.**", '**Solution')}
+both_languages = pytest.mark.parametrize('lang', LANGUAGES)
+
+
+def _text(text, lang):
+    """*text* as a reader of *lang* gets it (a text without that language: its first one)."""
+    return text.resolve(lang) if hasattr(text, 'resolve') else str(text)
+
+
 def _simulate(lab, data, outputs, answers='final', fields=None):
     """Multi-pass grade() like run_tests(); *outputs*: (machine, command, step) → (stdout, code);
     *answers*: the state whose cheat answers fill the forms (None: no answer); *fields*: {field: value}
@@ -626,75 +637,85 @@ def questions(lab, data, tmp_pub_dir):
 
 
 class TestTexts:
-    def test_the_course_is_the_same_for_every_instance(self, lab, data, tmp_pub_dir):
+    @both_languages
+    def test_the_course_is_the_same_for_every_instance(self, lab, data, tmp_pub_dir, lang):
         one = lab.NetScheme(data=data, running_lab_name=_running_name()).informations
         other = lab.NetScheme(data=lab.Data.generate(), running_lab_name=_running_name()).informations
-        assert _en(one) == _en(other) and len(_en(one)) > 20000
+        assert _text(one, lang) == _text(other, lang) and len(_text(one, lang)) > 20000
 
-    def test_the_course_names_no_value_of_the_instance(self, lab, data, ns):
-        course = _en(ns.informations)
+    @both_languages
+    def test_the_course_names_no_value_of_the_instance(self, lab, data, ns, lang):
+        course = _text(ns.informations, lang)
         plan = lab.Plan(data)
         # the names of the instance are English words ("works", "plant"): looked for as a domain
         for value in (f".{data.tld}", plan.plat, data.nets6.site.network_address, plan.server4, data.nets.b_pool,
                       data.ips.clat_public.ip, data.nets6.gone):
             assert str(value) not in course, value
 
-    def test_the_sections_of_the_course(self, ns):
+    @both_languages
+    def test_the_sections_of_the_course(self, ns, lang):
         text, _numbering = resolve_informations(ns.informations)
-        assert '@@sec' not in _en(text) and '@@ref' not in _en(text)
-        assert _en(text).count('\n## ') >= 10                  # numbered sections, one per technique
+        assert '@@sec' not in _text(text, lang) and '@@ref' not in _text(text, lang)
+        assert _text(text, lang).count('\n## ') >= 10                  # numbered sections, one per technique
 
-    def test_a_student_reads_no_solution(self, lab, data, tmp_pub_dir):
+    @both_languages
+    def test_a_student_reads_no_solution(self, lab, data, tmp_pub_dir, lang):
         """Without the marker of an instructor-mode project, instructor() gives nothing: what is
         left between marks is the hints alone."""
         grade = _simulate(lab, data, _nothing, answers=None)
         for q in grade.get_questions_ordered():
-            text = _en(q.description)
+            text = _text(q.description, lang)
             assert keep_fragments(text, instructor=True, hints=None) == keep_fragments(text, instructor=False,
                                                                                     hints=None)
             assert keep_fragments(text, instructor=True, hints=0) == strip_instructor(text)
-            assert '**Instructor.**' not in text and '**Solution' not in text
+            assert not any(label in text for label in INSTRUCTOR_LABELS[lang])
 
-    def test_every_value_is_filled_in(self, questions):
+    @both_languages
+    def test_every_value_is_filled_in(self, questions, lang):
         for q in questions:
-            text = _en(q.description)
-            assert not re.search(r'\{[a-z_0-9]+\}', text), (_en(q.title), re.findall(r'\{[a-z_0-9]+\}', text))
+            text = _text(q.description, lang)
+            assert not re.search(r'\{[a-z_0-9]+\}', text), (_text(q.title, lang), re.findall(r'\{[a-z_0-9]+\}', text))
             assert 'IPv4Address' not in text and 'IPv6Network' not in text
 
-    def test_an_instructor_has_a_solution_for_every_part(self, questions):
+    @both_languages
+    def test_an_instructor_has_a_solution_for_every_part(self, questions, lang):
         assert len(questions) == len(HASHES)
         for q in questions:
-            assert strip_instructor(_en(q.description)) != keep_fragments(_en(q.description), instructor=True,
-                                                                           hints=0), _en(q.title)
+            text = _text(q.description, lang)
+            assert strip_instructor(text) != keep_fragments(text, instructor=True, hints=0), _text(q.title, lang)
 
-    def test_each_part_has_three_levels_of_hints(self, questions):
-        assert hint_levels(_en(questions[0].description)) == []     # the session sheet
+    @both_languages
+    def test_each_part_has_three_levels_of_hints(self, questions, lang):
+        assert hint_levels(_text(questions[0].description, lang)) == []     # the session sheet
         for q in questions[1:]:
-            text = _en(q.description)
-            assert hint_levels(text) == [1, 2, 3], _en(q.title)
+            text = _text(q.description, lang)
+            assert hint_levels(text) == [1, 2, 3], _text(q.title, lang)
             # one text per level on the task; a form has a level-1 text of its own after its fields
             fields = bool(form_fields(strip_instructor(text)))
-            assert [text.count(f"**Hint {level}.**") for level in (1, 2, 3)] == [1 + fields, 1, 1], _en(q.title)
+            labels = [text.count(f"**{HINT_LABELS[lang]} {level}.**") for level in (1, 2, 3)]
+            assert labels == [1 + fields, 1, 1], _text(q.title, lang)
 
-    def test_a_student_is_shown_the_levels_taken_only(self, questions):
+    @both_languages
+    def test_a_student_is_shown_the_levels_taken_only(self, questions, lang):
         for q in questions[1:]:
-            text = _en(q.description)
+            text = _text(q.description, lang)
             assert keep_fragments(text, instructor=False, hints=0) == strip_instructor(text)
             for taken in (0, 1, 2, 3):
                 shown = keep_fragments(text, instructor=False, hints=taken)
-                assert [shown.count(f"**Hint {n}.**") for n in (1, 2, 3)] == \
-                    [text.count(f"**Hint {n}.**") if n <= taken else 0 for n in (1, 2, 3)]
+                assert [shown.count(f"**{HINT_LABELS[lang]} {n}.**") for n in (1, 2, 3)] == \
+                    [text.count(f"**{HINT_LABELS[lang]} {n}.**") if n <= taken else 0 for n in (1, 2, 3)]
                 assert hint_levels(shown) == list(range(1, taken + 1))
                 assert keep_fragments(shown, instructor=False, hints=None) == shown     # no instructor text
 
-    def test_no_hint_gives_a_value_of_the_forms(self, lab, data, questions):
+    @both_languages
+    def test_no_hint_gives_a_value_of_the_forms(self, lab, data, questions, lang):
         """Where to read or how to compute, never the value: the delay, the two addresses of part 2,
         the address the server sees in part 4."""
         plan = lab.Plan(data)
         secrets = {HASHES[1]: [f"{plan.fallback} s", f"= {plan.fallback}", f"**{plan.fallback}**"],
                    HASHES[2]: [str(plan.quiz_wkp), str(plan.quiz_nsp), nat64.dotted_form(plan.wkp, data.ips.quiz.ip)],
                    HASHES[4]: [str(data.ips.clat_public.ip)]}
-        by_hash = {q.question_hash: _en(q.description) for q in questions}
+        by_hash = {q.question_hash: _text(q.description, lang) for q in questions}
         for q_hash, values in secrets.items():
             with_hints = keep_fragments(by_hash[q_hash], instructor=False, hints=None)
             solution = keep_fragments(by_hash[q_hash], instructor=True, hints=None)
@@ -702,26 +723,44 @@ class TestTexts:
                 assert value not in with_hints, (q_hash, value)
             assert any(value in solution for value in values), q_hash       # the instructor has it
 
-    def test_a_hint_holds_no_field_of_the_form(self, questions):
+    @both_languages
+    def test_a_hint_holds_no_field_of_the_form(self, questions, lang):
         for q in questions:
-            text = _en(q.description)
+            text = _text(q.description, lang)
             assert (form_fields(keep_fragments(text, instructor=False, hints=None))
-                    == form_fields(strip_instructor(text))), _en(q.title)
+                    == form_fields(strip_instructor(text))), _text(q.title, lang)
 
-    def test_the_references_to_the_course_resolve(self, ns, questions):
+    @both_languages
+    def test_the_references_to_the_course_resolve(self, ns, questions, lang):
         _, numbering = resolve_informations(ns.informations)
         marks = (params.instructor_begin_mark, params.instructor_args_end_mark, params.instructor_end_mark)
         for q in questions:
             description = resolve_text(q.description, numbering)     # an unknown tag raises
-            html = markdown_to_html(_en(description), hints=None)
-            assert '@@ref' not in html and not any(m in html for m in marks), _en(q.title)
+            html = markdown_to_html(_text(description, lang), hints=None)
+            assert '@@ref' not in html and not any(m in html for m in marks), _text(q.title, lang)
             if q is not questions[0]:
                 assert html.count(f'class="{HINT_CLASS}"') >= 3
-            assert HINT_CLASS not in markdown_to_html(_en(description))     # no level taken
+            assert HINT_CLASS not in markdown_to_html(_text(description, lang))     # no level taken
 
-    def test_the_lab_is_english_first_without_french_yet(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
-        assert set(lab.title) == {'en'}
+    def test_the_lab_is_english_first_with_its_french(self, lab):
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
+        assert dict(lab.title) == {'en': "IPv6 transition: dual stack, NAT64, DNS64, 464XLAT and DS-Lite",
+                                   'fr': "Transition IPv6 : double pile, NAT64, DNS64, 464XLAT et DS-Lite"}
+
+    def test_the_french_is_another_text_with_the_same_structure(self, ns, questions):
+        """Every text has its French, and a French text has the sections, the code blocks, the form
+        fields and the hint levels of its English."""
+        course_en, course_fr = (_text(resolve_informations(ns.informations)[0], lang) for lang in LANGUAGES)
+        assert course_en != course_fr and 'double pile' in course_fr and 'Dual stack' not in course_fr
+        assert course_fr.count('\n## ') == course_en.count('\n## ')
+        assert course_fr.count('```') == course_en.count('```')
+        for q in questions:
+            en, fr = (_text(q.description, lang) for lang in LANGUAGES)
+            assert en != fr and _text(q.title, 'en') != _text(q.title, 'fr'), _en(q.title)
+            assert fr.count('```') == en.count('```'), _en(q.title)
+            assert form_fields(fr) == form_fields(en), _en(q.title)
+            assert hint_levels(fr) == hint_levels(en), _en(q.title)
+            assert '**Hint ' not in fr and '**Instructor.**' not in fr, _en(q.title)
 
 
 # ---------------------------------------------------------------------------

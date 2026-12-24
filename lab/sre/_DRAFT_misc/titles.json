@@ -196,7 +196,8 @@
       "en"
     ],
     "ipv6-transition.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "ipv6.py": [
       "fr",
@@ -536,7 +537,8 @@
     "fr": "IPv6 : adressage, routage statique, SLAAC, DHCPv6, MTU et tunnel 6in4"
   },
   "ipv6-transition.py": {
-    "en": "IPv6 transition: dual stack, NAT64, DNS64, 464XLAT and DS-Lite"
+    "en": "IPv6 transition: dual stack, NAT64, DNS64, 464XLAT and DS-Lite",
+    "fr": "Transition IPv6 : double pile, NAT64, DNS64, 464XLAT et DS-Lite"
   },
   "tcp.py": {
     "en": "TCP: connections, windows, Nagle, congestion, MPTCP",
