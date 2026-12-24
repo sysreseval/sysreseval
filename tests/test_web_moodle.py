@@ -251,9 +251,9 @@ def harness(tmp_path, servers, *, database=True, files=False) -> P.Harness:
 
 
 def plain_policy(response) -> bool:
-    """Whether an answer has the policy of every page (an answer the portal raises, a refusal or
-    a redirect, has none at all): never one that names another host."""
-    return response.headers.get('Content-Security-Policy', CSP) == CSP
+    """Whether an answer has the policy of every page, which an answer the portal raises (a
+    refusal, a redirect) carries too: never one that names another host."""
+    return response.headers.get('Content-Security-Policy') == CSP
 
 
 class TestPages:

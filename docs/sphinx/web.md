@@ -3637,6 +3637,35 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   instructor, and of that page alone: the only other origins a script may call).
   These checks tell origins apart, not the applications of one host name: a portal served under
   a sub-path (`base_path`) trusts what else that host name serves (*Under a sub-path*).
+- **Every answer of the portal carries the security headers**: `Content-Security-Policy`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `X-Frame-Options: DENY`
+  (a page meant for a frame of the site says `SAMEORIGIN` itself). They are set when the headers
+  of an answer are about to leave, so also on a refusal, a redirect, a page that does not
+  exist, a static file, the opening of a WebSocket, an answer that is streamed and, under a
+  sub-path, on what is asked outside it.
+- **What a pool host answers is never served as that host wrote it.** The answers about a project
+  are read and written again by the portal (JSON). Three kinds of answers are passed on byte
+  for byte, since they are files or a stream: the drawing of the schema and its PDF, the
+  reports of the Archives page, the events of a start or of a restore. For these the portal
+  sends none of the headers of the host. The content type is the one of the address
+  (`image/svg+xml`, `application/pdf`, the spreadsheet or the zip of the report asked for,
+  `application/x-ndjson`), whatever the host says; a file is a download
+  (`Content-Disposition: attachment`), named by the host only as far as its name is a plain
+  file name with the extension of that type (letters, digits and `._@+-`, anything else
+  replaced by `_`, 128 characters at most; `schema.svg`, `schema.pdf`, `evaluations.ods`,
+  `reports.zip` or `summary.ods` otherwise); it is not kept by the browser
+  (`Cache-Control: no-cache`); and it carries the policy
+  `default-src 'none'; sandbox; frame-ancestors 'none'`. An answer of a host that is not the
+  one expected (an error, a redirect, anything but 200) is not passed on either: the browser
+  gets a JSON error written by the portal, with the status and the message of the agent when
+  it is an error (64 KiB of it read at most), 502 otherwise. So a host that answers a page
+  with a script in place of a schema gives a browser a file to save: opened as a document or
+  put in a frame, that address shows nothing and runs nothing. The pages are not concerned:
+  the Schema tab reads the drawing and draws it itself, the downloads are saved under their
+  name. What this does not cover: the content of these files is still the host's (the
+  drawing the Schema tab inserts in the page, a PDF, a spreadsheet a user opens), their size
+  is not bounded, and the texts the pages show of a lab or of a directory of labs (its
+  README, the course, the questions) are HTML that comes from a host.
 - In proxy mode nothing is stored in a cookie: every request carries the identity set by the
   reverse proxy, accepted from the peers of `trusted_proxies` only (a request reaching the
   portal from anywhere else has no identity, headers or not).

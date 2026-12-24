@@ -108,6 +108,13 @@ FILTER_KEYS = ('student', 'group', 'lab', 'host', 'since', 'until', 'exam', 'sho
 #: (``sreweb.agent.reports.MAX_REPORT_BODY``), the options (``all_evaluations`` is the portal's,
 #: the others become the flags of ``sre report``).
 REPORT_KINDS = ('sheet', 'outline', 'summary')
+#: kind -> ``(content type, name)`` of the download, both the portal's: the type whatever the
+#: host that built the report says, the name when that host gives none that will do
+#: (``relay.download_name``).  The types are those of ``sreweb.agent.reports.KINDS``, written
+#: again here (that module reads ``SRE``, which the portal never imports).
+REPORT_ODS = 'application/vnd.oasis.opendocument.spreadsheet'
+REPORT_FILES = {'sheet': (REPORT_ODS, 'evaluations.ods'), 'outline': ('application/zip', 'reports.zip'),
+                'summary': (REPORT_ODS, 'summary.ods')}
 REPORT_MAX_IDS = 1000
 REPORT_MAX_ROWS = 5000
 #: The PDF reports and their summary read the elements of the best evaluation of each student

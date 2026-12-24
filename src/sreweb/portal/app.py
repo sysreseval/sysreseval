@@ -171,6 +171,7 @@ class Portal:
         if static.is_dir():
             app.router.add_static('/static/', str(static), name='static')
             app.on_response_prepare.append(self._static_no_cache)
+        app.on_response_prepare.append(self._security_headers)
         app.on_startup.append(self._on_startup)
         app.on_shutdown.append(self._on_shutdown)
         app.on_cleanup.append(self._on_cleanup)
@@ -185,6 +186,9 @@ class Portal:
         they were registered)."""
         base = self.cfg.base_path
         outer = web.Application(client_max_size=client_max_size)
+        # what this application answers by itself (the redirect below, the 404 of a path outside)
+        # carries the security headers too
+        outer.on_response_prepare.append(self._security_headers)
 
         async def to_site(request):
             raise web.HTTPFound(base + '/')
@@ -304,6 +308,18 @@ class Portal:
         if self._path(request).startswith('/static/'):
             response.headers['Cache-Control'] = 'no-cache'
 
+    async def _security_headers(self, request, response):
+        """The security headers of every answer, set when its headers are about to leave: a
+        middleware sets them once the handler has returned, which is too late for an answer the
+        handler began itself (what the relay streams from a host: the drawing of the schema, its
+        PDF, a report, the events of a start) and never happens for one that is raised (a
+        redirect, a refusal, the 404 of the router).  A handler that set one keeps it (the
+        policy of the Archives page, of a framed page, of a relayed answer)."""
+        response.headers.setdefault('Content-Security-Policy', self.routes.csp)
+        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        response.headers.setdefault('Referrer-Policy', 'same-origin')
+        response.headers.setdefault('X-Frame-Options', 'DENY')
+
     # -- middlewares ----------------------------------------------------------------------------
 
     @web.middleware
@@ -333,12 +349,7 @@ class Portal:
             identity, issued_at = S.decode_iat(request.cookies.get(S.COOKIE_NAME, ''), self.cfg.secret)
             request[IDENTITY_KEY] = self._administrator(identity)
             request[S.SESSION_IAT_KEY] = issued_at      # kept by a re-issue: the session never slides
-        response = await handler(request)
-        response.headers.setdefault('Content-Security-Policy', self.routes.csp)
-        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
-        response.headers.setdefault('Referrer-Policy', 'same-origin')
-        response.headers.setdefault('X-Frame-Options', 'DENY')
-        return response
+        return await handler(request)       # the security headers: _security_headers, for every answer
 
     def _administrator(self, identity):
         """The identity with the administrator flag when its login is one of ``[auth]

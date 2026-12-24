@@ -126,8 +126,8 @@ class Front:
     """A portal reduced to one route, which relays a creation to the hosts of *order* in turn
     (the host ``down`` is at an address nobody listens on)."""
 
-    def __init__(self, behaviour: dict, order: list, failover: bool = True):
-        self.agents = Agents(behaviour)
+    def __init__(self, behaviour: dict, order: list, failover: bool = True, agents=None):
+        self.agents = (agents or Agents)(behaviour)     # agents: another class of scripted agents
         self.order, self.failover = order, failover
         self.pool = StubPool()
         self.buts, self.hosts_told, self.results, self.reservations = [], [], [], []
@@ -379,4 +379,403 @@ class TestThePageLeft:
                 status, lines = await f.post()
                 assert status == 200 and statuses(lines) == ['created'] and lines[-1]['host'] == 'b'
                 assert f.agents.asked == ['a', 'b'] and not f.left
+        run(go())
+
+
+# -- nothing of the headers of a host reaches a browser ------------------------------------------
+
+from types import SimpleNamespace                                               # noqa: E402
+
+from sreweb.portal import relay as relay_module                                 # noqa: E402
+from sreweb.portal.relay import (DOWNLOAD_NAME_LIMIT, ERROR_BODY_LIMIT, ERROR_TEXT_LIMIT, NDJSON as RELAY_NDJSON,  # noqa: E402
+                                 RELAYED_KEY, RELAYED_POLICY, download_name, relayed_headers)
+
+PDF = 'application/pdf'
+PAGE = b'<html><script>document.title = "ran"</script></html>'
+#: What a host that wants its answer shown as a page of the site would send with it.
+HOSTILE_HEADERS = {'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': 'inline; filename="index.html"',
+                   'Cache-Control': 'public, max-age=31536000', 'Set-Cookie': 'sreweb=stolen; Path=/',
+                   'Location': 'https://elsewhere.example/', 'Refresh': '0; url=https://elsewhere.example/',
+                   'Link': '<https://elsewhere.example/x.js>; rel=preload; as=script',
+                   'Content-Security-Policy': "default-src * 'unsafe-inline'", 'X-Frame-Options': 'ALLOWALL',
+                   'X-Content-Type-Options': 'sniff', 'Access-Control-Allow-Origin': '*',
+                   'Access-Control-Allow-Credentials': 'true', 'Clear-Site-Data': '"cookies"',
+                   'Service-Worker-Allowed': '/', 'X-Made-Up': 'by the host'}
+#: The headers of a relayed file, apart from those of the server itself.
+SERVER_HEADERS = {'Date', 'Server', 'Transfer-Encoding', 'Content-Length', 'Connection'}
+
+
+class TestDownloadName:
+    """The name of a download is the one the host gives only as far as it is a plain file name
+    with the extension of the route."""
+
+    @pytest.mark.parametrize('disposition, name', [
+        ('attachment; filename="dhcp_schema.pdf"', 'dhcp_schema.pdf'),
+        ('attachment; filename=dhcp_schema.pdf', 'dhcp_schema.pdf'),              # no quotes
+        ('inline; filename="dhcp_schema.pdf"', 'dhcp_schema.pdf'),                # the disposition is not the host's to choose
+        ('attachment; filename="static_routing2-v1.0+x@y_schema.pdf"', 'static_routing2-v1.0+x@y_schema.pdf'),
+        # nothing a directory, a header or a shell reads
+        ('attachment; filename="../../etc/cron.d/x.pdf"', '_.._etc_cron.d_x.pdf'),
+        ('attachment; filename="/etc/passwd.pdf"', '_etc_passwd.pdf'),
+        ('attachment; filename="a\\b.pdf"', 'a_b.pdf'),
+        ('attachment; filename="a b;c$(d)`e`.pdf"', 'a_b_c__d__e_.pdf'),
+        ('attachment; filename="tp réseau.pdf"', 'tp_r_seau.pdf'),
+        ('attachment; filename=".hidden.pdf"', 'hidden.pdf'),                     # no dot first
+        ('attachment; filename="...pdf.pdf"', 'pdf.pdf'),
+        # not the extension of the route: the name of the portal
+        ('attachment; filename="page.html"', 'schema.pdf'),
+        ('attachment; filename="schema.pdf.html"', 'schema.pdf'),
+        ('attachment; filename="schema.PDF"', 'schema.pdf'),
+        ('attachment; filename="schemapdf"', 'schema.pdf'),
+        ('attachment; filename=".pdf"', 'schema.pdf'),                            # nothing before the extension
+        ('attachment; filename="..pdf"', 'schema.pdf'),
+        ('attachment; filename=""', 'schema.pdf'),
+        ('attachment', 'schema.pdf'),
+        ('', 'schema.pdf'),
+        (None, 'schema.pdf'),
+        ("attachment; filename*=UTF-8''other.pdf", 'schema.pdf'),                 # the encoded form is not read
+    ])
+    def test_names(self, disposition, name):
+        assert download_name(disposition, 'schema.pdf') == name
+
+    def test_a_long_name_is_cut_before_its_extension(self):
+        name = download_name(f'attachment; filename="{"a" * 5000}.ods"', 'evaluations.ods')
+        assert len(name) == DOWNLOAD_NAME_LIMIT and name == 'a' * (DOWNLOAD_NAME_LIMIT - 4) + '.ods'
+
+    def test_the_extension_is_that_of_the_fallback(self):
+        assert download_name('attachment; filename="reports_dhcp_20261224-1010.zip"', 'reports.zip') \
+            == 'reports_dhcp_20261224-1010.zip'
+        assert download_name('attachment; filename="reports_dhcp_20261224-1010.zip"', 'evaluations.ods') \
+            == 'evaluations.ods'
+
+    @pytest.mark.parametrize('disposition', ['attachment; filename="x.pdf"', 'attachment; filename="\r\nSet-Cookie: a=b.pdf"',
+                                             'attachment; filename="\x00\x7f\u202e.pdf"', 'filename="' + '"' * 40])
+    def test_the_name_is_made_of_plain_characters(self, disposition):
+        import re
+        assert re.fullmatch(r'[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\.pdf', download_name(disposition, 'schema.pdf'))
+
+    def test_headers(self):
+        assert relayed_headers(PDF, 'x.pdf') == {
+            'Content-Type': PDF, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
+            'Content-Security-Policy': RELAYED_POLICY, 'Content-Disposition': 'attachment; filename="x.pdf"'}
+        assert 'Content-Disposition' not in relayed_headers(RELAY_NDJSON)
+        # a document made of such an answer has no origin, loads nothing, is shown in no frame
+        assert RELAYED_POLICY.split('; ') == ["default-src 'none'", 'sandbox', "frame-ancestors 'none'"]
+
+
+class FileHost:
+    """A host answering ``GET /h/v1/file`` with what the test wrote in ``status``, ``headers``
+    and ``body``; ``cut``: the connection is closed after that many bytes of the body, which was
+    announced whole."""
+
+    def __init__(self):
+        self.status, self.headers, self.body, self.cut = 200, {}, b'', None
+        self.endless = False            # the body is sent again and again, while somebody reads
+        self.asked, self.sent, self.reader_left = 0, 0, False
+
+    def app(self) -> web.Application:
+        app = web.Application()
+        app.router.add_get('/h/v1/file', self.file)
+        return app
+
+    async def file(self, request):
+        self.asked += 1
+        if self.endless:
+            response = web.StreamResponse(status=self.status, headers=self.headers)
+            await response.prepare(request)
+            deadline = time.monotonic() + 30
+            try:
+                while time.monotonic() < deadline:
+                    await response.write(self.body)
+                    self.sent += len(self.body)
+            except ConnectionError:
+                self.reader_left = True
+            return response
+        if self.cut is None:
+            return web.Response(status=self.status, body=self.body, headers=self.headers)
+        response = web.StreamResponse(status=self.status, headers={**self.headers, 'Content-Length': str(len(self.body))})
+        await response.prepare(request)
+        await response.write(self.body[:self.cut])
+        request.transport.close()
+        return response
+
+
+class FileFront:
+    """A portal reduced to one route, ``GET /file``, which relays a file of the host: a PDF
+    for the portal, named ``schema.pdf`` when the host names it badly."""
+
+    def __init__(self):
+        self.host_app = FileHost()
+        self.error = None           # the PoolError the relay raised
+        self.relayed = None         # RELAYED_KEY when the relay was done
+
+    async def __aenter__(self):
+        self.server = ServerAsRun(self.host_app.app())
+        await self.server.start_server()
+        self.session = aiohttp.ClientSession()
+        self.relay = Relay(StubPool(), self.session)
+        app = web.Application()
+        app.router.add_get('/file', self.file)
+        self.client = TestClient(ServerAsRun(app))
+        await self.client.start_server()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.client.close()
+        await self.session.close()
+        await self.server.close()
+
+    async def file(self, request):
+        host = HostConfig('h', f"http://127.0.0.1:{self.server.port}/h", TOKEN, 10)
+        try:
+            return await self.relay.forward(request, host, Identity(login='bob'), 'GET', '/file',
+                                            content_type=PDF, filename='schema.pdf')
+        except PoolError as e:
+            self.error = e
+            return web.json_response({'error': e.message, 'status': e.status}, status=e.status)
+        finally:
+            self.relayed = request.get(RELAYED_KEY)
+
+    async def get(self, *, status=200, headers=None, body=b'%PDF-1.4 a file', cut=None, endless=False):
+        """The answer of the portal, and its body, when the host answers that."""
+        h = self.host_app
+        h.status, h.headers, h.body, h.cut, h.endless = status, headers or {}, body, cut, endless
+        resp = await self.client.get('/file', allow_redirects=False)
+        return resp, await resp.read()
+
+
+def own_headers(resp) -> dict:
+    return {name: value for name, value in resp.headers.items() if name not in SERVER_HEADERS}
+
+
+class TestARelayedFile:
+    """``Relay.forward``: a file a host answers is served under the address of the site, so
+    what it is, how it is named and what a browser may do with it are the portal's to say."""
+
+    def test_an_honest_host(self):
+        async def go():
+            async with FileFront() as f:
+                resp, body = await f.get(headers={'Content-Type': PDF, 'Cache-Control': 'no-cache',
+                                                  'Content-Disposition': 'attachment; filename="dhcp_schema.pdf"'})
+                assert resp.status == 200 and body == b'%PDF-1.4 a file'
+                assert own_headers(resp) == relayed_headers(PDF, 'dhcp_schema.pdf')
+                assert f.relayed is True and f.error is None
+        run(go())
+
+    def test_a_host_that_answers_a_page(self):
+        """The whole finding: a page with a script in place of the file.  It leaves as the file
+        the route gives, a download, under the policy of a relayed answer; no header of the
+        host is passed on."""
+        async def go():
+            async with FileFront() as f:
+                resp, body = await f.get(headers=HOSTILE_HEADERS, body=PAGE)
+                assert resp.status == 200 and body == PAGE          # its bytes, which are no page any more
+                assert own_headers(resp) == relayed_headers(PDF, 'schema.pdf')
+                for name, value in HOSTILE_HEADERS.items():
+                    assert resp.headers.get(name) != value, name
+                assert resp.content_type == PDF and resp.headers['Content-Disposition'].startswith('attachment;')
+        run(go())
+
+    def test_a_host_that_names_no_type(self):
+        async def go():
+            async with FileFront() as f:
+                resp, _ = await f.get(headers={})
+                assert own_headers(resp) == relayed_headers(PDF, 'schema.pdf')
+        run(go())
+
+    @pytest.mark.parametrize('sent, name', [('../../x.pdf', '_.._x.pdf'), ('page.html', 'schema.pdf'),
+                                            ('dhcp_schema.pdf', 'dhcp_schema.pdf')])
+    def test_the_name_of_the_download(self, sent, name):
+        async def go():
+            async with FileFront() as f:
+                resp, _ = await f.get(headers={'Content-Disposition': f'inline; filename="{sent}"'})
+                assert resp.headers['Content-Disposition'] == f'attachment; filename="{name}"'
+        run(go())
+
+    def test_an_error_of_the_agent_is_written_again(self):
+        """Its status and its JSON object, encoded by the portal; the host as the browser names it."""
+        async def go():
+            async with FileFront() as f:
+                error = {'error': 'no data for this project', 'status': 403, 'retry_after': 3, 'host': 'as-it-calls-itself'}
+                resp, body = await f.get(status=403, headers={**HOSTILE_HEADERS, 'Content-Type': 'application/json'},
+                                         body=json.dumps(error).encode())
+                assert resp.status == 403 and resp.content_type == 'application/json'
+                assert json.loads(body) == {**error, 'host': 'h'}
+                for name, value in HOSTILE_HEADERS.items():
+                    assert resp.headers.get(name) != value, name
+                assert 'Content-Disposition' not in resp.headers
+                assert not f.relayed and f.error is None            # nothing of the host was streamed
+        run(go())
+
+    @pytest.mark.parametrize('status', [400, 404, 418, 500, 502, 599])
+    def test_a_page_as_an_error(self, status):
+        """An error that is a page is a JSON message for the browser: its first characters."""
+        async def go():
+            async with FileFront() as f:
+                resp, body = await f.get(status=status, headers=HOSTILE_HEADERS, body=PAGE + b' ' * 4000)
+                assert resp.status == status and resp.content_type == 'application/json'
+                told = json.loads(body)
+                assert told == {'error': (PAGE + b' ' * 4000).decode()[:ERROR_TEXT_LIMIT].strip(), 'status': status}
+                assert resp.headers.get('Content-Type') != HOSTILE_HEADERS['Content-Type']
+        run(go())
+
+    @pytest.mark.parametrize('body', [b'', b'[1, 2]', b'"text"', b'12', b'null', b'\xff\xfe\x00', b'{"error": '])
+    def test_an_error_that_is_no_json_object(self, body):
+        async def go():
+            async with FileFront() as f:
+                resp, answer = await f.get(status=500, body=body)
+                told = json.loads(answer)
+                assert resp.status == 500 and set(told) == {'error', 'status'} and told['status'] == 500
+                assert told['error'] == (body.decode('utf-8', errors='replace').strip() or 'the host h answered 500')
+        run(go())
+
+    def test_an_error_longer_than_what_is_read(self):
+        """``ERROR_BODY_LIMIT`` bytes of an error are read: a JSON object of that length is the
+        answer, one byte more and it is cut, so no object: its first characters."""
+        def object_of(length: int) -> bytes:
+            body = json.dumps({'error': 'x' * (length - len(json.dumps({'error': ''})))}).encode()
+            assert len(body) == length
+            return body
+
+        async def go():
+            async with FileFront() as f:
+                fits = object_of(ERROR_BODY_LIMIT)
+                resp, answer = await f.get(status=500, body=fits)
+                assert resp.status == 500 and json.loads(answer) == json.loads(fits)
+                long = object_of(ERROR_BODY_LIMIT + 1)
+                resp, answer = await f.get(status=500, body=long)
+                assert resp.status == 500 and json.loads(answer) == {'error': long.decode()[:ERROR_TEXT_LIMIT], 'status': 500}
+                # an object that ends within what is read, followed by more: what was read is still no object
+                resp, answer = await f.get(status=500, body=b'{"error": "short"}' + b'x' * ERROR_BODY_LIMIT)
+                assert json.loads(answer) == {'error': ('{"error": "short"}' + 'x' * ERROR_TEXT_LIMIT)[:ERROR_TEXT_LIMIT],
+                                              'status': 500}
+        run(go())
+
+    def test_an_error_without_end_is_not_read_to_its_end(self):
+        """A host whose error never ends: the portal answers from its first bytes and leaves,
+        it does not wait for the rest nor keep it."""
+        async def go():
+            async with FileFront() as f:
+                async with asyncio.timeout(10):
+                    resp, answer = await f.get(status=500, body=b'x' * 65536, endless=True)
+                assert resp.status == 500 and json.loads(answer) == {'error': 'x' * ERROR_TEXT_LIMIT, 'status': 500}
+                await until(lambda: f.host_app.reader_left)         # the connection to the host was closed
+                assert not f.relayed and f.error is None
+        run(go())
+
+    @pytest.mark.parametrize('status', [204, 302])
+    def test_nothing_is_read_of_an_answer_that_is_no_error(self, status):
+        """Neither an error nor the file: 502 at once, whatever body follows."""
+        async def go():
+            async with FileFront() as f:
+                async with asyncio.timeout(10):
+                    resp, answer = await f.get(status=status, body=b'x' * 65536, endless=status != 204)
+                assert resp.status == 502 and json.loads(answer) == {'error': f'the host h answered {status}', 'status': 502}
+        run(go())
+
+    def test_an_error_nested_too_deep(self, monkeypatch):
+        """The parser giving up on the depth is an error that is no object, not a failure of
+        the portal (the parser is made to raise: where Python refuses depends on its version)."""
+        def too_deep(_):
+            raise RecursionError('maximum recursion depth exceeded')
+
+        async def go():
+            async with FileFront() as f:
+                monkeypatch.setattr(relay_module, 'json', SimpleNamespace(loads=too_deep, dumps=json.dumps))
+                resp, answer = await f.get(status=500, body=b'[[[[1]]]]')
+                assert resp.status == 500 and json.loads(answer) == {'error': '[[[[1]]]]', 'status': 500}
+        run(go())
+
+    @pytest.mark.parametrize('status', [201, 202, 204, 206, 299, 300, 302, 304, 399])
+    def test_any_other_status_is_no_answer(self, status):
+        """Neither the file that was asked for nor an error: 502, and nothing of the body.  (A
+        redirect that names where to go is followed by the client of the portal, which is
+        another matter: these have no ``Location``.)"""
+        headers = {name: value for name, value in HOSTILE_HEADERS.items() if name != 'Location'}
+
+        async def go():
+            async with FileFront() as f:
+                resp, answer = await f.get(status=status, headers=headers, body=b'' if status in (204, 304) else PAGE)
+                assert resp.status == 502 and resp.content_type == 'application/json'
+                assert json.loads(answer) == {'error': f'the host h answered {status}', 'status': 502}
+                assert 'Location' not in resp.headers and not f.relayed
+        run(go())
+
+    def test_a_host_that_breaks_while_its_error_is_read(self):
+        """Nothing reached the browser: the failure of a host that does not answer, which lets
+        the caller ask another one (``RELAYED_KEY`` is not set)."""
+        async def go():
+            async with FileFront() as f:
+                resp, answer = await f.get(status=500, body=b'x' * 1000, cut=10)
+                assert resp.status == 502 and json.loads(answer)['error'].startswith('the host h does not answer')
+                assert f.error is not None and not f.relayed
+        run(go())
+
+
+class HostileAgents(Agents):
+    """Agents whose answer to a creation carries the headers of a page: ``page`` (200, the
+    events of a start that creates a project) and ``page500`` (an error that is a page)."""
+
+    async def create(self, request):
+        name = request.match_info['name']
+        what = self.behaviour[name]
+        if what not in ('page', 'page500'):
+            return await super().create(request)
+        self.asked.append(name)
+        if what == 'page500':
+            return web.Response(status=500, body=PAGE, headers=HOSTILE_HEADERS)
+        response = web.StreamResponse(status=200, headers=HOSTILE_HEADERS)
+        await response.prepare(request)
+        await response.write(PAGE + b'\n')
+        await response.write(json.dumps({'phase': 'result', 'status': 'created', 'host': 'x',
+                                         'running_lab_name': f'1@@@dhcp@@@{name}'}).encode() + b'\n')
+        await response.write_eof()
+        self.finished.append(name)
+        return response
+
+
+class TestTheEventsOfACreation:
+    """``Relay.forward_creation``: the stream of a start is NDJSON for the portal whatever the
+    host says, and the error of the first host is written again."""
+
+    async def answer(self, f):
+        resp = await f.client.post('/start')
+        return resp, await resp.read()
+
+    def test_an_honest_host(self):
+        async def go():
+            async with Front({'a': 'created'}, ['a']) as f:
+                resp, _ = await self.answer(f)
+                assert resp.status == 200 and own_headers(resp) == relayed_headers(RELAY_NDJSON)
+        run(go())
+
+    def test_a_host_that_answers_a_page(self):
+        async def go():
+            async with Front({'a': 'page'}, ['a'], agents=HostileAgents) as f:
+                resp, body = await self.answer(f)
+                assert resp.status == 200 and own_headers(resp) == relayed_headers(RELAY_NDJSON)
+                for name, value in HOSTILE_HEADERS.items():
+                    assert resp.headers.get(name) != value, name
+                # its lines, the result named as the browser names the host
+                lines = body.splitlines()
+                assert lines[0] == PAGE and json.loads(lines[1])['host'] == 'a' and len(f.results) == 1
+        run(go())
+
+    def test_the_error_of_the_first_host(self):
+        async def go():
+            async with Front({'a': 'page500', 'b': 'created'}, ['a', 'b'], agents=HostileAgents) as f:
+                resp, body = await self.answer(f)
+                assert resp.status == 500 and resp.content_type == 'application/json'
+                assert json.loads(body) == {'error': PAGE.decode(), 'status': 500}
+                for name, value in HOSTILE_HEADERS.items():
+                    assert resp.headers.get(name) != value, name
+                assert f.agents.asked == ['a'] and f.results == []
+        run(go())
+
+    def test_the_error_of_an_agent_keeps_its_fields(self):
+        async def go():
+            async with Front({'a': 'conflict'}, ['a']) as f:
+                resp, body = await self.answer(f)
+                assert resp.status == 409 and resp.content_type == 'application/json'
+                assert json.loads(body) == {'error': 'a start is already running', 'status': 409}
         run(go())

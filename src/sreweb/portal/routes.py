@@ -22,8 +22,8 @@ from .accesshistory import (parse_filters, session_filters, session_of_row, sess
                             UNLOGGED_FILTERS, HistoryError)
 from .accessstats import statistics_window, statistics_query, compute_statistics, MAX_ROWS
 from .archives import (ArchiveStore, parse_archive_filters, SHOW_STUDENT, MAX_SUMMARY_ROWS, parse_report_request,
-                       record_of_row, report_body, report_flags, REPORT_EXPAND_OPTION, REPORT_LIGHT_KINDS,
-                       REPORT_MAX_BODY, REPORT_MAX_LIGHT_ROWS, REPORT_MAX_ROWS)
+                       record_of_row, report_body, report_flags, REPORT_EXPAND_OPTION, REPORT_FILES,
+                       REPORT_LIGHT_KINDS, REPORT_MAX_BODY, REPORT_MAX_LIGHT_ROWS, REPORT_MAX_ROWS)
 from .archivefiles import ArchiveFileStore, ArchiveFileError, attachment, MAX_SAVED_NAME
 from .auth_ldap import LdapAuthenticator, LdapError
 from .groups import (Memberships, GroupError, KINDS, KIND_CUSTOM, MAX_BATCH, MAX_DESCRIPTION, check_group_name,
@@ -1462,7 +1462,8 @@ class Routes:
         summary spreadsheet alone (``summary``, what ``sre outline -o`` gives) of the
         evaluations the instructor ticked on the Archives page, built by one agent of the pool
         (``POST /v1/reports/{kind}`` with the rows turned back into records, ``record_of_row``)
-        and streamed back as a download.  The body is ``{kind, ids: [row ids], options}``
+        and streamed back as a download whose content type is the portal's (``REPORT_FILES``),
+        not that host's.  The body is ``{kind, ids: [row ids], options}``
         (``parse_report_request``); the ticked rows stand for their projects: every evaluation
         of the same projects is taken unless ``all_evaluations`` is false, at most
         ``REPORT_MAX_ROWS`` (413 beyond: narrow the selection).  The PDF reports and their
@@ -1513,12 +1514,14 @@ class Routes:
         if logged is not None:
             logged.update({'count': page['count'], 'projects': page['projects'], 'full': page['full']})
         identity = request[IDENTITY_KEY]
+        content_type, filename = REPORT_FILES[kind]     # the portal's, whatever the host answers
         for host in self.pool.report_hosts(identity)[:REPORT_HOSTS_TRIED]:
             if logged is not None:
                 logged['host'] = host.name
             try:
                 return await self.relay.forward(request, host, identity, 'POST', f'/reports/{kind}', data=body,
-                                                headers={'Content-Type': 'application/json'})
+                                                headers={'Content-Type': 'application/json'},
+                                                content_type=content_type, filename=filename)
             except PoolError as e:
                 if request.get(RELAYED_KEY):
                     raise
@@ -2037,14 +2040,19 @@ class Routes:
         return response
 
     async def api_schema(self, request):
+        """The drawing of the schema, which the Schema tab reads and draws in the page.  Like
+        every file a host answers, it is an SVG download whatever that host says: opened as a
+        document, the address shows nothing (``Relay.forward``)."""
         host, rln, identity = self._target(request)
         return await self.relay.forward(request, host, identity, 'GET', self._path(rln, '/schema.svg'),
-                                        params=dict(request.query))
+                                        params=dict(request.query),
+                                        content_type='image/svg+xml', filename='schema.svg')
 
     async def api_schema_pdf(self, request):
         host, rln, identity = self._target(request)
         return await self.relay.forward(request, host, identity, 'GET', self._path(rln, '/schema.pdf'),
-                                        params=dict(request.query))
+                                        params=dict(request.query),
+                                        content_type='application/pdf', filename='schema.pdf')
 
     async def api_answers(self, request):
         if request.content_length and request.content_length > self.cfg.limits.max_answer_bytes:

@@ -1,10 +1,20 @@
 """Relaying a browser request to the agent of a host: the identity headers are added, the
-answer comes back as it is (JSON, a byte stream, an NDJSON stream) or, for a WebSocket, the two
-sockets are piped frame by frame."""
+answer comes back (JSON, a byte stream, an NDJSON stream) or, for a WebSocket, the two sockets
+are piped frame by frame.
+
+**Nothing of the headers of a host reaches a browser.**  What a host answers is served from the
+address of the site, so the portal, not the host, says what it is: the content type is the one
+of the route (``forward(content_type=)``, ``NDJSON`` for a creation), a file is a download
+(``attachment``) named by the portal from the name the host gives (``download_name``), it is
+not kept by a browser, and it carries ``RELAYED_POLICY``.  An answer that is not the expected
+200 is not passed on either: the portal writes its own JSON error from it (``_refusal``).  A
+host could otherwise answer a page with a script in place of the drawing of a schema, which
+the browser of whoever opened that address would run as the site's."""
 import asyncio
 import contextlib
 import json
 import logging
+import re
 
 import aiohttp
 from aiohttp import web, WSMsgType
@@ -18,9 +28,22 @@ from ..identity import Identity, request_key
 
 log = logging.getLogger('sreweb.portal')
 
-#: Headers of the agent's answer copied to the browser.
-COPIED_HEADERS = ('Content-Type', 'Content-Disposition', 'Cache-Control')
-#: Response headers never copied (hop-by-hop or set by this server).
+#: The security policy of an answer whose bytes are those of a host (a relayed file, the events
+#: of a creation): a document a browser would make of it has no origin (``sandbox``: no script,
+#: no cookie, no request as the user), loads nothing and is shown in no frame.  The pages read
+#: these answers with ``fetch`` or save them, which no policy of the answer changes.
+RELAYED_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'"
+#: The content type of the events of a creation.
+NDJSON = 'application/x-ndjson'
+#: The most that is read of an answer of a host that is an error (its JSON object is a line).
+ERROR_BODY_LIMIT = 64 * 1024
+#: The most that is kept of an error of a host that is no JSON object, shown as a message.
+ERROR_TEXT_LIMIT = 500
+#: The longest name of a download, and what a name given by a host is made of: any other
+#: character becomes ``_``.
+DOWNLOAD_NAME_LIMIT = 128
+_NAME_OF_DISPOSITION = re.compile(r'filename="([^"]*)"|filename=([^;"\s]+)')
+_NOT_IN_A_NAME = re.compile(r'[^A-Za-z0-9._@+-]')
 RELAY_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=None)
 #: The hosts one creation asks at most (``Relay.forward_creation``) before the page is given
 #: the "no room" answer of the last one: each host that refuses takes about a second.
@@ -32,6 +55,68 @@ RELAYED_KEY = request_key('relayed')
 #: was closed while its project started): nothing more is written to it, the stream of the host
 #: is read to its end all the same, and the ``start`` line of the connection log says ``left=1``.
 LEFT_KEY = request_key('left')
+
+
+def download_name(disposition: str | None, fallback: str) -> str:
+    """The name of a download: the one the host gives (the ``filename`` of its
+    ``Content-Disposition``) made safe, or *fallback*.  Safe: every character that is no ASCII
+    letter, digit nor one of ``._@+-`` becomes ``_`` (no directory, no quote, nothing a header
+    or a shell reads), no dot first, ``DOWNLOAD_NAME_LIMIT`` characters at most; and the name
+    must end with the extension of *fallback*, which is the one of the content type the portal
+    gives: a host does not choose what the file is taken for."""
+    extension = '.' + fallback.rpartition('.')[2]
+    found = _NAME_OF_DISPOSITION.search(disposition or '')
+    name = _NOT_IN_A_NAME.sub('_', (found.group(1) or found.group(2) or '') if found else '').lstrip('.')
+    if not name.endswith(extension):        # (a name has no dot first: it is never the extension alone)
+        return fallback
+    stem = name[:-len(extension)]
+    return stem[:DOWNLOAD_NAME_LIMIT - len(extension)] + extension
+
+
+def relayed_headers(content_type: str, filename: str = '') -> dict:
+    """The headers of an answer whose bytes are those of a host, every one of them the
+    portal's: the content type of the route, read as nothing else (``nosniff``), not kept by
+    the browser, with ``RELAYED_POLICY``; with *filename*, a download of that name."""
+    headers = {'Content-Type': content_type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
+               'Content-Security-Policy': RELAYED_POLICY}
+    if filename:
+        headers['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return headers
+
+
+async def _read_at_most(stream, limit: int) -> bytes:
+    """The first *limit* bytes of *stream*; what follows is not read."""
+    chunks, size = [], 0
+    while size < limit:
+        chunk = await stream.read(limit - size)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+    return b''.join(chunks)
+
+
+async def _refusal(upstream, host: HostConfig) -> web.Response:
+    """What the browser is told when the agent of *host* answered anything but the 200 that was
+    asked for: a JSON error the portal writes, as for every other call (``Routes._relay_json``),
+    never the bytes nor the headers of the host.  An error (400 to 599) keeps its status and
+    its JSON object (the message of the agent, ``retry_after``…), the host named as the browser
+    knows it; a body that is no JSON object (not JSON, nested too deep, or longer than the
+    ``ERROR_BODY_LIMIT`` bytes that are read of it) gives its first characters as the message.
+    Any other status is no answer to the request: 502, and nothing of its body is read."""
+    if not 400 <= upstream.status <= 599:
+        return web.json_response({'error': f"the host {host.name} answered {upstream.status}", 'status': 502}, status=502)
+    raw = await _read_at_most(upstream.content, ERROR_BODY_LIMIT)
+    try:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
+        body = None
+    if not isinstance(body, dict):
+        text = raw[:4 * ERROR_TEXT_LIMIT].decode('utf-8', errors='replace')[:ERROR_TEXT_LIMIT].strip()
+        body = {'error': text or f"the host {host.name} answered {upstream.status}", 'status': upstream.status}
+    elif 'host' in body:
+        body['host'] = host.name
+    return web.json_response(body, status=upstream.status)
 
 
 def page_left(request: web.Request) -> bool:
@@ -88,19 +173,24 @@ class Relay:
             raise PoolError(502, f"the host {host.name} does not answer: {e or type(e).__name__}")
 
     async def forward(self, request: web.Request, host: HostConfig, identity: Identity, method: str, path: str,
-                      *, data=None, params=None, headers=None) -> web.StreamResponse:
-        """Relay a request and stream the answer back whatever its kind (JSON, NDJSON, a file);
-        *headers* are sent with the identity headers (the content type of a body).  A connection
-        failure raises ``PoolError`` before anything reached the browser; ``RELAYED_KEY`` tells
-        when the answer began."""
+                      *, content_type: str, filename: str, data=None, params=None, headers=None) -> web.StreamResponse:
+        """Relay a request whose answer is a file (the drawing of a schema, its PDF, a report)
+        and stream it back as a download: *content_type* is what the route gives, whatever the
+        host says, *filename* the name of the download when the host gives none that will do
+        (``download_name``); the other headers are ``relayed_headers``.  *headers* are sent with
+        the identity headers (the content type of a body).  An answer that is not 200 is the
+        error the portal writes of it (``_refusal``).  A connection failure raises ``PoolError``
+        before anything reached the browser; ``RELAYED_KEY`` tells when the answer began."""
         sent = dict(self.pool.headers(host, identity))
         if headers:
             sent.update(headers)
         try:
             async with self.session.request(method, self._url(host, path), headers=sent,
                                             data=data, params=params, timeout=RELAY_TIMEOUT) as upstream:
-                copied = {k: upstream.headers[k] for k in COPIED_HEADERS if k in upstream.headers}
-                response = web.StreamResponse(status=upstream.status, headers=copied)
+                if upstream.status != 200:
+                    return await _refusal(upstream, host)
+                name = download_name(upstream.headers.get('Content-Disposition'), filename)
+                response = web.StreamResponse(status=200, headers=relayed_headers(content_type, name))
                 request[RELAYED_KEY] = True
                 await response.prepare(request)
                 async for chunk in upstream.content.iter_any():
@@ -128,9 +218,10 @@ class Relay:
 
         A host that does not answer, or answers an HTTP error, once another one has been asked
         is skipped the same way (a warning; nothing of it reached the page).  Before that —
-        the first host — it is the failure it always was: a ``PoolError``, or the answer of
-        the agent as it is.  Without *failover* (an instructor named the host) one host is
-        asked and its answer is the answer.
+        the first host — it is the failure it always was: a ``PoolError``, or the error of
+        the agent with its status, written again by the portal (``_refusal``).  Without
+        *failover* (an instructor named the host) one host is asked and its answer is the
+        answer.
 
         A page that leaves before the end (the browser closed while the project started) is
         not a host that fails: nothing more is written to it (``LEFT_KEY``), but the stream of
@@ -204,16 +295,14 @@ class Relay:
                 if upstream.status != 200:
                     if began:
                         return response, None, f"the host {host.name} answered {upstream.status}"
-                    copied = {k: upstream.headers[k] for k in COPIED_HEADERS if k in upstream.headers}
-                    response = web.StreamResponse(status=upstream.status, headers=copied)
-                    body = await upstream.read()
+                    # the error the portal writes of it, never the bytes nor the headers of the host
+                    response = await _refusal(upstream, host)
                     await _to_page(request, lambda: response.prepare(request))
-                    await _to_page(request, lambda: response.write(body))
                     await _to_page(request, response.write_eof)
                     return response, None, None
                 if response is None:
-                    copied = {k: upstream.headers[k] for k in COPIED_HEADERS if k in upstream.headers}
-                    response = web.StreamResponse(status=200, headers=copied)
+                    # the events of the creation: the portal's headers, whatever the host sent
+                    response = web.StreamResponse(status=200, headers=relayed_headers(NDJSON))
                     await _to_page(request, lambda: response.prepare(request))
                 async for line in upstream.content:
                     text = line.rstrip(b'\r\n')

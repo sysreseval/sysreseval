@@ -3,6 +3,7 @@ identity in the headers of a trusted reverse proxy), CSRF, ownership, pool place
 limits, and the relay to a real agent running the fake sre of tests/mock_sre.py."""
 import asyncio
 import json
+import re
 import stat
 import sys
 import time
@@ -24,6 +25,7 @@ from sreweb.portal.accesslog import parse_line, ALL_EVENTS
 from sreweb.portal.ratelimit import RateLimiter
 from sreweb.portal.app import Portal
 from sreweb.portal.pool import Pool, PoolError, HostStatus, NO_ROOM_FRESH
+from sreweb.portal.relay import RELAYED_POLICY
 from sreweb.config import HostConfig
 from test_agent_api import FIRST_DISPLAY, display_user       # noqa: E402  (its display numbers, the [display] user as root)
 from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET, archives_suffix   # noqa: E402
@@ -587,12 +589,20 @@ class TestProjectsThroughThePortal:
                 assert (await h.client.get(f'{base}/log')).status == 403
                 import shutil
                 if shutil.which('neato'):
+                    # the files of the agent leave with the headers of the portal (relay.relayed_headers:
+                    # tests/test_web_relay.py, tests/test_web_hostile_host.py): its type for the route,
+                    # a download, the policy of a relayed answer
                     resp = await h.client.get(f'{base}/schema.svg?curved=1')
                     assert resp.status == 200 and resp.content_type == 'image/svg+xml'
+                    assert resp.headers['Content-Disposition'] == 'attachment; filename="schema.svg"'   # the agent names none
+                    assert resp.headers['Content-Security-Policy'] == RELAYED_POLICY
+                    assert (await resp.read()).lstrip().startswith(b'<')
                     resp = await h.client.get(f'{base}/schema.pdf?sep=2&order=reverse')
                     assert resp.status == 200 and resp.content_type == 'application/pdf'
                     assert (await resp.read()).startswith(b'%PDF')
-                    assert resp.headers['Content-Disposition'].endswith('_schema.pdf"')   # copied by the relay
+                    assert resp.headers['Content-Disposition'] == 'attachment; filename="dhcp_schema.pdf"'   # the agent's name
+                    assert resp.headers['Content-Security-Policy'] == RELAYED_POLICY
+                    assert resp.headers['X-Content-Type-Options'] == 'nosniff' and resp.headers['X-Frame-Options'] == 'DENY'
                 # a save is never downloaded (the saved projects stay on the hosts: tests/test_web_saves.py),
                 # and they are off unless [saves] turns them on
                 assert (await h.client.get(f'{base}/save')).status == 405
@@ -2562,7 +2572,10 @@ class TestArchives:
                 resp = await post({'kind': 'sheet', 'ids': [5], 'options': {'separate_instances': True}})
                 assert resp.status == 200, await resp.text()
                 assert resp.headers['Content-Type'] == 'application/vnd.oasis.opendocument.spreadsheet'
-                assert resp.headers['Content-Disposition'].startswith('attachment; filename="evaluations_dhcp_')
+                # the name the agent gave, kept by the portal; the policy of a relayed answer
+                assert re.fullmatch(r'attachment; filename="evaluations_dhcp_\d{8}-\d{4}\.ods"',
+                                    resp.headers['Content-Disposition']), resp.headers['Content-Disposition']
+                assert resp.headers['Content-Security-Policy'] == RELAYED_POLICY
                 with zipfile.ZipFile(io.BytesIO(await resp.read())) as archive:
                     records = json.loads(archive.read('records.json'))
                     assert archive.read('flags.txt').decode().splitlines() == ['--separate-instances', '--lang en']
@@ -2645,6 +2658,10 @@ class TestArchives:
                 prof = who('prof', groups=TEACHERS)
                 resp = await h.client.post('/api/archives/report', json={'kind': 'sheet', 'ids': [5]}, headers={**prof, **CSRF})
                 assert resp.status == 502 and 'mock failure' in (await resp.json())['error']
+                # the error of the agent written again by the portal: JSON, no download, the policy of the pages
+                assert resp.content_type == 'application/json' and 'Content-Disposition' not in resp.headers
+                assert resp.headers['Content-Security-Policy'] != RELAYED_POLICY
+                assert resp.headers['X-Content-Type-Options'] == 'nosniff'
             lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
             assert [l['status'] for l in lines if l['event'] == 'report'] == ['502']
         run(go())
