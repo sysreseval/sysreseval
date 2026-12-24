@@ -18,7 +18,12 @@ machine fails the edge cases the question announces.
   :func:`parse_runs` reads its output back (``{key: Run}``), :func:`case_ok` judges one case;
 - :func:`check_script`: the text of a self-check command for the students (``awk-check`` in the awk labs): it
   runs their programs on the sample data of the machine and prints ``OK`` or the difference with the expected
-  output written beside them.
+  output written beside them;
+- for programs that are commands (shell scripts): *odd_files* of :func:`check_cmd` (input files whose names hold
+  blanks, a newline, a leading dash: the name travels in base64 too), its *setup* commands (run in the work
+  directory before the cases: ``chmod +x``, ``ln -s``, ``mkfifo``), and :func:`steps_cmd`: one case made of several
+  runs, each shown after a line ``== label`` and followed by its exit status (:class:`Step`,
+  :func:`steps_expected` for the expected text).
 
 The command is a pure function of its arguments (no compression: the bytes of zlib may differ from one host
 to another, and a re-evaluation finds a test of the archive by its command).  The inputs never stay on the
@@ -28,7 +33,7 @@ import base64
 import re
 import shlex
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 from sysadmin import marked_cmd, parse_marked
 
@@ -88,6 +93,35 @@ def write_file_cmd(name: str, text: str) -> str:
     return f"{mkdir}printf %s {data} | base64 -d > {name}"
 
 
+def _check_odd_name(name: str) -> str:
+    """A file of the work directory whose name may hold any character but NUL: a relative path without ``.``
+    or ``..`` component; no component ends with a newline (a command substitution would drop it)."""
+    parts = name.split("/")
+    if not name or "\0" in name or any(p in ("", ".", "..") or p.endswith("\n") for p in parts):
+        raise ValueError(f"bad file name {name!r}")
+    return name
+
+
+def _b64(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+def write_odd_file_cmd(name: str, text: str) -> str:
+    """The shell command that writes *text* into the file *name* of the current directory, whatever the name
+    holds (blanks, a newline, quotes, a leading dash, ``*``): the name travels in base64 like the text, so the
+    command stays one line of plain characters."""
+    directory = _check_odd_name(name).rpartition("/")[0]
+    mkdir = f'mkdir -p "./$(printf %s {_b64(directory)} | base64 -d)" && ' if directory else ""
+    return f'{mkdir}printf %s {_b64(text)} | base64 -d > "./$(printf %s {_b64(name)} | base64 -d)"'
+
+
+def _check_setup(command: str) -> str:
+    """A command run in the work directory before the cases: one line, like every part of a test command."""
+    if not command.strip() or "\n" in command or "@@@" in command:
+        raise ValueError(f"bad setup command {command!r}")
+    return command
+
+
 def on_terminal(command: str) -> str:
     """*command* run on a terminal of its own by ``script`` (util-linux), which prints what it writes there and
     ends with its exit status; ``stty -opost``: the ends of line stay plain newlines; ``SHELL``: the shell ``script``
@@ -111,15 +145,23 @@ def run_cmd(case: ProgramCase, timeout: int = DEFAULT_TIMEOUT, output_limit: int
 
 
 def check_cmd(files: Mapping[str, str], cases: Sequence[ProgramCase], timeout: int = DEFAULT_TIMEOUT,
-              output_limit: int = DEFAULT_OUTPUT_LIMIT, error_limit: int = DEFAULT_ERROR_LIMIT) -> str:
+              output_limit: int = DEFAULT_OUTPUT_LIMIT, error_limit: int = DEFAULT_ERROR_LIMIT,
+              odd_files: Optional[Mapping[str, str]] = None, setup: Sequence[str] = ()) -> str:
     """One shell command: a new work directory with *files* ({name: text}), every case run there (its output
     behind the markers of :func:`sysadmin.marked_cmd`, its error output under ``<key>.err``), the directory
-    removed.  Read the output with :func:`parse_runs`."""
+    removed.  Read the output with :func:`parse_runs`.
+
+    *odd_files*: more files, whose names may hold any character (:func:`write_odd_file_cmd`); *setup*: shell
+    commands run in the work directory once the files are written and before the first case (a stand-in command
+    made executable, a link, a named pipe).  Without them the command is the one of before, character for
+    character: a re-evaluation finds the tests of an archive by their command."""
     keys = [_check_key(c.key) for c in cases]
     if len(set(keys)) != len(keys):
         raise ValueError("two cases share a key")
     setup = " && ".join([f'd=$(mktemp -d {WORK_TEMPLATE})', 'cd "$d"']
-                        + [write_file_cmd(name, text) for name, text in files.items()])
+                        + [write_file_cmd(name, text) for name, text in files.items()]
+                        + [write_odd_file_cmd(name, text) for name, text in (odd_files or {}).items()]
+                        + [_check_setup(command) for command in setup])
     runs: Dict[str, str] = {}
     for case in cases:
         runs[case.key] = run_cmd(case, timeout, output_limit)
@@ -178,6 +220,69 @@ def case_ok(runs: Mapping[str, Run], case: ProgramCase) -> bool:
 
 def cases_passed(runs: Mapping[str, Run], cases: Sequence[ProgramCase]) -> int:
     return sum(1 for c in cases if case_ok(runs, c))
+
+
+# ---------------------------------------------------------------------------
+# a case made of several runs
+# ---------------------------------------------------------------------------
+
+STEP_HEAD = "== "               # before the label of a step
+STEP_STATUS = "exit status "    # before its exit status
+STEP_STDERR = "stderr: "        # before each line of its error output, when it is compared
+
+
+@dataclass(frozen=True)
+class Step:
+    """One run of a case made of several (:func:`steps_cmd`)."""
+    label: str                     # what the output calls it: "== label" (one line)
+    command: str                   # a shell command, run where the case runs
+    stderr: bool = False           # its error output is compared too: shown after the standard output
+
+
+@dataclass(frozen=True)
+class StepResult:
+    """What a step is expected to print and to return (:func:`steps_expected`)."""
+    out: str = ""
+    status: int = 0
+    err: str = ""                  # only for a step whose error output is compared
+
+
+def _step_script(step: Step) -> str:
+    if "\n" in step.label or "\n" in step.command or not step.label.strip():
+        raise ValueError(f"bad step {step.label!r}")
+    head = f"printf '%s\\n' {shlex.quote(STEP_HEAD + step.label)}"
+    last_newline = '[ -z "$(tail -c 1 "$t")" ] || echo'   # a last line without its newline still ends here
+    if step.stderr:
+        run = f'( {step.command} ) > "$t" 2> "$t.err"; s=$?; cat "$t"; {last_newline}; ' \
+              f"sed 's/^/{STEP_STDERR}/' \"$t.err\"; " + '[ -z "$(tail -c 1 "$t.err")" ] || echo'
+    else:
+        run = f'( {step.command} ) > "$t"; s=$?; cat "$t"; {last_newline}'
+    return f'{head}; {run}; echo "{STEP_STATUS}$s"'
+
+
+def steps_cmd(steps: Sequence[Step]) -> str:
+    """One command (``sh -c '...'``) that runs the *steps* in turn, in the directory it is run from, and prints
+    for each of them a line ``== label``, what it wrote on its standard output, the lines of its error output
+    behind ``stderr: `` when the step compares them (else they go to the error output of the whole command),
+    and a line ``exit status N``.  Its own status is 0: the statuses are in the text, and
+    :func:`steps_expected` writes the text to compare with."""
+    if not steps or len({s.label for s in steps}) != len(steps):
+        raise ValueError("no step, or two steps share a label")
+    script = 't=$(mktemp) || exit 2; ' + "; ".join(_step_script(s) for s in steps) + '; rm -f "$t" "$t.err"'
+    return f"sh -c {shlex.quote(script)}"
+
+
+def _lines(text: str) -> str:
+    return text if not text or text.endswith("\n") else text + "\n"
+
+
+def steps_expected(results: Sequence[Tuple[Step, StepResult]]) -> str:
+    """The text :func:`steps_cmd` prints when each step behaves as its :class:`StepResult` says."""
+    parts = []
+    for step, result in results:
+        err = "".join(STEP_STDERR + line + "\n" for line in result.err.splitlines()) if step.stderr else ""
+        parts.append(f"{STEP_HEAD}{step.label}\n{_lines(result.out)}{err}{STEP_STATUS}{result.status}\n")
+    return "".join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -260,22 +365,31 @@ _ON_TERMINAL = r'''on_terminal() {  # a program run on a terminal of its own: it
 '''
 
 
+def _terminal_words(command: str) -> str:
+    """The command of a terminal entry as the words given to on_terminal(): plain words as they are; any other
+    command as one quoted word, which the shell of the terminal reads as one simple command (``bash -c '...'``:
+    the redirections of on_terminal() apply to it)."""
+    if not command.strip() or "\n" in command:
+        raise ValueError(f"bad command of a terminal entry {command!r}")
+    return command if _PLAIN_RE.fullmatch(command) else shlex.quote(command)
+
+
 def check_script(entries: Sequence[CheckEntry], command_name: str = "awk-check",
                  expected_dir: str = "/root/awk/expected") -> str:
     """The text of the self-check command of a machine (POSIX sh).  With no argument it checks every entry,
     else the names given; it exits 1 when one is missing or different.  An exact entry is compared as it is
     printed (a missing newline at the very end counts there, as ``cmp`` sees it).  A terminal entry is run on a
-    terminal of its own: its command is plain words (nothing to quote)."""
+    terminal of its own: its command is plain words, or one simple command with quoted words (``bash -c 'a; b'``:
+    several runs on the same terminal), on one line."""
     names = [e.name for e in entries]
     if len(set(names)) != len(names) or not all(_NAME_RE.fullmatch(n) for n in names):
         raise ValueError(f"bad names {names!r}")
-    if any(e.terminal and not _PLAIN_RE.fullmatch(e.command) for e in entries):
-        raise ValueError("the command of a terminal entry holds a character to quote")
     lines = []
     for e in entries:
         compare = "exact" if e.exact else "no" if e.ordered else "yes"  # no / yes: sorted (the first form)
         lines.append("check " + " ".join(shlex.quote(x) for x in (
-            e.name, e.program, e.expected, compare, str(int(e.status)))) + " " + "on_terminal " * e.terminal + e.command)
+            e.name, e.program, e.expected, compare, str(int(e.status)))) + " "
+            + (f"on_terminal {_terminal_words(e.command)}" if e.terminal else e.command))
     exact = [e.name for e in entries if e.exact]
     if exact and len(exact) == len(entries):
         comparison = "The outputs are compared as they are: empty lines and blanks at the end of a line count."

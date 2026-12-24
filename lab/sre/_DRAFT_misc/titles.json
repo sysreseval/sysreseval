@@ -32,6 +32,8 @@
     "linux-packages.py": 6,
     "linux-processes.py": 48,
     "linux-scheduling.py": 36,
+    "linux-scripting1.py": 4,
+    "linux-scripting2.py": 14,
     "linux-shell.py": 2,
     "linux-users.py": 3,
     "mail1.py": 60,
@@ -238,6 +240,12 @@
     "linux-scheduling.py": [
       "en",
       "fr"
+    ],
+    "linux-scripting1.py": [
+      "en"
+    ],
+    "linux-scripting2.py": [
+      "en"
     ],
     "linux-shell.py": [
       "en",
@@ -455,6 +463,12 @@
   "linux-shell.py": {
     "en": "Linux shell: finding your way and finding things",
     "fr": "Le shell Linux : se repérer et trouver"
+  },
+  "linux-scripting1.py": {
+    "en": "Shell scripting 1: arguments, tests, loops and expansions"
+  },
+  "linux-scripting2.py": {
+    "en": "Shell scripting 2: functions, robust scripts and scheduled runs"
   },
   "awk1.py": {
     "en": "awk 1: fields, patterns, computing and arrays",
