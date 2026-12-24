@@ -2,9 +2,12 @@
 
 Covers who may run which action, how the student login is resolved, when a
 process counts as "launched by sudo" (student path) versus an admin working in
-a ``sudo -i`` shell, and the sre-wrapper ancestry walk against a fake /proc.
+a ``sudo -i`` shell, the time zone of that path (the host's, never the caller's
+``TZ``), and the sre-wrapper ancestry walk against a fake /proc.
 """
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -199,6 +202,61 @@ class TestLaunchedBySudo:
         assert not access.launched_by_sudo({'SUDO_USER': 'alice'}, f'{sre_dir}/sbin/sre')
         assert not access.launched_by_sudo({'SUDO_USER': 'alice', 'SUDO_COMMAND': ''},
                                            f'{sre_dir}/sbin/sre')
+
+
+class TestTheTimeZoneOfTheHost:
+    """sudo keeps the ``TZ`` of the caller, and the times of an exam, the names of the archives
+    and the count of the self-evaluations are local times: on the student path ``sre`` takes the
+    zone of the host before it reads a time."""
+
+    #: prints the offset of the local time (seconds east of UTC), as `time` and as `datetime` give
+    #: it, before and after the call
+    CHILD = (
+        "import os, time\n"
+        "from datetime import datetime\n"
+        "from SRE import access\n"
+        "def offsets():\n"
+        "    return time.localtime().tm_gmtoff, int(datetime.now().astimezone().utcoffset().total_seconds())\n"
+        "print(*offsets())\n"
+        "access.use_host_time_zone(os.environ)\n"
+        "print(*offsets())\n"
+        "print('TZ' in os.environ)\n"
+    )
+
+    def test_the_zone_of_the_caller_is_dropped_then_the_zone_read_again(self):
+        seen = []
+        env = {'TZ': 'AAA-12', 'LANG': 'C'}
+        access.use_host_time_zone(env, tzset=lambda: seen.append(dict(env)))
+        assert env == {'LANG': 'C'} and seen == [{'LANG': 'C'}]
+
+    def test_without_a_zone_of_the_caller(self):
+        seen = []
+        env = {'LANG': 'C'}
+        access.use_host_time_zone(env, tzset=lambda: seen.append(dict(env)))
+        assert env == {'LANG': 'C'} and seen == [{'LANG': 'C'}]
+
+    def _child(self, tmp_path, zone):
+        script = tmp_path / 'child.py'
+        script.write_text(self.CHILD)
+        env = {k: v for k, v in os.environ.items() if k != 'TZ'}
+        env['PYTHONPATH'] = os.path.dirname(os.path.dirname(access.__file__))
+        if zone is not None:
+            env['TZ'] = zone
+        out = subprocess.run([sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=60)
+        assert out.returncode == 0, out.stderr
+        before, after, kept = out.stdout.splitlines()
+        return [int(n) for n in before.split()], [int(n) for n in after.split()], kept
+
+    @pytest.mark.parametrize('zone, offset', [('AAA-12', 12 * 3600), ('AAA+11', -11 * 3600),
+                                              ('BBB-5:45', 5 * 3600 + 45 * 60)])
+    def test_in_a_real_process(self, tmp_path, zone, offset):
+        """A zone written as an offset, what sudo lets through: the clock of the process is moved
+        by it, then is the one of the host again, for `time` and for `datetime`."""
+        host, host_after, _ = self._child(tmp_path, None)
+        assert host == host_after and host[0] == host[1]
+        before, after, kept = self._child(tmp_path, zone)
+        assert before == [offset, offset]
+        assert after == host and kept == 'False'
 
 
 def _fake_proc(root, procs):

@@ -553,6 +553,12 @@ if '--version' in sys.argv[1:]:
     print(params.sre_version)
     sys.exit(0)
 
+# Student path (sudo ran sre itself, through sre-wrapper): the clock of every command is the
+# host's.  sudo lets the TZ of the caller through, and the times of an exam, the names of the
+# archives and the count of the self-evaluations are local times.  Before anything reads one.
+if access.launched_by_sudo(os.environ, params.sre_exe):
+    access.use_host_time_zone(os.environ)
+
 uid = os.geteuid()
 if not access.is_allowed_user(uid, set(os.getgroups()) | {os.getegid()},
                               sre_uid=params.sre_uid,

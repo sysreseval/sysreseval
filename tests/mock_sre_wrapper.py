@@ -39,6 +39,52 @@ def _log(msg: str):
 INFO_JSON_NAME = "info.json"
 SEP = "@@@"
 
+#: seconds before `start_after` from which the real `sre pre-start-exam` serves a student
+#: (params.max_duration_between_exam_pre_start_and_start)
+PRE_START_WINDOW = 60
+#: what a line of the log starts with, after its date, when a command came before its time
+REFUSED = "REFUSED"
+NOT_OPEN = "you're not allowed to run this command before the time of the exam"
+TIME_UNREADABLE = "the time of the exam cannot be read"
+
+
+class Refused(Exception):
+    """The real `sre` would end this command of a student with an error."""
+
+
+def refusal(exam_data, pre_start: bool, now: datetime.datetime | None = None) -> str:
+    """Why the real `sre` refuses `pre-start-exam` (*pre_start*) or `start-exam` to a student for
+    the exam of *exam_data*, '' when it does not: the rule of `utils.exam_start_refusal()` written
+    again (this script imports nothing of SRE; tests/test_exam_start_time.py keeps the two
+    equal).  The GUI is meant never to run a command that is refused: a series whose log has a
+    refused call fails."""
+    if not isinstance(exam_data, dict):
+        return TIME_UNREADABLE
+    if "started_at" in exam_data or "start_after" not in exam_data:
+        return ''
+    if pre_start and exam_data.get("pre_start_date"):
+        return ''
+    try:
+        opens_at = datetime.datetime.fromisoformat(exam_data["start_after"])
+        if opens_at.tzinfo is not None:
+            opens_at = opens_at.astimezone().replace(tzinfo=None)
+    except (ValueError, TypeError):
+        return TIME_UNREADABLE
+    if pre_start:
+        opens_at -= datetime.timedelta(seconds=PRE_START_WINDOW)
+    return NOT_OPEN if (now or datetime.datetime.now()) < opens_at else ''
+
+
+def _not_before_the_exam(exam_data, pre_start: bool):
+    reason = refusal(exam_data, pre_start)
+    if reason:
+        raise Refused(reason)
+
+
+def refused_calls(log_text: str) -> list[str]:
+    """The lines of the log *log_text* that tell a command refused."""
+    return [line for line in log_text.splitlines() if f"] {REFUSED} " in line]
+
 
 def _read_exam() -> dict:
     return json.loads(EXAM_JSON.read_text())
@@ -113,6 +159,7 @@ def _stop_project(project_dir: Path):
 
 def cmd_pre_start_exam():
     exam_data = _read_exam()
+    _not_before_the_exam(exam_data, pre_start=True)
     labs = exam_data.get("labs", [])
     # labs entries are [lab_cli_arg, flavor] pairs (flavor may be None)
     lab_cli_args = [entry[0] if isinstance(entry, list) else entry for entry in labs]
@@ -143,6 +190,7 @@ def cmd_pre_start_exam():
 
 def cmd_start_exam():
     exam_data = _read_exam()
+    _not_before_the_exam(exam_data, pre_start=False)
     if "started_at" in exam_data:
         return
     if "pre_start_date" not in exam_data:
@@ -216,6 +264,10 @@ def main():
             print(f"mock_sre_wrapper: unknown subcommand {subcommand!r}", file=sys.stderr)
             sys.exit(1)
         _log(f"done: {subcommand}")
+    except Refused as e:
+        _log(f"{REFUSED} {subcommand}: {e}")
+        print(f"sre: {e}", file=sys.stderr)
+        sys.exit(1)
     except Exception as e:
         _log(f"ERROR in {subcommand}: {e}")
 

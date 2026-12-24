@@ -27,6 +27,7 @@ Who reaches ``sre`` and how
 """
 import os
 import re
+import time
 
 #: Read-only archive tools an admin may run without being root or the sre user (``report``: the
 #: sheet / outline of the web front-end, fed with JSON records on stdin).
@@ -92,6 +93,22 @@ def launched_by_sudo(env, sre_exe):
         return False
     cmd = env.get('SUDO_COMMAND', '').split(' ', 1)[0]
     return bool(cmd) and os.path.realpath(cmd) == os.path.realpath(sre_exe)
+
+
+def use_host_time_zone(env, tzset=time.tzset):
+    """Student path: the local time of the process becomes the host's, whatever the caller's
+    ``TZ`` says.
+
+    sudo keeps ``TZ`` (it only refuses a value that is a path outside the zone files, or one
+    with ``..``, blanks or too many characters): a zone written as an offset, ``TZ=AAA-12``,
+    reaches ``sre``.  The times of an exam (``start_after``, ``started_at``, the time left),
+    the names and dates of the archives and the count of the self-evaluations of an exam are
+    local times: with a zone of their own a student would move every one of them.  ``sre``
+    calls this first thing when sudo ran it; *env* is its environment, *tzset* what makes the
+    C library read the zone again (``time.tzset``: without it the zone read when the
+    interpreter started would stay)."""
+    env.pop('TZ', None)
+    tzset()
 
 
 def _parent_pid(status_path):

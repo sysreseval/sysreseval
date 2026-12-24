@@ -173,6 +173,56 @@ def exam_is_running(exam_data: dict | None, now: datetime | None = None) -> bool
     return remaining is not None and remaining > 0
 
 
+#: what `sre pre-start-exam` and `sre start-exam` answer a student before the time of the exam
+EXAM_NOT_OPEN = "you're not allowed to run this command before the time of the exam"
+#: and when the file of the exam does not tell that time
+EXAM_TIME_UNREADABLE = "the time of the exam cannot be read"
+
+
+def exam_start_refusal(exam_data, *, pre_start: bool, now: datetime | None = None) -> str:
+    """Why a student may not run ``sre pre-start-exam`` (*pre_start*) or ``sre start-exam`` now
+    for the exam of *exam_data* (the content of exam.json); ``''`` when they may.
+
+    The rule is the one of the Qt GUI, which runs both commands by itself (``MainWindow``:
+    ``_maybe_pre_start``, ``_maybe_start_exam``, ``_maybe_pre_start_for_labs_change``): a command
+    the GUI launches is never refused, and a student who types it gets nothing the GUI would not
+    give at that moment.  The labs of the exam start a minute before ``start_after``
+    (``params.max_duration_between_exam_pre_start_and_start``), the exam starts at ``start_after``.
+
+    * an exam that has started (``started_at``), or that names no ``start_after`` (it opens at
+      once): nothing is refused;
+    * ``pre-start-exam`` once a pre-start has run for this start (``pre_start_date``, removed by
+      ``sre set-exam --start-after``): allowed, the GUI runs it again when the labs change, also
+      after the web site moved the start; the projects of the exam are there already;
+    * a ``start_after`` that cannot be read, a content that is no object: refused.
+
+    The times are read as the GUI reads them: local without an offset, an offset obeyed."""
+    if not isinstance(exam_data, dict):
+        return EXAM_TIME_UNREADABLE
+    if params.exam_started_at in exam_data or params.exam_start_after not in exam_data:
+        return ''
+    if pre_start and exam_data.get(params.exam_pre_start_date):
+        return ''
+    try:
+        opens_at = datetime.fromisoformat(exam_data[params.exam_start_after])
+        if opens_at.tzinfo is not None:
+            opens_at = opens_at.astimezone().replace(tzinfo=None)
+    except (ValueError, TypeError):
+        return EXAM_TIME_UNREADABLE
+    if pre_start:
+        opens_at -= timedelta(seconds=params.max_duration_between_exam_pre_start_and_start)
+    return EXAM_NOT_OPEN if (now or datetime.now()) < opens_at else ''
+
+
+def user_not_allowed_before_the_exam(exam_data, *, pre_start: bool):
+    """Ends the command of a student for which :func:`exam_start_refusal` has a reason.  A
+    privileged caller is never refused: root starts the labs of an exam when it wants."""
+    if in_user_mode():
+        refusal = exam_start_refusal(exam_data, pre_start=pre_start)
+        if refusal:
+            error_quit(refusal)
+
+
 def should_record_sessions(module_rvlab):
     """Return whether sessions should be recorded.
     In exam mode, uses exam.json's record_sessions field exclusively.

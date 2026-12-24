@@ -9,17 +9,20 @@ The effective uid, the privilege drops and the actions are replaced by recorders
 started.
 """
 import importlib
+import json
 import os
 import re
 import runpy
 import sys
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from SRE import params, save_store, utils_privileges
+from SRE import access, params, save_store, utils, utils_privileges
 from SRE.engine import docker_store
 
 SRE_PY = Path(__file__).parent.parent / 'src' / 'sre.py'
@@ -714,6 +717,128 @@ class TestRefusals:
         result = sre_cli(['--user', 'stop-all'], real=('action_stop_all',))
         assert result.code == 1 and result.events == ['temporary drop']
         assert 'not allowed to run this command in exam mode' in capsys.readouterr().err
+
+
+class _Zones:
+    """The time zone of this process during a test: the one of the host (no ``TZ``), then the
+    one a student would give it; the zone of before is put back by the fixture."""
+
+    def __init__(self):
+        self.before = os.environ.get('TZ')
+        os.environ.pop('TZ', None)
+        time.tzset()                            # what `sre` takes on the student path
+        self.host_offset = time.localtime().tm_gmtoff
+
+    def student(self, hours: int) -> str:
+        """A ``TZ`` whose clock is *hours* ahead of the host's, written as an offset (what sudo
+        lets through); set in the environment and taken by the process."""
+        east = self.host_offset + hours * 3600
+        sign = '-' if east >= 0 else '+'        # POSIX counts west of Greenwich
+        zone = f'AAA{sign}{abs(east) // 3600}:{abs(east) % 3600 // 60:02d}'
+        os.environ['TZ'] = zone
+        time.tzset()
+        return zone
+
+    def back(self):
+        if self.before is None:
+            os.environ.pop('TZ', None)
+        else:
+            os.environ['TZ'] = self.before
+        time.tzset()
+
+
+@pytest.fixture
+def zones():
+    z = _Zones()
+    yield z
+    z.back()
+
+
+class TestTheClockOfAStudent:
+    """sudo keeps the ``TZ`` of the caller.  On the student path (sudo ran sre itself, through
+    sre-wrapper) the entry takes the zone of the host before anything reads a time; root's own
+    call and the web agent's keep their environment."""
+
+    @pytest.fixture
+    def by_sudo(self, monkeypatch):
+        """The environment sudo gives `sre` when sre-wrapper runs it for the student etudiant."""
+        monkeypatch.setenv('SUDO_USER', 'etudiant')
+        monkeypatch.setenv('USER_USERNAME', 'etudiant')
+        monkeypatch.setenv('SUDO_COMMAND', f'{params.sre_exe} --user stop-all')
+        monkeypatch.setattr(access, 'launched_from_wrapper', lambda wrapper, ppid, **kwargs: True)
+
+    @pytest.fixture
+    def asked(self, monkeypatch, mock_sre_args):
+        """The calls of ``access.use_host_time_zone`` (which still does its work): whether the
+        zone of the caller was there, whether the arguments were read already."""
+        calls = []
+        real = access.use_host_time_zone
+
+        def spy(env, *args, **kwargs):
+            calls.append({'environment': env is os.environ, 'zone': env.get('TZ'),
+                          'before the arguments': params.SRE.args is mock_sre_args})
+            real(env, *args, **kwargs)
+        monkeypatch.setattr(access, 'use_host_time_zone', spy)
+        return calls
+
+    def test_the_zone_of_the_caller_is_dropped_first(self, sre_cli, by_sudo, asked, zones):
+        zone = zones.student(5)
+        result = sre_cli(['--user', 'stop-all'])
+        assert result.code == 0 and result.events == ['temporary drop', 'action_stop_all']
+        assert asked == [{'environment': True, 'zone': zone, 'before the arguments': True}]
+        assert 'TZ' not in os.environ and time.localtime().tm_gmtoff == zones.host_offset
+
+    @pytest.mark.parametrize('environment, argv', [
+        ({}, ['stop-all']),                                                           # root at the host
+        ({'SUDO_USER': 'admin', 'SUDO_COMMAND': '/bin/bash'}, ['stop-all']),          # in a `sudo -i` shell
+        ({'SUDO_USER': 'etudiant', 'USER_USERNAME': 'etudiant', 'SRE_ORIGIN': 'web'},
+         ['--user', 'stop-all']),                                                     # the web agent
+    ])
+    def test_not_for_a_caller_that_is_no_student_at_the_host(self, sre_cli, monkeypatch, asked, zones,
+                                                             environment, argv):
+        for name, value in environment.items():
+            monkeypatch.setenv(name, value)
+        zone = zones.student(5)
+        result = sre_cli(argv)
+        assert result.code == 0 and result.events[-1] == 'action_stop_all'
+        assert asked == [] and os.environ['TZ'] == zone
+        assert time.localtime().tm_gmtoff == zones.host_offset + 5 * 3600
+
+    @pytest.fixture
+    def exam_in_three_hours(self, tmp_pub_dir, monkeypatch, zones):
+        """An exam that starts in three hours on the clock of the host, and a student whose
+        zone is five hours ahead: on their clock the exam began two hours ago.  Returns what the
+        real `pre-start-exam` started."""
+        from SRE.command import pre_start_exam
+        start_after = datetime.now() + timedelta(hours=3)
+        path = Path(params.sre_pub_dir) / params.exam_json_name
+        path.write_text(json.dumps({params.exam_labs: [['sre/dhcp.py', None]],
+                                    params.exam_start_after: start_after.isoformat(timespec='seconds')}))
+        zones.student(5)
+        assert datetime.now() > start_after + timedelta(hours=1)
+        started = []
+        monkeypatch.setattr(pre_start_exam, 'do_action_start', lambda lab_cli_arg, **kwargs: started.append(lab_cli_arg))
+        monkeypatch.setattr(pre_start_exam, 'stop_running_lab', lambda *args, **kwargs: [])
+        return started
+
+    @pytest.mark.parametrize('command', ['pre-start-exam', 'start-exam'])
+    def test_a_zone_of_their_own_does_not_start_the_exam(self, sre_cli, by_sudo, exam_in_three_hours, capsys,
+                                                         command):
+        """Finding C2 with the caller's clock (C4): the exam commands of a student are refused
+        before the time of the host, whatever their ``TZ`` says."""
+        path = Path(params.sre_pub_dir) / params.exam_json_name
+        before = path.read_bytes()
+        result = sre_cli(['--user', command], real=('action_pre_start_exam', 'action_start_exam'))
+        assert result.code == 1 and result.events == ['temporary drop']
+        assert capsys.readouterr().err == f'sre: {utils.EXAM_NOT_OPEN}\n'
+        assert exam_in_three_hours == [] and path.read_bytes() == before
+
+    def test_it_would_with_the_zone_of_the_caller(self, sre_cli, by_sudo, exam_in_three_hours, monkeypatch):
+        """The same call when the entry keeps the zone it was given: the labs of the exam start.
+        What the test above shows is the zone taken at the entry, not a refusal of another kind."""
+        monkeypatch.setattr(access, 'use_host_time_zone', lambda env, *args, **kwargs: None)
+        result = sre_cli(['--user', 'pre-start-exam'], real=('action_pre_start_exam',))
+        assert result.code == 0 and exam_in_three_hours == ['sre/dhcp.py']
 
 
 class TestEngineErrors:

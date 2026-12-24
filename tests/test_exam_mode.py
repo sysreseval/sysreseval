@@ -41,6 +41,8 @@ from pathlib import Path
 
 from SRE import params, procscan
 
+import mock_sre_wrapper
+
 # ---------------------------------------------------------------------------
 # Timing constants
 # ---------------------------------------------------------------------------
@@ -410,6 +412,31 @@ class ExamTestHarness:
         with self._events_lock:
             return list(self.events)
 
+    def wrapper_log_size(self) -> int:
+        """Where the log of the mock wrapper ends now (a series never empties it)."""
+        try:
+            return (self.pub_dir / "mock_wrapper.log").stat().st_size
+        except OSError:
+            return 0
+
+    def refused_calls(self, since: int = 0) -> list[str]:
+        """The commands of the GUI the mock wrapper refused after the first *since* bytes of its
+        log, as the real `sre` refuses a student who runs `pre-start-exam` or `start-exam` before
+        the time of the exam.  The GUI is meant to run neither too early: none is expected."""
+        try:
+            with open(self.pub_dir / "mock_wrapper.log", "rb") as f:
+                f.seek(since)
+                text = f.read().decode(errors="replace")
+        except OSError:
+            return []
+        return mock_sre_wrapper.refused_calls(text)
+
+    def no_refused_call(self, since: int = 0):
+        refused = self.refused_calls(since)
+        if refused:
+            raise AssertionError("the GUI ran a command the real sre refuses to a student:\n  "
+                                 + "\n  ".join(refused))
+
 
 # ---------------------------------------------------------------------------
 # Scenario runners
@@ -423,8 +450,10 @@ def run_scenario(name: str, fn, harness: ExamTestHarness):
     harness.stop_sysreseval()
     harness.clean()
     print(f"\n=== {name} ===")
+    log_before = harness.wrapper_log_size()
     try:
         fn(harness)
+        harness.no_refused_call(log_before)
         print(f"[{PASS}] {name}")
         return True
     except AssertionError as e:

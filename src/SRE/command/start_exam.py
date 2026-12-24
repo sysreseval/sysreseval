@@ -3,7 +3,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import params
-from ..utils import error_quit, user_not_allowed
+from ..utils import error_quit, user_not_allowed, user_not_allowed_before_the_exam
 from .pre_start_exam import action_pre_start_exam
 
 
@@ -15,6 +15,9 @@ def action_start_exam():
         exam = json.loads(exam_path.read_text())
     except Exception as e:
         error_quit(f"Failed to read exam.json: {e}")
+    # A student who types the command before `start_after` would start the clock of the exam,
+    # and its labs with it: refused before anything is started or written.
+    user_not_allowed_before_the_exam(exam, pre_start=False)
     if params.exam_started_at in exam:
         return
     if params.exam_pre_start_date not in exam:

@@ -5,7 +5,8 @@ from pathlib import Path
 
 from .stop import stop_running_lab
 from .. import params
-from ..utils import error_quit, user_not_allowed, cannot_remove_message, in_user_mode
+from ..utils import (error_quit, user_not_allowed, cannot_remove_message, in_user_mode,
+                     user_not_allowed_before_the_exam)
 from ..common import project_accessible
 from .start import do_action_start
 
@@ -50,9 +51,16 @@ def action_pre_start_exam():
     if not exam_path.exists():
         error_quit(f"{params.exam_json_name} not found in sre_pub_dir; run 'sre set-exam' first")
 
+    try:
+        exam_data = json.loads(exam_path.read_text())
+    except (OSError, ValueError) as e:
+        error_quit(f"Failed to read {params.exam_json_name}: {e}")
+    # A student who types the command gets the labs of the exam when the GUI would start them,
+    # not before: nothing is stopped, started nor written for a call that comes too early.
+    user_not_allowed_before_the_exam(exam_data, pre_start=True)
+
     Path(params.sre_projects_dir).mkdir(parents=True, exist_ok=True)
 
-    exam_data = json.loads(exam_path.read_text())
     # Convert CLI args (with /) to internal lab_names (with @) for comparison with _get_running_labs()
     allowed_lab_names = {
         params.get_lab_name_from_cli_arg(lab, is_path=lab.startswith('/'))

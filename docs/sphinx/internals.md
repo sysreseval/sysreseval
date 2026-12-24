@@ -331,6 +331,8 @@ The course of a lab and its question texts may hold the plain-text markers of `S
 | Unknown `__type__` deserialization | `Data0.from_dict()` / `unpack()` / `Flavor0` raise `ValueError` |
 | Single GUI instance | PID file at `/tmp/sysreseval-{uid}.pid` kills the previous instance |
 | Student command restrictions | `user_not_allowed()` / `user_not_allowed_in_exam_mode()` |
+| The exam before its time | `user_not_allowed_before_the_exam()`: in user mode `pre-start-exam` and `start-exam` refuse what the GUI would not run at that moment (`utils.exam_start_refusal()`), before anything is stopped, started or written |
+| The clock of a student's command | `access.use_host_time_zone()`: when sudo ran `sre`, the `TZ` of the caller (which sudo lets through) is dropped at the entry, before a time is read: exam times, archive names and the count of self-evaluations are in the zone of the host |
 | Project ownership | In user mode `utils.resolve_running_lab_name()` only resolves the projects of `common.project_accessible()` (`access.may_access_project()`: the caller's own and those of root / the `sre` user; `params.check_project_owner`); the GUI lists the same projects (`sysreseval.util.visible_projects()`); `sre wipe` and `sre wipe-local` (the projects whose origin file says `local`) are privileged only and `sre stop-all` stops the accessible projects |
 | State access control | `@sre_state(user_allowed=False)` blocks students from re-applying protected states |
 | Switch console | In user mode only the commands of `params.switch_user_commands` are sent to a managed switch (no port creation / removal, plugin loading, shutdown); `allow_connection` closes a console; the management socket itself is not readable by students |

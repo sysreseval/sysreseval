@@ -599,9 +599,15 @@ What the web agent runs for the **Reports** of the Archives page of the portal: 
 
 Stops non-exam projects, then starts all exam labs so images are pre-pulled. Called by the GUI ~60 s before `start_after`. In user mode with `params.check_project_owner` on, the projects of the other users of the host are stopped too, whatever their lab (the GUI only counts the caller's own tabs), and an exam lab is started unless the caller, or root, already runs one.
 
+**Not before its time for a student.** In user mode (a student through `sre-wrapper`, from the GUI or typed in a terminal) the command is refused until `params.max_duration_between_exam_pre_start_and_start` seconds (60) before `start_after`: `sre: you're not allowed to run this command before the time of the exam`, exit status 1, nothing stopped, started nor written. Otherwise a student would get the labs of the exam, and their subject, as soon as `exam.json` is there. It is not refused once the exam has started (`started_at`), for an exam without `start_after` (it opens at once), nor once a pre-start has run for this start (`pre_start_date`: the GUI runs the command again when the labs of the exam change, and the projects are there already). A `start_after` that cannot be read refuses. The rule is the one the GUI follows by itself (`utils.exam_start_refusal()`), so a call of the GUI is never refused; root and the `sre` user start the labs when they want.
+
 ### `sre start-exam`
 
 Stamps `started_at` in `exam.json`. Called by the GUI once `now ≥ start_after`.
+
+In user mode the command is refused before `start_after`, with the same message and nothing written: a student cannot start the clock of the exam early. It does nothing, as before, for an exam that has started.
+
+**The clock of a student's command.** `sudo` lets the `TZ` variable of the caller through. When `sudo` ran `sre` (the student path), `sre` drops that variable first thing and takes the time zone of the host (`/etc/localtime`): the times of an exam, the names and dates of the archives and the count of the self-evaluations of an exam are local times, and are never those of a zone the student chose. Root's own commands and those of the web agent keep their environment.
 
 ### `sre eval-exam`
 

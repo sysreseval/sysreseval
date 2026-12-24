@@ -921,10 +921,12 @@ SCENARIOS = {
 def run_scenario(name: str, fn, stage: Stage) -> bool:
     stage.reset()
     print(f"\n=== {name} ===", flush=True)
+    log_before = stage.h.wrapper_log_size()
     try:
         fn(stage)
         if stage.web.failures:
             raise AssertionError("the portal's side failed:\n" + stage.web.failures[-1])
+        stage.h.no_refused_call(log_before)
         print(f"[{PASS}] {name}", flush=True)
         return True
     except AssertionError as e:
