@@ -380,6 +380,13 @@ class TestGradeLines:
         (('extra', 1, 1), {'part': 'P', 'scope': 'exo-eval only', 'bonus': True},
          'grade - [P] extra : 1 / 1 (bonus, exo-eval only)\n'),
         (('plain', 1, 1), {'bonus': False}, 'grade - plain : 1 / 1\n'),
+        # what the hints of the element cost (hint_penalties.log_note), last of the notes
+        (('gw', 4, 4), {'hints': 'hints: self -20% = -0.8, exo -35% = -1.4'},
+         'grade - gw : 4 / 4 (hints: self -20% = -0.8, exo -35% = -1.4)\n'),
+        (('extra', 1, 1), {'part': 'P', 'scope': 'exo-eval only', 'bonus': True, 'hints': 'hints: exo -0.5 = -0.5'},
+         'grade - [P] extra : 1 / 1 (bonus, exo-eval only, hints: exo -0.5 = -0.5)\n'),
+        (('free', 1, 1), {'hints': None}, 'grade - free : 1 / 1\n'),
+        (('free', 1, 1), {'hints': ''}, 'grade - free : 1 / 1\n'),
     ])
     def test_format_grade(self, args, kwargs, expected):
         assert format_grade(*args, **kwargs) == expected

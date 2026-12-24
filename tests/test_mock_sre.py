@@ -1526,3 +1526,116 @@ class TestHints:
         completed = hint(pub, project, TEXT_QUESTION, 1, env={**HINTS, 'MOCK_FAIL': 'hint'})
         assert completed.returncode == 1 and b'mock failure' in completed.stderr
         assert hint_counts(pub, project)[TEXT_QUESTION] == (2, 0)
+
+
+# ---------------------------------------------------------------------------------------------
+# hints that cost points (MOCK_HINT_PENALTIES)
+# ---------------------------------------------------------------------------------------------
+
+COSTLY = {'MOCK_HINTS': '1', 'MOCK_HINT_PENALTIES': '1'}
+ELEMENT_KEYS = {'title', 'max_grade', 'grade', 'grade_letter', 'description', 'scope', 'grade_part', 'bonus'}
+
+
+def penalty(kind: str, value: float, removed: float) -> dict:
+    return {params.hint_penalty_kind_keyword: kind, params.hint_penalty_value_keyword: value,
+            params.hint_penalty_points_keyword: removed}
+
+
+def evaluation(pub, project, *args, user=True, env=COSTLY) -> dict:
+    completed = run_mock(pub, 'eval', *args, project, user=user, extra_env=env)
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
+def penalties_of(elements) -> list:
+    return [element.get(params.hint_penalty_keyword) for element in elements]
+
+
+class TestHintPenalties:
+    """The stub lab whose hints cost points: the keys and the figures of a real lab that sets
+    `hint_penalties` (the fake computes them with the real `SRE.hint_penalties`); the numbers
+    below are counted by hand."""
+
+    PERCENT, POINTS = params.hint_penalty_percent, params.hint_penalty_points_keyword
+
+    def test_the_cost_of_each_question_in_info_json(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
+        costs = {q['question_hash']: q.get(params.info_hint_costs_keyword) for q in info_of(pub, project)['questions']}
+        assert costs == {
+            TEXT_QUESTION: {'self': [[[self.PERCENT, 10, 1]], [[self.PERCENT, 20, 1]]],
+                            'exo': [[[self.PERCENT, 20, 1]], [[self.PERCENT, 50, 1]]]},
+            FORM_QUESTION: {'self': [[[self.POINTS, 0.5, 1]]], 'exo': [[[self.POINTS, 0.5, 1]]]}}
+        # still there once a hint is taken (info.json is written again)
+        assert hint(pub, project, TEXT_QUESTION, 1, env=COSTLY).returncode == 0
+        assert {q['question_hash']: q.get(params.info_hint_costs_keyword)
+                for q in info_of(pub, project)['questions']} == costs
+
+    @pytest.mark.parametrize('env', [None, HINTS, {'MOCK_HINT_PENALTIES': '1'}])
+    def test_nothing_without_both_variables(self, pub, env):
+        """Free hints, or no hint at all: no cost in info.json, the grade elements of before."""
+        project = start_project(pub, FIRST_LAB, extra_env=env)
+        assert all(params.info_hint_costs_keyword not in q for q in info_of(pub, project)['questions'])
+        result = evaluation(pub, project, '--auto-eval', env=env)
+        assert all(set(element) == ELEMENT_KEYS for element in result['grades'])
+        assert result['mark'] == 18.0
+        raw = read_archive(str(next((pub / 'archives').iterdir())))
+        assert all(set(element) == ELEMENT_KEYS for element in raw['grade_list'])
+
+    def test_no_hint_taken(self, pub):
+        """The two elements that name a question have a rule, which removes nothing yet."""
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
+        result = evaluation(pub, project, '--auto-eval')
+        assert penalties_of(result['grades']) == [
+            {'self': penalty(self.PERCENT, 0, 0), 'exo': penalty(self.PERCENT, 0, 0)},
+            {'self': penalty(self.POINTS, 0, 0), 'exo': penalty(self.POINTS, 0, 0)},
+            None]
+        assert [set(element) - ELEMENT_KEYS for element in result['grades']] == [
+            {params.hint_penalty_keyword}, {params.hint_penalty_keyword}, set()]
+        assert [element['grade'] for element in result['grades']] == [2, 1.5, 1]
+        assert result['mark'] == 18.0
+
+    def test_the_penalties_of_the_hints_taken(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
+        assert hint(pub, project, TEXT_QUESTION, 1, env=COSTLY).returncode == 0
+        assert hint(pub, project, FORM_QUESTION, 1, env=COSTLY).returncode == 0
+        own = evaluation(pub, project, '--auto-eval')
+        expected = [
+            {'self': penalty(self.PERCENT, 10, 0.2), 'exo': penalty(self.PERCENT, 20, 0.4)},
+            {'self': penalty(self.POINTS, 0.5, 0.5), 'exo': penalty(self.POINTS, 0.5, 0.5)},
+            None]
+        assert penalties_of(own['grades']) == expected
+        # the grades are those obtained; the mark counts what the hints removed
+        assert [element['grade'] for element in own['grades']] == [2, 1.5, 1]
+        assert own['mark'] == pytest.approx(20 * (1.8 + 1 + 1) / 5)                # 15.2
+        (archive,) = (pub / 'archives').iterdir()
+        raw = read_archive(str(archive))
+        assert penalties_of(raw['grade_list']) == expected
+        assert (raw['total_grade_self_eval'], raw['total_max_self_eval']) == (3.8, 5)
+        assert (raw['total_grade_exo_eval'], raw['total_max_exo_eval']) == (3.6, 5)
+        archive.unlink()
+        # the instructor's evaluation: the same elements, the mark of its own penalties
+        theirs = evaluation(pub, project, user=False)
+        assert penalties_of(theirs['grades']) == expected
+        assert theirs['mark'] == pytest.approx(20 * (1.6 + 1 + 1) / 5)             # 14.4
+
+    def test_the_second_level_is_the_whole_penalty(self, pub):
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
+        for level in (1, 2):
+            assert hint(pub, project, TEXT_QUESTION, level, env=COSTLY).returncode == 0
+        result = evaluation(pub, project, user=False)
+        assert penalties_of(result['grades'])[0] == {'self': penalty(self.PERCENT, 20, 0.4),
+                                                     'exo': penalty(self.PERCENT, 50, 1)}
+        assert result['mark'] == pytest.approx(20 * (1 + 1.5 + 1) / 5)             # 14.0
+
+    def test_letters_carry_no_penalty(self, pub):
+        """`no_mark_on_self_grade`: what the student reads has neither grade nor penalty; the
+        archive keeps both."""
+        env = {**COSTLY, 'MOCK_NO_MARK': '1'}
+        project = start_project(pub, FIRST_LAB, extra_env=env)
+        assert hint(pub, project, TEXT_QUESTION, 1, env=env).returncode == 0
+        result = evaluation(pub, project, '--auto-eval', env=env)
+        assert all(set(element) == ELEMENT_KEYS and element['grade'] is None for element in result['grades'])
+        assert result['mark'] is None
+        raw = read_archive(str(next((pub / 'archives').iterdir())))
+        assert penalties_of(raw['grade_list'])[0] == {
+            'self': penalty(self.PERCENT, 10, 0.2), 'exo': penalty(self.PERCENT, 20, 0.4)}

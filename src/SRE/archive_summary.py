@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from SRE import archive_pack
+from SRE import hint_penalties
 from SRE import hints as hints_log
 from SRE import params
 from SRE.common import TranslatedText, _tt_hash_str
@@ -413,7 +414,7 @@ def archive_record(raw: dict, path: str) -> dict:
             continue
         title = e.get('title', '')
         part = e.get('grade_part')
-        elements.append({
+        elements.append(hint_penalties.with_penalty({
             'key': _tt_hash_str(title),
             'title': _raw_text(title),
             'description': _raw_text(e.get('description', '')),
@@ -423,7 +424,7 @@ def archive_record(raw: dict, path: str) -> dict:
             'part': str(part) if part is not None else None,
             'bonus': bool(e.get('bonus', False)),
             'scope': int(e.get('scope', params.BOTH_EVAL_SCOPE) or params.BOTH_EVAL_SCOPE),
-        })
+        }, e))
     parts = [{'title': str(p.get('title', '')), 'description': _raw_text(p.get('description', ''))}
              for p in (raw.get('grade_parts') or []) if isinstance(p, dict)]
     re_eval = raw.get(params.re_eval_date_keyword)
@@ -519,7 +520,7 @@ def raw_from_record(record: dict) -> dict:
     for e in record.get('elements') or []:
         if not isinstance(e, dict):
             continue
-        grade_list.append({
+        grade_list.append(hint_penalties.with_penalty({
             'title': e.get('title', ''),
             'description': e.get('description', ''),
             'grade': _whole(e.get('grade')),
@@ -528,7 +529,7 @@ def raw_from_record(record: dict) -> dict:
             'grade_part': e.get('part'),
             'bonus': bool(e.get('bonus', False)),
             'scope': int(e.get('scope', params.BOTH_EVAL_SCOPE) or params.BOTH_EVAL_SCOPE),
-        })
+        }, e))
     grade_parts = [{'title': str(p.get('title', '')), 'description': p.get('description', '')}
                    for p in (record.get('parts') or []) if isinstance(p, dict)]
     hints = hints_log.of_archive(record)
@@ -562,7 +563,7 @@ def lab_elements(raw: dict, *, lang_priority, debug: bool = False) -> tuple[list
     for e in exo_grade_list(raw, debug=debug):
         title = e.get('title', '')
         part = e.get('grade_part') or None
-        elements.append({
+        elements.append(hint_penalties.with_penalty({
             'key': _tt_hash_str(title),
             'label': _label(e.get('description', ''), title, lang_priority),
             'grade': _float_or_none(e.get('grade')),
@@ -570,7 +571,7 @@ def lab_elements(raw: dict, *, lang_priority, debug: bool = False) -> tuple[list
             'grade_letter': str(e['grade_letter']) if e.get('grade_letter') else None,
             'part': str(part) if part is not None else None,
             'bonus': bool(e.get('bonus', False)),
-        })
+        }, e))
     parts = [{'title': str(p.get('title', '')), 'label': _label(p.get('description', ''), p.get('title', ''), lang_priority)}
              for p in (raw.get('grade_parts') or []) if isinstance(p, dict)]
     return elements, parts

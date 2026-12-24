@@ -509,6 +509,9 @@ msgstr "(kein Hinweis genutzt)"
 msgid "Hints"
 msgstr "Hinweise"
 
+msgid "Final"
+msgstr "Endpunkte"
+
 msgid "outline"
 msgstr "Zusammenfassung"
 
@@ -541,6 +544,9 @@ msgstr "höchste_note"
 
 msgid "hints"
 msgstr "hinweise"
+
+msgid "hint_penalty"
+msgstr "hinweis_abzug"
 
 msgid "name"
 msgstr "name"

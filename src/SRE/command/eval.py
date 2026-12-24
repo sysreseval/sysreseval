@@ -14,7 +14,7 @@ from pathlib import Path
 from ..utils import error_quit, set_all_variables_for_action, user_not_allowed_in_exam_mode, exam_mode_is_on, \
     resolve_running_lab_name, dedup_preserve_order, log_error, project_of_an_engine_given_up, \
     PROJECT_OF_ANOTHER_TIME, called_by_web_agent, exam_is_running, max_self_grades_in_exam, \
-    NOT_IN_EXAM_MODE, hints_ignored, lab_settings_mtime
+    NOT_IN_EXAM_MODE, set_hint_settings, lab_settings_mtime
 from ..utils_privileges import before_lab_code, drop_privileges_permanently_if_not_needed, \
     drop_privileges_permanently, drop_privileges_temporarily, gain_privileges_if_needed, gain_privileges, root_needed, \
     root_only_at_entry, set_sudo_uid_for_username
@@ -287,7 +287,7 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
             drop_privileges_permanently_if_not_needed(net_scheme)
         grade = module_rvlab.Grade(net_scheme=net_scheme)
         grade._default_language = getattr(module_rvlab, 'default_language', 'en')
-        grade._no_hints = hints_ignored(module_rvlab)
+        set_hint_settings(grade, module_rvlab)
         grade.archive_dirs = dedup_preserve_order(
             list(params.archive_dirs) + list(getattr(module_rvlab, 'archive_dirs', [])))
         grade.files_to_save_in_archives = getattr(module_rvlab, 'files_to_save_in_archives', [])
@@ -335,9 +335,9 @@ def do_eval(running_lab_name, multiples_evals=False, print_result=False):
             grade_list = [e for e in grade_list if not (e.grade == 0 and e.max_grade == 0)]
 
         if no_grade:
-            grades = [asdict(e.to_grade_letter()) for e in grade_list]
+            grades = [e.to_grade_letter().to_dict() for e in grade_list]
         else:
-            grades = [asdict(e) for e in grade_list]
+            grades = [e.to_dict() for e in grade_list]
 
         answers = grade.get_answers()
 

@@ -9,6 +9,11 @@
 // letter-graded) and the "Mark" row when a mark is given.  The maximum of a bonus element is
 // shown with the word "Bonus" and left out of the totals; its grade counts.  The titles and
 // descriptions are resolved in the language of the page.
+//
+// When an element has a penalty rule for its hints (`hint_penalty.exo` of the stored element,
+// SRE/hint_penalties.py), the table has two more columns after the grade: what the hints
+// removed ("-20%" or "-0.5") and the grade less that penalty, also in the subtotals and the
+// total; the mark, which counts the final grades, is then written in that column.
 
 import {_, format, resolveText} from './i18n.js';
 
@@ -114,21 +119,79 @@ export function groupByPart(elements, parts) {
   return [...groups.values(), [null, ungrouped]];
 }
 
+// -- the penalties of the hints (SRE/hint_penalties.py) ------------------------------------
+
+function isPlainNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+// The penalty of an element in the exo-eval scope ({kind, value, points}); null when no rule
+// applies to it there, and for anything that is not one (entry_of).
+export function hintPenaltyOf(element) {
+  const penalty = element && typeof element === 'object' ? element.hint_penalty : null;
+  const found = penalty && typeof penalty === 'object' ? penalty.exo : null;
+  if (!found || typeof found !== 'object' || !['percent', 'points'].includes(found.kind)) {
+    return null;
+  }
+  if (!isPlainNumber(found.value) || !isPlainNumber(found.points) || found.value < 0 || found.points < 0) {
+    return null;
+  }
+  return found;
+}
+
+// the points the hints removed from the grade of an element (points)
+function removedOf(element) {
+  const found = hintPenaltyOf(element);
+  return found ? found.points : 0;
+}
+
+// a grade once `removed` points are taken off: the grade itself when nothing is (after)
+function afterHints(grade, removed) {
+  return removed ? Math.round((Number(grade) - removed) * 1e6) / 1e6 : Number(grade);
+}
+
+// the penalty of an element as its cell: "-20%" or "-0.5"; empty while no hint is taken (cell_text)
+export function hintPenaltyText(found) {
+  if (!found || !found.value) {
+    return '';
+  }
+  return found.kind === 'percent' ? `-${fmtNum(found.value)}%` : `-${fmtNum(found.value)}`;
+}
+
+// points removed as the cell of a total: "-1.6"; empty for none (removed_text)
+function removedText(removed) {
+  return removed ? `-${fmtNum(Math.round(removed * 100) / 100)}` : '';
+}
+
+// Whether the table of these elements has the hint columns: one of those of the exo-eval scope
+// has a penalty rule (hint_columns).
+export function hasHintColumns(elements) {
+  return (elements || []).filter(inExoScope).some((element) => hintPenaltyOf(element) !== null);
+}
+
 class Totals {
   constructor() {
     this.grade = 0;
     this.max = 0;
+    this.removed = 0;             // the points the hints removed
     this.hasNumeric = false;
   }
 
-  add(grade, maxGrade, bonus) {
+  add(grade, maxGrade, bonus, removed = 0) {
     if (isNumber(grade)) {
       this.grade += Number(grade);
+      this.removed += removed;
       this.hasNumeric = true;
     }
     if (isNumber(maxGrade) && !bonus) {
       this.max += Number(maxGrade);      // the maximum of a bonus element is shown, not counted
     }
+  }
+
+  // the texts of the two hint columns of a total row: the points removed, the sum of the
+  // final grades
+  hintCells() {
+    return [removedText(this.removed), fmtNum(afterHints(this.grade, this.removed))];
   }
 }
 
@@ -140,8 +203,12 @@ function totalRow(kind, texts) {
   return {kind, cells: texts.map((t) => cell(t, TOTAL_COLOR)), bold: true, span: false};
 }
 
-// The column labels of the table.
-export function evaluationHeader() {
+// The column labels of the table; elements: those of the evaluation, whose table has the hint
+// columns when one of them has a penalty rule.
+export function evaluationHeader(elements) {
+  if (hasHintColumns(elements)) {
+    return [_('Element'), _('Grade'), _('Hints'), _('Final grade'), _('Max grade')];
+  }
   return [_('Element'), _('Grade'), _('Max grade')];
 }
 
@@ -154,6 +221,17 @@ export function buildEvaluationRows(elements, parts, {mark = null, maximumMark =
   const label = (d) => text(d.description) || text(d.title);
   const bonusWord = _('Bonus');
   const grades = (elements || []).filter(inExoScope);
+  const withHints = hasHintColumns(grades);
+  // the two hint cells of an element: the penalty, the final grade
+  const hintCells = (element, shown, zebra) => {
+    if (!shown || !isNumber(element.grade)) {
+      return [cell('', zebra), cell('', zebra)];
+    }
+    const final = afterHints(element.grade, removedOf(element));
+    const maxGrade = element.max_grade === undefined ? null : element.max_grade;
+    return [cell(hintPenaltyText(hintPenaltyOf(element)), zebra),
+            cell(fmtNum(final), gradeColor(null, final, maxGrade) || zebra)];
+  };
   const groups = groupByPart(grades, parts || []);
   let lastGroup = -1;
   groups.forEach(([, items], index) => {
@@ -184,18 +262,21 @@ export function buildEvaluationRows(elements, parts, {mark = null, maximumMark =
         maxText = '';
       } else {
         gradeText = isNumber(grade) ? fmtNum(grade) : '';
-        partTotal.add(grade, maxGrade, bonus);
-        total.add(grade, maxGrade, bonus);
+        const removed = removedOf(element);
+        partTotal.add(grade, maxGrade, bonus, removed);
+        total.add(grade, maxGrade, bonus, removed);
       }
       const [elementLabel, maxWithBonus] = bonusTexts(label(element), maxText, bonus, bonusWord);
       rows.push({kind: 'element', bold: false, span: false, cells: [
         cell(elementLabel, zebra),
         cell(gradeText, gradeColor(letter, grade, maxGrade) || zebra),
+        ...(withHints ? hintCells(element, letter === null, zebra) : []),
         cell(maxWithBonus, zebra),
       ]});
     });
     if (part !== null && partTotal.hasNumeric) {
       rows.push(totalRow('part_total', [format(_('Total for {part}'), {part: label(part)}), fmtNum(partTotal.grade),
+                                        ...(withHints ? partTotal.hintCells() : []),
                                         fmtNum(partTotal.max)]));
     }
     if (index !== lastGroup) {
@@ -204,13 +285,15 @@ export function buildEvaluationRows(elements, parts, {mark = null, maximumMark =
   });
   const hasLetter = grades.some((e) => e.grade_letter !== null && e.grade_letter !== undefined);
   if (grades.length && !hasLetter) {
-    rows.push(totalRow('total', [_('Total'), fmtNum(total.grade), fmtNum(total.max)]));
+    rows.push(totalRow('total', [_('Total'), fmtNum(total.grade), ...(withHints ? total.hintCells() : []),
+                                 fmtNum(total.max)]));
   } else {
-    rows.push(totalRow('total', [_('Total'), '', '']));
+    rows.push(totalRow('total', [_('Total'), '', ...(withHints ? ['', ''] : []), '']));
   }
   if (isNumber(mark)) {
     const markText = isNumber(maximumMark) ? `${pyFloat(mark)} / ${pyFloat(maximumMark)}` : pyFloat(mark);
-    rows.push(totalRow('mark', [_('Mark'), markText, '']));
+    // the mark counts the final grades: with the hint columns it is written in that one
+    rows.push(totalRow('mark', withHints ? [_('Mark'), '', '', markText, ''] : [_('Mark'), markText, '']));
   }
   return rows;
 }

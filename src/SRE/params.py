@@ -1078,6 +1078,20 @@ archive_hints_keyword = "hints"
 info_hints_keyword = "hints"
 info_hints_used_keyword = "hints_used"
 info_hints_text_keyword = "hints_text"
+# Hint penalties (SRE/hint_penalties.py): what the hints taken cost on a grade element.  The key of a grade
+# element, in the JSON of `sre eval` and in the grade_list of an archive, only for an element a rule applies
+# to: one entry per scope the rule holds in ({kind, value, points}: percent or points, the value of the levels
+# taken, the points removed from the grade).  In info.json, per question whose hints have a cost: per scope
+# and per level, what it costs then (groups [kind, value, number of grade elements])
+hint_penalty_keyword = "hint_penalty"
+hint_penalty_self_keyword = "self"
+hint_penalty_exo_keyword = "exo"
+hint_penalty_kind_keyword = "kind"
+hint_penalty_value_keyword = "value"
+hint_penalty_points_keyword = "points"
+hint_penalty_percent = "percent"      # the kinds: a share of the grade obtained
+hint_penalty_points = "points"        # or points
+info_hint_costs_keyword = "hint_costs"
 info_json_name = "info.json"
 
 answer_dir_name = "answers"
@@ -1210,6 +1224,13 @@ max_self_grades_in_exam_attribute = "max_self_grades_in_exam"
 # none is offered to a student nor written in the info.json of their project, `sre hint` takes none, and the
 # grading counts none (Grade0.hints_used() is 0).  An instructor still reads them in the instructor view.
 no_hints_attribute = "no_hints"
+# Lab attribute (none when the lab does not set it: its hints are free): what the hints of a question cost on
+# the grade elements that name it, per level: a list (["20%", "35%", "50%"] or [0.5, 1]), or one list per
+# scope ({"self": [...], "exo": [...]}); a grade element may have its own (SRE/hint_penalties.py)
+hint_penalties_attribute = "hint_penalties"
+# Lab attribute (False when the lab does not set it): True = a grade element that names no question
+# (add_grade_element(hints=)) takes the questions registered just before it
+hint_penalties_by_order_attribute = "hint_penalties_by_order"
 
 # The attributes of a lab file that the titles.json of its directory may overwrite (titles_attributes_key),
 # each with the kind of value it takes there: any other name, or a value of another kind, is an error
@@ -1217,8 +1238,11 @@ titles_attribute_bool = "bool"            # true or false
 titles_attribute_count = "count"          # a whole number, 0 or more
 titles_attribute_positive = "positive"    # a number above 0
 titles_attribute_strings = "strings"      # a list of non-empty strings
+titles_attribute_hint_penalties = "hint penalties"   # the penalties of the hints (SRE/hint_penalties.py)
 titles_attribute_kinds = {
     no_hints_attribute: titles_attribute_bool,
+    hint_penalties_attribute: titles_attribute_hint_penalties,
+    hint_penalties_by_order_attribute: titles_attribute_bool,
     "no_mark_on_self_grade": titles_attribute_bool,
     "allow_self_grade": titles_attribute_bool,
     "hide_potential_penalty_grades_in_self_grade": titles_attribute_bool,

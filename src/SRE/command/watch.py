@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 
-from .. import archive_pack, params
+from .. import archive_pack, hint_penalties, params
 from ..common import bonus_texts
 from ..params import SRE
 from ..utils import (user_not_allowed, exam_remaining_seconds, error_quit, parse_time_or_datetime,
@@ -687,11 +687,37 @@ def _show_grades_screen(rec: Record, grade_list: list, grade_parts: list,
     ``Evaluations`` tab in ``sysreseval`` and the PDFs from ``sre outline``.
     A bonus element reads ``1.0/1.0 (Bonus)``, or ``Bonus: label`` with
     *bonus_in_prefix*; its maximum is left out of the subtotals.
+
+    When an element has a penalty rule for its hints (``SRE.hint_penalties``,
+    the exo-eval one, as the grades), two columns follow the grade: ``Hints``
+    (``-20%`` or ``-0.5``) and ``Final`` (the grade less that penalty); the
+    subtotals and the total show the three figures, the total of the header
+    being the final one.
     """
     termios.tcsetattr(sys.stdin, termios.TCSADRAIN, old_settings)
     try:
         scroll = 0
         grade_str = f"{total_grade:.1f}/{total_max:.1f}" if total_max else f"{total_grade:.1f}/?"
+        scope = params.EXO_EVAL_SCOPE
+        with_hints = hint_penalties.has_rule(grade_list, scope)
+
+        def _points(value) -> str:
+            """A grade with one decimal, two when a penalty left hundredths."""
+            return f"{value:.1f}" if round(value, 1) == round(value, 2) else f"{value:.2f}"
+
+        def _removed(items) -> float:
+            return round(sum(hint_penalties.points(e, scope) for e in items if e.get('grade') is not None), 6)
+
+        def _hint_texts(e) -> tuple[str, str]:
+            """(penalty, final grade) of an element row; empty for a letter or no grade."""
+            if e.get('grade_letter') or e.get('grade') is None:
+                return '', ''
+            return (hint_penalties.cell_text(hint_penalties.of_element(e, scope)),
+                    _points(hint_penalties.final(e, scope)))
+
+        def _sum_texts(earned: float, removed: float) -> tuple[str, str]:
+            """(penalty, final grade) of a subtotal or of the total."""
+            return hint_penalties.removed_text(removed), _points(hint_penalties.after(earned, removed))
 
         def _texts(e) -> tuple[str, str]:
             """(label, value) of an element row, "Bonus" placed."""
@@ -733,6 +759,7 @@ def _show_grades_screen(rec: Record, grade_list: list, grade_parts: list,
         # A subtotal row is emitted only for non-empty parts that have at least
         # one element with a numeric grade (letter-only parts contribute none).
         subtotal_by_title: dict[str, tuple[str, str]] = {}
+        subtotal_hints: dict[str, tuple[str, str]] = {}
         if use_grouping:
             for p in grade_parts:
                 items = groups[p.get('title', '')]
@@ -745,6 +772,23 @@ def _show_grades_screen(rec: Record, grade_list: list, grade_parts: list,
                     f"{pg:.1f}/{pm:.1f}",
                     f"Subtotal for {_part_label(p)}",
                 )
+                subtotal_hints[p.get('title', '')] = _sum_texts(pg, _removed(items))
+
+        # The total counts the final grades: the grades obtained are that total and what the
+        # hints removed.
+        total_removed = _removed(grade_list) if with_hints else 0
+        total_earned = f"{_points(round(total_grade + total_removed, 6))}/" + (f"{total_max:.1f}" if total_max else "?")
+        total_hints = (hint_penalties.removed_text(total_removed), _points(total_grade))
+        hint_texts = [_hint_texts(e) for e in grade_list] + list(subtotal_hints.values()) + [total_hints]
+        col_hints = max([len("Hints")] + [len(penalty) for penalty, _ in hint_texts])
+        col_final = max([len("Final")] + [len(final) for _, final in hint_texts])
+
+        def _hint_cells(texts: tuple[str, str]) -> str:
+            """The two hint columns of a row, with what separates them from the next one;
+            nothing for a lab without a penalty rule."""
+            if not with_hints:
+                return ''
+            return f"{texts[0]:<{col_hints}}  {texts[1]:<{col_final}}  "
 
         while True:
             try:
@@ -772,12 +816,17 @@ def _show_grades_screen(rec: Record, grade_list: list, grade_parts: list,
             grade_widths += [len(v) for v, _ in subtotal_by_title.values()]
             grade_widths.append(len("Grade"))
             grade_widths.append(len(grade_str))
+            if with_hints:
+                grade_widths.append(len(total_earned))
             col_grade = max(grade_widths)
 
             lines: list[str] = []
-            sep = f"  {'─' * col_grade}  {'─' * col_label}"
-            lines.append(f"  {'Grade':<{col_grade}}  Label")
+            sep = f"  {'─' * col_grade}  {_hint_cells(('─' * col_hints, '─' * col_final))}{'─' * col_label}"
+            lines.append(f"  {'Grade':<{col_grade}}  {_hint_cells(('Hints', 'Final'))}Label")
             lines.append(sep)
+
+            def _row(e, number: int) -> str:
+                return f"  {_fmt_val(e):<{col_grade}}  {_hint_cells(_hint_texts(e))}{number:>3}. {_label(e)}"
 
             if use_grouping:
                 idx = 0
@@ -785,23 +834,25 @@ def _show_grades_screen(rec: Record, grade_list: list, grade_parts: list,
                     items = groups[part.get('title', '')]
                     if not items:
                         continue
-                    lines.append(f"  {'':<{col_grade}}  ── {_part_label(part)} ──")
+                    lines.append(f"  {'':<{col_grade}}  {_hint_cells(('', ''))}── {_part_label(part)} ──")
                     for e in items:
                         idx += 1
-                        lines.append(f"  {_fmt_val(e):<{col_grade}}  {idx:>3}. {_label(e)}")
+                        lines.append(_row(e, idx))
                     sub = subtotal_by_title.get(part.get('title', ''))
                     if sub is not None:
                         v, s = sub
-                        lines.append(_bold(f"  {v:<{col_grade}}  {s}"))
+                        lines.append(_bold(f"  {v:<{col_grade}}  "
+                                           f"{_hint_cells(subtotal_hints[part.get('title', '')])}{s}"))
                 for e in ungrouped:
                     idx += 1
-                    lines.append(f"  {_fmt_val(e):<{col_grade}}  {idx:>3}. {_label(e)}")
+                    lines.append(_row(e, idx))
             else:
                 for i, e in enumerate(grade_list, 1):
-                    lines.append(f"  {_fmt_val(e):<{col_grade}}  {i:>3}. {_label(e)}")
+                    lines.append(_row(e, i))
 
             lines.append(sep)
-            lines.append(_bold(f"  {grade_str:<{col_grade}}  Total"))
+            lines.append(_bold(f"  {(total_earned if with_hints else grade_str):<{col_grade}}  "
+                               f"{_hint_cells(total_hints)}Total"))
 
             max_scroll = max(0, len(lines) - (term_rows - len(header)))
             scroll = max(0, min(scroll, max_scroll))

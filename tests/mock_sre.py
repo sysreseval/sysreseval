@@ -128,6 +128,14 @@ Environment variables (all optional but the first):
   MOCK_HINTS_TEXT     set (with MOCK_HINTS): the lab says what its hints cost
                       (`Grade0.set_hints_text()`): the `hints_text` of info.json, which tells
                       the number taken
+  MOCK_HINT_PENALTIES set (with MOCK_HINTS): the hints of the stub lab cost points, as a lab
+                      that sets `hint_penalties` (SRE/hint_penalties.py): HINT_PENALTIES on
+                      the first grade element for the hints of the text question (a percentage,
+                      another one in a self-evaluation and in the instructor's), and
+                      HINT_PENALTY_OF_FORM on the second for the hint of the form (points).
+                      info.json then tells the costs of each question (`hint_costs`), the
+                      elements of `eval` and of its archive carry their `hint_penalty`, and the
+                      totals and marks of each scope count it
 
 `main(argv, env)` runs one invocation and returns its exit code (the script itself runs
 `main(sys.argv[1:], os.environ)`); `connect` replaces the process by a shell, so never call it
@@ -169,7 +177,7 @@ if __name__ == '__main__':
 import msgpack  # noqa: E402
 import zstandard as zstd  # noqa: E402
 
-from SRE import access, archive_summary, link_states, params  # noqa: E402
+from SRE import access, archive_summary, hint_penalties, link_states, params  # noqa: E402
 from SRE import hints as hints_log  # noqa: E402
 from SRE.answers import load_answers  # noqa: E402
 from SRE.origin import project_origin, write_origin  # noqa: E402
@@ -213,6 +221,7 @@ ENV_SAVE_SIZE = 'MOCK_SAVE_SIZE'   # bytes of the payload of a save
 ENV_SAVE_BREAK = 'MOCK_SAVE_BREAK'  # set: a save fails half-way through its stream
 ENV_HINTS = 'MOCK_HINTS'            # set: the stub lab has hints
 ENV_HINTS_TEXT = 'MOCK_HINTS_TEXT'  # set: and says what they cost
+ENV_HINT_PENALTIES = 'MOCK_HINT_PENALTIES'  # set: and its hints cost points
 SAVE_PAYLOAD_SIZE = 1024
 NO_SAVE_RESTORE_MESSAGE = "save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)"
 NO_LOCAL_RUN_MESSAGE = "this lab can only be started from the web site"
@@ -247,6 +256,13 @@ HINT_FIRST_FR = "Regardez la table de routage de m1."
 HINT_SECRET = "the-second-hint-nobody-reads-before-taking-it"
 HINT_FORM = "The address of m2 is in its interfaces file."
 HINT_FORM_FR = "L'adresse de m2 est dans son fichier interfaces."
+# what the hints of the stub lab cost (MOCK_HINT_PENALTIES): the attribute `hint_penalties` of
+# the lab, which the first grade element takes for the hints of the text question, and the list
+# the second one gives itself for the hint of the form
+HINT_PENALTIES = {'self': ["10%", "20%"], 'exo': ["20%", "50%"]}
+HINT_PENALTY_OF_FORM = [0.5]
+ELEMENT_OF_TEXT = "Default route of m1"
+ELEMENT_OF_FORM = "Address of m2"
 CHEAT_FORM_ANSWER = {"ip": "10.0.0.1", "ok": True}
 FLAVOR_FILE_NAME = 'flavor.json'   # .private/flavor.json: the --flavor-json value of the start
 #: the Data of a project of the stub lab (.private/data.json, the envelope and the markers of
@@ -334,15 +350,36 @@ def question_hashes() -> tuple:
     return text.question_hash, form.question_hash
 
 
-def questions_with_hints(taken: list, *, every_level: bool) -> list:
+def stub_hint_rules() -> dict:
+    """What the hints of the stub lab cost (MOCK_HINT_PENALTIES): ``{title of a grade element:
+    (the question whose hints it names, its penalties as hint_penalties.parse() gives them)}``."""
+    text, form = stub_questions(hints=True)
+    return {ELEMENT_OF_TEXT: (text, hint_penalties.parse(HINT_PENALTIES)),
+            ELEMENT_OF_FORM: (form, hint_penalties.parse(HINT_PENALTY_OF_FORM))}
+
+
+def stub_hint_costs() -> dict:
+    """``{question hash: its hint_costs}`` of the stub lab whose hints cost points, as
+    ``Grade0._hint_costs()`` gives them for ``info.json``."""
+    costs = {}
+    for question, scales in stub_hint_rules().values():
+        levels = max(hint_levels(question.description), default=0)
+        costs[question.question_hash] = hint_penalties.costs([(params.BOTH_EVAL_SCOPE, scales)], levels)
+    return costs
+
+
+def questions_with_hints(taken: list, *, every_level: bool, penalties: bool = False) -> list:
     """The questions of the stub lab with hints, as ``Grade0.save_lab_info()`` writes them for
     a project whose log of hints holds the entries *taken*: the number of levels of each and of
     those taken, and in its description the levels taken and no other (*every_level*: all of
-    them, what a debug or instructor-mode project keeps)."""
+    them, what a debug or instructor-mode project keeps).  *penalties*: the hints cost points,
+    and each question tells what (``hint_costs``)."""
     questions = stub_questions(hints=True)
+    costs = stub_hint_costs() if penalties else {}
     for q in questions:
         q.hints = max(hint_levels(q.description), default=0)
         q.hints_used = min(hints_log.used(taken, q.question_hash), q.hints)
+        q.hint_costs = costs.get(q.question_hash)
         if not every_level:
             q.description = keep_fragments(q.description, instructor=False, hints=q.hints_used)
     return questions
@@ -375,13 +412,14 @@ def stub_machines(include_hidden: bool, x11_host: bool = False) -> list:
 def stub_info(running_lab_name: str, title, *, debug_project: bool, instructor_mode: bool,
               x11_host: bool = False, eval_interval: int = 0, allow_save_restore: bool = True,
               max_self_grades_in_exam: int = 0, hints: bool = False, hints_text: bool = False,
-              hints_taken=()) -> InfoLab:
+              hints_taken=(), hints_cost: bool = False) -> InfoLab:
     """The ``info.json`` of a project of the stub lab, as ``Grade0.save_lab_info()`` would write
     it: the hidden machine and every state only in a debug project; an ``instructor()`` fragment
     (the solution) at the top of the informations of an instructor-mode or debug project, as a
     real lab keeps it there (stripped everywhere else).  *hints*: the lab has hints, of which
     the entries *hints_taken* were taken (the log of the project); *hints_text*: and it says
-    what they cost."""
+    what they cost; *hints_cost*: and they cost points (the ``hint_costs`` of the
+    questions)."""
     taken = list(hints_taken)
     set_instructor_context(debug_project or instructor_mode)
     try:
@@ -401,7 +439,8 @@ def stub_info(running_lab_name: str, title, *, debug_project: bool, instructor_m
         export_kathara_project=True,
         allow_self_grade=True,
         machines=stub_machines(include_hidden=debug_project, x11_host=x11_host),
-        questions=(questions_with_hints(taken, every_level=debug_project or instructor_mode) if hints
+        questions=(questions_with_hints(taken, every_level=debug_project or instructor_mode,
+                                        penalties=hints_cost) if hints
                    else stub_questions()),
         hints_text=stub_hints_text(taken) if hints and hints_text else None,
         delay_between_self_grade=5,
@@ -438,19 +477,40 @@ def stub_tests() -> dict:
             (MACHINE_CLOSED, 1): {('cat /etc/hostname', 10): (f'{MACHINE_CLOSED}\n', 0)}}
 
 
-def stub_grades() -> tuple:
-    """``(grade_parts, grade_elements, mark)``: two elements in a part plus one bonus element."""
+def stub_totals(elements, scope: int) -> tuple:
+    """``(total, total_max, mark)`` of the grade elements in the scope *scope*, as
+    ``Grade0.compute_total()`` and its mark: the grades less what the hints removed there."""
+    removed = [hint_penalties.removed(e.hint_penalty, scope) for e in elements]
+    total = sum(hint_penalties.after(e.grade, taken_off) for e, taken_off in zip(elements, removed))
+    if any(removed):
+        total = round(total, 6)
+    total_max = sum(e.max_grade for e in elements if not e.bonus)
+    mark = min(params.default_maximum_mark, params.default_maximum_mark * total / total_max)
+    return total, total_max, mark
+
+
+def stub_grades(hints_taken=None) -> tuple:
+    """``(grade_parts, grade_elements, mark)``: two elements in a part plus one bonus element;
+    the mark of a self-evaluation.  *hints_taken*: the log of the hints of the project of a lab
+    whose hints cost points (MOCK_HINT_PENALTIES; ``None``: they are free): the two elements
+    of the part then carry their penalty, as ``Grade0.compute_total()`` stores it."""
     part = GradePart(title=EVAL_PART_TITLE, description=_tr("Routing between lan and dmz",
                                                              "Routage entre lan et dmz"))
     elements = [
-        GradeElement(title="Default route of m1", max_grade=2, grade=2, grade_part=EVAL_PART_TITLE),
-        GradeElement(title="Address of m2", max_grade=3, grade=1.5, grade_part=EVAL_PART_TITLE),
+        GradeElement(title=ELEMENT_OF_TEXT, max_grade=2, grade=2, grade_part=EVAL_PART_TITLE),
+        GradeElement(title=ELEMENT_OF_FORM, max_grade=3, grade=1.5, grade_part=EVAL_PART_TITLE),
         GradeElement(title="IPv6 route of m1", max_grade=1, grade=1, bonus=True),
     ]
-    total = sum(e.grade for e in elements)
-    total_max = sum(e.max_grade for e in elements if not e.bonus)
-    mark = min(params.default_maximum_mark, params.default_maximum_mark * total / total_max)
-    return [part], elements, mark
+    if hints_taken is not None:
+        rules = stub_hint_rules()
+        for e in elements:
+            if e.title in rules:
+                question, scales = rules[e.title]
+                levels = min(hints_log.used(hints_taken, question.question_hash),
+                             max(hint_levels(question.description), default=0))
+                e.hint_penalty = {name: hint_penalties.entry(scales[name], [levels], e.grade)
+                                  for name, _ in hint_penalties.SCOPES}
+    return [part], elements, stub_totals(elements, params.SELF_EVAL_SCOPE)[2]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -680,7 +740,8 @@ class Mock:
                          eval_interval=int(self.env.get(ENV_EVAL_INTERVAL) or 0),
                          allow_save_restore=not self.env.get(ENV_NO_SAVE_RESTORE),
                          max_self_grades_in_exam=int(self.env.get(ENV_MAX_SELF_GRADES_IN_EXAM) or 0),
-                         hints=self.has_hints(), hints_text=bool(self.env.get(ENV_HINTS_TEXT)))
+                         hints=self.has_hints(), hints_text=bool(self.env.get(ENV_HINTS_TEXT)),
+                         hints_cost=self.hints_cost_points())
         # as the real CLI: info.json tells the engine of a debug project only
         info.container_engine = (engine or '') if debug_project else ''
         Path(params.info_filename(running_lab_name)).write_text(info.to_json())
@@ -692,8 +753,16 @@ class Mock:
     def has_hints(self) -> bool:
         return bool(self.env.get(ENV_HINTS))
 
+    def hints_cost_points(self) -> bool:
+        return self.has_hints() and bool(self.env.get(ENV_HINT_PENALTIES))
+
     def hints_taken(self, running_lab_name: str) -> list:
         return hints_log.read_log(params.hints_log_filename(running_lab_name))
+
+    def grades_of(self, running_lab_name: str) -> tuple:
+        """``stub_grades()`` of a project: with the penalties of the hints it took when the
+        hints of the lab cost points."""
+        return stub_grades(self.hints_taken(running_lab_name) if self.hints_cost_points() else None)
 
     def write_hints_in_info(self, running_lab_name: str):
         """info.json written again after a hint was taken, as ``Grade0.save_lab_info()`` does:
@@ -704,7 +773,8 @@ class Mock:
         taken = self.hints_taken(running_lab_name)
         every_level = bool(info.get('debug_project') or info.get('instructor_mode'))
         fresh = stub_info(running_lab_name, '', debug_project=every_level, instructor_mode=False, hints=True,
-                          hints_text=bool(self.env.get(ENV_HINTS_TEXT)), hints_taken=taken).to_dict()
+                          hints_text=bool(self.env.get(ENV_HINTS_TEXT)), hints_taken=taken,
+                          hints_cost=self.hints_cost_points()).to_dict()
         info['questions'] = fresh['questions']
         if params.info_hints_text_keyword in fresh:
             info[params.info_hints_text_keyword] = fresh[params.info_hints_text_keyword]
@@ -919,7 +989,10 @@ class Mock:
             if delay > 0:
                 time.sleep(delay)
             now = datetime.datetime.now()
-            parts, elements, mark = stub_grades()
+            parts, elements, mark = self.grades_of(running_lab_name)
+            if not (auto_eval and self.user_mode):
+                # the instructor's evaluation: the mark of the exo-eval scope
+                mark = stub_totals(elements, params.EXO_EVAL_SCOPE)[2]
             # no_mark_on_self_grade: sre converts the grades of a --user run to letters after the
             # archive is written (SRE/command/eval.py), and prints no mark
             no_mark = self.user_mode and bool(self.env.get(ENV_NO_MARK))
@@ -928,14 +1001,14 @@ class Mock:
                 params.eval_date_keyword: now.isoformat(),
                 params.login_keyword: owner,
                 params.hostname_keyword: socket.gethostname(),
-                'grades': [asdict(e.to_grade_letter() if no_mark else e) for e in elements],
+                'grades': [(e.to_grade_letter() if no_mark else e).to_dict() for e in elements],
                 'grade_parts': [asdict(p) for p in parts],
                 'mark': None if no_mark else mark,
                 'maximum_mark': None if no_mark else params.default_maximum_mark,
                 # the delay of the lab, as sre: a privileged run prints it too (and waits for none)
                 'delay_before_self_grade': cooldown,
             }
-            self.write_archive(running_lab_name, now, parts, elements, mark, auto_eval=auto_eval)
+            self.write_archive(running_lab_name, now, parts, elements, auto_eval=auto_eval)
             if auto_eval and self.user_mode:
                 # the student's self-evaluation, counted like sre does (SRE/command/eval.py): one
                 # line of .private/auto_eval.log, the live count of the agent's Watch rows
@@ -953,10 +1026,11 @@ class Mock:
             os.close(lock_fd)
             lock_path.unlink(missing_ok=True)
 
-    def write_archive(self, running_lab_name: str, now, parts, elements, mark, *, auto_eval: bool):
+    def write_archive(self, running_lab_name: str, now, parts, elements, *, auto_eval: bool):
         """The archive of an evaluation, as ``Grade0.save_tests_on_file()`` writes it (zstandard +
         msgpack, same keys): the answers of the project with the metadata ``sre eval`` adds, the
-        errors of MOCK_EVAL_ERRORS, the grade list, the same totals for both scopes."""
+        errors of MOCK_EVAL_ERRORS, the grade list, the totals and mark of each scope (the same
+        for both unless the hints cost points)."""
         # the directory the suffixes of the entry ask for (of the day, of the project), made as
         # Grade0.save_tests() makes it
         base, levels = params.archive_write_levels(params.archive_dirs[0], now, running_lab_name)
@@ -969,8 +1043,8 @@ class Mock:
                     if (m := re.fullmatch(params.archive_name_match_pattern, p.name)) and m.group(2) == running_lab_name]
         answers[params.auto_eval_count_keyword] = len(previous) + 1 if auto_eval and self.user_mode else len(previous)
         errors = [tuple(e) if isinstance(e, list) else e for e in json.loads(self.env.get(ENV_EVAL_ERRORS) or '[]')]
-        total = sum(e.grade for e in elements)
-        total_max = sum(e.max_grade for e in elements if not e.bonus)
+        total_self, total_max, mark_self = stub_totals(elements, params.SELF_EVAL_SCOPE)
+        total_exo, _, mark_exo = stub_totals(elements, params.EXO_EVAL_SCOPE)
         archive = {
             params.running_lab_name_keyword: running_lab_name,
             params.eval_date_keyword: now.isoformat(),
@@ -979,10 +1053,10 @@ class Mock:
             'tests': stub_tests(),
             'errors': errors,
             'answers': answers,
-            'grade_list': [asdict(e) for e in elements],
+            'grade_list': [e.to_dict() for e in elements],
             'grade_parts': [asdict(p) for p in parts],
-            'total_grade_self_eval': total, 'total_max_self_eval': total_max, 'mark_self_eval': mark,
-            'total_grade_exo_eval': total, 'total_max_exo_eval': total_max, 'mark_exo_eval': mark,
+            'total_grade_self_eval': total_self, 'total_max_self_eval': total_max, 'mark_self_eval': mark_self,
+            'total_grade_exo_eval': total_exo, 'total_max_exo_eval': total_max, 'mark_exo_eval': mark_exo,
             'maximum_mark': params.default_maximum_mark,
             'files': {},
         }
@@ -1170,8 +1244,8 @@ class Mock:
         if projects.is_dir():
             for entry in sorted(projects.iterdir()):
                 if entry.is_dir() and (entry / params.info_json_name).exists():
-                    parts, elements, mark = stub_grades()
-                    self.write_archive(entry.name, datetime.datetime.now(), parts, elements, mark, auto_eval=False)
+                    parts, elements, _ = self.grades_of(entry.name)
+                    self.write_archive(entry.name, datetime.datetime.now(), parts, elements, auto_eval=False)
 
     def action_save(self):
         self.not_allowed_in_exam_mode()

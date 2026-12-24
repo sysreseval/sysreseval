@@ -41,7 +41,9 @@ from .form_spec import shuffled_choices  # noqa: F401 (re-exported for the labs)
 from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoMachine, InfoLab, InfoInterface,
                      InfoSwitch, TranslatedText, _tt_hash_str)
 from .utils import log_error, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \
-    link_states_shown, max_self_grades_in_exam, hints_ignored
+    link_states_shown, max_self_grades_in_exam, set_hint_settings
+from . import hint_penalties
+from . import hint_penalties as hint_penalties_module   # (add_grade_element() has a parameter of that name)
 from . import hints as hints_log
 from .instructor_text import (hint, hint_levels, instructor, keep_fragments, set_instructor_context,
                               strip_instructor)
@@ -1877,6 +1879,12 @@ class Grade0:
         # command that grades): no question has a level to take and no level taken counts
         self._no_hints = False
         self._last_question = None   # the question registered last
+        # what the hints cost on the grade elements (SRE.hint_penalties; both set, like _no_hints,
+        # by the command that grades: utils.set_hint_settings()): the penalties of the lab as
+        # parse() gives them (None: its hints are free), and whether a grade element that names
+        # no question takes the questions registered just before it
+        self._hint_penalties = None
+        self._hint_penalties_by_order = False
         self.full_reset()
 
     def full_reset(self):
@@ -1907,6 +1915,12 @@ class Grade0:
         self._section_counter = []
         self._hints_text = None
         self._last_question = None
+        # per grade element (the key of _grades): the questions it names (None: it names none),
+        # the questions registered just before it, and its own penalties (None: those of the lab)
+        self._hint_links = {}
+        self._questions_before_element = []    # the questions registered since the last element...
+        self._questions_run_closed = False     # ...a run that the next question starts again
+        self._hints_used_called = False        # the lab counts the hints itself (hints_used())
 
     def grade(self):
         """Override to register tests, questions, and grade elements.
@@ -2119,6 +2133,7 @@ class Grade0:
         :meth:`grade`; an evaluation graded again (``sre re-eval``) gets the one of its archive.
         For one question it never exceeds the levels its description has now.  In a lab that
         ignores its hints (``no_hints = True``) it is 0, whatever was taken before."""
+        self._hints_used_called = True
         if self._no_hints:
             return 0
         if hash is None:
@@ -2145,6 +2160,95 @@ class Grade0:
         Call it from :meth:`grade`; it may tell the number taken (:meth:`hints_used`).  Without
         it a hint is shown as soon as it is asked for, and only the count is displayed."""
         self._hints_text = text
+
+    #
+    # What the hints cost on the grade elements (SRE.hint_penalties)
+    #
+
+    def _registered(self, q):
+        """The question *q* was just registered: with the questions registered since the last
+        grade element, it is what the next elements take when the lab links them by order."""
+        self._last_question = q
+        if self._questions_run_closed:
+            self._questions_before_element = []
+            self._questions_run_closed = False
+        self._questions_before_element.append(q.question_hash)
+
+    def _hint_questions_of(self, g) -> tuple:
+        """The hashes of the questions whose hints count on the grade element *g*: those it
+        names (``add_grade_element(hints=)``), else, in a lab that links by order
+        (``hint_penalties_by_order``), the questions registered just before it."""
+        link = self._hint_links.get(_tt_hash_str(g.title))
+        if link is None:
+            return ()
+        named, before, _ = link
+        if named is not None:
+            return named
+        return before if self._hint_penalties_by_order else ()
+
+    def _hint_rule_of(self, g):
+        """The rule of the grade element *g*: ``(its questions that have hints, its parsed
+        penalties)``; ``None`` when the hints cost nothing on it (no penalties, no question
+        with hints, a lab that ignores its hints, an element that gives no points: the elements
+        that only take points off, ``max_grade`` 0, are left alone)."""
+        if self._no_hints or not hint_penalties.gives_points(g.max_grade):
+            return None
+        link = self._hint_links.get(_tt_hash_str(g.title))
+        if link is None:
+            return None
+        scales = link[2] if link[2] is not None else self._hint_penalties
+        if hint_penalties.is_free(scales):
+            return None
+        questions = [self._questions[h] for h in self._hint_questions_of(g) if h in self._questions]
+        questions = [q for q in questions if self._hint_levels_of(q) > 0]
+        if not questions:
+            return None
+        return questions, scales
+
+    def _hint_penalty_of(self, g) -> dict | None:
+        """What the hints taken cost on the grade element *g*, per scope it is graded in and has
+        penalties for (``GradeElement.hint_penalty``); ``None`` without a rule."""
+        rule = self._hint_rule_of(g)
+        if rule is None:
+            return None
+        questions, scales = rule
+        levels = [self._hints_used_of(q) for q in questions]
+        penalty = {name: hint_penalties.entry(scales[name], levels, g.grade)
+                   for name, bit in hint_penalties.SCOPES
+                   if g.scope & bit and scales.get(name) is not None}
+        return penalty or None
+
+    def _hint_costs(self) -> dict:
+        """Per question whose hints cost something (its hash): what each of its levels costs,
+        per scope, as ``info.json`` tells it (``hint_penalties.costs()``)."""
+        rules = {}
+        for g in self._grade_list:
+            rule = self._hint_rule_of(g)
+            if rule is not None:
+                for q in rule[0]:
+                    rules.setdefault(q.question_hash, []).append((g.scope, rule[1]))
+        costs = {}
+        for question_hash, of_question in rules.items():
+            found = hint_penalties.costs(of_question, self._hint_levels_of(self._questions[question_hash]))
+            if found:
+                costs[question_hash] = found
+        return costs
+
+    def hint_penalty_links(self) -> list:
+        """What links the grade elements to the hints of the questions, as registered (for
+        ``sre check``, which says what is wrong with it): one dict per grade element, with its
+        ``title``, ``scope`` and ``max_grade``, the hashes of the ``questions`` whose hints count
+        on it, ``named`` (it names them itself with ``hints=``) and ``own``, its own penalties
+        as ``hint_penalties.parse()`` gives them (``None``: those of the lab)."""
+        result = []
+        for g in self._grade_list:
+            link = self._hint_links.get(_tt_hash_str(g.title))
+            if link is None:
+                continue
+            result.append({'title': g.title, 'scope': g.scope, 'max_grade': g.max_grade,
+                           'questions': self._hint_questions_of(g), 'named': link[0] is not None,
+                           'own': link[2]})
+        return result
 
     def _hints_for_archive(self) -> list | None:
         """The ``hints`` list of the archive: the hints taken, each with the title of its question
@@ -2225,7 +2329,8 @@ class Grade0:
         scope_labels = {params.SELF_EVAL_SCOPE: "self-eval only", params.EXO_EVAL_SCOPE: "exo-eval only"}
         lines = [format_grade(text(g.title), g.grade, g.max_grade,
                               part=text(g.grade_part) if g.grade_part else None,
-                              scope=scope_labels.get(g.scope), bonus=g.bonus)
+                              scope=scope_labels.get(g.scope), bonus=g.bonus,
+                              hints=hint_penalties_module.log_note(g.hint_penalty))
                  for g in self._grade_list]
         maximum = self._maximum_mark if self._use_numerical_marks else None
         lines.append(format_total("self-eval", self._total_grade_self_eval, self._total_max_self_eval,
@@ -2305,7 +2410,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
-        self._last_question = q
+        self._registered(q)
 
         if cheat_answers is not None:
             for state, answer in cheat_answers.items():
@@ -2361,7 +2466,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
-        self._last_question = q
+        self._registered(q)
 
         if cheat_answers is not None:
             for state, field_answers in cheat_answers.items():
@@ -2396,7 +2501,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
-        self._last_question = q
+        self._registered(q)
 
     def add_grade_part(self, title, description=''):
         """Register a new :class:`GradePart` group and return it.
@@ -2415,7 +2520,7 @@ class Grade0:
         return gp
 
     def add_grade_element(self, title, max_grade, description='', grade=0, scope=params.BOTH_EVAL_SCOPE,
-                          grade_part=None, bonus=False):
+                          grade_part=None, bonus=False, hints=None, hint_penalties=None):
         """Add a graded rubric item.  Initial *grade* defaults to 0; use :meth:`set_grade` to update it.
 
         ``scope`` is a bitmask: ``SELF_EVAL_SCOPE`` (1) for self-eval only,
@@ -2429,9 +2534,32 @@ class Grade0:
         *max_grade* does not (neither in the total nor in the subtotal of its part),
         and the mark is capped at the maximum mark.  The reports still show its
         *max_grade*, with the word "Bonus".
+
+        ``hints`` names the questions whose hints cost points on this element: the ``hash=`` of
+        a question, or a list of them (:attr:`last_question_hash` for the question registered
+        last).  The cost is the one of the lab attribute ``hint_penalties``, or the one given
+        here as ``hint_penalties`` (the same forms: a list with one value per level,
+        ``["20%", "35%", "50%"]`` or ``[0.5, 1]``, or a table of lists per scope; ``[]``: the
+        hints cost nothing on this element).  Without ``hints`` the element names no question,
+        unless the lab sets ``hint_penalties_by_order = True``: it then takes the questions
+        registered just before it (``hints=()``: none all the same).  The grade given to the
+        element stays the grade obtained: the penalty is removed in the totals and shown beside
+        it in the reports.
         """
         if scope not in params.grade_scopes:
             raise ValueError(f"Invalid scope {scope!r}; expected one of {params.grade_scopes}")
+        if hints is not None:
+            named = (hints,) if isinstance(hints, str) else hints
+            if not isinstance(named, (list, tuple)) or not all(isinstance(h, str) and h for h in named):
+                raise TypeError(f"hints of the grade element {title!r}: the hash of a question, or a list of "
+                                f"hashes, is expected, got {hints!r}")
+            hints = tuple(dict.fromkeys(named))
+        own_penalties = None
+        if hint_penalties is not None:
+            try:
+                own_penalties = hint_penalties_module.parse(hint_penalties)
+            except hint_penalties_module.PenaltyError as e:
+                raise ValueError(f"hint_penalties of the grade element {title!r}: {e}") from None
         if description:
             description = TranslatedText.from_value(description, self._default_language)
         grade_part_title = None
@@ -2448,6 +2576,8 @@ class Grade0:
         if key in self._grades:
             write_error(f"Duplicate grade title = {title}")
         self._grades[key] = g
+        self._hint_links[key] = (hints, tuple(self._questions_before_element), own_penalties)
+        self._questions_run_closed = True
 
     def set_grade(self, title, grade):
         """Set the numeric *grade* for the element previously registered under *title*."""
@@ -2532,7 +2662,7 @@ class Grade0:
         default_language = getattr(module_rvlab, 'default_language', 'en')
         self._default_language = default_language
         # before grade(): a lab that ignores its hints counts none in the texts it builds there
-        self._no_hints = hints_ignored(module_rvlab)
+        set_hint_settings(self, module_rvlab)
         show_nat_network = getattr(module_rvlab, 'show_nat_network', params.default_show_nat_network)
         nat_network_name = getattr(module_rvlab, 'host_network_name', params.default_host_network_name)
         nat_network_color = getattr(module_rvlab, 'host_network_color', params.default_host_network_color)
@@ -2621,9 +2751,13 @@ class Grade0:
         # the hints: how many levels each question has, and how many its student took (none and
         # none in a lab that ignores its hints: no key about them is written, and below no text
         # of a hint is left in the project of a student)
+        hint_costs = self._hint_costs()
         for q in questions:
             q.hints = self._hint_levels_of(q)
             q.hints_used = min(hints_log.used(self._hints, q.question_hash), q.hints)
+            # what each level costs on the grade elements: every level, taken or not (the cost
+            # of a hint is told before it is taken)
+            q.hint_costs = hint_costs.get(q.question_hash) if q.hints else None
         hints_text = None
         if self._hints_text is not None and any(q.hints for q in questions):
             hints_text = TranslatedText.from_value(self._hints_text, default_language)
@@ -2870,26 +3004,44 @@ class Grade0:
         """Accumulate per-scope totals in one pass; BOTH-scope elements contribute to both.
 
         The grade of a bonus element counts, its max_grade does not; the scope then
-        remembers it has bonus elements (its mark is capped at the maximum mark)."""
+        remembers it has bonus elements (its mark is capped at the maximum mark).
+
+        The penalties of the hints are computed first, from the grades as they are now (after
+        every :meth:`set_grade`), and stored with each element; a total is the sum of the grades
+        less those penalties (so are the marks, computed from the totals).  The grade of an
+        element stays the grade obtained.  A total from which a penalty was removed is rounded
+        (a sum of hundredths: 3.6, not 3.5999999999999996); any other total is the sum of
+        before."""
+        for g in self._grade_list:
+            g.hint_penalty = self._hint_penalty_of(g)
         self._total_grade_self_eval = 0
         self._total_max_self_eval = 0
         self._total_grade_exo_eval = 0
         self._total_max_exo_eval = 0
         self._bonus_in_self_eval = False
         self._bonus_in_exo_eval = False
+        removed_self = removed_exo = False
         for g in self._grade_list:
             if g.scope & params.SELF_EVAL_SCOPE:
-                self._total_grade_self_eval += g.grade
+                removed = hint_penalties.removed(g.hint_penalty, params.SELF_EVAL_SCOPE)
+                removed_self = removed_self or bool(removed)
+                self._total_grade_self_eval += hint_penalties.after(g.grade, removed)
                 if g.bonus:
                     self._bonus_in_self_eval = True
                 else:
                     self._total_max_self_eval += g.max_grade
             if g.scope & params.EXO_EVAL_SCOPE:
-                self._total_grade_exo_eval += g.grade
+                removed = hint_penalties.removed(g.hint_penalty, params.EXO_EVAL_SCOPE)
+                removed_exo = removed_exo or bool(removed)
+                self._total_grade_exo_eval += hint_penalties.after(g.grade, removed)
                 if g.bonus:
                     self._bonus_in_exo_eval = True
                 else:
                     self._total_max_exo_eval += g.max_grade
+        if removed_self:
+            self._total_grade_self_eval = round(self._total_grade_self_eval, 6)
+        if removed_exo:
+            self._total_grade_exo_eval = round(self._total_grade_exo_eval, 6)
 
     def save_tests(self):
         now = datetime.datetime.now()
@@ -2968,7 +3120,7 @@ class Grade0:
             'tests': self.get_tests(),
             'errors': self.get_errors(),
             'answers': self.get_answers(),
-            'grade_list': [asdict(e) for e in self._grade_list],
+            'grade_list': [e.to_dict() for e in self._grade_list],
             'grade_parts': [asdict(p) for p in self._grade_parts],
             'total_grade_self_eval': self._total_grade_self_eval,
             'total_max_self_eval': self._total_max_self_eval,

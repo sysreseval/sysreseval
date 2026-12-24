@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from SRE import hints as hints_log, params, theme_colors
 from SRE.common import TranslatedText
 from SRE.evaluation_table import (
-    KIND_SEPARATOR, SEPARATOR_HEIGHT, build_evaluation_rows, header_labels,
+    KIND_SEPARATOR, SEPARATOR_HEIGHT, build_evaluation_rows, header_labels, hint_columns,
 )
 from SRE.exam_self_evals import KEY_LEFT, KEY_MAX
 from sysreseval import settings, theme, util
@@ -37,7 +37,10 @@ class EvaluationView(QWidget):
     the lab (a countdown), and the table of the last result.  During an exam that allows a number
     of self-evaluations (``set_exam_self_evals()``), the button says how many are left.  For a
     lab that has hints (``set_hints()``), a text above the table says what the lab tells of them,
-    or how many were taken.
+    or how many were taken.  When the hints of the lab cost points (an element of the result has
+    a penalty rule, ``SRE.hint_penalties``), the table has two more columns, the penalty and the
+    grade less the penalty (four in a debug project, for the two scopes): its columns are set
+    at each result.
 
     The evaluation is a ``QProcess`` of this view (``sre-wrapper eval --auto-eval``), never a
     thread.  What is shown is decided from the state kept here (``_process``) and from the
@@ -58,6 +61,7 @@ class EvaluationView(QWidget):
         self._lang_priority = settings.get_language_priority()
         self._last_elements: list = []
         self._last_grade_parts: list = []
+        self._hint_columns = False  # the table shown has the hint columns
         self._hint_levels = 0       # the levels of hints of the questions of the lab, and those
         self._hints_taken = 0       # the student took
         self._hints_text = None     # what the lab says of its hints (info.json), None: nothing
@@ -85,27 +89,10 @@ class EvaluationView(QWidget):
         self.hints_label.hide()
         layout.addWidget(self.hints_label)
 
-        if self._debug_project:
-            self._table = QTableWidget(0, 5)
-            self._table.setHorizontalHeaderLabels(self._header_labels())
-            self._table.verticalHeader().setVisible(False)
-            self._table.verticalHeader().setMinimumSectionSize(1)
-            hh = self._table.horizontalHeader()
-            hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-            for col, width in ((1, 60), (2, 80), (3, 80), (4, 80)):
-                hh.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
-                hh.resizeSection(col, width)
-        else:
-            self._table = QTableWidget(0, 3)
-            self._table.setHorizontalHeaderLabels(self._header_labels())
-            self._table.verticalHeader().setVisible(False)
-            self._table.verticalHeader().setMinimumSectionSize(1)
-            hh = self._table.horizontalHeader()
-            hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-            hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
-            hh.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
-            hh.resizeSection(1, 80)
-            hh.resizeSection(2, 80)
+        self._table = QTableWidget(0, 0)
+        self._table.verticalHeader().setVisible(False)
+        self._table.verticalHeader().setMinimumSectionSize(1)
+        self._set_columns(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         layout.addWidget(self._table)
 
@@ -327,6 +314,12 @@ class EvaluationView(QWidget):
             "self Grade": self.tr("self Grade"),
             "exo Grade": self.tr("exo Grade"),
             "Max grade": self.tr("Max grade"),
+            "Hints": self.tr("Hints"),
+            "Final grade": self.tr("Final grade"),
+            "self Hints": self.tr("self Hints"),
+            "self Final": self.tr("self Final"),
+            "exo Hints": self.tr("exo Hints"),
+            "exo Final": self.tr("exo Final"),
             "OK": self.tr("OK"),
             "MEH": self.tr("MEH"),
             "FAIL": self.tr("FAIL"),
@@ -340,11 +333,35 @@ class EvaluationView(QWidget):
         return lambda text: texts.get(text, text)
 
     def _header_labels(self) -> list:
-        return header_labels(debug=self._debug_project, translate=self._translator())
+        return header_labels(debug=self._debug_project, translate=self._translator(),
+                             hint_columns=self._hint_columns)
+
+    def _set_columns(self, with_hints: bool):
+        """The columns of the table: those of a result with the hint columns (*with_hints*) or
+        without.  The first one takes the room left, the others have their width."""
+        self._hint_columns = with_hints
+        labels = self._header_labels()
+        self._table.setColumnCount(len(labels))
+        self._table.setHorizontalHeaderLabels(labels)
+        hh = self._table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col in range(1, len(labels)):
+            hh.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+        self._fit_columns()
+
+    def _fit_columns(self):
+        """The width of each column but the first: 80 pixels (60 for the scope of a debug
+        project), and more for a header that needs more: the names of the columns of a debug
+        project with hints are long in some languages."""
+        hh = self._table.horizontalHeader()
+        for col in range(1, self._table.columnCount()):
+            least = 60 if self._debug_project and col == 1 else 80
+            hh.resizeSection(col, max(least, hh.sectionSizeHint(col)))
 
     def changeEvent(self, event):
         if event.type() == QEvent.Type.LanguageChange:
             self._table.setHorizontalHeaderLabels(self._header_labels())
+            self._fit_columns()
             self._populate_table(self._last_elements, grade_parts=self._last_grade_parts)
             self._sync_display()
             self._show_hints()
@@ -362,6 +379,10 @@ class EvaluationView(QWidget):
     def _populate_table(self, elements: list, grade_parts: list = None, mark=None, maximum_mark=None):
         self._last_elements = elements
         self._last_grade_parts = grade_parts or []
+        with_hints = hint_columns(elements, debug=self._debug_project)
+        if with_hints != self._hint_columns:
+            self._table.setRowCount(0)
+            self._set_columns(with_hints)
         rows = build_evaluation_rows(elements, self._last_grade_parts, mark=mark,
                                      maximum_mark=maximum_mark, debug=self._debug_project,
                                      lang_priority=self._lang_priority,

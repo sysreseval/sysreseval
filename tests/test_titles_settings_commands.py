@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import pytest
 
-from SRE import params, utils
+from SRE import hint_penalties, params, utils
 from SRE.command import eval as eval_cmd
 from SRE.command import hint as hint_cmd
 from SRE.command import pre_start_exam
@@ -476,6 +476,54 @@ class TestAttributes:
         assert take(rln, 'gateway', 1)['revealed'] is True
         assert grades(evaluate(rln))['gateway'] == 3
 
+    def test_the_hints_of_a_lab_cost_points(self, tree):
+        """The two attributes of the penalties of the hints, for a lab file that declares none:
+        each question costs on the grade elements that follow it."""
+        settings(tree.course, attributes={'hints.py': {'hint_penalties': ['25%', '50%'],
+                                                       'hint_penalties_by_order': True}})
+        rln, shipped = start('course/hints.py', user=True), start('shipped/hints.py', user=True)
+        assert 'hint_costs' in keys_about_hints(rln) and 'hint_costs' not in keys_about_hints(shipped)
+        gateway = info(rln)['questions'][0]
+        percent = hint_penalties.PERCENT
+        assert gateway[params.info_hint_costs_keyword] == {
+            'self': [[[percent, 25, 1]], [[percent, 50, 1]], [[percent, 50, 1]]],
+            'exo': [[[percent, 25, 1]], [[percent, 50, 1]], [[percent, 50, 1]]]}
+        for project_name in (rln, shipped):
+            take(project_name, 'gateway', 1)
+        # the lab removes a point itself (hints_used): 3 points, a quarter of which the hint costs
+        elements = {element['title']: element for element in evaluate(rln)['grades']}
+        entry = {'kind': percent, 'value': 25, 'points': 0.75}
+        assert elements['gateway']['grade'] == 3
+        assert elements['gateway'][params.hint_penalty_keyword] == {'self': entry, 'exo': entry}
+        stored = {element['title']: element for element in _read_archive(archives(rln)[-1])['grade_list']}
+        assert stored['gateway'][params.hint_penalty_keyword] == {'self': entry, 'exo': entry}
+        archive = _read_archive(archives(rln)[-1])
+        assert (archive['total_grade_self_eval'], archive['total_grade_exo_eval']) == (11.25, 11.25)     # 3 - 0.75 + 9
+        # the lab of the other directory: no penalty of its own
+        assert all(params.hint_penalty_keyword not in element for element in evaluate(shipped)['grades'])
+
+    def test_the_penalties_of_each_evaluation_and_of_every_lab(self, tree):
+        """A table per evaluation, for every lab of the directory; without the link by order
+        no grade element names a question, so nothing is removed."""
+        settings(tree.course, attributes={ALL: {'hint_penalties': {'self': ['10%'], 'exo': [1, 2]}},
+                                          'hints.py': {'hint_penalties_by_order': True}})
+        rln = start('course/hints.py', user=True)
+        gateway = info(rln)['questions'][0]
+        assert gateway[params.info_hint_costs_keyword] == {
+            'self': [[[hint_penalties.PERCENT, 10, 1]]] * 3,
+            'exo': [[[hint_penalties.POINTS, 1, 1]], [[hint_penalties.POINTS, 2, 1]], [[hint_penalties.POINTS, 2, 1]]]}
+        take(rln, 'gateway', 1)
+        take(rln, 'gateway', 2)
+        elements = {element['title']: element for element in evaluate(rln)['grades']}
+        assert elements['gateway']['grade'] == 2
+        assert elements['gateway'][params.hint_penalty_keyword] == {
+            'self': {'kind': hint_penalties.PERCENT, 'value': 10, 'points': 0.2},
+            'exo': {'kind': hint_penalties.POINTS, 'value': 2, 'points': 2}}
+        # the fixture of the flavors has no hint: the attribute changes nothing there
+        plain = start('course/flavors.py', flavor_name='tiny')
+        assert keys_about_hints(plain) == []
+        assert all(params.hint_penalty_keyword not in element for element in evaluate(plain)['grades'])
+
     def test_every_lab_of_the_directory_and_the_table_of_one(self, tree):
         (tree.course / 'other.py').symlink_to(tree.shipped / 'hints.py')
         settings(tree.course, attributes={ALL: {'no_hints': True, 'delay_between_self_grade': 30},
@@ -561,6 +609,28 @@ class TestAFaultyAttribute:
         assert (code, err) == (
             1, f'sre: {path}: "@attributes", hints.py: no_hints = \'yes\': true or false is expected\n')
 
+    @pytest.mark.parametrize('value, fault', [
+        (['20%', 1], "['20%', 1]: percentages and points in one list (a list holds one kind)"),
+        (['35%', '20%'], "['35%', '20%']: the penalty of a level is the whole penalty once that level is taken; "
+                         "it never decreases"),
+        ({'both': ['20%']}, '\'both\': the scopes of a table of penalties are "self" and "exo"'),
+        ('20%', '\'20%\': a list of penalties is expected, one per level of hints ("20%" or a number of points), '
+                'or a table {"self": list, "exo": list}'),
+        (['120%'], "'120%': a percentage is 100 at most"),
+        ({'exo': [-1]}, '-1: a penalty is a percentage ("20%") or a number of points, 0 or more'),
+    ])
+    def test_penalties_that_cannot_be_read(self, tree, capsys, value, fault):
+        """The words of the lab attribute itself (`SRE.hint_penalties`), after the file and the lab."""
+        path = settings(tree.course, attributes={'hints.py': {'hint_penalties': value}})
+        code, err = not_started(capsys, 'course/hints.py')
+        assert (code, err) == (1, f'sre: {path}: "@attributes", hints.py: hint_penalties = {value!r}: {fault}\n')
+
+    def test_the_link_by_order_is_true_or_false(self, tree, capsys):
+        path = settings(tree.course, attributes={'hints.py': {'hint_penalties_by_order': 1}})
+        code, err = not_started(capsys, 'course/hints.py')
+        assert (code, err) == (
+            1, f'sre: {path}: "@attributes", hints.py: hint_penalties_by_order = 1: true or false is expected\n')
+
     def test_a_student_reads_that_the_lab_cannot_be_used(self, tree, capsys):
         settings(tree.course, attributes={ALL: {'allow_save_restore': True}})
         code, err = not_started(capsys, 'course/hints.py', user=True)
@@ -627,6 +697,24 @@ class TestARunningProject:
         assert grades(evaluate(rln))['gateway'] == 3
         assert info(rln)['questions'][0]['hints_used'] == 1 and 'FIRST-HINT' in json.dumps(info(rln))
         assert take(rln, 'gateway', 2)['revealed'] is True
+
+    def test_the_cost_of_the_hints_follows_the_file(self, tree):
+        """A project started when the hints were free: the next evaluation counts the penalties
+        the file declares since, and tells their cost; the option removed, they are free again."""
+        rln = start('course/hints.py', user=True)
+        take(rln, 'gateway', 1)
+        assert 'hint_costs' not in keys_about_hints(rln)
+        assert all(params.hint_penalty_keyword not in element for element in evaluate(rln)['grades'])
+        older(project(rln) / 'info.json')
+        settings(tree.course, attributes={'hints.py': {'hint_penalties': [1], 'hint_penalties_by_order': True}})
+        elements = {element['title']: element for element in evaluate(rln)['grades']}
+        assert elements['gateway'][params.hint_penalty_keyword]['exo'] == {
+            'kind': hint_penalties.POINTS, 'value': 1, 'points': 1}
+        assert 'hint_costs' in keys_about_hints(rln)
+        older(project(rln) / 'info.json')
+        settings(tree.course)
+        assert all(params.hint_penalty_keyword not in element for element in evaluate(rln)['grades'])
+        assert 'hint_costs' not in keys_about_hints(rln)
 
     def test_the_file_removed(self, tree):
         """Its settings go with it: the directory changed, info.json is written again."""

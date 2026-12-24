@@ -91,7 +91,7 @@ export function createArchiveDialog({files = false} = {}) {
     const language = details.language || 'en';
     const rows = buildEvaluationRows(details.elements || [], details.parts || [],
                                      {mark: data.mark, maximumMark: data.maximum_mark, defaultLanguage: language});
-    renderEvaluationTable(c.table, evaluationHeader(), rows);
+    renderEvaluationTable(c.table, evaluationHeader(details.elements || []), rows);
     const when = data.ts ? new Date(data.ts * 1000).toLocaleString() : '';
     const texts = [format(_('Evaluation of {date}'), {date: when})];
     const started = startOf(data.rln);

@@ -4390,7 +4390,7 @@ class TestHints:
 
     def test_wiring(self):
         questions = (JS / 'tabs' / 'questions.js').read_text(encoding='utf-8')
-        assert "import {hintsOf, hintsOfProject, hintButtonText} from '../hints_model.js';" in questions
+        assert "import {hintsOf, hintsOfProject, hintButtonText, hintCostOf} from '../hints_model.js';" in questions
         assert "import {confirmHint} from '../hint_dialog.js';" in questions
         may = questions[questions.index('function mayTakeHints() {'):]
         may = may[:may.index('\n  }\n')]
@@ -4400,7 +4400,8 @@ class TestHints:
         take = take[:take.index('\n  }\n')]
         assert 'if (taking || !mayTakeHints()) {' in take
         # asked first only when the lab says what its hints cost; then one request, with the level
-        assert 'if (hintsTextHtml && !(await confirmHint({level, total, html: hintsTextHtml}))) {' in take
+        assert ('if (hintsTextHtml && !(await confirmHint({level, total, html: hintsTextHtml, '
+                'cost: hintCostOf(asked)}))) {') in take
         assert "await api.post(ctx.url('/hints'), {question: hash, level});" in take
         assert take.index('confirmHint(') < take.index('api.post(') and take.count('api.post(') == 1
         assert 'ctx.projectChanged(data.project);' in take
@@ -4430,3 +4431,219 @@ class TestHints:
         assert 'innerHTML' not in hints_list
         dialog = (JS / 'hint_dialog.js').read_text(encoding='utf-8')
         assert dialog.count('innerHTML') == 1 and 'window.confirm' not in dialog
+
+
+# ---------------------------------------------------------------------------------------------
+# the penalties of the hints
+# ---------------------------------------------------------------------------------------------
+
+PENALTY_ROWS_RUNNER = """\
+// argv: [[elements, parts, options], ...] as the database of the archives stores them
+import {buildEvaluationRows, evaluationHeader, hasHintColumns, hintPenaltyOf, hintPenaltyText}
+  from './evaluation_rows.js';
+const cases = JSON.parse(process.argv[2]);
+process.stdout.write(JSON.stringify(cases.map(([elements, parts, options]) => ({
+  header: evaluationHeader(elements),
+  columns: hasHintColumns(elements),
+  penalties: elements.map((element) => hintPenaltyText(hintPenaltyOf(element))),
+  rows: buildEvaluationRows(elements, parts, options),
+}))));
+"""
+HINT_COST_RUNNER = """\
+const {hintCostOf} = await import('./hints_model.js');
+process.stdout.write(JSON.stringify([
+  {hint_cost: 'Penalty with this hint: -20%'}, {hint_cost: ''}, {}, {hint_cost: 7}, {hint_cost: ['x']},
+  {hint_cost: {en: 'x'}}, null, undefined, 'x', 4].map(hintCostOf)));
+"""
+TABLE_COLUMNS_RUNNER = """\
+// argv: the numbers of columns of the tables to draw
+class Node {}
+class Element extends Node {
+  constructor(tag) {
+    super();
+    Object.assign(this, {tag, className: '', style: {}, attributes: {}, children: [], classes: new Set()});
+    this.classList = {
+      add: (name) => this.classes.add(name),
+      toggle: (name, on) => (on ? this.classes.add(name) : this.classes.delete(name)),
+    };
+  }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  set textContent(value) { this.children = [value]; }
+}
+globalThis.Node = Node;
+globalThis.document = {createElement: (tag) => new Element(tag), createTextNode: (text) => text,
+                       documentElement: {lang: 'en'}};
+const {renderEvaluationTable, MANY_COLUMNS} = await import('./evaluation_table.js');
+const table = new Element('table');
+const seen = [];
+for (const columns of JSON.parse(process.argv[2])) {
+  const header = Array.from({length: columns}, (unused, i) => `h${i}`);
+  renderEvaluationTable(table, header, [{kind: 'element', bold: false, span: false,
+                                         cells: header.map((text) => ({text, color: null, align: 'left'}))}]);
+  seen.push(table.classes.has('many-columns'));
+}
+process.stdout.write(JSON.stringify({seen, limit: MANY_COLUMNS}));
+"""
+
+
+class TestHintPenalties:
+    """The penalties of the hints in the pages (``SRE.hint_penalties``): the table the Archives
+    page lays out itself from the stored elements is, cell for cell, the one Python builds for
+    the same evaluation; the cost of a hint is a text of the agent, shown as text."""
+
+    @staticmethod
+    def stored(kind, value, removed):
+        return {'kind': kind, 'value': value, 'points': removed}
+
+    def elements(self) -> list:
+        """The elements of an evaluation as the database of the archives stores them."""
+        s = self.stored
+        return [
+            {'title': 'a', 'description': {'en': 'Gateway', 'fr': 'Passerelle'}, 'grade': 4, 'max_grade': 4,
+             'part': 'p1', 'scope': 3, 'bonus': False,
+             'hint_penalty': {'self': s('percent', 20, 0.8), 'exo': s('percent', 35, 1.4)}},
+            {'title': 'b', 'description': '', 'grade': 1.5, 'max_grade': 2, 'part': 'p1', 'scope': 3, 'bonus': False,
+             'hint_penalty': {'self': s('points', 1, 1), 'exo': s('points', 1, 1)}},
+            {'title': 'c', 'description': 'No rule', 'grade': 2, 'max_grade': 2, 'part': 'p1', 'scope': 3},
+            {'title': 'd', 'description': 'All lost', 'grade': 0.5, 'max_grade': 2, 'part': 'p2', 'scope': 2,
+             'hint_penalty': {'exo': s('points', 2, 0.5)}},
+            {'title': 'e', 'description': 'Nothing earned', 'grade': 0, 'max_grade': 2, 'part': 'p2', 'scope': 3,
+             'hint_penalty': {'exo': s('percent', 50, 0)}},
+            {'title': 'f', 'description': 'A penalty element', 'grade': -1, 'max_grade': 0, 'part': None, 'scope': 3},
+            {'title': 'g', 'description': 'Extra', 'grade': 1, 'max_grade': 1, 'part': None, 'scope': 3, 'bonus': True,
+             'hint_penalty': {'self': s('percent', 0, 0), 'exo': s('percent', 0, 0)}},
+            {'title': 'h', 'description': 'Own', 'grade': 3, 'max_grade': 3, 'part': None, 'scope': 1,
+             'hint_penalty': {'self': s('percent', 20, 0.6)}},
+            {'title': 'i', 'description': 'Third of a point', 'grade': 1, 'max_grade': 1, 'part': None, 'scope': 3,
+             'hint_penalty': {'exo': s('percent', 33, 0.33)}},
+        ]
+
+    PARTS = [{'title': 'p1', 'description': {'en': 'Part one'}}, {'title': 'p2', 'description': ''},
+             {'title': 'empty', 'description': 'Nothing in it'}]
+
+    def cases(self) -> list:
+        elements, s = self.elements(), self.stored
+        plain = [{k: v for k, v in e.items() if k != 'hint_penalty'} for e in elements]
+        self_only = [dict(e, hint_penalty={'self': s('percent', 20, 0.8)}) for e in plain]
+        unreadable = [dict(e, hint_penalty=p) for e, p in zip(plain, (
+            'x', 7, [], {}, {'exo': 'x'}, {'exo': s('other', 1, 1)}, {'exo': {'kind': 'percent', 'value': '35', 'points': 1}},
+            {'exo': {'kind': 'percent', 'value': 35}}, {'exo': s('percent', -1, 1)}))]
+        letters = [dict(e, grade=None, max_grade=None, grade_letter=letter)
+                   for e, letter in zip(elements, ('OK', 'MEH', 'FAIL', 'OK', 'OK', 'OK', 'OK', 'OK', 'OK'))]
+        untouched = [dict(e, hint_penalty={'exo': s('percent', 0, 0)}) for e in plain]
+        tenths = [dict(plain[0], title=str(n), grade=1.5, hint_penalty={'exo': s('points', 0.1, 0.1)}) for n in range(3)]
+        mark = {'mark': 12.5, 'maximumMark': 20.5}
+        # a letter that still holds a number; a part none of whose elements has a grade; an element
+        # of the self-evaluations alone that holds a penalty of the others all the same
+        lettered = [dict(e, grade_letter='MEH') for e in elements]
+        no_number = [elements[0], dict(elements[3], grade=None), dict(elements[4], grade=None)]
+        misplaced = [dict(elements[7], hint_penalty={'exo': s('percent', 20, 0.6)})]
+        return [
+            [elements, self.PARTS, mark], [elements, self.PARTS, {}], [elements, [], mark],
+            [plain, self.PARTS, mark], [self_only, self.PARTS, mark], [unreadable, self.PARTS, mark],
+            [letters, self.PARTS, mark], [untouched, self.PARTS, mark], [tenths, [], {}],
+            [[elements[0]], [], mark], [[], [], mark], [[elements[7]], [], {}],
+            [lettered, self.PARTS, mark], [no_number, self.PARTS, mark], [misplaced, [], mark],
+        ]
+
+    def python_rows(self, elements, parts, options) -> dict:
+        from SRE import evaluation_table as E
+        grades = [dict({k: v for k, v in e.items() if k != 'part'}, grade_part=e.get('part')) for e in elements
+                  if e.get('scope', 3) & params.EXO_EVAL_SCOPE]
+        with_hints = E.hint_columns(grades, scope=params.EXO_EVAL_SCOPE)
+        return {'header': E.header_labels(debug=False, translate=lambda text: text, hint_columns=with_hints),
+                'columns': with_hints,
+                'rows': E.rows_to_json(E.build_evaluation_rows(
+                    grades, parts, mark=options.get('mark'), maximum_mark=options.get('maximumMark'),
+                    lang_priority=['en'], translate=lambda text: text, scope=params.EXO_EVAL_SCOPE))}
+
+    def test_the_table_of_the_archives_page_is_the_one_of_python(self, tmp_path, js):
+        runner = js_project(tmp_path, PENALTY_ROWS_RUNNER, 'evaluation_rows.js', 'i18n.js')
+        cases = self.cases()
+        out = json.loads(js.run(tmp_path, runner, json.dumps(cases)))
+        assert len(out) == len(cases) == 15
+        for number, (got, case) in enumerate(zip(out, cases)):
+            expected = self.python_rows(*case)
+            assert got['header'] == expected['header'], number
+            assert got['columns'] is expected['columns'], number
+            assert got['rows'] == expected['rows'], number
+        # and what these tables are: the columns only for a rule of the instructor's evaluations
+        assert [got['columns'] for got in out] == [True, True, True, False, False, False, True, True, True, True,
+                                                   False, False, True, True, False]
+        assert out[0]['header'] == ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade']
+        assert out[3]['header'] == ['Element', 'Grade', 'Max grade']
+
+    def test_the_rows_of_an_evaluation_with_penalties(self, tmp_path, js):
+        """The same table read as texts, so that a mistake made on both sides is seen."""
+        runner = js_project(tmp_path, PENALTY_ROWS_RUNNER, 'evaluation_rows.js', 'i18n.js')
+        (out,) = json.loads(js.run(tmp_path, runner, json.dumps(self.cases()[:1])))
+        assert [[c['text'] for c in row['cells']] for row in out['rows']] == [
+            ['Part one'],
+            ['Gateway', '4', '-35%', '2.6', '4'],
+            ['b', '1.5', '-1', '0.5', '2'],
+            ['No rule', '2', '', '2', '2'],
+            ['Total for Part one', '7.5', '-2.4', '5.1', '8'],
+            [''],
+            ['p2'],
+            ['All lost', '0.5', '-2', '0', '2'],
+            ['Nothing earned', '0', '-50%', '0', '2'],
+            ['Total for p2', '0.5', '-0.5', '0', '4'],
+            [''],
+            ['A penalty element', '-1', '', '-1', '0'],
+            ['Extra', '1', '', '1', '1 (Bonus)'],
+            ['Third of a point', '1', '-33%', '0.67', '1'],
+            ['Total', '9', '-3.23', '5.77', '13'],
+            ['Mark', '', '', '12.5 / 20.5', ''],
+        ]
+        assert out['penalties'] == ['-35%', '-1', '', '-2', '-50%', '', '', '', '-33%']
+        roles = [[c['role'] for c in row['cells']] for row in out['rows']]
+        assert roles[1] == [None, 'ok', None, 'meh', None]                  # the full grade, less 35 %
+        assert roles[7] == [None, 'meh', None, 'fail', None]                # everything lost
+
+    def test_the_cost_of_a_hint_is_a_text_of_the_agent(self, tmp_path, js):
+        runner = js_project(tmp_path, HINT_COST_RUNNER, 'hints_model.js', 'i18n.js')
+        assert json.loads(js.run(tmp_path, runner)) == ['Penalty with this hint: -20%', '', '', '', '', '', '', '',
+                                                         '', '']
+
+    def test_the_cost_beside_the_button_and_in_the_question_asked(self):
+        questions = (JS / 'tabs' / 'questions.js').read_text(encoding='utf-8')
+        bar = questions[questions.index('function drawHintBar('):]
+        assert "const cost = hintCostOf(question);" in bar
+        assert ("hintBar = el('div', {class: 'hint-bar'}, button, el('span', {class: 'hint-cost', hidden: !cost}, cost),"
+                in bar)
+        # a cost alone asks no question: only a lab that says something of its hints does
+        assert 'if (hintsTextHtml && !(await confirmHint(' in bar and 'if (cost' not in bar
+        dialog = (JS / 'hint_dialog.js').read_text(encoding='utf-8')
+        assert 'export function confirmHint({level, total, html, cost}) {' in dialog
+        assert "text.append(el('p', {class: 'hint-cost'}, cost));" in dialog
+        # the cost is text: the one innerHTML of the dialog is the text of the lab
+        assert dialog.count('innerHTML') == 1 and 'text.innerHTML = html' in dialog
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        assert '.question-panel .hint-bar .hint-cost { font-size: 12px; color: var(--muted); }' in css
+
+    def test_a_table_of_many_columns_has_narrower_number_columns(self, tmp_path, js):
+        """The nine columns of a debug project whose hints cost points."""
+        runner = js_project(tmp_path, TABLE_COLUMNS_RUNNER, 'evaluation_table.js', 'evaluation_rows.js', 'ui.js',
+                            'i18n.js')
+        out = json.loads(js.run(tmp_path, runner, json.dumps([3, 5, 6, 7, 9, 5, 3])))
+        assert out == {'seen': [False, False, False, True, True, False, False], 'limit': 6}
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        assert 'table.grid.evaluation.many-columns td.num { width: 62px; white-space: nowrap; }' in css
+        assert 'table.grid.evaluation.many-columns th { white-space: normal; }' in css
+
+    def test_the_archives_dialog_gives_the_header_its_elements(self):
+        detail = (JS / 'archive_detail.js').read_text(encoding='utf-8')
+        assert "import {buildEvaluationRows, evaluationHeader} from './evaluation_rows.js';" in detail
+        assert 'renderEvaluationTable(c.table, evaluationHeader(details.elements || []), rows);' in detail
+
+    @pytest.mark.parametrize('lang', ['fr', 'de'])
+    def test_the_words_of_the_columns_and_of_the_cost_are_translated(self, lang):
+        import gettext
+        from SRE import evaluation_table as E, hint_penalties
+        translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+        columns = ('Hints', 'Final grade', 'self Hints', 'self Final', 'exo Hints', 'exo Final')
+        assert set(columns) <= set(E.TEXTS) and len(hint_penalties.TEXTS) == 10
+        for text in (*columns, *hint_penalties.TEXTS):
+            assert translation.gettext(text) != text, text

@@ -8,6 +8,7 @@ from odf.table import Table, TableRow, TableCell
 from odf.text import P
 
 from .. import archive_pack
+from .. import hint_penalties
 from .. import hints as hints_log
 from .. import params
 from ..common import bonus_texts
@@ -258,6 +259,8 @@ def _record_of_raw(archive: dict) -> dict:
     ``sre report`` with the pseudo archives of ``archive_summary.raw_from_record``."""
     answers = archive.get('answers') or {}
     running_lab_name = archive.get(params.running_lab_name_keyword, '')
+    grade_list = [dict(e) for e in archive.get('grade_list', [])
+                  if e.get('scope', params.BOTH_EVAL_SCOPE) & params.EXO_EVAL_SCOPE]
     return {
         'running_lab_name': running_lab_name,
         'instance_start': params.get_start_date_string_from_running_lab_name(running_lab_name),
@@ -270,12 +273,13 @@ def _record_of_raw(archive: dict) -> dict:
         'errors': len(list(archive.get('errors', []))),
         # the levels of hints the student had taken; None for the archive of a lab without hints
         'hints': None if hints_log.of_archive(archive) is None else len(hints_log.of_archive(archive)),
+        # the points those hints removed from the grades; None when no element has a penalty rule
+        'hint_penalty': hint_penalties.removed_in(grade_list, params.EXO_EVAL_SCOPE),
         'total_grade': archive.get('total_grade_exo_eval', archive.get('total_grade', 0)) or 0,
         'total_max': archive.get('total_max_exo_eval', archive.get('total_max', 0)) or 0,
         'mark': archive.get('mark_exo_eval', archive.get('mark')),
         'maximum_mark': archive.get('maximum_mark'),
-        'grade_list': [dict(e) for e in archive.get('grade_list', [])
-                       if e.get('scope', params.BOTH_EVAL_SCOPE) & params.EXO_EVAL_SCOPE],
+        'grade_list': grade_list,
         'language': answers.get(params.language_keyword, 'en'),
     }
 
@@ -303,7 +307,11 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
     grades (one row per student and host, or per running instance with *separate_instances*;
     per student whatever the hosts with *merge_hosts*).  A lab one of whose archives tells the
     hints taken (a lab with ``hint()`` texts) has a ``hints`` column after ``errors``: the
-    levels taken when the evaluation ran."""
+    levels taken when the evaluation ran; and a lab one of whose archives has a penalty rule for
+    its hints a ``hint_penalty`` column after it: the points the hints removed from the grades.
+    The column of an element keeps the grade obtained, the totals and the mark count the
+    penalties (so the ``sum of maxima`` of the Sessions sheet, which adds the element columns,
+    may be above ``max score``)."""
     # Group by lab_name
     groups: dict[str, list] = {}
     for rec in records:
@@ -319,6 +327,7 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
         grade_titles_list = _grade_titles_for(rows)
         bonus_titles = _bonus_titles_for(rows)
         with_hints = any(row.get('hints') is not None for row in rows)
+        with_penalty = any(row.get('hint_penalty') is not None for row in rows)
 
         sheet = Table(name=_safe_sheet_name(lab_name))
         doc.spreadsheet.addElement(sheet)
@@ -327,6 +336,7 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
         header_row = TableRow()
         for col in (['login', 'fullname', 'email', 'hostname', 'project_start', 'eval_date', 'errors']
                     + (['hints'] if with_hints else [])
+                    + (['hint_penalty'] if with_penalty else [])
                     + ['total_grade', 'total_max', _('mark'), _('maximum_mark')]
                     + [_title_header(t, bonus_titles, bonus_in_prefix) for t in grade_titles_list]):
             header_row.addElement(_header_cell(col, sname))
@@ -346,6 +356,8 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
             tr.addElement(_num_cell(row['errors']))
             if with_hints:
                 tr.addElement(_num_cell(row.get('hints')))
+            if with_penalty:
+                tr.addElement(_num_cell(row.get('hint_penalty')))
             tr.addElement(_num_cell(row['total_grade']))
             tr.addElement(_num_cell(row['total_max']))
             mark = row.get('mark')

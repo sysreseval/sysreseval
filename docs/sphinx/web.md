@@ -2825,7 +2825,15 @@ whose owner has not acted for a time (*Closing the projects nobody uses* above).
   answer being typed keeps the keyboard and its caret. The students of a shared project take
   its hints together. The text of a level is sent to the browser once it is taken, not before
   (*Security* below). A lab whose file says `no_hints = True` offers no hint: no button,
-  nothing in the Evaluation tab.
+  nothing in the Evaluation tab. When the hints of the lab **cost points** ([The cost of the
+  hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties)), the cost is written beside the button
+  before each level, in the language of the page: *Penalty with this hint: -20% of the points of
+  this question*, then the cost of the next level with what the hints taken cost now, then
+  *Penalty of the hints taken: …*; the question a lab asks before a hint shows it too. The table
+  of the Evaluation tab then has two more columns after *Grade*: **Hints** (`-20%` or `-0.5`,
+  what the hints of the element remove) and **Final grade** (the grade less that penalty), also
+  in the subtotals and the total, the mark being written in the *Final grade* column. The
+  student's own evaluation shows the penalties of a self-evaluation.
 - **Saved projects** (the link of every page, when the site has them: *Saved projects* above):
   the projects the user saved, each with its lab, its comment, its date, its size and the groups
   it is shared with. **Restore** starts a new project from a save, with the progress of a
@@ -3230,7 +3238,13 @@ What an instructor gets:
   an evaluation of the Archives page and the view of an archive file (its *Hints (N)* tab)
   list the hints taken when that evaluation ran: the question, the level, the time. The
   reports of the Archives page have the `hints` columns and the *Hints taken* table of `sre
-  sheet` and `sre outline`. On a debug project or a project in instructor mode of their own,
+  sheet` and `sre outline`. When the hints of a lab cost points, the evaluation an instructor
+  runs on a student's project, the evaluation detail of the Watch page and the detail of an
+  evaluation of the Archives page have the columns **Hints** and **Final grade** with the
+  penalties of an evaluation by the instructor (those the marks of the reports count), and the
+  reports the columns of `sre sheet` and `sre outline`; the table of a debug project has the
+  grade, the penalty and the final grade of each kind of evaluation, nine columns in all. On a
+  debug project or a project in instructor mode of their own,
   an instructor sees every level while the *Instructor mode* button is on (and the audience
   of a presentation of it then does too), the levels taken while it is off, and takes the
   hints with the button like a student. In such a project of a lab that ignores its hints

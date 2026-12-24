@@ -21,7 +21,7 @@ import json
 from .. import hints as hints_log
 from .. import params
 from ..params import SRE
-from ..utils import error_quit, hints_ignored, resolve_running_lab_name, set_all_variables_for_action
+from ..utils import error_quit, resolve_running_lab_name, set_all_variables_for_action, set_hint_settings
 from ..utils_privileges import drop_privileges_permanently_if_not_needed, set_sudo_uid_for_username
 
 RESULT_QUESTION = params.hint_question_keyword
@@ -75,7 +75,7 @@ def action_hint():
     grade = module_rvlab.Grade(net_scheme=net_scheme)
     # the language of the question hashes: those of info.json
     grade._default_language = getattr(module_rvlab, 'default_language', 'en')
-    grade._no_hints = hints_ignored(module_rvlab)
+    set_hint_settings(grade, module_rvlab)
     grade.reset_before_grade()
     grade.load_hints()
     grade.grade()

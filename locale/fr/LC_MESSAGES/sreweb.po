@@ -789,6 +789,21 @@ msgstr "Points exo"
 msgid "Max grade"
 msgstr "Points max"
 
+msgid "Final grade"
+msgstr "Points finaux"
+
+msgid "self Hints"
+msgstr "Indices auto"
+
+msgid "self Final"
+msgstr "Finaux auto"
+
+msgid "exo Hints"
+msgstr "Indices exo"
+
+msgid "exo Final"
+msgstr "Finaux exo"
+
 msgid "OK"
 msgstr "OK"
 
@@ -3704,3 +3719,33 @@ msgstr "Niveaux d'indices pris, parmi ceux que propose le projet"
 
 msgid "The levels of hints the student has taken, of those the lab offers"
 msgstr "Les niveaux d'indices que l'étudiant a pris, parmi ceux que propose le projet"
+
+msgid "Penalty with this hint: {cost}"
+msgstr "Pénalité avec cet indice : {cost}"
+
+msgid "Penalty with this hint: {cost} (now: {now})"
+msgstr "Pénalité avec cet indice : {cost} (actuellement : {now})"
+
+msgid "Penalty of the hints taken: {now}"
+msgstr "Pénalité des indices pris : {now}"
+
+msgid "-{value}% of the points of this question"
+msgstr "-{value} % des points de cette question"
+
+msgid "-{value} on the grade of this question"
+msgstr "-{value} sur les points de cette question"
+
+msgid "-{value} on each of the {count} graded elements of this question"
+msgstr "-{value} sur chacun des {count} éléments notés de cette question"
+
+msgid "-{value}% (graded elements: {count})"
+msgstr "-{value} % (éléments notés : {count})"
+
+msgid "-{value} (graded elements: {count})"
+msgstr "-{value} (éléments notés : {count})"
+
+msgid "nothing"
+msgstr "rien"
+
+msgid "{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor"
+msgstr "{self_cost} en auto-évaluation, {exo_cost} lors d'une évaluation par l'enseignant"

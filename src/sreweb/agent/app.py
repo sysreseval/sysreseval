@@ -33,7 +33,7 @@ from SRE.archive_summary import (error_entries, exo_grade_list, lab_elements, ar
                                  read_archive, scan_archive_dirs, lab_name_of_rln, archives_written_since)
 from SRE.common import TranslatedText
 from SRE.engine import missing_on_this_host
-from SRE.evaluation_table import build_evaluation_rows, header_labels, rows_to_json
+from SRE.evaluation_table import build_evaluation_rows, header_labels, hint_columns, rows_to_json
 from SRE.form_spec import parse_form_description, chunks_to_json
 from SRE.exam_self_evals import KEY_LEFT
 from SRE.instructor_text import markdown_to_html
@@ -433,7 +433,8 @@ class Agent:
                         exam_mode=self.exam_mode() or (project.exam is not None and not privileged),
                         display_enabled=self.displays.offered(project), privileged=privileged,
                         exam=exam_view(project.exam), exam_self_evals=self._exam_self_evals(project, identity),
-                        can_save=self._can_save(project, privileged, access.is_participant(project.rln, identity)))
+                        can_save=self._can_save(project, privileged, access.is_participant(project.rln, identity)),
+                        translate=translator(identity.language, self.localedirs))
 
     @staticmethod
     def _exam_self_evals(project: Project, identity: Identity) -> dict | None:
@@ -1645,16 +1646,21 @@ class Agent:
             only=lambda other, r=running: access.told_of_evaluation(other, privileged=r.privileged))
 
     def _evaluation_answer(self, project: Project, data: dict, identity: Identity, *, privileged: bool) -> dict:
-        """What ``sre eval`` printed, with its table in the language of *identity*."""
+        """What ``sre eval`` printed, with its table in the language of *identity*.  The
+        penalties of the hints shown are those of the evaluation that ran: of a self-evaluation,
+        or of the instructor's (*privileged*: the exo-eval grades)."""
         rows, header = [], []
         if data.get('grades') is not None:
             translate = translator(identity.language, self.localedirs)
             debug = bool(project.info.get('debug_project', False))
+            scope = params.EXO_EVAL_SCOPE if privileged else params.SELF_EVAL_SCOPE
+            grades = data.get('grades', [])
             rows = rows_to_json(build_evaluation_rows(
-                data.get('grades', []), data.get('grade_parts', []) or [], mark=data.get('mark'),
+                grades, data.get('grade_parts', []) or [], mark=data.get('mark'),
                 maximum_mark=data.get('maximum_mark'), debug=debug,
-                lang_priority=lang_priority(identity, project.info), translate=translate))
-            header = header_labels(debug=debug, translate=translate)
+                lang_priority=lang_priority(identity, project.info), translate=translate, scope=scope))
+            header = header_labels(debug=debug, translate=translate,
+                                   hint_columns=hint_columns(grades, debug=debug, scope=scope))
         return {'result': data, 'rows': rows, 'header': header,
                 params.exam_self_evals_keyword: self._exam_self_evals(project, identity),
                 'delay_before_self_grade': 0 if privileged else data.get('delay_before_self_grade', 0)}
@@ -1970,12 +1976,14 @@ class Agent:
         summary, raw = found
         debug = project.debug
         translate = translator(identity.language, self.localedirs)
+        grades = exo_grade_list(raw, debug=debug)
         rows = rows_to_json(build_evaluation_rows(
-            exo_grade_list(raw, debug=debug), raw.get('grade_parts') or [], mark=summary.mark,
+            grades, raw.get('grade_parts') or [], mark=summary.mark,
             maximum_mark=summary.maximum_mark, debug=debug, lang_priority=lang_priority(identity, project.info),
-            translate=translate))
+            translate=translate, scope=params.EXO_EVAL_SCOPE))
+        with_hints = hint_columns(grades, debug=debug, scope=params.EXO_EVAL_SCOPE)
         body = summary.to_json()
-        body.update({'rows': rows, 'header': header_labels(debug=debug, translate=translate),
+        body.update({'rows': rows, 'header': header_labels(debug=debug, translate=translate, hint_columns=with_hints),
                      'error_count': summary.errors, 'warning_count': summary.warnings,
                      'errors': error_entries(raw.get('errors')),
                      # the hints the student had taken at that evaluation (null: a lab without hints)

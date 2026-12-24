@@ -27,10 +27,15 @@ export function styledCell(cell, colspan, numeric) {
   return td;
 }
 
+// The number of columns above which the number columns are drawn narrower (the class
+// many-columns): the table of a debug project whose hints cost points has nine.
+export const MANY_COLUMNS = 6;
+
 // Fills *table* (emptied first) with the header labels and the rows; returns the column count.
 export function renderEvaluationTable(table, header, rows) {
   clear(table);
   const columns = header.length || 3;
+  table.classList.toggle('many-columns', columns > MANY_COLUMNS);
   table.append(el('thead', {}, el('tr', {}, ...header.map((label) => el('th', {}, label)))));
   const body = el('tbody');
   for (const row of rows) {

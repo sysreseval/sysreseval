@@ -1229,3 +1229,155 @@ class TestDashboardFrame:
     def test_lines_clipped_to_terminal_width(self, frame):
         assert all(len(watch._ANSI_RE.sub('', line)) <= 40 for line in frame.split('\n'))
         assert frame.split('\n')[0].startswith('=== SRE Watch')
+
+
+# ---------------------------------------------------------------------------
+# The grades screen of one evaluation
+# ---------------------------------------------------------------------------
+
+def _penalty(kind: str, value: float, removed: float) -> dict:
+    """The penalty of the hints of an element, as an archive stores it for one scope."""
+    return {params.hint_penalty_kind_keyword: kind, params.hint_penalty_value_keyword: value,
+            params.hint_penalty_points_keyword: removed}
+
+
+class TestGradesScreen:
+    """`_show_grades_screen`: the table of one evaluation, with the two columns of the hints
+    when an element has a penalty rule for the instructor's evaluations."""
+
+    @pytest.fixture
+    def screen(self, monkeypatch):
+        """The lines the screen draws (below its two header lines), and its header; one key
+        is read, which closes it."""
+        frames = []
+        monkeypatch.setattr(watch, 'termios', types.SimpleNamespace(tcsetattr=lambda *a: None, TCSADRAIN=1))
+        monkeypatch.setattr(watch, 'tty', types.SimpleNamespace(setcbreak=lambda *a: None))
+        monkeypatch.setattr(watch.sys, 'stdin', types.SimpleNamespace(fileno=lambda: 0, isatty=lambda: False))
+        monkeypatch.setattr(watch, '_read_key', lambda: 'q')
+        monkeypatch.setattr(watch, '_BOLD_ENABLED', False)
+        monkeypatch.setattr(watch.os, 'get_terminal_size', lambda *_fd: os.terminal_size((200, 60)))
+        monkeypatch.setattr(watch, '_print_frame', lambda lines, columns: frames.append(list(lines)))
+
+        def show(grades, parts=(), total=0.0, maximum=0.0, **options):
+            frames.clear()
+            watch._show_grades_screen(_rec(), list(grades), list(parts), total, maximum, None, **options)
+            (frame,) = frames
+            assert frame[1] == ''
+            return frame[0], [line.rstrip() for line in frame[2:]]
+        return show
+
+    def hinted(self) -> list:
+        exo, both = params.hint_penalty_exo_keyword, params.hint_penalty_self_keyword
+        key = params.hint_penalty_keyword
+        return [
+            dict(_ge(title='a', description='Gateway', grade=4.0, max_grade=4.0, grade_part='p1'),
+                 **{key: {both: _penalty('percent', 20, 0.8), exo: _penalty('percent', 35, 1.4)}}),
+            dict(_ge(title='b', description='Mask', grade=1.5, max_grade=2.0, grade_part='p1'),
+                 **{key: {exo: _penalty('points', 1, 1)}}),
+            _ge(title='c', description='No rule', grade=2.0, max_grade=2.0, grade_part='p1'),
+            dict(_ge(title='d', description='Third', grade=1.0, max_grade=1.0, grade_part='p2'),
+                 **{key: {exo: _penalty('percent', 33, 0.33)}}),
+            dict(_ge(title='e', description='Not taken', grade=1.0, max_grade=1.0, grade_part='p2'),
+                 **{key: {exo: _penalty('percent', 0, 0)}}),
+            dict(_ge(title='f', description='Extra', grade=1.0, max_grade=1.0, bonus=True),
+                 **{key: {exo: _penalty('points', 0.5, 0.5)}}),
+        ]
+
+    PARTS = [_gp('p1', 'Part one'), _gp('p2', 'Part two')]
+
+    def test_the_columns_of_the_hints(self, screen):
+        # the total of an evaluation is the one after the hints: 10.5 earned, 3.23 removed
+        header, lines = screen(self.hinted(), self.PARTS, total=7.27, maximum=10.0)
+        assert header.startswith('── Grades: host1 / lab/x (alice, started ')
+        assert '── 7.3/10.0  ──' in header
+        assert lines == [
+            '  Grade            Hints  Final  Label',
+            '  ───────────────  ─────  ─────  ─────────────────────',
+            ' ' * 33 + '── Part one ──',
+            '  4.0/4.0          -35%   2.6      1. Gateway',
+            '  1.5/2.0          -1     0.5      2. Mask',
+            '  2.0/2.0                 2.0      3. No rule',
+            '  7.5/8.0          -2.4   5.1    Subtotal for Part one',
+            ' ' * 33 + '── Part two ──',
+            '  1.0/1.0          -33%   0.67     4. Third',
+            '  1.0/1.0                 1.0      5. Not taken',
+            '  2.0/2.0          -0.33  1.67   Subtotal for Part two',
+            '  1.0/1.0 (Bonus)  -0.5   0.5      6. Extra',
+            '  ───────────────  ─────  ─────  ─────────────────────',
+            '  10.5/10.0        -3.23  7.27   Total',
+        ]
+
+    def test_without_parts(self, screen):
+        _, lines = screen(self.hinted()[:2], total=3.1, maximum=6.0)
+        assert lines == [
+            '  Grade    Hints  Final  Label',
+            '  ───────  ─────  ─────  ────────────────────',
+            '  4.0/4.0  -35%   2.6      1. Gateway',
+            '  1.5/2.0  -1     0.5      2. Mask',
+            '  ───────  ─────  ─────  ────────────────────',
+            '  5.5/6.0  -2.4   3.1    Total',
+        ]
+
+    def test_a_lab_without_a_rule_has_the_screen_of_before(self, screen):
+        plain = [{k: v for k, v in e.items() if k != params.hint_penalty_keyword} for e in self.hinted()]
+        _, lines = screen(plain, self.PARTS, total=10.5, maximum=10.0)
+        assert lines == [
+            '  Grade            Label',
+            '  ───────────────  ─────────────────────',
+            '                   ── Part one ──',
+            '  4.0/4.0            1. Gateway',
+            '  1.5/2.0            2. Mask',
+            '  2.0/2.0            3. No rule',
+            '  7.5/8.0          Subtotal for Part one',
+            '                   ── Part two ──',
+            '  1.0/1.0            4. Third',
+            '  1.0/1.0            5. Not taken',
+            '  2.0/2.0          Subtotal for Part two',
+            '  1.0/1.0 (Bonus)    6. Extra',
+            '  ───────────────  ─────────────────────',
+            '  10.5/10.0        Total',
+        ]
+
+    def test_a_rule_of_the_self_evaluations_alone_adds_no_column(self, screen):
+        """The archive holds the grades of the instructor's evaluation: its rules are shown."""
+        own = [dict(_ge(title='a', description='Gateway', grade=4.0, max_grade=4.0),
+                    **{params.hint_penalty_keyword: {params.hint_penalty_self_keyword: _penalty('percent', 20, 0.8)}})]
+        _, lines = screen(own, total=4.0, maximum=4.0)
+        assert lines[0] == '  Grade    Label' and lines[-1] == '  4.0/4.0  Total'
+
+    def test_a_rule_with_no_hint_taken_shows_the_columns_empty(self, screen):
+        untouched = [dict(_ge(title='a', description='Gateway', grade=4.0, max_grade=4.0),
+                          **{params.hint_penalty_keyword: {params.hint_penalty_exo_keyword: _penalty('percent', 0, 0)}})]
+        _, lines = screen(untouched, total=4.0, maximum=4.0)
+        assert lines == [
+            '  Grade    Hints  Final  Label',
+            '  ───────  ─────  ─────  ────────────────────',
+            '  4.0/4.0         4.0      1. Gateway',
+            '  ───────  ─────  ─────  ────────────────────',
+            '  4.0/4.0         4.0    Total',
+        ]
+
+    def test_a_letter_and_a_missing_grade_have_no_final_grade(self, screen):
+        rule = {params.hint_penalty_keyword: {params.hint_penalty_exo_keyword: _penalty('points', 1, 1)}}
+        grades = [dict(_ge(title='a', description='Gateway', grade=4.0, max_grade=4.0), **rule),
+                  _ge(title='b', description='Letter', grade_letter='OK'),
+                  _ge(title='c', description='Not graded', max_grade=2.0)]
+        _, lines = screen(grades, total=3.0, maximum=6.0)
+        assert lines[2:5] == ['  4.0/4.0  -1     3.0      1. Gateway',
+                              '  [OK]                     2. Letter',
+                              '  ?/2.0                    3. Not graded']
+        assert lines[-1] == '  4.0/6.0  -1     3.0    Total'
+
+    def test_a_letter_that_still_holds_a_number(self, screen):
+        """The cells of the hints go by what the row shows: a letter has none."""
+        rule = {params.hint_penalty_keyword: {params.hint_penalty_exo_keyword: _penalty('points', 1, 1)}}
+        grades = [dict(_ge(title='a', description='Gateway', grade=4.0, max_grade=4.0), **rule),
+                  dict(_ge(title='b', description='Letter', grade=3.0, max_grade=4.0, grade_letter='MEH'), **rule)]
+        _, lines = screen(grades, total=6.0, maximum=8.0)
+        assert lines[2:4] == ['  4.0/4.0  -1     3.0      1. Gateway',
+                              '  [MEH]                    2. Letter']
+
+    def test_the_bonus_in_the_label(self, screen):
+        _, lines = screen(self.hinted()[5:], total=0.5, maximum=0.0, bonus_in_prefix=True)
+        assert lines[2] == '  1.0/1.0  -0.5   0.5      1. Bonus: Extra'
+        assert lines[-1] == '  1.0/?    -0.5   0.5    Total'

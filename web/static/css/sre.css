@@ -482,6 +482,10 @@ table.grid.networks .link-state.no-carrier { background: var(--grade-meh-bg); }
 table.grid.networks .link-state.down, table.grid.networks .link-state.missing { background: var(--fail-bg); }
 table.grid.evaluation { min-width: 60%; }
 table.grid.evaluation td.num { width: 90px; text-align: center; }
+/* the nine columns of a debug project whose hints cost points: narrower, and never a number on
+   two lines (the column of the mark, "1 (Bonus)": as wide as that text needs) */
+table.grid.evaluation.many-columns td.num { width: 62px; white-space: nowrap; }
+table.grid.evaluation.many-columns th { white-space: normal; }
 table.grid.states td:first-child { width: 100%; }
 
 /* the Watch page of the instructors */
@@ -827,6 +831,8 @@ dialog.group-edit input[type="text"], dialog.group-edit textarea { display: bloc
   border-bottom: 1px solid var(--border);
 }
 .question-panel .hint-bar .hint-error { font-size: 12px; }
+/* what the next hint costs, beside its button */
+.question-panel .hint-bar .hint-cost { font-size: 12px; color: var(--muted); }
 /* what the lab says of its hints, in the colours of a hint: above the evaluation table, and in
    the question asked before a hint is taken */
 .evaluation-hints, dialog.hint-dialog .hints-text {

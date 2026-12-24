@@ -2,6 +2,10 @@
 bonus elements show "2 (Bonus)" in the Max column and their maximum is left out of the
 part subtotals and of the total, in the student table and in the debug table.
 
+TestHintColumns: the two columns of a lab whose hints cost points (what the hints taken cost,
+the final grade), three more for each scope in the table of a debug project; the columns follow
+each result shown.
+
 And of its button (TestRunningEvaluation): hidden from the start of an evaluation until a new
 one is allowed, with the start time and the seconds the evaluation has run for, then the
 countdown, in its place, whatever tab is on screen; one evaluation at a time; the wrapper is a
@@ -18,9 +22,10 @@ pytest.importorskip('PySide6')
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PySide6.QtCore import QCoreApplication, QEvent, QTranslator  # noqa: E402
-from PySide6.QtWidgets import QApplication, QTabWidget, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QHeaderView, QTabWidget, QWidget  # noqa: E402
 
-from SRE import params  # noqa: E402
+from SRE import params, theme_colors  # noqa: E402
+from sysreseval import theme  # noqa: E402
 from sysreseval.view import evaluations_view  # noqa: E402
 from sysreseval.view.evaluations_view import EvaluationView  # noqa: E402
 
@@ -112,6 +117,213 @@ class TestDebugTable:
         assert _row(v, 'Extra element') == ['Extra element', 'self', '2', '', '2 (Bonus)']
         assert _row(v, 'Total (self)') == ['Total (self)', '', '5', '', '4']
         assert _row(v, 'Total (exo)') == ['Total (exo)', '', '', '3', '4']
+
+
+# ---------------------------------------------------------------------------------------------
+# The hint columns: a lab whose hints cost points
+# ---------------------------------------------------------------------------------------------
+
+def _penalty(kind, value, removed):
+    return {'kind': kind, 'value': value, 'points': removed}
+
+
+SELF, EXO, BOTH = params.SELF_EVAL_SCOPE, params.EXO_EVAL_SCOPE, params.BOTH_EVAL_SCOPE
+HINTED = [
+    {'title': 'a', 'description': 'A', 'grade': 4, 'max_grade': 4, 'grade_part': 'p1', 'scope': BOTH, 'bonus': False,
+     'hint_penalty': {'self': _penalty('percent', 20, 0.8), 'exo': _penalty('percent', 35, 1.4)}},
+    {'title': 'b', 'description': 'B', 'grade': 1.5, 'max_grade': 2, 'grade_part': 'p1', 'scope': BOTH, 'bonus': False,
+     'hint_penalty': {'self': _penalty('points', 1, 1), 'exo': _penalty('points', 1, 1)}},
+    {'title': 'c', 'description': 'C', 'grade': 2, 'max_grade': 2, 'grade_part': None, 'scope': BOTH},
+    {'title': 'd', 'description': 'D', 'grade': 2, 'max_grade': 2, 'grade_part': None, 'scope': EXO,
+     'hint_penalty': {'exo': _penalty('percent', 35, 0.7)}},
+]
+OWN = [e for e in HINTED if e['scope'] & SELF]          # what the self-evaluation of a student returns
+
+
+def _header(view) -> list[str]:
+    table = view._table
+    return [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
+
+
+def _widths(view) -> list[int]:
+    return [view._table.horizontalHeader().sectionSize(c) for c in range(1, view._table.columnCount())]
+
+
+def _needed(view) -> list[int]:
+    """What the header of each column but the first needs to be read whole."""
+    return [view._table.horizontalHeader().sectionSizeHint(c) for c in range(1, view._table.columnCount())]
+
+
+def _at_least(view, least: list) -> bool:
+    """Each column but the first has its usual width, or the width its header needs when that
+    is more (the fonts of a platform decide which)."""
+    return _widths(view) == [max(a, b) for a, b in zip(least, _needed(view), strict=True)]
+
+
+def _background(view, label, column) -> str:
+    table = view._table
+    row = next(r for r in range(table.rowCount()) if table.item(r, 0) and table.item(r, 0).text() == label)
+    return table.item(row, column).background().color().name()
+
+
+class TestHintColumns:
+    def test_the_table_of_a_student(self):
+        v = EvaluationView([], RUNNING, 'test')
+        assert _header(v) == ['Element', 'Grade', 'Max grade']
+        v._populate_table(OWN, grade_parts=PARTS, mark=13.0, maximum_mark=20)
+        assert _header(v) == ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade']
+        assert _rows(v) == [
+            ['Part one', None, None, None, None],
+            ['A', '4', '-20%', '3.2', '4'],
+            ['B', '1.5', '-1', '0.5', '2'],
+            ['Total for Part one', '5.5', '-1.8', '3.7', '6'],
+            ['', None, None, None, None],
+            ['C', '2', '', '2', '2'],
+            ['Total', '7.5', '-1.8', '5.7', '8'],
+            ['Mark', '', '', '13.0 / 20', ''],
+        ]
+        assert _at_least(v, [80, 80, 80, 80]) and _widths(v)[0] == 80       # 'Grade' needs less
+
+    def test_the_debug_table(self):
+        v = EvaluationView([], RUNNING, 'test', debug_project=True)
+        assert _header(v) == ['Element', 'Scope', 'self Grade', 'exo Grade', 'Max grade']
+        v._populate_table(HINTED, grade_parts=PARTS, mark=10.4, maximum_mark=20)
+        assert _header(v) == ['Element', 'Scope', 'self Grade', 'self Hints', 'self Final', 'exo Grade', 'exo Hints',
+                              'exo Final', 'Max grade']
+        assert _row(v, 'A') == ['A', 'both', '4', '-20%', '3.2', '4', '-35%', '2.6', '4']
+        assert _row(v, 'D') == ['D', 'exo', '', '', '', '2', '-35%', '1.3', '2']
+        assert _row(v, 'Total (self)') == ['Total (self)', '', '7.5', '-1.8', '5.7', '', '', '', '8']
+        assert _row(v, 'Total (exo)') == ['Total (exo)', '', '', '', '', '9.5', '-3.1', '6.4', '10']
+        assert _row(v, 'Mark') == ['Mark', '', '', '', '10.4 / 20', '', '', '', '']
+        assert _at_least(v, [60, 80, 80, 80, 80, 80, 80, 80]) and _widths(v)[0] == 60     # 'both'
+
+    def test_the_colour_of_the_final_grade(self):
+        v = EvaluationView([], RUNNING, 'test')
+        v._populate_table(OWN, grade_parts=PARTS)
+        ok, meh = (theme.color(theme_colors.grade_role(role)).name() for role in ('ok', 'meh'))
+        assert (_background(v, 'A', 1), _background(v, 'A', 3)) == (ok, meh)        # the full grade, less 20 %
+        assert (_background(v, 'C', 1), _background(v, 'C', 3)) == (ok, ok)
+        assert _background(v, 'A', 2) not in (ok, meh)
+
+    def test_the_columns_follow_each_result(self):
+        """A lab whose penalties were added or removed while the project runs, and the result
+        of a lab without them: the table has the columns of what it shows."""
+        v = EvaluationView([], RUNNING, 'test')
+        v._populate_table(ELEMENTS, grade_parts=PARTS)
+        assert _header(v) == ['Element', 'Grade', 'Max grade'] and all(len(r) == 3 for r in _rows(v))
+        v._populate_table(OWN, grade_parts=PARTS)
+        assert len(_header(v)) == 5 and all(len(r) == 5 for r in _rows(v))
+        v._populate_table(ELEMENTS, grade_parts=PARTS)
+        assert _header(v) == ['Element', 'Grade', 'Max grade']
+        assert _row(v, 'Plain element') == ['Plain element', '3', '4'] and _at_least(v, [80, 80])
+        assert _widths(v)[0] == 80
+        v._populate_table([], grade_parts=[])
+        assert _header(v) == ['Element', 'Grade', 'Max grade']
+
+    def test_the_first_column_takes_the_room_left(self):
+        v = EvaluationView([], RUNNING, 'test')
+        v._populate_table(OWN, grade_parts=PARTS)
+        header = v._table.horizontalHeader()
+        assert header.sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch
+        assert all(header.sectionResizeMode(c) == QHeaderView.ResizeMode.Fixed for c in range(1, 5))
+
+    def test_the_spans_of_the_header_and_separator_rows(self):
+        v = EvaluationView([], RUNNING, 'test', debug_project=True)
+        v._populate_table(HINTED, grade_parts=PARTS)
+        assert v._table.columnSpan(0, 0) == 9 and v._table.columnSpan(1, 0) == 1
+        v._populate_table(ELEMENTS, grade_parts=PARTS)
+        assert v._table.columnSpan(0, 0) == 5
+
+    def test_a_penalty_of_the_instructor_alone_adds_no_column_for_a_student(self):
+        v = EvaluationView([], RUNNING, 'test')
+        v._populate_table([dict(HINTED[0], hint_penalty={'exo': _penalty('percent', 35, 1.4)})], grade_parts=PARTS)
+        assert _header(v) == ['Element', 'Grade', 'Max grade'] and _row(v, 'A') == ['A', '4', '4']
+
+    def test_letters(self):
+        """The self-evaluation of a lab that shows letters carries no penalty: its table is
+        the one of before."""
+        v = EvaluationView([], RUNNING, 'test')
+        letters = [{k: v_ for k, v_ in dict(e, grade=None, max_grade=None, grade_letter='OK').items()
+                    if k != 'hint_penalty'} for e in OWN]
+        v._populate_table(letters, grade_parts=PARTS)
+        assert _header(v) == ['Element', 'Grade', 'Max grade'] and _row(v, 'A') == ['A', 'OK', '']
+
+    @pytest.mark.parametrize('lang, student, debug', [
+        ('fr', ['Élément', 'Note', 'Indices', 'Note finale', 'Note maximale'],
+         ['Élément', 'Portée', 'Note auto', 'Indices auto', 'Finale auto', 'Note exo', 'Indices exo', 'Finale exo',
+          'Note maximale']),
+        ('de', ['Element', 'Punkte', 'Hinweise', 'Endpunkte', 'Max. Punkte'],
+         ['Element', 'Bereich', 'Punkte (selbst)', 'Hinweise (selbst)', 'Endpunkte (selbst)', 'Punkte (exo)',
+          'Hinweise (exo)', 'Endpunkte (exo)', 'Max. Punkte']),
+    ])
+    def test_the_header_in_french_and_in_german(self, lang, student, debug):
+        translator = QTranslator()
+        assert translator.load(str(FR_QM.with_name(f'sysreseval_{lang}.qm')))
+        _app.installTranslator(translator)
+        try:
+            v = EvaluationView([], RUNNING, 'test')
+            v._populate_table(OWN, grade_parts=PARTS)
+            assert _header(v) == student
+            d = EvaluationView([], RUNNING, 'test', debug_project=True)
+            d._populate_table(HINTED, grade_parts=PARTS)
+            assert _header(d) == debug
+            # no name of a column is cut (seen cut on a room workstation: 'Endpunkte (selbst)' in 80 pixels)
+            for view in (v, d):
+                assert all(width >= needed for width, needed in zip(_widths(view), _needed(view), strict=True))
+        finally:
+            _app.removeTranslator(translator)
+
+    def test_a_long_name_widens_its_column_and_no_other(self):
+        translator = QTranslator()
+        assert translator.load(str(FR_QM.with_name('sysreseval_de.qm')))
+        _app.installTranslator(translator)
+        try:
+            d = EvaluationView([], RUNNING, 'test', debug_project=True)
+            d._populate_table(HINTED, grade_parts=PARTS)
+            assert _header(d)[4] == 'Endpunkte (selbst)' and _needed(d)[3] > 80     # else this test shows nothing
+            assert _widths(d)[3] == _needed(d)[3] and _at_least(d, [60, 80, 80, 80, 80, 80, 80, 80])
+            assert _widths(d)[0] == 60                                          # 'Bereich'
+        finally:
+            _app.removeTranslator(translator)
+
+    def test_the_language_changed_while_the_table_is_shown(self):
+        v = EvaluationView([], RUNNING, 'test')
+        v._populate_table(OWN, grade_parts=PARTS)
+        translator = QTranslator()
+        assert translator.load(str(FR_QM))
+        _app.installTranslator(translator)
+        try:
+            _app.processEvents()
+            assert _header(v)[2:4] == ['Indices', 'Note finale']
+            assert _row(v, 'A') == ['A', '4', '-20%', '3.2', '4']
+        finally:
+            _app.removeTranslator(translator)
+        _app.processEvents()
+        assert _header(v) == ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade']
+
+    def test_the_widths_follow_the_language(self):
+        d = EvaluationView([], RUNNING, 'test', debug_project=True)
+        d._populate_table(HINTED, grade_parts=PARTS)
+        english = _widths(d)
+        translator = QTranslator()
+        assert translator.load(str(FR_QM.with_name('sysreseval_de.qm')))
+        _app.installTranslator(translator)
+        try:
+            _app.processEvents()
+            assert _header(d)[4] == 'Endpunkte (selbst)'
+            assert _widths(d)[3] == _needed(d)[3] > english[3]
+        finally:
+            _app.removeTranslator(translator)
+        _app.processEvents()
+        assert _header(d)[4] == 'self Final' and _widths(d) == english
+
+    def test_the_colours_follow_the_theme(self, monkeypatch):
+        v = EvaluationView([], RUNNING, 'test')
+        v._populate_table(OWN, grade_parts=PARTS)
+        light = _background(v, 'A', 3)
+        monkeypatch.setattr(theme, 'is_dark', lambda: True)
+        v._on_theme_changed()
+        assert _background(v, 'A', 3) == theme_colors.color(theme_colors.grade_role('meh'), True) != light
 
 
 # ---------------------------------------------------------------------------------------------

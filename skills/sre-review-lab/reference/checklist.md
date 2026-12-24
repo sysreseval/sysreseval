@@ -77,9 +77,13 @@ read:
   of the `final` cheat answers; read for the near misses: the value in another form, the line that shows it)?
 - Is the last level enough to do the part (the hints run, `live-run.md` step 3c), and still less than the
   solution?
-- Free (no `hints_used()`, no `set_hints_text()`)? A cost is the user's choice, stated by `set_hints_text()` (the
-  audit warns when it is missing, and a cost on an element read only on the machines shows only as a look:
-  read the grading).
+- Free (no `hint_penalties`, no `hints_used()`, no `set_hints_text()`)? A cost is the user's choice, and is
+  **declared**: `hint_penalties` and `hints=` on the grade elements of the question (rule 18), so that the student
+  reads it beside the button and the reports show it. The audit lists what every level costs on each element
+  (self / exo), warns on a cost computed by hand with `hints_used()` (nobody is shown it; a cost on an element
+  read only on the machines shows only as a look: read the grading), on a hint that costs twice, and on
+  `hint_penalties` that no element takes. Does each element of a costly question name it (`sre check`: *the hints
+  of N question(s) are free while others cost*)? Is the list as long as the levels of the question?
 - The same levels in every language, the labels translated (`**Indice N.**` / `**Hint N.**` / `**Hinweis N.**`)?
 - After the task, before the `instructor()` solution, side by side with it, never nested (pitfalls: *hint()*)?
 

@@ -1,3 +1,4 @@
+import html
 import json
 import sys
 
@@ -8,7 +9,7 @@ from PySide6.QtWidgets import (
     QTextBrowser, QStackedWidget, QHBoxLayout, QLabel, QMessageBox, QPushButton,
 )
 
-from SRE import hints as hints_log, params, theme_colors
+from SRE import hint_penalties, hints as hints_log, params, theme_colors
 from SRE.answers import (
     answers_lock, file_signature, load_answers, merge_cheat, read_exam_json, save_answers,
     session_identity, with_metadata,
@@ -103,19 +104,25 @@ class QuestionsView(QWidget):
 
         self._right_panel.addWidget(right_splitter)   # index 0
 
-        # Above the question displayed, when it has hints: the button that shows the next level
-        # (and what went wrong with the last one asked)
+        # Above the question displayed, when it has hints: the button that shows the next level,
+        # what that level costs when the hints of the lab cost points (and what went wrong with
+        # the last one asked)
         self._hint_bar = QWidget()
         hint_layout = QHBoxLayout(self._hint_bar)
         hint_layout.setContentsMargins(4, 4, 4, 4)
         self.hint_button = QPushButton()
         self.hint_button.clicked.connect(self._take_hint)
         hint_layout.addWidget(self.hint_button)
+        self.hint_cost = QLabel()
+        self.hint_cost.setWordWrap(True)
+        self.hint_cost.setTextFormat(Qt.TextFormat.PlainText)
+        self.hint_cost.hide()
+        hint_layout.addWidget(self.hint_cost, 100)
         self.hint_error = QLabel()
         self.hint_error.setWordWrap(True)
         self.hint_error.hide()
-        hint_layout.addWidget(self.hint_error, 4)
-        hint_layout.addStretch(1)
+        hint_layout.addWidget(self.hint_error, 100)
+        hint_layout.addStretch(1)       # a button alone stays on the left; a text takes the room
         self._hint_bar.hide()
         self._hint_timer = QTimer(self)
         self._hint_timer.setSingleShot(True)
@@ -185,6 +192,34 @@ class QuestionsView(QWidget):
         row = self.list_widget.currentRow()
         return self._questions[row] if 0 <= row < len(self._questions) else None
 
+    def _cost_translator(self):
+        """A ``translate`` callable for ``SRE.hint_penalties.cost_text``: the catalog of the GUI
+        through literals kept here, which pyside6-lupdate reads with this view as their context."""
+        texts = {
+            "Penalty with this hint: {cost}": self.tr("Penalty with this hint: {cost}"),
+            "Penalty with this hint: {cost} (now: {now})": self.tr("Penalty with this hint: {cost} (now: {now})"),
+            "Penalty of the hints taken: {now}": self.tr("Penalty of the hints taken: {now}"),
+            "-{value}% of the points of this question": self.tr("-{value}% of the points of this question"),
+            "-{value} on the grade of this question": self.tr("-{value} on the grade of this question"),
+            "-{value} on each of the {count} graded elements of this question":
+                self.tr("-{value} on each of the {count} graded elements of this question"),
+            "-{value}% (graded elements: {count})": self.tr("-{value}% (graded elements: {count})"),
+            "-{value} (graded elements: {count})": self.tr("-{value} (graded elements: {count})"),
+            "nothing": self.tr("nothing"),
+            "{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor":
+                self.tr("{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor"),
+        }
+        return lambda text: texts.get(text, text)
+
+    def _hint_cost_text(self, q: dict | None) -> str:
+        """What the next hint of the question *q* costs, and what those taken cost; empty when
+        its hints cost nothing (``info.json`` tells the costs of a question)."""
+        if q is None:
+            return ""
+        levels, taken = self._hints_of(q)
+        return hint_penalties.cost_text(q.get(params.info_hint_costs_keyword), levels, taken,
+                                        self._cost_translator())
+
     def _sync_hint_bar(self):
         """Show the button of the question displayed, hide it for a question without hints."""
         q = self._displayed_question()
@@ -192,6 +227,9 @@ class QuestionsView(QWidget):
         if self._hint_error_text and q is not None and q.get("question_hash") != self._hint_error_question:
             # the error of another question (no question at all: the list is being drawn again)
             self._show_hint_error("")
+        cost = self._hint_cost_text(q) if levels else ""
+        self.hint_cost.setText(cost)
+        self.hint_cost.setHidden(not cost)
         if not levels:
             self._hint_bar.hide()
             return
@@ -209,12 +247,17 @@ class QuestionsView(QWidget):
         self.hint_error.setHidden(not text)
 
     def _hint_confirmation(self, level: int, levels: int) -> QMessageBox:
-        """The question asked before a hint is taken, with what the lab says of its hints."""
+        """The question asked before a hint is taken, with what the lab says of its hints and,
+        when the hints of the question cost points, that cost."""
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle(self.tr("Hint"))
         box.setText(self.tr("Show hint {level} of {total}?").format(level=level, total=levels))
-        box.setInformativeText(theme.content_html(self._resolve(self._hints_text)))
+        informative = theme.content_html(self._resolve(self._hints_text))
+        cost = self._hint_cost_text(self._displayed_question())
+        if cost:
+            informative += f"<p>{html.escape(cost)}</p>"
+        box.setInformativeText(informative)
         box.addButton(self.tr("Show the hint"), QMessageBox.ButtonRole.AcceptRole)
         cancel = box.addButton(self.tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(cancel)

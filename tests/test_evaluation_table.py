@@ -10,7 +10,7 @@ from SRE.evaluation_table import (
     GRADE_FAIL_COLOR, GRADE_MEH_COLOR, GRADE_OK_COLOR, KIND_ELEMENT, KIND_MARK,
     KIND_PART_HEADER, KIND_PART_TOTAL, KIND_SEPARATOR, KIND_TOTAL, KIND_TOTAL_EXO,
     KIND_TOTAL_SELF, SEPARATOR_COLOR, TOTAL_COLOR, ZEBRA_COLOR, Cell, Row,
-    build_evaluation_rows, grade_color, group_by_part, header_labels, rows_to_json,
+    build_evaluation_rows, grade_color, group_by_part, header_labels, hint_columns, rows_to_json,
 )
 
 VIEW_SOURCE = Path(__file__).parent.parent / 'src' / 'sysreseval' / 'view' / 'evaluations_view.py'
@@ -349,6 +349,200 @@ class TestRoles:
             '#a8f0a8', '#f0e8a8', '#f0a8a8', '#dde8f5', '#f0f0f0', '#000000')
 
 
+def stored(kind, value, removed):
+    return {'kind': kind, 'value': value, 'points': removed}
+
+
+SELF, EXO, BOTH = params.SELF_EVAL_SCOPE, params.EXO_EVAL_SCOPE, params.BOTH_EVAL_SCOPE
+# grade elements of a lab whose hints cost points (SRE.hint_penalties): a percentage that differs
+# with who evaluates, points, an element without a rule, one graded by the instructor alone, and
+# a bonus whose question had no hint taken
+HINTED = [
+    {'title': 'a', 'description': 'A', 'grade': 4, 'max_grade': 4, 'grade_part': 'p1', 'scope': BOTH, 'bonus': False,
+     'hint_penalty': {'self': stored('percent', 20, 0.8), 'exo': stored('percent', 35, 1.4)}},
+    {'title': 'b', 'description': 'B', 'grade': 1.5, 'max_grade': 2, 'grade_part': 'p1', 'scope': BOTH, 'bonus': False,
+     'hint_penalty': {'self': stored('points', 1, 1), 'exo': stored('points', 1, 1)}},
+    {'title': 'c', 'description': 'C', 'grade': 2, 'max_grade': 2, 'grade_part': 'p1', 'scope': BOTH},
+    {'title': 'd', 'description': 'D', 'grade': 2, 'max_grade': 2, 'grade_part': None, 'scope': EXO,
+     'hint_penalty': {'exo': stored('percent', 35, 0.7)}},
+    {'title': 'e', 'description': 'E', 'grade': 1, 'max_grade': 1, 'grade_part': None, 'scope': BOTH, 'bonus': True,
+     'hint_penalty': {'self': stored('percent', 0, 0), 'exo': stored('percent', 0, 0)}},
+]
+# what a student is sent of them: the elements of the self-evaluations
+OWN = [e for e in HINTED if e['scope'] & SELF]
+
+
+def roles(rows):
+    return [[c.role for c in r.cells] for r in rows]
+
+
+class TestHintColumns:
+    def test_which_tables_have_them(self):
+        assert hint_columns(HINTED) and hint_columns(HINTED, scope=EXO) and hint_columns(HINTED, debug=True)
+        assert not hint_columns(ELEMENTS) and not hint_columns(ELEMENTS, debug=True) and not hint_columns([])
+        # a rule in one scope alone: the table of that scope, and the debug table
+        exo_only = [HINTED[2], HINTED[3]]
+        assert not hint_columns(exo_only) and not hint_columns(exo_only, scope=SELF)
+        assert hint_columns(exo_only, scope=EXO) and hint_columns(exo_only, debug=True)
+        # a rule while no hint is taken is a rule
+        assert hint_columns([HINTED[4]])
+
+    def test_the_header(self):
+        assert header_labels(debug=False, translate=identity, hint_columns=True) == [
+            'Element', 'Grade', 'Hints', 'Final grade', 'Max grade']
+        assert header_labels(debug=True, translate=identity, hint_columns=True) == [
+            'Element', 'Scope', 'self Grade', 'self Hints', 'self Final', 'exo Grade', 'exo Hints', 'exo Final',
+            'Max grade']
+        # without them, the headers of before
+        assert header_labels(debug=False, translate=identity) == ['Element', 'Grade', 'Max grade']
+        assert header_labels(debug=False, translate=identity, hint_columns=False) == ['Element', 'Grade', 'Max grade']
+        assert header_labels(debug=True, translate=identity) == [
+            'Element', 'Scope', 'self Grade', 'exo Grade', 'Max grade']
+
+    def test_the_table_of_a_student(self):
+        rows = build(OWN, mark=16.8, maximum_mark=20)
+        assert texts(rows) == [
+            ['Part one'],
+            ['A', '4', '-20%', '3.2', '4'],
+            ['B', '1.5', '-1', '0.5', '2'],
+            ['C', '2', '', '2', '2'],
+            ['Total for Part one', '7.5', '-1.8', '5.7', '8'],
+            [''],
+            ['E', '1', '', '1', '1 (Bonus)'],
+            ['Total', '8.5', '-1.8', '6.7', '8'],
+            ['Mark', '', '', '16.8 / 20', ''],
+        ]
+        assert [r.kind for r in rows] == [KIND_PART_HEADER, KIND_ELEMENT, KIND_ELEMENT, KIND_ELEMENT,
+                                          KIND_PART_TOTAL, KIND_SEPARATOR, KIND_ELEMENT, KIND_TOTAL, KIND_MARK]
+
+    def test_the_penalties_of_the_other_evaluations(self):
+        """The table made from an archive reads the penalties of the instructor's evaluations."""
+        assert texts(build(HINTED, scope=EXO, mark=10.4, maximum_mark=20)) == [
+            ['Part one'],
+            ['A', '4', '-35%', '2.6', '4'],
+            ['B', '1.5', '-1', '0.5', '2'],
+            ['C', '2', '', '2', '2'],
+            ['Total for Part one', '7.5', '-2.4', '5.1', '8'],
+            [''],
+            ['D', '2', '-35%', '1.3', '2'],
+            ['E', '1', '', '1', '1 (Bonus)'],
+            ['Total', '10.5', '-3.1', '7.4', '10'],
+            ['Mark', '', '', '10.4 / 20', ''],
+        ]
+
+    def test_the_final_grade_has_the_colour_of_what_is_left(self):
+        rows = build(OWN)
+        assert roles(rows)[1:4] == [[None, 'ok', None, 'meh', None],
+                                    ['zebra', 'meh', 'zebra', 'meh', 'zebra'],
+                                    [None, 'ok', None, 'ok', None]]
+        # nothing left of the grade
+        lost = [dict(HINTED[0], hint_penalty={'self': stored('percent', 100, 4)})]
+        (element,) = [r for r in build(lost, []) if r.kind == KIND_ELEMENT]
+        assert [c.text for c in element.cells] == ['A', '4', '-100%', '0', '4']
+        assert [c.role for c in element.cells] == [None, 'ok', None, 'fail', None]
+
+    def test_every_row_has_the_columns_of_the_header(self):
+        for kwargs in ({}, {'scope': EXO}, {'debug': True}):
+            debug = kwargs.get('debug', False)
+            width = len(header_labels(debug=debug, translate=identity, hint_columns=True))
+            for r in build(HINTED, mark=1, maximum_mark=20, **kwargs):
+                assert r.span or len(r.cells) == width, (kwargs, r.kind)
+
+    def test_the_debug_table(self):
+        rows = build(HINTED, debug=True, mark=10.4, maximum_mark=20)
+        assert texts(rows) == [
+            ['Part one'],
+            ['A', 'both', '4', '-20%', '3.2', '4', '-35%', '2.6', '4'],
+            ['B', 'both', '1.5', '-1', '0.5', '1.5', '-1', '0.5', '2'],
+            ['C', 'both', '2', '', '2', '2', '', '2', '2'],
+            ['Total for Part one', '', '7.5', '-1.8', '5.7', '7.5', '-2.4', '5.1', '8'],
+            [''],
+            ['D', 'exo', '', '', '', '2', '-35%', '1.3', '2'],
+            ['E', 'both', '1', '', '1', '1', '', '1', '1 (Bonus)'],
+            ['Total (self)', '', '8.5', '-1.8', '6.7', '', '', '', '8'],
+            ['Total (exo)', '', '', '', '', '10.5', '-3.1', '7.4', '10'],
+            ['Mark', '', '', '', '10.4 / 20', '', '', '', ''],
+        ]
+        assert roles(rows)[1] == [None, None, 'ok', None, 'meh', 'ok', None, 'meh', None]
+        # the scope an element is not graded in stays empty, in its three columns
+        assert roles(rows)[6] == [None, None, None, None, None, 'ok', None, 'meh', None]
+
+    def test_the_debug_table_of_a_rule_in_one_scope(self):
+        rows = build([HINTED[2], HINTED[3]], [], debug=True)
+        assert texts(rows) == [
+            ['C', 'both', '2', '', '2', '2', '', '2', '2'],
+            ['D', 'exo', '', '', '', '2', '-35%', '1.3', '2'],
+            ['Total (self)', '', '2', '', '2', '', '', '', '2'],
+            ['Total (exo)', '', '', '', '', '4', '-0.7', '3.3', '4'],
+        ]
+
+    def test_no_hint_taken(self):
+        """The columns are there for a lab whose hints cost: the final grade is the grade."""
+        untouched = [dict(e, hint_penalty={'self': stored('percent', 0, 0)}) for e in OWN[:2]]
+        assert texts(build(untouched, [])) == [
+            ['A', '4', '', '4', '4'], ['B', '1.5', '', '1.5', '2'], ['Total', '5.5', '', '5.5', '6']]
+
+    def test_a_table_without_a_rule_is_the_one_of_before(self):
+        """A penalty of the other scope, or one that cannot be read, adds no column."""
+        plain = [{k: v for k, v in e.items() if k != 'hint_penalty'} for e in OWN]
+        expected = texts(build(plain, mark=1, maximum_mark=20))
+        assert all(len(row) in (1, 3) for row in expected)
+        for penalty in (None, {}, 'x', {'exo': stored('percent', 35, 1.4)}, {'self': stored('other', 1, 1)},
+                        {'self': {'kind': 'percent'}}):
+            elements = [dict(e, hint_penalty=penalty) for e in plain]
+            assert texts(build(elements, mark=1, maximum_mark=20)) == expected, penalty
+
+    def test_letters_have_no_penalty_cell(self):
+        """Letters carry no penalty (GradeElement.to_grade_letter()); a table that got them
+        with one all the same shows the letters, and empty cells."""
+        letters = [dict(e, grade=None, max_grade=None, grade_letter='OK') for e in OWN]
+        assert texts(build(letters, [])) == [
+            ['A', 'OK', '', '', ''], ['B', 'OK', '', '', ''], ['C', 'OK', '', '', ''], ['E', 'OK', '', '', '(Bonus)'],
+            ['Total', '', '', '', '']]
+
+    def test_a_letter_that_still_holds_a_number(self):
+        """The cells of the hints go by what is shown: a letter has none, whatever the element
+        holds beside it."""
+        lettered = [dict(e, grade_letter='MEH') for e in OWN[:2]]
+        assert texts(build(lettered, [])) == [
+            ['A', 'MEH', '', '', ''], ['B', 'MEH', '', '', ''], ['Total', '', '', '', '']]
+
+    def test_a_part_graded_by_the_instructor_alone(self):
+        """Debug table: the part has no grade of a self-evaluation, so none of its three
+        columns of that scope has a number, the final grade included."""
+        rows = build([dict(HINTED[3], grade_part='p1'), dict(HINTED[0], grade_part=None)], debug=True)
+        assert texts(rows)[:3] == [
+            ['Part one'],
+            ['D', 'exo', '', '', '', '2', '-35%', '1.3', '2'],
+            ['Total for Part one', '', '', '', '', '2', '-0.7', '1.3', '2'],
+        ]
+
+    def test_a_part_without_a_number_has_no_total(self):
+        for debug in (False, True):
+            rows = build([dict(HINTED[2], grade=None, grade_part='p1'), dict(HINTED[0], grade_part=None)], debug=debug)
+            assert [r.kind for r in rows][:3] == [KIND_PART_HEADER, KIND_ELEMENT, KIND_SEPARATOR]
+            assert all(cell == '' for cell in texts(rows)[1][2 if debug else 1:-1])
+
+    def test_a_sum_of_hundredths(self):
+        """Three times a tenth is not 0.3 for a computer: what the hints removed, and the sum of
+        the final grades, are written to the hundredth."""
+        assert 0.1 + 0.1 + 0.1 != 0.3
+        elements = [dict(HINTED[0], title=str(n), grade=1.5, hint_penalty={'self': stored('points', 0.1, 0.1)})
+                    for n in range(3)]
+        assert texts(build(elements, []))[-1] == ['Total', '4.5', '-0.3', '4.2', '12']
+        assert texts(build(elements, [], debug=True))[-2] == ['Total (self)', '', '4.5', '-0.3', '4.2', '', '', '', '12']
+
+    def test_the_translated_header(self):
+        french = dict(FRENCH, **{'Hints': 'Indices', 'Final grade': 'Note finale'})
+        assert header_labels(debug=False, translate=lambda text: french.get(text, text), hint_columns=True) == [
+            'Élément', 'Note', 'Indices', 'Note finale', 'Note maximale']
+
+    def test_the_json_of_a_row(self):
+        (first,) = [r for r in rows_to_json(build(OWN[:1], [])) if r['kind'] == KIND_ELEMENT]
+        assert [c['text'] for c in first['cells']] == ['A', '4', '-20%', '3.2', '4']
+        assert [c.get('role') for c in first['cells']] == [None, 'ok', None, 'meh', None]
+
+
 class TestTranslateContract:
     def test_only_known_texts_are_translated(self):
         asked = set()
@@ -362,8 +556,21 @@ class TestTranslateContract:
         for debug in (False, True):
             build(ELEMENTS, PARTS, debug=debug, mark=1, maximum_mark=2, translate=record)
             build(letters, PARTS, debug=debug, translate=record)
+            build(HINTED, PARTS, debug=debug, mark=1, maximum_mark=2, translate=record)
             header_labels(debug=debug, translate=record)
+            header_labels(debug=debug, translate=record, hint_columns=True)
         assert asked == set(et.TEXTS)
+
+    def test_the_texts_of_a_table_without_hint_columns_are_those_of_before(self):
+        asked = set()
+
+        def record(text):
+            asked.add(text)
+            return text
+        for debug in (False, True):
+            build(ELEMENTS, PARTS, debug=debug, mark=1, maximum_mark=2, translate=record)
+            header_labels(debug=debug, translate=record)
+        assert not asked & {'Hints', 'Final grade', 'self Hints', 'self Final', 'exo Hints', 'exo Final'}
 
     def test_the_qt_view_keeps_every_literal(self):
         """The Qt view translates through its own ``self.tr("...")`` literals, which

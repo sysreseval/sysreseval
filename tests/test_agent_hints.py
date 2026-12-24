@@ -4,11 +4,16 @@ and of no other; ``POST /v1/projects/{rln}/hints`` takes the next level (``sre -
 the owner), for the students of the project alone; the Watch rows and the last archived
 evaluation tell the instructors what was taken.  The fake sre of tests/mock_sre.py behind the
 API, its stub lab given hints by ``MOCK_HINTS`` (two levels on the text question, the second
-being ``HINT_SECRET``, one on the form)."""
+being ``HINT_SECRET``, one on the form).
+
+TestTheCostOfAHint: a lab whose hints cost points (``MOCK_HINT_PENALTIES``): the text beside the
+button of a question, made by the agent in the language of who reads, and the two columns of the
+evaluation table (four in a debug project)."""
 import asyncio
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -526,4 +531,202 @@ class TestWhatTheInstructorsAreTold:
                 assert data['hints'] is None
                 records = (await (await h.client.get('/v1/archives', headers=headers(None))).json())['archives']
                 assert 'hints' not in records[-1]
+        run(go())
+
+
+# -- a lab whose hints cost points -----------------------------------------------------------------
+
+COSTLY = {'MOCK_HINTS': '1', 'MOCK_HINT_PENALTIES': '1'}
+NBSP = '\u00a0'
+LOCALE = str(Path(__file__).parent.parent / 'locale')
+
+
+def with_catalogs(h) -> None:
+    """The agent of the harness has no catalog (its fixed texts are the English ones): give it
+    those of the tree, as a real agent has."""
+    h.agent.localedirs = [LOCALE]
+
+
+def texts_of(rows: list, kind: str = 'element') -> list:
+    return [[c['text'] for c in r['cells']] for r in rows if r['kind'] == kind]
+
+
+class TestTheCostOfAHint:
+    """The stub lab with ``MOCK_HINT_PENALTIES``: the hints of the text question remove 10 then
+    20 % of *Default route of m1* (2 points) in a self-evaluation, 20 then 50 % in an evaluation
+    by the instructor; the hint of the form half a point of *Address of m2* (1.5 of 3)."""
+
+    def test_the_cost_beside_the_button_in_the_language_of_who_reads(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started()
+                with_catalogs(h)
+                view = await view_of(h, rln)
+                assert question(view)['hint_cost'] == (
+                    f"Pénalité avec cet indice : -10{NBSP}% des points de cette question en auto-évaluation, "
+                    f"-20{NBSP}% des points de cette question lors d'une évaluation par l'enseignant")
+                assert question(view, FORM_HASH)['hint_cost'] == (
+                    "Pénalité avec cet indice : -0.5 sur les points de cette question")
+                # the costs themselves are not sent: the text is made here
+                assert not any(params.info_hint_costs_keyword in q for q in view['questions'])
+                english = await view_of(h, rln, PROF)
+                assert question(english)['hint_cost'] == (
+                    "Penalty with this hint: -10% of the points of this question in a self-evaluation, "
+                    "-20% of the points of this question in an evaluation by the instructor")
+                german = PROF.__class__(login='prof', role='instructor', language='de')
+                assert question(await view_of(h, rln, german), FORM_HASH)['hint_cost'] == (
+                    "Abzug mit diesem Hinweis: -0.5 auf die Punkte dieser Frage")
+        run(go())
+
+    def test_the_cost_follows_the_levels_taken(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started()
+                with_catalogs(h)
+                status, answer = await take(h, rln, level=1)
+                assert status == 200
+                assert question(answer['project'])['hint_cost'] == (
+                    f"Pénalité avec cet indice : -20{NBSP}% des points de cette question en auto-évaluation, "
+                    f"-50{NBSP}% des points de cette question lors d'une évaluation par l'enseignant "
+                    f"(actuellement : -10{NBSP}% des points de cette question en auto-évaluation, "
+                    f"-20{NBSP}% des points de cette question lors d'une évaluation par l'enseignant)")
+                status, answer = await take(h, rln, level=2)
+                assert status == 200
+                assert question(answer['project'])['hint_cost'] == (
+                    f"Pénalité des indices pris : -20{NBSP}% des points de cette question en auto-évaluation, "
+                    f"-50{NBSP}% des points de cette question lors d'une évaluation par l'enseignant")
+                # the other question is where it was
+                assert question(await view_of(h, rln), FORM_HASH)['hint_cost'] == (
+                    "Pénalité avec cet indice : -0.5 sur les points de cette question")
+        run(go())
+
+    def test_a_lab_whose_hints_are_free_says_nothing(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                assert (await take(h, rln))[0] == 200
+                view = await view_of(h, rln)
+                assert counts(view) == {TEXT_HASH: (2, 1), FORM_HASH: (1, 0)}
+                assert not any('hint_cost' in q for q in view['questions'])
+        run(go())
+
+    @pytest.mark.parametrize('costs', [None, 'x', {}, {'self': 'x'}, {'self': [[['percent', 10, 1]]]},
+                                       {'self': [[['other', 10, 1]], []]}])
+    def test_costs_that_cannot_be_read_give_no_text(self, costs):
+        info = {'questions': [{'question_hash': 'q', 'question_type': 1, 'title': 'Q', 'description': 'q',
+                               params.info_hints_keyword: 2, params.info_hints_used_keyword: 0,
+                               params.info_hint_costs_keyword: costs}]}
+        (found,) = sanitise(info, ALICE)['questions']
+        assert 'hint_cost' not in found and found['hints'] == 2
+
+    def test_the_text_without_a_translator_is_english(self):
+        info = {'questions': [{'question_hash': 'q', 'question_type': 1, 'title': 'Q', 'description': 'q',
+                               params.info_hints_keyword: 1, params.info_hints_used_keyword: 0,
+                               params.info_hint_costs_keyword: {'exo': [[['points', 1, 2]]]}}]}
+        (found,) = sanitise(info, ALICE)['questions']
+        assert found['hint_cost'] == (
+            "Penalty with this hint: nothing in a self-evaluation, -1 on each of the 2 graded elements of this "
+            "question in an evaluation by the instructor")
+        # a question without hints never has one, whatever the file says
+        info['questions'][0][params.info_hints_keyword] = 0
+        assert 'hint_cost' not in sanitise(info, ALICE)['questions'][0]
+
+    def test_the_self_evaluation_shows_the_penalties_of_its_scope(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started()
+                with_catalogs(h)
+                # no hint taken: the columns are there, the final grades are the grades
+                data = await (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).json()
+                assert data['header'] == ['Élément', 'Points', 'Indices', 'Points finaux', 'Points max']
+                assert texts_of(data['rows']) == [
+                    ['Default route of m1', '2', '', '2', '2'], ['Address of m2', '1.5', '', '1.5', '3'],
+                    ['IPv6 route of m1', '1', '', '1', '1 (Bonus)']]
+                for level, question_hash in ((1, TEXT_HASH), (2, TEXT_HASH), (1, FORM_HASH)):
+                    assert (await take(h, rln, level=level, question_hash=question_hash))[0] == 200
+                data = await (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).json()
+                assert texts_of(data['rows']) == [
+                    ['Default route of m1', '2', '-20%', '1.6', '2'], ['Address of m2', '1.5', '-0.5', '1', '3'],
+                    ['IPv6 route of m1', '1', '', '1', '1 (Bonus)']]
+                assert texts_of(data['rows'], 'part_total') == [
+                    ['Total pour Routage entre lan et dmz', '3.5', '-0.9', '2.6', '5']]
+                assert texts_of(data['rows'], 'total') == [['Total', '4.5', '-0.9', '3.6', '5']]
+                assert texts_of(data['rows'], 'mark') == [['Note', '', '', '14.4 / 20', '']]
+                assert data['result']['mark'] == 14.4
+        run(go())
+
+    def test_the_evaluation_of_an_instructor_shows_those_of_theirs(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started()
+                for level, question_hash in ((1, TEXT_HASH), (2, TEXT_HASH), (1, FORM_HASH)):
+                    assert (await take(h, rln, level=level, question_hash=question_hash))[0] == 200
+                data = await (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers(PROF))).json()
+                assert data['header'] == ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade']
+                assert texts_of(data['rows']) == [
+                    ['Default route of m1', '2', '-50%', '1', '2'], ['Address of m2', '1.5', '-0.5', '1', '3'],
+                    ['IPv6 route of m1', '1', '', '1', '1 (Bonus)']]
+                assert texts_of(data['rows'], 'total') == [['Total', '4.5', '-1.5', '3', '5']]
+                assert texts_of(data['rows'], 'mark') == [['Mark', '', '', '12.0 / 20', '']]
+        run(go())
+
+    def test_the_last_archived_evaluation(self, tmp_path):
+        """What an instructor reads of the project of a student: the archive, hence the
+        penalties of an evaluation by the instructor, whoever ran the evaluation."""
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started()
+                assert (await take(h, rln))[0] == 200
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).json()
+                assert data['header'] == ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade']
+                assert texts_of(data['rows']) == [
+                    ['Default route of m1', '2', '-20%', '1.6', '2'], ['Address of m2', '1.5', '', '1.5', '3'],
+                    ['IPv6 route of m1', '1', '', '1', '1 (Bonus)']]
+                assert texts_of(data['rows'], 'total') == [['Total', '4.5', '-0.4', '4.1', '5']]
+                assert (data['grade'], data['max_grade'], data['mark']) == (4.1, 5, 16.4)
+                # the records the portal collects keep the penalty of each element
+                records = (await (await h.client.get('/v1/archives', headers=headers(None))).json())['archives']
+                found = {e['title']: e.get(params.hint_penalty_keyword) for e in records[-1]['elements']}
+                assert found['Default route of m1'] == {
+                    'self': {'kind': 'percent', 'value': 10, 'points': 0.2},
+                    'exo': {'kind': 'percent', 'value': 20, 'points': 0.4}}
+                assert found['Address of m2'] == {'self': {'kind': 'points', 'value': 0, 'points': 0},
+                                                  'exo': {'kind': 'points', 'value': 0, 'points': 0}}
+                assert found['IPv6 route of m1'] is None
+                assert records[-1]['grade'] == 4.1
+        run(go())
+
+    def test_the_nine_columns_of_a_debug_project(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started(PROF_NOVIEW, debug_project=True)
+                for level in (1, 2):
+                    assert (await take(h, rln, level=level, identity=PROF_NOVIEW))[0] == 200
+                data = await (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers(PROF_NOVIEW))).json()
+                assert data['header'] == ['Element', 'Scope', 'self Grade', 'self Hints', 'self Final', 'exo Grade',
+                                          'exo Hints', 'exo Final', 'Max grade']
+                assert texts_of(data['rows'])[0] == ['Default route of m1', 'both', '2', '-20%', '1.6', '2', '-50%',
+                                                     '1', '2']
+                assert texts_of(data['rows'], 'total_self') == [['Total (self)', '', '4.5', '-0.4', '4.1', '', '', '', '5']]
+                assert texts_of(data['rows'], 'total_exo') == [['Total (exo)', '', '', '', '', '4.5', '-1', '3.5', '5']]
+                with_catalogs(h)
+                german = PROF_NOVIEW.__class__(login='prof', role='instructor', language='de')
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(german))).json()
+                assert data['header'] == ['Element', 'Bereich', 'Punkte (selbst)', 'Hinweise (selbst)',
+                                          'Endpunkte (selbst)', 'Punkte (exo)', 'Hinweise (exo)', 'Endpunkte (exo)',
+                                          'Max. Punkte']
+        run(go())
+
+    def test_a_lab_whose_hints_are_free_has_the_table_of_before(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                assert (await take(h, rln))[0] == 200
+                data = await (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).json()
+                assert data['header'] == ['Element', 'Grade', 'Max grade']
+                assert texts_of(data['rows'])[0] == ['Default route of m1', '2', '2']
+                assert not any(params.hint_penalty_keyword in e for e in data['result']['grades'])
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).json()
+                assert data['header'] == ['Element', 'Grade', 'Max grade']
         run(go())

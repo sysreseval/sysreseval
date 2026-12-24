@@ -298,6 +298,8 @@ A lab that allows saving (`allow_save_restore = True`) gets two more checks. Its
 
 The lab is checked **as it is in the directory of the path given**, links not resolved: when the `titles.json` of that directory overwrites attributes of the lab or gives it a flavor (its options `"@attributes"` and `"@flavors"`), the check says so right after the import (`ok  no_hints = True: overwritten by <file> (the lab file: unset)`, `ok  flavor: the preset 'fixed', given by <file>: the lab starts with it, without its form, and is checked with it`), then builds and grades the lab with those attributes and that flavor. A faulty entry for the lab fails the check (`FAIL  <file>: "@flavors", vlan.py: the Flavor of the lab has no preset named 'fixd'`), and a `titles.json` that cannot be read is named: it gives the lab nothing.
 
+For a lab whose [hints cost points](lab-authoring.md#the-cost-of-the-hints--hint_penalties), the check prints under its `ok  hints:` line what each level of each question costs and on how many grade elements (`hints of 'Gateway': level 1: self -10% on 3 element(s), exo -20% on 4 element(s); level 2: …`), then `ok  hint penalties: the hints of 2 question(s) cost points`. It fails on a `hint_penalties` attribute that cannot be read, on a `hint_penalties_by_order` that is neither `True` nor `False`, on a grade element whose `hints=` names no question of the lab or a question without hints, and on a `hints=` or `hint_penalties=` argument that makes `grade()` raise. It notes (`--`) penalties that have fewer values than a question has levels, questions whose hints stay free while others cost, a grade element with `max_grade` 0 that names a question, penalties declared in a lab none of whose elements takes a question, a lab that both declares penalties and calls `hints_used()`, and penalties in a lab that says `no_hints = True`.
+
 ### `sre watch [--timeout <sec>] [--interval <sec>] [-H <regexp>] [-S <time>] [-L] <dir…>`
 
 Live terminal dashboard scanning `<dir…>` for `.zst` archives (and the archives of the packs found there). Default refresh: `params.default_dashboard_refresh_interval_in_watch_command`. `--timeout` is the inactivity-alert threshold (default 90 s). `-H/--hostname-filter` and `-S/--starting-time` preset the `R` and `S` keys.
@@ -322,7 +324,7 @@ One row per **running project instance** on a host: hostname + lab + the start t
 |-----|---------|--------|
 | `t` | Any | Toggle focus between Projects and Alerts |
 | `↑` / `↓` | Projects / Alerts | Move selection |
-| `Enter` | Projects | On a project row: its grade elements; on a `Lab:` row: per-element aggregation over the lab's instances |
+| `Enter` | Projects | On a project row: its grade elements (with the columns `Hints` and `Final`, the penalty of the hints and the grade less it, for a lab whose [hints cost points](lab-authoring.md#the-cost-of-the-hints--hint_penalties)); on a `Lab:` row: per-element aggregation over the lab's instances (the grades obtained) |
 | `P` | Projects | Dismiss selected project instance (hostname + lab + start) |
 | `H` | Projects | Dismiss all projects from the selected hostname |
 | `R` | Projects | Set a hostname regexp filter (empty = show all; initial value: `-H`) |
@@ -487,7 +489,7 @@ Prints archive contents. Without a field option, all fields are shown.
 | `--tests` | Raw test results per machine |
 | `--errors` | Evaluation errors |
 | `--answers` | Student answers |
-| `--grades` | Grade list, total grade, total max, the container engine that ran the evaluated project (`container_engine`) and the version of sre that evaluated it (`sre_version`; each `None` for an archive written before it was recorded) |
+| `--grades` | Grade list, total grade, total max, the container engine that ran the evaluated project (`container_engine`) and the version of sre that evaluated it (`sre_version`; each `None` for an archive written before it was recorded). A grade element whose hints cost points has a `hint_penalty` (what they removed in a self-evaluation and in the other evaluations); the totals are those after the hints |
 | `--hints` | The hints the student had taken when the evaluation ran (`hints`: question, level, time, with the title of the question and the number of levels it has); `None` for the archive of a lab without hints. Without any field option the field is printed for the archives of a lab that has hints, and for no other |
 | `--files` | Files saved in the archive |
 | `--extract-files` | Extract saved files to the current directory |
@@ -495,7 +497,7 @@ Prints archive contents. Without a field option, all fields are shown.
 
 ### `sre check-eval [-s <srelab>] <file…>`
 
-Diffs stored grades against a re-grade (same logic as `re-eval` but without writing files). Prints per-element changes plus a summary count. `-s` selects an updated `srelab.py` or directory; if omitted, uses each archive's `.private/srelab` symlink. The lab is the one of the directory of that path, as for `re-eval`: the attributes its `titles.json` overwrites are applied and named on stderr.
+Diffs stored grades against a re-grade (same logic as `re-eval` but without writing files). Prints per-element changes plus a summary count. A penalty of the hints that changed is a line of its own (`'gateway': hint penalty 1.4 → 2`: the points removed in the evaluations that are not self-evaluations), also when the grade of the element did not move. `-s` selects an updated `srelab.py` or directory; if omitted, uses each archive's `.private/srelab` symlink. The lab is the one of the directory of that path, as for `re-eval`: the attributes its `titles.json` overwrites are applied and named on stderr.
 
 ### `sre re-eval -s <srelab> -p <prefix> [-d <outdir>] [-r] [--update-web] <file_or_dir…>`
 
@@ -548,7 +550,7 @@ Exports archives to a LibreOffice ODS spreadsheet. Per distinct lab name, three 
 
 `fullname` and `email` come from the archive's `answers` (empty if absent).
 
-A lab that has [hints](lab-authoring.md#hints--hint) gets a `hints` column after `errors` in its first sheet: the number of levels the student had taken when that evaluation ran. The sheets of a lab without hints are unchanged.
+A lab that has [hints](lab-authoring.md#hints--hint) gets a `hints` column after `errors` in its first sheet: the number of levels the student had taken when that evaluation ran. The sheets of a lab without hints are unchanged. When the hints of the lab [cost points](lab-authoring.md#the-cost-of-the-hints--hint_penalties) a `hint_penalty` column follows: the points they removed in that evaluation. The columns of the grade elements keep the grades obtained; the total and the mark are those after the hints.
 
 ### `sre outline [-o <summary.ods>] [-d <pdf_dir>] [-r] [-S <time>] [-F <time>] [--lang <lang>] [--no-timeline] [--remaining-time] [--separate-instances] [--users-file <file>] <file_or_dir…>`
 
@@ -573,7 +575,7 @@ The hostname is part of what a student is here (the workstation: the users of a 
 
 Name / email resolution: `--users-file` (if provided) → `fullname` / `email` from archive answers. Columns appear only when at least one student has a non-empty value.
 
-For a lab that has [hints](lab-authoring.md#hints--hint), the PDF has a *Hints taken* table (question, level, time) with the hints of the best evaluation, its evaluation history a *Hints* column (two evaluations with the same grade and another number of hints are two rows), and the summary ODS a `hints` column. The reports of a lab without hints are unchanged.
+For a lab that has [hints](lab-authoring.md#hints--hint), the PDF has a *Hints taken* table (question, level, time) with the hints of the best evaluation, its evaluation history a *Hints* column (two evaluations with the same grade and another number of hints are two rows), and the summary ODS a `hints` column. The reports of a lab without hints are unchanged. When the hints of the lab [cost points](lab-authoring.md#the-cost-of-the-hints--hint_penalties), the grade table of the PDF has two more columns, *Hints* (the penalty of the element: `-35%`, `-0.5`) and *Final* (the grade less the penalty), also in its subtotals and total, and the summary ODS a `hint_penalty` column with the points removed. The best evaluation is the one with the highest total after the hints.
 
 ---
 

@@ -5,7 +5,9 @@ identity proxy, a real agent on the fake ``sre`` whose stub lab has hints: ``MOC
 the text of a question that has hints a button shows them one level at a time, in the colours of a
 hint; the browser is not sent the text of a level before its student takes it; a lab that says
 what its hints cost is asked about first; the Evaluation tab tells what was taken; an instructor
-reads the hints taken and takes none, and the Watch page counts them."""
+reads the hints taken and takes none, and the Watch page counts them.  When the hints of the
+lab cost points (``MOCK_HINT_PENALTIES``), the cost of the next level is told beside the button and
+the evaluation tables have the columns of the penalty and of the final grade."""
 import asyncio
 import contextlib
 import json
@@ -430,4 +432,207 @@ class TestInstructors:
                 taken = await watch.wait_for(HINTS_TAKEN, timeout=20, what="the evaluation of the project")
                 assert taken == {'shown': False, 'heading': '', 'note': '', 'rows': []}
                 assert page.errors == [] and watch.errors == []
+        run(go())
+
+
+# -- hints that cost points ----------------------------------------------------------------------
+
+COSTLY = {'MOCK_HINT_PENALTIES': '1'}
+# what the bar tells of the cost of the hints of the question shown: null without the bar
+COST = f"""(() => {{ const button = document.querySelector({HINT_BUTTON!r}); if (!button) {{ return null; }}
+  const bar = button.parentElement, cost = bar.querySelector('.hint-cost'), kids = [...bar.children];
+  if (!cost) {{ return {{text: null}}; }}
+  return {{text: cost.hidden ? '' : cost.textContent,
+          between: kids.indexOf(cost) === kids.indexOf(button) + 1
+                   && kids.indexOf(cost) < kids.indexOf(bar.querySelector('.hint-error')),
+          smaller: parseFloat(getComputedStyle(cost).fontSize) < parseFloat(getComputedStyle(button).fontSize) - 0.5}}; }})()"""
+COST_TEXT = f"(({COST}) || {{}}).text"
+# an evaluation table: its header, the texts of its rows, the class of a table of many columns, and
+# whether it fits in what holds it
+TABLE = """((selector) => { const table = document.querySelector(selector);
+  if (!table || table.querySelectorAll('tbody tr').length < 2) { return null; }
+  const holder = table.parentElement;
+  return {header: [...table.querySelectorAll('thead th')].map((th) => th.textContent),
+          rows: [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent)),
+          many: table.classList.contains('many-columns'),
+          fits: table.getBoundingClientRect().right <= holder.getBoundingClientRect().right + 0.5}; })"""
+OWN_TABLE = f"{TABLE}('table.evaluation')"
+# the number cells of the evaluation table whose text is on more than one line
+ON_ONE_LINE = """[...document.querySelectorAll('table.evaluation tbody td.num')].filter((td) => {
+  if (!td.textContent) { return false; }
+  const range = document.createRange(); range.selectNodeContents(td);
+  return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size !== 1; })
+  .map((td) => td.textContent)"""
+WATCH_TABLE = f"{TABLE}('dialog.watch-detail[open] table.evaluation')"
+EVALUATE = '.evaluation-bar button.primary'
+# the role of the cells of the row of an element, by its first cell
+ROLES_OF = """((label) => { const row = [...document.querySelectorAll('table.evaluation tbody tr')]
+    .find((tr) => tr.children[0].textContent === label);
+  return [...row.children].map((td) => [...td.classList].filter((c) => c.startsWith('ev-')).join(' ')); })"""
+
+OWN_AND_THEIRS = ("-{own}% of the points of this question in a self-evaluation, "
+                  "-{theirs}% of the points of this question in an evaluation by the instructor")
+FIRST_COST = "Penalty with this hint: " + OWN_AND_THEIRS.format(own=10, theirs=20)
+SECOND_COST = ("Penalty with this hint: " + OWN_AND_THEIRS.format(own=20, theirs=50)
+               + " (now: " + OWN_AND_THEIRS.format(own=10, theirs=20) + ")")
+ALL_TAKEN_COST = "Penalty of the hints taken: " + OWN_AND_THEIRS.format(own=20, theirs=50)
+FORM_COST = "Penalty with this hint: -0.5 on the grade of this question"
+PART = 'Routing between lan and dmz'
+
+
+class TestHintsThatCostPoints:
+    """The stub lab whose hints cost points: 10 then 20 % of *Default route of m1* (2 points) in
+    a self-evaluation, 20 then 50 % in the instructor's; half a point of *Address of m2* (1.5 of
+    3) for the hint of the form."""
+
+    def test_the_cost_beside_the_button_and_in_the_evaluation(self, tmp_path):
+        async def go():
+            async with browsing(tmp_path, ALICE, mock_env=COSTLY) as (h, browser, proxies):
+                proxy = proxies['alice']
+                rln = await T.start_project(h, ALICE)
+                page = await questions_tab(browser, proxy, rln)
+                assert await page.evaluate(COST) == {'text': FIRST_COST, 'between': True, 'smaller': True}
+                assert await page.evaluate(BAR_PLACE) == PLACED
+                # a cost alone asks no question: the hint comes at the click
+                await page.click(HINT_BUTTON)
+                await page.wait_for(f"({HINTS_SHOWN}).texts.length === 1", what="the first hint")
+                assert await page.evaluate(DIALOG) is None and len(hint_posts(proxy)) == 1
+                await page.wait_for(f"{COST_TEXT} === {json.dumps(SECOND_COST)} && {ASKABLE}",
+                                    what="the cost of the second level and the penalty of the first")
+                await page.click(HINT_BUTTON)
+                await page.wait_for(f"({HINTS_SHOWN}).texts.length === 2", what="the second hint")
+                await page.wait_for(f"{COST_TEXT} === {json.dumps(ALL_TAKEN_COST)}", what="what the hints taken cost")
+                assert (await page.evaluate(BAR))['text'] == 'All hints shown'
+                # the other question has its own cost
+                await page.evaluate("document.querySelectorAll('.question-list button')[1].click() || true")
+                await page.wait_for(f"(({BAR}) || {{}}).text === 'Show hint 1 of 1'", what="the bar of the form")
+                assert await page.evaluate(COST) == {'text': FORM_COST, 'between': True, 'smaller': True}
+                # the self-evaluation: what the hints removed, and the grade that is left
+                await page.click(EVALUATION_TAB)
+                await page.wait_for(f"document.querySelector({EVALUATE!r}) !== null", what="the Evaluation tab")
+                await page.click(EVALUATE)
+                table = await page.wait_for(OWN_TABLE, timeout=20, what="the table of the evaluation")
+                assert table == {
+                    'header': ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade'],
+                    'rows': [[PART],
+                             ['Default route of m1', '2', '-20%', '1.6', '2'],
+                             ['Address of m2', '1.5', '', '1.5', '3'],
+                             [f'Total for {PART}', '3.5', '-0.4', '3.1', '5'],
+                             [''],
+                             ['IPv6 route of m1', '1', '', '1', '1 (Bonus)'],
+                             ['Total', '4.5', '-0.4', '4.1', '5'],
+                             ['Mark', '', '', '16.4 / 20', '']],
+                    'many': False, 'fits': True}
+                # the colour of the final grade is its own: the full grade, less a fifth
+                roles = await page.evaluate(f"{ROLES_OF}('Default route of m1')")
+                assert (roles[1], roles[3]) == ('ev-ok', 'ev-meh')
+                assert page.errors == []
+        run(go())
+
+    def test_a_lab_whose_hints_are_free_tells_no_cost(self, tmp_path):
+        async def go():
+            async with browsing(tmp_path, ALICE) as (h, browser, proxies):
+                rln = await T.start_project(h, ALICE)
+                page = await questions_tab(browser, proxies['alice'], rln)
+                assert await page.evaluate(COST) == {'text': '', 'between': True, 'smaller': True}
+                await page.click(HINT_BUTTON)
+                await page.wait_for(f"({HINTS_SHOWN}).texts.length === 1 && {ASKABLE}", what="the first hint")
+                assert await page.evaluate(COST_TEXT) == ''
+                await page.click(EVALUATION_TAB)
+                await page.wait_for(f"document.querySelector({EVALUATE!r}) !== null", what="the Evaluation tab")
+                await page.click(EVALUATE)
+                table = await page.wait_for(OWN_TABLE, timeout=20, what="the table of the evaluation")
+                assert table['header'] == ['Element', 'Grade', 'Max grade']
+                assert table['rows'][1] == ['Default route of m1', '2', '2'] and table['rows'][-1] == ['Mark', '18.0 / 20', '']
+        run(go())
+
+    def test_the_question_of_a_lab_that_says_something_tells_the_cost_too(self, tmp_path):
+        async def go():
+            env = {**COSTLY, 'MOCK_HINTS_TEXT': '1'}
+            async with browsing(tmp_path, ALICE, mock_env=env) as (h, browser, proxies):
+                proxy = proxies['alice']
+                rln = await T.start_project(h, ALICE)
+                page = await questions_tab(browser, proxy, rln)
+                await page.click(HINT_BUTTON)
+                await page.wait_for(DIALOG, what="the question before the hint")
+                told = await page.evaluate(
+                    "(() => { const d = document.querySelector('dialog.hint-dialog'); "
+                    "const costs = [...d.querySelectorAll('.hint-cost')]; "
+                    "return {costs: costs.map((c) => c.textContent), in_the_text: costs.every((c) => !!c.closest('.hints-text')), "
+                    "markup: costs.map((c) => c.children.length)}; })()")
+                assert told == {'costs': [FIRST_COST], 'in_the_text': True, 'markup': [0]}
+                assert hint_posts(proxy) == []
+                await page.click('dialog.hint-dialog .hint-show')
+                await page.wait_for(f"({HINTS_SHOWN}).texts.length === 1 && {ASKABLE}", what="the first hint")
+                await page.click(HINT_BUTTON)
+                await page.wait_for(DIALOG, what="the question before the second hint")
+                assert await page.evaluate("document.querySelector('dialog.hint-dialog .hint-cost').textContent") == SECOND_COST
+                await page.click('dialog.hint-dialog .hint-cancel')
+                assert page.errors == []
+        run(go())
+
+    def test_the_instructor_reads_the_penalties_of_their_evaluations(self, tmp_path):
+        """The evaluation of a project in the dialog of the Watch page: the last archived one,
+        with the penalties of an evaluation by the instructor."""
+        async def go():
+            async with browsing(tmp_path, ALICE, PROF, mock_env=COSTLY) as (h, browser, proxies):
+                rln = await T.start_project(h, ALICE)
+                base = f'/api/projects/a01/{quote(rln, safe="")}'
+                for level in (1, 2):
+                    resp = await h.client.post(f'{base}/hints', json={'question': P.TEXT_HASH, 'level': level},
+                                               headers={**ALICE, **P.CSRF})
+                    assert resp.status == 200, await resp.text()
+                assert (await h.client.post(f'{base}/eval', headers={**ALICE, **P.CSRF})).status == 200
+                watch = await browser.page(f"{proxies['prof'].url}/watch")
+                await watch.wait_for(f"(({WATCH_HINTS}) || {{cells: []}}).cells.length === 1", what="the project")
+                await watch.click(WATCH_ROW)
+                table = await watch.wait_for(WATCH_TABLE, timeout=20, what="the evaluation of the project")
+                assert table == {
+                    'header': ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade'],
+                    'rows': [[PART],
+                             ['Default route of m1', '2', '-50%', '1', '2'],
+                             ['Address of m2', '1.5', '', '1.5', '3'],
+                             [f'Total for {PART}', '3.5', '-1', '2.5', '5'],
+                             [''],
+                             ['IPv6 route of m1', '1', '', '1', '1 (Bonus)'],
+                             ['Total', '4.5', '-1', '3.5', '5'],
+                             # (the maximum mark of an archive is a float: "20.0", as without penalties)
+                             ['Mark', '', '', '14.0 / 20.0', '']],
+                    'many': False, 'fits': True}
+                assert watch.errors == []
+        run(go())
+
+    def test_the_nine_columns_of_a_debug_project(self, tmp_path):
+        """An instructor's debug project: the grade, the penalty and the final grade of each
+        kind of evaluation, in a table that still fits in the tab."""
+        async def go():
+            async with browsing(tmp_path, PROF, mock_env=COSTLY) as (h, browser, proxies):
+                rln = await T.start_project(h, PROF, debug_project=True)
+                page = await questions_tab(browser, proxies['prof'], rln)
+                assert await page.evaluate(COST_TEXT) == FIRST_COST
+                await page.click(HINT_BUTTON)
+                await page.wait_for(f"{COST_TEXT} === {json.dumps(SECOND_COST)}", what="the cost of the second level")
+                await page.click(EVALUATION_TAB)
+                await page.wait_for(f"document.querySelector({EVALUATE!r}) !== null", what="the Evaluation tab")
+                await page.click(EVALUATE)
+                table = await page.wait_for(OWN_TABLE, timeout=20, what="the table of the evaluation")
+                assert table['header'] == ['Element', 'Scope', 'self Grade', 'self Hints', 'self Final',
+                                           'exo Grade', 'exo Hints', 'exo Final', 'Max grade']
+                assert (table['many'], table['fits']) == (True, True)
+                rows = {row[0]: row for row in table['rows']}
+                assert rows['Default route of m1'] == ['Default route of m1', 'both', '2', '-10%', '1.8', '2', '-20%', '1.6', '2']
+                assert rows['Address of m2'] == ['Address of m2', 'both', '1.5', '', '1.5', '1.5', '', '1.5', '3']
+                assert rows['Total (self)'] == ['Total (self)', '', '4.5', '-0.2', '4.3', '', '', '', '5']
+                assert rows['Total (exo)'] == ['Total (exo)', '', '', '', '', '4.5', '-0.4', '4.1', '5']
+                # the six columns of the grades and of the hints are narrower than the 90 px of a
+                # table of three or five columns, and as wide as each other but for the one that
+                # holds the mark, which is as wide as the mark needs: no number is on two lines
+                assert rows['Mark'] == ['Mark', '', '', '', '17.2 / 20', '', '', '', '']
+                widths = await page.evaluate(
+                    "[...document.querySelector('table.evaluation tbody tr:nth-child(2)').children]"
+                    ".slice(2, 8).map((td) => Math.round(td.getBoundingClientRect().width))")
+                assert len(widths) == 6 and max(widths) < 90
+                assert len(set(widths[:2] + widths[3:])) == 1 and widths[2] >= widths[0]
+                assert await page.evaluate(ON_ONE_LINE) == []
+                assert page.errors == []
         run(go())

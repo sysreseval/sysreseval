@@ -2,7 +2,10 @@
 question, the levels its student took (every level in the instructor view of an instructor's
 project) and has above it the button that takes the next one: a `sre-wrapper hint` run as a
 process of the view, after a question when the lab says what its hints cost.  The Evaluation tab
-shows that text, or the number of hints taken.  The wrapper is a shell script."""
+shows that text, or the number of hints taken.  The wrapper is a shell script.
+
+TestTheCost: beside the button, what the next level costs and what the levels taken cost, for a lab
+whose hints cost points (`hint_penalties`; `info.json` tells the costs of each question)."""
 import json
 import os
 import sys
@@ -14,7 +17,7 @@ import pytest
 pytest.importorskip('PySide6')
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QTimer, QTranslator  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt, QTimer, QTranslator  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QTabWidget, QWidget  # noqa: E402
 
 from SRE import params, theme_colors  # noqa: E402
@@ -628,6 +631,178 @@ class TestTakingAHint:
         assert pump(gone)
         pump(lambda: False, timeout=0.2)
         assert 'Traceback' not in capfd.readouterr().err
+
+
+# -- what a hint costs ----------------------------------------------------------------------------
+
+# the costs info.json tells of two questions of a lab whose hints cost points (hint_penalties):
+# a percentage that differs with who evaluates, on three and four grade elements; one point
+BY_SCOPE = {'self': [[['percent', 10, 3]], [['percent', 20, 3]], [['percent', 20, 3]]],
+            'exo': [[['percent', 20, 4]], [['percent', 35, 4]], [['percent', 50, 4]]]}
+ONE_POINT = {'self': [[['points', 1, 1]]], 'exo': [[['points', 1, 1]]]}
+
+
+def costing(listed, gateway=BY_SCOPE, form=ONE_POINT) -> list:
+    """The same questions, of a lab whose hints of the first two cost points."""
+    listed[0]['hint_costs'], listed[1]['hint_costs'] = gateway, form
+    return listed
+
+
+def cost(view) -> str | None:
+    """What the bar says a hint costs, None when it says nothing."""
+    return None if view.hint_cost.isHidden() else view.hint_cost.text()
+
+
+def percent(own, others) -> str:
+    return (f"-{own}% of the points of this question in a self-evaluation, "
+            f"-{others}% of the points of this question in an evaluation by the instructor")
+
+
+class TestTheCost:
+    def test_before_each_level(self):
+        assert cost(view_on(costing(questions()))) == "Penalty with this hint: " + percent(10, 20)
+        assert cost(view_on(costing(questions(gateway=1)))) == (
+            f"Penalty with this hint: {percent(20, 35)} (now: {percent(10, 20)})")
+        assert cost(view_on(costing(questions(gateway=2)))) == (
+            f"Penalty with this hint: {percent(20, 50)} (now: {percent(20, 35)})")
+
+    def test_once_every_level_is_taken(self):
+        view = view_on(costing(questions(gateway=3)))
+        assert cost(view) == "Penalty of the hints taken: " + percent(20, 50)
+        assert button(view) == 'All hints shown'
+
+    def test_the_same_for_both_evaluations(self):
+        assert cost(view_on(costing(questions()), row=1)) == "Penalty with this hint: -1 on the grade of this question"
+        assert cost(view_on(costing(questions(form=1)), row=1)) == (
+            "Penalty of the hints taken: -1 on the grade of this question")
+
+    def test_one_evaluation_alone(self):
+        only = {'exo': [[['points', 0.5, 2]], [['points', 1, 2]], [['points', 1, 2]]]}
+        assert cost(view_on(costing(questions(), gateway=only))) == (
+            "Penalty with this hint: nothing in a self-evaluation, -0.5 on each of the 2 graded elements of this "
+            "question in an evaluation by the instructor")
+
+    def test_elements_that_do_not_lose_the_same(self):
+        mixed = {'self': [[['percent', 10, 1], ['points', 1, 2]]] * 3, 'exo': [[['percent', 10, 1], ['points', 1, 2]]] * 3}
+        assert cost(view_on(costing(questions(), gateway=mixed))) == (
+            "Penalty with this hint: -10% (graded elements: 1), -1 (graded elements: 2)")
+
+    def test_the_question_displayed(self):
+        view = view_on(costing(questions(gateway=1)))
+        assert 'now:' in cost(view)
+        view.list_widget.setCurrentRow(1)
+        assert cost(view) == "Penalty with this hint: -1 on the grade of this question"
+        view.list_widget.setCurrentRow(2)                   # no hint
+        assert cost(view) is None and button(view) is None
+        view.list_widget.setCurrentRow(3)                   # hints that cost nothing
+        assert cost(view) is None and button(view) == 'Show hint 1 of 1'
+        view.list_widget.setCurrentRow(0)
+        assert 'now:' in cost(view)
+
+    def test_a_lab_whose_hints_are_free(self):
+        view = view_on(questions(gateway=1))
+        for row in range(4):
+            view.list_widget.setCurrentRow(row)
+            assert cost(view) is None, row
+
+    def test_a_level_that_costs_nothing_more(self):
+        """Nothing at the first level and something at the second: the first one is free."""
+        later = {'self': [[], [['percent', 20, 1]], [['percent', 20, 1]]]}
+        assert cost(view_on(costing(questions(), gateway=later))) is None
+        assert cost(view_on(costing(questions(gateway=1), gateway=later))) == (
+            "Penalty with this hint: -20% of the points of this question in a self-evaluation, nothing in an "
+            "evaluation by the instructor")
+
+    def test_a_new_info_json(self):
+        view = view_on(costing(questions()))
+        view.update_data(costing(questions(gateway=3)))
+        assert cost(view) == "Penalty of the hints taken: " + percent(20, 50)
+        view.update_data(questions())                       # the lab made its hints free
+        assert cost(view) is None and button(view) == 'Show hint 1 of 3'
+        view.update_data([])
+        assert cost(view) is None
+
+    @pytest.mark.parametrize('costs', [
+        None, 'x', 3, [], {}, {'self': 'x'}, {'self': []}, {'self': [[['percent', 10, 1]]]},        # too few levels
+        {'self': [[['other', 10, 1]]] * 3}, {'self': [[['percent', '10', 1]]] * 3},
+        {'self': [[['percent', 10]]] * 3}, {'self': [[['percent', 10, 0]]] * 3}, {'self': [[['percent', -1, 1]]] * 3},
+        {'self': [[['percent', 10, True]]] * 3}, {'self': [['percent', 10, 1]] * 3}, {'other': [[['percent', 10, 1]]] * 3}])
+    def test_costs_that_cannot_be_read(self, costs):
+        view = view_on(costing(questions(), gateway=costs))
+        assert cost(view) is None and button(view) == 'Show hint 1 of 3'
+
+    def test_between_the_button_and_the_error(self):
+        view = view_on(costing(questions()))
+        layout = view._hint_bar.layout()
+        places = [layout.indexOf(widget) for widget in (view.hint_button, view.hint_cost, view.hint_error)]
+        assert places == [0, 1, 2]
+        assert view.hint_cost.textFormat() == Qt.TextFormat.PlainText and view.hint_cost.wordWrap()
+        view.resize(900, 600)
+        view.show()
+        _app.processEvents()
+        assert view.hint_cost.isVisible()
+        assert view.hint_button.geometry().right() < view.hint_cost.geometry().left()
+
+    def test_in_french_and_in_german(self, translated):
+        translated('fr')
+        assert cost(view_on(costing(questions(gateway=1)))) == (
+            "Pénalité avec cet indice : -20\u00a0% des points de cette question en auto-évaluation, -35\u00a0% des "
+            "points de cette question lors d'une évaluation par l'enseignant (actuellement : -10\u00a0% des points "
+            "de cette question en auto-évaluation, -20\u00a0% des points de cette question lors d'une évaluation "
+            "par l'enseignant)")
+        assert cost(view_on(costing(questions(form=1)), row=1)) == (
+            "Pénalité des indices pris : -1 sur la note de cette question")
+        translated('de')
+        assert cost(view_on(costing(questions()), row=1)) == "Abzug mit diesem Hinweis: -1 auf die Punkte dieser Frage"
+        assert cost(view_on(costing(questions(gateway=3)))) == (
+            "Abzug der genutzten Hinweise: -20\u00a0% der Punkte dieser Frage bei einer Selbstbewertung, "
+            "-50\u00a0% der Punkte dieser Frage bei einer Bewertung durch die Lehrkraft")
+
+    def test_the_language_changed_while_it_is_shown(self, translated):
+        """The main window gives each view the new languages, which draws its questions again:
+        the cost follows as the text of the button does."""
+        view = view_on(costing(questions()), row=1)
+        translated('fr')
+        view.set_language_priority(['fr', 'en'])
+        assert button(view) == "Afficher l'indice 1 sur 1"
+        assert cost(view) == "Pénalité avec cet indice : -1 sur la note de cette question"
+
+    def test_a_cost_alone_asks_no_question(self, wrapper, monkeypatch):
+        """The cost is beside the button: the student is asked to confirm only by a lab that
+        says something of its hints."""
+        view = view_on(costing(questions()))
+        monkeypatch.setattr(view, '_confirm_hint', lambda *a: pytest.fail('asked'))
+        view.hint_button.click()
+        started(view, wrapper)
+        wrapper.release()
+        ended(view)
+
+    def test_the_question_of_a_lab_that_says_something_tells_the_cost_too(self, translated):
+        view = view_on(costing(questions(gateway=1)))
+        view.set_hints_text(COST)
+        said = view._hint_confirmation(2, 3).informativeText()
+        assert 'Each hint costs <strong>one point</strong>.' in said
+        assert f"<p>Penalty with this hint: {percent(20, 35)} (now: {percent(10, 20)})</p>" in said
+        assert said.index('Each hint costs') < said.index('Penalty with this hint')
+        # the question of a lab whose hints cost nothing is the one of before
+        free = view_on(questions(gateway=1))
+        free.set_hints_text(COST)
+        assert 'Penalty' not in free._hint_confirmation(2, 3).informativeText()
+        translated('fr')
+        view.set_language_priority(['fr', 'en'])
+        said = view._hint_confirmation(2, 3).informativeText()
+        assert 'Chaque indice coûte' in said and '<p>Pénalité avec cet indice : -20\u00a0% des points' in said
+
+    def test_the_cost_follows_the_hint_taken(self, wrapper, taken):
+        view = view_on(costing(questions()))
+        seen = taken(view, then=costing(questions(gateway=1)))
+        view.hint_button.click()
+        started(view, wrapper)
+        assert cost(view) == "Penalty with this hint: " + percent(10, 20)      # still the one asked for
+        wrapper.release()
+        ended(view)
+        assert seen == [True]
+        assert cost(view) == f"Penalty with this hint: {percent(20, 35)} (now: {percent(10, 20)})"
 
 
 # -- the Evaluation tab ----------------------------------------------------------------------------

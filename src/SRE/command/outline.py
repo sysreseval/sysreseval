@@ -14,6 +14,7 @@ from odf.table import Table, TableRow, TableCell
 from odf.text import P
 
 from .. import archive_pack
+from .. import hint_penalties
 from .. import hints as hints_log
 from .. import params
 from ..common import bonus_texts
@@ -277,7 +278,10 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
     the host of the best evaluation, each history table its own.  When a
     record tells the hints taken (a lab with ``hint()`` texts), the report
     has a table of those of the best evaluation (question, level, time) and
-    a column of their number in the history."""
+    a column of their number in the history.  When an element of the best
+    evaluation has a penalty rule for its hints (``SRE.hint_penalties``),
+    the grade table has two more columns, Hints (``-20%`` or ``-0.5``) and
+    Final (the score less that penalty), also in its subtotals and total."""
     if not records:
         return
 
@@ -379,11 +383,20 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
         w_g = 18
         # room for "2 (Bonus)" when a bonus element shows the word in the Max column
         w_m = 28 if any(e.get('bonus') for e in grade_list) and not bonus_in_prefix else 18
-        w_title = _PAGE_W - w_g - w_m
+        # the penalties of the hints of this evaluation (the exo-eval ones, as its grades): two
+        # more columns, of the width of the score, when an element has a rule
+        with_hints = hint_penalties.has_rule(grade_list, params.EXO_EVAL_SCOPE)
+        w_title = _PAGE_W - w_g - w_m - (2 * w_g if with_hints else 0)
+
+        def removed_of(elem) -> float:
+            return hint_penalties.points(elem, params.EXO_EVAL_SCOPE) if elem.get('grade') is not None else 0
 
         pdf.set_font(pdf.text_font, 'B', 9)
         pdf.set_fill_color(200, 200, 220)
-        for h_txt, w in [(t('Element'), w_title), (t('Score'), w_g), (t('Max'), w_m)]:
+        columns = [(t('Element'), w_title), (t('Score'), w_g)]
+        if with_hints:
+            columns += [(t('Hints'), w_g), (t('Final'), w_g)]
+        for h_txt, w in columns + [(t('Max'), w_m)]:
             pdf.cell(w, 7, h_txt, border=1, fill=True)
         pdf.ln()
 
@@ -399,14 +412,24 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
             label, max_str = bonus_texts(label, max_str, bool(elem.get('bonus')), bonus_in_prefix, t('Bonus'))
             pdf.cell(w_title, 6, _pdf_fit(pdf, label, w_title), border=1)
             pdf.cell(w_g, 6, grade_str, border=1, align='C')
+            if with_hints:
+                removed = removed_of(elem)
+                final_str = _fmt_num(hint_penalties.after(grade, removed)) if removed else grade_str
+                pdf.cell(w_g, 6, hint_penalties.cell_text(hint_penalties.of_element(elem, params.EXO_EVAL_SCOPE))
+                         if grade is not None else '', border=1, align='C')
+                pdf.cell(w_g, 6, final_str, border=1, align='C')
             pdf.cell(w_m, 6, max_str, border=1, align='C')
             pdf.ln()
 
-        def _emit_subtotal_row(label_txt: str, grade_val: float, max_val: float):
+        def _emit_subtotal_row(label_txt: str, grade_val: float, max_val: float, removed: float = 0):
             pdf.set_font(pdf.text_font, 'B', 9)
             pdf.set_fill_color(220, 230, 245)
-            pdf.cell(w_title, 6, label_txt, border=1, fill=True)
+            pdf.cell(w_title, 6, _pdf_fit(pdf, label_txt, w_title) if with_hints else label_txt, border=1, fill=True)
             pdf.cell(w_g, 6, _fmt_num(grade_val), border=1, align='C', fill=True)
+            if with_hints:
+                pdf.cell(w_g, 6, hint_penalties.removed_text(removed), border=1, align='C', fill=True)
+                pdf.cell(w_g, 6, _fmt_num(hint_penalties.after(grade_val, round(removed, 6))),
+                         border=1, align='C', fill=True)
             pdf.cell(w_m, 6, _fmt_num(max_val), border=1, align='C', fill=True)
             pdf.ln()
             pdf.set_font(pdf.text_font, '', 9)
@@ -415,7 +438,7 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
             desc = _tt_str(part.get('description') or '', lang) or _tt_str(part.get('title', ''), lang)
             pdf.set_font(pdf.text_font, 'B', 9)
             pdf.set_fill_color(220, 230, 245)
-            pdf.cell(w_title + w_g + w_m, 6, desc, border=1, align='C', fill=True)
+            pdf.cell(_PAGE_W, 6, desc, border=1, align='C', fill=True)
             pdf.ln()
             pdf.set_font(pdf.text_font, '', 9)
 
@@ -445,7 +468,7 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
                     part_label = (_tt_str(part.get('description') or '', lang)
                                   or _tt_str(part.get('title', ''), lang))
                     _emit_subtotal_row(t('Total for {part}').format(part=part_label),
-                                       part_grade, part_max)
+                                       part_grade, part_max, sum(removed_of(e) for e in items))
             for elem in ungrouped:
                 _emit_grade_row(elem)
         else:
@@ -456,6 +479,12 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
         pdf.set_font(pdf.text_font, 'B', 9)
         pdf.set_fill_color(220, 230, 245)
         pdf.cell(w_title, 6, t('Total'), border=1, fill=True)
+        if with_hints:
+            # the total of the evaluation counts the final grades: the scores are that total and
+            # what the hints removed
+            removed = round(sum(removed_of(e) for e in grade_list), 6)
+            pdf.cell(w_g, 6, _fmt_num(round(best['total_grade'] + removed, 6)), border=1, align='C', fill=True)
+            pdf.cell(w_g, 6, hint_penalties.removed_text(removed), border=1, align='C', fill=True)
         pdf.cell(w_g, 6, str(best['total_grade']), border=1, align='C', fill=True)
         pdf.cell(w_m, 6, str(best['total_max']), border=1, align='C', fill=True)
         pdf.ln()
@@ -464,7 +493,7 @@ def _make_pdf(records: list, output_path: Path, forced_lang: str | None = None,
             max_mark = best.get('maximum_mark')
             mark_str = f"{best['mark']} / {max_mark}" if max_mark is not None else str(best['mark'])
             pdf.cell(w_title, 6, t('Mark'), border=1)
-            pdf.cell(w_g + w_m, 6, mark_str, border=1, align='C')
+            pdf.cell(_PAGE_W - w_title, 6, mark_str, border=1, align='C')
             pdf.ln()
 
         pdf.set_font(pdf.text_font, '', 9)
@@ -688,7 +717,9 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
     *separate_instances*) a group is a student and a lab whatever the hosts: the PDF is named
     ``<login>__<lab>.pdf`` and the hostname of the row is the host of the best evaluation.
     When a record tells the hints taken, the summary has a ``hints`` column after the maximum
-    mark: the levels taken when the best evaluation ran.
+    mark: the levels taken when the best evaluation ran; and, when an element of a record has a
+    penalty rule for its hints, a ``hint_penalty`` column after it: the points the hints removed
+    from the best grade (which counts them).
     ``<lab>`` is the file name of the lab, or its whole path (``sre-dns1``) for the second of
     two labs that would give the same PDF name.  *log* receives the ``written:`` line of each PDF, *warn* the warnings and the error of a PDF
     that could not be written (that group is skipped); both silent when ``None``.  The paths of
@@ -709,6 +740,7 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
     has_any_name  = any(r['fullname'] for r in records) or user_info is not None
     has_any_email = any(r['email']    for r in records) or user_info is not None
     has_any_hints = any(r.get('hints') is not None for r in records)
+    has_any_penalty = any(hint_penalties.has_rule(r['grade_list'], params.EXO_EVAL_SCOPE) for r in records)
 
     # ODS setup (only with a summary)
     doc = sheet = sname = None
@@ -726,6 +758,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
         ods_cols += [_('best_grade'), _('best_grade_time'), _('max_points'), _('mark'), _('maximum_mark')]
         if has_any_hints:
             ods_cols.append(_('hints'))
+        if has_any_penalty:
+            ods_cols.append(_('hint_penalty'))
         if has_any_name:
             ods_cols.append(_('name'))
         if has_any_email:
@@ -793,6 +827,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
             tr.addElement(_num_cell(best.get('maximum_mark')))
             if has_any_hints:
                 tr.addElement(_num_cell(None if best.get('hints') is None else len(best['hints'])))
+            if has_any_penalty:
+                tr.addElement(_num_cell(hint_penalties.removed_in(best['grade_list'], params.EXO_EVAL_SCOPE)))
             if has_any_name:
                 name_val = info['name'] if info else recs[0]['fullname']
                 tr.addElement(_str_cell(name_val))

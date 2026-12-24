@@ -2,11 +2,12 @@ import json
 import sys
 
 from .. import params
+from .. import hint_penalties
 from .. import hints as hints_log
 from ..common import GradeElement
 from ..lib_sre import Data0
 from ..params import SRE
-from ..utils import user_not_allowed, hints_ignored, archives_named
+from ..utils import user_not_allowed, set_hint_settings, archives_named
 from .re_eval import _load_srelab, _read_archive, _running_lab_name_from_filename
 
 
@@ -35,6 +36,11 @@ def _compare_and_print(archive_path, old_list, new_list, old_total, new_total, o
             differences.append(f"  - '{title}': max_grade {old_e.max_grade} → {new_e.max_grade}")
         if old_e.bonus != new_e.bonus:
             differences.append(f"  - '{title}': bonus {old_e.bonus} → {new_e.bonus}")
+        # what the hints removed from the grade (exo-eval, as the totals compared below)
+        old_removed = hint_penalties.removed(old_e.hint_penalty, params.EXO_EVAL_SCOPE)
+        new_removed = hint_penalties.removed(new_e.hint_penalty, params.EXO_EVAL_SCOPE)
+        if old_removed != new_removed:
+            differences.append(f"  - '{title}': hint penalty {old_removed} → {new_removed}")
 
     if old_total != new_total:
         differences.append(f"  - total_grade: {old_total} → {new_total}")
@@ -97,7 +103,7 @@ def action_check_eval():
             net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)
             grade = module_rvlab.Grade(net_scheme=net_scheme)
             grade._default_language = getattr(module_rvlab, 'default_language', 'en')
-            grade._no_hints = hints_ignored(module_rvlab)
+            set_hint_settings(grade, module_rvlab)
         except Exception as e:
             print(f"error: cannot instantiate lab objects for {archive_path}: {e}", file=sys.stderr)
             continue

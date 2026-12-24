@@ -26,7 +26,7 @@ import {el, clear, toast} from '../ui.js';
 import {_, format} from '../i18n.js';
 import {Form} from '../form.js';
 import {scrollAnchor, applyScrollAnchor} from '../scroll.js';
-import {hintsOf, hintsOfProject, hintButtonText} from '../hints_model.js';
+import {hintsOf, hintsOfProject, hintButtonText, hintCostOf} from '../hints_model.js';
 import {confirmHint} from '../hint_dialog.js';
 
 const TYPE_DUMMY = 0;
@@ -192,8 +192,9 @@ export function createQuestionsTab(ctx) {
   }
 
   // The bar of the question shown, above its text, from the state alone: the level its button
-  // takes (or that none is left), disabled while a hint is asked for, and the refusal of the
-  // last one asked for this question.  Nothing for a question without hints.
+  // takes (or that none is left), disabled while a hint is asked for, what that level costs
+  // when the hints of the question cost points (`hint_cost`, a text of the agent), and the
+  // refusal of the last one asked for this question.  Nothing for a question without hints.
   function drawHintBar() {
     if (hintBar) {
       hintBar.remove();
@@ -212,7 +213,9 @@ export function createQuestionsTab(ctx) {
     button.disabled = !left || taking || !mayTakeHints();
     button.addEventListener('click', () => takeHint(hash, counts.taken + 1, counts.levels));
     const message = hintError && hintError.hash === hash ? hintError.message : '';
-    hintBar = el('div', {class: 'hint-bar'}, button, el('span', {class: 'hint-error error', hidden: !message}, message));
+    const cost = hintCostOf(question);
+    hintBar = el('div', {class: 'hint-bar'}, button, el('span', {class: 'hint-cost', hidden: !cost}, cost),
+                 el('span', {class: 'hint-error error', hidden: !message}, message));
     panel.prepend(hintBar);
   }
 
@@ -224,7 +227,8 @@ export function createQuestionsTab(ctx) {
     hintError = null;
     drawHintBar();
     try {
-      if (hintsTextHtml && !(await confirmHint({level, total, html: hintsTextHtml}))) {
+      const asked = questions.find((q) => q.question_hash === hash);
+      if (hintsTextHtml && !(await confirmHint({level, total, html: hintsTextHtml, cost: hintCostOf(asked)}))) {
         return;
       }
       const data = await api.post(ctx.url('/hints'), {question: hash, level});

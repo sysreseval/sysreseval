@@ -9,7 +9,7 @@ from .. import archive_pack, archive_summary, params, web_updates
 from .. import hints as hints_log
 from ..lib_sre import Data0
 from ..params import SRE
-from ..utils import (user_not_allowed, error_quit, hints_ignored, apply_lab_attributes, lab_entry,
+from ..utils import (user_not_allowed, error_quit, set_hint_settings, apply_lab_attributes, lab_entry,
                      collect_archive_paths)
 
 
@@ -128,8 +128,9 @@ def action_re_eval():
             )
             grade = module_rvlab.Grade(net_scheme=net_scheme)
             grade._default_language = getattr(module_rvlab, 'default_language', 'en')
-            # a lab that ignores its hints now counts none of those the archive recorded
-            grade._no_hints = hints_ignored(module_rvlab)
+            # a lab that ignores its hints now counts none of those the archive recorded, and the
+            # penalties of the hints are those the lab declares now
+            set_hint_settings(grade, module_rvlab)
             grade._use_numerical_marks = getattr(module_rvlab, 'use_numerical_marks', params.use_numerical_marks_by_default)
             grade._maximum_mark = getattr(module_rvlab, 'maximum_mark', params.default_maximum_mark)
         except Exception as e:

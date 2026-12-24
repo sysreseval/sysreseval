@@ -12,9 +12,12 @@ The hints of a question (``hint()`` in its description): the text of a question 
 the levels its student took and no other, whatever ``info.json`` holds (the one of a debug or
 instructor-mode project holds every level); every level only where the instructor view applies.
 A question that has hints tells how many (``hints``) and how many were taken (``hints_used``);
-``hints_text_html`` is what the lab says of its hints, ``''`` when it says nothing.
+``hints_text_html`` is what the lab says of its hints, ``''`` when it says nothing.  A question
+whose hints cost points (``hint_costs`` in info.json, ``SRE.hint_penalties``) also has
+``hint_cost``: the text shown beside its button, what the next level costs and what those taken
+cost, in the language of the user; no such key for a question whose hints are free.
 """
-from SRE import common, hints as hints_log, params
+from SRE import common, hint_penalties, hints as hints_log, params
 from SRE.form_spec import parse_form_description, placeholder_label, chunks_to_json
 from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
@@ -37,7 +40,7 @@ def lang_priority(identity: Identity, info: dict) -> list:
 
 def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display_enabled: bool = False,
              privileged: bool = False, exam: dict | None = None, exam_self_evals: dict | None = None,
-             can_save: bool = False) -> dict:
+             can_save: bool = False, translate=None) -> dict:
     """*privileged*: an instructor on somebody else's project (``access.is_privileged_caller``):
     every device opens, as in a debug project, and the Evaluation tab is shown whatever the lab
     says (the last archived evaluation).  The owner, instructor or not, gets the student's view.
@@ -48,7 +51,9 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
     refuses them); *exam* is the view of that exam (``exam.view``), given back as ``exam`` (null
     for a plain project).  *can_save*: the
     project may be saved now (the lab allows it, the host has the saved projects, no exam): the
-    Save button of the page."""
+    Save button of the page.  *translate*: the fixed texts of the interface in the language of
+    the user (``i18n.translator``; English without it), for the cost of the hints."""
+    translate = translate or (lambda text: text)
     priority = lang_priority(identity, info)
     show_instructor = instructor_view_allowed(info, identity)
     display = bool(display_enabled) and display_available(info, identity)
@@ -105,6 +110,9 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
         if levels:
             entry[params.info_hints_keyword] = levels
             entry[params.info_hints_used_keyword] = taken
+            cost = hint_penalties.cost_text(q.get(params.info_hint_costs_keyword), levels, taken, translate)
+            if cost:
+                entry['hint_cost'] = cost
         if entry['question_type'] == common.QuestionType.FORM.value:
             description = common.TranslatedText.from_value(q.get('description', '')).resolve_priority(priority)
             # every dropdown starts on a placeholder of value '': an untouched one is never saved on its first answer

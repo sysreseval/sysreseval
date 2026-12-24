@@ -162,8 +162,9 @@ Section @@ref:ip-addr@@.
 1. Donnez à `client` l'adresse `{client}` sur `eth0`.
 2. Vérifiez-la avec `ping {server}` depuis `client`.
 """).format(client=client, server=server.ip)
-            # Hints (rule 18 of rules.md), free: no hints_used() below, no set_hints_text(). After the task and
-            # before the solution, side by side with instructor(), never nested; each text starts with a blank line.
+            # Hints (rule 18 of rules.md), free: no hint_penalties, no hints_used() below, no set_hints_text().
+            # After the task and before the solution, side by side with instructor(), never nested; each text
+            # starts with a blank line.
             + hint(tr("""
 **Indice 1.** La commande et l'écriture d'une adresse sont dans la section @@ref:ip-addr@@, la longueur
 du préfixe dans la section @@ref:prefix@@.

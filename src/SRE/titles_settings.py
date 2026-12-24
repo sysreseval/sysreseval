@@ -17,15 +17,17 @@ The directory is the one the lab is **named** in (:func:`entry_of`), links not r
 directory that links a lab of another one gives that lab its own settings.
 
 This module reads the dict of a ``titles.json`` and never the file (``utils.load_titles``
-does); it imports ``params`` alone.  A faulty entry is a :class:`SettingsError`, whose text
-names the option and the lab: the caller says which file.
+does); of SRE it imports ``params`` and ``hint_penalties`` (the grammar of the attribute of that
+name, itself importing ``params`` alone).  A faulty entry is a :class:`SettingsError`, whose
+text names the option and the lab: the caller says which file.
 """
+import copy
 import dataclasses
 import math
 import os
 import typing
 
-from . import params
+from . import hint_penalties, params
 
 
 class SettingsError(ValueError):
@@ -103,6 +105,10 @@ def attribute_fault(name, value) -> str | None:
     if kind is None:
         return (f"{name!r} is not an attribute a {params.titles_file_name} may set "
                 f"(one of {', '.join(sorted(params.titles_attribute_kinds))})")
+    if kind == params.titles_attribute_hint_penalties:
+        # the grammar of the lab attribute, and its own words for what is wrong
+        fault = hint_penalties.fault(value)
+        return None if fault is None else f"{name} = {value!r}: {fault}"
     if not _of_kind(value, kind):
         return f"{name} = {value!r}: {_EXPECTED[kind]}"
     return None
@@ -135,7 +141,8 @@ def attributes_of(titles: dict, local_name: str) -> dict:
             fault = attribute_fault(name, value)
             if fault is not None:
                 raise SettingsError(f'"{params.titles_attributes_key}", {key}: {fault}')
-            result[name] = list(value) if isinstance(value, list) else value
+            # a list or a table is copied: what a lab is given is never the object of the file
+            result[name] = copy.deepcopy(value) if isinstance(value, (list, dict)) else value
     return result
 
 

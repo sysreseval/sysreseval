@@ -355,6 +355,13 @@ The grading reads the log once, at the start of the evaluation (`Grade0.load_hin
 
 A lab file that says `no_hints = True` ignores its hints (`utils.hints_ignored()`). Each command that grades tells its `Grade` object (`Grade0._no_hints`, set beside the language of the lab: `eval`, `hint`, `re-eval`, `check-eval`, and `save_lab_info()` for every command that writes `info.json`). No question then has a level (`Grade0._hint_levels_of()`), so the `info.json` of a student's project holds no text of a hint and none of the three keys, `sre hint` finds no hint to take, `hints_used()` is 0, and the archive has no `hints` key. The `info.json` of a debug project or of a project in instructor mode keeps the texts in the descriptions, without the keys: the instructor view draws them and no interface offers one. The log is never changed by the attribute. Nothing else reads it: the GUI, the web agent and the portal go by `info.json`.
 
+**The cost of the hints.** A lab may declare what its hints cost ([The cost of the hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties)): the attribute `hint_penalties`, `hint_penalties_by_order`, and `add_grade_element(..., hints=, hint_penalties=)`. `src/SRE/hint_penalties.py` holds the whole rule and imports `params` alone: the grammar of the attribute (`parse()`, `fault()`), the computation (`entry()`: the penalty of one element in one kind of evaluation), the readers of a stored element (`of_element()`, `points()`, `final()`, `cell_text()`), the cost of a question for `info.json` (`costs()`) and the sentence made from it (`cost_text()`, with the fixed strings `TEXTS` a caller translates). The same module serves the commands, the Qt GUI and the web agent; the page of the Archives of the portal, which builds its table in the browser, has a port of the readers in `web/static/js/evaluation_rows.js`, compared with the Python table by a test.
+
+- `utils.set_hint_settings(grade, module)` gives a `Grade` object what the lab file says of its hints (`no_hints`, the two attributes above) and is called by every command that grades (`eval`, `hint`, `re-eval`, `check-eval`) and by `save_lab_info()`. A `hint_penalties` attribute that cannot be read is one error line of the evaluation, and the hints are then free.
+- `Grade0.compute_total()` fills, for each grade element a rule applies to, `GradeElement.hint_penalty` = `{"self": {"kind", "value", "points"}, "exo": {...}}` (`value`: what the levels taken give, 35 for 35 % or a number of points; `points`: what is removed from the grade), then sums `grade - points` in each kind of evaluation: `total_grade_self_eval`, `total_grade_exo_eval` and both marks are after the hints. `grade` itself stays the grade obtained. An element has the key only when a rule applies to it (also with no hint taken: 0 and 0), so the archives and the tables of a lab without penalties are unchanged.
+- `info.json` has, per question whose hints cost something, `hint_costs`: per kind of evaluation and per level, the groups `[kind, value, number of grade elements]`. Every level is there, taken or not: a cost is no secret. The GUI writes the sentence beside the button from it; the web agent writes it in the language of the reader and sends the sentence only (`hint_cost` of a question).
+- `evaluation_table.build_evaluation_rows(..., scope=)` adds the two columns (six in a debug project) when `hint_columns()` finds a rule in the kind of evaluation shown: the self-evaluation in the Qt GUI and in the answer of a student's own evaluation, the other kind for an evaluation by an instructor and for everything read from an archive (the Watch and Archives pages, the reports).
+
 ## Archive format
 
 Every evaluation writes a `zstandard`-compressed `msgpack` file with a `.zst` extension to `params.archive_dirs` (default `['/var/lib/sre/archives']`; labs may extend the list via a module-level `archive_dirs` attribute). A host named in `params.archive_dirs_by_host` has its own list there: `params.py` puts the entry of the host it runs on in `archive_dirs` when it is imported, so every reader of `params.archive_dirs` gets the directories of its host and none looks at the table.
@@ -404,9 +411,14 @@ archive = {
     "grade_list": [
         {"title": "Connectivity", "max_grade": 4, "grade": 4,
          "grade_letter": null, "description": ""},
+        {"title": "Gateway", "max_grade": 4, "grade": 4,      # an element whose hints cost points:
+         "grade_letter": null, "description": "",             # the grade obtained, and what the hints
+         "hint_penalty": {                                     # removed in each kind of evaluation
+             "self": {"kind": "percent", "value": 20, "points": 0.8},
+             "exo":  {"kind": "percent", "value": 35, "points": 1.4}}},
         ...
     ],
-    "total_grade":  14.0,
+    "total_grade":  14.0,                       # after the hints
     "total_max":    20.0,
     "hints": [                                  # a lab with hints only: those taken when the evaluation ran, oldest first
         {"question": "<question_hash>", "level": 1, "at": "2026-06-15T10:41:07",
@@ -415,6 +427,8 @@ archive = {
     ],
 }
 ```
+
+`hint_penalty` is written for a grade element that a penalty rule of the lab applies to (see *Hints* above), with the kinds of evaluation the element is graded in; `kind` is `percent` or `points`. No other element has the key. An sre older than this key cannot read an archive that has it.
 
 `hints` is written for a lab one of whose questions has hints (`[]` when none was taken) and is absent otherwise, so the archives of the other labs are what they were. Each entry is a line of the log of the project with the title of its question, as the lab gives it (a string, or a dict of translations), and the number of levels that question has: a report needs no lab file. `sre re-eval` and `sre check-eval` give `Grade0.hints_used()` the hints of the archive, and `re-eval` writes the list back as it was. With a lab that ignores its hints (`no_hints = True`) an evaluation writes no `hints` key, and an archive graded again counts none of its hints while its list is still written back as it was.
 

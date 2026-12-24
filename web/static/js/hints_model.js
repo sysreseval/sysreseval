@@ -32,6 +32,14 @@ export function hintsOfProject(project) {
   return total;
 }
 
+// What the next hint of a question costs and what those taken cost, as the agent wrote it in
+// the language of the user (`hint_cost`); '' for a question whose hints are free, and for the
+// project view of an agent that does not tell.
+export function hintCostOf(question) {
+  const q = question && typeof question === 'object' ? question : {};
+  return typeof q.hint_cost === 'string' ? q.hint_cost : '';
+}
+
 // the button of the hints of a question: the level a click takes, or that none is left
 export function hintButtonText({levels, taken}) {
   return taken < levels

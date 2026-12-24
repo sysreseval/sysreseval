@@ -4,11 +4,11 @@ import os
 import sys
 from pathlib import Path
 
-from .. import params, titles_settings
+from .. import hint_penalties, params, titles_settings
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
                      normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
-                     cables_required, link_states_shown, hints_ignored)
+                     cables_required, link_states_shown, hints_ignored, set_hint_settings)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
@@ -137,6 +137,105 @@ def hint_findings(questions, *, informations='', hints_text=None, default_langua
         notes.append("hints with allow_save_restore = True: a project restored from an earlier save has only the "
                      "hints taken before that save")
     return failures, notes, (with_hints, levels_in_all)
+
+
+def _cost_words(groups) -> str:
+    """The cost of one level in one scope (groups ``[kind, value, number of elements]``)."""
+    if not groups:
+        return "free"
+    return ", ".join(f"-{hint_penalties.fmt(value)}{'%' if kind == hint_penalties.PERCENT else ''} "
+                     f"on {count} element(s)" for kind, value, count in groups)
+
+
+def hint_penalty_findings(grade, *, declared=None, no_hints: bool = False,
+                          default_language: str = 'en') -> tuple[list, list, list]:
+    """What ``sre check`` says of the penalties of the hints (``hint_penalties``): ``(failures,
+    notes, lines)``.  *grade*: the grading object after its ``grade()``; *declared*: the
+    penalties of the lab attribute as ``hint_penalties.parse()`` gives them (``None``: the lab
+    sets none); *no_hints*: the lab ignores its hints.
+
+    A failure: a grade element whose ``hints=`` names no question of the lab, or a question
+    without hints (a penalty nobody could get).  Notes: penalties that apply to nothing,
+    questions whose hints stay free beside others that cost, a list shorter than the levels of
+    a question, an element without points, the lab counting the hints itself as well
+    (``hints_used()``), penalties in a lab that ignores its hints.  Lines: what each level of
+    the hints of a question costs."""
+    failures, notes, lines = [], [], []
+    questions = grade._questions
+    levels_of = {question_hash: max(hint_levels(q.description), default=0)
+                 for question_hash, q in questions.items()}
+
+    def text(value):
+        return repr(TranslatedText.from_value(strip_instructor(value), default_language)
+                    .resolve(default_language))
+
+    links = grade.hint_penalty_links()
+    some_penalties = not hint_penalties.is_free(declared) or any(
+        not hint_penalties.is_free(link['own']) for link in links)
+    rules = {}      # hash of a question -> [(scope of an element, its penalties)]
+    short = {}      # hash of a question -> the elements whose list has fewer values than its levels
+    for link in links:
+        if link['named']:
+            for question_hash in link['questions']:
+                if question_hash not in questions:
+                    failures.append(f"grade element {text(link['title'])}: hints= names {question_hash!r}, "
+                                    f"which is the hash of no question")
+                elif not levels_of[question_hash]:
+                    failures.append(f"grade element {text(link['title'])}: hints= names the question "
+                                    f"{text(questions[question_hash].title)}, which has no hint()")
+        scales = link['own'] if link['own'] is not None else declared
+        with_hints = [question_hash for question_hash in link['questions'] if levels_of.get(question_hash)]
+        if hint_penalties.is_free(scales) or not with_hints:
+            continue
+        if not hint_penalties.gives_points(link['max_grade']):
+            if link['named']:
+                notes.append(f"grade element {text(link['title'])}: it gives no points (max_grade "
+                             f"{link['max_grade']}), the hints cost nothing on it")
+            continue
+        for question_hash in with_hints:
+            rules.setdefault(question_hash, []).append((link['scope'], scales))
+            if any(scale is not None and len(scale[1]) < levels_of[question_hash] for scale in scales.values()):
+                short.setdefault(question_hash, []).append(text(link['title']))
+
+    if no_hints:
+        if some_penalties:
+            notes.append(f"{params.hint_penalties_attribute} in a lab that ignores its hints "
+                         f"({params.no_hints_attribute} = True): they cost nothing")
+        return failures, notes, lines
+    if not rules:
+        if not hint_penalties.is_free(declared):
+            notes.append(f"{params.hint_penalties_attribute} is set and the hints of no question count on a "
+                         f"grade element (add_grade_element(..., hints=), or "
+                         f"{params.hint_penalties_by_order_attribute} = True): every hint is free")
+        elif grade._hint_penalties_by_order and not some_penalties:
+            notes.append(f"{params.hint_penalties_by_order_attribute} = True without "
+                         f"{params.hint_penalties_attribute}: every hint is free")
+        return failures, notes, lines
+    for q in grade.get_questions_ordered():
+        question_hash = q.question_hash
+        if question_hash not in rules:
+            continue
+        costs = hint_penalties.costs(rules[question_hash], levels_of[question_hash]) or {}
+        per_level = []
+        for level in range(levels_of[question_hash]):
+            of_self, of_exo = (_cost_words(costs[name][level]) if name in costs else "free"
+                               for name in (hint_penalties.SELF, hint_penalties.EXO))
+            per_level.append(f"level {level + 1}: " + (of_self if of_self == of_exo
+                                                       else f"self {of_self}, exo {of_exo}"))
+        lines.append(f"hints of {text(q.title)}: " + "; ".join(per_level))
+        if question_hash in short:
+            notes.append(f"question {text(q.title)}: {levels_of[question_hash]} levels of hints, and the penalties "
+                         f"of {', '.join(short[question_hash])} have fewer values (the last one holds for the "
+                         f"levels beyond)")
+    free = [text(q.title) for q in grade.get_questions_ordered()
+            if levels_of[q.question_hash] and q.question_hash not in rules]
+    if free:
+        notes.append(f"the hints of {len(free)} question(s) are free while others cost (no grade element with "
+                     f"penalties takes them): {', '.join(free)}")
+    if grade._hints_used_called:
+        notes.append("the lab counts the hints taken itself (hints_used()) and declares penalties: check that a "
+                     "hint does not cost twice")
+    return failures, notes, lines
 
 
 def _run_state_method(net_scheme, state_name: str) -> dict:
@@ -302,6 +401,21 @@ def action_check():
                   f"{getattr(module, params.no_hints_attribute)!r}: True or False is expected")
             error_quit(f"the {params.no_hints_attribute} attribute of the lab is not a boolean")
 
+    # what the hints cost on the grade elements (SRE.hint_penalties)
+    if hasattr(module, params.hint_penalties_by_order_attribute):
+        if not isinstance(getattr(module, params.hint_penalties_by_order_attribute), bool):
+            _fail(f"{params.hint_penalties_by_order_attribute} = "
+                  f"{getattr(module, params.hint_penalties_by_order_attribute)!r}: True or False is expected")
+            error_quit(f"the {params.hint_penalties_by_order_attribute} attribute of the lab is not a boolean")
+    declared_penalties = None
+    if getattr(module, params.hint_penalties_attribute, None) is not None:
+        try:
+            declared_penalties = hint_penalties.parse(getattr(module, params.hint_penalties_attribute))
+        except hint_penalties.PenaltyError as e:
+            _fail(f"{params.hint_penalties_attribute}: {e}")
+            error_quit(f"the {params.hint_penalties_attribute} attribute of the lab does not give the "
+                       f"penalties of its hints")
+
     if hasattr(module, params.max_self_grades_in_exam_attribute):
         value = getattr(module, params.max_self_grades_in_exam_attribute)
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
@@ -419,6 +533,7 @@ def action_check():
     try:
         grade = module.Grade(net_scheme=net_scheme)
         grade._default_language = getattr(module, 'default_language', 'en')
+        set_hint_settings(grade, module)
         grade.grade()
     except Exception:
         _fail("Grade() / grade() raised an exception:")
@@ -462,6 +577,21 @@ def action_check():
     elif with_hints:
         _ok(f"hints: {with_hints} question(s) with hints, {levels_in_all} level(s) in all"
             + ("" if grade._hints_text is None else ", with the text of the lab (set_hints_text())"))
+    # what the hints cost (hint_penalties): the grade elements they count on
+    failures, notes, lines = hint_penalty_findings(grade, declared=declared_penalties, no_hints=no_hints,
+                                                   default_language=default_language)
+    for line in lines:
+        print(f"         {line}")
+    for note in notes:
+        print(f"  --  {note}")
+    if failures:
+        for failure in failures:
+            _fail(failure)
+        error_quit("a grade element names, for the penalties of the hints, a question that has none")
+    if lines:
+        _ok(f"hint penalties: the hints of {len(lines)} question(s) cost points"
+            + (f" ({params.hint_penalties_by_order_attribute}: a grade element takes the questions "
+               f"registered just before it)" if grade._hint_penalties_by_order else ""))
 
     # ── Save files and the host ───────────────────────────────────────
     # Without save_key a save file is the student's to write: the Data and the host files

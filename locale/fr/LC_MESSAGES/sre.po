@@ -515,6 +515,9 @@ msgstr "(aucun indice pris)"
 msgid "Hints"
 msgstr "Indices"
 
+msgid "Final"
+msgstr "Finale"
+
 msgid "outline"
 msgstr "récapitulatif"
 
@@ -547,6 +550,9 @@ msgstr "note_maximale"
 
 msgid "hints"
 msgstr "indices"
+
+msgid "hint_penalty"
+msgstr "pénalité_indices"
 
 msgid "name"
 msgstr "nom"

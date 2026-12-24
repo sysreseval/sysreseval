@@ -41,10 +41,15 @@ class TestNames:
             assert key.startswith('@')
             assert key not in _COMPUTED_OPTIONS
 
-    def test_the_module_imports_params_alone(self):
-        """It is read by every command before the lab code: nothing of the rest of ``SRE``."""
+    def test_the_module_imports_params_and_the_grammar_of_the_hint_penalties(self):
+        """It is read by every command before the lab code: nothing of the rest of ``SRE`` but
+        the module that reads the penalties of the hints, which imports ``params`` alone."""
         tree = ast.parse(Path(titles_settings.__file__).read_text(encoding='utf-8'))
         ours = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.level]
+        assert [(node.module, [alias.name for alias in node.names]) for node in ours] == [
+            (None, ['hint_penalties', 'params'])]
+        grammar = ast.parse((Path(titles_settings.__file__).parent / 'hint_penalties.py').read_text(encoding='utf-8'))
+        ours = [node for node in ast.walk(grammar) if isinstance(node, ast.ImportFrom) and node.level]
         assert [(node.module, [alias.name for alias in node.names]) for node in ours] == [(None, ['params'])]
 
     def test_the_attributes_that_may_be_set(self):
@@ -53,16 +58,19 @@ class TestNames:
             'no_hints', 'no_mark_on_self_grade', 'allow_self_grade', 'hide_potential_penalty_grades_in_self_grade',
             'eval_before_exit', 'display_marks_in_auto_evaluations', 'use_numerical_marks', 'allow_user_states',
             'flavor_form_at_startup', 'show_link_states', 'export_kathara_project', 'export_schema_pdf',
-            'disable_local_run'}
+            'disable_local_run', 'hint_penalties_by_order'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_count} == {
             'delay_between_self_grade', 'max_self_grades_in_exam', 'eval_interval_without_exam_mode'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_positive} == {'maximum_mark'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_strings} == {'archive_dirs'}
-        assert len(kinds) == 18
+        assert {name for name, kind in kinds.items() if kind == params.titles_attribute_hint_penalties} == {
+            'hint_penalties'}
+        assert len(kinds) == 20
 
     def test_the_names_of_the_attributes_that_have_a_constant(self):
         for name in (params.no_hints_attribute, params.show_link_states_attribute,
-                     params.disable_local_run_attribute, params.max_self_grades_in_exam_attribute):
+                     params.disable_local_run_attribute, params.max_self_grades_in_exam_attribute,
+                     params.hint_penalties_attribute, params.hint_penalties_by_order_attribute):
             assert name in params.titles_attribute_kinds
 
     @pytest.mark.parametrize('name', ['allow_save_restore', 'shared_path', 'record_sessions', 'title',

@@ -138,12 +138,17 @@ class Question:
         # question that has hints, and for no other
         self.hints = 0
         self.hints_used = 0
+        # what each level of its hints costs on the grade elements (hint_penalties.costs());
+        # None: they are free.  No field either: in info.json only for a question whose hints cost
+        self.hint_costs = None
 
     def _set_hints(self, values: dict):
         """Take the hint counts of a question read back from ``info.json`` (*values*: what its
-        constructor was given beyond its fields)."""
+        constructor was given beyond its fields), and the costs of its hints."""
         self.hints = _count(values.get(params.info_hints_keyword))
         self.hints_used = _count(values.get(params.info_hints_used_keyword))
+        costs = values.get(params.info_hint_costs_keyword)
+        self.hint_costs = costs if isinstance(costs, dict) and costs else None
 
     def _set_hashes(self, parts, question_hash, default_language):
         """Set ``question_hash`` and ``legacy_hash`` of a question identified by the texts
@@ -304,9 +309,17 @@ class GradeElement:
     scope: int = 3
     grade_part: str | None = None
     bonus: bool = False  # the grade counts in the totals, the max_grade does not
+    # what the hints taken cost on this element, per scope (SRE/hint_penalties.py): the points
+    # they remove from `grade`, which stays the grade obtained.  None: no rule applies to it
+    hint_penalty: dict | None = None
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        """The element as it is printed and stored; the penalty of the hints only when a rule
+        applies (the element of a lab without penalties is the one of before)."""
+        d = asdict(self)
+        if d[params.hint_penalty_keyword] is None:
+            del d[params.hint_penalty_keyword]
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "GradeElement":
@@ -323,7 +336,7 @@ class GradeElement:
         return cls.from_dict(msgpack.unpackb(data, raw=False))
 
     def to_json(self) -> str:
-        return json.dumps(asdict(self))
+        return json.dumps(self.to_dict())
 
     @classmethod
     def from_json(cls, s: str) -> "GradeElement":
@@ -333,6 +346,8 @@ class GradeElement:
         return cls(**d)
 
     def to_grade_letter(self) -> "GradeElement":
+        """The element as a letter: OK for the full grade, MEH for a part of it, FAIL for none.
+        The letter is the one of the grade obtained: the penalty of the hints is not carried."""
         if self.grade == self.max_grade:
             letter = "OK"
         elif self.grade is not None and self.grade != 0:
@@ -507,8 +522,9 @@ class InfoLab:
     def to_dict(self) -> dict:
         """The content of ``info.json``.  The keys about the hints are there only for a lab that
         has hints: per question that has some, how many levels it has and how many were taken
-        (``params.info_hints_keyword`` / ``info_hints_used_keyword``), and the text of the lab
-        (``params.info_hints_text_keyword``) when it gives one."""
+        (``params.info_hints_keyword`` / ``info_hints_used_keyword``) and, when its hints have
+        a cost, what each level costs (``params.info_hint_costs_keyword``), and the text of the
+        lab (``params.info_hints_text_keyword``) when it gives one."""
         d = asdict(self)
         if d[params.info_hints_text_keyword] is None:
             del d[params.info_hints_text_keyword]
@@ -516,6 +532,8 @@ class InfoLab:
             if getattr(question, 'hints', 0):
                 item[params.info_hints_keyword] = question.hints
                 item[params.info_hints_used_keyword] = getattr(question, 'hints_used', 0)
+                if getattr(question, 'hint_costs', None):
+                    item[params.info_hint_costs_keyword] = question.hint_costs
         return d
 
     def to_json(self) -> str:

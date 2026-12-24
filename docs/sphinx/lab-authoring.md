@@ -1195,6 +1195,8 @@ class Grade(Grade0):
 
 The numbers are those of the start of the evaluation and are the same at every pass of `grade()`. A re-evaluation (`sre re-eval`, `sre check-eval`) takes them from the archive.
 
+A lab that computes the cost itself, as above, is the only one that knows it. A lab may instead **declare** the cost ([The cost of the hints](#the-cost-of-the-hints--hint_penalties), after this section): the student then reads it before taking a hint, and the reports show what the hints removed.
+
 **The text of the lab.** With `set_hints_text()`, the text is shown above the table of the Evaluation tab, and before each hint: the student is asked *Show hint 2 of 3?* with that text and must confirm. Without it, a press shows the hint at once and the Evaluation tab says only *Hints taken: 1 of 3*. For a lab without hints nothing is displayed, with or without the call.
 
 **What is recorded.** Each archive of a lab that has hints lists the hints taken when the evaluation ran, with the title of each question: the question, the level and the time (see the [archive format](internals.md)). `sre cat --hints` prints them; `sre sheet` and `sre outline` add a `hints` column and the PDF reports a table of them, the Watch and Archives pages of the web site show them. The reports of a lab without hints are unchanged.
@@ -1232,6 +1234,79 @@ An instructor still reads the hints: in a debug project and in a project in inst
 The lab file is read by every command, so the attribute also applies to a project that is already running: its `info.json` is written again, without the hints, at its next evaluation or state. The log of the hints taken is left as it is: once the attribute is gone, they are shown and counted again. An archive graded again (`sre re-eval`, `sre check-eval`) by a lab that ignores its hints now is graded with none, and keeps the list of the hints its student had taken.
 
 Limits: the hints belong to a running project. A student who closes the project and starts the lab again has taken none; a project restored from a save has those taken before that save (`sre check` notes it for a lab with `allow_save_restore = True`). A grade that depends on the hints should therefore not be the only reason to keep a project.
+
+### The cost of the hints — `hint_penalties`
+
+The [hints](#hints--hint) of a lab are free unless the lab says what they cost. A lab declares a **penalty per level of hints**, taken from the grade elements of the question:
+
+```python
+hint_penalties = ["20%", "35%", "50%"]          # at the top level of the lab file: level 1, level 2, level 3
+
+class Grade(Grade0):
+    def grade(self):
+        super().grade()
+        answer = self.question_text(title=tr("Gateway"), hash="gateway",
+                                    description=tr("Which gateway does the client use?")
+                                                + hint(tr("\n\nLook at the routing table of the client."))
+                                                + hint(tr("\n\nRun `ip route`."), level=2))
+        found = answer.strip() == str(self.data.ips.router.ip)
+        self.add_grade_element('gateway', max_grade=2, grade=2 if found else 0, hints="gateway")
+```
+
+With one level taken the element `gateway` counts for 80 % of its grade, with both for 65 %. The grade given to the element stays the grade obtained (2): the penalty is stored beside it, shown in its own column, and removed in every total and mark.
+
+**The values.**
+
+- A list has one value per level: the **whole** penalty once that level is taken. With the list above, levels 1 and 2 cost 35 %, not 55 %. A level beyond the end of the list costs the last value.
+- A value is a percentage of the grade obtained (`"20%"`) or a number of points (`0.5`). A list holds one kind, and its values never decrease; a percentage is 100 at most, points are 0 or more.
+- `hint_penalties = [0.5, 1]`: half a point for the first level, one point in all for two or more.
+- **Self-evaluations and the other evaluations** may cost differently: `hint_penalties = {"self": ["10%"], "exo": ["20%", "35%", "50%"]}`. `"self"` is the evaluation a student starts; `"exo"` is every other one (the periodic evaluations, the instructor's, the last one of a closing project, those of an exam), which is what the reports count. A kind left out is free; a list alone holds for both.
+
+**Which grade elements.** A penalty applies to the grade elements that **name the question**:
+
+| | |
+|---|---|
+| `add_grade_element(..., hints="gateway")` | the hints of the question registered with `hash="gateway"` cost on this element |
+| `add_grade_element(..., hints=["gateway", "mask"])` | several questions: their penalties add up |
+| `add_grade_element(..., hints=self.last_question_hash)` | the question registered just before, for one written without `hash=` |
+| `add_grade_element(..., hints="gateway", hint_penalties=[1, 2])` | this element has its own penalties (a list or a table, as the attribute), in place of those of the lab |
+| `add_grade_element(..., hints="gateway", hint_penalties=[])` | the hints cost nothing on this element |
+
+An element that names no question loses nothing, so in a lab that only sets the attribute the hints are still free. To link the elements to the questions **by their order** instead of naming them, add
+
+```python
+hint_penalties_by_order = True
+```
+
+at the top level of the lab file: an element written without `hints=` then takes the questions registered since the grade element before it. A question followed by three elements costs on the three; two questions followed by one element both cost on it. `hints=` still wins for the element that has it, and `hints=()` says *no question* for one element. A lab may also set no attribute at all and give `hint_penalties=` to some elements only.
+
+**What is removed.**
+
+- A percentage removes that share of the grade obtained; points are removed as they are, **on each element concerned** (a question that costs `[0.5]` on three elements costs up to 1.5 point).
+- The penalties of several questions named by one element add up, up to 100 % or up to the grade.
+- A penalty never takes more than the grade obtained: **no element goes below 0 because of hints**, and an element graded 0 or below loses nothing. An element whose `max_grade` is 0 (one that only takes points off) has no penalty.
+- A bonus element may have a penalty like any other. An element of one scope only (`scope=`) has the penalty of that scope.
+- Amounts are counted to the hundredth of a point.
+
+**What the student reads.** Beside the button of the hints, before each level: *Penalty with this hint: -20% of the points of this question*, then *Penalty with this hint: -35% of the points of this question (now: -20% of the points of this question)*, then *Penalty of the hints taken: …*. When the two kinds of evaluation cost differently both are told (*… in a self-evaluation, … in an evaluation by the instructor*). A cost in points reads *-0.5 on the grade of this question*, or *-0.5 on each of the 3 graded elements of this question*. A cost alone asks no confirmation: the student is asked first only when the lab also gives a text with `set_hints_text()`, and that question then shows the cost too.
+
+**The Evaluation tab and the reports.** For a lab that has such penalties, the evaluation table has two more columns after the grade: **Hints**, the penalty of the element (`-20%` or `-0.5`; empty while no hint of its questions is taken), and **Final grade**, the grade less the penalty. The subtotals and the total show the sum of the grades, the points removed and the sum of the final grades; the mark, which counts the final grades, is written in that column.
+
+| Element | Grade | Hints | Final grade | Max grade |
+|---|---|---|---|---|
+| gateway | 2 | -35% | 1.3 | 2 |
+| mask | 1.5 | -0.5 | 1 | 2 |
+| **Total** | **3.5** | **-1.2** | **2.3** | **4** |
+
+In a debug project the table has the three columns for each kind of evaluation (*self Grade*, *self Hints*, *self Final*, *exo Grade*, *exo Hints*, *exo Final*). The PDF reports of `sre outline` have the same two columns (*Hints*, *Final*), `sre sheet` and the summary of `sre outline` a `hint_penalty` column with the points removed, `sre watch` the two columns in its grades screen. A lab without penalties has the tables and reports of before, and so has a lab whose penalties are for the self-evaluations only in everything built from the archives (reports, the Watch and Archives pages): those show the evaluation as an instructor counts it.
+
+A self-evaluation shown in letters (`no_mark_on_self_grade = True`) has no number, so no penalty column either: the letter is the one of the grade obtained. The penalties are still counted in the archive, in the marks and in the reports, and the cost is still told beside the button.
+
+**With the other tools of the hints.** `self.hints_used()` and `set_hints_text()` work as before; a lab that subtracts points itself with `hints_used()` and also declares penalties makes its students pay twice, and `sre check` says so. `no_hints = True` ([Hints](#hints--hint), *Turning the hints off*) turns the penalties off with the hints. Both attributes may be set for a directory of labs in its `titles.json` (see [the attributes a directory gives its labs](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)).
+
+`sre check` lists, for each question, what each level costs and on how many elements; it fails on penalties that cannot be read (in the attribute or in `add_grade_element()`) and on a `hints=` that names no question or a question without hints, and notes penalties shorter than the levels of a question, questions whose hints stay free while others cost, and an element that gives no points. Outside `sre check`, a `hint_penalties` attribute that cannot be read is told in the errors of the evaluation and the hints are counted as free; a faulty `hint_penalties=` or `hints=` argument raises (`ValueError`, `TypeError`).
+
+A re-evaluation (`sre re-eval`, `sre check-eval`) computes the penalties with the lab as it is now and the hints the archive lists; `sre check-eval` reports a penalty that changed (`'gateway': hint penalty 0.4 → 0.7`).
 
 ### Cheat answers
 
@@ -1295,7 +1370,7 @@ Override `mark_exo_eval()` (and/or `mark_self_eval()`) on the `Grade` subclass w
 | `self.question_dummy(title, section='', description='', hash=None, order=None)` | Display-only block (no input shown to the student). See [Questions](#questions). |
 | `self.hints_used(hash=None)`, `self.hints`, `self.last_question_hash`, `self.set_hints_text(text)` | The hints the student took (`hint()` texts in the descriptions of the questions) and the text of the lab about them; none in a lab that says `no_hints = True`. See [Hints](#hints--hint). |
 | `self.add_grade_part(title, description='')` | Register a named group of grade elements and return the resulting `GradePart`. Pass it to `add_grade_element(..., grade_part=...)` to associate elements with this group; parts render in registration order with a subtotal row per part in the GUI Evaluations view and in `sre outline` PDFs. |
-| `self.add_grade_element(title, max_grade, description='', grade=0, scope=params.BOTH_EVAL_SCOPE, grade_part=None, bonus=False)` | Add a graded rubric item. `scope` is a bitmask: `SELF_EVAL_SCOPE` (1) restricts the element to student self-eval, `EXO_EVAL_SCOPE` (2) restricts it to instructor/auto eval / `sre outline` / `sre sheet`, `BOTH_EVAL_SCOPE` (3, default) shows it everywhere. `grade_part` is a `GradePart` returned by `add_grade_part()`. `bonus=True` makes a bonus element: its grade counts, its `max_grade` is shown (with "Bonus") but not counted, and the mark is capped at the maximum (see [Bonus elements](#bonus-elements)). |
+| `self.add_grade_element(title, max_grade, description='', grade=0, scope=params.BOTH_EVAL_SCOPE, grade_part=None, bonus=False, hints=None, hint_penalties=None)` | Add a graded rubric item. `hints` names the questions whose hints cost points on the element and `hint_penalties` gives it penalties of its own: see [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `scope` is a bitmask: `SELF_EVAL_SCOPE` (1) restricts the element to student self-eval, `EXO_EVAL_SCOPE` (2) restricts it to instructor/auto eval / `sre outline` / `sre sheet`, `BOTH_EVAL_SCOPE` (3, default) shows it everywhere. `grade_part` is a `GradePart` returned by `add_grade_part()`. `bonus=True` makes a bonus element: its grade counts, its `max_grade` is shown (with "Bonus") but not counted, and the mark is capped at the maximum (see [Bonus elements](#bonus-elements)). |
 | `self.set_grade(title, grade)` | Set the score of a previously registered element. |
 | `self.section(level=0, fmt=None, show=None, pad=None)` | Increment the section counter at `level` and return its formatted label (e.g. `"I."`, `"I.1."`) — for grouping questions under numbered headings. |
 | `self.current_section(level=0, fmt=None, show=None, pad=None)` | Same formatting as `section()` but without incrementing — read the current label for the same level. |
@@ -2998,6 +3073,8 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | `max_self_grades_in_exam` | `int` | `0` | How many self-evaluations a student may run **during an exam**, for example `3`; `0`: none. During an exam this number decides alone, whatever `allow_self_grade` says; outside an exam it changes nothing. `delay_between_self_grade` applies between them. See [Self-evaluations during an exam](exam.md#self-evaluations-during-an-exam) |
 | `no_mark_on_self_grade` | `bool` | `False` | During a student-triggered evaluation, hide numeric grades and show only the `OK` / `MEH` / `FAIL` letters |
 | `no_hints` | `bool` | `False` | If `True`, the [hints](#hints--hint) of the lab (its `hint()` texts) are ignored: no student is offered one, none is written in the `info.json` of a student's project, `sre hint` takes none, and `self.hints_used()` is 0 in `grade()`. An instructor still reads them with the *Instructor mode* button of a debug project or of a project in instructor mode. `sre check` refuses a value that is not a `bool` |
+| `hint_penalties` | `list` or `dict` | none | What the [hints](#hints--hint) of the lab cost: one value per level, the whole penalty once that level is taken, as percentages of the grade obtained (`["20%", "35%", "50%"]`) or as points (`[0.5, 1]`); `{"self": [...], "exo": [...]}` for other values in a self-evaluation and in the other evaluations. It applies to the grade elements that name a question (`add_grade_element(..., hints=)`). See [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `sre check` refuses a value that cannot be read |
+| `hint_penalties_by_order` | `bool` | `False` | If `True`, a grade element written without `hints=` takes the questions registered since the grade element before it. `sre check` refuses a value that is not a `bool` |
 | `hide_potential_penalty_grades_in_self_grade` | `bool` | `False` | During a student-triggered evaluation, drop grade-list entries whose `grade` and `max_grade` are both `0` (i.e. penalty rubrics that have not yet fired). Has no effect on instructor-triggered evals |
 
 ### Automatic evaluation
@@ -3338,10 +3415,11 @@ So the lab of an exam listed without a preset starts with the flavor of its entr
 
 | Value | Attributes |
 |-------|------------|
-| `true` or `false` | `no_hints`, `no_mark_on_self_grade`, `allow_self_grade`, `hide_potential_penalty_grades_in_self_grade`, `eval_before_exit`, `display_marks_in_auto_evaluations`, `use_numerical_marks`, `allow_user_states`, `flavor_form_at_startup`, `show_link_states`, `export_kathara_project`, `export_schema_pdf`, `disable_local_run` |
+| `true` or `false` | `no_hints`, `hint_penalties_by_order`, `no_mark_on_self_grade`, `allow_self_grade`, `hide_potential_penalty_grades_in_self_grade`, `eval_before_exit`, `display_marks_in_auto_evaluations`, `use_numerical_marks`, `allow_user_states`, `flavor_form_at_startup`, `show_link_states`, `export_kathara_project`, `export_schema_pdf`, `disable_local_run` |
 | a whole number, 0 or more | `delay_between_self_grade`, `max_self_grades_in_exam`, `eval_interval_without_exam_mode` |
 | a number above 0 | `maximum_mark` |
 | a list of non-empty strings | `archive_dirs` (the list replaces the one of the lab file) |
+| the penalties of the hints: a list, or a table of lists | `hint_penalties`, written as in a lab file: `["20%", "35%"]`, `[0.5, 1]`, `{"self": ["10%"], "exo": [1, 2]}`; `[]` makes the hints of a lab free again. With `hint_penalties_by_order` a directory can give a cost to the hints of a lab whose file declares none |
 
 The value is set on the module of the lab right after its import, by every command that loads the lab, so the lab behaves as if its file said so. An attribute that the lab file reads itself while it is imported (in a class body, in a default argument) is not concerned: that code ran before. Any other attribute (`allow_save_restore`, `save_key`, `shared_path`, `title`, the images…) is refused there.
 

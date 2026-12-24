@@ -5,7 +5,7 @@ archives table a fake database answering by statement, ``[archives] directory`` 
 real archive files): the button of the dialog of an evaluation, the dialog of the file with its
 six tabs (the commands and their outputs, the answers, the data, the errors, the grades, the
 saved files), a download, a file moved or removed while the page is open, and the page of a
-portal without the files."""
+portal without the files; the dialog of an evaluation whose hints cost points."""
 import contextlib
 import json
 from pathlib import Path
@@ -143,6 +143,72 @@ class TestTheHintsOfAnEvaluation:
                     assert 'Hints (3)' in await page.evaluate(texts(f'{FILE} .tabbar [role=tab]'))
                 assert page.errors == []
         P.run(go())
+
+
+#: the table of the dialog of the evaluation: its header, the texts of its rows, the roles of the
+#: cells of the row of an element, whether it is drawn as a table of many columns
+EVALUATION = f"""(() => {{ const table = document.querySelector('{DETAIL}[open] table.evaluation');
+  const rows = [...table.querySelectorAll('tbody tr')];
+  const roles = (tr) => [...tr.children].map((td) => [...td.classList].filter((c) => c.startsWith('ev-')).join(' '));
+  return {{header: [...table.querySelectorAll('thead th')].map((th) => th.textContent),
+          rows: rows.map((tr) => [...tr.children].map((td) => td.textContent)),
+          roles: roles(rows[1]), many: table.classList.contains('many-columns'),
+          fits: table.getBoundingClientRect().right <= table.parentElement.getBoundingClientRect().right + 0.5}}; }})()"""
+
+
+def graded(title: str, grade: float, maximum: float, penalty=None) -> dict:
+    """A grade element of an archive; *penalty*: its ``hint_penalty``."""
+    element = {'title': title, 'max_grade': maximum, 'grade': grade, 'grade_letter': None, 'description': '',
+               'scope': 3, 'grade_part': 'Part 1', 'bonus': False}
+    return element if penalty is None else {**element, 'hint_penalty': penalty}
+
+
+def removed(kind: str, value: float, points: float) -> dict:
+    return {'kind': kind, 'value': value, 'points': points}
+
+
+class TestThePenaltiesOfTheHints:
+    """An evaluation of a lab whose hints cost points: the archive keeps, per grade element,
+    what they removed in each kind of evaluation; the dialog shows the instructor's."""
+
+    GRADES = [graded('Gateway', 4.0, 4.0, {'self': removed('percent', 20, 0.8), 'exo': removed('percent', 35, 1.4)}),
+              graded('Mask', 1.5, 2.0, {'self': removed('points', 1, 1), 'exo': removed('points', 1, 1)}),
+              graded('Untouched', 2.0, 2.0, {'self': removed('percent', 0, 0), 'exo': removed('percent', 0, 0)}),
+              graded('No rule', 0.0, 2.0)]
+    TOTALS = {'total_grade_self_eval': 5.7, 'total_max_self_eval': 10.0, 'mark_self_eval': 11.4,
+              'total_grade_exo_eval': 5.1, 'total_max_exo_eval': 10.0, 'mark_exo_eval': 10.2}
+
+    async def table(self, tmp_path, grades):
+        async with browser_of(tmp_path, raw=archive(grade_list=grades, **self.TOTALS)) as (path, browser, url):
+            page = await browser.page(f'{url}/archives')
+            await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+            await page.click('#archives tbody tr td:nth-child(2)')
+            await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
+            found = await page.evaluate(EVALUATION)
+            assert page.errors == []
+            return found
+
+    def test_the_two_columns_of_the_dialog(self, tmp_path):
+        found = P.run(self.table(tmp_path, self.GRADES))
+        assert found == {
+            'header': ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade'],
+            'rows': [['Part 1'],
+                     ['Gateway', '4', '-35%', '2.6', '4'],
+                     ['Mask', '1.5', '-1', '0.5', '2'],
+                     ['Untouched', '2', '', '2', '2'],
+                     ['No rule', '0', '', '0', '2'],
+                     ['Total for Part 1', '7.5', '-2.4', '5.1', '10'],
+                     ['Total', '7.5', '-2.4', '5.1', '10'],
+                     ['Mark', '', '', '10.2 / 20.0', '']],
+            # the full grade in green, what is left of it in yellow
+            'roles': ['', 'ev-ok', '', 'ev-meh', ''],
+            'many': False, 'fits': True}
+
+    def test_no_column_for_penalties_of_the_self_evaluations_alone(self, tmp_path):
+        own = [graded('Gateway', 4.0, 4.0, {'self': removed('percent', 20, 0.8)}), graded('No rule', 0.0, 2.0)]
+        found = P.run(self.table(tmp_path, own))
+        assert found['header'] == ['Element', 'Grade', 'Max grade']
+        assert found['rows'][1] == ['Gateway', '4', '4']
 
 
 class TestArchiveFile:

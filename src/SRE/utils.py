@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .params import SRE
-from . import access, archive_pack, params, titles_settings
+from . import access, archive_pack, hint_penalties, params, titles_settings
 from .origin import project_origin
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
@@ -98,6 +98,36 @@ def hints_ignored(module_rvlab) -> bool:
     """The lab ignores its hints (``no_hints``, false unless the lab says otherwise): its
     ``hint()`` texts are offered to no student and count for nothing in the grading."""
     return bool(getattr(module_rvlab, params.no_hints_attribute, False))
+
+
+def lab_hint_penalties(module_rvlab):
+    """What the hints of the lab cost on its grade elements (``hint_penalties``), as
+    ``hint_penalties.parse()`` gives it, and what is wrong with the attribute: ``(penalties,
+    fault)``.  No penalties (``None``) for a lab that sets none, that ignores its hints, or whose
+    attribute cannot be read (*fault* then says why: ``sre check`` fails on it, and a command
+    that grades tells it and counts the hints as free)."""
+    value = getattr(module_rvlab, params.hint_penalties_attribute, None)
+    if value is None:
+        return None, None
+    try:
+        penalties = hint_penalties.parse(value)
+    except hint_penalties.PenaltyError as e:
+        return None, f"{params.hint_penalties_attribute} of the lab: {e}"
+    if hints_ignored(module_rvlab) or hint_penalties.is_free(penalties):
+        return None, None
+    return penalties, None
+
+
+def set_hint_settings(grade, module_rvlab) -> None:
+    """Give the grading object *grade* what the lab says of its hints, before its ``grade()``
+    runs: whether it ignores them (``no_hints``), what they cost (``hint_penalties``) and whether
+    a grade element takes the questions registered just before it
+    (``hint_penalties_by_order``).  Every command that grades calls it."""
+    grade._no_hints = hints_ignored(module_rvlab)
+    grade._hint_penalties, fault = lab_hint_penalties(module_rvlab)
+    if fault is not None:
+        log_error(f"{fault}; the hints are counted as free")
+    grade._hint_penalties_by_order = bool(getattr(module_rvlab, params.hint_penalties_by_order_attribute, False))
 
 
 def max_self_grades_in_exam(module_rvlab) -> int:

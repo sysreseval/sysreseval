@@ -135,11 +135,19 @@ Numbered after the others too.
          part, less than the solution (which also says why, and gives the form answers).
       After each group of form fields, one more level-1 text: where to read each value (the file, the command, the
       line), **never the value**, nor a code word the work must reveal (rule 17), or the form is free.
-    - **Free**: no `self.hints_used()` in `grade()` and no `set_hints_text()`; a free hint then shows at once,
-      without a confirmation, and the Evaluation tab says only *Hints taken: N of M*. A cost only when the user
-      asks for one in the plan: the elements of the question lose a stated amount (`max(0, g - k *
-      self.hints_used("<hash>"))`) and `self.set_hints_text(tr("…"))` says what a hint costs (the student then
-      confirms each one).
+    - **Free**: no `hint_penalties`, no `self.hints_used()` in `grade()` and no `set_hints_text()`; a free hint
+      then shows at once, without a confirmation, and the Evaluation tab says only *Hints taken: N of M*. A cost
+      only when the user asks for one in the plan, and then **declared**, never computed by hand in `grade()`:
+      the lab attribute `hint_penalties` (one value per level, the whole penalty once that level is taken:
+      `["20%", "35%", "50%"]` of the grade obtained, or points `[0.5, 1]`; `{"self": […], "exo": […]}` when the
+      self-evaluations cost differently) and `hints="<hash>"` on each grade element of the question
+      (`hint_penalties=` on one element for a cost of its own). The student then reads the cost beside the
+      button before each level, the Evaluation tab and the reports show the penalty and the final grade, no
+      element goes below 0, and `sre check` lists what each level costs. The amounts are the user's (ask them
+      with the plan: percentages or points, the same for self-evaluations or not). `hint_penalties_by_order =
+      True` (an element takes the questions just before it) only when the user asks for it: naming the question
+      survives a reordering. No `set_hints_text()` for a cost alone (it adds a confirmation before each hint):
+      only when the user wants one. API: `docs/sphinx/lab-authoring.md`, *The cost of the hints*.
     - **True**: a hint states facts (a message, a default, an option), checked live like the course; the hints run
       (`reference/deliverables.md`) proves that the last level is enough to do each part.
     - A hint holds no form field and no `@@sec@@` marker; a hint in a title, the course, a state or a grade

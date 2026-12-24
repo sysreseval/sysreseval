@@ -68,13 +68,15 @@ from SRE.common import TranslatedText  # noqa: E402
 from SRE.form_spec import (  # noqa: E402
     PLACEHOLDER_VALUE, coerce_answers, field_chunks, form_fields, parse_form_description, placeholder_label,
 )
+from SRE import hint_penalties  # noqa: E402
 from SRE.hints import entry as hint_entry  # noqa: E402
 from SRE.informations import has_markers, resolve_informations, resolve_text  # noqa: E402
 from SRE.instructor_text import (  # noqa: E402
     has_instructor, hint_levels, keep_fragments, markdown_to_html, strip_instructor,
 )
 from SRE.utils import (  # noqa: E402
-    generate_default_data, hints_ignored, lab_languages, lab_module_as_srelab, offline_net_scheme,
+    generate_default_data, hints_ignored, lab_hint_penalties, lab_languages, lab_module_as_srelab,
+    offline_net_scheme, set_hint_settings,
 )
 
 LIFECYCLE_STATES = set(params.lifecycle_state_names)
@@ -176,7 +178,8 @@ def simulate(module, ns, outputs, answers=None, hints=None):
     load_hints() reads them from the log of the project. Returns (grade, [set of test keys per pass])."""
     grade = module.Grade(net_scheme=ns)
     grade._default_language = getattr(module, 'default_language', 'en')
-    grade._no_hints = hints_ignored(module)      # set by every command that grades, as _default_language
+    with contextlib.redirect_stderr(io.StringIO()):     # (penalties that cannot be read: told by hint_checks)
+        set_hint_settings(grade, module)         # set by every command that grades, as _default_language
     grade._hints = [dict(e) for e in hints or ()]
     passes, step = [], 1
     with lab_module_as_srelab(module), contextlib.redirect_stdout(io.StringIO()):
@@ -306,8 +309,9 @@ def hint_checks(audit, path, module, ns, grade, questions, final, states, langua
     # the grading reads the hints taken (a cost may hide offline: an element read on the machines scores 0 here)
     calls = sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'hints_used'
                 for n in ast.walk(ast.parse(path.read_text())))
+    declared, fault = lab_hint_penalties(module)
     summary = {'questions': len(with_hints), 'levels': total, 'ignored': ignored, 'cost': None,
-               'hints_used_calls': calls}
+               'hints_used_calls': calls, 'declared': False}
     audit.summary['hints'] = summary
 
     def label(q):
@@ -410,23 +414,55 @@ def hint_checks(audit, path, module, ns, grade, questions, final, states, langua
         return
     taken = [hint_entry(q.question_hash, n, at='2026-01-01T00:00:00')
              for q in with_hints for n in range(1, levels[id(q)][-1] + 1)]
-    lost = {}
+    if fault is not None:
+        audit.add('error', 'hints', f"{fault}: the hints are counted as free (sre check fails on it)")
+    lost, by_hand, penalties = {}, set(), {}
     try:
         for outputs, answers in ((lambda m, c, s: ('', 0), 'final'), (lambda m, c, s: ('', 1), None)):
             none, _ = simulate(module, ns, outputs, answers=answers)
             every, _ = simulate(module, ns, outputs, answers=answers, hints=taken)
+            every.compute_total()       # the declared penalties (hint_penalties) are computed with the totals
             for a, b in zip(none.get_grade_list(), every.get_grade_list()):
-                if str(a.title) == str(b.title) and b.grade < a.grade:
+                if str(a.title) != str(b.title):
+                    continue
+                if b.grade < a.grade:       # the lab lowers the grade itself (hints_used())
                     lost[str(a.title)] = f"{a.grade:g} → {b.grade:g}"
+                    by_hand.add(str(a.title))
+                element = b.to_dict()
+                found = [(name, hint_penalties.of_element(element, scope)) for name, scope in hint_penalties.SCOPES]
+                found = [(name, entry) for name, entry in found if entry is not None]
+                if found:                   # a rule applies: what every level costs, also on a grade of 0 here
+                    penalties[str(a.title)] = ' / '.join(f"{name} {hint_penalties.cell_text(entry) or 'free'}"
+                                                        for name, entry in found)
     except BaseException:  # noqa: BLE001
         audit.add('error', 'hints', "grade() raises with every level of the hints taken:\n"
                   + traceback.format_exc(limit=6))
         return
     summary['cost'] = lost or None
-    if lost:
+    summary['declared'] = bool(penalties)
+    if penalties:
+        summary['cost'] = {**penalties, **{t: f"{penalties[t]}; and {v}" if t in penalties else v
+                                           for t, v in lost.items()}}
+        text = '; '.join(f"{t}: {v}" for t, v in list(penalties.items())[:8])
+        audit.add('look', 'hints', f"the hints cost points, declared (hint_penalties; every level taken: {text}); "
+                  "free is the default of rule 18: was the cost the user's choice?")
+        twice = sorted(by_hand & set(penalties))
+        if twice:
+            audit.add('warn', 'hints', "a hint costs twice: a declared penalty and a grade the lab lowers itself "
+                      f"(hints_used()) on {', '.join(twice[:8])}")
+        elif by_hand or calls:
+            audit.add('look', 'hints', "the lab declares penalties and also reads the hints taken (hints_used()): "
+                      "read the grading, a hint must not cost twice")
+    elif not hint_penalties.is_free(declared):
+        audit.add('warn', 'hints', "hint_penalties is set and no grade element takes the hints of a question "
+                  "(add_grade_element(..., hints=), or hint_penalties_by_order = True): every hint is free")
+    elif lost:
         text = ', '.join(f"{t} {v}" for t, v in list(lost.items())[:8])
         audit.add('look', 'hints', f"the hints cost points (every level taken: {text}); free is the default of "
                   "rule 18: was the cost the user's choice?")
+        audit.add('warn', 'hints', "the cost is computed by hand (hints_used()): the student is not shown it beside "
+                  "the button and no report shows it; declare it (hint_penalties and add_grade_element(..., "
+                  "hints=), rule 18)")
         if hints_text is None:
             audit.add('warn', 'hints', "the hints cost points and the lab does not say so: set_hints_text(tr(…)) "
                       "tells the student before each hint (rule 18)")
@@ -958,7 +994,8 @@ def main():
         h = s.get('hints')
         if h:
             how = ('ignored (no_hints = True)' if h['ignored'] else 'none' if not h['questions']
-                   else f"cost: {', '.join(f'{t} {v}' for t, v in h['cost'].items())}" if h['cost']
+                   else (f"cost{' (declared: hint_penalties)' if h.get('declared') else ''}: "
+                         f"{', '.join(f'{t} {v}' for t, v in h['cost'].items())}") if h['cost']
                    else 'free offline, but grade() calls hints_used()' if h['hints_used_calls'] else 'free')
             print(f"   hints: {h['questions']} questions, {h['levels']} levels; {how}")
         if s.get('exam'):
