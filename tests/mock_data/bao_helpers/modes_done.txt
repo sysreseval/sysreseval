@@ -1,0 +1,2 @@
+600 labapp /etc/lab-app/role-id
+600 labapp /etc/lab-app/secret-id

@@ -31,3 +31,12 @@ FORGEJO_RUNNER_VERSION and CHECKOUT_TAG there):
   forgejo-runner-<FORGEJO_RUNNER_VERSION>-linux-amd64.xz   https://code.forgejo.org/forgejo/runner/releases
   actions-checkout.bundle      git clone --bare https://github.com/actions/checkout c.git
                                && git -C c.git bundle create ../actions-checkout.bundle <CHECKOUT_TAG>
+
+Optionally, for a build host that cannot reach GitHub, the files of OpenTofu, its Docker provider and
+OpenBao in iac/ (named as in their releases, checked against the sha256 of the Dockerfile;
+TOFU_VERSION, DOCKER_PROVIDER_VERSION and BAO_VERSION there):
+
+  tofu_<TOFU_VERSION>_amd64.deb                      https://github.com/opentofu/opentofu/releases
+  terraform-provider-docker_<DOCKER_PROVIDER_VERSION>_linux_amd64.zip
+                                        https://github.com/kreuzwerker/terraform-provider-docker/releases
+  openbao_<BAO_VERSION>_linux_amd64.deb              https://github.com/openbao/openbao/releases

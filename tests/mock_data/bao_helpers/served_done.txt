@@ -1,0 +1,11 @@
+=== bao ca
+ok
+=== bao verify
+Verification: OK
+Verify return code: 0 (ok)
+=== bao certificate
+subject=CN=docs.kestrel.example
+X509v3 Subject Alternative Name: 
+    DNS:docs.kestrel.example
+notBefore=2026-12-24 19:10:55Z
+notAfter=2026-12-27 19:11:25Z

@@ -46,6 +46,8 @@
     "nsm-forensics.py": 94,
     "ntp.py": 13,
     "observability.py": 237,
+    "openbao.py": 114,
+    "opentofu.py": 151,
     "openvpn.py": 42,
     "openvswitch.py": 26,
     "ospfv3-bgp-ipv6.py": 210,
@@ -289,6 +291,12 @@
     "observability.py": [
       "en",
       "fr"
+    ],
+    "openbao.py": [
+      "en"
+    ],
+    "opentofu.py": [
+      "en"
     ],
     "openvpn.py": [
       "fr",
@@ -789,5 +797,11 @@
   "cicd.py": {
     "en": "CI/CD: continuous integration and deployment with Forgejo Actions",
     "fr": "CI/CD : intégration et déploiement continus avec Forgejo Actions"
+  },
+  "opentofu.py": {
+    "en": "OpenTofu: infrastructure as code"
+  },
+  "openbao.py": {
+    "en": "OpenBao: a secrets manager"
   }
 }

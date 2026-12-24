@@ -1,0 +1,2 @@
+rc=7
+curl: (7) Failed to connect to bao1 port 8200 after 0 ms: Could not connect to server

@@ -1,0 +1,6 @@
+MainPID=1424
+LoadState=loaded
+ActiveState=active
+SubState=running
+UnitFileState=enabled
+ProcessUser=openbao

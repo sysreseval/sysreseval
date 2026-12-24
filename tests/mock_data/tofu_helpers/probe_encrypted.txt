@@ -1,0 +1,30 @@
+=== probe dir
+present
+=== probe lock
+# This file is maintained automatically by "tofu init".
+# Manual edits may be lost in future updates.
+
+provider "registry.opentofu.org/kreuzwerker/docker" {
+  version = "4.7.0"
+  hashes = [
+    "h1:HzzytbpOhZJuIsTJsxq0iN/mtrTkktS+goYm0+fBV9o=",
+  ]
+}
+=== probe modules
+
+=== probe workspaces
+* default
+
+=== probe show
+[{"address":"docker_container.cache","mode":"managed","type":"docker_container","name":"cache","index":null,"values":{"name":"cedar-cache","id":"312f2cf11d31513c33c06e787a692198e1455f1113e3fd633fde10335755ee59","image":"sha256:4a719449c90f5c52ae18ce5094719beec34119b17bec4429a1745528a1205652","restart":"no","memory":0,"memory_swap":0,"env":[],"command":["redis-server","--requirepass","YbRE9LCOAdpAXgYdT5KT"],"input":null,"output":null,"ports":[],"networks_advanced":[],"ipam_config":null,"driver":null,"labels":[],"hostname":"312f2cf11d31","volumes":[]},"sensitive":{"capabilities":[],"command":[false,false,true],"device_cgroup_rules":[],"device_read_bps":[],"device_read_iops":[],"device_requests":[],"device_write_bps":[],"device_write_iops":[],"devices":[],"dns":[],"dns_opts":[],"dns_search":[],"entrypoint":[false],"env":[],"group_add":[],"healthcheck":[],"host":[],"labels":[],"log_opts":{},"mounts":[],"network_data":[{}],"networks_advanced":[],"ports":[],"security_opts":[],"storage_opts":{},"sysctls":{},"tmpfs":{},"ulimit":[],"upload":[],"volumes":[]}},{"address":"docker_image.redis","mode":"managed","type":"docker_image","name":"redis","index":null,"values":{"name":"redis:alpine","id":"sha256:4a719449c90f5c52ae18ce5094719beec34119b17bec4429a1745528a1205652redis:alpine","image":null,"restart":null,"memory":null,"memory_swap":null,"env":null,"command":null,"input":null,"output":null,"ports":null,"networks_advanced":null,"ipam_config":null,"driver":null,"labels":null,"hostname":null,"volumes":null},"sensitive":{"build":[]}},{"address":"terraform_data.license","mode":"managed","type":"terraform_data","name":"license","index":null,"values":{"name":null,"id":"3a87c01a-5981-093b-4fe6-f08d45994753","image":null,"restart":null,"memory":null,"memory_swap":null,"env":null,"command":null,"input":"onyx-449ee58a","output":"onyx-449ee58a","ports":null,"networks_advanced":null,"ipam_config":null,"driver":null,"labels":null,"hostname":null,"volumes":null},"sensitive":{"input":true}}]
+=== probe output
+{}
+=== probe validate
+{"valid":true,"errors":[]}
+=== probe plan
+rc=0
+No changes. Your infrastructure matches the configuration.
+=== probe plan:password
+rc=2
+  # docker_container.cache must be replaced
+Plan: 1 to add, 0 to change, 1 to destroy.

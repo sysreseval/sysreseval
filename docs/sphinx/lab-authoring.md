@@ -2570,7 +2570,8 @@ from podman_helpers import (prepare_host, load_images, as_user, add_user_cmd, li
 | `registry_cmd(port, repositories, refs)` / `parse_registry(text)` | run on the registry's machine with skopeo: the tags of repositories, and per reference the manifest digest, the configuration digest (the image id) and the **raw** configuration (`skopeo inspect --config` alone converts to OCI and drops a `HEALTHCHECK`) → `RegistryView`: `image(ref)`, `config`, `labels`, `signed(ref)` (a sigstore attachment `sha256-<hex>.sig`) |
 | `scratch_pull_cmd(ref, open_policy=False, insecure=False)` / `parse_scratch_pull(text)`, `same_image(id, digest)` | a pull into an empty temporary store (vfs, removed afterwards) that proves what the machine's `registries.conf` (aliases, mirrors, insecure registries) and `policy.json` make of a reference without touching its stores; `open_policy` ignores the policy, `insecure` adds `--tls-verify=false` → `PullResult` (`ok`, `refused_unsigned`, `image_id`, `message`) |
 
-The image: the Podman layer is the last RUN of `images/devops13/Dockerfile` (`VERSION_devops13 := 1.44`); no Podman
+The image: the Podman layer is a RUN of its own of `images/devops13/Dockerfile`, after those of the earlier labs
+(`VERSION_devops13 := 1.44`; since 1.45 the layer of OpenTofu and OpenBao follows it); no Podman
 unit is enabled, netavark's DHCP proxy and firewalld reload links and `machines.target` are removed,
 `/etc/containers/containers.conf.d/sre-lab.conf` sets `apparmor_profile = "unconfined"` (the inner Podman never
 loads its profile into the host's kernel), `/var/lib/containers` is a `VOLUME` (rootful overlay on the host's
@@ -2677,6 +2678,128 @@ are listed, the accounts whose tokens are listed, the recorded tokens tried agai
 about 1 s; checkout from the forge's mirror, flake8, pytest, `docker build` / `push` to the forge's registry, `scp` /
 `ssh` / `docker compose` to another machine; the packages of a public organisation pulled without authentication.
 Example: `lab/sre/_DRAFT_misc/cicd.py`.
+
+### OpenTofu helpers (from `/opt/sre/lib/tofu_helpers.py`)
+
+Since version 1.45 a machine of the image `sysreseval/devops13` has OpenTofu 1.13 (`tofu`, the package of its
+release) and the provider `kreuzwerker/docker` 4.7, unpacked as a filesystem mirror in
+`/usr/local/share/sre-tofu/providers`. The lab machines have no Internet access and that directory is none of those
+OpenTofu searches by itself: a CLI configuration (`~/.tofurc`) must name it, and `tofu init` then links a project to
+the mirror instead of copying the provider. The provider needs a Docker daemon: give the machine `"privileged": True` and
+`"entrypoint": "/sbin/init"`, and start the daemon with `docker_helpers.start_docker()`.
+
+```python
+from tofu_helpers import (cli_config, REQUIRED_PROVIDERS, write_project, init_cmd, apply_cmd, tofu_cmd,
+                          variables_env, holder_start_cmd, probe_cmd, parse_probe, env_of, sensitive_marks,
+                          raw_state_cmd, parse_raw_state, secret_scan_cmd, parse_secret_scan, holder_cmd,
+                          parse_holder, tfvars_values)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `cli_config(mirror=MIRROR_DIR)`, `CLI_CONFIG_FILE` | the text of `/root/.tofurc`: every provider of `registry.opentofu.org` from the mirror, never from the registry |
+| `REQUIRED_PROVIDERS` | the `terraform { required_providers }` block of the Docker provider, the first lines of every `.tf` file of a lab (root module and modules) |
+| `write_project(ns, m, directory, files, step)` | the files of a project (`{relative path: content}`) |
+| `tofu_cmd(directory, args, env=None, workspace=None)`, `init_cmd(directory)`, `apply_cmd(directory, env=None, workspace=None, options="")` | `tofu <args>` in a directory with `TF_IN_AUTOMATION` (and `TF_WORKSPACE`); `init` and `apply -auto-approve` for a state, their last lines only, `apply` never an error of the state |
+| `variables_env(variables)` | `{"TF_VAR_<name>": value}`: input variables given in the environment, so that a value is in no file |
+| `holder_start_cmd(directory, record, log, wait=40)` | starts `tofu apply` and leaves it at its prompt (its standard input is a FIFO nobody writes to): the state lock is held by a living process; *record* gets its pid and start time |
+| `probe_cmd(directory, env=None, workspace=None, plans=None, timeout=45)` / `parse_probe(text)` | one command per project, which changes nothing and does not wait for the state lock: the dependency lock file, the installed modules, the workspaces, `tofu show -json` (each resource with its address, a chosen set of values and its sensitive marks), `tofu output -json`, `tofu validate -json`, `tofu plan -detailed-exitcode -lock=false` (its exit status and its lines `Plan:`, `No changes`, `Error:`, `# address ...`), and one more plan per entry of *plans* (`{key: {variable: value}}`) → `Probe`: `present`, `status` (`present`, `empty`, `no workspace`, `missing`), `initialised`, `resources`, `managed(type, module)`, `named(type, name)`, `at(address)`, `module_source(call)`, `workspaces`, `current_workspace`, `outputs`, `valid`, `errors`, `plan` and `plans[key]` (`Plan`: `rc`, `text`, `clean`, `changes`, `refused`, `refused_by_validation()`). Nothing of OpenTofu runs in a directory without a `.tf` file, nor for a workspace that does not exist |
+| `env_of(resource)`, `sensitive_marks(value)` | the `env` of a `docker_container` resource as a dict; whether a `sensitive_values` entry marks anything |
+| `raw_state_cmd(directory, files=(STATE_FILE, BACKUP_FILE))` / `parse_raw_state(text)` | the state files read with `jq`, not through OpenTofu → `{file: RawState}`: `present`, `keys`, `encrypted` (`encrypted_data` and no `resources`), `key_provider(kind)` (`pbkdf2`, `openbao`) |
+| `secret_scan_cmd(directory, secrets)` / `parse_secret_scan(text)` | which files of a project (`.terraform` left out) hold each value of `{key: value}` in clear → `{key: [files]}`, `None` when the scan did not end; the values travel base64-encoded and an empty one is refused |
+| `holder_cmd(record)` / `parse_holder(text)` | whether the process of `holder_start_cmd` still runs: `alive`, `gone`, `none` |
+| `tfvars_values(text)` | the scalar assignments of a `terraform.tfvars` as `{name: text}` |
+
+The grader runs the same commands whatever the student did, and every one of them reads: `plan` is run with
+`-lock=false -input=false`, so an evaluation neither waits for an `apply` of the student nor answers a prompt. A
+project whose state is encrypted is read with its passphrase given in *env*. Measured with OpenTofu 1.13.13 and the
+provider 4.7.0 on docker-ce 29 (Kathara and Podman, 2026-12-24): `tofu init` from the mirror (the warning
+`Incomplete lock file information for providers` is expected); a `docker update` shown by the next plan as
+`~ restart = "no" -> "unless-stopped"` or `- memory = 80 -> null`, and an `apply` that cannot remove a memory limit
+from a living container (the plan keeps proposing it); a network imported in place by an `import` block when its
+`ipam_config` names the gateway (`1 to import, 0 to add`), a running container never (its import plans a
+replacement); workspaces under `terraform.tfstate.d/`; a state encrypted by `pbkdf2` + `aes_gcm` through a
+`fallback` to `unencrypted`, the backup of before left in clear; `moved` into a module and `removed` with
+`destroy = false` (`0 to add, 0 to change, 0 to destroy, 1 to forget`); the lock of the local backend held by the
+running process (`tofu force-unlock` answers `LocalState not locked`), while `show`, `validate` and `plan
+-lock=false` still read. Example: `lab/sre/_DRAFT_misc/opentofu.py`.
+
+### OpenBao helpers (from `/opt/sre/lib/bao_helpers.py`, `/opt/sre/lib/bao_probe.py` and `/opt/sre/lib/bao_app.py`)
+
+Since version 1.45 a machine of the image `sysreseval/devops13` has OpenBao 2.7 (`bao`, the Debian package of its
+release: the account `openbao`, its example `/etc/openbao/openbao.hcl`, `/opt/openbao/data`, an empty
+`/opt/openbao/tls`, the unit `openbao.service`, not enabled) and the `mariadb` client. A server needs systemd: give its machine
+`"privileged": True` and `"entrypoint": "/sbin/init"`. The API is served over TLS: the lab makes an authority and a
+certificate per server in `Data.generate()` (`tls.generate_ca_pem()`, `tls.generate_server_cert_pem()`) and puts the
+authority in the trust store of every machine that talks to a server.
+
+```python
+from bao_helpers import (address, server_config, operator_policy, trust_ca, install_probe, probe_cmd, parse_probe,
+                         seal_status_cmd, parse_seal_status, unit_cmd, parse_unit, audit_probe_cmd,
+                         parse_audit_probe, served_certificate_cmd, parse_served_certificate, file_modes_cmd,
+                         parse_file_modes, files_holding_cmd, parse_files_holding, seconds, networks,
+                         without_default, app_source)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `address(host, port=API_PORT)` | `https://host:8200` |
+| `server_config(name, cert_file, key_file, audit_file=AUDIT_FILE, static_seal_key_file=None)` | the text of `CONFIG_FILE` (`/etc/openbao/openbao.hcl`): integrated (raft) storage, the API over TLS on every address, a file audit device (`None`: no device), and with *static_seal_key_file* (32 random bytes, read by the account `openbao`) a seal that opens by itself at each start: the form of a server the lab gives, where no one types unseal keys |
+| `operator_policy(name="operator")` | the policy of the token a student gets on a given server: everything, except sealing or stepping down the server, reading its raw storage, rotating or rekeying its keys, generating a root token, listing the token accessors, changing the audit devices, and changing this policy itself (it may read both) |
+| `trust_ca(ns, m, ca_pem, step=1)` | the authority in `CA_FILE` and `update-ca-certificates`: `bao`, `curl`, `tofu` and Python then accept the certificates it signed without any option |
+| `install_probe(ns, m, step=1)` | copies `bao_probe.py` to `PROBE_PATH` (mode 0700) and makes `LAB_DIR` (0700), where the lab writes the root token of the server (`ROOT_TOKEN_FILE`) |
+| `probe_cmd(part, spec)` / `parse_probe(out)` | the command that asks the tool for one part (`PROBE_PARTS`: `kv`, `policies`, `database`, `approle`, `transit`, `pki`), the spec travelling base64-encoded → `Facts`: `ok`, `error`, `at(*keys, default=None)` (walks the document without ever raising), `status(*keys)` (an HTTP status, 0 without) |
+| `seal_status_cmd(host)` / `parse_seal_status(out)` | `GET /v1/sys/seal-status` without a token, the certificate checked against the trust store → `SealStatus`: `rc` (the exit status of curl: 7 nothing listens, 35 no TLS, 60 an authority that is not trusted), `initialized`, `sealed`, `shares`, `threshold`, `type`, `storage_type`, `version`, and `answered`, `unsealed` |
+| `unit_cmd(unit)` / `parse_unit(out)` | → `Unit`: `active`, `enabled`, `pid`, `user` (the account of the main process, read with `ps`) |
+| `audit_probe_cmd(host, nonce, audit_file=AUDIT_FILE)` / `parse_audit_probe(out)` | two requests with a token that does not exist to a path made of *nonce* (refused, and audited all the same), the lines of the audit file naming that path counted before and after → how many were added, `None` when the command did not run |
+| `served_certificate_cmd(host, port, name, ca_url)` / `parse_served_certificate(out)` | the certificate a TLS service presents for *name*, checked against the authority published at *ca_url* (the `ca/pem` of a PKI mount, read without a token) → `ServedCertificate`: `ca_fetched`, `verified` (the chain up to that authority and the name), `subject`, `names`, `not_before`, `not_after`, `common_name`, `lifetime_hours` |
+| `file_modes_cmd(paths)` / `parse_file_modes(out)` | → `{path: (mode, owner)}` of the files that exist |
+| `files_holding_cmd(directories, secrets)` / `parse_files_holding(out)` | which regular files under the directories (up to 1 MiB each, one file system) hold each value of `{key: value}` in clear → `{key: [paths]}`, `None` when the search did not end; the values travel base64-encoded |
+| `seconds(value)`, `networks(values)`, `without_default(policies)` | what the API answers in several forms, made comparable: a duration (`1200`, `"20m"`, `"1h30m"`) in seconds; the networks of a `*_bound_cidrs` field (an address alone is a /32); the policies of a token without `default` |
+| `app_source()`, `probe_source()` | the sources of `bao_app.py` and `bao_probe.py`, for a `file()` of a state |
+
+**The grader's tool, `bao_probe.py`.** A student of such a lab administers the given server, so no token of the grader
+may be read from a machine a student opens. The tool runs on the machine of that server, declared with
+`"allow_connection": False`: it reads the root token from `ROOT_TOKEN_FILE`, talks to `https://127.0.0.1:8200` and
+prints **one JSON document** per part, facts and never a verdict: `{"part": ..., "ok": true, ...}`, or
+`"ok": false` with an `error` when it could not work (no token file, a sealed server). What each part reads:
+
+| Part | Spec keys | Facts |
+|------|-----------|-------|
+| `kv` | `mount`, `path` | the mount (type, version), the metadata of the secret (`current_version`, `max_versions`, `custom_metadata`, each version deleted / destroyed), the current data, the status and data of version 1 |
+| `policies` | `auth`, `users` (`{role: {name, password}}`), `mount`, `allowed`, `list`, `restricted`, `other`, `probe`, `probe_other`, `probe_policy` | per user: the login (status, policies, TTL), then with the user's own token the status of a read, a list, a read of the restricted path and of another team's, a write and a write for the other team, `sys/mounts`, a policy write |
+| `database` | `mount`, `connection`, `role`, `host`, `database`, `table`, `admin`, `admin_password` | the connection and the role; credentials asked for (status, TTL, user name), tried with the `mariadb` client (a `SELECT`, an `INSERT` in a transaction rolled back, the grants), the lease revoked and the account tried again; the password of the sheet tried |
+| `approle` | `auth`, `role`, `policy`, `mount`, `path`, `other`, `login_address` | the role (policies, TTLs, bound networks), the secret, what a token of the policy alone reads and its capabilities, and a login tried with a secret-id of the tool through *login_address* (the address of the machine on the lab network: a role bound to the application's address refuses it) |
+| `transit` | `mount`, `key`, `state_key`, `policy`, `notes_mount`, `outbox` | both keys (versions, `min_decryption_version`), the ciphertext stored in the KV secret *outbox* decrypted, the capabilities of a token of the policy on seven paths, and from the audit file the policies of the tokens that were answered a data key of *state_key* |
+| `pki` | `mount`, `role` | the certificate of the authority (subject, CA flag, end) read without a token, the role |
+
+It leaves nothing behind: the tokens it gets are revoked, the database credentials are revoked in the same run (the
+server drops the account), what a write that passed created is deleted, the secret-id it generates is destroyed. The
+database passwords go to the client in `MYSQL_PWD`, never on a command line, and the document holds no token and no
+password.
+
+**The demo application, `bao_app.py`** (standard library alone, run by a systemd unit of the lab): an HTTP service
+that needs one secret. `API_KEY` in its environment is the old way; with `BAO_ADDR`, `BAO_ROLE_ID_FILE`,
+`BAO_SECRET_ID_FILE`, `BAO_SECRET_MOUNT` and `BAO_SECRET_PATH` it logs in with AppRole and reads the key
+`BAO_SECRET_KEY` (`api_key`) of a KV version 2 secret, again when its token is about to end. `GET /status` answers
+where the key comes from (`openbao`, `environment`, `none`) and, with OpenBao, the role and the policies of its token
+or the error of its last try; `GET /proof?nonce=N` answers `HMAC-SHA256(key, N)`, so the grader checks that the
+application holds the right key (`bao_app.proof_of(secret, nonce)`) without the key ever leaving. `--tls CERT KEY`
+serves one page over TLS instead (a certificate issued by the PKI engine).
+
+Measured with OpenBao 2.7.4 and MariaDB 11.8 (Kathara and Podman, 2026-12-24): the unit runs as the account
+`openbao` in a lab machine; a file audit device whose directory is missing leaves the service active and the server
+unusable once unsealed (`failed to setup audit table`); a restart seals a Shamir server again; a request with a
+token that does not exist is audited, like a refused one (an entry `response` with an `error`), and the audit file
+gives the policies of each token in clear; the login of a database account that was dropped is refused with the
+error **1045 or 1698**, by a hash of its name (MariaDB answers as it would for some existing account, and root is
+identified by its socket): a grader accepts both; an `INSERT` without the privilege is 1142; an AppRole login from
+an address outside `secret_id_bound_cidrs` is a status 400 (`unauthorized by CIDR restrictions`), and the API
+answers `token_bound_cidrs` without `/32` and the durations in seconds; a certificate of the PKI engine starts 30 s
+before it was asked (`not_before_duration`), so its lifetime is the TTL plus 30 s; OpenTofu's `key_provider
+"openbao"` needs `update` on `<mount>/datakey/plaintext/<key>` and `<mount>/decrypt/<key>` only, takes its token from
+`BAO_TOKEN`, and writes `key_provider.openbao.<name>` in the `meta` of the encrypted state. Example:
+`lab/sre/_DRAFT_misc/openbao.py`.
 
 ### NTP and chrony helpers (from `/opt/sre/lib/ntp.py` and `/opt/sre/lib/ntp_probe.py`)
 

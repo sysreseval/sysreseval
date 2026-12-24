@@ -1,0 +1,26 @@
+=== probe dir
+present
+=== probe lock
+# This file is maintained automatically by "tofu init".
+# Manual edits may be lost in future updates.
+
+provider "registry.opentofu.org/kreuzwerker/docker" {
+  version = "4.7.0"
+  hashes = [
+    "h1:HzzytbpOhZJuIsTJsxq0iN/mtrTkktS+goYm0+fBV9o=",
+  ]
+}
+=== probe modules
+
+=== probe workspaces
+* default
+
+=== probe show
+[{"address":"docker_container.portal","mode":"managed","type":"docker_container","name":"portal","index":null,"values":{"name":"delta-portal","id":"52e2906bd2a0a6597e15d5671721974142b3027426e367ebe707dcd8fa4eb84f","image":"sha256:43d28ca77733f680cf2aee38ed68d6825d8fc02dfaa81dc51f624ba5ae394b79","restart":"no","memory":0,"memory_swap":0,"env":["APP_NAME=delta-portal"],"command":["python3","app.py"],"input":null,"output":null,"ports":[{"external":8154,"internal":8080,"ip":"0.0.0.0","protocol":"tcp"}],"networks_advanced":[],"ipam_config":null,"driver":null,"labels":[],"hostname":"52e2906bd2a0","volumes":[]},"sensitive":{"capabilities":[],"command":[false,false],"device_read_bps":[],"device_read_iops":[],"device_requests":[],"device_write_bps":[],"device_write_iops":[],"devices":[],"entrypoint":[],"env":[false],"host":[],"labels":[],"mounts":[],"network_data":[{}],"networks_advanced":[],"ports":[{}],"security_opts":[],"ulimit":[],"upload":[],"volumes":[]}},{"address":"docker_image.app","mode":"managed","type":"docker_image","name":"app","index":null,"values":{"name":"lab/app:1","id":"sha256:43d28ca77733f680cf2aee38ed68d6825d8fc02dfaa81dc51f624ba5ae394b79lab/app:1","image":null,"restart":null,"memory":null,"memory_swap":null,"env":null,"command":null,"input":null,"output":null,"ports":null,"networks_advanced":null,"ipam_config":null,"driver":null,"labels":null,"hostname":null,"volumes":null},"sensitive":{"build":[]}}]
+=== probe output
+{}
+=== probe validate
+{"valid":false,"errors":["Reference to undeclared resource"]}
+=== probe plan
+rc=1
+Error: Reference to undeclared resource

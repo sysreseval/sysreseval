@@ -5,9 +5,10 @@ ARG NAMESPACE=sysreseval
 
 #
 # DevOps image (the labs lab/sre/_DRAFT_misc/docker.py, docker-compose.py, vagrant.py,
-# ansible.py, kubernetes.py, cicd.py and podman1/2/3.py): a Docker host of its own inside a lab
-# machine, Vagrant with its docker provider, an Ansible control node, k3s, Forgejo, and Podman (rootful
-# and rootless, with Quadlet; see the Podman layer at the end).
+# ansible.py, kubernetes.py, cicd.py, podman1/2/3.py, opentofu.py and openbao.py): a Docker host of
+# its own inside a lab machine, Vagrant with its docker provider, an Ansible control node, k3s,
+# Forgejo, Podman (rootful and rootless, with Quadlet; see the Podman layer near the end), OpenTofu
+# and OpenBao (the last layer).
 #
 # The Docker hosts and the Vagrant workstation run as init machines (containerd and dockerd under a
 # genuine systemd), privileged (a Docker daemon needs it):
@@ -91,8 +92,22 @@ ARG NAMESPACE=sysreseval
 # git-filter-repo (history rewriting) and sqlite3.  Without access to codeberg.org,
 # code.forgejo.org or GitHub, the files in cache/forgejo/ (see cache/README).
 #
+# Infrastructure as code and secrets (the labs lab/sre/_DRAFT_misc/opentofu.py and openbao.py, 1.45):
+# OpenTofu (TOFU_VERSION below) and OpenBao (BAO_VERSION), the Debian packages of their GitHub
+# releases checked against their sha256 (neither is packaged in Debian 13), installed as upstream
+# lays them out: /usr/bin/tofu; /usr/bin/bao, the account openbao, /etc/openbao/openbao.hcl (the
+# package's own example, left as it is), openbao.service (not enabled), /opt/openbao/data.  The
+# self-signed certificate and key that the package of OpenBao makes when it is installed are removed
+# (every machine of every site would share that key): a lab gives its servers a certificate of its
+# own.  The lab machines have no Internet access, so the provider of the OpenTofu lab comes with the
+# image: kreuzwerker/docker (DOCKER_PROVIDER_VERSION), unpacked as a filesystem mirror in
+# /usr/local/share/sre-tofu/providers/ (registry.opentofu.org/kreuzwerker/docker/<version>/<os>_<arch>/:
+# `tofu init` links a project to it instead of copying 75 MB).  That directory is none of those
+# OpenTofu searches by itself: naming it in the CLI configuration is part of the lab.  Without access
+# to GitHub, the three files in cache/iac/ (see cache/README).
+#
 # (sre/devops13 merges the former docker13, vagrant13 and ansible13 images, 2026-11-25; k3s added
-# for 1.37; Forgejo for 1.42; Podman for 1.44)
+# for 1.37; Forgejo for 1.42; Podman for 1.44; OpenTofu and OpenBao for 1.45)
 #
 
 # --- the tools --------------------------------------------------------------------------------
@@ -271,6 +286,42 @@ RUN --mount=type=bind,source=cache,target=/cache \
     git -C /tmp/checkout.git bundle create /forgejo/actions-checkout.bundle v4 "$CHECKOUT_TAG"; \
     chmod 0644 /forgejo/actions-checkout.bundle; rm -rf /tmp/checkout.git
 
+# --- OpenTofu, its Docker provider and OpenBao --------------------------------------------------
+FROM tools AS iac
+ARG TOFU_VERSION=1.13.13
+# the sha256 of tofu_<version>_SHA256SUMS of the release
+ARG TOFU_SHA256_AMD64=c0983e38102c6fd474dfde71bd073f39f8678b7f6c1a33a181b91794271df4fd
+ARG TOFU_SHA256_ARM64=a5cb0c631d5eb9e79ecff140c95f0e645638660e0dc33d7a5b81fe1197e9a7ed
+ARG DOCKER_PROVIDER_VERSION=4.7.0
+# the sha256 of terraform-provider-docker_<version>_SHA256SUMS of the release
+ARG DOCKER_PROVIDER_SHA256_AMD64=8169b9fed00c32db386a9cc0def03bfb654376f11bf6028ab1ac9516408ff6ef
+ARG DOCKER_PROVIDER_SHA256_ARM64=58f6556d86ddedfbd277f0420666a2745ba85767fd5b97ced6564ff4a485d01e
+ARG BAO_VERSION=2.7.4
+# the sha256 of checksums.txt of the release
+ARG BAO_SHA256_AMD64=7798f67147dbde874f3169ded29fa1fb9978034a5eda2f03c190e2f8e4361816
+ARG BAO_SHA256_ARM64=c501729c5ce7f585672657e6ca47f7d04af07c87d51ea2268e3ebbf4c5ca62a1
+RUN --mount=type=bind,source=cache,target=/cache \
+    set -e; arch=$(dpkg --print-architecture); \
+    case "$arch" in \
+        amd64) tofu_sum=$TOFU_SHA256_AMD64; provider_sum=$DOCKER_PROVIDER_SHA256_AMD64; bao_sum=$BAO_SHA256_AMD64 ;; \
+        arm64) tofu_sum=$TOFU_SHA256_ARM64; provider_sum=$DOCKER_PROVIDER_SHA256_ARM64; bao_sum=$BAO_SHA256_ARM64 ;; \
+        *) echo "no OpenTofu / OpenBao for $arch" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /iac && cd /iac; \
+    tofu=tofu_${TOFU_VERSION}_$arch.deb; bao=openbao_${BAO_VERSION}_linux_$arch.deb; \
+    provider=terraform-provider-docker_${DOCKER_PROVIDER_VERSION}_linux_$arch.zip; \
+    fetch() { if [ -s "/cache/iac/$1" ]; then cp "/cache/iac/$1" .; else curl -fsSL -o "$1" "$2/$1"; fi; }; \
+    fetch "$tofu" "https://github.com/opentofu/opentofu/releases/download/v$TOFU_VERSION"; \
+    fetch "$provider" "https://github.com/kreuzwerker/terraform-provider-docker/releases/download/v$DOCKER_PROVIDER_VERSION"; \
+    fetch "$bao" "https://github.com/openbao/openbao/releases/download/v$BAO_VERSION"; \
+    echo "$tofu_sum  $tofu" | sha256sum -c -; \
+    echo "$provider_sum  $provider" | sha256sum -c -; \
+    echo "$bao_sum  $bao" | sha256sum -c -; \
+    mv "$tofu" tofu.deb; mv "$bao" openbao.deb; \
+    dir=providers/registry.opentofu.org/kreuzwerker/docker/$DOCKER_PROVIDER_VERSION/linux_$arch; \
+    mkdir -p "$dir"; python3 -m zipfile -e "$provider" "$dir"; rm "$provider"; \
+    chmod 0755 "$dir"/terraform-provider-docker_v*; chmod -R a+rX,go-w providers
+
 # --- the root filesystem of the CI job containers ----------------------------------------------
 FROM debian:13-slim AS cijob
 ARG DEBIAN_FRONTEND="noninteractive"
@@ -403,5 +454,22 @@ RUN podman --version && skopeo --version && podman-compose --version >/dev/null 
     && test -u /usr/bin/newuidmap && test -u /usr/bin/newgidmap \
     && ! find /etc/systemd/system -name 'podman*' | grep -q . \
     && ! ls /etc/systemd/system/*.wants/ | grep -q -E 'netavark|machines\.target'
+
+# Infrastructure as code and secrets (the labs opentofu.py and openbao.py, 1.45): the packages of
+# OpenTofu and OpenBao (bound from their stage: they do not stay in a layer) and the provider mirror.
+# The key the package of OpenBao just made is removed; its unit is not enabled.  mariadb-client-core
+# (15 MB): the `mariadb` command, with which the accounts that OpenBao creates in a database are
+# tried from the machine that asked for them.
+COPY --from=iac /iac/providers/ /usr/local/share/sre-tofu/providers/
+RUN --mount=type=bind,from=iac,source=/iac,target=/iac \
+    apt-get update && apt-get install -y --no-install-recommends mariadb-client-core \
+    && apt-get clean && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
+    && dpkg -i /iac/tofu.deb /iac/openbao.deb \
+    && rm -f /opt/openbao/tls/tls.crt /opt/openbao/tls/tls.key \
+    && tofu version && bao version && mariadb --version \
+    && test -x "$(ls /usr/local/share/sre-tofu/providers/registry.opentofu.org/kreuzwerker/docker/*/linux_$(dpkg --print-architecture)/terraform-provider-docker_v*)" \
+    && id openbao >/dev/null && test -s /etc/openbao/openbao.hcl \
+    && test -d /opt/openbao/data && ! ls /opt/openbao/tls/ | grep -q . \
+    && ! find /etc/systemd/system -name 'openbao*' | grep -q .
 
 VOLUME /var/lib/docker /var/lib/containerd /var/lib/rancher/k3s/agent/containerd /var/lib/containers

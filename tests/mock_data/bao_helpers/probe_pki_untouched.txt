@@ -1,0 +1,1 @@
+{"ca": {"status": 403}, "mount": {}, "ok": true, "part": "pki", "role": {"allow_any_name": null, "allow_bare_domains": null, "allow_glob_domains": null, "allow_subdomains": null, "allowed_domains": null, "key_type": null, "max_ttl": null, "status": 404, "ttl": null}}

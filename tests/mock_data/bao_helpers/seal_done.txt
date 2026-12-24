@@ -1,0 +1,2 @@
+rc=0
+{"type":"shamir","initialized":true,"sealed":false,"t":2,"n":4,"progress":0,"nonce":"","recovery_seal":false,"version":"2.7.4","commit_date":"2026-12-17T15:05:40Z","migration":false,"cluster_name":"vault-cluster-6729815d","cluster_id":"c35b1ced-93c8-daed-235a-5167b87d050a","storage_type":"raft"}

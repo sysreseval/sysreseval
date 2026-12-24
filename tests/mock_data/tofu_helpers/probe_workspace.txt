@@ -1,0 +1,33 @@
+=== probe dir
+present
+=== probe lock
+# This file is maintained automatically by "tofu init".
+# Manual edits may be lost in future updates.
+
+provider "registry.opentofu.org/kreuzwerker/docker" {
+  version = "4.7.0"
+  hashes = [
+    "h1:HzzytbpOhZJuIsTJsxq0iN/mtrTkktS+goYm0+fBV9o=",
+  ]
+}
+=== probe modules
+
+=== probe workspaces
+  default
+  staging
+* training
+
+
+
+The active workspace is being overridden using the TF_WORKSPACE environment
+variable.
+
+=== probe show
+[{"address":"docker_container.app","mode":"managed","type":"docker_container","name":"app","index":null,"values":{"name":"delta-training","id":"048b8cddd7ddd992ecf2c11a18d8eb7c74392e4f4b3afd1ca76ad9eadd9a838a","image":"sha256:7a220ca31943b2d99b3d083dec4f3dd14910b29c3be994dd9759de98726d2fc9","restart":"no","memory":0,"memory_swap":0,"env":["APP_NAME=training"],"command":["python3","app.py"],"input":null,"output":null,"ports":[{"external":8830,"internal":8080,"ip":"0.0.0.0","protocol":"tcp"}],"networks_advanced":[],"ipam_config":null,"driver":null,"labels":[],"hostname":"048b8cddd7dd","volumes":[]},"sensitive":{"capabilities":[],"command":[false,false],"device_read_bps":[],"device_read_iops":[],"device_requests":[],"device_write_bps":[],"device_write_iops":[],"devices":[],"entrypoint":[],"env":[false],"host":[],"labels":[],"mounts":[],"network_data":[{}],"networks_advanced":[],"ports":[{}],"security_opts":[],"ulimit":[],"upload":[],"volumes":[]}},{"address":"docker_image.app","mode":"managed","type":"docker_image","name":"app","index":null,"values":{"name":"lab/app:1","id":"sha256:7a220ca31943b2d99b3d083dec4f3dd14910b29c3be994dd9759de98726d2fc9lab/app:1","image":null,"restart":null,"memory":null,"memory_swap":null,"env":null,"command":null,"input":null,"output":null,"ports":null,"networks_advanced":null,"ipam_config":null,"driver":null,"labels":null,"hostname":null,"volumes":null},"sensitive":{"build":[]}}]
+=== probe output
+{}
+=== probe validate
+{"valid":true,"errors":[]}
+=== probe plan
+rc=0
+No changes. Your infrastructure matches the configuration.

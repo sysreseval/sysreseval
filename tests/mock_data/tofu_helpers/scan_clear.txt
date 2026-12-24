@@ -1,0 +1,5 @@
+password	main.tf
+password	terraform.tfstate
+password	terraform.tfstate.backup
+license	terraform.tfstate
+scan done

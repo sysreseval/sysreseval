@@ -1,0 +1,36 @@
+=== probe dir
+present
+=== probe lock
+# This file is maintained automatically by "tofu init".
+# Manual edits may be lost in future updates.
+
+provider "registry.opentofu.org/kreuzwerker/docker" {
+  version = "4.7.0"
+  hashes = [
+    "h1:HzzytbpOhZJuIsTJsxq0iN/mtrTkktS+goYm0+fBV9o=",
+  ]
+}
+=== probe modules
+
+=== probe workspaces
+* default
+
+=== probe show
+[{"address":"docker_container.app","mode":"managed","type":"docker_container","name":"app","index":null,"values":{"name":"pearl-pink","id":"4efa371ab64927d69ccf9f9a914905dc5e50526afc87cbf053dc5a99e114fdb7","image":"sha256:7a220ca31943b2d99b3d083dec4f3dd14910b29c3be994dd9759de98726d2fc9","restart":"no","memory":0,"memory_swap":0,"env":["APP_COLOR=pink","APP_NAME=pearl-pink"],"command":["python3","app.py"],"input":null,"output":null,"ports":[{"external":8667,"internal":8080,"ip":"0.0.0.0","protocol":"tcp"}],"networks_advanced":[],"ipam_config":null,"driver":null,"labels":[],"hostname":"4efa371ab649","volumes":[]},"sensitive":{"capabilities":[],"command":[false,false],"device_read_bps":[],"device_read_iops":[],"device_requests":[],"device_write_bps":[],"device_write_iops":[],"devices":[],"entrypoint":[],"env":[false,false],"host":[],"labels":[],"mounts":[],"network_data":[{}],"networks_advanced":[],"ports":[{}],"security_opts":[],"ulimit":[],"upload":[],"volumes":[]}},{"address":"docker_image.app","mode":"managed","type":"docker_image","name":"app","index":null,"values":{"name":"lab/app:1","id":"sha256:7a220ca31943b2d99b3d083dec4f3dd14910b29c3be994dd9759de98726d2fc9lab/app:1","image":null,"restart":null,"memory":null,"memory_swap":null,"env":null,"command":null,"input":null,"output":null,"ports":null,"networks_advanced":null,"ipam_config":null,"driver":null,"labels":null,"hostname":null,"volumes":null},"sensitive":{"build":[]}}]
+=== probe output
+{"container_name":"pearl-pink","url":"http://infra:8667/"}
+=== probe validate
+{"valid":true,"errors":[]}
+=== probe plan
+rc=0
+No changes. Your infrastructure matches the configuration.
+=== probe plan:other
+rc=2
+  # docker_container.app must be replaced
+Plan: 1 to add, 0 to change, 1 to destroy.
+=== probe plan:badcolor
+rc=1
+Error: Invalid value for variable
+=== probe plan:badport
+rc=1
+Error: Invalid value for variable

@@ -1,0 +1,29 @@
+=== probe dir
+present
+=== probe lock
+# This file is maintained automatically by "tofu init".
+# Manual edits may be lost in future updates.
+
+provider "registry.opentofu.org/kreuzwerker/docker" {
+  version = "4.7.0"
+  hashes = [
+    "h1:HzzytbpOhZJuIsTJsxq0iN/mtrTkktS+goYm0+fBV9o=",
+  ]
+}
+=== probe modules
+
+=== probe workspaces
+* default
+
+=== probe show
+[{"address":"docker_container.cache","mode":"managed","type":"docker_container","name":"cache","index":null,"values":{"name":"zephyr-cache","id":"3c23de1b0966b67cfb715d5fe4909634b192f300c4f618d72458738ddb9c2bdd","image":"sha256:4a719449c90f5c52ae18ce5094719beec34119b17bec4429a1745528a1205652","restart":"no","memory":0,"memory_swap":0,"env":[],"command":["redis-server","--requirepass","XjNyXLcid1VTnT6I59P7"],"input":null,"output":null,"ports":[],"networks_advanced":[],"ipam_config":null,"driver":null,"labels":[],"hostname":"3c23de1b0966","volumes":[]},"sensitive":{"capabilities":[],"command":[false,false,false],"device_cgroup_rules":[],"device_read_bps":[],"device_read_iops":[],"device_requests":[],"device_write_bps":[],"device_write_iops":[],"devices":[],"dns":[],"dns_opts":[],"dns_search":[],"entrypoint":[false],"env":[],"group_add":[],"healthcheck":[],"host":[],"labels":[],"log_opts":{},"mounts":[],"network_data":[{}],"networks_advanced":[],"ports":[],"security_opts":[],"storage_opts":{},"sysctls":{},"tmpfs":{},"ulimit":[],"upload":[],"volumes":[]}},{"address":"docker_image.redis","mode":"managed","type":"docker_image","name":"redis","index":null,"values":{"name":"redis:alpine","id":"sha256:4a719449c90f5c52ae18ce5094719beec34119b17bec4429a1745528a1205652redis:alpine","image":null,"restart":null,"memory":null,"memory_swap":null,"env":null,"command":null,"input":null,"output":null,"ports":null,"networks_advanced":null,"ipam_config":null,"driver":null,"labels":null,"hostname":null,"volumes":null},"sensitive":{"build":[]}},{"address":"terraform_data.license","mode":"managed","type":"terraform_data","name":"license","index":null,"values":{"name":null,"id":"0907f5f1-821f-482a-db17-cc47999cbc11","image":null,"restart":null,"memory":null,"memory_swap":null,"env":null,"command":null,"input":"cedar-7a14854a","output":"cedar-7a14854a","ports":null,"networks_advanced":null,"ipam_config":null,"driver":null,"labels":null,"hostname":null,"volumes":null},"sensitive":{}}]
+=== probe output
+{}
+=== probe validate
+{"valid":true,"errors":[]}
+=== probe plan
+rc=0
+No changes. Your infrastructure matches the configuration.
+=== probe plan:password
+rc=1
+Error: Value for undeclared variable
