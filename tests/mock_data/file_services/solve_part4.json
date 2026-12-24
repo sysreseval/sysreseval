@@ -1,0 +1,296 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"seed\": 1532519847, \"passwords\": {\"tessa\": \"Willow-4963\", \"greta\": \"Lagoon-6257\", \"elena\": \"Ember-4426\", \"rosa\": \"Willow-7085\", \"farid\": \"Meadow-6493\", \"marco\": \"Copper-6723\", \"chloe\": \"Ember-5724\", \"jonas\": \"Ember-7538\", \"quentin\": \"Willow-2036\"}, \"team_group\": \"editors\", \"team_share\": \"dossiers\", \"public_share\": \"downloads\", \"member1\": \"tessa\", \"member2\": \"greta\", \"outsider\": \"elena\", \"create_mask\": \"0640\", \"directory_mask\": \"0750\", \"nas_user\": \"rosa\", \"nas_volumes\": [[\"vol-c3d\", \"Payroll 2024\", \"bf48ec112679\"], [\"vol-786\", \"Invoices 2024\", \"cd6f3ea3f544\"], [\"vol-981\", \"Contracts 2024\", \"38e6d1444fff\"]], \"nas_wanted\": 1, \"nas_file\": \"index.txt\", \"nas_inbox\": \"inbox\", \"nas_upload\": \"copy-f12f.txt\", \"nas_work\": \"commons\", \"mount_point\": \"/mnt/nas\", \"local_user\": \"lea\", \"local_uid\": 1556, \"file_mode\": \"0660\", \"dir_mode\": \"0770\", \"ftp_user\": \"farid\", \"ftp_name\": \"ftp.northwind.test\", \"ftp_upload_dir\": \"uploads\", \"ftp_welcome_token\": \"ccb8969ed5fe\", \"ftp_anon_file\": \"catalog.txt\", \"ftp_anon_token\": \"c63e5e338301\", \"pasv_min\": 46300, \"pasv_max\": 46319, \"ca_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIDDjCCAfagAwIBAgIUSeHSxYZzTOsqnLNEFOzBlefimiAwDQYJKoZIhvcNAQEL\\nBQAwHzEdMBsGA1UEAwwURmlsZSBzZXJ2aWNlcyBsYWIgQ0EwHhcNMjYxMjIzMTc0\\nMTAyWhcNMzYxMjIwMTc0MTAyWjAfMR0wGwYDVQQDDBRGaWxlIHNlcnZpY2VzIGxh\\nYiBDQTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAMCgJhCuXvVFYkjr\\n/yvzpFPK7LY298k+OdbvtnHRgwuGaejpgluL3U1aACDpEBs66EbjmAnfzIvDaGlX\\n8Kd9KpTUCxyChnx/9SAo5XnW/BK917HGkgvw8WPiFE/djBtheysw3cSlfD8ZQOIF\\na90HPzOBbDZvetvv7mMDJjE9Td2ctxa9fsH5aDpRNzfyxqozFF2yX/FKz3iDJeco\\nn5u2+S/HyE3pYrff8sg5cIDRyOf24hmyBFKXa6EEE8GaiimvOQQJ8rxljnuDKp7H\\n478Zh8di6ohgctMnRcAgNY3lGMDuBzOhsmDTp3wz0u7yIirum0IpFzkVpUeuudVc\\nads4wi0CAwEAAaNCMEAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAYYw\\nHQYDVR0OBBYEFNes8lyhvN2G2bGuvSjswaRdFebkMA0GCSqGSIb3DQEBCwUAA4IB\\nAQBU/66mtzzzWuoRLrzGpe3kn8XEF0PWyr/h9FbJ3u6cUMSUGtXBp/g1WkjoVVuu\\nu0NYa6GWEmVi02QobIXG1zViKM/ljarBa8u5/WoGPoDrsKSM8vvreMqkQ5Qz3ybV\\n2qUlHhMnS0Nj5w7isAYpTDY/DGgIY4hvt0pL/FENXqLBX1VBkvAeQsDkfG8cURcA\\nzY+N94Odf3lOIaeL9o9BxQDfy3kEgeSywvz2Od8GJ+dDdQa0TjZaj9XQhZ7stn1F\\nNjjEY3HSt27nj0HOBZnAKqrjYKjTg+6wSZFCkDhc8vSisWO0pqiNdKFRwaUhDYf4\\nP31/P+CFFEpLToa2Tto2R/Aa\\n-----END CERTIFICATE-----\\n\", \"ca_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEpAIBAAKCAQEAwKAmEK5e9UViSOv/K/OkU8rstjb3yT451u+2cdGDC4Zp6OmC\\nW4vdTVoAIOkQGzroRuOYCd/Mi8NoaVfwp30qlNQLHIKGfH/1ICjledb8Er3XscaS\\nC/DxY+IUT92MG2F7KzDdxKV8PxlA4gVr3Qc/M4FsNm962+/uYwMmMT1N3Zy3Fr1+\\nwfloOlE3N/LGqjMUXbJf8UrPeIMl5yifm7b5L8fITelit9/yyDlwgNHI5/biGbIE\\nUpdroQQTwZqKKa85BAnyvGWOe4MqnsfjvxmHx2LqiGBy0ydFwCA1jeUYwO4HM6Gy\\nYNOnfDPS7vIiKu6bQikXORWlR6651Vxp2zjCLQIDAQABAoIBAA3HVuRiE2T64oHX\\nWcXQfuHHNfapyMCNMjDOWFqyEyw6Su36yBTu1LTGr5QrFQ3G7AcSxX/NUbHHV6W+\\nFow7NJYindcwp1iVWZjZkWKirsjTahqrcCvTqhy24bToeDAcNrswmr3JMvGbh5aI\\nrz4crtgVwFfGJ9UUMlVETCbWXQZxTQQe7UsaRgDzdgZD8Uy4ASguywEFFGAVPMo8\\nE+tplif6iKgy8x6uWuynd5BvwPr96yWqg8hlUchse6bijgc3KK4+voqw7/agN+FV\\n/5VcMYOAEOkNpTk7IZr0oOL7oJQrN/jFC+SMI1r61sxYgR1Ueoq+IJveKicpUS0U\\nDxlJqoECgYEA9NI4SDgLYqyg73P5Wr7ImEmwNwvTlpGOtHq/rtxn2wg+vGs/Zs3u\\nFD2xHduipDuq/u4A65CSZd9BF87pz+6V63cKmclxiEHo3kzzfD7CsTKLYq4nK9Yh\\nY7Qr0oAeGuxRBTkB3oVBU9B6BeJGQYwn71H56RyqXaNe1m1Wl9n/IYECgYEAyWvM\\n9amMii0VZNGKsLHYt/uHQyQyewBcHqEjF6EKvoW3KjwpVhsz+L5cpG+RjWFm4Q8f\\nacZChSQAXnuJeSeWvolR7VeNYkAgq8pe806HvzryjG2w3k+H2dwa1wSX3Zc+k9NC\\nfP5E3+PMTqJqAOl3XUa5lZXST67vX0TE7BDiHq0CgYEA2veKz00RIdg0uPaJd9hb\\noZmGujUhsfHOKS4Ac20+lnDxa6SguFpHLmNfHs1q0mlrr0dAG3Da/7KGjbzK8ub5\\nv/hgytuZZ71LgkhhHickC0ih0kjhUBvdEUf8SfG8+2eRr5IlUdjtbQFxogGXxNiO\\nf0Zat1ykI8wS7sYsRPT9dAECgYBEYHwryWsUXUmt+BSE91sC2jiI6njYmL6tBzbK\\nhrkHBI2xoMrHmGSERNteVyGqRS6PqHqZhdx/JkGZ0YZRwsbB2Awf7mDowaxVpVWm\\nczpSCMjeMz6fuY/8vWO/KqgDaZyswkMH+6mV99cburcRqDAFUkUeKsZClrhcNxRC\\nr1iT4QKBgQC9ynVJy21F5SDm/s8a0pl+5sPKweG0iXC2sm1mdYwrYh/twoLxrlmo\\nIMMFjKwSzCv/t3Ul6BCjsZiMbYDfhhz6k8NA9rDXB1CJxOK7RMzuVtJBnicraQZt\\nnaHEMzBvYgd5pCCTEcfZMVRh2g0//k3QnLOVWj358yAil3piAGWWjQ==\\n-----END RSA PRIVATE KEY-----\\n\", \"ftp_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIDYDCCAkigAwIBAgIUf3Ikt1/zgDsjlkWJtMcNVTsx0eQwDQYJKoZIhvcNAQEL\\nBQAwHzEdMBsGA1UEAwwURmlsZSBzZXJ2aWNlcyBsYWIgQ0EwHhcNMjYxMjIzMTc0\\nMTAyWhcNMjcxMjIzMTc0MTAyWjAdMRswGQYDVQQDDBJmdHAubm9ydGh3aW5kLnRl\\nc3QwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQChWMSXaL1N+2v4lTAf\\nmd6JmxPJZAug07QXLAV4xI8lqSnclLQzedd7xanOnmGR64ntDKaTirMbGeGU5fw9\\nv8/VruuVLXXG8azmluENHoSw/EKrpNu5fxDNwbBUZSK07rFGm43V2N8cr6VPvpdO\\nsq9oG+ww1Vk3NsMaklpz0uExqV878BUA1RPXn0YzEHh/UaUMeSO0jk0PUlSc4oUP\\nT7j69ow5IJ6g6Hghblx5I0mNAwmYlWAswOrOHpMPaDSY5a1YoS/6NLhiuBdMkqIR\\nkt9X9G+J95oz2zLN7NRth+/un/I5DIvf6F2aVWM/BdLAYSRg/LIiLq06wkhHf1rg\\n9XePAgMBAAGjgZUwgZIwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCBaAwEwYD\\nVR0lBAwwCgYIKwYBBQUHAwEwHQYDVR0RBBYwFIISZnRwLm5vcnRod2luZC50ZXN0\\nMB0GA1UdDgQWBBT5s06mirZ3gO1+VZhkjQeE1kto4jAfBgNVHSMEGDAWgBTXrPJc\\nobzdhtmxrr0o7MGkXRXm5DANBgkqhkiG9w0BAQsFAAOCAQEAJt0NKMuLfmWV7qzG\\nck9ldANeReZ4jsj8Hl2fV7U5boB+NTNArzCRprOfc1shEx/B4ry7MS6Nzaizowk+\\nBT8A7aWlhr0A/5WRsDm/mMNHBvWQv5oHYX7dZX9TFTALUuJEMKQrJK1/COehbbM0\\nr4MeDziXqSyn+A4gzLLWJMhWUJlFNxQvsnuiBsVAij5Wp/eC3ed/asCaleMKuYUi\\nAEveD/rRFOR8UcAHuhJN27HLlNM4SZnl3Y04a9iU3MQweivsC7RMHGzrJdDLUrPR\\n4D6yZhXERzfgyhRz2Zij1rUr/2FnMLpkeZbW9SAw7n1GroOTCdH3zOR0KDy1ZEmA\\nq4/Esw==\\n-----END CERTIFICATE-----\\n\", \"ftp_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEogIBAAKCAQEAoVjEl2i9Tftr+JUwH5neiZsTyWQLoNO0FywFeMSPJakp3JS0\\nM3nXe8Wpzp5hkeuJ7Qymk4qzGxnhlOX8Pb/P1a7rlS11xvGs5pbhDR6EsPxCq6Tb\\nuX8QzcGwVGUitO6xRpuN1djfHK+lT76XTrKvaBvsMNVZNzbDGpJac9LhMalfO/AV\\nANUT159GMxB4f1GlDHkjtI5ND1JUnOKFD0+4+vaMOSCeoOh4IW5ceSNJjQMJmJVg\\nLMDqzh6TD2g0mOWtWKEv+jS4YrgXTJKiEZLfV/RvifeaM9syzezUbYfv7p/yOQyL\\n3+hdmlVjPwXSwGEkYPyyIi6tOsJIR39a4PV3jwIDAQABAoIBAEmCCb75hxWaMGzG\\ne3BKR+rlbjRYkjupd+j+s1d8JcOAuIO4dAjnv9ayDVUHL2itqN8I3nNlw4fbWLzf\\nsvXnB6dQ1B/Y4EnNHXrIzquNdeK0ayOMLlbqnxs+3Tj2AsPv43BJumrtLWkCVQxp\\nxsGiAuwpnIf7C3RuTKE0gGU4dESNLlVfA5J7wp/CIhKtrwrNO+J6kP1z8W/b19eV\\n6lXBq83+7PRXeQvKaMf1y1MvfSw8pUSvMOKHrNwo966BIIGsuHYBMTc5yp9+pj1Q\\nud+3sOC3JTYY8kh06SvlRq0ct1NwL+MXljR+jQe2ZQ9Gr5z7PqeUsN7ARBjIsIlk\\nNTA53PECgYEA1lQSQJdxXnN1El2zOe52hw5XTwFTIKWRR/xbuNITGzhMN2c0tznl\\nwxuoZotC6Ha6uHid6i8qkwPcJDMTcmjR1d16F+4RNt60oAbFM7YSOCFBFX4f9epU\\nCHaZ3BnEdLeQ1Tcmvv1IGPX3OljzP38L1fF2w0oOdxuPrVE83gd7Vs0CgYEAwLeZ\\n2P6U0936AFlEd9pDcE4FIUPZFIuGPB1DEIZSH5bqO7AEPe/JTvSadnYBkwqA5E96\\nts/QndK/yPogiOPYSUAvLWAwUQ/gpBSLrRSVNVTYph7bokk56ueEMlFePJtlKrtb\\nIb/K1UgiccM/W5Q8UzreJ5u9EpC+b0Bdw9IYL8sCgYAnM5tfCxQmVXHdWRwWBYLS\\ncxIPFkvxFbd79jGEnY/3E5YFMDBZLxLSW/WyQ9iKEmVWpmEj21qrJzKVwG3XKErx\\nFiBlzhqB8bwR5QseyTeN4q830ijgXurd3WuI8YGYY5bvGLZSipssTZjZqDldrMwq\\nZo71a084A+eEqO48IhwyJQKBgEnVzh7iIvktYbxCd0YIHLBpY/PDv+bsMejUOT6a\\nh9pMgr+Nh4KHXTRf6NIcEixY6NsQTG7AHihpd0sz8cUgrlwaODkFUl2sXJ/gs0cD\\nzMrbEApNZk6+CW+jdfWlURqdWtxNXfQHPFoMwg2eBac7mwU0V6sLMxxq0ltjaMk+\\ntD+TAoGAFOVhV/wjkJJpLIPtjPlYEaa3zxtSc7LdcZ0wNlrhIv5+162JR/KjeKVI\\nEVdTArvK0Bpl9X/aAlAGtBg/toOe0CqeHBY73H9GK4lIr/w6V8ncCTV8/NSXifFl\\nw54KapC1Wne4vYgrqALGE1Q40W3f6/+MnVB/64FwFjK/VoTh4ko=\\n-----END RSA PRIVATE KEY-----\\n\", \"tftp_root\": \"/srv/boot\", \"bios_file\": \"pxe/undionly.kpxe\", \"efi_file\": \"efi/ipxe.efi\", \"http_path\": \"boot\", \"script_name\": \"menu.ipxe\", \"kernel_name\": \"vmlinuz-6.12.17\", \"initrd_name\": \"initrd-6.12.17.img\", \"boot_token\": \"2f27d762\", \"dhcp_first\": 160, \"dhcp_last\": 189, \"smb_fault\": \"unix_permissions\", \"ftp_fault\": \"writable_root\", \"tftp_fault\": \"directory\", \"fix_share\": \"transit\", \"fix_smb_user\": \"marco\", \"fix_smb_other\": \"chloe\", \"fix_ftp_user\": \"jonas\", \"fix_tftp_root\": \"/srv/images\", \"fix_tftp_file\": \"phone-30.cfg\", \"vault_share\": \"vault\", \"vault_user\": \"quentin\", \"ips\": {\"smb1\": \"10.177.240.14/24\", \"nas\": \"10.177.240.82/24\", \"fix1\": \"10.177.240.35/24\", \"vault1\": \"10.177.240.40/24\", \"ws1\": \"10.177.240.22/24\", \"probe\": \"10.177.240.16/24\", \"fw1_office\": \"10.177.240.10/24\", \"fw1_dmz\": \"192.168.115.14/24\", \"ftp1\": \"192.168.115.75/24\", \"boot1\": \"192.168.101.21/24\", \"ws1_boot\": \"192.168.101.76/24\", \"probe_boot\": \"192.168.101.34/24\"}, \"nets\": {\"office\": \"10.177.240.0/24\", \"dmz\": \"192.168.115.0/24\", \"bootnet\": \"192.168.101.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-file-services/lab/sre/_DRAFT_misc/file-services.py\"}}",
+ "outputs": {
+  "boot1 1": {
+   "cat /etc/default/tftpd-hpa 2>/dev/null": [
+    "# /etc/default/tftpd-hpa\n\nTFTP_USERNAME=\"tftp\"\nTFTP_DIRECTORY=\"/srv/boot\"\nTFTP_ADDRESS=\":69\"\nTFTP_OPTIONS=\"--secure\"\n",
+    0
+   ],
+   "for u in tftpd-hpa nginx; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT tftpd-hpa active enabled\nUNIT nginx active enabled\n",
+    0
+   ]
+  },
+  "fix1 1": {
+   "printf '%s\\n' c9abb488895915d6 > /srv/images/sre-check-c9abb488.key; chmod 600 /srv/images/sre-check-c9abb488.key": [
+    "",
+    0
+   ],
+   "stat -c %a /srv/share/transit 2>/dev/null": [
+    "755\n",
+    0
+   ]
+  },
+  "fix1 2": {
+   "cat /home/jonas/upload/sre-check-5e458f4d.txt 2>/dev/null": [
+    "",
+    1
+   ]
+  },
+  "fix1 3": {
+   "rm -f /srv/share/transit/sre-check-344f2f77.txt /home/jonas/upload/sre-check-5e458f4d.txt /srv/images/sre-check-c9abb488.key": [
+    "",
+    0
+   ]
+  },
+  "ftp1 1": {
+   "for u in vsftpd; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT vsftpd inactive disabled\n",
+    0
+   ]
+  },
+  "ftp1 2": {
+   "python3 -c 'import socket, errno; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.settimeout(3); s.bind((\"\", 20)); r = s.connect_ex((\"10.177.240.16\", 50021)); print(\"VERDICT\", \"open\" if r == 0 else \"dropped\" if r in (errno.EAGAIN, errno.EWOULDBLOCK, errno.ETIMEDOUT, errno.EINPROGRESS) else \"refused\")'": [
+    "VERDICT dropped\n",
+    0
+   ]
+  },
+  "ftp1 3": {
+   "rm -rf /home/farid/uploads/sre-check-68f30dbe.txt /home/farid/uploads/sre-check-4ab9ddf5.d /srv/ftp/sre-check-b7561ce8.d": [
+    "",
+    0
+   ]
+  },
+  "nas 1": {
+   "cat /srv/nas/inbox/copy-f12f.txt 2>/dev/null": [
+    "",
+    1
+   ]
+  },
+  "nas 2": {
+   "cat /srv/nas/commons/sre-check-a5f0da09.txt 2>/dev/null; echo \"OWNER $(stat -c %U /srv/nas/commons/sre-check-a5f0da09.txt 2>/dev/null)\"": [
+    "OWNER \n",
+    0
+   ]
+  },
+  "nas 3": {
+   "rm -f /srv/nas/commons/sre-check-a5f0da09.txt": [
+    "",
+    0
+   ]
+  },
+  "probe 1": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/192.168.115.75/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/192.168.115.75/46326\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "printf \"%s\\n\" 344f2f77ae49f0fa > /tmp/.sre-up; timeout 10 smbclient //10.177.240.35/transit -U marco%Copper-6723 -c 'put /tmp/.sre-up sre-check-344f2f77.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "NT_STATUS_ACCESS_DENIED opening remote file \\sre-check-344f2f77.txt\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" 64bca89450ab3189 > /tmp/.sre-up; timeout 10 smbclient //10.177.240.14/downloads -U greta%Lagoon-6257 -c 'put /tmp/.sre-up sre-check-64bca894.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" 71828c5bd913f588 > /tmp/.sre-up; timeout 10 smbclient //10.177.240.14/downloads -U tessa%Willow-4963 -c 'put /tmp/.sre-up sre-check-71828c5b.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" 7e4c5d533e4a3114 > /tmp/.sre-up; timeout 10 smbclient //10.177.240.14/dossiers -U greta%Lagoon-6257 -c 'put /tmp/.sre-up sre-check-7e4c5d53.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" a93c4c1021c0bbb2 > /tmp/.sre-up; timeout 10 smbclient //10.177.240.14/dossiers -U tessa%Willow-4963 -c 'put /tmp/.sre-up sre-check-a93c4c10.txt; mkdir sre-check-88715cf2.d' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" d39a896794d57caf > /tmp/.sre-up; timeout 10 smbclient //10.177.240.14/downloads -N -c 'put /tmp/.sre-up sre-check-d39a8967.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "python3 /usr/local/sbin/pxe_probe.py --json --iface eth1 --wait 3 bios uefi uefi-bc ipxe": [
+    "{\"clients\": {\"bios\": {\"boot\": false, \"filename\": \"pxe/undionly.kpxe\", \"initrds\": [], \"kernel\": null, \"kernel_args\": \"\", \"kind\": \"bios\", \"loop\": false, \"mac\": \"02:53:52:50:58:10\", \"offer\": {\"bootfile_name\": null, \"broadcast\": null, \"chaddr\": \"02:53:52:50:58:10\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 1.002, \"dns_servers\": [], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": \"pxe/undionly.kpxe\", \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 600, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 1], \"rebinding_time\": null, \"renewal_time\": null, \"routers\": [], \"server_id\": \"192.168.101.21\", \"siaddr\": \"192.168.101.21\", \"sname\": null, \"src_ip\": \"192.168.101.21\", \"src_mac\": \"be:33:43:ae:38:98\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"192.168.101.160\"}, \"offers\": 1, \"problems\": [], \"program\": {\"error\": null, \"ok\": true, \"sha256\": \"391bfe580ec9f823d046ee390765d6c389f482b9a8b9fae0f90871cd8ff57828\", \"size\": 108847, \"transport\": \"tftp\", \"url\": \"tftp://192.168.101.21/pxe/undionly.kpxe\"}, \"program_family\": \"bios\", \"script\": null, \"server\": \"192.168.101.21\"}, \"ipxe\": {\"boot\": true, \"filename\": \"http://192.168.101.21/boot/menu.ipxe\", \"initrds\": [{\"error\": null, \"ok\": true, \"sha256\": \"4aeb1dc6e576beedb0d34dee732bbb8ce79ad5d572567ea0d77361a13f8953a5\", \"size\": 262144, \"status\": 200, \"transport\": \"http\", \"url\": \"http://192.168.101.21/boot/initrd-6.12.17.img\"}], \"kernel\": {\"error\": null, \"ok\": true, \"sha256\": \"c92653068eb7034502a3d57623ad3d4b5503d75afb15a58033fde8f7e0384d66\", \"size\": 98304, \"status\": 200, \"transport\": \"http\", \"url\": \"http://192.168.101.21/boot/vmlinuz-6.12.17\"}, \"kernel_args\": \"console=ttyS0 lab=2f27d762\", \"kind\": \"ipxe\", \"loop\": false, \"mac\": \"02:53:52:50:58:1e\", \"offer\": {\"bootfile_name\": null, \"broadcast\": null, \"chaddr\": \"02:53:52:50:58:1e\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 1.003, \"dns_servers\": [], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": \"http://192.168.101.21/boot/menu.ipxe\", \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 600, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 1], \"rebinding_time\": null, \"renewal_time\": null, \"routers\": [], \"server_id\": \"192.168.101.21\", \"siaddr\": \"192.168.101.21\", \"sname\": null, \"src_ip\": \"192.168.101.21\", \"src_mac\": \"be:33:43:ae:38:98\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"192.168.101.163\"}, \"offers\": 1, \"problems\": [], \"program\": null, \"program_family\": null, \"script\": {\"commands\": 3, \"error\": null, \"ok\": true, \"sha256\": \"fe2ab9646dcebc4404ce3c9f16d6b87f0aec4da8ac2361967a11a7de5124bddd\", \"shebang\": true, \"size\": 142, \"status\": 200, \"transport\": \"http\", \"unknown_settings\": [], \"unsupported\": [], \"url\": \"http://192.168.101.21/boot/menu.ipxe\"}, \"server\": \"192.168.101.21\"}, \"uefi\": {\"boot\": false, \"filename\": \"efi/ipxe.efi\", \"initrds\": [], \"kernel\": null, \"kernel_args\": \"\", \"kind\": \"uefi\", \"loop\": false, \"mac\": \"02:53:52:50:58:17\", \"offer\": {\"bootfile_name\": null, \"broadcast\": null, \"chaddr\": \"02:53:52:50:58:17\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 1.003, \"dns_servers\": [], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": \"efi/ipxe.efi\", \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 600, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 1], \"rebinding_time\": null, \"renewal_time\": null, \"routers\": [], \"server_id\": \"192.168.101.21\", \"siaddr\": \"192.168.101.21\", \"sname\": null, \"src_ip\": \"192.168.101.21\", \"src_mac\": \"be:33:43:ae:38:98\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"192.168.101.161\"}, \"offers\": 1, \"problems\": [], \"program\": {\"error\": null, \"ok\": true, \"sha256\": \"6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a\", \"size\": 996864, \"transport\": \"tftp\", \"url\": \"tftp://192.168.101.21/efi/ipxe.efi\"}, \"program_family\": \"efi\", \"script\": null, \"server\": \"192.168.101.21\"}, \"uefi-bc\": {\"boot\": false, \"filename\": \"efi/ipxe.efi\", \"initrds\": [], \"kernel\": null, \"kernel_args\": \"\", \"kind\": \"uefi-bc\", \"loop\": false, \"mac\": \"02:53:52:50:58:19\", \"offer\": {\"bootfile_name\": null, \"broadcast\": null, \"chaddr\": \"02:53:52:50:58:19\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 1.003, \"dns_servers\": [], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": \"efi/ipxe.efi\", \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 600, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 1], \"rebinding_time\": null, \"renewal_time\": null, \"routers\": [], \"server_id\": \"192.168.101.21\", \"siaddr\": \"192.168.101.21\", \"sname\": null, \"src_ip\": \"192.168.101.21\", \"src_mac\": \"be:33:43:ae:38:98\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"192.168.101.162\"}, \"offers\": 1, \"problems\": [], \"program\": {\"error\": null, \"ok\": true, \"sha256\": \"6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a\", \"size\": 996864, \"transport\": \"tftp\", \"url\": \"tftp://192.168.101.21/efi/ipxe.efi\"}, \"program_family\": \"efi\", \"script\": null, \"server\": \"192.168.101.21\"}}, \"errors\": [], \"reference\": {\"ipxe-amd64.efi\": \"6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a\", \"ipxe.efi\": \"6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a\", \"ipxe.pxe\": \"2593429c7c5c9cdd9376206c08dd1752fab23693fbf80a2576f44880c9f9f2fa\", \"snponly.efi\": \"9a624b4e05ebc25718a7658356628a352532bd278e7a50465a36ab94a7c4e580\", \"undionly.kkpxe\": \"8ce6d3690140f79892af2f9b30ef0d3c5d5f5c5e1bd92667cc9e8e2ec1e22bac\", \"undionly.kpxe\": \"391bfe580ec9f823d046ee390765d6c389f482b9a8b9fae0f90871cd8ff57828\"}}\n",
+    0
+   ],
+   "python3 /usr/local/sbin/smb_probe.py --capture 10.177.240.40 vault quentin Willow-2036 sre-check-5f79fc5d.txt 5f79fc5d9d9222f8": [
+    "{\"error\": null, \"frames\": 34, \"name_seen\": true, \"output\": \"putting file /tmp/.smb_probe_169 as \\\\sre-check-5f79fc5d.txt (170000.0 kb/s) (average inf kb/s)\\n\", \"plain\": 34, \"text_seen\": true, \"transform\": 0, \"written\": true}\n",
+    0
+   ],
+   "python3 /usr/local/sbin/smb_probe.py 10.177.240.40 --dialects 0202,0210 --timeout 4": [
+    "{\"connected\": true, \"dialect\": \"0210\", \"encryption_capable\": false, \"error\": null, \"ok\": true, \"signing_enabled\": true, \"signing_required\": false, \"status\": \"0x00000000\"}\n",
+    0
+   ],
+   "python3 /usr/local/sbin/smb_probe.py 10.177.240.40 --timeout 4": [
+    "{\"connected\": true, \"dialect\": \"0311\", \"encryption_capable\": true, \"error\": null, \"ok\": true, \"signing_enabled\": true, \"signing_required\": false, \"status\": \"0x00000000\"}\n",
+    0
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 --resolve ftp.northwind.test:21:192.168.115.75 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u farid:Meadow-6493 -I -o /tmp/.sre-ftp-body ftp://ftp.northwind.test/welcome.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added ftp.northwind.test:21:192.168.115.75 to DNS cache\n* Hostname ftp.northwind.test was found in DNS cache\n*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46190 failed: Connection refused\n* Failed to connect to ftp.northwind.test port 21 after 0 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to ftp.northwind.test port 21 after 0 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 --resolve ftp.northwind.test:21:192.168.115.75 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u farid:Meadow-6493 -Q 'CWD /etc' -I -o /tmp/.sre-ftp-body ftp://ftp.northwind.test/welcome.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added ftp.northwind.test:21:192.168.115.75 to DNS cache\n* Hostname ftp.northwind.test was found in DNS cache\n*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46224 failed: Connection refused\n* Failed to connect to ftp.northwind.test port 21 after 1 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to ftp.northwind.test port 21 after 1 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 --resolve ftp.northwind.test:21:192.168.115.75 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u farid:Meadow-6493 -Q 'MKD uploads/sre-check-4ab9ddf5.d' -Q 'RMD uploads/sre-check-4ab9ddf5.d' -I -o /tmp/.sre-ftp-body ftp://ftp.northwind.test/welcome.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added ftp.northwind.test:21:192.168.115.75 to DNS cache\n* Hostname ftp.northwind.test was found in DNS cache\n*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46218 failed: Connection refused\n* Failed to connect to ftp.northwind.test port 21 after 0 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to ftp.northwind.test port 21 after 0 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -I -o /tmp/.sre-ftp-body ftp://10.177.240.35/ 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 10.177.240.35:21...\n* Connected to 10.177.240.35 (10.177.240.35) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER anonymous\r\n< 331 Please specify the password.\r\n> PASS ftp@example.com\r\n< 530 Login incorrect.\r\n* Access denied: 530\n* closing connection #0\ncurl: (67) Access denied: 530\n@@SRE-FTP-EXIT@@ 67\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -I -o /tmp/.sre-ftp-body ftp://192.168.115.75/catalog.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46254 failed: Connection refused\n* Failed to connect to 192.168.115.75 port 21 after 0 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to 192.168.115.75 port 21 after 0 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -Q 'MKD sre-check-b7561ce8.d' -I -o /tmp/.sre-ftp-body ftp://192.168.115.75/catalog.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46258 failed: Connection refused\n* Failed to connect to 192.168.115.75 port 21 after 1 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to 192.168.115.75 port 21 after 1 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -u farid:Meadow-6493 -I -o /tmp/.sre-ftp-body ftp://192.168.115.75/welcome.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46202 failed: Connection refused\n* Failed to connect to 192.168.115.75 port 21 after 1 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to 192.168.115.75 port 21 after 1 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -u jonas:Ember-7538 -Q 'CWD /etc' -I -o /tmp/.sre-ftp-body ftp://10.177.240.35/ 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 10.177.240.35:21...\n* Connected to 10.177.240.35 (10.177.240.35) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER jonas\r\n< 331 Please specify the password.\r\n> PASS Ember-7538\r\n< 500 OOPS: vsftpd: refusing to run with writable root inside chroot()\r\n* Access denied: 500\n* closing connection #0\ncurl: (67) Access denied: 500\n@@SRE-FTP-EXIT@@ 67\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 6 --connect-timeout 8 --resolve ftp.northwind.test:21:192.168.115.75 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u farid:Meadow-6493 -l -o /tmp/.sre-ftp-body ftp://ftp.northwind.test/ 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added ftp.northwind.test:21:192.168.115.75 to DNS cache\n* Hostname ftp.northwind.test was found in DNS cache\n*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46232 failed: Connection refused\n* Failed to connect to ftp.northwind.test port 21 after 1 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to ftp.northwind.test port 21 after 1 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 6 --connect-timeout 8 -P - --disable-eprt -o /tmp/.sre-ftp-body ftp://192.168.115.75/catalog.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46276 failed: Connection refused\n* Failed to connect to 192.168.115.75 port 21 after 0 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to 192.168.115.75 port 21 after 0 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 6 --connect-timeout 8 -l -o /tmp/.sre-ftp-body ftp://192.168.115.75/ 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46242 failed: Connection refused\n* Failed to connect to 192.168.115.75 port 21 after 1 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to 192.168.115.75 port 21 after 1 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; printf \"%s\\n\" 5e458f4dd28ee299 > /tmp/.sre-up; curl -sS -v -m 6 --connect-timeout 8 -u jonas:Ember-7538 -T /tmp/.sre-up -o /tmp/.sre-ftp-body ftp://10.177.240.35/upload/sre-check-5e458f4d.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 10.177.240.35:21...\n* Connected to 10.177.240.35 (10.177.240.35) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER jonas\r\n< 331 Please specify the password.\r\n> PASS Ember-7538\r\n< 500 OOPS: vsftpd: refusing to run with writable root inside chroot()\r\n* Access denied: 500\n* closing connection #0\ncurl: (67) Access denied: 500\n@@SRE-FTP-EXIT@@ 67\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; printf \"%s\\n\" 68f30dbe22e049c8 > /tmp/.sre-up; curl -sS -v -m 6 --connect-timeout 8 --resolve ftp.northwind.test:21:192.168.115.75 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u farid:Meadow-6493 -T /tmp/.sre-up -o /tmp/.sre-ftp-body ftp://ftp.northwind.test/uploads/sre-check-68f30dbe.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added ftp.northwind.test:21:192.168.115.75 to DNS cache\n* Hostname ftp.northwind.test was found in DNS cache\n*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 46268 failed: Connection refused\n* Failed to connect to ftp.northwind.test port 21 after 1 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to ftp.northwind.test port 21 after 1 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://10.177.240.35//etc/passwd 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (68) TFTP: File Not Found\n@@SRE-TFTP-EXIT@@ 68\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://10.177.240.35/phone-30.cfg 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (68) TFTP: File Not Found\n@@SRE-TFTP-EXIT@@ 68\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://192.168.101.21//etc/passwd 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (68) TFTP: File Not Found\n@@SRE-TFTP-EXIT@@ 68\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://192.168.101.21/efi/ipxe.efi 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "@@SRE-TFTP-EXIT@@ 0\nFILE 6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a 996864\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://192.168.101.21/pxe/undionly.kpxe 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "@@SRE-TFTP-EXIT@@ 0\nFILE 391bfe580ec9f823d046ee390765d6c389f482b9a8b9fae0f90871cd8ff57828 108847\n",
+    0
+   ],
+   "sha256sum /usr/lib/ipxe/undionly.kpxe /usr/lib/ipxe/ipxe.efi 2>/dev/null": [
+    "391bfe580ec9f823d046ee390765d6c389f482b9a8b9fae0f90871cd8ff57828  /usr/lib/ipxe/undionly.kpxe\n6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a  /usr/lib/ipxe/ipxe.efi\n",
+    0
+   ],
+   "timeout 10 smbclient -g -L //10.177.240.14 -U tessa%Willow-4963 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "timeout 10 smbclient //10.177.240.14/dossiers -N -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "timeout 10 smbclient //10.177.240.14/dossiers -U elena%Ember-4426 -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "timeout 10 smbclient //10.177.240.35/transit -U chloe%Ember-5724 -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "tree connect failed: NT_STATUS_ACCESS_DENIED\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ]
+  },
+  "probe 2": {
+   "rm -f /tmp/.sre-down; timeout 10 smbclient //10.177.240.14/dossiers -U greta%Lagoon-6257 -c 'get sre-check-a93c4c10.txt /tmp/.sre-down' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-down; timeout 10 smbclient //10.177.240.14/downloads -N -c 'get sre-check-69a8f432.txt /tmp/.sre-down' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null": [
+    "do_connect: Connection to 10.177.240.14 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 6 --connect-timeout 8 --resolve ftp.northwind.test:21:192.168.115.75 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u farid:Meadow-6493 -o /tmp/.sre-ftp-body ftp://ftp.northwind.test/uploads/sre-check-68f30dbe.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added ftp.northwind.test:21:192.168.115.75 to DNS cache\n* Hostname ftp.northwind.test was found in DNS cache\n*   Trying 192.168.115.75:21...\n* connect to 192.168.115.75 port 21 from 10.177.240.16 port 37442 failed: Connection refused\n* Failed to connect to ftp.northwind.test port 21 after 0 ms: Could not connect to server\n* closing connection #0\ncurl: (7) Failed to connect to ftp.northwind.test port 21 after 0 ms: Could not connect to server\n@@SRE-FTP-EXIT@@ 7\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://10.177.240.35/sre-check-c9abb488.key 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (68) TFTP: File Not Found\n@@SRE-TFTP-EXIT@@ 68\n",
+    0
+   ]
+  },
+  "smb1 1": {
+   "d=$(testparm -s --section-name=downloads --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && [ -d \"$d\" ] && printf \"%s\\n\" 69a8f432519737da > \"$d\"/sre-check-69a8f432.txt && chmod 644 \"$d\"/sre-check-69a8f432.txt; true": [
+    "",
+    0
+   ],
+   "for u in smbd; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT smbd inactive disabled\n",
+    0
+   ],
+   "pdbedit -L 2>/dev/null": [
+    "",
+    0
+   ]
+  },
+  "smb1 2": {
+   "d=$(testparm -s --section-name=dossiers --parameter-name=path 2>/dev/null | tail -n 1); echo \"STAT $(stat -c \"%U %G %a\" \"$d\"/sre-check-88715cf2.d 2>/dev/null)\"": [
+    "STAT \n",
+    0
+   ],
+   "d=$(testparm -s --section-name=dossiers --parameter-name=path 2>/dev/null | tail -n 1); echo \"STAT $(stat -c \"%U %G %a\" \"$d\"/sre-check-a93c4c10.txt 2>/dev/null)\"": [
+    "STAT \n",
+    0
+   ]
+  },
+  "smb1 3": {
+   "d=$(testparm -s --section-name=dossiers --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && rm -rf \"$d\"/sre-check-a93c4c10.txt \"$d\"/sre-check-7e4c5d53.txt \"$d\"/sre-check-88715cf2.d; true": [
+    "",
+    0
+   ],
+   "d=$(testparm -s --section-name=downloads --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && rm -rf \"$d\"/sre-check-69a8f432.txt \"$d\"/sre-check-71828c5b.txt \"$d\"/sre-check-64bca894.txt \"$d\"/sre-check-d39a8967.txt; true": [
+    "",
+    0
+   ]
+  },
+  "ws1 1": {
+   "cat /etc/fstab 2>/dev/null": [
+    "# UNCONFIGURED FSTAB FOR BASE SYSTEM\n",
+    0
+   ],
+   "cat /root/index.txt 2>/dev/null": [
+    "",
+    1
+   ],
+   "f=$(awk -v t=/mnt/nas '$1 !~ /^#/ && $2 == t && $3 == \"cifs\" { o = $4 } END { print o }' /etc/fstab 2>/dev/null | tr \",\" \"\\n\" | sed -n -E \"s/^cred(entials)?=//p\" | tail -n 1); echo \"CRED $f\"; if [ -n \"$f\" ] && [ -f \"$f\" ]; then echo \"STAT $(stat -c \"%U %G %a\" \"$f\")\"; echo \"USERNAME $(sed -n -E \"s/^[[:space:]]*user(name)?[[:space:]]*=[[:space:]]*//p\" \"$f\" | tail -n 1)\"; fi": [
+    "CRED \n",
+    0
+   ],
+   "findmnt -rn -t cifs -o SOURCE,TARGET,FSTYPE,OPTIONS 2>/dev/null": [
+    "",
+    1
+   ],
+   "mountpoint -q /mnt/nas && timeout 10 runuser -u lea -- sh -c 'printf \"%s\\n\" a5f0da09d2f23ac6 > /mnt/nas/sre-check-a5f0da09.txt'; true": [
+    "",
+    0
+   ]
+  }
+ },
+ "total": [
+  14.0,
+  0.0
+ ]
+}

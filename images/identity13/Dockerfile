@@ -19,7 +19,9 @@ LABEL org.opencontainers.image.authors="SysResEval"
 #   - FreeRADIUS (+ its LDAP module and radclient / radtest), hostapd (its "wired" driver is the
 #     802.1X authenticator of a Linux switch), wpa_supplicant (wired supplicant) and eapol_test;
 #   - the MIT Kerberos KDC, kadmind and clients, pam_krb5, pam_radius_auth, Apache's
-#     mod_auth_gssapi (SPNEGO), oathtool (TOTP codes).
+#     mod_auth_gssapi (SPNEGO), oathtool (TOTP codes);
+#   - since 1.46, the file services (the file services lab): Samba as a file server, smbclient and
+#     mount.cifs, vsftpd, lftp, tftpd-hpa, tftp-hpa and the iPXE boot files (the last RUN below).
 #
 # Declare the machines like the init ones:
 #
@@ -150,6 +152,48 @@ RUN rm -f /etc/systemd/system/multi-user.target.wants/postfix.service \
         systemctl enable $unit >/dev/null 2>&1 && systemctl disable $unit >/dev/null 2>&1 || exit 1; \
     done \
  && test -z "$(ls /etc/systemd/system/*.wants/ | grep -E 'postfix|dovecot|opendkim|nslcd|radius|hostapd|krb5|wpa_')"
+
+# Since 1.46 (the file services lab, lab/sre/_DRAFT_misc/file-services.py), in a layer of its own so
+# that a host that built the image before reuses the layers above:
+#
+#   - Samba as a file server (smbd, nmbd, pdbedit, smbpasswd, testparm, smbstatus) and its clients
+#     (smbclient, and cifs-utils for mount.cifs, which only a machine of the Kathara engines can
+#     use: the kernel mounts for the root of the host alone);
+#   - vsftpd and the client lftp (FTP over TLS; curl comes from the base13 image);
+#   - tftpd-hpa and its client tftp-hpa;
+#   - the iPXE boot files (/usr/lib/ipxe/undionly.kpxe for a BIOS, ipxe.efi and snponly.efi for
+#     UEFI), which a TFTP server gives to the machines that boot from the network.
+#
+# --no-install-recommends: samba recommends samba-ad-dc, and with it winbind, libnss-winbind and
+# libpam-winbind, which write themselves into nsswitch.conf and PAM (the labs of this image
+# configure both); the domain controller is left to the lab that will need it.  Nothing starts by
+# itself, as above: the systemd links go, the /etc/rc*.d links stay, and the build checks that
+# enable (then disable) works on each unit.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    samba \
+    smbclient \
+    cifs-utils \
+    attr \
+    vsftpd \
+    lftp \
+    tftpd-hpa \
+    tftp-hpa \
+    ipxe \
+ && apt-get clean \
+ && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
+ && rm -f /etc/systemd/system/multi-user.target.wants/smbd.service \
+    /etc/systemd/system/multi-user.target.wants/nmbd.service \
+    /etc/systemd/system/multi-user.target.wants/vsftpd.service \
+    /etc/systemd/system/multi-user.target.wants/tftpd-hpa.service \
+ && for unit in smbd nmbd vsftpd tftpd-hpa; do \
+        systemctl enable $unit >/dev/null 2>&1 && systemctl disable $unit >/dev/null 2>&1 || exit 1; \
+    done \
+ && test -z "$(ls /etc/systemd/system/*.wants/ | grep -E 'smbd|nmbd|samba|winbind|vsftpd|tftpd')" \
+ && ! grep -q -E 'winbind|wins' /etc/nsswitch.conf \
+ && test -f /usr/lib/ipxe/undionly.kpxe \
+ && test -f /usr/lib/ipxe/ipxe.efi \
+ && smbd --version | grep -q "^Version 4\." \
+ && test -x /sbin/mount.cifs
 
 WORKDIR /
 

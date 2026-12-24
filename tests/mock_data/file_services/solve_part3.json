@@ -1,0 +1,296 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"seed\": 1456638775, \"passwords\": {\"alice\": \"Falcon-1889\", \"tessa\": \"Quartz-2421\", \"marco\": \"Cedar-6036\", \"samir\": \"Harbor-1109\", \"lea\": \"Harbor-3566\", \"rosa\": \"Harbor-2973\", \"greta\": \"Copper-1929\", \"bruno\": \"Lagoon-9468\", \"hugo\": \"Willow-8624\"}, \"team_group\": \"studio\", \"team_share\": \"dossiers\", \"public_share\": \"public\", \"member1\": \"alice\", \"member2\": \"tessa\", \"outsider\": \"marco\", \"create_mask\": \"0640\", \"directory_mask\": \"0750\", \"nas_user\": \"samir\", \"nas_volumes\": [[\"vol-75d\", \"Minutes 2024\", \"8fa034cca5d2\"], [\"vol-d2a\", \"Blueprints 2024\", \"898512860ed2\"], [\"vol-4ac\", \"Contracts 2024\", \"d2af414465a7\"]], \"nas_wanted\": 1, \"nas_file\": \"manifest.txt\", \"nas_inbox\": \"deposit\", \"nas_upload\": \"receipt-a657.txt\", \"nas_work\": \"bench\", \"mount_point\": \"/mnt/work\", \"local_user\": \"nadia\", \"local_uid\": 1539, \"file_mode\": \"0600\", \"dir_mode\": \"0700\", \"ftp_user\": \"lea\", \"ftp_name\": \"depot.northwind.test\", \"ftp_upload_dir\": \"incoming\", \"ftp_welcome_token\": \"dd83def7aa5d\", \"ftp_anon_file\": \"catalog.txt\", \"ftp_anon_token\": \"72d11ea987bf\", \"pasv_min\": 47000, \"pasv_max\": 47019, \"ca_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIDDjCCAfagAwIBAgIUJdywe3HxB3dSUSDXrMAewvx3XFEwDQYJKoZIhvcNAQEL\\nBQAwHzEdMBsGA1UEAwwURmlsZSBzZXJ2aWNlcyBsYWIgQ0EwHhcNMjYxMjIzMTcz\\nOTU0WhcNMzYxMjIwMTczOTU0WjAfMR0wGwYDVQQDDBRGaWxlIHNlcnZpY2VzIGxh\\nYiBDQTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALCfGgEneL8ygBeu\\nCG8zR/kHxZWuanTgbVHTMsCNa8EgqQ4pe7Egj9sr8Cf8FGNjKwe2DLUm6XrKIU2/\\nFBoCWZYHxPD5yQemWu6Fg1Knjvzdqt66DyT6k7k4D+IyOmK/Va0hfVvHJy3y0j27\\n6K26nsDG4zaMvy+w6vSb930+Cbq9pDobfiJCQ2H/wo2BMdlKi6o8QlYsCN6vV4hV\\nKMpPXj+V+J2f9W+FVs3vYtbJkOyFaK3BPXyYun1lrWB9EYRHMCdWiunM5zWxRKyS\\ngccQ/6Z0te2T17BxJGkuOSbIrjP8FdGlXNulF7Do3BtmyHx8TnyXzNI+AauHwwPF\\nQYSihBcCAwEAAaNCMEAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAYYw\\nHQYDVR0OBBYEFKqpxLUMiiUNvDkzjSAmcXQwIEv/MA0GCSqGSIb3DQEBCwUAA4IB\\nAQA1b4GdQotQl66UdyjQYghdNZFq1xikLMtPPTZd1fWLuW5NA3UdGu5x4bDrCkg7\\njU2OK0cJgHOflwATkhoOwqGhjxDYDx7gVdAKnjuj2GiAxn5dIPZEVLOCvee03zAY\\nyAyJyeOSN/9fhBi2NQSqYoNo9BycKFNQ6tUe8arispNYWV9K3uvI9Tu9a23oaPzf\\nc8WeZu+jIVUxfq6T4iR8dezAZxkJr2fla3e2fyF2hanDV6T1wM0RLQpEfUIfwyg+\\n3aOIn21LVipiTcJc9sVQGq+/djHDaZG0ObVu3AuB75CBZHuTi5Rzg8kcU0zpqYhW\\n2Mj+kZj7MfYB1tbENQtoojSJ\\n-----END CERTIFICATE-----\\n\", \"ca_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEpAIBAAKCAQEAsJ8aASd4vzKAF64IbzNH+QfFla5qdOBtUdMywI1rwSCpDil7\\nsSCP2yvwJ/wUY2MrB7YMtSbpesohTb8UGgJZlgfE8PnJB6Za7oWDUqeO/N2q3roP\\nJPqTuTgP4jI6Yr9VrSF9W8cnLfLSPbvorbqewMbjNoy/L7Dq9Jv3fT4Jur2kOht+\\nIkJDYf/CjYEx2UqLqjxCViwI3q9XiFUoyk9eP5X4nZ/1b4VWze9i1smQ7IVorcE9\\nfJi6fWWtYH0RhEcwJ1aK6cznNbFErJKBxxD/pnS17ZPXsHEkaS45JsiuM/wV0aVc\\n26UXsOjcG2bIfHxOfJfM0j4Bq4fDA8VBhKKEFwIDAQABAoIBAByEtBg3nWGR7+ji\\n6u25pAdr39V5YisZCc3KgklhDGMUuPdWb2h8T34eLBroswoROyN1m7usWsq+1H3P\\nOpmwg3KcMoqOao1XqRsWZ8vyzj26NRrdhBB+fVfM25O0dIT5TAY2gB1PnN3odVYO\\nf1V96qBJ/OoT89LpiCaTAHUyjTOforbgtqSs4oIljvuq0iB1Le6phzMYFL7c3VDK\\nK5XznK6c2cfsuzVXCfHzaxcXvspFUXCWjE1fKu49BBNUJ5BtLgjAYSG5N+eLEv2g\\nxmjvWdpfOZ04wzxa1TUMmzpwOeDCyFfo1EbUnDDL0tFeD4b0Pk3JuJ4kgF7HIarl\\n348Ks0ECgYEA1pr86Avo9/9yCukc4eJ4LhvGaBJRZChJw5USLD009NkFhdrf9frZ\\nAnsSusQ/Sf5vM6tdKL8/O6khYtFJhNeNUQo/1/+V1TQyZYCZTwL571a6U0qmXtMo\\n9u1PRrBK0GsMe0Ch64qS6LnW3x6/XfOCc0ZKrVfLUdR/+yd1+4WVr2cCgYEA0rCA\\n0UaZX+xZiDI10f1Sbbh4hF5KBwGL8THVrYl+Z/34IDLkTo/b6IAFCDL8UjP/w40P\\nVskrChfDiKC1+KdixOQhcWaBWU41gjWCwNQcak/+Bsrun017ntm9ji+S59+QTxIS\\n32YMWkiAEj9B7uOnO/q9aZsg58oTVW59Lcg5h9ECgYEA1OIMLVfbM1+nzmDucLjK\\nBNsylvxM1vEMM0LGMzJIPPanft/fONAsw0Q5ESIpsgn+X6AHGquUW2dsIe2AY5G7\\nsn9bU7ZK+KL9tyi5a+KE8kHzNTqhDQGk6kYAVRv+Kv918zHrLY9aKhhnqQ+EP/uW\\nFSnOXGPx4evNROQhKm+aS9MCgYEAm3prJYTO7G2zSIGdHACwEo4eSbh3MqJejjhz\\nciPT55QQxlooBx28b+ABVqKhd1wuMzXmiunbXBBbWHkYsI19osSjNVcqvyeq7xLk\\nEb611XKAiKy62U5JmtkePE45P+nIScGRsdBR71IvSMfrtQnEwMtxefxjlQmXqOTn\\ndaCba/ECgYBN/qNEKXrJ856L4MmGRezGInaJvKhE3e75/qodzhJJ8b8gyX7xdbDI\\nAbz5LvqIs2tAnHZpUkBweNBiClTcfS3OGgIQ6hKqLS6BfQQLgfbyuP0kMp01WEs1\\nQ47ckAMp4Iyslll9vUzj5P0qQ0zkYPfO6E9s7uuuL76XI1qK6siMuA==\\n-----END RSA PRIVATE KEY-----\\n\", \"ftp_cert\": \"-----BEGIN CERTIFICATE-----\\nMIIDZDCCAkygAwIBAgIUJY79C7SPO822UR7cHcjYSYxkYccwDQYJKoZIhvcNAQEL\\nBQAwHzEdMBsGA1UEAwwURmlsZSBzZXJ2aWNlcyBsYWIgQ0EwHhcNMjYxMjIzMTcz\\nOTU0WhcNMjcxMjIzMTczOTU0WjAfMR0wGwYDVQQDDBRkZXBvdC5ub3J0aHdpbmQu\\ndGVzdDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAM1oW5yvICBr1wPn\\nSAxs2JvYO2abxlSrYOQO8Bd1XO99ccNvwbUs6JzRyHSXRWJkM5AD1hlss07yOW9Y\\nDLnt0efK2WK90F1ISWp5+gX19aNsFNWphEyIpGBAqhKwz2qbe0413ucdceEOvhuL\\nSvf5ugQQre9/Kl/d/2yDziSPd28mN/zPDE3hS8mIV9Tg7vmqYpa2Mtn0Ghzh0w9d\\nQCzNHADP32wn14YqN0YuVJbTgK5tHF93DnXrLRaAMvr9BfHRdfszB5JqAroptQ3K\\ngCO+uwHGCddlhHJzR6Z+PjTNxetZlVsilT7PZGB8rSyvFV4oiSR4fllKToN2Y2QU\\ndlomO0kCAwEAAaOBlzCBlDAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIFoDAT\\nBgNVHSUEDDAKBggrBgEFBQcDATAfBgNVHREEGDAWghRkZXBvdC5ub3J0aHdpbmQu\\ndGVzdDAdBgNVHQ4EFgQU6LZaolLirc9/v1StOlg0NHqxoJQwHwYDVR0jBBgwFoAU\\nqqnEtQyKJQ28OTONICZxdDAgS/8wDQYJKoZIhvcNAQELBQADggEBAELJEdyOgNUU\\n9MOs4X7P+WFlBDYrn7+/EYYSP2sAO/NlEfwEs7PIkyQATZJCpmgnvgY91ICTnr4h\\nkd4t3JdYKtkN2xre4YPkFlVx8JugrY2a7LqEtnHdRyJ90LSIdMQlKoxrBbIWjluT\\nn0EpO/iu2Uhv7c+a5Bd5q7BFVTa6+JfTWWPE/5jrDhTOyBynIhHpVeywu1YiXKsT\\nUpe96ajtmeC/aqbeKPuLfTG1t/Cm7AI8TW/iR8wP0Yp+3W3NZt3Aaw7BZSaf9QnY\\nPKhRCRhZ+5LvGBdd8G1NP4v8Hvbmu4XVwzNpi1Z932gFxx7id4NsWea6fKw1AmZL\\nUgMufg6CCDI=\\n-----END CERTIFICATE-----\\n\", \"ftp_key\": \"-----BEGIN RSA PRIVATE KEY-----\\nMIIEpQIBAAKCAQEAzWhbnK8gIGvXA+dIDGzYm9g7ZpvGVKtg5A7wF3Vc731xw2/B\\ntSzonNHIdJdFYmQzkAPWGWyzTvI5b1gMue3R58rZYr3QXUhJann6BfX1o2wU1amE\\nTIikYECqErDPapt7TjXe5x1x4Q6+G4tK9/m6BBCt738qX93/bIPOJI93byY3/M8M\\nTeFLyYhX1ODu+apilrYy2fQaHOHTD11ALM0cAM/fbCfXhio3Ri5UltOArm0cX3cO\\ndestFoAy+v0F8dF1+zMHkmoCuim1DcqAI767AcYJ12WEcnNHpn4+NM3F61mVWyKV\\nPs9kYHytLK8VXiiJJHh+WUpOg3ZjZBR2WiY7SQIDAQABAoIBADIa80H4vCL8e1Ih\\n8ELLqFj3uaGxfQM5XOS0uh9WyylGVeJhGATsY/+g8r9yCQRTwfou3WKNT/4Bez4s\\nYcpW912N71I1UCb5E6OMBo++rEFFg52NAM80g7hQ/cuaYrY0IDN3U5zX42gNUxVf\\n+JUdzyDfurYRtJH3Eq/zRO1JK86qOZwjcV3ffxeuT8ceJZroGOyv3MdR4e5Vg35r\\nx6XybUlfIpEGD4Qbdfh3ehLC67T7rweC99aaunnqvknYB98QavXQUTI1Rh8lvGv0\\nzaesvDzfjkyrktlPffk6klh3JD0qgwAL1KYxGyNuUldxRqtbPiVPSg/pRMiArWkL\\n3Xf8XjMCgYEA5zpx9jRd7lttgOjmBVZtvkut/w1Roac3a5TSvE7vaQKPC1Z9sG6a\\nYg3BcS4ZXlP1bE5R/fQUPLHhNQrtKZl0yl6LUtc9Nv/Dn8llUvTFRW1zOsQUs1tq\\nGd5pUoVBITjbr7tA1v0kHJmMpYhsFkoZzLcOIp5buKNg72TWJ9p9Ej8CgYEA42nE\\nnRSbcRuc3rKOj8j0FlY2f3nuJ4YcxoUY/HgCyGHoFSMQ4PVLFeyWEQD1qji4hrmX\\nSINmXN3Cf6VSYJ2A8tYZYLMpI7MZUC2ELUepOZla4otUu1RYm/unCvGKkPrL+eeb\\n6cPOiW6RVF/JOlWP7tplfgUZ7EONZ1nNqtfNQHcCgYEAzWp5hVy+OZtVa5j7h7Bh\\nbBW1bIj7hR2VOWiL0ihZvbM9OrhKjqujUQqhWBe5B7iUpfPqGS51r/nidQnQ6Qzf\\n2Uwmf6ChTDPpKRF0hz7V5bi3DnTVYwUJ/BM/A8VHt+jYGYTDtHpMU3ABp6jLRP3t\\nb5UL5KtEFoJmAiZVrjAGvmcCgYEAh1VVLUmrK4eMNjc6gbTMFVLfAcO1B45XJ4jj\\nkrN0rH0fWRzSGZ3APl7Z+2p/x/oTThG6RuvzicZqzf27ZUW2DE1/Mr3L+LPHl6BO\\nrYec3Gs32+Og3A5Y4RLEmM2fcaHeq2y6q0Xcbor/L6AFJ5Ltoe4UQgeVIrYcu2mE\\n7GuaeQcCgYEApvTqbgjjDr9A61IfdXzZ1SHWiAr5Y1GrBbUOeHJG5PBK/btBRwsh\\nJUyOb0Kt6IE/uEf8UbW6GpvEdtuMewgrNUKESxWv8JQ1ePbZcB581TiMrpheRGkP\\n+ebRo0VTjWn7eYWhlYinMpb5jLgu4VTIe5p+wcKPAYHIJvN6YVv95S8=\\n-----END RSA PRIVATE KEY-----\\n\", \"tftp_root\": \"/srv/boot\", \"bios_file\": \"undionly.kpxe\", \"efi_file\": \"efi/ipxe.efi\", \"http_path\": \"install\", \"script_name\": \"install.ipxe\", \"kernel_name\": \"vmlinuz-6.12.17\", \"initrd_name\": \"initrd-6.12.17.img\", \"boot_token\": \"633f3d45\", \"dhcp_first\": 160, \"dhcp_last\": 189, \"smb_fault\": \"account_disabled\", \"ftp_fault\": \"ftpusers\", \"tftp_fault\": \"port\", \"fix_share\": \"transit\", \"fix_smb_user\": \"rosa\", \"fix_smb_other\": \"greta\", \"fix_ftp_user\": \"bruno\", \"fix_tftp_root\": \"/srv/firmware\", \"fix_tftp_file\": \"phone-23.cfg\", \"vault_share\": \"contracts\", \"vault_user\": \"hugo\", \"ips\": {\"smb1\": \"172.25.130.83/24\", \"nas\": \"172.25.130.35/24\", \"fix1\": \"172.25.130.34/24\", \"vault1\": \"172.25.130.64/24\", \"ws1\": \"172.25.130.29/24\", \"probe\": \"172.25.130.65/24\", \"fw1_office\": \"172.25.130.4/24\", \"fw1_dmz\": \"172.24.245.3/24\", \"ftp1\": \"172.24.245.9/24\", \"boot1\": \"192.168.120.43/24\", \"ws1_boot\": \"192.168.120.53/24\", \"probe_boot\": \"192.168.120.42/24\"}, \"nets\": {\"office\": \"172.25.130.0/24\", \"dmz\": \"172.24.245.0/24\", \"bootnet\": \"192.168.120.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-file-services/lab/sre/_DRAFT_misc/file-services.py\"}}",
+ "outputs": {
+  "boot1 1": {
+   "cat /etc/default/tftpd-hpa 2>/dev/null": [
+    "# /etc/default/tftpd-hpa\n\nTFTP_USERNAME=\"tftp\"\nTFTP_DIRECTORY=\"/srv/tftp\"\nTFTP_ADDRESS=\":69\"\nTFTP_OPTIONS=\"--secure\"\n",
+    0
+   ],
+   "for u in tftpd-hpa nginx; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT tftpd-hpa inactive disabled\nUNIT nginx inactive disabled\n",
+    0
+   ]
+  },
+  "fix1 1": {
+   "printf '%s\\n' 6eaf7c8292f91721 > /srv/firmware/sre-check-6eaf7c82.key; chmod 600 /srv/firmware/sre-check-6eaf7c82.key": [
+    "",
+    0
+   ],
+   "stat -c %a /srv/share/transit 2>/dev/null": [
+    "770\n",
+    0
+   ]
+  },
+  "fix1 2": {
+   "cat /home/bruno/upload/sre-check-28bad725.txt 2>/dev/null": [
+    "",
+    1
+   ]
+  },
+  "fix1 3": {
+   "rm -f /srv/share/transit/sre-check-17e9736c.txt /home/bruno/upload/sre-check-28bad725.txt /srv/firmware/sre-check-6eaf7c82.key": [
+    "",
+    0
+   ]
+  },
+  "ftp1 1": {
+   "for u in vsftpd; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT vsftpd active enabled\n",
+    0
+   ]
+  },
+  "ftp1 2": {
+   "python3 -c 'import socket, errno; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.settimeout(3); s.bind((\"\", 20)); r = s.connect_ex((\"172.25.130.65\", 50021)); print(\"VERDICT\", \"open\" if r == 0 else \"dropped\" if r in (errno.EAGAIN, errno.EWOULDBLOCK, errno.ETIMEDOUT, errno.EINPROGRESS) else \"refused\")'": [
+    "VERDICT dropped\n",
+    0
+   ]
+  },
+  "ftp1 3": {
+   "rm -rf /home/lea/incoming/sre-check-cfe449c3.txt /home/lea/incoming/sre-check-a475bd84.d /srv/ftp/sre-check-938a97e6.d": [
+    "",
+    0
+   ]
+  },
+  "nas 1": {
+   "cat /srv/nas/deposit/receipt-a657.txt 2>/dev/null": [
+    "",
+    1
+   ]
+  },
+  "nas 2": {
+   "cat /srv/nas/bench/sre-check-89700634.txt 2>/dev/null; echo \"OWNER $(stat -c %U /srv/nas/bench/sre-check-89700634.txt 2>/dev/null)\"": [
+    "OWNER \n",
+    0
+   ]
+  },
+  "nas 3": {
+   "rm -f /srv/nas/bench/sre-check-89700634.txt": [
+    "",
+    0
+   ]
+  },
+  "probe 1": {
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/172.24.245.9/22\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "bash -c 'timeout 3 bash -c \"exec 3<>/dev/tcp/172.24.245.9/47026\" >/dev/null 2>&1; echo RC=$?'": [
+    "RC=124\n",
+    0
+   ],
+   "printf \"%s\\n\" 17e9736ce3a63c1b > /tmp/.sre-up; timeout 10 smbclient //172.25.130.34/transit -U rosa%Harbor-2973 -c 'put /tmp/.sre-up sre-check-17e9736c.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "session setup failed: NT_STATUS_ACCOUNT_DISABLED\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" 45c6dc8b18bc5a84 > /tmp/.sre-up; timeout 10 smbclient //172.25.130.83/dossiers -U tessa%Quartz-2421 -c 'put /tmp/.sre-up sre-check-45c6dc8b.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" 6520cdff1104463c > /tmp/.sre-up; timeout 10 smbclient //172.25.130.83/public -N -c 'put /tmp/.sre-up sre-check-6520cdff.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" 65c42abba07c310b > /tmp/.sre-up; timeout 10 smbclient //172.25.130.83/public -U tessa%Quartz-2421 -c 'put /tmp/.sre-up sre-check-65c42abb.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" 6fb2fd731216a5a2 > /tmp/.sre-up; timeout 10 smbclient //172.25.130.83/public -U alice%Falcon-1889 -c 'put /tmp/.sre-up sre-check-6fb2fd73.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "printf \"%s\\n\" ca1a8437fd7fe100 > /tmp/.sre-up; timeout 10 smbclient //172.25.130.83/dossiers -U alice%Falcon-1889 -c 'put /tmp/.sre-up sre-check-ca1a8437.txt; mkdir sre-check-5915abe8.d' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "python3 /usr/local/sbin/pxe_probe.py --json --iface eth1 --wait 3 bios uefi uefi-bc ipxe": [
+    "{\"clients\": {\"bios\": {\"boot\": false, \"filename\": null, \"initrds\": [], \"kernel\": null, \"kernel_args\": \"\", \"kind\": \"bios\", \"loop\": false, \"mac\": \"02:53:52:50:58:10\", \"offer\": {\"bootfile_name\": null, \"broadcast\": null, \"chaddr\": \"02:53:52:50:58:10\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 1.002, \"dns_servers\": [], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": null, \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 600, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 1], \"rebinding_time\": null, \"renewal_time\": null, \"routers\": [], \"server_id\": \"192.168.120.43\", \"siaddr\": \"0.0.0.0\", \"sname\": null, \"src_ip\": \"192.168.120.43\", \"src_mac\": \"6e:1a:1b:c9:1f:b7\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"192.168.120.160\"}, \"offers\": 1, \"problems\": [\"the DHCP offer names no boot file (filename)\"], \"program\": null, \"program_family\": null, \"script\": null, \"server\": \"192.168.120.43\"}, \"ipxe\": {\"boot\": false, \"filename\": null, \"initrds\": [], \"kernel\": null, \"kernel_args\": \"\", \"kind\": \"ipxe\", \"loop\": false, \"mac\": \"02:53:52:50:58:1e\", \"offer\": {\"bootfile_name\": null, \"broadcast\": null, \"chaddr\": \"02:53:52:50:58:1e\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 1.002, \"dns_servers\": [], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": null, \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 600, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 1], \"rebinding_time\": null, \"renewal_time\": null, \"routers\": [], \"server_id\": \"192.168.120.43\", \"siaddr\": \"0.0.0.0\", \"sname\": null, \"src_ip\": \"192.168.120.43\", \"src_mac\": \"6e:1a:1b:c9:1f:b7\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"192.168.120.163\"}, \"offers\": 1, \"problems\": [\"the DHCP offer names no boot file (filename)\"], \"program\": null, \"program_family\": null, \"script\": null, \"server\": \"192.168.120.43\"}, \"uefi\": {\"boot\": false, \"filename\": null, \"initrds\": [], \"kernel\": null, \"kernel_args\": \"\", \"kind\": \"uefi\", \"loop\": false, \"mac\": \"02:53:52:50:58:17\", \"offer\": {\"bootfile_name\": null, \"broadcast\": null, \"chaddr\": \"02:53:52:50:58:17\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 1.002, \"dns_servers\": [], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": null, \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 600, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 1], \"rebinding_time\": null, \"renewal_time\": null, \"routers\": [], \"server_id\": \"192.168.120.43\", \"siaddr\": \"0.0.0.0\", \"sname\": null, \"src_ip\": \"192.168.120.43\", \"src_mac\": \"6e:1a:1b:c9:1f:b7\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"192.168.120.161\"}, \"offers\": 1, \"problems\": [\"the DHCP offer names no boot file (filename)\"], \"program\": null, \"program_family\": null, \"script\": null, \"server\": \"192.168.120.43\"}, \"uefi-bc\": {\"boot\": false, \"filename\": null, \"initrds\": [], \"kernel\": null, \"kernel_args\": \"\", \"kind\": \"uefi-bc\", \"loop\": false, \"mac\": \"02:53:52:50:58:19\", \"offer\": {\"bootfile_name\": null, \"broadcast\": null, \"chaddr\": \"02:53:52:50:58:19\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 1.002, \"dns_servers\": [], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": null, \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 600, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 1], \"rebinding_time\": null, \"renewal_time\": null, \"routers\": [], \"server_id\": \"192.168.120.43\", \"siaddr\": \"0.0.0.0\", \"sname\": null, \"src_ip\": \"192.168.120.43\", \"src_mac\": \"6e:1a:1b:c9:1f:b7\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"192.168.120.162\"}, \"offers\": 1, \"problems\": [\"the DHCP offer names no boot file (filename)\"], \"program\": null, \"program_family\": null, \"script\": null, \"server\": \"192.168.120.43\"}}, \"errors\": [], \"reference\": {\"ipxe-amd64.efi\": \"6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a\", \"ipxe.efi\": \"6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a\", \"ipxe.pxe\": \"2593429c7c5c9cdd9376206c08dd1752fab23693fbf80a2576f44880c9f9f2fa\", \"snponly.efi\": \"9a624b4e05ebc25718a7658356628a352532bd278e7a50465a36ab94a7c4e580\", \"undionly.kkpxe\": \"8ce6d3690140f79892af2f9b30ef0d3c5d5f5c5e1bd92667cc9e8e2ec1e22bac\", \"undionly.kpxe\": \"391bfe580ec9f823d046ee390765d6c389f482b9a8b9fae0f90871cd8ff57828\"}}\n",
+    0
+   ],
+   "python3 /usr/local/sbin/smb_probe.py --capture 172.25.130.64 contracts hugo Willow-8624 sre-check-16d7326f.txt 16d7326fcb9fc0f5": [
+    "{\"error\": null, \"frames\": 34, \"name_seen\": true, \"output\": \"putting file /tmp/.smb_probe_162 as \\\\sre-check-16d7326f.txt (170000.0 kb/s) (average inf kb/s)\\n\", \"plain\": 34, \"text_seen\": true, \"transform\": 0, \"written\": true}\n",
+    0
+   ],
+   "python3 /usr/local/sbin/smb_probe.py 172.25.130.64 --dialects 0202,0210 --timeout 4": [
+    "{\"connected\": true, \"dialect\": \"0210\", \"encryption_capable\": false, \"error\": null, \"ok\": true, \"signing_enabled\": true, \"signing_required\": false, \"status\": \"0x00000000\"}\n",
+    0
+   ],
+   "python3 /usr/local/sbin/smb_probe.py 172.25.130.64 --timeout 4": [
+    "{\"connected\": true, \"dialect\": \"0311\", \"encryption_capable\": true, \"error\": null, \"ok\": true, \"signing_enabled\": true, \"signing_required\": false, \"status\": \"0x00000000\"}\n",
+    0
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 --resolve depot.northwind.test:21:172.24.245.9 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u lea:Harbor-3566 -I -o /tmp/.sre-ftp-body ftp://depot.northwind.test/welcome.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added depot.northwind.test:21:172.24.245.9 to DNS cache\n* Hostname depot.northwind.test was found in DNS cache\n*   Trying 172.24.245.9:21...\n* Connected to depot.northwind.test (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> AUTH SSL\r\n< 234 Proceed with negotiation.\r\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1557 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [512 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [155 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Request CERT (13):\n{ [62 bytes data]\n* TLSv1.3 (IN), TLS handshake, Certificate (11):\n{ [885 bytes data]\n* TLSv1.3 (IN), TLS handshake, CERT verify (15):\n{ [264 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Certificate (11):\n} [8 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / RSASSA-PSS\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n*   Certificate level 0: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n*   Certificate level 1: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n* Connected to depot.northwind.test (172.24.245.9) port 21\n} [5 bytes data]\n> USER lea\r\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n< 331 Please specify the password.\r\n} [5 bytes data]\n> PASS Harbor-3566\r\n{ [5 bytes data]\n< 230 Login successful.\r\n} [5 bytes data]\n> PBSZ 0\r\n{ [5 bytes data]\n< 200 PBSZ set to 0.\r\n} [5 bytes data]\n> PROT P\r\n{ [5 bytes data]\n< 200 PROT now Private.\r\n} [5 bytes data]\n> PWD\r\n{ [5 bytes data]\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n* Request has same path as previous transfer\n} [5 bytes data]\n> MDTM welcome.txt\r\n{ [5 bytes data]\n< 213 20261224173956\r\n} [5 bytes data]\n> TYPE I\r\n{ [5 bytes data]\n< 200 Switching to Binary mode.\r\n} [5 bytes data]\n> SIZE welcome.txt\r\n{ [5 bytes data]\n< 213 13\r\n} [5 bytes data]\n> REST 0\r\n{ [5 bytes data]\n< 350 Restart position accepted (0).\r\n* Remembering we are in dir \"\"\n* Connection #0 to host depot.northwind.test left intact\n@@SRE-FTP-EXIT@@ 0\n@@SRE-FTP-BODY@@\nLast-Modified: Thu, 24 Dec 2026 17:39:56 GMT\r\nContent-Length: 13\r\nAccept-ranges: bytes\r\n",
+    0
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 --resolve depot.northwind.test:21:172.24.245.9 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u lea:Harbor-3566 -Q 'CWD /etc' -I -o /tmp/.sre-ftp-body ftp://depot.northwind.test/welcome.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added depot.northwind.test:21:172.24.245.9 to DNS cache\n* Hostname depot.northwind.test was found in DNS cache\n*   Trying 172.24.245.9:21...\n* Connected to depot.northwind.test (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> AUTH SSL\r\n< 234 Proceed with negotiation.\r\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1557 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [512 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [155 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Request CERT (13):\n{ [62 bytes data]\n* TLSv1.3 (IN), TLS handshake, Certificate (11):\n{ [885 bytes data]\n* TLSv1.3 (IN), TLS handshake, CERT verify (15):\n{ [264 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Certificate (11):\n} [8 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / RSASSA-PSS\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n*   Certificate level 0: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n*   Certificate level 1: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n* Connected to depot.northwind.test (172.24.245.9) port 21\n} [5 bytes data]\n> USER lea\r\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n< 331 Please specify the password.\r\n} [5 bytes data]\n> PASS Harbor-3566\r\n{ [5 bytes data]\n< 230 Login successful.\r\n} [5 bytes data]\n> PBSZ 0\r\n{ [5 bytes data]\n< 200 PBSZ set to 0.\r\n} [5 bytes data]\n> PROT P\r\n{ [5 bytes data]\n< 200 PROT now Private.\r\n} [5 bytes data]\n> PWD\r\n{ [5 bytes data]\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n* Request has same path as previous transfer\n} [5 bytes data]\n> CWD /etc\r\n{ [5 bytes data]\n< 550 Failed to change directory.\r\n* QUOT command failed with 550\n* shutting down connection #0\ncurl: (21) QUOT command failed with 550\n@@SRE-FTP-EXIT@@ 21\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 --resolve depot.northwind.test:21:172.24.245.9 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u lea:Harbor-3566 -Q 'MKD incoming/sre-check-a475bd84.d' -Q 'RMD incoming/sre-check-a475bd84.d' -I -o /tmp/.sre-ftp-body ftp://depot.northwind.test/welcome.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added depot.northwind.test:21:172.24.245.9 to DNS cache\n* Hostname depot.northwind.test was found in DNS cache\n*   Trying 172.24.245.9:21...\n* Connected to depot.northwind.test (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> AUTH SSL\r\n< 234 Proceed with negotiation.\r\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1557 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [512 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [155 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Request CERT (13):\n{ [62 bytes data]\n* TLSv1.3 (IN), TLS handshake, Certificate (11):\n{ [885 bytes data]\n* TLSv1.3 (IN), TLS handshake, CERT verify (15):\n{ [264 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Certificate (11):\n} [8 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / RSASSA-PSS\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n*   Certificate level 0: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n*   Certificate level 1: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n* Connected to depot.northwind.test (172.24.245.9) port 21\n} [5 bytes data]\n> USER lea\r\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n< 331 Please specify the password.\r\n} [5 bytes data]\n> PASS Harbor-3566\r\n{ [5 bytes data]\n< 230 Login successful.\r\n} [5 bytes data]\n> PBSZ 0\r\n{ [5 bytes data]\n< 200 PBSZ set to 0.\r\n} [5 bytes data]\n> PROT P\r\n{ [5 bytes data]\n< 200 PROT now Private.\r\n} [5 bytes data]\n> PWD\r\n{ [5 bytes data]\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n* Request has same path as previous transfer\n} [5 bytes data]\n> MKD incoming/sre-check-a475bd84.d\r\n{ [5 bytes data]\n< 257 \"/incoming/sre-check-a475bd84.d\" created\r\n} [5 bytes data]\n> RMD incoming/sre-check-a475bd84.d\r\n{ [5 bytes data]\n< 250 Remove directory operation successful.\r\n} [5 bytes data]\n> MDTM welcome.txt\r\n{ [5 bytes data]\n< 213 20261224173956\r\n} [5 bytes data]\n> TYPE I\r\n{ [5 bytes data]\n< 200 Switching to Binary mode.\r\n} [5 bytes data]\n> SIZE welcome.txt\r\n{ [5 bytes data]\n< 213 13\r\n} [5 bytes data]\n> REST 0\r\n{ [5 bytes data]\n< 350 Restart position accepted (0).\r\n* Remembering we are in dir \"\"\n* Connection #0 to host depot.northwind.test left intact\n@@SRE-FTP-EXIT@@ 0\n@@SRE-FTP-BODY@@\nLast-Modified: Thu, 24 Dec 2026 17:39:56 GMT\r\nContent-Length: 13\r\nAccept-ranges: bytes\r\n",
+    0
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -I -o /tmp/.sre-ftp-body ftp://172.24.245.9/catalog.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 172.24.245.9:21...\n* Connected to 172.24.245.9 (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER anonymous\r\n< 331 Please specify the password.\r\n> PASS ftp@example.com\r\n< 230 Login successful.\r\n> PWD\r\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n* Request has same path as previous transfer\n> MDTM catalog.txt\r\n< 213 20261224173956\r\n> TYPE I\r\n< 200 Switching to Binary mode.\r\n> SIZE catalog.txt\r\n< 213 13\r\n> REST 0\r\n< 350 Restart position accepted (0).\r\n* Remembering we are in dir \"\"\n* Connection #0 to host 172.24.245.9 left intact\n@@SRE-FTP-EXIT@@ 0\n@@SRE-FTP-BODY@@\nLast-Modified: Thu, 24 Dec 2026 17:39:56 GMT\r\nContent-Length: 13\r\nAccept-ranges: bytes\r\n",
+    0
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -I -o /tmp/.sre-ftp-body ftp://172.25.130.34/ 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 172.25.130.34:21...\n* Connected to 172.25.130.34 (172.25.130.34) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER anonymous\r\n< 331 Please specify the password.\r\n> PASS ftp@example.com\r\n< 530 Login incorrect.\r\n* Access denied: 530\n* closing connection #0\ncurl: (67) Access denied: 530\n@@SRE-FTP-EXIT@@ 67\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -Q 'MKD sre-check-938a97e6.d' -I -o /tmp/.sre-ftp-body ftp://172.24.245.9/catalog.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 172.24.245.9:21...\n* Connected to 172.24.245.9 (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER anonymous\r\n< 331 Please specify the password.\r\n> PASS ftp@example.com\r\n< 230 Login successful.\r\n> PWD\r\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n* Request has same path as previous transfer\n> MKD sre-check-938a97e6.d\r\n< 550 Permission denied.\r\n* QUOT command failed with 550\n* shutting down connection #0\ncurl: (21) QUOT command failed with 550\n@@SRE-FTP-EXIT@@ 21\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -u bruno:Lagoon-9468 -Q 'CWD /etc' -I -o /tmp/.sre-ftp-body ftp://172.25.130.34/ 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 172.25.130.34:21...\n* Connected to 172.25.130.34 (172.25.130.34) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER bruno\r\n< 331 Please specify the password.\r\n> PASS Lagoon-9468\r\n< 530 Login incorrect.\r\n* Access denied: 530\n* closing connection #0\ncurl: (67) Access denied: 530\n@@SRE-FTP-EXIT@@ 67\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 12 --connect-timeout 8 -u lea:Harbor-3566 -I -o /tmp/.sre-ftp-body ftp://172.24.245.9/welcome.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 172.24.245.9:21...\n* Connected to 172.24.245.9 (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER lea\r\n< 530 Non-anonymous sessions must use encryption.\r\n* Access denied: 530\n* closing connection #0\ncurl: (67) Access denied: 530\n@@SRE-FTP-EXIT@@ 67\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 6 --connect-timeout 8 --resolve depot.northwind.test:21:172.24.245.9 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u lea:Harbor-3566 -l -o /tmp/.sre-ftp-body ftp://depot.northwind.test/ 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added depot.northwind.test:21:172.24.245.9 to DNS cache\n* Hostname depot.northwind.test was found in DNS cache\n*   Trying 172.24.245.9:21...\n* Connected to depot.northwind.test (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> AUTH SSL\r\n< 234 Proceed with negotiation.\r\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1557 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [512 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [155 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Request CERT (13):\n{ [62 bytes data]\n* TLSv1.3 (IN), TLS handshake, Certificate (11):\n{ [885 bytes data]\n* TLSv1.3 (IN), TLS handshake, CERT verify (15):\n{ [264 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Certificate (11):\n} [8 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / RSASSA-PSS\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n*   Certificate level 0: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n*   Certificate level 1: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n* Connected to depot.northwind.test (172.24.245.9) port 21\n} [5 bytes data]\n> USER lea\r\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n< 331 Please specify the password.\r\n} [5 bytes data]\n> PASS Harbor-3566\r\n{ [5 bytes data]\n< 230 Login successful.\r\n} [5 bytes data]\n> PBSZ 0\r\n{ [5 bytes data]\n< 200 PBSZ set to 0.\r\n} [5 bytes data]\n> PROT P\r\n{ [5 bytes data]\n< 200 PROT now Private.\r\n} [5 bytes data]\n> PWD\r\n{ [5 bytes data]\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n* Request has same path as previous transfer\n} [5 bytes data]\n> EPSV\r\n* Connect data stream passively\n{ [5 bytes data]\n< 229 Entering Extended Passive Mode (|||47011|)\r\n* Connecting to 172.24.245.9 (172.24.245.9) port 47011\n*   Trying 172.24.245.9:47011...\n* SSL reusing session with ALPN '-'\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1860 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n} [5 bytes data]\n> TYPE A\r\n{ [5 bytes data]\n< 200 Switching to ASCII mode.\r\n} [5 bytes data]\n> NLST\r\n{ [5 bytes data]\n< 150 Here comes the directory listing.\r\n* Maxdownload = -1\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [673 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [161 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / UNDEF\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n* Connected 2nd connection to 172.24.245.9 port 47011\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS alert, close notify (256):\n{ [2 bytes data]\n* TLSv1.3 (OUT), TLS alert, close notify (256):\n} [2 bytes data]\n* abort upload\n{ [0 bytes data]\n* Remembering we are in dir \"\"\n{ [5 bytes data]\n< 226 Directory send OK.\r\n* Connection #0 to host depot.northwind.test left intact\n@@SRE-FTP-EXIT@@ 0\n@@SRE-FTP-BODY@@\nincoming\nwelcome.txt\n",
+    0
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 6 --connect-timeout 8 -P - --disable-eprt -o /tmp/.sre-ftp-body ftp://172.24.245.9/catalog.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 172.24.245.9:21...\n* Connected to 172.24.245.9 (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER anonymous\r\n< 331 Please specify the password.\r\n> PASS ftp@example.com\r\n< 230 Login successful.\r\n> PWD\r\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n* Request has same path as previous transfer\n> PORT 172,25,130,65,128,193\r\n< 200 PORT command successful. Consider using PASV.\r\n* Connect data stream actively\n> TYPE I\r\n< 200 Switching to Binary mode.\r\n> SIZE catalog.txt\r\n< 213 13\r\n> RETR catalog.txt\r\n* Ready to accept data connection from server\n* Connection accepted from server\n* Connected 2nd connection to 172.24.245.9 port 20\n< 150 Opening BINARY mode data connection for catalog.txt (13 bytes).\r\n* Maxdownload = -1\n* Getting file with size: 13\n{ [13 bytes data]\n* abort upload\n{ [0 bytes data]\n* Remembering we are in dir \"\"\n< 226 Transfer complete.\r\n* Connection #0 to host 172.24.245.9 left intact\n@@SRE-FTP-EXIT@@ 0\n@@SRE-FTP-BODY@@\n72d11ea987bf\n",
+    0
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 6 --connect-timeout 8 -l -o /tmp/.sre-ftp-body ftp://172.24.245.9/ 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 172.24.245.9:21...\n* Connected to 172.24.245.9 (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER anonymous\r\n< 331 Please specify the password.\r\n> PASS ftp@example.com\r\n< 230 Login successful.\r\n> PWD\r\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n* Request has same path as previous transfer\n> EPSV\r\n* Connect data stream passively\n< 229 Entering Extended Passive Mode (|||47019|)\r\n* Connecting to 172.24.245.9 (172.24.245.9) port 47019\n*   Trying 172.24.245.9:47019...\n* Connected 2nd connection to 172.24.245.9 port 47019\n> TYPE A\r\n< 200 Switching to ASCII mode.\r\n> NLST\r\n< 150 Here comes the directory listing.\r\n* Maxdownload = -1\n{ [13 bytes data]\n* abort upload\n{ [0 bytes data]\n* Remembering we are in dir \"\"\n< 226 Directory send OK.\r\n* Connection #0 to host 172.24.245.9 left intact\n@@SRE-FTP-EXIT@@ 0\n@@SRE-FTP-BODY@@\ncatalog.txt\n",
+    0
+   ],
+   "rm -f /tmp/.sre-ftp-body; printf \"%s\\n\" 28bad725f50c9c67 > /tmp/.sre-up; curl -sS -v -m 6 --connect-timeout 8 -u bruno:Lagoon-9468 -T /tmp/.sre-up -o /tmp/.sre-ftp-body ftp://172.25.130.34/upload/sre-check-28bad725.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "*   Trying 172.25.130.34:21...\n* Connected to 172.25.130.34 (172.25.130.34) port 21\n< 220 (vsFTPd 3.0.5)\r\n> USER bruno\r\n< 331 Please specify the password.\r\n> PASS Lagoon-9468\r\n< 530 Login incorrect.\r\n* Access denied: 530\n* closing connection #0\ncurl: (67) Access denied: 530\n@@SRE-FTP-EXIT@@ 67\n@@SRE-FTP-BODY@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; printf \"%s\\n\" cfe449c3fd9a11ae > /tmp/.sre-up; curl -sS -v -m 6 --connect-timeout 8 --resolve depot.northwind.test:21:172.24.245.9 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u lea:Harbor-3566 -T /tmp/.sre-up -o /tmp/.sre-ftp-body ftp://depot.northwind.test/incoming/sre-check-cfe449c3.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added depot.northwind.test:21:172.24.245.9 to DNS cache\n* Hostname depot.northwind.test was found in DNS cache\n*   Trying 172.24.245.9:21...\n* Connected to depot.northwind.test (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> AUTH SSL\r\n< 234 Proceed with negotiation.\r\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1557 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [512 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [155 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Request CERT (13):\n{ [62 bytes data]\n* TLSv1.3 (IN), TLS handshake, Certificate (11):\n{ [885 bytes data]\n* TLSv1.3 (IN), TLS handshake, CERT verify (15):\n{ [264 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Certificate (11):\n} [8 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / RSASSA-PSS\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n*   Certificate level 0: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n*   Certificate level 1: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n* Connected to depot.northwind.test (172.24.245.9) port 21\n} [5 bytes data]\n> USER lea\r\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n< 331 Please specify the password.\r\n} [5 bytes data]\n> PASS Harbor-3566\r\n{ [5 bytes data]\n< 230 Login successful.\r\n} [5 bytes data]\n> PBSZ 0\r\n{ [5 bytes data]\n< 200 PBSZ set to 0.\r\n} [5 bytes data]\n> PROT P\r\n{ [5 bytes data]\n< 200 PROT now Private.\r\n} [5 bytes data]\n> PWD\r\n{ [5 bytes data]\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n} [5 bytes data]\n> CWD incoming\r\n{ [5 bytes data]\n< 250 Directory successfully changed.\r\n} [5 bytes data]\n> EPSV\r\n* Connect data stream passively\n{ [5 bytes data]\n< 229 Entering Extended Passive Mode (|||47001|)\r\n* Connecting to 172.24.245.9 (172.24.245.9) port 47001\n*   Trying 172.24.245.9:47001...\n* SSL reusing session with ALPN '-'\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1860 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n} [5 bytes data]\n> TYPE I\r\n{ [5 bytes data]\n< 200 Switching to Binary mode.\r\n} [5 bytes data]\n> STOR sre-check-cfe449c3.txt\r\n{ [5 bytes data]\n< 150 Ok to send data.\r\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [673 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [161 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / UNDEF\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n* Connected 2nd connection to 172.24.245.9 port 47001\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS alert, close notify (256):\n} [2 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS alert, close notify (256):\n{ [2 bytes data]\n* upload completely sent off: 17 bytes\n* Remembering we are in dir \"incoming/\"\n{ [5 bytes data]\n< 226 Transfer complete.\r\n* Connection #0 to host depot.northwind.test left intact\n@@SRE-FTP-EXIT@@ 0\n@@SRE-FTP-BODY@@\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://172.25.130.34//etc/passwd 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (28) Operation timed out after 6002 milliseconds with 0 bytes received\n@@SRE-TFTP-EXIT@@ 28\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://172.25.130.34/phone-23.cfg 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (28) Operation timed out after 6002 milliseconds with 0 bytes received\n@@SRE-TFTP-EXIT@@ 28\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://192.168.120.43//etc/passwd 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (28) Operation timed out after 6002 milliseconds with 0 bytes received\n@@SRE-TFTP-EXIT@@ 28\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://192.168.120.43/efi/ipxe.efi 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (28) Operation timed out after 6002 milliseconds with 0 bytes received\n@@SRE-TFTP-EXIT@@ 28\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://192.168.120.43/undionly.kpxe 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (28) Operation timed out after 6002 milliseconds with 0 bytes received\n@@SRE-TFTP-EXIT@@ 28\n",
+    0
+   ],
+   "sha256sum /usr/lib/ipxe/undionly.kpxe /usr/lib/ipxe/ipxe.efi 2>/dev/null": [
+    "391bfe580ec9f823d046ee390765d6c389f482b9a8b9fae0f90871cd8ff57828  /usr/lib/ipxe/undionly.kpxe\n6095eb23f4173674a3dc124a2a6d3cdeed514172793306a10d525f57b97cdc6a  /usr/lib/ipxe/ipxe.efi\n",
+    0
+   ],
+   "timeout 10 smbclient -g -L //172.25.130.83 -U alice%Falcon-1889 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "timeout 10 smbclient //172.25.130.34/transit -U greta%Copper-1929 -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "tree connect failed: NT_STATUS_ACCESS_DENIED\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "timeout 10 smbclient //172.25.130.83/dossiers -N -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "timeout 10 smbclient //172.25.130.83/dossiers -U marco%Cedar-6036 -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ]
+  },
+  "probe 2": {
+   "rm -f /tmp/.sre-down; timeout 10 smbclient //172.25.130.83/dossiers -U tessa%Quartz-2421 -c 'get sre-check-ca1a8437.txt /tmp/.sre-down' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-down; timeout 10 smbclient //172.25.130.83/public -N -c 'get sre-check-d970c134.txt /tmp/.sre-down' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null": [
+    "do_connect: Connection to 172.25.130.83 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-ftp-body; curl -sS -v -m 6 --connect-timeout 8 --resolve depot.northwind.test:21:172.24.245.9 --ssl-reqd --cacert /etc/ssl/lab-ca.pem -u lea:Harbor-3566 -o /tmp/.sre-ftp-body ftp://depot.northwind.test/incoming/sre-check-cfe449c3.txt 2>&1; echo \"@@SRE-FTP-EXIT@@ $?\"; echo \"@@SRE-FTP-BODY@@\"; cat /tmp/.sre-ftp-body 2>/dev/null": [
+    "* Added depot.northwind.test:21:172.24.245.9 to DNS cache\n* Hostname depot.northwind.test was found in DNS cache\n*   Trying 172.24.245.9:21...\n* Connected to depot.northwind.test (172.24.245.9) port 21\n< 220 (vsFTPd 3.0.5)\r\n> AUTH SSL\r\n< 234 Proceed with negotiation.\r\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1557 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [512 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [155 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Request CERT (13):\n{ [62 bytes data]\n* TLSv1.3 (IN), TLS handshake, Certificate (11):\n{ [885 bytes data]\n* TLSv1.3 (IN), TLS handshake, CERT verify (15):\n{ [264 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Certificate (11):\n} [8 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / RSASSA-PSS\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n*   Certificate level 0: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n*   Certificate level 1: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption\n* Connected to depot.northwind.test (172.24.245.9) port 21\n} [5 bytes data]\n> USER lea\r\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n< 331 Please specify the password.\r\n} [5 bytes data]\n> PASS Harbor-3566\r\n{ [5 bytes data]\n< 230 Login successful.\r\n} [5 bytes data]\n> PBSZ 0\r\n{ [5 bytes data]\n< 200 PBSZ set to 0.\r\n} [5 bytes data]\n> PROT P\r\n{ [5 bytes data]\n< 200 PROT now Private.\r\n} [5 bytes data]\n> PWD\r\n{ [5 bytes data]\n< 257 \"/\" is the current directory\r\n* Entry path is '/'\n} [5 bytes data]\n> CWD incoming\r\n{ [5 bytes data]\n< 250 Directory successfully changed.\r\n} [5 bytes data]\n> EPSV\r\n* Connect data stream passively\n{ [5 bytes data]\n< 229 Entering Extended Passive Mode (|||47000|)\r\n* Connecting to 172.24.245.9 (172.24.245.9) port 47000\n*   Trying 172.24.245.9:47000...\n* SSL reusing session with ALPN '-'\n} [5 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [1860 bytes data]\n*  CAfile: /etc/ssl/lab-ca.pem\n*  CApath: /etc/ssl/certs\n} [5 bytes data]\n> TYPE I\r\n{ [5 bytes data]\n< 200 Switching to Binary mode.\r\n} [5 bytes data]\n> SIZE sre-check-cfe449c3.txt\r\n{ [5 bytes data]\n< 213 17\r\n} [5 bytes data]\n> RETR sre-check-cfe449c3.txt\r\n{ [5 bytes data]\n< 150 Opening BINARY mode data connection for sre-check-cfe449c3.txt (17 bytes).\r\n* Maxdownload = -1\n* Getting file with size: 17\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [88 bytes data]\n* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):\n} [1 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Client hello (1):\n} [673 bytes data]\n* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):\n{ [1 bytes data]\n* TLSv1.3 (IN), TLS handshake, Server hello (2):\n{ [161 bytes data]\n* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):\n{ [10 bytes data]\n* TLSv1.3 (IN), TLS handshake, Finished (20):\n{ [52 bytes data]\n* TLSv1.3 (OUT), TLS handshake, Finished (20):\n} [52 bytes data]\n* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / secp256r1 / UNDEF\n* Server certificate:\n*  subject: CN=depot.northwind.test\n*  start date: Dec 23 17:39:54 2026 GMT\n*  expire date: Dec 23 17:39:54 2027 GMT\n*  subjectAltName: host \"depot.northwind.test\" matched cert's \"depot.northwind.test\"\n*  issuer: CN=File services lab CA\n*  SSL certificate verify ok.\n* Connected 2nd connection to 172.24.245.9 port 47000\n{ [5 bytes data]\n* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):\n{ [265 bytes data]\n* TLSv1.3 (IN), TLS alert, close notify (256):\n{ [2 bytes data]\n* TLSv1.3 (OUT), TLS alert, close notify (256):\n} [2 bytes data]\n* abort upload\n{ [0 bytes data]\n* Remembering we are in dir \"incoming/\"\n{ [5 bytes data]\n< 226 Transfer complete.\r\n* Connection #0 to host depot.northwind.test left intact\n@@SRE-FTP-EXIT@@ 0\n@@SRE-FTP-BODY@@\ncfe449c3fd9a11ae\n",
+    0
+   ],
+   "rm -f /tmp/.sre-tftp-file; curl -sS -m 6 -o /tmp/.sre-tftp-file tftp://172.25.130.34/sre-check-6eaf7c82.key 2>&1; echo \"@@SRE-TFTP-EXIT@@ $?\"; [ -f /tmp/.sre-tftp-file ] && echo \"FILE $(sha256sum < /tmp/.sre-tftp-file | cut -d\" \" -f1) $(stat -c %s /tmp/.sre-tftp-file)\"; rm -f /tmp/.sre-tftp-file": [
+    "curl: (28) Operation timed out after 6002 milliseconds with 0 bytes received\n@@SRE-TFTP-EXIT@@ 28\n",
+    0
+   ]
+  },
+  "smb1 1": {
+   "d=$(testparm -s --section-name=public --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && [ -d \"$d\" ] && printf \"%s\\n\" d970c13463ef81a6 > \"$d\"/sre-check-d970c134.txt && chmod 644 \"$d\"/sre-check-d970c134.txt; true": [
+    "",
+    0
+   ],
+   "for u in smbd; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT smbd inactive disabled\n",
+    0
+   ],
+   "pdbedit -L 2>/dev/null": [
+    "",
+    0
+   ]
+  },
+  "smb1 2": {
+   "d=$(testparm -s --section-name=dossiers --parameter-name=path 2>/dev/null | tail -n 1); echo \"STAT $(stat -c \"%U %G %a\" \"$d\"/sre-check-5915abe8.d 2>/dev/null)\"": [
+    "STAT \n",
+    0
+   ],
+   "d=$(testparm -s --section-name=dossiers --parameter-name=path 2>/dev/null | tail -n 1); echo \"STAT $(stat -c \"%U %G %a\" \"$d\"/sre-check-ca1a8437.txt 2>/dev/null)\"": [
+    "STAT \n",
+    0
+   ]
+  },
+  "smb1 3": {
+   "d=$(testparm -s --section-name=dossiers --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && rm -rf \"$d\"/sre-check-ca1a8437.txt \"$d\"/sre-check-45c6dc8b.txt \"$d\"/sre-check-5915abe8.d; true": [
+    "",
+    0
+   ],
+   "d=$(testparm -s --section-name=public --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && rm -rf \"$d\"/sre-check-d970c134.txt \"$d\"/sre-check-6fb2fd73.txt \"$d\"/sre-check-65c42abb.txt \"$d\"/sre-check-6520cdff.txt; true": [
+    "",
+    0
+   ]
+  },
+  "ws1 1": {
+   "cat /etc/fstab 2>/dev/null": [
+    "# UNCONFIGURED FSTAB FOR BASE SYSTEM\n",
+    0
+   ],
+   "cat /root/manifest.txt 2>/dev/null": [
+    "",
+    1
+   ],
+   "f=$(awk -v t=/mnt/work '$1 !~ /^#/ && $2 == t && $3 == \"cifs\" { o = $4 } END { print o }' /etc/fstab 2>/dev/null | tr \",\" \"\\n\" | sed -n -E \"s/^cred(entials)?=//p\" | tail -n 1); echo \"CRED $f\"; if [ -n \"$f\" ] && [ -f \"$f\" ]; then echo \"STAT $(stat -c \"%U %G %a\" \"$f\")\"; echo \"USERNAME $(sed -n -E \"s/^[[:space:]]*user(name)?[[:space:]]*=[[:space:]]*//p\" \"$f\" | tail -n 1)\"; fi": [
+    "CRED \n",
+    0
+   ],
+   "findmnt -rn -t cifs -o SOURCE,TARGET,FSTYPE,OPTIONS 2>/dev/null": [
+    "",
+    1
+   ],
+   "mountpoint -q /mnt/work && timeout 10 runuser -u nadia -- sh -c 'printf \"%s\\n\" 8970063416e11b97 > /mnt/work/sre-check-89700634.txt'; true": [
+    "",
+    0
+   ]
+  }
+ },
+ "total": [
+  16.0,
+  0.0
+ ]
+}

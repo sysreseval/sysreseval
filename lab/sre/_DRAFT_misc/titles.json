@@ -16,6 +16,7 @@
     "docker.py": 147,
     "dos.py": 9,
     "evpn-mpls.py": 116,
+    "file-services.py": 79,
     "forward-proxy.py": 23,
     "ipsec.py": 53,
     "ipv6.py": 22,
@@ -79,6 +80,10 @@
     "wireguard.py": 42
   },
   "@engines": {
+    "file-services.py": [
+      "kathara",
+      "kathara-kvm"
+    ],
     "nfs.py": [
       "kathara",
       "kathara-kvm"
@@ -162,6 +167,9 @@
     ],
     "evpn-mpls.py": [
       "fr",
+      "en"
+    ],
+    "file-services.py": [
       "en"
     ],
     "forward-proxy.py": [
@@ -671,6 +679,9 @@
   "nfs.py": {
     "en": "NFS: network file sharing",
     "fr": "NFS : partage de fichiers en réseau"
+  },
+  "file-services.py": {
+    "en": "File services: Samba, FTP and TFTP / PXE"
   },
   "mail1.py": {
     "en": "SMTP and IMAP: electronic mail with Postfix",

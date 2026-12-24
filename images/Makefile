@@ -24,6 +24,10 @@ VERSION_devops13 := 1.44
 # observability13 1.43: Grafana, Loki, Alloy, otelcol and Jaeger for the observability lab
 # (lab/sre/_DRAFT_misc/observability.py), FROM monitoring13; nothing is built FROM observability13
 VERSION_observability13 := 1.43
+# identity13 1.46: Samba as a file server, smbclient, cifs-utils, vsftpd, lftp, tftpd-hpa, tftp-hpa
+# and the iPXE boot files for the file services lab (lab/sre/_DRAFT_misc/file-services.py), and the
+# /etc/rc*.d links of its mail and AAA units kept (2026-12-23); nothing is built FROM identity13
+VERSION_identity13 := 1.46
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 base12 init12
 

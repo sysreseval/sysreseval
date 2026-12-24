@@ -10,7 +10,14 @@
 #         "interfaces": {"eth0": [query, ...], ...}}
 # query = {"id": "dyn", "type": "discover" | "request", "chaddr": "02:53:52:00:00:01",
 #          "lease": 4000000, "requested": "192.0.2.77", "secs": 10, "hostname": "sonde",
-#          "late": false}
+#          "late": false,
+#          "options": [[60, "505845436c69656e74"], [93, "0007"]], "parameters": [1, 3, 66, 67]}
+#
+# "options" adds options to the query (code, value in hexadecimal: the vendor class, the
+# architecture and the user class of a PXE client, see lib/pxe_probe.py); "parameters" replaces
+# the list of the options asked for (option 55).  A reply also carries what a network boot
+# reads: "siaddr" (next-server), "file" and "sname" (the BOOTP fields, null when option 52 says
+# they hold options), "tftp_server_name" (option 66), "bootfile_name" (option 67).
 #
 # Every query is broadcast from the interface's own MAC address with the BOOTP broadcast
 # flag set, so that the replies are broadcast too and can be read without owning `chaddr`.
@@ -62,13 +69,21 @@ def _checksum(data):
     return (~total) & 0xffff
 
 
+def _text(raw):
+    """The text of a BOOTP field or of a text option: up to the first NUL."""
+    return raw.split(b'\x00', 1)[0].decode(errors='replace')
+
+
 def build_request(src_mac, chaddr, xid, msg_type='discover', lease=None, requested=None,
-                  secs=DEFAULT_SECS, hostname=None):
+                  secs=DEFAULT_SECS, hostname=None, options=None, parameters=None):
     """Return the Ethernet frame of a broadcast DHCPDISCOVER / DHCPREQUEST.
 
     src_mac is the Ethernet source, chaddr the client hardware address of the BOOTP header
-    (they may differ: servers identify the client by chaddr).
+    (they may differ: servers identify the client by chaddr).  *options* are more options,
+    ``(code, bytes)`` pairs written after the standard ones; *parameters* replaces the list of
+    the options asked for (option 55).
     """
+    extra, parameters = options or (), bytes(parameters) if parameters is not None else PARAMETER_REQUEST_LIST
     options = bytes([53, 1, QUERY_TYPES[msg_type]])
     if hostname:
         name = hostname.encode()[:63]
@@ -77,7 +92,9 @@ def build_request(src_mac, chaddr, xid, msg_type='discover', lease=None, request
         options += bytes([50, 4]) + socket.inet_aton(requested)
     if lease is not None:
         options += bytes([51, 4]) + struct.pack('!I', int(lease))
-    options += bytes([55, len(PARAMETER_REQUEST_LIST)]) + PARAMETER_REQUEST_LIST
+    for code, value in extra:
+        options += bytes([int(code), len(value)]) + bytes(value)
+    options += bytes([55, len(parameters)]) + parameters
     options += b'\xff'
 
     bootp = struct.pack('!BBBBIHH4s4s4s4s16s64s128s',
@@ -153,6 +170,8 @@ def parse_reply(frame):
             'msg_type': None, 'server_id': None, 'subnet_mask': None, 'routers': [], 'dns_servers': [],
             'domain_name': None, 'broadcast': None, 'lease_time': None, 'renewal_time': None,
             'rebinding_time': None, 'message': None, 'classless_routes': [], 'options': [],
+            'sname': _text(bootp[44:108]) or None, 'file': _text(bootp[108:236]) or None,
+            'tftp_server_name': None, 'bootfile_name': None,
         }
         opts = bootp[240:]
         i = 0
@@ -193,6 +212,15 @@ def parse_reply(frame):
                 reply['message'] = value.rstrip(b'\x00').decode(errors='replace')
             elif code == 121:
                 reply['classless_routes'] = _classless_routes(value)
+            elif code == 66:
+                reply['tftp_server_name'] = _text(value) or None
+            elif code == 67:
+                reply['bootfile_name'] = _text(value) or None
+            elif code == 52 and length == 1:        # overload: these fields hold options, no name
+                if value[0] & 1:
+                    reply['file'] = None
+                if value[0] & 2:
+                    reply['sname'] = None
         return reply
     except (struct.error, IndexError, OSError):
         return None
@@ -218,7 +246,9 @@ def _probe_interface(iface, queries, wait, late_wait, replies, errors):
             by_xid[xid] = str(q.get('id'))
             frames[bool(q.get('late'))].append(build_request(
                 src_mac, q['chaddr'], xid, msg_type=q.get('type', 'discover'), lease=q.get('lease'),
-                requested=q.get('requested'), secs=q.get('secs', DEFAULT_SECS), hostname=q.get('hostname')))
+                requested=q.get('requested'), secs=q.get('secs', DEFAULT_SECS), hostname=q.get('hostname'),
+                options=[(int(code), bytes.fromhex(value)) for code, value in q.get('options') or ()],
+                parameters=q.get('parameters')))
 
         def exchange(to_send, duration):
             start = time.monotonic()
@@ -242,7 +272,7 @@ def _probe_interface(iface, queries, wait, late_wait, replies, errors):
         exchange(frames[False], wait)
         if frames[True]:
             exchange(frames[True], late_wait)
-    except (OSError, KeyError, ValueError) as e:
+    except (OSError, KeyError, ValueError, TypeError) as e:
         errors.append(f"{iface}: {type(e).__name__}: {e}")
     finally:
         sock.close()
