@@ -483,8 +483,8 @@ def parse_args():
                              help=_('emit a list of {name, title} objects, '
                                     'reading translated titles from per-directory titles.json'))
     parser_list.add_argument('--include-exam-only', dest='include_exam_only', action='store_true',
-                             help=_('also list the exam-only labs (a name holding _EXAM_, _OLD_, _DRAFT_ or '
-                                    '_TESTS_; privileged only)'))
+                             help=_('also list the exam-only labs (a name holding _EXAM_, _OLD_, _DRAFT_, '
+                                    '_TESTS_ or _HIDDEN_; privileged only)'))
     parser_list.add_argument('--with-readmes', dest='with_readmes', action='store_true',
                              help=_('with --with-titles: also give the README.md / README.<lang>.md texts of '
                                     'the directories listed'))

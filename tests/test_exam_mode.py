@@ -783,7 +783,7 @@ def main():
                 print(f"Using exam test lab: {lab}")
                 break
     if lab is None:
-        skip = ["srelab", "__", "_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_"]
+        skip = ["srelab", "__", "_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_", "_HIDDEN_"]
         for p in sorted(lab_dir.rglob("*.py")):
             rel = p.relative_to(lab_dir)
             if not any(s in str(rel) for s in skip):

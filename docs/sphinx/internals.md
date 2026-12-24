@@ -175,7 +175,7 @@ A method of the Kathara engine runs with the privileges its caller set up: the c
 | `terminal_font_size` | `12` | Default terminal font size (pt) |
 | `terminal_color_scheme` | `"theme"` | Default colours of the GUI terminals: `"theme"` (black on white in the light theme, white on black in the dark one), `"black_on_white"` or `"white_on_black"` |
 | `interface_theme` | `"light"` | Default theme of the GUI: `"light"`, `"dark"` or `"system"` (the colour scheme of the desktop) |
-| `exam_only_affix` | `["_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_"]` | Name substrings that hide labs from `sre list` |
+| `exam_only_affix` | `["_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_", "_HIDDEN_"]` | Name substrings that hide labs from `sre list` |
 | `authorized_src_dir` | `['/opt/sre/lab', '/home/etudiant']` | Allowed lab source directories |
 | `default_network_mode` | `"hub"` | Type of switch of a network that declares no `mode` (`network_modes`: `hub`, `switch`, `managed`) |
 | `switch_user_commands` | `("help", "port/print", "port/setvlan", "vlan/create", …)` | Console commands a student may run on a managed switch; any other is refused in user mode |

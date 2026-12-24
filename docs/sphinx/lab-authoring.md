@@ -3175,7 +3175,7 @@ The name of a lab is its path relative to the tree, with the `.py` of a file lab
 
 ### Exam-only labs
 
-A lab whose name, or the name of any directory above it, contains `_EXAM_`, `_OLD_`, `_DRAFT_` or `_TESTS_` (`params.exam_only_affix`) is left out of `sre list` and of both pickers, and the directory is not even walked. It stays usable by the privileged commands (`sre start s4/ssh_EXAM_final.py`, `sre check`) and by `sre set-exam --labs`, which is how an exam lab stays invisible until the exam starts, and how a draft stays out of the students' sight: see [Exam-only labs](exam.md#exam-only-labs).
+A lab whose name, or the name of any directory above it, contains `_EXAM_`, `_OLD_`, `_DRAFT_`, `_TESTS_` or `_HIDDEN_` (`params.exam_only_affix`) is left out of `sre list` and of both pickers, and the directory is not even walked. It stays usable by the privileged commands (`sre start s4/ssh_EXAM_final.py`, `sre check`) and by `sre set-exam --labs`, which is how an exam lab stays invisible until the exam starts, and how a draft stays out of the students' sight: see [Exam-only labs](exam.md#exam-only-labs).
 
 ### Titles: `sre make-titles` and `titles.json`
 

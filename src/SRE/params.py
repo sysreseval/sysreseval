@@ -890,7 +890,7 @@ pdf_mono_font_files = {
     'B': fontdir + "/DejaVuSansMono-Bold.ttf",
 }
 
-exam_only_affix = ["_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_"]
+exam_only_affix = ["_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_", "_HIDDEN_"]
 
 exam_json_name = "exam.json"
 exam_json_keyword = "exam_json"

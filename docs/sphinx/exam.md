@@ -177,7 +177,7 @@ can keep them running afterwards — for instance to re-run a corrected version 
 
 ## Exam-only labs
 
-Lab names containing any substring from `params.exam_only_affix = ["_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_"]` are hidden from `sysreseval`'s lab picker. 
+Lab names containing any substring from `params.exam_only_affix = ["_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_", "_HIDDEN_"]` are hidden from `sysreseval`'s lab picker. 
 This is how you keep an exam lab invisible until it appears in `exam.json`:
 
 - `/opt/sre/lab/s4/ssh_EXAM_final.py` — hidden from listings, but allowed in `--labs`.

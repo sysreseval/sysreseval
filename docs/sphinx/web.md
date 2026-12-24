@@ -1341,7 +1341,7 @@ participant on the project keep their own events, marked `participant=1`.
 The **Exams** page of the instructors (`/exams`, the link in the header) programs the exams of
 the web site. An exam is a title, an **audience** (logins and/or groups of any kind of the
 Groups page: a department, a directory group, a custom group), the **labs** to do (the exam-only
-labs, whose names hold `_EXAM_`, `_OLD_`, `_DRAFT_` or `_TESTS_`, are offered here and nowhere
+labs, whose names hold `_EXAM_`, `_OLD_`, `_DRAFT_`, `_TESTS_` or `_HIDDEN_`, are offered here and nowhere
 else; each lab may name a preset of its `Flavor` class, as `sre set-exam --labs lab:preset`
 does, and a lab without one starts with the flavor its directory gives it, if any), a **duration** and/or a **window** (`start_after`, `end_before`; no start time = the exam
 starts when created, for each student as soon as they log in), two delays before the start — the

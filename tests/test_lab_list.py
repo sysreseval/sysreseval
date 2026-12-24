@@ -76,6 +76,14 @@ class TestExamOnlyFiltering:
         (tmp_lab_dir / '_DRAFT_tp' / 'srelab.py').touch()
         assert '_DRAFT_tp' not in get_lab_list()
 
+    def test_hidden_dir_and_file_excluded_by_default(self, tmp_lab_dir):
+        (tmp_lab_dir / '_HIDDEN_tp' / 'inner').mkdir(parents=True)
+        (tmp_lab_dir / '_HIDDEN_tp' / 'inner' / 'srelab.py').touch()
+        (tmp_lab_dir / 'lab_HIDDEN_.py').touch()
+        (tmp_lab_dir / 'lab.py').touch()
+        assert get_lab_list() == ['lab.py']
+        assert sorted(get_lab_list(include_exam_only_labs=True)) == ['_HIDDEN_tp/inner', 'lab.py', 'lab_HIDDEN_.py']
+
     def test_exam_file_excluded_by_default(self, tmp_lab_dir):
         (tmp_lab_dir / 'lab_EXAM_.py').touch()
         assert 'lab_EXAM_.py' not in get_lab_list()
