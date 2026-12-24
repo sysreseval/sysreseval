@@ -127,6 +127,7 @@
     "en": "*** Works in progress: various projects not yet completed and tested (some maybe bogus and/or incompletes)",
     "fr": "*** travaux en cours : divers projets non encore finalisés et testés (certains peuvent être buggés et/ou incomplets)"
   },
+  "_HIDDEN_with_numerical_grades": null,
   "@subtitle linux-admin": {
     "en": "Linux system administration",
     "fr": "Administration système Linux"
