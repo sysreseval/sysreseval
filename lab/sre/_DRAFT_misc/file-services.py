@@ -8,8 +8,8 @@ of a network boot (DHCP boot options by client, TFTP, iPXE, HTTP), then the repa
 services that each have one fault. Bonus: an SMB server that only speaks SMB 3, signed and
 encrypted.
 
-English first (``default_language = "en"``, ``_TRANSLATIONS = {}``). No form: every point is read
-on a machine or measured by the hidden machine ``probe``, which plays the clients.
+English first (``default_language = "en"``), its French in ``_TRANSLATIONS['fr']``. No form: every
+point is read on a machine or measured by the hidden machine ``probe``, which plays the clients.
 
 Machines (image ``identity13``, version 1.46 or later):
 
@@ -88,7 +88,7 @@ from web_hosting import parse_units, units_cmd
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("File services: Samba, FTP and TFTP / PXE")
+title = tr("File services: Samba, FTP and TFTP / PXE", fr="Services de fichiers : Samba, FTP et TFTP / PXE")
 shared_path = False
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -1219,33 +1219,40 @@ class NetScheme(NetScheme0):
         self.file("vault1", samba.SMB_CONF, vault_conf(d, hardened=True))
         self.cmd("vault1", ENABLE_QUIETLY.format(unit=samba.SMBD_UNIT))
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the accounts and the two shares of smb1)"))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the accounts and the two shares of smb1)",
+                                                  fr="Partie 1 : solution (les comptes et les deux partages de smb1)"))
     def solve_part1(self):
         self._solve_part1()
 
     @sre_state(user_allowed=False,
-               description=tr("Part 2: solution (the file fetched and sent back, the permanent mount of ws1)"))
+               description=tr("Part 2: solution (the file fetched and sent back, the permanent mount of ws1)",
+                              fr="Partie 2 : solution (le fichier récupéré et renvoyé, le montage permanent de ws1)"))
     def solve_part2(self):
         self._solve_part2()
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (vsftpd on ftp1, the firewall of fw1)"))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (vsftpd on ftp1, the firewall of fw1)",
+                                                  fr="Partie 3 : solution (vsftpd sur ftp1, le pare-feu de fw1)"))
     def solve_part3(self):
         self._solve_part3()
 
     @sre_state(user_allowed=False,
-               description=tr("Part 4: solution (TFTP, the DHCP boot options and the HTTP files of boot1)"))
+               description=tr("Part 4: solution (TFTP, the DHCP boot options and the HTTP files of boot1)",
+                              fr="Partie 4 : solution (TFTP, les options de démarrage DHCP et les fichiers HTTP de boot1)"))
     def solve_part4(self):
         self._solve_part4()
 
-    @sre_state(user_allowed=False, description=tr("Part 5: solution (the three services of fix1 repaired)"))
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (the three services of fix1 repaired)",
+                                                  fr="Partie 5 : solution (les trois services de fix1 réparés)"))
     def solve_part5(self):
         self._solve_part5()
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (vault1 hardened)"))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (vault1 hardened)",
+                                                  fr="Bonus : solution (vault1 durci)"))
     def solve_bonus(self):
         self._solve_bonus()
 
-    @sre_state(user_allowed=False, description=tr("Reference solution: every part and the bonus."))
+    @sre_state(user_allowed=False, description=tr("Reference solution: every part and the bonus.",
+                                                  fr="Solution de référence : toutes les parties et le bonus."))
     def final(self):
         """Every grade element at its maximum, bonus included (the lab has no form)."""
         self._solve_part1()
@@ -2382,5 +2389,1954 @@ passes too with this client, which accepts the encryption the server asks for.
                                description=tr("vault1: the session of a default client is encrypted on the wire"))
 
 
-# English first: the French comes later as _TRANSLATIONS['fr'] = {english: french}.
-_TRANSLATIONS = {}
+# English first: the English tr() texts stay the source, their French is _TRANSLATIONS['fr'] = {english: french}.
+_TRANSLATIONS = {'fr': {
+    "File services: Samba, FTP and TFTP / PXE": "Services de fichiers : Samba, FTP et TFTP / PXE",
+    "**Contents**\n": """**Sommaire**
+""",
+    "Three ways to hand out files": "Trois façons de distribuer des fichiers",
+    """
+A site rarely has one file service. Each of the three protocols of this lab answers a different
+need, and they have little in common:
+
+| protocol | transport | who uses it | authentication | what it gives |
+|----------|-----------|-------------|----------------|---------------|
+| **SMB** (Samba, Windows shares) | TCP 445 | workstations, all day long | accounts, per share | a file system: open, lock, modify in place |
+| **FTP** / **FTPS** | TCP 21 + one more connection per transfer | partners, scripts, devices | accounts or anonymous | whole files sent or fetched |
+| **TFTP** | UDP 69 | firmware: a PC that boots, a phone, a switch | none | whole small files, read only in practice |
+
+SMB is what a user sees as a network drive. FTP survives where a partner or a device knows nothing
+else; its design (two connections) makes it the classic victim of firewalls. TFTP is so small that
+it fits in the ROM of a network card: it is how a machine without any system gets its first file.
+
+The machines of the lab run Debian 13: Samba 4.22, vsftpd 3.0.5, tftpd-hpa 5.2, iPXE 1.21, the ISC
+DHCP server 4.4 and nginx 1.30. None of these services starts by itself: `systemctl enable --now
+<unit>` starts one now and at every boot, `systemctl restart <unit>` makes it read its
+configuration again, and `systemctl status <unit>` or `journalctl -u <unit>` say why it did not
+start.
+""": """
+Un site a rarement un seul service de fichiers. Chacun des trois protocoles de ce TP répond à un
+besoin différent, et ils ont peu de points communs :
+
+| protocole | transport | qui l'utilise | authentification | ce qu'il offre |
+|----------|-----------|-------------|----------------|---------------|
+| **SMB** (Samba, partages Windows) | TCP 445 | les postes de travail, à longueur de journée | des comptes, partage par partage | un système de fichiers : ouvrir, verrouiller, modifier sur place |
+| **FTP** / **FTPS** | TCP 21 + une connexion de plus par transfert | des partenaires, des scripts, des équipements | des comptes ou l'accès anonyme | des fichiers entiers envoyés ou récupérés |
+| **TFTP** | UDP 69 | des micrologiciels (*firmware*) : un PC qui démarre, un téléphone, un commutateur | aucune | de petits fichiers entiers, en lecture seule dans la pratique |
+
+SMB est ce qu'un utilisateur voit comme un lecteur réseau. FTP survit là où un partenaire ou un
+équipement ne connaît rien d'autre ; sa conception (deux connexions) en fait la victime classique des
+pare-feux. TFTP est si petit qu'il tient dans la ROM d'une carte réseau : c'est ainsi qu'une machine
+sans aucun système obtient son premier fichier.
+
+Les machines du TP tournent sous Debian 13 : Samba 4.22, vsftpd 3.0.5, tftpd-hpa 5.2, iPXE 1.21, le
+serveur DHCP de l'ISC 4.4 et nginx 1.30. Aucun de ces services ne démarre de lui-même :
+`systemctl enable --now <unité>` en démarre un tout de suite et à chaque démarrage de la machine,
+`systemctl restart <unité>` lui fait relire sa configuration, et `systemctl status <unité>` ou
+`journalctl -u <unité>` disent pourquoi il n'a pas démarré.
+""",
+    "Samba: the server and its accounts": "Samba : le serveur et ses comptes",
+    """
+Samba's file server is the daemon `smbd` (unit `smbd`). Everything is in `/etc/samba/smb.conf`:
+a `[global]` section for the server, then one section per **share**, whose name is what the
+clients see:
+
+```
+[global]
+   workgroup = WORKGROUP
+   server role = standalone server
+   map to guest = bad user
+
+[accounts]
+   comment = Book-keeping
+   path = /srv/samba/accounts
+   read only = no
+```
+
+- `testparm -s` checks the file and prints what Samba understood (the parameters left at their
+  default are not printed); `testparm -s --section-name=accounts --parameter-name=path` prints one
+  value. Run it after each change, then `systemctl restart smbd`.
+- A parameter has synonyms and opposites: `read only = no`, `writable = yes` and `writeable = yes`
+  say the same thing.
+
+**An SMB account is a Unix account plus a Samba password.** The password of `/etc/shadow` is of no
+use to Samba, which keeps its own base:
+
+```
+useradd -m mona                 # the Unix account must exist first
+smbpasswd -a mona               # adds it to Samba's base and asks for its SMB password
+pdbedit -L -v                   # the accounts Samba knows, with their flags
+smbpasswd -d mona               # disables the account for SMB (-e enables it again)
+```
+
+In a script the password is given twice on the standard input: `(echo 'S3cret'; echo 'S3cret') |
+smbpasswd -s -a mona`. A group is an ordinary Unix group (`groupadd sales`, `usermod -aG sales
+mona`); Samba reads the groups of an account when a session opens, so a session that is already
+open does not see a new membership.
+""": """
+Le serveur de fichiers de Samba est le démon `smbd` (unité `smbd`). Tout est dans
+`/etc/samba/smb.conf` : une section `[global]` pour le serveur, puis une section par **partage**,
+dont le nom est celui que voient les clients :
+
+```
+[global]
+   workgroup = WORKGROUP
+   server role = standalone server
+   map to guest = bad user
+
+[accounts]
+   comment = Book-keeping
+   path = /srv/samba/accounts
+   read only = no
+```
+
+- `testparm -s` vérifie le fichier et affiche ce que Samba a compris (les paramètres laissés à leur
+  valeur par défaut ne sont pas affichés) ; `testparm -s --section-name=accounts --parameter-name=path`
+  affiche une seule valeur. Lancez-le après chaque modification, puis `systemctl restart smbd`.
+- Un paramètre a des synonymes et des contraires : `read only = no`, `writable = yes` et
+  `writeable = yes` disent la même chose.
+
+**Un compte SMB est un compte Unix plus un mot de passe Samba.** Le mot de passe de `/etc/shadow` ne
+sert à rien pour Samba, qui tient sa propre base :
+
+```
+useradd -m mona                 # le compte Unix doit d'abord exister
+smbpasswd -a mona               # l'ajoute à la base de Samba et demande son mot de passe SMB
+pdbedit -L -v                   # les comptes que Samba connaît, avec leurs drapeaux
+smbpasswd -d mona               # désactive le compte pour SMB (-e le réactive)
+```
+
+Dans un script, le mot de passe est donné deux fois sur l'entrée standard :
+`(echo 'S3cret'; echo 'S3cret') | smbpasswd -s -a mona`. Un groupe est un groupe Unix ordinaire
+(`groupadd sales`, `usermod -aG sales mona`) ; Samba lit les groupes d'un compte à l'ouverture d'une
+session : une session déjà ouverte ne voit donc pas une nouvelle appartenance.
+""",
+    "Samba: who may do what in a share": "Samba : qui peut faire quoi dans un partage",
+    """
+Two layers decide, and **both must agree**: what `smb.conf` allows, then the Unix permissions of
+the directory, checked for the Unix account of the session.
+
+| parameter of a share | meaning |
+|----------------------|---------|
+| `valid users = mona, @sales` | only these accounts (`@name`: the members of a group) may connect; without it, every account may |
+| `read only = yes` (the default) | nobody writes, except the accounts of `write list` |
+| `write list = mona, @sales` | these accounts write even when the share is read only |
+| `guest ok = yes` | a session without account is accepted, as the Unix account `nobody` |
+| `force group = sales` | whatever is created belongs to this group, whoever creates it |
+| `create mask = 0660` | the permission bits a new **file** may keep (default `0744`) |
+| `directory mask = 0770` | the same for a new **directory** (default `0755`) |
+| `browseable = no` | the share is not listed (it still exists) |
+
+- A **guest** is a session that gave no account. `map to guest = bad user` (in `[global]`, set in
+  Debian's file) turns a login with an unknown account into a guest; a known account with a wrong
+  password is refused. A guest only enters the shares that say `guest ok = yes`.
+- The directory needs the matching Unix rights: for a share written by a group, the usual recipe
+  is `chgrp sales <dir>` and `chmod 2770 <dir>` (the `2` is setgid: what is created inside takes
+  the group of the directory), or `force group`. For a share that one account writes and everyone
+  reads, that account owns the directory (`chown`) and the mode is `755`.
+- `create mask` removes bits, it never adds one: `0660` gives `rw-rw----`, `0640` gives
+  `rw-r-----`.
+
+The same refusal can therefore have two causes. Samba's log (`/var/log/samba/log.smbd` and one
+file per client, `log.<name>`) and `smbstatus` (the open sessions, their account, their protocol
+version, whether they are signed or encrypted) tell which.
+""": """
+Deux couches décident, et **les deux doivent être d'accord** : ce que `smb.conf` autorise, puis les
+permissions Unix du répertoire, vérifiées pour le compte Unix de la session.
+
+| paramètre d'un partage | signification |
+|----------------------|---------|
+| `valid users = mona, @sales` | seuls ces comptes (`@nom` : les membres d'un groupe) peuvent se connecter ; sans lui, tous les comptes le peuvent |
+| `read only = yes` (la valeur par défaut) | personne n'écrit, sauf les comptes de `write list` |
+| `write list = mona, @sales` | ces comptes écrivent même quand le partage est en lecture seule |
+| `guest ok = yes` | une session sans compte est acceptée, sous le compte Unix `nobody` |
+| `force group = sales` | tout ce qui est créé appartient à ce groupe, quel que soit celui qui le crée |
+| `create mask = 0660` | les bits de permission qu'un nouveau **fichier** peut garder (par défaut `0744`) |
+| `directory mask = 0770` | la même chose pour un nouveau **répertoire** (par défaut `0755`) |
+| `browseable = no` | le partage n'est pas listé (il existe toujours) |
+
+- Un **invité** est une session qui n'a donné aucun compte. `map to guest = bad user` (dans
+  `[global]`, présent dans le fichier de Debian) transforme en invité une connexion faite avec un
+  compte inconnu ; un compte connu avec un mauvais mot de passe est refusé. Un invité n'entre que
+  dans les partages qui disent `guest ok = yes`.
+- Le répertoire doit avoir les droits Unix correspondants : pour un partage où un groupe écrit, la
+  recette habituelle est `chgrp sales <répertoire>` et `chmod 2770 <répertoire>` (le `2` est le bit
+  setgid : ce qui est créé à l'intérieur prend le groupe du répertoire), ou `force group`. Pour un
+  partage où un seul compte écrit et que tout le monde lit, ce compte est propriétaire du répertoire
+  (`chown`) et le mode est `755`.
+- `create mask` retire des bits, il n'en ajoute jamais : `0660` donne `rw-rw----`, `0640` donne
+  `rw-r-----`.
+
+Un même refus peut donc avoir deux causes. Le journal de Samba (`/var/log/samba/log.smbd` et un
+fichier par client, `log.<nom>`) et `smbstatus` (les sessions ouvertes, leur compte, leur version du
+protocole, si elles sont signées ou chiffrées) disent laquelle.
+""",
+    "The SMB clients: smbclient": "Les clients SMB : smbclient",
+    """
+`smbclient` is to SMB what `ftp` is to FTP, a client that needs no mount:
+
+```
+smbclient -L //srv -U mona              # the list of the shares (name, type, comment)
+smbclient //srv/accounts -U mona        # an interactive session: ls, cd, get, put, mkdir, del, exit
+smbclient //srv/accounts -U 'mona%S3cret' -c 'put report.txt; ls'     # commands given on the line
+smbclient //srv/public -N               # no password: a guest session
+```
+
+`get <remote> [<local>]` fetches a file, `put <local> [<remote>]` sends one. The messages name the
+step that failed:
+
+| message | where it stopped |
+|---------|------------------|
+| `Connection to srv failed (Error NT_STATUS_CONNECTION_REFUSED)` | nothing listens on port 445: `smbd` is not running |
+| `session setup failed: NT_STATUS_LOGON_FAILURE` | the account or its SMB password (`smbpasswd -a`, `pdbedit -L`) |
+| `session setup failed: NT_STATUS_ACCOUNT_DISABLED` | the account is disabled (`smbpasswd -e`) |
+| `tree connect failed: NT_STATUS_BAD_NETWORK_NAME` | no share of that name, or its `path` does not exist |
+| `tree connect failed: NT_STATUS_ACCESS_DENIED` | the account is known but the share refuses it (`valid users`) |
+| `NT_STATUS_ACCESS_DENIED opening remote file` | the share is read only for this account, or the Unix permissions refuse |
+""": """
+`smbclient` est à SMB ce que `ftp` est à FTP, un client qui se passe de montage :
+
+```
+smbclient -L //srv -U mona              # la liste des partages (nom, type, commentaire)
+smbclient //srv/accounts -U mona        # une session interactive : ls, cd, get, put, mkdir, del, exit
+smbclient //srv/accounts -U 'mona%S3cret' -c 'put report.txt; ls'     # des commandes données sur la ligne
+smbclient //srv/public -N               # pas de mot de passe : une session d'invité
+```
+
+`get <distant> [<local>]` récupère un fichier, `put <local> [<distant>]` en envoie un. Les messages
+nomment l'étape qui a échoué :
+
+| message | où cela s'est arrêté |
+|---------|------------------|
+| `Connection to srv failed (Error NT_STATUS_CONNECTION_REFUSED)` | rien n'écoute sur le port 445 : `smbd` ne tourne pas |
+| `session setup failed: NT_STATUS_LOGON_FAILURE` | le compte ou son mot de passe SMB (`smbpasswd -a`, `pdbedit -L`) |
+| `session setup failed: NT_STATUS_ACCOUNT_DISABLED` | le compte est désactivé (`smbpasswd -e`) |
+| `tree connect failed: NT_STATUS_BAD_NETWORK_NAME` | aucun partage de ce nom, ou son `path` n'existe pas |
+| `tree connect failed: NT_STATUS_ACCESS_DENIED` | le compte est connu mais le partage le refuse (`valid users`) |
+| `NT_STATUS_ACCESS_DENIED opening remote file` | le partage est en lecture seule pour ce compte, ou les permissions Unix refusent |
+""",
+    "A share mounted on Linux: mount.cifs": "Un partage monté sous Linux : mount.cifs",
+    """
+The kernel mounts a share like any file system, with the helper `mount.cifs` (package
+`cifs-utils`); the type is `cifs`:
+
+```
+mount -t cifs //srv/accounts /mnt/data -o username=mona,uid=1200,gid=1200,file_mode=0640,dir_mode=0750
+```
+
+The server does not know the Unix accounts of the client: **every file of the mount is shown
+with one owner, one group and one pair of modes**, chosen by the client with `uid=`, `gid=`
+(a name or a number), `file_mode=` and `dir_mode=`. On the server, everything is done as the one
+SMB account of the mount.
+
+A permanent mount is a line of `/etc/fstab`. The password does not belong there (the file is
+readable by everyone): it goes into a **credentials file** that only root reads.
+
+```
+# /root/.smb-accounts   (chmod 600)
+username=mona
+password=S3cret
+
+# /etc/fstab
+//srv/accounts  /mnt/data  cifs  credentials=/root/.smb-accounts,uid=1200,gid=1200,file_mode=0640,dir_mode=0750,_netdev,nofail  0  0
+```
+
+`_netdev` tells the system that the mount needs the network, `nofail` that a boot must not stop
+when the server is away. `mount -a` mounts what `/etc/fstab` lists and is the test of a new line;
+`findmnt -t cifs` shows the mounted shares with their options, `umount <dir>` releases one. The
+mount point must exist (`mkdir -p`).
+""": """
+Le noyau monte un partage comme n'importe quel système de fichiers, à l'aide du programme
+`mount.cifs` (paquet `cifs-utils`) ; le type est `cifs` :
+
+```
+mount -t cifs //srv/accounts /mnt/data -o username=mona,uid=1200,gid=1200,file_mode=0640,dir_mode=0750
+```
+
+Le serveur ne connaît pas les comptes Unix du client : **tous les fichiers du montage sont montrés
+avec un seul propriétaire, un seul groupe et une seule paire de modes**, choisis par le client avec
+`uid=`, `gid=` (un nom ou un numéro), `file_mode=` et `dir_mode=`. Sur le serveur, tout est fait sous
+l'unique compte SMB du montage.
+
+Un montage permanent est une ligne de `/etc/fstab`. Le mot de passe n'y a pas sa place (le fichier
+est lisible par tout le monde) : il va dans un **fichier d'identifiants** que seul root peut lire.
+
+```
+# /root/.smb-accounts   (chmod 600)
+username=mona
+password=S3cret
+
+# /etc/fstab
+//srv/accounts  /mnt/data  cifs  credentials=/root/.smb-accounts,uid=1200,gid=1200,file_mode=0640,dir_mode=0750,_netdev,nofail  0  0
+```
+
+`_netdev` indique au système que le montage a besoin du réseau, `nofail` qu'un démarrage ne doit pas
+s'arrêter quand le serveur est absent. `mount -a` monte ce que liste `/etc/fstab` et sert à tester
+une nouvelle ligne ; `findmnt -t cifs` montre les partages montés avec leurs options,
+`umount <répertoire>` en démonte un. Le point de montage doit exister (`mkdir -p`).
+""",
+    "SMB versions, signing and encryption": "Versions de SMB, signature et chiffrement",
+    """
+SMB has **dialects**, negotiated when a connection opens: SMB 1 (obsolete and dangerous, refused
+by Samba's defaults), SMB 2.0.2 and 2.1, SMB 3.0, 3.0.2 and 3.1.1. Two protections exist:
+
+- **signing**: each message carries a signature computed with the key of the session. The
+  content is still readable, but nobody on the path can change it or inject a message;
+- **encryption** (SMB 3 only): the messages travel inside an encrypted envelope, the *transform
+  header*. On the wire, a normal SMB 2 / 3 message starts with the bytes `FE 53 4D 42` (`\\xfeSMB`),
+  an encrypted one with `FD 53 4D 42`: file names and contents are no longer readable.
+
+On the server, in `[global]`:
+
+| parameter | values | effect |
+|-----------|--------|--------|
+| `server min protocol` | `SMB2`, `SMB3_00`, `SMB3_11`... (`SMB3` means `SMB3_11`) | the oldest dialect accepted |
+| `server signing` | `default`, `mandatory` | `mandatory`: a client that does not sign is refused |
+| `server smb encrypt` | `default`, `desired`, `required` | `required`: every session is encrypted; a client that cannot is refused |
+
+To see what a session really uses: `smbstatus` on the server (columns *Protocol Version*,
+*Encryption*, *Signing*), and on the client a capture, `tcpdump -i eth0 -w /tmp/smb.pcap port 445`
+during a transfer, read with `tshark -r /tmp/smb.pcap -Y smb2`: in clear, the commands and the
+file names are listed; encrypted, only *Encrypted SMB3* lines follow the session setup.
+`smbclient -m SMB2` limits the client to SMB 2: the way to check that a server refuses it.
+""": """
+SMB a des **dialectes**, négociés à l'ouverture d'une connexion : SMB 1 (obsolète et dangereux,
+refusé par les réglages par défaut de Samba), SMB 2.0.2 et 2.1, SMB 3.0, 3.0.2 et 3.1.1. Deux
+protections existent :
+
+- la **signature** : chaque message porte une signature calculée avec la clé de la session. Le
+  contenu reste lisible, mais personne sur le chemin ne peut le modifier ni injecter un message ;
+- le **chiffrement** (SMB 3 seulement) : les messages circulent dans une enveloppe chiffrée, le
+  *transform header*. Sur le réseau, un message SMB 2 / 3 normal commence par les octets
+  `FE 53 4D 42` (`\\xfeSMB`), un message chiffré par `FD 53 4D 42` : les noms et le contenu des
+  fichiers ne sont plus lisibles.
+
+Sur le serveur, dans `[global]` :
+
+| paramètre | valeurs | effet |
+|-----------|--------|--------|
+| `server min protocol` | `SMB2`, `SMB3_00`, `SMB3_11`... (`SMB3` signifie `SMB3_11`) | le plus ancien dialecte accepté |
+| `server signing` | `default`, `mandatory` | `mandatory` : un client qui ne signe pas est refusé |
+| `server smb encrypt` | `default`, `desired`, `required` | `required` : toute session est chiffrée ; un client qui n'en est pas capable est refusé |
+
+Pour voir ce qu'une session utilise réellement : `smbstatus` sur le serveur (colonnes
+*Protocol Version*, *Encryption*, *Signing*), et sur le client une capture,
+`tcpdump -i eth0 -w /tmp/smb.pcap port 445` pendant un transfert, lue avec
+`tshark -r /tmp/smb.pcap -Y smb2` : en clair, les commandes et les noms de fichiers sont listés ;
+avec le chiffrement, seules des lignes *Encrypted SMB3* suivent l'ouverture de la session.
+`smbclient -m SMB2` limite le client à SMB 2 : c'est le moyen de vérifier qu'un serveur le refuse.
+""",
+    "FTP: one connection for the commands, one per transfer": "FTP : une connexion pour les commandes, une par transfert",
+    """
+An FTP client opens a **control connection** to port 21 and keeps it: commands go one way
+(`USER`, `PASS`, `CWD`, `RETR`, `STOR`...), three-digit replies come back (`230` logged in, `530`
+login refused, `550` file operation refused, `226` transfer complete). Each listing and each file
+travels on a **second connection**, opened for it:
+
+- **passive mode** (the default of every modern client): the client sends `PASV` or `EPSV`, the
+  server answers with a port it has just opened (`227` or `229`), and the **client** connects to
+  it. A server behind a firewall should take these ports in a known range;
+- **active mode**: the client opens a port and sends its address with `PORT`; the **server**
+  connects back to it, from its port 20. A firewall on the path sees an incoming connection to an
+  unpredictable port.
+
+`curl` is a convenient test client, since `-v` prints the whole dialogue:
+
+```
+curl -v ftp://srv/notes.txt                    # anonymous download, passive
+curl -v -u mona:S3cret ftp://srv/              # the listing of an account's directory
+curl -v -u mona:S3cret -T report.txt ftp://srv/incoming/      # upload into a directory
+curl -v -P - ftp://srv/notes.txt               # active mode: the server connects back
+```
+""": """
+Un client FTP ouvre une **connexion de contrôle** vers le port 21 et la garde : les commandes vont
+dans un sens (`USER`, `PASS`, `CWD`, `RETR`, `STOR`...), des réponses à trois chiffres reviennent
+(`230` authentifié, `530` authentification refusée, `550` opération sur un fichier refusée, `226`
+transfert terminé). Chaque liste de fichiers et chaque fichier passe par une **seconde connexion**,
+ouverte pour l'occasion :
+
+- le **mode passif** (le mode par défaut de tous les clients modernes) : le client envoie `PASV` ou `EPSV`,
+  le serveur répond par un port qu'il vient d'ouvrir (`227` ou `229`), et c'est le **client** qui s'y
+  connecte. Un serveur derrière un pare-feu devrait prendre ces ports dans une plage connue ;
+- le **mode actif** : le client ouvre un port et envoie son adresse avec `PORT` ; c'est le
+  **serveur** qui s'y connecte en retour, depuis son port 20. Un pare-feu sur le chemin voit une
+  connexion entrante vers un port imprévisible.
+
+`curl` est un client de test commode, puisque `-v` affiche tout le dialogue :
+
+```
+curl -v ftp://srv/notes.txt                    # téléchargement anonyme, en mode passif
+curl -v -u mona:S3cret ftp://srv/              # la liste du répertoire d'un compte
+curl -v -u mona:S3cret -T report.txt ftp://srv/incoming/      # envoi dans un répertoire
+curl -v -P - ftp://srv/notes.txt               # mode actif : le serveur se connecte en retour
+```
+""",
+    "vsftpd": "vsftpd",
+    """
+`/etc/vsftpd.conf` holds one `option=value` per line, **without any space around `=`** (a line
+with a space is an error that stops the server). The main options:
+
+| option | meaning |
+|--------|---------|
+| `listen=YES`, `listen_ipv6=NO` | a stand-alone IPv4 server (Debian's file listens on IPv6, which also takes IPv4) |
+| `local_enable=YES` | the Unix accounts may log in, with their Unix password |
+| `write_enable=YES` | commands that change files are allowed (upload, delete, mkdir) |
+| `chroot_local_user=YES` | an account is locked in its home directory, which it sees as `/` |
+| `anonymous_enable=YES` | logins `anonymous` / `ftp` without password, in the home of the user `ftp` (`/srv/ftp`), read only unless told otherwise |
+| `pasv_min_port=`, `pasv_max_port=` | the range of the passive data ports |
+
+Three checks of Debian's vsftpd surprise the first time:
+
+- the login goes through PAM (`/etc/pam.d/vsftpd`): an account listed in `/etc/ftpusers` is
+  refused, and so is an account whose shell is not in `/etc/shells` (`/usr/sbin/nologin` is not).
+  Both give `530 Login incorrect`;
+- with `chroot_local_user=YES`, vsftpd **refuses a home directory that its owner can write**:
+  `500 OOPS: vsftpd: refusing to run with writable root inside chroot()`. The home is made
+  read-only (`chmod a-w`) and the uploads go into a sub-directory that the account owns; or
+  `allow_writeable_chroot=YES` accepts the risk;
+- the server reads its file at start only: `systemctl restart vsftpd` after a change. Transfers
+  are logged in `/var/log/vsftpd.log`.
+""": """
+`/etc/vsftpd.conf` contient une `option=valeur` par ligne, **sans aucun espace autour de `=`** (une
+ligne avec un espace est une erreur qui arrête le serveur). Les principales options :
+
+| option | signification |
+|--------|---------|
+| `listen=YES`, `listen_ipv6=NO` | un serveur IPv4 autonome (le fichier de Debian écoute en IPv6, ce qui prend aussi IPv4) |
+| `local_enable=YES` | les comptes Unix peuvent s'authentifier, avec leur mot de passe Unix |
+| `write_enable=YES` | les commandes qui modifient des fichiers sont autorisées (envoi, suppression, mkdir) |
+| `chroot_local_user=YES` | un compte est enfermé dans son répertoire personnel, qu'il voit comme `/` |
+| `anonymous_enable=YES` | connexions sous les noms `anonymous` / `ftp` sans mot de passe, dans le répertoire personnel de l'utilisateur `ftp` (`/srv/ftp`), en lecture seule sauf indication contraire |
+| `pasv_min_port=`, `pasv_max_port=` | la plage des ports de données passifs |
+
+Trois vérifications du vsftpd de Debian surprennent la première fois :
+
+- l'authentification passe par PAM (`/etc/pam.d/vsftpd`) : un compte listé dans `/etc/ftpusers` est
+  refusé, de même qu'un compte dont le shell n'est pas dans `/etc/shells` (`/usr/sbin/nologin` n'y
+  est pas). Les deux donnent `530 Login incorrect` ;
+- avec `chroot_local_user=YES`, vsftpd **refuse un répertoire personnel où son propriétaire peut
+  écrire** : `500 OOPS: vsftpd: refusing to run with writable root inside chroot()`. On met le
+  répertoire personnel en lecture seule (`chmod a-w`) et les fichiers envoyés vont dans un
+  sous-répertoire qui appartient au compte ; ou bien `allow_writeable_chroot=YES` accepte le risque ;
+- le serveur ne lit son fichier qu'au démarrage : `systemctl restart vsftpd` après une
+  modification. Les transferts sont journalisés dans `/var/log/vsftpd.log`.
+""",
+    "FTPS: FTP inside TLS": "FTPS : FTP dans TLS",
+    """
+Plain FTP sends the password in clear. **Explicit FTPS** keeps port 21: the client sends `AUTH
+TLS`, the server answers `234`, and the control connection becomes a TLS session before any
+login; `PROT P` then asks for encrypted data connections too. (It is not SFTP, which is a
+sub-system of SSH and shares nothing with FTP.)
+
+```
+ssl_enable=YES
+rsa_cert_file=/etc/ssl/certs/srv.pem
+rsa_private_key_file=/etc/ssl/private/srv.key
+force_local_logins_ssl=YES      # an account must log in inside TLS: in clear it gets 530
+force_local_data_ssl=YES        # and its transfers are encrypted
+allow_anon_ssl=NO               # anonymous sessions stay in clear
+```
+
+The client checks the certificate like a browser: signed by an authority it trusts, for the name
+it asked for.
+
+```
+curl -v --ssl-reqd --cacert ca.pem -u mona:S3cret ftp://files.example.net/
+lftp -e 'set ftp:ssl-force true; set ssl:ca-file ca.pem; ls; bye' -u mona,S3cret files.example.net
+```
+
+`--ssl-reqd` makes curl give up when the server offers no TLS (without it, curl would go on in
+clear). `lftp` tries again for ever when something fails: `set net:max-retries 1` makes it stop.
+""": """
+Le FTP simple envoie le mot de passe en clair. Le **FTPS explicite** garde le port 21 : le client
+envoie `AUTH TLS`, le serveur répond `234`, et la connexion de contrôle devient une session TLS avant
+toute authentification ; `PROT P` demande ensuite que les connexions de données soient chiffrées elles
+aussi. (Ce n'est pas SFTP, qui est un sous-système de SSH et n'a rien de commun avec FTP.)
+
+```
+ssl_enable=YES
+rsa_cert_file=/etc/ssl/certs/srv.pem
+rsa_private_key_file=/etc/ssl/private/srv.key
+force_local_logins_ssl=YES      # un compte doit s'authentifier dans TLS : en clair il reçoit 530
+force_local_data_ssl=YES        # et ses transferts sont chiffrés
+allow_anon_ssl=NO               # les sessions anonymes restent en clair
+```
+
+Le client vérifie le certificat comme le fait un navigateur : signé par une autorité à laquelle il
+fait confiance, pour le nom qu'il a demandé.
+
+```
+curl -v --ssl-reqd --cacert ca.pem -u mona:S3cret ftp://files.example.net/
+lftp -e 'set ftp:ssl-force true; set ssl:ca-file ca.pem; ls; bye' -u mona,S3cret files.example.net
+```
+
+`--ssl-reqd` fait renoncer curl quand le serveur ne propose pas TLS (sans lui, curl continuerait en
+clair). `lftp` réessaie indéfiniment quand quelque chose échoue : `set net:max-retries 1` le fait
+s'arrêter.
+""",
+    "FTP through a stateful firewall": "FTP à travers un pare-feu à états",
+    """
+A stateful firewall lets the answers of an accepted connection through (`ct state established`).
+The data connections of FTP are *new* connections, to ports nobody knows in advance. Two answers
+exist, and a site usually needs both:
+
+**1. A known range.** The server takes its passive ports in a range (`pasv_min_port`,
+`pasv_max_port`) and the firewall accepts that range towards the server. It works for FTPS too,
+and it is the only answer for FTPS.
+
+**2. The FTP helper of conntrack.** A kernel module reads the control connection, sees the `227`
+/ `229` replies and the `PORT` commands, and *expects* the announced connection: when it comes, it
+is in the state `related`, which the usual `ct state established,related accept` rule lets
+through. In nftables the helper is an object of the table, assigned to the control connection
+when it starts:
+
+```
+table inet filter {
+    ct helper ftp-std {
+        type "ftp" protocol tcp
+    }
+    chain prerouting {
+        type filter hook prerouting priority filter;
+        tcp dport 21 ct helper set "ftp-std"
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+        ct state established,related accept
+        tcp dport 21 accept
+    }
+}
+```
+
+The helper is the only way to let **active mode** through without opening every port towards the
+clients. It reads the dialogue, so it is blind as soon as the control connection is encrypted: an
+FTPS transfer only works with the range.
+
+`nft list ruleset` shows the rules in place, `nft -f <file>` loads a file, and `nft -c -f <file>`
+only checks it. `conntrack -L expect` lists the connections a helper is waiting for.
+""": """
+Un pare-feu à états laisse passer les réponses d'une connexion acceptée (`ct state established`).
+Les connexions de données de FTP sont de *nouvelles* connexions, vers des ports que personne ne
+connaît à l'avance. Deux réponses existent, et un site a en général besoin des deux :
+
+**1. Une plage connue.** Le serveur prend ses ports passifs dans une plage (`pasv_min_port`,
+`pasv_max_port`) et le pare-feu accepte cette plage vers le serveur. Cela fonctionne aussi pour FTPS,
+et c'est la seule réponse pour FTPS.
+
+**2. L'assistant FTP du suivi de connexion (le *helper* de conntrack).** Un module du noyau lit la
+connexion de contrôle, voit les réponses `227` / `229` et les commandes `PORT`, et *attend* la
+connexion annoncée : quand elle arrive, elle est dans l'état `related`, que laisse passer la règle
+habituelle `ct state established,related accept`. Dans nftables, l'assistant est un objet de la
+table, affecté à la connexion de contrôle quand elle commence :
+
+```
+table inet filter {
+    ct helper ftp-std {
+        type "ftp" protocol tcp
+    }
+    chain prerouting {
+        type filter hook prerouting priority filter;
+        tcp dport 21 ct helper set "ftp-std"
+    }
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+        ct state established,related accept
+        tcp dport 21 accept
+    }
+}
+```
+
+L'assistant est le seul moyen de laisser passer le **mode actif** sans ouvrir tous les ports vers
+les clients. Il lit le dialogue, il est donc aveugle dès que la connexion de contrôle est chiffrée :
+un transfert FTPS ne fonctionne qu'avec la plage.
+
+`nft list ruleset` montre les règles en place, `nft -f <fichier>` charge un fichier, et
+`nft -c -f <fichier>` le vérifie seulement. `conntrack -L expect` liste les connexions qu'un
+assistant attend.
+""",
+    "TFTP": "TFTP",
+    """
+TFTP (UDP 69) has no login, no listing, no directory change: a client asks for a file by its name
+and gets it, or an error. `tftpd-hpa` is configured by `/etc/default/tftpd-hpa`, read by its unit:
+
+```
+TFTP_USERNAME="tftp"            # the account the server runs as: it must exist
+TFTP_DIRECTORY="/srv/tftp"      # the only directory it serves
+TFTP_ADDRESS=":69"              # address and port it listens on
+TFTP_OPTIONS="--secure"         # the clients' names are relative to that directory, and cannot leave it
+```
+
+- After a change: `systemctl restart tftpd-hpa`; `ss -lun` shows the UDP port it listens on.
+- The server runs as an unprivileged account: a file must be **readable by everyone** to be
+  served (`chmod 644`), and the directories above it traversable.
+- Clients: `tftp <server> -c get <name>` (it creates an empty file even when the transfer fails),
+  or `curl -o <file> tftp://<server>/<name>`, whose exit status tells a missing file (68) from a
+  server that does not answer (28).
+""": """
+TFTP (UDP 69) n'a ni authentification, ni liste de fichiers, ni changement de répertoire : un client
+demande un fichier par son nom et le reçoit, ou reçoit une erreur. `tftpd-hpa` se configure par
+`/etc/default/tftpd-hpa`, lu par son unité :
+
+```
+TFTP_USERNAME="tftp"            # le compte sous lequel tourne le serveur : il doit exister
+TFTP_DIRECTORY="/srv/tftp"      # le seul répertoire qu'il sert
+TFTP_ADDRESS=":69"              # l'adresse et le port sur lesquels il écoute
+TFTP_OPTIONS="--secure"         # les noms demandés par les clients sont relatifs à ce répertoire, et ne peuvent pas en sortir
+```
+
+- Après une modification : `systemctl restart tftpd-hpa` ; `ss -lun` montre le port UDP sur lequel
+  il écoute.
+- Le serveur tourne sous un compte sans privilège : un fichier doit être **lisible par tout le
+  monde** pour être servi (`chmod 644`), et les répertoires au-dessus de lui traversables.
+- Clients : `tftp <serveur> -c get <nom>` (il crée un fichier vide même quand le transfert échoue),
+  ou `curl -o <fichier> tftp://<serveur>/<nom>`, dont le code de sortie distingue un fichier absent
+  (68) d'un serveur qui ne répond pas (28).
+""",
+    "Booting from the network: PXE": "Démarrer par le réseau : PXE",
+    """
+A PC told to boot from the network runs the PXE code of its network card, which can do two
+things: DHCP and TFTP.
+
+1. **DHCP.** The firmware asks for an address and says what it is: option 60 (vendor class)
+   starts with `PXEClient`, option 93 gives its **architecture** (`0`: BIOS; `7` and `9`: UEFI
+   x86-64). The offer carries, besides the address, `next-server` (the TFTP server) and
+   `filename` (the file to fetch there).
+2. **TFTP.** The firmware downloads that file, a *network boot program*, and runs it. A BIOS and a
+   UEFI firmware cannot run the same program: the DHCP server must give each its own.
+3. **iPXE.** The usual boot program is iPXE (`/usr/lib/ipxe/undionly.kpxe` for a BIOS,
+   `/usr/lib/ipxe/ipxe.efi` for UEFI, on Debian). Once running, iPXE does DHCP **again**, this
+   time with the **user class** `iPXE` (option 77), and it speaks HTTP. A server that answered it
+   with the boot program again would make it load itself for ever: it must recognise iPXE and
+   give it something else, the URL of a script.
+
+In `dhcpd.conf` of the ISC server, inside the `subnet` block (option 93 has no name in dhcpd:
+it is declared once, at the top of the file):
+
+```
+option arch code 93 = unsigned integer 16;
+
+subnet 192.0.2.0 netmask 255.255.255.0 {
+  range 192.0.2.50 192.0.2.99;
+  next-server 192.0.2.1;
+  if exists user-class and option user-class = "iPXE" {
+    filename "http://192.0.2.1/pxe/main.ipxe";
+  } elsif option arch = 00:07 or option arch = 00:09 {
+    filename "ipxe.efi";
+  } else {
+    filename "undionly.kpxe";
+  }
+}
+```
+
+`dhcpd -t` checks the file, `systemctl restart isc-dhcp-server` applies it. The name given by
+`filename` is relative to the directory of the TFTP server.
+""": """
+Un PC à qui l'on demande de démarrer par le réseau exécute le code PXE de sa carte réseau, qui sait
+faire deux choses : DHCP et TFTP.
+
+1. **DHCP.** Le micrologiciel demande une adresse et dit ce qu'il est : l'option 60 (*vendor class*)
+   commence par `PXEClient`, l'option 93 donne son **architecture** (`0` : BIOS ; `7` et `9` : UEFI
+   x86-64). L'offre porte, outre l'adresse, `next-server` (le serveur TFTP) et `filename` (le
+   fichier à y récupérer).
+2. **TFTP.** Le micrologiciel télécharge ce fichier, un *programme de démarrage par le réseau*
+   (*network boot program*), et l'exécute. Un micrologiciel BIOS et un micrologiciel UEFI ne peuvent
+   pas exécuter le même programme : le serveur DHCP doit donner à chacun le sien.
+3. **iPXE.** Le programme de démarrage habituel est iPXE (`/usr/lib/ipxe/undionly.kpxe` pour un
+   BIOS, `/usr/lib/ipxe/ipxe.efi` pour UEFI, sous Debian). Une fois lancé, iPXE fait **de nouveau**
+   du DHCP, cette fois avec la **classe d'utilisateur** (*user class*) `iPXE` (option 77), et il
+   parle HTTP. Un serveur qui lui répondrait de nouveau par le programme de démarrage le ferait se
+   charger lui-même indéfiniment : il doit reconnaître iPXE et lui donner autre chose, l'URL d'un
+   script.
+
+Dans le `dhcpd.conf` du serveur de l'ISC, à l'intérieur du bloc `subnet` (l'option 93 n'a pas de nom
+dans dhcpd : on la déclare une fois, en tête du fichier) :
+
+```
+option arch code 93 = unsigned integer 16;
+
+subnet 192.0.2.0 netmask 255.255.255.0 {
+  range 192.0.2.50 192.0.2.99;
+  next-server 192.0.2.1;
+  if exists user-class and option user-class = "iPXE" {
+    filename "http://192.0.2.1/pxe/main.ipxe";
+  } elsif option arch = 00:07 or option arch = 00:09 {
+    filename "ipxe.efi";
+  } else {
+    filename "undionly.kpxe";
+  }
+}
+```
+
+`dhcpd -t` vérifie le fichier, `systemctl restart isc-dhcp-server` l'applique. Le nom donné par
+`filename` est relatif au répertoire du serveur TFTP.
+""",
+    "iPXE scripts and the HTTP server": "Les scripts iPXE et le serveur HTTP",
+    """
+An iPXE script is a text file whose **first line is `#!ipxe`**; the commands that follow load a
+kernel and its initial RAM disk, then start them:
+
+```
+#!ipxe
+kernel http://192.0.2.1/pxe/vmlinuz console=ttyS0 root=/dev/ram0
+initrd http://192.0.2.1/pxe/initrd.img
+boot
+```
+
+What follows the URL of `kernel` is the kernel command line. A name without `http://` is taken
+relative to the URL of the script. TFTP is slow and limited; from here on everything travels over
+HTTP, served by any web server. On these machines nginx serves `/var/www/html`
+(`/etc/nginx/sites-enabled/default`): a file `/var/www/html/pxe/main.ipxe` is
+`http://<server>/pxe/main.ipxe`. `nginx -t` checks the configuration, `curl -I <url>` shows
+whether a file is served.
+""": """
+Un script iPXE est un fichier texte dont la **première ligne est `#!ipxe`** ; les commandes qui
+suivent chargent un noyau et son disque mémoire initial (*initial RAM disk*), puis les démarrent :
+
+```
+#!ipxe
+kernel http://192.0.2.1/pxe/vmlinuz console=ttyS0 root=/dev/ram0
+initrd http://192.0.2.1/pxe/initrd.img
+boot
+```
+
+Ce qui suit l'URL de `kernel` est la ligne de commande du noyau. Un nom sans `http://` est pris
+relativement à l'URL du script. TFTP est lent et limité ; à partir d'ici tout passe par HTTP, servi
+par n'importe quel serveur web. Sur ces machines, nginx sert `/var/www/html`
+(`/etc/nginx/sites-enabled/default`) : un fichier `/var/www/html/pxe/main.ipxe` est
+`http://<serveur>/pxe/main.ipxe`. `nginx -t` vérifie la configuration, `curl -I <url>` montre si un
+fichier est servi.
+""",
+    "Finding a fault": "Trouver une panne",
+    """
+A file service that fails is asked the same questions, in this order:
+
+1. **Is it running, and listening where the clients look?** `systemctl status <unit>`,
+   `journalctl -u <unit> -n 30` (a service that refused to start says why), `ss -lntu` (the TCP
+   and UDP ports in use, with the address they are bound to).
+2. **Does it accept its configuration?** `testparm -s` (Samba), `dhcpd -t` (DHCP), `nginx -t`;
+   vsftpd and tftpd-hpa have no such test: their journal speaks when they start.
+3. **What does the client see?** Run the client in its talkative form from another machine
+   (`smbclient`, `curl -v`, `tftp` or `curl tftp://`). The step that fails and the exact message
+   or code point at a layer: the network, the login, the share or directory, the file.
+4. **What does the server log?** `/var/log/samba/`, `/var/log/vsftpd.log`, the journal.
+5. **Which layer refuses?** The account (does it exist for this service, is it enabled, does PAM
+   accept it?), the service configuration (who may connect, read only or not), then the Unix
+   permissions of the directory and of the file, for the account the service really uses.
+
+Repair the cause, not the symptom: a share opened to everyone or a server freed from its
+directory "works" and leaves a hole.
+""": """
+À un service de fichiers qui ne fonctionne pas, on pose les mêmes questions, dans cet ordre :
+
+1. **Tourne-t-il, et écoute-t-il là où les clients le cherchent ?** `systemctl status <unité>`,
+   `journalctl -u <unité> -n 30` (un service qui a refusé de démarrer dit pourquoi), `ss -lntu` (les
+   ports TCP et UDP en écoute, avec l'adresse à laquelle ils sont liés).
+2. **Accepte-t-il sa configuration ?** `testparm -s` (Samba), `dhcpd -t` (DHCP), `nginx -t` ;
+   vsftpd et tftpd-hpa n'ont pas de test de ce genre : c'est le journal de systemd qui parle quand
+   ils démarrent.
+3. **Que voit le client ?** Lancez le client dans sa forme bavarde depuis une autre machine
+   (`smbclient`, `curl -v`, `tftp` ou `curl tftp://`). L'étape qui échoue et le message ou le code
+   exact désignent une couche : le réseau, l'authentification, le partage ou le répertoire, le
+   fichier.
+4. **Que journalise le serveur ?** `/var/log/samba/`, `/var/log/vsftpd.log`, le journal de systemd.
+5. **Quelle couche refuse ?** Le compte (existe-t-il pour ce service, est-il activé, PAM
+   l'accepte-t-il ?), la configuration du service (qui peut se connecter, lecture seule ou non), puis
+   les permissions Unix du répertoire et du fichier, pour le compte que le service utilise
+   réellement.
+
+Réparez la cause, pas le symptôme : un partage ouvert à tout le monde ou un serveur libéré de son
+répertoire « fonctionne » et laisse un trou.
+""",
+    "Part 1: solution (the accounts and the two shares of smb1)": "Partie 1 : solution (les comptes et les deux partages de smb1)",
+    "Part 2: solution (the file fetched and sent back, the permanent mount of ws1)": "Partie 2 : solution (le fichier récupéré et renvoyé, le montage permanent de ws1)",
+    "Part 3: solution (vsftpd on ftp1, the firewall of fw1)": "Partie 3 : solution (vsftpd sur ftp1, le pare-feu de fw1)",
+    "Part 4: solution (TFTP, the DHCP boot options and the HTTP files of boot1)": "Partie 4 : solution (TFTP, les options de démarrage DHCP et les fichiers HTTP de boot1)",
+    "Part 5: solution (the three services of fix1 repaired)": "Partie 5 : solution (les trois services de fix1 réparés)",
+    "Bonus: solution (vault1 hardened)": "Bonus : solution (vault1 durci)",
+    "Reference solution: every part and the bonus.": "Solution de référence : toutes les parties et le bonus.",
+    """
+**Samba.** The share lets `{user}` write, the directory does not: `ls -ld {dir}` shows that it belongs to
+root with the mode `755`, and Samba opens the files as the Unix account of the session.
+
+```
+chown {user} {dir}
+chmod 770 {dir}
+```
+""": """
+**Samba.** Le partage laisse `{user}` écrire, le répertoire non : `ls -ld {dir}` montre qu'il appartient
+à root avec le mode `755`, et Samba ouvre les fichiers sous le compte Unix de la session.
+
+```
+chown {user} {dir}
+chmod 770 {dir}
+```
+""",
+    """
+**Samba.** `/etc/samba/smb.conf` says `read only = yes` in `[{share}]`: nobody writes there. It is the
+default, so `testparm -s` does not print it: the sign is that the share has no `read only = No`
+there, and `testparm -s --section-name={share} --parameter-name='read only'` answers `Yes`.
+
+```
+sed -i 's/read only = yes/read only = no/' /etc/samba/smb.conf
+systemctl restart smbd
+```
+""": """
+**Samba.** `/etc/samba/smb.conf` dit `read only = yes` dans `[{share}]` : personne n'y écrit. C'est la
+valeur par défaut, donc `testparm -s` ne l'affiche pas : le signe est que le partage n'y a pas de
+`read only = No`, et que `testparm -s --section-name={share} --parameter-name='read only'` répond `Yes`.
+
+```
+sed -i 's/read only = yes/read only = no/' /etc/samba/smb.conf
+systemctl restart smbd
+```
+""",
+    """
+**Samba.** `pdbedit -L -v {user}` shows the flag `D` in *Account Flags*: the account is disabled for
+SMB, although its Unix account is fine.
+
+```
+smbpasswd -e {user}
+```
+""": """
+**Samba.** `pdbedit -L -v {user}` montre le drapeau `D` dans *Account Flags* : le compte est désactivé
+pour SMB, alors que son compte Unix est en ordre.
+
+```
+smbpasswd -e {user}
+```
+""",
+    """
+**Samba.** `testparm -s` shows `valid users = {typo}` in `[{share}]`: a misspelt name, so `{user}`
+is refused when it enters the share.
+
+```
+sed -i 's/valid users = {typo}/valid users = {user}/' /etc/samba/smb.conf
+systemctl restart smbd
+```
+""": """
+**Samba.** `testparm -s` montre `valid users = {typo}` dans `[{share}]` : un nom mal orthographié, donc
+`{user}` est refusé quand il entre dans le partage.
+
+```
+sed -i 's/valid users = {typo}/valid users = {user}/' /etc/samba/smb.conf
+systemctl restart smbd
+```
+""",
+    """
+**FTP.** `getent passwd {user}` shows the shell `/usr/sbin/nologin`, which is not in `/etc/shells`: the
+PAM configuration of vsftpd (`/etc/pam.d/vsftpd`, module `pam_shells`) refuses the login with `530`.
+
+```
+usermod -s /bin/bash {user}
+```
+""": """
+**FTP.** `getent passwd {user}` montre le shell `/usr/sbin/nologin`, qui n'est pas dans `/etc/shells` :
+la configuration PAM de vsftpd (`/etc/pam.d/vsftpd`, module `pam_shells`) refuse l'authentification
+avec `530`.
+
+```
+usermod -s /bin/bash {user}
+```
+""",
+    """
+**FTP.** `{user}` is listed in `/etc/ftpusers`, the accounts that PAM refuses for FTP
+(`/etc/pam.d/vsftpd`, module `pam_listfile`): the login gets `530`.
+
+```
+sed -i '/^{user}$/d' /etc/ftpusers
+```
+""": """
+**FTP.** `{user}` figure dans `/etc/ftpusers`, la liste des comptes que PAM refuse pour FTP
+(`/etc/pam.d/vsftpd`, module `pam_listfile`) : l'authentification reçoit `530`.
+
+```
+sed -i '/^{user}$/d' /etc/ftpusers
+```
+""",
+    """
+**FTP.** The password is accepted, then the server answers `500 OOPS: vsftpd: refusing to run with
+writable root inside chroot()`: the home of `{user}` is writable by its owner, which vsftpd refuses
+for a jail. The uploads go to `{updir}`, the home itself needs no write permission.
+
+```
+chmod a-w {home}
+```
+""": """
+**FTP.** Le mot de passe est accepté, puis le serveur répond
+`500 OOPS: vsftpd: refusing to run with writable root inside chroot()` : le répertoire personnel de
+`{user}` est accessible en écriture à son propriétaire, ce que vsftpd refuse pour une prison. Les
+fichiers envoyés vont dans `{updir}`, le répertoire personnel lui-même n'a pas besoin de permission
+d'écriture.
+
+```
+chmod a-w {home}
+```
+""",
+    """
+**FTP.** The login works and the upload gets `550 Permission denied`: `/etc/vsftpd.conf` says
+`write_enable=NO`, which refuses every command that changes a file.
+
+```
+sed -i 's/^write_enable=NO/write_enable=YES/' /etc/vsftpd.conf
+systemctl restart vsftpd
+```
+""": """
+**FTP.** L'authentification réussit et l'envoi reçoit `550 Permission denied` : `/etc/vsftpd.conf` dit
+`write_enable=NO`, ce qui refuse toute commande qui modifie un fichier.
+
+```
+sed -i 's/^write_enable=NO/write_enable=YES/' /etc/vsftpd.conf
+systemctl restart vsftpd
+```
+""",
+    """
+**TFTP.** The server answers *File not found*: `/etc/default/tftpd-hpa` says
+`TFTP_DIRECTORY="/srv/tftp"`, and the file is in `{root}`.
+
+```
+sed -i 's|^TFTP_DIRECTORY=.*|TFTP_DIRECTORY="{root}"|' /etc/default/tftpd-hpa
+systemctl restart tftpd-hpa
+```
+""": """
+**TFTP.** Le serveur répond *File not found* : `/etc/default/tftpd-hpa` dit
+`TFTP_DIRECTORY="/srv/tftp"`, et le fichier est dans `{root}`.
+
+```
+sed -i 's|^TFTP_DIRECTORY=.*|TFTP_DIRECTORY="{root}"|' /etc/default/tftpd-hpa
+systemctl restart tftpd-hpa
+```
+""",
+    """
+**TFTP.** The server answers *Permission denied*: `ls -l {path}` shows the mode `600` and the owner
+root, and the server reads the files as the account `tftp`.
+
+```
+chmod 644 {path}
+```
+""": """
+**TFTP.** Le serveur répond *Permission denied* : `ls -l {path}` montre le mode `600` et le
+propriétaire root, et le serveur lit les fichiers sous le compte `tftp`.
+
+```
+chmod 644 {path}
+```
+""",
+    """
+**TFTP.** No answer at all: `ss -lun` shows the server on the UDP port {port}, because
+`/etc/default/tftpd-hpa` says `TFTP_ADDRESS=":{port}"`. The clients ask port 69.
+
+```
+sed -i 's|^TFTP_ADDRESS=.*|TFTP_ADDRESS=":69"|' /etc/default/tftpd-hpa
+systemctl restart tftpd-hpa
+```
+""": """
+**TFTP.** Aucune réponse : `ss -lun` montre le serveur sur le port UDP {port}, parce que
+`/etc/default/tftpd-hpa` dit `TFTP_ADDRESS=":{port}"`. Les clients s'adressent au port 69.
+
+```
+sed -i 's|^TFTP_ADDRESS=.*|TFTP_ADDRESS=":69"|' /etc/default/tftpd-hpa
+systemctl restart tftpd-hpa
+```
+""",
+    """
+**TFTP.** No answer at all: `systemctl status tftpd-hpa` shows that the service failed.
+`/etc/default/tftpd-hpa` says `TFTP_USERNAME="{wrong}"`, an account that does not exist
+(`getent passwd {wrong}`); the account of the package is `tftp`.
+
+```
+sed -i 's|^TFTP_USERNAME=.*|TFTP_USERNAME="tftp"|' /etc/default/tftpd-hpa
+systemctl restart tftpd-hpa
+```
+""": """
+**TFTP.** Aucune réponse : `systemctl status tftpd-hpa` montre que le service a échoué.
+`/etc/default/tftpd-hpa` dit `TFTP_USERNAME="{wrong}"`, un compte qui n'existe pas
+(`getent passwd {wrong}`) ; le compte du paquet est `tftp`.
+
+```
+sed -i 's|^TFTP_USERNAME=.*|TFTP_USERNAME="tftp"|' /etc/default/tftpd-hpa
+systemctl restart tftpd-hpa
+```
+""",
+    "How the lab works": "Fonctionnement du TP",
+    """
+Read the **Informations** tab for the theory: each part names the sections it needs. The machines of
+your instance:
+
+| machine | address | what it is | part |
+|---------|---------|------------|------|
+| `smb1` | {smb1} | a Samba server to configure | 1 |
+| `nas` | {nas} | a Samba server that works (it has no terminal) | 2 |
+| `ws1` | {ws1}, {ws1_boot} | a Linux client, and your test client for every part | 2 |
+| `fw1` | {fw_office}, {fw_dmz} | the router and firewall in front of `ftp1` | 3 |
+| `ftp1` | {ftp1} | an FTP server to configure | 3 |
+| `boot1` | {boot1} | the boot server of the network {bootnet} | 4 |
+| `fix1` | {fix1} | three services to repair | 5 |
+| `vault1` | {vault1} | a Samba server to harden | bonus |
+
+- The parts are independent: do them in any order. Each is configured on its own machine.
+- `ws1` knows every server by its name (`/etc/hosts`) and has the clients: `smbclient`, `mount.cifs`,
+  `curl`, `lftp`, `tftp`, `tcpdump`. It is on the office network {office} and on the boot network.
+- Nothing is typed in this tab: the evaluation connects to your servers from a client of its own, as
+  each account, and looks at what really happens. A refusal only counts together with the access it
+  protects. The evaluation writes a few files named `sre-check-...` and removes them.
+- A service must still be there after a reboot: enable it (`systemctl enable --now`), and write the
+  settings in the configuration files.
+""": """
+Lisez l'onglet **Informations** pour la théorie : chaque partie nomme les sections dont elle a
+besoin. Les machines de votre instance :
+
+| machine | adresse | ce que c'est | partie |
+|---------|---------|------------|------|
+| `smb1` | {smb1} | un serveur Samba à configurer | 1 |
+| `nas` | {nas} | un serveur Samba qui fonctionne (il n'a pas de terminal) | 2 |
+| `ws1` | {ws1}, {ws1_boot} | un client Linux, et votre client de test pour toutes les parties | 2 |
+| `fw1` | {fw_office}, {fw_dmz} | le routeur et pare-feu devant `ftp1` | 3 |
+| `ftp1` | {ftp1} | un serveur FTP à configurer | 3 |
+| `boot1` | {boot1} | le serveur de démarrage du réseau {bootnet} | 4 |
+| `fix1` | {fix1} | trois services à réparer | 5 |
+| `vault1` | {vault1} | un serveur Samba à durcir | bonus |
+
+- Les parties sont indépendantes : faites-les dans l'ordre que vous voulez. Chacune se configure sur
+  sa propre machine.
+- `ws1` connaît chaque serveur par son nom (`/etc/hosts`) et dispose des clients : `smbclient`,
+  `mount.cifs`, `curl`, `lftp`, `tftp`, `tcpdump`. `ws1` est sur le réseau de bureau {office} et sur
+  le réseau de démarrage.
+- Rien n'est à saisir dans cet onglet : l'évaluation se connecte à vos serveurs depuis un client à
+  elle, sous chaque compte, et regarde ce qui se passe réellement. Un refus ne compte qu'avec l'accès
+  qu'il protège. L'évaluation écrit quelques fichiers nommés `sre-check-...` et les supprime.
+- Un service doit encore être là après un redémarrage : activez-le (`systemctl enable --now`), et
+  écrivez les réglages dans les fichiers de configuration.
+""",
+    """
+**For the instructor.** The states `solve_part1` ... `solve_part5`, `solve_bonus` and `final` apply the
+solutions. A hidden machine, `probe` (on the office and on the boot networks), plays the clients:
+smbclient sessions as each account, curl transfers whose FTP dialogue is read, a fake PXE client
+(`lib/pxe_probe.py`, the same program as `pxe-boot-test` on `ws1`), and a capture of its own SMB
+traffic for the bonus. `nas` has no terminal because its `smb.conf` would be the answer of part 1.
+The lab needs a Kathara engine: `mount.cifs` does not work in a rootless machine.
+""": """
+**Pour l'enseignant.** Les états `solve_part1` ... `solve_part5`, `solve_bonus` et `final` appliquent
+les solutions. Une machine cachée, `probe` (sur le réseau de bureau et sur le réseau de démarrage),
+joue les clients : des sessions smbclient sous chaque compte, des transferts curl dont le dialogue FTP
+est lu, un faux client PXE (`lib/pxe_probe.py`, le même programme que `pxe-boot-test` sur `ws1`), et
+une capture de son propre trafic SMB pour le bonus. `nas` n'a pas de terminal parce que son `smb.conf`
+serait la réponse de la partie 1. Le TP a besoin d'un moteur Kathara : `mount.cifs` ne fonctionne pas
+dans une machine rootless.
+""",
+    "Part 1 - Samba: accounts and shares": "Partie 1 - Samba : comptes et partages",
+    "A Samba server for a team": "Un serveur Samba pour une équipe",
+    """
+`smb1` ({ip}) is a fresh machine: Samba is installed, nothing is configured and `smbd` does not run.
+Make it the file server of a small team.
+
+**Accounts.** Create the Unix group `{group}` and three accounts, with these SMB passwords:
+
+| account | member of `{group}` | SMB password |
+|---------|---------------------|--------------|
+| `{m1}` | yes | `{p1}` |
+| `{m2}` | yes | `{p2}` |
+| `{out}` | no | `{p3}` |
+
+**Share `{team}`**, directory `{team_dir}`: only the members of `{group}` connect to it, and they read
+and write. Whatever a member creates there belongs to the group `{group}`; a new file has the mode
+`{fmode}` (`{fsym}`), a new directory the mode `{dmode}` (`{dsym}`).
+
+**Share `{public}`**, directory `{public_dir}`: anyone reads it without an account (as a guest); `{m1}`
+is the only account that writes there.
+
+`smbd` must run now and start at every boot.
+
+Test from `ws1`: `smbclient -L //smb1 -U {m1}`, then a session in each share as each account, and as
+a guest (`-N`). Sections @@ref:smb-server@@, @@ref:smb-access@@ and @@ref:smb-client@@.
+""": """
+`smb1` ({ip}) est une machine neuve : Samba est installé, rien n'est configuré et `smbd` ne tourne pas.
+Faites-en le serveur de fichiers d'une petite équipe.
+
+**Comptes.** Créez le groupe Unix `{group}` et trois comptes, avec ces mots de passe SMB :
+
+| compte | membre de `{group}` | mot de passe SMB |
+|---------|---------------------|--------------|
+| `{m1}` | oui | `{p1}` |
+| `{m2}` | oui | `{p2}` |
+| `{out}` | non | `{p3}` |
+
+**Partage `{team}`**, répertoire `{team_dir}` : seuls les membres de `{group}` s'y connectent, et ils y
+lisent et y écrivent. Tout ce qu'un membre y crée appartient au groupe `{group}` ; un nouveau fichier
+a le mode `{fmode}` (`{fsym}`), un nouveau répertoire le mode `{dmode}` (`{dsym}`).
+
+**Partage `{public}`**, répertoire `{public_dir}` : n'importe qui le lit sans compte (en invité) ;
+`{m1}` est le seul compte qui y écrit.
+
+`smbd` doit tourner dès maintenant et démarrer à chaque démarrage de la machine.
+
+Testez depuis `ws1` : `smbclient -L //smb1 -U {m1}`, puis une session dans chaque partage sous chaque
+compte, et en invité (`-N`). Sections @@ref:smb-server@@, @@ref:smb-access@@ et @@ref:smb-client@@.
+""",
+    """
+**Hint 1.** The accounts (a Unix account, then `smbpasswd -a`) are in section @@ref:smb-server@@. Each
+sentence of the statement is one parameter of the table of section @@ref:smb-access@@, or a
+permission of the directory. `testparm -s` tells what Samba understood of your file.
+""": """
+**Indice 1.** Les comptes (un compte Unix, puis `smbpasswd -a`) sont dans la section
+@@ref:smb-server@@. Chaque phrase de l'énoncé correspond à un paramètre du tableau de la section
+@@ref:smb-access@@, ou à une permission du répertoire. `testparm -s` dit ce que Samba a compris de
+votre fichier.
+""",
+    """
+**Hint 2.**
+
+- Work in this order: the group, the accounts and their SMB passwords (`pdbedit -L` lists them), the
+  two directories with their owner, group and mode, the two sections of `/etc/samba/smb.conf`,
+  `testparm -s`, then `systemctl enable --now smbd` (`systemctl restart smbd` after a later change).
+- The Unix permissions apply as well: the members can only write in `{team_dir}` if its group is
+  `{group}` and the group may write there; `{m1}` can only write in `{public_dir}` if it owns it. The
+  others must still be able to read and enter `{public_dir}`.
+- A share is read only unless it says otherwise. "One account writes, everyone reads" is a read-only
+  share with a `write list`.
+- `create mask` and `directory mask` are the modes of the statement; `force group` gives the group.
+- Check every case from `ws1`: `put` a file as `{m1}` in `{team}`, `get` it as `{m2}`, try as `{out}`
+  and with `-N`; on `smb1`, `ls -l {team_dir}` shows the owner, the group and the mode of what was
+  created.
+""": """
+**Indice 2.**
+
+- Travaillez dans cet ordre : le groupe, les comptes et leurs mots de passe SMB (`pdbedit -L` les
+  liste), les deux répertoires avec leur propriétaire, leur groupe et leur mode, les deux sections de
+  `/etc/samba/smb.conf`, `testparm -s`, puis `systemctl enable --now smbd` (`systemctl restart smbd`
+  après une modification ultérieure).
+- Les permissions Unix s'appliquent aussi : les membres ne peuvent écrire dans `{team_dir}` que si son
+  groupe est `{group}` et que le groupe peut y écrire ; `{m1}` ne peut écrire dans `{public_dir}` que
+  s'il en est propriétaire. Les autres doivent tout de même pouvoir lire `{public_dir}` et y entrer.
+- Un partage est en lecture seule sauf s'il dit le contraire. « Un seul compte écrit, tout le monde
+  lit » est un partage en lecture seule avec une `write list`.
+- `create mask` et `directory mask` sont les modes de l'énoncé ; `force group` donne le groupe.
+- Vérifiez chaque cas depuis `ws1` : envoyez un fichier (`put`) en tant que `{m1}` dans `{team}`,
+  récupérez-le (`get`) en tant que `{m2}`, essayez en tant que `{out}` et avec `-N` ; sur `smb1`,
+  `ls -l {team_dir}` montre le propriétaire, le groupe et le mode de ce qui a été créé.
+""",
+    """
+**Hint 3.** On `smb1`, the group and the accounts first: `groupadd {group}`, `useradd -m <name>` for
+each of the three accounts, `usermod -aG {group} <name>` for the two members, then
+`smbpasswd -a <name>` for each of the three. The directories:
+
+```
+{directories}
+```
+
+and, at the end of `/etc/samba/smb.conf`:
+
+```
+{blocks}
+```
+
+Then `testparm -s` and `systemctl enable --now smbd`.
+""": """
+**Indice 3.** Sur `smb1`, d'abord le groupe et les comptes : `groupadd {group}`, `useradd -m <nom>` pour
+chacun des trois comptes, `usermod -aG {group} <nom>` pour les deux membres, puis
+`smbpasswd -a <nom>` pour chacun des trois. Les répertoires :
+
+```
+{directories}
+```
+
+et, à la fin de `/etc/samba/smb.conf` :
+
+```
+{blocks}
+```
+
+Puis `testparm -s` et `systemctl enable --now smbd`.
+""",
+    """
+**Solution.** On `smb1`:
+
+```
+{script}
+```
+
+`force group` gives the group whatever the primary group of the member; the setgid bit of the
+directory (`2770`) would do the same without it. The evaluation writes as `{m1}` and `{m2}`, reads the
+file of one as the other, tries as `{out}` and as a guest, then reads on `smb1` the owner, the group
+and the mode of what `{m1}` created (the setgid bit of a new directory is ignored).
+""": """
+**Solution.** Sur `smb1` :
+
+```
+{script}
+```
+
+`force group` donne le groupe quel que soit le groupe principal du membre ; le bit setgid du
+répertoire (`2770`) ferait la même chose sans lui. L'évaluation écrit en tant que `{m1}` et `{m2}`, lit
+le fichier de l'un sous le compte de l'autre, essaie en tant que `{out}` et en invité, puis lit sur
+`smb1` le propriétaire, le groupe et le mode de ce que `{m1}` a créé (le bit setgid d'un nouveau
+répertoire est ignoré).
+""",
+    "smb1: the three SMB accounts exist and a member lists both shares": "smb1 : les trois comptes SMB existent et un membre liste les deux partages",
+    "smb1: both members write in the team share and one reads the file "
+                                              "of the other": "smb1 : les deux membres écrivent dans le partage d'équipe et l'un lit le fichier de l'autre",
+    "smb1: the team share refuses the account outside the group and a "
+                                              "guest (counted once a member gets in)": "smb1 : le partage d'équipe refuse le compte hors du groupe et un invité (compté une fois qu'un membre y entre)",
+    "smb1: what a member creates has the group and the modes asked": "smb1 : ce qu'un membre crée a le groupe et les modes demandés",
+    "smb1: a guest reads a file of the public share": "smb1 : un invité lit un fichier du partage public",
+    "smb1: one account writes in the public share, the other member and "
+                                              "a guest cannot": "smb1 : un seul compte écrit dans le partage public, l'autre membre et un invité ne le peuvent pas",
+    "smb1: smbd runs and is enabled at boot": "smb1 : smbd tourne et est activé au démarrage",
+    "Part 2 - The SMB clients": "Partie 2 - Les clients SMB",
+    "smbclient and a permanent mount": "smbclient et un montage permanent",
+    """
+`nas` ({ip}) is a file server that already works; you cannot open a terminal on it. Your account
+there is `{user}`, password `{password}`. Everything is done on **`ws1`**.
+
+1. Among the shares of `nas`, one has the comment **{comment}**. Fetch its file `{file}` into
+   `/root/{file}` on `ws1`.
+2. Send that file, unchanged, into the share `{inbox}` of `nas`, under the name `{upload}`.
+3. Mount the share `{work}` of `nas` on `{mount_point}`, **permanently**: one line of `/etc/fstab`,
+   which `mount -a` mounts. In the mount, everything belongs to the local account `{local}` (user and
+   group), files with the mode `{fmode}` and directories with the mode `{dmode}`. The password is not
+   in `/etc/fstab`: it is in a credentials file that only root can read.
+
+Sections @@ref:smb-client@@ and @@ref:cifs-mount@@.
+""": """
+`nas` ({ip}) est un serveur de fichiers qui fonctionne déjà ; vous ne pouvez pas y ouvrir de terminal.
+Votre compte y est `{user}`, mot de passe `{password}`. Tout se fait sur **`ws1`**.
+
+1. Parmi les partages de `nas`, l'un a le commentaire **{comment}**. Récupérez son fichier `{file}`
+   dans `/root/{file}` sur `ws1`.
+2. Envoyez ce fichier, sans le modifier, dans le partage `{inbox}` de `nas`, sous le nom `{upload}`.
+3. Montez le partage `{work}` de `nas` sur `{mount_point}`, **de façon permanente** : une ligne de
+   `/etc/fstab`, que `mount -a` monte. Dans le montage, tout appartient au compte local `{local}`
+   (utilisateur et groupe), les fichiers avec le mode `{fmode}` et les répertoires avec le mode
+   `{dmode}`. Le mot de passe n'est pas dans `/etc/fstab` : il est dans un fichier d'identifiants que
+   seul root peut lire.
+
+Sections @@ref:smb-client@@ et @@ref:cifs-mount@@.
+""",
+    """
+**Hint 1.** The list of the shares of a server, with their comments, and the commands `get` and `put`
+are in section @@ref:smb-client@@. The mount options that give the files a local owner and modes, the
+credentials file and the `/etc/fstab` line are in section @@ref:cifs-mount@@.
+""": """
+**Indice 1.** La liste des partages d'un serveur, avec leurs commentaires, et les commandes `get` et
+`put` sont dans la section @@ref:smb-client@@. Les options de montage qui donnent aux fichiers un
+propriétaire local et des modes, le fichier d'identifiants et la ligne de `/etc/fstab` sont dans la
+section @@ref:cifs-mount@@.
+""",
+    """
+**Hint 2.**
+
+- `smbclient -L //nas -U {user}` lists the shares: read the *Comment* column, not the names.
+- `get` and `put` take two names, the source then the destination: `get {file} /root/{file}`, and
+  `put /root/{file} {upload}` in a session on `{inbox}`.
+- The mount: create the mount point and the credentials file (`chmod 600`), write the line in
+  `/etc/fstab`, then `mount -a`. Its options are separated by commas, without any space.
+- `findmnt -t cifs` shows what is mounted and with which options. `ls -ln {mount_point}` must show the
+  uid and the gid of `{local}` (`id {local}`).
+- Final test: `su {local} -c 'touch {mount_point}/try.txt'` must work, and
+  `smbclient //nas/{work} -U {user} -c ls` must show the file.
+""": """
+**Indice 2.**
+
+- `smbclient -L //nas -U {user}` liste les partages : lisez la colonne *Comment*, pas les noms.
+- `get` et `put` prennent deux noms, la source puis la destination : `get {file} /root/{file}`, et
+  `put /root/{file} {upload}` dans une session sur `{inbox}`.
+- Le montage : créez le point de montage et le fichier d'identifiants (`chmod 600`), écrivez la ligne
+  dans `/etc/fstab`, puis `mount -a`. Ses options sont séparées par des virgules, sans aucun espace.
+- `findmnt -t cifs` montre ce qui est monté et avec quelles options. `ls -ln {mount_point}` doit
+  montrer l'uid et le gid de `{local}` (`id {local}`).
+- Test final : `su {local} -c 'touch {mount_point}/try.txt'` doit réussir, et
+  `smbclient //nas/{work} -U {user} -c ls` doit montrer le fichier.
+""",
+    """
+**Hint 3.** The share to find is `{volume}`:
+
+```
+smbclient //nas/{volume} -U '{user}%{password}' -c 'get {file} /root/{file}'
+smbclient //nas/{inbox} -U '{user}%{password}' -c 'put /root/{file} {upload}'
+```
+
+The credentials file, for example `{credentials}` (mode `600`):
+
+```
+username={user}
+password={password}
+```
+
+and the line of `/etc/fstab`:
+
+```
+{line}
+```
+
+Then `mkdir -p {mount_point}` and `mount -a`.
+""": """
+**Indice 3.** Le partage à trouver est `{volume}` :
+
+```
+smbclient //nas/{volume} -U '{user}%{password}' -c 'get {file} /root/{file}'
+smbclient //nas/{inbox} -U '{user}%{password}' -c 'put /root/{file} {upload}'
+```
+
+Le fichier d'identifiants, par exemple `{credentials}` (mode `600`) :
+
+```
+username={user}
+password={password}
+```
+
+et la ligne de `/etc/fstab` :
+
+```
+{line}
+```
+
+Puis `mkdir -p {mount_point}` et `mount -a`.
+""",
+    """
+**Solution.** On `ws1`:
+
+```
+{script}
+```
+
+The evaluation compares `/root/{file}` and the file received by `nas` with the content of the share
+`{volume}`, reads `findmnt` and `/etc/fstab`, checks that the credentials file named there belongs to
+root and is closed to the others, then writes a file through the mount as `{local}` and reads it on
+`nas`.
+""": """
+**Solution.** Sur `ws1` :
+
+```
+{script}
+```
+
+L'évaluation compare `/root/{file}` et le fichier reçu par `nas` avec le contenu du partage
+`{volume}`, lit `findmnt` et `/etc/fstab`, vérifie que le fichier d'identifiants qui y est nommé
+appartient à root et est fermé aux autres, puis écrit un fichier à travers le montage en tant que
+`{local}` et le lit sur `nas`.
+""",
+    "ws1: the file of the share found by its comment is in /root": "ws1 : le fichier du partage trouvé par son commentaire est dans /root",
+    "nas: the file was received, unchanged, under the name asked": "nas : le fichier a été reçu, inchangé, sous le nom demandé",
+    "ws1: the share is mounted on the mount point": "ws1 : le partage est monté sur le point de montage",
+    "ws1: /etc/fstab holds the mount with its owner, its modes and a "
+                                              "credentials file, without any password": "ws1 : /etc/fstab contient le montage avec son propriétaire, ses modes et un fichier d'identifiants, sans aucun mot de passe",
+    "ws1: the credentials file belongs to root and nobody else reads it": "ws1 : le fichier d'identifiants appartient à root et personne d'autre ne le lit",
+    "ws1: the mounted files belong to the local account with the modes "
+                                              "asked, and what it writes reaches nas": "ws1 : les fichiers montés appartiennent au compte local avec les modes demandés, et ce qu'il écrit arrive sur nas",
+    "Part 3 - FTP, TLS and the firewall": "Partie 3 - FTP, TLS et le pare-feu",
+    "FTPS behind a stateful firewall": "FTPS derrière un pare-feu à états",
+    """
+`ftp1` ({ip}) is in the DMZ, behind the router `fw1`. The nftables rules of `fw1`
+(`/etc/nftables.conf`) let through, towards `ftp1`, the port 21 and nothing else. vsftpd is installed
+on `ftp1` and does not run. The account `{user}` (password `{password}`) exists there: its home holds
+`{welcome}` and a directory `{updir}` for what it uploads. A certificate for the name **{name}** is
+ready on `ftp1`: `{cert}` and its key `{key}`. `ws1` knows that name and has the certificate of the
+authority: `{ca}`.
+
+**On `ftp1`**, configure vsftpd, running now and at every boot:
+
+- `{user}` logs in **inside TLS only** (explicit FTPS, with the certificate above) and its transfers
+  are encrypted; in clear, its login is refused;
+- `{user}` is locked in its home directory, and uploads into `{updir}`;
+- the passive data ports are taken between **{pmin}** and **{pmax}**;
+- anonymous users, in clear, download what is in `{anon_root}` (`{anon_file}` is there) and cannot
+  write anything.
+
+**On `fw1`**, complete `/etc/nftables.conf` (and load it: `nft -f /etc/nftables.conf`) so that, with
+nothing else opened:
+
+- FTPS transfers in passive mode cross the firewall;
+- cleartext transfers in **active** mode cross it too, thanks to the FTP helper of conntrack.
+
+Test from `ws1`:
+
+```
+curl -v --ssl-reqd --cacert {ca} -u {user}:{password} ftp://{name}/
+curl -v -P - ftp://{name}/{anon_file}
+```
+
+Sections @@ref:ftp-protocol@@, @@ref:vsftpd@@, @@ref:ftps@@ and @@ref:ftp-firewall@@.
+""": """
+`ftp1` ({ip}) est dans la DMZ, derrière le routeur `fw1`. Les règles nftables de `fw1`
+(`/etc/nftables.conf`) laissent passer, vers `ftp1`, le port 21 et rien d'autre. vsftpd est installé
+sur `ftp1` et ne tourne pas. Le compte `{user}` (mot de passe `{password}`) y existe : son répertoire
+personnel contient `{welcome}` et un répertoire `{updir}` pour ce qu'il envoie. Un certificat pour le
+nom **{name}** est prêt sur `ftp1` : `{cert}` et sa clé `{key}`. `ws1` connaît ce nom et possède le
+certificat de l'autorité : `{ca}`.
+
+**Sur `ftp1`**, configurez vsftpd, qui doit tourner dès maintenant et à chaque démarrage :
+
+- `{user}` ne s'authentifie **que dans TLS** (FTPS explicite, avec le certificat ci-dessus) et ses
+  transferts sont chiffrés ; en clair, son authentification est refusée ;
+- `{user}` est enfermé dans son répertoire personnel, et envoie ses fichiers dans `{updir}` ;
+- les ports de données passifs sont pris entre **{pmin}** et **{pmax}** ;
+- les utilisateurs anonymes, en clair, téléchargent ce qui est dans `{anon_root}` (`{anon_file}` s'y
+  trouve) et ne peuvent rien écrire.
+
+**Sur `fw1`**, complétez `/etc/nftables.conf` (et chargez-le : `nft -f /etc/nftables.conf`) pour que,
+sans rien ouvrir d'autre :
+
+- les transferts FTPS en mode passif traversent le pare-feu ;
+- les transferts en clair en mode **actif** le traversent aussi, grâce à l'assistant FTP du suivi de
+  connexion (conntrack).
+
+Testez depuis `ws1` :
+
+```
+curl -v --ssl-reqd --cacert {ca} -u {user}:{password} ftp://{name}/
+curl -v -P - ftp://{name}/{anon_file}
+```
+
+Sections @@ref:ftp-protocol@@, @@ref:vsftpd@@, @@ref:ftps@@ et @@ref:ftp-firewall@@.
+""",
+    """
+**Hint 1.** The options of vsftpd are in sections @@ref:vsftpd@@ (accounts, jail, anonymous users,
+passive ports) and @@ref:ftps@@ (TLS). Why a transfer needs more than port 21, and the two answers of
+a firewall, are in sections @@ref:ftp-protocol@@ and @@ref:ftp-firewall@@.
+""": """
+**Indice 1.** Les options de vsftpd sont dans les sections @@ref:vsftpd@@ (comptes, prison chroot,
+utilisateurs anonymes, ports passifs) et @@ref:ftps@@ (TLS). Pourquoi un transfert a besoin de plus
+que le port 21, et les deux réponses d'un pare-feu, sont dans les sections @@ref:ftp-protocol@@ et
+@@ref:ftp-firewall@@.
+""",
+    """
+**Hint 2.**
+
+- Start with `ftp1`, and test it from `fw1` itself, which is on the same network as `ftp1`
+  ({ip}): no firewall rule is in the way there. Then do `fw1` and test from `ws1`.
+- In `/etc/vsftpd.conf` there is no space around `=`. A server that does not start says why:
+  `journalctl -u vsftpd -n 20`. After each change: `systemctl restart vsftpd`.
+- Debian's file listens on IPv6 (`listen_ipv6=YES`); a stand-alone IPv4 server is `listen=YES` with
+  `listen_ipv6=NO`.
+- With the jail, vsftpd refuses a home directory that its owner can write (`500 OOPS`): look at
+  `ls -ld {home}`. The uploads go into `{updir}`.
+- Anonymous sessions stay in clear while the accounts are forced into TLS: that is `allow_anon_ssl`
+  and the two `force_local_..._ssl` options.
+- On `fw1`: the passive range is one rule of the chain `forward`. The helper is an object of the
+  table (`ct helper`) plus a rule that assigns it to the connections to port 21, in a chain hooked
+  on `prerouting`; the rule `ct state established,related accept` that is already there then lets
+  the announced data connections through.
+- Keep the first lines of `/etc/nftables.conf` (`table inet filter`, `delete table inet filter`): each
+  `nft -f` then replaces that table and nothing else. Do not write `flush ruleset`: `fw1` holds
+  another table, which is not part of the exercise (`nft list ruleset` shows both).
+- `curl -v` shows which step fails: the login (`530`), the passive port announced (`229`), then the
+  data connection (a timeout there is the firewall).
+""": """
+**Indice 2.**
+
+- Commencez par `ftp1`, et testez-le depuis `fw1` lui-même, qui est sur le même réseau que `ftp1`
+  ({ip}) : aucune règle de pare-feu ne s'y interpose. Faites ensuite `fw1` et testez depuis `ws1`.
+- Dans `/etc/vsftpd.conf`, il n'y a pas d'espace autour de `=`. Un serveur qui ne démarre pas dit
+  pourquoi : `journalctl -u vsftpd -n 20`. Après chaque modification : `systemctl restart vsftpd`.
+- Le fichier de Debian écoute en IPv6 (`listen_ipv6=YES`) ; un serveur IPv4 autonome, c'est
+  `listen=YES` avec `listen_ipv6=NO`.
+- Avec la prison, vsftpd refuse un répertoire personnel où son propriétaire peut écrire
+  (`500 OOPS`) : regardez `ls -ld {home}`. Les fichiers envoyés vont dans `{updir}`.
+- Les sessions anonymes restent en clair alors que les comptes sont contraints à TLS : c'est
+  `allow_anon_ssl` et les deux options `force_local_..._ssl`.
+- Sur `fw1` : la plage de ports passifs est une règle de la chaîne `forward`. L'assistant est un
+  objet de la table (`ct helper`) plus une règle qui l'affecte aux connexions vers le port 21, dans
+  une chaîne accrochée à `prerouting` ; la règle `ct state established,related accept`, qui est déjà
+  là, laisse alors passer les connexions de données annoncées.
+- Gardez les premières lignes de `/etc/nftables.conf` (`table inet filter`,
+  `delete table inet filter`) : chaque `nft -f` remplace alors cette table et rien d'autre. N'écrivez
+  pas `flush ruleset` : `fw1` contient une autre table, qui ne fait pas partie de l'exercice
+  (`nft list ruleset` montre les deux).
+- `curl -v` montre quelle étape échoue : l'authentification (`530`), le port passif annoncé (`229`),
+  puis la connexion de données (un délai dépassé à cet endroit, c'est le pare-feu).
+""",
+    """
+**Hint 3.** On `ftp1`, `chmod a-w {home}`, and these lines in `/etc/vsftpd.conf` (replace those of
+the same name; `listen=YES` and `listen_ipv6=NO` too):
+
+```
+{options}
+```
+
+Then `systemctl enable --now vsftpd`. On `fw1`, inside `table inet filter` of `/etc/nftables.conf`
+(the two new objects, and one more rule at the end of the chain `forward`):
+
+```
+{block}
+```
+
+Then `nft -f /etc/nftables.conf`.
+""": """
+**Indice 3.** Sur `ftp1`, `chmod a-w {home}`, et ces lignes dans `/etc/vsftpd.conf` (remplacez celles
+du même nom ; `listen=YES` et `listen_ipv6=NO` aussi) :
+
+```
+{options}
+```
+
+Puis `systemctl enable --now vsftpd`. Sur `fw1`, à l'intérieur de `table inet filter` de
+`/etc/nftables.conf` (les deux nouveaux objets, et une règle de plus à la fin de la chaîne
+`forward`) :
+
+```
+{block}
+```
+
+Puis `nft -f /etc/nftables.conf`.
+""",
+    """
+**Solution.** On `ftp1`:
+
+```
+{ftp_script}
+```
+
+On `fw1`:
+
+```
+{fw_script}
+```
+
+What only needs `ftp1` is measured on the control connection, which the given firewall lets through
+(the TLS login with the name and the authority checked, the refusal in clear, the jail, the upload
+directory, the passive ports announced, the anonymous session). What needs `fw1` is a real FTPS
+upload and download in passive mode, with two ports outside the range that must stay dropped, then a
+cleartext download in active mode, with a connection coming from port 20 of `ftp1` that no transfer
+announced and that must stay dropped (a rule accepting by source port fails there).
+""": """
+**Solution.** Sur `ftp1` :
+
+```
+{ftp_script}
+```
+
+Sur `fw1` :
+
+```
+{fw_script}
+```
+
+Ce qui ne dépend que de `ftp1` est mesuré sur la connexion de contrôle, que le pare-feu fourni laisse
+passer (l'authentification dans TLS avec le nom et l'autorité vérifiés, le refus en clair, la prison,
+le répertoire d'envoi, les ports passifs annoncés, la session anonyme). Ce qui dépend de `fw1` est un
+envoi et un téléchargement FTPS réels en mode passif, avec deux ports hors de la plage qui doivent
+rester bloqués, puis un téléchargement en clair en mode actif, avec une connexion venant du port 20
+de `ftp1` qu'aucun transfert n'a annoncée et qui doit rester bloquée (une règle qui accepte d'après
+le port source échoue à cet endroit).
+""",
+    "ftp1: the account logs in inside TLS (certificate checked) and is "
+                                              "refused in clear": "ftp1 : le compte s'authentifie dans TLS (certificat vérifié) et est refusé en clair",
+    "ftp1: the account is locked in its home and writes in its upload "
+                                              "directory": "ftp1 : le compte est enfermé dans son répertoire personnel et écrit dans son répertoire d'envoi",
+    "ftp1: the passive ports announced are in the range asked": "ftp1 : les ports passifs annoncés sont dans la plage demandée",
+    "ftp1: anonymous users read in clear and cannot write": "ftp1 : les utilisateurs anonymes lisent en clair et ne peuvent pas écrire",
+    "ftp1: vsftpd runs and is enabled at boot": "ftp1 : vsftpd tourne et est activé au démarrage",
+    "fw1: an FTPS upload and download cross the firewall in passive "
+                                              "mode, and the ports outside the range stay closed": "fw1 : un envoi et un téléchargement FTPS traversent le pare-feu en mode passif, et les ports hors de la plage restent fermés",
+    "fw1: a cleartext download in active mode crosses the firewall, "
+                                              "and a connection no transfer announced does not": "fw1 : un téléchargement en clair en mode actif traverse le pare-feu, mais pas une connexion qu'aucun transfert n'a annoncée",
+    "Part 4 - Network boot: DHCP, TFTP, iPXE, HTTP": "Partie 4 - Démarrage par le réseau : DHCP, TFTP, iPXE, HTTP",
+    "A network boot server": "Un serveur de démarrage par le réseau",
+    """
+`boot1` ({ip}) is the only server of the boot network {net}. Its DHCP server
+(`/etc/dhcp/dhcpd.conf`) hands out addresses, and nothing else. The kernel and the initrd to boot are
+in `{files}`: `{kernel}` and `{initrd}`. Make `boot1` boot three kinds of clients:
+
+- **TFTP.** tftpd-hpa serves the directory `{root}`, which holds iPXE for a BIOS under the name
+  `{bios}` (a copy of `/usr/lib/ipxe/{bios_program}`) and iPXE for UEFI under the name `{efi}` (a copy
+  of `/usr/lib/ipxe/{efi_program}`).
+- **DHCP.** Every client learns that its boot server is {ip}. A BIOS firmware is given the file
+  `{bios}`, a UEFI x86-64 firmware (architectures 7 and 9) the file `{efi}`, and iPXE itself the
+  URL `{url}`.
+- **HTTP.** nginx serves that script and, beside it, the kernel and the initrd. The script loads
+  `{kernel}` with the command line `{arguments}`, then `{initrd}`, and boots.
+
+tftpd-hpa and nginx must run now and start at every boot.
+
+On `ws1`, the command `pxe-boot-test` plays the three boots on the boot network and shows each step:
+the DHCP offer, the boot program fetched by TFTP, the script, the kernel and the initrd.
+
+Sections @@ref:tftp@@, @@ref:pxe@@ and @@ref:ipxe@@.
+""": """
+`boot1` ({ip}) est le seul serveur du réseau de démarrage {net}. Son serveur DHCP
+(`/etc/dhcp/dhcpd.conf`) distribue des adresses, et rien d'autre. Le noyau et l'initrd à démarrer sont
+dans `{files}` : `{kernel}` et `{initrd}`. Faites en sorte que `boot1` fasse démarrer trois sortes de
+clients :
+
+- **TFTP.** tftpd-hpa sert le répertoire `{root}`, qui contient iPXE pour un BIOS sous le nom
+  `{bios}` (une copie de `/usr/lib/ipxe/{bios_program}`) et iPXE pour UEFI sous le nom `{efi}` (une
+  copie de `/usr/lib/ipxe/{efi_program}`).
+- **DHCP.** Chaque client apprend que son serveur de démarrage est {ip}. Un micrologiciel
+  (*firmware*) BIOS reçoit le fichier `{bios}`, un micrologiciel UEFI x86-64 (architectures 7 et 9)
+  le fichier `{efi}`, et iPXE lui-même l'URL `{url}`.
+- **HTTP.** nginx sert ce script et, à côté de lui, le noyau et l'initrd. Le script charge
+  `{kernel}` avec la ligne de commande `{arguments}`, puis `{initrd}`, et démarre.
+
+tftpd-hpa et nginx doivent tourner dès maintenant et démarrer à chaque démarrage de la machine.
+
+Sur `ws1`, la commande `pxe-boot-test` joue les trois démarrages sur le réseau de démarrage et montre
+chaque étape : l'offre DHCP, le programme de démarrage récupéré par TFTP, le script, le noyau et
+l'initrd.
+
+Sections @@ref:tftp@@, @@ref:pxe@@ et @@ref:ipxe@@.
+""",
+    """
+**Hint 1.** The file of tftpd-hpa is in section @@ref:tftp@@; the three steps of a boot and the lines
+of `dhcpd.conf` that tell the clients apart in section @@ref:pxe@@; the script and the web server in
+section @@ref:ipxe@@. `pxe-boot-test` on `ws1` says where each client stops.
+""": """
+**Indice 1.** Le fichier de tftpd-hpa est dans la section @@ref:tftp@@ ; les trois étapes d'un
+démarrage et les lignes de `dhcpd.conf` qui distinguent les clients dans la section @@ref:pxe@@ ; le
+script et le serveur web dans la section @@ref:ipxe@@. `pxe-boot-test` sur `ws1` dit où chaque client
+s'arrête.
+""",
+    """
+**Hint 2.**
+
+- Go step by step, with `pxe-boot-test` after each one: TFTP first (`curl -o /dev/null
+  tftp://boot1/{bios}` from `ws1`), then DHCP, then HTTP.
+- The names given by DHCP are relative to the directory of tftpd-hpa: `{bios}` is the file
+  `{root}/{bios}`. Create the sub-directory if the name has one, and leave the files readable by
+  everyone.
+- In `dhcpd.conf`, `option arch` must be declared at the top of the file before it is tested. Test
+  iPXE (its user class) **before** the architecture: iPXE also announces an architecture. `dhcpd -t`
+  checks the file, `systemctl restart isc-dhcp-server` applies it.
+- nginx serves `/var/www/html`: the URL `{url}` is the file `{script_file}`.
+- The first line of the script is `#!ipxe`, and its last command is `boot`.
+- If `pxe-boot-test` says that iPXE is given the boot program again, the DHCP server does not
+  recognise iPXE.
+""": """
+**Indice 2.**
+
+- Avancez étape par étape, avec `pxe-boot-test` après chacune : TFTP d'abord
+  (`curl -o /dev/null tftp://boot1/{bios}` depuis `ws1`), puis DHCP, puis HTTP.
+- Les noms donnés par DHCP sont relatifs au répertoire de tftpd-hpa : `{bios}` est le fichier
+  `{root}/{bios}`. Créez le sous-répertoire si le nom en comporte un, et laissez les fichiers
+  lisibles par tout le monde.
+- Dans `dhcpd.conf`, `option arch` doit être déclarée en tête du fichier avant d'être testée. Testez
+  iPXE (sa classe d'utilisateur) **avant** l'architecture : iPXE annonce lui aussi une architecture.
+  `dhcpd -t` vérifie le fichier, `systemctl restart isc-dhcp-server` l'applique.
+- nginx sert `/var/www/html` : l'URL `{url}` est le fichier `{script_file}`.
+- La première ligne du script est `#!ipxe`, et sa dernière commande est `boot`.
+- Si `pxe-boot-test` dit qu'iPXE reçoit de nouveau le programme de démarrage, c'est que le serveur
+  DHCP ne reconnaît pas iPXE.
+""",
+    """
+**Hint 3.** The files first:
+
+```
+{copies}
+```
+
+In `/etc/default/tftpd-hpa`: `TFTP_DIRECTORY="{root}"`. At the top of `/etc/dhcp/dhcpd.conf`:
+
+```
+{declaration}
+```
+
+inside its `subnet` block, after the `range` line:
+
+```
+{options}
+```
+
+and the script `{script_file}`:
+
+```
+{script}
+```
+
+Then `dhcpd -t`, `systemctl restart isc-dhcp-server` and `systemctl enable --now tftpd-hpa nginx`.
+""": """
+**Indice 3.** Les fichiers d'abord :
+
+```
+{copies}
+```
+
+Dans `/etc/default/tftpd-hpa` : `TFTP_DIRECTORY="{root}"`. En tête de `/etc/dhcp/dhcpd.conf` :
+
+```
+{declaration}
+```
+
+à l'intérieur de son bloc `subnet`, après la ligne `range` :
+
+```
+{options}
+```
+
+et le script `{script_file}` :
+
+```
+{script}
+```
+
+Puis `dhcpd -t`, `systemctl restart isc-dhcp-server` et `systemctl enable --now tftpd-hpa nginx`.
+""",
+    """
+**Solution.** On `boot1`:
+
+```
+{script}
+```
+
+The evaluation fetches both boot programs by TFTP and compares them with the files of the image,
+asks for a file outside the directory, then plays four clients with a fake PXE client: a BIOS ROM, two
+UEFI ROMs (architectures 7 and 9) and iPXE (user class `iPXE`). It reads `next-server` and the file
+name of each offer, follows the URL given to iPXE, reads the script, and downloads the kernel and the
+initrd, whose contents it knows.
+""": """
+**Solution.** Sur `boot1` :
+
+```
+{script}
+```
+
+L'évaluation récupère les deux programmes de démarrage par TFTP et les compare avec les fichiers de
+l'image, demande un fichier hors du répertoire, puis joue quatre clients avec un faux client PXE : une
+ROM BIOS, deux ROM UEFI (architectures 7 et 9) et iPXE (classe d'utilisateur `iPXE`). Elle lit
+`next-server` et le nom de fichier de chaque offre, suit l'URL donnée à iPXE, lit le script, et
+télécharge le noyau et l'initrd, dont elle connaît le contenu.
+""",
+    "boot1: TFTP serves both boot programs from the directory asked, "
+                                              "and nothing outside it": "boot1 : TFTP sert les deux programmes de démarrage depuis le répertoire demandé, et rien en dehors",
+    "boot1: tftpd-hpa and nginx run and are enabled at boot": "boot1 : tftpd-hpa et nginx tournent et sont activés au démarrage",
+    "boot1: a BIOS firmware is sent to the boot server and to its boot "
+                                              "program": "boot1 : un micrologiciel BIOS est dirigé vers le serveur de démarrage et vers son programme de démarrage",
+    "boot1: a UEFI firmware (architectures 7 and 9) is sent to its boot "
+                                              "program": "boot1 : un micrologiciel UEFI (architectures 7 et 9) est dirigé vers son programme de démarrage",
+    "boot1: iPXE is given the URL of the script, not the boot program": "boot1 : iPXE reçoit l'URL du script, pas le programme de démarrage",
+    "boot1: the script is served by HTTP, with the kernel command line "
+                                              "asked, and boots": "boot1 : le script est servi par HTTP, avec la ligne de commande du noyau demandée, et démarre",
+    "boot1: the kernel and the initrd the script names are downloaded "
+                                              "by HTTP, unchanged": "boot1 : le noyau et l'initrd que nomme le script sont téléchargés par HTTP, inchangés",
+    "Part 5 - Troubleshooting": "Partie 5 - Dépannage",
+    "Three services, one fault each": "Trois services, une panne chacun",
+    """
+`fix1` ({ip}) runs three services that worked last week. Each of them now has **one** fault. The users
+report:
+
+1. **Samba.** `{smb_user}` (password `{smb_password}`) cannot store a file in the share `{share}`
+   (directory `{share_dir}`). That share is for this account alone: nobody else may enter it.
+2. **FTP.** `{ftp_user}` (password `{ftp_password}`) cannot upload a file into the directory
+   `{updir}` of its home (FTP is in clear on this server). The account must stay locked in its home
+   directory, and anonymous logins refused.
+3. **TFTP.** The network devices cannot fetch `{tftp_file}`, which is in `{tftp_root}`. The server
+   must go on serving that directory only, without the rights of root.
+
+Find the cause of each and repair it, **without loosening what protects the service**. Reproduce the
+three failures from `ws1` first:
+
+```
+smbclient //fix1/{share} -U '{smb_user}%{smb_password}' -c 'put /etc/hostname try.txt'
+curl -v -u {ftp_user}:{ftp_password} -T /etc/hostname ftp://fix1/{updir}/
+curl -v -o /tmp/try.bin tftp://fix1/{tftp_file}
+```
+
+Section @@ref:troubleshooting@@.
+""": """
+`fix1` ({ip}) fait tourner trois services qui fonctionnaient la semaine dernière. Chacun a maintenant
+**une** panne. Les utilisateurs signalent :
+
+1. **Samba.** `{smb_user}` (mot de passe `{smb_password}`) ne peut pas déposer de fichier dans le
+   partage `{share}` (répertoire `{share_dir}`). Ce partage est réservé à ce seul compte : personne
+   d'autre ne doit pouvoir y entrer.
+2. **FTP.** `{ftp_user}` (mot de passe `{ftp_password}`) ne peut pas envoyer de fichier dans le
+   répertoire `{updir}` de son répertoire personnel (FTP est en clair sur ce serveur). Le compte doit
+   rester enfermé dans son répertoire personnel, et les connexions anonymes refusées.
+3. **TFTP.** Les équipements réseau ne peuvent pas récupérer `{tftp_file}`, qui est dans
+   `{tftp_root}`. Le serveur doit continuer à ne servir que ce répertoire, sans les droits de root.
+
+Trouvez la cause de chacune et réparez-la, **sans affaiblir ce qui protège le service**. Reproduisez
+d'abord les trois échecs depuis `ws1` :
+
+```
+smbclient //fix1/{share} -U '{smb_user}%{smb_password}' -c 'put /etc/hostname try.txt'
+curl -v -u {ftp_user}:{ftp_password} -T /etc/hostname ftp://fix1/{updir}/
+curl -v -o /tmp/try.bin tftp://fix1/{tftp_file}
+```
+
+Section @@ref:troubleshooting@@.
+""",
+    """
+**Hint 1.** Follow the five questions of section @@ref:troubleshooting@@ for each service. The message
+of the client already names a layer: the tables of sections @@ref:smb-client@@, @@ref:vsftpd@@ and
+@@ref:tftp@@ say what each message means.
+""": """
+**Indice 1.** Suivez les cinq questions de la section @@ref:troubleshooting@@ pour chaque service. Le
+message du client nomme déjà une couche : les tableaux des sections @@ref:smb-client@@,
+@@ref:vsftpd@@ et @@ref:tftp@@ disent ce que signifie chaque message.
+""",
+    """
+**Hint 2.** What to look at on `fix1`, one fault per service:
+
+- **Samba**: at which step does `smbclient` stop (session setup, tree connect, or the `put`)?
+  `testparm -s` for the share (it leaves out what is at its default: a share is read only unless it
+  says `read only = No`), `pdbedit -L -v {smb_user}` for the account and its flags,
+  `ls -ld {share_dir}` for the Unix permissions.
+- **FTP**: `curl -v` shows the code. A `530` is the login: `getent passwd {ftp_user}` (its shell),
+  `/etc/ftpusers`, `/etc/pam.d/vsftpd`. A `500 OOPS` is the server itself: read its sentence. A `550`
+  on the upload is a write permission: `/etc/vsftpd.conf`, `ls -ld` of the directories.
+- **TFTP**: no answer at all, or an error? `systemctl status tftpd-hpa`, `ss -lun`,
+  `/etc/default/tftpd-hpa`, then `ls -l {tftp_root}`.
+""": """
+**Indice 2.** Ce qu'il faut regarder sur `fix1`, une panne par service :
+
+- **Samba** : à quelle étape `smbclient` s'arrête-t-il (*session setup*, *tree connect*, ou le
+  `put`) ? `testparm -s` pour le partage (il laisse de côté ce qui est à sa valeur par défaut : un
+  partage est en lecture seule sauf s'il dit `read only = No`), `pdbedit -L -v {smb_user}` pour le
+  compte et ses drapeaux, `ls -ld {share_dir}` pour les permissions Unix.
+- **FTP** : `curl -v` montre le code. Un `530`, c'est l'authentification : `getent passwd {ftp_user}`
+  (son shell), `/etc/ftpusers`, `/etc/pam.d/vsftpd`. Un `500 OOPS`, c'est le serveur lui-même : lisez
+  sa phrase. Un `550` à l'envoi, c'est une permission d'écriture : `/etc/vsftpd.conf`, `ls -ld` des
+  répertoires.
+- **TFTP** : aucune réponse, ou une erreur ? `systemctl status tftpd-hpa`, `ss -lun`,
+  `/etc/default/tftpd-hpa`, puis `ls -l {tftp_root}`.
+""",
+    """
+**Hint 3.** The three causes on your `fix1`, with a repair that keeps the protections:
+""": """
+**Indice 3.** Les trois causes sur votre `fix1`, avec une réparation qui garde les protections :
+""",
+    """
+**Solution.** One fault is drawn per service among four (Samba: Unix permissions of the directory,
+`read only`, account disabled, misspelt `valid users`; vsftpd: shell outside `/etc/shells`,
+`/etc/ftpusers`, writable home with the jail, `write_enable=NO`; tftpd-hpa: wrong directory,
+unreadable file, wrong port, unknown account). On `fix1`, for this instance:
+""": """
+**Solution.** Une panne est tirée au sort par service parmi quatre (Samba : permissions Unix du
+répertoire, `read only`, compte désactivé, `valid users` mal orthographié ; vsftpd : shell hors de
+`/etc/shells`, `/etc/ftpusers`, répertoire personnel accessible en écriture avec la prison,
+`write_enable=NO` ; tftpd-hpa : mauvais répertoire, fichier illisible, mauvais port, compte inconnu).
+Sur `fix1`, pour cette instance :
+""",
+    """
+Each service gives 3 points when its symptom is gone and 1 point when its protection is still there,
+counted only with the repair: the other account refused by the share and the directory not writable
+by everyone; the FTP account still locked in its home and anonymous logins refused; `/etc/passwd`
+and a file that only root reads both refused by the TFTP server.
+""": """
+Chaque service donne 3 points quand son symptôme a disparu et 1 point quand sa protection est toujours
+là, compté seulement avec la réparation : l'autre compte refusé par le partage et le répertoire non
+accessible en écriture à tout le monde ; le compte FTP toujours enfermé dans son répertoire personnel
+et les connexions anonymes refusées ; `/etc/passwd` et un fichier que seul root peut lire, tous deux
+refusés par le serveur TFTP.
+""",
+    "fix1: the account stores a file in its share": "fix1 : le compte dépose un fichier dans son partage",
+    "fix1: the share still refuses the other account, and its directory is not open to all": "fix1 : le partage refuse toujours l'autre compte, et son répertoire n'est pas ouvert à tous",
+    "fix1: the account uploads a file by FTP": "fix1 : le compte envoie un fichier par FTP",
+    "fix1: the FTP account is still locked in its home and anonymous logins are refused": "fix1 : le compte FTP est toujours enfermé dans son répertoire personnel et les connexions anonymes sont refusées",
+    "fix1: the file is served by TFTP": "fix1 : le fichier est servi par TFTP",
+    "fix1: the TFTP server still gives nothing outside its directory nor a file of root": "fix1 : le serveur TFTP ne donne toujours rien hors de son répertoire, ni un fichier de root",
+    "Bonus - SMB 3 only, signed and encrypted": "Bonus - SMB 3 seulement, signé et chiffré",
+    "Bonus: an SMB server for sensitive files": "Bonus : un serveur SMB pour des fichiers sensibles",
+    """
+`vault1` ({ip}) shares `{share}` with the account `{user}` (password `{password}`). It works, with the
+protocol settings of a default Samba. Harden the server, for all its shares:
+
+- it refuses the SMB 2 dialects: only SMB 3 clients connect;
+- it requires that the clients sign;
+- every session is encrypted: neither the name of a file nor its content can be read on the wire.
+
+The account must still be able to use the share. Check from `ws1` what a session really uses, before
+and after:
+
+```
+smbclient //vault1/{share} -U '{user}%{password}' -m SMB2 -c ls
+tcpdump -i eth0 -w /tmp/smb.pcap port 445
+tshark -r /tmp/smb.pcap -Y smb2
+```
+
+Section @@ref:smb-security@@.
+""": """
+`vault1` ({ip}) partage `{share}` avec le compte `{user}` (mot de passe `{password}`). Il fonctionne,
+avec les réglages de protocole d'un Samba par défaut. Durcissez le serveur, pour tous ses partages :
+
+- il refuse les dialectes SMB 2 : seuls les clients SMB 3 se connectent ;
+- il exige que les clients signent ;
+- toute session est chiffrée : ni le nom d'un fichier ni son contenu ne peuvent être lus sur le
+  réseau.
+
+Le compte doit toujours pouvoir utiliser le partage. Vérifiez depuis `ws1` ce qu'une session utilise
+réellement, avant et après :
+
+```
+smbclient //vault1/{share} -U '{user}%{password}' -m SMB2 -c ls
+tcpdump -i eth0 -w /tmp/smb.pcap port 445
+tshark -r /tmp/smb.pcap -Y smb2
+```
+
+Section @@ref:smb-security@@.
+""",
+    """
+**Hint 1.** The three parameters, their values and the ways to see what a session uses are in
+section @@ref:smb-security@@.
+""": """
+**Indice 1.** Les trois paramètres, leurs valeurs et les moyens de voir ce qu'une session utilise sont
+dans la section @@ref:smb-security@@.
+""",
+    """
+**Hint 2.**
+
+- The three parameters go into the section `[global]` of `/etc/samba/smb.conf` on `vault1`; then
+  `testparm -s` and `systemctl restart smbd`.
+- Start `tcpdump` in one terminal of `ws1`, transfer a file with `smbclient` in another one, stop
+  `tcpdump` with Ctrl-C, then read the capture. Before the change, `tshark` shows the commands and
+  the name of the file; after, only encrypted messages follow the session setup.
+- While a session is open, `smbstatus` on `vault1` shows its protocol version, and whether it is
+  signed and encrypted.
+- `smbclient -m SMB2` must now fail at the negotiation, and without `-m` still work.
+""": """
+**Indice 2.**
+
+- Les trois paramètres vont dans la section `[global]` de `/etc/samba/smb.conf` sur `vault1` ; puis
+  `testparm -s` et `systemctl restart smbd`.
+- Lancez `tcpdump` dans un terminal de `ws1`, transférez un fichier avec `smbclient` dans un autre,
+  arrêtez `tcpdump` avec Ctrl-C, puis lisez la capture. Avant la modification, `tshark` montre les
+  commandes et le nom du fichier ; après, seuls des messages chiffrés suivent l'ouverture de la
+  session.
+- Tant qu'une session est ouverte, `smbstatus` sur `vault1` montre sa version du protocole, et si
+  elle est signée et chiffrée.
+- `smbclient -m SMB2` doit maintenant échouer à la négociation, et sans `-m` toujours fonctionner.
+""",
+    """
+**Hint 3.** In `[global]` of `/etc/samba/smb.conf` on `vault1`:
+
+```
+{lines}
+```
+
+Then `testparm -s` and `systemctl restart smbd`.
+""": """
+**Indice 3.** Dans `[global]` de `/etc/samba/smb.conf` sur `vault1` :
+
+```
+{lines}
+```
+
+Puis `testparm -s` et `systemctl restart smbd`.
+""",
+    """
+**Solution.** On `vault1`:
+
+```
+{script}
+```
+
+The evaluation offers the SMB 2 dialects alone (the server must answer that it supports none), reads
+in the answer to a normal offer that signing is required, then writes a file with a default
+smbclient while it captures its own traffic: the session must work, the capture must hold SMB 3
+transform headers and neither the name nor the content of the file. `server smb encrypt = desired`
+passes too with this client, which accepts the encryption the server asks for.
+""": """
+**Solution.** Sur `vault1` :
+
+```
+{script}
+```
+
+L'évaluation propose les seuls dialectes SMB 2 (le serveur doit répondre qu'il n'en prend en charge
+aucun), lit dans la réponse à une proposition normale que la signature est exigée, puis écrit un
+fichier avec un smbclient par défaut tout en capturant son propre trafic : la session doit
+fonctionner, la capture doit contenir des *transform headers* SMB 3 et ne contenir ni le nom ni le
+contenu du fichier. `server smb encrypt = desired` passe aussi avec ce client, qui accepte le
+chiffrement que demande le serveur.
+""",
+    "vault1: the SMB 2 dialects are refused and the share still works": "vault1 : les dialectes SMB 2 sont refusés et le partage fonctionne toujours",
+    "vault1: the server requires signing": "vault1 : le serveur exige la signature",
+    "vault1: the session of a default client is encrypted on the wire": "vault1 : la session d'un client par défaut est chiffrée sur le réseau",
+}}

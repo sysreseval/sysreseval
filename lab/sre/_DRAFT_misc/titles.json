@@ -184,7 +184,8 @@
       "en"
     ],
     "file-services.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "forward-proxy.py": [
       "fr",
@@ -729,7 +730,8 @@
     "fr": "NFS : partage de fichiers en réseau"
   },
   "file-services.py": {
-    "en": "File services: Samba, FTP and TFTP / PXE"
+    "en": "File services: Samba, FTP and TFTP / PXE",
+    "fr": "Services de fichiers : Samba, FTP et TFTP / PXE"
   },
   "mail1.py": {
     "en": "SMTP and IMAP: electronic mail with Postfix",
