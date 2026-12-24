@@ -25,6 +25,7 @@ import * as settings from '../settings.js';
 import {el, clear, toast} from '../ui.js';
 import {_, format} from '../i18n.js';
 import {Form} from '../form.js';
+import {setLabHtml} from '../lab_html.js';
 import {scrollAnchor, applyScrollAnchor} from '../scroll.js';
 import {hintsOf, hintsOfProject, hintButtonText, hintCostOf} from '../hints_model.js';
 import {confirmHint} from '../hint_dialog.js';
@@ -156,7 +157,7 @@ export function createQuestionsTab(ctx) {
       return;
     }
     const text = el('div', {class: 'question-text content' + (wordWrap ? '' : ' nowrap')});
-    text.innerHTML = question.description_html || '';
+    setLabHtml(text, question.description_html);
     panel.append(text);
     if (type === TYPE_DUMMY) {
       return;

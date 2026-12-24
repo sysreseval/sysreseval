@@ -707,6 +707,11 @@ class TestStatusCoercion:
             (0, 0, 2, None, False, False, [], None, False, None, True, False, '', '')
         assert status_from_json({'load1': float('inf')}).load1 is None
         assert status_from_json({'load1': True}).load1 is None and status_from_json({'load1': 2}).load1 == 2.0
+        # a load is never below zero: the least loaded host is the one asked first (the lab list
+        # of everybody, the reports), and a host is not first for claiming less than nothing
+        assert [status_from_json({'load1': value}).load1 for value in (-1, -0.5, -1e300, 0, -0.0, 0.25)] == \
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.25]
+        assert status_from_json({'load1': float('-inf')}).load1 is None
         # a drain powers the host off while it is disabled: only when its agent says true (an
         # older agent says nothing, an unreachable host neither)
         assert st.power_off_when_disabled_allowed is False and HostStatus().power_off_when_disabled_allowed is False
@@ -1664,11 +1669,11 @@ class TestLabs:
         assert run(pool.labs(Identity(login='bob'))) == [{'name': 'a.py', 'title': None, 'kind': 'lab', 'sort': 'name'}]
 
     @staticmethod
-    def _pool(ttl=60.0):
+    def _pool(ttl=60.0, labs_hosts=()):
         hosts = [HostConfig(n, f'http://{n}', TOKEN, 10) for n in 'abc']
         hosts.append(HostConfig('r', 'http://r', TOKEN, 10, instructors_only=True))
         session = FakeSession()
-        pool = Pool(hosts, session, labs_cache_ttl=ttl)
+        pool = Pool(hosts, session, labs_cache_ttl=ttl, labs_hosts=labs_hosts)
         for n in 'abcr':
             pool.status[n] = HostStatus(reachable=True, load1=0.5)
             session.labs[f'http://{n}'] = LABS
@@ -1700,6 +1705,78 @@ class TestLabs:
         pool._labs_cache.clear()
         assert run(pool.labs(bob)) == [] and len(self.asked(session)) == 4             # nobody left to ask
         assert run(pool.labs(prof)) == LABS_OUT and self.asked(session)[-1] == 'r'    # the instructor: r
+
+    def test_a_load_below_zero_does_not_make_a_host_the_first(self):
+        """The lab list (and the README of every directory) of the whole site is the one of the
+        host asked first: a host does not get that place by telling a load no host has."""
+        from sreweb.portal.pool import status_from_json
+        pool, session = self._pool()
+        for name in 'abc':
+            pool.status[name] = status_from_json(up(load1=0.0))
+        pool.status['c'] = status_from_json(up(load1=-1000))
+        assert [h.name for h in pool._labs_hosts(Identity(login='bob'))] == ['a', 'b', 'c']
+        assert run(pool.labs(Identity(login='bob'))) == LABS_OUT and self.asked(session) == ['a']
+        # the same order decides the host of a report and of the saved projects
+        assert [h.name for h in pool.report_hosts(Identity(login='prof', role=ROLE_INSTRUCTOR))][:3] == ['a', 'b', 'c']
+
+    def test_labs_hosts_are_the_only_hosts_asked(self, caplog):
+        """``[pool] labs_hosts``: the lab list comes from the hosts the site names and from no
+        other one, whatever the others answer and also when none of the named hosts does."""
+        bob, prof = Identity(login='bob'), Identity(login='prof', role=ROLE_INSTRUCTOR)
+        pool, session = self._pool(labs_hosts=['c', 'b'])
+        session.labs['http://a'] = [{'name': 'from-a.py'}]
+        pool.status['a'] = HostStatus(reachable=True, load1=0.0)          # the likely placement: not asked
+        pool.status['b'] = HostStatus(reachable=True, load1=0.3)
+        pool.status['c'] = HostStatus(reachable=True, load1=0.6)
+        assert run(pool.labs(bob)) == LABS_OUT and self.asked(session) == ['b']     # among them, as before
+        assert run(pool.labs(prof)) == LABS_OUT and self.asked(session) == ['b', 'b']
+        session.labs['http://b'] = (500, {'error': 'x'})                   # the next named host
+        pool._labs_cache.clear()
+        assert run(pool.labs(bob)) == LABS_OUT and self.asked(session)[2:] == ['b', 'c']
+        session.labs['http://c'] = None                                    # none of them answers: nobody else
+        pool._labs_cache.clear()
+        assert run(pool.labs(bob)) == [] and self.asked(session)[4:] == ['b', 'c']
+        pool.status['b'] = pool.status['c'] = HostStatus()                 # both off
+        assert run(pool.labs(bob)) == [] and run(pool.labs(prof)) == [] and len(self.asked(session)) == 6
+        assert 'a' not in self.asked(session) and 'r' not in self.asked(session)
+        assert 'labs_hosts' not in caplog.text                             # every name is a host
+
+    def test_labs_hosts_and_a_host_reserved_for_instructors(self):
+        """A named host reserved for instructors serves their list, never the students'."""
+        bob, prof = Identity(login='bob'), Identity(login='prof', role=ROLE_INSTRUCTOR)
+        pool, session = self._pool(labs_hosts=['r'])
+        assert run(pool.labs(bob)) == [] and self.asked(session) == []
+        assert run(pool.labs(prof)) == LABS_OUT and self.asked(session) == ['r']
+        assert run(pool.labs(prof, all_labs=True)) == LABS_OUT and self.asked(session) == ['r', 'r']
+
+    def test_labs_hosts_naming_no_host_of_the_pool(self, caplog):
+        """A name that is no host of the pool is said once, and nobody is asked in its place."""
+        bob = Identity(login='bob')
+        pool, session = self._pool(ttl=0, labs_hosts=['z9', 'b', 'gone'])
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            for _ in range(3):
+                assert run(pool.labs(bob)) == LABS_OUT
+        assert self.asked(session) == ['b'] * 3
+        assert caplog.text.count('[pool] labs_hosts names no host of the pool: gone, z9') == 1
+        pool, session = self._pool(labs_hosts=['z9'])
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            assert run(pool.labs(bob)) == [] and self.asked(session) == []
+        assert caplog.text.count('names no host of the pool: z9\n') == 1
+        # a host added by hand later is one: nothing more is said, and it is asked
+        pool.add_host(HostConfig('z9', 'http://z9', TOKEN, 10))
+        pool.status['z9'] = HostStatus(reachable=True, load1=0.5)
+        session.labs['http://z9'] = LABS
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            assert run(pool.labs(bob)) == LABS_OUT and self.asked(session) == ['z9']
+        assert 'labs_hosts' not in caplog.text
+
+    def test_no_labs_hosts_is_any_host(self):
+        """Nothing named (the default): the candidates are those of before, in their order."""
+        pool, session = self._pool()
+        assert pool.labs_hosts == ()
+        for identity in (Identity(login='bob'), Identity(login='prof', role=ROLE_INSTRUCTOR)):
+            assert pool._labs_sources(identity) == pool._labs_hosts(identity)
 
     def test_fallback_and_no_cache_of_a_failure(self):
         pool, session = self._pool()

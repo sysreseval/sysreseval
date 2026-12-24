@@ -11,6 +11,7 @@
 
 import {el} from './ui.js';
 import {_} from './i18n.js';
+import {setLabHtml} from './lab_html.js';
 
 // The chunks in the groups the form draws: {inline: false, items: [chunk]} for a chunk without
 // `row`, {inline: true, row, items} for the consecutive chunks of one inline row.
@@ -61,7 +62,7 @@ export class Form {
     let pendingText = null;   // the text chunk waiting for the field that follows it
     const textElement = (chunk) => {
       const div = el('div', {class: 'form-text content' + (this.wordWrap ? '' : ' nowrap')});
-      div.innerHTML = chunk.html;   // rendered by the server from the lab markdown
+      setLabHtml(div, chunk.html);   // rendered by the agent from the lab markdown
       return div;
     };
     const flush = () => {

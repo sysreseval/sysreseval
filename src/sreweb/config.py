@@ -459,6 +459,10 @@ class PoolConfig:
     # the next when it fails: every host serves the same lab tree) and kept this many seconds per
     # role (the reserved hosts are the instructors' only); 0 = asked at every open
     labs_cache_ttl: float = 60.0
+    # the hosts the lab list (with the README of each directory) is taken from: names of
+    # [[hosts]]; empty = any host of the pool, as above.  With names, only those hosts are ever
+    # asked for it, and nobody else when none of them answers: the page then lists no lab
+    labs_hosts: list = field(default_factory=list)
     # the preloads of the Docker images (`sre preload-images`, run by the agent of a host that
     # asks for it: at its start with [preload] at_start of agent.toml, or `sre-web-tool preload`):
     # the portal lets this many hosts download at the same time, the others wait for their turn;
@@ -1286,6 +1290,8 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
         raise ConfigError(f"{path}: pool.follow_local_sessions must be true or false")
     if pool.labs_cache_ttl < 0:
         raise ConfigError(f"{path}: pool.labs_cache_ttl cannot be negative")
+    if not isinstance(pool.labs_hosts, list) or not all(isinstance(name, str) and name for name in pool.labs_hosts):
+        raise ConfigError(f"{path}: pool.labs_hosts must be a list of host names")
     if isinstance(pool.max_preloads, bool) or not isinstance(pool.max_preloads, int) or pool.max_preloads < 0:
         raise ConfigError(f"{path}: pool.max_preloads must be an integer, 0 or more")
     if pool.placement not in PLACEMENT_MODES:

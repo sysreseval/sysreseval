@@ -541,6 +541,13 @@ class TestWebConfig:
         assert p.follow_local_sessions is False and p.labs_cache_ttl == 120 and p.max_preloads == 4
         with pytest.raises(ConfigError, match='labs_cache_ttl'):
             web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'pool': {'labs_cache_ttl': -1}})
+        # the hosts the lab list is taken from: none named by default (any host of the pool)
+        assert cfg.pool.labs_hosts == []
+        named = web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'pool': {'labs_hosts': ['a01', 'later']}})
+        assert named.pool.labs_hosts == ['a01', 'later']        # a host may be added by hand later: not checked here
+        for bad in ('a01', ['a01', 3], [''], [['a01']], {'a01': True}, 1, True):
+            with pytest.raises(ConfigError, match='labs_hosts must be a list of host names'):
+                web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'pool': {'labs_hosts': bad}})
         # the hosts preloading the Docker images at the same time: 2 by default, 0 = none
         assert web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'pool': {'max_preloads': 0}}).pool.max_preloads == 0
         for bad in (-1, True, '2', 1.5):

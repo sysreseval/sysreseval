@@ -32,6 +32,7 @@ import {renderEvaluationTable} from '../evaluation_table.js';
 import {runningFrom, runningText, nextTick, selfEvalsFrom, startText} from '../evaluation_model.js';
 import {paneScroll} from '../scroll.js';
 import {hintsOfProject, hintsNote} from '../hints_model.js';
+import {setLabHtml} from '../lab_html.js';
 
 export function createEvaluationTab(ctx) {
   const button = el('button', {type: 'button', class: 'primary'}, _('Start evaluation'));
@@ -127,7 +128,7 @@ export function createEvaluationTab(ctx) {
       return;
     }
     if (typeof project.hints_text_html === 'string' && project.hints_text_html) {
-      hints.innerHTML = project.hints_text_html;
+      setLabHtml(hints, project.hints_text_html);
     } else {
       hints.textContent = hintsNote(counts);
     }

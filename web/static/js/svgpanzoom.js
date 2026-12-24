@@ -3,6 +3,10 @@
 // system; the pointer positions are converted with the screen CTM of the <svg> element.  The
 // onChange option is called after every change of the viewBox (the presenter's page publishes
 // it), setView() applies one set from outside (a spectator following the presenter).
+// The SVG text comes from the agent of a pool host: lab_html.js makes the element drawn, with
+// what is kept of it.
+
+import {labSvg} from './lab_html.js';
 
 const ZOOM_FACTOR = 1.25;   // per wheel notch, like the Qt view
 const MIN_SCALE = 0.05;
@@ -27,19 +31,15 @@ export class SvgPanZoom {
   // Replace the drawing by the SVG text; the current pan and zoom are kept when the new
   // document has the same size (a redraw after an info.json update), reset otherwise.
   load(svgText) {
-    const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
-    const svg = doc.documentElement;
-    if (!svg || svg.nodeName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) {
-      throw new Error('not an SVG document');
-    }
+    const svg = labSvg(svgText);       // throws when the text is no SVG document
     const base = parseViewBox(svg);
     const keepView = this.base && this.view && sameBox(this.base, base);
     svg.removeAttribute('width');
     svg.removeAttribute('height');
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     this.container.textContent = '';
-    this.container.append(document.importNode(svg, true));
-    this.svg = this.container.querySelector('svg');
+    this.container.append(svg);
+    this.svg = svg;
     this.base = base;
     this.view = keepView ? this.view : {...base};
     this.apply();

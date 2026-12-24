@@ -7,6 +7,7 @@ import contextlib
 import hmac
 import json
 import logging
+import re
 import time
 import urllib.parse
 from dataclasses import replace
@@ -67,17 +68,50 @@ DISPLAY_SUBPROTOCOL = 'sre-display.v1'   # the RFB stream of the virtual X deskt
 LANGUAGE_NAMES = {'en': 'English', 'fr': 'Français', 'de': 'Deutsch'}
 #: The security policy of every page; the page of a presentation (``/present/{id}``) is shown in
 #: an iframe of the student's current page, so it alone allows a same-origin frame ancestor.
-CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+#: The last three directives are not covered by ``default-src``: without them a ``<base>`` moves
+#: every relative address of a page, a form posts where it likes, and a plugin is loaded.  The
+#: pages show texts written on the pool hosts (the README of a lab directory, the course, the
+#: questions): the pages rebuild them from a list of what is kept (``web/static/js/lab_html.js``),
+#: and these directives are the second barrier.
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 CSP_FRAMED = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+#: a host name (or an IPv4 address) as a source of a policy may be written
+_POLICY_HOST = re.compile(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*')
+
+
+def logout_origin(cfg: WebConfig) -> str:
+    """``scheme://host[:port]`` of ``[auth.proxy] logout_url`` when the Logout button sends the
+    browser to another site (the logout address of a single sign-on); ``''`` for a path of this
+    host name, when the portal signs the users in itself, and for an address a policy cannot
+    name (an IPv6 address, a login in the address)."""
+    url = cfg.auth.proxy.logout_url if cfg.auth.mode == AUTH_PROXY else ''
+    if not url.startswith(('http://', 'https://')):
+        return ''
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, port = parts.hostname or '', parts.port
+    except ValueError:
+        return ''
+    if parts.username is not None or not _POLICY_HOST.fullmatch(host):
+        return ''
+    return f"{parts.scheme}://{host}" + (f":{port}" if port else '')
 
 
 def security_policies(cfg: WebConfig) -> tuple:
     """``(csp, csp_framed)`` of the pages: the defaults above, plus ``frame-src 'self' <BBB
     origin>`` when ``[bbb]`` is set (the iframe of a web conference loads a same-origin URL that
-    answers a 302 to the server, and a redirect target is checked against frame-src too)."""
+    answers a 302 to the server, and a redirect target is checked against frame-src too), and
+    the origin of the logout address of another site in ``form-action`` (:func:`logout_origin`):
+    the Logout button is a form whose answer redirects there, and a browser checks that redirect
+    against ``form-action`` too (Chrome, every hop of it; the page of the button asks by script
+    and goes there itself, ``logout.js``, so the form is only what is left when that fails)."""
     csp = CSP
     if cfg.bbb.enabled:
         csp = csp.replace("connect-src 'self'", f"connect-src 'self'; frame-src 'self' {cfg.bbb.origin}")
+    origin = logout_origin(cfg)
+    if origin:
+        csp = csp.replace("form-action 'self'", f"form-action 'self' {origin}")
     return csp, csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'")
 
 

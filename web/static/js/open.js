@@ -25,6 +25,7 @@ import * as i18n from './i18n.js';
 import * as settings from './settings.js';
 import {_, resolveText} from './i18n.js';
 import {el, clear} from './ui.js';
+import {setLabHtml} from './lab_html.js';
 import {buildTree, languageCodes, savable} from './tree.js';
 import {ProgressBox, runCreation, projectUrl, flavorDialog} from './creation.js';
 import {costColumns, costCells, costNote, costRowOf, NOTE_SEPARATOR} from './lab_costs.js';
@@ -75,10 +76,11 @@ function setBusy(busy) {
   }
 }
 
-// Show the README of a directory of the tree (node.readme: html rendered by the agent from the
-// lab markdown, like the Informations text of a project) under the tree, or hide the pane when
-// the directory has none (node null: no tree).  The same text stays as it is, its scroll
-// position too; a link opens in another tab, the page keeps its selection.
+// Show the README of a directory of the tree (node.readme: html rendered by the agent of a pool
+// host from the lab markdown, like the Informations text of a project; lab_html.js rebuilds what
+// is kept of it) under the tree, or hide the pane when the directory has none (node null: no
+// tree).  The same text stays as it is, its scroll position too; a link opens in another tab,
+// the page keeps its selection.
 let shownReadme = '';
 function showReadme(node) {
   const html = (node && node.readme) || '';
@@ -86,7 +88,7 @@ function showReadme(node) {
     return;
   }
   shownReadme = html;
-  readmeElement.innerHTML = html;
+  setLabHtml(readmeElement, html);
   for (const link of readmeElement.querySelectorAll('a[href]')) {
     link.target = '_blank';
     link.rel = 'noopener noreferrer';

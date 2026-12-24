@@ -2,13 +2,22 @@
 // (GET /api/projects: their own, on every host of the pool) are listed in a dialog asking
 // whether to close them.  "Close the projects and log out" closes each one through the request
 // of the Close button of the Projects page (DELETE /api/projects/{host}/{rln}: the last
-// evaluation when the lab asks for it, then sre stop), waits for every answer, then submits the
-// logout form; "Log out" leaves them running; with no running project (or when the list cannot
-// be fetched) the form is submitted at once, as before.  The projects of an exam (the rows
-// carrying `exam`) are never closed: a student cannot close them, the instructor does.  Every
-// text of the dialog comes from the template (base.html): no catalog is loaded here.
+// evaluation when the lab asks for it, then sre stop), waits for every answer, then logs out;
+// "Log out" leaves them running; with no running project (or when the list cannot be fetched)
+// the logout comes at once, as before.  The projects of an exam (the rows carrying `exam`) are
+// never closed: a student cannot close them, the instructor does.  Every text of the dialog
+// comes from the template (base.html): no catalog is loaded here.
+//
+// The logout itself: POST /api/logout ends the session and says where the site sends who logs
+// out (logout_url: the logout address of the reverse proxy or of a single sign-on, '' for the
+// sign-in page of the portal), and the page goes there.  The form of the button would do the
+// same by a redirect, but a browser checks the redirect that answers a form against the
+// form-action of the policy of the pages, every hop of it (Chrome): a logout address of another
+// site that redirects once more would leave the user on the page, logged out without knowing.
+// The form is submitted only when the request fails.
 
 import * as api from './api.js';
+import {siteUrl} from './base_path.js';
 import {clear, el} from './ui.js';
 import {resolveText} from './i18n.js';
 
@@ -42,9 +51,17 @@ export function setupLogout() {
   let items = new Map();    // running_lab_name -> li
   let busy = false;         // the list is being fetched or the projects closed
 
-  const logout = () => {    // submit() fires no submit event: no second dialog
+  const logout = async () => {
     busy = false;
-    form.submit();
+    let answer;
+    try {
+      answer = await api.post('/api/logout');
+    } catch (e) {
+      form.submit();          // submit() fires no submit event: no second dialog
+      return;
+    }
+    const target = answer && typeof answer.logout_url === 'string' ? answer.logout_url : '';
+    window.location.assign(target || siteUrl('/login'));
   };
 
   function setBusy(value) {

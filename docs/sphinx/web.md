@@ -99,15 +99,21 @@ browser ──HTTPS──► sre-web (the portal) ──HTTP + token──► sr
   go to (every host of a pool serves the same lab tree; the next candidate is asked when it
   fails), and is kept `labs_cache_ttl` seconds (`60`) per role, since the reserved hosts are
   the instructors' only: opening the page costs one `sre list` per minute whatever the size of
-  the pool. The list carries the README texts of the directories of the lab tree (`sre list
+  the pool. With `[pool] labs_hosts = ["name", …]` the list is asked of the named hosts alone,
+  and of no other host when none of them answers (the page then lists no lab): what a host
+  answers there (the tree, the titles, the README of each directory) is shown to every user of
+  the site, so a site may name the hosts it trusts with it. A named host that is reserved for
+  the instructors serves the instructors only: name at least one host the students may use.
+  The list carries the README texts of the directories of the lab tree (`sre list
   --with-titles --with-readmes` on the host): the agent renders their markdown, as it does for
   the Informations text of a project (the portal has neither the labs nor a markdown library),
   and gives `readme_html`, the html by language, on each directory entry of `GET /v1/labs`,
   the top of the lab directory being an entry without name; the portal passes them on and the
   browser picks the language. A portal older than its agents drops them and a newer one shows
   none: the two may be upgraded in any order. The texts are written by whoever may write in
-  the lab directory and are not sanitised, like every text of a lab; the policy of the pages
-  runs no script of theirs. A student bound by an exam is listed the labs of the exam alone,
+  the lab directory of that host: like every text of a lab, the page does not insert them as
+  they come, it builds them again from a list of what a text may hold (*Security* below). A
+  student bound by an exam is listed the labs of the exam alone,
   without any directory nor text.
 
 The agent enforces what the `sre` CLI does not check: the exact running lab name (the CLI
@@ -221,7 +227,7 @@ root, write the file the link named.
 | `[auth] administrators` | `[]` | the logins of the administrators: instructors who may read the connection log on the History page (*Administrators* below); a login that is not an instructor gets nothing. By group: `administrator_groups` / `administrator_group_filter` of `[auth.ldap]`, `administrator_groups` of `[auth.proxy]` |
 | `[auth.ldap]` | | `uri`, then either `bind_dn_template = "uid={login},ou=people,…"` (bind as the user) or `search_base` + `search_filter` (+ `bind_dn` / `bind_password` of a service account) to find the user first; `attr_fullname` (`cn`), `attr_mail` (`mail`), `attr_group` (none; the attribute holding the student group, e.g. `departmentNumber`, its first value: the Group column and filter of the Watch page); the instructor tests (below): `instructor_groups` (DNs; `memberOf`, or `group_filter = "(member={dn})"`), `instructor_filter` (`"(gidNumber=2000)"`, `""` = none), `group_search_base` (none = no membership test) + `instructor_group_filter` (`"(&(objectClass=posixGroup)(gidNumber=2000)(memberUid={login}))"`); the administrator tests (*Administrators* below): `administrator_groups` (DNs, tested like `instructor_groups`) and `administrator_group_filter` (a group search under `group_search_base`, none by default); the connection: `ldaps://` or `ldap://` + `start_tls`, the server certificate always verified against the system CA store or `tls_ca` (the absolute path of a PEM file: a CA bundle, or the self-signed certificate of the server itself) and the host of the `uri` against the names of the certificate (`subjectAltName`, else the CN: name the server as its certificate does, not by address); a plain `ldap://` without `start_tls` is refused at startup unless `allow_cleartext = true` (the passwords in LDAP mode, the roles, groups and administrators in every mode would travel unprotected); `timeout`. The login attribute: `attr_login` (none = the attribute of a `search_filter` of the form `(attribute={login})`, else the RDN attribute of `bind_dn_template`); in LDAP mode the identity carries its stored value, whatever case the user typed (the directory matches `Bob` for `bob`: one user, not two), and the Groups page (*User groups* below) lists the people by it, in every mode, with `groups_filter` (`"(objectClass=posixGroup)"`: the groups listed under `group_search_base`; `""` = none), `attr_group_name` (`cn`), `attr_group_members` (`memberUid`; a value may be the login, the `uid` or the DN of a person). Also read in proxy mode with `ldap_roles` / `ldap_groups` |
 | `[auth.proxy]` | | `header_login` (`X-Remote-User`), `header_fullname` (`X-Remote-Name`), `header_email` (`X-Remote-Email`), `header_groups` (`X-Remote-Groups`): the headers set by the proxy; `groups_separator` (`;`); `header_group` (none; the header holding the student group, e.g. `X-Remote-Group` from `departmentNumber`, its first value); `instructor_groups`: the values of the groups header giving the instructor role; `instructor_header` + `instructor_values` (e.g. `X-Remote-Gid` and `["2000"]`): a second header test; `administrator_groups`: the values of the groups header making an instructor an administrator; `ldap_roles` (`false`): the portal runs the tests of `[auth.ldap]` itself for the login the proxy gives, and reads its `attr_group`, the result cached per login for `ldap_roles_ttl` (`10m`); `ldap_groups` (`false`): the group part alone (`attr_group` of `[auth.ldap]` for a user whose group header is empty, and for the owners of the Watch page the agents know no group for; the roles stay those of the headers; `ldap_roles` implies it); `logout_url`: where Logout sends the browser (the `/apache-logout` location of the Apache example; none: no Logout button) |
-| `[pool]` | | `idle_timeout_anonymous` (`2h`), `idle_timeout_authenticated` (`24h`): the idle timeout given to the agents per user, `0` = never (a project with a page, a terminal or a display open is not idle: `sre-web-tool close-inactive-labs` closes the projects whose owner has not acted for a time, *Closing the projects nobody uses* below); `poll_interval` (`2`): seconds between two polls of the agents; `ca`: the CA the agents' certificates are verified against (the system store without it); `client_cert`, `client_key`: the client certificate of the portal, presented to every agent; the elastic pool (below): `spare_projects` (`5`), `min_hosts_up` (`1`), `active_hours` (`07:00-20:00`, local time, `""` = always), `wake_timeout` (`180`), `wake_interval` (`30`), `wol_broadcast` (`255.255.255.255`), `idle_host_timeout` (`0` = never); `follow_local_sessions` (`true`): a user logged in at the keyboard of a pool host gets their new projects there whatever its load, below its `max_projects` (*Occupied hosts* below); `labs_cache_ttl` (`60`): seconds the lab list of the Open page, asked from one host, is kept per role (`0` = asked at every open); `max_preloads` (`2`): the hosts pulling the Docker images of the labs at the same time (*Pre-loading the images* below; `0` = the portal lets none); `placement`: no longer used, read so that a file of 0.18 loads (`"pack"` logs a warning at the start: each host then needs its own group, *A pool of virtual machines* below); `project_memory_mb` (`0` = not checked): the memory one project may need, in MiB: a host takes no more new projects than its available memory holds of them (same section); the load of a host in memory and processors (*The load of a host*, same section): `capacity` (`"projects"`: a host holds its `max_projects`; `"resources"`: what its free memory and its processors hold, by the cost of each lab), `memory_reserve_mb` (`1024`: the memory kept free on every host), `cpu_target` (`0.7`: the share of the processors of a host its projects may use on average), `weight_memory_mb` (`5`) and `weight_cpu` (`0.001`): what one unit of the weight a lab declares stands for, in MiB and in cores, `vm_memory_reserve_mb` (`1024`): on a host that runs some labs in a virtual machine, what the guest of that machine needs for itself out of the memory the machine may take (*A host with a virtual machine*) |
+| `[pool]` | | `idle_timeout_anonymous` (`2h`), `idle_timeout_authenticated` (`24h`): the idle timeout given to the agents per user, `0` = never (a project with a page, a terminal or a display open is not idle: `sre-web-tool close-inactive-labs` closes the projects whose owner has not acted for a time, *Closing the projects nobody uses* below); `poll_interval` (`2`): seconds between two polls of the agents; `ca`: the CA the agents' certificates are verified against (the system store without it); `client_cert`, `client_key`: the client certificate of the portal, presented to every agent; the elastic pool (below): `spare_projects` (`5`), `min_hosts_up` (`1`), `active_hours` (`07:00-20:00`, local time, `""` = always), `wake_timeout` (`180`), `wake_interval` (`30`), `wol_broadcast` (`255.255.255.255`), `idle_host_timeout` (`0` = never); `follow_local_sessions` (`true`): a user logged in at the keyboard of a pool host gets their new projects there whatever its load, below its `max_projects` (*Occupied hosts* below); `labs_cache_ttl` (`60`): seconds the lab list of the Open page, asked from one host, is kept per role (`0` = asked at every open); `labs_hosts` (`[]`): the names of the hosts that list is asked of, and no other host then (empty: any host of the pool; see the lab list of the Open page above); `max_preloads` (`2`): the hosts pulling the Docker images of the labs at the same time (*Pre-loading the images* below; `0` = the portal lets none); `placement`: no longer used, read so that a file of 0.18 loads (`"pack"` logs a warning at the start: each host then needs its own group, *A pool of virtual machines* below); `project_memory_mb` (`0` = not checked): the memory one project may need, in MiB: a host takes no more new projects than its available memory holds of them (same section); the load of a host in memory and processors (*The load of a host*, same section): `capacity` (`"projects"`: a host holds its `max_projects`; `"resources"`: what its free memory and its processors hold, by the cost of each lab), `memory_reserve_mb` (`1024`: the memory kept free on every host), `cpu_target` (`0.7`: the share of the processors of a host its projects may use on average), `weight_memory_mb` (`5`) and `weight_cpu` (`0.001`): what one unit of the weight a lab declares stands for, in MiB and in cores, `vm_memory_reserve_mb` (`1024`): on a host that runs some labs in a virtual machine, what the guest of that machine needs for itself out of the memory the machine may take (*A host with a virtual machine*) |
 | `[limits]` | | `eval_interval` (`10` s between two self-evaluations of a user), `start_interval` (`30` s between two starts of a user; a start that created no project — the flavor form shown or refused, no host available, the agent not answering — gives the slot back at once), `login_per_minute` (`5` per client address), `max_answer_bytes`; in anonymous mode `eval_interval` and `start_interval` count per client address too, since a new pseudonym costs one `POST /login` |
 | `[admin]` | | `token`: the token of `sre-web-tool …` (32+ characters; none = the command is refused), accepted from the loopback only unless `listen_any = true`; `state_file`: what is changed by hand in the pool (the hosts added, removed, enabled, disabled, drained), kept across the restarts of the portal (`/var/lib/sre-web/pool.json` when that directory exists, else `pool.json` next to `web.toml`; *Restarting the portal* below) |
 | `[access_log]` | | the connection log (below): `file` (none; the absolute path of the log file, e.g. `/var/log/sre-web/access.log`, rotated daily), `keep` (`400` days of rotated files kept; `0` = no rotation, for logrotate), `journal` (`true`: the lines also go to the portal's own log: stderr, the journal, `docker logs`), `session_timeout` (`30m` of inactivity closes a session); `database` (the next row) |
@@ -3648,7 +3654,15 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   matching `Origin`; the pages carry a `Content-Security-Policy` (the origin of the BigBlueButton
   server added to its `frame-src` when `[bbb]` is set: the only other origin a page may frame;
   the Moodle servers of `[moodle]` added to the `connect-src` of the Archives page of an
-  instructor, and of that page alone: the only other origins a script may call).
+  instructor, and of that page alone: the only other origins a script may call). The policy
+  also says what `default-src` does not cover: `base-uri 'none'` (a `<base>` element cannot
+  move the addresses of a page), `object-src 'none'` (no plugin) and `form-action 'self'`: a
+  form of a page posts to the site alone, and to the origin of `[auth.proxy] logout_url` when
+  that address is another site's (the logout of a single sign-on), which is where the form of
+  the Logout button ends. A browser checks every redirect that answers a form against that
+  directive, so the Logout button does not rely on it: the page asks the portal to end the
+  session (`POST /api/logout`) and goes to the logout address itself; the form is what is left
+  for a page without script and when that request fails.
   These checks tell origins apart, not the applications of one host name: a portal served under
   a sub-path (`base_path`) trusts what else that host name serves (*Under a sub-path*).
 - **Every answer of the portal carries the security headers**: `Content-Security-Policy`,
@@ -3676,10 +3690,36 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   with a script in place of a schema gives a browser a file to save: opened as a document or
   put in a frame, that address shows nothing and runs nothing. The pages are not concerned:
   the Schema tab reads the drawing and draws it itself, the downloads are saved under their
-  name. What this does not cover: the content of these files is still the host's (the
-  drawing the Schema tab inserts in the page, a PDF, a spreadsheet a user opens), their size
-  is not bounded, and the texts the pages show of a lab or of a directory of labs (its
-  README, the course, the questions) are HTML that comes from a host.
+  name. What this does not cover: the content of these files is still the host's (a PDF, a
+  spreadsheet a user opens) and their size is not bounded. The drawing the Schema tab shows
+  and the texts of a lab are the next point.
+- **The texts and the drawing of a host are built again by the page, never inserted.** The
+  agent of a host renders the markdown of its labs into HTML (the README of a directory of
+  the lab tree, the course, the questions and the texts of their forms, the hints, what a lab
+  says of its hints) and draws the schema as SVG; markdown lets any HTML through, and whoever
+  holds a host answers what they like. A page gives none of it to the browser as markup of
+  its own: one module (`lab_html.js`) reads the text in a document apart, in which nothing is
+  loaded nor run, and creates in the page the elements of a list, with the attributes of a
+  list, each value checked. For a text: the elements markdown writes (paragraphs, headings,
+  lists, tables, code, quotes, the inline marks, `span`, `div`, `details`, `a`, `img`); a
+  link to an anchor of the text or to an absolute `http(s)` address; the ids of the anchors,
+  renamed with a prefix no id of a page has; the classes of the instructor fragments, of the
+  hints and of a fenced block, no other; `color`, `background-color` and `text-align` of a
+  style, no other property; a picture given as a `data:` URI of a PNG, JPEG, GIF or WebP
+  image, none that would be fetched. For the drawing: the shapes, texts and icons graphviz
+  writes, colours as paints, icons as `data:` URIs. Everything else is left out: `script`,
+  `style`, `iframe`, `object`, `textarea`, `select`, media and the elements of another
+  namespace with what they hold; any other element (a `<form>` and its buttons, a `<base>`, a
+  placeholder written between angle brackets outside a code span) while the text inside it
+  stays. So a text cannot bring
+  a script, a frame, a form, a style sheet, a layer over the page, an element named or
+  dressed as one of the page, nor make the browser ask anything of the site or of another
+  one; the three directives above are the second barrier, were a page to insert markup some
+  other way (a test of the sources refuses a module that does). What this does not cover:
+  the content is still the host's — a false lab list, title or text, a link to another site
+  (shown as a link, opened by a click). `labs_hosts` names the hosts the lab tree of the
+  whole site is taken from; the texts of a project come from the host that runs it. Their
+  size is not bounded either.
 - In proxy mode nothing is stored in a cookie: every request carries the identity set by the
   reverse proxy, accepted from the peers of `trusted_proxies` only (a request reaching the
   portal from anywhere else has no identity, headers or not).

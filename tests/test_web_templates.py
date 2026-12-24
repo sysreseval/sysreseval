@@ -60,6 +60,8 @@ API_BASE = '/api/projects/a01/20261021153000%40%40%40sre%40dhcp.py%40%40%40alice
 #: a sub-path of the site (``base_path`` of web.toml) for the pages rendered under one
 BASE_PATH = '/my-sre-server'
 BASE_PATH_MODULE = 'base_path.js'
+#: the one module that turns the markup of a pool host into nodes, and its rules (no DOM in them)
+LAB_HTML_MODULES = ('lab_html.js', 'lab_html_model.js')
 # an attribute the browser follows, with its value (not a data-action="...")
 URL_ATTRIBUTE = re.compile(r"""(?<![\w-])(href|src|action)=(["'])(.*?)\2""")
 
@@ -1075,8 +1077,10 @@ def js() -> JsRuntime:
 def js_project(directory: Path, runner: str, *modules: str) -> str:
     """``modules`` of web/static/js copied into ``directory`` next to ``run.mjs`` = ``runner`` and
     the package.json making them ES modules; returns the name of the runner.  ``base_path.js``
-    comes along: a leaf without import that i18n.js, api.js and others import."""
-    for name in (*modules, BASE_PATH_MODULE):
+    comes along: a leaf without import that i18n.js, api.js and others import.  So do
+    ``lab_html.js`` and its rules (``LAB_HTML_MODULES``), which form.js imports: they touch the
+    DOM only when a text of a lab is shown, never when they are loaded."""
+    for name in (*modules, BASE_PATH_MODULE, *LAB_HTML_MODULES):
         shutil.copy(JS / name, directory / name)
     (directory / 'package.json').write_text('{"type": "module"}\n')
     (directory / 'run.mjs').write_text(runner)
@@ -4363,14 +4367,15 @@ class TestHints:
 
     def test_the_class_of_a_hint_of_a_lab_is_not_one_of_the_pages(self):
         """The pages have a class ``hint`` of their own (small notes); the fragments of a lab are
-        drawn under another name, which no template and no module gives to an element, so the
-        rule that paints them on a dark page paints nothing else."""
+        drawn under another name, which no template and no module gives to an element of the
+        pages, so the rule that paints them on a dark page paints nothing else.  One module names
+        it: the rules of what is kept of the text of a lab (it keeps that class there)."""
         from SRE.instructor_text import HINT_CLASS
         assert HINT_CLASS == 'lab-hint'
         pages = {path: path.read_text(encoding='utf-8') for path in (*TEMPLATES.glob('*.html'), *JS.rglob('*.js'))
                  if 'vendor' not in path.parts}
         assert any('class="hint"' in text for text in pages.values())        # the reason of the name
-        assert [path.name for path, text in pages.items() if HINT_CLASS in text] == []
+        assert [path.name for path, text in pages.items() if HINT_CLASS in text] == ['lab_html_model.js']
         css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
         assert css.count('span.' + HINT_CLASS) == 2
 
@@ -4421,16 +4426,17 @@ class TestHints:
         show = evaluation[evaluation.index('function showHints(project) {'):]
         show = show[:show.index('\n  }\n')]
         assert 'hints.hidden = !counts.levels;' in show                    # nothing for a lab without hints
-        assert 'hints.innerHTML = project.hints_text_html;' in show and 'hints.textContent = hintsNote(counts);' in show
+        assert 'setLabHtml(hints, project.hints_text_html);' in show and 'hints.textContent = hintsNote(counts);' in show
         for name in ('watch_detail.js', 'archive_detail.js'):
             assert "import {showHintsTaken} from './hints_list.js';" in (JS / name).read_text(encoding='utf-8'), name
         archive_file = (JS / 'archive_file.js').read_text(encoding='utf-8')
         assert 'return Array.isArray(view.hints) ? [...TABS.slice(0, 2), HINTS_TAB, ...TABS.slice(2)] : TABS;' in archive_file
-        # the text of a lab is drawn as the agent rendered it; what a list of hints holds is text
+        # the text of a lab is what lab_html.js keeps of what the agent rendered; what a list of
+        # hints holds is text
         hints_list = (JS / 'hints_list.js').read_text(encoding='utf-8')
-        assert 'innerHTML' not in hints_list
+        assert 'setLabHtml' not in hints_list
         dialog = (JS / 'hint_dialog.js').read_text(encoding='utf-8')
-        assert dialog.count('innerHTML') == 1 and 'window.confirm' not in dialog
+        assert dialog.count('setLabHtml(') == 1 and 'window.confirm' not in dialog
 
 
 # ---------------------------------------------------------------------------------------------
@@ -4618,8 +4624,8 @@ class TestHintPenalties:
         dialog = (JS / 'hint_dialog.js').read_text(encoding='utf-8')
         assert 'export function confirmHint({level, total, html, cost}) {' in dialog
         assert "text.append(el('p', {class: 'hint-cost'}, cost));" in dialog
-        # the cost is text: the one innerHTML of the dialog is the text of the lab
-        assert dialog.count('innerHTML') == 1 and 'text.innerHTML = html' in dialog
+        # the cost is text: the one markup of the dialog is the text of the lab
+        assert dialog.count('setLabHtml(') == 1 and 'setLabHtml(text, html);' in dialog
         css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
         assert '.question-panel .hint-bar .hint-cost { font-size: 12px; color: var(--muted); }' in css
 
@@ -4647,3 +4653,302 @@ class TestHintPenalties:
         assert set(columns) <= set(E.TEXTS) and len(hint_penalties.TEXTS) == 10
         for text in (*columns, *hint_penalties.TEXTS):
             assert translation.gettext(text) != text, text
+
+
+# ---------------------------------------------------------------------------------------------
+# the markup a pool host wrote: the texts of a lab and the drawing of its schema
+# ---------------------------------------------------------------------------------------------
+
+LAB_HTML_RUNNER = """\
+// argv: {name of a function of lab_html_model.js: [[its arguments], ...]}
+const model = await import('./lab_html_model.js');
+const cases = JSON.parse(process.argv[2]);
+const results = {};
+for (const [name, calls] of Object.entries(cases)) {
+  results[name] = calls.map((args) => model[name](...args));
+}
+process.stdout.write(JSON.stringify({prefix: model.ID_PREFIX, results}));
+"""
+#: What a page may do with markup: every way of turning text into nodes, or of taking nodes of
+#: another document.  One module holds them (lab_html.js), in a document that runs nothing.
+MARKUP_SINKS = ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'DOMParser', 'importNode', 'adoptNode',
+                'document.write', 'createContextualFragment', 'srcdoc', 'setHTMLUnsafe', 'parseHTMLUnsafe',
+                'createHTMLDocument', 'setHTML(', 'XMLSerializer', 'eval(', 'new Function')
+#: The modules that show a text or the drawing a host sent: each through lab_html.js.
+LAB_HTML_USERS = {'form.js', 'hint_dialog.js', 'open.js', 'svgpanzoom.js', 'evaluation.js', 'informations.js',
+                  'questions.js'}
+PNG = 'data:image/png;base64,iVBORw0KGgo='
+SVG_ICON = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='
+
+
+class TestLabHtmlModel:
+    """lab_html_model.js: what is kept of the markup of a pool host, element by element and
+    attribute by attribute (the rules have no DOM: run under the JavaScript runtime)."""
+
+    def results(self, tmp_path, js, cases):
+        runner = js_project(tmp_path, LAB_HTML_RUNNER)
+        out = json.loads(js.run(tmp_path, runner, json.dumps(cases)))
+        assert out['prefix'] == 'labtext-'
+        return out['results']
+
+    @staticmethod
+    def check(results, name, table):
+        """*table*: [(arguments, expected)]; None = not kept."""
+        got = results[name]
+        assert len(got) == len(table)
+        wrong = [(args, value, expected) for (args, expected), value in zip(table, got) if value != expected]
+        assert wrong == [], name
+
+    def test_ids_and_links(self, tmp_path, js):
+        ids = [(['sec.2'], 'labtext-sec.2'), (['a_b-c'], 'labtext-a_b-c'), (['x' * 64], 'labtext-' + 'x' * 64),
+               (['x' * 65], None), ([''], None), (['a b'], None), (['é'], None), (['a"b'], None), (['a<b'], None),
+               ([3], None), ([None], None), ([['x']], None)]
+        good = ['https://example.org', 'http://example.org:8080/a?b=c#d', 'HTTPS://Example.ORG/x',
+                'https://[2001:db8::1]/x', 'https://example.org.', 'http://127.0.0.1:8080/',
+                'https://example.org/a%20b?q=%C3%A9', 'https://example.org?x', 'https://example.org#x']
+        bad = ['javascript:alert(1)', ' javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java\tscript:alert(1)',
+               'data:text/html,<script>alert(1)</script>', 'vbscript:x', 'blob:https://example.org/1',
+               'file:///etc/passwd', 'ftp://example.org/', 'mailto:someone@example.org', 'tel:112',
+               # an address of the site itself, or one the address of the page completes
+               '/projects', 'projects', '//elsewhere.example/x', '?lang=fr', '', '.',
+               'https://', 'https:///x', 'https:example.org', 'https://exa mple.org', 'https://example.org/a b',
+               'https://example.org/x\n', '\nhttps://example.org/', 'https://example.org:999999/',
+               # who is asked is not who it looks like
+               'https://good.example@elsewhere.example/', 'https://good.example\\@elsewhere.example/',
+               'https://good.example:pass@elsewhere.example/']
+        links = ([(['#tag'], '#labtext-tag'), (['#sec.2'], '#labtext-sec.2'), (['#'], None), (['#a b'], None),
+                  (['#' + 'x' * 65], None), ([None], None), ([7], None)]
+                 + [([value], value) for value in good] + [([value], None) for value in bad])
+        results = self.results(tmp_path, js, {'cleanId': [args for args, _ in ids],
+                                              'cleanHref': [args for args, _ in links]})
+        self.check(results, 'cleanId', ids)
+        self.check(results, 'cleanHref', links)
+
+    def test_classes_and_styles(self, tmp_path, js):
+        from SRE.instructor_text import HINT_CLASS
+        classes = [(['instructor'], 'instructor'), ([HINT_CLASS], HINT_CLASS), (['language-yaml'], 'language-yaml'),
+                   (['language-c++'], 'language-c++'), (['instructor lab-hint'], 'instructor lab-hint'),
+                   ([' instructor '], ' instructor '),               # all kept: the text as it came
+                   (['instructor modal danger'], 'instructor'), (['modal'], None), (['hidden'], None),
+                   (['Instructor'], None), (['language-'], None), (['language-' + 'x' * 41], None),
+                   (['notice-bar focus'], None), ([''], None), (['   '], None), ([None], None)]
+        # the two pairs of colours the agent writes for the fragments of an instructor and of a hint
+        written = ['color:#b00020;background-color:#ffe3e3', 'color:#0b5d1e;background-color:#e2f4e5']
+        styles = ([([value], value) for value in written]
+                  + [(['color: red'], 'color: red'), (['text-align: center;'], 'text-align: center;'),
+                     (['text-align:right'], 'text-align:right'), (['COLOR:Red'], 'COLOR:Red'),
+                     (['color:red;;'], 'color:red;;'),
+                     # what would cover the page, hide it, or ask another address
+                     (['position:fixed;top:0;left:0;width:100%;height:100%'], None),
+                     (['color:red;position:fixed'], 'color:red'),
+                     (['text-align:center;color:#fff;display:none'], 'text-align:center;color:#fff'),
+                     (['color:red !important'], None), (['color:red!important'], None),
+                     (['background-color:url(https://elsewhere.example/)'], None), (['background:red'], None),
+                     (['color:expression(alert(1))'], None), (['color:var(--accent)'], None),
+                     (['color:rgb(1,2,3)'], None), (['color:red;/*x*/position:fixed'], 'color:red'),
+                     (['color:red\\;position:fixed'], None),
+                     (['color:red;background-image:url("a;b")'], 'color:red'),
+                     (['text-align:middle'], None), (['z-index:99999'], None), (['font-size:400px'], None),
+                     ([''], None), ([';'], None), ([None], None)])
+        results = self.results(tmp_path, js, {'cleanClass': [args for args, _ in classes],
+                                              'cleanStyle': [args for args, _ in styles]})
+        self.check(results, 'cleanClass', classes)
+        self.check(results, 'cleanStyle', styles)
+
+    def test_the_elements_of_a_text(self, tmp_path, js):
+        """What markdown writes is kept; an element that brings script, style, a frame, a form
+        field or another document goes with what it holds; anything else is left out and its
+        content stays, as a browser shows a tag it does not know."""
+        markdown = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'pre', 'code', 'em', 'strong', 'a',
+                    'span', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'br', 'blockquote', 'img', 'div']
+        gone = ['script', 'style', 'template', 'title', 'head', 'textarea', 'select', 'option', 'optgroup',
+                'datalist', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'audio', 'video', 'canvas',
+                'noscript', 'noembed', 'noframes', 'map', 'area']
+        unwrapped = ['form', 'base', 'meta', 'link', 'input', 'button', 'label', 'body', 'html', 'fieldset',
+                     'dialog', 'marquee', 'font', 'center', 'nav', 'section', 'address', 'interface', 'réseau',
+                     # an <svg> or a <math> of a text is an element of another namespace: the module
+                     # that reads the tree leaves it out with what it holds, whatever these tables say
+                     'svg', 'math',
+                     # no name of a plain object is a name of the tables
+                     'constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf', '']
+        results = self.results(tmp_path, js, {
+            'htmlAttributes': [[tag] for tag in markdown + gone + unwrapped],
+            'htmlDropped': [[tag] for tag in markdown + gone + unwrapped]})
+        kept = results['htmlAttributes']
+        assert all(isinstance(value, list) for value in kept[:len(markdown)])
+        assert kept[len(markdown):] == [None] * (len(gone) + len(unwrapped))
+        assert results['htmlDropped'] == [False] * len(markdown) + [True] * len(gone) + [False] * len(unwrapped)
+        own = dict(zip(markdown, kept))
+        assert own['a'] == ['href'] and own['img'] == ['src', 'alt', 'width', 'height'] and own['p'] == []
+
+    def test_the_attributes_of_a_text(self, tmp_path, js):
+        table = [(['a', 'href', 'https://example.org'], 'https://example.org'), (['a', 'href', '#x'], '#labtext-x'),
+                 (['a', 'href', 'javascript:alert(1)'], None), (['p', 'href', 'https://example.org'], None),
+                 (['a', 'id', 'sec.2'], 'labtext-sec.2'), (['p', 'id', 'labs'], 'labtext-labs'),
+                 (['a', 'name', 'labs'], None), (['img', 'name', 'getElementById'], None),
+                 (['a', 'name', '7'], None), (['img', 'name', '0'], None),      # nor a name that is a number
+                 (['span', 'class', 'instructor'], 'instructor'), (['code', 'class', 'language-sh'], 'language-sh'),
+                 (['div', 'class', 'modal'], None),
+                 (['span', 'style', 'color:#b00020;background-color:#ffe3e3'], 'color:#b00020;background-color:#ffe3e3'),
+                 (['div', 'style', 'position:fixed;inset:0'], None),
+                 (['p', 'title', 'x' * 1000], 'x' * 1000), (['p', 'title', 'x' * 1001], None),
+                 (['img', 'src', PNG], PNG), (['img', 'src', SVG_ICON], None), (['img', 'src', '/api/projects'], None),
+                 (['img', 'src', 'https://elsewhere.example/a.png'], None), (['img', 'srcset', PNG], None),
+                 (['img', 'alt', 'a schema'], 'a schema'), (['img', 'width', '40'], '40'),
+                 (['img', 'width', '100%'], None), (['img', 'height', '99999'], None), (['img', 'onerror', 'x()'], None),
+                 (['td', 'colspan', '2'], '2'), (['td', 'colspan', '-1'], None), (['th', 'rowspan', '3'], '3'),
+                 (['th', 'scope', 'col'], 'col'), (['th', 'scope', 'page'], None), (['td', 'scope', 'col'], None),
+                 (['ol', 'start', '3'], '3'), (['ol', 'type', 'a'], 'a'), (['ol', 'type', 'disc'], None),
+                 (['ol', 'reversed', 'whatever'], ''), (['details', 'open', 'x'], ''), (['li', 'value', '4'], '4'),
+                 # an element that is not kept has no attribute; a kept one no handler, no target, no data
+                 (['form', 'action', 'https://elsewhere.example/'], None), (['input', 'value', 'x'], None),
+                 (['script', 'src', 'https://elsewhere.example/x.js'], None), (['a', 'onclick', 'x()'], None),
+                 (['a', 'target', '_top'], None), (['a', 'download', 'x'], None), (['a', 'ping', '/x'], None),
+                 (['a', 'rel', 'opener'], None), (['p', 'data-action', 'close'], None), (['p', 'tabindex', '0'], None),
+                 (['div', 'contenteditable', ''], None), (['p', 'hidden', ''], None), (['p', 'is', 'x-own'], None),
+                 (['p', 'lang', 'fr'], None), (['p', 'slot', 'x'], None), (['a', 'href', None], None),
+                 (['span', 'style', 7], None)]
+        results = self.results(tmp_path, js, {'cleanHtmlAttribute': [args for args, _ in table]})
+        self.check(results, 'cleanHtmlAttribute', table)
+
+    def test_the_pictures_of_a_text(self, tmp_path, js):
+        table = [([PNG], PNG), (['data:image/jpeg;base64,AAAA'], 'data:image/jpeg;base64,AAAA'),
+                 (['data:image/gif;base64,AAAA'], 'data:image/gif;base64,AAAA'),
+                 (['data:image/webp;base64,AAAA'], 'data:image/webp;base64,AAAA'),
+                 ([SVG_ICON], None),                                  # a drawing with a script of its own
+                 (['data:image/png,AAAA'], None), (['data:image/png;base64,'], None),
+                 (['data:image/png;base64,AA AA'], None), (['data:text/html;base64,AAAA'], None),
+                 (['/static/img/sysreseval.svg'], None), (['img/x.png'], None),
+                 (['https://elsewhere.example/a.png'], None), ([''], None), ([None], None)]
+        results = self.results(tmp_path, js, {'cleanImageSource': [args for args, _ in table]})
+        self.check(results, 'cleanImageSource', table)
+
+    def test_the_drawing(self, tmp_path, js):
+        """The elements and the attributes graphviz writes, each with a value of its kind; no
+        style, no script, no link, no reference to another element or to an address."""
+        kept = ['svg', 'g', 'title', 'path', 'polygon', 'polyline', 'ellipse', 'text', 'image']
+        gone = ['script', 'style', 'foreignObject', 'a', 'use', 'animate', 'set', 'animateTransform', 'defs',
+                'linearGradient', 'filter', 'mask', 'clipPath', 'pattern', 'symbol', 'marker', 'tspan', 'textPath',
+                'switch', 'rect', 'circle', 'line', 'desc', 'metadata', 'view', 'constructor', '__proto__']
+        written = [  # as graphviz writes them (what the schemas of the shipped labs hold)
+            ['svg', 'width', '55pt'], ['svg', 'height', '54.8pt'], ['svg', 'viewBox', '0.00 0.00 55.00 54.80'],
+            ['g', 'id', 'graph0'], ['g', 'class', 'graph'], ['g', 'class', 'node'], ['g', 'class', 'edge'],
+            ['g', 'transform', 'scale(1 1) rotate(0) translate(4 50.8)'],
+            ['polygon', 'fill', 'white'], ['polygon', 'stroke', 'transparent'],
+            ['polygon', 'points', '-4,4 -4,-50.8 51,-50.8 51,4 -4,4'], ['polygon', 'stroke-width', '2'],
+            ['path', 'd', 'M27,-21.8C27,-21.8 27,-10.2 27,-10.2'], ['path', 'fill', 'none'],
+            ['path', 'stroke', '#000000'], ['path', 'stroke-width', '1.5'],
+            ['ellipse', 'cx', '27'], ['ellipse', 'cy', '-18'], ['ellipse', 'rx', '27'], ['ellipse', 'ry', '18'],
+            ['text', 'x', '27'], ['text', 'y', '-13.8'], ['text', 'text-anchor', 'middle'],
+            ['text', 'font-family', 'Times,serif'], ['text', 'font-size', '14.00'], ['text', 'font-weight', 'bold'],
+            ['text', 'fill', '#1a5fb4'], ['text', 'text-decoration', 'underline'], ['text', 'xml:space', 'preserve'],
+            ['image', 'xlink:href', SVG_ICON], ['image', 'href', PNG], ['image', 'width', '36px'],
+            ['image', 'height', '36px'], ['image', 'preserveAspectRatio', 'xMinYMin meet'], ['image', 'x', '9'],
+            ['image', 'y', '-46.8']]
+        refused = [
+            ['path', 'fill', 'url(#gradient)'], ['path', 'stroke', 'url(https://elsewhere.example/)'],
+            ['path', 'style', 'fill:red'], ['g', 'style', 'position:fixed'], ['g', 'onclick', 'x()'],
+            # nor with a number, the value of an attribute that has no rule of its own
+            ['g', 'style', '7'], ['path', 'style', '1'], ['g', 'onclick', '0'], ['svg', 'tabindex', '0'],
+            ['svg', 'onload', 'x()'], ['svg', 'xmlns', 'http://www.w3.org/2000/svg'], ['svg', 'width', '100%'],
+            ['svg', 'viewBox', '0 0 10'], ['g', 'class', 'modal'], ['g', 'transform', 'url(x)'],
+            ['g', 'id', 'a b'], ['text', 'font-family', "x'; }"], ['text', 'x', '1e999'], ['text', 'x', 'calc(1)'],
+            ['path', 'd', 'M0,0"><script>'], ['polygon', 'points', '0,0 url(x)'],
+            ['image', 'xlink:href', 'https://elsewhere.example/a.svg'], ['image', 'xlink:href', '/api/projects'],
+            ['image', 'href', 'javascript:alert(1)'], ['image', 'xlink:href', 'data:text/html;base64,AAAA'],
+            ['image', 'xlink:href', 'data:image/svg+xml,<svg onload="x()"/>'], ['image', 'width', '100%'],
+            ['a', 'xlink:href', SVG_ICON], ['use', 'href', '#x'], ['path', 'filter', 'url(#f)'],
+            ['path', 'clip-path', 'url(#c)'], ['path', 'mask', 'url(#m)'], ['text', 'class', 'node'],
+            ['path', 'd', None]]
+        results = self.results(tmp_path, js, {
+            'svgAttributes': [[tag] for tag in kept + gone],
+            'cleanSvgAttribute': written + refused})
+        assert all(isinstance(value, list) for value in results['svgAttributes'][:len(kept)])
+        assert results['svgAttributes'][len(kept):] == [None] * len(gone)
+        expected = [value if (tag, name) != ('g', 'id') else 'labtext-' + value for tag, name, value in written]
+        got = results['cleanSvgAttribute']
+        assert got[:len(written)] == expected
+        assert [args for args, value in zip(refused, got[len(written):]) if value is not None] == []
+
+
+class TestMarkupOfAHost:
+    """The sources: one module turns markup into nodes, and every text or drawing a host sent
+    goes through it."""
+
+    @staticmethod
+    def sources() -> dict:
+        return {path: path.read_text(encoding='utf-8') for path in js_modules() if 'vendor' not in path.parts}
+
+    def test_one_module_turns_markup_into_nodes(self):
+        """No module but lab_html.js parses text as markup, serialises nodes, takes a node of
+        another document or runs text as code: a text of a host cannot reach a page another way."""
+        sources = self.sources()
+        assert len(sources) > 60
+        found = {(path.name, word) for path, text in sources.items() for word in MARKUP_SINKS if word in text}
+        assert {name for name, _ in found} == {'lab_html.js'}
+        assert {word for _, word in found} == {'innerHTML', 'DOMParser', 'createHTMLDocument'}
+        module = (JS / 'lab_html.js').read_text(encoding='utf-8')
+        code = '\n'.join(line.split('//')[0] for line in module.splitlines())
+        # each once: the text of a lab in a document that runs nothing, the drawing in a parser
+        assert code.count('innerHTML') == 1 and "box.innerHTML = typeof html === 'string' ? html : '';" in code
+        assert code.count('createHTMLDocument') == 1
+        assert "const parsed = document.implementation.createHTMLDocument('');" in code
+        assert 'const box = parsed.createElement(' in code
+        assert code.count('DOMParser') == 1 and "'image/svg+xml'" in code
+        # every node of the page is made here, by name: nothing parsed is moved into it
+        assert code.count('document.createElement(tag)') == 1 and code.count('document.createElementNS(SVG, tag)') == 1
+        for moved in ('appendChild', 'cloneNode', 'replaceWith', 'replaceChildren', 'insertBefore'):
+            assert moved not in code, moved
+        # the parsed tree is read with the getters of the DOM, not by its own properties: a node of
+        # it is never dereferenced (a form answers a property with its own field of that name)
+        for read in ('node.', '.childNodes', '.children', '.firstChild;', '.nextSibling;', '.tagName', '.nodeName'):
+            assert read not in code, read
+
+    def test_no_template_marks_a_text_as_safe(self):
+        for template in TEMPLATES.glob('*.html'):
+            text = template.read_text(encoding='utf-8')
+            assert not re.search(r'\|\s*safe\b', text) and 'autoescape' not in text and 'Markup(' not in text, template.name
+
+    def test_every_text_of_a_lab_goes_through_it(self):
+        sources = self.sources()
+        users = {path.name for path, text in sources.items() if "lab_html.js'" in text}
+        assert users == LAB_HTML_USERS
+        calls = {
+            'open.js': 'setLabHtml(readmeElement, html);',
+            'form.js': 'setLabHtml(div, chunk.html);',
+            'hint_dialog.js': 'setLabHtml(text, html);',
+            'questions.js': 'setLabHtml(text, question.description_html);',
+            'informations.js': 'setLabHtml(content, project.informations_html);',
+            'evaluation.js': 'setLabHtml(hints, project.hints_text_html);',
+            'svgpanzoom.js': 'const svg = labSvg(svgText);',
+        }
+        by_name = {path.name: text for path, text in sources.items() if path.name in LAB_HTML_USERS}
+        for name, call in calls.items():
+            assert by_name[name].count(call) == 1, name
+        # the fields the agent renders are read nowhere else (the tree keeps the README of a
+        # directory as data, the Questions tab hands the text of the hints to the dialog)
+        readers = {path.name for path, text in sources.items()
+                   if re.search(r'\b(?:informations_html|description_html|hints_text_html|readme_html)\b', text)}
+        assert readers == {'evaluation.js', 'informations.js', 'questions.js', 'tree.js', 'hint_dialog.js'}
+
+    def test_no_id_of_a_page_has_the_prefix_of_the_texts(self):
+        """An id of a text of a lab gets a prefix no id of the pages has: a text cannot take
+        the place of an element a module looks up."""
+        for path in (*TEMPLATES.glob('*.html'), *self.sources()):
+            if path.name != 'lab_html_model.js':
+                assert 'labtext-' not in path.read_text(encoding='utf-8'), path.name
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        assert 'labtext-' not in css
+
+    def test_the_logout_is_a_request_then_a_navigation(self):
+        """The Logout button: the session ended by POST /api/logout and the page going itself
+        where the answer says (a browser checks the redirect that answers a form against
+        form-action, hop by hop); the form is what is left when the request fails."""
+        logout = (JS / 'logout.js').read_text(encoding='utf-8')
+        body = logout[logout.index('  const logout = async () => {'):]
+        body = body[:body.index('\n  };\n')]
+        assert "answer = await api.post('/api/logout');" in body
+        assert body.index('await api.post(') < body.index('} catch (e) {') < body.index('form.submit();') \
+            < body.index('return;') < body.index('window.location.assign(')
+        assert "window.location.assign(target || siteUrl('/login'));" in body
+        assert logout.count('form.submit()') == 1 and logout.count('window.location') == 1

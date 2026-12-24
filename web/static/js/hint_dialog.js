@@ -6,6 +6,7 @@
 
 import {el} from './ui.js';
 import {_, format} from './i18n.js';
+import {setLabHtml} from './lab_html.js';
 
 // html: the text of the lab as the agent rendered it (the hints_text_html of the project);
 // cost: the cost of the hint as the agent wrote it ('' or missing: none told).
@@ -14,7 +15,7 @@ export function confirmHint({level, total, html, cost}) {
   return new Promise((resolve) => {
     let wanted = false;
     const text = el('div', {class: 'content hints-text'});
-    text.innerHTML = html;
+    setLabHtml(text, html);
     if (cost) {
       text.append(el('p', {class: 'hint-cost'}, cost));
     }

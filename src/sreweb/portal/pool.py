@@ -327,6 +327,13 @@ def _count(value) -> int:
     return max(0, int(number)) if number is not None else 0
 
 
+def _load(value) -> float | None:
+    """The load average of the status JSON: a load is never below zero, and the least loaded
+    host is asked first, so a host that claims less than nothing is counted as idle, no more."""
+    number = _number(value)
+    return max(0.0, number) if number is not None else None
+
+
 def _seconds(value) -> int | None:
     """A whole number of the status JSON, 0 or more (seconds, MiB), else ``None``."""
     number = _number(value)
@@ -579,7 +586,7 @@ def status_from_json(data, extra_projects: int = 0) -> HostStatus:
                       managed_projects=_count(data.get('managed_projects')),
                       local_projects=_count(data.get('local_projects')),
                       terminals=_count(data.get('terminals')),
-                      load1=_number(data.get('load1')),
+                      load1=_load(data.get('load1')),
                       mem_available_mb=_seconds(data.get('mem_available_mb')),
                       exam_mode=data.get('exam_mode') is True,
                       occupied=data.get('occupied') is True,
@@ -651,7 +658,7 @@ class HostRuntime:
 class Pool:
     def __init__(self, hosts: list, session, *, poll_interval: float = 2.0, wake_timeout: float = 180.0,
                  state_file: str = '', follow_local_sessions: bool = True, labs_cache_ttl: float = 60.0,
-                 restart_hold: float = RESTART_HOLD, project_memory_mb: int = 0,
+                 labs_hosts=(), restart_hold: float = RESTART_HOLD, project_memory_mb: int = 0,
                  memory_reserve_mb: int = 1024, cpu_target: float = 0.7, weight_memory_mb: float = 5.0,
                  weight_cpu: float = 0.001, costs_file: str = '', capacity: str = CAPACITY_PROJECTS,
                  vm_memory_reserve_mb: int = 1024):
@@ -665,6 +672,10 @@ class Pool:
         self.state_file = state_file
         self.follow_local_sessions = follow_local_sessions
         self.labs_cache_ttl = labs_cache_ttl
+        #: [pool] labs_hosts: the only hosts the lab list is taken from (``labs``); none named =
+        #: any host of the pool.  What a host answers there is shown to every user of the site.
+        self.labs_hosts = tuple(labs_hosts)
+        self._labs_hosts_unknown: tuple = ()    # the names already said to be no host of the pool
         self.project_memory_mb = project_memory_mb  # [pool] project_memory_mb: 0 = memory not checked
         #: [pool] capacity: what tells how much a host holds, its number of projects
         #: (``CAPACITY_PROJECTS``) or its load in memory and processors (``CAPACITY_RESOURCES``).
@@ -2013,7 +2024,8 @@ class Pool:
         order the host gives (``sre list --with-titles``: the tree flattened, a directory entry
         before its content, the ``title`` mode sorted by the browser): the one of the host a new
         project of theirs would most likely go to (every host of a pool serves the same lab
-        tree), the next candidate when it fails, nothing when no host answers.  Kept
+        tree), the next candidate when it fails, nothing when no host answers.  With
+        ``[pool] labs_hosts`` the candidates are those hosts alone (``_labs_sources``).  Kept
         ``labs_cache_ttl`` seconds per role (the reserved hosts are the instructors' only), so
         that the Open page costs one ``sre list`` per minute whatever the size of the pool; the
         requests of one role wait for the one fetching.  *all_labs* (an instructor: the exam-only
@@ -2024,7 +2036,7 @@ class Pool:
             cached = self._labs_cache.get(key)
             if cached is not None and time.monotonic() - cached[0] < self.labs_cache_ttl:
                 return cached[1]
-            for host in self._labs_hosts(identity):
+            for host in self._labs_sources(identity):
                 labs = await self._labs_of(host, identity, {'all': '1'} if all_labs else None)
                 if labs is not None:
                     self.costs.declare(labs, time.time())       # the weights the labs declare
@@ -2037,6 +2049,22 @@ class Pool:
                     self._labs_cache[key] = (time.monotonic(), labs)
                     return labs
             return []
+
+    def _labs_sources(self, identity: Identity) -> list:
+        """The hosts asked for the lab list of *identity*, in the order they are tried: those of
+        ``_labs_hosts``, and with ``[pool] labs_hosts`` only the ones it names — no other host is
+        asked when none of them answers, since the point of the setting is that the lab tree and
+        its READMEs come from hosts the site chose.  A name that is no host of the pool is said
+        once (again when the names that are none change: a host removed by hand)."""
+        hosts = self._labs_hosts(identity)
+        if not self.labs_hosts:
+            return hosts
+        unknown = tuple(sorted(set(self.labs_hosts) - set(self.hosts)))
+        if unknown != self._labs_hosts_unknown:
+            self._labs_hosts_unknown = unknown
+            if unknown:
+                log.warning("[pool] labs_hosts names no host of the pool: %s", ', '.join(unknown))
+        return [host for host in hosts if host.name in self.labs_hosts]
 
     def lab_titles(self) -> dict:
         """The titles of the labs any cached list knows (``{name: title}``; the names of the

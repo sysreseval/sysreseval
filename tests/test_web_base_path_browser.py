@@ -151,7 +151,8 @@ class TestUnderASubPath:
                 await page.wait_for(LOGOUT_DIALOG, what="the logout dialog")
                 await page.click('#logout-keep')
                 await page.wait_for(f"{PATH} === '{LOGOUT_URL}'", what="the logout location of the proxy")
-                assert f'{BASE}/logout' in proxy.paths
+                # by a request of the page, which then goes there itself (logout.js): the form is not sent
+                assert f'{BASE}/api/logout' in proxy.paths and f'{BASE}/logout' not in proxy.paths
                 # that page is not ours: the browser may ask for its icon
                 assert LOGOUT_URL in outside(proxy) and set(outside(proxy)) <= {LOGOUT_URL, '/favicon.ico'}
         P.run(scenario())

@@ -172,6 +172,12 @@ follow_local_sessions = true
 # next when it fails: every host serves the same lab tree) and kept this long per role (the
 # reserved hosts are the instructors' only); 0 = asked at every open.
 labs_cache_ttl = 60
+# The hosts that lab list is taken from, by their [[hosts]] names.  What a host answers there
+# (the lab tree, the titles, the README of each directory) is shown to every user of the site:
+# with names here, only these hosts are ever asked, and no other one when none of them answers
+# (the Open page then lists no lab).  A host reserved for instructors serves the instructors
+# only: name at least one host the students may use.  Empty: any host of the pool.
+#labs_hosts = ["a01"]
 # The preloads of the Docker images of the labs (`sre preload-images`, run by the agent of a host
 # that asks for it: at its start with [preload] at_start of agent.toml, or `sre-web-tool preload`
 # / the Pool page): this many hosts download at the same time, the others wait for their turn,

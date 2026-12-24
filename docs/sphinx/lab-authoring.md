@@ -646,6 +646,19 @@ Rules:
 
 `sre check` resolves the course as `sre start` does, prints its outline (number, title, tag of every section) and reports a bad marker, a level jump, a tag defined twice or unknown — in the course or in a question — and languages whose sections differ, as a `FAIL`. The `sre export` PDF keeps the numbers and the table of contents without the links.
 
+### What a text may hold on the web site
+
+The texts of a lab (the course, the description of a question, the texts of a form, a hint, an instructor fragment, what the lab says of its hints) and the `README.md` of a directory are markdown, and markdown lets HTML through. The Qt GUI shows what its text widget supports. The pages of the web site do not insert the HTML a pool host rendered: they build the text again from a list of what a text may hold and leave the rest out (*Security* in [Web front-end](web.md)). Everything markdown itself writes is on the list; this matters for HTML written by hand in a text:
+
+- **kept**: paragraphs, headings, lists, tables (`colspan`, `rowspan`, the alignment of a column), `pre` / `code` (with the `language-…` class of a fenced block), `blockquote`, `hr`, `br`, the inline marks (`em`, `strong`, `b`, `i`, `u`, `s`, `del`, `ins`, `mark`, `small`, `sub`, `sup`, `kbd`, `samp`, `var`, `abbr`, `cite`, `q`), `span`, `div`, `details` / `summary`, `dl` / `dt` / `dd`, `a`, `img`, with the attribute `title` on any of them;
+- a **link** is kept when it goes to an anchor of the text (`#tag`) or to an absolute `http://` / `https://` address; with any other address (a relative one, `mailto:`…) the text of the link stays, without the link;
+- an **anchor** (`<a id="…">`, the ids of `info_subtitle()`) is kept when it is made of letters, digits, `_`, `.` and `-`, 64 at most; the page renames it and the links to it, so that it cannot be one of the ids of the page;
+- a **style** keeps `color`, `background-color` (a colour name or `#rgb`, `#rrggbb`…) and `text-align`: what the instructor fragments, the hints and the tables use. No other property, and no class but those of these fragments;
+- an **image** is shown only from a `data:` URI of a PNG, JPEG, GIF or WebP picture: no file of the lab tree is served and no picture is fetched from another address;
+- **left out with what they hold**: `script`, `style`, `iframe`, `object`, `embed`, `textarea`, `select`, `audio`, `video`, `svg`, `math`; any other element (a `<form>`, a placeholder such as `<interface>` written outside a code span) is left out and the text inside it stays.
+
+A placeholder between angle brackets belongs in a code span (`` `<interface>` ``): outside one, markdown takes it for an HTML element and its name is shown nowhere, in the GUI either.
+
 ## State methods
 
 A *state* is a method of `NetScheme` decorated with `@sre_state`. The body of the method does not execute commands directly — instead, it **registers** operations (run a shell command, write a file, copy a file from the host, …) which SRE then applies in order against the running containers.
@@ -3515,7 +3528,7 @@ A directory without `README.md` shows nothing: the pane disappears, the text of 
 
 - The names are exact, capitals included: `readme.md`, `README.txt` and `README.FR.md` are ignored.
 - The text is markdown rendered like the Informations text of a lab: headings, lists, tables, fenced code. It is plain text for everybody, the `instructor()` fragments and the `@@…@@` markers of a lab file mean nothing here.
-- Links must be absolute (`https://…`); they open in the browser of the user. No file of the lab tree is served: an image can only be a `data:` URI.
+- Links must be absolute (`https://…`); they open in the browser of the user. No file of the lab tree is served: an image can only be a `data:` URI. On the web site the text is held to *What a text may hold on the web site* above.
 - A file bigger than 64 KiB (`params.lab_readme_max_size`), empty or unreadable by the `sre` user is not shown.
 - Only the directories listed have a text: an exam-only directory (`_DRAFT_`, `_EXAM_`…) shows its `README.md` to those who are listed it (an instructor in the debug mode of the web Open page), a directory without any lab below is not listed at all, and the inside of a directory lab is never read (a `README.md` next to a `srelab.py` stays private).
 - Like the labs, the files must be readable by the `sre` user; nothing else has to be done (`sre make-titles` ignores them, no service is restarted). The web front-end keeps the lab list a minute or two (`lab_list_cache_ttl` of the agents, `labs_cache_ttl` of the portal), so a new text appears there after that delay.

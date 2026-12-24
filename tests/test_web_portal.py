@@ -499,6 +499,54 @@ class TestProjectsThroughThePortal:
                 assert result['status'] == 'created'
         run(go())
 
+    def test_the_lab_tree_of_the_hosts_the_site_names(self, tmp_path):
+        """``[pool] labs_hosts``: the lab tree and its READMEs are asked of the named hosts
+        alone, whichever host a new project would go to; without it, of the first candidate."""
+        def listed(directory) -> int:
+            """The ``sre list`` calls of the agent written in *directory*."""
+            log = directory / 'sre.log'
+            lines = log.read_text().splitlines() if log.exists() else []
+            return sum(1 for line in lines if 'list' in json.loads(line)['argv'])
+
+        def envs(first: str, second: str) -> tuple:
+            return tuple({'MOCK_LAB_READMES': json.dumps({'': {'': f'# {name}'}})} for name in (first, second))
+
+        async def tree(h) -> tuple:
+            labs = await (await h.client.get('/api/labs')).json()
+            return (labs[0].get('readme_html') if labs else None), listed(h.tmp), listed(h.second_dir)
+
+        async def go():
+            first, second = envs('The first host', 'The second host')
+            # as before: the host a project would go to, a01
+            one = tmp_path / 'one'
+            one.mkdir()
+            async with Harness(one, mock_env=first, second=second) as h:
+                await h.login()
+                assert await tree(h) == ({'': '<h1>The first host</h1>'}, 1, 0)
+            # the host the site names, and that one alone
+            two = tmp_path / 'two'
+            two.mkdir()
+            named = {'pool': {'poll_interval': 0.1, 'labs_hosts': ['a02']}}
+            async with Harness(two, mock_env=first, second=second, web_over=named) as h:
+                await h.login()
+                assert h.portal.pool.labs_hosts == ('a02',)
+                assert await tree(h) == ({'': '<h1>The second host</h1>'}, 0, 1)
+                # a project still goes where the pool places it
+                assert (await h.start())['status'] == 'created' and creations(h.tmp) == 1 and creations(h.second_dir) == 0
+            # the named host does not answer: no list, and the other host is not asked
+            three = tmp_path / 'three'
+            three.mkdir()
+            async with Harness(three, mock_env=first, second={**second, 'MOCK_FAIL': 'list'}, web_over=named) as h:
+                await h.login()
+                assert await tree(h) == (None, 0, 1)
+            # and without the setting, a host that does not answer is followed by the next one
+            four = tmp_path / 'four'
+            four.mkdir()
+            async with Harness(four, mock_env={**first, 'MOCK_FAIL': 'list'}, second=second) as h:
+                await h.login()
+                assert await tree(h) == ({'': '<h1>The second host</h1>'}, 1, 1)
+        run(go())
+
     def test_labs_carry_their_languages(self, tmp_path):
         """The languages a lab exists in (told by the titles.json of its directory, read by `sre
         list` on the host) reach the Open page of a student on the entry of the lab, in their
