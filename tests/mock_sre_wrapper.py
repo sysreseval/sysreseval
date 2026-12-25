@@ -46,6 +46,11 @@ PRE_START_WINDOW = 60
 REFUSED = "REFUSED"
 NOT_OPEN = "you're not allowed to run this command before the time of the exam"
 TIME_UNREADABLE = "the time of the exam cannot be read"
+NOT_OVER = "you're not allowed to run this command before the end of the exam"
+#: minutes of an exam whose file gives no duration (params.default_exam_duration)
+DEFAULT_DURATION = 90
+#: the owners whose projects a student may use beside their own (root, params.sre_user)
+SHARED_OWNERS = ("root", "sre")
 
 
 class Refused(Exception):
@@ -79,6 +84,52 @@ def _not_before_the_exam(exam_data, pre_start: bool):
     reason = refusal(exam_data, pre_start)
     if reason:
         raise Refused(reason)
+
+
+def _time(exam_data: dict, key: str):
+    try:
+        value = datetime.datetime.fromisoformat(exam_data[key])
+        return value.astimezone().replace(tzinfo=None) if value.tzinfo is not None else value
+    except (KeyError, ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def end_refusal(exam_data, now: datetime.datetime | None = None) -> str:
+    """Why the real `sre` refuses `end-exam` to a student for the exam of *exam_data*, '' when
+    it does not: the rule of `utils.exam_end_refusal()` written again (tests/test_exam_end_time.py
+    keeps the two equal).  It is the "ended" phase of the GUI, which is meant never to run a
+    command that is refused."""
+    if not isinstance(exam_data, dict):
+        return TIME_UNREADABLE
+    now = now or datetime.datetime.now()
+    start_after = _time(exam_data, "start_after")
+    if start_after is not None and now < start_after and "started_at" not in exam_data:
+        return NOT_OVER
+    end_before = _time(exam_data, "end_before")
+    if end_before is not None and now >= end_before:
+        return ''
+    started_at = _time(exam_data, "started_at")
+    if started_at is not None:
+        try:
+            duration = int(exam_data["duration"])
+        except (KeyError, ValueError, TypeError, OverflowError):
+            duration = DEFAULT_DURATION
+        try:
+            if now >= started_at + datetime.timedelta(minutes=duration):
+                return ''
+        except OverflowError:
+            pass
+    return NOT_OVER
+
+
+def _owner(project_dir: Path) -> str:
+    return project_dir.name.rsplit(SEP, 1)[-1]
+
+
+def _of_the_caller(project_dir: Path) -> bool:
+    """The real commands act, for a student, on their own projects and on those of root and of
+    the sre user: never on the project of another user of the host."""
+    return _owner(project_dir) in (MOCK_USERNAME, *SHARED_OWNERS)
 
 
 def refused_calls(log_text: str) -> list[str]:
@@ -117,13 +168,14 @@ def _lab_name_from_cli_arg(lab: str) -> str:
     return lab.replace("/", "@")
 
 
-def _get_running_projects() -> dict[str, list[Path]]:
-    """Return {lab_name: [project_dir, ...]} for all running projects."""
+def _get_running_projects(of_the_caller: bool = False) -> dict[str, list[Path]]:
+    """Return {lab_name: [project_dir, ...]} for all running projects (*of_the_caller*: for
+    those a student may use)."""
     result: dict[str, list[Path]] = {}
     if not PROJECTS_DIR.exists():
         return result
     for d in PROJECTS_DIR.iterdir():
-        if not d.is_dir():
+        if not d.is_dir() or (of_the_caller and not _of_the_caller(d)):
             continue
         info_file = d / INFO_JSON_NAME
         if not info_file.exists():
@@ -166,16 +218,17 @@ def cmd_pre_start_exam():
     allowed = {_lab_name_from_cli_arg(lab) for lab in lab_cli_args}
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-    running = _get_running_projects()
+    running = _get_running_projects(of_the_caller=True)
 
-    # Stop projects not in the allowed set
+    # Stop the caller's projects that are not in the allowed set (the project of another user is
+    # left alone, whatever its lab)
     for lab_name, dirs in running.items():
         if lab_name not in allowed:
             for d in dirs:
                 _stop_project(d)
 
-    # Start one instance for each lab that isn't already running
-    running = _get_running_projects()
+    # Start one instance for each lab that isn't already running for the caller
+    running = _get_running_projects(of_the_caller=True)
     for lab_cli_arg in lab_cli_args:
         lab_name = _lab_name_from_cli_arg(lab_cli_arg)
         if lab_name not in running:
@@ -202,6 +255,9 @@ def cmd_start_exam():
 
 def cmd_end_exam():
     exam_data = _read_exam()
+    reason = end_refusal(exam_data)
+    if reason:
+        raise Refused(reason)
     exam_data["ended_at"] = datetime.datetime.now().isoformat()
     _write_exam(exam_data)
 
@@ -221,7 +277,7 @@ def cmd_stop_all():
     sre, what the real command stops in user mode."""
     if PROJECTS_DIR.exists():
         for d in PROJECTS_DIR.iterdir():
-            if d.is_dir() and d.name.rsplit(SEP, 1)[-1] in (MOCK_USERNAME, "root", "sre"):
+            if d.is_dir() and _of_the_caller(d):
                 shutil.rmtree(d)
 
 

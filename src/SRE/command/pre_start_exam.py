@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 from .stop import stop_running_lab
-from .. import params
+from .. import exam_file, params
 from ..utils import (error_quit, user_not_allowed, cannot_remove_message, in_user_mode,
                      user_not_allowed_before_the_exam)
 from ..common import project_accessible
@@ -46,6 +46,18 @@ def _get_running_labs() -> dict[str, list[tuple[str, str]]]:
     return result
 
 
+def projects_of_the_caller() -> list[str]:
+    """The running projects an exam command acts on for its caller: every project for a
+    privileged one, in user mode those the caller may use (their own, those of root and of the
+    sre user: `common.project_accessible`).  A student's command never stops nor evaluates the
+    project of another user of the host."""
+    user_mode = in_user_mode()
+    return [running_lab_name
+            for instances in _get_running_labs().values()
+            for running_lab_name, _ in instances
+            if not user_mode or project_accessible(running_lab_name, params.SRE.username)]
+
+
 def action_pre_start_exam():
     exam_path = Path(params.sre_pub_dir) / params.exam_json_name
     if not exam_path.exists():
@@ -70,16 +82,19 @@ def action_pre_start_exam():
     running = _get_running_labs()
     user_mode = in_user_mode()
 
-    # Stop the running projects whose lab_name is not in the allowed list and, in user mode, those
-    # the caller may not use (another user's leftover exam projects: the GUI only counts the
-    # caller's own tabs); the exam projects the caller may use are kept in `usable`.  A project
-    # whose directories cannot be removed does not prevent the exam labs from starting.
+    # Stop the running projects whose lab is not of the exam; the exam projects are kept in
+    # `usable`.  In user mode only the projects the caller may use are looked at: the project of
+    # another user is neither stopped (it may be in use: a student never ends the work of another
+    # one; a privileged `sre pre-start-exam`, `wipe` or `del-exam` cleans a machine) nor taken as
+    # the caller's exam project (the GUI only counts the caller's own tabs).  A project whose
+    # directories cannot be removed does not prevent the exam labs from starting.
     not_removed: list[str] = []
     usable: dict[str, list[tuple[str, str]]] = {}
     for lab_name, instances in running.items():
         for running_lab_name, lab_hash in instances:
-            if lab_name in allowed_lab_names and (
-                    not user_mode or project_accessible(running_lab_name, params.SRE.username)):
+            if user_mode and not project_accessible(running_lab_name, params.SRE.username):
+                continue
+            if lab_name in allowed_lab_names:
                 usable.setdefault(lab_name, []).append((running_lab_name, lab_hash))
             else:
                 not_removed += stop_running_lab(running_lab_name=running_lab_name, lab_hash=lab_hash,
@@ -96,13 +111,19 @@ def action_pre_start_exam():
                             multi_project=(len(exam_data) > 1),
                             skip_flavor_form_at_startup=True)
 
-    # Re-read exam.json before writing to preserve concurrent changes
-    # (e.g. started_at written by start-exam running in parallel)
-    exam_data = json.loads(exam_path.read_text())
-    dates = exam_data.get(params.exam_pre_start_date, [])
-    dates.append(datetime.datetime.now().isoformat())
-    exam_data[params.exam_pre_start_date] = dates
-    exam_path.write_text(json.dumps(exam_data, indent=4))
+    # The date of this pre-start added to what the file holds now, under the lock of its
+    # writers (started_at written meanwhile by start-exam, an edit of the web agent, are kept);
+    # a file removed meanwhile is not made again.
+    def record(exam: dict) -> dict:
+        dates = exam.get(params.exam_pre_start_date)
+        exam[params.exam_pre_start_date] = (dates if isinstance(dates, list) else []) + [
+            datetime.datetime.now().isoformat()]
+        return exam
+
+    try:
+        exam_file.update(record)
+    except exam_file.ExamFileError as e:
+        error_quit(str(e))
 
     if not_removed:
         error_quit(cannot_remove_message(not_removed))

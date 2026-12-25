@@ -2,7 +2,7 @@ import json
 from datetime import datetime, date
 from pathlib import Path
 
-from .. import params
+from .. import exam_file, params
 from ..params import SRE
 from ..utils import error_quit, user_not_allowed, get_lab_list
 
@@ -30,9 +30,23 @@ def _parse_date(s: str, field: str) -> str:
 
 def action_set_exam():
     user_not_allowed()
-    args = SRE.args
     exam_path = Path(params.sre_pub_dir) / params.exam_json_name
     exam_path.parent.mkdir(parents=True, exist_ok=True)
+    # The file is read, changed and put back under the lock of its writers: a time a command of
+    # the GUI records meanwhile is not lost, and the GUI never reads half a file.
+    try:
+        with exam_file.locked():
+            data = _new_content(exam_path)
+            Path(params.sre_projects_dir).mkdir(parents=True, exist_ok=True)
+            exam_file.replace(data)
+    except exam_file.ExamFileError as e:
+        error_quit(str(e))
+
+
+def _new_content(exam_path: Path) -> dict:
+    """What exam.json holds after this `sre set-exam`: its content of before with the fields
+    the arguments give."""
+    args = SRE.args
 
     # Load existing data if the file exists
     if exam_path.exists():
@@ -116,7 +130,4 @@ def action_set_exam():
     elif params.exam_record_sessions not in data:
         data[params.exam_record_sessions] = True
 
-
-    exam_path.parent.mkdir(parents=True, exist_ok=True)
-    Path(params.sre_projects_dir).mkdir(parents=True, exist_ok=True)
-    exam_path.write_text(json.dumps(data, indent=4))
+    return data

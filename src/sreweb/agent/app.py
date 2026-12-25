@@ -2012,7 +2012,7 @@ class Agent:
                 closed, failed = await self._close_host_exam(identity, data)
             if failed:
                 raise AccessError(502, f"{failed} project(s) of the exam could not be stopped")
-            hostexam.remove(self.pub_dir)
+            await asyncio.to_thread(hostexam.remove, self.pub_dir, self.exam_file_owner)
             self._host_exam_view = None
             log.info("exam %s of the web site removed from this host by %s%s", exam_id, identity.login,
                      f" ({closed} project(s) closed)" if close else "")

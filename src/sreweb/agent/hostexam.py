@@ -18,10 +18,12 @@ The file holds the keys ``sre set-exam`` writes, in the same forms (the times na
 definition the portal sent: how it sees that the machine is up to date) and ``origin`` (the
 portal the exam comes from).  A file without the marker was set by hand: never touched.
 
-The commands the GUI launches rewrite the file in place (``pre_start_date``, ``started_at``,
-``ended_at``): an update merges into the current content, and the content read is checked again
-after the replace (:func:`write`).  The pure functions here parse, merge and describe;
-``app.py`` holds the two handlers.
+The commands the GUI launches write the file too (``pre_start_date``, ``started_at``,
+``ended_at``): every writer, this module included, reads, changes and replaces the file under one
+lock (``SRE.exam_file``), and an update merges into the current content.  A command of a version
+before that lock rewrote the file in place, without it: the content read is still checked again
+after the replace (:func:`write`).  The pure functions here parse, merge and describe; ``app.py``
+holds the two handlers.
 """
 import json
 import os
@@ -29,7 +31,7 @@ import re
 import time
 from datetime import datetime, timezone
 
-from SRE import params
+from SRE import exam_file, params
 from SRE import answers as A
 
 from .access import AccessError
@@ -63,6 +65,10 @@ MAX_DURATION = 7 * 24 * 60          # minutes
 #: it was being replaced, and the pause before a content that does not parse is read again.
 WRITE_ATTEMPTS = 5
 REREAD_DELAY = 0.02
+#: How long the agent waits for the lock of the writers of the file: a command holds it for one
+#: read and one write.  503 beyond (the portal tries again).
+LOCK_TIMEOUT = 2.0
+BUSY = "exam.json is being written, try again"
 
 
 def exam_path(pub_dir: str | None = None) -> str:
@@ -285,12 +291,29 @@ def write(pub_dir: str | None, spec: dict, *, now: float | None = None, owner: t
     """The file written for *spec* (atomically: the GUI never reads half a file) and the
     document it now holds.  ``AccessError`` as :func:`check_ours`.
 
-    The commands the GUI launches rewrite the file in place while this runs: the file read is
-    kept open across the replace and read again afterwards; when it changed meanwhile (a
-    ``started_at`` stamped into the file just replaced), the new content is merged and written
-    again, ``WRITE_ATTEMPTS`` times at most (503 then: the portal tries again).  *owner*:
-    ``(uid, gid)`` of the file, the user those commands run as; *before_replace*: called before
-    each replace (the tests)."""
+    Under the lock of the writers of the file (503 when it is not free in ``LOCK_TIMEOUT``
+    seconds): a command the GUI launches records its time before this read or after this
+    replace, never in between.  A command of a version before that lock rewrites the file in
+    place while this runs: the file read is kept open across the replace and read again
+    afterwards; when it changed meanwhile (a ``started_at`` stamped into the file just
+    replaced), the new content is merged and written again, ``WRITE_ATTEMPTS`` times at most
+    (503 then: the portal tries again).  *owner*: ``(uid, gid)`` of the file and of the lock
+    file, the user those commands run as; *before_replace*: called before each replace (the
+    tests)."""
+    try:
+        with exam_file.locked(pub_dir, timeout=LOCK_TIMEOUT, owner=owner):
+            return _write(pub_dir, spec, now, owner, mode, before_replace)
+    except exam_file.ExamFileError as e:
+        raise _lock_refusal(e) from None
+
+
+def _lock_refusal(error: exam_file.ExamFileError) -> AccessError:
+    """503 for a lock that is held (the portal tries again) and for one that cannot be opened
+    (the message says why: nothing a new try changes, and nothing was written)."""
+    return AccessError(503, BUSY if isinstance(error, exam_file.ExamFileBusy) else str(error))
+
+
+def _write(pub_dir, spec: dict, now, owner, mode: int, before_replace) -> dict:
     path = exam_path(pub_dir)
     try:
         old = open_host_file(path)
@@ -323,13 +346,14 @@ def write(pub_dir: str | None, spec: dict, *, now: float | None = None, owner: t
     raise AccessError(503, "exam.json keeps changing, try again")
 
 
-def remove(pub_dir: str | None = None) -> bool:
-    """The file removed; false when it was not there."""
+def remove(pub_dir: str | None = None, owner: tuple | None = None) -> bool:
+    """The file removed, under the lock of its writers (a command that is recording a time in it
+    does not write it back; 503 when the lock is not free in time); false when it was not
+    there.  *owner*: as :func:`write`."""
     try:
-        os.unlink(exam_path(pub_dir))
-    except FileNotFoundError:
-        return False
-    return True
+        return exam_file.remove(pub_dir, timeout=LOCK_TIMEOUT, owner=owner)
+    except exam_file.ExamFileError as e:
+        raise _lock_refusal(e) from None
 
 
 def lab_names(data: dict) -> set:

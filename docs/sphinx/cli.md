@@ -614,7 +614,9 @@ What the web agent runs for the **Reports** of the Archives page of the portal: 
 
 ### `sre pre-start-exam`
 
-Stops non-exam projects, then starts all exam labs so images are pre-pulled. Called by the GUI ~60 s before `start_after`. In user mode with `params.check_project_owner` on, the projects of the other users of the host are stopped too, whatever their lab (the GUI only counts the caller's own tabs), and an exam lab is started unless the caller, or root, already runs one.
+Stops non-exam projects, then starts all exam labs so images are pre-pulled. Called by the GUI ~60 s before `start_after`.
+
+**Whose projects.** In user mode with `params.check_project_owner` on, the command acts on the projects the caller may use: their own, and those of root and of the `sre` user. It stops those of them whose lab is not of the exam, and starts an exam lab unless the caller, or root, already runs one. **The project of another user of the host is never stopped**, whatever its lab, and is not taken for the caller's exam project either (the GUI only counts the caller's own tabs). A student who typed the command would otherwise end the work of everybody else on the host, an exam in progress included. A privileged caller stops every project that is not of the exam: **a shared machine is cleaned before an exam by root** (`sre pre-start-exam`, `sre wipe` or `sre del-exam` run as root), not by the GUI of the first student who logs in.
 
 **Not before its time for a student.** In user mode (a student through `sre-wrapper`, from the GUI or typed in a terminal) the command is refused until `params.max_duration_between_exam_pre_start_and_start` seconds (60) before `start_after`: `sre: you're not allowed to run this command before the time of the exam`, exit status 1, nothing stopped, started nor written. Otherwise a student would get the labs of the exam, and their subject, as soon as `exam.json` is there. It is not refused once the exam has started (`started_at`), for an exam without `start_after` (it opens at once), nor once a pre-start has run for this start (`pre_start_date`: the GUI runs the command again when the labs of the exam change, and the projects are there already). A `start_after` that cannot be read refuses. The rule is the one the GUI follows by itself (`utils.exam_start_refusal()`), so a call of the GUI is never refused; root and the `sre` user start the labs when they want.
 
@@ -622,14 +624,22 @@ Stops non-exam projects, then starts all exam labs so images are pre-pulled. Cal
 
 Stamps `started_at` in `exam.json`. Called by the GUI once `now ≥ start_after`.
 
-In user mode the command is refused before `start_after`, with the same message and nothing written: a student cannot start the clock of the exam early. It does nothing, as before, for an exam that has started.
+In user mode the command is refused before `start_after`, with the same message and nothing written: a student cannot start the clock of the exam early. It does nothing, as before, for an exam that has started: the first start recorded is the one that counts, also when two calls come at once.
 
 **The clock of a student's command.** `sudo` lets the `TZ` variable of the caller through. When `sudo` ran `sre` (the student path), `sre` drops that variable first thing and takes the time zone of the host (`/etc/localtime`): the times of an exam, the names and dates of the archives and the count of the self-evaluations of an exam are local times, and are never those of a zone the student chose. Root's own commands and those of the web agent keep their environment.
 
+**The umask and the limits of a student's command.** `sudo` lets the umask and the resource limits of the caller through too. On the student path `sre` takes the umask 022 and lifts the limits a caller can lower to stop a command in the middle of its work (the size of a file, the processor time, the address space, the data segment; it also has at least 1024 open files), first thing, while it is root: the directories it makes for everybody have the mode its code asks for (with `umask 777` the archive directory of a day was left closed to every later evaluation), and no limit of the caller cuts a write short (`ulimit -f 0` before `sre-wrapper start-exam` left `exam.json` empty). A limit that cannot be lifted is left as it is.
+
+**`exam.json` is replaced, never rewritten in place.** Whoever writes the file (`set-exam`, `pre-start-exam`, `start-exam`, `end-exam`, and the web agent for an exam of the web site) takes the lock `exam.json.lock` beside it, reads the file, and puts the new content in its place by a rename: the GUI never reads half a file, a write that fails leaves the file of before whole, and two writers that each record a time lose neither. The lock file has mode 0600 and belongs to the `sre` user, so that a student can neither open it nor hold it; it is never removed. A command that does not get the lock within 10 s ends with `sre: exam.json is being written by another command`. `del-exam` removes the file under the same lock, and a command in flight never makes again a file that was removed.
+
 ### `sre eval-exam`
 
-Evaluates every running exam project concurrently. Called by the GUI on a periodic timer (every `eval_interval`) and once at exam end.
+Evaluates the running projects concurrently. Called by the GUI on a periodic timer (every `eval_interval`) while the exam runs.
+
+In user mode the command evaluates the projects the caller may use (their own, those of root and of the `sre` user), never the project of another user of the host, and leaves alone a project whose last evaluation by this command began less than half the `eval_interval` of the exam ago (half of 60 s when the file gives none): quietly, with exit status 0. The GUI, which asks once per interval, is never cut short; a student who runs the command in a loop gets one evaluation, and one archive, per half interval and per project of theirs. A privileged caller evaluates every project of the host at every call.
 
 ### `sre end-exam`
 
-Stamps `ended_at` and runs a final concurrent eval on every running exam project. Called by the GUI when the exam ends.
+Stamps `ended_at` and runs a final concurrent evaluation, the recordings of the sessions saved after it. Called by the GUI when the exam ends. In user mode it evaluates the projects the caller may use; a privileged caller, every project of the host.
+
+**Not before the end for a student.** In user mode the command is refused while the exam is not over: `sre: you're not allowed to run this command before the end of the exam`, exit status 1, nothing written nor evaluated. The exam is over once `end_before` has come, or the `duration` since `started_at` (90 minutes when the file gives none); an exam that still waits for its start is not over. It is the "ended" phase of the GUI (`utils.exam_end_refusal()`), so a call of the GUI is never refused. Otherwise a student who typed the command during the exam recorded its end, which the web agent of a machine of a web exam takes as the final evaluation done. After the end the command may be run again (the GUI of a student who logs in again does it): one more final evaluation of their projects. Root, and the web agent that closes the exam of a machine, end an exam when they want.

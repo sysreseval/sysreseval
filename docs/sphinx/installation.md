@@ -342,7 +342,7 @@ archive_dirs = ["/var/lib/sre/archives@@@day"]
 #   /var/lib/sre/archives/2026-12-30/20261230143015_<project>.zst
 ```
 
-- The directory is `/var/lib/sre/archives`: the suffix is not part of its name. The subdirectory of a day (`YYYY-MM-DD`, on the clock of the host that evaluates) is made by the first evaluation of that day, mode 0700 like the directory itself. An archive is always in the directory of the day its file name starts with.
+- The directory is `/var/lib/sre/archives`: the suffix is not part of its name. The subdirectory of a day (`YYYY-MM-DD`, on the clock of the host that evaluates) is made by the first evaluation of that day, mode 0700 like the directory itself, whatever the umask of who ran that evaluation; an evaluation whose archive cannot be saved says so in the system log of the host (`journalctl -t sre`). An archive is always in the directory of the day its file name starts with.
 - It is chosen entry by entry, in `params.py` (`/etc/sysreseval/params.py` on a packaged host) and in the `archive_dirs` of a lab file. An entry without the suffix is written as before, and a list may hold both kinds. For some hosts only, give them the entry in `archive_dirs_by_host` (above): `{"s17": ["/var/lib/sre/archives@@@day"]}`.
 - The recordings of the terminals of an exam (`…__records.tar.gz`) go to the directory of the day too. The one file kept per project is looked for in the days since the project started, so a project still running after midnight keeps one recording.
 - A project that is still running after midnight has its later archives in the directory of the new day. To keep all the archives of a project in the directory of the day it started, write `@@@daystart` instead (next section).

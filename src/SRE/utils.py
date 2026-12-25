@@ -28,6 +28,18 @@ def log_error(error):
         print(f"{error}", file=sys.stderr)
 
 
+def log_to_host(message: str):
+    """*message* in the system log of the host, as an error (``journalctl -t sre``): what an
+    administrator must learn from a command whose caller is told nothing (:func:`log_error`
+    prints nothing in user mode, where the caller is a student).  Never fails."""
+    try:
+        import syslog
+        syslog.openlog('sre', syslog.LOG_PID, syslog.LOG_DAEMON)
+        syslog.syslog(syslog.LOG_ERR, str(message))
+    except Exception:
+        pass
+
+
 #    logger = logging.getLogger(__name__)
 #    logger.error(error)
 
@@ -272,6 +284,67 @@ def user_not_allowed_before_the_exam(exam_data, *, pre_start: bool):
     privileged caller is never refused: root starts the labs of an exam when it wants."""
     if in_user_mode():
         refusal = exam_start_refusal(exam_data, pre_start=pre_start)
+        if refusal:
+            error_quit(refusal)
+
+
+#: what `sre end-exam` answers a student while the exam is not over
+EXAM_NOT_OVER = "you're not allowed to run this command before the end of the exam"
+
+
+def _exam_time(exam_data: dict, key: str) -> datetime | None:
+    """The time *key* of exam.json as the Qt GUI reads it (``_parse_dt``: local without an
+    offset, an offset obeyed); ``None`` when it is missing or cannot be read."""
+    try:
+        value = datetime.fromisoformat(exam_data[key])
+        return value.astimezone().replace(tzinfo=None) if value.tzinfo is not None else value
+    except (KeyError, ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def exam_end_refusal(exam_data, now: datetime | None = None) -> str:
+    """Why a student may not run ``sre end-exam`` now for the exam of *exam_data* (the content
+    of exam.json); ``''`` when they may.
+
+    The command records the end of the exam (``ended_at``) and runs the final evaluation.  The
+    rule is the "ended" phase of the Qt GUI (``MainWindow._compute_exam_phase``), which runs the
+    command by itself and never reads its result: a call of the GUI is never refused, and a
+    student who types the command ends nothing the GUI would not end at that moment.
+
+    * an exam that waits for its start (``start_after`` in the future, no ``started_at``): not
+      over, whatever its other times say;
+    * over once ``end_before`` has come, or the duration since ``started_at`` (the
+      ``params.default_exam_duration`` minutes of the GUI when the file has none);
+    * a time that cannot be read decides nothing; a content that is no object is refused."""
+    if not isinstance(exam_data, dict):
+        return EXAM_TIME_UNREADABLE
+    now = now or datetime.now()
+    start_after = _exam_time(exam_data, params.exam_start_after)
+    if start_after is not None and now < start_after and params.exam_started_at not in exam_data:
+        return EXAM_NOT_OVER
+    end_before = _exam_time(exam_data, params.exam_end_before)
+    if end_before is not None and now >= end_before:
+        return ''
+    started_at = _exam_time(exam_data, params.exam_started_at)
+    if started_at is not None:
+        try:
+            duration = int(exam_data[params.exam_duration])
+        except (KeyError, ValueError, TypeError, OverflowError):
+            duration = params.default_exam_duration
+        try:
+            if now >= started_at + timedelta(minutes=duration):
+                return ''
+        except OverflowError:
+            pass
+    return EXAM_NOT_OVER
+
+
+def user_not_allowed_before_the_end(exam_data):
+    """Ends the ``sre end-exam`` of a student for which :func:`exam_end_refusal` has a reason.
+    A privileged caller is never refused: root, and the web agent closing the exam of a machine,
+    end an exam when they want."""
+    if in_user_mode():
+        refusal = exam_end_refusal(exam_data)
         if refusal:
             error_quit(refusal)
 

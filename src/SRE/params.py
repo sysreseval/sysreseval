@@ -902,6 +902,9 @@ pdf_mono_font_files = {
 exam_only_affix = ["_EXAM_", "_OLD_", "_DRAFT_", "_TESTS_", "_HIDDEN_"]
 
 exam_json_name = "exam.json"
+# the lock of whoever writes exam.json (the exam commands, the web agent), beside it: mode 0600
+# and owned by the sre user, so that a student can neither open it nor hold it
+exam_lock_name = "exam.json.lock"
 exam_json_keyword = "exam_json"
 exam_start_after = "start_after"
 exam_end_before = "end_before"
@@ -1016,6 +1019,9 @@ save_records_now = "now"         # or whatever its age
 use_asciinema_for_records = True  # True: prefer asciinema (fall back to script if missing). False: always record with script(1).
 eval_in_progress_name = "eval_in_progress"
 auto_eval_log_name = "auto_eval.log"
+# .private: its time is when `sre eval-exam` last began an evaluation of the project (a student's
+# call leaves alone a project evaluated less than half the interval of the exam ago)
+exam_eval_stamp_name = "exam_eval"
 # the hints the student took in the project, one JSON line each ({question, level, at}: SRE/hints.py); private:
 # only `sre hint` adds a line, and info.json holds the text of the levels listed there and of no other
 hints_log_name = "hints.log"
@@ -1615,6 +1621,10 @@ def private_lab_dir(running_lab_name: str) -> str:
 
 def auto_eval_log_filename(running_lab_name: str) -> str:
     return f"{private_lab_dir(running_lab_name)}/{auto_eval_log_name}"
+
+
+def exam_eval_stamp_filename(running_lab_name: str) -> str:
+    return f"{private_lab_dir(running_lab_name)}/{exam_eval_stamp_name}"
 
 
 def hints_log_filename(running_lab_name: str) -> str:

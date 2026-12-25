@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from .. import params
+from .. import exam_file, params
 from ..utils import error_quit, user_not_allowed, user_not_allowed_before_the_exam
 from .pre_start_exam import action_pre_start_exam
 
@@ -22,6 +22,16 @@ def action_start_exam():
         return
     if params.exam_pre_start_date not in exam:
         action_pre_start_exam()
-        exam = json.loads(exam_path.read_text())
-    exam[params.exam_started_at] = datetime.now().isoformat()
-    exam_path.write_text(json.dumps(exam, indent=4))
+
+    # The start recorded in what the file holds now, under the lock of its writers; the first
+    # start of an exam is the one that counts, and a file removed meanwhile is not made again.
+    def stamp(current: dict) -> dict | None:
+        if params.exam_started_at in current:
+            return None
+        current[params.exam_started_at] = datetime.now().isoformat()
+        return current
+
+    try:
+        exam_file.update(stamp)
+    except exam_file.ExamFileError as e:
+        error_quit(str(e))

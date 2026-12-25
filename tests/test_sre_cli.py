@@ -48,8 +48,13 @@ def sre_cli(monkeypatch):
     monkeypatch.setitem(sys.modules, 'Kathara.auth.PrivilegeHandler', MagicMock())
 
     def run(argv, uid=0, real=()):
-        result = SimpleNamespace(events=[], args=None, kwargs=None, code=0)
+        result = SimpleNamespace(events=[], args=None, kwargs=None, code=0, resets=[])
         with monkeypatch.context() as patches:
+            # the umask and the limits of a student path are those of this process: asked, not taken
+            # (`resets`: what was asked, with the arguments as they were then)
+            patches.setattr(access, 'use_host_file_modes',
+                            lambda: result.resets.append(('file modes', params.SRE.args)))
+            patches.setattr(access, 'use_host_limits', lambda: result.resets.append(('limits', params.SRE.args)))
             patches.setattr(utils_privileges, 'drop_privileges_temporarily',
                             lambda: result.events.append('temporary drop'))
             patches.setattr(utils_privileges, 'drop_privileges_permanently',
@@ -769,18 +774,62 @@ def zones():
     z.back()
 
 
+@pytest.fixture
+def by_sudo(monkeypatch):
+    """The environment sudo gives `sre` when sre-wrapper runs it for the student etudiant."""
+    monkeypatch.setenv('SUDO_USER', 'etudiant')
+    monkeypatch.setenv('USER_USERNAME', 'etudiant')
+    monkeypatch.setenv('SUDO_COMMAND', f'{params.sre_exe} --user stop-all')
+    monkeypatch.setattr(access, 'launched_from_wrapper', lambda wrapper, ppid, **kwargs: True)
+
+
+#: who runs `sre` without being a student at the host: the environment, the arguments
+NOT_A_STUDENT_AT_THE_HOST = [
+    ({}, ['stop-all']),                                                           # root at the host
+    ({'SUDO_USER': 'admin', 'SUDO_COMMAND': '/bin/bash'}, ['stop-all']),          # in a `sudo -i` shell
+    ({'SUDO_USER': 'etudiant', 'USER_USERNAME': 'etudiant', 'SRE_ORIGIN': 'web'},
+     ['--user', 'stop-all']),                                                     # the web agent
+]
+
+
+class TestTheUmaskAndTheLimitsOfAStudent:
+    """sudo keeps the umask and the resource limits of the caller.  On the student path the
+    entry takes those of the host before anything is made or written (the archive directory of
+    a day left closed by ``umask 777``, ``exam.json`` cut by ``ulimit -f 0``: findings C6 and C7
+    of the security review of 2026-12-24); root's own call and the web agent's keep theirs."""
+
+    def test_they_are_dropped_first(self, sre_cli, by_sudo, mock_sre_args):
+        result = sre_cli(['--user', 'stop-all'])
+        assert result.code == 0 and result.events == ['temporary drop', 'action_stop_all']
+        # (asked while the arguments were not read yet)
+        assert result.resets == [('file modes', mock_sre_args), ('limits', mock_sre_args)]
+
+    @pytest.mark.parametrize('environment, argv', NOT_A_STUDENT_AT_THE_HOST)
+    def test_not_for_a_caller_that_is_no_student_at_the_host(self, sre_cli, monkeypatch, environment, argv):
+        for name, value in environment.items():
+            monkeypatch.setenv(name, value)
+        result = sre_cli(argv)
+        assert result.code == 0 and result.events[-1] == 'action_stop_all'
+        assert result.resets == []
+
+    def test_before_the_command_is_looked_at(self, sre_cli, by_sudo, mock_sre_args):
+        """Also for a call that is refused, or that only asks for help."""
+        result = sre_cli(['--user', 'no-such-command'])
+        assert result.code == 2 and result.resets == [('file modes', mock_sre_args), ('limits', mock_sre_args)]
+
+    def test_the_entry_calls_the_two_functions_of_the_access_rules(self):
+        """(What the tests above replace, so that this process keeps its own.)"""
+        source = SRE_PY.read_text()
+        sudo_path = source[source.index('if access.launched_by_sudo(os.environ, params.sre_exe):'):]
+        block = sudo_path[:sudo_path.index('\n\n')]
+        assert 'access.use_host_time_zone(os.environ)' in block
+        assert 'access.use_host_file_modes()' in block and 'access.use_host_limits()' in block
+
+
 class TestTheClockOfAStudent:
     """sudo keeps the ``TZ`` of the caller.  On the student path (sudo ran sre itself, through
     sre-wrapper) the entry takes the zone of the host before anything reads a time; root's own
     call and the web agent's keep their environment."""
-
-    @pytest.fixture
-    def by_sudo(self, monkeypatch):
-        """The environment sudo gives `sre` when sre-wrapper runs it for the student etudiant."""
-        monkeypatch.setenv('SUDO_USER', 'etudiant')
-        monkeypatch.setenv('USER_USERNAME', 'etudiant')
-        monkeypatch.setenv('SUDO_COMMAND', f'{params.sre_exe} --user stop-all')
-        monkeypatch.setattr(access, 'launched_from_wrapper', lambda wrapper, ppid, **kwargs: True)
 
     @pytest.fixture
     def asked(self, monkeypatch, mock_sre_args):
@@ -803,12 +852,7 @@ class TestTheClockOfAStudent:
         assert asked == [{'environment': True, 'zone': zone, 'before the arguments': True}]
         assert 'TZ' not in os.environ and time.localtime().tm_gmtoff == zones.host_offset
 
-    @pytest.mark.parametrize('environment, argv', [
-        ({}, ['stop-all']),                                                           # root at the host
-        ({'SUDO_USER': 'admin', 'SUDO_COMMAND': '/bin/bash'}, ['stop-all']),          # in a `sudo -i` shell
-        ({'SUDO_USER': 'etudiant', 'USER_USERNAME': 'etudiant', 'SRE_ORIGIN': 'web'},
-         ['--user', 'stop-all']),                                                     # the web agent
-    ])
+    @pytest.mark.parametrize('environment, argv', NOT_A_STUDENT_AT_THE_HOST)
     def test_not_for_a_caller_that_is_no_student_at_the_host(self, sre_cli, monkeypatch, asked, zones,
                                                              environment, argv):
         for name, value in environment.items():
@@ -854,6 +898,31 @@ class TestTheClockOfAStudent:
         monkeypatch.setattr(access, 'use_host_time_zone', lambda env, *args, **kwargs: None)
         result = sre_cli(['--user', 'pre-start-exam'], real=('action_pre_start_exam',))
         assert result.code == 0 and exam_in_three_hours == ['sre/dhcp.py']
+
+    @pytest.fixture
+    def exam_half_way(self, tmp_pub_dir, zones):
+        """An exam of an hour that started thirty minutes ago on the clock of the host, and a
+        student whose zone is five hours ahead: on their clock it ended long ago."""
+        path = Path(params.sre_pub_dir) / params.exam_json_name
+        path.write_text(json.dumps({
+            params.exam_labs: [['sre/dhcp.py', None]], params.exam_duration: 60,
+            params.exam_started_at: (datetime.now() - timedelta(minutes=30)).isoformat(timespec='seconds')}))
+        Path(params.sre_projects_dir).mkdir(parents=True, exist_ok=True)
+        zones.student(5)
+        return path
+
+    def test_a_zone_of_their_own_does_not_end_the_exam(self, sre_cli, by_sudo, exam_half_way, capsys):
+        """The rest of finding C2 with the caller's clock: `end-exam` of a student is refused
+        before the end on the clock of the host."""
+        before = exam_half_way.read_bytes()
+        result = sre_cli(['--user', 'end-exam'], real=('action_end_exam',))
+        assert result.code == 1 and capsys.readouterr().err == f'sre: {utils.EXAM_NOT_OVER}\n'
+        assert exam_half_way.read_bytes() == before
+
+    def test_it_would_end_it_with_the_zone_of_the_caller(self, sre_cli, by_sudo, exam_half_way, monkeypatch):
+        monkeypatch.setattr(access, 'use_host_time_zone', lambda env, *args, **kwargs: None)
+        result = sre_cli(['--user', 'end-exam'], real=('action_end_exam',))
+        assert result.code == 0 and params.exam_ended_at in json.loads(exam_half_way.read_text())
 
 
 class TestEngineErrors:

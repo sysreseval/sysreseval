@@ -1572,8 +1572,10 @@ set-exam`, no `sre del-exam`.
   without a start time): the file is written, the machine shows the countdown of the GUI and
   leaves the pool (state `exam`: no new web project; from the pre-start of the web exam projects
   it takes none either, and the portal no longer powers it off). The web projects running there
-  are stopped by `pre-start-exam` when a student logs in, as with `sre set-exam`: the machines
-  table counts them.
+  **keep running**: the `pre-start-exam` of the student who logs in stops that student's own
+  projects, never those of another user (see `sre pre-start-exam` in the
+  [CLI Reference](cli.md)). The machines table counts them: close them from the Watch page, or
+  drain the machine beforehand, when the exam needs the whole machine.
 - **Release** (`host_release`, *Release the machines*, 10 min after the end by default, `0` = at
   the end): after the end the students keep the end screen of the GUI and the file stays, so
   that an instructor can still grant minutes — the exam then resumes on the machine. At the

@@ -27,6 +27,7 @@ Who reaches ``sre`` and how
 """
 import os
 import re
+import resource
 import time
 
 #: Read-only archive tools an admin may run without being root or the sre user (``report``: the
@@ -109,6 +110,74 @@ def use_host_time_zone(env, tzset=time.tzset):
     interpreter started would stay)."""
     env.pop('TZ', None)
     tzset()
+
+
+#: the umask of a command a student runs: what its code asks for is what its files get
+HOST_UMASK = 0o022
+#: the limits of the caller that would cut a command short while it writes, lifted for it
+#: (names of the ``resource`` module; one a platform does not have is skipped)
+LIMITS_LIFTED = ('RLIMIT_FSIZE', 'RLIMIT_CPU', 'RLIMIT_AS', 'RLIMIT_DATA')
+#: and the number of open files a command has at least
+MIN_OPEN_FILES = 1024
+
+
+def use_host_file_modes(umask=os.umask):
+    """Student path: the files and the directories the command makes get the modes its code
+    asks for, whatever the umask of the caller.
+
+    sudo keeps the umask of the caller, joined with its own (022): with ``umask 777`` a
+    directory made as ``os.mkdir(d, 0o700)`` has mode 000, and the archive directory of a day,
+    which the first evaluation of the day makes for everybody, stayed closed to the evaluations
+    of every other student.  No command a student may run writes a file where the caller
+    chooses: the files made are those of the sre account."""
+    umask(HOST_UMASK)
+
+
+def _lift(which: int, wanted: int, getrlimit, setrlimit):
+    """The limit *which* of this process raised to *wanted* where it is lower; one that cannot
+    be raised (the hard limit, for who is not root) is raised as far as it goes."""
+    unlimited = resource.RLIM_INFINITY
+
+    def raised(value: int) -> int:
+        if value == unlimited or wanted == unlimited:
+            return unlimited
+        return max(value, wanted)
+
+    try:
+        soft, hard = getrlimit(which)
+    except (ValueError, OSError):
+        return
+    new_soft, new_hard = raised(soft), raised(hard)
+    if (new_soft, new_hard) == (soft, hard):
+        return
+    try:
+        setrlimit(which, (new_soft, new_hard))
+    except (ValueError, OSError):
+        if hard != unlimited and (new_soft == unlimited or new_soft > hard):
+            new_soft = hard
+        if new_soft != soft:
+            try:
+                setrlimit(which, (new_soft, hard))
+            except (ValueError, OSError):
+                pass
+
+
+def use_host_limits(getrlimit=None, setrlimit=None):
+    """Student path: the resource limits a caller can lower to stop the command in the middle
+    of its work are lifted (:data:`LIMITS_LIFTED`), and it has :data:`MIN_OPEN_FILES` open files.
+
+    sudo runs the command with the limits of the caller.  With ``ulimit -f 0`` a write of the
+    command fails where it stands: ``exam.json`` rewritten in place was left empty, and an
+    archive or the count of the evaluations of an exam could be cut the same way; a limit on the
+    processor time ends the command wherever it is.  ``sre`` calls this when sudo ran it, while
+    it is root; a limit that cannot be lifted is left as it is."""
+    getrlimit = getrlimit or resource.getrlimit
+    setrlimit = setrlimit or resource.setrlimit
+    for name in LIMITS_LIFTED:
+        which = getattr(resource, name, None)
+        if which is not None:
+            _lift(which, resource.RLIM_INFINITY, getrlimit, setrlimit)
+    _lift(resource.RLIMIT_NOFILE, MIN_OPEN_FILES, getrlimit, setrlimit)
 
 
 def _parent_pid(status_path):

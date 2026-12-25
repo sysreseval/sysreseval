@@ -1,19 +1,23 @@
 """Tests of the exam of the host the agent writes for an exam of the web site
 (``sreweb.agent.hostexam``: ``exam.json`` in place of ``sre set-exam`` / ``sre del-exam``): the
-definition parsed, the document merged into the file of the GUI's commands, the write checked
-against a command rewriting the file meanwhile, the view of the status, and the API
+definition parsed, the document merged into the file of the GUI's commands, the write made under
+the lock those commands take (``SRE/exam_file.py``) and still checked against a command of before
+rewriting the file meanwhile, the view of the status, and the API
 (``PUT`` / ``DELETE /v1/exam``: the refusals, the close stopping the local projects of the exam
 alone) on the fake sre of tests/mock_sre.py."""
 import asyncio
 import json
 import os
 import stat
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv` (or pip install aiohttp jinja2 aiohttp-jinja2 ldap3 in the venv)")
 
+from SRE import exam_file as exam_lock
 from SRE import params
 from sreweb.agent import app as agent_app
 from sreweb.agent import hostexam as H
@@ -198,7 +202,119 @@ class TestFile:
         doc = H.write(str(tmp_path), spec())
         assert stored(tmp_path) == doc == H.document(spec())
         assert stat.S_IMODE(exam_file(tmp_path).stat().st_mode) == 0o644      # the GUI of the student reads it
-        assert [p.name for p in tmp_path.iterdir()] == [params.exam_json_name]   # no temporary file left
+        # no temporary file left; the lock of the writers stays, closed to everybody else
+        assert sorted(p.name for p in tmp_path.iterdir()) == [params.exam_json_name, params.exam_lock_name]
+        assert stat.S_IMODE((tmp_path / params.exam_lock_name).stat().st_mode) == 0o600
+
+    def test_write_and_remove_wait_for_a_command_that_is_writing(self, tmp_path, monkeypatch):
+        """The lock of `sre start-exam` and the others: held, the agent answers 503 (the portal
+        asks again) and has changed nothing; free, it works."""
+        assert H.LOCK_TIMEOUT == 2.0 < exam_lock.LOCK_TIMEOUT     # the portal waits for the answer
+        monkeypatch.setattr(H, 'LOCK_TIMEOUT', 0.2)
+        H.write(str(tmp_path), spec())
+        before = exam_file(tmp_path).read_bytes()
+        with exam_lock.locked(str(tmp_path)):
+            started = time.monotonic()
+            with pytest.raises(AccessError) as e:
+                H.write(str(tmp_path), spec(rev='r2'))
+            assert (e.value.status, e.value.message) == (503, H.BUSY)
+            with pytest.raises(AccessError) as e:
+                H.remove(str(tmp_path))
+            assert (e.value.status, e.value.message) == (503, H.BUSY)
+            # each waited the time of the agent, not the ten seconds of a command
+            assert 0.4 <= time.monotonic() - started < exam_lock.LOCK_TIMEOUT / 2
+            assert exam_file(tmp_path).read_bytes() == before
+        assert H.write(str(tmp_path), spec(rev='r2'))[params.exam_web][params.exam_web_rev] == 'r2'
+        assert H.remove(str(tmp_path)) is True
+
+    def test_the_write_holds_the_lock_from_its_read_to_its_replace(self, tmp_path):
+        H.write(str(tmp_path), spec())
+        seen = []
+
+        def command_tries():
+            with pytest.raises(exam_lock.ExamFileBusy):
+                exam_lock.update(lambda data: data, str(tmp_path), timeout=0)
+            seen.append(True)
+        H.write(str(tmp_path), spec(rev='r2'), before_replace=command_tries)
+        assert seen == [True]
+        exam_lock.update(lambda data: data, str(tmp_path), timeout=0)       # given back
+
+    def test_a_lock_that_cannot_be_opened(self, tmp_path):
+        """Nothing a new try changes: the answer says what is wrong, and nothing is written."""
+        (tmp_path / params.exam_lock_name).mkdir()
+        with pytest.raises(AccessError) as e:
+            H.write(str(tmp_path), spec())
+        assert e.value.status == 503 and 'cannot open the lock of exam.json' in e.value.message
+        assert not exam_file(tmp_path).exists()
+        with pytest.raises(AccessError) as e:
+            H.remove(str(tmp_path))
+        assert e.value.status == 503 and 'cannot open the lock' in e.value.message
+
+    def test_the_lock_is_made_for_the_owner_of_the_file(self, tmp_path, monkeypatch):
+        """The commands run as the user the agent gives ``exam.json`` to: they must open the
+        lock the agent made."""
+        asked = []          # (the file, uid, gid): run by root, the agent gives exam.json away too
+        monkeypatch.setattr(exam_lock.os, 'fchown',
+                            lambda fd, uid, gid: asked.append((os.fstat(fd).st_ino, uid, gid)))
+
+        def asked_for_the_lock() -> list:
+            lock = (tmp_path / params.exam_lock_name).stat().st_ino
+            return [(uid, gid) for inode, uid, gid in asked if inode == lock]
+
+        H.write(str(tmp_path), spec(), owner=(4321, 8765))
+        assert asked_for_the_lock() == [(4321, 8765)]
+        H.remove(str(tmp_path), owner=(4321, 8765))
+        assert asked_for_the_lock() == [(4321, 8765)]       # the lock was there: left as it is
+
+    def test_a_removal_makes_the_lock_for_that_owner_too(self, tmp_path, monkeypatch):
+        """The file an agent of before wrote has no lock yet: the removal is what makes it."""
+        asked = []
+        monkeypatch.setattr(exam_lock.os, 'fchown', lambda fd, uid, gid: asked.append((uid, gid)))
+        exam_file(tmp_path).write_text(json.dumps(H.document(spec())))
+        assert H.remove(str(tmp_path), owner=(4321, 8765)) is True
+        assert asked == [(4321, 8765)] and (tmp_path / params.exam_lock_name).exists()
+
+    @pytest.mark.skipif(os.geteuid() != 0, reason="needs root: the owner of a file is changed")
+    def test_the_owner_of_the_lock_as_root(self, tmp_path):
+        H.write(str(tmp_path), spec(), owner=(4321, 8765))
+        for name in (params.exam_json_name, params.exam_lock_name):
+            status = (tmp_path / name).stat()
+            assert (status.st_uid, status.st_gid) == (4321, 8765), name
+
+    def test_no_time_a_command_records_is_lost(self, tmp_path):
+        """The commands of the GUI stamp the file while the portal edits the exam, again and
+        again: every stamp is in the file at the end, with the last edit."""
+        pub = str(tmp_path)
+        H.write(pub, spec())
+        errors = []
+
+        def command(name):
+            try:
+                for i in range(25):
+                    def stamp(data, key=f'{name}-{i}'):
+                        data[key] = True
+                        return data
+                    assert exam_lock.update(stamp, pub) is not None
+            except BaseException as e:      # noqa: B036 (told to the test below)
+                errors.append(e)
+
+        def portal():
+            try:
+                for i in range(1, 31):
+                    H.write(pub, spec(rev=f'r{i}', duration=90 + i))
+            except BaseException as e:      # noqa: B036
+                errors.append(e)
+
+        threads = [threading.Thread(target=command, args=(f'c{n}',)) for n in range(4)]
+        threads.append(threading.Thread(target=portal))
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        assert errors == []
+        data = stored(tmp_path)
+        assert {key for key in data if key.startswith('c')} == {f'c{n}-{i}' for n in range(4) for i in range(25)}
+        assert data[params.exam_web][params.exam_web_rev] == 'r30' and data[params.exam_duration] == 120
 
     def test_write_keeps_what_a_command_wrote_meanwhile(self, tmp_path):
         """``sre start-exam`` stamps ``started_at`` into the file (in place) between the read
@@ -258,6 +374,9 @@ class TestFile:
         assert H.remove(str(tmp_path)) is False
         H.write(str(tmp_path), spec())
         assert H.remove(str(tmp_path)) is True and not exam_file(tmp_path).exists()
+        # a command in flight does not bring the file back
+        assert exam_lock.update(lambda data: {**data, params.exam_started_at: local(0)}, str(tmp_path)) is None
+        assert not exam_file(tmp_path).exists()
 
     def test_view(self):
         assert H.view(None) is None
@@ -369,6 +488,30 @@ class TestApi:
                 assert (await put(h)).status == 200
         run(go())
 
+    def test_both_routes_make_the_lock_for_the_owner_of_the_file(self, tmp_path, monkeypatch):
+        """The lock is made by whoever writes first, and the commands of the GUI must open it:
+        the agent gives it to the user it gives ``exam.json`` to, when it sets the exam and when
+        it takes it away."""
+        asked = []          # (the file, uid, gid): run by root, the agent gives exam.json away too
+        monkeypatch.setattr(exam_lock.os, 'fchown',
+                            lambda fd, uid, gid: asked.append((os.fstat(fd).st_ino, uid, gid)))
+
+        def lock_given_to(pub) -> list:
+            lock = (pub / params.exam_lock_name).stat().st_ino
+            return [(uid, gid) for inode, uid, gid in asked if inode == lock]
+
+        async def go():
+            async with Harness(tmp_path) as h:
+                h.agent.exam_file_owner = (4321, 8765)
+                assert (await put(h)).status == 200
+                assert lock_given_to(h.pub) == [(4321, 8765)]
+                # the file of an agent of before: no lock yet when the portal takes the exam away
+                (h.pub / params.exam_lock_name).unlink()
+                del asked[:]
+                assert (await delete(h)).status == 200 and not exam_file(h.pub).exists()
+                assert lock_given_to(h.pub) == [(4321, 8765)]
+        run(go())
+
     def test_delete_removes_the_file_and_leaves_the_projects(self, tmp_path):
         async def go():
             async with Harness(tmp_path) as h:
@@ -390,6 +533,26 @@ class TestApi:
                 # a file set by hand is not the portal's to remove
                 exam_file(h.pub).write_text('{}')
                 assert (await delete(h)).status == 409 and exam_file(h.pub).exists()
+        run(go())
+
+    def test_a_command_that_is_writing_makes_the_portal_ask_again(self, tmp_path, monkeypatch):
+        """``PUT`` and ``DELETE`` while a command of the GUI holds the lock of the file: 503,
+        nothing changed, and the event loop of the agent is not held meanwhile."""
+        monkeypatch.setattr(H, 'LOCK_TIMEOUT', 0.3)
+
+        async def go():
+            async with Harness(tmp_path) as h:
+                assert (await put(h)).status == 200
+                before = exam_file(h.pub).read_bytes()
+                with exam_lock.locked(str(h.pub)):
+                    answers = await asyncio.gather(put(h, body(rev='r2')), status(h))
+                    assert answers[0].status == 503 and (await answers[0].json())['error'] == H.BUSY
+                    assert answers[1]['exam']['rev'] == 'r1'
+                    resp = await delete(h)
+                    assert resp.status == 503 and (await resp.json())['error'] == H.BUSY
+                    assert exam_file(h.pub).read_bytes() == before
+                assert (await put(h, body(rev='r2'))).status == 200
+                assert (await delete(h)).status == 200 and not exam_file(h.pub).exists()
         run(go())
 
     def test_close_ends_and_stops_the_local_projects_of_the_exam_alone(self, tmp_path):

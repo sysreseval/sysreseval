@@ -204,7 +204,7 @@ class TestAStudent:
         assert not host.projects.exists()           # nothing was prepared either
 
     def test_no_project_is_stopped_by_a_call_that_comes_too_early(self, host, capsys):
-        """`pre-start-exam` stops what is not of the exam, and the projects of the other users."""
+        """`pre-start-exam` stops the caller's projects that are not of the exam."""
         host.exam(start_after=ahead(hours=3))
         host.project('bob')
         host.project('alice', OTHER_LAB_NAME, ts='20260101000001')
@@ -323,6 +323,7 @@ class TestTheMockWrapperOfTheExamSeries:
         assert mock_sre_wrapper.PRE_START_WINDOW == params.max_duration_between_exam_pre_start_and_start
         assert mock_sre_wrapper.NOT_OPEN == utils.EXAM_NOT_OPEN
         assert mock_sre_wrapper.TIME_UNREADABLE == utils.EXAM_TIME_UNREADABLE
+        # (the end rule of the mock wrapper: tests/test_exam_end_time.py)
 
     @pytest.fixture
     def run(self, tmp_path):

@@ -563,8 +563,13 @@ if '--version' in sys.argv[1:]:
 # Student path (sudo ran sre itself, through sre-wrapper): the clock of every command is the
 # host's.  sudo lets the TZ of the caller through, and the times of an exam, the names of the
 # archives and the count of the self-evaluations are local times.  Before anything reads one.
+# sudo also lets the umask and the resource limits of the caller through: the files and the
+# directories the command makes for everybody get the modes its code asks for, and no limit of
+# the caller stops it in the middle of a write.  Before anything is made.
 if access.launched_by_sudo(os.environ, params.sre_exe):
     access.use_host_time_zone(os.environ)
+    access.use_host_file_modes()
+    access.use_host_limits()
 
 uid = os.geteuid()
 if not access.is_allowed_user(uid, set(os.getgroups()) | {os.getegid()},

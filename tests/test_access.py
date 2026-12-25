@@ -6,6 +6,8 @@ a ``sudo -i`` shell, the time zone of that path (the host's, never the caller's
 ``TZ``), and the sre-wrapper ancestry walk against a fake /proc.
 """
 import os
+import resource
+import stat
 import subprocess
 import sys
 
@@ -257,6 +259,204 @@ class TestTheTimeZoneOfTheHost:
         before, after, kept = self._child(tmp_path, zone)
         assert before == [offset, offset]
         assert after == host and kept == 'False'
+
+
+def _run_child(tmp_path, body: str, *args, **popen) -> subprocess.CompletedProcess:
+    """*body* run in a process of its own, which finds the modules of the tree."""
+    script = tmp_path / 'child.py'
+    script.write_text(body)
+    env = dict(os.environ, PYTHONPATH=os.path.dirname(os.path.dirname(access.__file__)), PYTHONDONTWRITEBYTECODE='1')
+    out = subprocess.run([sys.executable, str(script), *map(str, args)], env=env, capture_output=True, text=True,
+                         timeout=60, **popen)
+    assert out.returncode == 0, out.stderr
+    return out
+
+
+class TestTheFileModesOfTheHost:
+    """sudo keeps the umask of the caller (joined with its own): on the student path ``sre``
+    takes one of its own, so that the directories it makes for everybody (the archive directory
+    of a day) have the mode its code asks for."""
+
+    #: makes a directory and a file before and after the call, under the umask it was started with
+    CHILD = (
+        "import os, sys\n"
+        "from SRE import access\n"
+        "where = sys.argv[1]\n"
+        "os.mkdir(where + '/before', 0o700)\n"
+        "access.use_host_file_modes()\n"
+        "os.mkdir(where + '/after', 0o700)\n"
+        "os.mkdir(where + '/shared', 0o777)\n"
+        "os.close(os.open(where + '/file', os.O_CREAT | os.O_WRONLY, 0o666))\n"
+        "print(oct(os.umask(0)))\n"
+    )
+
+    def test_the_umask_it_takes(self):
+        seen = []
+        access.use_host_file_modes(umask=seen.append)
+        assert seen == [0o022] == [access.HOST_UMASK]
+
+    @pytest.mark.parametrize('mask', [0o777, 0o077, 0o000, 0o027])
+    def test_in_a_real_process(self, tmp_path, mask):
+        """A process started with the umask of a student: what it makes afterwards has the mode
+        asked for, whatever that umask was."""
+        where = tmp_path / 'made'
+        where.mkdir()
+        out = _run_child(tmp_path, self.CHILD, where, umask=mask)
+
+        def mode(name):
+            return stat.S_IMODE((where / name).stat().st_mode)
+        assert mode('before') == 0o700 & ~mask              # the control: the umask of the caller was there
+        assert (mode('after'), mode('shared'), mode('file')) == (0o700, 0o755, 0o644)
+        assert out.stdout.strip() == '0o22'
+        os.chmod(where / 'before', 0o700)                   # (so that the directory of the test can be removed)
+
+
+INF = resource.RLIM_INFINITY
+
+
+class _Limits:
+    """The limits of a process that is not this one: what was read and what was set.  A hard
+    limit is raised by root alone (*root*)."""
+
+    def __init__(self, values, root=True):
+        self.values, self.root, self.set = dict(values), root, []
+
+    def getrlimit(self, which):
+        return self.values[which]
+
+    def setrlimit(self, which, limits):
+        soft, hard = limits
+        old_hard = self.values[which][1]
+
+        def above(a, b):
+            return b != INF and (a == INF or a > b)
+        if above(soft, hard) or (above(hard, old_hard) and not self.root):
+            raise ValueError("not allowed to raise maximum limit")
+        self.values[which] = (soft, hard)
+        self.set.append(which)
+
+
+class TestTheLimitsOfTheHost:
+    """sudo runs the command with the resource limits of the caller: ``ulimit -f 0`` before
+    `sre-wrapper start-exam` cut the write of ``exam.json`` short.  On the student path ``sre``,
+    still root, lifts the limits that stop a command in the middle of its work."""
+
+    LIFTED = [resource.RLIMIT_FSIZE, resource.RLIMIT_CPU, resource.RLIMIT_AS, resource.RLIMIT_DATA]
+    FREE = {which: (INF, INF) for which in LIFTED} | {resource.RLIMIT_NOFILE: (4096, 65536)}
+
+    def test_which_limits(self):
+        assert [getattr(resource, name) for name in access.LIMITS_LIFTED] == self.LIFTED
+        assert access.MIN_OPEN_FILES == 1024
+
+    def test_a_process_without_limit_is_left_alone(self):
+        limits = _Limits(self.FREE)
+        access.use_host_limits(limits.getrlimit, limits.setrlimit)
+        assert limits.set == [] and limits.values == self.FREE
+
+    @pytest.mark.parametrize('which', LIFTED)
+    @pytest.mark.parametrize('before', [(0, 0), (0, INF), (5, 10), (10, 10), (INF - 1, INF)])
+    def test_a_limit_of_the_caller_is_lifted(self, which, before):
+        limits = _Limits(self.FREE | {which: before})
+        access.use_host_limits(limits.getrlimit, limits.setrlimit)
+        assert limits.values == self.FREE and limits.set == [which]
+
+    @pytest.mark.parametrize('before, after', [
+        ((64, 4096), (1024, 4096)), ((64, 256), (1024, 1024)), ((0, 0), (1024, 1024)), ((64, INF), (1024, INF)),
+        ((1023, 1024), (1024, 1024)),
+        # enough already: untouched
+        ((1024, 1024), None), ((4096, 8192), None), ((INF, INF), None), ((2048, INF), None),
+    ])
+    def test_the_open_files(self, before, after):
+        limits = _Limits(self.FREE | {resource.RLIMIT_NOFILE: before})
+        access.use_host_limits(limits.getrlimit, limits.setrlimit)
+        assert limits.values[resource.RLIMIT_NOFILE] == (after or before)
+        assert limits.set == ([resource.RLIMIT_NOFILE] if after else [])
+
+    @pytest.mark.parametrize('which, before, after', [
+        (resource.RLIMIT_FSIZE, (0, 100), (100, 100)),        # as far as it goes
+        (resource.RLIMIT_FSIZE, (0, 0), (0, 0)),
+        (resource.RLIMIT_CPU, (5, 10), (10, 10)),
+        (resource.RLIMIT_DATA, (5, INF), (INF, INF)),         # the soft limit alone was lowered
+        (resource.RLIMIT_NOFILE, (64, 256), (256, 256)),
+        (resource.RLIMIT_NOFILE, (64, 2048), (1024, 2048)),
+    ])
+    def test_who_is_not_root_lifts_what_it_may(self, which, before, after):
+        """A limit that cannot be lifted is left, without an error: the command runs with it."""
+        limits = _Limits(self.FREE | {which: before}, root=False)
+        access.use_host_limits(limits.getrlimit, limits.setrlimit)
+        assert limits.values[which] == after
+        assert {w: v for w, v in limits.values.items() if w != which} == {w: v for w, v in self.FREE.items()
+                                                                          if w != which}
+
+    def test_a_limit_the_platform_does_not_have(self, monkeypatch):
+        monkeypatch.delattr(resource, 'RLIMIT_AS')
+        limits = _Limits({which: (0, 0) for which in self.FREE if which != self.LIFTED[2]})
+        access.use_host_limits(limits.getrlimit, limits.setrlimit)
+        assert all(limits.values[which] == (INF, INF) for which in (self.LIFTED[0], self.LIFTED[1], self.LIFTED[3]))
+
+    def test_a_limit_that_cannot_be_read_or_set(self):
+        def unreadable(which):
+            raise OSError(22, 'Invalid argument')
+        access.use_host_limits(unreadable, lambda which, limits: pytest.fail("set"))
+
+        def refuse(which, limits):
+            raise OSError(1, 'Operation not permitted')
+        limits = _Limits({which: (0, 0) for which in self.FREE})
+        access.use_host_limits(limits.getrlimit, refuse)
+        assert limits.values == {which: (0, 0) for which in self.FREE}
+        # nor as far as the hard limit goes, the second thing tried
+        asked = []
+
+        def refuse_and_note(which, wanted):
+            asked.append((which, wanted))
+            refuse(which, wanted)
+        limits = _Limits({which: (0, 100) for which in self.FREE})
+        access.use_host_limits(limits.getrlimit, refuse_and_note)
+        assert limits.values == {which: (0, 100) for which in self.FREE}
+        assert (resource.RLIMIT_FSIZE, (INF, INF)) in asked and (resource.RLIMIT_FSIZE, (100, 100)) in asked
+
+    #: a process whose soft limits were lowered, as `ulimit -S` does: a write and the open files
+    #: before and after the call
+    CHILD = (
+        "import os, resource, sys\n"
+        "from SRE import access\n"
+        "where = sys.argv[1]\n"
+        "def write(name):\n"
+        "    try:\n"
+        "        with open(where + '/' + name, 'w') as f:\n"
+        "            f.write('x' * 5000)\n"
+        "        return 'written'\n"
+        "    except OSError:\n"
+        "        return 'cut'\n"
+        "hard_files = resource.getrlimit(resource.RLIMIT_NOFILE)[1]\n"
+        "resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard_files))\n"
+        "resource.setrlimit(resource.RLIMIT_FSIZE, (0, resource.getrlimit(resource.RLIMIT_FSIZE)[1]))\n"
+        "print(write('before'), resource.getrlimit(resource.RLIMIT_NOFILE)[0])\n"
+        "access.use_host_limits()\n"
+        "soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]\n"
+        "enough = soft == resource.RLIM_INFINITY or soft >= min(1024, hard_files) or hard_files == resource.RLIM_INFINITY\n"
+        "print(write('after'), enough, soft)\n"
+    )
+
+    #: the same with the hard limit: root alone gets out of it
+    CHILD_HARD = CHILD.replace("(0, resource.getrlimit(resource.RLIMIT_FSIZE)[1])", "(0, 0)")
+
+    def test_in_a_real_process(self, tmp_path):
+        where = tmp_path / 'made'
+        where.mkdir()
+        before, after = _run_child(tmp_path, self.CHILD, where).stdout.splitlines()
+        assert before == 'cut 64'
+        assert after.split()[:2] == ['written', 'True'], after
+        assert (where / 'after').stat().st_size == 5000 and (where / 'before').stat().st_size == 0
+
+    def test_a_hard_limit_in_a_real_process(self, tmp_path):
+        """What `ulimit -f 0` sets is the hard limit too: root, which `sre` is on the student
+        path, lifts it; anybody else keeps it, and nothing fails."""
+        where = tmp_path / 'made'
+        where.mkdir()
+        before, after = _run_child(tmp_path, self.CHILD_HARD, where).stdout.splitlines()
+        assert before == 'cut 64'
+        assert after.split()[0] == ('written' if os.geteuid() == 0 else 'cut'), after
 
 
 def _fake_proc(root, procs):

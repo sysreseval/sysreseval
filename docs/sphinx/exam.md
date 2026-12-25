@@ -50,6 +50,8 @@ The model is **declarative**: the instructor writes a single file, `/var/lib/sre
 
 **A student cannot start the exam early.** The GUI runs these commands through `sre-wrapper`, which a student may also run from a terminal. So the commands themselves look at the time, on the clock and in the time zone of the host: for a student, `sre pre-start-exam` is refused until a minute before `start_after`, and `sre start-exam` until `start_after` (see [CLI Reference](cli.md)); a refused command stops, starts and writes nothing. Root starts the labs when it wants. An exam without `--start-after` opens at once, for the commands as for the GUI.
 
+**Nor end it early, nor touch the projects of the others.** `sre end-exam` is refused to a student until the exam is over (`end_before`, or the duration since the start). And the exam commands a student runs, by the GUI or by hand, act on that student's projects and on those root started for everybody: `pre-start-exam` never stops the project of another user of the machine, `eval-exam` and `end-exam` never evaluate it, and `eval-exam` typed in a loop evaluates a project at most once per half interval. So **a machine several people use is cleaned before an exam by root** (`sre pre-start-exam`, `sre wipe` or `sre del-exam` run as root): the GUI of the first student who logs in closes that student's own leftovers, not those of the others.
+
 ---
 
 ## Setting up an exam — `sre set-exam`

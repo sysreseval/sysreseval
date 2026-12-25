@@ -1,14 +1,15 @@
-from pathlib import Path
-
-from .. import params
-from ..utils import user_not_allowed
+from .. import exam_file
+from ..utils import error_quit, user_not_allowed
 from ..wipe import wipe
 
 
 def action_del_exam():
     user_not_allowed()
-    exam_path = Path(params.sre_pub_dir, params.exam_json_name)
-    if not exam_path.exists():
-        return
-    exam_path.unlink()
+    # removed under the lock of its writers: a command of the GUI that is recording a time in
+    # the file does not write it back
+    try:
+        if not exam_file.remove():
+            return
+    except exam_file.ExamFileError as e:
+        error_quit(str(e))
     wipe()

@@ -6,6 +6,7 @@ import re as _re
 import os
 import shlex
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,7 @@ from .form_spec import FIELD_RE as _FORM_SPEC_FIELD_RE, form_fields as _form_fie
 from .form_spec import shuffled_choices  # noqa: F401 (re-exported for the labs)
 from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoMachine, InfoLab, InfoInterface,
                      InfoSwitch, TranslatedText, _tt_hash_str)
-from .utils import log_error, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \
+from .utils import log_error, log_to_host, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \
     link_states_shown, max_self_grades_in_exam, set_hint_settings
 from . import hint_penalties
 from . import hint_penalties as hint_penalties_module   # (add_grade_element() has a parameter of that name)
@@ -3066,12 +3067,17 @@ class Grade0:
                 if not d.exists():
                     try:
                         os.mkdir(d, 0o700)  # not makedirs: a missing parent stays an error
+                        os.chmod(d, 0o700)  # whatever the umask of the caller
                     except FileExistsError:
                         pass  # created meanwhile by another evaluation (sre eval-all)
                 else:
-                    os.listdir(d)  # trigger mount / catch stale handle early
-                    permissions = os.stat(d).st_mode
-                    if permissions != 0o700:
+                    try:
+                        os.listdir(d)  # trigger mount / catch stale handle early
+                    except PermissionError:
+                        # made closed by a first evaluation under the umask of its caller
+                        os.chmod(d, 0o700)
+                        os.listdir(d)
+                    if stat.S_IMODE(os.stat(d).st_mode) != 0o700:
                         os.chmod(d, 0o700)
                 # the day (of `now`, which the name of the archive starts with, or the one the
                 # project started), then the project: each made when it is not there yet
@@ -3079,14 +3085,14 @@ class Grade0:
                 for name in params.archive_write_levels(d1, now, running_lab_name)[1]:
                     above.append(d)
                     d = d / name
-                    try:
-                        os.mkdir(d, 0o700)
-                    except FileExistsError:
-                        pass  # the day, or the project, already has an archive
+                    self._archive_level(d)
                 filename = d / params.get_archive_name(running_lab_name, now)
                 self.save_tests_on_file(str(filename))
             except Exception as e:
-                log_error(f"can't save archive to {d}: {e}")
+                message = f"can't save archive to {d}: {e}"
+                log_error(message)
+                # in user mode the caller, a student, is told nothing: the host is
+                log_to_host(f"{message} (evaluation of {running_lab_name})")
                 continue
             if where.by_day and where.by_project:
                 # an archive written in the directory of a project changes the time of that
@@ -3099,6 +3105,24 @@ class Grade0:
                 except OSError as e:
                     log_error(f"can't set the time of {above[-1]} (the archive {filename.name} is saved "
                               f"there; the web site may not list it): {e}")
+
+    @staticmethod
+    def _archive_level(directory):
+        """The directory of a day, or of a project, of an archive directory: made when it is not
+        there, with mode 0700 whatever the umask of who makes it (the first evaluation of a day
+        makes the directory every later evaluation of that day writes in: made under the umask
+        of a caller, ``umask 777`` left it closed to all of them).  One that is there and that
+        its owner cannot use (made that way before) is given the rights of its owner back; any
+        other mode an administrator gave it is left."""
+        try:
+            os.mkdir(directory, 0o700)
+        except FileExistsError:
+            # the day, or the project, already has an archive
+            mode = stat.S_IMODE(os.stat(directory).st_mode)
+            if mode & 0o700 != 0o700:
+                os.chmod(directory, mode | 0o700)
+        else:
+            os.chmod(directory, 0o700)
 
     def save_tests_on_file(self, filename: str):
         files_content = {}

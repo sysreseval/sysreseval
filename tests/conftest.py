@@ -58,6 +58,23 @@ def mock_sre_args():
 
 
 @pytest.fixture(autouse=True)
+def host_log():
+    """What the code under test told the system log of the host (`utils.log_to_host()`), one
+    `(priority, message)` per line: nothing of a test reaches the real log.
+
+    Its patches are its own, not those of the `monkeypatch` of the test: the automatic fixtures
+    are set up in the order of their names, and `monkeypatch` must come after
+    `ids_of_the_process_kept` below, which reads the ids of the process once the patches of the
+    test are undone (a test that replaces `os.getgroups` would be told it changed the groups)."""
+    import syslog
+    lines = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(syslog, 'openlog', lambda *args, **kwargs: None)
+        patch.setattr(syslog, 'syslog', lambda *args: lines.append(args))
+        yield lines
+
+
+@pytest.fixture(autouse=True)
 def kathara_engine_selected(monkeypatch):
     """The engine of the tests is the Kathara one (stubbed above), whatever the host and its site
     parameters say; a test of the choice sets the two parameters itself.  A module read at

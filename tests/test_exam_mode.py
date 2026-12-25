@@ -714,6 +714,11 @@ def scenario_9(h: ExamTestHarness):
 
     h.assert_event("phase_change", lambda e: e.get("new") == "ended",
                    timeout=START_IN + DURATION_MIN * 60 + 30)
+    # The end the GUI asked for is recorded first: the GUI launches `end-exam` in the tick of
+    # this event, and the command reads the file when it starts.  Time added before that makes
+    # the exam "not over" for it, and a student's `end-exam` is refused before the end (the GUI
+    # never asks twice): this scenario is about time added once the exam was ended.
+    h.assert_field_in_exam("ended_at", timeout=15)
 
     # Now extend duration so started_at + 60min is in the future
     current = h.read_exam_json()

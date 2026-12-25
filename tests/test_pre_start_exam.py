@@ -1,9 +1,13 @@
 """
 `sre pre-start-exam` and the ownership check: in user mode with `params.check_project_owner` on,
-the projects of other users are stopped too (the GUI only counts the caller's own tabs) and an
-exam lab is started unless the caller, or root, already runs one; a privileged caller and the
-check off keep the host-wide behaviour (every non-exam project stopped, an exam lab started only
-when nobody runs it).  Nothing is deployed: the stop and the start are recorded.
+the command acts on the projects the caller may use (their own, those of root and of the sre
+user): **the project of another user is never stopped**, whatever its lab (a student who types
+the command during the exam of the others ended their work: finding C5 of the security review of
+2026-12-24), and is not taken as the caller's exam project either (the GUI only counts the
+caller's own tabs): an exam lab is started unless the caller, or root, already runs one.  A
+privileged caller and the check off keep the host-wide behaviour (every non-exam project stopped,
+an exam lab started only when nobody runs it).  Nothing is deployed: the stop and the start are
+recorded.
 """
 import json
 from pathlib import Path
@@ -58,13 +62,44 @@ class TestPreStartExam:
         assert exam['stopped'] == [extra] and exam['started'] == []
         assert len(_pre_start_dates()) == 1
 
-    def test_user_mode_stops_other_users_projects_and_starts_the_lab(self, exam, mock_sre_args, monkeypatch):
+    def test_user_mode_leaves_the_projects_of_the_other_users_and_starts_the_lab(self, exam, mock_sre_args,
+                                                                                monkeypatch):
+        """Neither the exam project of another student nor their project of another lab is
+        stopped; the caller, who has no project of the exam lab, gets one."""
         mock_sre_args.user = True
         monkeypatch.setattr(params.SRE, 'username', 'alice')
-        other = _project('bob')
-        extra = _project('carol', OTHER_LAB_NAME, ts='20260101000001')
+        _project('bob')
+        _project('carol', OTHER_LAB_NAME, ts='20260101000001')
         pre_start_exam.action_pre_start_exam()
-        assert sorted(exam['stopped']) == sorted([other, extra]) and exam['started'] == [EXAM_LAB]
+        assert exam['stopped'] == [] and exam['started'] == [EXAM_LAB]
+        assert len(list(Path(params.sre_projects_dir).iterdir())) == 2 and len(_pre_start_dates()) == 1
+
+    @pytest.mark.parametrize('owner', ['alice', 'root', params.sre_user])
+    def test_user_mode_stops_what_the_caller_may_use_and_is_not_of_the_exam(self, exam, mock_sre_args, monkeypatch,
+                                                                           owner):
+        """The caller's own leftovers, and those root or the sre user started for everybody,
+        are still cleaned by the caller's command; the same project of somebody else is not."""
+        mock_sre_args.user = True
+        monkeypatch.setattr(params.SRE, 'username', 'alice')
+        mine = _project(owner, OTHER_LAB_NAME)
+        _project('bob', OTHER_LAB_NAME, ts='20260101000001')
+        _project('alice', ts='20260101000002')
+        pre_start_exam.action_pre_start_exam()
+        assert exam['stopped'] == [mine] and exam['started'] == []
+
+    def test_the_projects_of_the_caller(self, exam, mock_sre_args, monkeypatch):
+        """What `eval-exam` and `end-exam` evaluate: every project for a privileged caller, in
+        user mode those the caller may use, and every project again with the check off."""
+        mine = [_project('alice'), _project('root', OTHER_LAB_NAME, ts='20260101000001'),
+                _project(params.sre_user, ts='20260101000002')]
+        others = [_project('bob', ts='20260101000003'), _project('carol', OTHER_LAB_NAME, ts='20260101000004'),
+                  _project('alice2', ts='20260101000005')]
+        assert sorted(pre_start_exam.projects_of_the_caller()) == sorted(mine + others)
+        mock_sre_args.user = True
+        monkeypatch.setattr(params.SRE, 'username', 'alice')
+        assert sorted(pre_start_exam.projects_of_the_caller()) == sorted(mine)
+        monkeypatch.setattr(params, 'check_project_owner', False)
+        assert sorted(pre_start_exam.projects_of_the_caller()) == sorted(mine + others)
 
     @pytest.mark.parametrize('owner', ['alice', 'root'])
     def test_user_mode_keeps_an_own_or_root_owned_exam_project(self, exam, mock_sre_args, monkeypatch, owner):
@@ -79,8 +114,9 @@ class TestPreStartExam:
         monkeypatch.setattr(params.SRE, 'username', 'alice')
         monkeypatch.setattr(params, 'check_project_owner', False)
         _project('bob')
+        extra = _project('carol', OTHER_LAB_NAME, ts='20260101000001')
         pre_start_exam.action_pre_start_exam()
-        assert exam['stopped'] == [] and exam['started'] == []
+        assert exam['stopped'] == [extra] and exam['started'] == []
 
     def test_stop_errors_are_reported_at_the_end(self, exam, mock_sre_args, monkeypatch, capsys):
         monkeypatch.setattr(pre_start_exam, 'stop_running_lab',
