@@ -112,6 +112,21 @@ def _en(text):
     return text.resolve('en') if hasattr(text, 'resolve') else str(text)
 
 
+def _fr(text):
+    return text.resolve('fr') if hasattr(text, 'resolve') else str(text)
+
+
+# what is not prose in a text: the fences, then the code spans
+_CODE_RE = re.compile(r'```.*?```|`[^`]*`', re.S)
+# some of the commonest English words: none of them is a French word
+_ENGLISH_RE = re.compile(r'\b(?:the|and|with|which|this|that|are|is|of|to|for|when|from)\b')
+
+
+def _english_left(french):
+    """The lines of a French text that read as English, outside its code."""
+    return [line.strip() for line in _CODE_RE.sub(' ', french).splitlines() if _ENGLISH_RE.search(line)]
+
+
 def _state_ops(ns, name):
     """{(step, machine): [ops]} registered by the state method *name*."""
     ns._ops, ns._host_ops = {}, {}
@@ -258,8 +273,9 @@ def _probe_document(change):
 
 class TestModule:
     def test_attributes(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _en(lab.title) == 'ISP access network: PPPoE, RADIUS, prefix delegation and CGNAT'
+        assert _fr(lab.title) == "Réseau d'accès d'un FAI : PPPoE, RADIUS, délégation de préfixe et CGNAT"
         assert lab.container_engines == ('kathara', 'kathara-kvm')        # pppd needs /dev/ppp
         assert lab.allow_self_grade and lab.no_mark_on_self_grade
         assert not getattr(lab, 'allow_save_restore', False)
@@ -521,6 +537,14 @@ class TestStates:
         names = {name for name in dir(lab.NetScheme) if name.startswith('solve_')} | {'initial', 'final'}
         assert names == {'initial', 'final', *(state for state, _, _ in PARTS.values())}
         assert not hasattr(lab.NetScheme, 'solve_part7')
+
+    def test_the_states_are_described_in_french(self, lab):
+        description = lab.NetScheme.solve_part4._sre_state_description
+        assert _en(description) == 'Part 4: solution (the port blocks of cgn4, the form)'
+        assert _fr(description) == 'Partie 4 : solution (les blocs de ports de cgn4, le formulaire)'
+        for state in ('final', *(state for state, _, _ in PARTS.values())):
+            description = getattr(lab.NetScheme, state)._sre_state_description
+            assert _fr(description) != _en(description) and not _english_left(_fr(description)), state
 
     def test_what_each_solution_writes(self, lab, ns, data):
         part1 = _state_ops(ns, 'solve_part1')
@@ -1053,6 +1077,16 @@ class TestCourse:
         html = markdown_to_html(_en(text))
         assert '@@' not in html and '```' not in html and "{'" not in html
 
+    def test_the_french_course(self, lab, data, tmp_pub_dir):
+        """The course in French: the same sections in the same order, and no English left outside its code."""
+        text, numbering = resolve_informations(_scheme(lab, data).informations)
+        assert tuple(numbering.targets('fr')) == SECTIONS
+        french = _fr(text)
+        assert french != _en(text) and len(french) > 15000
+        assert _english_left(french) == []
+        html = markdown_to_html(french)
+        assert '@@' not in html and '```' not in html and "{'" not in html
+
     def test_the_course_says_what_was_measured(self, lab, data, tmp_pub_dir):
         course = _en(_scheme(lab, data).informations)
         for words in ('LCP terminated by peer (peer refused to authenticate)', 'noipv6', 'INTERFACESv4',
@@ -1066,6 +1100,32 @@ class TestQuestions:
         assert titles[0] == 'How this lab works'
         assert [t.split(' — ')[0] for t in titles[1:]] == ['I. Part 1', 'II. Part 2', 'III. Part 3', 'IV. Part 4',
                                                            'V. Part 5', 'VI. Part 6', 'VII. Bonus']
+
+    def test_the_french_titles(self, questions):
+        titles = [_fr(q.title) for q in questions]
+        assert titles[0] == 'Fonctionnement du TP'
+        assert [t.split(' — ')[0] for t in titles[1:]] == ['I. Partie 1', 'II. Partie 2', 'III. Partie 3',
+                                                           'IV. Partie 4', 'V. Partie 5', 'VI. Partie 6',
+                                                           'VII. Bonus']
+
+    def test_no_english_is_left_in_the_french_of_a_question(self, questions):
+        """The French of each question as an instructor reads it (the task, the three hints, the solution):
+        another text than the English one, and outside its code no line that reads as English."""
+        for q in questions:
+            assert _fr(q.title) != _en(q.title), _en(q.title)
+            assert _fr(q.description) != _en(q.description), _en(q.title)
+            assert _english_left(_fr(q.title)) == [] and _english_left(_fr(q.description)) == [], _en(q.title)
+            assert '**Hint ' not in _fr(q.description) and 'For the instructor' not in _fr(q.description)
+        assert _english_left(_en(questions[1].description)) != []         # the check does see English
+
+    def test_the_tolerance_of_a_rate_is_written_as_each_language_writes_a_number(self, lab, questions):
+        """The solution of part 5 gives the two bounds of a measured rate: a point in English, a comma in French."""
+        low, high = str(lab.RATE_LOW), str(lab.RATE_HIGH)
+        assert '.' in low and '.' in high
+        english, french = _en(questions[5].description), _fr(questions[5].description)
+        assert f'between {low} and {high} times the plan' in ' '.join(english.split())
+        assert f"entre {low.replace('.', ',')} et {high.replace('.', ',')} fois" in ' '.join(french.split())
+        assert f'{low} et' not in french and f'et {high}' not in french
 
     def test_the_session_question_names_every_machine_a_student_opens(self, data, questions):
         text = strip_instructor(_en(questions[0].description))

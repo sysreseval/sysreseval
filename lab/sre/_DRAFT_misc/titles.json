@@ -209,7 +209,8 @@
       "en"
     ],
     "isp-access.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "kubernetes.py": [
       "fr",
@@ -764,7 +765,8 @@
     "fr": "Voix sur IP : SIP et RTP avec Asterisk"
   },
   "isp-access.py": {
-    "en": "ISP access network: PPPoE, RADIUS, prefix delegation and CGNAT"
+    "en": "ISP access network: PPPoE, RADIUS, prefix delegation and CGNAT",
+    "fr": "Réseau d'accès d'un FAI : PPPoE, RADIUS, délégation de préfixe et CGNAT"
   },
   "mqtt.py": {
     "en": "MQTT: IoT messaging with Mosquitto (and CoAP)",
