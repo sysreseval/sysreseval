@@ -3,17 +3,20 @@
 alone with fake sockets and a fixed clock, the store on a fake database, then the whole thing
 through the portal of test_web_portal.py (proxy mode, a real agent on the fake ``sre``)."""
 import asyncio
+import contextlib
 import ipaddress
 import json
 import logging
 import time
 import urllib.parse
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
 aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
+from aiohttp import web                                       # noqa: E402
 import test_web_portal as P                                   # noqa: E402  (the harness of the portal)
 import test_agent_api as A                                    # noqa: E402  (the calls of the fake sre)
 import test_web_presentation as T                             # noqa: E402  (the fakes and the identities)
@@ -23,6 +26,7 @@ from sreweb.identity import Identity                          # noqa: E402
 from sreweb.portal import exams as X                          # noqa: E402
 from sreweb.portal import examstore as XS                     # noqa: E402
 from sreweb.portal import examprojects as XP                  # noqa: E402
+from sreweb.portal import examsockets as XK                   # noqa: E402
 from sreweb.portal import presentation as PR                  # noqa: E402
 from sreweb.portal.accessdb import HistoryError               # noqa: E402
 from sreweb.portal.accesslog import parse_line                # noqa: E402
@@ -765,6 +769,273 @@ class TestRegistry:
         exam.networks = [ipaddress.ip_network('10.0.0.0/8')]
         assert reg.address_allowed(exam, '10.1.2.3') and not reg.address_allowed(exam, '192.0.2.1')
         assert not reg.address_allowed(exam, '-')
+
+
+# ---------------------------------------------------------------------------------------------
+# the open sockets
+# ---------------------------------------------------------------------------------------------
+
+def rln_of(lab, owner='alice', at='20261104100000') -> str:
+    """The running lab name of a project of *lab* that *owner* started at *at*."""
+    return f"{at}@@@{lab.replace('/', '@')}@@@{owner}"
+
+
+class TestExamSockets:
+    """``examsockets.ExamSockets`` on the real registry of the exams, with its clock: the
+    sockets a student has open are held to the rule of a new request."""
+
+    @staticmethod
+    def sockets(**kw):
+        clock, presence, reg = registry(**kw)
+        return clock, reg, XK.ExamSockets(reg)
+
+    @staticmethod
+    def opener(stack, sockets):
+        def opened(login, rln, group='INFO1', address='10.0.0.5', host='a01'):
+            return stack.enter_context(sockets.watch(login, group, address, host, rln))
+        return opened
+
+    def test_nothing_is_refused_while_no_exam_binds(self):
+        clock, reg, sockets = self.sockets()
+        assert len(sockets) == 0 and sockets.check() == 0
+        with sockets.watch('alice', 'INFO1', '10.0.0.5', 'a01', rln_of(SSH)) as mine:
+            assert (mine.login, mine.group, mine.address, mine.host, mine.rln) == \
+                ('alice', 'INFO1', '10.0.0.5', 'a01', rln_of(SSH))
+            assert len(sockets) == 1 and sockets.check() == 0 and not mine.refused.is_set()
+            exam = run(reg.create(PROF, spec(start_after=NOW + 3600)))
+            assert sockets.check() == 0                                # scheduled: nobody is bound yet
+            clock.now = NOW + 3600 - 601                               # a second before the lead window
+            assert sockets.check() == 0 and not mine.refused.is_set()
+            run(reg.delete(exam.id))
+            clock.now = NOW + 3600
+            assert sockets.check() == 0 and not mine.refused.is_set() and mine.reason == ''
+        assert len(sockets) == 0                                       # the socket closed: forgotten
+
+    def test_a_socket_that_ends_on_an_error_is_forgotten_too(self):
+        clock, reg, sockets = self.sockets()
+        with pytest.raises(RuntimeError):
+            with sockets.watch('alice', 'INFO1', '10.0.0.5', 'a01', rln_of(SSH)):
+                assert len(sockets) == 1
+                raise RuntimeError('the relay failed')
+        assert len(sockets) == 0
+
+    def test_the_exam_takes_the_student(self, caplog):
+        """The finding: what a student opened on their other projects before the exam took
+        them stayed usable during the whole exam."""
+        clock, reg, sockets = self.sockets()
+        start = NOW + 3600
+        run(reg.create(PROF, spec(start_after=start)))
+        older = rln_of(DHCP, at='20261104080000')          # a project of the lab of the exam, older than it
+        with contextlib.ExitStack() as stack:
+            opened = self.opener(stack, sockets)
+            events, term, display = opened('alice', rln_of(SSH)), opened('alice', rln_of(SSH)), opened('alice', rln_of(SSH))
+            mine = opened('alice', older)
+            bobs = opened('bob', rln_of(SSH, 'bob'))
+            carols = opened('carol', rln_of(SSH, 'carol'), 'INFO2')    # outside the audience
+            assert len(sockets) == 6 and sockets.check() == 0
+            clock.now = start - 600                                    # the lead window: alice and bob are bound
+            with caplog.at_level(logging.INFO, logger='sreweb.portal'):
+                assert sockets.check() == 5
+            assert [w.reason for w in (events, term, display)] == [X.REASON_OTHER_LAB] * 3
+            assert mine.reason == X.REASON_OTHER_PROJECT and bobs.reason == X.REASON_OTHER_LAB
+            assert all(w.refused.is_set() for w in (events, term, display, mine, bobs))
+            assert not carols.refused.is_set() and carols.reason == ''
+            # one line per student and reason, with the projects
+            told = sorted(r.getMessage() for r in caplog.records if 'open socket' in r.getMessage())
+            assert told == sorted([
+                f"exam: 3 open socket(s) of alice closed ({X.REASON_OTHER_LAB}): a01/{rln_of(SSH)}",
+                f"exam: 1 open socket(s) of alice closed ({X.REASON_OTHER_PROJECT}): a01/{older}",
+                f"exam: 1 open socket(s) of bob closed ({X.REASON_OTHER_LAB}): a01/{rln_of(SSH, 'bob')}"])
+            # refused once: the relay closes it, nothing more is said nor counted
+            caplog.clear()
+            with caplog.at_level(logging.INFO, logger='sreweb.portal'):
+                assert sockets.check() == 0
+            assert not caplog.records and len(sockets) == 6
+            assert not mine.refuse('another reason') and mine.reason == X.REASON_OTHER_PROJECT
+            # a socket that a page opens again while the exam holds her is refused at the next round
+            again = opened('alice', rln_of(SSH))
+            assert sockets.check() == 1 and again.reason == X.REASON_OTHER_LAB
+        assert len(sockets) == 0
+
+    def test_the_exam_project_is_cut_when_the_time_of_the_student_is_over(self):
+        clock, reg, sockets = self.sockets()
+        exam = run(reg.create(PROF, spec(end_before=NOW + 7200)))
+        for login in ('alice', 'bob'):
+            run(reg.observe(exam, login, [row(DHCP, rln_of(DHCP, login), owner=login)]))
+        with contextlib.ExitStack() as stack:
+            opened = self.opener(stack, sockets)
+            alices, bobs = opened('alice', rln_of(DHCP)), opened('bob', rln_of(DHCP, 'bob'))
+            assert sockets.check() == 0                                # active: their exam projects are theirs
+            clock.now = NOW + 1000
+            run(reg.end_now(exam.id, {'bob'}))
+            assert sockets.check() == 1 and bobs.reason == X.REASON_OVER and not alices.refused.is_set()
+            # time added: a socket he opens is allowed again; the one that was refused stays so
+            # (the relay has closed it: the page opens another)
+            run(reg.adjust(exam.id, {'bob'}, 5))
+            later = opened('bob', rln_of(DHCP, 'bob'))
+            assert sockets.check() == 0 and not later.refused.is_set() and bobs.refused.is_set()
+            # the clock of alice: the last second, then the end
+            end = exam.end_at(exam.members['alice'])
+            clock.now = end - 1
+            assert sockets.check() == 0
+            clock.now = end
+            assert sockets.check() == 1 and alices.reason == X.REASON_OVER and not later.refused.is_set()
+            # after Continue her other projects are hers again, the exam project stays closed
+            run(reg.dismiss(exam.id, 'alice'))
+            other, late = opened('alice', rln_of(SSH)), opened('alice', rln_of(DHCP))
+            assert sockets.check() == 1 and late.reason == X.REASON_OVER and not other.refused.is_set()
+
+    def test_a_lab_that_leaves_the_exam(self):
+        clock, reg, sockets = self.sockets()
+        exam = run(reg.create(PROF, spec(labs=[DHCP, SSH])))
+        for login in ('alice', 'bob'):
+            run(reg.observe(exam, login, [row(DHCP, rln_of(DHCP, login), owner=login),
+                                          row(SSH, rln_of(SSH, login), owner=login)]))
+        with contextlib.ExitStack() as stack:
+            opened = self.opener(stack, sockets)
+            a_dhcp, a_ssh = opened('alice', rln_of(DHCP)), opened('alice', rln_of(SSH))
+            b_dhcp, b_ssh = opened('bob', rln_of(DHCP, 'bob')), opened('bob', rln_of(SSH, 'bob'))
+            assert sockets.check() == 0
+            run(reg.set_labs(exam.id, {'bob'}, [X.ExamLab(DHCP)]))     # for one student
+            assert sockets.check() == 1 and b_ssh.reason == X.REASON_OTHER_LAB
+            run(reg.set_labs(exam.id, None, [X.ExamLab(SSH)]))         # for everybody
+            assert sockets.check() == 2 and a_dhcp.reason == b_dhcp.reason == X.REASON_OTHER_LAB
+            assert not a_ssh.refused.is_set()
+
+    def test_the_networks_of_the_exam_are_edited(self):
+        clock, reg, sockets = self.sockets()
+        exam = run(reg.create(PROF, spec()))
+        run(reg.observe(exam, 'alice', [row(DHCP, rln_of(DHCP))]))
+        with contextlib.ExitStack() as stack:
+            opened = self.opener(stack, sockets)
+            inside = opened('alice', rln_of(DHCP), address='10.0.0.5')
+            outside = opened('alice', rln_of(DHCP), address='192.0.2.7')
+            unknown = opened('alice', rln_of(DHCP), address='-')
+            others = opened('carol', rln_of(DHCP, 'carol'), 'INFO2', address='192.0.2.7')
+            assert sockets.check() == 0                                # no network named: every address
+            run(reg.update(exam.id, X.parse_exam({'networks': ['10.0.0.0/8']}, cfg=CFG, now=clock.now, current=exam)))
+            assert sockets.check() == 2
+            assert outside.reason == X.REASON_ADDRESS.format(address='192.0.2.7')
+            assert unknown.reason == X.REASON_ADDRESS.format(address='-')
+            assert not inside.refused.is_set() and not others.refused.is_set()
+
+    def test_a_student_who_takes_the_exam_at_a_machine(self):
+        """Seen logged in at a machine of the exam before the lead window: their web projects
+        are refused when the exam binds them, with the name of the machine."""
+        clock, reg, sockets = self.sockets()
+        start = NOW + 3600
+        exam = run(reg.create(PROF, X.parse_exam({
+            'title': 'Partiel', 'audience': {'groups': ['department:INFO1']}, 'labs': [DHCP], 'duration': 90,
+            'start_after': start, 'end_before': start + 7200, 'hosts': ['z01'], 'host_lead': 30},
+            cfg=CFG, now=NOW, known_hosts={'z01'})))
+        with sockets.watch('alice', 'INFO1', '10.0.0.5', 'a01', rln_of(SSH)) as mine:
+            clock.now = start - 1200
+            assert run(reg.set_local(exam, 'alice', 'z01')) is not None
+            assert sockets.check() == 0                                # the exam is still only scheduled
+            clock.now = start - 600
+            assert sockets.check() == 1 and mine.reason == X.REASON_LOCAL.format(host='z01')
+
+    def test_one_answer_for_the_sockets_of_a_project(self):
+        """A project page holds several sockets (its events, each terminal, the display): the
+        rule is asked once for them."""
+        clock, reg, sockets = self.sockets()
+        run(reg.create(PROF, spec(start_after=NOW + 3600)))
+        asked = []
+        rule = reg.request_access
+
+        def counted(login, group, address, rln, now=None):
+            asked.append((login, group, address, rln))
+            return rule(login, group, address, rln, now)
+        reg.request_access = counted
+        with contextlib.ExitStack() as stack:
+            opened = self.opener(stack, sockets)
+            for _ in range(4):
+                opened('alice', rln_of(SSH))
+            opened('alice', rln_of(SSH), address='10.0.0.6')
+            opened('alice', rln_of(DHCP))
+            opened('bob', rln_of(SSH, 'bob'))
+            assert sockets.check(NOW + 5) == 0
+            assert sorted(asked) == sorted([('alice', 'INFO1', '10.0.0.5', rln_of(SSH)),
+                                            ('alice', 'INFO1', '10.0.0.6', rln_of(SSH)),
+                                            ('alice', 'INFO1', '10.0.0.5', rln_of(DHCP)),
+                                            ('bob', 'INFO1', '10.0.0.5', rln_of(SSH, 'bob'))])
+            # the clock given to a round is the one the rule is asked at; a refused socket is not asked again
+            del asked[:]
+            assert sockets.check(NOW + 3600) == 7 and len(asked) == 4
+            del asked[:]
+            assert sockets.check(NOW + 3600) == 0 and asked == []
+
+    def test_a_round_on_a_thousand_sockets_and_twenty_exams(self):
+        """A round runs every second in the loop of the portal: a class room of sockets and a
+        term of exams must take a small part of that second."""
+        clock, reg, sockets = self.sockets()
+        for n in range(20):
+            run(reg.create(PROF, spec(audience={'groups': [f'department:G{n}']}, start_after=NOW + 3600 + n)))
+        with contextlib.ExitStack() as stack:
+            opened = self.opener(stack, sockets)
+            for n in range(20):
+                for k in range(50):
+                    login = f's{n}x{k}'
+                    opened(login, rln_of(SSH, login), group=f'G{n}', address=f'10.{n}.0.{k}')
+            assert len(sockets) == 1000
+            began = time.perf_counter()
+            assert sockets.check() == 0                                # scheduled: every socket asked, none refused
+            quiet = time.perf_counter() - began
+            clock.now = NOW + 3600
+            began = time.perf_counter()
+            assert sockets.check() == 1000                             # every student is bound: all refused and told
+            busy = time.perf_counter() - began
+            assert quiet < XK.TICK / 2 and busy < XK.TICK / 2, (quiet, busy)
+
+    def test_the_text_of_a_close_frame(self):
+        assert XK.close_text(X.REASON_OTHER_LAB) == X.REASON_OTHER_LAB.encode()
+        assert XK.close_text('') == b''
+        assert XK.close_text('a' * 123) == b'a' * 123 and XK.close_text('a' * 124) == b'a' * 123
+        # cut between two characters: a frame text that is no UTF-8 closes the socket as an error
+        long = 'é' * 100
+        assert XK.close_text(long) == ('é' * 61).encode() and len(XK.close_text('a' + long)) == 123
+        assert XK.close_text('a' + long).decode() == 'a' + 'é' * 61
+        # every refusal of a request fits (an address may be a long IPv6 one)
+        for reason in (X.REASON_NOT_STARTED, X.REASON_OVER, X.REASON_OTHER_LAB, X.REASON_OTHER_PROJECT,
+                       X.REASON_ADDRESS.format(address='2001:0db8:85a3:0000:0000:8a2e:0370:7334'),
+                       X.REASON_LOCAL.format(host='h' * 40)):
+            assert XK.close_text(reason) == reason.encode(), reason
+        assert XK.WS_EXAM_REFUSED == 4414 and XK.TICK == 1.0
+
+    def test_the_rounds_run_by_themselves(self, monkeypatch, caplog):
+        """The loop: a round every TICK, whatever the tick of the exams does; a round that
+        fails is told and the next one runs."""
+        monkeypatch.setattr(XK, 'TICK', 0.02)
+
+        async def go():
+            clock, reg, sockets = self.sockets()
+            rule, failures = reg.request_access, []
+
+            def failing(*args):
+                if not failures:
+                    failures.append(args)
+                    raise RuntimeError('the rule failed')
+                return rule(*args)
+            sockets.start_loop()
+            try:
+                with sockets.watch('alice', 'INFO1', '10.0.0.5', 'a01', rln_of(SSH)) as mine:
+                    await asyncio.sleep(0.1)                           # rounds ran: nothing to refuse
+                    assert not mine.refused.is_set()
+                    reg.request_access = failing
+                    await reg.create(PROF, spec())
+                    async with asyncio.timeout(5):
+                        await mine.refused.wait()
+                    assert mine.reason == X.REASON_OTHER_LAB and len(failures) == 1
+            finally:
+                await sockets.stop_loop()
+            # stopped: no round any more, and stopping twice is nothing
+            with sockets.watch('alice', 'INFO1', '10.0.0.5', 'a01', rln_of(SSH)) as late:
+                await asyncio.sleep(0.1)
+                assert not late.refused.is_set()
+            await sockets.stop_loop()
+        with caplog.at_level(logging.ERROR, logger='sreweb.portal'):
+            run(go())
+        assert [r.getMessage() for r in caplog.records] == ["exam sockets: a round failed"]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2030,4 +2301,381 @@ class TestThroughThePortal:
                 rows = (await api(h, 'GET', '/api/projects', alice))[1]
                 assert rows == []                       # the project lived on the first harness's agent
                 assert 'exams' in h.portal.exams.describe()
+        run(go())
+
+
+# ---------------------------------------------------------------------------------------------
+# the open sockets, through the portal: a client that keeps what it opened
+# ---------------------------------------------------------------------------------------------
+
+TERM = P.TERMINAL_SUBPROTOCOL
+
+
+def waiting_tasks() -> int:
+    """The tasks of the loop that wait for an event: the relay keeps one per watched socket
+    (and per socket of a participant of a shared project), for as long as the socket lasts."""
+    return sum(1 for task in asyncio.all_tasks() if getattr(task.get_coro(), '__qualname__', '') == 'Event.wait')
+
+
+async def close_of(ws, timeout=5.0) -> tuple:
+    """The CLOSE frame of a socket, the frames before it skipped: ``(code, text)``, what a
+    browser gets as the code and the reason of its close event."""
+    async with asyncio.timeout(timeout):
+        while True:
+            msg = await ws.receive()
+            if msg.type == aiohttp.WSMsgType.CLOSE:
+                return msg.data, msg.extra
+            assert msg.type in (aiohttp.WSMsgType.BINARY, aiohttp.WSMsgType.TEXT), msg
+
+
+async def shell_says(ws, command: bytes, expected: bytes, timeout=5.0) -> bytes:
+    """Type *command* in a terminal and read what its shell prints until *expected* is there
+    (to be a text the typed line does not hold: the terminal echoes what is typed)."""
+    assert expected not in command
+    await ws.send_bytes(command)
+    out = b''
+    async with asyncio.timeout(timeout):
+        while expected not in out:
+            msg = await ws.receive()
+            assert msg.type in (aiohttp.WSMsgType.BINARY, aiohttp.WSMsgType.TEXT), msg
+            if msg.type == aiohttp.WSMsgType.BINARY:
+                out += msg.data
+    return out
+
+
+async def refused_socket(h, path: str, headers: dict, **kw) -> int:
+    with pytest.raises(aiohttp.WSServerHandshakeError) as refused:
+        await h.client.ws_connect(path, headers=headers, **kw)
+    return refused.value.status
+
+
+def socket_lines(tmp_path, login: str) -> list:
+    """The sockets of *login* that the connection log saw open and end: ``(event, whether the
+    exam closed it)``.  A socket that was refused before it opened has a status and no code,
+    and is left out; the code itself is what the client answered the close with (a browser
+    echoes the one it got, the test client says 1000)."""
+    lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+    return sorted((l['event'], l.get('exam_closed', '')) for l in lines
+                  if l['event'] in ('project_close', 'terminal_close', 'display_close') and l['login'] == login
+                  and l.get('code'))
+
+
+async def still_open(ws, timeout=0.4) -> bool:
+    """No CLOSE frame comes on a socket within *timeout*; what else it carries is read and
+    dropped."""
+    try:
+        async with asyncio.timeout(timeout):
+            while True:
+                msg = await ws.receive()
+                assert msg.type in (aiohttp.WSMsgType.BINARY, aiohttp.WSMsgType.TEXT), msg
+    except TimeoutError:
+        return True
+
+
+class TestOpenSocketsThroughThePortal:
+    """The real portal and a real agent on the fake ``sre``; the client keeps its sockets open
+    whatever the exam says, as a student who does not use the page would."""
+
+    def test_the_sockets_of_the_other_projects_are_closed_when_the_exam_takes_the_student(self, tmp_path):
+        """The finding.  alice has a project of another lab, with its events socket and a
+        terminal she works in, and a project of the lab of the exam that is older than it; the
+        exam takes her: all of it is closed within a round, with the code and the reason, and
+        cannot be opened again; nobody else loses anything, and her shell is still there after
+        the exam."""
+        async def go():
+            alice, bob = P.who('alice', group='INFO1'), P.who('bob', group='INFO2')
+            prof = P.who('prof', groups=P.TEACHERS)
+            async with harness(tmp_path, FakeExamsServer(), host_over={'max_projects': 8}) as h:
+                other = await T.start_project(h, alice, lab=SSH)
+                older = await T.start_project(h, alice, lab=DHCP)
+                bobs = await T.start_project(h, bob, lab=SSH)
+                base, base_older, base_bob = (f'/api/projects/a01/{rln}' for rln in (other, older, bobs))
+                idle = waiting_tasks()
+                events = await h.client.ws_connect(base + '/events', headers=alice)
+                term = await h.client.ws_connect(base + '/terminals/m1', headers=alice, protocols=(TERM,))
+                session = (await T.receive_text(term, 'ready'))['session']
+                await shell_says(term, b'V=4711; echo $((40+2))x\n', b'42x')
+                older_events = await h.client.ws_connect(base_older + '/events', headers=alice)
+                helper = await h.client.ws_connect(f'{base}/terminals/m1?join={session}', headers=prof,
+                                                   protocols=(TERM,))
+                assert (await T.receive_text(helper, 'ready'))['joined'] is True
+                bob_events = await h.client.ws_connect(base_bob + '/events', headers=bob)
+                bob_term = await h.client.ws_connect(base_bob + '/terminals/m1', headers=bob, protocols=(TERM,))
+                await T.receive_text(bob_term, 'ready')
+                sockets = h.portal.routes.exam_sockets
+                assert len(sockets) == 5                    # hers and bob's; never the instructor's
+                await until(lambda: waiting_tasks() == idle + 5)
+                await asyncio.sleep(XK.TICK + 0.3)          # a round went by: nothing to refuse
+                await shell_says(term, b'echo $((V+1))a\n', b'4712a')
+                assert len(sockets) == 5
+                # the exam takes alice (no start time: at once)
+                status, exam = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': {'groups': ['INFO1']}, 'labs': [DHCP], 'duration': 90})
+                assert status == 201, exam
+                xid = exam['id']
+                assert await close_of(events) == (XK.WS_EXAM_REFUSED, X.REASON_OTHER_LAB)
+                assert await close_of(term) == (XK.WS_EXAM_REFUSED, X.REASON_OTHER_LAB)
+                assert await close_of(older_events) == (XK.WS_EXAM_REFUSED, X.REASON_OTHER_PROJECT)
+                # nothing typed reaches the shell any more, and nothing opens again
+                for path, kw in ((base + '/events', {}), (base_older + '/events', {}),
+                                 (base + '/terminals/m1', {'protocols': (TERM,)}),
+                                 (f'{base}/terminals/m1?join={session}', {'protocols': (TERM,)})):
+                    assert await refused_socket(h, path, alice, **kw) == 403, path
+                status, data = await api(h, 'GET', base, alice)
+                assert status == 403 and data['error'] == X.REASON_OTHER_LAB
+                await until(lambda: len(sockets) == 2)      # bob's two are all that is watched
+                # the others: bob (outside the audience) and the instructor on alice's project
+                await shell_says(bob_term, b'echo $((50+5))b\n', b'55b')
+                assert await still_open(bob_events)
+                await shell_says(helper, b'echo $((V+2))c\n', b'4713c')     # the same shell: it goes on
+                # the host was asked nothing: her terminal session is still there
+                project = (await api(h, 'GET', base, prof))[1]
+                assert [t['id'] for t in project['terminals']] == [session]
+                # the connection log says of each that the exam closed it
+                await until(lambda: len(socket_lines(tmp_path, 'alice')) == 3)
+                assert socket_lines(tmp_path, 'alice') == [('project_close', '1'), ('project_close', '1'),
+                                                           ('terminal_close', '1')]
+                assert socket_lines(tmp_path, 'bob') == []
+                # the exam over (she never started it): her projects are hers again, the shell too
+                assert (await api(h, 'POST', f'/api/exams/{xid}/end', prof, {'all': True}))[0] == 200
+                again = await h.client.ws_connect(f'{base}/terminals/m1?join={session}', headers=alice,
+                                                  protocols=(TERM,))
+                ready = await T.receive_text(again, 'ready')
+                assert ready['joined'] is True and ready['session'] == session
+                await shell_says(again, b'echo $((V+3))d\n', b'4714d')
+                page = await h.client.ws_connect(base + '/events', headers=alice)
+                assert await still_open(page, XK.TICK + 0.3)
+                for ws in (again, page, helper, bob_events, bob_term):
+                    await ws.close()
+                await until(lambda: len(sockets) == 0)
+                # ... and a socket that ended by itself is not marked
+                await until(lambda: len(socket_lines(tmp_path, 'alice')) == 5 and len(socket_lines(tmp_path, 'bob')) == 2)
+                assert socket_lines(tmp_path, 'alice')[:2] == [('project_close', ''), ('project_close', '1')]
+                assert socket_lines(tmp_path, 'bob') == [('project_close', ''), ('terminal_close', '')]
+                # nothing of a socket that ended is left waiting in the portal
+                await until(lambda: waiting_tasks() == idle)
+        run(go())
+
+    def test_the_exam_project_is_closed_at_the_end_by_the_portal_alone(self, tmp_path):
+        """The sockets of the exam project live through the exam and are closed when the time
+        of the student is over, although the host is told nothing (it does not answer about its
+        exam objects) and the tick of the exams does not come back: the rounds wait for
+        neither."""
+        async def go():
+            alice, prof = P.who('alice', group='INFO1'), P.who('prof', groups=P.TEACHERS)
+            async with harness(tmp_path, FakeExamsServer(), host_over={'max_projects': 6}) as h:
+                status, exam = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': {'groups': ['INFO1']}, 'labs': [DHCP], 'duration': 90})
+                assert status == 201, exam
+                xid = exam['id']
+                rln = await T.start_project(h, alice, lab=DHCP)
+                base = f'/api/projects/a01/{rln}'
+                m = h.portal.exams.get(xid).members['alice']
+                await until(lambda: m.started_at is not None)
+                project = h.agent.registry.projects[rln]
+                await until(lambda: project.exam is not None and project.exam.get('end_at') is not None)
+                told_end = project.exam['end_at']
+                events = await h.client.ws_connect(base + '/events', headers=alice)
+                term = await h.client.ws_connect(base + '/terminals/m1', headers=alice, protocols=(TERM,))
+                await T.receive_text(term, 'ready')
+                await shell_says(term, b'echo $((40+2))x\n', b'42x')
+                await asyncio.sleep(2 * XK.TICK + 0.3)      # rounds went by: the exam project is hers
+                await shell_says(term, b'echo $((40+3))y\n', b'43y')
+                sockets = h.portal.routes.exam_sockets
+                assert len(sockets) == 2
+                # from now on the host answers nothing about an exam object, and a tick of the
+                # exams never ends
+                relayed = h.portal.relay.json
+
+                async def no_exam_object(host, identity, method, path, **kw):
+                    if path.endswith('/exam'):
+                        raise P.PoolError(502, "the host does not answer")
+                    return await relayed(host, identity, method, path, **kw)
+                h.portal.relay.json = no_exam_object
+                stuck = asyncio.Event()
+                ticks = []
+
+                async def tick_that_never_ends(now=None):
+                    ticks.append(now)
+                    await stuck.wait()
+                h.portal.exams.tick = tick_that_never_ends
+                await until(lambda: ticks)
+                assert (await api(h, 'POST', f'/api/exams/{xid}/end', prof, {'logins': ['alice']}))[0] == 200
+                assert await close_of(events) == (XK.WS_EXAM_REFUSED, X.REASON_OVER)
+                assert await close_of(term) == (XK.WS_EXAM_REFUSED, X.REASON_OVER)
+                assert len(ticks) == 1                      # still in that tick
+                assert project.exam['end_at'] == told_end   # the host was never told the end
+                assert await refused_socket(h, base + '/events', alice) == 403
+                assert await refused_socket(h, base + '/terminals/m1', alice, protocols=(TERM,)) == 403
+                await until(lambda: len(sockets) == 0)
+        run(go())
+
+    def test_a_lab_removed_and_the_networks_edited(self, tmp_path):
+        async def go():
+            alice, prof = P.who('alice', group='INFO1'), P.who('prof', groups=P.TEACHERS)
+            async with harness(tmp_path, FakeExamsServer(), host_over={'max_projects': 6}) as h:
+                status, exam = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': {'groups': ['INFO1']}, 'labs': [DHCP, SSH], 'duration': 90})
+                assert status == 201, exam
+                xid = exam['id']
+                dhcp = await T.start_project(h, alice, lab=DHCP)
+                ssh = await T.start_project(h, alice, lab=SSH)
+                m = h.portal.exams.get(xid).members['alice']
+                await until(lambda: m.started_at is not None)
+                base_dhcp, base_ssh = f'/api/projects/a01/{dhcp}', f'/api/projects/a01/{ssh}'
+                dhcp_events = await h.client.ws_connect(base_dhcp + '/events', headers=alice)
+                ssh_events = await h.client.ws_connect(base_ssh + '/events', headers=alice)
+                ssh_term = await h.client.ws_connect(base_ssh + '/terminals/m1', headers=alice, protocols=(TERM,))
+                await T.receive_text(ssh_term, 'ready')
+                await shell_says(ssh_term, b'echo $((40+2))x\n', b'42x')
+                # a lab leaves the exam: what is open on its project is closed, the other stays
+                status, data = await api(h, 'POST', f'/api/exams/{xid}/labs', prof, {'all': True, 'labs': [DHCP]})
+                assert status == 200, data
+                assert await close_of(ssh_events) == (XK.WS_EXAM_REFUSED, X.REASON_OTHER_LAB)
+                assert await close_of(ssh_term) == (XK.WS_EXAM_REFUSED, X.REASON_OTHER_LAB)
+                assert await refused_socket(h, base_ssh + '/events', alice) == 403
+                assert await still_open(dhcp_events, XK.TICK + 0.3)
+                # the networks of the exam are edited and her browser is outside: the exam project too
+                status, data = await api(h, 'PUT', f'/api/exams/{xid}', prof, {'networks': ['192.0.2.0/24']})
+                assert status == 200, data
+                reason = X.REASON_ADDRESS.format(address='127.0.0.1')
+                assert await close_of(dhcp_events) == (XK.WS_EXAM_REFUSED, reason)
+                assert await refused_socket(h, base_dhcp + '/events', alice) == 403
+                # ... and inside again: the page opens its socket as after any drop, and keeps it
+                status, data = await api(h, 'PUT', f'/api/exams/{xid}', prof, {'networks': []})
+                assert status == 200, data
+                back = await h.client.ws_connect(base_dhcp + '/events', headers=alice)
+                assert await still_open(back, XK.TICK + 0.3)
+                await back.close()
+        run(go())
+
+    def test_the_display_of_another_project_is_closed_too(self, tmp_path):
+        import shutil
+        import tempfile
+        runtime_dir = Path(tempfile.mkdtemp(prefix='sre-x11-', dir='/tmp'))   # short: an AF_UNIX path
+
+        async def go():
+            alice, prof = P.who('alice', group='INFO1'), P.who('prof', groups=P.TEACHERS)
+            async with harness(tmp_path, FakeExamsServer(), mock_env={'MOCK_X11': '1'},
+                               agent_over=P.TestDisplayThroughThePortal.display_over(runtime_dir)) as h:
+                rln = await T.start_project(h, alice, lab=SSH)
+                base = f'/api/projects/a01/{rln}'
+                status, data = await api(h, 'POST', base + '/display', alice)
+                assert status == 200 and data['running'] is True
+                screen = await h.client.ws_connect(base + '/display/ws', headers=alice,
+                                                   protocols=(P.DISPLAY_SUBPROTOCOL,))
+                msg = await asyncio.wait_for(screen.receive(), 5)
+                assert msg.type == aiohttp.WSMsgType.BINARY and msg.data == b'RFB 003.008\n'
+                assert len(h.portal.routes.exam_sockets) == 1
+                status, exam = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': {'groups': ['INFO1']}, 'labs': [DHCP], 'duration': 90})
+                assert status == 201, exam
+                assert await close_of(screen) == (XK.WS_EXAM_REFUSED, X.REASON_OTHER_LAB)
+                assert await refused_socket(h, base + '/display/ws', alice,
+                                            protocols=(P.DISPLAY_SUBPROTOCOL,)) == 403
+                await until(lambda: socket_lines(tmp_path, 'alice') == [('display_close', '1')])
+        try:
+            run(go())
+        finally:
+            shutil.rmtree(runtime_dir, ignore_errors=True)
+
+    def test_who_is_watched(self, tmp_path):
+        """Each of the three socket routes gives the relay the watch of a student on a project
+        of theirs, known to the rounds before anything is asked of the host and forgotten when
+        the socket ends; an instructor has none."""
+        async def go():
+            alice, prof = P.who('alice', group='INFO1'), P.who('prof', groups=P.TEACHERS)
+            async with harness(tmp_path, FakeExamsServer()) as h:
+                rln = await T.start_project(h, alice, lab=SSH)
+                base = f'/api/projects/a01/{rln}'
+                sockets = h.portal.routes.exam_sockets
+                seen = []
+
+                async def relay(request, host, identity, path, **kw):
+                    watch = kw['watch']
+                    seen.append((identity.login, path.rsplit('/', 1)[-1], len(sockets), watch is not None and
+                                 (watch.login, watch.group, watch.address, watch.host, watch.rln,
+                                  watch.refused.is_set())))
+                    return web.json_response({'error': 'not relayed in this test'}, status=418)
+                h.portal.relay.websocket = relay
+                paths = {'events': {}, 'terminals/m1': {'protocols': (TERM,)},
+                         'display/ws': {'protocols': (P.DISPLAY_SUBPROTOCOL,)}}
+                # the address is the browser's, as the reverse proxy of the site gives it: the
+                # one the networks of an exam are asked
+                behind = {**alice, 'X-Forwarded-For': '10.1.2.3'}
+                for path, kw in paths.items():
+                    assert await refused_socket(h, f'{base}/{path}', behind, **kw) == 418
+                    assert len(sockets) == 0, path
+                mine = ('alice', 'INFO1', '10.1.2.3', 'a01', rln, False)
+                assert seen == [('alice', 'events', 1, mine), ('alice', 'm1', 1, mine), ('alice', 'ws', 1, mine)]
+                del seen[:]
+                for path, kw in paths.items():
+                    assert await refused_socket(h, f'{base}/{path}', prof, **kw) == 418
+                assert seen == [('prof', 'events', 0, False), ('prof', 'm1', 0, False), ('prof', 'ws', 0, False)]
+                assert sockets._task is not None and not sockets._task.done()        # the rounds run
+            assert sockets._task is None                    # ... and end with the portal
+        run(go())
+
+    def test_a_socket_refused_while_it_was_being_opened_carries_nothing(self, tmp_path):
+        """The exam takes the student between the check of the request and the end of the two
+        handshakes (the host took its time): the browser gets the close and not one frame of
+        the host."""
+        async def go():
+            alice, prof = P.who('alice', group='INFO1'), P.who('prof', groups=P.TEACHERS)
+            async with harness(tmp_path, FakeExamsServer()) as h:
+                rln = await T.start_project(h, alice, lab=SSH)
+                base = f'/api/projects/a01/{rln}'
+                sockets = h.portal.routes.exam_sockets
+                session = h.portal.relay.session
+                connect = session.ws_connect
+                asked, go_on, answered, release = (asyncio.Event() for _ in range(4))
+
+                async def slow_host(url, **kw):
+                    asked.set()
+                    await go_on.wait()
+                    upstream = await connect(url, **kw)
+                    await asyncio.sleep(0.3)                # the first frame of the host has come
+                    answered.set()
+                    await release.wait()
+                    return upstream
+                session.ws_connect = slow_host
+                opening = asyncio.ensure_future(h.client.ws_connect(base + '/terminals/m1', headers=alice,
+                                                                    protocols=(TERM,)))
+                await asyncio.wait_for(asked.wait(), 5)
+                assert len(sockets) == 1                    # watched already: the host is not yet asked
+                go_on.set()
+                await asyncio.wait_for(answered.wait(), 5)
+                status, exam = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': {'groups': ['INFO1']}, 'labs': [DHCP], 'duration': 90})
+                assert status == 201, exam
+                watch = next(iter(sockets._watches))
+                await asyncio.wait_for(watch.refused.wait(), 5)       # a round saw it
+                release.set()
+                term = await opening
+                msg = await asyncio.wait_for(term.receive(), 5)
+                assert (msg.type, msg.data, msg.extra) == (aiohttp.WSMsgType.CLOSE, XK.WS_EXAM_REFUSED,
+                                                           X.REASON_OTHER_LAB)
+                await until(lambda: len(sockets) == 0)
+        run(go())
+
+    def test_a_refused_evaluation_takes_no_budget(self, tmp_path):
+        """A student bound by an exam asks for the evaluation of a project the exam refuses: 403,
+        and the evaluation budget of nobody is touched."""
+        async def go():
+            alice, prof = P.who('alice', group='INFO1'), P.who('prof', groups=P.TEACHERS)
+            async with harness(tmp_path, FakeExamsServer()) as h:
+                rln = await T.start_project(h, alice, lab=SSH)
+                base = f'/api/projects/a01/{rln}'
+                status, exam = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': {'groups': ['INFO1']}, 'labs': [DHCP], 'duration': 90})
+                assert status == 201, exam
+                limiter = h.portal.routes.limiter
+                for _ in range(3):
+                    status, data = await api(h, 'POST', base + '/eval', alice)
+                    assert status == 403 and data['error'] == X.REASON_OTHER_LAB
+                assert not [key for key in limiter._last if key[0] == 'eval']
+                assert (await api(h, 'POST', f"/api/exams/{exam['id']}/end", prof, {'all': True}))[0] == 200
+                status, data = await api(h, 'POST', base + '/eval', alice)
+                assert status == 200, data
+                assert [key for key in limiter._last if key[0] == 'eval'] == [('eval', 'alice')]
         run(go())

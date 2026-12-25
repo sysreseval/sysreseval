@@ -43,7 +43,7 @@ import {createFocus} from './focus.js';
 import {createTalk} from './talk.js';
 import {createPointerTracker, createPointerView} from './pointer.js';
 import {installPageClipboard} from './page_clipboard.js';
-import {currentExam, isBound, labOfRunningLabName, refreshExam} from './exam.js';
+import {currentExam, isBound, labOfRunningLabName, refreshExam, WS_EXAM_REFUSED} from './exam.js';
 import {createSchemaTab} from './tabs/schema.js';
 import {createInformationsTab} from './tabs/informations.js';
 import {createMachinesTab} from './tabs/machines.js';
@@ -887,6 +887,11 @@ const events = new ProjectEvents(ctx.url('/events'), {
   onClose: (ev) => {
     if (tabs.networks) {
       tabs.networks.setLinks(null);     // nothing says the states are still those
+    }
+    if (ev.code === WS_EXAM_REFUSED && !state.closed) {
+      // the portal closed the socket for the exam of this user: the page asks which exam now,
+      // and applyExam() leaves for the Projects page or shuts this one down
+      refreshExam();
     }
     if (!participant || state.closed) {
       return true;

@@ -829,6 +829,19 @@ class TestThroughThePortal:
                 assert (await T.receive_text(term, 'ready'))['joined'] is False
                 await term.send_bytes(b'echo HELLO\n')
                 dave_events = await h.client.ws_connect(base + '/events', headers=A_DAVE)
+                # a socket holds its grant for as long as it is open, and gives it back when the
+                # browser leaves by itself
+                held = h.portal.sharing.get('a01', rln).grants
+
+                async def holding(expected: dict):
+                    async with asyncio.timeout(5):
+                        while {login: len(grants) for login, grants in held.items()} != expected:
+                            await asyncio.sleep(0.02)
+                await holding({'bob': 2, 'dave': 1})
+                extra = await h.client.ws_connect(base + '/events', headers=A_DAVE)
+                await holding({'bob': 2, 'dave': 2})
+                await extra.close()
+                await holding({'bob': 2, 'dave': 1})
                 bob_ws = await presence(h, A_BOB, project_page_url('a01', rln))
                 share_id = h.portal.sharing.get('a01', rln).id
                 # a participant does not take another one out; the owner does
@@ -1065,6 +1078,24 @@ class TestThroughThePortal:
                 # bob's own projects keep bob's own budget
                 mine = await T.start_project(h, A_BOB)
                 assert (await call(h, 'POST', base_of(mine) + '/eval', A_BOB))[0] == 200
+        run(go())
+
+    def test_who_is_not_a_participant_takes_nothing_of_the_owners_budget(self, tmp_path):
+        """The budget is the owner's for who may evaluate the project: a participant removed
+        and the students who never were one are refused before it is looked at."""
+        async def go():
+            async with harness(tmp_path, limits={'start_interval': 0, 'eval_interval': 60}) as h:
+                rln = await T.start_project(h, A_ALICE)
+                base = base_of(rln)
+                await share(h, rln)
+                await join(h, rln, A_BOB)
+                assert (await call(h, 'DELETE', base + '/sharing/participants/bob', A_ALICE))[0] == 200
+                for user in (A_BOB, A_CAROL, A_DAVE):
+                    assert (await call(h, 'POST', base + '/eval', user))[0] == 403
+                slots = h.portal.routes.limiter._last
+                assert [key for key in slots if key[0] == 'eval'] == []
+                assert (await call(h, 'POST', base + '/eval', A_ALICE))[0] == 200
+                assert [key for key in slots if key[0] == 'eval'] == [('eval', 'alice')]
         run(go())
 
     def test_a_participant_in_the_audience_of_a_presentation(self, tmp_path):

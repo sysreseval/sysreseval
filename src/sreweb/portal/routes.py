@@ -41,6 +41,7 @@ from .exams import (Exams, Exam, Member, PHASE_STARTING, START_PHASES, REASON_AD
                     parse_exam, parse_labs, parse_selection, parse_extra_minutes, host_conflict)
 from .examprojects import ExamProjects, exam_payload, instructor_identity
 from .examhosts import ExamHosts
+from .examsockets import ExamSockets, WATCHED_KEY
 from .grouppriority import parse_group_priority
 from .pool import LAB_KIND_LAB, LAB_SAVE_RESTORE_KEY, LAB_SORT_NAME
 from .ratelimit import RateLimiter
@@ -295,6 +296,9 @@ class Routes:
         #: The (login, lab) of the exam projects being started: a second start of one is refused
         #: until the first has ended (a project is listed by its host once its start is over).
         self._exam_starts: set = set()
+        # the open sockets of the students, held to the rule of their exam for as long as they
+        # last (examsockets.ExamSockets: its rounds are started and stopped by the portal)
+        self.exam_sockets = ExamSockets(self.exams)
         self.placement_groups_wait = PLACEMENT_GROUPS_WAIT
 
     def register(self, app: web.Application):
@@ -555,6 +559,7 @@ class Routes:
             return host, rln, presenter.as_spectator()
         if identity.role != ROLE_INSTRUCTOR:
             self._exam_check(request, identity, rln=rln)     # a student in an exam: its projects only
+            request[WATCHED_KEY] = True     # a socket opened by this request is held to that rule (_exam_watch)
         if owner == identity.login:
             self.sharing.seen_owner(identity, host.name, rln)
         view = request.query.get('view', '')
@@ -575,19 +580,44 @@ class Routes:
         """``ExamRefusal`` (403) when the exam rules forbid a student's call: a browser outside
         the networks of their exam, a project that is not of the exam (*rln*) or a start of a
         lab that is not of the exam or too early (*lab*)."""
+        if rln is not None:
+            # one rule for a request and for the sockets already open (examsockets.ExamSockets)
+            allowed, reason = self.exams.request_access(identity.login, identity.group, self.access.address(request), rln)
+            if not allowed:
+                raise ExamRefusal(reason)
+            return
         binding = self._exam_binding(identity)
         if binding is not None:
             address = self.access.address(request)
             if not self.exams.address_allowed(binding[0], address):
                 raise ExamRefusal(REASON_ADDRESS.format(address=address))
-        if rln is not None:
-            allowed, reason = self.exams.project_access(identity.login, identity.group, rln)
-        elif lab is not None:
-            allowed, reason = self.exams.start_access(identity.login, identity.group, lab)
-        else:
+        if lab is None:
             return
+        allowed, reason = self.exams.start_access(identity.login, identity.group, lab)
         if not allowed:
             raise ExamRefusal(reason)
+
+    @contextlib.contextmanager
+    def _exam_watch(self, request, identity: Identity, host, rln: str):
+        """The watch of the socket a request is about to open, as a context manager: the socket
+        of a student on a project of theirs, which ``_target()`` asked the exam rule for, is
+        known to ``ExamSockets`` for as long as the block lasts and closed when the rule
+        refuses it; ``None`` for anybody else (an instructor, a participant, a spectator).  The
+        block is entered right after ``_target()``, before anything is asked of the host: the
+        socket is held to the rule from the first round on.  A socket that was refused says so on its
+        close line of the connection log (``exam_closed=1``): the code of that line is the one
+        the client answered the close with, which only a browser makes the same."""
+        if not request.get(WATCHED_KEY):
+            yield None
+            return
+        with self.exam_sockets.watch(identity.login, identity.group, self.access.address(request), host.name,
+                                     rln) as watch:
+            try:
+                yield watch
+            finally:
+                logged = request.get(ACCESS_KEY)
+                if watch.refused.is_set() and logged is not None:
+                    logged['exam_closed'] = 1
 
     async def _note_local(self, identity: Identity):
         """A student logged in at the keyboard of a machine of an exam of theirs takes it there
@@ -2185,7 +2215,11 @@ class Routes:
         return identity.login if not identity.anonymous else 'addr:' + self.access.address(request)
 
     async def api_eval(self, request):
-        identity = self._require_identity(request)
+        # who asks, before any budget is touched: the URL names the owner of the project, and
+        # that name alone must not let a stranger take the owner's budget (nor leave an entry
+        # in the limiter for every name they invent)
+        target = self._target(request)
+        identity = target[2]
         key = self._limit_key(request, identity)
         owner = running_lab_name_owner(request.match_info['rln'])
         if owner and owner != identity.login and not identity.is_instructor:
@@ -2193,7 +2227,7 @@ class Routes:
         wait = self.limiter.allow_every('eval', key, self.cfg.limits.eval_interval)
         if wait:
             return json_error(429, "please wait before evaluating again", retry_after=round(wait))
-        return await self._relay_json(request, 'POST', '/eval', timeout=900)
+        return await self._relay_json(request, 'POST', '/eval', timeout=900, target=target)
 
     async def api_state(self, request):
         state = request.match_info['state']
@@ -2232,9 +2266,10 @@ class Routes:
 
     async def api_events(self, request):
         host, rln, identity = self._target(request)
-        return await self.relay.websocket(request, host, identity, self._path(rln, '/events'),
-                                          upstream=request.get(SPECTATOR_KEY) is None,
-                                          grant=request.get(PARTICIPANT_KEY))
+        with self._exam_watch(request, identity, host, rln) as watch:
+            return await self.relay.websocket(request, host, identity, self._path(rln, '/events'),
+                                              upstream=request.get(SPECTATOR_KEY) is None,
+                                              grant=request.get(PARTICIPANT_KEY), watch=watch)
 
     async def api_display(self, request):
         return await self._relay_json(request, 'GET', '/display')
@@ -2244,29 +2279,31 @@ class Routes:
 
     async def api_display_ws(self, request):
         host, rln, identity = self._target(request)
-        # a spectator: the agent filters the RFB client messages (the handshake and the update
-        # requests must still reach it, so the frames of the browser are forwarded)
-        params = {'readonly': '1'} if request.get(SPECTATOR_KEY) is not None else None
-        return await self.relay.websocket(request, host, identity, self._path(rln, '/display/ws'),
-                                          protocols=(DISPLAY_SUBPROTOCOL,), params=params,
-                                          grant=request.get(PARTICIPANT_KEY))
+        with self._exam_watch(request, identity, host, rln) as watch:
+            # a spectator: the agent filters the RFB client messages (the handshake and the update
+            # requests must still reach it, so the frames of the browser are forwarded)
+            params = {'readonly': '1'} if request.get(SPECTATOR_KEY) is not None else None
+            return await self.relay.websocket(request, host, identity, self._path(rln, '/display/ws'),
+                                              protocols=(DISPLAY_SUBPROTOCOL,), params=params,
+                                              grant=request.get(PARTICIPANT_KEY), watch=watch)
 
     async def api_terminal(self, request):
         host, rln, identity = self._target(request)
-        device = request.match_info['device']
-        params = {k: request.query[k] for k in ('cols', 'rows', 'join', 'private') if k in request.query}
-        spectator = request.get(SPECTATOR_KEY) is not None
-        if spectator:
-            # a spectator only watches a live terminal of the presenter: the agent attaches a
-            # read-only client, and nothing typed in the browser is relayed anyway
-            if not params.get('join'):
-                raise PoolError(403, "a spectator may only join a terminal")
-            params.pop('private', None)
-            params['readonly'] = '1'
-        return await self.relay.websocket(request, host, identity,
-                                          self._path(rln, f"/terminals/{urllib.parse.quote(device, safe='')}"),
-                                          protocols=(TERMINAL_SUBPROTOCOL,), params=params, upstream=not spectator,
-                                          grant=request.get(PARTICIPANT_KEY))
+        with self._exam_watch(request, identity, host, rln) as watch:
+            device = request.match_info['device']
+            params = {k: request.query[k] for k in ('cols', 'rows', 'join', 'private') if k in request.query}
+            spectator = request.get(SPECTATOR_KEY) is not None
+            if spectator:
+                # a spectator only watches a live terminal of the presenter: the agent attaches a
+                # read-only client, and nothing typed in the browser is relayed anyway
+                if not params.get('join'):
+                    raise PoolError(403, "a spectator may only join a terminal")
+                params.pop('private', None)
+                params['readonly'] = '1'
+            return await self.relay.websocket(request, host, identity,
+                                              self._path(rln, f"/terminals/{urllib.parse.quote(device, safe='')}"),
+                                              protocols=(TERMINAL_SUBPROTOCOL,), params=params, upstream=not spectator,
+                                              grant=request.get(PARTICIPANT_KEY), watch=watch)
 
     # -- exams ------------------------------------------------------------------------------------
     # The state lives in ``exams.py`` (the database behind it in ``examstore.py``, the agents

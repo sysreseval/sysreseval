@@ -55,6 +55,7 @@ function closeMessage(code) {
     case 4409: return _('Too many terminals are open.');
     case 4410: return _('This connection fell behind the terminal output.');
     case 4413: return _('This project is no longer shared with you.');
+    case 4414: return _('Connection closed by the rules of your exam.');
     case 4502: return _('The host does not answer.');
     default: return '';
   }

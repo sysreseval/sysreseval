@@ -370,12 +370,20 @@ class Browser:
         return page
 
 
+def close_code_passed(code) -> bool:
+    """Whether a frame may carry the close code *code* (RFC 6455, 7.4): 1005 "no status", 1006
+    "abnormal" and what a peer sent wrongly are not sent on."""
+    return isinstance(code, int) and (code in (1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011)
+                                      or 3000 <= code <= 4999)
+
+
 class IdentityProxy:
     """A reverse proxy on a loopback port adding *headers* (the identity of proxy mode) to
     every request, HTTP and WebSocket, forwarded to *target*; ``url`` once started.  *ws_delays*
     (``{path fragment: seconds}``) holds what the server sends on the WebSockets whose path
     contains a fragment: the browser's socket opens at once, its first frame (and those behind
-    it) comes that much later, so a test can fix the order of two sockets of a page.  ``paths``:
+    it) comes that much later, so a test can fix the order of two sockets of a page.  The close
+    of a WebSocket is passed on with its code and its reason, in both directions.  ``paths``:
     the path of every request the browser made, in order (what a page really fetched).
     ``requests``: every one of them whole, ``(method, path with its query, headers, body)``, and
     ``frames``: what the browser sent on its WebSockets; ``sent(text)`` names the places where
@@ -458,7 +466,9 @@ class IdentityProxy:
             async def pump(src, dst, delay=0.0):
                 if delay:
                     await asyncio.sleep(delay)
-                async for msg in src:
+                closed = None
+                while True:
+                    msg = await src.receive()
                     if src is ws and msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
                         self.frames.append(msg.data)
                     elif self.keep_answers and msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
@@ -468,8 +478,15 @@ class IdentityProxy:
                     elif msg.type == aiohttp.WSMsgType.BINARY:
                         await dst.send_bytes(msg.data)
                     else:
+                        if msg.type == aiohttp.WSMsgType.CLOSE:
+                            closed = msg
                         break
-                await dst.close()
+                # the close goes on as it was made, code and reason, as a reverse proxy passes it:
+                # a page reads both (a code that no frame may carry, or none, is a plain close)
+                if closed is not None and close_code_passed(closed.data):
+                    await dst.close(code=closed.data, message=(closed.extra or '').encode())
+                else:
+                    await dst.close()
 
             await asyncio.gather(pump(upstream, ws, held), pump(ws, upstream), return_exceptions=True)
             return ws

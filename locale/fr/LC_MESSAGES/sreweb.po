@@ -2930,6 +2930,9 @@ msgstr "Qui travaille dans ce projet, et avec qui il est partagé"
 msgid "This project is no longer shared with you."
 msgstr "Ce projet n'est plus partagé avec vous."
 
+msgid "Connection closed by the rules of your exam."
+msgstr "Connexion fermée par les règles de votre examen."
+
 msgid "Shared · {n}"
 msgstr "Partagé · {n}"
 

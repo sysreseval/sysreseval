@@ -20,10 +20,12 @@ from pathlib import Path
 import pytest
 
 aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
+from aiohttp import web                                       # noqa: E402
 
 import test_web_portal as P                                   # noqa: E402  (the harness of the portal)
 import test_web_presentation as T                             # noqa: E402  (start_project)
 import test_web_exams as X                                    # noqa: E402  (the fake database, api(), the labs)
+import test_web_terminal_browser as TB                        # noqa: E402  (the terminals of a page)
 from web_browser import Browser, IdentityProxy, find_chrome  # noqa: E402
 from sreweb.portal.accesslog import parse_line               # noqa: E402
 
@@ -97,15 +99,16 @@ def same_time(iso: str | None, at: float | None) -> bool:
 
 
 @contextlib.asynccontextmanager
-async def student_browser(tmp_path, identity=ALICE, mock_env=None):
+async def student_browser(tmp_path, identity=ALICE, mock_env=None, proxy_class=IdentityProxy, **proxy_options):
     """The harness (proxy mode, the fake database, the real web directory), the identity proxy
     making the browser *identity*, and the browser: ``(h, browser, url)``; *mock_env*: the
-    settings of the fake sre."""
+    settings of the fake sre.  ``h.proxy`` is the proxy (a *proxy_class* made with
+    *proxy_options*)."""
     server = X.FakeExamsServer()
     h = X.harness(tmp_path, server, host_over={'max_projects': 6}, mock_env=mock_env)
     h.web_dir = WEB
     async with h:
-        proxy = IdentityProxy(f'http://127.0.0.1:{h.client.port}', identity)
+        proxy = h.proxy = proxy_class(f'http://127.0.0.1:{h.client.port}', identity, **proxy_options)
         await proxy.start()
         try:
             async with Browser(CHROME) as browser:
@@ -368,6 +371,136 @@ class TestStudentFlow:
                 assert exam_starts(starts, exam['id']) == ['409', '200']
                 assert js_errors(first) == [] and js_errors(second) == [], (first.errors, second.errors)
         run(go())
+
+
+class HoldingProxy(IdentityProxy):
+    """An identity proxy that holds the requests of one path (``hold``; ``None``: no request)
+    until ``release`` is set; ``held`` counts them.  A page whose request does not come back
+    learns nothing of what the answer would have told it."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.hold = None
+        self.held = 0
+        self.release = asyncio.Event()
+
+    async def _handle(self, request):
+        if self.hold is not None and request.path == self.hold:
+            self.held += 1
+            await self.release.wait()
+        return await super()._handle(request)
+
+
+class SilentPresenceProxy(IdentityProxy):
+    """An identity proxy whose presence socket carries nothing: the browser opens it, the
+    portal never hears of it, and none of its pushes reaches the page."""
+
+    async def _handle(self, request):
+        if request.path != '/api/presence/ws':
+            return await super()._handle(request)
+        self.paths.append(request.path)
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        async for _ in ws:
+            pass
+        return ws
+
+
+SAID_BY_THE_EXAM = 'Connection closed by the rules of your exam.'
+# the Reconnect button of the docked terminal shown / of the window
+HOST_RECONNECT = '.terminal-host .terminal-box:not([hidden]) .status button'
+WINDOW_RECONNECT = '.terminal-window .terminal-box .status button'
+
+
+def shown(selector: str) -> str:
+    return f"(() => {{ const e = document.querySelector({selector!r}); return Boolean(e) && !e.hidden; }})()"
+
+
+async def sessions_of(h, rln) -> list:
+    """The terminal sessions of a project as its agent lists them to an instructor: ``(clients,
+    lingering)`` of each."""
+    status, data = await api(h, 'GET', f'/api/projects/a01/{rln}', PROF)
+    assert status == 200, data
+    return sorted((s['clients'], s['lingering']) for s in data['terminals'])
+
+
+@pytest.mark.skipif(not TB.XTERM.is_file(), reason="xterm.js is not vendored: run `make xterm`")
+class TestSocketsClosedByTheExam:
+    """The portal closes what a student has open on a project that their exam no longer
+    allows; the page is told by the close itself."""
+
+    def test_a_page_that_does_not_learn_the_exam_is_told_by_its_terminals(self, tmp_path):
+        """A page of another project whose question about the exam never comes back (a page
+        that does not follow the exam, as a script stopped in the browser): it stayed, with its
+        terminals, usable during the whole exam.  Its terminals are closed and say why,
+        Reconnect leads nowhere, and after the exam it joins the same shells."""
+        async def go():
+            async with student_browser(tmp_path, proxy_class=HoldingProxy) as (h, browser, url):
+                proxy = h.proxy
+                rln = await T.start_project(h, ALICE, lab=SSH)
+                page = await TB.project_page(browser, url, rln)
+                await page.click('#tabbar [data-tab="terminals"]')      # the first terminal opens by itself, docked
+                await page.wait_for(f"{TB.HOST_STATUS} === 'Connected.'", timeout=TB.SHELL_WAIT, what="the docked terminal")
+                await TB.type_command(page, '.terminal-host .xterm-screen', TB.HOST_TEXT, 'V=4711; echo got$((40+2))', 'got42')
+                await page.evaluate(TB.OPEN_WINDOW)
+                await page.wait_for(f"{TB.WINDOWS} === 1 && {TB.WINDOW_STATUS} === 'Connected.'", timeout=TB.SHELL_WAIT,
+                                    what="the terminal of the window")
+                assert await sessions_of(h, rln) == [(1, False), (1, False)]
+                # from now on the page learns nothing of its exam; the exam takes alice at once
+                proxy.hold = '/api/exam'
+                exam = await create_exam(h, duration=30)
+                await page.wait_for(f"{TB.HOST_STATUS} === {SAID_BY_THE_EXAM!r} && {TB.WINDOW_STATUS} === {SAID_BY_THE_EXAM!r}",
+                                    10.0, what="both terminals closed by the exam")
+                assert proxy.held >= 1                                  # it asked, and waits
+                assert await page.evaluate(ON_PROJECT_PAGE) and not await page.evaluate(BOUND)
+                assert await page.evaluate(shown(HOST_RECONNECT)) and await page.evaluate(shown(WINDOW_RECONNECT))
+                # the host was asked nothing: both shells wait there, without a browser
+                await until(lambda: _lingering(h, rln), 10.0, "the two sessions kept by the agent")
+                # Reconnect is refused, in the docked terminal and in the window
+                for button, status in ((HOST_RECONNECT, TB.HOST_STATUS), (WINDOW_RECONNECT, TB.WINDOW_STATUS)):
+                    await page.click(button)
+                    await page.wait_for(f"{status} === 'Disconnected.' && {shown(button)}", 10.0,
+                                        what=f"the refused reconnection of {button}")
+                assert await sessions_of(h, rln) == [(0, True), (0, True)]
+                # the exam over (she never started its project): the page is answered, and
+                # Reconnect joins the shell that was left
+                await act(h, exam['id'], 'end', {'all': True})
+                proxy.hold = None
+                proxy.release.set()
+                await page.click(HOST_RECONNECT)
+                await page.wait_for(f"{TB.HOST_STATUS} === 'Connected.'", timeout=TB.SHELL_WAIT, what="the docked terminal again")
+                await TB.type_command(page, '.terminal-host .xterm-screen', TB.HOST_TEXT, 'echo again$((V+1))', 'again4712')
+                await page.click(WINDOW_RECONNECT)
+                await page.wait_for(f"{TB.WINDOW_STATUS} === 'Connected.'", timeout=TB.SHELL_WAIT, what="the window again")
+                assert await sessions_of(h, rln) == [(1, False), (1, False)]
+                assert await page.evaluate(ON_PROJECT_PAGE)
+                assert js_errors(page) == [], page.errors
+        run(go())
+
+    def test_the_closed_socket_tells_a_page_that_no_push_reached(self, tmp_path):
+        """The page of another project whose presence socket carries nothing (the push of the
+        exam is lost): it learnt its exam at the next poll, a minute later.  The close of its
+        events socket makes it ask at once, and it leaves for the Projects page, which starts
+        the exam project."""
+        async def go():
+            async with student_browser(tmp_path, proxy_class=SilentPresenceProxy) as (h, browser, url):
+                rln = await T.start_project(h, ALICE, lab=SSH)
+                page = await TB.project_page(browser, url, rln)
+                await asyncio.sleep(1.0)                                # the page is settled: its first questions are asked
+                asked = h.proxy.paths.count('/api/exam')
+                exam = await create_exam(h, duration=30)
+                await page.wait_for(ON_PROJECTS_PAGE, 15.0, what="the Projects page, long before the next poll")
+                assert h.proxy.paths.count('/api/exam') > asked
+                seen = await page.wait_for(f"({CARDS}.length === 1 && {CARDS}[0].exam) ? {CARDS}[0] : null",
+                                           START_WAIT, what="the automatic start of the exam project")
+                assert seen['rln'] != rln and h.agent.registry.projects[rln].exam is None
+                assert exam_starts([l for l in access_lines(tmp_path) if l['event'] == 'start'][1:], exam['id']) == ['200']
+                assert js_errors(page) == [], page.errors
+        run(go())
+
+
+async def _lingering(h, rln) -> bool:
+    return await sessions_of(h, rln) == [(0, True), (0, True)]
 
 
 def exam_starts(lines, exam_id) -> list:

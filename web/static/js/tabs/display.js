@@ -27,6 +27,7 @@ function closeMessage(code) {
     case 4401: return _('Not logged in.');
     case 4403: return _('Connection to the display is not allowed.');
     case 4404: return _('No display for this project.');
+    case 4414: return _('Connection closed by the rules of your exam.');
     case 4500: return _('The X server stopped.');
     case 4502: return _('The host does not answer.');
     default: return '';

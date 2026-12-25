@@ -212,6 +212,93 @@ class TestRateLimiter:
         assert rl.allow_every('start', 'a', 30, now=130) == 10
         assert rl.allow_every('start', 'b', 30, now=130) == 0             # another key
 
+    def test_a_slot_that_can_no_longer_refuse_is_forgotten(self):
+        """Each key ever seen kept its entry for the life of the portal."""
+        rl = RateLimiter()
+        for n in range(50):
+            assert rl.allow_every('eval', f'user{n}', 10, now=100) == 0
+        assert rl.allow_every('start', 'a', 300, now=100) == 0
+        assert len(rl._last) == 51
+        # less than a minute after the last sweep nothing is looked at
+        assert rl.allow_every('eval', 'late', 10, now=155) == 0 and len(rl._last) == 52
+        # then every slot as old as the interval of its kind goes; those that still refuse stay
+        assert rl.allow_every('eval', 'user0', 10, now=161) == 0
+        assert set(rl._last) == {('eval', 'late'), ('eval', 'user0'), ('start', 'a')}
+        assert rl.allow_every('eval', 'late', 10, now=161) == 4           # taken at 155
+        assert rl.allow_every('start', 'a', 300, now=161) == 239          # taken at 100
+        assert rl.allow_every('eval', 'x', 10, now=221) == 0
+        assert set(rl._last) == {('eval', 'x'), ('start', 'a')}
+        # a slot exactly as old as its interval allows, as an absent one does: it goes
+        assert rl.allow_every('eval', 'y', 10, now=400) == 0              # the start slot of 100 is 300 s old
+        assert set(rl._last) == {('eval', 'y')}
+        assert rl.allow_every('start', 'a', 300, now=400) == 0
+        # what a start gives back after a sweep took the slot it would have replaced
+        wait, previous = rl.take_every('start', 'b', 300, now=401)
+        assert (wait, previous) == (0.0, None)
+        rl.give_back('start', 'b', previous)
+        assert ('start', 'b') not in rl._last and rl.allow_every('start', 'b', 300, now=402) == 0
+
+    def test_a_counter_without_a_recent_stamp_is_forgotten(self):
+        rl = RateLimiter()
+        for n in range(50):
+            assert rl.allow_per_minute('login', f'10.0.0.{n}', 2, now=100)
+        assert rl.allow_per_minute('login', '10.0.0.0', 2, now=130)
+        assert not rl.allow_per_minute('login', '10.0.0.0', 2, now=131)   # two in the minute
+        assert len(rl._counts) == 50
+        assert rl.allow_per_minute('login', '192.0.2.1', 2, now=161)      # a sweep: the stamps of 100 are out
+        assert set(rl._counts) == {('login', '10.0.0.0'), ('login', '192.0.2.1')}
+        assert rl.allow_per_minute('login', '10.0.0.0', 2, now=162)       # the stamp of 130 still counts
+        assert not rl.allow_per_minute('login', '10.0.0.0', 2, now=163)
+
+    def test_forgetting_changes_no_answer(self):
+        """The same calls on a limiter that never forgets give the same answers."""
+        import random
+
+        class Keeps(RateLimiter):
+            def _sweep(self, now):
+                pass
+        intervals = {'eval': 10, 'start': 30, 'save': 120}
+        for seed in range(20):
+            rnd = random.Random(seed)
+            real, kept, now, taken = RateLimiter(), Keeps(), 1000.0, []
+            for _ in range(600):
+                now += rnd.choice((0.0, 0.5, 3, 11, 29, 45, 70, 200))
+                kind, key = rnd.choice(sorted(intervals)), f'u{rnd.randrange(6)}'
+                what = rnd.randrange(5)
+                if what == 0:
+                    limit = 3
+                    assert real.allow_per_minute('login', key, limit, now) == kept.allow_per_minute('login', key, limit, now)
+                elif what == 1 and taken:
+                    # a start that made nothing gives its slot back, in both
+                    kind, key, mine, theirs = taken.pop()
+                    real.give_back(kind, key, mine)
+                    kept.give_back(kind, key, theirs)
+                else:
+                    (wait, mine), (expected, theirs) = (real.take_every(kind, key, intervals[kind], now),
+                                                        kept.take_every(kind, key, intervals[kind], now))
+                    assert wait == expected, (seed, kind, key, now)
+                    if not wait and what == 2:
+                        taken = [t for t in taken if t[:2] != (kind, key)] + [(kind, key, mine, theirs)]
+            assert len(real._last) <= len(kept._last) and len(real._counts) <= len(kept._counts)
+        assert len(real._last) < len(kept._last)
+
+    def test_a_kind_asked_with_two_intervals_keeps_a_slot_for_the_longest(self):
+        """The interval of a kind is the longest it was asked with, not the last: a sweep that
+        comes with a request asking a short one leaves the slots a longer one still refuses."""
+        rl = RateLimiter()
+        assert rl.allow_every('save', 'x', 1, now=0) == 0                 # the tables are swept at 0
+        assert rl.allow_every('eval', 'alice', 60, now=30) == 0
+        assert rl.allow_every('eval', 'bob', 10, now=31) == 0
+        assert rl.allow_every('eval', 'bob', 10, now=61) == 0             # a sweep: the slot of alice is 31 s old
+        assert ('eval', 'alice') in rl._last
+        assert rl.allow_every('eval', 'alice', 60, now=62) == 28
+
+    def test_a_clock_that_goes_back_breaks_nothing(self):
+        rl = RateLimiter()
+        assert rl.allow_every('eval', 'a', 10, now=500) == 0
+        assert rl.allow_every('eval', 'b', 10, now=100) == 0              # an earlier time: nothing lost
+        assert rl.allow_every('eval', 'a', 10, now=505) == 5
+
 
 class TestSessionCookie:
     def test_round_trip_and_forgery(self):
@@ -2044,6 +2131,100 @@ class TestInstructorThroughThePortal:
                 await until(lambda: not presence.sockets())
                 assert (await clients_of(prof))['web'] == []
                 assert (await watch_row())['clients'] == 1          # the GUI alone
+        run(go())
+
+
+class TestEvaluationBudget:
+    """``[limits] eval_interval``, the pause of a user between two evaluations: taken once the
+    portal knows the request is theirs to make."""
+
+    OVER = {**PROXY_OVER, 'limits': {'start_interval': 0, 'eval_interval': 60}}
+
+    @staticmethod
+    async def start(h, user) -> str:
+        resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'}, headers={**user, **CSRF})
+        result = [json.loads(l) for l in (await resp.text()).splitlines()][-1]
+        assert result['status'] == 'created', result
+        return result['running_lab_name']
+
+    @staticmethod
+    async def evaluate(h, user, rln, host='a01') -> tuple:
+        resp = await h.client.post(f'/api/projects/{host}/{rln}/eval', headers={**user, **CSRF})
+        return resp.status, (await resp.json()).get('error')
+
+    @staticmethod
+    def slots(h) -> list:
+        return sorted(key for kind, key in h.portal.routes.limiter._last if kind == 'eval')
+
+    @staticmethod
+    def evaluations(tmp_path) -> int:
+        """The ``sre eval`` calls of the host."""
+        log = tmp_path / 'sre.log'
+        calls = [json.loads(line)['argv'] for line in log.read_text().splitlines()] if log.exists() else []
+        return sum(1 for argv in calls if 'eval' in argv)
+
+    def test_a_stranger_takes_nothing_of_the_budget_of_the_owner(self, tmp_path):
+        """The finding: the address of an evaluation names the owner of the project, and the
+        budget of that name was taken before the portal looked at who was asking.  Any user
+        could keep another one from evaluating, with a project that need not exist."""
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=self.OVER, host_over={'max_projects': 6}) as h:
+                alice, mallory = who('alice'), who('mallory')
+                rln = await self.start(h, alice)
+                invented = '20260101000000@@@sre@dhcp.py@@@alice'
+                for target in (rln, invented, rln, invented):
+                    assert await self.evaluate(h, mallory, target) == (403, 'not your project')
+                assert self.slots(h) == [] and self.evaluations(tmp_path) == 0
+                # her evaluation is hers to ask
+                assert (await self.evaluate(h, alice, rln))[0] == 200
+                assert self.slots(h) == ['alice'] and self.evaluations(tmp_path) == 1
+                # ... with her own pause, as before
+                assert await self.evaluate(h, alice, rln) == (429, 'please wait before evaluating again')
+                assert await self.evaluate(h, mallory, rln) == (403, 'not your project')
+                # the refusals took nothing of mallory's either
+                mine = await self.start(h, mallory)
+                assert (await self.evaluate(h, mallory, mine))[0] == 200
+                assert self.slots(h) == ['alice', 'mallory'] and self.evaluations(tmp_path) == 2
+        run(go())
+
+    def test_an_invented_owner_leaves_no_entry(self, tmp_path):
+        """Each name put in the address left an entry in the limiter, never removed."""
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=self.OVER) as h:
+                mallory = who('mallory')
+                for n in range(50):
+                    assert await self.evaluate(h, mallory, f'20260101000000@@@sre@dhcp.py@@@user{n}') == \
+                        (403, 'not your project')
+                # an address that names no owner, a host that does not exist
+                assert await self.evaluate(h, mallory, 'no-owner') == (404, 'unknown project')
+                assert (await self.evaluate(h, mallory, '20260101000000@@@sre@dhcp.py@@@mallory', host='nowhere'))[0] == 404
+                assert self.slots(h) == [] and self.evaluations(tmp_path) == 0
+        run(go())
+
+    def test_an_instructor_evaluates_on_their_own_budget(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=self.OVER) as h:
+                alice, prof = who('alice'), who('prof', groups=TEACHERS)
+                rln = await self.start(h, alice)
+                assert (await self.evaluate(h, prof, rln))[0] == 200
+                assert self.slots(h) == ['prof']
+                assert (await self.evaluate(h, alice, rln))[0] == 200           # the owner's is untouched
+                assert (await self.evaluate(h, prof, rln))[0] == 429
+                assert self.slots(h) == ['alice', 'prof'] and self.evaluations(tmp_path) == 2
+        run(go())
+
+    def test_the_budget_of_a_guest_is_their_address(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, web_over={'limits': {'start_interval': 0, 'eval_interval': 60}}) as h:
+                await h.login('A')
+                rln = (await h.start())['running_lab_name']
+                assert (await h.client.post(f'/api/projects/a01/{rln}/eval', headers=CSRF)).status == 200
+                assert (await h.client.post(f'/api/projects/a01/{rln}/eval', headers=CSRF)).status == 429
+                assert self.slots(h) == ['addr:127.0.0.1']
+                # without a session: refused before anything is taken
+                h.client.session.cookie_jar.clear()
+                assert (await h.client.post(f'/api/projects/a01/{rln}/eval', headers=CSRF)).status == 401
+                assert self.slots(h) == ['addr:127.0.0.1']
         run(go())
 
 

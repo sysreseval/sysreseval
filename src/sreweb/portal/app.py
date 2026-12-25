@@ -252,6 +252,7 @@ class Portal:
         self.hints.start_loop()
         await self.exams.load()          # the exams of the database (tried again by the tick when it fails)
         self.exams.start_loop()
+        self.routes.exam_sockets.start_loop()     # the open sockets of the students held to their exam
         if self.memberships.available:
             # the directory and the custom groups read now rather than by the first request
             self._warmup = asyncio.ensure_future(self.memberships.refresh())
@@ -288,6 +289,7 @@ class Portal:
             await self.exam_projects.shutdown()   # the running close jobs cancelled (the stops sent go on)
         if self.exam_hosts is not None:
             await self.exam_hosts.shutdown()      # ... and the calls to the machines of the exams
+        await self.routes.exam_sockets.stop_loop()
         await self.exams.stop_loop()        # the exams themselves persist (the database)
 
     async def _on_cleanup(self, app):

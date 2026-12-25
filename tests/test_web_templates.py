@@ -2687,6 +2687,32 @@ class TestJavaScript:
         assert 'flavorDialog(' in (JS / 'open.js').read_text(encoding='utf-8')
         assert "from './form.js'" not in (JS / 'open.js').read_text(encoding='utf-8')
 
+    def test_a_socket_closed_by_the_exam(self):
+        """The portal closes a socket of a project that the exam of the user no longer allows
+        with a code of its own: the terminals and the display say why, and the project page
+        asks which exam the user is in (it then leaves, as for a push of the exam)."""
+        from sreweb.portal.examsockets import WS_EXAM_REFUSED
+        exam = (JS / 'exam.js').read_text(encoding='utf-8')
+        assert exam.count(f'export const WS_EXAM_REFUSED = {WS_EXAM_REFUSED};') == 1 and WS_EXAM_REFUSED == 4414
+        said = f"case {WS_EXAM_REFUSED}: return _('Connection closed by the rules of your exam.');"
+        for name in ('terminal.js', 'tabs/display.js'):
+            module = (JS / name).read_text(encoding='utf-8')
+            assert module.count(said) == 1, name
+            # among the codes that have a sentence: the reason of the frame is for the others
+            assert module.index('function closeMessage(code)') < module.index(said) < module.index('default:'), name
+        project = (JS / 'project.js').read_text(encoding='utf-8')
+        assert "import {currentExam, isBound, labOfRunningLabName, refreshExam, WS_EXAM_REFUSED} from './exam.js';" \
+            in project
+        on_close = project[project.index('  onClose: (ev) => {'):]
+        on_close = on_close[:on_close.index('\n});')]
+        asks = on_close.index('if (ev.code === WS_EXAM_REFUSED && !state.closed) {')
+        # asked for the owner's page too: before the lines that are a participant's
+        assert asks < on_close.index('refreshExam();') < on_close.index('if (!participant || state.closed) {')
+        # a terminal closed that way keeps its session: Reconnect joins the same shell once the
+        # exam allows it (only a refused socket forgets it)
+        terminal = (JS / 'terminal.js').read_text(encoding='utf-8')
+        assert str(WS_EXAM_REFUSED) not in terminal.replace(said, '')
+
     def test_group_matching_shared_by_the_pages(self):
         """The pages match a row against a group through groups_model.js (one notion of a group
         key), never by comparing the department string themselves; the audience dialog of the

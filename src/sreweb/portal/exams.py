@@ -877,6 +877,17 @@ class Exams:
             return False, REASON_OVER
         return True, ''
 
+    def request_access(self, login: str, department: str, address: str, rln: str, now: float | None = None) -> tuple:
+        """``(allowed, reason)`` for a student's request about their project *rln* from the
+        browser at *address*: the networks of the exam that binds them, then
+        ``project_access()``.  It is the rule of a new request, and the one an open socket of
+        theirs is held to for as long as it lasts (``examsockets.ExamSockets``)."""
+        now = self._at(now)
+        binding = self.for_login(login, department, now)
+        if binding is not None and not self.address_allowed(binding[0], address):
+            return False, REASON_ADDRESS.format(address=address)
+        return self.project_access(login, department, rln, now)
+
     def start_access(self, login: str, department: str, lab: str, now: float | None = None) -> tuple:
         """``(allowed, reason)`` for a student starting a project of *lab*: during an exam only
         its labs, from ``prestart_at`` on."""

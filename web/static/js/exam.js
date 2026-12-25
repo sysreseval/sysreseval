@@ -26,6 +26,9 @@ const PHASE_ACTIVE = 'active';
 const PHASE_ENDED = 'ended';
 const PHASE_LOCAL = 'local';
 export const BOUND_PHASES = [PHASE_WAITING, PHASE_STARTING, PHASE_ACTIVE, PHASE_ENDED, PHASE_LOCAL];
+// Close code of a socket of a project (its events, a terminal, the display) that the portal
+// closed because the exam of the user no longer allows that project.
+export const WS_EXAM_REFUSED = 4414;
 
 const body = document.body;
 let state = null;           // {exam, now, offset}: offset = the browser's clock minus the portal's (seconds)
