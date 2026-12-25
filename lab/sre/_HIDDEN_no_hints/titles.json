@@ -1,0 +1,255 @@
+{
+  "@sort": "manual",
+  "@attributes": {
+    "*": {
+      "no_hints": true
+    }
+  },
+  "@weights": {
+    "bgp.py": 46,
+    "bridge.py": 21,
+    "dhcp.py": 45,
+    "dns1.py": 30,
+    "isis.py": 138,
+    "latency.py": 5,
+    "mtu.py": 7,
+    "nftables-filter1.py": 18,
+    "nftables-filter2.py": 16,
+    "nftables-misc.py": 8,
+    "nftables-nat.py": 36,
+    "ospf.py": 158,
+    "policy-routing.py": 21,
+    "rip.py": 144,
+    "ssh.py": 9,
+    "ssh2.py": 11,
+    "static_routing.py": 13,
+    "traceroute.py": 23,
+    "wireshark.py": 10
+  },
+  "@languages": {
+    "bgp.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "bridge.py": [
+      "fr",
+      "en"
+    ],
+    "dhcp.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "dns1.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "isis.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "latency.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "mtu.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "nftables-filter1.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-filter2.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-misc.py": [
+      "fr",
+      "en"
+    ],
+    "nftables-nat.py": [
+      "fr",
+      "en"
+    ],
+    "ospf.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "policy-routing.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "rip.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "ssh.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "ssh2.py": [
+      "fr",
+      "en"
+    ],
+    "static_routing.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "traceroute.py": [
+      "fr",
+      "de",
+      "en"
+    ],
+    "wireshark.py": [
+      "fr",
+      "de",
+      "en"
+    ]
+  },
+  "@save_restore": {
+    "dhcp.py": true,
+    "isis.py": true,
+    "nftables-filter1.py": true,
+    "nftables-filter2.py": true,
+    "nftables-misc.py": true,
+    "nftables-nat.py": true,
+    "ssh2.py": true,
+    "traceroute.py": true
+  },
+  "@subtitle linux-admin": {
+    "en": "Linux system administration",
+    "fr": "Administration système Linux"
+  },
+  "@subtitle lan": {
+    "en": "Ethernet and local networks",
+    "fr": "Ethernet et réseaux locaux"
+  },
+  "bridge.py": {
+    "en": "Network bridges",
+    "fr": "Ponts réseaux"
+  },
+  "@subtitle ip-transport": {
+    "de": "IP, Transport und Dienstgüte",
+    "en": "IP, transport and quality of service",
+    "fr": "IP, transport et qualité de service"
+  },
+  "wireshark.py": "Wireshark",
+  "mtu.py": {
+    "de": "MTU und Path MTU Discovery in IPv4 (Fragmentierung, Blackhole, GRE-Tunnel)",
+    "en": "MTU and path MTU discovery in IPv4 (fragmentation, black hole, GRE tunnel)",
+    "fr": "MTU et découverte du PMTU en IPv4 (fragmentation, trou noir, tunnel GRE)"
+  },
+  "latency.py": {
+    "de": "Latenz: die Verzögerung eines undurchsichtigen Netzes in jeder Richtung messen",
+    "en": "Latency: measuring the delay of an opaque network in each direction",
+    "fr": "Latence : mesurer le délai d'un réseau opaque dans chaque sens"
+  },
+  "@subtitle routing": {
+    "de": "Routing",
+    "en": "Routing",
+    "fr": "Routage"
+  },
+  "static_routing.py": {
+    "de": "Statisches Routing",
+    "en": "Static routing",
+    "fr": "Routage statique"
+  },
+  "traceroute.py": {
+    "de": "Traceroute und TTL: einen Pfad verfolgen, Routing-Schleifen, asymmetrische Pfade",
+    "en": "Traceroute and TTL: tracing a path, routing loops, asymmetric paths",
+    "fr": "Traceroute et TTL : tracer un chemin, boucles de routage, chemins asymétriques"
+  },
+  "rip.py": {
+    "de": "RIP: dynamisches Routing",
+    "en": "RIP: dynamic routing",
+    "fr": "RIP : routage dynamique"
+  },
+  "ospf.py": {
+    "de": "OSPF: dynamisches Routing",
+    "en": "OSPF: dynamic routing",
+    "fr": "OSPF : routage dynamique"
+  },
+  "isis.py": {
+    "de": "IS-IS: dynamisches Routing",
+    "en": "IS-IS: dynamic routing",
+    "fr": "IS-IS : routage dynamique"
+  },
+  "bgp.py": {
+    "de": "BGP: Inter-Domain-Routing",
+    "en": "BGP: inter-domain routing",
+    "fr": "BGP : routage inter-domaine"
+  },
+  "policy-routing.py": {
+    "de": "Policy Routing: ip rule, zwei Internetanbieter und VRF",
+    "en": "Policy routing: ip rule, two ISPs and VRFs",
+    "fr": "Routage par politique : ip rule, deux fournisseurs d'accès et VRF"
+  },
+  "@subtitle mpls-overlays-sdn": {
+    "en": "MPLS, overlays and SDN",
+    "fr": "MPLS, overlays et SDN"
+  },
+  "@subtitle firewalls": {
+    "en": "Firewalls and NAT",
+    "fr": "Pare-feu et NAT"
+  },
+  "nftables-filter1.py": {
+    "en": "nftables: a host firewall",
+    "fr": "nftables : pare-feu d'une machine"
+  },
+  "nftables-filter2.py": {
+    "en": "nftables: network firewall (client, server, router and DMZ)",
+    "fr": "nftables : pare-feu d'un réseau (client, serveur, routeur et DMZ)"
+  },
+  "nftables-nat.py": {
+    "en": "nftables: NAT, load balancing and proxy (nat)",
+    "fr": "nftables : NAT, répartition de charge et proxy (nat)"
+  },
+  "nftables-misc.py": {
+    "en": "nftables: advanced features (sets, limit, reject) (misc)",
+    "fr": "nftables : aspects avancés (sets, limit, reject) (misc)"
+  },
+  "@subtitle vpn": {
+    "de": "Tunnel und VPN",
+    "en": "Tunnels and VPN",
+    "fr": "Tunnels et VPN"
+  },
+  "ssh.py": "SSH",
+  "ssh2.py": {
+    "en": "SSH 2: tunnels, jump hosts and certificates",
+    "fr": "SSH 2 : tunnels, rebonds et certificats"
+  },
+  "@subtitle security": {
+    "en": "Security",
+    "fr": "Sécurité"
+  },
+  "@subtitle services": {
+    "de": "Netzdienste",
+    "en": "Network services",
+    "fr": "Services réseau"
+  },
+  "dhcp.py": {
+    "de": "DHCP: dynamische Host-Konfiguration",
+    "en": "DHCP (Dynamic Host Configuration Protocol)",
+    "fr": "DHCP (Dynamic Host Configuration Protocol)"
+  },
+  "dns1.py": "DNS 1",
+  "@subtitle monitoring": {
+    "en": "Monitoring and logging",
+    "fr": "Supervision et journalisation"
+  },
+  "@subtitle automation": {
+    "en": "Automation and containers",
+    "fr": "Automatisation et conteneurs"
+  }
+}
