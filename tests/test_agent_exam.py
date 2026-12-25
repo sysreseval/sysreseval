@@ -534,6 +534,27 @@ class TestExamApi:
                 assert row['running_lab_name'] == rln2 and row['exam']['remaining'] is None
         run(go())
 
+    def test_flavor_answers_are_for_the_starts_that_are_no_exam(self, tmp_path):
+        """What the refusal of flavor answers with an exam must leave alone: the form of a lab
+        filled by its student, the values an instructor gives with a privileged start of
+        their own, and an exam project without any."""
+        async def go():
+            async with Harness(tmp_path, {'MOCK_FLAVOR_FORM': 'x'}) as h:
+                answers = {'nb': '2'}
+                rln = await h.started(ALICE, flavor_json=answers)
+                call = h.entries()[-1]
+                assert call['user_mode'] is True and call['argv'][-4:] == ['--flavor-json', json.dumps(answers), '--',
+                                                                         'sre/dhcp.py']
+                assert json.loads((h.pub / 'projects' / rln / '.private' / 'flavor.json').read_text()) == answers
+                rln = await h.started(PROF, flavor_json=answers, instructor_mode=True)
+                A.privileged_call(h.entries()[-1], ['start', '--instructor-mode', '--flavor-json', json.dumps(answers),
+                                                    '--', 'sre/dhcp.py'], 'prof')
+                assert json.loads((h.pub / 'projects' / rln / '.private' / 'flavor.json').read_text()) == answers
+                rln = await h.started(BOB, exam=exam_body())
+                A.privileged_call(h.entries()[-1], ['start', '--', 'sre/dhcp.py'], 'bob')
+                assert not (h.pub / 'projects' / rln / '.private' / 'flavor.json').exists()
+        run(go())
+
     def test_start_refusals(self, tmp_path):
         async def go():
             async with Harness(tmp_path) as h:
@@ -545,6 +566,16 @@ class TestExamApi:
                 assert 'preset' in await refused(400, flavor='hard')
                 assert 'exclusive' in await refused(400, flavor='hard', flavor_json={'a': 1}, exam=exam_body())
                 assert 'preset' in await refused(400, flavor='2x', exam=exam_body())
+                # an exam project takes no flavor answers: its start is privileged, and `sre start`
+                # lets the values of a privileged caller win over the flavor the directory of the
+                # lab gives it (the portal passes none: these are a student's).  Refused before
+                # anything is asked of sre
+                asked = len(h.entries())
+                for answers in ({'a': 1}, {}, 'hard', ['a'], 0, False):
+                    for lab in ('sre/dhcp.py', EXAM_LAB):
+                        error = await refused(400, lab=lab, flavor_json=answers, exam=exam_body())
+                        assert error == 'an exam project takes no flavor answers', (answers, lab)
+                assert len(h.entries()) == asked and not list((h.pub / 'projects').iterdir())
                 assert 'timezone' in await refused(400, exam=exam_body(started_at='2026-11-04T09:00:00'))
                 assert 'object' in await refused(400, exam='e1')
                 assert 'bad id' in await refused(400, exam={'id': ''})

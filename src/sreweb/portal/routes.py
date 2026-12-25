@@ -1967,6 +1967,10 @@ class Routes:
             binding = self._exam_binding(identity)
             if binding is not None and logged is not None:
                 logged.update(exam=binding[0].id)      # a refused start names the exam too
+                if body.get('flavor') is not None:
+                    # never taken (below): what a student sent with the start of an exam
+                    # project is told to who reads the log
+                    logged.update(flavor_ignored=1)
             self._exam_check(request, identity, lab=body['lab'])
             if binding is not None:
                 exam = binding[0]
@@ -1992,7 +1996,12 @@ class Routes:
             payload = {'lab': body['lab'], 'idle_timeout': self._idle_timeout(identity)}
             if engine is not None:
                 payload[START_ENGINE_KEY] = engine    # a privileged start on the agent, like the two modes below
-            if isinstance(body.get('flavor'), dict):
+            # The answers of the Flavor form of the lab.  Never for an exam project: its flavor
+            # is the preset the exam names, else the one the directory of the lab gives it, else
+            # the default of the lab.  The start of an exam project is privileged on the agent,
+            # where the values a caller gives win over all of those: a student who sent some
+            # with the start (no page does, an exam start never asks the form) chose the subject.
+            if exam_member is None and isinstance(body.get('flavor'), dict):
                 if len(json.dumps(body['flavor']).encode('utf-8')) > MAX_FLAVOR_JSON:
                     return json_error(400, f"the flavor answers are too big (at most {MAX_FLAVOR_JSON} bytes)")
                 payload['flavor_json'] = body['flavor']
@@ -2006,7 +2015,6 @@ class Routes:
                 preset = exam.flavor_of(identity.login, body['lab'])
                 if preset is not None:
                     payload['flavor'] = preset
-                    payload.pop('flavor_json', None)
                 payload['idle_timeout'] = self.cfg.exams.close_after    # counted from the end of the exam
 
             def on_result(obj: dict):

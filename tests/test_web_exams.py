@@ -14,6 +14,7 @@ import pytest
 aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
 import test_web_portal as P                                   # noqa: E402  (the harness of the portal)
+import test_agent_api as A                                    # noqa: E402  (the calls of the fake sre)
 import test_web_presentation as T                             # noqa: E402  (the fakes and the identities)
 from test_web_accessdb import FakeServer, Down, Broken, config as db_config   # noqa: E402
 from sreweb.config import ExamsConfig                         # noqa: E402
@@ -24,6 +25,7 @@ from sreweb.portal import examprojects as XP                  # noqa: E402
 from sreweb.portal import presentation as PR                  # noqa: E402
 from sreweb.portal.accessdb import HistoryError               # noqa: E402
 from sreweb.portal.accesslog import parse_line                # noqa: E402
+from sreweb.portal.routes import MAX_FLAVOR_JSON              # noqa: E402
 
 ALICE, BOB, CAROL, PROF = T.ALICE, T.BOB, T.CAROL, T.PROF      # alice, bob: INFO1; carol: INFO2
 run = T.run
@@ -1156,6 +1158,105 @@ class TestThroughThePortal:
                 assert [l['status'] for l in lines if l['event'] == 'exam_dismiss'] == ['200', '409']
                 denied = [l for l in lines if l['event'] == 'denied' and l['login'] == 'alice']
                 assert len(denied) >= 3
+        run(go())
+
+    def test_the_flavor_of_an_exam_project_is_never_the_browsers(self, tmp_path):
+        """A student of an exam sends a flavor with the start of an exam project (no page does:
+        the start of an exam project never asks the form of the lab).  That start is privileged
+        on the agent, where ``sre start`` lets the values a caller gives win over the flavor the
+        directory of the lab gives it and over its default: the portal passes none of them, the
+        project starts with what the exam says, and the line of the connection log tells it."""
+        async def go():
+            alice, bob, dave = (P.who(login, group='INFO1') for login in ('alice', 'bob', 'dave'))
+            carol, prof = P.who('carol', group='INFO2'), P.who('prof', groups=P.TEACHERS, group='INFO1')
+            chosen = {'marker': 'chosen-by-the-student'}
+            env = {'MOCK_FLAVOR_FORM': 'x', 'MOCK_FLAVOR_PRESETS': '["hard"]'}
+            # ten projects: the starts follow each other (a spare slot, web-tests notes)
+            async with harness(tmp_path, FakeExamsServer(), mock_env=env, host_over={'max_projects': 12}) as h:
+                spy = Spy(h.portal.relay)
+
+                def last_start() -> dict:
+                    """The last `sre start` of the fake sre: every start is awaited to its end."""
+                    calls = [json.loads(line) for line in (tmp_path / 'sre.log').read_text().splitlines()]
+                    return [call for call in calls if 'start' in call['argv']][-1]
+
+                def flavor_of(rln: str):
+                    """What the fake sre was given as the flavor of the project (None: nothing)."""
+                    file = h.pub / 'projects' / rln / '.private' / 'flavor.json'
+                    return json.loads(file.read_text()) if file.exists() else None
+
+                status, exam = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': {'groups': ['INFO1']}, 'duration': 90,
+                    'labs': [DHCP, {'lab': EXAM1, 'flavor': 'hard'}]})
+                assert status == 201, exam
+                xid = str(exam['id'])
+                for student in (alice, bob, dave):
+                    assert (await api(h, 'GET', '/api/exam', student))[1]['exam']['phase'] == 'starting'
+                # the lab the exam lists without a preset: nothing of the values reaches the agent
+                rln = await T.start_project(h, alice, lab=DHCP, flavor=chosen)
+                login, body = spy.starts[-1]
+                assert login == 'alice' and body['exam']['id'] == xid
+                assert 'flavor_json' not in body and 'flavor' not in body
+                A.privileged_call(last_start(), ['start', '--', DHCP], 'alice')
+                assert flavor_of(rln) is None
+                # the lab the exam lists with a preset: the preset, and nothing else
+                rln = await T.start_project(h, alice, lab=EXAM1, flavor=chosen)
+                body = spy.starts[-1][1]
+                assert body['flavor'] == 'hard' and 'flavor_json' not in body and body['exam']['id'] == xid
+                A.privileged_call(last_start(), ['start', '--set-flavor-name', 'hard', '--', EXAM1], 'alice')
+                assert flavor_of(rln) == {'@preset': 'hard'}
+                # the name of a preset in place of values: a student names none
+                rln = await T.start_project(h, bob, lab=DHCP, flavor='hard')
+                body = spy.starts[-1][1]
+                assert 'flavor_json' not in body and 'flavor' not in body
+                A.privileged_call(last_start(), ['start', '--', DHCP], 'bob')
+                assert flavor_of(rln) is None
+                # values too big for a start are not even measured: the exam project starts
+                rln = await T.start_project(h, bob, lab=EXAM1, flavor={'nb': 'x' * (MAX_FLAVOR_JSON + 1)})
+                body = spy.starts[-1][1]
+                assert body['flavor'] == 'hard' and 'flavor_json' not in body
+                assert flavor_of(rln) == {'@preset': 'hard'}
+                # the page of a student sends the lab alone (and a null is no flavor)
+                await T.start_project(h, dave, lab=DHCP)
+                assert 'flavor_json' not in spy.starts[-1][1] and 'flavor' not in spy.starts[-1][1]
+                await T.start_project(h, dave, lab=EXAM1, flavor=None)
+                assert spy.starts[-1][1]['flavor'] == 'hard' and 'flavor_json' not in spy.starts[-1][1]
+                # who the exam does not bind keeps the form of the lab: a student outside the
+                # audience, and an instructor, who is never bound, even listed in it
+                for headers, login in ((carol, 'carol'), (prof, 'prof')):
+                    assert (await api(h, 'GET', '/api/exam', headers))[1]['exam'] is None
+                    resp = await h.client.post('/api/projects', json={'lab': DHCP}, headers={**headers, **P.CSRF})
+                    assert json.loads((await resp.text()).splitlines()[-1])['status'] == 'flavor_form'
+                    # a name in place of values is no flavor for them either, as before: the
+                    # start goes on without one and ends on the form
+                    resp = await h.client.post('/api/projects', json={'lab': DHCP, 'flavor': 'hard'},
+                                               headers={**headers, **P.CSRF})
+                    assert resp.status == 200
+                    assert json.loads((await resp.text()).splitlines()[-1])['status'] == 'flavor_form'
+                    assert 'flavor_json' not in spy.starts[-1][1] and 'flavor' not in spy.starts[-1][1]
+                    rln = await T.start_project(h, headers, lab=DHCP, flavor=chosen)
+                    body = spy.starts[-1][1]
+                    assert body['flavor_json'] == chosen and 'exam' not in body and 'flavor' not in body
+                    call = last_start()
+                    assert call['user_mode'] is True and call['username'] == login
+                    assert call['argv'][-4:] == ['start', '--flavor-json', json.dumps(chosen), '--', DHCP][-4:]
+                    assert flavor_of(rln) == chosen
+                    # and the size of the values is still checked for them
+                    resp = await h.client.post('/api/projects', headers={**headers, **P.CSRF}, json={
+                        'lab': DHCP, 'flavor': {'nb': 'x' * (MAX_FLAVOR_JSON + 1)}})
+                    assert resp.status == 400 and 'too big' in (await resp.json())['error']
+                # the connection log: a flavor that was not taken is told, and only that
+                lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+                starts = [(l['login'], l['lab'], l.get('exam'), l.get('flavor_ignored'), l.get('result'), l['status'])
+                          for l in lines if l['event'] == 'start']
+                assert starts == [
+                    ('alice', DHCP, xid, '1', 'created', '200'), ('alice', EXAM1, xid, '1', 'created', '200'),
+                    ('bob', DHCP, xid, '1', 'created', '200'), ('bob', EXAM1, xid, '1', 'created', '200'),
+                    ('dave', DHCP, xid, None, 'created', '200'), ('dave', EXAM1, xid, None, 'created', '200'),
+                    ('carol', DHCP, None, None, 'flavor_form', '200'), ('carol', DHCP, None, None, 'flavor_form', '200'),
+                    ('carol', DHCP, None, None, 'created', '200'), ('carol', DHCP, None, None, None, '400'),
+                    ('prof', DHCP, None, None, 'flavor_form', '200'), ('prof', DHCP, None, None, 'flavor_form', '200'),
+                    ('prof', DHCP, None, None, 'created', '200'), ('prof', DHCP, None, None, None, '400')]
         run(go())
 
     def test_lead_window_and_countdown(self, tmp_path):

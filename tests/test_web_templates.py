@@ -2673,7 +2673,11 @@ class TestJavaScript:
             text = (JS / name).read_text(encoding='utf-8')
             assert "from './exam.js'" in text and "'sre-exam'" in text and "'/api/exam'" not in text, name
         projects = (JS / 'projects.js').read_text(encoding='utf-8')
-        assert 'prestart_at' in projects and 'flavorDialog(' in projects and 'http_status === 409' in projects
+        assert 'prestart_at' in projects and 'http_status === 409' in projects
+        # the automatic start of an exam lab names the lab and nothing else: an exam project
+        # never starts with a form of the lab (the Open page keeps it, below), so the page that
+        # starts them holds nothing of a flavor
+        assert "{json: {lab: lab.lab}}" in projects and 'flavor' not in projects.lower()
         assert 'closeButton.hidden = true' in (JS / 'project.js').read_text(encoding='utf-8')
         logout = (JS / 'logout.js').read_text(encoding='utf-8')
         assert 'project.exam' in logout

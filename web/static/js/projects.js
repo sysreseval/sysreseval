@@ -7,10 +7,11 @@
 // During an exam (exam.js: the `sre-exam` event and currentExam()) the portal lists the exam
 // projects only, their cards have no Close button and no Open link before the exam starts, and
 // the page starts the exam labs the student has no project of (one at a time, through the
-// usual POST /api/projects: the progress in #exam-progress, the Flavor form when the lab asks
-// one), from the pre-start instant of the countdown or as soon as the exam binds a student who
-// logs in later; when the exam starts (or once the single exam project is created during it,
-// or when time added after the end resumes the exam) the page opens it.
+// usual POST /api/projects: the progress in #exam-progress), from the pre-start instant of the
+// countdown or as soon as the exam binds a student who logs in later; when the exam starts (or
+// once the single exam project is created during it, or when time added after the end resumes
+// the exam) the page opens it.  The request names the lab and nothing else: an exam project
+// starts with what the exam and the directory of the lab say, never with a form of the lab.
 //
 // A student also gets a card per project of another student they take part in (the shared
 // projects: GET /api/shares, its `joined` list): Open, and Leave instead of Close — the project
@@ -21,7 +22,7 @@ import * as api from './api.js';
 import * as i18n from './i18n.js';
 import {_, format, resolveText} from './i18n.js';
 import {el, clear, toast, formatTimestamp} from './ui.js';
-import {projectUrl, ProgressBox, runCreation, flavorDialog} from './creation.js';
+import {projectUrl, ProgressBox, runCreation} from './creation.js';
 import {currentExam, isBound, serverNow} from './exam.js';
 import {personName} from './sharing_model.js';
 
@@ -46,7 +47,6 @@ let starting = false;        // an automatic start is in progress
 let nextTry = 0;             // ms: no automatic start before this time
 let jittered = false;        // the first automatic start waited its random delay
 let wakeTimer = null;        // the timer waking the automatic start at the pre-start instant
-let flavor = null;           // {lab, dialog} of the Flavor form of an automatic start
 let openWhenActive = false;  // the exam just started: open its single project
 
 function projectApi(project) {
@@ -259,12 +259,12 @@ function armWake() {
 
 // start the first missing exam lab (the next ones follow on the refreshes: the portal spaces
 // the starts of one user anyway); a 409 means another browser of the student did it
-async function autoStart(flavorAnswers = null, chosenLab = null) {
+async function autoStart() {
   if (starting || !mayStart()) {
     return;
   }
   const missing = missingLabs();
-  const lab = chosenLab || (missing.length ? missing[0] : null);
+  const lab = missing.length ? missing[0] : null;
   if (!lab || Date.now() < nextTry) {
     return;
   }
@@ -275,24 +275,16 @@ async function autoStart(flavorAnswers = null, chosenLab = null) {
     return;
   }
   starting = true;
-  const body = flavorAnswers ? {lab: lab.lab, flavor: flavorAnswers} : {lab: lab.lab};
   const label = format(_('Starting {lab} for the exam…'), {lab: resolveText(lab.title) || lab.lab});
-  const result = await runCreation(examProgress, label, 'POST', '/api/projects', {json: body});
+  const result = await runCreation(examProgress, label, 'POST', '/api/projects', {json: {lab: lab.lab}});
   starting = false;
   if (result.status === 'created') {
     examProgress.hide();
-    if (flavor) {
-      flavor.dialog.remove();
-      flavor = null;
-    }
     if (examActive() && exam.labs.length === 1) {
       window.location.assign(projectUrl(result.host, result.running_lab_name));
       return;
     }
     await refresh();
-  } else if (result.status === 'flavor_form' || result.status === 'flavor_error') {
-    examProgress.hide();
-    showFlavorForm(lab, result);
   } else if (result.http_status === 409) {
     examProgress.hide();       // another browser of the student started it: the next poll lists it
     nextTry = Date.now() + START_RETRY * 1000;
@@ -302,25 +294,6 @@ async function autoStart(flavorAnswers = null, chosenLab = null) {
     examProgress.showError(result.message || _('The start failed.'));
     examProgress.label.textContent = format(_('Next attempt in {n} s'), {n: Math.ceil(wait)});
   }
-}
-
-// the Flavor form a lab asks before starting: the chunks of the result (first time), or the
-// same form again with the error message of a refused flavor (the values are kept)
-function showFlavorForm(lab, result) {
-  if (!flavor || flavor.lab !== lab.lab || result.status === 'flavor_form') {
-    if (flavor) {
-      flavor.dialog.remove();
-    }
-    const dialog = flavorDialog(result, {
-      onSubmit: (answers) => autoStart(answers, lab),
-      onCancel: () => {
-        nextTry = Date.now() + START_RETRY * 1000;   // the form comes back at the next attempt
-      },
-    });
-    flavor = {lab: lab.lab, dialog};
-  }
-  flavor.dialog.setError(result.status === 'flavor_error' ? (result.message || _('This flavor is not allowed.')) : '');
-  flavor.dialog.show();
 }
 
 // the exam just started: its single project is opened (several: the cards stay)

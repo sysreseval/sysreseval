@@ -450,7 +450,9 @@ session and the request following a logout opens another one. The other events:
   answered they had no room before the one of `host` was asked (`no_room=a01,a03`: the project
   started on a third host, or on none when `result=full`); `left=1` when the page left before
   the end of the start (the browser was closed: the project is started all the same, *A page
-  that leaves while its project starts* in *A pool of workstations*);
+  that leaves while its project starts* in *A pool of workstations*); `flavor_ignored=1` when
+  a student bound by an exam sent a flavor with the request, which an exam project never takes
+  (*The flavor of an exam project* in *Exams*: no page of the site sends one);
 - `project_open` / `project_close`: the project page, open as long as its events WebSocket is
   (`duration` in seconds, `code`: the WebSocket close code; `view=instructor` for the instructor
   view); `terminal_open` / `terminal_close` (`device`, `join`: the session joined, `private`)
@@ -1350,7 +1352,8 @@ the web site. An exam is a title, an **audience** (logins and/or groups of any k
 Groups page: a department, a directory group, a custom group), the **labs** to do (the exam-only
 labs, whose names hold `_EXAM_`, `_OLD_`, `_DRAFT_`, `_TESTS_` or `_HIDDEN_`, are offered here and nowhere
 else; each lab may name a preset of its `Flavor` class, as `sre set-exam --labs lab:preset`
-does, and a lab without one starts with the flavor its directory gives it, if any), a **duration** and/or a **window** (`start_after`, `end_before`; no start time = the exam
+does, and a lab without one starts with the flavor its directory gives it, if any, else with
+its default flavor: see *The flavor of an exam project* below), a **duration** and/or a **window** (`start_after`, `end_before`; no start time = the exam
 starts when created, for each student as soon as they log in), two delays before the start — the
 **lead** (the other projects of the students are hidden and a countdown appears) and the
 **pre-start** (their exam projects are started in the background) —, the **networks** the
@@ -1373,8 +1376,8 @@ What a student sees, in order:
 - **waiting** (the lead window, 10 min by default): a bar on every page counts down to the
   start; their other projects are hidden and refused (the Open page too); from the pre-start
   (5 min before) their Projects page starts the exam projects in the background, one at a time
-  (the start slot and the placement of a normal start; a lab asking a flavor form shows it), and
-  shows them without an Open link.
+  (the start slot and the placement of a normal start; no Flavor form is shown, even for a lab
+  that asks one at a normal start), and shows them without an Open link.
 - **starting**: the start passed (or the exam has no start time), the exam projects are being
   started; the clock of the student starts when every lab of theirs has a running project.
 - **active**: the countdown to their end; the Projects page lists the exam projects alone (a
@@ -1398,6 +1401,19 @@ What a student sees, in order:
 - A student connecting from an address outside the networks of their exam gets the bar in red
   naming their address, and no project at all (neither the exam's nor the others) while the exam
   binds them.
+
+**The flavor of an exam project.** An exam project starts with the preset the exam names for its
+lab; without one, with the flavor the directory of the lab gives it (the option `"@flavors"` of
+its `titles.json`, see *The flavor and the attributes of a lab in its directory* in
+[Lab Authoring](lab-authoring.md)); without that either, with the default flavor of the lab.
+The Flavor form of the lab is never shown for it and nothing a browser sends is taken: the
+start of an exam project is a privileged one on the host, where values given with a start win
+over the flavor of the directory, so the portal passes none. A student who sends a flavor with
+the start of an exam project (by hand: the pages send the lab alone) gets the project every
+other student gets, and the `start` line of the connection log says `flavor_ignored=1`. One
+limit: a project of the lab that the student started **before** the exam, with the form of the
+lab, is still taken as their exam project when the lab is not an exam-only one; an exam whose
+subject must be the same for everybody lists exam-only labs.
 
 A student in several exams at once follows the one started first. The phases are pushed to the
 open pages through the presence socket (`{"t": "exam", "id", "phase"}`: the pages read
@@ -1566,7 +1582,8 @@ The agents: an exam project is started by the portal with an `exam` object (`POS
 the id and title of the exam, the start and end of the student's clock once known, the
 evaluation interval, `record_sessions`) and a privileged `sre start` run under the student's
 login (`LOGNAME`), which accepts the exam-only labs and the flavor presets
-(`--set-flavor-name`); the agent keeps the object in the project's state file and in the rows of
+(`--set-flavor-name`); the answers of a Flavor form (`flavor_json`) are refused together with
+an `exam` object (400, `an exam project takes no flavor answers`); the agent keeps the object in the project's state file and in the rows of
 its listings (`exam`), evaluates the project at the interval of the exam once its clock runs,
 never reaps it before the end, refuses the owner's states, close and self-evaluations during the
 exam (but the number the lab allows, `max_self_grades_in_exam`: `exam_self_evals`, `{max, used,

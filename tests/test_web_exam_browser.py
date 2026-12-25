@@ -59,6 +59,20 @@ LOGO = "!document.getElementById('no-project').hidden"
 OPEN_LINK_HIDDEN = ("(() => { const a = document.querySelector('a[href=\"/open\"]'); "
                     "return a === null || getComputedStyle(a).display === 'none'; })()")
 ON_PROJECT_PAGE = "window.location.pathname.startsWith('/projects/a01/')"
+# every dialog put in the page from now on is noted in window.__dialogs (its classes)
+WATCH_DIALOGS = """(() => {
+    window.__dialogs = [];
+    new MutationObserver((records) => {
+        for (const record of records) {
+            for (const node of record.addedNodes) {
+                if (node.nodeType === 1 && (node.matches('dialog') || node.querySelector('dialog'))) {
+                    window.__dialogs.push(node.className || node.tagName);
+                }
+            }
+        }
+    }).observe(document.documentElement, {childList: true, subtree: true});
+    return true;
+})()"""
 ON_PROJECTS_PAGE = "window.location.pathname === '/projects'"
 TABS = "[...document.querySelectorAll('#tabbar [role=tab]')].map((b) => b.dataset.tab)"
 TABBAR_SHOWN = "!document.getElementById('tabbar').hidden && document.querySelectorAll('#tabbar [role=tab]').length > 0"
@@ -243,6 +257,41 @@ class TestStudentFlow:
                 assert [(l.get('lab'), l.get('exam'), l['status']) for l in starts] == [(SSH, None, '200'),
                                                                                        (DHCP, str(xid), '200')]
                 assert [l['status'] for l in lines if l['event'] == 'exam_dismiss'] == ['200']
+        run(go())
+
+    def test_a_lab_with_a_form_is_started_without_it(self, tmp_path):
+        """The lab of the exam asks a Flavor form when a student starts it.  As an exam project
+        it is started by the page like any other: the page names the lab alone, no dialog is
+        ever shown, and sre is given no flavor (the project starts with what the exam and the
+        directory of the lab say)."""
+        async def go():
+            async with student_browser(tmp_path, mock_env={'MOCK_FLAVOR_FORM': 'x'}) as (h, browser, url):
+                # outside an exam the lab does ask its form
+                resp = await h.client.post('/api/projects', json={'lab': DHCP}, headers={**ALICE, **P.CSRF})
+                assert json.loads((await resp.text()).splitlines()[-1])['status'] == 'flavor_form'
+                page = await browser.page(url + '/projects')
+                await page.wait_for(CARDS_LOADED, what="the cards")
+                assert await page.evaluate(WATCH_DIALOGS)
+                spy = X.Spy(h.portal.relay)
+                # the exam in 14 s, its project started 9 s before: the page stays on the cards
+                exam = await create_exam(h, start_after=time.time() + 14, lead=0.5, pre_start=0.15)
+                seen = await page.wait_for(f"({CARDS}.length === 1 && {CARDS}[0].exam) ? {CARDS}[0] : null",
+                                           START_WAIT, what="the automatic start")
+                rln = seen['rln']
+                assert '@@@sre@dhcp.py@@@alice' in rln
+                assert await page.evaluate("window.__dialogs") == []
+                assert await page.evaluate("document.querySelectorAll('dialog').length") == 0
+                login, body = spy.starts[-1]
+                assert login == 'alice' and body['exam']['id'] == str(exam['id'])
+                assert 'flavor_json' not in body and 'flavor' not in body
+                calls = [json.loads(line) for line in (tmp_path / 'sre.log').read_text().splitlines()]
+                start = [call for call in calls if 'start' in call['argv']][-1]
+                assert start['argv'] == ['start', '--', DHCP] and start['user_mode'] is False
+                assert not (h.pub / 'projects' / rln / '.private' / 'flavor.json').exists()
+                assert js_errors(page) == [], page.errors
+                starts = [l for l in access_lines(tmp_path) if l['event'] == 'start']
+                assert [(l.get('exam'), l.get('result'), l.get('flavor_ignored')) for l in starts] == [
+                    (None, 'flavor_form', None), (str(exam['id']), 'created', None)]
         run(go())
 
 

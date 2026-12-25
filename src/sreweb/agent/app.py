@@ -1095,6 +1095,13 @@ class Agent:
                 raise AccessError(400, "a flavor preset needs an exam, the instructor mode or the debug mode")
             if flavor is not None:
                 raise AccessError(400, "flavor and flavor_json are exclusive")
+        # The flavor of an exam project is a preset the exam names, the one the directory of the
+        # lab gives it, or the default of the lab: never values.  The start of an exam project
+        # is privileged, and `sre start` lets the values of a privileged caller win over all of
+        # those; the portal passes none (it drops what the browser of a student sends), so
+        # values here are a student's that an older portal let through.
+        if exam is not None and flavor is not None:
+            raise AccessError(400, "an exam project takes no flavor answers")
         labs = await (self.all_labs(identity.login) if exam is not None or debug_project else self.labs(identity.login))
         if lab not in self._lab_names(labs):
             raise AccessError(404, f"unknown lab {lab}")
