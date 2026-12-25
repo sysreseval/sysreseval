@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from SRE import params
+from SRE import hint_penalties, params
 from SRE.form_spec import form_fields
 from SRE.informations import resolve_informations, resolve_text
 from SRE.instructor_text import HINT_CLASS, has_instructor, hint_levels, keep_fragments, markdown_to_html
@@ -250,10 +250,11 @@ def _outputs(model):
 
 
 def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, answers=None, outputs=None,
-              hints=(), **model_options):
+              hints=(), penalties=None, **model_options):
     """Multi-pass grade() like run_tests(), the probes answered by the model of *done* (or by *outputs*): returns
     (grade, net_scheme).  The answers: *answers* when given, else the cheat answers of `final` (none with cheat=False).
-    *hints*: the hints taken, as load_hints() reads them from the log of the project."""
+    *hints*: the hints taken, as load_hints() reads them from the log of the project; *penalties*: what they cost,
+    as a titles.json may say it (`hint_penalties`)."""
     outputs = outputs or _outputs(Model(lab, data, **model_options, **done))
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
@@ -265,6 +266,8 @@ def _simulate(lab, data, tmp_pub_dir, done, instructor_mode=False, cheat=True, a
     ns = lab.NetScheme(data=data, running_lab_name=name)
     grade = lab.Grade(net_scheme=ns)
     grade._hints = [dict(entry) for entry in hints]
+    if penalties is not None:
+        grade._hint_penalties = hint_penalties.parse(penalties)
     keys, step = None, 1
     while True:
         grade.reset_before_grade()
@@ -986,6 +989,60 @@ def test_the_hints_are_free(lab, data, tmp_pub_dir, hinted):
         every, _ = _simulate(lab, data, tmp_pub_dir, done, hints=taken)
         assert every.hints_used() == 57 and without.hints_used() == 0
         assert _grades(every) == _grades(without)
+        every.compute_total()
+        assert all(e.hint_penalty is None for e in every.get_grade_list())
+
+
+# {part: (hash of its heading, {hash of a question: the grade elements of that question})}
+QUESTIONS_OF_THE_ELEMENTS = {
+    1: ("66069fbd702c5c26", {"1d9ae08ec217d66e": ["q_without_nat_typed", "q_without_nat"],
+                             "a6c83e62075f47e5": ["masquerade", "masquerade_scope"],
+                             "3aec57008bec44b2": ["q_masquerade_typed", "q_masquerade"]}),
+    2: ("d6ecc0e9e8857044", {"42fbd7f3106002eb": ["static_in"],
+                             "aae41ac981743fe6": ["static_out", "static_scope", "q_static_typed", "q_static"]}),
+    3: ("386886d49bcfb511", {"a49656c054ec64d3": ["port_forward", "q_publish"],
+                             "4f2f7e000c9aae6a": ["router_itself"],
+                             "b0aadb90bc8a4d54": ["hairpin", "hairpin_scope", "q_hairpin"]}),
+    4: ("1d9dee0d16ba006a", {"2a8dcad3638876a9": ["load_balancing", "q_balancing_typed", "q_balancing"]}),
+    5: ("d38cb0fd9a10b74a", {"9f9dd3104b034140": ["redirect", "redirect_lan_only", "q_proxy"],
+                             "6683204a2c1f3a2f": ["proxy_exception", "q_exception_typed", "q_exception"]}),
+    6: ("c4e4af64c09d7e1c", {"d1bcefc3caf82168": ["q_intrusion_typed", "q_intrusion"],
+                             "86b6ad42d24aa94e": ["forward_policy", "intrusion_blocked", "lan_out", "published_kept",
+                                                  "q_forward"]}),
+}
+
+
+def test_an_element_names_the_heading_of_its_part_and_its_question(hinted):
+    grade, _, questions = hinted
+    links = {str(link['title']): (link['named'], link['questions']) for link in grade.hint_penalty_links()}
+    assert links == {element: (True, (heading, question))
+                     for heading, of_the_part in QUESTIONS_OF_THE_ELEMENTS.values()
+                     for question, elements in of_the_part.items() for element in elements}
+    # no question with hints is left out
+    assert {h for _, named in links.values() for h in named} == {q.question_hash for q in questions}
+
+
+def _taken(question, level):
+    return [{"question": question, "level": n, "at": "2026-12-25T10:00:00+01:00"} for n in range(1, level + 1)]
+
+
+@pytest.mark.parametrize('n', sorted(QUESTIONS_OF_THE_ELEMENTS))
+def test_where_hints_cost_points_a_heading_costs_on_its_whole_part(lab, data, tmp_pub_dir, n):
+    heading, of_the_part = QUESTIONS_OF_THE_ELEMENTS[n]
+    question, elements = list(of_the_part.items())[-1]
+    # (hints taken, {element: the percentage they cost}); two questions of one element add up
+    for hints, expected in (
+            (_taken(heading, 3), {e: 40 for named in of_the_part.values() for e in named}),
+            (_taken(question, 1), {e: 20 for e in elements}),
+            (_taken(heading, 2) + _taken(question, 1),
+             {e: 50 if e in elements else 30 for named in of_the_part.values() for e in named})):
+        grade, _ = _simulate(lab, data, tmp_pub_dir, DONE, hints=hints, penalties=["20%", "30%", "40%"])
+        grade.compute_total()
+        costs = {str(e.title): e.hint_penalty["exo"] for e in grade.get_grade_list()}
+        assert {title: cost["value"] for title, cost in costs.items() if cost["value"]} == expected
+        assert sum(cost["points"] for cost in costs.values()) == pytest.approx(
+            sum(e.grade * expected.get(str(e.title), 0) / 100 for e in grade.get_grade_list()))
+        assert _total(grade) == 100         # the grade obtained is not changed
 
 
 def _consistent_tables(html):

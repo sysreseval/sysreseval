@@ -1631,6 +1631,10 @@ Barème de la partie : `masquerade` 6, `masquerade_scope` 3, formulaires `q_with
 `q_without_nat` 1, `q_masquerade_typed` 3 et `q_masquerade` 1.
 """).format(conf=ns.reference_conf("r1"))),
         )
+        # The hints of the heading of a part are about the whole part (its level 3 gives all the rules): each
+        # grade element names the heading of its part and its own question, for a directory whose titles.json
+        # makes the hints cost points (hint_penalties).  In this lab they are free.
+        heading1 = self.last_question_hash
 
         q11_answers = {"src_seen": str(host["pc1"]), "curl_code": "28"}
         q11 = self.question_form(
@@ -1700,11 +1704,13 @@ répondre à une adresse privée. `curl` attend ses 5 secondes : `code 28`.
             title=no_tr("q_without_nat_typed"), max_grade=1, grade_part=part1,
             grade=int(_same_ip(q11.get("src_seen"), host["pc1"])),
             description=tr("sans traduction : l'adresse source des paquets que reçoit ext1"),
+            hints=[heading1, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_without_nat"), max_grade=1, grade_part=part1, scope=CHOICE_SCOPE,
             grade=int(_is_int(q11.get("curl_code"), 28)),
             description=tr("sans traduction : ext1 ne peut pas répondre"),
+            hints=[heading1, self.last_question_hash],
         )
 
         self.question_dummy(
@@ -1791,11 +1797,13 @@ sans aucun critère, qui traduit aussi ce qui entre (`pc1` voit alors `ext2` sou
         self.add_grade_element(
             title=no_tr("masquerade"), max_grade=6, grade_part=part1, grade=6 * int(masquerade),
             description=tr("pc1 sort vers Internet sous l'adresse publique de r1"),
+            hints=[heading1, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("masquerade_scope"), max_grade=3, grade_part=part1,
             grade=3 * int(masquerade and inbound_kept),
             description=tr("ce qui entre dans lan1 n'est pas traduit (compté avec le masquerade)"),
+            hints=[heading1, self.last_question_hash],
         )
 
         q13_answers = {"client_ip": str(wan[1]), "src_lan": str(host["pc1"]), "src_wan": str(wan[1]),
@@ -1871,11 +1879,13 @@ paquet, est inscrite dans l'entrée de la connexion, et les réponses sont tradu
             grade=int(_same_ip(q13.get("client_ip"), wan[1])) + int(_same_ip(q13.get("src_lan"), host["pc1"]))
                   + int(_same_ip(q13.get("src_wan"), wan[1])),
             description=tr("la traduction observée : ce que voit ext1, le paquet des deux côtés de r1"),
+            hints=[heading1, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_masquerade"), max_grade=1, grade_part=part1, scope=CHOICE_SCOPE,
             grade=int(_norm(q13.get("return_rule")) == "none"),
             description=tr("la traduction observée : le retour"),
+            hints=[heading1, self.last_question_hash],
         )
 
         # =====================================================================
@@ -1933,6 +1943,7 @@ Barème de la partie : `static_in` 5, `static_out` 5, `static_scope` 2, formulai
 `q_static_typed` 2 et `q_static` 1.
 """).format(conf=ns.reference_conf("r2"))),
         )
+        heading2 = self.last_question_hash
 
         self.question_dummy(
             section=self.section(1),
@@ -2007,6 +2018,7 @@ ce qui vise `{wan}`) ; la règle écrite dans la chaîne `postrouting`.
         self.add_grade_element(
             title=no_tr("static_in"), max_grade=5, grade_part=part2, grade=5 * int(static_in),
             description=tr("la seconde adresse publique de r2 mène à srv2"),
+            hints=[heading2, self.last_question_hash],
         )
 
         q22_answers = {"client_srv2": str(public2), "client_pc2": str(wan[2]),
@@ -2110,20 +2122,24 @@ celle de la chaîne donnée : elle ne décide pas non plus.
         self.add_grade_element(
             title=no_tr("static_out"), max_grade=5, grade_part=part2, grade=5 * int(static_out),
             description=tr("srv2 sort vers Internet sous la seconde adresse publique de r2"),
+            hints=[heading2, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("static_scope"), max_grade=2, grade_part=part2, grade=2 * int(static_out and others_kept),
             description=tr("pc2 sort toujours sous l'adresse principale de r2 (compté avec la sortie de srv2)"),
+            hints=[heading2, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_static_typed"), max_grade=2, grade_part=part2,
             grade=int(_same_ip(q22.get("client_srv2"), public2)) + int(_same_ip(q22.get("client_pc2"), wan[2])),
             description=tr("NAT statique : les adresses vues par ext1"),
+            hints=[heading2, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_static"), max_grade=1, grade_part=part2, scope=CHOICE_SCOPE,
             grade=int(_same_ip(q22.get("client_appended"), wan[2])),
             description=tr("NAT statique : l'effet de l'ordre des règles"),
+            hints=[heading2, self.last_question_hash],
         )
 
         # =====================================================================
@@ -2179,6 +2195,7 @@ Barème de la partie : `port_forward` 6, `router_itself` 4, `hairpin` 6, `hairpi
 formulaires `q_publish` 2 et `q_hairpin` 2.
 """).format(conf=ns.reference_conf("r3"))),
         )
+        heading3 = self.last_question_hash
 
         q31_answers = {"server_ip": str(host["web3"]), "client_ip": str(ext2)}
         q31 = self.question_form(
@@ -2265,11 +2282,13 @@ Pièges : la règle écrite dans une chaîne `postrouting` (`nft` refuse `dnat` 
         self.add_grade_element(
             title=no_tr("port_forward"), max_grade=6, grade_part=part3, grade=6 * int(port_forward),
             description=tr("d'Internet, le port {port} de r3 mène au port 80 de web3").format(port=FWD_PORT),
+            hints=[heading3, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_publish"), max_grade=2, grade_part=part3,
             grade=int(_same_ip(q31.get("server_ip"), host["web3"])) + int(_same_ip(q31.get("client_ip"), ext2)),
             description=tr("redirection de port : le serveur qui répond et le client qu'il voit"),
+            hints=[heading3, self.last_question_hash],
         )
 
         self.question_dummy(
@@ -2334,6 +2353,7 @@ Pièges : `iifname` dans la règle ; croire que la chaîne `prerouting` suffit.
         self.add_grade_element(
             title=no_tr("router_itself"), max_grade=4, grade_part=part3, grade=4 * int(router_itself),
             description=tr("r3 lui-même atteint web3 par son adresse publique (chaîne nat du hook output)"),
+            hints=[heading3, self.last_question_hash],
         )
 
         q33_answers = {"reply_src": str(host["web3"]), "client_after": str(gw[3])}
@@ -2450,15 +2470,18 @@ par habitude (ces connexions sortent par `eth0`).
         self.add_grade_element(
             title=no_tr("hairpin"), max_grade=6, grade_part=part3, grade=6 * int(hairpin),
             description=tr("une machine de lan3 atteint web3 par l'adresse publique de r3 (hairpin)"),
+            hints=[heading3, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("hairpin_scope"), max_grade=2, grade_part=part3, grade=2 * int(hairpin and internet_kept),
             description=tr("web3 voit toujours les clients d'Internet sous leur adresse (compté avec le hairpin)"),
+            hints=[heading3, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_hairpin"), max_grade=2, grade_part=part3,
             grade=int(_same_ip(q33.get("reply_src"), host["web3"])) + int(_same_ip(q33.get("client_after"), gw[3])),
             description=tr("hairpin : d'où vient la réponse sans traduction de source, ce que voit web3 ensuite"),
+            hints=[heading3, self.last_question_hash],
         )
 
         # =====================================================================
@@ -2504,6 +2527,7 @@ la règle `{rule}`.
 Barème de la partie : `load_balancing` 9, formulaires `q_balancing_typed` 1 et `q_balancing` 2.
 """).format(conf=ns.reference_conf("r4"))),
         )
+        heading4 = self.last_question_hash
 
         q41_answers = {"answers_web4a": str(LB_REQUESTS // 2), "client_ip": str(ext2),
                        "failed_requests": str(LB_REQUESTS // 2)}
@@ -2620,17 +2644,20 @@ même serveur et ne rapporte que 4 points sur 9, comme un simple `dnat to {web4a
             title=no_tr("load_balancing"), max_grade=9, grade_part=part4,
             grade=(9 if len(answering) == 2 else 4 * len(answering)),
             description=tr("les connexions au port {port} de r4 sont réparties entre web4a et web4b").format(port=VIP_PORT),
+            hints=[heading4, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_balancing_typed"), max_grade=1, grade_part=part4,
             grade=int(_same_ip(q41.get("client_ip"), ext2)),
             description=tr("répartition de charge : CLIENT_IP vu par web4b"),
+            hints=[heading4, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_balancing"), max_grade=2, grade_part=part4, scope=CHOICE_SCOPE,
             grade=int(_is_int(q41.get("answers_web4a"), LB_REQUESTS // 2))
                   + int(_is_int(q41.get("failed_requests"), LB_REQUESTS // 2)),
             description=tr("répartition de charge : la part de web4a, et les requêtes perdues quand web4b est en panne"),
+            hints=[heading4, self.last_question_hash],
         )
 
         # =====================================================================
@@ -2689,6 +2716,7 @@ Barème de la partie : `redirect` 6, `redirect_lan_only` 2, `proxy_exception` 5,
 `q_proxy` 3, `q_exception_typed` 1 et `q_exception` 1.
 """).format(conf=ns.reference_conf("r5"))),
         )
+        heading5 = self.last_question_hash
 
         q51_answers = {"client_before": str(wan[5]), "server_ip": str(gw[5]), "server_port": str(PROXY_PORT)}
         q51 = self.question_form(
@@ -2774,16 +2802,19 @@ alors `SERVER=proxy` en visant `{wan}`) ; `oifname` n'a pas de sens en `prerouti
         self.add_grade_element(
             title=no_tr("redirect"), max_grade=6, grade_part=part5, grade=6 * int(redirect),
             description=tr("le HTTP qui sort de lan5 est remis au proxy de r5"),
+            hints=[heading5, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("redirect_lan_only"), max_grade=2, grade_part=part5, grade=2 * int(redirect and wan_spared),
             description=tr("le port 80 du côté d'Internet n'est pas remis au proxy (compté avec la redirection)"),
+            hints=[heading5, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_proxy"), max_grade=3, grade_part=part5,
             grade=int(_same_ip(q51.get("client_before"), wan[5])) + int(_same_ip(q51.get("server_ip"), gw[5]))
                   + int(_is_int(q51.get("server_port"), PROXY_PORT)),
             description=tr("proxy transparent : qui répond avant et après la redirection"),
+            hints=[heading5, self.last_question_hash],
         )
 
         q52_answers = {"appended_server": "proxy", "admin_server": "ext1"}
@@ -2880,16 +2911,19 @@ Piège : une règle `accept` sans `ip saddr {admin}`, en tête de la chaîne : p
         self.add_grade_element(
             title=no_tr("proxy_exception"), max_grade=5, grade_part=part5, grade=5 * int(redirect and admin_spared),
             description=tr("le HTTP du poste admin échappe au proxy (compté avec la redirection)"),
+            hints=[heading5, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_exception_typed"), max_grade=1, grade_part=part5,
             grade=int(_norm(q52.get("admin_server")) == "ext1"),
             description=tr("exception au proxy : qui répond à admin"),
+            hints=[heading5, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_exception"), max_grade=1, grade_part=part5, scope=CHOICE_SCOPE,
             grade=int(_norm(q52.get("appended_server")) == "proxy"),
             description=tr("exception au proxy : qui répond à admin quand la règle accept est en fin de chaîne"),
+            hints=[heading5, self.last_question_hash],
         )
 
         # =====================================================================
@@ -2947,6 +2981,7 @@ Barème de la partie : `forward_policy` 2, `intrusion_blocked` 5, `lan_out` 3, `
 formulaires `q_intrusion_typed` 1, `q_intrusion` 1 et `q_forward` 2.
 """).format(conf=ns.reference_conf("r6"))),
         )
+        heading6 = self.last_question_hash
 
         q61_answers = {"intruder_server": "intranet", "intruder_client": str(ext2)}
         q61 = self.question_form(
@@ -3021,11 +3056,13 @@ la concerne pas, elle repart telle quelle. `curl` renvoie `SERVER=intranet`, `SE
             title=no_tr("q_intrusion_typed"), max_grade=1, grade_part=part6,
             grade=int(_norm(q61.get("intruder_server")) == "intranet"),
             description=tr("un voisin qui s'ajoute une route : le serveur qui lui répond"),
+            hints=[heading6, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_intrusion"), max_grade=1, grade_part=part6, scope=CHOICE_SCOPE,
             grade=int(_same_ip(q61.get("intruder_client"), ext2)),
             description=tr("le service interne voit ce voisin sous sa propre adresse : rien n'a été traduit"),
+            hints=[heading6, self.last_question_hash],
         )
 
         q62_answers = {"forward_daddr": str(host["srv6"]), "forward_dport": "80"}
@@ -3128,25 +3165,30 @@ réponse ne passe) ; ouvrir le port {fwd} dans le filtre (la chaîne `forward` n
         self.add_grade_element(
             title=no_tr("forward_policy"), max_grade=2, grade_part=part6, grade=2 * int(forward_drop),
             description=tr("une chaîne forward de type filter dont la politique est drop"),
+            hints=[heading6, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("intrusion_blocked"), max_grade=5, grade_part=part6, grade=5 * int(intrusion_blocked),
             description=tr("le voisin qui a une route n'atteint plus le service interne de srv6, ni son ping (compté quand une "
                            "connexion qui doit traverser r6 passe)"),
+            hints=[heading6, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("lan_out"), max_grade=3, grade_part=part6, grade=3 * int(intrusion_blocked and lan_out),
             description=tr("srv6 accède toujours à Internet (compté une fois l'intrusion bloquée)"),
+            hints=[heading6, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("published_kept"), max_grade=4, grade_part=part6,
             grade=4 * int(intrusion_blocked and published),
             description=tr("le service publié répond toujours à Internet (compté une fois l'intrusion bloquée)"),
+            hints=[heading6, self.last_question_hash],
         )
         self.add_grade_element(
             title=no_tr("q_forward"), max_grade=2, grade_part=part6,
             grade=int(_same_ip(q62.get("forward_daddr"), host["srv6"])) + int(_is_int(q62.get("forward_dport"), 80)),
             description=tr("ce que voit la chaîne forward pour le service publié : adresse et port de destination"),
+            hints=[heading6, self.last_question_hash],
         )
 
 
