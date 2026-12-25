@@ -219,6 +219,29 @@ REPORT_HOSTS_TRIED = 3
 #: (Linux caps one at 128 KiB): refused here with a 400, before the relay, above this.
 MAX_FLAVOR_JSON = 64 << 10
 
+#: The most a sign-in request may carry, in bytes: a login, a password, a display name and a
+#: language fit many times.  Anybody may send one, so its body is read and parsed here, bounded,
+#: by nothing of the HTTP library: its form parser took a time that grew with the square of the
+#: number of fields (up to ``client_max_size``, 1 MiB), during which the portal served nobody.
+LOGIN_BODY_LIMIT = 8 << 10
+#: The fields a sign-in form may hold: more is no form of the site.
+LOGIN_MAX_FIELDS = 16
+FORM_TYPE = 'application/x-www-form-urlencoded'
+MULTIPART_TYPE = 'multipart/form-data'
+#: The ``reason`` of the ``login_failed`` line of a sign-in request over ``LOGIN_BODY_LIMIT``.
+LOGIN_TOO_LARGE = 'too_large'
+
+
+def form_fields(body: bytes) -> dict:
+    """The fields of a URL-encoded form: the first value of a field sent several times, empty
+    values kept.  ``ValueError`` for more than ``LOGIN_MAX_FIELDS`` fields."""
+    fields: dict = {}
+    for name, value in urllib.parse.parse_qsl(body.rstrip().decode('utf-8', 'replace'), keep_blank_values=True,
+                                              max_num_fields=LOGIN_MAX_FIELDS):
+        fields.setdefault(name, value)
+    return fields
+
+
 #: Why a sign-in fails, by code (the ``reason`` of the ``login_failed`` lines of the connection
 #: log too): the status and message of the JSON API.  The form redirects to ``/login?error=<code>``
 #: and ``login.html`` shows its own text for the code, never a text taken from the URL (a link
@@ -694,10 +717,47 @@ class Routes:
         self.access.login(request, identity, self.cfg.auth.mode)
         return identity
 
+    async def _small_body(self, request, limit: int) -> bytes | None:
+        """The body of *request* when it holds at most *limit* bytes, else ``None``: told by the
+        length the request declares, before anything of it is read, and otherwise (a body sent
+        in chunks) once ``limit + 1`` bytes have come."""
+        declared = request.content_length
+        if declared is not None and declared > limit:
+            return None
+        body = bytearray()
+        while len(body) <= limit:
+            chunk = await request.content.read(limit + 1 - len(body))
+            if not chunk:
+                return bytes(body)
+            body += chunk
+        return None
+
+    def _login_too_large(self, request):
+        """The answer to a sign-in request over ``LOGIN_BODY_LIMIT``: 413, noted in the
+        connection log; it is no sign-in attempt (nothing of it was read as a login), and the
+        connection is closed after the answer, with what was not read."""
+        self.access.login_failed(request, '-', LOGIN_TOO_LARGE)
+        message = "the sign-in request is too large"
+        if strip_base(request.path, self.cfg.base_path).startswith('/api/'):
+            response = json_error(413, message)
+        else:
+            response = web.Response(status=413, text=message)
+        response.force_close()
+        return response
+
     async def login_form(self, request):
-        data = await request.post()
+        if request.content_type == MULTIPART_TYPE:
+            return web.Response(status=415, text="the sign-in form is sent URL-encoded")
+        body = await self._small_body(request, LOGIN_BODY_LIMIT)
+        if body is None:
+            return self._login_too_large(request)
         try:
-            identity = await self._authenticate(request, dict(data))
+            # a body of another type holds no field, as before
+            data = form_fields(body) if request.content_type in ('', FORM_TYPE) else {}
+        except ValueError:
+            return web.Response(status=400, text="too many fields in the sign-in form")
+        try:
+            identity = await self._authenticate(request, data)
         except LoginRefused as e:
             raise web.HTTPFound(self._url('/login?' + urllib.parse.urlencode({'error': e.code})))
         except PoolError:
@@ -848,9 +908,12 @@ class Routes:
                                   'languages': self.cfg.languages})
 
     async def api_login(self, request):
+        body = await self._small_body(request, LOGIN_BODY_LIMIT)
+        if body is None:
+            return self._login_too_large(request)
         try:
-            data = await request.json()
-        except ValueError:
+            data = json.loads(body.decode('utf-8'))
+        except (ValueError, RecursionError):        # no JSON, not UTF-8, nested too deep
             return json_error(400, "a JSON body is expected")
         identity = await self._authenticate(request, data if isinstance(data, dict) else {})
         response = web.json_response({'identity': identity.to_dict()})

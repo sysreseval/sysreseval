@@ -7,6 +7,8 @@ import re
 import stat
 import sys
 import time
+import types
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -26,6 +28,8 @@ from sreweb.portal.ratelimit import RateLimiter
 from sreweb.portal.app import Portal
 from sreweb.portal.pool import Pool, PoolError, HostStatus, NO_ROOM_FRESH
 from sreweb.portal.relay import RELAYED_POLICY
+from sreweb.portal import routes as routes_module
+from sreweb.portal.routes import LOGIN_BODY_LIMIT, LOGIN_MAX_FIELDS, form_fields
 from sreweb.config import HostConfig
 from test_agent_api import FIRST_DISPLAY, display_user       # noqa: E402  (its display numbers, the [display] user as root)
 from mock_sre import STUB_DATA, STUB_DATA_TYPE, STUB_DATA_SECRET, archives_suffix   # noqa: E402
@@ -1557,6 +1561,249 @@ class TestProxyMode:
                 assert costs.status == 200 and 'labs' in await costs.json()
                 assert (await h.client.delete(base, headers={**alice, **CSRF})).status == 200
         run(go())
+
+
+FORM = {'Content-Type': 'application/x-www-form-urlencoded'}
+LDAP_OVER = {'auth': {'mode': 'ldap', 'ldap': {'uri': 'ldaps://127.0.0.1:1', 'bind_dn_template': 'uid={login},dc=x',
+                                                'timeout': 1}}}
+PASSWORD = 'sésame, ouvre-toi & viens'
+
+
+class Directory:
+    """The directory of LDAP mode replaced by one account (``Routes.ldap``)."""
+
+    def __init__(self):
+        self.asked = []
+
+    async def authenticate(self, login, password, language):
+        self.asked.append((login, password))
+        if (login, password) == ('alice', PASSWORD):
+            return Identity(login='alice', fullname='Alice', language=language)
+        return None
+
+
+async def by_hand(h, head: str, body: bytes = b'', *, timeout: float = 5.0) -> tuple:
+    """One request written by hand on a connection of its own: *head* (one header per line,
+    without the empty line), then *body* as it is, then nothing more.  ``(status, headers,
+    body)`` of the answer, which must come although the request may never end."""
+    reader, writer = await asyncio.open_connection('127.0.0.1', h.client.port)
+    try:
+        writer.write(head.replace('\n', '\r\n').encode() + b'\r\n\r\n' + body)
+        await writer.drain()
+        async with asyncio.timeout(timeout):
+            status = int((await reader.readline()).split()[1])
+            headers = {}
+            while True:
+                line = (await reader.readline()).decode().strip()
+                if not line:
+                    break
+                name, _, value = line.partition(':')
+                headers[name.strip().lower()] = value.strip()
+            answer = await reader.readexactly(int(headers.get('content-length', '0')))
+        return status, headers, answer
+    finally:
+        writer.close()
+
+
+class TestSignInRequests:
+    """The form and the JSON request of a sign-in, which anybody may send: read by the portal
+    itself, 8 KiB at most, by no parser of the HTTP library (its form parser took a time that
+    grew with the square of the number of fields, and the portal served nobody meanwhile)."""
+
+    def test_the_fields_of_a_form(self):
+        assert (LOGIN_BODY_LIMIT, LOGIN_MAX_FIELDS) == (8 << 10, 16)
+        assert form_fields(b'') == {}
+        # the first value of a field sent twice, the empty values, the end of line of a client
+        assert form_fields(b'login=alice&password=a+b%26c%3D%C3%A9&login=mallory&empty=&flag\r\n') == {
+            'login': 'alice', 'password': 'a b&c=é', 'empty': '', 'flag': ''}
+        assert form_fields(b'a=%ff&b=\xff') == {'a': '\ufffd', 'b': '\ufffd'}     # no UTF-8: no error
+
+        def fields(count: int) -> bytes:
+            return b'&'.join(b'f%d=1' % n for n in range(count))
+        assert len(form_fields(fields(LOGIN_MAX_FIELDS))) == LOGIN_MAX_FIELDS
+        with pytest.raises(ValueError):
+            form_fields(fields(LOGIN_MAX_FIELDS + 1))
+        with pytest.raises(ValueError):
+            form_fields(b'a=1&' * LOGIN_MAX_FIELDS + b'a=1')       # one field sent seventeen times
+
+    def test_a_sign_in_of_each_mode_is_what_it_was(self, tmp_path):
+        async def me(h) -> dict:
+            return (await (await h.client.get('/api/me')).json())['identity']
+
+        async def go():
+            # anonymous mode: a display name and a language
+            async with Harness(tmp_path / 'anonymous') as h:
+                resp = await h.client.post('/login', data=b'display_name=Zo%C3%A9+la+b%C3%AAte&language=fr&x=\n',
+                                           headers={'Content-Type': FORM['Content-Type'] + '; charset=utf-8'},
+                                           allow_redirects=False)
+                assert resp.status == 302 and resp.headers['Location'] == '/projects'
+                guest = await me(h)
+                assert (guest['fullname'], guest['language'], guest['anonymous']) == ('Zoé la bête', 'fr', True)
+                # a body that is no form holds no field, as before: a guest without a name
+                h.client.session.cookie_jar.clear()
+                resp = await h.client.post('/login', data=b'display_name=Nobody', headers={'Content-Type': 'text/plain'},
+                                           allow_redirects=False)
+                assert resp.status == 302 and resp.headers['Location'] == '/projects'
+                assert (await me(h))['fullname'] == ''
+                h.client.session.cookie_jar.clear()
+                assert (await h.login('Bob', 'en'))['fullname'] == 'Bob'
+                # a JSON document that is no object holds no field either
+                h.client.session.cookie_jar.clear()
+                resp = await h.client.post('/api/login', data=b'[1, 2]', headers=CSRF)
+                assert resp.status == 200 and (await resp.json())['identity']['fullname'] == ''
+            # LDAP mode: a login and a password, the first value of a field sent twice
+            async with Harness(tmp_path / 'ldap', auth_mode='ldap', web_over=LDAP_OVER) as h:
+                directory = h.portal.routes.ldap = Directory()
+                sent = urllib.parse.urlencode([('login', 'alice'), ('password', PASSWORD), ('login', 'mallory'),
+                                               ('language', 'fr')])
+                resp = await h.client.post('/login', data=sent.encode(), headers=FORM, allow_redirects=False)
+                assert resp.status == 302 and resp.headers['Location'] == '/projects'
+                assert directory.asked == [('alice', PASSWORD)]
+                user = await me(h)
+                assert (user['login'], user['language'], user['anonymous']) == ('alice', 'fr', False)
+                h.client.session.cookie_jar.clear()
+                resp = await h.client.post('/login', data={'login': 'alice', 'password': 'wrong'}, allow_redirects=False)
+                assert resp.status == 302 and resp.headers['Location'] == '/login?error=password'
+                assert await me(h) is None
+                resp = await h.client.post('/api/login', json={'login': 'alice', 'password': PASSWORD}, headers=CSRF)
+                assert resp.status == 200 and (await resp.json())['identity']['login'] == 'alice'
+                h.client.session.cookie_jar.clear()
+                resp = await h.client.post('/api/login', json={'login': 'alice', 'password': 'wrong'}, headers=CSRF)
+                assert resp.status == 401 and (await resp.json())['error'] == 'wrong login or password'
+            # proxy mode: no sign-in here
+            async with Harness(tmp_path / 'proxy', web_over=PROXY_OVER) as h:
+                resp = await h.client.post('/login', data={'login': 'alice', 'password': 'x'}, allow_redirects=False)
+                assert resp.status == 302 and resp.headers['Location'] == '/login?error=proxy_mode'
+                resp = await h.client.post('/api/login', json={'login': 'alice', 'password': 'x'}, headers=CSRF)
+                assert resp.status == 403
+        run(go())
+
+    def test_no_parser_of_the_library_reads_a_sign_in(self, tmp_path, monkeypatch):
+        """``Request.post()`` is the parser that was slow; none of the body readers of the
+        library is used for a sign-in, so its version does not matter here."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                with monkeypatch.context() as patched:
+                    def never(self, *args, **kw):
+                        raise AssertionError('a body reader of the library was called')
+                    for name in ('post', 'json', 'text', 'read', 'multipart'):
+                        patched.setattr(aiohttp.web.BaseRequest, name, never)
+                    resp = await h.client.post('/login', data={'display_name': 'Alice'}, allow_redirects=False)
+                    assert resp.status == 302 and resp.headers['Location'] == '/projects'
+                    h.client.session.cookie_jar.clear()
+                    resp = await h.client.post('/api/login', json={'display_name': 'Bob'}, headers=CSRF)
+                    assert resp.status == 200 and (await resp.json())['identity']['fullname'] == 'Bob'
+        run(go())
+
+    def test_a_request_over_the_limit_is_refused_before_it_is_read(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, web_over=TestAccessLog.over(tmp_path)) as h:
+                # the length it declares is enough: none of its megabyte is sent, and the answer comes
+                status, headers, answer = await by_hand(
+                    h, f"POST /login HTTP/1.1\nHost: site\nContent-Type: {FORM['Content-Type']}\nContent-Length: {1 << 20}")
+                assert (status, answer) == (413, b'the sign-in request is too large')
+                assert headers['connection'] == 'close'
+                status, headers, answer = await by_hand(
+                    h, "POST /api/login HTTP/1.1\nHost: site\nContent-Type: application/json\n"
+                       f"{S.CSRF_HEADER}: {S.CSRF_VALUE}\nContent-Length: {LOGIN_BODY_LIMIT + 1}")
+                assert status == 413 and headers['connection'] == 'close'
+                assert json.loads(answer) == {'error': 'the sign-in request is too large', 'status': 413}
+                # sent in chunks, without a length: refused once one byte too many has come, the
+                # end of the body never asked for
+                chunked = f"POST /login HTTP/1.1\nHost: site\nContent-Type: {FORM['Content-Type']}\nTransfer-Encoding: chunked"
+
+                def chunk(size: int) -> bytes:
+                    return b'%x\r\n' % size + b'display_name=' + b'n' * (size - 13) + b'\r\n'
+                assert (await by_hand(h, chunked, chunk(LOGIN_BODY_LIMIT + 1)))[0] == 413
+                # the limit itself is allowed, in chunks and with a length
+                status, headers, _ = await by_hand(h, chunked, chunk(LOGIN_BODY_LIMIT) + b'0\r\n\r\n')
+                assert status == 302 and headers['location'] == '/projects'
+                name = 'n' * (LOGIN_BODY_LIMIT - 13)
+                resp = await h.client.post('/login', data=f'display_name={name}'.encode(), headers=FORM,
+                                           allow_redirects=False)
+                assert resp.status == 302 and resp.headers['Location'] == '/projects'
+                h.client.session.cookie_jar.clear()
+                resp = await h.client.post('/login', data=f'display_name={name}n'.encode(), headers=FORM,
+                                           allow_redirects=False)
+                assert resp.status == 413
+                resp = await h.client.post('/api/login', json={'display_name': name}, headers=CSRF)
+                assert resp.status == 413 and (await resp.json())['status'] == 413
+            failed = [(l['login'], l['reason']) for l in TestAccessLog.lines(tmp_path) if l['event'] == 'login_failed']
+            assert failed == [('', 'too_large')] * 5          # no login: none was read
+        run(go())
+
+    def test_a_request_over_the_limit_is_no_sign_in_attempt(self, tmp_path):
+        """It takes nothing of the logins per minute of its address, and the directory is not
+        asked; an attempt refused for that limit still tells its login in the log."""
+        async def go():
+            over = {**LDAP_OVER, 'limits': {'login_per_minute': 2}, **TestAccessLog.over(tmp_path)}
+            async with Harness(tmp_path, auth_mode='ldap', web_over=over) as h:
+                directory = h.portal.routes.ldap = Directory()
+                for _ in range(5):
+                    resp = await h.client.post('/api/login', json={'login': 'alice', 'password': 'x' * LOGIN_BODY_LIMIT},
+                                               headers=CSRF)
+                    assert resp.status == 413
+                assert directory.asked == []
+                statuses = []
+                for _ in range(3):
+                    resp = await h.client.post('/api/login', json={'login': 'bob', 'password': 'x'}, headers=CSRF)
+                    statuses.append(resp.status)
+                assert statuses == [401, 401, 429] and directory.asked == [('bob', 'x')] * 2
+            failed = [(l['login'], l['reason']) for l in TestAccessLog.lines(tmp_path) if l['event'] == 'login_failed']
+            assert failed == [('', 'too_large')] * 5 + [('bob', 'password')] * 2 + [('bob', 'rate_limited')]
+        run(go())
+
+    def test_bodies_that_are_no_sign_in(self, tmp_path, monkeypatch):
+        async def go():
+            async with Harness(tmp_path) as h:
+                async def form(data, content_type=FORM['Content-Type']) -> int:
+                    h.client.session.cookie_jar.clear()
+                    resp = await h.client.post('/login', data=data, headers={'Content-Type': content_type},
+                                               allow_redirects=False)
+                    return resp.status
+
+                def fields(count: int) -> bytes:
+                    return b'&'.join(b'f%d=1' % n for n in range(count))
+                assert await form(fields(LOGIN_MAX_FIELDS)) == 302
+                assert await form(fields(LOGIN_MAX_FIELDS + 1)) == 400
+                # as many fields as the limit holds: what took the old parser its time
+                assert await form(b'&'.join([b'a'] * (LOGIN_BODY_LIMIT // 2))) == 400
+                # a multipart form was read before; no page of the site sends one
+                multipart = aiohttp.FormData()
+                multipart.add_field('display_name', 'Alice')
+                multipart.add_field('file', b'data', filename='f.bin')
+                h.client.session.cookie_jar.clear()
+                assert (await h.client.post('/login', data=multipart, allow_redirects=False)).status == 415
+
+                async def api(data: bytes) -> int:
+                    h.client.session.cookie_jar.clear()
+                    resp = await h.client.post('/api/login', data=data,
+                                               headers={**CSRF, 'Content-Type': 'application/json'})
+                    return resp.status
+                for body in (b'', b'{', b'\xff\xfe', b'[' * 100):
+                    assert await api(body) == 400, body[:20]
+                assert await api(b'"a text"') == 200
+                # nested as deep as the limit allows: read, or refused by a Python that will not
+                # go that deep, never an error of the portal
+                deep = LOGIN_BODY_LIMIT // 2 - 1
+                assert await api(b'[' * deep + b']' * deep) in (200, 400)
+                # ... and when the parser does refuse it for its depth (how deep depends on the Python)
+                with monkeypatch.context() as patched:
+                    def too_deep(text, **kw):
+                        raise RecursionError('maximum recursion depth exceeded')
+                    patched.setattr(routes_module, 'json', types.SimpleNamespace(
+                        **{**{name: getattr(json, name) for name in json.__all__}, 'loads': too_deep}))
+                    assert await api(b'[[1]]') == 400
+                assert await api(b'[[1]]') == 200
+        run(go())
+
+    def test_the_venv_of_a_checkout_has_an_aiohttp_with_the_repaired_form_parser(self):
+        """The portal reads no form with the library any more; `make venv` still asks for the
+        version that repaired it (3.14.4), for whatever else may call it."""
+        makefile = (Path(__file__).resolve().parent.parent / 'Makefile').read_text(encoding='utf-8')
+        asked = re.findall(r"pip install '?aiohttp(?![-\w])([^'\s]*)", makefile)
+        assert len(asked) == 1 and asked[0].startswith('>='), asked
+        assert tuple(int(n) for n in asked[0][2:].split('.')) >= (3, 14, 4)
 
 
 class TestPoolPlacement:

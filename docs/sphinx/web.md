@@ -228,7 +228,7 @@ root, write the file the link named.
 | `[auth.ldap]` | | `uri`, then either `bind_dn_template = "uid={login},ou=people,…"` (bind as the user) or `search_base` + `search_filter` (+ `bind_dn` / `bind_password` of a service account) to find the user first; `attr_fullname` (`cn`), `attr_mail` (`mail`), `attr_group` (none; the attribute holding the student group, e.g. `departmentNumber`, its first value: the Group column and filter of the Watch page); the instructor tests (below): `instructor_groups` (DNs; `memberOf`, or `group_filter = "(member={dn})"`), `instructor_filter` (`"(gidNumber=2000)"`, `""` = none), `group_search_base` (none = no membership test) + `instructor_group_filter` (`"(&(objectClass=posixGroup)(gidNumber=2000)(memberUid={login}))"`); the administrator tests (*Administrators* below): `administrator_groups` (DNs, tested like `instructor_groups`) and `administrator_group_filter` (a group search under `group_search_base`, none by default); the connection: `ldaps://` or `ldap://` + `start_tls`, the server certificate always verified against the system CA store or `tls_ca` (the absolute path of a PEM file: a CA bundle, or the self-signed certificate of the server itself) and the host of the `uri` against the names of the certificate (`subjectAltName`, else the CN: name the server as its certificate does, not by address); a plain `ldap://` without `start_tls` is refused at startup unless `allow_cleartext = true` (the passwords in LDAP mode, the roles, groups and administrators in every mode would travel unprotected); `timeout`. The login attribute: `attr_login` (none = the attribute of a `search_filter` of the form `(attribute={login})`, else the RDN attribute of `bind_dn_template`); in LDAP mode the identity carries its stored value, whatever case the user typed (the directory matches `Bob` for `bob`: one user, not two), and the Groups page (*User groups* below) lists the people by it, in every mode, with `groups_filter` (`"(objectClass=posixGroup)"`: the groups listed under `group_search_base`; `""` = none), `attr_group_name` (`cn`), `attr_group_members` (`memberUid`; a value may be the login, the `uid` or the DN of a person). Also read in proxy mode with `ldap_roles` / `ldap_groups` |
 | `[auth.proxy]` | | `header_login` (`X-Remote-User`), `header_fullname` (`X-Remote-Name`), `header_email` (`X-Remote-Email`), `header_groups` (`X-Remote-Groups`): the headers set by the proxy; `groups_separator` (`;`); `header_group` (none; the header holding the student group, e.g. `X-Remote-Group` from `departmentNumber`, its first value); `instructor_groups`: the values of the groups header giving the instructor role; `instructor_header` + `instructor_values` (e.g. `X-Remote-Gid` and `["2000"]`): a second header test; `administrator_groups`: the values of the groups header making an instructor an administrator; `ldap_roles` (`false`): the portal runs the tests of `[auth.ldap]` itself for the login the proxy gives, and reads its `attr_group`, the result cached per login for `ldap_roles_ttl` (`10m`); `ldap_groups` (`false`): the group part alone (`attr_group` of `[auth.ldap]` for a user whose group header is empty, and for the owners of the Watch page the agents know no group for; the roles stay those of the headers; `ldap_roles` implies it); `logout_url`: where Logout sends the browser (the `/apache-logout` location of the Apache example; none: no Logout button) |
 | `[pool]` | | `idle_timeout_anonymous` (`2h`), `idle_timeout_authenticated` (`24h`): the idle timeout given to the agents per user, `0` = never (a project with a page, a terminal or a display open is not idle: `sre-web-tool close-inactive-labs` closes the projects whose owner has not acted for a time, *Closing the projects nobody uses* below); `poll_interval` (`2`): seconds between two polls of the agents; `ca`: the CA the agents' certificates are verified against (the system store without it); `client_cert`, `client_key`: the client certificate of the portal, presented to every agent; the elastic pool (below): `spare_projects` (`5`), `min_hosts_up` (`1`), `active_hours` (`07:00-20:00`, local time, `""` = always), `wake_timeout` (`180`), `wake_interval` (`30`), `wol_broadcast` (`255.255.255.255`), `idle_host_timeout` (`0` = never); `follow_local_sessions` (`true`): a user logged in at the keyboard of a pool host gets their new projects there whatever its load, below its `max_projects` (*Occupied hosts* below); `labs_cache_ttl` (`60`): seconds the lab list of the Open page, asked from one host, is kept per role (`0` = asked at every open); `labs_hosts` (`[]`): the names of the hosts that list is asked of, and no other host then (empty: any host of the pool; see the lab list of the Open page above); `max_preloads` (`2`): the hosts pulling the Docker images of the labs at the same time (*Pre-loading the images* below; `0` = the portal lets none); `placement`: no longer used, read so that a file of 0.18 loads (`"pack"` logs a warning at the start: each host then needs its own group, *A pool of virtual machines* below); `project_memory_mb` (`0` = not checked): the memory one project may need, in MiB: a host takes no more new projects than its available memory holds of them (same section); the load of a host in memory and processors (*The load of a host*, same section): `capacity` (`"projects"`: a host holds its `max_projects`; `"resources"`: what its free memory and its processors hold, by the cost of each lab), `memory_reserve_mb` (`1024`: the memory kept free on every host), `cpu_target` (`0.7`: the share of the processors of a host its projects may use on average), `weight_memory_mb` (`5`) and `weight_cpu` (`0.001`): what one unit of the weight a lab declares stands for, in MiB and in cores, `vm_memory_reserve_mb` (`1024`): on a host that runs some labs in a virtual machine, what the guest of that machine needs for itself out of the memory the machine may take (*A host with a virtual machine*) |
-| `[limits]` | | `eval_interval` (`10` s between two self-evaluations of a user; counted once the request is known to be allowed: an evaluation asked for somebody else's project is refused and takes nothing, neither of the asker nor of the owner; a participant of a shared project evaluates on the owner's), `start_interval` (`30` s between two starts of a user; a start that created no project — the flavor form shown or refused, no host available, the agent not answering — gives the slot back at once), `login_per_minute` (`5` per client address), `max_answer_bytes`; in anonymous mode `eval_interval` and `start_interval` count per client address too, since a new pseudonym costs one `POST /login` |
+| `[limits]` | | `eval_interval` (`10` s between two self-evaluations of a user; counted once the request is known to be allowed: an evaluation asked for somebody else's project is refused and takes nothing, neither of the asker nor of the owner; a participant of a shared project evaluates on the owner's), `start_interval` (`30` s between two starts of a user; a start that created no project — the flavor form shown or refused, no host available, the agent not answering — gives the slot back at once), `login_per_minute` (`5` per client address), `max_answer_bytes`; in anonymous mode `eval_interval` and `start_interval` count per client address too, since a new pseudonym costs one `POST /login`; `max_sockets_per_user` (`100`), `max_sockets_per_instructor` (`0`) and `max_sockets_per_address` (`0`): how many WebSockets one student, one instructor and, in anonymous mode, one client address may keep open at once, `0` meaning no limit (*The sockets of one user* below) |
 | `[admin]` | | `token`: the token of `sre-web-tool …` (32+ characters; none = the command is refused), accepted from the loopback only unless `listen_any = true`; `state_file`: what is changed by hand in the pool (the hosts added, removed, enabled, disabled, drained), kept across the restarts of the portal (`/var/lib/sre-web/pool.json` when that directory exists, else `pool.json` next to `web.toml`; *Restarting the portal* below) |
 | `[access_log]` | | the connection log (below): `file` (none; the absolute path of the log file, e.g. `/var/log/sre-web/access.log`, rotated daily), `keep` (`400` days of rotated files kept; `0` = no rotation, for logrotate), `journal` (`true`: the lines also go to the portal's own log: stderr, the journal, `docker logs`), `session_timeout` (`30m` of inactivity closes a session); `database` (the next row) |
 | `[access_log.database]` | none | the same events in a MariaDB / MySQL table (below): `host` or `unix_socket`, `port` (`3306`), `user`, `password` (in an imported secrets file), `name` (the database), `table` (`access_log`, created when missing), `keep` (`400` days of rows kept, purged daily; `0` = forever), `queue` (`10000` rows kept in memory while the server does not answer), `connect_timeout` (`5`); needs PyMySQL (`python3-pymysql`, a *Suggests* of the Debian package: optional) |
@@ -270,6 +270,34 @@ The answers file also says which program wrote it, under the key `client` (hence
 archives too): `web` for the agent, `local` for the Qt GUI. A project used on both sides
 carries the name of the last one that wrote; an instructor helping from the web site leaves
 the student's value as it is.
+
+**The sockets of one user.** Every page of the site keeps WebSockets open, and each costs the
+portal a file descriptor, two when it is relayed to a pool host: one for the presence of the
+page, and on a project page one for the events of the project, one per terminal and one for
+the Display tab; a presentation and a focus have theirs. The portal counts the open ones and
+refuses one more at the limit: `max_sockets_per_user` for a student (100 by default: a dozen
+project pages with their terminals), `max_sockets_per_instructor` for an instructor (no limit
+by default: a Watch page, the terminals of many students, presentations), each per login,
+whatever the number of browsers and addresses. In anonymous mode a login is a pseudonym that
+costs one request, so the count is per client address there, `max_sockets_per_address`, and
+is off by default: a whole room may sit behind one address, so set it to what the largest
+room behind one address needs. A participant of a shared project and a spectator of a
+presentation count as themselves. What a page shows at the limit depends on the socket: a
+terminal and the Display tab say *Too many connections are open with your account: close a
+page or a terminal.* and offer *Reconnect* (the portal accepts the socket and closes it at
+once with the code 4429); the sockets a page opens again by itself (presence, the events of a
+project, a presentation, a focus) are refused with 429 before they open, and the page tries
+again after a delay that grows to 30 s. Nothing that is open is touched, and the log of the
+portal names the user once a minute (`sockets: the student … has 100 open`). The limit is
+per user, there is none on the whole site: the unit of the portal gives it 65536 file
+descriptors (`LimitNOFILE`; the Compose file of the guided set-up likewise), and a portal
+started another way raises its own limit to that number when the system allows it, tells the
+limit it runs with in its log at start (`file descriptors: at most …`) and warns under 4096.
+
+**A sign-in request is small.** The form of the sign-in page and its JSON twin
+(`POST /login`, `POST /api/login`) are read up to 8 KiB and sixteen fields; a larger request
+is answered 413 before its body is read, from the length it declares, and is not counted as a
+sign-in attempt. Only a URL-encoded form is read (what the page sends).
 
 ### Under a sub-path
 
@@ -441,7 +469,8 @@ History page (*Administrators* below) is built from that line alone. In proxy mo
 session and the request following a logout opens another one. The other events:
 
 - `login` (`mode`: `anonymous` or `ldap`) and `login_failed` (`reason`: `password`,
-  `rate_limited`, `directory` when the directory does not answer, `proxy_mode`);
+  `rate_limited`, `directory` when the directory does not answer, `proxy_mode`, and
+  `too_large` for a sign-in request above 8 KiB, which is not read: its line has no login);
 - `start`: the lab, the host chosen and `placement`, why that host (`load`: the least loaded,
   `session`: the user is logged in at its keyboard, `named`: the instructor named it), whether
   the instructor mode or the debug mode was asked (`instructor`, `debug`), `result` (`created`,
@@ -456,8 +485,11 @@ session and the request following a logout opens another one. The other events:
 - `project_open` / `project_close`: the project page, open as long as its events WebSocket is
   (`duration` in seconds, `code`: the WebSocket close code; `view=instructor` for the instructor
   view); `terminal_open` / `terminal_close` (`device`, `join`: the session joined, `private`)
-  and `display_open` / `display_close` likewise; a socket refused before it opens (401, 403, 404)
-  gives a close line with `status` instead of `code`; `exam_closed=1` on the close line of a
+  and `display_open` / `display_close` likewise; a socket refused before it opens (401, 403, 404,
+  and 429 for the events of a project when the user has as many sockets open as the portal
+  allows) gives a close line with `status` instead of `code`; `too_many=1` on the close line of
+  a terminal or a display that was one socket too many (*The sockets of one user* in
+  *`web.toml`*: accepted and closed at once with the code 4429); `exam_closed=1` on the close line of a
   connection the portal closed because the exam of the student no longer allows the project
   (*What is open when the rule changes* in *Exams*; the portal closed it with the code 4414, and
   `code` is the one the client answered with: a browser repeats 4414, another client may not);
@@ -3832,6 +3864,17 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   of an answer are about to leave, so also on a refusal, a redirect, a page that does not
   exist, a static file, the opening of a WebSocket, an answer that is streamed and, under a
   sub-path, on what is asked outside it.
+- **One user does not take the portal from the others.** The portal is one process that
+  serves every page, terminal and relay in turn. What a visitor without an account may send
+  it is small: a sign-in request is read by the portal itself up to 8 KiB and sixteen fields,
+  in a time that grows with its size and no faster, and a larger one is refused before it is
+  read (*A sign-in request is small* in *`web.toml`*). The WebSockets a signed-in user keeps
+  open are counted, and one more is refused at the limit of a student, so that one session
+  cannot hold the file descriptors of the process (*The sockets of one user* there). Not
+  bounded: the sockets of an instructor, and those of an anonymous site, unless their settings
+  say so; the whole of the sockets of the site, which the 65536 descriptors of the unit hold
+  for about three hundred students all at their limit; and what the reverse proxy in front
+  accepts, whose own limits are the site's to set.
 - **What a pool host answers is never served as that host wrote it.** The answers about a project
   are read and written again by the portal (JSON). Three kinds of answers are passed on byte
   for byte, since they are files or a stream: the drawing of the schema and its PDF, the
@@ -4203,8 +4246,10 @@ once synced) and the venv of the installation:
    admin token in `[admin]` of `web.toml`. `sre-web-tool status` and `list`: the hosts up and
    the spare slots; with fewer slots than students, the pool wakes hosts during the ramp
    (`wake_timeout`, the students refused with 503 "a host is starting" retry after the
-   `retry_after` of the answer, 30 s). Check `ulimit -n` of the portal process (two relayed sockets per
-   student). Note the `archive_dirs` of the hosts: every evaluation writes an archive there.
+   `retry_after` of the answer, 30 s). Read the line `file descriptors: at most …` the portal wrote in
+   its log when it started (two relayed sockets and their two descriptors per student and
+   terminal: 65536 under its unit; a warning under 4096). Note the `archive_dirs` of the hosts:
+   every evaluation writes an archive there.
 2. **Smoke run:** `web-stress.py --portal http://127.0.0.1:8450 --users 3 --hold 60 --lab sre/dhcp.py
    --instructor --admin-token ... --probe` must give 3 students completed and no check failed.
 3. **Full run:** the same with `--users 100 --ramp 300 --hold 600 --report ... --events ...`.

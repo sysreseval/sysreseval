@@ -23,6 +23,9 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 NoNewPrivileges=yes
+# every open socket of a page is a file descriptor, two when it is relayed to a host (the events
+# of a project page, a terminal, the display): the default of 1024 is too few for a large class
+LimitNOFILE=65536
 
 [Install]
 WantedBy=multi-user.target

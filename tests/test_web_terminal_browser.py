@@ -8,7 +8,8 @@ dragged by its title bar, docked into the Terminals tab and popped out again wit
 (the xterm survives its move in the DOM); the windows of a presenter float on the spectator's
 page, read-only, at the same relative place, and follow a drag.  The keys that copy and paste in a
 terminal (``TestCopyAndPaste``), on a page given the platform of a Linux browser or of a Mac, and
-the same keys in the other tabs of the page (``TestCopyCutAndPasteOutsideTheTerminals``)."""
+the same keys in the other tabs of the page (``TestCopyCutAndPasteOutsideTheTerminals``).  A
+terminal opened when the user has as many sockets as the portal allows (``TestOneSocketTooMany``)."""
 import asyncio
 import contextlib
 import json
@@ -22,6 +23,8 @@ aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the w
 
 import test_web_portal as P                                   # noqa: E402  (the harness of the portal)
 import test_web_presentation as T                             # noqa: E402  (start_project, present)
+from sreweb.portal import socketlimits as SL                  # noqa: E402
+from sreweb.portal.accesslog import parse_line                # noqa: E402
 from web_browser import Browser, IdentityProxy, find_chrome  # noqa: E402
 
 CHROME = find_chrome()
@@ -145,13 +148,15 @@ SPECTATOR_HOST_POINT = """(() => { const f = document.querySelector('#presentati
 
 
 @contextlib.asynccontextmanager
-async def browsing(tmp_path, *identities, hold_terminals: float = 0.0):
+async def browsing(tmp_path, *identities, hold_terminals: float = 0.0, web_over: dict | None = None):
     """The harness (proxy mode, the real web directory), one identity proxy per identity and the
     browser: ``(h, browser, {login: url})``.  *hold_terminals*: the seconds the proxies hold what
     the agent sends on a terminal's socket (its ``ready`` frame first), so that the ``terminals``
     event of the project's events socket reaches the page before it.  ``h.proxies[login]`` is the
-    proxy of an identity (``frames``: what its browser sent on its WebSockets)."""
-    h = P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER, host_over={'max_projects': 6})
+    proxy of an identity (``frames``: what its browser sent on its WebSockets).  *web_over*: more
+    settings of the portal."""
+    h = P.Harness(tmp_path, auth_mode='proxy', web_over={**P.PROXY_OVER, **(web_over or {})},
+                  host_over={'max_projects': 6})
     h.web_dir = WEB
     h.proxies = {}
     async with h:
@@ -1306,3 +1311,65 @@ async def attached(h, rln, n: int) -> bool:
     """Whether the project has exactly *n* sessions, each with one browser typing in it."""
     sessions = await terminals_of(h, rln)
     return len(sessions) == n and all(not s.get('lingering') and s.get('clients') == 1 for s in sessions)
+
+
+TOO_MANY = 'Too many connections are open with your account: close a page or a terminal.'
+WINDOW_RECONNECT = '.terminal-window .terminal-box .status button'
+WINDOW_RECONNECT_SHOWN = ("(() => { const b = document.querySelector('.terminal-window .terminal-box .status button'); "
+                          "return Boolean(b) && !b.hidden; })()")
+
+
+class TestOneSocketTooMany:
+    """The portal counts the sockets a user keeps open ([limits] max_sockets_per_user): the
+    terminal that is one too many is told why, in its own box."""
+
+    def test_a_terminal_over_the_limit_says_why_and_opens_once_another_is_closed(self, tmp_path):
+        """The page of a project holds two sockets, its presence and the events of the project.
+        With a limit of three its first terminal opens and the next one does not: its window
+        says why and offers Reconnect, which is refused while nothing was closed, and opens the
+        terminal once the first one is."""
+        def refused() -> int:
+            lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+            return sum(1 for l in lines if l['event'] == 'terminal_close' and l.get('too_many') == '1')
+
+        async def held(count: int):
+            deadline = time.monotonic() + 10.0
+            while h.portal.sockets.count((SL.KIND_STUDENT, 'alice')) != count:
+                assert time.monotonic() < deadline, (count, h.portal.sockets.count((SL.KIND_STUDENT, 'alice')))
+                await asyncio.sleep(0.05)
+
+        async def scenario():
+            nonlocal h
+            over = {'limits': {'start_interval': 0, 'max_sockets_per_user': 3}, **P.TestAccessLog.over(tmp_path)}
+            async with browsing(tmp_path, ALICE, web_over=over) as (h, browser, urls):
+                rln = await T.start_project(h, ALICE)
+                page = await project_page(browser, urls['alice'], rln)
+                await page.click('#tabbar [data-tab="terminals"]')      # the first terminal opens by itself, docked
+                await page.wait_for(f"{HOST_STATUS} === 'Connected.'", timeout=SHELL_WAIT, what="the docked terminal")
+                await type_command(page, '.terminal-host .xterm-screen', HOST_TEXT, 'echo fi$((1+1))rst', 'fi2rst')
+                await held(3)
+                # one more, in a window: refused, and told why where the user looks
+                await page.evaluate(OPEN_WINDOW)
+                await page.wait_for(f"{WINDOWS} === 1 && {WINDOW_STATUS} === {TOO_MANY!r} && {WINDOW_RECONNECT_SHOWN}",
+                                    timeout=10.0, what="the window told why its terminal did not open")
+                assert refused() == 1
+                await held(3)
+                # Reconnect while nothing was closed: asked again, refused again
+                await page.click(WINDOW_RECONNECT)
+                await until(lambda: _now(refused() == 2), 10.0, "the second refusal in the connection log")
+                await page.wait_for(f"{WINDOW_STATUS} === {TOO_MANY!r} && {WINDOW_RECONNECT_SHOWN}", timeout=10.0,
+                                    what="the window told again")
+                # what was open is untouched
+                await type_command(page, '.terminal-host .xterm-screen', HOST_TEXT, 'echo st$((2+2))ill', 'st4ill')
+                assert await page.evaluate(ON_PROJECT_PAGE)
+                # the first terminal closed: the same button opens the second
+                await page.click('.terminal-tabs .close')
+                await held(2)
+                await page.click(WINDOW_RECONNECT)
+                await page.wait_for(f"{WINDOW_STATUS} === 'Connected.'", timeout=SHELL_WAIT, what="the window connected")
+                await type_command(page, '.terminal-window .xterm-screen', WINDOW_TEXT, 'echo se$((3+3))cond', 'se6cond')
+                await held(3)
+                assert refused() == 2
+                no_errors(page)
+        h = None
+        run(scenario())

@@ -515,6 +515,17 @@ class LimitsConfig:
     save_interval: float = 60.0        # seconds between two saves of a project by one user ([saves])
     login_per_minute: int = 5          # per client address
     max_answer_bytes: int = 1 << 20
+    # the WebSockets one user may keep open (portal/socketlimits.py); 0 = no limit
+    max_sockets_per_user: int = 100         # a student, per login: a project page with its 16 terminals holds about 20
+    max_sockets_per_instructor: int = 0     # an instructor, per login
+    max_sockets_per_address: int = 0        # anonymous mode, where a login costs nothing: per client address
+
+
+def _check_limits(cfg: LimitsConfig, path: str):
+    for name in ('max_sockets_per_user', 'max_sockets_per_instructor', 'max_sockets_per_address'):
+        value = getattr(cfg, name)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ConfigError(f"{path}: limits.{name} must be an integer, 0 or more (0 = no limit)")
 
 
 @dataclass
@@ -1363,6 +1374,7 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
     limits = _build(LimitsConfig, limits_data, f"{path}: [limits]",
                     **{k: parse_duration(limits_data[k], f'limits.{k}') for k in
                        ('eval_interval', 'start_interval', 'save_interval') if k in limits_data})
+    _check_limits(limits, path)
     saves_data = _section(data, 'saves', path)
     saves = _build(WebSavesConfig, saves_data, f"{path}: [saves]",
                    **({'cache_ttl': parse_duration(saves_data['cache_ttl'], 'saves.cache_ttl')}

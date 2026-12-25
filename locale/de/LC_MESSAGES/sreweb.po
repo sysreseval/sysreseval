@@ -3118,6 +3118,9 @@ msgstr "Dieses Projekt wird nicht mehr mit Ihnen geteilt."
 msgid "Connection closed by the rules of your exam."
 msgstr "Verbindung durch die Regeln Ihrer Prüfung geschlossen."
 
+msgid "Too many connections are open with your account: close a page or a terminal."
+msgstr "Mit Ihrem Konto sind zu viele Verbindungen geöffnet: Schließen Sie eine Seite oder ein Terminal."
+
 msgid "Shared · {n}"
 msgstr "Geteilt · {n}"
 

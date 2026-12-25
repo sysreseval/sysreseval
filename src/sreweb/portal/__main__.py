@@ -9,6 +9,7 @@ from aiohttp import web
 
 from .app import Portal
 from .defaults import default_web_dir, default_config_file, default_locale_dirs, default_state_file
+from .socketlimits import describe_descriptors, raise_descriptor_limit
 from ..config import load_web_config, parse_listen, placement_warning, ConfigError, AUTH_PROXY
 
 MOVED_TO_TOOL = ('pool',)     # the former `sre-web pool ...`
@@ -63,6 +64,10 @@ def main(argv=None) -> int:
     logger.info("user groups: %s", portal.describe_groups())
     logger.info("exams: %s", portal.exams.describe())
     logger.info("webconf: %s", portal.webconfs.describe())
+    # every open socket of a page is a descriptor, two when it is relayed to a host: the limit
+    # the unit gives (LimitNOFILE), raised here for a unit of before or a start by hand
+    descriptors, low = describe_descriptors(*raise_descriptor_limit())
+    logger.log(logging.WARNING if low else logging.INFO, "%s", descriptors)
     web.run_app(app, host=host, port=port, ssl_context=ssl_context, print=None)
     return 0
 

@@ -2713,6 +2713,41 @@ class TestJavaScript:
         terminal = (JS / 'terminal.js').read_text(encoding='utf-8')
         assert str(WS_EXAM_REFUSED) not in terminal.replace(said, '')
 
+    def test_a_socket_that_was_one_too_many(self):
+        """At the limit of the sockets of a user the portal accepts a terminal and the display
+        and closes them at once with a code of its own: both say why, in each language.  The
+        sockets a page opens again by itself are refused before they open: their module waits
+        longer after each failure, and starts again from the first delay only once one opened."""
+        from sreweb.portal.socketlimits import TOO_MANY_TEXT, WS_TOO_MANY
+        assert WS_TOO_MANY == 4429
+        sentence = 'Too many connections are open with your account: close a page or a terminal.'
+        said = f"case {WS_TOO_MANY}: return _('{sentence}');"
+        for name in ('terminal.js', 'tabs/display.js'):
+            module = (JS / name).read_text(encoding='utf-8')
+            assert module.count(said) == 1, name
+            assert module.index('function closeMessage(code)') < module.index(said) < module.index('default:'), name
+            assert str(WS_TOO_MANY) not in module.replace(said, ''), name
+        # a terminal refused that way keeps its session: Reconnect joins the same shell
+        terminal = (JS / 'terminal.js').read_text(encoding='utf-8')
+        assert '} else if (this.sessionId && ev.code !== 4403) {' in terminal
+        for lang in PO_LANGS:
+            catalog = po_of(lang).read_text(encoding='utf-8')
+            entry = catalog[catalog.index(f'msgid "{sentence}"\n'):].split('\n\n', 1)[0].splitlines()
+            assert len(entry) == 2 and entry[1].startswith('msgstr "') and len(entry[1]) > 40, lang
+            assert sentence not in entry[1], lang
+        # what the page of before shows in a terminal is the reason of the frame: no path, no name
+        assert TOO_MANY_TEXT == 'too many connections are open'
+        events = (JS / 'events.js').read_text(encoding='utf-8')
+        opened = events[events.index("socket.addEventListener('open', () => {"):]
+        opened = opened[:opened.index("socket.addEventListener('message'")]
+        closed = events[events.index("socket.addEventListener('close', (ev) => {"):events.index('  send(obj) {')]
+        assert 'this.delay = FIRST_DELAY;' in opened and 'FIRST_DELAY' not in closed
+        assert 'this.delay = Math.min(this.delay * 2, MAX_DELAY);' in closed
+        for name, path in (('base.js', 'presence'), ('present.js', 'presentationUrl('), ('focus.js', 'focusUrl('),
+                           ('project.js', '/api/presentations/')):
+            module = (JS / name).read_text(encoding='utf-8')
+            assert 'new ReconnectingSocket(' in module and path in module, name
+
     def test_group_matching_shared_by_the_pages(self):
         """The pages match a row against a group through groups_model.js (one notion of a group
         key), never by comparing the department string themselves; the audience dialog of the

@@ -15,6 +15,11 @@ services:
     restart: unless-stopped
     user: @PORTAL_IDS@
     command: @PORTAL_COMMAND@
+    # every open socket of a page is a file descriptor, two when it is relayed to a host
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     environment:
       TZ: @TIMEZONE@
       # the ids above have no entry in the password file of the image: the name is given here

@@ -751,7 +751,8 @@ For a whole classroom at once, see *A whole site at once* below.
 
 ### By hand, from a checkout
 
-`make venv` installs the Python dependencies (`aiohttp`, `jinja2`, `aiohttp-jinja2`, `ldap3`, and
+`make venv` installs the Python dependencies (`aiohttp` 3.14.4 or later, `jinja2`,
+`aiohttp-jinja2`, `ldap3`, and
 `pymysql` for the optional database of the connection log); on a machine that only serves the
 site, `make web-venv` makes instead a small venv on the Python packages of the distribution
 (*On the machine itself* above);

@@ -208,7 +208,9 @@ venv: fonts
 	${ROOT_DIR}/venv/bin/pip install netaddr
 	${ROOT_DIR}/venv/bin/pip install cryptography
 	# the web front-end (sre-web, sre-agent)
-	${ROOT_DIR}/venv/bin/pip install aiohttp
+	# before 3.14.4 a form is read in a time that grows with the square of its number of fields
+	# (CVE-2026-128126); the portal reads its sign-in form itself, whatever the version
+	${ROOT_DIR}/venv/bin/pip install 'aiohttp>=3.14.4'
 	${ROOT_DIR}/venv/bin/pip install jinja2
 	${ROOT_DIR}/venv/bin/pip install aiohttp-jinja2
 	${ROOT_DIR}/venv/bin/pip install ldap3

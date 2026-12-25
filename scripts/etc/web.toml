@@ -436,6 +436,12 @@ start_interval = 30       # seconds between two starts of one user
 save_interval = 60        # seconds between two saves of a project by one user ([saves])
 login_per_minute = 5      # login attempts per client address
 max_answer_bytes = 1048576
+# The WebSockets one user may keep open (each page, the events of a project, each terminal, the
+# display): a new one is refused at the limit; 0 = no limit.  A project page with its 16
+# terminals holds about 20.
+max_sockets_per_user = 100        # a student, per login
+max_sockets_per_instructor = 0    # an instructor, per login
+max_sockets_per_address = 0       # mode = "anonymous" (a login costs nothing): per client address
 
 # One entry per pool host: the URL of its agent, the token of its agent.toml, and how many
 # projects it takes (a classroom workstation holds about thirty).  A host with a mac (Wake-on-LAN)

@@ -1,5 +1,5 @@
-"""The aiohttp application of the portal: middlewares (session, connection log, CSRF, errors,
-security headers), Jinja2 templates, static files, the pool refresh task."""
+"""The aiohttp application of the portal: middlewares (session, connection log, CSRF, the sockets
+of one user, errors, security headers), Jinja2 templates, static files, the pool refresh task."""
 import asyncio
 import contextlib
 import logging
@@ -15,8 +15,8 @@ from aiohttp import web
 
 from . import session as S
 from .accessdb import connector
-from .accesslog import AccessLog
-from .basepath import strip_base
+from .accesslog import AccessLog, ACCESS_KEY, WS_KEY, event_for
+from .basepath import route_pattern, strip_base
 from .defaults import costs_file_beside
 from .archives import ArchiveStore
 from .archivefiles import ArchiveFileStore
@@ -39,11 +39,17 @@ from .bbb import BbbClient
 from .webconf import Webconfs
 from .relay import Relay
 from .routes import Routes, json_error
+from .socketlimits import SocketLimits, TOO_MANY_TEXT, WS_TOO_MANY
 from ..identity import IDENTITY_KEY, IdentityError, ROLE_INSTRUCTOR, ROLE_STUDENT
 from ..config import WebConfig, AUTH_PROXY, client_allowed
 
 log = logging.getLogger('sreweb.portal')
 AGENT_CONNECTION_LIMIT = 0        # 0 = unlimited: a relayed WebSocket holds a connection while the page is open
+
+#: The socket routes whose page shows why a socket closed and waits for its Reconnect button: a
+#: socket refused for the limit of its user is accepted and closed with a code there; the other
+#: sockets, which their page opens again by itself, are refused before the upgrade.
+SHOWN_SOCKETS = frozenset({'terminal', 'display'})
 
 PORTAL_KEY = web.AppKey('portal', object)
 #: Proxy mode: how many distinct peers / bad logins are warned about once (then every time).
@@ -81,6 +87,10 @@ class Portal:
         if connect is None and cfg.access_log.database.enabled:
             connect = connector(cfg.access_log.database)
         self.access = AccessLog(cfg.access_log, cfg.trusted_proxies, connect=connect, base_path=cfg.base_path)
+        # the WebSockets each user keeps open, held to [limits] max_sockets_per_* (socket_middleware)
+        self.sockets = SocketLimits(per_user=cfg.limits.max_sockets_per_user,
+                                    per_instructor=cfg.limits.max_sockets_per_instructor,
+                                    per_address=cfg.limits.max_sockets_per_address)
         self.archives: ArchiveStore | None = None       # the evaluation archives ([archives], same database)
         if connect is not None and cfg.access_log.database.enabled:
             self.archives = ArchiveStore(cfg.access_log.database, cfg.archives, connect=connect[0], transient=connect[1])
@@ -118,7 +128,7 @@ class Portal:
             self.archives.open()
         client_max_size = max(1 << 20, self.cfg.limits.max_answer_bytes)
         app = web.Application(middlewares=[self.identity_middleware, self.access.middleware, self.csrf_middleware,
-                                           self.error_middleware],
+                                           self.socket_middleware, self.error_middleware],
                               client_max_size=client_max_size)
         app[PORTAL_KEY] = self
         aiohttp_jinja2.setup(app, loader=jinja2.FileSystemLoader(str(self.web_dir / 'templates')), autoescape=True)
@@ -425,6 +435,40 @@ class Portal:
         elif request.method == 'POST' and not self._same_origin(request):
             raise web.HTTPForbidden(text="bad origin")
         return await handler(request)
+
+    @web.middleware
+    async def socket_middleware(self, request, handler):
+        """After the origin check: a request that asks for a WebSocket in the name of somebody
+        holds a slot of ``SocketLimits`` for as long as its handler runs, which is as long as
+        the socket lasts; when its user is at the limit, it is refused here and its handler is
+        not called.  Every route that upgrades goes through here, the six of today and a later
+        one: none has to ask.  (A request without an identity is refused by its handler.)"""
+        identity = request.get(IDENTITY_KEY)
+        if identity is None or request.headers.get('Upgrade', '').lower() != 'websocket':
+            return await handler(request)
+        with self.sockets.hold(identity, self.access.address(request)) as slot:
+            if slot is None:
+                return await self._too_many_sockets(request)
+            return await handler(request)
+
+    async def _too_many_sockets(self, request):
+        """The answer to a socket over the limit of its user.  A terminal and the display show
+        the reason of a close and wait for their Reconnect button: the upgrade is accepted and
+        closed at once with ``WS_TOO_MANY`` (the subprotocol the page asked for is taken, a
+        browser drops a handshake without it).  The other sockets are opened again by their
+        page, later and later while they fail but one second after each one that opened: they
+        get a 429 before the upgrade."""
+        if event_for(request.method, route_pattern(request, self.cfg.base_path)) not in SHOWN_SOCKETS:
+            return json_error(429, TOO_MANY_TEXT)
+        offered = [name.strip() for name in request.headers.get('Sec-WebSocket-Protocol', '').split(',')]
+        ws = web.WebSocketResponse(protocols=[name for name in offered if name])
+        await ws.prepare(request)
+        request[WS_KEY] = ws
+        logged = request.get(ACCESS_KEY)
+        if logged is not None:
+            logged['too_many'] = 1      # the code of the close line is the one the client answered with
+        await ws.close(code=WS_TOO_MANY, message=TOO_MANY_TEXT.encode())
+        return ws
 
     @web.middleware
     async def error_middleware(self, request, handler):
