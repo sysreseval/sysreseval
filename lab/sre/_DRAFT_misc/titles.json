@@ -316,10 +316,12 @@
       "fr"
     ],
     "openbao.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "opentofu.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "openvpn.py": [
       "fr",
@@ -841,9 +843,11 @@
     "fr": "CI/CD : intégration et déploiement continus avec Forgejo Actions"
   },
   "opentofu.py": {
-    "en": "OpenTofu: infrastructure as code"
+    "en": "OpenTofu: infrastructure as code",
+    "fr": "OpenTofu : l'infrastructure as code"
   },
   "openbao.py": {
-    "en": "OpenBao: a secrets manager"
+    "en": "OpenBao: a secrets manager",
+    "fr": "OpenBao : un gestionnaire de secrets"
   }
 }
