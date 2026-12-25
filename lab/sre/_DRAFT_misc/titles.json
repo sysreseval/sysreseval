@@ -246,10 +246,12 @@
       "fr"
     ],
     "linux-scripting1.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "linux-scripting2.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "linux-shell.py": [
       "en",
@@ -471,10 +473,12 @@
     "fr": "Le shell Linux : se repérer et trouver"
   },
   "linux-scripting1.py": {
-    "en": "Shell scripting 1: arguments, tests, loops and expansions"
+    "en": "Shell scripting 1: arguments, tests, loops and expansions",
+    "fr": "Scripts shell 1 : arguments, tests, boucles et développements"
   },
   "linux-scripting2.py": {
-    "en": "Shell scripting 2: functions, robust scripts and scheduled runs"
+    "en": "Shell scripting 2: functions, robust scripts and scheduled runs",
+    "fr": "Scripts shell 2 : fonctions, scripts robustes et exécutions planifiées"
   },
   "awk1.py": {
     "en": "awk 1: fields, patterns, computing and arrays",

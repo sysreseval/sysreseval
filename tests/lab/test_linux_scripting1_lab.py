@@ -816,10 +816,37 @@ class TestTexts:
     def test_identifiers_without_accents(self):
         assert [s for s in h.tr_free_strings(FILE) if any(ord(c) > 127 and c.isalpha() for c in s)] == []
 
+    def test_french(self, lab, data, tmp_pub_dir):
+        assert set(lab._TRANSLATIONS) == {'fr'}
+        assert h.text(lab.title, 'fr') == 'Scripts shell 1 : arguments, tests, boucles et développements'
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
+        assert h.text_problems(grade, h.net_scheme(lab, FILE, data, instructor_mode=True), 'fr') == []
+        questions = grade.get_questions_ordered()
+        assert h.text(questions[0].title, 'fr') == 'Organisation du TP'
+        first = ' '.join(h.text(questions[0].description, 'fr').split())
+        for value in (f'code de retour **{data.usage_status}**', f'avertit à partir de **{data.warn}** %',
+                      f'critique à partir de **{data.crit}** %', f'se termine par `{data.ext}`',
+                      f"l'hôte `{data.app_host}`", f'le port `{data.app_port}`',
+                      *(f'| `{m}` | {getattr(data.ips, m).ip} |' for m in lab.MACHINES)):
+            assert value in first, value
+        for q in questions[1:]:
+            french = h.text(q.description, 'fr')
+            assert [french.count(f'**Indice {n}.**') for n in (1, 2, 3)] == [1, 1, 1], h.text(q.title)
+            assert '**Hint' not in french and 'For the instructor' not in french
+        # the scripts are what the machines hold: the same text in both languages
+        shown = ''.join(h.text(q.description, 'fr') for q in questions)
+        assert all(shown.count(lab.solution(s.name, data)) == 2 for s in lab.SCRIPTS)
+        # and so is what a script must print, which the evaluation compares
+        grade = h.run(lab, FILE, data, {}, lambda m, c: None)
+        asked = strip_instructor(''.join(h.text(q.description, 'fr') for q in grade.get_questions_ordered()))
+        for line in (lab.LABEL_USAGE, lab.RUN_QUIET_USAGE, lab.LEVEL_USAGE, 'stale pid file'):
+            assert line in asked, line
+
     def test_strip_instructor(self, lab, data, tmp_pub_dir, tmp_path):
         from strip_instructor import strip_source
         result = strip_source((h.LAB_DIR / FILE).read_bytes())
         assert b'instructor(' not in result.data and result.calls == 25
+        assert result.translations == result.calls  # the French of each solution goes with it
         assert all('_solve_scripts' in w for w in result.warnings), result.warnings
         stripped = tmp_path / 'linux_scripting1_stripped.py'
         stripped.write_bytes(result.data)
