@@ -118,7 +118,8 @@
   },
   "@languages": {
     "5g-core.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "aaa.py": [
       "fr",
@@ -648,7 +649,8 @@
     "fr": "Réseaux mobiles"
   },
   "5g-core.py": {
-    "en": "5G core network: Open5GS and UERANSIM"
+    "en": "5G core network: Open5GS and UERANSIM",
+    "fr": "Cœur de réseau 5G : Open5GS et UERANSIM"
   },
   "@subtitle firewalls": {
     "en": "Firewalls and NAT",

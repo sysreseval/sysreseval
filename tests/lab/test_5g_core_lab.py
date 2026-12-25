@@ -161,6 +161,14 @@ def _en(text):
     return text.resolve('en') if hasattr(text, 'resolve') else str(text)
 
 
+LANGS = ('en', 'fr')
+HINT_LABEL = {'en': 'Hint', 'fr': 'Indice'}
+
+
+def _text(text, lang):
+    return text.resolve(lang) if hasattr(text, 'resolve') else str(text)
+
+
 def _state_ops(ns, name):
     """{(step, machine): [ops]} registered by the state method *name*."""
     ns._ops, ns._host_ops = {}, {}
@@ -240,10 +248,10 @@ def _nothing(machine, command, step):
 
 
 class TestModule:
-    def test_english_first_without_french_yet(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
+    def test_english_first_with_its_french(self, lab):
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _en(lab.title) == '5G core network: Open5GS and UERANSIM'
-        assert 'fr=' not in _LAB_PATH.read_text()
+        assert _text(lab.title, 'fr') == 'Cœur de réseau 5G : Open5GS et UERANSIM'
 
     def test_attributes(self, lab):
         assert lab.allow_self_grade and lab.no_mark_on_self_grade and lab.eval_before_exit
@@ -261,11 +269,12 @@ class TestModule:
     def test_no_dropdown(self):
         assert ':>' not in _LAB_PATH.read_text()
 
-    def test_the_engine_is_not_named_to_students(self, lab, data, tmp_pub_dir):
-        texts = [_en(_scheme(lab, data).informations)]
-        texts += [_en(q.description) for q in _simulate(lab, data, _nothing).get_questions_ordered()]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_engine_is_not_named_to_students(self, lab, data, tmp_pub_dir, lang):
+        texts = [_text(_scheme(lab, data).informations, lang)]
+        texts += [_text(q.description, lang) for q in _simulate(lab, data, _nothing).get_questions_ordered()]
         for text in texts:
-            assert not re.search(r'docker|kathara|podman|container', text, re.I)
+            assert not re.search(r'docker|kathara|podman|container|conteneur', text, re.I)
 
 
 # ---------------------------------------------------------------------------
@@ -772,8 +781,8 @@ def questions(lab, data, tmp_pub_dir):
     return _simulate(lab, data, _nothing).get_questions_ordered()
 
 
-def _student_text(question):
-    return keep_fragments(_en(question.description), instructor=False, hints=0)
+def _student_text(question, lang='en'):
+    return keep_fragments(_text(question.description, lang), instructor=False, hints=0)
 
 
 def _code_blocks(text, language):
@@ -781,29 +790,33 @@ def _code_blocks(text, language):
 
 
 class TestTexts:
-    def test_the_course_is_the_same_for_every_instance(self, lab, data, draws, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_course_is_the_same_for_every_instance(self, lab, data, draws, tmp_pub_dir, lang):
         """It holds no value of the instance: the same text for instances whose values all differ.  (The two
         tests below read it against what an instance may draw; the values of one instance are not searched in
         it: a name that is also a word of the course failed that search one run in eight.)"""
-        first = _en(_scheme(lab, data).informations)
+        first = _text(_scheme(lab, data).informations, lang)
         assert len(first) > 20000
         for other in draws[:10]:
-            assert _en(_scheme(lab, other).informations) == first
+            assert _text(_scheme(lab, other).informations, lang) == first
         assert '999/70' in first, "the course uses the PLMN of the shipped files"
 
-    def test_no_name_an_instance_may_draw_is_in_the_course(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_no_name_an_instance_may_draw_is_in_the_course(self, lab, data, tmp_pub_dir, lang):
         """A name of a list of the lab that is also a word of the course ("a slice for meters") would be told
-        by the course to the instances that draw it; the test above sees it only when its instance draws it."""
-        course = _en(_scheme(lab, data).informations)
+        by the course to the instances that draw it; the test above sees it only when its instance draws it.
+        In French too: "campus" and "clinique" hold a name of the list."""
+        course = _text(_scheme(lab, data).informations, lang)
         names = [*lab.DNN_NAMES, *(f"amf-{city}" for city in lab.CITIES),
                  *(f"{head}-{tail}" for head in lab.WORD_HEADS for tail in lab.WORD_TAILS),
                  *(f"{mcc}/{mnc:02d}" for mcc in ('001', '999') for mnc in range(1, 99) if (mcc, mnc) != ('999', 70))]
         assert len(names) == 16 + 10 + 100 + 195
         assert [name for name in names if name in course] == []
 
-    def test_no_address_of_the_course_is_one_an_instance_may_draw(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_no_address_of_the_course_is_one_an_instance_may_draw(self, lab, data, tmp_pub_dir, lang):
         """Its examples are documentation addresses, loopback addresses and the two pools kept out of the draw."""
-        course = _en(_scheme(lab, data).informations)
+        course = _text(_scheme(lab, data).informations, lang)
         written = {IPv4Address(found) for found in re.findall(r'(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9])',
                                                                course)}
         drawn_from = [IPv4Network(net) for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')]
@@ -811,10 +824,11 @@ class TestTexts:
         assert [str(address) for address in sorted(written)
                 if any(address in net for net in drawn_from) and not any(address in net for net in lab.EXCLUDED)] == []
 
-    def test_the_sections_of_the_course(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_sections_of_the_course(self, lab, data, tmp_pub_dir, lang):
         text, numbering = resolve_informations(_scheme(lab, data).informations)
-        assert [tag for tag in numbering.targets('en') if tag in COURSE_TAGS] == COURSE_TAGS       # in this order
-        html = markdown_to_html(_en(text))
+        assert [tag for tag in numbering.targets(lang) if tag in COURSE_TAGS] == COURSE_TAGS       # in this order
+        html = markdown_to_html(_text(text, lang))
         assert '@@' not in html and html.count('<h') >= len(COURSE_TAGS)
 
     def test_the_questions(self, questions):
@@ -822,12 +836,16 @@ class TestTexts:
         assert _en(questions[0].title) == 'How the lab works'
         assert [_en(q.title).split('.')[0] for q in questions[1:]] == ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
         assert [_en(q.title).startswith('VII. Bonus: ') for q in questions] == [False] * 7 + [True]
+        french = [_text(q.title, 'fr') for q in questions]
+        assert [title.split('.')[0] for title in french[1:]] == ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
+        assert not [title for title, q in zip(french, questions) if title == _en(q.title)]
 
-    def test_the_forms(self, questions):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_forms(self, questions, lang):
         """Typed answers only: no dropdown, a pattern per field."""
         found = {}
         for q in questions:
-            fields = form_fields(_en(q.description))
+            fields = form_fields(_text(q.description, lang))
             if fields:
                 found[q.question_hash] = fields
         assert {key: tuple(f['name'] for f in fields) for key, fields in found.items()} == {
@@ -836,16 +854,19 @@ class TestTexts:
             for field in fields:
                 assert field.get('regex') and not field.get('choices'), field
 
-    def test_every_part_has_three_free_hints(self, questions):
-        assert hint_levels(_en(questions[0].description)) == []
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_every_part_has_three_free_hints(self, questions, lang):
+        assert hint_levels(_text(questions[0].description, lang)) == []
         for q in questions[1:]:
-            text = _en(q.description)
+            text = _text(q.description, lang)
             assert hint_levels(text) == [1, 2, 3], _en(q.title)
             # a question with a form has one more text of level 1 after its fields: where the value is read
             first = 2 if q.question_hash in FORMS else 1
-            assert [text.count(f'**Hint {level}.**') for level in (1, 2, 3)] == [first, 1, 1], _en(q.title)
+            assert [text.count(f'**{HINT_LABEL[lang]} {level}.**') for level in (1, 2, 3)] == [first, 1, 1], \
+                _en(q.title)
 
-    def test_the_hint_after_a_form_never_gives_its_value(self, lab, data, draws, questions):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_hint_after_a_form_never_gives_its_value(self, lab, data, draws, questions, lang):
         """The three forms with every hint taken: the same text on an instance whose answers are others, and no
         answer in it as a whole (the id of a cell is a number: it is not searched)."""
         answers = {'1f6b3c9e0d5a4782': [],
@@ -856,69 +877,79 @@ class TestTexts:
             theirs = _simulate(lab, _other_values(lab, d), _nothing).get_questions_ordered()
             for q, other in zip(mine, theirs):
                 if q.question_hash in FORMS:
-                    shown = keep_fragments(_en(q.description), instructor=False, hints=3)
-                    assert keep_fragments(_en(other.description), instructor=False, hints=3) == shown, _en(q.title)
+                    shown = keep_fragments(_text(q.description, lang), instructor=False, hints=3)
+                    assert keep_fragments(_text(other.description, lang), instructor=False, hints=3) == shown, \
+                        _en(q.title)
                     for value in answers[q.question_hash] if d is data else ():
                         assert not _mentions(shown, value), (_en(q.title), value)
 
-    def test_a_student_is_shown_the_levels_taken_only(self, questions):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_a_student_is_shown_the_levels_taken_only(self, questions, lang):
         for q in questions[1:]:
-            text = _en(q.description)
+            text = _text(q.description, lang)
             assert keep_fragments(text, instructor=False, hints=0) == strip_instructor(text)
             for taken in (0, 1, 2, 3):
                 shown = keep_fragments(text, instructor=False, hints=taken)
                 assert hint_levels(shown) == list(range(1, taken + 1))
                 assert not has_solution(shown)
-                assert [f'**Hint {n}.**' in shown for n in (1, 2, 3)] == [n <= taken for n in (1, 2, 3)]
+                assert [f'**{HINT_LABEL[lang]} {n}.**' in shown for n in (1, 2, 3)] \
+                    == [n <= taken for n in (1, 2, 3)]
 
-    def test_every_question_has_its_solution(self, questions):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_every_question_has_its_solution(self, questions, lang):
         for q in questions:
-            text = _en(q.description)
+            text = _text(q.description, lang)
             assert has_solution(text), _en(q.title)
             assert text.count('**Solution.**') == (0 if q is questions[0] else 1)
 
-    def test_the_project_of_a_student_holds_no_solution(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_project_of_a_student_holds_no_solution(self, lab, data, tmp_pub_dir, lang):
         """Without the instructor mode the solutions are not in the texts at all; the hints are, for the
         reader to filter by the levels taken."""
         for q in _simulate(lab, data, _nothing).get_questions_ordered():
-            text = _en(q.description)
+            text = _text(q.description, lang)
             assert not has_solution(text), _en(q.title)
             assert 'Solution.' not in text
             assert hint_levels(text) == ([] if q.question_hash == QUESTION_HASHES[0] else [1, 2, 3])
 
-    def test_the_texts_are_drawn_with_their_references_resolved(self, lab, data, questions, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_texts_are_drawn_with_their_references_resolved(self, lab, data, questions, tmp_pub_dir, lang):
         _, numbering = resolve_informations(_scheme(lab, data).informations)
         marks = (params.instructor_begin_mark, params.instructor_args_end_mark, params.instructor_end_mark)
         for q in questions:
-            description = _en(resolve_text(q.description, numbering))         # an unknown tag raises
+            description = _text(resolve_text(q.description, numbering), lang)  # an unknown tag raises
             html = markdown_to_html(description, hints=None)
             assert '@@ref' not in html and not any(mark in html for mark in marks), _en(q.title)
             assert HINT_CLASS not in markdown_to_html(description)            # no level taken
             if q is not questions[0]:
                 assert html.count(f'class="{HINT_CLASS}"') >= 3
 
-    def test_the_session_question_names_every_seat(self, questions):
-        text = _student_text(questions[0])
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_session_question_names_every_seat(self, questions, lang):
+        text = _student_text(questions[0], lang)
         for name in VISIBLE:
             assert f'`{name}`' in text, name
         for name in HIDDEN:
             assert not re.search(r'`%s`' % name, text), name
-        assert 'seven independent pieces' in text
+        assert lang != 'en' or 'seven independent pieces' in text
 
-    def test_no_text_names_a_hidden_machine(self, questions):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_no_text_names_a_hidden_machine(self, questions, lang):
         """A student sees the hidden side as an operator sees a partner: by what it sends."""
         for q in questions:
-            shown = keep_fragments(_en(q.description), instructor=False, hints=3)
+            shown = keep_fragments(_text(q.description, lang), instructor=False, hints=3)
             for name in HIDDEN:
                 assert not re.search(r'`%s`' % name, shown), (_en(q.title), name)
 
-    def test_a_task_gives_what_the_student_must_type(self, lab, data, questions):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_a_task_gives_what_the_student_must_type(self, lab, data, questions, lang):
         """The values of the instance are in the task itself, before any hint."""
+        down, up = {'en': ('down', 'up'), 'fr': ('descendant', 'montant')}[lang]
         p1, p2, ref, p3, p4, p5, p6, p7 = (data.p1, data.p2, data.ref, data.p3, data.p4, data.p5, data.p6,
                                            data.p7)
         expected = {
             1: [p1['plain']['imsi'], p1['plain']['k'], p1['plain']['opc'], p1['static']['imsi'],
-                data.ip('static_1'), f"{p1['down']} Mbit/s down", f"{p1['up']} Mbit/s up", p1['slice']['op'],
+                data.ip('static_1'), f"{p1['down']} Mbit/s {down}", f"{p1['up']} Mbit/s {up}", p1['slice']['op'],
                 p1['sd'], p1['dnn_a'], p1['dnn_b'], p1['stolen']['imsi'], lab.bench_url(data, 'ran1_test_1'),
                 f"**{p1['mcc']}/{p1['mnc']}**"],
             2: [data.ip('amf2'), data.ip('gnb2'), p2['amf_name'], str(p2['tac']), str(p2['tac_b']), p2['nci'],
@@ -938,11 +969,12 @@ class TestTexts:
                 p7['public'], f"`{p7['key_id']}`"],
         }
         for index, values in expected.items():
-            text = _student_text(questions[index])
+            text = _student_text(questions[index], lang)
             for value in values:
                 assert value in text, (index, value)
 
-    def test_a_task_never_gives_what_it_asks_to_find(self, lab, data, draws, questions):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_a_task_never_gives_what_it_asks_to_find(self, lab, data, draws, questions, lang):
         """The tasks are the same text on an instance that differs by what they ask to find: the answers of
         the forms, the private key of the bonus, and in part 6 the three faults and every wrong value; the
         first two levels of the hints of part 6 too (the last one names the faults)."""
@@ -950,23 +982,24 @@ class TestTexts:
             mine = questions if d is data else _simulate(lab, d, _nothing).get_questions_ordered()
             theirs = _simulate(lab, _other_values(lab, d), _nothing).get_questions_ordered()
             for index in (2, 3, 4, 6, 7):
-                assert _student_text(theirs[index]) == _student_text(mine[index]), index
+                assert _student_text(theirs[index], lang) == _student_text(mine[index], lang), index
             for level in (1, 2):
-                assert keep_fragments(_en(theirs[6].description), instructor=False, hints=level) \
-                    == keep_fragments(_en(mine[6].description), instructor=False, hints=level), level
-        text6 = _student_text(questions[6])
-        assert 'three faults' in text6
+                assert keep_fragments(_text(theirs[6].description, lang), instructor=False, hints=level) \
+                    == keep_fragments(_text(mine[6].description, lang), instructor=False, hints=level), level
+        text6 = _student_text(questions[6], lang)
+        assert lang != 'en' or 'three faults' in text6
         assert not [fault for family in lab.FAULTS for fault in family if f"`{fault}`" in text6]
         for index, values in ((2, [data.p2['nci_b']]), (3, [data.p3['word_a'], data.p3['word_b']]),
                               (4, [data.ip('beacon_4'), data.ip('ran_n3_4'), data.p4['word']]),
                               (6, [data.ip('wrong_amf_6'), data.p6['wrong_key']]), (7, [data.p7['private']])):
             for value in values:
-                assert not _mentions(_student_text(questions[index]), value), (index, value)
+                assert not _mentions(_student_text(questions[index], lang), value), (index, value)
 
-    def test_the_solutions_written_are_what_the_states_do(self, lab, data, questions, ns):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_solutions_written_are_what_the_states_do(self, lab, data, questions, ns, lang):
         """The files and the commands of each solution text are those of its solve state."""
         def solution(index):
-            return keep_fragments(_en(questions[index].description), instructor=True, hints=0)
+            return keep_fragments(_text(questions[index].description, lang), instructor=True, hints=0)
 
         assert '\n'.join(lab.part1_commands(data)) in solution(1)
         states = {2: ('solve_part2', [('amf2', fiveg.config_path('amf')), ('gnb2', fiveg.GNB_CONFIG)]),
@@ -985,9 +1018,10 @@ class TestTexts:
         for fault in data.p6['faults']:
             assert lab.fault_texts(data)[fault][2] in solution(6), fault
 
-    def test_the_last_hint_of_part_6_names_the_three_faults_of_the_instance(self, lab, questions, data):
-        third = keep_fragments(_en(questions[6].description), instructor=False, hints=3)
-        second = keep_fragments(_en(questions[6].description), instructor=False, hints=2)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_last_hint_of_part_6_names_the_three_faults_of_the_instance(self, lab, questions, data, lang):
+        third = keep_fragments(_text(questions[6].description, lang), instructor=False, hints=3)
+        second = keep_fragments(_text(questions[6].description, lang), instructor=False, hints=2)
         texts = lab.fault_texts(data)
         for fault in data.p6['faults']:
             assert texts[fault][2] in third and not _mentions(second, texts[fault][2]), fault
@@ -996,21 +1030,23 @@ class TestTexts:
                 if fault != drawn and texts[fault][1] != texts[drawn][1]:
                     assert not _mentions(third, texts[fault][1]), fault
 
-    def test_the_code_of_the_solutions_is_valid(self, questions):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_code_of_the_solutions_is_valid(self, questions, lang):
         for q in questions[1:]:
-            text = keep_fragments(_en(q.description), instructor=True, hints=3)
+            text = keep_fragments(_text(q.description, lang), instructor=True, hints=3)
             for block in _code_blocks(text, 'yaml'):
                 assert isinstance(yaml.safe_load(block), (dict, list)), _en(q.title)
             for block in _code_blocks(text, 'bash'):
                 done = subprocess.run(['sh', '-n', '-c', block], capture_output=True, text=True)
                 assert done.returncode == 0, (_en(q.title), block, done.stderr)
 
-    def test_the_texts_of_every_instance_build(self, lab, draws, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_texts_of_every_instance_build(self, lab, draws, tmp_pub_dir, lang):
         """A text that depends on the drawn values (the faults, an OP, the pools) is drawn for each of them."""
         _instructor_mode()
         for d in draws[:40]:
             for q in _simulate(lab, d, _nothing).get_questions_ordered():
-                text = _en(q.description)
+                text = _text(q.description, lang)
                 assert '{' not in re.sub(r'@@\{[^}]*\}@@', '', strip_instructor(text)).replace('{print $2; exit}', '') \
                     or 'awk' in text or '{$set' in text, _en(q.title)
                 markdown_to_html(keep_fragments(text, instructor=True, hints=3))
