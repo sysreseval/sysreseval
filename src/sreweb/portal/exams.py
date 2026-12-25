@@ -23,6 +23,14 @@ from ``prestart_at``), ``starting`` (the start passed, their projects not all cr
 ``active``, ``ended`` (the banner, until they dismiss it), ``done`` (dismissed: unbound again,
 their exam projects hidden until closed) and ``past`` (never started, the exam over: unbound).
 
+The **exam projects** of a student are the projects started for the exam, which ``Member``
+records: the starts the portal relayed (``record_started``) and the rows of their listings that
+the agent of their host marks with the exam (``exam_rows``, ``observe``); one per lab
+(``Member.projects``), and any other of that lab beside it (``Member.extras``: the refusals of
+a second start leave few ways to get one, and each is then an exam project like the first).  A
+project of a lab of the exam that is neither, e.g. one the student started before the exam, is
+a plain project: hidden and refused during the exam like their projects of the other labs.
+
 An exam may also list **machines** of the pool (``Exam.hosts``, an ``ExamHost`` each), where it
 is taken at the keyboard with the Qt GUI: ``examhosts.py`` has the agent of each machine write
 ``exam.json`` there from ``lock_at()`` (``host_lead`` before the start) and remove it at
@@ -87,6 +95,8 @@ EXAM_FIELDS = ('title', 'logins', 'groups', 'labs', 'duration', 'start_after', '
 REASON_NOT_STARTED = "the exam has not started yet"
 REASON_OVER = "the exam is over"
 REASON_OTHER_LAB = "exam in progress: only the exam labs are available"
+#: a project of a lab of the exam that is no exam project (the student started it before the exam)
+REASON_OTHER_PROJECT = "exam in progress: only the exam projects are available"
 REASON_ADDRESS = "exam: your address {address} is not allowed for this exam"
 REASON_LOCAL = "you take this exam on the workstation {host}"
 
@@ -168,7 +178,13 @@ class Member:
     labs: list | None = None                    # [ExamLab] replacing the exam's for this student
     dismissed_at: float | None = None
     projects: dict = field(default_factory=dict)    # lab -> {'host', 'rln', 'synced': [started_at, end_at] | None}
-    orphans: list = field(default_factory=list)     # [{'host', 'rln'}]: exam projects of labs no longer theirs
+    #: [{'host', 'rln', 'lab', 'synced'}]: the other exam projects of a lab that has one in
+    #: ``projects`` (a second start that no refusal stopped, a project whose host did not answer
+    #: when another one was started): exam projects like the first, with the same clock and end
+    extras: list = field(default_factory=list)
+    #: [{'host', 'rln'}]: exam projects of labs no longer theirs; ``'told': True`` once the agent
+    #: dropped the exam object (kept: the lab put back takes its project again)
+    orphans: list = field(default_factory=list)
     address: str = ''                           # the last address seen (for the instructors)
     local: str = ''                             # the machine of the exam they were seen logged in at
 
@@ -177,7 +193,75 @@ class Member:
                 'ended_at': self.ended_at, 'extra_minutes': self.extra_minutes,
                 'labs': None if self.labs is None else [l.to_dict() for l in self.labs],
                 'dismissed_at': self.dismissed_at, 'address': self.address, 'local': self.local,
-                'projects': {lab: dict(p) for lab, p in self.projects.items()}, 'orphans': list(self.orphans)}
+                'projects': {lab: dict(p) for lab, p in self.projects.items()},
+                'extras': [dict(p) for p in self.extras], 'orphans': [dict(o) for o in self.orphans]}
+
+    # -- the exam projects recorded for the student ---------------------------------------------
+
+    def recorded(self) -> list:
+        """Every exam project recorded for the student: the one of each lab, then the extras
+        (the entries themselves: ``synced`` is written in them)."""
+        return list(self.projects.values()) + list(self.extras)
+
+    def record_of(self, rln, host=None) -> dict | None:
+        """The recorded entry of the project *rln* (on *host*, when given: two hosts may give
+        two projects started in the same second the same name)."""
+        for p in self.recorded():
+            if p.get('rln') == rln and (host is None or p.get('host') == host):
+                return p
+        return None
+
+    def lab_of(self, entry: dict) -> str | None:
+        """The lab an entry of ``recorded()`` is the exam project of."""
+        for lab, p in self.projects.items():
+            if p is entry:
+                return lab
+        return entry.get('lab')
+
+    def record(self, lab: str, host: str, rln: str) -> bool:
+        """The project recorded as an exam project of *lab*: the one of the lab when it has
+        none, an extra otherwise; ``False`` when it was recorded already.  A project recorded
+        is no orphan any more (its agent would be told to drop its exam object)."""
+        self.orphans = [o for o in self.orphans if (o.get('host'), o.get('rln')) != (host, rln)]
+        if self.record_of(rln, host) is not None:
+            return False
+        if lab not in self.projects:
+            self.projects[lab] = {'host': host, 'rln': rln, 'synced': None}
+        else:
+            self.extras.append({'host': host, 'rln': rln, 'lab': lab, 'synced': None})
+        return True
+
+    def forget(self, entry: dict) -> bool:
+        """An entry of ``recorded()`` removed (its project was closed, or is gone); the oldest
+        extra of its lab takes the place of the project of a lab."""
+        for index, p in enumerate(self.extras):
+            if p is entry:
+                del self.extras[index]
+                return True
+        for lab, p in list(self.projects.items()):
+            if p is entry:
+                del self.projects[lab]
+                others = sorted((e for e in self.extras if e.get('lab') == lab), key=lambda e: str(e.get('rln')))
+                if others:      # the same object: who holds the entry (a close job) still finds it
+                    self.extras = [e for e in self.extras if e is not others[0]]
+                    self.projects[lab] = others[0]
+                return True
+        return False
+
+    def was_recorded(self, rln, host) -> bool:
+        """Whether the project is, or was before its lab left the exam, an exam project of
+        the student (``orphans`` keeps the ones released)."""
+        return self.record_of(rln, host) is not None \
+            or any((o.get('host'), o.get('rln')) == (host, rln) for o in self.orphans)
+
+
+def exam_id_of_row(row: dict) -> str:
+    """The id of the exam a project row carries (what its agent tells: the exam object the
+    project was started with, or was given since), ``''`` for a plain project."""
+    marker = row.get('exam') if isinstance(row, dict) else None
+    if not isinstance(marker, dict) or marker.get('id') in (None, ''):
+        return ''
+    return str(marker['id'])
 
 
 @dataclass
@@ -735,17 +819,45 @@ class Exams:
         return None if best is None else best[1:]
 
     def exam_project(self, login: str, rln: str) -> tuple | None:
-        """``(exam, member)`` of the exam that recorded *rln* as an exam project of *login*."""
+        """``(exam, member)`` of the exam that recorded *rln* as an exam project of *login*
+        (the one of its lab or an extra one)."""
         for exam in self._exams.values():
             m = exam.members.get(login)
-            if m is not None and any(p.get('rln') == rln for p in m.projects.values()):
+            if m is not None and m.record_of(rln) is not None:
                 return exam, m
         return None
 
+    @staticmethod
+    def is_exam_project(exam: Exam, member: Member | None, row: dict) -> bool:
+        """Whether a project row of a student is an exam project of *exam*: one recorded for
+        them (or released when its lab left the exam), or one whose agent says it carries this
+        exam (it was started for it).  A project of a lab of the exam that is neither is a
+        plain project, e.g. one the student started before the exam: never taken as theirs."""
+        if exam_id_of_row(row) == str(exam.id):
+            return True
+        return member is not None and member.was_recorded(row.get('running_lab_name'), row.get('host'))
+
+    def exam_rows(self, exam: Exam, login: str, rows: list) -> list:
+        """Among the project rows of a student, their exam projects of *exam*: of a lab of
+        theirs, their own, not on a machine of the exam (that one is the Qt GUI's)."""
+        labs = exam.lab_names(login)
+        member = exam.members.get(login)
+        kept = []
+        for row in rows:
+            rln, host = row.get('running_lab_name'), row.get('host')
+            if normal_lab(row.get('lab_name')) not in labs or not isinstance(rln, str) or not isinstance(host, str):
+                continue
+            if row.get('owner', login) != login or host in exam.hosts:
+                continue
+            if self.is_exam_project(exam, member, row):
+                kept.append(row)
+        return kept
+
     def project_access(self, login: str, department: str, rln: str, now: float | None = None) -> tuple:
         """``(allowed, reason)`` for a student's call on their project *rln*: during an exam only
-        its labs, once it is active for them; an exam project of an exam over for them stays
-        refused until it is closed."""
+        its exam projects, once it is active for them (another project of a lab of the exam,
+        e.g. one started before it, is refused like the projects of the other labs); an exam
+        project of an exam over for them stays refused until it is closed."""
         now = self._at(now)
         binding = self.for_login(login, department, now)
         if binding is not None:
@@ -754,6 +866,8 @@ class Exams:
                 return False, REASON_LOCAL.format(host=member.local)
             if lab_of_rln(rln) not in exam.lab_names(login):
                 return False, REASON_OTHER_LAB
+            if member is None or member.record_of(rln) is None:
+                return False, REASON_OTHER_PROJECT
             if phase == PHASE_ENDED:
                 return False, REASON_OVER
             if phase not in OPEN_PHASES:
@@ -785,23 +899,20 @@ class Exams:
         return True, ''
 
     def visible_rows(self, login: str, department: str, rows: list, now: float | None = None) -> list:
-        """The project rows a student sees: during an exam only its labs' projects (each row
+        """The project rows a student sees: during an exam only its exam projects (each row
         marked ``exam``; never a project on a machine of the exam: that one belongs to the Qt
-        GUI there), the exam projects of an exam over for them hidden otherwise."""
+        GUI there; never another project of a lab of the exam, e.g. one started before it:
+        hidden like the projects of the other labs), the exam projects of an exam over for
+        them hidden otherwise."""
         now = self._at(now)
         binding = self.for_login(login, department, now)
         if binding is not None:
             exam, member, phase = binding
             if phase not in START_PHASES:
                 return []
-            labs = exam.lab_names(login)
-            kept = []
-            for row in rows:
-                if normal_lab(row.get('lab_name')) in labs and row.get('host') not in exam.hosts:
-                    kept.append(dict(row, exam={'id': exam.id, 'title': exam.title}))
-            return kept
+            return [dict(row, exam={'id': exam.id, 'title': exam.title}) for row in self.exam_rows(exam, login, rows)]
         hidden = {p.get('rln') for e in self._exams.values() for m in [e.members.get(login)] if m is not None
-                  for p in m.projects.values()}
+                  for p in m.recorded()}
         return [row for row in rows if row.get('running_lab_name') not in hidden]
 
     @staticmethod
@@ -1087,8 +1198,16 @@ class Exams:
 
     @staticmethod
     def _orphan(exam: Exam, m: Member):
-        for lab in [lab for lab in m.projects if lab not in exam.lab_names(m.login)]:
-            p = m.projects.pop(lab)
+        """The exam projects of the labs that are no longer the student's: no longer recorded,
+        their agents to be told (``orphans``; an entry that was told and is an orphan again is
+        told again)."""
+        labs = exam.lab_names(m.login)
+        gone = [p for p in m.extras if p.get('lab') not in labs]
+        m.extras = [p for p in m.extras if p.get('lab') in labs]
+        gone += [m.projects.pop(lab) for lab in [lab for lab in m.projects if lab not in labs]]
+        for p in gone:
+            place = (p.get('host'), p.get('rln'))
+            m.orphans = [o for o in m.orphans if (o.get('host'), o.get('rln')) != place]
             m.orphans.append({'host': p.get('host'), 'rln': p.get('rln')})
 
     async def dismiss(self, exam_id, login: str, now: float | None = None) -> str:
@@ -1121,9 +1240,17 @@ class Exams:
         return m
 
     async def observe(self, exam: Exam, login: str, rows: list, now: float | None = None, address: str = '') -> bool:
-        """The running projects of a student (the rows of ``GET /api/projects``) seen: their exam
-        projects recorded, their clock started once every lab of theirs has one and the start
-        passed.  ``True`` when something changed (the browsers are told)."""
+        """The running projects of a student (the rows of ``GET /api/projects``, one listing of
+        the pool) seen: their exam projects recorded (``exam_rows``: never a plain project of a
+        lab of the exam), their clock started once every lab of theirs has one and the start
+        passed.  ``True`` when something changed (the browsers are told).
+
+        One exam project per lab is the rule (a second start is refused while the first is
+        deployed, by the portal and by the agent).  When the listing shows several of one lab
+        anyway, each is recorded and is an exam project like the first (``Member.extras``).
+        The project of a lab that is not listed while another one is gives it its place and
+        becomes an extra: its host may only be out of reach, and nothing recorded is forgotten
+        here (a close, or an agent that no longer knows the project, does that)."""
         now = self._at(now)
         m = exam.member(login, create=True)
         changed = m.first_seen is None
@@ -1132,27 +1259,77 @@ class Exams:
         if address and address != m.address:
             m.address = address
             changed = True
-        labs = exam.lab_names(login)
-        for row in rows:
-            lab = normal_lab(row.get('lab_name'))
-            rln, host = row.get('running_lab_name'), row.get('host')
-            if lab not in labs or not isinstance(rln, str) or not isinstance(host, str):
-                continue
-            if row.get('owner', login) != login or host in exam.hosts:
-                continue        # a project on a machine of the exam is the Qt GUI's, not a web one
-            current = m.projects.get(lab)
-            if current is None or current.get('rln') != rln or current.get('host') != host:
-                m.projects[lab] = {'host': host, 'rln': rln, 'synced': None}
-                changed = True
-        if exam.may_start(m, now):
-            m.started_at = now
+        if self._record_listing(exam, m, rows):
             changed = True
-            log.info("exam %d: the clock of %s starts (ends %s)", exam.id, login,
-                     iso_utc(exam.end_at(m)) if exam.end_at(m) else '-')
+        if self._start_clock(exam, m, now):
+            changed = True
         if changed:
             await self._persist_member(exam, m)
             await self.resync({login})
         return changed
+
+    def _record_listing(self, exam: Exam, m: Member, rows: list) -> bool:
+        """The exam projects of a listing of the pool recorded for the student; whether the
+        records changed."""
+        listed: dict = {}
+        for row in self.exam_rows(exam, m.login, rows):
+            listed.setdefault(normal_lab(row.get('lab_name')), []).append((row['running_lab_name'], row['host']))
+        changed = False
+        for lab, found in listed.items():
+            found.sort()            # the oldest first: a running lab name begins with its start time
+            moved = False
+            current = m.projects.get(lab)
+            if current is not None and (current.get('rln'), current.get('host')) not in found:
+                # the same object goes to the extras (who holds the entry still finds it);
+                # asked again: an agent that no longer knows the project has it forgotten
+                del m.projects[lab]
+                current['lab'], current['synced'] = lab, None
+                rln, host = found[0]
+                taken = m.record_of(rln, host)
+                if taken is not None:
+                    m.extras = [p for p in m.extras if p is not taken]
+                    m.projects[lab] = taken
+                else:
+                    m.record(lab, host, rln)
+                m.extras.append(current)
+                moved = True
+            for rln, host in found:
+                if m.record(lab, host, rln):
+                    moved = True
+            if moved and len(found) > 1:
+                log.warning("exam %d: %s has %d projects of %s running (%s): each is an exam project", exam.id,
+                            m.login, len(found), lab, ', '.join(f"{rln} on {host}" for rln, host in found))
+            changed = changed or moved
+        return changed
+
+    @staticmethod
+    def _start_clock(exam: Exam, m: Member, now: float) -> bool:
+        if not exam.may_start(m, now):
+            return False
+        m.started_at = now
+        log.info("exam %d: the clock of %s starts (ends %s)", exam.id, m.login,
+                 iso_utc(exam.end_at(m)) if exam.end_at(m) else '-')
+        return True
+
+    def record_started(self, exam: Exam, login: str, lab: str, host: str, rln: str) -> bool:
+        """A start of an exam project of *login* ended on *host*: the project recorded at once
+        (no ``await``: the page is told of its project after this, and may ask for it right
+        away); ``started()`` does the rest.  ``False`` when there is nothing to record (a lab
+        that is no longer theirs, a machine of the exam, a project known already)."""
+        if lab not in exam.lab_names(login) or host in exam.hosts:
+            return False
+        return exam.member(login, create=True).record(lab, host, rln)
+
+    async def started(self, exam: Exam, login: str, now: float | None = None):
+        """What follows ``record_started()``: the clock of the student started when every lab
+        of theirs has its project and the start passed, the record kept, the browsers told."""
+        now = self._at(now)
+        m = exam.member(login, create=True)
+        if m.first_seen is None:
+            m.first_seen = now
+        self._start_clock(exam, m, now)
+        await self._persist_member(exam, m)
+        await self.resync({login})
 
     # -- persistence ----------------------------------------------------------------------------
 

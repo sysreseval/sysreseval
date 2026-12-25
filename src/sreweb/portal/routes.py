@@ -292,6 +292,9 @@ class Routes:
         self.hints = hints if hints is not None else HintTransfer(pool, enabled=cfg.hints.transfer)
         # the read of the user groups the starts wait for (_placement_groups): one for all of them
         self._groups_refresh: asyncio.Task | None = None
+        #: The (login, lab) of the exam projects being started: a second start of one is refused
+        #: until the first has ended (a project is listed by its host once its start is over).
+        self._exam_starts: set = set()
         self.placement_groups_wait = PLACEMENT_GROUPS_WAIT
 
     def register(self, app: web.Application):
@@ -1961,7 +1964,7 @@ class Routes:
             return json_error(403, "instructors only")
         # a student in an exam: its labs only, from the pre-start on, one project per lab (two
         # browsers of the student start the same lab); the agent gets the exam object
-        exam_member = None
+        binding = None
         if identity.role != ROLE_INSTRUCTOR:
             await self._note_local(identity)
             binding = self._exam_binding(identity)
@@ -1972,12 +1975,36 @@ class Routes:
                     # project is told to who reads the log
                     logged.update(flavor_ignored=1)
             self._exam_check(request, identity, lab=body['lab'])
-            if binding is not None:
-                exam = binding[0]
-                running = await self.pool.projects_of(identity)
-                if any(normal_lab(row.get('lab_name')) == body['lab'] for row in running):
-                    return json_error(409, "a project of this lab is already running")
-                exam_member = (exam, await self.exams.note_seen(exam, identity.login, self.access.address(request)))
+        if binding is None:
+            return await self._create_project(request, identity, body, wanted, engine, logged, None)
+        # One start of an exam lab at a time for a student.  The host lists a project once its
+        # start is over, so until then nothing tells a second request (the page loaded again,
+        # another browser) that the lab is being started; the start slot of the user only
+        # covers `start_interval`, less than a start takes when a class starts at once.  The
+        # key is taken before the projects are listed, with nothing awaited in between, and
+        # given back when the start has ended: a request that gets the key lists the project
+        # of every start that had it before.
+        key = (identity.login, body['lab'])
+        if key in self._exam_starts:
+            return json_error(409, "a project of this lab is being started")
+        self._exam_starts.add(key)
+        try:
+            exam = binding[0]
+            running = await self.pool.projects_of(identity)
+            # an exam project of this exam: a project of the lab that is none (started before
+            # the exam) does not count, the exam starts its own
+            if any(normal_lab(row.get('lab_name')) == body['lab']
+                   for row in self.exams.exam_rows(exam, identity.login, running)):
+                return json_error(409, "a project of this lab is already running")
+            member = await self.exams.note_seen(exam, identity.login, self.access.address(request))
+            return await self._create_project(request, identity, body, wanted, engine, logged, (exam, member))
+        finally:
+            self._exam_starts.discard(key)
+
+    async def _create_project(self, request, identity: Identity, body: dict, wanted, engine, logged, exam_member):
+        """The start of ``api_projects_create`` once its body and the exam rules are checked:
+        the start slot, the payload, the relay.  *exam_member*: ``(exam, member)`` for the exam
+        project of a student bound by an exam, else ``None``."""
         # The start slot of the user is taken now (two simultaneous starts of one user are refused)
         # and given back unless a start reached the agent and went past the flavor form: the form
         # of a lab with flavor_form_at_startup is fetched by a start that ends on it, and the
@@ -2022,10 +2049,13 @@ class Routes:
                 started = obj.get('status') not in (RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_FULL)
                 if logged is not None:
                     logged.update(result=obj.get('status'), rln=obj.get('running_lab_name'))
-                if exam_member is not None and obj.get('status') == RESULT_CREATED and obj.get('running_lab_name'):
-                    row = {'lab_name': body['lab'].replace('/', '@'), 'running_lab_name': obj['running_lab_name'],
-                           'host': asked[-1].name, 'owner': identity.login}
-                    asyncio.ensure_future(self._exam_project_created(exam_member[0], identity, [row]))
+                if exam_member is not None and obj.get('status') == RESULT_CREATED and asked \
+                        and isinstance(obj.get('running_lab_name'), str):
+                    # recorded now, before the page is told of its project (it may ask for it
+                    # at once); the clock, the store and the agents follow
+                    self.exams.record_started(exam_member[0], identity.login, body['lab'], asked[-1].name,
+                                              obj['running_lab_name'])
+                    asyncio.ensure_future(self._exam_project_created(exam_member[0], identity))
                 if obj.get('status') == RESULT_CREATED and asked:
                     # the hints its student took in other projects of the lab: given now, not at
                     # the next status of the host
@@ -2077,12 +2107,12 @@ class Routes:
             body['host'] = host.name   # as the browser names it, not as the agent calls itself
         return web.json_response(body, status=status)
 
-    async def _exam_project_created(self, exam: Exam, identity: Identity, rows: list):
-        """A start of an exam project ended: recorded at once (the student's clock may start
-        with it) and the agent told."""
+    async def _exam_project_created(self, exam: Exam, identity: Identity):
+        """A start of an exam project ended and was recorded (``Exams.record_started``): the
+        student's clock may start with it, the agents are told."""
         try:
-            if await self.exams.observe(exam, identity.login, rows):
-                await self._sync_exam_member(exam, exam.members[identity.login])
+            await self.exams.started(exam, identity.login)
+            await self._sync_exam_member(exam, exam.members[identity.login])
         except Exception:
             log.exception("exam %d: recording the new project of %s failed", exam.id, identity.login)
 

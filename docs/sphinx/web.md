@@ -1410,10 +1410,27 @@ The Flavor form of the lab is never shown for it and nothing a browser sends is 
 start of an exam project is a privileged one on the host, where values given with a start win
 over the flavor of the directory, so the portal passes none. A student who sends a flavor with
 the start of an exam project (by hand: the pages send the lab alone) gets the project every
-other student gets, and the `start` line of the connection log says `flavor_ignored=1`. One
-limit: a project of the lab that the student started **before** the exam, with the form of the
-lab, is still taken as their exam project when the lab is not an exam-only one; an exam whose
-subject must be the same for everybody lists exam-only labs.
+other student gets, and the `start` line of the connection log says `flavor_ignored=1`.
+
+**Which project is an exam project.** The exam project of a lab is a project that was started
+for the exam: the one whose start the portal relayed, which the agent of its host marks with
+the exam in its listings. A project of the lab that the student started themself **before** the
+exam (a lab that is not exam-only: with the values they chose in its form, and their work in
+it) is never taken as their exam project. During the exam it is hidden and refused like their
+projects of the other labs (`exam in progress: only the exam projects are available`), it goes
+on running on its host, and it is back on their pages after *Continue*; the exam starts a
+project of its own beside it. There is one exam project per lab and student. A second start of
+the lab is refused while the first is being deployed (409, `a project of this lab is being
+started`: a host lists a project once its start is over, and at a pre-start where a whole class
+starts at once that takes longer than the start slot of a user), and once the project runs (409,
+`a project of this lab is already running`); the Projects page takes both answers as "another
+page started it" and shows the project when it is listed. If two exam projects of one lab run
+all the same (the host of the first did not answer when the second was started; the portal was
+restarted while the first was being deployed and the second went to another host; a portal or
+an agent of an older version), each of them is an exam project: both follow the clock of the
+student and its changes, are evaluated and ended at their end, are hidden and refused
+afterwards and are closed by *Close projects*; the Exams page lists both under the student, and
+the log of the portal says so (`… has 2 projects of … running`).
 
 A student in several exams at once follows the one started first. The phases are pushed to the
 open pages through the presence socket (`{"t": "exam", "id", "phase"}`: the pages read
@@ -1583,7 +1600,11 @@ the id and title of the exam, the start and end of the student's clock once know
 evaluation interval, `record_sessions`) and a privileged `sre start` run under the student's
 login (`LOGNAME`), which accepts the exam-only labs and the flavor presets
 (`--set-flavor-name`); the answers of a Flavor form (`flavor_json`) are refused together with
-an `exam` object (400, `an exam project takes no flavor answers`); the agent keeps the object in the project's state file and in the rows of
+an `exam` object (400, `an exam project takes no flavor answers`), and so is a second exam
+project of the same lab, exam and student, while the first is being started on the host (409,
+`an exam project of this lab is being started`) and while it runs there (409, `an exam project
+of this lab is already running`): what the portal refuses first, kept by the agent for a portal
+that was restarted during a start; the agent keeps the object in the project's state file and in the rows of
 its listings (`exam`), evaluates the project at the interval of the exam once its clock runs,
 never reaps it before the end, refuses the owner's states, close and self-evaluations during the
 exam (but the number the lab allows, `max_self_grades_in_exam`: `exam_self_evals`, `{max, used,

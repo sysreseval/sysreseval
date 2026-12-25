@@ -166,7 +166,7 @@ class ExamHosts:
         exam projects their browser pre-started are closed (their clock never started: no agent
         would reap them)."""
         member = await self.exams.set_local(exam, login, host, now)
-        if member is not None and member.projects and self.exam_projects is not None:
+        if member is not None and member.recorded() and self.exam_projects is not None:
             self._background(self.exam_projects.close_member(exam, member))
 
     async def note_request(self, identity, now: float | None = None):

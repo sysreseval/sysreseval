@@ -581,6 +581,116 @@ class TestExamApi:
                 assert 'bad id' in await refused(400, exam={'id': ''})
         run(go())
 
+    def test_one_exam_project_of_a_lab_for_a_student(self, tmp_path):
+        """A second start of an exam project of the same lab, exam and student is refused while
+        the first is being started and while its project runs.  The portal refuses it first;
+        this is for a portal that was restarted during the start, or an older one: the second
+        start waited behind the first (the start lock of the user) and made a second project,
+        which the exam did not know."""
+        async def go():
+            async with Harness(tmp_path, {'MOCK_START_DELAY': '0.15'}) as h:
+                async def ask(identity=ALICE, lab='sre/dhcp.py', delay=0.0, **exam):
+                    if delay:
+                        await asyncio.sleep(delay)
+                    resp = await h.client.post('/v1/projects', json={'lab': lab, 'exam': exam_body(**exam)},
+                                               headers=headers(identity))
+                    text = await resp.text()
+                    if resp.status != 200:
+                        return resp.status, json.loads(text)['error']
+                    return resp.status, json.loads(text.splitlines()[-1])
+
+                def starts() -> int:
+                    return sum(1 for argv in h.calls() if A.command_of(argv) == 'start')
+                # two at once and one while the project is deployed: one start
+                results = await asyncio.gather(ask(), ask(), ask(delay=0.4))
+                assert sorted(r[0] for r in results) == [200, 409, 409]
+                assert [r[1] for r in results if r[0] == 409] == ['an exam project of this lab is being started'] * 2
+                (created,) = [r[1] for r in results if r[0] == 200]
+                assert created['status'] == 'created' and starts() == 1 and h.agent._exam_starts == set()
+                rln = created['running_lab_name']
+                # it runs: refused, nothing asked of sre (not even the list of the labs, which the
+                # agent is made to forget here)
+                h.agent._all_labs_cache = None
+                asked = len(h.entries())
+                assert await ask() == (409, 'an exam project of this lab is already running')
+                assert len(h.entries()) == asked and len(h.agent.registry.projects) == 1
+                # another exam, another lab, another student: other projects
+                for other in (ask(id='exam-8'), ask(lab=EXAM_LAB), ask(BOB)):
+                    status, result = await other
+                    assert status == 200 and result['status'] == 'created', result
+                assert starts() == 4
+                assert await ask(id='exam-8') == (409, 'an exam project of this lab is already running')
+                assert await ask(lab=EXAM_LAB) == (409, 'an exam project of this lab is already running')
+                assert await ask(BOB) == (409, 'an exam project of this lab is already running')
+                # two exams asked at once are two starts (one after the other: the lock of the user)
+                both = await asyncio.gather(ask(id='exam-10'), ask(id='exam-11'))
+                assert [(status, result['status']) for status, result in both] == [(200, 'created')] * 2
+                # a project that is being closed no longer counts, nor one that left the exam
+                project = h.agent.registry.projects[rln]
+                project.closing = True
+                status, result = await ask()
+                assert status == 200 and result['status'] == 'created'
+                project.closing = False
+                again = result['running_lab_name']
+                resp = await h.client.delete(f'/v1/projects/{again}/exam', headers=headers(PROF))
+                assert resp.status == 200, await resp.text()
+                resp = await h.client.delete(f'/v1/projects/{rln}', headers=headers(PROF))
+                assert resp.status == 200, await resp.text()
+                status, result = await ask()
+                assert status == 200 and result['status'] == 'created'
+                # ... and one that became an exam project of this exam does
+                resp = await h.client.put(f'/v1/projects/{again}/exam', json=exam_body(id='exam-9'), headers=headers(PROF))
+                assert resp.status == 200, await resp.text()
+                assert await ask(id='exam-9') == (409, 'an exam project of this lab is already running')
+        run(go())
+
+    def test_an_exam_start_beside_the_projects_that_are_no_exam_projects(self, tmp_path):
+        """A project of the lab the student started themself (before the exam), one of the Qt
+        GUI, a project of the lab in another exam: the exam starts its own."""
+        async def go():
+            async with Harness(tmp_path) as h:
+                plain = await h.started()
+                by_hand = start_by_hand(h)
+                other = await h.started(exam=exam_body(id='exam-8'))
+                rln = await h.started(exam=exam_body())
+                assert len({plain, by_hand, other, rln}) == 4
+                assert h.agent.registry.projects[plain].exam is None
+                assert h.agent.registry.projects[rln].exam['id'] == EXAM_ID
+                # a start that ends without a project gives the lab back: an unknown lab, twice
+                for _ in range(2):
+                    resp = await h.client.post('/v1/projects', json={'lab': 'sre/nope.py', 'exam': exam_body()},
+                                               headers=headers())
+                    assert resp.status == 404 and 'unknown lab' in (await resp.json())['error']
+                assert h.agent._exam_starts == set()
+            # ... and a start that sre refuses, twice
+            async with Harness(tmp_path / 'refused', {'MOCK_FAIL': 'start'}) as h:
+                for _ in range(2):
+                    _, result = await h.start(exam=exam_body())
+                    assert result['status'] == 'error', result
+                assert h.agent._exam_starts == set() and not h.agent.registry.projects
+        run(go())
+
+    def test_an_exam_start_whose_caller_left_keeps_the_lab(self, tmp_path):
+        """The portal was restarted, or the network cut, while an exam project started: `sre
+        start` goes on, and the lab stays taken until it has ended."""
+        async def go():
+            async with A.HarnessAsRun(tmp_path, {'MOCK_START_DELAY': '0.3'}) as h:
+                body = {'lab': 'sre/dhcp.py', 'exam': exam_body()}
+                first = await A.leave_after_a_line(h, '/v1/projects', body)
+                assert first['phase'] == 'pull'
+                for _ in range(3):
+                    resp = await h.client.post('/v1/projects', json=body, headers=headers())
+                    assert resp.status == 409, await resp.text()
+                    assert (await resp.json())['error'] == 'an exam project of this lab is being started'
+                    await asyncio.sleep(0.3)
+                await until(lambda: not h.agent._exam_starts, timeout=15)
+                resp = await h.client.post('/v1/projects', json=body, headers=headers())
+                assert resp.status == 409 and (await resp.json())['error'] == 'an exam project of this lab is already running'
+                (project,) = h.agent.registry.projects.values()
+                assert project.managed and project.exam['id'] == EXAM_ID
+                assert sum(1 for argv in h.calls() if A.command_of(argv) == 'start') == 1
+        run(go())
+
     def test_labs_all(self, tmp_path):
         async def go():
             async with Harness(tmp_path) as h:

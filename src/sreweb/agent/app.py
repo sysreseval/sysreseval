@@ -44,7 +44,8 @@ from .access import AccessError
 from .answers import AnswersStore
 from .display import DisplayManager, DisplayError, WS_DISPLAY_FAILED, WS_DISPLAY_GONE
 from .exam import (parse_exam, check_flavor_preset, view as exam_view, end_epoch, is_over as exam_is_over,
-                   is_recorded as exam_is_recorded, check_self_eval, KEY_ENDED_AT, KEY_FINAL_EVAL_AT, SKEW_WARNING)
+                   is_recorded as exam_is_recorded, check_self_eval, KEY_ID as EXAM_KEY_ID, KEY_ENDED_AT,
+                   KEY_FINAL_EVAL_AT, SKEW_WARNING)
 from .links import LinkWatcher, links_frame
 from .localdrain import LocalDrain
 from .network import NetworkCheck
@@ -384,6 +385,9 @@ class Agent:
         #: rewrite it), and of the recordings of the terminals; what the status said last, repeated
         #: while a command rewrites the file.
         self._host_exam_lock = asyncio.Lock()
+        #: The (owner, lab, exam id) of the exam projects being started here: a second start of
+        #: one is refused (``_take_exam_start``).
+        self._exam_starts: set = set()
         self.exam_file_owner: tuple | None = (params.sre_uid, params.host_account_gid())
         self._host_exam_view: dict | None = None
         self._event_sockets: set = set()
@@ -1102,34 +1106,63 @@ class Agent:
         # values here are a student's that an older portal let through.
         if exam is not None and flavor is not None:
             raise AccessError(400, "an exam project takes no flavor answers")
-        labs = await (self.all_labs(identity.login) if exam is not None or debug_project else self.labs(identity.login))
-        if lab not in self._lab_names(labs):
-            raise AccessError(404, f"unknown lab {lab}")
-        options = (['--debug-web-project'] if debug_project else []) + (['--instructor-mode'] if instructor_mode else [])
-        if engine is not None:
-            options += ['--engine', engine]
-        if preset is not None:
-            options += ['--set-flavor-name', preset]
-        elif flavor is not None:
-            if not isinstance(flavor, dict):
-                raise AccessError(400, "flavor_json must be an object")
-            encoded = json.dumps(flavor)
-            if len(encoded.encode('utf-8')) > MAX_FLAVOR_JSON:
-                raise AccessError(400, f"flavor_json is too big (at most {MAX_FLAVOR_JSON} bytes)")
-            options += ['--flavor-json', encoded]
-        args = sre_args('start', lab, options=options)
-        if exam is not None:
-            self._log_skew(lab, exam, skew)
-        reservation = self._reserve_display()
+        # one exam project of a lab for a student of an exam: the start is refused while one is
+        # being started or runs here (nothing is awaited between this and the checks above)
+        exam_start = self._take_exam_start(identity.login, lab, exam) if exam is not None else None
         try:
-            return await self._stream_creation(request, identity, args, body.get('idle_timeout'),
-                                               reservation=reservation,
-                                               privileged=(instructor_mode or debug_project or exam is not None
-                                                           or engine is not None),
-                                               exam=exam)
+            labs = await (self.all_labs(identity.login) if exam is not None or debug_project
+                          else self.labs(identity.login))
+            if lab not in self._lab_names(labs):
+                raise AccessError(404, f"unknown lab {lab}")
+            options = (['--debug-web-project'] if debug_project else []) \
+                + (['--instructor-mode'] if instructor_mode else [])
+            if engine is not None:
+                options += ['--engine', engine]
+            if preset is not None:
+                options += ['--set-flavor-name', preset]
+            elif flavor is not None:
+                if not isinstance(flavor, dict):
+                    raise AccessError(400, "flavor_json must be an object")
+                encoded = json.dumps(flavor)
+                if len(encoded.encode('utf-8')) > MAX_FLAVOR_JSON:
+                    raise AccessError(400, f"flavor_json is too big (at most {MAX_FLAVOR_JSON} bytes)")
+                options += ['--flavor-json', encoded]
+            args = sre_args('start', lab, options=options)
+            if exam is not None:
+                self._log_skew(lab, exam, skew)
+            reservation = self._reserve_display()
+            try:
+                return await self._stream_creation(request, identity, args, body.get('idle_timeout'),
+                                                   reservation=reservation,
+                                                   privileged=(instructor_mode or debug_project or exam is not None
+                                                               or engine is not None),
+                                                   exam=exam)
+            finally:
+                if reservation is not None:
+                    self.displays.release(reservation)
         finally:
-            if reservation is not None:
-                self.displays.release(reservation)
+            if exam_start is not None:
+                self._exam_starts.discard(exam_start)
+
+    def _take_exam_start(self, login: str, lab: str, exam: dict) -> tuple:
+        """The key of the start of an exam project of *lab* for *login*, taken until the start
+        has ended (the caller gives it back): 409 when one of the same exam is being started
+        here, or runs here.  The portal refuses a second start of a lab while the first is
+        being deployed; this is for a portal that was restarted meanwhile, or is older: the
+        second start would wait behind the first (the start lock of the user) and make a
+        second exam project, which no page of the student asked for.  Another exam, another
+        lab, a plain project of the lab (started before the exam) do not count."""
+        key = (login, lab, str(exam[EXAM_KEY_ID]))
+        if key in self._exam_starts:
+            raise AccessError(409, "an exam project of this lab is being started")
+        name = lab.replace('/', '@')        # the form of a running lab name
+        for project in self.registry.projects.values():
+            if project.owner == login and not project.closing and project.exam is not None \
+                    and str(project.exam.get(EXAM_KEY_ID)) == key[2] \
+                    and params.get_lab_name_from_running_lab_name(project.rln) == name:
+                raise AccessError(409, "an exam project of this lab is already running")
+        self._exam_starts.add(key)
+        return key
 
     def _reserve_display(self):
         """The virtual desktop of a project being created: its number and cookie go to sre start /

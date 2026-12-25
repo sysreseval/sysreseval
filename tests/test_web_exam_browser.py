@@ -295,6 +295,95 @@ class TestStudentFlow:
         run(go())
 
 
+    def test_an_older_project_of_the_lab_is_not_the_exam_project(self, tmp_path):
+        """The student already has a project of the lab of the exam (a lab that is not
+        exam-only).  The page of the exam hides it like their other projects, starts the exam
+        project by itself and opens that one; the older one cannot be opened by its address
+        meanwhile, and is back after Continue."""
+        async def go():
+            async with student_browser(tmp_path) as (h, browser, url):
+                older = await T.start_project(h, ALICE, lab=DHCP)
+                page = await browser.page(url + '/projects')
+                await page.wait_for(CARDS_LOADED, what="the cards")
+                cards = await page.evaluate(CARDS)
+                assert [(c['rln'], c['exam'], c['open']) for c in cards] == [(older, False, True)]
+                # the exam in 14 s, its project started 9 s before
+                exam = await create_exam(h, start_after=time.time() + 14, lead=0.5, pre_start=0.15)
+                xid = exam['id']
+                await page.wait_for(f"{BOUND} && {CARDS}.every((c) => c.rln !== '{older}')", what="the older project hidden")
+                seen = await page.wait_for(f"({CARDS}.length === 1 && {CARDS}[0].exam) ? {CARDS}[0] : null",
+                                           START_WAIT, what="the automatic start")
+                mine = seen['rln']
+                assert mine != older and '@@@sre@dhcp.py@@@alice' in mine and not seen['close']
+                # the start: the page opens the exam project, not the older one
+                await page.wait_for(ON_PROJECT_PAGE, START_WAIT, what="the project page")
+                await page.wait_for(f"{PHASE} === 'active' && {TABBAR_SHOWN}", what="the active exam on the project page")
+                assert await page.evaluate(RLN) == mine
+                # the address of the older one leads to the exam project: its page, or its
+                # card on the Projects page (a page loaded during the exam may open it by itself)
+                other = await browser.page(url + f'/projects/a01/{older}', new_window=True)
+                shown = await other.wait_for(
+                    f"{ON_PROJECT_PAGE} ? ({RLN}) : (({ON_PROJECTS_PAGE} && {CARDS}.length === 1) ? {CARDS}[0].rln : '')",
+                    START_WAIT, what="the project the address of the older one leads to")
+                assert shown == mine
+                await other.close()
+                assert sorted(h.agent.registry.projects) == sorted([older, mine])
+                assert h.agent.registry.projects[older].exam is None
+                # End now, Continue: the older project is back, the exam project is the hidden one
+                await act(h, xid, 'end', {'all': True})
+                await page.wait_for(f"{OVERLAY} && document.getElementById('tabbar').hidden", what="the end banner")
+                await page.click('#exam-ended button')
+                await page.wait_for(f"{ON_PROJECTS_PAGE} && !{BOUND} && {CARDS_LOADED}", what="the usual Projects page")
+                cards = await page.evaluate(CARDS)
+                assert [(c['rln'], c['exam'], c['open'], c['close']) for c in cards] == [(older, False, True, True)]
+                assert js_errors(page) == [], page.errors
+                starts = [l for l in access_lines(tmp_path) if l['event'] == 'start']
+                assert (starts[0].get('exam'), starts[0]['status']) == (None, '200')
+                assert exam_starts(starts[1:], xid) == ['200']
+        run(go())
+
+    def test_a_second_page_during_the_start_makes_no_second_project(self, tmp_path):
+        """The exam project is being deployed (a class starts at once: a start takes longer
+        than the start slot of a user) when the student opens the Projects page again, in
+        another window.  That page finds no project of the lab in its list and asks for one
+        too: it is refused, and both pages open the one project once it runs."""
+        async def go():
+            # a start of ten seconds: longer than the wait of a page before its first start
+            async with student_browser(tmp_path, mock_env={'MOCK_START_DELAY': '1.5'}) as (h, browser, url):
+                spy = X.Spy(h.portal.relay)
+                first = await browser.page(url + '/projects')
+                await first.wait_for(CARDS_LOADED, what="the cards")
+                exam = await create_exam(h, lead=0.5)                   # at once
+                await X.until(lambda: spy.starts, timeout=START_WAIT)   # the page asked for its project
+                second = await browser.page(url + '/projects', new_window=True)
+                opened = []
+                for page in (first, second):
+                    await page.wait_for(f"{ON_PROJECT_PAGE} && ({RLN}) !== ''", 2 * START_WAIT, what="the exam project opened")
+                    opened.append(await page.evaluate(RLN))
+                assert opened[0] == opened[1] and list(h.agent.registry.projects) == [opened[0]]
+                assert P.creations(tmp_path) == 1 and len(spy.starts) == 1
+                starts = [l for l in access_lines(tmp_path) if l['event'] == 'start']
+                # the line of a request is written when it ends: the refusal of the second page,
+                # which came while the start ran, is before the line of that start
+                assert exam_starts(starts, exam['id']) == ['409', '200']
+                assert js_errors(first) == [] and js_errors(second) == [], (first.errors, second.errors)
+        run(go())
+
+
+def exam_starts(lines, exam_id) -> list:
+    """The statuses of the start lines of the connection log, all of the exam *exam_id*, up to
+    the start that was made.  A page may ask once more for the lab it has just started, when
+    the exam tells it something before its list of projects is read again: that request comes
+    after the start has ended and is refused (409), so the lines after the start are refusals,
+    which this checks and leaves out."""
+    assert {line.get('exam') for line in lines} == {str(exam_id)}, lines
+    statuses = [line['status'] for line in lines]
+    assert statuses.count('200') == 1, statuses
+    made = statuses.index('200')
+    assert set(statuses[made + 1:]) <= {'409'}, statuses
+    return statuses[:made + 1]
+
+
 async def _ended(h, rln):
     view = await agent_exam(h, rln)
     return view if view and view['ended'] else None

@@ -93,7 +93,8 @@ def exam_details(exam: Exam) -> str:
 
 def member_details(m: Member) -> str:
     return json.dumps({'labs': None if m.labs is None else [l.to_dict() for l in m.labs],
-                       'projects': m.projects, 'orphans': m.orphans, 'local': m.local}, separators=(',', ':'))
+                       'projects': m.projects, 'extras': m.extras, 'orphans': m.orphans, 'local': m.local},
+                      separators=(',', ':'))
 
 
 def _hosts(value) -> dict:
@@ -162,10 +163,13 @@ def member_of_row(row) -> tuple:
         details = {}
     projects = details.get('projects') if isinstance(details.get('projects'), dict) else {}
     orphans = details.get('orphans') if isinstance(details.get('orphans'), list) else []
+    # the other exam projects of a lab (none in a record written before they were kept)
+    extras = details.get('extras') if isinstance(details.get('extras'), list) else []
     m = Member(login=str(row[1]), first_seen=_ts(row[2]), started_at=_ts(row[3]), ended_at=_ts(row[4]),
                dismissed_at=_ts(row[5]), extra_minutes=int(row[6] or 0), address=str(row[7] or ''),
                labs=_labs(details.get('labs')),
                projects={str(lab): dict(p) for lab, p in projects.items() if isinstance(p, dict)},
+               extras=[dict(p) for p in extras if isinstance(p, dict) and isinstance(p.get('lab'), str)],
                orphans=[dict(o) for o in orphans if isinstance(o, dict)],
                local=details['local'] if isinstance(details.get('local'), str) else '')
     return int(row[0]), m

@@ -10,7 +10,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 
-from .exams import Exams, Exam, Member, iso_utc, normal_lab
+from .exams import Exams, Exam, Member, exam_id_of_row, iso_utc, normal_lab
 from .pool import Pool, PoolError
 from .relay import Relay
 from ..identity import Identity, ROLE_INSTRUCTOR, is_valid_login
@@ -113,18 +113,27 @@ class ExamProjects:
 
     async def sync_member(self, exam: Exam, m: Member, now: float | None = None):
         """The agents of the student's exam projects told their exam object when it changed
-        (``synced`` records what each one got); the orphans told to drop theirs."""
+        (``synced`` records what each one got): every project recorded, the one of each lab and
+        the extra ones alike (same clock, same end); the orphans told to drop theirs.  An extra
+        project its agent no longer knows is forgotten (it was closed, or the project of its
+        lab was started again after it)."""
         now = self.clock() if now is None else now
         payload = exam_payload(exam, m, now)
         wanted = [payload['started_at'], payload['end_at'], payload['eval_interval'], exam.title,
                   payload['record_sessions']]
         changed = False
-        for lab, p in list(m.projects.items()):
+        for p in m.recorded():
             if p.get('synced') == wanted or self._retry_at.get((p.get('host'), p.get('rln')), 0) > now:
                 continue
+            extra = any(p is e for e in m.extras)
             status = await self._call(exam, p.get('host', ''), p.get('rln', ''), 'PUT', '/exam', json=payload)
             if status is None or status >= 500:
                 self._retry_at[(p.get('host'), p.get('rln'))] = now + RETRY_DELAY
+                continue
+            if status == 404 and extra:
+                if m.forget(p):
+                    log.info("exam %d: the project %s of %s on %s is gone", exam.id, p.get('rln'), m.login, p.get('host'))
+                    changed = True
                 continue
             if status == 404:
                 self._warn_once(('404', p.get('host')), "exam %d: the agent of %s knows no exam objects "
@@ -132,10 +141,13 @@ class ExamProjects:
             p['synced'] = wanted          # an answer, whatever it is: not asked again until it changes
             changed = True
         for orphan in list(m.orphans):
+            if orphan.get('told'):
+                continue        # kept: its lab put back in the exam takes this project again
             status = await self._call(exam, orphan.get('host', ''), orphan.get('rln', ''), 'DELETE', '/exam')
             if status is None or status >= 500:
                 continue
-            m.orphans.remove(orphan)
+            if any(o is orphan for o in m.orphans):     # not recorded again meanwhile
+                orphan['told'] = True
             changed = True
         if changed:
             await self.exams._persist_member(exam, m)
@@ -154,10 +166,11 @@ class ExamProjects:
     async def release(self, exam: Exam):
         """An exam deleted: its projects become normal projects (best effort)."""
         for m in exam.members.values():
-            for p in list(m.projects.values()):
+            for p in m.recorded():
                 await self._call(exam, p.get('host', ''), p.get('rln', ''), 'DELETE', '/exam')
             for orphan in list(m.orphans):
-                await self._call(exam, orphan.get('host', ''), orphan.get('rln', ''), 'DELETE', '/exam')
+                if not orphan.get('told'):
+                    await self._call(exam, orphan.get('host', ''), orphan.get('rln', ''), 'DELETE', '/exam')
 
     async def close(self, exam: Exam, logins: set) -> CloseJob:
         """The exam projects of the students given closed by a background job (the agents stop
@@ -169,8 +182,8 @@ class ExamProjects:
         running = self._closing.get(exam.id)
         if running is not None and running.running:
             return running
-        pending = [(login, m, lab, p) for login in sorted(logins) if (m := exam.members.get(login)) is not None
-                   for lab, p in list(m.projects.items())]
+        pending = [(login, m, p) for login in sorted(logins) if (m := exam.members.get(login)) is not None
+                   for p in m.recorded()]      # every exam project: the one of each lab and the extra ones
         job = CloseJob(exam_id=exam.id, total=len(pending), started_at=self.clock())
         self._closing[exam.id] = job
         if not pending:
@@ -183,22 +196,22 @@ class ExamProjects:
         sem = asyncio.Semaphore(CLOSE_CONCURRENCY)
         touched: dict = {}
         try:
-            await asyncio.gather(*(self._close_one(job, exam, login, m, lab, p, sem, touched)
-                                   for login, m, lab, p in pending), return_exceptions=True)
+            await asyncio.gather(*(self._close_one(job, exam, login, m, p, sem, touched)
+                                   for login, m, p in pending), return_exceptions=True)
             if self.exams.get(exam.id) is exam:     # not deleted meanwhile (DELETE /api/exams/{id}?close=1)
                 for m in touched.values():
                     await self.exams._persist_member(exam, m)
         finally:
             job.finished_at = self.clock()
 
-    async def _close_one(self, job: CloseJob, exam: Exam, login: str, m: Member, lab: str, p: dict,
+    async def _close_one(self, job: CloseJob, exam: Exam, login: str, m: Member, p: dict,
                          sem: asyncio.Semaphore, touched: dict):
         try:
             async with sem:
                 status = await self._call(exam, p.get('host', ''), p.get('rln', ''), 'DELETE', timeout=CLOSE_TIMEOUT)
             if status is not None and (status < 400 or status == 404):
                 job.closed += 1
-                m.projects.pop(lab, None)
+                m.forget(p)
                 touched[login] = m
             else:
                 job.failed += 1
@@ -211,10 +224,10 @@ class ExamProjects:
         started, so no agent would reap them); a project that cannot be closed now stays
         recorded, for a later *Close projects*."""
         changed = False
-        for lab, p in list(m.projects.items()):
+        for p in m.recorded():
             status = await self._call(exam, p.get('host', ''), p.get('rln', ''), 'DELETE', timeout=CLOSE_TIMEOUT)
             if status is not None and (status < 400 or status == 404):
-                m.projects.pop(lab, None)
+                m.forget(p)
                 changed = True
         if changed and self.exams.get(exam.id) is exam:
             await self.exams._persist_member(exam, m)
@@ -245,13 +258,17 @@ class ExamProjects:
 
     @staticmethod
     def is_exam_row(exam: Exam, row: dict) -> bool:
+        """Whether a project row of the pool is an exam project of *exam* for its owner: of a
+        lab of theirs, and started for this exam or recorded for them (``Exams.is_exam_project``;
+        a plain project of the lab, e.g. one started before the exam, is none).  On a machine
+        of the exam it is the project of the Qt GUI there, which is never recorded: listed as
+        before, unless it carries another exam."""
         owner = row.get('owner')
-        if not isinstance(owner, str):
+        if not isinstance(owner, str) or normal_lab(row.get('lab_name')) not in exam.lab_names(owner):
             return False
-        marker = row.get('exam')
-        if isinstance(marker, dict) and str(marker.get('id', '')) not in ('', str(exam.id)):
-            return False
-        return normal_lab(row.get('lab_name')) in exam.lab_names(owner)
+        if row.get('host') in exam.hosts:
+            return exam_id_of_row(row) in ('', str(exam.id))
+        return Exams.is_exam_project(exam, exam.members.get(owner), row)
 
     async def rows_of(self, exam: Exam, instructor: Identity, rows: list | None = None) -> dict:
         """The running exam projects of the students, by login, from one listing of the pool
